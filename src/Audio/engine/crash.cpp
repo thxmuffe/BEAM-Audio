@@ -74,7 +74,7 @@ void report(const std::string &reason) {
     }
     text += "\nLast commands (oldest first):\n";
     if (recent_mutex.try_lock()) {
-        const unsigned n = std::min<unsigned>(recent_count, recent.size());
+        const unsigned n = std::min<unsigned>(recent_count, unsigned(recent.size()));
         for (unsigned i = recent_count - n; i < recent_count; ++i) text += "  " + recent[i % recent.size()] + "\n";
         recent_mutex.unlock();
     } else {
