@@ -1,6 +1,6 @@
 #!/usr/bin/env escript
 %%! -noshell
-%% Audio engine measurement (macOS): one sender capturing a test tone and two
+%% Audio engine measurement (macOS, Windows): one sender capturing a test tone and two
 %% receivers playing it through the default output, over ICE connections
 %% (libjuice, local candidates) with SRTP and FLAC, all on one Session clock
 %% (this host's Erlang clock).
@@ -20,12 +20,12 @@
 
 main(Args) ->
     Root=filename:absname(filename:join([filename:dirname(escript:script_name()),"..",".."])),
-    Engine=filename:join(Root,"builds/CLI/ba_audio_engine"),
+    [code:add_patha(P) || P <- filelib:wildcard(filename:join(Root,"builds/intermediates/control/default/lib/*/ebin"))],
+    Engine=ba_audio_engine:program(filename:join(Root,"builds")),
     case filelib:is_regular(Engine) of
         true -> ok;
-        false -> io:format("UNAVAILABLE: build the engine with scripts/platforms/macOS/build-engine.sh~n"),halt(2)
+        false -> io:format("UNAVAILABLE: build the engine (scripts/platforms/macOS/build-engine.sh, Windows: build-engine.py)~n"),halt(2)
     end,
-    [code:add_patha(P) || P <- filelib:wildcard(filename:join(Root,"builds/intermediates/control/default/lib/*/ebin"))],
     logger:set_primary_config(level,warning),
     process_flag(trap_exit,true),
     Gain=case lists:member("--audible",Args) of true -> 0.1;false -> 0.0 end,

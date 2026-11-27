@@ -17,18 +17,20 @@ Three layers: `control/` decides, `engine/` executes, `adapters/` connect to the
 | `engine/` | the C++ engine: speaker, capture, ICE, recovery, timing, control terms, crash reports |
 | `adapters/macOS/` | `engine_shell.mm` (Core Audio output, system tap, microphone, test tone) |
 | `adapters/iOS/` | `engine_shell.mm` (RemoteIO output and microphone, in-process engine); `IOSAudioSession.swift` (shared audio session) |
+| `adapters/Windows/` | `engine_shell.cpp` (WASAPI output and microphone, process-loopback system audio, test tone) |
 
-Platforms today: Mac sends system audio and microphone and plays; iPhone sends
-its microphone and plays; Windows has no audio until its shell exists.
+Platforms today: Mac, iPhone and Windows each send system audio and microphone
+and play. iPhone system audio comes from a system broadcast the person starts;
+Windows system audio is every process except the engine itself (process loopback).
 
 ## Running and testing
 
 - Build: `scripts/platforms/macOS/build-engine.sh` (also run by `./build.sh`);
   iOS: `scripts/platforms/iOS/build-engine.sh device`, run by the app's
-  runtime preparation. Libraries come from pinned sources via
+  runtime preparation; Windows: `python scripts/platforms/Windows/build-engine.py`. Libraries come from pinned sources via
   `scripts/platforms/prepare-engine-deps.py`.
 - Measure: `escript tests/macOS/audio-engine-sync.escript [--audible]
-  [--source system] [--seconds N]` runs a sender and two receivers on one Mac
+  [--source system] [--seconds N]` runs a sender and two receivers on one Mac or PC
   and reports each engine's scheduling error. This is software scheduling
   evidence, not physical speaker timing.
 - Two CLI Devices: see the [CLI README](../Tools/CLI/README.md).

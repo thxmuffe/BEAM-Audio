@@ -90,14 +90,10 @@ new_device(A,Root) ->
     BaseName=one_name(A),Enabled=capabilities(maps:get(enable,A,"")),Timeout=timeout(A),
     Create=maps:get(createsession,A),Join=maps:get(joinsession,A,undefined),
     case Create andalso Join=/=undefined of true -> fail(2,<<"Choose createsession or joinsession, not both.">>);false -> ok end,
-    %% Observation and control are platform independent; only the CLI's own
-    %% audio helpers are macOS builds so far.
-    case Enabled=/=[] andalso os:type()=/={unix,darwin} of
-        true -> fail(2,<<"CLI audio capabilities (speaker, mic, broadcast) currently need the macOS native helpers. Audio-off Devices and the monitor work on every platform.">>);
-        false -> ok
-    end,
-    case Enabled=/=[] andalso not filelib:is_regular(filename:join([Root,"builds/CLI","ba_audio_engine"])) of
-        true -> fail(2,<<"Missing audio engine; run bash src/Tools/CLI/build.sh.">>);
+    %% Observation and control are platform independent; audio needs the
+    %% engine built for this platform (macOS, Windows).
+    case Enabled=/=[] andalso not filelib:is_regular(ba_audio_engine:program(filename:join(Root,"builds"))) of
+        true -> fail(2,<<"Missing audio engine; run bash src/Tools/CLI/build.sh (Windows: python scripts/platforms/Windows/build-engine.py).">>);
         false -> ok
     end,
     Instance=binary_to_list(binary:encode_hex(crypto:strong_rand_bytes(16))),

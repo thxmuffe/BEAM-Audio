@@ -1,7 +1,7 @@
 -module(ba_device_web_cli).
 -export([main/0,windows_main/0]).
 
-%% Audio uses the native engine where the platform has one (not yet on Windows).
+%% Audio uses the platform's native engine.
 windows_main() ->
     os:putenv("BA_PLATFORM","windows"),
     main().

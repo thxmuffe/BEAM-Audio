@@ -5,11 +5,15 @@
 #include <atomic>
 #include <cmath>
 #include <cstdint>
+#include <cstdlib>
 
 #include "common.h"
 
 namespace ba {
 constexpr double JumpSeconds = 0.02;  // beyond this, re-position instead of slewing
+// Input that does not continue where the previous callback ended is a hole or
+// an overlap (a device reconfiguring), not drift: re-position at once.
+constexpr int64_t GapNs = 5000000;
 
 // session_ns = session0 + (host - host0) * rate; read from real-time threads.
 class Clock {

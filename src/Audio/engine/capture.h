@@ -78,6 +78,7 @@ class Sender {
     std::vector<ConnId> routes_;  // one ICE connection per receiver
     bool anchored_ = false;
     int64_t anchor_ = 0, out_pos_ = 0;
+    uint64_t next_host_ = 0;  // where the previous record's input ended, host ns
     // Stream position of the next captured frame fed to the resampler (input x
     // ratio); out_pos_ lags it by whatever the resampler still holds.
     double stream_pos_ = 0;

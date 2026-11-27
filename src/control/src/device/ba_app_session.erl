@@ -7,17 +7,18 @@ configure() ->
     case ba_settings:env("BA_PLATFORM") of
         "mac" -> application:set_env(ba_core,restore_session_on_start,true),configure(#{platform => mac});
         "ios" -> application:set_env(ba_core,restore_session_on_start,true),configure(#{platform => ios});
-        %% Windows has no audio engine shell yet (plan step 4): no audio.
         "windows" -> configure(#{platform => windows});
         _ -> ok
     end.
 configure(#{platform := Platform}) ->
     %% The native audio engine is the only audio path. What each platform's
     %% engine shell can capture. iPhone system audio arrives through a system
-    %% broadcast the person starts (the app's broadcast upload extension).
+    %% broadcast the person starts (the app's broadcast upload extension);
+    %% Windows system audio is process loopback.
     {Capture,Sources}=case Platform of
         mac -> {ba_audio_capture,[broadcast,microphone]};
         ios -> {ba_audio_capture,[broadcast,microphone]};
+        windows -> {ba_audio_capture,[broadcast,microphone]};
         _ -> {ba_no_capture,[]}
     end,
     application:set_env(ba_core,audio_automation,true),

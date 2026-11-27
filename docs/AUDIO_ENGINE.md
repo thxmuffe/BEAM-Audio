@@ -93,7 +93,7 @@ OS audio (Core Audio, WASAPI, AAudio/Oboe, PipeWire)
 | Connectivity | **libjuice** (MPL-2.0): ICE, STUN, TURN | thin wrapper (`ice.*`) |
 | Packet recovery | — | NACK and resend from history (`recovery.*`, ~80 lines) |
 | Buffer | — | ring buffer indexed by RTP timestamp; a late or missing slot fades to silence and resumes in sync |
-| Timing | — | compare each sample's Session play time with the callback's hardware host time; small error → resampler ratio, large error → one skip/insert |
+| Timing | — | compare each sample's Session play time with the callback's hardware host time; small error → resampler ratio, large error (20 ms) or a hole in the device timeline (5 ms) → re-position once |
 | Resampling | **libsamplerate** (variable ratio) | — |
 | Mixing | — | sum with gains |
 | Crash traces | **cpptrace** (MIT) | crash handler |
@@ -103,6 +103,13 @@ throw. Setup and control code is ordinary C++17.
 
 A fixed playback delay on a shared clock makes adaptive jitter buffering
 unnecessary: packets go to the slot their timestamp names, playback reads by time.
+
+Drift and discontinuity are different (2026-11-27). Clock drift is slow and is
+slewed through the resampler (at most 1000 ppm). A callback whose host time does
+not continue where the previous one ended by more than 5 ms (`GapNs`) is a hole
+or overlap in the device's timeline, such as Windows reconfiguring its audio
+engine when another output starts: capture and speaker re-position at once
+instead of slewing up to 20 ms over 20 s. Each re-position counts as a `jump`.
 
 ### Platform shell: owns the OS
 
@@ -149,17 +156,21 @@ is `src/Audio/control/engine/ba_audio_engine.erl`. Build with
 `scripts/platforms/macOS/build-engine.sh` (pinned libraries via
 `prepare-engine-deps.py`).
 
-The macOS and iOS shells are implemented. The Windows, Android and Linux
-rows describe planned platform work.
+The macOS, iOS and Windows shells are implemented
+(`adapters/Windows/engine_shell.cpp`: WASAPI shared mode, event driven, stereo
+float32 at the device rate with WASAPI converting the channel layout; output
+time from `IAudioClock`, capture time from each packet's QPC position; system
+audio by process loopback excluding the engine's own process tree). The
+Android and Linux rows describe planned platform work.
 
 ## Hosting and the control protocol
 
 - **Where the OS allows child processes** (macOS, Windows, Linux): the engine is
   an executable started with `open_port({spawn_executable, …}, [{packet, 4},
-  exit_status, binary])`, following the OTP interoperability guide: messages
+  exit_status, binary, hide])`, following the OTP interoperability guide: messages
   are `term_to_binary` maps decoded with OTP's `ei`, raw `read(0)`/`write(1)`
-  (never C stdio on the protocol channel), diagnostics on stderr, exit on stdin
-  EOF. An engine crash is an `exit_status` to its owner, which stops and is
+  (Windows: `_read`/`_write` on binary-mode descriptors; never C stdio on the
+  protocol channel), diagnostics on stderr, exit on stdin EOF. An engine crash is an `exit_status` to its owner, which stops and is
   restarted by its supervisor. OTP recommends external ports over NIFs or
   linked-in drivers because a native fault there takes down the whole VM.
 - **iOS** cannot spawn processes, so the engine runs in-process on its own

@@ -7,17 +7,25 @@
 // anchor and delay; capture.cpp and speaker.cpp keep their devices on it.
 #include "engine.h"
 
+#if defined(_WIN32)
+#define NOMINMAX
+#define WIN32_LEAN_AND_MEAN
+#include <fcntl.h>
+#include <io.h>
+#include <windows.h>
+#else
 #include <arpa/inet.h>
 #include <netinet/in.h>
-#include <poll.h>
 #include <unistd.h>
-
+#endif
 #if defined(__APPLE__)
 #include <pthread/qos.h>
 #endif
 
+#include <algorithm>
 #include <array>
 #include <chrono>
+#include <cmath>
 #include <cstring>
 #include <deque>
 #include <functional>
@@ -43,8 +51,19 @@ constexpr int MaxSpeakers = 8;
 void audio_priority() {
 #if defined(__APPLE__)
     pthread_set_qos_class_self_np(QOS_CLASS_USER_INTERACTIVE, 0);
+#elif defined(_WIN32)
+    SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_HIGHEST);
 #endif
 }
+
+// Raw descriptor I/O: POSIX read(2)/write(2), the CRT's _read/_write on Windows.
+#if defined(_WIN32)
+long fd_read(int fd, void *p, size_t n) { return _read(fd, p, unsigned(std::min<size_t>(n, 1u << 30))); }
+long fd_write(int fd, const void *p, size_t n) { return _write(fd, p, unsigned(std::min<size_t>(n, 1u << 30))); }
+#else
+long fd_read(int fd, void *p, size_t n) { return long(read(fd, p, n)); }
+long fd_write(int fd, const void *p, size_t n) { return long(write(fd, p, n)); }
+#endif
 
 // OTP {packet,4} with raw read(2)/write(2) on the control connection: stdin/
 // stdout of a port program, or an in-process loopback socket on iOS. C stdio
@@ -53,14 +72,14 @@ std::mutex out_mutex;
 int out_fd = -1;  // guarded by out_mutex
 void write_exact(int fd, const char *p, size_t n) {
     while (n) {
-        const ssize_t w = write(fd, p, n);
+        const long w = fd_write(fd, p, n);
         if (w <= 0) return;  // Erlang is gone; the read side ends this connection.
         p += w, n -= size_t(w);
     }
 }
 bool read_exact(int fd, uint8_t *p, size_t n) {
     while (n) {
-        const ssize_t r = read(fd, p, n);
+        const long r = fd_read(fd, p, n);
         if (r <= 0) return false;
         p += r, n -= size_t(r);
     }
@@ -117,11 +136,7 @@ struct Engine {
             const auto now = std::chrono::steady_clock::now();
             while (!retired.empty() && retired.front().first <= now) retired.front().second(), retired.pop_front();
             if (stopping.load()) return;
-            pollfd p{ice.wake_fd(), POLLIN, 0};
-            poll(&p, 1, 2);
-            uint8_t drain[256];
-            while (read(ice.wake_fd(), drain, sizeof(drain)) > 0) {
-            }
+            ice.wait(std::chrono::milliseconds(2));
             for (Ice::Inbound in; ice.pop(in);) receive(in.data, in.size, in.conn);
             for (auto &slot : speakers)
                 if (Speaker *s = slot.load()) s->send_nacks(ice);
@@ -449,6 +464,10 @@ int run(Shell &shell, int argc, const char **argv) {
     const char *crash_file = nullptr;
     for (int i = 1; i + 1 < argc; ++i)
         if (!strcmp(argv[i], "--crash-file")) crash_file = argv[i + 1];
+#if defined(_WIN32)
+    // The port's pipes carry binary frames; text mode would rewrite bytes 0x0A/0x1A.
+    _setmode(0, _O_BINARY), _setmode(1, _O_BINARY);
+#endif
     Engine &instance = start_engine(shell, crash_file);
     serve(instance, 0, 1);  // until Erlang closes the port
     instance.stopping.store(true);
@@ -456,6 +475,7 @@ int run(Shell &shell, int argc, const char **argv) {
     return 0;
 }
 
+#if !defined(_WIN32)
 uint16_t serve_loopback(Shell &shell, const char *crash_file) {
     const int listener = ::socket(AF_INET, SOCK_STREAM, 0);
     sockaddr_in a{};
@@ -477,6 +497,7 @@ uint16_t serve_loopback(Shell &shell, const char *crash_file) {
     }).detach();
     return ntohs(a.sin_port);
 }
+#endif
 }  // namespace ba
 
 extern "C" void ba_engine_render(float *out, uint32_t frames, uint64_t host_time_ns) {

@@ -6,7 +6,7 @@
 %% 2026-11-20). See docs/AUDIO_ENGINE.md.
 -module(ba_audio_engine).
 -behaviour(gen_server).
--export([start_link/0,start_link/1,ensure/0,command/2,command/3,send_command/2,available/0,executable/0]).
+-export([start_link/0,start_link/1,ensure/0,command/2,command/3,send_command/2,available/0,executable/0,program/1]).
 -export([init/1,handle_call/3,handle_cast/2,handle_info/2,terminate/2]).
 
 -define(CLOCK_INTERVAL,5000).
@@ -48,9 +48,12 @@ executable() ->
     case ba_settings:env("BA_AUDIO_ENGINE") of
         %% Source-tree runtimes (CLI, Web UI): ba_core is built at
         %% builds/intermediates/control/default/lib/ba_core; apps set the variable.
-        false -> filename:absname(filename:join([code:lib_dir(ba_core),"..","..","..","..","..","CLI","ba_audio_engine"]));
+        false -> program(filename:absname(filename:join([code:lib_dir(ba_core),"..","..","..","..",".."])));
         Path -> Path
     end.
+%% The engine built into a builds/ folder (CLI/ba_audio_engine, .exe on Windows).
+program(Builds) ->
+    filename:join([Builds,"CLI","ba_audio_engine"++case os:type() of {win32,_} -> ".exe";_ -> "" end]).
 
 init(Opts) ->
     process_flag(trap_exit,true),
@@ -108,7 +111,7 @@ connect(Opts) ->
                 "engine-crash-"++os:getpid()++"-"++integer_to_list(erlang:unique_integer([positive]))++".txt"),
             ok=filelib:ensure_dir(Crash),
             Exe=maps:get(executable,Opts,executable()),
-            {program,open_port({spawn_executable,Exe},[{packet,4},binary,exit_status,use_stdio,{args,["--crash-file",Crash]}]),Crash};
+            {program,open_port({spawn_executable,Exe},[{packet,4},binary,exit_status,use_stdio,hide,{args,["--crash-file",Crash]}]),Crash};
         Text ->
             {ok,Socket}=gen_tcp:connect({127,0,0,1},list_to_integer(Text),[binary,{packet,4},{active,true},{nodelay,true}],2000),
             {loopback,Socket,ba_settings:env("BA_AUDIO_ENGINE_CRASH_FILE")}

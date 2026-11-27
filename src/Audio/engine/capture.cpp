@@ -100,7 +100,9 @@ void Sender::drain(CaptureRing &ring, const Clock &clock) {
         }
         const double desired = double(session - anchor_) * rate_ / 1e9;
         double error = stream_pos_ - desired;
-        if (std::fabs(error) > JumpSeconds * rate_) {
+        const int64_t gap = int64_t(record.host - next_host_);
+        next_host_ = record.host + uint64_t(record.frames) * 1000000000ull / in_rate;
+        if (std::fabs(error) > JumpSeconds * rate_ || (frames_ && std::llabs(gap) > GapNs)) {
             // Renumber from the Session timeline; receivers hear a gap or overlap.
             ++jumps_;
             out_pos_ = int64_t(std::llround(desired / Block)) * Block;

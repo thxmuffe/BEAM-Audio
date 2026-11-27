@@ -1,5 +1,68 @@
 # Current implementation and validation
 
+## Windows audio engine shell; page zoom — 2026-11-27
+
+- **Windows audio.** `src/Audio/adapters/Windows/engine_shell.cpp` gives
+  Windows the shared engine: WASAPI shared-mode output, the default microphone
+  and system audio through process loopback that excludes the engine's own
+  process tree. The device rate is kept and WASAPI converts the channel
+  layout. Output time comes from `IAudioClock`, capture time from each
+  packet's QPC position, and the host clock is QPC. `ba_app_session` gives
+  Windows the same capture sources as Mac and iPhone. The engine path is
+  `ba_audio_engine.exe` (`ba_audio_engine:program/1`), and CLI audio Devices
+  are allowed on Windows. The app ships the engine and PDB beside
+  `OpenSound.exe` and sets `BA_AUDIO_ENGINE`.
+- **Engine portability (all platforms).** The packet thread now waits on a
+  condition variable instead of a pipe and `poll`. Control I/O goes through
+  `_read`/`_write` on binary-mode descriptors on Windows. On Windows the crash
+  report comes from an unhandled-exception filter and `SIGABRT`, and the iOS
+  loopback server is not built. Engine library downloads use the system `curl`
+  on every platform, because Python's OpenSSL rejected this PC's certificate
+  chain (the same reason `setup.py` uses curl).
+- **Discontinuity rule (all platforms).** On Windows, a 17.8 ms hole appeared
+  in loopback capture when a receiver opened its output and Windows
+  reconfigured its audio engine (packets went from 480 to 512 frames). It was
+  under the 20 ms jump limit, so it was slewed at 1000 ppm for about 14 s; an
+  output stream showed the same effect at start. Capture and speaker now
+  re-position at once when a callback's host time does not continue where the
+  previous one ended (more than 5 ms, `GapNs`). Afterwards the sender started
+  within 0.3 ms instead of 14 ms, and both receivers stayed within ~0.3 ms from
+  the first window.
+- **Build.** `scripts/platforms/Windows/build-engine.py` gets the MSVC
+  environment, builds the pinned libraries via `prepare-engine-deps.py
+  --platform Windows` (Ninja, static CRT) and links `builds/CLI/ba_audio_engine.exe`.
+  OpenSound `build.py` and the core `build.sh` (Git Bash) run it.
+- **Validated on this PC** (Windows 11, VS 18.8 / MSVC 14.51): the engine
+  builds and `tests/macOS/audio-engine-sync.escript` runs (tone sender and two
+  receivers over local ICE, SRTP, FLAC, WASAPI). With the tone, receivers
+  stayed at 200–335 µs mean scheduling error over 30 s and agreed with each
+  other to about 10 µs, with no late or rejected packets. With system audio:
+  continuous capture, sender error under 0.35 ms after start-up. The only
+  re-positions and the single late packet happened during start-up. The test's
+  100 µs pass mark was set on the Mac; Windows' `IAudioClock` readings are
+  coarser, so the run reports FAIL on that mark. This is software scheduling,
+  not speaker timing. OpenSound for Windows built with the engine. 23 of 25
+  selected EUnit tests passed, including new Windows configuration and engine
+  path tests. The 2 failures already existed: a test expecting no
+  playback-control notice outside macOS, and a test calling the removed
+  `ba_device_label:family_type/1`.
+- **Not validated:** a real Session with the iPhone (owner test next), the
+  microphone on hardware, default-device changes (output stays on the device
+  it opened), and Mac/iPhone rebuilds with the shared engine changes. There
+  is no wire or profile change; mixed builds interoperate.
+- **Page zoom (all hosts).** The browser and WebKit no longer zoom the document:
+  the viewport meta sets `maximum-scale=1, user-scalable=no`, every element has
+  `touch-action: pan-x pan-y`, and WebKit gesture events are cancelled. Pinch,
+  Ctrl/⌘ + wheel (one ×1.1 step per mouse notch; trackpad pinches follow the
+  fingers) and Ctrl/⌘ + plus/minus/0 scale only the page sections inside
+  `main` (CSS `zoom`, 0.5–3×, remembered in local storage). The top controls,
+  playback dock, bottom row and dialogs keep their size. Double tap does not
+  zoom. 41 frontend tests and the Chromium UI harness pass. A headless Edge
+  check with real input events confirmed that Ctrl+wheel, Ctrl+0, a two-finger
+  pinch and a double tap leave the browser scale at 1 and the bottom row at the
+  window edge, with ON AIR unchanged. iPhone, Mac app and Windows app still need
+  the owner's check.
+
 ## Experimental playback requests
 
 - Device menus offer Previous and Next for a visible system-audio broadcaster.

@@ -1,8 +1,5 @@
 #include "ice.h"
 
-#include <fcntl.h>
-#include <unistd.h>
-
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -32,8 +29,6 @@ const char *state_name(juice_state_t state) {
 }  // namespace
 
 Ice::Ice() {
-    if (pipe(wake_)) throw std::runtime_error("pipe failed");
-    for (int fd : wake_) fcntl(fd, F_SETFL, fcntl(fd, F_GETFL) | O_NONBLOCK);
     // libjuice logs to standard output by default, which is the engine's
     // protocol channel to Erlang: one log line corrupts it. Send it to stderr.
     juice_set_log_handler([](juice_log_level_t, const char *message) { fprintf(stderr, "libjuice: %s\n", message); });
@@ -44,7 +39,6 @@ Ice::~Ice() {
     std::lock_guard<std::mutex> lock(mutex_);
     for (auto &[id, conn] : conns_) juice_destroy(conn->agent);
     conns_.clear();
-    ::close(wake_[0]), ::close(wake_[1]);
 }
 
 void Ice::connect(ConnId id, const json &config) {
@@ -137,8 +131,17 @@ void Ice::push(ConnId id, const char *data, size_t size) {
     slot.conn = id, slot.size = uint16_t(size);
     memcpy(slot.data, data, size);
     written_.store(w + 1, std::memory_order_release);
-    const char byte = 1;
-    (void)!write(wake_[1], &byte, 1);  // a full pipe already wakes the reader
+    {
+        std::lock_guard<std::mutex> lock(wake_mutex_);
+        queued_ = true;
+    }
+    wake_.notify_one();
+}
+
+void Ice::wait(std::chrono::milliseconds most) {
+    std::unique_lock<std::mutex> lock(wake_mutex_);
+    wake_.wait_for(lock, most, [this] { return queued_; });
+    queued_ = false;
 }
 
 void Ice::on_recv(juice_agent_t *, const char *data, size_t size, void *user) {

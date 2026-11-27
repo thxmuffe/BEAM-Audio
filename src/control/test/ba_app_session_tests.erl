@@ -72,3 +72,19 @@ unavailable_capabilities_from_capture_adapter_test() ->
         application:unset_env(ba_core,audio_capture_adapter),
         ?assertEqual(#{},ba_app_session:unavailable_capabilities())
     after case Old of undefined -> application:unset_env(ba_core,audio_capture_adapter);{ok,V} -> application:set_env(ba_core,audio_capture_adapter,V) end end.
+
+%% Windows sends system audio (process loopback) and its microphone, like the Apple apps.
+windows_configuration_enables_native_capture_test() ->
+    Keys=[audio_automation,audio_capture_adapter,audio_capture_sources],
+    Old=[{K,application:get_env(ba_core,K)} || K <- Keys],
+    try
+        ok=ba_app_session:configure(#{platform => windows}),
+        ?assertEqual({ok,ba_audio_capture},application:get_env(ba_core,audio_capture_adapter)),
+        ?assertEqual({ok,[broadcast,microphone]},application:get_env(ba_core,audio_capture_sources)),
+        ?assertEqual({ok,true},application:get_env(ba_core,audio_automation))
+    after restore(Old)
+    end.
+
+engine_program_has_the_platform_suffix_test() ->
+    Expected=case os:type() of {win32,_} -> "ba_audio_engine.exe";_ -> "ba_audio_engine" end,
+    ?assertEqual(filename:join(["b","CLI",Expected]),ba_audio_engine:program("b")).

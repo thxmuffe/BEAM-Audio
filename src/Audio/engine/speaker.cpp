@@ -156,7 +156,9 @@ bool Speaker::render(float *mix, uint32_t frames, int64_t present, uint32_t out_
     const double desired = double(present - anchor_ - delay_.load(std::memory_order_relaxed)) * rate_ / 1e9;
     const double base = double(out_rate) / double(rate_);
     double error = play_pos_ - desired;
-    if (!started_ || std::fabs(error) > JumpSeconds * rate_) {
+    const int64_t gap = present - next_present_;
+    next_present_ = present + int64_t(frames) * 1000000000 / int64_t(out_rate);
+    if (!started_ || std::fabs(error) > JumpSeconds * rate_ || std::llabs(gap) > GapNs) {
         if (started_) jumps_.fetch_add(1, std::memory_order_relaxed);
         chunk_start_ = int64_t(std::floor(desired)), chunk_size_ = chunk_used_ = 0;
         play_pos_ = double(chunk_start_);

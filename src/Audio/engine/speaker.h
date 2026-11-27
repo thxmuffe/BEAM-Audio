@@ -72,6 +72,7 @@ class Speaker {
     // Render state (audio thread only).
     SRC_STATE *src_ = nullptr;
     bool started_ = false;
+    int64_t next_present_ = 0;  // Session time the previous callback's output ended
     Servo servo_;
     float chunk_[Chunk * Channels] = {};
     int64_t chunk_start_ = 0;

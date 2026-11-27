@@ -43,6 +43,7 @@ int run(Shell &shell, int argc, const char **argv);
 // In-process engine (iOS, where apps cannot start programs): serves one Erlang
 // owner at a time on a 127.0.0.1 TCP port, returned here; the same frames.
 // A closed connection releases every stream; the engine waits for the next.
+// Not built on Windows, where the engine is a port program.
 uint16_t serve_loopback(Shell &shell, const char *crash_file);
 
 // Crash reporting (crash.cpp): fatal signals, std::terminate.

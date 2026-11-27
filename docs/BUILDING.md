@@ -28,8 +28,8 @@ From either repository on Windows (Git Bash, e.g. the VS Code terminal):
 ```
 
 In BEAM-Audio these prepare/compile the core runtime and the native audio
-engine for the chosen targets (on Windows: pinned OTP and rebar3 and the core;
-no Windows audio engine shell yet); they do not build commercial UIs,
+engine for the chosen targets (on Windows: pinned OTP and rebar3, the core and
+`ba_audio_engine.exe`); they do not build commercial UIs,
 Inspector or independently deployed services. In OpenSound they then build the
 products: `builds/macOS/OpenSound.app`, `builds/iOS/Debug-iphoneos/OpenSound.app` or
 `builds/Windows/OpenSound/OpenSound.exe`. Existing component builders may recheck core
@@ -100,8 +100,13 @@ identity-helper compilation were validated on Windows.
 
 Windows packages the shared frontend and BEAM Device runtime through DeviceWeb in
 an installed Chrome/Edge window. Python, Windows OTP/rebar3 and Visual Studio
-C++ tools are required. Windows has no audio until its engine shell exists
-(plan step 4). See the [Windows guide](../../OpenSound/docs/Windows/README.md).
+C++ tools are required. The audio engine is built by
+`python scripts/platforms/Windows/build-engine.py` (OpenSound's build runs it):
+it builds the pinned engine libraries with Visual Studio's CMake and Ninja under
+`builds/intermediates/engine-deps/Windows`, links them statically (`/MT`) with
+the WASAPI shell and writes `builds/CLI/ba_audio_engine.exe` and its `.pdb`.
+`escript tests/macOS/audio-engine-sync.escript` runs on Windows too. See the
+[Windows guide](../../OpenSound/docs/Windows/README.md).
 
 ## Ownership and checks
 

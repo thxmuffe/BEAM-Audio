@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Download the audio engine's pinned library sources and build them as static
-libraries under builds/ for macOS or iOS; nothing is installed system-wide."""
+libraries under builds/ for macOS, iOS or Windows; nothing is installed
+system-wide. On Windows, run it inside the MSVC environment (build-engine.py does)."""
 import argparse
 import hashlib
 import os
@@ -8,18 +9,20 @@ from pathlib import Path
 import shutil
 import subprocess
 import tarfile
-import urllib.request
 
 ROOT = Path(__file__).resolve().parents[2]
 BASE = ROOT / "builds/intermediates/engine-deps"
 DOWNLOADS = BASE / "downloads"
-# CMake settings per Apple platform; iOS apps link these into the app binary.
+# CMake settings per platform; iOS apps link these into the app binary. Windows
+# links the static C runtime (/MT), like the launcher and OTP's ei.lib.
 PLATFORMS = {
     "macOS": ["-DCMAKE_OSX_DEPLOYMENT_TARGET=14.2"],
     "iOS": ["-DCMAKE_SYSTEM_NAME=iOS", "-DCMAKE_OSX_SYSROOT=iphoneos", "-DCMAKE_OSX_ARCHITECTURES=arm64",
             "-DCMAKE_OSX_DEPLOYMENT_TARGET=17.0"],
     "iOS-sim": ["-DCMAKE_SYSTEM_NAME=iOS", "-DCMAKE_OSX_SYSROOT=iphonesimulator", "-DCMAKE_OSX_ARCHITECTURES=arm64",
                 "-DCMAKE_OSX_DEPLOYMENT_TARGET=17.0"],
+    "Windows": ["-G", "Ninja", "-DCMAKE_C_COMPILER=cl", "-DCMAKE_CXX_COMPILER=cl",
+                "-DCMAKE_POLICY_DEFAULT_CMP0091=NEW", "-DCMAKE_MSVC_RUNTIME_LIBRARY=MultiThreaded"],
 }
 # The app bundle carries no DWARF: iOS crash traces use the system symbol lookup.
 PLATFORM_OPTIONS = {"cpptrace": {"iOS": ["-DCPPTRACE_GET_SYMBOLS_WITH_LIBDL=ON"],
@@ -56,7 +59,11 @@ def fetch(name, url, sha256):
     if not archive.exists():
         print(f"Downloading {url}", flush=True)
         temporary = archive.with_suffix(".download")
-        urllib.request.urlretrieve(url, temporary)
+        # curl validates TLS with the system's certificate store (Schannel on
+        # Windows, which also accepts corporate roots Python's OpenSSL rejects).
+        curl = Path(os.environ.get("SystemRoot", r"C:\Windows")) / "System32/curl.exe" if os.name == "nt" else "curl"
+        subprocess.run([str(curl), "--fail", "--location", "--retry", "3", "--silent", "--show-error",
+                        "--output", str(temporary), url], check=True)
         temporary.replace(archive)
     if hashlib.sha256(archive.read_bytes()).hexdigest() != sha256:
         archive.unlink()

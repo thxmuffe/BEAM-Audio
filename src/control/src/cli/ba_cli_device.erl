@@ -23,10 +23,10 @@ boot() ->
                 true -> ba_device_label:os_name();false -> binary_to_list(maps:get(<<"name">>,C)) end end),
         %% The native audio engine is the only audio path: the core build's binary.
         case os:getenv("BA_AUDIO_ENGINE") of
-            false -> os:putenv("BA_AUDIO_ENGINE",filename:join([Root,"builds/CLI","ba_audio_engine"]));_ -> ok
+            false -> os:putenv("BA_AUDIO_ENGINE",ba_audio_engine:program(filename:join(Root,"builds")));_ -> ok
         end,
         ok=application:load(ba_core),
-        ok=ba_app_session:configure(#{platform => mac}),
+        ok=ba_app_session:configure(#{platform => case os:type() of {win32,_} -> windows;_ -> mac end}),
         case maps:get(<<"observer">>,C,false) of
             true -> application:set_env(ba_core,audio_automation,false),application:set_env(ba_core,session_observer,true);
             %% Like the apps: a Device returns to the Sessions it was in, including as their creator.
