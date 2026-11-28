@@ -1,5 +1,26 @@
 # Current implementation and validation
 
+## Reception dependency advisories — 2026-11-28
+
+- ReceptionDesk now pins `phoenix 1.8.17` and Hex `cowlib ~> 2.22` (locked
+  2.22.0, which includes the CVE-2026-43966 fix, so the upstream git pin is
+  gone); the lock moves `cowboy` 2.20.0→2.21.0, `plug` 1.20.3→1.20.4, `ranch`
+  2.3.0→2.4.0, `telemetry` 1.4.3 and `websock_adapter` 0.7.2. `mix hex.audit`
+  is clean.
+- Exposure: Reception uses no Phoenix Channels, sockets or Presence (raw
+  `WebSockAdapter` in `Plug.Router`) and no `Plug.Parsers`, so the two Phoenix
+  advisories (EEF-CVE-2026-129344, -128361) and the Plug multipart one
+  (EEF-CVE-2026-120287) were not reachable. The Cowboy one (EEF-CVE-2026-115701,
+  unbounded pipelined HTTP/1.1 buffering while a handler runs) applied to the
+  public endpoint, limited by Reception's short-lived HTTP handlers.
+- **Validated:** `mix test` 4 of 4; `MIX_ENV=prod mix compile
+  --warnings-as-errors`; local-Reception smoke tests 9 of 11, the same two
+  pre-existing failures (`session-membership-smoke.py`, `cli-session-smoke.py`).
+  **Not validated:** the Docker image and the deployed beamaudio.onrender.com,
+  which still runs the old dependencies until the owner redeploys. Device Web
+  (`cowboy 2.20.0`, loopback only) and `src/control` (git-pinned Cowlib) were
+  not changed.
+
 ## Direct gossip paths between Devices — 2026-11-28
 
 - `ba_direct` (one per Session scope) keeps one ICE agent (ex_ice 0.16.1,
