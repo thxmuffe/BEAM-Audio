@@ -44,7 +44,7 @@ handle_call(snapshot,_,S) ->
     View = maps:map(fun(_,R) ->
         I = maps:get(intent,R),(maps:merge(I,maps:with([state,source_paused,error,mix_ready],R)))#{transport => transport_status(R)}
     end,maps:get(subscriptions,S)),
-    Rows = [(maps:remove(expires_at,O))#{device => Peer,source_key => Key} || {{Peer,Key},O} <- maps:to_list(maps:get(offers,S))],
+    Rows = [O#{device => Peer,source_key => Key} || {{Peer,Key},O} <- maps:to_list(maps:get(offers,S))],
     {reply,#{subscriptions => View,offers => Rows,publications => map_size(maps:get(sources,S)),
              providers => map_size(maps:get(providers,S)),
              provider_status => [#{peer => maps:get(peer,maps:get(context,R)),source => maps:get(source,R),
@@ -130,7 +130,7 @@ handle_cast(_,S) -> {noreply,S}.
 handle_info({publication,Peer,Body},S) -> {noreply,receive_publication(Peer,Body,S)};
 handle_info(tick,S) ->
     erlang:send_after(250,self(),tick),
-    Next = maintain_links(renew_publications(expire_publications(S))),
+    Next = maintain_links(S),
     Final = lists:foldl(fun(Id,Acc) -> restore_one(Id,true,Acc) end,Next,maps:keys(maps:get(subscriptions,Next))),
     Recovered=case maps:get(suspended,Final) of
         true -> Final;
@@ -373,16 +373,22 @@ enable_output(_,#{media := P}=R) ->
         ok -> {ok,maps:remove(error,R#{mix_ready => true})};
         E -> E
     end.
-%% A signed source update replaces earlier revisions from the same Device.
-%% Retain withdrawal revisions after removing their offers so delayed gossip
-%% cannot make the source live again.
-receive_publication(Peer,#{<<"source">> := Key,<<"revision">> := Rev,<<"offer">> := Wire},S) ->
+%% A publisher's promise about one of its sources: on air with an offer, or
+%% off air (null). It stays in force until the publisher promises otherwise;
+%% gossip hands over only newer revisions, so the newest one wins here too.
+receive_publication(Peer,#{<<"source">> := Key,<<"revision">> := Rev,<<"offer">> := Wire}=Body,S) ->
     Ref={Peer,Key},Versions=maps:get(publication_versions,S,#{}),
-    case Rev>element(1,maps:get(Ref,Versions,{0,0})) of
+    case Rev>maps:get(Ref,Versions,0) of
         false -> S;
         true ->
-            Now=now_ms(),Next=S#{publication_versions => Versions#{Ref => {Rev,Now+60000}}},
-            case Wire=/=null andalso publication_allowed(Peer,Key) andalso not ba_app_session:excluded(Peer) of
+            Next=S#{publication_versions => Versions#{Ref => Rev}},
+            Allowed=Wire=/=null andalso publication_allowed(Peer,Key) andalso not ba_app_session:excluded(Peer),
+            %% A new source asks Devices allowed to see meters to report them.
+            case Allowed andalso maps:get(<<"refresh_levels">>,Body,false) of
+                true -> ba_audio_observer:levels_interest();
+                false -> ok
+            end,
+            case Allowed of
                 false -> remove_offer(Ref,Next);
                 true ->
                     Inc=maps:get(<<"incarnation">>,Wire),Offers=maps:get(offers,Next),
@@ -391,8 +397,7 @@ receive_publication(Peer,#{<<"source">> := Key,<<"revision">> := Rev,<<"offer">>
                         _ -> Next
                     end,
                     Offer=#{name => maps:get(<<"name">>,Wire),source_key => Key,incarnation => Inc,
-                        paused => maps:get(<<"paused">>,Wire),profiles => #{channel => ba_audio_stream_protocol:descriptor(Wire)},
-                        expires_at => Now+30000},
+                        paused => maps:get(<<"paused">>,Wire),profiles => #{channel => ba_audio_stream_protocol:descriptor(Wire)}},
                     Updated#{offers := (maps:get(offers,Updated))#{Ref => Offer}}
             end
     end.
@@ -403,11 +408,6 @@ remove_offer({Peer,Key}=Ref,#{offers := Offers}=S) ->
         false -> S
     end.
 
-expire_publications(#{offers := Offers}=S) ->
-    Now=now_ms(),Versions=maps:filter(fun(_,{_,Until}) -> Now<Until end,maps:get(publication_versions,S,#{})),
-    lists:foldl(fun remove_offer/2,S#{publication_versions => Versions},
-        [Ref || {Ref,#{expires_at := Until}} <- maps:to_list(Offers),Now>=Until]).
-
 announce_publication(Key,S) -> announce_publication(Key,false,S).
 
 announce_publication(Key,Refresh,#{sources := Sources}=S) ->
@@ -415,17 +415,10 @@ announce_publication(Key,Refresh,#{sources := Sources}=S) ->
         {ok,#{offer := Offer}} -> ba_audio_stream_protocol:offer(Key,maps:get(incarnation,Offer),Offer);
         error -> null
     end,
-    Revision=max(erlang:system_time(microsecond),maps:get(publication_revision,S,0)+1),
-    ba_session_membership:announce(<<"publication">>,#{<<"source">> => Key,<<"revision">> => Revision,
-        <<"offer">> => Wire,<<"refresh_levels">> => Refresh}),
-    S#{publication_revision => Revision}.
-
-renew_publications(S) ->
-    Now=now_ms(),
-    case Now>=maps:get(publish_due,S,Now) of
-        true -> lists:foldl(fun announce_publication/2,S#{publish_due => Now+10000},maps:keys(maps:get(sources,S,#{})));
-        false -> S
-    end.
+    ba_session_gossip:promise(<<"publication:",Key/binary>>,#{<<"offer">> => Wire,<<"refresh_levels">> => Refresh}),
+    %% This Device's own meters too, as a new source starts.
+    case Refresh of true -> ba_audio_observer:levels_interest();false -> ok end,
+    S.
 
 %% Keep relationships only for subscriptions. Introductions never read source
 %% data: the signed announcement already contains the descriptor.

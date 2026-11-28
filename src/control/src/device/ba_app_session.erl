@@ -15,15 +15,12 @@ configure(#{platform := Platform}) ->
     %% engine shell can capture. iPhone system audio arrives through a system
     %% broadcast the person starts (the app's broadcast upload extension);
     %% Windows system audio is process loopback.
-    {Capture,Sources}=case Platform of
-        mac -> {ba_audio_capture,[broadcast,microphone]};
-        ios -> {ba_audio_capture,[broadcast,microphone]};
-        windows -> {ba_audio_capture,[broadcast,microphone]};
-        _ -> {ba_no_capture,[]}
+    Sources=case Platform of
+        _ when Platform=:=mac;Platform=:=ios;Platform=:=windows -> [broadcast,microphone];
+        _ -> []
     end,
     application:set_env(ba_core,audio_automation,true),
-    application:set_env(ba_core,audio_capture_sources,Sources),
-    application:set_env(ba_core,audio_capture_adapter,Capture).
+    application:set_env(ba_core,audio_capture_sources,Sources).
 
 consent() ->
     case ba_session_scope:whereis(ba_device_config) of
@@ -65,12 +62,15 @@ snapshot() ->
             Clock=ba_session_clock:status(),
             LocalName=maps:get(<<"device_name">>,maps:get(capabilities,Handler,#{}),ba_device_label:local(Id)),
             Privileges=device_privileges(),Playback=ba_response_time:playback_states(),
-            Devices=[#{id => D,name => case D=:=Id of true -> LocalName;false -> maps:get(D,maps:get(peer_names,Control,#{}),<<>>) end,
+            %% Other Devices' names, playback-control offers and audio errors
+            %% arrive in their signed gossip notes.
+            Facts=maps:get(device_facts,Session,#{}),
+            Devices=[#{id => D,name => case D=:=Id of true -> LocalName;false -> maps:get(<<"name">>,maps:get(D,Facts,#{}),<<>>) end,
                 local => D=:=Id,excluded => excluded(D),
                 playback => maps:get(D,Playback,#{playing => false,failed => false}),
-                has_error => maps:get(D,maps:get(peer_errors,Control,#{}),false),
+                has_error => maps:get(<<"audio_error">>,maps:get(D,Facts,#{}),false),
                 %% always or ask when that Device takes playback requests, else null.
-                playback_control => maps:get(D,maps:get(peer_playback,Control,#{}),null),
+                playback_control => maps:get(<<"playback_control">>,maps:get(D,Facts,#{}),null),
                 privileges => maps:get(D,Privileges,[]),
                 requests => maps:get(D,maps:get(requests,Session,#{}),[]),
                 %% Only Devices this one has encountered are listed; connected
@@ -83,16 +83,10 @@ snapshot() ->
                 passport := maps:with([session,owner,grant_holders,membership,privileges,state,epoch,revision],Session)}
     end.
 safe(F,Default) -> try F() catch exit:_ -> Default end.
-%% Capabilities this platform's capture binding cannot provide, with the reason
-%% shown to the user (#{<<"microphone">> | <<"broadcast">> => Text}). Optional
-%% adapter callback; native hosts may add their own (iOS sharing picker).
+%% Capabilities this platform's engine shell cannot provide, with the reason
+%% shown to the user (#{<<"microphone">> | <<"broadcast">> => Text}).
 unavailable_capabilities() ->
-    Adapter=ba_settings:app(audio_capture_adapter,undefined),
-    Audio=case is_atom(Adapter) andalso Adapter=/=undefined andalso code:ensure_loaded(Adapter)=:={module,Adapter}
-            andalso erlang:function_exported(Adapter,unavailable,0) of
-        true -> Adapter:unavailable();
-        false -> #{}
-    end,
+    Audio=ba_audio_capture:unavailable(),
     %% Track control drives Music on a Mac; iPhone shares audio but cannot.
     case {os:type(),ba_settings:env("BA_PLATFORM","")=/="ios",maps:is_key(<<"broadcast">>,Audio)} of
         {{unix,darwin},true,false} -> Audio;

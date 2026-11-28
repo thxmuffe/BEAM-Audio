@@ -1,79 +1,99 @@
 -module(ba_response_time_tests).
 -include_lib("eunit/include/eunit.hrl").
 
-session_weighted_average_counts_each_note_once_test() ->
+%% Each Device counts once, with its newest batch; batches weigh by their size.
+each_device_counts_once_with_its_newest_batch_test() ->
     with_state(fun(S) ->
-        {noreply,S1}=measurement(<<"first">>,1,30000000,S),
-        {noreply,S2}=measurement(<<"second">>,3,210000000,S1),
-        ?assertEqual({noreply,S2},measurement(<<"first">>,1,30000000,S2)),
-        ?assertMatch(#{measured_ms := 60,measurement_count := 4,measurement_sum_ns := 240000000},
-            ba_response_time:view())
+        Now=erlang:system_time(millisecond),
+        {noreply,S1}=report(<<"a">>,1,30000000,Now,S),
+        {noreply,S2}=report(<<"b">>,3,210000000,Now,S1),
+        ?assertMatch(#{measured_ms := 60,measurement_count := 4},ba_response_time:view()),
+        %% The same report by another route, or an older one, changes nothing.
+        ?assertEqual({noreply,S2},report(<<"a">>,1,30000000,Now,S2)),
+        {noreply,S3}=report(<<"a">>,1,90000000,Now+1,S2),
+        ?assertMatch(#{measured_ms := 75,measurement_count := 4},ba_response_time:view()),
+        ?assertEqual(3,maps:get(reports,S3))
     end).
 
-playback_start_resets_cadence_and_retains_the_measurements_test() ->
-    with_state(fun(S) ->
-        {noreply,S1}=measurement(<<"first">>,2,80000000,S),
-        {noreply,S2}=playback(2,true,true,S1),
-        ?assertMatch(#{report_cadence := #{observations := 0}},S2),
-        ?assertMatch(#{measured_ms := 40,measurement_count := 2},ba_response_time:view()),
-        ?assertMatch(#{<<"peer">> := #{playing := true}},ba_response_time:playback_states()),
-        {noreply,S3}=playback(3,false,false,S2),
-        ?assertEqual({noreply,S3},playback(2,true,true,S3)),
-        ?assertMatch(#{<<"peer">> := #{playing := false}},ba_response_time:playback_states())
-    end).
-
-publishing_adjusts_both_directions_from_the_exact_mean_test() ->
+%% Publishing adjusts to 2.5 times the mean, in both directions, once per value.
+publishing_adjusts_once_per_new_value_test() ->
     with_membership(fun() -> with_state(fun(S) ->
-        %% 45 ms * 2.5 = 112.5 ms, rounded once for the integer setting.
-        {noreply,S1}=measurement(<<"first">>,2,90000000,S),
-        {noreply,S2}=activity([<<"microphone">>],S1),
-        ?assertNot(ba_cadence:due(maps:get(adjust_cadence,S2),erlang:monotonic_time(millisecond))),
-        {noreply,S3}=tick((adjustment_due(S2))#{offset_ms := 150}),
+        Now=erlang:system_time(millisecond),
+        {noreply,S1}=activity([<<"microphone">>],S),
+        {noreply,S2}=report(<<"a">>,1,45000000,Now,S1),
+        expect_no_response(),  % one report is not enough
+        {noreply,S3}=report(<<"b">>,1,45000000,Now,S2),
         expect_response(113),
-        {noreply,_}=tick((adjustment_due(S3))#{offset_ms := 50}),
-        expect_response(113)
+        %% The same conclusion again asks nothing more.
+        {noreply,S4}=report(<<"b">>,1,45000000,Now+1,S3),
+        expect_no_response(),
+        %% (45 + 45 + 2 x 10) / 4 = 27.5 ms -> 69 ms
+        {noreply,_}=report(<<"c">>,2,20000000,Now,S4),
+        expect_response(69)
     end) end).
 
-new_input_or_playback_resets_the_adjustment_cadence_test() ->
+adjustment_needs_publishing_readiness_playback_and_automatic_test() ->
     with_membership(fun() -> with_state(fun(S) ->
-        {noreply,S1}=measurement(<<"first">>,1,40000000,S),
-        {noreply,S2}=activity([<<"capture">>],S1),
-        {noreply,Mature}=tick((adjustment_due(S2))#{offset_ms := 100}),
-        ?assertMatch(#{adjust_cadence := #{observations := 1}},Mature),
-        {noreply,Same}=activity([<<"capture">>],Mature),
-        ?assertEqual(Mature,Same),
-        {noreply,Reset}=activity([<<"capture">>,<<"microphone">>],Same),
-        ?assertMatch(#{adjust_cadence := #{observations := 0}},Reset),
-        {noreply,PlaybackReset}=playback(1,true,true,Mature),
-        ?assertMatch(#{adjust_cadence := #{observations := 0}},PlaybackReset),
+        Now=erlang:system_time(millisecond),
+        {noreply,S1}=report(<<"a">>,1,45000000,Now,S),
+        {noreply,Base}=report(<<"b">>,1,45000000,Now,S1),
+        [ba_response_time:handle_cast({activity,self(),[],[],false,[<<"capture">>]},State)
+            || State <- [Base#{ready := false},Base#{automatic := false},Base#{playback_states := #{}}]],
+        expect_no_response(),
+        %% Stopping every input cancels automatic changes.
+        {noreply,_}=activity([],Base),
         expect_no_response()
     end) end).
 
-adjustment_requires_broadcasting_readiness_fresh_samples_and_due_time_test() ->
+adjustment_rounds_once_and_respects_the_limit_test() ->
     with_membership(fun() -> with_state(fun(S) ->
-        {noreply,S1}=measurement(<<"first">>,1,45000000,S),
-        {noreply,Publishing}=activity([<<"capture">>],S1),
-        Base=adjustment_due(Publishing),
-        [tick(State) || State <- [
-            Base#{published := []},Base#{ready := false},Base#{reports := #{}},
-            Publishing,Base#{automatic := false},
-            Base#{reports := #{<<"old">> => {1,45000000,erlang:system_time(second)-121}}}]],
-        %% Pausing/stopping the last source cancels automatic changes.
-        {noreply,Stopped}=activity([],Base),
-        tick(Stopped),
+        Now=erlang:system_time(millisecond),
+        {noreply,Base}=activity([<<"capture">>],S),
+        {noreply,F1}=report(<<"a">>,5,227000000,Now,Base),{noreply,_}=report(<<"b">>,5,227000000,Now,F1),
+        expect_response(114),
+        {noreply,L1}=report(<<"a">>,1,2000000000,Now,Base),{noreply,_}=report(<<"b">>,1,2000000000,Now,L1),
+        expect_response(3000)
+    end) end).
+
+%% Older observations weigh less: a report one half-life (20 s) old counts half.
+older_reports_weigh_less_test() ->
+    with_state(fun(S) ->
+        Now=erlang:system_time(millisecond),
+        {noreply,S1}=report(<<"old">>,1,100000000,Now-20000,S),
+        {noreply,_}=report(<<"new">>,1,40000000,Now,S1),
+        %% (0.5 x 100 + 1 x 40) / 1.5 = 60
+        ?assertMatch(#{measured_ms := 60},ba_response_time:view())
+    end).
+
+%% A network switch is no reason to change the setting: reports made while
+%% this Device's network settles are left out, and earlier ones still count.
+network_switch_does_not_adjust_test() ->
+    with_membership(fun() -> with_state(fun(S) ->
+        {noreply,Before}=report(<<"before">>,1,40000000,erlang:system_time(millisecond)-1000,S),
+        {noreply,Settling}=ba_response_time:handle_cast(network_changed,Before),
+        {noreply,Spike}=report(<<"spike">>,1,3000000000,erlang:system_time(millisecond),Settling),
+        ?assertEqual(maps:get(observations,Before),maps:get(observations,Spike)),
+        {noreply,_}=activity([<<"capture">>],Spike),
         expect_no_response()
     end) end).
 
-adjustment_rounds_once_and_respects_the_existing_limit_test() ->
-    with_membership(fun() -> with_state(fun(S) ->
-        Base=(adjustment_due(S))#{published := [<<"capture">>]},
-        {noreply,Fractional}=measurement(<<"fractional">>,5,227000000,Base),
-        tick(Fractional),expect_response(114),
-        {noreply,Large}=measurement(<<"large">>,1,2000000000,Base),
-        tick(Large),expect_response(3000),
-        {noreply,Zero}=measurement(<<"zero">>,1,0,Base),
-        tick(Zero),expect_response(0)
-    end) end).
+%% Playback starts Trickle reporting from its shortest interval and stops it
+%% with the last stream; a similar report from another Device counts toward
+%% skipping this Device's next one.
+playback_starts_and_stops_reporting_test() ->
+    with_state(fun(S) ->
+        Now=erlang:system_time(millisecond),
+        {noreply,Playing}=ba_response_time:handle_cast({activity,self(),[<<"s">>],[<<"s">>],false,[]},S),
+        ?assertEqual(250,maps:get(i,maps:get(trickle,Playing))),
+        ?assertNotEqual(undefined,maps:get(timer,Playing)),
+        Mine=Playing#{reported := 40000000.0},
+        {noreply,Heard}=report(<<"other">>,1,41000000,Now,Mine),
+        ?assertEqual(1,maps:get(c,maps:get(trickle,Heard))),
+        {noreply,Far}=report(<<"far">>,1,90000000,Now,Mine),
+        ?assertEqual(0,maps:get(c,maps:get(trickle,Far))),
+        {noreply,Stopped}=ba_response_time:handle_cast({activity,self(),[<<"s">>],[],false,[]},Heard),
+        ?assertMatch(#{trickle := undefined,timer := undefined},Stopped)
+    end).
 
 receiver_exit_stops_automatic_adjustment_test() ->
     with_state(fun(S) ->
@@ -92,18 +112,9 @@ unchanged_response_does_not_create_another_signed_revision_test() ->
         ?assertEqual({reply,ok,S},ba_session_membership:handle_call({response_time,#{<<"response_ms">> => 113}},undefined,S))
     end || Permissions <- [[<<"owner">>],[]]].
 
-cadence_slows_with_observations_and_stops_at_the_limit_test() ->
-    Initial=ba_cadence:new([500,1000,2000,4000,5000],1,0),
-    lists:foldl(fun(Interval,Current) ->
-        ?assertNot(ba_cadence:due(Current,Interval-1)),
-        ?assert(ba_cadence:due(Current,Interval)),
-        ba_cadence:schedule(ba_cadence:observe(Current,1),0)
-    end,Initial,[500,1000,2000,4000,5000,5000]).
-
 activity(Published,S) -> ba_response_time:handle_cast({activity,self(),[],[],false,Published},S).
-tick(S) -> ba_response_time:handle_info(tick,S).
-adjustment_due(#{adjust_cadence := Cadence}=S) ->
-    S#{adjust_cadence := Cadence#{due := erlang:monotonic_time(millisecond)-1}}.
+report(Author,Count,Sum,Rev,S) ->
+    ba_response_time:handle_cast({reported,Author,#{<<"count">> => Count,<<"sum_ns">> => Sum,<<"revision">> => Rev}},S).
 expect_response(Ms) ->
     receive {'$gen_cast',{response_time,#{<<"response_ms">> := Ms}}} -> ok
     after 0 -> ?assert(false) end.
@@ -114,19 +125,11 @@ with_membership(F) ->
     true=register(ba_session_membership,self()),
     try F() after unregister(ba_session_membership) end.
 
-measurement(Id,Count,Sum,S) ->
-    ba_response_time:handle_cast({reported,Id,#{<<"count">> => Count,<<"sum_ns">> => Sum,
-        <<"at">> => erlang:system_time(second)}},S).
-
-playback(Revision,Playing,Started,S) ->
-    ba_response_time:handle_cast({remote_playback,<<"peer">>,#{<<"playing">> => Playing,<<"failed">> => false,
-        <<"started">> => Started,<<"revision">> => Revision}},S).
-
 with_state(F) ->
     Table=ets:new(ba_response_time,[named_table]),
-    try F(#{reports => #{},playback_states => #{},
-        report_cadence => ba_cadence:new([250,500,750,1000,1250,1500,1750,2000],256,0),
-        adjust_cadence => ba_cadence:new([500,1000,2000,4000,5000],1,0),
-        offset_ms => 150,automatic => true,ready => true,published => [],
-        receiver => undefined,active => [],started => [],failed => false,self => <<"local">>,revision_playback => 0})
+    try F(#{observations => ba_observations:new(16),reports => 0,reported => undefined,requested => undefined,
+        playback_states => #{<<"peer">> => #{playing => true,failed => false,revision => 0}},settle_until => 0,
+        offset_ms => 150,automatic => true,ready => true,published => [],trickle => undefined,timer => undefined,
+        receiver => undefined,active => [],started => [],failed => false,self => <<"local">>,
+        revision_playback => 0,report_revision => 0})
     after ets:delete(Table) end.

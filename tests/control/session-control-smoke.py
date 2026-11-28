@@ -115,10 +115,15 @@ def main():
         assert a.request("connect", peer=b.identity["id"]) == {"ok": True}
         for local, remote in ((a, b), (b, a)):
             peer = remote.identity["id"]
-            # Authentication starts an asynchronous capability/name read. Wait
-            # for that read before issuing another request on the same session.
-            wait(local, lambda s: s["links"].get(peer, {}).get("stage") == "authorized"
-                 and peer in s["peer_names"])
+            wait(local, lambda s: s["links"].get(peer, {}).get("stage") == "authorized")
+            # The peer's name arrives as its signed promise, by digest exchange,
+            # and gossip has a direct path: Reception carried only its setup.
+            wait(local, lambda s: peer in s["membership"].get("device_facts", {}))
+            deadline = __import__("time").time() + 20
+            while local.request("direct").get(peer, {}).get("state") != "connected" or \
+                    local.request("direct")[peer]["received"] == 0:
+                assert __import__("time").time() < deadline, local.request("direct")
+                __import__("time").sleep(0.2)
             status = local.request("read", peer=peer)
             assert status == {"ok": True, "value": {"protocol": 1, "link": "authorized"}}, status
         before = b.request("snapshot")["rejected"]
@@ -130,7 +135,7 @@ def main():
             assert s["node"] == "nonode@nohost" and s["nodes"] == []
             assert not s["legacy_started"]
             assert s["children"] == sorted(["ba_contacts", "ba_device_config", "ba_desk_connections_sup", "ba_session", "ba_session_desks", "ba_session_runtime_sup", "ba_sessions", "ba_settings", "ba_permission_pg"])
-        print("PASS: status/capabilities over real Reception, signed and verified requests, link authorization and attack rejection")
+        print("PASS: status/capabilities over real Reception, gossiped Device promises on a direct path, signed and verified requests, link authorization and attack rejection")
     finally:
         for runtime in runtimes:
             runtime.close()

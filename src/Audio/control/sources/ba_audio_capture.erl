@@ -9,7 +9,6 @@
 -export([start/1,stop/1,status/1,start_link/1,unavailable/0]).
 -export([init/1,handle_call/3,handle_cast/2,handle_info/2,terminate/2,format_status/1]).
 
--define(RATE,48000).
 
 start(Kind) ->
     case supported(Kind) of
@@ -56,8 +55,8 @@ handle_call(start,{Caller,_},#{kind := Kind,state := stopped}=S) ->
             {Engine_source,_,_}=source(Kind),
             %% The first start may wait for the OS permission prompt: never
             %% block the caller; publish once the engine confirms.
-            Request=ba_audio_engine:send_command(Engine,#{op => start_capture,source => Engine_source,ssrc => Ssrc,
-                rate => ?RATE,key => Key}),
+            %% The stream keeps the capture device's own rate (the reply's input_rate).
+            Request=ba_audio_engine:send_command(Engine,#{op => start_capture,source => Engine_source,ssrc => Ssrc,key => Key}),
             erlang:send_after(250,self(),heartbeat),
             {reply,ok,S#{state := starting,request => Request,token => Token,owners => Owners,engine => Engine,
                 ssrc => Ssrc,key => Key}};
@@ -66,9 +65,9 @@ handle_call(start,{Caller,_},#{kind := Kind,state := stopped}=S) ->
 handle_call(start,_,S) -> {reply,ok,S};
 handle_call(status,_,S) -> {reply,maps:with([state,error],S),S};
 handle_call({stream,kind},_,#{kind := Kind}=S) -> {reply,{ok,Kind},S};
-handle_call({stream,describe},_,#{anchor := Anchor,engine := Engine,ssrc := Ssrc}=S) ->
-    {ok,#{packet_index := Index}}=ba_audio_engine:command(Engine,#{op => capture_index,ssrc => Ssrc}),
-    {reply,{ok,#{ssrc => Ssrc,key => maps:get(key,S),anchor_ns => Anchor,rate => ?RATE,packet_index => Index}},S};
+handle_call({stream,describe},_,#{started := true,engine := Engine,ssrc := Ssrc,rate := Rate}=S) ->
+    {ok,#{packet_index := Index,position := Position}}=ba_audio_engine:command(Engine,#{op => capture_index,ssrc => Ssrc}),
+    {reply,{ok,#{ssrc => Ssrc,key => maps:get(key,S),rate => Rate,packet_index => Index,position => Position}},S};
 handle_call({stream,describe},_,S) -> {reply,{error,capture_starting},S};
 handle_call({stream,{add_peers,Media,Peers}},_,#{peers := Known}=S) ->
     case maps:is_key(Media,Known) of true -> ok;false -> monitor(process,Media) end,
@@ -82,20 +81,20 @@ handle_cast(_,S) -> {noreply,S}.
 handle_info(Message,#{request := Request,kind := Kind}=S) ->
     case gen_server:check_response(Message,Request) of
         no_reply -> info(Message,S);
-        {reply,{ok,_}} ->
-            D=#{encoding => pcm,sample_format => float32_le,sample_rate => ?RATE,channel_count => 2,
-                clock => ba_session_clock:id(),stream_handler => engine_flac},
+        {reply,{ok,#{input_rate := Rate}}} ->
+            D=#{sample_rate => Rate,channel_count => 2,clock => ba_session_clock:id()},
             {_,Key,Name}=source(Kind),
             {ok,Source}=ba_audio:publish(#{source_key => Key,name => Name,profiles => #{channel => D}},self()),
             monitor(process,Source),
-            {noreply,(maps:remove(request,S))#{state := running,source => Source,source_clock => maps:get(clock,D)}};
+            {noreply,(maps:remove(request,S))#{state := running,source => Source,source_clock => maps:get(clock,D),rate => Rate}};
         {reply,{error,Text}} -> {noreply,(clear(maps:remove(request,S)))#{state := error,error => Text}};
         {error,{Reason,_}} -> {stop,{audio_engine,Reason},maps:remove(request,S)}
     end;
 handle_info(Message,S) -> info(Message,S).
 
-info({ba_audio_engine,Engine,#{event := <<"capture_started">>,anchor_ns := Anchor}},#{engine := Engine}=S) ->
-    {noreply,S#{anchor => Anchor}};
+%% The first frames are on the Session timeline: receivers can be told where.
+info({ba_audio_engine,Engine,#{event := <<"capture_started">>}},#{engine := Engine}=S) ->
+    {noreply,S#{started => true}};
 info(heartbeat,#{kind := Kind,state := State,token := Token}=S) when State=:=running;State=:=starting ->
     case ba_device_permission:valid(Kind,Token) of
         false -> {stop,consent_revoked,stop_capture(S)};
@@ -127,4 +126,4 @@ stop_capture(#{state := State,engine := Engine}=S) when State=:=running;State=:=
 stop_capture(S) -> S.
 unpublish(#{source := Source}) -> try ba_audio:unpublish(Source) catch exit:_ -> ok end;
 unpublish(_) -> ok.
-clear(S) -> (maps:without([engine,ssrc,key,anchor,source,source_clock,token],S))#{peers := #{}}.
+clear(S) -> (maps:without([engine,ssrc,key,started,rate,source,source_clock,token],S))#{peers := #{}}.

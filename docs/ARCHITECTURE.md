@@ -12,7 +12,10 @@ to the same running Device share that memory. An explicitly created observer is
 another ordinary Device with its own identity and memory.
 
 Control and rights requests use one pipeline: authenticate, authorize, approve,
-execute. `ba_device_request` delegates all approval decisions to the serialized
+execute. Every per-kind rule of a Session request (the rights to ask, how old
+it may be, the one module that executes it) is in `ba_device_request`, and
+every authorized request reaches its executor through `ba_device_request:execute/3`.
+`ba_device_request` delegates all approval decisions to the serialized
 `ba_device_config` owner. Rights requests currently wait on the signed Session
 board; resource requests wait in Device configuration. Unifying pending state
 and replacing replicated permission policy with requester-held signed grants

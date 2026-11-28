@@ -43,8 +43,9 @@ def main():
         assert reply.get('ok'), reply
         names = []
         for local, peer in ((a, b), (b, a)):
-            state = control.wait(local, lambda s: peer.identity['id'] in s.get('peer_names', {}))
-            remote_name = state['peer_names'][peer.identity['id']]
+            # Names arrive in the peer's signed gossip note on encounter.
+            state = control.wait(local, lambda s: peer.identity['id'] in s['membership'].get('device_facts', {}))
+            remote_name = state['membership']['device_facts'][peer.identity['id']]['name']
             # "<Device type> | <hardware name> | <instance>"; the type depends on the host.
             assert ' | MacBook Air | ' in remote_name, state
             app = local.request('start_runtime')

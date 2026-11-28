@@ -2,7 +2,7 @@
 
 A Device's identity, its privileges and live transport are separate. There is no
 membership list and no presence list: in a dark Session a Device sees only the
-Devices it bumps into, plus the Manager, and knows nothing about the rest. The model is defined in the [terminology](TERMINOLOGY.md): Devices
+Devices it bumps into and knows nothing about the rest. The model is defined in the [terminology](TERMINOLOGY.md): Devices
 hold privileges; there are no roles. Module and wire names still say `buffee`.
 
 ## Privileges and administration
@@ -21,7 +21,7 @@ ok = ba_buffee_membership:revoke(Device).             %% remove the Device
 
 Each privilege is independent. Only `grant` holders change privileges; running
 Manager or Inspector processes grants nothing. The privileges are one signed,
-versioned **policy** (v2: `members` with permissions, `removed`, `revision`).
+versioned **policy** (v3: `authority`, `members` with permissions, `removed`, `revision`; v3 dropped the retired `manager` field on 2026-11-28).
 Revision 0 follows from the link alone: the creator holds every privilege. Each
 change is the next revision, signed by the `grant` holder that made it, and is
 sent to every present Device. Every Device keeps the latest policy it accepted.
@@ -102,7 +102,7 @@ present Devices is used as a sticky random sample of at most 32 neighbours.
 The Device list shows this Device and the Devices it has encountered (at most 64).
 
 The signed rights statement travels to the Devices it concerns when a `grant`
-holder changes it (rights holders before and after, the removed, the Manager and
+holder changes it (rights holders before and after, the removed and
 the Devices that holder has encountered) and spreads on contact: on every new
 relationship the side with the newer revision sends it. A Device that never
 meets anyone holding a newer statement keeps its older one.

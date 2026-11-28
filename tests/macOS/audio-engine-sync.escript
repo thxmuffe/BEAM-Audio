@@ -36,19 +36,19 @@ main(Args) ->
     Clock=fun(Monotonic) -> Monotonic+erlang:time_offset(nanosecond) end,
     Start=fun() -> {ok,P}=ba_audio_engine:start_link(#{executable => Engine,clock => Clock}),P end,
     [Sender,R1,R2]=[Start() || _ <- [1,2,3]],
-    Key=crypto:strong_rand_bytes(30),Ssrc=rand:uniform(16#7fffffff),Rate=48000,Delay=200,
-    {ok,#{input_rate := InRate}}=ba_audio_engine:command(Sender,#{op => start_capture,source => Source,ssrc => Ssrc,
-        rate => Rate,key => Key}),
+    Key=crypto:strong_rand_bytes(30),Ssrc=rand:uniform(16#7fffffff),Delay=200,
+    %% The stream keeps the capture device's rate; each receiver resamples once.
+    {ok,#{input_rate := Rate}}=ba_audio_engine:command(Sender,#{op => start_capture,source => Source,ssrc => Ssrc,key => Key}),
     Conns=[link(Sender,R,N) || {R,N} <- [{R1,1},{R2,2}]],
     {ok,_}=ba_audio_engine:command(Sender,#{op => route,ssrc => Ssrc,conns => Conns}),
     {ok,_}=ba_audio_engine:command(Sender,#{op => test_loss,percent => Loss}),
-    Anchor=receive {ba_audio_engine,Sender,#{event := <<"capture_started">>,anchor_ns := A}} -> A
-           after 3000 -> io:format("FAIL: capture never started~n"),halt(1) end,
-    {ok,#{packet_index := Index}}=ba_audio_engine:command(Sender,#{op => capture_index,ssrc => Ssrc}),
+    receive {ba_audio_engine,Sender,#{event := <<"capture_started">>}} -> ok
+    after 3000 -> io:format("FAIL: capture never started~n"),halt(1) end,
+    {ok,#{packet_index := Index,position := Position}}=ba_audio_engine:command(Sender,#{op => capture_index,ssrc => Ssrc}),
     OutRates=[begin {ok,#{output_rate := O}}=ba_audio_engine:command(R,#{op => start_speaker,ssrc => Ssrc,rate => Rate,
-        anchor_ns => Anchor,delay_ms => Delay,key => Key,gain => Gain,packet_index => Index}),O end || R <- [R1,R2]],
-    io:format("~ts ~p Hz capture -> ~p Hz stream -> outputs ~p Hz; delay ~p ms; ~p s; ~s~n",
-        [Source,InRate,Rate,OutRates,Delay,Seconds,case Gain>0 of true -> "audible";false -> "silent"end]),
+        position => Position,delay_ms => Delay,key => Key,gain => Gain,packet_index => Index}),O end || R <- [R1,R2]],
+    io:format("~ts ~p Hz capture and stream -> outputs ~p Hz; delay ~p ms; ~p s; ~s~n",
+        [Source,Rate,OutRates,Delay,Seconds,case Gain>0 of true -> "audible";false -> "silent"end]),
     io:format("~6s  ~-24s ~-36s ~-36s~n",["t s","sender error us (mean/max)","receiver 1 error us / missing late","receiver 2 error us / missing late"]),
     %% The first window includes start-up positioning; judge the rest.
     timer:sleep(2000),[ba_audio_engine:command(E,#{op => status}) || E <- [Sender,R1,R2]],

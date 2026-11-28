@@ -1,6 +1,7 @@
 #include "capture.h"
 
-
+#include <algorithm>
+#include <cmath>
 #include <cstdlib>
 #include <cstring>
 
@@ -42,6 +43,7 @@ FLAC__StreamEncoderWriteStatus sender_write(const FLAC__StreamEncoder *, const F
     int size = int(RtpHeader + bytes);
     if (srtp_protect(s.srtp_, packet, &size) != srtp_err_status_ok) return ++s.send_errors_, FLAC__STREAM_ENCODER_WRITE_STATUS_OK;
     s.history_.keep(seq, packet, size);
+    s.octets_ += uint32_t(bytes);
     if (s.test_loss_.load() > 0 && std::rand() % 100 < s.test_loss_.load()) return ++s.test_dropped_, FLAC__STREAM_ENCODER_WRITE_STATUS_OK;
     for (ConnId route : s.routes_)
         if (s.ice_.send(route, packet, size_t(size)))
@@ -61,96 +63,102 @@ void Sender::retransmit(const uint8_t *seqs, int count, ConnId from) {
 }
 
 Sender::Sender(const json &c, Ice &ice) : microphone_(c.value("source", "system") == "mic"), ice_(ice) {
-    ssrc_ = c.at("ssrc"), rate_ = c.at("rate");
-    if (rate_ != 44100 && rate_ != 48000) fail("unsupported stream rate");
+    ssrc_ = c.at("ssrc");
     srtp_ = make_srtp(ssrc_, c.at("key").get<std::string>());
-    int error = 0;
-    src_ = src_new(SRC_SINC_MEDIUM_QUALITY, Channels, &error);
-    if (!src_) fail("resampler: " + std::string(src_strerror(error)));
     encoder_ = FLAC__stream_encoder_new();
     if (!encoder_) fail("FLAC encoder allocation failed");
+}
+
+void Sender::set_input_rate(uint32_t rate) {
+    if (!stream_rate(rate)) fail("unsupported capture rate " + std::to_string(rate));
     FLAC__stream_encoder_set_channels(encoder_, Channels);
     FLAC__stream_encoder_set_bits_per_sample(encoder_, Bits);
-    FLAC__stream_encoder_set_sample_rate(encoder_, rate_);
+    FLAC__stream_encoder_set_sample_rate(encoder_, rate);
     FLAC__stream_encoder_set_blocksize(encoder_, Block);
     FLAC__stream_encoder_set_compression_level(encoder_, 2);
     FLAC__stream_encoder_set_streamable_subset(encoder_, true);
     if (FLAC__stream_encoder_init_stream(encoder_, sender_write, nullptr, nullptr, nullptr, this) != FLAC__STREAM_ENCODER_INIT_STATUS_OK)
         fail("FLAC encoder init failed");
+    rate_.store(rate, std::memory_order_release);
 }
 
 Sender::~Sender() {
     if (encoder_) FLAC__stream_encoder_delete(encoder_);
-    if (src_) src_delete(src_);
     if (srtp_) srtp_dealloc(srtp_);
 }
 
 void Sender::drain(CaptureRing &ring, const Clock &clock) {
-    const uint32_t in_rate = in_rate_.load();
-    if (!in_rate) return ring.discard();
+    const uint32_t rate = rate_.load(std::memory_order_acquire);
+    if (!rate) return ring.discard();
+    const double frame_ns = 1e9 / rate;
     while (ring.records_read.load() < ring.records_written.load(std::memory_order_acquire)) {
         const auto record = ring.records[ring.records_read.load() % CaptureRing::Records];
         const uint64_t first = ring.frames_read.load();
         int64_t session = 0;
         if (!clock.map(record.host, session)) fail("capture before clock mapping");
+        uint32_t skip = 0;  // leading frames of this record that repeat time already sent
         if (!anchored_) {
-            // Stream sample 0 is the first captured frame, at this Session time.
-            anchored_ = true, anchor_ = session;
-            emit({{"event", "capture_started"}, {"ssrc", ssrc_}, {"anchor_ns", anchor_}, {"rate", rate_}});
-        }
-        const double desired = double(session - anchor_) * rate_ / 1e9;
-        double error = stream_pos_ - desired;
-        const int64_t gap = int64_t(record.host - next_host_);
-        next_host_ = record.host + uint64_t(record.frames) * 1000000000ull / in_rate;
-        if (std::fabs(error) > JumpSeconds * rate_ || (frames_ && std::llabs(gap) > GapNs)) {
-            // Renumber from the Session timeline; receivers hear a gap or overlap.
-            ++jumps_;
-            out_pos_ = int64_t(std::llround(desired / Block)) * Block;
-            stream_pos_ = double(out_pos_);
-            filled_ = 0, block_pos_ = out_pos_;
-            src_reset(src_), servo_.reset();
-            error = stream_pos_ - desired;
-        }
-        error_.add(int64_t(error * 1e9 / rate_));
-        // Ahead (error > 0): produce fewer stream samples, so lower the ratio.
-        const double ratio = double(rate_) / in_rate * (1.0 - servo_.correction(error));
-        float input[4096 * Channels];
-        uint32_t left = record.frames;
-        uint64_t at = first;
-        while (left) {
-            const uint32_t n = std::min<uint32_t>(left, 4096);
-            for (uint32_t i = 0; i < n; ++i) {
-                const size_t from = size_t((at + i) % CaptureRing::Frames) * Channels;
-                input[i * 2] = ring.data[from], input[i * 2 + 1] = ring.data[from + 1];
+            // Stream frame 0 is the first captured frame, at this Session time.
+            anchored_ = report_due_ = true;
+            line_ = {pos_, session, frame_ns};
+            emit({{"event", "capture_started"}, {"ssrc", ssrc_}, {"rate", rate}});
+        } else if (const int64_t gap = int64_t(record.host - next_host_); std::llabs(gap) > GapNs) {
+            // The device timeline has a hole or an overlap. A hole stays in the
+            // stream as missing blocks; repeated time is dropped. The line goes on.
+            ++jumps_, report_due_ = true;
+            if (gap > 0) {
+                pos_ += std::llround(double(gap) / frame_ns);
+                pos_ = (pos_ + Block - 1) / Block * Block, filled_ = 0;
+            } else {
+                skip = uint32_t(std::min<int64_t>(record.frames, std::llround(double(-gap) / frame_ns)));
             }
-            long used = 0;
-            while (used < long(n)) {
-                SRC_DATA d{};
-                d.data_in = input + used * Channels;
-                d.input_frames = long(n) - used;
-                d.data_out = resampled_.data();
-                d.output_frames = long(resampled_.size() / Channels);
-                d.src_ratio = ratio;
-                if (src_process(src_, &d)) fail("resampler failed");
-                used += d.input_frames_used;
-                append(resampled_.data(), d.output_frames_gen);
-                if (!d.input_frames_used && !d.output_frames_gen) break;
-            }
-            at += n, left -= n;
         }
-        stream_pos_ += double(record.frames) * ratio;
+        next_host_ = record.host + uint64_t(record.frames) * 1000000000ull / rate;
+        if (skip < record.frames) {
+            // Follow the device clock: where the line puts this frame, against
+            // when it was captured. Ahead (error > 0): frames are shorter.
+            const double captured = double(session) + skip * frame_ns;
+            double error = (line_.at(pos_) - captured) / frame_ns;
+            if (std::fabs(error) > JumpSeconds * rate) {
+                ++jumps_, report_due_ = true;
+                servo_.reset();
+                line_ = {pos_, int64_t(std::llround(captured)), frame_ns};
+                error = 0;
+            }
+            error_.add(int64_t(error * frame_ns));
+            line_ = {pos_, int64_t(std::llround(line_.at(pos_))), frame_ns * (1.0 - servo_.correction(error))};
+            for (uint32_t done = skip; done < record.frames;) {
+                const size_t from = size_t((first + done) % CaptureRing::Frames);
+                const uint32_t n = std::min<uint32_t>(record.frames - done, uint32_t(CaptureRing::Frames - from));
+                append(ring.data.get() + from * Channels, n);
+                done += n;
+            }
+        }
         frames_ += record.frames;
         ring.frames_read.store(first + record.frames, std::memory_order_release);
         ring.records_read.fetch_add(1, std::memory_order_release);
     }
+    position_.store(pos_, std::memory_order_relaxed);
+    if (anchored_ && (report_due_ || next_host_ >= report_host_)) send_report(next_host_);
 }
 
-// Collects resampled frames into fixed blocks; each block becomes one packet.
-void Sender::append(const float *data, long frames) {
-    for (long i = 0; i < frames; ++i) {
-        if (!filled_) block_pos_ = out_pos_;
+// Every 250 ms, and at once after a change: the stream's line for receivers.
+void Sender::send_report(uint64_t host) {
+    report_due_ = false, report_host_ = host + 250000000ull;
+    uint8_t packet[SenderReport + SRTP_MAX_TRAILER_LEN];
+    write_report(packet, {ssrc_, uint32_t(pos_), int64_t(std::llround(line_.at(pos_)))}, uint32_t(next_index_.load()), octets_);
+    int size = SenderReport;
+    if (srtp_protect_rtcp(srtp_, packet, &size) != srtp_err_status_ok) return void(++send_errors_);
+    for (ConnId route : routes_) ice_.send(route, packet, size_t(size));
+    ++reports_;
+}
+
+// Collects frames into fixed blocks; each block becomes one packet.
+void Sender::append(const float *data, uint32_t frames) {
+    for (uint32_t i = 0; i < frames; ++i) {
+        if (!filled_) block_pos_ = pos_;
         block_[filled_ * 2] = data[i * 2], block_[filled_ * 2 + 1] = data[i * 2 + 1];
-        ++out_pos_;
+        ++pos_;
         if (++filled_ == Block) {
             FLAC__int32 pcm[Block * Channels];
             const float full = float((1 << (Bits - 1)) - 1);
@@ -169,6 +177,7 @@ void Sender::append(const float *data, long frames) {
 json Sender::status(const CaptureRing &ring) {
     return {{"ssrc", ssrc_},           {"frames", frames_.load()},        {"sent", sent_.load()},     {"send_errors", send_errors_.load()},
             {"overruns", ring.overruns.load()}, {"jumps", jumps_.load()},
-            {"retransmits", retransmits_.load()}, {"test_dropped", test_dropped_.load()}, {"error", error_.take()}};
+            {"retransmits", retransmits_.load()}, {"test_dropped", test_dropped_.load()}, {"reports", reports_.load()},
+            {"error", error_.take()}};
 }
 }  // namespace ba

@@ -51,7 +51,8 @@ for name in ['kernel', 'stdlib', 'inets', 'crypto', 'asn1', 'public_key', 'ssl']
     shutil.copytree(app / 'ebin', resources / 'lib' / app.name / 'ebin', dirs_exist_ok=True)
 shutil.copytree(ROOT / 'builds/intermediates/control/default/lib/ba_core/ebin',
                 resources / 'lib/ba_core-0.1.0/ebin', dirs_exist_ok=True)
-for name in ['gun', 'cowlib']:
+# ex_ice (the OTP layer's direct paths) and the Elixir runtime it needs.
+for name in ['gun', 'cowlib', 'ex_ice', 'ex_stun', 'ex_turn', 'elixir_uuid', 'elixir', 'logger']:
     shutil.copytree(ROOT / f'builds/intermediates/control/default/lib/{name}/ebin',
                     resources / f'lib/{name}/ebin', dirs_exist_ok=True)
     for license in (ROOT / f'builds/intermediates/control/default/lib/{name}').glob('LICENSE*'):

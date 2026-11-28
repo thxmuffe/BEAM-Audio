@@ -1,7 +1,7 @@
 %% One-shot, addressed controls for a Device's own system-audio publication.
 -module(ba_playback_control).
 -behaviour(gen_server).
--export([start_link/0,request/3,receive_request/2,answer/2,validate/1]).
+-export([start_link/0,request/3,execute/3,answer/2,validate/1]).
 -export([init/1,handle_call/3,handle_cast/2,handle_info/2]).
 
 start_link() -> gen_server:start_link(ba_session_scope:registration(?MODULE),?MODULE,[],[]).
@@ -11,7 +11,8 @@ request(Peer,Direction,Incarnation) ->
     ok=validate(Payload),true=ba_hex:valid(Peer,64),
     ba_session_control:send_session_request(Peer,Payload).
 
-receive_request(Payload,Context) ->
+%% Executor of playback Session requests (ba_device_request).
+execute(_Peer,Payload,Context) ->
     case ba_session_scope:whereis(?MODULE) of
         undefined -> ok;
         Pid ->

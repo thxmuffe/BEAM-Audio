@@ -44,4 +44,26 @@ void write_rtp(uint8_t *packet, uint16_t seq, uint32_t timestamp, uint32_t ssrc)
     packet[2] = uint8_t(seq >> 8), packet[3] = uint8_t(seq);
     for (int i = 0; i < 4; ++i) packet[4 + i] = uint8_t(timestamp >> (24 - 8 * i)), packet[8 + i] = uint8_t(ssrc >> (24 - 8 * i));
 }
+
+namespace {
+constexpr uint64_t NtpUnix = 2208988800ull;  // seconds from 1900 to 1970
+void put32(uint8_t *p, uint32_t v) {
+    for (int i = 0; i < 4; ++i) p[i] = uint8_t(v >> (24 - 8 * i));
+}
+}  // namespace
+
+void write_report(uint8_t *packet, const Report &r, uint32_t packets, uint32_t octets) {
+    packet[0] = 0x80, packet[1] = 200, packet[2] = 0, packet[3] = SenderReport / 4 - 1;
+    const uint64_t seconds = uint64_t(r.session_ns / 1000000000) + NtpUnix, nanos = uint64_t(r.session_ns % 1000000000);
+    put32(packet + 4, r.ssrc), put32(packet + 8, uint32_t(seconds)), put32(packet + 12, uint32_t((nanos << 32) / 1000000000));
+    put32(packet + 16, r.timestamp), put32(packet + 20, packets), put32(packet + 24, octets);
+}
+
+bool parse_report(const uint8_t *packet, int size, Report &out) {
+    if (size < SenderReport || packet[0] >> 6 != 2 || packet[1] != 200) return false;
+    out.ssrc = read32(packet + 4), out.timestamp = read32(packet + 16);
+    const uint64_t seconds = read32(packet + 8), fraction = read32(packet + 12);
+    out.session_ns = int64_t(seconds - NtpUnix) * 1000000000 + int64_t((fraction * 1000000000 + (1ull << 31)) >> 32);
+    return true;
+}
 }  // namespace ba

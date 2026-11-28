@@ -36,7 +36,8 @@ between two Devices on different networks has not been measured.
 ## Response time
 
 The delay between capture and playback that every speaker in the Session uses:
-sample n plays at `anchor + Response time + n / rate`.
+sample n plays at its capture time on its sender's line (from the stream's
+RTCP sender reports) plus the Response time.
 
 **Setting.** The signed membership statement carries the effective delay
 (`response_ms`, 0–3000 ms) and whether adjustment is automatic
@@ -50,45 +51,48 @@ needs no on_air privilege. The Device API accepts a whole number of
 milliseconds or the string `"automatic"` in the `offset` command's
 `offset_ms` field.
 
-**Measurement.** `ba_response_time` (one gen_server per Session scope):
+**Measurement.** `ba_response_time` (one gen_server per Session scope) follows
+the one gossip pattern ([PLAN 4b](PLAN.md)):
 
 - The audio engine collects timing samples locally for speakers that are
   enabled for playback. Its `response` command drains each speaker's sample
   count and exact sum in nanoseconds, alongside its diagnostic percentiles.
-- Signed `response` notes carry a batch count and sum. The Session estimate
-  adds batches from the last two minutes, counting each signed note ID once
-  even if it arrived through several neighbours. The measured value is the
-  total sum divided by the total sample count.
+- Each playing Device reports its newest batch as an observation: a signed
+  `response` note with the count, the sum and a revision (its Session time in
+  milliseconds). Reports are timed by Trickle (`ba_trickle`, RFC 6206): a new
+  playback starts at 250 ms, quiet intervals double up to 3 s, and a report is
+  skipped when two other Devices reported within 10 % (or 2 ms) of this
+  Device's last value in the same interval. The last stream stopping stops
+  reporting.
+- `ba_observations` keeps each Device's newest batch only, so a note that
+  arrives by several routes counts once, and weighs it by age with a 20 s
+  half-life; observations below 1 % weight are forgotten. The measured value
+  is the weighted sum divided by the weighted count.
 - Signed `playback` notes report playback starts, stops and changes in playback
-  failure state. A new playback start resets the reporting cadence throughout
-  the Session. With fresh samples available, the interval starts at 250 ms
-  and grows with the sample count to at most 2 seconds. The timing statistics
-  remain available across cadence resets. Packet-level diagnostics stay local.
-- The Device snapshot exposes the last known playback state for its listed
-  Devices.
+  failure state. The Device snapshot exposes the last known playback state for
+  its listed Devices.
 
 **Automatic adjustment.** In Automatic, a Device with at least one unpaused published input
-(system capture, microphone or any other source) checks whether the setting
-should rise or fall to **2.5 times the measured Session mean**. It uses the exact
-sample count and sum, rounds once to integer milliseconds and caps the result
-at 3000 ms. For example, 45 ms gives 113 ms. Without fresh samples or a ready
-signed setting, it leaves the value unchanged.
+(system capture, microphone or any other source) asks for **2.5 times the
+measured Session mean**, rounded once to integer milliseconds and capped at
+3000 ms. For example, 45 ms gives 113 ms. It is checked whenever a report, the
+playback state, the inputs or the signed setting change, and each new value is
+asked for once. It changes nothing unless audio is streaming (some Device
+reports playing), at least two reports have arrived and the signed setting is
+ready.
 
-Checks start after 500 ms, then use intervals of 1, 2, 4 and at most 5 seconds.
-Starting/resuming an input or starting new playback resets the cadence.
-Stopping/pausing every input or losing the local audio controller stops changes.
+A network switch is not a reason to change it (owner, 2026-11-28). When a
+Device's addresses change, and again when its audio connection returns, it
+discards its current timing window and for 10 seconds neither reports nor
+accepts reports made in that time. Late packets from the switch therefore
+never raise the Session's setting.
+
 The existing authenticated request/approval path applies: a grant holder signs
 the setting, while another Device requests that change from a grant holder.
 Without a reachable grant holder, requests cannot change the shared setting.
 Identical settings do not create new signed revisions. Grant holders check
 the signed mode when processing a measurement, so an adjustment already in
 flight cannot change a fixed delay.
-
-`ba_cadence` is a shared helper for starting with frequent observations and
-spacing them out as they accumulate. Each reporting process owns its cadence
-state and timer. Delay gossip advances using packet sample counts. Automatic
-adjustment advances using completed checks with measurements. Both use the
-same scheduling logic and choose their own intervals and reset events.
 
 ## Not yet verified
 

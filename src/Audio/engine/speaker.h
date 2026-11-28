@@ -1,6 +1,8 @@
 // Speaker: one received stream. The packet thread decodes FLAC frames into a
-// ring indexed by stream sample position; the render callback reads the ring
-// by Session time and resamples it onto the output device.
+// ring indexed by stream sample position and follows the sender's reports of
+// where those positions sit on the Session timeline; the render callback reads
+// the ring by Session time and resamples it onto the output device. This is
+// the stream's only sample-rate conversion.
 #pragma once
 #include <FLAC/stream_decoder.h>
 #include <samplerate.h>
@@ -15,14 +17,14 @@
 #include "timing.h"
 
 namespace ba {
-constexpr uint32_t Blocks = 1024;
-constexpr uint32_t RingFrames = Block * Blocks;  // ~4 s at 48 kHz
+constexpr double RingSeconds = 4.1;  // the longest Response time plus margin
 constexpr uint32_t MaxCallback = 8192;           // largest device callback served
 constexpr uint32_t Chunk = 32;                   // frames handed to the resampler at a time
 
 class Speaker {
    public:
-    // Command map: ssrc, rate, anchor_ns, delay_ms, key, packet_index, gain (optional).
+    // Command map: ssrc, rate, position, delay_ms, key, packet_index, gain (optional).
+    // position: a recent stream position of the sender, to place timestamps.
     Speaker(const json &command, const Clock &clock);
     ~Speaker();
     Speaker(const Speaker &) = delete;
@@ -32,6 +34,8 @@ class Speaker {
     // Packet thread: an SRTP packet for this SSRC (decrypted in place),
     // arriving on ICE connection `from`.
     void receive(uint8_t *packet, int size, ConnId from);
+    // Packet thread: an SRTCP packet for this SSRC: the sender's report.
+    void receive_report(uint8_t *packet, int size);
     // Packet thread: ask the sender again for packets still missing.
     void send_nacks(Ice &ice);
     // Audio thread: add this stream's frames for Session time `present` to mix.
@@ -52,8 +56,12 @@ class Speaker {
     void read_ring(int64_t pos, long frames, float *dest);
 
     const Clock &clock_;
-    uint32_t ssrc_ = 0, rate_ = 0;
-    int64_t anchor_ = 0;
+    uint32_t ssrc_ = 0, rate_ = 0, blocks_ = 0;
+    // The stream's line (sender reports): written here, read by render.
+    StreamMap map_;
+    int64_t position_ = 0;  // where the newest report placed its timestamp
+    Line reported_;         // the newest report (packet thread)
+    bool mapped_ = false;   // packet thread
     std::atomic<int64_t> delay_{0};
     std::atomic<float> gain_{1};
     srtp_t srtp_ = nullptr;
@@ -66,8 +74,8 @@ class Speaker {
     int64_t block_ = 0;
     bool decoded_ = false;
     float decoded_frame_[Block * Channels] = {};  // the packet's frame, committed after decoding
-    std::unique_ptr<float[]> ring_{new float[RingFrames * Channels]()};
-    std::unique_ptr<std::atomic<int64_t>[]> marks_{new std::atomic<int64_t>[Blocks]};
+    std::unique_ptr<float[]> ring_;
+    std::unique_ptr<std::atomic<int64_t>[]> marks_;
     std::atomic<int64_t> read_pos_{0};  // published by render, bounds writes
     // Render state (audio thread only).
     SRC_STATE *src_ = nullptr;
@@ -87,7 +95,9 @@ class Speaker {
     LossTracker loss_;
     // Counters.
     // duplicates: the same packet again (resent while the first copy was still on its way).
-    std::atomic<uint64_t> packets_{0}, duplicates_{0}, late_{0}, early_{0}, rejected_{0}, missing_{0}, jumps_{0};
+    // unmapped: arrived before the sender's first report placed the stream.
+    std::atomic<uint64_t> packets_{0}, duplicates_{0}, late_{0}, early_{0}, rejected_{0}, missing_{0}, jumps_{0}, unmapped_{0},
+        reports_{0};
     ErrorWindow error_;
     // Needed Response time per packet: arrival after capture, plus how far
     // ahead of the speaker the output reads (render_lead_ns_). 1 ms bins.

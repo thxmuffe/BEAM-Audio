@@ -2,9 +2,11 @@
 // packet thread, and the real-time entry points that platform shells call.
 // Erlang decides; this code executes. See docs/AUDIO_ENGINE.md.
 //
-// Timing model: stream sample n plays at Session time anchor + delay + n / rate.
-// Erlang supplies the clock mapping (host ns -> Session ns) and each stream's
-// anchor and delay; capture.cpp and speaker.cpp keep their devices on it.
+// Timing model: a stream frame plays one delay (the Response time) after the
+// Session time its sender's line places it at. Erlang supplies the clock
+// mapping (host ns -> Session ns) and each stream's delay; senders report
+// their lines in RTCP sender reports (capture.cpp); speaker.cpp keeps the
+// output device on them.
 #include "engine.h"
 
 #if defined(_WIN32)
@@ -146,13 +148,20 @@ struct Engine {
     }
 
     // A packet from an ICE connection: a NACK for one of our captures, or media
-    // for one of our speakers (by SSRC: streams from many senders mix here).
+    // or a sender report for one of our speakers (by SSRC: streams from many
+    // senders mix here).
     void receive(uint8_t *packet, int size, ConnId from) {
         uint32_t ssrc = 0;
         const uint8_t *seqs = nullptr;
         int count = 0;
         if (parse_nack(packet, size, ssrc, seqs, count)) {
             if (Sender *s = find_sender(ssrc)) s->retransmit(seqs, count, from);
+            return;
+        }
+        if (is_rtcp(packet, size)) {
+            ssrc = read32(packet + 4);
+            for (auto &slot : speakers)
+                if (Speaker *s = slot.load(); s && s->ssrc() == ssrc) return s->receive_report(packet, size);
             return;
         }
         if (!rtp_ssrc(packet, size, ssrc)) return;
@@ -189,7 +198,7 @@ struct Engine {
         if (op == "capture_index") {
             Sender *s = find_sender(c.at("ssrc"));
             if (!s) fail("no such capture stream");
-            return {{"packet_index", s->packet_index()}};
+            return {{"packet_index", s->packet_index()}, {"position", s->position()}};
         }
         if (op == "route") return route(c.at("ssrc"), c.at("conns").get<std::vector<ConnId>>());
         if (op == "volume") return volume(c.at("ssrc"), c.at("gain"));

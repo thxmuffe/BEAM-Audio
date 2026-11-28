@@ -2,7 +2,7 @@
 -include_lib("eunit/include/eunit.hrl").
 
 authorize_test() ->
-    A = fun ba_device_request:authorize/3,
+    A = fun(Op,Payload,Perms) -> ba_device_request:authorize(Op,Payload,Perms,0) end,
     ?assertEqual(ok,A(<<"status.read">>,#{},[status_read])),
     ?assertEqual({error,forbidden},A(<<"status.read">>,#{},[capabilities_read])),
     ?assertEqual({error,forbidden},A(<<"stream.message">>,#{<<"kind">> => <<"subscribe">>},[stream_read])),
@@ -21,7 +21,7 @@ authorize_test() ->
     ?assertEqual(ok,A(<<"status.reply">>,#{},[])).
 
 session_requests_test() ->
-    A = fun(Kind,Perms) -> ba_device_request:authorize(<<"session.request">>,#{<<"kind">> => Kind},Perms) end,
+    A = fun(Kind,Perms) -> ba_device_request:authorize(<<"session.request">>,#{<<"kind">> => Kind},Perms,0) end,
     ?assertEqual(ok,A(<<"privilege_request">>,[])),
     ?assertEqual(ok,A(<<"privilege_release">>,[])),
     ?assertEqual({error,forbidden},A(<<"rename_request">>,[owner])),
@@ -30,3 +30,10 @@ session_requests_test() ->
     ?assertEqual(ok,A(<<"remove_request">>,[end_session])),
     ?assertEqual({error,forbidden},A(<<"ended">>,[owner])),
     ?assertEqual(ok,A(<<"ended">>,[end_session])).
+
+%% One-shot playback steps must be fresh; other requests have no age limit.
+request_age_test() ->
+    Step = #{<<"kind">> => <<"playback_step">>},
+    ?assertEqual(ok,ba_device_request:authorize(<<"session.request">>,Step,[stream_subscribe],30000)),
+    ?assertEqual({error,forbidden},ba_device_request:authorize(<<"session.request">>,Step,[stream_subscribe],30001)),
+    ?assertEqual(ok,ba_device_request:authorize(<<"session.request">>,#{<<"kind">> => <<"ended">>},[end_session],300000)).

@@ -86,12 +86,84 @@ history and the 2026-11-21 on-device checklists, is in git history.
    a known signal, then correct the Playback Offset and gain per Device.
    Software scheduling is already within a fraction of a millisecond; physical
    speaker timing is not measured yet. This is the step that measures it.
+   *Side note (owner, 2026-11-28):* the UTC clock (NTP, about 1 ms between
+   Devices) is accurate enough for now. Speakers in one small room need much
+   less than 1 ms between them (1 ms is about 34 cm of sound path); the
+   intent is to reach that by microphone calibration rather than a tighter
+   network clock. Calibration corrects constant offsets, so remaining clock
+   jitter between those Devices has to be measured as part of it.
 4. **DSP and immersive audio.** An object/channel renderer over calibrated
    speaker positions, then reverb experiments. **Open question (owner,
    undecided):** which immersive format to target. Dolby Atmos, DTS:X and
    Auro-3D decoders need licences from their owners; IAMF (AOMedia, royalty-free,
    objects and channels) and ADM/BW64 are open. A renderer built on objects
    works with whichever decoder supplies them.
+4b. **One gossip pattern (decided 2026-11-28, not built).** Every gossip
+   behaves the same way, with standard building blocks; see
+   [TERMINOLOGY.md](TERMINOLOGY.md#gossip-promises-and-observations-2026-11-28).
+   - *One record:* `{author, subject, topic, value, revision, at}`, a promise
+     (author = subject) or an observation. The message layer keeps the newest
+     revision per (author, subject, topic), forwards only what is new and knows
+     nothing of meanings.
+   - *One rhythm:* a Trickle timer per Device (RFC 6206): it sends only a
+     digest of its records, from every 250 ms up to every 3 s, and skips a
+     send after hearing k matching digests. A different digest resets it to
+     fast and the two sides exchange only the missing records; a newcomer and
+     a change spread this way, with no separate handover.
+   - *One reasoning:* every rule reads the same exponentially decaying
+     aggregate (newer observations weigh more; two half-lives give the
+     trend). Per topic only validation, scope (Session-wide or neighbourhood),
+     half-life and a small decision function differ. Response time: 2.5 times
+     the weighted mean from at least two authors. Reachability: a publisher
+     is gone when weighted "cannot reach" outweighs "can reach" from at least
+     three authors; its own newer promise always wins; Devices then close
+     their streams to it themselves.
+   - *Removed by it (done 2026-11-28):* `ba_cadence`, the Response time's own
+     rhythms and two-minute freshness, publication repeats every 10 s and
+     their 30 s expiry, the `current` handover and the per-kind note handling.
+   - *Order:* the two pure modules, `ba_trickle` and `ba_observations`;
+     Response time onto them; promises and observations in the message layer
+     (`ba_session_gossip`) — all done 2026-11-28. Next: reachability, so a
+     publisher that vanished is concluded gone. Policy statements and the
+     request board can follow later (newest revision wins, stricter
+     verification); chat stays direct messaging.
+   - *Open:* how a new Device finds a Session when no Device is on air, if
+     Reception lists only publishers. At large scale digests still pass
+     through Reception, so the direct control transport (Backlog) belongs here.
+4c. **Everything between Devices is gossip, sent directly (decided
+   2026-11-28, not built).** Two layers: the OTP layer decides and steers the
+   whole process and talks to other Devices only by gossip; the audio stream
+   layer is passive, opening ports and running audio processes when told.
+   Rights, chat, playback requests and stream setup become gossip records
+   like promises and observations; there are no other messages between
+   Devices. Gossip repairs itself (digests repeat until records agree), so
+   its transport needs no reliability: plain datagrams of at most about
+   1.2 kB. Today every message travels through Reception, every Device polls
+   Reception for present Devices every 2 s, and neighbours come only from
+   Reception. Steps:
+   1. *OTP-layer transport in BEAM (built 2026-11-28 for gossip).* One
+      direct UDP path per neighbour (`ba_direct`) with NAT traversal by
+      ex_ice (Elixir WebRTC's ICE agent, pure BEAM, Apache-2.0); Reception
+      carries only the path setup. Gossip (digest, summary, records) uses the
+      path when connected. Open: the Windows build does not fetch Elixir yet;
+      a failed path stays closed until the neighbour list names that Device
+      again; datagrams above about 1.2 kB rely on IP fragmentation (step 2).
+   2. *Every record fits one datagram.* Small records; summaries split finer.
+   3. *Direct requests become records, one kind at a time:* playback
+      requests and results (addressed records with a short lifetime), chat
+      lines, the request board and policy statements, stream setup. Records
+      meant for one Device are a scope to settle (PLAN 4b) so they need not
+      reach the whole Session.
+   4. *Neighbours introduce neighbours.* Peer sampling after the Hybrid
+      Partial View protocol (Leitão et al. 2007): a few active neighbours
+      and a passive list of Devices heard of in gossip; a common neighbour
+      relays the path setup, as libp2p's Circuit Relay and DCUtR do; a lost
+      neighbour is replaced from the passive list.
+   5. *Reception on demand:* only when joining and when no neighbour is left;
+      no polling. Very large Sessions need Reception to return a small random
+      sample (a Reception change, made when size is tested).
+   Reachability (4b) then means a direct path failed, not Reception's view.
+
 5. **Scale (research, unresolved).** Millions of Devices: how streams reach
    listeners (listeners relaying to listeners, a bounded fan-out tree), how
    Reception's random sample bounds introductions, and how DSP could be
@@ -103,24 +175,41 @@ history and the 2026-11-21 on-device checklists, is in git history.
 - **Erlang decides, the engine executes, audio stays native.** No PCM or
   encoded audio through Erlang. One engine (C++: libjuice ICE, libsrtp, FLAC,
   libsamplerate, NACK) with a thin shell per platform; one transport,
-  `engine_flac_srtp_v2`. See [AUDIO_ENGINE.md](AUDIO_ENGINE.md).
+  `engine_flac_srtp_v3`, stereo FLAC only. See [AUDIO_ENGINE.md](AUDIO_ENGINE.md).
+- **Resample once, at the player (2026-11-28).** A stream keeps its capture
+  device's rate; the sender reports where its frames sit on the Session
+  timeline in RTCP sender reports, and each player converts once to its
+  output. Packets stay 192 frames: larger lossless blocks exceed a safe
+  datagram size.
 - **Drift is slewed; discontinuities re-position (2026-11-27).** Clock drift is
-  slewed through the resampler (at most 1000 ppm). A hole of more than 5 ms in a
-  device's timeline, or an error over 20 ms, re-positions at once.
+  followed by the sender's line and the player's resampler (at most 1000 ppm).
+  A hole of more than 5 ms in a device's timeline, or an error over 20 ms,
+  re-positions at once.
 - **Continuous media follows the shared Session schedule.** Sample positions
   and explicit Session-time mappings decide playback; arrival time does not.
   Each Device reads UTC itself; Session time is UTC.
 - **Response time:** Automatic (default) asks for 2.5 times the gossiped,
-  sample-weighted Session delay; 250 ms and 2 s are fixed signed choices.
-- **No Manager; boards and gossip (2026-11-19).** Devices meet through
-  Reception (a sticky random sample of at most 32 neighbours). Signed,
-  grow-only request boards; signed publication notes. Every Session message is
+  sample-weighted Session delay, only while audio streams and at least two
+  measurements are fresh; a network switch never adjusts it (2026-11-28).
+  250 ms and 2 s are fixed signed choices.
+- **No Manager; boards and gossip (2026-11-19).** Devices first meet through
+  Reception (today a sticky random sample of at most 32 neighbours; to become
+  first contact only, 4c). Signed, grow-only request boards; signed promises
+  and observations (4b). Every Session message is
   sealed end to end. A join certificate signed by the invitation key proves
   admission per request; there is no membership list.
 - **Need-to-know Sessions.** No Device needs to know or reach everyone. ON AIR
   Devices push "subscribe to my audio" and "open your speakers"; listeners do
   not discover sources. Routine checks stay on relevant peers and active
   streams; Session-wide reads belong to an explicit Inspector.
+- **Devices tell, they are not asked; gossip only on events (owner,
+  2026-11-28).** New information enters gossip once, when it happens; nothing
+  is broadcast on a timer and nothing is sent twice. A Device's public facts
+  (name, playback-control offer, audio error) travel in a signed `device` note
+  when they change, and the current note is handed once to each Device it
+  meets (not forwarded). Direct reads are only the consent-gated Inspector
+  reads of private diagnostics and logs. Timed sends that remain are listed
+  under Backlog, Cleanup.
 - **One Device request/approval pipeline.** The executing Device authenticates
   the requester, checks rights and local consent, approves manually or
   automatically, then acts. Signatures and evidence are verified for each
@@ -146,7 +235,15 @@ history and the 2026-11-21 on-device checklists, is in git history.
   compatibility paths. Breaking compatibility is accepted.
 - **Shared frontend.** Web, macOS, iOS and Windows render the same assets; page
   zoom scales only the page area (2026-11-27).
-- Reception stays a small opaque service; nothing here needs a Reception update.
+- **Reception only when nothing else works (owner, 2026-11-28).** Gossip is
+  the Session's primary channel for information; Reception only lets a Device
+  into the gossip. Reception is not a central server but the necessary evil that lets Devices reach each
+  other across firewalls and NATs. It has two jobs: first contact (a Device
+  with no neighbour gets a few Devices present now) and carrying setup
+  messages until a direct connection exists. Everything else, gossip, rights,
+  chat and requests, travels on direct connections between Devices, and a
+  running Session goes on without Reception while a Device has a neighbour.
+  Reception stays a small opaque service.
 - Crash notices stay visible in chat; engine crash reports are posted in full
   during development. Version on every home page: `0.<OpenSound commit count>`.
 
@@ -181,10 +278,36 @@ Track requests (Next/Previous) work only with Music on macOS.
 
 ## Backlog
 
-**Cleanup (remaining passes).** One request behaviour; erlfmt + elvis, one
-module per concept; the `dsp` consent that gates nothing (revisit with
-Processing); `audio_automation=false` observer states; test-only exports;
-component docs describing removed behaviour; PROGRESS.md condensation.
+**Cleanup (remaining passes).** erlfmt + elvis, one module per concept; the
+`dsp` consent that gates nothing (revisit with Processing);
+`audio_automation=false` observer states; test-only exports; PROGRESS.md
+condensation. Noted 2026-11-28, not fixed yet (owner: note only):
+- `src/control/test/ba_audio_catalog_events_tests.erl` has a syntax error and
+  blocks the EUnit runner; it tests an old receiver shape.
+- Stale docs: `AUDIO_NETWORKING.md` (Buffee, Manager, an independent playback
+  target per packet), `SESSION_CONTROL_PROTOCOL.md` (Manager job records),
+  `tests/control/README.md` (AAC, a removed `native-stream-smoke.py`), and a
+  link in `AUDIO_ENGINE.md` to a plan anchor that no longer exists.
+- Legacy output fields in `ba_audio_diagnostics` (`scheduled_frames`,
+  `queued_buffers`, `rejected_buffers`, `backend`, ...) from earlier players.
+- The engine's `test_loss` drops packets with `std::rand` on the packet
+  thread; loss could be simulated by the OS (`dnctl`/`pfctl`, `netem`) instead.
+- Peer reads: `status.read` (with its signed `status_read` permission) is
+  used only by tests and can go. The Inspector reads (capabilities with
+  metrics, inspect) allow one read in flight per peer and repeat a
+  read/reply/error triple per kind.
+- Timed sends left after the 2026-11-28 gossip check (decisions open):
+  publication notes are re-sent every 10 s and expire after 30 s, which is
+  also how listeners notice a publisher that vanished without withdrawing;
+  Response-time batches are gossiped every 0.25–2 s while playing; the
+  metrics monitor asks for meter notes at most once a second. Outside gossip:
+  a hello every 10 s to each subscribed publisher (`maintain_links`), Reception
+  lookups every 2 s, and a check-in every 2 s until a policy arrives.
+  Flooding itself delivers each note once per neighbour link (deduplicated by
+  ID); Plumtree (epidemic broadcast trees) is the established way to cut that
+  to about one copy per Device.
+- Pending approvals still live in two places (the signed board for rights,
+  Device configuration for resources); unifying them is the Rights item below.
 
 **Rights.** Requester-held signed grants; unify pending request state; time-limited
 grants; per-Session trust differences; boards as replicated logs so a returning
@@ -195,8 +318,7 @@ applications); follow default-device changes on every shell; a playback test
 with a known tone started and stopped by the test (counters alone can pass for
 silence); TURN only if real cross-network checks show it is needed.
 
-**Topology.** Clock master on an ON AIR Device; direct control transport instead
-of routing control through Reception; evaluate SWIM-style dissemination.
+**Topology.** Clock master on an ON AIR Device.
 
 **Store distribution and invitation links (2027).** https invitation links on an
 owned domain (Universal Links, App Links, Windows App URI Handlers) with a

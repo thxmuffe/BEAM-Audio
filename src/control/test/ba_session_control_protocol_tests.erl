@@ -13,7 +13,7 @@ invitation() -> ba_session_passport:invitation_key(binary:copy(<<"5">>,32)).
 %% Each Device signs its own join certificate with the link's invitation key.
 policy(Self,Members) ->
     {Invitation,Key} = invitation(),
-    #{session => session(),authority => Self,manager => Self,revision => 1,invitation => Invitation,
+    #{session => session(),authority => Self,revision => 1,invitation => Invitation,
       join => ba_session_passport:join(session(),Self,Key),members => Members,defaults => [],removed => []}.
 
 otp_diagnostics_redact_keys_test() ->
@@ -410,3 +410,40 @@ playback_directions_test() ->
     Step=fun(D) -> ba_playback_control:validate(#{<<"kind">> => <<"playback_step">>,<<"direction">> => D,<<"incarnation">> => Inc}) end,
     [?assertEqual(ok,Step(D)) || D <- [<<"previous">>,<<"next">>,<<"playpause">>]],
     ?assertError(_,Step(<<"stop">>)).
+
+%% The gossip exchange travels through signed Session control intact.
+gossip_exchange_roundtrip_test() ->
+    {A,B,KA,_,SA,SB}=connected(),
+    {_,PrivA}=KA,
+    Record=ba_session_gossip:sign(maps:get(policy,SA),A,PrivA,
+        {A,<<"device">>,#{<<"name">> => <<"Phone">>,<<"playback_control">> => null,<<"audio_error">> => false}},
+        erlang:system_time(millisecond)),
+    Id=ba_session_gossip:key_id({A,A,<<"device">>}),
+    lists:foldl(fun({N,Payload},{SA0,SB0}) ->
+        RequestId=list_to_binary(io_lib:format("~32.16.0B",[N])),
+        {ok,Packet,SA1}=p(session_message,[B,RequestId,Payload,5+N,SA0]),
+        Received=p(receive_packet,[A,Packet,6+N,SB0]),
+        ?assertMatch({N,{ok,[],[{session,RequestId,Payload,_}],_}},{N,Received}),
+        {ok,_,_,SB1}=Received,
+        {SA1,SB1}
+    end,{SA,SB},[{1,#{<<"kind">> => <<"digest">>,<<"digest">> => ba_session_gossip:digest(#{})}},
+                 {2,#{<<"kind">> => <<"summary">>,<<"entries">> => #{Id => erlang:system_time(millisecond)}}},
+                 {3,#{<<"kind">> => <<"summary">>,<<"entries">> => #{}}},
+                 {4,#{<<"kind">> => <<"records">>,<<"records">> => #{Id => Record}}}]).
+
+%% Two routes may reorder packets: each sequence is taken once within the
+%% window, and a repeat or anything older than the window is refused.
+reordered_packets_are_taken_once_within_the_window_test() ->
+    {A,B,_,_,SA,SB}=connected(),
+    Chat=fun(N,S) -> p(chat_message,[B,list_to_binary(io_lib:format("~32.16.0B",[N])),<<"hi">>,10+N,S]) end,
+    {ok,First,SA1}=Chat(1,SA),
+    {ok,Second,SA2}=Chat(2,SA1),
+    {ok,_,_,SB1}=p(receive_packet,[A,Second,20,SB]),
+    {ok,_,_,SB2}=p(receive_packet,[A,First,21,SB1]),
+    ?assertMatch({error,_,_},p(receive_packet,[A,First,22,SB2])),
+    ?assertMatch({error,_,_},p(receive_packet,[A,Second,22,SB2])),
+    %% 70 newer packets later, the first ones are outside the window.
+    {Late,SA3}=lists:foldl(fun(N,{_,S}) -> {ok,P,S1}=Chat(N,S),{P,S1} end,{none,SA2},lists:seq(3,72)),
+    {ok,_,_,SB3}=p(receive_packet,[A,Late,30,SB2]),
+    {ok,Old,_}=Chat(73,SA3),_=Old,
+    ?assertMatch({error,_,_},p(receive_packet,[A,First,31,SB3])).

@@ -4,19 +4,33 @@
 %% The setting is a signed Session setting held in the membership statement
 %% (like the Session name), signed by grant holders on member requests.
 %%
-%% Each playing Device reports batches of packet timings. The Session estimate
-%% combines the sample counts and exact sums from fresh, distinct batches.
-%% Devices publishing any input request 2.5 times that mean as the setting.
+%% The measurement follows the one gossip pattern (PLAN 4b). Each playing
+%% Device observes the delay its packets needed and reports its newest batch
+%% as an observation; ba_observations keeps each Device's newest one and
+%% weighs it by age (half-life ?HALF_LIFE_MS). Reports are timed by Trickle
+%% (ba_trickle): often after playback starts, then sparser, at most ?IMAX_MS
+%% apart, and skipped when ?K other Devices already reported about the same
+%% delay. Devices publishing any input request 2.5 times the weighted mean as
+%% the setting, when it changes, while audio plays and after at least
+%% ?MIN_REPORTS reports. A network switch is not a reason to change it:
+%% timings measured around one are discarded.
 -module(ba_response_time).
 -behaviour(gen_server).
--export([start_link/0,default/0,valid/1,valid_selection/1,current/0,view/0,playback_states/0,set/1,setting/1,activity/4,remote_playback/2,reported/2]).
+-export([start_link/0,default/0,valid/1,valid_selection/1,current/0,view/0,playback_states/0,set/1,setting/1,activity/4,remote_playback/2,reported/2,network_changed/0]).
 -export([init/1,handle_call/3,handle_cast/2,handle_info/2]).
 -define(MAX_MS,3000).
--define(FIRST_REPORT_MS,250).
--define(MATURE_SAMPLES,256).
--define(MAX_REPORT_MS,2000).
--define(FRESH_S,120).
--define(FIRST_ADJUST_MS,500).
+-define(IMIN_MS,250).
+-define(IMAX_MS,3000).
+-define(K,2).
+-define(HALF_LIFE_MS,20000).
+-define(PRUNE_BELOW,0.01).
+-define(AUTHORS,16).
+-define(MIN_REPORTS,2).
+%% Another report is about the same delay when within this share or 2 ms.
+-define(SAME_SHARE,0.1).
+%% How long timings stay out after this Device's network changes or its audio
+%% reconnects; late packets from the switch would otherwise raise the setting.
+-define(SETTLE_MS,10000).
 
 start_link() -> gen_server:start_link(ba_session_scope:registration(?MODULE),?MODULE,[],[]).
 
@@ -35,11 +49,11 @@ current() ->
 %% Setting and measurement, for the monitor and the UI.
 view() ->
     D=snapshot(),
-    {Count,Sum}=totals(D),
+    #{count := Count,sum := Sum,mean := Mean}=measured(D),
     #{offset_ms => maps:get(offset_ms,D,null),automatic => maps:get(automatic,D,true),
       revision => maps:get(revision,D,null),ready => maps:get(ready,D,false),
-      measured_ms => case Count of 0 -> null;_ -> round(Sum/Count/1000000) end,
-      measurement_count => Count,measurement_sum_ns => Sum}.
+      measured_ms => case Mean of undefined -> null;_ -> round(Mean/1000000) end,
+      measurement_count => round(Count),measurement_sum_ns => round(Sum)}.
 playback_states() ->
     maps:map(fun(_,#{playing := Playing,failed := Failed}) -> #{playing => Playing,failed => Failed} end,
         maps:get(playback_states,snapshot(),#{})).
@@ -47,52 +61,56 @@ set(Ms) -> ba_session_membership:set_response_time(Ms).
 
 %% From membership: the signed setting changed.
 setting(Setting) -> cast({setting,Setting}).
-%% From gossip: another Device's measured value.
-reported(Id,Body) -> cast({reported,Id,Body}).
+%% From gossip: another Device's observed delay.
+reported(Author,Body) -> cast({reported,Author,Body}).
 activity(Known,Playing,Failed,Published) -> cast({activity,self(),Known,Playing,Failed,Published}).
 remote_playback(Device,Body) -> cast({remote_playback,Device,Body}).
+%% From the audio route: this Device's network changed, or its audio reconnected.
+network_changed() -> cast(network_changed).
 cast(Message) -> gen_server:cast(ba_session_scope:ref(?MODULE),Message).
 
 init([]) ->
     ba_session_scope:new_table(?MODULE,[named_table,protected,{read_concurrency,true}]),
     {Pub,_}=ba_device_store:identity(),
-    erlang:send_after(?FIRST_REPORT_MS,self(),tick),
     %% Membership starts first and may have published the setting already.
     {Ms,Auto,Revision,Ready}=ba_session_membership:response_setting(),
-    {ok,save(reset_cadence(true,#{self => binary:encode_hex(Pub),offset_ms => Ms,automatic => Auto,
-               revision => Revision,ready => Ready,reports => #{},playback_states => #{},
-               active => [],started => [],failed => false,receiver => undefined,revision_playback => 0,
-               published => []}))}.
+    {ok,save(#{self => binary:encode_hex(Pub),offset_ms => Ms,automatic => Auto,revision => Revision,ready => Ready,
+               observations => ba_observations:new(?AUTHORS),reports => 0,reported => undefined,requested => undefined,
+               playback_states => #{},active => [],started => [],failed => false,receiver => undefined,
+               revision_playback => 0,report_revision => 0,published => [],settle_until => 0,trickle => undefined,timer => undefined})}.
 
 handle_call(_,_,S) -> {reply,{error,unsupported},S}.
 
-handle_cast({setting,{Ms,Auto,Revision,Ready}},#{automatic := WasAuto}=S) ->
-    Next=S#{offset_ms := Ms,automatic := Auto,revision := Revision,ready := Ready},
-    {noreply,save(case Auto andalso not WasAuto of true -> reset_adjustment(Next);false -> Next end)};
-handle_cast({reported,Id,#{<<"count">> := N,<<"sum_ns">> := Sum,<<"at">> := At}},S) ->
-    {noreply,save(add_report(Id,N,Sum,At,S))};
+handle_cast({setting,{Ms,Auto,Revision,Ready}},S) ->
+    {noreply,save(adjust(S#{offset_ms := Ms,automatic := Auto,revision := Revision,ready := Ready,requested := undefined}))};
+handle_cast({reported,Author,#{<<"count">> := N,<<"sum_ns">> := Sum,<<"revision">> := Rev}},S) ->
+    {noreply,save(adjust(consistent(N,Sum,observe(Author,{N,Sum},Rev,S))))};
+handle_cast(network_changed,S) ->
+    _ = measure(),
+    {noreply,S#{settle_until := now_utc()+?SETTLE_MS}};
 handle_cast({activity,Pid,Known,Active,Failed,Published},#{receiver := Receiver}=S) ->
     Next=case Receiver of
         {Pid,_} -> S;
         undefined -> S#{receiver := {Pid,monitor(process,Pid)}};
         {_,Ref} -> demonitor(Ref,[flush]),S#{receiver := {Pid,monitor(process,Pid)}}
     end,
-    {noreply,save(publications(Published,local_playback(Known,Active,Failed,Next)))};
+    {noreply,save(adjust(local_playback(Known,Active,Failed,Next#{published := Published})))};
 handle_cast({remote_playback,Device,#{<<"playing">> := Playing,<<"failed">> := Failed,
         <<"started">> := Started,<<"revision">> := Revision}},#{playback_states := States}=S) ->
     case Revision > maps:get(revision,maps:get(Device,States,#{}),0) of
         true ->
             Next=S#{playback_states := States#{Device => #{playing => Playing,failed => Failed,revision => Revision}}},
-            {noreply,save(reset_cadence(Started,Next))};
+            {noreply,save(adjust(case Started of true -> restart(Next);false -> Next end))};
         false -> {noreply,S}
     end;
 handle_cast(_,S) -> {noreply,S}.
 
-handle_info(tick,S) ->
-    erlang:send_after(?FIRST_REPORT_MS,self(),tick),
-    {noreply,save(adjust(report(expire(S))))};
+handle_info({trickle,Ref},#{timer := Ref,trickle := T}=S) ->
+    {Action,Next}=ba_trickle:fire(T,now_ms()),
+    Sent=case Action of send -> report(S);quiet -> S end,
+    {noreply,save(adjust(schedule(Sent#{trickle := Next})))};
 handle_info({'DOWN',Ref,process,Pid,_},#{receiver := {Pid,Ref}}=S) ->
-    {noreply,save(publications([],local_playback([],[],false,S#{receiver := undefined})))};
+    {noreply,save(local_playback([],[],false,S#{receiver := undefined,published := []}))};
 handle_info(_,S) -> {noreply,S}.
 
 local_playback(Known,Active,Failed,#{active := Old,started := Previous,failed := OldFailed,
@@ -101,86 +119,96 @@ local_playback(Known,Active,Failed,#{active := Old,started := Previous,failed :=
     Playing=Active=/=[],
     Remembered=lists:usort(Active++[Id || Id <- Previous,lists:member(Id,Known)]),
     Next=S#{active := Active,started := Remembered,failed := Failed},
-    case Started orelse Playing=/=(Old=/=[]) orelse Failed=/=OldFailed of
+    Reported=case Started orelse Playing=/=(Old=/=[]) orelse Failed=/=OldFailed of
         true ->
             Revision=max(erlang:system_time(microsecond),maps:get(revision_playback,S)+1),
-            Fields=#{<<"playing">> => Playing,<<"failed">> => Failed,<<"started">> => Started,<<"revision">> => Revision},
-            publish(<<"playback">>,Fields),
+            ba_session_gossip:promise(<<"playback">>,#{<<"playing">> => Playing,<<"failed">> => Failed,<<"started">> => Started}),
             case Playing=/=(Old=/=[]) of
                 true -> ba_audio_observer:request_levels();
                 false -> ok
             end,
-            reset_cadence(Started,Next#{revision_playback := Revision,playback_states :=
-                States#{Self => #{playing => Playing,failed => Failed,revision => Revision}}});
+            Next#{revision_playback := Revision,playback_states :=
+                States#{Self => #{playing => Playing,failed => Failed,revision => Revision}}};
         false -> Next
-    end.
-
-reset_cadence(true,S) ->
-    Intervals=lists:seq(?FIRST_REPORT_MS,?MAX_REPORT_MS,?FIRST_REPORT_MS),
-    reset_adjustment(S#{report_cadence => ba_cadence:new(Intervals,?MATURE_SAMPLES,now_ms())});
-reset_cadence(false,S) -> S.
-
-%% All unpaused inputs share one Session policy, regardless of source type.
-publications(Published,#{published := Previous}=S) ->
-    Next=S#{published := Published},
-    case Published--Previous of
-        [] -> Next;
-        _ -> reset_adjustment(Next)
-    end.
-
-reset_adjustment(S) ->
-    S#{adjust_cadence => ba_cadence:new([?FIRST_ADJUST_MS,1000,2000,4000,5000],1,now_ms())}.
-
-adjust(#{published := []}=S) -> S;
-adjust(#{ready := false}=S) -> S;
-adjust(#{automatic := false}=S) -> S;
-adjust(#{adjust_cadence := Cadence}=S) ->
-    Now=now_ms(),
-    case ba_cadence:due(Cadence,Now) of
-        false -> S;
-        true ->
-            Observed=adjust_from_mean(totals(S),maps:get(offset_ms,S)),
-            S#{adjust_cadence := ba_cadence:schedule(ba_cadence:observe(Cadence,Observed),Now)}
-    end.
-
-adjust_from_mean({0,_},_) -> 0;
-adjust_from_mean({Count,Sum},Current) ->
-    %% Use the exact weighted mean, then round once to whole ms.
-    Ms=min(?MAX_MS,round(Sum*5/(Count*2000000))),
-    case Ms=:=Current of
-        true -> ok;
-        false -> ba_session_membership:adjust_response_time(Ms)
     end,
-    1.
+    case {Started,Playing} of
+        {true,_} -> restart(Reported);
+        {_,false} -> stop(Reported);
+        _ -> Reported
+    end.
 
-totals(S) ->
-    lists:foldl(fun({N,Ns,_},{Count,Sum}) -> {Count+N,Sum+Ns} end,
-        {0,0},maps:values(maps:get(reports,S,#{}))).
+%% ---- Reporting (Trickle) -------------------------------------------------------
+%% A new playback starts reporting from Imin; a stopped one stops it.
+restart(#{active := []}=S) -> S;
+restart(#{trickle := undefined}=S) -> schedule(S#{trickle := ba_trickle:new(?IMIN_MS,?IMAX_MS,?K,now_ms())});
+restart(#{trickle := T}=S) -> schedule(S#{trickle := ba_trickle:reset(T,now_ms())}).
+stop(#{timer := Timer}=S) ->
+    case Timer of undefined -> ok;_ -> erlang:cancel_timer(Timer) end,
+    S#{trickle := undefined,timer := undefined}.
+schedule(#{trickle := undefined}=S) -> S;
+schedule(#{trickle := T,timer := Old}=S) ->
+    case Old of undefined -> ok;_ -> erlang:cancel_timer(Old) end,
+    Ref=make_ref(),
+    erlang:send_after(max(0,ba_trickle:due(T)-now_ms()),self(),{trickle,Ref}),
+    S#{timer := Ref}.
 
-report(#{active := []}=S) -> S;
-report(#{report_cadence := Cadence}=S) ->
-    Now=now_ms(),
-    case ba_cadence:due(Cadence,Now) of
-        false -> S;
-        true ->
-            case measure() of
-                {0,_} -> S;
-                {Count,Sum} ->
-                    %% A note's signed ID is its batch ID on every route.
-                    Id=publish(<<"response">>,#{<<"count">> => Count,<<"sum_ns">> => Sum}),
-                    #{report_cadence := Observed}=Next=add_report(Id,Count,Sum,erlang:system_time(second),S),
-                    Next#{report_cadence := ba_cadence:schedule(Observed,Now)}
+%% This Device's newest batch, as an observation for the Session. While the
+%% network settles the batch is measured and discarded.
+report(S) ->
+    case {measure(),now_utc() < maps:get(settle_until,S)} of
+        {{0,_},_} -> S;
+        {_,true} -> S;
+        {{Count,Sum},false} ->
+            Rev=max(now_utc(),maps:get(report_revision,S)+1),
+            ba_session_gossip:observe(session,<<"response">>,#{<<"count">> => Count,<<"sum_ns">> => Sum}),
+            observe(maps:get(self,S),{Count,Sum},Rev,S#{report_revision := Rev,reported := Sum/Count})
+    end.
+
+%% Another Device reported about the delay this one last reported: this
+%% Device's next report would add nothing (Trickle's consistent message).
+consistent(N,Sum,#{reported := Mine,trickle := T}=S) when is_number(Mine),T=/=undefined ->
+    case abs(Sum/N-Mine) =< max(2000000,?SAME_SHARE*Mine) of
+        true -> S#{trickle := ba_trickle:heard(T)};
+        false -> S
+    end;
+consistent(_,_,S) -> S.
+
+%% Batches measured while this Device's network settles include the switch.
+observe(Author,Value,Rev,S) ->
+    case Rev < maps:get(settle_until,S) of
+        true -> S;
+        false ->
+            Old=maps:get(observations,S),
+            case ba_observations:put(Author,Value,Rev,Rev,Old) of
+                Old -> S;  % already known: the same report by another route
+                New -> S#{observations := ba_observations:prune(New,?HALF_LIFE_MS,now_utc(),?PRUNE_BELOW),
+                          reports := maps:get(reports,S)+1}
             end
     end.
 
-publish(Kind,Fields) ->
-    ba_session_membership:announce(Kind,Fields).
+measured(#{observations := O}) -> ba_observations:aggregate(O,?HALF_LIFE_MS,now_utc());
+measured(_) -> #{count => 0,sum => 0,mean => undefined}.
 
-add_report(Id,N,Sum,At,#{reports := Reports,report_cadence := Cadence}=S) ->
-    case maps:is_key(Id,Reports) of
-        true -> S;
-        false -> S#{reports := Reports#{Id => {N,Sum,At}},report_cadence := ba_cadence:observe(Cadence,N)}
+%% ---- Automatic adjustment ------------------------------------------------------
+%% Checked whenever something it depends on changes; each new value is asked
+%% for once.
+adjust(#{published := []}=S) -> S;
+adjust(#{ready := false}=S) -> S;
+adjust(#{automatic := false}=S) -> S;
+adjust(#{reports := N}=S) when N < ?MIN_REPORTS -> S;
+adjust(S) ->
+    case {playing(S),measured(S)} of
+        {true,#{mean := Mean}} when is_number(Mean) ->
+            Ms=min(?MAX_MS,round(Mean*5/2000000)),
+            case Ms=:=maps:get(offset_ms,S) orelse Ms=:=maps:get(requested,S) of
+                true -> S;
+                false -> ba_session_membership:adjust_response_time(Ms),S#{requested := Ms}
+            end;
+        _ -> S
     end.
+
+%% Audio is streaming: some Device in the Session is playing it.
+playing(#{playback_states := States}) -> lists:any(fun(#{playing := P}) -> P end,maps:values(States)).
 
 %% Reading the engine drains each speaker's current window exactly once.
 measure() ->
@@ -197,12 +225,10 @@ measure() ->
             catch exit:_ -> {0,0} end
     end.
 
-expire(#{reports := R}=S) ->
-    Old=erlang:system_time(second)-?FRESH_S,
-    S#{reports := maps:filter(fun(_,{_,_,At}) -> At>Old end,R)}.
-
 now_ms() -> erlang:monotonic_time(millisecond).
-save(S) -> ets:insert(ba_session_scope:table(?MODULE),{state,maps:with([offset_ms,automatic,revision,ready,reports,playback_states],S)}),S.
+%% Observations carry Session time (UTC) so their ages agree across Devices.
+now_utc() -> erlang:system_time(millisecond).
+save(S) -> ets:insert(ba_session_scope:table(?MODULE),{state,maps:with([offset_ms,automatic,revision,ready,observations,playback_states],S)}),S.
 snapshot() ->
     try ets:lookup(ba_session_scope:table(?MODULE),state) of [{state,D}] -> D;_ -> #{}
     catch error:badarg -> #{} end.

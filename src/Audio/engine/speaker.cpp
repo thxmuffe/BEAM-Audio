@@ -1,6 +1,7 @@
 #include "speaker.h"
 
 #include <algorithm>
+#include <cmath>
 #include <cstring>
 #include <vector>
 
@@ -60,11 +61,14 @@ std::vector<uint8_t> flac_header(uint32_t rate) {
 
 Speaker::Speaker(const json &c, const Clock &clock) : clock_(clock) {
     ssrc_ = c.at("ssrc"), rate_ = c.at("rate");
-    anchor_ = c.at("anchor_ns").get<int64_t>();
+    position_ = c.at("position").get<int64_t>();
     delay_.store(c.at("delay_ms").get<int64_t>() * 1000000);
     gain_.store(c.value("gain", 1.0f));
-    if (rate_ != 44100 && rate_ != 48000) fail("unsupported stream rate");
-    for (uint32_t i = 0; i < Blocks; ++i) marks_[i].store(-1);
+    if (!stream_rate(rate_)) fail("unsupported stream rate");
+    blocks_ = uint32_t(std::ceil(RingSeconds * rate_ / Block));
+    ring_.reset(new float[size_t(blocks_) * Block * Channels]());
+    marks_.reset(new std::atomic<int64_t>[blocks_]);
+    for (uint32_t i = 0; i < blocks_; ++i) marks_[i].store(-1);
     srtp_ = make_srtp(ssrc_, c.at("key").get<std::string>());
     initial_index_ = c.at("packet_index").get<uint64_t>();
     if (initial_index_ >= (uint64_t(1) << 48)) fail("invalid SRTP packet index");
@@ -78,9 +82,7 @@ Speaker::Speaker(const json &c, const Clock &clock) : clock_(clock) {
     const auto header = flac_header(rate_);
     packet_ = header.data(), packet_size_ = header.size(), packet_offset_ = 0;
     if (!FLAC__stream_decoder_process_until_end_of_metadata(decoder_)) fail("FLAC header rejected");
-    int64_t now = 0;
-    if (!clock.map(host_now_ns(), now)) fail("clock mapping required before start_speaker");
-    read_pos_.store(int64_t(std::floor(double(now - anchor_ - delay_.load()) * rate_ / 1e9)));
+    if (!clock.ready()) fail("clock mapping required before start_speaker");
 }
 
 Speaker::~Speaker() {
@@ -101,30 +103,57 @@ void Speaker::receive(uint8_t *packet, int size, ConnId from) {
     // change with the sender's network), and its sequence shows what is lost.
     source_ = from, has_source_ = true;
     loss_.received(rtp.seq);
+    Line line;
+    if (!map_.read(line)) return void(++unmapped_);
     // Extend the 32-bit timestamp to the stream position nearest the reader.
     const int64_t read = read_pos_.load(std::memory_order_acquire);
     const int64_t pos = read + int32_t(rtp.timestamp - uint32_t(read));
     if (pos < 0 || pos % Block) return void(++rejected_);
-    // The Response time this packet needed, late or not: its last sample was
-    // captured at anchor + (pos + Block) / rate.
+    // The Response time this packet needed, late or not: when its last sample
+    // was captured, on the sender's line.
     if (int64_t now = 0; gain_.load(std::memory_order_relaxed) > 0 && clock_.map(host_now_ns(), now)) {
-        const int64_t need = now - anchor_ - (pos + Block) * int64_t(1000000000) / rate_ + render_lead_ns_.load(std::memory_order_relaxed);
+        const int64_t need = now - int64_t(std::llround(line.at(pos + Block))) + render_lead_ns_.load(std::memory_order_relaxed);
         response_[std::clamp<int64_t>(need / 1000000, 0, ResponseBins - 1)].fetch_add(1, std::memory_order_relaxed);
         response_sum_ns_.fetch_add(std::max<int64_t>(need, 0), std::memory_order_relaxed);
     }
     if (pos + Block <= read) return void(++late_);
-    if (pos >= read + int64_t(RingFrames) - 2 * Block) return void(++early_);
+    if (pos >= read + int64_t(blocks_ - 2) * Block) return void(++early_);
     ++packets_;
     packet_ = rtp.payload, packet_size_ = rtp.payload_size, packet_offset_ = 0;
     block_ = pos / Block, decoded_ = false;
     FLAC__stream_decoder_process_single(decoder_);
     if (decoded_) {
-        memcpy(ring_.get() + size_t(block_ % Blocks) * Block * Channels, decoded_frame_, sizeof(decoded_frame_));
-        marks_[block_ % Blocks].store(block_ + 1, std::memory_order_release);
+        memcpy(ring_.get() + size_t(block_ % blocks_) * Block * Channels, decoded_frame_, sizeof(decoded_frame_));
+        marks_[block_ % blocks_].store(block_ + 1, std::memory_order_release);
     } else {
         ++rejected_;
     }
     if (FLAC__stream_decoder_get_state(decoder_) != FLAC__STREAM_DECODER_SEARCH_FOR_FRAME_SYNC) FLAC__stream_decoder_flush(decoder_);
+}
+
+// The sender's line: its newest point and, from the previous report, its
+// slope. A point off the line by more than 2 ms is a new line (the sender
+// re-positioned); render re-positions too.
+void Speaker::receive_report(uint8_t *packet, int size) {
+    if (srtp_unprotect_rtcp(srtp_, packet, &size) != srtp_err_status_ok) return void(++rejected_);
+    Report report;
+    if (!parse_report(packet, size, report)) return;
+    const int64_t pos = position_ + int32_t(report.timestamp - uint32_t(position_));
+    if (mapped_ && pos <= reported_.pos) return;  // an older report, reordered on the way
+    Line line{pos, report.session_ns, 1e9 / rate_};
+    if (mapped_) {
+        const double span = double(pos - reported_.pos);
+        if (std::fabs(reported_.at(pos) - double(report.session_ns)) <= 2e6 && span > 0)
+            line.ns = std::clamp(double(report.session_ns - reported_.session) / span, line.ns * 0.999, line.ns * 1.001);
+    } else if (int64_t now = 0; clock_.map(host_now_ns(), now)) {
+        read_pos_.store(int64_t(std::floor(line.position(now - delay_.load()))), std::memory_order_release);
+        mapped_ = true;
+    } else {
+        return;
+    }
+    position_ = pos, reported_ = line;
+    map_.write(line);
+    ++reports_;
 }
 
 void Speaker::send_nacks(Ice &ice) {
@@ -139,8 +168,8 @@ void Speaker::read_ring(int64_t pos, long n, float *dest) {
         const int64_t p = pos + done;
         const int64_t block = p >= 0 ? p / Block : (p - Block + 1) / Block;
         const long offset = long(p - block * Block), take = std::min<long>(n - done, Block - offset);
-        if (block >= 0 && marks_[block % Blocks].load(std::memory_order_acquire) == block + 1) {
-            memcpy(dest + done * Channels, ring_.get() + (size_t(block % Blocks) * Block + offset) * Channels,
+        if (block >= 0 && marks_[block % blocks_].load(std::memory_order_acquire) == block + 1) {
+            memcpy(dest + done * Channels, ring_.get() + (size_t(block % blocks_) * Block + offset) * Channels,
                    size_t(take) * Channels * sizeof(float));
         } else {
             memset(dest + done * Channels, 0, size_t(take) * Channels * sizeof(float));
@@ -152,9 +181,12 @@ void Speaker::read_ring(int64_t pos, long n, float *dest) {
 
 bool Speaker::render(float *mix, uint32_t frames, int64_t present, uint32_t out_rate) {
     if (int64_t now = 0; clock_.map(host_now_ns(), now)) render_lead_ns_.store(present - now, std::memory_order_relaxed);
-    // Stream sample n plays at anchor + delay + n / rate.
-    const double desired = double(present - anchor_ - delay_.load(std::memory_order_relaxed)) * rate_ / 1e9;
-    const double base = double(out_rate) / double(rate_);
+    Line line;
+    if (!map_.read(line)) return false;  // silent until the sender's first report
+    // A frame plays one Response time after the sender's line places it.
+    const double desired = line.position(present - delay_.load(std::memory_order_relaxed));
+    // Output frames per stream frame, at the stream's rate on the Session clock.
+    const double base = double(out_rate) * line.ns / 1e9;
     double error = play_pos_ - desired;
     const int64_t gap = present - next_present_;
     next_present_ = present + int64_t(frames) * 1000000000 / int64_t(out_rate);
@@ -168,7 +200,7 @@ bool Speaker::render(float *mix, uint32_t frames, int64_t present, uint32_t out_
         started_ = true;
         error = play_pos_ - desired;
     }
-    error_.add(int64_t(error * 1e9 / rate_));
+    error_.add(int64_t(error * line.ns));
     // Ahead (error > 0): consume the stream more slowly, so raise the ratio.
     const double ratio = base * (1.0 + servo_.correction(error));
     // libsamplerate moves linearly from the previous ratio to the new one.
@@ -224,6 +256,7 @@ json Speaker::status() {
     return {{"ssrc", ssrc_},       {"packets", packets_.load()}, {"duplicates", duplicates_.load()},        {"late", late_.load()},
             {"early", early_.load()}, {"rejected", rejected_.load()},      {"missing_frames", missing_.load()},
             {"jumps", jumps_.load()}, {"nacks", loss_.nacks()}, {"recovered", loss_.recovered()},
+            {"unmapped", unmapped_.load()}, {"reports", reports_.load()},
             {"error", error_.take()}};
 }
 }  // namespace ba

@@ -36,10 +36,10 @@ new({Public, Private}, Policy, Now) ->
 
 %% Rights change without restarting relationships: every request is checked
 %% against the statement in force when it arrives.
-set_policy(#{session := Session,authority := Authority,manager := Manager,revision := Revision,
+set_policy(#{session := Session,authority := Authority,revision := Revision,
              invitation := Invitation,join := Join,members := Members,defaults := Defaults,
              removed := Removed} = Policy,#{id := Id} = S) ->
-    true = ba_hex:valid(Session,32) andalso ba_hex:valid(Authority,64) andalso ba_hex:valid(Manager,64) andalso ba_hex:valid(Invitation,64),
+    true = ba_hex:valid(Session,32) andalso ba_hex:valid(Authority,64) andalso ba_hex:valid(Invitation,64),
     true = uint(Revision) andalso Revision > 0,
     true = ba_session_passport:joined(Session,Id,Join,Invitation),
     true = is_map(Members) andalso map_size(Members) =< 16,
@@ -144,7 +144,9 @@ receive_packet(From, Packet, Now, S) ->
     end,S).
 
 %% Replay protection without a handshake: within one sender instance the
-%% sequence only rises; a retired instance never returns; an unknown instance
+%% sequence is accepted once, within a window of the newest (packets now take
+%% two routes, direct and through Reception, so they may arrive out of order);
+%% a retired instance never returns; an unknown instance
 %% must have been sent after this state started. Events tell the owner when a
 %% relationship starts, is replaced or should extend its dependent leases.
 admit(Peer,Instance,Sequence,Sent,Now,S) ->
@@ -153,8 +155,7 @@ admit(Peer,Instance,Sequence,Sent,Now,S) ->
     Links = maps:get(links,S),
     case maps:find(Peer,Links) of
         {ok,#{id := Instance,received := Last}=R} ->
-            true = Sequence > Last,
-            Live = R#{received := Sequence},
+            Live = R#{received := max(Last,Sequence),window => window(Sequence,Last,maps:get(window,R,1))},
             case {Now < maps:get(deadline,R),maps:get(lapsed,R,false)} of
                 {true,_} ->
                     Next = put(Peer,extend(Live,Now,S),S),
@@ -185,9 +186,8 @@ extend(R,Now,S) -> R#{deadline => min(Now+lease_ms(S),maps:get(membership_deadli
 
 context(Peer,Now,S) ->
     Link = active(Peer,Now,S),
-    #{session := Session,manager := Manager} = maps:get(policy,S),
-    #{peer => Peer,link => maps:get(id,Link),deadline => maps:get(deadline,Link),
-      session => Session,manager => Manager}.
+    #{session := Session} = maps:get(policy,S),
+    #{peer => Peer,link => maps:get(id,Link),deadline => maps:get(deadline,Link),session => Session}.
 chat_message(Peer,Id,Text,Now,S) ->
     attempt(fun() ->
         true=ba_hex:valid(Id,32),Payload=#{<<"text">> => Text},payload(<<"chat.message">>,Payload),
@@ -217,12 +217,7 @@ dispatch(Peer,#{<<"op">> := <<"hello">>,<<"request">> := Request},Now,S) ->
     {ok,[Packet],[],Next};
 dispatch(_,#{<<"op">> := <<"ready">>},_,S) -> {ok,[],[],S};
 dispatch(Peer, #{<<"op">> := Op,<<"request">> := Request,<<"payload">> := Payload,<<"sent">> := Sent}, Now, S) ->
-    case {Op,Payload} of
-        {<<"session.request">>,#{<<"kind">> := <<"playback_step">>}} ->
-            true=abs(wall(Now)-Sent)=<30000;
-        _ -> ok
-    end,
-    case ba_device_request:authorize(Op,Payload,held(Peer,S)) of
+    case ba_device_request:authorize(Op,Payload,held(Peer,S),abs(wall(Now)-Sent)) of
         ok -> authorized(Peer,Op,Request,Payload,Now,S);
         {error,forbidden} -> forbidden(Peer,Op,Request,Payload,Now,S)
     end.
@@ -364,10 +359,25 @@ payload(<<"session.request">>,#{<<"kind">> := Kind}=P) ->
     case Kind of
         <<"playback_step">> -> ba_playback_control:validate(P);
         <<"playback_result">> -> ba_playback_control:validate(P);
-        %% A gossiped note (ba_session_gossip checks its signature).
-        <<"note">> ->
-            ba_session_passport:exact(P,[<<"kind">>,<<"id">>,<<"packet">>]),true = ba_hex:valid(maps:get(<<"id">>,P),32),
-            Note = maps:get(<<"packet">>,P),true = is_binary(Note) andalso byte_size(Note) =< 6144;
+        %% The gossip exchange (ba_session_gossip checks each record's signature).
+        <<"digest">> ->
+            ba_session_passport:exact(P,[<<"kind">>,<<"digest">>]),true = ba_hex:valid(maps:get(<<"digest">>,P),32);
+        <<"summary">> ->
+            ba_session_passport:exact(P,[<<"kind">>,<<"entries">>]),Entries = maps:get(<<"entries">>,P),
+            true = is_map(Entries) andalso map_size(Entries) =< 128,
+            maps:foreach(fun(Id,Rev) -> true = ba_hex:valid(Id,32) andalso is_integer(Rev) andalso Rev > 0 end,Entries);
+        <<"records">> ->
+            ba_session_passport:exact(P,[<<"kind">>,<<"records">>]),Records = maps:get(<<"records">>,P),
+            true = is_map(Records) andalso map_size(Records) =< 4,
+            maps:foreach(fun(Id,R) -> true = ba_hex:valid(Id,32) andalso is_binary(R) andalso byte_size(R) =< 6144 end,Records);
+        %% A neighbour's ICE setup for the direct path (ba_direct).
+        <<"path">> ->
+            ba_session_passport:exact(P,[<<"kind">>,<<"ufrag">>,<<"pwd">>,<<"candidates">>]),
+            [true = is_binary(maps:get(K,P)) andalso byte_size(maps:get(K,P)) > 0 andalso byte_size(maps:get(K,P)) =< 256
+                || K <- [<<"ufrag">>,<<"pwd">>]],
+            Candidates = maps:get(<<"candidates">>,P),
+            true = is_map(Candidates) andalso map_size(Candidates) =< 16,
+            maps:foreach(fun(N,C) -> true = byte_size(N) =< 2 andalso is_binary(C) andalso byte_size(C) =< 256 end,Candidates);
         %% Request board entries (ba_session_board checks each signature).
         <<"board">> ->
             ba_session_passport:exact(P,[<<"kind">>,<<"entries">>]),Entries = maps:get(<<"entries">>,P),
@@ -458,6 +468,16 @@ decode(Data) ->
         array_start => fun(_) -> error(arrays_not_allowed) end,
         integer => fun(B) -> true = byte_size(B) =< 16, binary_to_integer(B) end}), Value.
 uint(N) -> is_integer(N) andalso N >= 0 andalso N =< ?INT.
+%% Anti-replay window (RFC 4303 3.4.3): bit I marks sequence Last-I as seen.
+%% A newer sequence shifts it; an older one inside it is taken once; anything
+%% older, or seen, fails.
+-define(WINDOW,64).
+window(Sequence,Last,W) when Sequence > Last ->
+    ((W bsl (Sequence-Last)) bor 1) band ((1 bsl ?WINDOW)-1);
+window(Sequence,Last,W) when Last-Sequence < ?WINDOW ->
+    Bit = 1 bsl (Last-Sequence),
+    0 = W band Bit,
+    W bor Bit.
 fresh(N) -> binary:encode_hex(crypto:strong_rand_bytes(N)).
 put(Peer,Link,#{links := Links} = S) -> S#{links := Links#{Peer => Link}}.
 attempt(Fun,S) ->

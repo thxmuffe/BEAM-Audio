@@ -4,7 +4,7 @@
 %% public key and the ICE description of its engine connection. The provider
 %% answers with signal.stream: its own ephemeral key, the stream's SRTP key
 %% wrapped with the agreed secret (ECDH + HKDF-SHA256, ChaCha20-Poly1305), the
-%% stream's SSRC and Session-time anchor, and its own ICE description. Both
+%% stream's SSRC, rate and a recent position, and its own ICE description. Both
 %% messages travel signed through Session control, which the Reception can
 %% read, so no key ever travels in the clear. One stream key per capture lets
 %% the provider encrypt each packet once for every receiver.
@@ -56,8 +56,7 @@ init(#{owner := Owner,role := Role,descriptor := D,attempt := Attempt,context :=
     end.
 
 handle_call(status,_,S) ->
-    {reply,#{open => maps:get(open,S),role => maps:get(role,S),native_payload_bypass => true,synchronized => true,
-        codec => flac,setup => #{stage => case maps:get(open,S) of true -> open;false -> engine_negotiating end},
+    {reply,#{open => maps:get(open,S),role => maps:get(role,S),setup => #{stage => case maps:get(open,S) of true -> open;false -> engine_negotiating end},
         stats => engine_stats(S)},S};
 handle_call({output,Action},_,#{role := receiver}=S) when Action=:=play;Action=:=pause ->
     Gain=case Action of play -> 1.0;pause -> 0.0 end,
@@ -81,9 +80,9 @@ handle_cast({signal,#{<<"kind">> := <<"signal.stream">>,<<"ice">> := Remote}=P},
     case maps:get(open,S) orelse maps:is_key(ssrc,S) of
         true -> {noreply,S};  % a new provider connection for a stream already playing
         false ->
-            #{<<"public">> := Peer,<<"wrapped">> := Wrapped,<<"ssrc">> := Ssrc,<<"rate">> := Rate,<<"anchor_ns">> := Anchor,<<"packet_index">> := Index}=P,
+            #{<<"public">> := Peer,<<"wrapped">> := Wrapped,<<"ssrc">> := Ssrc,<<"rate">> := Rate,<<"position">> := Position,<<"packet_index">> := Index}=P,
             Key=unwrap(binary:decode_hex(Wrapped),secret(binary:decode_hex(Peer),S),maps:get(attempt,S)),
-            {noreply,start_speaker(S#{ssrc => Ssrc,key => Key,rate => Rate,anchor => binary_to_integer(Anchor),packet_index => Index})}
+            {noreply,start_speaker(S#{ssrc => Ssrc,key => Key,rate => Rate,position => Position,packet_index => Index})}
     end;
 handle_cast(_,S) -> {noreply,S}.
 
@@ -135,7 +134,10 @@ check_network(S) ->
     Now=ba_audio_route:interfaces(),
     case Now=:=maps:get(interfaces,S) of
         true -> S;
-        false -> logger:notice("Audio route: network changed; reconnecting"),connect(S#{interfaces := Now})
+        false ->
+            logger:notice("Audio route: network changed; reconnecting"),
+            ba_response_time:network_changed(),
+            connect(S#{interfaces := Now,reconnecting => true})
     end.
 
 %% A new ICE connection replaces the previous one (first setup or ICE restart).
@@ -150,13 +152,13 @@ describe(Description,#{role := receiver,owner := Owner,public := Public}=S) ->
         <<"ice">> => Description}},
     S#{ice_local => Description};
 describe(Description,#{role := provider,source := Source,attempt := Attempt,endpoint := #{<<"public">> := Peer}}=S) ->
-    %% The capture's anchor is known once its first frames arrive: retry briefly.
+    %% The capture describes its stream once its first frames arrive: retry briefly.
     case gen_server:call(Source,{stream,describe},1000) of
-        {ok,#{ssrc := Ssrc,key := StreamKey,anchor_ns := Anchor,rate := Rate,packet_index := Index}} ->
+        {ok,#{ssrc := Ssrc,key := StreamKey,rate := Rate,packet_index := Index,position := Position}} ->
             Wrapped=wrap(StreamKey,secret(binary:decode_hex(Peer),S),Attempt),
             maps:get(owner,S) ! {audio_signal,self(),#{<<"kind">> => <<"signal.stream">>,
                 <<"public">> => binary:encode_hex(maps:get(public,S)),<<"wrapped">> => binary:encode_hex(Wrapped),
-                <<"ssrc">> => Ssrc,<<"rate">> => Rate,<<"anchor_ns">> => integer_to_binary(Anchor),<<"packet_index">> => Index,<<"ice">> => Description}},
+                <<"ssrc">> => Ssrc,<<"rate">> => Rate,<<"position">> => Position,<<"packet_index">> => Index,<<"ice">> => Description}},
             S#{open := true,ssrc => Ssrc,ice_local => Description};
         {error,capture_starting} ->
             erlang:send_after(100,self(),retry_provide),S#{ice_local => Description}
@@ -175,7 +177,12 @@ ice_state(State,E,#{conn := Conn}=S) when State=:= <<"connected">>;State=:= <<"c
                 #{role := provider,source := Source} -> ok=gen_server:call(Source,{stream,{add_peers,self(),[Conn]}},1000);
                 _ -> ok
             end,
-            count(route_changes,S#{path := Path})
+            %% Timings settle again from the moment audio returns.
+            case maps:take(reconnecting,S) of
+                {true,_} -> ba_response_time:network_changed();
+                error -> ok
+            end,
+            count(route_changes,maps:remove(reconnecting,S#{path := Path}))
     end;
 ice_state(_,_,S) -> S.
 path(<<"relay">>,_) -> relay;
@@ -188,7 +195,7 @@ count(K,S) -> S#{K => maps:get(K,S,0)+1}.
 start_speaker(#{engine := Engine}=S) ->
     case ba_session_clock:presentation([]) of
         {ok,#{offset_ms := Delay}} ->
-            C=#{op => start_speaker,ssrc => maps:get(ssrc,S),rate => maps:get(rate,S),anchor_ns => maps:get(anchor,S),
+            C=#{op => start_speaker,ssrc => maps:get(ssrc,S),rate => maps:get(rate,S),position => maps:get(position,S),
                 delay_ms => Delay,key => maps:get(key,S),gain => maps:get(gain,S),packet_index => maps:get(packet_index,S)},
             %% Starting the first speaker activates the OS audio session, which
             %% can take seconds on iPhone.

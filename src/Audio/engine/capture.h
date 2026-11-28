@@ -1,10 +1,11 @@
-// Capture: the one local source (system audio, test tone, later microphone)
-// sent as one stream. The shell's callback fills a lock-free ring; the packet
-// thread resamples it onto the Session timebase, encodes FLAC blocks and sends
-// SRTP packets on the ICE connections Erlang routes it to.
+// Capture: one local source (system audio, microphone, test tone) sent as one
+// stream at the capture device's own rate. The shell's callback fills a
+// lock-free ring; the packet thread encodes FLAC blocks and sends SRTP packets
+// on the ICE connections Erlang routes it to. Samples are never converted
+// here: the sender follows its device clock on the Session timeline and
+// reports that line (RTCP sender reports); each player resamples once.
 #pragma once
 #include <FLAC/stream_encoder.h>
-#include <samplerate.h>
 #include <srtp2/srtp.h>
 
 #include <array>
@@ -39,7 +40,7 @@ struct CaptureRing {
 
 class Sender {
    public:
-    // Command map: ssrc, rate, key.
+    // Command map: ssrc, key, source.
     Sender(const json &command, Ice &ice);
     ~Sender();
     Sender(const Sender &) = delete;
@@ -49,9 +50,13 @@ class Sender {
     bool microphone() const { return microphone_; }
     json capture_level(uint64_t now_ns) const { return capture_level_.read(now_ns); }
     uint64_t packet_index() const { return next_index_.load(std::memory_order_relaxed); }
-    void set_input_rate(uint32_t rate) { in_rate_.store(rate); }
-    uint32_t input_rate() const { return in_rate_.load(); }
-    void set_routes(std::vector<ConnId> routes) { routes_ = std::move(routes); }  // packet thread
+    // Stream position of the next captured frame: receivers place the
+    // 32-bit timestamps of a stream already running near it.
+    int64_t position() const { return position_.load(std::memory_order_relaxed); }
+    // Control thread, once, before the packet thread drains: the device rate is the stream rate.
+    void set_input_rate(uint32_t rate);
+    uint32_t input_rate() const { return rate_.load(); }
+    void set_routes(std::vector<ConnId> routes) { routes_ = std::move(routes), report_due_ = true; }  // packet thread
     // Packet thread: resend the requested packets, exactly as first sent, to
     // the requester, if it is one of this stream's receivers.
     void retransmit(const uint8_t *seqs, int count, ConnId from);
@@ -64,33 +69,34 @@ class Sender {
    private:
     friend FLAC__StreamEncoderWriteStatus sender_write(const FLAC__StreamEncoder *, const FLAC__byte[], size_t, uint32_t, uint32_t,
                                                        void *);
-    void append(const float *data, long frames);
+    void append(const float *data, uint32_t frames);
+    void send_report(uint64_t host);
 
-    uint32_t ssrc_ = 0, rate_ = 0;
+    uint32_t ssrc_ = 0;
+    std::atomic<uint32_t> rate_{0};
     const bool microphone_;
     LevelMeter capture_level_;
-    std::atomic<uint32_t> in_rate_{0};
     Ice &ice_;
     srtp_t srtp_ = nullptr;
     FLAC__StreamEncoder *encoder_ = nullptr;
-    SRC_STATE *src_ = nullptr;
     Servo servo_;
     std::vector<ConnId> routes_;  // one ICE connection per receiver
-    bool anchored_ = false;
-    int64_t anchor_ = 0, out_pos_ = 0;
-    uint64_t next_host_ = 0;  // where the previous record's input ended, host ns
-    // Stream position of the next captured frame fed to the resampler (input x
-    // ratio); out_pos_ lags it by whatever the resampler still holds.
-    double stream_pos_ = 0;
+    bool anchored_ = false, report_due_ = false;
+    // Where the stream's frames sit on the Session timeline (packet thread).
+    Line line_;
+    int64_t pos_ = 0;  // stream position of the next captured frame
+    std::atomic<int64_t> position_{0};
+    uint64_t next_host_ = 0;    // where the previous record's input ended, host ns
+    uint64_t report_host_ = 0;  // when the next sender report is due, host ns
     std::deque<int64_t> pending_;  // stream position of each block inside the encoder
-    std::vector<float> resampled_ = std::vector<float>(size_t(CaptureRing::Frames) * Channels);
     float block_[Block * Channels] = {};
     uint32_t filled_ = 0;
     int64_t block_pos_ = 0;
     std::atomic<uint64_t> next_index_{0};
+    uint32_t octets_ = 0;
     History history_;
     std::atomic<int> test_loss_{0};
-    std::atomic<uint64_t> sent_{0}, send_errors_{0}, frames_{0}, jumps_{0}, retransmits_{0}, test_dropped_{0};
+    std::atomic<uint64_t> sent_{0}, send_errors_{0}, frames_{0}, jumps_{0}, retransmits_{0}, test_dropped_{0}, reports_{0};
     ErrorWindow error_;
 };
 }  // namespace ba

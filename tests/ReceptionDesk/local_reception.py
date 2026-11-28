@@ -11,8 +11,22 @@ import urllib.request
 ROOT = Path(__file__).resolve().parents[2]
 APP_ROOT = Path(os.environ.get("OPENSOUND_ROOT", ROOT.parent / "OpenSound"))
 APP = APP_ROOT / 'builds/Windows/OpenSound'
-ERL = Path(os.environ.get('BA_TEST_ERL', APP / 'runtime/bin/erl.exe'))
-ELIXIR = Path(os.environ.get('BA_ELIXIR_ROOT', ROOT / 'builds/intermediates/tools/elixir'))
+import shutil
+# Windows uses the app's bundled runtime and the build's pinned Elixir; macOS
+# the installed erl and Elixir (docs/BUILDING.md).
+ERL = Path(os.environ.get('BA_TEST_ERL', APP / 'runtime/bin/erl.exe' if os.name == 'nt' else shutil.which('erl') or 'erl'))
+
+
+def installed_elixir():
+    elixir = shutil.which('elixir')
+    if not elixir:
+        return ROOT / 'builds/intermediates/tools/elixir'
+    lib = subprocess.run([elixir, '-e', 'IO.write(:code.lib_dir(:elixir))'], capture_output=True, text=True).stdout
+    return Path(lib).resolve().parents[1]
+
+
+ELIXIR = Path(os.environ.get('BA_ELIXIR_ROOT', ROOT / 'builds/intermediates/tools/elixir'
+                             if os.name == 'nt' else installed_elixir()))
 
 
 def start_desk(port, tls_port=None, cert=None, key=None):

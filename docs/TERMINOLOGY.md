@@ -34,6 +34,23 @@ says what the Session may do with a Device (speaker, microphone, calibration,
 computing capacity). Only that Device's own user answers consent requests; no
 privilege held by anyone else can.
 
+## Gossip: promises and observations (2026-11-28)
+
+Everything a Device gossips is one of two records, each signed by its author:
+
+- A **promise** is what a Device says about itself: on air or off air, its
+  name, whether it takes playback requests, whether it is playing. Only the
+  Device itself can make it; its newest revision is in force until it makes
+  another, however old.
+- An **observation** is what a Device sees of another (or of the Session):
+  whether it can reach a Device, the delay it measures, a meter reading.
+  Observations from many authors are combined, newer ones weighing more.
+
+The words follow Promise Theory (Mark Burgess): an agent can only promise its
+own behaviour; others assess it by observation. Nobody promises for another
+Device: a Device that vanished is concluded gone from observations, never
+declared off air by someone else.
+
 **Manager** and **Inspector** are predefined processes. Their placement grants
 no privileges. `grant` holders are deliberately trusted; there is no quorum,
 external registry or special procedure for an absent one. Normal signed state

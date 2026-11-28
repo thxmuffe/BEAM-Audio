@@ -22,12 +22,12 @@ init([]) ->
 %% module loads) can exceed the 100 ms capability call. Do it once at start,
 %% so a peer's first capability read after authorization gets its answer.
 handle_continue(resolve_label,#{instance := Instance}=S) ->
-    _=ba_device_label:local(Instance),{noreply,S}.
+    _=ba_device_label:local(Instance),{noreply,tell(playback_seen(S))}.
 
-handle_call(capability_metrics,_,S0) -> S=playback_seen(S0),{reply,capability_metrics(S),S};
-handle_call(capabilities,_,S0) -> S=playback_seen(S0),{reply,capability_snapshot(S),S};
+handle_call(capability_metrics,_,S0) -> S=tell(playback_seen(S0)),{reply,capability_metrics(S),S};
+handle_call(capabilities,_,S0) -> S=tell(playback_seen(S0)),{reply,capability_snapshot(S),S};
 handle_call(status,_,S0) ->
-    S=playback_seen(S0),
+    S=tell(playback_seen(S0)),
     Audio=app_audio(S),
     MonitorAudio=maps:map(fun(_,Row) -> maps:remove(meter,Row) end,Audio),
     {reply,#{capabilities => capability_snapshot(S),monitor => capability_metrics(S,MonitorAudio),audio => Audio},S};
@@ -51,12 +51,25 @@ handle_info(audio_worker,S) ->
             end
     end;
 handle_info({audio_state,P,Audio},#{audio_worker := P}=S) ->
-    {noreply,changed(S#{audio => Audio})};
+    {noreply,tell(changed(S#{audio => Audio}))};
 handle_info({'DOWN',_,process,P,_},#{audio_worker := P}=S) ->
     erlang:send_after(250,self(),audio_worker),{noreply,maps:remove(audio_worker,S#{audio => #{},audio_diagnostics => #{}})};
 handle_info(_,S) -> {noreply,S}.
 
 changed(S) -> S#{revision := maps:get(revision,S)+1}.
+%% What other Devices show about this one: its name, whether it takes playback
+%% requests, and whether its audio has an error: its promise, made again
+%% only when it changes.
+facts(#{instance := Instance}=S) ->
+    #{<<"name">> => ba_device_label:local(Instance),
+      <<"playback_control">> => case maps:get(playback,S,none) of none -> null;Offer -> atom_to_binary(Offer) end,
+      <<"audio_error">> => lists:any(fun(Row) -> maps:get(state,Row,undefined)=:=error end,maps:values(maps:get(audio,S,#{})))}.
+tell(S) ->
+    Facts=facts(S),
+    case maps:get(told,S,undefined) of
+        Facts -> S;
+        _ -> ba_session_gossip:promise(<<"device">>,Facts),S#{told => Facts}
+    end.
 %% Whether this Device takes playback requests (Previous, Play/pause, Next) and
 %% how: always or ask. Told to peers so their controls show it; the setting can
 %% change by many routes (policy, preset, undo), so a change is noticed here.

@@ -36,13 +36,13 @@ reconcile(S) ->
     Desired=Requested#{broadcast := maps:get(broadcast,Requested) andalso OnAir},
     Consent=case ba_settings:app(audio_suspended,false) of
         true -> maps:map(fun(_,_) -> false end,Desired);false -> Desired
-    end,Adapter=ba_settings:app(audio_capture_adapter,ba_no_capture),
-    [Adapter:stop(K) || K <- [microphone,broadcast],not maps:get(K,Consent),maps:get(state,Adapter:status(K))=/=stopped],
+    end,
+    [ba_audio_capture:stop(K) || K <- [microphone,broadcast],not maps:get(K,Consent),maps:get(state,ba_audio_capture:status(K))=/=stopped],
     case ba_session_membership:current() of
         {ok,#{policy := #{session := Session,peers := Peers},routes := _}} ->
             ok=ba_audio_sup:ensure_started(),
             Connected=S,
-            Captured=lists:foldl(fun(K,Acc) -> capture(K,maps:get(K,Consent),Adapter,Acc) end,Connected,[microphone,broadcast]),
+            Captured=lists:foldl(fun(K,Acc) -> capture(K,maps:get(K,Consent),Acc) end,Connected,[microphone,broadcast]),
             View=ba_audio_receiver:snapshot(),
             {Pub,_}=ba_device_store:identity(),Self=binary:encode_hex(Pub),
             Local=[ba_audio:describe(P) || P <- ba_audio:sources()],
@@ -110,15 +110,15 @@ announce_on_air(Now,S) ->
         Chat -> [Chat ! {on_air,D,true} || D <- Now--Before],[Chat ! {on_air,D,false} || D <- Before--Now]
     end,
     S#{on_air => Now}.
-capture(K,false,_,S) -> S#{audio => (maps:get(audio,S,#{}))#{K => #{state => disabled}}};
-capture(K,true,Adapter,S) ->
-    Status=Adapter:status(K),State=maps:get(state,Status),
+capture(K,false,S) -> S#{audio => (maps:get(audio,S,#{}))#{K => #{state => disabled}}};
+capture(K,true,S) ->
+    Status=ba_audio_capture:status(K),State=maps:get(state,Status),
     Result=case {State,maps:find(K,maps:get(errors,S))} of
         {error,_} -> Status;
         {unsupported,_} -> Status;
         {_,{ok,E}} -> #{state => error,error => E};
         {stopped,_} ->
-            case Adapter:start(K) of ok -> #{state => starting};{error,waiting_for_clock} -> #{state => waiting_for_clock};{error,R} -> #{state => error,error => printable(R)} end;
+            case ba_audio_capture:start(K) of ok -> #{state => starting};{error,waiting_for_clock} -> #{state => waiting_for_clock};{error,R} -> #{state => error,error => printable(R)} end;
         _ -> Status
     end,
     Errors=case Result of #{state := error,error := Reason} -> (maps:get(errors,S))#{K => Reason};_ -> maps:get(errors,S) end,
@@ -126,6 +126,5 @@ capture(K,true,Adapter,S) ->
 printable(R) when is_binary(R) -> R;
 printable(R) -> iolist_to_binary(io_lib:format("~p",[R])).
 terminate(_,_) ->
-    Adapter=ba_settings:app(audio_capture_adapter,ba_no_capture),
-    [try Adapter:stop(K) catch exit:_ -> ok end || K <- [microphone,broadcast]],
+    [try ba_audio_capture:stop(K) catch exit:_ -> ok end || K <- [microphone,broadcast]],
     case ba_session_scope:whereis(ba_audio_receiver) of undefined -> ok;_ -> try ba_audio_receiver:stop() catch exit:_ -> ok end end,ok.

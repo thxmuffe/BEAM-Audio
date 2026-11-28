@@ -28,8 +28,8 @@ auto_grant(Enabled,Options) -> gen_server:call(ba_session_scope:ref(?MODULE),{au
 %% Device's user answers in Requests; a declined requester is not asked again
 %% until the policy changes. Never blocks the caller.
 request(Key,From) -> gen_server:call(ba_session_scope:ref(?MODULE),{request,Key,From}).
-request_action(Key,From,Action) -> gen_server:call(?MODULE,{request_action,Key,From,Action}).
-answer_action(Key,Id) -> gen_server:call(?MODULE,{answer_action,Key,Id}).
+request_action(Key,From,Action) -> gen_server:call(ba_session_scope:ref(?MODULE),{request_action,Key,From,Action}).
+answer_action(Key,Id) -> gen_server:call(ba_session_scope:ref(?MODULE),{answer_action,Key,Id}).
 %% The user's answer: Allow turns the use on (a normal, recorded change).
 answer(Key,Allow,Options) -> gen_server:call(ba_session_scope:ref(?MODULE),{answer,Key,Allow,Options}).
 %% A named bundle of the settings below; only `advanced` leaves them for the person to set.

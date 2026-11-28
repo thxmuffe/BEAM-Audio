@@ -1,5 +1,177 @@
 # Current implementation and validation
 
+## Direct gossip paths between Devices — 2026-11-28
+
+- `ba_direct` (one per Session scope) keeps one ICE agent (ex_ice 0.16.1,
+  pure BEAM) per gossip neighbour and carries the gossip exchange as plain
+  datagrams; the audio engine is not involved. Reception carries only each
+  side's ICE credentials and candidates (a `path` Session request); the
+  Device with the smaller ID controls the checks. A datagram is the same
+  sealed Session-control packet as one through Reception and passes the same
+  authentication. `ba_session_control` sends digest, summary and records on
+  the path when it is connected and through Reception otherwise; other
+  kinds stay on Reception until they become gossip (PLAN 4c step 3).
+- Packets now take two routes, so the control protocol's replay check is an
+  anti-replay window (RFC 4303 3.4.3, 64 sequences): each sequence once,
+  out of order within the window. Before this, a request overtaken by a
+  direct gossip packet was dropped as a replay (seen as an intermittent
+  `request_timeout` in `session-control-smoke.py`).
+- Build: rebar3 builds ex_ice and its dependencies through rebar_mix;
+  `scripts/place-elixir-runtime.py` places Elixir's `elixir` and `logger`
+  beside the core; `ba_core` lists `ex_ice`, so the relx release (Mac app)
+  includes all of them; the iOS runtime copies them. Elixir's logger adds
+  primary filters that dropped the supervisor reports crash notices come
+  from; `ba_app` removes them. Elixir 1.20.5 installed with Homebrew on this
+  Mac.
+- **Validated:** core EUnit 188 tests, 0 failures (new: reordering within
+  the window, the path payload through signed control); `rebar3 release`
+  contains ex_ice, elixir and logger; `session-control-smoke.py` over the
+  public Reception passes 6 of 6 times and now waits until the direct path is
+  connected and has carried gossip. **Not validated:** the Mac app, iOS and
+  Windows builds; two Devices on different networks (only one Mac, both
+  Devices local); TURN.
+- **Local-Reception smoke tests on this Mac** (ReceptionDesk dependencies
+  fetched and compiled; the fixture now uses the installed erl and Elixir on
+  macOS): 9 of 11 pass, among them `device-label-smoke.py` (names by gossip),
+  privileges, peer admission, moderation, crash chat, reconnect, restart,
+  parallel Sessions and CLI Session memory. `session-membership-smoke.py`
+  (a kicked Device's snapshot finds no `ba_session_control`) and
+  `cli-session-smoke.py` (Inspect refused by Settings) fail the same way on
+  the previous commit, so they predate this work.
+- **Reception security:** `mix hex.audit` reports HIGH advisories for the
+  pinned `phoenix 1.8.16` (EEF-CVE-2026-129344, EEF-CVE-2026-128361) and
+  `cowboy 2.20.0` (EEF-CVE-2026-115701), both used by the deployed Reception.
+
+## One gossip message layer — 2026-11-28
+
+- `ba_session_gossip` is now a process per Session scope that owns every
+  record: `{author, subject, topic, value, revision}`, signed by its author
+  (a promise when author = subject, otherwise an observation). It keeps the
+  newest revision per (author, subject, topic); revisions are the author's
+  Session time in ms. Promises (device, playback, publication:<source>,
+  levels) never expire; observations (response 160 s, levels_interest 5 s)
+  expire by their revision on every Device alike. Promising an unchanged
+  value does nothing.
+- Spreading is digest anti-entropy timed by Trickle: digests to neighbours
+  at most 3 s apart, skipped after two matching ones; a different digest
+  restarts the timer and the sides exchange a summary and then only missing
+  records (as a map: control messages carry no JSON arrays). The flooded
+  `note`, the `current` handover, the seen-ID memory, publication repeats
+  every 10 s and their 30 s expiry are gone. Membership only gives the
+  process its view (join, neighbours, removed Devices).
+- Every producer and consumer uses it: Device facts, playback, publications,
+  meters, meter requests, Response time batches. Wire messages `digest`,
+  `summary` and `records` replace `note`; every Device must be updated.
+- **Open:** a publisher that vanishes without going off air keeps its
+  promise until reachability observations exist (PLAN 4b). A record one side
+  keeps refusing (e.g. its author is removed only there) is offered again on
+  each digest mismatch.
+- **Validated:** core EUnit 187 tests, 0 failures (signing and checking,
+  lifetimes, removed and forged authors, promise-once, digest, summary and
+  record exchange, pending promises, the round trip through signed Session
+  control). `session-control-smoke.py` over the public Reception now waits
+  until each Device holds the other's promise: passes, with no refused
+  messages and the Trickle interval at its 3 s maximum afterwards.
+
+## Response time on the gossip pattern — 2026-11-28
+
+- `ba_response_time` now uses `ba_trickle` and `ba_observations`. Each
+  playing Device reports its newest delay batch (`response` note with a
+  revision); reports start at 250 ms after playback starts, grow to at most
+  3 s apart, are skipped after two similar reports from others in the same
+  interval, and stop with the last stream. Each Device counts once with its
+  newest batch, weighted by age (20 s half-life), instead of every batch for
+  two minutes. Automatic adjustment is checked on each change instead of on
+  its own schedule, and each new value is requested once. `ba_cadence` and
+  the 250 ms tick are gone. The `response` note now carries `revision`;
+  every Device must be updated together.
+- **Validated:** core EUnit 182 tests, 0 failures (Response time tests
+  rewritten for newest-per-Device, age weighting, once-per-value requests,
+  Trickle start, suppression and stop). **Not validated:** on real Devices.
+
+## Gossip building blocks — 2026-11-28
+
+- `ba_trickle` (RFC 6206): one send point at random in the second half of
+  each interval, skipped after hearing k consistent messages; intervals
+  double up to Imax; an inconsistency restarts from Imin; after a long wait
+  the next interval starts now, so missed intervals send nothing.
+- `ba_observations`: one entry per author (its newest revision), batches as
+  {Count, Sum}, numbers and yes/no answers as single samples, weights
+  2^(-age / half-life), bounded to the most recent authors, pruned below a
+  weight floor. Two half-lives give a trend.
+- Both are pure modules with no process, not used by gossip yet (PLAN 4b).
+  12 EUnit tests; core EUnit 183 tests, 0 failures. The cleanup of
+  `ba_audio_restore_events_tests` no longer races a killed stand-in's name
+  (it failed once in four runs).
+
+## Device facts by gossip — 2026-11-28
+
+- A Device no longer asks each new peer for its details when they connect.
+  Its own facts (name, playback-control offer, whether its audio has an
+  error) come from `ba_device_handler` and travel in a signed `device` gossip
+  note (`ba_session_gossip`), signed and sent once by membership when they
+  change; unchanged facts send nothing. Each newly encountered Device gets
+  the current note directly as `current`, whatever its age, and does not
+  pass it on. Nothing is re-sent on a timer. Receivers keep the newest revision per Device
+  (`device_facts` in the membership status), remember the name in Session
+  memory, and the Device list reads from there. Removed: the connect-time
+  capability read in `ba_session_control` and its `peer_names`,
+  `peer_errors` and `peer_playback` caches.
+- **Validated:** core EUnit 171 tests, 0 failures, including the note's
+  validation, newest-revision handling, announce-only-on-change and the
+  unforwarded handover;
+  the core compiles with warnings as errors.
+- **Full catalog on this Mac** (`OpenSound/scripts/test-all.sh`): 14 passed,
+  among them `session-control-smoke.py` over the public Reception, the engine
+  sync test and the Web app tests. 14 failed, none from this work: 11
+  Reception smoke tests stop at "Compile the Phoenix service first" (no
+  Elixir here); core EUnit stops at the broken
+  `ba_audio_catalog_events_tests.erl` (171 pass without it); DeviceWeb EUnit
+  `socket_bridge` fails the same on the previous commit; the two Swift
+  packages fail in code untouched here (`tests/UI` no longer compiles against
+  `ChatRuntime`; OpenSoundKit's mic default test). 7 could not run (Windows
+  only, no `mix`, no Chrome path). Real Devices must show peer names, the
+  playback controls and error marks within a moment of connecting.
+
+## Cleanup pass; resample once at the player — 2026-11-28
+
+- **One request route.** Every authorized Session request reaches its executor
+  through `ba_device_request:execute/3`; the per-kind rules (rights, maximum
+  age, executor) sit together in `ba_device_request`. The playback-only
+  routing branch in `ba_session_control` and the playback-only freshness check
+  in the protocol are gone (a playback step still must be under 30 s old).
+- **Leftovers removed.** `ba_stream_handler` and its one implementation
+  (callbacks from the Erlang media path), `ba_no_capture` and the
+  `audio_capture_adapter` setting: every Device uses `ba_audio_capture`, which
+  reports what its platform cannot send. Stream descriptors are FLAC-only
+  (`sample_rate`, `channel_count`, `clock`); offers no longer carry `format`.
+- **No `manager` in the signed policy.** Policy statements are v3 without the
+  field. Saved v2 statements no longer validate: such a Device restarts from
+  the invitation's revision 0 (the creator holds every privilege), so grants
+  made in existing Sessions must be given again.
+- **Response time.** Automatic changes happen only while some Device reports
+  playing and at least two fresh measurement batches exist. A Device whose
+  addresses change, or whose audio connection returns after a change, discards
+  its timing window and ignores batches for 10 s.
+- **Resample once (engine and stream setup).** The sender keeps the capture
+  device's rate (standard FLAC rates 8–192 kHz) and no longer resamples. It
+  follows its device clock as a line on the Session timeline and sends RTCP
+  sender reports over SRTCP (every 250 ms, at once after a route or timeline
+  change). Speakers place stream positions from those reports and resample
+  once to their output. `signal.stream` carries `position` instead of
+  `anchor_ns`; the profile is `engine_flac_srtp_v3`. Packets stay 192 frames
+  (larger lossless blocks would exceed a safe datagram size).
+- **Validated on this Mac:** core EUnit 169 tests, 0 failures (with the broken
+  `ba_audio_catalog_events_tests.erl` set aside); the engine builds without
+  warnings; `tests/macOS/audio-engine-sync.escript` passes (tone, two
+  receivers over local ICE: worst mean 21 µs during start-up, about 5 µs
+  after 12 s, no late, rejected or re-positioned audio; the same as before the
+  change), also with 5% loss (all drops recovered); `tests/transport/srtp-rejoin.py`
+  passes. **Not validated:** the full Erlang stream setup between Devices,
+  iOS and Windows builds, real device clocks with drift (the tone source has
+  none), and the network-switch rule on a real handover. Every Device must be
+  updated together.
+
 ## Windows audio engine shell; page zoom — 2026-11-27
 
 - **Windows audio.** `src/Audio/adapters/Windows/engine_shell.cpp` gives

@@ -75,7 +75,7 @@ fixture(Fun) ->
     end end)(ok) end),true = register(ba_session_control,Control),
     Old = application:get_env(ba_core,audio_clock_adapter),application:set_env(ba_core,audio_clock_adapter,?MODULE),
     R = #{intent => I,state => waiting_for_source,media => undefined,retry_at => erlang:monotonic_time(millisecond)-1,packets => 0},
-    D = #{encoding => pcm,sample_rate => 48000,sample_format => float32_le,channel_count => 2,clock => <<"test">>,stream_handler => engine_flac},
+    D = #{sample_rate => 48000,channel_count => 2,clock => <<"test">>},
     %% Any existing file stands in for the engine executable.
     OldPort = os:getenv("BA_AUDIO_ENGINE"),os:putenv("BA_AUDIO_ENGINE",code:which(?MODULE)),
     S = #{subscriptions => #{Id => R},offers => #{{Peer,<<"music">>} => #{incarnation => binary:copy(<<"E">>,32),profiles => #{channel => D}}},
@@ -88,4 +88,5 @@ fixture(Fun) ->
         case OldPort of false -> os:unsetenv("BA_AUDIO_ENGINE");_ -> os:putenv("BA_AUDIO_ENGINE",OldPort) end,
         case Old of undefined -> application:unset_env(ba_core,audio_clock_adapter);{ok,V} -> application:set_env(ba_core,audio_clock_adapter,V) end
     end.
-unregister_if_present(Name) -> case whereis(Name) of undefined -> ok;_ -> unregister(Name) end.
+%% A just-killed owner may drop its name between a check and the unregister.
+unregister_if_present(Name) -> try unregister(Name) catch error:badarg -> ok end.

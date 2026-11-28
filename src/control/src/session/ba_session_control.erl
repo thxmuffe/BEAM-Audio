@@ -10,7 +10,7 @@ chat_message(Peer,Id,Text) -> gen_server:call(ba_session_scope:ref(?MODULE),{cha
 audio_message(Peer,Id,Payload) -> gen_server:call(ba_session_scope:ref(?MODULE),{audio_message,Peer,Id,Payload}).
 audio_context(Peer) -> gen_server:call(ba_session_scope:ref(?MODULE),{audio_context,Peer}).
 
-%% One hello to a Device that should know this one (e.g. the Manager).
+%% One hello to a Device that should know this one.
 %% Asynchronous for the same reason as session_request/2.
 introduce(Peer) -> gen_server:cast(ba_session_scope:ref(?MODULE),{introduce,Peer}).
 %% Signed Session requests from membership to the Devices that execute them.
@@ -38,7 +38,7 @@ init([]) ->
     %% throwaway invitation key) until membership installs the real one.
     {Invitation,Key} = ba_session_passport:invitation_key(binary:encode_hex(crypto:strong_rand_bytes(16))),
     None = binary:copy(<<"0">>,32),
-    Empty = #{session => None,authority => Id,manager => Id,revision => 1,invitation => Invitation,
+    Empty = #{session => None,authority => Id,revision => 1,invitation => Invitation,
               join => ba_session_passport:join(None,Id,Key),members => #{},defaults => [],removed => []},
     View = case ba_session_membership:current() of
         {ok,V} -> V;
@@ -48,12 +48,12 @@ init([]) ->
     Protocol = (ba_session_control_protocol:new(Identity,maps:get(policy,View),now_ms()))#{
         membership_deadline => maps:get(until,View),lease_ms => ba_settings:app(control_link_lease_ms,60000)},
     erlang:send_after(250,self(),expire),
-    {ok,#{protocol => Protocol,config => Config,callers => #{},peer_names => #{},
+    {ok,#{protocol => Protocol,config => Config,callers => #{},
           rejected => 0,last_rejection => null}}.
 
 handle_call(snapshot,_,S) ->
     Public = ba_session_control_protocol:snapshot(maps:get(protocol,S)),
-    {reply,Public#{peer_errors => maps:with(maps:keys(maps:get(links,Public)),maps:get(peer_errors,S,#{})),peer_names => maps:with(maps:keys(maps:get(links,Public)),maps:get(peer_names,S)),peer_playback => maps:with(maps:keys(maps:get(links,Public)),maps:get(peer_playback,S,#{})),relay => ba_session_desks:status(),membership => ba_session_membership:status(),rejected => maps:get(rejected,S),
+    {reply,Public#{relay => ba_session_desks:status(),membership => ba_session_membership:status(),rejected => maps:get(rejected,S),
         last_rejection => maps:get(last_rejection,S),diagnostics => ba_diagnostics:view(S)},S};
 handle_call({exclude,Peer},_,#{protocol := P}=S) ->
     case maps:find(Peer,live(P)) of {ok,Link} -> drop_link(Peer,maps:get(id,Link));error -> ok end,
@@ -115,7 +115,7 @@ send_session_request(Peer,Payload,S) ->
     case ba_session_control_protocol:session_message(Peer,Id,Payload,now_ms(),maps:get(protocol,S)) of
         {ok,Packet,Protocol} ->
             Next=S#{protocol := Protocol},
-            case send(Peer,Packet,S) of
+            case send(Peer,maps:get(<<"kind">>,Payload),Packet,S) of
                 ok -> {ok,Next};
                 Error -> {Error,ba_diagnostics:count(session_request_unsent,Next)}
             end;
@@ -157,7 +157,6 @@ handle_info({desk_delivery,_,Peer,Sealed},S) ->
             end;
         false -> {noreply,rejected(case Packet of envelope_rejected -> envelope_rejected;_ -> membership_expired end,S)}
     end;
-handle_info({discover_name,Peer},S) -> {noreply,discover_name(Peer,S)};
 handle_info({desk_event,_,connected},S) -> audio_notify(audio_signaling_ready),{noreply,S};
 handle_info({desk_event,_,_},S) -> {noreply,S};
 handle_info(expire,S) ->
@@ -189,21 +188,18 @@ request_reply(Peer,Result,From,#{callers := Callers}=S) ->
 send(Peer,Packet,#{config := #{envelope := Key,policy := #{session := Session}}}) ->
     ba_session_desks:send(Peer,<<"session_control">>,ba_session_passport:seal_envelope(Key,Session,Packet));
 send(_,_,_) -> {error,no_link}.
+%% Gossip goes on the direct path to the neighbour when one is connected;
+%% Reception carries it only when none is (PLAN 4c).
+send(Peer,Kind,Packet,#{config := #{envelope := Key,policy := #{session := Session}}}=S)
+        when Kind=:= <<"digest">>;Kind=:= <<"summary">>;Kind=:= <<"records">> ->
+    case ba_direct:send(Peer,ba_session_passport:seal_envelope(Key,Session,Packet)) of
+        ok -> ok;
+        {error,no_path} -> send(Peer,Packet,S)
+    end;
+send(Peer,_,Packet,S) -> send(Peer,Packet,S).
 event(Peer,{reply,<<"status.reply">>,Value},S) -> reply(Peer,{ok,Value},S);
 event(Peer,{reply,<<"status.error">>,_},S) -> reply(Peer,{error,forbidden},S);
-event(Peer,{reply,<<"capabilities.reply">>,Value},S) ->
-    Names=maps:get(peer_names,S),
-    Next=case maps:find(<<"device_name">>,Value) of
-        {ok,Name} -> ba_contacts:observe_name(Peer,Name),gen_server:cast(ba_session_scope:ref(ba_session),{peer_name,Peer,Name}),S#{peer_names := Names#{Peer => Name}};
-        error -> S#{peer_names := maps:remove(Peer,Names)}
-    end,
-    HasError=lists:any(fun(E) -> maps:get(<<"state">>,E,<<>>)=:=<<"error">> end,
-        maps:values(maps:get(<<"audio">>,Value,#{}))),
-    Errors=maps:get(peer_errors,Next,#{}),
-    %% Whether the peer takes playback requests (always or ask), for its controls.
-    Playback=maps:get(peer_playback,Next,#{}),
-    Offer=maps:get(<<"playback_control">>,Value,null),
-    reply(Peer,{ok,Value},Next#{peer_errors => Errors#{Peer => HasError},peer_playback => Playback#{Peer => Offer}});
+event(Peer,{reply,<<"capabilities.reply">>,Value},S) -> reply(Peer,{ok,Value},S);
 event(Peer,{reply,<<"capabilities.error">>,#{<<"reason">> := Reason}},S) ->
     reply(Peer,{error,binary_to_existing_atom(Reason)},S);
 event(Peer,{reply,<<"inspect.reply">>,Value},S) -> reply(Peer,{ok,Value},S);
@@ -258,11 +254,8 @@ event(_,{audio,Id,Payload,Context},S) ->
         {error,overloaded} -> ba_diagnostics:count(audio_owner_overloaded,S);
         _ -> S
     end;
-event(_,{session,_,#{<<"kind">> := Kind}=Payload,Context},S)
-        when Kind=:= <<"playback_step">>;Kind=:= <<"playback_result">> ->
-    ba_playback_control:receive_request(Payload,Context),S;
-event(Peer,{session,_,Payload,_},S) ->
-    gen_server:cast(ba_session_scope:ref(ba_session_membership),{session_request,Peer,Payload}),S;
+event(Peer,{session,_,Payload,Context},S) ->
+    ba_device_request:execute(Peer,Payload,Context),S;
 event(Peer,{link_replaced,Old},S) ->
     drop_link(Peer,Old),reply(Peer,{error,link_replaced},S);
 event(_,{link_renewed,Context},S) ->
@@ -271,8 +264,7 @@ event(Peer,authorized,S) ->
     Context=ba_session_control_protocol:context(Peer,now_ms(),maps:get(protocol,S)),
     critical_audio_notify({audio_link_up,Context}),
     Revision = ba_session_control_protocol:peer_revision(Peer,maps:get(protocol,S)),
-    gen_server:cast(ba_session_scope:ref(ba_session_membership),{encountered,Peer,Revision}),
-    self() ! {discover_name,Peer},S.
+    gen_server:cast(ba_session_scope:ref(ba_session_membership),{encountered,Peer,Revision}),S.
 
 %% Every packet carries its sender's statement revision. A linked peer that is
 %% behind missed a change (sharing is a single send): share it again, at most
@@ -288,14 +280,6 @@ behind(Peer,#{protocol := P}=S) ->
         false -> S
     end.
 
-discover_name(Peer,S) ->
-    %% One asynchronous ordinary capability read when a peer's relationship
-    %% starts. Snapshots consume the result without making UI polling wait.
-    Names=maps:remove(Peer,maps:get(peer_names,S)),
-    case ba_session_control_protocol:request_capabilities(Peer,now_ms(),maps:get(protocol,S)) of
-        {ok,Packet,P} -> _=send(Peer,Packet,S),S#{protocol := P,peer_names := Names};
-        _ -> S#{peer_names := Names}
-    end.
 reply(Peer,Result,#{callers := Callers} = S) ->
     case maps:take(Peer,Callers) of
         {From,Rest} -> gen_server:reply(From,Result), S#{callers := Rest};
@@ -304,7 +288,7 @@ reply(Peer,Result,#{callers := Callers} = S) ->
 reset(Reason,#{callers := Callers,protocol := Protocol} = S) ->
     maps:foreach(fun(_,From) -> gen_server:reply(From,{error,Reason}) end,Callers),
     maps:foreach(fun(Peer,Link) -> drop_link(Peer,maps:get(id,Link)) end,live(Protocol)),
-    S#{callers := #{},peer_names := #{},peer_errors => #{},peer_playback => #{},protocol := ba_session_control_protocol:reset(Protocol,now_ms())}.
+    S#{callers := #{},protocol := ba_session_control_protocol:reset(Protocol,now_ms())}.
 rejected(Reason,S) -> ba_diagnostics:count(Reason,S#{rejected := maps:get(rejected,S)+1,last_rejection := Reason}).
 now_ms() -> erlang:monotonic_time(millisecond).
 terminate(_,S) ->

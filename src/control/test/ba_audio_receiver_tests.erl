@@ -24,19 +24,17 @@ same_contract_is_a_noop_and_stale_revision_is_rejected_test() ->
 only_engine_offers_are_accepted_test() ->
     Base = #{<<"kind">> => <<"catalog.offer">>,<<"source">> => <<"music">>,<<"incarnation">> => binary:copy(<<"A">>,32),
         <<"name">> => <<"Music">>,<<"paused">> => false,<<"rate">> => 48000,<<"channels">> => 2,
-        <<"format">> => <<"float32_le">>,<<"clock">> => <<"clock">>},
-    Profile = <<"engine_flac_srtp_v2">>,
-    ?assertMatch(#{wire_profile := Profile},ba_stream_handler_engine:info()),
+        <<"clock">> => <<"clock">>},
+    Profile = ba_audio_stream_protocol:wire_profile(),
     ?assertEqual(ok,ba_audio_stream_protocol:validate(Base#{<<"transport">> => Profile})),
-    Descriptor=#{sample_rate => 48000,channel_count => 2,sample_format => float32_le,
-        clock => <<"clock">>,stream_handler => engine_flac},
+    Descriptor=#{sample_rate => 48000,channel_count => 2,clock => <<"clock">>},
     ?assertEqual(Base#{<<"transport">> => Profile},
         ba_audio_stream_protocol:offer(<<"music">>,binary:copy(<<"A">>,32),
             #{name => <<"Music">>,paused => false,profiles => #{channel => Descriptor}})),
-    ?assertError(unsupported_transport,ba_audio_stream_protocol:validate(Base#{<<"transport">> => <<"engine_flac_srtp_v1">>})),
+    ?assertError(unsupported_transport,ba_audio_stream_protocol:validate(Base#{<<"transport">> => <<"engine_flac_srtp_v2">>})),
     ?assertError(_,ba_audio_stream_protocol:validate(Base#{<<"transport">> => <<"gst_aac_rtp_v2">>})),
     ?assertError(_,ba_audio_stream_protocol:validate(Base)),
-    ?assertError(_,ba_audio_stream_protocol:validate(Base#{<<"transport">> => <<"pcm">>,<<"format">> => <<"opus">>})).
+    ?assertError(_,ba_audio_stream_protocol:validate(Base#{<<"transport">> => Profile,<<"format">> => <<"float32_le">>})).
 
 %% The stream key reaches only the receiver holding the matching X25519 key,
 %% for this attempt only.
@@ -61,10 +59,13 @@ engine_signals_are_validated_test() ->
     ?assertEqual(ok,ba_audio_stream_protocol:validate(Endpoint)),
     ?assertError(_,ba_audio_stream_protocol:validate(Endpoint#{<<"ice">> => <<"no credentials">>})),
     Stream=Base#{<<"kind">> => <<"signal.stream">>,<<"public">> => Public,<<"wrapped">> => binary:encode_hex(crypto:strong_rand_bytes(46)),
-        <<"ssrc">> => 1234,<<"rate">> => 48000,<<"anchor_ns">> => <<"1795190853785180625">>,
+        <<"ssrc">> => 1234,<<"rate">> => 96000,<<"position">> => 480000,
         <<"ice">> => Ice,<<"packet_index">> => 65540},
     ?assertEqual(ok,ba_audio_stream_protocol:validate(Stream)),
     ?assertError(_,ba_audio_stream_protocol:validate(Stream#{<<"key">> => <<"plain">>})),
-    ?assertError(_,ba_audio_stream_protocol:validate(Stream#{<<"anchor_ns">> => <<"soon">>})),
+    %% The device's own rate, never converted, but only standard rates.
+    ?assertError(_,ba_audio_stream_protocol:validate(Stream#{<<"rate">> := 50000})),
+    [?assertError(_,ba_audio_stream_protocol:validate(Stream#{<<"position">> := Bad})) || Bad <- [-1,<<"soon">>]],
+    ?assertError(_,ba_audio_stream_protocol:validate(Stream#{<<"anchor_ns">> => <<"1795190853785180625">>})),
     ?assertError(_,ba_audio_stream_protocol:validate(maps:remove(<<"packet_index">>,Stream))),
     [?assertError(_,ba_audio_stream_protocol:validate(Stream#{<<"packet_index">> := Bad})) || Bad <- [-1,16#1000000000000]].

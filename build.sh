@@ -26,6 +26,7 @@ if [ -z "${DEVELOPER_DIR:-}" ] && [ -d /Applications/Xcode.app/Contents/Develope
 fi
 export PATH="/opt/homebrew/bin:$PATH" REBAR_CACHE_DIR="$ROOT/builds/intermediates/rebar-cache"
 (cd "$ROOT/src/control" && rebar3 compile)
+python3 "$ROOT/scripts/place-elixir-runtime.py"
 if [ "$TARGET" = all ] || [ "$TARGET" = mac ]; then
   # Audio runs in the native engine under Erlang control.
   bash "$ROOT/scripts/platforms/macOS/build-engine.sh"

@@ -15,12 +15,13 @@ UI (Swift / web)            commands and state only
         │
 Erlang/OTP (src/Audio/control, src/control)
   trust, keys, peers, routes, network changes, Session clock,
-  stream anchors, supervision, crash reporting to chat
+  stream setup, supervision, crash reporting to chat
         │  control protocol (length-prefixed messages)
         ▼
 C++ engine (src/Audio/engine)            one codebase, all platforms
-  UDP sockets · SRTP · FLAC · NACK/RTX · timestamp ring buffer ·
-  clock mapping · resampling · mixing · DSP · counters
+  UDP sockets · SRTP · FLAC · NACK/RTX · RTCP sender reports ·
+  timestamp ring buffer · clock mapping · one resampling stage at the player ·
+  mixing · DSP · counters
         │  two C functions, in-process
         ▼
 Platform shell (src/Audio/adapters/<platform>)
@@ -50,17 +51,23 @@ OS audio (Core Audio, WASAPI, AAudio/Oboe, PipeWire)
   wrapping key for delivering the media key to the intended receiver.
 - **Clock.** Owns the Session clock and sends the mapping
   `session_ns = host_ns × (1 + ppm) + offset`, refreshed periodically.
-- **Stream anchors.** Distributes, per stream, the Session time of RTP sample
-  position 0 and the playback delay. With that, every sample has a known play
-  time; no RTCP sender reports are needed for timing.
+- **Stream timing (2026-11-28).** A stream keeps its capture device's own
+  sample rate (any standard FLAC rate, 8–192 kHz); the sender never converts
+  samples. It follows its device clock on the Session timeline as a line from
+  stream position to Session time, and sends that line in standard RTCP sender
+  reports over SRTCP on the media connection (every 250 ms, at once after a
+  route or timeline change). Each frame plays one Response time after the
+  time its sender's line gives it. The player resamples once, from the
+  stream's rate on the Session clock to its output device. Erlang distributes
+  the playback delay; it carries no per-stream anchor.
 - **Late joins.** Signed `signal.stream` includes the native sender's 48-bit
-  `packet_index`. A fresh receiver chooses the nearest extended index for its
-  first packet and seeds libsrtp's rollover counter before authentication.
-  This preserves ongoing streams after 16-bit sequence wrap without resetting
-  an established receiver's replay state. The focused native regression passes;
-  deployment and real-phone handover validation remain pending. The offer
-  advertises `engine_flac_srtp_v2` for this setup format. Update both sending
-  and receiving Devices together when moving from profile v1.
+  `packet_index` and a recent stream `position`. A fresh receiver chooses the
+  nearest extended index for its first packet and seeds libsrtp's rollover
+  counter before authentication, and places 32-bit RTP timestamps near that
+  position. This preserves ongoing streams after sequence and timestamp wrap
+  without resetting an established receiver's replay state. Packets that
+  arrive before the first sender report are dropped (`unmapped`). The offer
+  advertises `engine_flac_srtp_v3`; update every Device together.
 - **Lifecycle.** One OTP process owns each engine; the engine is linked to it.
   Commands: `start_speaker`, `stop_speaker`, `start_capture` / `stop_capture`
   (system audio, microphone; several at once), `connect`, `remote`,
@@ -93,8 +100,8 @@ OS audio (Core Audio, WASAPI, AAudio/Oboe, PipeWire)
 | Connectivity | **libjuice** (MPL-2.0): ICE, STUN, TURN | thin wrapper (`ice.*`) |
 | Packet recovery | — | NACK and resend from history (`recovery.*`, ~80 lines) |
 | Buffer | — | ring buffer indexed by RTP timestamp; a late or missing slot fades to silence and resumes in sync |
-| Timing | — | compare each sample's Session play time with the callback's hardware host time; small error → resampler ratio, large error (20 ms) or a hole in the device timeline (5 ms) → re-position once |
-| Resampling | **libsamplerate** (variable ratio) | — |
+| Timing | — | sender: capture host times against its line → line slope (servo), a hole (5 ms) leaves missing blocks, an overlap drops repeated frames, a large error (20 ms) starts a new line; RTCP sender reports carry the line. Player: each sample's play time against the callback's hardware host time → resampler ratio, large error (20 ms) or a hole in the device timeline (5 ms) → re-position once |
+| Resampling | **libsamplerate** (variable ratio), at the player only | — |
 | Mixing | — | sum with gains |
 | Crash traces | **cpptrace** (MIT) | crash handler |
 
@@ -104,12 +111,19 @@ throw. Setup and control code is ordinary C++17.
 A fixed playback delay on a shared clock makes adaptive jitter buffering
 unnecessary: packets go to the slot their timestamp names, playback reads by time.
 
-Drift and discontinuity are different (2026-11-27). Clock drift is slow and is
-slewed through the resampler (at most 1000 ppm). A callback whose host time does
-not continue where the previous one ended by more than 5 ms (`GapNs`) is a hole
-or overlap in the device's timeline, such as Windows reconfiguring its audio
-engine when another output starts: capture and speaker re-position at once
-instead of slewing up to 20 ms over 20 s. Each re-position counts as a `jump`.
+Drift and discontinuity are different (2026-11-27). Clock drift is slow: a
+sender follows it in its line's slope and a player slews through its resampler
+(each at most 1000 ppm). A callback whose host time does not continue where the
+previous one ended by more than 5 ms (`GapNs`) is a hole or overlap in the
+device's timeline, such as Windows reconfiguring its audio engine when another
+output starts: the sender leaves the hole as missing blocks or drops the
+repeated frames, keeping its line, and a speaker re-positions at once instead
+of slewing up to 20 ms over 20 s. Each counts as a `jump`.
+
+Packets stay 192 frames (4 ms at 48 kHz). Longer packets would cut header
+overhead, but a 24-bit stereo FLAC block that does not compress (noise) is
+nearly raw: 192 frames is about 1.2 kB with headers, at the limit of a safe
+datagram size through TURN and tunnels. Larger fixed blocks would fragment.
 
 ### Platform shell: owns the OS
 
@@ -143,7 +157,7 @@ than behind a portable audio library.
 | `engine.h` | API for shells: `Shell` interface, `ba_engine_render`, `ba_engine_capture` |
 | `engine.cpp` | control loop, packet thread, command dispatch |
 | `speaker.*` | receive: SRTP, FLAC decode, timestamp ring, render with drift correction |
-| `capture.*` | send: capture ring, resample onto Session time, FLAC encode, SRTP send |
+| `capture.*` | send: capture ring, line on Session time, FLAC encode, SRTP send, sender reports |
 | `timing.h` | clock mapping, servo, error summary |
 | `net.*` | packet formats: SRTP sessions, RTP header |
 | `ice.*` | connectivity: ICE connections (libjuice), events to Erlang, inbound queue |
@@ -179,7 +193,7 @@ Android and Linux rows describe planned platform work.
 - Messages are small maps (commands, events, bounded counters). Never audio.
   Every command carries an `id`; the reply is `#{event := <<"ok">> | <<"error">>,
   id, op, ...}`. Unsolicited events (e.g. `capture_started` with the stream
-  anchor) go to the owner as `{ba_audio_engine, Pid, Event}`.
+  rate) go to the owner as `{ba_audio_engine, Pid, Event}`.
 
 ## Crash reporting
 

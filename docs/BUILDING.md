@@ -66,11 +66,20 @@ From BEAM-Audio:
 ./build.sh          # macOS, or Windows from Git Bash
 ```
 
-On a Mac: OTP 29.1.2 / ERTS 17.1.1, rebar3 and Xcode command-line tools. On
-Windows the build fetches the pinned OTP/rebar3 itself. Pinned downloads go to the
-ignored `builds/`; nothing is installed globally. Core compile does not need
-OpenSound. There is no Elixir/Rust transport or legacy Inspector any more
-(removed 2026-11-20); use the CLI (`scripts/cli/beamaudio`) to inspect Devices.
+On a Mac: OTP 29.1.2 / ERTS 17.1.1, rebar3, Elixir 1.20 (`brew install elixir`)
+and Xcode command-line tools. On Windows the build fetches the pinned OTP/rebar3
+itself; Windows does not yet fetch Elixir (open, PLAN 4c). Pinned downloads go
+to the ignored `builds/`. Core compile does not need OpenSound. Use the CLI
+(`scripts/cli/beamaudio`) to inspect Devices.
+
+Elixir is needed for one library: ex_ice, the ICE agent of the OTP layer's
+direct paths (PLAN 4c), pure BEAM code, Apache-2.0. rebar3 builds it through
+the rebar_mix plugin; `scripts/place-elixir-runtime.py` (run by `build.sh`)
+puts Elixir's own `elixir` and `logger` applications beside the core's, where
+launchers and packagers find them, and relx includes them in the Mac release.
+The earlier Elixir/Rust transport (ex_webrtc with DTLS/SCTP for OTP
+distribution) stays removed: records are signed and sealed and gossip repairs
+losses, so no DTLS, SCTP or native code is needed.
 
 ## Mac and iPhone
 

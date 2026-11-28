@@ -165,8 +165,10 @@ its Linux/Render deployment check.
 ## Dependency provenance
 
 `mix.lock` and `src/control/rebar.lock` pin the server/client dependencies. Gun 2.7.0
-and Cowboy 2.20.0 retain their upstream header-validation protections. Cowlib is
-pinned to upstream commit `4401b858f2229abb3ea115c60924f6c77e5f8aa3`, the fix
-identified for CVE-2026-43966, rather than the affected Hex release. See the
-[Erlang Ecosystem Foundation advisory](https://cna.erlef.org/cves/CVE-2026-43966.html).
+and Cowboy retain their upstream header-validation protections. Reception uses
+Hex Cowlib 2.22.0, the first release with the CVE-2026-43966 fix
+([EEF advisory](https://cna.erlef.org/cves/CVE-2026-43966.html)); Cowboy 2.21.0
+requires it. `src/control` and Device Web still pin the equivalent upstream
+Cowlib commit `4401b858f2229abb3ea115c60924f6c77e5f8aa3`. Check `mix hex.audit`
+before deploying.
 Keep dependency licenses with deployment and app bundles.

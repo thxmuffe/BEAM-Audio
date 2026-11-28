@@ -6,8 +6,10 @@
 %% newer side sharing it. The highest revision wins.
 -module(ba_session_membership).
 -behaviour(gen_server).
--export([announce/1,announce/2,set_response_time/1,adjust_response_time/1,response_setting/0,start_link/0,status/0,current/0,invite/1,grant/2,revoke/1,grant_privilege/2,take_privilege/2,decline_privilege/2,request_privilege/1,end_session/0,rename/1,resend_chat/0]).
+-export([set_response_time/1,adjust_response_time/1,response_setting/0,start_link/0,status/0,current/0,invite/1,grant/2,revoke/1,grant_privilege/2,take_privilege/2,decline_privilege/2,request_privilege/1,end_session/0,rename/1,resend_chat/0]).
 -export([init/1,handle_call/3,handle_cast/2,handle_info/2,format_status/1]).
+%% Executor of Session requests about rights and the board (ba_device_request).
+-export([execute/3]).
 -ifdef(TEST).
 -export([order/3]).
 -endif.
@@ -16,12 +18,6 @@
 -define(ENCOUNTERED,64).
 %% Devices Reception reports reachable on the Session mailbox (a neighbour source).
 -define(REACHABLE,32).
-%% Gossip a signed note (e.g. on_air) to the whole Session through neighbours.
-announce(Kind) -> announce(Kind,#{}).
-announce(Kind,Fields) ->
-    NoteId = fresh(16),
-    gen_server:cast(ba_session_scope:ref(?MODULE),{announce,NoteId,Kind,Fields}),
-    NoteId.
 %% The Session's Response time, a signed Session setting like the name.
 set_response_time(Selection) ->
     gen_server:call(ba_session_scope:ref(?MODULE),{response_time,#{<<"selection">> => Selection}}).
@@ -72,7 +68,7 @@ start(Link,I,Primary,S) ->
         cap => ba_session_passport:mailbox(Secret),name => maps:get(<<"name">>,I),urls => URLs,primary => Primary,
         response_ms => ba_response_time:default(),response_auto => true,
         policy => ba_session_passport:genesis(I,defaults()),signed => undefined,signer => undefined,delegations => #{},
-        reachable => #{},encountered => [],board => ba_session_board:new(),seen => #{},
+        reachable => #{},encountered => [],board => ba_session_board:new(),
         state => authorized,until => infinity,last_lookup => now_ms()-?LOOKUP_MS},
     Ready = restore(maps:get(Session,ba_device_store:load(saved_sessions,#{}),undefined),Base),
     ok = ba_session_desks:configure(Session,URLs,Primary,#{}),
@@ -90,6 +86,7 @@ handle_call(status,_,#{policy := P}=S) ->
         name => maps:get(name,S),owner => maps:get(authority,S),requests => open_requests(S),
         state => maps:get(state,S),grant_holder_present => grant_holder_present(S),epoch => null,
         revision => maps:get(<<"revision">>,P),members => known(S),participants => reachable(S),
+        device_facts => maps:with(known(S),ba_session_gossip:values(<<"device">>)),
         membership => null,rejected => maps:get(rejected,S)},S};
 handle_call(response_setting,_,S) -> {reply,response_setting(S),S};
 handle_call(current,_,#{state := authorized} = S) -> {reply,{ok,view(S)},S};
@@ -181,10 +178,7 @@ handle_call({revoke,Device},_,#{id := Id,policy := Policy}=S) ->
         %% The policy's removed list is reserved for Ban.
         {true,true,_} ->
             _=ba_session_control:session_request([Device],#{<<"kind">> => <<"ended">>}),
-            reply(update(fun(P) ->
-                Manager = case maps:get(<<"manager">>,P) of Device -> maps:get(<<"authority">>,P);M -> M end,
-                {ok,P#{<<"manager">> := Manager,<<"members">> := maps:remove(Device,maps:get(<<"members">>,P))}}
-            end,S),S)
+            reply(update(fun(P) -> {ok,P#{<<"members">> := maps:remove(Device,maps:get(<<"members">>,P))}} end,S),S)
     end;
 handle_call(_,_,S) -> {reply,{error,unsupported},S}.
 %% The chat starts after this process and may miss the first publish.
@@ -197,19 +191,6 @@ handle_cast({session_request,Peer,Payload},#{state := authorized}=S) ->
     try {noreply,session_request(Peer,Payload,S)}
     catch exit:{membership_storage_failed,_}=Reason -> exit(Reason);
           _:_ -> {noreply,S#{rejected := maps:get(rejected,S)+1}}
-    end;
-handle_cast({announce,NoteId,Kind,Fields},#{state := authorized,id := Id}=S) ->
-    %% A bad announcement must never take down the Session's rights process.
-    try ba_session_gossip:note(NoteId,maps:get(session,S),Id,maps:get(join,S),Kind,Fields,maps:get(private,S)) of
-        {NoteId,Packet} ->
-            Note = #{<<"kind">> => <<"note">>,<<"id">> => NoteId,<<"packet">> => Packet},
-            ba_session_control:session_request(contacts(S),Note),
-            case Kind=:=<<"levels_interest">> orelse maps:get(<<"refresh_levels">>,Fields,false) of
-                true -> ba_audio_observer:levels_interest();
-                false -> ok
-            end,
-            {noreply,S#{seen := (maps:get(seen,S))#{NoteId => erlang:system_time(second)}}}
-    catch _:_ -> {noreply,S#{rejected := maps:get(rejected,S)+1}}
     end;
 %% A Device this one dealt with; the side with the newer statement shares it.
 handle_cast({encountered,Peer,Revision},#{state := authorized,policy := P}=S) ->
@@ -226,8 +207,7 @@ handle_info(tick,S0) ->
     Now = now_ms(),
     S2 = case Now-maps:get(last_lookup,S0) >= ?LOOKUP_MS of
         true -> Sec = erlang:system_time(second),
-            check_in(discover(S0#{board := ba_session_board:expire(maps:get(board,S0),Sec),
-                                  seen := ba_session_gossip:expire(maps:get(seen,S0),Sec)}));
+            check_in(discover(S0#{board := ba_session_board:expire(maps:get(board,S0),Sec)}));
         false -> S0
     end,
     erlang:send_after(250,self(),tick),{noreply,S2};
@@ -269,30 +249,8 @@ check_in(#{state := authorized,signed := undefined}=S) ->
 check_in(S) -> S.
 %% Execution of approved Session requests. Rights were checked by the control
 %% protocol; only this Device's own ability to execute is checked here.
-%% A gossiped note: act on it once and pass it on to the other neighbours.
-session_request(Peer,#{<<"kind">> := <<"note">>,<<"id">> := NoteId,<<"packet">> := Packet}=Note,#{id := Id}=S) ->
-    case maps:is_key(NoteId,maps:get(seen,S)) of
-        true -> S;
-        false ->
-            {ok,#{<<"kind">> := Kind,<<"author">> := Author}=Body} = ba_session_gossip:check(NoteId,Packet,board_context(S)),
-            false = lists:member(Author,removed(S)),
-            case {Kind,Author=:=Id} of
-                {<<"publication">>,false} ->
-                    notify_audio({publication,Author,Body}),
-                    case maps:get(<<"refresh_levels">>,Body) andalso ba_session_privileges:may_publish(
-                            permissions(Author,maps:get(policy,S)),maps:get(<<"source">>,Body)) of
-                        true -> ba_audio_observer:levels_interest();
-                        false -> ok
-                    end;
-                {<<"response">>,false} -> ba_response_time:reported(NoteId,Body);
-                {<<"playback">>,false} -> ba_response_time:remote_playback(Author,Body);
-                {<<"levels_interest">>,false} -> ba_audio_observer:levels_interest();
-                {<<"levels">>,false} -> ba_audio_observer:reported_levels(Author,Body);
-                _ -> ok
-            end,
-            [ba_session_control:session_request([D],Note) || D <- contacts(S),D=/=Peer,D=/=Author],
-            S#{seen := (maps:get(seen,S))#{NoteId => erlang:system_time(second)}}
-    end;
+execute(Peer,Payload,_Context) -> gen_server:cast(ba_session_scope:ref(?MODULE),{session_request,Peer,Payload}).
+
 %% Board entries from a neighbour: keep the valid new ones, act on them, and
 %% pass them on to the other neighbours.
 session_request(Peer,#{<<"kind">> := <<"board">>,<<"entries">> := Packets},S) ->
@@ -444,7 +402,7 @@ view(#{id := Id,policy := P}=S) ->
     Members = maps:map(fun(_,#{<<"permissions">> := L}) -> Rights(L) end,maps:get(<<"members">>,P)),
     Privileges = maps:map(fun(D,_) -> permissions(D,P) end,maps:merge(maps:get(<<"members">>,P),maps:from_list([{D,x} || D <- [Id|contacts(S)]]))),
     #{device_privileges => Privileges,local_permissions => permissions(Id,P),
-      policy => #{session => maps:get(session,S),authority => maps:get(authority,S),manager => maps:get(<<"manager">>,P),
+      policy => #{session => maps:get(session,S),authority => maps:get(authority,S),
           revision => maps:get(<<"revision">>,P)+1,invitation => maps:get(invitation,S),join => maps:get(join,S),
           members => maps:remove(Id,Members),defaults => Rights(defaults()),removed => removed(S),
           peers => maps:from_list([{D,Rights(permissions(D,P))} || D <- contacts(S)])},
@@ -457,13 +415,13 @@ publish(#{state := authorized}=S) ->
     ba_contacts:observe(maps:get(session,S),maps:get(name,S),maps:get(encountered,S)),
     View = chat_view(S),
     notify({membership_authorized,View}),
+    ba_session_gossip:view(View),
     ba_response_time:setting(response_setting(S)),S;
 publish(S) -> S.
 chat_view(S) ->
     chat({participants,reachable(S)}),
     View = view(S),chat({session_privileges,maps:get(device_privileges,View)}),View.
 resend_chat() -> gen_server:cast(ba_session_scope:ref(?MODULE),resend_chat).
-notify_audio(Event) -> case ba_session_scope:whereis(ba_audio_receiver) of undefined -> ok;Pid -> Pid ! Event,ok end.
 chat(Event) -> case ba_session_scope:whereis(ba_session_chat) of undefined -> ok;Chat -> Chat ! Event,ok end.
 invalidate() -> notify(membership_invalidated).
 notify(Event) -> case ba_session_scope:whereis(ba_session_control) of undefined -> ok;Pid -> Pid ! Event end.

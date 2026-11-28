@@ -1,7 +1,7 @@
 # Audio stream control and native audio
 
 **One transport: FLAC over SRTP in BEAM Audio's own engine (owner decision
-2026-11-20).** Erlang decides (peers, keys, Session clock, stream anchors) and
+2026-11-20).** Erlang decides (peers, keys, Session clock, stream setup) and
 supervises; the C++ engine carries and processes the audio. No audio passes
 through Erlang. The design is in [AUDIO_ENGINE.md](../../docs/AUDIO_ENGINE.md).
 

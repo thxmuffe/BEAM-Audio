@@ -34,7 +34,7 @@ restore(Entries) -> [case V of undefined -> application:unset_env(ba_core,K);{ok
 apple_configuration_preserves_session_memory_test_() ->
     [?_test(apple_configuration_preserves_session_memory(Platform)) || Platform <- ["mac","ios"]].
 apple_configuration_preserves_session_memory(PlatformName) ->
-    Keys=[audio_automation,audio_capture_adapter,audio_output_adapter,restore_session_on_start],
+    Keys=[audio_automation,audio_capture_sources,restore_session_on_start],
     Old=[{K,application:get_env(ba_core,K)} || K <- Keys],
     Platform=os:getenv("BA_PLATFORM"),State=os:getenv("BA_STATE_DIR"),
     Dir=filename:join("/tmp","ba-apple-memory-"++integer_to_list(erlang:unique_integer([positive]))),
@@ -43,7 +43,6 @@ apple_configuration_preserves_session_memory(PlatformName) ->
         [ok=file:write_file(filename:join(Dir,F),<<"saved session policy">>) || F <- ["saved_sessions.term","contacts.term","identity.term","session_connection.term"]],
         os:putenv("BA_PLATFORM",PlatformName),os:putenv("BA_STATE_DIR",Dir),
         ok=ba_app_session:configure(),
-        ?assertEqual({ok,ba_audio_capture},application:get_env(ba_core,audio_capture_adapter)),
         ?assertEqual({ok,[broadcast,microphone]},
                      application:get_env(ba_core,audio_capture_sources)),
         ?assertEqual({ok,true},application:get_env(ba_core,audio_automation)),
@@ -59,27 +58,25 @@ apple_configuration_preserves_session_memory(PlatformName) ->
     end.
 
 %% Capture the platform cannot provide is reported up front for every UI.
-unavailable_capabilities_from_capture_adapter_test() ->
-    Old=application:get_env(ba_core,audio_capture_adapter),
+unavailable_capabilities_from_capture_sources_test() ->
+    Old=application:get_env(ba_core,audio_capture_sources),
     try
-        application:set_env(ba_core,audio_capture_adapter,ba_audio_capture),
         application:set_env(ba_core,audio_capture_sources,[broadcast,microphone]),
         ?assertEqual(#{},ba_app_session:unavailable_capabilities()),
         application:set_env(ba_core,audio_capture_sources,[microphone]),
         %% Without system audio there is nothing to control playback of either.
         ?assertEqual([<<"broadcast">>,<<"playback_control">>],lists:sort(maps:keys(ba_app_session:unavailable_capabilities()))),
+        %% A platform without an engine shell sends nothing.
         application:unset_env(ba_core,audio_capture_sources),
-        application:unset_env(ba_core,audio_capture_adapter),
-        ?assertEqual(#{},ba_app_session:unavailable_capabilities())
-    after case Old of undefined -> application:unset_env(ba_core,audio_capture_adapter);{ok,V} -> application:set_env(ba_core,audio_capture_adapter,V) end end.
+        ?assertEqual([<<"broadcast">>,<<"microphone">>,<<"playback_control">>],lists:sort(maps:keys(ba_app_session:unavailable_capabilities())))
+    after case Old of undefined -> application:unset_env(ba_core,audio_capture_sources);{ok,V} -> application:set_env(ba_core,audio_capture_sources,V) end end.
 
 %% Windows sends system audio (process loopback) and its microphone, like the Apple apps.
 windows_configuration_enables_native_capture_test() ->
-    Keys=[audio_automation,audio_capture_adapter,audio_capture_sources],
+    Keys=[audio_automation,audio_capture_sources],
     Old=[{K,application:get_env(ba_core,K)} || K <- Keys],
     try
         ok=ba_app_session:configure(#{platform => windows}),
-        ?assertEqual({ok,ba_audio_capture},application:get_env(ba_core,audio_capture_adapter)),
         ?assertEqual({ok,[broadcast,microphone]},application:get_env(ba_core,audio_capture_sources)),
         ?assertEqual({ok,true},application:get_env(ba_core,audio_automation))
     after restore(Old)

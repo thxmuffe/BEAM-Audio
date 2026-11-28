@@ -1,0 +1,145 @@
+-module(ba_session_gossip_tests).
+-include_lib("eunit/include/eunit.hrl").
+
+device() -> {P,K}=crypto:generate_key(eddsa,ed25519),{binary:encode_hex(P),K}.
+context() ->
+    Session=binary:copy(<<"A">>,32),{Inv,InvKey}=ba_session_passport:invitation_key(binary:copy(<<"5">>,32)),
+    {Session,InvKey,#{session => Session,invitation => Inv,removed => []}}.
+signer(Session,InvKey,Ctx) ->
+    {Id,Key}=device(),{Id,Key,Ctx#{join => ba_session_passport:join(Session,Id,InvKey)}}.
+now_ms() -> erlang:system_time(millisecond).
+k(N) -> ba_session_gossip:key_id(N).
+facts(Name) -> #{<<"name">> => Name,<<"playback_control">> => null,<<"audio_error">> => false}.
+
+%% A process state as init/1 and view/1 leave it, for driving the callbacks.
+with_state(F) ->
+    {Session,InvKey,Ctx}=context(),
+    {Id,Key,C}=signer(Session,InvKey,Ctx),
+    Table=ets:new(ba_session_gossip,[named_table,public,set]),
+    true=register(ba_session_control,self()),
+    try F(#{id => Id,private => Key,context => C,peers => [<<"B">>,<<"C">>],records => #{},pending => #{},
+            trickle => ba_trickle:new(250,3000,2,erlang:monotonic_time(millisecond)),timer => undefined,rejected => 0},
+          {Session,InvKey,Ctx})
+    after unregister(ba_session_control),ets:delete(Table) end.
+sent() -> receive {'$gen_cast',{session_request,Peers,Payload}} -> {Peers,Payload} after 0 -> none end.
+cast(M,S) -> {noreply,Next}=ba_session_gossip:handle_cast(M,S),Next.
+
+%% ---- Records ----------------------------------------------------------------------
+promises_are_about_their_author_and_observations_about_the_session_test() ->
+    {Session,InvKey,Ctx}=context(),
+    {Id,Key,C}=signer(Session,InvKey,Ctx),
+    Now=now_ms(),
+    P=ba_session_gossip:sign(C,Id,Key,{Id,<<"device">>,facts(<<"Phone">>)},Now),
+    ?assertMatch({ok,#{author := Id,subject := Id,topic := <<"device">>}},ba_session_gossip:check(P,Ctx,Now)),
+    ?assertError(_,ba_session_gossip:sign(C,Id,Key,{binary:copy(<<"B">>,64),<<"device">>,facts(<<"Phone">>)},Now)),
+    O=ba_session_gossip:sign(C,Id,Key,{Session,<<"response">>,#{<<"count">> => 2,<<"sum_ns">> => 9}},Now),
+    ?assertMatch({ok,#{subject := Session}},ba_session_gossip:check(O,Ctx,Now)),
+    ?assertError(_,ba_session_gossip:sign(C,Id,Key,{Session,<<"response">>,#{<<"count">> => 0,<<"sum_ns">> => 9}},Now)).
+
+promises_never_expire_and_observations_live_for_their_topic_test() ->
+    {Session,InvKey,Ctx}=context(),
+    {Id,Key,C}=signer(Session,InvKey,Ctx),
+    Years=now_ms()-3*365*24*3600*1000,
+    Old=ba_session_gossip:sign(C,Id,Key,{Id,<<"device">>,facts(<<"Phone">>)},Years),
+    ?assertMatch({ok,_},ba_session_gossip:check(Old,Ctx,now_ms())),
+    Batch=ba_session_gossip:sign(C,Id,Key,{Session,<<"response">>,#{<<"count">> => 1,<<"sum_ns">> => 1}},now_ms()-200000),
+    ?assertEqual(error,ba_session_gossip:check(Batch,Ctx,now_ms())).
+
+foreign_or_removed_authors_are_refused_test() ->
+    {Session,InvKey,Ctx}=context(),
+    {Id,Key,C}=signer(Session,InvKey,Ctx),
+    P=ba_session_gossip:sign(C,Id,Key,{Id,<<"device">>,facts(<<"Phone">>)},now_ms()),
+    ?assertEqual(error,ba_session_gossip:check(P,Ctx#{removed := [Id]},now_ms())),
+    ?assertEqual(error,ba_session_gossip:check(P,Ctx#{session := binary:copy(<<"B">>,32)},now_ms())),
+    {_,Other}=device(),
+    Forged=ba_session_gossip:sign(C,Id,Other,{Id,<<"device">>,facts(<<"Phone">>)},now_ms()),
+    ?assertEqual(error,ba_session_gossip:check(Forged,Ctx,now_ms())).
+
+%% ---- Promising ----------------------------------------------------------------------
+a_promise_is_signed_once_per_change_and_sends_nothing_itself_test() ->
+    with_state(fun(S,_) ->
+        S1=cast({make,self,<<"device">>,facts(<<"Phone">>)},S),
+        [#{revision := R1}]=maps:values(maps:get(records,S1)),
+        ?assertEqual(none,sent()),  % spreading is the digest's job
+        %% The same promise again changes nothing.
+        ?assertEqual(S1,cast({make,self,<<"device">>,facts(<<"Phone">>)},S1)),
+        S2=cast({make,self,<<"device">>,facts(<<"Studio">>)},S1),
+        [#{revision := R2,value := #{<<"name">> := <<"Studio">>}}]=maps:values(maps:get(records,S2)),
+        ?assert(R2>R1),
+        ?assertNotEqual(ba_session_gossip:digest(maps:get(records,S1)),ba_session_gossip:digest(maps:get(records,S2)))
+    end).
+
+%% ---- Exchange -----------------------------------------------------------------------
+a_matching_digest_counts_toward_skipping_the_next_send_test() ->
+    with_state(fun(S,_) ->
+        S1=cast({exchange,<<"B">>,#{<<"kind">> => <<"digest">>,<<"digest">> => ba_session_gossip:digest(#{})}},S),
+        ?assertEqual(1,maps:get(c,maps:get(trickle,S1))),
+        ?assertEqual(none,sent())
+    end).
+
+a_different_digest_gets_a_summary_and_restarts_the_timer_test() ->
+    with_state(fun(S,_) ->
+        S1=cast({make,self,<<"device">>,facts(<<"Phone">>)},S),
+        _=cast({exchange,<<"B">>,#{<<"kind">> => <<"digest">>,<<"digest">> => ba_session_gossip:digest(#{})}},S1),
+        {[<<"B">>],#{<<"kind">> := <<"summary">>,<<"entries">> := Entries}}=sent(),
+        ?assertEqual(1,map_size(Entries)),
+        ?assertEqual(none,sent())
+    end).
+
+a_summary_gets_what_the_peer_lacks_and_asks_for_what_it_has_test() ->
+    with_state(fun(S,{Session,InvKey,Ctx}) ->
+        S1=cast({make,self,<<"device">>,facts(<<"Phone">>)},S),
+        %% The peer holds nothing: it gets this Device's record, nothing more.
+        _=cast({exchange,<<"B">>,#{<<"kind">> => <<"summary">>,<<"entries">> => #{}}},S1),
+        {[<<"B">>],#{<<"kind">> := <<"records">>,<<"records">> := One}}=sent(),
+        ?assertEqual(1,map_size(One)),
+        ?assertEqual(none,sent()),
+        %% The peer holds a record this Device lacks: it gets this Device's summary.
+        {Other,OKey,OC}=signer(Session,InvKey,Ctx),
+        Key={Other,Other,<<"device">>},
+        _=OC,_=OKey,
+        Mine=maps:keys(maps:get(records,S1)),
+        Entries=maps:from_list([{ba_session_gossip:key_id(K),1} || K <- [Key]]),
+        _=cast({exchange,<<"B">>,#{<<"kind">> => <<"summary">>,<<"entries">> => Entries}},S1),
+        {[<<"B">>],#{<<"kind">> := <<"records">>}}=sent(),
+        {[<<"B">>],#{<<"kind">> := <<"summary">>,<<"entries">> := Back}}=sent(),
+        ?assertEqual(length(Mine),map_size(Back))
+    end).
+
+newer_records_are_kept_older_and_own_ones_ignored_and_nothing_is_forwarded_test() ->
+    with_state(fun(S,{Session,InvKey,Ctx}) ->
+        {Other,OKey,OC}=signer(Session,InvKey,Ctx),
+        Now=now_ms(),
+        Old=ba_session_gossip:sign(OC,Other,OKey,{Other,<<"device">>,facts(<<"Old">>)},Now-10),
+        New=ba_session_gossip:sign(OC,Other,OKey,{Other,<<"device">>,facts(<<"New">>)},Now),
+        S1=cast({exchange,<<"B">>,#{<<"kind">> => <<"records">>,<<"records">> => #{k(1) => New}}},S),
+        ?assertMatch(#{Other := #{<<"name">> := <<"New">>}},ba_session_gossip:values(<<"device">>)),
+        ?assertEqual(S1,cast({exchange,<<"C">>,#{<<"kind">> => <<"records">>,<<"records">> => #{k(1) => Old,k(2) => New}}},S1)),
+        %% This Device's own record, back from a neighbour, is not taken.
+        #{id := Id,private := Key,context := C}=S,
+        Own=ba_session_gossip:sign(C,Id,Key,{Id,<<"device">>,facts(<<"Me">>)},Now),
+        ?assertEqual(S1,cast({exchange,<<"B">>,#{<<"kind">> => <<"records">>,<<"records">> => #{k(1) => Own}}},S1)),
+        receive {'$gen_cast',{session_request,_,_}}=M -> ?assertEqual(not_forwarded,M) after 0 -> ok end
+    end).
+
+expired_observations_leave_the_store_test() ->
+    with_state(fun(S,{Session,InvKey,Ctx}) ->
+        {Other,OKey,OC}=signer(Session,InvKey,Ctx),
+        Batch=ba_session_gossip:sign(OC,Other,OKey,{Session,<<"levels_interest">>,#{<<"requested_ms">> => 1}},now_ms()-4900),
+        S1=cast({exchange,<<"B">>,#{<<"kind">> => <<"records">>,<<"records">> => #{k(1) => Batch}}},S),
+        ?assertEqual(1,map_size(maps:get(records,S1))),
+        timer:sleep(150),
+        S2=cast({exchange,<<"B">>,#{<<"kind">> => <<"summary">>,<<"entries">> => #{}}},S1),
+        ?assertEqual(#{},maps:get(records,S2)),
+        ?assertEqual(#{},ba_session_gossip:values(<<"levels_interest">>))
+    end).
+
+%% A promise made before the Session is known is made once the view arrives.
+promises_wait_for_the_session_test() ->
+    with_state(fun(S,_) ->
+        Early=cast({make,self,<<"device">>,facts(<<"Phone">>)},S#{context := undefined}),
+        ?assertEqual(#{},maps:get(records,Early)),
+        #{context := #{session := Session,invitation := Inv,join := Join}}=S,
+        Ready=cast({view,#{policy => #{session => Session,invitation => Inv,join => Join,removed => [],peers => #{}}}},Early),
+        ?assertMatch([#{value := #{<<"name">> := <<"Phone">>}}],maps:values(maps:get(records,Ready)))
+    end).

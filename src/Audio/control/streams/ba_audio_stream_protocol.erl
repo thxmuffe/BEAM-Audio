@@ -1,13 +1,14 @@
 %% Exact, flat control messages; PCM/encoded audio never enter Desk envelopes.
 -module(ba_audio_stream_protocol).
--export([validate/1,offer/3,descriptor/1,wire_profile/0]).
--define(WIRE_PROFILE,<<"engine_flac_srtp_v2">>).
+-export([validate/1,offer/3,descriptor/1,valid_descriptor/1,wire_profile/0,rate/1]).
+%% The one audio format: stereo FLAC over SRTP, carried by the native engine.
+-define(WIRE_PROFILE,<<"engine_flac_srtp_v3">>).
 
 wire_profile() -> ?WIRE_PROFILE.
 validate(#{<<"kind">> := K} = P) ->
     case K of
         <<"catalog.offer">> ->
-            ba_session_passport:exact(P,[<<"kind">>,<<"source">>,<<"incarnation">>,<<"name">>,<<"rate">>,<<"channels">>,<<"format">>,<<"clock">>,<<"paused">>,<<"transport">>]),
+            ba_session_passport:exact(P,[<<"kind">>,<<"source">>,<<"incarnation">>,<<"name">>,<<"rate">>,<<"channels">>,<<"clock">>,<<"paused">>,<<"transport">>]),
             identity(P),text(maps:get(<<"name">>,P),128),
             true = is_boolean(maps:get(<<"paused">>,P)),_ = descriptor(P);
         <<"subscribe">> ->
@@ -27,18 +28,20 @@ validate(#{<<"kind">> := K} = P) ->
             true = ba_hex:valid(maps:get(<<"public">>,P),64),
             ice(maps:get(<<"ice">>,P));
         %% Provider -> receiver: its ephemeral key, the stream key wrapped for this
-        %% receiver, and where the stream sits on the Session timeline. Keys never
-        %% travel in the clear: the Reception can read these payloads.
-        %% With the provider's own ICE description.
+        %% receiver, and a recent stream position and packet index to place the
+        %% stream's 32-bit timestamps and sequence numbers. Where positions sit
+        %% on the Session timeline arrives in the stream itself (RTCP sender
+        %% reports). Keys never travel in the clear: the Reception can read
+        %% these payloads. With the provider's own ICE description.
         <<"signal.stream">> ->
-            ba_session_passport:exact(P,base()++[<<"public">>,<<"wrapped">>,<<"ssrc">>,<<"rate">>,<<"anchor_ns">>,<<"packet_index">>,<<"ice">>]),media(P),
+            ba_session_passport:exact(P,base()++[<<"public">>,<<"wrapped">>,<<"ssrc">>,<<"rate">>,<<"position">>,<<"packet_index">>,<<"ice">>]),media(P),
             ice(maps:get(<<"ice">>,P)),
             true = ba_hex:valid(maps:get(<<"public">>,P),64),
             true = ba_hex:valid(maps:get(<<"wrapped">>,P),92),
             Ssrc = maps:get(<<"ssrc">>,P),true = is_integer(Ssrc) andalso Ssrc>=0 andalso Ssrc<16#100000000,
             Index=maps:get(<<"packet_index">>,P),true=is_integer(Index) andalso Index>=0 andalso Index<16#1000000000000,
-            true = lists:member(maps:get(<<"rate">>,P),[44100,48000]),
-            Anchor = maps:get(<<"anchor_ns">>,P),text(Anchor,20),_ = binary_to_integer(Anchor)
+            true = rate(maps:get(<<"rate">>,P)),
+            Position=maps:get(<<"position">>,P),true=is_integer(Position) andalso Position>=0 andalso Position<16#20000000000000
     end,ok.
 base() -> [<<"kind">>,<<"source">>,<<"incarnation">>,<<"attempt">>].
 %% An ICE description as libjuice writes it (SDP lines: credentials and
@@ -52,12 +55,18 @@ text(B,N) -> true = is_binary(B) andalso byte_size(B)>0 andalso byte_size(B)=<N,
 offer(Key,Inc,#{name := Name,paused := Paused,profiles := #{channel := D}}) ->
     P = #{<<"kind">> => <<"catalog.offer">>,<<"source">> => Key,<<"incarnation">> => Inc,
           <<"name">> => Name,<<"paused">> => Paused,<<"rate">> => maps:get(sample_rate,D),
-          <<"channels">> => maps:get(channel_count,D),<<"format">> => atom_to_binary(maps:get(sample_format,D)),
-          <<"clock">> => maps:get(clock,D)},
-    engine_flac = maps:get(stream_handler,D),
+          <<"channels">> => maps:get(channel_count,D),<<"clock">> => maps:get(clock,D)},
+    true = valid_descriptor(D),
     Native = P#{<<"transport">> => ?WIRE_PROFILE},ok=validate(Native),Native.
-descriptor(#{<<"transport">> := ?WIRE_PROFILE,<<"rate">> := R,<<"channels">> := 2,
-        <<"format">> := <<"float32_le">>,<<"clock">> := Clock}) when R=:=44100;R=:=48000 ->
-    text(Clock,128),#{encoding => pcm,sample_format => float32_le,sample_rate => R,channel_count => 2,
-        clock => Clock,stream_handler => engine_flac};
+descriptor(#{<<"transport">> := ?WIRE_PROFILE,<<"rate">> := R,<<"channels">> := 2,<<"clock">> := Clock}) ->
+    D = #{sample_rate => R,channel_count => 2,clock => Clock},
+    true = valid_descriptor(D),D;
 descriptor(_) -> error(unsupported_transport).
+%% A local publication's stream: its rate and Session clock. Always stereo FLAC.
+valid_descriptor(#{sample_rate := R,channel_count := 2,clock := Clock}=D)
+        when is_binary(Clock),byte_size(Clock)>0,byte_size(Clock)=<128 ->
+    rate(R) andalso map_size(D)=:=3;
+valid_descriptor(_) -> false.
+%% The capture device's own rate: streams are never converted before playback.
+%% The standard rates a FLAC frame header names.
+rate(R) -> lists:member(R,[8000,16000,22050,24000,32000,44100,48000,88200,96000,176400,192000]).

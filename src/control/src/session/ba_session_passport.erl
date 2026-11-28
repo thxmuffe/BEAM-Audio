@@ -104,16 +104,16 @@ parse_invitation(Link) when is_binary(Link),byte_size(Link) =< 32768 ->
 %% Revision 0 follows from the link alone: the creator holds every privilege.
 genesis(Invitation,Defaults) ->
     Creator=maps:get(<<"authority">>,Invitation),
-    #{<<"v">> => 2,<<"type">> => <<"policy">>,<<"session">> => maps:get(<<"session">>,Invitation),
-      <<"authority">> => Creator,<<"manager">> => Creator,<<"revision">> => 0,
+    #{<<"v">> => 3,<<"type">> => <<"policy">>,<<"session">> => maps:get(<<"session">>,Invitation),
+      <<"authority">> => Creator,<<"revision">> => 0,
       <<"members">> => #{Creator => #{<<"permissions">> => ba_session_privileges:creator(Defaults)}},
       <<"removed">> => []}.
 policy(P) ->
-    exact(P,[<<"v">>,<<"type">>,<<"session">>,<<"authority">>,<<"manager">>,<<"revision">>,<<"members">>,<<"removed">>]),
-    #{<<"v">> := 2,<<"type">> := <<"policy">>,<<"members">> := Members,<<"removed">> := Removed} = P,
+    exact(P,[<<"v">>,<<"type">>,<<"session">>,<<"authority">>,<<"revision">>,<<"members">>,<<"removed">>]),
+    #{<<"v">> := 3,<<"type">> := <<"policy">>,<<"members">> := Members,<<"removed">> := Removed} = P,
     true = ba_hex:valid(maps:get(<<"session">>,P),32),
     true = is_map(Members) andalso map_size(Members) =< 16,
-    [true = ba_hex:valid(maps:get(K,P),64) || K <- [<<"authority">>,<<"manager">>]],
+    true = ba_hex:valid(maps:get(<<"authority">>,P),64),
     natural(maps:get(<<"revision">>,P)),
     true = is_list(Removed) andalso length(Removed) =< 31 andalso lists:usort(Removed) =:= Removed,
     true = lists:all(fun(D) -> ba_hex:valid(D,64) andalso not maps:is_key(D,Members) end,Removed),

@@ -121,6 +121,15 @@ command(#{<<"op">> := <<"grant_privilege">>,<<"peer">> := Peer,<<"privilege">> :
 command(#{<<"op">> := <<"take_privilege">>,<<"peer">> := Peer,<<"privilege">> := Name},_,_) ->
     result(ba_session_membership:take_privilege(Peer,ba_session_privileges:parse(Name)));
 command(#{<<"op">> := <<"revoke">>,<<"peer">> := Peer},_,_) -> result(ba_session_membership:revoke(Peer));
+%% The direct paths to neighbours: #{Peer => gathering | checking | connected}.
+command(#{<<"op">> := <<"direct">>},_,_) -> ba_direct:status();
+%% What the gossip process holds: record count per topic and refusals.
+command(#{<<"op">> := <<"gossip">>},_,_) ->
+    S=sys:get_state(ba_session_gossip),
+    #{topics => maps:fold(fun({_,_,Topic},_,Acc) -> Acc#{Topic => maps:get(Topic,Acc,0)+1} end,#{},maps:get(records,S)),
+      rejected => maps:get(rejected,S),peers => maps:get(peers,S),pending => map_size(maps:get(pending,S)),
+      context => maps:get(context,S)=/=undefined,trickle => maps:get(trickle,S),
+      control => maps:get(diagnostics,ba_session_control:snapshot(),#{})};
 command(#{<<"op">> := <<"snapshot">>},_,_) ->
     (ba_session_control:snapshot())#{node => atom_to_binary(node()),
         nodes => [atom_to_binary(N) || N <- nodes()],

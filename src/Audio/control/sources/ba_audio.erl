@@ -28,8 +28,9 @@ with_runtime(Fun) -> case ba_audio_sup:ensure_started() of ok -> Fun();Error -> 
 validate_offer(#{name := Name,source_key := Key,profiles := #{channel := D} = Profiles})
         when is_binary(Name),byte_size(Name)>0,byte_size(Name)=<128,
              is_binary(Key),byte_size(Key)>0,byte_size(Key)=<128,map_size(Profiles)=:=1 ->
-    try ba_stream_handler:for_descriptor(D) of
-        Handler -> case Handler:validate_descriptor(channel,D) of ok -> ok;_ -> {error,unsupported_collection_format} end
-    catch error:function_clause -> {error,unsupported_collection_format} end;
+    case ba_audio_stream_protocol:valid_descriptor(D) of
+        true -> ok;
+        false -> {error,unsupported_collection_format}
+    end;
 validate_offer(_) -> {error,invalid_offer}.
 
