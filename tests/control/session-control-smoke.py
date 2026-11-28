@@ -109,6 +109,9 @@ def main():
         wait(b, lambda s: s["membership"]["state"] == "authorized")
         assert a.request("grant", peer=b.identity["id"],
                          permissions=["capabilities_read"])["ok"]
+        # A peer is routable only once both see each other present.
+        for local, remote in ((a, b), (b, a)):
+            wait(local, lambda s: remote.identity["id"] in s["membership"]["participants"])
         assert a.request("connect", peer=b.identity["id"]) == {"ok": True}
         for local, remote in ((a, b), (b, a)):
             peer = remote.identity["id"]

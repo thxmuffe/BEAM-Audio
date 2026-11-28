@@ -36,13 +36,15 @@ load_file(Name,Default) ->
             end
     end.
 %% A saved Session record from an older build may name things this build no
-%% longer has (e.g. `recover_authority`), which [safe] refuses. Old records are
-%% intentionally dropped (see the 2026-11-17 join model), so it starts empty
-%% instead of stopping the whole runtime. Other records still fail loudly.
+%% longer has (e.g. `recover_authority`, or the signed policy statement removed
+%% by PLAN 4d), which [safe] refuses. Old records are intentionally dropped, so
+%% it starts empty instead of stopping the whole runtime: a Device that saved
+%% privileges that way rejoins without them (a creator holds all again). Other
+%% records still fail loudly.
 decode(Name, Bytes) ->
     try binary_to_term(Bytes, [safe])
-    catch error:badarg when Name =:= session_connection ->
-        logger:warning("Ignoring an unreadable or outdated saved Session record."),
+    catch error:badarg when Name =:= session_connection; Name =:= saved_sessions ->
+        logger:warning("Ignoring an unreadable or outdated saved Session record (~ts).",[Name]),
         stale
     end.
 

@@ -44,15 +44,17 @@ resources = ROOT / f'builds/intermediates/iOS/Resources-{target}/runtime'
 if resources.exists():
     shutil.rmtree(resources)
 resources.mkdir(parents=True, exist_ok=True)
-for name in ['kernel', 'stdlib', 'inets', 'crypto', 'asn1', 'public_key', 'ssl']:
+# compiler: the elixir application depends on it (ex_ice and cbor need elixir).
+for name in ['kernel', 'stdlib', 'compiler', 'inets', 'crypto', 'asn1', 'public_key', 'ssl']:
     matches = list((otp / 'lib').glob(f'{name}-*'))
     assert len(matches) == 1, (name, matches)
     app = matches[0]
     shutil.copytree(app / 'ebin', resources / 'lib' / app.name / 'ebin', dirs_exist_ok=True)
 shutil.copytree(ROOT / 'builds/intermediates/control/default/lib/ba_core/ebin',
                 resources / 'lib/ba_core-0.1.0/ebin', dirs_exist_ok=True)
-# ex_ice (the OTP layer's direct paths) and the Elixir runtime it needs.
-for name in ['gun', 'cowlib', 'ex_ice', 'ex_stun', 'ex_turn', 'elixir_uuid', 'elixir', 'logger']:
+# ex_ice (the OTP layer's direct paths), cbor (gossip and control encoding,
+# ba_cose) and the Elixir runtime they need.
+for name in ['gun', 'cowlib', 'ex_ice', 'ex_stun', 'ex_turn', 'elixir_uuid', 'cbor', 'elixir', 'logger']:
     shutil.copytree(ROOT / f'builds/intermediates/control/default/lib/{name}/ebin',
                     resources / f'lib/{name}/ebin', dirs_exist_ok=True)
     for license in (ROOT / f'builds/intermediates/control/default/lib/{name}').glob('LICENSE*'):

@@ -26,8 +26,24 @@
 - Also fixed: board answers no longer need a verified grant holder, and an
   open request closes once its Device promises the privilege, so the board's
   `granted` entries are gone.
-- Checked: EUnit; the smoke tests adapted (no statement revisions; privileges
-  are visible to the whole Session). Not yet checked by hand.
+- Gone with the statement: a newly joined Device no longer introduces itself
+  to a neighbour to fetch it, which also opened a control link as a side
+  effect. A connect must wait until both Devices see each other at Reception,
+  as the smoke tests now do (session-control-smoke relied on the side effect
+  and failed on the slower public Reception).
+- Upgrade: saved Session records from before 4d name the removed statement,
+  which safe decoding refuses, so the membership process crashed on start.
+  Such a `saved_sessions` record is now dropped with a warning, like an old
+  saved connection; a Device that had saved privileges that way rejoins
+  without them (a creator holds all again). Found on a real Mac app.
+- iOS: the app stopped at boot since ex_ice (28 Nov): the iOS runtime is
+  packaged from a fixed list, which lacked `cbor` and OTP's `compiler` (the
+  `elixir` application depends on it). Both are packaged now, and the runtime
+  check also fails the build when a packaged application's dependency is
+  not packaged. Found by launching the app on an iPhone with its console.
+- Checked: EUnit 202/0; the full catalog 25 passed, 4 unavailable, then the
+  one failure (session-control on the public Reception) fixed and passing
+  twice. Not yet checked by hand.
 
 ## Kick everyone replaces End Session — 2026-11-28
 

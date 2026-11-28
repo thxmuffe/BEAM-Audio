@@ -1,5 +1,7 @@
 #!/usr/bin/env escript
-%% Static BEAM import/export validation; this does not load target NIFs.
+%% Static BEAM import/export validation, and that every packaged
+%% application's dependencies are packaged too (a missing one stops
+%% application:ensure_all_started/1 at boot). This does not load target NIFs.
 main([Root]) ->
     Files = filelib:wildcard(filename:join(Root,"lib/*/ebin/*.beam")),
     Exports = maps:from_list([begin {ok,{M,[{exports,E}]}}=beam_lib:chunks(P,[exports]),{M,E} end || P <- Files]),
@@ -8,6 +10,11 @@ main([Root]) ->
     Imports = lists:usort(lists:flatmap(fun(P) -> {ok,{_,[{imports,I}]}}=beam_lib:chunks(P,[imports]),I end,Core)),
     Missing = [{M,F,A} || {M,F,A} <- Imports, not lists:member({F,A},maps:get(M,Exports,[])),
         not (code:which(M) =:= preloaded andalso erlang:function_exported(M,F,A))],
+    Apps = [begin {ok,[{application,A,Props}]}=file:consult(P),{A,proplists:get_value(applications,Props,[])} end
+        || P <- filelib:wildcard(filename:join(Root,"lib/*/ebin/*.app"))],
+    Packaged = [A || {A,_} <- Apps],
+    Unpackaged = lists:usort([{A,D} || {A,Deps} <- Apps,D <- Deps,not lists:member(D,Packaged)]),
     io:format("~s: ~B core modules, ~B unique imports, ~B unresolved: ~p~n",[Root,length(Core),length(Imports),length(Missing),Missing]),
-    case Missing of [] -> ok; _ -> halt(1) end;
+    io:format("~s: ~B applications, ~B dependencies not packaged: ~p~n",[Root,length(Apps),length(Unpackaged),Unpackaged]),
+    case Missing=:=[] andalso Unpackaged=:=[] of true -> ok;false -> halt(1) end;
 main(_) -> io:format(standard_error,"Usage: escript scripts/check-runtime-calls.escript RUNTIME_ROOT~n",[]),halt(2).
