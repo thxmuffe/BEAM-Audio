@@ -1,5 +1,34 @@
 # Current implementation and validation
 
+## Kept promises: one rule for when a promise lapses — 2026-11-28
+
+- PLAN 4b's reachability, as one rule for every promise others act on
+  (TERMINOLOGY "Kept promises"). A Device that depends on another's promise
+  and finds it not kept observes `kept:<promise topic>`, addressed to the
+  author and naming the promise's revision. Only the part of the author that
+  keeps that promise answers: still keeping it, it promises again
+  (`ba_session_gossip:renew/2`, the same value with a new revision, as SWIM
+  refutes a suspicion); otherwise it promises otherwise. Unanswered for 45 s
+  (the earliest that distributed Erlang's default `net_ticktime` declares a
+  silent node down), the promise has lapsed (`ba_session_gossip:lapsed/2`):
+  every Device stops acting on it; nobody deletes it, and the author's next
+  revision revives it.
+- Applied to publications. A subscriber observes "not kept" when opening the
+  stream times out (10 s) or the running stream's worker fails without the
+  publisher closing it, and "kept" when the stream opens. The publisher's
+  audio receiver answers: a source still registered is promised again, one
+  that is not is promised off air. A lapsed publication loses its offer on
+  every Device that sees it lapse: streams close and retries stop, while the
+  listener's subscription stays and reopens on the next promise. The
+  receiver keeps each source's newest publication, so offers follow from the
+  publication and the rule.
+- Fixed in passing: the receiver crashed on `audio_link_down` (it read a
+  `catalogs` key it no longer has).
+- Checked by unit tests (rule, topics, renewal, delivery to the keeper, the
+  publisher's answer, offers removed and back). Not yet checked with a real
+  publisher killed during a stream, nor how fast the native worker fails when
+  audio stops arriving.
+
 ## Consistency at rejoin and non-blocking reads — 2026-11-28
 
 - A policy change is no longer lost after a rejoin. Each signed statement

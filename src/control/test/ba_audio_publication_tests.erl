@@ -72,6 +72,44 @@ orderly_end_promises_off_air_test() ->
         end
     end).
 
+%% A publication whose "not kept" went unanswered (ba_session_gossip) has
+%% lapsed: no offer until the publisher promises again.
+a_lapsed_publication_has_no_offer_until_promised_again_test() ->
+    fixture(fun(S,Peer) ->
+        Key= <<"microphone">>,Topic= <<"publication:",Key/binary>>,
+        Table=ets:new(ba_session_gossip,[named_table,public,set]),
+        Promised=fun(Rev) -> true=ets:insert(Table,{{Peer,Peer,Topic},#{author => Peer,subject => Peer,topic => Topic,revision => Rev,value => #{}}}) end,
+        try
+            Promised(5),
+            {noreply,Live}=ba_audio_receiver:handle_info({publication,Peer,publication(Key,5,wire(Key))},S),
+            ?assertEqual(Live,ba_audio_receiver:lapses(Live)),
+            Observer=binary:copy(<<"B">>,64),
+            true=ets:insert(Table,{{Observer,Peer,<<"kept:",Topic/binary>>},#{author => Observer,subject => Peer,topic => <<"kept:",Topic/binary>>,
+                revision => erlang:system_time(millisecond)-45000,value => #{<<"kept">> => false,<<"revision">> => 5}}}),
+            Lapsed=ba_audio_receiver:lapses(Live),
+            ?assertEqual(#{},maps:get(offers,Lapsed)),
+            Promised(6),
+            {noreply,Back}=ba_audio_receiver:handle_info({publication,Peer,publication(Key,6,wire(Key))},Lapsed),
+            ?assert(maps:is_key({Peer,Key},maps:get(offers,ba_audio_receiver:lapses(Back))))
+        after ets:delete(Table) end
+    end).
+
+%% The publisher's answer: still on air, promise again; else off air.
+not_kept_is_answered_by_the_source_still_on_air_or_off_air_test() ->
+    fixture(fun(S,_) ->
+        Parent=self(),
+        Gossip=whereis(ba_session_gossip),unregister(ba_session_gossip),
+        Stub=spawn(fun Loop() -> receive {'$gen_cast',M} -> Parent ! {gossip,M},Loop() end end),
+        true=register(ba_session_gossip,Stub),
+        try
+            Key= <<"microphone">>,
+            {noreply,_}=ba_audio_receiver:handle_info({not_kept,Key,7},S#{sources := #{Key => #{}}}),
+            receive {gossip,{renew,<<"publication:microphone">>,7}} -> ok after 1000 -> error(not_renewed) end,
+            {noreply,_}=ba_audio_receiver:handle_info({not_kept,Key,7},S),
+            receive {gossip,{make,self,<<"publication:microphone">>,#{<<"offer">> := null}}} -> ok after 1000 -> error(not_off_air) end
+        after unregister(ba_session_gossip),exit(Stub,kill),register(ba_session_gossip,Gossip) end
+    end).
+
 %% As ba_session_gossip delivers it: the record's value plus its source and revision.
 publication(Key,Revision,Wire) ->
     #{<<"source">> => Key,<<"revision">> => Revision,<<"offer">> => Wire,<<"refresh_levels">> => false}.
@@ -95,7 +133,7 @@ fixture(F) ->
     Membership=spawn(fun Loop() -> receive {'$gen_call',From,current} -> gen_server:reply(From,{ok,View}),Loop() end end),
     Gossip=spawn(fun Loop() -> receive {'$gen_cast',{make,self,Topic,Value}} -> Parent ! {promised,Topic,Value},Loop() end end),
     true=register(ba_session_membership,Membership),true=register(ba_session_gossip,Gossip),
-    S=#{sources => #{},offers => #{},subscriptions => #{},providers => #{},publication_versions => #{},contracts => #{}},
+    S=#{sources => #{},offers => #{},subscriptions => #{},providers => #{},publications => #{},lapsed => [],contracts => #{}},
     try F(S,Peer) after
         unregister(ba_session_membership),unregister(ba_session_gossip),
         [exit(P,kill) || P <- [Membership,Gossip]],

@@ -51,6 +51,22 @@ own behaviour; others assess it by observation. Nobody promises for another
 Device: a Device that vanished is concluded gone from observations, never
 declared off air by someone else.
 
+### Kept promises (2026-11-28)
+
+One rule for every promise that other Devices act on (a publication: "my
+stream can be opened"). A Device that finds such a promise not kept says so
+once: an observation `kept:<promise topic>`, addressed to the author and
+naming the promise's revision; finding it kept is observed too. The part of
+the author that keeps that promise answers "not kept": still keeping it, it
+promises again (a new revision, as SWIM refutes a suspicion); otherwise it
+promises otherwise. One observation decides, by time: when the newest
+observation about the current revision is "not kept" and 45 s old, the
+promise has **lapsed**. Every Device then stops acting on it and cleans up
+its own side; nobody deletes it or speaks for the author, and the author's
+next revision revives it. 45 s is the earliest that distributed Erlang
+declares a silent node down by default. A lapse ends attempts, not wishes: a
+listener's subscription stays and reopens when the publisher promises again.
+
 **Manager** and **Inspector** are predefined processes. Their placement grants
 no privileges. `grant` holders are deliberately trusted; there is no quorum,
 external registry or special procedure for an absent one. Normal signed state

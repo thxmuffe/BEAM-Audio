@@ -103,7 +103,7 @@ history and the 2026-11-21 on-device checklists, is in git history.
    Auro-3D decoders need licences from their owners; IAMF (AOMedia, royalty-free,
    objects and channels) and ADM/BW64 are open. A renderer built on objects
    works with whichever decoder supplies them.
-4b. **One gossip pattern (decided 2026-11-28; built except reachability).** Every gossip
+4b. **One gossip pattern (decided 2026-11-28; built 2026-11-28).** Every gossip
    behaves the same way, with standard building blocks; see
    [TERMINOLOGY.md](TERMINOLOGY.md#gossip-promises-and-observations-2026-11-28).
    - *One record:* `{author, subject, topic, value, revision, at}`, a promise
@@ -128,16 +128,17 @@ history and the 2026-11-21 on-device checklists, is in git history.
      such an observation about itself promises again (a new revision, as
      SWIM's incarnation). When unsure, streams stay open; only the rule
      closes them, each Device its own. Retries stop then and start again on
-     the publisher's next promise.
+     the publisher's next promise. Built as one rule for every promise
+     others act on (2026-11-28, TERMINOLOGY "Kept promises"): `kept:<topic>`
+     names the promise's revision, the author's keeper answers, and an
+     unanswered "not kept" lapses the promise after 45 s (OTP's earliest
+     `nodedown` with the default `net_ticktime`). Applied to publications.
    - *Removed by it (done 2026-11-28):* `ba_cadence`, the Response time's own
      rhythms and two-minute freshness, publication repeats every 10 s and
      their 30 s expiry, the `current` handover and the per-kind note handling.
    - *Order:* the two pure modules, `ba_trickle` and `ba_observations`;
      Response time onto them; promises and observations in the message layer
-     (`ba_session_gossip`) — all done 2026-11-28. Next: reachability, so a
-     publisher that vanished is concluded gone. Policy statements and the
-     request board can follow later (newest revision wins, stricter
-     verification); chat stays direct messaging.
+     (`ba_session_gossip`); reachability — all done 2026-11-28.
    - *Open:* how a new Device finds a Session when no Device is on air, if
      Reception lists only publishers. At large scale digests still pass
      through Reception, so the direct control transport (Backlog) belongs here.

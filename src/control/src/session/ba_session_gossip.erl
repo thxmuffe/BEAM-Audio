@@ -22,10 +22,10 @@
 %% newer records to the module that decides what they mean.
 -module(ba_session_gossip).
 -behaviour(gen_server).
--export([start_link/0,promise/2,promise/3,observe/3,request/2,request_now/2,view/1,values/1,heard/0]).
+-export([start_link/0,promise/2,promise/3,observe/3,kept/3,renew/2,lapsed/2,request/2,request_now/2,view/1,values/1,about/2,heard/0]).
 -export([init/1,handle_call/3,handle_cast/2,handle_info/2,terminate/2,format_status/1]).
 %% Pure parts, for tests.
--export([sign/5,check/3,digest/1,key_id/1]).
+-export([sign/5,check/3,digest/1,key_id/1,lapsed/3]).
 -define(IMIN_MS,250).
 -define(IMAX_MS,3000).
 -define(K,2).
@@ -43,6 +43,10 @@
 %% The budget for one sealed gossip message: one datagram (ba_direct).
 -define(BUDGET,1100).
 -define(DATAGRAM,1200).
+%% How long "not kept" about a promise stands unanswered before it lapses:
+%% the earliest that distributed Erlang declares a silent node down
+%% (net_ticktime 60 s, checked every 15 s: down after 45-75 s).
+-define(LAPSE_MS,45000).
 %% How recent a stopping Device's own records must be to be repeated.
 -define(LAST_WORDS_MS,5000).
 %% The whole key range, for a summary's first and last part.
@@ -59,6 +63,47 @@ promise(Topic,Value) -> cast({make,self,Topic,Value}).
 promise(Device,Topic,Value) -> cast({make,Device,Topic,Value}).
 %% This Device's observation of a Device (its ID) or of the Session (session).
 observe(Subject,Topic,Value) -> cast({make,Subject,Topic,Value}).
+%% ---- Kept promises -------------------------------------------------------------------
+%% One rule for every promise others act on (TERMINOLOGY "kept promises"):
+%%   - A Device that depends on another's promise and finds it not kept (it
+%%     cannot open that Device's stream, say) observes so once, naming the
+%%     promise's revision (kept/3). Finding it kept is observed too.
+%%   - The observation is addressed to the promise's author, so every Device
+%%     keeps it and only the author acts on it: the part of the author that
+%%     keeps that promise answers by promising again (renew/2, as SWIM
+%%     refutes a suspicion) or by promising otherwise.
+%%   - Unanswered for ?LAPSE_MS, the promise has lapsed (lapsed/2): every Device
+%%     stops acting on it and cleans up its own side. Nobody deletes it or
+%%     speaks for its author; the author's next revision revives it.
+
+%% This Device's observation that Author's current promise on Topic was kept or not.
+kept(Author,Topic,Kept) ->
+    case promise_revision(Author,Topic) of
+        undefined -> ok;
+        Rev -> observe(Author,<<"kept:",Topic/binary>>,#{<<"kept">> => Kept,<<"revision">> => Rev})
+    end.
+%% This Device's promise on Topic made again with a new revision, unless it is
+%% already newer than Seen: "still keeping it".
+renew(Topic,Seen) -> cast({renew,Topic,Seen}).
+%% Whether Author's current promise on Topic has lapsed.
+lapsed(Author,Topic) ->
+    case promise_revision(Author,Topic) of
+        undefined -> false;
+        Rev -> lapsed(Rev,about(Author,<<"kept:",Topic/binary>>),utc())
+    end.
+%% One observation decides, by time: the newest about this revision of the
+%% promise. A newer revision, or a newer "kept", cancels "not kept".
+lapsed(Rev,Observations,Now) ->
+    About=lists:reverse(lists:keysort(1,[{R,K} || #{revision := R,value := #{<<"revision">> := P,<<"kept">> := K}} <- Observations,P=:=Rev])),
+    case About of
+        [{At,false}|_] -> Now-At>=?LAPSE_MS;
+        _ -> false
+    end.
+promise_revision(Author,Topic) ->
+    try ets:lookup(ba_session_scope:table(?MODULE),{Author,Author,Topic}) of
+        [{_,#{revision := Rev}}] -> Rev;
+        [] -> undefined
+    catch error:badarg -> undefined end.
 %% A request to one Device, as a record addressed to it.
 request(Device,Payload) -> cast({make,Device,new_request(),Payload}).
 %% The same, signed and sent before returning: for a Device about to stop.
@@ -76,6 +121,11 @@ values(Topic) ->
     try ets:select(ba_session_scope:table(?MODULE),[{{{'_','$1',Topic},'$2'},[],[{{'$1','$2'}}]}]) of
         Rows -> maps:from_list([{Subject,maps:get(value,R)} || {Subject,R} <- Rows])
     catch error:badarg -> #{} end.
+%% Every author's newest record about Subject on Topic: [#{author, value, revision}].
+about(Subject,Topic) ->
+    try ets:select(ba_session_scope:table(?MODULE),[{{{'_',Subject,Topic},'$1'},[],['$1']}]) of
+        Rows -> [maps:with([author,value,revision],R) || R <- Rows]
+    catch error:badarg -> [] end.
 cast(Message) -> gen_server:cast(ba_session_scope:ref(?MODULE),Message).
 
 init([]) ->
@@ -101,20 +151,27 @@ handle_call(_,_,S) -> {reply,{error,unsupported},S}.
 
 %% Signs this Device's record and pushes it once to the neighbours; the digest
 %% exchange then finds them in agreement and reaches everyone else.
-make(Subject0,Topic,Value,#{id := Id,context := #{session := Session}=C,records := R}=S) ->
+make(Subject0,Topic,Value,#{id := Id,context := #{session := Session},records := R}=S) ->
     Subject=case Subject0 of self -> Id;session -> Session;Device -> Device end,
-    Key={Id,Subject,Topic},
-    case maps:find(Key,R) of
+    case maps:find({Id,Subject,Topic},R) of
         {ok,#{value := Value}} -> S;  % nothing changed: nothing to tell
-        Found ->
-            Rev=max(utc(),case Found of {ok,#{revision := Old}} -> Old+1;error -> 1 end),
-            try sign(C,Id,maps:get(private,S),{Subject,Topic,Value},Rev) of
-                Packet ->
-                    Record=#{author => Id,subject => Subject,topic => Topic,value => Value,revision => Rev,packet => Packet},
-                    send_records_all(maps:get(peers,S),[{key_id(Key),Packet}],S),
-                    changed(store(Key,Record,S))
-            catch _:_ -> S#{rejected := maps:get(rejected,S)+1}
-            end
+        _ -> sign_own(Subject,Topic,Value,S)
+    end.
+sign_own(Subject,Topic,Value,#{id := Id,context := C,records := R}=S) ->
+    Key={Id,Subject,Topic},
+    Rev=max(utc(),case maps:find(Key,R) of {ok,#{revision := Old}} -> Old+1;error -> 1 end),
+    try sign(C,Id,maps:get(private,S),{Subject,Topic,Value},Rev) of
+        Packet ->
+            Record=#{author => Id,subject => Subject,topic => Topic,value => Value,revision => Rev,packet => Packet},
+            send_records_all(maps:get(peers,S),[{key_id(Key),Packet}],S),
+            changed(store(Key,Record,S))
+    catch _:_ -> S#{rejected := maps:get(rejected,S)+1}
+    end.
+%% The same value, a newer revision: the promise still stands.
+renew_own(Topic,Seen,#{id := Id,records := R}=S) ->
+    case maps:find({Id,Id,Topic},R) of
+        {ok,#{value := V,revision := Rev}} when Rev=<Seen -> sign_own(Id,Topic,V,S);
+        _ -> S
     end.
 new_request() -> <<"request:",(binary:encode_hex(crypto:strong_rand_bytes(16)))/binary>>.
 
@@ -133,6 +190,7 @@ handle_cast({make,Subject,Topic,Value},#{context := undefined,pending := Pending
     {noreply,S#{pending := Pending#{{Subject,Topic} => Value}}};
 handle_cast(_,#{context := undefined}=S) -> {noreply,S};
 handle_cast({make,Subject,Topic,Value},S) -> {noreply,make(Subject,Topic,Value,S)};
+handle_cast({renew,Topic,Seen},S) -> {noreply,renew_own(Topic,Seen,S)};
 handle_cast(_,S) -> {noreply,S}.
 
 handle_info({trickle,Ref},#{timer := Ref,trickle := T}=S0) ->
@@ -396,6 +454,11 @@ topic(<<"chat:",Id/binary>>) when byte_size(Id)=:=32 ->
 %% A Device's direct path to one neighbour: its ICE credentials and candidates,
 %% and the neighbour's agent they answer (ba_direct). The newest one stands.
 topic(<<"path">>) -> #{subject => device,lifetime => infinity,check => fun path/1};
+%% Whether a Device's promise on Promise, at the revision named, was kept,
+%% addressed to that Device. Bound to a revision, it never misleads later.
+topic(<<"kept:",Promise/binary>>) ->
+    #{subject := self,lifetime := infinity}=topic(Promise),
+    #{subject => device,lifetime => infinity,check => fun kept/1};
 topic(<<"request:",Id/binary>>) when byte_size(Id)=:=32 ->
     true=ba_hex:valid(Id,32),
     #{subject => device,lifetime => 60000,check => fun ba_session_control_protocol:request_payload/1}.
@@ -424,7 +487,18 @@ deliver(#{author := A,topic := <<"chat:",Id/binary>>,value := #{<<"text">> := Te
     end;
 deliver(#{author := A,topic := <<"request:",_/binary>>,value := V,revision := R}) ->
     ba_device_request:deliver(A,V,R);
-deliver(#{author := A,topic := <<"path">>,value := V}) -> ba_direct:setup(A,V).
+deliver(#{author := A,topic := <<"path">>,value := V}) -> ba_direct:setup(A,V);
+deliver(#{topic := <<"kept:",Promise/binary>>,value := #{<<"kept">> := false,<<"revision">> := Seen}}) ->
+    keeper(Promise,Seen);
+deliver(#{topic := <<"kept:",_/binary>>}) -> ok.
+
+%% The part of this Device that keeps each kind of promise answers "not kept".
+keeper(<<"publication:",Source/binary>>,Seen) ->
+    case ba_session_scope:whereis(ba_audio_receiver) of
+        undefined -> ok;
+        Pid -> Pid ! {not_kept,Source,Seen},ok
+    end;
+keeper(_,_) -> ok.
 
 path(#{<<"ufrag">> := U,<<"pwd">> := P,<<"candidates">> := Cs,<<"to">> := To}=V) when map_size(V)=:=4 ->
     [true=is_binary(X) andalso byte_size(X)>0 andalso byte_size(X)=<256 || X <- [U,P]],
@@ -432,6 +506,8 @@ path(#{<<"ufrag">> := U,<<"pwd">> := P,<<"candidates">> := Cs,<<"to">> := To}=V)
     true=is_map(Cs) andalso map_size(Cs)=<16,
     maps:foreach(fun(N,C) -> true=byte_size(N)=<2 andalso is_binary(C) andalso byte_size(C)=<256 end,Cs),ok.
 
+kept(#{<<"kept">> := Kept,<<"revision">> := Rev}=V)
+        when map_size(V)=:=2,is_boolean(Kept),is_integer(Rev),Rev>0,Rev=<9007199254740991 -> ok.
 device(#{<<"name">> := Name,<<"playback_control">> := Offer,<<"audio_error">> := Error}=V)
         when map_size(V)=:=3,is_binary(Name),byte_size(Name)>0,byte_size(Name)=<256,is_boolean(Error) ->
     true=is_list(unicode:characters_to_list(Name)),

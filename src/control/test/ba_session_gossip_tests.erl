@@ -85,6 +85,61 @@ a_promise_is_signed_once_per_change_and_pushed_once_to_each_neighbour_test() ->
         ?assertNotEqual(ba_session_gossip:digest(maps:get(records,S1)),ba_session_gossip:digest(maps:get(records,S2)))
     end).
 
+%% ---- Kept promises -------------------------------------------------------------------
+not_kept_decides_with_time_about_the_current_revision_test() ->
+    Now=1000000,Old=Now-45000,
+    Kept=fun(K,Rev,At) -> #{author => <<"x">>,revision => At,value => #{<<"kept">> => K,<<"revision">> => Rev}} end,
+    ?assert(ba_session_gossip:lapsed(5,[Kept(false,5,Old)],Now)),
+    ?assertNot(ba_session_gossip:lapsed(5,[Kept(false,5,Old+1)],Now)),
+    %% The author's newer revision cancels it.
+    ?assertNot(ba_session_gossip:lapsed(6,[Kept(false,5,Old)],Now)),
+    %% A newer "kept" cancels it; an older one does not.
+    ?assertNot(ba_session_gossip:lapsed(5,[Kept(false,5,Old),Kept(true,5,Old+1)],Now)),
+    ?assert(ba_session_gossip:lapsed(5,[Kept(true,5,Old-1),Kept(false,5,Old)],Now)),
+    ?assertNot(ba_session_gossip:lapsed(5,[],Now)).
+
+only_promises_can_be_observed_as_kept_test() ->
+    {Session,InvKey,Ctx}=context(),
+    {Id,Key,C}=signer(Session,InvKey,Ctx),
+    Other=binary:copy(<<"B">>,64),V=#{<<"kept">> => false,<<"revision">> => 1},
+    ?assertMatch({ok,#{subject := Other}},ba_session_gossip:check(
+        ba_session_gossip:sign(C,Id,Key,{Other,<<"kept:publication:microphone">>,V},now_ms()),Ctx,now_ms())),
+    [?assertError(_,ba_session_gossip:sign(C,Id,Key,{Other,T,V},now_ms()))
+        || T <- [<<"kept:response">>,<<"kept:chat:",(binary:copy(<<"1">>,32))/binary>>,<<"kept:kept:device">>,<<"kept:unknown">>]].
+
+renewing_a_promise_answers_not_kept_about_its_current_revision_test() ->
+    with_state(fun(S,_) ->
+        #{id := Id}=S,
+        Topic= <<"publication:microphone">>,Value=#{<<"offer">> => null,<<"refresh_levels">> => false},
+        S1=cast({make,self,Topic,Value},S),_=pushed(),
+        #{revision := R1}=maps:get({Id,Id,Topic},maps:get(records,S1)),
+        %% About an older revision: answered already.
+        ?assertEqual(S1,cast({renew,Topic,R1-1},S1)),
+        S2=cast({renew,Topic,R1},S1),
+        #{revision := R2,value := Value}=maps:get({Id,Id,Topic},maps:get(records,S2)),
+        ?assert(R2>R1),
+        ?assertEqual(2,length(pushed()))
+    end).
+
+not_kept_is_kept_by_every_device_and_reaches_only_the_keeper_test() ->
+    with_state(fun(S,{Session,InvKey,Ctx}) ->
+        #{id := Id}=S,
+        {Observer,Key,C}=signer(Session,InvKey,Ctx),
+        NotKept=fun(Subject) ->
+            ba_session_gossip:sign(C,Observer,Key,{Subject,<<"kept:publication:microphone">>,#{<<"kept">> => false,<<"revision">> => 7}},now_ms())
+        end,
+        true=register(ba_audio_receiver,self()),
+        try
+            _=cast({exchange,<<"B">>,#{<<"kind">> => <<"records">>,<<"records">> => #{k(1) => NotKept(Id)}}},S),
+            receive {not_kept,<<"microphone">>,7} -> ok after 1000 -> error(keeper_not_told) end,
+            Other=binary:copy(<<"B">>,64),
+            _=cast({exchange,<<"B">>,#{<<"kind">> => <<"records">>,<<"records">> => #{k(2) => NotKept(Other)}}},S),
+            ?assertMatch([#{author := Observer,value := #{<<"kept">> := false}}],
+                ba_session_gossip:about(Other,<<"kept:publication:microphone">>)),
+            receive {not_kept,_,_}=M -> error({unexpected,M}) after 50 -> ok end
+        after unregister(ba_audio_receiver) end
+    end).
+
 %% ---- Exchange -----------------------------------------------------------------------
 a_matching_digest_counts_toward_skipping_the_next_send_test() ->
     with_state(fun(S,_) ->

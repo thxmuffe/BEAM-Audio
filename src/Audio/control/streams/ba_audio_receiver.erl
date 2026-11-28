@@ -7,6 +7,9 @@
          playback/2,set_contract/5,clear_contract/3,register_source/1,
          suspend/0,resume/0,network_changed/0,broadcast_incarnation/0]).
 -export([init/1,handle_call/3,handle_cast/2,handle_info/2,terminate/2,format_status/1]).
+-ifdef(TEST).
+-export([lapses/1]).
+-endif.
 start_link() -> gen_server:start_link(ba_session_scope:registration(?MODULE),?MODULE,[],[]).
 snapshot() -> call(snapshot).
 subscribe(Peer,Source,Profile) -> call({subscribe,Peer,Source,Profile}).
@@ -35,7 +38,7 @@ init([]) ->
     erlang:send_after(250,self(),tick),
     Control = ba_session_scope:whereis(ba_session_control),true = is_pid(Control),monitor(process,Control),
     {ok,#{sources => #{},offers => #{},subscriptions => maps:map(fun(_,I) -> waiting(I) end,Items),
-          providers => #{},publication_versions => #{},contracts => #{},control => Control,
+          providers => #{},publications => #{},lapsed => [],contracts => #{},control => Control,
           suspended => false,resume_after => undefined,rejected => 0,link_due => now_ms()+10000}}.
 waiting(I) -> #{intent => I,state => waiting_for_source,media => undefined,retry_at => now_ms()}.
 handle_call(broadcast_incarnation,_,#{sources := Sources,suspended := Suspended}=S) ->
@@ -132,9 +135,16 @@ handle_cast(network_changed,S) ->
     {noreply,S#{link_due => now_ms()}};
 handle_cast(_,S) -> {noreply,S}.
 handle_info({publication,Peer,Body},S) -> {noreply,receive_publication(Peer,Body,S)};
+%% A Device could not open this Device's stream from Key: still on air, the
+%% promise stands again; otherwise this Device says off air.
+handle_info({not_kept,Key,Seen},#{sources := Sources}=S) ->
+    case maps:is_key(Key,Sources) of
+        true -> ba_session_gossip:renew(<<"publication:",Key/binary>>,Seen),{noreply,S};
+        false -> {noreply,announce_publication(Key,S)}
+    end;
 handle_info(tick,S) ->
     erlang:send_after(250,self(),tick),
-    Next = maintain_links(S),
+    Next = maintain_links(lapses(S)),
     Final = lists:foldl(fun(Id,Acc) -> restore_one(Id,true,Acc) end,Next,maps:keys(maps:get(subscriptions,Next))),
     Recovered=case maps:get(suspended,Final) of
         true -> Final;
@@ -180,7 +190,7 @@ handle_info({audio_link_renewed,#{peer := Peer,link := Link,deadline := Until}},
 handle_info({audio_link_down,Peer,Link},S) ->
     Next = stop_matching(fun(R) -> scoped(Peer,Link,R) end,S),
     Offers = maps:filter(fun({P,_},_) -> P=/=Peer end,maps:get(offers,Next)),
-    {noreply,Next#{offers := Offers,catalogs := maps:remove(Peer,maps:get(catalogs,Next))}};
+    {noreply,Next#{offers := Offers}};
 handle_info(audio_signaling_ready,#{subscriptions := Subs}=S) ->
     Now = now_ms(),
     Retry = maps:map(fun
@@ -208,7 +218,9 @@ handle_info({audio_signal,Pid,P},S) ->
     end;
 handle_info({audio_transport,Pid,open},S) ->
     case transport(Pid,S) of
-        {receiver,Id,R} -> {noreply,put_sub(Id,start_playback(Id,R#{state := active}),S)};
+        {receiver,Id,R} ->
+            kept(R,true),
+            {noreply,put_sub(Id,start_playback(Id,R#{state := active}),S)};
         {provider,_,_} -> {noreply,S};
         none -> {noreply,reject(S)}
     end;
@@ -244,7 +256,8 @@ handle_info({'DOWN',Ref,process,Pid,Reason},S) ->
             Failure = ba_diagnostics:reason(Reason),
             case Failure of
                 normal -> put_sub(Id,closed(Id,R),S);
-                _ -> put_sub(Id,(closed(Id,R))#{error => Failure},ba_diagnostics:count(Failure,S))
+                %% The stream stopped without the publisher closing it.
+                _ -> kept(R,false),put_sub(Id,(closed(Id,R))#{error => Failure},ba_diagnostics:count(Failure,S))
             end;
         {provider,Key,R} -> _ = wire(R,maps:get(subscription,R),(binding(R))#{<<"kind">> => <<"close">>}),
             logger:notice("Native provider exited: ~p",[ba_diagnostics:reason(Reason)]),
@@ -363,7 +376,8 @@ restore_one(Id,Automatic,#{subscriptions := Items,offers := Offers,contracts := 
             end;
         _ ->
             case State=:=opening andalso now_ms()>=Retry of
-                true -> put_sub(Id,close_receiver(Id,R),S);false -> S
+                true -> kept(R,false),put_sub(Id,close_receiver(Id,R),S);
+                false -> S
             end
     end.
 clock_ready(S) ->
@@ -380,30 +394,57 @@ enable_output(_,#{media := P}=R) ->
 %% A publisher's promise about one of its sources: on air with an offer, or
 %% off air (null). It stays in force until the publisher promises otherwise;
 %% gossip hands over only newer revisions, so the newest one wins here too.
-receive_publication(Peer,#{<<"source">> := Key,<<"revision">> := Rev,<<"offer">> := Wire}=Body,S) ->
-    Ref={Peer,Key},Versions=maps:get(publication_versions,S,#{}),
-    case Rev>maps:get(Ref,Versions,0) of
+receive_publication(Peer,#{<<"source">> := Key,<<"revision">> := Rev}=Body,#{publications := Known}=S) ->
+    Ref={Peer,Key},
+    case Rev>maps:get(<<"revision">>,maps:get(Ref,Known,#{}),0) of
         false -> S;
         true ->
-            Next=S#{publication_versions => Versions#{Ref => Rev}},
-            Allowed=Wire=/=null andalso publication_allowed(Peer,Key) andalso not ba_app_session:excluded(Peer),
+            Next=S#{publications := Known#{Ref => Body}},
             %% A new source asks Devices allowed to see meters to report them.
-            case Allowed andalso maps:get(<<"refresh_levels">>,Body,false) of
+            case allowed(Ref,Next) andalso maps:get(<<"refresh_levels">>,Body,false) of
                 true -> ba_audio_observer:levels_interest();
                 false -> ok
             end,
-            case Allowed of
-                false -> remove_offer(Ref,Next);
-                true ->
-                    Inc=maps:get(<<"incarnation">>,Wire),Offers=maps:get(offers,Next),
-                    Updated=case maps:get(Ref,Offers,undefined) of
-                        #{incarnation := Old} when Old=/=Inc -> remove_offer(Ref,Next);
-                        _ -> Next
-                    end,
-                    Offer=#{name => maps:get(<<"name">>,Wire),source_key => Key,incarnation => Inc,
-                        paused => maps:get(<<"paused">>,Wire),profiles => #{channel => ba_audio_stream_protocol:descriptor(Wire)}},
-                    Updated#{offers := (maps:get(offers,Updated))#{Ref => Offer}}
-            end
+            offer(Ref,Next)
+    end.
+
+%% The offer follows the newest publication, unless that publication lapsed.
+offer({_,Key}=Ref,S) ->
+    case allowed(Ref,S) of
+        false -> remove_offer(Ref,S);
+        true ->
+            #{<<"offer">> := Wire}=maps:get(Ref,maps:get(publications,S)),
+            Inc=maps:get(<<"incarnation">>,Wire),
+            Updated=case maps:get(Ref,maps:get(offers,S),undefined) of
+                #{incarnation := Old} when Old=/=Inc -> remove_offer(Ref,S);
+                _ -> S
+            end,
+            Offer=#{name => maps:get(<<"name">>,Wire),source_key => Key,incarnation => Inc,
+                paused => maps:get(<<"paused">>,Wire),profiles => #{channel => ba_audio_stream_protocol:descriptor(Wire)}},
+            Updated#{offers := (maps:get(offers,Updated))#{Ref => Offer}}
+    end.
+allowed({Peer,Key}=Ref,#{publications := Known,lapsed := Lapsed}) ->
+    #{<<"offer">> := Wire}=maps:get(Ref,Known),
+    Wire=/=null andalso publication_allowed(Peer,Key) andalso not ba_app_session:excluded(Peer)
+        andalso not lists:member(Ref,Lapsed).
+
+%% ---- Kept promises (ba_session_gossip) ---------------------------------------------
+%% A subscriber says whether the publication it opened was kept: the stream
+%% opened, or it timed out or stopped without the publisher closing it. A
+%% publication that lapsed (unanswered "not kept") loses its offer here:
+%% streams close and retries stop until the publisher promises again.
+kept(#{intent := #{device := Peer,source_key := Key}},Kept) ->
+    ba_session_gossip:kept(Peer,<<"publication:",Key/binary>>,Kept).
+
+lapses(#{publications := Known,lapsed := Old}=S) ->
+    Lapsed=lists:sort([Ref || {{Peer,Key}=Ref,#{<<"offer">> := Wire}} <- maps:to_list(Known),Wire=/=null,
+        ba_session_gossip:lapsed(Peer,<<"publication:",Key/binary>>)]),
+    case Lapsed=:=Old of
+        true -> S;
+        false ->
+            [logger:notice("Publication ~ts of ~ts lapsed: not kept, no answer",[Key,binary:part(Peer,0,12)])
+                || {Peer,Key} <- Lapsed--Old],
+            lists:foldl(fun offer/2,S#{lapsed := Lapsed},(Lapsed--Old)++(Old--Lapsed))
     end.
 
 remove_offer({Peer,Key}=Ref,#{offers := Offers}=S) ->

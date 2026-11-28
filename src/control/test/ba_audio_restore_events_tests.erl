@@ -81,8 +81,7 @@ fixture(Fun) ->
     S = #{subscriptions => #{Id => R},offers => #{{Peer,<<"music">>} => #{incarnation => binary:copy(<<"E">>,32),profiles => #{channel => D}}},
         contracts => #{{receive_audio,Peer,<<"music">>} => #{id => binary:copy(<<"C">>,32),revision => 1}},
         suspended => false,resume_after => 100,sources => #{},providers => #{},
-        catalogs => #{},poll_at => erlang:monotonic_time(millisecond)+10000,
-        publication_versions => #{},link_due => erlang:monotonic_time(millisecond)+10000},
+        publications => #{},lapsed => [],link_due => erlang:monotonic_time(millisecond)+10000},
     try Fun(S,Id) after
         exit(Control,kill),unregister_if_present(ba_session_control),
         case OldPort of false -> os:unsetenv("BA_AUDIO_ENGINE");_ -> os:putenv("BA_AUDIO_ENGINE",OldPort) end,
