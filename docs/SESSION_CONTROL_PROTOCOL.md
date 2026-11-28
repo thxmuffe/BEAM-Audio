@@ -58,7 +58,7 @@ with `beamaudio-buffee-control/v1:`. The body has these exact fields:
 | `capabilities.error` | `reason`: `forbidden` or `unavailable`. Matching pending capability query. |
 | ~~`time.message`~~ | Removed 2026-11-20: every Device reads UTC itself and the Response time is in the signed statement ([Session time](SESSION_TIME.md)) |
 | `stream.message` | Exact flat catalogue/subscription/SDP/ICE schemas in the [stream guide](BUFFEE_STREAMS.md); requests require separate stream grants, responses must match a local attempt. |
-| `session.request` | `kind` plus exact fields: `privilege_release` (`privilege`), `rename_request` (`name`, needs on_air), `remove_request` (`device`, needs end_session), `ended` (needs end_session), `policy` (`signer`, signed `state`), `board` (`entries`: up to 6 signed board entries by ID), `note` (`id`, signed gossip `packet`). |
+| `session.request` | `kind` plus exact fields: `privilege_release` (`privilege`), `rename_request` (`name`, needs on_air), `remove_request` (`device`, needs end_session, the wire spelling of kick_everyone), `ended` (a kick; needs end_session), `policy` (`signer`, signed `state`), `board` (`entries`: up to 6 signed board entries by ID), `note` (`id`, signed gossip `packet`). |
 
 Every message binds both identities, Session, join certificate, sender
 instance, sequence and send time. A receiver accepts a packet only if all of these hold:

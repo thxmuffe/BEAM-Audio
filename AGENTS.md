@@ -58,10 +58,13 @@ the control protocol's authenticated link or a Media Session, qualify it (e.g.
 
 There are no roles. Everyone in a Session is a Device, and Devices hold
 privileges: `grant` (give and take back privileges), `on_air` (send sound to the
-Session) and `end_session`. Privileges are requested and a `grant` holder
+Session) and `kick_everyone` (kick one Device or everyone; anyone may rejoin
+with the permanent invitation link, so nothing is ended or destroyed). Privileges are requested and a `grant` holder
 answers; creating a Session gives the creator all three. Chef, Guest and Owner
 are retired words: do not add them to new code, documentation or UI. On the
-signed wire `grant` stays `owner` and `on_air` stays `stream_publish`. Session
+signed wire `grant` stays `owner`, `on_air` stays `stream_publish` and
+`kick_everyone` stays `end_session`. End, Destroy and moderator are retired
+words for kicking (2026-11-28); see docs/TERMINOLOGY.md. Session
 privileges never answer Device consent; only a Device's own user does. This
 supersedes every rule below that speaks of Owner, Chef or Guest roles; read
 "Owner" there as a `grant` holder and "Chef" as a Device holding `on_air`. See
@@ -208,7 +211,7 @@ in entity labels, lists and counts, and display privilege information separately
 ## Trusted grant holders and return
 
 A `grant` holder may give and take back privileges, including `grant` itself,
-and remove a Device. Ending the Session needs `end_session`. `grant` holders are
+and kick a Device. Kicking everyone needs `kick_everyone`. `grant` holders are
 explicitly trusted. Leave and disconnection preserve privileges, including full
-shutdown; End is separate. Do not add speculative offline ceremonies, quorums or
+shutdown; Kick everyone is separate. Do not add speculative offline ceremonies, quorums or
 an external registry. Manager/Inspector placement grants no privileges.

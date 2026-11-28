@@ -20,9 +20,9 @@ JSON lines on stdin and stdout.
 | Check | What it proves |
 | --- | --- |
 | `session-control-smoke.py` | Over the public Reception (`--url` for another): Device promises are gossiped on a direct ICE path, signed requests are verified, links are authorized, forged, replayed and malformed packets are refused |
-| `session-membership-smoke.py` | A shared invitation admits several Devices across two Receptions; Leave and rejoin; explicit grants; a Reception failure does not reach Devices; a removed Device returns by invitation; End stops every Device |
+| `session-membership-smoke.py` | A shared invitation admits several Devices across two Receptions; Leave and rejoin; explicit grants; a Reception failure does not reach Devices; a removed Device returns by invitation; Kick everyone removes every Device |
 | `session-peer-admission-smoke.py` | Admission without a hub: the creator delegates `grant` and goes offline, and a newcomer accepts the delegated policy through its certificate chain |
-| `session-privileges-smoke.py` | Requested and granted privileges, a shared `grant`, the creator's return, giving up `grant`, End needs `end_session`; an acquired clock continues with no `grant` holder online |
+| `session-privileges-smoke.py` | Requested and granted privileges, a shared `grant`, the creator's return, giving up `grant`, Kick everyone needs `kick_everyone`; an acquired clock continues with no `grant` holder online |
 | `session-restart-smoke.py` | Restart keeps the Device identity and returns to the Session; Forget stays forgotten; an explicit Join restores it |
 | `session-reconnect-smoke.py` | App-style startup restores the saved Session; a Device removed while closed returns by its link; Leave clears the return |
 | `parallel-sessions-smoke.py` | Two Sessions at once on one Device identity and one Reception connection; chat isolation; both restore after restart |
@@ -43,7 +43,7 @@ Devices Inspect consent through their own settings files, as a user would.
 | `cli-config-smoke.py` | Settings survive restarts in the shared settings file; undo history lasts only while the Device runs |
 | `cli-session-smoke.py` | Create, invite and join; shared readiness; scoped Inspect with consent from user settings; a monitor (an Inspector) sees both Devices |
 | `cli-session-memory-smoke.py` | Restart returns to the Session; Forget and explicit Join; the monitor's remembered Session |
-| `session-moderation-smoke.py` | An `end_session` holder removes Devices, including the `grant` holder, but cannot change privileges; a Device without it is refused |
+| `session-kick-smoke.py` | A `kick_everyone` holder kicks Devices, including the `grant` holder, but cannot change privileges; a Device without it is refused |
 | `desktop-web-instances-smoke.py` | Two web Devices get distinct identities and ports and stop independently |
 
 `naming-check.py` checks that project-owned text uses current names.

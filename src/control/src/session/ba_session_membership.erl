@@ -6,7 +6,7 @@
 %% newer side sharing it. The highest revision wins.
 -module(ba_session_membership).
 -behaviour(gen_server).
--export([set_response_time/1,adjust_response_time/1,response_setting/0,start_link/0,status/0,current/0,invite/1,grant/2,revoke/1,grant_privilege/2,take_privilege/2,decline_privilege/2,request_privilege/1,end_session/0,rename/1,resend_chat/0]).
+-export([set_response_time/1,adjust_response_time/1,response_setting/0,start_link/0,status/0,current/0,invite/1,grant/2,revoke/1,grant_privilege/2,take_privilege/2,decline_privilege/2,request_privilege/1,kick_everyone/0,rename/1,resend_chat/0]).
 -export([init/1,handle_call/3,handle_cast/2,handle_info/2,format_status/1]).
 %% Executor of Session requests about rights and the board (ba_device_request).
 -export([execute/3]).
@@ -28,7 +28,7 @@ rename(Name) -> gen_server:call(ba_session_scope:ref(?MODULE),{rename,Name}).
 request_privilege(Wire) -> gen_server:call(ba_session_scope:ref(?MODULE),{request_privilege,Wire}).
 grant_privilege(Device,Wire) -> gen_server:call(ba_session_scope:ref(?MODULE),{change,grant,Device,Wire}).
 take_privilege(Device,Wire) -> gen_server:call(ba_session_scope:ref(?MODULE),{change,take,Device,Wire}).
-end_session() -> gen_server:call(ba_session_scope:ref(?MODULE),end_session).
+kick_everyone() -> gen_server:call(ba_session_scope:ref(?MODULE),kick_everyone).
 decline_privilege(Device,Wire) -> gen_server:call(ba_session_scope:ref(?MODULE),{decline,Device,Wire}).
 start_link() -> gen_server:start_link(ba_session_scope:registration(?MODULE),?MODULE,[],[]).
 status() -> gen_server:call(ba_session_scope:ref(?MODULE),status).
@@ -93,15 +93,16 @@ handle_call(current,_,#{state := authorized} = S) -> {reply,{ok,view(S)},S};
 handle_call(current,_,S) -> {reply,{error,maps:get(state,S)},S};
 %% Every participant holds the same permanent link and may share it.
 handle_call({invite,_},_,S) -> {reply,{ok,maps:get(link,S)},S};
-handle_call(end_session,_,#{state := authorized,policy := P}=S) ->
-    case ba_session_privileges:has(end_session,maps:get(id,S),P) of
-        false -> {reply,{error,end_privilege_required},S};
+%% Every Device is removed; anyone may rejoin with the invitation link.
+handle_call(kick_everyone,_,#{state := authorized,policy := P}=S) ->
+    case ba_session_privileges:has(kick_everyone,maps:get(id,S),P) of
+        false -> {reply,{error,kick_everyone_privilege_required},S};
         true ->
             %% Sent before this Device's own Session stops with it.
             _=ba_session_gossip:request_now(contacts(S),#{<<"kind">> => <<"ended">>}),
             {reply,ok,S}
     end;
-handle_call(end_session,_,S) -> {reply,{error,end_privilege_required},S};
+handle_call(kick_everyone,_,S) -> {reply,{error,kick_everyone_privilege_required},S};
 %% Leaving changes no signed state: Reception drops this Device's advertisement.
 handle_call({rename,Name},_,#{state := authorized,policy := P,id := Id}=S) ->
     case {valid_name(Name),grant_holder(S),ba_session_privileges:has(on_air,Id,P)} of
@@ -162,20 +163,20 @@ handle_call({grant,Device,Permissions},_,S) ->
           _:_ -> {error,invalid_grant} end,
     case Result of {ok,Next} -> {reply,ok,Next};_ -> {reply,{error,invalid_grant},S} end;
 handle_call({revoke,Device},_,#{id := Id,policy := Policy}=S) ->
-    case {Device=/=Id andalso ba_hex:valid(Device,64),grant_holder(S),ba_session_privileges:has(end_session,Id,Policy)} of
+    case {Device=/=Id andalso ba_hex:valid(Device,64),grant_holder(S),ba_session_privileges:has(kick_everyone,Id,Policy)} of
         {false,_,_} -> {reply,{error,invalid_revocation},S};
         {true,false,false} -> {reply,{error,kick_privilege_required},S};
-        %% The same signed End authorization can disconnect just one target.
+        %% The same signed kick_everyone authorization can kick just one target.
         %% Do not require an Admin to be online for a live kick. Ask any present
         %% grant holder to drop its privileges too, without granting policy-signing
-        %% or privilege-management powers to the moderator.
+        %% or privilege-management powers to the kicker.
         {true,false,true} ->
             Direct=ba_session_control:session_request([Device],#{<<"kind">> => <<"ended">>}),
             Recorded=ask_holders(#{<<"kind">> => <<"remove_request">>,<<"device">> => Device},S),
             Result=case {Direct,Recorded} of {ok,_} -> ok;{_,ok} -> ok;_ -> Recorded end,
             {reply,Result,S};
-        %% Kick is not Ban: the Device loses its privileges and is told the
-        %% Session ended for it, but may return through the invitation link.
+        %% Kick is not Ban: the Device loses its privileges and is told it was
+        %% kicked (the `ended` request), but may return through the invitation link.
         %% The policy's removed list is reserved for Ban.
         {true,true,_} ->
             _=ba_session_control:session_request([Device],#{<<"kind">> => <<"ended">>}),

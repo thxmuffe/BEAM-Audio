@@ -1,5 +1,24 @@
 # Current implementation and validation
 
+## Kick everyone replaces End Session — 2026-11-28
+
+- By owner decision there is no "End Session" or "Destroy": the action kicks
+  every Device, and anyone may rejoin with the permanent invitation link. The
+  UI says **Kick everyone**; the privilege is `kick_everyone`, shown as
+  "Can kick everyone". End, End Session, Destroy and moderator are retired
+  words (TERMINOLOGY "Lifetime").
+- Renamed for developers and the Device API: `ba_session:kick_everyone/0`,
+  `ba_session_membership:kick_everyone/0`, the API method and probe op
+  `kick_everyone`, and the error `kick_everyone_privilege_required` ("This
+  Device may not kick everyone."). The kick error reads "This Device may not
+  kick Devices." `session-moderation-smoke.py` is now `session-kick-smoke.py`.
+- Unchanged so saved Session policies still verify: the signed privilege
+  constant `end_session` (mapped like `owner` and `stream_publish`; rejected as
+  a Device-API name), the `ended` request kind and membership state. The saved
+  Device settings key `moderator_requests` is also kept.
+- Behaviour is unchanged. EUnit passes; the OpenSound web app sends the new
+  method and privilege name.
+
 ## Kept promises: one rule for when a promise lapses — 2026-11-28
 
 - PLAN 4b's reachability, as one rule for every promise others act on

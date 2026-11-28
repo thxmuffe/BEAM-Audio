@@ -2,7 +2,7 @@
 
 The runtime uses local OTP supervision and authenticated scoped messages.
 Ordinary Devices never obtain Distributed Erlang connectivity. Devices hold
-`grant`, `on_air` and `end_session` privileges, independent of process placement.
+`grant`, `on_air` and `kick_everyone` privileges, independent of process placement.
 
 Sources are grouped by area under `src/` (rebar3 compiles them recursively;
 module names do not depend on folders):
@@ -36,7 +36,7 @@ from this directory; see [builds](../../docs/BUILDING.md). Use private persisten
 `BA_IDENTITY_SEED` for a stable Device. Never print or share identity seeds.
 
 `ba_runtime:start()` starts an idle runtime. `ba_session:create/2`,
-`join/1`, `leave/0` and `end_session/0` control participation. Membership provides
+`join/1`, `leave/0` and `kick_everyone/0` control participation. Membership provides
 `request_privilege/1`, `grant_privilege/2`, `take_privilege/2` and invitations. Applications use `ba_device_api`;
 frontends submit commands and display snapshots, without owning policy.
 

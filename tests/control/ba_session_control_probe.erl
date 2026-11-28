@@ -77,7 +77,7 @@ command(#{<<"op">> := <<"create_session">>,<<"name">> := Name,<<"desks">> := URL
 command(#{<<"op">> := <<"join_session">>,<<"invitation">> := Link},_,_) ->
     ensure_started(),result(ba_session:join(Link));
 command(#{<<"op">> := <<"leave_session">>},_,_) -> ensure_started(),result(ba_session:leave());
-command(#{<<"op">> := <<"end_session">>},_,_) -> ensure_started(),result(ba_session:end_session());
+command(#{<<"op">> := <<"kick_everyone">>},_,_) -> ensure_started(),result(ba_session:kick_everyone());
 command(#{<<"op">> := <<"session_status">>},_,_) -> ensure_started(),ba_session:status();
 command(#{<<"op">> := <<"lifecycle">>},_,_) ->
     ensure_started(),
@@ -101,7 +101,7 @@ command(#{<<"op">> := <<"vm_monitor">>},_,_) ->
 command(#{<<"op">> := <<"vm_report">>},_,_) ->
     Ref=make_ref(),ba_probe_vm_monitor ! {report,self(),Ref},
     receive {Ref,R} -> R after 2000 -> #{error => timeout} end;
-%% Saved return intent: End must leave no return link and no saved policy for it.
+%% Saved return intent: Kick everyone must leave no return link and no saved policy for it.
 command(#{<<"op">> := <<"saved_sessions">>},_,_) ->
     ensure_started(),
     #{return_link => ba_device_store:load(session_connection,undefined)=/=undefined,

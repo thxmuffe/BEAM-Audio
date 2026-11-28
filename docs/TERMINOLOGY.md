@@ -14,13 +14,13 @@ Device holds **privileges**. Chef, Guest and Owner are retired words:
 | --- | --- | --- |
 | `grant` | Give and take back privileges, including its own; admit and remove Devices. | `owner` |
 | `on_air` | Send sound other than its microphone to the Session, and edit Session settings. | `stream_publish` |
-| `end_session` | End the Session for every reachable Device. | `end_session` |
+| `kick_everyone` | Kick one Device, or every reachable Device including itself. | `end_session` |
 
 A Device that joins holds none of these. Privileges are always requested: a
 Device asks, and a `grant` holder answers. A `grant` holder's own request needs
 nobody else. Creating a Session is the one grant nobody approves: the creating
 Device starts with all three. `grant` is the root privilege, since its holder
-can give itself any other; `end_session` is separate so that ending is a
+can give itself any other; `kick_everyone` is separate so that kicking everyone is a
 deliberate step, not a security boundary against a `grant` holder. Holding the
 Session's link is what lets a Device participate; there is no separate passport.
 A returning Device gets its privileges back from the signed policy it saved.
@@ -78,11 +78,20 @@ exchange applies when Devices reconnect. Do not add speculative mechanisms.
 shutdown, including shutdown of every Device. A remembered `grant` holder can
 reopen the same Session using the same Device identity and saved record.
 
-**End** (Destroy in the current UI) ends the Session for all reachable Devices
-and clears their saved return intent. It is separate from Leave and needs the
-`end_session` privilege. A Session with no `grant` holder online, or none at
-all, continues with the privileges already given; nothing is destroyed
-automatically.
+**Kick** removes one Device from the Session; **Kick everyone** removes every
+reachable Device, including this one, and clears their saved return intent.
+Both need `kick_everyone` (a `grant` holder may also Kick). Nothing is ended or
+destroyed: the invitation link is permanent, so anyone kicked may rejoin with it
+as a Device without privileges. Kick everyone is separate from Leave. A Session
+with no `grant` holder online, or none at all, continues with the privileges
+already given.
+
+End, End Session, Destroy and moderator are retired words (2026-11-28) for
+these actions: do not use them in UI, documentation, code or error text. Signed
+wire constants keep their established spelling so that saved Session policies
+still verify: the privilege is `end_session` on the wire, and the removal
+request kind and membership state are `ended`. The Device settings key
+`moderator_requests` is also kept, because Devices have saved choices under it.
 
 ## Technical components
 

@@ -22,7 +22,7 @@ session_test_() ->
      [fun idle_and_lifecycle/0,
       fun leave_and_resume_owner/0,
       fun response_time_selection_survives_rejoin_and_ignores_adjustments_when_fixed/0,
-      fun ending_needs_its_own_privilege/0,
+      fun kick_everyone_needs_its_own_privilege/0,
       fun kick_is_not_ban/0,
       fun bridge_json_protocol/0,
       fun owner_name_in_connection/0,
@@ -65,7 +65,7 @@ response_time_selection_survives_rejoin_and_ignores_adjustments_when_fixed() ->
         ok=ba_session_membership:adjust_response_time(113),
         ?assertMatch({113,true,_,true},ba_session_membership:response_setting())
     after
-        ba_session:end_session()
+        ba_session:kick_everyone()
     end.
 
 crash_notice_does_not_block_supervision() ->
@@ -82,7 +82,7 @@ crash_notice_does_not_block_supervision() ->
         _=gen_server:call(ba_device_sup,which_children,500)
     after sys:resume(Chat) end,
     await_notice(100),
-    ok=ba_session:end_session(),
+    ok=ba_session:kick_everyone(),
     ?assertMatch({error,_},logger:get_handler_config(ba_session_chat)).
 await_notice(0) -> error(no_chat_notice);
 await_notice(N) ->
@@ -93,18 +93,18 @@ await_notice(N) ->
 
 idle_and_lifecycle() ->
     ?assertEqual(#{state => idle}, ba_session:status()),
-    ?assertEqual({error, no_active_session}, ba_session:end_session()),
+    ?assertEqual({error, no_active_session}, ba_session:kick_everyone()),
     ?assertEqual(ok, ba_session:leave()),
     URL = <<"ws://127.0.0.1:4000/relay/v1">>,
     ?assertEqual(ok, ba_session:create(<<"Living Room Jam">>,[URL],undefined)),
     Status = ba_session:status(),
-    ?assertEqual([],[<<"end_session">>,<<"grant">>,<<"on_air">>]--maps:get(privileges,Status)),
+    ?assertEqual([],[<<"grant">>,<<"kick_everyone">>,<<"on_air">>]--maps:get(privileges,Status)),
     ?assertEqual(<<"Living Room Jam">>, maps:get(name, Status)),
     ?assertEqual(authorized, maps:get(state, Status)),
     ?assertEqual({error, already_in_session}, ba_session:create(<<"Another">>,[URL],undefined)),
     {ok, Link} = ba_session_membership:invite(null),
     ?assert(is_binary(Link)),
-    ?assertEqual(ok, ba_session:end_session()),
+    ?assertEqual(ok, ba_session:kick_everyone()),
     ?assertEqual(#{state => idle}, ba_session:status()).
 
 bridge_json_protocol() ->
@@ -123,16 +123,16 @@ bridge_json_protocol() ->
     ?assertEqual(<<"session_control">>, maps:get(<<"profile">>, SnapRes)),
     ?assertEqual(#{<<"state">> => <<"idle">>}, maps:get(<<"session">>, SnapRes)).
 
-ending_needs_its_own_privilege() ->
-    ok=ba_session:create(<<"End privilege">>,[<<"ws://127.0.0.1:4000/relay/v1">>],undefined),
-    Self=maps:get(id,ba_session:status()),End=ba_session_privileges:wire(end_session),
-    ok=ba_session_membership:take_privilege(Self,End),
-    ?assertNot(lists:member(<<"end_session">>,maps:get(privileges,ba_session:status()))),
-    ?assertEqual({error,end_privilege_required},ba_session:end_session()),
+kick_everyone_needs_its_own_privilege() ->
+    ok=ba_session:create(<<"Kick everyone privilege">>,[<<"ws://127.0.0.1:4000/relay/v1">>],undefined),
+    Self=maps:get(id,ba_session:status()),Kick=ba_session_privileges:wire(kick_everyone),
+    ok=ba_session_membership:take_privilege(Self,Kick),
+    ?assertNot(lists:member(<<"kick_everyone">>,maps:get(privileges,ba_session:status()))),
+    ?assertEqual({error,kick_everyone_privilege_required},ba_session:kick_everyone()),
     ?assertEqual(authorized,maps:get(state,ba_session:status())),
     %% A grant holder's own request needs nobody else's approval.
-    ok=ba_session_membership:request_privilege(End),
-    ok=ba_session:end_session(),?assertEqual(#{state => idle},ba_session:status()).
+    ok=ba_session_membership:request_privilege(Kick),
+    ok=ba_session:kick_everyone(),?assertEqual(#{state => idle},ba_session:status()).
 %% Kick drops the Device's privileges; it is not a Ban, so the policy's
 %% removed list stays empty and the invitation link still admits it.
 kick_is_not_ban() ->
@@ -145,7 +145,7 @@ kick_is_not_ban() ->
     {ok,#{policy := #{members := After,removed := Removed}}}=ba_session_membership:current(),
     ?assertNot(maps:is_key(Peer,After)),
     ?assertEqual([],Removed),
-    ok=ba_session:end_session().
+    ok=ba_session:kick_everyone().
 leave_and_resume_owner() ->
     ok=ba_session:create(<<"Remember ownership">>,[<<"ws://127.0.0.1:4000/relay/v1">>],undefined),
     Before=ba_session:status(),{ok,Link}=ba_session_membership:invite(null),
@@ -153,7 +153,7 @@ leave_and_resume_owner() ->
     #{config := #{mode := join,invitation := Link}}=ba_device_store:load(session_connection,undefined),
     ok=ba_session:join(Link),After=ba_session:status(),
     ?assertEqual(maps:get(session,Before),maps:get(session,After)),
-    ?assertEqual([],[<<"end_session">>,<<"grant">>,<<"on_air">>]--maps:get(privileges,After)),
+    ?assertEqual([],[<<"grant">>,<<"kick_everyone">>,<<"on_air">>]--maps:get(privileges,After)),
     ok=ba_session:leave(),#{config := Config}=ba_device_store:load(session_connection,undefined),
     ok=ba_session:start(Config),
-    ok=ba_session:end_session(),?assertEqual(undefined,ba_device_store:load(session_connection,undefined)).
+    ok=ba_session:kick_everyone(),?assertEqual(undefined,ba_device_store:load(session_connection,undefined)).

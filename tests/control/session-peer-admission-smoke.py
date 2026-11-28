@@ -20,7 +20,7 @@ def load(name,path):
 control=load('control',HERE/'session-control-smoke.py')
 relay=load('relay',HERE.parent/'ReceptionDesk/local_reception.py')
 relay.ERL=Path(shutil.which('erl'))
-ADMIN={'grant','on_air','end_session'}
+ADMIN={'grant','on_air','kick_everyone'}
 
 def main():
     with socket.socket() as sock:

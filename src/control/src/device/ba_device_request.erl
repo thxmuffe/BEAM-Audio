@@ -59,7 +59,7 @@ required(<<"inspect.read">>,_) -> [capabilities_read];
 required(<<"stream.message">>,#{<<"kind">> := <<"subscribe">>}) -> [stream_subscribe];
 required(<<"session.request">>,#{<<"kind">> := <<"playback_step">>}) -> [stream_subscribe];
 %% Session requests, answered by the Device able to execute them (a grant holder,
-%% or the target of End). Anyone may ask for or give up a privilege.
+%% or the target of a kick). Anyone may ask for or give up a privilege.
 %% Microphone publishers need no on_air privilege, so all members may ask a
 %% grant holder to adjust timing. Only grant holders sign the shared setting.
 required(<<"session.request">>,#{<<"kind">> := <<"response_request">>,<<"selection">> := _}) -> [stream_publish];

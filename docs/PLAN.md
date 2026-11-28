@@ -236,9 +236,9 @@ history and the 2026-11-21 on-device checklists, is in git history.
   the requester, checks rights and local consent, approves manually or
   automatically, then acts. Signatures and evidence are verified for each
   request; verification results are never cached.
-- **Session, Device, privileges** (`grant`, `on_air`, `end_session`); no roles.
+- **Session, Device, privileges** (`grant`, `on_air`, `kick_everyone`); no roles.
   Holding the invitation link is enough to participate; links last forever.
-  Leave keeps privileges; End is separate and not a priority.
+  Leave keeps privileges; Kick everyone is separate (anyone may rejoin).
 - **Device consent is the user's own:** Always / Ask / No per use. Calibration,
   Processing and Inspect are separate consents; Inspect gates private
   diagnostics and log reads.

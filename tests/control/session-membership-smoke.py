@@ -96,9 +96,9 @@ def main():
                 time.sleep(.1)
             assert x.request('join_session',invitation=invitation)['ok']
             control.wait(x,lambda s:s['membership']['state']=='authorized')
-            # End (needs end_session) stops the Session on every Device.
+            # Kick everyone (needs kick_everyone) removes every Device; they may rejoin.
             x.close()
-            assert a.request('end_session')['ok']
+            assert a.request('kick_everyone')['ok']
             end=time.monotonic()+15
             for r in (a,y):
                 while True:

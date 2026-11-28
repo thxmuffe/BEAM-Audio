@@ -28,7 +28,7 @@ Use local OTP supervision, messaging, monitors and process groups. Cross-device
 operations use authenticated, scoped Session messages. Reception authenticates
 connections and routes opaque envelopes. Session policy and privileges live
 with the Devices. A join certificate proves admission, and signed policy
-records `grant`, `on_air` and `end_session` privileges. Saved Device identity
+records `grant`, `on_air` and `kick_everyone` privileges. Saved Device identity
 and policy survive ordinary Leave and shutdown. See [Session admission and policy](SESSION_MEMBERSHIP.md).
 
 Each Device derives its own UTC mapping. Erlang owns Session presentation

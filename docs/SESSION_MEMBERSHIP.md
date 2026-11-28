@@ -7,7 +7,7 @@ hold privileges; there are no roles. Module and wire names still say `buffee`.
 
 ## Privileges and administration
 
-Creating a Session gives the creating Device `grant`, `on_air` and `end_session`.
+Creating a Session gives the creating Device `grant`, `on_air` and `kick_everyone`.
 A newly admitted Device holds none of them. Privileges are requested, and a
 `grant` holder answers through the local Device API:
 
@@ -36,8 +36,8 @@ the smaller statement hash, so Devices that saw concurrent changes converge.
 A Session whose last `grant` holder gives it up continues unchanged.
 
 On the wire each admitted Device has one sorted permission list. `grant` is
-spelled `owner` and `on_air` is spelled `stream_publish` there; these are signed
-constants. `end_session` was added on 2026-11-15, so every Device in a Session
+spelled `owner`, `on_air` is spelled `stream_publish` and `kick_everyone` is
+spelled `end_session` there; these are signed constants. `end_session` was added on 2026-11-15, so every Device in a Session
 must run a build that knows it. Scoped operation permissions (`capabilities_read`,
 `stream_read` and so on; `time_read` and `offset_write` were removed 2026-11-20,
 `status_read` on 2026-11-28 but still parses in saved policies) share that list, and local Contracts/consent remain
@@ -123,24 +123,27 @@ last synchronized clock can continue on an available on-air Device; read
 [timing and limits](BUFFEE_TIME.md). Having no `grant` holder and nobody on air
 does not trigger automatic destruction or revocation.
 
-## End and removal
+## Kick and Kick everyone
 
-A Device holding `end_session` can call `ba_buffee:end_buffee/0` (Destroy Session
-in the current UI). A signed End tears down reached Devices and clears saved
-return intent (the return link and that Session's saved privilege policy).
-End does not retire the link: by owner decision (2026-11-18) anyone holding it
-can still open the Session again, arriving as an unprivileged participant of an
-empty Session with the same ID. End reaches the Devices the ending Device can reach or has encountered. Without the privilege the call returns `end_privilege_required`;
-a `grant` holder can request the privilege for itself first. Ordinary Leave or
-transport loss never substitutes for End. End is an ordinary signed request (`session.request`, kind `ended`) that needs `end_session`.
+A Device holding `kick_everyone` can call `ba_session:kick_everyone/0` (Kick
+everyone in the UI). The signed request removes reached Devices, including this
+one, and clears their saved return intent (the return link and that Session's
+saved privilege policy). Nothing is ended: by owner decision (2026-11-18) the
+link is permanent, so anyone holding it can rejoin, arriving as an unprivileged
+participant of the Session with the same ID. Kick everyone reaches the Devices
+the kicking Device can reach or has encountered. Without the privilege the call
+returns `kick_everyone_privilege_required`; a `grant` holder can request the
+privilege for itself first. Ordinary Leave or transport loss never substitutes
+for it. It is an ordinary signed request (`session.request`, kind `ended`) that
+needs `end_session`, the wire spelling of `kick_everyone`.
 `revoke/1` is Kick, not Ban: it drops the Device from `members` (so its
 privileges end) in the next statement and sends it `ended`, so it leaves. It may
 return through the invitation link as an unprivileged participant. The policy's
 `removed` list is reserved for Ban (refusing the link); it lives only in the
 gossiped Session statement. Nothing writes it yet.
 
-No durable public end registry or offline ceremony is introduced. Because the
-link never changes, End and removal reach only Devices that are present or that
+No durable public kick registry or offline ceremony is introduced. Because the
+link never changes, kicks reach only Devices that are present or that
 later meet a Device holding the newer policy. A Device that returns to an empty
 Session is alone there until such a Device arrives.
 
@@ -150,7 +153,7 @@ Session is alone there until such a Device arrives.
 (`ba_session_board`). Every Device keeps a copy, syncs it on contact and passes
 new entries to its neighbours; it returns `grant_holder_unavailable` only when
 this Device has no neighbour at all. A `grant` holder decides each new request
-through `ba_device_request` (its On-air / Moderator answer): Always grants, No
+through `ba_device_request` (its On-air / Give and kick rights answer, settings key `moderator_requests`): Always grants, No
 posts a signed decline, Ask leaves it open. Granting and declining both post
 signed answers, so the request closes on every copy. Open requests appear per
 Device in `requests`. Requests do not change consent. The board lives in memory
@@ -160,10 +163,10 @@ Time-limited grants are not implemented. Reception remains unchanged.
 ## Device API
 
 The shared local JSON API accepts `create_buffee`, `join_buffee`, `leave_buffee`,
-`end_buffee`, `request_privilege` (`privilege`), `grant_privilege` and
+`kick_everyone`, `request_privilege` (`privilege`), `grant_privilege` and
 `take_privilege` (`device`, `privilege`), and `remove_device` (`device`).
-Privilege names are `grant`, `on_air` and `end_session`; the retired wire
-spellings are rejected as names. Frontends call this API and do not own
+Privilege names are `grant`, `on_air` and `kick_everyone`; the wire
+spellings (`owner`, `stream_publish`, `end_session`) are rejected as names. Frontends call this API and do not own
 authorization or stored privileges. The web UI still uses the earlier role
 commands and fields until its own update.
 

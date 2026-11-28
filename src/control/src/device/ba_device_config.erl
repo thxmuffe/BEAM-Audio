@@ -8,7 +8,8 @@
 %% PROTECTED uses still carry a consent flag; the others are recorded choices only.
 -define(PROTECTED,[speaker,microphone,calibrate_microphone,calibrate_speaker,dsp,inspect]).
 -define(USES,[location,playback_control]).
-%% Requests for rights: on_air, and moderator rights (grant, end_session).
+%% Requests for rights: on_air, and the rights to give rights and kick (grant,
+%% kick_everyone). moderator_requests is a saved settings key; keep its spelling.
 -define(GRANTS,[on_air_requests,moderator_requests]).
 -define(ANSWERS,?USES++?GRANTS).
 -export([init/1,handle_call/3,handle_cast/2,handle_info/2,format_status/1]).

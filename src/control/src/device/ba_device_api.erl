@@ -9,7 +9,7 @@ methods() -> lists:usort(client_methods()++[
 %% The one list of commands an app window may send (web, Mac, iOS, Windows).
 client_methods() ->
     [<<"audio_diagnostics">>,<<"answer_consent">>,<<"playback_step">>,<<"rename_session">>,<<"list_sessions">>,<<"new_session">>,<<"close_session">>,<<"snapshot">>,<<"create_session">>,<<"join_session">>,<<"leave_session">>,
-     <<"end_session">>,<<"capability">>,<<"policy">>,<<"auto_accept">>,<<"auto_grant">>,<<"preset">>,<<"decline_privilege">>,<<"rename_saved_session">>,<<"forget_saved_session">>,
+     <<"kick_everyone">>,<<"capability">>,<<"policy">>,<<"auto_accept">>,<<"auto_grant">>,<<"preset">>,<<"decline_privilege">>,<<"rename_saved_session">>,<<"forget_saved_session">>,
      <<"ui_get">>,<<"ui_set">>,<<"microphone_live">>,<<"speaker_mute">>,<<"undo">>,<<"redo">>,<<"send">>,<<"offset">>,<<"inspect">>,<<"invitation">>,
      <<"request_privilege">>,<<"grant_privilege">>,<<"take_privilege">>,<<"remove_device">>,<<"exclude">>].
 request(Request) when is_map(Request) ->
@@ -26,8 +26,8 @@ request(_) -> request(#{}).
 printable(owner_or_valid_invitation_required) -> <<"Rejoin using an invitation to recover the shareable link.">>;
 printable(revocation_incomplete) -> <<"Permission is OFF, but stopping has not been confirmed. New grants are blocked; retry OFF or restart the app.">>;
 printable(grant_required) -> <<"Only a Device with the grant privilege can change privileges.">>;
-printable(kick_privilege_required) -> <<"This Device needs moderator rights to remove a Device.">>;
-printable(end_privilege_required) -> <<"This Device needs moderator rights to end the Session.">>;
+printable(kick_privilege_required) -> <<"This Device may not kick Devices.">>;
+printable(kick_everyone_privilege_required) -> <<"This Device may not kick everyone.">>;
 printable(waiting_for_approval) -> <<"Waiting for this Device's approval in Requests.">>;
 printable(declined) -> <<"Declined on this Device. Change the choice in Settings to ask again.">>;
 printable(refused) -> <<"Not allowed in this Device's Settings.">>;
@@ -163,8 +163,8 @@ command(#{<<"method">> := <<"remove_device">>,<<"device">> := Device}) ->
     end;
 command(#{<<"method">> := <<"leave_session">>}) ->
     ba_session:leave();
-command(#{<<"method">> := <<"end_session">>}) ->
-    ba_session:end_session();
+command(#{<<"method">> := <<"kick_everyone">>}) ->
+    ba_session:kick_everyone();
 command(_) ->
     {error, <<"Unsupported request.">>}.
 
