@@ -1,5 +1,25 @@
 # Current implementation and validation
 
+## Consistency at rejoin and non-blocking reads — 2026-11-28
+
+- A policy change is no longer lost after a rejoin. Each signed statement
+  names the statement it was built on (`parent`, a hash; older statements have
+  none). A grant holder remembers its own changes with the statements adopted
+  since that build on them (`follow/3`). When it adopts a statement that does
+  not build on its change (a concurrent statement won, typically one signed
+  by a Device that had just rejoined with an older policy), it applies the
+  change again on top (`reapply/1`), once, and only while it holds `grant`.
+  A deliberate undo builds on the change, so it is respected. User changes go
+  through `change/3`, which carries exactly the fields it sets, so a reapplied
+  rename does not overwrite another holder's Response time.
+- A request is executed only by the Session runtime it reached: one signed
+  before this runtime started (an `ended` that removed this Device before it
+  rejoined) is kept and passed on but not executed again.
+- A peer's capability or inspection read no longer blocks
+  `ba_session_control`: a worker in the Session scope fetches the value (which
+  may wait for consent with Ask, or for the Device handler) and the control
+  process only signs and sends the reply.
+
 ## Gossip goes quiet after a restart; off air at an orderly end — 2026-11-28
 
 - A Device's own records that come back from a neighbour are now kept, by the

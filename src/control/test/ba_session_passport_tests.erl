@@ -132,3 +132,21 @@ policy_order_converges_test() ->
     Loser=hd([P1,P2]--[Winner]),
     ?assertEqual(newer,ba_session_membership:order(2,Winner,#{policy=>Cur,signed=>Loser})),
     ?assertEqual(older,ba_session_membership:order(2,Loser,#{policy=>Cur,signed=>Winner})).
+
+%% A grant holder's own change stays in force while the statements adopted
+%% after it build on it (their parent is in its line, so a deliberate undo is
+%% respected). A statement that does not build on it means the change was lost
+%% to a concurrent one: it is listed for reapply.
+own_changes_follow_the_statements_built_on_them_test() ->
+    Digest=fun(P) -> binary:encode_hex(crypto:hash(sha256,P)) end,
+    Mine= <<"my statement">>,
+    S=#{own => [#{change => fun(P) -> {ok,P} end,fields => #{},line => [Digest(Mine)]}],lost => []},
+    %% Another holder built on it, then on that: still in force.
+    S1=ba_session_membership:follow(<<"theirs">>,#{<<"parent">> => Digest(Mine)},S),
+    S2=ba_session_membership:follow(<<"next">>,#{<<"parent">> => Digest(<<"theirs">>)},S1),
+    ?assertMatch(#{own := [#{line := [_,_,_]}],lost := []},S2),
+    %% A statement built on something else, or from before parents (none).
+    [?assertMatch(#{own := [],lost := [_]},ba_session_membership:follow(<<"concurrent">>,St,S))
+        || St <- [#{<<"parent">> => Digest(<<"older">>)},#{}]],
+    %% The same statement adopted again changes nothing.
+    ?assertMatch(#{own := [_],lost := []},ba_session_membership:follow(Mine,#{<<"parent">> => null},S)).

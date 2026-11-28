@@ -167,6 +167,7 @@ handle_info(expire,S) ->
     end,S#{protocol := Protocol},Events),
     %% Nothing here contacts peers: relationships start with an actual request.
     erlang:send_after(250,self(),expire), {noreply,Next};
+handle_info({read_value,Kind,Peer,Request,Value},S) -> {noreply,answer_read(Kind,Peer,Request,Value,S)};
 handle_info(_,S) -> {noreply,S}.
 
 %% All synchronous peer reads use the same send/error/caller bookkeeping.
@@ -184,32 +185,20 @@ send(Peer,Packet,#{config := #{envelope := Key,policy := #{session := Session}}}
     ba_session_desks:send(Peer,<<"session_control">>,base64:encode(ba_session_passport:seal_envelope(Key,Session,Packet)));
 send(_,_,_) -> {error,no_link}.
 
-event(Peer,{reply,<<"capabilities.reply">>,Value},S) -> reply(Peer,{ok,Value},S);
-event(Peer,{reply,<<"capabilities.error">>,#{<<"reason">> := Reason}},S) ->
-    reply(Peer,{error,binary_to_existing_atom(Reason)},S);
-event(Peer,{reply,<<"inspect.reply">>,Value},S) -> reply(Peer,{ok,Value},S);
-event(Peer,{reply,<<"inspect.error">>,#{<<"reason">> := Reason}},S) ->
-    reply(Peer,{error,binary_to_existing_atom(Reason)},S);
-event(Peer,{inspect_read,Request,Query},S) ->
-    Value=try ba_inspection:read(Query,Peer) catch _:_ -> {error,unavailable} end,
+read(Peer,Request,Kind,Fetch,Unavailable) ->
+    Control=self(),
+    ba_session_scope:spawn(fun() ->
+        Value=try Fetch() catch _:_ -> Unavailable end,
+        Control ! {read_value,Kind,Peer,Request,Value}
+    end).
+answer_read(inspection,Peer,Request,Value,S) ->
     case ba_session_control_protocol:reply_inspection(Peer,Request,Value,now_ms(),maps:get(protocol,S)) of
         {ok,Packet,Protocol} -> case send(Peer,Packet,S) of
             ok -> S#{protocol := Protocol};_ -> rejected(transport_failed,S)
         end;
         {error,_,_} -> rejected(inspection_reply_failed,S)
     end;
-event(Peer,{capabilities_read,Request,true,_Options},S) ->
-    event(Peer,{capabilities_read,Request,true},S);
-event(Peer,{capabilities_read,Request},S) -> event(Peer,{capabilities_read,Request,false},S);
-event(Peer,{capabilities_read,Request,Metrics},S) ->
-    %% Public name/audio state remains available. Private observations require
-    %% Inspect, through the same approval owner as log downloads and resources.
-    Value = try
-        case ba_inspection:capabilities(Metrics,Peer) of
-            {ok,Caps} -> Caps;
-            Error -> Error
-        end
-    catch exit:_ -> unavailable end,
+answer_read(capabilities,Peer,Request,Value,S) ->
     case ba_session_control_protocol:reply_capabilities(Peer,Request,Value,now_ms(),maps:get(protocol,S)) of
         {ok,Packet,Protocol} ->
             case send(Peer,Packet,S) of
@@ -220,12 +209,32 @@ event(Peer,{capabilities_read,Request,Metrics},S) ->
             %% Our own reply is not valid on the wire. That is a local bug, not a
             %% reason to drop every link: say so, and tell this peer "unavailable".
             logger:error("Capabilities reply to a peer was not valid (~p); replying unavailable.",[Reason]),
-            case ba_session_control_protocol:reply_capabilities(Peer,Request,unavailable,now_ms(),maps:get(protocol,S)) of
-                {ok,Packet,Protocol} -> case send(Peer,Packet,S) of ok -> S#{protocol := Protocol};_ -> rejected(transport_failed,S) end;
-                {error,_,_} -> rejected(capability_reply_failed,S)
-            end;
+            answer_read(capabilities,Peer,Request,unavailable,S);
         {error,_,_} -> rejected(capability_reply_failed,S)
-    end;
+    end.
+
+event(Peer,{reply,<<"capabilities.reply">>,Value},S) -> reply(Peer,{ok,Value},S);
+event(Peer,{reply,<<"capabilities.error">>,#{<<"reason">> := Reason}},S) ->
+    reply(Peer,{error,binary_to_existing_atom(Reason)},S);
+event(Peer,{reply,<<"inspect.reply">>,Value},S) -> reply(Peer,{ok,Value},S);
+event(Peer,{reply,<<"inspect.error">>,#{<<"reason">> := Reason}},S) ->
+    reply(Peer,{error,binary_to_existing_atom(Reason)},S);
+%% A peer's read is answered without blocking this process: a worker in this
+%% Session scope fetches the value (it may wait for the Device's consent or
+%% its handler) and hands it back as {read_value,...}; only the signed reply
+%% is made here. The worker always reports, so the protocol's one read in
+%% flight per peer is always released.
+event(Peer,{inspect_read,Request,Query},S) ->
+    read(Peer,Request,inspection,fun() -> ba_inspection:read(Query,Peer) end,{error,unavailable}),S;
+event(Peer,{capabilities_read,Request,true,_Options},S) ->
+    event(Peer,{capabilities_read,Request,true},S);
+event(Peer,{capabilities_read,Request},S) -> event(Peer,{capabilities_read,Request,false},S);
+event(Peer,{capabilities_read,Request,Metrics},S) ->
+    %% Public name/audio state remains available. Private observations require
+    %% Inspect, through the same approval owner as log downloads and resources.
+    read(Peer,Request,capabilities,fun() ->
+        case ba_inspection:capabilities(Metrics,Peer) of {ok,Caps} -> Caps;Error -> Error end
+    end,unavailable),S;
 event(_,{audio,Id,Payload,Context},S) ->
     case audio_notify({session_audio,Context,Id,Payload}) of
         {error,overloaded} -> ba_diagnostics:count(audio_owner_overloaded,S);

@@ -11,7 +11,7 @@
 %% Executor of Session requests about rights and the board (ba_device_request).
 -export([execute/3]).
 -ifdef(TEST).
--export([order/3]).
+-export([order/3,follow/3]).
 -endif.
 -define(LOOKUP_MS,2000).
 %% Devices this one has dealt with, most recent first.
@@ -106,7 +106,7 @@ handle_call(end_session,_,S) -> {reply,{error,end_privilege_required},S};
 handle_call({rename,Name},_,#{state := authorized,policy := P,id := Id}=S) ->
     case {valid_name(Name),grant_holder(S),ba_session_privileges:has(on_air,Id,P)} of
         {false,_,_} -> {reply,{error,invalid_session_name},S};
-        {true,true,_} -> reply(update(fun(Q) -> {ok,Q} end,S#{name := Name}),S);
+        {true,true,_} -> reply(change(fun(Q) -> {ok,Q} end,#{name => Name},S),S);
         {true,false,true} -> {reply,ask_holders(#{<<"kind">> => <<"rename_request">>,<<"name">> => Name},S),S};
         {true,false,false} -> {reply,{error,forbidden},S}
     end;
@@ -116,7 +116,7 @@ handle_call({response_time,Request},_,#{state := authorized,response_ms := Curre
         {Current,Auto} -> {reply,ok,S};
         {Ms,Automatic} ->
             case grant_holder(S) of
-                true -> reply(update(fun(Q) -> {ok,Q} end,S#{response_ms := Ms,response_auto := Automatic}),S);
+                true -> reply(change(fun(Q) -> {ok,Q} end,#{response_ms => Ms,response_auto => Automatic},S),S);
                 false -> {reply,ask_holders(Request#{<<"kind">> => <<"response_request">>},S),S}
             end
     end;
@@ -140,10 +140,10 @@ handle_call({decline,Device,Wire},_,S) ->
 handle_call({change,Op,Device,Wire},_,#{id := Id}=S) ->
     case grant_holder(S) of
         true ->
-            case update(fun(P) -> case member(Device,P,S) of
+            case change(fun(P) -> case member(Device,P,S) of
                     {ok,Q} -> ba_session_privileges:change(Id,Device,Op,Wire,Q);
                     Error -> Error
-                end end,S) of
+                end end,#{},S) of
                 %% Granting answers the open requests for it, on every copy.
                 {ok,Next} when Op=:=grant -> {reply,ok,answer(granted,Device,Wire,open_refs(Device,Wire,S),Next)};
                 {ok,Next} -> {reply,ok,Next};
@@ -156,8 +156,8 @@ handle_call({change,Op,Device,Wire},_,#{id := Id}=S) ->
 handle_call({grant,Device,Permissions},_,S) ->
     Result = try
         true = grant_holder(S),ok = ba_session_passport:permissions(Permissions),
-        update(fun(P) -> {ok,Q} = member(Device,P,S),Members = maps:get(<<"members">>,Q),
-            {ok,Q#{<<"members">> := Members#{Device := #{<<"permissions">> => Permissions}}}} end,S)
+        change(fun(P) -> {ok,Q} = member(Device,P,S),Members = maps:get(<<"members">>,Q),
+            {ok,Q#{<<"members">> := Members#{Device := #{<<"permissions">> => Permissions}}}} end,#{},S)
     catch exit:{membership_storage_failed,_} = Reason -> exit(Reason);
           _:_ -> {error,invalid_grant} end,
     case Result of {ok,Next} -> {reply,ok,Next};_ -> {reply,{error,invalid_grant},S} end;
@@ -179,7 +179,7 @@ handle_call({revoke,Device},_,#{id := Id,policy := Policy}=S) ->
         %% The policy's removed list is reserved for Ban.
         {true,true,_} ->
             _=ba_session_control:session_request([Device],#{<<"kind">> => <<"ended">>}),
-            reply(update(fun(P) -> {ok,P#{<<"members">> := maps:remove(Device,maps:get(<<"members">>,P))}} end,S),S)
+            reply(change(fun(P) -> {ok,P#{<<"members">> := maps:remove(Device,maps:get(<<"members">>,P))}} end,#{},S),S)
     end;
 handle_call(_,_,S) -> {reply,{error,unsupported},S}.
 %% The chat starts after this process and may miss the first publish.
@@ -286,7 +286,7 @@ merge(_Peer,State,#{policy := Cur}=S) ->
         true = ba_session_privileges:has(grant,Signer,Cur) orelse
                ba_session_passport:grant_revision(Signer,maps:get(authority,S),St) > CurRev,
         case order(maps:get(<<"revision">>,P),Packet,S) of
-            newer -> self_check(publish(checkpoint(adopt(Signer,Packet,St,S))));
+            newer -> reapply(self_check(publish(checkpoint(adopt(Signer,Packet,St,S)))));
             same -> S;
             older -> S
         end
@@ -304,7 +304,7 @@ order(Rev,Packet,#{policy := Cur,signed := Mine}) ->
     end.
 adopt(Signer,Packet,St,S) ->
     P = maps:get(<<"policy">>,St),Removed = maps:get(<<"removed">>,P),
-    S#{policy := P,signed := Packet,signer := Signer,delegations := maps:get(<<"delegations">>,St),
+    (follow(Packet,St,S))#{policy := P,signed := Packet,signer := Signer,delegations := maps:get(<<"delegations">>,St),
        name := maps:get(<<"name">>,St),response_ms := maps:get(<<"response_ms">>,St,ba_response_time:default()),
        response_auto := maps:get(<<"response_auto">>,St,true),encountered := maps:get(encountered,S)--Removed,
        reachable := maps:map(fun(_,L) -> L--Removed end,maps:get(reachable,S))}.
@@ -346,13 +346,49 @@ update(Change,#{policy := P0,id := Id,session := Session}=S) ->
                     {ok,Cert} -> Cert;
                     error -> sign(ba_session_passport:delegation(Session,Id,H,Rev),S)
                 end} || H <- holders(P),H=/=Creator])),
+            Parent = case maps:get(signed,S) of undefined -> null;Prev -> digest(Prev) end,
             St = #{<<"name">> => maps:get(name,S),<<"response_ms">> => maps:get(response_ms,S),
-                <<"response_auto">> => maps:get(response_auto,S),<<"policy">> => P,<<"delegations">> => D},
+                <<"response_auto">> => maps:get(response_auto,S),<<"policy">> => P,<<"delegations">> => D,
+                <<"parent">> => Parent},
             Next = checkpoint(adopt(Id,sign(St,S),St,S)),
             %% publish/1 promises the new statement; gossip spreads it.
             {ok,self_check(publish(Next))};
         Error -> Error
     end.
+%% A change this Device makes to the Session's settings (Change on the
+%% policy, Fields on the name or Response time): signed now, and remembered
+%% with the statements that build on it, its line. A grant holder elsewhere
+%% may sign a concurrent statement that does not build on it, and the newer or
+%% tie-winning one is adopted everywhere; this Device then applies its change
+%% again on top (reapply/1). A statement that undoes the change deliberately
+%% builds on its line, so it is not reapplied.
+change(Change,Fields,S0) ->
+    case update(Change,maps:merge(S0,Fields)) of
+        {ok,#{signed := Packet}=S} ->
+            All = maps:get(own,S,[])++[#{change => Change,fields => Fields,line => [digest(Packet)]}],
+            Own = lists:nthtail(max(0,length(All)-8),All),
+            {ok,S#{own => Own}};
+        Error -> Error
+    end.
+%% Each own change still in force gains the adopted statement when that builds
+%% on its line; otherwise the change was lost.
+follow(Packet,St,S) ->
+    Parent = maps:get(<<"parent">>,St,null),Digest = digest(Packet),
+    {Kept,Lost} = lists:partition(fun(#{line := L}) -> lists:member(Parent,L) orelse lists:member(Digest,L) end,
+        maps:get(own,S,[])),
+    S#{own => [O#{line := lists:sublist([Digest|L],16)} || #{line := L}=O <- Kept],lost => maps:get(lost,S,[])++Lost}.
+reapply(#{lost := [_|_]=Lost}=S0) ->
+    S = S0#{lost := []},
+    Change = fun(P) -> {ok,lists:foldl(fun(#{change := C},Q) -> try C(Q) of {ok,Q1} -> Q1;_ -> Q catch _:_ -> Q end end,P,Lost)} end,
+    Fields = lists:foldl(fun(#{fields := F},Acc) -> maps:merge(Acc,F) end,#{},Lost),
+    {ok,P1} = Change(maps:get(policy,S)),
+    Done = P1 =:= maps:get(policy,S) andalso maps:with(maps:keys(Fields),S) =:= Fields,
+    case grant_holder(S) andalso not Done of
+        false -> S;
+        true -> case change(Change,Fields,S) of {ok,Next} -> Next;_ -> S end
+    end;
+reapply(S) -> S.
+digest(Packet) -> binary:encode_hex(crypto:hash(sha256,Packet)).
 member(Device,P,S) ->
     Members = maps:get(<<"members">>,P),
     case {maps:is_key(Device,Members),ba_hex:valid(Device,64),map_size(Members) < 16} of

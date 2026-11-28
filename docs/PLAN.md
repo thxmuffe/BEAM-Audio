@@ -103,7 +103,7 @@ history and the 2026-11-21 on-device checklists, is in git history.
    Auro-3D decoders need licences from their owners; IAMF (AOMedia, royalty-free,
    objects and channels) and ADM/BW64 are open. A renderer built on objects
    works with whichever decoder supplies them.
-4b. **One gossip pattern (decided 2026-11-28, not built).** Every gossip
+4b. **One gossip pattern (decided 2026-11-28; built except reachability).** Every gossip
    behaves the same way, with standard building blocks; see
    [TERMINOLOGY.md](TERMINOLOGY.md#gossip-promises-and-observations-2026-11-28).
    - *One record:* `{author, subject, topic, value, revision, at}`, a promise
@@ -142,7 +142,7 @@ history and the 2026-11-21 on-device checklists, is in git history.
      Reception lists only publishers. At large scale digests still pass
      through Reception, so the direct control transport (Backlog) belongs here.
 4c. **Everything between Devices is gossip, sent directly (decided
-   2026-11-28, not built).** Two layers: the OTP layer decides and steers the
+   2026-11-28; steps 1 and 3 built, 2, 4 and 5 not).** Two layers: the OTP layer decides and steers the
    whole process and talks to other Devices only by gossip; the audio stream
    layer is passive, opening ports and running audio processes when told.
    Rights, chat, playback requests and stream setup become gossip records
@@ -290,14 +290,6 @@ Track requests (Next/Previous) work only with Music on macOS.
 - Windows integration baseline (2026-11-20): 17 passed, 8 failed, 10 macOS-only.
   Stale integration assertions and multi-Device timeouts need reconciling.
   Two unit tests assume macOS or call a removed function (PROGRESS 2026-11-27).
-- A privilege change can be lost (2026-11-28). A Device that has just rejoined
-  holds the initial policy; if it changes a privilege before the Session's
-  newer policy reaches it, it signs at a revision that is not newer. The
-  equal-revision tie rule can then pick the other policy and drop the change,
-  and nothing retries. It shows as an intermittent `session-restart-smoke`
-  failure ("delegated grant"). Proposed fix: each signed policy names the
-  policy it was built on; a Device whose change lost re-applies it on the
-  winner. Waiting for the owner's go-ahead.
 - Packaged Mac apps must link `ei` from the OTP runtime they ship (dev builds
   link Homebrew's, built for the host macOS).
 - Stale Web Device records (`running.json` without a process) still need

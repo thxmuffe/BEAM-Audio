@@ -10,8 +10,8 @@
 
 start_link() -> gen_server:start_link(ba_session_scope:registration(?MODULE),?MODULE,[],[]).
 audio_changed() -> gen_server:cast(ba_session_scope:ref(?MODULE),audio_changed),ok.
-%% Bounded, because a peer's read is answered inside ba_session_control; long
-%% enough that ordinary load does not turn a read into "unavailable".
+%% Bounded, so a read cannot wait on a stuck handler; long enough that
+%% ordinary load does not turn a read into "unavailable".
 -define(READ_MS,1000).
 capabilities() -> gen_server:call(ba_session_scope:ref(?MODULE),capabilities,?READ_MS).
 capabilities(false) -> capabilities();

@@ -116,8 +116,10 @@ policy(P) ->
 statement(Packet,Signer) ->
     St = verify(Packet,Signer),
     %% The Response time is a Session setting like the name (absent: the default).
+    %% parent: the statement it was built on (absent before 2026-11-28).
     exact(St,[<<"name">>,<<"policy">>,<<"delegations">>]++
-        [K || K <- [<<"response_ms">>,<<"response_auto">>],maps:is_key(K,St)]),
+        [K || K <- [<<"response_ms">>,<<"response_auto">>,<<"parent">>],maps:is_key(K,St)]),
+    true = case maps:get(<<"parent">>,St,null) of null -> true;Parent -> ba_hex:valid(Parent,64) end,
     case maps:find(<<"response_ms">>,St) of {ok,Ms} -> ok = ba_response_time:valid(Ms);error -> ok end,
     true = is_boolean(maps:get(<<"response_auto">>,St,true)),
     Name = maps:get(<<"name">>,St),true = is_binary(Name) andalso byte_size(Name)>0 andalso byte_size(Name)=<128,

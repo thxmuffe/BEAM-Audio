@@ -200,6 +200,31 @@ addressed_requests_carry_their_subject_test() ->
     Old=ba_session_gossip:sign(C,Id,Key,{Target,Topic,Ended},now_ms()-61000),
     ?assertEqual(error,ba_session_gossip:check(Old,Ctx,now_ms())).
 
+%% A request is for the Device as it runs now. One signed before this Session
+%% runtime started (the End that removed it, before it rejoined) is kept and
+%% passed on, but not executed again.
+requests_from_before_this_runtime_are_not_executed_again_test() ->
+    with_state(fun(S0,{Session,InvKey,Ctx}) ->
+        #{id := Id}=S0,Started=now_ms(),S=S0#{started => Started},
+        {Other,OKey,OC}=signer(Session,InvKey,Ctx),
+        Test=self(),
+        Membership=spawn(fun Loop() -> receive
+            {'$gen_call',From,current} ->
+                gen_server:reply(From,{ok,#{policy => #{members => #{Other => [end_session]},defaults => []}}}),Loop();
+            {'$gen_cast',{session_request,Peer,Payload}} -> Test ! {executed,Peer,Payload},Loop()
+        end end),
+        true=register(ba_session_membership,Membership),
+        try
+            Ended=#{<<"kind">> => <<"ended">>},
+            Request=fun(N,Rev) -> ba_session_gossip:sign(OC,Other,OKey,{Id,<<"request:",(binary:copy(N,32))/binary>>,Ended},Rev) end,
+            S1=cast({exchange,<<"B">>,#{<<"kind">> => <<"records">>,<<"records">> => #{k(1) => Request(<<"1">>,Started-2000)}}},S),
+            ?assertEqual(1,map_size(maps:get(records,S1))),
+            receive {executed,_,_}=Stale -> ?assertEqual(not_executed,Stale) after 100 -> ok end,
+            _=cast({exchange,<<"B">>,#{<<"kind">> => <<"records">>,<<"records">> => #{k(2) => Request(<<"2">>,Started+10)}}},S1),
+            receive {executed,Other,Ended} -> ok after 1000 -> error(new_request_not_executed) end
+        after unregister(ba_session_membership),exit(Membership,kill) end
+    end).
+
 %% A Session's orderly end (Leave, quit): promises still queued when the
 %% supervisor stops this process are signed and sent first, such as the
 %% audio receiver's off air for each source.

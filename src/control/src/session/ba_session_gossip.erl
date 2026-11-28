@@ -89,6 +89,7 @@ init([]) ->
     %% Started after membership: an authorized Session gives its view now.
     case ba_session_membership:current() of {ok,View} -> view(View);_ -> ok end,
     {ok,#{id => binary:encode_hex(Pub),private => Private,context => undefined,peers => [],records => #{},pending => #{},heard => #{},
+          started => utc(),
           trickle => undefined,timer => undefined,rejected => 0}}.
 
 %% Requests that must leave before this Device's Session stops (End): signed
@@ -241,12 +242,18 @@ exchange(_,#{<<"kind">> := <<"records">>,<<"records">> := Packets},#{id := Id,co
                         %% said: kept, not acted on again, and replaced by its next
                         %% promise. Records addressed to another Device are kept and
                         %% passed on, not acted on.
-                        [deliver(Record) || A=/=Id,kind(Topic)=/=device orelse Subj=:=Id],
+                        [deliver(Record) || A=/=Id,kind(Topic)=/=device orelse Subj=:=Id,for_now(Topic,Rev,Acc)],
                         changed(store(Key,Record#{packet => Packet},Acc))
                 end;
             error -> Acc#{rejected := maps:get(rejected,Acc)+1}
         end
     end,S,maps:values(Packets)).
+
+%% A request is for the Device as it runs now: one signed before this Session
+%% runtime started was handled then, or was meant for a membership that has
+%% ended (a removed Device that rejoined). It is still kept and passed on.
+for_now(<<"request:",_/binary>>,Rev,S) -> Rev>=maps:get(started,S,0);
+for_now(_,_,_) -> true.
 
 %% In key order, each part naming the range of keys it covers, so a receiver
 %% compares only that range.
