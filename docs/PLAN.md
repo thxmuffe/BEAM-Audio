@@ -234,6 +234,11 @@ history and the 2026-11-21 on-device checklists, is in git history.
    Reception's random sample bounds introductions, and how DSP could be
    distributed across the Session's computing capacity. Measure fan-out
    before claiming support; do not raise limits instead.
+   *Owner, 2026-11-29:* Reception must be rethought for a join burst (millions
+   joining at once): one Reception is a bottleneck however little it does.
+   Directions to research: Receptions sharded by mailbox, or joining through
+   Devices already in the Session (rendezvous, as BitTorrent's DHT replaced
+   trackers).
 
 ## Decisions in force
 

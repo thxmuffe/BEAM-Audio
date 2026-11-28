@@ -43,7 +43,15 @@
   not packaged. Found by launching the app on an iPhone with its console.
 - Checked: EUnit 202/0; the full catalog 25 passed, 4 unavailable, then the
   one failure (session-control on the public Reception) fixed and passing
-  twice. Not yet checked by hand.
+  twice.
+- Checked by hand (2026-11-29): Mac app, Mac web app and iPhone (mobile data)
+  in one Session created after the change. The Mac app's system audio and the
+  web app's microphone were heard on the iPhone, about 140 ms behind, with
+  no errors shown. Media went through NAT (ICE), not relayed. The monitor
+  showed 67540 missing packets against 29765 received on the iPhone, most
+  likely while it switched from Wi-Fi to mobile data. The iPhone app crashed
+  during that switch; restarted on mobile data it worked at once. Not
+  investigated yet: next step.
 
 ## Kick everyone replaces End Session — 2026-11-28
 
