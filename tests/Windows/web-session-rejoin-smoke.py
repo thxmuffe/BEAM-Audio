@@ -1,5 +1,5 @@
 """Real Windows DeviceWeb and Chromium: saved Session is current at startup.
-No public Reception, audio, user identity or user settings are used.
+No public Reception, audio or user identity is used.
 """
 import importlib.util
 import os
@@ -28,16 +28,6 @@ with tempfile.TemporaryDirectory(prefix="ba-web-rejoin-") as temporary:
         time.sleep(.5)  # Allow the normal settings writer to persist the invitation.
     finally:
         device.close()
-    # Reproduce the owner's upgrade: the tab still has the pre-rename field.
-    settings = directory / "settings.config"
-    text = settings.read_text(encoding="utf-8")
-    marker = "{open_sessions,"
-    start = text.index(marker)
-    end = text.index("}.", start) + 2
-    entry = text[start:end]
-    assert "session =>" in entry
-    text = text[:start] + entry.replace("session =>", "buffee =>") + text[end:]
-    settings.write_text(text, encoding="utf-8")
     device = web.Device(directory, seed, core_ebin=web.CORE / "builds/intermediates/control/default/lib/ba_core/ebin",
                         assets=web.PRODUCT / "builds/WebApp")
     try:
@@ -47,7 +37,7 @@ with tempfile.TemporaryDirectory(prefix="ba-web-rejoin-") as temporary:
         assert restored["session"]["session"] == session
         subprocess.run(["node", str(web.PRODUCT / "src/Apps/WebApp/tests/device-view-browser.mjs")],
             check=True, env=dict(os.environ, BA_TEST_DEVICE_URL=device.url, BA_TEST_EXPECT_SESSION=session), timeout=45)
-        print("PASS: previous tab schema upgraded without losing Device identity or invitation", flush=True)
+        print("PASS: restart restores the saved Session as current, keeping Device identity and invitation", flush=True)
     finally:
         device.close()
 
@@ -64,12 +54,12 @@ with tempfile.TemporaryDirectory(prefix="ba-web-rejoin-") as temporary:
     finally:
         device.close()
 
-    # Joining the compact invitation also works from an idle pre-rename tab.
+    # Joining the compact invitation also works from an idle tab.
     joining = directory / "joining"
     joining.mkdir()
     (joining / "settings.config").write_text(
         '{runtime,#{clock_reference => system}}.\n'
-        '{open_sessions,[#{id => <<"default">>,name => <<"Session">>,buffee => null}]}.\n',
+        '{open_sessions,[#{id => <<"default">>,name => <<"Session">>,session => null}]}.\n',
         encoding="utf-8")
     device = web.Device(joining, secrets.token_hex(32),
                         core_ebin=web.CORE / "builds/intermediates/control/default/lib/ba_core/ebin",
@@ -78,6 +68,6 @@ with tempfile.TemporaryDirectory(prefix="ba-web-rejoin-") as temporary:
         joined = device.req("join_session", invitation=invitation)
         assert joined["session"]["session"] == session
         assert device.req("snapshot")["contacts"]["sessions"][session]["link"] == invitation
-        print("PASS: compact invitation joins through real HTTP with an idle pre-rename tab", flush=True)
+        print("PASS: compact invitation joins through real HTTP from an idle tab", flush=True)
     finally:
         device.close()

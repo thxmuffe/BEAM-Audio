@@ -5,7 +5,7 @@
 -export([start_link/0,capabilities/0,capabilities/1,status/0,audio_changed/0]).
 -export([init/1,handle_continue/2,handle_call/3,handle_cast/2,handle_info/2]).
 -ifdef(TEST).
--export([no_worker_speaker/1]).
+-export([no_worker_speaker/0]).
 -endif.
 
 start_link() -> gen_server:start_link(ba_session_scope:registration(?MODULE),?MODULE,[],[]).
@@ -94,24 +94,18 @@ capability_snapshot(#{instance := Instance,revision := Revision}=S0) ->
     end.
 
 %% Without the audio automation Worker nothing subscribes or plays here (e.g.
-%% Windows until its PCM binding is connected, or an Inspector). Say so instead
-%% of looking idle-but-ready; manually driven mixers still report their streams.
-no_worker_speaker(Mixer) ->
-    case {maps:get(streams,Mixer,0)>0,ba_settings:app(audio_automation,false)} of
-        {true,_} -> #{state => running};
-        {false,true} -> #{state => ready};
-        {false,false} ->
-            case maps:get(speaker,ba_app_session:consent(),false) of
-                true -> #{state => unsupported,error => <<"Playback is not available on this Device yet.">>};
-                false -> #{state => unsupported}
-            end
+%% an Inspector). Say so instead of looking idle-but-ready.
+no_worker_speaker() ->
+    case maps:get(speaker,ba_app_session:consent(),false) of
+        true -> #{state => unsupported,error => <<"Playback is not available on this Device yet.">>};
+        false -> #{state => unsupported}
     end.
 %% What the app window shows: the Worker's rows, or the explicit no-Worker speaker.
 app_audio(S) ->
     Audio=maps:get(audio,S,#{}),
     Rows=case maps:is_key(speaker,Audio) orelse ba_settings:app(audio_automation,false) of
         true -> Audio;
-        false -> Audio#{speaker => no_worker_speaker(maps:get(mixer,maps:get(audio_view,S,#{}),#{}))}
+        false -> Audio#{speaker => no_worker_speaker()}
     end,
     Levels=maps:get(levels,maps:get(audio_view,S,#{}),#{}),
     Now=erlang:monotonic_time(millisecond),

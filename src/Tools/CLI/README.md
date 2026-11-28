@@ -151,7 +151,8 @@ selected for real CLI use.
 `wait device --until endpoint|admitted|ready|audio-flowing` supports comma-separated
 names. `ready` does not require a future Source for a speaker-only Device.
 `audio-flowing` requires fresh progress on every enabled capability across four
-poll intervals, including active scheduled output on a speaker. Digital silence
+poll intervals; on a speaker, packets reaching the native engine for a playing
+subscription. Digital silence
 can satisfy streaming; counters never establish audible sound or physical
 speaker alignment. Readiness and progress predicates live in `ba_device_api`,
 shared with app bridges. Polling limits query load; it does not replace readiness
@@ -285,16 +286,14 @@ Session values are retained. This display does not require `--metrics`.
 leaves the gathering; `stop device --all` includes managed observers.
 
 Updated diagnostic replies also include `audio_diagnostics`: a bounded flat map
-of cached receiver, aggregate transport, Mixer and local clock observations.
-The console shows channel error reasons, clock state/correction, Mixer rendered/
-dropped/queued/clipped counts and nonzero failure totals. Cumulative totals
+of cached receiver, aggregate transport and local clock observations. Mixing and
+output belong to the native engine; its counters arrive as `transport.*` totals.
+The console shows channel error reasons, clock state/correction, the engine's
+receive, send and path lines and nonzero failure totals. Cumulative totals
 appear as muted Failure history with the last event's age when available.
 Current channel errors still show as alerts. Missing diagnostics appear as
-unavailable. On a Device rendering speaker output, `mix gain` shows the
-normalization applied to the combined signal. Two contributing inputs show
-−6.0 dB (×0.5). One input shows 0.0 dB (×1). JSON reports the gain in
-hundredths of a decibel as `audio_diagnostics["mixer.gain_cdb"]`.
-Transport rejection counts
+unavailable. Audio analysis is off by default, and only the diagnostics
+switches are reported then. Transport rejection counts
 are not a measurement of RTP network loss, and these reports do not measure
 physical speaker underruns or speaker alignment.
 
@@ -354,21 +353,11 @@ Ask procedure applies to the Device's own microphone (Recording) and speaker
 do not turn on.
 
 `monitor --metrics` now exposes `audio_meters.receive_max` and
-`audio_meters.output_submitted` separately. The latter is Erlang's mixed PCM
-successfully handed to the binding, before physical output. Missing/stale levels
+`audio_meters.output_submitted` separately. The latter is the native engine's
+mixed output as handed to the platform, before physical output. Missing/stale levels
 are unavailable/waiting, not proof of silence. The channel's speaker meter prefers
 submitted output; `audio_meters` retains both stages. Check ages and the Handler
 cache age (`audio_diagnostics["diagnostics.age_ms"]`).
-
-Updated iOS bindings also report engine/player running state, coarse output route,
-volume in thousandths, rate/channels/latency, scheduled/completed frames, queued
-and rejected buffers, completion age and native target-lead bounds. The Mixer
-reports submitted frames and last handoff lead; the binding reports clock-mapping
-round-trip time. These are allowlisted summaries, not PCM or arbitrary runtime
-state. Software `.dataPlayedBack` callbacks do not prove acoustic output.
-Older/other bindings explicitly report unsupported; no native counters are
-invented. Rebuild **both native and Erlang parts** of iOS together for the new
-versioned local output handshake. The observer/runtime also needs current code.
 
 Media connection setup is reported per step. Each current transport counts
 toward `transport.stage.STAGE`, one of `offer_pending`, `no_offer`, `no_answer`,
@@ -457,8 +446,8 @@ removing those runtime records/socket; keep `identity.seed`. This first version
 has no automatic stale-record recovery or remote force-kill fallback.
 
 Expected native write/closure failures fence and flush affected playback, report
-an error and retry through the receiver without restarting Sources, transports
-or the Mixer. Unrelated publishing survives. Unexpected Mixer/receiver crashes
+an error and retry through the receiver without restarting Sources or
+transports. Unrelated publishing survives. Unexpected receiver crashes
 can still cascade under the existing audio supervision tree; a general supervision
 redesign is not claimed. Policy/route changes can still reset control sessions;
 ordinary lease renewal is a separate path. Maximum-Offset continuity and measured

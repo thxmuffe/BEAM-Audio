@@ -33,23 +33,14 @@ project(Audio,Clock) ->
     Subs=maps:values(maps:get(subscriptions,Audio,#{})),
     Transports=[T || R <- Subs++maps:get(provider_status,Audio,[]),
         T <- [maps:get(transport,R,#{})],map_size(T)>0],
-    Mixer=maps:get(mixer,Audio,#{}),
     Base=#{<<"sampled_at_ms">> => erlang:system_time(millisecond),
         <<"receiver.subscriptions">> => length(Subs),<<"transport.media">> => length(Transports),
         <<"transport.open">> => length([ok || #{open := true} <- Transports]),
         <<"receiver.active_subscriptions">> => length([ok || #{state := active} <- Subs]),
         <<"receiver.mix_ready_subscriptions">> => length([ok || #{mix_ready := true} <- Subs])},
     R=fields(<<"receiver">>,[rejected,publications,suspended],Audio,Base),
-    M0=fields(<<"mixer">>,[dropped,rendered,queued_blocks,queued_bytes,clipped_frames,streams,output_stop_pending,submitted_frames,handoff_lead_ns,
-        max_wakeup_gap_ms,long_wakeup_gaps],Mixer,R),
-    M=case maps:get(speaker,maps:get(levels,Audio,#{}),#{}) of
-        #{mix_gain_cdb := Gain,meter_age_ms := Age} when Age=<1000 ->
-            M0#{<<"mixer.gain_cdb">> => Gain};
-        _ -> M0
-    end,
-    N=fields(<<"output">>,[supported,engine_running,player_running,scheduled_frames,completed_frames,queued_buffers,rejected_buffers,completion_age_ms,lead_min_ns,lead_max_ns,sample_rate,channels,latency_ns,volume_milli,route,backend,stats_age_ms,mapping_round_trip_ns,
-        silence_frames,clock_reanchors],maps:get(output,Mixer,#{}),M),
-    C=fields(<<"clock">>,[state,source,last_error,age_ns,round_trip_ns,remaining_correction_ns,steps,corrections],Clock,N),
+    %% Mixing and output are the native engine's; its counters arrive per transport.
+    C=fields(<<"clock">>,[state,source,last_error,age_ns,round_trip_ns,remaining_correction_ns,steps,corrections],Clock,R),
     O=fields(<<"clock">>,[offset_ms,ready,measured_ms],maps:get(offset_policy,Clock,#{}),C),
     T=lists:foldl(fun(View,Acc) ->
         lists:foldl(fun(K,A) ->
@@ -63,11 +54,10 @@ project(Audio,Clock) ->
     T1=lists:foldl(fun(Tr,A) -> engine_fields(Tr,fun(K) -> lists:member(K,capture_keys()) end,A) end,T0,one_per_capture(Transports)),
     T2=lists:foldl(fun setup_fields/2,T1,Transports),
     D1=failures(<<"receiver">>,maps:get(diagnostics,Audio,#{}),T2),
-    D2=failures(<<"mixer">>,maps:get(diagnostics,Mixer,#{}),D1),
     Counts=lists:foldl(fun(View,Acc) -> maps:fold(fun(K,V,A) -> A#{K => maps:get(K,A,0)+V} end,
         Acc,maps:get(counts,maps:get(diagnostics,View,#{}),#{})) end,#{},Transports),
-    Result=failures(<<"transport">>,#{counts => Counts},D2),
-    Filtered=maps:filter(fun field_scalar/2,Result),
+    Result=failures(<<"transport">>,#{counts => Counts},D1),
+    Filtered=maps:filter(fun(_,V) -> scalar(V) end,Result),
     %% Reserve three fields for switches and cache age; preserve summaries before capped reasons.
     {Failures,Summary}=lists:partition(fun({K,_}) -> binary:match(K,<<".failure.">>)=/=nomatch end,maps:to_list(Filtered)),
     maps:from_list(Summary++lists:sublist(lists:sort(Failures),max(0,125-length(Summary)))).
@@ -126,9 +116,8 @@ trace(Audio) ->
     case enabled(analysis) of
         false -> #{};
         true ->
-            Mixer=maps:get(mixer,Audio,#{}),
             Transports=[maps:get(transport,R,#{}) || R <- maps:values(maps:get(subscriptions,Audio,#{}))++maps:get(provider_status,Audio,[])],
-            Views=[{receiver,Audio},{mixer,Mixer}]++[{transport,T} || T <- Transports],
+            Views=[{receiver,Audio}]++[{transport,T} || T <- Transports],
             Now=erlang:monotonic_time(millisecond),
             Events=[#{<<"stage">> => atom_to_binary(Stage),<<"reason">> => atom_to_binary(Reason),<<"age_ms">> => max(0,Now-At)} ||
                 {Stage,View} <- Views,#{at_ms := At,reason := Reason} <- maps:get(trace,maps:get(diagnostics,View,#{}),[]),scalar(atom_to_binary(Reason))],
@@ -140,7 +129,7 @@ validate_trace(Events) ->
     true=lists:sort(maps:keys(Events))=:=lists:sort([integer_to_binary(N) || N <- lists:seq(1,map_size(Events))]),
     lists:foreach(fun(E) ->
         true=is_map(E) andalso lists:sort(maps:keys(E))=:=[<<"age_ms">>,<<"reason">>,<<"stage">>],
-        true=lists:member(maps:get(<<"stage">>,E),[<<"receiver">>,<<"mixer">>,<<"transport">>]),
+        true=lists:member(maps:get(<<"stage">>,E),[<<"receiver">>,<<"transport">>]),
         true=scalar(maps:get(<<"reason">>,E)),true=is_binary(maps:get(<<"reason">>,E)),
         Age=maps:get(<<"age_ms">>,E),true=is_integer(Age) andalso Age>=0 andalso scalar(Age)
     end,maps:values(Events)),ok.
@@ -163,12 +152,10 @@ scalar(V) when is_boolean(V) -> true;
 scalar(V) when is_binary(V),byte_size(V)>0,byte_size(V)=<64 ->
     re:run(V,<<"^[a-z][a-z0-9_]*$">>,[{capture,none}])=:=match;
 scalar(_) -> false.
-field_scalar(<<"mixer.gain_cdb">>,V) -> is_integer(V) andalso V>= -9600 andalso V=<0;
-field_scalar(_,V) -> scalar(V).
 validate(D) ->
     true=is_map(D) andalso map_size(D)=<128,
     maps:foreach(fun(K,V) ->
         true=is_binary(K) andalso byte_size(K)=<96,
-        true=re:run(K,<<"^(sampled_at_ms|(?:receiver|mixer|transport|clock|diagnostics|output)\\.[a-z][a-z0-9_]*(?:\\.[a-z][a-z0-9_]*)?)$">>,[{capture,none}])=:=match,
-        true=field_scalar(K,V)
+        true=re:run(K,<<"^(sampled_at_ms|(?:receiver|transport|clock|diagnostics)\\.[a-z][a-z0-9_]*(?:\\.[a-z][a-z0-9_]*)?)$">>,[{capture,none}])=:=match,
+        true=scalar(V)
     end,D),ok.

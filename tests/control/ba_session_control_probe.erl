@@ -141,8 +141,6 @@ command(#{<<"op">> := <<"snapshot">>},_,_) ->
         children => lists:sort([atom_to_binary(N) || {N,_,_,_} <- supervisor:which_children(ba_sup)])};
 command(#{<<"op">> := <<"connect">>,<<"peer">> := Peer},_,_) ->
     result(ba_session_control:connect(Peer));
-command(#{<<"op">> := <<"read">>,<<"peer">> := Peer},_,_) ->
-    result(ba_session_control:read_status(Peer));
 command(#{<<"op">> := <<"capabilities">>,<<"peer">> := Peer},_,_) ->
     result(ba_session_control:read_capabilities(Peer));
 command(#{<<"op">> := <<"attack">>,<<"peer">> := Peer},Id,_) ->
@@ -154,12 +152,12 @@ command(#{<<"op">> := <<"attack">>,<<"peer">> := Peer},Id,_) ->
     Body = #{<<"v">> => 4,<<"from">> => Id,<<"to">> => Peer,<<"session">> => Session,
         <<"join">> => Join,<<"revision">> => Revision,
         <<"link">> => Link,<<"seq">> => Seq+1,<<"sent">> => os:system_time(millisecond),
-        <<"request">> => binary:copy(<<"0">>,32),<<"op">> => <<"status.read">>,<<"payload">> => #{}},
+        <<"request">> => binary:copy(<<"0">>,32),<<"op">> => <<"capabilities.read">>,<<"payload">> => #{}},
     Private = maps:get(private,P),
     Forbidden = ba_session_control_protocol:seal(Body#{<<"op">> => <<"unsupported.op">>},Private),
     {_FakePub,FakePriv} = crypto:generate_key(eddsa,ed25519),
-    Forged = ba_session_control_protocol:seal(Body#{<<"op">> => <<"status.read">>},FakePriv),
-    Replay = ba_session_control_protocol:seal(Body#{<<"seq">> := 0,<<"op">> => <<"status.read">>},Private),
+    Forged = ba_session_control_protocol:seal(Body#{<<"op">> => <<"capabilities.read">>},FakePriv),
+    Replay = ba_session_control_protocol:seal(Body#{<<"seq">> := 0,<<"op">> => <<"capabilities.read">>},Private),
     %% Reception frames are text: binary packets travel base64, like real ones.
     [ok = ba_session_desks:send(Peer,<<"session_control">>,base64:encode(Wire)) || Wire <- [Forbidden,Forged,Replay]],
     #{ok => true};

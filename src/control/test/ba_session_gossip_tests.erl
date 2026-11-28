@@ -16,12 +16,27 @@ with_state(F) ->
     {Session,InvKey,Ctx}=context(),
     {Id,Key,C}=signer(Session,InvKey,Ctx),
     Table=ets:new(ba_session_gossip,[named_table,public,set]),
-    true=register(ba_session_control,self()),
-    try F(#{id => Id,private => Key,context => C,peers => [<<"B">>,<<"C">>],records => #{},pending => #{},
+    %% Reception stands in for every send (no direct path is running).
+    Test=self(),
+    Desks=spawn_link(fun Loop() -> receive {'$gen_call',From,{send,To,_,Packet}} -> Test ! {sent,To,Packet},gen_server:reply(From,ok),Loop() end end),
+    true=register(ba_session_desks,Desks),
+    flush(),
+    put(envelope,crypto:strong_rand_bytes(32)),put(session,Session),
+    try F(#{id => Id,private => Key,context => C,peers => [<<"B">>,<<"C">>],records => #{},pending => #{},heard => #{},
+            envelope => get(envelope),
             trickle => ba_trickle:new(250,3000,2,erlang:monotonic_time(millisecond)),timer => undefined,rejected => 0},
           {Session,InvKey,Ctx})
-    after unregister(ba_session_control),ets:delete(Table) end.
-sent() -> receive {'$gen_cast',{session_request,Peers,Payload}} -> {Peers,Payload} after 0 -> none end.
+    after unlink(Desks),exit(Desks,kill),ets:delete(Table) end.
+%% What was sent, opened as the receiving Device opens it.
+sent() -> receive {sent,To,Packet} -> {[To],open(base64:decode(Packet))} after 0 -> none end.
+seal(Payload) -> ba_cose:encrypt0(get(envelope),<<"beamaudio-gossip/v1:",(get(session))/binary>>,ba_cose:encode(Payload)).
+open(Sealed) -> ba_cose:decode(ba_cose:decrypt0(get(envelope),<<"beamaudio-gossip/v1:",(get(session))/binary>>,Sealed)).
+%% A new own record is pushed once to each neighbour.
+pushed() -> case sent() of {[_],#{<<"kind">> := <<"records">>}}=M -> [M|pushed()];none -> [];Other -> error({unexpected,Other}) end.
+flush() -> receive _ -> flush() after 0 -> ok end.
+%% A gossip message from a neighbour arrives sealed, as through Reception.
+cast({exchange,Peer,Payload},S) ->
+    {noreply,Next}=ba_session_gossip:handle_info({desk_delivery,test,Peer,base64:encode(seal(Payload))},S),Next;
 cast(M,S) -> {noreply,Next}=ba_session_gossip:handle_cast(M,S),Next.
 
 %% ---- Records ----------------------------------------------------------------------
@@ -56,13 +71,14 @@ foreign_or_removed_authors_are_refused_test() ->
     ?assertEqual(error,ba_session_gossip:check(Forged,Ctx,now_ms())).
 
 %% ---- Promising ----------------------------------------------------------------------
-a_promise_is_signed_once_per_change_and_sends_nothing_itself_test() ->
+a_promise_is_signed_once_per_change_and_pushed_once_to_each_neighbour_test() ->
     with_state(fun(S,_) ->
         S1=cast({make,self,<<"device">>,facts(<<"Phone">>)},S),
         [#{revision := R1}]=maps:values(maps:get(records,S1)),
-        ?assertEqual(none,sent()),  % spreading is the digest's job
+        ?assertEqual([[<<"B">>],[<<"C">>]],lists:sort([P || {P,_} <- pushed()])),
         %% The same promise again changes nothing.
         ?assertEqual(S1,cast({make,self,<<"device">>,facts(<<"Phone">>)},S1)),
+        ?assertEqual(none,sent()),
         S2=cast({make,self,<<"device">>,facts(<<"Studio">>)},S1),
         [#{revision := R2,value := #{<<"name">> := <<"Studio">>}}]=maps:values(maps:get(records,S2)),
         ?assert(R2>R1),
@@ -79,18 +95,18 @@ a_matching_digest_counts_toward_skipping_the_next_send_test() ->
 
 a_different_digest_gets_a_summary_and_restarts_the_timer_test() ->
     with_state(fun(S,_) ->
-        S1=cast({make,self,<<"device">>,facts(<<"Phone">>)},S),
+        S1=cast({make,self,<<"device">>,facts(<<"Phone">>)},S),_=pushed(),
         _=cast({exchange,<<"B">>,#{<<"kind">> => <<"digest">>,<<"digest">> => ba_session_gossip:digest(#{})}},S1),
         {[<<"B">>],#{<<"kind">> := <<"summary">>,<<"entries">> := Entries}}=sent(),
         ?assertEqual(1,map_size(Entries)),
         ?assertEqual(none,sent())
     end).
 
-a_summary_gets_what_the_peer_lacks_and_asks_for_what_it_has_test() ->
+a_summary_gets_what_the_peer_lacks_and_never_a_summary_back_test() ->
     with_state(fun(S,{Session,InvKey,Ctx}) ->
-        S1=cast({make,self,<<"device">>,facts(<<"Phone">>)},S),
+        S1=cast({make,self,<<"device">>,facts(<<"Phone">>)},S),_=pushed(),
         %% The peer holds nothing: it gets this Device's record, nothing more.
-        _=cast({exchange,<<"B">>,#{<<"kind">> => <<"summary">>,<<"entries">> => #{}}},S1),
+        _=cast({exchange,<<"B">>,summary(#{})},S1),
         {[<<"B">>],#{<<"kind">> := <<"records">>,<<"records">> := One}}=sent(),
         ?assertEqual(1,map_size(One)),
         ?assertEqual(none,sent()),
@@ -98,13 +114,22 @@ a_summary_gets_what_the_peer_lacks_and_asks_for_what_it_has_test() ->
         {Other,OKey,OC}=signer(Session,InvKey,Ctx),
         Key={Other,Other,<<"device">>},
         _=OC,_=OKey,
-        Mine=maps:keys(maps:get(records,S1)),
         Entries=maps:from_list([{ba_session_gossip:key_id(K),1} || K <- [Key]]),
-        _=cast({exchange,<<"B">>,#{<<"kind">> => <<"summary">>,<<"entries">> => Entries}},S1),
+        Late=S1#{trickle := (maps:get(trickle,S1))#{i := 3000}},
+        Asked=cast({exchange,<<"B">>,summary(Entries)},Late),
         {[<<"B">>],#{<<"kind">> := <<"records">>}}=sent(),
-        {[<<"B">>],#{<<"kind">> := <<"summary">>,<<"entries">> := Back}}=sent(),
-        ?assertEqual(length(Mine),map_size(Back))
+        %% Not answered with a summary (no loop): the timer restarts, so this
+        %% Device's next digest comes soon and brings the peer's summary.
+        ?assertEqual(none,sent()),
+        ?assertEqual(250,maps:get(i,maps:get(trickle,Asked))),
+        %% A part of a summary covers its own key range only.
+        Ranged=cast({exchange,<<"B">>,#{<<"kind">> => <<"summary">>,<<"entries">> => #{},
+            <<"from">> => binary:copy(<<"F">>,32),<<"to">> => binary:copy(<<"F">>,32)}},S1),
+        ?assertEqual(none,sent()),_=Ranged
     end).
+
+summary(Entries) -> #{<<"kind">> => <<"summary">>,<<"entries">> => Entries,
+    <<"from">> => binary:copy(<<"0">>,32),<<"to">> => binary:copy(<<"F">>,32)}.
 
 newer_records_are_kept_older_and_own_ones_ignored_and_nothing_is_forwarded_test() ->
     with_state(fun(S,{Session,InvKey,Ctx}) ->
@@ -114,11 +139,11 @@ newer_records_are_kept_older_and_own_ones_ignored_and_nothing_is_forwarded_test(
         New=ba_session_gossip:sign(OC,Other,OKey,{Other,<<"device">>,facts(<<"New">>)},Now),
         S1=cast({exchange,<<"B">>,#{<<"kind">> => <<"records">>,<<"records">> => #{k(1) => New}}},S),
         ?assertMatch(#{Other := #{<<"name">> := <<"New">>}},ba_session_gossip:values(<<"device">>)),
-        ?assertEqual(S1,cast({exchange,<<"C">>,#{<<"kind">> => <<"records">>,<<"records">> => #{k(1) => Old,k(2) => New}}},S1)),
+        ?assertEqual(maps:get(records,S1),maps:get(records,cast({exchange,<<"C">>,#{<<"kind">> => <<"records">>,<<"records">> => #{k(1) => Old,k(2) => New}}},S1))),
         %% This Device's own record, back from a neighbour, is not taken.
         #{id := Id,private := Key,context := C}=S,
         Own=ba_session_gossip:sign(C,Id,Key,{Id,<<"device">>,facts(<<"Me">>)},Now),
-        ?assertEqual(S1,cast({exchange,<<"B">>,#{<<"kind">> => <<"records">>,<<"records">> => #{k(1) => Own}}},S1)),
+        ?assertEqual(maps:get(records,S1),maps:get(records,cast({exchange,<<"B">>,#{<<"kind">> => <<"records">>,<<"records">> => #{k(1) => Own}}},S1))),
         receive {'$gen_cast',{session_request,_,_}}=M -> ?assertEqual(not_forwarded,M) after 0 -> ok end
     end).
 
@@ -129,7 +154,7 @@ expired_observations_leave_the_store_test() ->
         S1=cast({exchange,<<"B">>,#{<<"kind">> => <<"records">>,<<"records">> => #{k(1) => Batch}}},S),
         ?assertEqual(1,map_size(maps:get(records,S1))),
         timer:sleep(150),
-        S2=cast({exchange,<<"B">>,#{<<"kind">> => <<"summary">>,<<"entries">> => #{}}},S1),
+        S2=cast({exchange,<<"B">>,summary(#{})},S1),
         ?assertEqual(#{},maps:get(records,S2)),
         ?assertEqual(#{},ba_session_gossip:values(<<"levels_interest">>))
     end).
@@ -140,6 +165,21 @@ promises_wait_for_the_session_test() ->
         Early=cast({make,self,<<"device">>,facts(<<"Phone">>)},S#{context := undefined}),
         ?assertEqual(#{},maps:get(records,Early)),
         #{context := #{session := Session,invitation := Inv,join := Join}}=S,
-        Ready=cast({view,#{policy => #{session => Session,invitation => Inv,join => Join,removed => [],peers => #{}}}},Early),
+        Ready=cast({view,#{policy => #{session => Session,invitation => Inv,join => Join,removed => [],peers => #{}},envelope => get(envelope)}},Early),
         ?assertMatch([#{value := #{<<"name">> := <<"Phone">>}}],maps:values(maps:get(records,Ready)))
     end).
+
+%% A request travels as a record addressed to one Device: its subject is sent,
+%% it is never the author, and only request kinds are accepted.
+addressed_requests_carry_their_subject_test() ->
+    {Session,InvKey,Ctx}=context(),
+    {Id,Key,C}=signer(Session,InvKey,Ctx),
+    Target=binary:copy(<<"B">>,64),Topic= <<"request:",(binary:copy(<<"C">>,32))/binary>>,
+    Ended=#{<<"kind">> => <<"ended">>},
+    P=ba_session_gossip:sign(C,Id,Key,{Target,Topic,Ended},now_ms()),
+    ?assertMatch({ok,#{author := Id,subject := Target,value := Ended}},ba_session_gossip:check(P,Ctx,now_ms())),
+    ?assertError(_,ba_session_gossip:sign(C,Id,Key,{Id,Topic,Ended},now_ms())),
+    ?assertError(_,ba_session_gossip:sign(C,Id,Key,{Target,Topic,#{<<"kind">> => <<"digest">>,<<"digest">> => binary:copy(<<"D">>,32)}},now_ms())),
+    %% Requests live a minute.
+    Old=ba_session_gossip:sign(C,Id,Key,{Target,Topic,Ended},now_ms()-61000),
+    ?assertEqual(error,ba_session_gossip:check(Old,Ctx,now_ms())).

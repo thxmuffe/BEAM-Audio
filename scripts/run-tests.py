@@ -28,7 +28,8 @@ def prepare_tools():
 def files(root):
     for directory, names, filenames in os.walk(root):
         names[:] = sorted(n for n in names if n not in
-            {'.git', 'builds', '.build', 'deps', 'node_modules', '__pycache__'})
+            # Generated output, and agents' worktree copies under .claude.
+            {'.git', '.claude', 'builds', '.build', '_build', 'deps', 'node_modules', '__pycache__'})
         for name in sorted(filenames):
             yield Path(directory) / name
 

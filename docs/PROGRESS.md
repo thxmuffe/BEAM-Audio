@@ -1,5 +1,135 @@
 # Current implementation and validation
 
+## Tests match the current architecture — 2026-11-28
+
+Stale tests were rewritten or removed so each one checks behaviour that exists:
+
+- `cli-session-smoke.py`: the CLI keeps user settings like an app does, so the
+  test Devices get Inspect consent from their own `settings.config`
+  (`automation` choices) rather than by an API call. Device names are matched
+  in the current label form, and the monitor is matched as an Inspector.
+  Diagnostics checks only the flags the monitor still gets: `clock.state` and
+  `mixer.*` came from the retired Erlang mixer.
+- `session-membership-smoke.py`: a removed Device's Session runtime stops, so
+  the test waits for `session_status` to be idle instead of reading the control
+  snapshot.
+- `ba_audio_catalog_events_tests.erl` (did not compile) is replaced by
+  `ba_audio_publication_tests.erl`: publications are promises, the newest one
+  wins, a late older promise does not bring an offer back, and the Device's own
+  source is promised on start, pause and end. The old subscription-replacement
+  test is gone; stream setup moves to gossip (PLAN 4b) and gets its test then.
+- `web-session-rejoin-smoke.py` no longer tests a "buffee" tab migration that the
+  source no longer has.
+- Admin, Owner and kick wording became grant holder, creator and removal.
+- `tests/README.md` and `tests/control/README.md` now describe the tests that
+  exist. They had described AAC, GStreamer, WebRTC/Opus and Manager jobs.
+- `tests/UI` (Swift) is removed. It tested the retired Swift chat model
+  (`ChatRuntime`, `ChatSnapshot`) and made a core test depend on product
+  sources. OpenSoundKit's own `RuntimeJSONChannelTests` covers the reader.
+- OpenSoundKit `testAirButtonsReachTheSessionPage` reads the buttons' current
+  `data-look` and `data-muted` state instead of retired attributes.
+- DeviceWeb `socket_bridge` writes its fake running record as a running Device
+  does, with the socket path as a JSON string.
+- `scripts/run-tests.py` no longer picks up agent worktree copies under `.claude/`
+  or `_build` output.
+
+Then the code only tests used was removed:
+
+- `status.read`, its replies and `read_status`: a Device's state reaches the
+  others as gossip. New Sessions no longer grant `status_read`. The name still
+  parses, because policies saved before this list it, and it grants nothing.
+- The Erlang Mixer's diagnostics (`mixer.*`, `output.*`, `mix gain`) and their
+  CLI monitor lines. Nothing supplied a `mixer` map any more; the native engine
+  reports its counters as `transport.*`. `audio_observation` stays: it carries
+  clock, receiver, transport, levels and failure trace.
+- OpenSound's `audio-diagnostics.mjs`, which only its own test imported.
+- A bug this hid: `wait --until audio-flowing` could never succeed with the
+  speaker on, because speaker progress read the retired mixer. It now counts
+  packets the native speaker received for playing subscriptions.
+
+EUnit: 194 tests, 0 failures, with no files set aside.
+
+## Lighter gossip messages and records — 2026-11-28
+
+- Gossip messages (digest, summary, records) no longer travel inside the
+  Session-control frame. Each is a CBOR map sealed with COSE_Encrypt0 under
+  the Session's envelope key and its own AAD (`beamaudio-gossip/v1:`): the
+  seal shows a Session member sent it, records prove their authors, and
+  repeating one changes nothing, so the relaying Device's identity, join
+  certificate, link, sequence and signature are gone. Through Reception they
+  travel as `session_gossip` (base64); direct-path datagrams go to gossip
+  first, which hands Session-control packets on. The `digest`, `summary`,
+  `records`, `board` and `policy` control kinds are removed.
+- Records no longer carry the Session ID (bound as COSE external AAD) or a
+  version field (in the signing context `beamaudio-gossip-record/v4:`).
+- Messages are packed by size into one datagram (about 1.1 kB). Sealed
+  sizes: digest 448 → 93 bytes; one record message 790 → 407; three records
+  or 24 summary entries per datagram.
+- Without gossip on control links, meeting a Device is now also its first
+  gossip, and the Device list shows a Device connected while a control link
+  or a direct path is up or its gossip came in the last 10 s (until
+  reachability, PLAN 4b).
+- **Validated:** core EUnit 192 tests, 0 failures; `session-control-smoke.py`
+  over the public Reception; local-Reception smoke tests 9 of 11, the same
+  two pre-existing failures.
+- **Found and fixed the same day:** (1) ex_ice sometimes carries data while
+  never reporting "connected", so paths stayed "checking" and gossip went
+  through Reception; a datagram on a checking path now marks it connected
+  (RFC 8445 allows data on any valid pair). (2) Summaries were answered
+  with summaries, which looped at network speed whenever a record could
+  not be taken (about 120 datagrams a second seen with an Inspector);
+  a summary is now never answered with a summary: Trickle restarts and the
+  next digest brings the other side's summary. (3) A summary in several
+  parts made the receiver send every record missing from one part; each
+  part now names the key range it covers. Afterwards about 0.4 datagrams a
+  second per neighbour in steady state; the snapshot shows `direct` paths.
+
+## Chat, request board and policy as gossip — 2026-11-28
+
+- Chat lines are `chat:<id>` records (one hour), so a Device that joins
+  later gets the last hour from a neighbour; lines from Devices this one
+  excluded are not shown. The `chat.message` control operation and its
+  Session-control path are removed.
+- Request board entries are `board:<id>` records written by the entry's
+  author (a day, as the board keeps them); the encounter-time board send
+  and the forwarding of new entries are gone.
+- Each Device promises the newest signed policy statement it holds
+  (`policy`, never expiring), so any holder can hand it on, also after the
+  signer is gone or everyone restarted; membership merges it exactly as
+  before. The `tell` on encounter and the `behind` re-share in
+  `ba_session_control` are gone. Records may now be up to 20 kB (a
+  statement can be 16 kB); records over one datagram go through Reception.
+- **Validated:** core EUnit 193 tests, 0 failures; `session-control-smoke.py`
+  over the public Reception; local-Reception smoke tests 9 of 11 (the same
+  two pre-existing failures, at the same lines). Left as messages: stream
+  setup and the Inspector's reads.
+
+## Requests between Devices as gossip records — 2026-11-28
+
+- Every request one Device makes of another (playback step and result,
+  privilege release, rename, Response time request, remove, End) is now a
+  gossip record `request:<id>` addressed to that Device: its subject travels
+  in the record, it lives 60 s, and only the addressed Device acts on it,
+  through `ba_device_request:deliver/3` (the author's rights from the
+  installed policy, the same age rules, then the same executor).
+  `ba_session_control:session_request/2` and `send_session_request/2` route
+  request kinds there, so no caller changed. Playback no longer requires a
+  control link to the requester.
+- A Device's new own record is pushed once to its neighbours at once; the
+  digest exchange then finds them in agreement. End is signed and handed to
+  Session control before the ending Device's own Session stops
+  (`ba_session_gossip:request_now/2`).
+- Fixed: a neighbour that restarted sent new ICE credentials, but the old
+  agent stayed "connected", so gossip went into a dead path and never fell
+  back to Reception; new credentials now replace the path.
+- Still messages: chat lines, the request board, policy statements, stream
+  setup, and the gossip exchange and path setup themselves.
+- **Validated:** core EUnit 193 tests, 0 failures; `session-control-smoke.py`
+  over the public Reception; local-Reception smoke tests 9 of 11 (End,
+  kicks, privileges, moderation, crash chat, reconnect, restart, parallel
+  Sessions, CLI memory, names); the two failures, `session-membership-smoke.py`
+  and `cli-session-smoke.py`, predate this work.
+
 ## Compact COSE framing: gossip fits one datagram — 2026-11-28
 
 - Session-control packets are COSE_Sign1 (RFC 9052, Ed25519) over CBOR

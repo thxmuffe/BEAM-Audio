@@ -6,8 +6,8 @@ fixture() ->
     KB = {PB,_} = crypto:generate_key(eddsa,ed25519),
     A = binary:encode_hex(PA), B = binary:encode_hex(PB),
     {A,B,KA,KB,
-     ba_session_control_protocol:new(KA,policy(A,#{B => [status_read]}),0),
-     ba_session_control_protocol:new(KB,policy(B,#{A => [status_read]}),0)}.
+     ba_session_control_protocol:new(KA,policy(A,#{B => [stream_read]}),0),
+     ba_session_control_protocol:new(KB,policy(B,#{A => [stream_read]}),0)}.
 session() -> binary:copy(<<"A">>,32).
 invitation() -> ba_session_passport:invitation_key(binary:copy(<<"5">>,32)).
 %% Each Device signs its own join certificate with the link's invitation key.
@@ -57,11 +57,14 @@ playback_request_is_addressed_authorized_and_single_delivery_test() ->
     ?assertMatch({error,_,Next},p(receive_packet,[A,Packet,7,Next])),
     ?assertMatch({error,_,_},p(session_message,[B,Id,Request#{<<"direction">> := <<"shell">>},8,SA])).
 
-status_roundtrip_and_replay_test() ->
+%% Fixture Devices hold stream_read, not capabilities_read: a capability
+%% request is answered with a signed refusal, which is enough to check the
+%% request/reply round trip.
+request_roundtrip_and_replay_test() ->
     {A,B,_,_,SA,SB} = connected(),
-    {ok,Request,A1} = p(request_status,[B,5,SA]),
+    {ok,Request,A1} = p(request_capabilities,[B,5,SA]),
     {ok,[Response],[],B1} = p(receive_packet,[A,Request,6,SB]),
-    {ok,[],[{reply,<<"status.reply">>,#{<<"protocol">> := 1}}],A2} =
+    {ok,[],[{reply,<<"capabilities.error">>,#{<<"reason">> := <<"forbidden">>}}],A2} =
         p(receive_packet,[B,Response,7,A1]),
     ?assertMatch({error,_,B1},p(receive_packet,[A,Request,8,B1])),
     ?assertMatch({error,_,A2},p(receive_packet,[B,Response,8,A2])).
@@ -73,13 +76,13 @@ capability_permissions_and_reply_test() ->
     ?assertMatch({ok,[],[{reply,<<"capabilities.error">>,#{<<"reason">> := <<"forbidden">>}}],_},
         p(receive_packet,[B,Error,7,A0])),
     Policy = maps:get(policy,SB),
-    Granted = SB#{policy := Policy#{members := #{A => [capabilities_read,status_read]}}},
+    Granted = SB#{policy := Policy#{members := #{A => [capabilities_read]}}},
     {ok,Query,A1} = p(request_capabilities,[B,5,SA]),
     {ok,[],[{capabilities_read,Request}],B1} = p(receive_packet,[A,Query,6,Granted]),
     Caps = #{<<"instance">> => binary:copy(<<"A">>,32),<<"revision">> => 0},
     {ok,Reply,B2} = p(reply_capabilities,[A,Request,Caps,7,B1]),
-    WrongKind = resign(Reply,KB,fun(M) -> M#{<<"op">> := <<"status.reply">>,
-        <<"payload">> := #{<<"protocol">> => 1,<<"link">> => <<"authorized">>}} end),
+    WrongKind = resign(Reply,KB,fun(M) -> M#{<<"op">> := <<"inspect.error">>,
+        <<"payload">> := #{<<"reason">> => <<"forbidden">>}} end),
     ?assertMatch({error,_,A1},p(receive_packet,[B,WrongKind,8,A1])),
     BadCaps = resign(Reply,KB,fun(M) -> M#{<<"payload">> := Caps#{<<"module">> => <<"os">>}} end),
     ?assertMatch({error,_,A1},p(receive_packet,[B,BadCaps,8,A1])),
@@ -96,7 +99,7 @@ inspection_chunks_are_signed_scoped_and_replay_checked_test() ->
     {ok,Denied,A0}=p(request_inspection,[B,Query,5,SA]),
     {ok,[Error],[],_}=p(receive_packet,[A,Denied,6,SB]),
     ?assertMatch({ok,[],[{reply,<<"inspect.error">>,#{<<"reason">> := <<"forbidden">>}}],_},p(receive_packet,[B,Error,7,A0])),
-    Policy=maps:get(policy,SB),Granted=SB#{policy := Policy#{members := #{A => [capabilities_read,status_read]}}},
+    Policy=maps:get(policy,SB),Granted=SB#{policy := Policy#{members := #{A => [capabilities_read]}}},
     {ok,Request,A1}=p(request_inspection,[B,Query,5,SA]),
     {ok,[],[{inspect_read,Id,Query}],B1}=p(receive_packet,[A,Request,6,Granted]),
     Value=#{<<"data">> => base64:encode(<<"diagnostic\n">>),<<"next">> => 11,<<"size">> => 11,<<"version">> => <<"1">>,<<"eof">> => true},
@@ -119,7 +122,7 @@ sender_signature_and_join_certificate_are_bound_test() ->
 
 forgery_recipient_scope_and_policy_test() ->
     {A,B,KA,KB,SA,SB} = connected(),
-    {ok,Request,_} = p(request_status,[B,5,SA]),
+    {ok,Request,_} = p(request_capabilities,[B,5,SA]),
     BadSigner = resign(Request,KB,fun(M) -> M end),
     ?assertMatch({error,_,SB},p(receive_packet,[A,BadSigner,6,SB])),
     ?assertMatch({error,_,SB},p(receive_packet,[B,Request,6,SB])),
@@ -137,30 +140,30 @@ forgery_recipient_scope_and_policy_test() ->
 
 forbidden_operation_test() ->
     {A,B,KA,_,SA,SB} = connected(),
-    {ok,Request,_} = p(request_status,[B,5,SA]),
+    {ok,Request,_} = p(request_capabilities,[B,5,SA]),
     [?assertEqual({error,forbidden_operation,SB},p(receive_packet,
         [A,resign(Request,KA,fun(M) -> M#{<<"op">> := Op} end),6,SB])) ||
         Op <- [<<"worker.start">>,<<"rpc">>,<<"os.cmd">>,<<"broadcast_start">>]].
 
 permission_and_correlation_test() ->
     {A,B,_,KB,SA,SB} = connected(),
-    {ok,Request,A1} = p(request_status,[B,5,SA]),
+    {ok,Request,A1} = p(request_capabilities,[B,5,SA]),
     Policy = maps:get(policy,SB),
     Denied = SB#{policy := Policy#{members := #{A => []}}},
     {ok,[Error],[],_} = p(receive_packet,[A,Request,6,Denied]),
-    ?assertMatch({ok,[],[{reply,<<"status.error">>,_}],_},p(receive_packet,[B,Error,7,A1])),
+    ?assertMatch({ok,[],[{reply,<<"capabilities.error">>,_}],_},p(receive_packet,[B,Error,7,A1])),
     {ok,[Response],[],_} = p(receive_packet,[A,Request,6,SB]),
     ?assertMatch({error,_,SA},p(receive_packet,[B,Response,7,SA])),
     WrongId = resign(Response,KB,fun(M) -> M#{<<"request">> := binary:copy(<<"0">>,32)} end),
     ?assertMatch({error,_,A1},p(receive_packet,[B,WrongId,7,A1])),
-    ?assertMatch({error,_,A1},p(request_status,[B,8,A1])),
+    ?assertMatch({error,_,A1},p(request_capabilities,[B,8,A1])),
     ?assertMatch({error,_,A1},p(receive_packet,[B,Response,5005,A1])).
 
 
 
 malformed_and_size_test() ->
     {A,B,KA,_,SA,SB} = connected(),
-    {ok,Request,_} = p(request_status,[B,5,SA]),
+    {ok,Request,_} = p(request_capabilities,[B,5,SA]),
     [?assertMatch({error,_,SB},p(receive_packet,[A,Wire,6,SB])) ||
         Wire <- [binary:copy(<<"x">>,32769),<<"garbage">>,<<128>>,<<160>>,<<255>>,42,
                  ba_cose:encode([1,2,3,4]),ba_cose:encode(#{<<"body">> => 1})]],
@@ -189,14 +192,15 @@ any_joined_device_may_ask_with_default_rights_test() ->
     {A,B,_,_,SA,SB} = fixture(),
     {C,_} = KC = crypto:generate_key(eddsa,ed25519),Cid = binary:encode_hex(C),
     SC = p(new,[KC,policy(Cid,#{}),0]),
-    {ok,Status,_} = p(request_status,[B,5,SC]),
-    ?assertMatch({ok,[_],[authorized],_},p(receive_packet,[Cid,Status,6,SB#{policy := (maps:get(policy,SB))#{defaults := [status_read]}}])),
-    {ok,Chat,_} = p(chat_message,[A,binary:copy(<<"C">>,32),<<"hi">>,5,SC]),
-    ?assertMatch({ok,[],[authorized,{chat,_,<<"hi">>,_}],_},p(receive_packet,[Cid,Chat,6,SA])),
+    {ok,Status,_} = p(request_capabilities,[B,5,SC]),
+    ?assertMatch({ok,[],[authorized,{capabilities_read,_}],_},
+        p(receive_packet,[Cid,Status,6,SB#{policy := (maps:get(policy,SB))#{defaults := [capabilities_read]}}])),
+    {ok,Chat,_} = p(session_message,[A,binary:copy(<<"C">>,32),digest(),5,SC]),
+    ?assertMatch({ok,[],[authorized,{session,_,_,_}],_},p(receive_packet,[Cid,Chat,6,SA])),
     %% A certificate from another Session's invitation key does not count.
     {Stranger,Key} = ba_session_passport:invitation_key(binary:copy(<<"6">>,32)),
     Outsider = (policy(Cid,#{}))#{invitation := Stranger,join := ba_session_passport:join(session(),Cid,Key)},
-    {ok,Forged,_} = p(request_status,[B,5,p(new,[KC,Outsider,0])]),
+    {ok,Forged,_} = p(request_capabilities,[B,5,p(new,[KC,Outsider,0])]),
     ?assertMatch({error,_,SB},p(receive_packet,[Cid,Forged,6,SB])).
 
 p(F,Args) -> apply(ba_session_control_protocol,F,Args).
@@ -208,8 +212,8 @@ resign(Packet,{_,Private},Fun) -> p(seal,[Fun(body(Packet)),Private]).
 membership_deadline_is_synchronous_test() ->
     {A,B,_,_,SA,SB} = connected(),
     Expired = SA#{membership_deadline => 5},
-    ?assertMatch({error,_,_},p(request_status,[B,5,Expired])),
-    {ok,Packet,_} = p(request_status,[A,5,SB]),
+    ?assertMatch({error,_,_},p(request_capabilities,[B,5,Expired])),
+    {ok,Packet,_} = p(request_capabilities,[A,5,SB]),
     ?assertMatch({error,_,_},p(receive_packet,[B,Packet,5,Expired])),
     {_,Peer,_,_,Fresh,_} = fixture(),
     ?assertMatch({error,_,_},p(connect,[Peer,5,Fresh#{membership_deadline => 5}])).
@@ -235,17 +239,17 @@ stream_control_requires_grants_and_exact_schema_test() ->
     ?assertMatch({error,_,_},p(audio_message,[B,Id,Base#{<<"kind">> => <<"signal.offer">>,<<"sdp">> => <<"unsigned generic SDP">>},5,SA])),
     ?assertMatch({error,_,_},p(audio_message,[B,Id,P#{<<"pcm">> => <<"audio is not control">>},5,SA])).
 
-chat_is_authenticated_bounded_and_replay_protected_test() ->
+session_messages_are_authenticated_bounded_and_replay_protected_test() ->
     {A,B,_,_,SA,SB} = connected(),Id=binary:copy(<<"D">>,32),
-    {ok,Packet,A1}=p(chat_message,[B,Id,<<"hello">>,5,SA]),
-    {ok,[],[{chat,Id,<<"hello">>,#{peer := A}}],B1}=p(receive_packet,[A,Packet,6,SB]),
+    {ok,Packet,A1}=p(session_message,[B,Id,digest(),5,SA]),
+    {ok,[],[{session,Id,_,#{peer := A}}],B1}=p(receive_packet,[A,Packet,6,SB]),
     ?assertMatch({error,_,B1},p(receive_packet,[A,Packet,7,B1])),
-    ?assertMatch({error,_,A1},p(chat_message,[B,Id,binary:copy(<<"x">>,4097),8,A1])),
-    ?assertMatch({error,_,_},p(chat_message,[A,Id,<<"later">>,6,SB#{membership_deadline => 5}])).
+    ?assertMatch({error,_,A1},p(session_message,[B,Id,#{<<"kind">> => <<"playback_result">>,<<"status">> => <<"unknown">>},8,A1])),
+    ?assertMatch({error,_,_},p(session_message,[A,Id,digest(),6,SB#{membership_deadline => 5}])).
 
 audio_capability_shape_is_bounded_and_authenticated_test() ->
     {A,B,_,_,SA,SB} = connected(),Policy=maps:get(policy,SB),
-    Granted=SB#{policy := Policy#{members := #{A => [capabilities_read,status_read]}}},
+    Granted=SB#{policy := Policy#{members := #{A => [capabilities_read]}}},
     {ok,Query,A1}=p(request_capabilities,[B,5,SA]),
     {ok,[],[{capabilities_read,Id}],B1}=p(receive_packet,[A,Query,6,Granted]),
     Entry=#{<<"consent">> => true,<<"available">> => false,<<"state">> => <<"waiting_for_clock">>},
@@ -258,12 +262,12 @@ audio_capability_shape_is_bounded_and_authenticated_test() ->
 
 meter_request_and_reply_are_opt_in_and_bounded_test() ->
     {A,B,_,_,SA,SB} = connected(),Policy=maps:get(policy,SB),
-    Granted=SB#{policy := Policy#{members := #{A => [capabilities_read,status_read]}}},
+    Granted=SB#{policy := Policy#{members := #{A => [capabilities_read]}}},
     {ok,Query,A1}=p(request_capabilities,[B,true,5,SA]),
     {ok,[],[{capabilities_read,Id,true}],B1}=p(receive_packet,[A,Query,6,Granted]),
     E=#{<<"consent">> => true,<<"available">> => true,<<"state">> => <<"running">>,
         <<"peak_db">> => -3.0,<<"rms_db">> => -6.0,<<"meter_age_ms">> => 2,<<"meter_stage">> => <<"capture">>,<<"frames">> => 480},
-    Caps=#{<<"audio_diagnostics">> => #{<<"mixer.failure.missed_packet_target">> => 4,<<"clock.state">> => <<"synchronized">>},<<"device_name">> => <<"Paavo’s iPhone (2)"/utf8>>,<<"instance">> => binary:copy(<<"A">>,32),<<"revision">> => 1,
+    Caps=#{<<"audio_diagnostics">> => #{<<"transport.failure.invalid_timing">> => 4,<<"clock.state">> => <<"synchronized">>},<<"device_name">> => <<"Paavo’s iPhone (2)"/utf8>>,<<"instance">> => binary:copy(<<"A">>,32),<<"revision">> => 1,
         <<"audio">> => #{<<"speaker">> => E,<<"microphone">> => E,<<"broadcast">> => E}},
     {ok,Reply,_}=p(reply_capabilities,[A,Id,Caps,7,B1]),
     ?assertMatch({ok,[],[{reply,<<"capabilities.reply">>,Caps}],_},p(receive_packet,[B,Reply,8,A1])),
@@ -299,34 +303,36 @@ monitor_payload_roundtrip_with_dual_meters_and_trace_test() ->
         {ok,Reply,_}=p(reply_capabilities,[A,Id,Caps,7,B1]),
         ?assertMatch({ok,[],[{reply,<<"capabilities.reply">>,Caps}],_},p(receive_packet,[B,Reply,8,A1]))
     end,[{#{},#{}},{#{<<"receive_max">> => Meter},#{}},
-        {#{<<"receive_max">> => Meter},#{<<"1">> => #{<<"stage">> => <<"mixer">>,<<"reason">> => <<"missed_packet_target">>,<<"age_ms">> => 1}}}]).
+        {#{<<"receive_max">> => Meter},#{<<"1">> => #{<<"stage">> => <<"receiver">>,<<"reason">> => <<"missed_packet_target">>,<<"age_ms">> => 1}}}]).
 
 id(N) -> binary:encode_hex(<<N:128>>).
-chat(Peer,N,Now,S) -> p(chat_message,[Peer,id(N),<<"text">>,Now,S]).
+%% Any ordinary message that needs no right.
+digest() -> #{<<"kind">> => <<"playback_result">>,<<"status">> => <<"done">>}.
+chat(Peer,N,Now,S) -> p(session_message,[Peer,id(N),digest(),Now,S]).
 
 %% The point of the design: a request authenticates itself; nobody connects first.
 requests_need_no_prior_contact_test() ->
     {A,B,_,_,SA,SB} = fixture(),
-    {ok,Request,_} = p(request_status,[B,5,SA]),
+    {ok,Request,_} = p(request_capabilities,[B,5,SA]),
     ?assertMatch({ok,[_],[authorized],_},p(receive_packet,[A,Request,6,SB])).
 
 freshness_and_replay_test() ->
     {A,B,KA,_,SA,SB} = connected(),
     {ok,First,A1} = chat(B,1,5,SA),
-    {ok,[],[{chat,_,_,_}],B1} = p(receive_packet,[A,First,6,SB]),
+    {ok,[],[{session,_,_,_}],B1} = p(receive_packet,[A,First,6,SB]),
     ?assertMatch({error,_,B1},p(receive_packet,[A,First,7,B1])),
     {ok,Second,A2} = chat(B,2,10,A1),
     %% Outside the accepted clock difference, in either direction.
     ?assertMatch({error,_,B1},p(receive_packet,[A,Second,10+300001,B1])),
     Future = resign(Second,KA,fun(M) -> M#{<<"sent">> := maps:get(<<"sent">>,M)+300010} end),
     ?assertMatch({error,_,B1},p(receive_packet,[A,Future,11,B1])),
-    ?assertMatch({ok,[],[{chat,_,_,_}],_},p(receive_packet,[A,Second,11,B1])),
+    ?assertMatch({ok,[],[{session,_,_,_}],_},p(receive_packet,[A,Second,11,B1])),
     %% A restarted receiver does not accept traffic recorded before it started.
     ?assertMatch({error,_,_},p(receive_packet,[A,First,5001,p(reset,[SB,5000])])),
     %% A sender restart replaces the relationship; the old instance never returns.
     Old = maps:get(id,maps:get(A,maps:get(links,B1))),
     {ok,Again,_} = chat(B,3,20,p(reset,[A2,20])),
-    {ok,[],[{link_replaced,Old},authorized,{chat,_,_,_}],B2} = p(receive_packet,[A,Again,21,B1]),
+    {ok,[],[{link_replaced,Old},authorized,{session,_,_,_}],B2} = p(receive_packet,[A,Again,21,B1]),
     {ok,Stale,_} = chat(B,4,22,A2),
     ?assertMatch({error,_,B2},p(receive_packet,[A,Stale,23,B2])).
 
@@ -334,7 +340,7 @@ freshness_and_replay_test() ->
 %% next authenticated request resumes it under the same instance.
 idle_relationship_lapses_and_resumes_test() ->
     {A,B,_,_,SA,SB} = connected(),
-    {ok,Request,A1} = p(request_status,[B,5,SA]),
+    {ok,Request,A1} = p(request_capabilities,[B,5,SA]),
     ?assertMatch({[{B,request_timeout}],_},p(expire,[5005,A1])),
     Link = maps:get(link,p(context,[A,100,SB])),
     {[{A,link_expired}],B1} = p(expire,[60004,SB]),
@@ -358,9 +364,9 @@ traffic_extends_relationship_and_reports_renewal_test() ->
     {A,B,_,_,SA,SB} = connected(),
     Old = p(context,[A,100,SB]),
     {ok,Early,A1} = chat(B,1,10000,SA),
-    {ok,[],[{chat,_,_,_}],B1} = p(receive_packet,[A,Early,10001,SB]),
+    {ok,[],[{session,_,_,_}],B1} = p(receive_packet,[A,Early,10001,SB]),
     {ok,Later,A2} = chat(B,2,25000,A1),
-    {ok,[],[{link_renewed,C},{chat,_,_,_}],B2} = p(receive_packet,[A,Later,25001,B1]),
+    {ok,[],[{link_renewed,C},{session,_,_,_}],B2} = p(receive_packet,[A,Later,25001,B1]),
     ?assertEqual(maps:get(link,Old),maps:get(link,C)),
     ?assertEqual(85001,maps:get(deadline,C)),
     %% Capped by the installed membership.
@@ -408,31 +414,11 @@ playback_directions_test() ->
     [?assertEqual(ok,Step(D)) || D <- [<<"previous">>,<<"next">>,<<"playpause">>]],
     ?assertError(_,Step(<<"stop">>)).
 
-%% The gossip exchange travels through signed Session control intact.
-gossip_exchange_roundtrip_test() ->
-    {A,B,KA,_,SA,SB}=connected(),
-    {_,PrivA}=KA,
-    Record=ba_session_gossip:sign(maps:get(policy,SA),A,PrivA,
-        {A,<<"device">>,#{<<"name">> => <<"Phone">>,<<"playback_control">> => null,<<"audio_error">> => false}},
-        erlang:system_time(millisecond)),
-    Id=ba_session_gossip:key_id({A,A,<<"device">>}),
-    lists:foldl(fun({N,Payload},{SA0,SB0}) ->
-        RequestId=list_to_binary(io_lib:format("~32.16.0B",[N])),
-        {ok,Packet,SA1}=p(session_message,[B,RequestId,Payload,5+N,SA0]),
-        Received=p(receive_packet,[A,Packet,6+N,SB0]),
-        ?assertMatch({N,{ok,[],[{session,RequestId,Payload,_}],_}},{N,Received}),
-        {ok,_,_,SB1}=Received,
-        {SA1,SB1}
-    end,{SA,SB},[{1,#{<<"kind">> => <<"digest">>,<<"digest">> => ba_session_gossip:digest(#{})}},
-                 {2,#{<<"kind">> => <<"summary">>,<<"entries">> => #{Id => erlang:system_time(millisecond)}}},
-                 {3,#{<<"kind">> => <<"summary">>,<<"entries">> => #{}}},
-                 {4,#{<<"kind">> => <<"records">>,<<"records">> => #{Id => Record}}}]).
-
 %% Two routes may reorder packets: each sequence is taken once within the
 %% window, and a repeat or anything older than the window is refused.
 reordered_packets_are_taken_once_within_the_window_test() ->
     {A,B,_,_,SA,SB}=connected(),
-    Chat=fun(N,S) -> p(chat_message,[B,list_to_binary(io_lib:format("~32.16.0B",[N])),<<"hi">>,10+N,S]) end,
+    Chat=fun(N,S) -> p(session_message,[B,list_to_binary(io_lib:format("~32.16.0B",[N])),digest(),10+N,S]) end,
     {ok,First,SA1}=Chat(1,SA),
     {ok,Second,SA2}=Chat(2,SA1),
     {ok,_,_,SB1}=p(receive_packet,[A,Second,20,SB]),

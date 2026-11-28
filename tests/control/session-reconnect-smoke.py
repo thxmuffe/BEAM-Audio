@@ -1,4 +1,4 @@
-"""App-style OTP startup restores a participant, not a dead Owner's gathering."""
+"""App-style OTP startup restores a Device into its saved Session."""
 import importlib.util
 import os
 from pathlib import Path
@@ -71,7 +71,7 @@ try:
         assert restored['session'] == old['session']
         assert restored['membership'] == old['membership']
         assert member.request('start_app')['connection']['state'] == 'joined'
-        # Kick is not Ban: a Device kicked while its app is closed returns
+        # Removal is not a ban: a Device removed while its app is closed returns
         # through its saved invitation on restart.
         assert member.request('disconnect_app')['ok']
         member.close()
@@ -95,7 +95,7 @@ try:
             assert restarted['state'] in ('joined', 'rejoining'), restarted
             assert restarted['name'] == 'Test gathering' and restarted['session'] == old['session']
             owner.close()
-        print('PASS: OTP immediately restores participant from its saved link and policy; same Session; private storage; a kicked Device returns by its link; explicit Leave clears intent; grant holder restart returns to the same Session; no UI or audio')
+        print('PASS: OTP immediately restores participant from its saved link and policy; same Session; private storage; a removed Device returns by its link; explicit Leave clears intent; grant holder restart returns to the same Session; no UI or audio')
 finally:
     for r in runtimes:
         r.close()

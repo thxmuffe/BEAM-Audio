@@ -194,7 +194,9 @@ readiness(S) ->
     Receiving=lists:any(fun(I) -> maps:get(state,I,waiting)=:=active andalso maps:get(playing,I,false) andalso maps:get(mix_ready,I,false) end,maps:values(Subs)),
     Progress=#{microphone => maps:get(blocks,maps:get(microphone,Rows,#{}),0),
         broadcast => maps:get(blocks,maps:get(broadcast,Rows,#{}),0),
-        speaker => maps:get(rendered,maps:get(mixer,maps:get(audio,S,#{}),#{}),0)},
+        %% Packets the native speaker received, over its playing subscriptions.
+        speaker => lists:sum([N || I <- maps:values(Subs),
+            N <- [maps:get(packets,maps:get(stats,maps:get(transport,I,#{}),#{}),0)],is_integer(N)])},
     #{endpoint => true,admitted => Authorized,clock => ClockReady,consent => Consent,
       membership_state => maps:get(state,Session,idle),
       clock_status => maps:with([state,source,last_error,offset_policy,uncertainty_ns],maps:get(clock,S,#{})),

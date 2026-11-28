@@ -145,7 +145,7 @@ permissions(L) ->
     true = is_list(L) andalso length(L) =< 10 andalso lists:usort(L) =:= L,
     [permission(P) || P <- L],ok.
 permission(<<"capabilities_read">>) -> capabilities_read;
-permission(<<"status_read">>) -> status_read;
+permission(<<"status_read">>) -> status_read;  % retired; saved policies still list it
 permission(<<"stream_read">>) -> stream_read;
 permission(<<"stream_subscribe">>) -> stream_subscribe;
 permission(<<"owner">>) -> owner;

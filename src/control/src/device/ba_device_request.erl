@@ -16,7 +16,7 @@
 %% permits future requests. An action approval consumes one pending request.
 %% Every per-kind rule (rights, age, executor) is in this module.
 -module(ba_device_request).
--export([authorize/4,execute/3,approve/2,approve/3]).
+-export([authorize/4,execute/3,deliver/3,approve/2,approve/3]).
 
 %% Rights are the requester's Session permissions from installed policy; Age is
 %% how long ago the requester sent it, in milliseconds.
@@ -30,10 +30,23 @@ authorize(Op,Payload,Permissions,Age) ->
         false -> {error,forbidden}
     end.
 
+%% A request record addressed to this Device (ba_session_gossip): the same
+%% rights and age checks as a request message, with the author's rights from
+%% the installed policy, then its executor.
+deliver(Author,Payload,Revision) ->
+    Rights=case ba_session_membership:current() of
+        {ok,#{policy := #{members := Members,defaults := Defaults}}} -> maps:get(Author,Members,Defaults);
+        _ -> []
+    end,
+    Age=abs(erlang:system_time(millisecond)-Revision),
+    case authorize(<<"session.request">>,Payload,Rights,Age) of
+        ok -> execute(Author,Payload,#{peer => Author,deadline => erlang:monotonic_time(millisecond)+max(0,30000-Age)});
+        {error,_} -> ok
+    end.
+
 %% Every authorized Session request goes to the module that executes its kind.
 execute(Peer,#{<<"kind">> := Kind}=Payload,Context) -> (executor(Kind)):execute(Peer,Payload,Context).
 executor(Kind) when Kind=:= <<"playback_step">>;Kind=:= <<"playback_result">> -> ba_playback_control;
-executor(Kind) when Kind=:= <<"digest">>;Kind=:= <<"summary">>;Kind=:= <<"records">> -> ba_session_gossip;
 executor(<<"path">>) -> ba_direct;
 executor(_) -> ba_session_membership.
 
@@ -42,7 +55,6 @@ max_age(<<"session.request">>,#{<<"kind">> := <<"playback_step">>}) -> 30000;
 max_age(_,_) -> infinity.
 
 %% Any one listed right suffices; [] means every Session member may ask.
-required(<<"status.read">>,_) -> [status_read];
 required(<<"capabilities.read">>,_) -> [capabilities_read];
 required(<<"inspect.read">>,_) -> [capabilities_read];
 required(<<"stream.message">>,#{<<"kind">> := <<"subscribe">>}) -> [stream_subscribe];

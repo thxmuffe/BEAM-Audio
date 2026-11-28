@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""CLI create/join/scoped reads through a temporary loopback Desk. No audio.
+"""CLI create/join/scoped reads through a temporary loopback Reception. No audio.
 Clock reference/cadence are explicit fixtures, not production timing evidence.
 """
 import importlib.util
@@ -38,6 +38,11 @@ with tempfile.TemporaryDirectory(prefix='ba-cli-session-') as directory:
             return result.stdout.strip() if scalar else json.loads(result.stdout)
 
         url = f'ws://127.0.0.1:{port}/relay/v1'
+        # The test Devices' users allow Inspect in their own settings (Always),
+        # read when each Device first starts; audio consent stays off.
+        for name in ('test1', 'test2'):
+            Path(directory, name).mkdir(parents=True, exist_ok=True)
+            Path(directory, name, 'settings.config').write_text('{automation,#{choices => #{inspect => always}}}.\n')
         run('new', 'device', '--devicename', 'test1', '--createsession', '--desk', url, '--timeout', '15s')
         session = run('get', 'session', '--devicename', 'test1', scalar=True)
         invitation = run('get', 'invitation', '--devicename', 'test1', scalar=True)
@@ -48,7 +53,8 @@ with tempfile.TemporaryDirectory(prefix='ba-cli-session-') as directory:
         views = run('inspect', 'session', '--sessionid', session)['views']
         assert len(views) == 2
         assert all(v['session']['session'] == session and len(v['devices']) == 2 for v in views)
-        assert all(v['managed']['node'] == 'nonode@nohost' and not any(v['consent'].values()) for v in views)
+        assert all(v['managed']['node'] == 'nonode@nohost' and v['consent'].get('inspect')
+                   and not any(on for k, on in v['consent'].items() if k != 'inspect') for v in views), views
         member = run('inspect', 'device', '--devicename', 'test2')
         scoped = run('inspect', 'device', '--devicename', 'test1', '--deviceid', member['device'])
         assert scoped['error'] is None and 'instance' in scoped['result']
@@ -75,14 +81,19 @@ with tempfile.TemporaryDirectory(prefix='ba-cli-session-') as directory:
         # Extended, signed diagnostics carry the named CLI Devices end to end.
         for _ in range(5):
             named_frame = json.loads(view.stdout.readline())
-            if {row.get('name') for row in named_frame['devices']} == {'test1', 'test2', 'Session monitor'}:
+            # Labels are "<Device type> | <hardware name> | <instance>"; the CLI
+            # names the hardware after --devicename, and the monitor is an Inspector.
+            names = [row.get('name') or '' for row in named_frame['devices']]
+            if (any(' | test1 | ' in n for n in names) and any(' | test2 | ' in n for n in names)
+                    and any(n.startswith('Inspector ') for n in names)):
                 break
         else:
             raise AssertionError(('Monitor did not receive Device names',[(r.get('name'),r.get('state')) for r in named_frame['devices']]))
         for row in named_frame['devices']:
-            if row.get('name') in ('test1', 'test2'):
+            if ' | test1 | ' in (row.get('name') or '') or ' | test2 | ' in (row.get('name') or ''):
                 diagnostics = row['capabilities']['audio_diagnostics']
-                assert 'clock.state' in diagnostics and 'mixer.dropped' in diagnostics
+                # Native audio keeps its own counters; the monitor sees which diagnostics are on.
+                assert {'diagnostics.meters', 'diagnostics.analysis'} <= diagnostics.keys(), diagnostics
         view.send_signal(signal.SIGINT)
         view.wait(timeout=5)
         assert run('inspect', 'device', '--devicename', observer_name)['session']['state'] == 'authorized'

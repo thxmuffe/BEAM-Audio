@@ -86,6 +86,11 @@ history and the 2026-11-21 on-device checklists, is in git history.
    a known signal, then correct the Playback Offset and gain per Device.
    Software scheduling is already within a fraction of a millisecond; physical
    speaker timing is not measured yet. This is the step that measures it.
+   *Owner, 2026-11-28:* calibration runs on the same DSP computing cluster as
+   later DSP, so this step builds the DSP platform and calibration together;
+   the DSP processing itself comes later. The owner has a solution in mind;
+   first research what already exists. Resume after gossip is the primary
+   channel (4c).
    *Side note (owner, 2026-11-28):* the UTC clock (NTP, about 1 ms between
    Devices) is accurate enough for now. Speakers in one small room need much
    less than 1 ms between them (1 ms is about 34 cm of sound path); the
@@ -114,10 +119,16 @@ history and the 2026-11-21 on-device checklists, is in git history.
      aggregate (newer observations weigh more; two half-lives give the
      trend). Per topic only validation, scope (Session-wide or neighbourhood),
      half-life and a small decision function differ. Response time: 2.5 times
-     the weighted mean from at least two authors. Reachability: a publisher
-     is gone when weighted "cannot reach" outweighs "can reach" from at least
-     three authors; its own newer promise always wins; Devices then close
-     their streams to it themselves.
+     the weighted mean from at least two authors. Reachability (owner,
+     2026-11-28): one observation decides, with time, not a count of
+     observers. A publisher is gone when a "cannot reach" observation is
+     60 s old and nothing newer came since, neither the publisher's own
+     promise nor a "can reach" observation. The publisher's newer on-air
+     promise cancels every "cannot reach"; a present publisher that sees
+     such an observation about itself promises again (a new revision, as
+     SWIM's incarnation). When unsure, streams stay open; only the rule
+     closes them, each Device its own. Retries stop then and start again on
+     the publisher's next promise.
    - *Removed by it (done 2026-11-28):* `ba_cadence`, the Response time's own
      rhythms and two-minute freshness, publication repeats every 10 s and
      their 30 s expiry, the `current` handover and the per-kind note handling.
@@ -149,7 +160,12 @@ history and the 2026-11-21 on-device checklists, is in git history.
       a failed path stays closed until the neighbour list names that Device
       again; datagrams above about 1.2 kB rely on IP fragmentation (step 2).
    2. *Every record fits one datagram.* Small records; summaries split finer.
-   3. *Direct requests become records, one kind at a time:* playback
+   3. *Direct requests become records (done 2026-11-28 except stream
+      setup): requests are one `request:<id>` record addressed to the
+      Device; chat lines `chat:<id>` (an hour); board entries `board:<id>`
+      (a day); each Device promises the newest policy statement it holds
+      (`policy`). Still messages: stream setup (its ICE descriptions exceed
+      one datagram) and the Inspector's reads.* Originally planned, one kind at a time: playback
       requests and results (addressed records with a short lifetime), chat
       lines, the request board and policy statements, stream setup. Records
       meant for one Device are a scope to settle (PLAN 4b) so they need not
@@ -292,10 +308,8 @@ condensation. Noted 2026-11-28, not fixed yet (owner: note only):
   `queued_buffers`, `rejected_buffers`, `backend`, ...) from earlier players.
 - The engine's `test_loss` drops packets with `std::rand` on the packet
   thread; loss could be simulated by the OS (`dnctl`/`pfctl`, `netem`) instead.
-- Peer reads: `status.read` (with its signed `status_read` permission) is
-  used only by tests and can go. The Inspector reads (capabilities with
-  metrics, inspect) allow one read in flight per peer and repeat a
-  read/reply/error triple per kind.
+- Peer reads: the Inspector reads (capabilities with metrics, inspect) allow
+  one read in flight per peer and repeat a read/reply/error triple per kind.
 - Timed sends left after the 2026-11-28 gossip check (decisions open):
   publication notes are re-sent every 10 s and expire after 30 s, which is
   also how listeners notice a publisher that vanished without withdrawing;

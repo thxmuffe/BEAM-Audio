@@ -66,7 +66,7 @@ normal_capabilities_include_label_but_not_metrics_test() ->
     Old=application:get_env(ba_core,audio_automation),application:set_env(ba_core,audio_automation,true),
     try
         S=#{active => #{},enabled => false,instance => binary:copy(<<"A">>,32),revision => 0,
-            audio_diagnostics => #{<<"mixer.dropped">> => 3},
+            audio_diagnostics => #{<<"transport.packets">> => 3},
             audio => #{broadcast => #{state => running,blocks => 5,frames => 100,
                 meter => #{<<"peak_db">> => -3.0,<<"rms_db">> => -6.0,<<"meter_age_ms">> => 1,<<"meter_stage">> => <<"capture">>}}}},
         {reply,Normal,_}=ba_device_handler:handle_call(capabilities,undefined,S),
@@ -78,7 +78,7 @@ normal_capabilities_include_label_but_not_metrics_test() ->
         {reply,Metrics,_}=ba_test_consent:with(#{inspect => true},
             fun() -> ba_device_handler:handle_call(capability_metrics,undefined,S) end),
         ?assertEqual(maps:get(<<"device_name">>,Normal),maps:get(<<"device_name">>,Metrics)),
-        ?assertMatch(#{<<"mixer.dropped">> := 3,<<"diagnostics.analysis">> := true},maps:get(<<"audio_diagnostics">>,Metrics)),
+        ?assertMatch(#{<<"transport.packets">> := 3,<<"diagnostics.analysis">> := true},maps:get(<<"audio_diagnostics">>,Metrics)),
         M=maps:get(<<"broadcast">>,maps:get(<<"audio">>,Metrics)),
         ?assertEqual(-3.0,maps:get(<<"peak_db">>,M)),?assertEqual(100,maps:get(<<"frames">>,M))
     after
@@ -110,31 +110,25 @@ render_untrusted_device_names_without_terminal_controls_test() ->
     ?assertEqual(nomatch,binary:match(Text,<<27>>)),
     ?assertNotEqual(nomatch,binary:match(Text,<<"Phone?[2J?spoof">>)).
 
-render_channel_error_and_missed_targets_test() ->
+render_channel_error_and_failure_history_test() ->
     View=#{<<"session">> => #{},<<"state">> => <<"authorized">>,<<"devices">> => [
         #{<<"id">> => binary:copy(<<"A">>,64),<<"state">> => <<"ok">>,<<"capabilities">> => #{
             <<"audio">> => #{<<"speaker">> => #{<<"state">> => <<"error">>,<<"error">> => <<"output_closed">>}},
-            <<"audio_diagnostics">> => #{<<"clock.state">> => <<"synchronized">>,<<"mixer.rendered">> => 10,
-                <<"mixer.dropped">> => 2,<<"mixer.queued_blocks">> => 5,<<"mixer.clipped_frames">> => 0,
-                <<"mixer.failure.missed_packet_target">> => 2}}}]},
+            <<"audio_diagnostics">> => #{<<"clock.state">> => <<"synchronized">>,
+                <<"transport.failure.invalid_timing">> => 2}}}]},
     Text=unicode:characters_to_binary(ba_cli_monitor:render(View,true)),
     ?assertNotEqual(nomatch,binary:match(Text,<<27,"[31m  ! speaker: output_closed">>)),
-    ?assertNotEqual(nomatch,binary:match(Text,<<27,"[90m  Failure history: mixer.failure.missed_packet_target: 2">>)),
-    ?assertNotEqual(nomatch,binary:match(Text,<<"10 rendered  2 dropped  5 queued">>)).
+    ?assertNotEqual(nomatch,binary:match(Text,<<27,"[90m  Failure history: transport.failure.invalid_timing: 2">>)),
+    ?assertNotEqual(nomatch,binary:match(Text,<<"clock synchronized">>)).
 
 render_engine_counters_and_analysis_off_test() ->
     View=fun(D) -> #{<<"session">> => #{},<<"state">> => <<"authorized">>,<<"devices">> => [
         #{<<"id">> => binary:copy(<<"A">>,64),<<"state">> => <<"ok">>,<<"capabilities">> => #{<<"audio_diagnostics">> => D}}]} end,
     Text=iolist_to_binary(ba_cli_monitor:render(View(#{<<"transport.packets">> => 960,<<"transport.late">> => 2,
-        <<"transport.recovered">> => 5,<<"transport.nacks">> => 6,<<"transport.sent">> => 704,<<"transport.retransmits">> => 1,
-        <<"mixer.gain_cdb">> => -602}))),
+        <<"transport.recovered">> => 5,<<"transport.nacks">> => 6,<<"transport.sent">> => 704,<<"transport.retransmits">> => 1}))),
     ?assertNotEqual(nomatch,binary:match(Text,<<"in  960 pkts  2 late">>)),
     ?assertNotEqual(nomatch,binary:match(Text,<<"5/6 recovered">>)),
     ?assertNotEqual(nomatch,binary:match(Text,<<"out 704 sends  1 resent">>)),
-    ?assertNotEqual(nomatch,binary:match(Text,<<"mix gain: -6.0 dB">>)),
-    Unity=iolist_to_binary(ba_cli_monitor:render(View(#{<<"mixer.gain_cdb">> => 0}))),
-    ?assertNotEqual(nomatch,binary:match(Unity,<<"mix gain: 0.0 dB">>)),
     Off=iolist_to_binary(ba_cli_monitor:render(View(#{<<"diagnostics.analysis">> => false,<<"diagnostics.meters">> => false}))),
     ?assertNotEqual(nomatch,binary:match(Off,<<"audio analysis off">>)),
-    ?assertEqual(nomatch,binary:match(Off,<<"clock unavailable">>)),
-    ?assertEqual(nomatch,binary:match(Off,<<"mix gain">>)).
+    ?assertEqual(nomatch,binary:match(Off,<<"clock unavailable">>)).

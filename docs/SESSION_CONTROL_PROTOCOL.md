@@ -12,12 +12,11 @@ against the invitation key may ask (see BUFFEE_MEMBERSHIP.md).
 No connection is needed before a request: every packet authenticates itself and
 the receiving Device decides it through `ba_device_request` (authenticate,
 authorize, approve, execute). A relationship with a peer starts when its first
-valid packet arrives and lapses when packets stop. `ba_buffee_control:connect(PeerId)`
+valid packet arrives and lapses when packets stop. `ba_session_control:connect(PeerId)`
 sends one `hello` (answered by `ready`) for consumers that need a relationship
-before they have anything to ask, such as audio discovery and the clock. Both
-endpoints can call `read_status(PeerId)`. Successful replies contain only
-`#{<<"protocol">> => 1, <<"session">> => <<"authorized">>}`.
-`read_capabilities(PeerId)` returns the Handler's bounded capability snapshot
+before they have anything to ask, such as audio discovery and the clock.
+A Device's state reaches the others as gossip, not by asking (there is no
+status read). `read_capabilities(PeerId)` returns the Handler's bounded capability snapshot
 when the peer has the separate capability grant; reading never enables Workers.
 
 
@@ -54,9 +53,6 @@ with `beamaudio-buffee-control/v1:`. The body has these exact fields:
 | --- | --- |
 | `hello` | Empty object. Introduces the sender; answered with `ready`. |
 | `ready` | Empty object. No reply. |
-| `status.read` | Empty object. Peer's local `status_read` grant. |
-| `status.reply` | `protocol`: 1, `session`: `authorized`. Matching outstanding unexpired read to that peer. |
-| `status.error` | `reason`: `forbidden`. Correlated response when peer lacks read permission. |
 | `capabilities.read` | Empty object. A `capabilities_read` grant. |
 | `capabilities.reply` | Exact Handler instance/revision, plus optional name, audio states and consented diagnostics ([DEVICE_HANDLER.md](DEVICE_HANDLER.md)). Must match a pending capability query. |
 | `capabilities.error` | `reason`: `forbidden` or `unavailable`. Matching pending capability query. |

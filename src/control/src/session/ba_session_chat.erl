@@ -1,4 +1,6 @@
-%% Bounded text history for this Session: authenticated chat messages, plus
+%% Bounded text history for this Session: chat lines, each a signed gossip
+%% record (`chat:<id>`, an hour long, so a Device that joins later sees the
+%% last hour), plus
 %% local info entries this Device derives from authenticated links and signed
 %% privilege changes. Info entries are never sent; every Device derives its own.
 -module(ba_session_chat).
@@ -33,10 +35,11 @@ handle_info({ba_crash_notice,Text},S) ->
     %% does. Lost membership/transport simply drops this one attempt.
     M=try publish(Text,maps:get(messages,S)) of {_,Messages} -> Messages catch _:_ -> maps:get(messages,S) end,
     {noreply,S#{messages := M}};
-handle_info({session_chat,#{peer := Peer,link := Link},Id,Text},S) ->
-    case ba_session_control:audio_context(Peer) of
-        {ok,#{link := Link}} -> {noreply,S#{messages := add(Id,Peer,Text,maps:get(messages,S))}};
-        _ -> {noreply,S}
+%% Another Device's line, from gossip; lines from Devices this one excluded are not shown.
+handle_info({chat_line,Author,Id,Text,At},S) ->
+    case ba_app_session:excluded(Author) of
+        true -> {noreply,S};
+        false -> {noreply,S#{messages := add(Id,Author,Text,At,maps:get(messages,S))}}
     end;
 %% Presence follows links, which drop and return with networks and restarts.
 %% Users see joins (signed membership, below), not reconnects: debug only.
@@ -88,14 +91,13 @@ publish(Text,S) ->
     Id=binary:encode_hex(crypto:strong_rand_bytes(16)),
     {Pub,_}=ba_device_store:identity(),Self=binary:encode_hex(Pub),
     case ba_session_membership:current() of
-        {ok,#{policy := #{peers := Peers}}} ->
-            Results=[ba_session_control:chat_message(P,Id,Text) || P <- maps:keys(Peers),not ba_app_session:excluded(P)],
-            Reply=case lists:all(fun(R) -> R=:=ok end,Results) of true -> ok;false -> {error,some_recipients_unavailable} end,
-            {Reply,add(Id,Self,Text,S)};
+        {ok,_} ->
+            ba_session_gossip:observe(session,<<"chat:",Id/binary>>,#{<<"text">> => Text}),
+            {ok,add(Id,Self,Text,erlang:system_time(second),S)};
         _ -> {{error,no_authorized_membership},S}
     end.
-add(Id,Peer,Text,S) ->
+add(Id,Peer,Text,At,S) ->
     case lists:any(fun(M) -> maps:get(id,M)=:=Id andalso maps:get(sender,M)=:=Peer end,S) of
         true -> S;
-        false -> lists:sublist([#{id => Id,sender => Peer,text => Text,time => erlang:system_time(second)}|S],200)
+        false -> lists:sublist([#{id => Id,sender => Peer,text => Text,time => At}|S],200)
     end.

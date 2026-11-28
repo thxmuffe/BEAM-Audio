@@ -97,7 +97,8 @@ handle_call(end_session,_,#{state := authorized,policy := P}=S) ->
     case ba_session_privileges:has(end_session,maps:get(id,S),P) of
         false -> {reply,{error,end_privilege_required},S};
         true ->
-            ba_session_control:session_request(contacts(S),#{<<"kind">> => <<"ended">>}),
+            %% Sent before this Device's own Session stops with it.
+            _=ba_session_gossip:request_now(contacts(S),#{<<"kind">> => <<"ended">>}),
             {reply,ok,S}
     end;
 handle_call(end_session,_,S) -> {reply,{error,end_privilege_required},S};
@@ -192,15 +193,11 @@ handle_cast({session_request,Peer,Payload},#{state := authorized}=S) ->
     catch exit:{membership_storage_failed,_}=Reason -> exit(Reason);
           _:_ -> {noreply,S#{rejected := maps:get(rejected,S)+1}}
     end;
-%% A Device this one dealt with; the side with the newer statement shares it.
-handle_cast({encountered,Peer,Revision},#{state := authorized,policy := P}=S) ->
+%% A Device this one dealt with. Statements and board entries reach it by
+%% gossip (ba_session_gossip), like everything else between Devices.
+handle_cast({encountered,Peer,_Revision},#{state := authorized}=S) ->
     Seen = lists:sublist([Peer|lists:delete(Peer,maps:get(encountered,S))],?ENCOUNTERED),
-    case Revision < maps:get(<<"revision">>,P)+1 of true -> tell(Peer,S);false -> ok end,
-    %% Anti-entropy: every new contact gets this Device's board.
-    send_board(Peer,ba_session_board:entries(maps:get(board,S))),
     {noreply,publish(S#{encountered := Seen})};
-%% A linked peer's packets show an older statement: it missed a change.
-handle_cast({behind,Peer},#{state := authorized}=S) -> tell(Peer,S),{noreply,S};
 handle_cast(_,S) -> {noreply,S}.
 
 handle_info(tick,S0) ->
@@ -256,10 +253,7 @@ execute(Peer,Payload,_Context) -> gen_server:cast(ba_session_scope:ref(?MODULE),
 session_request(Peer,#{<<"kind">> := <<"board">>,<<"entries">> := Packets},S) ->
     {New,Board} = ba_session_board:merge(Packets,board_context(S),maps:get(board,S)),
     Next = lists:foldl(fun(Id,Acc) -> learned(element(1,maps:get(Id,Board)),Acc) end,S#{board := Board},New),
-    case New of
-        [] -> Next;
-        _ -> Out = maps:with(New,Packets),[send_board(D,Out) || D <- contacts(Next),D=/=Peer],Next
-    end;
+    _=Peer,Next;
 session_request(Peer,#{<<"kind">> := <<"privilege_release">>,<<"privilege">> := Wire},S) ->
     true = grant_holder(S),
     {reply,_,Next} = handle_call({change,take,Peer,Wire},undefined,S),Next;
@@ -281,7 +275,7 @@ session_request(Peer,#{<<"kind">> := <<"policy">>,<<"signer">> := Signer,<<"stat
 %% policy this Device already has, or when certificates lead from the creator
 %% to the signer at a revision newer than this Device has seen.
 merge(_,null,S) -> S;
-merge(Peer,State,#{policy := Cur}=S) ->
+merge(_Peer,State,#{policy := Cur}=S) ->
     try
         ba_session_passport:exact(State,[<<"signer">>,<<"state">>]),
         Signer = maps:get(<<"signer">>,State),Packet = maps:get(<<"state">>,State),
@@ -294,7 +288,7 @@ merge(Peer,State,#{policy := Cur}=S) ->
         case order(maps:get(<<"revision">>,P),Packet,S) of
             newer -> self_check(publish(checkpoint(adopt(Signer,Packet,St,S))));
             same -> S;
-            older -> tell(Peer,S),S
+            older -> S
         end
     catch exit:{membership_storage_failed,_} = Reason -> exit(Reason);
           _:_ -> S#{rejected := maps:get(rejected,S)+1} end.
@@ -333,12 +327,6 @@ response_change(#{<<"response_ms">> := _},#{response_ms := Current,response_auto
     {Current,false};
 response_change(#{<<"response_ms">> := Ms},#{response_auto := true}) ->
     case ba_response_time:valid(Ms) of ok -> {Ms,true};Error -> Error end.
-tell(Peer,S) -> tell_all([Peer],S).
-tell_all(Peers,S) ->
-    case policy_state(S) of
-        null -> ok;
-        State -> ba_session_control:session_request(Peers,State#{<<"kind">> => <<"policy">>})
-    end.
 self_check(#{id := Id}=S) ->
     case lists:member(Id,removed(S)) of
         %% Stay visible as removed; control stops and nobody is contacted.
@@ -361,11 +349,7 @@ update(Change,#{policy := P0,id := Id,session := Session}=S) ->
             St = #{<<"name">> => maps:get(name,S),<<"response_ms">> => maps:get(response_ms,S),
                 <<"response_auto">> => maps:get(response_auto,S),<<"policy">> => P,<<"delegations">> => D},
             Next = checkpoint(adopt(Id,sign(St,S),St,S)),
-            %% Tell the Devices the change concerns (rights holders before and
-            %% after, the removed) and the ones this Device deals with; it
-            %% spreads further on contact.
-            tell_all(lists:usort(maps:keys(maps:get(<<"members">>,P0))++maps:keys(maps:get(<<"members">>,P))++
-                maps:get(<<"removed">>,P)++maps:get(encountered,S))--[Id],Next),
+            %% publish/1 promises the new statement; gossip spreads it.
             {ok,self_check(publish(Next))};
         Error -> Error
     end.
@@ -410,12 +394,15 @@ view(#{id := Id,policy := P}=S) ->
 permissions(Id,#{<<"members">> := Members}) ->
     case maps:find(Id,Members) of {ok,#{<<"permissions">> := Perms}} -> Perms;error -> defaults() end.
 %% What a Session member may ask of another without a privilege.
-defaults() -> [<<"capabilities_read">>,<<"status_read">>,<<"stream_read">>,<<"stream_subscribe">>].
+defaults() -> [<<"capabilities_read">>,<<"stream_read">>,<<"stream_subscribe">>].
 publish(#{state := authorized}=S) ->
     ba_contacts:observe(maps:get(session,S),maps:get(name,S),maps:get(encountered,S)),
     View = chat_view(S),
     notify({membership_authorized,View}),
     ba_session_gossip:view(View),
+    %% This Device's promise: the newest signed statement it holds, so any
+    %% Device that holds one can hand it on (an unchanged one sends nothing).
+    case policy_state(S) of null -> ok;State -> ba_session_gossip:promise(<<"policy">>,State) end,
     ba_response_time:setting(response_setting(S)),S;
 publish(S) -> S.
 chat_view(S) ->
@@ -457,19 +444,15 @@ open_requests(#{policy := P}=S) ->
     maps:map(fun(_,Wires) -> ba_session_privileges:names(Wires) end,ba_session_board:open(maps:get(board,S),P)).
 board_context(#{policy := P}=S) -> #{session => maps:get(session,S),invitation => maps:get(invitation,S),policy => P}.
 %% Adds this Device's own entry and gossips it to its neighbours.
+%% A board entry this Device wrote: kept, and gossiped as its record.
 post({Id,Packet},S) ->
     {_,Board} = ba_session_board:merge(#{Id => Packet},board_context(S),maps:get(board,S)),
     Next = S#{board := Board},
+    ba_session_gossip:observe(session,<<"board:",Id/binary>>,#{<<"entry">> => Packet}),
     case contacts(Next) of
         [] -> {{error,grant_holder_unavailable},Next};
-        Peers -> [send_board(D,#{Id => Packet}) || D <- Peers],{ok,Next}
+        _ -> {ok,Next}
     end.
-send_board(_,Entries) when map_size(Entries)=:=0 -> ok;
-%% A few entries per message keep each sealed message within Reception's size.
-send_board(Peer,Entries) ->
-    {Now,Rest} = lists:split(min(6,map_size(Entries)),maps:to_list(Entries)),
-    ba_session_control:session_request([Peer],#{<<"kind">> => <<"board">>,<<"entries">> => maps:from_list(Now)}),
-    send_board(Peer,maps:from_list(Rest)).
 %% A newly learned entry. Everyone sees a request in chat; a grant holder
 %% decides it by its own answer for such requests: Always grants, No declines
 %% (a signed entry, so other copies close too), Ask leaves it open.

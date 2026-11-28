@@ -6,14 +6,13 @@ projection_exposes_existing_failures_without_payloads_test() ->
         diagnostics => #{counts => #{invalid_timing => 2}}},
     Audio=#{rejected => 1,publications => 0,
         subscriptions => #{a => #{transport => Transport,pcm => <<"SECRET">>}},
-        mixer => #{rendered => 15,dropped => 3,queued_blocks => 4,clipped_frames => 0,output_stop_pending => true,
-            diagnostics => #{counts => #{missed_packet_target => 3},last_error => missed_packet_target}}},
+        diagnostics => #{counts => #{stale_media_signal => 3},last_error => stale_media_signal}},
     Clock=#{state => synchronized,remaining_correction_ns => -1000,source => ntp,steps => 1,
         utc_time_ns => 1794257201412688917,offset_policy => #{offset_ms => 1000,ready => true,measured_ms => 180}},
     D=ba_audio_diagnostics:snapshot(Audio,Clock),
     ?assertEqual(ok,ba_audio_diagnostics:validate(D)),
-    ?assertEqual(3,maps:get(<<"mixer.failure.missed_packet_target">>,D)),
-    ?assertEqual(true,maps:get(<<"mixer.output_stop_pending">>,D)),
+    ?assertEqual(3,maps:get(<<"receiver.failure.stale_media_signal">>,D)),
+    ?assertEqual(<<"stale_media_signal">>,maps:get(<<"receiver.last_error">>,D)),
     ?assertEqual(2,maps:get(<<"transport.failure.invalid_timing">>,D)),
     ?assertEqual(20,maps:get(<<"transport.received">>,D)),
     ?assertEqual(<<"ntp">>,maps:get(<<"clock.source">>,D)),
@@ -41,8 +40,11 @@ subscription_intent_does_not_imply_open_media_test() ->
     end).
 
 wire_rejects_unbounded_or_nested_diagnostics_test() ->
-    ?assertException(error,_,ba_audio_diagnostics:validate(#{<<"mixer.dropped">> => #{pcm => <<"audio">>}})),
-    ?assertException(error,_,ba_audio_diagnostics:validate(#{<<"mixer.dropped">> => 9007199254740992})),
+    ?assertException(error,_,ba_audio_diagnostics:validate(#{<<"transport.received">> => #{pcm => <<"audio">>}})),
+    ?assertException(error,_,ba_audio_diagnostics:validate(#{<<"transport.received">> => 9007199254740992})),
+    %% Mixing and output are native; their retired Erlang fields are not accepted.
+    ?assertException(error,_,ba_audio_diagnostics:validate(#{<<"mixer.dropped">> => 1})),
+    ?assertException(error,_,ba_audio_diagnostics:validate(#{<<"output.completed_frames">> => 1})),
     ?assertException(error,_,ba_audio_diagnostics:validate(#{<<"secret">> => <<"private">>})),
     ?assertException(error,_,ba_audio_diagnostics:validate(#{<<"clock.state">> => <<27,"[2J">>})).
 
@@ -50,35 +52,24 @@ wire_rejects_unbounded_or_nested_diagnostics_test() ->
 %% stale levels are reported.
 inspect_consent_gates_inspection_test() ->
         ?assertEqual(#{<<"diagnostics.meters">> => false,<<"diagnostics.analysis">> => false},
-            ba_audio_diagnostics:snapshot(#{mixer => #{rendered => 10}},#{state => synchronized})),
+            ba_audio_diagnostics:snapshot(#{subscriptions => #{a => #{state => active}}},#{state => synchronized})),
         ?assertEqual(#{<<"meters">> => false,<<"analysis">> => false,<<"microphone">> => false},ba_audio_diagnostics:options()),
         ?assertNot(ba_audio_diagnostics:enabled(analysis)),
         ?assertException(error,_,ba_audio_diagnostics:validate_options(#{<<"meters">> => <<"yes">>})),
         ?assertException(error,_,ba_audio_diagnostics:validate_options(#{<<"pcm">> => true})).
 
-native_summary_is_allowlisted_not_arbitrary_state_test() ->
+%% The native engine's counters arrive in each transport's stats: integer
+%% counters are summed, anything else is left out.
+native_counters_are_summed_and_allowlisted_test() ->
     ba_test_consent:with(#{inspect => true},fun() ->
-    D=ba_audio_diagnostics:snapshot(#{mixer => #{submitted_frames => 48000,output => #{
-        supported => true,backend => ios,completed_frames => 47900,route => speaker,
-        engine_running => true,player_running => true,private => <<"SECRET">>}}},#{}),
+    Stats=fun(Packets) -> #{transport => #{role => receiver,open => true,
+        stats => #{packets => Packets,late => 1,private => <<"SECRET">>}}} end,
+    D=ba_audio_diagnostics:snapshot(#{subscriptions => #{a => Stats(400),b => Stats(100)}},#{}),
     ?assertEqual(ok,ba_audio_diagnostics:validate(D)),
-    ?assertEqual(47900,maps:get(<<"output.completed_frames">>,D)),
-    ?assertEqual(48000,maps:get(<<"mixer.submitted_frames">>,D)),
-    ?assertNot(maps:is_key(<<"output.private">>,D))
-    end).
-
-speaker_mix_gain_requires_a_fresh_native_sample_test() ->
-    ba_test_consent:with(#{inspect => true},fun() ->
-        GainKey= <<"mixer.gain_cdb">>,
-        Read=fun(Age) ->
-            ba_audio_diagnostics:snapshot(#{levels => #{speaker =>
-                #{mix_gain_cdb => -602,meter_age_ms => Age}}},#{})
-        end,
-        Fresh=Read(20),
-        ?assertEqual(-602,maps:get(GainKey,Fresh)),
-        ?assertEqual(ok,ba_audio_diagnostics:validate(Fresh)),
-        ?assertNot(maps:is_key(GainKey,Read(1001))),
-        ?assertException(error,_,ba_audio_diagnostics:validate(Fresh#{GainKey := 1}))
+    ?assertEqual(500,maps:get(<<"transport.packets">>,D)),
+    ?assertEqual(2,maps:get(<<"transport.late">>,D)),
+    ?assertNot(maps:is_key(<<"transport.private">>,D)),
+    ?assertEqual(nomatch,binary:match(iolist_to_binary(json:encode(D)),<<"SECRET">>))
     end).
 
 recent_failures_are_bounded_and_payload_free_test() ->
@@ -86,9 +77,9 @@ recent_failures_are_bounded_and_payload_free_test() ->
     S=lists:foldl(fun(_,Acc) -> ba_diagnostics:count(missed_packet_target,Acc) end,#{},lists:seq(1,100)),
     %% The shared local snapshots also serialize this view, not just the signed projection.
     ?assert(is_list(json:encode(ba_diagnostics:view(S)))),
-    Trace=ba_audio_diagnostics:trace(#{mixer => #{diagnostics => ba_diagnostics:view(S)}}),
+    Trace=ba_audio_diagnostics:trace(#{diagnostics => ba_diagnostics:view(S)}),
     ?assertEqual(16,map_size(Trace)),?assertEqual(ok,ba_audio_diagnostics:validate_trace(Trace)),
-    ?assertMatch(#{<<"1">> := #{<<"stage">> := <<"mixer">>,<<"reason">> := <<"missed_packet_target">>}},Trace),
+    ?assertMatch(#{<<"1">> := #{<<"stage">> := <<"receiver">>,<<"reason">> := <<"missed_packet_target">>}},Trace),
     ?assertException(error,_,ba_audio_diagnostics:validate_trace(Trace#{<<"17">> => maps:get(<<"1">>,Trace)})),
-    ?assertException(error,_,ba_audio_diagnostics:validate_trace(#{<<"1">> => #{<<"stage">> => <<"mixer">>,<<"reason">> => <<"bad">>,<<"age_ms">> => 0,<<"pcm">> => <<0>>}}))
+    ?assertException(error,_,ba_audio_diagnostics:validate_trace(#{<<"1">> => #{<<"stage">> => <<"receiver">>,<<"reason">> => <<"bad">>,<<"age_ms">> => 0,<<"pcm">> => <<0>>}}))
     end).

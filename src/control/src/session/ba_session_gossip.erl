@@ -22,7 +22,7 @@
 %% newer records to the module that decides what they mean.
 -module(ba_session_gossip).
 -behaviour(gen_server).
--export([start_link/0,promise/2,observe/3,view/1,values/1,execute/3]).
+-export([start_link/0,promise/2,observe/3,request/2,request_now/2,view/1,values/1,heard/0]).
 -export([init/1,handle_call/3,handle_cast/2,handle_info/2,format_status/1]).
 %% Pure parts, for tests.
 -export([sign/5,check/3,digest/1,key_id/1]).
@@ -33,10 +33,20 @@
 %% Per message, so one sealed message fits one datagram (about 1.2 kB; ba_direct).
 -define(SUMMARY_MAX,16).
 -define(RECORDS_MAX,1).
--define(PACKET_MAX,6144).
--define(DOMAIN,<<"beamaudio-gossip-record/v3">>).
+%% A policy statement may be up to 16 kB; larger records go through Reception.
+-define(PACKET_MAX,20000).
+%% Signed with the Session ID as COSE external AAD: bound to it, not sent.
+-define(DOMAIN,<<"beamaudio-gossip-record/v4:">>).
+%% Gossip messages are sealed for the Session under their own AAD, so they
+%% are never confused with Session-control packets.
+-define(SEALED,<<"beamaudio-gossip/v1:">>).
+%% The budget for one sealed gossip message: one datagram (ba_direct).
+-define(BUDGET,1100).
+%% The whole key range, for a summary's first and last part.
+-define(FIRST,<<"00000000000000000000000000000000">>).
+-define(LAST,<<"FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF">>).
 %% IDs are hex in the code and raw bytes on the wire.
--define(WIRE_HEX,[{<<"session">>,32},{<<"author">>,64},{<<"join">>,128}]).
+-define(WIRE_HEX,[{<<"author">>,64},{<<"join">>,128}]).
 
 start_link() -> gen_server:start_link(ba_session_scope:registration(?MODULE),?MODULE,[],[]).
 
@@ -44,15 +54,23 @@ start_link() -> gen_server:start_link(ba_session_scope:registration(?MODULE),?MO
 promise(Topic,Value) -> cast({make,self,Topic,Value}).
 %% This Device's observation of a Device (its ID) or of the Session (session).
 observe(Subject,Topic,Value) -> cast({make,Subject,Topic,Value}).
+%% A request to one Device, as a record addressed to it.
+request(Device,Payload) -> cast({make,Device,new_request(),Payload}).
+%% The same, signed and sent before returning: for a Device about to stop.
+request_now(Devices,Payload) -> gen_server:call(ba_session_scope:ref(?MODULE),{request_now,Devices,Payload},5000).
 %% From membership: the Session context (join, neighbours, removed Devices).
 view(View) -> cast({view,View}).
+%% When gossip last came from each neighbour: #{Peer => age in ms}.
+heard() ->
+    Now=mono(),
+    try ets:select(ba_session_scope:table(?MODULE),[{{{heard,'$1'},'$2'},[],[{{'$1','$2'}}]}]) of
+        Rows -> maps:from_list([{P,Now-At} || {P,At} <- Rows])
+    catch error:badarg -> #{} end.
 %% The newest value per subject for a topic, #{Subject => Value}, read without the process.
 values(Topic) ->
     try ets:select(ba_session_scope:table(?MODULE),[{{{'_','$1',Topic},'$2'},[],[{{'$1','$2'}}]}]) of
         Rows -> maps:from_list([{Subject,maps:get(value,R)} || {Subject,R} <- Rows])
     catch error:badarg -> #{} end.
-%% Executor of the gossip exchange (ba_device_request): digest, summary, records.
-execute(Peer,Payload,_Context) -> cast({exchange,Peer,Payload}).
 cast(Message) -> gen_server:cast(ba_session_scope:ref(?MODULE),Message).
 
 init([]) ->
@@ -60,15 +78,39 @@ init([]) ->
     {Pub,Private}=ba_device_store:identity(),
     %% Started after membership: an authorized Session gives its view now.
     case ba_session_membership:current() of {ok,View} -> view(View);_ -> ok end,
-    {ok,#{id => binary:encode_hex(Pub),private => Private,context => undefined,peers => [],records => #{},pending => #{},
+    {ok,#{id => binary:encode_hex(Pub),private => Private,context => undefined,peers => [],records => #{},pending => #{},heard => #{},
           trickle => undefined,timer => undefined,rejected => 0}}.
 
+%% Requests that must leave before this Device's Session stops (End): signed
+%% and sent before the caller goes on.
+handle_call({request_now,Peers,Payload},_,#{context := C}=S) when C=/=undefined ->
+    {reply,ok,lists:foldl(fun(Device,Acc) -> make(Device,new_request(),Payload,Acc) end,S,Peers)};
+handle_call({request_now,_,_},_,S) -> {reply,{error,no_session},S};
 handle_call(_,_,S) -> {reply,{error,unsupported},S}.
 
-handle_cast({view,#{policy := P}},S) ->
+%% Signs this Device's record and pushes it once to the neighbours; the digest
+%% exchange then finds them in agreement and reaches everyone else.
+make(Subject0,Topic,Value,#{id := Id,context := #{session := Session}=C,records := R}=S) ->
+    Subject=case Subject0 of self -> Id;session -> Session;Device -> Device end,
+    Key={Id,Subject,Topic},
+    case maps:find(Key,R) of
+        {ok,#{value := Value}} -> S;  % nothing changed: nothing to tell
+        Found ->
+            Rev=max(utc(),case Found of {ok,#{revision := Old}} -> Old+1;error -> 1 end),
+            try sign(C,Id,maps:get(private,S),{Subject,Topic,Value},Rev) of
+                Packet ->
+                    Record=#{author => Id,subject => Subject,topic => Topic,value => Value,revision => Rev,packet => Packet},
+                    send_records_all(maps:get(peers,S),[{key_id(Key),Packet}],S),
+                    changed(store(Key,Record,S))
+            catch _:_ -> S#{rejected := maps:get(rejected,S)+1}
+            end
+    end.
+new_request() -> <<"request:",(binary:encode_hex(crypto:strong_rand_bytes(16)))/binary>>.
+
+handle_cast({view,#{policy := P}=View},S) ->
     Peers=maps:keys(maps:get(peers,P,#{})),
     ba_direct:neighbours(Peers),
-    Next=S#{context := maps:with([session,invitation,join,removed],P),peers := Peers},
+    Next=S#{context := maps:with([session,invitation,join,removed],P),peers := Peers,envelope => maps:get(envelope,View)},
     Timed=case maps:get(trickle,S) of
         undefined -> schedule(Next#{trickle := ba_trickle:new(?IMIN_MS,?IMAX_MS,?K,mono())});
         _ -> Next
@@ -79,35 +121,60 @@ handle_cast({view,#{policy := P}},S) ->
 handle_cast({make,Subject,Topic,Value},#{context := undefined,pending := Pending}=S) ->
     {noreply,S#{pending := Pending#{{Subject,Topic} => Value}}};
 handle_cast(_,#{context := undefined}=S) -> {noreply,S};
-handle_cast({make,Subject0,Topic,Value},#{id := Id,context := #{session := Session}=C,records := R}=S) ->
-    Subject=case Subject0 of self -> Id;session -> Session;Device -> Device end,
-    Key={Id,Subject,Topic},
-    case maps:find(Key,R) of
-        {ok,#{value := Value}} -> {noreply,S};  % nothing changed: nothing to tell
-        Found ->
-            Rev=max(utc(),case Found of {ok,#{revision := Old}} -> Old+1;error -> 1 end),
-            try sign(C,Id,maps:get(private,S),{Subject,Topic,Value},Rev) of
-                Packet ->
-                    Record=#{author => Id,subject => Subject,topic => Topic,value => Value,revision => Rev,packet => Packet},
-                    {noreply,changed(store(Key,Record,S))}
-            catch _:_ -> {noreply,S#{rejected := maps:get(rejected,S)+1}}
-            end
-    end;
-handle_cast({exchange,Peer,Payload},S) ->
-    try {noreply,exchange(Peer,Payload,expire(S))}
-    catch _:_ -> {noreply,S#{rejected := maps:get(rejected,S)+1}}
-    end;
+handle_cast({make,Subject,Topic,Value},S) -> {noreply,make(Subject,Topic,Value,S)};
 handle_cast(_,S) -> {noreply,S}.
 
 handle_info({trickle,Ref},#{timer := Ref,trickle := T}=S0) ->
     S=expire(S0),
     {Action,Next}=ba_trickle:fire(T,mono()),
     case Action of
-        send -> send(maps:get(peers,S),#{<<"kind">> => <<"digest">>,<<"digest">> => digest(maps:get(records,S))});
+        send -> send(maps:get(peers,S),#{<<"kind">> => <<"digest">>,<<"digest">> => digest(maps:get(records,S))},S);
         quiet -> ok
     end,
     {noreply,schedule(S#{trickle := Next})};
+%% A gossip message through Reception (text frames: base64), or a datagram
+%% from a direct path, which may instead be a Session-control packet.
+handle_info({desk_delivery,_,Peer,Delivered},S) ->
+    {noreply,case opened(base64:decode(Delivered),S) of {ok,P} -> received(Peer,P,S);error -> rejected(S) end};
+handle_info({datagram,Peer,Sealed},S) ->
+    case opened(Sealed,S) of
+        {ok,P} -> {noreply,received(Peer,P,S)};
+        error ->
+            case ba_session_scope:whereis(ba_session_control) of
+                undefined -> ok;
+                Control -> Control ! {desk_delivery,direct,Peer,Sealed}
+            end,
+            {noreply,S}
+    end;
 handle_info(_,S) -> {noreply,S}.
+
+opened(Sealed,#{context := #{session := Session},envelope := Key}) ->
+    try
+        Payload=ba_cose:decode(ba_cose:decrypt0(Key,<<?SEALED/binary,Session/binary>>,Sealed)),
+        ok=valid_message(Payload),{ok,Payload}
+    catch _:_ -> error end;
+opened(_,_) -> error.
+received(Peer,Payload,S0) ->
+    S=encountered(Peer,S0),
+    ets:insert(ba_session_scope:table(?MODULE),{{heard,Peer},mono()}),
+    try exchange(Peer,Payload,expire(S)) catch _:_ -> rejected(S) end.
+%% The first gossip from a Device is meeting it: membership lists it.
+encountered(Peer,#{heard := Heard}=S) ->
+    case maps:is_key(Peer,Heard) of
+        true -> S;
+        false -> gen_server:cast(ba_session_scope:ref(ba_session_membership),{encountered,Peer,0}),S#{heard := Heard#{Peer => true}}
+    end.
+rejected(S) -> S#{rejected := maps:get(rejected,S)+1}.
+
+%% The three gossip messages, bounded.
+valid_message(#{<<"kind">> := <<"digest">>,<<"digest">> := D}=M) when map_size(M)=:=2 ->
+    true=ba_hex:valid(D,32),ok;
+valid_message(#{<<"kind">> := <<"summary">>,<<"entries">> := E,<<"from">> := From,<<"to">> := To}=M)
+        when map_size(M)=:=4,is_map(E),map_size(E)=<64 ->
+    true=ba_hex:valid(From,32) andalso ba_hex:valid(To,32) andalso From=<To,
+    maps:foreach(fun(Id,Rev) -> true=ba_hex:valid(Id,32) andalso Id>=From andalso Id=<To andalso is_integer(Rev) andalso Rev>0 end,E),ok;
+valid_message(#{<<"kind">> := <<"records">>,<<"records">> := R}=M) when map_size(M)=:=2,is_map(R),map_size(R)=<16 ->
+    maps:foreach(fun(Id,P) -> true=ba_hex:valid(Id,32) andalso is_binary(P) andalso byte_size(P)=<?PACKET_MAX end,R),ok.
 
 format_status(Status) -> maps:map(fun(state,S) -> maps:with([id,rejected],S);(log,_) -> [];(_,_) -> redacted end,Status).
 
@@ -115,18 +182,22 @@ format_status(Status) -> maps:map(fun(state,S) -> maps:with([id,rejected],S);(lo
 exchange(Peer,#{<<"kind">> := <<"digest">>,<<"digest">> := Digest},#{records := R,trickle := T}=S) ->
     case Digest=:=digest(R) of
         true -> S#{trickle := ba_trickle:heard(T)};
-        false -> send_summary(Peer,R),schedule(S#{trickle := ba_trickle:reset(T,mono())})
+        false -> send_summary(Peer,R,S),schedule(S#{trickle := ba_trickle:reset(T,mono())})
     end;
 %% What the peer holds: send it what it lacks; if it holds what this Device
 %% lacks, this Device's summary lets it send those.
-exchange(Peer,#{<<"kind">> := <<"summary">>,<<"entries">> := Entries},#{records := R}=S) ->
+%% What the peer holds within a range of keys: send it what it lacks there.
+%% Never answered with a summary: if the peer holds what this Device lacks,
+%% this Device's next digest (sooner, Trickle restarted) brings the peer's
+%% summary, so an exchange cannot loop.
+exchange(Peer,#{<<"kind">> := <<"summary">>,<<"entries">> := Entries,<<"from">> := From,<<"to">> := To},#{records := R,trickle := T}=S) ->
     Mine=maps:from_list([{key_id(K),{K,Rev}} || {K,#{revision := Rev}} <- maps:to_list(R)]),
-    send_records(Peer,[{Id,maps:get(packet,maps:get(K,R))} || {Id,{K,Rev}} <- maps:to_list(Mine),maps:get(Id,Entries,0)<Rev]),
+    send_records(Peer,[{Id,maps:get(packet,maps:get(K,R))} || {Id,{K,Rev}} <- maps:to_list(Mine),
+        Id>=From,Id=<To,maps:get(Id,Entries,0)<Rev],S),
     Behind=lists:any(fun({Id,Rev}) ->
         case maps:find(Id,Mine) of {ok,{_,Own}} -> Rev>Own;error -> true end
     end,maps:to_list(Entries)),
-    case Behind of true -> send_summary(Peer,R);false -> ok end,
-    S;
+    case Behind of true -> schedule(S#{trickle := ba_trickle:reset(T,mono())});false -> S end;
 exchange(_,#{<<"kind">> := <<"records">>,<<"records">> := Packets},#{id := Id,context := C}=S) ->
     lists:foldl(fun(Packet,Acc) ->
         case check(Packet,C,utc()) of
@@ -135,24 +206,53 @@ exchange(_,#{<<"kind">> := <<"records">>,<<"records">> := Packets},#{id := Id,co
                 Key={A,Subj,Topic},
                 case maps:find(Key,maps:get(records,Acc)) of
                     {ok,#{revision := Old}} when Old>=Rev -> Acc;
-                    _ -> deliver(Record),changed(store(Key,Record#{packet => Packet},Acc))
+                    _ ->
+                        %% Records addressed to another Device are kept and passed on, not acted on.
+                        [deliver(Record) || kind(Topic)=/=device orelse Subj=:=Id],
+                        changed(store(Key,Record#{packet => Packet},Acc))
                 end;
             error -> Acc#{rejected := maps:get(rejected,Acc)+1}
         end
     end,S,maps:values(Packets)).
 
-send_summary(Peer,R) ->
-    Entries=[{key_id(K),Rev} || {K,#{revision := Rev}} <- maps:to_list(R)],
-    [send([Peer],#{<<"kind">> => <<"summary">>,<<"entries">> => maps:from_list(Chunk)}) || Chunk <- chunks(Entries,?SUMMARY_MAX)],ok.
-%% Control messages carry no arrays: records travel as #{KeyId => Packet}.
-send_records(_,[]) -> ok;
-send_records(Peer,Packets) ->
-    [send([Peer],#{<<"kind">> => <<"records">>,<<"records">> => maps:from_list(Chunk)}) || Chunk <- chunks(Packets,?RECORDS_MAX)],ok.
-send([],_) -> ok;
-send(Peers,Payload) -> ba_session_control:session_request(Peers,Payload).
-%% An empty list is one empty chunk: an empty summary still tells "I hold nothing".
-chunks(L,N) when length(L)=<N -> [L];
-chunks(L,N) -> {A,B}=lists:split(N,L),[A|chunks(B,N)].
+%% In key order, each part naming the range of keys it covers, so a receiver
+%% compares only that range.
+send_summary(Peer,R,S) ->
+    Entries=lists:sort([{key_id(K),Rev} || {K,#{revision := Rev}} <- maps:to_list(R)]),
+    Chunks=chunks(Entries,fun(_) -> 44 end),N=length(Chunks),
+    lists:foreach(fun({I,Chunk}) ->
+        From=case I of 1 -> ?FIRST;_ -> element(1,hd(Chunk)) end,
+        To=case I of N -> ?LAST;_ -> element(1,lists:last(Chunk)) end,
+        send([Peer],#{<<"kind">> => <<"summary">>,<<"entries">> => maps:from_list(Chunk),<<"from">> => From,<<"to">> => To},S)
+    end,lists:zip(lists:seq(1,N),Chunks)).
+send_records_all(Peers,Packets,S) -> [send_records(P,Packets,S) || P <- Peers],ok.
+send_records(_,[],_) -> ok;
+send_records(Peer,Packets,S) ->
+    [send([Peer],#{<<"kind">> => <<"records">>,<<"records">> => maps:from_list(Chunk)},S)
+        || Chunk <- chunks(Packets,fun({_,P}) -> byte_size(P)+40 end)],ok.
+%% Gossip needs no sender identity: the seal shows a Session member sent it,
+%% each record proves its author, and repeating a message changes nothing.
+%% A direct path carries it when it can (one datagram); else Reception.
+send([],_,_) -> ok;
+send(Peers,Payload,#{context := #{session := Session},envelope := Key}) ->
+    Sealed=ba_cose:encrypt0(Key,<<?SEALED/binary,Session/binary>>,ba_cose:encode(Payload)),
+    [case ba_direct:send(P,Sealed) of
+        ok -> ok;
+        {error,_} -> ba_session_desks:send(P,<<"session_gossip">>,base64:encode(Sealed))
+     end || P <- Peers],ok.
+%% Packs items into messages within ?BUDGET by their estimated size; an item
+%% over the budget goes alone. An empty list is one empty message: an empty
+%% summary still tells "I hold nothing".
+chunks([],_) -> [[]];
+chunks(Items,Size) ->
+    {Last,Done,_}=lists:foldl(fun(I,{Cur,Acc,Used}) ->
+        N=Size(I),
+        case Cur=/=[] andalso Used+N>?BUDGET of
+            true -> {[I],[lists:reverse(Cur)|Acc],N};
+            false -> {[I|Cur],Acc,Used+N}
+        end
+    end,{[],[],0},Items),
+    lists:reverse([lists:reverse(Last)|Done]).
 
 %% ---- Store -----------------------------------------------------------------------
 store(Key,Record,#{records := R}=S) ->
@@ -175,13 +275,14 @@ schedule(#{trickle := T,timer := Old}=S) ->
     S#{timer := Ref}.
 
 %% ---- Records (pure) ----------------------------------------------------------------
-%% A COSE_Sign1 (ba_cose) in CBOR. The subject is not sent: the topic says
-%% whose it is (the author's own, or the Session's).
+%% A COSE_Sign1 (ba_cose) in CBOR. The subject is sent only for records
+%% addressed to one Device; otherwise the topic says whose it is (the
+%% author's own, or the Session's).
 sign(#{session := Session,join := Join},Author,Private,{Subject,Topic,Value},Rev) ->
     ok=valid(Author,Subject,Topic,Value,Session),
-    Body=#{<<"v">> => 3,<<"session">> => Session,<<"author">> => Author,<<"join">> => Join,
-           <<"topic">> => Topic,<<"value">> => Value,<<"revision">> => Rev},
-    Packet=ba_cose:sign1(?DOMAIN,ba_cose:fields(to_wire,Body,?WIRE_HEX),Private),
+    Base=#{<<"author">> => Author,<<"join">> => Join,<<"topic">> => Topic,<<"value">> => Value,<<"revision">> => Rev},
+    Body=case kind(Topic) of device -> Base#{<<"subject">> => Subject};_ -> Base end,
+    Packet=ba_cose:sign1(<<?DOMAIN/binary,Session/binary>>,ba_cose:fields(to_wire,Body,wire_hex(Topic)),Private),
     true=byte_size(Packet)=<?PACKET_MAX,Packet.
 
 %% {ok, Record} for a valid, signed, live record of this Session; else error.
@@ -190,11 +291,13 @@ check(Packet,#{session := Session,invitation := Invitation}=C,Now) ->
         true=is_binary(Packet) andalso byte_size(Packet)=<?PACKET_MAX,
         #{<<"author">> := Claimed}=ba_cose:peek(Packet),
         true=is_binary(Claimed) andalso byte_size(Claimed)=:=32,
-        Wire=ba_cose:verify1(?DOMAIN,Packet,Claimed),
-        ba_session_passport:exact(Wire,[<<"v">>,<<"session">>,<<"author">>,<<"join">>,<<"topic">>,<<"value">>,<<"revision">>]),
-        #{<<"v">> := 3,<<"session">> := Session,<<"author">> := Author,<<"join">> := Join,
-          <<"topic">> := Topic,<<"value">> := Value,<<"revision">> := Rev}=ba_cose:fields(from_wire,Wire,?WIRE_HEX),
-        Subject=subject(Topic,Author,Session),
+        Wire=ba_cose:verify1(<<?DOMAIN/binary,Session/binary>>,Packet,Claimed),
+        #{<<"topic">> := Topic}=Wire,
+        Addressed=[<<"subject">> || kind(Topic)=:=device],
+        ba_session_passport:exact(Wire,[<<"author">>,<<"join">>,<<"topic">>,<<"value">>,<<"revision">>|Addressed]),
+        #{<<"author">> := Author,<<"join">> := Join,
+          <<"value">> := Value,<<"revision">> := Rev}=Body=ba_cose:fields(from_wire,Wire,wire_hex(Topic)),
+        Subject=case Addressed of [] -> subject(Topic,Author,Session);_ -> maps:get(<<"subject">>,Body) end,
         true=ba_session_passport:joined(Session,Author,Join,Invitation),
         false=lists:member(Author,maps:get(removed,C,[])),
         ok=valid(Author,Subject,Topic,Value,Session),
@@ -203,12 +306,16 @@ check(Packet,#{session := Session,invitation := Invitation}=C,Now) ->
     catch _:_ -> error end.
 
 subject(Topic,Author,Session) ->
-    case maps:get(subject,topic(Topic)) of self -> Author;session -> Session end.
+    case kind(Topic) of self -> Author;session -> Session end.
+kind(Topic) -> maps:get(subject,topic(Topic)).
+wire_hex(Topic) ->
+    case kind(Topic) of device -> [{<<"subject">>,64}|?WIRE_HEX];_ -> ?WIRE_HEX end.
 
 valid(Author,Subject,Topic,Value,Session) ->
     true=is_binary(Topic) andalso byte_size(Topic)=<160,
     #{subject := Kind,check := Check}=topic(Topic),
-    true=case Kind of self -> Subject=:=Author;session -> Subject=:=Session end,
+    true=case Kind of self -> Subject=:=Author;session -> Subject=:=Session;
+                      device -> ba_hex:valid(Subject,64) andalso Subject=/=Author end,
     ok=Check(Value).
 
 %% One digest of everything this Device holds: equal digests, equal records.
@@ -230,7 +337,22 @@ topic(<<"publication:",Source/binary>>) when byte_size(Source)>0,byte_size(Sourc
 topic(<<"levels">>) -> #{subject => self,lifetime => 5000,check => fun levels/1};
 %% Each request for fresh meters names when it was made, so each is news.
 topic(<<"levels_interest">>) -> #{subject => session,lifetime => 5000,check => fun interest/1};
-topic(<<"response">>) -> #{subject => session,lifetime => 160000,check => fun response/1}.
+topic(<<"response">>) -> #{subject => session,lifetime => 160000,check => fun response/1};
+%% The newest signed policy statement this Device holds; any holder hands it on.
+topic(<<"policy">>) -> #{subject => self,lifetime => infinity,check => fun policy/1};
+%% A request board entry, as long as the board keeps it (a day).
+topic(<<"board:",Id/binary>>) when byte_size(Id)=:=32 ->
+    true=ba_hex:valid(Id,32),
+    #{subject => session,lifetime => 86400000,check => fun board/1};
+%% A chat line, for an hour: a Device that joins later sees the last hour.
+topic(<<"chat:",Id/binary>>) when byte_size(Id)=:=32 ->
+    true=ba_hex:valid(Id,32),
+    #{subject => session,lifetime => 3600000,check => fun chat/1};
+%% A request to one Device (rights, playback, End, ...), the same payload a
+%% Session request carries; the addressed Device executes it once.
+topic(<<"request:",Id/binary>>) when byte_size(Id)=:=32 ->
+    true=ba_hex:valid(Id,32),
+    #{subject => device,lifetime => 60000,check => fun ba_session_control_protocol:request_payload/1}.
 
 %% The module that decides what a newer record means.
 deliver(#{author := A,topic := <<"device">>,value := #{<<"name">> := Name}}) ->
@@ -245,7 +367,17 @@ deliver(#{author := A,topic := <<"publication:",Source/binary>>,value := V,revis
 deliver(#{author := A,topic := <<"levels">>,value := V}) -> ba_audio_observer:reported_levels(A,V);
 deliver(#{topic := <<"levels_interest">>}) -> ba_audio_observer:levels_interest();
 deliver(#{author := A,topic := <<"response">>,value := V,revision := R}) ->
-    ba_response_time:reported(A,V#{<<"revision">> => R}).
+    ba_response_time:reported(A,V#{<<"revision">> => R});
+deliver(#{author := A,topic := <<"policy">>,value := V}) -> membership(A,V#{<<"kind">> => <<"policy">>});
+deliver(#{author := A,topic := <<"board:",Id/binary>>,value := #{<<"entry">> := Entry}}) ->
+    membership(A,#{<<"kind">> => <<"board">>,<<"entries">> => #{Id => Entry}});
+deliver(#{author := A,topic := <<"chat:",Id/binary>>,value := #{<<"text">> := Text},revision := R}) ->
+    case ba_session_scope:whereis(ba_session_chat) of
+        undefined -> ok;
+        Chat -> Chat ! {chat_line,A,Id,Text,R div 1000},ok
+    end;
+deliver(#{author := A,topic := <<"request:",_/binary>>,value := V,revision := R}) ->
+    ba_device_request:deliver(A,V,R).
 
 device(#{<<"name">> := Name,<<"playback_control">> := Offer,<<"audio_error">> := Error}=V)
         when map_size(V)=:=3,is_binary(Name),byte_size(Name)>0,byte_size(Name)=<256,is_boolean(Error) ->
@@ -268,6 +400,12 @@ levels(#{<<"levels">> := Levels,<<"sampled_at_ms">> := Time}=V)
         true=is_number(Rms) andalso Rms>= -96 andalso Rms=<Peak,
         true=is_integer(Age) andalso Age>=0 andalso Age=<1000
     end,Levels),ok.
+membership(Author,Payload) -> gen_server:cast(ba_session_scope:ref(ba_session_membership),{session_request,Author,Payload}).
+policy(#{<<"signer">> := Signer,<<"state">> := State}=V) when map_size(V)=:=2,is_binary(State),byte_size(State)=<16384 ->
+    true=ba_hex:valid(Signer,64),ok.
+board(#{<<"entry">> := Entry}=V) when map_size(V)=:=1,is_binary(Entry),byte_size(Entry)=<2048 -> ok.
+chat(#{<<"text">> := Text}=V) when map_size(V)=:=1,is_binary(Text),byte_size(Text)>0,byte_size(Text)=<4096 ->
+    true=is_list(unicode:characters_to_list(Text)),ok.
 interest(#{<<"requested_ms">> := At}=V) when map_size(V)=:=1,is_integer(At),At>0 -> ok.
 response(#{<<"count">> := N,<<"sum_ns">> := Sum}=V) when map_size(V)=:=2,
     is_integer(N),N>0,N=<1000000,is_integer(Sum),Sum>=0,Sum=<9007199254740991 -> ok.

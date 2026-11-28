@@ -108,7 +108,8 @@ socket_bridge(#{dir := Dir}=C) ->
     Path="/tmp/ba-device-web-"++integer_to_list(erlang:unique_integer([positive]))++".sock",
     Record=filename:join(Dir,"running.json"),
     {ok,L}=gen_tcp:listen(0,[local,binary,{ifaddr,{local,Path}},{packet,line},{active,false}]),
-    ok=file:write_file(Record,json:encode(#{socket => Path,instance => <<"private-instance">>})),
+    %% As a running Device writes it: the socket path is a JSON string.
+    ok=file:write_file(Record,json:encode(#{socket => list_to_binary(Path),instance => <<"private-instance">>})),
     Parent=self(),
     Worker=spawn_monitor(fun() ->
         {ok,S}=gen_tcp:accept(L,3000),

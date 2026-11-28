@@ -65,6 +65,7 @@ snapshot() ->
             %% Other Devices' names, playback-control offers and audio errors
             %% arrive in their signed gossip notes.
             Facts=maps:get(device_facts,Session,#{}),
+            Paths=safe(fun ba_direct:status/0,#{}),Heard=ba_session_gossip:heard(),
             Devices=[#{id => D,name => case D=:=Id of true -> LocalName;false -> maps:get(<<"name">>,maps:get(D,Facts,#{}),<<>>) end,
                 local => D=:=Id,excluded => excluded(D),
                 playback => maps:get(D,Playback,#{playing => false,failed => false}),
@@ -74,11 +75,16 @@ snapshot() ->
                 privileges => maps:get(D,Privileges,[]),
                 requests => maps:get(D,maps:get(requests,Session,#{}),[]),
                 %% Only Devices this one has encountered are listed; connected
-                %% while their requests are flowing.
-                state => case D=:=Id orelse maps:get(stage,maps:get(D,maps:get(links,Control,#{}),#{}),lapsed)=:=authorized of
+                %% while a Session-control link or a direct gossip path is up, or
+                %% its gossip came in the last 10 s (until reachability, PLAN 4b).
+                state => case D=:=Id orelse maps:get(stage,maps:get(D,maps:get(links,Control,#{}),#{}),lapsed)=:=authorized
+                        orelse maps:get(state,maps:get(D,Paths,#{}),none)=:=connected
+                        orelse maps:get(D,Heard,infinity)<10000 of
                     true -> authorized;false -> disconnected end}
                 || D <- maps:get(members,Session,[])],
             Base#{device_name := LocalName,handler => Handler,devices := Devices,audio := Audio,clock := Clock,
+                %% Direct gossip paths per neighbour: state and datagrams received.
+                direct => Paths,
                 messages := safe(fun ba_session_chat:history/0,[]),
                 passport := maps:with([session,owner,grant_holders,membership,privileges,state,epoch,revision],Session)}
     end.

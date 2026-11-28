@@ -30,9 +30,10 @@ neighbours(Peers) -> gen_server:cast(ba_session_scope:ref(?MODULE),{neighbours,P
 %% {error, too_large} for a packet that would need IP fragmentation.
 send(Peer,Sealed) when byte_size(Sealed) > ?DATAGRAM -> _=Peer,{error,too_large};
 send(Peer,Sealed) ->
-    case ets:lookup(table(),Peer) of
+    try ets:lookup(table(),Peer) of
         [{Peer,Agent}] -> 'Elixir.ExICE.ICEAgent':send_data(Agent,Sealed);
         _ -> {error,no_path}
+    catch error:badarg -> {error,no_path}  % no direct paths in this Session scope
     end.
 %% Executor of `path` Session requests (ba_device_request): a neighbour's ICE setup.
 execute(Peer,Payload,_Context) -> gen_server:cast(ba_session_scope:ref(?MODULE),{setup,Peer,Payload}).
@@ -54,7 +55,13 @@ handle_cast({neighbours,Peers},#{paths := Paths,failed := Failed}=S) ->
     Opened=lists:foldl(fun open/2,lists:foldl(fun close/2,S,Gone),[P || P <- Peers,not lists:member(P,Failed)]),
     {noreply,Opened#{failed := [P || P <- Failed,lists:member(P,Peers)]}};
 handle_cast({setup,Peer,#{<<"ufrag">> := Ufrag,<<"pwd">> := Pwd,<<"candidates">> := Candidates}},S0) ->
-    S=open(Peer,S0),
+    %% New credentials from a neighbour that already had a path: it restarted
+    %% or began a new ICE session, and the old path leads nowhere. Start a
+    %% fresh one rather than send gossip into the old.
+    S=case maps:find(Peer,maps:get(paths,S0)) of
+        {ok,#{remote := {U,P}}} when {U,P}=/={Ufrag,Pwd} -> open(Peer,close(Peer,S0));
+        _ -> open(Peer,S0)
+    end,
     #{agent := Agent}=Path=maps:get(Peer,maps:get(paths,S)),
     case maps:get(remote,Path,undefined) of
         {Ufrag,Pwd} -> {noreply,S};  % the same setup again
@@ -121,10 +128,16 @@ event(Peer,{connection_state_change,State},#{agent := Agent}=Path,S) when State=
     put_path(Peer,Path#{state := connected},S);
 event(Peer,{connection_state_change,State},_,S) when State=:=failed;State=:=closed ->
     failed(Peer,S);
+%% A datagram on a path still "checking" proves the pair works (RFC 8445
+%% allows data on any valid pair), so the path counts as connected.
+event(Peer,{data,_}=Data,#{state := checking,agent := Agent}=Path,S) ->
+    ets:insert(table(),{Peer,Agent}),
+    event(Peer,Data,Path#{state := connected},S);
 event(Peer,{data,Sealed},#{received := N}=Path,S) ->
-    case ba_session_scope:whereis(ba_session_control) of
+    %% Gossip first; it hands Session-control packets on to ba_session_control.
+    case ba_session_scope:whereis(ba_session_gossip) of
         undefined -> ok;
-        Control -> Control ! {desk_delivery,direct,Peer,Sealed}
+        Gossip -> Gossip ! {datagram,Peer,Sealed}
     end,
     put_path(Peer,Path#{received := N+1},S);
 event(_,_,_,S) -> S.

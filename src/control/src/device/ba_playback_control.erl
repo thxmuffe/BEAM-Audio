@@ -91,10 +91,9 @@ execute(#{from := Peer,direction := Direction}=Action,S) ->
         _ -> reply(Peer,unavailable),S
     end.
 
-eligible(#{from := Peer,context := #{link := Link,session := Session},incarnation := Inc,deadline := Until}) ->
+eligible(#{from := Peer,incarnation := Inc,deadline := Until}) ->
     try
         true=now_ms()<Until andalso not ba_app_session:excluded(Peer),
-        {ok,#{link := Link,session := Session}}=ba_session_control:audio_context(Peer),
         {ok,#{policy := #{members := Members,defaults := Defaults,removed := Removed},
               local_permissions := Local}}=ba_session_membership:current(),
         false=lists:member(Peer,Removed),

@@ -77,12 +77,15 @@ join_certificate_test() ->
 
 genesis_and_participant_permissions_test() ->
     {A,Key}=key(),{I,_}=invitation(A,Key),
-    G=ba_session_passport:genesis(I,[<<"status_read">>]),
+    G=ba_session_passport:genesis(I,[<<"capabilities_read">>]),
     ?assertEqual(ok,ba_session_passport:policy(G)),?assertEqual(0,maps:get(<<"revision">>,G)),
     ?assert(ba_session_privileges:has(grant,A,G)),
     ?assertException(error,_,ba_session_passport:policy(G#{<<"removed">> := [A]})),
     ?assertException(error,_,ba_session_passport:permissions([<<"spawn">>])),
-    ?assertException(error,_,ba_session_passport:permissions([<<"status_read">>,<<"status_read">>])).
+    ?assertException(error,_,ba_session_passport:permissions([<<"capabilities_read">>,<<"capabilities_read">>])),
+    %% Retired status_read grants nothing, but Session policies saved before
+    %% its retirement list it and must still verify.
+    ?assertEqual(ok,ba_session_passport:permissions([<<"capabilities_read">>,<<"status_read">>])).
 
 delegation_chain_reaches_the_creator_test() ->
     {A,AKey}=key(),{B,BKey}=key(),{C,CKey}=key(),{I,_}=invitation(A,AKey),

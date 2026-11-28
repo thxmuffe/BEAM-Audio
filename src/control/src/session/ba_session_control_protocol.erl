@@ -9,9 +9,9 @@
 %% request when it arrives, and ba_device_request decides it. A relationship
 %% with a peer exists while its packets keep arriving and lapses when idle.
 -module(ba_session_control_protocol).
--export([new/3, connect/3, request_status/3, request_capabilities/3,request_capabilities/4, reply_capabilities/5,chat_message/5,
+-export([new/3, connect/3, request_capabilities/3,request_capabilities/4, reply_capabilities/5,
          receive_packet/4, expire/2, reset/2, close/3, set_policy/2, peer_revision/2,
-         snapshot/1, seal/2,context/3,audio_message/5,session_message/5,request_inspection/4,reply_inspection/5]).
+         snapshot/1, seal/2,context/3,request_payload/1,audio_message/5,session_message/5,request_inspection/4,reply_inspection/5]).
 -define(DOMAIN, <<"beamaudio-session-control/v2">>).
 -define(VERSION, 4).
 %% COSE_Sign1 in CBOR (ba_cose); Reception allows 32768 after sealing.
@@ -49,6 +49,8 @@ set_policy(#{session := Session,authority := Authority,revision := Revision,
     rights(Defaults),
     true = is_list(Removed) andalso length(Removed) =< 31 andalso lists:all(fun(R) -> ba_hex:valid(R,64) end,Removed),
     S#{policy => Policy}.
+%% status_read is retired (Devices gossip their state) but stays a known name:
+%% saved Session policies still list it, and it grants nothing.
 rights(Rights) ->
     true = is_list(Rights) andalso length(Rights) =< 10 andalso lists:usort(Rights) =:= Rights,
     true = lists:all(fun(P) -> lists:member(P,[status_read,capabilities_read,stream_read,stream_subscribe,
@@ -75,8 +77,6 @@ connect(Peer, Now, S) ->
 
 lease_ms(S) -> maps:get(lease_ms,S,60000).
 
-request_status(Peer, Now, S) ->
-    request(Peer,status,<<"status.read">>,Now,S).
 request_capabilities(Peer, Now, S) ->
     request(Peer,capabilities,<<"capabilities.read">>,Now,S).
 request_capabilities(Peer,true,Now,S) -> request(Peer,capabilities,<<"capabilities.read">>,#{<<"metrics">> => true},Now,S);
@@ -190,12 +190,6 @@ context(Peer,Now,S) ->
     Link = active(Peer,Now,S),
     #{session := Session} = maps:get(policy,S),
     #{peer => Peer,link => maps:get(id,Link),deadline => maps:get(deadline,Link),session => Session}.
-chat_message(Peer,Id,Text,Now,S) ->
-    attempt(fun() ->
-        true=ba_hex:valid(Id,32),Payload=#{<<"text">> => Text},payload(<<"chat.message">>,Payload),
-        sendable(Peer,Now,S),
-        {Packet,Next}=outgoing(Peer,<<"chat.message">>,Id,Payload,Now,S),{ok,Packet,Next}
-    end,S).
 
 audio_message(Peer,Id,Payload,Now,S) ->
     attempt(fun() ->
@@ -228,7 +222,6 @@ dispatch(Peer, #{<<"op">> := Op,<<"request">> := Request,<<"payload">> := Payloa
 %% without one are dropped without changing replay state.
 forbidden(Peer,Op,Request,_Payload,Now,S) ->
     {Reply,Value} = case Op of
-        <<"status.read">> -> {<<"status.error">>,#{<<"reason">> => <<"forbidden">>}};
         <<"capabilities.read">> -> {<<"capabilities.error">>,#{<<"reason">> => <<"forbidden">>}};
         <<"inspect.read">> -> {<<"inspect.error">>,#{<<"reason">> => <<"forbidden">>}};
         _ -> error(forbidden)
@@ -238,16 +231,10 @@ forbidden(Peer,Op,Request,_Payload,Now,S) ->
 
 authorized(Peer,Op,Request,Payload,Now,S) ->
     case Op of
-        <<"chat.message">> ->
-            {ok,[],[{chat,Request,maps:get(<<"text">>,Payload),context(Peer,Now,S)}],S};
         <<"session.request">> ->
             {ok,[],[{session,Request,Payload,context(Peer,Now,S)}],S};
         <<"stream.message">> ->
             {ok,[],[{audio,Request,Payload,context(Peer,Now,S)}],S};
-        <<"status.read">> ->
-            Value = #{<<"protocol">> => 1,<<"link">> => <<"authorized">>},
-            {Packet,Next} = outgoing(Peer,<<"status.reply">>,Request,Value,Now,S),
-            {ok,[Packet],[],Next};
         <<"capabilities.read">> ->
             Answering = maps:get(answering,S),
             false = maps:is_key(Peer,Answering),
@@ -259,13 +246,11 @@ authorized(Peer,Op,Request,Payload,Now,S) ->
         <<"inspect.read">> ->
             Answering=maps:get(answering,S),false=maps:is_key(Peer,Answering),
             {ok,[],[{inspect_read,Request,Payload}],S#{answering := Answering#{Peer => Request}}};
-        _ when Op =:= <<"status.reply">>; Op =:= <<"status.error">>;
-               Op =:= <<"capabilities.reply">>; Op =:= <<"capabilities.error">>;
+        _ when Op =:= <<"capabilities.reply">>; Op =:= <<"capabilities.error">>;
                Op =:= <<"inspect.reply">>; Op =:= <<"inspect.error">> ->
             Pending = maps:get(pending,S),
             #{request := Request,kind := Kind,deadline := Deadline} = maps:get(Peer,Pending),
             Kind = case Op of
-                <<"status.",_/binary>> -> status;
                 <<"inspect.",_/binary>> -> inspection;
                 _ -> capabilities
             end,
@@ -344,26 +329,18 @@ verify(Packet, From) when is_binary(Packet), byte_size(Packet) =< ?MAX ->
     [true = uint(maps:get(K,Body)) || K <- [<<"seq">>,<<"revision">>,<<"sent">>]],
     payload(maps:get(<<"op">>,Body),maps:get(<<"payload">>,Body)), Body.
 
+%% A request carried as a gossip record (ba_session_gossip): one of the kinds
+%% Devices ask each other, not the gossip exchange or replicated state.
+request_payload(#{<<"kind">> := Kind}=P) ->
+    true = lists:member(Kind,[<<"playback_step">>,<<"playback_result">>,<<"privilege_release">>,<<"rename_request">>,
+                              <<"response_request">>,<<"remove_request">>,<<"ended">>]),
+    payload(<<"session.request">>,P),ok.
+
 payload(Op,P) when Op =:= <<"hello">>; Op =:= <<"ready">> -> ba_session_passport:exact(P,[]);
-payload(<<"chat.message">>,P) ->
-    ba_session_passport:exact(P,[<<"text">>]),Text=maps:get(<<"text">>,P),
-    true=is_binary(Text) andalso byte_size(Text)>0 andalso byte_size(Text)=<4096,
-    true=is_list(unicode:characters_to_list(Text));
 payload(<<"session.request">>,#{<<"kind">> := Kind}=P) ->
     case Kind of
         <<"playback_step">> -> ba_playback_control:validate(P);
         <<"playback_result">> -> ba_playback_control:validate(P);
-        %% The gossip exchange (ba_session_gossip checks each record's signature).
-        <<"digest">> ->
-            ba_session_passport:exact(P,[<<"kind">>,<<"digest">>]),true = ba_hex:valid(maps:get(<<"digest">>,P),32);
-        <<"summary">> ->
-            ba_session_passport:exact(P,[<<"kind">>,<<"entries">>]),Entries = maps:get(<<"entries">>,P),
-            true = is_map(Entries) andalso map_size(Entries) =< 128,
-            maps:foreach(fun(Id,Rev) -> true = ba_hex:valid(Id,32) andalso is_integer(Rev) andalso Rev > 0 end,Entries);
-        <<"records">> ->
-            ba_session_passport:exact(P,[<<"kind">>,<<"records">>]),Records = maps:get(<<"records">>,P),
-            true = is_map(Records) andalso map_size(Records) =< 4,
-            maps:foreach(fun(Id,R) -> true = ba_hex:valid(Id,32) andalso is_binary(R) andalso byte_size(R) =< 6144 end,Records);
         %% A neighbour's ICE setup for the direct path (ba_direct).
         <<"path">> ->
             ba_session_passport:exact(P,[<<"kind">>,<<"ufrag">>,<<"pwd">>,<<"candidates">>]),
@@ -372,11 +349,6 @@ payload(<<"session.request">>,#{<<"kind">> := Kind}=P) ->
             Candidates = maps:get(<<"candidates">>,P),
             true = is_map(Candidates) andalso map_size(Candidates) =< 16,
             maps:foreach(fun(N,C) -> true = byte_size(N) =< 2 andalso is_binary(C) andalso byte_size(C) =< 256 end,Candidates);
-        %% Request board entries (ba_session_board checks each signature).
-        <<"board">> ->
-            ba_session_passport:exact(P,[<<"kind">>,<<"entries">>]),Entries = maps:get(<<"entries">>,P),
-            true = is_map(Entries) andalso map_size(Entries) =< 6,
-            maps:foreach(fun(Id,E) -> true = ba_hex:valid(Id,32) andalso is_binary(E) andalso byte_size(E) =< 2048 end,Entries);
         <<"privilege_release">> ->
             ba_session_passport:exact(P,[<<"kind">>,<<"privilege">>]),ok = ba_session_passport:permissions([maps:get(<<"privilege">>,P)]);
         <<"rename_request">> ->
@@ -393,18 +365,8 @@ payload(<<"session.request">>,#{<<"kind">> := Kind}=P) ->
                     ok = ba_response_time:valid(Ms)
             end;
         <<"remove_request">> -> ba_session_passport:exact(P,[<<"kind">>,<<"device">>]),true = ba_hex:valid(maps:get(<<"device">>,P),64);
-        <<"ended">> -> ba_session_passport:exact(P,[<<"kind">>]);
-        %% A signed rights statement; membership verifies its signer chain.
-        <<"policy">> ->
-            ba_session_passport:exact(P,[<<"kind">>,<<"signer">>,<<"state">>]),true = ba_hex:valid(maps:get(<<"signer">>,P),64),
-            State = maps:get(<<"state">>,P),true = is_binary(State) andalso byte_size(State) =< 16384
+        <<"ended">> -> ba_session_passport:exact(P,[<<"kind">>])
     end;
-payload(<<"status.read">>,P) -> ba_session_passport:exact(P,[]);
-payload(<<"status.reply">>,P) ->
-    ba_session_passport:exact(P,[<<"protocol">>,<<"link">>]),
-    #{<<"protocol">> := 1,<<"link">> := <<"authorized">>} = P;
-payload(<<"status.error">>,P) ->
-    ba_session_passport:exact(P,[<<"reason">>]), #{<<"reason">> := <<"forbidden">>} = P;
 payload(<<"capabilities.read">>,#{<<"metrics">> := true,<<"diagnostics">> := Options}=P) ->
     ba_session_passport:exact(P,[<<"metrics">>,<<"diagnostics">>]),ba_audio_diagnostics:validate_options(Options);
 payload(<<"capabilities.read">>,#{<<"metrics">> := true}=P) -> ba_session_passport:exact(P,[<<"metrics">>]);

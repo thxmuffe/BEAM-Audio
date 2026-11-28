@@ -1,4 +1,4 @@
-"""Ephemeral membership through two independent Desk service instances; no apps."""
+"""Membership through two independent local Receptions; no apps."""
 import importlib.util
 import shutil
 import socket
@@ -65,14 +65,14 @@ def main():
             assert y.request('join_session',invitation=invitation)['ok']
             authorized(y);sync(a,x,y);connect(x,y)
             # Joined Devices hold the default rights (ba_session_membership:defaults/0).
-            assert x.request('read',peer=y.identity['id'])['ok']
+            assert x.request('capabilities',peer=y.identity['id'])['ok']
             for r in members:
-                assert a.request('grant',peer=r.identity['id'],permissions=['capabilities_read','status_read'])['ok']
+                assert a.request('grant',peer=r.identity['id'],permissions=['capabilities_read','stream_read'])['ok']
             sync(a,x,y);connect(x,y)
-            assert x.request('read',peer=y.identity['id'])['ok']
-            assert y.request('read',peer=x.identity['id'])['ok']
+            assert x.request('capabilities',peer=y.identity['id'])['ok']
+            assert y.request('capabilities',peer=x.identity['id'])['ok']
             # A single Desk worker or service failure cannot cascade into core
-            # owners, links or the other Desk.
+            # processes, links or the other Desk.
             connect(a,y)
             identities=[r.request('backend_ids') for r in (a,x,y)]
             for _ in range(3):
@@ -80,7 +80,7 @@ def main():
                 control.wait(a,lambda s:s['relay']['desks'][urls[0]]['connected'])
             desks[0].kill();desks[0].wait(timeout=5)
             time.sleep(.5)
-            assert x.request('read',peer=y.identity['id'])['ok']
+            assert x.request('capabilities',peer=y.identity['id'])['ok']
             for r,old in zip((a,x,y),identities):assert r.request('backend_ids')==old
             desks[0]=relay.start_desk(ports[0])
             control.wait(a,lambda s:s['relay']['desks'][urls[0]]['connected'])
@@ -88,11 +88,15 @@ def main():
             old_id = x.identity['id']
             connect(a, x)
             assert a.request('revoke',peer=old_id)['ok']
-            # Kick is not Ban: the kicked Device leaves, then returns through the same link.
-            control.wait(x,lambda s:s['membership']['state']!='authorized')
+            # Removal is not a ban: the removed Device's Session ends (its Session
+            # runtime stops), and it can return with the invitation.
+            end=time.monotonic()+25
+            while x.request('session_status').get('state')!='idle':
+                assert time.monotonic()<end,'removed Device kept its Session'
+                time.sleep(.1)
             assert x.request('join_session',invitation=invitation)['ok']
             control.wait(x,lambda s:s['membership']['state']=='authorized')
-            # Ephemeral session end: Owner departure terminates gathering
+            # End (needs end_session) stops the Session on every Device.
             x.close()
             assert a.request('end_session')['ok']
             end=time.monotonic()+15
@@ -105,7 +109,7 @@ def main():
                         break
                     assert time.monotonic()<end,lifecycle
                     time.sleep(.1)
-            print('PASS: shared invitation admits distinct Devices; leave/rejoin; kicked Device returns by invitation; two independent Desks, one Owner/Session; capability-limited messages; explicit grants; Desk failure isolation; revocation; ephemeral teardown; no OTP distribution or apps')
+            print('PASS: shared invitation admits distinct Devices; leave/rejoin; removed Device returns by invitation; two independent Desks; capability-limited messages; explicit grants; Desk failure isolation; revocation; ephemeral teardown; no OTP distribution or apps')
         finally:
             for r in runtimes:r.close()
             for d in desks:

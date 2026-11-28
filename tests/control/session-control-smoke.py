@@ -108,7 +108,7 @@ def main():
         assert b.request("join", invitation=invitation, desk=args.url)["ok"]
         wait(b, lambda s: s["membership"]["state"] == "authorized")
         assert a.request("grant", peer=b.identity["id"],
-                         permissions=["capabilities_read", "status_read"])["ok"]
+                         permissions=["capabilities_read"])["ok"]
         revision = a.request("snapshot")["membership"]["revision"]
         wait(b, lambda s: s["membership"]["state"] == "authorized" and
              s["membership"]["revision"] == revision)
@@ -124,12 +124,13 @@ def main():
                     local.request("direct")[peer]["received"] == 0:
                 assert __import__("time").time() < deadline, local.request("direct")
                 __import__("time").sleep(0.2)
-            status = local.request("read", peer=peer)
-            assert status == {"ok": True, "value": {"protocol": 1, "link": "authorized"}}, status
+            # A signed request and its signed reply cross the authorized link.
+            caps = local.request("capabilities", peer=peer)
+            assert caps.get("ok") and len(caps["value"]["instance"]) == 32 and caps["value"]["device_name"], caps
         before = b.request("snapshot")["rejected"]
         assert a.request("attack", peer=b.identity["id"]) == {"ok": True}
         wait(b, lambda s: s["rejected"] >= before + 3)
-        assert a.request("read", peer=b.identity["id"])["ok"]
+        assert a.request("capabilities", peer=b.identity["id"])["ok"]
         for runtime in runtimes:
             s = runtime.request("snapshot")
             assert s["node"] == "nonode@nohost" and s["nodes"] == []

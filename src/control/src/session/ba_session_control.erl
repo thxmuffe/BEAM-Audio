@@ -1,12 +1,10 @@
 %% Desk adapter. Owns the authenticated links to peers, never OTP distribution or audio.
 -module(ba_session_control).
 -behaviour(gen_server).
--export([start_link/0, snapshot/0, connect/1, exclude/1, read_status/1,read_capabilities/1,read_capabilities/2,read_inspection/2]).
--export([session_request/2,send_session_request/2,introduce/1,audio_message/3,chat_message/3,audio_context/1]).
+-export([start_link/0, snapshot/0, connect/1, exclude/1, read_capabilities/1,read_capabilities/2,read_inspection/2]).
+-export([session_request/2,send_session_request/2,introduce/1,audio_message/3,audio_context/1]).
 -export([init/1, handle_call/3, handle_cast/2, handle_info/2, terminate/2, format_status/1]).
--define(BEHIND_MS,2000).
 
-chat_message(Peer,Id,Text) -> gen_server:call(ba_session_scope:ref(?MODULE),{chat_message,Peer,Id,Text}).
 audio_message(Peer,Id,Payload) -> gen_server:call(ba_session_scope:ref(?MODULE),{audio_message,Peer,Id,Payload}).
 audio_context(Peer) -> gen_server:call(ba_session_scope:ref(?MODULE),{audio_context,Peer}).
 
@@ -15,15 +13,24 @@ audio_context(Peer) -> gen_server:call(ba_session_scope:ref(?MODULE),{audio_cont
 introduce(Peer) -> gen_server:cast(ba_session_scope:ref(?MODULE),{introduce,Peer}).
 %% Signed Session requests from membership to the Devices that execute them.
 %% Asynchronous: membership is called by this process for snapshots.
-session_request(Peers,Payload) -> gen_server:cast(ba_session_scope:ref(?MODULE),{session_request,Peers,Payload}).
+%% Requests to a Device travel as gossip records addressed to it (PLAN 4c);
+%% the gossip exchange, path setup and replicated state stay messages here.
+session_request(Peers,Payload) ->
+    case request(Payload) of
+        true -> [ba_session_gossip:request(P,Payload) || P <- Peers],ok;
+        false -> gen_server:cast(ba_session_scope:ref(?MODULE),{session_request,Peers,Payload})
+    end.
 send_session_request(Peer,Payload) ->
-    gen_server:call(ba_session_scope:ref(?MODULE),{session_request,Peer,Payload}).
+    case request(Payload) of
+        true -> ba_session_gossip:request(Peer,Payload);
+        false -> gen_server:call(ba_session_scope:ref(?MODULE),{session_request,Peer,Payload})
+    end.
+request(Payload) -> try ba_session_control_protocol:request_payload(Payload)=:=ok catch _:_ -> false end.
 
 start_link() -> gen_server:start_link(ba_session_scope:registration(?MODULE),?MODULE,[],[]).
 snapshot() -> gen_server:call(ba_session_scope:ref(?MODULE),snapshot).
 exclude(Peer) -> gen_server:call(ba_session_scope:ref(?MODULE),{exclude,Peer}).
 connect(Peer) -> gen_server:call(ba_session_scope:ref(?MODULE),{connect,Peer}).
-read_status(Peer) -> gen_server:call(ba_session_scope:ref(?MODULE),{read_status,Peer},7000).
 read_capabilities(Peer) -> gen_server:call(ba_session_scope:ref(?MODULE),{read_capabilities,Peer},7000).
 read_capabilities(Peer,Metrics) -> gen_server:call(ba_session_scope:ref(?MODULE),{read_capabilities,Peer,Metrics},7000).
 read_inspection(Peer,Query) -> gen_server:call(ba_session_scope:ref(?MODULE),{read_inspection,Peer,Query},7000).
@@ -59,15 +66,6 @@ handle_call({exclude,Peer},_,#{protocol := P}=S) ->
     case maps:find(Peer,live(P)) of {ok,Link} -> drop_link(Peer,maps:get(id,Link));error -> ok end,
     Next=reply(Peer,{error,peer_excluded},S),
     {reply,ok,Next#{protocol := ba_session_control_protocol:close(Peer,now_ms(),P)}};
-handle_call({chat_message,Peer,Id,Text},{Owner,_},S) ->
-    case Owner=:=ba_session_scope:whereis(ba_session_chat) of
-        false -> {reply,{error,not_chat_owner},S};
-        true ->
-            case ba_session_control_protocol:chat_message(Peer,Id,Text,now_ms(),maps:get(protocol,S)) of
-                {ok,Packet,P} -> case send(Peer,Packet,S) of ok -> {reply,ok,S#{protocol := P}};Error -> {reply,Error,S} end;
-                {error,R,_} -> {reply,{error,R},S}
-            end
-    end;
 handle_call({audio_context,Peer},_,S) ->
     Result = try {ok,ba_session_control_protocol:context(Peer,now_ms(),maps:get(protocol,S))}
         catch _:_ -> {error,no_authorized_link} end,
@@ -94,13 +92,8 @@ handle_call({read_capabilities,Peer,Metrics},From,S) when is_boolean(Metrics);is
     request_reply(Peer,ba_session_control_protocol:request_capabilities(Peer,Metrics,now_ms(),maps:get(protocol,S)),From,S);
 handle_call({read_inspection,Peer,Query},From,S) ->
     request_reply(Peer,ba_session_control_protocol:request_inspection(Peer,Query,now_ms(),maps:get(protocol,S)),From,S);
-handle_call({Operation,Peer},From,S)
-        when Operation =:= read_status; Operation =:= read_capabilities ->
-    Result = case Operation of
-        read_status -> ba_session_control_protocol:request_status(Peer,now_ms(),maps:get(protocol,S));
-        read_capabilities -> ba_session_control_protocol:request_capabilities(Peer,now_ms(),maps:get(protocol,S))
-    end,
-    request_reply(Peer,Result,From,S);
+handle_call({read_capabilities,Peer},From,S) ->
+    request_reply(Peer,ba_session_control_protocol:request_capabilities(Peer,now_ms(),maps:get(protocol,S)),From,S);
 handle_call(_,_,S) -> {reply,{error,unsupported},S}.
 handle_cast({introduce,Peer},S) ->
     {_,_,Next} = connect_peer(Peer,S),{noreply,Next};
@@ -115,7 +108,7 @@ send_session_request(Peer,Payload,S) ->
     case ba_session_control_protocol:session_message(Peer,Id,Payload,now_ms(),maps:get(protocol,S)) of
         {ok,Packet,Protocol} ->
             Next=S#{protocol := Protocol},
-            case send(Peer,maps:get(<<"kind">>,Payload),Packet,S) of
+            case send(Peer,Packet,S) of
                 ok -> {ok,Next};
                 Error -> {Error,ba_diagnostics:count(session_request_unsent,Next)}
             end;
@@ -150,7 +143,7 @@ handle_info({desk_delivery,Via,Peer,Delivered},S) ->
         true ->
             case ba_session_control_protocol:receive_packet(Peer,Packet,now_ms(),maps:get(protocol,S)) of
                 {ok,Packets,Events,Protocol} ->
-                    Next = behind(Peer,lists:foldl(fun(E,Acc) -> event(Peer,E,Acc) end,S#{protocol := Protocol},Events)),
+                    Next = lists:foldl(fun(E,Acc) -> event(Peer,E,Acc) end,S#{protocol := Protocol},Events),
                     case lists:all(fun(P) -> send(Peer,P,Next) =:= ok end,Packets) of
                         true -> {noreply,Next};
                         false -> {noreply,rejected(transport_failed,Next)}
@@ -190,18 +183,7 @@ request_reply(Peer,Result,From,#{callers := Callers}=S) ->
 send(Peer,Packet,#{config := #{envelope := Key,policy := #{session := Session}}}) ->
     ba_session_desks:send(Peer,<<"session_control">>,base64:encode(ba_session_passport:seal_envelope(Key,Session,Packet)));
 send(_,_,_) -> {error,no_link}.
-%% Gossip goes on the direct path to the neighbour when one is connected;
-%% Reception carries it only when none is (PLAN 4c).
-send(Peer,Kind,Packet,#{config := #{envelope := Key,policy := #{session := Session}}}=S)
-        when Kind=:= <<"digest">>;Kind=:= <<"summary">>;Kind=:= <<"records">> ->
-    case ba_direct:send(Peer,ba_session_passport:seal_envelope(Key,Session,Packet)) of
-        ok -> ok;
-        %% No connected path, or a packet too large for one datagram.
-        {error,_} -> send(Peer,Packet,S)
-    end;
-send(Peer,_,Packet,S) -> send(Peer,Packet,S).
-event(Peer,{reply,<<"status.reply">>,Value},S) -> reply(Peer,{ok,Value},S);
-event(Peer,{reply,<<"status.error">>,_},S) -> reply(Peer,{error,forbidden},S);
+
 event(Peer,{reply,<<"capabilities.reply">>,Value},S) -> reply(Peer,{ok,Value},S);
 event(Peer,{reply,<<"capabilities.error">>,#{<<"reason">> := Reason}},S) ->
     reply(Peer,{error,binary_to_existing_atom(Reason)},S);
@@ -244,14 +226,6 @@ event(Peer,{capabilities_read,Request,Metrics},S) ->
             end;
         {error,_,_} -> rejected(capability_reply_failed,S)
     end;
-event(_,{chat,Id,Text,Context},S) ->
-    case ba_session_scope:whereis(ba_session_chat) of
-        undefined -> S;
-        P -> case process_info(P,message_queue_len) of
-            {message_queue_len,N} when N<64 -> P ! {session_chat,Context,Id,Text},S;
-            _ -> ba_diagnostics:count(chat_mailbox_overloaded,S)
-        end
-    end;
 event(_,{audio,Id,Payload,Context},S) ->
     case audio_notify({session_audio,Context,Id,Payload}) of
         {error,overloaded} -> ba_diagnostics:count(audio_owner_overloaded,S);
@@ -268,20 +242,6 @@ event(Peer,authorized,S) ->
     critical_audio_notify({audio_link_up,Context}),
     Revision = ba_session_control_protocol:peer_revision(Peer,maps:get(protocol,S)),
     gen_server:cast(ba_session_scope:ref(ba_session_membership),{encountered,Peer,Revision}),S.
-
-%% Every packet carries its sender's statement revision. A linked peer that is
-%% behind missed a change (sharing is a single send): share it again, at most
-%% every ?BEHIND_MS per peer, so a lost update heals on ordinary traffic.
-behind(Peer,#{protocol := P}=S) ->
-    Mine = maps:get(revision,maps:get(policy,P)),Now = now_ms(),
-    Told = maps:get(told_behind,S,#{}),
-    case ba_session_control_protocol:peer_revision(Peer,P) < Mine andalso
-         Now-maps:get(Peer,Told,Now-?BEHIND_MS) >= ?BEHIND_MS of
-        true ->
-            gen_server:cast(ba_session_scope:ref(ba_session_membership),{behind,Peer}),
-            S#{told_behind => (maps:filter(fun(_,T) -> Now-T < ?BEHIND_MS end,Told))#{Peer => Now}};
-        false -> S
-    end.
 
 reply(Peer,Result,#{callers := Callers} = S) ->
     case maps:take(Peer,Callers) of
