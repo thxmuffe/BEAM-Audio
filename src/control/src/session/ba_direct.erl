@@ -37,7 +37,10 @@
 -ifdef(TEST).
 -export([answer/3]).
 -endif.
--define(CANDIDATES,16).
+%% A path promise fits one datagram: at most this many candidates, and at
+%% most ?CANDIDATE_BYTES of them in all (ba_session_gossip checks the same).
+-define(CANDIDATES,8).
+-define(CANDIDATE_BYTES,640).
 %% The largest datagram that crosses networks without IP fragmentation.
 -define(DATAGRAM,1200).
 
@@ -173,8 +176,12 @@ promise(Peer,#{local := U,pwd := P,candidates := Cs}=Path) ->
 %% Gathering ends with this side's promise. The agent may connect before
 %% that (the controlled side takes an offer while it still gathers), so it
 %% depends only on whether this side's credentials are known yet.
-event(Peer,{new_candidate,C},#{candidates := Cs}=Path,S) when not is_map_key(local,Path),length(Cs)<?CANDIDATES ->
-    put_path(Peer,Path#{candidates := Cs++[C]},S);
+%% Candidates in the order gathered (host first), while they fit the promise.
+event(Peer,{new_candidate,C},#{candidates := Cs}=Path,S) when not is_map_key(local,Path),length(Cs)<?CANDIDATES,byte_size(C)=<256 ->
+    case lists:sum([byte_size(X) || X <- [C|Cs]])=<?CANDIDATE_BYTES of
+        true -> put_path(Peer,Path#{candidates := Cs++[C]},S);
+        false -> S
+    end;
 event(Peer,{gathering_state_change,complete},#{agent := Agent,state := State}=Path,S) when not is_map_key(local,Path) ->
     {ok,U,P}='Elixir.ExICE.ICEAgent':get_local_credentials(Agent),
     Next=Path#{local => U,pwd => P,state := case State of connected -> connected;_ -> checking end},

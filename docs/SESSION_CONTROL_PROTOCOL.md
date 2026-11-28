@@ -4,9 +4,8 @@
 
 ## Runtime and local configuration
 
-The receiver checks each request against its current signed rights statement:
-members' rights, default rights for every other joined Device, and removed
-Devices. There is no peer list: any Device whose join certificate checks out
+The receiver checks each request against the default rights every joined
+Device has; privileges are not checked (PLAN 4d). There is no peer list: any Device whose join certificate checks out
 against the invitation key may ask (see BUFFEE_MEMBERSHIP.md).
 
 No connection is needed before a request: every packet authenticates itself and
@@ -43,7 +42,7 @@ with `beamaudio-buffee-control/v1:`. The body has these exact fields:
 | `v` | Integer 3. Earlier versions are not accepted. |
 | `from`, `to`, `buffee` | Sender, intended recipient, Buffee. Reception `from` must match the signer; recipient must be local. |
 | `join` | Sender's join certificate (128 hex): its Device ID and the Session signed by the invitation key. |
-| `revision` | Sender's rights-statement revision. Informational: the newer side shares its statement. |
+| `revision` | Always 1 since PLAN 4d (there is no rights statement); kept in the schema. |
 | `session` | The sender's instance: fresh 128-bit/32-hex ID per control state (start, policy change, restart). |
 | `seq` | Nonnegative integer up to 9007199254740991; strictly increasing per sender instance. |
 | `sent` | Sender's wall-clock time, Unix milliseconds. |
@@ -56,7 +55,7 @@ with `beamaudio-buffee-control/v1:`. The body has these exact fields:
 | `capabilities.read` | Empty object. A `capabilities_read` grant. |
 | `capabilities.reply` | Exact Handler instance/revision, plus optional name, audio states and consented diagnostics ([DEVICE_HANDLER.md](DEVICE_HANDLER.md)). Must match a pending capability query. |
 | `capabilities.error` | `reason`: `forbidden` or `unavailable`. Matching pending capability query. |
-| ~~`time.message`~~ | Removed 2026-11-20: every Device reads UTC itself and the Response time is in the signed statement ([Session time](SESSION_TIME.md)) |
+| ~~`time.message`~~ | Removed 2026-11-20: every Device reads UTC itself and the Response time is a Session record ([Session time](SESSION_TIME.md)) |
 | `stream.message` | Exact flat catalogue/subscription/SDP/ICE schemas in the [stream guide](BUFFEE_STREAMS.md); requests require separate stream grants, responses must match a local attempt. |
 | `session.request` | `kind` plus exact fields: `privilege_release` (`privilege`), `rename_request` (`name`, needs on_air), `remove_request` (`device`, needs end_session, the wire spelling of kick_everyone), `ended` (a kick; needs end_session), `policy` (`signer`, signed `state`), `board` (`entries`: up to 6 signed board entries by ID), `note` (`id`, signed gossip `packet`). |
 

@@ -39,13 +39,13 @@ The delay between capture and playback that every speaker in the Session uses:
 sample n plays at its capture time on its sender's line (from the stream's
 RTCP sender reports) plus the Response time.
 
-**Setting.** The signed membership statement carries the effective delay
-(`response_ms`, 0–3000 ms) and whether adjustment is automatic
-(`response_auto`). New Sessions start in Automatic at 150 ms. Saved statements
-without a mode start in Automatic at their saved value. OpenSound offers
+**Setting.** A Session record, `response_setting`, carries the effective delay
+(`response_ms`, 0–3000 ms) and whether adjustment is automatic (`automatic`);
+the newest revision from any author stands (PLAN 4d). New Sessions start in
+Automatic at 150 ms. OpenSound offers
 Automatic, 250 ms and 2 s. Selecting a fixed value pins the shared delay.
 Returning to Automatic starts at the current value and resumes adjustment.
-Grant holders sign selections directly and on_air holders can request them.
+Grant holders write selections directly and on_air holders can request them.
 Any member can submit a measured adjustment because microphone publication
 needs no on_air privilege. The Device API accepts a whole number of
 milliseconds or the string `"automatic"` in the `offset` command's

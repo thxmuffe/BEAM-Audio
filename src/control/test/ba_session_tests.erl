@@ -133,18 +133,15 @@ kick_everyone_needs_its_own_privilege() ->
     %% A grant holder's own request needs nobody else's approval.
     ok=ba_session_membership:request_privilege(Kick),
     ok=ba_session:kick_everyone(),?assertEqual(#{state => idle},ba_session:status()).
-%% Kick drops the Device's privileges; it is not a Ban, so the policy's
-%% removed list stays empty and the invitation link still admits it.
+%% A kick asks the Device to leave (PLAN 4d); it is not a Ban, and the
+%% invitation link still admits it. The kicker stays in the Session.
 kick_is_not_ban() ->
     ok=ba_session:create(<<"Kick">>,[<<"ws://127.0.0.1:4000/relay/v1">>],undefined),
     Peer=binary:copy(<<"7">>,64),
     ok=ba_session_membership:grant_privilege(Peer,ba_session_privileges:wire(on_air)),
-    {ok,#{policy := #{members := Before}}}=ba_session_membership:current(),
-    ?assert(maps:is_key(Peer,Before)),
     ok=ba_session_membership:revoke(Peer),
-    {ok,#{policy := #{members := After,removed := Removed}}}=ba_session_membership:current(),
-    ?assertNot(maps:is_key(Peer,After)),
-    ?assertEqual([],Removed),
+    ?assertEqual({error,invalid_revocation},ba_session_membership:revoke(maps:get(id,ba_session:status()))),
+    ?assertEqual(authorized,maps:get(state,ba_session:status())),
     ok=ba_session:kick_everyone().
 leave_and_resume_owner() ->
     ok=ba_session:create(<<"Remember ownership">>,[<<"ws://127.0.0.1:4000/relay/v1">>],undefined),

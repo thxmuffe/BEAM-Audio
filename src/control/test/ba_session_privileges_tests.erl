@@ -2,42 +2,32 @@
 -include_lib("eunit/include/eunit.hrl").
 -define(P,ba_session_privileges).
 
-fixture() ->
-    #{<<"members">> => #{a => #{<<"permissions">> => ?P:creator([])},
-        b => #{<<"permissions">> => []},c => #{<<"permissions">> => []}}}.
-held(Id,P) -> ?P:names(?P:held(Id,P)).
+%% Privileges are what each Device promises it holds (PLAN 4d); they are read
+%% from gossip, as ba_session_gossip keeps them: {{Author,Author,Topic},Record}.
+with_promises(Promises,F) ->
+    Table=ets:new(ba_session_gossip,[named_table,public,set]),
+    [true=ets:insert(Table,{{D,D,<<"privileges">>},#{author => D,subject => D,topic => <<"privileges">>,
+        revision => 1,value => #{<<"held">> => Held}}}) || {D,Held} <- Promises],
+    try F() after ets:delete(Table) end.
 
 creator_starts_with_grant_on_air_and_kick_everyone_test() ->
-    ?assertEqual([<<"grant">>,<<"kick_everyone">>,<<"on_air">>],held(a,fixture())),
-    ?assertEqual([],held(b,fixture())).
+    ?assertEqual([<<"grant">>,<<"kick_everyone">>,<<"on_air">>],?P:names(?P:creator())).
 
-privileges_are_independent_test() ->
-    P=fixture(),{ok,P1}=?P:change(a,a,take,?P:wire(on_air),P),
-    ?assertEqual([<<"grant">>,<<"kick_everyone">>],held(a,P1)),
-    {ok,P2}=?P:change(a,b,grant,?P:wire(on_air),P1),
-    ?assertEqual([<<"on_air">>],held(b,P2)),
-    {ok,P3}=?P:change(a,b,grant,?P:wire(grant),P2),
-    ?assertEqual([<<"grant">>,<<"on_air">>],held(b,P3)),
-    {ok,P4}=?P:change(b,a,take,?P:wire(grant),P3),
-    ?assertEqual([<<"kick_everyone">>],held(a,P4)),
-    ?assertEqual({error,grant_required},?P:change(a,c,grant,?P:wire(on_air),P4)).
+promised_privileges_are_read_from_gossip_test() ->
+    A=binary:copy(<<"A">>,64),B=binary:copy(<<"B">>,64),
+    with_promises([{A,?P:creator()},{B,[?P:wire(on_air)]}],fun() ->
+        ?assertEqual([?P:wire(on_air)],?P:promised(B)),
+        ?assertEqual([],?P:promised(binary:copy(<<"C">>,64))),
+        ?assertEqual([A],?P:holders(grant)),
+        ?assertEqual(lists:sort([A,B]),lists:sort(?P:holders(on_air)))
+    end).
 
-only_grant_holders_change_privileges_test() ->
-    {ok,P}=?P:change(a,b,grant,?P:wire(on_air),fixture()),
-    ?assertEqual({error,grant_required},?P:change(b,c,grant,?P:wire(grant),P)),
-    ?assertEqual({error,grant_required},?P:change(c,c,grant,?P:wire(on_air),P)),
-    ?assertEqual({error,unknown_device},?P:change(a,d,grant,?P:wire(on_air),P)).
-
-no_grant_holder_is_a_valid_continuing_session_test() ->
-    {ok,P}=?P:change(a,a,take,?P:wire(grant),fixture()),
-    ?assertEqual([],?P:holders(grant,P)),
-    ?assertEqual([<<"kick_everyone">>,<<"on_air">>],held(a,P)).
-
-kick_everyone_is_its_own_privilege_test() ->
-    {ok,P}=?P:change(a,b,grant,?P:wire(kick_everyone),fixture()),
-    ?assert(?P:has(kick_everyone,b,P)),?assertNot(?P:has(grant,b,P)),
-    {ok,P1}=?P:change(a,a,take,?P:wire(kick_everyone),P),
-    ?assertNot(?P:has(kick_everyone,a,P1)),?assert(?P:has(grant,a,P1)).
+only_known_privileges_are_valid_test() ->
+    ?assert(?P:valid([])),
+    ?assert(?P:valid(?P:creator())),
+    ?assertNot(?P:valid([?P:wire(on_air),?P:wire(grant)])),  % not sorted
+    ?assertNot(?P:valid([<<"stream_subscribe">>])),
+    ?assertNot(?P:valid(<<"owner">>)).
 
 microphone_contribution_needs_no_privilege_test() ->
     ?assert(?P:may_publish([],<<"microphone">>)),

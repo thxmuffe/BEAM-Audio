@@ -175,14 +175,12 @@ connection_view(#{remembered := Saved}=S) ->
 owner_id(#{config := #{invitation := Link}}) ->
     try {_,I}=ba_session_passport:parse_invitation(Link),maps:get(<<"authority">>,I) catch _:_ -> <<>> end;
 owner_id(_) -> <<>>.
-%% Whether this Device holds grant in its saved policy for the remembered
-%% Session; with no signed change yet, revision 0 gives grant to the creator.
+%% Whether this Device holds grant in the remembered Session, by its saved
+%% privileges; never saved, the creator holds every privilege.
 holds_grant(#{session := Session}=Saved) ->
     {Public,_}=ba_device_store:identity(),Id=binary:encode_hex(Public),
     try maps:get(Session,ba_device_store:load(saved_sessions,#{})) of
-        #{signer := Signer,signed := Packet} ->
-            St=ba_session_passport:statement(Packet,Signer),
-            ba_session_privileges:has(grant,Id,maps:get(<<"policy">>,St));
+        #{held := Held} -> ba_session_privileges:has(grant,Held);
         _ -> Id=:=owner_id(Saved)
     catch _:_ -> false end;
 holds_grant(_) -> false.

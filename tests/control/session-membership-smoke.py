@@ -29,12 +29,10 @@ def main():
     with tempfile.TemporaryDirectory() as state:
         def runtime(name,seed=None):
             r=control.Runtime(paths,seed=seed,state=str(Path(state)/name));runtimes.append(r);return r
-        def authorized(r,revision=None):
-            return control.wait(r,lambda s:s['membership']['state']=='authorized' and
-                (revision is None or s['membership']['revision']==revision))
+        def authorized(r):
+            return control.wait(r,lambda s:s['membership']['state']=='authorized')
         def sync(a,*members):
-            revision=a.request('snapshot')['membership']['revision']
-            for r in members: authorized(r,revision)
+            for r in members: authorized(r)
         def present(a,b):
             # Each pair discovers and proves the link independently.
             for r,peer in ((a,b),(b,a)):

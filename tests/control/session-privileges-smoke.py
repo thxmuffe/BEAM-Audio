@@ -39,8 +39,9 @@ def main():
             def holds(d, *wanted):
                 return control.wait(d, lambda s: s['membership']['state'] == 'authorized'
                                     and NAMED & set(s['membership']['privileges']) == set(wanted))
-            def revision(d, rev):
-                return control.wait(d, lambda s: s['membership']['revision'] == rev)
+            def knows_grant(d, holder):
+                # Privileges are promises every Device hears (PLAN 4d).
+                return control.wait(d, lambda s: holder.identity['id'] in s['membership']['grant_holders'])
             def clocks(*ds):
                 started=time.monotonic();deadline=started+10;trace=[]
                 def view(d):
@@ -50,7 +51,7 @@ def main():
                     if not trace or trace[-1][1]!=v:trace.append((round(time.monotonic()-started,1),v))
                     # On failure: final clocks, membership views and the state timeline.
                     assert time.monotonic()<deadline, ([(d.identity["id"][:8],d.request("clock_snapshot"),
-                        {k:d.request('snapshot')['membership'].get(k) for k in ('privileges','participants','state','revision')}) for d in ds],trace)
+                        {k:d.request('snapshot')['membership'].get(k) for k in ('privileges','participants','state')}) for d in ds],trace)
                     time.sleep(.05)
             def told(d, subject, text):
                 # Info entries are derived locally by every Device, never sent.
@@ -82,7 +83,6 @@ def main():
             control.wait(a,lambda s: s['membership']['requests'].get(b.identity['id']) == ['on_air'])
             assert a.request('grant_privilege',peer=b.identity['id'],privilege='on_air')['ok']
             holds(b,'on_air')
-            # Need-to-know: the grant holder and the Device concerned learn it; c does not.
             for d in (a, b): told(d, b, 'can now go on air')
             assert a.request('take_privilege',peer=b.identity['id'],privilege='on_air')['ok']
             holds(b)
@@ -106,8 +106,7 @@ def main():
             assert b.request('grant_privilege', peer=c.identity['id'], privilege='on_air') == {'error': 'grant_required'}
             assert a.request('grant_privilege', peer=b.identity['id'], privilege='grant')['ok']
             holds(b, 'grant', 'on_air')
-            rev = a.request('snapshot')['membership']['revision']
-            revision(c, rev)
+            knows_grant(c, b)
             clocks(a, b, c)
             # A join is a new signed member, shown once; link presence is debug-only.
             told(a, b, 'joined the Session'); told(a, c, 'joined the Session')
@@ -134,7 +133,7 @@ def main():
             assert a.identity['id'] == first_id
             a.request('start_app')
             holds(a, 'grant', 'on_air', 'kick_everyone')
-            control.wait(a, lambda s: s['membership']['revision'] == b.request('snapshot')['membership']['revision'])
+            control.wait(a, lambda s: b.identity['id'] in s['membership']['participants'])
             # The returning creator keeps its original Session identity.
             assert a.request('snapshot')['membership']['session'] == b.request('snapshot')['membership']['session']
             assert a.request('grant_privilege',peer=b.identity['id'],privilege='grant')['ok']
@@ -147,8 +146,6 @@ def main():
             assert b.request('kick_everyone')=={'error':'kick_everyone_privilege_required'}
             assert b.request('request_privilege',privilege='kick_everyone')['ok']
             holds(b,'grant','on_air','kick_everyone')
-            rev = b.request('snapshot')['membership']['revision']
-            revision(a, rev); revision(c, rev)
             assert b.request('kick_everyone')['ok']
             for d in (a, b, c):
                 deadline = time.monotonic() + 10

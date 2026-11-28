@@ -12,7 +12,7 @@ Device holds **privileges**. Chef, Guest and Owner are retired words:
 
 | Privilege | Lets the Device | Signed wire constant |
 | --- | --- | --- |
-| `grant` | Give and take back privileges, including its own; admit and remove Devices. | `owner` |
+| `grant` | Give and take back privileges, including its own; kick Devices; change Session settings. | `owner` |
 | `on_air` | Send sound other than its microphone to the Session, and edit Session settings. | `stream_publish` |
 | `kick_everyone` | Kick one Device, or every reachable Device including itself. | `end_session` |
 
@@ -21,9 +21,19 @@ Device asks, and a `grant` holder answers. A `grant` holder's own request needs
 nobody else. Creating a Session is the one grant nobody approves: the creating
 Device starts with all three. `grant` is the root privilege, since its holder
 can give itself any other; `kick_everyone` is separate so that kicking everyone is a
-deliberate step, not a security boundary against a `grant` holder. Holding the
-Session's link is what lets a Device participate; there is no separate passport.
-A returning Device gets its privileges back from the signed policy it saved.
+deliberate step, not a security boundary against a `grant` holder.
+
+**The invitation is the boundary (2026-11-29, PLAN 4d).** Holding the Session's
+link is what lets a Device participate; every record and request carries its
+join certificate. Privileges are conventions Devices keep, not checked by
+others: a Device that holds a privilege promises so (gossip topic
+`privileges`), and nobody verifies that promise. A listener plays any
+publication; a Device follows a kick or a privilege change from any Device.
+Only a Device that holds, or once held, a privilege makes such a promise, so
+Devices without privileges add nothing. There is no signed policy. A returning
+Device gets its privileges back from its own saved state. Accepted trade-off:
+anyone holding the link could ignore the conventions until others react;
+expiring links and other guards come later.
 
 **On air** is a state, not a title. The privilege says a Device may go on air;
 the Device's own user chooses when it is on air. Going off air keeps the
@@ -78,19 +88,19 @@ exchange applies when Devices reconnect. Do not add speculative mechanisms.
 shutdown, including shutdown of every Device. A remembered `grant` holder can
 reopen the same Session using the same Device identity and saved record.
 
-**Kick** removes one Device from the Session; **Kick everyone** removes every
-reachable Device, including this one, and clears their saved return intent.
-Both need `kick_everyone` (a `grant` holder may also Kick). Nothing is ended or
-destroyed: the invitation link is permanent, so anyone kicked may rejoin with it
-as a Device without privileges. Kick everyone is separate from Leave. A Session
-with no `grant` holder online, or none at all, continues with the privileges
-already given.
+**Kick** asks one Device to leave the Session; **Kick everyone** asks every
+reachable Device, and this one leaves too. A kicked Device leaves, gives up its
+privileges and clears its saved return intent. Kicking needs `kick_everyone`
+(a `grant` holder may also Kick); the kicker's Device keeps that convention.
+Nothing is ended or destroyed: the invitation link is permanent, so anyone
+kicked may rejoin with it as a Device without privileges. Kick everyone is
+separate from Leave. A Session with no `grant` holder online, or none at all,
+continues with the privileges already given.
 
 End, End Session, Destroy and moderator are retired words (2026-11-28) for
-these actions: do not use them in UI, documentation, code or error text. Signed
-wire constants keep their established spelling so that saved Session policies
-still verify: the privilege is `end_session` on the wire, and the removal
-request kind and membership state are `ended`. The Device settings key
+these actions: do not use them in UI, documentation, code or error text. Wire
+constants keep their established spelling: the privilege is `end_session` on
+the wire, and the kick request kind and membership state are `ended`. The Device settings key
 `moderator_requests` is also kept, because Devices have saved choices under it.
 
 ## Technical components

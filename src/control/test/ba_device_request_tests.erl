@@ -8,26 +8,16 @@ authorize_test() ->
     ?assertEqual({error,forbidden},A(<<"stream.message">>,#{<<"kind">> => <<"subscribe">>},[stream_read])),
     %% Stream kinds other than subscribe need no Session right.
     ?assertEqual(ok,A(<<"stream.message">>,#{<<"kind">> => <<"other">>},[])),
-    %% Any member can publish a microphone and ask a grant holder to adjust timing.
-    Response = #{<<"kind">> => <<"response_request">>},
-    ?assertEqual(ok,A(<<"session.request">>,Response,[stream_publish])),
-    ?assertEqual(ok,A(<<"session.request">>,Response,[])),
-    Selection=Response#{<<"selection">> => 250},
-    ?assertEqual({error,forbidden},A(<<"session.request">>,Selection,[])),
-    ?assertEqual(ok,A(<<"session.request">>,Selection,[stream_publish])),
+    %% Privileges are not checked (PLAN 4d): any member may ask.
+    ?assertEqual(ok,A(<<"session.request">>,#{<<"kind">> => <<"response_request">>,<<"selection">> => 250},[])),
     %% Chat and replies need no right.
     ?assertEqual(ok,A(<<"capabilities.reply">>,#{},[])).
 
+%% Privileges are conventions the sender keeps (PLAN 4d): no request about
+%% them is refused for the sender's rights.
 session_requests_test() ->
-    A = fun(Kind,Perms) -> ba_device_request:authorize(<<"session.request">>,#{<<"kind">> => Kind},Perms,0) end,
-    ?assertEqual(ok,A(<<"privilege_request">>,[])),
-    ?assertEqual(ok,A(<<"privilege_release">>,[])),
-    ?assertEqual({error,forbidden},A(<<"rename_request">>,[owner])),
-    ?assertEqual(ok,A(<<"rename_request">>,[stream_publish])),
-    ?assertEqual({error,forbidden},A(<<"remove_request">>,[owner,stream_publish])),
-    ?assertEqual(ok,A(<<"remove_request">>,[end_session])),
-    ?assertEqual({error,forbidden},A(<<"ended">>,[owner])),
-    ?assertEqual(ok,A(<<"ended">>,[end_session])).
+    A = fun(Kind) -> ba_device_request:authorize(<<"session.request">>,#{<<"kind">> => Kind},[],0) end,
+    [?assertEqual(ok,A(K)) || K <- [<<"privilege">>,<<"rename_request">>,<<"response_request">>,<<"ended">>]].
 
 %% One-shot playback steps must be fresh; other requests have no age limit.
 request_age_test() ->

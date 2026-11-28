@@ -69,7 +69,7 @@ try:
         assert first['connection']['state'] in ('rejoining', 'joined')
         restored = control.wait(member, lambda s: s['membership']['state'] == 'authorized')['membership']
         assert restored['session'] == old['session']
-        assert restored['membership'] == old['membership']
+        assert restored['privileges'] == old['privileges']
         assert member.request('start_app')['connection']['state'] == 'joined'
         # Removal is not a ban: a Device removed while its app is closed returns
         # through its saved invitation on restart.

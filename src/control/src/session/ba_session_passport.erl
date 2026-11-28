@@ -1,10 +1,9 @@
-%% Signed Session documents: the creator's permanent invitation link, the
-%% versioned privilege policy and `grant` delegation certificates. The module
-%% keeps its historical name; there is no separate passport credential.
+%% Signed Session documents: the creator's permanent invitation link, join
+%% certificates and request board entries. The module keeps its historical
+%% name; there is no separate passport credential and no signed policy (PLAN 4d).
 -module(ba_session_passport).
 -export([default_desk/0,sign/2,verify/2,decode/1,exact/2,session_id/2,mailbox/1,
-         invitation/1,link/1,parse_invitation/1,genesis/2,policy/1,statement/2,delegation/4,
-         grant_revision/3,urls/1,permissions/1,permission/1,
+         invitation/1,link/1,parse_invitation/1,urls/1,permission/1,
          invitation_key/1,join/3,joined/4,envelope_key/1,seal_envelope/3,open_envelope/3]).
 -define(DOMAIN,<<"beamaudio-session-membership/v1:">>).
 -define(MAILBOX,<<"beamaudio-session-mailbox/v1:">>).
@@ -62,8 +61,8 @@ invitation(Packet) ->
 %% v6: the shortest link that still identifies the Session and its creator.
 %% Raw bytes, base64url: version 6, creator key (32), nonce (16), secret (16),
 %% then the Reception addresses separated by newlines, left out when the only
-%% one is the default. No signature and no name: joiners verify every change
-%% against the creator key, and learn the name from the signed policy.
+%% one is the default. No signature and no name: joiners learn the name from
+%% the Session's `session_name` record.
 -define(V6,<<"beamaudio://s/">>).
 link(#{<<"authority">> := Creator,<<"nonce">> := Nonce,<<"secret">> := Secret,<<"desks">> := Desks}) ->
     true = ba_hex:valid(Secret,32),urls(Desks),
@@ -94,60 +93,7 @@ parse_invitation(Link) when is_binary(Link),byte_size(Link) =< 32768 ->
     Name = maps:get(<<"name">>,Body),true = is_binary(Name) andalso byte_size(Name)>0 andalso byte_size(Name)=<128,
     urls(maps:get(<<"desks">>,Body)),{Packet,Body}.
 
-%% Revision 0 follows from the link alone: the creator holds every privilege.
-genesis(Invitation,Defaults) ->
-    Creator=maps:get(<<"authority">>,Invitation),
-    #{<<"v">> => 3,<<"type">> => <<"policy">>,<<"session">> => maps:get(<<"session">>,Invitation),
-      <<"authority">> => Creator,<<"revision">> => 0,
-      <<"members">> => #{Creator => #{<<"permissions">> => ba_session_privileges:creator(Defaults)}},
-      <<"removed">> => []}.
-policy(P) ->
-    exact(P,[<<"v">>,<<"type">>,<<"session">>,<<"authority">>,<<"revision">>,<<"members">>,<<"removed">>]),
-    #{<<"v">> := 3,<<"type">> := <<"policy">>,<<"members">> := Members,<<"removed">> := Removed} = P,
-    true = ba_hex:valid(maps:get(<<"session">>,P),32),
-    true = is_map(Members) andalso map_size(Members) =< 16,
-    true = ba_hex:valid(maps:get(<<"authority">>,P),64),
-    natural(maps:get(<<"revision">>,P)),
-    true = is_list(Removed) andalso length(Removed) =< 31 andalso lists:usort(Removed) =:= Removed,
-    true = lists:all(fun(D) -> ba_hex:valid(D,64) andalso not maps:is_key(D,Members) end,Removed),
-    maps:foreach(fun(Id,M) -> true = ba_hex:valid(Id,64),exact(M,[<<"permissions">>]),
-        permissions(maps:get(<<"permissions">>,M)) end,Members),ok.
-%% A signed policy statement and the delegation certificates of its grant holders.
-statement(Packet,Signer) ->
-    St = verify(Packet,Signer),
-    %% The Response time is a Session setting like the name (absent: the default).
-    %% parent: the statement it was built on (absent before 2026-11-28).
-    exact(St,[<<"name">>,<<"policy">>,<<"delegations">>]++
-        [K || K <- [<<"response_ms">>,<<"response_auto">>,<<"parent">>],maps:is_key(K,St)]),
-    true = case maps:get(<<"parent">>,St,null) of null -> true;Parent -> ba_hex:valid(Parent,64) end,
-    case maps:find(<<"response_ms">>,St) of {ok,Ms} -> ok = ba_response_time:valid(Ms);error -> ok end,
-    true = is_boolean(maps:get(<<"response_auto">>,St,true)),
-    Name = maps:get(<<"name">>,St),true = is_binary(Name) andalso byte_size(Name)>0 andalso byte_size(Name)=<128,
-    ok = policy(maps:get(<<"policy">>,St)),
-    D = maps:get(<<"delegations">>,St),true = is_map(D) andalso map_size(D) =< 16,St.
-%% Issued when `grant` is given; verifiable without the issuer being present.
-delegation(Session,Issuer,Grantee,Revision) ->
-    #{<<"v">> => 1,<<"type">> => <<"delegation">>,<<"session">> => Session,
-      <<"issuer">> => Issuer,<<"grantee">> => Grantee,<<"revision">> => Revision}.
-%% Revision at which Signer received `grant`, following certificates to the creator.
-grant_revision(Signer,Creator,#{<<"policy">> := P,<<"delegations">> := D}) ->
-    chain(Signer,Creator,maps:get(<<"session">>,P),D,[]).
-chain(Creator,Creator,_,_,_) -> 0;
-chain(Grantee,Creator,Session,D,Seen) ->
-    false = lists:member(Grantee,Seen),true = length(Seen) < 16,
-    Cert = maps:get(Grantee,D),
-    Issuer = maps:get(<<"issuer">>,decode(base64:decode(maps:get(<<"body">>,decode(Cert))))),
-    Body = verify(Cert,Issuer),
-    exact(Body,[<<"v">>,<<"type">>,<<"session">>,<<"issuer">>,<<"grantee">>,<<"revision">>]),
-    #{<<"v">> := 1,<<"type">> := <<"delegation">>,<<"session">> := Session,<<"grantee">> := Grantee,<<"revision">> := R} = Body,
-    true = is_integer(R) andalso R > 0,
-    _ = chain(Issuer,Creator,Session,D,[Grantee|Seen]),R.
-
-permissions(L) ->
-    true = is_list(L) andalso length(L) =< 10 andalso lists:usort(L) =:= L,
-    [permission(P) || P <- L],ok.
 permission(<<"capabilities_read">>) -> capabilities_read;
-permission(<<"status_read">>) -> status_read;  % retired; saved policies still list it
 permission(<<"stream_read">>) -> stream_read;
 permission(<<"stream_subscribe">>) -> stream_subscribe;
 permission(<<"owner">>) -> owner;
@@ -157,7 +103,6 @@ urls(L) ->
     true = is_list(L) andalso length(L) > 0 andalso length(L) =< 4,
     true = lists:usort(L) =:= lists:sort(L),true = lists:all(fun ba_relay:valid_url/1,L),ok.
 exact(M,Keys) -> true = is_map(M),true = lists:sort(maps:keys(M)) =:= lists:sort(Keys),ok.
-natural(N) -> true = is_integer(N) andalso N >= 0 andalso N =< 9007199254740991,ok.
 decode(Data) when is_binary(Data),byte_size(Data) =< 32768 ->
     {V,_,<<>>} = json:decode(Data,{0,undefined},#{
         object_start => fun({D,_}) -> true = D < 5,{D+1,#{}} end,

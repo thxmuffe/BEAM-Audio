@@ -76,6 +76,12 @@ forget_session(Session) ->
         true -> ok=save(saved_sessions,maps:remove(Session,Saved));
         false -> ok
     end,
+    %% This Device's own records for it (ba_session_gossip) go too.
+    Own=load(gossip_own,#{}),
+    case maps:is_key(Session,Own) of
+        true -> ok=save(gossip_own,maps:remove(Session,Own));
+        false -> ok
+    end,
     case load(session_connection,undefined) of
         #{session := Session} -> save(session_connection,undefined);
         _ -> ok

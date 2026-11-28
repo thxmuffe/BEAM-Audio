@@ -1,5 +1,34 @@
 # Current implementation and validation
 
+## The invitation is the boundary; every record fits one datagram — 2026-11-29
+
+- PLAN 4d. The signed policy statement is gone, with its ordering, `parent`,
+  the re-applying of lost changes, the member and removed lists and every
+  check of another Device's privileges. A Device promises the privileges it
+  holds (topic `privileges`); only a Device that holds or held one makes the
+  record. A `grant` holder gives or takes one with a `privilege` request the
+  Device follows; a Device gives up its own directly. A kick is the `ended`
+  request: the Device leaves and gives up its privileges, and may rejoin.
+  Listeners play any publication; requests are no longer refused for the
+  sender's rights. The Session name and Response time are Session records
+  (`session_name`, `response_setting`); the newest revision stands, and
+  membership reads its own latest write until gossip holds it.
+- A Device saves its own lasting records (promises and Session settings it
+  wrote, not addressed to one Device) and gossip puts them back, signed as
+  they were, when its Session starts again. A newer record from anyone still
+  wins. This replaces the saved statement for a Device that rejoins alone.
+- PLAN 4c step 2: gossip signs and accepts no record over 1090 bytes, so a
+  sealed message fits one 1200-byte datagram; nothing is split and nothing
+  large goes through Reception. Chat lines hold 800 bytes (the web app's box
+  too), board entries 830, a path promise 8 candidates and 640 bytes of them.
+  Measured: an empty record seals to 364 bytes, a board request to 1134, a
+  path promise with 8 candidates to 1136.
+- Also fixed: board answers no longer need a verified grant holder, and an
+  open request closes once its Device promises the privilege, so the board's
+  `granted` entries are gone.
+- Checked: EUnit; the smoke tests adapted (no statement revisions; privileges
+  are visible to the whole Session). Not yet checked by hand.
+
 ## Kick everyone replaces End Session — 2026-11-28
 
 - By owner decision there is no "End Session" or "Destroy": the action kicks

@@ -1,7 +1,7 @@
 """Joining needs only the link and whoever is present; no apps.
 
-The creator delegates `grant`, then goes offline. A delegated grant holder's
-policy is accepted by a newcomer through the delegation certificate chain.
+The creator gives `grant`, then goes offline. A newcomer hears the new grant
+holder's promise (PLAN 4d: privileges are promises nobody verifies).
 Devices that arrive at an empty Session participate without privileges and
 discover each other. Leaving and returning alone keeps a privilege.
 """
@@ -40,8 +40,8 @@ def main():
             for r in rs:
                 others={o.identity['id'] for o in rs if o is not r}
                 control.wait(r,lambda s:others<=set(s['membership']['participants']))
-        def same_policy(*rs):
-            control.wait(rs[0],lambda s:all(member(o)['revision']==s['membership']['revision'] for o in rs[1:]))
+        def same_holders(*rs):
+            control.wait(rs[0],lambda s:all(set(member(o)['grant_holders'])==set(s['membership']['grant_holders']) for o in rs[1:]))
         try:
             desk=relay.start_desk(port);url=f'ws://127.0.0.1:{port}/relay/v1'
             a=runtime('creator');assert a.request('create',desks=[url])['ok']
@@ -52,16 +52,16 @@ def main():
             meet(a,b,c)
             for r in (b,c):assert not ADMIN&set(member(r)['privileges'])
             assert a.request('grant_privilege',peer=b.identity['id'],privilege='grant')['ok']
-            same_policy(a,b,c)
-            assert 'grant' in member(b)['privileges']
+            control.wait(b,lambda s:'grant' in s['membership']['privileges'])
+            same_holders(a,b,c)
             # The creator leaves; the delegated grant holder administers alone.
             # The probe halts without telling anyone, like a crash: lookups notice.
             a.close()
             for r in (b,c):control.wait(r,lambda s:a.identity['id'] not in s['membership']['participants'])
             assert b.request('grant_privilege',peer=c.identity['id'],privilege='on_air')['ok']
-            same_policy(b,c);assert 'on_air' in member(c)['privileges']
-            # A newcomer that never met the creator trusts b through the certificate chain.
-            d=runtime('d');joined(d,link);meet(b,c,d);same_policy(b,c,d)
+            control.wait(c,lambda s:'on_air' in s['membership']['privileges'])
+            # A newcomer that never met the creator hears b's promise.
+            d=runtime('d');joined(d,link);meet(b,c,d);same_holders(b,c,d)
             view=member(d)
             assert b.identity['id'] in view['grant_holders'],view
             assert not ADMIN&set(view['privileges']),view
@@ -77,10 +77,7 @@ def main():
             # c returns: its saved policy restores on_air without a grant holder present.
             c=runtime('c',c_seed);joined(c,link);meet(c,e,f)
             assert 'on_air' in member(c)['privileges']
-            same_policy(c,e,f)
-            # e and f adopted c's saved statement (directly or relayed by each
-            # other); `members` lists only Devices met in person, so not checked.
-            for r in (e,f):assert member(r)['revision']==member(c)['revision']>0
+            same_holders(c,e,f)
             print('PASS: v6 link; pairwise admission without a hub; vanished Device pruned; creator offline; delegated grant accepted by a newcomer; '
                   'empty Session keeps its ID and grants nothing; returning Device keeps on_air')
         finally:

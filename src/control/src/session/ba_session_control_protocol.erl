@@ -4,8 +4,9 @@
 %% names the recipient and Link, carries the sender's join certificate (signed
 %% by the invitation key), the sender's instance (one per protocol state), a
 %% rising sequence number and the sender's wall-clock time. Nobody keeps a list
-%% of who is in the Link; any Device with a valid join certificate that has
-%% not been removed may ask, and its rights come from the signed statement. There is no handshake and no background renewal: a Device verifies each
+%% of who is in the Link; any Device with a valid join certificate may ask,
+%% with the default rights every member has (PLAN 4d: privileges are not
+%% checked here). There is no handshake and no background renewal: a Device verifies each
 %% request when it arrives, and ba_device_request decides it. A relationship
 %% with a peer exists while its packets keep arriving and lapses when idle.
 -module(ba_session_control_protocol).
@@ -26,9 +27,9 @@
 %% Retired sender instances remembered per peer.
 -define(RETIRED, 4).
 
-%% Policy is this Device's current signed rights statement, resolved locally:
-%% members' rights, defaults for everyone else, removed Devices, the public
-%% invitation key and this Device's own join certificate.
+%% Policy is what membership resolves locally (ba_session_membership:view/1):
+%% the rights every member has (defaults), the public invitation key and this
+%% Device's own join certificate. Members and removed stay empty since PLAN 4d.
 new({Public, Private}, Policy, Now) ->
     Id = binary:encode_hex(Public), true = ba_hex:valid(Id,64),
     %% Reject an accidentally mismatched local key before opening a Desk route.
@@ -37,7 +38,7 @@ new({Public, Private}, Policy, Now) ->
     set_policy(Policy,reset(#{id => Id, private => Private},Now)).
 
 %% Rights change without restarting relationships: every request is checked
-%% against the statement in force when it arrives.
+%% against the policy in force when it arrives.
 set_policy(#{session := Session,authority := Authority,revision := Revision,
              invitation := Invitation,join := Join,members := Members,defaults := Defaults,
              removed := Removed} = Policy,#{id := Id} = S) ->
@@ -49,11 +50,9 @@ set_policy(#{session := Session,authority := Authority,revision := Revision,
     rights(Defaults),
     true = is_list(Removed) andalso length(Removed) =< 31 andalso lists:all(fun(R) -> ba_hex:valid(R,64) end,Removed),
     S#{policy => Policy}.
-%% status_read is retired (Devices gossip their state) but stays a known name:
-%% saved Session policies still list it, and it grants nothing.
 rights(Rights) ->
     true = is_list(Rights) andalso length(Rights) =< 10 andalso lists:usort(Rights) =:= Rights,
-    true = lists:all(fun(P) -> lists:member(P,[status_read,capabilities_read,stream_read,stream_subscribe,
+    true = lists:all(fun(P) -> lists:member(P,[capabilities_read,stream_read,stream_subscribe,
         owner,stream_publish,end_session]) end,Rights).
 held(Peer,S) -> #{members := Members,defaults := Defaults} = maps:get(policy,S),maps:get(Peer,Members,Defaults).
 %% The rights-statement revision the peer last sent, so the newer side can share.
@@ -332,8 +331,8 @@ verify(Packet, From) when is_binary(Packet), byte_size(Packet) =< ?MAX ->
 %% A request carried as a gossip record (ba_session_gossip): one of the kinds
 %% Devices ask each other, not the gossip exchange or replicated state.
 request_payload(#{<<"kind">> := Kind}=P) ->
-    true = lists:member(Kind,[<<"playback_step">>,<<"playback_result">>,<<"privilege_release">>,<<"rename_request">>,
-                              <<"response_request">>,<<"remove_request">>,<<"ended">>]),
+    true = lists:member(Kind,[<<"playback_step">>,<<"playback_result">>,<<"privilege">>,<<"rename_request">>,
+                              <<"response_request">>,<<"ended">>]),
     payload(<<"session.request">>,P),ok.
 
 payload(Op,P) when Op =:= <<"hello">>; Op =:= <<"ready">> -> ba_session_passport:exact(P,[]);
@@ -341,8 +340,10 @@ payload(<<"session.request">>,#{<<"kind">> := Kind}=P) ->
     case Kind of
         <<"playback_step">> -> ba_playback_control:validate(P);
         <<"playback_result">> -> ba_playback_control:validate(P);
-        <<"privilege_release">> ->
-            ba_session_passport:exact(P,[<<"kind">>,<<"privilege">>]),ok = ba_session_passport:permissions([maps:get(<<"privilege">>,P)]);
+        %% A grant holder gives (held: true) or takes a privilege (PLAN 4d).
+        <<"privilege">> ->
+            ba_session_passport:exact(P,[<<"kind">>,<<"privilege">>,<<"held">>]),
+            true = ba_session_privileges:valid([maps:get(<<"privilege">>,P)]),true = is_boolean(maps:get(<<"held">>,P));
         <<"rename_request">> ->
             ba_session_passport:exact(P,[<<"kind">>,<<"name">>]),Name = maps:get(<<"name">>,P),
             true = is_binary(Name) andalso byte_size(Name)>0 andalso byte_size(Name)=<128,
@@ -356,7 +357,6 @@ payload(<<"session.request">>,#{<<"kind">> := Kind}=P) ->
                     ba_session_passport:exact(P,[<<"kind">>,<<"response_ms">>]),
                     ok = ba_response_time:valid(Ms)
             end;
-        <<"remove_request">> -> ba_session_passport:exact(P,[<<"kind">>,<<"device">>]),true = ba_hex:valid(maps:get(<<"device">>,P),64);
         <<"ended">> -> ba_session_passport:exact(P,[<<"kind">>])
     end;
 payload(<<"capabilities.read">>,#{<<"metrics">> := true,<<"diagnostics">> := Options}=P) ->

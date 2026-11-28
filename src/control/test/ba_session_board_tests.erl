@@ -5,8 +5,9 @@ device() -> {P,K}=crypto:generate_key(eddsa,ed25519),{binary:encode_hex(P),K}.
 setup() ->
     Session=binary:copy(<<"A">>,32),{Inv,InvKey}=ba_session_passport:invitation_key(binary:copy(<<"5">>,32)),
     {Holder,HK}=device(),{Asker,AK}=device(),
-    P=#{<<"members">> => #{Holder => #{<<"permissions">> => [<<"owner">>]}}},
-    Ctx=#{session => Session,invitation => Inv,policy => P},
+    %% The privileges Devices promise (PLAN 4d).
+    P=#{Holder => [<<"owner">>]},
+    Ctx=#{session => Session,invitation => Inv},
     {Session,InvKey,Ctx,P,{Holder,HK},{Asker,AK}}.
 
 request_spreads_and_closes_by_decline_or_grant_test() ->
@@ -17,8 +18,8 @@ request_spreads_and_closes_by_decline_or_grant_test() ->
     ?assertEqual(#{Asker => [<<"stream_publish">>]},ba_session_board:open(B1,P)),
     %% Merging the same entry again (from another neighbour) changes nothing.
     ?assertEqual({[],B1},ba_session_board:merge(#{Id => Packet},Ctx,B1)),
-    %% A grant closes it: the Device now holds the privilege.
-    Granted=P#{<<"members">> := (maps:get(<<"members">>,P))#{Asker => #{<<"permissions">> => [<<"stream_publish">>]}}},
+    %% Given, it closes: the Device now promises the privilege.
+    Granted=P#{Asker => [<<"stream_publish">>]},
     ?assertEqual(#{},ba_session_board:open(B1,Granted)),
     %% A grant holder's decline closes it on every copy that receives it.
     {D,DP}=ba_session_board:decline(Session,Holder,Id,Asker,<<"stream_publish">>,HK),
@@ -33,12 +34,8 @@ forged_entries_are_dropped_test() ->
     %% No valid join certificate: not a Session Device.
     {Bad,BadPacket}=ba_session_board:request(Session,Asker,binary:copy(<<"0">>,128),<<"stream_publish">>,AK),
     ?assertEqual({[],#{}},ba_session_board:merge(#{Bad => BadPacket},Ctx,#{})),
-    %% A decline from someone without grant is ignored.
     Join=ba_session_passport:join(Session,Asker,InvKey),
     {Id,Packet}=ba_session_board:request(Session,Asker,Join,<<"stream_publish">>,AK),
-    {Fake,FakePacket}=ba_session_board:decline(Session,Asker,Id,Asker,<<"stream_publish">>,AK),
-    {[Id],B}=ba_session_board:merge(#{Id => Packet,Fake => FakePacket},Ctx,#{}),
-    ?assertEqual([Id],ba_session_board:open_ids(B,maps:get(policy,Ctx),Asker,<<"stream_publish">>)),
     %% An entry stored under another ID, or from another Session, is refused.
     {Other,_}=ba_session_board:request(Session,Asker,Join,<<"stream_publish">>,AK),
     ?assertEqual({[],#{}},ba_session_board:merge(#{Other => Packet},Ctx,#{})),
@@ -53,12 +50,3 @@ envelope_round_trip_and_session_binding_test() ->
     ?assertError(_,ba_session_passport:open_envelope(Key,<<"S2">>,Sealed)),
     Other=ba_session_passport:envelope_key(binary:copy(<<"6">>,32)),
     ?assertError(_,ba_session_passport:open_envelope(Other,<<"S1">>,Sealed)).
-
-%% A granted request stays answered even after the privilege is taken back.
-granted_request_stays_closed_test() ->
-    {Session,InvKey,Ctx,P,{Holder,HK},{Asker,AK}}=setup(),
-    Join=ba_session_passport:join(Session,Asker,InvKey),
-    {Id,Packet}=ba_session_board:request(Session,Asker,Join,<<"stream_publish">>,AK),
-    {G,GP}=ba_session_board:granted(Session,Holder,Id,Asker,<<"stream_publish">>,HK),
-    {_,B}=ba_session_board:merge(#{Id => Packet,G => GP},Ctx,#{}),
-    ?assertEqual(#{},ba_session_board:open(B,P)).

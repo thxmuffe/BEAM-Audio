@@ -109,9 +109,6 @@ def main():
         wait(b, lambda s: s["membership"]["state"] == "authorized")
         assert a.request("grant", peer=b.identity["id"],
                          permissions=["capabilities_read"])["ok"]
-        revision = a.request("snapshot")["membership"]["revision"]
-        wait(b, lambda s: s["membership"]["state"] == "authorized" and
-             s["membership"]["revision"] == revision)
         assert a.request("connect", peer=b.identity["id"]) == {"ok": True}
         for local, remote in ((a, b), (b, a)):
             peer = remote.identity["id"]

@@ -16,14 +16,12 @@ newest_publication_supplies_the_offer_and_off_air_removes_it_test() ->
         ?assertEqual({noreply,Off},ba_audio_receiver:handle_info({publication,Peer,publication(Key,1,Wire)},Off))
     end).
 
-system_audio_needs_on_air_but_a_microphone_does_not_test() ->
+%% A Device on air acquired on_air first (PLAN 4d): listeners do not check.
+another_devices_system_audio_is_trusted_test() ->
     fixture(fun(S,Peer) ->
         Key= <<"default-output">>,
-        {noreply,Rejected}=ba_audio_receiver:handle_info({publication,Peer,publication(Key,1,wire(Key))},S),
-        ?assertEqual(#{},maps:get(offers,Rejected)),
-        Mic= <<"microphone">>,
-        {noreply,Added}=ba_audio_receiver:handle_info({publication,Peer,publication(Mic,2,wire(Mic))},Rejected),
-        ?assert(maps:is_key({Peer,Mic},maps:get(offers,Added)))
+        {noreply,Added}=ba_audio_receiver:handle_info({publication,Peer,publication(Key,1,wire(Key))},S),
+        ?assert(maps:is_key({Peer,Key},maps:get(offers,Added)))
     end).
 
 own_source_is_promised_on_start_pause_and_end_test() ->
@@ -123,13 +121,11 @@ offer(Key) ->
 promised() -> receive {promised,Topic,Value} -> {Topic,Value} after 1000 -> error(no_promise) end.
 nothing_promised() -> receive {promised,_,_}=M -> error({unexpected_promise,M}) after 50 -> ok end.
 
-%% This Device holds on_air; the peer holds nothing. Gossip is a stand-in
-%% that reports this Device's promises.
+%% This Device holds on_air. Gossip is a stand-in that reports this Device's promises.
 fixture(F) ->
     Peer=binary:copy(<<"A">>,64),Parent=self(),
     OldSeed=os:getenv("BA_IDENTITY_SEED"),os:putenv("BA_IDENTITY_SEED",lists:duplicate(64,$E)),
-    {Pub,_}=ba_device_store:identity(),
-    View=#{device_privileges => #{binary:encode_hex(Pub) => [ba_session_privileges:wire(on_air)]}},
+    View=#{local_permissions => [ba_session_privileges:wire(on_air)]},
     Membership=spawn(fun Loop() -> receive {'$gen_call',From,current} -> gen_server:reply(From,{ok,View}),Loop() end end),
     Gossip=spawn(fun Loop() -> receive {'$gen_cast',{make,self,Topic,Value}} -> Parent ! {promised,Topic,Value},Loop() end end),
     true=register(ba_session_membership,Membership),true=register(ba_session_gossip,Gossip),

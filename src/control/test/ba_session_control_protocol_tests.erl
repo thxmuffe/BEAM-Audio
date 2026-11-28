@@ -383,24 +383,21 @@ simultaneous_hellos_both_complete_test() ->
     ?assertMatch({ok,[],[],_},p(receive_packet,[B,ReadyB,2,A2])),
     ?assertMatch({ok,[],[],_},p(receive_packet,[A,ReadyA,2,B2])).
 
-%% Session requests (rights, name, removal, End) are ordinary signed requests:
-%% exact schema, the rights table, replay protection.
+%% Session requests (privileges, name, kicks) are ordinary signed requests:
+%% exact schema and replay protection; privileges are not checked (PLAN 4d).
 session_requests_are_signed_requests_test() ->
     {A,B,_,_,SA,SB} = connected(),
     Id = id(9),
     End = #{<<"kind">> => <<"ended">>},
     {ok,Packet,_} = p(session_message,[B,Id,End,5,SA]),
-    ?assertMatch({error,_,SB},p(receive_packet,[A,Packet,6,SB])),
-    Policy = maps:get(policy,SB),
-    Kicker = SB#{policy := Policy#{members := #{A => [end_session]}}},
-    {ok,[],[{session,Id,End,#{peer := A}}],Done} = p(receive_packet,[A,Packet,6,Kicker]),
+    {ok,[],[{session,Id,End,#{peer := A}}],Done} = p(receive_packet,[A,Packet,6,SB]),
     ?assertMatch({error,_,Done},p(receive_packet,[A,Packet,7,Done])),
-    Ask = #{<<"kind">> => <<"privilege_release">>,<<"privilege">> => <<"stream_publish">>},
-    {ok,AskPacket,_} = p(session_message,[B,id(10),Ask,8,SA]),
-    ?assertMatch({ok,[],[{session,_,Ask,_}],_},p(receive_packet,[A,AskPacket,9,SB])),
+    Give = #{<<"kind">> => <<"privilege">>,<<"privilege">> => <<"stream_publish">>,<<"held">> => true},
+    {ok,GivePacket,_} = p(session_message,[B,id(10),Give,8,SA]),
+    ?assertMatch({ok,[],[{session,_,Give,_}],_},p(receive_packet,[A,GivePacket,9,SB])),
     [?assertMatch({error,_,_},p(session_message,[B,id(11),Bad,8,SA])) || Bad <-
-        [#{<<"kind">> => <<"privilege_release">>,<<"privilege">> => <<"root">>},
-         #{<<"kind">> => <<"privilege_request">>,<<"privilege">> => <<"stream_publish">>},
+        [Give#{<<"privilege">> := <<"root">>},maps:remove(<<"held">>,Give),Give#{<<"held">> := 1},
+         #{<<"kind">> => <<"privilege_release">>,<<"privilege">> => <<"stream_publish">>},
          #{<<"kind">> => <<"board">>,<<"entries">> => maps:from_list([{id(N),<<"x">>} || N <- lists:seq(1,7)])},
          #{<<"kind">> => <<"note">>,<<"id">> => <<"x">>,<<"packet">> => <<"x">>},
          #{<<"kind">> => <<"rename_request">>,<<"name">> => <<>>},

@@ -4,7 +4,7 @@
 device() -> {P,K}=crypto:generate_key(eddsa,ed25519),{binary:encode_hex(P),K}.
 context() ->
     Session=binary:copy(<<"A">>,32),{Inv,InvKey}=ba_session_passport:invitation_key(binary:copy(<<"5">>,32)),
-    {Session,InvKey,#{session => Session,invitation => Inv,removed => []}}.
+    {Session,InvKey,#{session => Session,invitation => Inv}}.
 signer(Session,InvKey,Ctx) ->
     {Id,Key}=device(),{Id,Key,Ctx#{join => ba_session_passport:join(Session,Id,InvKey)}}.
 now_ms() -> erlang:system_time(millisecond).
@@ -60,11 +60,15 @@ promises_never_expire_and_observations_live_for_their_topic_test() ->
     Batch=ba_session_gossip:sign(C,Id,Key,{Session,<<"response">>,#{<<"count">> => 1,<<"sum_ns">> => 1}},now_ms()-200000),
     ?assertEqual(error,ba_session_gossip:check(Batch,Ctx,now_ms())).
 
-foreign_or_removed_authors_are_refused_test() ->
+%% The invitation is the boundary (PLAN 4d): a record needs a join proof for
+%% this Session and its author's signature.
+foreign_or_forged_records_are_refused_test() ->
     {Session,InvKey,Ctx}=context(),
     {Id,Key,C}=signer(Session,InvKey,Ctx),
     P=ba_session_gossip:sign(C,Id,Key,{Id,<<"device">>,facts(<<"Phone">>)},now_ms()),
-    ?assertEqual(error,ba_session_gossip:check(P,Ctx#{removed := [Id]},now_ms())),
+    {Stranger,StrangerKey}=device(),
+    Uninvited=ba_session_gossip:sign(C#{join := binary:copy(<<"0">>,128)},Stranger,StrangerKey,{Stranger,<<"device">>,facts(<<"Phone">>)},now_ms()),
+    ?assertEqual(error,ba_session_gossip:check(Uninvited,Ctx,now_ms())),
     ?assertEqual(error,ba_session_gossip:check(P,Ctx#{session := binary:copy(<<"B">>,32)},now_ms())),
     {_,Other}=device(),
     Forged=ba_session_gossip:sign(C,Id,Other,{Id,<<"device">>,facts(<<"Phone">>)},now_ms()),

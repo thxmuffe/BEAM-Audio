@@ -210,8 +210,11 @@ in entity labels, lists and counts, and display privilege information separately
 
 ## Trusted grant holders and return
 
-A `grant` holder may give and take back privileges, including `grant` itself,
-and kick a Device. Kicking everyone needs `kick_everyone`. `grant` holders are
-explicitly trusted. Leave and disconnection preserve privileges, including full
-shutdown; Kick everyone is separate. Do not add speculative offline ceremonies, quorums or
-an external registry. Manager/Inspector placement grants no privileges.
+The invitation link is the boundary (PLAN 4d, 2026-11-29). Privileges are
+conventions: a Device promises the privileges it holds, and nobody verifies
+that promise. A `grant` holder may give and take back privileges, including
+`grant` itself, and kick a Device. Kicking everyone needs `kick_everyone`. A
+kick asks a Device to leave; it may rejoin with the link. Leave and
+disconnection preserve privileges, including full shutdown; Kick everyone is
+separate. Do not add speculative offline ceremonies, quorums or an external
+registry. Manager/Inspector placement grants no privileges.

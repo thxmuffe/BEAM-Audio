@@ -163,14 +163,21 @@ history and the 2026-11-21 on-device checklists, is in git history.
       (2026-11-28). Open: the Windows build does not fetch Elixir yet; a failed
       path stays closed until the neighbour list names that Device again or
       it offers a new path; `path` promises reach the whole Session, as other
-      records meant for one Device do (step 3); datagrams above about 1.2 kB
-      rely on IP fragmentation (step 2).
-   2. *Every record fits one datagram.* Small records; summaries split finer.
+      records meant for one Device do (step 3).
+   2. *Every record fits one datagram (decided and built 2026-11-29).* One kind of
+      datagram, never split, by us or by IP: each topic's validation limits
+      its record to fit (chat lines and board entries shorter, a path promise
+      with fewer candidates). A lost datagram is repaired by the next digest
+      exchange, as any loss is. Gossip signs and accepts no record over
+      1090 bytes, so a sealed message stays under 1200; chat lines hold 800
+      bytes, board entries 830, a path promise 8 candidates (640 bytes in
+      all). A standard splitting transport (SCTP data channels over the ICE
+      path) stays an option if records ever must be large.
    3. *Direct requests become records (done 2026-11-28 except stream
       setup): requests are one `request:<id>` record addressed to the
       Device; chat lines `chat:<id>` (an hour); board entries `board:<id>`
-      (a day); each Device promises the newest policy statement it holds
-      (`policy`). Still messages: stream setup (its ICE descriptions exceed
+      (a day); privileges and Session settings are records since 4d.
+      Still messages: stream setup (its ICE descriptions exceed
       one datagram) and the Inspector's reads.* Originally planned, one kind at a time: playback
       requests and results (addressed records with a short lifetime), chat
       lines, the request board and policy statements, stream setup. Records
@@ -185,6 +192,42 @@ history and the 2026-11-21 on-device checklists, is in git history.
       no polling. Very large Sessions need Reception to return a small random
       sample (a Reception change, made when size is tested).
    Reachability (4b) then means a direct path failed, not Reception's view.
+4d. **The invitation is the boundary; privileges are conventions (decided and
+   built 2026-11-29).** *Owner:* a Device that goes on air
+   acquired that privilege first and is trusted to have it; listeners do not
+   check. The invitation link always works and joins everyone who uses it to
+   the same Session; expiring links and other guards come later. Accepted
+   trade-off: anyone holding the link could ignore the conventions until
+   others react.
+   - *Kept:* the join proof on every record (the invitation was used), the
+     requests, promises and observations, each Device's own consent settings.
+   - *Privileges are promises.* A Device asks for a privilege with a request
+     to the Session; a Device holding `grant` answers it; the asker then
+     promises the privilege it holds (topic per privilege, so the UI shows
+     it and requests find holders). Taking one back is a request the Device
+     follows. Nobody verifies another Device's privileges.
+   - *A kick is a request to leave:* the Device leaves and may rejoin with
+     the link at once; kick everyone is that request to every Device.
+   - *Session settings are small records:* the Session name and Response
+     time, newest revision wins.
+   - *Removed by it:* the signed policy statement and its `policy` records,
+     its ordering, `parent` and the re-applying of lost changes, the member
+     and removed lists, privilege checks before acting (publications, removal,
+     renaming). Every record then fits one datagram (4c step 2).
+   - *Idea for later, not planned:* stopping a misbehaving or malfunctioning
+     Device by observation. Any Device (or an automatic detector) observes
+     "stop Device X"; each Device acts on it by its own setting (Ask by
+     default; automatically only from Devices it trusts). Rejection stays
+     above the gossip layer: every record is still kept and passed on, so
+     digests agree; a Device only stops acting on X and closes its path.
+   - *Built:* privileges as promises (`privileges`, made only by a Device
+     that holds or held one), the `privilege` request, kick as the `ended`
+     request (the kicked Device also gives up its privileges), the
+     `session_name` and `response_setting` records, and the statement
+     removed. A Device saves its own lasting records (its promises and the
+     settings it wrote) and puts them back, signed as they were, when its
+     Session starts again; records by others are not saved. AGENTS.md and
+     TERMINOLOGY follow. Not yet checked by hand with real Devices.
 
 5. **Scale (research, unresolved).** Millions of Devices: how streams reach
    listeners (listeners relaying to listeners, a bounded fan-out tree), how

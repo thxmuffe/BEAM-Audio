@@ -26,10 +26,11 @@ streams. Native code owns capture, codecs, media transport and playback.
 
 Use local OTP supervision, messaging, monitors and process groups. Cross-device
 operations use authenticated, scoped Session messages. Reception authenticates
-connections and routes opaque envelopes. Session policy and privileges live
-with the Devices. A join certificate proves admission, and signed policy
-records `grant`, `on_air` and `kick_everyone` privileges. Saved Device identity
-and policy survive ordinary Leave and shutdown. See [Session admission and policy](SESSION_MEMBERSHIP.md).
+connections and routes opaque envelopes. The invitation is the boundary: a
+join certificate proves admission. Privileges (`grant`, `on_air`,
+`kick_everyone`) are conventions each Device promises and nobody verifies
+(PLAN 4d). Saved Device identity and privileges survive ordinary Leave and
+shutdown. See [Session admission and policy](SESSION_MEMBERSHIP.md).
 
 Each Device derives its own UTC mapping. Erlang owns Session presentation
 policy and stream lifecycle. Native code uses sample-position timestamps to

@@ -18,7 +18,7 @@
 -module(ba_device_request).
 -export([authorize/4,execute/3,deliver/3,approve/2,approve/3]).
 
-%% Rights are the requester's Session permissions from installed policy; Age is
+%% Rights are the requester's Session rights (every member has the defaults); Age is
 %% how long ago the requester sent it, in milliseconds.
 authorize(Op,Payload,Permissions,Age) ->
     Rights = case required(Op,Payload) of
@@ -31,11 +31,11 @@ authorize(Op,Payload,Permissions,Age) ->
     end.
 
 %% A request record addressed to this Device (ba_session_gossip): the same
-%% rights and age checks as a request message, with the author's rights from
-%% the installed policy, then its executor.
+%% rights and age checks as a request message, then its executor. Every
+%% Session member has the default rights.
 deliver(Author,Payload,Revision) ->
     Rights=case ba_session_membership:current() of
-        {ok,#{policy := #{members := Members,defaults := Defaults}}} -> maps:get(Author,Members,Defaults);
+        {ok,#{policy := #{defaults := Defaults}}} -> Defaults;
         _ -> []
     end,
     Age=abs(erlang:system_time(millisecond)-Revision),
@@ -58,13 +58,8 @@ required(<<"capabilities.read">>,_) -> [capabilities_read];
 required(<<"inspect.read">>,_) -> [capabilities_read];
 required(<<"stream.message">>,#{<<"kind">> := <<"subscribe">>}) -> [stream_subscribe];
 required(<<"session.request">>,#{<<"kind">> := <<"playback_step">>}) -> [stream_subscribe];
-%% Session requests, answered by the Device able to execute them (a grant holder,
-%% or the target of a kick). Anyone may ask for or give up a privilege.
-%% Microphone publishers need no on_air privilege, so all members may ask a
-%% grant holder to adjust timing. Only grant holders sign the shared setting.
-required(<<"session.request">>,#{<<"kind">> := <<"response_request">>,<<"selection">> := _}) -> [stream_publish];
-required(<<"session.request">>,#{<<"kind">> := <<"rename_request">>}) -> [stream_publish];
-required(<<"session.request">>,#{<<"kind">> := Kind}) when Kind=:= <<"remove_request">>;Kind=:= <<"ended">> -> [end_session];
+%% Requests about privileges, settings and kicks need none: privileges are
+%% conventions the sender keeps, not checked here (PLAN 4d).
 required(_,_) -> [].
 
 %% Every approval uses the same serialized Device settings owner.

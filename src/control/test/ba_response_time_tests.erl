@@ -104,13 +104,13 @@ receiver_exit_stops_automatic_adjustment_test() ->
         demonitor(Ref,[flush])
     end).
 
-unchanged_response_does_not_create_another_signed_revision_test() ->
-    Id= <<"device">>,
+%% The setting is a Session record (PLAN 4d); no record yet means the default.
+unchanged_response_writes_no_new_record_test() ->
+    Default=ba_response_time:default(),
     [begin
-        S=#{state => authorized,id => Id,response_ms => 113,response_auto => true,
-            policy => #{<<"members">> => #{Id => #{<<"permissions">> => Permissions}}}},
-        ?assertEqual({reply,ok,S},ba_session_membership:handle_call({response_time,#{<<"response_ms">> => 113}},undefined,S))
-    end || Permissions <- [[<<"owner">>],[]]].
+        S=#{state => authorized,id => <<"device">>,session => binary:copy(<<"A">>,32),held => Held,settings => #{}},
+        ?assertEqual({reply,ok,S},ba_session_membership:handle_call({response_time,#{<<"response_ms">> => Default}},undefined,S))
+    end || Held <- [[<<"owner">>],[]]].
 
 activity(Published,S) -> ba_response_time:handle_cast({activity,self(),[],[],false,Published},S).
 report(Author,Count,Sum,Rev,S) ->

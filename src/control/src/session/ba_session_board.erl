@@ -2,8 +2,8 @@
 %% copy, syncs it on contact and passes new entries to its neighbours (gossip).
 %% Entries are signed facts, so a copy from anyone can be checked; merging is a
 %% union keyed by entry ID, so arrival order never matters. A request is open
-%% until its Device holds the privilege, a grant holder declines it, or a day
-%% passes.
+%% until its Device promises the privilege, a grant holder gives or declines
+%% it, or a day passes. Who answers is a convention (PLAN 4d): nobody checks it.
 -module(ba_session_board).
 -export([new/0,request/5,decline/6,granted/6,merge/3,open/2,open_ids/4,entries/1,expire/2]).
 -define(TTL,86400).
@@ -27,8 +27,7 @@ entry(Body,Private) ->
     {Id,ba_session_passport:sign(Body#{<<"v">> => 1,<<"type">> => <<"board">>,<<"id">> => Id,
         <<"at">> => erlang:system_time(second)},Private)}.
 
-%% Adds the valid entries not already known. Ctx: session, invitation (public
-%% key) and policy (the signed statement; declines need its grant holders).
+%% Adds the valid entries not already known. Ctx: session and invitation (public key).
 %% Returns the IDs that were new, for passing on to neighbours.
 merge(Packets,Ctx,Board) when is_map(Packets) ->
     maps:fold(fun(Id,Packet,{New,Acc}) ->
@@ -40,7 +39,7 @@ merge(Packets,Ctx,Board) when is_map(Packets) ->
             end
         end
     end,{[],Board},Packets).
-check(Id,Packet,#{session := Session,invitation := Invitation,policy := P}) ->
+check(Id,Packet,#{session := Session,invitation := Invitation}) ->
     try
         #{<<"body">> := Encoded} = ba_session_passport:decode(Packet),
         #{<<"author">> := Author} = ba_session_passport:decode(base64:decode(Encoded)),
@@ -49,7 +48,7 @@ check(Id,Packet,#{session := Session,invitation := Invitation,policy := P}) ->
           <<"at">> := At,<<"kind">> := Kind,<<"device">> := Device,<<"privilege">> := Wire} = Body,
         Now = erlang:system_time(second),
         true = is_integer(At) andalso At > Now-?TTL andalso At =< Now+?SKEW,
-        ok = ba_session_passport:permissions([Wire]),
+        true = ba_session_privileges:valid([Wire]),
         case Kind of
             <<"request">> ->
                 ba_session_passport:exact(Body,[<<"v">>,<<"type">>,<<"id">>,<<"at">>,<<"kind">>,<<"session">>,
@@ -58,25 +57,24 @@ check(Id,Packet,#{session := Session,invitation := Invitation,policy := P}) ->
                 true = ba_session_passport:joined(Session,Author,maps:get(<<"join">>,Body),Invitation);
             _ when Kind=:= <<"declined">>;Kind=:= <<"granted">> ->
                 ba_session_passport:exact(Body,[<<"v">>,<<"type">>,<<"id">>,<<"at">>,<<"kind">>,<<"session">>,
-                    <<"author">>,<<"device">>,<<"privilege">>,<<"ref">>]),
-                true = ba_session_privileges:has(grant,Author,P)
+                    <<"author">>,<<"device">>,<<"privilege">>,<<"ref">>])
         end,
         {ok,Body}
     catch _:_ -> error end.
 
-%% Open requests as Device => [privilege wire names], judged by the statement.
-open(Board,P) ->
+%% Open requests as Device => [privilege wire names]. Held: #{Device => Wires},
+%% the privileges Devices promise.
+open(Board,Held) ->
     lists:foldl(fun({_,#{<<"device">> := D,<<"privilege">> := W}},Acc) ->
         Acc#{D => lists:usort([W|maps:get(D,Acc,[])])}
-    end,#{},open_entries(Board,P)).
+    end,#{},open_entries(Board,Held)).
 %% The open request IDs for one Device and privilege (to decline them).
-open_ids(Board,P,Device,Wire) ->
-    [Id || {Id,#{<<"device">> := D,<<"privilege">> := W}} <- open_entries(Board,P),D=:=Device,W=:=Wire].
-open_entries(Board,P) ->
+open_ids(Board,Held,Device,Wire) ->
+    [Id || {Id,#{<<"device">> := D,<<"privilege">> := W}} <- open_entries(Board,Held),D=:=Device,W=:=Wire].
+open_entries(Board,Held) ->
     Answered = [Ref || {#{<<"ref">> := Ref},_} <- maps:values(Board)],
     [{Id,B} || {Id,{#{<<"kind">> := <<"request">>,<<"device">> := D,<<"privilege">> := W}=B,_}} <- maps:to_list(Board),
-        not lists:member(Id,Answered),not lists:member(W,held(D,P))].
-held(D,#{<<"members">> := Members}) -> maps:get(<<"permissions">>,maps:get(D,Members,#{}),[]).
+        not lists:member(Id,Answered),not lists:member(W,maps:get(D,Held,[]))].
 
 %% What to send a neighbour: the newest entries, bounded per message.
 entries(Board) ->

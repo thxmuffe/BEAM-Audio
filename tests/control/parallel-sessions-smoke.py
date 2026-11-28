@@ -78,7 +78,7 @@ try:
   a.close();b.close();b=Device(str(Path(state)/'b'),'15'*32);devices.append(b)
   slot=b.req('new_session')['session_id'];r=b.req('join_session',session=slot,invitation=links[1])
   assert r['device']==bid
-  assert 'grant' not in r['session']['privileges'] and r['session']['revision']==0
+  assert 'grant' not in r['session']['privileges']
   print('PASS: Forget clears a closed named Session and cached grant, preserves another Session and keeps Device identity')
 finally:
  for device in devices:device.close()

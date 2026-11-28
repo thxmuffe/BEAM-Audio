@@ -1,8 +1,8 @@
 %% The Session's Response time: the delay between capture and playback that
 %% every speaker in the Session uses.
 %%
-%% The setting is a signed Session setting held in the membership statement
-%% (like the Session name), signed by grant holders on member requests.
+%% The setting is a Session record (`response_setting`, like the Session
+%% name) that grant holders write, also on member requests (PLAN 4d).
 %%
 %% The measurement follows the one gossip pattern (PLAN 4b). Each playing
 %% Device observes the delay its packets needed and reports its newest batch
@@ -59,7 +59,7 @@ playback_states() ->
         maps:get(playback_states,snapshot(),#{})).
 set(Ms) -> ba_session_membership:set_response_time(Ms).
 
-%% From membership: the signed setting changed.
+%% From membership: the setting changed.
 setting(Setting) -> cast({setting,Setting}).
 %% From gossip: another Device's observed delay.
 reported(Author,Body) -> cast({reported,Author,Body}).

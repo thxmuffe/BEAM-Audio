@@ -60,8 +60,7 @@ handle_call(snapshot,_,S) ->
 handle_call({register,Pid},_,#{sources := Sources} = S) when is_pid(Pid),node(Pid)=:=node(),map_size(Sources)<16 ->
     try
         Offer = gen_server:call(Pid,describe,100),Key = maps:get(source_key,Offer),
-        {Pub,_}=ba_device_store:identity(),
-        case publication_allowed(binary:encode_hex(Pub),Key) of
+        case publication_allowed(Key) of
             true -> ok;false -> throw(on_air_required)
         end,
         false = maps:is_key(Key,Sources),
@@ -423,10 +422,9 @@ offer({_,Key}=Ref,S) ->
                 paused => maps:get(<<"paused">>,Wire),profiles => #{channel => ba_audio_stream_protocol:descriptor(Wire)}},
             Updated#{offers := (maps:get(offers,Updated))#{Ref => Offer}}
     end.
-allowed({Peer,Key}=Ref,#{publications := Known,lapsed := Lapsed}) ->
+allowed({Peer,_}=Ref,#{publications := Known,lapsed := Lapsed}) ->
     #{<<"offer">> := Wire}=maps:get(Ref,Known),
-    Wire=/=null andalso publication_allowed(Peer,Key) andalso not ba_app_session:excluded(Peer)
-        andalso not lists:member(Ref,Lapsed).
+    Wire=/=null andalso not ba_app_session:excluded(Peer) andalso not lists:member(Ref,Lapsed).
 
 %% ---- Kept promises (ba_session_gossip) ---------------------------------------------
 %% A subscriber says whether the publication it opened was kept: the stream
@@ -612,10 +610,11 @@ transport_status(#{media := P}) when is_pid(P) ->
     try gen_server:call(P,status,100) catch exit:_ -> #{error => unavailable} end;
 transport_status(_) -> #{}.
 
-publication_allowed(Peer,Key) ->
+%% Whether this Device may publish Key. Others' publications are trusted: a
+%% Device on air acquired on_air first (PLAN 4d).
+publication_allowed(Key) ->
     case membership() of
-        {ok,#{device_privileges := Privileges}} ->
-            ba_session_privileges:may_publish(maps:get(Peer,Privileges,[]),Key);
+        {ok,#{local_permissions := Held}} -> ba_session_privileges:may_publish(Held,Key);
         _ -> false
     end.
 

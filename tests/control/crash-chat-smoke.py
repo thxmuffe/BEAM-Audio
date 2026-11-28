@@ -49,8 +49,8 @@ def main():
         deadline=time.monotonic()+10
         while True:
             history=b.request('chat_history')
-            if history:
-                assert history[-1]['text']=='System: ba_session_control_probe stopped (badmatch).'
+            # Other lines (privileges heard as promises) may come first.
+            if any(m['text']=='System: ba_session_control_probe stopped (badmatch).' for m in history):
                 assert 'PRIVATE_EXCEPTION' not in str(history)
                 break
             assert time.monotonic()<deadline,'Crash notice was not delivered'

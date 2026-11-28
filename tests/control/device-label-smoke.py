@@ -34,8 +34,6 @@ def main():
         assert b.request('join', invitation=a.request('invite')['value'], desk=url)['ok']
         control.wait(b, lambda s: s['membership']['state'] == 'authorized')
         assert a.request('grant', peer=b.identity['id'], permissions=['capabilities_read'])['ok']
-        revision = a.request('snapshot')['membership']['revision']
-        control.wait(b, lambda s: s['membership']['revision'] >= revision)
         # A peer is routable only once both see each other present.
         for local, peer in ((a, b), (b, a)):
             control.wait(local, lambda s: peer.identity['id'] in s['membership']['participants'])

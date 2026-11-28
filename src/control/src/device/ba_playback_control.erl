@@ -94,10 +94,7 @@ execute(#{from := Peer,direction := Direction}=Action,S) ->
 eligible(#{from := Peer,incarnation := Inc,deadline := Until}) ->
     try
         true=now_ms()<Until andalso not ba_app_session:excluded(Peer),
-        {ok,#{policy := #{members := Members,defaults := Defaults,removed := Removed},
-              local_permissions := Local}}=ba_session_membership:current(),
-        false=lists:member(Peer,Removed),
-        true=lists:member(stream_subscribe,maps:get(Peer,Members,Defaults)),
+        {ok,#{local_permissions := Local}}=ba_session_membership:current(),
         true=ba_session_privileges:has(on_air,Local),
         Inc=:=ba_audio_receiver:broadcast_incarnation()
     catch _:_ -> false end.

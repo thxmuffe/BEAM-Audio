@@ -21,7 +21,8 @@ init([]) ->
     self() ! resync,
     {ok,#{messages => [],present => [],privileges => undefined}}.
 handle_call(history,_,#{messages := M}=S) -> {reply,lists:reverse(M),S};
-handle_call({send,Text},_,S) when is_binary(Text),byte_size(Text)>0,byte_size(Text)=<4096 ->
+%% A line fits one datagram as a gossip record (ba_session_gossip: 800 bytes).
+handle_call({send,Text},_,S) when is_binary(Text),byte_size(Text)>0,byte_size(Text)=<800 ->
     {Reply,M}=publish(Text,maps:get(messages,S)),{reply,Reply,S#{messages := M}};
 handle_call(_,_,S) -> {reply,{error,invalid_text},S}.
 handle_cast({notice,Topic,Subject,Text},S) ->
