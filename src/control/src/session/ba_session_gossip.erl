@@ -30,9 +30,13 @@
 -define(IMAX_MS,3000).
 -define(K,2).
 -define(SKEW_MS,300000).
--define(SUMMARY_MAX,128).
--define(RECORDS_MAX,4).
+%% Per message, so one sealed message fits one datagram (about 1.2 kB; ba_direct).
+-define(SUMMARY_MAX,16).
+-define(RECORDS_MAX,1).
 -define(PACKET_MAX,6144).
+-define(DOMAIN,<<"beamaudio-gossip-record/v3">>).
+%% IDs are hex in the code and raw bytes on the wire.
+-define(WIRE_HEX,[{<<"session">>,32},{<<"author">>,64},{<<"join">>,128}]).
 
 start_link() -> gen_server:start_link(ba_session_scope:registration(?MODULE),?MODULE,[],[]).
 
@@ -171,29 +175,35 @@ schedule(#{trickle := T,timer := Old}=S) ->
     S#{timer := Ref}.
 
 %% ---- Records (pure) ----------------------------------------------------------------
+%% A COSE_Sign1 (ba_cose) in CBOR. The subject is not sent: the topic says
+%% whose it is (the author's own, or the Session's).
 sign(#{session := Session,join := Join},Author,Private,{Subject,Topic,Value},Rev) ->
     ok=valid(Author,Subject,Topic,Value,Session),
-    Packet=ba_session_passport:sign(#{<<"v">> => 2,<<"type">> => <<"record">>,<<"session">> => Session,
-        <<"author">> => Author,<<"join">> => Join,<<"subject">> => Subject,<<"topic">> => Topic,
-        <<"value">> => Value,<<"revision">> => Rev},Private),
+    Body=#{<<"v">> => 3,<<"session">> => Session,<<"author">> => Author,<<"join">> => Join,
+           <<"topic">> => Topic,<<"value">> => Value,<<"revision">> => Rev},
+    Packet=ba_cose:sign1(?DOMAIN,ba_cose:fields(to_wire,Body,?WIRE_HEX),Private),
     true=byte_size(Packet)=<?PACKET_MAX,Packet.
 
 %% {ok, Record} for a valid, signed, live record of this Session; else error.
 check(Packet,#{session := Session,invitation := Invitation}=C,Now) ->
     try
         true=is_binary(Packet) andalso byte_size(Packet)=<?PACKET_MAX,
-        #{<<"body">> := Encoded}=ba_session_passport:decode(Packet),
-        #{<<"author">> := Author}=ba_session_passport:decode(base64:decode(Encoded)),
-        Body=ba_session_passport:verify(Packet,Author),
-        ba_session_passport:exact(Body,[<<"v">>,<<"type">>,<<"session">>,<<"author">>,<<"join">>,<<"subject">>,<<"topic">>,<<"value">>,<<"revision">>]),
-        #{<<"v">> := 2,<<"type">> := <<"record">>,<<"session">> := Session,<<"join">> := Join,
-          <<"subject">> := Subject,<<"topic">> := Topic,<<"value">> := Value,<<"revision">> := Rev}=Body,
+        #{<<"author">> := Claimed}=ba_cose:peek(Packet),
+        true=is_binary(Claimed) andalso byte_size(Claimed)=:=32,
+        Wire=ba_cose:verify1(?DOMAIN,Packet,Claimed),
+        ba_session_passport:exact(Wire,[<<"v">>,<<"session">>,<<"author">>,<<"join">>,<<"topic">>,<<"value">>,<<"revision">>]),
+        #{<<"v">> := 3,<<"session">> := Session,<<"author">> := Author,<<"join">> := Join,
+          <<"topic">> := Topic,<<"value">> := Value,<<"revision">> := Rev}=ba_cose:fields(from_wire,Wire,?WIRE_HEX),
+        Subject=subject(Topic,Author,Session),
         true=ba_session_passport:joined(Session,Author,Join,Invitation),
         false=lists:member(Author,maps:get(removed,C,[])),
         ok=valid(Author,Subject,Topic,Value,Session),
         true=is_integer(Rev) andalso Rev>0 andalso Rev=<Now+?SKEW_MS andalso alive(Topic,Rev,Now),
         {ok,#{author => Author,subject => Subject,topic => Topic,value => Value,revision => Rev}}
     catch _:_ -> error end.
+
+subject(Topic,Author,Session) ->
+    case maps:get(subject,topic(Topic)) of self -> Author;session -> Session end.
 
 valid(Author,Subject,Topic,Value,Session) ->
     true=is_binary(Topic) andalso byte_size(Topic)=<160,

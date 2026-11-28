@@ -19,12 +19,16 @@
 -export([start_link/0,neighbours/1,send/2,execute/3,status/0]).
 -export([init/1,handle_call/3,handle_cast/2,handle_info/2,terminate/2]).
 -define(CANDIDATES,16).
+%% The largest datagram that crosses networks without IP fragmentation.
+-define(DATAGRAM,1200).
 
 start_link() -> gen_server:start_link(ba_session_scope:registration(?MODULE),?MODULE,[],[]).
 
 %% From gossip: the neighbours to keep paths to.
 neighbours(Peers) -> gen_server:cast(ba_session_scope:ref(?MODULE),{neighbours,Peers}).
-%% ok when a connected path took the sealed packet; else {error, no_path}.
+%% ok when a connected path took the sealed packet; {error, no_path}, or
+%% {error, too_large} for a packet that would need IP fragmentation.
+send(Peer,Sealed) when byte_size(Sealed) > ?DATAGRAM -> _=Peer,{error,too_large};
 send(Peer,Sealed) ->
     case ets:lookup(table(),Peer) of
         [{Peer,Agent}] -> 'Elixir.ExICE.ICEAgent':send_data(Agent,Sealed);

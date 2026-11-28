@@ -12,10 +12,12 @@
 -export([new/3, connect/3, request_status/3, request_capabilities/3,request_capabilities/4, reply_capabilities/5,chat_message/5,
          receive_packet/4, expire/2, reset/2, close/3, set_policy/2, peer_revision/2,
          snapshot/1, seal/2,context/3,audio_message/5,session_message/5,request_inspection/4,reply_inspection/5]).
--define(DOMAIN, <<"beamaudio-session-control/v1:">>).
--define(VERSION, 3).
-%% Sealing (ba_session_passport:seal_envelope) adds a third; Reception allows 32768.
+-define(DOMAIN, <<"beamaudio-session-control/v2">>).
+-define(VERSION, 4).
+%% COSE_Sign1 in CBOR (ba_cose); Reception allows 32768 after sealing.
 -define(MAX, 24000).
+%% IDs are hex in the code and raw bytes on the wire.
+-define(WIRE_HEX, [{<<"from">>,64},{<<"to">>,64},{<<"session">>,32},{<<"join">>,128},{<<"link">>,32},{<<"request">>,32}]).
 -define(INT, 9007199254740991).
 %% Accepted difference between sender and receiver wall clocks.
 -define(SKEW, 300000).
@@ -327,26 +329,18 @@ outgoing(Peer, Op, Request, Payload, Now, S) ->
 %% Callers pass monotonic milliseconds; the wire carries wall-clock time.
 wall(Now) -> Now+erlang:time_offset(millisecond).
 
-%% Exact body bytes are signed, with no term decoding, canonicalization or atom creation.
+%% A COSE_Sign1 (RFC 9052) over the CBOR body: the exact payload bytes are
+%% signed, with no canonicalization or atom creation.
 seal(Body, Private) ->
-    Data = iolist_to_binary(json:encode(Body)),
-    Signature = crypto:sign(eddsa,none,[?DOMAIN,Data],[Private,ed25519]),
-    Packet = iolist_to_binary(json:encode(#{<<"body">> => base64:encode(Data),
-                                          <<"signature">> => binary:encode_hex(Signature)})),
+    Packet = ba_cose:sign1(?DOMAIN,ba_cose:fields(to_wire,Body,?WIRE_HEX),Private),
     true = byte_size(Packet) =< ?MAX, Packet.
 verify(Packet, From) when is_binary(Packet), byte_size(Packet) =< ?MAX ->
-    Envelope = decode(Packet), ba_session_passport:exact(Envelope,[<<"body">>,<<"signature">>]),
-    Encoded = maps:get(<<"body">>,Envelope), true = is_binary(Encoded),
-    Sig = maps:get(<<"signature">>,Envelope), true = ba_hex:valid(Sig,128),
-    Data = base64:decode(Encoded),
-    true = crypto:verify(eddsa,none,[?DOMAIN,Data],binary:decode_hex(Sig),
-                         [binary:decode_hex(From),ed25519]),
-    Body = decode(Data),
-    ba_session_passport:exact(Body,[<<"v">>,<<"from">>,<<"to">>,<<"session">>,<<"join">>,<<"revision">>,
+    true = ba_hex:valid(From,64),
+    Wire = ba_cose:verify1(?DOMAIN,Packet,binary:decode_hex(From)),
+    ba_session_passport:exact(Wire,[<<"v">>,<<"from">>,<<"to">>,<<"session">>,<<"join">>,<<"revision">>,
                 <<"link">>,<<"seq">>,<<"sent">>,<<"op">>,<<"request">>,<<"payload">>]),
-    [true = ba_hex:valid(maps:get(K,Body),N) || {K,N} <-
-        [{<<"from">>,64},{<<"to">>,64},{<<"session">>,32},{<<"join">>,128},
-         {<<"link">>,32},{<<"request">>,32}]],
+    Body = ba_cose:fields(from_wire,Wire,?WIRE_HEX),
+    true = is_binary(maps:get(<<"op">>,Body)) andalso is_map(maps:get(<<"payload">>,Body)),
     [true = uint(maps:get(K,Body)) || K <- [<<"seq">>,<<"revision">>,<<"sent">>]],
     payload(maps:get(<<"op">>,Body),maps:get(<<"payload">>,Body)), Body.
 
@@ -460,13 +454,6 @@ capability_payload(P) ->
     true = ba_hex:valid(maps:get(<<"instance">>,P),32),true = uint(maps:get(<<"revision">>,P)).
 
 %% Reject duplicate keys, arrays, excess nesting and oversized number strings.
-decode(Data) ->
-    {Value,_,<<>>} = json:decode(Data,{0,#{}},#{
-        object_start => fun({Depth,_}) -> true = Depth < 5, {Depth+1,#{}} end,
-        object_push => fun(K,V,{D,M}) -> false = maps:is_key(K,M), {D,M#{K => V}} end,
-        object_finish => fun({_,M},Old) -> {M,Old} end,
-        array_start => fun(_) -> error(arrays_not_allowed) end,
-        integer => fun(B) -> true = byte_size(B) =< 16, binary_to_integer(B) end}), Value.
 uint(N) -> is_integer(N) andalso N >= 0 andalso N =< ?INT.
 %% Anti-replay window (RFC 4303 3.4.3): bit I marks sequence Last-I as seen.
 %% A newer sequence shifts it; an older one inside it is taken once; anything

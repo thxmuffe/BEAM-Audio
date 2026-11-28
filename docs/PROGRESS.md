@@ -1,5 +1,26 @@
 # Current implementation and validation
 
+## Compact COSE framing: gossip fits one datagram — 2026-11-28
+
+- Session-control packets are COSE_Sign1 (RFC 9052, Ed25519) over CBOR
+  (RFC 8949) bodies, and the end-to-end envelope is COSE_Encrypt0
+  (ChaCha20/Poly1305) bound to the Session (`ba_cose`, using the `cbor` 1.0.2
+  library, MIT). Gossip records are COSE_Sign1 too and no longer carry their
+  subject (the topic says whose it is). IDs stay hex in the code and travel as
+  raw bytes. Reception frames are text, so packets through Reception are
+  base64; direct paths carry raw bytes. Invitation links and policy
+  statements keep their stored JSON format. Protocol version 4; every Device
+  must be updated together.
+- Sealed sizes: digest 1 240 → 448 bytes; one record message 2 752 → 790;
+  about 43 bytes per summary entry. Gossip sends one record or 16 summary
+  entries per message; `ba_direct` refuses packets over 1 200 bytes, which
+  then go through Reception instead of fragmenting.
+- **Validated:** core EUnit 192 tests, 0 failures (new `ba_cose_tests`);
+  `session-control-smoke.py` 4 of 4 over the public Reception (with the
+  probe's forged packets sent base64); local-Reception smoke tests 9 of 11,
+  the same two pre-existing failures. **Not validated:** Devices on different
+  networks; how often real records exceed one datagram (not counted yet).
+
 ## Reception dependency advisories — 2026-11-28
 
 - ReceptionDesk now pins `phoenix 1.8.17` and Hex `cowlib ~> 2.22` (locked

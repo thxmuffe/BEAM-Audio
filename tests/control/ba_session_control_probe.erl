@@ -151,7 +151,7 @@ command(#{<<"op">> := <<"attack">>,<<"peer">> := Peer},Id,_) ->
     #{protocol := P,config := #{policy := #{session := Session,join := Join,revision := Revision}}} =
         sys:get_state(ba_session_control),
     #{instance := Link,seq := Seq} = P,
-    Body = #{<<"v">> => 3,<<"from">> => Id,<<"to">> => Peer,<<"session">> => Session,
+    Body = #{<<"v">> => 4,<<"from">> => Id,<<"to">> => Peer,<<"session">> => Session,
         <<"join">> => Join,<<"revision">> => Revision,
         <<"link">> => Link,<<"seq">> => Seq+1,<<"sent">> => os:system_time(millisecond),
         <<"request">> => binary:copy(<<"0">>,32),<<"op">> => <<"status.read">>,<<"payload">> => #{}},
@@ -160,7 +160,8 @@ command(#{<<"op">> := <<"attack">>,<<"peer">> := Peer},Id,_) ->
     {_FakePub,FakePriv} = crypto:generate_key(eddsa,ed25519),
     Forged = ba_session_control_protocol:seal(Body#{<<"op">> => <<"status.read">>},FakePriv),
     Replay = ba_session_control_protocol:seal(Body#{<<"seq">> := 0,<<"op">> => <<"status.read">>},Private),
-    [ok = ba_session_desks:send(Peer,<<"session_control">>,Wire) || Wire <- [Forbidden,Forged,Replay]],
+    %% Reception frames are text: binary packets travel base64, like real ones.
+    [ok = ba_session_desks:send(Peer,<<"session_control">>,base64:encode(Wire)) || Wire <- [Forbidden,Forged,Replay]],
     #{ok => true};
 command(#{<<"op">> := <<"clock_snapshot">>},_,_) -> ba_session_clock:status();
 command(#{<<"op">> := <<"clock_audio_ready">>},_,_) ->

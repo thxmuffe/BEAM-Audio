@@ -36,16 +36,9 @@ mailbox(Secret) ->
 %% does not. Signatures inside still prove who wrote each message.
 -define(ENVELOPE,<<"beamaudio-session-envelope/v1:">>).
 envelope_key(Secret) -> true = secret(Secret),crypto:hash(sha256,[?ENVELOPE,Secret]).
-seal_envelope(Key,Session,Plain) ->
-    Nonce = crypto:strong_rand_bytes(12),
-    {Cipher,Tag} = crypto:crypto_one_time_aead(chacha20_poly1305,Key,Nonce,Plain,Session,true),
-    base64:encode(<<Nonce/binary,Tag/binary,Cipher/binary>>).
-open_envelope(Key,Session,Sealed) ->
-    <<Nonce:12/binary,Tag:16/binary,Cipher/binary>> = base64:decode(Sealed),
-    case crypto:crypto_one_time_aead(chacha20_poly1305,Key,Nonce,Cipher,Session,Tag,false) of
-        error -> error(envelope_rejected);
-        Plain -> Plain
-    end.
+%% COSE_Encrypt0 (ChaCha20/Poly1305, RFC 9052) bound to the Session; raw bytes.
+seal_envelope(Key,Session,Plain) -> ba_cose:encrypt0(Key,Session,Plain).
+open_envelope(Key,Session,Sealed) -> ba_cose:decrypt0(Key,Session,Sealed).
 invitation_key(Secret) ->
     true = secret(Secret),
     {Public,Private} = crypto:generate_key(eddsa,ed25519,crypto:hash(sha256,[?INVITATION_KEY,Secret])),

@@ -139,9 +139,11 @@ handle_info({membership_authorized,View},S) ->
 handle_info(membership_invalidated,S) ->
     Next = reset(membership_invalidated,S),
     {noreply,Next#{protocol := (maps:get(protocol,Next))#{membership_deadline => now_ms()}}};
-handle_info({desk_delivery,_,Peer,Sealed},S) ->
+handle_info({desk_delivery,Via,Peer,Delivered},S) ->
     Packet = try
         #{envelope := Key,policy := #{session := Session}} = maps:get(config,S),
+        %% A direct path carries raw bytes; Reception's frames are text.
+        Sealed = case Via of direct -> Delivered;_ -> base64:decode(Delivered) end,
         ba_session_passport:open_envelope(Key,Session,Sealed)
     catch _:_ -> envelope_rejected end,
     case Packet=/=envelope_rejected andalso now_ms() < maps:get(membership_deadline,maps:get(protocol,S)) of
@@ -186,7 +188,7 @@ request_reply(Peer,Result,From,#{callers := Callers}=S) ->
 
 %% Every Session message is sealed end to end; Reception routes opaque bytes.
 send(Peer,Packet,#{config := #{envelope := Key,policy := #{session := Session}}}) ->
-    ba_session_desks:send(Peer,<<"session_control">>,ba_session_passport:seal_envelope(Key,Session,Packet));
+    ba_session_desks:send(Peer,<<"session_control">>,base64:encode(ba_session_passport:seal_envelope(Key,Session,Packet)));
 send(_,_,_) -> {error,no_link}.
 %% Gossip goes on the direct path to the neighbour when one is connected;
 %% Reception carries it only when none is (PLAN 4c).
@@ -194,7 +196,8 @@ send(Peer,Kind,Packet,#{config := #{envelope := Key,policy := #{session := Sessi
         when Kind=:= <<"digest">>;Kind=:= <<"summary">>;Kind=:= <<"records">> ->
     case ba_direct:send(Peer,ba_session_passport:seal_envelope(Key,Session,Packet)) of
         ok -> ok;
-        {error,no_path} -> send(Peer,Packet,S)
+        %% No connected path, or a packet too large for one datagram.
+        {error,_} -> send(Peer,Packet,S)
     end;
 send(Peer,_,Packet,S) -> send(Peer,Packet,S).
 event(Peer,{reply,<<"status.reply">>,Value},S) -> reply(Peer,{ok,Value},S);

@@ -162,13 +162,11 @@ malformed_and_size_test() ->
     {A,B,KA,_,SA,SB} = connected(),
     {ok,Request,_} = p(request_status,[B,5,SA]),
     [?assertMatch({error,_,SB},p(receive_packet,[A,Wire,6,SB])) ||
-        Wire <- [binary:copy(<<"x">>,32769),<<"garbage">>,<<"[]">>,<<"{}">>,<<255>>,42,
-                 <<"{\"body\":\"a\",\"body\":\"b\",\"signature\":\"c\"}">>]],
-    Body = body(Request),
-    Data = iolist_to_binary(json:encode(Body)),
-    <<"{",Rest/binary>> = Data,
-    Duplicate = <<"{\"v\":1,",Rest/binary>>,
-    ?assertMatch({error,_,SB},p(receive_packet,[A,raw_seal(Duplicate,element(2,KA)),6,SB])),
+        Wire <- [binary:copy(<<"x">>,32769),<<"garbage">>,<<128>>,<<160>>,<<255>>,42,
+                 ba_cose:encode([1,2,3,4]),ba_cose:encode(#{<<"body">> => 1})]],
+    %% A body that is not the protocol's exact map is refused even when signed.
+    Extra = resign(Request,KA,fun(M) -> M#{<<"extra">> => 1} end),
+    ?assertMatch({error,_,SB},p(receive_packet,[A,Extra,6,SB])),
     BadArray = resign(Request,KA,fun(M) -> M#{<<"payload">> := []} end),
     ?assertMatch({error,_,SB},p(receive_packet,[A,BadArray,6,SB])),
     ?assertMatch({error,_,SB},p(receive_packet,[A,<<Request/binary,"x">>,6,SB])).
@@ -202,11 +200,10 @@ any_joined_device_may_ask_with_default_rights_test() ->
     ?assertMatch({error,_,SB},p(receive_packet,[Cid,Forged,6,SB])).
 
 p(F,Args) -> apply(ba_session_control_protocol,F,Args).
-body(Wire) -> json:decode(base64:decode(maps:get(<<"body">>,json:decode(Wire)))).
+%% The body of a sealed packet, with IDs as hex like the protocol's own code.
+body(Wire) -> ba_cose:fields(from_wire,ba_cose:peek(Wire),wire_hex()).
+wire_hex() -> [{<<"from">>,64},{<<"to">>,64},{<<"session">>,32},{<<"join">>,128},{<<"link">>,32},{<<"request">>,32}].
 resign(Packet,{_,Private},Fun) -> p(seal,[Fun(body(Packet)),Private]).
-raw_seal(Data,Private) ->
-    Sig = crypto:sign(eddsa,none,[<<"beamaudio-session-control/v1:">>,Data],[Private,ed25519]),
-    iolist_to_binary(json:encode(#{<<"body">> => base64:encode(Data),<<"signature">> => binary:encode_hex(Sig)})).
 
 membership_deadline_is_synchronous_test() ->
     {A,B,_,_,SA,SB} = connected(),
