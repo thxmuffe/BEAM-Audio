@@ -45,6 +45,33 @@ own_source_is_promised_on_start_pause_and_end_test() ->
         after exit(Source,kill) end
     end).
 
+%% A Session's orderly end (Leave, quit): the supervisor stops the sources
+%% first, then the receiver. The receiver still promises each source off air.
+orderly_end_promises_off_air_test() ->
+    fixture(fun(_,_) ->
+        Key= <<"default-output">>,Offer=offer(Key),Topic= <<"publication:",Key/binary>>,
+        Control=spawn(fun() -> receive stop -> ok end end),true=register(ba_session_control,Control),
+        Source=spawn(fun Loop() -> receive {'$gen_call',From,describe} -> gen_server:reply(From,Offer),Loop() end end),
+        Trap=process_flag(trap_exit,true),
+        try
+            {ok,Receiver}=gen_server:start_link(ba_audio_receiver,[],[]),
+            ok=gen_server:call(Receiver,{register,Source}),
+            {Topic,#{<<"offer">> := #{<<"source">> := Key}}}=promised(),
+            %% Busy (a source that never describes itself holds it ~100 ms), so
+            %% the source's 'DOWN' is still queued when the stop arrives.
+            Silent=spawn(fun() -> receive never -> ok end end),
+            _=gen_server:send_request(Receiver,{register,Silent}),
+            Ref=monitor(process,Source),exit(Source,shutdown),
+            receive {'DOWN',Ref,process,Source,_} -> ok end,
+            exit(Receiver,shutdown),
+            receive {'EXIT',Receiver,shutdown} -> ok after 2000 -> error(receiver_did_not_stop) end,
+            {Topic,#{<<"offer">> := null}}=promised()
+        after
+            process_flag(trap_exit,Trap),unregister(ba_session_control),exit(Control,kill),
+            receive {'EXIT',_,_} -> ok after 0 -> ok end
+        end
+    end).
+
 %% As ba_session_gossip delivers it: the record's value plus its source and revision.
 publication(Key,Revision,Wire) ->
     #{<<"source">> => Key,<<"revision">> => Revision,<<"offer">> => Wire,<<"refresh_levels">> => false}.

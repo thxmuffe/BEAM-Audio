@@ -1,5 +1,26 @@
 # Current implementation and validation
 
+## Gossip goes quiet after a restart; off air at an orderly end — 2026-11-28
+
+- A Device's own records that come back from a neighbour are now kept, by the
+  same newest-revision rule as anyone's, and not acted on again. Before, they
+  were thrown away. After a restart the neighbour still held them, so the two
+  never held the same records: their digests disagreed every Trickle interval
+  (250–500 ms instead of 3 s), for as long as the record lived. For a
+  publication promise, which never expires, that was forever. Checked: after
+  both Devices in `session-restart-smoke` restart, they hold the same records
+  and Trickle grows to 3000 ms and stays there.
+- `ba_session_gossip` and `ba_audio_receiver` trap exits. At a Session's
+  orderly end (Leave, quit) the supervisor's stop then queues behind work
+  already sent to them: the receiver promises each stopped source off air, and
+  gossip signs and sends it before stopping. A crash promises nothing; on
+  restart the saved settings decide again. Unit tests fail without each change.
+- `scripts/run-tests.py` keeps each failed test's output in
+  `builds/test-results/TIME/logs/`.
+
+Not fixed: a privilege change can be lost after a rejoin (PLAN Known issues).
+EUnit: 197 tests, 0 failures.
+
 ## Tests match the current architecture — 2026-11-28
 
 Stale tests were rewritten or removed so each one checks behaviour that exists:

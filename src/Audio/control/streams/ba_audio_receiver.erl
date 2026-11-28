@@ -27,6 +27,10 @@ network_changed() -> gen_server:cast(ba_session_scope:ref(?MODULE),network_chang
 call(Request) ->
     case ba_audio_sup:ensure_started() of ok -> gen_server:call(ba_session_scope:ref(?MODULE),Request,10000);Error -> Error end.
 init([]) ->
+    %% At a Session's orderly end its sources stop first: their 'DOWN' messages
+    %% are handled before the supervisor's stop, so each is promised off air.
+    %% A crash promises nothing; on restart the saved settings decide again.
+    process_flag(trap_exit,true),
     Items = ba_subscription:load(),
     erlang:send_after(250,self(),tick),
     Control = ba_session_scope:whereis(ba_session_control),true = is_pid(Control),monitor(process,Control),

@@ -74,6 +74,10 @@ values(Topic) ->
 cast(Message) -> gen_server:cast(ba_session_scope:ref(?MODULE),Message).
 
 init([]) ->
+    %% At a Session's orderly end (Leave, quit) the supervisor's stop then
+    %% queues behind promises already made, such as the audio receiver's off
+    %% air: they are signed and sent before this process stops.
+    process_flag(trap_exit,true),
     ba_session_scope:new_table(?MODULE,[named_table,protected,set,{read_concurrency,true}]),
     {Pub,Private}=ba_device_store:identity(),
     %% Started after membership: an authorized Session gives its view now.
@@ -201,14 +205,17 @@ exchange(Peer,#{<<"kind">> := <<"summary">>,<<"entries">> := Entries,<<"from">> 
 exchange(_,#{<<"kind">> := <<"records">>,<<"records">> := Packets},#{id := Id,context := C}=S) ->
     lists:foldl(fun(Packet,Acc) ->
         case check(Packet,C,utc()) of
-            {ok,#{author := Id}} -> Acc;  % this Device's own, back from elsewhere
             {ok,#{author := A,subject := Subj,topic := Topic,revision := Rev}=Record} ->
                 Key={A,Subj,Topic},
                 case maps:find(Key,maps:get(records,Acc)) of
                     {ok,#{revision := Old}} when Old>=Rev -> Acc;
                     _ ->
-                        %% Records addressed to another Device are kept and passed on, not acted on.
-                        [deliver(Record) || kind(Topic)=/=device orelse Subj=:=Id],
+                        %% Kept whoever wrote it, so neighbours hold the same records.
+                        %% This Device's own, back after a restart, is still what it
+                        %% said: kept, not acted on again, and replaced by its next
+                        %% promise. Records addressed to another Device are kept and
+                        %% passed on, not acted on.
+                        [deliver(Record) || A=/=Id,kind(Topic)=/=device orelse Subj=:=Id],
                         changed(store(Key,Record#{packet => Packet},Acc))
                 end;
             error -> Acc#{rejected := maps:get(rejected,Acc)+1}

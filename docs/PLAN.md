@@ -284,9 +284,15 @@ Track requests (Next/Previous) work only with Music on macOS.
   A second Device's engine on the same PC is captured by ON AIR.
 - Windows integration baseline (2026-11-20): 17 passed, 8 failed, 10 macOS-only.
   Stale integration assertions and multi-Device timeouts need reconciling.
-  The normal EUnit runner is blocked by the broken
-  `ba_audio_catalog_events_tests.erl`. Two unit tests assume macOS or call a
-  removed function (PROGRESS 2026-11-27).
+  Two unit tests assume macOS or call a removed function (PROGRESS 2026-11-27).
+- A privilege change can be lost (2026-11-28). A Device that has just rejoined
+  holds the initial policy; if it changes a privilege before the Session's
+  newer policy reaches it, it signs at a revision that is not newer. The
+  equal-revision tie rule can then pick the other policy and drop the change,
+  and nothing retries. It shows as an intermittent `session-restart-smoke`
+  failure ("delegated grant"). Proposed fix: each signed policy names the
+  policy it was built on; a Device whose change lost re-applies it on the
+  winner. Waiting for the owner's go-ahead.
 - Packaged Mac apps must link `ei` from the OTP runtime they ship (dev builds
   link Homebrew's, built for the host macOS).
 - Stale Web Device records (`running.json` without a process) still need

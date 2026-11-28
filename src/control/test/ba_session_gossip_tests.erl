@@ -131,7 +131,7 @@ a_summary_gets_what_the_peer_lacks_and_never_a_summary_back_test() ->
 summary(Entries) -> #{<<"kind">> => <<"summary">>,<<"entries">> => Entries,
     <<"from">> => binary:copy(<<"0">>,32),<<"to">> => binary:copy(<<"F">>,32)}.
 
-newer_records_are_kept_older_and_own_ones_ignored_and_nothing_is_forwarded_test() ->
+newer_records_are_kept_older_ignored_and_nothing_is_forwarded_test() ->
     with_state(fun(S,{Session,InvKey,Ctx}) ->
         {Other,OKey,OC}=signer(Session,InvKey,Ctx),
         Now=now_ms(),
@@ -140,11 +140,27 @@ newer_records_are_kept_older_and_own_ones_ignored_and_nothing_is_forwarded_test(
         S1=cast({exchange,<<"B">>,#{<<"kind">> => <<"records">>,<<"records">> => #{k(1) => New}}},S),
         ?assertMatch(#{Other := #{<<"name">> := <<"New">>}},ba_session_gossip:values(<<"device">>)),
         ?assertEqual(maps:get(records,S1),maps:get(records,cast({exchange,<<"C">>,#{<<"kind">> => <<"records">>,<<"records">> => #{k(1) => Old,k(2) => New}}},S1))),
-        %% This Device's own record, back from a neighbour, is not taken.
-        #{id := Id,private := Key,context := C}=S,
-        Own=ba_session_gossip:sign(C,Id,Key,{Id,<<"device">>,facts(<<"Me">>)},Now),
-        ?assertEqual(maps:get(records,S1),maps:get(records,cast({exchange,<<"B">>,#{<<"kind">> => <<"records">>,<<"records">> => #{k(1) => Own}}},S1))),
         receive {'$gen_cast',{session_request,_,_}}=M -> ?assertEqual(not_forwarded,M) after 0 -> ok end
+    end).
+
+%% After a restart this Device holds nothing; a neighbour still holds what it
+%% said before. It takes its own records back like any other, so both hold
+%% the same and their digests agree: gossip goes quiet instead of repairing
+%% the same difference forever.
+own_records_back_after_a_restart_are_kept_so_digests_agree_test() ->
+    with_state(fun(S,_) ->
+        #{id := Id,private := Key,context := C}=S,
+        Topic= <<"chat:",(binary:copy(<<"1">>,32))/binary>>,
+        Line=ba_session_gossip:sign(C,Id,Key,{maps:get(session,C),Topic,#{<<"text">> => <<"before restart">>}},now_ms()-1000),
+        {ok,Neighbour}=ba_session_gossip:check(Line,C,now_ms()),
+        Held=#{{Id,maps:get(subject,Neighbour),maps:get(topic,Neighbour)} => Neighbour#{packet => Line}},
+        S1=cast({exchange,<<"B">>,#{<<"kind">> => <<"records">>,<<"records">> => #{k(1) => Line}}},S),
+        ?assertEqual(ba_session_gossip:digest(Held),ba_session_gossip:digest(maps:get(records,S1))),
+        %% Not acted on again: its own chat line does not come back as news.
+        receive {chat_line,_,_,_,_}=M -> ?assertEqual(not_delivered,M) after 0 -> ok end,
+        %% Its next promise on that topic still supersedes the returned one.
+        S2=cast({make,session,Topic,#{<<"text">> => <<"edited">>}},S1),
+        ?assertMatch([#{value := #{<<"text">> := <<"edited">>}}],maps:values(maps:get(records,S2)))
     end).
 
 expired_observations_leave_the_store_test() ->
@@ -183,3 +199,34 @@ addressed_requests_carry_their_subject_test() ->
     %% Requests live a minute.
     Old=ba_session_gossip:sign(C,Id,Key,{Target,Topic,Ended},now_ms()-61000),
     ?assertEqual(error,ba_session_gossip:check(Old,Ctx,now_ms())).
+
+%% A Session's orderly end (Leave, quit): promises still queued when the
+%% supervisor stops this process are signed and sent first, such as the
+%% audio receiver's off air for each source.
+queued_promises_leave_before_an_orderly_stop_test() ->
+    OldSeed=os:getenv("BA_IDENTITY_SEED"),os:putenv("BA_IDENTITY_SEED",lists:duplicate(64,$E)),
+    {Pub,_}=ba_device_store:identity(),Id=binary:encode_hex(Pub),
+    {Session,InvKey,Ctx}=context(),Peer=binary:copy(<<"B">>,64),Envelope=crypto:strong_rand_bytes(32),
+    View=#{envelope => Envelope,policy => Ctx#{join => ba_session_passport:join(Session,Id,InvKey),peers => #{Peer => []}}},
+    Test=self(),
+    Membership=spawn(fun Loop() -> receive {'$gen_call',From,current} -> gen_server:reply(From,{ok,View}),Loop();_ -> Loop() end end),
+    Desks=spawn(fun Loop() -> receive {'$gen_call',From,{send,_,_,Packet}} -> Test ! {sent,Packet},gen_server:reply(From,ok),Loop() end end),
+    true=register(ba_session_membership,Membership),true=register(ba_session_desks,Desks),
+    Trap=process_flag(trap_exit,true),
+    try
+        {ok,Gossip}=gen_server:start_link({local,ba_session_gossip},ba_session_gossip,[],[]),
+        Topics=[<<"publication:source-",(integer_to_binary(N))/binary>> || N <- lists:seq(1,100)],
+        [ba_session_gossip_cast(Gossip,{make,self,T,#{<<"offer">> => null,<<"refresh_levels">> => false}}) || T <- Topics],
+        exit(Gossip,shutdown),
+        receive {'EXIT',Gossip,shutdown} -> ok after 5000 -> error(gossip_did_not_stop) end,
+        put(envelope,Envelope),put(session,Session),
+        Sent=lists:usort([T || #{<<"kind">> := <<"records">>,<<"records">> := R} <- sent_all(),
+            P <- maps:values(R),{ok,#{topic := T}} <- [ba_session_gossip:check(P,maps:get(policy,View),now_ms())]]),
+        ?assertEqual(lists:sort(Topics),Sent)
+    after
+        process_flag(trap_exit,Trap),
+        unregister(ba_session_membership),unregister(ba_session_desks),[exit(P,kill) || P <- [Membership,Desks]],
+        case OldSeed of false -> os:unsetenv("BA_IDENTITY_SEED");_ -> os:putenv("BA_IDENTITY_SEED",OldSeed) end
+    end.
+ba_session_gossip_cast(Pid,Message) -> gen_server:cast(Pid,Message).
+sent_all() -> receive {sent,Packet} -> [open(base64:decode(Packet))|sent_all()] after 0 -> [] end.

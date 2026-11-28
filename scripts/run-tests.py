@@ -9,6 +9,7 @@ import os
 from pathlib import Path
 import shutil
 import subprocess
+import tempfile
 import sys
 import time
 
@@ -117,20 +118,37 @@ def catalog(product):
     return result
 
 
-def execute(tests, env):
+def run(test, env, log):
+    """The test's exit code; its output goes to the console and to log."""
+    with subprocess.Popen(test.command, cwd=test.cwd, env=env,
+                          stdout=subprocess.PIPE, stderr=subprocess.STDOUT) as process, open(log, 'wb') as file:
+        for line in process.stdout:
+            sys.stdout.buffer.write(line)
+            sys.stdout.flush()
+            file.write(line)
+    return process.returncode
+
+
+def execute(tests, env, folder=None):
+    """Run tests in order. A failed test's output stays in folder/logs."""
+    logs = Path(folder or tempfile.mkdtemp(prefix='ba-test-logs-'))/'logs'
+    logs.mkdir(parents=True, exist_ok=True)
     results = []
     for index, test in enumerate(tests, 1):
         print(f'\n== [{index}/{len(tests)}] {test.name}', flush=True)
         reason, started = test.unavailable(), time.monotonic()
-        status, code = 'UNAVAILABLE', None
+        status, code, log = 'UNAVAILABLE', None, logs/f'{index:02d}.log'
         if not reason:
             try:
-                code = subprocess.run(test.command, cwd=test.cwd, env=env).returncode
+                code = run(test, env, log)
                 status = 'PASSED' if code == 0 else 'FAILED'
             except OSError as error:
                 reason = str(error)
+        if status != 'FAILED':
+            log.unlink(missing_ok=True)
         results.append(dict(name=test.name, status=status, exit_code=code, reason=reason,
-                            seconds=round(time.monotonic()-started, 3), command=test.command))
+                            seconds=round(time.monotonic()-started, 3), command=test.command,
+                            log=str(log) if status == 'FAILED' else None))
         print(f'== {test.name}: {status}' + (f' — {reason}' if reason else ''), flush=True)
     return results
 
@@ -172,12 +190,13 @@ def main():
     folder.mkdir(parents=True, exist_ok=True)
     print('Running registered tests sequentially; some open windows or contact public Reception.\n'
           'Failures do not stop subsequent tests. Unavailable tests make the run incomplete.', flush=True)
-    results = execute(selected, env)
+    results = execute(selected, env, folder)
     report = folder/'summary.json'
     report.write_text(json.dumps(dict(registered=len(tests), selected=len(selected), results=results), indent=2)+'\n')
     print('\n== Final summary')
     for r in results:
-        print(f'{r["status"]}: {r["name"]}' + (f' — {r["reason"]}' if r['reason'] else ''))
+        print(f'{r["status"]}: {r["name"]}' + (f' — {r["reason"]}' if r['reason'] else '')
+              + (f' — log: {r["log"]}' if r.get('log') else ''))
     print(dict(Counter(r['status'] for r in results)))
     print(f'Selection: {len(selected)}/{len(tests)} suites/scenarios. Report: {report}')
     print('ALL registered tests passed.' if len(selected)==len(tests) and exit_code(results)==0
