@@ -156,9 +156,14 @@ history and the 2026-11-21 on-device checklists, is in git history.
       direct UDP path per neighbour (`ba_direct`) with NAT traversal by
       ex_ice (Elixir WebRTC's ICE agent, pure BEAM, Apache-2.0); Reception
       carries only the path setup. Gossip (digest, summary, records) uses the
-      path when connected. Open: the Windows build does not fetch Elixir yet;
-      a failed path stays closed until the neighbour list names that Device
-      again; datagrams above about 1.2 kB rely on IP fragmentation (step 2).
+      path when connected. The setup is each side's `path` promise to the
+      neighbour (ICE offer and answer, RFC 8445: the smaller Device ID offers,
+      an answer names the agent it answers), so only the newest stands
+      (2026-11-28). Open: the Windows build does not fetch Elixir yet; a failed
+      path stays closed until the neighbour list names that Device again or
+      it offers a new path; `path` promises reach the whole Session, as other
+      records meant for one Device do (step 3); datagrams above about 1.2 kB
+      rely on IP fragmentation (step 2).
    2. *Every record fits one datagram.* Small records; summaries split finer.
    3. *Direct requests become records (done 2026-11-28 except stream
       setup): requests are one `request:<id>` record addressed to the

@@ -18,8 +18,38 @@
 - `scripts/run-tests.py` keeps each failed test's output in
   `builds/test-results/TIME/logs/`.
 
+- Direct paths no longer churn. `ba_direct` used to answer any new ICE
+  credentials from a neighbour by replacing its own agent, which the neighbour
+  then saw as new credentials too, and an old setup (a 60 s request record)
+  could start that. One side then sent into the other's closed agent: in
+  `session-membership-smoke` the creator's End was lost that way (creator held
+  `y`'s previous credentials while `y` ran a new agent), and the creator,
+  stopping, could not repair it. Now each side's setup is a `path` promise to
+  the neighbour, so gossip keeps only the newest, and it follows ICE offer and
+  answer: the smaller Device ID offers; the other side follows the newest offer
+  and its answer names the agent it answers; the offerer restarts only when an
+  answer to its current agent brings new credentials. A neighbour whose
+  datagram-sized gossip arrives through Reception is not using its path, so
+  this side stops sending into its own until a datagram arrives on it. The
+  `path` Session request kind is gone.
+- A stopping Device's last words go through Reception too: at an orderly stop
+  (End, Leave, quit) `ba_session_gossip` repeats its own records of the last
+  5 s through Reception, because it cannot repair later a datagram lost on a
+  direct path in one direction. `session-membership-smoke` then passed 30 of
+  30 (before: about one failure in 3 to 10 runs).
+- `ba_direct` sends on a path only while ex_ice reports its agent connected.
+  ex_ice silently drops data in any other state; marking a path connected
+  because a datagram arrived (2026-11-27) made one-way black holes. This lost
+  a removal in `session-moderation-smoke`.
+- A path's answer no longer depends on its agent still gathering: the
+  controlled side can connect before its own gathering completes, and its
+  answer was then never promised. `session-control-smoke` failed 2 of 3 at
+  "direct path received" after the change above; 8 of 8 passed after this one.
+- A peer's capability read waits up to 1 s for the Device handler (was 100 ms),
+  so ordinary load no longer turns it into "unavailable".
+
 Not fixed: a privilege change can be lost after a rejoin (PLAN Known issues).
-EUnit: 197 tests, 0 failures.
+EUnit: 201 tests, 0 failures.
 
 ## Tests match the current architecture — 2026-11-28
 

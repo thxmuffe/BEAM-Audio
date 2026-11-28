@@ -341,14 +341,6 @@ payload(<<"session.request">>,#{<<"kind">> := Kind}=P) ->
     case Kind of
         <<"playback_step">> -> ba_playback_control:validate(P);
         <<"playback_result">> -> ba_playback_control:validate(P);
-        %% A neighbour's ICE setup for the direct path (ba_direct).
-        <<"path">> ->
-            ba_session_passport:exact(P,[<<"kind">>,<<"ufrag">>,<<"pwd">>,<<"candidates">>]),
-            [true = is_binary(maps:get(K,P)) andalso byte_size(maps:get(K,P)) > 0 andalso byte_size(maps:get(K,P)) =< 256
-                || K <- [<<"ufrag">>,<<"pwd">>]],
-            Candidates = maps:get(<<"candidates">>,P),
-            true = is_map(Candidates) andalso map_size(Candidates) =< 16,
-            maps:foreach(fun(N,C) -> true = byte_size(N) =< 2 andalso is_binary(C) andalso byte_size(C) =< 256 end,Candidates);
         <<"privilege_release">> ->
             ba_session_passport:exact(P,[<<"kind">>,<<"privilege">>]),ok = ba_session_passport:permissions([maps:get(<<"privilege">>,P)]);
         <<"rename_request">> ->

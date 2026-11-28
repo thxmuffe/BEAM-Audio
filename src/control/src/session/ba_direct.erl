@@ -3,21 +3,40 @@
 %% datagrams. Gossip repairs losses, so nothing here retransmits; the audio
 %% engine is not involved.
 %%
-%% Reception carries only what it must: each side's ICE credentials and
-%% candidates (a `path` Session request), until the path is connected. The
-%% Device with the smaller ID controls the ICE checks. A datagram is the sealed
-%% Session-control packet, handed to ba_session_control exactly as one that
-%% came through Reception, so the same authentication applies; the path only
-%% decides which neighbour it comes from.
+%% Each side promises its path to the neighbour as gossip (topic `path`,
+%% addressed to it): its ICE credentials and candidates, and which of the
+%% neighbour's agents they answer (`to`). Gossip keeps only the newest promise,
+%% so an old setup cannot come back. Until the path is connected, the gossip
+%% carrying it goes through Reception.
 %%
-%% Paths follow the gossip neighbours (neighbours/1): new ones are opened,
-%% ones no longer listed are closed. A failed path stays closed until the
-%% neighbour list names that Device again; meanwhile gossip goes through
-%% Reception.
+%% ICE offer and answer (RFC 8445): the Device with the smaller ID controls.
+%%   - The controlled side follows the controller's newest credentials: setting
+%%     new remote credentials on an agent that had others restarts it (ex_ice),
+%%     with new local credentials, and it answers with `to` naming them.
+%%   - The controller takes an answer only when it names its current agent. If
+%%     an answer to its current agent carries new credentials, the other side
+%%     restarted: the controller restarts its agent and offers again.
+%% A restarted agent has no remote credentials, so the answer it then gets is
+%% simply taken: an answer never starts another round.
+%%
+%% This side sends on a path only while its own agent is connected: ex_ice
+%% silently drops data in any other state, and a datagram arriving proves only
+%% that the neighbour's side works. A datagram is handed to ba_session_gossip,
+%% which passes Session-control packets on to ba_session_control. A neighbour
+%% whose gossip arrives through Reception is not using its path to this Device
+%% (reception_used/1): this side stops sending into its own until a datagram
+%% arrives on it again while the agent is connected.
+%%
+%% Paths follow the gossip neighbours (neighbours/1): new ones are opened, ones
+%% no longer listed are closed. A failed path stays closed until the neighbour
+%% list names that Device again or the neighbour offers a new path.
 -module(ba_direct).
 -behaviour(gen_server).
--export([start_link/0,neighbours/1,send/2,execute/3,status/0]).
+-export([start_link/0,neighbours/1,send/2,setup/2,reception_used/1,status/0]).
 -export([init/1,handle_call/3,handle_cast/2,handle_info/2,terminate/2]).
+-ifdef(TEST).
+-export([answer/3]).
+-endif.
 -define(CANDIDATES,16).
 %% The largest datagram that crosses networks without IP fragmentation.
 -define(DATAGRAM,1200).
@@ -25,7 +44,11 @@
 start_link() -> gen_server:start_link(ba_session_scope:registration(?MODULE),?MODULE,[],[]).
 
 %% From gossip: the neighbours to keep paths to.
-neighbours(Peers) -> gen_server:cast(ba_session_scope:ref(?MODULE),{neighbours,Peers}).
+neighbours(Peers) -> cast({neighbours,Peers}).
+%% From gossip: a neighbour's newest path promise to this Device.
+setup(Peer,Value) -> cast({setup,Peer,Value}).
+%% From gossip: a neighbour's datagram-sized message came through Reception.
+reception_used(Peer) -> cast({reception_used,Peer}).
 %% ok when a connected path took the sealed packet; {error, no_path}, or
 %% {error, too_large} for a packet that would need IP fragmentation.
 send(Peer,Sealed) when byte_size(Sealed) > ?DATAGRAM -> _=Peer,{error,too_large};
@@ -35,9 +58,16 @@ send(Peer,Sealed) ->
         _ -> {error,no_path}
     catch error:badarg -> {error,no_path}  % no direct paths in this Session scope
     end.
-%% Executor of `path` Session requests (ba_device_request): a neighbour's ICE setup.
-execute(Peer,Payload,_Context) -> gen_server:cast(ba_session_scope:ref(?MODULE),{setup,Peer,Payload}).
 status() -> gen_server:call(ba_session_scope:ref(?MODULE),status).
+cast(Message) -> gen_server:cast(ba_session_scope:ref(?MODULE),Message).
+
+%% What a setup from a neighbour means for this side's path to it:
+%% take (set the remote credentials), restart (controller only) or ignore.
+answer(_,#{remote := {U,_}},#{<<"ufrag">> := U}) -> ignore;
+answer(controlled,_,_) -> take;
+answer(controlling,#{local := L}=Path,#{<<"to">> := L}) ->
+    case maps:is_key(remote,Path) of false -> take;true -> restart end;
+answer(controlling,_,_) -> ignore.
 
 init([]) ->
     process_flag(trap_exit,true),
@@ -54,23 +84,17 @@ handle_cast({neighbours,Peers},#{paths := Paths,failed := Failed}=S) ->
     Gone=maps:keys(Paths)--Peers,
     Opened=lists:foldl(fun open/2,lists:foldl(fun close/2,S,Gone),[P || P <- Peers,not lists:member(P,Failed)]),
     {noreply,Opened#{failed := [P || P <- Failed,lists:member(P,Peers)]}};
-handle_cast({setup,Peer,#{<<"ufrag">> := Ufrag,<<"pwd">> := Pwd,<<"candidates">> := Candidates}},S0) ->
-    %% New credentials from a neighbour that already had a path: it restarted
-    %% or began a new ICE session, and the old path leads nowhere. Start a
-    %% fresh one rather than send gossip into the old.
-    S=case maps:find(Peer,maps:get(paths,S0)) of
-        {ok,#{remote := {U,P}}} when {U,P}=/={Ufrag,Pwd} -> open(Peer,close(Peer,S0));
-        _ -> open(Peer,S0)
-    end,
-    #{agent := Agent}=Path=maps:get(Peer,maps:get(paths,S)),
-    case maps:get(remote,Path,undefined) of
-        {Ufrag,Pwd} -> {noreply,S};  % the same setup again
-        _ ->
-            'Elixir.ExICE.ICEAgent':set_remote_credentials(Agent,Ufrag,Pwd),
-            [ 'Elixir.ExICE.ICEAgent':add_remote_candidate(Agent,C) || C <- maps:values(Candidates)],
-            'Elixir.ExICE.ICEAgent':end_of_candidates(Agent),
-            {noreply,put_path(Peer,Path#{remote => {Ufrag,Pwd}},S)}
-    end;
+handle_cast({setup,Peer,Value},#{failed := Failed}=S0) ->
+    S=open(Peer,S0#{failed := lists:delete(Peer,Failed)}),
+    Path=maps:get(Peer,maps:get(paths,S)),
+    {noreply,case answer(role(Peer,S),Path,Value) of
+        ignore -> S;
+        take -> remote(Peer,Path,Value,S);
+        restart -> restart(Peer,Path,S)
+    end};
+handle_cast({reception_used,Peer},S) ->
+    try ets:delete(table(),Peer) catch error:badarg -> ok end,
+    {noreply,S};
 handle_cast(_,S) -> {noreply,S}.
 
 handle_info({ex_ice,Agent,Event},#{agents := Agents}=S) ->
@@ -90,12 +114,13 @@ terminate(_,#{agents := Agents}) ->
 stop(Agent) -> try 'Elixir.ExICE.ICEAgent':stop(Agent) catch exit:_ -> ok end.
 
 %% ---- Paths ------------------------------------------------------------------------
-open(Peer,#{id := Id,paths := Paths,agents := Agents}=S) ->
+role(Peer,#{id := Id}) -> case Id<Peer of true -> controlling;false -> controlled end.
+
+open(Peer,#{paths := Paths,agents := Agents}=S) ->
     case maps:is_key(Peer,Paths) of
         true -> S;
         false ->
-            Role=case Id<Peer of true -> controlling;false -> controlled end,
-            {ok,Agent}='Elixir.ExICE.ICEAgent':start_link([{role,Role},{ice_servers,ice_servers()}]),
+            {ok,Agent}='Elixir.ExICE.ICEAgent':start_link([{role,role(Peer,S)},{ice_servers,ice_servers()}]),
             'Elixir.ExICE.ICEAgent':gather_candidates(Agent),
             S#{paths := Paths#{Peer => #{agent => Agent,state => gathering,candidates => [],received => 0}},
                agents := Agents#{Agent => Peer}}
@@ -114,31 +139,63 @@ failed(Peer,#{failed := Failed}=S) ->
     logger:notice("Direct path to ~ts failed; gossip goes through Reception",[binary:part(Peer,0,12)]),
     (close(Peer,S))#{failed := lists:usort([Peer|Failed])}.
 
-event(Peer,{new_candidate,C},#{candidates := Cs}=Path,S) when length(Cs)<?CANDIDATES ->
-    put_path(Peer,Path#{candidates := Cs++[C]},S);
-event(Peer,{gathering_state_change,complete},#{agent := Agent,candidates := Cs}=Path,S) ->
-    %% The one message Reception carries for this path.
-    {ok,Ufrag,Pwd}='Elixir.ExICE.ICEAgent':get_local_credentials(Agent),
+%% The neighbour's credentials and candidates. An agent that already had remote
+%% credentials restarts (ex_ice) and gathers again, then answers.
+remote(Peer,#{agent := Agent}=Path,#{<<"ufrag">> := U,<<"pwd">> := P,<<"candidates">> := Cs},S) ->
+    Restarts=maps:is_key(remote,Path),
+    'Elixir.ExICE.ICEAgent':set_remote_credentials(Agent,U,P),
+    [ 'Elixir.ExICE.ICEAgent':add_remote_candidate(Agent,C) || C <- maps:values(Cs)],
+    'Elixir.ExICE.ICEAgent':end_of_candidates(Agent),
+    Next=Path#{remote => {U,P}},
+    case Restarts of
+        true -> put_path(Peer,regather(Peer,Next),S);
+        false ->
+            %% Its answer now names these credentials.
+            [promise(Peer,Next) || maps:is_key(local,Next)],
+            put_path(Peer,Next,S)
+    end.
+
+%% The controller's new offer after the other side restarted.
+restart(Peer,#{agent := Agent}=Path,S) ->
+    'Elixir.ExICE.ICEAgent':restart(Agent),
+    put_path(Peer,regather(Peer,maps:remove(remote,Path)),S).
+
+regather(Peer,#{agent := Agent}=Path) ->
+    ets:delete(table(),Peer),
+    'Elixir.ExICE.ICEAgent':gather_candidates(Agent),
+    (maps:without([local,pwd],Path))#{state := gathering,candidates := []}.
+
+promise(Peer,#{local := U,pwd := P,candidates := Cs}=Path) ->
     Numbered=maps:from_list([{integer_to_binary(N),C} || {N,C} <- lists:zip(lists:seq(1,length(Cs)),Cs)]),
-    ba_session_control:session_request([Peer],#{<<"kind">> => <<"path">>,<<"ufrag">> => Ufrag,<<"pwd">> => Pwd,
-        <<"candidates">> => Numbered}),
-    put_path(Peer,Path#{state := checking},S);
+    To=case maps:get(remote,Path,undefined) of {R,_} -> R;undefined -> null end,
+    ba_session_gossip:promise(Peer,<<"path">>,#{<<"ufrag">> => U,<<"pwd">> => P,<<"candidates">> => Numbered,<<"to">> => To}).
+
+%% Gathering ends with this side's promise. The agent may connect before
+%% that (the controlled side takes an offer while it still gathers), so it
+%% depends only on whether this side's credentials are known yet.
+event(Peer,{new_candidate,C},#{candidates := Cs}=Path,S) when not is_map_key(local,Path),length(Cs)<?CANDIDATES ->
+    put_path(Peer,Path#{candidates := Cs++[C]},S);
+event(Peer,{gathering_state_change,complete},#{agent := Agent,state := State}=Path,S) when not is_map_key(local,Path) ->
+    {ok,U,P}='Elixir.ExICE.ICEAgent':get_local_credentials(Agent),
+    Next=Path#{local => U,pwd => P,state := case State of connected -> connected;_ -> checking end},
+    promise(Peer,Next),
+    put_path(Peer,Next,S);
 event(Peer,{connection_state_change,State},#{agent := Agent}=Path,S) when State=:=connected;State=:=completed ->
     ets:insert(table(),{Peer,Agent}),
     put_path(Peer,Path#{state := connected},S);
 event(Peer,{connection_state_change,State},_,S) when State=:=failed;State=:=closed ->
     failed(Peer,S);
-%% A datagram on a path still "checking" proves the pair works (RFC 8445
-%% allows data on any valid pair), so the path counts as connected.
-event(Peer,{data,_}=Data,#{state := checking,agent := Agent}=Path,S) ->
-    ets:insert(table(),{Peer,Agent}),
-    event(Peer,Data,Path#{state := connected},S);
-event(Peer,{data,Sealed},#{received := N}=Path,S) ->
-    %% Gossip first; it hands Session-control packets on to ba_session_control.
+%% Checking again (an ICE restart): nothing can be sent until it connects.
+event(Peer,{connection_state_change,_},#{state := connected}=Path,S) ->
+    ets:delete(table(),Peer),
+    put_path(Peer,Path#{state := checking},S);
+%% Back on the path after reception_used/1, if this side's agent is connected.
+event(Peer,{data,Sealed},#{agent := Agent,state := State,received := N}=Path,S) ->
     case ba_session_scope:whereis(ba_session_gossip) of
         undefined -> ok;
         Gossip -> Gossip ! {datagram,Peer,Sealed}
     end,
+    [ets:insert(table(),{Peer,Agent}) || State=:=connected],
     put_path(Peer,Path#{received := N+1},S);
 event(_,_,_,S) -> S.
 

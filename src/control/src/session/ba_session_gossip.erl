@@ -22,8 +22,8 @@
 %% newer records to the module that decides what they mean.
 -module(ba_session_gossip).
 -behaviour(gen_server).
--export([start_link/0,promise/2,observe/3,request/2,request_now/2,view/1,values/1,heard/0]).
--export([init/1,handle_call/3,handle_cast/2,handle_info/2,format_status/1]).
+-export([start_link/0,promise/2,promise/3,observe/3,request/2,request_now/2,view/1,values/1,heard/0]).
+-export([init/1,handle_call/3,handle_cast/2,handle_info/2,terminate/2,format_status/1]).
 %% Pure parts, for tests.
 -export([sign/5,check/3,digest/1,key_id/1]).
 -define(IMIN_MS,250).
@@ -42,6 +42,9 @@
 -define(SEALED,<<"beamaudio-gossip/v1:">>).
 %% The budget for one sealed gossip message: one datagram (ba_direct).
 -define(BUDGET,1100).
+-define(DATAGRAM,1200).
+%% How recent a stopping Device's own records must be to be repeated.
+-define(LAST_WORDS_MS,5000).
 %% The whole key range, for a summary's first and last part.
 -define(FIRST,<<"00000000000000000000000000000000">>).
 -define(LAST,<<"FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF">>).
@@ -52,6 +55,8 @@ start_link() -> gen_server:start_link(ba_session_scope:registration(?MODULE),?MO
 
 %% This Device's promise about itself, for the whole Session.
 promise(Topic,Value) -> cast({make,self,Topic,Value}).
+%% This Device's promise to one Device (its ID), such as its direct path to it.
+promise(Device,Topic,Value) -> cast({make,Device,Topic,Value}).
 %% This Device's observation of a Device (its ID) or of the Session (session).
 observe(Subject,Topic,Value) -> cast({make,Subject,Topic,Value}).
 %% A request to one Device, as a record addressed to it.
@@ -74,9 +79,10 @@ values(Topic) ->
 cast(Message) -> gen_server:cast(ba_session_scope:ref(?MODULE),Message).
 
 init([]) ->
-    %% At a Session's orderly end (Leave, quit) the supervisor's stop then
-    %% queues behind promises already made, such as the audio receiver's off
-    %% air: they are signed and sent before this process stops.
+    %% At a Session's orderly end (End, Leave, quit) the supervisor's stop
+    %% then queues behind promises already made, such as the audio receiver's
+    %% off air: they are signed and sent before this process stops, and
+    %% terminate/2 repeats them through Reception.
     process_flag(trap_exit,true),
     ba_session_scope:new_table(?MODULE,[named_table,protected,set,{read_concurrency,true}]),
     {Pub,Private}=ba_device_store:identity(),
@@ -139,7 +145,15 @@ handle_info({trickle,Ref},#{timer := Ref,trickle := T}=S0) ->
 %% A gossip message through Reception (text frames: base64), or a datagram
 %% from a direct path, which may instead be a Session-control packet.
 handle_info({desk_delivery,_,Peer,Delivered},S) ->
-    {noreply,case opened(base64:decode(Delivered),S) of {ok,P} -> received(Peer,P,S);error -> rejected(S) end};
+    Sealed=base64:decode(Delivered),
+    case opened(Sealed,S) of
+        {ok,P} ->
+            %% Small enough for a datagram, yet through Reception: the
+            %% neighbour has no working path to this Device just now.
+            [ba_direct:reception_used(Peer) || byte_size(Sealed)=<?DATAGRAM],
+            {noreply,received(Peer,P,S)};
+        error -> {noreply,rejected(S)}
+    end;
 handle_info({datagram,Peer,Sealed},S) ->
     case opened(Sealed,S) of
         {ok,P} -> {noreply,received(Peer,P,S)};
@@ -179,6 +193,18 @@ valid_message(#{<<"kind">> := <<"summary">>,<<"entries">> := E,<<"from">> := Fro
     maps:foreach(fun(Id,Rev) -> true=ba_hex:valid(Id,32) andalso Id>=From andalso Id=<To andalso is_integer(Rev) andalso Rev>0 end,E),ok;
 valid_message(#{<<"kind">> := <<"records">>,<<"records">> := R}=M) when map_size(M)=:=2,is_map(R),map_size(R)=<16 ->
     maps:foreach(fun(Id,P) -> true=ba_hex:valid(Id,32) andalso is_binary(P) andalso byte_size(P)=<?PACKET_MAX end,R),ok.
+
+%% Last words: a direct path can lose datagrams in one direction for a while
+%% (a neighbour's ICE restart), and gossip repairs that later. A stopping
+%% Device cannot, so its own records of the last ?LAST_WORDS_MS go once more
+%% through Reception.
+terminate(_,#{context := #{},id := Id,records := R,peers := Peers}=S) ->
+    Since=utc()-?LAST_WORDS_MS,
+    Recent=[{key_id(K),P} || {K,#{author := A,revision := Rev,packet := P}} <- maps:to_list(R),A=:=Id,Rev>Since],
+    [send_reception([Peer],#{<<"kind">> => <<"records">>,<<"records">> => maps:from_list(Chunk)},S)
+        || Recent=/=[],Peer <- Peers,Chunk <- chunks(Recent,fun({_,P}) -> byte_size(P)+40 end)],
+    ok;
+terminate(_,_) -> ok.
 
 format_status(Status) -> maps:map(fun(state,S) -> maps:with([id,rejected],S);(log,_) -> [];(_,_) -> redacted end,Status).
 
@@ -247,6 +273,9 @@ send(Peers,Payload,#{context := #{session := Session},envelope := Key}) ->
         ok -> ok;
         {error,_} -> ba_session_desks:send(P,<<"session_gossip">>,base64:encode(Sealed))
      end || P <- Peers],ok.
+send_reception(Peers,Payload,#{context := #{session := Session},envelope := Key}) ->
+    Sealed=ba_cose:encrypt0(Key,<<?SEALED/binary,Session/binary>>,ba_cose:encode(Payload)),
+    [ba_session_desks:send(P,<<"session_gossip">>,base64:encode(Sealed)) || P <- Peers],ok.
 %% Packs items into messages within ?BUDGET by their estimated size; an item
 %% over the budget goes alone. An empty list is one empty message: an empty
 %% summary still tells "I hold nothing".
@@ -357,6 +386,9 @@ topic(<<"chat:",Id/binary>>) when byte_size(Id)=:=32 ->
     #{subject => session,lifetime => 3600000,check => fun chat/1};
 %% A request to one Device (rights, playback, End, ...), the same payload a
 %% Session request carries; the addressed Device executes it once.
+%% A Device's direct path to one neighbour: its ICE credentials and candidates,
+%% and the neighbour's agent they answer (ba_direct). The newest one stands.
+topic(<<"path">>) -> #{subject => device,lifetime => infinity,check => fun path/1};
 topic(<<"request:",Id/binary>>) when byte_size(Id)=:=32 ->
     true=ba_hex:valid(Id,32),
     #{subject => device,lifetime => 60000,check => fun ba_session_control_protocol:request_payload/1}.
@@ -384,7 +416,14 @@ deliver(#{author := A,topic := <<"chat:",Id/binary>>,value := #{<<"text">> := Te
         Chat -> Chat ! {chat_line,A,Id,Text,R div 1000},ok
     end;
 deliver(#{author := A,topic := <<"request:",_/binary>>,value := V,revision := R}) ->
-    ba_device_request:deliver(A,V,R).
+    ba_device_request:deliver(A,V,R);
+deliver(#{author := A,topic := <<"path">>,value := V}) -> ba_direct:setup(A,V).
+
+path(#{<<"ufrag">> := U,<<"pwd">> := P,<<"candidates">> := Cs,<<"to">> := To}=V) when map_size(V)=:=4 ->
+    [true=is_binary(X) andalso byte_size(X)>0 andalso byte_size(X)=<256 || X <- [U,P]],
+    true=To=:=null orelse (is_binary(To) andalso byte_size(To)>0 andalso byte_size(To)=<256),
+    true=is_map(Cs) andalso map_size(Cs)=<16,
+    maps:foreach(fun(N,C) -> true=byte_size(N)=<2 andalso is_binary(C) andalso byte_size(C)=<256 end,Cs),ok.
 
 device(#{<<"name">> := Name,<<"playback_control">> := Offer,<<"audio_error">> := Error}=V)
         when map_size(V)=:=3,is_binary(Name),byte_size(Name)>0,byte_size(Name)=<256,is_boolean(Error) ->

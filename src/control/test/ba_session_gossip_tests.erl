@@ -230,3 +230,21 @@ queued_promises_leave_before_an_orderly_stop_test() ->
     end.
 ba_session_gossip_cast(Pid,Message) -> gen_server:cast(Pid,Message).
 sent_all() -> receive {sent,Packet} -> [open(base64:decode(Packet))|sent_all()] after 0 -> [] end.
+
+%% Last words: a stopping Device's own recent records go once more through
+%% Reception, since it cannot repair a datagram lost on a direct path later.
+last_words_repeat_recent_own_records_through_reception_test() ->
+    with_state(fun(S,{Session,InvKey,Ctx}) ->
+        #{id := Id,private := Key,context := C}=S,
+        S1=cast({make,self,<<"publication:mic">>,#{<<"offer">> => null,<<"refresh_levels">> => false}},S),
+        _=pushed(),
+        Old=ba_session_gossip:sign(C,Id,Key,{Id,<<"device">>,facts(<<"Long ago">>)},now_ms()-60000),
+        {Other,OKey,OC}=signer(Session,InvKey,Ctx),
+        Theirs=ba_session_gossip:sign(OC,Other,OKey,{Other,<<"device">>,facts(<<"Theirs">>)},now_ms()),
+        S2=cast({exchange,<<"B">>,#{<<"kind">> => <<"records">>,<<"records">> => #{k(1) => Old,k(2) => Theirs}}},S1),
+        ok=ba_session_gossip:terminate(shutdown,S2),
+        Sent=pushed(),
+        ?assertEqual([[<<"B">>],[<<"C">>]],lists:sort([P || {P,_} <- Sent])),
+        Topics=lists:usort([T || {_,#{<<"records">> := R}} <- Sent,P <- maps:values(R),{ok,#{topic := T}} <- [ba_session_gossip:check(P,C,now_ms())]]),
+        ?assertEqual([<<"publication:mic">>],Topics)
+    end).

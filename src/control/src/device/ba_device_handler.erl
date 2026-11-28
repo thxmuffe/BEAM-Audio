@@ -10,9 +10,12 @@
 
 start_link() -> gen_server:start_link(ba_session_scope:registration(?MODULE),?MODULE,[],[]).
 audio_changed() -> gen_server:cast(ba_session_scope:ref(?MODULE),audio_changed),ok.
-capabilities() -> gen_server:call(ba_session_scope:ref(?MODULE),capabilities,100).
+%% Bounded, because a peer's read is answered inside ba_session_control; long
+%% enough that ordinary load does not turn a read into "unavailable".
+-define(READ_MS,1000).
+capabilities() -> gen_server:call(ba_session_scope:ref(?MODULE),capabilities,?READ_MS).
 capabilities(false) -> capabilities();
-capabilities(true) -> gen_server:call(ba_session_scope:ref(?MODULE),capability_metrics,100).
+capabilities(true) -> gen_server:call(ba_session_scope:ref(?MODULE),capability_metrics,?READ_MS).
 status() -> gen_server:call(ba_session_scope:ref(?MODULE),status).
 init([]) ->
     case ba_settings:app(audio_automation,false) of true -> self() ! audio_worker;false -> ok end,

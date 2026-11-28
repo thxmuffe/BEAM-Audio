@@ -47,7 +47,6 @@ deliver(Author,Payload,Revision) ->
 %% Every authorized Session request goes to the module that executes its kind.
 execute(Peer,#{<<"kind">> := Kind}=Payload,Context) -> (executor(Kind)):execute(Peer,Payload,Context).
 executor(Kind) when Kind=:= <<"playback_step">>;Kind=:= <<"playback_result">> -> ba_playback_control;
-executor(<<"path">>) -> ba_direct;
 executor(_) -> ba_session_membership.
 
 %% One-shot actions must be fresh: a delayed "next track" would surprise.
