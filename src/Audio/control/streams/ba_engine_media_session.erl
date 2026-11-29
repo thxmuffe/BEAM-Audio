@@ -76,13 +76,20 @@ handle_cast({signal,#{<<"kind">> := <<"signal.endpoint">>,<<"ice">> := Remote}=P
     {ok,_}=ba_audio_engine:command(maps:get(engine,Next),#{op => remote,conn => maps:get(conn,Next),description => Remote}),
     {noreply,Next};
 handle_cast({signal,#{<<"kind">> := <<"signal.stream">>,<<"ice">> := Remote}=P},#{role := receiver,conn := Conn,engine := Engine}=S) ->
-    {ok,_}=ba_audio_engine:command(Engine,#{op => remote,conn => Conn,description => Remote}),
-    case maps:get(open,S) orelse maps:is_key(ssrc,S) of
-        true -> {noreply,S};  % a new provider connection for a stream already playing
-        false ->
-            #{<<"public">> := Peer,<<"wrapped">> := Wrapped,<<"ssrc">> := Ssrc,<<"rate">> := Rate,<<"position">> := Position,<<"packet_index">> := Index}=P,
-            Key=unwrap(binary:decode_hex(Wrapped),secret(binary:decode_hex(Peer),S),maps:get(attempt,S)),
-            {noreply,start_speaker(S#{ssrc => Ssrc,key => Key,rate => Rate,position => Position,packet_index => Index})}
+    case ba_audio_engine:command(Engine,#{op => remote,conn => Conn,description => Remote}) of
+        {ok,_} ->
+            case maps:get(open,S) orelse maps:is_key(ssrc,S) of
+                true -> {noreply,S};  % a new provider connection for a stream already playing
+                false ->
+                    #{<<"public">> := Peer,<<"wrapped">> := Wrapped,<<"ssrc">> := Ssrc,<<"rate">> := Rate,<<"position">> := Position,<<"packet_index">> := Index}=P,
+                    Key=unwrap(binary:decode_hex(Wrapped),secret(binary:decode_hex(Peer),S),maps:get(attempt,S)),
+                    {noreply,start_speaker(S#{ssrc => Ssrc,key => Key,rate => Rate,position => Position,packet_index => Index})}
+            end;
+        %% The answer to a connection this one already replaced (the network
+        %% changed twice in a row): the provider answers the newer one as well.
+        {error,Reason} ->
+            logger:notice("Audio route: ignored an answer for a replaced connection (~ts)",[Reason]),
+            {noreply,S}
     end;
 handle_cast(_,S) -> {noreply,S}.
 
@@ -201,7 +208,16 @@ start_speaker(#{engine := Engine}=S) ->
             %% can take seconds on iPhone.
             case ba_audio_engine:command(Engine,C,15000) of
                 {ok,_} -> maps:get(owner,S) ! {audio_transport,self(),open},S#{open := true,delay => Delay};
-                {error,<<"clock mapping required",_/binary>>} -> erlang:send_after(?HEARTBEAT,self(),retry_speaker),S
+                {error,<<"clock mapping required",_/binary>>} -> erlang:send_after(?HEARTBEAT,self(),retry_speaker),S;
+                %% E.g. the OS audio session cannot be activated right now
+                %% (another app holds it, or this app is in the background).
+                %% Try again; the setup timeout ends the attempt if it lasts.
+                {error,Reason} ->
+                    case maps:get(speaker_error,S,undefined) of
+                        Reason -> ok;
+                        _ -> logger:notice("Audio output not started: ~ts; trying again",[Reason])
+                    end,
+                    erlang:send_after(1000,self(),retry_speaker),S#{speaker_error => Reason}
             end;
         _ -> erlang:send_after(?HEARTBEAT,self(),retry_speaker),S
     end.

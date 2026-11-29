@@ -98,6 +98,8 @@ struct Engine {
     std::array<std::atomic<Speaker *>, MaxSpeakers> speakers{};
     std::array<std::atomic<Sender *>, MaxCaptures> senders{};  // slot i drains capture_rings[i]
     std::atomic<uint32_t> out_rate{0};
+    // Control thread only: Erlang holds the output open between attempts.
+    bool output_held = false;
     LevelMeter output_level;
     static_assert(std::atomic<float>::is_always_lock_free);
     std::atomic<float> output_gain{1.0f};
@@ -188,6 +190,7 @@ struct Engine {
         if (op == "disconnect") return ice.close(c.at("conn")), json::object();
         if (op == "start_speaker") return start_speaker(c);
         if (op == "stop_speaker") return stop_speaker(c.at("ssrc"));
+        if (op == "hold_output") return hold_output(c.at("hold"));
         if (op == "start_capture") return start_capture(c);
         if (op == "stop_capture") return stop_capture(c.at("ssrc"));
         if (op == "playback_step") {
@@ -275,7 +278,20 @@ struct Engine {
             }
         }
         if (!found) fail("no such speaker");
-        if (!any && out_rate.load()) shell.stop_output(), out_rate.store(0);
+        if (!any && !output_held && out_rate.load()) shell.stop_output(), out_rate.store(0);
+        return json::object();
+    }
+
+    // While a stream is meant to play, its next attempt reuses the running
+    // output (silent meanwhile). On iPhone closing it would end the audio
+    // session, which the OS does not let a background app open again, and
+    // the app would be suspended. A hold never opens an output by itself.
+    json hold_output(bool hold) {
+        output_held = hold;
+        bool any = false;
+        for (auto &slot : speakers)
+            if (slot.load()) any = true;
+        if (!hold && !any && out_rate.load()) shell.stop_output(), out_rate.store(0);
         return json::object();
     }
 
@@ -385,6 +401,7 @@ struct Engine {
 
     // The owner is gone: release devices and streams; the next owner starts clean.
     void reset() {
+        output_held = false;
         for (auto &slot : senders)
             if (Sender *s = slot.load()) stop_capture(s->ssrc());
         for (auto &slot : speakers)

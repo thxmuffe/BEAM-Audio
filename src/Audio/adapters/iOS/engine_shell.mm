@@ -7,11 +7,13 @@
 // Owns OS audio only; the engine owns the samples.
 #import <AVFAudio/AVFAudio.h>
 #import <AudioToolbox/AudioToolbox.h>
+#import <UIKit/UIKit.h>
 #include <mach/mach_time.h>
 
 #include <algorithm>
 #include <atomic>
 #include <cstring>
+#include <mutex>
 #include <stdexcept>
 #include <string>
 #include <vector>
@@ -54,7 +56,10 @@ class IOSShell final : public ba::Shell {
     // Latencies follow the current route (speaker, Bluetooth, AirPlay, wired),
     // so a route change keeps playback on Session time; read on audio threads.
     std::atomic<uint64_t> output_latency_ns_{0}, input_latency_ns_{0};
-    id route_observer_ = nil;
+    id route_observer_ = nil, interruption_observer_ = nil, active_observer_ = nil;
+    // Units are created and released on the engine's control thread and
+    // restarted on route_queue_ after an interruption.
+    std::mutex units_;
     NSOperationQueue *route_queue_ = nil;
     // Microphone: its own RemoteIO unit, input only.
     AudioComponentInstance input_ = nullptr;
@@ -103,6 +108,7 @@ class IOSShell final : public ba::Shell {
         read_ = BA_RING_LOAD(&ring->written);
         pump_session_ = ba_engine_audio_acquire(false, true);
         if (!pump_session_) throw std::runtime_error("audio session could not be activated");
+        std::lock_guard<std::mutex> lock(units_);
         AudioComponentDescription d{kAudioUnitType_Output, kAudioUnitSubType_RemoteIO, kAudioUnitManufacturer_Apple, 0, 0};
         AudioComponent component = AudioComponentFindNext(nullptr, &d);
         if (!component) throw std::runtime_error("RemoteIO unavailable");
@@ -120,6 +126,7 @@ class IOSShell final : public ba::Shell {
         return BA_SYSTEM_AUDIO_RATE;
     }
     void stop_system() {
+        std::lock_guard<std::mutex> lock(units_);
         if (pump_) {
             AudioOutputUnitStop(pump_);
             AudioUnitUninitialize(pump_);
@@ -171,16 +178,39 @@ class IOSShell final : public ba::Shell {
                                                                           output_latency_ns_ = uint64_t(s.outputLatency * 1e9);
                                                                           input_latency_ns_ = uint64_t(s.inputLatency * 1e9);
                                                                       }];
+        // A phone call, Siri or another app's audio stops our units without
+        // telling the engine. Start them again when the interruption ends, and
+        // when the app comes back (the OS does not always send the end).
+        interruption_observer_ = [NSNotificationCenter.defaultCenter addObserverForName:AVAudioSessionInterruptionNotification
+                                                                                 object:nil
+                                                                                  queue:route_queue_
+                                                                             usingBlock:^(NSNotification *n) {
+                                                                                 if ([n.userInfo[AVAudioSessionInterruptionTypeKey] unsignedIntegerValue] ==
+                                                                                     AVAudioSessionInterruptionTypeEnded)
+                                                                                     resume_units();
+                                                                             }];
+        active_observer_ = [NSNotificationCenter.defaultCenter addObserverForName:UIApplicationDidBecomeActiveNotification
+                                                                           object:nil
+                                                                            queue:route_queue_
+                                                                       usingBlock:^(NSNotification *) { resume_units(); }];
+    }
+    void resume_units() {
+        std::lock_guard<std::mutex> lock(units_);
+        if (!output_ && !input_ && !pump_) return;
+        [AVAudioSession.sharedInstance setActive:YES error:nil];
+        for (AudioComponentInstance unit : {output_, input_, pump_})
+            if (unit) AudioOutputUnitStart(unit);
     }
 
    public:
     uint32_t start_output() override {
         session_ = ba_engine_audio_acquire(false, false);
         if (!session_) throw std::runtime_error("audio session could not be activated");
+        follow_route();
+        std::lock_guard<std::mutex> lock(units_);
         AVAudioSession *session = AVAudioSession.sharedInstance;
         const double rate = session.sampleRate;
         output_latency_ns_ = uint64_t(session.outputLatency * 1e9);
-        follow_route();
         AudioComponentDescription d{kAudioUnitType_Output, kAudioUnitSubType_RemoteIO, kAudioUnitManufacturer_Apple, 0, 0};
         AudioComponent component = AudioComponentFindNext(nullptr, &d);
         if (!component) throw std::runtime_error("RemoteIO unavailable");
@@ -200,6 +230,7 @@ class IOSShell final : public ba::Shell {
     }
 
     void stop_output() override {
+        std::lock_guard<std::mutex> lock(units_);
         if (output_) {
             AudioOutputUnitStop(output_);
             AudioUnitUninitialize(output_);
@@ -216,10 +247,11 @@ class IOSShell final : public ba::Shell {
         input_slot_ = slot;
         input_session_ = ba_engine_audio_acquire(true, false);
         if (!input_session_) throw std::runtime_error("microphone unavailable; allow OpenSound in Settings > Privacy & Security > Microphone");
+        follow_route();
+        std::lock_guard<std::mutex> lock(units_);
         AVAudioSession *session = AVAudioSession.sharedInstance;
         const double rate = session.sampleRate;
         input_latency_ns_ = uint64_t(session.inputLatency * 1e9);
-        follow_route();
         AudioComponentDescription d{kAudioUnitType_Output, kAudioUnitSubType_RemoteIO, kAudioUnitManufacturer_Apple, 0, 0};
         AudioComponent component = AudioComponentFindNext(nullptr, &d);
         if (!component) throw std::runtime_error("RemoteIO unavailable");
@@ -242,6 +274,7 @@ class IOSShell final : public ba::Shell {
 
     void stop_capture(int slot) override {
         if (slot == system_slot_) return stop_system();
+        std::lock_guard<std::mutex> lock(units_);
         if (input_) {
             AudioOutputUnitStop(input_);
             AudioUnitUninitialize(input_);

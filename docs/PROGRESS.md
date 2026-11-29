@@ -1,5 +1,33 @@
 # Current implementation and validation
 
+## Playback survives reconnections in the background — 2026-11-29
+
+- Found on a 2.5 h drive (Mac playing, two iPhones on mobile data), from the
+  iPhone XR's runtime.log: at 13:09 the network changed twice within half a
+  second; the provider's answer to the first new connection reached the
+  second, the engine rejected it ("invalid ICE description") and the media
+  worker crashed. Its exit stopped the speaker, the engine closed its output
+  and released the iOS audio session; the next attempts failed with "audio
+  session could not be activated" and crashed on an unhandled error. Then the
+  log is silent for 76 minutes until the app was restarted at 14:25. Assumed,
+  not confirmed: iOS does not let a background app reactivate the session and
+  suspends an app that plays nothing, so no retry ran.
+- Fixes: (1) a receiver ignores an answer its current connection rejects (the
+  provider answers the newer connection too); (2) a speaker that cannot start
+  retries every second (logged once per reason) until the setup timeout ends
+  the attempt; (3) new engine command `hold_output`: the receiver holds the
+  output open, silent, while a subscription is meant to play and its publisher
+  is on air, so a new attempt replaces the speaker in place and the session
+  stays active; a hold never opens an output; (4) the iPhone shell restarts its
+  units when an audio interruption ends (call, Siri, other apps) and when the
+  app becomes active, since iOS does not always send the end.
+- Automatic Response time jumps on mobile data were not explained by the logs:
+  setting changes are not logged. The policy (2.5 × weighted mean delay) does
+  not see handover stalls of a second or more; 2000 ms played cleanly.
+- Verified: macOS and iOS engines build, EUnit, srtp-rejoin,
+  audio-engine-sync, session-reconnect. Not verified: anything on an iPhone
+  (background reconnection, interruption resume); the iOS app not rebuilt.
+
 ## The invitation is the boundary; every record fits one datagram — 2026-11-29
 
 - PLAN 4d. The signed policy statement is gone, with its ordering, `parent`,

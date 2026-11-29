@@ -256,6 +256,38 @@ history and the 2026-11-21 on-device checklists, is in git history.
    Directions to research: Receptions sharded by mailbox, or joining through
    Devices already in the Session (rendezvous, as BitTorrent's DHT replaced
    trackers).
+6. **Code follows the Device model (owner, 2026-11-29).** The model is
+   Devices that talk in gossip, directly or through Reception; there is no
+   Session entity, Manager or master clock. A Session is only the namespace
+   of one invitation link (its secret, gossip records, envelope key and
+   Reception mailbox), which is what `ba_session_scope`/`ba_session_*`
+   means. The code is small (about 6 700 lines of control Erlang, 1 900 of
+   Erlang audio control) but some names and one duplicated path predate the
+   model. Each step is its own small change; wire constants, identity
+   storage and protocol names stay:
+   - *Names.* `ba_session_desks` → `ba_reception`, `ba_relay` →
+     `ba_reception_connection` (with `ba_desk_connections_sup`),
+     `ba_session_clock` → `ba_clock` (each Device reads UTC itself),
+     `ba_session_passport` → `ba_invitation`, `ba_session_membership` →
+     a name for one link's context (join, Session name, Response time,
+     privilege requests); no membership list exists.
+   - *Leftovers.* v5 invitation parsing, `ba_session_passport:permission/1`
+     and other pre-4d mappings, once saved state no longer needs them.
+   - *One messaging path.* Addressed requests already travel as gossip
+     (PLAN 4c), beside the separate signed link protocol
+     (`ba_session_control`, `ba_session_control_protocol`, about 740 lines)
+     used for audio offers/subscriptions, capability and inspection reads.
+     Design first: carry those as addressed gossip records and the direct
+     path, then remove the link protocol.
+   - *Partial view.* Gossip state, the snapshot's `members` and
+     `ba_session_monitor` cover every Device; with millions none may. Part
+     of item 5.
+   - *Open owner question: a leaked link.* The link is the boundary and
+     privileges are unchecked promises (4d), so any link holder can claim
+     `grant` and kick, and the link cannot be revoked. Outsiders cannot read
+     or forge anything (envelope key and join certificate). If this should
+     change, the creator key in the link allows privilege grants that chain
+     to the creator and that every Device checks itself, with no registry.
 
 ## Decisions in force
 

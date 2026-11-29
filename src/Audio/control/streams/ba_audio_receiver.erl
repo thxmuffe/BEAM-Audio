@@ -157,7 +157,7 @@ handle_info(tick,S) ->
     Failed = lists:any(fun(#{intent := I}=R) -> maps:get(playing,I,false) andalso maps:is_key(error,R) end,maps:values(Subs)),
     Published=lists:sort([Key || {Key,#{offer := #{paused := false}}} <- maps:to_list(maps:get(sources,Recovered))]),
     ba_response_time:activity(maps:keys(Subs),Playing,Failed,Published),
-    {noreply,Recovered};
+    {noreply,hold_output(Recovered)};
 handle_info({session_audio,Context,Id,P},S) ->
     try
         #{peer := Peer,link := Link,session := Session,deadline := Deadline} = Context,
@@ -377,6 +377,21 @@ restore_one(Id,Automatic,#{subscriptions := Items,offers := Offers,contracts := 
             case State=:=opening andalso now_ms()>=Retry of
                 true -> kept(R,false),put_sub(Id,close_receiver(Id,R),S);
                 false -> S
+            end
+    end.
+%% While a stream is meant to play and its publisher is on air, the engine
+%% keeps its output open between attempts (a network change, a failed ICE
+%% check): on iPhone a closed output ends the audio session, a background app
+%% cannot open it again and the OS suspends the app until it is opened.
+hold_output(#{suspended := Suspended,offers := Offers,subscriptions := Subs}=S) ->
+    Hold=not Suspended andalso lists:any(fun(#{intent := #{device := Peer,source_key := Key}=I}) ->
+        maps:get(playing,I,false) andalso maps:is_key({Peer,Key},Offers) end,maps:values(Subs)),
+    case ba_session_scope:whereis(ba_audio_engine) of
+        undefined -> maps:remove(held,S);
+        Engine ->
+            case maps:get(held,S,undefined) of
+                {Engine,Hold} -> S;
+                _ -> _=ba_audio_engine:send_command(Engine,#{op => hold_output,hold => Hold}),S#{held => {Engine,Hold}}
             end
     end.
 clock_ready(S) ->
