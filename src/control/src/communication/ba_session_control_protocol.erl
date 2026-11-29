@@ -321,7 +321,7 @@ seal(Body, Private) ->
 verify(Packet, From) when is_binary(Packet), byte_size(Packet) =< ?MAX ->
     true = ba_hex:valid(From,64),
     Wire = ba_cose:verify1(?DOMAIN,Packet,binary:decode_hex(From)),
-    ba_session_passport:exact(Wire,[<<"v">>,<<"from">>,<<"to">>,<<"session">>,<<"join">>,<<"revision">>,
+    ba_json:exact(Wire,[<<"v">>,<<"from">>,<<"to">>,<<"session">>,<<"join">>,<<"revision">>,
                 <<"link">>,<<"seq">>,<<"sent">>,<<"op">>,<<"request">>,<<"payload">>]),
     Body = ba_cose:fields(from_wire,Wire,?WIRE_HEX),
     true = is_binary(maps:get(<<"op">>,Body)) andalso is_map(maps:get(<<"payload">>,Body)),
@@ -335,48 +335,48 @@ request_payload(#{<<"kind">> := Kind}=P) ->
                               <<"response_request">>,<<"ended">>]),
     payload(<<"session.request">>,P),ok.
 
-payload(Op,P) when Op =:= <<"hello">>; Op =:= <<"ready">> -> ba_session_passport:exact(P,[]);
+payload(Op,P) when Op =:= <<"hello">>; Op =:= <<"ready">> -> ba_json:exact(P,[]);
 payload(<<"session.request">>,#{<<"kind">> := Kind}=P) ->
     case Kind of
         <<"playback_step">> -> ba_playback_control:validate(P);
         <<"playback_result">> -> ba_playback_control:validate(P);
         %% A grant holder gives (held: true) or takes a privilege (PLAN 4d).
         <<"privilege">> ->
-            ba_session_passport:exact(P,[<<"kind">>,<<"privilege">>,<<"held">>]),
+            ba_json:exact(P,[<<"kind">>,<<"privilege">>,<<"held">>]),
             true = ba_session_privileges:valid([maps:get(<<"privilege">>,P)]),true = is_boolean(maps:get(<<"held">>,P));
         <<"rename_request">> ->
-            ba_session_passport:exact(P,[<<"kind">>,<<"name">>]),Name = maps:get(<<"name">>,P),
+            ba_json:exact(P,[<<"kind">>,<<"name">>]),Name = maps:get(<<"name">>,P),
             true = is_binary(Name) andalso byte_size(Name)>0 andalso byte_size(Name)=<128,
             true = is_list(unicode:characters_to_list(Name));
         <<"response_request">> ->
             case P of
                 #{<<"selection">> := Choice} ->
-                    ba_session_passport:exact(P,[<<"kind">>,<<"selection">>]),
+                    ba_json:exact(P,[<<"kind">>,<<"selection">>]),
                     ok = ba_response_time:valid_selection(Choice);
                 #{<<"response_ms">> := Ms} ->
-                    ba_session_passport:exact(P,[<<"kind">>,<<"response_ms">>]),
+                    ba_json:exact(P,[<<"kind">>,<<"response_ms">>]),
                     ok = ba_response_time:valid(Ms)
             end;
-        <<"ended">> -> ba_session_passport:exact(P,[<<"kind">>])
+        <<"ended">> -> ba_json:exact(P,[<<"kind">>])
     end;
 payload(<<"capabilities.read">>,#{<<"metrics">> := true,<<"diagnostics">> := Options}=P) ->
-    ba_session_passport:exact(P,[<<"metrics">>,<<"diagnostics">>]),ba_audio_diagnostics:validate_options(Options);
-payload(<<"capabilities.read">>,#{<<"metrics">> := true}=P) -> ba_session_passport:exact(P,[<<"metrics">>]);
-payload(<<"capabilities.read">>,P) -> ba_session_passport:exact(P,[]);
+    ba_json:exact(P,[<<"metrics">>,<<"diagnostics">>]),ba_audio_diagnostics:validate_options(Options);
+payload(<<"capabilities.read">>,#{<<"metrics">> := true}=P) -> ba_json:exact(P,[<<"metrics">>]);
+payload(<<"capabilities.read">>,P) -> ba_json:exact(P,[]);
 payload(<<"capabilities.reply">>,P) -> capability_payload(P);
 payload(<<"capabilities.error">>,P) ->
-    ba_session_passport:exact(P,[<<"reason">>]),
+    ba_json:exact(P,[<<"reason">>]),
     Reason = maps:get(<<"reason">>,P),
     true = ba_inspection:error(Reason);
 payload(<<"inspect.read">>,P) -> ba_inspection:validate_request(P);
 payload(<<"inspect.reply">>,P) -> ba_inspection:validate_reply(P);
 payload(<<"inspect.error">>,P) ->
-    ba_session_passport:exact(P,[<<"reason">>]),true=ba_inspection:error(maps:get(<<"reason">>,P));
+    ba_json:exact(P,[<<"reason">>]),true=ba_inspection:error(maps:get(<<"reason">>,P));
 payload(<<"stream.message">>,P) -> ba_audio_stream_protocol:validate(P);
 payload(_,_) -> throw(forbidden_operation).
 
 capability_payload(P) ->
-    ba_session_passport:exact(P,[<<"instance">>,<<"revision">>]++[K || K <- [<<"audio">>,<<"device_name">>,<<"audio_diagnostics">>,<<"audio_trace">>,<<"audio_meters">>,<<"playback_control">>],maps:is_key(K,P)]),
+    ba_json:exact(P,[<<"instance">>,<<"revision">>]++[K || K <- [<<"audio">>,<<"device_name">>,<<"audio_diagnostics">>,<<"audio_trace">>,<<"audio_meters">>,<<"playback_control">>],maps:is_key(K,P)]),
     case maps:find(<<"playback_control">>,P) of error -> ok;{ok,Offer} -> true=lists:member(Offer,[<<"always">>,<<"ask">>]) end,
     case maps:find(<<"audio_meters">>,P) of error -> ok;{ok,Meters} -> ba_audio_diagnostics:validate_meters(Meters) end,
     case maps:find(<<"audio_trace">>,P) of error -> ok;{ok,Trace} -> ba_audio_diagnostics:validate_trace(Trace) end,
@@ -388,10 +388,10 @@ capability_payload(P) ->
     end,
     case maps:find(<<"audio">>,P) of
         {ok,Audio} ->
-            ba_session_passport:exact(Audio,[<<"speaker">>,<<"microphone">>,<<"broadcast">>]),
+            ba_json:exact(Audio,[<<"speaker">>,<<"microphone">>,<<"broadcast">>]),
             maps:foreach(fun(_,Entry) ->
                 Extra=[<<"error">>,<<"peak_db">>,<<"rms_db">>,<<"meter_age_ms">>,<<"meter_stage">>,<<"blocks">>,<<"frames">>,<<"dropped">>],
-                ba_session_passport:exact(Entry,[<<"consent">>,<<"state">>,<<"available">>]++[K || K <- Extra,maps:is_key(K,Entry)]),
+                ba_json:exact(Entry,[<<"consent">>,<<"state">>,<<"available">>]++[K || K <- Extra,maps:is_key(K,Entry)]),
                 [begin V=maps:get(K,Entry),true=is_number(V) andalso V>= -96 andalso V=<48 end || K <- [<<"peak_db">>,<<"rms_db">>],maps:is_key(K,Entry)],
                 [true=uint(maps:get(K,Entry)) || K <- [<<"meter_age_ms">>,<<"blocks">>,<<"frames">>,<<"dropped">>],maps:is_key(K,Entry)],
                 case maps:find(<<"meter_stage">>,Entry) of error -> ok;{ok,Stage} -> true=lists:member(Stage,[<<"capture">>,<<"receive_max">>,<<"output_submitted">>]) end,

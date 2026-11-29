@@ -1,5 +1,20 @@
 # Current implementation and validation
 
+## Code layout step 4: invitation, no default tab — 2026-11-29
+
+- `ba_session_passport` → `ba_invitation`: v6 links only (v5 parsing and
+  encoding removed, secrets are 128 bits), `permission/1` removed (default
+  rights are atoms in membership). Bounded JSON (`decode/1`, `exact/2`) moved
+  to `communication/ba_json`.
+- The unscoped "default" tab is gone. `ba_sup` no longer runs a Session of
+  its own; `ba_sessions` keeps at least one tab, each in its own scope, and
+  the CLI, its monitor, the Mac and iPhone bridges and the test probe go
+  through it (`ba_sessions:disconnect_all/0` on quit). A Session saved in the
+  old default scope does not come back: join it again with its link.
+- Tests follow: EUnit's Session workers run without a scope as units, the
+  probe and smokes use the first tab, the reconnect test finds the saved
+  Session in its tab folder. Windows tests changed but not run here.
+
 ## Code layout step 3: clock — 2026-11-29
 
 - `ba_session_clock` → `ba_clock`, `ba_session_clock_mapping` →

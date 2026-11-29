@@ -69,7 +69,7 @@ handle_cast({observe,Session,Name,Ids},S) ->
 %% The first link known for a Session is kept: it is the Session's permanent invitation.
 handle_cast({link,Link},S) ->
     try
-        {_,I}=ba_session_passport:parse_invitation(Link),
+        {_,I}=ba_invitation:parse_invitation(Link),
         Session=maps:get(<<"session">>,I),Sessions=maps:get(sessions,S,#{}),
         E=maps:get(Session,Sessions,#{name => maps:get(<<"name">>,I),link => null,devices => #{}}),
         Linked=case maps:get(link,E) of null -> E#{link := Link};_ -> E end,

@@ -1,0 +1,48 @@
+-module(ba_invitation_tests).
+-include_lib("eunit/include/eunit.hrl").
+-define(URL,<<"ws://127.0.0.1:4000/reception">>).
+key() -> {Pub,Key}=crypto:generate_key(eddsa,ed25519),{binary:encode_hex(Pub),Key}.
+strict_decode_test() ->
+    ?assertException(error,_,ba_json:decode(<<"{\"x\":1,\"x\":2}">>)),
+    ?assertException(error,_,ba_json:decode(binary:copy(<<"x">>,32769))),
+    ?assertException(error,_,ba_invitation:parse_invitation(<<"beamaudio://session/v5?ticket=old">>)).
+
+%% About 100 characters, no name or signature.
+short_link_test() ->
+    {A,_}=key(),Nonce=binary:encode_hex(crypto:strong_rand_bytes(16)),Secret=binary:encode_hex(crypto:strong_rand_bytes(16)),
+    Default=ba_invitation:default_reception(),
+    I=#{<<"authority">>=>A,<<"nonce">>=>Nonce,<<"secret">>=>Secret,<<"receptions">>=>[Default]},
+    Link=ba_invitation:link(I),
+    ?assertMatch(<<"beamaudio://s/",_/binary>>,Link),
+    ?assert(byte_size(Link) =< 104),
+    {Link,B}=ba_invitation:parse_invitation(Link),
+    ?assertEqual(maps:merge(I,#{<<"v">>=>1,<<"type">>=><<"invitation">>,<<"name">>=><<"Session">>,
+        <<"session">>=>ba_invitation:session_id(A,Nonce)}),B),
+    %% A non-default Reception travels in the link.
+    {_,B2}=ba_invitation:parse_invitation(ba_invitation:link(I#{<<"receptions">>:=[?URL]})),
+    ?assertEqual([?URL],maps:get(<<"receptions">>,B2)),
+    %% A cut or wrong-version link is refused.
+    ?assertException(error,_,ba_invitation:parse_invitation(binary:part(Link,0,byte_size(Link)-8))),
+    <<"beamaudio://s/",T/binary>>=Link,<<_,Rest/binary>>=base64:decode(T,#{mode => urlsafe,padding => false}),
+    ?assertException(error,_,ba_invitation:parse_invitation(<<"beamaudio://s/",(base64:encode(<<5,Rest/binary>>,#{mode => urlsafe,padding => false}))/binary>>)),
+    %% The 128-bit secret works for the mailbox and the invitation key.
+    ?assertEqual(32,byte_size(ba_invitation:mailbox(Secret))).
+
+mailbox_depends_on_the_secret_test() ->
+    S1=binary:copy(<<"B">>,32),S2=binary:copy(<<"C">>,32),
+    ?assertNotEqual(ba_invitation:mailbox(S1),ba_invitation:mailbox(S2)),
+    ?assertEqual(32,byte_size(ba_invitation:mailbox(S1))).
+
+%% Holding the link lets a Device sign its own join certificate; anyone checks
+%% it against the public invitation key. It names one Device in one Session.
+join_certificate_test() ->
+    Session=binary:copy(<<"A">>,32),A=binary:copy(<<"B">>,64),B=binary:copy(<<"C">>,64),
+    {Public,Private}=ba_authentication:invitation_key(binary:copy(<<"5">>,32)),
+    ?assertEqual({Public,Private},ba_authentication:invitation_key(binary:copy(<<"5">>,32))),
+    {Other,_}=ba_authentication:invitation_key(binary:copy(<<"6">>,32)),
+    Join=ba_authentication:join(Session,A,Private),
+    ?assert(ba_authentication:joined(Session,A,Join,Public)),
+    ?assertNot(ba_authentication:joined(Session,B,Join,Public)),
+    ?assertNot(ba_authentication:joined(binary:copy(<<"D">>,32),A,Join,Public)),
+    ?assertNot(ba_authentication:joined(Session,A,Join,Other)),
+    ?assertNot(ba_authentication:joined(Session,A,<<"00">>,Public)).

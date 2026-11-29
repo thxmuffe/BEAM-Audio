@@ -88,7 +88,7 @@ observations, lifetimes, digests, anti-entropy and when to send.
 ### `communication/`: how messages are formed, sent and received
 | Today | Becomes | Responsibility |
 |---|---|---|
-| ba_cose, ba_hex | same | COSE framing (CBOR, signing and sealing), wire IDs |
+| ba_cose, ba_hex, ba_json | same | COSE framing (CBOR, signing and sealing), wire IDs, bounded JSON |
 | ba_direct | ba_direct_path | direct ICE/STUN paths to neighbours (ex_ice) |
 | ba_session_control, ba_session_control_protocol | same (moved only) | signed link protocol, replaced later |
 
@@ -98,10 +98,10 @@ Reception is its own part below. Audio's ICE runs in the native engine
 ### `invitation/`: invitation links and one link's namespace
 | Today | Becomes | Responsibility |
 |---|---|---|
-| ba_session_passport | ba_invitation | the link format, the Session ID, the Reception mailbox |
+| ba_invitation | done | the link format (v6 only), the Session ID, the Reception mailbox |
 | rest of ba_session_membership (name, Response time setting, invite) | ba_session_records | Session records that grant holders write |
 | ba_session_scope | ba_session_scope | local namespace per link |
-| ba_sessions | ba_sessions | open Sessions (tabs) on this Device |
+| ba_sessions | ba_sessions | open Sessions (tabs) on this Device; always at least one, each in its own scope |
 | ba_session_sup, ba_session_runtime_sup | same | supervision per Session |
 
 ### `clock/`: synchronisation between Devices
@@ -164,13 +164,9 @@ session and the broadcast extension, WASAPI).
 
 ## Leftovers removed in the steps
 
-- v5 invitation links (`ba_session_passport`, about 40 lines) and
-  `permission/1`, plus the other pre-4d mappings.
 - `ba_contacts:migrate/1` (saved Devices and groups from earlier versions).
 - `ba_device_store`'s handling of older Session records and the migration
   clean start.
-- The "default" Session scope that predates Session-named scopes
-  (`ba_sessions`, `ba_sup`).
 - Old wire spellings of privileges: `owner` → `grant`, `stream_publish` →
   `on_air`, `end_session` → `kick_everyone`. Also the settings key
   `moderator_requests` → `rights_requests`.
@@ -196,8 +192,10 @@ session and the broadcast extension, WASAPI).
    `ba_device_store`.
 3. **Done 2026-11-29.** Clock: `ba_session_clock*` → `ba_clock`,
    `ba_clock_mapping`, `ba_clock_sup` (and their tests).
-4. Invitation: ba_invitation, removal of v5 and pre-4d leftovers and of the
-   default scope.
+4. **Done 2026-11-29.** Invitation: `ba_invitation` (v6 links only, 128-bit
+   secrets), `ba_json` for bounded JSON, `permission/1` gone; the unscoped
+   "default" tab is gone: every Session, the CLI's included, runs in a tab's
+   own scope.
 5. Gossip, communication and requests: ba_gossip, ba_join, ba_chat,
    ba_direct_path, ba_requests, ba_request_board.
 6. Split ba_session_membership into ba_privileges and ba_session_records.

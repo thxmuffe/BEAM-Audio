@@ -443,7 +443,7 @@ check(Packet,#{session := Session,invitation := Invitation},Now) ->
         Wire=ba_cose:verify1(<<?DOMAIN/binary,Session/binary>>,Packet,Claimed),
         #{<<"topic">> := Topic}=Wire,
         Addressed=[<<"subject">> || kind(Topic)=:=device],
-        ba_session_passport:exact(Wire,[<<"author">>,<<"join">>,<<"topic">>,<<"value">>,<<"revision">>|Addressed]),
+        ba_json:exact(Wire,[<<"author">>,<<"join">>,<<"topic">>,<<"value">>,<<"revision">>|Addressed]),
         #{<<"author">> := Author,<<"join">> := Join,
           <<"value">> := Value,<<"revision">> := Rev}=Body=ba_cose:fields(from_wire,Wire,wire_hex(Topic)),
         Subject=case Addressed of [] -> subject(Topic,Author,Session);_ -> maps:get(<<"subject">>,Body) end,

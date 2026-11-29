@@ -182,7 +182,7 @@ def main():
             blank = b.req("new_session")["session_id"]
             joined = b.req("join_session", session=blank, invitation=link2)["session_id"]
             a.wait(connected, session=slot); b.wait(connected, session=joined)
-            b.wait(lambda s: len(s["devices"]) == 3 and connected(s), session="default")
+            b.wait(lambda s: len(s["devices"]) == 3 and connected(s), session=b.req("list_sessions")["sessions"][0]["id"])
             again = b.req("new_session")["session_id"]
             result = b.req("join_session", session=again, invitation=link2)
             assert result["session_id"] == joined and len(result["sessions"]) == 2

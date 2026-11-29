@@ -49,12 +49,13 @@ try:
         old = control.wait(member, lambda s: s['membership']['state'] == 'authorized'
                            and s['membership']['name'] == 'Test gathering')['membership']
         # A saved Passport replaces the admission link: no invitation required at restart.
-        saved_path = Path(state) / 'member' / 'session_connection.term'
-        # Saved asynchronously after authorization.
+        # Saved asynchronously after authorization, in the tab's own folder.
         deadline = time.monotonic() + 5
-        while not saved_path.exists() and time.monotonic() < deadline:
+        found = lambda: next((Path(state) / 'member').rglob('session_connection.term'), None)
+        while not found() and time.monotonic() < deadline:
             time.sleep(.1)
-        assert saved_path.exists()
+        saved_path = found()
+        assert saved_path
         # Windows has no POSIX permission bits; Python reports 0o666 there.
         if os.name != 'nt':
             assert saved_path.stat().st_mode & 0o777 == 0o600

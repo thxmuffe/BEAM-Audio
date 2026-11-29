@@ -33,7 +33,7 @@ try:
   a=Device(str(Path(state)/'a'),'14'*32);b=Device(str(Path(state)/'b'),'15'*32);devices=[a,b]
   url=f'ws://127.0.0.1:{port}/reception';aslots=[];bslots=[];links=[]
   for name in ['One','Two']:
-   aid='default' if name=='One' else a.req('new_session')['session_id']
+   aid=a.req('list_sessions')['sessions'][0]['id'] if name=='One' else a.req('new_session')['session_id']
    ra=a.req('create_session',session=aid,name=name,receptions=[url])
    aid=ra['session_id'];aslots.append(aid)
    if aid!='default':assert ra['session']['session']==aid

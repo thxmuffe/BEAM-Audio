@@ -35,7 +35,7 @@ answer(Id,Allow) ->
     end.
 
 validate(#{<<"kind">> := <<"playback_step">>,<<"direction">> := Direction,<<"incarnation">> := Inc}=P) ->
-    ba_session_passport:exact(P,[<<"kind">>,<<"direction">>,<<"incarnation">>]),
+    ba_json:exact(P,[<<"kind">>,<<"direction">>,<<"incarnation">>]),
     true=lists:member(Direction,[<<"previous">>,<<"next">>,<<"playpause">>]),
     true=ba_hex:valid(Inc,32),ok;
 validate(#{<<"kind">> := <<"playback_result">>,<<"status">> := Status}=P) ->
@@ -44,8 +44,8 @@ validate(#{<<"kind">> := <<"playback_result">>,<<"status">> := Status}=P) ->
     case maps:find(<<"track">>,P) of
         {ok,Track} ->
             <<"done">>=Status,true=track_text(Track),
-            ba_session_passport:exact(P,[<<"kind">>,<<"status">>,<<"track">>]);
-        error -> ba_session_passport:exact(P,[<<"kind">>,<<"status">>])
+            ba_json:exact(P,[<<"kind">>,<<"status">>,<<"track">>]);
+        error -> ba_json:exact(P,[<<"kind">>,<<"status">>])
     end,ok.
 
 init([]) -> {ok,#{}}.

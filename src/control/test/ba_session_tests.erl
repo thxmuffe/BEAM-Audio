@@ -12,9 +12,12 @@ session_test_() ->
          os:putenv("BA_STATE_DIR",Dir),
          os:putenv("BA_IDENTITY_SEED","0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"),
          {ok,Pid}=ba_sup:start_link(),unlink(Pid),
+         %% The Session workers without a tab's scope, as a unit under test.
+         [begin {ok,W}=M:start_link(),unlink(W) end || M <- [ba_reception,ba_session]],
          {Pid,Saved,Dir}
      end,
      fun({Pid,Saved,Dir}) ->
+         [try gen_server:stop(M,shutdown,5000) catch exit:_ -> ok end || M <- [ba_session,ba_reception]],
          gen_server:stop(Pid,shutdown,5000),
          [case V of false -> os:unsetenv(K);_ -> os:putenv(K,V) end || {K,V} <- Saved],
          file:del_dir_r(Dir)
@@ -31,9 +34,8 @@ session_test_() ->
 owner_name_in_connection() ->
     Original=sys:get_state(ba_session),
     {Pub,Key}=crypto:generate_key(eddsa,ed25519),Id=binary:encode_hex(Pub),Nonce=binary:copy(<<"A">>,32),
-    Link=ba_session_passport:invitation(ba_authentication:sign(#{<<"v">> => 1,<<"type">> => <<"invitation">>,
-        <<"session">> => ba_session_passport:session_id(Id,Nonce),<<"authority">> => Id,<<"nonce">> => Nonce,
-        <<"secret">> => binary:copy(<<"B">>,64),<<"receptions">> => [<<"ws://127.0.0.1:4000/reception">>],<<"name">> => <<"Test">>},Key)),
+    _=Key,Link=ba_invitation:link(#{<<"authority">> => Id,<<"nonce">> => Nonce,
+        <<"secret">> => binary:copy(<<"B">>,32),<<"receptions">> => [<<"ws://127.0.0.1:4000/reception">>]}),
     Saved=#{name => <<"Test">>,config => #{mode => join,invitation => Link}},
     sys:replace_state(ba_session,fun(S) -> S#{remembered := Saved,connection_state := unavailable} end),
     try

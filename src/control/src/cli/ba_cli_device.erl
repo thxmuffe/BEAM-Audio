@@ -47,7 +47,7 @@ boot() ->
         {ok,Pid}=supervisor:start_child(ba_sup,#{id => ?MODULE,start => {?MODULE,start_link,[Public#{dir => Dir}]},restart => temporary}),
         Command=case maps:get(<<"mode">>,C) of
             <<"idle">> -> #{<<"method">> => <<"snapshot">>};
-            <<"create">> -> #{<<"method">> => <<"create_session">>,<<"name">> => maps:get(<<"name">>,C),<<"receptions">> => [case maps:get(<<"reception">>,C) of null -> ba_session_passport:default_reception();Reception -> Reception end]};
+            <<"create">> -> #{<<"method">> => <<"create_session">>,<<"name">> => maps:get(<<"name">>,C),<<"receptions">> => [case maps:get(<<"reception">>,C) of null -> ba_invitation:default_reception();Reception -> Reception end]};
             <<"join">> -> #{<<"method">> => <<"join_session">>,<<"invitation">> => maps:get(<<"invitation">>,C)}
         end,
         Pid ! {start_session,Command},
@@ -101,7 +101,7 @@ accept(L,Parent) ->
         {error,R} -> exit({accept_failed,R})
     end.
 handle_info({start_session,Command},C) ->
-    Reply=ba_device_api:request(Command),
+    Reply=ba_sessions:request(Command),
     {noreply,C#{startup_error := maps:get(<<"error">>,Reply,null)}};
 handle_info({'EXIT',A,R},#{acceptor := A}=S) -> {stop,{acceptor_exit,R},S};
 handle_info(_,S) -> {noreply,S}.
@@ -122,7 +122,7 @@ handle_call({request,#{<<"instance">> := I}=R},_,#{<<"instance">> := I}=S) ->
     {reply,Reply#{managed => Meta},S};
 handle_call(_,_,S) -> {reply,#{error => <<"Device instance mismatch.">>},S}.
 handle_cast(stop,S) ->
-    ba_session:disconnect(),init:stop(),{stop,normal,S};
+    ba_sessions:disconnect_all(),init:stop(),{stop,normal,S};
 handle_cast(kill,S) ->
     %% Only this process can be killed, after an instance-checked local command.
     Kill=case os:type() of {win32,_} -> "taskkill /F /PID ";_ -> "/bin/kill -KILL " end,

@@ -4,7 +4,7 @@
 %% Embedded launchers use the same monitor loop without a second Device/socket.
 run_local(Options) ->
     Request=fun(Command) ->
-        json:decode(iolist_to_binary(json:encode(ba_device_api:request(Command))))
+        json:decode(iolist_to_binary(json:encode(ba_sessions:request(Command))))
     end,
     loop(Request,Options,false,#{},#{},#{}).
 monitor_request(Request,Command) when is_function(Request,1) -> Request(Command);
@@ -80,7 +80,7 @@ invitation(A,Root) ->
         end
     end,
     case Data of
-        {ok,B} -> Link=string:trim(B),try {_,I}=ba_session_passport:parse_invitation(Link),{Link,I} catch _:_ -> invalid end;
+        {ok,B} -> Link=string:trim(B),try {_,I}=ba_invitation:parse_invitation(Link),{Link,I} catch _:_ -> invalid end;
         _ -> invalid
     end.
 remember(Link,A) ->

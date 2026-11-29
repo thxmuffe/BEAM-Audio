@@ -1,15 +1,17 @@
-%% Device-owned Session tabs. Each Session has local OTP workers and saved state;
-%% identity, address book and authenticated Reception connections are shared.
+%% Device-owned Session tabs. Each Session has local OTP workers and saved state
+%% in its own scope; identity, address book and authenticated Reception
+%% connections are shared. There is always at least one tab, empty until it
+%% creates or joins a Session, so every command has a scope to run in.
 -module(ba_sessions).
 -behaviour(gen_server).
--export([start_link/0,request/1,forget/1]).
+-export([start_link/0,request/1,forget/1,disconnect_all/0]).
 -export([init/1,handle_call/3,handle_cast/2,handle_info/2]).
 start_link() -> gen_server:start_link({local,?MODULE},?MODULE,[],[]).
 request(Command) -> gen_server:call(?MODULE,{request,Command},30000).
-%% The default scope predates Session-named scopes. Clear either copy, through
-%% its owner when running, so a late checkpoint cannot restore forgotten rights.
+%% Clear every scope's copy, through its owner when running, so a late
+%% checkpoint cannot restore forgotten rights.
 forget(Session) ->
-    Scopes=lists:usort([undefined,Session|[Id || #{id := Id,session := B} <- ba_settings:get(open_sessions,[]),B=:=Session]]),
+    Scopes=lists:usort([Session|[Id || #{id := Id,session := B} <- ba_settings:get(open_sessions,[]),B=:=Session]]),
     lists:foreach(fun(Scope) ->
         in(Scope,fun() -> case ba_session_scope:whereis(ba_session) of
             undefined -> ok=ba_device_store:forget_session(Session);
@@ -18,15 +20,18 @@ forget(Session) ->
             _ -> try ok=ba_session:forget_session(Session) catch exit:_ -> ok=ba_device_store:forget_session(Session) end
         end end)
     end,Scopes),ok.
+%% This Device leaving every open Session (the app or CLI is quitting).
+disconnect_all() ->
+    [in(Id,fun() -> try ba_session:disconnect() catch exit:_ -> ok end end)
+     || #{id := Id} <- ba_settings:get(open_sessions,[])],ok.
+%% Tab metadata is a view, not return authority: each restored worker's
+%% snapshot supplies its current Session identity.
 init([]) ->
-    Saved=ba_settings:get(open_sessions,[#{id => <<"default">>,name => <<"Session">>,session => null}]),
-    %% Tab metadata is a view, not return authority. Normalize older settings;
-    %% the restored worker's snapshot supplies the current Session identity.
-    Tabs=[(maps:with([id,name],Tab))#{session => maps:get(session,Tab,null)} || Tab <- Saved],
-    case Tabs=:=Saved of true -> ok;false -> ok=ba_settings:put(open_sessions,Tabs) end,
-    self() ! restore,{ok,#{tabs => Tabs}}.
+    Saved=ba_settings:get(open_sessions,[]),
+    self() ! restore,{ok,#{tabs => Saved}}.
 handle_info(restore,#{tabs := Tabs}=S) ->
-    [start(Id) || #{id := Id} <- Tabs,Id=/=<<"default">>],{noreply,S};
+    [start(Id) || #{id := Id} <- Tabs],
+    {noreply,at_least_one(S)};
 handle_info(_,S) -> {noreply,S}.
 handle_cast(_,S) -> {noreply,S}.
 handle_call({request,#{<<"method">> := <<"list_sessions">>}=Command},_,S) ->
@@ -35,14 +40,14 @@ handle_call({request,#{<<"method">> := <<"new_session">>}=Command},_,#{tabs := T
     %% A created Session's ID names its creator, so the scope gets that same ID.
     Nonce=binary:encode_hex(crypto:strong_rand_bytes(16)),
     Id=case maps:get(<<"create">>,Command,false) of
-        true -> {Pub,_}=ba_authentication:identity(),ba_session_passport:session_id(binary:encode_hex(Pub),Nonce);
+        true -> {Pub,_}=ba_authentication:identity(),ba_invitation:session_id(binary:encode_hex(Pub),Nonce);
         false -> Nonce
     end,
     case start(Id) of
         ok ->
             case maps:get(<<"create">>,Command,false) of
                 true ->
-                    Reception=ba_session_passport:default_reception(),
+                    Reception=ba_invitation:default_reception(),
                     Reply=in(Id,fun() -> ba_device_api:request(#{<<"method">> => <<"create_session">>,<<"name">> => <<"New Session">>,<<"receptions">> => [Reception],<<"nonce">> => Nonce}) end),
                     case maps:get(<<"error">>,Reply,null) of
                         null -> Next=save(S#{tabs := Tabs++[#{id => Id,name => <<"New Session">>,session => Id}]}),
@@ -61,7 +66,7 @@ handle_call({request,#{<<"method">> := <<"close_session">>,<<"session">> := Id}=
             %% The tab goes at once; leaving and stopping its workers can take
             %% seconds, so they run outside this process (Nothing waits).
             _=spawn(fun() -> try in(Id,fun ba_session:leave/0) catch _:_ -> ok end,stop(Id) end),
-            Next=save(S#{tabs := [D || D <- Tabs,maps:get(id,D)=/=Id]}),
+            Next=at_least_one(S#{tabs := [D || D <- Tabs,maps:get(id,D)=/=Id]}),
             {reply,metadata(null,#{},Next,Command),Next}
     end;
 handle_call({request,Command},From,#{tabs := Tabs}=S) ->
@@ -92,14 +97,17 @@ run(Selected,Command,From,Next) ->
         gen_server:reply(From,Result)
     end),
     {noreply,Next}.
-in(<<"default">>,F) -> ba_session_scope:run(undefined,F);
 in(Id,F) -> ba_session_scope:run(Id,F).
+%% An empty tab, so the Device always has a scope for its commands.
+at_least_one(#{tabs := []}=S) ->
+    Id=binary:encode_hex(crypto:strong_rand_bytes(16)),
+    ok=start(Id),save(S#{tabs := [#{id => Id,name => <<"New Session">>,session => null}]});
+at_least_one(S) -> save(S).
 start(Id) ->
     Spec=#{id => {session,Id},start => {ba_session_sup,start_link,[Id]},type => supervisor,shutdown => infinity},
     case supervisor:start_child(ba_sup,Spec) of
         {ok,_} -> ok;{error,{already_started,_}} -> ok;Error -> Error
     end.
-stop(<<"default">>) -> ok;
 stop(Id) -> supervisor:terminate_child(ba_sup,{session,Id}),supervisor:delete_child(ba_sup,{session,Id}),ba_session_scope:clear(Id).
 save_changed(#{tabs := Tabs},#{tabs := Tabs}=S) -> S;
 save_changed(_,S) -> save(S).
@@ -109,32 +117,30 @@ metadata(Id,Reply,#{tabs := Tabs},Command) ->
     maps:merge(maps:merge(Base,Reply),maps:with([<<"request_id">>],Command)).
 prepare(Id,#{<<"method">> := <<"join_session">>,<<"invitation">> := Link},#{tabs := Tabs}=S) ->
     try
-        {_,I}=ba_session_passport:parse_invitation(Link),Target=maps:get(<<"session">>,I),
+        {_,I}=ba_invitation:parse_invitation(Link),Target=maps:get(<<"session">>,I),
         Existing=[maps:get(id,D) || D <- Tabs,maps:get(session,D,null)=:=Target],
         case Existing of
             [Selected|_] ->
                 case Id=:=Selected of true -> {Id,S};false ->
                     case blank(Id,Tabs) of true -> stop(Id),{Selected,save(S#{tabs := [D || D <- Tabs,maps:get(id,D)=/=Id]})};
                         false -> {error,<<"Leave this Session before joining another.">>} end end;
-            [] when Id=:=<<"default">>;Id=:=Target -> {Id,S};
+            [] when Id=:=Target -> {Id,S};
             [] ->
                 true=blank(Id,Tabs),
-                Default=default_saved(Target,Tabs),
-                Selected=case Default of true -> <<"default">>;false -> Target end,
-                case Default of true -> ok;false -> ok=start(Selected) end,
-                stop(Id),Next=save(S#{tabs := [case maps:get(id,D)=:=Id of true -> D#{id := Selected};false -> D end || D <- Tabs]}),
-                {Selected,Next}
+                ok=start(Target),
+                stop(Id),Next=save(S#{tabs := [case maps:get(id,D)=:=Id of true -> D#{id := Target};false -> D end || D <- Tabs]}),
+                {Target,Next}
         end
     catch _:_ -> {error,<<"Invalid invitation or Session unavailable.">>} end;
 %% A created Session's ID names its creator, so an empty slot takes that ID
 %% before creating in it (as new_session with create does).
 prepare(Id,#{<<"method">> := <<"create_session">>}=Command,#{tabs := Tabs}=S)
-        when Id=/=<<"default">>,not is_map_key(<<"nonce">>,Command) ->
+        when not is_map_key(<<"nonce">>,Command) ->
     case blank(Id,Tabs) of
         false -> {Id,S};
         true ->
             Nonce=binary:encode_hex(crypto:strong_rand_bytes(16)),
-            {Pub,_}=ba_authentication:identity(),Target=ba_session_passport:session_id(binary:encode_hex(Pub),Nonce),
+            {Pub,_}=ba_authentication:identity(),Target=ba_invitation:session_id(binary:encode_hex(Pub),Nonce),
             case start(Target) of
                 ok -> stop(Id),
                     Next=save(S#{tabs := [case maps:get(id,D)=:=Id of true -> D#{id := Target};false -> D end || D <- Tabs]}),
@@ -145,15 +151,10 @@ prepare(Id,#{<<"method">> := <<"create_session">>}=Command,#{tabs := Tabs}=S)
 prepare(Id,_,S) -> {Id,S}.
 blank(Id,Tabs) -> lists:any(fun(D) -> maps:get(id,D)=:=Id andalso maps:get(session,D,null)=:=null end,Tabs).
 dispatch(#{<<"method">> := <<"join_session">>,<<"invitation">> := Link}=Command) ->
-    {_,I}=ba_session_passport:parse_invitation(Link),
+    {_,I}=ba_invitation:parse_invitation(Link),
     case ba_session:status() of
         #{session := Session} when Session=:=map_get(<<"session">>,I) ->
             ba_contacts:link(Link),ba_device_api:request(#{<<"method">> => <<"snapshot">>});
         _ -> ba_device_api:request(maps:remove(<<"session">>,Command))
     end;
 dispatch(Command) -> ba_device_api:request(maps:remove(<<"session">>,Command)).
-
-default_saved(Target,Tabs) ->
-    Saved=ba_device_store:load(session_connection,undefined),
-    is_map(Saved) andalso maps:get(session,Saved,undefined)=:=Target andalso
-        not lists:any(fun(D) -> maps:get(id,D)=:=<<"default">> end,Tabs).

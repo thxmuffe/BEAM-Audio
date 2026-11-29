@@ -49,10 +49,10 @@ sign(Body,Private) ->
     Packet = iolist_to_binary(json:encode(#{<<"body">> => base64:encode(Data),<<"signature">> => binary:encode_hex(Sig)})),
     true = byte_size(Packet) =< 32768,Packet.
 verify(Packet,Signer) when is_binary(Packet),byte_size(Packet) =< 32768 ->
-    true = ba_hex:valid(Signer,64),E = ba_session_passport:decode(Packet),ba_session_passport:exact(E,[<<"body">>,<<"signature">>]),
+    true = ba_hex:valid(Signer,64),E = ba_json:decode(Packet),ba_json:exact(E,[<<"body">>,<<"signature">>]),
     Sig = maps:get(<<"signature">>,E),true = ba_hex:valid(Sig,128),Data = base64:decode(maps:get(<<"body">>,E)),
     true = crypto:verify(eddsa,none,[?DOMAIN,Data],binary:decode_hex(Sig),[binary:decode_hex(Signer),ed25519]),
-    ba_session_passport:decode(Data).
+    ba_json:decode(Data).
 
-%% v6 links carry a 128-bit secret; v5 links carried 256 bits.
-secret(Secret) -> ba_hex:valid(Secret,32) orelse ba_hex:valid(Secret,64).
+%% The link's secret: 128 bits.
+secret(Secret) -> ba_hex:valid(Secret,32).

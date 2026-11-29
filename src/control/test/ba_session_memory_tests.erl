@@ -67,10 +67,10 @@ end).
 
 explicit_link_remembers_a_forgotten_session_test() -> fixture(fun() ->
     {Pub,_}=crypto:generate_key(eddsa,ed25519),
-    Link=ba_session_passport:link(#{<<"authority">> => binary:encode_hex(Pub),
+    Link=ba_invitation:link(#{<<"authority">> => binary:encode_hex(Pub),
         <<"nonce">> => binary:copy(<<"A">>,32),<<"secret">> => binary:copy(<<"B">>,32),
         <<"receptions">> => [<<"ws://127.0.0.1:4000/reception">>]}),
-    {_,I}=ba_session_passport:parse_invitation(Link),Session=maps:get(<<"session">>,I),
+    {_,I}=ba_invitation:parse_invitation(Link),Session=maps:get(<<"session">>,I),
     ba_contacts:link(Link),sync(),ok=ba_contacts:forget_session(Session),
     ba_contacts:link(Link),ba_contacts:observe(Session,<<"Revisited">>,[id($A)]),sync(),
     ?assertNot(ba_contacts:forgotten(Session)),

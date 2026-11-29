@@ -147,7 +147,7 @@ ended_session(S) ->
     Next.
 description(#{mode := create,name := Name}=C) -> #{name => Name,config => C};
 description(#{mode := join,invitation := Link}=C) ->
-    {_,I}=ba_session_passport:parse_invitation(Link),
+    {_,I}=ba_invitation:parse_invitation(Link),
     #{name => maps:get(<<"name">>,I),session => maps:get(<<"session">>,I),config => C}.
 connection_view(#{remembered := undefined}) -> #{state => idle};
 connection_view(#{remembered := Saved}=S) ->
@@ -173,7 +173,7 @@ connection_view(#{remembered := Saved}=S) ->
     end,
     (maps:with([name,session],Saved))#{state => State,message => Message,owner => Owner,owner_name => Label}.
 owner_id(#{config := #{invitation := Link}}) ->
-    try {_,I}=ba_session_passport:parse_invitation(Link),maps:get(<<"authority">>,I) catch _:_ -> <<>> end;
+    try {_,I}=ba_invitation:parse_invitation(Link),maps:get(<<"authority">>,I) catch _:_ -> <<>> end;
 owner_id(_) -> <<>>.
 %% Whether this Device holds grant in the remembered Session, by its saved
 %% privileges; never saved, the creator holds every privilege.
@@ -190,15 +190,12 @@ membership_status() ->
     try ba_session_membership:status() catch exit:_ -> #{state => ending} end.
 valid(#{mode := create,name := Name,receptions := Receptions}) ->
     try true = is_binary(Name) andalso byte_size(Name)>0 andalso byte_size(Name)=<128,
-        true = is_list(unicode:characters_to_list(Name)),ok = ba_session_passport:urls(Receptions),true
+        true = is_list(unicode:characters_to_list(Name)),ok = ba_invitation:urls(Receptions),true
     catch _:_ -> false end;
 valid(#{mode := join,invitation := Link}) ->
-    try ba_session_passport:parse_invitation(Link),true catch _:_ -> false end;
+    try ba_invitation:parse_invitation(Link),true catch _:_ -> false end;
 valid(_) -> false.
 format_status(Status) -> maps:map(fun(state,S) -> maps:with([state],S);(log,_) -> [];(_,_) -> redacted end,Status).
 
 
-restore_enabled() ->
-    ba_session_scope:get_env(restore_session_on_start,false) andalso
-    (ba_session_scope:current()=/=undefined orelse lists:any(fun(D) -> maps:get(id,D)=:=<<"default">> end,
-        ba_settings:get(open_sessions,[#{id => <<"default">>}]))).
+restore_enabled() -> ba_session_scope:get_env(restore_session_on_start,false).

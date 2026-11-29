@@ -8,23 +8,23 @@ wire_profile() -> ?WIRE_PROFILE.
 validate(#{<<"kind">> := K} = P) ->
     case K of
         <<"catalog.offer">> ->
-            ba_session_passport:exact(P,[<<"kind">>,<<"source">>,<<"incarnation">>,<<"name">>,<<"rate">>,<<"channels">>,<<"clock">>,<<"paused">>,<<"transport">>]),
+            ba_json:exact(P,[<<"kind">>,<<"source">>,<<"incarnation">>,<<"name">>,<<"rate">>,<<"channels">>,<<"clock">>,<<"paused">>,<<"transport">>]),
             identity(P),text(maps:get(<<"name">>,P),128),
             true = is_boolean(maps:get(<<"paused">>,P)),_ = descriptor(P);
         <<"subscribe">> ->
-            ba_session_passport:exact(P,base()++[<<"contract">>,<<"revision">>]),media(P),
+            ba_json:exact(P,base()++[<<"contract">>,<<"revision">>]),media(P),
             true = ba_hex:valid(maps:get(<<"contract">>,P),32),
             N = maps:get(<<"revision">>,P),true = is_integer(N) andalso N>0 andalso N=<9007199254740991;
-        <<"accepted">> -> ba_session_passport:exact(P,base()++[<<"paused">>]),media(P),true = is_boolean(maps:get(<<"paused">>,P));
-        <<"state">> -> ba_session_passport:exact(P,base()++[<<"paused">>]),media(P),true = is_boolean(maps:get(<<"paused">>,P));
+        <<"accepted">> -> ba_json:exact(P,base()++[<<"paused">>]),media(P),true = is_boolean(maps:get(<<"paused">>,P));
+        <<"state">> -> ba_json:exact(P,base()++[<<"paused">>]),media(P),true = is_boolean(maps:get(<<"paused">>,P));
         <<"rejected">> ->
-            ba_session_passport:exact(P,base()++[<<"reason">>]),media(P),
+            ba_json:exact(P,base()++[<<"reason">>]),media(P),
             true = lists:member(maps:get(<<"reason">>,P),[<<"contract">>,<<"unavailable">>,<<"capacity">>,<<"transport">>]);
-        <<"close">> -> ba_session_passport:exact(P,base()),media(P);
+        <<"close">> -> ba_json:exact(P,base()),media(P);
         %% Receiver -> provider: its ephemeral X25519 key and the ICE
         %% description of its engine connection (credentials and candidates).
         <<"signal.endpoint">> ->
-            ba_session_passport:exact(P,base()++[<<"public">>,<<"ice">>]),media(P),
+            ba_json:exact(P,base()++[<<"public">>,<<"ice">>]),media(P),
             true = ba_hex:valid(maps:get(<<"public">>,P),64),
             ice(maps:get(<<"ice">>,P));
         %% Provider -> receiver: its ephemeral key, the stream key wrapped for this
@@ -34,7 +34,7 @@ validate(#{<<"kind">> := K} = P) ->
         %% reports). Keys never travel in the clear: the Reception can read
         %% these payloads. With the provider's own ICE description.
         <<"signal.stream">> ->
-            ba_session_passport:exact(P,base()++[<<"public">>,<<"wrapped">>,<<"ssrc">>,<<"rate">>,<<"position">>,<<"packet_index">>,<<"ice">>]),media(P),
+            ba_json:exact(P,base()++[<<"public">>,<<"wrapped">>,<<"ssrc">>,<<"rate">>,<<"position">>,<<"packet_index">>,<<"ice">>]),media(P),
             ice(maps:get(<<"ice">>,P)),
             true = ba_hex:valid(maps:get(<<"public">>,P),64),
             true = ba_hex:valid(maps:get(<<"wrapped">>,P),92),

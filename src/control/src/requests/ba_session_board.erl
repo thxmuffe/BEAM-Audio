@@ -41,8 +41,8 @@ merge(Packets,Ctx,Board) when is_map(Packets) ->
     end,{[],Board},Packets).
 check(Id,Packet,#{session := Session,invitation := Invitation}) ->
     try
-        #{<<"body">> := Encoded} = ba_session_passport:decode(Packet),
-        #{<<"author">> := Author} = ba_session_passport:decode(base64:decode(Encoded)),
+        #{<<"body">> := Encoded} = ba_json:decode(Packet),
+        #{<<"author">> := Author} = ba_json:decode(base64:decode(Encoded)),
         Body = ba_authentication:verify(Packet,Author),
         #{<<"v">> := 1,<<"type">> := <<"board">>,<<"id">> := Id,<<"session">> := Session,
           <<"at">> := At,<<"kind">> := Kind,<<"device">> := Device,<<"privilege">> := Wire} = Body,
@@ -51,12 +51,12 @@ check(Id,Packet,#{session := Session,invitation := Invitation}) ->
         true = ba_session_privileges:valid([Wire]),
         case Kind of
             <<"request">> ->
-                ba_session_passport:exact(Body,[<<"v">>,<<"type">>,<<"id">>,<<"at">>,<<"kind">>,<<"session">>,
+                ba_json:exact(Body,[<<"v">>,<<"type">>,<<"id">>,<<"at">>,<<"kind">>,<<"session">>,
                     <<"author">>,<<"device">>,<<"privilege">>,<<"join">>]),
                 Author = Device,
                 true = ba_authentication:joined(Session,Author,maps:get(<<"join">>,Body),Invitation);
             _ when Kind=:= <<"declined">>;Kind=:= <<"granted">> ->
-                ba_session_passport:exact(Body,[<<"v">>,<<"type">>,<<"id">>,<<"at">>,<<"kind">>,<<"session">>,
+                ba_json:exact(Body,[<<"v">>,<<"type">>,<<"id">>,<<"at">>,<<"kind">>,<<"session">>,
                     <<"author">>,<<"device">>,<<"privilege">>,<<"ref">>])
         end,
         {ok,Body}

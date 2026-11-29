@@ -58,8 +58,7 @@ with tempfile.TemporaryDirectory(prefix="ba-web-rejoin-") as temporary:
     joining = directory / "joining"
     joining.mkdir()
     (joining / "settings.config").write_text(
-        '{runtime,#{clock_reference => system}}.\n'
-        '{open_sessions,[#{id => <<"default">>,name => <<"Session">>,session => null}]}.\n',
+        '{runtime,#{clock_reference => system}}.\n',
         encoding="utf-8")
     device = web.Device(joining, secrets.token_hex(32),
                         core_ebin=web.CORE / "builds/intermediates/control/default/lib/ba_core/ebin",

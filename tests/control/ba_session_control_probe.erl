@@ -56,10 +56,14 @@ command(#{<<"op">> := <<"debug_trace_get">>},_,_) ->
     ba_debug_collector ! {get,self()},
     receive {traced,L} -> [list_to_binary(io_lib:format("~p:~p/~p ~p",[M,F,A,X])) || {M,F,A,X} <- L,
         not lists:member(F,[now_ms,hex,uint,exact,fresh,nonces,decode,put,format_status])] after 2000 -> [] end;
-command(#{<<"op">> := <<"api">>,<<"request">> := Request},_,_) -> ensure_started(),ba_device_api:request(Request);
+%% Through the Device's tabs, as the apps send it; follow the tab it names.
+command(#{<<"op">> := <<"api">>,<<"request">> := Request},_,_) ->
+    ensure_started(),Reply=ba_sessions:request(Request),
+    case maps:get(session_id,Reply,null) of Tab when is_binary(Tab) -> ok=ba_session_scope:enter(Tab);_ -> ok end,
+    Reply;
 command(#{<<"op">> := <<"crash_test_worker">>},_,_) ->
     logger:set_primary_config(level,error),logger:set_handler_config(default,level,critical),
-    {ok,Child}=supervisor:start_child(ba_device_sup,
+    {ok,Child}=supervisor:start_child(ba_session_scope:ref(ba_device_sup),
         #{id => ba_crash_test_child,start => {?MODULE,crash_child,[]},restart => temporary}),
     Child ! crash,#{ok => true};
 command(#{<<"op">> := <<"set_observer">>},_,_) ->
@@ -81,14 +85,14 @@ command(#{<<"op">> := <<"kick_everyone">>},_,_) -> ensure_started(),result(ba_se
 command(#{<<"op">> := <<"session_status">>},_,_) -> ensure_started(),ba_session:status();
 command(#{<<"op">> := <<"lifecycle">>},_,_) ->
     ensure_started(),
-    #{session => ba_session:status(),transient_state => ets:whereis(ba_session_state)=/=undefined,
+    #{session => ba_session:status(),transient_state => case ba_session_scope:table(ba_session_state) of undefined -> false;T -> ets:info(T,id)=/=undefined end,
       connections => map_size(ba_reception_sup:connections()),
       %% The shared Reception socket may stay after Leave; its Session mailboxes may not.
       mailboxes => lists:sum([try map_size(maps:get(boxes,sys:get_state(P,1000),#{})) catch exit:_ -> 0 end
           || P <- maps:values(ba_reception_sup:connections())]),
       live => [atom_to_binary(N) || N <- [ba_session_runtime_sup,ba_session_membership,
         ba_device_sup,ba_session_control,ba_clock_sup,ba_clock,
-        ba_audio_sup,ba_audio_receiver],is_pid(whereis(N))]};
+        ba_audio_sup,ba_audio_receiver],is_pid(ba_session_scope:whereis(N))]};
 %% Scheduler evidence (OTP system_monitor): which processes/ports held a
 %% scheduler or garbage-collected for longer than 40 ms. Test diagnostics only.
 command(#{<<"op">> := <<"vm_monitor">>},_,_) ->
@@ -106,7 +110,7 @@ command(#{<<"op">> := <<"saved_sessions">>},_,_) ->
     ensure_started(),
     #{return_link => ba_device_store:load(session_connection,undefined)=/=undefined,
       sessions => maps:keys(ba_device_store:load(saved_sessions,#{}))};
-command(#{<<"op">> := <<"crash_session">>},_,_) -> exit(whereis(ba_session_membership),kill),#{ok => true};
+command(#{<<"op">> := <<"crash_session">>},_,_) -> exit(ba_session_scope:whereis(ba_session_membership),kill),#{ok => true};
 command(#{<<"op">> := <<"invite">>},_,_) -> result(ba_session_membership:invite(3600));
 command(#{<<"op">> := <<"grant">>,<<"peer">> := Peer,<<"permissions">> := Ps},_,_) ->
     result(ba_session_membership:grant(Peer,Ps));
@@ -125,7 +129,7 @@ command(#{<<"op">> := <<"revoke">>,<<"peer">> := Peer},_,_) -> result(ba_session
 command(#{<<"op">> := <<"direct">>},_,_) -> ba_direct:status();
 %% What the gossip process holds: record count per topic and refusals.
 command(#{<<"op">> := <<"gossip">>},_,_) ->
-    S=sys:get_state(ba_session_gossip),
+    S=sys:get_state(ba_session_scope:ref(ba_session_gossip)),
     #{topics => maps:fold(fun({_,_,Topic},_,Acc) -> Acc#{Topic => maps:get(Topic,Acc,0)+1} end,#{},maps:get(records,S)),
       rejected => maps:get(rejected,S),peers => maps:get(peers,S),pending => map_size(maps:get(pending,S)),
       context => maps:get(context,S)=/=undefined,trickle => maps:get(trickle,S),
@@ -133,7 +137,7 @@ command(#{<<"op">> := <<"gossip">>},_,_) ->
 command(#{<<"op">> := <<"snapshot">>},_,_) ->
     (ba_session_control:snapshot())#{node => atom_to_binary(node()),
         nodes => [atom_to_binary(N) || N <- nodes()],
-        children => lists:sort([atom_to_binary(N) || {N,_,_,_} <- supervisor:which_children(ba_sup)])};
+        children => lists:sort([atom_to_binary(N) || {N,_,_,_} <- supervisor:which_children(ba_sup),is_atom(N)])};
 command(#{<<"op">> := <<"connect">>,<<"peer">> := Peer},_,_) ->
     result(ba_session_control:connect(Peer));
 command(#{<<"op">> := <<"capabilities">>,<<"peer">> := Peer},_,_) ->
@@ -142,7 +146,7 @@ command(#{<<"op">> := <<"attack">>,<<"peer">> := Peer},Id,_) ->
     %% Local harness access only: sign forbidden/replayed packets as the real sender.
     %% Same body fields as ba_session_control_protocol:outgoing/6.
     #{protocol := P,config := #{policy := #{session := Session,join := Join,revision := Revision}}} =
-        sys:get_state(ba_session_control),
+        sys:get_state(ba_session_scope:ref(ba_session_control)),
     #{instance := Link,seq := Seq} = P,
     Body = #{<<"v">> => 4,<<"from">> => Id,<<"to">> => Peer,<<"session">> => Session,
         <<"join">> => Join,<<"revision">> => Revision,
@@ -171,9 +175,9 @@ command(#{<<"op">> := <<"backend_ids">>},_,_) ->
     [begin {ok,Spec} = supervisor:get_childspec(ba_reception_sup,URL),
         nomatch = binary:match(term_to_binary(Spec),Private)
      end || URL <- maps:keys(ba_reception_sup:connections())],
-    #{processes => maps:from_list([{atom_to_binary(N),list_to_binary(pid_to_list(whereis(N)))} || N <-
+    #{processes => maps:from_list([{atom_to_binary(N),list_to_binary(pid_to_list(ba_session_scope:whereis(N)))} || N <-
         [ba_reception,ba_session_membership,ba_device_sup,ba_session_control,ba_clock]]),
-      links => maps:map(fun(_,V) -> maps:get(id,V) end,maps:get(links,maps:get(protocol,sys:get_state(ba_session_control))))};
+      links => maps:map(fun(_,V) -> maps:get(id,V) end,maps:get(links,maps:get(protocol,sys:get_state(ba_session_scope:ref(ba_session_control)))))};
 command(#{<<"op">> := <<"reception_crash">>,<<"reception">> := URL},_,_) ->
     P = maps:get(URL,ba_reception_sup:connections()),exit(P,kill),#{ok => true};
 command(#{<<"op">> := <<"renewal_prepare">>,<<"lease_ms">> := Lease},_,_) when Lease>=2000,Lease=<60000 ->
@@ -198,7 +202,9 @@ ensure_started() ->
             application:load(ba_core),
             application:set_env(ba_core,clock_reference,system),
             {ok,_} = ba_runtime:start(),
-            ok;
+            %% Like every app and the CLI: work in the Device's first tab.
+            #{sessions := [#{id := Tab}|_]} = ba_sessions:request(#{<<"method">> => <<"list_sessions">>}),
+            ok = ba_session_scope:enter(Tab);
         _ -> ok
     end.
 start(Config) ->
@@ -210,12 +216,12 @@ result({error,R}) -> #{error => R}.
 emit(Value) -> io:put_chars([json:encode(Value),$\n]).
 
 restart(Module) ->
-    Old = whereis(Module),Ref = monitor(process,Old),exit(Old,kill),
+    Old = ba_session_scope:whereis(Module),Ref = monitor(process,Old),exit(Old,kill),
     receive {'DOWN',Ref,process,Old,_} -> ok after 1000 -> error(owner_not_down) end,
     await_owner(Module,Old,100).
 await_owner(_,_,0) -> error(owner_not_restarted);
 await_owner(Module,Old,N) ->
-    case whereis(Module) of
+    case ba_session_scope:whereis(Module) of
         New when is_pid(New),New=/=Old -> _ = gen_server:call(New,test_ready),ok;
         _ -> receive after 10 -> await_owner(Module,Old,N-1) end
     end.

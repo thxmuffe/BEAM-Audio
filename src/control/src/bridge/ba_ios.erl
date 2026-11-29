@@ -54,6 +54,6 @@ serve(Socket) ->
         {error, _} ->
             %% Do not call init:stop: the VM shares the native app process.
             gen_tcp:close(Socket),
-            ba_session:disconnect(),
+            ba_sessions:disconnect_all(),
             ok
     end.

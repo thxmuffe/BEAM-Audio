@@ -42,16 +42,16 @@ init([]) ->
     erlang:send_after(250,self(),tick),{ok,S}.
 %% Creating writes the permanent link; the creator then participates like anyone.
 boot(#{mode := create,name := Name,receptions := URLs} = Config,#{id := Id} = S) ->
-    ok = ba_session_passport:urls(URLs),true = valid_name(Name),
-    Nonce = maps:get(nonce,Config,fresh(16)),Session = ba_session_passport:session_id(Id,Nonce),
+    ok = ba_invitation:urls(URLs),true = valid_name(Name),
+    Nonce = maps:get(nonce,Config,fresh(16)),Session = ba_invitation:session_id(Id,Nonce),
     case maps:find(session,Config) of {ok,Wanted} -> Session = Wanted;error -> ok end,
     I = #{<<"v">> => 1,<<"type">> => <<"invitation">>,<<"session">> => Session,<<"authority">> => Id,
           <<"nonce">> => Nonce,<<"secret">> => fresh(16),<<"receptions">> => URLs,<<"name">> => Name},
     %% The link carries no name: joiners learn it from this record.
-    Started=start(ba_session_passport:link(I),I,maps:get(reception,Config,hd(URLs)),S),
+    Started=start(ba_invitation:link(I),I,maps:get(reception,Config,hd(URLs)),S),
     publish(write(<<"session_name">>,#{<<"name">> => Name},Started));
 boot(#{mode := join,invitation := Link} = Config,S) ->
-    {_,I} = ba_session_passport:parse_invitation(Link),
+    {_,I} = ba_invitation:parse_invitation(Link),
     start(Link,I,maps:get(reception,Config,hd(maps:get(<<"receptions">>,I))),S);
 boot(#{mode := resume},_S) ->
     error(ephemeral_sessions_cannot_be_resumed).
@@ -70,7 +70,7 @@ start(Link,I,Primary,#{id := Id}=S) ->
     end,
     Ready = S#{envelope => ba_authentication:envelope_key(Secret),invitation => Invitation,
         join => ba_authentication:join(Session,Id,InvitationKey),link => Link,session => Session,authority => Creator,
-        cap => ba_session_passport:mailbox(Secret),name => maps:get(name,Saved,maps:get(<<"name">>,I)),urls => URLs,primary => Primary,
+        cap => ba_invitation:mailbox(Secret),name => maps:get(name,Saved,maps:get(<<"name">>,I)),urls => URLs,primary => Primary,
         held => Held,settings => #{},reachable => #{},encountered => [],board => ba_session_board:new(),
         state => authorized,until => infinity,last_lookup => now_ms()-?LOOKUP_MS},
     ok = ba_reception:configure(Session,URLs,Primary,#{}),
@@ -327,7 +327,7 @@ save(Name,Data) ->
 %% What the control layer and the audio receiver read: every Device has the
 %% same default rights; privileges are what Devices promise.
 view(#{id := Id}=S) ->
-    Defaults = lists:usort([ba_session_passport:permission(X) || X <- defaults()]),
+    Defaults = defaults(),
     Promised = (ba_session_privileges:promised())#{Id => maps:get(held,S)},
     Privileges = maps:from_list([{D,maps:get(D,Promised,[])} || D <- lists:usort([Id|contacts(S)]++maps:keys(Promised))]),
     #{device_privileges => Privileges,local_permissions => maps:get(held,S),
@@ -337,7 +337,8 @@ view(#{id := Id}=S) ->
           peers => maps:from_list([{D,Defaults} || D <- contacts(S)])},
       envelope => maps:get(envelope,S),reachable => reachable(S),routes => #{},until => infinity}.
 %% What a Session member may ask of another.
-defaults() -> [<<"capabilities_read">>,<<"stream_read">>,<<"stream_subscribe">>].
+%% The rights every member has.
+defaults() -> [capabilities_read,stream_read,stream_subscribe].
 publish(#{state := authorized}=S) ->
     ba_contacts:observe(maps:get(session,S),name(S),maps:get(encountered,S)),
     View = chat_view(S),

@@ -22,14 +22,14 @@ capabilities(true,Requester) ->
         Error -> Error
     end.
 validate_request(P) ->
-    ba_session_passport:exact(P,[<<"log">>,<<"offset">>,<<"length">>]++
+    ba_json:exact(P,[<<"log">>,<<"offset">>,<<"length">>]++
         case maps:is_key(<<"version">>,P) of true -> [<<"version">>];false -> [] end),
     true=lists:member(maps:get(<<"log">>,P),logs()),
     true=uint(maps:get(<<"offset">>,P)),
     N=maps:get(<<"length">>,P),true=is_integer(N) andalso N>0 andalso N=< ?MAX,
     case maps:find(<<"version">>,P) of {ok,V} -> version(V);error -> ok end,ok.
 validate_reply(P) ->
-    ba_session_passport:exact(P,[<<"data">>,<<"next">>,<<"size">>,<<"version">>,<<"eof">>]),
+    ba_json:exact(P,[<<"data">>,<<"next">>,<<"size">>,<<"version">>,<<"eof">>]),
     B=maps:get(<<"data">>,P),true=is_binary(B) andalso byte_size(B)=<4*((?MAX+2) div 3),
     true=byte_size(base64:decode(B))=< ?MAX,
     true=uint(maps:get(<<"next">>,P)),true=uint(maps:get(<<"size">>,P)),

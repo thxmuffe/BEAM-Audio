@@ -17,7 +17,7 @@ main() ->
 %% host matches replies by request_id, in any order.
 loop() ->
     case io:get_line(standard_io, "") of
-        eof -> close_session(),init:stop();
+        eof -> ba_sessions:disconnect_all(),init:stop();
         {error, _} -> init:stop(1);
         Line ->
             _ = spawn(fun() -> io:put_chars(standard_io, [request(Line), $\n]) end),
@@ -70,5 +70,3 @@ dispatch(Request) ->
                                   maps:with([<<"request_id">>],Request)) end,
     iolist_to_binary(json:encode(Reply)).
 
-close_session() ->
-    case whereis(ba_session) of undefined -> ok;_ -> try ba_session:disconnect() catch exit:_ -> ok end end.
