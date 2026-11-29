@@ -41,22 +41,22 @@ init([]) ->
     S = boot(Config,#{id => Id,private => Private,rejected => 0}),
     erlang:send_after(250,self(),tick),{ok,S}.
 %% Creating writes the permanent link; the creator then participates like anyone.
-boot(#{mode := create,name := Name,desks := URLs} = Config,#{id := Id} = S) ->
+boot(#{mode := create,name := Name,receptions := URLs} = Config,#{id := Id} = S) ->
     ok = ba_session_passport:urls(URLs),true = valid_name(Name),
     Nonce = maps:get(nonce,Config,fresh(16)),Session = ba_session_passport:session_id(Id,Nonce),
     case maps:find(session,Config) of {ok,Wanted} -> Session = Wanted;error -> ok end,
     I = #{<<"v">> => 1,<<"type">> => <<"invitation">>,<<"session">> => Session,<<"authority">> => Id,
-          <<"nonce">> => Nonce,<<"secret">> => fresh(16),<<"desks">> => URLs,<<"name">> => Name},
+          <<"nonce">> => Nonce,<<"secret">> => fresh(16),<<"receptions">> => URLs,<<"name">> => Name},
     %% The link carries no name: joiners learn it from this record.
-    Started=start(ba_session_passport:link(I),I,maps:get(desk,Config,hd(URLs)),S),
+    Started=start(ba_session_passport:link(I),I,maps:get(reception,Config,hd(URLs)),S),
     publish(write(<<"session_name">>,#{<<"name">> => Name},Started));
 boot(#{mode := join,invitation := Link} = Config,S) ->
     {_,I} = ba_session_passport:parse_invitation(Link),
-    start(Link,I,maps:get(desk,Config,hd(maps:get(<<"desks">>,I))),S);
+    start(Link,I,maps:get(reception,Config,hd(maps:get(<<"receptions">>,I))),S);
 boot(#{mode := resume},_S) ->
     error(ephemeral_sessions_cannot_be_resumed).
 start(Link,I,Primary,#{id := Id}=S) ->
-    Session = maps:get(<<"session">>,I),URLs = maps:get(<<"desks">>,I),true = lists:member(Primary,URLs),
+    Session = maps:get(<<"session">>,I),URLs = maps:get(<<"receptions">>,I),true = lists:member(Primary,URLs),
     Secret = maps:get(<<"secret">>,I),Creator = maps:get(<<"authority">>,I),
     {Invitation,InvitationKey} = ba_session_passport:invitation_key(Secret),
     %% Privileges survive Leave and restarts: this Device's saved promise. The
@@ -73,8 +73,8 @@ start(Link,I,Primary,#{id := Id}=S) ->
         cap => ba_session_passport:mailbox(Secret),name => maps:get(name,Saved,maps:get(<<"name">>,I)),urls => URLs,primary => Primary,
         held => Held,settings => #{},reachable => #{},encountered => [],board => ba_session_board:new(),
         state => authorized,until => infinity,last_lookup => now_ms()-?LOOKUP_MS},
-    ok = ba_session_desks:configure(Session,URLs,Primary,#{}),
-    ok = ba_session_desks:advertise(maps:get(cap,Ready)),
+    ok = ba_reception:configure(Session,URLs,Primary,#{}),
+    ok = ba_reception:advertise(maps:get(cap,Ready)),
     publish(checkpoint(promise_held(Ready))).
 
 handle_call(status,_,S) ->
@@ -207,10 +207,10 @@ handle_info(tick,S0) ->
         false -> S0
     end,
     erlang:send_after(250,self(),tick),{noreply,S2};
-handle_info({desk_event,_,connected},S) ->
-    %% Do not wait for the next lookup after a Desk becomes usable.
+handle_info({reception_event,_,connected},S) ->
+    %% Do not wait for the next lookup after a Reception becomes usable.
     {noreply,discover(S)};
-handle_info({desk_event,_,_},S) -> {noreply,S};
+handle_info({reception_event,_,_},S) -> {noreply,S};
 handle_info({lookup,URL,{ok,Owners}},#{id := Id,reachable := Reachable}=S) when is_list(Owners) ->
     Present = [O || O <- lists:usort(Owners),O=/=Id,ba_hex:valid(O,64)],
     %% A sticky random sample (peer sampling): keep neighbours still present,
@@ -230,7 +230,7 @@ handle_info(_,S) -> {noreply,S}.
 discover(#{state := authorized,urls := URLs,cap := Cap}=S) ->
     Self = self(),
     [ba_session_scope:spawn(fun() ->
-        Self ! {lookup,URL,try ba_session_desks:lookup(URL,Cap) catch _:_ -> {error,unavailable} end}
+        Self ! {lookup,URL,try ba_reception:lookup(URL,Cap) catch _:_ -> {error,unavailable} end}
     end) || URL <- URLs],
     S#{last_lookup := now_ms()};
 discover(S) -> S#{last_lookup := now_ms()}.

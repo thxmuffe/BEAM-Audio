@@ -4,7 +4,7 @@ Every check here runs disposable Devices: a temporary state directory, a fresh
 identity, no product app and no audio hardware. They exit when done. Run them
 from the BEAM-Audio root after `rebar3 compile` in `src/control`, and after
 `bash src/Tools/CLI/build.sh` for the CLI checks. Unless stated otherwise, they
-start their own local Reception (`../ReceptionDesk/local_reception.py`).
+start their own local Reception (`../Reception/local_reception.py`).
 
 Devices exchange everything as gossip: promises (what a Device says about
 itself) and observations (what it saw), signed records sent directly between

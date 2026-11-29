@@ -53,8 +53,8 @@ state under `sessions/<SessionId>/`. OTP ancestor metadata supplies the scope
 to supervised children; explicitly spawned helpers inherit it. Term names use
 OTP `global` registration in the unnamed VM, without enabling Distributed Erlang.
 
-Identity and Session memory belong to the Device. `ba_desk_connections_sup` shares one
-`ba_relay` connection per URL, dispatching mailboxes to the owning Session and
+Identity and Session memory belong to the Device. `ba_reception_sup` shares one
+`ba_reception_connection` connection per URL, dispatching mailboxes to the owning Session and
 combining presence watches. Closing a Session detaches only its mailboxes and
 sends a scoped signed offline announcement. It never closes another Session’s
 connection or revokes ownership. The web shell keeps independent same-origin

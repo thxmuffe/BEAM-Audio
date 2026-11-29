@@ -1,5 +1,25 @@
 # Current implementation and validation
 
+## Code layout step 2: Reception — 2026-11-29
+
+- `ba_session_desks` → `ba_reception`, `ba_relay` → `ba_reception_connection`,
+  `ba_desk_connections_sup` → `ba_reception_sup`; the snapshot's `relay.desks`
+  → `reception.connections`; messages `reception_event`/`reception_delivery`.
+  "Desk" is gone from code, tests, scripts and the web app: invitations, the
+  create command and settings say `receptions`, the CLI `--reception`.
+- The service is `src/Services/Reception` (app `reception`, modules
+  `Reception.*`, Erlang in `erlang/`), tests in `tests/Reception`, local
+  builds in `builds/Reception/{mix,deps,release}`. Render builds from the
+  repository, so it needs no build folder.
+- **Wire change: deploy Reception together with every Device.** Only
+  `/reception` is served (`/relay/v1` removed), the authentication domain is
+  `beamaudio-reception/v1:` and the bind variables are `BA_RECEPTION_BIND` /
+  `BA_RECEPTION_PORT` (render.yaml follows). An old Reception rejects new
+  Devices and the other way round.
+- Verified: the full suite (24 passed, 4 Windows/Chromium only); the one
+  test that uses the public Reception, session-control, passes against a
+  local Reception and needs the Render redeploy before it passes on its own.
+
 ## Code layout step 1: one folder per part — 2026-11-29
 
 - All Erlang now lives in `src/control/src/<part>/`: bridge, device, gossip,

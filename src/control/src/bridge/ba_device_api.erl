@@ -127,8 +127,8 @@ command(#{<<"method">> := <<"offset">>,<<"offset_ms">> := Offset}) -> ba_respons
 command(#{<<"method">> := <<"invitation">>}) -> remember_link(ba_session_membership:invite(null));
 command(#{<<"method">> := <<"snapshot">>}) -> null;
 %% A Session exists once its invitation link exists: creating one makes its link.
-command(#{<<"method">> := <<"create_session">>, <<"name">> := Name, <<"desks">> := Desks}=C) ->
-    case ba_session:create(Name, Desks, maps:get(<<"nonce">>, C, undefined)) of
+command(#{<<"method">> := <<"create_session">>, <<"name">> := Name, <<"receptions">> := Receptions}=C) ->
+    case ba_session:create(Name, Receptions, maps:get(<<"nonce">>, C, undefined)) of
         ok -> _=try remember_link(ba_session_membership:invite(null)) catch _:_ -> ok end,ok;
         Other -> Other
     end;
@@ -200,7 +200,7 @@ readiness(S) ->
     #{endpoint => true,admitted => Authorized,clock => ClockReady,consent => Consent,
       membership_state => maps:get(state,Session,idle),
       clock_status => maps:with([state,source,last_error,offset_policy,uncertainty_ns],maps:get(clock,S,#{})),
-      capabilities => Rows,desks => maps:get(desks,S,#{}),
+      capabilities => Rows,receptions => maps:get(receptions,S,#{}),
       receiving => Receiving,progress => Progress,
       ready => Authorized andalso ClockReady andalso Captures andalso Failures=:=[],
       failures => Failures}.

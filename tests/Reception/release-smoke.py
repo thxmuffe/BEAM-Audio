@@ -13,9 +13,9 @@ def main():
     with socket.socket() as sock:
         sock.bind(('127.0.0.1', 0))
         port = sock.getsockname()[1]
-    release = ROOT / 'builds/Services/ReceptionDesk/bin/reception_desk.bat'
+    release = ROOT / 'builds/Reception/release/bin/reception.bat'
     assert release.exists(), 'Build mix release first'
-    env = {**os.environ, 'PORT': str(port), 'BA_DESK_BIND': '127.0.0.1',
+    env = {**os.environ, 'PORT': str(port), 'BA_RECEPTION_BIND': '127.0.0.1',
            'RELEASE_DISTRIBUTION': 'none', 'SECRET_KEY_BASE': 'local-release-smoke-' * 8}
     proc = subprocess.Popen([os.environ['COMSPEC'], '/d', '/c', str(release), 'start'],
                             env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)

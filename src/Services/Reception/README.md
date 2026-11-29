@@ -2,7 +2,7 @@
 
 A **Reception** provides authentication, introduction and message routing for Devices.
 The current Phoenix/WebSocket service uses `ba_reception_sessions`; core Reception
-configuration is `BA_DESK_BIND` / `BA_DESK_PORT` (or conventional `PORT`). Existing
+configuration is `BA_RECEPTION_BIND` / `BA_RECEPTION_PORT` (or conventional `PORT`). Existing
 hosted service addresses remain unchanged. The explicit namespace migration
 changed the authentication domain and mailbox scope field; deploy matching
 Reception/client versions once for that migration.
@@ -18,7 +18,7 @@ is an opaque scope ID. Reception does not interpret Session privileges,
 invitation credentials, clock policy, audio formats or the
 signed contents of client messages. These remain in the clients' BEAM runtimes.
 
-The `/relay/v1` authentication domain `beamaudio-desk/v1:` and its wire field
+The `/reception` authentication domain `beamaudio-reception/v1:` and its wire field
 names are fixed transport contracts, independent of product vocabulary. Ordinary
 client feature, role or audio changes must work without deploying Reception.
 Only an actual transport-contract or service-operational change needs a service
@@ -48,32 +48,32 @@ cannot route new clients. The authentication domain remains unchanged.
 From Git Bash:
 
 ```sh
-src/Services/ReceptionDesk/run.sh
+src/Services/Reception/run.sh
 ```
 
 On Windows it delegates to `run-windows.py`, which prepares a private Elixir 1.19.5
 build tool with the core's pinned OTP/rebar3 and resolves locked dependencies. Nothing is installed system-wide.
 Override `BA_OTP_ROOT` if needed. Subsequent runs reuse ignored build caches.
-The default Reception is `ws://127.0.0.1:8765/relay/v1` and its landing page is
-`http://127.0.0.1:8765/`. `BA_DESK_PORT` changes the development port.
+The default Reception is `ws://127.0.0.1:8765/reception` and its landing page is
+`http://127.0.0.1:8765/`. `BA_RECEPTION_PORT` changes the development port.
 
 On macOS/Linux with Elixir 1.19 and a compatible OTP installed:
 
 ```sh
-bash src/Services/ReceptionDesk/build.sh
-bash src/Services/ReceptionDesk/run.sh
+bash src/Services/Reception/build.sh
+bash src/Services/Reception/run.sh
 ```
 
 New Sessions use the public BEAM Audio Reception configured in
-`src/control/src/ba_core.app.src` (`default_reception_desk_url`); an invitation
+`src/control/src/ba_core.app.src` (`default_reception_url`); an invitation
 carries its Session's Reception, so joining needs no URL entry. Never use a
 localhost URL on a different device: localhost always refers to that device.
 
 The default belongs to BEAM Audio; app hosts can supply the OTP setting before
 starting the shared runtime without editing that default. Invitations record
 the effective URL, and native joins reject a link for a different Reception. The
-current handler requires the `/relay/v1` protocol/path; an arbitrary custom Reception
-protocol handler is not a pluggable interface yet. iOS's `relay_resolver` callback
+current handler requires the `/reception` protocol/path; an arbitrary custom Reception
+protocol handler is not a pluggable interface yet. iOS's `reception_resolver` callback
 customizes DNS resolution only.
 
 ## Internet deployment
@@ -81,10 +81,10 @@ customizes DNS resolution only.
 `render.yaml` defines a **single** Docker web service, a generated
 `SECRET_KEY_BASE` and `/health` check. The Dockerfile builds a Phoenix release.
 The Render service `beamaudio` builds `thxmuffe/BEAM-Audio` on `main` with
-root directory `src/Services/ReceptionDesk`; this directory is the Docker
+root directory `src/Services/Reception`; this directory is the Docker
 context and holds the Dockerfile. Automatic deploys are disabled: deploy with
 `render deploys create <service-id> --wait`. Apps use
-`wss://YOUR-SERVICE.onrender.com/reception` (`/relay/v1` still works). Render terminates
+`wss://YOUR-SERVICE.onrender.com/reception` (`/reception` still works). Render terminates
 TLS at its ingress; the container listens on `0.0.0.0:$PORT`. Other hosting can
 use an equivalent HTTPS reverse proxy with WebSocket upgrades enabled.
 
@@ -111,13 +111,13 @@ Separate-access-network testing remains a further check.
 
 Only `wss://` is accepted for public Reception addresses. Plain `ws://` is restricted
 to localhost development. Clients verify certificate chains and hostnames.
-The `relay_cacertfile` setting may select a private CA file without changing OS trust.
+The `reception_cacertfile` setting may select a private CA file without changing OS trust.
 iOS preparation bundles public build-host trust anchors because BEAM cannot
 invoke macOS certificate-store commands inside the phone sandbox.
 
 ## Protocol and behavior
 
-See [RELAY_PROTOCOL.md](../../../docs/RELAY_PROTOCOL.md) for the wire contract,
+See [RECEPTION_PROTOCOL.md](../../../docs/RECEPTION_PROTOCOL.md) for the wire contract,
 credentials, bounds and restart behavior. There is no public node directory on
 this endpoint. Erlang cookies, external Erlang terms and arbitrary RPC never
 cross the relay. WSS encrypts each client-to-Reception connection; messages are not
@@ -146,19 +146,19 @@ app are outside this milestone.
 # Build the native client and shared protocol tests (OpenSound checkout).
 python build.py --test
 # With the private Elixir from run-windows.py --setup-only on PATH:
-cd src/Services/ReceptionDesk
+cd src/Services/Reception
 mix test
 cd ../..
-python tests/ReceptionDesk/release-smoke.py
+python tests/Reception/release-smoke.py
 ```
 
-`tests/ReceptionDesk/local_reception.py` is the local Reception fixture the Session
-integration tests use (`start_desk`). The TLS and public-Reception client checks
+`tests/Reception/local_reception.py` is the local Reception fixture the Session
+integration tests use (`start_reception`). The TLS and public-Reception client checks
 were removed with the legacy client on 2026-11-20; rebuild them on the CLI later.
 The fixture locates Windows build products and the portable Elixir
 cache; override `BA_TEST_ERL` / `BA_ELIXIR_ROOT` for another local runtime.
 The production release also boots locally with runtime configuration and
-distribution disabled (`tests/ReceptionDesk/release-smoke.py`). Docker image execution was not
+distribution disabled (`tests/Reception/release-smoke.py`). Docker image execution was not
 verified here because the Docker engine is not running; the image still needs
 its Linux/Render deployment check.
 

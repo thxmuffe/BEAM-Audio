@@ -105,7 +105,7 @@ capabilities are enabled on a new identity. For an existing identity, omitting
 `--enable` restores its saved capability settings; explicit `--enable` replaces
 those settings as one history edit. An idle Device opens no hardware until work
 in a Session is eligible. You can
-start an idle Device by omitting both Session flags. Use `--desk ws://127.0.0.1:PORT/relay/v1`
+start an idle Device by omitting both Session flags. Use `--reception ws://127.0.0.1:PORT/reception`
 when deliberately using a local Reception; otherwise the existing shared Reception is used.
 A Session ID identifies a gathering; its invitation is the admission credential.
 

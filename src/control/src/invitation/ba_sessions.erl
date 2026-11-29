@@ -42,8 +42,8 @@ handle_call({request,#{<<"method">> := <<"new_session">>}=Command},_,#{tabs := T
         ok ->
             case maps:get(<<"create">>,Command,false) of
                 true ->
-                    Desk=ba_session_passport:default_desk(),
-                    Reply=in(Id,fun() -> ba_device_api:request(#{<<"method">> => <<"create_session">>,<<"name">> => <<"New Session">>,<<"desks">> => [Desk],<<"nonce">> => Nonce}) end),
+                    Reception=ba_session_passport:default_reception(),
+                    Reply=in(Id,fun() -> ba_device_api:request(#{<<"method">> => <<"create_session">>,<<"name">> => <<"New Session">>,<<"receptions">> => [Reception],<<"nonce">> => Nonce}) end),
                     case maps:get(<<"error">>,Reply,null) of
                         null -> Next=save(S#{tabs := Tabs++[#{id => Id,name => <<"New Session">>,session => Id}]}),
                             {reply,metadata(Id,Reply,Next,Command),Next};

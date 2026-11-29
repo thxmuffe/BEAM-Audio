@@ -17,8 +17,8 @@ def load(name, path):
     return module
 
 control = load('control', HERE / 'session-control-smoke.py')
-relay = load('relay', HERE.parent / 'ReceptionDesk/local_reception.py')
-relay.ERL = Path(shutil.which('erl'))
+local_reception = load('local_reception', HERE.parent / 'Reception/local_reception.py')
+local_reception.ERL = Path(shutil.which('erl'))
 
 with socket.socket() as sock:
     sock.bind(('127.0.0.1', 0))
@@ -30,7 +30,7 @@ subprocess.run([shutil.which('erlc'), '-Werror', '-o', str(output),
                 str(HERE / 'ba_session_control_probe.erl')], check=True)
 paths = [output, *paths]
 runtimes = []
-desk = relay.start_desk(port)
+reception = local_reception.start_reception(port)
 try:
     with tempfile.TemporaryDirectory() as state:
         def runtime(name, seed=None, platform=None):
@@ -39,12 +39,12 @@ try:
             runtimes.append(r)
             return r
 
-        url = f'ws://127.0.0.1:{port}/relay/v1'
+        url = f'ws://127.0.0.1:{port}/reception'
         owner = runtime('owner')
-        assert owner.request('create', desks=[url])['ok']
+        assert owner.request('create', receptions=[url])['ok']
         invitation = owner.request('invite')['value']
         member = runtime('member')
-        assert member.request('join', invitation=invitation, desk=url)['ok']
+        assert member.request('join', invitation=invitation, reception=url)['ok']
         # v6 links carry no name; it arrives in the creator's signed policy.
         old = control.wait(member, lambda s: s['membership']['state'] == 'authorized'
                            and s['membership']['name'] == 'Test gathering')['membership']
@@ -99,9 +99,9 @@ try:
 finally:
     for r in runtimes:
         r.close()
-    desk.terminate()
+    reception.terminate()
     try:
-        desk.wait(timeout=5)
+        reception.wait(timeout=5)
     except subprocess.TimeoutExpired:
-        desk.kill()
-        desk.wait()
+        reception.kill()
+        reception.wait()

@@ -9,10 +9,10 @@ main() ->
     %% iOS cannot spawn inet_gethost. Resolve through the statically linked
     %% prim_net NIF, then let Gun look up the original hostname in this VM.
     ok = inet_db:set_lookup([file]),
-    application:set_env(ba_core, relay_resolver, {?MODULE, resolve_host}),
+    application:set_env(ba_core, reception_resolver, {?MODULE, resolve_host}),
     application:set_env(ba_core, clock_resolver, {?MODULE, resolve_host}),
     CA = filename:join(code:root_dir(), "cacerts.pem"),
-    case filelib:is_file(CA) of true -> application:set_env(ba_core, relay_cacertfile, CA); false -> ok end,
+    case filelib:is_file(CA) of true -> application:set_env(ba_core, reception_cacertfile, CA); false -> ok end,
     %% The embedded app is always an unnamed, scoped Session Device.
     {ok, _} = application:ensure_all_started(crypto),
     {ok, _} = application:ensure_all_started(ba_core),

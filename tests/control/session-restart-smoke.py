@@ -15,8 +15,8 @@ def load(name, path):
     spec = importlib.util.spec_from_file_location(name, path)
     module = importlib.util.module_from_spec(spec); spec.loader.exec_module(module); return module
 control = load('control', HERE / 'session-control-smoke.py')
-relay = load('relay', HERE.parent / 'ReceptionDesk/local_reception.py')
-relay.ERL = Path(shutil.which('erl'))
+local_reception = load('local_reception', HERE.parent / 'Reception/local_reception.py')
+local_reception.ERL = Path(shutil.which('erl'))
 
 def until(what, check, seconds=60):
     deadline = time.monotonic() + seconds
@@ -36,16 +36,16 @@ def main():
     output.mkdir(parents=True, exist_ok=True)
     subprocess.run([shutil.which('erlc'), '-Werror', '-o', str(output), str(HERE / 'ba_session_control_probe.erl')], check=True)
     paths = [output, *(control.ROOT / 'builds/intermediates/control/default/lib').glob('*/ebin')]
-    devices = []; desk = None if args.url else relay.start_desk(port)
+    devices = []; reception = None if args.url else local_reception.start_reception(port)
     try:
         with tempfile.TemporaryDirectory() as state:
             def device(name, seed=None):
                 d = control.Runtime(paths, seed=seed, state=str(Path(state) / name)); devices.append(d)
                 d.request('configure_app'); d.request('start_app'); return d
             api = lambda d, **r: d.request('api', request=r)
-            url = args.url or f'ws://127.0.0.1:{port}/relay/v1'
+            url = args.url or f'ws://127.0.0.1:{port}/reception'
             a = device('creator')
-            made = api(a, method='create_session', name='Restart test', desks=[url]); assert made.get('error') is None, made.get('error')
+            made = api(a, method='create_session', name='Restart test', receptions=[url]); assert made.get('error') is None, made.get('error')
             link = until('invitation', lambda: (lambda r: r.get('result') if isinstance(r.get('result'), str) else None)(api(a, method='invitation')))
             b = device('member')
             assert api(b, method='join_session', invitation=link).get('error') is None
@@ -101,7 +101,7 @@ def main():
             print('PASS: Forget removes saved delegated privileges; offline rejoin holds none', flush=True)
     finally:
         for d in devices: d.close()
-        if desk: desk.terminate(); desk.wait(timeout=5)
+        if reception: reception.terminate(); reception.wait(timeout=5)
 
 if __name__ == '__main__':
     main()

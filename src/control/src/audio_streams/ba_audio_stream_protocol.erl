@@ -1,4 +1,4 @@
-%% Exact, flat control messages; PCM/encoded audio never enter Desk envelopes.
+%% Exact, flat control messages; PCM/encoded audio never enter Reception envelopes.
 -module(ba_audio_stream_protocol).
 -export([validate/1,offer/3,descriptor/1,valid_descriptor/1,wire_profile/0,rate/1]).
 %% The one audio format: stereo FLAC over SRTP, carried by the native engine.

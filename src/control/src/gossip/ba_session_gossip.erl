@@ -225,7 +225,7 @@ handle_info({trickle,Ref},#{timer := Ref,trickle := T}=S0) ->
     {noreply,schedule(S#{trickle := Next})};
 %% A gossip message through Reception (text frames: base64), or a datagram
 %% from a direct path, which may instead be a Session-control packet.
-handle_info({desk_delivery,_,Peer,Delivered},S) ->
+handle_info({reception_delivery,_,Peer,Delivered},S) ->
     Sealed=base64:decode(Delivered),
     case opened(Sealed,S) of
         {ok,P} ->
@@ -241,7 +241,7 @@ handle_info({datagram,Peer,Sealed},S) ->
         error ->
             case ba_session_scope:whereis(ba_session_control) of
                 undefined -> ok;
-                Control -> Control ! {desk_delivery,direct,Peer,Sealed}
+                Control -> Control ! {reception_delivery,direct,Peer,Sealed}
             end,
             {noreply,S}
     end;
@@ -358,11 +358,11 @@ send(Peers,Payload,#{context := #{session := Session},envelope := Key}) ->
     Sealed=ba_cose:encrypt0(Key,<<?SEALED/binary,Session/binary>>,ba_cose:encode(Payload)),
     [case ba_direct:send(P,Sealed) of
         ok -> ok;
-        {error,_} -> ba_session_desks:send(P,<<"session_gossip">>,base64:encode(Sealed))
+        {error,_} -> ba_reception:send(P,<<"session_gossip">>,base64:encode(Sealed))
      end || P <- Peers],ok.
 send_reception(Peers,Payload,#{context := #{session := Session},envelope := Key}) ->
     Sealed=ba_cose:encrypt0(Key,<<?SEALED/binary,Session/binary>>,ba_cose:encode(Payload)),
-    [ba_session_desks:send(P,<<"session_gossip">>,base64:encode(Sealed)) || P <- Peers],ok.
+    [ba_reception:send(P,<<"session_gossip">>,base64:encode(Sealed)) || P <- Peers],ok.
 %% Packs items into messages within ?BUDGET by their estimated size; an item
 %% over the budget goes alone. An empty list is one empty message: an empty
 %% summary still tells "I hold nothing".

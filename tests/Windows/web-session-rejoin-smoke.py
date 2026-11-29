@@ -20,7 +20,7 @@ with tempfile.TemporaryDirectory(prefix="ba-web-rejoin-") as temporary:
     device = web.Device(directory, seed, core_ebin=web.CORE / "builds/intermediates/control/default/lib/ba_core/ebin",
                         assets=web.PRODUCT / "builds/WebApp")
     try:
-        created = device.req("create_session", name="Gossip 1", desks=["ws://127.0.0.1:19999/relay/v1"])
+        created = device.req("create_session", name="Gossip 1", receptions=["ws://127.0.0.1:19999/reception"])
         session = created["session"]["session"]
         first = device.req("snapshot")
         invitation = first["contacts"]["sessions"][session]["link"]

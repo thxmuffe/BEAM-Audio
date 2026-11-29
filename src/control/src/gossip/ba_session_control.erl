@@ -1,4 +1,4 @@
-%% Desk adapter. Owns the authenticated links to peers, never OTP distribution or audio.
+%% Reception adapter. Owns the authenticated links to peers, never OTP distribution or audio.
 -module(ba_session_control).
 -behaviour(gen_server).
 -export([start_link/0, snapshot/0, view/0, connect/1, exclude/1, read_capabilities/1,read_capabilities/2,read_inspection/2]).
@@ -34,7 +34,7 @@ start_link() -> gen_server:start_link(ba_session_scope:registration(?MODULE),?MO
 %% the Reception and membership views, in its own time.
 view() -> gen_server:call(ba_session_scope:ref(?MODULE),snapshot).
 snapshot() ->
-    (view())#{relay => ba_session_desks:status(),membership => ba_session_membership:status()}.
+    (view())#{reception => ba_reception:status(),membership => ba_session_membership:status()}.
 exclude(Peer) -> gen_server:call(ba_session_scope:ref(?MODULE),{exclude,Peer}).
 connect(Peer) -> gen_server:call(ba_session_scope:ref(?MODULE),{connect,Peer}).
 read_capabilities(Peer) -> gen_server:call(ba_session_scope:ref(?MODULE),{read_capabilities,Peer},7000).
@@ -138,7 +138,7 @@ handle_info({membership_authorized,View},S) ->
 handle_info(membership_invalidated,S) ->
     Next = reset(membership_invalidated,S),
     {noreply,Next#{protocol := (maps:get(protocol,Next))#{membership_deadline => now_ms()}}};
-handle_info({desk_delivery,Via,Peer,Delivered},S) ->
+handle_info({reception_delivery,Via,Peer,Delivered},S) ->
     Packet = try
         #{envelope := Key,policy := #{session := Session}} = maps:get(config,S),
         %% A direct path carries raw bytes; Reception's frames are text.
@@ -158,8 +158,8 @@ handle_info({desk_delivery,Via,Peer,Delivered},S) ->
             end;
         false -> {noreply,rejected(case Packet of envelope_rejected -> envelope_rejected;_ -> membership_expired end,S)}
     end;
-handle_info({desk_event,_,connected},S) -> audio_notify(audio_signaling_ready),{noreply,S};
-handle_info({desk_event,_,_},S) -> {noreply,S};
+handle_info({reception_event,_,connected},S) -> audio_notify(audio_signaling_ready),{noreply,S};
+handle_info({reception_event,_,_},S) -> {noreply,S};
 handle_info(expire,S) ->
     {Events,Protocol} = ba_session_control_protocol:expire(now_ms(),maps:get(protocol,S)),
     Next = lists:foldl(fun({Peer,Reason},Acc) ->
@@ -188,7 +188,7 @@ request_reply(Peer,Result,From,#{callers := Callers}=S) ->
 
 %% Every Session message is sealed end to end; Reception routes opaque bytes.
 send(Peer,Packet,#{config := #{envelope := Key,policy := #{session := Session}}}) ->
-    ba_session_desks:send(Peer,<<"session_control">>,base64:encode(ba_session_passport:seal_envelope(Key,Session,Packet)));
+    ba_reception:send(Peer,<<"session_control">>,base64:encode(ba_session_passport:seal_envelope(Key,Session,Packet)));
 send(_,_,_) -> {error,no_link}.
 
 read(Peer,Request,Kind,Fetch,Unavailable) ->

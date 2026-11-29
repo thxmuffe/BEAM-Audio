@@ -68,11 +68,11 @@ command(#{<<"op">> := <<"start_app">>},_,_) ->
     application:load(ba_core),application:set_env(ba_core,restore_session_on_start,true),
     ensure_started(),ba_app_session:snapshot();
 command(#{<<"op">> := <<"disconnect_app">>},_,_) -> result(ba_session:disconnect());
-command(#{<<"op">> := <<"create">>,<<"desks">> := URLs},_,_) ->
-    start(#{mode => create,name => <<"Test gathering">>,desks => URLs});
-command(#{<<"op">> := <<"join">>,<<"invitation">> := Link,<<"desk">> := Desk},_,_) ->
-    start(#{mode => join,invitation => Link,desk => Desk});
-command(#{<<"op">> := <<"create_session">>,<<"name">> := Name,<<"desks">> := URLs},_,_) ->
+command(#{<<"op">> := <<"create">>,<<"receptions">> := URLs},_,_) ->
+    start(#{mode => create,name => <<"Test gathering">>,receptions => URLs});
+command(#{<<"op">> := <<"join">>,<<"invitation">> := Link,<<"reception">> := Reception},_,_) ->
+    start(#{mode => join,invitation => Link,reception => Reception});
+command(#{<<"op">> := <<"create_session">>,<<"name">> := Name,<<"receptions">> := URLs},_,_) ->
     ensure_started(),result(ba_session:create(Name,URLs,undefined));
 command(#{<<"op">> := <<"join_session">>,<<"invitation">> := Link},_,_) ->
     ensure_started(),result(ba_session:join(Link));
@@ -82,10 +82,10 @@ command(#{<<"op">> := <<"session_status">>},_,_) -> ensure_started(),ba_session:
 command(#{<<"op">> := <<"lifecycle">>},_,_) ->
     ensure_started(),
     #{session => ba_session:status(),transient_state => ets:whereis(ba_session_state)=/=undefined,
-      connections => map_size(ba_desk_connections_sup:connections()),
+      connections => map_size(ba_reception_sup:connections()),
       %% The shared Reception socket may stay after Leave; its Session mailboxes may not.
       mailboxes => lists:sum([try map_size(maps:get(boxes,sys:get_state(P,1000),#{})) catch exit:_ -> 0 end
-          || P <- maps:values(ba_desk_connections_sup:connections())]),
+          || P <- maps:values(ba_reception_sup:connections())]),
       live => [atom_to_binary(N) || N <- [ba_session_runtime_sup,ba_session_membership,
         ba_device_sup,ba_session_control,ba_session_clock_sup,ba_session_clock,
         ba_audio_sup,ba_audio_receiver],is_pid(whereis(N))]};
@@ -133,11 +133,6 @@ command(#{<<"op">> := <<"gossip">>},_,_) ->
 command(#{<<"op">> := <<"snapshot">>},_,_) ->
     (ba_session_control:snapshot())#{node => atom_to_binary(node()),
         nodes => [atom_to_binary(N) || N <- nodes()],
-        old_core_loaded => lists:any(fun({M,_}) ->
-            M=:=list_to_atom("par"++"vi") orelse lists:prefix("par"++"vi_",atom_to_list(M))
-        end,code:all_loaded()),
-        legacy_started => lists:any(fun(N) -> whereis(N) =/= undefined end,
-            [ba_legacy_cluster_desk,ba_legacy_cluster_trust,ba_chat,ba_audio_sup]),
         children => lists:sort([atom_to_binary(N) || {N,_,_,_} <- supervisor:which_children(ba_sup)])};
 command(#{<<"op">> := <<"connect">>,<<"peer">> := Peer},_,_) ->
     result(ba_session_control:connect(Peer));
@@ -159,7 +154,7 @@ command(#{<<"op">> := <<"attack">>,<<"peer">> := Peer},Id,_) ->
     Forged = ba_session_control_protocol:seal(Body#{<<"op">> => <<"capabilities.read">>},FakePriv),
     Replay = ba_session_control_protocol:seal(Body#{<<"seq">> := 0,<<"op">> => <<"capabilities.read">>},Private),
     %% Reception frames are text: binary packets travel base64, like real ones.
-    [ok = ba_session_desks:send(Peer,<<"session_control">>,base64:encode(Wire)) || Wire <- [Forbidden,Forged,Replay]],
+    [ok = ba_reception:send(Peer,<<"session_control">>,base64:encode(Wire)) || Wire <- [Forbidden,Forged,Replay]],
     #{ok => true};
 command(#{<<"op">> := <<"clock_snapshot">>},_,_) -> ba_session_clock:status();
 command(#{<<"op">> := <<"clock_audio_ready">>},_,_) ->
@@ -173,14 +168,14 @@ command(#{<<"op">> := <<"backend_ids">>},_,_) ->
     %% Supervisor reports include child start arguments. Identity must be loaded
     %% inside each relay, never supplied in its child specification.
     {_,Private} = ba_device_store:identity(),
-    [begin {ok,Spec} = supervisor:get_childspec(ba_desk_connections_sup,URL),
+    [begin {ok,Spec} = supervisor:get_childspec(ba_reception_sup,URL),
         nomatch = binary:match(term_to_binary(Spec),Private)
-     end || URL <- maps:keys(ba_desk_connections_sup:connections())],
+     end || URL <- maps:keys(ba_reception_sup:connections())],
     #{processes => maps:from_list([{atom_to_binary(N),list_to_binary(pid_to_list(whereis(N)))} || N <-
-        [ba_session_desks,ba_session_membership,ba_device_sup,ba_session_control,ba_session_clock]]),
+        [ba_reception,ba_session_membership,ba_device_sup,ba_session_control,ba_session_clock]]),
       links => maps:map(fun(_,V) -> maps:get(id,V) end,maps:get(links,maps:get(protocol,sys:get_state(ba_session_control))))};
-command(#{<<"op">> := <<"desk_crash">>,<<"desk">> := URL},_,_) ->
-    P = maps:get(URL,ba_desk_connections_sup:connections()),exit(P,kill),#{ok => true};
+command(#{<<"op">> := <<"reception_crash">>,<<"reception">> := URL},_,_) ->
+    P = maps:get(URL,ba_reception_sup:connections()),exit(P,kill),#{ok => true};
 command(#{<<"op">> := <<"renewal_prepare">>,<<"lease_ms">> := Lease},_,_) when Lease>=2000,Lease=<60000 ->
     application:load(ba_core),application:set_env(ba_core,control_session_lease_ms,Lease),#{ok => true};
 command(#{<<"op">> := <<"block_handshakes">>},_,_) ->
@@ -194,7 +189,7 @@ command(#{<<"op">> := <<"block_handshakes">>},_,_) ->
         Default=maps:get(owner,S),
         S#{owner := spawn(fun() -> filter_handshakes(Default) end),
            mailbox_owners => maps:map(fun(_,O) -> maps:get(O,Filters) end,Owners)}
-     end) || P <- maps:values(ba_desk_connections_sup:connections())],
+     end) || P <- maps:values(ba_reception_sup:connections())],
     #{ok => true};
 command(_,_,_) -> #{ok => false,error => <<"unknown_probe_command">>}.
 ensure_started() ->
@@ -229,7 +224,7 @@ filter_handshakes(Target) ->
     receive
         Message ->
             Drop = try
-                {relay,_,{delivery,_,_,#{<<"type">> := <<"session_control">>,<<"packet">> := P}}} = Message,
+                {reception,_,{delivery,_,_,#{<<"type">> := <<"session_control">>,<<"packet">> := P}}} = Message,
                 #{<<"body">> := B} = json:decode(P),#{<<"op">> := Op} = json:decode(base64:decode(B)),
                 lists:member(Op,[<<"hello">>,<<"challenge">>,<<"proof">>,<<"ready">>,
                     <<"lease.request">>,<<"lease.challenge">>,<<"lease.proof">>,<<"lease.ready">>])

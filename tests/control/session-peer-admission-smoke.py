@@ -18,8 +18,8 @@ def load(name,path):
     module=importlib.util.module_from_spec(spec);spec.loader.exec_module(module)
     return module
 control=load('control',HERE/'session-control-smoke.py')
-relay=load('relay',HERE.parent/'ReceptionDesk/local_reception.py')
-relay.ERL=Path(shutil.which('erl'))
+local_reception=load('local_reception',HERE.parent/'Reception/local_reception.py')
+local_reception.ERL=Path(shutil.which('erl'))
 ADMIN={'grant','on_air','kick_everyone'}
 
 def main():
@@ -28,13 +28,13 @@ def main():
     paths=list((control.ROOT/'builds/intermediates/control/default/lib').glob('*/ebin'))
     output=control.ROOT/'builds/intermediates/session-control-check';output.mkdir(parents=True,exist_ok=True)
     subprocess.run([shutil.which('erlc'),'-Werror','-o',str(output),str(HERE/'ba_session_control_probe.erl')],check=True)
-    paths=[output,*paths];runtimes=[];desk=None
+    paths=[output,*paths];runtimes=[];reception=None
     with tempfile.TemporaryDirectory() as state:
         def runtime(name,seed=None):
             r=control.Runtime(paths,seed=seed,state=str(Path(state)/name));runtimes.append(r);return r
         def member(r):return r.request('snapshot')['membership']
         def joined(r,link):
-            assert r.request('join',invitation=link,desk=url)['ok']
+            assert r.request('join',invitation=link,reception=url)['ok']
             control.wait(r,lambda s:s['membership']['state']=='authorized')
         def meet(*rs):
             for r in rs:
@@ -43,8 +43,8 @@ def main():
         def same_holders(*rs):
             control.wait(rs[0],lambda s:all(set(member(o)['grant_holders'])==set(s['membership']['grant_holders']) for o in rs[1:]))
         try:
-            desk=relay.start_desk(port);url=f'ws://127.0.0.1:{port}/relay/v1'
-            a=runtime('creator');assert a.request('create',desks=[url])['ok']
+            reception=local_reception.start_reception(port);url=f'ws://127.0.0.1:{port}/reception'
+            a=runtime('creator');assert a.request('create',receptions=[url])['ok']
             link=a.request('invite')['value'];session=member(a)['session']
             assert link.startswith('beamaudio://s/'),'expected a v6 link'
             b,c=runtime('b'),runtime('c')
@@ -82,8 +82,8 @@ def main():
                   'empty Session keeps its ID and grants nothing; returning Device keeps on_air')
         finally:
             for r in runtimes:r.close()
-            if desk:
-                desk.terminate()
-                try:desk.wait(timeout=5)
-                except subprocess.TimeoutExpired:desk.kill();desk.wait()
+            if reception:
+                reception.terminate()
+                try:reception.wait(timeout=5)
+                except subprocess.TimeoutExpired:reception.kill();reception.wait()
 if __name__=='__main__':main()

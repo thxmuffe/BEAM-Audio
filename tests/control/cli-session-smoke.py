@@ -15,10 +15,10 @@ import signal
 
 ROOT = Path(__file__).resolve().parents[2]
 CLI = ROOT / 'scripts/cli/beamaudio'
-spec = importlib.util.spec_from_file_location('relay_fixture', ROOT / 'tests/ReceptionDesk/local_reception.py')
-relay = importlib.util.module_from_spec(spec)
-spec.loader.exec_module(relay)
-relay.ERL = Path(shutil.which('erl'))
+spec = importlib.util.spec_from_file_location('local_reception', ROOT / 'tests/Reception/local_reception.py')
+local_reception = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(local_reception)
+local_reception.ERL = Path(shutil.which('erl'))
 with socket.socket() as sock:
     sock.bind(('127.0.0.1', 0))
     port = sock.getsockname()[1]
@@ -27,7 +27,7 @@ with tempfile.TemporaryDirectory(prefix='ba-cli-session-') as directory:
     # sampling window for this no-audio fixture. CLI defaults remain unchanged.
     flags = '-ba_core clock_reference system'
     env = dict(os.environ, BA_CLI_HOME=directory, ERL_AFLAGS=flags)
-    desk = relay.start_desk(port)
+    reception = local_reception.start_reception(port)
     try:
         def run(*args, scalar=False):
             result = subprocess.run([str(CLI), *args], cwd=ROOT, env=env,
@@ -37,13 +37,13 @@ with tempfile.TemporaryDirectory(prefix='ba-cli-session-') as directory:
                 assert 'Connecting Session monitor' in result.stderr
             return result.stdout.strip() if scalar else json.loads(result.stdout)
 
-        url = f'ws://127.0.0.1:{port}/relay/v1'
+        url = f'ws://127.0.0.1:{port}/reception'
         # The test Devices' users allow Inspect in their own settings (Always),
         # read when each Device first starts; audio consent stays off.
         for name in ('test1', 'test2'):
             Path(directory, name).mkdir(parents=True, exist_ok=True)
             Path(directory, name, 'settings.config').write_text('{automation,#{choices => #{inspect => always}}}.\n')
-        run('new', 'device', '--devicename', 'test1', '--createsession', '--desk', url, '--timeout', '15s')
+        run('new', 'device', '--devicename', 'test1', '--createsession', '--reception', url, '--timeout', '15s')
         session = run('get', 'session', '--devicename', 'test1', scalar=True)
         invitation = run('get', 'invitation', '--devicename', 'test1', scalar=True)
         assert len(session) == 32 and invitation.startswith('beamaudio://')
@@ -106,5 +106,5 @@ with tempfile.TemporaryDirectory(prefix='ba-cli-session-') as directory:
         for name in ['test1', 'test2', 'ba-monitor-' + locals().get('session', '')]:
             subprocess.run([str(CLI), 'stop', 'device', '--devicename', name, '--timeout', '2s'],
                            env=env, capture_output=True, timeout=25)
-        desk.terminate()
-        desk.wait(timeout=10)
+        reception.terminate()
+        reception.wait(timeout=10)

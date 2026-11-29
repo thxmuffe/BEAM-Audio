@@ -1,12 +1,12 @@
 -module(ba_session_passport_tests).
 -include_lib("eunit/include/eunit.hrl").
--define(URL,<<"ws://127.0.0.1:4000/relay/v1">>).
+-define(URL,<<"ws://127.0.0.1:4000/reception">>).
 key() -> {Pub,Key}=crypto:generate_key(eddsa,ed25519),{binary:encode_hex(Pub),Key}.
 invitation(Creator,Key) ->
     Nonce=binary:copy(<<"A">>,32),
     I=#{<<"v">>=>1,<<"type">>=><<"invitation">>,<<"name">>=><<"Test gathering">>,<<"authority">>=>Creator,
         <<"nonce">>=>Nonce,<<"session">>=>ba_session_passport:session_id(Creator,Nonce),
-        <<"secret">>=>binary:copy(<<"B">>,64),<<"desks">>=>[?URL]},
+        <<"secret">>=>binary:copy(<<"B">>,64),<<"receptions">>=>[?URL]},
     {I,ba_session_passport:sign(I,Key)}.
 
 strict_decode_test() ->
@@ -38,8 +38,8 @@ link_names_its_creator_test() ->
 %% v6: about 100 characters, same fields as v5 after parsing, no name or signature.
 short_link_test() ->
     {A,_}=key(),Nonce=binary:encode_hex(crypto:strong_rand_bytes(16)),Secret=binary:encode_hex(crypto:strong_rand_bytes(16)),
-    Default=ba_session_passport:default_desk(),
-    I=#{<<"authority">>=>A,<<"nonce">>=>Nonce,<<"secret">>=>Secret,<<"desks">>=>[Default]},
+    Default=ba_session_passport:default_reception(),
+    I=#{<<"authority">>=>A,<<"nonce">>=>Nonce,<<"secret">>=>Secret,<<"receptions">>=>[Default]},
     Link=ba_session_passport:link(I),
     ?assertMatch(<<"beamaudio://s/",_/binary>>,Link),
     ?assert(byte_size(Link) =< 104),
@@ -47,8 +47,8 @@ short_link_test() ->
     ?assertEqual(maps:merge(I,#{<<"v">>=>1,<<"type">>=><<"invitation">>,<<"name">>=><<"Session">>,
         <<"session">>=>ba_session_passport:session_id(A,Nonce)}),B),
     %% A non-default Reception travels in the link.
-    {_,B2}=ba_session_passport:parse_invitation(ba_session_passport:link(I#{<<"desks">>:=[?URL]})),
-    ?assertEqual([?URL],maps:get(<<"desks">>,B2)),
+    {_,B2}=ba_session_passport:parse_invitation(ba_session_passport:link(I#{<<"receptions">>:=[?URL]})),
+    ?assertEqual([?URL],maps:get(<<"receptions">>,B2)),
     %% A cut or wrong-version link is refused.
     ?assertException(error,_,ba_session_passport:parse_invitation(binary:part(Link,0,byte_size(Link)-8))),
     <<"beamaudio://s/",T/binary>>=Link,<<_,Rest/binary>>=base64:decode(T,#{mode => urlsafe,padding => false}),

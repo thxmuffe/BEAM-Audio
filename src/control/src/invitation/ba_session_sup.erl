@@ -6,6 +6,6 @@ start_link(Id) -> supervisor:start_link({global,{ba_session,Id,ba_sup}},?MODULE,
 init([Id]) ->
     ba_session_scope:clear(Id),ba_session_scope:enter(Id),ba_session_scope:set_env(restore_session_on_start,true),
     {ok,{#{strategy => one_for_one,intensity => 5,period => 10},[
-        #{id => ba_session_desks,start => {ba_session_desks,start_link,[]}},
+        #{id => ba_reception,start => {ba_reception,start_link,[]}},
         #{id => ba_session,start => {ba_session,start_link,[]}}
     ]}}.

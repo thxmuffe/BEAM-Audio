@@ -78,8 +78,8 @@ def summary(state):
     return dict(state=state.get("session", {}).get("state"),
                 connection=state.get("connection"),
                 devices=[dict(local=d.get("local"), state=d.get("state")) for d in state.get("devices", [])],
-                desks=[dict(connected=d.get("connected"), error=d.get("error"), diagnostics=d.get("diagnostics"))
-                       for d in state.get("desks", {}).get("desks", {}).values()])
+                receptions=[dict(connected=d.get("connected"), error=d.get("error"), diagnostics=d.get("diagnostics"))
+                       for d in state.get("receptions", {}).get("receptions", {}).values()])
 
 
 def connected(state):
@@ -112,16 +112,16 @@ def main():
     args = parser.parse_args()
     with tempfile.TemporaryDirectory(prefix="ba-windows-web-") as temporary:
         devices = []
-        desk = None
+        reception = None
         try:
             browser_lifetime(Path(temporary))
             if not args.invitation_file:
-                spec = importlib.util.spec_from_file_location("relay", CORE/"tests/ReceptionDesk/local_reception.py")
-                relay = importlib.util.module_from_spec(spec); spec.loader.exec_module(relay)
+                spec = importlib.util.spec_from_file_location("local_reception", CORE/"tests/Reception/local_reception.py")
+                local_reception = importlib.util.module_from_spec(spec); spec.loader.exec_module(local_reception)
                 with socket.socket() as probe:
                     probe.bind(("127.0.0.1", 0)); port = probe.getsockname()[1]
-                desk = relay.start_desk(port)
-                desk_url = f"ws://127.0.0.1:{port}/relay/v1"
+                reception = local_reception.start_reception(port)
+                reception_url = f"ws://127.0.0.1:{port}/reception"
             a = Device(Path(temporary)/"a", secrets.token_hex(32)); devices.append(a)
             b = Device(Path(temporary)/"b", secrets.token_hex(32)); devices.append(b)
             sa, sb = a.req("snapshot"), b.req("snapshot")
@@ -148,8 +148,8 @@ def main():
                         any(d["id"] == other and d["state"] == "authorized" for d in s["devices"]), seconds=65)
                     print("PASS: supplied invitation, authorized peer visibility: " + json.dumps(summary(state)), flush=True)
                 return
-            a.req("create_session", name="Windows integration check", desks=[desk_url])
-            a.wait(lambda s: any(d.get("connected") for d in s["desks"]["desks"].values()))
+            a.req("create_session", name="Windows integration check", receptions=[reception_url])
+            a.wait(lambda s: any(d.get("connected") for d in s["receptions"]["connections"].values()))
             invitation = a.req("invitation")["result"]
             b.req("join_session", invitation=invitation)
             a.wait(connected); b.wait(connected)
@@ -177,7 +177,7 @@ def main():
             print("PASS: both endpoints restart; the original invitation admits a new Device", flush=True)
             # Match Home's Join path while another Session is already active.
             slot = a.req("new_session")["session_id"]
-            a.req("create_session", session=slot, name="Second local Session", desks=[desk_url])
+            a.req("create_session", session=slot, name="Second local Session", receptions=[reception_url])
             link2 = a.req("invitation", session=slot)["result"]
             blank = b.req("new_session")["session_id"]
             joined = b.req("join_session", session=blank, invitation=link2)["session_id"]
@@ -189,7 +189,7 @@ def main():
             print("PASS: join into a second Session, original peers retained, repeat join deduplicated", flush=True)
         finally:
             for device in reversed(devices): device.close()
-            if desk is not None:
-                desk.terminate(); desk.wait(timeout=10)
+            if reception is not None:
+                reception.terminate(); reception.wait(timeout=10)
 
 if __name__ == "__main__": main()

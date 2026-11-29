@@ -4,7 +4,7 @@
 old_relationships_are_forgotten_identity_is_retained_test() ->
     Dir = filename:join("/tmp","ba_core-state-reset-"++integer_to_list(erlang:unique_integer([positive]))),
     Saved = [{K,os:getenv(K)} || K <- ["BA_STATE_DIR","BA_IDENTITY_SEED"]],
-    Names = [policy,authority,desk,audio_subscription],
+    Names = [policy,authority,reception,audio_subscription],
     try
         os:putenv("BA_STATE_DIR",Dir),
         os:putenv("BA_IDENTITY_SEED",binary_to_list(binary:encode_hex(crypto:strong_rand_bytes(32)))),

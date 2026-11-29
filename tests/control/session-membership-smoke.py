@@ -13,15 +13,15 @@ def load(name,path):
     module=importlib.util.module_from_spec(spec);spec.loader.exec_module(module)
     return module
 control=load('control',HERE/'session-control-smoke.py')
-relay=load('relay',HERE.parent/'ReceptionDesk/local_reception.py')
-relay.ERL=Path(shutil.which('erl'))
+local_reception=load('local_reception',HERE.parent/'Reception/local_reception.py')
+local_reception.ERL=Path(shutil.which('erl'))
 
 def main():
     ports=[]
     for _ in range(2):
         with socket.socket() as sock:
             sock.bind(('127.0.0.1',0));ports.append(sock.getsockname()[1])
-    desks,runtimes=[],[]
+    receptions,runtimes=[],[]
     paths=list((control.ROOT/'builds/intermediates/control/default/lib').glob('*/ebin'))
     output=control.ROOT/'builds/intermediates/session-control-check';output.mkdir(parents=True,exist_ok=True)
     subprocess.run([shutil.which('erlc'),'-Werror','-o',str(output),str(HERE/'ba_session_control_probe.erl')],check=True)
@@ -44,20 +44,20 @@ def main():
             for r,peer in ((a,b),(b,a)):
                 control.wait(r,lambda s:s['links'].get(peer.identity['id'],{}).get('stage')=='authorized')
         try:
-            desks.extend(relay.start_desk(p) for p in ports)
-            urls=[f'ws://127.0.0.1:{p}/relay/v1' for p in ports]
-            a=runtime('authority');assert a.request('create',desks=urls)['ok']
-            control.wait(a,lambda s:all(d['connected'] for d in s['relay']['desks'].values()))
+            receptions.extend(local_reception.start_reception(p) for p in ports)
+            urls=[f'ws://127.0.0.1:{p}/reception' for p in ports]
+            a=runtime('authority');assert a.request('create',receptions=urls)['ok']
+            control.wait(a,lambda s:all(d['connected'] for d in s['reception']['connections'].values()))
             original=a.request('snapshot')['membership'];members=[]
             invitation=a.request('invite')['value']
             for i in range(2):
                 r=runtime(f'member{i}')
-                assert r.request('join',invitation=invitation,desk=urls[i])['ok']
+                assert r.request('join',invitation=invitation,reception=urls[i])['ok']
                 authorized(r);members.append(r)
             x,y=members;sync(a,x,y)
             # Leaving does not consume the shared invitation either.
             assert y.request('leave_session')['ok']
-            control.wait(a,lambda s:all(y.identity['id'] not in d.get('online',[]) for d in s['relay']['desks'].values()))
+            control.wait(a,lambda s:all(y.identity['id'] not in d.get('online',[]) for d in s['reception']['connections'].values()))
             # Presence ends with Leave; the link and any privileges remain.
             control.wait(a,lambda s:y.identity['id'] not in s['membership']['participants'])
             assert y.request('join_session',invitation=invitation)['ok']
@@ -69,20 +69,20 @@ def main():
             sync(a,x,y);connect(x,y)
             assert x.request('capabilities',peer=y.identity['id'])['ok']
             assert y.request('capabilities',peer=x.identity['id'])['ok']
-            # A single Desk worker or service failure cannot cascade into core
-            # processes, links or the other Desk.
+            # A single Reception worker or service failure cannot cascade into core
+            # processes, links or the other Reception.
             connect(a,y)
             identities=[r.request('backend_ids') for r in (a,x,y)]
             for _ in range(3):
-                assert a.request('desk_crash',desk=urls[0])['ok']
-                control.wait(a,lambda s:s['relay']['desks'][urls[0]]['connected'])
-            desks[0].kill();desks[0].wait(timeout=5)
+                assert a.request('reception_crash',reception=urls[0])['ok']
+                control.wait(a,lambda s:s['reception']['connections'][urls[0]]['connected'])
+            receptions[0].kill();receptions[0].wait(timeout=5)
             time.sleep(.5)
             assert x.request('capabilities',peer=y.identity['id'])['ok']
             for r,old in zip((a,x,y),identities):assert r.request('backend_ids')==old
-            desks[0]=relay.start_desk(ports[0])
-            control.wait(a,lambda s:s['relay']['desks'][urls[0]]['connected'])
-            control.wait(x,lambda s:s['relay']['desks'][urls[0]]['connected'])
+            receptions[0]=local_reception.start_reception(ports[0])
+            control.wait(a,lambda s:s['reception']['connections'][urls[0]]['connected'])
+            control.wait(x,lambda s:s['reception']['connections'][urls[0]]['connected'])
             old_id = x.identity['id']
             connect(a, x)
             assert a.request('revoke',peer=old_id)['ok']
@@ -102,15 +102,15 @@ def main():
                 while True:
                     lifecycle=r.request('lifecycle')
                     if lifecycle['session']=={'state':'idle'}:
-                        # Desk sockets are shared by the Device and outlive one Session.
+                        # Reception sockets are shared by the Device and outlive one Session.
                         assert lifecycle['live']==[] and not lifecycle['transient_state'],lifecycle
                         break
                     assert time.monotonic()<end,lifecycle
                     time.sleep(.1)
-            print('PASS: shared invitation admits distinct Devices; leave/rejoin; removed Device returns by invitation; two independent Desks; capability-limited messages; explicit grants; Desk failure isolation; revocation; ephemeral teardown; no OTP distribution or apps')
+            print('PASS: shared invitation admits distinct Devices; leave/rejoin; removed Device returns by invitation; two independent Receptions; capability-limited messages; explicit grants; Reception failure isolation; revocation; ephemeral teardown; no OTP distribution or apps')
         finally:
             for r in runtimes:r.close()
-            for d in desks:
+            for d in receptions:
                 d.terminate()
                 try:d.wait(timeout=5)
                 except subprocess.TimeoutExpired:d.kill();d.wait()

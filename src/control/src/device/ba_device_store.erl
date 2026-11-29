@@ -100,5 +100,5 @@ path(Name) ->
 
 %% Live records never read/write device files, including old Session snapshots.
 transient(Name) ->
-    lists:member(Name,[session_authority,session_member,session_desks,session_time_policy,
+    lists:member(Name,[session_authority,session_member,receptions,session_time_policy,
                       session_time_cache,audio_subscriptions,session_exclusions]).

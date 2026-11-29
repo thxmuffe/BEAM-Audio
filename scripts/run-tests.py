@@ -98,10 +98,10 @@ def catalog(product):
             if p.name == 'srtp-rejoin.py':
                 platform = 'darwin'
                 required.append(CORE/'builds/intermediates/engine-deps/macOS/lib/libsrtp2.a')
-            if relative.startswith('tests/Windows/') or relative == 'tests/ReceptionDesk/release-smoke.py':
+            if relative.startswith('tests/Windows/') or relative == 'tests/Reception/release-smoke.py':
                 platform = 'win32'
-                required.append(CORE/'builds/Services/ReceptionDesk/bin/reception_desk.bat'
-                    if relative == 'tests/ReceptionDesk/release-smoke.py' else product/'builds/Windows/OpenSound')
+                required.append(CORE/'builds/Reception/release/bin/reception.bat'
+                    if relative == 'tests/Reception/release-smoke.py' else product/'builds/Windows/OpenSound')
             if relative.startswith('tests/control/cli-') or p.name == 'desktop-web-instances-smoke.py':
                 platform = 'darwin'
             if relative.startswith('tests/control/'):

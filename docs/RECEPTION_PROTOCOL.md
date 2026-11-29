@@ -7,7 +7,7 @@ chat/control traffic, not audio, Distributed Erlang, ETF terms or arbitrary RPC.
 
 ## Address and session
 
-Connect to `wss://HOST/relay/v1`. Unencrypted `ws://` is accepted by the native
+Connect to `wss://HOST/reception`. Unencrypted `ws://` is accepted by the native
 adapter only for localhost development. Public TLS chains and hostnames are
 verified. A private test CA can be supplied explicitly; verification is never
 disabled. One Reception instance is supported in this milestone.
@@ -19,7 +19,7 @@ runtime identity, not a user account or permanent hardware ID.
 
 The server sends `{"op":"challenge","v":1,"nonce":"64_HEX_CHARACTERS"}`.
 The client replies with `op=hello`, `v=1`, `id` and `signature`. The signature is
-Ed25519 over the exact UTF-8 bytes `beamaudio-desk/v1:` followed by the nonce's
+Ed25519 over the exact UTF-8 bytes `beamaudio-reception/v1:` followed by the nonce's
 64-character uppercase hexadecimal representation. `signature` is 128 uppercase
 hex characters. The server verifies possession of the private key, binds that
 connection to the node ID, then sends `op=ready`, `v=1`, `id`.
@@ -75,7 +75,7 @@ clients and is not the current Device invitation parser.
 
 An internet invitation is:
 
-`beamaudio://buffee/v2?desk=ENCODED_WSS_URL&node=PUBLIC_KEY_ID&mailbox=CAP&buffee=ID&token=TOKEN`
+`beamaudio://buffee/v2?reception=ENCODED_WSS_URL&node=PUBLIC_KEY_ID&mailbox=CAP&buffee=ID&token=TOKEN`
 
 `buffee`, `mailbox` and `token` are 32 uppercase hex characters. The token is the
 inviter's current local admission credential; it is separate from mailbox

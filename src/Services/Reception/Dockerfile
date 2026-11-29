@@ -1,15 +1,15 @@
-# Build context: this directory (Render root directory src/Services/ReceptionDesk).
+# Build context: this directory (Render root directory src/Services/Reception).
 FROM elixir:1.19.5-otp-28@sha256:d170fadffd75b36146ff40b6e8d5cc881c59d136ae5a2c34a1b394ec33b6cffa AS build
 ENV MIX_ENV=prod
-WORKDIR /app/src/Services/ReceptionDesk
+WORKDIR /app/src/Services/Reception
 RUN mix local.hex --force && mix local.rebar --force
 COPY mix.exs mix.lock ./
 COPY config ./config
 RUN mix deps.get --only prod && mix deps.compile
 COPY lib ./lib
-COPY relay_src ./relay_src
+COPY erlang ./erlang
 RUN mix compile --warnings-as-errors && mix release --path /release
-RUN mkdir -p /release/licenses && for dep in /app/builds/intermediates/ReceptionDeskDeps/*; do \
+RUN mkdir -p /release/licenses && for dep in /app/builds/Reception/deps/*; do \
     for file in "$dep"/LICENSE*; do if [ -f "$file" ]; then \
     cp "$file" "/release/licenses/$(basename "$dep")-$(basename "$file")"; fi; done; done
 
@@ -18,6 +18,6 @@ WORKDIR /app
 COPY --from=build --chown=1000:1000 /release ./
 RUN mkdir -p /app/tmp && chown 1000:1000 /app /app/tmp
 USER 1000:1000
-ENV HOME=/app BA_DESK_BIND=0.0.0.0 PORT=10000 RELEASE_DISTRIBUTION=none RELEASE_TMP=/app/tmp
+ENV HOME=/app BA_RECEPTION_BIND=0.0.0.0 PORT=10000 RELEASE_DISTRIBUTION=none RELEASE_TMP=/app/tmp
 EXPOSE 10000
-CMD ["/app/bin/reception_desk", "start"]
+CMD ["/app/bin/reception", "start"]

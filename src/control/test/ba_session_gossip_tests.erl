@@ -18,15 +18,15 @@ with_state(F) ->
     Table=ets:new(ba_session_gossip,[named_table,public,set]),
     %% Reception stands in for every send (no direct path is running).
     Test=self(),
-    Desks=spawn_link(fun Loop() -> receive {'$gen_call',From,{send,To,_,Packet}} -> Test ! {sent,To,Packet},gen_server:reply(From,ok),Loop() end end),
-    true=register(ba_session_desks,Desks),
+    Receptions=spawn_link(fun Loop() -> receive {'$gen_call',From,{send,To,_,Packet}} -> Test ! {sent,To,Packet},gen_server:reply(From,ok),Loop() end end),
+    true=register(ba_reception,Receptions),
     flush(),
     put(envelope,crypto:strong_rand_bytes(32)),put(session,Session),
     try F(#{id => Id,private => Key,context => C,peers => [<<"B">>,<<"C">>],records => #{},pending => #{},heard => #{},
             envelope => get(envelope),
             trickle => ba_trickle:new(250,3000,2,erlang:monotonic_time(millisecond)),timer => undefined,rejected => 0},
           {Session,InvKey,Ctx})
-    after unlink(Desks),exit(Desks,kill),ets:delete(Table) end.
+    after unlink(Receptions),exit(Receptions,kill),ets:delete(Table) end.
 %% What was sent, opened as the receiving Device opens it.
 sent() -> receive {sent,To,Packet} -> {[To],open(base64:decode(Packet))} after 0 -> none end.
 seal(Payload) -> ba_cose:encrypt0(get(envelope),<<"beamaudio-gossip/v1:",(get(session))/binary>>,ba_cose:encode(Payload)).
@@ -36,7 +36,7 @@ pushed() -> case sent() of {[_],#{<<"kind">> := <<"records">>}}=M -> [M|pushed()
 flush() -> receive _ -> flush() after 0 -> ok end.
 %% A gossip message from a neighbour arrives sealed, as through Reception.
 cast({exchange,Peer,Payload},S) ->
-    {noreply,Next}=ba_session_gossip:handle_info({desk_delivery,test,Peer,base64:encode(seal(Payload))},S),Next;
+    {noreply,Next}=ba_session_gossip:handle_info({reception_delivery,test,Peer,base64:encode(seal(Payload))},S),Next;
 cast(M,S) -> {noreply,Next}=ba_session_gossip:handle_cast(M,S),Next.
 
 %% ---- Records ----------------------------------------------------------------------
@@ -294,8 +294,8 @@ queued_promises_leave_before_an_orderly_stop_test() ->
     View=#{envelope => Envelope,policy => Ctx#{join => ba_session_passport:join(Session,Id,InvKey),peers => #{Peer => []}}},
     Test=self(),
     Membership=spawn(fun Loop() -> receive {'$gen_call',From,current} -> gen_server:reply(From,{ok,View}),Loop();_ -> Loop() end end),
-    Desks=spawn(fun Loop() -> receive {'$gen_call',From,{send,_,_,Packet}} -> Test ! {sent,Packet},gen_server:reply(From,ok),Loop() end end),
-    true=register(ba_session_membership,Membership),true=register(ba_session_desks,Desks),
+    Receptions=spawn(fun Loop() -> receive {'$gen_call',From,{send,_,_,Packet}} -> Test ! {sent,Packet},gen_server:reply(From,ok),Loop() end end),
+    true=register(ba_session_membership,Membership),true=register(ba_reception,Receptions),
     Trap=process_flag(trap_exit,true),
     try
         {ok,Gossip}=gen_server:start_link({local,ba_session_gossip},ba_session_gossip,[],[]),
@@ -309,7 +309,7 @@ queued_promises_leave_before_an_orderly_stop_test() ->
         ?assertEqual(lists:sort(Topics),Sent)
     after
         process_flag(trap_exit,Trap),
-        unregister(ba_session_membership),unregister(ba_session_desks),[exit(P,kill) || P <- [Membership,Desks]],
+        unregister(ba_session_membership),unregister(ba_reception),[exit(P,kill) || P <- [Membership,Receptions]],
         case OldSeed of false -> os:unsetenv("BA_IDENTITY_SEED");_ -> os:putenv("BA_IDENTITY_SEED",OldSeed) end
     end.
 ba_session_gossip_cast(Pid,Message) -> gen_server:cast(Pid,Message).

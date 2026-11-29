@@ -6,9 +6,9 @@
 -export([forget_session/1]).
 start_link() -> gen_server:start_link(ba_session_scope:registration(?MODULE),?MODULE,[],[]).
 %% A scoped Session's ID is derived from this Device's key and the scope's nonce.
-create(Name,Desks,Nonce) ->
-    Config=case Nonce of undefined -> #{mode => create,name => Name,desks => Desks};
-        _ -> #{mode => create,name => Name,desks => Desks,nonce => Nonce} end,
+create(Name,Receptions,Nonce) ->
+    Config=case Nonce of undefined -> #{mode => create,name => Name,receptions => Receptions};
+        _ -> #{mode => create,name => Name,receptions => Receptions,nonce => Nonce} end,
     start(case ba_session_scope:current() of undefined -> Config;Id -> Config#{session => Id} end).
 join(Link) -> start(#{mode => join,invitation => Link}).
 start(Config) -> gen_server:call(ba_session_scope:ref(?MODULE),{start,Config},15000).
@@ -122,7 +122,7 @@ stop(S) ->
     case maps:find(monitor,S) of {ok,Ref} -> demonitor(Ref,[flush]);error -> ok end,
     supervisor:terminate_child(ba_session_scope:ref(ba_sup),ba_session_runtime_sup),
     supervisor:delete_child(ba_session_scope:ref(ba_sup),ba_session_runtime_sup),
-    ba_session_desks:reset(),(maps:with([remembered],S))#{state => idle,connection_state => unavailable}.
+    ba_reception:reset(),(maps:with([remembered],S))#{state => idle,connection_state => unavailable}.
 activate(Config,S) ->
     ba_session_scope:set_env(session_membership,Config),
     Result=supervisor:start_child(ba_session_scope:ref(ba_sup),#{id => ba_session_runtime_sup,
@@ -132,7 +132,7 @@ activate(Config,S) ->
     case Result of
         {ok,Pid} -> {ok,S#{state := active,pid => Pid,monitor => monitor(process,Pid),
             membership => ba_session_scope:whereis(ba_session_membership),connection_state := rejoining}};
-        {error,_} -> ba_session_desks:reset(),
+        {error,_} -> ba_reception:reset(),
             {{error,session_start_failed},S#{connection_state := failed}}
     end.
 forget(S) -> ok=ba_device_store:save(session_connection,undefined),
@@ -188,9 +188,9 @@ owner_fallback(<<>>) -> <<"the hosting Device">>;
 owner_fallback(Id) -> <<"Device ",(binary:part(Id,0,min(12,byte_size(Id))))/binary>>.
 membership_status() ->
     try ba_session_membership:status() catch exit:_ -> #{state => ending} end.
-valid(#{mode := create,name := Name,desks := Desks}) ->
+valid(#{mode := create,name := Name,receptions := Receptions}) ->
     try true = is_binary(Name) andalso byte_size(Name)>0 andalso byte_size(Name)=<128,
-        true = is_list(unicode:characters_to_list(Name)),ok = ba_session_passport:urls(Desks),true
+        true = is_list(unicode:characters_to_list(Name)),ok = ba_session_passport:urls(Receptions),true
     catch _:_ -> false end;
 valid(#{mode := join,invitation := Link}) ->
     try ba_session_passport:parse_invitation(Link),true catch _:_ -> false end;

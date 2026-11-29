@@ -1,7 +1,7 @@
 %% Outbound, authenticated WebSocket connection to one Reception, signed with
-%% this Device's identity. Owners (ba_session_desks of each Session) attach
-%% mailboxes and watches by pid; events go to them as {relay,URL,Event}.
--module(ba_relay).
+%% this Device's identity. Owners (ba_reception of each Session) attach
+%% mailboxes and watches by pid; events go to them as {reception,URL,Event}.
+-module(ba_reception_connection).
 -behaviour(gen_server).
 -export([start_link/1, valid_url/1]).
 -export([init/1, handle_call/3, handle_cast/2, handle_info/2, terminate/2, format_status/1]).
@@ -13,7 +13,7 @@ valid_url(URL) when is_binary(URL), byte_size(URL) =< 512 ->
         false = maps:is_key(userinfo, Map) orelse maps:is_key(fragment, Map) orelse maps:is_key(query, Map),
         true = Scheme =:= <<"wss">> orelse
                (Scheme =:= <<"ws">> andalso lists:member(Host, [<<"127.0.0.1">>, <<"localhost">>, <<"::1">>])),
-        true = lists:member(maps:get(path, Map, <<>>), [<<"/reception">>, <<"/relay/v1">>]),
+        true = lists:member(maps:get(path, Map, <<>>), [<<"/reception">>, <<"/reception">>]),
         true = maps:get(port, Map, 443) > 0 andalso maps:get(port, Map, 443) < 65536,
         true
     catch _:_ -> false end;
@@ -72,7 +72,7 @@ handle_cast(_, S) -> {noreply, S}.
 %% changes; it runs in its own process so this one keeps answering status
 %% and send at once (2026-11-29). The first answer or the timeout wins.
 handle_info(connect, #{conn := undefined, url := URL} = S) when is_binary(URL) ->
-    case ba_settings:app(relay_resolver) of
+    case ba_settings:app(reception_resolver) of
         undefined -> {noreply, open(undefined, S)};
         {ok, {Module, Function}} ->
             #{host := Host} = uri_string:parse(URL),
@@ -88,12 +88,12 @@ handle_info({resolved, Ref, Result}, #{conn := undefined, resolving := Ref} = S)
         _ -> {noreply, retry(connect_failed, Next)}
     end;
 handle_info({gun_up, Pid, http}, #{conn := Pid} = S) ->
-    Stream = gun:ws_upgrade(Pid, "/relay/v1", [],
+    Stream = gun:ws_upgrade(Pid, "/reception", [],
         #{max_frame_size => 131072, compress => false}),
     {noreply, S#{stream := Stream}};
 handle_info({gun_upgrade, Pid, Stream, [<<"websocket">>], _}, #{conn := Pid, stream := Stream} = S) -> {noreply, S};
 handle_info({gun_ws, Pid, Stream, {text, Text}}, #{conn := Pid, stream := Stream} = S) when byte_size(Text) =< 131072 ->
-    try {noreply, incoming(json:decode(Text), S)} catch _:_ -> {noreply, retry(invalid_desk_message,S)} end;
+    try {noreply, incoming(json:decode(Text), S)} catch _:_ -> {noreply, retry(invalid_reception_message,S)} end;
 handle_info({gun_down, Pid, _, Reason, _}, #{conn := Pid} = S) -> {noreply, retry(Reason,S)};
 handle_info({'DOWN', _, process, Pid, _}, #{conn := Pid} = S) -> {noreply, retry(connection_closed,S)};
 handle_info({'DOWN',_,process,Owner,_},S) -> handle_cast({detach,Owner},S);
@@ -119,7 +119,7 @@ open(Family, #{url := URL} = S) ->
     catch _:_ -> retry(connect_failed,S) end.
 incoming(#{<<"op">> := <<"challenge">>, <<"v">> := 1, <<"nonce">> := Nonce}, S)
         when is_binary(Nonce), byte_size(Nonce) =:= 64 ->
-    Sig = crypto:sign(eddsa, none, <<"beamaudio-desk/v1:", Nonce/binary>>, [maps:get(private, S), ed25519]),
+    Sig = crypto:sign(eddsa, none, <<"beamaudio-reception/v1:", Nonce/binary>>, [maps:get(private, S), ed25519]),
     ok = ws(#{op => <<"hello">>,v => 1,id => maps:get(identity,S),signature => binary:encode_hex(Sig)},S),S;
 incoming(#{<<"op">> := <<"ready">>, <<"v">> := 1, <<"id">> := Id}, S) ->
     Id = maps:get(identity,S), Next = S#{ready := true, backoff := 500, error := null},
@@ -131,7 +131,7 @@ incoming(#{<<"op">> := <<"delivery">>, <<"from">> := From, <<"mailbox">> := Cap,
         {{ok, Session}, #{<<"session">> := Session}} -> notify({delivery, From, Cap, Payload}, S);
         _ -> ok
     end,
-    case Delivery of {error,overloaded} -> ba_diagnostics:count(desk_owner_overloaded,S);_ -> S end;
+    case Delivery of {error,overloaded} -> ba_diagnostics:count(reception_owner_overloaded,S);_ -> S end;
 incoming(#{<<"op">> := <<"presence">>, <<"online">> := Online}, S) when is_list(Online), length(Online) =< 256 ->
     notify({presence, Online}, S), S#{online := Online};
 incoming(#{<<"op">> := <<"found">>,<<"request">> := Request,<<"owners">> := Owners},S)
@@ -152,7 +152,7 @@ retry(#{conn := Pid, backoff := Delay} = S) ->
     case Pid of undefined -> ok; _ -> try gun:close(Pid) catch _:_ -> ok end end,
     erlang:send_after(Delay + rand:uniform(250), self(), connect), notify(disconnected, S),
     S#{conn := undefined, stream := undefined, ready := false, online := [],lookups := #{},
-       error := <<"Connection failed. Check the desk URL and TLS trust.">>, backoff := min(10000, Delay * 2)}.
+       error := <<"Connection failed. Check the reception URL and TLS trust.">>, backoff := min(10000, Delay * 2)}.
 maybe_ws(Msg, #{ready := true} = S) -> ws(Msg, S);
 maybe_ws(_, _) -> ok.
 ws(Msg, #{conn := Pid, stream := Stream}) ->
@@ -172,11 +172,11 @@ notify(Event,S) ->
     [deliver(P,Event,S) || P <- lists:usort([maps:get(owner,S)|maps:values(maps:get(mailbox_owners,S,#{}))])],ok.
 deliver(P,Event,#{url := URL}) ->
     case process_info(P,message_queue_len) of
-        {message_queue_len,N} when N<64 -> P ! {relay,URL,Event},ok;
+        {message_queue_len,N} when N<64 -> P ! {reception,URL,Event},ok;
         _ -> {error,overloaded}
     end.
 tls_options() ->
-    CA = case ba_settings:app(relay_cacertfile) of
+    CA = case ba_settings:app(reception_cacertfile) of
         {ok, Path} -> [{cacertfile, Path}];
         undefined -> [{cacerts, public_key:cacerts_get()}]
     end,

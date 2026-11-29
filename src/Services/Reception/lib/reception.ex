@@ -1,33 +1,30 @@
-defmodule ReceptionDesk.Application do
+defmodule Reception.Application do
   use Application
   def start(_type, _args) do
     Supervisor.start_link([
       %{id: :ba_reception_sessions, start: {:ba_reception_sessions, :start_link, []}},
-      {Phoenix.PubSub, name: ReceptionDesk.PubSub}, ReceptionDesk.Endpoint
-    ], strategy: :rest_for_one, name: ReceptionDesk.Supervisor)
+      {Phoenix.PubSub, name: Reception.PubSub}, Reception.Endpoint
+    ], strategy: :rest_for_one, name: Reception.Supervisor)
   end
 end
 
-defmodule ReceptionDesk.Errors do
+defmodule Reception.Errors do
   def render(_template, _assigns), do: %{error: "Request failed"}
 end
 
-defmodule ReceptionDesk.Router do
+defmodule Reception.Router do
   use Plug.Router
   plug :match
   plug :dispatch
 
-  # /reception is the address apps use; /relay/v1 stays for existing clients.
-  get "/reception", do: relay(conn)
-  get "/relay/v1", do: relay(conn)
-  defp relay(conn) do
+  get "/reception" do
     conn
-    |> WebSockAdapter.upgrade(ReceptionDesk.Socket, %{}, timeout: 45_000, max_frame_size: 131_072)
+    |> WebSockAdapter.upgrade(Reception.Socket, %{}, timeout: 45_000, max_frame_size: 131_072)
     |> halt()
   end
   get "/health" do
     send_resp(put_resp_content_type(conn, "application/json"), 200,
-      Jason.encode!(%{service: "ReceptionDesk", protocol: 1}))
+      Jason.encode!(%{service: "Reception", protocol: 1}))
   end
   get "/" do
     html = """
@@ -45,7 +42,7 @@ defmodule ReceptionDesk.Router do
   match _, do: send_resp(conn, 404, "Not found")
 end
 
-defmodule ReceptionDesk.Socket do
+defmodule Reception.Socket do
   @behaviour WebSock
   def init(_) do
     nonce = Base.encode16(:crypto.strong_rand_bytes(32))
@@ -76,7 +73,7 @@ defmodule ReceptionDesk.Socket do
     {:push, {:ping, ""}, state}
   end
   def handle_info(:replaced, state), do: {:stop, :normal, {1008, "Session replaced"}, state}
-  def handle_info({:relay, message}, state), do: push(message, state)
+  def handle_info({:reception, message}, state), do: push(message, state)
   def handle_info(_, state), do: {:ok, state}
   def terminate(_, _), do: :ok
 
@@ -84,7 +81,7 @@ defmodule ReceptionDesk.Socket do
     true = is_binary(id) and byte_size(id) == 64
     public = Base.decode16!(id, case: :upper)
     sig = Base.decode16!(signature, case: :upper)
-    true = :crypto.verify(:eddsa, :none, "beamaudio-desk/v1:" <> state.nonce, sig, [public, :ed25519])
+    true = :crypto.verify(:eddsa, :none, "beamaudio-reception/v1:" <> state.nonce, sig, [public, :ed25519])
     :ok = :ba_reception_sessions.attach(id, self())
     push(%{op: "ready", v: 1, id: id}, %{state | id: id, nonce: nil})
   end
@@ -98,8 +95,8 @@ defmodule ReceptionDesk.Socket do
   defp push(message, state), do: {:push, {:text, Jason.encode!(message)}, state}
 end
 
-defmodule ReceptionDesk.Endpoint do
-  use Phoenix.Endpoint, otp_app: :reception_desk
-  plug ReceptionDesk.Router
+defmodule Reception.Endpoint do
+  use Phoenix.Endpoint, otp_app: :reception
+  plug Reception.Router
 end
 

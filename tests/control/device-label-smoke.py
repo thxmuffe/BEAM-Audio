@@ -13,7 +13,7 @@ def load(name, path):
     return module
 
 control = load('control', HERE / 'session-control-smoke.py')
-relay = load('relay', HERE.parent / 'ReceptionDesk/local_reception.py')
+local_reception = load('local_reception', HERE.parent / 'Reception/local_reception.py')
 
 def main():
     with socket.socket() as sock:
@@ -23,15 +23,15 @@ def main():
     output.mkdir(parents=True, exist_ok=True)
     subprocess.run(['erlc', '-Werror', '-o', str(output), str(HERE / 'ba_session_control_probe.erl')], check=True)
     paths = [output, *list((control.ROOT / 'builds/intermediates/control/default/lib').glob('*/ebin'))]
-    desk = relay.start_desk(port)
+    reception = local_reception.start_reception(port)
     runtimes = []
     try:
         for _ in range(2):
             runtimes.append(control.Runtime(paths, extra_env={'BA_DEVICE_NAME': 'MacBook Air'}))
         a, b = runtimes
-        url = f'ws://127.0.0.1:{port}/relay/v1'
-        assert a.request('create', desks=[url])['ok']
-        assert b.request('join', invitation=a.request('invite')['value'], desk=url)['ok']
+        url = f'ws://127.0.0.1:{port}/reception'
+        assert a.request('create', receptions=[url])['ok']
+        assert b.request('join', invitation=a.request('invite')['value'], reception=url)['ok']
         control.wait(b, lambda s: s['membership']['state'] == 'authorized')
         assert a.request('grant', peer=b.identity['id'], permissions=['capabilities_read'])['ok']
         # A peer is routable only once both see each other present.
@@ -56,8 +56,8 @@ def main():
     finally:
         for runtime in runtimes:
             runtime.close()
-        desk.terminate()
-        desk.wait(timeout=5)
+        reception.terminate()
+        reception.wait(timeout=5)
 
 if __name__ == '__main__':
     main()

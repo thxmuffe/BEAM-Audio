@@ -1,4 +1,4 @@
-%% Dependency ordering inside the runtime, separate from Desk connection failures.
+%% Dependency ordering inside the runtime, separate from Reception connection failures.
 -module(ba_session_runtime_sup).
 -behaviour(supervisor).
 -export([start_link/0,init/1]).

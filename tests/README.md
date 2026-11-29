@@ -25,7 +25,7 @@ current code. A subset never reports that all tests passed.
 | Directory | What it checks |
 | --- | --- |
 | `control/` | Sessions between disposable local Devices: Erlang probes and the public CLI ([details](control/README.md)) |
-| `ReceptionDesk/` | Local Reception fixture used by the control checks; packaged release boot |
+| `Reception/` | Local Reception fixture used by the control checks; packaged release boot |
 | `transport/` | Native SRTP late-join regression (no audio or network) |
 | `macOS/` | Audio engine measurement: one sender, two receivers on one Session clock, real output |
 | `apple/` | One Device per Mac: a second running copy is refused |

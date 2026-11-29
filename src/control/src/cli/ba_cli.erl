@@ -43,7 +43,7 @@ spec(Root) ->
            #{name => createsession,long => "-createsession",action => {store,true},default => false},
            #{name => joinsession,long => "-joinsession",type => string},
            #{name => enable,long => "-enable",type => string},
-           #{name => desk,long => "-desk",type => string},
+           #{name => reception,long => "-reception",type => string},
            #{name => until,long => "-wait",type => {string,["endpoint","admitted","ready"]},default => "admitted"},
            #{name => web_assets,long => "-web-assets",type => string},
            #{name => web_port,long => "-web-port",type => {integer,[{min,0},{max,65535}]},default => 8766}])}},
@@ -105,7 +105,7 @@ new_device(A,Root) ->
         _ -> #{socket => list_to_binary(filename:join("/tmp","ba-device-"++Instance++".sock"))}
     end,
     Mode=case {Create,Join} of {true,_} -> <<"create">>;{_,undefined} -> <<"idle">>;_ -> <<"join">> end,
-    C0=Endpoint#{instance => list_to_binary(Instance),name => list_to_binary(BaseName),mode => Mode,enabled => case maps:is_key(enable,A) of true -> Enabled;false -> null end,desk => case maps:find(desk,A) of {ok,Desk} -> list_to_binary(Desk);error -> null end,
+    C0=Endpoint#{instance => list_to_binary(Instance),name => list_to_binary(BaseName),mode => Mode,enabled => case maps:is_key(enable,A) of true -> Enabled;false -> null end,reception => case maps:find(reception,A) of {ok,Reception} -> list_to_binary(Reception);error -> null end,
         observer => maps:get(observer,A,false),invitation => case Join of undefined -> null;_ -> list_to_binary(Join) end},
     Candidate=case maps:find(web_assets,A) of
         error -> C0;

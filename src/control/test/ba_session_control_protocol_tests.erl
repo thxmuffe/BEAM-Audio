@@ -22,7 +22,7 @@ otp_diagnostics_redact_keys_test() ->
     Status = #{state => #{protocol => P#{private := Secret},private => Secret},
                message => Secret,reason => Secret,log => [Secret]},
     [?assertEqual(nomatch,binary:match(term_to_binary(Formatted),Secret)) || Formatted <-
-        [ba_session_control:format_status(Status),ba_relay:format_status(Status)]].
+        [ba_session_control:format_status(Status),ba_reception_connection:format_status(Status)]].
 
 %% One hello and its ready: both sides now hold the relationship.
 connected() ->

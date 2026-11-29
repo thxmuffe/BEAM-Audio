@@ -47,7 +47,7 @@ boot() ->
         {ok,Pid}=supervisor:start_child(ba_sup,#{id => ?MODULE,start => {?MODULE,start_link,[Public#{dir => Dir}]},restart => temporary}),
         Command=case maps:get(<<"mode">>,C) of
             <<"idle">> -> #{<<"method">> => <<"snapshot">>};
-            <<"create">> -> #{<<"method">> => <<"create_session">>,<<"name">> => maps:get(<<"name">>,C),<<"desks">> => [case maps:get(<<"desk">>,C) of null -> ba_session_passport:default_desk();Desk -> Desk end]};
+            <<"create">> -> #{<<"method">> => <<"create_session">>,<<"name">> => maps:get(<<"name">>,C),<<"receptions">> => [case maps:get(<<"reception">>,C) of null -> ba_session_passport:default_reception();Reception -> Reception end]};
             <<"join">> -> #{<<"method">> => <<"join_session">>,<<"invitation">> => maps:get(<<"invitation">>,C)}
         end,
         Pid ! {start_session,Command},

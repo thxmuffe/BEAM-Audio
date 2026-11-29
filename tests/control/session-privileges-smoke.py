@@ -16,8 +16,8 @@ def load(name, path):
     return module
 
 control = load('control', HERE / 'session-control-smoke.py')
-relay = load('relay', HERE.parent / 'ReceptionDesk/local_reception.py')
-relay.ERL = Path(shutil.which('erl'))
+local_reception = load('local_reception', HERE.parent / 'Reception/local_reception.py')
+local_reception.ERL = Path(shutil.which('erl'))
 
 def main():
     with socket.socket() as sock:
@@ -28,7 +28,7 @@ def main():
     subprocess.run([shutil.which('erlc'), '-Werror', '-o', str(output), str(HERE / 'ba_session_control_probe.erl')], check=True)
     paths = [output, *(control.ROOT / 'builds/intermediates/control/default/lib').glob('*/ebin')]
     devices = []
-    desk = relay.start_desk(port)
+    reception = local_reception.start_reception(port)
     try:
         with tempfile.TemporaryDirectory() as state:
             def device(name, seed=None):
@@ -59,15 +59,15 @@ def main():
                 while not any(m.get('level')==level and m['sender']==subject.identity['id'] and m['text']==text for m in d.request('chat_history')):
                     assert time.monotonic()<deadline, (text, d.request('chat_history'))
                     time.sleep(.05)
-            url = f'ws://127.0.0.1:{port}/relay/v1'
+            url = f'ws://127.0.0.1:{port}/reception'
             a = device('creator')
-            assert a.request('create', desks=[url])['ok']
-            control.wait(a, lambda s: s['relay']['desks'][url]['connected'])
+            assert a.request('create', receptions=[url])['ok']
+            control.wait(a, lambda s: s['reception']['connections'][url]['connected'])
             holds(a, 'grant', 'on_air', 'kick_everyone')
             invitation = a.request('invite')['value']
             b, c = device('second'), device('third')
             for d in (b, c):
-                assert d.request('join', invitation=invitation, desk=url)['ok']
+                assert d.request('join', invitation=invitation, reception=url)['ok']
                 holds(d)
                 # Requests go to grant holders this Device is paired with now.
                 control.wait(d, lambda s: a.identity['id'] in s['membership']['participants'])
@@ -163,8 +163,8 @@ def main():
     finally:
         for d in devices:
             d.close()
-        desk.terminate()
-        desk.wait(timeout=5)
+        reception.terminate()
+        reception.wait(timeout=5)
 
 if __name__ == '__main__':
     main()

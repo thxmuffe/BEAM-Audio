@@ -14,16 +14,16 @@ CORE = Path(__file__).resolve().parents[2]
 
 
 def main():
-    spec = importlib.util.spec_from_file_location('kick_relay', CORE/'tests/ReceptionDesk/local_reception.py')
-    relay = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(relay)
+    spec = importlib.util.spec_from_file_location('local_reception', CORE/'tests/Reception/local_reception.py')
+    local_reception = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(local_reception)
     otp = CORE/'builds/intermediates/Windows/otp/bin'
     executable = str(otp/'escript.exe') if os.name=='nt' else 'escript'
-    relay.ERL = otp/'erl.exe' if os.name=='nt' else Path(shutil.which('erl') or 'erl')
+    local_reception.ERL = otp/'erl.exe' if os.name=='nt' else Path(shutil.which('erl') or 'erl')
     with socket.socket() as probe:
         probe.bind(('127.0.0.1',0))
         port = probe.getsockname()[1]
-    desk = relay.start_desk(port)
+    reception = local_reception.start_reception(port)
     names = []
     try:
         with tempfile.TemporaryDirectory(prefix='session-kick-cli-') as home:
@@ -60,7 +60,7 @@ def main():
                     names.append(name)
                     cli('new','device','--devicename',name,'--wait','endpoint','--timeout','20s')
                 ids={name:api(name,'snapshot')['device'] for name in names}
-                assert not api('creator','create_session',name='Local kick test',desks=[f'ws://127.0.0.1:{port}/relay/v1'])['error']
+                assert not api('creator','create_session',name='Local kick test',receptions=[f'ws://127.0.0.1:{port}/reception'])['error']
                 invitation=api('creator','invitation')['result']
                 for name in names[1:]:
                     assert not api(name,'join_session',invitation=invitation)['error']
@@ -84,9 +84,9 @@ def main():
                     if stopped.returncode:
                         cli('kill','device','--devicename',name,check=False)
     finally:
-        desk.terminate()
-        try:desk.wait(timeout=5)
-        except subprocess.TimeoutExpired:desk.kill();desk.wait()
+        reception.terminate()
+        try:reception.wait(timeout=5)
+        except subprocess.TimeoutExpired:reception.kill();reception.wait()
 
 
 if __name__=='__main__':

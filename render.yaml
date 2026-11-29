@@ -2,7 +2,7 @@ services:
   - type: web
     name: beamaudio
     runtime: docker
-    rootDir: src/Services/ReceptionDesk
+    rootDir: src/Services/Reception
     dockerfilePath: ./Dockerfile
     dockerContext: .
     numInstances: 1
@@ -10,7 +10,7 @@ services:
     envVars:
       - key: SECRET_KEY_BASE
         generateValue: true
-      - key: BA_DESK_BIND
+      - key: BA_RECEPTION_BIND
         value: 0.0.0.0
       - key: PORT
         value: 10000

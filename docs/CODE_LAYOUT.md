@@ -93,12 +93,16 @@ runtime start.
 ### `reception/`: everything that goes through Reception (Render)
 | Today | Becomes | Responsibility |
 |---|---|---|
-| ba_session_desks | ba_reception | Reception connections of one Session, its view, send |
-| ba_relay | ba_reception_connection | one authenticated WebSocket |
-| ba_desk_connections_sup | ba_reception_sup | |
+| ba_reception | done | Reception connections of one Session, its view, send |
+| ba_reception_connection | done | one authenticated WebSocket |
+| ba_reception_sup | done | |
 
-The Reception service itself (`src/Services/ReceptionDesk`) becomes
-`src/Services/Reception`.
+The Reception service is `src/Services/Reception` (Elixir app `reception`,
+WebSocket at `/reception`, authentication domain `beamaudio-reception/v1:`).
+Its local builds go to `builds/Reception/` (`mix/`, `deps/`, `release/`).
+Render builds the image itself from the repository with the service's
+Dockerfile (`render.yaml` at the repository root), so nothing in `builds/` is
+deployed.
 
 ### `audio_streams/`: the OTP part that builds audio stream channels
 | Today | Becomes | Responsibility |
@@ -148,9 +152,6 @@ session and the broadcast extension, WASAPI).
 - Old wire spellings of privileges: `owner` → `grant`, `stream_publish` →
   `on_air`, `end_session` → `kick_everyone`. Also the settings key
   `moderator_requests` → `rights_requests`.
-- Vocabulary: "desk" (about 240 places, including settings and the
-  invitation's `desks` field) → Reception. The probe's checks for long-gone
-  modules.
 - Docs that describe removed designs are rewritten or removed: SESSION_CONTRACT,
   SESSION_MEMBERSHIP, DEVICE_HANDLER, TEST-TRIAGE-2026-11-19,
   WINDOWS-AUDIO-2026-11-18, WEBRTC_OUTPUT_TIMING. ARCHITECTURE and NAMING
@@ -162,8 +163,11 @@ session and the broadcast extension, WASAPI).
    code changes; `src/Audio` became `src/AudioEngine` (`engine/` → `core/`,
    `adapters/` → `platforms/`). `ba_session_membership` waits in
    `invitation/` until step 6 splits it.
-2. Reception: the renames, desk → reception everywhere, the invitation field,
-   the service folder.
+2. **Done 2026-11-29.** Reception: the renames; "desk" and the Reception
+   sense of "relay" are gone from code, tests and the web app
+   (`receptions` in invitations, the API and settings; `BA_RECEPTION_BIND/PORT`;
+   only `/reception`); the service folder and builds; the probe's checks for
+   long-gone modules.
 3. Clock renames.
 4. Invitation: ba_invitation, removal of v5 and pre-4d leftovers and of the
    default scope.

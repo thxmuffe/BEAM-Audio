@@ -14,10 +14,10 @@ import time
 
 ROOT = Path(__file__).resolve().parents[2]
 CLI = ROOT / 'scripts/cli/beamaudio'
-spec = importlib.util.spec_from_file_location('relay', ROOT / 'tests/ReceptionDesk/local_reception.py')
-relay = importlib.util.module_from_spec(spec)
-spec.loader.exec_module(relay)
-relay.ERL = Path(shutil.which('erl'))
+spec = importlib.util.spec_from_file_location('local_reception', ROOT / 'tests/Reception/local_reception.py')
+local_reception = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(local_reception)
+local_reception.ERL = Path(shutil.which('erl'))
 
 with socket.socket() as sock:
     sock.bind(('127.0.0.1', 0))
@@ -25,7 +25,7 @@ with socket.socket() as sock:
 
 with tempfile.TemporaryDirectory(prefix='ba-cli-session-memory-') as directory:
     env = dict(os.environ, BA_CLI_HOME=directory)
-    desk = relay.start_desk(port)
+    reception = local_reception.start_reception(port)
 
     def run(*args, scalar=False, ok=True):
         result = subprocess.run([str(CLI), *args, '--timeout', '10s'], cwd=ROOT,
@@ -50,8 +50,8 @@ with tempfile.TemporaryDirectory(prefix='ba-cli-session-memory-') as directory:
         raise AssertionError(f'{name} did not reconnect to its peer')
 
     try:
-        url = f'ws://127.0.0.1:{port}/relay/v1'
-        run('new', 'device', '--devicename', 'creator', '--createsession', '--desk', url)
+        url = f'ws://127.0.0.1:{port}/reception'
+        run('new', 'device', '--devicename', 'creator', '--createsession', '--reception', url)
         creator = inspect('creator')
         session_id = creator['session']['session']
         invitation = run('get', 'invitation', '--devicename', 'creator', scalar=True)
@@ -118,5 +118,5 @@ with tempfile.TemporaryDirectory(prefix='ba-cli-session-memory-') as directory:
     finally:
         subprocess.run([str(CLI), 'stop', 'device', '--all', '--timeout', '5s'],
                        env=env, capture_output=True, timeout=30)
-        desk.terminate()
-        desk.wait(timeout=10)
+        reception.terminate()
+        reception.wait(timeout=10)

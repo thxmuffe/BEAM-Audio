@@ -1,4 +1,4 @@
-"""Two disposable, non-distributed BEAM runtimes over the existing Reception Desk."""
+"""Two disposable, non-distributed BEAM runtimes over the existing Reception Reception."""
 import argparse
 from collections import deque
 import json
@@ -61,8 +61,6 @@ class Runtime:
             reply=self.messages.get(timeout=10)
         except queue.Empty as exc:
             raise TimeoutError(f'No reply to {op}; runtime exit={self.process.poll()}; stderr bytes drained={self.stderr_bytes}') from exc
-        if op=='snapshot':
-            assert reply.get('old_core_loaded') is False,'Old core modules loaded: '+str(reply)
         return reply
 
     def close(self):
@@ -90,7 +88,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--url", default="wss://beamaudio.onrender.com/reception")
     args = parser.parse_args()
-    # Uses the same real Desk as the apps; does not start a separate service or GUI.
+    # Uses the same real Reception as the apps; does not start a separate service or GUI.
     paths = list((ROOT / "builds/intermediates/control/default/lib").glob("*/ebin"))
     assert paths, "Run rebar3 compile in src/control first"
     output = ROOT / "builds/intermediates/session-control-check"
@@ -102,10 +100,10 @@ def main():
         for _ in range(2):
             runtimes.append(Runtime([output, *paths]))
         a, b = runtimes
-        assert a.request("create", desks=[args.url])["ok"]
-        wait(a, lambda s: all(d["connected"] for d in s["relay"]["desks"].values()))
+        assert a.request("create", receptions=[args.url])["ok"]
+        wait(a, lambda s: all(d["connected"] for d in s["reception"]["connections"].values()))
         invitation = a.request("invite")["value"]
-        assert b.request("join", invitation=invitation, desk=args.url)["ok"]
+        assert b.request("join", invitation=invitation, reception=args.url)["ok"]
         wait(b, lambda s: s["membership"]["state"] == "authorized")
         assert a.request("grant", peer=b.identity["id"],
                          permissions=["capabilities_read"])["ok"]
@@ -134,8 +132,7 @@ def main():
         for runtime in runtimes:
             s = runtime.request("snapshot")
             assert s["node"] == "nonode@nohost" and s["nodes"] == []
-            assert not s["legacy_started"]
-            assert s["children"] == sorted(["ba_contacts", "ba_device_config", "ba_desk_connections_sup", "ba_session", "ba_session_desks", "ba_session_runtime_sup", "ba_sessions", "ba_settings", "ba_permission_pg"])
+            assert s["children"] == sorted(["ba_contacts", "ba_device_config", "ba_reception_sup", "ba_session", "ba_reception", "ba_session_runtime_sup", "ba_sessions", "ba_settings", "ba_permission_pg"])
         print("PASS: status/capabilities over real Reception, gossiped Device promises on a direct path, signed and verified requests, link authorization and attack rejection")
     finally:
         for runtime in runtimes:

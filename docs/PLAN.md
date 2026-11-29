@@ -29,12 +29,12 @@ history and the 2026-11-21 on-device checklists, is in git history.
 
 3. **Nothing waits (owner 2026-11-29; AGENTS.md).** Done: both bridges
    answer each request in its own process; `ba_session_control` answers its
-   snapshot from its own state; `ba_relay` resolves the Reception host in a
-   separate process; `ba_session_desks` keeps each Reception connection's
-   state from `ba_relay`'s events and sends as casts; closing a Session
+   snapshot from its own state; `ba_reception_connection` resolves the Reception host in a
+   separate process; `ba_reception` keeps each Reception connection's
+   state from `ba_reception_connection`'s events and sends as casts; closing a Session
    stops its workers outside `ba_sessions`. The calls still made inside
    callbacks (receiver to control and membership, membership to gossip and
-   desks, control to membership at start) reach processes that answer from
+   receptions, control to membership at start) reach processes that answer from
    their own state, so none waits on the network. What a page shows is
    pushed when it changes (`ba_view_stream`, one loop for DeviceWeb and both
    bridges); the page no longer polls, and the iPhone pauses it in the
@@ -265,8 +265,8 @@ history and the 2026-11-21 on-device checklists, is in git history.
    Erlang audio control) but some names and one duplicated path predate the
    model. Each step is its own small change; wire constants, identity
    storage and protocol names stay:
-   - *Names.* `ba_session_desks` → `ba_reception`, `ba_relay` →
-     `ba_reception_connection` (with `ba_desk_connections_sup`),
+   - *Names.* `ba_reception` → `ba_reception`, `ba_reception_connection` →
+     `ba_reception_connection` (with `ba_reception_sup`),
      `ba_session_clock` → `ba_clock` (each Device reads UTC itself),
      `ba_session_passport` → `ba_invitation`, `ba_session_membership` →
      a name for one link's context (join, Session name, Response time,

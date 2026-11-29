@@ -41,7 +41,7 @@ route(_, #{pid := Pid}, #{<<"op">> := <<"lookup">>, <<"request">> := Request,
         true ->
             Owners=lists:sublist(lists:sort([Id || {Id,#{pid := Owner,boxes := Boxes}} <- maps:to_list(S),
                 is_pid(Owner),is_process_alive(Owner),maps:get(Cap,Boxes,undefined)=:=Session]),16),
-            Pid ! {relay,#{op => <<"found">>,request => Request,owners => Owners}},
+            Pid ! {reception,#{op => <<"found">>,request => Request,owners => Owners}},
             {ok,S};
         false -> {{error,invalid_lookup},S}
     end;
@@ -66,7 +66,7 @@ route(From, _, #{<<"op">> := <<"send">>, <<"to">> := To, <<"mailbox">> := Cap,
                 {ok, Session} ->
                     case process_info(Pid, message_queue_len) of
                         {message_queue_len, N} when N < 256 ->
-                            Pid ! {relay, #{op => <<"delivery">>, from => From, mailbox => Cap, payload => Payload}}, {ok, S};
+                            Pid ! {reception, #{op => <<"delivery">>, from => From, mailbox => Cap, payload => Payload}}, {ok, S};
                         _ -> {{error, overloaded}, S}
                     end;
                 _ -> {{error, unavailable}, S}
@@ -80,7 +80,7 @@ presence(S) -> [notify(Id, S) || Id <- maps:keys(S)], ok.
 notify(Id, S) ->
     #{pid := Pid, watch := Watch} = maps:get(Id, S),
     case is_pid(Pid) of
-        true -> Pid ! {relay, #{op => <<"presence">>, online => [N || N <- Watch, connected(N, S)]}};
+        true -> Pid ! {reception, #{op => <<"presence">>, online => [N || N <- Watch, connected(N, S)]}};
         false -> ok
     end.
 connected(Id, S) -> case maps:find(Id, S) of {ok, #{pid := P}} -> is_pid(P); _ -> false end.

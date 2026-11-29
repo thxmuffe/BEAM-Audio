@@ -17,8 +17,8 @@ def load(name,path):
 
 
 control=load('control',HERE/'session-control-smoke.py')
-relay=load('relay',HERE.parent/'ReceptionDesk/local_reception.py')
-relay.ERL=Path(shutil.which('erl'))
+local_reception=load('local_reception',HERE.parent/'Reception/local_reception.py')
+local_reception.ERL=Path(shutil.which('erl'))
 
 
 def main():
@@ -29,15 +29,15 @@ def main():
     output.mkdir(parents=True,exist_ok=True)
     subprocess.run(['erlc','-Werror','-o',str(output),str(HERE/'ba_session_control_probe.erl')],check=True)
     paths=[output,*list((control.ROOT/'builds/intermediates/control/default/lib').glob('*/ebin'))]
-    desk=relay.start_desk(port)
+    reception=local_reception.start_reception(port)
     runtimes=[]
     try:
         a,b=[control.Runtime(paths) for _ in range(2)]
         runtimes.extend([a,b])
-        url=f'ws://127.0.0.1:{port}/relay/v1'
-        assert a.request('create',desks=[url])['ok']
+        url=f'ws://127.0.0.1:{port}/reception'
+        assert a.request('create',receptions=[url])['ok']
         link=a.request('invite')['value']
-        assert b.request('join',invitation=link,desk=url)['ok']
+        assert b.request('join',invitation=link,reception=url)['ok']
         control.wait(b,lambda s:s['membership']['state']=='authorized')
         # A peer is routable only once both see each other present.
         for node,peer in ((a,b),(b,a)):
@@ -60,12 +60,12 @@ def main():
     finally:
         for runtime in runtimes:
             runtime.close()
-        desk.terminate()
+        reception.terminate()
         try:
-            desk.wait(timeout=5)
+            reception.wait(timeout=5)
         except subprocess.TimeoutExpired:
-            desk.kill()
-            desk.wait()
+            reception.kill()
+            reception.wait()
 
 
 if __name__=='__main__':

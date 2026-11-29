@@ -32,7 +32,7 @@
 %% Device's own join certificate. Members and removed stay empty since PLAN 4d.
 new({Public, Private}, Policy, Now) ->
     Id = binary:encode_hex(Public), true = ba_hex:valid(Id,64),
-    %% Reject an accidentally mismatched local key before opening a Desk route.
+    %% Reject an accidentally mismatched local key before opening a Reception route.
     Probe = crypto:sign(eddsa,none,?DOMAIN,[Private,ed25519]),
     true = crypto:verify(eddsa,none,?DOMAIN,Probe,[Public,ed25519]),
     set_policy(Policy,reset(#{id => Id, private => Private},Now)).

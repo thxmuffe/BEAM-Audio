@@ -1,11 +1,11 @@
-defmodule ReceptionDesk.RelayTest do
+defmodule Reception.RelayTest do
   use ExUnit.Case, async: false
   test "a claimed node ID without its private key cannot authenticate" do
-    port = :ranch.get_port(ReceptionDesk.Endpoint.HTTP)
+    port = :ranch.get_port(Reception.Endpoint.HTTP)
     {:ok, conn} = :gun.open(~c"127.0.0.1", port, %{protocols: [:http]})
     try do
       {:ok, :http} = :gun.await_up(conn)
-      stream = :gun.ws_upgrade(conn, ~c"/relay/v1")
+      stream = :gun.ws_upgrade(conn, ~c"/reception")
       assert_receive {:gun_upgrade, ^conn, ^stream, ["websocket"], _}, 2000
       assert_receive {:gun_ws, ^conn, ^stream, {:text, challenge}}, 2000
       assert %{"op" => "challenge", "nonce" => nonce} = Jason.decode!(challenge)
@@ -18,9 +18,9 @@ defmodule ReceptionDesk.RelayTest do
       :gun.close(conn)
     end
   end
-  test "/reception and /relay/v1 both open the relay" do
-    port = :ranch.get_port(ReceptionDesk.Endpoint.HTTP)
-    for path <- [~c"/reception", ~c"/relay/v1"] do
+  test "/reception opens a connection" do
+    port = :ranch.get_port(Reception.Endpoint.HTTP)
+    for path <- [~c"/reception"] do
       {:ok, conn} = :gun.open(~c"127.0.0.1", port, %{protocols: [:http]})
       try do
         {:ok, :http} = :gun.await_up(conn)
@@ -43,7 +43,7 @@ defmodule ReceptionDesk.RelayTest do
     assert :ok = :ba_reception_sessions.command(owner, self(), %{"op" => "open", "mailbox" => cap, "session" => session})
     envelope = %{"op" => "send", "to" => owner, "mailbox" => cap, "payload" => %{"session" => session, "from" => "forged"}}
     assert :ok = :ba_reception_sessions.command(sender, self(), envelope)
-    assert_receive {:relay, %{op: "delivery", from: ^sender, mailbox: ^cap}}
+    assert_receive {:reception, %{op: "delivery", from: ^sender, mailbox: ^cap}}
     assert {:error, :unavailable} = :ba_reception_sessions.command(sender, self(), %{envelope | "mailbox" => "wrong"})
     assert {:error, :unavailable} = :ba_reception_sessions.command(sender, self(), %{envelope | "payload" => %{"session" => "wrong"}})
     other = spawn(fn -> receive do :stop -> :ok end end)
@@ -61,7 +61,7 @@ defmodule ReceptionDesk.RelayTest do
     :ok = :ba_reception_sessions.attach(client, self())
     lookup = %{"op" => "lookup", "mailbox" => cap, "session" => session, "request" => request}
     assert :ok = :ba_reception_sessions.command(client, self(), lookup)
-    assert_receive {:relay, %{op: "found", request: ^request, owners: []}}
+    assert_receive {:reception, %{op: "found", request: ^request, owners: []}}
     owners = for _ <- 1..2 do
       id = Base.encode16(:crypto.strong_rand_bytes(32))
       pid = spawn(fn -> receive do :stop -> :ok end end)
@@ -71,21 +71,21 @@ defmodule ReceptionDesk.RelayTest do
     end
     try do
       assert :ok = :ba_reception_sessions.command(client, self(), lookup)
-      assert_receive {:relay, %{op: "found", request: ^request, owners: found}}
+      assert_receive {:reception, %{op: "found", request: ^request, owners: found}}
       assert Enum.sort(found) == Enum.sort(Enum.map(owners, &elem(&1, 0)))
       # Reauthentication does not resurrect the identity's old advertisements.
       {first, first_pid} = hd(owners)
       :ok = :ba_reception_sessions.attach(first, first_pid)
       assert :ok = :ba_reception_sessions.command(client, self(), lookup)
-      assert_receive {:relay, %{op: "found", request: ^request, owners: remaining}}
+      assert_receive {:reception, %{op: "found", request: ^request, owners: remaining}}
       assert remaining == [elem(List.last(owners), 0)]
       assert :ok = :ba_reception_sessions.command(client, self(), %{lookup | "mailbox" => String.duplicate("0", 32)})
-      assert_receive {:relay, %{op: "found", request: ^request, owners: []}}
+      assert_receive {:reception, %{op: "found", request: ^request, owners: []}}
       for {id, pid} <- owners do
         :ok = :ba_reception_sessions.command(id, pid, %{"op" => "close", "mailbox" => cap})
       end
       assert :ok = :ba_reception_sessions.command(client, self(), lookup)
-      assert_receive {:relay, %{op: "found", request: ^request, owners: []}}
+      assert_receive {:reception, %{op: "found", request: ^request, owners: []}}
     after
       for {_, pid} <- owners, do: send(pid, :stop)
     end

@@ -2,7 +2,7 @@
 %% certificates and request board entries. The module keeps its historical
 %% name; there is no separate passport credential and no signed policy (PLAN 4d).
 -module(ba_session_passport).
--export([default_desk/0,sign/2,verify/2,decode/1,exact/2,session_id/2,mailbox/1,
+-export([default_reception/0,sign/2,verify/2,decode/1,exact/2,session_id/2,mailbox/1,
          invitation/1,link/1,parse_invitation/1,urls/1,permission/1,
          invitation_key/1,join/3,joined/4,envelope_key/1,seal_envelope/3,open_envelope/3]).
 -define(DOMAIN,<<"beamaudio-session-membership/v1:">>).
@@ -64,21 +64,21 @@ invitation(Packet) ->
 %% one is the default. No signature and no name: joiners learn the name from
 %% the Session's `session_name` record.
 -define(V6,<<"beamaudio://s/">>).
-link(#{<<"authority">> := Creator,<<"nonce">> := Nonce,<<"secret">> := Secret,<<"desks">> := Desks}) ->
-    true = ba_hex:valid(Secret,32),urls(Desks),
-    Tail = case Desks =:= [default_desk()] of true -> <<>>;false -> iolist_to_binary(lists:join(<<"\n">>,Desks)) end,
+link(#{<<"authority">> := Creator,<<"nonce">> := Nonce,<<"secret">> := Secret,<<"receptions">> := Receptions}) ->
+    true = ba_hex:valid(Secret,32),urls(Receptions),
+    Tail = case Receptions =:= [default_reception()] of true -> <<>>;false -> iolist_to_binary(lists:join(<<"\n">>,Receptions)) end,
     Bytes = <<6,(binary:decode_hex(Creator))/binary,(binary:decode_hex(Nonce))/binary,(binary:decode_hex(Secret))/binary,Tail/binary>>,
     <<?V6/binary,(base64:encode(Bytes,#{mode => urlsafe,padding => false}))/binary>>.
-%% The one default Reception: ba_core.app.src (default_reception_desk_url).
-default_desk() -> {ok,URL}=ba_settings:app(default_reception_desk_url),URL.
+%% The one default Reception: ba_core.app.src (default_reception_url).
+default_reception() -> {ok,URL}=ba_settings:app(default_reception_url),URL.
 %% A v6 link parses to the same fields as v5, so everything after parsing is shared.
 parse_invitation(<<"beamaudio://s/",Ticket/binary>>=Link) when byte_size(Link) =< 4096 ->
     <<6,Creator:32/binary,Nonce:16/binary,Secret:16/binary,Tail/binary>> = base64:decode(Ticket,#{mode => urlsafe,padding => false}),
-    Desks = case Tail of <<>> -> [default_desk()];_ -> binary:split(Tail,<<"\n">>,[global]) end,
-    urls(Desks),
+    Receptions = case Tail of <<>> -> [default_reception()];_ -> binary:split(Tail,<<"\n">>,[global]) end,
+    urls(Receptions),
     [C,N] = [binary:encode_hex(X) || X <- [Creator,Nonce]],
     Body = #{<<"v">> => 1,<<"type">> => <<"invitation">>,<<"session">> => session_id(C,N),<<"authority">> => C,
-             <<"nonce">> => N,<<"secret">> => binary:encode_hex(Secret),<<"desks">> => Desks,<<"name">> => <<"Session">>},
+             <<"nonce">> => N,<<"secret">> => binary:encode_hex(Secret),<<"receptions">> => Receptions,<<"name">> => <<"Session">>},
     {Link,Body};
 %% v5 links still parse, so a Session saved by an older build cannot stop a Device.
 parse_invitation(Link) when is_binary(Link),byte_size(Link) =< 32768 ->
@@ -87,11 +87,11 @@ parse_invitation(Link) when is_binary(Link),byte_size(Link) =< 32768 ->
     <<Sig:64/binary,Data/binary>> = base64:decode(B64,#{mode => urlsafe,padding => false}),
     Packet=iolist_to_binary(json:encode(#{<<"body">> => base64:encode(Data),<<"signature">> => binary:encode_hex(Sig)})),
     Body = verify(Packet,maps:get(<<"authority">>,decode(Data))),
-    exact(Body,[<<"v">>,<<"type">>,<<"session">>,<<"authority">>,<<"nonce">>,<<"secret">>,<<"desks">>,<<"name">>]),
+    exact(Body,[<<"v">>,<<"type">>,<<"session">>,<<"authority">>,<<"nonce">>,<<"secret">>,<<"receptions">>,<<"name">>]),
     #{<<"v">> := 1,<<"type">> := <<"invitation">>,<<"session">> := Session,<<"authority">> := Creator,<<"nonce">> := Nonce} = Body,
     Session = session_id(Creator,Nonce),true = ba_hex:valid(maps:get(<<"secret">>,Body),64),
     Name = maps:get(<<"name">>,Body),true = is_binary(Name) andalso byte_size(Name)>0 andalso byte_size(Name)=<128,
-    urls(maps:get(<<"desks">>,Body)),{Packet,Body}.
+    urls(maps:get(<<"receptions">>,Body)),{Packet,Body}.
 
 permission(<<"capabilities_read">>) -> capabilities_read;
 permission(<<"stream_read">>) -> stream_read;
@@ -101,7 +101,7 @@ permission(<<"end_session">>) -> end_session;
 permission(<<"stream_publish">>) -> stream_publish.
 urls(L) ->
     true = is_list(L) andalso length(L) > 0 andalso length(L) =< 4,
-    true = lists:usort(L) =:= lists:sort(L),true = lists:all(fun ba_relay:valid_url/1,L),ok.
+    true = lists:usort(L) =:= lists:sort(L),true = lists:all(fun ba_reception_connection:valid_url/1,L),ok.
 exact(M,Keys) -> true = is_map(M),true = lists:sort(maps:keys(M)) =:= lists:sort(Keys),ok.
 decode(Data) when is_binary(Data),byte_size(Data) =< 32768 ->
     {V,_,<<>>} = json:decode(Data,{0,undefined},#{
