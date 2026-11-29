@@ -56,7 +56,9 @@ handle_call({request,#{<<"method">> := <<"close_session">>,<<"session">> := Id}=
     case lists:any(fun(D) -> maps:get(id,D)=:=Id end,Tabs) of
         false -> {reply,metadata(null,#{<<"error">> => <<"Unknown Session.">>},S,Command),S};
         true ->
-            _=in(Id,fun ba_session:leave/0),stop(Id),
+            %% The tab goes at once; leaving and stopping its workers can take
+            %% seconds, so they run outside this process (Nothing waits).
+            _=spawn(fun() -> try in(Id,fun ba_session:leave/0) catch _:_ -> ok end,stop(Id) end),
             Next=save(S#{tabs := [D || D <- Tabs,maps:get(id,D)=/=Id]}),
             {reply,metadata(null,#{},Next,Command),Next}
     end;

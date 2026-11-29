@@ -1,7 +1,7 @@
 %% Desk adapter. Owns the authenticated links to peers, never OTP distribution or audio.
 -module(ba_session_control).
 -behaviour(gen_server).
--export([start_link/0, snapshot/0, connect/1, exclude/1, read_capabilities/1,read_capabilities/2,read_inspection/2]).
+-export([start_link/0, snapshot/0, view/0, connect/1, exclude/1, read_capabilities/1,read_capabilities/2,read_inspection/2]).
 -export([session_request/2,send_session_request/2,introduce/1,audio_message/3,audio_context/1]).
 -export([init/1, handle_call/3, handle_cast/2, handle_info/2, terminate/2, format_status/1]).
 
@@ -28,7 +28,13 @@ send_session_request(Peer,Payload) ->
 request(Payload) -> try ba_session_control_protocol:request_payload(Payload)=:=ok catch _:_ -> false end.
 
 start_link() -> gen_server:start_link(ba_session_scope:registration(?MODULE),?MODULE,[],[]).
-snapshot() -> gen_server:call(ba_session_scope:ref(?MODULE),snapshot).
+%% This process answers only from its own state: a call to another process
+%% here would hold up audio_context and every link while that one is slow
+%% (2026-11-29: Reception status during a network switch). The caller adds
+%% the Reception and membership views, in its own time.
+view() -> gen_server:call(ba_session_scope:ref(?MODULE),snapshot).
+snapshot() ->
+    (view())#{relay => ba_session_desks:status(),membership => ba_session_membership:status()}.
 exclude(Peer) -> gen_server:call(ba_session_scope:ref(?MODULE),{exclude,Peer}).
 connect(Peer) -> gen_server:call(ba_session_scope:ref(?MODULE),{connect,Peer}).
 read_capabilities(Peer) -> gen_server:call(ba_session_scope:ref(?MODULE),{read_capabilities,Peer},7000).
@@ -60,7 +66,7 @@ init([]) ->
 
 handle_call(snapshot,_,S) ->
     Public = ba_session_control_protocol:snapshot(maps:get(protocol,S)),
-    {reply,Public#{relay => ba_session_desks:status(),membership => ba_session_membership:status(),rejected => maps:get(rejected,S),
+    {reply,Public#{rejected => maps:get(rejected,S),
         last_rejection => maps:get(last_rejection,S),diagnostics => ba_diagnostics:view(S)},S};
 handle_call({exclude,Peer},_,#{protocol := P}=S) ->
     case maps:find(Peer,live(P)) of {ok,Link} -> drop_link(Peer,maps:get(id,Link));error -> ok end,

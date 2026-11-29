@@ -57,7 +57,7 @@ snapshot() ->
     case maps:get(state,Session) of
         idle -> Base;
         _ ->
-            Handler=safe(fun ba_device_handler:status/0,#{}),Control=safe(fun ba_session_control:snapshot/0,#{}),
+            Handler=safe(fun ba_device_handler:status/0,#{}),Control=safe(fun ba_session_control:view/0,#{}),
             Audio=safe(fun() -> case ba_session_scope:whereis(ba_audio_receiver) of undefined -> #{};_ -> ba_audio_receiver:snapshot() end end,#{}),
             Clock=ba_session_clock:status(),
             LocalName=maps:get(<<"device_name">>,maps:get(capabilities,Handler,#{}),ba_device_label:local(Id)),

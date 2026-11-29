@@ -7,12 +7,19 @@ start_link() -> gen_server:start_link(ba_session_scope:registration(?MODULE),?MO
 reset() -> gen_server:call(ba_session_scope:ref(?MODULE),reset).
 configure(Session,URLs,Primary,Routes) -> gen_server:call(ba_session_scope:ref(?MODULE),{configure,Session,URLs,Primary,Routes}).
 advertise(Cap) -> gen_server:call(ba_session_scope:ref(?MODULE),{advertise,Cap}).
-%% A Reception that cannot be reached (e.g. while the network changes) is an
-%% ordinary condition: callers get {error,unavailable} instead of a timeout
-%% exit, which used to take Session control and its audio down with it.
-lookup(URL,Cap) -> available(fun() -> gen_server:call(ba_session_scope:ref(?MODULE),{lookup,URL,Cap},4500) end).
-send(To,Type,Packet) -> available(fun() -> gen_server:call(ba_session_scope:ref(?MODULE),{send,To,Type,Packet},3000) end).
-available(Call) -> try Call() catch exit:{timeout,_} -> {error,unavailable} end.
+%% Nothing here waits on a Reception connection (AGENTS.md, Nothing waits):
+%% each ba_relay pushes connected/disconnected/presence/error, this process
+%% keeps that view, answers status and send from it at once and hands frames
+%% to a connected ba_relay as casts. A Reception that cannot be reached is an
+%% ordinary condition: {error,unavailable}.
+%% A lookup waits for Reception's answer in the caller, never in this process.
+lookup(URL,Cap) ->
+    try gen_server:call(ba_session_scope:ref(?MODULE),{lookup,URL,Cap}) of
+        {ok,Pid,Session} -> gen_server:call(Pid,{lookup,Session,Cap},4000);
+        Error -> Error
+    catch exit:_ -> {error,desk_unavailable} end.
+send(To,Type,Packet) ->
+    try gen_server:call(ba_session_scope:ref(?MODULE),{send,To,Type,Packet}) catch exit:_ -> {error,unavailable} end.
 status() -> gen_server:call(ba_session_scope:ref(?MODULE),status).
 init([]) ->
     true = ba_settings:env("BA_IDENTITY_SEED") =/= false,
@@ -23,7 +30,7 @@ init([]) ->
     erlang:send_after(1000,self(),repair),
     {ok,#{id => Id,mailbox => maps:get(mailbox,Saved),session => maps:get(session,Saved,undefined),
           primary => maps:get(primary,Saved,undefined),urls => maps:get(urls,Saved,[]),
-          routes => maps:get(routes,Saved,#{}),aliases => [],bound => #{},rejected => 0}}.
+          routes => maps:get(routes,Saved,#{}),aliases => [],bound => #{},rejected => 0,views => #{}}}.
 handle_call(reset,_,S) ->
     [gen_server:cast(P,{detach,self()}) || P <- maps:values(ba_desk_connections_sup:connections())],
     {reply,ok,S#{mailbox := fresh(),session := undefined,primary := undefined,
@@ -34,13 +41,12 @@ handle_call({advertise,Cap},_,S) ->
 handle_call({lookup,URL,Cap},_,S) ->
     Result=try
         true=lists:member(URL,maps:get(urls,S)),true=ba_hex:valid(Cap,32),
-        Pid=maps:get(URL,ba_desk_connections_sup:connections()),
-        gen_server:call(Pid,{lookup,maps:get(session,S),Cap},4000)
+        true=connected(URL,S),
+        {ok,maps:get(URL,ba_desk_connections_sup:connections()),maps:get(session,S)}
     catch _:_ -> {error,desk_unavailable} end,
     {reply,Result,S};
 handle_call(status,_,S) ->
-    Connections = ba_desk_connections_sup:connections(),
-    Views = maps:from_list([{URL,connection_status(URL,maps:get(URL,Connections,undefined))} || URL <- maps:get(urls,S)]),
+    Views = maps:from_list([{URL,view(URL,S)} || URL <- maps:get(urls,S)]),
     {reply,#{id => maps:get(id,S),desks => Views,rejected => maps:get(rejected,S),diagnostics => ba_diagnostics:view(S)},S};
 handle_call({configure,Session,URLs,Primary,Routes},_,S) ->
     true = ba_hex:valid(Session,32),
@@ -73,7 +79,7 @@ handle_call({send_route,To,Route,Type,Packet},_,S) ->
         Preferred = maps:get(<<"desk">>,Route),
         URLs = [Preferred|lists:delete(Preferred,maps:get(urls,S))],
         PacketBody = #{<<"type">> => Type,<<"session">> => maps:get(session,S),<<"packet">> => Packet},
-        send_available(URLs,ba_desk_connections_sup:connections(),To,maps:get(<<"mailbox">>,Route),PacketBody)
+        send_available([U || U <- URLs,connected(U,S)],ba_desk_connections_sup:connections(),To,maps:get(<<"mailbox">>,Route),PacketBody)
     catch _:_ -> {error,unavailable} end,
     Next = case Result of ok -> S;_ -> ba_diagnostics:count(route_unavailable,S) end,
     {reply,Result,Next};
@@ -86,7 +92,14 @@ handle_info({relay,URL,{delivery,From,Cap,Payload}},#{session := Session} = S) -
         false -> delivery(URL,From,Payload,Session,S)
     end;
 handle_info({relay,URL,Event},S0) ->
-    S = case Event of connected -> repair(S0#{bound := maps:remove(URL,maps:get(bound,S0))});_ -> S0 end,
+    Views = maps:get(views,S0),
+    S1 = S0#{views := Views#{URL => observe(Event,view(URL,S0))}},
+    %% A new connection reopens this Session's mailboxes; a repeated
+    %% connected (sent on every open) changes nothing.
+    S = case Event =:= connected andalso not connected(URL,S0) of
+        true -> repair(S1#{bound := maps:remove(URL,maps:get(bound,S1))});
+        false -> S1
+    end,
     notify(ba_session_membership,{desk_event,URL,Event}),
     notify(ba_session_control,{desk_event,URL,Event}),{noreply,S};
 handle_info(repair,S) ->
@@ -123,13 +136,21 @@ repair(#{urls := URLs}=S) ->
             false -> ok
         end,{URL,P}
     end || URL <- URLs]),S#{bound := Bound}.
-connection_status(URL,P) ->
-    try gen_server:call(P,status,500) catch exit:_ -> #{url => URL,connected => false,error => unavailable} end.
+view(URL,S) -> maps:get(URL,maps:get(views,S),#{url => URL,connected => false,online => [],error => null}).
+connected(URL,S) -> maps:get(connected,view(URL,S)).
+observe(connected,V) -> V#{connected := true,error := null};
+observe(disconnected,V) -> V#{connected := false,online := []};
+observe({presence,Online},V) -> V#{online := Online};
+observe({error,_,Error},V) -> V#{error := Error};
+observe(_,V) -> V.
+%% The first connected Reception takes it; ba_relay drops a frame that finds
+%% it disconnected after all (gossip repeats, Session control retries).
 send_available([],_,_,_,_) -> {error,unavailable};
 send_available([URL|Rest],Connections,To,Cap,Payload) ->
-    Result = try gen_server:call(maps:get(URL,Connections),{send,To,Cap,Payload},500)
-        catch _:_ -> {error,unavailable} end,
-    case Result of ok -> ok;_ -> send_available(Rest,Connections,To,Cap,Payload) end.
+    case maps:find(URL,Connections) of
+        {ok,Pid} -> gen_server:cast(Pid,{send,To,Cap,Payload});
+        error -> send_available(Rest,Connections,To,Cap,Payload)
+    end.
 
 delivery(URL,From,Payload,Session,S) ->
     Delivery = case Payload of

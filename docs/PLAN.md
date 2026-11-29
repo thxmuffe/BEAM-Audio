@@ -27,6 +27,22 @@ history and the 2026-11-21 on-device checklists, is in git history.
    Ctrl/⌘ + wheel and Ctrl/⌘ + plus/minus/0 zoom only the page; the top
    controls and bottom row stay put; double tap does nothing.
 
+3. **Nothing waits (owner 2026-11-29; AGENTS.md).** Done: both bridges
+   answer each request in its own process; `ba_session_control` answers its
+   snapshot from its own state; `ba_relay` resolves the Reception host in a
+   separate process; `ba_session_desks` keeps each Reception connection's
+   state from `ba_relay`'s events and sends as casts; closing a Session
+   stops its workers outside `ba_sessions`. The calls still made inside
+   callbacks (receiver to control and membership, membership to gossip and
+   desks, control to membership at start) reach processes that answer from
+   their own state, so none waits on the network. What a page shows is
+   pushed when it changes (`ba_view_stream`, one loop for DeviceWeb and both
+   bridges); the page no longer polls, and the iPhone pauses it in the
+   background. Left: chat history is still part of each changed view (sent
+   only when something changed); send it as additions if that shows up in
+   measurements. Check by hand: Wi-Fi off during audio and chat on the
+   iPhone; the UI answers throughout, commands show pending state.
+
 ## Next
 
 1. **Fast Wi-Fi ↔ mobile data handover (immediate goal, build next).** Today
@@ -227,7 +243,8 @@ history and the 2026-11-21 on-device checklists, is in git history.
      removed. A Device saves its own lasting records (its promises and the
      settings it wrote) and puts them back, signed as they were, when its
      Session starts again; records by others are not saved. AGENTS.md and
-     TERMINOLOGY follow. Not yet checked by hand with real Devices.
+     TERMINOLOGY follow. Checked by hand with real Devices on 2026-11-29
+     (see PROGRESS).
 
 5. **Scale (research, unresolved).** Millions of Devices: how streams reach
    listeners (listeners relaying to listeners, a bounded fan-out tree), how

@@ -26,6 +26,8 @@ main() ->
     Port = list_to_integer(ba_settings:env("BA_BRIDGE_PORT")),
     {ok, Socket} = gen_tcp:connect({127,0,0,1}, Port,
                                   [binary, {packet, line}, {packet_size, 262144}, {active, false}], 10000),
+    %% What the window shows arrives as event lines, only when it changes.
+    {ok, _} = ba_view_stream:start(fun({event, Body}) -> gen_tcp:send(Socket, [Body, $\n]); (heartbeat) -> ok end),
     serve(Socket).
 
 resolve_host(Host) ->
@@ -42,10 +44,12 @@ resolve_host(Host) ->
         Error -> Error
     end.
 
+%% Each request is answered by its own process, so a slow one never holds
+%% back the next; the host matches replies by request_id, in any order.
 serve(Socket) ->
     case gen_tcp:recv(Socket, 0) of
         {ok, Request} ->
-            ok = gen_tcp:send(Socket, [ba_bridge:request(Request), $\n]),
+            _ = spawn(fun() -> gen_tcp:send(Socket, [ba_bridge:request(Request), $\n]) end),
             serve(Socket);
         {error, _} ->
             %% Do not call init:stop: the VM shares the native app process.

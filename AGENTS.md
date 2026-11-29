@@ -96,6 +96,17 @@ Act as an experienced **Erlang/OTP architect**, not merely a coding assistant.
   of OTP and the libraries in use over custom behaviour built on top of them.
   When the primary default behaviour is unclear, ask the owner.
 
+- **Nothing waits (owner 2026-11-29).** Every component sends a request and
+  gets its answer some time later; none blocks on another. The UI and the
+  BEAM are separate processes talking in messages, and UI components show
+  transient (pending) state until the answer arrives. In Erlang a process
+  answers from its own state: no `gen_server:call` from inside a callback to
+  a process whose latency depends on the network or on another process. Work
+  that can be slow (DNS, connects, peer requests) runs in its own process and
+  reports back as a message; use casts, monitors and `gen_server:send_request`
+  rather than nested calls. Bridges handle requests concurrently and match
+  replies by request ID.
+
 - Prioritize established Erlang/OTP patterns, abstractions, libraries, and ecosystem solutions before inventing custom implementations.
 - Actively research relevant Erlang solutions rather than defaulting to patterns popular in JavaScript or other ecosystems.
 - Challenge my technical assumptions and proposed solutions when more elegant approaches exist.

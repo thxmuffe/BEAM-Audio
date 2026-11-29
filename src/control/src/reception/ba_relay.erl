@@ -24,15 +24,10 @@ init(#{owner := Owner, url := URL}) ->
     self() ! connect,
     {ok, #{owner => Owner, identity => binary:encode_hex(Pub), url => URL, private => Private,
            conn => undefined, stream => undefined, ready => false, boxes => #{}, lookups => #{},
-           watch => [], online => [], backoff => 500, error => null}}.
+           watch => [], online => [], backoff => 500, error => null, resolving => undefined}}.
 handle_call(status, _, S) ->
     {reply, #{id => maps:get(identity,S),url => maps:get(url,S),
               connected => maps:get(ready, S), online => maps:get(online, S), watched => maps:get(watch, S), error => maps:get(error, S),diagnostics => ba_diagnostics:view(S)}, S};
-handle_call({send, To, Cap, Payload}, _, #{ready := true} = S) ->
-    Frame = #{op => <<"send">>, to => To, mailbox => Cap, payload => Payload,
-              request => maps:get(<<"request">>, Payload, null)},
-    {reply, ws(Frame, S), S};
-handle_call({send, _, _, _}, _, S) -> {reply, {error, disconnected}, S};
 handle_call({lookup,Session,Cap},From,#{ready := true,lookups := Pending}=S) when map_size(Pending)<16 ->
     Request=binary:encode_hex(crypto:strong_rand_bytes(16)),
     case ws(#{op => <<"lookup">>,request => Request,session => Session,mailbox => Cap},S) of
@@ -41,9 +36,20 @@ handle_call({lookup,Session,Cap},From,#{ready := true,lookups := Pending}=S) whe
         Error -> {reply,Error,S}
     end;
 handle_call({lookup,_,_},_,S) -> {reply,{error,disconnected},S}.
+%% Owners keep their own view of this connection from these events; a new
+%% owner learns the current state when it opens a mailbox.
+handle_cast({send, To, Cap, Payload}, #{ready := true} = S) ->
+    Frame = #{op => <<"send">>, to => To, mailbox => Cap, payload => Payload,
+              request => maps:get(<<"request">>, Payload, null)},
+    case ws(Frame, S) of ok -> {noreply, S}; _ -> {noreply, ba_diagnostics:count(send_dropped, S)} end;
+handle_cast({send, _, _, _}, S) -> {noreply, ba_diagnostics:count(send_dropped, S)};
 handle_cast({open,Session,Cap,Owner},S) when is_pid(Owner) ->
     Owners=maps:get(mailbox_owners,S,#{}),
     case lists:member(Owner,maps:values(Owners)) of false -> monitor(process,Owner);true -> ok end,
+    case maps:get(ready,S) of
+        true -> deliver(Owner,connected,S),deliver(Owner,{presence,maps:get(online,S)},S);
+        false -> ok
+    end,
     handle_cast({open,Session,Cap},S#{mailbox_owners => Owners#{Cap => Owner}});
 handle_cast({watch,Nodes,Owner},S) when is_pid(Owner) ->
     Watches=(maps:get(owner_watches,S,#{}))#{Owner => Nodes},
@@ -62,24 +68,25 @@ handle_cast({watch, Nodes}, S) ->
     Next = S#{watch := lists:sublist(lists:usort([N || N <- Nodes, is_binary(N)]), 256)},
     maybe_ws(#{op => <<"watch">>, nodes => maps:get(watch, Next)}, Next), {noreply, Next};
 handle_cast(_, S) -> {noreply, S}.
+%% A platform resolver (iOS getaddrinfo) can take seconds while the network
+%% changes; it runs in its own process so this one keeps answering status
+%% and send at once (2026-11-29). The first answer or the timeout wins.
 handle_info(connect, #{conn := undefined, url := URL} = S) when is_binary(URL) ->
-    #{scheme := Scheme, host := Host} = U = uri_string:parse(URL),
-    TLS = Scheme =:= <<"wss">>, Port = maps:get(port, U, case TLS of true -> 443; false -> 80 end),
-    try
-        Opts = #{protocols => [http], retry => 0, connect_timeout => 5000,
-                 domain_lookup_timeout => 5000, tls_handshake_timeout => 5000,
-                 transport => case TLS of true -> tls; false -> tcp end},
-        ResolvedOpts = case ba_settings:app(relay_resolver) of
-            undefined -> Opts;
-            {ok, {Module, Function}} ->
-                {ok, Family} = Module:Function(Host), Opts#{tcp_opts => [Family]}
-        end,
-        Options = case TLS of true -> ResolvedOpts#{tls_opts => tls_options()}; false -> ResolvedOpts end,
-        {ok, Pid} = gun:open(binary_to_list(Host), Port, Options),
-        monitor(process, Pid),
-        erlang:send_after(10000, self(), {handshake_timeout, Pid}),
-        {noreply, S#{conn := Pid}}
-    catch _:_ -> {noreply, retry(connect_failed,S)} end;
+    case ba_settings:app(relay_resolver) of
+        undefined -> {noreply, open(undefined, S)};
+        {ok, {Module, Function}} ->
+            #{host := Host} = uri_string:parse(URL),
+            Self = self(), Ref = make_ref(),
+            _ = spawn(fun() -> Self ! {resolved, Ref, try Module:Function(Host) catch _:_ -> {error, resolver_failed} end} end),
+            erlang:send_after(5000, self(), {resolved, Ref, {error, domain_lookup_timeout}}),
+            {noreply, S#{resolving := Ref}}
+    end;
+handle_info({resolved, Ref, Result}, #{conn := undefined, resolving := Ref} = S) ->
+    Next = S#{resolving := undefined},
+    case Result of
+        {ok, Family} -> {noreply, open(Family, Next)};
+        _ -> {noreply, retry(connect_failed, Next)}
+    end;
 handle_info({gun_up, Pid, http}, #{conn := Pid} = S) ->
     Stream = gun:ws_upgrade(Pid, "/relay/v1", [],
         #{max_frame_size => 131072, compress => false}),
@@ -96,6 +103,20 @@ handle_info({gun_error, Pid, Reason}, #{conn := Pid} = S) -> {noreply, retry(Rea
 handle_info({gun_response, Pid, _, _, _, _}, #{conn := Pid} = S) -> {noreply, retry(http_upgrade_rejected,S)};
 handle_info({lookup_timeout,Request},S) -> {noreply,lookup_reply(Request,{error,lookup_timeout},S)};
 handle_info(_, S) -> {noreply, S}.
+open(Family, #{url := URL} = S) ->
+    #{scheme := Scheme, host := Host} = U = uri_string:parse(URL),
+    TLS = Scheme =:= <<"wss">>, Port = maps:get(port, U, case TLS of true -> 443; false -> 80 end),
+    try
+        Opts = #{protocols => [http], retry => 0, connect_timeout => 5000,
+                 domain_lookup_timeout => 5000, tls_handshake_timeout => 5000,
+                 transport => case TLS of true -> tls; false -> tcp end},
+        ResolvedOpts = case Family of undefined -> Opts; _ -> Opts#{tcp_opts => [Family]} end,
+        Options = case TLS of true -> ResolvedOpts#{tls_opts => tls_options()}; false -> ResolvedOpts end,
+        {ok, Pid} = gun:open(binary_to_list(Host), Port, Options),
+        monitor(process, Pid),
+        erlang:send_after(10000, self(), {handshake_timeout, Pid}),
+        S#{conn := Pid}
+    catch _:_ -> retry(connect_failed,S) end.
 incoming(#{<<"op">> := <<"challenge">>, <<"v">> := 1, <<"nonce">> := Nonce}, S)
         when is_binary(Nonce), byte_size(Nonce) =:= 64 ->
     Sig = crypto:sign(eddsa, none, <<"beamaudio-desk/v1:", Nonce/binary>>, [maps:get(private, S), ed25519]),

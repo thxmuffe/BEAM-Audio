@@ -8,14 +8,19 @@ main() ->
     file_log(),
     io:setopts(standard_io, [binary, {encoding, utf8}]),
     {ok, _} = ba_runtime:start(),
+    %% What the window shows arrives as event lines, only when it changes.
+    {ok, _} = ba_view_stream:start(fun({event, Body}) -> io:put_chars(standard_io, [Body, $\n]); (heartbeat) -> ok end),
     loop().
 
+%% Each line is answered by its own process (one io request per reply, so
+%% lines never interleave); a slow request never holds back the next. The
+%% host matches replies by request_id, in any order.
 loop() ->
     case io:get_line(standard_io, "") of
         eof -> close_session(),init:stop();
         {error, _} -> init:stop(1);
         Line ->
-            io:put_chars(standard_io, [request(Line), $\n]),
+            _ = spawn(fun() -> io:put_chars(standard_io, [request(Line), $\n]) end),
             loop()
     end.
 
@@ -25,19 +30,36 @@ loop() ->
 %% bridge's JSON; on the iPhone it vanishes with the debugger (turning Wi-Fi
 %% off ended a wireless Xcode session, the console write failed with eio, the
 %% handler crashed until logger_sup gave up and the whole VM stopped).
+%% Elixir's logger application (started for ex_ice) re-adds a console
+%% `default` handler unless its `default_handler` is false; that brought the
+%% same stop back on 2026-11-29. It also raises the primary level to debug
+%% (ICE keepalives every few seconds); keep info. Set before any application starts.
 file_log() ->
     case ba_settings:env("BA_STATE_DIR") of
         false -> ok;
         Dir -> _ = logger:add_handler(state_file,logger_std_h,#{config => #{type => file,
                     file => filename:join(Dir,"runtime.log"),max_no_bytes => 1000000,max_no_files => 3}}),
-               _ = logger:remove_handler(default),ok
+               _ = logger:remove_handler(default),
+               application:set_env(logger,default_handler,false,[{persistent,true}]),
+               application:set_env(logger,level,info,[{persistent,true}])
     end.
 
 %% An embedded host can call request/1 without emulating terminal I/O.
 %% The single gate for app windows: the page's commands (ba_device_api's list)
-%% and the two the native host itself sends.
+%% and those the native host itself sends (network_changed, audio_lifecycle,
+%% view_active).
 request(JSON) when is_binary(JSON) ->
     Request=try json:decode(JSON) catch _:_ -> #{} end,
+    case Request of
+        #{<<"method">> := <<"view_active">>,<<"active">> := Active} when is_boolean(Active) ->
+            %% The host app went to the background or came back.
+            ok=ba_view_stream:active(Active),
+            iolist_to_binary(json:encode(maps:merge(#{<<"error">> => null},maps:with([<<"request_id">>],Request))));
+        _ -> dispatch(Request)
+    end;
+request(JSON) -> request(iolist_to_binary(JSON)).
+
+dispatch(Request) ->
     Allowed=lists:member(maps:get(<<"method">>,Request,<<"snapshot">>),
                          ba_device_api:client_methods()++[<<"network_changed">>,<<"audio_lifecycle">>]),
     Reply=try case Allowed of
@@ -46,8 +68,7 @@ request(JSON) when is_binary(JSON) ->
           end
           catch _:_ -> maps:merge(#{<<"error">> => <<"Session runtime unavailable.">>},
                                   maps:with([<<"request_id">>],Request)) end,
-    iolist_to_binary(json:encode(Reply));
-request(JSON) -> request(iolist_to_binary(JSON)).
+    iolist_to_binary(json:encode(Reply)).
 
 close_session() ->
     case whereis(ba_session) of undefined -> ok;_ -> try ba_session:disconnect() catch exit:_ -> ok end end.

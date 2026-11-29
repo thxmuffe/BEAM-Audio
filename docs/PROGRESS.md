@@ -50,8 +50,66 @@
   no errors shown. Media went through NAT (ICE), not relayed. The monitor
   showed 67540 missing packets against 29765 received on the iPhone, most
   likely while it switched from Wi-Fi to mobile data. The iPhone app crashed
-  during that switch; restarted on mobile data it worked at once. Not
-  investigated yet: next step.
+  during that switch; restarted on mobile data it worked at once.
+- iPhone stop explained (2026-11-29, from the app's runtime.log and
+  ba_erl_crash.dump): during the switch `ba_session_desks:status` blocked
+  over 5 s, so a UI snapshot crashed `ba_session_control` (restarted). Its
+  error reports went to a console `default` handler, whose write failed with
+  eio; the handler crash stopped `kernel` and the VM, and with it the app.
+  `ba_bridge:file_log/0` had removed that handler, but Elixir's logger
+  application (started for ex_ice since 28 Nov) adds it back. It is now told
+  not to (`default_handler` false). Checked on the Mac that Elixir's logger
+  no longer adds the handler; not yet rebuilt or checked on an iPhone.
+- Idle load (iPhone felt warm after 30 min; not measured): the Mac and
+  iPhone hosts polled a full snapshot every 0.5/0.6 s besides the page's own
+  1.5 s poll, also in the background. The native timers are gone (OpenSound
+  app hosts), the page's poll pauses while hidden, and Elixir's logger no
+  longer raises the level to debug (`level` info). Compiled the Erlang only;
+  the Swift and web changes are neither built nor checked in the apps.
+  Still open: snapshots carry full chat history and are rebuilt from many
+  synchronous calls on one scheduler; push on change instead of polling.
+- Checked by hand (iPhone, 2026-11-29 11:00): Wi-Fi off during playback; the
+  app stayed up and audio returned over mobile data. The UI froze about 18 s
+  (11:01:58 network change to 11:02:16 new Reception connection), with no
+  errors logged and no debug lines.
+- Nothing waits, first step (PLAN Now 3): both bridges (`ba_ios:serve/1`,
+  `ba_bridge:loop/0`) answered requests one at a time, so one slow snapshot
+  held back every UI command; each request now gets its own process.
+  `ba_session_control`'s snapshot no longer calls Reception status and
+  membership inside the server (its `snapshot/0` adds them in the caller;
+  the app uses `view/0`). `ba_relay` resolved the Reception host with iOS
+  getaddrinfo inside its own process, unreachable for seconds during a
+  network change; resolving now runs in a separate process with a 5 s
+  limit. Checked: EUnit 202/0. Not built for or checked on the iPhone.
+- `ba_session_desks` no longer calls its Reception connections: each
+  `ba_relay` pushes connected/disconnected/presence/error (and the current
+  state when a mailbox opens), desks keeps that view and answers status and
+  send from it; frames go to a connected `ba_relay` as casts, which counts
+  `send_dropped` if the connection went down meanwhile. A lookup waits for
+  Reception in the caller (membership's worker), not in desks.
+- Checked: EUnit 202/0; smoke tests session-membership, session-privileges,
+  parallel-sessions and session-control pass. Not built for or checked on
+  the iPhone.
+- Remaining nested calls reviewed: receiver → control/membership, membership
+  → gossip/desks, control → membership (at start) all reach processes that
+  answer from their own state (gossip signs and hands datagrams to ExICE,
+  whose `send_data` is a cast); peer reads already run in workers and
+  request executors are casts. One more wait was on the UI path:
+  `close_session` left and stopped the Session tree inside `ba_sessions`,
+  holding every UI request meanwhile; that now runs in its own process.
+  Checked: EUnit 202/0; parallel-sessions, session-kick, session-membership
+  and session-restart smoke tests pass.
+- Pushed views: DeviceWeb's event loop (look every 300 ms, send what changed)
+  became `ba_view_stream`, shared by DeviceWeb (server-sent events) and the
+  Mac and iPhone bridges (JSON lines with `type` session/sessions), looking
+  every 500 ms. The page handles both the same way (`onViewEvent`) and no
+  longer polls; OpenSoundKit forwards events in order as `opensound-event`
+  and asks for the whole view again after a page reload; the iPhone sends
+  `view_active` false/true on background/foreground, which pauses the
+  stream and then resends everything. Replies no longer double as pushed
+  snapshots. Checked: EUnit 202/0, DeviceWeb EUnit, desktop-web-instances
+  smoke, OpenSoundKit Swift tests. Not built or checked in the Mac or iPhone
+  app; the Node page tests could not run (Node broken on this Mac).
 
 ## Kick everyone replaces End Session — 2026-11-28
 
