@@ -31,7 +31,7 @@
 #include <thread>
 #include <vector>
 
-#include "../../engine/engine.h"
+#include "../../core/engine.h"
 
 namespace {
 uint64_t qpc_frequency() {

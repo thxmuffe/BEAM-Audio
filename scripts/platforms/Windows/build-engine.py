@@ -15,7 +15,7 @@ DEPS = ROOT / "builds/intermediates/engine-deps/Windows"
 WORK = ROOT / "builds/intermediates/engine/Windows"
 OUTPUT = ROOT / "builds/CLI/ba_audio_engine.exe"
 OTP = ROOT / "builds/intermediates/Windows/otp"
-SOURCES = sorted((ROOT / "src/Audio/engine").glob("*.cpp")) + [ROOT / "src/Audio/adapters/Windows/engine_shell.cpp"]
+SOURCES = sorted((ROOT / "src/AudioEngine/core").glob("*.cpp")) + [ROOT / "src/AudioEngine/platforms/Windows/engine_shell.cpp"]
 LIBRARIES = ["FLAC.lib", "srtp2.lib", "samplerate.lib", "juice.lib", "cpptrace.lib", "ei.lib",
              "ws2_32.lib", "bcrypt.lib", "iphlpapi.lib", "dbghelp.lib", "ole32.lib", "avrt.lib", "mmdevapi.lib",
              "advapi32.lib", "user32.lib"]

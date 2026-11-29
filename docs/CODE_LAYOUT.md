@@ -1,11 +1,18 @@
 # Code layout: one folder per part of the system
 
-Proposal for PLAN item 6 (owner 2026-11-29), for review before anything moves.
-After the refactor this file describes the layout as it is.
+PLAN item 6 (owner 2026-11-29). The folders below are in place; the renames and
+removals in "Steps" are still to come. When they are done, this file describes
+the layout as it is.
 
 The model: Devices talk in gossip, directly or through Reception. A Session is
-only the namespace of one invitation link. Every Device behaves the same. Erlang
-decides and connects; native code owns the audio.
+only the namespace of one invitation link. Every Device behaves the same, a
+helper like an Inspector included: it is a Device without audio. Erlang decides
+and connects; native code owns the audio.
+
+A Device is one app process with three layers: its UI, the BEAM runtime
+(`src/control`) and the native audio engine (`src/AudioEngine`). The apps that
+put them together are in `src/Apps/<platform>` (OpenSound),
+`src/Services/DeviceWeb` and `src/Tools/CLI`.
 
 ## Rules for the refactor
 
@@ -20,14 +27,27 @@ decides and connects; native code owns the audio.
 - **One step at a time.** Each step is a move or a rename plus its tests and
   docs. Claude stops after each step so the owner can test and commit.
 
-## Target layout
+## Layout
 
-All Erlang goes under `src/control/src/<part>/` (one OTP application, ba_core).
-`src/Audio/` keeps the native code only: the C++ engine and the platform
-adapters. Today the Erlang audio control sits in `src/Audio/control/`, so the
-audio parts are split across two roots. AGENTS.md changes to match.
+```
+src/control/src/        ba_app, ba_sup, ba_runtime, ba_core.app.src: the Device runtime
+  bridge/  device/  gossip/  invitation/  clock/  reception/
+  audio_streams/  audio_engine/  monitoring/  cli/
+src/AudioEngine/        core/ (C++ engine)  platforms/{macOS,iOS,Windows}
+```
 
-### `device/`: this Device, its hardware, settings and consent
+### Top: the Device runtime
+ba_app, ba_sup, ba_runtime: the OTP application, the root supervisor and the
+runtime start.
+
+### `bridge/`: between the BEAM and the app around it
+| Today | Becomes | Responsibility |
+|---|---|---|
+| ba_bridge, ba_ios | same | JSON line bridges (Mac pipes, iPhone loopback), app lifecycle |
+| ba_device_api | ba_device_api | the one list of UI and CLI commands |
+| ba_view_stream | ba_view_stream | what a window shows, pushed on change |
+
+### `device/`: this Device's own resources
 | Today | Becomes | Responsibility |
 |---|---|---|
 | ba_settings | ba_settings | settings.config, launch configuration |
@@ -41,27 +61,19 @@ audio parts are split across two roots. AGENTS.md changes to match.
 | ba_contacts | ba_saved_sessions | remembered Sessions, links and last-seen names |
 | ba_playback_control | ba_playback_control | Music control on this Device |
 
-### `host/`: starting the runtime and talking to the UI
-| Today | Becomes | Responsibility |
-|---|---|---|
-| ba_app, ba_sup, ba_runtime | same | application and root supervisor |
-| ba_bridge, ba_ios | same | JSON line bridges (Mac pipes, iPhone loopback) |
-| ba_device_api | ba_device_api | the one list of UI and CLI commands |
-| ba_view_stream | ba_view_stream | what a window shows, pushed on change |
-
 ### `gossip/`: communication between Devices
 | Today | Becomes | Responsibility |
 |---|---|---|
 | ba_session_gossip | ba_gossip | records, digests, anti-entropy |
 | ba_direct | ba_gossip_direct | direct ICE paths to neighbours |
-| ba_trickle, ba_observations, ba_cose | same | send timing, weighted observations, COSE framing |
+| ba_trickle, ba_observations, ba_cose, ba_hex | same | send timing, weighted observations, COSE framing, wire IDs |
 | ba_session (join/create/leave/kick everyone) | ba_join | entering and leaving one link's gossip ring |
 | ba_session_privileges + privilege parts of ba_session_membership | ba_privileges | privilege promises, requests, grants |
 | ba_session_board | ba_request_board | signed request entries |
 | ba_session_chat | ba_chat | chat lines and local notices |
 | ba_session_control, ba_session_control_protocol | same (moved only) | signed link protocol, replaced later |
 
-### `session/`: invitation links and one link's namespace
+### `invitation/`: invitation links and one link's namespace
 | Today | Becomes | Responsibility |
 |---|---|---|
 | ba_session_passport | ba_invitation | links, Session id, keys, join certificates |
@@ -88,7 +100,7 @@ audio parts are split across two roots. AGENTS.md changes to match.
 The Reception service itself (`src/Services/ReceptionDesk`) becomes
 `src/Services/Reception`.
 
-### `streams/`: the OTP part that builds audio stream channels
+### `audio_streams/`: the OTP part that builds audio stream channels
 | Today | Becomes | Responsibility |
 |---|---|---|
 | ba_audio_sup | ba_audio_sup | supervisor for engine, sources and media |
@@ -97,13 +109,14 @@ The Reception service itself (`src/Services/ReceptionDesk`) becomes
 | ba_subscription | ba_subscription | saved subscriptions |
 | ba_audio, ba_audio_source, ba_audio_capture | same | local publications and ON AIR capture |
 | ba_device_audio | ba_audio_worker | the Device's audio Worker |
+| ba_audio_stream_protocol | ba_stream_format | offers, descriptors (FLAC over SRTP) |
 
-### `transport/`: stream format and routes
+### `audio_engine/`: the Erlang owner of the native engine
 | Today | Becomes | Responsibility |
 |---|---|---|
-| ba_audio_stream_protocol | ba_stream_format | offers, descriptors (FLAC over SRTP) |
+| ba_audio_engine | ba_audio_engine | engine port, commands, clock mapping, crash reports |
 | ba_audio_route | ba_audio_route | ICE configuration, network changes |
-| ba_audio_engine, ba_native_env | same | owner of the native engine port |
+| ba_native_env | ba_native_env | the engine's environment without secrets |
 
 ### `monitoring/`
 | Today | Becomes | Responsibility |
@@ -114,13 +127,16 @@ The Reception service itself (`src/Services/ReceptionDesk`) becomes
 | ba_diagnostics | ba_diagnostics | failure counters |
 | ba_session_log_h | ba_crash_notices | crashes to chat |
 
-### `helpers/`
-ba_hex. Everything else listed above has found an owning part.
-
 ### `cli/`
 Stays as it is (ba_cli, ba_cli_device, ba_cli_monitor, ba_cli_store).
 
-## Leftovers removed with the move
+### `src/AudioEngine/`
+`core/`: the platform-independent C++ engine (speaker and timing, capture, FLAC,
+SRTP, ICE, recovery, control terms, crash reports). `platforms/<platform>/`:
+the OS audio input and output (Core Audio, RemoteIO with the shared audio
+session and the broadcast extension, WASAPI).
+
+## Leftovers removed in the steps
 
 - v5 invitation links (`ba_session_passport`, about 40 lines) and
   `permission/1`, plus the other pre-4d mappings.
@@ -134,7 +150,7 @@ Stays as it is (ba_cli, ba_cli_device, ba_cli_monitor, ba_cli_store).
   `moderator_requests` → `rights_requests`.
 - Vocabulary: "desk" (about 240 places, including settings and the
   invitation's `desks` field) → Reception. The probe's checks for long-gone
-  modules (`par…vi`, `legacy_cluster`).
+  modules.
 - Docs that describe removed designs are rewritten or removed: SESSION_CONTRACT,
   SESSION_MEMBERSHIP, DEVICE_HANDLER, TEST-TRIAGE-2026-11-19,
   WINDOWS-AUDIO-2026-11-18, WEBRTC_OUTPUT_TIMING. ARCHITECTURE and NAMING
@@ -142,16 +158,18 @@ Stays as it is (ba_cli, ba_cli_device, ba_cli_monitor, ba_cli_store).
 
 ## Steps (Claude stops after each)
 
-1. **Done 2026-11-29.** Moved the files into the folders, with no renames and
-   no code changes. `ba_session_membership` waits in `session/` until step 6
-   splits it.
-2. Reception: the renames, desk → reception everywhere, the invitation field.
+1. **Done 2026-11-29.** Files moved into these folders, with no renames and no
+   code changes; `src/Audio` became `src/AudioEngine` (`engine/` → `core/`,
+   `adapters/` → `platforms/`). `ba_session_membership` waits in
+   `invitation/` until step 6 splits it.
+2. Reception: the renames, desk → reception everywhere, the invitation field,
+   the service folder.
 3. Clock renames.
-4. Session: ba_invitation, removal of v5 and pre-4d leftovers and of the
+4. Invitation: ba_invitation, removal of v5 and pre-4d leftovers and of the
    default scope.
 5. Gossip: ba_gossip, ba_gossip_direct, ba_join, ba_chat, ba_request_board.
 6. Split ba_session_membership into ba_privileges and ba_session_records.
 7. Device: ba_device_state, ba_saved_sessions, removal of migrations.
-8. Streams, transport and monitoring renames.
+8. Audio streams and monitoring renames.
 9. Wire spellings and settings keys.
 10. Docs: ARCHITECTURE, NAMING and TERMINOLOGY; removal of outdated documents.

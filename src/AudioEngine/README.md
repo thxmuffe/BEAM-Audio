@@ -5,15 +5,15 @@
 supervises; the C++ engine carries and processes the audio. No audio passes
 through Erlang. The design is in [AUDIO_ENGINE.md](../../docs/AUDIO_ENGINE.md).
 
-Erlang decides (`src/control/src/streams/`, `transport/` and `monitoring/`),
-`engine/` executes and `adapters/` connect to the OS. This folder holds native code only.
+Erlang decides (`src/control/src/audio_streams/`, `audio_engine/` and `monitoring/`),
+`core/` executes and `platforms/` connect to the OS. This folder holds native code only.
 
 | Where | What |
 | --- | --- |
-| `engine/` | the C++ engine: speaker, capture, ICE, recovery, timing, control terms, crash reports |
-| `adapters/macOS/` | `engine_shell.mm` (Core Audio output, system tap, microphone, test tone) |
-| `adapters/iOS/` | `engine_shell.mm` (RemoteIO output and microphone, in-process engine); `IOSAudioSession.swift` (shared audio session) |
-| `adapters/Windows/` | `engine_shell.cpp` (WASAPI output and microphone, process-loopback system audio, test tone) |
+| `core/` | the C++ engine: speaker, capture, ICE, recovery, timing, control terms, crash reports |
+| `platforms/macOS/` | `engine_shell.mm` (Core Audio output, system tap, microphone, test tone) |
+| `platforms/iOS/` | `engine_shell.mm` (RemoteIO output and microphone, in-process engine); `IOSAudioSession.swift` (shared audio session) |
+| `platforms/Windows/` | `engine_shell.cpp` (WASAPI output and microphone, process-loopback system audio, test tone) |
 
 Platforms today: Mac, iPhone and Windows each send system audio and microphone
 and play. iPhone system audio comes from a system broadcast the person starts;

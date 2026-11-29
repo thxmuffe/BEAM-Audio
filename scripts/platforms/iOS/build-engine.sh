@@ -21,7 +21,7 @@ SYSROOT=$(xcrun --sdk "$SDK" --show-sdk-path)
 rm -rf "$WORK"; mkdir -p "$WORK/objects"
 FLAGS=(-std=c++17 -O2 -g -Wall -Wextra -arch arm64 -isysroot "$SYSROOT" "$MIN" -I "$DEPS/include" -I "$EI/include")
 OBJECTS=()
-for SOURCE in "$ROOT"/src/Audio/engine/*.cpp "$ROOT/src/Audio/adapters/iOS/engine_shell.mm"; do
+for SOURCE in "$ROOT"/src/AudioEngine/core/*.cpp "$ROOT/src/AudioEngine/platforms/iOS/engine_shell.mm"; do
   OBJECT="$WORK/objects/$(basename "$SOURCE").o"
   xcrun --sdk "$SDK" clang++ "${FLAGS[@]}" -fobjc-arc -c "$SOURCE" -o "$OBJECT"
   OBJECTS+=("$OBJECT")

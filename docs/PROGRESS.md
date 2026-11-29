@@ -2,10 +2,12 @@
 
 ## Code layout step 1: one folder per part — 2026-11-29
 
-- All Erlang now lives in `src/control/src/<part>/`: host, device, gossip,
-  session, clock, reception, streams, transport, monitoring, helpers and cli.
-  The audio control moved out of `src/Audio/control`, so `src/Audio` holds the
-  native engine and adapters only. This is a pure move (`git mv`) with no
+- All Erlang now lives in `src/control/src/<part>/`: bridge, device, gossip,
+  invitation, clock, reception, audio_streams, audio_engine, monitoring and
+  cli, with the runtime itself (ba_app, ba_sup, ba_runtime) at the top. The
+  audio control moved out of `src/Audio/control`. `src/Audio` became
+  `src/AudioEngine` with `core/` (C++ engine) and `platforms/` (OS audio
+  layers); build scripts, the srtp test and OpenSound's Xcode paths follow. This is a pure move (`git mv`) with no
   renames or code changes. `rebar.config` `src_dirs`, AGENTS.md and the READMEs
   follow it. The plan for the remaining steps is in docs/CODE_LAYOUT.md.
 

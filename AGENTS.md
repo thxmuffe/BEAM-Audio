@@ -175,13 +175,13 @@ Act as an experienced **Erlang/OTP architect**, not merely a coding assistant.
   background dependency of ordinary Devices. Existing full-mesh control is a
   limitation to replace incrementally, not a pattern to extend.
 - Do not give mutually untrusted Session devices Distributed Erlang connectivity or the ability to invoke arbitrary remote functions. Keep supervision local and cross-device operations authenticated, allowlisted and scoped to explicit permissions.
-- Implementation sources belong under `src/`: platform apps in `src/Apps/`, app-specific shared code in `src/Apps/Shared/`, audio processing and native audio adapters in `src/Audio/`, shared networking/session runtime in `src/control/`, and independently deployed services in `src/Services/`. Cross-component integration checks belong in top-level `tests/`; component unit tests can stay beside their component. Documentation belongs in `docs/` and repository-wide tooling in `scripts/`.
+- Implementation sources belong under `src/`: platform apps in `src/Apps/`, app-specific shared code in `src/Apps/Shared/`, the native audio engine and its platform layers in `src/AudioEngine/`, the Erlang Device runtime in `src/control/`, and independently deployed services in `src/Services/`. Cross-component integration checks belong in top-level `tests/`; component unit tests can stay beside their component. Documentation belongs in `docs/` and repository-wide tooling in `scripts/`.
 - All Erlang lives in `src/control/src/<part>/`, one folder per part of the
-  system ([docs/CODE_LAYOUT.md](docs/CODE_LAYOUT.md)); `src/Audio/` holds the
-  native engine and adapters only. Keep the Erlang audio parts
-  (`streams/`, `transport/`) platform independent. Platform audio bindings, including
-  Erlang port/format/OS-clock adapters and native helpers, belong together under
-  `src/Audio/adapters/<platform>/`. Adapters supply source-format descriptions,
+  system ([docs/CODE_LAYOUT.md](docs/CODE_LAYOUT.md)); `src/AudioEngine/` holds
+  the native engine (`core/`) and its OS layers (`platforms/<platform>/`) only.
+  Keep the Erlang audio parts (`audio_streams/`, `audio_engine/`) platform
+  independent. Platform audio bindings and native helpers belong under
+  `src/AudioEngine/platforms/<platform>/`. Adapters supply source-format descriptions,
   timing metadata and bounded summaries, never audio sample blocks or encoded
   media payloads. Shared Erlang code owns publication metadata, presentation
   policy and backend lifecycle; native components carry and process the audio

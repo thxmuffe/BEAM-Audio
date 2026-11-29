@@ -10,8 +10,8 @@ OUT.mkdir(parents=True, exist_ok=True)
 binary = OUT / "srtp-rejoin"
 subprocess.run([
     "xcrun", "clang++", "-std=c++17", "-O2", "-Wall", "-Wextra",
-    "-I", str(ROOT / "src/Audio/engine"), "-I", str(DEPS / "include"),
-    str(Path(__file__).with_suffix(".cpp")), str(ROOT / "src/Audio/engine/net.cpp"),
+    "-I", str(ROOT / "src/AudioEngine/core"), "-I", str(DEPS / "include"),
+    str(Path(__file__).with_suffix(".cpp")), str(ROOT / "src/AudioEngine/core/net.cpp"),
     str(DEPS / "lib/libsrtp2.a"), "-o", str(binary),
 ], check=True)
 subprocess.run([str(binary)], check=True)
