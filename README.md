@@ -11,7 +11,7 @@ The aim is to connect anything from a phone and a laptop to dedicated speaker en
 The Erlang core is portable, but **native audio support and application integration vary by platform**:
 
 - **macOS:** BEAM runtime, Device CLI, and native Core Audio playback, microphone and system audio capture. The OpenSound Mac app bundles the engine.
-- **Windows:** BEAM runtime and local web control. Capture and playback await a Windows audio engine adapter.
+- **Windows:** BEAM runtime and local web control. The OpenSound Windows build packages a WASAPI audio engine for capture and playback. See [validation and limits](docs/PROGRESS.md).
 - **iOS:** OpenSound embeds BEAM and the audio engine. The native adapter provides playback and microphone capture. System audio capture is unavailable. iPadOS has no separate validation.
 - **Linux — core and services:** Erlang/OTP runtime and the Elixir/Phoenix Reception can run on Linux. A maintained Linux capture/playback adapter and complete Device packaging are not yet provided.
 - **Raspberry Pi / ARM Linux — intended target:** Suitable for standalone speakers and processors once Linux audio adapters and deployment packaging are available.
@@ -30,9 +30,37 @@ The system is designed for IP networks, from local networks to the internet. Rec
 
 Automated checks cover Session control and parts of native media scheduling and recovery. Physical speaker alignment, uninterrupted playback and full cross-platform interoperability still need validation. See [current validation](docs/PROGRESS.md).
 
+### Cloud and Linux quick start
+
+On Linux, `./build.sh` builds the Erlang core and Device Web service. It does
+not build a native app or audio engine.
+
+Install Erlang/OTP **29.1.2**, Elixir **1.20** built for OTP 29, rebar3 and
+Python 3. Set up Hex with `mix local.hex --force` on a fresh machine.
+From the `BEAM-Audio` checkout:
+
 ```sh
-rebar3 compile
+./build.sh
 ```
+
+The first build fetches the project dependencies. Compiled code and staged
+runtime files go under `builds/intermediates/`.
+
+For the shared test runner, check out `OpenSound/` next to `BEAM-Audio/` and
+install Node.js 22 or newer for the web tests. For the browser test, set
+`BA_TEST_CHROME` to the full path to a Chromium or Chrome executable.
+From `BEAM-Audio/`, prepare Reception before the first run. The Session smoke
+tests start the `dev` build on loopback; ExUnit uses the `test` profile.
+
+```sh
+(cd services/reception && mix deps.get && MIX_ENV=dev mix compile)
+bash ../OpenSound/scripts/test-all.sh --list
+bash ../OpenSound/scripts/test-all.sh
+```
+
+Use `--match TEXT` for a subset. A Linux run cannot validate native Apple
+or Windows apps or audio. See the [test guide](tests/README.md) for coverage,
+platform prerequisites and exit codes.
 
 See [building and platform setup](docs/BUILDING.md), [headless Device CLI](src/cli/README.md), [local Device Web service](apps/device_web/README.md), and [audio architecture](native/audio_engine/README.md). For the current design and progress, see [terminology](docs/TERMINOLOGY.md), [development plan](docs/PLAN.md) and [validation record](docs/PROGRESS.md).
 

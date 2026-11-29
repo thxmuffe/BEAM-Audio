@@ -6,8 +6,8 @@ artifacts live under each repository's `builds/` directory.
 
 ## Root build commands
 
-Both repositories have one `build.sh` for macOS and Windows (Git Bash); OpenSound
-also has **Build.cmd** for double-clicking on Windows. There are no PowerShell scripts.
+Both repositories have one `build.sh` for Linux, macOS and Windows (Git Bash).
+OpenSound also has **Build.cmd** for double-clicking on Windows. There are no PowerShell scripts.
 They work from any current directory; run the script belonging to the repository
 you want to build. **OpenSound always invokes the matching BEAM-Audio root build
 first and stops if it fails.** Core builders never require product sources.
@@ -58,6 +58,18 @@ to Xcode when using a different layout. `OPENSOUND_ROOT` locates product sources
 for core-owned UI/integration checks. Existing keychain/DPAPI identifiers, bundle
 IDs, protocol names and Erlang module names are preserved.
 
+## Linux
+
+Install the tools listed in the [Linux quick start](../README.md#cloud-and-linux-quick-start).
+Run `./build.sh` from either checkout. BEAM-Audio compiles the Erlang core and
+Device Web and stages the Elixir runtime. OpenSound runs the sibling build first
+and then assembles its web UI in `OpenSound/builds/WebApp/`. Neither build starts
+services or produces a native Linux audio app.
+
+From OpenSound, run `bash src/Apps/WebApp/run.sh --preview` to serve the UI.
+Open the loopback URL printed by the service. Preview does not create a Device
+or use audio hardware.
+
 ## BEAM Audio
 
 From BEAM-Audio:
@@ -92,7 +104,7 @@ bash src/Apps/iOS/build.sh device native
 
 Mac output: `OpenSound/builds/macOS/OpenSound.app`. iPhone unsigned verification
 output: `OpenSound/builds/iOS/Debug-iphoneos/OpenSound.app`. Sign/install/run with
-`OpenSound/src/Apps/BEAM Audio.xcworkspace` in Xcode; select **BEAM Audio Both** to build the
+`OpenSound/src/Apps/OpenSound.xcworkspace` in Xcode; select **OpenSound Both** to build the
 Mac companion too. Runtime preparation may take time after an empty cache.
 Unsigned compilation does not install the app or prove playback.
 
@@ -130,7 +142,7 @@ are introduced by the split. No service deployment is needed for local repairs.
 ## Manual baseline check for this handoff
 
 1. Launch the rebuilt `OpenSound/builds/macOS/OpenSound.app`.
-2. Open `OpenSound/src/Apps/BEAM Audio.xcworkspace`, select the iPhone or **BEAM Audio Both**
+2. Open `OpenSound/src/Apps/OpenSound.xcworkspace`, select **OpenSound iPhone** or **OpenSound Both**
    scheme and your physical iPhone, then Run to sign/install the current sources.
 3. On Windows, pull both repositories and run the Windows preparation/packaging
    commands above. Updating only OpenSound cannot update the core sources.
