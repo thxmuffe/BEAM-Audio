@@ -1,6 +1,6 @@
--module(ba_session_privileges_tests).
+-module(ba_privileges_tests).
 -include_lib("eunit/include/eunit.hrl").
--define(P,ba_session_privileges).
+-define(P,ba_privileges).
 
 %% Privileges are what each Device promises it holds (PLAN 4d); they are read
 %% from gossip, as ba_gossip keeps them: {{Author,Author,Topic},Record}.

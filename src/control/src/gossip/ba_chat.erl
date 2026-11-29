@@ -35,7 +35,7 @@ handle_cast({notice,Topic,Subject,Text,debug},S) ->
     {noreply,debug(Subject,Text,#{topic => Topic},S)};
 handle_cast(_,S) -> {noreply,S}.
 handle_info(resync,S) ->
-    case ba_session_scope:whereis(ba_session_membership) of undefined -> ok;_ -> ba_session_membership:resend_chat() end,
+    case ba_session_scope:whereis(ba_session) of undefined -> ok;_ -> ba_session:resend_chat() end,
     {noreply,S};
 handle_info({ba_crash_notice,Text},S) ->
     %% This worker may wait on the ordinary chat API; the failing process never
@@ -60,7 +60,7 @@ handle_info({participants,Ids},#{present := Present}=S) ->
 %% A request waits for an answer from a Device that can give rights.
 handle_info({privilege_requested,Device,Wire},S) ->
     Text=case [T || {Privilege,T} <- [{on_air,<<"asks to go on air">>},{grant,<<"asks for the right to give and take rights">>},
-                                      {kick_everyone,<<"asks for the right to kick everyone">>}],ba_session_privileges:wire(Privilege)=:=Wire] of
+                                      {kick_everyone,<<"asks for the right to kick everyone">>}],ba_privileges:wire(Privilege)=:=Wire] of
         [T] -> T;[] -> <<"asks for a right">> end,
     {noreply,debug(Device,Text,S)};
 %% A Device starts or stops sending sound to the Session (seen locally).
@@ -72,7 +72,7 @@ handle_info({session_privileges,New},#{privileges := undefined}=S) -> {noreply,S
 handle_info({session_privileges,New},#{privileges := Old}=S) ->
     Joined=[{info,Id,<<"joined the Session">>} || Id <- lists:sort(maps:keys(New)),not maps:is_key(Id,Old)],
     Changes=[{Level,Id,Text} || Id <- lists:sort(maps:keys(New)),maps:is_key(Id,Old),{Privilege,Gained,Lost,GainLevel} <- named(),
-        {Had,Has} <- [{ba_session_privileges:has(Privilege,maps:get(Id,Old)),ba_session_privileges:has(Privilege,maps:get(Id,New))}],
+        {Had,Has} <- [{ba_privileges:has(Privilege,maps:get(Id,Old)),ba_privileges:has(Privilege,maps:get(Id,New))}],
         Had=/=Has,{Level,Text} <- [case Has of true -> {GainLevel,Gained};false -> {debug,Lost} end]]
         ++[{debug,Id,<<"was removed from the Session">>} || Id <- lists:sort(maps:keys(Old)),not maps:is_key(Id,New)],
     {noreply,lists:foldl(fun({info,Id,Text},Acc) -> info(Id,Text,Acc);({debug,Id,Text},Acc) -> debug(Id,Text,Acc) end,
@@ -105,7 +105,7 @@ terminate(_,_) ->
 publish(Text,S) ->
     Id=binary:encode_hex(crypto:strong_rand_bytes(16)),
     {Pub,_}=ba_authentication:identity(),Self=binary:encode_hex(Pub),
-    case ba_session_membership:current() of
+    case ba_session:current() of
         {ok,_} ->
             ba_gossip:observe(session,<<"chat:",Id/binary>>,#{<<"text">> => Text}),
             {ok,add(Id,Self,Text,erlang:system_time(second),S)};

@@ -497,7 +497,7 @@ introduce(Peer,S) ->
         false -> S
     end.
 
-membership() -> try ba_session_membership:current() catch exit:_ -> {error,unavailable} end.
+membership() -> try ba_session:current() catch exit:_ -> {error,unavailable} end.
 context(Peer) -> try ba_session_control:audio_context(Peer) catch exit:_ -> {error,unavailable} end.
 send(Peer,Id,P) -> ba_session_control:audio_message(Peer,Id,P).
 wire(#{context := #{peer := Peer,link := Link,deadline := Deadline}},Id,P) ->
@@ -629,7 +629,7 @@ transport_status(_) -> #{}.
 %% Device on air acquired on_air first (PLAN 4d).
 publication_allowed(Key) ->
     case membership() of
-        {ok,#{local_permissions := Held}} -> ba_session_privileges:may_publish(Held,Key);
+        {ok,#{local_permissions := Held}} -> ba_privileges:may_publish(Held,Key);
         _ -> false
     end.
 

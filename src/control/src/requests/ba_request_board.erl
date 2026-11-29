@@ -48,7 +48,7 @@ check(Id,Packet,#{session := Session,invitation := Invitation}) ->
           <<"at">> := At,<<"kind">> := Kind,<<"device">> := Device,<<"privilege">> := Wire} = Body,
         Now = erlang:system_time(second),
         true = is_integer(At) andalso At > Now-?TTL andalso At =< Now+?SKEW,
-        true = ba_session_privileges:valid([Wire]),
+        true = ba_privileges:valid([Wire]),
         case Kind of
             <<"request">> ->
                 ba_json:exact(Body,[<<"v">>,<<"type">>,<<"id">>,<<"at">>,<<"kind">>,<<"session">>,

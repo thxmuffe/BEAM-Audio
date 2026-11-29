@@ -99,7 +99,7 @@ command(#{<<"method">> := <<"preset">>,<<"name">> := Name}=R) ->
 command(#{<<"method">> := <<"auto_grant">>,<<"enabled">> := Enabled}=R) when is_boolean(Enabled) ->
     ba_device_config:auto_grant(Enabled,config_options(R));
 command(#{<<"method">> := <<"decline_privilege">>,<<"device">> := Device,<<"privilege">> := Name}) ->
-    ba_session_membership:decline_privilege(Device,ba_session_privileges:parse(Name));
+    ba_privileges:decline(Device,ba_privileges:parse(Name));
 command(#{<<"method">> := <<"policy">>,<<"key">> := K,<<"value">> := V}=R) ->
     Key=case K of
         <<"on_air_requests">> -> on_air_requests;
@@ -113,23 +113,23 @@ command(#{<<"method">> := <<"policy">>,<<"key">> := K,<<"value">> := V}=R) ->
     Value=case V of <<"always">> -> always;<<"ask">> -> ask;<<"no">> -> no end,
     ba_device_config:policy(Key,Value,config_options(R));
 command(#{<<"method">> := <<"exclude">>,<<"device">> := Id,<<"excluded">> := B}) -> ba_app_session:exclude(Id,B);
-command(#{<<"method">> := <<"rename_session">>,<<"name">> := Name}) -> ba_session_membership:rename(Name);
+command(#{<<"method">> := <<"rename_session">>,<<"name">> := Name}) -> ba_session_records:rename(Name);
 command(#{<<"method">> := <<"request_privilege">>,<<"privilege">> := Name}) ->
-    ba_session_membership:request_privilege(ba_session_privileges:parse(Name));
+    ba_privileges:request(ba_privileges:parse(Name));
 command(#{<<"method">> := <<"grant_privilege">>,<<"device">> := Device,<<"privilege">> := Name}) ->
-    ba_session_membership:grant_privilege(Device,ba_session_privileges:parse(Name));
+    ba_privileges:give(Device,ba_privileges:parse(Name));
 command(#{<<"method">> := <<"take_privilege">>,<<"device">> := Device,<<"privilege">> := Name}) ->
-    ba_session_membership:take_privilege(Device,ba_session_privileges:parse(Name));
+    ba_privileges:take(Device,ba_privileges:parse(Name));
 command(#{<<"method">> := <<"send">>,<<"text">> := Text}) -> ba_chat:send(Text);
 command(#{<<"method">> := <<"playback_step">>,<<"device">> := Peer,<<"direction">> := Direction,<<"incarnation">> := Inc}) ->
     ba_playback_control:request(Peer,Direction,Inc);
 command(#{<<"method">> := <<"offset">>,<<"offset_ms">> := Offset}) -> ba_response_time:set(Offset);
-command(#{<<"method">> := <<"invitation">>}) -> remember_link(ba_session_membership:invite(null));
+command(#{<<"method">> := <<"invitation">>}) -> remember_link(ba_session:invite(null));
 command(#{<<"method">> := <<"snapshot">>}) -> null;
 %% A Session exists once its invitation link exists: creating one makes its link.
 command(#{<<"method">> := <<"create_session">>, <<"name">> := Name, <<"receptions">> := Receptions}=C) ->
     case ba_join:create(Name, Receptions, maps:get(<<"nonce">>, C, undefined)) of
-        ok -> _=try remember_link(ba_session_membership:invite(null)) catch _:_ -> ok end,ok;
+        ok -> _=try remember_link(ba_session:invite(null)) catch _:_ -> ok end,ok;
         Other -> Other
     end;
 command(#{<<"method">> := <<"join_session">>, <<"invitation">> := Link}) ->
@@ -157,7 +157,7 @@ command(#{<<"method">> := <<"rename_saved_session">>,<<"entry">> := Session,<<"n
     ba_contacts:rename_session(Session,Name);
 %% A kicked Device stays in this Device's memory of the Session, marked kicked.
 command(#{<<"method">> := <<"remove_device">>,<<"device">> := Device}) ->
-    case ba_session_membership:revoke(Device) of
+    case ba_session:revoke(Device) of
         ok -> case ba_join:status() of #{session := Session} -> ba_contacts:kicked(Session,Device);_ -> ok end,ok;
         Other -> Other
     end;

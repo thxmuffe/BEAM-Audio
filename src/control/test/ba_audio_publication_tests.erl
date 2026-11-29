@@ -125,13 +125,13 @@ nothing_promised() -> receive {promised,_,_}=M -> error({unexpected_promise,M}) 
 fixture(F) ->
     Peer=binary:copy(<<"A">>,64),Parent=self(),
     OldSeed=os:getenv("BA_IDENTITY_SEED"),os:putenv("BA_IDENTITY_SEED",lists:duplicate(64,$E)),
-    View=#{local_permissions => [ba_session_privileges:wire(on_air)]},
+    View=#{local_permissions => [ba_privileges:wire(on_air)]},
     Membership=spawn(fun Loop() -> receive {'$gen_call',From,current} -> gen_server:reply(From,{ok,View}),Loop() end end),
     Gossip=spawn(fun Loop() -> receive {'$gen_cast',{make,self,Topic,Value}} -> Parent ! {promised,Topic,Value},Loop() end end),
-    true=register(ba_session_membership,Membership),true=register(ba_gossip,Gossip),
+    true=register(ba_session,Membership),true=register(ba_gossip,Gossip),
     S=#{sources => #{},offers => #{},subscriptions => #{},providers => #{},publications => #{},lapsed => [],contracts => #{}},
     try F(S,Peer) after
-        unregister(ba_session_membership),unregister(ba_gossip),
+        unregister(ba_session),unregister(ba_gossip),
         [exit(P,kill) || P <- [Membership,Gossip]],
         case OldSeed of false -> os:unsetenv("BA_IDENTITY_SEED");_ -> os:putenv("BA_IDENTITY_SEED",OldSeed) end
     end.

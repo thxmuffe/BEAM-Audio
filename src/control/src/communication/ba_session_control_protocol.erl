@@ -27,7 +27,7 @@
 %% Retired sender instances remembered per peer.
 -define(RETIRED, 4).
 
-%% Policy is what membership resolves locally (ba_session_membership:view/1):
+%% Policy is what membership resolves locally (ba_session:view/1):
 %% the rights every member has (defaults), the public invitation key and this
 %% Device's own join certificate. Members and removed stay empty since PLAN 4d.
 new({Public, Private}, Policy, Now) ->
@@ -343,7 +343,7 @@ payload(<<"session.request">>,#{<<"kind">> := Kind}=P) ->
         %% A grant holder gives (held: true) or takes a privilege (PLAN 4d).
         <<"privilege">> ->
             ba_json:exact(P,[<<"kind">>,<<"privilege">>,<<"held">>]),
-            true = ba_session_privileges:valid([maps:get(<<"privilege">>,P)]),true = is_boolean(maps:get(<<"held">>,P));
+            true = ba_privileges:valid([maps:get(<<"privilege">>,P)]),true = is_boolean(maps:get(<<"held">>,P));
         <<"rename_request">> ->
             ba_json:exact(P,[<<"kind">>,<<"name">>]),Name = maps:get(<<"name">>,P),
             true = is_binary(Name) andalso byte_size(Name)>0 andalso byte_size(Name)=<128,

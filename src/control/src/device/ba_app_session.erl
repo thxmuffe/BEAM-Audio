@@ -99,7 +99,7 @@ unavailable_capabilities() ->
         _ -> Audio#{<<"playback_control">> => <<"Playback control is available when broadcasting Music on macOS.">>}
     end.
 device_privileges() ->
-    case ba_session_membership:current() of
-        {ok,#{device_privileges := Held}} -> maps:map(fun(_,Wires) -> ba_session_privileges:names(Wires) end,Held);
+    case ba_session:current() of
+        {ok,#{device_privileges := Held}} -> maps:map(fun(_,Wires) -> ba_privileges:names(Wires) end,Held);
         _ -> #{}
     end.

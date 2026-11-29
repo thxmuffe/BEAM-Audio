@@ -39,7 +39,7 @@ command(#{<<"op">> := <<"debug_control">>},_,_) ->
       config_hash => erlang:phash2(maps:get(config,sys:get_state(ba_session_scope:ref(ba_session_control)))),
       routes => erlang:phash2(maps:get(routes,maps:get(config,sys:get_state(ba_session_scope:ref(ba_session_control))))),
       revision => maps:get(revision,maps:get(policy,P,#{}),none),
-      membership => case ba_session_membership:current() of
+      membership => case ba_session:current() of
           {ok,#{policy := #{peers := Peers}}} -> [binary:part(K,0,6) || K <- maps:keys(Peers)];
           Other -> list_to_binary(io_lib:format("~p",[Other])) end};
 command(#{<<"op">> := <<"debug_trace_start">>},_,_) ->
@@ -90,7 +90,7 @@ command(#{<<"op">> := <<"lifecycle">>},_,_) ->
       %% The shared Reception socket may stay after Leave; its Session mailboxes may not.
       mailboxes => lists:sum([try map_size(maps:get(boxes,sys:get_state(P,1000),#{})) catch exit:_ -> 0 end
           || P <- maps:values(ba_reception_sup:connections())]),
-      live => [atom_to_binary(N) || N <- [ba_session_runtime_sup,ba_session_membership,
+      live => [atom_to_binary(N) || N <- [ba_session_runtime_sup,ba_session,
         ba_device_sup,ba_session_control,ba_clock_sup,ba_clock,
         ba_audio_sup,ba_audio_receiver],is_pid(ba_session_scope:whereis(N))]};
 %% Scheduler evidence (OTP system_monitor): which processes/ports held a
@@ -110,21 +110,21 @@ command(#{<<"op">> := <<"saved_sessions">>},_,_) ->
     ensure_started(),
     #{return_link => ba_device_store:load(session_connection,undefined)=/=undefined,
       sessions => maps:keys(ba_device_store:load(saved_sessions,#{}))};
-command(#{<<"op">> := <<"crash_session">>},_,_) -> exit(ba_session_scope:whereis(ba_session_membership),kill),#{ok => true};
-command(#{<<"op">> := <<"invite">>},_,_) -> result(ba_session_membership:invite(3600));
+command(#{<<"op">> := <<"crash_session">>},_,_) -> exit(ba_session_scope:whereis(ba_session),kill),#{ok => true};
+command(#{<<"op">> := <<"invite">>},_,_) -> result(ba_session:invite(3600));
 command(#{<<"op">> := <<"grant">>,<<"peer">> := Peer,<<"permissions">> := Ps},_,_) ->
-    result(ba_session_membership:grant(Peer,Ps));
+    result(ba_privileges:set(Peer,Ps));
 command(#{<<"op">> := <<"answer_on_air_requests">>,<<"value">> := V},_,_) ->
     result(ba_device_config:policy(on_air_requests,binary_to_existing_atom(V),#{}));
 command(#{<<"op">> := <<"decline_privilege">>,<<"peer">> := Peer,<<"privilege">> := Name},_,_) ->
-    result(ba_session_membership:decline_privilege(Peer,ba_session_privileges:parse(Name)));
+    result(ba_privileges:decline(Peer,ba_privileges:parse(Name)));
 command(#{<<"op">> := <<"request_privilege">>,<<"privilege">> := Name},_,_) ->
-    result(ba_session_membership:request_privilege(ba_session_privileges:parse(Name)));
+    result(ba_privileges:request(ba_privileges:parse(Name)));
 command(#{<<"op">> := <<"grant_privilege">>,<<"peer">> := Peer,<<"privilege">> := Name},_,_) ->
-    result(ba_session_membership:grant_privilege(Peer,ba_session_privileges:parse(Name)));
+    result(ba_privileges:give(Peer,ba_privileges:parse(Name)));
 command(#{<<"op">> := <<"take_privilege">>,<<"peer">> := Peer,<<"privilege">> := Name},_,_) ->
-    result(ba_session_membership:take_privilege(Peer,ba_session_privileges:parse(Name)));
-command(#{<<"op">> := <<"revoke">>,<<"peer">> := Peer},_,_) -> result(ba_session_membership:revoke(Peer));
+    result(ba_privileges:take(Peer,ba_privileges:parse(Name)));
+command(#{<<"op">> := <<"revoke">>,<<"peer">> := Peer},_,_) -> result(ba_session:revoke(Peer));
 %% The direct paths to neighbours: #{Peer => gathering | checking | connected}.
 command(#{<<"op">> := <<"direct">>},_,_) -> ba_direct_path:status();
 %% What the gossip process holds: record count per topic and refusals.
@@ -176,7 +176,7 @@ command(#{<<"op">> := <<"backend_ids">>},_,_) ->
         nomatch = binary:match(term_to_binary(Spec),Private)
      end || URL <- maps:keys(ba_reception_sup:connections())],
     #{processes => maps:from_list([{atom_to_binary(N),list_to_binary(pid_to_list(ba_session_scope:whereis(N)))} || N <-
-        [ba_reception,ba_session_membership,ba_device_sup,ba_session_control,ba_clock]]),
+        [ba_reception,ba_session,ba_device_sup,ba_session_control,ba_clock]]),
       links => maps:map(fun(_,V) -> maps:get(id,V) end,maps:get(links,maps:get(protocol,sys:get_state(ba_session_scope:ref(ba_session_control)))))};
 command(#{<<"op">> := <<"reception_crash">>,<<"reception">> := URL},_,_) ->
     P = maps:get(URL,ba_reception_sup:connections()),exit(P,kill),#{ok => true};

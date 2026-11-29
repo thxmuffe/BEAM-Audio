@@ -272,7 +272,7 @@ requests_from_before_this_runtime_are_not_executed_again_test() ->
                 gen_server:reply(From,{ok,#{policy => #{members => #{Other => [end_session]},defaults => []}}}),Loop();
             {'$gen_cast',{session_request,Peer,Payload}} -> Test ! {executed,Peer,Payload},Loop()
         end end),
-        true=register(ba_session_membership,Membership),
+        true=register(ba_session,Membership),
         try
             Ended=#{<<"kind">> => <<"ended">>},
             Request=fun(N,Rev) -> ba_gossip:sign(OC,Other,OKey,{Id,<<"request:",(binary:copy(N,32))/binary>>,Ended},Rev) end,
@@ -281,7 +281,7 @@ requests_from_before_this_runtime_are_not_executed_again_test() ->
             receive {executed,_,_}=Stale -> ?assertEqual(not_executed,Stale) after 100 -> ok end,
             _=cast({exchange,<<"B">>,#{<<"kind">> => <<"records">>,<<"records">> => #{k(2) => Request(<<"2">>,Started+10)}}},S1),
             receive {executed,Other,Ended} -> ok after 1000 -> error(new_request_not_executed) end
-        after unregister(ba_session_membership),exit(Membership,kill) end
+        after unregister(ba_session),exit(Membership,kill) end
     end).
 
 %% A Session's orderly end (Leave, quit): promises still queued when the
@@ -295,7 +295,7 @@ queued_promises_leave_before_an_orderly_stop_test() ->
     Test=self(),
     Membership=spawn(fun Loop() -> receive {'$gen_call',From,current} -> gen_server:reply(From,{ok,View}),Loop();_ -> Loop() end end),
     Receptions=spawn(fun Loop() -> receive {'$gen_call',From,{send,_,_,Packet}} -> Test ! {sent,Packet},gen_server:reply(From,ok),Loop() end end),
-    true=register(ba_session_membership,Membership),true=register(ba_reception,Receptions),
+    true=register(ba_session,Membership),true=register(ba_reception,Receptions),
     Trap=process_flag(trap_exit,true),
     try
         {ok,Gossip}=gen_server:start_link({local,ba_gossip},ba_gossip,[],[]),
@@ -309,7 +309,7 @@ queued_promises_leave_before_an_orderly_stop_test() ->
         ?assertEqual(lists:sort(Topics),Sent)
     after
         process_flag(trap_exit,Trap),
-        unregister(ba_session_membership),unregister(ba_reception),[exit(P,kill) || P <- [Membership,Receptions]],
+        unregister(ba_session),unregister(ba_reception),[exit(P,kill) || P <- [Membership,Receptions]],
         case OldSeed of false -> os:unsetenv("BA_IDENTITY_SEED");_ -> os:putenv("BA_IDENTITY_SEED",OldSeed) end
     end.
 ba_session_gossip_cast(Pid,Message) -> gen_server:cast(Pid,Message).

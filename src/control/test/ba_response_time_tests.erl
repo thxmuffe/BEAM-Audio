@@ -109,7 +109,7 @@ unchanged_response_writes_no_new_record_test() ->
     Default=ba_response_time:default(),
     [begin
         S=#{state => authorized,id => <<"device">>,session => binary:copy(<<"A">>,32),held => Held,settings => #{}},
-        ?assertEqual({reply,ok,S},ba_session_membership:handle_call({response_time,#{<<"response_ms">> => Default}},undefined,S))
+        ?assertEqual({reply,ok,S},ba_session:handle_call({response_time,#{<<"response_ms">> => Default}},undefined,S))
     end || Held <- [[<<"owner">>],[]]].
 
 activity(Published,S) -> ba_response_time:handle_cast({activity,self(),[],[],false,Published},S).
@@ -122,8 +122,8 @@ expect_no_response() ->
     receive {'$gen_cast',{response_time,Request}} -> ?assertEqual(no_request,Request)
     after 0 -> ok end.
 with_membership(F) ->
-    true=register(ba_session_membership,self()),
-    try F() after unregister(ba_session_membership) end.
+    true=register(ba_session,self()),
+    try F() after unregister(ba_session) end.
 
 with_state(F) ->
     Table=ets:new(ba_response_time,[named_table]),

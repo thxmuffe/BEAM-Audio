@@ -32,13 +32,13 @@ reconcile(S) ->
     end,
     Requested=Gates#{microphone := maps:get(microphone,Gates) andalso ba_settings:get(mic_live,false) =:= true,
                      speaker := maps:get(speaker,Gates) andalso ba_settings:get(muted,false) =/= true},
-    OnAir=lists:member(<<"on_air">>,maps:get(privileges,ba_session_membership:status(),[])),
+    OnAir=lists:member(<<"on_air">>,maps:get(privileges,ba_session:status(),[])),
     Desired=Requested#{broadcast := maps:get(broadcast,Requested) andalso OnAir},
     Consent=case ba_settings:app(audio_suspended,false) of
         true -> maps:map(fun(_,_) -> false end,Desired);false -> Desired
     end,
     [ba_audio_capture:stop(K) || K <- [microphone,broadcast],not maps:get(K,Consent),maps:get(state,ba_audio_capture:status(K))=/=stopped],
-    case ba_session_membership:current() of
+    case ba_session:current() of
         {ok,#{policy := #{session := Session,peers := Peers},routes := _}} ->
             ok=ba_audio_sup:ensure_started(),
             Connected=S,

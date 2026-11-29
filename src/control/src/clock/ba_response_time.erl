@@ -57,7 +57,7 @@ view() ->
 playback_states() ->
     maps:map(fun(_,#{playing := Playing,failed := Failed}) -> #{playing => Playing,failed => Failed} end,
         maps:get(playback_states,snapshot(),#{})).
-set(Ms) -> ba_session_membership:set_response_time(Ms).
+set(Ms) -> ba_session_records:set_response_time(Ms).
 
 %% From membership: the setting changed.
 setting(Setting) -> cast({setting,Setting}).
@@ -73,7 +73,7 @@ init([]) ->
     ba_session_scope:new_table(?MODULE,[named_table,protected,{read_concurrency,true}]),
     {Pub,_}=ba_authentication:identity(),
     %% Membership starts first and may have published the setting already.
-    {Ms,Auto,Revision,Ready}=ba_session_membership:response_setting(),
+    {Ms,Auto,Revision,Ready}=ba_session_records:response_setting(),
     {ok,save(#{self => binary:encode_hex(Pub),offset_ms => Ms,automatic => Auto,revision => Revision,ready => Ready,
                observations => ba_observations:new(?AUTHORS),reports => 0,reported => undefined,requested => undefined,
                playback_states => #{},active => [],started => [],failed => false,receiver => undefined,
@@ -202,7 +202,7 @@ adjust(S) ->
             Ms=min(?MAX_MS,round(Mean*5/2000000)),
             case Ms=:=maps:get(offset_ms,S) orelse Ms=:=maps:get(requested,S) of
                 true -> S;
-                false -> ba_session_membership:adjust_response_time(Ms),S#{requested := Ms}
+                false -> ba_session_records:adjust_response_time(Ms),S#{requested := Ms}
             end;
         _ -> S
     end.

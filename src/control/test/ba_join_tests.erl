@@ -51,21 +51,21 @@ owner_name_in_connection() ->
 
 response_time_selection_survives_rejoin_and_ignores_adjustments_when_fixed() ->
     ok=ba_join:create(<<"Response time">>,[<<"ws://127.0.0.1:4000/reception">>],undefined),
-    {ok,Link}=ba_session_membership:invite(null),
+    {ok,Link}=ba_session:invite(null),
     try
-        ?assertMatch({150,true,_,true},ba_session_membership:response_setting()),
+        ?assertMatch({150,true,_,true},ba_session_records:response_setting()),
         ok=ba_response_time:set(250),
         ok=ba_response_time:set(2000),
-        ok=ba_session_membership:adjust_response_time(113),
-        ?assertMatch({2000,false,_,true},ba_session_membership:response_setting()),
+        ok=ba_session_records:adjust_response_time(113),
+        ?assertMatch({2000,false,_,true},ba_session_records:response_setting()),
         ok=ba_join:leave(),
         ok=ba_join:join(Link),
-        ?assertMatch({2000,false,_,true},ba_session_membership:response_setting()),
+        ?assertMatch({2000,false,_,true},ba_session_records:response_setting()),
         ?assertMatch(#{offset_ms := 2000,automatic := false},ba_response_time:view()),
         ok=ba_response_time:set(<<"automatic">>),
-        ?assertMatch({2000,true,_,true},ba_session_membership:response_setting()),
-        ok=ba_session_membership:adjust_response_time(113),
-        ?assertMatch({113,true,_,true},ba_session_membership:response_setting())
+        ?assertMatch({2000,true,_,true},ba_session_records:response_setting()),
+        ok=ba_session_records:adjust_response_time(113),
+        ?assertMatch({113,true,_,true},ba_session_records:response_setting())
     after
         ba_join:kick_everyone()
     end.
@@ -104,7 +104,7 @@ idle_and_lifecycle() ->
     ?assertEqual(<<"Living Room Jam">>, maps:get(name, Status)),
     ?assertEqual(authorized, maps:get(state, Status)),
     ?assertEqual({error, already_in_session}, ba_join:create(<<"Another">>,[URL],undefined)),
-    {ok, Link} = ba_session_membership:invite(null),
+    {ok, Link} = ba_session:invite(null),
     ?assert(is_binary(Link)),
     ?assertEqual(ok, ba_join:kick_everyone()),
     ?assertEqual(#{state => idle}, ba_join:status()).
@@ -127,27 +127,27 @@ bridge_json_protocol() ->
 
 kick_everyone_needs_its_own_privilege() ->
     ok=ba_join:create(<<"Kick everyone privilege">>,[<<"ws://127.0.0.1:4000/reception">>],undefined),
-    Self=maps:get(id,ba_join:status()),Kick=ba_session_privileges:wire(kick_everyone),
-    ok=ba_session_membership:take_privilege(Self,Kick),
+    Self=maps:get(id,ba_join:status()),Kick=ba_privileges:wire(kick_everyone),
+    ok=ba_privileges:take(Self,Kick),
     ?assertNot(lists:member(<<"kick_everyone">>,maps:get(privileges,ba_join:status()))),
     ?assertEqual({error,kick_everyone_privilege_required},ba_join:kick_everyone()),
     ?assertEqual(authorized,maps:get(state,ba_join:status())),
     %% A grant holder's own request needs nobody else's approval.
-    ok=ba_session_membership:request_privilege(Kick),
+    ok=ba_privileges:request(Kick),
     ok=ba_join:kick_everyone(),?assertEqual(#{state => idle},ba_join:status()).
 %% A kick asks the Device to leave (PLAN 4d); it is not a Ban, and the
 %% invitation link still admits it. The kicker stays in the Session.
 kick_is_not_ban() ->
     ok=ba_join:create(<<"Kick">>,[<<"ws://127.0.0.1:4000/reception">>],undefined),
     Peer=binary:copy(<<"7">>,64),
-    ok=ba_session_membership:grant_privilege(Peer,ba_session_privileges:wire(on_air)),
-    ok=ba_session_membership:revoke(Peer),
-    ?assertEqual({error,invalid_revocation},ba_session_membership:revoke(maps:get(id,ba_join:status()))),
+    ok=ba_privileges:give(Peer,ba_privileges:wire(on_air)),
+    ok=ba_session:revoke(Peer),
+    ?assertEqual({error,invalid_revocation},ba_session:revoke(maps:get(id,ba_join:status()))),
     ?assertEqual(authorized,maps:get(state,ba_join:status())),
     ok=ba_join:kick_everyone().
 leave_and_resume_owner() ->
     ok=ba_join:create(<<"Remember ownership">>,[<<"ws://127.0.0.1:4000/reception">>],undefined),
-    Before=ba_join:status(),{ok,Link}=ba_session_membership:invite(null),
+    Before=ba_join:status(),{ok,Link}=ba_session:invite(null),
     ok=ba_join:leave(),ok=ba_join:leave(),?assertEqual(#{state => idle},ba_join:status()),
     #{config := #{mode := join,invitation := Link}}=ba_device_store:load(session_connection,undefined),
     ok=ba_join:join(Link),After=ba_join:status(),

@@ -40,7 +40,7 @@ network_hints_preserve_clock_acquisition_and_live_media_test() ->
         Media=spawn(fun() -> receive stop -> ok end end),
         Membership=spawn(fun Loop() -> receive {'$gen_call',From,current} ->
             gen_server:reply(From,{ok,#{policy => #{peers => #{Peer => []}}}}),Loop() end end),
-        true=register(ba_session_membership,Membership),
+        true=register(ba_session,Membership),
         try
             lists:foreach(fun(State) ->
                 Clock=#{state => State,filter_ready => State=:=synchronized,filter_sample_count => 14,last_sync => 101,age_ns => 0},
@@ -59,7 +59,7 @@ network_hints_preserve_clock_acquisition_and_live_media_test() ->
                 ?assert(is_process_alive(Media)),no_attempt()
             end,[acquiring,synchronized])
         after
-            Media ! stop,exit(Membership,kill),unregister_if_present(ba_session_membership),
+            Media ! stop,exit(Membership,kill),unregister_if_present(ba_session),
             erase(test_clock),erase(test_resync)
         end
     end).

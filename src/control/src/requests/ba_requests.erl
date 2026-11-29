@@ -34,7 +34,7 @@ authorize(Op,Payload,Permissions,Age) ->
 %% rights and age checks as a request message, then its executor. Every
 %% Session member has the default rights.
 deliver(Author,Payload,Revision) ->
-    Rights=case ba_session_membership:current() of
+    Rights=case ba_session:current() of
         {ok,#{policy := #{defaults := Defaults}}} -> Defaults;
         _ -> []
     end,
@@ -47,7 +47,7 @@ deliver(Author,Payload,Revision) ->
 %% Every authorized Session request goes to the module that executes its kind.
 execute(Peer,#{<<"kind">> := Kind}=Payload,Context) -> (executor(Kind)):execute(Peer,Payload,Context).
 executor(Kind) when Kind=:= <<"playback_step">>;Kind=:= <<"playback_result">> -> ba_playback_control;
-executor(_) -> ba_session_membership.
+executor(_) -> ba_session.
 
 %% One-shot actions must be fresh: a delayed "next track" would surprise.
 max_age(<<"session.request">>,#{<<"kind">> := <<"playback_step">>}) -> 30000;

@@ -25,7 +25,7 @@ kick_everyone() -> gen_server:call(ba_session_scope:ref(?MODULE),kick_everyone,1
 ended(Membership) -> gen_server:cast(ba_session_scope:ref(?MODULE),{ended,Membership}).
 init([]) ->
     %% Load the record schema's atoms before binary_to_term(...,[safe]).
-    {module,ba_session_membership}=code:ensure_loaded(ba_session_membership),
+    {module,ba_session}=code:ensure_loaded(ba_session),
     Saved=ba_device_store:load(session_connection,undefined),
     self() ! cleanup,
     {ok,#{state => idle,remembered => Saved,connection_state => idle}}.
@@ -51,14 +51,14 @@ handle_call({start,Input},_,#{state := idle}=S) ->
     end;
 handle_call({start,_},_,S) -> {reply,{error,already_in_session},S};
 handle_call(kick_everyone,_,#{state := active}=S) ->
-    case ba_session_membership:kick_everyone() of
+    case ba_session:kick_everyone() of
         ok -> {reply,ok,ended_session(S)};
         Error -> {reply,Error,S}
     end;
 handle_call(leave,_,#{state := active}=S) ->
-    %% Privileges are kept in every case (ba_session_membership's saved policy);
+    %% Privileges are kept in every case (ba_session's saved policy);
     %% only a grant holder also keeps the intent to return on next start.
-    case lists:member(<<"grant">>,maps:get(privileges,ba_session_membership:status(),[])) of
+    case lists:member(<<"grant">>,maps:get(privileges,ba_session:status(),[])) of
         true -> {reply,ok,stop(S)};
         false -> {reply,ok,forget(stop(S))}
     end;
@@ -131,7 +131,7 @@ activate(Config,S) ->
     ba_session_scope:unset_env(session_membership),
     case Result of
         {ok,Pid} -> {ok,S#{state := active,pid => Pid,monitor => monitor(process,Pid),
-            membership => ba_session_scope:whereis(ba_session_membership),connection_state := rejoining}};
+            membership => ba_session_scope:whereis(ba_session),connection_state := rejoining}};
         {error,_} -> ba_reception:reset(),
             {{error,session_start_failed},S#{connection_state := failed}}
     end.
@@ -141,7 +141,7 @@ forget(S) -> ok=ba_device_store:save(session_connection,undefined),
 %% link and that Session's saved privilege policy (Leave keeps the policy so a
 %% Device can return). The invitation link still admits the Device again.
 ended_session(S) ->
-    Session=try maps:get(session,ba_session_membership:status(),undefined) catch _:_ -> undefined end,
+    Session=try maps:get(session,ba_session:status(),undefined) catch _:_ -> undefined end,
     Next=forget(stop(S)),
     case is_binary(Session) of true -> ok=ba_device_store:forget_session(Session);false -> ok end,
     Next.
@@ -180,14 +180,14 @@ owner_id(_) -> <<>>.
 holds_grant(#{session := Session}=Saved) ->
     {Public,_}=ba_authentication:identity(),Id=binary:encode_hex(Public),
     try maps:get(Session,ba_device_store:load(saved_sessions,#{})) of
-        #{held := Held} -> ba_session_privileges:has(grant,Held);
+        #{held := Held} -> ba_privileges:has(grant,Held);
         _ -> Id=:=owner_id(Saved)
     catch _:_ -> false end;
 holds_grant(_) -> false.
 owner_fallback(<<>>) -> <<"the hosting Device">>;
 owner_fallback(Id) -> <<"Device ",(binary:part(Id,0,min(12,byte_size(Id))))/binary>>.
 membership_status() ->
-    try ba_session_membership:status() catch exit:_ -> #{state => ending} end.
+    try ba_session:status() catch exit:_ -> #{state => ending} end.
 valid(#{mode := create,name := Name,receptions := Receptions}) ->
     try true = is_binary(Name) andalso byte_size(Name)>0 andalso byte_size(Name)=<128,
         true = is_list(unicode:characters_to_list(Name)),ok = ba_invitation:urls(Receptions),true

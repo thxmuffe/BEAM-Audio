@@ -2,7 +2,7 @@
 -module(ba_device_permission).
 -export([allowed/1,enter/1,valid/2,revoke/2]).
 allowed(broadcast) ->
-    try ba_join:broadcast() andalso lists:member(<<"on_air">>,maps:get(privileges,ba_session_membership:status(),[]))
+    try ba_join:broadcast() andalso lists:member(<<"on_air">>,maps:get(privileges,ba_session:status(),[]))
     catch exit:_ -> false end;
 allowed(playback) -> ba_device_config:allowed(speaker);
 allowed(record) -> ba_device_config:allowed(microphone);

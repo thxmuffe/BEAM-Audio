@@ -34,7 +34,7 @@ start_link() -> gen_server:start_link(ba_session_scope:registration(?MODULE),?MO
 %% the Reception and membership views, in its own time.
 view() -> gen_server:call(ba_session_scope:ref(?MODULE),snapshot).
 snapshot() ->
-    (view())#{reception => ba_reception:status(),membership => ba_session_membership:status()}.
+    (view())#{reception => ba_reception:status(),membership => ba_session:status()}.
 exclude(Peer) -> gen_server:call(ba_session_scope:ref(?MODULE),{exclude,Peer}).
 connect(Peer) -> gen_server:call(ba_session_scope:ref(?MODULE),{connect,Peer}).
 read_capabilities(Peer) -> gen_server:call(ba_session_scope:ref(?MODULE),{read_capabilities,Peer},7000).
@@ -53,7 +53,7 @@ init([]) ->
     None = binary:copy(<<"0">>,32),
     Empty = #{session => None,authority => Id,revision => 1,invitation => Invitation,
               join => ba_authentication:join(None,Id,Key),members => #{},defaults => [],removed => []},
-    View = case ba_session_membership:current() of
+    View = case ba_session:current() of
         {ok,V} -> V;
         _ -> #{policy => Empty,routes => #{},until => now_ms()}
     end,
@@ -256,7 +256,7 @@ event(Peer,authorized,S) ->
     Context=ba_session_control_protocol:context(Peer,now_ms(),maps:get(protocol,S)),
     critical_audio_notify({audio_link_up,Context}),
     Revision = ba_session_control_protocol:peer_revision(Peer,maps:get(protocol,S)),
-    gen_server:cast(ba_session_scope:ref(ba_session_membership),{encountered,Peer,Revision}),S.
+    gen_server:cast(ba_session_scope:ref(ba_session),{encountered,Peer,Revision}),S.
 
 reply(Peer,Result,#{callers := Callers} = S) ->
     case maps:take(Peer,Callers) of

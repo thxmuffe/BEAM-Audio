@@ -155,8 +155,8 @@ init([]) ->
     %% this Device's own records are back before the Session start returns.
     %% Promises membership made while gossip was not running yet are made
     %% again on gossip_started.
-    gen_server:cast(ba_session_scope:ref(ba_session_membership),gossip_started),
-    case ba_session_membership:current() of
+    gen_server:cast(ba_session_scope:ref(ba_session),gossip_started),
+    case ba_session:current() of
         {ok,View} -> {noreply,Ready}=handle_cast({view,View},S),{ok,Ready};
         _ -> {ok,S}
     end.
@@ -261,7 +261,7 @@ received(Peer,Payload,S0) ->
 encountered(Peer,#{heard := Heard}=S) ->
     case maps:is_key(Peer,Heard) of
         true -> S;
-        false -> gen_server:cast(ba_session_scope:ref(ba_session_membership),{encountered,Peer,0}),S#{heard := Heard#{Peer => true}}
+        false -> gen_server:cast(ba_session_scope:ref(ba_session),{encountered,Peer,0}),S#{heard := Heard#{Peer => true}}
     end.
 rejected(S) -> S#{rejected := maps:get(rejected,S)+1}.
 
@@ -400,7 +400,7 @@ restore(#{id := Id,context := #{session := Session}=C}=S) ->
             _ -> Acc
         end
     end,S,Saved),
-    [gen_server:cast(ba_session_scope:ref(ba_session_membership),gossip_changed) || map_size(Saved)>0],
+    [gen_server:cast(ba_session_scope:ref(ba_session),gossip_changed) || map_size(Saved)>0],
     Restored.
 
 %% ---- Store -----------------------------------------------------------------------
@@ -528,7 +528,7 @@ deliver(#{topic := <<"levels_interest">>}) -> ba_audio_observer:levels_interest(
 deliver(#{author := A,topic := <<"response">>,value := V,revision := R}) ->
     ba_response_time:reported(A,V#{<<"revision">> => R});
 deliver(#{topic := T}) when T=:= <<"privileges">>;T=:= <<"session_name">>;T=:= <<"response_setting">> ->
-    gen_server:cast(ba_session_scope:ref(ba_session_membership),gossip_changed);
+    gen_server:cast(ba_session_scope:ref(ba_session),gossip_changed);
 deliver(#{author := A,topic := <<"board:",Id/binary>>,value := #{<<"entry">> := Entry}}) ->
     membership(A,#{<<"kind">> => <<"board">>,<<"entries">> => #{Id => Entry}});
 deliver(#{author := A,topic := <<"chat:",Id/binary>>,value := #{<<"text">> := Text},revision := R}) ->
@@ -581,8 +581,8 @@ levels(#{<<"levels">> := Levels,<<"sampled_at_ms">> := Time}=V)
         true=is_number(Rms) andalso Rms>= -96 andalso Rms=<Peak,
         true=is_integer(Age) andalso Age>=0 andalso Age=<1000
     end,Levels),ok.
-membership(Author,Payload) -> gen_server:cast(ba_session_scope:ref(ba_session_membership),{session_request,Author,Payload}).
-privileges(#{<<"held">> := Held}=V) when map_size(V)=:=1 -> true=ba_session_privileges:valid(Held),ok.
+membership(Author,Payload) -> gen_server:cast(ba_session_scope:ref(ba_session),{session_request,Author,Payload}).
+privileges(#{<<"held">> := Held}=V) when map_size(V)=:=1 -> true=ba_privileges:valid(Held),ok.
 session_name(#{<<"name">> := Name}=V) when map_size(V)=:=1,is_binary(Name),byte_size(Name)>0,byte_size(Name)=<128 ->
     true=is_list(unicode:characters_to_list(Name)),ok.
 response_setting(#{<<"response_ms">> := Ms,<<"automatic">> := Auto}=V) when map_size(V)=:=2,is_boolean(Auto) ->
