@@ -37,7 +37,7 @@ class RunnerTests(unittest.TestCase):
         for p in runner.files(runner.CORE/'tests'):
             if p.name.endswith(('-smoke.py', '-e2e.py', '.escript')) or p.name in {'smoke.py', 'naming-check.py'}:
                 self.assertIn(str(p.resolve()), paths, str(p))
-        self.assertTrue(any('DeviceWeb/rebar.config' in t.name for t in tests))
+        self.assertTrue(any('bridge/web/rebar.config' in t.name for t in tests))
         self.assertTrue(any('OpenSoundKit/Package.swift' in t.name for t in tests))
         self.assertFalse(any('/.claude/' in t.name for t in tests), 'agent worktree copies are not tests')
 
