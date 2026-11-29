@@ -47,10 +47,11 @@ python3 scripts/place-elixir-runtime.py
 For the shared test runner, check out `OpenSound/` next to `BEAM-Audio/` and
 install Node.js 22 or newer for the web tests. For the browser test, set
 `BA_TEST_CHROME` to the full path to a Chromium or Chrome executable.
-From `BEAM-Audio/`, fetch Reception's Mix dependencies before the first run:
+From `BEAM-Audio/`, prepare Reception before the first run. The Session smoke
+tests start the `dev` build on loopback; ExUnit uses the `test` profile.
 
 ```sh
-(cd services/reception && MIX_ENV=test mix deps.get)
+(cd services/reception && mix deps.get && MIX_ENV=dev mix compile)
 bash ../OpenSound/scripts/test-all.sh --list
 bash ../OpenSound/scripts/test-all.sh
 ```
