@@ -41,7 +41,7 @@ engine_endpoint_roundtrip_test() ->
         <<"public">> => binary:copy(<<"F">>,64),<<"ice">> => <<"a=ice-ufrag:abcd\r\na=ice-pwd:0123456789abcdefghijkl\r\na=candidate:1 1 UDP 2122317823 192.168.1.5 40000 typ host\r\n">>},
     {ok,Packet,_}=p(audio_message,[B,Id,P,5,SA]),
     ?assertMatch({ok,[],[{audio,Id,P,#{peer := A}}],_},p(receive_packet,[A,Packet,6,SB])),
-    [?assertException(error,_,ba_audio_stream_protocol:validate(P#{<<"ice">> := Bad}))
+    [?assertException(error,_,ba_stream_format:validate(P#{<<"ice">> := Bad}))
         || Bad <- [null,<<>>,<<"a=candidate:only">>,binary:copy(<<"a=ice-ufrag:x a=ice-pwd:y ">>,200)]].
 
 playback_request_is_addressed_authorized_and_single_delivery_test() ->
@@ -392,12 +392,12 @@ session_requests_are_signed_requests_test() ->
     {ok,Packet,_} = p(session_message,[B,Id,End,5,SA]),
     {ok,[],[{session,Id,End,#{peer := A}}],Done} = p(receive_packet,[A,Packet,6,SB]),
     ?assertMatch({error,_,Done},p(receive_packet,[A,Packet,7,Done])),
-    Give = #{<<"kind">> => <<"privilege">>,<<"privilege">> => <<"stream_publish">>,<<"held">> => true},
+    Give = #{<<"kind">> => <<"privilege">>,<<"privilege">> => <<"on_air">>,<<"held">> => true},
     {ok,GivePacket,_} = p(session_message,[B,id(10),Give,8,SA]),
     ?assertMatch({ok,[],[{session,_,Give,_}],_},p(receive_packet,[A,GivePacket,9,SB])),
     [?assertMatch({error,_,_},p(session_message,[B,id(11),Bad,8,SA])) || Bad <-
         [Give#{<<"privilege">> := <<"root">>},maps:remove(<<"held">>,Give),Give#{<<"held">> := 1},
-         #{<<"kind">> => <<"privilege_release">>,<<"privilege">> => <<"stream_publish">>},
+         #{<<"kind">> => <<"privilege_release">>,<<"privilege">> => <<"on_air">>},
          #{<<"kind">> => <<"board">>,<<"entries">> => maps:from_list([{id(N),<<"x">>} || N <- lists:seq(1,7)])},
          #{<<"kind">> => <<"note">>,<<"id">> => <<"x">>,<<"packet">> => <<"x">>},
          #{<<"kind">> => <<"rename_request">>,<<"name">> => <<>>},

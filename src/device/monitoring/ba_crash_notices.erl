@@ -4,7 +4,7 @@
 %% authorization_expired, engine_setup_timeout...) does so by design and is a
 %% debug entry, shown only when chat shows debug messages. Logger calls
 %% log/2 on the reporting process: never wait for chat, a peer, or a timeout here.
--module(ba_session_log_h).
+-module(ba_crash_notices).
 -behaviour(logger_handler).
 -export([log/2]).
 

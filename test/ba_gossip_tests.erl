@@ -269,7 +269,7 @@ requests_from_before_this_runtime_are_not_executed_again_test() ->
         Test=self(),
         Membership=spawn(fun Loop() -> receive
             {'$gen_call',From,current} ->
-                gen_server:reply(From,{ok,#{policy => #{members => #{Other => [end_session]},defaults => []}}}),Loop();
+                gen_server:reply(From,{ok,#{policy => #{members => #{Other => []},defaults => []}}}),Loop();
             {'$gen_cast',{session_request,Peer,Payload}} -> Test ! {executed,Peer,Payload},Loop()
         end end),
         true=register(ba_session,Membership),

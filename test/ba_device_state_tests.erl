@@ -1,11 +1,11 @@
--module(ba_app_session_tests).
+-module(ba_device_state_tests).
 -include_lib("eunit/include/eunit.hrl").
 contract_is_scoped_to_receiver_and_source_test() ->
-    Id=ba_app_session:contract(<<"session">>,<<"publisher">>,#{receiver => <<"one">>,source => <<"mic">>}),
+    Id=ba_device_state:contract(<<"session">>,<<"publisher">>,#{receiver => <<"one">>,source => <<"mic">>}),
     ?assert(ba_hex:valid(Id,32)),
-    ?assertEqual(Id,ba_app_session:contract(<<"session">>,<<"publisher">>,#{receiver => <<"one">>,source => <<"mic">>})),
-    ?assertNotEqual(Id,ba_app_session:contract(<<"session">>,<<"publisher">>,#{receiver => <<"two">>,source => <<"mic">>})),
-    ?assertNotEqual(Id,ba_app_session:contract(<<"session">>,<<"publisher">>,#{receiver => <<"one">>,source => <<"output">>})).
+    ?assertEqual(Id,ba_device_state:contract(<<"session">>,<<"publisher">>,#{receiver => <<"one">>,source => <<"mic">>})),
+    ?assertNotEqual(Id,ba_device_state:contract(<<"session">>,<<"publisher">>,#{receiver => <<"two">>,source => <<"mic">>})),
+    ?assertNotEqual(Id,ba_device_state:contract(<<"session">>,<<"publisher">>,#{receiver => <<"one">>,source => <<"output">>})).
 capability_reports_real_work_instead_of_permission_alone_test() ->
     Old=[{K,application:get_env(ba_core,K)} || K <- [audio_automation]],
     try
@@ -23,9 +23,9 @@ capability_reports_real_work_instead_of_permission_alone_test() ->
 exclusions_are_memory_only_test() ->
     ets:new(ba_session_state,[named_table,public]),
     try
-        Id=binary:copy(<<"A">>,64),?assertNot(ba_app_session:excluded(Id)),
-        ok=ba_device_store:save(session_exclusions,[Id]),?assert(ba_app_session:excluded(Id)),
-        ets:delete(ba_session_state),?assertNot(ba_app_session:excluded(Id))
+        Id=binary:copy(<<"A">>,64),?assertNot(ba_device_state:excluded(Id)),
+        ok=ba_device_store:save(session_exclusions,[Id]),?assert(ba_device_state:excluded(Id)),
+        ets:delete(ba_session_state),?assertNot(ba_device_state:excluded(Id))
     after
         case ets:whereis(ba_session_state) of undefined -> ok;_ -> ets:delete(ba_session_state) end
     end.
@@ -40,16 +40,15 @@ apple_configuration_preserves_session_memory(PlatformName) ->
     Dir=filename:join("/tmp","ba-apple-memory-"++integer_to_list(erlang:unique_integer([positive]))),
     ok=file:make_dir(Dir),
     try
-        [ok=file:write_file(filename:join(Dir,F),<<"saved session policy">>) || F <- ["saved_sessions.term","contacts.term","identity.term","session_connection.term"]],
+        [ok=file:write_file(filename:join(Dir,F),<<"saved session policy">>) || F <- ["held_privileges.term","identity.term","session_connection.term"]],
         os:putenv("BA_PLATFORM",PlatformName),os:putenv("BA_STATE_DIR",Dir),
-        ok=ba_app_session:configure(),
+        ok=ba_device_state:configure(),
         ?assertEqual({ok,[broadcast,microphone]},
                      application:get_env(ba_core,audio_capture_sources)),
         ?assertEqual({ok,true},application:get_env(ba_core,audio_automation)),
         ?assertEqual({ok,true},application:get_env(ba_core,restore_session_on_start)),
         ?assert(filelib:is_file(filename:join(Dir,"session_connection.term"))),
-        ?assertEqual({ok,<<"saved session policy">>},file:read_file(filename:join(Dir,"saved_sessions.term"))),
-        ?assert(filelib:is_file(filename:join(Dir,"contacts.term"))),
+        ?assertEqual({ok,<<"saved session policy">>},file:read_file(filename:join(Dir,"held_privileges.term"))),
         ?assert(filelib:is_file(filename:join(Dir,"identity.term")))
     after
         restore(Old),
@@ -62,13 +61,13 @@ unavailable_capabilities_from_capture_sources_test() ->
     Old=application:get_env(ba_core,audio_capture_sources),
     try
         application:set_env(ba_core,audio_capture_sources,[broadcast,microphone]),
-        ?assertEqual(#{},ba_app_session:unavailable_capabilities()),
+        ?assertEqual(#{},ba_device_state:unavailable_capabilities()),
         application:set_env(ba_core,audio_capture_sources,[microphone]),
         %% Without system audio there is nothing to control playback of either.
-        ?assertEqual([<<"broadcast">>,<<"playback_control">>],lists:sort(maps:keys(ba_app_session:unavailable_capabilities()))),
+        ?assertEqual([<<"broadcast">>,<<"playback_control">>],lists:sort(maps:keys(ba_device_state:unavailable_capabilities()))),
         %% A platform without an engine shell sends nothing.
         application:unset_env(ba_core,audio_capture_sources),
-        ?assertEqual([<<"broadcast">>,<<"microphone">>,<<"playback_control">>],lists:sort(maps:keys(ba_app_session:unavailable_capabilities())))
+        ?assertEqual([<<"broadcast">>,<<"microphone">>,<<"playback_control">>],lists:sort(maps:keys(ba_device_state:unavailable_capabilities())))
     after case Old of undefined -> application:unset_env(ba_core,audio_capture_sources);{ok,V} -> application:set_env(ba_core,audio_capture_sources,V) end end.
 
 %% Windows sends system audio (process loopback) and its microphone, like the Apple apps.
@@ -76,7 +75,7 @@ windows_configuration_enables_native_capture_test() ->
     Keys=[audio_automation,audio_capture_sources],
     Old=[{K,application:get_env(ba_core,K)} || K <- Keys],
     try
-        ok=ba_app_session:configure(#{platform => windows}),
+        ok=ba_device_state:configure(#{platform => windows}),
         ?assertEqual({ok,[broadcast,microphone]},application:get_env(ba_core,audio_capture_sources)),
         ?assertEqual({ok,true},application:get_env(ba_core,audio_automation))
     after restore(Old)

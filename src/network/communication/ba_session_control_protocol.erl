@@ -52,8 +52,7 @@ set_policy(#{session := Session,authority := Authority,revision := Revision,
     S#{policy => Policy}.
 rights(Rights) ->
     true = is_list(Rights) andalso length(Rights) =< 10 andalso lists:usort(Rights) =:= Rights,
-    true = lists:all(fun(P) -> lists:member(P,[capabilities_read,stream_read,stream_subscribe,
-        owner,stream_publish,end_session]) end,Rights).
+    true = lists:all(fun(P) -> lists:member(P,[capabilities_read,stream_read,stream_subscribe]) end,Rights).
 held(Peer,S) -> #{members := Members,defaults := Defaults} = maps:get(policy,S),maps:get(Peer,Members,Defaults).
 %% The rights-statement revision the peer last sent, so the newer side can share.
 peer_revision(Peer,S) -> maps:get(revision,maps:get(Peer,maps:get(links,S),#{}),0).
@@ -192,7 +191,7 @@ context(Peer,Now,S) ->
 
 audio_message(Peer,Id,Payload,Now,S) ->
     attempt(fun() ->
-        true = ba_hex:valid(Id,32),ok = ba_audio_stream_protocol:validate(Payload),
+        true = ba_hex:valid(Id,32),ok = ba_stream_format:validate(Payload),
         sendable(Peer,Now,S),
         {Packet,Next} = outgoing(Peer,<<"stream.message">>,Id,Payload,Now,S),
         {ok,Packet,Next}
@@ -372,7 +371,7 @@ payload(<<"inspect.read">>,P) -> ba_inspection:validate_request(P);
 payload(<<"inspect.reply">>,P) -> ba_inspection:validate_reply(P);
 payload(<<"inspect.error">>,P) ->
     ba_json:exact(P,[<<"reason">>]),true=ba_inspection:error(maps:get(<<"reason">>,P));
-payload(<<"stream.message">>,P) -> ba_audio_stream_protocol:validate(P);
+payload(<<"stream.message">>,P) -> ba_stream_format:validate(P);
 payload(_,_) -> throw(forbidden_operation).
 
 capability_payload(P) ->

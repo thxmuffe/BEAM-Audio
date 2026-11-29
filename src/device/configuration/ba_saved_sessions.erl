@@ -1,7 +1,7 @@
 %% Device-local memory of Sessions. Individual Devices are not kept as a list:
 %% this Device remembers Sessions (and their invitation links), and only the
 %% last name seen for each Device so its rows stay readable while it is away.
--module(ba_contacts).
+-module(ba_saved_sessions).
 -behaviour(gen_server).
 -export([start_link/0,list/0,observe/3,observe_name/2]).
 %% Sessions memory: every Session this Device has known, by Session id, with its
@@ -20,37 +20,25 @@ rename_session(Session,Name) -> gen_server:call(?MODULE,{rename_session,Session,
 forget_session(Session) -> gen_server:call(?MODULE,{forget_session,Session}).
 %% Keep only the ID of a forgotten Session, so background observations and
 %% saved return records cannot recreate it. An explicit link remembers it again.
-forgotten(Session) -> forgotten(Session,ba_settings:get(contacts,#{})).
+forgotten(Session) -> forgotten(Session,ba_settings:get(saved_sessions,#{})).
 forgotten(Session,S) -> maps:is_key(Session,maps:get(forgotten_sessions,S,#{})).
 init([]) ->
-    S=prune(migrate(ba_settings:get(contacts,#{}))),
-    ok=ba_settings:put(contacts,S),{ok,S}.
-%% Earlier versions kept saved Devices and groups (once also each Session as a
-%% group named after it). Session groups become Session entries and saved
-%% Device names become the name cache; the lists themselves are dropped.
-migrate(S0) ->
-    Groups=maps:get(groups,S0,#{}),Links=maps:get(session_groups,S0,#{}),
-    Sessions=maps:fold(fun(Session,Group,Acc) ->
-        case maps:is_key(Session,Acc) of
-            true -> Acc;
-            false -> Acc#{Session => #{name => Group,link => null,devices => maps:from_keys(maps:get(Group,Groups,[]),member)}}
-        end end,maps:get(sessions,S0,#{}),Links),
-    Names=maps:merge(maps:get(contacts,S0,#{}),maps:get(names,S0,#{})),
-    (maps:without([contacts,groups,session_groups,auto_names],S0))#{sessions => Sessions,names => Names}.
+    S=prune(maps:merge(#{sessions => #{},names => #{}},ba_settings:get(saved_sessions,#{}))),
+    ok=ba_settings:put(saved_sessions,S),{ok,S}.
 handle_call(list,_,S) -> {reply,maps:with([sessions,names],S),S};
 handle_call({forget_session,Session},_,S) ->
     Sessions=maps:get(sessions,S,#{}),
     case maps:is_key(Session,Sessions) of
         true -> Forgotten=maps:get(forgotten_sessions,S,#{}),
             Next=prune(S#{sessions := maps:remove(Session,Sessions),forgotten_sessions => Forgotten#{Session => true}}),
-            ok=ba_settings:put(contacts,Next),{reply,ok,Next};
+            ok=ba_settings:put(saved_sessions,Next),{reply,ok,Next};
         false -> {reply,{error,unknown_session},S}
     end;
 handle_call({rename_session,Session,Name},_,S) ->
     Sessions=maps:get(sessions,S,#{}),
     case maps:find(Session,Sessions) of
         {ok,E} -> case label(Name) of
-            true -> Next=S#{sessions := Sessions#{Session => E#{name := Name}}},ok=ba_settings:put(contacts,Next),{reply,ok,Next};
+            true -> Next=S#{sessions := Sessions#{Session => E#{name := Name}}},ok=ba_settings:put(saved_sessions,Next),{reply,ok,Next};
             false -> {reply,{error,invalid_session_name},S}
         end;
         error -> {reply,{error,unknown_session},S}
@@ -89,7 +77,7 @@ handle_cast({observe_name,Id,Name},S) ->
     end;
 handle_cast(_,S) -> {noreply,S}.
 persist(S,S) -> {noreply,S};
-persist(Next,_) -> ok=ba_settings:put(contacts,Next),{noreply,Next}.
+persist(Next,_) -> ok=ba_settings:put(saved_sessions,Next),{noreply,Next}.
 %% Devices are added, never removed; one seen again as a member is a member again.
 seen(Session,Name,Ids,S) ->
     Sessions=maps:get(sessions,S,#{}),

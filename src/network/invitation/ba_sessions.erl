@@ -154,7 +154,7 @@ dispatch(#{<<"method">> := <<"join_session">>,<<"invitation">> := Link}=Command)
     {_,I}=ba_invitation:parse_invitation(Link),
     case ba_join:status() of
         #{session := Session} when Session=:=map_get(<<"session">>,I) ->
-            ba_contacts:link(Link),ba_device_api:request(#{<<"method">> => <<"snapshot">>});
+            ba_saved_sessions:link(Link),ba_device_api:request(#{<<"method">> => <<"snapshot">>});
         _ -> ba_device_api:request(maps:remove(<<"session">>,Command))
     end;
 dispatch(Command) -> ba_device_api:request(maps:remove(<<"session">>,Command)).

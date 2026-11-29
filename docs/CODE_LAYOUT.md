@@ -62,7 +62,7 @@ Windows).
 | ba_settings | ba_settings | settings.config, launch configuration |
 | ba_device_store | ba_device_store | small checkpoints |
 | ba_device_config | ba_device_config | how this Device answers: consent and request policies (Always, Ask, No), pending approvals, undo/redo, presets |
-| ba_contacts | ba_saved_sessions | remembered Sessions, links and last-seen names |
+| ba_saved_sessions | ba_saved_sessions | remembered Sessions, links and last-seen names |
 
 ### `device/`: this Device's own resources
 | Today | Becomes | Responsibility |
@@ -70,7 +70,7 @@ Windows).
 | ba_device_permission | ba_device_permission | execution checks for local uses |
 | ba_device_label | ba_device_label | display name and OS metadata |
 | ba_device_handler, ba_device_sup, ba_device_worker_sup | same | capabilities and the audio Worker |
-| ba_app_session | ba_device_state | consent, capabilities, exclusions, the UI snapshot |
+| ba_device_state | ba_device_state | consent, capabilities, exclusions, the UI snapshot |
 | ba_playback_control | ba_playback_control | Music control on this Device |
 
 ### `device/requests/`: how every request is handled
@@ -144,11 +144,11 @@ deployed.
 |---|---|---|
 | ba_audio_sup | ba_audio_sup | supervisor for engine, sources and media |
 | ba_audio_receiver | ba_audio_receiver | subscriptions and publications |
-| ba_engine_media_session | ba_media_session | key exchange and ICE for one stream |
+| ba_media_session | ba_media_session | key exchange and ICE for one stream |
 | ba_subscription | ba_subscription | saved subscriptions |
 | ba_audio, ba_audio_source, ba_audio_capture | same | local publications and ON AIR capture |
-| ba_device_audio | ba_audio_worker | the Device's audio Worker |
-| ba_audio_stream_protocol | ba_stream_format | offers, descriptors (FLAC over SRTP) |
+| ba_audio_worker | ba_audio_worker | the Device's audio Worker |
+| ba_stream_format | ba_stream_format | offers, descriptors (FLAC over SRTP) |
 
 ### `audio/engine/`: the Erlang owner of the native engine
 | Today | Becomes | Responsibility |
@@ -160,11 +160,11 @@ deployed.
 ### `device/monitoring/` (every Device can monitor)
 | Today | Becomes | Responsibility |
 |---|---|---|
-| ba_session_monitor | ba_monitor | Session observation for monitor and Inspectors |
+| ba_monitor | ba_monitor | Session observation for monitor and Inspectors |
 | ba_audio_diagnostics, ba_audio_observer | same | audio projections, levels |
 | ba_inspection | ba_inspection | capability and log reads |
 | ba_diagnostics | ba_diagnostics | failure counters |
-| ba_session_log_h | ba_crash_notices | crashes to chat |
+| ba_crash_notices | ba_crash_notices | crashes to chat |
 
 ### `src/cli/`
 The command-line Device: its launcher (`beam-audio`, `build.sh`) and its
@@ -179,7 +179,7 @@ session and the broadcast extension, WASAPI).
 
 ## Leftovers removed in the steps
 
-- `ba_contacts:migrate/1` (saved Devices and groups from earlier versions).
+- `ba_saved_sessions:migrate/1` (saved Devices and groups from earlier versions).
 - `ba_device_store`'s handling of older Session records and the migration
   clean start.
 - Old wire spellings of privileges: `owner` → `grant`, `stream_publish` →
@@ -229,7 +229,13 @@ session and the broadcast extension, WASAPI).
    whose logic is split into `ba_privileges` (privileges and the board) and
    `ba_session_records` (name, Response time): one owner of the state, no
    cross-process calls.
-7. Device: ba_device_state, ba_saved_sessions, removal of migrations.
-8. Audio streams and monitoring renames.
-9. Wire spellings and settings keys.
+7. **Done 2026-11-29.** `ba_app_session` → `ba_device_state`, `ba_contacts` →
+   `ba_saved_sessions` (settings key `saved_sessions`; the per-Session store
+   record is `held_privileges`); migrations removed: the settings import from
+   old binary files, `migrate/1`, store version 1 (anything not current is
+   dropped).
+8. **Done 2026-11-29.** `ba_media_session`, `ba_audio_worker`,
+   `ba_stream_format`, `ba_monitor`, `ba_crash_notices`.
+9. **Done 2026-11-29.** Privileges travel by name (`grant`, `on_air`,
+   `kick_everyone`); the policy key is `rights_requests`.
 10. Docs: ARCHITECTURE, NAMING and TERMINOLOGY; removal of outdated documents.

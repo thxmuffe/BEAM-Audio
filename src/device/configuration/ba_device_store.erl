@@ -17,27 +17,21 @@ load_file(Name,Default) ->
             case file:read_file(Path) of
                 {error, enoent} -> Default;
                 {ok, Bytes} ->
+                    %% Only the current format is read; anything else is
+                    %% dropped and the record starts empty.
                     case decode(Name, Bytes) of
-                        stale -> Default;
                         #{version := 2, data := Data} -> Data;
-                        %% User-requested clean start for the Session migration.
-                        %% Device identity is held separately in secure storage.
-                        #{version := 1} -> Default;
-                        _ -> error({unsupported_device_state,Name})
+                        _ -> Default
                     end;
                 {error, Reason} -> error({device_state_read_failed, Name, Reason})
             end
     end.
-%% A saved Session record from an older build may name things this build no
-%% longer has (e.g. `recover_authority`, or the signed policy statement removed
-%% by PLAN 4d), which [safe] refuses. Old records are intentionally dropped, so
-%% it starts empty instead of stopping the whole runtime: a Device that saved
-%% privileges that way rejoins without them (a creator holds all again). Other
-%% records still fail loudly.
+%% A record naming atoms this build does not have ([safe] refuses it) is from
+%% another format: dropped.
 decode(Name, Bytes) ->
     try binary_to_term(Bytes, [safe])
-    catch error:badarg when Name =:= session_connection; Name =:= saved_sessions ->
-        logger:warning("Ignoring an unreadable or outdated saved Session record (~ts).",[Name]),
+    catch error:badarg ->
+        logger:warning("Ignoring an unreadable saved record (~ts).",[Name]),
         stale
     end.
 
@@ -66,9 +60,9 @@ save_file(Name,Data) ->
 %% Called by the Session owner after stopping its workers, or for a closed
 %% scope. Forget discards both the return link and the accepted privilege policy.
 forget_session(Session) ->
-    Saved=load(saved_sessions,#{}),
+    Saved=load(held_privileges,#{}),
     case maps:is_key(Session,Saved) of
-        true -> ok=save(saved_sessions,maps:remove(Session,Saved));
+        true -> ok=save(held_privileges,maps:remove(Session,Saved));
         false -> ok
     end,
     %% This Device's own records for it (ba_gossip) go too.

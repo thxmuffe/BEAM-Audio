@@ -1,4 +1,4 @@
--module(ba_contacts_tests).
+-module(ba_saved_sessions_tests).
 -include_lib("eunit/include/eunit.hrl").
 
 contacts_test_() ->
@@ -9,7 +9,7 @@ contacts_test_() ->
          Dir=filename:join("/tmp","ba_ephemeral_unit_"++integer_to_list(erlang:unique_integer([positive]))),
          os:putenv("BA_STATE_DIR",Dir),
          os:putenv("BA_IDENTITY_SEED","0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"),
-         {ok,Pid}=ba_contacts:start_link(),unlink(Pid),
+         {ok,Pid}=ba_saved_sessions:start_link(),unlink(Pid),
          {Pid,Saved,Dir}
      end,
      fun({Pid,Saved,Dir}) ->
@@ -21,20 +21,20 @@ contacts_test_() ->
       fun names_follow_remembered_sessions/0]}.
 
 starts_empty() ->
-    ?assertEqual(#{names => #{}, sessions => #{}}, ba_contacts:list()).
+    ?assertEqual(#{names => #{}, sessions => #{}}, ba_saved_sessions:list()).
 
 %% Each Session seen is its own entry: its first name is kept, Devices are only
 %% added. A Device's last seen name is kept while a remembered Session lists it.
 names_follow_remembered_sessions() ->
     A=binary:copy(<<"A">>,64),B=binary:copy(<<"B">>,64),Session=binary:copy(<<"1">>,32),
-    ba_contacts:observe(Session,<<"10SWARNING">>,[A,A,B]),
-    ba_contacts:observe_name(A,<<"MacBook Air | AABBCCDD">>),
-    ba_contacts:observe(Session,<<"Renamed gathering">>,[A,B]),
-    ba_contacts:observe_name(A,<<"MacBook Air | NEW00001">>),
-    ba_contacts:observe_name(<<"short">>,<<"Invalid">>),
-    #{names := Names,sessions := Sessions}=ba_contacts:list(),
+    ba_saved_sessions:observe(Session,<<"10SWARNING">>,[A,A,B]),
+    ba_saved_sessions:observe_name(A,<<"MacBook Air | AABBCCDD">>),
+    ba_saved_sessions:observe(Session,<<"Renamed gathering">>,[A,B]),
+    ba_saved_sessions:observe_name(A,<<"MacBook Air | NEW00001">>),
+    ba_saved_sessions:observe_name(<<"short">>,<<"Invalid">>),
+    #{names := Names,sessions := Sessions}=ba_saved_sessions:list(),
     ?assertEqual(#{A => <<"MacBook Air | NEW00001">>},Names),
     ?assertEqual(#{name => <<"10SWARNING">>,devices => #{A => member,B => member}},
                  maps:with([name,devices],maps:get(Session,Sessions))),
-    ok=ba_contacts:forget_session(Session),
-    ?assertEqual(#{names => #{},sessions => #{}},ba_contacts:list()).
+    ok=ba_saved_sessions:forget_session(Session),
+    ?assertEqual(#{names => #{},sessions => #{}},ba_saved_sessions:list()).

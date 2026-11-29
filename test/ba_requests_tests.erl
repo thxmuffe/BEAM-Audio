@@ -24,4 +24,4 @@ request_age_test() ->
     Step = #{<<"kind">> => <<"playback_step">>},
     ?assertEqual(ok,ba_requests:authorize(<<"session.request">>,Step,[stream_subscribe],30000)),
     ?assertEqual({error,forbidden},ba_requests:authorize(<<"session.request">>,Step,[stream_subscribe],30001)),
-    ?assertEqual(ok,ba_requests:authorize(<<"session.request">>,#{<<"kind">> => <<"ended">>},[end_session],300000)).
+    ?assertEqual(ok,ba_requests:authorize(<<"session.request">>,#{<<"kind">> => <<"ended">>},[],300000)).

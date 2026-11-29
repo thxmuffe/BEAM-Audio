@@ -92,7 +92,7 @@ handle_call({audio_message,Peer,Id,Payload},{Owner,_},S) ->
 handle_call({session_request,Peer,Payload},_,S) ->
     {Reply,Next}=send_session_request(Peer,Payload,S),{reply,Reply,Next};
 handle_call({connect,Peer},_,S) ->
-    case ba_app_session:excluded(Peer) of true -> {reply,{error,peer_excluded},S};false -> connect_peer(Peer,S) end;
+    case ba_device_state:excluded(Peer) of true -> {reply,{error,peer_excluded},S};false -> connect_peer(Peer,S) end;
 
 handle_call({read_capabilities,Peer,Metrics},From,S) when is_boolean(Metrics);is_map(Metrics) ->
     request_reply(Peer,ba_session_control_protocol:request_capabilities(Peer,Metrics,now_ms(),maps:get(protocol,S)),From,S);

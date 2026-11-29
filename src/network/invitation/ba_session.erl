@@ -52,7 +52,7 @@ start(Link,I,Primary,#{id := Id}=S) ->
     %% Privileges survive Leave and restarts: this Device's saved promise. The
     %% creator holds every privilege until it gives one up. The name it last
     %% knew stands until gossip brings the Session's record.
-    Saved = maps:get(Session,ba_device_store:load(saved_sessions,#{}),#{}),
+    Saved = maps:get(Session,ba_device_store:load(held_privileges,#{}),#{}),
     Held = case Saved of
         #{held := H} -> H;
         _ when Id=:=Creator -> ba_privileges:creator();
@@ -220,11 +220,11 @@ ask_holders(Payload,#{id := Id}=S) ->
 %% Something this Device holds or wrote changed: saved and shown.
 changed(S) -> publish(checkpoint(S)).
 checkpoint(#{session := Session,link := Link,held := Held}=S) ->
-    Saved = ba_device_store:load(saved_sessions,#{}),
+    Saved = ba_device_store:load(held_privileges,#{}),
     Kept = maps:from_list(lists:sublist(lists:reverse(lists:keysort(2,
         [{K,maps:get(at,V,0)} || {K,V} <- maps:to_list(maps:remove(Session,Saved))])),31)),
     Name = ba_session_records:name(S),
-    ok = save(saved_sessions,(maps:with(maps:keys(Kept),Saved))#{Session => #{link => Link,held => Held,name => Name,at => erlang:system_time(second)}}),
+    ok = save(held_privileges,(maps:with(maps:keys(Kept),Saved))#{Session => #{link => Link,held => Held,name => Name,at => erlang:system_time(second)}}),
     ba_join:remember(self(),#{name => Name,session => Session,config => #{mode => join,invitation => Link}}),S#{named => Name}.
 save(Name,Data) ->
     try ba_device_store:save(Name,Data)
@@ -245,7 +245,7 @@ view(#{id := Id}=S) ->
 %% The rights every member has.
 defaults() -> [capabilities_read,stream_read,stream_subscribe].
 publish(#{state := authorized}=S) ->
-    ba_contacts:observe(maps:get(session,S),ba_session_records:name(S),maps:get(encountered,S)),
+    ba_saved_sessions:observe(maps:get(session,S),ba_session_records:name(S),maps:get(encountered,S)),
     View = chat_view(S),
     notify({membership_authorized,View}),
     ba_gossip:view(View),

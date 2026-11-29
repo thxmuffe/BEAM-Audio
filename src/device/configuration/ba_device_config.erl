@@ -9,8 +9,8 @@
 -define(PROTECTED,[speaker,microphone,calibrate_microphone,calibrate_speaker,dsp,inspect]).
 -define(USES,[location,playback_control]).
 %% Requests for rights: on_air, and the rights to give rights and kick (grant,
-%% kick_everyone). moderator_requests is a saved settings key; keep its spelling.
--define(GRANTS,[on_air_requests,moderator_requests]).
+%% kick_everyone): rights_requests.
+-define(GRANTS,[on_air_requests,rights_requests]).
 -define(ANSWERS,?USES++?GRANTS).
 -export([init/1,handle_call/3,handle_cast/2,handle_info/2,format_status/1]).
 -define(LIMIT,100).
@@ -42,10 +42,10 @@ preset(Name,Options) -> gen_server:call(ba_session_scope:ref(?MODULE),{preset,Na
 %% `keep` leaves the choices as they are (they are hidden, not changed).
 preset_values(no_control) -> #{auto_accept => true,auto_grant => true,choices => keep};
 preset_values(friendly) -> #{auto_accept => false,auto_grant => true,
-    choices => #{moderator_requests => always,speaker => always,calibrate_microphone => always,calibrate_speaker => always,
+    choices => #{rights_requests => always,speaker => always,calibrate_microphone => always,calibrate_speaker => always,
                  dsp => always,inspect => always,location => always}};
 preset_values(tight) -> #{auto_accept => false,auto_grant => false,
-    choices => #{moderator_requests => no,microphone => no,inspect => no,location => no,dsp => no}}.
+    choices => #{rights_requests => no,microphone => no,inspect => no,location => no,dsp => no}}.
 %% The consent flags a preset's values grant (always, or everything while auto accept is on).
 preset_patch(#{auto_accept := Auto,choices := Choices}) ->
     maps:from_list([{K,Auto orelse maps:get(K,Choices,ask)=:=always} || K <- ?PROTECTED]).

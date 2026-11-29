@@ -3,7 +3,7 @@
 %% stream (SSRC, SRTP key) and its receivers; the engine captures, encodes and
 %% sends. No audio crosses here. One process per kind; kinds run concurrently,
 %% each as its own stream (receivers mix them). The platform lists its kinds in
-%% ba_app_session:configure/1 (audio_capture_sources).
+%% ba_device_state:configure/1 (audio_capture_sources).
 -module(ba_audio_capture).
 -behaviour(gen_server).
 -export([start/1,stop/1,status/1,start_link/1,unavailable/0]).

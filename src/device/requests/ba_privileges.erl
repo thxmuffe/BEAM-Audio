@@ -15,20 +15,11 @@
 -export([holds/2,grant_holders/1,request_in/2,decline_in/3,change_in/4,set_in/3,set_held/3,
          promise_held/1,open_requests/1,board_in/2]).
 
-%% Signed wire constants keep their established spelling; Device-facing names
-%% are grant, on_air and kick_everyone.
-wire(grant) -> <<"owner">>;
-wire(on_air) -> <<"stream_publish">>;
-wire(kick_everyone) -> <<"end_session">>.
-
-%% Device-API name to wire constant.
-parse(<<"grant">>) -> wire(grant);
-parse(<<"on_air">>) -> wire(on_air);
-parse(<<"kick_everyone">>) -> wire(kick_everyone).
-names(Wires) -> lists:sort([name(W) || W <- Wires]).
-name(<<"owner">>) -> <<"grant">>;
-name(<<"stream_publish">>) -> <<"on_air">>;
-name(<<"end_session">>) -> <<"kick_everyone">>.
+%% On the wire a privilege is its name: grant, on_air, kick_everyone.
+wire(Privilege) when Privilege=:=grant;Privilege=:=on_air;Privilege=:=kick_everyone -> atom_to_binary(Privilege).
+%% A name from the Device API, checked.
+parse(Name) when Name=:= <<"grant">>;Name=:= <<"on_air">>;Name=:= <<"kick_everyone">> -> Name.
+names(Wires) -> lists:sort(Wires).
 
 %% A sorted list of distinct privilege wire constants.
 valid(Wires) ->
@@ -159,7 +150,7 @@ learned(#{<<"kind">> := <<"request">>,<<"device">> := Device,<<"privilege">> := 
     case holds(grant,S) of
         false -> S;
         true ->
-            Answer = case Wire=:=wire(on_air) of true -> on_air_requests;false -> moderator_requests end,
+            Answer = case Wire=:=wire(on_air) of true -> on_air_requests;false -> rights_requests end,
             case ba_requests:approve(Answer,Device) of
                 ok -> {_,Next} = change_in(true,Device,Wire,S),Next;
                 {error,waiting_for_approval} -> S;

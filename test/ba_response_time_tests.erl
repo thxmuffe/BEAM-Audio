@@ -110,7 +110,7 @@ unchanged_response_writes_no_new_record_test() ->
     [begin
         S=#{state => authorized,id => <<"device">>,session => binary:copy(<<"A">>,32),held => Held,settings => #{}},
         ?assertEqual({reply,ok,S},ba_session:handle_call({response_time,#{<<"response_ms">> => Default}},undefined,S))
-    end || Held <- [[<<"owner">>],[]]].
+    end || Held <- [[<<"grant">>],[]]].
 
 activity(Published,S) -> ba_response_time:handle_cast({activity,self(),[],[],false,Published},S).
 report(Author,Count,Sum,Rev,S) ->

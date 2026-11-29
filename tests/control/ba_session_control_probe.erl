@@ -22,12 +22,12 @@ loop(Id,Cap) ->
                     functions => [<<(atom_to_binary(M))/binary,":",(atom_to_binary(F))/binary>> || {M,F,_,_} <- Stack]}) end,
             loop(Id,Cap)
     end.
-command(#{<<"op">> := <<"start_runtime">>},_,_) -> ensure_started(),ba_app_session:snapshot();
+command(#{<<"op">> := <<"start_runtime">>},_,_) -> ensure_started(),ba_device_state:snapshot();
 command(#{<<"op">> := <<"chat_history">>},_,_) -> ba_chat:history();
 %% The app path: the same Device API the windows use (it also records Session memory).
 %% Like the CLI and the apps: the app layer, so the audio worker (which opens links) runs.
 command(#{<<"op">> := <<"configure_app">>},_,_) ->
-    application:load(ba_core),result(ba_app_session:configure(#{platform => mac,consent => #{speaker => false,microphone => false,broadcast => false}}));
+    application:load(ba_core),result(ba_device_state:configure(#{platform => mac,consent => #{speaker => false,microphone => false,broadcast => false}}));
 command(#{<<"op">> := <<"debug_control">>},_,_) ->
     #{protocol := P}=sys:get_state(ba_session_scope:ref(ba_session_control)),
     #{peers => [binary:part(K,0,6) || K <- maps:keys(maps:get(peers,maps:get(policy,P,#{}),#{}))],
@@ -70,7 +70,7 @@ command(#{<<"op">> := <<"set_observer">>},_,_) ->
     application:set_env(ba_core,session_observer,true),#{ok => true};
 command(#{<<"op">> := <<"start_app">>},_,_) ->
     application:load(ba_core),application:set_env(ba_core,restore_session_on_start,true),
-    ensure_started(),ba_app_session:snapshot();
+    ensure_started(),ba_device_state:snapshot();
 command(#{<<"op">> := <<"disconnect_app">>},_,_) -> result(ba_join:disconnect());
 command(#{<<"op">> := <<"create">>,<<"receptions">> := URLs},_,_) ->
     start(#{mode => create,name => <<"Test gathering">>,receptions => URLs});
@@ -109,7 +109,7 @@ command(#{<<"op">> := <<"vm_report">>},_,_) ->
 command(#{<<"op">> := <<"saved_sessions">>},_,_) ->
     ensure_started(),
     #{return_link => ba_device_store:load(session_connection,undefined)=/=undefined,
-      sessions => maps:keys(ba_device_store:load(saved_sessions,#{}))};
+      sessions => maps:keys(ba_device_store:load(held_privileges,#{}))};
 command(#{<<"op">> := <<"crash_session">>},_,_) -> exit(ba_session_scope:whereis(ba_session),kill),#{ok => true};
 command(#{<<"op">> := <<"invite">>},_,_) -> result(ba_session:invite(3600));
 command(#{<<"op">> := <<"grant">>,<<"peer">> := Peer,<<"permissions">> := Ps},_,_) ->

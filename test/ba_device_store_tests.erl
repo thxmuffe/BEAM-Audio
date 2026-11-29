@@ -1,7 +1,7 @@
 -module(ba_device_store_tests).
 -include_lib("eunit/include/eunit.hrl").
 
-old_relationships_are_forgotten_identity_is_retained_test() ->
+records_in_another_format_are_dropped_identity_is_retained_test() ->
     Dir = filename:join("/tmp","ba_core-state-reset-"++integer_to_list(erlang:unique_integer([positive]))),
     Saved = [{K,os:getenv(K)} || K <- ["BA_STATE_DIR","BA_IDENTITY_SEED"]],
     Names = [policy,authority,reception,audio_subscription],
@@ -19,7 +19,7 @@ old_relationships_are_forgotten_identity_is_retained_test() ->
         end || Name <- Names],
         ?assertEqual(Identity,ba_authentication:identity()),
         ok = file:write_file(filename:join(Dir,"policy.term"),term_to_binary(#{version => 99,data => invalid})),
-        ?assertError({unsupported_device_state,policy},ba_device_store:load(policy,undefined))
+        ?assertEqual(undefined,ba_device_store:load(policy,undefined))
     after
         [case V of false -> os:unsetenv(K); _ -> os:putenv(K,V) end || {K,V} <- Saved],
         [file:delete(filename:join(Dir,atom_to_list(N)++".term")) || N <- Names],
@@ -33,12 +33,12 @@ forget_discards_return_and_privileges_test() ->
     try
         os:putenv("BA_STATE_DIR",Dir),os:putenv("BA_IDENTITY_SEED",lists:duplicate(64,$1)),
         [ba_session_scope:run(Scope,fun() ->
-            ok=ba_device_store:save(saved_sessions,#{Session => #{signed => old_privileges},Other => #{signed => keep_privileges}}),
+            ok=ba_device_store:save(held_privileges,#{Session => #{signed => old_privileges},Other => #{signed => keep_privileges}}),
             ok=ba_device_store:save(session_connection,#{session => Session,config => #{invitation => <<"forgotten link">>}})
         end) || Scope <- [Session]],
         ok=ba_sessions:forget(Session),
         [ba_session_scope:run(Scope,fun() ->
-            ?assertEqual(#{Other => #{signed => keep_privileges}},ba_device_store:load(saved_sessions,#{})),
+            ?assertEqual(#{Other => #{signed => keep_privileges}},ba_device_store:load(held_privileges,#{})),
             ?assertEqual(undefined,ba_device_store:load(session_connection,undefined))
         end) || Scope <- [Session]]
     after

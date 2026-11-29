@@ -14,7 +14,7 @@
 %% them and choose the path. When the receiver's network changes it starts a
 %% new connection and announces it again (ICE restart); the provider follows,
 %% and playback continues from the same buffer.
--module(ba_engine_media_session).
+-module(ba_media_session).
 -behaviour(gen_server).
 -export([start_link/1]).
 -export([init/1,handle_call/3,handle_cast/2,handle_info/2,terminate/2,format_status/1]).

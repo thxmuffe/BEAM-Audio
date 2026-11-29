@@ -27,7 +27,7 @@ only_known_privileges_are_valid_test() ->
     ?assert(?P:valid(?P:creator())),
     ?assertNot(?P:valid([?P:wire(on_air),?P:wire(grant)])),  % not sorted
     ?assertNot(?P:valid([<<"stream_subscribe">>])),
-    ?assertNot(?P:valid(<<"owner">>)).
+    ?assertNot(?P:valid(<<"grant">>)).
 
 microphone_contribution_needs_no_privilege_test() ->
     ?assert(?P:may_publish([],<<"microphone">>)),
@@ -36,8 +36,8 @@ microphone_contribution_needs_no_privilege_test() ->
     ?assert(?P:may_publish([?P:wire(on_air)],<<"default-output">>)).
 
 names_never_accept_retired_spellings_test() ->
-    ?assertEqual(<<"owner">>,?P:parse(<<"grant">>)),
-    ?assertEqual(<<"stream_publish">>,?P:parse(<<"on_air">>)),
-    ?assertEqual(<<"end_session">>,?P:parse(<<"kick_everyone">>)),
-    ?assertEqual(<<"end_session">>,?P:wire(kick_everyone)),
+    ?assertEqual(<<"grant">>,?P:parse(<<"grant">>)),
+    ?assertEqual(<<"on_air">>,?P:parse(<<"on_air">>)),
+    ?assertEqual(<<"kick_everyone">>,?P:parse(<<"kick_everyone">>)),
+    ?assertEqual(<<"kick_everyone">>,?P:wire(kick_everyone)),
     ?assertError(_,?P:parse(<<"owner">>)),?assertError(_,?P:parse(<<"end_session">>)),?assertError(_,?P:parse(<<"chef">>)).

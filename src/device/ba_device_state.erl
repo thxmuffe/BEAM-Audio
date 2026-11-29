@@ -1,5 +1,5 @@
 %% Local app boundary. Consent is device-local; no remote caller can enable it.
--module(ba_app_session).
+-module(ba_device_state).
 -export([configure/0,configure/1,consent/0,capability/2,snapshot/0,exclude/2,excluded/1,contract/3]).
 %% Also read by ba_device_handler: what this Device takes requests for.
 -export([unavailable_capabilities/0]).
@@ -48,7 +48,7 @@ contract(Session,Publisher,#{receiver := Receiver,source := Source}) ->
 snapshot() ->
     {Public,_}=ba_authentication:identity(),Id=binary:encode_hex(Public),
     Session=ba_join:status(),Config=ba_device_config:snapshot(),
-    Base=#{profile => session_control,device => Id,device_name => ba_device_label:local(Id),device_label => ba_device_label:display(unicode:characters_to_binary(ba_settings:env("BA_DEVICE_NAME",ba_device_label:os_name()))),session => Session,connection => ba_join:connection(),contacts => ba_contacts:list(),live => #{microphone => ba_settings:get(mic_live,false)=:=true,muted => ba_settings:get(muted,false)=:=true},
+    Base=#{profile => session_control,device => Id,device_name => ba_device_label:local(Id),device_label => ba_device_label:display(unicode:characters_to_binary(ba_settings:env("BA_DEVICE_NAME",ba_device_label:os_name()))),session => Session,connection => ba_join:connection(),contacts => ba_saved_sessions:list(),live => #{microphone => ba_settings:get(mic_live,false)=:=true,muted => ba_settings:get(muted,false)=:=true},
         receptions => safe(fun ba_reception:status/0,#{}),
         default_reception => ba_invitation:default_reception(),
         configuration => maps:without([entries],Config),consent => consent(),excluded => exclusions(),messages => [],devices => [],

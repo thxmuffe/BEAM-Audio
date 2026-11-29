@@ -1,5 +1,5 @@
 %% Exact, flat control messages; PCM/encoded audio never enter Reception envelopes.
--module(ba_audio_stream_protocol).
+-module(ba_stream_format).
 -export([validate/1,offer/3,descriptor/1,valid_descriptor/1,wire_profile/0,rate/1]).
 %% The one audio format: stereo FLAC over SRTP, carried by the native engine.
 -define(WIRE_PROFILE,<<"engine_flac_srtp_v3">>).

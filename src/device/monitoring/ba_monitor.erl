@@ -1,16 +1,16 @@
 %% Session observation and explicit diagnostic switches through signed capability permissions.
 %% No audio subscription, hardware access or remote code execution.
--module(ba_session_monitor).
+-module(ba_monitor).
 -export([snapshot/1,configure/2]).
 configure(Device,Options) ->
     ok=ba_audio_diagnostics:validate_options(Options),
-    #{device := Self}=ba_app_session:snapshot(),
+    #{device := Self}=ba_device_state:snapshot(),
     case Device of
         Self -> ba_audio_diagnostics:configure(Options);
         _ -> ba_session_control:read_capabilities(Device,Options)
     end.
 snapshot(#{metrics := Metrics,plain := Plain}) when is_boolean(Metrics),is_list(Plain),length(Plain)=<32 ->
-    Local=ba_app_session:snapshot(),Session=maps:get(session,Local),Self=maps:get(device,Local),
+    Local=ba_device_state:snapshot(),Session=maps:get(session,Local),Self=maps:get(device,Local),
     case Metrics andalso maps:get(state,Session)=:=authorized of
         true -> ba_audio_observer:request_levels();
         false -> ok

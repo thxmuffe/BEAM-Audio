@@ -2,7 +2,7 @@
 %% the engine's ICE connections (libjuice) and noticing local network changes.
 %% ICE itself (candidates, checks, path choice, STUN, TURN) runs in libjuice;
 %% Erlang decides when to connect and carries the descriptions in signed
-%% Session messages (ba_engine_media_session).
+%% Session messages (ba_media_session).
 -module(ba_audio_route).
 -export([ice_config/0,interfaces/0]).
 

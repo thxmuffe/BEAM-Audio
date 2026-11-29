@@ -174,7 +174,7 @@ direct_device(#{dir := Dir}=C) ->
         ?assertEqual(true,maps:get(microphone,ba_device_config:consent())),
         ?assertEqual(undefined,whereis(ba_device_handler)),
         [#{<<"id">> := FirstTab}|_]=maps:get(<<"sessions">>,NativeClosed),
-        Monitor=ba_session_scope:run(FirstTab,fun() -> ba_session_monitor:snapshot(#{metrics => false,plain => []}) end),
+        Monitor=ba_session_scope:run(FirstTab,fun() -> ba_monitor:snapshot(#{metrics => false,plain => []}) end),
         ?assertMatch([#{local := true,state := idle}],maps:get(devices,Monitor)),
         {200,_,Undone}=post(URL,#{method => undo}),
         ?assertEqual(false,maps:get(<<"microphone">>,maps:get(<<"consent">>,json:decode(Undone)))),

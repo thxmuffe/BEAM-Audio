@@ -62,24 +62,8 @@ path() ->
 init([]) ->
     process_flag(trap_exit,true),
     ets:new(?TABLE,[named_table,protected,set,{read_concurrency,true}]),
-    Exists=path()=/=undefined andalso filelib:is_regular(path()),
     ets:insert(?TABLE,read(path())),
-    %% One-time import from the binary files used before this file existed.
-    Imported=case path()=/=undefined andalso not Exists of true -> import();false -> [] end,
-    ets:insert(?TABLE,Imported),
-    S=#{timer => undefined,dirty => false},
-    {ok,case Imported of [] -> S;_ -> later(S) end}.
-
-import() ->
-    %% The old binary files are read in safe mode: their atoms must already exist.
-    [code:ensure_loaded(M) || M <- [ba_contacts,ba_device_config,ba_join,ba_sessions]],
-    Old=fun(Name) -> try ba_device_store:load(Name,undefined) catch _:_ -> undefined end end,
-    Consent=case Old(device_configuration) of
-        #{states := States,cursor := C} when is_list(States),length(States)>C -> maps:get(config,lists:nth(C+1,States),undefined);
-        _ -> undefined
-    end,
-    [{K,V} || {K,V} <- [{consent,Consent},{automation,Old(device_gates)},{contacts,Old(contacts)}],is_map(V)]++
-    [{open_sessions,T} || T <- [Old(web_sessions)],is_list(T)].
+    {ok,#{timer => undefined,dirty => false}}.
 
 handle_call({put,Key,Value},_,S) -> ets:insert(?TABLE,{Key,Value}),{reply,ok,later(S)};
 handle_call({update,Key,Fun,Default},_,S) ->

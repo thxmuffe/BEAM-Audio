@@ -132,7 +132,7 @@ def main():
         for runtime in runtimes:
             s = runtime.request("snapshot")
             assert s["node"] == "nonode@nohost" and s["nodes"] == []
-            assert set(["ba_contacts", "ba_device_config", "ba_reception_sup", "ba_sessions", "ba_settings", "ba_permission_pg"]) <= set(s["children"])
+            assert set(["ba_saved_sessions", "ba_device_config", "ba_reception_sup", "ba_sessions", "ba_settings", "ba_permission_pg"]) <= set(s["children"])
         print("PASS: status/capabilities over real Reception, gossiped Device promises on a direct path, signed and verified requests, link authorization and attack rejection")
     finally:
         for runtime in runtimes:

@@ -8,6 +8,6 @@ start(_Type, _Args) ->
     %% built from those reports, so Erlang's logger keeps its own configuration.
     [logger:remove_primary_filter(F) || F <- [logger_translator,logger_process_level]],
     %% Configure the platform before starting any restore/audio owners.
-    ba_app_session:configure(),
+    ba_device_state:configure(),
     ba_sup:start_link().
 stop(_State) -> ok.

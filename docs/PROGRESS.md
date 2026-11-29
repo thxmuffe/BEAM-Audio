@@ -1,5 +1,22 @@
 # Current implementation and validation
 
+## Code layout steps 7–9 — 2026-11-29
+
+- Step 7: `ba_app_session` → `ba_device_state`, `ba_contacts` →
+  `ba_saved_sessions` (settings key `saved_sessions`; the per-Session store
+  record `saved_sessions` → `held_privileges`). Migrations removed: the import
+  of old binary files into settings.config, the saved Devices/groups
+  migration, store version 1; a record in any other format is dropped.
+- Step 8: `ba_engine_media_session` → `ba_media_session`, `ba_device_audio` →
+  `ba_audio_worker`, `ba_audio_stream_protocol` → `ba_stream_format`,
+  `ba_session_monitor` → `ba_monitor`, `ba_session_log_h` → `ba_crash_notices`.
+- Step 9: privileges travel by their names (`grant`, `on_air`,
+  `kick_everyone`; were `owner`, `stream_publish`, `end_session`); the link
+  protocol's rights are only the member defaults; the policy key
+  `moderator_requests` → `rights_requests` (web app too). Every Device must
+  run this build; saved privileges in the old spelling are not recognised
+  (a creator holds all again, others ask again).
+
 ## Code layout: audio, network, device, bridge — 2026-11-29
 
 - Owner's grouping, all lower case: `src/audio/` (`engine/` Erlang owner,

@@ -101,7 +101,7 @@ def main():
             holds(c)
             assert a.request('answer_on_air_requests',value='ask')['ok']
             assert b.request('request_privilege',privilege='on_air')['ok']
-            assert a.request('grant',peer=b.identity['id'],permissions=['stream_publish'])['ok']
+            assert a.request('grant',peer=b.identity['id'],permissions=['on_air'])['ok']
             holds(b, 'on_air')
             assert b.request('kick_everyone')=={'error':'kick_everyone_privilege_required'}
             assert b.request('grant_privilege', peer=c.identity['id'], privilege='on_air') == {'error': 'grant_required'}

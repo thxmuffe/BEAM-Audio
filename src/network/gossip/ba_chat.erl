@@ -19,7 +19,7 @@ init([]) ->
     process_flag(trap_exit,true),
     %% One shared handler dispatches notices to the reporting Session.
 
-    logger:add_handler(ba_chat,ba_session_log_h,#{level => error,config => #{recipient => self()}}),
+    logger:add_handler(ba_chat,ba_crash_notices,#{level => error,config => #{recipient => self()}}),
     %% Membership starts first; ask for its current view so the baseline is the
     %% Session as this Device first saw it and every later member is a join.
     self() ! resync,
@@ -48,7 +48,7 @@ handle_info({ba_debug_notice,Text},S) ->
     {noreply,debug(binary:encode_hex(Pub),Text,S)};
 %% Another Device's line, from gossip; lines from Devices this one excluded are not shown.
 handle_info({chat_line,Author,Id,Text,At},S) ->
-    case ba_app_session:excluded(Author) of
+    case ba_device_state:excluded(Author) of
         true -> {noreply,S};
         false -> {noreply,S#{messages := add(Id,Author,Text,At,maps:get(messages,S))}}
     end;

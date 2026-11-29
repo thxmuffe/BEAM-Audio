@@ -64,7 +64,7 @@ handle_call({register,Pid},_,#{sources := Sources} = S) when is_pid(Pid),node(Pi
             true -> ok;false -> throw(on_air_required)
         end,
         false = maps:is_key(Key,Sources),
-        _ = ba_audio_stream_protocol:offer(Key,maps:get(incarnation,Offer),Offer),
+        _ = ba_stream_format:offer(Key,maps:get(incarnation,Offer),Offer),
         Ref = monitor(process,Pid),Entry = #{pid => Pid,monitor => Ref,offer => Offer},
         {reply,ok,announce_publication(Key,map_size(Sources)=:=0,S#{sources := Sources#{Key => Entry}})}
     catch throw:on_air_required -> {reply,{error,on_air_required},S};
@@ -434,12 +434,12 @@ offer({_,Key}=Ref,S) ->
                 _ -> S
             end,
             Offer=#{name => maps:get(<<"name">>,Wire),source_key => Key,incarnation => Inc,
-                paused => maps:get(<<"paused">>,Wire),profiles => #{channel => ba_audio_stream_protocol:descriptor(Wire)}},
+                paused => maps:get(<<"paused">>,Wire),profiles => #{channel => ba_stream_format:descriptor(Wire)}},
             Updated#{offers := (maps:get(offers,Updated))#{Ref => Offer}}
     end.
 allowed({Peer,_}=Ref,#{publications := Known,lapsed := Lapsed}) ->
     #{<<"offer">> := Wire}=maps:get(Ref,Known),
-    Wire=/=null andalso not ba_app_session:excluded(Peer) andalso not lists:member(Ref,Lapsed).
+    Wire=/=null andalso not ba_device_state:excluded(Peer) andalso not lists:member(Ref,Lapsed).
 
 %% ---- Kept promises (ba_gossip) ---------------------------------------------
 %% A subscriber says whether the publication it opened was kept: the stream
@@ -470,7 +470,7 @@ announce_publication(Key,S) -> announce_publication(Key,false,S).
 
 announce_publication(Key,Refresh,#{sources := Sources}=S) ->
     Wire=case maps:find(Key,Sources) of
-        {ok,#{offer := Offer}} -> ba_audio_stream_protocol:offer(Key,maps:get(incarnation,Offer),Offer);
+        {ok,#{offer := Offer}} -> ba_stream_format:offer(Key,maps:get(incarnation,Offer),Offer);
         error -> null
     end,
     ba_gossip:promise(<<"publication:",Key/binary>>,#{<<"offer">> => Wire,<<"refresh_levels">> => Refresh}),

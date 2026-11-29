@@ -104,7 +104,7 @@ handle_info(cleanup,S) ->
     end,
     {noreply,Next};
 handle_info(restore,#{state := idle,remembered := #{config := Config}=Saved}=S) ->
-    case ba_contacts:forgotten(maps:get(session,Saved,undefined)) of
+    case ba_saved_sessions:forgotten(maps:get(session,Saved,undefined)) of
         true -> {noreply,forget(S)};
         false -> restore(Config,S)
     end;
@@ -179,7 +179,7 @@ owner_id(_) -> <<>>.
 %% privileges; never saved, the creator holds every privilege.
 holds_grant(#{session := Session}=Saved) ->
     {Public,_}=ba_authentication:identity(),Id=binary:encode_hex(Public),
-    try maps:get(Session,ba_device_store:load(saved_sessions,#{})) of
+    try maps:get(Session,ba_device_store:load(held_privileges,#{})) of
         #{held := Held} -> ba_privileges:has(grant,Held);
         _ -> Id=:=owner_id(Saved)
     catch _:_ -> false end;

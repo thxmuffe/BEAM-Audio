@@ -1,6 +1,6 @@
 %% Fixed local audio Worker. Existing scoped Streams are the audio job protocol.
 %% Consent/Contracts are local; publication and receiving never enable each other.
--module(ba_device_audio).
+-module(ba_audio_worker).
 -behaviour(gen_server).
 -export([start_link/1,changed/1]).
 -export([init/1,handle_call/3,handle_cast/2,handle_info/2,terminate/2]).
@@ -18,7 +18,7 @@ handle_info(_,S) -> {noreply,S}.
 reconcile(S) ->
     %% The mic and speaker buttons are live actions on top of the gates: the
     %% microphone sends only while its button is on, the speaker plays unless muted.
-    Gates=ba_app_session:consent(),
+    Gates=ba_device_state:consent(),
     %% The mic button is on but Recording is not allowed: with Ask, raise a
     %% request this Device's user answers in Requests (deduplicated there).
     case ba_settings:get(mic_live,false)=:=true andalso not maps:get(microphone,Gates,false) of
@@ -46,9 +46,9 @@ reconcile(S) ->
             View=ba_audio_receiver:snapshot(),
             {Pub,_}=ba_authentication:identity(),Self=binary:encode_hex(Pub),
             Local=[ba_audio:describe(P) || P <- ba_audio:sources()],
-            Publish=[{publish,P,maps:get(source_key,O),ba_app_session:contract(Session,Self,#{receiver => P,source => maps:get(source_key,O)})}
-                || P <- maps:keys(Peers),not ba_app_session:excluded(P),O <- Local],
-            Offers=[O || O <- maps:get(offers,View),not ba_app_session:excluded(maps:get(device,O))],
+            Publish=[{publish,P,maps:get(source_key,O),ba_device_state:contract(Session,Self,#{receiver => P,source => maps:get(source_key,O)})}
+                || P <- maps:keys(Peers),not ba_device_state:excluded(P),O <- Local],
+            Offers=[O || O <- maps:get(offers,View),not ba_device_state:excluded(maps:get(device,O))],
             %% "Open your speakers": an ON AIR Device's offer asks this Device's
             %% Playback consent; with Ask, its user sees which Device asks.
             case maps:get(speaker,Gates) of
@@ -57,7 +57,7 @@ reconcile(S) ->
             end,
             Receive=case maps:get(speaker,Consent) of
                 true -> [{receive_audio,maps:get(device,O),maps:get(source_key,O),
-                    ba_app_session:contract(Session,maps:get(device,O),#{receiver => Self,source => maps:get(source_key,O)})} || O <- Offers];
+                    ba_device_state:contract(Session,maps:get(device,O),#{receiver => Self,source => maps:get(source_key,O)})} || O <- Offers];
                 false -> []
             end,
             Wanted=lists:sublist(Publish++Receive,32),
@@ -65,7 +65,7 @@ reconcile(S) ->
             [ba_audio_receiver:set_contract(D,P,K,C,1) || {D,P,K,C} <- Wanted],
             Subs=maps:get(subscriptions,View),
             [ba_audio_receiver:stop(Id) || {Id,I} <- maps:to_list(Subs),
-                not maps:get(speaker,Consent) orelse ba_app_session:excluded(maps:get(device,I))],
+                not maps:get(speaker,Consent) orelse ba_device_state:excluded(maps:get(device,I))],
             Playback=case maps:get(speaker,Consent) of
                 false -> [];
                 true ->

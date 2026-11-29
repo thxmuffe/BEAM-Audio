@@ -274,7 +274,7 @@ history and the 2026-11-21 on-device checklists, is in git history.
      Design first: carry those as addressed gossip records and the direct
      path, then remove the link protocol.
    - *Partial view.* Gossip state, the snapshot's `members` and
-     `ba_session_monitor` cover every Device; with millions none may. Part
+     `ba_monitor` cover every Device; with millions none may. Part
      of item 5.
    - *Open owner question: a leaked link.* The link is the boundary and
      privileges are unchecked promises (4d), so any link holder can claim

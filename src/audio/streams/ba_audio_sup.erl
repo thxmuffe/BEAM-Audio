@@ -23,7 +23,7 @@ start_media(Args) ->
     %% Media workers use the Device's engine. Start it here, in the caller: a
     %% child's init must never ask this supervisor to start another child.
     case ba_audio_engine:ensure() of
-        {ok,_} -> start_child(subscription,ba_engine_media_session,[Args]);
+        {ok,_} -> start_child(subscription,ba_media_session,[Args]);
         Error -> Error
     end.
 

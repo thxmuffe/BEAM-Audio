@@ -10,6 +10,6 @@ init([]) ->
          [#{id => ba_settings,start => {ba_settings,start_link,[]}},
           #{id => ba_permission_pg,start => {pg,start_link,[ba_permission_pg]}},
           #{id => ba_device_config,start => {ba_device_config,start_link,[]}},
-          #{id => ba_contacts,start => {ba_contacts,start_link,[]}},
+          #{id => ba_saved_sessions,start => {ba_saved_sessions,start_link,[]}},
           #{id => ba_reception_sup,start => {ba_reception_sup,start_link,[]},type => supervisor,shutdown => infinity},
           #{id => ba_sessions,start => {ba_sessions,start_link,[]}}]}}.

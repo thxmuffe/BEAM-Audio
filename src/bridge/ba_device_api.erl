@@ -16,11 +16,11 @@ request(Request) when is_map(Request) ->
     %% The owner's local commands are this Device's user deciding; remote
     %% requests are decided by ba_requests instead.
     Reply=try command(Request) of
-        {ok,Data} -> (ba_app_session:snapshot())#{<<"error">> => null,<<"result">> => Data};
-        ok -> (ba_app_session:snapshot())#{<<"error">> => null};
-        null -> (ba_app_session:snapshot())#{<<"error">> => null};
-        {error,R} -> (ba_app_session:snapshot())#{<<"error">> => printable(R)}
-    catch _:_ -> (ba_app_session:snapshot())#{<<"error">> => <<"Invalid request or unavailable worker.">>} end,
+        {ok,Data} -> (ba_device_state:snapshot())#{<<"error">> => null,<<"result">> => Data};
+        ok -> (ba_device_state:snapshot())#{<<"error">> => null};
+        null -> (ba_device_state:snapshot())#{<<"error">> => null};
+        {error,R} -> (ba_device_state:snapshot())#{<<"error">> => printable(R)}
+    catch _:_ -> (ba_device_state:snapshot())#{<<"error">> => <<"Invalid request or unavailable worker.">>} end,
     maps:merge(Reply,maps:with([<<"request_id">>],Request));
 request(_) -> request(#{}).
 printable(owner_or_valid_invitation_required) -> <<"Rejoin using an invitation to recover the shareable link.">>;
@@ -41,7 +41,7 @@ printable(R) -> iolist_to_binary(io_lib:format("~p",[R])).
 
 command(#{<<"method">> := <<"audio_diagnostics">>,<<"options">> := Options}=R) ->
     case maps:find(<<"device">>,R) of
-        {ok,Device} -> ba_session_monitor:configure(Device,Options);
+        {ok,Device} -> ba_monitor:configure(Device,Options);
         error -> ba_audio_diagnostics:configure(Options)
     end;
 command(#{<<"method">> := <<"audio_diagnostics">>}) -> {ok,ba_audio_diagnostics:options()};
@@ -58,9 +58,9 @@ command(#{<<"method">> := <<"inspect">>,<<"device">> := Device}=R) ->
             false -> ba_session_control:read_capabilities(Device,true)
         end
     end;
-command(#{<<"method">> := <<"monitor">>}=R) -> {ok,ba_session_monitor:snapshot(#{metrics => maps:get(<<"metrics">>,R,false),plain => maps:get(<<"plain">>,R,[])})};
+command(#{<<"method">> := <<"monitor">>}=R) -> {ok,ba_monitor:snapshot(#{metrics => maps:get(<<"metrics">>,R,false),plain => maps:get(<<"plain">>,R,[])})};
 command(#{<<"method">> := <<"readiness">>}=R) ->
-    {ok,readiness(ba_app_session:snapshot(),maps:get(<<"previous">>,R,#{}))};
+    {ok,readiness(ba_device_state:snapshot(),maps:get(<<"previous">>,R,#{}))};
 command(#{<<"method">> := <<"audio_lifecycle">>,<<"active">> := Active}) when is_boolean(Active) ->
     application:set_env(ba_core,audio_suspended,not Active),
     case ba_session_scope:whereis(ba_audio_receiver) of
@@ -77,7 +77,7 @@ command(#{<<"method">> := <<"configuration">>}) -> {ok,ba_device_config:snapshot
 command(#{<<"method">> := <<"capabilities">>,<<"consent">> := Values}=R) ->
     Patch=maps:from_list([{capability_key(K),B} || {K,B} <- maps:to_list(Values)]),
     ba_device_config:change(Patch,config_options(R));
-command(#{<<"method">> := <<"capability">>,<<"capability">> := <<"broadcast">>,<<"enabled">> := B}) -> ba_app_session:capability(broadcast,B);
+command(#{<<"method">> := <<"capability">>,<<"capability">> := <<"broadcast">>,<<"enabled">> := B}) -> ba_device_state:capability(broadcast,B);
 command(#{<<"method">> := <<"capability">>,<<"capability">> := K,<<"enabled">> := B}=R) ->
     ba_device_config:change(#{capability_key(K) => B},config_options(R));
 %% This Device's user answers a pending Ask request for one of its own uses.
@@ -103,7 +103,7 @@ command(#{<<"method">> := <<"decline_privilege">>,<<"device">> := Device,<<"priv
 command(#{<<"method">> := <<"policy">>,<<"key">> := K,<<"value">> := V}=R) ->
     Key=case K of
         <<"on_air_requests">> -> on_air_requests;
-        <<"moderator_requests">> -> moderator_requests;
+        <<"rights_requests">> -> rights_requests;
         <<"location">> -> location;
         <<"playback_control">> -> playback_control;
         <<"calibration">> -> calibration;
@@ -112,7 +112,7 @@ command(#{<<"method">> := <<"policy">>,<<"key">> := K,<<"value">> := V}=R) ->
     end,
     Value=case V of <<"always">> -> always;<<"ask">> -> ask;<<"no">> -> no end,
     ba_device_config:policy(Key,Value,config_options(R));
-command(#{<<"method">> := <<"exclude">>,<<"device">> := Id,<<"excluded">> := B}) -> ba_app_session:exclude(Id,B);
+command(#{<<"method">> := <<"exclude">>,<<"device">> := Id,<<"excluded">> := B}) -> ba_device_state:exclude(Id,B);
 command(#{<<"method">> := <<"rename_session">>,<<"name">> := Name}) -> ba_session_records:rename(Name);
 command(#{<<"method">> := <<"request_privilege">>,<<"privilege">> := Name}) ->
     ba_privileges:request(ba_privileges:parse(Name));
@@ -133,7 +133,7 @@ command(#{<<"method">> := <<"create_session">>, <<"name">> := Name, <<"reception
         Other -> Other
     end;
 command(#{<<"method">> := <<"join_session">>, <<"invitation">> := Link}) ->
-    case ba_join:join(Link) of ok -> ba_contacts:link(Link),ok;Other -> Other end;
+    case ba_join:join(Link) of ok -> ba_saved_sessions:link(Link),ok;Other -> Other end;
 %% Live audio actions next to ON AIR; saved like every Device setting.
 command(#{<<"method">> := <<"microphone_live">>,<<"enabled">> := B}) when is_boolean(B) -> ba_settings:put(mic_live,B);
 command(#{<<"method">> := <<"speaker_mute">>,<<"muted">> := B}) when is_boolean(B) ->
@@ -149,16 +149,16 @@ command(#{<<"method">> := <<"ui_set">>,<<"key">> := <<"view">>,<<"value">> := Vi
         false -> {error,<<"Unknown page.">>}
     end;
 command(#{<<"method">> := <<"forget_saved_session">>,<<"entry">> := Session}) ->
-    case ba_contacts:forget_session(Session) of
+    case ba_saved_sessions:forget_session(Session) of
         ok -> ba_sessions:forget(Session);
         Error -> Error
     end;
 command(#{<<"method">> := <<"rename_saved_session">>,<<"entry">> := Session,<<"name">> := Name}) ->
-    ba_contacts:rename_session(Session,Name);
+    ba_saved_sessions:rename_session(Session,Name);
 %% A kicked Device stays in this Device's memory of the Session, marked kicked.
 command(#{<<"method">> := <<"remove_device">>,<<"device">> := Device}) ->
     case ba_session:revoke(Device) of
-        ok -> case ba_join:status() of #{session := Session} -> ba_contacts:kicked(Session,Device);_ -> ok end,ok;
+        ok -> case ba_join:status() of #{session := Session} -> ba_saved_sessions:kicked(Session,Device);_ -> ok end,ok;
         Other -> Other
     end;
 command(#{<<"method">> := <<"leave_session">>}) ->
@@ -168,7 +168,7 @@ command(#{<<"method">> := <<"kick_everyone">>}) ->
 command(_) ->
     {error, <<"Unsupported request.">>}.
 
-remember_link({ok,Link}=Result) when is_binary(Link) -> ba_contacts:link(Link),Result;
+remember_link({ok,Link}=Result) when is_binary(Link) -> ba_saved_sessions:link(Link),Result;
 remember_link(Result) -> Result.
 
 capability_key(<<"calibrate_microphone">>) -> calibrate_microphone;

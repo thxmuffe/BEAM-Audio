@@ -515,7 +515,7 @@ topic(<<"request:",Id/binary>>) when byte_size(Id)=:=32 ->
 
 %% The module that decides what a newer record means.
 deliver(#{author := A,topic := <<"device">>,value := #{<<"name">> := Name}}) ->
-    ba_contacts:observe_name(A,Name),gen_server:cast(ba_session_scope:ref(ba_join),{peer_name,A,Name});
+    ba_saved_sessions:observe_name(A,Name),gen_server:cast(ba_session_scope:ref(ba_join),{peer_name,A,Name});
 deliver(#{author := A,topic := <<"playback">>,value := V,revision := R}) ->
     ba_response_time:remote_playback(A,V#{<<"revision">> => R});
 deliver(#{author := A,topic := <<"publication:",Source/binary>>,value := V,revision := R}) ->
@@ -569,7 +569,7 @@ playback(#{<<"playing">> := Playing,<<"failed">> := Failed,<<"started">> := Star
 publication(Source,#{<<"offer">> := Offer,<<"refresh_levels">> := Refresh}=V) when map_size(V)=:=2,is_boolean(Refresh) ->
     case Offer of
         null when not Refresh -> ok;
-        #{<<"source">> := Source,<<"kind">> := <<"catalog.offer">>} -> ba_audio_stream_protocol:validate(Offer)
+        #{<<"source">> := Source,<<"kind">> := <<"catalog.offer">>} -> ba_stream_format:validate(Offer)
     end.
 levels(#{<<"levels">> := Levels,<<"sampled_at_ms">> := Time}=V)
         when map_size(V)=:=2,is_integer(Time),Time>0,Time=<9007199254740991,

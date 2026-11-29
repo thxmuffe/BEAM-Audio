@@ -35,7 +35,7 @@ handle_call(status,_,S0) ->
     MonitorAudio=maps:map(fun(_,Row) -> maps:remove(meter,Row) end,Audio),
     {reply,#{capabilities => capability_snapshot(S),monitor => capability_metrics(S,MonitorAudio),audio => Audio},S};
 handle_call(_,_,S) -> {reply,{error,unsupported},S}.
-handle_cast(audio_changed,#{audio_worker := P}=S) -> ba_device_audio:changed(P),{noreply,changed(S)};
+handle_cast(audio_changed,#{audio_worker := P}=S) -> ba_audio_worker:changed(P),{noreply,changed(S)};
 handle_cast(_,S) -> {noreply,S}.
 
 handle_info({audio_observation,P,View,Diagnostics,Trace},S) ->
@@ -47,7 +47,7 @@ handle_info(audio_worker,S) ->
     case ba_session_scope:whereis(ba_device_worker_sup) of
         undefined -> erlang:send_after(50,self(),audio_worker),{noreply,S};
         _ ->
-            case supervisor:start_child(ba_session_scope:ref(ba_device_worker_sup),#{id => audio,start => {ba_device_audio,start_link,[self()]},restart => temporary}) of
+            case supervisor:start_child(ba_session_scope:ref(ba_device_worker_sup),#{id => audio,start => {ba_audio_worker,start_link,[self()]},restart => temporary}) of
                 {ok,P} -> monitor(process,P),{noreply,S#{audio_worker => P}};
                 {error,{already_started,P}} -> {noreply,S#{audio_worker => P}};
                 _ -> erlang:send_after(250,self(),audio_worker),{noreply,S}
@@ -77,7 +77,7 @@ tell(S) ->
 %% how: always or ask. Told to peers so their controls show it; the setting can
 %% change by many routes (policy, preset, undo), so a change is noticed here.
 playback_seen(S) ->
-    Offer=case maps:is_key(<<"playback_control">>,ba_app_session:unavailable_capabilities()) of
+    Offer=case maps:is_key(<<"playback_control">>,ba_device_state:unavailable_capabilities()) of
         true -> none;
         false -> try ba_device_config:policy(playback_control) of no -> none;Policy -> Policy catch _:_ -> none end
     end,
@@ -90,7 +90,7 @@ capability_snapshot(#{instance := Instance,revision := Revision}=S0) ->
         false -> Base;
         true -> Base#{<<"audio">> => maps:from_list([{atom_to_binary(K),
             #{<<"consent">> => B,<<"state">> => atom_to_binary(maps:get(state,maps:get(K,maps:get(audio,S,#{}),#{}),waiting)),
-              <<"available">> => B andalso lists:member(maps:get(state,maps:get(K,maps:get(audio,S,#{}),#{}),waiting),[ready,running])}} || {K,B} <- maps:to_list(ba_app_session:consent()),
+              <<"available">> => B andalso lists:member(maps:get(state,maps:get(K,maps:get(audio,S,#{}),#{}),waiting),[ready,running])}} || {K,B} <- maps:to_list(ba_device_state:consent()),
                %% The capabilities wire contract has exactly these three; local gates
                %% (calibration, DSP) are not part of what Devices tell each other.
                lists:member(K,[speaker,microphone,broadcast])])}
@@ -99,7 +99,7 @@ capability_snapshot(#{instance := Instance,revision := Revision}=S0) ->
 %% Without the audio automation Worker nothing subscribes or plays here (e.g.
 %% an Inspector). Say so instead of looking idle-but-ready.
 no_worker_speaker() ->
-    case maps:get(speaker,ba_app_session:consent(),false) of
+    case maps:get(speaker,ba_device_state:consent(),false) of
         true -> #{state => unsupported,error => <<"Playback is not available on this Device yet.">>};
         false -> #{state => unsupported}
     end.

@@ -112,7 +112,7 @@ not_kept_is_answered_by_the_source_still_on_air_or_off_air_test() ->
 publication(Key,Revision,Wire) ->
     #{<<"source">> => Key,<<"revision">> => Revision,<<"offer">> => Wire,<<"refresh_levels">> => false}.
 wire(Key) ->
-    Offer=offer(Key),ba_audio_stream_protocol:offer(Key,maps:get(incarnation,Offer),Offer).
+    Offer=offer(Key),ba_stream_format:offer(Key,maps:get(incarnation,Offer),Offer).
 offer(Key) ->
     #{source_key => Key,incarnation => binary:encode_hex(crypto:strong_rand_bytes(16)),
       name => <<"Input">>,paused => false,
