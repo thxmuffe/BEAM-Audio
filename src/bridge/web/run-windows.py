@@ -73,7 +73,7 @@ def main(args):
         subprocess.run([sys.executable, ROOT / 'scripts/platforms/Windows/setup.py'], check=True)
     env = dict(os.environ, REBAR_CACHE_DIR=str(ROOT / 'builds/intermediates/rebar-cache'))
     env['PATH'] = str(OTP / 'bin') + os.pathsep + env['PATH']
-    for project in ('src/control', 'src/Services/DeviceWeb'):
+    for project in ('.', 'src/bridge/web'):
         subprocess.run([OTP / 'bin/escript.exe', REBAR, 'compile'], cwd=ROOT / project, env=env, check=True)
     if '--build-only' in args:
         return 0

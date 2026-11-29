@@ -12,7 +12,7 @@ import sys
 import zipfile
 
 HERE = Path(__file__).resolve().parent
-ROOT = HERE.parents[2]
+ROOT = HERE.parents[1]
 sys.path.insert(0, str(ROOT / 'scripts/platforms/Windows'))
 from setup import fetch  # noqa: E402  pinned, checksum-verified download via Windows curl
 TOOLS = ROOT / 'builds/intermediates/tools'

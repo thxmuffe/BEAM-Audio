@@ -6,8 +6,8 @@ configuration is `BA_RECEPTION_BIND` / `BA_RECEPTION_PORT` (or conventional `POR
 hosted service addresses remain unchanged. The explicit namespace migration
 changed the authentication domain and mailbox scope field; deploy matching
 Reception/client versions once for that migration.
-See [naming/migration](../../../docs/NAMING.md) and
-[canonical terminology](../../../docs/TERMINOLOGY.md).
+See [naming/migration](../../docs/NAMING.md) and
+[canonical terminology](../../docs/TERMINOLOGY.md).
 
 ## Stable transport boundary
 
@@ -24,14 +24,14 @@ client feature, role or audio changes must work without deploying Reception.
 Only an actual transport-contract or service-operational change needs a service
 update; do not add aliases, a membership database or application logic here.
 
-The separate [Device Web service](../DeviceWeb/README.md) uses the same Cowboy,
+The separate [Device Web service](../bridge/web/README.md) uses the same Cowboy,
 Ranch and patched Cowlib versions for an owner-local HTTP command API. It serves
 frontend assets supplied by an app; the Reception remains public authentication and
 routing infrastructure. Neither service needs a Python bridge. There is no
 change to the public service URL. The v3 reusable-invitation extension adds
 capability-scoped live mailbox lookup; it does not elect Owners, claim names,
 restore authority, store Sessions or prevent simultaneous starters. See
-[membership semantics](../../../docs/SESSION_MEMBERSHIP.md).
+[membership semantics](../../docs/SESSION_MEMBERSHIP.md).
 
 The Phoenix/Cowboy host supervises Erlang relay workers. Each Device keeps an
 outbound WebSocket connection for introductions and encrypted control messages.
@@ -48,7 +48,7 @@ cannot route new clients. The authentication domain remains unchanged.
 From Git Bash:
 
 ```sh
-src/Services/Reception/run.sh
+src/reception_service/run.sh
 ```
 
 On Windows it delegates to `run-windows.py`, which prepares a private Elixir 1.19.5
@@ -60,12 +60,12 @@ The default Reception is `ws://127.0.0.1:8765/reception` and its landing page is
 On macOS/Linux with Elixir 1.19 and a compatible OTP installed:
 
 ```sh
-bash src/Services/Reception/build.sh
-bash src/Services/Reception/run.sh
+bash src/reception_service/build.sh
+bash src/reception_service/run.sh
 ```
 
 New Sessions use the public BEAM Audio Reception configured in
-`src/control/src/ba_core.app.src` (`default_reception_url`); an invitation
+`src/ba_core.app.src` (`default_reception_url`); an invitation
 carries its Session's Reception, so joining needs no URL entry. Never use a
 localhost URL on a different device: localhost always refers to that device.
 
@@ -81,7 +81,7 @@ customizes DNS resolution only.
 `render.yaml` defines a **single** Docker web service, a generated
 `SECRET_KEY_BASE` and `/health` check. The Dockerfile builds a Phoenix release.
 The Render service `beamaudio` builds `thxmuffe/BEAM-Audio` on `main` with
-root directory `src/Services/Reception`; this directory is the Docker
+root directory `src/reception_service`; this directory is the Docker
 context and holds the Dockerfile. Automatic deploys are disabled: deploy with
 `render deploys create <service-id> --wait`. Apps use
 `wss://YOUR-SERVICE.onrender.com/reception` (`/reception` still works). Render terminates
@@ -117,7 +117,7 @@ invoke macOS certificate-store commands inside the phone sandbox.
 
 ## Protocol and behavior
 
-See [RECEPTION_PROTOCOL.md](../../../docs/RECEPTION_PROTOCOL.md) for the wire contract,
+See [RECEPTION_PROTOCOL.md](../../docs/RECEPTION_PROTOCOL.md) for the wire contract,
 credentials, bounds and restart behavior. There is no public node directory on
 this endpoint. Erlang cookies, external Erlang terms and arbitrary RPC never
 cross the relay. WSS encrypts each client-to-Reception connection; messages are not
@@ -146,7 +146,7 @@ app are outside this milestone.
 # Build the native client and shared protocol tests (OpenSound checkout).
 python build.py --test
 # With the private Elixir from run-windows.py --setup-only on PATH:
-cd src/Services/Reception
+cd src/reception_service
 mix test
 cd ../..
 python tests/Reception/release-smoke.py
@@ -164,11 +164,11 @@ its Linux/Render deployment check.
 
 ## Dependency provenance
 
-`mix.lock` and `src/control/rebar.lock` pin the server/client dependencies. Gun 2.7.0
+`mix.lock` and `rebar.lock` pin the server/client dependencies. Gun 2.7.0
 and Cowboy retain their upstream header-validation protections. Reception uses
 Hex Cowlib 2.22.0, the first release with the CVE-2026-43966 fix
 ([EEF advisory](https://cna.erlef.org/cves/CVE-2026-43966.html)); Cowboy 2.21.0
-requires it. `src/control` and Device Web still pin the equivalent upstream
+requires it. The Device runtime and Device Web still pin the equivalent upstream
 Cowlib commit `4401b858f2229abb3ea115c60924f6c77e5f8aa3`. Check `mix hex.audit`
 before deploying.
 Keep dependency licenses with deployment and app bundles.

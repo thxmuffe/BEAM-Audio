@@ -1,8 +1,8 @@
 # Integration checks
 
 Checks that span runtime processes, apps or services live here. Component unit
-tests stay beside their component: EUnit in `src/control/test/` (run
-`rebar3 eunit` from `src/control`), Swift tests in each package's `Tests/`, such as
+tests stay beside their component: EUnit in `test/` (run
+`rebar3 eunit` from the BEAM-Audio root), Swift tests in each package's `Tests/`, such as
 OpenSound's OpenSoundKit.
 
 ## Run every test
@@ -19,7 +19,7 @@ every result and is saved to `builds/test-results/TIMESTAMP/summary.json`. Exit
 status is 0 if all selected tests passed, 1 if any failed, and 2 if any were
 unavailable: a different OS, a missing executable, packaged build or optional
 dependency. The runner does not build native components; build them first. Run
-`rebar3 compile` in `src/control` before the control smoke tests, so they load
+`rebar3 compile` in the BEAM-Audio root before the control smoke tests, so they load
 current code. A subset never reports that all tests passed.
 
 | Directory | What it checks |

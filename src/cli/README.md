@@ -10,7 +10,7 @@ macOS; it does not deploy or launch processes on remote machines.
 From BEAM-Audio, with the existing OTP 29/rebar3/Xcode/native prerequisites:
 
 ```sh
-bash src/Tools/CLI/build.sh
+bash src/cli/build.sh
 export PATH="$PWD/bin:$PATH"
 beamaudio --help
 beamaudio new device --help
@@ -46,7 +46,7 @@ user profile's ACL rather than POSIX modes.
 The terminal/embedded monitor shows `Clock`: this Device's UTC, where it read
 it (time server or system clock) and how long ago, with the time server's error
 if it did not answer. Every Device reads UTC itself; see
-[Session time](../../../docs/SESSION_TIME.md).
+[Session time](../../docs/SESSION_TIME.md).
 Run Both updates the native apps, not an already-running managed Web Device.
 The Mac Web shortcut now stops the existing named Web Device and starts it again
 with its existing identity and newly built code. CLI users can do the same with
@@ -76,7 +76,7 @@ scope, or pass a scope ID from `list_sessions` to select it explicitly.
 The existing owner-local socket, instance check, Session router and Device
 argument/privilege/consent validation are reused. A new command declared by
 `ba_device_api:methods/0` is automatically callable without another CLI parser
-or wrapper. The API dispatcher in `src/control/src/bridge/ba_device_api.erl` defines
+or wrapper. The API dispatcher in `src/bridge/ba_device_api.erl` defines
 its arguments. This is a JSON adapter to that API, not reflection over Erlang
 exports, `apply`, eval or Distributed Erlang. Process creation/stop/kill keep
 their existing lifecycle commands. Convenience commands remain available.

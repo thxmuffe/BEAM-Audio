@@ -1,30 +1,35 @@
-# Shared BEAM control runtime
+# The Device runtime (ba_core)
 
 The runtime uses local OTP supervision and authenticated scoped messages.
 Ordinary Devices never obtain Distributed Erlang connectivity. Devices hold
 `grant`, `on_air` and `kick_everyone` privileges, independent of process placement.
 
-Sources are grouped by area under `src/` (rebar3 compiles them recursively;
-module names do not depend on folders):
+Everything under `src/` is lower case and grouped by part of the system. The
+Erlang parts are built from the repository's root `rebar.config` (module
+names do not depend on folders); their unit tests are in `../test/`.
 
 | Folder | Holds |
 | --- | --- |
 | `src/` (top) | the Device runtime itself: the application, root supervisor, runtime start |
-| `bridge/` | between the BEAM and the app around it: JSON bridges (Mac stdio, iOS loopback), the Device API, pushed views |
-| `device/` | this Device's own resources: settings, checkpoints, how it answers requests (policies, approvals), handler, label, Session memory, playback control |
-| `requests/` | how every request is handled: the pipeline, the request board, privileges |
-| `authentication/` | who wrote a message and whether it holds the link: Device key, invitation key, join certificates, envelope key |
-| `gossip/` | how messages behave: records, rules, anti-entropy, timing, join and leave, chat |
-| `communication/` | how messages are formed, sent and received: COSE framing, wire IDs, direct ICE paths, the link protocol |
-| `invitation/` | invitation links and one link's namespace: passport, scope, open Sessions, membership, supervisors |
-| `clock/` | UTC per Device, the monotonic mapping, SNTP, Response time |
-| `reception/` | Reception connections and routing |
-| `audio_streams/` | the OTP side of audio streams: supervisor, publications and capture, subscriptions, stream setup, stream format |
-| `audio_engine/` | owner of the native engine port, ICE configuration |
-| `monitoring/` | monitor, audio diagnostics and levels, inspection, counters, crash notices |
-| `cli/` | the command-line tool |
+| `audio/engine/` | owner of the native engine port, ICE configuration |
+| `audio/streams/` | the OTP side of audio streams: supervisor, publications and capture, subscriptions, stream setup, stream format |
+| `audio/native/` | the C++ engine (`core/`) and its OS audio layers (`platforms/`) |
+| `network/communication/` | how messages are formed, sent and received: COSE framing, JSON, wire IDs, direct ICE paths, the link protocol |
+| `network/gossip/` | how messages behave: records, rules, anti-entropy, timing, join and leave, chat |
+| `network/reception/` | this Device's Reception connections and routing |
+| `network/invitation/` | invitation links and one link's namespace: the link, this Device in one Session, Session records, scope, open Sessions, supervisors |
+| `network/authentication/` | who wrote a message and whether it holds the link: Device key, invitation key, join certificates, envelope key |
+| `device/` | this Device's own resources: handler and audio Worker, label, execution checks, playback control, the UI snapshot |
+| `device/configuration/` | what every Device restores at start: settings, checkpoints, consent and request policies, remembered Sessions |
+| `device/clock/` | UTC per Device, the monotonic mapping, SNTP, Response time |
+| `device/requests/` | how every request is handled: the pipeline, the request board, privileges |
+| `device/monitoring/` | every Device can monitor: monitor, audio diagnostics and levels, inspection, counters, crash notices |
+| `bridge/` | between the BEAM and the app around it: JSON bridges (Mac stdio, iOS loopback), the Device API, pushed views; `platforms/` the native side (iOS in-process BEAM, identity storage); `web/` DeviceWeb, which serves the web UI to a browser (its own build) |
+| `cli/` | the command-line Device: launcher and its Erlang modules (part of ba_core) |
+| `reception_service/` | the Reception service deployed on Render (Elixir, its own build) |
+| `styles/` | shared logo artwork; shared styles for tooling later |
 
-The layout and the renames still to come are in [CODE_LAYOUT.md](../../docs/CODE_LAYOUT.md).
+The layout and the renames still to come are in [CODE_LAYOUT.md](../docs/CODE_LAYOUT.md).
 
 In Automatic, while any unpaused input is published (system capture, microphone or another
 source), the Device automatically requests a shared Response time of 2.5 times
@@ -36,10 +41,10 @@ unchanged. Grant holders sign changes; other members request them through the
 authenticated Session request path, including microphone-only publishers.
 Passing a numeric `offset_ms` to `offset` pins that delay. Passing `"automatic"`
 resumes adjustment from the current value. The mode travels with signed Session
-settings. See [timing](../../docs/SESSION_TIME.md).
+settings. See [timing](../docs/SESSION_TIME.md).
 
 Compile with `rebar3 compile` here. Run repository EUnit checks with `rebar3 eunit`
-from this directory; see [builds](../../docs/BUILDING.md). Use private persistent `BA_STATE_DIR` and
+from this directory; see [builds](../docs/BUILDING.md). Use private persistent `BA_STATE_DIR` and
 `BA_IDENTITY_SEED` for a stable Device. Never print or share identity seeds.
 
 `ba_runtime:start()` starts an idle runtime. `ba_join:create/2`,
@@ -52,17 +57,17 @@ reads and bounded log reads, including log validation and the chunk-size limit
 used by the Device API and CLI. Plain capabilities remain public within an
 authorized Session. `ba_session_control` sends synchronous peer reads through
 one helper for transport errors and caller bookkeeping. See the
-[CLI usage guide](../Tools/CLI/README.md#inspect-consent-and-log-downloads).
+[CLI usage guide](CLI/README.md#inspect-consent-and-log-downloads).
 
 Contracts and local consent gate Workers independently of admission. Shared
 clock targets remain in Erlang; native hosts process and transport audio. Reception provides
 connection authentication, live mailbox lookup and bounded opaque routing.
 
-Read [architecture](../../docs/ARCHITECTURE.md),
-[membership](../../docs/SESSION_MEMBERSHIP.md),
-[protocol](../../docs/SESSION_CONTROL_PROTOCOL.md),
-[streams](../../docs/SESSION_STREAMS.md),
-[timing](../../docs/SESSION_TIME.md) and [current limits](../../docs/PROGRESS.md).
+Read [architecture](../docs/ARCHITECTURE.md),
+[membership](../docs/SESSION_MEMBERSHIP.md),
+[protocol](../docs/SESSION_CONTROL_PROTOCOL.md),
+[streams](../docs/SESSION_STREAMS.md),
+[timing](../docs/SESSION_TIME.md) and [current limits](../docs/PROGRESS.md).
 
 ## Parallel web Sessions
 

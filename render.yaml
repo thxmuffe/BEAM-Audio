@@ -2,7 +2,7 @@ services:
   - type: web
     name: beamaudio
     runtime: docker
-    rootDir: src/Services/Reception
+    rootDir: src/reception_service
     dockerfilePath: ./Dockerfile
     dockerContext: .
     numInstances: 1

@@ -12,7 +12,7 @@ mkdir -p "$(dirname "$OUTPUT")" "$WORK"
 # Objects stay on disk so dsymutil can collect their DWARF for crash traces.
 FLAGS=(-std=c++17 -O2 -g -Wall -Wextra -mmacosx-version-min=14.2 -I "$DEPS/include" -I "$EI/include")
 OBJECTS=()
-for SOURCE in "$ROOT"/src/AudioEngine/core/*.cpp "$ROOT/src/AudioEngine/platforms/macOS/engine_shell.mm"; do
+for SOURCE in "$ROOT"/src/audio/native/core/*.cpp "$ROOT/src/audio/native/platforms/macOS/engine_shell.mm"; do
   OBJECT="$WORK/$(basename "$SOURCE").o"
   xcrun clang++ "${FLAGS[@]}" -fobjc-arc -c "$SOURCE" -o "$OBJECT"
   OBJECTS+=("$OBJECT")
@@ -21,7 +21,7 @@ done
 xcrun clang++ -mmacosx-version-min=14.2 "${OBJECTS[@]}" \
   -L "$DEPS/lib" -L "$EI/lib" -lFLAC -lsrtp2 -lsamplerate -ljuice -lcpptrace -ldwarf -lzstd -lz -lei \
   -framework Foundation -framework CoreAudio -framework AudioToolbox -framework AVFoundation \
-  -Wl,-sectcreate,__TEXT,__info_plist,"$ROOT/src/Tools/CLI/AudioInput-Info.plist" \
+  -Wl,-sectcreate,__TEXT,__info_plist,"$ROOT/src/cli/AudioInput-Info.plist" \
   -o "$OUTPUT" 2> >(grep -v 'was built for newer' >&2)
 # Keep DWARF next to the binary so crash traces show files and lines.
 dsymutil "$OUTPUT" -o "$OUTPUT.dSYM"

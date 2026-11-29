@@ -114,7 +114,7 @@ def catalog(product):
                     p.parent if p.name.startswith('test_') else root, platform, tuple(required), modules, ()))
     # Integration scripts load the default core ebin, not EUnit's test profile.
     # Build it first, even on a checkout where only test-profile artifacts exist.
-    result.sort(key=lambda t: 0 if t.name == f'{CORE.name}/src/control/rebar.config (EUnit)' else 1)
+    result.sort(key=lambda t: 0 if t.name == f'{CORE.name}/rebar.config (EUnit)' else 1)
     return result
 
 

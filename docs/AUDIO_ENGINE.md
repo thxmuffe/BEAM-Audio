@@ -13,18 +13,18 @@ sample or encoded packet passes through Erlang; no decision is made in C++.
 ```
 UI (Swift / web)            commands and state only
         │
-Erlang/OTP (src/control)
+Erlang/OTP (src/)
   trust, keys, peers, routes, network changes, Session clock,
   stream setup, supervision, crash reporting to chat
         │  control protocol (length-prefixed messages)
         ▼
-C++ engine (src/AudioEngine/core)            one codebase, all platforms
+C++ engine (src/audio/native/core)            one codebase, all platforms
   UDP sockets · SRTP · FLAC · NACK/RTX · RTCP sender reports ·
   timestamp ring buffer · clock mapping · one resampling stage at the player ·
   mixing · DSP · counters
         │  two C functions, in-process
         ▼
-Platform shell (src/AudioEngine/platforms/<platform>)
+Platform shell (src/audio/native/platforms/<platform>)
   permissions, audio session, device callbacks, system capture
         │
 OS audio (Core Audio, WASAPI, AAudio/Oboe, PipeWire)
@@ -150,7 +150,7 @@ than behind a portable audio library.
 | Android | Oboe/AAudio | C++ + Kotlin |
 | Linux | PipeWire | C++ |
 
-## Source layout (`src/AudioEngine/core/`)
+## Source layout (`src/audio/native/core/`)
 
 | File | Role |
 | --- | --- |
@@ -165,8 +165,8 @@ than behind a portable audio library.
 | `term.*` | Erlang external term format via OTP's `ei` |
 | `crash.cpp` | crash reports (cpptrace) |
 
-The macOS shell is `src/AudioEngine/platforms/macOS/engine_shell.mm`; the Erlang owner
-is `src/control/src/audio_engine/ba_audio_engine.erl`. Build with
+The macOS shell is `src/audio/native/platforms/macOS/engine_shell.mm`; the Erlang owner
+is `src/audio/engine/ba_audio_engine.erl`. Build with
 `scripts/platforms/macOS/build-engine.sh` (pinned libraries via
 `prepare-engine-deps.py`).
 

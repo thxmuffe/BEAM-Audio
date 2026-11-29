@@ -2,8 +2,8 @@
 
 Every check here runs disposable Devices: a temporary state directory, a fresh
 identity, no product app and no audio hardware. They exit when done. Run them
-from the BEAM-Audio root after `rebar3 compile` in `src/control`, and after
-`bash src/Tools/CLI/build.sh` for the CLI checks. Unless stated otherwise, they
+from the BEAM-Audio root after `rebar3 compile` in the BEAM-Audio root, and after
+`bash src/cli/build.sh` for the CLI checks. Unless stated otherwise, they
 start their own local Reception (`../Reception/local_reception.py`).
 
 Devices exchange everything as gossip: promises (what a Device says about
@@ -32,7 +32,7 @@ JSON lines on stdin and stdout.
 ## Public CLI checks
 
 These use only the `beam-audio` CLI, the same way an agent diagnoses a real
-Session ([CLI guide](../../src/Tools/CLI/README.md)). The CLI keeps user settings
+Session ([CLI guide](../../src/cli/README.md)). The CLI keeps user settings
 and state like an app does. `cli-session-smoke.py` therefore gives its test
 Devices Inspect consent through their own settings files, as a user would.
 

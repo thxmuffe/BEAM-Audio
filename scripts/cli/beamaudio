@@ -1,4 +1,4 @@
 #!/bin/sh
 set -eu
 ROOT=$(CDPATH= cd -- "$(dirname -- "$0")/../.." && pwd)
-exec escript "$ROOT/src/Tools/CLI/beam-audio" "$@"
+exec escript "$ROOT/src/cli/beam-audio" "$@"

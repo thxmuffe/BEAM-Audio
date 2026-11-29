@@ -93,7 +93,7 @@ new_device(A,Root) ->
     %% Observation and control are platform independent; audio needs the
     %% engine built for this platform (macOS, Windows).
     case Enabled=/=[] andalso not filelib:is_regular(ba_audio_engine:program(filename:join(Root,"builds"))) of
-        true -> fail(2,<<"Missing audio engine; run bash src/Tools/CLI/build.sh (Windows: python scripts/platforms/Windows/build-engine.py).">>);
+        true -> fail(2,<<"Missing audio engine; run bash src/cli/build.sh (Windows: python scripts/platforms/Windows/build-engine.py).">>);
         false -> ok
     end,
     Instance=binary_to_list(binary:encode_hex(crypto:strong_rand_bytes(16))),
@@ -113,7 +113,7 @@ new_device(A,Root) ->
             case filelib:is_dir(Assets) andalso filelib:is_regular(filename:join([Root,
                     "builds/intermediates/DeviceWeb/default/lib/ba_device_web/ebin/ba_device_web.app"])) of
                 true -> C0#{web => #{assets => list_to_binary(filename:absname(Assets)),port => maps:get(web_port,A,8766)}};
-                false -> fail(2,<<"Check --web-assets and build the service: bash src/Services/DeviceWeb/build.sh.">>)
+                false -> fail(2,<<"Check --web-assets and build the service: bash src/bridge/web/build.sh.">>)
             end
     end,
     {Name,D}=case ba_cli_store:reserve(BaseName,maps:get(next_instance,A,false),maps:with([instance,name,socket],Candidate)) of

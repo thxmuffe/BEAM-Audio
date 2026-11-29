@@ -1,5 +1,36 @@
 # Current implementation and validation
 
+## Code layout: audio, network, device, bridge — 2026-11-29
+
+- Owner's grouping, all lower case: `src/audio/` (`engine/` Erlang owner,
+  `streams/`, `native/` the C++ engine with `core/` and `platforms/`),
+  `src/network/` (communication, gossip, reception, invitation,
+  authentication), `src/device/` (its own modules plus configuration, clock,
+  requests and monitoring: every Device can monitor), `src/bridge/` with
+  DeviceWeb as `bridge/web/` (the bridge for browsers: it serves the web UI and
+  the Device API over HTTP; its own build so the core ships without Cowboy),
+  `src/cli/`, `src/reception_service/` and `src/styles/` (was Branding: logo
+  now, shared tooling styles later).
+- Build scripts in both repos, Dockerfile, render.yaml, the Xcode project and
+  the docs follow. **Render:** `rootDir` is now `src/reception_service`.
+
+## Code layout: flat src, configuration, CLI — 2026-11-29
+
+- Owner: no deep nesting. The runtime's parts are folders directly in `src/`
+  (lower case), separate components keep capital names (`AudioEngine/`,
+  `CLI/`, `Services/`, `Branding/`). The root `rebar.config` builds ba_core
+  from an explicit list of part folders, so DeviceWeb and Reception keep their
+  own builds; unit tests moved to `test/`; the build output stays in
+  `builds/intermediates/control`.
+- New `configuration/`: what every Device restores at start (`ba_settings`,
+  `ba_device_store`, `ba_device_config`, `ba_contacts`).
+- The CLI is `src/CLI/` (launcher plus its Erlang modules); `src/Tools` is
+  gone. The native bridge pieces (`ba_beam.c`, identity storage) are
+  `src/bridge/platforms/`.
+- Removed: `src/control/_build` (a stale build from before `base_dir`) and the
+  old root `rebar.config`/`rebar.lock`, which still named Reception as an
+  Erlang app. Scripts in both repos, the Xcode project and the docs follow.
+
 ## Code layout step 6: membership split — 2026-11-29
 
 - `ba_session_membership` → `invitation/ba_session`: one process for this

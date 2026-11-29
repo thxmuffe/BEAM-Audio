@@ -8,7 +8,7 @@ case "$(uname -s)" in
     python "$ROOT/scripts/platforms/Windows/setup.py"
     OTP="$ROOT/builds/intermediates/Windows/otp"
     export PATH="$OTP/bin:$PATH" REBAR_CACHE_DIR="$ROOT/builds/intermediates/rebar-cache"
-    (cd "$ROOT/src/control" && "$OTP/bin/escript.exe" "$ROOT/builds/intermediates/tools/rebar3" compile)
+    (cd "$ROOT" && "$OTP/bin/escript.exe" "$ROOT/builds/intermediates/tools/rebar3" compile)
     python "$ROOT/scripts/platforms/Windows/build-engine.py"
     echo "BEAM Audio build complete: windows. Artifacts: $ROOT/builds"
     exit 0 ;;
@@ -25,7 +25,7 @@ if [ -z "${DEVELOPER_DIR:-}" ] && [ -d /Applications/Xcode.app/Contents/Develope
   export DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer
 fi
 export PATH="/opt/homebrew/bin:$PATH" REBAR_CACHE_DIR="$ROOT/builds/intermediates/rebar-cache"
-(cd "$ROOT/src/control" && rebar3 compile)
+(cd "$ROOT" && rebar3 compile)
 python3 "$ROOT/scripts/place-elixir-runtime.py"
 if [ "$TARGET" = all ] || [ "$TARGET" = mac ]; then
   # Audio runs in the native engine under Erlang control.

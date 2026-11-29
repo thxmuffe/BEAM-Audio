@@ -421,7 +421,7 @@ Track requests (Next/Previous) work only with Music on macOS.
 `dsp` consent that gates nothing (revisit with Processing);
 `audio_automation=false` observer states; test-only exports; PROGRESS.md
 condensation. Noted 2026-11-28, not fixed yet (owner: note only):
-- `src/control/test/ba_audio_catalog_events_tests.erl` has a syntax error and
+- `test/ba_audio_catalog_events_tests.erl` has a syntax error and
   blocks the EUnit runner; it tests an old receiver shape.
 - Stale docs: `AUDIO_NETWORKING.md` (Buffee, Manager, an independent playback
   target per packet), `SESSION_CONTROL_PROTOCOL.md` (Manager job records),

@@ -1,7 +1,7 @@
-# Build context: this directory (Render root directory src/Services/Reception).
+# Build context: this directory (Render root directory src/reception_service).
 FROM elixir:1.19.5-otp-28@sha256:d170fadffd75b36146ff40b6e8d5cc881c59d136ae5a2c34a1b394ec33b6cffa AS build
 ENV MIX_ENV=prod
-WORKDIR /app/src/Services/Reception
+WORKDIR /app/src/reception_service
 RUN mix local.hex --force && mix local.rebar --force
 COPY mix.exs mix.lock ./
 COPY config ./config

@@ -38,7 +38,7 @@ version = subprocess.check_output(['erl', '-noshell', '-eval',
 assert version == '17.1.1', f'Expected ERTS 17.1.1 compiler, got {version}'
 env = dict(os.environ, REBAR_CACHE_DIR=str(ROOT / 'builds/intermediates/rebar-cache'),
            ERL_CRASH_DUMP=str(ROOT / 'builds/intermediates/iOS/prepare-erl_crash.dump'))
-subprocess.run(['rebar3', 'compile'], cwd=ROOT / 'src/control', env=env, check=True)
+subprocess.run(['rebar3', 'compile'], cwd=ROOT, env=env, check=True)
 resources = ROOT / f'builds/intermediates/iOS/Resources-{target}/runtime'
 # Resources are generated: replace, never merge obsolete modules into the app.
 if resources.exists():

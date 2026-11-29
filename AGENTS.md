@@ -6,7 +6,7 @@ This is a small personal project worked on directly by the owner and assistant. 
 
 The public CLI can join an existing Session from its invitation and inspect its
 Devices from a terminal; no product UI is required. Read
-[CLI usage](src/Tools/CLI/README.md) before writing a custom probe or driving an
+[CLI usage](src/cli/README.md) before writing a custom probe or driving an
 app to investigate runtime/audio behavior. Use the public CLI for high-level
 regression tests where it exposes the required operation.
 
@@ -175,13 +175,17 @@ Act as an experienced **Erlang/OTP architect**, not merely a coding assistant.
   background dependency of ordinary Devices. Existing full-mesh control is a
   limitation to replace incrementally, not a pattern to extend.
 - Do not give mutually untrusted Session devices Distributed Erlang connectivity or the ability to invoke arbitrary remote functions. Keep supervision local and cross-device operations authenticated, allowlisted and scoped to explicit permissions.
-- Implementation sources belong under `src/`: platform apps in `src/Apps/`, app-specific shared code in `src/Apps/Shared/`, the native audio engine and its platform layers in `src/AudioEngine/`, the Erlang Device runtime in `src/control/`, and independently deployed services in `src/Services/`. Cross-component integration checks belong in top-level `tests/`; component unit tests can stay beside their component. Documentation belongs in `docs/` and repository-wide tooling in `scripts/`.
-- All Erlang lives in `src/control/src/<part>/`, one folder per part of the
-  system ([docs/CODE_LAYOUT.md](docs/CODE_LAYOUT.md)); `src/AudioEngine/` holds
-  the native engine (`core/`) and its OS layers (`platforms/<platform>/`) only.
-  Keep the Erlang audio parts (`audio_streams/`, `audio_engine/`) platform
+- Implementation sources belong under `src/`, all lower case and grouped by
+  part of the system ([docs/CODE_LAYOUT.md](docs/CODE_LAYOUT.md)): `audio/`
+  (Erlang `engine/` and `streams/`, the C++ engine in `native/`), `network/`,
+  `device/`, `bridge/` (including DeviceWeb in `bridge/web/`), `cli/`,
+  `reception_service/` and `styles/`. Product apps live in OpenSound's
+  `src/Apps/`. The Erlang runtime builds from the root `rebar.config`; its
+  unit tests are in `test/`, cross-component checks in `tests/`, documentation
+  in `docs/` and repository-wide tooling in `scripts/`.
+- Keep the Erlang audio parts (`audio/engine/`, `audio/streams/`) platform
   independent. Platform audio bindings and native helpers belong under
-  `src/AudioEngine/platforms/<platform>/`. Adapters supply source-format descriptions,
+  `src/audio/native/platforms/<platform>/`. Adapters supply source-format descriptions,
   timing metadata and bounded summaries, never audio sample blocks or encoded
   media payloads. Shared Erlang code owns publication metadata, presentation
   policy and backend lifecycle; native components carry and process the audio
@@ -212,7 +216,7 @@ tooling, tests and project documentation. Commercial UI/app sources live in the
 sibling OpenSound repository. Use docs/PLAN.md and docs/PROGRESS.md here for
 shared status. App packaging may consume this checkout through BEAM_AUDIO_ROOT;
 keep generated core artifacts under this repository's builds/.
-Canonical shared PNG/SVG logo artwork belongs in `src/Branding/`. OpenSound keeps
+Canonical shared PNG/SVG logo artwork belongs in `src/styles/`. OpenSound keeps
 its commercial product name while using the BEAM-Audio logo and, where space
 permits, “Powered by BEAM-Audio”; platform icon copies are derived from this art.
 

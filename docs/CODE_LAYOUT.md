@@ -10,9 +10,9 @@ helper like an Inspector included: it is a Device without audio. Erlang decides
 and connects; native code owns the audio.
 
 A Device is one app process with three layers: its UI, the BEAM runtime
-(`src/control`) and the native audio engine (`src/AudioEngine`). The apps that
+(`src/<part>/`) and the native audio engine (`src/audio/native`). The apps that
 put them together are in `src/Apps/<platform>` (OpenSound),
-`src/Services/DeviceWeb` and `src/Tools/CLI`.
+`src/bridge/web` and `src/cli`.
 
 ## Rules for the refactor
 
@@ -30,11 +30,15 @@ put them together are in `src/Apps/<platform>` (OpenSound),
 ## Layout
 
 ```
-src/control/src/        ba_app, ba_sup, ba_runtime, ba_core.app.src: the Device runtime
-  bridge/  device/  requests/  authentication/  invitation/
-  gossip/  communication/  reception/  clock/
-  audio_streams/  audio_engine/  monitoring/  cli/
-src/AudioEngine/        core/ (C++ engine)  platforms/{macOS,iOS,Windows}
+rebar.config            builds the Device runtime (ba_core); unit tests in test/
+src/                    ba_app, ba_sup, ba_runtime, ba_core.app.src
+  audio/                engine/  streams/  native/{core, platforms}   (native = C++)
+  network/              communication/  gossip/  reception/  invitation/  authentication/
+  device/               (own resources)  configuration/  clock/  requests/  monitoring/
+  bridge/               (native JSON bridges, Device API, view stream)  platforms/  web/ (DeviceWeb)
+  cli/                  launcher and ba_cli* (part of ba_core)
+  reception_service/    the Reception on Render (Elixir, own build)
+  styles/               logo artwork; shared styles for tooling later
 ```
 
 ### Top: the Device runtime
@@ -48,34 +52,42 @@ runtime start.
 | ba_device_api | ba_device_api | the one list of UI and CLI commands |
 | ba_view_stream | ba_view_stream | what a window shows, pushed on change |
 
-### `device/`: this Device's own resources
+`bridge/platforms/<platform>/` is the native side of the bridge: the iOS
+in-process BEAM (`ba_beam.c`) and the identity storage (Apple Keychain,
+Windows).
+
+### `device/configuration/`: what every Device restores at start
 | Today | Becomes | Responsibility |
 |---|---|---|
 | ba_settings | ba_settings | settings.config, launch configuration |
 | ba_device_store | ba_device_store | small checkpoints |
 | ba_device_config | ba_device_config | how this Device answers: consent and request policies (Always, Ask, No), pending approvals, undo/redo, presets |
+| ba_contacts | ba_saved_sessions | remembered Sessions, links and last-seen names |
+
+### `device/`: this Device's own resources
+| Today | Becomes | Responsibility |
+|---|---|---|
 | ba_device_permission | ba_device_permission | execution checks for local uses |
 | ba_device_label | ba_device_label | display name and OS metadata |
 | ba_device_handler, ba_device_sup, ba_device_worker_sup | same | capabilities and the audio Worker |
 | ba_app_session | ba_device_state | consent, capabilities, exclusions, the UI snapshot |
-| ba_contacts | ba_saved_sessions | remembered Sessions, links and last-seen names |
 | ba_playback_control | ba_playback_control | Music control on this Device |
 
-### `requests/`: how every request is handled
+### `device/requests/`: how every request is handled
 The one pipeline: authenticate, authorize, the executor of the kind, approve.
-How this Device answers (policies, the person's approval) is in `device/`.
+How this Device answers (policies, the person's approval) is in `configuration/`.
 | Today | Becomes | Responsibility |
 |---|---|---|
 | ba_requests | done | the request/approval pipeline |
 | ba_request_board | done | signed request entries |
 | ba_privileges | done | asking for, giving and taking privileges; their promises; the request board's answers |
 
-### `authentication/`: who wrote a message, and whether it holds the link
+### `network/authentication/`: who wrote a message, and whether it holds the link
 | Today | Becomes | Responsibility |
 |---|---|---|
 | ba_authentication | done (from ba_session_passport and ba_device_store) | the Device key pair, invitation key, join certificates, envelope key, signed documents |
 
-### `gossip/`: how messages behave
+### `network/gossip/`: how messages behave
 The rules: records and who may write them, newest revision wins, promises and
 observations, lifetimes, digests, anti-entropy and when to send.
 | Today | Becomes | Responsibility |
@@ -85,7 +97,7 @@ observations, lifetimes, digests, anti-entropy and when to send.
 | ba_join | done | entering and leaving one link's gossip ring: create, join, leave, kick everyone |
 | ba_chat | done | chat lines and local notices |
 
-### `communication/`: how messages are formed, sent and received
+### `network/communication/`: how messages are formed, sent and received
 | Today | Becomes | Responsibility |
 |---|---|---|
 | ba_cose, ba_hex, ba_json | same | COSE framing (CBOR, signing and sealing), wire IDs, bounded JSON |
@@ -95,7 +107,7 @@ observations, lifetimes, digests, anti-entropy and when to send.
 Reception is its own part below. Audio's ICE runs in the native engine
 (libjuice), configured from `audio_engine/`.
 
-### `invitation/`: invitation links and one link's namespace
+### `network/invitation/`: invitation links and one link's namespace
 | Today | Becomes | Responsibility |
 |---|---|---|
 | ba_invitation | done | the link format (v6 only), the Session ID, the Reception mailbox |
@@ -105,7 +117,7 @@ Reception is its own part below. Audio's ICE runs in the native engine
 | ba_sessions | ba_sessions | open Sessions (tabs) on this Device; always at least one, each in its own scope |
 | ba_session_sup, ba_session_runtime_sup | same | supervision per Session |
 
-### `clock/`: synchronisation between Devices
+### `device/clock/`: synchronisation between Devices
 | Today | Becomes | Responsibility |
 |---|---|---|
 | ba_clock | done | UTC by SNTP; monotonic → UTC mapping |
@@ -113,21 +125,21 @@ Reception is its own part below. Audio's ICE runs in the native engine
 | ba_sntp | ba_sntp | |
 | ba_response_time | ba_response_time | the Session's playback delay and its measurement |
 
-### `reception/`: everything that goes through Reception (Render)
+### `network/reception/`: everything that goes through Reception (Render)
 | Today | Becomes | Responsibility |
 |---|---|---|
 | ba_reception | done | Reception connections of one Session, its view, send |
 | ba_reception_connection | done | one authenticated WebSocket |
 | ba_reception_sup | done | |
 
-The Reception service is `src/Services/Reception` (Elixir app `reception`,
+The Reception service is `src/reception_service` (Elixir app `reception`,
 WebSocket at `/reception`, authentication domain `beamaudio-reception/v1:`).
 Its local builds go to `builds/Reception/` (`mix/`, `deps/`, `release/`).
 Render builds the image itself from the repository with the service's
 Dockerfile (`render.yaml` at the repository root), so nothing in `builds/` is
 deployed.
 
-### `audio_streams/`: the OTP part that builds audio stream channels
+### `audio/streams/`: the OTP part that builds audio stream channels
 | Today | Becomes | Responsibility |
 |---|---|---|
 | ba_audio_sup | ba_audio_sup | supervisor for engine, sources and media |
@@ -138,14 +150,14 @@ deployed.
 | ba_device_audio | ba_audio_worker | the Device's audio Worker |
 | ba_audio_stream_protocol | ba_stream_format | offers, descriptors (FLAC over SRTP) |
 
-### `audio_engine/`: the Erlang owner of the native engine
+### `audio/engine/`: the Erlang owner of the native engine
 | Today | Becomes | Responsibility |
 |---|---|---|
 | ba_audio_engine | ba_audio_engine | engine port, commands, clock mapping, crash reports |
 | ba_audio_route | ba_audio_route | ICE configuration, network changes |
 | ba_native_env | ba_native_env | the engine's environment without secrets |
 
-### `monitoring/`
+### `device/monitoring/` (every Device can monitor)
 | Today | Becomes | Responsibility |
 |---|---|---|
 | ba_session_monitor | ba_monitor | Session observation for monitor and Inspectors |
@@ -154,10 +166,12 @@ deployed.
 | ba_diagnostics | ba_diagnostics | failure counters |
 | ba_session_log_h | ba_crash_notices | crashes to chat |
 
-### `cli/`
-Stays as it is (ba_cli, ba_cli_device, ba_cli_monitor, ba_cli_store).
+### `src/cli/`
+The command-line Device: its launcher (`beam-audio`, `build.sh`) and its
+Erlang modules (ba_cli, ba_cli_device, ba_cli_monitor, ba_cli_store), which
+are part of ba_core.
 
-### `src/AudioEngine/`
+### `src/audio/native/`
 `core/`: the platform-independent C++ engine (speaker and timing, capture, FLAC,
 SRTP, ICE, recovery, control terms, crash reports). `platforms/<platform>/`:
 the OS audio input and output (Core Audio, RemoteIO with the shared audio
@@ -179,7 +193,7 @@ session and the broadcast extension, WASAPI).
 ## Steps (Claude stops after each)
 
 1. **Done 2026-11-29.** Files moved into these folders, with no renames and no
-   code changes; `src/Audio` became `src/AudioEngine` (`engine/` → `core/`,
+   code changes; `src/Audio` became `src/audio/native` (`engine/` → `core/`,
    `adapters/` → `platforms/`). `ba_session_membership` waits in
    `invitation/` until step 6 splits it.
 2. **Done 2026-11-29.** Reception: the renames; "desk" and the Reception
@@ -187,6 +201,17 @@ session and the broadcast extension, WASAPI).
    (`receptions` in invitations, the API and settings; `BA_RECEPTION_BIND/PORT`;
    only `/reception`); the service folder and builds; the probe's checks for
    long-gone modules.
+6c. **Done 2026-11-29.** Grouping (owner): `audio/` (engine, streams,
+   native C++), `network/` (communication, gossip, reception, invitation,
+   authentication), `device/` (configuration, clock, requests, monitoring:
+   every Device can monitor), `bridge/` with DeviceWeb as `bridge/web/`,
+   `cli/`, `reception_service/`, `styles/` (was Branding); everything lower
+   case.
+6b. **Done 2026-11-29.** Flat layout (owner): the parts moved from
+   `src/control/src/` to `src/`, the build to the root `rebar.config` (unit
+   tests in `test/`), new `configuration/`, the CLI to `src/cli/`, the native
+   bridge pieces to `bridge/platforms/`; `src/control/_build` and the old root
+   rebar files removed.
 2b. **Done 2026-11-29.** New parts `communication/`, `requests/` and
    `authentication/`; `ba_authentication` takes the keys, join certificates
    and signed documents from `ba_session_passport` and the identity from

@@ -90,7 +90,7 @@ def main():
     args = parser.parse_args()
     # Uses the same real Reception as the apps; does not start a separate service or GUI.
     paths = list((ROOT / "builds/intermediates/control/default/lib").glob("*/ebin"))
-    assert paths, "Run rebar3 compile in src/control first"
+    assert paths, "Run rebar3 compile in the BEAM-Audio root first"
     output = ROOT / "builds/intermediates/session-control-check"
     output.mkdir(parents=True, exist_ok=True)
     subprocess.run([shutil.which("erlc"), "-Werror", "-o", str(output),
