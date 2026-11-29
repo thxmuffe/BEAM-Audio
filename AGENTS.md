@@ -62,8 +62,7 @@ Session) and `kick_everyone` (kick one Device or everyone; anyone may rejoin
 with the permanent invitation link, so nothing is ended or destroyed). Privileges are requested and a `grant` holder
 answers; creating a Session gives the creator all three. Chef, Guest and Owner
 are retired words: do not add them to new code, documentation or UI. On the
-signed wire `grant` stays `owner`, `on_air` stays `stream_publish` and
-`kick_everyone` stays `end_session`. End, Destroy and moderator are retired
+wire a privilege is its name (2026-11-29). End, Destroy and moderator are retired
 words for kicking (2026-11-28); see docs/TERMINOLOGY.md. Session
 privileges never answer Device consent; only a Device's own user does. This
 supersedes every rule below that speaks of Owner, Chef or Guest roles; read

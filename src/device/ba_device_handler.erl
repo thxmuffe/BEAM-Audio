@@ -2,7 +2,7 @@
 %% arbitrary modules or hardware.
 -module(ba_device_handler).
 -behaviour(gen_server).
--export([start_link/0,capabilities/0,capabilities/1,status/0,audio_changed/0]).
+-export([start_link/0,capabilities/1,status/0,audio_changed/0]).
 -export([init/1,handle_continue/2,handle_call/3,handle_cast/2,handle_info/2]).
 -ifdef(TEST).
 -export([no_worker_speaker/0]).

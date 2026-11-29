@@ -1,7 +1,7 @@
 %% Bounded, payload-free projection of existing local audio/clock observations.
 %% Cached by the Device Handler; remote reads never poll the audio processes.
 -module(ba_audio_diagnostics).
--export([snapshot/2,validate/1,trace/1,validate_trace/1,validate_meters/1,options/0,configure/1,configure/2,validate_options/1,enabled/1]).
+-export([snapshot/2,validate/1,trace/1,validate_trace/1,validate_meters/1,options/0,configure/1,validate_options/1,enabled/1]).
 %% Inspection has its own consent; observing existing state does not use
 %% microphone or speaker calibration. Never changes audio
 %% consent, packet targets or mandatory failure accounting.

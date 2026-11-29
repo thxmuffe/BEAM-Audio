@@ -15,4 +15,4 @@ An unsupported capability or unavailable native adapter is reported explicitly.
 A configuration acknowledgement does not prove running audio. Native timing and
 physical listening must be qualified on the target platform.
 
-See [streams](BUFFEE_STREAMS.md) and [builds](BUILDING.md).
+See [streams](SESSION_STREAMS.md) and [builds](BUILDING.md).

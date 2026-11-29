@@ -10,11 +10,13 @@ wire fields and older text, and is replaced only where it gets in the way.
 There are no roles (2026-11-15). Everyone in a Session is a **Device**, and each
 Device holds **privileges**. Chef, Guest and Owner are retired words:
 
-| Privilege | Lets the Device | Signed wire constant |
-| --- | --- | --- |
-| `grant` | Give and take back privileges, including its own; kick Devices; change Session settings. | `owner` |
-| `on_air` | Send sound other than its microphone to the Session, and edit Session settings. | `stream_publish` |
-| `kick_everyone` | Kick one Device, or every reachable Device including itself. | `end_session` |
+| Privilege | Lets the Device |
+| --- | --- |
+| `grant` | Give and take back privileges, including its own; kick Devices; change Session settings. |
+| `on_air` | Send sound other than its microphone to the Session, and edit Session settings. |
+| `kick_everyone` | Kick one Device, or every reachable Device including itself. |
+
+On the wire a privilege is its name (2026-11-29).
 
 A Device that joins holds none of these. Privileges are always requested: a
 Device asks, and a `grant` holder answers. A `grant` holder's own request needs
@@ -98,16 +100,15 @@ separate from Leave. A Session with no `grant` holder online, or none at all,
 continues with the privileges already given.
 
 End, End Session, Destroy and moderator are retired words (2026-11-28) for
-these actions: do not use them in UI, documentation, code or error text. Wire
-constants keep their established spelling: the privilege is `end_session` on
-the wire, and the kick request kind and membership state are `ended`. The Device settings key
-`moderator_requests` is also kept, because Devices have saved choices under it.
+these actions: do not use them in UI, documentation, code or error text. The
+kick request kind and the Session state after a kick are `ended`. The Device
+settings key for answering rights requests is `rights_requests`.
 
 ## Technical components
 
 | Term | Meaning |
 | --- | --- |
-| Reception | Authenticates Devices, introduces them and routes control messages; does not own the Buffee or carry audio. |
+| Reception | Authenticates Devices, introduces them and routes control messages; does not own the Session or carry audio. |
 | Device Handler | Local OTP service controlling this Device's resources and Workers. |
 | Worker | A supervised local process executing a predefined operation. |
 | Computing capacity | Resources voluntarily offered by a Device. |
@@ -117,13 +118,13 @@ the wire, and the kick request kind and membership state are `ended`. The Device
 | Media Session | A temporary authorized transport connection. |
 | Stream Handler | Erlang boundary for packet format and transport. |
 | Audio Engine | Established backend executing approved audio operations. |
-| Buffee Clock | Shared timeline and local monotonic mappings; providing it needs and grants no privilege. |
+| Clock | Each Device reads UTC for itself (SNTP) and maps its monotonic time to it; no master. |
 | Presentation Target | Independent broadcaster-assigned playback target carried by every packet. |
-| Response time | Buffee-wide delay before scheduled playback; existing technical APIs use Playback Offset and `offset_ms`. |
+| Response time | Session-wide delay before scheduled playback; existing technical APIs use Playback Offset and `offset_ms`. |
 
 The OTP application is `ba_core`; the facade is `ba_runtime`; core modules use
 `ba_` and environment variables use `BA_*`. There is one runtime behaviour;
 the trusted Distributed Erlang cluster and its profiles were removed (2026-11-20).
 
-See [membership and ownership](BUFFEE_MEMBERSHIP.md), [clock](BUFFEE_TIME.md),
+See [membership and ownership](SESSION_MEMBERSHIP.md), [clock](SESSION_TIME.md),
 [names and migration](NAMING.md) and [current plan](PLAN.md).

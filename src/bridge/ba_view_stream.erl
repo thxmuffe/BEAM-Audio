@@ -8,7 +8,7 @@
 %% The bridges' stream pauses while the app is in the background
 %% ({active,false}) and resumes, sending everything once, on {active,true}.
 -module(ba_view_stream).
--export([start/1, run/1, active/1, view/1]).
+-export([start/1, run/1, active/1]).
 -define(INTERVAL_MS, 500).
 -define(HEARTBEAT_MS, 15000).
 
@@ -66,7 +66,7 @@ view(Snap) ->
               <<"subscriptions">> => maps:map(fun(_, I) when is_map(I) -> maps:with([<<"state">>, <<"device">>, <<"playing">>], I); (_, I) -> I end,
                                              maps:get(<<"subscriptions">>, Audio0, #{}))},
     Managed = maps:with([<<"name">>], maps:get(<<"managed">>, Snap, #{})),
-    (maps:without([<<"receptions">>, <<"diagnostics">>, <<"passport">>, <<"request_id">>], Snap))#{
+    (maps:without([<<"receptions">>, <<"diagnostics">>, <<"request_id">>], Snap))#{
         <<"clock">> => Clock, <<"handler">> => Handler, <<"audio">> => Audio, <<"managed">> => Managed}.
 
 now_ms() -> erlang:monotonic_time(millisecond).

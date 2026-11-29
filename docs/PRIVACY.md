@@ -10,7 +10,7 @@ permalink: /privacy/
 **Controller and developer:** Paavo Penttilä (individual developer, Finland)  
 **Privacy contact:** [thxmuffe@hotmail.com](mailto:thxmuffe@hotmail.com)
 
-OpenSound is an application for connecting devices in audio-sharing sessions (called Buffees). This policy describes the personal information processed when you use the app and its associated Reception service.
+OpenSound is an application for connecting devices in audio-sharing sessions (called Sessions). This policy describes the personal information processed when you use the app and its associated Reception service.
 
 ## Information used
 

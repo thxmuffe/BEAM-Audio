@@ -29,15 +29,14 @@ Accepted trade-off: anyone holding the link could ignore the conventions until
 others react. Expiring links and other guards come later.
 
 ```erlang
-On=ba_session_privileges:wire(on_air).
-ok = ba_session_membership:request_privilege(On).      %% ask; a grant holder's own request applies at once
-ok = ba_session_membership:grant_privilege(Device,On). %% a grant holder gives
-ok = ba_session_membership:take_privilege(Device,On).  %% a grant holder takes back; any Device may give up its own
-ok = ba_session_membership:revoke(Device).             %% kick: ask the Device to leave
+On=ba_privileges:wire(on_air).
+ok = ba_privileges:request(On).      %% ask; a grant holder's own request applies at once
+ok = ba_privileges:give(Device,On).  %% a grant holder gives
+ok = ba_privileges:take(Device,On).  %% a grant holder takes back; any Device may give up its own
+ok = ba_session:revoke(Device).      %% kick: ask the Device to leave
 ```
 
-On the wire `grant` is spelled `owner`, `on_air` is `stream_publish` and
-`kick_everyone` is `end_session`; these constants are kept. Every joined Device
+On the wire a privilege is its name. Every joined Device
 has the same default rights (`capabilities_read`, `stream_read`,
 `stream_subscribe`). Sources other than the microphone need `on_air`, which
 this Device checks for itself when registering a local Source. Microphone
@@ -56,7 +55,7 @@ unnamed VM:
 ```erlang
 {ok,_} = ba_runtime:start().
 ok = ba_join:create(<<"Evening session">>,[ReceptionURL],undefined).
-{ok,Link} = ba_session_membership:invite(null).
+{ok,Link} = ba_session:invite(null).
 %% On a different Device:
 ok = ba_join:join(Link).
 ```
@@ -71,7 +70,7 @@ omitted when the only one is the default. It has no signature and no name:
 joiners learn the name from the `session_name` record and show "Session" until
 they have it. The Session ID is the first 32 hex characters of
 sha256(creator key ‖ nonce). The link is a bearer credential and is not
-encrypted. v5 links still parse so saved Sessions keep loading.
+encrypted. Earlier link formats are rejected.
 
 ### Joining: a join certificate
 
@@ -117,11 +116,11 @@ ended: the link is permanent. There is no Ban and no removed list.
 
 ## Privilege requests
 
-`request_privilege/1` posts a signed request on the Session's request board
+`ba_privileges:request/1` posts a signed request on the Session's request board
 (`ba_request_board`), carried as gossip records. It returns
 `grant_holder_unavailable` only when this Device has no neighbour at all. A
 `grant` holder decides each new request through `ba_requests` (its
-On-air / Give and kick rights answer, settings key `moderator_requests`):
+On-air / Give and kick rights answer, settings key `rights_requests`):
 Always gives the privilege, No posts a signed decline, Ask leaves it open. A
 request closes when its Device promises the privilege or a decline arrives;
 open requests appear per Device in `requests`. Entries expire after a day.

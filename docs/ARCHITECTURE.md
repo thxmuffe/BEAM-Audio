@@ -17,9 +17,8 @@ it may be, the one module that executes it) is in `ba_requests`, and
 every authorized request reaches its executor through `ba_requests:execute/3`.
 `ba_requests` delegates all approval decisions to the serialized
 `ba_device_config` owner. Rights requests currently wait on the signed Session
-board; resource requests wait in Device configuration. Unifying pending state
-and replacing replicated permission policy with requester-held signed grants
-remain planned work. Local execution tokens enforce approved resource use.
+board; resource requests wait in Device configuration. Local execution tokens
+enforce approved resource use.
 
 **Audio stream control** is Erlang's configuration and supervision of native
 streams. Native code owns capture, codecs, media transport and playback.
@@ -46,9 +45,8 @@ identity handling and reuse the web UI and the shared BEAM APIs.
 
 ## Parallel local Sessions
 
-`ba_sessions` owns the web tab manifest. The existing default Session keeps its
-registered names and saved files. Additional Sessions use `ba_session_sup` OTP
-trees; `ba_session_scope` resolves local worker names, ETS tables and saved
+`ba_sessions` owns the tabs; there is always at least one, and every Session,
+the CLI's included, runs in its own `ba_session_sup` OTP tree; `ba_session_scope` resolves local worker names, ETS tables and saved
 state under `sessions/<SessionId>/`. OTP ancestor metadata supplies the scope
 to supervised children; explicitly spawned helpers inherit it. Term names use
 OTP `global` registration in the unnamed VM, without enabling Distributed Erlang.

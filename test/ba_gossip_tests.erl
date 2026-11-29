@@ -300,7 +300,7 @@ queued_promises_leave_before_an_orderly_stop_test() ->
     try
         {ok,Gossip}=gen_server:start_link({local,ba_gossip},ba_gossip,[],[]),
         Topics=[<<"publication:source-",(integer_to_binary(N))/binary>> || N <- lists:seq(1,100)],
-        [ba_session_gossip_cast(Gossip,{make,self,T,#{<<"offer">> => null,<<"refresh_levels">> => false}}) || T <- Topics],
+        [gossip_cast(Gossip,{make,self,T,#{<<"offer">> => null,<<"refresh_levels">> => false}}) || T <- Topics],
         exit(Gossip,shutdown),
         receive {'EXIT',Gossip,shutdown} -> ok after 5000 -> error(gossip_did_not_stop) end,
         put(envelope,Envelope),put(session,Session),
@@ -312,7 +312,7 @@ queued_promises_leave_before_an_orderly_stop_test() ->
         unregister(ba_session),unregister(ba_reception),[exit(P,kill) || P <- [Membership,Receptions]],
         case OldSeed of false -> os:unsetenv("BA_IDENTITY_SEED");_ -> os:putenv("BA_IDENTITY_SEED",OldSeed) end
     end.
-ba_session_gossip_cast(Pid,Message) -> gen_server:cast(Pid,Message).
+gossip_cast(Pid,Message) -> gen_server:cast(Pid,Message).
 sent_all() -> receive {sent,Packet} -> [open(base64:decode(Packet))|sent_all()] after 0 -> [] end.
 
 %% Last words: a stopping Device's own recent records go once more through

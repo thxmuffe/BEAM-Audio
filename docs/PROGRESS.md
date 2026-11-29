@@ -1,5 +1,24 @@
 # Current implementation and validation
 
+## Cleanup pass after the refactor — 2026-11-29
+
+- xref: `ba_chat:notice/3` removed (dead since `notice/4`); exports used only
+  inside their module dropped. The other unused-export warnings are entry
+  points, supervisor MFAs, dynamic executors or test APIs.
+- The UI snapshot's `passport` field (pre-4d, stripped before any UI used it)
+  removed; tests no longer use v5 links or old privilege spellings.
+- Docs: removed SESSION_CONTRACT, TEST-TRIAGE-2026-11-19,
+  WEBRTC_OUTPUT_TIMING, WINDOWS-AUDIO-2026-11-18, AUDIO_NETWORKING (outdated,
+  unlinked or superseded); fixed retired names (Buffee, wire spellings,
+  `moderator_requests`, the default Session, v5), broken `BUFFEE_*` links and
+  an AUDIO_ENGINE anchor; NAMING rewritten to current names; CODE_LAYOUT now
+  describes the layout as it is. SESSION_CONTROL_PROTOCOL is marked partly
+  outdated and RECEPTION_PROTOCOL only had names fixed: both need a rewrite
+  (PLAN Backlog). Removed `builds/intermediates/erlang` (output of the removed
+  root config).
+- Verified: full suite (session-control against a local Reception), naming
+  check.
+
 ## Code layout: standard homes for separate components — 2026-11-29
 
 - After a review against common conventions (owner chose 1–3): `src/` holds
@@ -2416,7 +2435,7 @@ after a correction check (every 30 s). This is a concrete possible long-settling
 mechanism, not a proven explanation of the reported startup wait. Master choice
 still follows the original reference or sorted online ON AIR privilege holders,
 using each Device's local presence view. Active broadcaster placement and a
-shared master announcement remain unfinished. See BUFFEE_TIME.md for the audit.
+shared master announcement remain unfinished. See SESSION_TIME.md for the audit.
 No runtime changes, app builds or new tests were performed for this analysis.
 
 ## Rebuilt Mac → iPhone listening recheck — 2026-11-18, 22:12–22:16 Helsinki
@@ -3977,7 +3996,7 @@ Short links (2026-11-17): new Sessions get `beamaudio://s/<ticket>`, 101
 characters with the default Reception (v5 was ~565). Raw bytes instead of hex
 and JSON, a 128-bit secret, the Session ID derived instead of carried, the
 default Reception left out, and no signature or name (see
-BUFFEE_MEMBERSHIP.md). The creator now signs the starting policy at creation so
+SESSION_MEMBERSHIP.md). The creator now signs the starting policy at creation so
 joiners learn the name. v5 links still parse. Tests: new `short_link_test`,
 224 EUnit, Reception, frontend and Swift pass; `session-restart-smoke.py`
 passes through the public Reception (101 chars, name learned, restart, chat)

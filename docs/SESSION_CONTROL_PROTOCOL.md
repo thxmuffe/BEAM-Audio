@@ -1,12 +1,17 @@
 # Session control protocol v3 — authenticated per request (dark Sessions)
 
+> Partly outdated (checked 2026-11-29): since PLAN 4c a packet is COSE_Sign1 in
+> CBOR (`ba_cose`), sealed with the envelope key and carried as Reception type
+> `session_control`; the JSON envelope below shows the fields, not the bytes.
+> This link protocol is to be replaced by addressed gossip (PLAN item 6).
+
 
 
 ## Runtime and local configuration
 
 The receiver checks each request against the default rights every joined
 Device has; privileges are not checked (PLAN 4d). There is no peer list: any Device whose join certificate checks out
-against the invitation key may ask (see BUFFEE_MEMBERSHIP.md).
+against the invitation key may ask (see SESSION_MEMBERSHIP.md).
 
 No connection is needed before a request: every packet authenticates itself and
 the receiving Device decides it through `ba_requests` (authenticate,
@@ -29,18 +34,18 @@ signature inside still proves the author. The Reception v1 transport routes
 exactly this payload shape:
 
 ```json
-{"type":"buffee_control","buffee":"BUFFEE_ID","packet":"ENCODED_ENVELOPE_JSON"}
+{"type":"session_control","session":"SESSION_ID","packet":"SEALED_PACKET"}
 ```
 
 `packet` contains UTF-8 JSON bytes, at most 32768 bytes excluding the Reception wrapper.
 Its fields are exactly `body` (base64 JSON bytes) and `signature` (128 uppercase
 hex Ed25519 signature characters). Sign the exact decoded body bytes prefixed
-with `beamaudio-buffee-control/v1:`. The body has these exact fields:
+with the protocol's signing domain. The body has these exact fields:
 
 | Fields | Meaning |
 | --- | --- |
 | `v` | Integer 3. Earlier versions are not accepted. |
-| `from`, `to`, `buffee` | Sender, intended recipient, Buffee. Reception `from` must match the signer; recipient must be local. |
+| `from`, `to`, `session` | Sender, intended recipient, Session. Reception `from` must match the signer; recipient must be local. |
 | `join` | Sender's join certificate (128 hex): its Device ID and the Session signed by the invitation key. |
 | `revision` | Always 1 since PLAN 4d (there is no rights statement); kept in the schema. |
 | `session` | The sender's instance: fresh 128-bit/32-hex ID per control state (start, policy change, restart). |
@@ -56,7 +61,7 @@ with `beamaudio-buffee-control/v1:`. The body has these exact fields:
 | `capabilities.reply` | Exact Handler instance/revision, plus optional name, audio states and consented diagnostics ([DEVICE_HANDLER.md](DEVICE_HANDLER.md)). Must match a pending capability query. |
 | `capabilities.error` | `reason`: `forbidden` or `unavailable`. Matching pending capability query. |
 | ~~`time.message`~~ | Removed 2026-11-20: every Device reads UTC itself and the Response time is a Session record ([Session time](SESSION_TIME.md)) |
-| `stream.message` | Exact flat catalogue/subscription/SDP/ICE schemas in the [stream guide](BUFFEE_STREAMS.md); requests require separate stream grants, responses must match a local attempt. |
+| `stream.message` | Exact flat catalogue/subscription/SDP/ICE schemas in the [stream guide](SESSION_STREAMS.md); requests require separate stream grants, responses must match a local attempt. |
 | `session.request` | `kind` plus exact fields: `privilege_release` (`privilege`), `rename_request` (`name`, needs on_air), `remove_request` (`device`, needs end_session, the wire spelling of kick_everyone), `ended` (a kick; needs end_session), `policy` (`signer`, signed `state`), `board` (`entries`: up to 6 signed board entries by ID), `note` (`id`, signed gossip `packet`). |
 
 Every message binds both identities, Session, join certificate, sender

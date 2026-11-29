@@ -52,7 +52,7 @@ snapshot() ->
         receptions => safe(fun ba_reception:status/0,#{}),
         default_reception => ba_invitation:default_reception(),
         configuration => maps:without([entries],Config),consent => consent(),excluded => exclusions(),messages => [],devices => [],
-        audio_diagnostics => ba_audio_diagnostics:options(),audio => #{},clock => #{state => idle},passport => #{},
+        audio_diagnostics => ba_audio_diagnostics:options(),audio => #{},clock => #{state => idle},
         unavailable_capabilities => unavailable_capabilities()},
     case maps:get(state,Session) of
         idle -> Base;
@@ -85,8 +85,7 @@ snapshot() ->
             Base#{device_name := LocalName,handler => Handler,devices := Devices,audio := Audio,clock := Clock,
                 %% Direct gossip paths per neighbour: state and datagrams received.
                 direct => Paths,
-                messages := safe(fun ba_chat:history/0,[]),
-                passport := maps:with([session,owner,grant_holders,membership,privileges,state,epoch,revision],Session)}
+                messages := safe(fun ba_chat:history/0,[])}
     end.
 safe(F,Default) -> try F() catch exit:_ -> Default end.
 %% Capabilities this platform's engine shell cannot provide, with the reason

@@ -426,14 +426,9 @@ Track requests (Next/Previous) work only with Music on macOS.
 `dsp` consent that gates nothing (revisit with Processing);
 `audio_automation=false` observer states; test-only exports; PROGRESS.md
 condensation. Noted 2026-11-28, not fixed yet (owner: note only):
-- `test/ba_audio_catalog_events_tests.erl` has a syntax error and
-  blocks the EUnit runner; it tests an old receiver shape.
-- Stale docs: `AUDIO_NETWORKING.md` (Buffee, Manager, an independent playback
-  target per packet), `SESSION_CONTROL_PROTOCOL.md` (Manager job records),
-  `tests/control/README.md` (AAC, a removed `native-stream-smoke.py`), and a
-  link in `AUDIO_ENGINE.md` to a plan anchor that no longer exists.
-- Legacy output fields in `ba_audio_diagnostics` (`scheduled_frames`,
-  `queued_buffers`, `rejected_buffers`, `backend`, ...) from earlier players.
+- Docs to rewrite rather than patch: `SESSION_CONTROL_PROTOCOL.md` (marked
+  partly outdated; goes with the link protocol) and `RECEPTION_PROTOCOL.md`
+  (names fixed 2026-11-29, the rest not re-checked).
 - The engine's `test_loss` drops packets with `std::rand` on the packet
   thread; loss could be simulated by the OS (`dnctl`/`pfctl`, `netem`) instead.
 - Peer reads: the Inspector reads (capabilities with metrics, inspect) allow

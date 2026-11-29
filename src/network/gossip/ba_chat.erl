@@ -7,12 +7,11 @@
 %% and shown only when the person turns on debug messages in chat.
 -module(ba_chat).
 -behaviour(gen_server).
--export([start_link/0,send/1,history/0,notice/3,notice/4]).
+-export([start_link/0,send/1,history/0,notice/4]).
 -export([init/1,handle_call/3,handle_cast/2,handle_info/2,terminate/2]).
 start_link() -> gen_server:start_link(ba_session_scope:registration(?MODULE),?MODULE,[],[]).
 send(Text) -> gen_server:call(ba_session_scope:ref(?MODULE),{send,Text}).
 history() -> gen_server:call(ba_session_scope:ref(?MODULE),history).
-notice(Topic,Subject,Text) -> notice(Topic,Subject,Text,info).
 notice(Topic,Subject,Text,Level) when Level=:=info;Level=:=debug ->
     gen_server:cast(ba_session_scope:ref(?MODULE),{notice,Topic,Subject,Text,Level}).
 init([]) ->
