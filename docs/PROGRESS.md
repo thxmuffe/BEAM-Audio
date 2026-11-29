@@ -1,5 +1,131 @@
 # Current implementation and validation
 
+## Owner test of step 4, the Apple bridge and Device names — 2026-11-29
+
+- Owner retest with the coalescing bridge (iPhone 12 mini, Wi-Fi off): the
+  UI still froze, now for about 15–20 s, and then recovered on its own. A
+  chat line reached the Mac about 5 s late. Audio returned about 45 s after
+  Wi-Fi went off, this time without Leave. The cause of the freeze is not
+  known yet; the iPhone's log is not read.
+- iPhone and Mac logs of that retest (read with the CLI): the iPhone saw
+  the change at 22:30:53 and again at 22:31:13 (mobile data up), and made
+  an ICE restart each time. The Mac heard nothing of either: its stream
+  failed ICE at 22:31:22 and took the iPhone's next attempt at 22:31:52.
+  The iPhone's `network_changed` only wakes its media workers. Reception is
+  not reconnected, so its records wait on a dead TLS connection until that
+  times out. This is PLAN Next 1's "Signal at once", now measured: about 60 s
+  for audio and 5 s for a chat line. The UI freeze is not explained by
+  these logs, which have no entries during it. The view loop
+  (`ba_view_stream`) and each snapshot part (`ba_device_state:safe/2`) now
+  log a warning when they are slow, so a retest names what the UI waits
+  for.
+- Second retest with the timing warnings (iPhone 12 mini, Wi-Fi off at
+  22:46:48): the UI hung, then everything worked; no crash. The iPhone log
+  has no slow-view or slow-snapshot warning during the hang, so the BEAM did
+  not hold it up. Reception reconnected at 22:47:31 (a new TLS connection),
+  43 s after Wi-Fi went off, and music returned after that.
+- Likely cause of the hang, in the web app: the core keeps chat as a rolling
+  window (200 lines, 100 debug lines). The page rebuilt the whole chat
+  whenever a line left the window, and again when the snapshot's Session
+  field blinked during a rejoin. With debug lines shown and streaming in, it
+  rebuilt hundreds of nodes over and over. Now lines that leave are removed
+  one by one, and only another Session slot starts over. Checked: Node tests
+  39/39. Not yet checked on the iPhone.
+- Reception on a network change: the host's `network_changed` now
+  replaces every Reception connection at once (`ba_reception_sup:
+  network_changed/0`, no backoff), instead of waiting for TCP to give up (43
+  s measured). Checked against the shared Reception: reconnected 239 ms after
+  the change; EUnit 200/200. Only the iPhone host sends `network_changed`
+  today; the Mac and Windows hosts do not (PLAN Next 1). Not yet checked on
+  the iPhone.
+- Owner: playback on the iPhone (Bluetooth output) clicks for about 10 ms
+  roughly once a minute. The engine logs no event per click; its counters
+  show 9 jumps (re-positions: a gap over 5 ms between output callbacks'
+  presentation times, or an error over 20 ms) and 32 late packets over the
+  session. Which one a click is has not been told apart yet.
+- The clicks were Automatic Response time (owner): monitor jumps matched
+  each audible jump, about two a minute while the measured value wandered
+  between 424 and 467 ms; none in minutes at a fixed 2 s. Every new value
+  was requested, and the engine re-positions when the change exceeds its
+  20 ms jump limit. Automatic now follows the measurement only outside a
+  band: up beyond 10 %, down below 75 % (`ba_response_time`). Checked:
+  EUnit 201/201 with a new band test. Not yet heard on the devices. A later
+  option: the engine slews delay changes instead of re-positioning.
+- Owner, after rebuilding with all of the above: playback feels very
+  solid; a Wi-Fi drop on the iPhone recovered in about 15 s, and the app
+  hardly hung. Retesting.
+- Engine fades (owner: every timing change goes through the mixer, fading
+  out and in). Built in the core, so all platforms get it once rebuilt:
+  re-position forward crossfades (a tenth of the skip, 20–100 ms); back by
+  more than 20 ms fades out, waits silent and fades in where it stopped;
+  speakers fade in on start and out before stop/replace; gain and the mix
+  share ramp over 20 ms. Checked on the Mac: `audio-engine-sync.escript`
+  passes, with and without 5 % loss (about 21 µs mean scheduling error). A
+  variant changed one receiver's delay by +100 ms (hold path) and another
+  by −100 ms (crossfade): one jump each, scheduling back to about 10 µs,
+  no extra missing frames; a stop waited 8 ms for silence. Not yet heard,
+  and the iPhone and Windows engines are not rebuilt.
+- Found meanwhile: the runtime logged at debug level despite the intended
+  info. Elixir's logger leaves the primary level at debug, and ex_ice wrote
+  up to 100 debug lines a second (about 2 kB each) while a path failed.
+  `ba_app` now sets the primary level to info after the dependencies start.
+  Checked: EUnit 200/200; the Mac app's log after a rebuild should show no
+  debug lines.
+
+- Owner: audio plays on the step-4 build (Mac, iPhone 12 mini); the buttons
+  work. Open from the same test:
+  - Wi-Fi off on the iPhone: audio returned only after the iPhone left the
+    Session and joined again. The Mac log shows its stream to the iPhone
+    failing ICE 19 s after the path loss and a new stream over NAT about a
+    minute later; the iPhone's own log is not read yet.
+  - Pressing ON AIR/OFF AIR many times quickly left playback stuttering
+    until one more press.
+  - The UI froze after Wi-Fi off and a rejoin, when the chat's text field
+    got focus.
+- OpenSound Apple bridge (`DeviceWebView.swift`): views waiting for the page
+  are coalesced, so only the newest per Session (and of the Session list)
+  is delivered. They travel as JSON text that the page parses, not as an
+  object WebKit converts on the UI thread. This is the likely cause of the
+  freeze (a backlog of full views, each carrying the chat history); not
+  yet confirmed on the iPhone. Windows uses DeviceWeb's event stream and is
+  unchanged. Checked: `swift build` and the OpenSoundKit tests.
+- Web app: a Device name whose second part refines the first ("iPhone |
+  iPhone 12 mini | F2447ECC") shows that model ("iPhone 12 mini ·
+  F2447ECC"); host names such as a Mac's stay hidden. Checked: the web
+  app's Node tests, 39/39 (after the owner reinstalled Homebrew's Node).
+
+## One messaging path, step 4: stream setup as gossip promises — 2026-11-29
+
+- A listener promises `listen:<source>` to the publisher (incarnation,
+  attempt, ephemeral key, compact ICE); the publisher answers
+  `stream:<source>` (attempt, wrapped stream key, SSRC, rate, position,
+  packet index, compact ICE) or refuses/closes that attempt
+  (`ba_stream_format`, `ba_audio_receiver`). Pause follows the publication
+  promise; the `state` message is gone.
+- Removed: the link lease and its renewals and deadlines in stream contexts,
+  the 10 s hellos (`maintain_links`), `subscribe`/`accepted`/`rejected`/
+  `close`/`state`, and the link protocol's `stream.message` channel
+  (`audio_message`, `audio_context`, audio link events). The step-2 size
+  logging is removed too; an own record that cannot be signed is now logged.
+- ICE descriptions travel as the best 8 candidates in compact form (this
+  Mac: 108 bytes instead of 384).
+- Verified: EUnit 200/200; smokes session-control, session-restart,
+  session-reconnect, parallel-sessions, cli-session, DeviceWeb EUnit, naming.
+  **Not verified with real audio:** a local two-Device CLI test stopped at
+  macOS System Audio Recording permission for the CLI helper. Every Device
+  must run this build.
+
+## One messaging path, step 3: addressed records straight to their subject — 2026-11-29
+
+- A record addressed to one Device (`path`, `request:`, `kept:`) is pushed
+  at once to its subject as well as to the neighbours, on the direct path or
+  through Reception (`ba_gossip:targets/3`). It is still kept and spread, so
+  digests repair a lost datagram.
+- Verified: EUnit 201/201 (new: an addressed record reaches a non-neighbour
+  subject once); Session smokes privileges, kick, membership, peer
+  admission, control and reconnect. The one-hop case to a Device outside the
+  neighbour sample is covered only by the unit test.
+
 ## One messaging path, step 2: stream setup sizes — 2026-11-29
 
 - `ba_media_session` logs what each stream setup message would weigh as a

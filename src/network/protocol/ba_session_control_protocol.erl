@@ -12,7 +12,7 @@
 -module(ba_session_control_protocol).
 -export([new/3, connect/3, request_capabilities/3,request_capabilities/4, reply_capabilities/5,
          receive_packet/4, expire/2, reset/2, close/3, set_policy/2, peer_revision/2,
-         snapshot/1, seal/2,context/3,request_payload/1,audio_message/5,session_message/5,request_inspection/4,reply_inspection/5]).
+         snapshot/1, seal/2,context/3,request_payload/1,session_message/5,request_inspection/4,reply_inspection/5]).
 -define(DOMAIN, <<"beamaudio-session-control/v2">>).
 -define(VERSION, 4).
 %% COSE_Sign1 in CBOR (ba_cose); Reception allows 32768 after sealing.
@@ -189,14 +189,6 @@ context(Peer,Now,S) ->
     #{session := Session} = maps:get(policy,S),
     #{peer => Peer,link => maps:get(id,Link),deadline => maps:get(deadline,Link),session => Session}.
 
-audio_message(Peer,Id,Payload,Now,S) ->
-    attempt(fun() ->
-        true = ba_hex:valid(Id,32),ok = ba_stream_format:validate(Payload),
-        sendable(Peer,Now,S),
-        {Packet,Next} = outgoing(Peer,<<"stream.message">>,Id,Payload,Now,S),
-        {ok,Packet,Next}
-    end,S).
-
 %% Requests about the Link itself (rights, name, removal, End).
 session_message(Peer,Id,Payload,Now,S) ->
     attempt(fun() ->
@@ -231,8 +223,6 @@ authorized(Peer,Op,Request,Payload,Now,S) ->
     case Op of
         <<"session.request">> ->
             {ok,[],[{session,Request,Payload,context(Peer,Now,S)}],S};
-        <<"stream.message">> ->
-            {ok,[],[{audio,Request,Payload,context(Peer,Now,S)}],S};
         <<"capabilities.read">> ->
             Answering = maps:get(answering,S),
             false = maps:is_key(Peer,Answering),
@@ -371,7 +361,6 @@ payload(<<"inspect.read">>,P) -> ba_inspection:validate_request(P);
 payload(<<"inspect.reply">>,P) -> ba_inspection:validate_reply(P);
 payload(<<"inspect.error">>,P) ->
     ba_json:exact(P,[<<"reason">>]),true=ba_inspection:error(maps:get(<<"reason">>,P));
-payload(<<"stream.message">>,P) -> ba_stream_format:validate(P);
 payload(_,_) -> throw(forbidden_operation).
 
 capability_payload(P) ->

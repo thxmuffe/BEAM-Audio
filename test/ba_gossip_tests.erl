@@ -89,6 +89,18 @@ a_promise_is_signed_once_per_change_and_pushed_once_to_each_neighbour_test() ->
         ?assertNotEqual(ba_gossip:digest(maps:get(records,S1)),ba_gossip:digest(maps:get(records,S2)))
     end).
 
+%% A record addressed to a Device that is not a neighbour goes straight to it
+%% too (ONE_MESSAGING_PATH 1); one to a neighbour goes once, as any record.
+an_addressed_record_goes_straight_to_its_subject_test() ->
+    Far=binary:copy(<<"D">>,64),
+    ?assertEqual([<<"B">>,Far],ba_gossip:targets([<<"B">>],Far,<<"path">>)),
+    ?assertEqual([<<"B">>],ba_gossip:targets([<<"B">>],<<"B">>,<<"path">>)),
+    ?assertEqual([<<"B">>],ba_gossip:targets([<<"B">>],Far,<<"device">>)),
+    with_state(fun(S,_) ->
+        _=cast({make,Far,<<"request:",(binary:copy(<<"1">>,32))/binary>>,#{<<"kind">> => <<"ended">>}},S),
+        ?assertEqual([[<<"B">>],[<<"C">>],[Far]],lists:sort([P || {P,_} <- pushed()]))
+    end).
+
 %% ---- Kept promises -------------------------------------------------------------------
 not_kept_decides_with_time_about_the_current_revision_test() ->
     Now=1000000,Old=Now-45000,

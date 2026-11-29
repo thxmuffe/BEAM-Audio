@@ -190,13 +190,47 @@ bool Speaker::render(float *mix, uint32_t frames, int64_t present, uint32_t out_
     double error = play_pos_ - desired;
     const int64_t gap = present - next_present_;
     next_present_ = present + int64_t(frames) * 1000000000 / int64_t(out_rate);
+    float *out = out_.get();
+    // After a step back the stream waits, silent, until the timeline reaches
+    // where it left off; then it fades in there (below, as a start).
+    if (waiting_ && desired < resume_) {
+        std::fill(out, out + size_t(frames) * Channels, 0.0f);
+        return mix_out(mix, out, long(frames), out_rate);
+    }
+    if (waiting_) waiting_ = false, started_ = false;
     if (!started_ || std::fabs(error) > JumpSeconds * rate_ || std::llabs(gap) > GapNs) {
-        if (started_) jumps_.fetch_add(1, std::memory_order_relaxed);
-        chunk_start_ = int64_t(std::floor(desired)), chunk_size_ = chunk_used_ = 0;
-        play_pos_ = double(chunk_start_);
+        // How far the new position is behind the old one, in stream frames.
+        const double back = play_pos_ - desired;
+        const long fade = std::max(1L, long(std::lround(FadeSeconds * out_rate)));
+        const bool hold = started_ && back > FadeSeconds * rate_;
+        // A skip forward crossfades, longer for a longer skip: a tenth of it,
+        // from FadeSeconds up to MaxFadeSeconds. A short skip keeps it short,
+        // where two nearly equal signals would comb.
+        fade_len_ = hold || !started_ ? fade
+            : std::clamp(long(std::lround(std::fabs(back) / rate_ / 10 * out_rate)), fade, std::min(MaxFade, long(MaxFadeSeconds * out_rate)));
+        fade_pos_ = 0;
+        long kept = 0;
+        double resume = play_pos_;
+        if (started_) {
+            jumps_.fetch_add(1, std::memory_order_relaxed);
+            // The old position plays on into the fade.
+            const double old_ratio = last_ratio_ > 0 ? last_ratio_ : base;
+            kept = produce(fade_.get(), fade_len_, old_ratio);
+            resume += double(kept) / old_ratio;
+        }
+        std::fill(fade_.get() + kept * Channels, fade_.get() + fade_len_ * Channels, 0.0f);
         src_reset(src_);
         servo_.reset();
         last_ratio_ = 0;
+        if (hold) {
+            // A step back (a longer Response time) never plays audio twice:
+            // fade out, wait, and continue where it stopped.
+            waiting_ = true, started_ = false, resume_ = resume;
+            std::fill(out, out + size_t(frames) * Channels, 0.0f);
+            return mix_out(mix, out, long(frames), out_rate);
+        }
+        chunk_start_ = int64_t(std::floor(desired)), chunk_size_ = chunk_used_ = 0;
+        play_pos_ = double(chunk_start_);
         started_ = true;
         error = play_pos_ - desired;
     }
@@ -206,9 +240,35 @@ bool Speaker::render(float *mix, uint32_t frames, int64_t present, uint32_t out_
     // libsamplerate moves linearly from the previous ratio to the new one.
     const double applied = last_ratio_ > 0 ? (last_ratio_ + ratio) / 2 : ratio;
     last_ratio_ = ratio;
-    float *out = out_.get();
+    const long produced = produce(out, long(frames), ratio);
+    play_pos_ += double(produced) / applied;
+    read_pos_.store(chunk_start_ + chunk_used_, std::memory_order_release);
+    return mix_out(mix, out, produced, out_rate);
+}
+
+// Mixes `produced` frames of out into mix: through the fade, at the ramped gain.
+bool Speaker::mix_out(float *mix, float *out, long produced, uint32_t out_rate) {
+    // Equal-power crossfade from the old position (or from silence).
+    for (long i = 0; i < produced && fade_pos_ < fade_len_; ++i, ++fade_pos_) {
+        const double t = (double(fade_pos_) + 0.5) / double(fade_len_) * 1.5707963267948966;
+        const float in = float(std::sin(t)), old = float(std::cos(t));
+        for (uint32_t k = 0; k < Channels; ++k)
+            out[i * Channels + k] = out[i * Channels + k] * in + fade_[fade_pos_ * Channels + k] * old;
+    }
+    // Gain ramps to its target; a stopping stream ramps to zero.
+    const float target = stopping_.load(std::memory_order_relaxed) ? 0.0f : std::clamp(gain_.load(std::memory_order_relaxed), 0.0f, 1.0f);
+    const float step = 1.0f / float(std::max(1L, long(std::lround(FadeSeconds * out_rate))));
+    for (long i = 0; i < produced; ++i) {
+        gain_now_ = gain_now_ < target ? std::min(target, gain_now_ + step) : std::max(target, gain_now_ - step);
+        for (uint32_t k = 0; k < Channels; ++k) mix[i * Channels + k] += std::clamp(out[i * Channels + k], -1.0f, 1.0f) * gain_now_;
+    }
+    silent_.store(gain_now_ == 0.0f && target == 0.0f, std::memory_order_release);
+    return (gain_now_ > 0 || target > 0) && produced > 0;
+}
+
+long Speaker::produce(float *dest, long frames, double ratio) {
     long produced = 0;
-    while (produced < long(frames)) {
+    while (produced < frames) {
         if (chunk_used_ == chunk_size_) {
             chunk_start_ += chunk_size_;
             read_ring(chunk_start_, Chunk, chunk_);
@@ -217,18 +277,14 @@ bool Speaker::render(float *mix, uint32_t frames, int64_t present, uint32_t out_
         SRC_DATA d{};
         d.data_in = chunk_ + chunk_used_ * Channels;
         d.input_frames = chunk_size_ - chunk_used_;
-        d.data_out = out + produced * Channels;
-        d.output_frames = long(frames) - produced;
+        d.data_out = dest + produced * Channels;
+        d.output_frames = frames - produced;
         d.src_ratio = ratio;
         if (src_process(src_, &d) || (!d.input_frames_used && !d.output_frames_gen)) break;
         chunk_used_ += d.input_frames_used;
         produced += d.output_frames_gen;
     }
-    play_pos_ += double(produced) / applied;
-    const float gain = std::clamp(gain_.load(std::memory_order_relaxed), 0.0f, 1.0f);
-    for (long i = 0; i < produced * long(Channels); ++i) mix[i] += std::clamp(out[i], -1.0f, 1.0f) * gain;
-    read_pos_.store(chunk_start_ + chunk_used_, std::memory_order_release);
-    return gain > 0 && produced > 0;
+    return produced;
 }
 
 json Speaker::take_response() {

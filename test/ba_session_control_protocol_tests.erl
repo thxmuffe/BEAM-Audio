@@ -32,18 +32,6 @@ connected() ->
     {ok,[],[authorized],A2} = p(receive_packet,[B,Ready,2,A1]),
     {A,B,KA,KB,A2,B1}.
 
-%% Engine stream setup travels through signed Session control intact.
-engine_endpoint_roundtrip_test() ->
-    {A,B,_,_,SA,SB} = connected(),
-    Id=binary:copy(<<"C">>,32),
-    P=#{<<"kind">> => <<"signal.endpoint">>,<<"source">> => <<"music">>,
-        <<"incarnation">> => binary:copy(<<"D">>,32),<<"attempt">> => binary:copy(<<"E">>,32),
-        <<"public">> => binary:copy(<<"F">>,64),<<"ice">> => <<"a=ice-ufrag:abcd\r\na=ice-pwd:0123456789abcdefghijkl\r\na=candidate:1 1 UDP 2122317823 192.168.1.5 40000 typ host\r\n">>},
-    {ok,Packet,_}=p(audio_message,[B,Id,P,5,SA]),
-    ?assertMatch({ok,[],[{audio,Id,P,#{peer := A}}],_},p(receive_packet,[A,Packet,6,SB])),
-    [?assertException(error,_,ba_stream_format:validate(P#{<<"ice">> := Bad}))
-        || Bad <- [null,<<>>,<<"a=candidate:only">>,binary:copy(<<"a=ice-ufrag:x a=ice-pwd:y ">>,200)]].
-
 playback_request_is_addressed_authorized_and_single_delivery_test() ->
     {A,B,_,_,SA,SB}=connected(),
     Id=binary:copy(<<"E">>,32),
@@ -217,27 +205,6 @@ membership_deadline_is_synchronous_test() ->
     ?assertMatch({error,_,_},p(receive_packet,[B,Packet,5,Expired])),
     {_,Peer,_,_,Fresh,_} = fixture(),
     ?assertMatch({error,_,_},p(connect,[Peer,5,Fresh#{membership_deadline => 5}])).
-
-stream_state_uses_authenticated_audio_channel_test() ->
-    {A,B,_,_,SA,SB} = connected(),
-    Id=binary:copy(<<"C">>,32),Payload=#{<<"kind">> => <<"state">>,<<"source">> => <<"music">>,
-        <<"incarnation">> => Id,<<"attempt">> => Id,<<"paused">> => true},
-    {ok,Packet,_}=p(audio_message,[B,Id,Payload,5,SA]),
-    {ok,[],[{audio,Id,Payload,#{peer := A}}],Received}=p(receive_packet,[A,Packet,6,SB]),
-    ?assertMatch({error,_,_},p(receive_packet,[A,Packet,7,Received])).
-
-stream_control_requires_grants_and_exact_schema_test() ->
-    {A,B,_,_,SA,SB} = connected(),
-    Id = binary:copy(<<"A">>,32),
-    Base = #{<<"source">> => <<"music">>,<<"incarnation">> => Id,<<"attempt">> => Id},
-    P = Base#{<<"kind">> => <<"subscribe">>,<<"contract">> => Id,<<"revision">> => 1},
-    {ok,Packet,_} = p(audio_message,[B,Id,P,5,SA]),
-    ?assertMatch({error,_,SB},p(receive_packet,[A,Packet,6,SB])),
-    Policy = maps:get(policy,SB),
-    Granted = SB#{policy := Policy#{members := #{A => [stream_read,stream_subscribe]}}},
-    ?assertMatch({ok,[],[{audio,Id,P,#{peer := A}}],_},p(receive_packet,[A,Packet,6,Granted])),
-    ?assertMatch({error,_,_},p(audio_message,[B,Id,Base#{<<"kind">> => <<"signal.offer">>,<<"sdp">> => <<"unsigned generic SDP">>},5,SA])),
-    ?assertMatch({error,_,_},p(audio_message,[B,Id,P#{<<"pcm">> => <<"audio is not control">>},5,SA])).
 
 session_messages_are_authenticated_bounded_and_replay_protected_test() ->
     {A,B,_,_,SA,SB} = connected(),Id=binary:copy(<<"D">>,32),

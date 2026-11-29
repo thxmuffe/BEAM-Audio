@@ -103,6 +103,7 @@ struct Engine {
     LevelMeter output_level;
     static_assert(std::atomic<float>::is_always_lock_free);
     std::atomic<float> output_gain{1.0f};
+    float mix_gain = 1.0f;  // audio thread only: the ramped share of full scale
     std::atomic<uint64_t> callbacks{0}, oversized{0};
     std::mutex task_mutex;
     std::deque<std::function<void()>> tasks;
@@ -236,10 +237,18 @@ struct Engine {
     // A start for a stream that already has a speaker replaces it: the newest
     // attempt owns the stream (an earlier start may have finished after its
     // caller gave up waiting).
+    // A stream leaves the mix only after fading out: wait (control thread)
+    // until its render has reached zero, at most a few callbacks long.
+    void fade_out(Speaker *p) {
+        p->stop();
+        for (int i = 0; i < 60 && out_rate.load() && !p->silent(); ++i) std::this_thread::sleep_for(std::chrono::milliseconds(5));
+    }
+
     json start_speaker(const json &c) {
         auto s = std::make_unique<Speaker>(c, clock);
         for (auto &slot : speakers)
             if (Speaker *p = slot.load(); p && p->ssrc() == s->ssrc()) {
+                fade_out(p);
                 slot.store(s.release());
                 on_packet_thread([this, p] {
                     retired.emplace_back(std::chrono::steady_clock::now() + std::chrono::seconds(1), [p] { delete p; });
@@ -267,6 +276,7 @@ struct Engine {
         for (auto &slot : speakers) {
             Speaker *p = slot.load();
             if (p && p->ssrc() == ssrc) {
+                fade_out(p);
                 slot.store(nullptr);
                 found = true;
                 // Free once the packet thread and render callbacks can no longer hold it.
@@ -540,10 +550,16 @@ extern "C" void ba_engine_render(float *out, uint32_t frames, uint64_t host_time
         for (auto &slot : e->speakers)
             if (ba::Speaker *s = slot.load(std::memory_order_acquire)) inputs += s->render(out, frames, present, rate);
     }
-    const float gain = inputs > 1 ? 1.0f / float(inputs) : 1.0f;
-    if (inputs > 1) {
-        for (size_t i = 0; i < size_t(frames) * ba::Channels; ++i) out[i] = std::clamp(out[i] * gain, -1.0f, 1.0f);
+    // The mix shares full scale among its streams; a stream joining or leaving
+    // ramps that share instead of stepping it.
+    const float target = inputs > 1 ? 1.0f / float(inputs) : 1.0f;
+    const float step = 1.0f / std::max(1.0f, float(rate) * float(ba::FadeSeconds));
+    float gain = e->mix_gain;
+    for (uint32_t f = 0; f < frames; ++f) {
+        gain = gain < target ? std::min(target, gain + step) : std::max(target, gain - step);
+        for (uint32_t k = 0; k < ba::Channels; ++k) out[f * ba::Channels + k] = std::clamp(out[f * ba::Channels + k] * gain, -1.0f, 1.0f);
     }
+    e->mix_gain = gain;
     e->output_gain.store(gain, std::memory_order_relaxed);
     e->output_level.sample(out, frames * ba::Channels, ba::host_now_ns());
 }

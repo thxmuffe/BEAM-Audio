@@ -25,7 +25,7 @@
 -export([start_link/0,promise/2,promise/3,observe/3,kept/3,renew/2,lapsed/2,request/2,request_now/2,view/1,values/1,about/2,newest/2,heard/0]).
 -export([init/1,handle_call/3,handle_cast/2,handle_info/2,terminate/2,format_status/1]).
 %% Pure parts, for tests.
--export([sign/5,check/3,digest/1,key_id/1,lapsed/3]).
+-export([sign/5,check/3,digest/1,key_id/1,lapsed/3,targets/3]).
 -define(IMIN_MS,250).
 -define(IMAX_MS,3000).
 -define(K,2).
@@ -168,8 +168,9 @@ handle_call({request_now,Peers,Payload},_,#{context := C}=S) when C=/=undefined 
 handle_call({request_now,_,_},_,S) -> {reply,{error,no_session},S};
 handle_call(_,_,S) -> {reply,{error,unsupported},S}.
 
-%% Signs this Device's record and pushes it once to the neighbours; the digest
-%% exchange then finds them in agreement and reaches everyone else.
+%% Signs this Device's record and pushes it once to the neighbours (and to its
+%% subject, if it is addressed to one); the digest exchange then finds them in
+%% agreement and reaches everyone else.
 make(Subject0,Topic,Value,#{id := Id,context := #{session := Session},records := R}=S) ->
     Subject=case Subject0 of self -> Id;session -> Session;Device -> Device end,
     case maps:find({Id,Subject,Topic},R) of
@@ -182,16 +183,28 @@ sign_own(Subject,Topic,Value,#{id := Id,context := C,records := R}=S) ->
     try sign(C,Id,maps:get(private,S),{Subject,Topic,Value},Rev) of
         Packet ->
             Record=#{author => Id,subject => Subject,topic => Topic,value => Value,revision => Rev,packet => Packet},
-            send_records_all(maps:get(peers,S),[{key_id(Key),Packet}],S),
+            send_records_all(targets(maps:get(peers,S),Subject,Topic),[{key_id(Key),Packet}],S),
             [remember(Key,Packet,S) || remembered(Topic)],
             changed(store(Key,Record,S))
-    catch _:_ -> S#{rejected := maps:get(rejected,S)+1}
+    catch _:Why ->
+        %% Own records that cannot be signed (too large, invalid) are a local bug.
+        logger:warning("Gossip: own ~ts record not signed (~p)",[Topic,Why]),
+        S#{rejected := maps:get(rejected,S)+1}
     end.
 %% The same value, a newer revision: the promise still stands.
 renew_own(Topic,Seen,#{id := Id,records := R}=S) ->
     case maps:find({Id,Id,Topic},R) of
         {ok,#{value := V,revision := Rev}} when Rev=<Seen -> sign_own(Id,Topic,V,S);
         _ -> S
+    end.
+%% Where a new record goes at once: the neighbours, and a record addressed to
+%% one Device also straight to it (ONE_MESSAGING_PATH 1), on its direct path or
+%% through Reception. Hop by hop it could take several Trickle rounds to reach
+%% a Device that is not a neighbour; a request or a stream setup takes one.
+targets(Peers,Subject,Topic) ->
+    case kind(Topic)=:=device andalso not lists:member(Subject,Peers) of
+        true -> Peers++[Subject];
+        false -> Peers
     end.
 new_request() -> <<"request:",(binary:encode_hex(crypto:strong_rand_bytes(16)))/binary>>.
 
@@ -504,6 +517,13 @@ topic(<<"chat:",Id/binary>>) when byte_size(Id)=:=32 ->
 %% A Device's direct path to one neighbour: its ICE credentials and candidates,
 %% and the neighbour's agent they answer (ba_direct_path). The newest one stands.
 topic(<<"path">>) -> #{subject => device,lifetime => infinity,check => fun path/1};
+%% Stream setup, offer and answer as `path` is (ba_stream_format): a listener's
+%% endpoint for one attempt at a publisher's source, and the publisher's
+%% answer. The newest one stands; null means the listener stopped.
+topic(<<"listen:",Source/binary>>) when byte_size(Source)>0,byte_size(Source)=<128 ->
+    #{subject => device,lifetime => infinity,check => fun ba_stream_format:check_listen/1};
+topic(<<"stream:",Source/binary>>) when byte_size(Source)>0,byte_size(Source)=<128 ->
+    #{subject => device,lifetime => infinity,check => fun ba_stream_format:check_stream/1};
 %% Whether a Device's promise on Promise, at the revision named, was kept,
 %% addressed to that Device. Bound to a revision, it never misleads later.
 topic(<<"kept:",Promise/binary>>) ->
@@ -539,9 +559,16 @@ deliver(#{author := A,topic := <<"chat:",Id/binary>>,value := #{<<"text">> := Te
 deliver(#{author := A,topic := <<"request:",_/binary>>,value := V,revision := R}) ->
     ba_requests:deliver(A,V,R);
 deliver(#{author := A,topic := <<"path">>,value := V}) -> ba_direct_path:setup(A,V);
+deliver(#{author := A,topic := <<"listen:",Source/binary>>,value := V}) -> stream_setup(A,{listen,Source,V});
+deliver(#{author := A,topic := <<"stream:",Source/binary>>,value := V}) -> stream_setup(A,{stream,Source,V});
 deliver(#{topic := <<"kept:",Promise/binary>>,value := #{<<"kept">> := false,<<"revision">> := Seen}}) ->
     keeper(Promise,Seen);
 deliver(#{topic := <<"kept:",_/binary>>}) -> ok.
+stream_setup(Author,Setup) ->
+    case ba_session_scope:whereis(ba_audio_receiver) of
+        undefined -> ok;
+        Pid -> Pid ! {stream_setup,Author,Setup},ok
+    end.
 
 %% The part of this Device that keeps each kind of promise answers "not kept".
 keeper(<<"publication:",Source/binary>>,Seen) ->

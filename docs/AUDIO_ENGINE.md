@@ -38,8 +38,9 @@ OS audio (Core Audio, WASAPI, AAudio/Oboe, PipeWire)
   sender–receiver pair, which it names and opens in the engine, configures
   (STUN and TURN hostnames supplied by `ba_audio_route`, resolved on libjuice's
   resolver thread)
-  and whose descriptions it carries in the signed setup messages
-  (`signal.endpoint`, `signal.stream`). ICE itself (candidates, checks, path
+  and whose descriptions it carries in two signed gossip promises, the
+  listener's `listen:<source>` and the publisher's `stream:<source>`
+  (ba_stream_format, candidates in compact form). ICE itself (candidates, checks, path
   choice, NAT traversal, relay) runs in libjuice in the engine.
 - **Network change.** Notices new addresses (a 2 s check, and at once on the
   iPhone's path notifications) and starts a new connection (ICE restart); the
@@ -60,7 +61,7 @@ OS audio (Core Audio, WASAPI, AAudio/Oboe, PipeWire)
   time its sender's line gives it. The player resamples once, from the
   stream's rate on the Session clock to its output device. Erlang distributes
   the playback delay; it carries no per-stream anchor.
-- **Late joins.** Signed `signal.stream` includes the native sender's 48-bit
+- **Late joins.** The publisher's signed `stream:` answer includes the native sender's 48-bit
   `packet_index` and a recent stream `position`. A fresh receiver chooses the
   nearest extended index for its first packet and seeds libsrtp's rollover
   counter before authentication, and places 32-bit RTP timestamps near that
@@ -119,6 +120,18 @@ device's timeline, such as Windows reconfiguring its audio engine when another
 output starts: the sender leaves the hole as missing blocks or drops the
 repeated frames, keeping its line, and a speaker re-positions at once instead
 of slewing up to 20 ms over 20 s. Each counts as a `jump`.
+
+Every change in what plays goes through the mixer as a fade, never a cut
+(owner 2026-11-29; `FadeSeconds`, 20 ms). A re-position forward (a shorter
+Response time, a skipped stretch) crossfades from the old position to the new
+one, equal power, for a tenth of the skip, at least 20 ms and at most 100 ms.
+A short skip keeps a short fade, because two nearly equal signals would comb.
+A re-position back by more than the fade (a longer Response time) never plays
+audio twice: the old position fades out, the speaker waits silent until the
+timeline reaches where it stopped, and fades in there. A stream fades in when
+it starts and out before it is stopped or replaced; the engine removes it once
+silent, after at most 300 ms. Gain changes (play/pause) ramp, and so does
+the mixer's share of full scale when a stream joins or leaves.
 
 Packets stay 192 frames (4 ms at 48 kHz). Longer packets would cut header
 overhead, but a 24-bit stereo FLAC block that does not compress (noise) is

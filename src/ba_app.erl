@@ -7,6 +7,10 @@ start(_Type, _Args) ->
     %% OTP reports and drop supervisor reports; the core's crash notices are
     %% built from those reports, so Erlang's logger keeps its own configuration.
     [logger:remove_primary_filter(F) || F <- [logger_translator,logger_process_level]],
+    %% It also leaves the primary level at debug, whatever its `level` setting
+    %% said: ex_ice then formats a large debug line for every failed check, up
+    %% to 100 a second while a network is gone (Mac log, 2026-11-29). Info.
+    ok=logger:set_primary_config(level,info),
     %% Configure the platform before starting any restore/audio owners.
     ba_device_state:configure(),
     ba_sup:start_link().

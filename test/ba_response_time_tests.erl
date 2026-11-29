@@ -17,7 +17,8 @@ each_device_counts_once_with_its_newest_batch_test() ->
 
 %% Publishing adjusts to 2.5 times the mean, in both directions, once per value.
 publishing_adjusts_once_per_new_value_test() ->
-    with_membership(fun() -> with_state(fun(S) ->
+    with_membership(fun() -> with_state(fun(S0) ->
+        S=S0#{offset_ms := 300},
         Now=erlang:system_time(millisecond),
         {noreply,S1}=activity([<<"microphone">>],S),
         {noreply,S2}=report(<<"a">>,1,45000000,Now,S1),
@@ -30,6 +31,24 @@ publishing_adjusts_once_per_new_value_test() ->
         %% (45 + 45 + 2 x 10) / 4 = 27.5 ms -> 69 ms
         {noreply,_}=report(<<"c">>,2,20000000,Now,S4),
         expect_response(69)
+    end) end).
+
+%% A measurement that wanders a little moves nothing: up only beyond 10 %,
+%% down only when a quarter less would do.
+small_changes_keep_the_response_time_test() ->
+    with_membership(fun() -> with_state(fun(S0) ->
+        S=S0#{offset_ms := 450},
+        Now=erlang:system_time(millisecond),
+        {noreply,S1}=activity([<<"capture">>],S),
+        %% 2.5 x 170 = 425 and 2.5 x 196 = 490: within 450 x [0.75, 1.1].
+        [begin {noreply,_}=report(<<"b">>,1,Ns,Now,element(2,report(<<"a">>,1,Ns,Now,S1))),expect_no_response() end
+            || Ns <- [170000000,196000000]],
+        %% 2.5 x 200 = 500 > 495: raised at once.
+        {noreply,_}=report(<<"b">>,1,200000000,Now,element(2,report(<<"a">>,1,200000000,Now,S1))),
+        expect_response(500),
+        %% 2.5 x 130 = 325 < 337.5: lowered.
+        {noreply,_}=report(<<"b">>,1,130000000,Now,element(2,report(<<"a">>,1,130000000,Now,S1))),
+        expect_response(325)
     end) end).
 
 adjustment_needs_publishing_readiness_playback_and_automatic_test() ->
@@ -46,7 +65,8 @@ adjustment_needs_publishing_readiness_playback_and_automatic_test() ->
     end) end).
 
 adjustment_rounds_once_and_respects_the_limit_test() ->
-    with_membership(fun() -> with_state(fun(S) ->
+    with_membership(fun() -> with_state(fun(S0) ->
+        S=S0#{offset_ms := 300},
         Now=erlang:system_time(millisecond),
         {noreply,Base}=activity([<<"capture">>],S),
         {noreply,F1}=report(<<"a">>,5,227000000,Now,Base),{noreply,_}=report(<<"b">>,5,227000000,Now,F1),

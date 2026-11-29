@@ -157,12 +157,39 @@ ancestor lookup stay. If Elixir should stay limited to protocol libraries,
      (priority, address bytes, port, type; about 25 bytes) and rebuild the
      description lines at the receiver. That allows 8 candidates with room to
      spare, without dropping any paths.
-3. **Addressed records straight to their subject** (design 1). Check: a
-   `request:` to a non-neighbour arrives in one hop.
-4. **Stream setup as `stream:` promises** (design 2). The link lease and
-   hellos are removed in the same step, because the receiver cannot keep
-   both models. Check by hand: Mac ↔ iPhone ↔ Windows audio, pause, stop,
-   speaker off/on, Wi-Fi off/on.
+3. **Addressed records straight to their subject. Done 2026-11-29**
+   (design 1): `ba_gossip:targets/3`. Checked: EUnit 201/201, including a
+   new test that a record to a non-neighbour is pushed to it once; the
+   Session smokes (privileges, kick, membership, peer admission, control,
+   reconnect). Those smokes have no Device outside the neighbour sample, so
+   only the unit test covers the one-hop case.
+4. **Stream setup as promises. Built 2026-11-29, not yet checked with
+   real audio** (design 2). The link lease, hellos and the link's audio
+   channel are removed in the same step, because the receiver cannot keep
+   both models. As built:
+   - *Two topics, not one.* The listener promises `listen:<source>` and the
+     publisher answers `stream:<source>`. A single `stream:` topic would give
+     both directions the same record key when two Devices listen to each
+     other's `default-output`.
+   - *The publisher's side always names an attempt:* the full answer, or
+     `refused` (`contract`, `unavailable`, `capacity`, `transport`, or
+     `closed` when it stops the stream). Only the listener uses null. A
+     replaced attempt gets no "closed" answer, because the answer to the new
+     attempt follows.
+   - *Candidates in compact form:* the best 8 as [priority, address bytes,
+     port, type], with SDP rebuilt for the engine. The Mac description took
+     108 bytes instead of 384.
+   - The listener starts its media worker at once. Its endpoint is the
+     promise, so there is no subscribe/accept round. The worker's 15 s setup
+     timeout ends an attempt that gets no answer.
+   - Checked: EUnit 200/200 (new tests cover the records, compact ICE, the
+     listener taking only its attempt's answer, and the publisher refusing),
+     and the Session, CLI, DeviceWeb and naming smokes. **Not checked:** a
+     real stream. Two local CLI Devices stopped at macOS System Audio
+     Recording permission for the CLI helper, which is unrelated to this
+     change. Owner check: Mac ↔ iPhone ↔ Windows audio, pause, stop,
+     speaker off/on and Wi-Fi off/on. Every Device must run this build,
+     because older builds set up streams over the link protocol.
 5. **Inspector reads in blocks** (design 3). Check: CLI `inspect` and logs
    from a remote Device, consent Ask/No.
 6. **Remove the link protocol** (design 4 and 5), then the docs:

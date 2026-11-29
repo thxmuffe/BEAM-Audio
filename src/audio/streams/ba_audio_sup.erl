@@ -6,8 +6,9 @@
 start_link() -> supervisor:start_link(ba_session_scope:registration(?MODULE), ?MODULE, []).
 
 ensure_started() ->
-    case ba_session_scope:whereis(ba_session_control) of
-        undefined -> {error, session_control_not_started};
+    %% Stream setup travels as gossip: no Session runtime, no audio.
+    case ba_session_scope:whereis(ba_gossip) of
+        undefined -> {error, session_not_started};
         _ ->
             case supervisor:start_child(ba_session_scope:ref(ba_session_runtime_sup),
                     #{id => ?MODULE, start => {?MODULE, start_link, []},

@@ -44,9 +44,15 @@ class Speaker {
     // Packet thread: the Response time this stream needed since the last call
     // (count, sum_ns, mean_ms, p85_ms, p99_ms, max_ms), then a fresh window.
     json take_response();
+    // Gain changes ramp over FadeSeconds.
     void set_gain(float gain) { gain_.store(gain, std::memory_order_relaxed); }
-    // A new Response time: the next render re-positions once; devices stay open.
+    // A new Response time: beyond JumpSeconds the next render re-positions
+    // once, crossfading; devices stay open.
     void set_delay(int64_t delay_ms) { delay_.store(delay_ms * 1000000, std::memory_order_relaxed); }
+    // Control thread: fade this stream out before it is removed; silent()
+    // tells when the fade has reached zero.
+    void stop() { stopping_.store(true, std::memory_order_relaxed); }
+    bool silent() const { return silent_.load(std::memory_order_acquire); }
 
    private:
     friend FLAC__StreamDecoderReadStatus speaker_read(const FLAC__StreamDecoder *, FLAC__byte[], size_t *, void *);
@@ -54,6 +60,9 @@ class Speaker {
                                                         void *);
     friend void speaker_error(const FLAC__StreamDecoder *, FLAC__StreamDecoderErrorStatus, void *);
     void read_ring(int64_t pos, long frames, float *dest);
+    // Resamples up to `frames` output frames from the current position into dest.
+    long produce(float *dest, long frames, double ratio);
+    bool mix_out(float *mix, float *out, long produced, uint32_t out_rate);
 
     const Clock &clock_;
     uint32_t ssrc_ = 0, rate_ = 0, blocks_ = 0;
@@ -89,6 +98,16 @@ class Speaker {
     double play_pos_ = 0, last_ratio_ = 0;
     long chunk_size_ = 0, chunk_used_ = 0;
     std::unique_ptr<float[]> out_{new float[MaxCallback * Channels]()};
+    // The crossfade after a re-position: the old position's next frames
+    // (zeros when starting: a fade-in), mixed out as the new ones mix in.
+    static constexpr double MaxFadeSeconds = 0.1;
+    static constexpr long MaxFade = long(192000 * MaxFadeSeconds) + 1;
+    bool waiting_ = false;  // after a step back, until the timeline reaches resume_
+    double resume_ = 0;
+    std::unique_ptr<float[]> fade_{new float[MaxFade * Channels]()};
+    long fade_len_ = 0, fade_pos_ = 0;
+    float gain_now_ = 0;  // the ramped gain actually applied
+    std::atomic<bool> stopping_{false}, silent_{true};
     // Recovery (packet thread only): where the stream arrives from, and what is lost.
     ConnId source_ = 0;
     bool has_source_ = false;

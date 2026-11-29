@@ -70,6 +70,7 @@ command(#{<<"method">> := <<"audio_lifecycle">>,<<"active">> := Active}) when is
     end,
     case ba_session_scope:whereis(ba_device_handler) of undefined -> ok;_ -> ba_device_handler:audio_changed() end;
 command(#{<<"method">> := <<"network_changed">>}) ->
+    ok=ba_reception_sup:network_changed(),
     case ba_session_scope:whereis(ba_audio_receiver) of undefined -> ok;_ -> ba_audio_receiver:network_changed(),ok end;
 command(#{<<"method">> := <<"undo">>}=R) -> ba_device_config:undo(config_options(R));
 command(#{<<"method">> := <<"redo">>}=R) -> ba_device_config:redo(config_options(R));

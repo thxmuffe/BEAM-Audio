@@ -87,7 +87,19 @@ snapshot() ->
                 direct => Paths,
                 messages := safe(fun ba_chat:history/0,[])}
     end.
-safe(F,Default) -> try F() catch exit:_ -> Default end.
+%% A slow part of the snapshot holds up every window (ba_view_stream): logged,
+%% so a frozen UI names the process it waited for (2026-11-29, Wi-Fi off on
+%% the iPhone froze the UI for 15-20 s).
+safe(F,Default) ->
+    Start=erlang:monotonic_time(millisecond),
+    Result=try F() catch exit:_ -> Default end,
+    case erlang:monotonic_time(millisecond)-Start of
+        Ms when Ms>=300 ->
+            {module,M}=erlang:fun_info(F,module),{name,N}=erlang:fun_info(F,name),
+            logger:warning("Snapshot: ~ts:~ts took ~B ms",[M,N,Ms]);
+        _ -> ok
+    end,
+    Result.
 %% Capabilities this platform's engine shell cannot provide, with the reason
 %% shown to the user (#{<<"microphone">> | <<"broadcast">> => Text}).
 unavailable_capabilities() ->

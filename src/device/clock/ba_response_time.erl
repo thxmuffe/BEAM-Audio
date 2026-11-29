@@ -26,6 +26,8 @@
 -define(PRUNE_BELOW,0.01).
 -define(AUTHORS,16).
 -define(MIN_REPORTS,2).
+-define(RAISE,1.1).
+-define(LOWER,0.75).
 %% Another report is about the same delay when within this share or 2 ms.
 -define(SAME_SHARE,0.1).
 %% How long timings stay out after this Device's network changes or its audio
@@ -191,7 +193,12 @@ measured(_) -> #{count => 0,sum => 0,mean => undefined}.
 
 %% ---- Automatic adjustment ------------------------------------------------------
 %% Checked whenever something it depends on changes; each new value is asked
-%% for once.
+%% for once. Every change moves every speaker, and one beyond 20 ms is a
+%% re-position, an audible jump (owner 2026-11-29: a jump each time the
+%% measurement wandered between 424 and 467 ms; none at a fixed 2 s). So the
+%% setting follows the measurement only outside a band: up as soon as it
+%% needs more than ?RAISE times the current value, down only when ?LOWER
+%% times would do.
 adjust(#{published := []}=S) -> S;
 adjust(#{ready := false}=S) -> S;
 adjust(#{automatic := false}=S) -> S;
@@ -199,10 +206,11 @@ adjust(#{reports := N}=S) when N < ?MIN_REPORTS -> S;
 adjust(S) ->
     case {playing(S),measured(S)} of
         {true,#{mean := Mean}} when is_number(Mean) ->
-            Ms=min(?MAX_MS,round(Mean*5/2000000)),
-            case Ms=:=maps:get(offset_ms,S) orelse Ms=:=maps:get(requested,S) of
-                true -> S;
-                false -> ba_session_records:adjust_response_time(Ms),S#{requested := Ms}
+            Ms=min(?MAX_MS,round(Mean*5/2000000)),Current=maps:get(offset_ms,S),
+            Outside=Ms>Current*?RAISE orelse Ms<Current*?LOWER,
+            case Outside andalso Ms=/=maps:get(requested,S) of
+                false -> S;
+                true -> ba_session_records:adjust_response_time(Ms),S#{requested := Ms}
             end;
         _ -> S
     end.

@@ -56,7 +56,6 @@ max_age(_,_) -> infinity.
 %% Any one listed right suffices; [] means every Session member may ask.
 required(<<"capabilities.read">>,_) -> [capabilities_read];
 required(<<"inspect.read">>,_) -> [capabilities_read];
-required(<<"stream.message">>,#{<<"kind">> := <<"subscribe">>}) -> [stream_subscribe];
 required(<<"session.request">>,#{<<"kind">> := <<"playback_step">>}) -> [stream_subscribe];
 %% Requests about privileges, settings and kicks need none: privileges are
 %% conventions the sender keeps, not checked here (PLAN 4d).

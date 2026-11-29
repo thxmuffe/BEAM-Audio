@@ -51,21 +51,48 @@ stream_key_wraps_for_one_receiver_and_attempt_test() ->
     ?assertError(stream_key_unwrap_failed,
         ba_media_session:unwrap(Wrapped,crypto:compute_key(ecdh,ProviderPublic,ReceiverPrivate,x25519),binary:copy(<<"B">>,32))).
 
-engine_signals_are_validated_test() ->
-    Base=#{<<"source">> => <<"music">>,<<"incarnation">> => binary:copy(<<"A">>,32),<<"attempt">> => binary:copy(<<"B">>,32)},
-    Public=binary:encode_hex(crypto:strong_rand_bytes(32)),
+%% Stream setup records (ONE_MESSAGING_PATH 2): exact fields, keys never in
+%% the clear, and the ICE description as compact candidates.
+stream_setup_records_are_validated_test() ->
+    Attempt=binary:copy(<<"B">>,32),Public=binary:encode_hex(crypto:strong_rand_bytes(32)),
     Ice = <<"a=ice-ufrag:abcd\r\na=ice-pwd:0123456789abcdefghijkl\r\na=candidate:1 1 UDP 2122317823 192.168.1.5 40000 typ host\r\n">>,
-    Endpoint=Base#{<<"kind">> => <<"signal.endpoint">>,<<"public">> => Public,<<"ice">> => Ice},
-    ?assertEqual(ok,ba_stream_format:validate(Endpoint)),
-    ?assertError(_,ba_stream_format:validate(Endpoint#{<<"ice">> => <<"no credentials">>})),
-    Stream=Base#{<<"kind">> => <<"signal.stream">>,<<"public">> => Public,<<"wrapped">> => binary:encode_hex(crypto:strong_rand_bytes(46)),
-        <<"ssrc">> => 1234,<<"rate">> => 96000,<<"position">> => 480000,
-        <<"ice">> => Ice,<<"packet_index">> => 65540},
-    ?assertEqual(ok,ba_stream_format:validate(Stream)),
-    ?assertError(_,ba_stream_format:validate(Stream#{<<"key">> => <<"plain">>})),
+    Listen=ba_stream_format:listen(binary:copy(<<"A">>,32),Attempt,Public,Ice),
+    ?assertEqual(ok,ba_stream_format:check_listen(Listen)),
+    ?assertEqual(ok,ba_stream_format:check_listen(null)),
+    ?assertError(_,ba_stream_format:listen(binary:copy(<<"A">>,32),Attempt,Public,<<"no credentials">>)),
+    ?assertError(_,ba_stream_format:check_listen(Listen#{<<"key">> => <<"plain">>})),
+    Stream=#{<<"kind">> => <<"signal.stream">>,<<"public">> => Public,<<"wrapped">> => binary:encode_hex(crypto:strong_rand_bytes(46)),
+        <<"ssrc">> => 1234,<<"rate">> => 96000,<<"position">> => 480000,<<"ice">> => Ice,<<"packet_index">> => 65540},
+    Answer=ba_stream_format:answer(Attempt,Stream),
+    ?assertEqual(ok,ba_stream_format:check_stream(Answer)),
+    ?assertEqual(maps:remove(<<"ice">>,Stream),maps:remove(<<"ice">>,ba_stream_format:stream(Answer))),
+    ?assertError(_,ba_stream_format:check_stream(Answer#{<<"key">> => <<"plain">>})),
     %% The device's own rate, never converted, but only standard rates.
-    ?assertError(_,ba_stream_format:validate(Stream#{<<"rate">> := 50000})),
-    [?assertError(_,ba_stream_format:validate(Stream#{<<"position">> := Bad})) || Bad <- [-1,<<"soon">>]],
-    ?assertError(_,ba_stream_format:validate(Stream#{<<"anchor_ns">> => <<"1795190853785180625">>})),
-    ?assertError(_,ba_stream_format:validate(maps:remove(<<"packet_index">>,Stream))),
-    [?assertError(_,ba_stream_format:validate(Stream#{<<"packet_index">> := Bad})) || Bad <- [-1,16#1000000000000]].
+    ?assertError(_,ba_stream_format:check_stream(Answer#{<<"rate">> := 50000})),
+    [?assertError(_,ba_stream_format:check_stream(Answer#{<<"position">> := Bad})) || Bad <- [-1,<<"soon">>]],
+    ?assertError(_,ba_stream_format:check_stream(maps:remove(<<"packet_index">>,Answer))),
+    [?assertError(_,ba_stream_format:check_stream(Answer#{<<"packet_index">> := Bad})) || Bad <- [-1,16#1000000000000]],
+    ?assertEqual(ok,ba_stream_format:check_stream(ba_stream_format:refused(Attempt,<<"closed">>))),
+    ?assertError(_,ba_stream_format:refused(Attempt,<<"bored">>)).
+
+%% A Mac's description (2026-11-29): credentials and candidates survive the
+%% compact form; the best eight are kept; unusable lines are dropped.
+compact_ice_keeps_candidates_test() ->
+    Sdp = <<"a=ice-ufrag:1RY+\r\na=ice-pwd:I7Jmq/MpLHr7W1RkNIfo0j\r\n"
+            "a=candidate:1 1 UDP 2116026367 fda4:933f:d7ff:a000:44d:84fe:fa20:a93e 62156 typ host\r\n"
+            "a=candidate:2 1 UDP 2114977535 192.168.1.132 62156 typ host\r\n"
+            "a=candidate:3 1 UDP 1678769407 91.145.90.96 62156 typ srflx raddr 0.0.0.0 rport 0\r\n"
+            "a=candidate:4 1 TCP 1 192.168.1.132 9 typ host\r\n"
+            "a=candidate:5 1 UDP 7 printer.local 62156 typ host\r\n"
+            "a=end-of-candidates\r\na=ice-options:ice2\r\n">>,
+    Compact=ba_stream_format:compact_ice(Sdp),
+    ?assertMatch(#{<<"u">> := <<"1RY+">>,<<"p">> := <<"I7Jmq/MpLHr7W1RkNIfo0j">>,<<"c">> := [_,_,_]},Compact),
+    Back=ba_stream_format:expand_ice(Compact),
+    [?assertNotEqual(nomatch,binary:match(Back,Part)) || Part <- [<<"a=ice-ufrag:1RY+\r\n">>,<<"a=ice-pwd:I7Jmq/MpLHr7W1RkNIfo0j\r\n">>,
+        <<"2116026367 fda4:933f:d7ff:a000:44d:84fe:fa20:a93e 62156 typ host">>,<<"2114977535 192.168.1.132 62156 typ host">>,
+        <<"1678769407 91.145.90.96 62156 typ srflx">>,<<"a=end-of-candidates">>]],
+    Many=iolist_to_binary([<<"a=ice-ufrag:abcd\r\na=ice-pwd:0123456789abcdefghijkl\r\n">>|
+        [[<<"a=candidate:">>,integer_to_binary(N),<<" 1 UDP ">>,integer_to_binary(N),<<" 10.0.0.">>,integer_to_binary(N),<<" 5000 typ host\r\n">>]
+            || N <- lists:seq(1,12)]]),
+    #{<<"c">> := Kept}=ba_stream_format:compact_ice(Many),
+    ?assertEqual(lists:seq(12,5,-1),[P || [P,_,_,_] <- Kept]).

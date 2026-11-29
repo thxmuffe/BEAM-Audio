@@ -338,13 +338,18 @@ history and the 2026-11-21 on-device checklists, is in git history.
 - **Drift is slewed; discontinuities re-position (2026-11-27).** Clock drift is
   followed by the sender's line and the player's resampler (at most 1000 ppm).
   A hole of more than 5 ms in a device's timeline, or an error over 20 ms,
-  re-positions at once.
+  re-positions at once. **Never a cut (owner 2026-11-29):** a re-position
+  forward crossfades (20–100 ms, growing with the skip); one back fades out,
+  waits silent and fades in where it stopped, so nothing plays twice; starts,
+  stops, gain and mix changes fade or ramp (AUDIO_ENGINE.md).
 - **Continuous media follows the shared Session schedule.** Sample positions
   and explicit Session-time mappings decide playback; arrival time does not.
   Each Device reads UTC itself; Session time is UTC.
 - **Response time:** Automatic (default) asks for 2.5 times the gossiped,
   sample-weighted Session delay, only while audio streams and at least two
   measurements are fresh; a network switch never adjusts it (2026-11-28).
+  It moves only outside a band, up beyond 10 % and down below 75 % of the
+  current value (2026-11-29): each change over 20 ms is an audible jump.
   250 ms and 2 s are fixed signed choices.
 - **No Manager; boards and gossip (2026-11-19).** Devices first meet through
   Reception (today a sticky random sample of at most 32 neighbours; to become
@@ -446,7 +451,8 @@ condensation. Noted 2026-11-28, not fixed yet (owner: note only):
   also how listeners notice a publisher that vanished without withdrawing;
   Response-time batches are gossiped every 0.25–2 s while playing; the
   metrics monitor asks for meter notes at most once a second. Outside gossip:
-  a hello every 10 s to each subscribed publisher (`maintain_links`), Reception
+  (the hello every 10 s to each subscribed publisher went with
+  ONE_MESSAGING_PATH step 4), Reception
   lookups every 2 s, and a check-in every 2 s until a policy arrives.
   Flooding itself delivers each note once per neighbour link (deduplicated by
   ID); Plumtree (epidemic broadcast trees) is the established way to cut that

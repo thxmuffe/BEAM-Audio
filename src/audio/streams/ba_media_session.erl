@@ -5,8 +5,9 @@
 %% answers with signal.stream: its own ephemeral key, the stream's SRTP key
 %% wrapped with the agreed secret (ECDH + HKDF-SHA256, ChaCha20-Poly1305), the
 %% stream's SSRC, rate and a recent position, and its own ICE description. Both
-%% messages travel signed through Session control, which the Reception can
-%% read, so no key ever travels in the clear. One stream key per capture lets
+%% travel as signed gossip records (`listen:` and `stream:`, ba_stream_format)
+%% that every Device in the Session can read, so no key ever travels in the
+%% clear. One stream key per capture lets
 %% the provider encrypt each packet once for every receiver.
 %%
 %% Connectivity is ICE (libjuice in the engine, see ba_audio_route): both
@@ -26,7 +27,7 @@
 
 start_link(Args) -> gen_server:start_link(?MODULE,Args,[]).
 
-init(#{owner := Owner,role := Role,descriptor := D,attempt := Attempt,context := #{deadline := Deadline}}=Args) ->
+init(#{owner := Owner,role := Role,descriptor := D,attempt := Attempt}=Args) ->
     process_flag(trap_exit,true),
     %% A provider sends what its source captures: system audio or microphone.
     Permission=case Role of
@@ -41,7 +42,7 @@ init(#{owner := Owner,role := Role,descriptor := D,attempt := Attempt,context :=
             Engine=ba_session_scope:whereis(ba_audio_engine),
             monitor(process,Engine),
             {Public,Private}=crypto:generate_key(ecdh,x25519),
-            S=#{owner => Owner,role => Role,descriptor => D,attempt => Attempt,deadline => Deadline,
+            S=#{owner => Owner,role => Role,descriptor => D,attempt => Attempt,
                 permission => Permission,token => Token,engine => Engine,public => Public,private => Private,
                 source => maps:get(source_pid,Args,undefined),open => false,gain => 0.0,path => none},
             erlang:send_after(?HEARTBEAT,self(),heartbeat),
@@ -68,7 +69,6 @@ handle_call({output,Action},_,#{role := receiver}=S) when Action=:=play;Action=:
 handle_call({revoke_permissions,_},_,S) -> {stop,normal,ok,S};
 handle_call(_,_,S) -> {reply,{error,unsupported_engine_command},S}.
 
-handle_cast({renew,Owner,Until},#{owner := Owner,deadline := Old}=S) when Until>Old -> {noreply,S#{deadline := Until}};
 %% The receiver's connection (first, or new after a network change): answer
 %% with a fresh connection of our own; the stream goes there once ICE connects.
 handle_cast({signal,#{<<"kind">> := <<"signal.endpoint">>,<<"ice">> := Remote}=P},#{role := provider}=S) ->
@@ -95,7 +95,7 @@ handle_cast(_,S) -> {noreply,S}.
 
 handle_info(heartbeat,S) ->
     case live(S) of
-        false -> {stop,authorization_expired,S};
+        false -> {stop,permission_revoked,S};
         true ->
             erlang:send_after(?HEARTBEAT,self(),heartbeat),
             {noreply,follow_delay(S)}
@@ -155,9 +155,8 @@ connect(#{engine := Engine}=S) ->
     (maps:remove(ice_local,S))#{conn => Conn,path => none}.
 
 describe(Description,#{role := receiver,owner := Owner,public := Public}=S) ->
-    Message=#{<<"kind">> => <<"signal.endpoint">>,<<"public">> => binary:encode_hex(Public),<<"ice">> => Description},
-    setup_size(Message),
-    Owner ! {audio_signal,self(),Message},
+    Owner ! {audio_signal,self(),#{<<"kind">> => <<"signal.endpoint">>,<<"public">> => binary:encode_hex(Public),
+        <<"ice">> => Description}},
     S#{ice_local => Description};
 describe(Description,#{role := provider,source := Source,attempt := Attempt,endpoint := #{<<"public">> := Peer}}=S) ->
     %% The capture describes its stream once its first frames arrive: retry briefly.
@@ -167,7 +166,6 @@ describe(Description,#{role := provider,source := Source,attempt := Attempt,endp
             Message=#{<<"kind">> => <<"signal.stream">>,
                 <<"public">> => binary:encode_hex(maps:get(public,S)),<<"wrapped">> => binary:encode_hex(Wrapped),
                 <<"ssrc">> => Ssrc,<<"rate">> => Rate,<<"position">> => Position,<<"packet_index">> => Index,<<"ice">> => Description},
-            setup_size(Message),
             maps:get(owner,S) ! {audio_signal,self(),Message},
             S#{open := true,ssrc => Ssrc,ice_local => Description};
         {error,capture_starting} ->
@@ -253,29 +251,8 @@ unwrap(<<Cipher:30/binary,Tag:16/binary>>,Secret,Attempt) ->
         Key -> Key
     end.
 
-%% ---- Measurement (ONE_MESSAGING_PATH step 2; goes in step 4) -------------------------
-%% The size this setup message would have as a signed `stream:` gossip record:
-%% fixed-size stand-ins for author, subject, join, attempt and incarnation,
-%% keys as raw bytes. Logged with the ICE description's size and candidates.
-setup_size(#{<<"kind">> := Kind,<<"ice">> := Ice}=Message) when is_binary(Ice) ->
-    try
-        Raw=fun(K,M) -> case maps:find(K,M) of {ok,H} -> M#{K := {bytes,binary:decode_hex(H)}};error -> M end end,
-        Value=(lists:foldl(Raw,maps:remove(<<"kind">>,Message),[<<"public">>,<<"wrapped">>]))#{
-            <<"attempt">> => {bytes,<<0:128>>},<<"incarnation">> => 16#7fffffffffff},
-        Body=#{<<"author">> => {bytes,<<0:256>>},<<"subject">> => {bytes,<<0:256>>},<<"join">> => {bytes,<<0:512>>},
-               <<"topic">> => <<"stream:default-output">>,<<"value">> => Value,
-               <<"revision">> => erlang:system_time(millisecond)},
-        {_,Private}=crypto:generate_key(eddsa,ed25519),
-        Record=byte_size(ba_cose:sign1(<<"measure">>,Body,Private)),
-        Types=[{T,length(binary:matches(Ice,<<" typ ",T/binary>>))} || T <- [<<"host">>,<<"srflx">>,<<"prflx">>,<<"relay">>]],
-        logger:notice("Stream setup size: ~ts as a record ~B bytes (limit 1090); ICE ~B bytes, candidates ~ts",
-            [Kind,Record,byte_size(Ice),lists:join(<<", ">>,[[T,<<" ">>,integer_to_binary(N)] || {T,N} <- Types])])
-    catch _:_ -> ok end;
-setup_size(_) -> ok.
-
 %% ---- Helpers --------------------------------------------------------------------------
-live(S) -> erlang:monotonic_time(millisecond)<maps:get(deadline,S) andalso
-    ba_device_permission:valid(maps:get(permission,S),maps:get(token,S)).
+live(S) -> ba_device_permission:valid(maps:get(permission,S),maps:get(token,S)).
 %% The engine's own counters for this stream, as bounded integers for
 %% diagnostics, with the path ICE chose. The scheduling error covers the time
 %% since the previous read.

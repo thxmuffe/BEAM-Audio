@@ -1,55 +1,107 @@
-%% Exact, flat control messages; PCM/encoded audio never enter Reception envelopes.
+%% The stream's control formats: the publication offer and the two stream
+%% setup records. Control only: PCM and encoded audio stay in the engine.
 -module(ba_stream_format).
--export([validate/1,offer/3,descriptor/1,valid_descriptor/1,wire_profile/0]).
+-export([validate/1,offer/3,descriptor/1,valid_descriptor/1,wire_profile/0,
+         listen/4,answer/2,refused/2,check_listen/1,check_stream/1,endpoint/1,stream/1,compact_ice/1,expand_ice/1]).
 %% The one audio format: stereo FLAC over SRTP, carried by the native engine.
 -define(WIRE_PROFILE,<<"engine_flac_srtp_v3">>).
 
 wire_profile() -> ?WIRE_PROFILE.
-validate(#{<<"kind">> := K} = P) ->
-    case K of
-        <<"catalog.offer">> ->
-            ba_json:exact(P,[<<"kind">>,<<"source">>,<<"incarnation">>,<<"name">>,<<"rate">>,<<"channels">>,<<"clock">>,<<"paused">>,<<"transport">>]),
-            identity(P),text(maps:get(<<"name">>,P),128),
-            true = is_boolean(maps:get(<<"paused">>,P)),_ = descriptor(P);
-        <<"subscribe">> ->
-            ba_json:exact(P,base()++[<<"contract">>,<<"revision">>]),media(P),
-            true = ba_hex:valid(maps:get(<<"contract">>,P),32),
-            N = maps:get(<<"revision">>,P),true = is_integer(N) andalso N>0 andalso N=<9007199254740991;
-        <<"accepted">> -> ba_json:exact(P,base()++[<<"paused">>]),media(P),true = is_boolean(maps:get(<<"paused">>,P));
-        <<"state">> -> ba_json:exact(P,base()++[<<"paused">>]),media(P),true = is_boolean(maps:get(<<"paused">>,P));
-        <<"rejected">> ->
-            ba_json:exact(P,base()++[<<"reason">>]),media(P),
-            true = lists:member(maps:get(<<"reason">>,P),[<<"contract">>,<<"unavailable">>,<<"capacity">>,<<"transport">>]);
-        <<"close">> -> ba_json:exact(P,base()),media(P);
-        %% Receiver -> provider: its ephemeral X25519 key and the ICE
-        %% description of its engine connection (credentials and candidates).
-        <<"signal.endpoint">> ->
-            ba_json:exact(P,base()++[<<"public">>,<<"ice">>]),media(P),
-            true = ba_hex:valid(maps:get(<<"public">>,P),64),
-            ice(maps:get(<<"ice">>,P));
-        %% Provider -> receiver: its ephemeral key, the stream key wrapped for this
-        %% receiver, and a recent stream position and packet index to place the
-        %% stream's 32-bit timestamps and sequence numbers. Where positions sit
-        %% on the Session timeline arrives in the stream itself (RTCP sender
-        %% reports). Keys never travel in the clear: the Reception can read
-        %% these payloads. With the provider's own ICE description.
-        <<"signal.stream">> ->
-            ba_json:exact(P,base()++[<<"public">>,<<"wrapped">>,<<"ssrc">>,<<"rate">>,<<"position">>,<<"packet_index">>,<<"ice">>]),media(P),
-            ice(maps:get(<<"ice">>,P)),
-            true = ba_hex:valid(maps:get(<<"public">>,P),64),
-            true = ba_hex:valid(maps:get(<<"wrapped">>,P),92),
-            Ssrc = maps:get(<<"ssrc">>,P),true = is_integer(Ssrc) andalso Ssrc>=0 andalso Ssrc<16#100000000,
-            Index=maps:get(<<"packet_index">>,P),true=is_integer(Index) andalso Index>=0 andalso Index<16#1000000000000,
-            true = rate(maps:get(<<"rate">>,P)),
-            Position=maps:get(<<"position">>,P),true=is_integer(Position) andalso Position>=0 andalso Position<16#20000000000000
-    end,ok.
-base() -> [<<"kind">>,<<"source">>,<<"incarnation">>,<<"attempt">>].
-%% An ICE description as libjuice writes it (SDP lines: credentials and
-%% candidates). Bounded; libjuice parses it in the engine.
-ice(Text) ->
-    text(Text,4000),
-    true = binary:match(Text,<<"a=ice-ufrag:">>)=/=nomatch andalso binary:match(Text,<<"a=ice-pwd:">>)=/=nomatch,ok.
-media(P) -> identity(P),true = ba_hex:valid(maps:get(<<"attempt">>,P),32).
+validate(#{<<"kind">> := <<"catalog.offer">>} = P) ->
+    ba_json:exact(P,[<<"kind">>,<<"source">>,<<"incarnation">>,<<"name">>,<<"rate">>,<<"channels">>,<<"clock">>,<<"paused">>,<<"transport">>]),
+    identity(P),text(maps:get(<<"name">>,P),128),
+    true = is_boolean(maps:get(<<"paused">>,P)),_ = descriptor(P),ok.
+
+%% ---- Stream setup records (ONE_MESSAGING_PATH 2) ----------------------------------
+%% Two addressed gossip promises per stream, like the direct path's `path`:
+%%   listen:<source>  listener -> publisher: the publication it wants
+%%                    (incarnation), the attempt, its ephemeral X25519 key and
+%%                    its engine's ICE description; null when it stops.
+%%   stream:<source>  publisher -> listener: the attempt it answers, its own
+%%                    key, the stream key wrapped for the listener, the stream's
+%%                    SSRC, rate and a recent position, and its ICE description;
+%%                    or the attempt and why it was refused or closed.
+%% Every Device can read the records; the stream key is wrapped for one
+%% listener's ephemeral key and attempt, so it never travels in the clear.
+listen(Inc,Attempt,Public,Sdp) ->
+    V=#{<<"incarnation">> => Inc,<<"attempt">> => Attempt,<<"public">> => Public,<<"ice">> => compact_ice(Sdp)},
+    ok=check_listen(V),V.
+answer(Attempt,#{<<"public">> := Public,<<"wrapped">> := Wrapped,<<"ssrc">> := Ssrc,<<"rate">> := Rate,
+                 <<"position">> := Position,<<"packet_index">> := Index,<<"ice">> := Sdp}) ->
+    V=#{<<"attempt">> => Attempt,<<"public">> => Public,<<"wrapped">> => Wrapped,<<"ssrc">> => Ssrc,<<"rate">> => Rate,
+        <<"position">> => Position,<<"packet_index">> => Index,<<"ice">> => compact_ice(Sdp)},
+    ok=check_stream(V),V.
+refused(Attempt,Reason) ->
+    V=#{<<"attempt">> => Attempt,<<"refused">> => Reason},ok=check_stream(V),V.
+
+check_listen(null) -> ok;
+check_listen(V) ->
+    ba_json:exact(V,[<<"incarnation">>,<<"attempt">>,<<"public">>,<<"ice">>]),
+    true = ba_hex:valid(maps:get(<<"incarnation">>,V),32) andalso ba_hex:valid(maps:get(<<"attempt">>,V),32),
+    true = ba_hex:valid(maps:get(<<"public">>,V),64),
+    ice(maps:get(<<"ice">>,V)).
+check_stream(#{<<"refused">> := Reason}=V) ->
+    ba_json:exact(V,[<<"attempt">>,<<"refused">>]),true = ba_hex:valid(maps:get(<<"attempt">>,V),32),
+    true = lists:member(Reason,[<<"contract">>,<<"unavailable">>,<<"capacity">>,<<"transport">>,<<"closed">>]),ok;
+check_stream(V) ->
+    ba_json:exact(V,[<<"attempt">>,<<"public">>,<<"wrapped">>,<<"ssrc">>,<<"rate">>,<<"position">>,<<"packet_index">>,<<"ice">>]),
+    true = ba_hex:valid(maps:get(<<"attempt">>,V),32),
+    true = ba_hex:valid(maps:get(<<"public">>,V),64),
+    true = ba_hex:valid(maps:get(<<"wrapped">>,V),92),
+    Ssrc = maps:get(<<"ssrc">>,V),true = is_integer(Ssrc) andalso Ssrc>=0 andalso Ssrc<16#100000000,
+    Index=maps:get(<<"packet_index">>,V),true=is_integer(Index) andalso Index>=0 andalso Index<16#1000000000000,
+    true = rate(maps:get(<<"rate">>,V)),
+    Position=maps:get(<<"position">>,V),true=is_integer(Position) andalso Position>=0 andalso Position<16#20000000000000,
+    ice(maps:get(<<"ice">>,V)).
+
+%% The engine's view of a record: the same fields, the description as SDP.
+endpoint(#{<<"public">> := Public,<<"ice">> := Ice}) ->
+    #{<<"kind">> => <<"signal.endpoint">>,<<"public">> => Public,<<"ice">> => expand_ice(Ice)}.
+stream(#{<<"ice">> := Ice}=V) ->
+    (maps:remove(<<"attempt">>,V))#{<<"kind">> => <<"signal.stream">>,<<"ice">> => expand_ice(Ice)}.
+
+%% ---- ICE descriptions ---------------------------------------------------------------
+%% libjuice writes SDP lines (credentials, then one line per candidate). A
+%% record carries the credentials and the ?CANDIDATES best candidates as
+%% [priority, address bytes, port, type]: about 25 bytes each instead of 60-80,
+%% so a description always fits one datagram (measured 2026-11-29: a Mac's
+%% 5 candidates took 449 bytes as SDP).
+-define(CANDIDATES,8).
+-define(TYPES,[<<"host">>,<<"srflx">>,<<"prflx">>,<<"relay">>]).
+compact_ice(Sdp) ->
+    Lines=binary:split(Sdp,[<<"\r\n">>,<<"\n">>],[global,trim_all]),
+    [U]=[X || <<"a=ice-ufrag:",X/binary>> <- Lines],[P]=[X || <<"a=ice-pwd:",X/binary>> <- Lines],
+    Cs=lists:sublist(lists:reverse(lists:sort([C || <<"a=candidate:",L/binary>> <- Lines,C <- candidate(L)])),?CANDIDATES),
+    Ice=#{<<"u">> => U,<<"p">> => P,<<"c">> => Cs},ok=ice(Ice),Ice.
+candidate(Line) ->
+    try
+        [_Foundation,<<"1">>,Transport,Prio,Addr,Port,<<"typ">>,Type|_]=binary:split(Line,<<" ">>,[global,trim_all]),
+        <<"udp">>=string:lowercase(Transport),
+        {ok,Ip}=inet:parse_strict_address(binary_to_list(Addr)),
+        T=index(Type,?TYPES,0),
+        [[binary_to_integer(Prio),address(Ip),binary_to_integer(Port),T]]
+    catch _:_ -> [] end.
+expand_ice(#{<<"u">> := U,<<"p">> := P,<<"c">> := Cs}) ->
+    Lines=[[<<"a=candidate:">>,integer_to_binary(N),<<" 1 UDP ">>,integer_to_binary(Prio),<<" ">>,ip(Addr),<<" ">>,
+            integer_to_binary(Port),<<" typ ">>,lists:nth(T+1,?TYPES),<<"\r\n">>]
+        || {N,[Prio,Addr,Port,T]} <- lists:zip(lists:seq(1,length(Cs)),Cs)],
+    iolist_to_binary([<<"a=ice-ufrag:">>,U,<<"\r\na=ice-pwd:">>,P,<<"\r\n">>,Lines,
+                      <<"a=end-of-candidates\r\na=ice-options:ice2\r\n">>]).
+ice(#{<<"u">> := U,<<"p">> := P,<<"c">> := Cs}=I) when map_size(I)=:=3,is_list(Cs),length(Cs)>=1,length(Cs)=<?CANDIDATES ->
+    text(U,256),text(P,256),
+    lists:foreach(fun([Prio,Addr,Port,T]) ->
+        true = is_integer(Prio) andalso Prio>=0 andalso Prio<16#100000000,
+        true = is_binary(Addr) andalso (byte_size(Addr)=:=4 orelse byte_size(Addr)=:=16),
+        true = is_integer(Port) andalso Port>0 andalso Port<65536,
+        true = is_integer(T) andalso T>=0 andalso T<length(?TYPES)
+    end,Cs),ok.
+address({A,B,C,D}) -> <<A,B,C,D>>;
+address({A,B,C,D,E,F,G,H}) -> <<A:16,B:16,C:16,D:16,E:16,F:16,G:16,H:16>>.
+ip(<<A,B,C,D>>) -> list_to_binary(inet:ntoa({A,B,C,D}));
+ip(<<A:16,B:16,C:16,D:16,E:16,F:16,G:16,H:16>>) -> list_to_binary(inet:ntoa({A,B,C,D,E,F,G,H})).
+index(X,[X|_],N) -> N;
+index(X,[_|T],N) -> index(X,T,N+1).
+
 identity(P) -> text(maps:get(<<"source">>,P),128),true = ba_hex:valid(maps:get(<<"incarnation">>,P),32),ok.
 text(B,N) -> true = is_binary(B) andalso byte_size(B)>0 andalso byte_size(B)=<N,ok.
 offer(Key,Inc,#{name := Name,paused := Paused,profiles := #{channel := D}}) ->

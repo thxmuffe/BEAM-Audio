@@ -37,14 +37,21 @@ loop(Send, Sent, Beat, Active) ->
     end.
 
 look(Send, Sent) ->
-    try
+    Start = now_ms(),
+    Next = try
         Tabs = maps:get(<<"sessions">>, public(ba_sessions:request(#{<<"method">> => <<"list_sessions">>})), []),
         S1 = changed(Send, sessions, #{<<"type">> => <<"sessions">>, <<"sessions">> => Tabs}, Sent),
         lists:foldl(fun(#{<<"id">> := Id}, Acc) ->
             Snap = public(ba_sessions:request(#{<<"method">> => <<"snapshot">>, <<"session">> => Id})),
             changed(Send, {session, Id}, #{<<"type">> => <<"session">>, <<"session_id">> => Id, <<"snapshot">> => view(Snap)}, Acc)
         end, S1, Tabs)
-    catch _:_ -> Sent end.
+    catch Class:Why -> logger:warning("View not built: ~p:~p", [Class, Why]), Sent end,
+    %% Every window waits for this look: a slow one is a frozen UI.
+    case now_ms() - Start of
+        Ms when Ms >= 1000 -> logger:warning("View took ~B ms", [Ms]);
+        _ -> ok
+    end,
+    Next.
 
 changed(Send, Key, Event, Sent) ->
     Body = iolist_to_binary(json:encode(Event)),

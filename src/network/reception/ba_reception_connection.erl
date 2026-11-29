@@ -67,6 +67,16 @@ handle_cast({close, Cap}, #{boxes := Boxes} = S) ->
 handle_cast({watch, Nodes}, S) ->
     Next = S#{watch := lists:sublist(lists:usort([N || N <- Nodes, is_binary(N)]), 256)},
     maybe_ws(#{op => <<"watch">>, nodes => maps:get(watch, Next)}, Next), {noreply, Next};
+%% The network path changed (ba_reception_sup:network_changed/0). The old
+%% connection may be bound to an address that is gone, and would only be
+%% noticed dead when TCP gives up: 43 s on the iPhone after Wi-Fi went off
+%% (2026-11-29), with every record for Reception waiting behind it. Replace
+%% it now, without the backoff; owners hear disconnected, then connected.
+handle_cast(network_changed, #{url := URL} = S) ->
+    Next = (retry(network_changed, S))#{backoff := 500},
+    self() ! connect,
+    logger:notice("Reception ~ts: network changed; reconnecting", [URL]),
+    {noreply, Next};
 handle_cast(_, S) -> {noreply, S}.
 %% A platform resolver (iOS getaddrinfo) can take seconds while the network
 %% changes; it runs in its own process so this one keeps answering status
