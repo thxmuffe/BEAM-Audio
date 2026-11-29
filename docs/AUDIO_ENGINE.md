@@ -18,13 +18,13 @@ Erlang/OTP (src/)
   stream setup, supervision, crash reporting to chat
         │  control protocol (length-prefixed messages)
         ▼
-C++ engine (src/audio/native/core)            one codebase, all platforms
+C++ engine (native/audio_engine/core)            one codebase, all platforms
   UDP sockets · SRTP · FLAC · NACK/RTX · RTCP sender reports ·
   timestamp ring buffer · clock mapping · one resampling stage at the player ·
   mixing · DSP · counters
         │  two C functions, in-process
         ▼
-Platform shell (src/audio/native/platforms/<platform>)
+Platform shell (native/audio_engine/platforms/<platform>)
   permissions, audio session, device callbacks, system capture
         │
 OS audio (Core Audio, WASAPI, AAudio/Oboe, PipeWire)
@@ -150,7 +150,7 @@ than behind a portable audio library.
 | Android | Oboe/AAudio | C++ + Kotlin |
 | Linux | PipeWire | C++ |
 
-## Source layout (`src/audio/native/core/`)
+## Source layout (`native/audio_engine/core/`)
 
 | File | Role |
 | --- | --- |
@@ -165,7 +165,7 @@ than behind a portable audio library.
 | `term.*` | Erlang external term format via OTP's `ei` |
 | `crash.cpp` | crash reports (cpptrace) |
 
-The macOS shell is `src/audio/native/platforms/macOS/engine_shell.mm`; the Erlang owner
+The macOS shell is `native/audio_engine/platforms/macOS/engine_shell.mm`; the Erlang owner
 is `src/audio/engine/ba_audio_engine.erl`. Build with
 `scripts/platforms/macOS/build-engine.sh` (pinned libraries via
 `prepare-engine-deps.py`).

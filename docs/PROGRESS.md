@@ -1,5 +1,19 @@
 # Current implementation and validation
 
+## Code layout: standard homes for separate components — 2026-11-29
+
+- After a review against common conventions (owner chose 1–3): `src/` holds
+  only ba_core's Erlang. The C++ engine is `native/audio_engine/`, DeviceWeb
+  `apps/device_web/`, the Reception `services/reception/` (Render `rootDir`
+  follows). The root `rebar.config` sets `project_app_dirs` to `.` so rebar3
+  does not take `apps/*` as part of this project; `src_dirs` is `src`.
+- Audio's own observations moved to `src/audio/diagnostics/`
+  (`ba_audio_diagnostics`, `ba_audio_observer`); `network/communication` →
+  `network/protocol`.
+- PLAN item 6 notes two standard replacements for later: a maintained local
+  registry instead of `ba_session_scope`'s `global` names, `telemetry` for
+  metrics.
+
 ## Code layout steps 7–9 — 2026-11-29
 
 - Step 7: `ba_app_session` → `ba_device_state`, `ba_contacts` →

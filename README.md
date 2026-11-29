@@ -34,7 +34,7 @@ Automated checks cover Session control and parts of native media scheduling and 
 rebar3 compile
 ```
 
-See [building and platform setup](docs/BUILDING.md), [headless Device CLI](src/cli/README.md), [local Device Web service](src/bridge/web/README.md), and [audio architecture](src/audio/native/README.md). For the current design and progress, see [terminology](docs/TERMINOLOGY.md), [development plan](docs/PLAN.md) and [validation record](docs/PROGRESS.md).
+See [building and platform setup](docs/BUILDING.md), [headless Device CLI](src/cli/README.md), [local Device Web service](apps/device_web/README.md), and [audio architecture](native/audio_engine/README.md). For the current design and progress, see [terminology](docs/TERMINOLOGY.md), [development plan](docs/PLAN.md) and [validation record](docs/PROGRESS.md).
 
 The separately developed **OpenSound App** is the commercial user interface built on this open-source core. BEAM Audio can be built and used without it.
 

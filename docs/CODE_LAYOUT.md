@@ -10,9 +10,9 @@ helper like an Inspector included: it is a Device without audio. Erlang decides
 and connects; native code owns the audio.
 
 A Device is one app process with three layers: its UI, the BEAM runtime
-(`src/<part>/`) and the native audio engine (`src/audio/native`). The apps that
+(`src/<part>/`) and the native audio engine (`native/audio_engine`). The apps that
 put them together are in `src/Apps/<platform>` (OpenSound),
-`src/bridge/web` and `src/cli`.
+`apps/device_web` and `src/cli`.
 
 ## Rules for the refactor
 
@@ -31,15 +31,26 @@ put them together are in `src/Apps/<platform>` (OpenSound),
 
 ```
 rebar.config            builds the Device runtime (ba_core); unit tests in test/
-src/                    ba_app, ba_sup, ba_runtime, ba_core.app.src
-  audio/                engine/  streams/  native/{core, platforms}   (native = C++)
-  network/              communication/  gossip/  reception/  invitation/  authentication/
+src/                    ba_app, ba_sup, ba_runtime, ba_core.app.src   (Erlang only)
+  audio/                engine/  streams/  diagnostics/
+  network/              protocol/  gossip/  reception/  invitation/  authentication/
   device/               (own resources)  configuration/  clock/  requests/  monitoring/
-  bridge/               (native JSON bridges, Device API, view stream)  platforms/  web/ (DeviceWeb)
-  cli/                  launcher and ba_cli* (part of ba_core)
-  reception_service/    the Reception on Render (Elixir, own build)
+  bridge/               native JSON bridges, Device API, view stream;  platforms/
+  cli/                  launcher and ba_cli*
   styles/               logo artwork; shared styles for tooling later
+native/audio_engine/    core/ (C++ engine)  platforms/{macOS,iOS,Windows}
+apps/device_web/        DeviceWeb: the browser's bridge (rebar3, own build)
+services/reception/     the Reception on Render (Elixir, own build)
 ```
+
+Conventions this follows: an OTP application at the root (`rebar.config`,
+`src/`, `test/`, `_app`/`_sup` modules); the usual top-level homes for other
+components (`native/` for native code, `apps/` for further OTP applications,
+`services/` for deployed services); folders grouped by feature. Protocol names
+are the standards' own (COSE, CBOR, ICE, STUN, SNTP, Trickle). Product words
+stay where they are the approved vocabulary: Reception is what WebRTC calls a
+signaling server and libp2p a rendezvous point; a Session is what others call
+a room.
 
 ### Top: the Device runtime
 ba_app, ba_sup, ba_runtime: the OTP application, the root supervisor and the
@@ -97,7 +108,7 @@ observations, lifetimes, digests, anti-entropy and when to send.
 | ba_join | done | entering and leaving one link's gossip ring: create, join, leave, kick everyone |
 | ba_chat | done | chat lines and local notices |
 
-### `network/communication/`: how messages are formed, sent and received
+### `network/protocol/`: how messages are formed, sent and received
 | Today | Becomes | Responsibility |
 |---|---|---|
 | ba_cose, ba_hex, ba_json | same | COSE framing (CBOR, signing and sealing), wire IDs, bounded JSON |
@@ -132,7 +143,7 @@ Reception is its own part below. Audio's ICE runs in the native engine
 | ba_reception_connection | done | one authenticated WebSocket |
 | ba_reception_sup | done | |
 
-The Reception service is `src/reception_service` (Elixir app `reception`,
+The Reception service is `services/reception` (Elixir app `reception`,
 WebSocket at `/reception`, authentication domain `beamaudio-reception/v1:`).
 Its local builds go to `builds/Reception/` (`mix/`, `deps/`, `release/`).
 Render builds the image itself from the repository with the service's
@@ -157,7 +168,7 @@ deployed.
 | ba_audio_route | ba_audio_route | ICE configuration, network changes |
 | ba_native_env | ba_native_env | the engine's environment without secrets |
 
-### `device/monitoring/` (every Device can monitor)
+### `device/monitoring/` (every Device can monitor; audio's own in `audio/diagnostics/`)
 | Today | Becomes | Responsibility |
 |---|---|---|
 | ba_monitor | ba_monitor | Session observation for monitor and Inspectors |
@@ -171,7 +182,7 @@ The command-line Device: its launcher (`beam-audio`, `build.sh`) and its
 Erlang modules (ba_cli, ba_cli_device, ba_cli_monitor, ba_cli_store), which
 are part of ba_core.
 
-### `src/audio/native/`
+### `native/audio_engine/`
 `core/`: the platform-independent C++ engine (speaker and timing, capture, FLAC,
 SRTP, ICE, recovery, control terms, crash reports). `platforms/<platform>/`:
 the OS audio input and output (Core Audio, RemoteIO with the shared audio
@@ -193,7 +204,7 @@ session and the broadcast extension, WASAPI).
 ## Steps (Claude stops after each)
 
 1. **Done 2026-11-29.** Files moved into these folders, with no renames and no
-   code changes; `src/Audio` became `src/audio/native` (`engine/` → `core/`,
+   code changes; `src/Audio` became `native/audio_engine` (`engine/` → `core/`,
    `adapters/` → `platforms/`). `ba_session_membership` waits in
    `invitation/` until step 6 splits it.
 2. **Done 2026-11-29.** Reception: the renames; "desk" and the Reception
@@ -201,6 +212,10 @@ session and the broadcast extension, WASAPI).
    (`receptions` in invitations, the API and settings; `BA_RECEPTION_BIND/PORT`;
    only `/reception`); the service folder and builds; the probe's checks for
    long-gone modules.
+6d. **Done 2026-11-29.** Owner's review choices: components with their own
+   build out of `src/` (`native/audio_engine`, `apps/device_web`,
+   `services/reception`), `audio/diagnostics/`, `network/communication` →
+   `network/protocol`.
 6c. **Done 2026-11-29.** Grouping (owner): `audio/` (engine, streams,
    native C++), `network/` (communication, gossip, reception, invitation,
    authentication), `device/` (configuration, clock, requests, monitoring:

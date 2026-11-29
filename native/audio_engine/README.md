@@ -3,7 +3,7 @@
 **One transport: FLAC over SRTP in BEAM Audio's own engine (owner decision
 2026-11-20).** Erlang decides (peers, keys, Session clock, stream setup) and
 supervises; the C++ engine carries and processes the audio. No audio passes
-through Erlang. The design is in [AUDIO_ENGINE.md](../../../docs/AUDIO_ENGINE.md).
+through Erlang. The design is in [AUDIO_ENGINE.md](../../docs/AUDIO_ENGINE.md).
 
 Erlang decides (`src/audio/streams/`, `audio_engine/` and `monitoring/`),
 `core/` executes and `platforms/` connect to the OS. This folder holds native code only.
@@ -29,7 +29,7 @@ Windows system audio is every process except the engine itself (process loopback
   [--source system] [--seconds N]` runs a sender and two receivers on one Mac or PC
   and reports each engine's scheduling error. This is software scheduling
   evidence, not physical speaker timing.
-- Two CLI Devices: see the [CLI README](../../cli/README.md).
+- Two CLI Devices: see the [CLI README](../../src/cli/README.md).
 - Crashes: the engine's report (stack trace, last commands, keys redacted) is
   posted to Session chat; `beamaudio monitor` appends chat to
   `builds/live/chat.log`.
@@ -54,15 +54,15 @@ rebuilds and a real Wi-Fi/mobile handover test after more than 262 seconds.
 
 ## Links
 
-Build commands belong in [BUILDING](../../../docs/BUILDING.md). Product permission
-and launch instructions are in [macOS](../../../../OpenSound/docs/MACOS_APP.md),
-[iOS](../../../../OpenSound/docs/iOS/README.md) and
-[Windows](../../../../OpenSound/docs/Windows/README.md).
+Build commands belong in [BUILDING](../../docs/BUILDING.md). Product permission
+and launch instructions are in [macOS](../../../OpenSound/docs/MACOS_APP.md),
+[iOS](../../../OpenSound/docs/iOS/README.md) and
+[Windows](../../../OpenSound/docs/Windows/README.md).
 
-Current contracts: [streams](../../../docs/SESSION_STREAMS.md),
-[audio engine](../../../docs/AUDIO_ENGINE.md),
-[clock](../../../docs/SESSION_TIME.md), [architecture](../../../docs/ARCHITECTURE.md).
-See [current limits](../../../docs/PROGRESS.md).
+Current contracts: [streams](../../docs/SESSION_STREAMS.md),
+[audio engine](../../docs/AUDIO_ENGINE.md),
+[clock](../../docs/SESSION_TIME.md), [architecture](../../docs/ARCHITECTURE.md).
+See [current limits](../../docs/PROGRESS.md).
 
 The Device's supervised `ba_audio_observer` samples existing audio/clock state
 without starting capture/playback. Its cache feeds both local UI and signed

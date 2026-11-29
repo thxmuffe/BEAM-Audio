@@ -15,7 +15,7 @@ import secrets
 import subprocess
 import sys
 
-ROOT = Path(__file__).resolve().parents[3]
+ROOT = Path(__file__).resolve().parents[2]
 OTP = Path(os.environ.get('BA_OTP_ROOT', ROOT / 'builds/intermediates/Windows/otp'))
 REBAR = ROOT / 'builds/intermediates/tools/rebar3'
 ERROR_ALREADY_EXISTS = 183
@@ -73,7 +73,7 @@ def main(args):
         subprocess.run([sys.executable, ROOT / 'scripts/platforms/Windows/setup.py'], check=True)
     env = dict(os.environ, REBAR_CACHE_DIR=str(ROOT / 'builds/intermediates/rebar-cache'))
     env['PATH'] = str(OTP / 'bin') + os.pathsep + env['PATH']
-    for project in ('.', 'src/bridge/web'):
+    for project in ('.', 'apps/device_web'):
         subprocess.run([OTP / 'bin/escript.exe', REBAR, 'compile'], cwd=ROOT / project, env=env, check=True)
     if '--build-only' in args:
         return 0

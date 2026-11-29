@@ -4,17 +4,19 @@ The runtime uses local OTP supervision and authenticated scoped messages.
 Ordinary Devices never obtain Distributed Erlang connectivity. Devices hold
 `grant`, `on_air` and `kick_everyone` privileges, independent of process placement.
 
-Everything under `src/` is lower case and grouped by part of the system. The
-Erlang parts are built from the repository's root `rebar.config` (module
-names do not depend on folders); their unit tests are in `../test/`.
+`src/` holds only the Device runtime's Erlang (ba_core), lower case and grouped
+by part of the system, built from the repository's root `rebar.config`
+(module names do not depend on folders); unit tests are in `../test/`.
+Components with their own builds are at the top of the repository:
+`native/audio_engine/` (C++), `apps/device_web/` and `services/reception/`.
 
 | Folder | Holds |
 | --- | --- |
 | `src/` (top) | the Device runtime itself: the application, root supervisor, runtime start |
 | `audio/engine/` | owner of the native engine port, ICE configuration |
 | `audio/streams/` | the OTP side of audio streams: supervisor, publications and capture, subscriptions, stream setup, stream format |
-| `audio/native/` | the C++ engine (`core/`) and its OS audio layers (`platforms/`) |
-| `network/communication/` | how messages are formed, sent and received: COSE framing, JSON, wire IDs, direct ICE paths, the link protocol |
+| `audio/diagnostics/` | audio observations for monitors and chat: engine and clock projections, levels |
+| `network/protocol/` | how messages are formed, sent and received: COSE framing, JSON, wire IDs, direct ICE paths, the link protocol |
 | `network/gossip/` | how messages behave: records, rules, anti-entropy, timing, join and leave, chat |
 | `network/reception/` | this Device's Reception connections and routing |
 | `network/invitation/` | invitation links and one link's namespace: the link, this Device in one Session, Session records, scope, open Sessions, supervisors |
@@ -23,10 +25,9 @@ names do not depend on folders); their unit tests are in `../test/`.
 | `device/configuration/` | what every Device restores at start: settings, checkpoints, consent and request policies, remembered Sessions |
 | `device/clock/` | UTC per Device, the monotonic mapping, SNTP, Response time |
 | `device/requests/` | how every request is handled: the pipeline, the request board, privileges |
-| `device/monitoring/` | every Device can monitor: monitor, audio diagnostics and levels, inspection, counters, crash notices |
-| `bridge/` | between the BEAM and the app around it: JSON bridges (Mac stdio, iOS loopback), the Device API, pushed views; `platforms/` the native side (iOS in-process BEAM, identity storage); `web/` DeviceWeb, which serves the web UI to a browser (its own build) |
-| `cli/` | the command-line Device: launcher and its Erlang modules (part of ba_core) |
-| `reception_service/` | the Reception service deployed on Render (Elixir, its own build) |
+| `device/monitoring/` | every Device can monitor: monitor, inspection, counters, crash notices |
+| `bridge/` | between the BEAM and the app around it: JSON bridges (Mac stdio, iOS loopback), the Device API, pushed views; `platforms/` the native side (iOS in-process BEAM, identity storage). The browser's bridge is `apps/device_web/` |
+| `cli/` | the command-line Device: launcher and its Erlang modules |
 | `styles/` | shared logo artwork; shared styles for tooling later |
 
 The layout and the renames still to come are in [CODE_LAYOUT.md](../docs/CODE_LAYOUT.md).

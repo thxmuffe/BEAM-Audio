@@ -24,7 +24,7 @@ client feature, role or audio changes must work without deploying Reception.
 Only an actual transport-contract or service-operational change needs a service
 update; do not add aliases, a membership database or application logic here.
 
-The separate [Device Web service](../bridge/web/README.md) uses the same Cowboy,
+The separate [Device Web service](../../apps/device_web/README.md) uses the same Cowboy,
 Ranch and patched Cowlib versions for an owner-local HTTP command API. It serves
 frontend assets supplied by an app; the Reception remains public authentication and
 routing infrastructure. Neither service needs a Python bridge. There is no
@@ -48,7 +48,7 @@ cannot route new clients. The authentication domain remains unchanged.
 From Git Bash:
 
 ```sh
-src/reception_service/run.sh
+services/reception/run.sh
 ```
 
 On Windows it delegates to `run-windows.py`, which prepares a private Elixir 1.19.5
@@ -60,8 +60,8 @@ The default Reception is `ws://127.0.0.1:8765/reception` and its landing page is
 On macOS/Linux with Elixir 1.19 and a compatible OTP installed:
 
 ```sh
-bash src/reception_service/build.sh
-bash src/reception_service/run.sh
+bash services/reception/build.sh
+bash services/reception/run.sh
 ```
 
 New Sessions use the public BEAM Audio Reception configured in
@@ -81,7 +81,7 @@ customizes DNS resolution only.
 `render.yaml` defines a **single** Docker web service, a generated
 `SECRET_KEY_BASE` and `/health` check. The Dockerfile builds a Phoenix release.
 The Render service `beamaudio` builds `thxmuffe/BEAM-Audio` on `main` with
-root directory `src/reception_service`; this directory is the Docker
+root directory `services/reception`; this directory is the Docker
 context and holds the Dockerfile. Automatic deploys are disabled: deploy with
 `render deploys create <service-id> --wait`. Apps use
 `wss://YOUR-SERVICE.onrender.com/reception` (`/reception` still works). Render terminates
@@ -146,7 +146,7 @@ app are outside this milestone.
 # Build the native client and shared protocol tests (OpenSound checkout).
 python build.py --test
 # With the private Elixir from run-windows.py --setup-only on PATH:
-cd src/reception_service
+cd services/reception
 mix test
 cd ../..
 python tests/Reception/release-smoke.py

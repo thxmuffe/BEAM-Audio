@@ -14,7 +14,7 @@ dependencies; subsequent starts reuse builds. No Elixir, Python or native audio
 build is required. From the BEAM Audio checkout:
 
 ```sh
-bash src/bridge/web/run.sh --assets /absolute/path/to/frontend --preview --open
+bash apps/device_web/run.sh --assets /absolute/path/to/frontend --preview --open
 ```
 
 On Windows the same `run.sh` works from Git Bash. It delegates to `run-windows.py`,
@@ -32,7 +32,7 @@ connection or audio is created by this launcher.
 ### Attach to an existing Device
 
 ```sh
-bash src/bridge/web/run.sh --assets /absolute/path/to/frontend \
+bash apps/device_web/run.sh --assets /absolute/path/to/frontend \
   --device-record /absolute/path/to/device/running.json --open
 ```
 
@@ -101,7 +101,7 @@ the frontend carries audio. Do not publish this endpoint through the Reception.
 ## Checks
 
 ```sh
-bash src/bridge/web/test.sh
+bash apps/device_web/test.sh
 ```
 
 EUnit exercises HTTP/session/asset boundaries, malformed and oversized requests

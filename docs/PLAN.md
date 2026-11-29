@@ -267,6 +267,11 @@ history and the 2026-11-21 on-device checklists, is in git history.
    newest format of everything, identity storage stays) follows
    [CODE_LAYOUT.md](CODE_LAYOUT.md) step by step; done so far: folders,
    Reception, communication/requests/authentication, clock.
+   - *Standard building blocks, later.* `ba_session_scope` is a home-made
+     registry with `global` names (`{ba_session,Scope,Name}`); `global` is
+     for distributed nodes. A maintained local registry (`gproc`, or OTP's
+     `pg`) would replace it. Metrics, if they grow, through the BEAM
+     ecosystem's `telemetry` instead of own counters.
    - *One messaging path.* Addressed requests already travel as gossip
      (PLAN 4c), beside the separate signed link protocol
      (`ba_session_control`, `ba_session_control_protocol`, about 740 lines)

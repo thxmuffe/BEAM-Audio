@@ -175,17 +175,17 @@ Act as an experienced **Erlang/OTP architect**, not merely a coding assistant.
   background dependency of ordinary Devices. Existing full-mesh control is a
   limitation to replace incrementally, not a pattern to extend.
 - Do not give mutually untrusted Session devices Distributed Erlang connectivity or the ability to invoke arbitrary remote functions. Keep supervision local and cross-device operations authenticated, allowlisted and scoped to explicit permissions.
-- Implementation sources belong under `src/`, all lower case and grouped by
-  part of the system ([docs/CODE_LAYOUT.md](docs/CODE_LAYOUT.md)): `audio/`
-  (Erlang `engine/` and `streams/`, the C++ engine in `native/`), `network/`,
-  `device/`, `bridge/` (including DeviceWeb in `bridge/web/`), `cli/`,
-  `reception_service/` and `styles/`. Product apps live in OpenSound's
-  `src/Apps/`. The Erlang runtime builds from the root `rebar.config`; its
-  unit tests are in `test/`, cross-component checks in `tests/`, documentation
-  in `docs/` and repository-wide tooling in `scripts/`.
-- Keep the Erlang audio parts (`audio/engine/`, `audio/streams/`) platform
-  independent. Platform audio bindings and native helpers belong under
-  `src/audio/native/platforms/<platform>/`. Adapters supply source-format descriptions,
+- `src/` holds only the Device runtime's Erlang (ba_core, built from the root
+  `rebar.config`), lower case and grouped by part of the system
+  ([docs/CODE_LAYOUT.md](docs/CODE_LAYOUT.md)): `audio/`, `network/`,
+  `device/`, `bridge/`, `cli/`, plus `styles/`. Components with their own
+  build sit at the top: `native/audio_engine/` (C++), `apps/device_web/`
+  (rebar3) and `services/reception/` (mix). Product apps live in OpenSound's
+  `src/Apps/`. Unit tests are in `test/`, cross-component checks in `tests/`,
+  documentation in `docs/` and repository-wide tooling in `scripts/`.
+- Keep the Erlang audio parts (`src/audio/`) platform independent. Platform
+  audio bindings and native helpers belong under
+  `native/audio_engine/platforms/<platform>/`. Adapters supply source-format descriptions,
   timing metadata and bounded summaries, never audio sample blocks or encoded
   media payloads. Shared Erlang code owns publication metadata, presentation
   policy and backend lifecycle; native components carry and process the audio
