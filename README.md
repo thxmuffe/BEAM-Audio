@@ -32,17 +32,19 @@ Automated checks cover Session control and parts of native media scheduling and 
 
 ### Cloud and Linux quick start
 
-The Linux workflow builds the Erlang core and runs portable tests. Use
-`./build.sh` for native builds on macOS or Windows (Git Bash), not on Linux.
+On Linux, `./build.sh` builds the Erlang core and Device Web service. It does
+not build a native app or audio engine.
 
 Install Erlang/OTP **29.1.2**, Elixir **1.20** built for OTP 29, rebar3 and
 Python 3. Set up Hex with `mix local.hex --force` on a fresh machine.
-In the `BEAM-Audio` checkout, build and stage the core runtime:
+From the `BEAM-Audio` checkout:
 
 ```sh
-rebar3 compile
-python3 scripts/place-elixir-runtime.py
+./build.sh
 ```
+
+The first build fetches the project dependencies. Compiled code and staged
+runtime files go under `builds/intermediates/`.
 
 For the shared test runner, check out `OpenSound/` next to `BEAM-Audio/` and
 install Node.js 22 or newer for the web tests. For the browser test, set

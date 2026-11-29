@@ -6,8 +6,8 @@ artifacts live under each repository's `builds/` directory.
 
 ## Root build commands
 
-Both repositories have one `build.sh` for macOS and Windows (Git Bash); OpenSound
-also has **Build.cmd** for double-clicking on Windows. There are no PowerShell scripts.
+Both repositories have one `build.sh` for Linux, macOS and Windows (Git Bash).
+OpenSound also has **Build.cmd** for double-clicking on Windows. There are no PowerShell scripts.
 They work from any current directory; run the script belonging to the repository
 you want to build. **OpenSound always invokes the matching BEAM-Audio root build
 first and stops if it fails.** Core builders never require product sources.
@@ -57,6 +57,18 @@ different core checkout for app shell/Python builders; pass the same setting
 to Xcode when using a different layout. `OPENSOUND_ROOT` locates product sources
 for core-owned UI/integration checks. Existing keychain/DPAPI identifiers, bundle
 IDs, protocol names and Erlang module names are preserved.
+
+## Linux
+
+Install the tools listed in the [Linux quick start](../README.md#cloud-and-linux-quick-start).
+Run `./build.sh` from either checkout. BEAM-Audio compiles the Erlang core and
+Device Web and stages the Elixir runtime. OpenSound runs the sibling build first
+and then assembles its web UI in `OpenSound/builds/WebApp/`. Neither build starts
+services or produces a native Linux audio app.
+
+From OpenSound, run `bash src/Apps/WebApp/run.sh --preview` to serve the UI.
+Open the loopback URL printed by the service. Preview does not create a Device
+or use audio hardware.
 
 ## BEAM Audio
 
