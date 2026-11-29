@@ -95,8 +95,7 @@ debug(Subject,Text,Fields,#{debug := D}=S) ->
             time => erlang:system_time(second),level => debug},
     S#{debug := lists:sublist([maps:merge(Fields,Entry)|D],100)}.
 terminate(_,_) ->
-    Other=[P || {ba_session,_,ba_chat}=Name <- global:registered_names(),
-        P <- [global:whereis_name(Name)],is_pid(P),P=/=self()],
+    Other=[P || P <- ba_session_scope:all(ba_chat),P=/=self()],
     Default=erlang:whereis(ba_chat),
     case Other=:=[] andalso (Default=:=undefined orelse Default=:=self()) of
         true -> logger:remove_handler(ba_chat);false -> ok end,ok.

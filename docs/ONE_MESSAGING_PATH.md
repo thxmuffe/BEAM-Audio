@@ -1,0 +1,173 @@
+# One messaging path
+
+PLAN item 6, before fast recovery (PLAN Next 0, owner 2026-11-29). Design
+written and approved by the owner 2026-11-29; built step by step below.
+
+## Goal
+
+Everything between Devices is a gossip record (PLAN 4c). One thing is still
+not: the signed link protocol, `ba_session_control` and
+`ba_session_control_protocol` (about 740 lines), with its own leases,
+replay windows, retired instances and hellos. This design moves what it still
+carries onto gossip and the direct path, then removes it.
+
+## What the link protocol still carries (read from the code, 2026-11-29)
+
+| What | Messages | Users |
+|---|---|---|
+| Stream setup | `subscribe`, `accepted`, `rejected`, `signal.endpoint`, `signal.stream`, `state`, `close` | `ba_audio_receiver`, `ba_media_session` |
+| Stream liveness | link lease: `audio_link_up`, `_renewed`, `_down`; a hello every 10 s per subscribed publisher (`maintain_links`) | `ba_audio_receiver` |
+| Peer reads | `capabilities.read/reply/error`, `inspect.read/reply/error` | `ba_monitor`, `ba_device_api` (Inspector, CLI) |
+| Exclusion | `exclude/1` closes the link | `ba_device_state` |
+
+Every Session request already travels as an addressed `request:<id>`
+record. The calls to `ba_session_control:session_request/2` only forward to
+gossip.
+
+## Design
+
+### 1. Addressed records go straight to their subject
+
+A record addressed to one Device (topic kind `device`: `path`, `request:`,
+`kept:`, and `stream:` below) is today pushed to the neighbours and reaches
+its subject hop by hop. That can take several Trickle rounds when the subject
+is not a neighbour. A stream setup must take one hop, as it does now through
+Reception. Rule: when this Device signs an addressed record, it also sends it
+at once to the subject: on the direct path if connected, otherwise through
+Reception. That is the same send gossip already uses.
+The record is still kept and spread as now, so digests repair a lost
+datagram. Nothing else changes.
+
+### 2. Stream setup is an offer and an answer, like `path`
+
+The `path` promise (ba_direct_path) already solves this exact problem for the
+OTP layer: ICE offer and answer as two addressed promises, newest standing,
+the answer naming what it answers. Stream setup becomes the same pattern
+with a new topic, `stream:<source>`:
+
+- **The listener's promise** (author = listener, subject = publisher): it
+  carries `incarnation` (the publication it wants), `attempt` (random, new
+  for each ICE connection), `public` (ephemeral X25519) and `ice` (its
+  engine's description). It replaces `subscribe` and `signal.endpoint`. A
+  new attempt is a new revision; that is the ICE restart. `null` means "no
+  longer listening" and replaces `close`.
+- **The publisher's answer** (author = publisher, subject = listener): it
+  carries `attempt` (the one it answers), `public`, `wrapped` (the stream key,
+  ECDH-wrapped as today), `ssrc`, `rate`, `position`, `packet_index` and
+  `ice`. Or it carries `attempt` and `rejected` (a reason). It replaces
+  `accepted`, `rejected` and `signal.stream`.
+- **Pause** is already in the publication promise's offer; `state` goes.
+- **Liveness belongs to the media path itself.** The engine's ICE consent
+  checks stop a stream whose other side vanished (`ice_state failed` already
+  ends the attempt). The `kept:publication` rule already stops retries for a
+  publisher that is gone. The link lease, its renewals, the deadlines in
+  every stream context and the 10 s hellos are removed.
+- **The contract check stays local.** Both sides already derive the same
+  contract ID (`ba_device_state:contract/3`), so the publisher compares that
+  ID and needs nothing on the wire.
+- **Privacy is unchanged.** Every Device in the Session can read the records,
+  but the stream key travels wrapped for the listener's ephemeral key only,
+  as today.
+- **After a restart,** a Device's own `stream:` promises come back from
+  neighbours. It withdraws them (`null`) unless it opens them again with a
+  new attempt; a publisher may start a stale attempt in the meantime, and
+  that attempt fails its ICE checks.
+
+**Size risk.** A record must stay under 1090 bytes. The record's own fields
+(author, join, signature and topic) take about 230 bytes, the keys and stream
+fields about 120, so the ICE description gets about 700 bytes at most. A
+description with many host candidates (several interfaces, IPv6) can exceed
+that. The first step measures real descriptions from the Mac, iPhone and
+Windows logs. If needed, the description travels as compact fields
+(credentials plus at most 8 candidates, as `path` does), not as SDP text.
+
+### 3. Inspector reads: a request record, answers in blocks
+
+Reads return up to several kB (log chunks of 8 kB, capabilities with
+metrics), which never fit one datagram. They are rare, manual and go to one
+Device, so they must not be spread to the whole Session.
+
+- **The read is a `request:<id>` record** of kind `inspect` (with its query)
+  or `capabilities`. It goes through the existing pipeline, `ba_requests` and
+  then `ba_device_config`, so the Inspect consent decides as it does today.
+- **The answer is sent only to the requester,** in blocks that each fit one
+  datagram, after CoAP block-wise transfer (RFC 7959). Each block carries the
+  request ID, block number, `more` and the data, and is signed with the
+  answering Device's key. Blocks are not records: they are not kept, not put
+  in digests and not passed on. The requester asks again for a block it
+  lacks (the same request with a block number). A read is idempotent, so
+  repeating it is safe.
+- This is the one kind of message besides records. It exists because a
+  bulk reply to one Device is not shared state. Everything else stays
+  records.
+- Public facts (name, audio state) already arrive in the `device` promise.
+  `capabilities` keeps only the private observations.
+
+### 4. Exclusion
+
+`exclude/1` today closes a link. It becomes what PLAN 4d already describes:
+this Device stops acting on that Device's records and closes its direct path
+and media to it. Records are still kept and passed on.
+
+### 5. Removed at the end
+
+`ba_session_control`, `ba_session_control_protocol` and their tests, the
+`session_control` channel through Reception, the link-protocol rights
+(`capabilities_read`, `stream_subscribe`) and `required/2` in `ba_requests`.
+Also the pre-4d remnants that only the link used: the policy's `members`,
+`defaults` and `removed`, the `revoked` and "Admission denied" states in
+`ba_join`, and the Reception-readable wording in `ba_media_session`.
+`SESSION_CONTROL_PROTOCOL.md` is deleted rather than rewritten.
+
+### 6. The standard registry (the second part of PLAN 6)
+
+`ba_session_scope` names scoped processes `{global,{ba_session,Scope,Name}}`.
+`global` is for distributed nodes; this runtime is one node. It is replaced
+by Elixir's `Registry` (`{via,'Elixir.Registry',{ba_registry,{Scope,Name}}}`):
+a maintained, partitioned local registry that removes names when processes
+exit, and Elixir is already a dependency (ex_ice, CBOR). Only `ref/1`,
+`registration/1` and `whereis/1` change; the scope's tables, environment and
+ancestor lookup stay. If Elixir should stay limited to protocol libraries,
+`gproc` is the Erlang equivalent (one new dependency).
+
+## Steps (Claude stops after each, owner tests and commits)
+
+1. **Registry. Done 2026-11-29.** `ba_session_scope` on `Registry`; the
+   other users of `global` names (`ba_chat`, `ba_device_config`,
+   `ba_crash_notices`, `ba_session_sup`) use `ba_session_scope:all/1` and
+   `name/2`. Checked: EUnit 200/200, DeviceWeb EUnit, parallel-sessions,
+   crash-chat and session-kick smokes.
+2. **Measure stream setup sizes. Built 2026-11-29; Mac measured, iPhone and
+   Windows wait for the owner.** `ba_media_session` logs each setup message's
+   size as a record ("Stream setup size: …" in `runtime.log`, notice level).
+   The logging goes in step 4. The owner runs Mac, iPhone and Windows once,
+   and the measurements decide compact ICE fields.
+   - *This Mac (engine alone, default STUN):* ICE description 384 bytes, 4
+     candidates (3 host, one of them IPv6, and 1 srflx); `signal.endpoint`
+     as a record 761 bytes, `signal.stream` 871. Each candidate line is about
+     60–80 bytes, so about three more candidates fit. A phone on Wi-Fi and
+     mobile data with IPv6, or a TURN relay, may not fit.
+   - *Mac app streaming to the iPhone (owner's build, 2026-11-29):*
+     `signal.stream` 927 bytes; ICE 449 bytes, 5 candidates (4 host, 1
+     srflx). Only about two more candidates fit, and a VPN, a second network
+     or a relay adds that many.
+   - *Decision (2026-11-29): compact fields in step 4,* whatever the iPhone
+     and Windows numbers show.
+   - *Compact fields:* send each candidate as compact fields
+     (priority, address bytes, port, type; about 25 bytes) and rebuild the
+     description lines at the receiver. That allows 8 candidates with room to
+     spare, without dropping any paths.
+3. **Addressed records straight to their subject** (design 1). Check: a
+   `request:` to a non-neighbour arrives in one hop.
+4. **Stream setup as `stream:` promises** (design 2). The link lease and
+   hellos are removed in the same step, because the receiver cannot keep
+   both models. Check by hand: Mac ↔ iPhone ↔ Windows audio, pause, stop,
+   speaker off/on, Wi-Fi off/on.
+5. **Inspector reads in blocks** (design 3). Check: CLI `inspect` and logs
+   from a remote Device, consent Ask/No.
+6. **Remove the link protocol** (design 4 and 5), then the docs:
+   TERMINOLOGY, ARCHITECTURE, CODE_LAYOUT and PLAN.
+
+Fast recovery (PLAN Next 1) then builds its overlapping attempts on step 4.
+The listener promises a new attempt while the old media still plays, and
+the old attempt is retired when the new one connects.

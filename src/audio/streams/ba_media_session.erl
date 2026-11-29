@@ -155,17 +155,20 @@ connect(#{engine := Engine}=S) ->
     (maps:remove(ice_local,S))#{conn => Conn,path => none}.
 
 describe(Description,#{role := receiver,owner := Owner,public := Public}=S) ->
-    Owner ! {audio_signal,self(),#{<<"kind">> => <<"signal.endpoint">>,<<"public">> => binary:encode_hex(Public),
-        <<"ice">> => Description}},
+    Message=#{<<"kind">> => <<"signal.endpoint">>,<<"public">> => binary:encode_hex(Public),<<"ice">> => Description},
+    setup_size(Message),
+    Owner ! {audio_signal,self(),Message},
     S#{ice_local => Description};
 describe(Description,#{role := provider,source := Source,attempt := Attempt,endpoint := #{<<"public">> := Peer}}=S) ->
     %% The capture describes its stream once its first frames arrive: retry briefly.
     case gen_server:call(Source,{stream,describe},1000) of
         {ok,#{ssrc := Ssrc,key := StreamKey,rate := Rate,packet_index := Index,position := Position}} ->
             Wrapped=wrap(StreamKey,secret(binary:decode_hex(Peer),S),Attempt),
-            maps:get(owner,S) ! {audio_signal,self(),#{<<"kind">> => <<"signal.stream">>,
+            Message=#{<<"kind">> => <<"signal.stream">>,
                 <<"public">> => binary:encode_hex(maps:get(public,S)),<<"wrapped">> => binary:encode_hex(Wrapped),
-                <<"ssrc">> => Ssrc,<<"rate">> => Rate,<<"position">> => Position,<<"packet_index">> => Index,<<"ice">> => Description}},
+                <<"ssrc">> => Ssrc,<<"rate">> => Rate,<<"position">> => Position,<<"packet_index">> => Index,<<"ice">> => Description},
+            setup_size(Message),
+            maps:get(owner,S) ! {audio_signal,self(),Message},
             S#{open := true,ssrc => Ssrc,ice_local => Description};
         {error,capture_starting} ->
             erlang:send_after(100,self(),retry_provide),S#{ice_local => Description}
@@ -249,6 +252,26 @@ unwrap(<<Cipher:30/binary,Tag:16/binary>>,Secret,Attempt) ->
         error -> error(stream_key_unwrap_failed);
         Key -> Key
     end.
+
+%% ---- Measurement (ONE_MESSAGING_PATH step 2; goes in step 4) -------------------------
+%% The size this setup message would have as a signed `stream:` gossip record:
+%% fixed-size stand-ins for author, subject, join, attempt and incarnation,
+%% keys as raw bytes. Logged with the ICE description's size and candidates.
+setup_size(#{<<"kind">> := Kind,<<"ice">> := Ice}=Message) when is_binary(Ice) ->
+    try
+        Raw=fun(K,M) -> case maps:find(K,M) of {ok,H} -> M#{K := {bytes,binary:decode_hex(H)}};error -> M end end,
+        Value=(lists:foldl(Raw,maps:remove(<<"kind">>,Message),[<<"public">>,<<"wrapped">>]))#{
+            <<"attempt">> => {bytes,<<0:128>>},<<"incarnation">> => 16#7fffffffffff},
+        Body=#{<<"author">> => {bytes,<<0:256>>},<<"subject">> => {bytes,<<0:256>>},<<"join">> => {bytes,<<0:512>>},
+               <<"topic">> => <<"stream:default-output">>,<<"value">> => Value,
+               <<"revision">> => erlang:system_time(millisecond)},
+        {_,Private}=crypto:generate_key(eddsa,ed25519),
+        Record=byte_size(ba_cose:sign1(<<"measure">>,Body,Private)),
+        Types=[{T,length(binary:matches(Ice,<<" typ ",T/binary>>))} || T <- [<<"host">>,<<"srflx">>,<<"prflx">>,<<"relay">>]],
+        logger:notice("Stream setup size: ~ts as a record ~B bytes (limit 1090); ICE ~B bytes, candidates ~ts",
+            [Kind,Record,byte_size(Ice),lists:join(<<", ">>,[[T,<<" ">>,integer_to_binary(N)] || {T,N} <- Types])])
+    catch _:_ -> ok end;
+setup_size(_) -> ok.
 
 %% ---- Helpers --------------------------------------------------------------------------
 live(S) -> erlang:monotonic_time(millisecond)<maps:get(deadline,S) andalso

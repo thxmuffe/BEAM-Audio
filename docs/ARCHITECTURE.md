@@ -48,8 +48,9 @@ identity handling and reuse the web UI and the shared BEAM APIs.
 `ba_sessions` owns the tabs; there is always at least one, and every Session,
 the CLI's included, runs in its own `ba_session_sup` OTP tree; `ba_session_scope` resolves local worker names, ETS tables and saved
 state under `sessions/<SessionId>/`. OTP ancestor metadata supplies the scope
-to supervised children; explicitly spawned helpers inherit it. Term names use
-OTP `global` registration in the unnamed VM, without enabling Distributed Erlang.
+to supervised children; explicitly spawned helpers inherit it. Scoped names
+are `{Scope,Name}` in one local Elixir `Registry` (`ba_registry`, started by
+`ba_sup`); Distributed Erlang is not enabled.
 
 Identity and Session memory belong to the Device. `ba_reception_sup` shares one
 `ba_reception_connection` connection per URL, dispatching mailboxes to the owning Session and

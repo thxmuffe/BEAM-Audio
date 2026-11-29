@@ -228,8 +228,8 @@ session and the broadcast extension, WASAPI).
    "default" tab is gone: every Session, the CLI's included, runs in a tab's
    own scope.
 5. **Done 2026-11-29.** `ba_gossip`, `ba_join`, `ba_chat`, `ba_direct_path`,
-   `ba_requests`, `ba_request_board` (and their tests). Scoped processes keep
-   the global name tag `{ba_session,Scope,Name}`: a tab's namespace.
+   `ba_requests`, `ba_request_board` (and their tests). Scoped processes are
+   named `{Scope,Name}` (since 2026-11-29 in a local `Registry`, not `global`).
 6. **Done 2026-11-29.** `ba_session_membership` → `ba_session`, one process
    whose logic is split into `ba_privileges` (privileges and the board) and
    `ba_session_records` (name, Response time): one owner of the state, no

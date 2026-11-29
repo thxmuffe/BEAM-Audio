@@ -39,7 +39,7 @@ notice(#{msg := {report,#{label := {supervisor,child_terminated},report := Repor
     end;
 notice(_) -> none.
 
-own_supervisor({global,{ba_session,_,Name}}) -> own_name(Name);
+own_supervisor({via,_,{_,{_,Name}}}) -> own_name(Name);
 own_supervisor({_,Name}) -> own_name(Name);
 own_supervisor(Name) -> own_name(Name).
 own_name(Name) when is_atom(Name) -> lists:prefix("ba_",atom_to_list(Name));

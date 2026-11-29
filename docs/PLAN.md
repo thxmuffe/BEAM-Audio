@@ -45,10 +45,19 @@ history and the 2026-11-21 on-device checklists, is in git history.
 
 ## Next
 
-1. **Fast Wi-Fi ↔ mobile data handover (immediate goal, build next).** Today
-   audio returns about 15 s after the iPhone leaves Wi-Fi (PROGRESS 2026-11-21);
-   the replacement-attempt fix since then is not re-measured. Design,
-   make-before-break, using what the engine already has:
+0. **Finish PLAN 6 first (owner, 2026-11-29).** It belongs to the refactor:
+   one messaging path, then the standard registry. Fast recovery (1) then
+   builds its stream re-setup on gossip instead of the link protocol it would
+   replace. Partial view stays with Scale (5).
+1. **Fast recovery from any network change (immediate goal, build next after
+   the owner's full-system test).** Today audio returns about 15 s after the
+   iPhone leaves Wi-Fi (PROGRESS 2026-11-21); the replacement-attempt fix since
+   then is not re-measured. *Owner, 2026-11-29:* any network change, not only
+   Wi-Fi ↔ mobile data; react to all of them as automatically and quickly as
+   possible. Do not ask which kind of network it is: follow the path itself,
+   since any relevant change along the way (a new local address, a changed
+   NAT mapping, a path that stops answering) may need a visit to Reception.
+   Design, make-before-break, using what the engine already has:
    - *Detect at once.* OS path notifications on every platform (iOS/macOS
      `NWPathMonitor`, Windows `NotifyIpInterfaceChange`) instead of the 2 s
      address poll. A vanished local address marks the connections bound to it
@@ -265,19 +274,18 @@ history and the 2026-11-21 on-device checklists, is in git history.
    Erlang audio control) but some names and one duplicated path predate the
    model. The refactor (owner 2026-11-29: one folder per part, only the
    newest format of everything, identity storage stays) follows
-   [CODE_LAYOUT.md](CODE_LAYOUT.md) step by step; done so far: folders,
-   Reception, communication/requests/authentication, clock.
-   - *Standard building blocks, later.* `ba_session_scope` is a home-made
-     registry with `global` names (`{ba_session,Scope,Name}`); `global` is
-     for distributed nodes. A maintained local registry (`gproc`, or OTP's
-     `pg`) would replace it. Metrics, if they grow, through the BEAM
-     ecosystem's `telemetry` instead of own counters.
+   [CODE_LAYOUT.md](CODE_LAYOUT.md) step by step; all ten steps and the
+   cleanup pass after them are done (2026-11-29). What remains is below.
+   - *Standard building blocks.* Done 2026-11-29: scoped names are in
+     Elixir's `Registry` instead of `global` (ONE_MESSAGING_PATH step 1).
+     Metrics, if they grow, through the BEAM ecosystem's `telemetry` instead
+     of own counters.
    - *One messaging path.* Addressed requests already travel as gossip
      (PLAN 4c), beside the separate signed link protocol
      (`ba_session_control`, `ba_session_control_protocol`, about 740 lines)
      used for audio offers/subscriptions, capability and inspection reads.
-     Design first: carry those as addressed gossip records and the direct
-     path, then remove the link protocol.
+     Design approved 2026-11-29, built step by step:
+     [ONE_MESSAGING_PATH.md](ONE_MESSAGING_PATH.md) (with the registry).
    - *Partial view.* Gossip state, the snapshot's `members` and
      `ba_monitor` cover every Device; with millions none may. Part
      of item 5.

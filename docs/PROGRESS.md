@@ -1,5 +1,31 @@
 # Current implementation and validation
 
+## One messaging path, step 2: stream setup sizes — 2026-11-29
+
+- `ba_media_session` logs what each stream setup message would weigh as a
+  signed `stream:` record ("Stream setup size" in `runtime.log`); temporary,
+  removed in step 4.
+- Measured on this Mac with the engine alone: ICE 384 bytes, 4 candidates;
+  records 761 (`signal.endpoint`) and 871 bytes (`signal.stream`), limit 1090.
+  The Mac app streaming to the iPhone: `signal.stream` 927 bytes, ICE 449
+  bytes, 5 candidates. Too little margin, so step 4 sends candidates as compact
+  fields. iPhone (Wi-Fi + mobile data) and Windows not measured yet.
+- Verified: EUnit 200/200.
+
+## One messaging path, step 1: the registry — 2026-11-29
+
+- [ONE_MESSAGING_PATH.md](ONE_MESSAGING_PATH.md) written and approved.
+- Scoped processes are named `{Scope,Name}` in one local Elixir `Registry`
+  (`ba_registry`, the first child of `ba_sup`) instead of `global`, which is
+  for distributed nodes. `ba_session_scope:all/1` lists one name across
+  scopes (chat handler, device handlers); without a running Registry
+  (unit tests without `ba_sup`) there are no scoped processes. `elixir` is
+  listed in `ba_core.app.src`.
+- Verified: EUnit 200/200, DeviceWeb EUnit, parallel-sessions, crash-chat and
+  session-kick smokes. Not checked: packaged apps (Mac, iPhone, Windows). The
+  Windows build still does not fetch Elixir (PLAN 4c), so it needs that
+  already.
+
 ## Cleanup pass after the refactor — 2026-11-29
 
 - xref: `ba_chat:notice/3` removed (dead since `notice/4`); exports used only
