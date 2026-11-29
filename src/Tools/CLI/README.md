@@ -76,7 +76,7 @@ scope, or pass a scope ID from `list_sessions` to select it explicitly.
 The existing owner-local socket, instance check, Session router and Device
 argument/privilege/consent validation are reused. A new command declared by
 `ba_device_api:methods/0` is automatically callable without another CLI parser
-or wrapper. The API dispatcher in `src/control/src/device/ba_device_api.erl` defines
+or wrapper. The API dispatcher in `src/control/src/host/ba_device_api.erl` defines
 its arguments. This is a JSON adapter to that API, not reflection over Erlang
 exports, `apply`, eval or Distributed Erlang. Process creation/stop/kill keep
 their existing lifecycle commands. Convenience commands remain available.

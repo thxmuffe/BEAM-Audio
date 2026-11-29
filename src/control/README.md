@@ -9,15 +9,19 @@ module names do not depend on folders):
 
 | Folder | Holds |
 | --- | --- |
-| `src/` | the application, top supervisor, runtime facade, settings, app bridges (Mac stdio, iOS loopback) |
-| `device/` | the Device: API, configuration and consent, handler, requests, identity store, Session memory |
-| `session/` | Sessions: lifecycle, control links and protocol, membership and privileges, passport, chat, gossip |
-| `reception/` | Reception (desk) connections and routing |
-| `clock/` | the Session clock, its filter and mapping, time protocol, SNTP |
-| `helpers/` | small shared helpers (hex, diagnostics counters) |
+| `host/` | the application, root supervisor, runtime start, app bridges (Mac stdio, iOS loopback), the Device API, pushed views |
+| `device/` | this Device: settings, identity store, consent and policies, requests, handler, label, Session memory, playback control |
+| `gossip/` | communication between Devices: gossip, direct paths, COSE framing, join and leave, privileges, request board, chat, the link protocol |
+| `session/` | invitation links and one link's namespace: passport, scope, open Sessions, membership, supervisors |
+| `clock/` | UTC per Device, the monotonic mapping, SNTP, Response time |
+| `reception/` | Reception connections and routing |
+| `streams/` | the OTP side of audio streams: supervisor, publications and capture, subscriptions, stream setup |
+| `transport/` | the native engine port, ICE configuration, the stream format |
+| `monitoring/` | monitor, audio diagnostics and levels, inspection, counters, crash notices |
+| `helpers/` | small shared helpers |
 | `cli/` | the command-line tool |
 
-Audio control (the Erlang side of audio) lives in `../Audio/control`.
+The layout and the renames still to come are in [CODE_LAYOUT.md](../../docs/CODE_LAYOUT.md).
 
 In Automatic, while any unpaused input is published (system capture, microphone or another
 source), the Device automatically requests a shared Response time of 2.5 times

@@ -5,15 +5,11 @@
 supervises; the C++ engine carries and processes the audio. No audio passes
 through Erlang. The design is in [AUDIO_ENGINE.md](../../docs/AUDIO_ENGINE.md).
 
-Three layers: `control/` decides, `engine/` executes, `adapters/` connect to the OS.
+Erlang decides (`src/control/src/streams/`, `transport/` and `monitoring/`),
+`engine/` executes and `adapters/` connect to the OS. This folder holds native code only.
 
 | Where | What |
 | --- | --- |
-| `control/` | Erlang: `ba_audio_sup` (the audio supervisor of a Session) |
-| `control/engine/` | `ba_audio_engine` (owns the Device's one engine process), ICE configuration (`ba_audio_route`), child environment |
-| `control/streams/` | subscriptions and receiving, stream setup on the engine (`ba_engine_media_session`), the stream protocol |
-| `control/sources/` | publications (ON AIR) and capture: system audio and microphone |
-| `control/diagnostics/` | bounded, payload-free observations for the monitor and chat |
 | `engine/` | the C++ engine: speaker, capture, ICE, recovery, timing, control terms, crash reports |
 | `adapters/macOS/` | `engine_shell.mm` (Core Audio output, system tap, microphone, test tone) |
 | `adapters/iOS/` | `engine_shell.mm` (RemoteIO output and microphone, in-process engine); `IOSAudioSession.swift` (shared audio session) |

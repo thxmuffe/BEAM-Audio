@@ -1,5 +1,14 @@
 # Current implementation and validation
 
+## Code layout step 1: one folder per part — 2026-11-29
+
+- All Erlang now lives in `src/control/src/<part>/`: host, device, gossip,
+  session, clock, reception, streams, transport, monitoring, helpers and cli.
+  The audio control moved out of `src/Audio/control`, so `src/Audio` holds the
+  native engine and adapters only. This is a pure move (`git mv`) with no
+  renames or code changes. `rebar.config` `src_dirs`, AGENTS.md and the READMEs
+  follow it. The plan for the remaining steps is in docs/CODE_LAYOUT.md.
+
 ## Chat debug entries, ask once per Device, UI fixes — 2026-11-29
 
 - Chat: routine entries are debug entries, kept apart (100) and shown only with

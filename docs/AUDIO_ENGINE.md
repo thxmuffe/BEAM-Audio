@@ -13,7 +13,7 @@ sample or encoded packet passes through Erlang; no decision is made in C++.
 ```
 UI (Swift / web)            commands and state only
         │
-Erlang/OTP (src/Audio/control, src/control)
+Erlang/OTP (src/control)
   trust, keys, peers, routes, network changes, Session clock,
   stream setup, supervision, crash reporting to chat
         │  control protocol (length-prefixed messages)
@@ -166,7 +166,7 @@ than behind a portable audio library.
 | `crash.cpp` | crash reports (cpptrace) |
 
 The macOS shell is `src/Audio/adapters/macOS/engine_shell.mm`; the Erlang owner
-is `src/Audio/control/engine/ba_audio_engine.erl`. Build with
+is `src/control/src/transport/ba_audio_engine.erl`. Build with
 `scripts/platforms/macOS/build-engine.sh` (pinned libraries via
 `prepare-engine-deps.py`).
 
