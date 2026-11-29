@@ -3,14 +3,18 @@
 %% last hour), plus
 %% local info entries this Device derives from authenticated links and signed
 %% privilege changes. Info entries are never sent; every Device derives its own.
+%% Debug entries (presence, requests, by-design stops) are kept apart, bounded,
+%% and shown only when the person turns on debug messages in chat.
 -module(ba_session_chat).
 -behaviour(gen_server).
--export([start_link/0,send/1,history/0,notice/3]).
+-export([start_link/0,send/1,history/0,notice/3,notice/4]).
 -export([init/1,handle_call/3,handle_cast/2,handle_info/2,terminate/2]).
 start_link() -> gen_server:start_link(ba_session_scope:registration(?MODULE),?MODULE,[],[]).
 send(Text) -> gen_server:call(ba_session_scope:ref(?MODULE),{send,Text}).
 history() -> gen_server:call(ba_session_scope:ref(?MODULE),history).
-notice(Topic,Subject,Text) -> gen_server:cast(ba_session_scope:ref(?MODULE),{notice,Topic,Subject,Text}).
+notice(Topic,Subject,Text) -> notice(Topic,Subject,Text,info).
+notice(Topic,Subject,Text,Level) when Level=:=info;Level=:=debug ->
+    gen_server:cast(ba_session_scope:ref(?MODULE),{notice,Topic,Subject,Text,Level}).
 init([]) ->
     process_flag(trap_exit,true),
     %% One shared handler dispatches notices to the reporting Session.
@@ -19,14 +23,16 @@ init([]) ->
     %% Membership starts first; ask for its current view so the baseline is the
     %% Session as this Device first saw it and every later member is a join.
     self() ! resync,
-    {ok,#{messages => [],present => [],privileges => undefined}}.
-handle_call(history,_,#{messages := M}=S) -> {reply,lists:reverse(M),S};
+    {ok,#{messages => [],debug => [],present => [],privileges => undefined}}.
+handle_call(history,_,#{messages := M,debug := D}=S) -> {reply,lists:reverse(M)++lists:reverse(D),S};
 %% A line fits one datagram as a gossip record (ba_session_gossip: 800 bytes).
 handle_call({send,Text},_,S) when is_binary(Text),byte_size(Text)>0,byte_size(Text)=<800 ->
     {Reply,M}=publish(Text,maps:get(messages,S)),{reply,Reply,S#{messages := M}};
 handle_call(_,_,S) -> {reply,{error,invalid_text},S}.
-handle_cast({notice,Topic,Subject,Text},S) ->
+handle_cast({notice,Topic,Subject,Text,info},S) ->
     {noreply,info(Subject,Text,#{topic => Topic},S)};
+handle_cast({notice,Topic,Subject,Text,debug},S) ->
+    {noreply,debug(Subject,Text,#{topic => Topic},S)};
 handle_cast(_,S) -> {noreply,S}.
 handle_info(resync,S) ->
     case ba_session_scope:whereis(ba_session_membership) of undefined -> ok;_ -> ba_session_membership:resend_chat() end,
@@ -36,6 +42,10 @@ handle_info({ba_crash_notice,Text},S) ->
     %% does. Lost membership/transport simply drops this one attempt.
     M=try publish(Text,maps:get(messages,S)) of {_,Messages} -> Messages catch _:_ -> maps:get(messages,S) end,
     {noreply,S#{messages := M}};
+%% A worker stopped itself for a reason of its own: by design, so debug only.
+handle_info({ba_debug_notice,Text},S) ->
+    {Pub,_}=ba_device_store:identity(),
+    {noreply,debug(binary:encode_hex(Pub),Text,S)};
 %% Another Device's line, from gossip; lines from Devices this one excluded are not shown.
 handle_info({chat_line,Author,Id,Text,At},S) ->
     case ba_app_session:excluded(Author) of
@@ -52,7 +62,7 @@ handle_info({privilege_requested,Device,Wire},S) ->
     Text=case [T || {Privilege,T} <- [{on_air,<<"asks to go on air">>},{grant,<<"asks for the right to give and take rights">>},
                                       {kick_everyone,<<"asks for the right to kick everyone">>}],ba_session_privileges:wire(Privilege)=:=Wire] of
         [T] -> T;[] -> <<"asks for a right">> end,
-    {noreply,info(Device,Text,S)};
+    {noreply,debug(Device,Text,S)};
 %% A Device starts or stops sending sound to the Session (seen locally).
 handle_info({on_air,Device,true},S) -> {noreply,info(Device,<<"is going on air">>,S)};
 handle_info({on_air,Device,false},S) -> {noreply,debug(Device,<<"went off air">>,S)};
@@ -61,26 +71,30 @@ handle_info({session_privileges,New},#{privileges := undefined}=S) -> {noreply,S
 %% Losses and removals are debug-level, like presence.
 handle_info({session_privileges,New},#{privileges := Old}=S) ->
     Joined=[{info,Id,<<"joined the Session">>} || Id <- lists:sort(maps:keys(New)),not maps:is_key(Id,Old)],
-    Changes=[{Level,Id,Text} || Id <- lists:sort(maps:keys(New)),maps:is_key(Id,Old),{Privilege,Gained,Lost} <- named(),
+    Changes=[{Level,Id,Text} || Id <- lists:sort(maps:keys(New)),maps:is_key(Id,Old),{Privilege,Gained,Lost,GainLevel} <- named(),
         {Had,Has} <- [{ba_session_privileges:has(Privilege,maps:get(Id,Old)),ba_session_privileges:has(Privilege,maps:get(Id,New))}],
-        Had=/=Has,{Level,Text} <- [case Has of true -> {info,Gained};false -> {debug,Lost} end]]
+        Had=/=Has,{Level,Text} <- [case Has of true -> {GainLevel,Gained};false -> {debug,Lost} end]]
         ++[{debug,Id,<<"was removed from the Session">>} || Id <- lists:sort(maps:keys(Old)),not maps:is_key(Id,New)],
     {noreply,lists:foldl(fun({info,Id,Text},Acc) -> info(Id,Text,Acc);({debug,Id,Text},Acc) -> debug(Id,Text,Acc) end,
         S#{privileges := New},Joined++Changes)};
 handle_info(_,S) -> {noreply,S}.
 named() ->
-    [{on_air,<<"can now go on air">>,<<"can no longer go on air">>},
-     {grant,<<"can now give and take privileges">>,<<"can no longer give and take privileges">>},
-     {kick_everyone,<<"can now kick everyone">>,<<"can no longer kick everyone">>}].
+    [{on_air,<<"can now go on air">>,<<"can no longer go on air">>,debug},
+     {grant,<<"can now give and take privileges">>,<<"can no longer give and take privileges">>,info},
+     {kick_everyone,<<"can now kick everyone">>,<<"can no longer kick everyone">>,info}].
 %% The text completes a sentence that starts with the subject Device's name.
 info(Subject,Text,S) -> info(Subject,Text,#{},S).
 info(Subject,Text,Fields,#{messages := M}=S) ->
     Entry=#{id => binary:encode_hex(crypto:strong_rand_bytes(16)),sender => Subject,text => Text,
             time => erlang:system_time(second),level => info},
     S#{messages := lists:sublist([maps:merge(Fields,Entry)|M],200)}.
-%% Not part of the user-visible history; OTP Logger at debug level only.
-debug(Subject,Text,S) ->
-    logger:debug(#{event => session_notice,device => Subject,text => Text}),S.
+%% Shown only with debug messages on; also OTP Logger at debug level.
+debug(Subject,Text,S) -> debug(Subject,Text,#{},S).
+debug(Subject,Text,Fields,#{debug := D}=S) ->
+    logger:debug(#{event => session_notice,device => Subject,text => Text}),
+    Entry=#{id => binary:encode_hex(crypto:strong_rand_bytes(16)),sender => Subject,text => Text,
+            time => erlang:system_time(second),level => debug},
+    S#{debug := lists:sublist([maps:merge(Fields,Entry)|D],100)}.
 terminate(_,_) ->
     Other=[P || {ba_session,_,ba_session_chat}=Name <- global:registered_names(),
         P <- [global:whereis_name(Name)],is_pid(P),P=/=self()],

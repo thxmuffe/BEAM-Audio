@@ -25,20 +25,30 @@ ask_requests_wait_for_this_devices_answer_test() -> fixture(fun(_) ->
     ?assertEqual({error,waiting_for_approval},ba_device_config:request(Key,<<"PEER">>))
 end).
 
-playback_approval_consumes_one_action_and_requires_its_own_policy_test() -> fixture(fun(_) ->
-    Key=playback_control,Peer= <<"PEER">>,Id= <<"ACTION">>,
+playback_approval_asks_once_per_device_test() -> fixture(fun(_) ->
+    Key=playback_control,Peer= <<"PEER">>,Other= <<"OTHER">>,Id= <<"ACTION">>,
     Pending=#{id => Id,direction => <<"next">>,deadline => erlang:monotonic_time(millisecond)+30000},
+    %% Approve for me covers playback requests too.
     ok=ba_device_config:auto_accept(true,#{}),
+    ?assertEqual(ok,ba_device_request:approve(Key,Peer,Pending)),
+    ok=ba_device_config:auto_accept(false,#{}),
+    ?assertEqual(ask,ba_device_config:policy(Key)),
     ?assertEqual({error,waiting_for_approval},ba_device_request:approve(Key,Peer,Pending)),
     ?assertMatch([#{id := Id,key := Key,from := Peer,direction := <<"next">>}],
         maps:get(requests,ba_device_config:snapshot())),
-    ?assertMatch({ok,#{id := Id,direction := <<"next">>}},ba_device_config:answer_action(Key,Id)),
-    ?assertEqual({error,request_expired},ba_device_config:answer_action(Key,Id)),
-    ?assertEqual(ask,ba_device_config:policy(Key)),
+    %% A declined request is consumed; the Device is asked again next time.
+    ?assertMatch({ok,#{id := Id}},ba_device_config:answer_action(Key,Id,false)),
+    ?assertEqual({error,request_expired},ba_device_config:answer_action(Key,Id,true)),
     ?assertEqual({error,waiting_for_approval},ba_device_request:approve(Key,Peer,Pending)),
+    %% Approved once: that Device's later requests go through; others still ask.
+    ?assertMatch({ok,#{id := Id}},ba_device_config:answer_action(Key,Id,true)),
+    ?assertEqual(ok,ba_device_request:approve(Key,Peer,Pending#{id => <<"NEXT">>})),
+    ?assertEqual({error,waiting_for_approval},ba_device_request:approve(Key,Other,Pending#{id => <<"THIRD">>})),
+    %% A new choice starts over.
     ok=ba_device_config:policy(Key,no,#{}),
-    ?assertEqual({error,request_expired},ba_device_config:answer_action(Key,Id)),
     ?assertEqual({error,refused},ba_device_request:approve(Key,Peer,Pending)),
+    ok=ba_device_config:policy(Key,ask,#{}),
+    ?assertEqual({error,waiting_for_approval},ba_device_request:approve(Key,Peer,Pending#{id => <<"FOURTH">>})),
     ok=ba_device_config:policy(Key,always,#{}),
     ?assertEqual(ok,ba_device_request:approve(Key,Peer,Pending))
 end).

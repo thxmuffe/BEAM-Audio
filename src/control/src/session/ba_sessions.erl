@@ -13,7 +13,9 @@ forget(Session) ->
     lists:foreach(fun(Scope) ->
         in(Scope,fun() -> case ba_session_scope:whereis(ba_session) of
             undefined -> ok=ba_device_store:forget_session(Session);
-            _ -> ok=ba_session:forget_session(Session)
+            %% A scope that is closing (close_session stops it in the
+            %% background) may stop during the call: forget in the store directly.
+            _ -> try ok=ba_session:forget_session(Session) catch exit:_ -> ok=ba_device_store:forget_session(Session) end
         end end)
     end,Scopes),ok.
 init([]) ->

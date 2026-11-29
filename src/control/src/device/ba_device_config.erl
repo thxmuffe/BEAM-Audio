@@ -2,7 +2,7 @@
 %% configuration. One serialized owner records changes from every supported client.
 -module(ba_device_config).
 -behaviour(gen_server).
--export([start_link/0,consent/0,snapshot/0,change/2,undo/1,redo/1,allowed/1,token/1,policy/1,policy/3,auto_accept/2,auto_grant/2,preset/2,request/2,answer/3,request_action/3,answer_action/2]).
+-export([start_link/0,consent/0,snapshot/0,change/2,undo/1,redo/1,allowed/1,token/1,policy/1,policy/3,auto_accept/2,auto_grant/2,preset/2,request/2,answer/3,request_action/3,answer_action/3]).
 %% Device resources the Session may ask to use, and requests from other Devices
 %% that this Device answers. Each has a policy: always, ask (default) or no.
 %% PROTECTED uses still carry a consent flag; the others are recorded choices only.
@@ -30,7 +30,9 @@ auto_grant(Enabled,Options) -> gen_server:call(ba_session_scope:ref(?MODULE),{au
 %% until the policy changes. Never blocks the caller.
 request(Key,From) -> gen_server:call(ba_session_scope:ref(?MODULE),{request,Key,From}).
 request_action(Key,From,Action) -> gen_server:call(ba_session_scope:ref(?MODULE),{request_action,Key,From,Action}).
-answer_action(Key,Id) -> gen_server:call(ba_session_scope:ref(?MODULE),{answer_action,Key,Id}).
+%% Approving one request approves its Device for this kind until the choice
+%% changes or the app restarts: ask once per Device, not per track.
+answer_action(Key,Id,Allow) -> gen_server:call(ba_session_scope:ref(?MODULE),{answer_action,Key,Id,Allow}).
 %% The user's answer: Allow turns the use on (a normal, recorded change).
 answer(Key,Allow,Options) -> gen_server:call(ba_session_scope:ref(?MODULE),{answer,Key,Allow,Options}).
 %% A named bundle of the settings below; only `advanced` leaves them for the person to set.
@@ -129,20 +131,23 @@ handle_call({request_action,Key,From,#{id := Id}=Action},_,S) ->
         no -> {reply,{error,refused},S};
         ask ->
             Actions=live_actions(S),
-            case map_size(Actions)>=8 orelse lists:any(fun(A) ->
+            Approved=lists:member({Key,From},maps:get(approved,S,[])),
+            case Approved orelse map_size(Actions)>=8 orelse lists:any(fun(A) ->
                 maps:with([key,from],A)=:=#{key => Key,from => From}
             end,maps:values(Actions)) of
+                true when Approved -> {reply,ok,S};
                 true -> {reply,{error,busy},S};
                 false ->
                     changed(),
                     {reply,{error,waiting_for_approval},S#{actions => Actions#{Id => Action#{key => Key,from => From}}}}
             end
     end;
-handle_call({answer_action,Key,Id},_,S) ->
+handle_call({answer_action,Key,Id,Allow},_,S) ->
     Actions=live_actions(S),
     case maps:take(Id,Actions) of
-        {#{key := Key}=Action,Rest} ->
-            changed(),{reply,{ok,Action},S#{actions => Rest}};
+        {#{key := Key,from := From}=Action,Rest} ->
+            Approved=[A || A <- maps:get(approved,S,[]),A=/={Key,From}]++[{Key,From} || Allow],
+            changed(),{reply,{ok,Action},S#{actions => Rest,approved => Approved}};
         _ -> {reply,{error,request_expired},S#{actions => Actions}}
     end;
 handle_call({request,Key,From},_,S) when is_binary(From) ->
@@ -222,8 +227,9 @@ handle_call({policy,Key,Value,Options},From,S) ->
                 Other -> Other
             end;
         {true,_,true} ->
+            %% A new choice starts over: Devices approved earlier are asked again.
             Next=choose(Key,Value,S),
-            {reply,ok,Next#{actions => live_actions(Next)}};
+            {reply,ok,Next#{actions => live_actions(Next),approved => [A || {K,_}=A <- maps:get(approved,Next,[]),K=/=Key]}};
         _ -> {reply,{error,invalid_configuration},S}
     end;
 handle_call(Command,_,S) ->
@@ -335,7 +341,6 @@ request_allowed(Key,S) ->
 
 %% Approval policy is evaluated here for both rights and resource requests.
 %% Playback control requires its own standing choice.
-effective_policy(playback_control,S) -> policy_of(playback_control,S);
 effective_policy(Key,S) ->
     Override=case lists:member(Key,?GRANTS) of
         true -> maps:get(auto_grant,S,false);

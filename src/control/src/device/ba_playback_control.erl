@@ -23,7 +23,7 @@ execute(_Peer,Payload,Context) ->
     end.
 
 answer(Id,Allow) ->
-    case ba_device_config:answer_action(playback_control,Id) of
+    case ba_device_config:answer_action(playback_control,Id,Allow) of
         {ok,#{scope := Scope}=Action} ->
             ba_session_scope:run(Scope,fun() ->
                 case ba_session_scope:whereis(?MODULE) of
@@ -66,7 +66,9 @@ handle_cast({remote,#{<<"kind">> := <<"playback_step">>,<<"direction">> := Direc
     end,
     {noreply,Next};
 handle_cast({remote,#{<<"kind">> := <<"playback_result">>,<<"status">> := Status}=Payload,#{peer := Peer}},S) ->
-    ba_session_chat:notice(playback_control,Peer,message(Status,maps:get(<<"track">>,Payload,undefined))),
+    %% A track change that worked is routine (debug); a refusal or failure is shown.
+    ba_session_chat:notice(playback_control,Peer,message(Status,maps:get(<<"track">>,Payload,undefined)),
+                           case Status of <<"done">> -> debug;_ -> info end),
     {noreply,S};
 handle_cast({answer,true,Action},S) -> {noreply,execute(Action,S)};
 handle_cast({answer,false,#{from := Peer}},S) -> reply(Peer,declined),{noreply,S};

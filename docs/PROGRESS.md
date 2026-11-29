@@ -1,5 +1,32 @@
 # Current implementation and validation
 
+## Chat debug entries, ask once per Device, UI fixes — 2026-11-29
+
+- Chat: routine entries are debug entries, kept apart (100) and shown only with
+  "Show debug messages" in Chat (off by default): presence, requests ("asks to
+  go on air"), on-air grants, losses, "reports now playing", and workers that
+  stop themselves for a reason of their own (owner_down, authorization_expired,
+  engine_setup_timeout...). Crashes (badmatch, case_clause, timeout...) still go
+  to Session chat for everyone. Today's chat.log had 120+ "stopped (error)"
+  lines, all by design; the real ones were the 11:09 media crashes fixed above.
+- Playback requests on Choose ask once per Device: an approval lets that
+  Device's later requests through until the choice changes or the app
+  restarts. Playback control moved under Approve for me, which now covers it.
+- Reception view: a connection process that dies counts as disconnected at
+  once (monitor plus a liveness check), and Forget no longer fails on a Session
+  that is still closing in the background. Both were regressions from the
+  morning's non-blocking work; the smoke tests had run against stale beams.
+- Web app: ON AIR is red again (an id selector outranked data-look), row
+  playback buttons no longer collapse the Session, Invite picks a joined
+  Session instead of opening Create, a link copied here is never offered back
+  as a join, session headers have a join/leave switch, "Request admin
+  privilege". iPhones are named by model ("iPhone XR") since iOS 16 hides the
+  user's device name.
+- Verified: EUnit, DeviceWeb EUnit, WebApp Node tests, crash-chat,
+  session-privileges/membership/kick/restart/control/reconnect/peer-admission,
+  parallel-sessions, desktop-web-instances, srtp-rejoin. Not verified: the web
+  UI by eye, the iOS app build (model names), anything on an iPhone.
+
 ## Playback survives reconnections in the background — 2026-11-29
 
 - Found on a 2.5 h drive (Mac playing, two iPhones on mobile data), from the

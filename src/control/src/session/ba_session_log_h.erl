@@ -1,4 +1,8 @@
-%% Best-effort crash summaries, using the existing chat worker. Logger calls
+%% Best-effort crash summaries, using the existing chat worker. A crash (an
+%% exception: badmatch, case_clause, timeout...) is a bug and goes to Session
+%% chat; a worker that stops itself with a reason of its own (owner_down,
+%% authorization_expired, engine_setup_timeout...) does so by design and is a
+%% debug entry, shown only when chat shows debug messages. Logger calls
 %% log/2 on the reporting process: never wait for chat, a peer, or a timeout here.
 -module(ba_session_log_h).
 -behaviour(logger_handler).
@@ -8,9 +12,9 @@ log(Event,#{config := #{recipient := Pid}}) ->
     Target=case ba_session_scope:whereis(ba_session_chat) of undefined -> Pid;P -> P end,
     case notice(Event) of
         none -> ok;
-        Text ->
+        {Kind,Text} ->
             case process_info(Target,message_queue_len) of
-                {message_queue_len,N} when N<16 -> Target ! {ba_crash_notice,Text};
+                {message_queue_len,N} when N<16 -> Target ! {Kind,Text};
                 _ -> ok
             end
     end,
@@ -28,8 +32,9 @@ notice(#{msg := {report,#{label := {supervisor,child_terminated},report := Repor
         true ->
             %% Never include exception terms, process state, arguments or IDs.
             Tag=reason_tag(Reason),
-            <<"System: ",(atom_to_binary(Module))/binary," stopped (",
-              (atom_to_binary(Tag))/binary,").">>;
+            Kind=case Tag of error -> ba_debug_notice;_ -> ba_crash_notice end,
+            {Kind,<<"System: ",(atom_to_binary(Module))/binary," stopped (",
+              (atom_to_binary(case Tag of error -> reason_name(Reason);_ -> Tag end))/binary,").">>};
         false -> none
     end;
 notice(_) -> none.
@@ -43,11 +48,16 @@ abnormal(normal) -> false;
 abnormal(shutdown) -> false;
 abnormal({shutdown,_}) -> false;
 abnormal(_) -> true.
+%% A reason of its own: its name, never its terms.
+reason_name(Reason) when is_atom(Reason) -> Reason;
+reason_name(Reason) when is_tuple(Reason),is_atom(element(1,Reason)) -> element(1,Reason);
+reason_name(_) -> stopped.
 reason_tag({{Tag,_},_}) -> reason_tag(Tag);
 reason_tag({Tag,_}) -> reason_tag(Tag);
 reason_tag(Tag) ->
     case lists:member(Tag,[badarg,badmatch,badkey,badmap,function_clause,case_clause,
-                          if_clause,undef,noproc,timeout,killed,system_limit]) of
+                          if_clause,try_clause,else_clause,badarith,badfun,badarity,badrecord,
+                          undef,noproc,timeout,killed,system_limit]) of
         true -> Tag;
         false -> error
     end.

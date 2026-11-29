@@ -1,13 +1,15 @@
 -module(ba_session_chat_tests).
 -include_lib("eunit/include/eunit.hrl").
-%% Users see joins, on-air starts, requests and granted privileges; presence
-%% changes, removals, losses and off-air are debug-level and never stored.
+%% Users see joins, on-air starts and granted privileges other than on air;
+%% presence, requests, on-air grants, removals, losses and off-air are debug
+%% entries, kept apart and shown only with debug messages on.
 
 texts(#{messages := M}) -> [{maps:get(sender,E),maps:get(text,E)} || E <- lists:reverse(M)].
+debug_texts(#{debug := D}) -> [{maps:get(sender,E),maps:get(text,E)} || E <- lists:reverse(D)].
 step(Message,S) -> {noreply,Next}=ba_session_chat:handle_info(Message,S),Next.
 
 visible_notices_test() ->
-    S0=#{messages => [],present => [],privileges => undefined},
+    S0=#{messages => [],debug => [],present => [],privileges => undefined},
     S1=step({session_privileges,#{<<"A">> => [<<"owner">>]}},S0),
     S2=step({participants,[<<"A">>,<<"I">>]},S1),
     S3=step({session_privileges,#{<<"A">> => [<<"owner">>],<<"I">> => []}},S2),
@@ -18,5 +20,7 @@ visible_notices_test() ->
     S8=step({on_air,<<"I">>,false},S7),
     S9=step({session_privileges,#{<<"A">> => [<<"owner">>],<<"I">> => []}},S8),
     S10=step({session_privileges,#{<<"A">> => [<<"owner">>]}},S9),
-    ?assertEqual([{<<"I">>,<<"joined the Session">>},{<<"I">>,<<"can now go on air">>},{<<"I">>,<<"is going on air">>}],texts(S10)),
-    ?assert(lists:all(fun(E) -> maps:get(level,E)=:=info end,maps:get(messages,S10))).
+    ?assertEqual([{<<"I">>,<<"joined the Session">>},{<<"I">>,<<"is going on air">>}],texts(S10)),
+    ?assert(lists:all(fun(E) -> maps:get(level,E)=:=info end,maps:get(messages,S10))),
+    ?assert(lists:member({<<"I">>,<<"can now go on air">>},debug_texts(S10))),
+    ?assert(lists:all(fun(E) -> maps:get(level,E)=:=debug end,maps:get(debug,S10))).

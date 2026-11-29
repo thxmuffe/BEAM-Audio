@@ -289,6 +289,34 @@ history and the 2026-11-21 on-device checklists, is in git history.
      change, the creator key in the link allows privilege grants that chain
      to the creator and that every Device checks itself, with no registry.
 
+7. **Operations wait for the privilege they need (owner, 2026-11-29; design
+   later, once the rest is in place).** Core idea: an operation that needs a
+   privilege or consent this Device lacks asks for it automatically, and
+   otherwise the UI says plainly which one is missing. The same chain covers a
+   Session privilege (the request goes by gossip to everyone; someone may
+   answer at once or much later) and this Device's own consent (Speaker on Ask:
+   pressing the speaker puts the approval under the bell; approving opens the
+   speaker). Throughout, the original operation ("open the speaker") waits for
+   the privilege and runs if it arrives. Open: what happens when the user
+   changes their mind meanwhile (cancel, a late approval, a changed setting);
+   how long a waiting operation stays valid; which privilege to ask for when
+   several suffice; which operations run automatically and which only obtain
+   the privilege (never Kick everyone). First step: list every UI control that
+   needs a privilege or consent and how its chain resolves today. ON AIR
+   already asks for `on_air`; the rest are disabled with a hint.
+
+8. **How music sources connect (owner, 2026-11-29; research).** A Mac playing
+   YouTube or Music sends it straight to its own speakers, while the capture
+   sends it to the other Devices, so the source Mac does not follow the
+   Response time and is ahead of everyone else. Goal: capture the audio into
+   the system completely and play it everywhere, the source Device included,
+   at the Session time. Find out how: an OS-level virtual audio driver (as the
+   output device apps play to), muting local output during capture and playing
+   the Device's own stream back through the engine, or per-platform
+   equivalents (macOS Core Audio tap / audio server plug-in, Windows WASAPI
+   loopback, iPhone broadcast extension). Weigh installation and signing,
+   latency, and commercial redistribution terms.
+
 ## Decisions in force
 
 - **Erlang decides, the engine executes, audio stays native.** No PCM or

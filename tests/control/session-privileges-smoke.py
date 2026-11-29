@@ -53,10 +53,10 @@ def main():
                     assert time.monotonic()<deadline, ([(d.identity["id"][:8],d.request("clock_snapshot"),
                         {k:d.request('snapshot')['membership'].get(k) for k in ('privileges','participants','state')}) for d in ds],trace)
                     time.sleep(.05)
-            def told(d, subject, text):
-                # Info entries are derived locally by every Device, never sent.
+            def told(d, subject, text, level='info'):
+                # Info and debug entries are derived locally by every Device, never sent.
                 deadline=time.monotonic()+10
-                while not any(m.get('level')=='info' and m['sender']==subject.identity['id'] and m['text']==text for m in d.request('chat_history')):
+                while not any(m.get('level')==level and m['sender']==subject.identity['id'] and m['text']==text for m in d.request('chat_history')):
                     assert time.monotonic()<deadline, (text, d.request('chat_history'))
                     time.sleep(.05)
             url = f'ws://127.0.0.1:{port}/relay/v1'
@@ -75,7 +75,8 @@ def main():
             assert b.request('request_privilege',privilege='on_air')['ok']
             control.wait(a,lambda s: s['membership']['requests'].get(b.identity['id']) == ['on_air'])
             # Both the asking Device and the one that can answer see the request in chat.
-            told(a, b, 'asks to go on air'); told(b, b, 'asks to go on air')
+            # Requests and on-air grants are debug entries (shown with debug messages on).
+            told(a, b, 'asks to go on air', 'debug'); told(b, b, 'asks to go on air', 'debug')
             assert a.request('decline_privilege',peer=b.identity['id'],privilege='on_air')['ok']
             assert b.identity['id'] not in a.request('snapshot')['membership']['requests']
             assert c.request('decline_privilege',peer=b.identity['id'],privilege='on_air') == {'error': 'grant_required'}
@@ -83,11 +84,11 @@ def main():
             control.wait(a,lambda s: s['membership']['requests'].get(b.identity['id']) == ['on_air'])
             assert a.request('grant_privilege',peer=b.identity['id'],privilege='on_air')['ok']
             holds(b,'on_air')
-            for d in (a, b): told(d, b, 'can now go on air')
+            for d in (a, b): told(d, b, 'can now go on air', 'debug')
             assert a.request('take_privilege',peer=b.identity['id'],privilege='on_air')['ok']
             holds(b)
-            # Losing a privilege is debug-level: not in anyone's visible history.
-            for d in (a, b, c): assert not any(m['text']=='can no longer go on air' for m in d.request('chat_history'))
+            # Losing a privilege is debug-level: never an info entry.
+            for d in (a, b, c): assert not any(m['text']=='can no longer go on air' and m.get('level')!='debug' for m in d.request('chat_history'))
             assert b.identity['id'] not in a.request('snapshot')['membership']['requests']
             # The grant holder's own policy answers on-air requests: no, then always.
             assert a.request('answer_on_air_requests',value='no')['ok']
@@ -111,7 +112,7 @@ def main():
             # A join is a new signed member, shown once; link presence is debug-only.
             told(a, b, 'joined the Session'); told(a, c, 'joined the Session')
             assert sum(m['text']=='joined the Session' and m['sender']==b.identity['id'] for m in a.request('chat_history'))==1
-            assert not any(m['text'] in ('is here','is online') for d in (a, b, c) for m in d.request('chat_history'))
+            assert not any(m['text'] in ('is here','is online') and m.get('level')!='debug' for d in (a, b, c) for m in d.request('chat_history'))
             timeline=b.request('clock_snapshot')['timeline']
             first_id, first_seed = a.identity['id'], a.seed
             assert a.request('leave_session')['ok']

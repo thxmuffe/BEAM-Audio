@@ -102,6 +102,14 @@ handle_info({relay,URL,Event},S0) ->
     end,
     notify(ba_session_membership,{desk_event,URL,Event}),
     notify(ba_session_control,{desk_event,URL,Event}),{noreply,S};
+%% A connection process that dies sends no disconnected: its view is cleared
+%% here, so nothing reads a dead connection as live, and repair binds the
+%% supervisor's replacement.
+handle_info({{relay_down,URL},_,process,Pid,_},S0) ->
+    case maps:get(URL,maps:get(bound,S0),undefined) of
+        Pid -> handle_info({relay,URL,disconnected},S0#{bound := maps:remove(URL,maps:get(bound,S0))});
+        _ -> {noreply,S0}
+    end;
 handle_info(repair,S) ->
     erlang:send_after(1000,self(),repair),{noreply,repair(S)};
 handle_info(_,S) -> {noreply,S}.
@@ -130,13 +138,21 @@ repair(#{urls := URLs}=S) ->
             error -> ba_desk_connections_sup:ensure(URL,#{owner => self(),url => URL})
         end,
         case is_pid(P) andalso maps:get(URL,maps:get(bound,S),undefined)=/=P of
-            true -> gen_server:cast(P,{open,maps:get(session,S),maps:get(mailbox,S),self()}),
+            true -> _ = erlang:monitor(process,P,[{tag,{relay_down,URL}}]),
+                    gen_server:cast(P,{open,maps:get(session,S),maps:get(mailbox,S),self()}),
                     [gen_server:cast(P,{open,maps:get(session,S),Cap,self()}) || Cap <- maps:get(aliases,S)],
                     gen_server:cast(P,{watch,maps:keys(maps:get(routes,S)),self()});
             false -> ok
         end,{URL,P}
     end || URL <- URLs]),S#{bound := Bound}.
-view(URL,S) -> maps:get(URL,maps:get(views,S),#{url => URL,connected => false,online => [],error => null}).
+%% A view counts as connected only while its bound connection process is alive
+%% (a local check that never waits), even before that process's 'DOWN' arrives.
+view(URL,S) ->
+    V=maps:get(URL,maps:get(views,S),#{url => URL,connected => false,online => [],error => null}),
+    case maps:get(URL,maps:get(bound,S),undefined) of
+        P when is_pid(P) -> case is_process_alive(P) of true -> V;false -> V#{connected := false,online := []} end;
+        _ -> V#{connected := false,online := []}
+    end.
 connected(URL,S) -> maps:get(connected,view(URL,S)).
 observe(connected,V) -> V#{connected := true,error := null};
 observe(disconnected,V) -> V#{connected := false,online := []};
