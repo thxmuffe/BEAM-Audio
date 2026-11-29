@@ -1,5 +1,17 @@
 # Current implementation and validation
 
+## Code layout step 6: membership split — 2026-11-29
+
+- `ba_session_membership` → `invitation/ba_session`: one process for this
+  Device in one Session (link context, Reception, neighbours, publishing).
+  Its logic is split into `requests/ba_privileges` (was
+  `ba_session_privileges`: asking for, giving, taking and declining
+  privileges, promises, the request board's answers) and
+  `invitation/ba_session_records` (Session name, Response time setting).
+  Callers say `ba_privileges:request/give/take/decline/set` and
+  `ba_session_records:rename/set_response_time`. Two processes would only add
+  messages and state copies, so the state keeps one owner.
+
 ## Code layout step 5: gossip, communication, requests names — 2026-11-29
 
 - `ba_session_gossip` → `ba_gossip`, `ba_session` → `ba_join`,

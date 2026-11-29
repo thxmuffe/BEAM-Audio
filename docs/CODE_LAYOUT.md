@@ -68,7 +68,7 @@ How this Device answers (policies, the person's approval) is in `device/`.
 |---|---|---|
 | ba_requests | done | the request/approval pipeline |
 | ba_request_board | done | signed request entries |
-| ba_session_privileges + privilege parts of ba_session_membership | ba_privileges | asking for, giving and taking privileges; their promises |
+| ba_privileges | done | asking for, giving and taking privileges; their promises; the request board's answers |
 
 ### `authentication/`: who wrote a message, and whether it holds the link
 | Today | Becomes | Responsibility |
@@ -99,7 +99,8 @@ Reception is its own part below. Audio's ICE runs in the native engine
 | Today | Becomes | Responsibility |
 |---|---|---|
 | ba_invitation | done | the link format (v6 only), the Session ID, the Reception mailbox |
-| rest of ba_session_membership (name, Response time setting, invite) | ba_session_records | Session records that grant holders write |
+| ba_session | done (was ba_session_membership) | this Device in one Session: the one process owning the link context, privileges, board, records and neighbours |
+| ba_session_records | done | Session records that grant holders write: name, Response time setting |
 | ba_session_scope | ba_session_scope | local namespace per link |
 | ba_sessions | ba_sessions | open Sessions (tabs) on this Device; always at least one, each in its own scope |
 | ba_session_sup, ba_session_runtime_sup | same | supervision per Session |
@@ -199,7 +200,10 @@ session and the broadcast extension, WASAPI).
 5. **Done 2026-11-29.** `ba_gossip`, `ba_join`, `ba_chat`, `ba_direct_path`,
    `ba_requests`, `ba_request_board` (and their tests). Scoped processes keep
    the global name tag `{ba_session,Scope,Name}`: a tab's namespace.
-6. Split ba_session_membership into ba_privileges and ba_session_records.
+6. **Done 2026-11-29.** `ba_session_membership` → `ba_session`, one process
+   whose logic is split into `ba_privileges` (privileges and the board) and
+   `ba_session_records` (name, Response time): one owner of the state, no
+   cross-process calls.
 7. Device: ba_device_state, ba_saved_sessions, removal of migrations.
 8. Audio streams and monitoring renames.
 9. Wire spellings and settings keys.
