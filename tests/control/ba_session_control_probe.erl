@@ -6,7 +6,7 @@ crash_child() -> {ok,spawn_link(fun() -> receive crash -> exit({badmatch,<<"PRIV
 main() ->
     logger:set_primary_config(level,case os:getenv("BA_TEST_VERBOSE") of false -> critical;_ -> warning end),
     {ok,_} = application:ensure_all_started(crypto),
-    {Pub,_} = ba_device_store:identity(),
+    {Pub,_} = ba_authentication:identity(),
     Id = binary:encode_hex(Pub), Cap = binary:encode_hex(crypto:strong_rand_bytes(16)),
     emit(#{id => Id,mailbox => Cap}), loop(Id,Cap).
 loop(Id,Cap) ->
@@ -167,7 +167,7 @@ command(#{<<"op">> := <<"control_reset">>},_,_) -> restart(ba_session_control),#
 command(#{<<"op">> := <<"backend_ids">>},_,_) ->
     %% Supervisor reports include child start arguments. Identity must be loaded
     %% inside each relay, never supplied in its child specification.
-    {_,Private} = ba_device_store:identity(),
+    {_,Private} = ba_authentication:identity(),
     [begin {ok,Spec} = supervisor:get_childspec(ba_reception_sup,URL),
         nomatch = binary:match(term_to_binary(Spec),Private)
      end || URL <- maps:keys(ba_reception_sup:connections())],

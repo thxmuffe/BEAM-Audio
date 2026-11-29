@@ -35,7 +35,7 @@ capability(_,_) -> {error,invalid_capability}.
 exclusions() -> ba_device_store:load(session_exclusions,[]).
 excluded(Peer) -> lists:member(Peer,exclusions()).
 exclude(Peer,B) when is_boolean(B) ->
-    {Public,_}=ba_device_store:identity(),Self=binary:encode_hex(Public),
+    {Public,_}=ba_authentication:identity(),Self=binary:encode_hex(Public),
     case ba_hex:valid(Peer,64) andalso Peer=/=Self andalso is_pid(ba_session_scope:whereis(ba_session_control)) of
         true ->
             Old=exclusions(),New=case B of true -> lists:usort([Peer|Old]);false -> lists:delete(Peer,Old) end,
@@ -46,7 +46,7 @@ exclude(Peer,B) when is_boolean(B) ->
 contract(Session,Publisher,#{receiver := Receiver,source := Source}) ->
     <<Id:16/binary,_/binary>>=crypto:hash(sha256,term_to_binary({Session,Publisher,Receiver,Source})),binary:encode_hex(Id).
 snapshot() ->
-    {Public,_}=ba_device_store:identity(),Id=binary:encode_hex(Public),
+    {Public,_}=ba_authentication:identity(),Id=binary:encode_hex(Public),
     Session=ba_session:status(),Config=ba_device_config:snapshot(),
     Base=#{profile => session_control,device => Id,device_name => ba_device_label:local(Id),device_label => ba_device_label:display(unicode:characters_to_binary(ba_settings:env("BA_DEVICE_NAME",ba_device_label:os_name()))),session => Session,connection => ba_session:connection(),contacts => ba_contacts:list(),live => #{microphone => ba_settings:get(mic_live,false)=:=true,muted => ba_settings:get(muted,false)=:=true},
         receptions => safe(fun ba_reception:status/0,#{}),

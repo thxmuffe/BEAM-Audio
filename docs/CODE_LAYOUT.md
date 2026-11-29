@@ -31,7 +31,8 @@ put them together are in `src/Apps/<platform>` (OpenSound),
 
 ```
 src/control/src/        ba_app, ba_sup, ba_runtime, ba_core.app.src: the Device runtime
-  bridge/  device/  gossip/  invitation/  clock/  reception/
+  bridge/  device/  requests/  authentication/  invitation/
+  gossip/  communication/  reception/  clock/
   audio_streams/  audio_engine/  monitoring/  cli/
 src/AudioEngine/        core/ (C++ engine)  platforms/{macOS,iOS,Windows}
 ```
@@ -51,32 +52,53 @@ runtime start.
 | Today | Becomes | Responsibility |
 |---|---|---|
 | ba_settings | ba_settings | settings.config, launch configuration |
-| ba_device_store | ba_device_store | identity key pair, small checkpoints |
-| ba_device_config | ba_device_config | consent and request policies, undo/redo, presets |
+| ba_device_store | ba_device_store | small checkpoints |
+| ba_device_config | ba_device_config | how this Device answers: consent and request policies (Always, Ask, No), pending approvals, undo/redo, presets |
 | ba_device_permission | ba_device_permission | execution checks for local uses |
-| ba_device_request | ba_device_request | the one request/approval pipeline |
 | ba_device_label | ba_device_label | display name and OS metadata |
 | ba_device_handler, ba_device_sup, ba_device_worker_sup | same | capabilities and the audio Worker |
 | ba_app_session | ba_device_state | consent, capabilities, exclusions, the UI snapshot |
 | ba_contacts | ba_saved_sessions | remembered Sessions, links and last-seen names |
 | ba_playback_control | ba_playback_control | Music control on this Device |
 
-### `gossip/`: communication between Devices
+### `requests/`: how every request is handled
+The one pipeline: authenticate, authorize, the executor of the kind, approve.
+How this Device answers (policies, the person's approval) is in `device/`.
+| Today | Becomes | Responsibility |
+|---|---|---|
+| ba_device_request | ba_requests | the request/approval pipeline |
+| ba_session_board | ba_request_board | signed request entries |
+| ba_session_privileges + privilege parts of ba_session_membership | ba_privileges | asking for, giving and taking privileges; their promises |
+
+### `authentication/`: who wrote a message, and whether it holds the link
+| Today | Becomes | Responsibility |
+|---|---|---|
+| ba_authentication | done (from ba_session_passport and ba_device_store) | the Device key pair, invitation key, join certificates, envelope key, signed documents |
+
+### `gossip/`: how messages behave
+The rules: records and who may write them, newest revision wins, promises and
+observations, lifetimes, digests, anti-entropy and when to send.
 | Today | Becomes | Responsibility |
 |---|---|---|
 | ba_session_gossip | ba_gossip | records, digests, anti-entropy |
-| ba_direct | ba_gossip_direct | direct ICE paths to neighbours |
-| ba_trickle, ba_observations, ba_cose, ba_hex | same | send timing, weighted observations, COSE framing, wire IDs |
+| ba_trickle, ba_observations | same | send timing, weighted observations |
 | ba_session (join/create/leave/kick everyone) | ba_join | entering and leaving one link's gossip ring |
-| ba_session_privileges + privilege parts of ba_session_membership | ba_privileges | privilege promises, requests, grants |
-| ba_session_board | ba_request_board | signed request entries |
 | ba_session_chat | ba_chat | chat lines and local notices |
+
+### `communication/`: how messages are formed, sent and received
+| Today | Becomes | Responsibility |
+|---|---|---|
+| ba_cose, ba_hex | same | COSE framing (CBOR, signing and sealing), wire IDs |
+| ba_direct | ba_direct_path | direct ICE/STUN paths to neighbours (ex_ice) |
 | ba_session_control, ba_session_control_protocol | same (moved only) | signed link protocol, replaced later |
+
+Reception is its own part below. Audio's ICE runs in the native engine
+(libjuice), configured from `audio_engine/`.
 
 ### `invitation/`: invitation links and one link's namespace
 | Today | Becomes | Responsibility |
 |---|---|---|
-| ba_session_passport | ba_invitation | links, Session id, keys, join certificates |
+| ba_session_passport | ba_invitation | the link format, the Session ID, the Reception mailbox |
 | rest of ba_session_membership (name, Response time setting, invite) | ba_session_records | Session records that grant holders write |
 | ba_session_scope | ba_session_scope | local namespace per link |
 | ba_sessions | ba_sessions | open Sessions (tabs) on this Device |
@@ -168,10 +190,15 @@ session and the broadcast extension, WASAPI).
    (`receptions` in invitations, the API and settings; `BA_RECEPTION_BIND/PORT`;
    only `/reception`); the service folder and builds; the probe's checks for
    long-gone modules.
+2b. **Done 2026-11-29.** New parts `communication/`, `requests/` and
+   `authentication/`; `ba_authentication` takes the keys, join certificates
+   and signed documents from `ba_session_passport` and the identity from
+   `ba_device_store`.
 3. Clock renames.
 4. Invitation: ba_invitation, removal of v5 and pre-4d leftovers and of the
    default scope.
-5. Gossip: ba_gossip, ba_gossip_direct, ba_join, ba_chat, ba_request_board.
+5. Gossip, communication and requests: ba_gossip, ba_join, ba_chat,
+   ba_direct_path, ba_requests, ba_request_board.
 6. Split ba_session_membership into ba_privileges and ba_session_records.
 7. Device: ba_device_state, ba_saved_sessions, removal of migrations.
 8. Audio streams and monitoring renames.

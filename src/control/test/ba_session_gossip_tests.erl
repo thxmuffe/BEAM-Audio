@@ -3,10 +3,10 @@
 
 device() -> {P,K}=crypto:generate_key(eddsa,ed25519),{binary:encode_hex(P),K}.
 context() ->
-    Session=binary:copy(<<"A">>,32),{Inv,InvKey}=ba_session_passport:invitation_key(binary:copy(<<"5">>,32)),
+    Session=binary:copy(<<"A">>,32),{Inv,InvKey}=ba_authentication:invitation_key(binary:copy(<<"5">>,32)),
     {Session,InvKey,#{session => Session,invitation => Inv}}.
 signer(Session,InvKey,Ctx) ->
-    {Id,Key}=device(),{Id,Key,Ctx#{join => ba_session_passport:join(Session,Id,InvKey)}}.
+    {Id,Key}=device(),{Id,Key,Ctx#{join => ba_authentication:join(Session,Id,InvKey)}}.
 now_ms() -> erlang:system_time(millisecond).
 k(N) -> ba_session_gossip:key_id(N).
 facts(Name) -> #{<<"name">> => Name,<<"playback_control">> => null,<<"audio_error">> => false}.
@@ -289,9 +289,9 @@ requests_from_before_this_runtime_are_not_executed_again_test() ->
 %% audio receiver's off air for each source.
 queued_promises_leave_before_an_orderly_stop_test() ->
     OldSeed=os:getenv("BA_IDENTITY_SEED"),os:putenv("BA_IDENTITY_SEED",lists:duplicate(64,$E)),
-    {Pub,_}=ba_device_store:identity(),Id=binary:encode_hex(Pub),
+    {Pub,_}=ba_authentication:identity(),Id=binary:encode_hex(Pub),
     {Session,InvKey,Ctx}=context(),Peer=binary:copy(<<"B">>,64),Envelope=crypto:strong_rand_bytes(32),
-    View=#{envelope => Envelope,policy => Ctx#{join => ba_session_passport:join(Session,Id,InvKey),peers => #{Peer => []}}},
+    View=#{envelope => Envelope,policy => Ctx#{join => ba_authentication:join(Session,Id,InvKey),peers => #{Peer => []}}},
     Test=self(),
     Membership=spawn(fun Loop() -> receive {'$gen_call',From,current} -> gen_server:reply(From,{ok,View}),Loop();_ -> Loop() end end),
     Receptions=spawn(fun Loop() -> receive {'$gen_call',From,{send,_,_,Packet}} -> Test ! {sent,Packet},gen_server:reply(From,ok),Loop() end end),

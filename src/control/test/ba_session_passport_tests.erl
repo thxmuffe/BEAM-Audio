@@ -7,7 +7,7 @@ invitation(Creator,Key) ->
     I=#{<<"v">>=>1,<<"type">>=><<"invitation">>,<<"name">>=><<"Test gathering">>,<<"authority">>=>Creator,
         <<"nonce">>=>Nonce,<<"session">>=>ba_session_passport:session_id(Creator,Nonce),
         <<"secret">>=>binary:copy(<<"B">>,64),<<"receptions">>=>[?URL]},
-    {I,ba_session_passport:sign(I,Key)}.
+    {I,ba_authentication:sign(I,Key)}.
 
 strict_decode_test() ->
     ?assertException(error,_,ba_session_passport:decode(<<"{\"x\":1,\"x\":2}">>)),
@@ -20,9 +20,9 @@ link_names_its_creator_test() ->
     ?assertEqual({Packet,I},ba_session_passport:parse_invitation(Link)),
     %% The Session ID must follow from the signer's key: no squatting another ID.
     {B,BKey}=key(),
-    Squat=ba_session_passport:invitation(ba_session_passport:sign(I#{<<"authority">> := B},BKey)),
+    Squat=ba_session_passport:invitation(ba_authentication:sign(I#{<<"authority">> := B},BKey)),
     ?assertException(error,_,ba_session_passport:parse_invitation(Squat)),
-    Forged=ba_session_passport:invitation(ba_session_passport:sign(I,BKey)),
+    Forged=ba_session_passport:invitation(ba_authentication:sign(I,BKey)),
     ?assertException(error,_,ba_session_passport:parse_invitation(Forged)),
     %% Tampering with the signature or the body is refused.
     #{query := Q}=uri_string:parse(Link),[{<<"ticket">>,Ticket}]=uri_string:dissect_query(Q),
@@ -65,12 +65,12 @@ mailbox_depends_on_the_secret_test() ->
 %% it against the public invitation key. It names one Device in one Session.
 join_certificate_test() ->
     Session=binary:copy(<<"A">>,32),A=binary:copy(<<"B">>,64),B=binary:copy(<<"C">>,64),
-    {Public,Private}=ba_session_passport:invitation_key(binary:copy(<<"5">>,32)),
-    ?assertEqual({Public,Private},ba_session_passport:invitation_key(binary:copy(<<"5">>,32))),
-    {Other,_}=ba_session_passport:invitation_key(binary:copy(<<"6">>,32)),
-    Join=ba_session_passport:join(Session,A,Private),
-    ?assert(ba_session_passport:joined(Session,A,Join,Public)),
-    ?assertNot(ba_session_passport:joined(Session,B,Join,Public)),
-    ?assertNot(ba_session_passport:joined(binary:copy(<<"D">>,32),A,Join,Public)),
-    ?assertNot(ba_session_passport:joined(Session,A,Join,Other)),
-    ?assertNot(ba_session_passport:joined(Session,A,<<"00">>,Public)).
+    {Public,Private}=ba_authentication:invitation_key(binary:copy(<<"5">>,32)),
+    ?assertEqual({Public,Private},ba_authentication:invitation_key(binary:copy(<<"5">>,32))),
+    {Other,_}=ba_authentication:invitation_key(binary:copy(<<"6">>,32)),
+    Join=ba_authentication:join(Session,A,Private),
+    ?assert(ba_authentication:joined(Session,A,Join,Public)),
+    ?assertNot(ba_authentication:joined(Session,B,Join,Public)),
+    ?assertNot(ba_authentication:joined(binary:copy(<<"D">>,32),A,Join,Public)),
+    ?assertNot(ba_authentication:joined(Session,A,Join,Other)),
+    ?assertNot(ba_authentication:joined(Session,A,<<"00">>,Public)).

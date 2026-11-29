@@ -9,12 +9,12 @@ fixture() ->
      ba_session_control_protocol:new(KA,policy(A,#{B => [stream_read]}),0),
      ba_session_control_protocol:new(KB,policy(B,#{A => [stream_read]}),0)}.
 session() -> binary:copy(<<"A">>,32).
-invitation() -> ba_session_passport:invitation_key(binary:copy(<<"5">>,32)).
+invitation() -> ba_authentication:invitation_key(binary:copy(<<"5">>,32)).
 %% Each Device signs its own join certificate with the link's invitation key.
 policy(Self,Members) ->
     {Invitation,Key} = invitation(),
     #{session => session(),authority => Self,revision => 1,invitation => Invitation,
-      join => ba_session_passport:join(session(),Self,Key),members => Members,defaults => [],removed => []}.
+      join => ba_authentication:join(session(),Self,Key),members => Members,defaults => [],removed => []}.
 
 otp_diagnostics_redact_keys_test() ->
     {_,_,_,_,P,_} = fixture(),
@@ -198,8 +198,8 @@ any_joined_device_may_ask_with_default_rights_test() ->
     {ok,Chat,_} = p(session_message,[A,binary:copy(<<"C">>,32),digest(),5,SC]),
     ?assertMatch({ok,[],[authorized,{session,_,_,_}],_},p(receive_packet,[Cid,Chat,6,SA])),
     %% A certificate from another Session's invitation key does not count.
-    {Stranger,Key} = ba_session_passport:invitation_key(binary:copy(<<"6">>,32)),
-    Outsider = (policy(Cid,#{}))#{invitation := Stranger,join := ba_session_passport:join(session(),Cid,Key)},
+    {Stranger,Key} = ba_authentication:invitation_key(binary:copy(<<"6">>,32)),
+    Outsider = (policy(Cid,#{}))#{invitation := Stranger,join := ba_authentication:join(session(),Cid,Key)},
     {ok,Forged,_} = p(request_capabilities,[B,5,p(new,[KC,Outsider,0])]),
     ?assertMatch({error,_,SB},p(receive_packet,[Cid,Forged,6,SB])).
 

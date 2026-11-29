@@ -178,7 +178,7 @@ owner_id(_) -> <<>>.
 %% Whether this Device holds grant in the remembered Session, by its saved
 %% privileges; never saved, the creator holds every privilege.
 holds_grant(#{session := Session}=Saved) ->
-    {Public,_}=ba_device_store:identity(),Id=binary:encode_hex(Public),
+    {Public,_}=ba_authentication:identity(),Id=binary:encode_hex(Public),
     try maps:get(Session,ba_device_store:load(saved_sessions,#{})) of
         #{held := Held} -> ba_session_privileges:has(grant,Held);
         _ -> Id=:=owner_id(Saved)

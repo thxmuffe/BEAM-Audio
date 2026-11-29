@@ -3,7 +3,7 @@
 
 device() -> {P,K}=crypto:generate_key(eddsa,ed25519),{binary:encode_hex(P),K}.
 setup() ->
-    Session=binary:copy(<<"A">>,32),{Inv,InvKey}=ba_session_passport:invitation_key(binary:copy(<<"5">>,32)),
+    Session=binary:copy(<<"A">>,32),{Inv,InvKey}=ba_authentication:invitation_key(binary:copy(<<"5">>,32)),
     {Holder,HK}=device(),{Asker,AK}=device(),
     %% The privileges Devices promise (PLAN 4d).
     P=#{Holder => [<<"owner">>]},
@@ -12,7 +12,7 @@ setup() ->
 
 request_spreads_and_closes_by_decline_or_grant_test() ->
     {Session,InvKey,Ctx,P,{Holder,HK},{Asker,AK}}=setup(),
-    Join=ba_session_passport:join(Session,Asker,InvKey),
+    Join=ba_authentication:join(Session,Asker,InvKey),
     {Id,Packet}=ba_session_board:request(Session,Asker,Join,<<"stream_publish">>,AK),
     {[Id],B1}=ba_session_board:merge(#{Id => Packet},Ctx,ba_session_board:new()),
     ?assertEqual(#{Asker => [<<"stream_publish">>]},ba_session_board:open(B1,P)),
@@ -34,7 +34,7 @@ forged_entries_are_dropped_test() ->
     %% No valid join certificate: not a Session Device.
     {Bad,BadPacket}=ba_session_board:request(Session,Asker,binary:copy(<<"0">>,128),<<"stream_publish">>,AK),
     ?assertEqual({[],#{}},ba_session_board:merge(#{Bad => BadPacket},Ctx,#{})),
-    Join=ba_session_passport:join(Session,Asker,InvKey),
+    Join=ba_authentication:join(Session,Asker,InvKey),
     {Id,Packet}=ba_session_board:request(Session,Asker,Join,<<"stream_publish">>,AK),
     %% An entry stored under another ID, or from another Session, is refused.
     {Other,_}=ba_session_board:request(Session,Asker,Join,<<"stream_publish">>,AK),
@@ -44,9 +44,9 @@ forged_entries_are_dropped_test() ->
 
 %% Session messages are sealed end to end with a key from the link secret.
 envelope_round_trip_and_session_binding_test() ->
-    Key=ba_session_passport:envelope_key(binary:copy(<<"5">>,32)),
-    Sealed=ba_session_passport:seal_envelope(Key,<<"S1">>,<<"hello">>),
-    ?assertEqual(<<"hello">>,ba_session_passport:open_envelope(Key,<<"S1">>,Sealed)),
-    ?assertError(_,ba_session_passport:open_envelope(Key,<<"S2">>,Sealed)),
-    Other=ba_session_passport:envelope_key(binary:copy(<<"6">>,32)),
-    ?assertError(_,ba_session_passport:open_envelope(Other,<<"S1">>,Sealed)).
+    Key=ba_authentication:envelope_key(binary:copy(<<"5">>,32)),
+    Sealed=ba_authentication:seal_envelope(Key,<<"S1">>,<<"hello">>),
+    ?assertEqual(<<"hello">>,ba_authentication:open_envelope(Key,<<"S1">>,Sealed)),
+    ?assertError(_,ba_authentication:open_envelope(Key,<<"S2">>,Sealed)),
+    Other=ba_authentication:envelope_key(binary:copy(<<"6">>,32)),
+    ?assertError(_,ba_authentication:open_envelope(Other,<<"S1">>,Sealed)).

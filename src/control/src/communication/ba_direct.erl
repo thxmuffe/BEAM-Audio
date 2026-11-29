@@ -75,7 +75,7 @@ answer(controlling,_,_) -> ignore.
 init([]) ->
     process_flag(trap_exit,true),
     ba_session_scope:new_table(?MODULE,[named_table,protected,set,{read_concurrency,true}]),
-    {Pub,_}=ba_device_store:identity(),
+    {Pub,_}=ba_authentication:identity(),
     {ok,#{id => binary:encode_hex(Pub),paths => #{},agents => #{},failed => []}}.
 
 %% #{Peer => #{state, received}}: received counts datagrams that came on the path.

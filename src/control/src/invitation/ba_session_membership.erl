@@ -36,7 +36,7 @@ grant(Device,Permissions) -> gen_server:call(ba_session_scope:ref(?MODULE),{gran
 revoke(Device) -> gen_server:call(ba_session_scope:ref(?MODULE),{revoke,Device}).
 
 init([]) ->
-    {Pub,Private} = ba_device_store:identity(),Id = binary:encode_hex(Pub),
+    {Pub,Private} = ba_authentication:identity(),Id = binary:encode_hex(Pub),
     {ok,Config} = ba_session_scope:get_env(session_membership),
     S = boot(Config,#{id => Id,private => Private,rejected => 0}),
     erlang:send_after(250,self(),tick),{ok,S}.
@@ -58,7 +58,7 @@ boot(#{mode := resume},_S) ->
 start(Link,I,Primary,#{id := Id}=S) ->
     Session = maps:get(<<"session">>,I),URLs = maps:get(<<"receptions">>,I),true = lists:member(Primary,URLs),
     Secret = maps:get(<<"secret">>,I),Creator = maps:get(<<"authority">>,I),
-    {Invitation,InvitationKey} = ba_session_passport:invitation_key(Secret),
+    {Invitation,InvitationKey} = ba_authentication:invitation_key(Secret),
     %% Privileges survive Leave and restarts: this Device's saved promise. The
     %% creator holds every privilege until it gives one up. The name it last
     %% knew stands until gossip brings the Session's record.
@@ -68,8 +68,8 @@ start(Link,I,Primary,#{id := Id}=S) ->
         _ when Id=:=Creator -> ba_session_privileges:creator();
         _ -> []
     end,
-    Ready = S#{envelope => ba_session_passport:envelope_key(Secret),invitation => Invitation,
-        join => ba_session_passport:join(Session,Id,InvitationKey),link => Link,session => Session,authority => Creator,
+    Ready = S#{envelope => ba_authentication:envelope_key(Secret),invitation => Invitation,
+        join => ba_authentication:join(Session,Id,InvitationKey),link => Link,session => Session,authority => Creator,
         cap => ba_session_passport:mailbox(Secret),name => maps:get(name,Saved,maps:get(<<"name">>,I)),urls => URLs,primary => Primary,
         held => Held,settings => #{},reachable => #{},encountered => [],board => ba_session_board:new(),
         state => authorized,until => infinity,last_lookup => now_ms()-?LOOKUP_MS},

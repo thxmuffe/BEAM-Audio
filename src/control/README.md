@@ -11,8 +11,11 @@ module names do not depend on folders):
 | --- | --- |
 | `src/` (top) | the Device runtime itself: the application, root supervisor, runtime start |
 | `bridge/` | between the BEAM and the app around it: JSON bridges (Mac stdio, iOS loopback), the Device API, pushed views |
-| `device/` | this Device: settings, identity store, consent and policies, requests, handler, label, Session memory, playback control |
-| `gossip/` | communication between Devices: gossip, direct paths, COSE framing, wire IDs, join and leave, privileges, request board, chat, the link protocol |
+| `device/` | this Device's own resources: settings, checkpoints, how it answers requests (policies, approvals), handler, label, Session memory, playback control |
+| `requests/` | how every request is handled: the pipeline, the request board, privileges |
+| `authentication/` | who wrote a message and whether it holds the link: Device key, invitation key, join certificates, envelope key |
+| `gossip/` | how messages behave: records, rules, anti-entropy, timing, join and leave, chat |
+| `communication/` | how messages are formed, sent and received: COSE framing, wire IDs, direct ICE paths, the link protocol |
 | `invitation/` | invitation links and one link's namespace: passport, scope, open Sessions, membership, supervisors |
 | `clock/` | UTC per Device, the monotonic mapping, SNTP, Response time |
 | `reception/` | Reception connections and routing |

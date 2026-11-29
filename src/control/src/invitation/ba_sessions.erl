@@ -35,7 +35,7 @@ handle_call({request,#{<<"method">> := <<"new_session">>}=Command},_,#{tabs := T
     %% A created Session's ID names its creator, so the scope gets that same ID.
     Nonce=binary:encode_hex(crypto:strong_rand_bytes(16)),
     Id=case maps:get(<<"create">>,Command,false) of
-        true -> {Pub,_}=ba_device_store:identity(),ba_session_passport:session_id(binary:encode_hex(Pub),Nonce);
+        true -> {Pub,_}=ba_authentication:identity(),ba_session_passport:session_id(binary:encode_hex(Pub),Nonce);
         false -> Nonce
     end,
     case start(Id) of
@@ -134,7 +134,7 @@ prepare(Id,#{<<"method">> := <<"create_session">>}=Command,#{tabs := Tabs}=S)
         false -> {Id,S};
         true ->
             Nonce=binary:encode_hex(crypto:strong_rand_bytes(16)),
-            {Pub,_}=ba_device_store:identity(),Target=ba_session_passport:session_id(binary:encode_hex(Pub),Nonce),
+            {Pub,_}=ba_authentication:identity(),Target=ba_session_passport:session_id(binary:encode_hex(Pub),Nonce),
             case start(Target) of
                 ok -> stop(Id),
                     Next=save(S#{tabs := [case maps:get(id,D)=:=Id of true -> D#{id := Target};false -> D end || D <- Tabs]}),

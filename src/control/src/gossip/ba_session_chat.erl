@@ -44,7 +44,7 @@ handle_info({ba_crash_notice,Text},S) ->
     {noreply,S#{messages := M}};
 %% A worker stopped itself for a reason of its own: by design, so debug only.
 handle_info({ba_debug_notice,Text},S) ->
-    {Pub,_}=ba_device_store:identity(),
+    {Pub,_}=ba_authentication:identity(),
     {noreply,debug(binary:encode_hex(Pub),Text,S)};
 %% Another Device's line, from gossip; lines from Devices this one excluded are not shown.
 handle_info({chat_line,Author,Id,Text,At},S) ->
@@ -104,7 +104,7 @@ terminate(_,_) ->
 
 publish(Text,S) ->
     Id=binary:encode_hex(crypto:strong_rand_bytes(16)),
-    {Pub,_}=ba_device_store:identity(),Self=binary:encode_hex(Pub),
+    {Pub,_}=ba_authentication:identity(),Self=binary:encode_hex(Pub),
     case ba_session_membership:current() of
         {ok,_} ->
             ba_session_gossip:observe(session,<<"chat:",Id/binary>>,#{<<"text">> => Text}),

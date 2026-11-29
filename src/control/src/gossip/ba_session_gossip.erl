@@ -148,7 +148,7 @@ init([]) ->
     %% terminate/2 repeats them through Reception.
     process_flag(trap_exit,true),
     ba_session_scope:new_table(?MODULE,[named_table,protected,set,{read_concurrency,true}]),
-    {Pub,Private}=ba_device_store:identity(),
+    {Pub,Private}=ba_authentication:identity(),
     S=#{id => binary:encode_hex(Pub),private => Private,context => undefined,peers => [],records => #{},pending => #{},heard => #{},
         started => utc(),trickle => undefined,timer => undefined,rejected => 0},
     %% Started after membership: an authorized Session gives its view now, so
@@ -447,7 +447,7 @@ check(Packet,#{session := Session,invitation := Invitation},Now) ->
         #{<<"author">> := Author,<<"join">> := Join,
           <<"value">> := Value,<<"revision">> := Rev}=Body=ba_cose:fields(from_wire,Wire,wire_hex(Topic)),
         Subject=case Addressed of [] -> subject(Topic,Author,Session);_ -> maps:get(<<"subject">>,Body) end,
-        true=ba_session_passport:joined(Session,Author,Join,Invitation),
+        true=ba_authentication:joined(Session,Author,Join,Invitation),
         ok=valid(Author,Subject,Topic,Value,Session),
         true=is_integer(Rev) andalso Rev>0 andalso Rev=<Now+?SKEW_MS andalso alive(Topic,Rev,Now),
         {ok,#{author => Author,subject => Subject,topic => Topic,value => Value,revision => Rev}}

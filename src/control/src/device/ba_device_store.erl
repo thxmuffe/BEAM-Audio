@@ -1,14 +1,7 @@
 %% Small local checkpoints, owned by the worker writing each record.
-%% Private identity material is supplied by the platform Keychain, never stored here.
+%% The identity key pair is in ba_authentication; nothing secret is stored here.
 -module(ba_device_store).
--export([identity/0, load/2, save/2,forget_session/1]).
-
-%% This Device's key pair, from the seed its launcher supplies (BA_IDENTITY_SEED).
-identity() ->
-    Hex = ba_settings:env("BA_IDENTITY_SEED"),
-    Seed = binary:decode_hex(list_to_binary(Hex)),
-    32 = byte_size(Seed),
-    crypto:generate_key(eddsa, ed25519, Seed).
+-export([load/2, save/2,forget_session/1]).
 
 load(Name, Default) ->
     case transient(Name) of

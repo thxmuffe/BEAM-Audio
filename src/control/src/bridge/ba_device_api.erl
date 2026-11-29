@@ -46,7 +46,7 @@ command(#{<<"method">> := <<"audio_diagnostics">>,<<"options">> := Options}=R) -
     end;
 command(#{<<"method">> := <<"audio_diagnostics">>}) -> {ok,ba_audio_diagnostics:options()};
 command(#{<<"method">> := <<"inspect">>,<<"device">> := Device}=R) ->
-    {Pub,_}=ba_device_store:identity(),Local=Device=:=binary:encode_hex(Pub),
+    {Pub,_}=ba_authentication:identity(),Local=Device=:=binary:encode_hex(Pub),
     case maps:find(<<"log">>,R) of
         {ok,Log} ->
             Query=#{<<"log">> => Log,<<"offset">> => maps:get(<<"offset">>,R,0),<<"length">> => maps:get(<<"length">>,R,ba_inspection:chunk_size())},

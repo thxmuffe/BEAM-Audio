@@ -20,7 +20,7 @@ valid_url(URL) when is_binary(URL), byte_size(URL) =< 512 ->
 valid_url(_) -> false.
 init(#{owner := Owner, url := URL}) ->
     true = valid_url(URL),
-    {Pub, Private} = ba_device_store:identity(),
+    {Pub, Private} = ba_authentication:identity(),
     self() ! connect,
     {ok, #{owner => Owner, identity => binary:encode_hex(Pub), url => URL, private => Private,
            conn => undefined, stream => undefined, ready => false, boxes => #{}, lookups => #{},

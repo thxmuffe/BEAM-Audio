@@ -8,7 +8,7 @@ old_relationships_are_forgotten_identity_is_retained_test() ->
     try
         os:putenv("BA_STATE_DIR",Dir),
         os:putenv("BA_IDENTITY_SEED",binary_to_list(binary:encode_hex(crypto:strong_rand_bytes(32)))),
-        Identity = ba_device_store:identity(),
+        Identity = ba_authentication:identity(),
         ok = filelib:ensure_dir(filename:join(Dir,"state")),
         [begin
             Path = filename:join(Dir,atom_to_list(Name)++".term"),
@@ -17,7 +17,7 @@ old_relationships_are_forgotten_identity_is_retained_test() ->
             ok = ba_device_store:save(Name,fresh_relationship),
             ?assertEqual(fresh_relationship,ba_device_store:load(Name,undefined))
         end || Name <- Names],
-        ?assertEqual(Identity,ba_device_store:identity()),
+        ?assertEqual(Identity,ba_authentication:identity()),
         ok = file:write_file(filename:join(Dir,"policy.term"),term_to_binary(#{version => 99,data => invalid})),
         ?assertError({unsupported_device_state,policy},ba_device_store:load(policy,undefined))
     after

@@ -24,7 +24,7 @@ status() -> gen_server:call(ba_session_scope:ref(?MODULE),status).
 init([]) ->
     true = ba_settings:env("BA_IDENTITY_SEED") =/= false,
     true = ba_settings:env("BA_STATE_DIR") =/= false,
-    {Public,_} = ba_device_store:identity(),Id = binary:encode_hex(Public),
+    {Public,_} = ba_authentication:identity(),Id = binary:encode_hex(Public),
     Saved = ba_device_store:load(receptions,#{id => Id,mailbox => fresh()}),
     Id = maps:get(id,Saved),
     erlang:send_after(1000,self(),repair),

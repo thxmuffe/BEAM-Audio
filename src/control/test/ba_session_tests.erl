@@ -31,7 +31,7 @@ session_test_() ->
 owner_name_in_connection() ->
     Original=sys:get_state(ba_session),
     {Pub,Key}=crypto:generate_key(eddsa,ed25519),Id=binary:encode_hex(Pub),Nonce=binary:copy(<<"A">>,32),
-    Link=ba_session_passport:invitation(ba_session_passport:sign(#{<<"v">> => 1,<<"type">> => <<"invitation">>,
+    Link=ba_session_passport:invitation(ba_authentication:sign(#{<<"v">> => 1,<<"type">> => <<"invitation">>,
         <<"session">> => ba_session_passport:session_id(Id,Nonce),<<"authority">> => Id,<<"nonce">> => Nonce,
         <<"secret">> => binary:copy(<<"B">>,64),<<"receptions">> => [<<"ws://127.0.0.1:4000/reception">>],<<"name">> => <<"Test">>},Key)),
     Saved=#{name => <<"Test">>,config => #{mode => join,invitation => Link}},

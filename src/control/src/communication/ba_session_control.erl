@@ -45,14 +45,14 @@ init([]) ->
     %% This profile must be run without -name/-sname or a prestarted net_kernel.
     nonode@nohost = node(), undefined = ba_session_scope:whereis(net_kernel),
     process_flag(trap_exit,true),
-    Identity = {Pub,_} = ba_device_store:identity(),
+    Identity = {Pub,_} = ba_authentication:identity(),
     Id = binary:encode_hex(Pub),
     %% No Session yet: an unusable placeholder (a join certificate from a
     %% throwaway invitation key) until membership installs the real one.
-    {Invitation,Key} = ba_session_passport:invitation_key(binary:encode_hex(crypto:strong_rand_bytes(16))),
+    {Invitation,Key} = ba_authentication:invitation_key(binary:encode_hex(crypto:strong_rand_bytes(16))),
     None = binary:copy(<<"0">>,32),
     Empty = #{session => None,authority => Id,revision => 1,invitation => Invitation,
-              join => ba_session_passport:join(None,Id,Key),members => #{},defaults => [],removed => []},
+              join => ba_authentication:join(None,Id,Key),members => #{},defaults => [],removed => []},
     View = case ba_session_membership:current() of
         {ok,V} -> V;
         _ -> #{policy => Empty,routes => #{},until => now_ms()}
@@ -131,7 +131,7 @@ handle_info({membership_authorized,View},S) ->
         {false,false} ->
             Cleared = reset(policy_changed,S),
             Cleared#{config := Config,protocol := ba_session_control_protocol:new(
-                ba_device_store:identity(),New,now_ms())}
+                ba_authentication:identity(),New,now_ms())}
     end,
     {noreply,Next#{protocol := (maps:get(protocol,Next))#{membership_deadline => maps:get(until,View),
         lease_ms => ba_settings:app(control_link_lease_ms,60000)}}};
@@ -143,7 +143,7 @@ handle_info({reception_delivery,Via,Peer,Delivered},S) ->
         #{envelope := Key,policy := #{session := Session}} = maps:get(config,S),
         %% A direct path carries raw bytes; Reception's frames are text.
         Sealed = case Via of direct -> Delivered;_ -> base64:decode(Delivered) end,
-        ba_session_passport:open_envelope(Key,Session,Sealed)
+        ba_authentication:open_envelope(Key,Session,Sealed)
     catch _:_ -> envelope_rejected end,
     case Packet=/=envelope_rejected andalso now_ms() < maps:get(membership_deadline,maps:get(protocol,S)) of
         true ->
@@ -188,7 +188,7 @@ request_reply(Peer,Result,From,#{callers := Callers}=S) ->
 
 %% Every Session message is sealed end to end; Reception routes opaque bytes.
 send(Peer,Packet,#{config := #{envelope := Key,policy := #{session := Session}}}) ->
-    ba_reception:send(Peer,<<"session_control">>,base64:encode(ba_session_passport:seal_envelope(Key,Session,Packet)));
+    ba_reception:send(Peer,<<"session_control">>,base64:encode(ba_authentication:seal_envelope(Key,Session,Packet)));
 send(_,_,_) -> {error,no_link}.
 
 read(Peer,Request,Kind,Fetch,Unavailable) ->

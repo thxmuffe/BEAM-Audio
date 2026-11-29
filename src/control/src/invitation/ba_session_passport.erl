@@ -1,23 +1,10 @@
-%% Signed Session documents: the creator's permanent invitation link, join
-%% certificates and request board entries. The module keeps its historical
-%% name; there is no separate passport credential and no signed policy (PLAN 4d).
+%% The invitation link: its format, the Session ID it names and the Reception
+%% mailbox derived from it. Keys, join certificates and signatures are in
+%% ba_authentication.
 -module(ba_session_passport).
--export([default_reception/0,sign/2,verify/2,decode/1,exact/2,session_id/2,mailbox/1,
-         invitation/1,link/1,parse_invitation/1,urls/1,permission/1,
-         invitation_key/1,join/3,joined/4,envelope_key/1,seal_envelope/3,open_envelope/3]).
--define(DOMAIN,<<"beamaudio-session-membership/v1:">>).
+-export([default_reception/0,decode/1,exact/2,session_id/2,mailbox/1,
+         invitation/1,link/1,parse_invitation/1,urls/1,permission/1]).
 -define(MAILBOX,<<"beamaudio-session-mailbox/v1:">>).
-sign(Body,Private) ->
-    Data = iolist_to_binary(json:encode(Body)),
-    Sig = crypto:sign(eddsa,none,[?DOMAIN,Data],[Private,ed25519]),
-    Packet = iolist_to_binary(json:encode(#{<<"body">> => base64:encode(Data),<<"signature">> => binary:encode_hex(Sig)})),
-    true = byte_size(Packet) =< 32768,Packet.
-verify(Packet,Signer) when is_binary(Packet),byte_size(Packet) =< 32768 ->
-    true = ba_hex:valid(Signer,64),E = decode(Packet),exact(E,[<<"body">>,<<"signature">>]),
-    Sig = maps:get(<<"signature">>,E),true = ba_hex:valid(Sig,128),Data = base64:decode(maps:get(<<"body">>,E)),
-    true = crypto:verify(eddsa,none,[?DOMAIN,Data],binary:decode_hex(Sig),[binary:decode_hex(Signer),ed25519]),
-    decode(Data).
-
 %% The Session ID names its creator: anyone can check it without a registry.
 session_id(Creator,Nonce) ->
     true = ba_hex:valid(Creator,64),true = ba_hex:valid(Nonce,32),
@@ -26,28 +13,6 @@ session_id(Creator,Nonce) ->
 mailbox(Secret) ->
     true = secret(Secret),
     binary:part(binary:encode_hex(crypto:hash(sha256,[?MAILBOX,Secret])),0,32).
-%% The invitation key is derived from the link's secret, so links already
-%% shared keep working. A joining Device signs its own ID with it; any Device
-%% checks that join certificate against the public invitation key, per request.
--define(INVITATION_KEY,<<"beamaudio-session-invitation-key/v1:">>).
--define(JOIN,<<"beamaudio-session-join/v1:">>).
-%% End-to-end key for Session messages: every link holder has it, Reception
-%% does not. Signatures inside still prove who wrote each message.
--define(ENVELOPE,<<"beamaudio-session-envelope/v1:">>).
-envelope_key(Secret) -> true = secret(Secret),crypto:hash(sha256,[?ENVELOPE,Secret]).
-%% COSE_Encrypt0 (ChaCha20/Poly1305, RFC 9052) bound to the Session; raw bytes.
-seal_envelope(Key,Session,Plain) -> ba_cose:encrypt0(Key,Session,Plain).
-open_envelope(Key,Session,Sealed) -> ba_cose:decrypt0(Key,Session,Sealed).
-invitation_key(Secret) ->
-    true = secret(Secret),
-    {Public,Private} = crypto:generate_key(eddsa,ed25519,crypto:hash(sha256,[?INVITATION_KEY,Secret])),
-    {binary:encode_hex(Public),Private}.
-join(Session,Device,Private) ->
-    true = ba_hex:valid(Session,32) andalso ba_hex:valid(Device,64),
-    binary:encode_hex(crypto:sign(eddsa,none,[?JOIN,Session,Device],[Private,ed25519])).
-joined(Session,Device,Join,Invitation) ->
-    ba_hex:valid(Join,128) andalso ba_hex:valid(Invitation,64) andalso
-        crypto:verify(eddsa,none,[?JOIN,Session,Device],binary:decode_hex(Join),[binary:decode_hex(Invitation),ed25519]).
 %% v6 links carry a 128-bit secret; v5 links carried 256 bits.
 secret(Secret) -> ba_hex:valid(Secret,32) orelse ba_hex:valid(Secret,64).
 
@@ -86,7 +51,7 @@ parse_invitation(Link) when is_binary(Link),byte_size(Link) =< 32768 ->
     true = map_size(U) =:= 4,[{<<"ticket">>,B64}] = uri_string:dissect_query(Q),
     <<Sig:64/binary,Data/binary>> = base64:decode(B64,#{mode => urlsafe,padding => false}),
     Packet=iolist_to_binary(json:encode(#{<<"body">> => base64:encode(Data),<<"signature">> => binary:encode_hex(Sig)})),
-    Body = verify(Packet,maps:get(<<"authority">>,decode(Data))),
+    Body = ba_authentication:verify(Packet,maps:get(<<"authority">>,decode(Data))),
     exact(Body,[<<"v">>,<<"type">>,<<"session">>,<<"authority">>,<<"nonce">>,<<"secret">>,<<"receptions">>,<<"name">>]),
     #{<<"v">> := 1,<<"type">> := <<"invitation">>,<<"session">> := Session,<<"authority">> := Creator,<<"nonce">> := Nonce} = Body,
     Session = session_id(Creator,Nonce),true = ba_hex:valid(maps:get(<<"secret">>,Body),64),

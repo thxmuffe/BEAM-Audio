@@ -44,7 +44,7 @@ reconcile(S) ->
             Connected=S,
             Captured=lists:foldl(fun(K,Acc) -> capture(K,maps:get(K,Consent),Acc) end,Connected,[microphone,broadcast]),
             View=ba_audio_receiver:snapshot(),
-            {Pub,_}=ba_device_store:identity(),Self=binary:encode_hex(Pub),
+            {Pub,_}=ba_authentication:identity(),Self=binary:encode_hex(Pub),
             Local=[ba_audio:describe(P) || P <- ba_audio:sources()],
             Publish=[{publish,P,maps:get(source_key,O),ba_app_session:contract(Session,Self,#{receiver => P,source => maps:get(source_key,O)})}
                 || P <- maps:keys(Peers),not ba_app_session:excluded(P),O <- Local],

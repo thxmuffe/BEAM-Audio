@@ -1,5 +1,19 @@
 # Current implementation and validation
 
+## Code layout: communication, requests, authentication — 2026-11-29
+
+- Owner's split (2026-11-29): `gossip/` holds how messages behave (records,
+  rules, anti-entropy, timing, join and leave, chat); `communication/` how
+  they are formed, sent and received (`ba_cose`, `ba_hex`, `ba_direct`, the
+  link protocol); `requests/` how every request is handled
+  (`ba_device_request`, `ba_session_board`, `ba_session_privileges`), while
+  `device/` keeps how this Device answers; `authentication/` who wrote a
+  message and whether it holds the link.
+- New `ba_authentication` takes the Device key pair from `ba_device_store`
+  and the invitation key, join certificates, envelope key and signed documents
+  from `ba_session_passport`, which keeps the link format, Session ID and
+  mailbox. No wire or behaviour change.
+
 ## Code layout step 2: Reception — 2026-11-29
 
 - `ba_session_desks` → `ba_reception`, `ba_relay` → `ba_reception_connection`,

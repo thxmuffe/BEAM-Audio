@@ -24,7 +24,7 @@ answer(Kind,Session,Holder,Ref,Device,Wire,Private) ->
             <<"device">> => Device,<<"privilege">> => Wire,<<"ref">> => Ref},Private).
 entry(Body,Private) ->
     Id = binary:encode_hex(crypto:strong_rand_bytes(16)),
-    {Id,ba_session_passport:sign(Body#{<<"v">> => 1,<<"type">> => <<"board">>,<<"id">> => Id,
+    {Id,ba_authentication:sign(Body#{<<"v">> => 1,<<"type">> => <<"board">>,<<"id">> => Id,
         <<"at">> => erlang:system_time(second)},Private)}.
 
 %% Adds the valid entries not already known. Ctx: session and invitation (public key).
@@ -43,7 +43,7 @@ check(Id,Packet,#{session := Session,invitation := Invitation}) ->
     try
         #{<<"body">> := Encoded} = ba_session_passport:decode(Packet),
         #{<<"author">> := Author} = ba_session_passport:decode(base64:decode(Encoded)),
-        Body = ba_session_passport:verify(Packet,Author),
+        Body = ba_authentication:verify(Packet,Author),
         #{<<"v">> := 1,<<"type">> := <<"board">>,<<"id">> := Id,<<"session">> := Session,
           <<"at">> := At,<<"kind">> := Kind,<<"device">> := Device,<<"privilege">> := Wire} = Body,
         Now = erlang:system_time(second),
@@ -54,7 +54,7 @@ check(Id,Packet,#{session := Session,invitation := Invitation}) ->
                 ba_session_passport:exact(Body,[<<"v">>,<<"type">>,<<"id">>,<<"at">>,<<"kind">>,<<"session">>,
                     <<"author">>,<<"device">>,<<"privilege">>,<<"join">>]),
                 Author = Device,
-                true = ba_session_passport:joined(Session,Author,maps:get(<<"join">>,Body),Invitation);
+                true = ba_authentication:joined(Session,Author,maps:get(<<"join">>,Body),Invitation);
             _ when Kind=:= <<"declined">>;Kind=:= <<"granted">> ->
                 ba_session_passport:exact(Body,[<<"v">>,<<"type">>,<<"id">>,<<"at">>,<<"kind">>,<<"session">>,
                     <<"author">>,<<"device">>,<<"privilege">>,<<"ref">>])
