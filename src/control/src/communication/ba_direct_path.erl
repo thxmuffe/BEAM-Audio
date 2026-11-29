@@ -21,7 +21,7 @@
 %%
 %% This side sends on a path only while its own agent is connected: ex_ice
 %% silently drops data in any other state, and a datagram arriving proves only
-%% that the neighbour's side works. A datagram is handed to ba_session_gossip,
+%% that the neighbour's side works. A datagram is handed to ba_gossip,
 %% which passes Session-control packets on to ba_session_control. A neighbour
 %% whose gossip arrives through Reception is not using its path to this Device
 %% (reception_used/1): this side stops sending into its own until a datagram
@@ -30,7 +30,7 @@
 %% Paths follow the gossip neighbours (neighbours/1): new ones are opened, ones
 %% no longer listed are closed. A failed path stays closed until the neighbour
 %% list names that Device again or the neighbour offers a new path.
--module(ba_direct).
+-module(ba_direct_path).
 -behaviour(gen_server).
 -export([start_link/0,neighbours/1,send/2,setup/2,reception_used/1,status/0]).
 -export([init/1,handle_call/3,handle_cast/2,handle_info/2,terminate/2]).
@@ -38,7 +38,7 @@
 -export([answer/3]).
 -endif.
 %% A path promise fits one datagram: at most this many candidates, and at
-%% most ?CANDIDATE_BYTES of them in all (ba_session_gossip checks the same).
+%% most ?CANDIDATE_BYTES of them in all (ba_gossip checks the same).
 -define(CANDIDATES,8).
 -define(CANDIDATE_BYTES,640).
 %% The largest datagram that crosses networks without IP fragmentation.
@@ -171,7 +171,7 @@ regather(Peer,#{agent := Agent}=Path) ->
 promise(Peer,#{local := U,pwd := P,candidates := Cs}=Path) ->
     Numbered=maps:from_list([{integer_to_binary(N),C} || {N,C} <- lists:zip(lists:seq(1,length(Cs)),Cs)]),
     To=case maps:get(remote,Path,undefined) of {R,_} -> R;undefined -> null end,
-    ba_session_gossip:promise(Peer,<<"path">>,#{<<"ufrag">> => U,<<"pwd">> => P,<<"candidates">> => Numbered,<<"to">> => To}).
+    ba_gossip:promise(Peer,<<"path">>,#{<<"ufrag">> => U,<<"pwd">> => P,<<"candidates">> => Numbered,<<"to">> => To}).
 
 %% Gathering ends with this side's promise. The agent may connect before
 %% that (the controlled side takes an offer while it still gathers), so it
@@ -198,7 +198,7 @@ event(Peer,{connection_state_change,_},#{state := connected}=Path,S) ->
     put_path(Peer,Path#{state := checking},S);
 %% Back on the path after reception_used/1, if this side's agent is connected.
 event(Peer,{data,Sealed},#{agent := Agent,state := State,received := N}=Path,S) ->
-    case ba_session_scope:whereis(ba_session_gossip) of
+    case ba_session_scope:whereis(ba_gossip) of
         undefined -> ok;
         Gossip -> Gossip ! {datagram,Peer,Sealed}
     end,

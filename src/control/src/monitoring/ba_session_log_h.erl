@@ -9,7 +9,7 @@
 -export([log/2]).
 
 log(Event,#{config := #{recipient := Pid}}) ->
-    Target=case ba_session_scope:whereis(ba_session_chat) of undefined -> Pid;P -> P end,
+    Target=case ba_session_scope:whereis(ba_chat) of undefined -> Pid;P -> P end,
     case notice(Event) of
         none -> ok;
         {Kind,Text} ->

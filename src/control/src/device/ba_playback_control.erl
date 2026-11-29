@@ -11,7 +11,7 @@ request(Peer,Direction,Incarnation) ->
     ok=validate(Payload),true=ba_hex:valid(Peer,64),
     ba_session_control:send_session_request(Peer,Payload).
 
-%% Executor of playback Session requests (ba_device_request).
+%% Executor of playback Session requests (ba_requests).
 execute(_Peer,Payload,Context) ->
     case ba_session_scope:whereis(?MODULE) of
         undefined -> ok;
@@ -57,7 +57,7 @@ handle_cast({remote,#{<<"kind">> := <<"playback_step">>,<<"direction">> := Direc
              context => Context,deadline => min(Until,now_ms()+30000)},
     Next=case {os:type(),eligible(Action)} of
         {{unix,darwin},true} ->
-            case ba_device_request:approve(playback_control,Peer,Action) of
+            case ba_requests:approve(playback_control,Peer,Action) of
                 ok -> execute(Action,S);
                 {error,Reason} -> reply(Peer,Reason),S
             end;
@@ -67,7 +67,7 @@ handle_cast({remote,#{<<"kind">> := <<"playback_step">>,<<"direction">> := Direc
     {noreply,Next};
 handle_cast({remote,#{<<"kind">> := <<"playback_result">>,<<"status">> := Status}=Payload,#{peer := Peer}},S) ->
     %% A track change that worked is routine (debug); a refusal or failure is shown.
-    ba_session_chat:notice(playback_control,Peer,message(Status,maps:get(<<"track">>,Payload,undefined)),
+    ba_chat:notice(playback_control,Peer,message(Status,maps:get(<<"track">>,Payload,undefined)),
                            case Status of <<"done">> -> debug;_ -> info end),
     {noreply,S};
 handle_cast({answer,true,Action},S) -> {noreply,execute(Action,S)};

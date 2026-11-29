@@ -9,7 +9,7 @@ chunk_size() -> ?MAX.
 %% remain available without Inspect consent.
 capabilities(false,_) -> {ok,ba_device_handler:capabilities(false)};
 capabilities(true,Requester) ->
-    case ba_device_request:approve(inspect,Requester) of
+    case ba_requests:approve(inspect,Requester) of
         ok when Requester=:=<<"local">> -> {ok,ba_device_handler:capabilities(true)};
         ok ->
             Caps=ba_device_handler:capabilities(true),
@@ -42,7 +42,7 @@ error(R) -> lists:member(R,[<<"forbidden">>,<<"refused">>,<<"waiting_for_approva
                           <<"unavailable">>,<<"log_rotated">>]).
 read(P,Requester) ->
     ok=validate_request(P),
-    case ba_device_request:approve(inspect,Requester) of
+    case ba_requests:approve(inspect,Requester) of
         ok -> read_log(P);
         Error -> Error
     end.

@@ -122,7 +122,7 @@ local_playback(Known,Active,Failed,#{active := Old,started := Previous,failed :=
     Reported=case Started orelse Playing=/=(Old=/=[]) orelse Failed=/=OldFailed of
         true ->
             Revision=max(erlang:system_time(microsecond),maps:get(revision_playback,S)+1),
-            ba_session_gossip:promise(<<"playback">>,#{<<"playing">> => Playing,<<"failed">> => Failed,<<"started">> => Started}),
+            ba_gossip:promise(<<"playback">>,#{<<"playing">> => Playing,<<"failed">> => Failed,<<"started">> => Started}),
             case Playing=/=(Old=/=[]) of
                 true -> ba_audio_observer:request_levels();
                 false -> ok
@@ -160,7 +160,7 @@ report(S) ->
         {_,true} -> S;
         {{Count,Sum},false} ->
             Rev=max(now_utc(),maps:get(report_revision,S)+1),
-            ba_session_gossip:observe(session,<<"response">>,#{<<"count">> => Count,<<"sum_ns">> => Sum}),
+            ba_gossip:observe(session,<<"response">>,#{<<"count">> => Count,<<"sum_ns">> => Sum}),
             observe(maps:get(self,S),{Count,Sum},Rev,S#{report_revision := Rev,reported := Sum/Count})
     end.
 

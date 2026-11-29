@@ -22,12 +22,12 @@ reconcile(S) ->
     %% The mic button is on but Recording is not allowed: with Ask, raise a
     %% request this Device's user answers in Requests (deduplicated there).
     case ba_settings:get(mic_live,false)=:=true andalso not maps:get(microphone,Gates,false) of
-        true -> ba_device_request:approve(microphone,<<"local">>);
+        true -> ba_requests:approve(microphone,<<"local">>);
         false -> ok
     end,
     %% Likewise the speaker: unmuted while Playback is not allowed.
     case ba_settings:get(muted,false)=/=true andalso not maps:get(speaker,Gates,false) of
-        true -> ba_device_request:approve(speaker,<<"local">>);
+        true -> ba_requests:approve(speaker,<<"local">>);
         false -> ok
     end,
     Requested=Gates#{microphone := maps:get(microphone,Gates) andalso ba_settings:get(mic_live,false) =:= true,
@@ -52,7 +52,7 @@ reconcile(S) ->
             %% "Open your speakers": an ON AIR Device's offer asks this Device's
             %% Playback consent; with Ask, its user sees which Device asks.
             case maps:get(speaker,Gates) of
-                false -> [ba_device_request:approve(speaker,maps:get(device,O)) || O <- Offers];
+                false -> [ba_requests:approve(speaker,maps:get(device,O)) || O <- Offers];
                 true -> ok
             end,
             Receive=case maps:get(speaker,Consent) of
@@ -105,7 +105,7 @@ reconcile(S) ->
 %% Each change becomes a local chat line; the chat process owns the wording.
 announce_on_air(Now,S) ->
     Before=maps:get(on_air,S,[]),
-    case ba_session_scope:whereis(ba_session_chat) of
+    case ba_session_scope:whereis(ba_chat) of
         undefined -> ok;
         Chat -> [Chat ! {on_air,D,true} || D <- Now--Before],[Chat ! {on_air,D,false} || D <- Before--Now]
     end,

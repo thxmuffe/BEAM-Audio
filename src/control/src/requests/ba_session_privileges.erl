@@ -29,7 +29,7 @@ valid(Wires) ->
 has(Privilege,Wires) -> lists:member(wire(Privilege),Wires).
 
 %% What every Device promises it holds: #{Device => Wires}, from gossip.
-promised() -> maps:map(fun(_,#{<<"held">> := Held}) -> Held end,ba_session_gossip:values(<<"privileges">>)).
+promised() -> maps:map(fun(_,#{<<"held">> := Held}) -> Held end,ba_gossip:values(<<"privileges">>)).
 promised(Device) -> maps:get(Device,promised(),[]).
 holders(Privilege) -> [D || {D,Held} <- maps:to_list(promised()),has(Privilege,Held)].
 

@@ -55,10 +55,10 @@ unnamed VM:
 
 ```erlang
 {ok,_} = ba_runtime:start().
-ok = ba_session:create(<<"Evening session">>,[ReceptionURL],undefined).
+ok = ba_join:create(<<"Evening session">>,[ReceptionURL],undefined).
 {ok,Link} = ba_session_membership:invite(null).
 %% On a different Device:
-ok = ba_session:join(Link).
+ok = ba_join:join(Link).
 ```
 
 ### The link
@@ -86,12 +86,12 @@ Every Device advertises the Session mailbox,
 sha256("beamaudio-session-mailbox/v1:" ‖ secret), on the link's Receptions.
 Reception's lookup is a source of neighbours (a sticky random sample of at most
 32), not membership. There is no Manager. Records spread by gossip
-(`ba_session_gossip`); the Device list shows this Device and the Devices it has
+(`ba_gossip`); the Device list shows this Device and the Devices it has
 encountered (at most 64).
 
 ### Leave and return
 
-`ba_session:leave/0` disconnects only the local Device. Every Device saves its
+`ba_join:leave/0` disconnects only the local Device. Every Device saves its
 privileges for each Session it has joined (`saved_sessions`, at most 32), so
 they survive Leave and application shutdown. Gossip also saves this Device's
 own lasting records (its promises and the Session settings it wrote) and puts
@@ -109,7 +109,7 @@ synchronized clock can continue on an available on-air Device; read
 A kick is the `ended` request: the Device leaves, gives up its privileges and
 clears its saved return intent. It may rejoin with the link at once, as a
 Device without privileges. `revoke/1` kicks one Device; it needs `grant` or
-`kick_everyone` on the kicking Device. `ba_session:kick_everyone/0` sends the
+`kick_everyone` on the kicking Device. `ba_join:kick_everyone/0` sends the
 request to every Device this one can reach or has encountered, then this Device
 leaves too; it needs `kick_everyone` (`kick_everyone_privilege_required`
 otherwise; a `grant` holder can request it for itself first). Nothing is
@@ -118,9 +118,9 @@ ended: the link is permanent. There is no Ban and no removed list.
 ## Privilege requests
 
 `request_privilege/1` posts a signed request on the Session's request board
-(`ba_session_board`), carried as gossip records. It returns
+(`ba_request_board`), carried as gossip records. It returns
 `grant_holder_unavailable` only when this Device has no neighbour at all. A
-`grant` holder decides each new request through `ba_device_request` (its
+`grant` holder decides each new request through `ba_requests` (its
 On-air / Give and kick rights answer, settings key `moderator_requests`):
 Always gives the privilege, No posts a signed decline, Ask leaves it open. A
 request closes when its Device promises the privilege or a decline arrives;

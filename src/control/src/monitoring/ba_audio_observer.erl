@@ -30,7 +30,7 @@ handle_cast(request_levels,S) ->
     case Now>=maps:get(interest_due,S,Now) of
         true ->
             %% Other Devices learn of the interest by gossip; this one at once.
-            ba_session_gossip:observe(session,<<"levels_interest">>,#{<<"requested_ms">> => erlang:system_time(millisecond)}),gen_server:cast(self(),levels_interest),
+            ba_gossip:observe(session,<<"levels_interest">>,#{<<"requested_ms">> => erlang:system_time(millisecond)}),gen_server:cast(self(),levels_interest),
             {noreply,S#{interest_due => Now+1000}};
         false -> {noreply,S}
     end;
@@ -70,7 +70,7 @@ handle_info(publish_levels,S) ->
             Levels=maps:from_list([{atom_to_binary(Key),#{<<"peak_db">> => Peak,<<"rms_db">> => Rms,<<"meter_age_ms">> => Age}}
                 || {Key,#{peak_db := Peak,rms_db := Rms,meter_age_ms := Age}} <- maps:to_list(levels(S)),Age=<1000]),
             case map_size(Levels)>0 of
-                true -> ba_session_gossip:promise(<<"levels">>,#{<<"levels">> => Levels,
+                true -> ba_gossip:promise(<<"levels">>,#{<<"levels">> => Levels,
                     <<"sampled_at_ms">> => erlang:system_time(millisecond)});
                 false -> ok
             end;

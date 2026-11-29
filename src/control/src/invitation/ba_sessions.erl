@@ -13,16 +13,16 @@ request(Command) -> gen_server:call(?MODULE,{request,Command},30000).
 forget(Session) ->
     Scopes=lists:usort([Session|[Id || #{id := Id,session := B} <- ba_settings:get(open_sessions,[]),B=:=Session]]),
     lists:foreach(fun(Scope) ->
-        in(Scope,fun() -> case ba_session_scope:whereis(ba_session) of
+        in(Scope,fun() -> case ba_session_scope:whereis(ba_join) of
             undefined -> ok=ba_device_store:forget_session(Session);
             %% A scope that is closing (close_session stops it in the
             %% background) may stop during the call: forget in the store directly.
-            _ -> try ok=ba_session:forget_session(Session) catch exit:_ -> ok=ba_device_store:forget_session(Session) end
+            _ -> try ok=ba_join:forget_session(Session) catch exit:_ -> ok=ba_device_store:forget_session(Session) end
         end end)
     end,Scopes),ok.
 %% This Device leaving every open Session (the app or CLI is quitting).
 disconnect_all() ->
-    [in(Id,fun() -> try ba_session:disconnect() catch exit:_ -> ok end end)
+    [in(Id,fun() -> try ba_join:disconnect() catch exit:_ -> ok end end)
      || #{id := Id} <- ba_settings:get(open_sessions,[])],ok.
 %% Tab metadata is a view, not return authority: each restored worker's
 %% snapshot supplies its current Session identity.
@@ -65,7 +65,7 @@ handle_call({request,#{<<"method">> := <<"close_session">>,<<"session">> := Id}=
         true ->
             %% The tab goes at once; leaving and stopping its workers can take
             %% seconds, so they run outside this process (Nothing waits).
-            _=spawn(fun() -> try in(Id,fun ba_session:leave/0) catch _:_ -> ok end,stop(Id) end),
+            _=spawn(fun() -> try in(Id,fun ba_join:leave/0) catch _:_ -> ok end,stop(Id) end),
             Next=at_least_one(S#{tabs := [D || D <- Tabs,maps:get(id,D)=/=Id]}),
             {reply,metadata(null,#{},Next,Command),Next}
     end;
@@ -152,7 +152,7 @@ prepare(Id,_,S) -> {Id,S}.
 blank(Id,Tabs) -> lists:any(fun(D) -> maps:get(id,D)=:=Id andalso maps:get(session,D,null)=:=null end,Tabs).
 dispatch(#{<<"method">> := <<"join_session">>,<<"invitation">> := Link}=Command) ->
     {_,I}=ba_invitation:parse_invitation(Link),
-    case ba_session:status() of
+    case ba_join:status() of
         #{session := Session} when Session=:=map_get(<<"session">>,I) ->
             ba_contacts:link(Link),ba_device_api:request(#{<<"method">> => <<"snapshot">>});
         _ -> ba_device_api:request(maps:remove(<<"session">>,Command))

@@ -171,7 +171,7 @@ send_available([URL|Rest],Connections,To,Cap,Payload) ->
 delivery(URL,From,Payload,Session,S) ->
     Delivery = case Payload of
         #{<<"type">> := Type,<<"session">> := Session,<<"packet">> := Packet} when map_size(Payload) =:= 3 ->
-            Target = case Type of <<"session_control">> -> ba_session_control;<<"session_gossip">> -> ba_session_gossip;_ -> undefined end,
+            Target = case Type of <<"session_control">> -> ba_session_control;<<"session_gossip">> -> ba_gossip;_ -> undefined end,
             case Target =/= undefined andalso is_binary(Packet) andalso byte_size(Packet) =< 32768 of
                 true -> notify(Target,{reception_delivery,URL,From,Packet});
                 false -> {error,invalid_reception_payload}

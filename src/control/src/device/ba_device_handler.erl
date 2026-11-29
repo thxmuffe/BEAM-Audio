@@ -71,7 +71,7 @@ tell(S) ->
     Facts=facts(S),
     case maps:get(told,S,undefined) of
         Facts -> S;
-        _ -> ba_session_gossip:promise(<<"device">>,Facts),S#{told => Facts}
+        _ -> ba_gossip:promise(<<"device">>,Facts),S#{told => Facts}
     end.
 %% Whether this Device takes playback requests (Previous, Play/pause, Next) and
 %% how: always or ask. Told to peers so their controls show it; the setting can

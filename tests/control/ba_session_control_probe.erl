@@ -23,7 +23,7 @@ loop(Id,Cap) ->
             loop(Id,Cap)
     end.
 command(#{<<"op">> := <<"start_runtime">>},_,_) -> ensure_started(),ba_app_session:snapshot();
-command(#{<<"op">> := <<"chat_history">>},_,_) -> ba_session_chat:history();
+command(#{<<"op">> := <<"chat_history">>},_,_) -> ba_chat:history();
 %% The app path: the same Device API the windows use (it also records Session memory).
 %% Like the CLI and the apps: the app layer, so the audio worker (which opens links) runs.
 command(#{<<"op">> := <<"configure_app">>},_,_) ->
@@ -71,21 +71,21 @@ command(#{<<"op">> := <<"set_observer">>},_,_) ->
 command(#{<<"op">> := <<"start_app">>},_,_) ->
     application:load(ba_core),application:set_env(ba_core,restore_session_on_start,true),
     ensure_started(),ba_app_session:snapshot();
-command(#{<<"op">> := <<"disconnect_app">>},_,_) -> result(ba_session:disconnect());
+command(#{<<"op">> := <<"disconnect_app">>},_,_) -> result(ba_join:disconnect());
 command(#{<<"op">> := <<"create">>,<<"receptions">> := URLs},_,_) ->
     start(#{mode => create,name => <<"Test gathering">>,receptions => URLs});
 command(#{<<"op">> := <<"join">>,<<"invitation">> := Link,<<"reception">> := Reception},_,_) ->
     start(#{mode => join,invitation => Link,reception => Reception});
 command(#{<<"op">> := <<"create_session">>,<<"name">> := Name,<<"receptions">> := URLs},_,_) ->
-    ensure_started(),result(ba_session:create(Name,URLs,undefined));
+    ensure_started(),result(ba_join:create(Name,URLs,undefined));
 command(#{<<"op">> := <<"join_session">>,<<"invitation">> := Link},_,_) ->
-    ensure_started(),result(ba_session:join(Link));
-command(#{<<"op">> := <<"leave_session">>},_,_) -> ensure_started(),result(ba_session:leave());
-command(#{<<"op">> := <<"kick_everyone">>},_,_) -> ensure_started(),result(ba_session:kick_everyone());
-command(#{<<"op">> := <<"session_status">>},_,_) -> ensure_started(),ba_session:status();
+    ensure_started(),result(ba_join:join(Link));
+command(#{<<"op">> := <<"leave_session">>},_,_) -> ensure_started(),result(ba_join:leave());
+command(#{<<"op">> := <<"kick_everyone">>},_,_) -> ensure_started(),result(ba_join:kick_everyone());
+command(#{<<"op">> := <<"session_status">>},_,_) -> ensure_started(),ba_join:status();
 command(#{<<"op">> := <<"lifecycle">>},_,_) ->
     ensure_started(),
-    #{session => ba_session:status(),transient_state => case ba_session_scope:table(ba_session_state) of undefined -> false;T -> ets:info(T,id)=/=undefined end,
+    #{session => ba_join:status(),transient_state => case ba_session_scope:table(ba_session_state) of undefined -> false;T -> ets:info(T,id)=/=undefined end,
       connections => map_size(ba_reception_sup:connections()),
       %% The shared Reception socket may stay after Leave; its Session mailboxes may not.
       mailboxes => lists:sum([try map_size(maps:get(boxes,sys:get_state(P,1000),#{})) catch exit:_ -> 0 end
@@ -126,10 +126,10 @@ command(#{<<"op">> := <<"take_privilege">>,<<"peer">> := Peer,<<"privilege">> :=
     result(ba_session_membership:take_privilege(Peer,ba_session_privileges:parse(Name)));
 command(#{<<"op">> := <<"revoke">>,<<"peer">> := Peer},_,_) -> result(ba_session_membership:revoke(Peer));
 %% The direct paths to neighbours: #{Peer => gathering | checking | connected}.
-command(#{<<"op">> := <<"direct">>},_,_) -> ba_direct:status();
+command(#{<<"op">> := <<"direct">>},_,_) -> ba_direct_path:status();
 %% What the gossip process holds: record count per topic and refusals.
 command(#{<<"op">> := <<"gossip">>},_,_) ->
-    S=sys:get_state(ba_session_scope:ref(ba_session_gossip)),
+    S=sys:get_state(ba_session_scope:ref(ba_gossip)),
     #{topics => maps:fold(fun({_,_,Topic},_,Acc) -> Acc#{Topic => maps:get(Topic,Acc,0)+1} end,#{},maps:get(records,S)),
       rejected => maps:get(rejected,S),peers => maps:get(peers,S),pending => map_size(maps:get(pending,S)),
       context => maps:get(context,S)=/=undefined,trickle => maps:get(trickle,S),
@@ -209,7 +209,7 @@ ensure_started() ->
     end.
 start(Config) ->
     ensure_started(),
-    result(ba_session:start(Config)).
+    result(ba_join:start(Config)).
 result(ok) -> #{ok => true};
 result({ok,V}) -> #{ok => true,value => V};
 result({error,R}) -> #{error => R}.

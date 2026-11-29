@@ -5,7 +5,7 @@
 %% privilege changes. Info entries are never sent; every Device derives its own.
 %% Debug entries (presence, requests, by-design stops) are kept apart, bounded,
 %% and shown only when the person turns on debug messages in chat.
--module(ba_session_chat).
+-module(ba_chat).
 -behaviour(gen_server).
 -export([start_link/0,send/1,history/0,notice/3,notice/4]).
 -export([init/1,handle_call/3,handle_cast/2,handle_info/2,terminate/2]).
@@ -19,13 +19,13 @@ init([]) ->
     process_flag(trap_exit,true),
     %% One shared handler dispatches notices to the reporting Session.
 
-    logger:add_handler(ba_session_chat,ba_session_log_h,#{level => error,config => #{recipient => self()}}),
+    logger:add_handler(ba_chat,ba_session_log_h,#{level => error,config => #{recipient => self()}}),
     %% Membership starts first; ask for its current view so the baseline is the
     %% Session as this Device first saw it and every later member is a join.
     self() ! resync,
     {ok,#{messages => [],debug => [],present => [],privileges => undefined}}.
 handle_call(history,_,#{messages := M,debug := D}=S) -> {reply,lists:reverse(M)++lists:reverse(D),S};
-%% A line fits one datagram as a gossip record (ba_session_gossip: 800 bytes).
+%% A line fits one datagram as a gossip record (ba_gossip: 800 bytes).
 handle_call({send,Text},_,S) when is_binary(Text),byte_size(Text)>0,byte_size(Text)=<800 ->
     {Reply,M}=publish(Text,maps:get(messages,S)),{reply,Reply,S#{messages := M}};
 handle_call(_,_,S) -> {reply,{error,invalid_text},S}.
@@ -96,18 +96,18 @@ debug(Subject,Text,Fields,#{debug := D}=S) ->
             time => erlang:system_time(second),level => debug},
     S#{debug := lists:sublist([maps:merge(Fields,Entry)|D],100)}.
 terminate(_,_) ->
-    Other=[P || {ba_session,_,ba_session_chat}=Name <- global:registered_names(),
+    Other=[P || {ba_session,_,ba_chat}=Name <- global:registered_names(),
         P <- [global:whereis_name(Name)],is_pid(P),P=/=self()],
-    Default=erlang:whereis(ba_session_chat),
+    Default=erlang:whereis(ba_chat),
     case Other=:=[] andalso (Default=:=undefined orelse Default=:=self()) of
-        true -> logger:remove_handler(ba_session_chat);false -> ok end,ok.
+        true -> logger:remove_handler(ba_chat);false -> ok end,ok.
 
 publish(Text,S) ->
     Id=binary:encode_hex(crypto:strong_rand_bytes(16)),
     {Pub,_}=ba_authentication:identity(),Self=binary:encode_hex(Pub),
     case ba_session_membership:current() of
         {ok,_} ->
-            ba_session_gossip:observe(session,<<"chat:",Id/binary>>,#{<<"text">> => Text}),
+            ba_gossip:observe(session,<<"chat:",Id/binary>>,#{<<"text">> => Text}),
             {ok,add(Id,Self,Text,erlang:system_time(second),S)};
         _ -> {{error,no_authorized_membership},S}
     end.

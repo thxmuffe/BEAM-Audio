@@ -1,5 +1,5 @@
 %% One active Session per local Session scope. Ownership survives leaving or app shutdown.
--module(ba_session).
+-module(ba_join).
 -behaviour(gen_server).
 -export([start_link/0,create/3,join/1,start/1,status/0,connection/0,disconnect/0,remember/2,leave/0,kick_everyone/0,ended/1,broadcast/0,broadcast/1,broadcast_token/0]).
 -export([init/1,handle_call/3,handle_cast/2,handle_info/2,format_status/1]).

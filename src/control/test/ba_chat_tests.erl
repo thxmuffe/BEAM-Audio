@@ -1,4 +1,4 @@
--module(ba_session_chat_tests).
+-module(ba_chat_tests).
 -include_lib("eunit/include/eunit.hrl").
 %% Users see joins, on-air starts and granted privileges other than on air;
 %% presence, requests, on-air grants, removals, losses and off-air are debug
@@ -6,7 +6,7 @@
 
 texts(#{messages := M}) -> [{maps:get(sender,E),maps:get(text,E)} || E <- lists:reverse(M)].
 debug_texts(#{debug := D}) -> [{maps:get(sender,E),maps:get(text,E)} || E <- lists:reverse(D)].
-step(Message,S) -> {noreply,Next}=ba_session_chat:handle_info(Message,S),Next.
+step(Message,S) -> {noreply,Next}=ba_chat:handle_info(Message,S),Next.
 
 visible_notices_test() ->
     S0=#{messages => [],debug => [],present => [],privileges => undefined},

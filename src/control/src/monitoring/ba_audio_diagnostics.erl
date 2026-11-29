@@ -22,7 +22,7 @@ configure(P) -> configure(P,<<"local">>).
 configure(P,From) ->
     ok=validate_options(P),
     case lists:member(true,maps:values(P)) of
-        true -> case ba_device_request:approve(inspect,From) of ok -> {ok,options()};Error -> Error end;
+        true -> case ba_requests:approve(inspect,From) of ok -> {ok,options()};Error -> Error end;
         false -> {ok,options()}
     end.
 -define(MAX_INT,9007199254740991).

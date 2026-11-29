@@ -4,7 +4,7 @@
 %% union keyed by entry ID, so arrival order never matters. A request is open
 %% until its Device promises the privilege, a grant holder gives or declines
 %% it, or a day passes. Who answers is a convention (PLAN 4d): nobody checks it.
--module(ba_session_board).
+-module(ba_request_board).
 -export([new/0,request/5,decline/6,granted/6,merge/3,open/2,open_ids/4,entries/1,expire/2]).
 -define(TTL,86400).
 -define(SKEW,300).

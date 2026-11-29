@@ -42,7 +42,7 @@ Compile with `rebar3 compile` here. Run repository EUnit checks with `rebar3 eun
 from this directory; see [builds](../../docs/BUILDING.md). Use private persistent `BA_STATE_DIR` and
 `BA_IDENTITY_SEED` for a stable Device. Never print or share identity seeds.
 
-`ba_runtime:start()` starts an idle runtime. `ba_session:create/2`,
+`ba_runtime:start()` starts an idle runtime. `ba_join:create/2`,
 `join/1`, `leave/0` and `kick_everyone/0` control participation. Membership provides
 `request_privilege/1`, `grant_privilege/2`, `take_privilege/2` and invitations. Applications use `ba_device_api`;
 frontends submit commands and display snapshots, without owning policy.

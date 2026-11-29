@@ -13,9 +13,9 @@ another ordinary Device with its own identity and memory.
 
 Control and rights requests use one pipeline: authenticate, authorize, approve,
 execute. Every per-kind rule of a Session request (the rights to ask, how old
-it may be, the one module that executes it) is in `ba_device_request`, and
-every authorized request reaches its executor through `ba_device_request:execute/3`.
-`ba_device_request` delegates all approval decisions to the serialized
+it may be, the one module that executes it) is in `ba_requests`, and
+every authorized request reaches its executor through `ba_requests:execute/3`.
+`ba_requests` delegates all approval decisions to the serialized
 `ba_device_config` owner. Rights requests currently wait on the signed Session
 board; resource requests wait in Device configuration. Unifying pending state
 and replacing replicated permission policy with requester-held signed grants
@@ -64,7 +64,7 @@ Session documents alive; UI navigation does not own audio process lifetime.
 
 Permission settings belong to one Device-owned `ba_device_config`, not Session
 supervision trees. Every Session resolves that shared owner. Session broadcast
-intent stays in its own `ba_session` process. Session leave/rejoin has no authority
+intent stays in its own `ba_join` process. Session leave/rejoin has no authority
 to copy or grant Device permissions. The current-profile permission owner starts
 with all grants OFF and refuses history changes that would grant a permission.
 Final resource enforcement and acknowledged revocation are planned, not complete;

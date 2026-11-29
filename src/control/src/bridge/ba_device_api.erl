@@ -14,7 +14,7 @@ client_methods() ->
      <<"request_privilege">>,<<"grant_privilege">>,<<"take_privilege">>,<<"remove_device">>,<<"exclude">>].
 request(Request) when is_map(Request) ->
     %% The owner's local commands are this Device's user deciding; remote
-    %% requests are decided by ba_device_request instead.
+    %% requests are decided by ba_requests instead.
     Reply=try command(Request) of
         {ok,Data} -> (ba_app_session:snapshot())#{<<"error">> => null,<<"result">> => Data};
         ok -> (ba_app_session:snapshot())#{<<"error">> => null};
@@ -120,7 +120,7 @@ command(#{<<"method">> := <<"grant_privilege">>,<<"device">> := Device,<<"privil
     ba_session_membership:grant_privilege(Device,ba_session_privileges:parse(Name));
 command(#{<<"method">> := <<"take_privilege">>,<<"device">> := Device,<<"privilege">> := Name}) ->
     ba_session_membership:take_privilege(Device,ba_session_privileges:parse(Name));
-command(#{<<"method">> := <<"send">>,<<"text">> := Text}) -> ba_session_chat:send(Text);
+command(#{<<"method">> := <<"send">>,<<"text">> := Text}) -> ba_chat:send(Text);
 command(#{<<"method">> := <<"playback_step">>,<<"device">> := Peer,<<"direction">> := Direction,<<"incarnation">> := Inc}) ->
     ba_playback_control:request(Peer,Direction,Inc);
 command(#{<<"method">> := <<"offset">>,<<"offset_ms">> := Offset}) -> ba_response_time:set(Offset);
@@ -128,12 +128,12 @@ command(#{<<"method">> := <<"invitation">>}) -> remember_link(ba_session_members
 command(#{<<"method">> := <<"snapshot">>}) -> null;
 %% A Session exists once its invitation link exists: creating one makes its link.
 command(#{<<"method">> := <<"create_session">>, <<"name">> := Name, <<"receptions">> := Receptions}=C) ->
-    case ba_session:create(Name, Receptions, maps:get(<<"nonce">>, C, undefined)) of
+    case ba_join:create(Name, Receptions, maps:get(<<"nonce">>, C, undefined)) of
         ok -> _=try remember_link(ba_session_membership:invite(null)) catch _:_ -> ok end,ok;
         Other -> Other
     end;
 command(#{<<"method">> := <<"join_session">>, <<"invitation">> := Link}) ->
-    case ba_session:join(Link) of ok -> ba_contacts:link(Link),ok;Other -> Other end;
+    case ba_join:join(Link) of ok -> ba_contacts:link(Link),ok;Other -> Other end;
 %% Live audio actions next to ON AIR; saved like every Device setting.
 command(#{<<"method">> := <<"microphone_live">>,<<"enabled">> := B}) when is_boolean(B) -> ba_settings:put(mic_live,B);
 command(#{<<"method">> := <<"speaker_mute">>,<<"muted">> := B}) when is_boolean(B) ->
@@ -158,13 +158,13 @@ command(#{<<"method">> := <<"rename_saved_session">>,<<"entry">> := Session,<<"n
 %% A kicked Device stays in this Device's memory of the Session, marked kicked.
 command(#{<<"method">> := <<"remove_device">>,<<"device">> := Device}) ->
     case ba_session_membership:revoke(Device) of
-        ok -> case ba_session:status() of #{session := Session} -> ba_contacts:kicked(Session,Device);_ -> ok end,ok;
+        ok -> case ba_join:status() of #{session := Session} -> ba_contacts:kicked(Session,Device);_ -> ok end,ok;
         Other -> Other
     end;
 command(#{<<"method">> := <<"leave_session">>}) ->
-    ba_session:leave();
+    ba_join:leave();
 command(#{<<"method">> := <<"kick_everyone">>}) ->
-    ba_session:kick_everyone();
+    ba_join:kick_everyone();
 command(_) ->
     {error, <<"Unsupported request.">>}.
 

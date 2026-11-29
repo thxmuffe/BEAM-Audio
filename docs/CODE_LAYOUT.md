@@ -66,8 +66,8 @@ The one pipeline: authenticate, authorize, the executor of the kind, approve.
 How this Device answers (policies, the person's approval) is in `device/`.
 | Today | Becomes | Responsibility |
 |---|---|---|
-| ba_device_request | ba_requests | the request/approval pipeline |
-| ba_session_board | ba_request_board | signed request entries |
+| ba_requests | done | the request/approval pipeline |
+| ba_request_board | done | signed request entries |
 | ba_session_privileges + privilege parts of ba_session_membership | ba_privileges | asking for, giving and taking privileges; their promises |
 
 ### `authentication/`: who wrote a message, and whether it holds the link
@@ -80,16 +80,16 @@ The rules: records and who may write them, newest revision wins, promises and
 observations, lifetimes, digests, anti-entropy and when to send.
 | Today | Becomes | Responsibility |
 |---|---|---|
-| ba_session_gossip | ba_gossip | records, digests, anti-entropy |
+| ba_gossip | done | records, digests, anti-entropy |
 | ba_trickle, ba_observations | same | send timing, weighted observations |
-| ba_session (join/create/leave/kick everyone) | ba_join | entering and leaving one link's gossip ring |
-| ba_session_chat | ba_chat | chat lines and local notices |
+| ba_join | done | entering and leaving one link's gossip ring: create, join, leave, kick everyone |
+| ba_chat | done | chat lines and local notices |
 
 ### `communication/`: how messages are formed, sent and received
 | Today | Becomes | Responsibility |
 |---|---|---|
 | ba_cose, ba_hex, ba_json | same | COSE framing (CBOR, signing and sealing), wire IDs, bounded JSON |
-| ba_direct | ba_direct_path | direct ICE/STUN paths to neighbours (ex_ice) |
+| ba_direct_path | done | direct ICE/STUN paths to neighbours (ex_ice) |
 | ba_session_control, ba_session_control_protocol | same (moved only) | signed link protocol, replaced later |
 
 Reception is its own part below. Audio's ICE runs in the native engine
@@ -196,8 +196,9 @@ session and the broadcast extension, WASAPI).
    secrets), `ba_json` for bounded JSON, `permission/1` gone; the unscoped
    "default" tab is gone: every Session, the CLI's included, runs in a tab's
    own scope.
-5. Gossip, communication and requests: ba_gossip, ba_join, ba_chat,
-   ba_direct_path, ba_requests, ba_request_board.
+5. **Done 2026-11-29.** `ba_gossip`, `ba_join`, `ba_chat`, `ba_direct_path`,
+   `ba_requests`, `ba_request_board` (and their tests). Scoped processes keep
+   the global name tag `{ba_session,Scope,Name}`: a tab's namespace.
 6. Split ba_session_membership into ba_privileges and ba_session_records.
 7. Device: ba_device_state, ba_saved_sessions, removal of migrations.
 8. Audio streams and monitoring renames.

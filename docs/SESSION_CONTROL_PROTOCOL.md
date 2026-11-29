@@ -9,7 +9,7 @@ Device has; privileges are not checked (PLAN 4d). There is no peer list: any Dev
 against the invitation key may ask (see BUFFEE_MEMBERSHIP.md).
 
 No connection is needed before a request: every packet authenticates itself and
-the receiving Device decides it through `ba_device_request` (authenticate,
+the receiving Device decides it through `ba_requests` (authenticate,
 authorize, approve, execute). A relationship with a peer starts when its first
 valid packet arrives and lapses when packets stop. `ba_session_control:connect(PeerId)`
 sends one `hello` (answered by `ready`) for consumers that need a relationship
@@ -69,7 +69,7 @@ instance, sequence and send time. A receiver accepts a packet only if all of the
 - for an unknown instance, `sent` is no earlier than 2 s before the receiver's
   control state started, so a restarted receiver cannot be fed recorded traffic.
 
-The rights each operation needs are one table in `ba_device_request:authorize/3`;
+The rights each operation needs are one table in `ba_requests:authorize/3`;
 refusals keep the operation's error reply listed above. Verification results are
 never cached: each packet's signature and policy are checked on arrival.
 

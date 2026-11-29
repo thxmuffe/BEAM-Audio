@@ -47,7 +47,7 @@ handle_call(start,{Caller,_},#{kind := Kind,state := stopped}=S) ->
     case ba_device_permission:enter(Kind) of
         {ok,Token} ->
             Owners=lists:usort([Caller]++[P || Name <- [ba_device_config,ba_permission_pg],P <- [whereis(Name)],is_pid(P)]++
-                [P || Name <- [ba_session,ba_device_handler,ba_device_sup,ba_device_worker_sup],P <- [ba_session_scope:whereis(Name)],is_pid(P)]),
+                [P || Name <- [ba_join,ba_device_handler,ba_device_sup,ba_device_worker_sup],P <- [ba_session_scope:whereis(Name)],is_pid(P)]),
             [monitor(process,P) || P <- Owners],
             {ok,Engine}=ba_audio_engine:ensure(),
             monitor(process,Engine),

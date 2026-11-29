@@ -138,7 +138,7 @@ handle_info({publication,Peer,Body},S) -> {noreply,receive_publication(Peer,Body
 %% promise stands again; otherwise this Device says off air.
 handle_info({not_kept,Key,Seen},#{sources := Sources}=S) ->
     case maps:is_key(Key,Sources) of
-        true -> ba_session_gossip:renew(<<"publication:",Key/binary>>,Seen),{noreply,S};
+        true -> ba_gossip:renew(<<"publication:",Key/binary>>,Seen),{noreply,S};
         false -> {noreply,announce_publication(Key,S)}
     end;
 handle_info(tick,S) ->
@@ -441,17 +441,17 @@ allowed({Peer,_}=Ref,#{publications := Known,lapsed := Lapsed}) ->
     #{<<"offer">> := Wire}=maps:get(Ref,Known),
     Wire=/=null andalso not ba_app_session:excluded(Peer) andalso not lists:member(Ref,Lapsed).
 
-%% ---- Kept promises (ba_session_gossip) ---------------------------------------------
+%% ---- Kept promises (ba_gossip) ---------------------------------------------
 %% A subscriber says whether the publication it opened was kept: the stream
 %% opened, or it timed out or stopped without the publisher closing it. A
 %% publication that lapsed (unanswered "not kept") loses its offer here:
 %% streams close and retries stop until the publisher promises again.
 kept(#{intent := #{device := Peer,source_key := Key}},Kept) ->
-    ba_session_gossip:kept(Peer,<<"publication:",Key/binary>>,Kept).
+    ba_gossip:kept(Peer,<<"publication:",Key/binary>>,Kept).
 
 lapses(#{publications := Known,lapsed := Old}=S) ->
     Lapsed=lists:sort([Ref || {{Peer,Key}=Ref,#{<<"offer">> := Wire}} <- maps:to_list(Known),Wire=/=null,
-        ba_session_gossip:lapsed(Peer,<<"publication:",Key/binary>>)]),
+        ba_gossip:lapsed(Peer,<<"publication:",Key/binary>>)]),
     case Lapsed=:=Old of
         true -> S;
         false ->
@@ -473,7 +473,7 @@ announce_publication(Key,Refresh,#{sources := Sources}=S) ->
         {ok,#{offer := Offer}} -> ba_audio_stream_protocol:offer(Key,maps:get(incarnation,Offer),Offer);
         error -> null
     end,
-    ba_session_gossip:promise(<<"publication:",Key/binary>>,#{<<"offer">> => Wire,<<"refresh_levels">> => Refresh}),
+    ba_gossip:promise(<<"publication:",Key/binary>>,#{<<"offer">> => Wire,<<"refresh_levels">> => Refresh}),
     %% This Device's own meters too, as a new source starts.
     case Refresh of true -> ba_audio_observer:levels_interest();false -> ok end,
     S.

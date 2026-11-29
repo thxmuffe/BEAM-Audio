@@ -209,9 +209,9 @@ report(Report) -> logger:error("~ts",[Report]),post_chat(Report).
 
 %% Session chat limits one entry to 4096 bytes; long reports go in parts.
 post_chat(Report) ->
-    case ba_session_scope:whereis(ba_session_chat) of
+    case ba_session_scope:whereis(ba_chat) of
         undefined -> ok;
-        _ -> [try ba_session_chat:send(Part) catch exit:_ -> ok end || Part <- chunks(Report)],ok
+        _ -> [try ba_chat:send(Part) catch exit:_ -> ok end || Part <- chunks(Report)],ok
     end.
 chunks(Text) when byte_size(Text)=<?CHAT_LIMIT -> [Text];
 chunks(Text) ->

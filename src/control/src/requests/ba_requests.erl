@@ -15,7 +15,7 @@
 %% Each stage is evaluated per request against current state. A resource grant
 %% permits future requests. An action approval consumes one pending request.
 %% Every per-kind rule (rights, age, executor) is in this module.
--module(ba_device_request).
+-module(ba_requests).
 -export([authorize/4,execute/3,deliver/3,approve/2,approve/3]).
 
 %% Rights are the requester's Session rights (every member has the defaults); Age is
@@ -30,7 +30,7 @@ authorize(Op,Payload,Permissions,Age) ->
         false -> {error,forbidden}
     end.
 
-%% A request record addressed to this Device (ba_session_gossip): the same
+%% A request record addressed to this Device (ba_gossip): the same
 %% rights and age checks as a request message, then its executor. Every
 %% Session member has the default rights.
 deliver(Author,Payload,Revision) ->

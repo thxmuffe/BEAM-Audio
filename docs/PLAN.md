@@ -154,7 +154,7 @@ history and the 2026-11-21 on-device checklists, is in git history.
      their 30 s expiry, the `current` handover and the per-kind note handling.
    - *Order:* the two pure modules, `ba_trickle` and `ba_observations`;
      Response time onto them; promises and observations in the message layer
-     (`ba_session_gossip`); reachability — all done 2026-11-28.
+     (`ba_gossip`); reachability — all done 2026-11-28.
    - *Open:* how a new Device finds a Session when no Device is on air, if
      Reception lists only publishers. At large scale digests still pass
      through Reception, so the direct control transport (Backlog) belongs here.
@@ -170,7 +170,7 @@ history and the 2026-11-21 on-device checklists, is in git history.
    Reception for present Devices every 2 s, and neighbours come only from
    Reception. Steps:
    1. *OTP-layer transport in BEAM (built 2026-11-28 for gossip).* One
-      direct UDP path per neighbour (`ba_direct`) with NAT traversal by
+      direct UDP path per neighbour (`ba_direct_path`) with NAT traversal by
       ex_ice (Elixir WebRTC's ICE agent, pure BEAM, Apache-2.0); Reception
       carries only the path setup. Gossip (digest, summary, records) uses the
       path when connected. The setup is each side's `path` promise to the

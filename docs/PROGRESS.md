@@ -1,5 +1,12 @@
 # Current implementation and validation
 
+## Code layout step 5: gossip, communication, requests names — 2026-11-29
+
+- `ba_session_gossip` → `ba_gossip`, `ba_session` → `ba_join`,
+  `ba_session_chat` → `ba_chat`, `ba_direct` → `ba_direct_path`,
+  `ba_device_request` → `ba_requests`, `ba_session_board` →
+  `ba_request_board`, with their tests. No wire or behaviour change.
+
 ## Code layout step 4: invitation, no default tab — 2026-11-29
 
 - `ba_session_passport` → `ba_invitation`: v6 links only (v5 parsing and

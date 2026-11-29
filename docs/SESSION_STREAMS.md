@@ -7,7 +7,7 @@ local Contracts/consent and authenticated session context before starting media.
 
 Microphone capture follows the local Device's consent. System audio publication
 also requires the Session's `on_air` privilege. Both are the publisher's
-signed promise (`publication:<source>` in `ba_session_gossip`). It contains
+signed promise (`publication:<source>` in `ba_gossip`). It contains
 the source descriptor and incarnation that a listener uses to start an
 addressed subscription, or null when the source went off air. It stays in
 force until the publisher promises otherwise: nothing repeats it and nothing

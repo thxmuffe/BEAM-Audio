@@ -17,12 +17,12 @@ introduce(Peer) -> gen_server:cast(ba_session_scope:ref(?MODULE),{introduce,Peer
 %% the gossip exchange, path setup and replicated state stay messages here.
 session_request(Peers,Payload) ->
     case request(Payload) of
-        true -> [ba_session_gossip:request(P,Payload) || P <- Peers],ok;
+        true -> [ba_gossip:request(P,Payload) || P <- Peers],ok;
         false -> gen_server:cast(ba_session_scope:ref(?MODULE),{session_request,Peers,Payload})
     end.
 send_session_request(Peer,Payload) ->
     case request(Payload) of
-        true -> ba_session_gossip:request(Peer,Payload);
+        true -> ba_gossip:request(Peer,Payload);
         false -> gen_server:call(ba_session_scope:ref(?MODULE),{session_request,Peer,Payload})
     end.
 request(Payload) -> try ba_session_control_protocol:request_payload(Payload)=:=ok catch _:_ -> false end.
@@ -247,7 +247,7 @@ event(_,{audio,Id,Payload,Context},S) ->
         _ -> S
     end;
 event(Peer,{session,_,Payload,Context},S) ->
-    ba_device_request:execute(Peer,Payload,Context),S;
+    ba_requests:execute(Peer,Payload,Context),S;
 event(Peer,{link_replaced,Old},S) ->
     drop_link(Peer,Old),reply(Peer,{error,link_replaced},S);
 event(_,{link_renewed,Context},S) ->

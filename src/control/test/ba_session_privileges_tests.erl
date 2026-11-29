@@ -3,9 +3,9 @@
 -define(P,ba_session_privileges).
 
 %% Privileges are what each Device promises it holds (PLAN 4d); they are read
-%% from gossip, as ba_session_gossip keeps them: {{Author,Author,Topic},Record}.
+%% from gossip, as ba_gossip keeps them: {{Author,Author,Topic},Record}.
 with_promises(Promises,F) ->
-    Table=ets:new(ba_session_gossip,[named_table,public,set]),
+    Table=ets:new(ba_gossip,[named_table,public,set]),
     [true=ets:insert(Table,{{D,D,<<"privileges">>},#{author => D,subject => D,topic => <<"privileges">>,
         revision => 1,value => #{<<"held">> => Held}}}) || {D,Held} <- Promises],
     try F() after ets:delete(Table) end.

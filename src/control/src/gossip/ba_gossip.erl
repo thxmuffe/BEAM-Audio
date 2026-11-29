@@ -20,7 +20,7 @@
 %%
 %% topic/1 gives each kind its subject, lifetime and schema; deliver/1 hands
 %% newer records to the module that decides what they mean.
--module(ba_session_gossip).
+-module(ba_gossip).
 -behaviour(gen_server).
 -export([start_link/0,promise/2,promise/3,observe/3,kept/3,renew/2,lapsed/2,request/2,request_now/2,view/1,values/1,about/2,newest/2,heard/0]).
 -export([init/1,handle_call/3,handle_cast/2,handle_info/2,terminate/2,format_status/1]).
@@ -30,7 +30,7 @@
 -define(IMAX_MS,3000).
 -define(K,2).
 -define(SKEW_MS,300000).
-%% Per message, so one sealed message fits one datagram (about 1.2 kB; ba_direct).
+%% Per message, so one sealed message fits one datagram (about 1.2 kB; ba_direct_path).
 -define(SUMMARY_MAX,16).
 -define(RECORDS_MAX,1).
 %% Every record fits one datagram (PLAN 4c step 2): a signed record of at most
@@ -45,7 +45,7 @@
 %% Gossip messages are sealed for the Session under their own AAD, so they
 %% are never confused with Session-control packets.
 -define(SEALED,<<"beamaudio-gossip/v1:">>).
-%% The budget for one sealed gossip message: one datagram (ba_direct).
+%% The budget for one sealed gossip message: one datagram (ba_direct_path).
 -define(BUDGET,1100).
 -define(DATAGRAM,1200).
 %% How long "not kept" about a promise stands unanswered before it lapses:
@@ -197,7 +197,7 @@ new_request() -> <<"request:",(binary:encode_hex(crypto:strong_rand_bytes(16)))/
 
 handle_cast({view,#{policy := P}=View},S) ->
     Peers=maps:keys(maps:get(peers,P,#{})),
-    ba_direct:neighbours(Peers),
+    ba_direct_path:neighbours(Peers),
     Known=maps:get(context,S)=/=undefined,
     Next0=S#{context := maps:with([session,invitation,join],P),peers := Peers,envelope => maps:get(envelope,View)},
     Next=case Known of true -> Next0;false -> restore(Next0) end,
@@ -231,7 +231,7 @@ handle_info({reception_delivery,_,Peer,Delivered},S) ->
         {ok,P} ->
             %% Through Reception: the neighbour has no working path to this
             %% Device just now.
-            ba_direct:reception_used(Peer),
+            ba_direct_path:reception_used(Peer),
             {noreply,received(Peer,P,S)};
         error -> {noreply,rejected(S)}
     end;
@@ -356,7 +356,7 @@ send_records(Peer,Packets,S) ->
 send([],_,_) -> ok;
 send(Peers,Payload,#{context := #{session := Session},envelope := Key}) ->
     Sealed=ba_cose:encrypt0(Key,<<?SEALED/binary,Session/binary>>,ba_cose:encode(Payload)),
-    [case ba_direct:send(P,Sealed) of
+    [case ba_direct_path:send(P,Sealed) of
         ok -> ok;
         {error,_} -> ba_reception:send(P,<<"session_gossip">>,base64:encode(Sealed))
      end || P <- Peers],ok.
@@ -502,7 +502,7 @@ topic(<<"chat:",Id/binary>>) when byte_size(Id)=:=32 ->
 %% A request to one Device (rights, playback, End, ...), the same payload a
 %% Session request carries; the addressed Device executes it once.
 %% A Device's direct path to one neighbour: its ICE credentials and candidates,
-%% and the neighbour's agent they answer (ba_direct). The newest one stands.
+%% and the neighbour's agent they answer (ba_direct_path). The newest one stands.
 topic(<<"path">>) -> #{subject => device,lifetime => infinity,check => fun path/1};
 %% Whether a Device's promise on Promise, at the revision named, was kept,
 %% addressed to that Device. Bound to a revision, it never misleads later.
@@ -515,7 +515,7 @@ topic(<<"request:",Id/binary>>) when byte_size(Id)=:=32 ->
 
 %% The module that decides what a newer record means.
 deliver(#{author := A,topic := <<"device">>,value := #{<<"name">> := Name}}) ->
-    ba_contacts:observe_name(A,Name),gen_server:cast(ba_session_scope:ref(ba_session),{peer_name,A,Name});
+    ba_contacts:observe_name(A,Name),gen_server:cast(ba_session_scope:ref(ba_join),{peer_name,A,Name});
 deliver(#{author := A,topic := <<"playback">>,value := V,revision := R}) ->
     ba_response_time:remote_playback(A,V#{<<"revision">> => R});
 deliver(#{author := A,topic := <<"publication:",Source/binary>>,value := V,revision := R}) ->
@@ -532,13 +532,13 @@ deliver(#{topic := T}) when T=:= <<"privileges">>;T=:= <<"session_name">>;T=:= <
 deliver(#{author := A,topic := <<"board:",Id/binary>>,value := #{<<"entry">> := Entry}}) ->
     membership(A,#{<<"kind">> => <<"board">>,<<"entries">> => #{Id => Entry}});
 deliver(#{author := A,topic := <<"chat:",Id/binary>>,value := #{<<"text">> := Text},revision := R}) ->
-    case ba_session_scope:whereis(ba_session_chat) of
+    case ba_session_scope:whereis(ba_chat) of
         undefined -> ok;
         Chat -> Chat ! {chat_line,A,Id,Text,R div 1000},ok
     end;
 deliver(#{author := A,topic := <<"request:",_/binary>>,value := V,revision := R}) ->
-    ba_device_request:deliver(A,V,R);
-deliver(#{author := A,topic := <<"path">>,value := V}) -> ba_direct:setup(A,V);
+    ba_requests:deliver(A,V,R);
+deliver(#{author := A,topic := <<"path">>,value := V}) -> ba_direct_path:setup(A,V);
 deliver(#{topic := <<"kept:",Promise/binary>>,value := #{<<"kept">> := false,<<"revision">> := Seen}}) ->
     keeper(Promise,Seen);
 deliver(#{topic := <<"kept:",_/binary>>}) -> ok.

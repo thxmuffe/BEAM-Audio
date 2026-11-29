@@ -1,4 +1,4 @@
--module(ba_session_board_tests).
+-module(ba_request_board_tests).
 -include_lib("eunit/include/eunit.hrl").
 
 device() -> {P,K}=crypto:generate_key(eddsa,ed25519),{binary:encode_hex(P),K}.
@@ -13,33 +13,33 @@ setup() ->
 request_spreads_and_closes_by_decline_or_grant_test() ->
     {Session,InvKey,Ctx,P,{Holder,HK},{Asker,AK}}=setup(),
     Join=ba_authentication:join(Session,Asker,InvKey),
-    {Id,Packet}=ba_session_board:request(Session,Asker,Join,<<"stream_publish">>,AK),
-    {[Id],B1}=ba_session_board:merge(#{Id => Packet},Ctx,ba_session_board:new()),
-    ?assertEqual(#{Asker => [<<"stream_publish">>]},ba_session_board:open(B1,P)),
+    {Id,Packet}=ba_request_board:request(Session,Asker,Join,<<"stream_publish">>,AK),
+    {[Id],B1}=ba_request_board:merge(#{Id => Packet},Ctx,ba_request_board:new()),
+    ?assertEqual(#{Asker => [<<"stream_publish">>]},ba_request_board:open(B1,P)),
     %% Merging the same entry again (from another neighbour) changes nothing.
-    ?assertEqual({[],B1},ba_session_board:merge(#{Id => Packet},Ctx,B1)),
+    ?assertEqual({[],B1},ba_request_board:merge(#{Id => Packet},Ctx,B1)),
     %% Given, it closes: the Device now promises the privilege.
     Granted=P#{Asker => [<<"stream_publish">>]},
-    ?assertEqual(#{},ba_session_board:open(B1,Granted)),
+    ?assertEqual(#{},ba_request_board:open(B1,Granted)),
     %% A grant holder's decline closes it on every copy that receives it.
-    {D,DP}=ba_session_board:decline(Session,Holder,Id,Asker,<<"stream_publish">>,HK),
-    {[D],B2}=ba_session_board:merge(#{D => DP},Ctx,B1),
-    ?assertEqual(#{},ba_session_board:open(B2,P)),
-    ?assertEqual([],ba_session_board:open_ids(B2,P,Asker,<<"stream_publish">>)),
-    ?assertEqual(2,map_size(ba_session_board:entries(B2))),
-    ?assertEqual(#{},ba_session_board:expire(B2,erlang:system_time(second)+86401)).
+    {D,DP}=ba_request_board:decline(Session,Holder,Id,Asker,<<"stream_publish">>,HK),
+    {[D],B2}=ba_request_board:merge(#{D => DP},Ctx,B1),
+    ?assertEqual(#{},ba_request_board:open(B2,P)),
+    ?assertEqual([],ba_request_board:open_ids(B2,P,Asker,<<"stream_publish">>)),
+    ?assertEqual(2,map_size(ba_request_board:entries(B2))),
+    ?assertEqual(#{},ba_request_board:expire(B2,erlang:system_time(second)+86401)).
 
 forged_entries_are_dropped_test() ->
     {Session,InvKey,Ctx,_,{Holder,_},{Asker,AK}}=setup(),
     %% No valid join certificate: not a Session Device.
-    {Bad,BadPacket}=ba_session_board:request(Session,Asker,binary:copy(<<"0">>,128),<<"stream_publish">>,AK),
-    ?assertEqual({[],#{}},ba_session_board:merge(#{Bad => BadPacket},Ctx,#{})),
+    {Bad,BadPacket}=ba_request_board:request(Session,Asker,binary:copy(<<"0">>,128),<<"stream_publish">>,AK),
+    ?assertEqual({[],#{}},ba_request_board:merge(#{Bad => BadPacket},Ctx,#{})),
     Join=ba_authentication:join(Session,Asker,InvKey),
-    {Id,Packet}=ba_session_board:request(Session,Asker,Join,<<"stream_publish">>,AK),
+    {Id,Packet}=ba_request_board:request(Session,Asker,Join,<<"stream_publish">>,AK),
     %% An entry stored under another ID, or from another Session, is refused.
-    {Other,_}=ba_session_board:request(Session,Asker,Join,<<"stream_publish">>,AK),
-    ?assertEqual({[],#{}},ba_session_board:merge(#{Other => Packet},Ctx,#{})),
-    ?assertEqual({[],#{}},ba_session_board:merge(#{Id => Packet},Ctx#{session := binary:copy(<<"B">>,32)},#{})),
+    {Other,_}=ba_request_board:request(Session,Asker,Join,<<"stream_publish">>,AK),
+    ?assertEqual({[],#{}},ba_request_board:merge(#{Other => Packet},Ctx,#{})),
+    ?assertEqual({[],#{}},ba_request_board:merge(#{Id => Packet},Ctx#{session := binary:copy(<<"B">>,32)},#{})),
     _ = Holder.
 
 %% Session messages are sealed end to end with a key from the link secret.

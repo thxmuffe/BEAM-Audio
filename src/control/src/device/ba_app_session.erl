@@ -26,9 +26,9 @@ consent() ->
     case ba_session_scope:whereis(ba_device_config) of
         undefined -> #{speaker => false,microphone => false,broadcast => false,calibrate_microphone => false,calibrate_speaker => false,dsp => false};
         _ -> C=ba_device_config:consent(),
-             B=try ba_session:broadcast() catch exit:_ -> false end,C#{broadcast => B}
+             B=try ba_join:broadcast() catch exit:_ -> false end,C#{broadcast => B}
     end.
-capability(broadcast,B) when is_boolean(B) -> ba_session:broadcast(B);
+capability(broadcast,B) when is_boolean(B) -> ba_join:broadcast(B);
 capability(Key,B) when (Key=:=speaker orelse Key=:=microphone),is_boolean(B) ->
     ba_device_config:change(#{Key => B},#{});
 capability(_,_) -> {error,invalid_capability}.
@@ -47,8 +47,8 @@ contract(Session,Publisher,#{receiver := Receiver,source := Source}) ->
     <<Id:16/binary,_/binary>>=crypto:hash(sha256,term_to_binary({Session,Publisher,Receiver,Source})),binary:encode_hex(Id).
 snapshot() ->
     {Public,_}=ba_authentication:identity(),Id=binary:encode_hex(Public),
-    Session=ba_session:status(),Config=ba_device_config:snapshot(),
-    Base=#{profile => session_control,device => Id,device_name => ba_device_label:local(Id),device_label => ba_device_label:display(unicode:characters_to_binary(ba_settings:env("BA_DEVICE_NAME",ba_device_label:os_name()))),session => Session,connection => ba_session:connection(),contacts => ba_contacts:list(),live => #{microphone => ba_settings:get(mic_live,false)=:=true,muted => ba_settings:get(muted,false)=:=true},
+    Session=ba_join:status(),Config=ba_device_config:snapshot(),
+    Base=#{profile => session_control,device => Id,device_name => ba_device_label:local(Id),device_label => ba_device_label:display(unicode:characters_to_binary(ba_settings:env("BA_DEVICE_NAME",ba_device_label:os_name()))),session => Session,connection => ba_join:connection(),contacts => ba_contacts:list(),live => #{microphone => ba_settings:get(mic_live,false)=:=true,muted => ba_settings:get(muted,false)=:=true},
         receptions => safe(fun ba_reception:status/0,#{}),
         default_reception => ba_invitation:default_reception(),
         configuration => maps:without([entries],Config),consent => consent(),excluded => exclusions(),messages => [],devices => [],
@@ -65,7 +65,7 @@ snapshot() ->
             %% Other Devices' names, playback-control offers and audio errors
             %% arrive in their signed gossip notes.
             Facts=maps:get(device_facts,Session,#{}),
-            Paths=safe(fun ba_direct:status/0,#{}),Heard=ba_session_gossip:heard(),
+            Paths=safe(fun ba_direct_path:status/0,#{}),Heard=ba_gossip:heard(),
             Devices=[#{id => D,name => case D=:=Id of true -> LocalName;false -> maps:get(<<"name">>,maps:get(D,Facts,#{}),<<>>) end,
                 local => D=:=Id,excluded => excluded(D),
                 playback => maps:get(D,Playback,#{playing => false,failed => false}),
@@ -85,7 +85,7 @@ snapshot() ->
             Base#{device_name := LocalName,handler => Handler,devices := Devices,audio := Audio,clock := Clock,
                 %% Direct gossip paths per neighbour: state and datagrams received.
                 direct => Paths,
-                messages := safe(fun ba_session_chat:history/0,[]),
+                messages := safe(fun ba_chat:history/0,[]),
                 passport := maps:with([session,owner,grant_holders,membership,privileges,state,epoch,revision],Session)}
     end.
 safe(F,Default) -> try F() catch exit:_ -> Default end.

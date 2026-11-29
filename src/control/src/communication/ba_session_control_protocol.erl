@@ -7,7 +7,7 @@
 %% of who is in the Link; any Device with a valid join certificate may ask,
 %% with the default rights every member has (PLAN 4d: privileges are not
 %% checked here). There is no handshake and no background renewal: a Device verifies each
-%% request when it arrives, and ba_device_request decides it. A relationship
+%% request when it arrives, and ba_requests decides it. A relationship
 %% with a peer exists while its packets keep arriving and lapses when idle.
 -module(ba_session_control_protocol).
 -export([new/3, connect/3, request_capabilities/3,request_capabilities/4, reply_capabilities/5,
@@ -122,7 +122,7 @@ reply_inspection(Peer,Request,Value,Now,S) ->
         {ok,Packet,Next#{answering := maps:remove(Peer,Answering)}}
     end,S).
 
-%% Authentication stage of ba_device_request: every packet is verified against
+%% Authentication stage of ba_requests: every packet is verified against
 %% its sender's key, the current installed policy, freshness and replay state
 %% before anything else. A failure leaves the state unchanged.
 receive_packet(From, Packet, Now, S) ->
@@ -212,7 +212,7 @@ dispatch(Peer,#{<<"op">> := <<"hello">>,<<"request">> := Request},Now,S) ->
     {ok,[Packet],[],Next};
 dispatch(_,#{<<"op">> := <<"ready">>},_,S) -> {ok,[],[],S};
 dispatch(Peer, #{<<"op">> := Op,<<"request">> := Request,<<"payload">> := Payload,<<"sent">> := Sent}, Now, S) ->
-    case ba_device_request:authorize(Op,Payload,held(Peer,S),abs(wall(Now)-Sent)) of
+    case ba_requests:authorize(Op,Payload,held(Peer,S),abs(wall(Now)-Sent)) of
         ok -> authorized(Peer,Op,Request,Payload,Now,S);
         {error,forbidden} -> forbidden(Peer,Op,Request,Payload,Now,S)
     end.
@@ -328,7 +328,7 @@ verify(Packet, From) when is_binary(Packet), byte_size(Packet) =< ?MAX ->
     [true = uint(maps:get(K,Body)) || K <- [<<"seq">>,<<"revision">>,<<"sent">>]],
     payload(maps:get(<<"op">>,Body),maps:get(<<"payload">>,Body)), Body.
 
-%% A request carried as a gossip record (ba_session_gossip): one of the kinds
+%% A request carried as a gossip record (ba_gossip): one of the kinds
 %% Devices ask each other, not the gossip exchange or replicated state.
 request_payload(#{<<"kind">> := Kind}=P) ->
     true = lists:member(Kind,[<<"playback_step">>,<<"playback_result">>,<<"privilege">>,<<"rename_request">>,

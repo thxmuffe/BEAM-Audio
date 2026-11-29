@@ -10,7 +10,7 @@
 -behaviour(gen_server).
 -export([set_response_time/1,adjust_response_time/1,response_setting/0,start_link/0,status/0,current/0,invite/1,grant/2,revoke/1,grant_privilege/2,take_privilege/2,decline_privilege/2,request_privilege/1,kick_everyone/0,rename/1,resend_chat/0]).
 -export([init/1,handle_call/3,handle_cast/2,handle_info/2,format_status/1]).
-%% Executor of Session requests about privileges and the board (ba_device_request).
+%% Executor of Session requests about privileges and the board (ba_requests).
 -export([execute/3]).
 -define(LOOKUP_MS,2000).
 %% Devices this one has dealt with, most recent first.
@@ -71,7 +71,7 @@ start(Link,I,Primary,#{id := Id}=S) ->
     Ready = S#{envelope => ba_authentication:envelope_key(Secret),invitation => Invitation,
         join => ba_authentication:join(Session,Id,InvitationKey),link => Link,session => Session,authority => Creator,
         cap => ba_invitation:mailbox(Secret),name => maps:get(name,Saved,maps:get(<<"name">>,I)),urls => URLs,primary => Primary,
-        held => Held,settings => #{},reachable => #{},encountered => [],board => ba_session_board:new(),
+        held => Held,settings => #{},reachable => #{},encountered => [],board => ba_request_board:new(),
         state => authorized,until => infinity,last_lookup => now_ms()-?LOOKUP_MS},
     ok = ba_reception:configure(Session,URLs,Primary,#{}),
     ok = ba_reception:advertise(maps:get(cap,Ready)),
@@ -82,7 +82,7 @@ handle_call(status,_,S) ->
         grant_holders => holders(S),name => name(S),owner => maps:get(authority,S),requests => open_requests(S),
         state => maps:get(state,S),grant_holder_present => grant_holder_present(S),
         members => known(S),participants => reachable(S),
-        device_facts => maps:with(known(S),ba_session_gossip:values(<<"device">>)),
+        device_facts => maps:with(known(S),ba_gossip:values(<<"device">>)),
         rejected => maps:get(rejected,S)},S};
 handle_call(response_setting,_,S) -> {reply,response_setting(S),S};
 handle_call(current,_,#{state := authorized} = S) -> {reply,{ok,view(S)},S};
@@ -95,7 +95,7 @@ handle_call(kick_everyone,_,#{state := authorized}=S) ->
         false -> {reply,{error,kick_everyone_privilege_required},S};
         true ->
             %% Sent before this Device's own Session stops with it.
-            _=ba_session_gossip:request_now(contacts(S),#{<<"kind">> => <<"ended">>}),
+            _=ba_gossip:request_now(contacts(S),#{<<"kind">> => <<"ended">>}),
             {reply,ok,S}
     end;
 handle_call(kick_everyone,_,S) -> {reply,{error,kick_everyone_privilege_required},S};
@@ -126,7 +126,7 @@ handle_call({request_privilege,Wire},_,#{id := Id}=S) ->
     case holds(grant,S) of
         true -> {reply,ok,set_held(Wire,true,S)};
         false ->
-            Entry = ba_session_board:request(maps:get(session,S),Id,maps:get(join,S),Wire,maps:get(private,S)),
+            Entry = ba_request_board:request(maps:get(session,S),Id,maps:get(join,S),Wire,maps:get(private,S)),
             {Reply,Next} = post(Entry,S),
             chat({privilege_requested,Id,Wire}),
             {reply,Reply,Next}
@@ -177,7 +177,7 @@ handle_call(_,_,S) -> {reply,{error,unsupported},S}.
 handle_cast(resend_chat,#{state := authorized}=S) -> chat_view(S),{noreply,S};
 handle_cast({response_time,Request},S) ->
     {reply,_,Next} = handle_call({response_time,Request},undefined,S),{noreply,Next};
-%% A Session request addressed to this Device (ba_device_request): followed.
+%% A Session request addressed to this Device (ba_requests): followed.
 handle_cast({session_request,Peer,Payload},#{state := authorized}=S) ->
     try {noreply,session_request(Peer,Payload,S)}
     catch exit:{membership_storage_failed,_}=Reason -> exit(Reason);
@@ -187,7 +187,7 @@ handle_cast({session_request,Peer,Payload},#{state := authorized}=S) ->
 %% and wrote before is made now (gossip sends nothing for an unchanged record).
 handle_cast(gossip_started,#{state := authorized,settings := Settings}=S) ->
     promise_held(S),
-    maps:foreach(fun(Topic,{_,Value}) -> ba_session_gossip:observe(session,Topic,Value) end,Settings),
+    maps:foreach(fun(Topic,{_,Value}) -> ba_gossip:observe(session,Topic,Value) end,Settings),
     {noreply,publish(S)};
 %% Another Device's privileges or a Session setting changed (gossip).
 %% A newly learned Session name is saved, for the next start.
@@ -203,7 +203,7 @@ handle_info(tick,S0) ->
     Now = now_ms(),
     S2 = case Now-maps:get(last_lookup,S0) >= ?LOOKUP_MS of
         true -> Sec = erlang:system_time(second),
-            discover(S0#{board := ba_session_board:expire(maps:get(board,S0),Sec)});
+            discover(S0#{board := ba_request_board:expire(maps:get(board,S0),Sec)});
         false -> S0
     end,
     erlang:send_after(250,self(),tick),{noreply,S2};
@@ -238,7 +238,7 @@ execute(Peer,Payload,_Context) -> gen_server:cast(ba_session_scope:ref(?MODULE),
 
 %% Board entries from gossip: keep the valid new ones and act on them.
 session_request(_,#{<<"kind">> := <<"board">>,<<"entries">> := Packets},S) ->
-    {New,Board} = ba_session_board:merge(Packets,board_context(S),maps:get(board,S)),
+    {New,Board} = ba_request_board:merge(Packets,board_context(S),maps:get(board,S)),
     lists:foldl(fun(Id,Acc) -> learned(element(1,maps:get(Id,Board)),Acc) end,S#{board := Board},New);
 %% A grant holder gave or took one of this Device's privileges.
 session_request(_,#{<<"kind">> := <<"privilege">>,<<"privilege">> := Wire,<<"held">> := Held},S) ->
@@ -252,7 +252,7 @@ session_request(_,#{<<"kind">> := <<"rename_request">>,<<"name">> := Name},S) ->
 %% Kicked: this Device leaves and gives up its privileges; it may rejoin.
 session_request(_,#{<<"kind">> := <<"ended">>},S0) ->
     S = promise_held(checkpoint(S0#{held := []})),
-    invalidate(),ba_session:ended(self()),S#{state := ended,until := 0}.
+    invalidate(),ba_join:ended(self()),S#{state := ended,until := 0}.
 
 %% ---- This Device's privileges -------------------------------------------------------
 set_held(Wire,Held,#{held := Old}=S) ->
@@ -264,8 +264,8 @@ set_held(Wire,Held,#{held := Old}=S) ->
 %% Only a Device that holds, or held, a privilege promises: the many with none
 %% make no record. Giving up the last one is promised, replacing the old one.
 promise_held(#{id := Id,held := Held}=S) ->
-    case Held=/=[] orelse maps:is_key(Id,ba_session_gossip:values(<<"privileges">>)) of
-        true -> ba_session_gossip:promise(<<"privileges">>,#{<<"held">> => Held});
+    case Held=/=[] orelse maps:is_key(Id,ba_gossip:values(<<"privileges">>)) of
+        true -> ba_gossip:promise(<<"privileges">>,#{<<"held">> => Held});
         false -> ok
     end,S.
 holds(Privilege,#{state := authorized,held := Held}) -> ba_session_privileges:has(Privilege,Held);
@@ -277,10 +277,10 @@ privilege(Wire,Held) -> #{<<"kind">> => <<"privilege">>,<<"privilege">> => Wire,
 %% moment later, so this Device reads its own latest write until gossip holds
 %% that revision or a newer one from anyone.
 write(Topic,Value,#{settings := Settings}=S) ->
-    ba_session_gossip:observe(session,Topic,Value),
+    ba_gossip:observe(session,Topic,Value),
     S#{settings := Settings#{Topic => {erlang:system_time(millisecond),Value}}}.
 setting(Topic,#{session := Session,settings := Settings}) ->
-    case {ba_session_gossip:newest(Session,Topic),maps:find(Topic,Settings)} of
+    case {ba_gossip:newest(Session,Topic),maps:find(Topic,Settings)} of
         {#{revision := Rev,value := V},{ok,{At,_}}} when Rev>=At -> {Rev,V};
         {_,{ok,Own}} -> Own;
         {#{revision := Rev,value := V},error} -> {Rev,V};
@@ -319,7 +319,7 @@ checkpoint(#{session := Session,link := Link,held := Held}=S) ->
         [{K,maps:get(at,V,0)} || {K,V} <- maps:to_list(maps:remove(Session,Saved))])),31)),
     Name = name(S),
     ok = save(saved_sessions,(maps:with(maps:keys(Kept),Saved))#{Session => #{link => Link,held => Held,name => Name,at => erlang:system_time(second)}}),
-    ba_session:remember(self(),#{name => Name,session => Session,config => #{mode => join,invitation => Link}}),S#{named => Name}.
+    ba_join:remember(self(),#{name => Name,session => Session,config => #{mode => join,invitation => Link}}),S#{named => Name}.
 save(Name,Data) ->
     try ba_device_store:save(Name,Data)
     catch _:_ -> exit({membership_storage_failed,Name}) end.
@@ -343,14 +343,14 @@ publish(#{state := authorized}=S) ->
     ba_contacts:observe(maps:get(session,S),name(S),maps:get(encountered,S)),
     View = chat_view(S),
     notify({membership_authorized,View}),
-    ba_session_gossip:view(View),
+    ba_gossip:view(View),
     ba_response_time:setting(response_setting(S)),S;
 publish(S) -> S.
 chat_view(S) ->
     chat({participants,reachable(S)}),
     View = view(S),chat({session_privileges,maps:get(device_privileges,View)}),View.
 resend_chat() -> gen_server:cast(ba_session_scope:ref(?MODULE),resend_chat).
-chat(Event) -> case ba_session_scope:whereis(ba_session_chat) of undefined -> ok;Chat -> Chat ! Event,ok end.
+chat(Event) -> case ba_session_scope:whereis(ba_chat) of undefined -> ok;Chat -> Chat ! Event,ok end.
 invalidate() -> notify(membership_invalidated).
 notify(Event) -> case ba_session_scope:whereis(ba_session_control) of undefined -> ok;Pid -> Pid ! Event end.
 %% Dark Sessions: the Devices shown are this one and the ones it has bumped
@@ -373,18 +373,18 @@ held_all(#{id := Id,held := Held}) -> (ba_session_privileges:promised())#{Id => 
 %% Answers the open requests for a Device and privilege with signed entries
 %% (decline or granted), so they close on every copy for good.
 answer(How,Device,Wire,#{id := Id}=S) ->
-    Refs = ba_session_board:open_ids(maps:get(board,S),held_all(S),Device,Wire),
-    Entries = [ba_session_board:How(maps:get(session,S),Id,Ref,Device,Wire,maps:get(private,S)) || Ref <- Refs],
+    Refs = ba_request_board:open_ids(maps:get(board,S),held_all(S),Device,Wire),
+    Entries = [ba_request_board:How(maps:get(session,S),Id,Ref,Device,Wire,maps:get(private,S)) || Ref <- Refs],
     lists:foldl(fun(E,Acc) -> {_,Next} = post(E,Acc),Next end,S,Entries).
 %% Open requests from this Device's copy of the board.
 open_requests(S) ->
-    maps:map(fun(_,Wires) -> ba_session_privileges:names(Wires) end,ba_session_board:open(maps:get(board,S),held_all(S))).
+    maps:map(fun(_,Wires) -> ba_session_privileges:names(Wires) end,ba_request_board:open(maps:get(board,S),held_all(S))).
 board_context(S) -> #{session => maps:get(session,S),invitation => maps:get(invitation,S)}.
 %% A board entry this Device wrote: kept, and gossiped as its record.
 post({Id,Packet},S) ->
-    {_,Board} = ba_session_board:merge(#{Id => Packet},board_context(S),maps:get(board,S)),
+    {_,Board} = ba_request_board:merge(#{Id => Packet},board_context(S),maps:get(board,S)),
     Next = S#{board := Board},
-    ba_session_gossip:observe(session,<<"board:",Id/binary>>,#{<<"entry">> => Packet}),
+    ba_gossip:observe(session,<<"board:",Id/binary>>,#{<<"entry">> => Packet}),
     case contacts(Next) of
         [] -> {{error,grant_holder_unavailable},Next};
         _ -> {ok,Next}
@@ -398,7 +398,7 @@ learned(#{<<"kind">> := <<"request">>,<<"device">> := Device,<<"privilege">> := 
         false -> S;
         true ->
             Answer = case Wire=:=ba_session_privileges:wire(on_air) of true -> on_air_requests;false -> moderator_requests end,
-            case ba_device_request:approve(Answer,Device) of
+            case ba_requests:approve(Answer,Device) of
                 ok -> {reply,_,Next} = handle_call({change,true,Device,Wire},undefined,S),Next;
                 {error,waiting_for_approval} -> S;
                 {error,_} -> answer(decline,Device,Wire,S)

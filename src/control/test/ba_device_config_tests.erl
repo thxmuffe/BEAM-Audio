@@ -30,27 +30,27 @@ playback_approval_asks_once_per_device_test() -> fixture(fun(_) ->
     Pending=#{id => Id,direction => <<"next">>,deadline => erlang:monotonic_time(millisecond)+30000},
     %% Approve for me covers playback requests too.
     ok=ba_device_config:auto_accept(true,#{}),
-    ?assertEqual(ok,ba_device_request:approve(Key,Peer,Pending)),
+    ?assertEqual(ok,ba_requests:approve(Key,Peer,Pending)),
     ok=ba_device_config:auto_accept(false,#{}),
     ?assertEqual(ask,ba_device_config:policy(Key)),
-    ?assertEqual({error,waiting_for_approval},ba_device_request:approve(Key,Peer,Pending)),
+    ?assertEqual({error,waiting_for_approval},ba_requests:approve(Key,Peer,Pending)),
     ?assertMatch([#{id := Id,key := Key,from := Peer,direction := <<"next">>}],
         maps:get(requests,ba_device_config:snapshot())),
     %% A declined request is consumed; the Device is asked again next time.
     ?assertMatch({ok,#{id := Id}},ba_device_config:answer_action(Key,Id,false)),
     ?assertEqual({error,request_expired},ba_device_config:answer_action(Key,Id,true)),
-    ?assertEqual({error,waiting_for_approval},ba_device_request:approve(Key,Peer,Pending)),
+    ?assertEqual({error,waiting_for_approval},ba_requests:approve(Key,Peer,Pending)),
     %% Approved once: that Device's later requests go through; others still ask.
     ?assertMatch({ok,#{id := Id}},ba_device_config:answer_action(Key,Id,true)),
-    ?assertEqual(ok,ba_device_request:approve(Key,Peer,Pending#{id => <<"NEXT">>})),
-    ?assertEqual({error,waiting_for_approval},ba_device_request:approve(Key,Other,Pending#{id => <<"THIRD">>})),
+    ?assertEqual(ok,ba_requests:approve(Key,Peer,Pending#{id => <<"NEXT">>})),
+    ?assertEqual({error,waiting_for_approval},ba_requests:approve(Key,Other,Pending#{id => <<"THIRD">>})),
     %% A new choice starts over.
     ok=ba_device_config:policy(Key,no,#{}),
-    ?assertEqual({error,refused},ba_device_request:approve(Key,Peer,Pending)),
+    ?assertEqual({error,refused},ba_requests:approve(Key,Peer,Pending)),
     ok=ba_device_config:policy(Key,ask,#{}),
-    ?assertEqual({error,waiting_for_approval},ba_device_request:approve(Key,Peer,Pending#{id => <<"FOURTH">>})),
+    ?assertEqual({error,waiting_for_approval},ba_requests:approve(Key,Peer,Pending#{id => <<"FOURTH">>})),
     ok=ba_device_config:policy(Key,always,#{}),
-    ?assertEqual(ok,ba_device_request:approve(Key,Peer,Pending))
+    ?assertEqual(ok,ba_requests:approve(Key,Peer,Pending))
 end).
 
 shared_approval_pipeline_test() -> fixture(fun(_) ->
@@ -59,21 +59,21 @@ shared_approval_pipeline_test() -> fixture(fun(_) ->
     ok=ba_device_config:auto_grant(false,#{}),
     [begin
         ok=ba_device_config:policy(K,ask,#{}),
-        ?assertEqual({error,waiting_for_approval},ba_device_request:approve(K,<<"PEER">>)),
+        ?assertEqual({error,waiting_for_approval},ba_requests:approve(K,<<"PEER">>)),
         ok=ba_device_config:policy(K,always,#{}),
-        ?assertEqual(ok,ba_device_request:approve(K,<<"PEER">>)),
+        ?assertEqual(ok,ba_requests:approve(K,<<"PEER">>)),
         ok=ba_device_config:policy(K,no,#{}),
-        ?assertEqual({error,refused},ba_device_request:approve(K,<<"PEER">>))
+        ?assertEqual({error,refused},ba_requests:approve(K,<<"PEER">>))
     end || K <- Keys],
     ok=ba_device_config:auto_grant(true,#{}),
-    ?assertEqual(ok,ba_device_request:approve(on_air_requests,<<"PEER">>)),
-    ?assertEqual(ok,ba_device_request:approve(moderator_requests,<<"PEER">>)),
-    ?assertEqual({error,refused},ba_device_request:approve(speaker,<<"PEER">>)),
+    ?assertEqual(ok,ba_requests:approve(on_air_requests,<<"PEER">>)),
+    ?assertEqual(ok,ba_requests:approve(moderator_requests,<<"PEER">>)),
+    ?assertEqual({error,refused},ba_requests:approve(speaker,<<"PEER">>)),
     ok=ba_device_config:auto_grant(false,#{}),
     ok=ba_device_config:auto_accept(true,#{}),
-    ?assertEqual(ok,ba_device_request:approve(speaker,<<"PEER">>)),
-    ?assertEqual({error,refused},ba_device_request:approve(on_air_requests,<<"PEER">>)),
-    ?assertEqual({error,invalid_configuration},ba_device_request:approve(unknown,<<"PEER">>))
+    ?assertEqual(ok,ba_requests:approve(speaker,<<"PEER">>)),
+    ?assertEqual({error,refused},ba_requests:approve(on_air_requests,<<"PEER">>)),
+    ?assertEqual({error,invalid_configuration},ba_requests:approve(unknown,<<"PEER">>))
 end).
 
 restart_keeps_settings_not_history_test() -> fixture(fun(_) ->
