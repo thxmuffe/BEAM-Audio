@@ -58,7 +58,7 @@ handle_info(sample,#{owner := Owner}=S) ->
             false -> #{}
         end,
         Observed=View#{levels => levels(S)},
-        Clock=case ba_audio_diagnostics:enabled(analysis) of true -> ba_session_clock:status();false -> #{} end,
+        Clock=case ba_audio_diagnostics:enabled(analysis) of true -> ba_clock:status();false -> #{} end,
         Owner ! {audio_observation,self(),Observed,ba_audio_diagnostics:snapshot(Observed,Clock),ba_audio_diagnostics:trace(View)}
     catch exit:_ -> ok end,
     {noreply,read_levels(S)};

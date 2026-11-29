@@ -6,7 +6,7 @@
 %% The mapping from Erlang monotonic time to UTC is published in an ETS table
 %% for readers. Small corrections slew it (no audible step); a large one, such
 %% as the first answer from the time server, steps it.
--module(ba_session_clock).
+-module(ba_clock).
 -behaviour(gen_server).
 -export([start_link/0,id/0,session_time/1,presentation/1,status/0,resync/1]).
 -export([init/1,handle_call/3,handle_cast/2,handle_info/2,terminate/2]).
@@ -23,7 +23,7 @@ id() -> ?TIMELINE.
 %% Session time (UTC nanoseconds) at an Erlang monotonic time.
 session_time(Monotonic) ->
     case snapshot() of
-        #{mapping := M} -> {ok,ba_session_clock_mapping:from_monotonic(M,Monotonic)};
+        #{mapping := M} -> {ok,ba_clock_mapping:from_monotonic(M,Monotonic)};
         _ -> {error,clock_unavailable}
     end.
 
@@ -31,7 +31,7 @@ session_time(Monotonic) ->
 presentation(Times) ->
     case {snapshot(),ba_response_time:current()} of
         {#{mapping := M},{ok,Ms}} ->
-            {ok,#{clock => ?TIMELINE,offset_ms => Ms,times => [ba_session_clock_mapping:from_monotonic(M,T) || T <- Times]}};
+            {ok,#{clock => ?TIMELINE,offset_ms => Ms,times => [ba_clock_mapping:from_monotonic(M,T) || T <- Times]}};
         _ -> {error,clock_or_offset_unavailable}
     end.
 
@@ -41,8 +41,8 @@ status() ->
             Now=mono(),
             (maps:with([source,reference,round_trip_ns,uncertainty_ns,last_error,corrections,steps],D))#{
                 state => synchronized,timeline => ?TIMELINE,last_sync => At,age_ns => Now-At,
-                utc_time_ns => ba_session_clock_mapping:from_monotonic(M,Now),
-                remaining_correction_ns => ba_session_clock_mapping:remaining(M,Now),
+                utc_time_ns => ba_clock_mapping:from_monotonic(M,Now),
+                remaining_correction_ns => ba_clock_mapping:remaining(M,Now),
                 offset_policy => ba_response_time:view()};
         _ -> #{state => acquiring,offset_policy => ba_response_time:view()}
     end.
@@ -109,11 +109,11 @@ cancel_timer(#{timer := Ref}=S) ->
 
 apply_reading(Source,{ok,#{offset_ns := Offset,sampled_at := At}=R},#{clock := D,ppm := PPM}=S) ->
     {Mapping,Kind}=case maps:get(mapping,D,undefined) of
-        undefined -> {ba_session_clock_mapping:new(At,Offset),step};
+        undefined -> {ba_clock_mapping:new(At,Offset),step};
         M ->
-            case abs(Offset-ba_session_clock_mapping:offset(M,At)) of
-                E when E>?STEP_NS -> {ba_session_clock_mapping:new(At,Offset),step};
-                _ -> {ba_session_clock_mapping:correct(M,At,Offset,PPM),slew}
+            case abs(Offset-ba_clock_mapping:offset(M,At)) of
+                E when E>?STEP_NS -> {ba_clock_mapping:new(At,Offset),step};
+                _ -> {ba_clock_mapping:correct(M,At,Offset,PPM),slew}
             end
     end,
     Count=case Kind of step -> steps;slew -> corrections end,

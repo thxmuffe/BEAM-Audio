@@ -1,5 +1,11 @@
 # Current implementation and validation
 
+## Code layout step 3: clock — 2026-11-29
+
+- `ba_session_clock` → `ba_clock`, `ba_session_clock_mapping` →
+  `ba_clock_mapping`, `ba_session_clock_sup` → `ba_clock_sup`, with their
+  tests: each Device reads UTC itself, so the clock is not a Session's.
+
 ## Code layout: communication, requests, authentication — 2026-11-29
 
 - Owner's split (2026-11-29): `gossip/` holds how messages behave (records,

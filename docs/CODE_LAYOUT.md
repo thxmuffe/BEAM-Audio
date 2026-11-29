@@ -107,8 +107,8 @@ Reception is its own part below. Audio's ICE runs in the native engine
 ### `clock/`: synchronisation between Devices
 | Today | Becomes | Responsibility |
 |---|---|---|
-| ba_session_clock | ba_clock | UTC by SNTP; monotonic → UTC mapping |
-| ba_session_clock_mapping, ba_session_clock_sup | ba_clock_mapping, ba_clock_sup | |
+| ba_clock | done | UTC by SNTP; monotonic → UTC mapping |
+| ba_clock_mapping, ba_clock_sup | done | |
 | ba_sntp | ba_sntp | |
 | ba_response_time | ba_response_time | the Session's playback delay and its measurement |
 
@@ -194,7 +194,8 @@ session and the broadcast extension, WASAPI).
    `authentication/`; `ba_authentication` takes the keys, join certificates
    and signed documents from `ba_session_passport` and the identity from
    `ba_device_store`.
-3. Clock renames.
+3. **Done 2026-11-29.** Clock: `ba_session_clock*` → `ba_clock`,
+   `ba_clock_mapping`, `ba_clock_sup` (and their tests).
 4. Invitation: ba_invitation, removal of v5 and pre-4d leftovers and of the
    default scope.
 5. Gossip, communication and requests: ba_gossip, ba_join, ba_chat,

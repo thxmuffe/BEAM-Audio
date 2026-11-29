@@ -263,16 +263,10 @@ history and the 2026-11-21 on-device checklists, is in git history.
    Reception mailbox), which is what `ba_session_scope`/`ba_session_*`
    means. The code is small (about 6 700 lines of control Erlang, 1 900 of
    Erlang audio control) but some names and one duplicated path predate the
-   model. Each step is its own small change; wire constants, identity
-   storage and protocol names stay:
-   - *Names.* `ba_reception` → `ba_reception`, `ba_reception_connection` →
-     `ba_reception_connection` (with `ba_reception_sup`),
-     `ba_session_clock` → `ba_clock` (each Device reads UTC itself),
-     `ba_session_passport` → `ba_invitation`, `ba_session_membership` →
-     a name for one link's context (join, Session name, Response time,
-     privilege requests); no membership list exists.
-   - *Leftovers.* v5 invitation parsing, `ba_session_passport:permission/1`
-     and other pre-4d mappings, once saved state no longer needs them.
+   model. The refactor (owner 2026-11-29: one folder per part, only the
+   newest format of everything, identity storage stays) follows
+   [CODE_LAYOUT.md](CODE_LAYOUT.md) step by step; done so far: folders,
+   Reception, communication/requests/authentication, clock.
    - *One messaging path.* Addressed requests already travel as gossip
      (PLAN 4c), beside the separate signed link protocol
      (`ba_session_control`, `ba_session_control_protocol`, about 740 lines)

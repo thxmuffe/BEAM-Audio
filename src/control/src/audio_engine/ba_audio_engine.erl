@@ -194,7 +194,7 @@ probe(S) ->
         unavailable -> unavailable
     end.
 session_time(Monotonic) ->
-    case ba_session_clock:session_time(Monotonic) of
+    case ba_clock:session_time(Monotonic) of
         {ok,Global} -> Global;
         _ -> unavailable
     end.

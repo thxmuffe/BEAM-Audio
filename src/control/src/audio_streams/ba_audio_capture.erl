@@ -82,7 +82,7 @@ handle_info(Message,#{request := Request,kind := Kind}=S) ->
     case gen_server:check_response(Message,Request) of
         no_reply -> info(Message,S);
         {reply,{ok,#{input_rate := Rate}}} ->
-            D=#{sample_rate => Rate,channel_count => 2,clock => ba_session_clock:id()},
+            D=#{sample_rate => Rate,channel_count => 2,clock => ba_clock:id()},
             {_,Key,Name}=source(Kind),
             {ok,Source}=ba_audio:publish(#{source_key => Key,name => Name,profiles => #{channel => D}},self()),
             monitor(process,Source),
@@ -100,7 +100,7 @@ info(heartbeat,#{kind := Kind,state := State,token := Token}=S) when State=:=run
         false -> {stop,consent_revoked,stop_capture(S)};
         true ->
             erlang:send_after(250,self(),heartbeat),
-            Clock=ba_session_clock:id(),
+            Clock=ba_clock:id(),
             case Clock=:=maps:get(source_clock,S,Clock) of
                 true -> {noreply,S};
                 false -> ok=ba_audio:rebind(maps:get(source,S),Clock),{noreply,S#{source_clock := Clock}}

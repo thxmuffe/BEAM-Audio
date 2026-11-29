@@ -200,7 +200,7 @@ count(K,S) -> S#{K => maps:get(K,S,0)+1}.
 
 %% ---- Receiver ---------------------------------------------------------------------
 start_speaker(#{engine := Engine}=S) ->
-    case ba_session_clock:presentation([]) of
+    case ba_clock:presentation([]) of
         {ok,#{offset_ms := Delay}} ->
             C=#{op => start_speaker,ssrc => maps:get(ssrc,S),rate => maps:get(rate,S),position => maps:get(position,S),
                 delay_ms => Delay,key => maps:get(key,S),gain => maps:get(gain,S),packet_index => maps:get(packet_index,S)},
@@ -225,7 +225,7 @@ start_speaker(#{engine := Engine}=S) ->
 %% The Response time can change while playing: the speaker moves in place, so
 %% the output device and the OS audio session stay open.
 follow_delay(#{role := receiver,open := true,delay := Old,engine := Engine,ssrc := Ssrc}=S) ->
-    case ba_session_clock:presentation([]) of
+    case ba_clock:presentation([]) of
         {ok,#{offset_ms := New}} when New=/=Old ->
             {ok,_}=ba_audio_engine:command(Engine,#{op => delay,ssrc => Ssrc,delay_ms => New}),
             S#{delay := New};

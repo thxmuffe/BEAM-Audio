@@ -395,7 +395,7 @@ hold_output(#{suspended := Suspended,offers := Offers,subscriptions := Subs}=S) 
             end
     end.
 clock_ready(S) ->
-    Module = ba_settings:app(audio_clock_adapter,ba_session_clock),
+    Module = ba_settings:app(audio_clock_adapter,ba_clock),
     try ba_subscription:clock_ready(Module:status(),maps:get(resume_after,S)) catch _:_ -> false end.
 start_playback(Id,#{intent := #{playing := true},source_paused := false} = R) ->
     case enable_output(Id,R) of {ok,Next} -> Next;{error,E} -> R#{error => E,mix_ready => false} end;
@@ -609,7 +609,7 @@ terminate(_,S) ->
 format_status(Status) -> maps:map(fun(state,S) -> maps:with([suspended,rejected],S);(log,_) -> [];(_,_) -> redacted end,Status).
 
 resync_clock(Reason) ->
-    Module = ba_settings:app(audio_clock_adapter,ba_session_clock),
+    Module = ba_settings:app(audio_clock_adapter,ba_clock),
     try case erlang:function_exported(Module,resync,1) of
         true -> Module:resync(Reason);false -> Module:resync()
     end catch _:_ -> unavailable end.

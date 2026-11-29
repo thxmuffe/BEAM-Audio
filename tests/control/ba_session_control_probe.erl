@@ -87,7 +87,7 @@ command(#{<<"op">> := <<"lifecycle">>},_,_) ->
       mailboxes => lists:sum([try map_size(maps:get(boxes,sys:get_state(P,1000),#{})) catch exit:_ -> 0 end
           || P <- maps:values(ba_reception_sup:connections())]),
       live => [atom_to_binary(N) || N <- [ba_session_runtime_sup,ba_session_membership,
-        ba_device_sup,ba_session_control,ba_session_clock_sup,ba_session_clock,
+        ba_device_sup,ba_session_control,ba_clock_sup,ba_clock,
         ba_audio_sup,ba_audio_receiver],is_pid(whereis(N))]};
 %% Scheduler evidence (OTP system_monitor): which processes/ports held a
 %% scheduler or garbage-collected for longer than 40 ms. Test diagnostics only.
@@ -156,13 +156,13 @@ command(#{<<"op">> := <<"attack">>,<<"peer">> := Peer},Id,_) ->
     %% Reception frames are text: binary packets travel base64, like real ones.
     [ok = ba_reception:send(Peer,<<"session_control">>,base64:encode(Wire)) || Wire <- [Forbidden,Forged,Replay]],
     #{ok => true};
-command(#{<<"op">> := <<"clock_snapshot">>},_,_) -> ba_session_clock:status();
+command(#{<<"op">> := <<"clock_snapshot">>},_,_) -> ba_clock:status();
 command(#{<<"op">> := <<"clock_audio_ready">>},_,_) ->
-    #{subscription => ba_subscription:clock_ready(ba_session_clock:status(),undefined),
-      presentation => case ba_session_clock:presentation([]) of {ok,_} -> true;_ -> false end};
+    #{subscription => ba_subscription:clock_ready(ba_clock:status(),undefined),
+      presentation => case ba_clock:presentation([]) of {ok,_} -> true;_ -> false end};
 command(#{<<"op">> := <<"offset_set">>,<<"offset_ms">> := Value},_,_) -> result(ba_response_time:set(Value));
 command(#{<<"op">> := <<"clock_restart">>},_,_) ->
-    restart(ba_session_clock),#{ok => true,initial => ba_session_clock:status()};
+    restart(ba_clock),#{ok => true,initial => ba_clock:status()};
 command(#{<<"op">> := <<"control_reset">>},_,_) -> restart(ba_session_control),#{ok => true};
 command(#{<<"op">> := <<"backend_ids">>},_,_) ->
     %% Supervisor reports include child start arguments. Identity must be loaded
@@ -172,7 +172,7 @@ command(#{<<"op">> := <<"backend_ids">>},_,_) ->
         nomatch = binary:match(term_to_binary(Spec),Private)
      end || URL <- maps:keys(ba_reception_sup:connections())],
     #{processes => maps:from_list([{atom_to_binary(N),list_to_binary(pid_to_list(whereis(N)))} || N <-
-        [ba_reception,ba_session_membership,ba_device_sup,ba_session_control,ba_session_clock]]),
+        [ba_reception,ba_session_membership,ba_device_sup,ba_session_control,ba_clock]]),
       links => maps:map(fun(_,V) -> maps:get(id,V) end,maps:get(links,maps:get(protocol,sys:get_state(ba_session_control))))};
 command(#{<<"op">> := <<"reception_crash">>,<<"reception">> := URL},_,_) ->
     P = maps:get(URL,ba_reception_sup:connections()),exit(P,kill),#{ok => true};

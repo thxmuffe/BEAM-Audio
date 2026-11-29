@@ -6,7 +6,7 @@ Every Device reads UTC for itself. Nobody follows anybody: there is no clock
 master, handover, sample protocol or time permission. Millisecond accuracy is
 enough for now (owner decision 2026-11-20).
 
-`ba_session_clock` (one gen_server per Session scope):
+`ba_clock` (one gen_server per Session scope):
 
 - starts usable at once from the Device's system clock;
 - asks a time server (`clock_reference`, default `{ntp,"ntp.metas.ch"}`) at
