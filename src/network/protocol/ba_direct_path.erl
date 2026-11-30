@@ -31,7 +31,7 @@
 %% list names that Device again or the neighbour offers a new path.
 -module(ba_direct_path).
 -behaviour(gen_server).
--export([start_link/0,neighbours/1,send/2,setup/2,reception_used/1,status/0]).
+-export([start_link/0,neighbours/1,send/2,connected/1,setting_up/1,setup/2,reception_used/1,status/0]).
 -export([init/1,handle_call/3,handle_cast/2,handle_info/2,terminate/2]).
 -ifdef(TEST).
 -export([answer/3]).
@@ -61,6 +61,11 @@ send(Peer,Sealed) ->
     catch error:badarg -> {error,no_path}  % no direct paths in this Session scope
     end.
 status() -> gen_server:call(ba_session_scope:ref(?MODULE),status).
+%% Whether this side's path to Peer is connected now (a local read, no call).
+connected(Peer) -> try ets:member(table(),Peer) catch error:badarg -> false end.
+%% Whether this side's first path to Peer is still being set up (never yet
+%% connected): the first connection, which Reception carries meanwhile.
+setting_up(Peer) -> try ets:member(table(),{setup,Peer}) catch error:badarg -> false end.
 cast(Message) -> gen_server:cast(ba_session_scope:ref(?MODULE),Message).
 
 %% What a setup from a neighbour means for this side's path to it:
@@ -124,6 +129,7 @@ open(Peer,#{paths := Paths,agents := Agents}=S) ->
         false ->
             {ok,Agent}='Elixir.ExICE.ICEAgent':start_link([{role,role(Peer,S)},{ice_servers,ice_servers()}]),
             'Elixir.ExICE.ICEAgent':gather_candidates(Agent),
+            ets:insert(table(),{{setup,Peer},true}),
             S#{paths := Paths#{Peer => #{agent => Agent,state => gathering,candidates => [],received => 0}},
                agents := Agents#{Agent => Peer}}
     end.
@@ -132,13 +138,13 @@ close(Peer,#{paths := Paths,agents := Agents}=S) ->
     case maps:take(Peer,Paths) of
         {#{agent := Agent},Rest} ->
             unlink(Agent),stop(Agent),
-            ets:delete(table(),Peer),
+            ets:delete(table(),Peer),ets:delete(table(),{setup,Peer}),
             S#{paths := Rest,agents := maps:remove(Agent,Agents)};
         error -> S
     end.
 
 failed(Peer,#{failed := Failed}=S) ->
-    logger:notice("Direct path to ~ts failed; gossip goes through Reception",[binary:part(Peer,0,12)]),
+    logger:notice("Direct path to ~ts failed; gossip goes through a neighbour or Reception",[binary:part(Peer,0,12)]),
     (close(Peer,S))#{failed := lists:usort([Peer|Failed])}.
 
 %% The neighbour's credentials and candidates. An agent that already had remote
@@ -187,7 +193,7 @@ event(Peer,{gathering_state_change,complete},#{agent := Agent,state := State}=Pa
     promise(Peer,Next),
     put_path(Peer,Next,S);
 event(Peer,{connection_state_change,State},#{agent := Agent}=Path,S) when State=:=connected;State=:=completed ->
-    ets:insert(table(),{Peer,Agent}),
+    ets:insert(table(),{Peer,Agent}),ets:delete(table(),{setup,Peer}),
     put_path(Peer,Path#{state := connected},S);
 event(Peer,{connection_state_change,State},_,S) when State=:=failed;State=:=closed ->
     failed(Peer,S);

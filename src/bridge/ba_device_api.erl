@@ -112,7 +112,10 @@ command(#{<<"method">> := <<"policy">>,<<"key">> := K,<<"value">> := V}=R) ->
         _ -> capability_key(K)
     end,
     Value=case V of <<"always">> -> always;<<"ask">> -> ask;<<"no">> -> no end,
-    ba_device_config:policy(Key,Value,config_options(R));
+    Result=ba_device_config:policy(Key,Value,config_options(R)),
+    %% Always hands the speaker back to the Session: it plays when someone is on air.
+    case {Result,Key,Value} of {ok,speaker,always} -> ok=ba_settings:put(muted,false);_ -> ok end,
+    Result;
 command(#{<<"method">> := <<"exclude">>,<<"device">> := Id,<<"excluded">> := B}) -> ba_device_state:exclude(Id,B);
 command(#{<<"method">> := <<"rename_session">>,<<"name">> := Name}) -> ba_session_records:rename(Name);
 command(#{<<"method">> := <<"request_privilege">>,<<"privilege">> := Name}) ->
@@ -136,8 +139,11 @@ command(#{<<"method">> := <<"create_session">>, <<"name">> := Name, <<"reception
 command(#{<<"method">> := <<"join_session">>, <<"invitation">> := Link}) ->
     case ba_join:join(Link) of ok -> ba_saved_sessions:link(Link),ok;Other -> Other end;
 %% Live audio actions next to ON AIR; saved like every Device setting.
-command(#{<<"method">> := <<"microphone_live">>,<<"enabled">> := B}) when is_boolean(B) -> ba_settings:put(mic_live,B);
+%% Pressing either button takes it over: its choice becomes Ask (owner 2026-11-30).
+command(#{<<"method">> := <<"microphone_live">>,<<"enabled">> := B}) when is_boolean(B) ->
+    ok=ba_device_config:take_control(microphone,B),ba_settings:put(mic_live,B);
 command(#{<<"method">> := <<"speaker_mute">>,<<"muted">> := B}) when is_boolean(B) ->
+    ok=ba_device_config:take_control(speaker,not B),
     Old=ba_settings:get(muted,false),
     ok=ba_settings:put(muted,B),
     case B=/=Old of true -> ba_audio_observer:request_levels();false -> ok end,

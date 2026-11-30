@@ -1,5 +1,81 @@
 # Current implementation and validation
 
+## Relays through a neighbour instead of Reception — 2026-11-30
+
+- Owner: Reception is only for the first connection to one Device. Records
+  for a Device without a direct path (path and stream setup, requests,
+  answers, gossip records) now go to the connected neighbours as `relay`
+  messages. A neighbour passes them on over its own path, one hop only,
+  with no Reception and no further relay; the records prove themselves. A
+  digest or summary to a pathless Device waits while other neighbours are
+  connected.
+- Reception still carries the first connection to a Device: while this
+  side's first path to it is set up (`ba_direct_path:setting_up/1`), to a
+  Device whose gossip came through Reception in the last 30 s (answered the
+  way it came), when no neighbour is connected, or when a wrapped message
+  would exceed one datagram. The first version relayed during path setup
+  too, and four Session smokes failed: a newcomer was not reached.
+- Verified: EUnit 182/182 (new: records relayed, digest waits, Reception
+  unused while a neighbour is connected, the neighbour passes records on);
+  all 14 Session and CLI smokes pass.
+
+## Speaker follows the Session; a press takes it over — 2026-11-30
+
+- Owner: when a Device goes off air, the others' speakers turn off unless
+  someone else is still on air, and turn on again by themselves when someone
+  goes on air, as long as the person has not touched them. A press on the
+  speaker or mic button sets that use to Ask: the person is in control.
+- Subscriptions already closed with the publisher's offer. On Always with no
+  offer, the page now shows the speaker off ("plays by itself when a Device
+  goes on air"); a press then turns it on and takes it over.
+- `ba_device_config:take_control/2`, from `speaker_mute` and
+  `microphone_live`, stores Ask for that use (kept even while consented;
+  other choices unchanged). Turning it on also gives the consent, so the
+  person is not asked to approve their own press. `policy speaker always`
+  unmutes the speaker.
+- Verified: EUnit 181/181 (new take-control test); web tests 40/40 (idle
+  speaker); smokes cli-api (updated: unmuting now consents and sets Ask),
+  cli-config, cli-session, desktop-web, DeviceWeb EUnit. Not checked in the
+  apps.
+
+## Nothing waits on the engine — 2026-11-30
+
+- Owner: with Wi-Fi off, typing in chat froze for 20–30 s. The iPhone log
+  showed three snapshots of about 5 s each (`ba_device_state` waiting on
+  `ba_audio_receiver`). The receiver started a media worker synchronously,
+  and the worker's init waited on an engine `connect` that took 5 s with
+  the network gone (and then crashed on the timeout). Every window waited
+  in turn.
+- `ba_media_session` connects in `handle_continue`, after init. An engine
+  that does not answer is asked again a second later, with no crash; the
+  setup timeout still ends an attempt. The provider applies the listener's
+  description once it has a connection. Play/pause reach the worker as a
+  cast, so the receiver never waits on the engine.
+- Verified: EUnit 180/180. Not yet checked on the iPhone. Whether this also
+  explains the frozen text field is to be seen. The engine's own 5 s is open
+  (PLAN Known issues).
+
+## Chat: history handed over once, additions to the page — 2026-11-30
+
+- Owner: no chat history should circulate; chat is ephemeral (never saved,
+  ends with the Session) and kept minimal.
+- A chat line takes part in the gossip digest exchange only for its first
+  60 s (`ba_gossip:synced/2`), enough to repair a lost datagram. After that it
+  stays in this Device's memory (an hour at most) without crossing the
+  network again.
+- A Device that joins asks the first Devices it meets, one at a time and at
+  most three, for their history (`ba_reads` read `chat`). It gets the newest
+  signed lines that fit one read (about 20 kB), checked as records.
+- The page gets chat as `chat` events with `add` and `remove`, not inside each
+  view (`ba_view_stream`). The Apple bridge passes each one through without
+  coalescing, and the page keeps its lines across views (`applyChat`).
+- Verified: EUnit 180/180 (new: chat leaves the digest after a minute;
+  history handed over and checked; additions computed). Web tests 40/40 (new
+  `applyChat`; a stale `revoked` assertion removed). Swift builds. Session and
+  CLI smokes pass (session-gossip on a rerun: Render's Reception was asleep).
+  Two CLI Devices: a line written, then a Device joined 70 s later and had the
+  line 2 s after joining. Not checked in the apps.
+
 ## Neighbours introduce neighbours; Reception on demand (PLAN 4c steps 4–5) — 2026-11-30
 
 - Active view (`ba_session:select/5`): at most 8 neighbours get gossip and

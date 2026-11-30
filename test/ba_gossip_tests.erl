@@ -89,6 +89,38 @@ a_promise_is_signed_once_per_change_and_pushed_once_to_each_neighbour_test() ->
         ?assertNotEqual(ba_gossip:digest(maps:get(records,S1)),ba_gossip:digest(maps:get(records,S2)))
     end).
 
+%% With a neighbour connected, Reception is not used (owner 2026-11-30):
+%% records for a Device without a path go to the connected neighbour to pass
+%% on; a digest to it waits. That neighbour passes records on over its own
+%% path only.
+records_go_through_a_connected_neighbour_not_reception_test() ->
+    with_state(fun(S0,_) ->
+        Test=self(),
+        Agent=spawn_link(fun Loop() -> receive {'$gen_cast',{send_data,D}} -> Test ! {path,D},Loop() end end),
+        Paths=ets:new(ba_direct_path,[named_table,public,set]),
+        try
+            true=ets:insert(Paths,{<<"B">>,Agent}),
+            Far=binary:copy(<<"D">>,64),
+            S=S0#{peers := [<<"B">>,Far]},
+            _=cast({make,Far,<<"request:",(binary:copy(<<"1">>,32))/binary>>,#{<<"kind">> => <<"ended">>}},S),
+            Opened=fun() -> receive {path,D} -> open(D) after 1000 -> none end end,
+            %% To B over its path; to Far relayed through B; nothing through Reception.
+            Sent=[Opened(),Opened()],
+            ?assert(lists:any(fun(#{<<"kind">> := K}) -> K=:= <<"records">> end,Sent)),
+            ?assertEqual(1,length([M || #{<<"kind">> := <<"relay">>,<<"to">> := To}=M <- Sent,To=:=binary:decode_hex(Far)])),
+            ?assertEqual(none,sent()),
+            %% A digest to Far (no path) waits while B is connected.
+            {noreply,_}=ba_gossip:handle_info({trickle,make_ref()},S#{peers := [Far]}),
+            ?assertEqual(none,sent()),
+            %% B's side: a relay for Far goes on over B's own path to Far.
+            true=ets:insert(Paths,{Far,Agent}),
+            Relay=#{<<"kind">> => <<"relay">>,<<"to">> => {bytes,binary:decode_hex(Far)},<<"message">> =>
+                #{<<"kind">> => <<"records">>,<<"records">> => #{}}},
+            _=cast({exchange,<<"A">>,Relay},S),
+            ?assertMatch(#{<<"kind">> := <<"records">>},Opened())
+        after unlink(Agent),exit(Agent,kill),ets:delete(Paths) end
+    end).
+
 %% A record addressed to a Device that is not a neighbour goes straight to it
 %% too (ONE_MESSAGING_PATH 1); one to a neighbour goes once, as any record.
 an_addressed_record_goes_straight_to_its_subject_test() ->
@@ -121,6 +153,35 @@ a_direct_record_goes_only_to_its_subject_and_is_not_kept_test() ->
             after 1000 -> error(not_delivered) end,
             ?assertEqual(1,map_size(Out))
         after unregister(ba_audio_receiver) end
+    end).
+
+%% A chat line takes part in the digest exchange for a minute; after that it is
+%% history, kept but not exchanged again (handed to newcomers instead).
+old_chat_leaves_the_digest_exchange_test() ->
+    Now=now_ms(),
+    R=#{{a,a,<<"chat:1">>} => #{topic => <<"chat:1">>,revision => Now-120000},
+        {a,a,<<"chat:2">>} => #{topic => <<"chat:2">>,revision => Now-1000},
+        {a,a,<<"device">>} => #{topic => <<"device">>,revision => Now-120000}},
+    ?assertEqual(lists:sort([{a,a,<<"chat:2">>},{a,a,<<"device">>}]),lists:sort(maps:keys(ba_gossip:synced(R,Now)))).
+
+%% The history handed over is the newest lines that fit one read; lines
+%% handed in are checked as records and kept as history.
+history_is_handed_over_as_signed_lines_test() ->
+    with_state(fun(S,{Session,InvKey,Ctx}) ->
+        {A,AKey,C}=signer(Session,InvKey,Ctx),
+        Line=fun(N,At) -> ba_gossip:sign(C,A,AKey,{Session,<<"chat:",(binary:copy(integer_to_binary(N),32))/binary>>,
+            #{<<"text">> => <<"hello">>}},At) end,
+        Now=now_ms(),
+        Chat=self(),true=register(ba_chat,Chat),
+        try
+            {noreply,S1}=ba_gossip:handle_cast({history,[Line(1,Now-120000),Line(2,Now-90000),<<"junk">>]},S),
+            ?assertEqual(2,map_size(maps:get(records,S1))),
+            [receive {chat_line,A,_,<<"hello">>,_} -> ok after 1000 -> error(not_shown) end || _ <- [1,2]],
+            %% Old lines are history: the digest is the empty one.
+            ?assertEqual(ba_gossip:digest(#{}),ba_gossip:digest(ba_gossip:synced(maps:get(records,S1),Now))),
+            {reply,{ok,Handed},_}=ba_gossip:handle_call(history,self(),S1),
+            ?assertEqual([Line(2,Now-90000),Line(1,Now-120000)],Handed)
+        after unregister(ba_chat) end
     end).
 
 %% ---- Kept promises -------------------------------------------------------------------

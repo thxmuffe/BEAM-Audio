@@ -25,6 +25,27 @@ ask_requests_wait_for_this_devices_answer_test() -> fixture(fun(_) ->
     ?assertEqual({error,waiting_for_approval},ba_device_config:request(Key,<<"PEER">>))
 end).
 
+%% Pressing the speaker or mic button takes it over (owner 2026-11-30): its
+%% choice becomes Ask and stays Ask while it plays; turning it on is consent.
+%% Always from Settings hands it back.
+a_button_press_takes_the_resource_over_test() -> fixture(fun(_) ->
+    Policy=fun(K) -> maps:get(K,maps:get(policies,ba_device_config:snapshot())) end,
+    ok=ba_device_config:policy(speaker,always,#{}),
+    ?assertEqual(always,Policy(speaker)),
+    ok=ba_device_config:take_control(speaker,true),
+    ?assertEqual(ask,Policy(speaker)),
+    ?assert(maps:get(speaker,ba_device_state:consent())),
+    ok=ba_device_config:take_control(speaker,false),
+    ?assertEqual(ask,Policy(speaker)),
+    ok=ba_device_config:policy(speaker,always,#{}),
+    ?assertEqual(always,Policy(speaker)),
+    %% The mic: off and no consent; turning it on consents, and it is Ask.
+    ok=ba_device_config:policy(microphone,no,#{}),
+    ok=ba_device_config:take_control(microphone,true),
+    ?assertEqual(ask,Policy(microphone)),
+    ?assert(maps:get(microphone,ba_device_state:consent()))
+end).
+
 playback_approval_asks_once_per_device_test() -> fixture(fun(_) ->
     Key=playback_control,Peer= <<"PEER">>,Other= <<"OTHER">>,Id= <<"ACTION">>,
     Pending=#{id => Id,direction => <<"next">>,deadline => erlang:monotonic_time(millisecond)+30000},

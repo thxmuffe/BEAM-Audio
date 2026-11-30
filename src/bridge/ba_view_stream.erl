@@ -4,11 +4,17 @@
 %% own process every ?INTERVAL_MS and hands over only what changed, so a window
 %% never polls and never waits. Events:
 %%   #{type => sessions, sessions => Tabs}
-%%   #{type => session, session_id => Id, snapshot => View}
+%%   #{type => session, session_id => Id, snapshot => View}  (without chat)
+%%   #{type => chat, session_id => Id, add => Messages, remove => Ids}
+%% Chat goes as additions: a new line is one small event, not the whole history
+%% again (2026-11-30: during a network loss the page slowed under full views).
 %% The bridges' stream pauses while the app is in the background
 %% ({active,false}) and resumes, sending everything once, on {active,true}.
 -module(ba_view_stream).
 -export([start/1, run/1, active/1]).
+-ifdef(TEST).
+-export([chat/4]).
+-endif.
 -define(INTERVAL_MS, 500).
 -define(HEARTBEAT_MS, 15000).
 
@@ -43,7 +49,9 @@ look(Send, Sent) ->
         S1 = changed(Send, sessions, #{<<"type">> => <<"sessions">>, <<"sessions">> => Tabs}, Sent),
         lists:foldl(fun(#{<<"id">> := Id}, Acc) ->
             Snap = public(ba_sessions:request(#{<<"method">> => <<"snapshot">>, <<"session">> => Id})),
-            changed(Send, {session, Id}, #{<<"type">> => <<"session">>, <<"session_id">> => Id, <<"snapshot">> => view(Snap)}, Acc)
+            Viewed = changed(Send, {session, Id}, #{<<"type">> => <<"session">>, <<"session_id">> => Id,
+                <<"snapshot">> => view(maps:remove(<<"messages">>, Snap))}, Acc),
+            chat(Send, Id, maps:get(<<"messages">>, Snap, []), Viewed)
         end, S1, Tabs)
     catch Class:Why -> logger:warning("View not built: ~p:~p", [Class, Why]), Sent end,
     %% Every window waits for this look: a slow one is a frozen UI.
@@ -52,6 +60,24 @@ look(Send, Sent) ->
         _ -> ok
     end,
     Next.
+
+%% The lines added since the last look, and the ids of those that left the
+%% bounded history.
+chat(Send, Id, Messages, Sent) ->
+    Ids = [message_id(M) || M <- Messages],
+    Prev = maps:get({chat, Id}, Sent, []),
+    case Ids =:= Prev of
+        true -> Sent;
+        false ->
+            Old = sets:from_list(Prev, [{version, 2}]),
+            Add = [M || M <- Messages, not sets:is_element(message_id(M), Old)],
+            Remove = Prev -- Ids,
+            Send({event, iolist_to_binary(json:encode(#{<<"type">> => <<"chat">>, <<"session_id">> => Id,
+                <<"add">> => Add, <<"remove">> => Remove}))}),
+            Sent#{{chat, Id} => Ids}
+    end.
+message_id(#{<<"id">> := Id}) -> Id;
+message_id(M) -> iolist_to_binary(json:encode(maps:with([<<"sender">>, <<"time">>, <<"text">>], M))).
 
 changed(Send, Key, Event, Sent) ->
     Body = iolist_to_binary(json:encode(Event)),

@@ -572,7 +572,7 @@ backend_missing(_) -> not ba_audio_engine:available().
 disable_output(_,#{media := P}) when is_pid(P) -> native_output(P,{output,pause});
 disable_output(_,_) -> ok.
 
-native_output(P,Command) ->
-    try gen_server:call(P,Command,1500) catch exit:_ -> {error,native_endpoint_unavailable} end.
+%% Sent, not awaited: the worker passes it to the engine in its own time.
+native_output(P,Command) -> gen_server:cast(P,Command),ok.
 
 missing_backend_reason(_) -> native_backend_unavailable.

@@ -38,10 +38,19 @@ history and the 2026-11-21 on-device checklists, is in git history.
    their own state, so none waits on the network. What a page shows is
    pushed when it changes (`ba_view_stream`, one loop for DeviceWeb and both
    bridges); the page no longer polls, and the iPhone pauses it in the
-   background. Left: chat history is still part of each changed view (sent
-   only when something changed); send it as additions if that shows up in
-   measurements. Check by hand: Wi-Fi off during audio and chat on the
+   background. Chat goes to the page as additions (2026-11-30), not as the
+   whole history in each changed view. Check by hand: Wi-Fi off during audio and chat on the
    iPhone; the UI answers throughout, commands show pending state.
+
+4. **Waiting for one manual pass (owner checks in the apps when convenient;
+   automated tests pass for all of these).** Rebuild the Mac and iPhone apps,
+   then: audio both ways with stream setup sent directly between the two
+   Devices; chat history on a late joiner and a quick chat page during a
+   network loss; typing in chat with Wi-Fi off (the engine no longer holds
+   up the windows); the speaker off by itself when nobody is on air, on when
+   someone is, and Ask after a button press; Wi-Fi off and back with relays
+   through a neighbour; page zoom on iPhone and Mac; ON AIR pressed many
+   times. Windows when its build is settled.
 
 ## Next
 
@@ -404,6 +413,12 @@ history and the 2026-11-21 on-device checklists, is in git history.
 - **Session, Device, privileges** (`grant`, `on_air`, `kick_everyone`); no roles.
   Holding the invitation link is enough to participate; links last forever.
   Leave keeps privileges; Kick everyone is separate (anyone may rejoin).
+- **The speaker follows the Session until the person takes it over (owner,
+  2026-11-30).** On Always, the speaker plays by itself when another Device
+  goes on air and is off when nobody is: subscriptions close with the last
+  offer. Pressing the speaker or mic button means the person controls it:
+  its choice becomes Ask and stays Ask while it plays, and turning it on is
+  their consent. Always in Settings hands it back (and unmutes the speaker).
 - **Device consent is the user's own:** Always / Ask / No per use. Calibration,
   Processing and Inspect are separate consents; Inspect gates private
   diagnostics and log reads.
@@ -431,6 +446,24 @@ history and the 2026-11-21 on-device checklists, is in git history.
   chat and requests, travels on direct connections between Devices, and a
   running Session goes on without Reception while a Device has a neighbour.
   Reception stays a small opaque service.
+  *Owner, 2026-11-30:* Reception is only for the first connection to one
+  Device of the Session. Once a joining Device reaches one, everything else
+  goes through Devices: introductions, path and stream setup to others
+  (relayed by a neighbour), chat history and presence. Done 2026-11-30:
+  records for a Device without a direct path go through a connected
+  neighbour, and digests wait. Reception carries the first connection (a
+  path still being set up, a Device that reached this one through
+  Reception) and everything when no neighbour is connected. Still through
+  Reception: the mailbox look when a present Device goes silent, and the last
+  words of a stopping Device.
+- **Chat is ephemeral and minimal (owner, 2026-11-30).** It is not a chat
+  application: it helps testing and lets installers of a large system talk.
+  Lines live only in the running Devices' memory, at most an hour, and are
+  never saved, so the chat ends with its Session. A new line is gossiped once
+  and takes part in the digest exchange for a minute (loss repair). A Device
+  that joins gets the history once, as signed lines, from the first Device it
+  meets (`ba_reads` read `chat`). If saved or delivered chat is ever wanted,
+  embed an existing service (Signal or similar) rather than building one.
 - Crash notices stay visible in chat; engine crash reports are posted in full
   during development. Version on every home page: `0.<OpenSound commit count>`.
 
@@ -448,6 +481,11 @@ Track requests (Next/Previous) work only with Music on macOS.
 ## Known issues
 
 - Handover after a network change is slow (see Next 1).
+- The engine takes about 5 s to answer `connect` (and with it other commands)
+  while the network has just gone (iPhone, 2026-11-30). Erlang no longer
+  waits on it, but why the engine's command path blocks is not known: a
+  blocking DNS lookup for the STUN host, or a `disconnect` waiting for an
+  ICE thread, are the first suspects.
 - Opening Chat disturbed playback even on Wi-Fi, and the HTML UI froze for
   several seconds (2026-11-20). Cause unknown, not reproduced since; confirm
   whether it still happens before investigating.

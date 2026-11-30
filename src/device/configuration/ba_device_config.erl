@@ -2,7 +2,7 @@
 %% configuration. One serialized owner records changes from every supported client.
 -module(ba_device_config).
 -behaviour(gen_server).
--export([start_link/0,consent/0,snapshot/0,change/2,undo/1,redo/1,allowed/1,token/1,policy/1,policy/3,auto_accept/2,auto_grant/2,preset/2,request/2,answer/3,request_action/3,answer_action/3]).
+-export([start_link/0,consent/0,snapshot/0,change/2,undo/1,redo/1,allowed/1,token/1,policy/1,policy/3,take_control/2,auto_accept/2,auto_grant/2,preset/2,request/2,answer/3,request_action/3,answer_action/3]).
 %% Device resources the Session may ask to use, and requests from other Devices
 %% that this Device answers. Each has a policy: always, ask (default) or no.
 %% PROTECTED uses still carry a consent flag; the others are recorded choices only.
@@ -11,6 +11,10 @@
 %% Requests for rights: on_air, and the rights to give rights and kick (grant,
 %% kick_everyone): rights_requests.
 -define(GRANTS,[on_air_requests,rights_requests]).
+%% The live resources the speaker and mic buttons act on (owner 2026-11-30):
+%% Always follows the Session by itself; once the person presses the button,
+%% the choice is Ask and stays theirs, whatever the consent is now.
+-define(LIVE,[speaker,microphone]).
 -define(ANSWERS,?USES++?GRANTS).
 -export([init/1,handle_call/3,handle_cast/2,handle_info/2,format_status/1]).
 -define(LIMIT,100).
@@ -22,6 +26,10 @@ undo(Options) -> gen_server:call(ba_session_scope:ref(?MODULE),{undo,Options}).
 redo(Options) -> gen_server:call(ba_session_scope:ref(?MODULE),{redo,Options}).
 policy(Key) -> gen_server:call(ba_session_scope:ref(?MODULE),{policy,Key}).
 policy(Key,Value,Options) -> gen_server:call(ba_session_scope:ref(?MODULE),{policy,Key,Value,Options}).
+%% The person pressed the speaker or mic button: they control it now (Ask),
+%% and turning it on is their consent.
+take_control(Key,On) when (Key=:=speaker orelse Key=:=microphone),is_boolean(On) ->
+    gen_server:call(ba_session_scope:ref(?MODULE),{take_control,Key,On}).
 auto_accept(Enabled,Options) -> gen_server:call(ba_session_scope:ref(?MODULE),{auto_accept,Enabled,Options}).
 auto_grant(Enabled,Options) -> gen_server:call(ba_session_scope:ref(?MODULE),{auto_grant,Enabled,Options}).
 %% Something needs a protected use that is off. Always/allowed: ok. No: refused.
@@ -99,7 +107,8 @@ init([]) ->
     publish(Restored),changed(),{ok,Restored#{permission_registry => whereis(ba_permission_pg)}}.
 %% Only well-formed choices are read back; anything else is dropped.
 read_gates(Saved) when is_map(Saved) ->
-    Choices=maps:filter(fun(K,V) -> lists:member(K,?PROTECTED++?ANSWERS) andalso lists:member(V,[always,no]) end,
+    Choices=maps:filter(fun(K,V) -> lists:member(K,?PROTECTED++?ANSWERS) andalso
+        (lists:member(V,[always,no]) orelse (V=:=ask andalso lists:member(K,?LIVE))) end,
                         case maps:get(choices,Saved,#{}) of C when is_map(C) -> C;_ -> #{} end),
     Base=#{choices => Choices,auto_accept => maps:get(auto_accept,Saved,false)=:=true,auto_grant => maps:get(auto_grant,Saved,false)=:=true},
     case lists:member(maps:get(preset,Saved,undefined),?PRESETS) of true -> Base#{preset => maps:get(preset,Saved)};false -> Base end;
@@ -215,6 +224,12 @@ handle_call({preset,Name,Options},From,S) ->
     end;
 %% always is the standing grant; ask and no both keep the grant OFF. Nothing
 %% here approves a request: ask only records that the user wants to be asked.
+handle_call({take_control,Key,On},From,S) ->
+    Taken=save_gates(S#{choices => (maps:get(choices,S,#{}))#{Key => ask},preset => advanced}),
+    case On andalso not maps:get(Key,current(Taken),false) of
+        true -> handle_call({edit,#{Key => true},#{}},From,Taken);
+        false -> changed(),{reply,ok,Taken}
+    end;
 handle_call({policy,Key,Value,Options},From,S) ->
     Keys=case Key of calibration -> [calibrate_microphone,calibrate_speaker];_ -> [Key] end,
     case {lists:member(Value,[always,ask,no]),lists:all(fun(K) -> lists:member(K,?PROTECTED) end,Keys),lists:member(Key,?ANSWERS)} of
@@ -376,7 +391,11 @@ stored(Key,S) -> maps:get(Key,maps:get(choices,S,#{}),ask).
 %% The user's own choice for one item. A grant made or taken another way
 %% (the capability command, undo) is reported as what it now is.
 policy_of(Key,S) ->
-    Stored=stored(Key,S),
+    case lists:member(Key,?LIVE) andalso maps:get(Key,maps:get(choices,S,#{}),undefined)=:=ask of
+        true -> ask;
+        false -> policy_of(Key,stored(Key,S),S)
+    end.
+policy_of(Key,Stored,S) ->
     case {lists:member(Key,?ANSWERS),maps:get(Key,current(S),false),Stored,auto(S)} of
         {true,_,_,_} -> Stored;
         {_,true,always,_} -> always;

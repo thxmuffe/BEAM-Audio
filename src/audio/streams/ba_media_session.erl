@@ -18,7 +18,7 @@
 -module(ba_media_session).
 -behaviour(gen_server).
 -export([start_link/1]).
--export([init/1,handle_call/3,handle_cast/2,handle_info/2,terminate/2,format_status/1]).
+-export([init/1,handle_continue/2,handle_call/3,handle_cast/2,handle_info/2,terminate/2,format_status/1]).
 -export([wrap/3,unwrap/3]).
 
 -define(HEARTBEAT,250).
@@ -48,33 +48,37 @@ init(#{owner := Owner,role := Role,descriptor := D,attempt := Attempt}=Args) ->
             erlang:send_after(?HEARTBEAT,self(),heartbeat),
             erlang:send_after(?SETUP_TIMEOUT,self(),setup_timeout),
             case Role of
+                %% The engine connects after init: its owner never waits on the
+                %% engine (2026-11-30: with the network gone a connect took 5 s,
+                %% and the receiver and every window waited with it).
                 receiver ->
                     erlang:send_after(?NETWORK_CHECK,self(),network_check),
-                    {ok,connect(S#{interfaces => ba_audio_route:interfaces()})};
+                    {ok,S#{interfaces => ba_audio_route:interfaces()},{continue,connect}};
                 provider -> {ok,S}
             end;
         {error,R} -> {stop,R}
     end.
 
+handle_continue(connect,S) -> {noreply,connect(S)}.
+
 handle_call(status,_,S) ->
     {reply,#{open => maps:get(open,S),role => maps:get(role,S),setup => #{stage => case maps:get(open,S) of true -> open;false -> engine_negotiating end},
         stats => engine_stats(S)},S};
-handle_call({output,Action},_,#{role := receiver}=S) when Action=:=play;Action=:=pause ->
-    Gain=case Action of play -> 1.0;pause -> 0.0 end,
-    case maps:find(ssrc,S) of
-        {ok,Ssrc} -> {ok,_}=ba_audio_engine:command(maps:get(engine,S),#{op => volume,ssrc => Ssrc,gain => Gain});
-        error -> ok
-    end,
-    {reply,ok,S#{gain := Gain}};
 handle_call({revoke_permissions,_},_,S) -> {stop,normal,ok,S};
 handle_call(_,_,S) -> {reply,{error,unsupported_engine_command},S}.
 
+%% Play or pause this stream's output; sent, not awaited (the engine may be slow).
+handle_cast({output,Action},#{role := receiver}=S) when Action=:=play;Action=:=pause ->
+    Gain=case Action of play -> 1.0;pause -> 0.0 end,
+    case maps:find(ssrc,S) of
+        {ok,Ssrc} -> _=command(S,#{op => volume,ssrc => Ssrc,gain => Gain});
+        error -> ok
+    end,
+    {noreply,S#{gain := Gain}};
 %% The receiver's connection (first, or new after a network change): answer
 %% with a fresh connection of our own; the stream goes there once ICE connects.
-handle_cast({signal,#{<<"kind">> := <<"signal.endpoint">>,<<"ice">> := Remote}=P},#{role := provider}=S) ->
-    Next=connect(S#{endpoint => P}),
-    {ok,_}=ba_audio_engine:command(maps:get(engine,Next),#{op => remote,conn => maps:get(conn,Next),description => Remote}),
-    {noreply,Next};
+handle_cast({signal,#{<<"kind">> := <<"signal.endpoint">>}=P},#{role := provider}=S) ->
+    {noreply,remote(connect(S#{endpoint => P}))};
 handle_cast({signal,#{<<"kind">> := <<"signal.stream">>,<<"ice">> := Remote}=P},#{role := receiver,conn := Conn,engine := Engine}=S) ->
     case ba_audio_engine:command(Engine,#{op => remote,conn => Conn,description => Remote}) of
         {ok,_} ->
@@ -116,6 +120,8 @@ handle_info(network_check,#{role := receiver}=S) ->
     {noreply,check_network(S)};
 %% The OS reported a path change (iPhone): check now, not at the next poll.
 handle_info(network_hint,#{role := receiver}=S) -> {noreply,check_network(S)};
+handle_info(retry_connect,#{conn := _}=S) -> {noreply,S};
+handle_info(retry_connect,S) -> {noreply,remote(connect(S))};
 handle_info(retry_speaker,#{open := false}=S) -> {noreply,start_speaker(S)};
 handle_info(retry_provide,#{open := false,ice_local := Description}=S) -> {noreply,describe(Description,S)};
 handle_info(setup_timeout,#{open := false}=S) -> {stop,engine_setup_timeout,S};
@@ -149,11 +155,23 @@ check_network(S) ->
     end.
 
 %% A new ICE connection replaces the previous one (first setup or ICE restart).
-connect(#{engine := Engine}=S) ->
-    case S of #{conn := Old} -> {ok,_}=ba_audio_engine:command(Engine,#{op => disconnect,conn => Old});_ -> ok end,
+%% An engine that does not answer (the network just went) is asked again in a
+%% second; the setup timeout ends an attempt that never connects.
+connect(S0) ->
+    S=case S0 of #{conn := Old} -> _=command(S0,#{op => disconnect,conn => Old}),maps:remove(conn,S0);_ -> S0 end,
     Conn=erlang:unique_integer([positive]) band 16#7fffffff,
-    {ok,_}=ba_audio_engine:command(Engine,(ba_audio_route:ice_config())#{op => connect,conn => Conn}),
-    (maps:remove(ice_local,S))#{conn => Conn,path => none}.
+    case command(S,(ba_audio_route:ice_config())#{op => connect,conn => Conn}) of
+        {ok,_} -> (maps:remove(ice_local,S))#{conn => Conn,path => none};
+        _ ->
+            logger:notice("Audio route: the engine did not open a connection; trying again"),
+            erlang:send_after(1000,self(),retry_connect),(maps:remove(ice_local,S))#{path => none}
+    end.
+%% The provider hands the listener's description to its connection, once it has one.
+remote(#{role := provider,conn := Conn,endpoint := #{<<"ice">> := Remote}}=S) ->
+    _=command(S,#{op => remote,conn => Conn,description => Remote}),S;
+remote(S) -> S.
+command(#{engine := Engine},Command) ->
+    try ba_audio_engine:command(Engine,Command) catch exit:_ -> {error,engine_timeout} end.
 
 describe(Description,#{role := receiver,owner := Owner,public := Public}=S) ->
     Owner ! {audio_signal,self(),#{<<"kind">> => <<"signal.endpoint">>,<<"public">> => binary:encode_hex(Public),

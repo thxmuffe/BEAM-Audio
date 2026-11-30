@@ -43,7 +43,10 @@ with tempfile.TemporaryDirectory(prefix='ba-cli-api-') as directory:
         unmuted = call({'method': 'speaker_mute', 'muted': False, 'request_id': tag}, stdin=True)
         assert unmuted['live']['muted'] is False and unmuted['request_id'] == tag
         assert not {'put_group', 'save_contact', 'list_contacts'} & set(methods)
-        assert call({'method': 'configuration'})['result']['consent'] == original['consent']
+        # Pressing the speaker takes it over: unmuting is consent, and its choice is Ask.
+        config = call({'method': 'configuration'})['result']
+        assert config['consent'] == {**original['consent'], 'speaker': True}, config['consent']
+        assert config['policies']['speaker'] == 'ask', config['policies']
         print('PASS: public methods discovered; generic JSON/stdin preserves Unicode, booleans and request IDs', flush=True)
 
         slot = call({'method': 'new_session'})['session_id']
