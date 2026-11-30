@@ -5,16 +5,18 @@
 %% answers with signal.stream: its own ephemeral key, the stream's SRTP key
 %% wrapped with the agreed secret (ECDH + HKDF-SHA256, ChaCha20-Poly1305), the
 %% stream's SSRC, rate and a recent position, and its own ICE description. Both
-%% travel as signed gossip records (`listen:` and `stream:`, ba_stream_format)
-%% that every Device in the Session can read, so no key ever travels in the
-%% clear. One stream key per capture lets
+%% travel as signed direct records (`listen:` and `stream:`, ba_stream_format)
+%% sent only to the other Device; still no key travels in the clear. One
+%% stream key per capture lets
 %% the provider encrypt each packet once for every receiver.
 %%
 %% Connectivity is ICE (libjuice in the engine, see ba_audio_route): both
 %% engines gather candidates (local, public via STUN, relayed via TURN), check
 %% them and choose the path. When the receiver's network changes it starts a
 %% new connection and announces it again (ICE restart); the provider follows,
-%% and playback continues from the same buffer.
+%% and playback continues from the same buffer. Make before break: the old
+%% connection keeps carrying the stream until the new one connects, then it
+%% closes (or sooner, if it fails). Two connections exist only for that moment.
 -module(ba_media_session).
 -behaviour(gen_server).
 -export([start_link/1]).
@@ -115,6 +117,9 @@ handle_info({ba_audio_engine,_,#{event := <<"ice_state">>,conn := Conn,state := 
     {stop,{shutdown,ice_failed},count(ice_failures,S#{path := failed})};
 handle_info({ba_audio_engine,_,#{event := <<"ice_state">>,conn := Conn,state := State}=E},#{conn := Conn}=S) ->
     {noreply,ice_state(State,E,S)};
+%% The connection being replaced failed before its successor connected.
+handle_info({ba_audio_engine,_,#{event := <<"ice_state">>,conn := Old,state := <<"failed">>}},#{old_conn := Old}=S) ->
+    {noreply,retire(S)};
 handle_info(network_check,#{role := receiver}=S) ->
     erlang:send_after(?NETWORK_CHECK,self(),network_check),
     {noreply,check_network(S)};
@@ -125,13 +130,13 @@ handle_info(retry_connect,S) -> {noreply,remote(connect(S))};
 handle_info(retry_speaker,#{open := false}=S) -> {noreply,start_speaker(S)};
 handle_info(retry_provide,#{open := false,ice_local := Description}=S) -> {noreply,describe(Description,S)};
 handle_info(setup_timeout,#{open := false}=S) -> {stop,engine_setup_timeout,S};
-handle_info({'DOWN',_,process,Engine,_},#{engine := Engine}=S) -> {stop,audio_engine_down,maps:without([ssrc,conn],S)};
+handle_info({'DOWN',_,process,Engine,_},#{engine := Engine}=S) -> {stop,audio_engine_down,maps:without([ssrc,conn,old_conn],S)};
 %% The owner (receiver or capture) stopped: an orderly stop, debug only.
 handle_info({'DOWN',_,process,_,_},S) -> logger:debug("Audio route stops with its owner"),{stop,{shutdown,owner_down},S};
 handle_info(_,S) -> {noreply,S}.
 
 terminate(_,#{engine := Engine}=S) ->
-    case S of #{conn := Conn} -> try ba_audio_engine:command(Engine,#{op => disconnect,conn => Conn},1000) catch exit:_ -> ok end;_ -> ok end,
+    [try ba_audio_engine:command(Engine,#{op => disconnect,conn => C},1000) catch exit:_ -> ok end || K <- [conn,old_conn],{ok,C} <- [maps:find(K,S)]],
     case S of
         #{role := receiver,ssrc := Ssrc,open := true} ->
             try ba_audio_engine:command(Engine,#{op => stop_speaker,ssrc => Ssrc},1000) catch exit:_ -> ok end;
@@ -155,10 +160,12 @@ check_network(S) ->
     end.
 
 %% A new ICE connection replaces the previous one (first setup or ICE restart).
-%% An engine that does not answer (the network just went) is asked again in a
-%% second; the setup timeout ends an attempt that never connects.
+%% The previous one stays open until the new one connects (make before break);
+%% one still waiting from an earlier change is closed now. An engine that does
+%% not answer (the network just went) is asked again in a second; the setup
+%% timeout ends an attempt that never connects.
 connect(S0) ->
-    S=case S0 of #{conn := Old} -> _=command(S0,#{op => disconnect,conn => Old}),maps:remove(conn,S0);_ -> S0 end,
+    S=case maps:take(conn,S0) of {Old,S1} -> (retire(S1))#{old_conn => Old};error -> S0 end,
     Conn=erlang:unique_integer([positive]) band 16#7fffffff,
     case command(S,(ba_audio_route:ice_config())#{op => connect,conn => Conn}) of
         {ok,_} -> (maps:remove(ice_local,S))#{conn => Conn,path => none};
@@ -170,6 +177,9 @@ connect(S0) ->
 remote(#{role := provider,conn := Conn,endpoint := #{<<"ice">> := Remote}}=S) ->
     _=command(S,#{op => remote,conn => Conn,description => Remote}),S;
 remote(S) -> S.
+%% Close the connection the current one replaced.
+retire(#{old_conn := Old}=S) -> _=command(S,#{op => disconnect,conn => Old}),maps:remove(old_conn,S);
+retire(S) -> S.
 command(#{engine := Engine},Command) ->
     try ba_audio_engine:command(Engine,Command) catch exit:_ -> {error,engine_timeout} end.
 
@@ -209,7 +219,8 @@ ice_state(State,E,#{conn := Conn}=S) when State=:= <<"connected">>;State=:= <<"c
                 {true,_} -> ba_response_time:network_changed();
                 error -> ok
             end,
-            count(route_changes,maps:remove(reconnecting,S#{path := Path}))
+            %% The stream now runs here: the replaced connection can go.
+            count(route_changes,retire(maps:remove(reconnecting,S#{path := Path})))
     end;
 ice_state(_,_,S) -> S.
 path(<<"relay">>,_) -> relay;

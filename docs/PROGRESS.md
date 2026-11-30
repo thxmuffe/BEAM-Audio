@@ -1,5 +1,33 @@
 # Current implementation and validation
 
+## Engine no longer stalls 5 s when the network goes — 2026-11-30
+
+- Cause found: `disconnect` ran libjuice's `juice_destroy` on the engine's
+  command thread, and it joins the agent's STUN/TURN host-name resolver.
+  With the network gone that lookup takes about 5 s, and every engine
+  command waited behind it. `Ice::close` now destroys the agent on its own
+  thread; the connection leaves the map first, so nothing sends on it, and
+  Erlang ignores late events for a connection it closed.
+- Reproduced on this Mac with a STUN host under `.local` (no answer for
+  about 5 s): `disconnect` took 5007 ms before, 0 ms after. Kept as
+  `tests/macOS/engine-disconnect.escript`. audio-engine-sync and srtp-rejoin
+  pass with the rebuilt engine. The iPhone builds the same core; it needs an
+  app rebuild to get the fix (manual pass).
+
+## Media connections switch make-before-break — 2026-11-30
+
+- A network change (receiver) or a new endpoint (provider) no longer closes
+  the media connection carrying the stream. The new ICE connection is set
+  up beside it; when it connects, the provider routes the stream to it
+  (`add_peers`) and only then closes the old one. An old connection that
+  fails first closes at once; a third change closes the oldest. The engine
+  receives by SSRC from any connection, so no native change was needed.
+- Verified: EUnit passes, with new `ba_media_session_tests` (old kept until
+  the new connects, stream moves before the close, failed old closes, third
+  change). audio-engine-sync, srtp-rejoin, session-gossip and
+  session-reconnect smokes pass. Not measured: the audible gap on a real
+  Wi-Fi to mobile data switch (added to the manual pass).
+
 ## Gossip paths set up again at once on a network change — 2026-11-30
 
 - `network_changed` (from the iPhone and Mac hosts) now also reaches

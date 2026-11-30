@@ -4,6 +4,7 @@
 #include <cstdlib>
 #include <cstring>
 #include <string>
+#include <thread>
 #include <vector>
 
 namespace ba {
@@ -98,7 +99,12 @@ void Ice::close(ConnId id) {
         conn = std::move(it->second);
         conns_.erase(it);
     }
-    juice_destroy(conn->agent);  // waits for its callbacks to finish
+    // juice_destroy joins the agent's resolver thread (libjuice agent.c). With
+    // the network just gone a STUN/TURN host lookup takes seconds, and every
+    // engine command waited behind this one (iPhone, 2026-11-30). Destroy it
+    // aside: the connection is already out of the map, so nothing sends on it,
+    // and Erlang ignores late events for a connection it closed.
+    std::thread([c = std::move(conn)] { juice_destroy(c->agent); }).detach();
 }
 
 void Ice::close_all() {

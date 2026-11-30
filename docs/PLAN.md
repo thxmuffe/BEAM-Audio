@@ -50,7 +50,9 @@ history and the 2026-11-21 on-device checklists, is in git history.
    up the windows); the speaker off by itself when nobody is on air, on when
    someone is, and Ask after a button press; Wi-Fi off and back with relays
    through a neighbour; the Mac app switching networks (Wi-Fi off/on,
-   Ethernet) reconnects at once; page zoom on iPhone and Mac; ON AIR pressed many
+   Ethernet) reconnects at once; audio through a network switch (the old
+   media connection plays until the new one connects, and the engine no
+   longer stalls 5 s on the switch); page zoom on iPhone and Mac; ON AIR pressed many
    times. Windows when its build is settled.
 
 ## Next
@@ -82,11 +84,13 @@ history and the 2026-11-21 on-device checklists, is in git history.
    - *Signal at once.* Reconnect Reception as soon as the path changes, rather
      than after the old TCP connection times out. Setup messages wait only for
      that reconnect.
-   - *Overlap paths.* Start the new ICE connection while the old one still
-     works. The sender routes the stream to both (`route` already takes a list
-     of connections), and the receiver drops duplicates by sequence (already
-     counted). Retire the old connection when the new one is connected or the
-     old one fails.
+   - *Overlap paths.* Built 2026-11-30 (`ba_media_session`): the new ICE
+     connection starts while the old one keeps carrying the stream; the
+     sender moves the stream to the new one when it connects, then the old
+     one closes (sooner if it fails; a third change closes the oldest). Two
+     connections exist only during a switch, not as double streams. Sending
+     on both at once is not needed for that; the receiver already drops
+     duplicates by sequence if redundant streams are ever wanted.
    - *Recover the gap.* Packets lost during the switch are requested again
      (NACK) within the Response time.
    - *Targets.* No audible gap when both networks overlap (Wi-Fi fading while
@@ -489,11 +493,6 @@ Track requests (Next/Previous) work only with Music on macOS.
 ## Known issues
 
 - Handover after a network change is slow (see Next 1).
-- The engine takes about 5 s to answer `connect` (and with it other commands)
-  while the network has just gone (iPhone, 2026-11-30). Erlang no longer
-  waits on it, but why the engine's command path blocks is not known: a
-  blocking DNS lookup for the STUN host, or a `disconnect` waiting for an
-  ICE thread, are the first suspects.
 - Opening Chat disturbed playback even on Wi-Fi, and the HTML UI froze for
   several seconds (2026-11-20). Cause unknown, not reproduced since; confirm
   whether it still happens before investigating.

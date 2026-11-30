@@ -1,0 +1,63 @@
+%% Make before break: a new ICE connection does not close the one carrying the
+%% stream; that one closes once the new one connects, or when it fails.
+-module(ba_media_session_tests).
+-include_lib("eunit/include/eunit.hrl").
+
+%% A stand-in engine (and capture) that answers every call and reports it.
+fake(Test) ->
+    spawn_link(fun Loop() ->
+        receive
+            {'$gen_call',From,Call} -> Test ! {call,Call},gen_server:reply(From,reply(Call)),Loop();
+            stop -> ok
+        end
+    end).
+reply({command,_}) -> {ok,#{}};
+reply(_) -> ok.
+
+calls() -> receive {call,C} -> [C|calls()] after 50 -> [] end.
+commands() -> [C || {command,C} <- calls()].
+ops(Op) -> [maps:get(conn,C) || #{op := O}=C <- commands(),O=:=Op].
+
+provider() ->
+    Fake=fake(self()),
+    #{role => provider,engine => Fake,source => Fake,path => none,open => true,
+        endpoint => #{<<"ice">> => <<"remote">>}}.
+
+state(Conn,State) -> {ba_audio_engine,self(),#{event => <<"ice_state">>,conn => Conn,state => State,local => <<"host">>,remote => <<"host">>}}.
+
+restart_keeps_the_old_connection_until_the_new_one_connects_test() ->
+    {noreply,S1}=ba_media_session:handle_cast({signal,#{<<"kind">> => <<"signal.endpoint">>}},provider()),
+    #{conn := First}=S1,
+    {noreply,S2}=ba_media_session:handle_info(state(First,<<"connected">>),S1),
+    _=calls(),
+    %% The network changed: a second endpoint arrives for the same attempt.
+    {noreply,S3}=ba_media_session:handle_cast({signal,#{<<"kind">> => <<"signal.endpoint">>}},S2),
+    #{conn := Second,old_conn := First}=S3,
+    ?assertEqual([],ops(disconnect)),
+    {noreply,S4}=ba_media_session:handle_info(state(Second,<<"connected">>),S3),
+    Calls=calls(),
+    %% The stream moves first, then the old connection closes.
+    ?assertMatch([{stream,{add_peers,_,[Second]}},{command,#{op := disconnect}}|_],
+        [C || C <- Calls,element(1,C)=:=stream orelse (element(1,C)=:=command andalso maps:get(op,element(2,C))=:=disconnect)]),
+    ?assertEqual([First],[maps:get(conn,C) || {command,#{op := disconnect}=C} <- Calls]),
+    ?assertNot(maps:is_key(old_conn,S4)).
+
+a_failed_old_connection_closes_at_once_test() ->
+    {noreply,S1}=ba_media_session:handle_cast({signal,#{<<"kind">> => <<"signal.endpoint">>}},provider()),
+    #{conn := First}=S1,
+    {noreply,S2}=ba_media_session:handle_cast({signal,#{<<"kind">> => <<"signal.endpoint">>}},S1),
+    _=calls(),
+    {noreply,S3}=ba_media_session:handle_info(state(First,<<"failed">>),S2),
+    ?assertEqual([First],ops(disconnect)),
+    ?assertNot(maps:is_key(old_conn,S3)),
+    ?assert(maps:is_key(conn,S3)).
+
+a_third_connection_closes_the_oldest_test() ->
+    {noreply,S1}=ba_media_session:handle_cast({signal,#{<<"kind">> => <<"signal.endpoint">>}},provider()),
+    #{conn := First}=S1,
+    {noreply,S2}=ba_media_session:handle_cast({signal,#{<<"kind">> => <<"signal.endpoint">>}},S1),
+    #{conn := Second}=S2,
+    _=calls(),
+    {noreply,S3}=ba_media_session:handle_cast({signal,#{<<"kind">> => <<"signal.endpoint">>}},S2),
+    ?assertEqual([First],ops(disconnect)),
+    ?assertMatch(#{old_conn := Second},S3).
