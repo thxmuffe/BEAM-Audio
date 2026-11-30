@@ -39,7 +39,7 @@ reconcile(S) ->
     end,
     [ba_audio_capture:stop(K) || K <- [microphone,broadcast],not maps:get(K,Consent),maps:get(state,ba_audio_capture:status(K))=/=stopped],
     case ba_session:current() of
-        {ok,#{session := Session,neighbours := Neighbours}} ->
+        {ok,#{session := Session,contacts := Neighbours}} ->
             ok=ba_audio_sup:ensure_started(),
             Connected=S,
             Captured=lists:foldl(fun(K,Acc) -> capture(K,maps:get(K,Consent),Acc) end,Connected,[microphone,broadcast]),

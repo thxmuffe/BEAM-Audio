@@ -211,6 +211,23 @@ ancestor lookup stay. If Elixir should stay limited to protocol libraries,
    gossip, read each other's capabilities, and refuse forged and uninvited
    records.
 
+7. **Stream setup direct between the two Devices. Done 2026-11-30** (owner:
+   it concerns two Devices only, so it is not gossip). `ba_gossip:direct/3`
+   sends a signed record (topics `listen:`, `stream:`, `answer:`) only to its
+   subject, on the direct path or through Reception. Neither side keeps it,
+   passes it on or puts it in a digest. It is checked like any record: the
+   author's signature and join certificate, its exact fields. Nothing
+   repairs a lost one, so the listener sends its endpoint again every
+   second until the answer for that attempt arrives. The publisher answers
+   a repeated endpoint with the answer it kept, and an attempt it closed with
+   `closed` again. The receiver takes only messages newer than the last from
+   that Device about that source (the revision is the signing time). The
+   restart concern of design 2 is gone with it: nothing comes back from
+   neighbours. Checked: EUnit 174/174 (new tests: a direct record reaches
+   only its subject and is kept by neither side; the listener resends until
+   answered and ignores repeats and stale answers; a closed attempt is
+   refused again), and the Session smokes. Not yet heard in the apps.
+
 Fast recovery (PLAN Next 1) then builds its overlapping attempts on step 4.
 The listener promises a new attempt while the old media still plays, and
 the old attempt is retired when the new one connects.

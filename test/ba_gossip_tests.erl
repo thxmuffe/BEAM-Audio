@@ -101,6 +101,28 @@ an_addressed_record_goes_straight_to_its_subject_test() ->
         ?assertEqual([[<<"B">>],[<<"C">>],[Far]],lists:sort([P || {P,_} <- pushed()]))
     end).
 
+%% A direct record (stream setup, answer blocks) goes to its subject alone and
+%% is kept by neither side: no neighbour gets it, no digest changes.
+a_direct_record_goes_only_to_its_subject_and_is_not_kept_test() ->
+    with_state(fun(S,{Session,InvKey,Ctx}) ->
+        Far=binary:copy(<<"D">>,64),
+        S1=cast({direct,Far,<<"listen:music">>,null},S),
+        [{[Far],#{<<"records">> := Out}}]=pushed(),
+        ?assertEqual(maps:get(records,S),maps:get(records,S1)),
+        %% Coming in: handed over to its subject, not stored.
+        {A,AKey,C}=signer(Session,InvKey,Ctx),
+        Packet=ba_gossip:sign(C,A,AKey,{maps:get(id,S),<<"stream:music">>,
+            #{<<"attempt">> => binary:copy(<<"A">>,32),<<"refused">> => <<"closed">>}},now_ms()),
+        Receiver=self(),true=register(ba_audio_receiver,Receiver),
+        try
+            S2=cast({exchange,A,#{<<"kind">> => <<"records">>,<<"records">> => #{ba_gossip:key_id({A,maps:get(id,S),<<"stream:music">>}) => Packet}}},S1),
+            ?assertEqual(maps:get(records,S1),maps:get(records,S2)),
+            receive {stream_setup,A,_,{stream,<<"music">>,#{<<"refused">> := <<"closed">>}}} -> ok
+            after 1000 -> error(not_delivered) end,
+            ?assertEqual(1,map_size(Out))
+        after unregister(ba_audio_receiver) end
+    end).
+
 %% ---- Kept promises -------------------------------------------------------------------
 not_kept_decides_with_time_about_the_current_revision_test() ->
     Now=1000000,Old=Now-45000,

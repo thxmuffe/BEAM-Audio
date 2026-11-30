@@ -2,14 +2,17 @@
 %% Media is the native engine only: this process receives publications and routes subscription
 %% and stream-setup control; audio never passes through it.
 %%
-%% Stream setup is two addressed gossip promises (ONE_MESSAGING_PATH 2;
-%% ba_stream_format): a listener promises `listen:<source>` to the publisher
-%% (its attempt and engine endpoint), the publisher answers `stream:<source>`
-%% (the attempt it answers, the wrapped stream key and its endpoint, or why
-%% it refused or closed). A new attempt is a new ICE connection; the same
-%% attempt with a new endpoint is an ICE restart. Liveness belongs to the
-%% media path: an attempt ends when its ICE checks fail or its worker stops,
-%% and a publication that is not kept lapses (ba_gossip).
+%% Stream setup is a direct exchange between the two Devices, never gossip
+%% (ba_gossip:direct/3; ba_stream_format): the listener sends `listen:<source>`
+%% to the publisher (its attempt and engine endpoint), the publisher answers
+%% `stream:<source>` (the attempt it answers, the wrapped stream key and its
+%% endpoint, or why it refused or closed). Nothing repairs a lost message, so
+%% the listener sends its endpoint again every ?RESEND_MS until answered, and
+%% the publisher answers a repeated endpoint with its same answer. A new
+%% attempt is a new ICE connection; the same attempt with a new endpoint is an
+%% ICE restart. Liveness belongs to the media path: an attempt ends when its
+%% ICE checks fail or its worker stops, and a publication that is not kept
+%% lapses (ba_gossip).
 -module(ba_audio_receiver).
 -behaviour(gen_server).
 -export([start_link/0,snapshot/0,subscribe/3,stop/0,stop/1,
@@ -19,6 +22,7 @@
 -ifdef(TEST).
 -export([lapses/1]).
 -endif.
+-define(RESEND_MS,1000).
 start_link() -> gen_server:start_link(ba_session_scope:registration(?MODULE),?MODULE,[],[]).
 snapshot() -> call(snapshot).
 subscribe(Peer,Source,Profile) -> call({subscribe,Peer,Source,Profile}).
@@ -150,7 +154,7 @@ handle_info({not_kept,Key,Seen},#{sources := Sources}=S) ->
     end;
 handle_info(tick,S) ->
     erlang:send_after(250,self(),tick),
-    Next = lapses(S),
+    Next = resend(lapses(S)),
     Final = lists:foldl(fun(Id,Acc) -> restore_one(Id,true,Acc) end,Next,maps:keys(maps:get(subscriptions,Next))),
     Recovered=case maps:get(suspended,Final) of
         true -> Final;
@@ -165,15 +169,22 @@ handle_info(tick,S) ->
     Published=lists:sort([Key || {Key,#{offer := #{paused := false}}} <- maps:to_list(maps:get(sources,Recovered))]),
     ba_response_time:activity(maps:keys(Subs),Playing,Failed,Published),
     {noreply,hold_output(Recovered)};
-%% A stream setup record addressed to this Device (ba_gossip).
-handle_info({stream_setup,Peer,{listen,Key,V}},S) -> {noreply,listened(Peer,Key,V,S)};
-handle_info({stream_setup,Peer,{stream,Key,V}},S) -> {noreply,answered(Peer,Key,V,S)};
-%% The engine's endpoint for an attempt: the listener promises it, the
+%% A stream setup record addressed to this Device (ba_gossip:direct/3); an
+%% older one than already seen from that Device about that source is late.
+handle_info({stream_setup,Peer,Rev,{Kind,Key,V}},S) ->
+    Seen=maps:get(seen,S,#{}),
+    case Rev > maps:get({Peer,Kind,Key},Seen,0) of
+        false -> {noreply,S};
+        true ->
+            Next=S#{seen => Seen#{{Peer,Kind,Key} => Rev}},
+            {noreply,case Kind of listen -> listened(Peer,Key,V,Next);stream -> answered(Peer,Key,V,Next) end}
+    end;
+%% The engine's endpoint for an attempt: the listener sends it, the
 %% publisher answers with it.
 handle_info({audio_signal,Pid,P},S) ->
     case transport(Pid,S) of
-        {receiver,_,R} -> listen(R,P),{noreply,S};
-        {provider,Key,R} -> answer(Key,R,P),{noreply,S};
+        {receiver,Id,R} -> {noreply,put_sub(Id,listen(R,P),S)};
+        {provider,Key,R} -> {noreply,S#{providers := (maps:get(providers,S))#{Key := answer(Key,R,P)}}};
         none -> {noreply,reject(S)}
     end;
 handle_info({audio_transport,Pid,open},S) ->
@@ -216,7 +227,8 @@ handle_info({'DOWN',Ref,process,Pid,Reason},S) ->
         {provider,Key,R} ->
             logger:notice("Native provider exited: ~p",[ba_diagnostics:reason(Reason)]),
             refuse(Key,maps:get(attempt,R),<<"closed">>),
-            Removed = S#{providers := maps:remove(Key,maps:get(providers,S))},
+            Removed = S#{providers := maps:remove(Key,maps:get(providers,S)),
+                         closed => (maps:get(closed,S,#{}))#{Key => maps:get(attempt,R)}},
             case Reason of normal -> Removed;_ -> ba_diagnostics:count(Reason,Removed) end;
         none -> S
     end,
@@ -227,22 +239,28 @@ handle_info({'DOWN',Ref,process,Pid,Reason},S) ->
 handle_info(_,S) -> {noreply,S}.
 
 %% ---- Publisher side ---------------------------------------------------------------
-%% A listener's newest `listen:` promise: stopped (null), the same attempt with
-%% a new endpoint (its ICE restart), or a new attempt.
+%% A listener's `listen:`: stopped (null), the same endpoint again (answered
+%% again: the listener has not heard the answer), the same attempt with a new
+%% endpoint (its ICE restart), an attempt this side already closed (closed
+%% again), or a new attempt.
 listened(Peer,Key,null,S) ->
     case maps:find({Peer,Key},maps:get(providers,S)) of
         {ok,R} -> close_provider({Peer,Key},R,remote_close,S);
         error -> S
     end;
 listened(Peer,Key,#{<<"attempt">> := Attempt}=V,#{providers := Providers}=S) ->
-    case maps:find({Peer,Key},Providers) of
-        {ok,#{attempt := Attempt,media := Media}} ->
-            gen_server:cast(Media,{signal,ba_stream_format:endpoint(V)}),S;
-        {ok,Old} ->
+    case {maps:find({Peer,Key},Providers),maps:get({Peer,Key},maps:get(closed,S,#{}),none)} of
+        {{ok,#{attempt := Attempt,listen := V}=R},_} ->
+            [send(Peer,<<"stream:",Key/binary>>,fun() -> A end) || A <- [maps:get(answer,R,undefined)],A=/=undefined],S;
+        {{ok,#{attempt := Attempt,media := Media}=R},_} ->
+            gen_server:cast(Media,{signal,ba_stream_format:endpoint(V)}),
+            S#{providers := Providers#{{Peer,Key} := (maps:remove(answer,R))#{listen := V}}};
+        {error,Attempt} -> refuse({Peer,Key},Attempt,<<"closed">>),S;
+        {{ok,Old},_} ->
             %% Replaced by the listener's new attempt: no "closed" answer, the
             %% new attempt's answer follows.
             admit(Peer,Key,V,stop_provider({Peer,Key},Old,replaced,S));
-        error -> admit(Peer,Key,V,S)
+        {error,_} -> admit(Peer,Key,V,S)
     end.
 
 admit(Peer,Key,#{<<"incarnation">> := Inc,<<"attempt">> := Attempt}=V,#{sources := Sources,providers := Providers}=S) ->
@@ -255,7 +273,7 @@ admit(Peer,Key,#{<<"incarnation">> := Inc,<<"attempt">> := Attempt}=V,#{sources 
     end.
 
 start_provider({Peer,Key}=ProviderKey,Attempt,V,#{pid := Source,offer := #{profiles := #{channel := D}}},#{providers := Providers}=S) ->
-    R = #{source => Key,attempt => Attempt,descriptor => D},
+    R = #{source => Key,attempt => Attempt,descriptor => D,listen => V},
     case media((worker(provider,Peer,Key,R))#{source_pid => Source}) of
         {ok,Pid} ->
             Attached = try gen_server:call(Source,{attach,Pid},100) catch exit:_ -> unavailable end,
@@ -272,20 +290,38 @@ start_provider({Peer,Key}=ProviderKey,Attempt,V,#{pid := Source,offer := #{profi
         _ -> refuse(ProviderKey,Attempt,<<"transport">>),S
     end.
 
-answer({Peer,Key},#{attempt := Attempt},P) ->
-    promise(Peer,<<"stream:",Key/binary>>,fun() -> ba_stream_format:answer(Attempt,P) end).
+%% The answer is kept, to repeat it to a repeated endpoint.
+answer({Peer,Key},#{attempt := Attempt}=R,P) ->
+    case send(Peer,<<"stream:",Key/binary>>,fun() -> ba_stream_format:answer(Attempt,P) end) of
+        undefined -> R;
+        A -> R#{answer => A}
+    end.
 refuse({Peer,Key},Attempt,Reason) ->
-    promise(Peer,<<"stream:",Key/binary>>,fun() -> ba_stream_format:refused(Attempt,Reason) end).
+    send(Peer,<<"stream:",Key/binary>>,fun() -> ba_stream_format:refused(Attempt,Reason) end).
 
 %% ---- Listener side ----------------------------------------------------------------
-listen(#{intent := #{device := Peer,source_key := Key},incarnation := Inc,attempt := Attempt},
+%% The endpoint for the current attempt, sent now and again until answered.
+listen(#{intent := #{device := Peer,source_key := Key},incarnation := Inc,attempt := Attempt}=R,
        #{<<"public">> := Public,<<"ice">> := Sdp}) ->
-    promise(Peer,<<"listen:",Key/binary>>,fun() -> ba_stream_format:listen(Inc,Attempt,Public,Sdp) end).
+    case send(Peer,<<"listen:",Key/binary>>,fun() -> ba_stream_format:listen(Inc,Attempt,Public,Sdp) end) of
+        undefined -> R;
+        V -> (maps:without([answer],R))#{listen => V,resend_at => now_ms()+?RESEND_MS}
+    end.
+%% Endpoints not answered yet go again.
+resend(#{subscriptions := Subs}=S) ->
+    Now=now_ms(),
+    S#{subscriptions := maps:map(fun
+        (_,#{intent := #{device := Peer,source_key := Key},listen := V,resend_at := At,media := M}=R)
+                when is_pid(M),At=<Now,not is_map_key(answer,R) ->
+            send(Peer,<<"listen:",Key/binary>>,fun() -> V end),R#{resend_at := Now+?RESEND_MS};
+        (_,R) -> R
+    end,Subs)}.
 %% No longer listening to Peer's Key: the publisher closes its side.
 withdraw(#{intent := #{device := Peer,source_key := Key}}) ->
-    promise(Peer,<<"listen:",Key/binary>>,fun() -> null end).
+    send(Peer,<<"listen:",Key/binary>>,fun() -> null end).
 
-%% The publisher's newest answer, if it answers the current attempt.
+%% The publisher's answer, if it answers the current attempt; a repeat of the
+%% answer already taken changes nothing.
 answered(Peer,Key,V,#{subscriptions := Subs}=S) ->
     Attempt=maps:get(<<"attempt">>,V),
     case [{Id,R} || {Id,#{intent := #{device := P,source_key := K},attempt := A}=R} <- maps:to_list(Subs),
@@ -293,7 +329,8 @@ answered(Peer,Key,V,#{subscriptions := Subs}=S) ->
         [{Id,R}] ->
             case V of
                 #{<<"refused">> := Reason} -> put_sub(Id,(close_receiver(Id,R))#{error => Reason},S);
-                _ -> gen_server:cast(maps:get(media,R),{signal,ba_stream_format:stream(V)}),S
+                _ when map_get(answer,R)=:=V -> S;
+                _ -> gen_server:cast(maps:get(media,R),{signal,ba_stream_format:stream(V)}),put_sub(Id,R#{answer => V},S)
             end;
         %% An answer to an attempt that already ended.
         [] -> ba_diagnostics:count(stale_media_signal,S)
@@ -438,11 +475,12 @@ announce_publication(Key,Refresh,#{sources := Sources}=S) ->
     case Refresh of true -> ba_audio_observer:levels_interest();false -> ok end,
     S.
 
-%% A stream setup promise to one Device; a value that cannot be built (an
-%% endpoint without usable candidates) is logged, and the attempt times out.
-promise(Peer,Topic,Value) ->
-    try ba_gossip:promise(Peer,Topic,Value())
-    catch _:Why -> logger:warning("Stream setup ~ts not promised: ~p",[Topic,Why]) end.
+%% A stream setup message to one Device: the value sent, or undefined when it
+%% cannot be built (an endpoint without usable candidates): logged, and the
+%% attempt times out.
+send(Peer,Topic,Value) ->
+    try V=Value(),ba_gossip:direct(Peer,Topic,V),V
+    catch _:Why -> logger:warning("Stream setup ~ts not sent: ~p",[Topic,Why]),undefined end.
 
 session() ->
     try ba_session:current() of
@@ -457,7 +495,7 @@ transport(Pid,S) ->
 put_sub(Id,R,S) -> S#{subscriptions := (maps:get(subscriptions,S))#{Id := R}}.
 closed(_,R) ->
     case maps:find(monitor,R) of {ok,Ref} -> demonitor(Ref,[flush]);error -> ok end,
-    (maps:without([monitor,attempt,incarnation,descriptor,source_paused,mix_ready],R))#{
+    (maps:without([monitor,attempt,incarnation,descriptor,source_paused,mix_ready,listen,answer,resend_at],R))#{
         media := undefined,state := waiting_for_source,retry_at := now_ms()+1000}.
 close_receiver(Id,R) ->
     case maps:get(media,R) of
@@ -465,9 +503,11 @@ close_receiver(Id,R) ->
         _ -> ok
     end,closed(Id,R).
 %% This side closes a listener's stream: it answers "closed" to that attempt.
+%% A repeat of a closed attempt's endpoint is answered closed again.
 close_provider(Key,R,Reason,S) ->
     refuse(Key,maps:get(attempt,R),<<"closed">>),
-    stop_provider(Key,R,Reason,S).
+    Next=stop_provider(Key,R,Reason,S),
+    Next#{closed => (maps:get(closed,Next,#{}))#{Key => maps:get(attempt,R)}}.
 stop_provider(Key,R,Reason,S) ->
     logger:notice("Native provider closed: ~p",[Reason]),
     demonitor(maps:get(monitor,R),[flush]),stop_worker(maps:get(media,R)),

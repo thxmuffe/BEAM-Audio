@@ -13,7 +13,22 @@
 -export([execute/3]).
 %% For ba_privileges and ba_session_records, inside this process.
 -export([changed/1,contacts/1]).
+%% Pure, for tests.
+-export([select/5]).
 -define(LOOKUP_MS,2000).
+%% The active view (PLAN 4c step 4, after HyParView): the neighbours gossip and
+%% direct paths go to. A neighbour not heard for ?LOST_MS and without a
+%% connected path is lost; it is replaced from the Devices known, and not
+%% taken back for ?COOLDOWN_MS unless it is heard again.
+-define(ACTIVE,8).
+-define(LOST_MS,30000).
+-define(COOLDOWN_MS,300000).
+-define(REFRESH_MS,2000).
+%% Reception is asked only while this Device has no neighbour: at once, then
+%% less often, up to every ?LOOKUP_MAX_MS; or when a present Device has been
+%% silent for ?SUSPECT_MS (at most that often), to tell a crash from quiet.
+-define(LOOKUP_MAX_MS,30000).
+-define(SUSPECT_MS,10000).
 %% Devices this one has dealt with, most recent first.
 -define(ENCOUNTERED,64).
 %% Devices Reception reports reachable on the Session mailbox (a neighbour source).
@@ -62,7 +77,8 @@ start(Link,I,Primary,#{id := Id}=S) ->
         join => ba_authentication:join(Session,Id,InvitationKey),link => Link,session => Session,authority => Creator,
         cap => ba_invitation:mailbox(Secret),name => maps:get(name,Saved,maps:get(<<"name">>,I)),urls => URLs,primary => Primary,
         held => Held,settings => #{},reachable => #{},encountered => [],board => ba_request_board:new(),
-        state => authorized,last_lookup => now_ms()-?LOOKUP_MS},
+        state => authorized,active => #{},dropped => #{},present => [],looked => #{},last_lookup => now_ms(),
+        next_lookup => now_ms(),lookup_backoff => ?LOOKUP_MS,last_refresh => now_ms(),last_expire => now_ms()},
     ok = ba_reception:configure(Session,URLs,Primary,#{}),
     ok = ba_reception:advertise(maps:get(cap,Ready)),
     publish(checkpoint(ba_privileges:promise_held(Ready))).
@@ -72,7 +88,7 @@ handle_call(status,_,S) ->
         grant_holders => ba_privileges:grant_holders(S),name => ba_session_records:name(S),owner => maps:get(authority,S),
         requests => ba_privileges:open_requests(S),
         state => maps:get(state,S),grant_holder_present => grant_holder_present(S),
-        members => known(S),participants => reachable(S),
+        members => known(S),participants => maps:get(present,S),
         device_facts => maps:with(known(S),ba_gossip:values(<<"device">>)),
         rejected => maps:get(rejected,S)},S};
 handle_call(current,_,#{state := authorized} = S) -> {reply,{ok,view(S)},S};
@@ -120,6 +136,7 @@ handle_cast({session_request,Peer,Payload},#{state := authorized}=S) ->
 %% and wrote before is made now (gossip sends nothing for an unchanged record).
 handle_cast(gossip_started,#{state := authorized,settings := Settings}=S) ->
     ba_privileges:promise_held(S),
+    ba_gossip:promise(<<"here">>,true),
     maps:foreach(fun(Topic,{_,Value}) -> ba_gossip:observe(session,Topic,Value) end,Settings),
     {noreply,publish(S)};
 %% Another Device's privileges or a Session setting changed (gossip).
@@ -129,20 +146,27 @@ handle_cast(gossip_changed,#{state := authorized}=S) ->
 %% A Device this one dealt with: board entries and privileges reach it by gossip.
 handle_cast({encountered,Peer,_Revision},#{state := authorized}=S) ->
     Seen = lists:sublist([Peer|lists:delete(Peer,maps:get(encountered,S))],?ENCOUNTERED),
-    {noreply,publish(S#{encountered := Seen})};
+    %% A Device met is a candidate neighbour at once (it may be a newcomer
+    %% introducing itself).
+    {noreply,publish(refresh(S#{encountered := Seen}))};
+%% A Device said it is here or gone (gossip): presence changes now.
+handle_cast(refresh,S) -> {noreply,refresh(S)};
 handle_cast(_,S) -> {noreply,S}.
 
 handle_info(tick,S0) ->
     Now = now_ms(),
-    S2 = case Now-maps:get(last_lookup,S0) >= ?LOOKUP_MS of
-        true -> Sec = erlang:system_time(second),
-            discover(S0#{board := ba_request_board:expire(maps:get(board,S0),Sec)});
+    S1 = case Now-maps:get(last_expire,S0) >= ?LOOKUP_MS of
+        true -> S0#{board := ba_request_board:expire(maps:get(board,S0),erlang:system_time(second)),last_expire := Now};
         false -> S0
     end,
-    erlang:send_after(250,self(),tick),{noreply,S2};
+    S2 = case Now-maps:get(last_refresh,S1) >= ?REFRESH_MS of
+        true -> refresh(S1#{last_refresh := Now});
+        false -> S1
+    end,
+    erlang:send_after(250,self(),tick),{noreply,suspect(lookup(S2))};
 handle_info({reception_event,_,connected},S) ->
-    %% Do not wait for the next lookup after a Reception becomes usable.
-    {noreply,discover(S)};
+    %% A Reception became usable: ask it now if this Device has no neighbour.
+    {noreply,lookup(S#{next_lookup := now_ms()})};
 handle_info({reception_event,_,_},S) -> {noreply,S};
 handle_info({lookup,URL,{ok,Owners}},#{id := Id,reachable := Reachable}=S) when is_list(Owners) ->
     Present = [O || O <- lists:usort(Owners),O=/=Id,ba_hex:valid(O,64)],
@@ -151,22 +175,78 @@ handle_info({lookup,URL,{ok,Owners}},#{id := Id,reachable := Reachable}=S) when 
     Kept = [O || O <- maps:get(URL,Reachable,[]),lists:member(O,Present)],
     Fresh = [O || {_,O} <- lists:sort([{rand:uniform(),O} || O <- Present--Kept])],
     Found = lists:sort(lists:sublist(Kept++Fresh,?REACHABLE)),
-    case maps:get(URL,Reachable,[])=:=Found of
-        true -> {noreply,S};
-        false -> {noreply,publish(S#{reachable := Reachable#{URL => Found}})}
-    end;
+    %% What the Session mailbox showed, and when: presence until gossip says more.
+    {noreply,refresh(S#{reachable := Reachable#{URL => Found},looked := (maps:get(looked,S))#{URL => {now_ms(),Present}}})};
 handle_info({lookup,_,_},S) -> {noreply,S};
 handle_info(_,S) -> {noreply,S}.
 
-%% Reception lists Devices present on the Session mailbox: neighbours to reach,
-%% not a membership list. Lookups run outside this process.
-discover(#{state := authorized,urls := URLs,cap := Cap}=S) ->
+%% Reception lists Devices present on the Session mailbox: first contacts,
+%% not a membership list. Asked only while the active view is empty (joining,
+%% or every neighbour lost; PLAN 4c step 5); lookups run outside this process.
+lookup(#{state := authorized,active := Active,next_lookup := At,lookup_backoff := Backoff}=S) when map_size(Active)=:=0 ->
+    case now_ms() >= At of
+        true -> discover(S),S#{next_lookup := now_ms()+Backoff,lookup_backoff := min(?LOOKUP_MAX_MS,Backoff*2),last_lookup := now_ms()};
+        false -> S
+    end;
+lookup(S) -> S#{lookup_backoff := ?LOOKUP_MS}.
+%% A present Device silent for ?SUSPECT_MS: crashed, or only quiet (gossip
+%% sends nothing while records agree)? The Session mailbox tells.
+suspect(#{state := authorized,present := Present,last_lookup := Last}=S) ->
+    Now = now_ms(),Heard = ba_gossip:heard(),
+    case Now-Last >= ?SUSPECT_MS andalso lists:any(fun(P) -> maps:get(P,Heard,infinity) >= ?SUSPECT_MS end,Present) of
+        true -> discover(S),S#{last_lookup := Now};
+        false -> S
+    end;
+suspect(S) -> S.
+discover(#{urls := URLs,cap := Cap}) ->
     Self = self(),
     [ba_session_scope:spawn(fun() ->
         Self ! {lookup,URL,try ba_reception:lookup(URL,Cap) catch _:_ -> {error,unavailable} end}
-    end) || URL <- URLs],
-    S#{last_lookup := now_ms()};
-discover(S) -> S#{last_lookup := now_ms()}.
+    end) || URL <- URLs],ok.
+
+%% ---- Active view ---------------------------------------------------------------------------
+%% Known Devices: met in gossip, found through Reception, or heard of through
+%% their own `device` promise (the passive view; gossip spreads those, so no
+%% separate shuffle is needed). A Device is present while it was heard in the
+%% last ?LOST_MS, has a connected direct path, or a recent look at the Session
+%% mailbox listed it; not when it promised it left (`here` false: Leave and
+%% shutdown say so at once), and not when the newest look missed it and
+%% nothing was heard from it since (a crash). Published on change.
+refresh(#{state := authorized,id := Id}=S) ->
+    Now = now_ms(),
+    Heard = ba_gossip:heard(),
+    Paths = try ba_direct_path:status() catch exit:_ -> #{} end,
+    Here = ba_gossip:values(<<"here">>),
+    Looks = maps:values(maps:get(looked,S)),
+    Listed = fun(P) -> lists:any(fun({At,Owners}) -> Now-At < ?LOST_MS andalso lists:member(P,Owners) end,Looks) end,
+    %% Missed by a look made after it was last heard.
+    Missed = fun(P) -> Looks=/=[] andalso not Listed(P) andalso
+        case maps:find(P,Heard) of
+            {ok,Age} -> lists:any(fun({At,_}) -> At > Now-Age end,Looks);
+            error -> true  % never heard, and not in the mailbox
+        end end,
+    Alive = fun(P) -> maps:get(P,Here,true)=/=false andalso not Missed(P) andalso (maps:get(P,Heard,infinity) < ?LOST_MS
+        orelse maps:get(state,maps:get(P,Paths,#{}),none)=:=connected orelse Listed(P)) end,
+    Known = lists:usort(maps:get(encountered,S)++reachable(S)++maps:keys(ba_gossip:values(<<"device">>)))--[Id],
+    {Active,Dropped} = select(maps:get(active,S),Known,Alive,maps:get(dropped,S),Now),
+    Present = [P || P <- Known,Alive(P)],
+    case Active=:=maps:get(active,S) andalso Present=:=maps:get(present,S) of
+        true -> S#{dropped := Dropped};
+        false -> publish(S#{active := Active,dropped := Dropped,present := Present})
+    end;
+refresh(S) -> S.
+%% The active view after one look: neighbours still alive (or added less than
+%% ?LOST_MS ago) stay; the lost cool down; free places are filled at random
+%% from the known, leaving out the cooling unless they are alive again.
+select(Active,Known,Alive,Dropped0,Now) ->
+    Dropped1 = maps:filter(fun(_,Until) -> Until > Now end,Dropped0),
+    {Keep,Lost} = maps:fold(fun(P,Since,{K,L}) ->
+        case Alive(P) orelse Now-Since < ?LOST_MS of true -> {K#{P => Since},L};false -> {K,[P|L]} end
+    end,{#{},[]},Active),
+    Dropped = lists:foldl(fun(P,D) -> D#{P => Now+?COOLDOWN_MS} end,Dropped1,Lost),
+    Pool = [P || P <- Known,not maps:is_key(P,Keep),not maps:is_key(P,Dropped) orelse Alive(P)],
+    Fill = lists:sublist([P || {_,P} <- lists:sort([{rand:uniform(),P} || P <- Pool])],max(0,?ACTIVE-map_size(Keep))),
+    {maps:merge(Keep,maps:from_list([{P,Now} || P <- Fill])),Dropped}.
 
 session_request(_,#{<<"kind">> := <<"board">>,<<"entries">> := Packets},S) -> ba_privileges:board_in(Packets,S);
 %% A grant holder gave or took one of this Device's privileges.
@@ -237,7 +317,7 @@ view(#{id := Id}=S) ->
     Promised = (ba_privileges:promised())#{Id => maps:get(held,S)},
     Privileges = maps:from_list([{D,maps:get(D,Promised,[])} || D <- lists:usort([Id|contacts(S)]++maps:keys(Promised))]),
     #{session => maps:get(session,S),invitation => maps:get(invitation,S),join => maps:get(join,S),
-      envelope => maps:get(envelope,S),neighbours => contacts(S),
+      envelope => maps:get(envelope,S),neighbours => lists:sort(maps:keys(maps:get(active,S))),contacts => contacts(S),
       device_privileges => Privileges,local_permissions => maps:get(held,S)}.
 publish(#{state := authorized}=S) ->
     ba_saved_sessions:observe(maps:get(session,S),ba_session_records:name(S),maps:get(encountered,S)),
@@ -246,7 +326,7 @@ publish(#{state := authorized}=S) ->
     ba_response_time:setting(ba_session_records:response_setting(S)),S;
 publish(S) -> S.
 chat_view(S) ->
-    chat({participants,reachable(S)}),
+    chat({participants,maps:get(present,S)}),
     View = view(S),chat({session_privileges,maps:get(device_privileges,View)}),View.
 chat(Event) -> case ba_session_scope:whereis(ba_chat) of undefined -> ok;Chat -> Chat ! Event,ok end.
 
@@ -257,7 +337,7 @@ known(#{id := Id}=S) -> [Id|lists:delete(Id,maps:get(encountered,S))].
 reachable(#{reachable := R}) -> lists:usort(lists:append(maps:values(R))).
 contacts(#{id := Id}=S) -> lists:delete(Id,lists:usort(maps:get(encountered,S)++reachable(S))).
 grant_holder_present(#{id := Self}=S) ->
-    lists:any(fun(Id) -> Id=:=Self orelse lists:member(Id,reachable(S)) end,ba_privileges:grant_holders(S)).
+    lists:any(fun(Id) -> Id=:=Self orelse lists:member(Id,maps:get(present,S)) end,ba_privileges:grant_holders(S)).
 fresh(N) -> binary:encode_hex(crypto:strong_rand_bytes(N)).
 now_ms() -> erlang:monotonic_time(millisecond).
 format_status(Status) -> maps:map(fun(state,S) -> maps:with([id,session,state],S);(log,_) -> [];(_,_) -> redacted end,Status).

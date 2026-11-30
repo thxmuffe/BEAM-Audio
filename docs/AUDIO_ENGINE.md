@@ -38,8 +38,9 @@ OS audio (Core Audio, WASAPI, AAudio/Oboe, PipeWire)
   sender–receiver pair, which it names and opens in the engine, configures
   (STUN and TURN hostnames supplied by `ba_audio_route`, resolved on libjuice's
   resolver thread)
-  and whose descriptions it carries in two signed gossip promises, the
-  listener's `listen:<source>` and the publisher's `stream:<source>`
+  and whose descriptions it carries in two signed messages sent directly
+  between the two Devices, the listener's `listen:<source>` and the
+  publisher's `stream:<source>`
   (ba_stream_format, candidates in compact form). ICE itself (candidates, checks, path
   choice, NAT traversal, relay) runs in libjuice in the engine.
 - **Network change.** Notices new addresses (a 2 s check, and at once on the

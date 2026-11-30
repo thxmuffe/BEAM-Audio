@@ -22,7 +22,7 @@
 %% newer records to the module that decides what they mean.
 -module(ba_gossip).
 -behaviour(gen_server).
--export([start_link/0,promise/2,promise/3,observe/3,kept/3,renew/2,lapsed/2,request/2,request_now/2,answer/4,view/1,values/1,about/2,newest/2,heard/0]).
+-export([start_link/0,promise/2,promise/3,observe/3,kept/3,renew/2,lapsed/2,request/2,request_now/2,direct/3,answer/4,view/1,values/1,about/2,newest/2,heard/0]).
 -export([init/1,handle_call/3,handle_cast/2,handle_info/2,terminate/2,format_status/1]).
 %% Pure parts, for tests.
 -export([sign/5,check/3,digest/1,key_id/1,lapsed/3,targets/3]).
@@ -61,6 +61,9 @@
 -define(OWN_SESSIONS,32).
 %% IDs are hex in the code and raw bytes on the wire.
 -define(WIRE_HEX,[{<<"author">>,64},{<<"join">>,128}]).
+%% Topics sent only to their subject and never kept (direct/3).
+-define(DIRECT(T),(binary_part(T,0,min(7,byte_size(T)))=:= <<"answer:">> orelse binary_part(T,0,min(7,byte_size(T)))=:= <<"listen:">>
+    orelse binary_part(T,0,min(7,byte_size(T)))=:= <<"stream:">>)).
 
 start_link() -> gen_server:start_link(ba_session_scope:registration(?MODULE),?MODULE,[],[]).
 
@@ -115,9 +118,13 @@ promise_revision(Author,Topic) ->
 request(Device,Payload) -> cast({make,Device,new_request(),Payload}).
 %% The same, signed and sent before returning: for a Device about to stop.
 request_now(Devices,Payload) -> gen_server:call(ba_session_scope:ref(?MODULE),{request_now,Devices,Payload},5000).
-%% One block of an answer to Device's read (ba_reads): a signed record sent
-%% only to that Device, never kept or passed on.
-answer(Device,Id,N,Value) -> cast({answer,Device,<<"answer:",Id/binary,":",(integer_to_binary(N))/binary>>,Value}).
+%% A record for Device alone (a topic marked direct): signed and checked like
+%% any record, sent only to that Device (its direct path, else Reception),
+%% never kept, passed on or put in a digest. Nothing repairs a lost one; the
+%% sender repeats what matters (ONE_MESSAGING_PATH: stream setup, answers).
+direct(Device,Topic,Value) -> cast({direct,Device,Topic,Value}).
+%% One block of an answer to Device's read (ba_reads).
+answer(Device,Id,N,Value) -> direct(Device,<<"answer:",Id/binary,":",(integer_to_binary(N))/binary>>,Value).
 %% From membership: the Session context (join, neighbours, removed Devices).
 view(View) -> cast({view,View}).
 %% When gossip last came from each neighbour: #{Peer => age in ms}.
@@ -228,10 +235,10 @@ handle_cast({make,Subject,Topic,Value},#{context := undefined,pending := Pending
 handle_cast(_,#{context := undefined}=S) -> {noreply,S};
 handle_cast({make,Subject,Topic,Value},S) -> {noreply,make(Subject,Topic,Value,S)};
 handle_cast({renew,Topic,Seen},S) -> {noreply,renew_own(Topic,Seen,S)};
-handle_cast({answer,Device,Topic,Value},#{id := Id,context := C}=S) ->
+handle_cast({direct,Device,Topic,Value},#{id := Id,context := C}=S) ->
     try sign(C,Id,maps:get(private,S),{Device,Topic,Value},utc()) of
         Packet -> send_records(Device,[{key_id({Id,Device,Topic}),Packet}],S),{noreply,S}
-    catch _:Why -> logger:warning("Gossip: answer block not signed (~p)",[Why]),{noreply,rejected(S)}
+    catch _:Why -> logger:warning("Gossip: direct ~ts record not signed (~p)",[Topic,Why]),{noreply,rejected(S)}
     end;
 handle_cast(_,S) -> {noreply,S}.
 
@@ -327,11 +334,9 @@ exchange(Peer,#{<<"kind">> := <<"summary">>,<<"entries">> := Entries,<<"from">> 
 exchange(_,#{<<"kind">> := <<"records">>,<<"records">> := Packets},#{id := Id,context := C}=S) ->
     lists:foldl(fun(Packet,Acc) ->
         case check(Packet,C,utc()) of
-            %% An answer block is for its subject alone: handed over, not kept.
-            {ok,#{author := A,subject := Id,topic := <<"answer:",Block/binary>>,value := Value}} ->
-                <<ReadId:32/binary,":",N/binary>> = Block,
-                ba_reads:answered(A,ReadId,binary_to_integer(N),Value),Acc;
-            {ok,#{topic := <<"answer:",_/binary>>}} -> Acc;
+            %% A direct record is for its subject alone: handed over, not kept.
+            {ok,#{subject := Subj,topic := Topic}=Record} when ?DIRECT(Topic) ->
+                [direct_in(Record) || Subj=:=Id],Acc;
             {ok,#{author := A,subject := Subj,topic := Topic,revision := Rev}=Record} ->
                 Key={A,Subj,Topic},
                 case maps:find(Key,maps:get(records,Acc)) of
@@ -499,6 +504,9 @@ mono() -> erlang:monotonic_time(millisecond).
 %% ---- Topics ----------------------------------------------------------------------
 %% Whose subject each topic is about, how long it lives and its schema.
 topic(<<"device">>) -> #{subject => self,lifetime => infinity,check => fun device/1};
+%% Whether this Device is in the Session: true while it runs, false when it
+%% leaves or shuts down (ba_join), so others see it gone at once.
+topic(<<"here">>) -> #{subject => self,lifetime => infinity,check => fun(B) when is_boolean(B) -> ok end};
 topic(<<"playback">>) -> #{subject => self,lifetime => infinity,check => fun playback/1};
 topic(<<"publication:",Source/binary>>) when byte_size(Source)>0,byte_size(Source)=<128 ->
     #{subject => self,lifetime => infinity,check => fun(V) -> publication(Source,V) end};
@@ -524,9 +532,9 @@ topic(<<"chat:",Id/binary>>) when byte_size(Id)=:=32 ->
 %% A Device's direct path to one neighbour: its ICE credentials and candidates,
 %% and the neighbour's agent they answer (ba_direct_path). The newest one stands.
 topic(<<"path">>) -> #{subject => device,lifetime => infinity,check => fun path/1};
-%% Stream setup, offer and answer as `path` is (ba_stream_format): a listener's
-%% endpoint for one attempt at a publisher's source, and the publisher's
-%% answer. The newest one stands; null means the listener stopped.
+%% Stream setup, direct between the two Devices (ba_stream_format): a
+%% listener's endpoint for one attempt at a publisher's source, and the
+%% publisher's answer; null means the listener stopped.
 topic(<<"listen:",Source/binary>>) when byte_size(Source)>0,byte_size(Source)=<128 ->
     #{subject => device,lifetime => infinity,check => fun ba_stream_format:check_listen/1};
 topic(<<"stream:",Source/binary>>) when byte_size(Source)>0,byte_size(Source)=<128 ->
@@ -559,6 +567,7 @@ deliver(#{author := A,topic := <<"levels">>,value := V}) -> ba_audio_observer:re
 deliver(#{topic := <<"levels_interest">>}) -> ba_audio_observer:levels_interest();
 deliver(#{author := A,topic := <<"response">>,value := V,revision := R}) ->
     ba_response_time:reported(A,V#{<<"revision">> => R});
+deliver(#{topic := <<"here">>}) -> gen_server:cast(ba_session_scope:ref(ba_session),refresh);
 deliver(#{topic := T}) when T=:= <<"privileges">>;T=:= <<"session_name">>;T=:= <<"response_setting">> ->
     gen_server:cast(ba_session_scope:ref(ba_session),gossip_changed);
 deliver(#{author := A,topic := <<"board:",Id/binary>>,value := #{<<"entry">> := Entry}}) ->
@@ -571,15 +580,19 @@ deliver(#{author := A,topic := <<"chat:",Id/binary>>,value := #{<<"text">> := Te
 deliver(#{author := A,topic := <<"request:",_/binary>>,value := V,revision := R}) ->
     ba_requests:deliver(A,V,R);
 deliver(#{author := A,topic := <<"path">>,value := V}) -> ba_direct_path:setup(A,V);
-deliver(#{author := A,topic := <<"listen:",Source/binary>>,value := V}) -> stream_setup(A,{listen,Source,V});
-deliver(#{author := A,topic := <<"stream:",Source/binary>>,value := V}) -> stream_setup(A,{stream,Source,V});
 deliver(#{topic := <<"kept:",Promise/binary>>,value := #{<<"kept">> := false,<<"revision">> := Seen}}) ->
     keeper(Promise,Seen);
 deliver(#{topic := <<"kept:",_/binary>>}) -> ok.
-stream_setup(Author,Setup) ->
+%% A direct record addressed to this Device.
+direct_in(#{author := A,topic := <<"answer:",Block/binary>>,value := V}) ->
+    <<ReadId:32/binary,":",N/binary>> = Block,
+    ba_reads:answered(A,ReadId,binary_to_integer(N),V);
+direct_in(#{author := A,topic := <<"listen:",Source/binary>>,value := V,revision := R}) -> stream_setup(A,R,{listen,Source,V});
+direct_in(#{author := A,topic := <<"stream:",Source/binary>>,value := V,revision := R}) -> stream_setup(A,R,{stream,Source,V}).
+stream_setup(Author,Revision,Setup) ->
     case ba_session_scope:whereis(ba_audio_receiver) of
         undefined -> ok;
-        Pid -> Pid ! {stream_setup,Author,Setup},ok
+        Pid -> Pid ! {stream_setup,Author,Revision,Setup},ok
     end.
 
 %% The part of this Device that keeps each kind of promise answers "not kept".

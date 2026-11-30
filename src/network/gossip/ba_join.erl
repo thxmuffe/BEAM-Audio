@@ -120,6 +120,9 @@ restore(Config,S) ->
     end.
 stop(S) ->
     case maps:find(monitor,S) of {ok,Ref} -> demonitor(Ref,[flush]);error -> ok end,
+    %% Others see this Device gone at once: its last promise, sent before its
+    %% gossip stops (and repeated through Reception as last words).
+    case ba_session_scope:whereis(ba_gossip) of undefined -> ok;_ -> ba_gossip:promise(<<"here">>,false) end,
     supervisor:terminate_child(ba_session_scope:ref(ba_sup),ba_session_runtime_sup),
     supervisor:delete_child(ba_session_scope:ref(ba_sup),ba_session_runtime_sup),
     ba_reception:reset(),(maps:with([remembered],S))#{state => idle,connection_state => unavailable}.

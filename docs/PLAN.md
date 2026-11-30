@@ -168,16 +168,16 @@ history and the 2026-11-21 on-device checklists, is in git history.
      Reception lists only publishers. At large scale digests still pass
      through Reception, so the direct control transport (Backlog) belongs here.
 4c. **Everything between Devices is gossip, sent directly (decided
-   2026-11-28; steps 1 and 3 built, 2, 4 and 5 not).** Two layers: the OTP layer decides and steers the
+   2026-11-28; built: steps 1–3 by 2026-11-29, 4–5 on 2026-11-30).** Two layers: the OTP layer decides and steers the
    whole process and talks to other Devices only by gossip; the audio stream
    layer is passive, opening ports and running audio processes when told.
    Rights, chat, playback requests and stream setup become gossip records
    like promises and observations; there are no other messages between
    Devices. Gossip repairs itself (digests repeat until records agree), so
    its transport needs no reliability: plain datagrams of at most about
-   1.2 kB. Today every message travels through Reception, every Device polls
-   Reception for present Devices every 2 s, and neighbours come only from
-   Reception. Steps:
+   1.2 kB. Before this, every message travelled through Reception, every
+   Device polled Reception for present Devices every 2 s, and neighbours came
+   only from Reception. Steps:
    1. *OTP-layer transport in BEAM (built 2026-11-28 for gossip).* One
       direct UDP path per neighbour (`ba_direct_path`) with NAT traversal by
       ex_ice (Elixir WebRTC's ICE agent, pure BEAM, Apache-2.0); Reception
@@ -208,14 +208,26 @@ history and the 2026-11-21 on-device checklists, is in git history.
       lines, the request board and policy statements, stream setup. Records
       meant for one Device are a scope to settle (PLAN 4b) so they need not
       reach the whole Session.
-   4. *Neighbours introduce neighbours.* Peer sampling after the Hybrid
-      Partial View protocol (Leitão et al. 2007): a few active neighbours
-      and a passive list of Devices heard of in gossip; a common neighbour
-      relays the path setup, as libp2p's Circuit Relay and DCUtR do; a lost
-      neighbour is replaced from the passive list.
-   5. *Reception on demand:* only when joining and when no neighbour is left;
-      no polling. Very large Sessions need Reception to return a small random
-      sample (a Reception change, made when size is tested).
+   4. *Neighbours introduce neighbours (built 2026-11-30).* Peer sampling
+      after the Hybrid Partial View protocol (Leitão et al. 2007), simplified:
+      an active view of at most 8 neighbours (`ba_session:select/5`) gets
+      gossip and direct paths. The passive view is every Device known: met in
+      gossip, found through Reception, or heard of through its own `device`
+      promise. Gossip already spreads those promises, so HyParView's shuffle
+      is not needed. A neighbour not heard for 30 s and without a connected
+      path is lost: it is replaced at random from the known, and it is not
+      taken back for 5 min unless heard again. Audio contracts still cover
+      every known Device, not only the active view. Not built: a common
+      neighbour relaying path setup (libp2p Circuit Relay, DCUtR). Path
+      promises reach a non-neighbour through Reception, or by gossip.
+   5. *Reception on demand (built 2026-11-30):* Reception is asked only while
+      the active view is empty (joining, or every neighbour lost), at once,
+      then at growing intervals up to every 30 s. A newcomer introduces
+      itself: its gossip reaches the Devices Reception named, and they take
+      it as a neighbour. Presence ("participants") is now Devices heard in the
+      last 30 s or with a connected path, not Reception's list. Very large
+      Sessions need Reception to return a small random sample (a Reception
+      change, made when size is tested).
    Reachability (4b) then means a direct path failed, not Reception's view.
 4d. **The invitation is the boundary; privileges are conventions (decided and
    built 2026-11-29).** *Owner:* a Device that goes on air
@@ -270,8 +282,8 @@ history and the 2026-11-21 on-device checklists, is in git history.
    too, but millions of Devices do not need a measurement from each. Thin
    them when scale is measured: a bounded random sample of reporters, or
    averaging inside gossip (push-sum). Response time already skips a report
-   when two others agree. The per-pair stream setup records (`listen:`,
-   `stream:`) are the part to keep to the two Devices and their neighbours.
+   when two others agree. Stream setup (`listen:`, `stream:`) is per pair
+   and already travels only between the two Devices (2026-11-30).
 6. **Code follows the Device model (owner, 2026-11-29).** The model is
    Devices that talk in gossip, directly or through Reception; there is no
    Session entity, Manager or master clock. A Session is only the namespace
@@ -288,9 +300,11 @@ history and the 2026-11-21 on-device checklists, is in git history.
      Metrics, if they grow, through the BEAM ecosystem's `telemetry` instead
      of own counters.
    - *One messaging path. Done 2026-11-30.* Everything between Devices is
-     a gossip record; the link protocol is gone. Stream setup is `listen:`
-     and `stream:` promises, reads are `request:` records answered in blocks
-     sent only to the requester ([ONE_MESSAGING_PATH.md](ONE_MESSAGING_PATH.md)).
+     a signed record; the link protocol is gone. Shared state is gossip.
+     What concerns two Devices only is a direct record, sent to its subject
+     and never kept: stream setup (`listen:`/`stream:`, resent until
+     answered) and read answers. Reads themselves are `request:` records
+     ([ONE_MESSAGING_PATH.md](ONE_MESSAGING_PATH.md)).
    - *Partial view.* Gossip state, the snapshot's `members` and
      `ba_monitor` cover every Device; with millions none may. Part
      of item 5.
@@ -357,8 +371,8 @@ history and the 2026-11-21 on-device checklists, is in git history.
   current value (2026-11-29): each change over 20 ms is an audible jump.
   250 ms and 2 s are fixed signed choices.
 - **No Manager; boards and gossip (2026-11-19).** Devices first meet through
-  Reception (today a sticky random sample of at most 32 neighbours; to become
-  first contact only, 4c). Signed, grow-only request boards; signed promises
+  Reception, which is first contact only (4c steps 4–5, 2026-11-30): a
+  sticky random sample of at most 32 asked while a Device has no neighbour. Signed, grow-only request boards; signed promises
   and observations (4b). Every Session message is
   sealed end to end. A join certificate signed by the invitation key proves
   admission per request; there is no membership list.
@@ -454,8 +468,8 @@ condensation. Noted 2026-11-28, not fixed yet (owner: note only):
   Response-time batches are gossiped every 0.25–2 s while playing; the
   metrics monitor asks for meter notes at most once a second. Outside gossip:
   (the hello every 10 s to each subscribed publisher went with
-  ONE_MESSAGING_PATH step 4), Reception
-  lookups every 2 s, and a check-in every 2 s until a policy arrives.
+  ONE_MESSAGING_PATH step 4; Reception lookups every 2 s went with 4c step 5),
+  and a check-in every 2 s until a policy arrives.
   Flooding itself delivers each note once per neighbour link (deduplicated by
   ID); Plumtree (epidemic broadcast trees) is the established way to cut that
   to about one copy per Device.

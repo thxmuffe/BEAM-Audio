@@ -1,5 +1,18 @@
 # Current implementation and validation
 
+## Stream setup direct between two Devices — 2026-11-30
+
+- Owner: stream setup concerns only the listener and the publisher, so it is
+  no longer gossip. `ba_gossip:direct/3` sends a signed record (`listen:`,
+  `stream:`, and the read `answer:` blocks) only to its subject; neither side
+  keeps or passes it on. The listener resends its endpoint every second until
+  answered, the publisher repeats its kept answer, and a closed attempt is
+  answered `closed` again; older messages are ignored by revision.
+- Verified: EUnit 174/174; smokes session-gossip, session-membership,
+  session-privileges and cli-session pass (session-gossip passed on its
+  second run: the shared Render Reception took over 25 s to wake). Not yet
+  heard with real audio; every Device must run this build.
+
 ## One messaging path, steps 5–6: reads in blocks, link protocol removed — 2026-11-30
 
 - Reads of another Device (`ba_reads`): a `request:` record of kind `read`
