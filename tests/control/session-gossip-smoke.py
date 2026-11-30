@@ -122,6 +122,18 @@ def main():
             # A signed read and its signed answer blocks (ba_reads).
             caps = local.request("capabilities", peer=peer)
             assert caps.get("ok") and len(caps["value"]["instance"]) == 32 and caps["value"]["device_name"], caps
+        # A network change on a: every gossip path is set up again at once
+        # (controller offers, controlled restarts) and carries datagrams again.
+        counts = {r: r.request("direct")[o.identity["id"]]["received"] for r, o in ((a, b), (b, a))}
+        assert a.request("api", request={"method": "network_changed"}) is not None
+        deadline = __import__("time").time() + 30
+        for local, remote in ((a, b), (b, a)):
+            peer = remote.identity["id"]
+            while not (local.request("direct").get(peer, {}).get("state") == "connected" and
+                       local.request("direct")[peer]["received"] > counts[local]):
+                assert __import__("time").time() < deadline, local.request("direct")
+                __import__("time").sleep(0.2)
+        assert a.request("capabilities", peer=b.identity["id"])["ok"]
         before = b.request("snapshot")["rejected"]
         assert a.request("attack", peer=b.identity["id"]) == {"ok": True}
         wait(b, lambda s: s["rejected"] >= before + 3)
@@ -130,7 +142,7 @@ def main():
             s = runtime.request("snapshot")
             assert s["node"] == "nonode@nohost" and s["nodes"] == []
             assert set(["ba_saved_sessions", "ba_device_config", "ba_reception_sup", "ba_sessions", "ba_settings", "ba_permission_pg"]) <= set(s["children"])
-        print("PASS: Session over real Reception, gossiped Device promises on a direct path, a signed read answered in blocks, forged and uninvited records refused")
+        print("PASS: Session over real Reception, gossiped Device promises on a direct path, paths set up again after a network change, a signed read answered in blocks, forged and uninvited records refused")
     finally:
         for runtime in runtimes:
             runtime.close()

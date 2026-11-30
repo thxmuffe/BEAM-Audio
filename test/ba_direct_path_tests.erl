@@ -31,3 +31,11 @@ new_credentials_answering_the_current_agent_mean_a_restart_test() ->
     %% answer then reaches an agent without remote credentials and is taken.
     ?assertEqual(restart,ba_direct_path:answer(controlling,path(<<"mine">>,<<"answer">>),setup(<<"restarted">>,<<"mine">>))),
     ?assertEqual(take,ba_direct_path:answer(controlling,path(<<"new">>,undefined),setup(<<"next">>,<<"new">>))).
+
+%% The controlled side's network changed and it started over: new credentials
+%% that answer nothing. A controller that had its answer offers again, once;
+%% before it had any answer, such a setup is still not an answer.
+a_controlled_side_that_starts_over_gets_a_new_offer_test() ->
+    ?assertEqual(restart,ba_direct_path:answer(controlling,path(<<"mine">>,<<"answer">>),setup(<<"fresh">>,null))),
+    ?assertEqual(ignore,ba_direct_path:answer(controlling,path(<<"mine">>,<<"answer">>),setup(<<"answer">>,null))),
+    ?assertEqual(ignore,ba_direct_path:answer(controlling,path(<<"mine">>,undefined),setup(<<"fresh">>,null))).

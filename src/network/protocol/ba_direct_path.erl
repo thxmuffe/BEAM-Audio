@@ -31,7 +31,7 @@
 %% list names that Device again or the neighbour offers a new path.
 -module(ba_direct_path).
 -behaviour(gen_server).
--export([start_link/0,neighbours/1,send/2,connected/1,setting_up/1,setup/2,reception_used/1,status/0]).
+-export([start_link/0,neighbours/1,send/2,connected/1,setting_up/1,setup/2,reception_used/1,status/0,network_changed/0]).
 -export([init/1,handle_call/3,handle_cast/2,handle_info/2,terminate/2]).
 -ifdef(TEST).
 -export([answer/3]).
@@ -61,6 +61,9 @@ send(Peer,Sealed) ->
     catch error:badarg -> {error,no_path}  % no direct paths in this Session scope
     end.
 status() -> gen_server:call(ba_session_scope:ref(?MODULE),status).
+%% This Device's network path changed (the host saw it): every path is set up
+%% again at once, in every Session, instead of waiting for ICE to fail.
+network_changed() -> [gen_server:cast(P,network_changed) || P <- ba_session_scope:all(?MODULE)],ok.
 %% Whether this side's path to Peer is connected now (a local read, no call).
 connected(Peer) -> try ets:member(table(),Peer) catch error:badarg -> false end.
 %% Whether this side's first path to Peer is still being set up (never yet
@@ -70,17 +73,21 @@ cast(Message) -> gen_server:cast(ba_session_scope:ref(?MODULE),Message).
 
 %% What a setup from a neighbour means for this side's path to it:
 %% take (set the remote credentials), restart (controller only) or ignore.
+%% A controlled side that starts over (its network changed) sends new
+%% credentials that answer nothing (`to` null): the controller restarts and
+%% offers once more.
 answer(_,#{remote := {U,_}},#{<<"ufrag">> := U}) -> ignore;
 answer(controlled,_,_) -> take;
 answer(controlling,#{local := L}=Path,#{<<"to">> := L}) ->
     case maps:is_key(remote,Path) of false -> take;true -> restart end;
+answer(controlling,#{remote := _},#{<<"to">> := null}) -> restart;
 answer(controlling,_,_) -> ignore.
 
 init([]) ->
     process_flag(trap_exit,true),
     ba_session_scope:new_table(?MODULE,[named_table,protected,set,{read_concurrency,true}]),
     {Pub,_}=ba_authentication:identity(),
-    {ok,#{id => binary:encode_hex(Pub),paths => #{},agents => #{},failed => []}}.
+    {ok,#{id => binary:encode_hex(Pub),paths => #{},agents => #{},failed => [],neighbours => []}}.
 
 %% #{Peer => #{state, received}}: received counts datagrams that came on the path.
 handle_call(status,_,#{paths := Paths}=S) ->
@@ -90,7 +97,14 @@ handle_call(_,_,S) -> {reply,{error,unsupported},S}.
 handle_cast({neighbours,Peers},#{paths := Paths,failed := Failed}=S) ->
     Gone=maps:keys(Paths)--Peers,
     Opened=lists:foldl(fun open/2,lists:foldl(fun close/2,S,Gone),[P || P <- Peers,not lists:member(P,Failed)]),
-    {noreply,Opened#{failed := [P || P <- Failed,lists:member(P,Peers)]}};
+    {noreply,Opened#{failed := [P || P <- Failed,lists:member(P,Peers)],neighbours := Peers}};
+%% A new network: the controlling side offers again; the controlled side
+%% restarts and tells the controller its new credentials, which makes the
+%% controller offer again (answer/3). Paths that failed open afresh.
+handle_cast(network_changed,#{paths := Paths,failed := Failed,neighbours := Peers}=S) ->
+    logger:notice("Direct paths: network changed; setting up again"),
+    Restarted=maps:fold(fun(Peer,Path,Acc) -> renew(Peer,Path,role(Peer,Acc),Acc) end,S,Paths),
+    {noreply,lists:foldl(fun open/2,Restarted#{failed := []},[P || P <- Failed,lists:member(P,Peers)])};
 handle_cast({setup,Peer,Value},#{failed := Failed}=S0) ->
     S=open(Peer,S0#{failed := lists:delete(Peer,Failed)}),
     Path=maps:get(Peer,maps:get(paths,S)),
@@ -162,6 +176,12 @@ remote(Peer,#{agent := Agent}=Path,#{<<"ufrag">> := U,<<"pwd">> := P,<<"candidat
             [promise(Peer,Next) || maps:is_key(local,Next)],
             put_path(Peer,Next,S)
     end.
+
+%% This side's network changed: as controller a new offer; as controlled a
+%% fresh agent, whose credentials (answering nothing) make the controller
+%% offer again (answer/3).
+renew(Peer,Path,controlling,S) -> restart(Peer,Path,S);
+renew(Peer,_,controlled,S) -> open(Peer,close(Peer,S)).
 
 %% The controller's new offer after the other side restarted.
 restart(Peer,#{agent := Agent}=Path,S) ->

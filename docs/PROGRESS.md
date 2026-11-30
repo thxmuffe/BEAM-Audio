@@ -1,5 +1,32 @@
 # Current implementation and validation
 
+## Gossip paths set up again at once on a network change — 2026-11-30
+
+- `network_changed` (from the iPhone and Mac hosts) now also reaches
+  `ba_direct_path` in every Session (and the audio receiver in every
+  Session, not only the current tab). The controlling side restarts and
+  offers again; the controlled side closes its agent and opens a fresh one,
+  whose credentials answer nothing, so the controller restarts and offers
+  once (`answer/3`). Paths that had failed open afresh.
+- First version: the controlled side restarted its own agent and kept the
+  remote credentials. A trace showed the controller then stuck in
+  `checking`, and the new smoke step failed 2 of 5 runs. With the fresh
+  agent, both directions were connected again in about 2 s, whichever side
+  changed.
+- Verified: EUnit 183/183 (new: a controlled side that starts over gets a
+  new offer). session-gossip-smoke now sends `network_changed` and waits for
+  both paths to carry datagrams again: passed 3 of 3. Other smokes below.
+
+## Mac app reports network changes — 2026-11-30
+
+- `NetworkPathWatcher` (OpenSoundKit, `NWPathMonitor`) reports any change of
+  the usable path, whatever the network, and the Mac host sends
+  `network_changed`. OTP then replaces its Reception connections and wakes
+  its media workers, as on the iPhone. The iPhone keeps its own equivalent
+  monitor for now.
+- Verified: `swift build` of OpenSoundKit and a type-check of the Mac app
+  sources (the same swiftc steps as macOS/build.sh). Not run in the app.
+
 ## Relays through a neighbour instead of Reception — 2026-11-30
 
 - Owner: Reception is only for the first connection to one Device. Records

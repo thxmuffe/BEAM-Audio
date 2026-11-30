@@ -49,7 +49,8 @@ history and the 2026-11-21 on-device checklists, is in git history.
    network loss; typing in chat with Wi-Fi off (the engine no longer holds
    up the windows); the speaker off by itself when nobody is on air, on when
    someone is, and Ask after a button press; Wi-Fi off and back with relays
-   through a neighbour; page zoom on iPhone and Mac; ON AIR pressed many
+   through a neighbour; the Mac app switching networks (Wi-Fi off/on,
+   Ethernet) reconnects at once; page zoom on iPhone and Mac; ON AIR pressed many
    times. Windows when its build is settled.
 
 ## Next
@@ -69,7 +70,14 @@ history and the 2026-11-21 on-device checklists, is in git history.
    Design, make-before-break, using what the engine already has:
    - *Detect at once.* OS path notifications on every platform (iOS/macOS
      `NWPathMonitor`, Windows `NotifyIpInterfaceChange`) instead of the 2 s
-     address poll. A vanished local address marks the connections bound to it
+     address poll. Built: iPhone, and the Mac app since 2026-11-30
+     (`NetworkPathWatcher` in OpenSoundKit); each sends `network_changed`, and
+     OTP replaces its Reception connections at once. Not built: Windows.
+     Gossip paths are set up again at once on `network_changed` too
+     (2026-11-30): the controlling side offers again, the controlled side
+     starts over with a fresh agent and the controller then offers. Both
+     came back in about 2 s in a local trace, instead of waiting about 20 s
+     for ICE to fail. The media path's own restart is unchanged. A vanished local address marks the connections bound to it
      dead immediately; do not wait for ICE consent to time out.
    - *Signal at once.* Reconnect Reception as soon as the path changes, rather
      than after the old TCP connection times out. Setup messages wait only for
