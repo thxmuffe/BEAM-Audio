@@ -14,7 +14,7 @@ ROOT = Path(__file__).resolve().parents[1]
 
 def lib_dir(app):
     elixir = shutil.which('elixir') or sys.exit('place-elixir-runtime: Elixir is required')
-    return Path(subprocess.run([elixir, '-e', f'IO.write(:code.lib_dir(:{app}))'],
+    return Path(subprocess.run([elixir, '-e', f'IO.write :code.lib_dir(:{app})'],
                                capture_output=True, text=True, check=True).stdout).resolve()
 
 

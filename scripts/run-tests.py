@@ -24,6 +24,16 @@ def prepare_tools():
         os.environ['PATH'] = os.pathsep.join([*(str(p) for p in bins if p.is_dir()), os.environ.get('PATH', '')])
         for name, path in [('MIX_HOME', tools/'mix'), ('HEX_HOME', tools/'hex'), ('MIX_REBAR3', tools/'rebar3')]:
             os.environ.setdefault(name, str(path))
+        # Multi-Device checks run a local Reception; compile it once with the pinned Elixir.
+        mix = shutil.which('mix')
+        if mix and not (CORE/'builds/Reception/mix/dev/lib/reception/ebin').is_dir():
+            # Hex renames each unpacked package; Windows refuses while a file
+            # scanner still holds new files, so a fresh fetch can need reruns
+            # (each keeps what it fetched). Excluding builds/ from scanning avoids it.
+            for _ in range(20):
+                if subprocess.run([mix, 'deps.get'], cwd=CORE/'services/reception').returncode == 0:
+                    break
+            subprocess.run([mix, 'compile'], cwd=CORE/'services/reception', check=True)
 
 
 def files(root):

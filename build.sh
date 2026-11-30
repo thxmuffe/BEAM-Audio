@@ -8,8 +8,10 @@ case "$PLATFORM" in
     # Windows (Git Bash): pinned OTP/rebar3, the core and the audio engine.
     python "$ROOT/scripts/platforms/Windows/setup.py"
     OTP="$ROOT/builds/intermediates/Windows/otp"
-    export PATH="$OTP/bin:$PATH" REBAR_CACHE_DIR="$ROOT/builds/intermediates/rebar-cache"
+    TOOLS="$ROOT/builds/intermediates/tools"
+    export PATH="$OTP/bin:$TOOLS/elixir/bin:$PATH" REBAR_CACHE_DIR="$ROOT/builds/intermediates/rebar-cache" MIX_HOME="$TOOLS/mix" HEX_HOME="$TOOLS/hex"
     (cd "$ROOT" && "$OTP/bin/escript.exe" "$ROOT/builds/intermediates/tools/rebar3" compile)
+    python "$ROOT/scripts/place-elixir-runtime.py"
     python "$ROOT/scripts/platforms/Windows/build-engine.py"
     echo "BEAM Audio build complete: windows. Artifacts: $ROOT/builds"
     exit 0 ;;

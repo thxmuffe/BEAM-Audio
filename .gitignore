@@ -16,6 +16,7 @@ Desktop.ini
 _build/
 deps/
 erl_crash.dump
+rebar3.crashdump
 target/
 /builds/
 .build/

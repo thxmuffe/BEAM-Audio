@@ -185,7 +185,7 @@ history and the 2026-11-21 on-device checklists, is in git history.
       path when connected. The setup is each side's `path` promise to the
       neighbour (ICE offer and answer, RFC 8445: the smaller Device ID offers,
       an answer names the agent it answers), so only the newest stands
-      (2026-11-28). Open: the Windows build does not fetch Elixir yet; a failed
+      (2026-11-28). The Windows build fetches pinned Elixir (2026-11-30). A failed
       path stays closed until the neighbour list names that Device again or
       it offers a new path; `path` promises reach the whole Session, as other
       records meant for one Device do (step 3).

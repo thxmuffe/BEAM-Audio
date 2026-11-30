@@ -80,7 +80,7 @@ From BEAM-Audio:
 
 On a Mac: OTP 29.1.2 / ERTS 17.1.1, rebar3, Elixir 1.20 (`brew install elixir`)
 and Xcode command-line tools. On Windows the build fetches the pinned OTP/rebar3
-itself; Windows does not yet fetch Elixir (open, PLAN 4c). Pinned downloads go
+and Elixir 1.20.5 (precompiled for OTP 29) itself. Pinned downloads go
 to the ignored `builds/`. Core compile does not need OpenSound. Use the CLI
 (`scripts/cli/beamaudio`) to inspect Devices.
 
