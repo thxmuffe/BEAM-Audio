@@ -213,7 +213,7 @@ history and the 2026-11-21 on-device checklists, is in git history.
       an active view of at most 8 neighbours (`ba_session:select/5`) gets
       gossip and direct paths. The passive view is every Device known: met in
       gossip, found through Reception, or heard of through its own `device`
-      promise. Gossip already spreads those promises, so HyParView's shuffle
+      promise. Gossip already spreads those promises, so the Hybrid Partial View shuffle
       is not needed. A neighbour not heard for 30 s and without a connected
       path is lost: it is replaced at random from the known, and it is not
       taken back for 5 min unless heard again. Audio contracts still cover
@@ -222,12 +222,21 @@ history and the 2026-11-21 on-device checklists, is in git history.
       promises reach a non-neighbour through Reception, or by gossip.
    5. *Reception on demand (built 2026-11-30):* Reception is asked only while
       the active view is empty (joining, or every neighbour lost), at once,
-      then at growing intervals up to every 30 s. A newcomer introduces
-      itself: its gossip reaches the Devices Reception named, and they take
-      it as a neighbour. Presence ("participants") is now Devices heard in the
-      last 30 s or with a connected path, not Reception's list. Very large
-      Sessions need Reception to return a small random sample (a Reception
-      change, made when size is tested).
+      then at growing intervals up to every 30 s. It is also asked when a
+      present Device has been silent for 10 s, at most that often, to tell a
+      crash from a quiet Device (gossip sends nothing while records agree). A
+      newcomer introduces itself: its gossip reaches the Devices Reception
+      named, and they take it as a neighbour.
+      Presence ("participants") comes from gossip first. A Device counts as
+      present when it was heard in the last 30 s, has a connected path, or
+      was listed by a recent look at the Session mailbox. It is gone at once
+      when it promises `here: false`, which Leave and shutdown send before
+      gossip stops. It is also gone when a look made after it was last heard
+      misses it (a crash, found in about 10 s). Reception's push presence
+      (watch) was tried and dropped: it follows the whole Device's connection,
+      which stays open after Leave. Very large Sessions need Reception to
+      return a small random sample (a Reception change, made when size is
+      tested).
    Reachability (4b) then means a direct path failed, not Reception's view.
 4d. **The invitation is the boundary; privileges are conventions (decided and
    built 2026-11-29).** *Owner:* a Device that goes on air

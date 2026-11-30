@@ -1,5 +1,28 @@
 # Current implementation and validation
 
+## Neighbours introduce neighbours; Reception on demand (PLAN 4c steps 4–5) — 2026-11-30
+
+- Active view (`ba_session:select/5`): at most 8 neighbours get gossip and
+  direct paths. The passive view is every known Device: met in gossip, found
+  through Reception, or author of a `device` promise. A neighbour silent for
+  30 s with no connected path is replaced at random and kept out for 5 min
+  unless heard again. Audio contracts still cover every known Device
+  (`contacts` in the Session view).
+- Reception lookups only while the active view is empty (at once, backing off
+  to 30 s), or when a present Device is silent for 10 s (at most every 10 s).
+  The 2 s polling is gone.
+- Presence: heard in 30 s, a connected path, or listed by a recent mailbox
+  look. Gone at once on `here: false`, which Leave and shutdown promise (new
+  self topic `here`). Gone when a later mailbox look misses it (a crash, about
+  10 s). Reception's push presence was tried and dropped: it is per
+  connection and outlives Leave.
+- Verified: EUnit 177/177 (new: active view selection, replacement and
+  cool-down). Session and CLI smokes pass. During development they showed
+  that presence needs the `here` promise (Leave) and the suspicion lookup
+  (crash), and caught a crash on a never-heard Device. Not checked in the
+  apps; mixed builds would still see each other, but older ones keep
+  polling.
+
 ## Stream setup direct between two Devices — 2026-11-30
 
 - Owner: stream setup concerns only the listener and the publisher, so it is

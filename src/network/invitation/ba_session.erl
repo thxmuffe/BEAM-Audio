@@ -16,7 +16,7 @@
 %% Pure, for tests.
 -export([select/5]).
 -define(LOOKUP_MS,2000).
-%% The active view (PLAN 4c step 4, after HyParView): the neighbours gossip and
+%% The active view (PLAN 4c step 4, after the Hybrid Partial View protocol): the neighbours gossip and
 %% direct paths go to. A neighbour not heard for ?LOST_MS and without a
 %% connected path is lost; it is replaced from the Devices known, and not
 %% taken back for ?COOLDOWN_MS unless it is heard again.
