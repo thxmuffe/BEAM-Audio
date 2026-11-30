@@ -12,7 +12,7 @@ def load(name,path):
     spec=importlib.util.spec_from_file_location(name,path)
     module=importlib.util.module_from_spec(spec);spec.loader.exec_module(module)
     return module
-control=load('control',HERE/'session-control-smoke.py')
+control=load('control',HERE/'session-gossip-smoke.py')
 local_reception=load('local_reception',HERE.parent/'Reception/local_reception.py')
 local_reception.ERL=Path(shutil.which('erl'))
 
@@ -24,7 +24,7 @@ def main():
     receptions,runtimes=[],[]
     paths=list((control.ROOT/'builds/intermediates/control/default/lib').glob('*/ebin'))
     output=control.ROOT/'builds/intermediates/session-control-check';output.mkdir(parents=True,exist_ok=True)
-    subprocess.run([shutil.which('erlc'),'-Werror','-o',str(output),str(HERE/'ba_session_control_probe.erl')],check=True)
+    subprocess.run([shutil.which('erlc'),'-Werror','-o',str(output),str(HERE/'ba_session_probe.erl')],check=True)
     paths=[output,*paths]
     with tempfile.TemporaryDirectory() as state:
         def runtime(name,seed=None):
@@ -38,11 +38,10 @@ def main():
             for r,peer in ((a,b),(b,a)):
                 control.wait(r,lambda s:peer.identity['id'] in s['membership']['participants'])
         def connect(a,b):
+            # Met: each has heard the other's gossip.
             present(a,b)
-            if b.identity['id'] not in a.request('snapshot')['links']:
-                reply=a.request('connect',peer=b.identity['id']);assert reply.get('ok'),reply
             for r,peer in ((a,b),(b,a)):
-                control.wait(r,lambda s:s['links'].get(peer.identity['id'],{}).get('stage')=='authorized')
+                control.wait(r,lambda s:peer.identity['id'] in s['heard'])
         try:
             receptions.extend(local_reception.start_reception(p) for p in ports)
             urls=[f'ws://127.0.0.1:{p}/reception' for p in ports]
@@ -62,10 +61,8 @@ def main():
             control.wait(a,lambda s:y.identity['id'] not in s['membership']['participants'])
             assert y.request('join_session',invitation=invitation)['ok']
             authorized(y);sync(a,x,y);connect(x,y)
-            # Joined Devices hold the default rights (ba_session:defaults/0).
+            # Any joined Device may read another's public capabilities.
             assert x.request('capabilities',peer=y.identity['id'])['ok']
-            for r in members:
-                assert a.request('grant',peer=r.identity['id'],permissions=['capabilities_read','stream_read'])['ok']
             sync(a,x,y);connect(x,y)
             assert x.request('capabilities',peer=y.identity['id'])['ok']
             assert y.request('capabilities',peer=x.identity['id'])['ok']
@@ -107,7 +104,7 @@ def main():
                         break
                     assert time.monotonic()<end,lifecycle
                     time.sleep(.1)
-            print('PASS: shared invitation admits distinct Devices; leave/rejoin; removed Device returns by invitation; two independent Receptions; capability-limited messages; explicit grants; Reception failure isolation; revocation; ephemeral teardown; no OTP distribution or apps')
+            print('PASS: shared invitation admits distinct Devices; leave/rejoin; removed Device returns by invitation; two independent Receptions; signed reads; Reception failure isolation; revocation; ephemeral teardown; no OTP distribution or apps')
         finally:
             for r in runtimes:r.close()
             for d in receptions:

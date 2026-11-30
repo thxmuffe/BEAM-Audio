@@ -446,7 +446,7 @@ promise(Peer,Topic,Value) ->
 
 session() ->
     try ba_session:current() of
-        {ok,#{policy := #{session := Session}}} -> {ok,Session};
+        {ok,#{session := Session}} -> {ok,Session};
         _ -> {error,unavailable}
     catch exit:_ -> {error,unavailable} end.
 membership() -> try ba_session:current() catch exit:_ -> {error,unavailable} end.

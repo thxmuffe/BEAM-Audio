@@ -110,7 +110,10 @@ info({'DOWN',_,process,Pid,_},#{peers := Peers}=S) when is_map_key(Pid,Peers) ->
     Next=S#{peers := maps:remove(Pid,Peers)},route(Next),{noreply,Next};
 info({'DOWN',_,process,Engine,_},#{engine := Engine}=S) ->
     unpublish(S),{noreply,(clear(S))#{state := error,error => <<"The audio engine stopped; see chat for its report.">>}};
-info({'DOWN',_,process,_,_},S) -> {stop,owner_down,stop_capture(S)};
+%% Its owner stopped (a Session ending, a stream closing): an orderly stop, not
+%% a crash, so OTP reports nothing; debug only.
+info({'DOWN',_,process,_,_},S) ->
+    logger:debug("Audio capture stops with its owner"),{stop,{shutdown,owner_down},stop_capture(S)};
 info(_,S) -> {noreply,S}.
 
 terminate(_,S) -> stop_capture(S),ok.

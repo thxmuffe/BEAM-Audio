@@ -1,5 +1,31 @@
 # Current implementation and validation
 
+## One messaging path, steps 5–6: reads in blocks, link protocol removed — 2026-11-30
+
+- Reads of another Device (`ba_reads`): a `request:` record of kind `read`
+  (capabilities with or without metrics, or an inspect log chunk), answered
+  in `answer:<id>:<n>` blocks of at most 720 data bytes. The blocks are signed
+  records sent only to the requester, never kept or passed on; an incomplete
+  read is asked once more after 2.5 s. The Inspect consent decides, as before.
+- Removed: `ba_session_control`, `ba_session_control_protocol` (about 700
+  lines) and their tests, the `session_control` Reception type, and
+  SESSION_CONTROL_PROTOCOL.md. Requests go straight to gossip, and
+  `ba_requests` validates each kind and checks no rights. The Session view
+  is now session, invitation, join, envelope and neighbours (no policy,
+  members, defaults, removed, routes or until); the `revoked` state is gone.
+- Log noise: audio captures and routes that stop with their owner end with
+  `{shutdown,owner_down}` (an orderly stop, no crash report) and a debug line.
+- Owner: Windows page zoom is good.
+- Verified: EUnit 173/173 (the link protocol's tests went). Smokes
+  session-gossip (renamed from session-control, with forged and uninvited
+  records refused and a read across real Reception), membership,
+  crash-chat, device-label, peer-admission, privileges, kick, reconnect,
+  restart, parallel-sessions, cli-session, cli-api, cli-session-memory,
+  naming, DeviceWeb EUnit and desktop-web-instances all pass. Two CLI
+  Devices: a log read without Inspect consent was refused; with consent a
+  20 KB log arrived in 0.64 s with an identical checksum. Not checked in the
+  apps; every Device must run this build.
+
 ## Owner test of step 4, the Apple bridge and Device names — 2026-11-29
 
 - Owner retest with the coalescing bridge (iPhone 12 mini, Wi-Fi off): the

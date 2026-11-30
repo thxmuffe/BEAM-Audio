@@ -81,7 +81,7 @@ change_in(Held,Device,Wire,#{id := Id}=S) ->
             case ba_hex:valid(Device,64) of
                 %% Giving answers the open requests for it, on every copy.
                 true ->
-                    Reply = ba_session_control:session_request([Device],
+                    Reply = ba_gossip:request(Device,
                         #{<<"kind">> => <<"privilege">>,<<"privilege">> => Wire,<<"held">> => Held}),
                     {Reply,case Held of true -> answer(granted,Device,Wire,S);false -> S end};
                 false -> {{error,unknown_device},S}

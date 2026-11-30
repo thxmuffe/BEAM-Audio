@@ -70,7 +70,8 @@ all of them. The service needed no change for this.
 
 Link and Session semantics are in [SESSION_MEMBERSHIP.md](SESSION_MEMBERSHIP.md). The
 payload a Device sends is opaque to Reception: a sealed Session message
-(`{"type":"session_control"|"session_gossip","session":ID,"packet":...}`).
+(`{"type":"session_gossip","session":ID,"packet":...}`); since the link
+protocol was removed (2026-11-30) gossip is the only type.
 Chat messages contain `id`, `sender`, `text`, `time` (Unix milliseconds). There
 is no exchange of executable terms or dynamic module/function names.
 

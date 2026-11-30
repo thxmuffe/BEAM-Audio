@@ -21,8 +21,8 @@ put them together are in `src/Apps/<platform>` (OpenSound),
 - **Identity stays.** The Keychain/identity storage identifiers and the
   identity seed are not formats. Changing them would create a new Device
   Identity.
-- **One messaging path comes after the refactor.** The link protocol
-  (`ba_session_control*`) only moves for now; it is replaced later.
+- **One messaging path came after the refactor.** The link protocol was
+  removed on 2026-11-30 (ONE_MESSAGING_PATH.md).
 - **One step at a time.** Each step is a move or a rename plus its tests and
   docs. Claude stops after each step so the owner can test and commit.
 
@@ -90,6 +90,7 @@ How this Device answers (policies, the person's approval) is in `configuration/`
 |---|---|
 | ba_requests | the request/approval pipeline |
 | ba_request_board | signed request entries |
+| ba_reads | reads of another Device's private state, answered in blocks |
 | ba_privileges | asking for, giving and taking privileges; their promises; the request board's answers |
 
 ### `network/authentication/`: who wrote a message, and whether it holds the link
@@ -112,7 +113,6 @@ observations, lifetimes, digests, anti-entropy and when to send.
 |---|---|
 | ba_cose, ba_hex, ba_json | COSE framing (CBOR, signing and sealing), wire IDs, bounded JSON |
 | ba_direct_path | direct ICE/STUN paths to neighbours (ex_ice) |
-| ba_session_control, ba_session_control_protocol | signed link protocol, replaced later |
 
 Reception is its own part below. Audio's ICE runs in the native engine
 (libjuice), configured from `audio_engine/`.

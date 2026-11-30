@@ -16,7 +16,7 @@ def load(name,path):
     return module
 
 
-control=load('control',HERE/'session-control-smoke.py')
+control=load('control',HERE/'session-gossip-smoke.py')
 local_reception=load('local_reception',HERE.parent/'Reception/local_reception.py')
 local_reception.ERL=Path(shutil.which('erl'))
 
@@ -27,7 +27,7 @@ def main():
         port=sock.getsockname()[1]
     output=control.ROOT/'builds/intermediates/crash-chat-check'
     output.mkdir(parents=True,exist_ok=True)
-    subprocess.run(['erlc','-Werror','-o',str(output),str(HERE/'ba_session_control_probe.erl')],check=True)
+    subprocess.run(['erlc','-Werror','-o',str(output),str(HERE/'ba_session_probe.erl')],check=True)
     paths=[output,*list((control.ROOT/'builds/intermediates/control/default/lib').glob('*/ebin'))]
     reception=local_reception.start_reception(port)
     runtimes=[]
@@ -42,15 +42,15 @@ def main():
         # A peer is routable only once both see each other present.
         for node,peer in ((a,b),(b,a)):
             control.wait(node,lambda s:peer.identity['id'] in s['membership']['participants'])
-        reply=a.request('connect',peer=b.identity['id']);assert reply.get('ok'),reply
+        # Gossip from the other Device has come in: they have met.
         for node,peer in ((a,b),(b,a)):
-            control.wait(node,lambda s:s['links'].get(peer.identity['id'],{}).get('stage')=='authorized')
+            control.wait(node,lambda s:peer.identity['id'] in s['heard'])
         assert a.request('crash_test_worker')['ok']
         deadline=time.monotonic()+10
         while True:
             history=b.request('chat_history')
             # Other lines (privileges heard as promises) may come first.
-            if any(m['text']=='System: ba_session_control_probe stopped (badmatch).' for m in history):
+            if any(m['text']=='System: ba_session_probe stopped (badmatch).' for m in history):
                 assert 'PRIVATE_EXCEPTION' not in str(history)
                 break
             assert time.monotonic()<deadline,'Crash notice was not delivered'

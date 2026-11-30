@@ -30,7 +30,7 @@ class Runtime:
         self.messages = queue.Queue()
         self.process = subprocess.Popen(
             [executable or shutil.which("erl"), "+S", "2", "-noshell", "-pa", *map(str, paths),
-             "-s", "ba_session_control_probe", "main"],
+             "-s", "ba_session_probe", "main"],
             stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
             env=env, text=True, encoding="utf-8")
         self.stderr_lines=deque(maxlen=32)
@@ -94,7 +94,7 @@ def main():
     output = ROOT / "builds/intermediates/session-control-check"
     output.mkdir(parents=True, exist_ok=True)
     subprocess.run([shutil.which("erlc"), "-Werror", "-o", str(output),
-                    str(Path(__file__).with_name("ba_session_control_probe.erl"))], check=True)
+                    str(Path(__file__).with_name("ba_session_probe.erl"))], check=True)
     runtimes = []
     try:
         for _ in range(2):
@@ -105,15 +105,12 @@ def main():
         invitation = a.request("invite")["value"]
         assert b.request("join", invitation=invitation, reception=args.url)["ok"]
         wait(b, lambda s: s["membership"]["state"] == "authorized")
-        assert a.request("grant", peer=b.identity["id"],
-                         permissions=["capabilities_read"])["ok"]
         # A peer is routable only once both see each other present.
         for local, remote in ((a, b), (b, a)):
             wait(local, lambda s: remote.identity["id"] in s["membership"]["participants"])
-        assert a.request("connect", peer=b.identity["id"]) == {"ok": True}
         for local, remote in ((a, b), (b, a)):
             peer = remote.identity["id"]
-            wait(local, lambda s: s["links"].get(peer, {}).get("stage") == "authorized")
+            wait(local, lambda s: peer in s["heard"])
             # The peer's name arrives as its signed promise, by digest exchange,
             # and gossip has a direct path: Reception carried only its setup.
             wait(local, lambda s: peer in s["membership"].get("device_facts", {}))
@@ -122,7 +119,7 @@ def main():
                     local.request("direct")[peer]["received"] == 0:
                 assert __import__("time").time() < deadline, local.request("direct")
                 __import__("time").sleep(0.2)
-            # A signed request and its signed reply cross the authorized link.
+            # A signed read and its signed answer blocks (ba_reads).
             caps = local.request("capabilities", peer=peer)
             assert caps.get("ok") and len(caps["value"]["instance"]) == 32 and caps["value"]["device_name"], caps
         before = b.request("snapshot")["rejected"]
@@ -133,7 +130,7 @@ def main():
             s = runtime.request("snapshot")
             assert s["node"] == "nonode@nohost" and s["nodes"] == []
             assert set(["ba_saved_sessions", "ba_device_config", "ba_reception_sup", "ba_sessions", "ba_settings", "ba_permission_pg"]) <= set(s["children"])
-        print("PASS: status/capabilities over real Reception, gossiped Device promises on a direct path, signed and verified requests, link authorization and attack rejection")
+        print("PASS: Session over real Reception, gossiped Device promises on a direct path, a signed read answered in blocks, forged and uninvited records refused")
     finally:
         for runtime in runtimes:
             runtime.close()

@@ -52,10 +52,10 @@ command(#{<<"method">> := <<"inspect">>,<<"device">> := Device}=R) ->
             Query=#{<<"log">> => Log,<<"offset">> => maps:get(<<"offset">>,R,0),<<"length">> => maps:get(<<"length">>,R,ba_inspection:chunk_size())},
             Request=maps:merge(Query,maps:with([<<"version">>],R)),
             ok=ba_inspection:validate_request(Request),
-            case Local of true -> ba_inspection:read(Request,<<"local">>);false -> ba_session_control:read_inspection(Device,Request) end;
+            case Local of true -> ba_inspection:read(Request,<<"local">>);false -> ba_reads:read(Device,Request#{<<"read">> => <<"inspect">>},8000) end;
         error -> case Local of
             true -> ba_inspection:capabilities(true,<<"local">>);
-            false -> ba_session_control:read_capabilities(Device,true)
+            false -> ba_reads:read(Device,#{<<"read">> => <<"capabilities">>,<<"metrics">> => true},8000)
         end
     end;
 command(#{<<"method">> := <<"monitor">>}=R) -> {ok,ba_monitor:snapshot(#{metrics => maps:get(<<"metrics">>,R,false),plain => maps:get(<<"plain">>,R,[])})};

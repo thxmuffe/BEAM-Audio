@@ -97,7 +97,7 @@ fixture(Fun) ->
     Gossip = spawn(fun Loop() -> receive {'$gen_cast',{make,Subject,Topic,Value}} -> Parent ! {promised,Subject,Topic,Value},Loop() end end),
     true = register(ba_gossip,Gossip),
     Session = spawn(fun Loop() -> receive {'$gen_call',From,current} ->
-        gen_server:reply(From,{ok,#{policy => #{session => maps:get(session,I),peers => #{Peer => []}}}}),Loop() end end),
+        gen_server:reply(From,{ok,#{session => maps:get(session,I),neighbours => [Peer]}}),Loop() end end),
     true = register(ba_session,Session),
     Old = application:get_env(ba_core,audio_clock_adapter),application:set_env(ba_core,audio_clock_adapter,?MODULE),
     R = #{intent => I,state => waiting_for_source,media => undefined,retry_at => erlang:monotonic_time(millisecond)-1,packets => 0},

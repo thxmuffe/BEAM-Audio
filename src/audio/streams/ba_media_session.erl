@@ -120,7 +120,8 @@ handle_info(retry_speaker,#{open := false}=S) -> {noreply,start_speaker(S)};
 handle_info(retry_provide,#{open := false,ice_local := Description}=S) -> {noreply,describe(Description,S)};
 handle_info(setup_timeout,#{open := false}=S) -> {stop,engine_setup_timeout,S};
 handle_info({'DOWN',_,process,Engine,_},#{engine := Engine}=S) -> {stop,audio_engine_down,maps:without([ssrc,conn],S)};
-handle_info({'DOWN',_,process,_,_},S) -> {stop,owner_down,S};
+%% The owner (receiver or capture) stopped: an orderly stop, debug only.
+handle_info({'DOWN',_,process,_,_},S) -> logger:debug("Audio route stops with its owner"),{stop,{shutdown,owner_down},S};
 handle_info(_,S) -> {noreply,S}.
 
 terminate(_,#{engine := Engine}=S) ->

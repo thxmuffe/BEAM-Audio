@@ -1,5 +1,5 @@
 %% Disposable integration harness, never packaged as a runtime command endpoint.
--module(ba_session_control_probe).
+-module(ba_session_probe).
 -export([main/0,crash_child/0]).
 crash_child() -> {ok,spawn_link(fun() -> receive crash -> exit({badmatch,<<"PRIVATE_EXCEPTION">>}) end end)}.
 
@@ -25,37 +25,9 @@ loop(Id,Cap) ->
 command(#{<<"op">> := <<"start_runtime">>},_,_) -> ensure_started(),ba_device_state:snapshot();
 command(#{<<"op">> := <<"chat_history">>},_,_) -> ba_chat:history();
 %% The app path: the same Device API the windows use (it also records Session memory).
-%% Like the CLI and the apps: the app layer, so the audio worker (which opens links) runs.
+%% Like the CLI and the apps: the app layer, so the audio worker runs.
 command(#{<<"op">> := <<"configure_app">>},_,_) ->
     application:load(ba_core),result(ba_device_state:configure(#{platform => mac,consent => #{speaker => false,microphone => false,broadcast => false}}));
-command(#{<<"op">> := <<"debug_control">>},_,_) ->
-    #{protocol := P}=sys:get_state(ba_session_scope:ref(ba_session_control)),
-    #{peers => [binary:part(K,0,6) || K <- maps:keys(maps:get(peers,maps:get(policy,P,#{}),#{}))],
-      deadline => maps:get(membership_deadline,P,none),now => erlang:monotonic_time(millisecond),
-      links => [binary:part(K,0,6) || K <- maps:keys(maps:get(links,P,#{}))],
-      control_pid => list_to_binary(pid_to_list(ba_session_scope:whereis(ba_session_control))),
-      rejection => list_to_binary(io_lib:format("~p",[maps:get(last_rejection,sys:get_state(ba_session_scope:ref(ba_session_control)),none)])),
-      diag => list_to_binary(io_lib:format("~p",[ba_diagnostics:view(sys:get_state(ba_session_scope:ref(ba_session_control)))])),
-      config_hash => erlang:phash2(maps:get(config,sys:get_state(ba_session_scope:ref(ba_session_control)))),
-      routes => erlang:phash2(maps:get(routes,maps:get(config,sys:get_state(ba_session_scope:ref(ba_session_control))))),
-      revision => maps:get(revision,maps:get(policy,P,#{}),none),
-      membership => case ba_session:current() of
-          {ok,#{policy := #{peers := Peers}}} -> [binary:part(K,0,6) || K <- maps:keys(Peers)];
-          Other -> list_to_binary(io_lib:format("~p",[Other])) end};
-command(#{<<"op">> := <<"debug_trace_start">>},_,_) ->
-    Collector=spawn(fun() -> (fun Loop(Acc) -> receive {get,From} -> From ! {traced,lists:reverse(Acc)},Loop(Acc);
-        {trace,_,call,{M,F,Args}} -> Loop([{M,F,length(Args),case {F,Args} of
-            {handle_info,[Msg|_]} when is_tuple(Msg) -> element(1,Msg);{handle_info,[Msg|_]} when is_atom(Msg) -> Msg;
-            {close_peer,[_,Reason|_]} -> Reason;{rejected,[Reason|_]} -> Reason;{reset,[Reason|_]} -> Reason;_ -> x end}|Acc]);
-        _ -> Loop(Acc) end end)([]) end),
-    register(ba_debug_collector,Collector),
-    erlang:trace(ba_session_scope:whereis(ba_session_control),true,[call,{tracer,Collector}]),
-    erlang:trace_pattern({ba_session_control,'_','_'},true,[local]),
-    erlang:trace_pattern({ba_session_control_protocol,'_','_'},true,[local]),#{ok => true};
-command(#{<<"op">> := <<"debug_trace_get">>},_,_) ->
-    ba_debug_collector ! {get,self()},
-    receive {traced,L} -> [list_to_binary(io_lib:format("~p:~p/~p ~p",[M,F,A,X])) || {M,F,A,X} <- L,
-        not lists:member(F,[now_ms,hex,uint,exact,fresh,nonces,decode,put,format_status])] after 2000 -> [] end;
 %% Through the Device's tabs, as the apps send it; follow the tab it names.
 command(#{<<"op">> := <<"api">>,<<"request">> := Request},_,_) ->
     ensure_started(),Reply=ba_sessions:request(Request),
@@ -91,7 +63,7 @@ command(#{<<"op">> := <<"lifecycle">>},_,_) ->
       mailboxes => lists:sum([try map_size(maps:get(boxes,sys:get_state(P,1000),#{})) catch exit:_ -> 0 end
           || P <- maps:values(ba_reception_sup:connections())]),
       live => [atom_to_binary(N) || N <- [ba_session_runtime_sup,ba_session,
-        ba_device_sup,ba_session_control,ba_clock_sup,ba_clock,
+        ba_device_sup,ba_reads,ba_clock_sup,ba_clock,
         ba_audio_sup,ba_audio_receiver],is_pid(ba_session_scope:whereis(N))]};
 %% Scheduler evidence (OTP system_monitor): which processes/ports held a
 %% scheduler or garbage-collected for longer than 40 ms. Test diagnostics only.
@@ -132,33 +104,34 @@ command(#{<<"op">> := <<"gossip">>},_,_) ->
     S=sys:get_state(ba_session_scope:ref(ba_gossip)),
     #{topics => maps:fold(fun({_,_,Topic},_,Acc) -> Acc#{Topic => maps:get(Topic,Acc,0)+1} end,#{},maps:get(records,S)),
       rejected => maps:get(rejected,S),peers => maps:get(peers,S),pending => map_size(maps:get(pending,S)),
-      context => maps:get(context,S)=/=undefined,trickle => maps:get(trickle,S),
-      control => maps:get(diagnostics,ba_session_control:snapshot(),#{})};
+      context => maps:get(context,S)=/=undefined,trickle => maps:get(trickle,S)};
+%% Reception, this Device in the Session, the Devices whose gossip came in
+%% (ms ago) and the records gossip refused.
 command(#{<<"op">> := <<"snapshot">>},_,_) ->
-    (ba_session_control:snapshot())#{node => atom_to_binary(node()),
-        nodes => [atom_to_binary(N) || N <- nodes()],
-        children => lists:sort([atom_to_binary(N) || {N,_,_,_} <- supervisor:which_children(ba_sup),is_atom(N)])};
-command(#{<<"op">> := <<"connect">>,<<"peer">> := Peer},_,_) ->
-    result(ba_session_control:connect(Peer));
+    #{reception => ba_reception:status(),membership => ba_session:status(),heard => ba_gossip:heard(),
+      rejected => maps:get(rejected,sys:get_state(ba_session_scope:ref(ba_gossip))),
+      node => atom_to_binary(node()),nodes => [atom_to_binary(N) || N <- nodes()],
+      children => lists:sort([atom_to_binary(N) || {N,_,_,_} <- supervisor:which_children(ba_sup),is_atom(N)])};
+%% A signed read and its signed answer blocks (ba_reads).
 command(#{<<"op">> := <<"capabilities">>,<<"peer">> := Peer},_,_) ->
-    result(ba_session_control:read_capabilities(Peer));
+    result(ba_reads:read(Peer,#{<<"read">> => <<"capabilities">>,<<"metrics">> => false},7000));
+%% Local harness access only: a forged record (another key's signature), an
+%% uninvited one (no valid join certificate) and an envelope that does not
+%% open, all sent to Peer through Reception. Each is refused and counted.
 command(#{<<"op">> := <<"attack">>,<<"peer">> := Peer},Id,_) ->
-    %% Local harness access only: sign forbidden/replayed packets as the real sender.
-    %% Same body fields as ba_session_control_protocol:outgoing/6.
-    #{protocol := P,config := #{policy := #{session := Session,join := Join,revision := Revision}}} =
-        sys:get_state(ba_session_scope:ref(ba_session_control)),
-    #{instance := Link,seq := Seq} = P,
-    Body = #{<<"v">> => 4,<<"from">> => Id,<<"to">> => Peer,<<"session">> => Session,
-        <<"join">> => Join,<<"revision">> => Revision,
-        <<"link">> => Link,<<"seq">> => Seq+1,<<"sent">> => os:system_time(millisecond),
-        <<"request">> => binary:copy(<<"0">>,32),<<"op">> => <<"capabilities.read">>,<<"payload">> => #{}},
-    Private = maps:get(private,P),
-    Forbidden = ba_session_control_protocol:seal(Body#{<<"op">> => <<"unsupported.op">>},Private),
-    {_FakePub,FakePriv} = crypto:generate_key(eddsa,ed25519),
-    Forged = ba_session_control_protocol:seal(Body#{<<"op">> => <<"capabilities.read">>},FakePriv),
-    Replay = ba_session_control_protocol:seal(Body#{<<"seq">> := 0,<<"op">> => <<"capabilities.read">>},Private),
+    {ok,#{session := Session,invitation := Invitation,join := Join,envelope := Key}}=ba_session:current(),
+    Ctx=#{session => Session,invitation => Invitation,join => Join},
+    {_,FakePriv}=crypto:generate_key(eddsa,ed25519),
+    {StrangerPub,StrangerPriv}=crypto:generate_key(eddsa,ed25519),Stranger=binary:encode_hex(StrangerPub),
+    Facts=#{<<"name">> => <<"Forged">>,<<"playback_control">> => null,<<"audio_error">> => false},
+    Now=erlang:system_time(millisecond),
+    Forged=ba_gossip:sign(Ctx,Id,FakePriv,{Id,<<"device">>,Facts},Now),
+    Uninvited=ba_gossip:sign(Ctx#{join := binary:copy(<<"0">>,128)},Stranger,StrangerPriv,{Stranger,<<"device">>,Facts},Now),
+    Seal=fun(Packets) -> ba_cose:encrypt0(Key,<<"beamaudio-gossip/v1:",Session/binary>>,ba_cose:encode(#{<<"kind">> => <<"records">>,
+        <<"records">> => maps:from_list([{ba_gossip:key_id({N,N,<<"device">>}),P} || {N,P} <- Packets])})) end,
+    Wires=[Seal([{Id,Forged}]),Seal([{Stranger,Uninvited}]),crypto:strong_rand_bytes(64)],
     %% Reception frames are text: binary packets travel base64, like real ones.
-    [ok = ba_reception:send(Peer,<<"session_control">>,base64:encode(Wire)) || Wire <- [Forbidden,Forged,Replay]],
+    [ok=ba_reception:send(Peer,<<"session_gossip">>,base64:encode(W)) || W <- Wires],
     #{ok => true};
 command(#{<<"op">> := <<"clock_snapshot">>},_,_) -> ba_clock:status();
 command(#{<<"op">> := <<"clock_audio_ready">>},_,_) ->
@@ -167,7 +140,6 @@ command(#{<<"op">> := <<"clock_audio_ready">>},_,_) ->
 command(#{<<"op">> := <<"offset_set">>,<<"offset_ms">> := Value},_,_) -> result(ba_response_time:set(Value));
 command(#{<<"op">> := <<"clock_restart">>},_,_) ->
     restart(ba_clock),#{ok => true,initial => ba_clock:status()};
-command(#{<<"op">> := <<"control_reset">>},_,_) -> restart(ba_session_control),#{ok => true};
 command(#{<<"op">> := <<"backend_ids">>},_,_) ->
     %% Supervisor reports include child start arguments. Identity must be loaded
     %% inside each relay, never supplied in its child specification.
@@ -176,25 +148,9 @@ command(#{<<"op">> := <<"backend_ids">>},_,_) ->
         nomatch = binary:match(term_to_binary(Spec),Private)
      end || URL <- maps:keys(ba_reception_sup:connections())],
     #{processes => maps:from_list([{atom_to_binary(N),list_to_binary(pid_to_list(ba_session_scope:whereis(N)))} || N <-
-        [ba_reception,ba_session,ba_device_sup,ba_session_control,ba_clock]]),
-      links => maps:map(fun(_,V) -> maps:get(id,V) end,maps:get(links,maps:get(protocol,sys:get_state(ba_session_scope:ref(ba_session_control)))))};
+        [ba_reception,ba_session,ba_device_sup,ba_reads,ba_clock]])};
 command(#{<<"op">> := <<"reception_crash">>,<<"reception">> := URL},_,_) ->
     P = maps:get(URL,ba_reception_sup:connections()),exit(P,kill),#{ok => true};
-command(#{<<"op">> := <<"renewal_prepare">>,<<"lease_ms">> := Lease},_,_) when Lease>=2000,Lease=<60000 ->
-    application:load(ba_core),application:set_env(ba_core,control_session_lease_ms,Lease),#{ok => true};
-command(#{<<"op">> := <<"block_handshakes">>},_,_) ->
-    %% Test-only network fault: keep membership/time/data traffic, drop control
-    %% handshakes and renewal proofs. Production code has no such bypass/switch.
-    %% Deliveries go to the per-mailbox owner (one per Session scope) when one is
-    %% registered, else to the connection's default owner; wrap every recipient.
-    [sys:replace_state(P,fun(S) ->
-        Owners=maps:get(mailbox_owners,S,#{}),
-        Filters=maps:from_list([{O,spawn(fun() -> filter_handshakes(O) end)} || O <- lists:usort(maps:values(Owners))]),
-        Default=maps:get(owner,S),
-        S#{owner := spawn(fun() -> filter_handshakes(Default) end),
-           mailbox_owners => maps:map(fun(_,O) -> maps:get(O,Filters) end,Owners)}
-     end) || P <- maps:values(ba_reception_sup:connections())],
-    #{ok => true};
 command(_,_,_) -> #{ok => false,error => <<"unknown_probe_command">>}.
 ensure_started() ->
     case whereis(ba_sup) of
@@ -226,18 +182,6 @@ await_owner(Module,Old,N) ->
         _ -> receive after 10 -> await_owner(Module,Old,N-1) end
     end.
 
-filter_handshakes(Target) ->
-    receive
-        Message ->
-            Drop = try
-                {reception,_,{delivery,_,_,#{<<"type">> := <<"session_control">>,<<"packet">> := P}}} = Message,
-                #{<<"body">> := B} = json:decode(P),#{<<"op">> := Op} = json:decode(base64:decode(B)),
-                lists:member(Op,[<<"hello">>,<<"challenge">>,<<"proof">>,<<"ready">>,
-                    <<"lease.request">>,<<"lease.challenge">>,<<"lease.proof">>,<<"lease.ready">>])
-            catch _:_ -> false end,
-            case Drop of true -> ok;false -> Target ! Message end,
-            filter_handshakes(Target)
-    end.
 vm_monitor(Seen) ->
     receive
         {monitor,Who,Kind,Info} ->

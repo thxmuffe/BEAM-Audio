@@ -33,5 +33,5 @@ current code. A subset never reports that all tests passed.
 
 None of these is a listening test. Speaker alignment, physical iPhone playback and
 calibration stay manual until a measured test exists. Most checks use a local
-Reception; `session-control-smoke.py` uses the public one by default (`--url`
+Reception; `session-gossip-smoke.py` uses the public one by default (`--url`
 overrides it).

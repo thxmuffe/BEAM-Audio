@@ -16,7 +16,7 @@ def load(name, path):
     spec.loader.exec_module(module)
     return module
 
-control = load('control', HERE / 'session-control-smoke.py')
+control = load('control', HERE / 'session-gossip-smoke.py')
 local_reception = load('local_reception', HERE.parent / 'Reception/local_reception.py')
 local_reception.ERL = Path(shutil.which('erl'))
 
@@ -27,7 +27,7 @@ paths = list((control.ROOT / 'builds/intermediates/control/default/lib').glob('*
 output = control.ROOT / 'builds/intermediates/session-reconnect-check'
 output.mkdir(parents=True, exist_ok=True)
 subprocess.run([shutil.which('erlc'), '-Werror', '-o', str(output),
-                str(HERE / 'ba_session_control_probe.erl')], check=True)
+                str(HERE / 'ba_session_probe.erl')], check=True)
 paths = [output, *paths]
 runtimes = []
 reception = local_reception.start_reception(port)

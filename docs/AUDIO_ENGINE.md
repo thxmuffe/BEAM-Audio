@@ -46,7 +46,7 @@ OS audio (Core Audio, WASAPI, AAudio/Oboe, PipeWire)
   iPhone's path notifications) and starts a new connection (ICE restart); the
   sender follows. Streams are identified by SSRC and SRTP key, so playback
   continues from the same buffer.
-- **Keys.** Session control payloads are sealed between Devices. The sender
+- **Keys.** Every Session message is sealed for the Session. The sender
   generates the SRTP key and salt. Each side includes an ephemeral X25519 public
   key in its signed stream setup. Erlang uses ECDH and HKDF-SHA256 to derive a
   wrapping key for delivering the media key to the intended receiver.

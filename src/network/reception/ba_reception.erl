@@ -72,7 +72,7 @@ handle_call({send_route,To,Route,Type,Packet},_,S) ->
     Result = try
         true = ba_hex:valid(To,64),false = ba_device_state:excluded(To),
         true = is_binary(Packet) andalso byte_size(Packet) =< 32768,
-        true = Type =:= <<"session_control">> orelse Type =:= <<"session_gossip">>,
+        true = Type =:= <<"session_gossip">>,
         valid_route(Route,maps:get(urls,S)),
         %% Every configured Reception opens this Device's same scoped mailbox.
         %% Try the advertised route first, then another live Reception; never fan out.
@@ -100,8 +100,7 @@ handle_info({reception,URL,Event},S0) ->
         true -> repair(S1#{bound := maps:remove(URL,maps:get(bound,S1))});
         false -> S1
     end,
-    notify(ba_session,{reception_event,URL,Event}),
-    notify(ba_session_control,{reception_event,URL,Event}),{noreply,S};
+    notify(ba_session,{reception_event,URL,Event}),{noreply,S};
 %% A connection process that dies sends no disconnected: its view is cleared
 %% here, so nothing reads a dead connection as live, and repair binds the
 %% supervisor's replacement.
@@ -171,7 +170,7 @@ send_available([URL|Rest],Connections,To,Cap,Payload) ->
 delivery(URL,From,Payload,Session,S) ->
     Delivery = case Payload of
         #{<<"type">> := Type,<<"session">> := Session,<<"packet">> := Packet} when map_size(Payload) =:= 3 ->
-            Target = case Type of <<"session_control">> -> ba_session_control;<<"session_gossip">> -> ba_gossip;_ -> undefined end,
+            Target = case Type of <<"session_gossip">> -> ba_gossip;_ -> undefined end,
             case Target =/= undefined andalso is_binary(Packet) andalso byte_size(Packet) =< 32768 of
                 true -> notify(Target,{reception_delivery,URL,From,Packet});
                 false -> {error,invalid_reception_payload}

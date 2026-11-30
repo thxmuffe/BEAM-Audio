@@ -16,7 +16,7 @@ Components with their own builds are at the top of the repository:
 | `audio/engine/` | owner of the native engine port, ICE configuration |
 | `audio/streams/` | the OTP side of audio streams: supervisor, publications and capture, subscriptions, stream setup, stream format |
 | `audio/diagnostics/` | audio observations for monitors and chat: engine and clock projections, levels |
-| `network/protocol/` | how messages are formed, sent and received: COSE framing, JSON, wire IDs, direct ICE paths, the link protocol |
+| `network/protocol/` | how messages are formed, sent and received: COSE framing, JSON, wire IDs, direct ICE paths |
 | `network/gossip/` | how messages behave: records, rules, anti-entropy, timing, join and leave, chat |
 | `network/reception/` | this Device's Reception connections and routing |
 | `network/invitation/` | invitation links and one link's namespace: the link, this Device in one Session, Session records, scope, open Sessions, supervisors |
@@ -56,8 +56,8 @@ frontends submit commands and display snapshots, without owning policy.
 `ba_inspection` owns the shared Inspect approval for local/remote capability
 reads and bounded log reads, including log validation and the chunk-size limit
 used by the Device API and CLI. Plain capabilities remain public within an
-authorized Session. `ba_session_control` sends synchronous peer reads through
-one helper for transport errors and caller bookkeeping. See the
+authorized Session. `ba_reads` asks another Device with a request record and
+collects its answer in signed blocks sent only to the requester. See the
 [CLI usage guide](CLI/README.md#inspect-consent-and-log-downloads).
 
 Contracts and local consent gate Workers independently of admission. Shared
@@ -66,7 +66,7 @@ connection authentication, live mailbox lookup and bounded opaque routing.
 
 Read [architecture](../docs/ARCHITECTURE.md),
 [membership](../docs/SESSION_MEMBERSHIP.md),
-[protocol](../docs/SESSION_CONTROL_PROTOCOL.md),
+[one messaging path](../docs/ONE_MESSAGING_PATH.md),
 [streams](../docs/SESSION_STREAMS.md),
 [timing](../docs/SESSION_TIME.md) and [current limits](../docs/PROGRESS.md).
 

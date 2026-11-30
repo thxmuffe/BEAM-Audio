@@ -156,7 +156,6 @@ connection_view(#{remembered := Saved}=S) ->
             #{state := ended} -> unavailable;
             #{state := ending} -> unavailable;
             #{state := authorized} -> joined;
-            #{state := revoked} -> revoked;
             _ -> rejoining
         end;
         idle -> maps:get(connection_state,S)
@@ -167,7 +166,6 @@ connection_view(#{remembered := Saved}=S) ->
         joined -> <<"Connected">>;
         rejoining -> <<"Rejoining Session — waiting for Reception and ",Label/binary,"…"/utf8>>;
         unavailable -> <<"Could not reconnect to ",Label/binary,". That Device is unavailable or the Session has ended.">>;
-        revoked -> <<"Admission denied. This Device may have been removed from the Session.">>;
         failed -> <<"Could not restore the saved connection. Paste its invitation to join or start a fresh gathering.">>;
         idle -> <<"Previous Session remembered">>
     end,

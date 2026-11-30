@@ -1,7 +1,7 @@
 # BEAM Audio CLI — macOS
 
 `beamaudio` (also available as `beam-audio`) manages real, headless Devices: independent unnamed Erlang VMs using
-production Session control, clocks, OS audio and Device Handler automation. No
+production Session gossip, clocks, OS audio and Device Handler automation. No
 OpenSound UI is required. This first version runs/manages processes locally on
 macOS; it does not deploy or launch processes on remote machines.
 
@@ -337,7 +337,7 @@ beamaudio inspect device --devicename ba-monitor-SESSION_ID --deviceid PUBLIC_DE
 beamaudio inspect logs --devicename ba-monitor-SESSION_ID --deviceid PUBLIC_DEVICE_ID --output /private/path/phone-runtime.log
 ```
 
-`inspect logs` downloads over signed Session control; USB is unnecessary when
+`inspect logs` downloads as signed reads (`ba_reads`); USB is unnecessary when
 the Device is reachable. Each chunk is at most 8 KiB and checks current Inspect
 approval. `--log` accepts only `runtime.log` (default), `runtime.log.0`,
 `runtime.log.1`, `runtime.log.2` or `audio-engine-crash.txt`; arbitrary paths,

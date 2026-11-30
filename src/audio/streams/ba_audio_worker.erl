@@ -39,7 +39,7 @@ reconcile(S) ->
     end,
     [ba_audio_capture:stop(K) || K <- [microphone,broadcast],not maps:get(K,Consent),maps:get(state,ba_audio_capture:status(K))=/=stopped],
     case ba_session:current() of
-        {ok,#{policy := #{session := Session,peers := Peers},routes := _}} ->
+        {ok,#{session := Session,neighbours := Neighbours}} ->
             ok=ba_audio_sup:ensure_started(),
             Connected=S,
             Captured=lists:foldl(fun(K,Acc) -> capture(K,maps:get(K,Consent),Acc) end,Connected,[microphone,broadcast]),
@@ -47,7 +47,7 @@ reconcile(S) ->
             {Pub,_}=ba_authentication:identity(),Self=binary:encode_hex(Pub),
             Local=[ba_audio:describe(P) || P <- ba_audio:sources()],
             Publish=[{publish,P,maps:get(source_key,O),ba_device_state:contract(Session,Self,#{receiver => P,source => maps:get(source_key,O)})}
-                || P <- maps:keys(Peers),not ba_device_state:excluded(P),O <- Local],
+                || P <- Neighbours,not ba_device_state:excluded(P),O <- Local],
             Offers=[O || O <- maps:get(offers,View),not ba_device_state:excluded(maps:get(device,O))],
             %% "Open your speakers": an ON AIR Device's offer asks this Device's
             %% Playback consent; with Ask, its user sees which Device asks.

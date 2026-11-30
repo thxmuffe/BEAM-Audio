@@ -14,12 +14,12 @@ first contact and path setup. See [TERMINOLOGY](../../docs/TERMINOLOGY.md) and
 
 ## Erlang probe checks
 
-These drive `ba_session_control_probe.erl`, one probe per Device runtime, through
+These drive `ba_session_probe.erl`, one probe per Device runtime, through
 JSON lines on stdin and stdout.
 
 | Check | What it proves |
 | --- | --- |
-| `session-control-smoke.py` | Over the public Reception (`--url` for another): Device promises are gossiped on a direct ICE path, signed requests are verified, links are authorized, forged, replayed and malformed packets are refused |
+| `session-gossip-smoke.py` | Over the public Reception (`--url` for another): Device promises are gossiped on a direct ICE path, signed requests are verified, links are authorized, forged, replayed and malformed packets are refused |
 | `session-membership-smoke.py` | A shared invitation admits several Devices across two Receptions; Leave and rejoin; explicit grants; a Reception failure does not reach Devices; a removed Device returns by invitation; Kick everyone removes every Device |
 | `session-peer-admission-smoke.py` | Admission without a hub: the creator delegates `grant` and goes offline, and a newcomer accepts the delegated policy through its certificate chain |
 | `session-privileges-smoke.py` | Requested and granted privileges, a shared `grant`, the creator's return, giving up `grant`, Kick everyone needs `kick_everyone`; an acquired clock continues with no `grant` holder online |

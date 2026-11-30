@@ -1,24 +1,31 @@
 -module(ba_requests_tests).
 -include_lib("eunit/include/eunit.hrl").
 
-authorize_test() ->
-    A = fun(Op,Payload,Perms) -> ba_requests:authorize(Op,Payload,Perms,0) end,
-    ?assertEqual(ok,A(<<"capabilities.read">>,#{},[capabilities_read])),
-    ?assertEqual({error,forbidden},A(<<"capabilities.read">>,#{},[stream_read])),
-    %% Privileges are not checked (PLAN 4d): any member may ask.
-    ?assertEqual(ok,A(<<"session.request">>,#{<<"kind">> => <<"response_request">>,<<"selection">> => 250},[])),
-    %% Chat and replies need no right.
-    ?assertEqual(ok,A(<<"capabilities.reply">>,#{},[])).
+%% A request record carries exactly the fields of its kind (ba_requests:valid/1,
+%% also the record's own check). Privileges are conventions the sender keeps
+%% (PLAN 4d): no request is refused for the sender's rights.
+requests_have_exact_fields_test() ->
+    [?assertEqual(ok,ba_requests:valid(P)) || P <- [
+        #{<<"kind">> => <<"ended">>},
+        #{<<"kind">> => <<"privilege">>,<<"privilege">> => <<"on_air">>,<<"held">> => true},
+        #{<<"kind">> => <<"rename_request">>,<<"name">> => <<"Living room">>},
+        #{<<"kind">> => <<"response_request">>,<<"selection">> => <<"automatic">>},
+        #{<<"kind">> => <<"response_request">>,<<"response_ms">> => 250}]],
+    [?assertError(_,ba_requests:valid(P)) || P <- [
+        #{<<"kind">> => <<"ended">>,<<"extra">> => 1},
+        #{<<"kind">> => <<"privilege">>,<<"privilege">> => <<"owner">>,<<"held">> => true},
+        #{<<"kind">> => <<"rename_request">>,<<"name">> => <<>>},
+        #{<<"kind">> => <<"unknown">>}]].
 
-%% Privileges are conventions the sender keeps (PLAN 4d): no request about
-%% them is refused for the sender's rights.
-session_requests_test() ->
-    A = fun(Kind) -> ba_requests:authorize(<<"session.request">>,#{<<"kind">> => Kind},[],0) end,
-    [?assertEqual(ok,A(K)) || K <- [<<"privilege">>,<<"rename_request">>,<<"response_request">>,<<"ended">>]].
-
-%% One-shot playback steps must be fresh; other requests have no age limit.
-request_age_test() ->
-    Step = #{<<"kind">> => <<"playback_step">>},
-    ?assertEqual(ok,ba_requests:authorize(<<"session.request">>,Step,[stream_subscribe],30000)),
-    ?assertEqual({error,forbidden},ba_requests:authorize(<<"session.request">>,Step,[stream_subscribe],30001)),
-    ?assertEqual(ok,ba_requests:authorize(<<"session.request">>,#{<<"kind">> => <<"ended">>},[],300000)).
+%% A read names what it reads (ba_reads); a log read is a bounded chunk.
+reads_are_capabilities_or_bounded_log_chunks_test() ->
+    Id=binary:copy(<<"A">>,32),
+    ?assertEqual(ok,ba_requests:valid(#{<<"kind">> => <<"read">>,<<"id">> => Id,<<"read">> => <<"capabilities">>,<<"metrics">> => true})),
+    ?assertEqual(ok,ba_requests:valid(#{<<"kind">> => <<"read">>,<<"id">> => Id,<<"read">> => <<"inspect">>,
+        <<"log">> => <<"runtime.log">>,<<"offset">> => 0,<<"length">> => 8192})),
+    [?assertError(_,ba_requests:valid(P)) || P <- [
+        #{<<"kind">> => <<"read">>,<<"id">> => <<"short">>,<<"read">> => <<"capabilities">>,<<"metrics">> => true},
+        #{<<"kind">> => <<"read">>,<<"id">> => Id,<<"read">> => <<"inspect">>,<<"log">> => <<"../settings.config">>,
+          <<"offset">> => 0,<<"length">> => 10},
+        #{<<"kind">> => <<"read">>,<<"id">> => Id,<<"read">> => <<"inspect">>,<<"log">> => <<"runtime.log">>,
+          <<"offset">> => 0,<<"length">> => 100000}]].

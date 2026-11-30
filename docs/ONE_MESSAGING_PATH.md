@@ -190,10 +190,26 @@ ancestor lookup stay. If Elixir should stay limited to protocol libraries,
      change. Owner check: Mac ↔ iPhone ↔ Windows audio, pause, stop,
      speaker off/on and Wi-Fi off/on. Every Device must run this build,
      because older builds set up streams over the link protocol.
-5. **Inspector reads in blocks** (design 3). Check: CLI `inspect` and logs
-   from a remote Device, consent Ask/No.
-6. **Remove the link protocol** (design 4 and 5), then the docs:
-   TERMINOLOGY, ARCHITECTURE, CODE_LAYOUT and PLAN.
+5. **Inspector reads in blocks. Built 2026-11-30** (design 3): `ba_reads`.
+   A read is a `request:` record of kind `read` (`capabilities` with or
+   without metrics, or an `inspect` log chunk). The answer is CBOR split
+   into `answer:<id>:<n>` records of at most 720 data bytes (at most 32
+   blocks), signed like any record, sent only to the requester, and never
+   kept or passed on. An incomplete read is asked once more after 2.5 s;
+   the caller waits at most 7 s. The Inspect consent decides as before
+   (`ba_inspection`).
+6. **Remove the link protocol. Done 2026-11-30** (design 4 and 5):
+   `ba_session_control`, `ba_session_control_protocol` and their tests, the
+   `session_control` Reception type, SESSION_CONTROL_PROTOCOL.md. Requests go
+   straight to `ba_gossip:request/2`; `ba_requests` validates every request
+   kind itself and checks no rights. Exclusion only stops this Device acting
+   on the other. The pre-4d remnants went too: the view's `policy` (members,
+   defaults, removed, peers, revision, routes, until) is now session,
+   invitation, join, envelope and neighbours; the `revoked` state and
+   "Admission denied". The smoke harness is `ba_session_probe`, and
+   `session-control-smoke` became `session-gossip-smoke`: Devices meet by
+   gossip, read each other's capabilities, and refuse forged and uninvited
+   records.
 
 Fast recovery (PLAN Next 1) then builds its overlapping attempts on step 4.
 The listener promises a new attempt while the old media still plays, and

@@ -62,7 +62,7 @@ start(Link,I,Primary,#{id := Id}=S) ->
         join => ba_authentication:join(Session,Id,InvitationKey),link => Link,session => Session,authority => Creator,
         cap => ba_invitation:mailbox(Secret),name => maps:get(name,Saved,maps:get(<<"name">>,I)),urls => URLs,primary => Primary,
         held => Held,settings => #{},reachable => #{},encountered => [],board => ba_request_board:new(),
-        state => authorized,until => infinity,last_lookup => now_ms()-?LOOKUP_MS},
+        state => authorized,last_lookup => now_ms()-?LOOKUP_MS},
     ok = ba_reception:configure(Session,URLs,Primary,#{}),
     ok = ba_reception:advertise(maps:get(cap,Ready)),
     publish(checkpoint(ba_privileges:promise_held(Ready))).
@@ -93,7 +93,7 @@ handle_call({revoke,Device},_,#{id := Id}=S) ->
     case {Device=/=Id andalso ba_hex:valid(Device,64),ba_privileges:holds(grant,S) orelse ba_privileges:holds(kick_everyone,S)} of
         {false,_} -> {reply,{error,invalid_revocation},S};
         {true,false} -> {reply,{error,kick_privilege_required},S};
-        {true,true} -> {reply,ba_session_control:session_request([Device],#{<<"kind">> => <<"ended">>}),S}
+        {true,true} -> {reply,ba_gossip:request(Device,#{<<"kind">> => <<"ended">>}),S}
     end;
 %% ---- Privileges (ba_privileges) ----------------------------------------------------------
 handle_call({request_privilege,Wire},_,S) -> reply(ba_privileges:request_in(Wire,S));
@@ -181,7 +181,7 @@ session_request(_,#{<<"kind">> := <<"rename_request">>,<<"name">> := Name},S) ->
 %% Kicked: this Device leaves and gives up its privileges; it may rejoin.
 session_request(_,#{<<"kind">> := <<"ended">>},S0) ->
     S = ba_privileges:promise_held(checkpoint(S0#{held := []})),
-    notify(membership_invalidated),ba_join:ended(self()),S#{state := ended,until := 0}.
+    ba_join:ended(self()),S#{state := ended}.
 
 %% ---- Session records ---------------------------------------------------------------------
 %% A grant holder writes; an on-air Device asks the grant holders.
@@ -213,7 +213,7 @@ response_time(_,S) -> {{error,forbidden},S}.
 ask_holders(Payload,#{id := Id}=S) ->
     case [H || H <- ba_privileges:grant_holders(S),H=/=Id,lists:member(H,contacts(S))] of
         [] -> {error,grant_holder_unavailable};
-        Holders -> ba_session_control:session_request(Holders,Payload)
+        Holders -> [ba_gossip:request(H,Payload) || H <- Holders],ok
     end.
 
 %% ---- Saving and publishing ---------------------------------------------------------------
@@ -230,24 +230,18 @@ save(Name,Data) ->
     try ba_device_store:save(Name,Data)
     catch _:_ -> exit({membership_storage_failed,Name}) end.
 
-%% What the control layer and the audio receiver read: every Device has the
-%% same default rights; privileges are what Devices promise.
+%% What gossip and the audio processes read: the link's namespace (Session ID,
+%% public invitation key, this Device's join certificate, envelope key), the
+%% neighbours, and the privileges Devices promise (PLAN 4d).
 view(#{id := Id}=S) ->
-    Defaults = defaults(),
     Promised = (ba_privileges:promised())#{Id => maps:get(held,S)},
     Privileges = maps:from_list([{D,maps:get(D,Promised,[])} || D <- lists:usort([Id|contacts(S)]++maps:keys(Promised))]),
-    #{device_privileges => Privileges,local_permissions => maps:get(held,S),
-      policy => #{session => maps:get(session,S),authority => maps:get(authority,S),
-          revision => 1,invitation => maps:get(invitation,S),join => maps:get(join,S),
-          members => #{},defaults => Defaults,removed => [],
-          peers => maps:from_list([{D,Defaults} || D <- contacts(S)])},
-      envelope => maps:get(envelope,S),reachable => reachable(S),routes => #{},until => infinity}.
-%% The rights every member has.
-defaults() -> [capabilities_read,stream_read,stream_subscribe].
+    #{session => maps:get(session,S),invitation => maps:get(invitation,S),join => maps:get(join,S),
+      envelope => maps:get(envelope,S),neighbours => contacts(S),
+      device_privileges => Privileges,local_permissions => maps:get(held,S)}.
 publish(#{state := authorized}=S) ->
     ba_saved_sessions:observe(maps:get(session,S),ba_session_records:name(S),maps:get(encountered,S)),
     View = chat_view(S),
-    notify({membership_authorized,View}),
     ba_gossip:view(View),
     ba_response_time:setting(ba_session_records:response_setting(S)),S;
 publish(S) -> S.
@@ -255,7 +249,6 @@ chat_view(S) ->
     chat({participants,reachable(S)}),
     View = view(S),chat({session_privileges,maps:get(device_privileges,View)}),View.
 chat(Event) -> case ba_session_scope:whereis(ba_chat) of undefined -> ok;Chat -> Chat ! Event,ok end.
-notify(Event) -> case ba_session_scope:whereis(ba_session_control) of undefined -> ok;Pid -> Pid ! Event end.
 
 %% ---- Neighbours --------------------------------------------------------------------------
 %% Dark Sessions: the Devices shown are this one and the ones it has bumped

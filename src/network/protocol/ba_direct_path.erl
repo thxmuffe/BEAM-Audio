@@ -21,8 +21,7 @@
 %%
 %% This side sends on a path only while its own agent is connected: ex_ice
 %% silently drops data in any other state, and a datagram arriving proves only
-%% that the neighbour's side works. A datagram is handed to ba_gossip,
-%% which passes Session-control packets on to ba_session_control. A neighbour
+%% that the neighbour's side works. A datagram is handed to ba_gossip. A neighbour
 %% whose gossip arrives through Reception is not using its path to this Device
 %% (reception_used/1): this side stops sending into its own until a datagram
 %% arrives on it again while the agent is connected.

@@ -9,7 +9,7 @@ start_link() -> gen_server:start_link(ba_session_scope:registration(?MODULE),?MO
 request(Peer,Direction,Incarnation) ->
     Payload=#{<<"kind">> => <<"playback_step">>,<<"direction">> => Direction,<<"incarnation">> => Incarnation},
     ok=validate(Payload),true=ba_hex:valid(Peer,64),
-    ba_session_control:send_session_request(Peer,Payload).
+    ba_gossip:request(Peer,Payload).
 
 %% Executor of playback Session requests (ba_requests).
 execute(_Peer,Payload,Context) ->
@@ -108,7 +108,7 @@ engine_reply(Peer,#{status := <<"done">>}=Result) ->
             case track_text(Track) of true -> Payload#{<<"track">> => Track};false -> Payload end;
         _ -> Payload
     end,
-    ba_session_control:session_request([Peer],Reply);
+    ba_gossip:request(Peer,Reply);
 engine_reply(Peer,#{status := <<"no_playable_track">>}) -> reply(Peer,no_playable_track);
 engine_reply(Peer,#{status := <<"automation_denied">>}) -> reply(Peer,automation_denied);
 engine_reply(Peer,#{status := <<"unsupported">>}) -> reply(Peer,unsupported);
@@ -116,7 +116,7 @@ engine_reply(Peer,_) -> reply(Peer,unavailable).
 
 reply(Peer,Reason) ->
     Status=case Reason of consent_required -> <<"refused">>;_ -> atom_to_binary(Reason) end,
-    ba_session_control:session_request([Peer],#{<<"kind">> => <<"playback_result">>,<<"status">> => Status}).
+    ba_gossip:request(Peer,#{<<"kind">> => <<"playback_result">>,<<"status">> => Status}).
 
 track_text(Track) ->
     is_binary(Track) andalso byte_size(Track)>0 andalso byte_size(Track)=<512

@@ -1,65 +1,63 @@
-%% The one request/approval pipeline. The Device that would act on a request
-%% decides it here, for every requester alike:
+%% The one request/approval pipeline. A request is a `request:<id>` record
+%% addressed to the Device that would act on it (ba_gossip): its author's
+%% signature and join certificate are checked with the record. Here, for every
+%% requester alike:
 %%
-%%   1. authenticate: the request carries its sender's signature and names this
-%%      Device and the current Session policy (ba_session_control_protocol).
-%%   2. authorize/4:  the sender's Session rights allow the operation, and the
-%%      request is recent enough for its kind.
-%%   3. execute/3:    the one module that executes this kind of Session request
-%%      receives it (executor/1).
-%%   4. approve/2,3:  the executor asks this Device's user. Always approves
-%%      automatically, Ask leaves the request for the user, No refuses.
-%%      Requests that only exercise a Session right the requester holds
-%%      approve automatically. The executor acts only on an approved request.
+%%   1. valid/1:      the payload has exactly the fields of its kind (also the
+%%                    record's own check, so nothing invalid is kept).
+%%   2. deliver/3:    one-shot actions must be recent enough; then the one
+%%                    module that executes the kind receives it (executor/1).
+%%   3. approve/2,3:  the executor asks this Device's user. Always approves
+%%                    automatically, Ask leaves the request for the user, No
+%%                    refuses. The executor acts only on an approved request.
 %%
-%% Each stage is evaluated per request against current state. A resource grant
-%% permits future requests. An action approval consumes one pending request.
-%% Every per-kind rule (rights, age, executor) is in this module.
+%% Privileges are conventions the sender keeps, not checked here (PLAN 4d).
 -module(ba_requests).
--export([authorize/4,execute/3,deliver/3,approve/2,approve/3]).
+-export([valid/1,deliver/3,execute/3,approve/2,approve/3]).
 
-%% Rights are the requester's Session rights (every member has the defaults); Age is
-%% how long ago the requester sent it, in milliseconds.
-authorize(Op,Payload,Permissions,Age) ->
-    Rights = case required(Op,Payload) of
-        [] -> true;
-        Any -> lists:any(fun(P) -> lists:member(P,Permissions) end,Any)
-    end,
-    case Rights andalso Age =< max_age(Op,Payload) of
-        true -> ok;
-        false -> {error,forbidden}
-    end.
+valid(#{<<"kind">> := Kind}=P) ->
+    case Kind of
+        <<"playback_step">> -> ba_playback_control:validate(P);
+        <<"playback_result">> -> ba_playback_control:validate(P);
+        %% A grant holder gives (held: true) or takes a privilege (PLAN 4d).
+        <<"privilege">> ->
+            ba_json:exact(P,[<<"kind">>,<<"privilege">>,<<"held">>]),
+            true=ba_privileges:valid([maps:get(<<"privilege">>,P)]),true=is_boolean(maps:get(<<"held">>,P));
+        <<"rename_request">> ->
+            ba_json:exact(P,[<<"kind">>,<<"name">>]),Name=maps:get(<<"name">>,P),
+            true=is_binary(Name) andalso byte_size(Name)>0 andalso byte_size(Name)=<128,
+            true=is_list(unicode:characters_to_list(Name));
+        <<"response_request">> ->
+            case P of
+                #{<<"selection">> := Choice} ->
+                    ba_json:exact(P,[<<"kind">>,<<"selection">>]),ok=ba_response_time:valid_selection(Choice);
+                #{<<"response_ms">> := Ms} ->
+                    ba_json:exact(P,[<<"kind">>,<<"response_ms">>]),ok=ba_response_time:valid(Ms)
+            end;
+        <<"ended">> -> ba_json:exact(P,[<<"kind">>]);
+        %% A read of private state, answered in blocks (ba_reads).
+        <<"read">> -> true=ba_hex:valid(maps:get(<<"id">>,P),32),ok=ba_reads:valid(maps:without([<<"kind">>,<<"id">>],P))
+    end,ok.
 
-%% A request record addressed to this Device (ba_gossip): the same
-%% rights and age checks as a request message, then its executor. Every
-%% Session member has the default rights.
+%% A request record addressed to this Device; Revision is when it was signed.
 deliver(Author,Payload,Revision) ->
-    Rights=case ba_session:current() of
-        {ok,#{policy := #{defaults := Defaults}}} -> Defaults;
-        _ -> []
-    end,
     Age=abs(erlang:system_time(millisecond)-Revision),
-    case authorize(<<"session.request">>,Payload,Rights,Age) of
-        ok -> execute(Author,Payload,#{peer => Author,deadline => erlang:monotonic_time(millisecond)+max(0,30000-Age)});
-        {error,_} -> ok
+    case Age =< max_age(Payload) of
+        true -> execute(Author,Payload,#{peer => Author,deadline => erlang:monotonic_time(millisecond)+max(0,30000-Age)});
+        false -> ok
     end.
 
-%% Every authorized Session request goes to the module that executes its kind.
+%% Every request goes to the module that executes its kind.
 execute(Peer,#{<<"kind">> := Kind}=Payload,Context) -> (executor(Kind)):execute(Peer,Payload,Context).
 executor(Kind) when Kind=:= <<"playback_step">>;Kind=:= <<"playback_result">> -> ba_playback_control;
+executor(<<"read">>) -> ba_reads;
 executor(_) -> ba_session.
 
-%% One-shot actions must be fresh: a delayed "next track" would surprise.
-max_age(<<"session.request">>,#{<<"kind">> := <<"playback_step">>}) -> 30000;
-max_age(_,_) -> infinity.
-
-%% Any one listed right suffices; [] means every Session member may ask.
-required(<<"capabilities.read">>,_) -> [capabilities_read];
-required(<<"inspect.read">>,_) -> [capabilities_read];
-required(<<"session.request">>,#{<<"kind">> := <<"playback_step">>}) -> [stream_subscribe];
-%% Requests about privileges, settings and kicks need none: privileges are
-%% conventions the sender keeps, not checked here (PLAN 4d).
-required(_,_) -> [].
+%% One-shot actions must be fresh: a delayed "next track" would surprise, and a
+%% read nobody waits for any more is not answered.
+max_age(#{<<"kind">> := <<"playback_step">>}) -> 30000;
+max_age(#{<<"kind">> := <<"read">>}) -> 10000;
+max_age(_) -> infinity.
 
 %% Every approval uses the same serialized Device settings owner.
 approve(Use,Requester) ->

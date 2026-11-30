@@ -1,4 +1,4 @@
-%% Session observation and explicit diagnostic switches through signed capability permissions.
+%% Session observation: other Devices' capabilities through signed reads (ba_reads).
 %% No audio subscription, hardware access or remote code execution.
 -module(ba_monitor).
 -export([snapshot/1,configure/2]).
@@ -7,7 +7,7 @@ configure(Device,Options) ->
     #{device := Self}=ba_device_state:snapshot(),
     case Device of
         Self -> ba_audio_diagnostics:configure(Options);
-        _ -> ba_session_control:read_capabilities(Device,Options)
+        _ -> read_capabilities(Device,true)
     end.
 snapshot(#{metrics := Metrics,plain := Plain}) when is_boolean(Metrics),is_list(Plain),length(Plain)=<32 ->
     Local=ba_device_state:snapshot(),Session=maps:get(session,Local),Self=maps:get(device,Local),
@@ -60,7 +60,7 @@ read(Peer,_,Metrics) ->
         fetch(Peer,Metrics)
     catch exit:_ -> #{id => Peer,state => unavailable} end.
 fetch(Peer,Metrics) ->
-    Result=ba_session_control:read_capabilities(Peer,Metrics),
+    Result=read_capabilities(Peer,Metrics),
     case Result of
         {ok,C} -> #{id => Peer,state => ok,capabilities => C};
         {error,R} -> #{id => Peer,state => R}
@@ -82,3 +82,4 @@ collect(Workers,Ref,Until,Rows) ->
         [begin exit(P,kill),demonitor(M,[flush]) end || {_,{P,M}} <- Workers],
         collect([],Ref,Until,[#{id => Peer,state => timeout} || {Peer,_} <- Workers]++Rows)
     end.
+read_capabilities(Peer,Metrics) -> ba_reads:read(Peer,#{<<"read">> => <<"capabilities">>,<<"metrics">> => Metrics =/= false},6000).

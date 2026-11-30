@@ -252,7 +252,7 @@ promises_wait_for_the_session_test() ->
         Early=cast({make,self,<<"device">>,facts(<<"Phone">>)},S#{context := undefined}),
         ?assertEqual(#{},maps:get(records,Early)),
         #{context := #{session := Session,invitation := Inv,join := Join}}=S,
-        Ready=cast({view,#{policy => #{session => Session,invitation => Inv,join => Join,removed => [],peers => #{}},envelope => get(envelope)}},Early),
+        Ready=cast({view,#{session => Session,invitation => Inv,join => Join,neighbours => [],envelope => get(envelope)}},Early),
         ?assertMatch([#{value := #{<<"name">> := <<"Phone">>}}],maps:values(maps:get(records,Ready)))
     end).
 
@@ -303,7 +303,7 @@ queued_promises_leave_before_an_orderly_stop_test() ->
     OldSeed=os:getenv("BA_IDENTITY_SEED"),os:putenv("BA_IDENTITY_SEED",lists:duplicate(64,$E)),
     {Pub,_}=ba_authentication:identity(),Id=binary:encode_hex(Pub),
     {Session,InvKey,Ctx}=context(),Peer=binary:copy(<<"B">>,64),Envelope=crypto:strong_rand_bytes(32),
-    View=#{envelope => Envelope,policy => Ctx#{join => ba_authentication:join(Session,Id,InvKey),peers => #{Peer => []}}},
+    View=(Ctx#{join => ba_authentication:join(Session,Id,InvKey)})#{envelope => Envelope,neighbours => [Peer]},
     Test=self(),
     Membership=spawn(fun Loop() -> receive {'$gen_call',From,current} -> gen_server:reply(From,{ok,View}),Loop();_ -> Loop() end end),
     Receptions=spawn(fun Loop() -> receive {'$gen_call',From,{send,_,_,Packet}} -> Test ! {sent,Packet},gen_server:reply(From,ok),Loop() end end),
@@ -317,7 +317,7 @@ queued_promises_leave_before_an_orderly_stop_test() ->
         receive {'EXIT',Gossip,shutdown} -> ok after 5000 -> error(gossip_did_not_stop) end,
         put(envelope,Envelope),put(session,Session),
         Sent=lists:usort([T || #{<<"kind">> := <<"records">>,<<"records">> := R} <- sent_all(),
-            P <- maps:values(R),{ok,#{topic := T}} <- [ba_gossip:check(P,maps:get(policy,View),now_ms())]]),
+            P <- maps:values(R),{ok,#{topic := T}} <- [ba_gossip:check(P,View,now_ms())]]),
         ?assertEqual(lists:sort(Topics),Sent)
     after
         process_flag(trap_exit,Trap),

@@ -36,11 +36,13 @@ exclusions() -> ba_device_store:load(session_exclusions,[]).
 excluded(Peer) -> lists:member(Peer,exclusions()).
 exclude(Peer,B) when is_boolean(B) ->
     {Public,_}=ba_authentication:identity(),Self=binary:encode_hex(Public),
-    case ba_hex:valid(Peer,64) andalso Peer=/=Self andalso is_pid(ba_session_scope:whereis(ba_session_control)) of
+    %% Excluded: this Device stops acting on that Device (its offers and
+    %% streams go); its records are still kept and passed on (PLAN 4d).
+    case ba_hex:valid(Peer,64) andalso Peer=/=Self andalso is_pid(ba_session_scope:whereis(ba_session)) of
         true ->
             Old=exclusions(),New=case B of true -> lists:usort([Peer|Old]);false -> lists:delete(Peer,Old) end,
             ok=ba_device_store:save(session_exclusions,New),
-            ok=ba_session_control:exclude(Peer),ba_device_handler:audio_changed();
+            ba_device_handler:audio_changed();
         false -> {error,invalid_or_inactive_device}
     end.
 contract(Session,Publisher,#{receiver := Receiver,source := Source}) ->
@@ -57,7 +59,7 @@ snapshot() ->
     case maps:get(state,Session) of
         idle -> Base;
         _ ->
-            Handler=safe(fun ba_device_handler:status/0,#{}),Control=safe(fun ba_session_control:view/0,#{}),
+            Handler=safe(fun ba_device_handler:status/0,#{}),
             Audio=safe(fun() -> case ba_session_scope:whereis(ba_audio_receiver) of undefined -> #{};_ -> ba_audio_receiver:snapshot() end end,#{}),
             Clock=ba_clock:status(),
             LocalName=maps:get(<<"device_name">>,maps:get(capabilities,Handler,#{}),ba_device_label:local(Id)),
@@ -75,10 +77,9 @@ snapshot() ->
                 privileges => maps:get(D,Privileges,[]),
                 requests => maps:get(D,maps:get(requests,Session,#{}),[]),
                 %% Only Devices this one has encountered are listed; connected
-                %% while a Session-control link or a direct gossip path is up, or
-                %% its gossip came in the last 10 s (until reachability, PLAN 4b).
-                state => case D=:=Id orelse maps:get(stage,maps:get(D,maps:get(links,Control,#{}),#{}),lapsed)=:=authorized
-                        orelse maps:get(state,maps:get(D,Paths,#{}),none)=:=connected
+                %% while a direct gossip path is up, or its gossip came in the
+                %% last 10 s (until reachability, PLAN 4b).
+                state => case D=:=Id orelse maps:get(state,maps:get(D,Paths,#{}),none)=:=connected
                         orelse maps:get(D,Heard,infinity)<10000 of
                     true -> authorized;false -> disconnected end}
                 || D <- maps:get(members,Session,[])],

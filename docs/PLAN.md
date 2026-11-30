@@ -25,16 +25,16 @@ history and the 2026-11-21 on-device checklists, is in git history.
    problems and keep `builds/live/chat.log` if the engine crashes.
 2. **Owner check: page zoom.** On iPhone, the Mac app and Windows: pinch,
    Ctrl/⌘ + wheel and Ctrl/⌘ + plus/minus/0 zoom only the page; the top
-   controls and bottom row stay put; double tap does nothing.
+   controls and bottom row stay put; double tap does nothing. Windows good
+   (owner 2026-11-30); iPhone and Mac not reported.
 
 3. **Nothing waits (owner 2026-11-29; AGENTS.md).** Done: both bridges
-   answer each request in its own process; `ba_session_control` answers its
-   snapshot from its own state; `ba_reception_connection` resolves the Reception host in a
+   answer each request in its own process; `ba_reception_connection` resolves the Reception host in a
    separate process; `ba_reception` keeps each Reception connection's
    state from `ba_reception_connection`'s events and sends as casts; closing a Session
    stops its workers outside `ba_sessions`. The calls still made inside
-   callbacks (receiver to control and membership, membership to gossip and
-   receptions, control to membership at start) reach processes that answer from
+   callbacks (receiver to membership, membership to gossip and receptions)
+   reach processes that answer from
    their own state, so none waits on the network. What a page shows is
    pushed when it changes (`ba_view_stream`, one loop for DeviceWeb and both
    bridges); the page no longer polls, and the iPhone pauses it in the
@@ -265,6 +265,13 @@ history and the 2026-11-21 on-device checklists, is in git history.
    Directions to research: Receptions sharded by mailbox, or joining through
    Devices already in the Session (rendezvous, as BitTorrent's DHT replaced
    trackers).
+   *Owner, 2026-11-30:* gossip about what is published is fine at scale,
+   because every Device uses the same record. Observations belong to everyone
+   too, but millions of Devices do not need a measurement from each. Thin
+   them when scale is measured: a bounded random sample of reporters, or
+   averaging inside gossip (push-sum). Response time already skips a report
+   when two others agree. The per-pair stream setup records (`listen:`,
+   `stream:`) are the part to keep to the two Devices and their neighbours.
 6. **Code follows the Device model (owner, 2026-11-29).** The model is
    Devices that talk in gossip, directly or through Reception; there is no
    Session entity, Manager or master clock. A Session is only the namespace
@@ -280,12 +287,10 @@ history and the 2026-11-21 on-device checklists, is in git history.
      Elixir's `Registry` instead of `global` (ONE_MESSAGING_PATH step 1).
      Metrics, if they grow, through the BEAM ecosystem's `telemetry` instead
      of own counters.
-   - *One messaging path.* Addressed requests already travel as gossip
-     (PLAN 4c), beside the separate signed link protocol
-     (`ba_session_control`, `ba_session_control_protocol`, about 740 lines)
-     used for audio offers/subscriptions, capability and inspection reads.
-     Design approved 2026-11-29, built step by step:
-     [ONE_MESSAGING_PATH.md](ONE_MESSAGING_PATH.md) (with the registry).
+   - *One messaging path. Done 2026-11-30.* Everything between Devices is
+     a gossip record; the link protocol is gone. Stream setup is `listen:`
+     and `stream:` promises, reads are `request:` records answered in blocks
+     sent only to the requester ([ONE_MESSAGING_PATH.md](ONE_MESSAGING_PATH.md)).
    - *Partial view.* Gossip state, the snapshot's `members` and
      `ba_monitor` cover every Device; with millions none may. Part
      of item 5.
@@ -439,13 +444,10 @@ Track requests (Next/Previous) work only with Music on macOS.
 `dsp` consent that gates nothing (revisit with Processing);
 `audio_automation=false` observer states; test-only exports; PROGRESS.md
 condensation. Noted 2026-11-28, not fixed yet (owner: note only):
-- Docs to rewrite rather than patch: `SESSION_CONTROL_PROTOCOL.md` (marked
-  partly outdated; goes with the link protocol) and `RECEPTION_PROTOCOL.md`
-  (names fixed 2026-11-29, the rest not re-checked).
+- Docs to rewrite rather than patch: `RECEPTION_PROTOCOL.md` (names fixed
+  2026-11-29, the rest not re-checked).
 - The engine's `test_loss` drops packets with `std::rand` on the packet
   thread; loss could be simulated by the OS (`dnctl`/`pfctl`, `netem`) instead.
-- Peer reads: the Inspector reads (capabilities with metrics, inspect) allow
-  one read in flight per peer and repeat a read/reply/error triple per kind.
 - Timed sends left after the 2026-11-28 gossip check (decisions open):
   publication notes are re-sent every 10 s and expire after 30 s, which is
   also how listeners notice a publisher that vanished without withdrawing;

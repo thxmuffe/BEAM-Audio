@@ -14,7 +14,7 @@ HERE = Path(__file__).resolve().parent
 def load(name, path):
     spec = importlib.util.spec_from_file_location(name, path)
     module = importlib.util.module_from_spec(spec); spec.loader.exec_module(module); return module
-control = load('control', HERE / 'session-control-smoke.py')
+control = load('control', HERE / 'session-gossip-smoke.py')
 local_reception = load('local_reception', HERE.parent / 'Reception/local_reception.py')
 local_reception.ERL = Path(shutil.which('erl'))
 
@@ -34,7 +34,7 @@ def main():
         sock.bind(('127.0.0.1', 0)); port = sock.getsockname()[1]
     output = control.ROOT / 'builds/intermediates/session-control-check'
     output.mkdir(parents=True, exist_ok=True)
-    subprocess.run([shutil.which('erlc'), '-Werror', '-o', str(output), str(HERE / 'ba_session_control_probe.erl')], check=True)
+    subprocess.run([shutil.which('erlc'), '-Werror', '-o', str(output), str(HERE / 'ba_session_probe.erl')], check=True)
     paths = [output, *(control.ROOT / 'builds/intermediates/control/default/lib').glob('*/ebin')]
     devices = []; reception = None if args.url else local_reception.start_reception(port)
     try:
