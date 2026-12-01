@@ -166,7 +166,14 @@ void Speaker::receive_probe(Stamp t1, Stamp t2, Stamp t3, Stamp t4) {
     probe_.add(t1, t2, t3, t4);
     int64_t estimate = 0;
     if (!probe_.offset(estimate) || std::llabs(estimate) > 3000000000ll) return;
-    offset_ns_ = offset_known_ ? offset_ns_ + std::clamp(estimate - offset_ns_, -MaxSlewNs, MaxSlewNs) : estimate;
+    const int64_t away = estimate - offset_ns_;
+    far_probes_ = std::llabs(away) > StepNs ? far_probes_ + 1 : 0;
+    if (!offset_known_ || far_probes_ >= StepProbes) {
+        if (offset_known_) offset_steps_.fetch_add(1, std::memory_order_relaxed);
+        offset_ns_ = estimate, far_probes_ = 0;
+    } else {
+        offset_ns_ += std::clamp(away, -MaxSlewNs, MaxSlewNs);
+    }
     offset_known_ = true;
     offset_shown_ns_.store(offset_ns_, std::memory_order_relaxed);
 }
@@ -330,6 +337,7 @@ json Speaker::take_response() {
 json Speaker::status() {
     json timing = probe_.summary();
     timing["applied_offset_us"] = offset_shown_ns_.load(std::memory_order_relaxed) / 1000;
+    timing["applied_steps"] = offset_steps_.load(std::memory_order_relaxed);
     return {{"ssrc", ssrc_},       {"packets", packets_.load()}, {"duplicates", duplicates_.load()},        {"late", late_.load()},
             {"early", early_.load()}, {"rejected", rejected_.load()},      {"missing_frames", missing_.load()},
             {"jumps", jumps_.load()}, {"nacks", loss_.nacks()}, {"recovered", loss_.recovered()},

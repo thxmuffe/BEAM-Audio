@@ -120,15 +120,21 @@ class Speaker {
     // Two-way clock measurement with the sender (PLAN "Playback clock").
     // offset_ns_: the sender's Session clock minus this one's, subtracted from
     // its reports so the stream is placed on this Device's clock rather than
-    // on both Devices' UTC readings. The first estimate applies at once (one
-    // re-position at most); later ones move by at most MaxSlewNs per probe,
-    // which the rate servo follows without re-positioning.
+    // on both Devices' UTC readings. The first estimate applies at once. Later
+    // ones move by at most MaxSlewNs per probe, which the rate servo follows
+    // without re-positioning; an estimate further away than the engine's
+    // re-position threshold (JumpSeconds) for StepProbes probes in a row
+    // applies at once, as one re-position, like any other large timing error.
     static constexpr int64_t MaxSlewNs = 250000;
+    static constexpr int64_t StepNs = int64_t(JumpSeconds * 1e9);
+    static constexpr int StepProbes = 4;
     ProbeStats probe_;
     uint64_t next_probe_ns_ = 0;  // packet thread
     bool offset_known_ = false;   // packet thread
     int64_t offset_ns_ = 0;       // packet thread
+    int far_probes_ = 0;          // packet thread: estimates beyond StepNs in a row
     std::atomic<int64_t> offset_shown_ns_{0};
+    std::atomic<uint64_t> offset_steps_{0};
     // Counters.
     // duplicates: the same packet again (resent while the first copy was still on its way).
     // unmapped: arrived before the sender's first report placed the stream.

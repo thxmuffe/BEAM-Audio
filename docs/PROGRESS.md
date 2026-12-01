@@ -1,5 +1,19 @@
 # Current implementation and validation
 
+## Large clock corrections re-position once — 2026-12-02
+
+- Live baseline before this change: on the congested Wi-Fi only 3 of 256
+  probes were trusted and they put the Mac's clock 86 ms behind the iPhone's,
+  but the applied correction was −0.7 ms. The first estimate came from four
+  slow probes, and later corrections could move only 1 ms/s (about 85 s).
+- A speaker now applies a trusted estimate more than 20 ms (the engine's
+  re-position threshold) from its correction at once when four probes in a
+  row agree; smaller differences still slew. `transport.timing.applied_steps`
+  counts these re-positions. Engine sync test (skews 0, +300, −150 ms), clock
+  filter test and disconnect test pass, with no steps on loopback. No
+  automated test makes the first probes slow, so the step path is first
+  exercised on the Devices.
+
 ## Clock estimate trusts only the fastest probes — 2026-12-01
 
 - On the congested Mac Wi-Fi (fastest round trip 12–19 ms, median about

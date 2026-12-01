@@ -215,7 +215,9 @@ is no master, no master rule, no tiers and no handling of a master leaving.
 2. **Apply per stream (built 2026-12-01, owner request: test directly).**
    Every stream is still direct from its sender, so a listener needs no
    master: it moves its sender's report times onto its own clock by the
-   measured offset (the first estimate at once, then at most 1 ms/s). The
+   measured offset: the first estimate at once, then at most 1 ms/s, but an
+   estimate more than 20 ms away for four probes in a row applies at once as
+   one re-position, as any timing error over 20 ms does. The
    estimate trusts only probes within the fastest round trip plus
    max(1 ms, half of it) over the last minute, and fits offset and rate
    across them when at least eight span 5 s (NTP's clock filter, chrony's
