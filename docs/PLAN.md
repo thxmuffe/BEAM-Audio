@@ -101,16 +101,28 @@ One working neighbour is enough to start exchanging Session records.
    choose it. Send the existing gossip greeting on accepted neighbour paths.
 4. **Finish the startup attempt within eight seconds.** Start one attempt
    immediately and move to the next candidate after one second while below
-   target. Fetch fresh contacts after the first saved attempt if still
-   isolated. Allow one newer sample if the first look was empty or two
+   target. Fetch fresh contacts after the first saved attempt while below
+   target. Allow one newer sample if the first look was empty or two
    attempts have made no link. Treat one second as the pace for trying the
    next contact and measure time to the first link separately. Accept late
    callbacks within the startup window while there is room. Correlate
    callbacks by join ID, deduplicate repeats of the same introduction and
    count each neighbour once. End at the target or deadline, keep the links
    that worked, and report zero reachable neighbours if none connected. Use
-   asynchronous messages and one-shot deadlines. Ongoing neighbour maintenance
-   stays a placeholder.
+   asynchronous messages and one-shot deadlines.
+   **Maintenance (2026-12-01):** after its search ends, a Device that loses a
+   neighbour, or every path when its path worker restarts, joins again at once
+   with the same procedure. It chooses new neighbours rather than holding on
+   to the old ones (the active-view repair of Hybrid Partial View
+   membership). The rejoin tries the Device's last Reception sample of up to
+   eight contacts first and asks
+   Reception for a new sample only once those are used up. A rejoin that ends
+   isolated tries again after 5 s, doubling to at most 60 s; any accepted
+   neighbour resets the wait. A Reception that reconnects to an isolated
+   Device starts a rejoin. Network changes still restart ICE on existing
+   paths first; only paths that then fail lead to a rejoin. Lost Session
+   records are not repaired while the same neighbours remain connected; add
+   anti-entropy only if values still diverge with stable neighbours.
 5. **Replace the old startup selection when the new path works.** Remove the
    dependence on Session-wide `device` records for choosing startup
    neighbours and retire the startup lookup loop that the new procedure
@@ -124,6 +136,90 @@ an introducer, a restart with fresh connection details, and an unreachable
 first contact followed by a working one. Check that one link is usable in a
 two-Device Session, that zero links resolves at the deadline, and that late
 or duplicate callbacks cannot exceed the target.
+
+## Playback clock (proposal 2026-12-01, awaiting owner approval)
+
+**Why.** In a live Session on 2026-12-01 the Mac's Wi-Fi took 120–1000 ms to
+reach its own router. Its best time-server round trip was about 490 ms
+(iPhone: 46 ms), it stepped its clock nine times, and the measured Response
+time need climbed from 341 to 637 ms within a minute. Automatic Response time
+chased that clock error; a fixed 2 s played. When each Device reads UTC for
+itself, one Device's poor path enters every measurement made against it. One
+public server also receives four queries a minute from every Device.
+
+**What has to agree.** Devices that hear each other need close agreement:
+0.1 ms is 3.4 cm of sound path. Devices in different places need
+milliseconds; the Response time absorbs their network delay. Absolute UTC
+accuracy does not affect what anyone hears.
+
+**The limit.** Only a round trip can be measured. Offset =
+((t2 − t1) + (t3 − t4)) / 2 assumes both directions take equally long; the
+difference between them is unobservable. Repeating an exchange removes
+queueing delay (keep the lowest-delay samples) but not a consistent
+difference such as Wi-Fi uplink against downlink. Exchanges over different
+paths have independent differences, so combining several neighbours reduces
+the error further.
+
+**Proposal.**
+1. **Master: an ON AIR Device's audio line.** Playback follows where the
+   audio starts. Among ON AIR Devices one is chosen by a fixed rule known to
+   every Device (for example longest on air, then lowest Device ID), as in
+   PTP's best-master choice. A master change is slewed like drift, never a
+   step. With nobody on air no playback clock is needed.
+2. **Tiers along neighbours, without global knowledge.** Each Device tells
+   its neighbours only (`neighbour` delivery, never the river) which master
+   it follows, how many hops away it is and its estimated error (NTP's root
+   distance: accumulated half round trips plus dispersion). Each Device
+   follows the neighbour or neighbours with the best quality, so the
+   master's neighbours form the first tier, theirs the second, and so on.
+   Depth grows with the logarithm of the Session size.
+3. **Two-way exchanges with timestamps taken natively at the socket**
+   (kernel receive timestamps where available). Erlang scheduling and
+   garbage collection add tens to hundreds of microseconds, which already
+   exceeds the target. Keep the lowest-delay samples, fit offset and rate by
+   regression over minutes (as chrony does) and combine two to four
+   neighbours weighted by quality. Rate matters more than offset for audio;
+   the player already corrects by rate.
+4. **Carry it on media where a stream exists.** RTCP sender reports already
+   map the sender's stream position to its line every 250 ms. RTCP XR
+   (RFC 3611) receiver reference time and DLRR blocks complete the two-way
+   exchange on the same connection. A Device that forwards a stream in a
+   relay tree re-times it, as a PTP boundary clock does, so the media tree
+   and the clock tree coincide. Neighbours without a stream between them
+   exchange over their direct path. Erlang chooses whom to follow and
+   publishes the policy; the native engine measures and applies.
+5. **Prefer nearby neighbours.** Choose neighbours by low round trip at
+   startup and in maintenance, so Devices in one room sit close in the tree,
+   share its upstream error and differ only by their last hops (gradient
+   clock synchronization).
+6. **UTC stays a coarse anchor** for display, remote listeners and a first
+   position. Read it rarely from a pool of large anycast services, with
+   NTP's filtering: several samples, the lowest delay wins, and never a step
+   on a sample slower than recent ones. Response time measurement uses the
+   playback clock, not each Device's UTC.
+7. **Microphone calibration remains the last step** for audible
+   sub-millisecond alignment, because operating systems report output
+   latency only approximately ([Next 3](#next)).
+
+**Expected accuracy between neighbours after filtering (literature figures,
+not measured here):** wired LAN with kernel timestamps 10–50 µs; good Wi-Fi
+0.1–0.5 ms, worse under power saving; Internet 1–10 ms. Each tier adds about
+its own link's error. 0.01 ms is beyond software timestamps on Wi-Fi.
+
+**First step if approved: measure before building.** A native two-way
+exchange between the Mac and the iPhone over their direct path, on good and
+congested Wi-Fi, reporting round trips, offset spread and drift. It shows the
+accuracy available before tiers are built. The UTC filtering in 6 can be done
+independently.
+
+**Replaces, when approved:** the Decision in force "Each Device reads UTC
+itself; Session time is UTC"; "no … master clock" in Next 6; the side note of
+2026-11-28 under Next 3 that the UTC clock is accurate enough (calibration
+stays); and the Backlog line "Clock master on an ON AIR Device".
+
+**Open questions.** The master rule's details and behaviour when the master
+leaves; several ON AIR Devices far apart (one master for every mix, or one
+per stream); where measurement runs for Devices that only listen.
 
 ## Next
 
@@ -621,7 +717,7 @@ applications); follow default-device changes on every shell; a playback test
 with a known tone started and stopped by the test (counters alone can pass for
 silence); TURN only if real cross-network checks show it is needed.
 
-**Topology.** Clock master on an ON AIR Device.
+**Topology.** Clock master on an ON AIR Device: see [Playback clock](#playback-clock-proposal-2026-12-01-awaiting-owner-approval).
 
 **Store distribution and invitation links (2027).** https invitation links on an
 owned domain (Universal Links, App Links, Windows App URI Handlers) with a

@@ -86,7 +86,18 @@ def main():
             assert 0.9 <= time.monotonic() - started < 8
             meets(a, resumed)
             assert peer_b not in resumed.request('start_app')['connected_this_run']
-            print('PASS: startup deadline, ICE callback, saved-neighbour fallback and run-only connection history')
+
+            # Both lose every path long after startup ended, as in a network
+            # drop on both ends. Neither starts up again, so neighbour
+            # maintenance must bring them back together.
+            for device in (a, resumed):
+                assert device.request('restart_direct_paths')['ok']
+            started = time.monotonic()
+            meets(a, resumed)
+            meets(resumed, a)
+            assert time.monotonic() - started < 20
+            print('PASS: startup deadline, ICE callback, saved-neighbour fallback, run-only connection history '
+                  'and recovery after losing every neighbour')
     finally:
         for runtime in runtimes:
             runtime.close()

@@ -15,6 +15,10 @@
 -define(STARTUP_MS,8000).
 -define(ATTEMPT_MS,1000).
 -define(CONTACTS,8).
+%% Neighbour maintenance: an isolated Device joins again after this wait,
+%% doubled after each fruitless rejoin up to the maximum.
+-define(RETRY_MIN_MS,5000).
+-define(RETRY_MAX_MS,60000).
 %% Devices this one has dealt with, most recent first.
 -define(ENCOUNTERED,64).
 start_link() -> gen_server:start_link(ba_session_scope:registration(?MODULE),?MODULE,[],[]).
@@ -61,7 +65,8 @@ start(Link,I,Primary,#{id := Id}=S) ->
         join => ba_authentication:join(Session,Id,InvitationKey),link => Link,session => Session,authority => Creator,
         cap => ba_invitation:mailbox(Secret),name => maps:get(name,Saved,maps:get(<<"name">>,I)),urls => URLs,primary => Primary,
         held => Held,settings => #{},encountered => [],contacts => [],
-        state => authorized,active => #{},present => [],receptions => #{},startup => waiting,
+        state => authorized,active => #{},present => [],receptions => #{},startup => waiting,searched => false,
+        retry_ms => ?RETRY_MIN_MS,retry => undefined,
         recent => maps:get(neighbours,Saved,[]),target => min(?CONTACTS,max(1,ba_settings:app(neighbour_target,4)))},
     ok = ba_reception:configure(Session,URLs,Primary,#{}),
     ok = ba_reception:advertise(maps:get(cap,Ready)),
@@ -179,28 +184,34 @@ on_cast(_,S) -> {noreply,S}.
 
 %% An introduction path is temporary until both Devices choose it.
 on_info(path_ready,#{startup := waiting,id := Id,recent := Recent}=S) ->
-    Join = fresh(16), Now = now_ms(),
-    Saved = lists:sublist([P || P <- Recent,P=/=Id,ba_hex:valid(P,64)],4),
-    Start = #{join => Join,until => Now+?STARTUP_MS,next => Now,queue => Saved,
-              tried => #{},asked => #{},resampled => false,ready => [],requested => #{}},
-    erlang:send_after(?STARTUP_MS,self(),{startup_done,Join}),
-    {noreply,start_attempt(S#{startup := Start})};
+    {noreply,search(lists:sublist([P || P <- Recent,P=/=Id,ba_hex:valid(P,64)],4),false,S)};
 on_info(path_ready,S) ->
-    %% A transport worker restart lost its paths. Maintenance is a later step.
-    {noreply,refresh(S#{active := #{}})};
+    %% A transport worker restart lost every path.
+    {noreply,lost_neighbour(refresh(S#{active := #{}}))};
 on_info({reception_event,URL,connected},#{receptions := Receptions}=S) ->
-    {noreply,discover(S#{receptions := Receptions#{URL => true}})};
+    Next = S#{receptions := Receptions#{URL => true}},
+    %% Isolated: a Reception that came back may know where the others are.
+    {noreply,case Next of
+        #{startup := done,active := Active} when map_size(Active)=:=0 -> rejoin(cancel_retry(Next));
+        _ -> discover(Next)
+    end};
+on_info({search_again,Ref},#{retry := Ref,state := authorized,startup := done,active := Active,target := Target}=S)
+        when map_size(Active)<Target ->
+    {noreply,rejoin(S#{retry := undefined})};
+on_info({search_again,Ref},#{retry := Ref}=S) ->
+    {noreply,S#{retry := undefined}};
 on_info({reception_event,URL,disconnected},#{receptions := Receptions}=S) ->
     {noreply,S#{receptions := maps:remove(URL,Receptions)}};
-on_info({startup_contacts,Join,Kind,{ok,Owners}},#{id := Id,contacts := Contacts,
+on_info({startup_contacts,Join,Kind,{ok,Owners}},#{id := Id,contacts := Contacts,active := Active,
         startup := #{join := Join,queue := Queue,tried := Tried}=Start}=S) ->
     Candidates = [P || P <- Owners,P=/=Id,ba_hex:valid(P,64)],
-    Fresh = [P || P <- Candidates,not maps:is_key(P,Tried),not lists:member(P,Queue)],
+    Fresh = [P || P <- Candidates,not maps:is_key(P,Tried),not lists:member(P,Queue),not maps:is_key(P,Active)],
     Ordered = case Kind of initial -> Queue++Fresh;refresh -> Fresh++Queue end,
     %% An empty first sample may precede the other Devices' advertisements.
     [erlang:send_after(?ATTEMPT_MS,self(),{startup_next,Join}) || Kind=:=initial,Ordered=:=[],map_size(Tried)=:=0],
-    %% Media and reads can still use the bounded Reception contacts.
-    Next = S#{contacts := lists:sublist(Contacts++(Candidates--Contacts),?CONTACTS),
+    %% Media and reads can still use the bounded Reception contacts. The
+    %% newest sample comes first: a later rejoin tries these.
+    Next = S#{contacts := lists:sublist(Candidates++(Contacts--Candidates),?CONTACTS),
              startup := Start#{queue := lists:sublist(Ordered,?CONTACTS-map_size(Tried))}},
     {noreply,start_attempt(publish(Next))};
 on_info({startup_contacts,Join,initial,{error,_}},S) ->
@@ -214,8 +225,44 @@ on_info({path_up,Peer,Via},S) ->
     {noreply,refresh(path_up(Peer,Via,S))};
 on_info({path_down,Peer},#{active := Active}=S) ->
     Next = refresh(release_request(Peer,S#{active := maps:remove(Peer,Active)})),
-    {noreply,offer_neighbours(Next)};
+    {noreply,case maps:is_key(Peer,Active) of
+        true -> lost_neighbour(offer_neighbours(Next));
+        false -> offer_neighbours(Next)
+    end};
 on_info(_,S) -> {noreply,S}.
+
+%% One bounded join (PLAN 4c step 4): the first contacts, then the join
+%% promise walks and Devices call back, until the target or the deadline.
+%% At startup the saved neighbours come first and Reception is asked after the
+%% first attempt. KnownFirst: Reception is asked only once Queue is used up.
+search(Queue,KnownFirst,S) ->
+    Join = fresh(16), Now = now_ms(),
+    Start = #{join => Join,until => Now+?STARTUP_MS,next => Now,queue => Queue,known_first => KnownFirst,
+              tried => #{},asked => #{},resampled => false,ready => [],requested => #{}},
+    erlang:send_after(?STARTUP_MS,self(),{startup_done,Join}),
+    start_attempt(S#{startup := Start}).
+
+%% Neighbour maintenance, as Hybrid Partial View membership repairs its
+%% active view: a Device that loses a neighbour after its search ended joins
+%% again at once, choosing new neighbours rather than holding on to the old
+%% ones. A search in progress already looks; when it ends isolated it
+%% schedules the next.
+lost_neighbour(#{startup := done}=S) -> rejoin(cancel_retry(S));
+lost_neighbour(S) -> S.
+
+%% The same join, from the contacts this Device already holds (the last
+%% Reception sample, at most ?CONTACTS); Reception gives new ones when those
+%% are used up.
+rejoin(#{id := Id,contacts := Contacts,active := Active}=S) ->
+    search([P || P <- Contacts,P=/=Id,not maps:is_key(P,Active)],true,S).
+
+%% Isolated after a search: join again later, each wait twice the last.
+retry_later(#{retry := undefined,retry_ms := Ms}=S) ->
+    Ref = make_ref(),
+    erlang:send_after(Ms,self(),{search_again,Ref}),
+    S#{retry := Ref,retry_ms := min(?RETRY_MAX_MS,2*Ms)};
+retry_later(S) -> S.
+cancel_retry(S) -> S#{retry := undefined}.
 
 start_attempt(#{startup := #{until := Until}}=S) ->
     case now_ms() < Until of
@@ -235,11 +282,14 @@ try_contact(#{startup := #{queue := [Peer|Rest],tried := Tried,join := Join}=Sta
 try_contact(S,_) -> S.
 
 %% After trying a saved neighbour, start looking up fresh contacts at the next
-%% attempt. Reception replies are candidates for this startup only.
-discover(#{startup := #{tried := Tried,queue := Queue,asked := Asked}=Start,
-           receptions := Receptions,active := Active}=S) when map_size(Active)=:=0 ->
-    case map_size(Tried)+length(Queue)<?CONTACTS andalso
-         (Queue=:=[] orelse map_size(Tried)>0) andalso now_ms()>=maps:get(next,Start) of
+%% attempt. Reception replies are candidates for this search only.
+discover(#{startup := #{tried := Tried,queue := Queue,asked := Asked,known_first := KnownFirst}=Start,
+           receptions := Receptions,active := Active,target := Target}=S) when map_size(Active)<Target ->
+    Due = case KnownFirst of
+        true -> Queue=:=[];
+        false -> map_size(Tried)+length(Queue)<?CONTACTS andalso (Queue=:=[] orelse map_size(Tried)>0)
+    end,
+    case Due andalso now_ms()>=maps:get(next,Start) of
         true ->
             URLs = maps:keys(maps:without(maps:keys(Asked),Receptions)),
             lookup_contacts(initial,URLs,S),
@@ -325,6 +375,7 @@ accept_neighbour(Peer,#{active := Active,recent := Recent,target := Target,sessi
             ba_direct_path:activate(Peer),
             ba_sessions:remember_peer(Session,Peer),
             Next = release_request(Peer,encounter(Peer,S#{active := Active#{Peer => true},
+                        retry := undefined,retry_ms := ?RETRY_MIN_MS,
                         recent := lists:sublist([Peer|lists:delete(Peer,Recent)],?CONTACTS)})),
             Ready = refresh(checkpoint(Next)),
             case map_size(Active)+1>=Target of
@@ -342,11 +393,14 @@ finish_startup(#{startup := #{tried := Tried,resampled := Resampled},active := A
     Summary=#{contacts => length(Contacts),attempts => map_size(Tried),resampled => Resampled,
               connected_contacts => length([P || P <- maps:keys(Tried),ba_direct_path:connected(P)]),
               accepted => map_size(Active)},
-    S#{startup := done,startup_result => Summary};
+    Done = S#{startup := done,startup_result => Summary,searched := true},
+    case map_size(Active) of 0 -> retry_later(Done);_ -> Done end;
 finish_startup(S) -> S.
 
+%% "searching" only until the first search ends; later searches keep the
+%% result shown.
 discovery_status(#{active := Active}) when map_size(Active)>0 -> connected;
-discovery_status(#{startup := done}) -> no_neighbours;
+discovery_status(#{searched := true}) -> no_neighbours;
 discovery_status(_) -> searching.
 
 add_once(Peer,Peers) ->

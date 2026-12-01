@@ -1,5 +1,23 @@
 # Current implementation and validation
 
+## Devices rejoin after losing neighbours — 2026-12-01
+
+- Found in a live Session: after a Wi-Fi drop the Web Mac Device lost every
+  path and stayed alone (`no_neighbours`), keeping a Response time setting
+  22 hours old. Neighbour search ran only during the eight-second startup,
+  so lost paths were never replaced on either side.
+- `ba_session` now reruns the join procedure when a neighbour path drops
+  after startup, when the path worker restarts, when a Reception reconnects
+  to an isolated Device, and on a growing timer (5 s to 60 s) while isolated.
+  A rejoin tries the held Reception contacts first and fetches a fresh sample
+  when they are used up. Reception replies now put the newest contacts first.
+  The status stays `no_neighbours` during later searches instead of switching
+  back to `searching`.
+- The neighbour integration test now restarts the path worker on two
+  connected Devices at once. They reconnect with the fix and stay apart
+  without it. Real Wi-Fi drops and iPhone screen-lock behaviour are not yet
+  checked.
+
 ## Device list shows connections made during this app run — 2026-12-01
 
 - The Session card lists Devices after an accepted gossip link or an established
