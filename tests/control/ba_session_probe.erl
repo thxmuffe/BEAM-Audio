@@ -97,6 +97,16 @@ command(#{<<"op">> := <<"grant_privilege">>,<<"peer">> := Peer,<<"privilege">> :
 command(#{<<"op">> := <<"take_privilege">>,<<"peer">> := Peer,<<"privilege">> := Name},_,_) ->
     result(ba_privileges:take(Peer,ba_privileges:parse(Name)));
 command(#{<<"op">> := <<"revoke">>,<<"peer">> := Peer},_,_) -> result(ba_session:revoke(Peer));
+%% Narrow reads for the load driver; no full Device snapshot per sample.
+command(#{<<"op">> := <<"load_neighbours">>},_,_) ->
+    case ba_session:current() of
+        {ok,View} -> maps:with([session,neighbours],View);
+        {error,Reason} -> #{error => Reason}
+    end;
+command(#{<<"op">> := <<"load_chat_send">>,<<"text">> := Text},_,_) ->
+    result(ba_chat:send(Text));
+command(#{<<"op">> := <<"load_chat_seen">>,<<"sender">> := From,<<"text">> := Text},_,_) ->
+    #{seen => lists:any(fun(M) -> maps:get(sender,M)=:=From andalso maps:get(text,M)=:=Text end,ba_chat:history())};
 %% The direct paths to neighbours: #{Peer => gathering | checking | connected}.
 command(#{<<"op">> := <<"direct">>},_,_) -> ba_direct_path:status();
 %% What the gossip process holds: record count per topic and refusals.

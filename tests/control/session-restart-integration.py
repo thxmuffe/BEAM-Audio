@@ -14,7 +14,7 @@ HERE = Path(__file__).resolve().parent
 def load(name, path):
     spec = importlib.util.spec_from_file_location(name, path)
     module = importlib.util.module_from_spec(spec); spec.loader.exec_module(module); return module
-control = load('control', HERE / 'session-gossip-smoke.py')
+control = load('control', HERE / 'session-gossip-integration.py')
 local_reception = load('local_reception', HERE.parent / 'Reception/local_reception.py')
 local_reception.ERL = Path(shutil.which('erl'))
 

@@ -16,7 +16,7 @@ def load(name,path):
     return module
 
 
-control=load('control',HERE/'session-gossip-smoke.py')
+control=load('control',HERE/'session-gossip-integration.py')
 local_reception=load('local_reception',HERE.parent/'Reception/local_reception.py')
 local_reception.ERL=Path(shutil.which('erl'))
 

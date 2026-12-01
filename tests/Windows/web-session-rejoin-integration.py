@@ -10,7 +10,7 @@ import tempfile
 import time
 
 HERE = Path(__file__).resolve().parent
-spec = importlib.util.spec_from_file_location("shared_web", HERE / "shared-web-smoke.py")
+spec = importlib.util.spec_from_file_location("shared_web", HERE / "shared-web-integration.py")
 web = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(web)
 

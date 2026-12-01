@@ -97,7 +97,7 @@ def catalog(product):
                 result.append(Test(f'{root.name}/{relative} (Chromium)',
                     [node, str(p)], root, required=(Path(chrome),)))
             python = p.suffix == '.py' and (p.name.startswith('test_') or
-                (relative.startswith('tests/') and (p.name.endswith(('-smoke.py', '-e2e.py'))
+                (relative.startswith('tests/') and (p.name.endswith(('-smoke.py', '-integration.py', '-e2e.py'))
                  or p.name in {'smoke.py', 'naming-check.py', 'srtp-rejoin.py'})))
             if not python and not (relative.startswith('tests/') and p.suffix == '.escript'):
                 continue

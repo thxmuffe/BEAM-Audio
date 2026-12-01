@@ -33,7 +33,7 @@ scripts\cli\beamaudio.cmd monitor --all --metrics --invitation-file C:\private\s
 ```
 
 Monitor, inspect, call, wait, get, history, stop and kill work as on macOS
-(`cli-smoke.py`, `cli-api-smoke.py`). CLI audio capabilities
+(`cli-smoke.py`, `cli-api-integration.py`). CLI audio capabilities
 (`--enable speaker|mic|broadcast`) still need the macOS helpers; the Windows
 app itself plays through WASAPI.
 Windows OTP has no Unix-domain sockets in `gen_tcp`, so each Device listens on a
@@ -457,10 +457,10 @@ physical alignment remain open.
 
 ```sh
 python3 tests/control/cli-smoke.py
-python3 tests/control/cli-session-smoke.py
-python3 tests/control/cli-config-smoke.py
-python3 tests/control/cli-session-memory-smoke.py
-python3 tests/control/cli-api-smoke.py
+python3 tests/control/cli-session-integration.py
+python3 tests/control/cli-config-integration.py
+python3 tests/control/cli-session-memory-integration.py
+python3 tests/control/cli-api-integration.py
 ```
 
 The first checks two idle real VMs, identity isolation/reuse, protected endpoints,

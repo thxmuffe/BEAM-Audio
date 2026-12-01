@@ -5,21 +5,23 @@ tests stay beside their component: EUnit in `test/` (run
 `rebar3 eunit` from the BEAM-Audio root), Swift tests in each package's `Tests/`, such as
 OpenSound's OpenSoundKit.
 
-## Run every test
+## Run the registered tests
 
 Run `python3 scripts/run-tests.py` from this repository, or open the sibling
 OpenSound `Run Tests.command` (Mac) or `Run Tests.cmd` (Windows). One shared
 catalog discovers EUnit projects, Swift test packages, Node test directories,
 standalone Python tests and test escripts in both repositories; helper fixtures
 and probes run only through the scenarios that use them. `--list` shows the
-inventory without running anything; `--match TEXT` selects a subset.
+inventory without running anything; `--match TEXT` selects a subset. Use
+`--match smoke` for quick build verification. The [Session load check](control/README.md#session-load-opt-in)
+is opt-in and not part of this catalog.
 
 Tests run one after another and continue after a failure. The summary lists
 every result and is saved to `builds/test-results/TIMESTAMP/summary.json`. Exit
 status is 0 if all selected tests passed, 1 if any failed, and 2 if any were
 unavailable: a different OS, a missing executable, packaged build or optional
 dependency. The runner does not build native components; build them first. Run
-`rebar3 compile` in the BEAM-Audio root before the control smoke tests, so they load
+`rebar3 compile` in the BEAM-Audio root before the control tests, so they load
 current code. A subset never reports that all tests passed.
 
 | Directory | What it checks |
@@ -33,5 +35,5 @@ current code. A subset never reports that all tests passed.
 
 None of these is a listening test. Speaker alignment, physical iPhone playback and
 calibration stay manual until a measured test exists. Most checks use a local
-Reception; `session-gossip-smoke.py` uses the public one by default (`--url`
+Reception; `session-gossip-integration.py` uses the public one by default (`--url`
 overrides it).

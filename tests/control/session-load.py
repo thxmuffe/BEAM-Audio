@@ -1,0 +1,233 @@
+"""One real Session, 1,000 distinct headless Devices by default. Opt-in."""
+import argparse
+import asyncio
+import json
+import os
+from pathlib import Path
+import secrets
+import shutil
+import socket
+import statistics
+import subprocess
+import sys
+import tempfile
+import time
+
+HERE = Path(__file__).resolve().parent
+ROOT = HERE.parents[1]
+sys.path.insert(0, str(HERE.parent / "Reception"))
+import local_reception
+
+BATCH = 16
+VM_FLAGS = ("+S", "1:1", "+A", "1", "+SDcpu", "1:1", "+SDio", "1")
+
+
+class Device:
+    def __init__(self, process):
+        self.process = process
+        self.attempts = 0
+
+    async def read(self):
+        while line := await self.process.stdout.readline():
+            try:
+                return json.loads(line)
+            except ValueError:
+                continue  # Ignore runtime logger lines.
+        raise RuntimeError(f"Device ended without replying (exit {await self.process.wait()})")
+
+    async def ask(self, op, **args):
+        self.process.stdin.write(json.dumps(dict(op=op, **args)).encode() + b"\n")
+        await self.process.stdin.drain()
+        return await asyncio.wait_for(self.read(), timeout=20)
+
+
+def memory_kib(path, field):
+    try:
+        for line in Path(path).read_text().splitlines():
+            if line.startswith(field + ":"):
+                return int(line.split()[1])
+    except OSError:
+        pass
+    return None
+
+
+def check_capacity(devices, target):
+    """Refuse a launch that plainly won't fit, before spawning the full wave."""
+    available = memory_kib("/proc/meminfo", "MemAvailable")
+    try:
+        # CI containers may share a much larger host than their memory budget.
+        cgroup = Path("/sys/fs/cgroup")
+        bounded = max(0, int((cgroup / "memory.max").read_text()) -
+                      int((cgroup / "memory.current").read_text())) // 1024
+        available = bounded if available is None else min(available, bounded)
+    except (OSError, ValueError):
+        pass
+    samples = [memory_kib(f"/proc/{d.process.pid}/smaps_rollup", "Pss") or
+               memory_kib(f"/proc/{d.process.pid}/status", "VmRSS") for d in devices[-BATCH:]]
+    remaining = target - len(devices)
+    if available is not None and samples and all(samples):
+        # PSS apportions shared pages. Leave room for Session state and the host.
+        needed = 1.5 * statistics.mean(samples) * remaining
+        if needed > max(0, available - 512 * 1024):
+            raise RuntimeError(f"Runner memory: {target} booted VMs need about {needed / 1024**2:.1f} GiB more; "
+                               f"{available / 1024**2:.1f} GiB available. Use a larger runner or --devices.")
+    elif available is not None and remaining and available < 1024 * 1024:
+        raise RuntimeError("Runner has less than 1 GiB available; use a larger runner or --devices.")
+
+
+async def exercise(args, paths, state, url, devices):
+    erl = str(local_reception.ERL)
+    born = time.monotonic()
+
+    async def boot(index):
+        env = dict(os.environ, BA_STATE_DIR=str(state / str(index)), BA_IDENTITY_SEED=secrets.token_hex(32).upper())
+        process = await asyncio.create_subprocess_exec(
+            erl, *VM_FLAGS, "-noshell", "-pa", *map(str, paths), "-s", "ba_session_probe", "main",
+            env=env, stdin=asyncio.subprocess.PIPE, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.DEVNULL)
+        device = Device(process)
+        devices.append(device)
+        device.id = (await asyncio.wait_for(device.read(), timeout=25))["id"]
+        await device.ask("start_runtime")
+        return device
+
+    peers = []
+    for first in range(0, args.devices, BATCH):
+        n = min(args.devices, first + BATCH)
+        peers.extend(await asyncio.gather(*(boot(i) for i in range(first, n))))
+        print(f"Booted {n}/{args.devices} Devices", flush=True)
+        check_capacity(peers, args.devices)
+    ids = {d.id for d in peers}
+    if len(ids) != args.devices:
+        raise RuntimeError("A Device identity was reused")
+    boot_s = time.monotonic() - born
+
+    creator = peers[0]
+    if not (reply := await creator.ask("create", receptions=[url])).get("ok"):
+        raise RuntimeError(f"Create failed: {reply}")
+    link = (await creator.ask("invite"))["value"]
+    session = (await creator.ask("load_neighbours"))["session"]
+
+    async def join(peer):
+        return (await peer.ask("join", invitation=link, reception=url)).get("ok", False)
+
+    start = time.monotonic()
+    replies = await asyncio.gather(*(join(p) for p in peers[1:]))
+    joined = [creator, *(p for p, ok in zip(peers[1:], replies) if ok)]
+    not_joined = [p.id for p, ok in zip(peers[1:], replies) if not ok]
+    print(f"Join accepted: {len(joined)}/{args.devices}; checking each Device's signed peer exchange", flush=True)
+    # Do not funnel the benchmark through the creator or hammer full snapshots.
+    requests = asyncio.Semaphore(64)
+
+    async def exchange(peer):
+        local = await peer.ask("load_neighbours")
+        if local.get("session") != session:
+            return False
+        candidates = [n for n in local["neighbours"] if n in ids and n != peer.id]
+        if not candidates:
+            return False
+        # Rotate on failure instead of retrying the same neighbour forever.
+        other = candidates[peer.attempts % len(candidates)]
+        peer.attempts += 1
+        return (await peer.ask("capabilities", peer=other)).get("ok", False)
+
+    async def converge(group, operation):
+        end = time.monotonic() + args.phase_timeout
+        reached = []
+        async def check(peer):
+            async with requests:
+                # Finish a command already sent so the next phase cannot read
+                # its reply by mistake. The overall run timer bounds the run.
+                if time.monotonic() >= end or not await operation(peer):
+                    return False
+                reached.append(time.monotonic())
+                return True
+        while group and time.monotonic() < end:
+            group = [p for p, ok in zip(group, await asyncio.gather(*(check(p) for p in group))) if not ok]
+            if group:
+                await asyncio.sleep(min(1, max(0, end - time.monotonic())))
+        return reached, group
+
+    exchanges, no_exchange = await converge(joined, exchange)
+    print(f"Signed round trip: {len(exchanges)}/{args.devices}", flush=True)
+
+    # A non-creator also publishes; every other Device must see that same line.
+    publisher = joined[-1]
+    message = "load:" + secrets.token_hex(8)
+    chat_start = time.monotonic()
+    if not (await publisher.ask("load_chat_send", text=message)).get("ok"):
+        raise RuntimeError("Chat publisher could not send")
+    async def seen(peer):
+        return (await peer.ask("load_chat_seen", sender=publisher.id, text=message))["seen"]
+    chat, no_chat = await converge([p for p in joined if p is not publisher], seen)
+    def timing(values, origin):
+        return ({"mean": round(statistics.mean(values) - origin, 3), "last": round(max(values) - origin, 3)}
+                if values else None)
+    print(json.dumps({"devices": args.devices, "boot_s": round(boot_s, 3),
+                      "join_accepted": len(joined), "signed_round_trips": len(exchanges),
+                      "join_to_exchange_s": timing(exchanges, start),
+                      "chat_received": len(chat), "chat_expected": args.devices - 1,
+                      "chat_observed_s": timing(chat, chat_start),
+                      "not_joined_sample": not_joined[:5],
+                      "missing_exchange_sample": [p.id for p in no_exchange[:5]],
+                      "missing_chat_sample": [p.id for p in no_chat[:5]]}), flush=True)
+    return 0 if len(joined) == len(exchanges) == args.devices and len(chat) == args.devices - 1 else 1
+
+
+async def run(args, paths, state, url):
+    devices = []
+    try:
+        async with asyncio.timeout(args.timeout):
+            return await exercise(args, paths, state, url, devices)
+    finally:
+        for device in devices:
+            if device.process.returncode is None:
+                try:
+                    device.process.terminate()
+                except ProcessLookupError:
+                    pass
+        try:
+            await asyncio.wait_for(asyncio.gather(*(d.process.wait() for d in devices)), timeout=5)
+        except TimeoutError:
+            for device in devices:
+                if device.process.returncode is None:
+                    try:
+                        device.process.kill()
+                    except ProcessLookupError:
+                        pass
+            await asyncio.gather(*(d.process.wait() for d in devices))
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--devices", type=int, default=1000, help="includes the Session creator (default: 1000)")
+    parser.add_argument("--phase-timeout", type=float, default=180, help="seconds for each message convergence phase")
+    parser.add_argument("--timeout", type=float, default=2640, help="overall Device run budget in seconds (default: 44 min)")
+    args = parser.parse_args()
+    if not 2 <= args.devices <= 4096 or not (0 < args.phase_timeout < args.timeout <= 2640):
+        parser.error("use 2–4096 Devices and 0 < phase-timeout < timeout <= 2640 seconds")
+    paths = sorted((ROOT / "builds/intermediates/control/default/lib").glob("*/ebin"))
+    if not any((p / "ba_session.beam").is_file() for p in paths):
+        parser.error("compile BEAM-Audio first (rebar3 compile)")
+    with tempfile.TemporaryDirectory(prefix="ba-session-load-") as directory:
+        state = Path(directory)
+        subprocess.run(["erlc", "-Werror", "-o", str(state), str(HERE / "ba_session_probe.erl")], check=True)
+        with socket.socket() as sock:
+            sock.bind(("127.0.0.1", 0))
+            port = sock.getsockname()[1]
+        reception = local_reception.start_reception(port)
+        try:
+            return asyncio.run(run(args, [state, *paths], state, f"ws://127.0.0.1:{port}/reception"))
+        except (RuntimeError, TimeoutError, OSError) as exc:
+            print(f"Load test incomplete: {str(exc) or type(exc).__name__}", file=sys.stderr)
+            return 1
+        finally:
+            reception.terminate()
+            try:
+                reception.wait(timeout=5)
+            except subprocess.TimeoutExpired:
+                reception.kill()
+                reception.wait()
+
+
+if __name__ == "__main__":
+    sys.exit(main())

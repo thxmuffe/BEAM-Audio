@@ -12,6 +12,33 @@ Devices once an ICE path exists. Reception only lets a Device into the gossip:
 first contact and path setup. See [TERMINOLOGY](../../docs/TERMINOLOGY.md) and
 [PLAN 4b–4c](../../docs/PLAN.md).
 
+## Quick build verification vs. integration
+
+Use **smoke** for short checks that a build starts and an essential flow works.
+The longer scenarios below are integration checks, named for what they test.
+The repository runner includes both, but never includes the opt-in load test.
+
+## Session load (opt-in)
+
+Use Python 3.11 or newer. After building the control runtime (`rebar3 compile`) and local Reception
+(`mix compile` in `services/reception`), run from the BEAM-Audio root:
+
+```sh
+python3 tests/control/session-load.py                # 1000 Devices total, including the creator
+python3 tests/control/session-load.py --devices 16   # smaller check, identical scenario
+```
+
+This starts separate real BEAM VMs and one loopback Reception. Devices join
+one Session concurrently. Each must exchange a signed request and reply with
+a discovered neighbour, and every other Device must receive a chat line from
+a non-creator. No full-mesh membership assumption, UI, audio or public
+Reception. A signed exchange may use Reception fallback: passing this test
+does not prove a direct-only topology. Output includes counts and sampled
+latencies; fail on a missing join, exchange or chat delivery. The Device run
+has a 44-minute deadline; startup and cleanup are also bounded separately.
+The 1000-Device run needs a suitably sized runner; Linux checks remaining
+memory where available. A smaller run does not establish 1000-Device capacity.
+
 ## Erlang probe checks
 
 These drive `ba_session_probe.erl`, one probe per Device runtime, through
@@ -19,31 +46,31 @@ JSON lines on stdin and stdout.
 
 | Check | What it proves |
 | --- | --- |
-| `session-gossip-smoke.py` | Over the public Reception (`--url` for another): Device promises are gossiped on a direct ICE path, signed requests are verified, links are authorized, forged, replayed and malformed packets are refused |
-| `session-membership-smoke.py` | A shared invitation admits several Devices across two Receptions; Leave and rejoin; explicit grants; a Reception failure does not reach Devices; a removed Device returns by invitation; Kick everyone removes every Device |
-| `session-peer-admission-smoke.py` | Admission without a hub: the creator delegates `grant` and goes offline, and a newcomer accepts the delegated policy through its certificate chain |
-| `session-privileges-smoke.py` | Requested and granted privileges, a shared `grant`, the creator's return, giving up `grant`, Kick everyone needs `kick_everyone`; an acquired clock continues with no `grant` holder online |
-| `session-restart-smoke.py` | Restart keeps the Device identity and returns to the Session; Forget stays forgotten; an explicit Join restores it |
-| `session-reconnect-smoke.py` | App-style startup restores the saved Session; a Device removed while closed returns by its link; Leave clears the return |
-| `parallel-sessions-smoke.py` | Two Sessions at once on one Device identity and one Reception connection; chat isolation; both restore after restart |
-| `device-label-smoke.py` | Two handlers on the same named hardware get distinct Device labels |
-| `crash-chat-smoke.py` | A supervised crash summary reaches a peer's chat without exception data; the Device stays in the Session |
+| `session-gossip-integration.py` | Over the public Reception (`--url` for another): Device promises are gossiped on a direct ICE path, signed requests are verified, links are authorized, forged, replayed and malformed packets are refused |
+| `session-membership-integration.py` | A shared invitation admits several Devices across two Receptions; Leave and rejoin; explicit grants; a Reception failure does not reach Devices; a removed Device returns by invitation; Kick everyone removes every Device |
+| `session-peer-admission-integration.py` | Admission without a hub: the creator delegates `grant` and goes offline, and a newcomer accepts the delegated policy through its certificate chain |
+| `session-privileges-integration.py` | Requested and granted privileges, a shared `grant`, the creator's return, giving up `grant`, Kick everyone needs `kick_everyone`; an acquired clock continues with no `grant` holder online |
+| `session-restart-integration.py` | Restart keeps the Device identity and returns to the Session; Forget stays forgotten; an explicit Join restores it |
+| `session-reconnect-integration.py` | App-style startup restores the saved Session; a Device removed while closed returns by its link; Leave clears the return |
+| `parallel-sessions-integration.py` | Two Sessions at once on one Device identity and one Reception connection; chat isolation; both restore after restart |
+| `device-label-integration.py` | Two handlers on the same named hardware get distinct Device labels |
+| `crash-chat-integration.py` | A supervised crash summary reaches a peer's chat without exception data; the Device stays in the Session |
 
 ## Public CLI checks
 
 These use only the `beam-audio` CLI, the same way an agent diagnoses a real
 Session ([CLI guide](../../src/cli/README.md)). The CLI keeps user settings
-and state like an app does. `cli-session-smoke.py` therefore gives its test
+and state like an app does. `cli-session-integration.py` therefore gives its test
 Devices Inspect consent through their own settings files, as a user would.
 
 | Check | What it proves |
 | --- | --- |
 | `cli-smoke.py` | Two idle CLI Devices start, report and stop independently |
-| `cli-api-smoke.py` | Generic `call device`: method discovery, JSON and stdin arguments, Session routing, errors |
-| `cli-config-smoke.py` | Settings survive restarts in the shared settings file; undo history lasts only while the Device runs |
-| `cli-session-smoke.py` | Create, invite and join; shared readiness; scoped Inspect with consent from user settings; a monitor (an Inspector) sees both Devices |
-| `cli-session-memory-smoke.py` | Restart returns to the Session; Forget and explicit Join; the monitor's remembered Session |
-| `session-kick-smoke.py` | A `kick_everyone` holder kicks Devices, including the `grant` holder, but cannot change privileges; a Device without it is refused |
+| `cli-api-integration.py` | Generic `call device`: method discovery, JSON and stdin arguments, Session routing, errors |
+| `cli-config-integration.py` | Settings survive restarts in the shared settings file; undo history lasts only while the Device runs |
+| `cli-session-integration.py` | Create, invite and join; shared readiness; scoped Inspect with consent from user settings; a monitor (an Inspector) sees both Devices |
+| `cli-session-memory-integration.py` | Restart returns to the Session; Forget and explicit Join; the monitor's remembered Session |
+| `session-kick-integration.py` | A `kick_everyone` holder kicks Devices, including the `grant` holder, but cannot change privileges; a Device without it is refused |
 | `desktop-web-instances-smoke.py` | Two web Devices get distinct identities and ports and stop independently |
 
 `naming-check.py` checks that project-owned text uses current names.
