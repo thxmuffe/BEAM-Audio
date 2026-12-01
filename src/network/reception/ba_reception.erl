@@ -2,7 +2,7 @@
 -module(ba_reception).
 -behaviour(gen_server).
 -export([start_link/0,reset/0,configure/4,advertise/1,lookup/2,send/3,status/0]).
--export([init/1,handle_call/3,handle_cast/2,handle_info/2,terminate/2,format_status/1]).
+-export([init/1,handle_continue/2,handle_call/3,handle_cast/2,handle_info/2,terminate/2,format_status/1]).
 start_link() -> gen_server:start_link(ba_session_scope:registration(?MODULE),?MODULE,[],[]).
 reset() -> gen_server:call(ba_session_scope:ref(?MODULE),reset).
 configure(Session,URLs,Primary,Routes) -> gen_server:call(ba_session_scope:ref(?MODULE),{configure,Session,URLs,Primary,Routes}).
@@ -27,14 +27,14 @@ init([]) ->
     {Public,_} = ba_authentication:identity(),Id = binary:encode_hex(Public),
     Saved = ba_device_store:load(receptions,#{id => Id,mailbox => fresh()}),
     Id = maps:get(id,Saved),
-    erlang:send_after(1000,self(),repair),
     {ok,#{id => Id,mailbox => maps:get(mailbox,Saved),session => maps:get(session,Saved,undefined),
           primary => maps:get(primary,Saved,undefined),urls => maps:get(urls,Saved,[]),
-          routes => maps:get(routes,Saved,#{}),aliases => [],bound => #{},rejected => 0,views => #{}}}.
+          routes => maps:get(routes,Saved,#{}),aliases => [],bound => #{},rejected => 0,views => #{},retry => undefined},{continue,bind}}.
+handle_continue(bind,S) -> {noreply,repair(S)}.
 handle_call(reset,_,S) ->
     [gen_server:cast(P,{detach,self()}) || P <- maps:values(ba_reception_sup:connections())],
-    {reply,ok,S#{mailbox := fresh(),session := undefined,primary := undefined,
-        urls := [],routes := #{},aliases := [],bound := #{}}};
+    {reply,ok,cancel_retry(S#{mailbox := fresh(),session := undefined,primary := undefined,
+        urls := [],routes := #{},aliases := [],bound := #{}})};
 handle_call({advertise,Cap},_,S) ->
     true=ba_hex:valid(Cap,32),
     {reply,ok,repair(S#{aliases := lists:usort([Cap|maps:get(aliases,S)]),bound := #{}})};
@@ -106,11 +106,13 @@ handle_info({reception,URL,Event},S0) ->
 %% supervisor's replacement.
 handle_info({{connection_down,URL},_,process,Pid,_},S0) ->
     case maps:get(URL,maps:get(bound,S0),undefined) of
-        Pid -> handle_info({reception,URL,disconnected},S0#{bound := maps:remove(URL,maps:get(bound,S0))});
+        Pid ->
+            {noreply,S}=handle_info({reception,URL,disconnected},S0#{bound := maps:remove(URL,maps:get(bound,S0))}),
+            {noreply,repair(S)};
         _ -> {noreply,S0}
     end;
-handle_info(repair,S) ->
-    erlang:send_after(1000,self(),repair),{noreply,repair(S)};
+handle_info({timeout,Ref,repair},#{retry := Ref}=S) ->
+    {noreply,repair(S#{retry := undefined})};
 handle_info(_,S) -> {noreply,S}.
 valid_route(#{<<"reception">> := URL,<<"mailbox">> := Cap} = R,URLs) ->
     true = map_size(R) =:= 2,true = lists:member(URL,URLs),true = ba_hex:valid(Cap,32),ok.
@@ -127,23 +129,34 @@ terminate(_,_) ->
     [gen_server:cast(P,{detach,self()}) || P <- maps:values(ba_reception_sup:connections())],ok.
 format_status(Status) -> maps:map(fun(state,S) -> maps:with([id,session,primary],S);(log,_) -> [];(_,_) -> redacted end,Status).
 
-repair(#{session := undefined}=S) -> S;
+repair(#{session := undefined}=S) -> cancel_retry(S);
 repair(#{urls := URLs}=S) ->
-    Existing = ba_reception_sup:connections(),
+    Existing = maps:filter(fun(_,Pid) -> is_process_alive(Pid) end,ba_reception_sup:connections()),
     [gen_server:cast(P,{detach,self()}) || {URL,P} <- maps:to_list(Existing),not lists:member(URL,URLs)],
-    Bound = maps:from_list([begin
+    Bound = maps:from_list(lists:filtermap(fun(URL) ->
         P = case maps:find(URL,Existing) of
             {ok,Pid} -> Pid;
-            error -> ba_reception_sup:ensure(URL,#{owner => self(),url => URL})
+            error -> try ba_reception_sup:ensure(URL,#{owner => self(),url => URL}) catch exit:_ -> undefined end
         end,
-        case is_pid(P) andalso maps:get(URL,maps:get(bound,S),undefined)=/=P of
+        case is_pid(P) andalso is_process_alive(P) of
+            false -> false;
+            true when P=:=map_get(URL,map_get(bound,S)) -> {true,{URL,P}};
             true -> _ = erlang:monitor(process,P,[{tag,{connection_down,URL}}]),
                     gen_server:cast(P,{open,maps:get(session,S),maps:get(mailbox,S),self()}),
                     [gen_server:cast(P,{open,maps:get(session,S),Cap,self()}) || Cap <- maps:get(aliases,S)],
-                    gen_server:cast(P,{watch,maps:keys(maps:get(routes,S)),self()});
-            false -> ok
-        end,{URL,P}
-    end || URL <- URLs]),S#{bound := Bound}.
+                    gen_server:cast(P,{watch,maps:keys(maps:get(routes,S)),self()}),
+                    {true,{URL,P}}
+        end
+    end,URLs)),
+    retry_missing(S#{bound := Bound},map_size(Bound)<length(URLs)).
+
+%% After DOWN the supervisor may not have reaped the old child yet. Retry
+%% only while a configured worker is missing, never while all are bound.
+retry_missing(#{retry := undefined}=S,true) -> S#{retry := erlang:start_timer(1000,self(),repair)};
+retry_missing(S,true) -> S;
+retry_missing(S,false) -> cancel_retry(S).
+cancel_retry(#{retry := undefined}=S) -> S;
+cancel_retry(#{retry := Ref}=S) -> erlang:cancel_timer(Ref),S#{retry := undefined}.
 %% A view counts as connected only while its bound connection process is alive
 %% (a local check that never waits), even before that process's 'DOWN' arrives.
 view(URL,S) ->
