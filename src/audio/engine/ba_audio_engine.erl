@@ -69,6 +69,10 @@ init(Opts) ->
     {ok,#{version := 1}}=sync(#{op => hello},S),
     S1=map_clock(first,S#{listeners => #{}}),
     erlang:send_after(?CLOCK_INTERVAL,self(),clock),
+    %% A new Session engine must receive the current output hold even if
+    %% playback intent did not change.
+    [Pid ! audio_engine_ready || maps:get(owner,Opts)=:=undefined,
+        Pid <- [ba_session_scope:whereis(ba_audio_receiver)],is_pid(Pid)],
     {ok,S1}.
 
 handle_call({command,C},{Caller,_}=From,#{next := Id}=S) ->

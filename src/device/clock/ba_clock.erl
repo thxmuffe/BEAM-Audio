@@ -63,15 +63,19 @@ init([]) ->
     S=#{reference => Reference,interval => Interval,ppm => PPM,query => undefined,timer => undefined,blocked => false,
         clock => #{reference => reference_name(Reference),last_error => null,corrections => 0,steps => 0}},
     self() ! read,
-    {ok,apply_reading(system,measure(system),S)}.
+    {ok,wake_audio(apply_reading(system,measure(system),S))}.
 
 handle_call(_,_,S) -> {reply,{error,unsupported},S}.
 
 %% The monotonic clock may have paused (suspend) or the network changed:
 %% re-read the system clock now, then ask the time server.
 handle_cast(resync,S) ->
-    {noreply,start_query(apply_reading(system,measure(system),cancel_timer(S)))};
+    {noreply,start_query(wake_audio(apply_reading(system,measure(system),cancel_timer(S))))};
 handle_cast(_,S) -> {noreply,S}.
+
+wake_audio(S) ->
+    [Pid ! audio_clock_ready || Pid <- [ba_session_scope:whereis(ba_audio_receiver)],is_pid(Pid)],
+    S.
 
 handle_info(read,S) -> {noreply,start_query(S)};
 handle_info({timeout,Ref,read},#{timer := Ref}=S) ->

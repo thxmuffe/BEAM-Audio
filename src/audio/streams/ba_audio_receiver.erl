@@ -19,10 +19,8 @@
          playback/2,set_contract/5,clear_contract/3,register_source/1,
          suspend/0,resume/0,network_changed/0,broadcast_incarnation/0]).
 -export([init/1,handle_call/3,handle_cast/2,handle_info/2,terminate/2,format_status/1]).
--ifdef(TEST).
--export([lapses/1]).
--endif.
 -define(RESEND_MS,1000).
+-define(BLOCKED_RETRY_MS,250).
 start_link() -> gen_server:start_link(ba_session_scope:registration(?MODULE),?MODULE,[],[]).
 snapshot() -> call(snapshot).
 subscribe(Peer,Source,Profile) -> call({subscribe,Peer,Source,Profile}).
@@ -48,16 +46,36 @@ init([]) ->
     %% A crash promises nothing; on restart the saved settings decide again.
     process_flag(trap_exit,true),
     Items = ba_subscription:load(),
-    erlang:send_after(250,self(),tick),
-    {ok,#{sources => #{},offers => #{},subscriptions => maps:map(fun(_,I) -> waiting(I) end,Items),
-          providers => #{},publications => #{},lapsed => [],contracts => #{},
-          suspended => false,resume_after => undefined,rejected => 0}}.
+    %% A restarted receiver can have missed publications already in gossip.
+    gen_server:cast(ba_session_scope:ref(ba_gossip),audio_publications),
+    {ok,queue(#{sources => #{},offers => #{},subscriptions => maps:map(fun(_,I) -> waiting(I) end,Items),
+          providers => #{},publications => #{},lapses => #{},contracts => #{},
+          suspended => false,resume_after => undefined,rejected => 0})}.
 waiting(I) -> #{intent => I,state => waiting_for_source,media => undefined,retry_at => now_ms()}.
-handle_call(Request,From,S) -> notify(S,on_call(Request,From,S)).
-handle_info(Message,S) -> notify(S,on_info(Message,S)).
+handle_call(Request,From,S) ->
+    {reply,Reply,Next}=on_call(Request,From,S),
+    {reply,Reply,changed(S,Next)}.
 
-notify(S,{reply,_,Next}=Result) -> notify(S,Next),Result;
-notify(S,{noreply,Next}=Result) -> notify(S,Next),Result;
+handle_info(reconcile,S) ->
+    {noreply,reconcile(S#{queued => false})};
+handle_info({timeout,Ref,work},#{timer := {Ref,_}}=S) ->
+    {noreply,reconcile(S#{timer := undefined})};
+handle_info(Message,S) ->
+    {noreply,Next}=on_info(Message,S),
+    {noreply,changed(S,Next)}.
+
+%% Fold bursts of control changes together, outside the call that changed them.
+queue(#{queued := true}=S) -> S;
+queue(S) -> self() ! reconcile,S#{queued => true}.
+
+changed(S,Next) ->
+    notify(S,Next),
+    Keys=[offers,subscriptions,contracts,sources,suspended,lapses],
+    case maps:with(Keys,S)=:=maps:with(Keys,Next) of
+        true -> Next;
+        false -> queue(Next)
+    end.
+
 notify(S,S) -> ok;
 notify(#{offers := Offers,sources := Sources,subscriptions := Subs},
        #{offers := Offers,sources := Sources,subscriptions := Subs}) -> ok;
@@ -125,7 +143,7 @@ on_call({subscribe,Peer,Key,channel},_,#{subscriptions := Items,offers := Offers
         {false,{ok,O},{ok,Session}} ->
             I = ba_subscription:new(Session,Peer,O,channel),Id = maps:get(id,I),
             Next = persist(S#{subscriptions := Items#{Id => waiting(I)}}),
-            {reply,{ok,Id},restore_one(Id,false,Next)};
+            {reply,{ok,Id},restore_one(Id,Next)};
         {true,_,_} -> {reply,{error,already_subscribed},S};
         _ -> {reply,{error,source_unavailable},S}
     end;
@@ -151,8 +169,9 @@ on_call({playback,Id,Action},_,#{subscriptions := Items} = S) when Action=:=star
     end;
 on_call(suspend,_,S) -> {reply,ok,disconnect_all(S#{suspended := true})};
 on_call(resume,_,S) ->
+    After=erlang:monotonic_time(nanosecond),
     resync_clock(resume),
-    {reply,ok,disconnect_all(S#{suspended := false,resume_after := erlang:monotonic_time(nanosecond)})};
+    {reply,ok,queue(disconnect_all(S#{suspended := false,resume_after := After}))};
 on_call(_,_,S) -> {reply,{error,unsupported_request},S}.
 %% A path notification is a discovery hint, not proof that authenticated media
 %% or the reference clock failed. Their own checks fence real failures.
@@ -171,23 +190,13 @@ on_info({not_kept,Key,Seen},#{sources := Sources}=S) ->
         true -> ba_gossip:renew(<<"publication:",Key/binary>>,Seen),{noreply,S};
         false -> {noreply,announce_publication(Key,S)}
     end;
-on_info(tick,S) ->
-    erlang:send_after(250,self(),tick),
-    Next = resend(lapses(S)),
-    Final = lists:foldl(fun(Id,Acc) -> restore_one(Id,true,Acc) end,Next,maps:keys(maps:get(subscriptions,Next))),
-    Recovered=case maps:get(suspended,Final) of
-        true -> Final;
-        false -> Final#{subscriptions := maps:map(fun(Id,R) ->
-            case maps:get(state,R)=:=active andalso not maps:get(mix_ready,R,false) of
-                true -> start_playback(Id,R);false -> R
-            end end,maps:get(subscriptions,Final))}
-    end,
-    Subs = maps:get(subscriptions,Recovered),
-    Playing = lists:sort([Id || {Id,#{state := active,mix_ready := true,intent := #{playing := true}}} <- maps:to_list(Subs)]),
-    Failed = lists:any(fun(#{intent := I}=R) -> maps:get(playing,I,false) andalso maps:is_key(error,R) end,maps:values(Subs)),
-    Published=lists:sort([Key || {Key,#{offer := #{paused := false}}} <- maps:to_list(maps:get(sources,Recovered))]),
-    ba_response_time:activity(maps:keys(Subs),Playing,Failed,Published),
-    {noreply,hold_output(Recovered)};
+on_info({publication_observed,Peer,Key},S) ->
+    {noreply,publication_lapse({Peer,Key},S)};
+on_info(audio_engine_ready,S) -> {noreply,queue(S)};
+on_info(audio_clock_ready,#{lapses := Lapses}=S) ->
+    %% Resume can change the relationship between UTC and monotonic time.
+    {noreply,queue(lists:foldl(fun publication_lapse/2,S,maps:keys(Lapses)))};
+on_info(response_time_ready,S) -> {noreply,queue(maps:remove(activity,S))};
 %% A stream setup record addressed to this Device (ba_gossip:direct/3); an
 %% older one than already seen from that Device about that source is late.
 on_info({stream_setup,Peer,Rev,{Kind,Key,V}},S) ->
@@ -256,6 +265,61 @@ on_info({'DOWN',Ref,process,Pid,Reason},S) ->
     Updated=Next#{sources := Sources},
     {noreply,lists:foldl(fun announce_publication/2,Updated,maps:keys(OldSources)--maps:keys(Sources))};
 on_info(_,S) -> {noreply,S}.
+
+%% No periodic sweep: events run work immediately, and only pending work
+%% schedules a wakeup. Durations use monotonic time; a gossip lapse is
+%% revalidated against the stored observation and UTC when its deadline fires.
+reconcile(S) ->
+    Now=now_ms(),
+    Lapses=maps:get(lapses,S),
+    Checked=maps:fold(fun
+        (Key,At,Acc) when is_integer(At),At=<Now -> publication_lapse(Key,Acc);
+        (_,_,Acc) -> Acc
+    end,S,Lapses),
+    Next=resend(Checked),
+    Pending=restores(Next),
+    Recovered=case lists:any(fun({_,At}) -> At=<Now end,Pending) andalso clock_ready(Next) of
+        true -> lists:foldl(fun
+            ({Id,At},Acc) when At=<Now -> restore_one(Id,Acc);
+            (_,Acc) -> Acc
+        end,Next,Pending);
+        false -> Next
+    end,
+    notify(S,Recovered),
+    schedule(hold_output(report_activity(Recovered))).
+
+schedule(#{subscriptions := Subs,lapses := Lapses}=S) ->
+    Resends=[At || #{resend_at := At,media := P}=R <- maps:values(Subs),is_pid(P),not is_map_key(answer,R)],
+    Expiries=[At || At <- maps:values(Lapses),is_integer(At)],
+    Now=now_ms(),
+    %% A past-due restore that did not start is waiting for a prerequisite
+    %% (e.g. a custom clock adapter without a readiness event).
+    Retries=[case At=<Now of true -> Now+?BLOCKED_RETRY_MS;false -> At end || {_,At} <- restores(S)],
+    case Resends++Expiries++Retries of
+        [] -> arm(undefined,S);
+        Deadlines -> arm(lists:min(Deadlines),S)
+    end.
+
+arm(Due,#{timer := {_,Due}}=S) -> S;
+arm(Due,S) ->
+    case maps:get(timer,S,undefined) of
+        {Ref,_} -> _=erlang:cancel_timer(Ref);
+        undefined -> ok
+    end,
+    case Due of
+        undefined -> S#{timer => undefined};
+        _ -> S#{timer => {erlang:start_timer(Due,self(),work,[{abs,true}]),Due}}
+    end.
+
+report_activity(#{subscriptions := Subs,sources := Sources}=S) ->
+    Known=lists:sort(maps:keys(Subs)),
+    Playing=lists:sort([Id || {Id,#{state := active,mix_ready := true,intent := #{playing := true}}} <- maps:to_list(Subs)]),
+    Failed=lists:any(fun(#{intent := I}=R) -> maps:get(playing,I,false) andalso maps:is_key(error,R) end,maps:values(Subs)),
+    Published=lists:sort([Key || {Key,#{offer := #{paused := false}}} <- maps:to_list(Sources)]),
+    case {Known,Playing,Failed,Published} of
+        Activity when Activity=:=map_get(activity,S) -> S;
+        Activity -> ba_response_time:activity(Known,Playing,Failed,Published),S#{activity => Activity}
+    end.
 
 %% ---- Publisher side ---------------------------------------------------------------
 %% A listener's `listen:`: stopped (null), the same endpoint again (answered
@@ -359,20 +423,31 @@ answered(Peer,Key,V,#{subscriptions := Subs}=S) ->
 media(Args) -> try ba_audio_sup:start_media(Args) catch _:_ -> {error,unavailable} end.
 worker(Role,Peer,Id,R) -> #{role => Role,owner => self(),peer => Peer,subscription => Id,
     attempt => maps:get(attempt,R),descriptor => maps:get(descriptor,R)}.
-restore_one(_,_,#{suspended := true} = S) -> S;
-restore_one(Id,Automatic,#{subscriptions := Items,offers := Offers,contracts := Contracts} = S) ->
-    #{intent := I,media := Media,state := State,retry_at := Retry} = R = maps:get(Id,Items),
-    Peer = maps:get(device,I),Key = maps:get(source_key,I),
-    Ready = Media=:=undefined andalso State=/=opening andalso now_ms()>=Retry andalso
-        (not Automatic orelse clock_ready(S)),
-    case {Ready,maps:find({Peer,Key},Offers),maps:is_key({receive_audio,Peer,Key},Contracts),session()} of
-        {true,{ok,#{incarnation := Inc,paused := Paused,profiles := #{channel := D}}},true,{ok,Session}}
-                when Session=:=map_get(session,I) ->
-            case backend_missing(D) of
-                true -> put_sub(Id,R#{state := waiting_for_backend,error => missing_backend_reason(D),retry_at := now_ms()+1000},S);
-                false -> open(Id,R#{source => Key,incarnation => Inc,descriptor => D,source_paused => Paused,attempt => fresh()},S)
+restores(#{suspended := true}) -> [];
+restores(#{subscriptions := Items}=S) ->
+    [{Id,At} || {Id,#{retry_at := At}=R} <- maps:to_list(Items),restore_offer(R,S)=/=error].
+
+restore_offer(#{media := undefined,state := State,intent := #{device := Peer,source_key := Key}},
+              #{suspended := false,offers := Offers,contracts := Contracts}) when State=/=opening ->
+    case maps:is_key({receive_audio,Peer,Key},Contracts) of
+        true -> maps:find({Peer,Key},Offers);
+        false -> error
+    end;
+restore_offer(_,_) -> error.
+
+restore_one(Id,#{subscriptions := Items}=S) ->
+    #{intent := #{session := Session,source_key := Key}}=R=maps:get(Id,Items),
+    case restore_offer(R,S) of
+        {ok,#{incarnation := Inc,paused := Paused,profiles := #{channel := D}}} ->
+            case session() of
+                {ok,Session} ->
+                    case backend_missing(D) of
+                        true -> put_sub(Id,R#{state := waiting_for_backend,error => missing_backend_reason(D),retry_at := now_ms()+1000},S);
+                        false -> open(Id,R#{source => Key,incarnation => Inc,descriptor => D,source_paused => Paused,attempt => fresh()},S)
+                    end;
+                _ -> S
             end;
-        _ -> S
+        error -> S
     end.
 %% A new attempt: the engine connects, and its endpoint becomes this
 %% Device's `listen:` promise (audio_signal).
@@ -423,7 +498,7 @@ receive_publication(Peer,#{<<"source">> := Key,<<"revision">> := Rev}=Body,#{pub
                 true -> ba_audio_observer:levels_interest();
                 false -> ok
             end,
-            follow_pause(Ref,offer(Ref,Next))
+            follow_pause(Ref,offer(Ref,update_lapse(Ref,Next)))
     end.
 
 %% The offer follows the newest publication, unless that publication lapsed.
@@ -453,9 +528,9 @@ follow_pause({Peer,Key}=Ref,#{offers := Offers,subscriptions := Subs}=S) ->
             end,Subs)};
         error -> S
     end.
-allowed({Peer,_}=Ref,#{publications := Known,lapsed := Lapsed}) ->
+allowed({Peer,_}=Ref,#{publications := Known,lapses := Lapses}) ->
     #{<<"offer">> := Wire}=maps:get(Ref,Known),
-    Wire=/=null andalso not ba_device_state:excluded(Peer) andalso not lists:member(Ref,Lapsed).
+    Wire=/=null andalso not ba_device_state:excluded(Peer) andalso maps:get(Ref,Lapses,undefined)=/=lapsed.
 
 %% ---- Kept promises (ba_gossip) ---------------------------------------------
 %% A subscriber says whether the publication it opened was kept: the stream
@@ -465,15 +540,28 @@ allowed({Peer,_}=Ref,#{publications := Known,lapsed := Lapsed}) ->
 kept(#{intent := #{device := Peer,source_key := Key}},Kept) ->
     ba_gossip:kept(Peer,<<"publication:",Key/binary>>,Kept).
 
-lapses(#{publications := Known,lapsed := Old}=S) ->
-    Lapsed=lists:sort([Ref || {{Peer,Key}=Ref,#{<<"offer">> := Wire}} <- maps:to_list(Known),Wire=/=null,
-        ba_gossip:lapsed(Peer,<<"publication:",Key/binary>>)]),
-    case Lapsed=:=Old of
-        true -> S;
-        false ->
+publication_lapse(Ref,#{lapses := Old}=S) ->
+    #{lapses := New}=Next=update_lapse(Ref,S),
+    case {maps:get(Ref,Old,undefined),maps:get(Ref,New,undefined)} of
+        {Same,Same} -> Next;
+        {_,lapsed} -> offer(Ref,Next);
+        {lapsed,_} -> offer(Ref,Next);
+        _ -> Next
+    end.
+
+update_lapse({Peer,Key}=Ref,#{publications := Known,lapses := Lapses}=S) ->
+    Delay=case maps:get(Ref,Known,undefined) of
+        #{<<"offer">> := Wire,<<"revision">> := Rev} when Wire=/=null ->
+            ba_gossip:lapse_delay(Peer,<<"publication:",Key/binary>>,Rev);
+        _ -> undefined
+    end,
+    case Delay of
+        undefined -> S#{lapses := maps:remove(Ref,Lapses)};
+        0 ->
             [logger:notice("Publication ~ts of ~ts lapsed: not kept, no answer",[Key,binary:part(Peer,0,12)])
-                || {Peer,Key} <- Lapsed--Old],
-            lists:foldl(fun offer/2,S#{lapsed := Lapsed},(Lapsed--Old)++(Old--Lapsed))
+                || maps:get(Ref,Lapses,undefined)=/=lapsed],
+            S#{lapses := Lapses#{Ref => lapsed}};
+        Ms -> S#{lapses := Lapses#{Ref => now_ms()+Ms}}
     end.
 
 remove_offer({Peer,Key}=Ref,#{offers := Offers}=S) ->

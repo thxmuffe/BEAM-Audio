@@ -22,7 +22,7 @@
 %% newer records to the module that decides what they mean.
 -module(ba_gossip).
 -behaviour(gen_server).
--export([start_link/0,promise/2,promise/3,observe/3,kept/3,renew/2,lapsed/2,request/2,request_now/2,direct/3,answer/4,history/0,history_in/1,view/1,values/1,about/2,newest/2,heard/0]).
+-export([start_link/0,promise/2,promise/3,observe/3,kept/3,renew/2,lapsed/2,lapse_delay/3,request/2,request_now/2,direct/3,answer/4,history/0,history_in/1,view/1,values/1,about/2,newest/2,heard/0]).
 -export([init/1,handle_call/3,handle_cast/2,handle_info/2,terminate/2,format_status/1]).
 %% Pure parts, for tests.
 -export([sign/5,check/3,digest/1,key_id/1,lapsed/3,targets/3,synced/2]).
@@ -109,15 +109,17 @@ renew(Topic,Seen) -> cast({renew,Topic,Seen}).
 lapsed(Author,Topic) ->
     case promise_revision(Author,Topic) of
         undefined -> false;
-        Rev -> lapsed(Rev,about(Author,<<"kept:",Topic/binary>>),utc())
+        Rev -> lapse_delay(Author,Topic,Rev)=:=0
     end.
-%% One observation decides, by time: the newest about this revision of the
-%% promise. A newer revision, or a newer "kept", cancels "not kept".
-lapsed(Rev,Observations,Now) ->
+lapse_delay(Author,Topic,Rev) -> lapse_wait(Rev,about(Author,<<"kept:",Topic/binary>>),utc()).
+lapsed(Rev,Observations,Now) -> lapse_wait(Rev,Observations,Now)=:=0.
+%% The newest observation for this revision decides, by time. A newer
+%% "kept" cancels "not kept"; a different revision has its own observations.
+lapse_wait(Rev,Observations,Now) ->
     About=lists:reverse(lists:keysort(1,[{R,K} || #{revision := R,value := #{<<"revision">> := P,<<"kept">> := K}} <- Observations,P=:=Rev])),
     case About of
-        [{At,false}|_] -> Now-At>=?LAPSE_MS;
-        _ -> false
+        [{At,false}|_] -> max(0,At+?LAPSE_MS-Now);
+        _ -> undefined
     end.
 promise_revision(Author,Topic) ->
     try ets:lookup(ba_session_scope:table(?MODULE),{Author,Author,Topic}) of
@@ -254,6 +256,15 @@ handle_cast({view,#{neighbours := Peers}=View},S) ->
         Timed#{pending := #{}},maps:get(pending,Timed))};
 handle_cast({make,Subject,Topic,Value},#{context := undefined,pending := Pending}=S) ->
     {noreply,S#{pending := Pending#{{Subject,Topic} => Value}}};
+%% Replay remote publications to a receiver that was not running when
+%% they arrived. Future deliveries are ordered after this replay.
+handle_cast(audio_publications,#{records := Records,id := Id}=S) ->
+    maps:foreach(fun
+        (_,#{author := A,topic := <<"publication:",_/binary>>}=R) when A=/=Id ->
+            audio_event(publication_event(R));
+        (_,_) -> ok
+    end,Records),
+    {noreply,S};
 handle_cast(_,#{context := undefined}=S) -> {noreply,S};
 handle_cast({make,Subject,Topic,Value},S) -> {noreply,make(Subject,Topic,Value,S)};
 handle_cast({renew,Topic,Seen},S) -> {noreply,renew_own(Topic,Seen,S)};
@@ -408,8 +419,9 @@ exchange(_,#{<<"kind">> := <<"records">>,<<"records">> := Packets},#{id := Id,co
                         %% said: kept, not acted on again, and replaced by its next
                         %% promise. Records addressed to another Device are kept and
                         %% passed on, not acted on.
+                        Stored=store(Key,Record#{packet => Packet},Acc),
                         [deliver(Record) || A=/=Id,kind(Topic)=/=device orelse Subj=:=Id,for_now(Topic,Rev,Acc)],
-                        changed(store(Key,Record#{packet => Packet},Acc))
+                        changed(Stored)
                 end;
             error -> Acc#{rejected := maps:get(rejected,Acc)+1}
         end
@@ -516,6 +528,11 @@ restore(#{id := Id,context := #{session := Session}=C}=S) ->
 %% ---- Store -----------------------------------------------------------------------
 store(Key,Record,#{records := R}=S) ->
     ets:insert(ba_session_scope:table(?MODULE),{Key,maps:without([packet],Record)}),
+    case Record of
+        #{subject := Peer,topic := <<"kept:publication:",Source/binary>>} ->
+            audio_event({publication_observed,Peer,Source});
+        _ -> ok
+    end,
     S#{records := R#{Key => Record}}.
 %% The digest changed: tell the neighbours soon.
 changed(#{trickle := undefined}=S) -> S;
@@ -649,11 +666,7 @@ deliver(#{author := A,topic := <<"device">>,value := #{<<"name">> := Name}}) ->
     ba_saved_sessions:observe_name(A,Name),gen_server:cast(ba_session_scope:ref(ba_join),{peer_name,A,Name});
 deliver(#{author := A,topic := <<"playback">>,value := V,revision := R}) ->
     ba_response_time:remote_playback(A,V#{<<"revision">> => R});
-deliver(#{author := A,topic := <<"publication:",Source/binary>>,value := V,revision := R}) ->
-    case ba_session_scope:whereis(ba_audio_receiver) of
-        undefined -> ok;
-        Pid -> Pid ! {publication,A,V#{<<"source">> => Source,<<"revision">> => R}},ok
-    end;
+deliver(#{topic := <<"publication:",_/binary>>}=R) -> audio_event(publication_event(R));
 deliver(#{author := A,topic := <<"levels">>,value := V}) -> ba_audio_observer:reported_levels(A,V);
 deliver(#{topic := <<"levels_interest">>}) -> ba_audio_observer:levels_interest();
 deliver(#{author := A,topic := <<"response">>,value := V,revision := R}) ->
@@ -680,19 +693,20 @@ direct_in(#{author := A,topic := <<"answer:",Block/binary>>,value := V}) ->
     ba_reads:answered(A,ReadId,binary_to_integer(N),V);
 direct_in(#{author := A,topic := <<"listen:",Source/binary>>,value := V,revision := R}) -> stream_setup(A,R,{listen,Source,V});
 direct_in(#{author := A,topic := <<"stream:",Source/binary>>,value := V,revision := R}) -> stream_setup(A,R,{stream,Source,V}).
-stream_setup(Author,Revision,Setup) ->
-    case ba_session_scope:whereis(ba_audio_receiver) of
-        undefined -> ok;
-        Pid -> Pid ! {stream_setup,Author,Revision,Setup},ok
-    end.
+stream_setup(Author,Revision,Setup) -> audio_event({stream_setup,Author,Revision,Setup}).
+
+publication_event(#{author := A,topic := <<"publication:",Source/binary>>,value := V,revision := R}) ->
+    {publication,A,V#{<<"source">> => Source,<<"revision">> => R}}.
 
 %% The part of this Device that keeps each kind of promise answers "not kept".
-keeper(<<"publication:",Source/binary>>,Seen) ->
+keeper(<<"publication:",Source/binary>>,Seen) -> audio_event({not_kept,Source,Seen});
+keeper(_,_) -> ok.
+
+audio_event(Message) ->
     case ba_session_scope:whereis(ba_audio_receiver) of
         undefined -> ok;
-        Pid -> Pid ! {not_kept,Source,Seen},ok
-    end;
-keeper(_,_) -> ok.
+        Pid -> Pid ! Message,ok
+    end.
 
 answer(#{<<"data">> := Data,<<"more">> := More}=V) when map_size(V)=:=2,is_binary(Data),byte_size(Data)=<760,is_boolean(More) -> ok.
 path(#{<<"ufrag">> := U,<<"pwd">> := P,<<"candidates">> := Cs,<<"to">> := To}=V) when map_size(V)=:=4 ->

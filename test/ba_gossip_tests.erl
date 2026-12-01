@@ -239,6 +239,35 @@ not_kept_is_kept_by_every_device_and_reaches_only_the_keeper_test() ->
         after unregister(ba_audio_receiver) end
     end).
 
+%% Both locally signed and incoming observations wake audio, including a
+%% positive observation (which cancels a pending lapse).
+audio_observations_are_visible_to_receivers_test() ->
+    with_state(fun(S,{Session,InvKey,Ctx}) ->
+        {Publisher,Key,C}=signer(Session,InvKey,Ctx),Topic= <<"publication:music">>,
+        Observation= <<"kept:",Topic/binary>>,Rev=now_ms()-50000,
+        Push=fun(Author,Subject,T,Packet,Before) ->
+            cast({exchange,<<"B">>,#{<<"kind">> => <<"records">>,
+                <<"records">> => #{k({Author,Subject,T}) => Packet}}},Before)
+        end,
+        Promise=ba_gossip:sign(C,Publisher,Key,{Publisher,Topic,#{<<"offer">> => null,<<"refresh_levels">> => false}},Rev),
+        Promised=Push(Publisher,Publisher,Topic,Promise,S),
+        true=register(ba_audio_receiver,self()),
+        try
+            _=cast(audio_publications,Promised),
+            receive {publication,Publisher,#{<<"revision">> := Rev}} -> ok after 1000 -> error(no_replay) end,
+            Seen=cast({make,Publisher,Observation,#{<<"kept">> => false,<<"revision">> => Rev}},Promised),
+            receive {publication_observed,Publisher,<<"music">>} -> ok after 1000 -> error(no_local_event) end,
+            ?assert(is_integer(ba_gossip:lapse_delay(Publisher,Topic,Rev))),
+            {Observer,ObserverKey,OC}=signer(Session,InvKey,Ctx),
+            #{revision := ObservedAt}=maps:get({maps:get(id,S),Publisher,Observation},maps:get(records,Seen)),
+            Kept=ba_gossip:sign(OC,Observer,ObserverKey,{Publisher,Observation,
+                #{<<"kept">> => true,<<"revision">> => Rev}},ObservedAt+1),
+            _=Push(Observer,Publisher,Observation,Kept,Seen),
+            receive {publication_observed,Publisher,<<"music">>} -> ok after 1000 -> error(no_remote_event) end,
+            ?assertEqual(undefined,ba_gossip:lapse_delay(Publisher,Topic,Rev))
+        after unregister(ba_audio_receiver) end
+    end).
+
 %% ---- Exchange -----------------------------------------------------------------------
 a_matching_digest_counts_toward_skipping_the_next_send_test() ->
     with_state(fun(S,_) ->

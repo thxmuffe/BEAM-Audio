@@ -94,19 +94,38 @@ a_lapsed_publication_has_no_offer_until_promised_again_test() ->
     fixture(fun(S,Peer) ->
         Key= <<"microphone">>,Topic= <<"publication:",Key/binary>>,
         Table=ets:new(ba_gossip,[named_table,public,set]),
-        Promised=fun(Rev) -> true=ets:insert(Table,{{Peer,Peer,Topic},#{author => Peer,subject => Peer,topic => Topic,revision => Rev,value => #{}}}) end,
+        Observer=binary:copy(<<"B">>,64),
+        Observe=fun(Rev,Kept,At) ->
+            true=ets:insert(Table,{{Observer,Peer,<<"kept:",Topic/binary>>},#{author => Observer,
+                subject => Peer,topic => <<"kept:",Topic/binary>>,revision => At,
+                value => #{<<"kept">> => Kept,<<"revision">> => Rev}}})
+        end,
         try
-            Promised(5),
             {noreply,Live}=ba_audio_receiver:handle_info({publication,Peer,publication(Key,5,wire(Key))},S),
-            ?assertEqual(Live,ba_audio_receiver:lapses(Live)),
-            Observer=binary:copy(<<"B">>,64),
-            true=ets:insert(Table,{{Observer,Peer,<<"kept:",Topic/binary>>},#{author => Observer,subject => Peer,topic => <<"kept:",Topic/binary>>,
-                revision => erlang:system_time(millisecond)-45000,value => #{<<"kept">> => false,<<"revision">> => 5}}}),
-            Lapsed=ba_audio_receiver:lapses(Live),
+            ?assertEqual(#{},maps:get(lapses,Live)),
+            Now=erlang:system_time(millisecond),
+            Observe(5,false,Now-44000),
+            {noreply,Pending}=ba_audio_receiver:handle_info({publication_observed,Peer,Key},Live),
+            ?assert(maps:is_key({Peer,Key},maps:get(offers,Pending))),
+            {noreply,Armed}=ba_audio_receiver:handle_info(reconcile,Pending),
+            {Ref,Due}=maps:get(timer,Armed),
+            ?assert(Due-erlang:monotonic_time(millisecond)=<1000),
+            Observe(5,true,Now-43000),
+            {noreply,Positive}=ba_audio_receiver:handle_info({publication_observed,Peer,Key},Armed),
+            {noreply,Cancelled}=ba_audio_receiver:handle_info(reconcile,Positive),
+            ?assertEqual(undefined,maps:get(timer,Cancelled)),
+            ?assertEqual({noreply,Cancelled},ba_audio_receiver:handle_info({timeout,Ref,work},Cancelled)),
+            Observe(5,false,Now-44000),
+            {noreply,Again}=ba_audio_receiver:handle_info({publication_observed,Peer,Key},Cancelled),
+            {noreply,Rearmed}=ba_audio_receiver:handle_info(reconcile,Again),
+            {AgainRef,_}=maps:get(timer,Rearmed),
+            Observe(5,false,Now-45000),
+            Expiring=Rearmed#{lapses := #{{Peer,Key} => erlang:monotonic_time(millisecond)-1}},
+            {noreply,Lapsed}=ba_audio_receiver:handle_info({timeout,AgainRef,work},Expiring),
             ?assertEqual(#{},maps:get(offers,Lapsed)),
-            Promised(6),
             {noreply,Back}=ba_audio_receiver:handle_info({publication,Peer,publication(Key,6,wire(Key))},Lapsed),
-            ?assert(maps:is_key({Peer,Key},maps:get(offers,ba_audio_receiver:lapses(Back))))
+            ?assert(maps:is_key({Peer,Key},maps:get(offers,Back))),
+            ?assertEqual(#{},maps:get(lapses,Back))
         after ets:delete(Table) end
     end).
 
@@ -147,8 +166,9 @@ fixture(F) ->
     Membership=spawn(fun Loop() -> receive {'$gen_call',From,current} -> gen_server:reply(From,{ok,View}),Loop() end end),
     Gossip=spawn(fun Loop() -> receive {'$gen_cast',{make,self,Topic,Value}} -> Parent ! {promised,Topic,Value},Loop() end end),
     true=register(ba_session,Membership),true=register(ba_gossip,Gossip),
-    S=#{sources => #{},offers => #{},subscriptions => #{},providers => #{},publications => #{},lapsed => [],contracts => #{}},
+    S=#{sources => #{},offers => #{},subscriptions => #{},providers => #{},publications => #{},lapses => #{},contracts => #{},suspended => false},
     try F(S,Peer) after
+        receive reconcile -> ok after 0 -> ok end,
         unregister(ba_session),unregister(ba_gossip),
         [exit(P,kill) || P <- [Membership,Gossip]],
         case OldSeed of false -> os:unsetenv("BA_IDENTITY_SEED");_ -> os:putenv("BA_IDENTITY_SEED",OldSeed) end

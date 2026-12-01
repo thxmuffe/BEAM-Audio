@@ -76,10 +76,12 @@ init([]) ->
     {Pub,_}=ba_authentication:identity(),
     %% Membership starts first and may have published the setting already.
     {Ms,Auto,Revision,Ready}=ba_session_records:response_setting(),
-    {ok,save(#{self => binary:encode_hex(Pub),offset_ms => Ms,automatic => Auto,revision => Revision,ready => Ready,
+    S=save(#{self => binary:encode_hex(Pub),offset_ms => Ms,automatic => Auto,revision => Revision,ready => Ready,
                observations => ba_observations:new(?AUTHORS),reports => 0,reported => undefined,requested => undefined,
                playback_states => #{},active => [],started => [],failed => false,receiver => undefined,
-               revision_playback => 0,report_revision => 0,published => [],settle_until => 0,trickle => undefined,timer => undefined})}.
+               revision_playback => 0,report_revision => 0,published => [],settle_until => 0,trickle => undefined,timer => undefined}),
+    [Pid ! response_time_ready || Pid <- [ba_session_scope:whereis(ba_audio_receiver)],is_pid(Pid)],
+    {ok,S}.
 
 handle_call(_,_,S) -> {reply,{error,unsupported},S}.
 

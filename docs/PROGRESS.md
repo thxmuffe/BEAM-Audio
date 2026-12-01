@@ -1,5 +1,23 @@
 # Current implementation and validation
 
+## Audio receiver wakes for changes and deadlines — 2026-12-01
+
+- Removed the Erlang receiver's regular 250 ms sweep. Control events drive
+  subscription restore and activity updates. One timer covers work that is
+  due: setup resend while unanswered, eligible restore retry, or publication
+  lapse. Gossip notifies audio after storing a kept observation; a newer
+  positive observation or publication revision can cancel the lapse.
+- Resume still requires a fresh clock read. Native output hold is reapplied
+  when the engine changes, so an open iPhone output can be held during a
+  reconnect. No change to native audio, the wire format, or permission checks.
+- Verified on Linux: 42 focused tests passed, including idle receiver,
+  resend/cancel, publication lapse, resume gate and control-side output
+  hold. Membership, parallel Session and app reconnect smokes passed.
+  Full EUnit: 191/194, with the same three baseline failures (two Unix socket
+  permission errors and one platform-capability expectation). The local
+  direct-gossip smoke timed out waiting for an ICE path on both the previous
+  and updated code. Physical output and locked-iPhone reconnect were not tested.
+
 ## Engine no longer stalls 5 s when the network goes — 2026-11-30
 
 - Cause found: `disconnect` ran libjuice's `juice_destroy` on the engine's
