@@ -52,7 +52,7 @@ project(Audio,Clock) ->
     end,O,Transports),
     T0=lists:foldl(fun(Tr,A) -> engine_fields(Tr,fun(K) -> not lists:member(K,capture_keys()) end,A) end,T,Transports),
     T1=lists:foldl(fun(Tr,A) -> engine_fields(Tr,fun(K) -> lists:member(K,capture_keys()) end,A) end,T0,one_per_capture(Transports)),
-    T2=lists:foldl(fun setup_fields/2,T1,Transports),
+    T2=timing_fields(Transports,lists:foldl(fun setup_fields/2,T1,Transports)),
     D1=failures(<<"receiver">>,maps:get(diagnostics,Audio,#{}),T2),
     Counts=lists:foldl(fun(View,Acc) -> maps:fold(fun(K,V,A) -> A#{K => maps:get(K,A,0)+V} end,
         Acc,maps:get(counts,maps:get(diagnostics,View,#{}),#{})) end,#{},Transports),
@@ -84,6 +84,18 @@ engine_fields(#{stats := Stats},Include,Acc) when is_map(Stats) ->
         (_,_,A) -> A
     end,Acc,Stats);
 engine_fields(_,_,Acc) -> Acc.
+%% Two-way clock measurement with a received stream's sender (PLAN "Playback
+%% clock", measurement step): one stream's figures, the one with the most
+%% samples, never summed. Offsets and drift are signed.
+timing_fields(Transports,Acc) ->
+    Timings=[T || Tr <- Transports,T <- [maps:get(timing,maps:get(stats,Tr,#{}),#{})],
+                  is_map(T),is_integer(maps:get(samples,T,0))],
+    case lists:reverse(lists:keysort(1,[{maps:get(samples,T,0),T} || T <- Timings])) of
+        [{N,T}|_] when N>0 ->
+            maps:fold(fun(K,V,A) when is_atom(K),is_integer(V) -> A#{key(<<"transport.timing">>,K) => V};
+                         (_,_,A) -> A end,Acc,T);
+        _ -> Acc
+    end.
 %% Connection setup of current transports: how many sit at each step, the
 %% candidate types exchanged (never addresses) and configured STUN/TURN URL counts.
 setup_fields(#{setup := Setup},Acc) when is_map(Setup) ->

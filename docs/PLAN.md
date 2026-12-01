@@ -137,7 +137,7 @@ first contact followed by a working one. Check that one link is usable in a
 two-Device Session, that zero links resolves at the deadline, and that late
 or duplicate callbacks cannot exceed the target.
 
-## Playback clock (proposal 2026-12-01, awaiting owner approval)
+## Playback clock (owner approved 2026-12-01: measure first)
 
 **Why.** In a live Session on 2026-12-01 the Mac's Wi-Fi took 120–1000 ms to
 reach its own router. Its best time-server round trip was about 490 ms
@@ -206,16 +206,17 @@ not measured here):** wired LAN with kernel timestamps 10–50 µs; good Wi-Fi
 0.1–0.5 ms, worse under power saving; Internet 1–10 ms. Each tier adds about
 its own link's error. 0.01 ms is beyond software timestamps on Wi-Fi.
 
-**First step if approved: measure before building.** A native two-way
+**First step (approved): measure before building.** A native two-way
 exchange between the Mac and the iPhone over their direct path, on good and
 congested Wi-Fi, reporting round trips, offset spread and drift. It shows the
 accuracy available before tiers are built. The UTC filtering in 6 can be done
 independently.
 
-**Replaces, when approved:** the Decision in force "Each Device reads UTC
-itself; Session time is UTC"; "no … master clock" in Next 6; the side note of
-2026-11-28 under Next 3 that the UTC clock is accurate enough (calibration
-stays); and the Backlog line "Clock master on an ON AIR Device".
+**Replaces (approved 2026-12-01; each text changes when its part lands):**
+the Decision in force "Each Device reads UTC itself; Session time is UTC";
+"no … master clock" in Next 6; the side note of 2026-11-28 under Next 3 that
+the UTC clock is accurate enough (calibration stays); and the Backlog line
+"Clock master on an ON AIR Device".
 
 **Open questions.** The master rule's details and behaviour when the master
 leaves; several ON AIR Devices far apart (one master for every mix, or one
@@ -717,7 +718,7 @@ applications); follow default-device changes on every shell; a playback test
 with a known tone started and stopped by the test (counters alone can pass for
 silence); TURN only if real cross-network checks show it is needed.
 
-**Topology.** Clock master on an ON AIR Device: see [Playback clock](#playback-clock-proposal-2026-12-01-awaiting-owner-approval).
+**Topology.** Clock master on an ON AIR Device: see [Playback clock](#playback-clock-owner-approved-2026-12-01-measure-first).
 
 **Store distribution and invitation links (2027).** https invitation links on an
 owned domain (Universal Links, App Links, Windows App URI Handlers) with a

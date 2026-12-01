@@ -161,6 +161,15 @@ void Speaker::send_nacks(Ice &ice) {
     if (const size_t size = has_source_ ? loss_.due(ssrc_, packet) : 0) ice.send(source_, packet, size);
 }
 
+void Speaker::send_probe(Ice &ice) {
+    Stamp t1{int64_t(host_now_ns()), 0};
+    if (!has_source_ || uint64_t(t1.host) < next_probe_ns_ || !clock_.map(uint64_t(t1.host), t1.session)) return;
+    next_probe_ns_ = uint64_t(t1.host) + 250000000ull;
+    uint8_t packet[ProbeQuery];
+    write_probe_query(packet, ssrc_, t1);
+    ice.send(source_, packet, sizeof(packet));
+}
+
 // Copies frames [pos, pos + n) from the ring; absent blocks play as silence.
 void Speaker::read_ring(int64_t pos, long n, float *dest) {
     long done = 0;
@@ -313,6 +322,6 @@ json Speaker::status() {
             {"early", early_.load()}, {"rejected", rejected_.load()},      {"missing_frames", missing_.load()},
             {"jumps", jumps_.load()}, {"nacks", loss_.nacks()}, {"recovered", loss_.recovered()},
             {"unmapped", unmapped_.load()}, {"reports", reports_.load()},
-            {"error", error_.take()}};
+            {"error", error_.take()}, {"timing", probe_.summary()}};
 }
 }  // namespace ba

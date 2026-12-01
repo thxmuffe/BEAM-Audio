@@ -131,10 +131,11 @@ bool Ice::pop(Inbound &out) {
 }
 
 void Ice::push(ConnId id, const char *data, size_t size) {
+    const uint64_t arrived = host_now_ns();
     const uint64_t w = written_.load(std::memory_order_relaxed);
     if (size > sizeof(Inbound::data) || w - read_.load(std::memory_order_acquire) >= Slots) return void(++dropped_);
     auto &slot = (*queue_)[w % Slots];
-    slot.conn = id, slot.size = uint16_t(size);
+    slot.conn = id, slot.size = uint16_t(size), slot.host_ns = arrived;
     memcpy(slot.data, data, size);
     written_.store(w + 1, std::memory_order_release);
     {

@@ -7,6 +7,7 @@
 #include <string>
 
 #include "common.h"
+#include "timing.h"
 
 namespace ba {
 // AES-CM-128 / HMAC-SHA1-80 for one SSRC; key is the 30-byte master key+salt.
@@ -48,4 +49,18 @@ inline bool is_rtcp(const uint8_t *packet, int size) { return size >= 8 && (pack
 void write_report(uint8_t *packet, const Report &report, uint32_t packets, uint32_t octets);
 // Parses a decrypted sender report.
 bool parse_report(const uint8_t *packet, int size, Report &out);
+
+// Two-way timing probe (PLAN "Playback clock", measurement step): a listener
+// asks the stream's sender for its clocks on the media connection, as an NTP
+// exchange. t1: the listener sends; t2: the sender receives; t3: the sender
+// replies; t4: the listener receives. Each time is on the engine's host clock
+// and on its Session clock (Erlang's UTC mapping), in nanoseconds.
+//   Query: "BATQ" + SSRC(32) + t1 host(64) + t1 Session(64)
+//   Reply: "BATR" + SSRC(32) + t1, t2 and t3, host and Session (64 each)
+// Unauthenticated, like NACK: a forged packet only distorts this measurement.
+constexpr int ProbeQuery = 24, ProbeReply = 56;
+void write_probe_query(uint8_t *packet, uint32_t ssrc, Stamp t1);
+bool parse_probe_query(const uint8_t *packet, int size, uint32_t &ssrc, Stamp &t1);
+void write_probe_reply(uint8_t *packet, uint32_t ssrc, Stamp t1, Stamp t2, Stamp t3);
+bool parse_probe_reply(const uint8_t *packet, int size, uint32_t &ssrc, Stamp &t1, Stamp &t2, Stamp &t3);
 }  // namespace ba

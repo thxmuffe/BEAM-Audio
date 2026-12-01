@@ -306,7 +306,8 @@ flag(false) -> 0.
 stream_stats(receiver,#{speakers := Speakers},#{ssrc := Ssrc}) ->
     case [X || #{ssrc := I}=X <- Speakers,I=:=Ssrc] of
         [#{error := E}=X] -> (maps:with([packets,duplicates,late,early,rejected,missing_frames,jumps,nacks,recovered],X))#{
-            schedule_error_max_us => round(maps:get(max_us,E)),schedule_error_mean_us => round(maps:get(mean_us,E))};
+            schedule_error_max_us => round(maps:get(max_us,E)),schedule_error_mean_us => round(maps:get(mean_us,E)),
+            timing => maps:get(timing,X,#{})};
         [] -> #{}
     end;
 stream_stats(provider,#{captures := Captures},#{ssrc := Ssrc}) ->

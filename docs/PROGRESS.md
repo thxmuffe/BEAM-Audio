@@ -1,5 +1,27 @@
 # Current implementation and validation
 
+## Clock measurement between engines — 2026-12-01
+
+- First step of the approved Playback clock plan: measure before building.
+  Each playing speaker asks its stream's sender for its clocks every 250 ms
+  on the media connection (`BATQ`/`BATR`, `native/audio_engine/core/net.h`),
+  as an NTP exchange. Arrival times are taken in libjuice's receive callback.
+  Both the host clock and the UTC-mapped Session clock are carried.
+- The speaker keeps about a minute of samples and reports round trips, the
+  sender's Session clock minus its own (from the lowest round trips), host
+  clock drift, and the offset spread around that drift. They reach
+  diagnostics as `transport.timing.*` for the stream with the most samples.
+  Like NACK, the probe is unauthenticated: a forged packet only distorts
+  the measurement.
+- Found while reading the code: a packet's measured need is the receiver's
+  Session time minus the sender's capture time, so a UTC disagreement between
+  two Devices goes straight into the automatic Response time.
+- `audio-engine-sync.escript` now checks the probe. Its three engines share
+  one host clock: the probe found offsets of 18 µs with a best round trip of
+  164 µs and a spread of 17–19 µs over 14 s. Unit tests unchanged (one
+  existing `ba_media_session_tests` failure). Not yet run between the Mac
+  and the iPhone.
+
 ## Devices rejoin after losing neighbours — 2026-12-01
 
 - Found in a live Session: after a Wi-Fi drop the Web Mac Device lost every

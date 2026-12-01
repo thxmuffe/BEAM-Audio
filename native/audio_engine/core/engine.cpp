@@ -142,23 +142,39 @@ struct Engine {
             while (!retired.empty() && retired.front().first <= now) retired.front().second(), retired.pop_front();
             if (stopping.load()) return;
             ice.wait(std::chrono::milliseconds(2));
-            for (Ice::Inbound in; ice.pop(in);) receive(in.data, in.size, in.conn);
+            for (Ice::Inbound in; ice.pop(in);) receive(in.data, in.size, in.conn, in.host_ns);
             for (auto &slot : speakers)
-                if (Speaker *s = slot.load()) s->send_nacks(ice);
+                if (Speaker *s = slot.load()) s->send_nacks(ice), s->send_probe(ice);
             for (int i = 0; i < MaxCaptures; ++i)
                 if (Sender *s = senders[i].load()) s->drain(capture_rings[i], clock);
         }
     }
 
-    // A packet from an ICE connection: a NACK for one of our captures, or media
-    // or a sender report for one of our speakers (by SSRC: streams from many
-    // senders mix here).
-    void receive(uint8_t *packet, int size, ConnId from) {
+    // A packet from an ICE connection: a NACK or clock query for one of our
+    // captures, or media, a sender report or a clock answer for one of our
+    // speakers (by SSRC: streams from many senders mix here). arrived: host ns.
+    void receive(uint8_t *packet, int size, ConnId from, uint64_t arrived) {
         uint32_t ssrc = 0;
         const uint8_t *seqs = nullptr;
         int count = 0;
         if (parse_nack(packet, size, ssrc, seqs, count)) {
             if (Sender *s = find_sender(ssrc)) s->retransmit(seqs, count, from);
+            return;
+        }
+        if (Stamp t1, t2, t3; parse_probe_query(packet, size, ssrc, t1)) {
+            // Answer at once, to this stream's receivers only.
+            Sender *s = find_sender(ssrc);
+            t2.host = int64_t(arrived), t3.host = int64_t(host_now_ns());
+            if (!s || !s->serves(from) || !clock.map(uint64_t(t2.host), t2.session) || !clock.map(uint64_t(t3.host), t3.session)) return;
+            uint8_t reply[ProbeReply];
+            write_probe_reply(reply, ssrc, t1, t2, t3);
+            ice.send(from, reply, sizeof(reply));
+            return;
+        }
+        if (Stamp t1, t2, t3, t4{int64_t(arrived), 0}; parse_probe_reply(packet, size, ssrc, t1, t2, t3)) {
+            if (!clock.map(arrived, t4.session)) return;
+            for (auto &slot : speakers)
+                if (Speaker *s = slot.load(); s && s->ssrc() == ssrc) return s->receive_probe(t1, t2, t3, t4);
             return;
         }
         if (is_rtcp(packet, size)) {

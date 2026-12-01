@@ -8,6 +8,7 @@
 #include <FLAC/stream_encoder.h>
 #include <srtp2/srtp.h>
 
+#include <algorithm>
 #include <array>
 #include <atomic>
 #include <deque>
@@ -60,6 +61,8 @@ class Sender {
     // Packet thread: resend the requested packets, exactly as first sent, to
     // the requester, if it is one of this stream's receivers.
     void retransmit(const uint8_t *seqs, int count, ConnId from);
+    // Packet thread: whether this stream is sent on connection `conn`.
+    bool serves(ConnId conn) const { return std::find(routes_.begin(), routes_.end(), conn) != routes_.end(); }
     // Measurements only: drop this share of first transmissions to exercise recovery.
     void set_test_loss(int percent) { test_loss_.store(percent); }
     // Packet thread: encode and send everything the ring holds.

@@ -59,6 +59,37 @@ void write_report(uint8_t *packet, const Report &r, uint32_t packets, uint32_t o
     put32(packet + 16, r.timestamp), put32(packet + 20, packets), put32(packet + 24, octets);
 }
 
+namespace {
+void put64(uint8_t *p, int64_t v) { put32(p, uint32_t(uint64_t(v) >> 32)), put32(p + 4, uint32_t(uint64_t(v))); }
+int64_t read64(const uint8_t *p) { return int64_t(uint64_t(read32(p)) << 32 | read32(p + 4)); }
+void put_stamp(uint8_t *p, Stamp t) { put64(p, t.host), put64(p + 8, t.session); }
+Stamp read_stamp(const uint8_t *p) { return {read64(p), read64(p + 8)}; }
+bool probe(const uint8_t *packet, int size, const char *magic, int expected) {
+    return size == expected && !memcmp(packet, magic, 4);
+}
+}  // namespace
+
+void write_probe_query(uint8_t *packet, uint32_t ssrc, Stamp t1) {
+    memcpy(packet, "BATQ", 4), put32(packet + 4, ssrc), put_stamp(packet + 8, t1);
+}
+
+bool parse_probe_query(const uint8_t *packet, int size, uint32_t &ssrc, Stamp &t1) {
+    if (!probe(packet, size, "BATQ", ProbeQuery)) return false;
+    ssrc = read32(packet + 4), t1 = read_stamp(packet + 8);
+    return true;
+}
+
+void write_probe_reply(uint8_t *packet, uint32_t ssrc, Stamp t1, Stamp t2, Stamp t3) {
+    memcpy(packet, "BATR", 4), put32(packet + 4, ssrc);
+    put_stamp(packet + 8, t1), put_stamp(packet + 24, t2), put_stamp(packet + 40, t3);
+}
+
+bool parse_probe_reply(const uint8_t *packet, int size, uint32_t &ssrc, Stamp &t1, Stamp &t2, Stamp &t3) {
+    if (!probe(packet, size, "BATR", ProbeReply)) return false;
+    ssrc = read32(packet + 4), t1 = read_stamp(packet + 8), t2 = read_stamp(packet + 24), t3 = read_stamp(packet + 40);
+    return true;
+}
+
 bool parse_report(const uint8_t *packet, int size, Report &out) {
     if (size < SenderReport || packet[0] >> 6 != 2 || packet[1] != 200) return false;
     out.ssrc = read32(packet + 4), out.timestamp = read32(packet + 16);

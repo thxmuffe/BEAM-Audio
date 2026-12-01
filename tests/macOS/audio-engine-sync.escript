@@ -65,9 +65,18 @@ main(Args) ->
             [Loss,maps:get(test_dropped,SenderCapture),maps:get(retransmits,SenderCapture),
              [maps:get(recovered,F) || F <- Final]])
     end,
-    case WorstMean<100.0 andalso Faults=:=0 of
-        true -> io:format("PASS: worst mean scheduling error ~.1f us; no late, rejected or re-positioned audio~n",[WorstMean]),halt(0);
-        false -> io:format("FAIL: worst mean scheduling error ~.1f us; late+rejected+jumps ~p~n",[WorstMean,Faults]),halt(1)
+    %% Two-way clock probe (PLAN "Playback clock"): every engine here maps the
+    %% same host clock to the same Session time, so a correct exchange finds
+    %% the sender's clock within the round trip of the receiver's.
+    Timing=[maps:get(timing,F,#{}) || F <- Final],
+    io:format("Clock probe: ~p~n",[Timing]),
+    Probed=lists:all(fun(#{samples := N,offset_session_us := O,rtt_min_us := R}) -> N>=2*Seconds andalso abs(O)=<R+50;
+                        (_) -> false end,Timing),
+    case WorstMean<100.0 andalso Faults=:=0 andalso Probed of
+        true -> io:format("PASS: worst mean scheduling error ~.1f us; no late, rejected or re-positioned audio; "
+                          "clock probe agrees~n",[WorstMean]),halt(0);
+        false -> io:format("FAIL: worst mean scheduling error ~.1f us; late+rejected+jumps ~p; clock probe ~p~n",
+                           [WorstMean,Faults,Probed]),halt(1)
     end.
 
 sample(T,Sender,R1,R2) ->

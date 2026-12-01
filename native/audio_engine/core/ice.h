@@ -37,10 +37,12 @@ class Ice {
     void close_all();
     // Any thread.
     bool send(ConnId id, const uint8_t *data, size_t size);
-    // Packet thread: the next received packet, if any.
+    // Packet thread: the next received packet, if any. host_ns: when libjuice
+    // handed it over, on the host clock (clock measurement uses it).
     struct Inbound {
         ConnId conn;
         uint16_t size;
+        uint64_t host_ns;
         uint8_t data[1500];
     };
     bool pop(Inbound &out);
