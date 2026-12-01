@@ -66,6 +66,13 @@ def main():
             meets(c, b)
             meets(b, c)
             control.wait(c, lambda s: s['membership']['name'] == 'Test gathering')
+            peer_b = b.identity['id']
+            assert peer_b in c.request('start_app')['connected_this_run']
+            assert b.request('leave_session')['ok']
+            control.wait(c, lambda s: peer_b not in s['membership']['participants'])
+            snapshot = c.request('start_app')
+            assert peer_b in snapshot['connected_this_run']
+            assert next(row for row in snapshot['devices'] if row['id'] == peer_b)['state'] == 'disconnected'
 
             # B was accepted last and is tried first after startup, but it is
             # unavailable. A's old ICE details must be exchanged again.
@@ -78,7 +85,8 @@ def main():
             meets(resumed, a)
             assert 0.9 <= time.monotonic() - started < 8
             meets(a, resumed)
-            print('PASS: startup deadline, first link, ICE callback through a neighbour, saved-neighbour fallback')
+            assert peer_b not in resumed.request('start_app')['connected_this_run']
+            print('PASS: startup deadline, ICE callback, saved-neighbour fallback and run-only connection history')
     finally:
         for runtime in runtimes:
             runtime.close()

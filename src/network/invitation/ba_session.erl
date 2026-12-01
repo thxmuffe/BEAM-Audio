@@ -8,7 +8,7 @@
 %% deliver/1); nothing here waits for another Device.
 -module(ba_session).
 -behaviour(gen_server).
--export([start_link/0,status/0,current/0,audio_view/0,invite/1,revoke/1,kick_everyone/0,resend_chat/0]).
+-export([start_link/0,status/0,current/0,audio_view/0,invite/1,revoke/1,kick_everyone/0,resend_chat/0,media_connected/1]).
 -export([init/1,handle_call/3,handle_cast/2,handle_info/2,format_status/1]).
 %% For ba_privileges and ba_session_records, inside this process.
 -export([changed/1,contacts/1]).
@@ -25,6 +25,7 @@ invite(TTL) -> gen_server:call(ba_session_scope:ref(?MODULE),{invite,TTL}).
 revoke(Device) -> gen_server:call(ba_session_scope:ref(?MODULE),{revoke,Device}).
 kick_everyone() -> gen_server:call(ba_session_scope:ref(?MODULE),kick_everyone).
 resend_chat() -> gen_server:cast(ba_session_scope:ref(?MODULE),resend_chat).
+media_connected(Peer) -> gen_server:cast(ba_session_scope:ref(?MODULE),{media_connected,Peer}).
 
 init([]) ->
     {Pub,Private} = ba_authentication:identity(),Id = binary:encode_hex(Pub),
@@ -163,6 +164,8 @@ on_cast({encountered,Peer,_Revision},#{state := authorized}=S) ->
     {noreply,publish(encounter(Peer,S))};
 %% A Device said it is here or gone (gossip): presence changes now.
 on_cast(refresh,S) -> {noreply,refresh(S)};
+on_cast({media_connected,Peer},#{state := authorized,session := Session}=S) ->
+    ba_sessions:remember_peer(Session,Peer),{noreply,S};
 on_cast({introduction,Peer,Attempt,Hops,Packet},#{state := authorized}=S) ->
     %% Take the attempt if we can use this neighbour. Otherwise keep it moving.
     case available(Peer,S) andalso not ba_direct_path:connected(Peer) of
@@ -315,11 +318,12 @@ available(Peer,#{active := Active,target := Target,startup := Start}) ->
         (maps:is_key(Peer,Active) orelse maps:is_key(Peer,Requested) orelse
          map_size(Active)+map_size(Requested)<3*Target).
 
-accept_neighbour(Peer,#{active := Active,recent := Recent,target := Target}=S) ->
+accept_neighbour(Peer,#{active := Active,recent := Recent,target := Target,session := Session}=S) ->
     case maps:is_key(Peer,Active) of
         true -> S;
         false ->
             ba_direct_path:activate(Peer),
+            ba_sessions:remember_peer(Session,Peer),
             Next = release_request(Peer,encounter(Peer,S#{active := Active#{Peer => true},
                         recent := lists:sublist([Peer|lists:delete(Peer,Recent)],?CONTACTS)})),
             Ready = refresh(checkpoint(Next)),

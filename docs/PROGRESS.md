@@ -1,5 +1,15 @@
 # Current implementation and validation
 
+## Device list shows connections made during this app run — 2026-12-01
+
+- The Session card lists Devices after an accepted gossip link or an established
+  native audio connection. It keeps their rows after disconnect and displays
+  the local Device separately. Connection history lives in runtime memory for
+  each Session and resets when the app restarts.
+- The core compiled and the loopback integration passed, including retention
+  after disconnect and clearing on restart. All 29 Web state tests passed.
+  The native audio connection path still needs a manual check.
+
 ## Forwarding stops when a wish is answered — 2026-12-01
 
 - Topics define `always` or `until_handled`. A grant holder that grants or

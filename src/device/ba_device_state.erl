@@ -68,6 +68,10 @@ snapshot() ->
             %% arrive in their signed gossip notes.
             Facts=maps:get(device_facts,Session,#{}),
             Paths=safe(fun ba_direct_path:status/0,#{}),Heard=ba_gossip:heard(),
+            Peers=[P || P <- ba_direct_path:connected(),lists:member(P,maps:get(participants,Session,[]))],
+            Live=maps:from_keys(Peers++media_peers(Audio),true),
+            Connected=lists:usort(maps:keys(Live)++ba_sessions:connected_peers(maps:get(session,Session,undefined))),
+            History=maps:from_keys(Connected,true),
             Devices=[#{id => D,name => case D=:=Id of true -> LocalName;false -> maps:get(<<"name">>,maps:get(D,Facts,#{}),<<>>) end,
                 local => D=:=Id,excluded => excluded(D),
                 playback => maps:get(D,Playback,#{playing => false,failed => false}),
@@ -76,18 +80,22 @@ snapshot() ->
                 playback_control => maps:get(<<"playback_control">>,maps:get(D,Facts,#{}),null),
                 privileges => maps:get(D,Privileges,[]),
                 requests => maps:get(D,maps:get(requests,Session,#{}),[]),
-                %% Only Devices this one has encountered are listed; connected
-                %% while a direct gossip path is up, or its gossip came in the
-                %% last 10 s (until reachability, PLAN 4b).
-                state => case D=:=Id orelse maps:get(state,maps:get(D,Paths,#{}),none)=:=connected
-                        orelse maps:get(D,Heard,infinity)<10000 of
+                %% The rows in this run's history use actual open links.
+                state => case D=:=Id orelse is_map_key(D,Live) orelse
+                        (not is_map_key(D,History) andalso (maps:get(state,maps:get(D,Paths,#{}),none)=:=connected
+                            orelse maps:get(D,Heard,infinity)<10000)) of
                     true -> authorized;false -> disconnected end}
-                || D <- maps:get(members,Session,[])],
+                || D <- lists:usort(Connected++maps:get(members,Session,[]))],
             Base#{device_name := LocalName,handler => Handler,devices := Devices,audio := Audio,clock := Clock,
+                connected_this_run => Connected,
                 %% Direct gossip paths per neighbour: state and datagrams received.
                 direct => Paths,
                 messages := safe(fun ba_chat:history/0,[])}
     end.
+
+media_peers(Audio) ->
+    [D || #{device := D,transport := #{connected := true}} <- maps:values(maps:get(subscriptions,Audio,#{}))]++
+    [D || #{peer := D,transport := #{connected := true}} <- maps:get(provider_status,Audio,[])].
 %% A slow part of the snapshot holds up every window (ba_view_stream): logged,
 %% so a frozen UI names the process it waited for (2026-11-29, Wi-Fi off on
 %% the iPhone froze the UI for 15-20 s).

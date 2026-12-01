@@ -90,8 +90,10 @@ first and exchanges fresh ICE details. The Session reports when it has
 reached a neighbour, or when the eight-second startup window ends without one.
 Session records such as active publications spread by gossip (`ba_gossip`).
 Device facts, presence and playback status stay on direct links. Each Device
-keeps live facts about itself and its neighbours. The Device list shows this
-Device and its own recent encounters (at most 64).
+keeps live facts about itself and its neighbours. The app lists Devices it
+connected to during this run, including through media, with its own Device
+shown separately. Former connections remain visible as disconnected. This
+list lives in memory and starts empty on app restart.
 
 ### Leave and return
 

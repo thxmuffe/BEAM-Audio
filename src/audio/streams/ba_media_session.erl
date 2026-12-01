@@ -29,7 +29,7 @@
 
 start_link(Args) -> gen_server:start_link(?MODULE,Args,[]).
 
-init(#{owner := Owner,role := Role,descriptor := D,attempt := Attempt}=Args) ->
+init(#{owner := Owner,role := Role,descriptor := D,attempt := Attempt,peer := Peer}=Args) ->
     process_flag(trap_exit,true),
     %% A provider sends what its source captures: system audio or microphone.
     Permission=case Role of
@@ -44,7 +44,7 @@ init(#{owner := Owner,role := Role,descriptor := D,attempt := Attempt}=Args) ->
             Engine=ba_session_scope:whereis(ba_audio_engine),
             monitor(process,Engine),
             {Public,Private}=crypto:generate_key(ecdh,x25519),
-            S=#{owner => Owner,role => Role,descriptor => D,attempt => Attempt,
+            S=#{owner => Owner,role => Role,descriptor => D,attempt => Attempt,peer => Peer,
                 permission => Permission,token => Token,engine => Engine,public => Public,private => Private,
                 source => maps:get(source_pid,Args,undefined),open => false,gain => 0.0,path => none},
             erlang:send_after(?HEARTBEAT,self(),heartbeat),
@@ -64,7 +64,8 @@ init(#{owner := Owner,role := Role,descriptor := D,attempt := Attempt}=Args) ->
 handle_continue(connect,S) -> {noreply,connect(S)}.
 
 handle_call(status,_,S) ->
-    {reply,#{open => maps:get(open,S),role => maps:get(role,S),setup => #{stage => case maps:get(open,S) of true -> open;false -> engine_negotiating end},
+    {reply,#{open => maps:get(open,S),role => maps:get(role,S),connected => media_connected(S),
+        setup => #{stage => case maps:get(open,S) of true -> open;false -> engine_negotiating end},
         stats => engine_stats(S)},S};
 handle_call({revoke_permissions,_},_,S) -> {stop,normal,ok,S};
 handle_call(_,_,S) -> {reply,{error,unsupported_engine_command},S}.
@@ -204,12 +205,13 @@ describe(Description,#{role := provider,source := Source,attempt := Attempt,endp
 %% ICE reports progress; once connected, the stream goes on this connection.
 %% The path is the selected candidate pair: host (same network), srflx or prflx
 %% (through NATs), relay (through TURN).
-ice_state(State,E,#{conn := Conn}=S) when State=:= <<"connected">>;State=:= <<"completed">> ->
+ice_state(State,E,#{conn := Conn,peer := Peer}=S) when State=:= <<"connected">>;State=:= <<"completed">> ->
     Path=path(maps:get(local,E,<<"unknown">>),maps:get(remote,E,<<"unknown">>)),
     case maps:get(path,S) of
         Path -> S;
         _ ->
             logger:notice("Audio route: ICE ~ts via ~ts (~ts)",[State,Path,maps:get(remote_address,E,<<"?">>)]),
+            ba_session:media_connected(Peer),
             case S of
                 #{role := provider,source := Source} -> ok=gen_server:call(Source,{stream,{add_peers,self(),[Conn]}},1000);
                 _ -> ok
@@ -223,6 +225,8 @@ ice_state(State,E,#{conn := Conn}=S) when State=:= <<"connected">>;State=:= <<"c
             count(route_changes,retire(maps:remove(reconnecting,S#{path := Path})))
     end;
 ice_state(_,_,S) -> S.
+media_connected(#{path := Path}=S) ->
+    (Path=/=none andalso Path=/=failed) orelse is_map_key(old_conn,S).
 path(<<"relay">>,_) -> relay;
 path(_,<<"relay">>) -> relay;
 path(<<"host">>,<<"host">>) -> direct;
