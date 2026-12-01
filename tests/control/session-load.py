@@ -155,27 +155,46 @@ async def exercise(args, paths, state, url, devices):
     # A non-creator also publishes; every other Device must see that same line.
     publisher = joined[-1]
     message = "load:" + secrets.token_hex(8)
+    listeners = [p for p in joined if p is not publisher]
+    # The probes share this host clock. Timestamp delivery inside each chat
+    # worker, not when the harness gets around to asking about it.
+    armed = await asyncio.gather(*(p.ask("load_chat_watch", sender=publisher.id, text=message) for p in listeners))
+    if not all(reply.get("ok") for reply in armed):
+        raise RuntimeError("Could not arm chat delivery timestamps")
     chat_start = time.monotonic()
+    send_us = time.time_ns() // 1000
     if not (await publisher.ask("load_chat_send", text=message)).get("ok"):
         raise RuntimeError("Chat publisher could not send")
+    delivery_seconds = {}
     async def seen(peer):
-        return (await peer.ask("load_chat_seen", sender=publisher.id, text=message))["seen"]
-    chat, no_chat = await converge(
-        [p for p in joined if p is not publisher], seen, chat_start + args.chat_timeout
-    )
+        result = await peer.ask("load_chat_seen", sender=publisher.id, text=message)
+        if result.get("seen") and result["received_us"] is not None:
+            seconds = (result["received_us"] - send_us) / 1_000_000
+            if 0 <= seconds <= args.chat_timeout:
+                delivery_seconds[peer.id] = seconds
+                return True
+        return False
+    _, no_chat = await converge(listeners, seen, chat_start + args.chat_timeout)
+    if no_chat:
+        # A delivery just before the deadline can land between the last poll
+        # and the cutoff. Take a final sample, judged by the recipient's time.
+        async def sample(peer):
+            async with requests:
+                return await seen(peer)
+        no_chat = [p for p, ok in zip(no_chat, await asyncio.gather(*(sample(p) for p in no_chat))) if not ok]
     def timing(values, origin):
         return ({"mean": round(statistics.mean(values) - origin, 3), "last": round(max(values) - origin, 3)}
                 if values else None)
     print(json.dumps({"devices": args.devices, "boot_s": round(boot_s, 3),
                       "join_accepted": len(joined), "signed_round_trips": len(exchanges),
                       "join_to_exchange_s": timing(exchanges, start),
-                      "chat_received": len(chat), "chat_expected": args.devices - 1,
+                      "chat_received": len(delivery_seconds), "chat_expected": args.devices - 1,
                       "chat_cutoff_s": args.chat_timeout,
-                      "chat_observed_s": timing(chat, chat_start),
+                      "chat_delivery_s": timing(list(delivery_seconds.values()), 0),
                       "not_joined_sample": not_joined[:5],
                       "missing_exchange_sample": [p.id for p in no_exchange[:5]],
                       "missing_chat_sample": [p.id for p in no_chat[:5]]}), flush=True)
-    return 0 if len(joined) == len(exchanges) == args.devices and len(chat) == args.devices - 1 else 1
+    return 0 if len(joined) == len(exchanges) == args.devices and len(delivery_seconds) == args.devices - 1 else 1
 
 
 async def run(args, paths, state, url):

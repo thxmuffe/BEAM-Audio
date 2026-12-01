@@ -31,7 +31,8 @@
 -define(K,2).
 -define(SKEW_MS,300000).
 %% Per message, so one sealed message fits one datagram (about 1.2 kB; ba_direct_path).
--define(SUMMARY_MAX,16).
+%% At most 24 fixed-width IDs and 64-bit revisions fit in a sealed summary.
+-define(SUMMARY_MAX,24).
 -define(RECORDS_MAX,1).
 %% Every record fits one datagram (PLAN 4c step 2): a signed record of at most
 %% this many bytes, sealed alone in a records message, stays under ?DATAGRAM.
@@ -433,16 +434,21 @@ exchange(_,#{<<"kind">> := <<"records">>,<<"records">> := Packets},#{id := Id,co
 for_now(<<"request:",_/binary>>,Rev,S) -> Rev>=maps:get(started,S,0);
 for_now(_,_,_) -> true.
 
-%% In key order, each part naming the range of keys it covers, so a receiver
-%% compares only that range.
+%% Pages partition the entire key space, including keys known only to the
+%% receiver. Each page ends just before the next page's inclusive lower bound.
 send_summary(Peer,R,S) ->
     Entries=lists:sort([{key_id(K),Rev} || {K,#{revision := Rev}} <- maps:to_list(R)]),
-    Chunks=chunks(Entries,fun(_) -> 44 end),N=length(Chunks),
-    lists:foreach(fun({I,Chunk}) ->
-        From=case I of 1 -> ?FIRST;_ -> element(1,hd(Chunk)) end,
-        To=case I of N -> ?LAST;_ -> element(1,lists:last(Chunk)) end,
-        send([Peer],#{<<"kind">> => <<"summary">>,<<"entries">> => maps:from_list(Chunk),<<"from">> => From,<<"to">> => To},S)
-    end,lists:zip(lists:seq(1,N),Chunks)).
+    send_summary_pages(Peer,chunks(Entries,fun(_) -> 1 end,?SUMMARY_MAX),?FIRST,S).
+send_summary_pages(Peer,[Chunk],From,S) ->
+    send_summary_page(Peer,Chunk,From,?LAST,S);
+send_summary_pages(Peer,[Chunk|Rest],From,S) ->
+    {To,_}=lists:last(Chunk),
+    send_summary_page(Peer,Chunk,From,To,S),
+    <<Key:128>>=binary:decode_hex(To),
+    send_summary_pages(Peer,Rest,binary:encode_hex(<<(Key+1):128>>),S).
+send_summary_page(Peer,Chunk,From,To,S) ->
+    send([Peer],#{<<"kind">> => <<"summary">>,<<"entries">> => maps:from_list(Chunk),
+        <<"from">> => From,<<"to">> => To},S).
 send_records_all(Peers,Packets,S) -> [send_records(P,Packets,S) || P <- Peers],ok.
 send_records(_,[],_) -> ok;
 send_records(Peer,Packets,S) ->
@@ -488,11 +494,12 @@ send_reception(Peers,Payload,#{context := #{session := Session},envelope := Key}
 %% Packs items into messages within ?BUDGET by their estimated size; an item
 %% over the budget goes alone. An empty list is one empty message: an empty
 %% summary still tells "I hold nothing".
-chunks([],_) -> [[]];
-chunks(Items,Size) ->
+chunks(Items,Size) -> chunks(Items,Size,?BUDGET).
+chunks([],_,_) -> [[]];
+chunks(Items,Size,Budget) ->
     {Last,Done,_}=lists:foldl(fun(I,{Cur,Acc,Used}) ->
         N=Size(I),
-        case Cur=/=[] andalso Used+N>?BUDGET of
+        case Cur=/=[] andalso Used+N>Budget of
             true -> {[I],[lists:reverse(Cur)|Acc],N};
             false -> {[I|Cur],Acc,Used+N}
         end

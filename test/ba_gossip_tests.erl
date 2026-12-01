@@ -285,6 +285,37 @@ a_different_digest_gets_a_summary_and_restarts_the_timer_test() ->
         ?assertEqual(none,sent())
     end).
 
+a_split_summary_repairs_records_between_pages_test() ->
+    with_state(fun(S,{Session,InvKey,Ctx}) ->
+        {Id,Key,C}=signer(Session,InvKey,Ctx),Now=now_ms(),
+        Keys=lists:sort([{k(K),K} || N <- lists:seq(1,61),
+            K <- [{Id,Session,<<"chat:",(binary:encode_hex(<<N:128>>))/binary>>}]]),
+        Mine=[K || {I,K} <- lists:enumerate(Keys),I rem 2=:=1],
+        Gaps=Keys--Mine,
+        Value=#{<<"text">> => <<"hello">>},
+        Missing=maps:from_list([{K,#{topic => Topic,revision => Now,
+            packet => ba_gossip:sign(C,Id,Key,{Session,Topic,Value},Now)}}
+            || {_,K={_,_,Topic}} <- Gaps]),
+        Have=maps:from_list([{K,#{topic => Topic,revision => Now}} || {_,K={_,_,Topic}} <- Mine]),
+        Ready=S#{heard := #{<<"B">> => true}},
+        _=cast({exchange,<<"B">>,#{<<"kind">> => <<"digest">>,<<"digest">> => ba_gossip:digest(#{})}},
+            Ready#{records := Have}),
+        Pages=summary_pages(),
+        ?assert(length(Pages)>1),
+        [cast({exchange,<<"B">>,Page},Ready#{records := Missing}) || Page <- Pages],
+        Repaired=[Entry || {_,#{<<"records">> := Records}} <- pushed(),Entry <- maps:to_list(Records)],
+        ?assertEqual(lists:sort([{k(K),Packet} || {K,#{packet := Packet}} <- maps:to_list(Missing)]),
+            lists:sort(Repaired)),
+        [?assert(byte_size(seal(Page))=<1200) || Page <- Pages],
+        ?assertEqual(none,sent())
+    end).
+
+summary_pages() ->
+    case sent() of
+        {[<<"B">>],#{<<"kind">> := <<"summary">>}=Page} -> [Page|summary_pages()];
+        none -> []
+    end.
+
 a_summary_gets_what_the_peer_lacks_and_never_a_summary_back_test() ->
     with_state(fun(S,{Session,InvKey,Ctx}) ->
         S1=cast({make,self,<<"device">>,facts(<<"Phone">>)},S),_=pushed(),

@@ -34,11 +34,12 @@ a discovered neighbour, and every other Device must receive a chat line from
 a non-creator. No full-mesh membership assumption, UI, audio or public
 Reception. A signed exchange may use Reception fallback: passing this test
 does not prove a direct-only topology. Output includes counts and sampled
-latencies; fail on a missing join, exchange or chat delivery. By default, chat
-counts only if observed within 10 seconds of send (`--chat-timeout`). The signed
-exchange has a separate deadline (`--phase-timeout`, 180 seconds by default).
-The Device run
-has a 44-minute deadline; startup and cleanup are also bounded separately.
+latencies; fail on a missing join, exchange or chat delivery. A test-only
+timestamp in each recipient's chat worker measures delivery independently of
+the test's polling interval. The default chat cutoff is 10 seconds from send
+(`--chat-timeout`), separate from the signed exchange deadline
+(`--phase-timeout`, 180 seconds by default). The Device run has a 44-minute
+deadline; startup and cleanup are also bounded separately.
 The 1000-Device run needs a suitably sized runner; Linux checks remaining
 memory where available. A smaller run does not establish 1000-Device capacity.
 

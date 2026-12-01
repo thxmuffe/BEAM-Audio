@@ -105,8 +105,19 @@ command(#{<<"op">> := <<"load_neighbours">>},_,_) ->
     end;
 command(#{<<"op">> := <<"load_chat_send">>,<<"text">> := Text},_,_) ->
     result(ba_chat:send(Text));
+%% One test-only timestamp at the chat worker, not at the Python poll.
+command(#{<<"op">> := <<"load_chat_watch">>,<<"text">> := Text,<<"sender">> := From},_,_) ->
+    Tracer=spawn(fun() -> load_chat_timestamp(undefined) end),
+    true=register(ba_load_chat_timestamp,Tracer),
+    1=erlang:trace_pattern({ba_chat,add,5},[{['_',From,Text,'_','_'],[],[]}],[local]),
+    1=erlang:trace(ba_session_scope:whereis(ba_chat),true,[call,timestamp,{tracer,Tracer}]),
+    #{ok => true};
 command(#{<<"op">> := <<"load_chat_seen">>,<<"sender">> := From,<<"text">> := Text},_,_) ->
-    #{seen => lists:any(fun(M) -> maps:get(sender,M)=:=From andalso maps:get(text,M)=:=Text end,ba_chat:history())};
+    Seen=lists:any(fun(M) -> maps:get(sender,M)=:=From andalso maps:get(text,M)=:=Text end,ba_chat:history()),
+    Ref=make_ref(),
+    ba_load_chat_timestamp ! {read,self(),Ref},
+    receive {Ref,Us} -> #{seen => Seen,received_us => Us}
+    after 1000 -> #{error => chat_trace_timeout} end;
 %% The direct paths to neighbours: #{Peer => gathering | checking | connected}.
 command(#{<<"op">> := <<"direct">>},_,_) -> ba_direct_path:status();
 %% What the gossip process holds: record count per topic and refusals.
@@ -217,3 +228,13 @@ location(long_schedule,Info) ->
     case proplists:get_value(in,Info) of {M,F,A} -> io_lib:format("~p:~p/~p",[M,F,A]);_ -> "" end;
 location(_,_) -> "".
 catch_flush() -> case whereis(ba_settings) of undefined -> ok;_ -> ba_settings:flush() end.
+
+
+load_chat_timestamp(Us) ->
+    receive
+        {trace_ts,_,call,{ba_chat,add,_},{Mega,Sec,Micro}} when Us=:=undefined ->
+            load_chat_timestamp((Mega*1000000+Sec)*1000000+Micro);
+        {read,Pid,Ref} ->
+            Pid ! {Ref,case Us of undefined -> null;_ -> Us end},load_chat_timestamp(Us);
+        _ -> load_chat_timestamp(Us)
+    end.
