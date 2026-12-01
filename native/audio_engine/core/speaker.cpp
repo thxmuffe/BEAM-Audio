@@ -138,6 +138,7 @@ void Speaker::receive_report(uint8_t *packet, int size) {
     if (srtp_unprotect_rtcp(srtp_, packet, &size) != srtp_err_status_ok) return void(++rejected_);
     Report report;
     if (!parse_report(packet, size, report)) return;
+    report.session_ns -= offset_ns_;  // the sender's time on this Device's clock
     const int64_t pos = position_ + int32_t(report.timestamp - uint32_t(position_));
     if (mapped_ && pos <= reported_.pos) return;  // an older report, reordered on the way
     Line line{pos, report.session_ns, 1e9 / rate_};
@@ -159,6 +160,15 @@ void Speaker::receive_report(uint8_t *packet, int size) {
 void Speaker::send_nacks(Ice &ice) {
     uint8_t packet[NackHeader + 2 * MaxNack];
     if (const size_t size = has_source_ ? loss_.due(ssrc_, packet) : 0) ice.send(source_, packet, size);
+}
+
+void Speaker::receive_probe(Stamp t1, Stamp t2, Stamp t3, Stamp t4) {
+    probe_.add(t1, t2, t3, t4);
+    int64_t estimate = 0;
+    if (!probe_.offset(estimate) || std::llabs(estimate) > 3000000000ll) return;
+    offset_ns_ = offset_known_ ? offset_ns_ + std::clamp(estimate - offset_ns_, -MaxSlewNs, MaxSlewNs) : estimate;
+    offset_known_ = true;
+    offset_shown_ns_.store(offset_ns_, std::memory_order_relaxed);
 }
 
 void Speaker::send_probe(Ice &ice) {
@@ -318,10 +328,12 @@ json Speaker::take_response() {
 }
 
 json Speaker::status() {
+    json timing = probe_.summary();
+    timing["applied_offset_us"] = offset_shown_ns_.load(std::memory_order_relaxed) / 1000;
     return {{"ssrc", ssrc_},       {"packets", packets_.load()}, {"duplicates", duplicates_.load()},        {"late", late_.load()},
             {"early", early_.load()}, {"rejected", rejected_.load()},      {"missing_frames", missing_.load()},
             {"jumps", jumps_.load()}, {"nacks", loss_.nacks()}, {"recovered", loss_.recovered()},
             {"unmapped", unmapped_.load()}, {"reports", reports_.load()},
-            {"error", error_.take()}, {"timing", probe_.summary()}};
+            {"error", error_.take()}, {"timing", timing}};
 }
 }  // namespace ba

@@ -146,11 +146,12 @@ struct Stamp {
     int64_t host = 0, session = 0;
 };
 
-// Two-way timing samples with one stream's sender (PLAN "Playback clock",
-// measurement step) and their summary. Only a round trip is measurable: the
-// offset assumes both directions take equally long, so lopsided paths stay
-// in it. Queueing only adds delay, so the lowest round trips are the most
-// even. Samples arrive on the packet thread; status reads the summary.
+// Two-way timing samples with one stream's sender (PLAN "Playback clock") and
+// the estimate made from them. Only a round trip is measurable: an offset
+// assumes both directions take equally long, so its error is at most half its
+// round trip. Queueing only adds delay, so the estimate trusts only samples
+// close to the fastest (NTP's clock filter) and fits offset and rate across
+// them (as chrony does). Samples arrive on the packet thread; status reads.
 class ProbeStats {
    public:
     // t1 listener sends, t2 sender receives, t3 sender replies, t4 listener receives.
@@ -164,80 +165,112 @@ class ProbeStats {
         ++total_;
     }
 
-    // Over the last Size samples (about a minute): round trips; the sender's
-    // Session clock minus this one's, from the lowest round trips; how far the
-    // host clocks drift apart; and the spread of offsets around that drift,
-    // from the better half of samples and from all of them.
-    json summary() const {
-        std::vector<Sample> all;
-        uint64_t total = 0;
-        {
-            std::lock_guard<std::mutex> lock(mutex_);
-            total = total_;
-            all.assign(samples_.begin(), samples_.begin() + long(std::min<uint64_t>(total_, Size)));
-        }
-        json out = {{"samples", total}};
-        if (all.size() < 4) return out;
-        std::sort(all.begin(), all.end(), [](const Sample &a, const Sample &b) { return a.rtt < b.rtt; });
-        const size_t n = all.size();
-        const std::vector<Sample> best(all.begin(), all.begin() + long(std::max<size_t>(3, n / 2)));
-        // Least-squares line through the better half's host offsets over time.
-        double mt = 0, mo = 0;
-        for (const auto &s : best) mt += double(s.at - best[0].at), mo += double(s.host - best[0].host);
-        mt /= double(best.size()), mo /= double(best.size());
-        double cov = 0, var = 0;
-        for (const auto &s : best) {
-            const double t = double(s.at - best[0].at) - mt;
-            cov += t * (double(s.host - best[0].host) - mo), var += t * t;
-        }
-        const double slope = var > 0 ? cov / var : 0;
-        const auto spread = [&](const std::vector<Sample> &set) {
-            double sum = 0;
-            for (const auto &s : set) {
-                const double r = double(s.host - best[0].host) - (mo + slope * (double(s.at - best[0].at) - mt));
-                sum += r * r;
-            }
-            return std::sqrt(sum / double(set.size()));
-        };
-        std::vector<int64_t> session;
-        for (size_t i = 0; i < std::max<size_t>(1, n / 4); ++i) session.push_back(all[i].session);
-        std::nth_element(session.begin(), session.begin() + long(session.size() / 2), session.end());
-        int64_t first = all[0].at, last = all[0].at;
-        for (const auto &s : all) first = std::min(first, s.at), last = std::max(last, s.at);
-        const auto us = [](double ns) { return int64_t(std::llround(ns / 1000.0)); };
-        out["window"] = n, out["span_ms"] = (last - first) / 1000000;
-        out["rtt_min_us"] = us(double(all[0].rtt)), out["rtt_p50_us"] = us(double(all[n / 2].rtt));
-        out["rtt_p90_us"] = us(double(all[n * 9 / 10].rtt));
-        out["offset_session_us"] = us(double(session[session.size() / 2]));
-        out["spread_us"] = us(spread(best)), out["spread_all_us"] = us(spread(all));
-        out["drift_ppb"] = int64_t(std::llround(slope * 1e9));
-        return out;
+    // The sender's Session clock minus this one's, at the newest sample.
+    // False until four samples have arrived.
+    bool offset(int64_t &offset_ns) const {
+        const std::vector<Sample> all = window();
+        if (all.size() < 4) return false;
+        offset_ns = int64_t(std::llround(fit(trusted(all), &Sample::session).at(newest(all))));
+        return true;
     }
 
-    // The sender's Session clock minus this one's now: the median of the
-    // lowest-round-trip quarter of the last Recent samples (about 8 s).
-    // False until at least four samples have arrived.
-    bool recent_offset(int64_t &offset_ns) const {
-        std::vector<Sample> recent;
-        {
-            std::lock_guard<std::mutex> lock(mutex_);
-            for (uint64_t i = total_ > Recent ? total_ - Recent : 0; i < total_; ++i) recent.push_back(samples_[i % Size]);
-        }
-        if (recent.size() < 4) return false;
-        std::sort(recent.begin(), recent.end(), [](const Sample &a, const Sample &b) { return a.rtt < b.rtt; });
-        std::vector<int64_t> best;
-        for (size_t i = 0; i < std::max<size_t>(1, recent.size() / 4); ++i) best.push_back(recent[i].session);
-        std::nth_element(best.begin(), best.begin() + long(best.size() / 2), best.end());
-        offset_ns = best[best.size() / 2];
-        return true;
+    // Over the window (about a minute): round trips; the estimated offset; how
+    // many samples it trusted; how fast the host clocks drift apart (when
+    // enough samples show it); and how far offsets scatter around that, for
+    // trusted and for all samples.
+    json summary() const {
+        std::vector<Sample> all = window();
+        json out = {{"samples", total()}};
+        if (all.size() < 4) return out;
+        const std::vector<Sample> fast = trusted(all);
+        const Fit host = fit(fast, &Sample::host);
+        const auto spread = [&](const std::vector<Sample> &set) {
+            double sum = 0;
+            for (const auto &s : set) sum += std::pow(double(s.host) - host.at(s.at), 2);
+            return std::sqrt(sum / double(set.size()));
+        };
+        std::sort(all.begin(), all.end(), [](const Sample &a, const Sample &b) { return a.rtt < b.rtt; });
+        const size_t n = all.size();
+        int64_t first = all[0].at;
+        for (const auto &s : all) first = std::min(first, s.at);
+        const auto us = [](double ns) { return int64_t(std::llround(ns / 1000.0)); };
+        out["window"] = n, out["trusted"] = fast.size(), out["span_ms"] = (newest(all) - first) / 1000000;
+        out["rtt_min_us"] = us(double(all[0].rtt)), out["rtt_p50_us"] = us(double(all[n / 2].rtt));
+        out["rtt_p90_us"] = us(double(all[n * 9 / 10].rtt));
+        out["offset_session_us"] = us(fit(fast, &Sample::session).at(newest(all)));
+        out["spread_us"] = us(spread(fast)), out["spread_all_us"] = us(spread(all));
+        if (host.rated) out["drift_ppb"] = int64_t(std::llround(host.slope * 1e9));  // absent: too few trusted samples
+        return out;
     }
 
    private:
     struct Sample {
         int64_t at = 0, rtt = 0, host = 0, session = 0;  // at: t4 on the host clock
     };
-    static constexpr uint64_t Recent = 32;
-    static constexpr uint64_t Size = 256;  // about a minute at four a second
+    // A least-squares line of an offset over time; flat (the median) when
+    // too few trusted samples, or too short a span, can show a rate.
+    struct Fit {
+        double t0 = 0, v0 = 0, slope = 0;
+        bool rated = false;  // slope measured, not assumed zero
+        double at(int64_t t) const { return v0 + slope * (double(t) - t0); }
+    };
+    static constexpr uint64_t Size = 256;     // about a minute at four a second
+    static constexpr int64_t MinSpanNs = 5000000000;
+    static constexpr size_t MinRateSamples = 8;
+    static constexpr int64_t MinMarginNs = 1000000;
+
+    std::vector<Sample> window() const {
+        std::lock_guard<std::mutex> lock(mutex_);
+        return {samples_.begin(), samples_.begin() + long(std::min<uint64_t>(total_, Size))};
+    }
+    uint64_t total() const {
+        std::lock_guard<std::mutex> lock(mutex_);
+        return total_;
+    }
+    static int64_t newest(const std::vector<Sample> &all) {
+        int64_t t = all[0].at;
+        for (const auto &s : all) t = std::max(t, s.at);
+        return t;
+    }
+    // Samples within the fastest round trip plus max(1 ms, half of it); at
+    // least the three fastest.
+    static std::vector<Sample> trusted(std::vector<Sample> all) {
+        std::sort(all.begin(), all.end(), [](const Sample &a, const Sample &b) { return a.rtt < b.rtt; });
+        const int64_t limit = all[0].rtt + std::max(MinMarginNs, all[0].rtt / 2);
+        size_t keep = 0;
+        while (keep < all.size() && (keep < 3 || all[keep].rtt <= limit)) ++keep;
+        all.resize(keep);
+        return all;
+    }
+    static Fit fit(const std::vector<Sample> &set, int64_t Sample::*field) {
+        // Relative to the first sample: offsets between host clocks are large.
+        const int64_t t_ref = set[0].at, v_ref = set[0].*field;
+        double mt = 0, mv = 0;
+        int64_t first = set[0].at, last = set[0].at;
+        for (const auto &s : set) {
+            mt += double(s.at - t_ref), mv += double(s.*field - v_ref);
+            first = std::min(first, s.at), last = std::max(last, s.at);
+        }
+        mt /= double(set.size()), mv /= double(set.size());
+        Fit f;
+        f.t0 = double(t_ref) + mt;
+        if (set.size() < MinRateSamples || last - first < MinSpanNs) {
+            std::vector<int64_t> values;
+            for (const auto &s : set) values.push_back(s.*field);
+            std::nth_element(values.begin(), values.begin() + long(values.size() / 2), values.end());
+            f.v0 = double(values[values.size() / 2]);
+            return f;
+        }
+        double cov = 0, var = 0;
+        for (const auto &s : set) {
+            const double t = double(s.at - t_ref) - mt;
+            cov += t * (double(s.*field - v_ref) - mv), var += t * t;
+        }
+        f.slope = var > 0 ? cov / var : 0, f.rated = var > 0;
+        f.v0 = double(v_ref) + mv;
+        return f;
+    }
+
     mutable std::mutex mutex_;
     std::array<Sample, Size> samples_{};
     uint64_t total_ = 0;

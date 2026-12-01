@@ -1,14 +1,15 @@
-%% Session time is UTC. Every Device reads UTC for itself: from SNTP once a
-%% minute, or from its own system clock when no time server answers. Nobody
-%% follows anybody, so there is no master, handover or sample protocol.
-%% Millisecond accuracy is enough (owner decision 2026-11-20).
+%% Session time is UTC. Every Device reads UTC for itself: from SNTP at start,
+%% every five minutes (owner 2026-12-01) and after a resume or network change,
+%% or from its own system clock when no time server answers. Playback between
+%% Devices no longer depends on it: each listener measures its sender's clock
+%% directly (PLAN "Playback clock"), so UTC only needs to be roughly right.
 %%
 %% The mapping from Erlang monotonic time to UTC is published in an ETS table
 %% for readers. Small corrections slew it (no audible step); a large one, such
 %% as the first answer from the time server, steps it.
 -module(ba_clock).
 -behaviour(gen_server).
--export([start_link/0,id/0,session_time/1,presentation/1,status/0,resync/1]).
+-export([start_link/0,id/0,session_time/1,presentation/1,status/0,resync/1,network_changed/0]).
 -export([init/1,handle_call/3,handle_cast/2,handle_info/2,terminate/2]).
 -define(TIMELINE,<<"utc">>).
 -define(STEP_NS,50000000).
@@ -39,7 +40,7 @@ status() ->
     case snapshot() of
         #{mapping := M,synced_at := At}=D ->
             Now=mono(),
-            (maps:with([source,reference,round_trip_ns,uncertainty_ns,last_error,corrections,steps],D))#{
+            (maps:with([source,reference,round_trip_ns,uncertainty_ns,last_error,corrections,steps,ntp_readings],D))#{
                 state => synchronized,timeline => ?TIMELINE,last_sync => At,age_ns => Now-At,
                 utc_time_ns => ba_clock_mapping:from_monotonic(M,Now),
                 remaining_correction_ns => ba_clock_mapping:remaining(M,Now),
@@ -50,18 +51,20 @@ status() ->
 %% After a resume or a network change: read UTC again now.
 resync(Reason) when Reason=:=resume;Reason=:=network_changed;Reason=:=explicit ->
     gen_server:cast(ba_session_scope:ref(?MODULE),resync).
+%% This Device's network path changed: every Session's clock reads again.
+network_changed() -> [gen_server:cast(P,resync) || P <- ba_session_scope:all(?MODULE)],ok.
 
 init([]) ->
     ba_session_scope:new_table(?MODULE,[named_table,protected,{read_concurrency,true}]),
     Reference=case ba_settings:app(clock_reference,{ntp,"ntp.metas.ch"}) of {ntp,H} -> {ntp,H,123};R -> R end,
-    Interval=ba_settings:app(clock_interval_ms,60000),
+    Interval=ba_settings:app(clock_interval_ms,300000),
     PPM=ba_settings:app(clock_slew_ppm,500),
     true=valid_reference(Reference),
     true=is_integer(Interval) andalso Interval>=100 andalso Interval=<600000,
     true=is_integer(PPM) andalso PPM>0 andalso PPM<1000000,
     %% Usable at once from the system clock; the time server refines it.
     S=#{reference => Reference,interval => Interval,ppm => PPM,query => undefined,timer => undefined,blocked => false,
-        clock => #{reference => reference_name(Reference),last_error => null,corrections => 0,steps => 0}},
+        clock => #{reference => reference_name(Reference),last_error => null,corrections => 0,steps => 0,ntp_readings => 0}},
     self() ! read,
     {ok,wake_audio(apply_reading(system,measure(system),S))}.
 
@@ -121,9 +124,10 @@ apply_reading(Source,{ok,#{offset_ns := Offset,sampled_at := At}=R},#{clock := D
             end
     end,
     Count=case Kind of step -> steps;slew -> corrections end,
+    Readings=maps:get(ntp_readings,D)+case Source of ntp -> 1;system -> 0 end,
     save(S#{clock := D#{mapping => Mapping,synced_at => At,source => Source,last_error := null,
         round_trip_ns => maps:get(round_trip_ns,R,0),uncertainty_ns => maps:get(uncertainty_ns,R,null),
-        Count := maps:get(Count,D)+1}}).
+        Count := maps:get(Count,D)+1,ntp_readings := Readings}}).
 %% The mapping keeps running on the monotonic clock; only the error is shown.
 failed(Reason,#{clock := D}=S) -> save(S#{clock := D#{last_error := Reason}}).
 

@@ -1,5 +1,55 @@
 # Current implementation and validation
 
+## Clock estimate trusts only the fastest probes — 2026-12-01
+
+- On the congested Mac Wi-Fi (fastest round trip 12–19 ms, median about
+  460 ms) the previous estimate, the median of the fastest quarter of the last
+  8 s, wandered by ±20 ms. `ProbeStats` now keeps only probes within the
+  fastest round trip plus max(1 ms, half of it) over the last minute and fits
+  offset and rate across them when at least eight span 5 s; otherwise it
+  takes their median. The applied correction and the reported figures use
+  the same estimate. Drift is reported only when it was fitted;
+  `transport.timing.trusted` counts the probes used.
+- `tests/transport/clock-filter.py` (macOS, registered in the runner) feeds
+  simulated links. True offset 37 ms plus 20 ppm drift; 6 ms each way, with
+  busy probes queueing about 300 ms up and 100 ms down: error 0.02 ms with 10%
+  fast probes (previous estimate 5.0 ms), 0.8 ms with 2% (previous 9.0 ms),
+  0.002 ms on a clean link; drift 20.3 ppm where fitted. The engine sync test
+  passes with clock skews of 0, +300 and −150 ms. Not yet run between the Mac
+  and the iPhone.
+
+## UTC read every five minutes; load tests check it — 2026-12-01
+
+- `ba_clock` asks its time server at start, then every five minutes instead
+  of every minute (owner), and now also after a network change: the host's
+  `network_changed` command re-reads the clock in every Session. Before, only
+  a resume did, although SESSION_TIME.md said both. `status/0` counts the
+  readings from the server (`ntp_readings`).
+- `tests/control/local_sntp.py` is a loopback SNTP server for tests. The
+  Session load test points every Device at it (`BA_TEST_SNTP_PORT` in the
+  probe) and fails unless each Device in the Session has at least one server
+  reading and no clock error before teardown. 16 Devices: 16 synced, 64
+  replies. 100 Devices: 100 synced, 400 replies; every other load check
+  passed. 1000 Devices was not run (this host has 24 GB; it needs about
+  70 GB). Unit tests unchanged; the neighbour, reconnect, membership and CLI
+  API integration tests pass. The network-change re-read is not covered by a
+  test and was not exercised on a device.
+
+## Listeners place streams on their own clock — 2026-12-01
+
+- Each speaker applies its clock measurement: the sender's report times are
+  moved onto this Device's clock by the measured offset before they place
+  the stream. The estimate is the median of the lowest-round-trip quarter of
+  the last 32 probes; the first applies at once, later ones move at most
+  0.25 ms per probe. `transport.timing.applied_offset_us` shows it.
+  Playback and the measured need no longer include either Device's UTC error.
+- `audio-engine-sync.escript --skew-ms N` sets receiver 2's clock N ms off.
+  With +300 and −150 ms (Response time 200 ms) it measured and applied the
+  skew within 0.5 ms; after one early re-position there was no late,
+  rejected or re-positioned audio, and both receivers measured the same
+  27 ms need. Silent runs now play at −80 dB so the need is measured. Not
+  yet run between the Mac and the iPhone; there is still no master or tiers.
+
 ## Clock measurement between engines — 2026-12-01
 
 - First step of the approved Playback clock plan: measure before building.

@@ -70,10 +70,11 @@ command(#{<<"method">> := <<"audio_lifecycle">>,<<"active">> := Active}) when is
     end,
     case ba_session_scope:whereis(ba_device_handler) of undefined -> ok;_ -> ba_device_handler:audio_changed() end;
 %% The host saw the network path change: every Session reconnects at once
-%% (Reception, gossip paths, media).
+%% (Reception, gossip paths, media) and reads UTC again.
 command(#{<<"method">> := <<"network_changed">>}) ->
     ok=ba_reception_sup:network_changed(),
     ok=ba_direct_path:network_changed(),
+    ok=ba_clock:network_changed(),
     [gen_server:cast(P,network_changed) || P <- ba_session_scope:all(ba_audio_receiver)],ok;
 command(#{<<"method">> := <<"undo">>}=R) -> ba_device_config:undo(config_options(R));
 command(#{<<"method">> := <<"redo">>}=R) -> ba_device_config:redo(config_options(R));

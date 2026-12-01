@@ -40,8 +40,9 @@ class Speaker {
     void send_nacks(Ice &ice);
     // Packet thread: every 250 ms, ask the sender for its clocks (net.h).
     void send_probe(Ice &ice);
-    // Packet thread: the sender's answer, received at t4.
-    void receive_probe(Stamp t1, Stamp t2, Stamp t3, Stamp t4) { probe_.add(t1, t2, t3, t4); }
+    // Packet thread: the sender's answer, received at t4. It moves the offset
+    // applied to the sender's reports (see offset_ns_).
+    void receive_probe(Stamp t1, Stamp t2, Stamp t3, Stamp t4);
     // Audio thread: add this stream's frames for Session time `present` to mix.
     bool render(float *mix, uint32_t frames, int64_t present, uint32_t out_rate);
     json status();
@@ -116,9 +117,18 @@ class Speaker {
     ConnId source_ = 0;
     bool has_source_ = false;
     LossTracker loss_;
-    // Two-way clock measurement with the sender.
+    // Two-way clock measurement with the sender (PLAN "Playback clock").
+    // offset_ns_: the sender's Session clock minus this one's, subtracted from
+    // its reports so the stream is placed on this Device's clock rather than
+    // on both Devices' UTC readings. The first estimate applies at once (one
+    // re-position at most); later ones move by at most MaxSlewNs per probe,
+    // which the rate servo follows without re-positioning.
+    static constexpr int64_t MaxSlewNs = 250000;
     ProbeStats probe_;
     uint64_t next_probe_ns_ = 0;  // packet thread
+    bool offset_known_ = false;   // packet thread
+    int64_t offset_ns_ = 0;       // packet thread
+    std::atomic<int64_t> offset_shown_ns_{0};
     // Counters.
     // duplicates: the same packet again (resent while the first copy was still on its way).
     // unmapped: arrived before the sender's first report placed the stream.

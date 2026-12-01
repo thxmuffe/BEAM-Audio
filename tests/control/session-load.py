@@ -16,7 +16,9 @@ import time
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[1]
 sys.path.insert(0, str(HERE.parent / "Reception"))
+sys.path.insert(0, str(HERE))
 import local_reception
+from local_sntp import SntpServer
 
 BATCH = 16
 VM_FLAGS = ("+S", "1:1", "+A", "1", "+SDcpu", "1:1", "+SDio", "1")
@@ -75,12 +77,13 @@ def check_capacity(devices, target):
         raise RuntimeError("Runner has less than 1 GiB available; use a larger runner or --devices.")
 
 
-async def exercise(args, paths, state, url, devices):
+async def exercise(args, paths, state, url, devices, sntp):
     erl = str(local_reception.ERL)
     born = time.monotonic()
 
     async def boot(index):
-        env = dict(os.environ, BA_STATE_DIR=str(state / str(index)), BA_IDENTITY_SEED=secrets.token_hex(32).upper())
+        env = dict(os.environ, BA_STATE_DIR=str(state / str(index)), BA_IDENTITY_SEED=secrets.token_hex(32).upper(),
+                   BA_TEST_SNTP_PORT=str(sntp.port))
         if args.loopback_ice:
             env["BA_TEST_LOOPBACK_ICE"] = "1"
         process = await asyncio.create_subprocess_exec(
@@ -204,6 +207,13 @@ async def exercise(args, paths, state, url, devices):
             async with requests:
                 return await seen(peer)
         no_chat = [p for p, ok in zip(no_chat, await asyncio.gather(*(sample(p) for p in no_chat))) if not ok]
+    # Before teardown: every Device in the Session read UTC from the (local)
+    # time server at least once, without a clock error.
+    async def clock(peer):
+        async with requests:
+            return await peer.ask("load_clock")
+    clocks = await asyncio.gather(*(clock(p) for p in joined))
+    unsynced = [p.id for p, c in zip(joined, clocks) if not (c.get("ntp_readings", 0) >= 1 and c.get("last_error") is None)]
     def timing(values, origin):
         return ({"mean": round(statistics.mean(values) - origin, 3), "last": round(max(values) - origin, 3)}
                 if values else None)
@@ -215,18 +225,21 @@ async def exercise(args, paths, state, url, devices):
                       "udp_reachable_at_send": len(reachable),
                       "chat_cutoff_s": args.chat_timeout,
                       "chat_delivery_s": timing(list(delivery_seconds.values()), 0),
+                      "clock_synced": len(joined) - len(unsynced), "time_server_replies": sntp.replies,
                       "not_joined_sample": not_joined[:5],
                       "missing_exchange_sample": [p.id for p in no_exchange[:5]],
                       "missing_exchange_startup": await asyncio.gather(*(p.ask("load_startup") for p in no_exchange[:5])),
-                      "missing_chat_sample": [p.id for p in no_chat[:5]]}), flush=True)
-    return 0 if len(joined) == len(exchanges) == args.devices and len(delivery_seconds) == args.devices - 1 else 1
+                      "missing_chat_sample": [p.id for p in no_chat[:5]],
+                      "unsynced_clock_sample": unsynced[:5]}), flush=True)
+    return 0 if (len(joined) == len(exchanges) == args.devices and len(delivery_seconds) == args.devices - 1
+                 and not unsynced) else 1
 
 
-async def run(args, paths, state, url):
+async def run(args, paths, state, url, sntp):
     devices = []
     try:
         async with asyncio.timeout(args.timeout):
-            return await exercise(args, paths, state, url, devices)
+            return await exercise(args, paths, state, url, devices, sntp)
     finally:
         for device in devices:
             if device.process.returncode is None:
@@ -266,12 +279,14 @@ def main():
             sock.bind(("127.0.0.1", 0))
             port = sock.getsockname()[1]
         reception = local_reception.start_reception(port)
+        sntp = SntpServer()
         try:
-            return asyncio.run(run(args, [state, *paths], state, f"ws://127.0.0.1:{port}/reception"))
+            return asyncio.run(run(args, [state, *paths], state, f"ws://127.0.0.1:{port}/reception", sntp))
         except (RuntimeError, TimeoutError, OSError) as exc:
             print(f"Load test incomplete: {str(exc) or type(exc).__name__}", file=sys.stderr)
             return 1
         finally:
+            sntp.close()
             reception.terminate()
             try:
                 reception.wait(timeout=5)

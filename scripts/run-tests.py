@@ -119,7 +119,7 @@ def catalog(product):
                     [node, str(p)], root, required=(Path(chrome),)))
             python = p.suffix == '.py' and (p.name.startswith('test_') or
                 (relative.startswith('tests/') and (p.name.endswith(('-smoke.py', '-integration.py', '-e2e.py'))
-                 or p.name in {'smoke.py', 'naming-check.py', 'srtp-rejoin.py'})))
+                 or p.name in {'smoke.py', 'naming-check.py', 'srtp-rejoin.py', 'clock-filter.py'})))
             if not python and not (relative.startswith('tests/') and p.suffix == '.escript'):
                 continue
             command = [sys.executable, str(p)] if python else ['escript', str(p)]
@@ -129,6 +129,9 @@ def catalog(product):
             if p.name == 'srtp-rejoin.py':
                 platform = 'darwin'
                 required.append(CORE/'builds/intermediates/engine-deps/macOS/lib/libsrtp2.a')
+            if p.name == 'clock-filter.py':
+                platform = 'darwin'
+                required.append(CORE/'builds/intermediates/engine-deps/macOS/include/nlohmann')
             if relative.startswith('tests/Windows/') or relative == 'tests/Reception/release-smoke.py':
                 platform = 'win32'
                 required.append(CORE/'builds/Reception/release/bin/reception.bat'

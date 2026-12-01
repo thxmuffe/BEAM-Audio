@@ -10,18 +10,24 @@ enough for now (owner decision 2026-11-20).
 
 - starts usable at once from the Device's system clock;
 - asks a time server (`clock_reference`, default `{ntp,"ntp.metas.ch"}`) at
-  start and then once a minute (`clock_interval_ms`, default 60000). Each read
-  is a burst of four SNTP queries; the reply with the shortest round trip wins,
-  because path asymmetry grows with delay;
+  start and then every five minutes (`clock_interval_ms`, default 300000;
+  owner 2026-12-01). Each read is a burst of four SNTP queries; the reply with
+  the shortest round trip wins, because path asymmetry grows with delay.
+  `status/0` counts the readings that came from the server (`ntp_readings`);
 - maps Erlang monotonic time to UTC. Corrections up to 50 ms slew at
   `clock_slew_ppm` (default 500); larger ones, such as the first server
   answer after a wrong system clock, step;
 - on an unreachable server keeps its mapping and shows `last_error`; on a
   kiss-of-death reply stops asking. `clock_reference => system` uses only the
   system clock;
-- reads the system clock again at once after a resume or network change
-  (`resync/1`), then asks the server, since the monotonic clock may have
+- reads the system clock again at once after a resume (the audio receiver)
+  or a network change (the host's `network_changed` command, every Session;
+  wired 2026-12-01), then asks the server, since the monotonic clock may have
   paused. A resync replaces the scheduled read or reuses the in-flight query.
+
+Playback between Devices no longer depends on both Devices' UTC: each listener
+measures its stream's sender directly and places the stream on its own clock
+(PLAN "Playback clock"). UTC needs to be only roughly right.
 
 Readers use `session_time/1` and `presentation/1` (times plus the Response
 time); `status/0` feeds the monitor and diagnostics. The audio engine receives

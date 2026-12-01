@@ -206,11 +206,26 @@ not measured here):** wired LAN with kernel timestamps 10–50 µs; good Wi-Fi
 0.1–0.5 ms, worse under power saving; Internet 1–10 ms. Each tier adds about
 its own link's error. 0.01 ms is beyond software timestamps on Wi-Fi.
 
-**First step (approved): measure before building.** A native two-way
-exchange between the Mac and the iPhone over their direct path, on good and
-congested Wi-Fi, reporting round trips, offset spread and drift. It shows the
-accuracy available before tiers are built. The UTC filtering in 6 can be done
-independently.
+**Roadmap and status (2026-12-01).** Nothing beyond 1 and 2 is built: there
+is no master, no master rule, no tiers and no handling of a master leaving.
+1. **Measure (built, not yet run between Devices).** Each speaker probes its
+   stream's sender four times a second on the media connection and reports
+   round trips, offset, drift and spread as `transport.timing.*`. Owner test:
+   the Mac and the iPhone on good and congested Wi-Fi.
+2. **Apply per stream (built 2026-12-01, owner request: test directly).**
+   Every stream is still direct from its sender, so a listener needs no
+   master: it moves its sender's report times onto its own clock by the
+   measured offset (the first estimate at once, then at most 1 ms/s). The
+   estimate trusts only probes within the fastest round trip plus
+   max(1 ms, half of it) over the last minute, and fits offset and rate
+   across them when at least eight span 5 s (NTP's clock filter, chrony's
+   regression); otherwise their median. Playback and the
+   measured Response time need no longer include either Device's UTC error.
+   A stream may re-position once, about a second after it starts.
+3. **Master rule and tiers** (points 1–2 above), when streams are relayed or
+   several ON AIR Devices need one timeline. That step answers who is master,
+   when it is chosen and what happens when it goes offline.
+The UTC filtering in 6 can be done independently.
 
 **Replaces (approved 2026-12-01; each text changes when its part lands):**
 the Decision in force "Each Device reads UTC itself; Session time is UTC";

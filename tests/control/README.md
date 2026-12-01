@@ -35,14 +35,18 @@ python3 tests/control/session-load.py --devices 16   # smaller check, identical 
 python3 tests/control/session-load.py --devices 16 --loopback-ice  # same-host real UDP, no public STUN
 ```
 
-This starts separate real BEAM VMs and one loopback Reception. Devices join
+This starts separate real BEAM VMs, one loopback Reception and one loopback
+time server (`local_sntp.py`; public time servers must not get bursts from
+test Devices). Devices join
 one Session concurrently. Each must exchange a signed request and reply with
 a discovered neighbour, and every other Device must receive a chat line from
 a non-creator. No full-mesh membership assumption, UI, audio or public
 Reception. Signed control exchanges may use local Reception; chat never
 does. The test waits for UDP reachability separately and reports how many
 Devices are reachable from the publisher at send time. It fails on a
-missing join, exchange or chat delivery. A test-only
+missing join, exchange or chat delivery, or when a Device in the Session has
+not read UTC from the time server at least once before teardown
+(`clock_synced`, `time_server_replies`). A test-only
 timestamp in each recipient's chat worker measures delivery independently of
 the test's polling interval. The default chat cutoff is 10 seconds from send
 (`--chat-timeout`), separate from the deadline for each setup phase

@@ -113,6 +113,9 @@ command(#{<<"op">> := <<"load_udp_neighbours">>},_,_) ->
         {ok,_} -> #{neighbours => ba_direct_path:connected()};
         {error,Reason} -> #{error => Reason}
     end;
+%% This Device's UTC clock: whether and how often a time server answered.
+command(#{<<"op">> := <<"load_clock">>},_,_) ->
+    maps:with([state,source,ntp_readings,last_error,steps,corrections],ba_clock:status());
 command(#{<<"op">> := <<"load_chat_send">>,<<"text">> := Text},_,_) ->
     result(ba_chat:send(Text));
 %% One test-only timestamp at the chat worker, not at the Python poll.
@@ -201,7 +204,11 @@ ensure_started() ->
     case whereis(ba_sup) of
         undefined ->
             application:load(ba_core),
-            application:set_env(ba_core,clock_reference,system),
+            %% A test's local time server (local_sntp.py), else the system clock.
+            application:set_env(ba_core,clock_reference,case os:getenv("BA_TEST_SNTP_PORT") of
+                false -> system;
+                Port -> {ntp,"127.0.0.1",list_to_integer(Port)}
+            end),
             case os:getenv("BA_TEST_NEIGHBOUR_TARGET") of
                 "1" -> application:set_env(ba_core,neighbour_target,1);
                 _ -> ok

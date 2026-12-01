@@ -10,7 +10,10 @@
 %% timestamps and reported device latency. This is software scheduling
 %% evidence, not physical speaker timing. Receivers are silent unless --audible.
 %%
-%% Usage: escript tests/macOS/audio-engine-sync.escript [--audible] [--seconds N] [--source system] [--loss PERCENT]
+%% Usage: escript tests/macOS/audio-engine-sync.escript [--audible] [--seconds N] [--source system] [--loss PERCENT] [--skew-ms N]
+%% --skew-ms sets receiver 2's Session clock N ms ahead of the others. Its
+%% clock probe must measure that and place the stream on its own clock, so it
+%% plays as receiver 1 does after one re-position, and measures the same need.
 %% --loss drops that share of the sender's first transmissions; receivers must
 %% recover them by asking again (NACK) within the 200 ms delay.
 %% --source system sends this Mac's own output (System Audio Recording
@@ -28,14 +31,18 @@ main(Args) ->
     end,
     logger:set_primary_config(level,warning),
     process_flag(trap_exit,true),
-    Gain=case lists:member("--audible",Args) of true -> 0.1;false -> 0.0 end,
+    %% Silent runs play at -80 dB: inaudible, but above zero, so receivers
+    %% still measure the Response time they need.
+    Gain=case lists:member("--audible",Args) of true -> 0.1;false -> 0.0001 end,
     Seconds=option("--seconds",Args,20),
     Source=list_to_binary(option("--source",Args,"tone")),
     Loss=option("--loss",Args,0),
-    %% Every engine maps its host clock to this Erlang node's system time.
-    Clock=fun(Monotonic) -> Monotonic+erlang:time_offset(nanosecond) end,
-    Start=fun() -> {ok,P}=ba_audio_engine:start_link(#{executable => Engine,clock => Clock}),P end,
-    [Sender,R1,R2]=[Start() || _ <- [1,2,3]],
+    Skew=option("--skew-ms",Args,0),
+    %% Every engine maps its host clock to this Erlang node's system time;
+    %% receiver 2 reads it Skew ms ahead.
+    Clock=fun(Ahead) -> fun(Monotonic) -> Monotonic+erlang:time_offset(nanosecond)+Ahead*1000000 end end,
+    Start=fun(Ahead) -> {ok,P}=ba_audio_engine:start_link(#{executable => Engine,clock => Clock(Ahead)}),P end,
+    [Sender,R1,R2]=[Start(A) || A <- [0,0,Skew]],
     Key=crypto:strong_rand_bytes(30),Ssrc=rand:uniform(16#7fffffff),Delay=200,
     %% The stream keeps the capture device's rate; each receiver resamples once.
     {ok,#{input_rate := Rate}}=ba_audio_engine:command(Sender,#{op => start_capture,source => Source,ssrc => Ssrc,key => Key}),
@@ -48,17 +55,24 @@ main(Args) ->
     OutRates=[begin {ok,#{output_rate := O}}=ba_audio_engine:command(R,#{op => start_speaker,ssrc => Ssrc,rate => Rate,
         position => Position,delay_ms => Delay,key => Key,gain => Gain,packet_index => Index}),O end || R <- [R1,R2]],
     io:format("~ts ~p Hz capture and stream -> outputs ~p Hz; delay ~p ms; ~p s; ~s~n",
-        [Source,Rate,OutRates,Delay,Seconds,case Gain>0 of true -> "audible";false -> "silent"end]),
+        [Source,Rate,OutRates,Delay,Seconds,case Gain>=0.1 of true -> "audible";false -> "silent"end]),
     io:format("~6s  ~-24s ~-36s ~-36s~n",["t s","sender error us (mean/max)","receiver 1 error us / missing late","receiver 2 error us / missing late"]),
     %% The first window includes start-up positioning; judge the rest.
     timer:sleep(2000),[ba_audio_engine:command(E,#{op => status}) || E <- [Sender,R1,R2]],
+    %% A skewed receiver re-positions once, early; judge what follows.
+    Warm=[begin {ok,S}=ba_audio_engine:command(R,#{op => status}),hd(maps:get(speakers,S)) end || R <- [R1,R2]],
+    [ba_audio_engine:command(R,#{op => response}) || R <- [R1,R2]],
     Rows=[sample(T,Sender,R1,R2) || T <- lists:seq(2,Seconds,2)],
     Final=[begin {ok,S}=ba_audio_engine:command(R,#{op => status}),hd(maps:get(speakers,S)) end || R <- [R1,R2]],
     {ok,SenderFinal}=ba_audio_engine:command(Sender,#{op => status}),
     [SenderCapture]=maps:get(captures,SenderFinal),
     io:format("Sender: ~p~nReceivers: ~p~n",[maps:without([error],SenderCapture),[maps:without([error],F) || F <- Final]]),
     WorstMean=lists:max([M || {_,Ms} <- Rows,M <- Ms]),
-    Faults=lists:sum([maps:get(K,F) || F <- Final,K <- [late,rejected,jumps]]),
+    Faults=case Skew of
+        0 -> lists:sum([maps:get(K,F) || F <- Final,K <- [late,rejected,jumps]]);
+        _ -> lists:sum([maps:get(K,F)-maps:get(K,W) || {F,W} <- lists:zip(Final,Warm),K <- [late,rejected,jumps]])
+    end,
+    Needs=[begin {ok,#{speakers := [N]}}=ba_audio_engine:command(R,#{op => response}),maps:get(mean_ms,N,undefined) end || R <- [R1,R2]],
     case Loss of
         0 -> ok;
         _ -> io:format("Loss ~p%: sender dropped ~p first transmissions and resent ~p; receivers recovered ~p~n",
@@ -69,14 +83,18 @@ main(Args) ->
     %% same host clock to the same Session time, so a correct exchange finds
     %% the sender's clock within the round trip of the receiver's.
     Timing=[maps:get(timing,F,#{}) || F <- Final],
-    io:format("Clock probe: ~p~n",[Timing]),
-    Probed=lists:all(fun(#{samples := N,offset_session_us := O,rtt_min_us := R}) -> N>=2*Seconds andalso abs(O)=<R+50;
-                        (_) -> false end,Timing),
-    case WorstMean<100.0 andalso Faults=:=0 andalso Probed of
+    io:format("Clock probe: ~p~nNeeded Response time, mean ms: ~w~n",[Timing,Needs]),
+    %% Offsets are the sender's clock minus the receiver's: -Skew for receiver 2.
+    %% The applied offset follows a median of the last 8 s: within 0.5 ms.
+    Probed=lists:all(fun({#{samples := N,offset_session_us := O,applied_offset_us := A,rtt_min_us := R},Expected}) ->
+                         N>=2*Seconds andalso abs(O-Expected)=<R+50 andalso abs(A-Expected)=<500;
+                        (_) -> false end,lists:zip(Timing,[0,-Skew*1000])),
+    SameNeed=case Needs of [N1,N2] when is_integer(N1),is_integer(N2) -> abs(N1-N2)=<2;_ -> false end,
+    case WorstMean<100.0 andalso Faults=:=0 andalso Probed andalso SameNeed of
         true -> io:format("PASS: worst mean scheduling error ~.1f us; no late, rejected or re-positioned audio; "
                           "clock probe agrees~n",[WorstMean]),halt(0);
-        false -> io:format("FAIL: worst mean scheduling error ~.1f us; late+rejected+jumps ~p; clock probe ~p~n",
-                           [WorstMean,Faults,Probed]),halt(1)
+        false -> io:format("FAIL: worst mean scheduling error ~.1f us; late+rejected+jumps ~p; clock probe ~p; same need ~p~n",
+                           [WorstMean,Faults,Probed,SameNeed]),halt(1)
     end.
 
 sample(T,Sender,R1,R2) ->
