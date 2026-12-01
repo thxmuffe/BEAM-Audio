@@ -688,6 +688,27 @@ Track requests (Next/Previous) work only with Music on macOS.
 
 ## Known issues
 
+- **Automatic Response time too small for the slowest listener (2026-12-02,
+  owner: noted, fix later).** Live: setting 93 ms (2.5 × 37 ms), Session need
+  45–52 ms; the Web Mac (same machine as the sender) played with 0 late, the
+  iPhone on congested Wi-Fi with 1474 of 21489 late. Two causes:
+  (1) the need is a packet-weighted mean over all listeners, so a fast local
+  listener with many samples hides a slow one; every speaker shares one delay,
+  so it must cover the slowest. Proposed: 2.5 × the worst Device's recent mean
+  (ba_observations keeps each author's batch; take the age-weighted maximum).
+  (2) The setting did not follow its own rule (2.5 × 52 = 130 ms > 1.1 × 93)
+  for 7 minutes. Likely cause, unconfirmed: only the publisher asks, and only
+  while it believes someone plays, which it learns from `playback` records
+  that reach direct neighbours only. Proposed: treat fresh measurements as
+  the evidence of playback (only playing Devices send them) and drop that
+  check.
+- **A Device can stay below its neighbour target (2026-12-02).** A join
+  ends after eight seconds with the neighbours it reached; a Device searches
+  again only when it loses one or is alone. `session-peer-admission` line 78
+  (a returning Device must reach both others) fails about one run in three to
+  four, before and after the 2026-12-01 maintenance change: the returning
+  Device ends with one neighbour and never meets the third. Candidate fix:
+  while below target, search again with the same growing wait.
 - Handover after a network change is slow (see Next 1).
 - Opening Chat disturbed playback even on Wi-Fi, and the HTML UI froze for
   several seconds (2026-11-20). Cause unknown, not reproduced since; confirm
