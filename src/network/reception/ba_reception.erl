@@ -100,6 +100,7 @@ handle_info({reception,URL,Event},S0) ->
         true -> repair(S1#{bound := maps:remove(URL,maps:get(bound,S1))});
         false -> S1
     end,
+    [notify(ba_gossip,{reception_event,URL,connected}) || Event=:=connected],
     notify(ba_session,{reception_event,URL,Event}),{noreply,S};
 %% A connection process that dies sends no disconnected: its view is cleared
 %% here, so nothing reads a dead connection as live, and repair binds the

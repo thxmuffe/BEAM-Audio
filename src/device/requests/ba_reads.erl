@@ -37,9 +37,7 @@ read(Peer,Read,Timeout) ->
 
 %% The request's payload, as a record carries it.
 valid(#{<<"read">> := <<"capabilities">>,<<"metrics">> := M}=R) when is_boolean(M),map_size(R)=:=2 -> ok;
-valid(#{<<"read">> := <<"inspect">>}=R) -> ba_inspection:validate_request(maps:remove(<<"read">>,R));
-%% The chat history, handed once to a Device that has just joined (ba_gossip).
-valid(#{<<"read">> := <<"chat">>}=R) when map_size(R)=:=1 -> ok.
+valid(#{<<"read">> := <<"inspect">>}=R) -> ba_inspection:validate_request(maps:remove(<<"read">>,R)).
 
 %% Executor of a read addressed to this Device (ba_requests): answered by a
 %% worker, so a consent that waits holds up nothing else.
@@ -101,16 +99,11 @@ complete(Id,R,W) -> W#{Id => R}.
 %% The requester checks what came back as the old link protocol did.
 reply(_,#{<<"error">> := Reason}) -> true=ba_inspection:error(Reason),{error,binary_to_existing_atom(Reason)};
 reply(#{<<"read">> := <<"inspect">>},#{<<"ok">> := V}) -> ok=ba_inspection:validate_reply(V),{ok,V};
-reply(#{<<"read">> := <<"capabilities">>},#{<<"ok">> := V}) -> ok=capabilities(V),{ok,V};
-%% Signed chat records; ba_gossip checks each one as it would from a neighbour.
-reply(#{<<"read">> := <<"chat">>},#{<<"ok">> := V}) when is_list(V),length(V)=<256 ->
-    true=lists:all(fun(P) -> is_binary(P) andalso byte_size(P)=<1090 end,V),{ok,V}.
+reply(#{<<"read">> := <<"capabilities">>},#{<<"ok">> := V}) -> ok=capabilities(V),{ok,V}.
 
 %% ---- Answering ------------------------------------------------------------------------
 value(#{<<"read">> := <<"capabilities">>,<<"metrics">> := Metrics},Peer) -> ba_inspection:capabilities(Metrics,Peer);
-value(#{<<"read">> := <<"inspect">>}=Read,Peer) -> ba_inspection:read(maps:remove(<<"read">>,Read),Peer);
-%% Shared Session state, so no Inspect consent: every Device could have it.
-value(#{<<"read">> := <<"chat">>},_) -> ba_gossip:history().
+value(#{<<"read">> := <<"inspect">>}=Read,Peer) -> ba_inspection:read(maps:remove(<<"read">>,Read),Peer).
 
 answer(Peer,Id,Result) ->
     Body=case Result of

@@ -149,6 +149,9 @@ history and the 2026-11-21 on-device checklists, is in git history.
    Auro-3D decoders need licences from their owners; IAMF (AOMedia, royalty-free,
    objects and channels) and ADM/BW64 are open. A renderer built on objects
    works with whichever decoder supplies them.
+> The earlier 4b/4c gossip transport below is historical. The current model
+> is [the UDP river](ARCHITECTURE.md#session-gossip-the-river).
+
 4b. **One gossip pattern (decided 2026-11-28; built 2026-11-28).** Every gossip
    behaves the same way, with standard building blocks; see
    [TERMINOLOGY.md](TERMINOLOGY.md#gossip-promises-and-observations-2026-11-28).

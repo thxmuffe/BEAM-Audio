@@ -108,31 +108,31 @@ def main():
         # A peer is routable only once both see each other present.
         for local, remote in ((a, b), (b, a)):
             wait(local, lambda s: remote.identity["id"] in s["membership"]["participants"])
+        def connected(local, peer):
+            deadline = time.monotonic() + 25
+            while local.request("direct").get(peer, {}).get("state") != "connected":
+                assert time.monotonic() < deadline, local.request("direct")
+                time.sleep(0.1)
+
+        def fresh_round(label):
+            for local, remote in ((a, b), (b, a)):
+                connected(local, remote.identity["id"])
+            for index, (local, remote) in enumerate(((a, b), (b, a))):
+                peer = remote.identity["id"]
+                name = f"{label} {index}"
+                before = local.request("direct")[peer]["received"]
+                assert remote.request("announce", name=name)["ok"]
+                wait(local, lambda s: s["membership"].get("device_facts", {}).get(peer, {}).get("name") == name)
+                assert local.request("direct")[peer]["received"] > before
+
+        # No periodic network traffic is needed to exercise a healthy path.
+        fresh_round("Before network change")
         for local, remote in ((a, b), (b, a)):
-            peer = remote.identity["id"]
-            wait(local, lambda s: peer in s["heard"])
-            # The peer's name arrives as its signed promise, by digest exchange,
-            # and gossip has a direct path: Reception carried only its setup.
-            wait(local, lambda s: peer in s["membership"].get("device_facts", {}))
-            deadline = __import__("time").time() + 20
-            while local.request("direct").get(peer, {}).get("state") != "connected" or \
-                    local.request("direct")[peer]["received"] == 0:
-                assert __import__("time").time() < deadline, local.request("direct")
-                __import__("time").sleep(0.2)
-            # A signed read and its signed answer blocks (ba_reads).
-            caps = local.request("capabilities", peer=peer)
+            caps = local.request("capabilities", peer=remote.identity["id"])
             assert caps.get("ok") and len(caps["value"]["instance"]) == 32 and caps["value"]["device_name"], caps
-        # A network change on a: every gossip path is set up again at once
-        # (controller offers, controlled restarts) and carries datagrams again.
-        counts = {r: r.request("direct")[o.identity["id"]]["received"] for r, o in ((a, b), (b, a))}
+        # The network notification sets up paths, not a replay of old records.
         assert a.request("api", request={"method": "network_changed"}) is not None
-        deadline = __import__("time").time() + 30
-        for local, remote in ((a, b), (b, a)):
-            peer = remote.identity["id"]
-            while not (local.request("direct").get(peer, {}).get("state") == "connected" and
-                       local.request("direct")[peer]["received"] > counts[local]):
-                assert __import__("time").time() < deadline, local.request("direct")
-                __import__("time").sleep(0.2)
+        fresh_round("After network change")
         assert a.request("capabilities", peer=b.identity["id"])["ok"]
         before = b.request("snapshot")["rejected"]
         assert a.request("attack", peer=b.identity["id"]) == {"ok": True}

@@ -81,6 +81,8 @@ async def exercise(args, paths, state, url, devices):
 
     async def boot(index):
         env = dict(os.environ, BA_STATE_DIR=str(state / str(index)), BA_IDENTITY_SEED=secrets.token_hex(32).upper())
+        if args.loopback_ice:
+            env["BA_TEST_LOOPBACK_ICE"] = "1"
         process = await asyncio.create_subprocess_exec(
             erl, *VM_FLAGS, "-noshell", "-pa", *map(str, paths), "-s", "ba_session_probe", "main",
             env=env, stdin=asyncio.subprocess.PIPE, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.DEVNULL)
@@ -154,6 +156,26 @@ async def exercise(args, paths, state, url, devices):
 
     # A non-creator also publishes; every other Device must see that same line.
     publisher = joined[-1]
+    async def links(peer):
+        async with requests:
+            return (await peer.ask("load_udp_neighbours")).get("neighbours", [])
+
+    # UDP fanout needs an actual route. Signed reads can pass via Reception
+    # before ICE connects; give the graph its own bounded setup window.
+    ready_by = time.monotonic() + args.phase_timeout
+    while True:
+        graph_rows = await asyncio.gather(*(links(p) for p in joined))
+        graph = dict(zip((p.id for p in joined), graph_rows))
+        reachable, frontier = {publisher.id}, [publisher.id]
+        for node in frontier:
+            for neighbour in graph.get(node, []):
+                if neighbour in graph and neighbour not in reachable:
+                    reachable.add(neighbour)
+                    frontier.append(neighbour)
+        if len(reachable) == len(joined) or time.monotonic() >= ready_by:
+            break
+        await asyncio.sleep(.5)
+    print(f"UDP routes from publisher: {len(reachable)}/{args.devices}; sending one chat line", flush=True)
     message = "load:" + secrets.token_hex(8)
     listeners = [p for p in joined if p is not publisher]
     # The probes share this host clock. Timestamp delivery inside each chat
@@ -189,6 +211,8 @@ async def exercise(args, paths, state, url, devices):
                       "join_accepted": len(joined), "signed_round_trips": len(exchanges),
                       "join_to_exchange_s": timing(exchanges, start),
                       "chat_received": len(delivery_seconds), "chat_expected": args.devices - 1,
+                      "udp_edges_at_send": sum(map(len, graph_rows)),
+                      "udp_reachable_at_send": len(reachable),
                       "chat_cutoff_s": args.chat_timeout,
                       "chat_delivery_s": timing(list(delivery_seconds.values()), 0),
                       "not_joined_sample": not_joined[:5],
@@ -223,8 +247,9 @@ async def run(args, paths, state, url):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--loopback-ice", action="store_true", help="use real UDP on loopback; bypass interface discovery and public STUN")
     parser.add_argument("--devices", type=int, default=1000, help="includes the Session creator (default: 1000)")
-    parser.add_argument("--phase-timeout", type=float, default=180, help="seconds to observe signed neighbour exchanges (default: 180)")
+    parser.add_argument("--phase-timeout", type=float, default=180, help="seconds per signed exchange and UDP graph setup phase (default: 180)")
     parser.add_argument("--chat-timeout", type=float, default=10, help="seconds from chat send to observed delivery (default: 10)")
     parser.add_argument("--timeout", type=float, default=2640, help="overall Device run budget in seconds (default: 44 min)")
     args = parser.parse_args()

@@ -31,6 +31,23 @@ join certificate proves admission. Privileges (`grant`, `on_air`,
 (PLAN 4d). Saved Device identity and privileges survive ordinary Leave and
 shutdown. See [Session admission and policy](SESSION_MEMBERSHIP.md).
 
+## Session gossip: the river
+
+A Device injects a new signed Session record into the river once. Every
+Device that accepts a newer record forwards that same signed record over
+UDP to its active neighbours (up to eight), skipping the incoming neighbour.
+No digest, summary, acknowledgment, network retry, history pull, or old
+record replay. The latest local revision doubles as the duplicate filter.
+Publishing audio gives a Device no different forwarding role.
+
+This is best-effort live delivery: unreachable Devices and late joiners do
+not receive records they missed. A connected neighbour graph is necessary,
+not a guarantee against UDP loss. ICE setup may use Reception to establish
+paths; the river itself never uses Reception, including when a path fails.
+Addressed ICE setup, reads, requests and stream signalling are not river
+records. Session authentication and Device consent still apply. The old
+gossip wire format is incompatible; update Devices together.
+
 Each Device derives its own UTC mapping. Erlang owns Session presentation
 policy and stream lifecycle. Native code uses sample-position timestamps to
 schedule playback and owns FLAC, SRTP, buffering and output. Only control,

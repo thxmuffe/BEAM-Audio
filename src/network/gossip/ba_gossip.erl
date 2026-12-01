@@ -9,33 +9,21 @@
 %% author's Session time in milliseconds (UTC), strictly increasing. Promises
 %% stay in force however old; observations live for their topic's lifetime.
 %%
-%% Spreading is anti-entropy timed by Trickle (ba_trickle, RFC 6206): this
-%% Device sends only a digest of its records to its neighbours, at most 3 s
-%% apart, and skips a send after hearing two matching digests. A different
-%% digest restarts the timer, and the two sides exchange a summary (key and
-%% revision per record) and then only the records one of them lacks. A change
-%% of this Device's records, or a newer record from a neighbour, changes its
-%% digest, so news spreads hop by hop; a new Device catches up the same way.
-%% Nothing is sent twice and nothing is repeated while records agree.
+%% A new record goes once, over UDP, to the active neighbours. A receiver
+%% keeps the newest revision and forwards it once, skipping the incoming
+%% neighbour. No digests, replies, replay or repair.
 %%
 %% topic/1 gives each kind its subject, lifetime and schema; deliver/1 hands
 %% newer records to the module that decides what they mean.
 -module(ba_gossip).
 -behaviour(gen_server).
--export([start_link/0,promise/2,promise/3,observe/3,kept/3,renew/2,lapsed/2,lapse_delay/3,request/2,request_now/2,direct/3,answer/4,history/0,history_in/1,view/1,values/1,about/2,newest/2,heard/0]).
--export([init/1,handle_call/3,handle_cast/2,handle_info/2,terminate/2,format_status/1]).
+-export([start_link/0,promise/2,promise/3,observe/3,kept/3,renew/2,lapsed/2,lapse_delay/3,request/2,request_now/2,direct/3,answer/4,view/1,values/1,about/2,newest/2,heard/0]).
+-export([init/1,handle_call/3,handle_cast/2,handle_info/2,format_status/1]).
 %% Pure parts, for tests.
--export([sign/5,check/3,digest/1,key_id/1,lapsed/3,targets/3,synced/2]).
--define(IMIN_MS,250).
--define(IMAX_MS,3000).
--define(K,2).
+-export([sign/5,check/3,lapsed/3]).
 -define(SKEW_MS,300000).
-%% Per message, so one sealed message fits one datagram (about 1.2 kB; ba_direct_path).
-%% At most 24 fixed-width IDs and 64-bit revisions fit in a sealed summary.
--define(SUMMARY_MAX,24).
--define(RECORDS_MAX,1).
 %% Every record fits one datagram (PLAN 4c step 2): a signed record of at most
-%% this many bytes, sealed alone in a records message, stays under ?DATAGRAM.
+%% this many bytes, sealed alone in a records message, stays under the limit.
 %% Nothing is split, by gossip or by IP; each topic keeps its values within it.
 -define(RECORD_MAX,1090).
 %% Within it: a chat line's text, and a path promise's candidates in all.
@@ -46,28 +34,10 @@
 %% Gossip messages are sealed for the Session under their own AAD, so they
 %% are never confused with Session-control packets.
 -define(SEALED,<<"beamaudio-gossip/v1:">>).
-%% The budget for one sealed gossip message: one datagram (ba_direct_path).
--define(BUDGET,1100).
--define(DATAGRAM,1200).
 %% How long "not kept" about a promise stands unanswered before it lapses:
 %% the earliest that distributed Erlang declares a silent node down
 %% (net_ticktime 60 s, checked every 15 s: down after 45-75 s).
 -define(LAPSE_MS,45000).
-%% How recent a stopping Device's own records must be to be repeated.
--define(LAST_WORDS_MS,5000).
-%% The whole key range, for a summary's first and last part.
--define(FIRST,<<"00000000000000000000000000000000">>).
--define(LAST,<<"FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF">>).
-%% A chat line takes part in the digest exchange only this long, so a lost
-%% datagram is still repaired; after that it stays in this Device's history
-%% without crossing the network again. A Device that joins later gets the
-%% history once, from the first Device it meets (history/0, ba_reads).
--define(CHAT_SYNC_MS,60000).
-%% A Device whose gossip came through Reception this recently is answered the
-%% same way: it has no path yet (send/3).
--define(FIRST_CONTACT_MS,30000).
-%% The history handed over: the newest lines that fit one read (ba_reads).
--define(HISTORY_BYTES,20000).
 %% Sessions whose own records a Device keeps (remember/3).
 -define(OWN_SESSIONS,32).
 %% IDs are hex in the code and raw bytes on the wire.
@@ -133,17 +103,11 @@ request(Device,Payload) -> cast({make,Device,new_request(),Payload}).
 request_now(Devices,Payload) -> gen_server:call(ba_session_scope:ref(?MODULE),{request_now,Devices,Payload},5000).
 %% A record for Device alone (a topic marked direct): signed and checked like
 %% any record, sent only to that Device (its direct path, else Reception),
-%% never kept, passed on or put in a digest. Nothing repairs a lost one; the
+%% never kept or passed on. Nothing repairs a lost one; the
 %% sender repeats what matters (ONE_MESSAGING_PATH: stream setup, answers).
 direct(Device,Topic,Value) -> cast({direct,Device,Topic,Value}).
 %% One block of an answer to Device's read (ba_reads).
 answer(Device,Id,N,Value) -> direct(Device,<<"answer:",Id/binary,":",(integer_to_binary(N))/binary>>,Value).
-%% This Device's chat history as signed records, newest first, as many as fit
-%% one read: what it hands to a Device that has just joined (ba_reads).
-history() -> gen_server:call(ba_session_scope:ref(?MODULE),history,2000).
-%% Chat history handed over by another Device: each line is checked as the
-%% record its author signed, and kept as history (not synced again).
-history_in(Packets) when is_list(Packets) -> cast({history,Packets}).
 %% From membership: the Session context (join, neighbours, removed Devices).
 view(View) -> cast({view,View}).
 %% When gossip last came from each neighbour: #{Peer => age in ms}.
@@ -155,7 +119,7 @@ heard() ->
 %% The newest value per subject for a topic, #{Subject => Value}, read without the process.
 values(Topic) ->
     try ets:select(ba_session_scope:table(?MODULE),[{{{'_','$1',Topic},'$2'},[],[{{'$1','$2'}}]}]) of
-        Rows -> maps:from_list([{Subject,maps:get(value,R)} || {Subject,R} <- Rows])
+        Rows -> Now=utc(),maps:from_list([{Subject,V} || {Subject,#{value := V,revision := Rev}} <- Rows,alive(Topic,Rev,Now)])
     catch error:badarg -> #{} end.
 %% The newest record about Subject on Topic from any author, or undefined.
 newest(Subject,Topic) ->
@@ -166,20 +130,19 @@ newest(Subject,Topic) ->
 %% Every author's newest record about Subject on Topic: [#{author, value, revision}].
 about(Subject,Topic) ->
     try ets:select(ba_session_scope:table(?MODULE),[{{{'_',Subject,Topic},'$1'},[],['$1']}]) of
-        Rows -> [maps:with([author,value,revision],R) || R <- Rows]
+        Rows -> Now=utc(),[maps:with([author,value,revision],R) || #{revision := Rev}=R <- Rows,alive(Topic,Rev,Now)]
     catch error:badarg -> [] end.
 cast(Message) -> gen_server:cast(ba_session_scope:ref(?MODULE),Message).
 
 init([]) ->
     %% At a Session's orderly end (End, Leave, quit) the supervisor's stop
     %% then queues behind promises already made, such as the audio receiver's
-    %% off air: they are signed and sent before this process stops, and
-    %% terminate/2 repeats them through Reception.
+    %% off air: they are signed and sent before this process stops.
     process_flag(trap_exit,true),
     ba_session_scope:new_table(?MODULE,[named_table,protected,set,{read_concurrency,true}]),
     {Pub,Private}=ba_authentication:identity(),
     S=#{id => binary:encode_hex(Pub),private => Private,context => undefined,peers => [],records => #{},pending => #{},heard => #{},
-        started => utc(),trickle => undefined,timer => undefined,rejected => 0},
+        started => utc(),rejected => 0},
     %% Started after membership: an authorized Session gives its view now, so
     %% this Device's own records are back before the Session start returns.
     %% Promises membership made while gossip was not running yet are made
@@ -195,17 +158,10 @@ init([]) ->
 handle_call({request_now,Peers,Payload},_,#{context := C}=S) when C=/=undefined ->
     {reply,ok,lists:foldl(fun(Device,Acc) -> make(Device,new_request(),Payload,Acc) end,S,Peers)};
 handle_call({request_now,_,_},_,S) -> {reply,{error,no_session},S};
-handle_call(history,_,#{records := R}=S) ->
-    Lines=lists:reverse(lists:sort([{Rev,P} || {_,#{topic := T,revision := Rev,packet := P}} <- maps:to_list(R),is_chat(T)])),
-    {Kept,_}=lists:foldl(fun({_,P},{Acc,Used}) ->
-        case Used+byte_size(P)+8 =< ?HISTORY_BYTES of true -> {[P|Acc],Used+byte_size(P)+8};false -> {Acc,?HISTORY_BYTES} end
-    end,{[],0},Lines),
-    {reply,{ok,lists:reverse(Kept)},S};
 handle_call(_,_,S) -> {reply,{error,unsupported},S}.
 
-%% Signs this Device's record and pushes it once to the neighbours (and to its
-%% subject, if it is addressed to one); the digest exchange then finds them in
-%% agreement and reaches everyone else.
+%% The origin follows the same forwarding rule as a receiver. Addressed
+%% requests and ICE setup are a separate transport, not river traffic.
 make(Subject0,Topic,Value,#{id := Id,context := #{session := Session},records := R}=S) ->
     Subject=case Subject0 of self -> Id;session -> Session;Device -> Device end,
     case maps:find({Id,Subject,Topic},R) of
@@ -217,10 +173,14 @@ sign_own(Subject,Topic,Value,#{id := Id,context := C,records := R}=S) ->
     Rev=max(utc(),case maps:find(Key,R) of {ok,#{revision := Old}} -> Old+1;error -> 1 end),
     try sign(C,Id,maps:get(private,S),{Subject,Topic,Value},Rev) of
         Packet ->
-            Record=#{author => Id,subject => Subject,topic => Topic,value => Value,revision => Rev,packet => Packet},
-            send_records_all(targets(maps:get(peers,S),Subject,Topic),[{key_id(Key),Packet}],S),
+            Record=#{author => Id,subject => Subject,topic => Topic,value => Value,revision => Rev},
+            Stored=store(Key,Record,S),
             [remember(Key,Packet,S) || remembered(Topic)],
-            changed(store(Key,Record,S))
+            case route(Topic) of
+                river -> forward(undefined,Packet,Stored),Stored;
+                setup -> send_setup(Subject,Packet,Stored);
+                addressed -> send_target(Subject,control(Packet),Stored),Stored
+            end
     catch _:Why ->
         %% Own records that cannot be signed (too large, invalid) are a local bug.
         logger:warning("Gossip: own ~ts record not signed (~p)",[Topic,Why]),
@@ -232,29 +192,16 @@ renew_own(Topic,Seen,#{id := Id,records := R}=S) ->
         {ok,#{value := V,revision := Rev}} when Rev=<Seen -> sign_own(Id,Topic,V,S);
         _ -> S
     end.
-%% Where a new record goes at once: the neighbours, and a record addressed to
-%% one Device also straight to it (ONE_MESSAGING_PATH 1), on its direct path or
-%% through Reception. Hop by hop it could take several Trickle rounds to reach
-%% a Device that is not a neighbour; a request or a stream setup takes one.
-targets(Peers,Subject,Topic) ->
-    case kind(Topic)=:=device andalso not lists:member(Subject,Peers) of
-        true -> Peers++[Subject];
-        false -> Peers
-    end.
 new_request() -> <<"request:",(binary:encode_hex(crypto:strong_rand_bytes(16)))/binary>>.
 
-handle_cast({view,#{neighbours := Peers}=View},S) ->
-    ba_direct_path:neighbours(Peers),
+handle_cast({view,#{neighbours := Peers}=View},#{peers := Old}=S) ->
+    [ba_direct_path:neighbours(Peers) || Peers=/=Old],
     Known=maps:get(context,S)=/=undefined,
     Next0=S#{context := maps:with([session,invitation,join],View),peers := Peers,envelope => maps:get(envelope,View)},
     Next=case Known of true -> Next0;false -> restore(Next0) end,
-    Timed=case maps:get(trickle,S) of
-        undefined -> schedule(Next#{trickle := ba_trickle:new(?IMIN_MS,?IMAX_MS,?K,mono())});
-        _ -> Next
-    end,
     %% Promises made before the Session was known are made now.
     {noreply,maps:fold(fun({Subject,Topic},Value,Acc) -> element(2,handle_cast({make,Subject,Topic,Value},Acc)) end,
-        Timed#{pending := #{}},maps:get(pending,Timed))};
+        Next#{pending := #{}},maps:get(pending,Next))};
 handle_cast({make,Subject,Topic,Value},#{context := undefined,pending := Pending}=S) ->
     {noreply,S#{pending := Pending#{{Subject,Topic} => Value}}};
 %% Replay remote publications to a receiver that was not running when
@@ -269,242 +216,136 @@ handle_cast(audio_publications,#{records := Records,id := Id}=S) ->
 handle_cast(_,#{context := undefined}=S) -> {noreply,S};
 handle_cast({make,Subject,Topic,Value},S) -> {noreply,make(Subject,Topic,Value,S)};
 handle_cast({renew,Topic,Seen},S) -> {noreply,renew_own(Topic,Seen,S)};
-handle_cast({history,Packets},#{id := Id}=S) ->
-    %% Only chat lines; the same checks as any record from a neighbour.
-    Lines=[P || P <- lists:sublist(Packets,256),is_binary(P),
-        case check(P,maps:get(context,S),utc()) of {ok,#{topic := T}} -> is_chat(T);_ -> false end],
-    {noreply,exchange(Id,#{<<"kind">> => <<"records">>,<<"records">> => maps:from_list(lists:zip(lists:seq(1,length(Lines)),Lines))},S)};
 handle_cast({direct,Device,Topic,Value},#{id := Id,context := C}=S) ->
     try sign(C,Id,maps:get(private,S),{Device,Topic,Value},utc()) of
-        Packet -> send_records(Device,[{key_id({Id,Device,Topic}),Packet}],S),{noreply,S}
+        Packet -> send_target(Device,control(Packet),S),{noreply,S}
     catch _:Why -> logger:warning("Gossip: direct ~ts record not signed (~p)",[Topic,Why]),{noreply,rejected(S)}
     end;
 handle_cast(_,S) -> {noreply,S}.
 
-handle_info({trickle,Ref},#{timer := Ref,trickle := T}=S0) ->
-    S=expire(S0),
-    {Action,Next}=ba_trickle:fire(T,mono()),
-    case Action of
-        send -> send(maps:get(peers,S),#{<<"kind">> => <<"digest">>,<<"digest">> => digest(synced(maps:get(records,S),utc()))},S);
-        quiet -> ok
-    end,
-    {noreply,schedule(S#{trickle := Next})};
-%% A gossip message through Reception (text frames: base64), or a datagram
-%% from a direct path.
+%% Reception may carry addressed setup/control, never river records.
 handle_info({reception_delivery,_,Peer,Delivered},S) ->
-    Sealed=base64:decode(Delivered),
-    case opened(Sealed,S) of
-        {ok,P} ->
-            %% Through Reception: the neighbour has no working path to this
-            %% Device just now.
-            ba_direct_path:reception_used(Peer),
-            Via=maps:get(via_reception,S,#{}),
-            {noreply,received(Peer,P,S#{via_reception => Via#{Peer => mono()}})};
-        error -> {noreply,rejected(S)}
-    end;
-handle_info({datagram,Peer,Sealed},S) ->
-    case opened(Sealed,S) of
-        {ok,P} -> {noreply,received(Peer,P,S)};
-        error -> {noreply,rejected(S)}
-    end;
+    try datagram(reception,Peer,base64:decode(Delivered),S)
+    catch _:_ -> {noreply,rejected(S)} end;
+handle_info({datagram,Peer,Sealed},S) -> datagram(udp,Peer,Sealed,S);
+handle_info({reception_event,_,connected},#{setup_pending := Pending}=S) ->
+    {noreply,maps:fold(fun send_setup/3,S,Pending)};
 handle_info(_,S) -> {noreply,S}.
 
-opened(Sealed,#{context := #{session := Session},envelope := Key}) ->
-    try
-        Payload=ba_cose:decode(ba_cose:decrypt0(Key,<<?SEALED/binary,Session/binary>>,Sealed)),
-        ok=valid_message(Payload),{ok,Payload}
-    catch _:_ -> error end;
-opened(_,_) -> error.
-received(Peer,Payload,S0) ->
-    S=encountered(Peer,S0),
+datagram(Via,Peer,Sealed,#{context := #{session := Session},envelope := Key}=S) ->
+    try ba_cose:decode(ba_cose:decrypt0(Key,<<?SEALED/binary,Session/binary>>,Sealed)) of
+        Payload -> {noreply,receive_packet(Via,Peer,Payload,S)}
+    catch _:_ -> {noreply,rejected(S)} end;
+datagram(_,_,_,S) -> {noreply,rejected(S)}.
+
+receive_packet(udp,Peer,#{<<"kind">> := <<"river">>,<<"record">> := Packet}=M,S) when map_size(M)=:=2 ->
+    accept(river,Peer,Packet,S);
+receive_packet(_,Peer,#{<<"kind">> := <<"control">>,<<"record">> := Packet}=M,S) when map_size(M)=:=2 ->
+    accept(control,Peer,Packet,S);
+receive_packet(udp,Peer,#{<<"kind">> := <<"relay">>,<<"to">> := Raw,
+        <<"message">> := #{<<"kind">> := <<"control">>,<<"record">> := Packet}=Inner}=M,#{id := Id}=S)
+        when map_size(M)=:=3,map_size(Inner)=:=2,is_binary(Raw),byte_size(Raw)=:=32 ->
+    %% Separate, one-hop relay for addressed control. The signed subject
+    %% must be the destination. A relay never turns a control message into gossip.
+    To=binary:encode_hex(Raw),
+    case check(Packet,maps:get(context,S),utc()) of
+        {ok,#{subject := To,topic := Topic}} ->
+            case route(Topic) of
+                addressed when To=:=Id -> accept(control,Peer,Packet,S);
+                addressed -> _=ba_direct_path:send(To,seal(Inner,S)),S;
+                _ -> rejected(S)
+            end;
+        _ -> rejected(S)
+    end;
+receive_packet(_,_,_,S) -> rejected(S).
+
+accept(Channel,Peer,Packet,#{context := C,id := Id}=S) ->
+    case check(Packet,C,utc()) of
+        {ok,#{topic := Topic,subject := Subject}=Record} ->
+            case {Channel,route(Topic)} of
+                {river,river} -> keep(Peer,Packet,Record,heard_from(Peer,S));
+                {control,Mode} when Mode=/=river,Subject=:=Id ->
+                    Ready=heard_from(Peer,S),
+                    case ?DIRECT(Topic) of
+                        true -> direct_in(Record),Ready;
+                        false -> keep(Peer,Packet,Record,Ready)
+                    end;
+                _ -> rejected(S)
+            end;
+        error -> rejected(S)
+    end.
+
+%% Store before forwarding so a cycle or concurrent duplicate cannot resend.
+keep(Peer,Packet,#{author := A,subject := Subj,topic := Topic,revision := Rev}=Record,#{id := Id,records := R}=S) ->
+    Key={A,Subj,Topic},
+    case maps:find(Key,R) of
+        {ok,#{revision := Old}} when Old>=Rev -> S;
+        _ ->
+            Stored=store(Key,Record,S),
+            [forward(Peer,Packet,Stored) || A=/=Id,route(Topic)=:=river],
+            [deliver(Record) || A=/=Id,(kind(Topic)=/=device orelse Subj=:=Id),for_now(Topic,Rev,S)],
+            Stored
+    end.
+
+%% A request signed before this Session runtime began must not act on it.
+for_now(<<"request:",_/binary>>,Rev,S) -> Rev>=maps:get(started,S,0);
+for_now(_,_,_) -> true.
+
+heard_from(Peer,#{heard := Heard}=S) ->
     ets:insert(ba_session_scope:table(?MODULE),{{heard,Peer},mono()}),
-    try exchange(Peer,Payload,expire(S)) catch _:_ -> rejected(S) end.
-%% The first gossip from a Device is meeting it: membership lists it.
-encountered(Peer,#{heard := Heard}=S) ->
     case maps:is_key(Peer,Heard) of
         true -> S;
         false ->
             gen_server:cast(ba_session_scope:ref(ba_session),{encountered,Peer,0}),
-            ask_history(Peer,S#{heard := Heard#{Peer => true}})
-    end.
-%% A Device that has just joined (no chat yet) asks the Devices it meets for
-%% their history, one at a time, until one hands some over or three had none.
-ask_history(Peer,#{records := R}=S) ->
-    case maps:get(history,S,0) of
-        N when is_integer(N),N<3 ->
-            case lists:any(fun(#{topic := T}) -> is_chat(T) end,maps:values(R)) of
-                true -> S#{history => done};
-                false ->
-                    _=ba_session_scope:spawn(fun() ->
-                        case ba_reads:read(Peer,#{<<"read">> => <<"chat">>},8000) of
-                            {ok,[_|_]=Packets} -> history_in(Packets);
-                            _ -> ok
-                        end
-                    end),
-                    S#{history => N+1}
-            end;
-        _ -> S
+            S#{heard := Heard#{Peer => true}}
     end.
 rejected(S) -> S#{rejected := maps:get(rejected,S)+1}.
-
-%% The three gossip messages, bounded.
-valid_message(#{<<"kind">> := <<"digest">>,<<"digest">> := D}=M) when map_size(M)=:=2 ->
-    true=ba_hex:valid(D,32),ok;
-valid_message(#{<<"kind">> := <<"summary">>,<<"entries">> := E,<<"from">> := From,<<"to">> := To}=M)
-        when map_size(M)=:=4,is_map(E),map_size(E)=<64 ->
-    true=ba_hex:valid(From,32) andalso ba_hex:valid(To,32) andalso From=<To,
-    maps:foreach(fun(Id,Rev) -> true=ba_hex:valid(Id,32) andalso Id>=From andalso Id=<To andalso is_integer(Rev) andalso Rev>0 end,E),ok;
-valid_message(#{<<"kind">> := <<"records">>,<<"records">> := R}=M) when map_size(M)=:=2,is_map(R),map_size(R)=<16 ->
-    maps:foreach(fun(Id,P) -> true=ba_hex:valid(Id,32) andalso is_binary(P) andalso byte_size(P)=<?RECORD_MAX end,R),ok;
-%% Records to pass on to one Device (one hop; never a relay inside a relay).
-valid_message(#{<<"kind">> := <<"relay">>,<<"to">> := To,<<"message">> := #{<<"kind">> := <<"records">>}=Inner}=M)
-        when map_size(M)=:=3,is_binary(To),byte_size(To)=:=32 ->
-    valid_message(Inner).
-
-%% Last words: a direct path can lose datagrams in one direction for a while
-%% (a neighbour's ICE restart), and gossip repairs that later. A stopping
-%% Device cannot, so its own records of the last ?LAST_WORDS_MS go once more
-%% through Reception.
-terminate(_,#{context := #{},id := Id,records := R,peers := Peers}=S) ->
-    Since=utc()-?LAST_WORDS_MS,
-    Recent=[{key_id(K),P} || {K,#{author := A,revision := Rev,packet := P}} <- maps:to_list(R),A=:=Id,Rev>Since],
-    [send_reception([Peer],#{<<"kind">> => <<"records">>,<<"records">> => maps:from_list(Chunk)},S)
-        || Recent=/=[],Peer <- Peers,Chunk <- chunks(Recent,fun({_,P}) -> byte_size(P)+40 end)],
-    ok;
-terminate(_,_) -> ok.
-
 format_status(Status) -> maps:map(fun(state,S) -> maps:with([id,rejected],S);(log,_) -> [];(_,_) -> redacted end,Status).
 
-%% ---- Exchange -------------------------------------------------------------------
-exchange(Peer,#{<<"kind">> := <<"digest">>,<<"digest">> := Digest},#{records := R,trickle := T}=S) ->
-    case Digest=:=digest(synced(R,utc())) of
-        true -> S#{trickle := ba_trickle:heard(T)};
-        false -> send_summary(Peer,synced(R,utc()),S),schedule(S#{trickle := ba_trickle:reset(T,mono())})
-    end;
-%% What the peer holds: send it what it lacks; if it holds what this Device
-%% lacks, this Device's summary lets it send those.
-%% What the peer holds within a range of keys: send it what it lacks there.
-%% Never answered with a summary: if the peer holds what this Device lacks,
-%% this Device's next digest (sooner, Trickle restarted) brings the peer's
-%% summary, so an exchange cannot loop.
-exchange(Peer,#{<<"kind">> := <<"summary">>,<<"entries">> := Entries,<<"from">> := From,<<"to">> := To},#{records := R,trickle := T}=S) ->
-    Mine=maps:from_list([{key_id(K),{K,Rev}} || {K,#{revision := Rev}} <- maps:to_list(synced(R,utc()))]),
-    send_records(Peer,[{Id,maps:get(packet,maps:get(K,R))} || {Id,{K,Rev}} <- maps:to_list(Mine),
-        Id>=From,Id=<To,maps:get(Id,Entries,0)<Rev],S),
-    Behind=lists:any(fun({Id,Rev}) ->
-        case maps:find(Id,Mine) of {ok,{_,Own}} -> Rev>Own;error -> true end
-    end,maps:to_list(Entries)),
-    case Behind of true -> schedule(S#{trickle := ba_trickle:reset(T,mono())});false -> S end;
-%% Records a neighbour asked this Device to pass on: over this side's own
-%% path only (no Reception, no further relay); the records prove themselves.
-exchange(Peer,#{<<"kind">> := <<"relay">>,<<"to">> := Raw,<<"message">> := Inner},#{id := Id,context := #{session := Session},envelope := Key}=S) ->
-    case binary:encode_hex(Raw) of
-        Id -> exchange(Peer,Inner,S);
-        To ->
-            _=ba_direct_path:send(To,ba_cose:encrypt0(Key,<<?SEALED/binary,Session/binary>>,ba_cose:encode(Inner))),
-            S
-    end;
-exchange(_,#{<<"kind">> := <<"records">>,<<"records">> := Packets},#{id := Id,context := C}=S) ->
-    lists:foldl(fun(Packet,Acc) ->
-        case check(Packet,C,utc()) of
-            %% A direct record is for its subject alone: handed over, not kept.
-            {ok,#{subject := Subj,topic := Topic}=Record} when ?DIRECT(Topic) ->
-                [direct_in(Record) || Subj=:=Id],Acc;
-            {ok,#{author := A,subject := Subj,topic := Topic,revision := Rev}=Record} ->
-                Key={A,Subj,Topic},
-                case maps:find(Key,maps:get(records,Acc)) of
-                    {ok,#{revision := Old}} when Old>=Rev -> Acc;
-                    _ ->
-                        %% Kept whoever wrote it, so neighbours hold the same records.
-                        %% This Device's own, back after a restart, is still what it
-                        %% said: kept, not acted on again, and replaced by its next
-                        %% promise. Records addressed to another Device are kept and
-                        %% passed on, not acted on.
-                        Stored=store(Key,Record#{packet => Packet},Acc),
-                        [deliver(Record) || A=/=Id,kind(Topic)=/=device orelse Subj=:=Id,for_now(Topic,Rev,Acc)],
-                        changed(Stored)
-                end;
-            error -> Acc#{rejected := maps:get(rejected,Acc)+1}
-        end
-    end,S,maps:values(Packets)).
+route(<<"path">>) -> setup;
+route(<<"request:",_/binary>>) -> addressed;
+route(Topic) when ?DIRECT(Topic) -> addressed;
+route(_) -> river.
 
-%% A request is for the Device as it runs now: one signed before this Session
-%% runtime started was handled then, or was meant for a membership that has
-%% ended (a removed Device that rejoined). It is still kept and passed on.
-for_now(<<"request:",_/binary>>,Rev,S) -> Rev>=maps:get(started,S,0);
-for_now(_,_,_) -> true.
+forward(From,Packet,#{peers := Peers}=S) ->
+    case Peers--[From] of
+        [] -> ok;
+        Others ->
+            Sealed=seal(#{<<"kind">> => <<"river">>,<<"record">> => {bytes,Packet}},S),
+            [_=ba_direct_path:send(Peer,Sealed) || Peer <- Others],ok
+    end.
 
-%% Pages partition the entire key space, including keys known only to the
-%% receiver. Each page ends just before the next page's inclusive lower bound.
-send_summary(Peer,R,S) ->
-    Entries=lists:sort([{key_id(K),Rev} || {K,#{revision := Rev}} <- maps:to_list(R)]),
-    send_summary_pages(Peer,chunks(Entries,fun(_) -> 1 end,?SUMMARY_MAX),?FIRST,S).
-send_summary_pages(Peer,[Chunk],From,S) ->
-    send_summary_page(Peer,Chunk,From,?LAST,S);
-send_summary_pages(Peer,[Chunk|Rest],From,S) ->
-    {To,_}=lists:last(Chunk),
-    send_summary_page(Peer,Chunk,From,To,S),
-    <<Key:128>>=binary:decode_hex(To),
-    send_summary_pages(Peer,Rest,binary:encode_hex(<<(Key+1):128>>),S).
-send_summary_page(Peer,Chunk,From,To,S) ->
-    send([Peer],#{<<"kind">> => <<"summary">>,<<"entries">> => maps:from_list(Chunk),
-        <<"from">> => From,<<"to">> => To},S).
-send_records_all(Peers,Packets,S) -> [send_records(P,Packets,S) || P <- Peers],ok.
-send_records(_,[],_) -> ok;
-send_records(Peer,Packets,S) ->
-    [send([Peer],#{<<"kind">> => <<"records">>,<<"records">> => maps:from_list(Chunk)},S)
-        || Chunk <- chunks(Packets,fun({_,P}) -> byte_size(P)+40 end)],ok.
-%% Gossip needs no sender identity: the seal shows a Session member sent it,
-%% each record proves its author, and repeating a message changes nothing.
-%% A direct path carries it when it can (one datagram); else Reception.
-%% Without a path to a Device (owner 2026-11-30: Reception is only for the
-%% first connection). Reception carries the first connection: while this
-%% side's first path to it is set up, to a Device whose gossip just came
-%% through Reception, and when no neighbour is connected. Otherwise records go
-%% through the connected neighbours, which pass them on over their own path
-%% (relay/5), and a digest or summary, a conversation between two Devices,
-%% waits.
-send([],_,_) -> ok;
-send(Peers,Payload,#{context := #{session := Session},envelope := Key}=S) ->
-    Sealed=ba_cose:encrypt0(Key,<<?SEALED/binary,Session/binary>>,ba_cose:encode(Payload)),
-    Connected=[N || N <- maps:get(peers,S,[]),ba_direct_path:connected(N)],
-    Via=maps:get(via_reception,S,#{}),Now=mono(),
-    [case ba_direct_path:send(P,Sealed) of
+%% Requests, media signalling and answers retain their addressed path.
+control(Packet) -> #{<<"kind">> => <<"control">>,<<"record">> => {bytes,Packet}}.
+seal(Payload,#{context := #{session := Session},envelope := Key}) ->
+    ba_cose:encrypt0(Key,<<?SEALED/binary,Session/binary>>,ba_cose:encode(Payload)).
+send_reception(To,Payload,S) ->
+    ba_reception:send(To,<<"session_gossip">>,base64:encode(seal(Payload,S))).
+%% An ICE offer generated while the signalling socket is unavailable has
+%% not been sent. Hand off only the latest offer when the socket reopens.
+send_setup(To,Packet,S) ->
+    Pending=maps:get(setup_pending,S,#{}),
+    Next=case send_reception(To,control(Packet),S) of
+        ok -> maps:remove(To,Pending);
+        {error,_} -> Pending#{To => Packet}
+    end,
+    S#{setup_pending => Next}.
+send_target(To,Payload,#{peers := Peers}=S) ->
+    Sealed=seal(Payload,S),
+    case ba_direct_path:send(To,Sealed) of
         ok -> ok;
         {error,_} ->
-            First=ba_direct_path:setting_up(P) orelse Now-maps:get(P,Via,Now-?FIRST_CONTACT_MS) < ?FIRST_CONTACT_MS,
-            case {First orelse Connected--[P]=:=[],maps:get(<<"kind">>,Payload)} of
-                {true,_} -> ba_reception:send(P,<<"session_gossip">>,base64:encode(Sealed));
-                {false,<<"records">>} -> relay(P,Payload,Connected--[P],Sealed,S);
-                _ -> ok
+            Relays=[P || P <- Peers,P=/=To,ba_direct_path:connected(P)],
+            case ba_direct_path:setting_up(To) orelse Relays=:=[] of
+                true -> send_reception(To,Payload,S);
+                false ->
+                    Wrapped=seal(#{<<"kind">> => <<"relay">>,<<"to">> => {bytes,binary:decode_hex(To)},<<"message">> => Payload},S),
+                    case [ba_direct_path:send(P,Wrapped) || P <- Relays] of
+                        [{error,too_large}|_] -> send_reception(To,Payload,S);
+                        _ -> ok
+                    end
             end
-     end || P <- Peers],ok.
-%% Records for To, to the connected neighbours to pass on; Reception if the
-%% wrapped message is too large for one datagram.
-relay(To,Payload,Relays,Sealed,#{context := #{session := Session},envelope := Key}) ->
-    Wrapped=ba_cose:encrypt0(Key,<<?SEALED/binary,Session/binary>>,
-        ba_cose:encode(#{<<"kind">> => <<"relay">>,<<"to">> => {bytes,binary:decode_hex(To)},<<"message">> => Payload})),
-    case lists:usort([ba_direct_path:send(R,Wrapped) || R <- Relays]) of
-        [{error,too_large}] -> ba_reception:send(To,<<"session_gossip">>,base64:encode(Sealed));
-        _ -> ok
     end.
-send_reception(Peers,Payload,#{context := #{session := Session},envelope := Key}) ->
-    Sealed=ba_cose:encrypt0(Key,<<?SEALED/binary,Session/binary>>,ba_cose:encode(Payload)),
-    [ba_reception:send(P,<<"session_gossip">>,base64:encode(Sealed)) || P <- Peers],ok.
-%% Packs items into messages within ?BUDGET by their estimated size; an item
-%% over the budget goes alone. An empty list is one empty message: an empty
-%% summary still tells "I hold nothing".
-chunks(Items,Size) -> chunks(Items,Size,?BUDGET).
-chunks([],_,_) -> [[]];
-chunks(Items,Size,Budget) ->
-    {Last,Done,_}=lists:foldl(fun(I,{Cur,Acc,Used}) ->
-        N=Size(I),
-        case Cur=/=[] andalso Used+N>Budget of
-            true -> {[I],[lists:reverse(Cur)|Acc],N};
-            false -> {[I|Cur],Acc,Used+N}
-        end
-    end,{[],[],0},Items),
-    lists:reverse([lists:reverse(Last)|Done]).
 
 %% ---- Own records ---------------------------------------------------------------------
 %% A Device remembers its own word: its promises and the Session settings it
@@ -525,7 +366,7 @@ restore(#{id := Id,context := #{session := Session}=C}=S) ->
     Saved=try maps:get(records,maps:get(Session,ba_device_store:load(gossip_own,#{}),#{}),#{}) catch _:_ -> #{} end,
     Restored=maps:fold(fun(_,Packet,Acc) ->
         case check(Packet,C,utc()) of
-            {ok,#{author := Id,subject := Subj,topic := Topic}=Record} -> store({Id,Subj,Topic},Record#{packet => Packet},Acc);
+            {ok,#{author := Id,subject := Subj,topic := Topic}=Record} -> store({Id,Subj,Topic},Record,Acc);
             _ -> Acc
         end
     end,S,Saved),
@@ -533,30 +374,23 @@ restore(#{id := Id,context := #{session := Session}=C}=S) ->
     Restored.
 
 %% ---- Store -----------------------------------------------------------------------
-store(Key,Record,#{records := R}=S) ->
-    ets:insert(ba_session_scope:table(?MODULE),{Key,maps:without([packet],Record)}),
+store(Key,Record,S0) ->
+    #{records := R}=S=expire(S0,utc()),
+    ets:insert(ba_session_scope:table(?MODULE),{Key,Record}),
     case Record of
         #{subject := Peer,topic := <<"kept:publication:",Source/binary>>} ->
             audio_event({publication_observed,Peer,Source});
         _ -> ok
     end,
     S#{records := R#{Key => Record}}.
-%% The digest changed: tell the neighbours soon.
-changed(#{trickle := undefined}=S) -> S;
-changed(#{trickle := T}=S) -> schedule(S#{trickle := ba_trickle:reset(T,mono())}).
 %% Observations past their topic's lifetime are gone, on every Device alike.
-expire(#{records := R}=S) ->
-    Now=utc(),
+expire(#{next_expiry := Next}=S,Now) when Now<Next -> S;
+expire(#{records := R}=S,Now) ->
     Gone=[K || {K,#{topic := Topic,revision := Rev}} <- maps:to_list(R),not alive(Topic,Rev,Now)],
     [ets:delete(ba_session_scope:table(?MODULE),K) || K <- Gone],
-    S#{records := maps:without(Gone,R)}.
+    S#{records := maps:without(Gone,R),next_expiry => Now+60000}.
 alive(Topic,Rev,Now) ->
     case maps:get(lifetime,topic(Topic)) of infinity -> true;Life -> Rev+Life>Now end.
-schedule(#{trickle := T,timer := Old}=S) ->
-    case Old of undefined -> ok;_ -> erlang:cancel_timer(Old) end,
-    Ref=make_ref(),erlang:send_after(max(0,ba_trickle:due(T)-mono()),self(),{trickle,Ref}),
-    S#{timer := Ref}.
-
 %% ---- Records (pure) ----------------------------------------------------------------
 %% A COSE_Sign1 (ba_cose) in CBOR. The subject is sent only for records
 %% addressed to one Device; otherwise the topic says whose it is (the
@@ -600,16 +434,6 @@ valid(Author,Subject,Topic,Value,Session) ->
                       device -> ba_hex:valid(Subject,64) andalso Subject=/=Author end,
     ok=Check(Value).
 
-%% The records that take part in the digest exchange: all but chat lines
-%% older than ?CHAT_SYNC_MS (history, handed over once instead).
-synced(R,Now) ->
-    maps:filter(fun(_,#{topic := T,revision := Rev}) -> not (is_chat(T) andalso Now-Rev > ?CHAT_SYNC_MS) end,R).
-is_chat(<<"chat:",_/binary>>) -> true;
-is_chat(_) -> false.
-%% One digest of everything this Device holds: equal digests, equal records.
-digest(R) ->
-    Entries=lists:sort([{key_id(K),Rev} || {K,#{revision := Rev}} <- maps:to_list(R)]),
-    binary:encode_hex(binary:part(crypto:hash(sha256,term_to_binary(Entries)),0,16)).
 key_id(Key) -> binary:encode_hex(binary:part(crypto:hash(sha256,term_to_binary(Key)),0,16)).
 
 %% Revisions and lifetimes are Session time (UTC); the Trickle timer is monotonic.

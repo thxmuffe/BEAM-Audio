@@ -3,6 +3,10 @@
 PLAN item 6, before fast recovery (PLAN Next 0, owner 2026-11-29). Design
 written and approved by the owner 2026-11-29; built step by step below.
 
+> Historical plan. The live river now uses UDP forward-once delivery with no
+> digests or repair. Addressed control is separate. See
+> [current architecture](ARCHITECTURE.md#session-gossip-the-river).
+
 ## Goal
 
 Everything between Devices is a gossip record (PLAN 4c). One thing is still

@@ -1,7 +1,7 @@
 %% The OTP layer's direct paths to neighbours (PLAN 4c step 1): one ICE agent
 %% (ex_ice, pure BEAM) per neighbour, carrying the gossip exchange as plain
-%% datagrams. Gossip repairs losses, so nothing here retransmits; the audio
-%% engine is not involved.
+%% datagrams. Nothing here retransmits river records; the audio engine is not
+%% involved.
 %%
 %% Each side promises its path to the neighbour as gossip (topic `path`,
 %% addressed to it): its ICE credentials and candidates, and which of the
@@ -21,17 +21,14 @@
 %%
 %% This side sends on a path only while its own agent is connected: ex_ice
 %% silently drops data in any other state, and a datagram arriving proves only
-%% that the neighbour's side works. A datagram is handed to ba_gossip. A neighbour
-%% whose gossip arrives through Reception is not using its path to this Device
-%% (reception_used/1): this side stops sending into its own until a datagram
-%% arrives on it again while the agent is connected.
+%% that the neighbour's side works. A datagram is handed to ba_gossip.
 %%
 %% Paths follow the gossip neighbours (neighbours/1): new ones are opened, ones
 %% no longer listed are closed. A failed path stays closed until the neighbour
 %% list names that Device again or the neighbour offers a new path.
 -module(ba_direct_path).
 -behaviour(gen_server).
--export([start_link/0,neighbours/1,send/2,connected/1,setting_up/1,setup/2,reception_used/1,status/0,network_changed/0]).
+-export([start_link/0,neighbours/1,send/2,connected/1,setting_up/1,setup/2,status/0,network_changed/0]).
 -export([init/1,handle_call/3,handle_cast/2,handle_info/2,terminate/2]).
 -ifdef(TEST).
 -export([answer/3]).
@@ -49,8 +46,6 @@ start_link() -> gen_server:start_link(ba_session_scope:registration(?MODULE),?MO
 neighbours(Peers) -> cast({neighbours,Peers}).
 %% From gossip: a neighbour's newest path promise to this Device.
 setup(Peer,Value) -> cast({setup,Peer,Value}).
-%% From gossip: a neighbour's datagram-sized message came through Reception.
-reception_used(Peer) -> cast({reception_used,Peer}).
 %% ok when a connected path took the sealed packet; {error, no_path}, or
 %% {error, too_large} for a packet that would need IP fragmentation.
 send(Peer,Sealed) when byte_size(Sealed) > ?DATAGRAM -> _=Peer,{error,too_large};
@@ -94,8 +89,10 @@ handle_call(status,_,#{paths := Paths}=S) ->
     {reply,maps:map(fun(_,P) -> maps:with([state,received],P) end,Paths),S};
 handle_call(_,_,S) -> {reply,{error,unsupported},S}.
 
-handle_cast({neighbours,Peers},#{paths := Paths,failed := Failed}=S) ->
-    Gone=maps:keys(Paths)--Peers,
+handle_cast({neighbours,Peers},#{neighbours := Previous,failed := Failed}=S) ->
+    %% Local fanout does not own inbound-only links. Unrelated view updates
+    %% must not close a path that another Device selected for its fanout.
+    Gone=Previous--Peers,
     Opened=lists:foldl(fun open/2,lists:foldl(fun close/2,S,Gone),[P || P <- Peers,not lists:member(P,Failed)]),
     {noreply,Opened#{failed := [P || P <- Failed,lists:member(P,Peers)],neighbours := Peers}};
 %% A new network: the controlling side offers again; the controlled side
@@ -113,9 +110,6 @@ handle_cast({setup,Peer,Value},#{failed := Failed}=S0) ->
         take -> remote(Peer,Path,Value,S);
         restart -> restart(Peer,Path,S)
     end};
-handle_cast({reception_used,Peer},S) ->
-    try ets:delete(table(),Peer) catch error:badarg -> ok end,
-    {noreply,S};
 handle_cast(_,S) -> {noreply,S}.
 
 handle_info({ex_ice,Agent,Event},#{agents := Agents}=S) ->
@@ -141,7 +135,7 @@ open(Peer,#{paths := Paths,agents := Agents}=S) ->
     case maps:is_key(Peer,Paths) of
         true -> S;
         false ->
-            {ok,Agent}='Elixir.ExICE.ICEAgent':start_link([{role,role(Peer,S)},{ice_servers,ice_servers()}]),
+            {ok,Agent}='Elixir.ExICE.ICEAgent':start_link([{role,role(Peer,S)},{ice_servers,ice_servers()}|ba_settings:app(direct_ice_options,[])]),
             'Elixir.ExICE.ICEAgent':gather_candidates(Agent),
             ets:insert(table(),{{setup,Peer},true}),
             S#{paths := Paths#{Peer => #{agent => Agent,state => gathering,candidates => [],received => 0}},
@@ -158,7 +152,7 @@ close(Peer,#{paths := Paths,agents := Agents}=S) ->
     end.
 
 failed(Peer,#{failed := Failed}=S) ->
-    logger:notice("Direct path to ~ts failed; gossip goes through a neighbour or Reception",[binary:part(Peer,0,12)]),
+    logger:notice("Direct path to ~ts failed; river records skip this path",[binary:part(Peer,0,12)]),
     (close(Peer,S))#{failed := lists:usort([Peer|Failed])}.
 
 %% The neighbour's credentials and candidates. An agent that already had remote
@@ -221,7 +215,7 @@ event(Peer,{connection_state_change,State},_,S) when State=:=failed;State=:=clos
 event(Peer,{connection_state_change,_},#{state := connected}=Path,S) ->
     ets:delete(table(),Peer),
     put_path(Peer,Path#{state := checking},S);
-%% Back on the path after reception_used/1, if this side's agent is connected.
+%% Data stays on the ICE datagram path.
 event(Peer,{data,Sealed},#{agent := Agent,state := State,received := N}=Path,S) ->
     case ba_session_scope:whereis(ba_gossip) of
         undefined -> ok;

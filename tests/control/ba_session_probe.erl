@@ -1,6 +1,8 @@
 %% Disposable integration harness, never packaged as a runtime command endpoint.
 -module(ba_session_probe).
--export([main/0,crash_child/0]).
+-export([main/0,crash_child/0,getifaddrs/0]).
+%% ICE exercises real UDP while the load fixture supplies a local address.
+getifaddrs() -> {ok,[{"load-test",[{flags,[up,running]},{addr,{127,0,0,1}}]}]}.
 crash_child() -> {ok,spawn_link(fun() -> receive crash -> exit({badmatch,<<"PRIVATE_EXCEPTION">>}) end end)}.
 
 main() ->
@@ -103,6 +105,11 @@ command(#{<<"op">> := <<"load_neighbours">>},_,_) ->
         {ok,View} -> maps:with([session,neighbours],View);
         {error,Reason} -> #{error => Reason}
     end;
+command(#{<<"op">> := <<"load_udp_neighbours">>},_,_) ->
+    case ba_session:current() of
+        {ok,#{neighbours := Peers}} -> #{neighbours => [P || P <- Peers,ba_direct_path:connected(P)]};
+        {error,Reason} -> #{error => Reason}
+    end;
 command(#{<<"op">> := <<"load_chat_send">>,<<"text">> := Text},_,_) ->
     result(ba_chat:send(Text));
 %% One test-only timestamp at the chat worker, not at the Python poll.
@@ -125,7 +132,7 @@ command(#{<<"op">> := <<"gossip">>},_,_) ->
     S=sys:get_state(ba_session_scope:ref(ba_gossip)),
     #{topics => maps:fold(fun({_,_,Topic},_,Acc) -> Acc#{Topic => maps:get(Topic,Acc,0)+1} end,#{},maps:get(records,S)),
       rejected => maps:get(rejected,S),peers => maps:get(peers,S),pending => map_size(maps:get(pending,S)),
-      context => maps:get(context,S)=/=undefined,trickle => maps:get(trickle,S)};
+      context => maps:get(context,S)=/=undefined};
 %% Reception, this Device in the Session, the Devices whose gossip came in
 %% (ms ago) and the records gossip refused.
 command(#{<<"op">> := <<"snapshot">>},_,_) ->
@@ -136,9 +143,12 @@ command(#{<<"op">> := <<"snapshot">>},_,_) ->
 %% A signed read and its signed answer blocks (ba_reads).
 command(#{<<"op">> := <<"capabilities">>,<<"peer">> := Peer},_,_) ->
     result(ba_reads:read(Peer,#{<<"read">> => <<"capabilities">>,<<"metrics">> => false},7000));
+%% An explicit fresh Device promise, after the test connects its UDP links.
+command(#{<<"op">> := <<"announce">>,<<"name">> := Name},_,_) ->
+    result(ba_gossip:promise(<<"device">>,#{<<"name">> => Name,<<"playback_control">> => null,<<"audio_error">> => false}));
 %% Local harness access only: a forged record (another key's signature), an
 %% uninvited one (no valid join certificate) and an envelope that does not
-%% open, all sent to Peer through Reception. Each is refused and counted.
+%% open, all sent through an established test link. Each is refused and counted.
 command(#{<<"op">> := <<"attack">>,<<"peer">> := Peer},Id,_) ->
     {ok,#{session := Session,invitation := Invitation,join := Join,envelope := Key}}=ba_session:current(),
     Ctx=#{session => Session,invitation => Invitation,join => Join},
@@ -148,11 +158,10 @@ command(#{<<"op">> := <<"attack">>,<<"peer">> := Peer},Id,_) ->
     Now=erlang:system_time(millisecond),
     Forged=ba_gossip:sign(Ctx,Id,FakePriv,{Id,<<"device">>,Facts},Now),
     Uninvited=ba_gossip:sign(Ctx#{join := binary:copy(<<"0">>,128)},Stranger,StrangerPriv,{Stranger,<<"device">>,Facts},Now),
-    Seal=fun(Packets) -> ba_cose:encrypt0(Key,<<"beamaudio-gossip/v1:",Session/binary>>,ba_cose:encode(#{<<"kind">> => <<"records">>,
-        <<"records">> => maps:from_list([{ba_gossip:key_id({N,N,<<"device">>}),P} || {N,P} <- Packets])})) end,
-    Wires=[Seal([{Id,Forged}]),Seal([{Stranger,Uninvited}]),crypto:strong_rand_bytes(64)],
-    %% Reception frames are text: binary packets travel base64, like real ones.
-    [ok=ba_reception:send(Peer,<<"session_gossip">>,base64:encode(W)) || W <- Wires],
+    Seal=fun(P) -> ba_cose:encrypt0(Key,<<"beamaudio-gossip/v1:",Session/binary>>,
+        ba_cose:encode(#{<<"kind">> => <<"river">>,<<"record">> => {bytes,P}})) end,
+    Wires=[Seal(Forged),Seal(Uninvited),crypto:strong_rand_bytes(64)],
+    [ok=ba_direct_path:send(Peer,W) || W <- Wires],
     #{ok => true};
 command(#{<<"op">> := <<"clock_snapshot">>},_,_) -> ba_clock:status();
 command(#{<<"op">> := <<"clock_audio_ready">>},_,_) ->
@@ -178,6 +187,12 @@ ensure_started() ->
         undefined ->
             application:load(ba_core),
             application:set_env(ba_core,clock_reference,system),
+            case os:getenv("BA_TEST_LOOPBACK_ICE") of
+                "1" ->
+                    application:set_env(ba_core,direct_stun_urls,[]),
+                    application:set_env(ba_core,direct_ice_options,[{if_discovery_module,?MODULE}]);
+                _ -> ok
+            end,
             {ok,_} = ba_runtime:start(),
             %% Like every app and the CLI: work in the Device's first tab.
             #{sessions := [#{id := Tab}|_]} = ba_sessions:request(#{<<"method">> => <<"list_sessions">>}),
