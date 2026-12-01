@@ -17,7 +17,7 @@ Components with their own builds are at the top of the repository:
 | `audio/streams/` | the OTP side of audio streams: supervisor, publications and capture, subscriptions, stream setup, stream format |
 | `audio/diagnostics/` | audio observations for monitors and chat: engine and clock projections, levels |
 | `network/protocol/` | how messages are formed, sent and received: COSE framing, JSON, wire IDs, direct ICE paths |
-| `network/gossip/` | how messages behave: records, rules, anti-entropy, timing, join and leave, chat |
+| `network/gossip/` | how messages behave: records, rules, forward-once river, join and leave, chat |
 | `network/reception/` | this Device's Reception connections and routing |
 | `network/invitation/` | invitation links and one link's namespace: the link, this Device in one Session, Session records, scope, open Sessions, supervisors |
 | `network/authentication/` | who wrote a message and whether it holds the link: Device key, invitation key, join certificates, envelope key |

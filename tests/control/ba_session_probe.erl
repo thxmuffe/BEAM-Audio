@@ -105,9 +105,10 @@ command(#{<<"op">> := <<"load_neighbours">>},_,_) ->
         {ok,View} -> maps:with([session,neighbours],View);
         {error,Reason} -> #{error => Reason}
     end;
+%% The edges the river forwards on: every connected direct path.
 command(#{<<"op">> := <<"load_udp_neighbours">>},_,_) ->
     case ba_session:current() of
-        {ok,#{neighbours := Peers}} -> #{neighbours => [P || P <- Peers,ba_direct_path:connected(P)]};
+        {ok,_} -> #{neighbours => ba_direct_path:connected()};
         {error,Reason} -> #{error => Reason}
     end;
 command(#{<<"op">> := <<"load_chat_send">>,<<"text">> := Text},_,_) ->

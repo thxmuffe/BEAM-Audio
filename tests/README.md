@@ -13,8 +13,9 @@ catalog discovers EUnit projects, Swift test packages, Node test directories,
 standalone Python tests and test escripts in both repositories; helper fixtures
 and probes run only through the scenarios that use them. `--list` shows the
 inventory without running anything; `--match TEXT` selects a subset. Use
-`--match smoke` for quick build verification. The [Session load check](control/README.md#session-load-opt-in)
-is opt-in and not part of this catalog.
+`--match smoke` for quick build verification. Those are the automatic tests.
+`--all` adds the regression level: the [Session load check](control/README.md#session-load-regression-level)
+at 16, 100 and 1000 Devices.
 
 Tests run one after another and continue after a failure. The summary lists
 every result and is saved to `builds/test-results/TIMESTAMP/summary.json`. Exit

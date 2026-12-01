@@ -28,7 +28,7 @@
 %% list names that Device again or the neighbour offers a new path.
 -module(ba_direct_path).
 -behaviour(gen_server).
--export([start_link/0,neighbours/1,send/2,connected/1,setting_up/1,setup/2,status/0,network_changed/0]).
+-export([start_link/0,neighbours/1,send/2,connected/0,connected/1,setting_up/1,setup/2,status/0,network_changed/0]).
 -export([init/1,handle_call/3,handle_cast/2,handle_info/2,terminate/2]).
 -ifdef(TEST).
 -export([answer/3]).
@@ -59,6 +59,9 @@ status() -> gen_server:call(ba_session_scope:ref(?MODULE),status).
 %% This Device's network path changed (the host saw it): every path is set up
 %% again at once, in every Session, instead of waiting for ICE to fail.
 network_changed() -> [gen_server:cast(P,network_changed) || P <- ba_session_scope:all(?MODULE)],ok.
+%% Every Device this side has a connected path to, whichever side chose it:
+%% the river's neighbours, so a Device nobody chose still hears (a local read).
+connected() -> try ets:select(table(),[{{'$1','_'},[{is_binary,'$1'}],['$1']}]) catch error:badarg -> [] end.
 %% Whether this side's path to Peer is connected now (a local read, no call).
 connected(Peer) -> try ets:member(table(),Peer) catch error:badarg -> false end.
 %% Whether this side's first path to Peer is still being set up (never yet

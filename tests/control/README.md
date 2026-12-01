@@ -16,9 +16,15 @@ first contact and path setup. See [TERMINOLOGY](../../docs/TERMINOLOGY.md) and
 
 Use **smoke** for short checks that a build starts and an essential flow works.
 The longer scenarios below are integration checks, named for what they test.
-The repository runner includes both, but never includes the opt-in load test.
+The repository runner includes both by default; the Session load test is the regression level (`--all`).
 
-## Session load (opt-in)
+## Session load (regression level)
+
+The repository runner registers this test at 16, 100 and 1000 Devices as
+the regression level: `python3 scripts/run-tests.py --all` runs them after
+the automatic tests; a plain run leaves them out. A size whose Devices need
+more physical memory than the host has (about 70 MB each) reports
+UNAVAILABLE. To run one size directly:
 
 Use Python 3.11 or newer. After building the control runtime (`rebar3 compile`) and local Reception
 (`mix compile` in `services/reception`), run from the BEAM-Audio root:

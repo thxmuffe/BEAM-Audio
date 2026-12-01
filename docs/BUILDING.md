@@ -90,8 +90,8 @@ the rebar_mix plugin; `scripts/place-elixir-runtime.py` (run by `build.sh`)
 puts Elixir's own `elixir` and `logger` applications beside the core's, where
 launchers and packagers find them, and relx includes them in the Mac release.
 The earlier Elixir/Rust transport (ex_webrtc with DTLS/SCTP for OTP
-distribution) stays removed: records are signed and sealed and gossip repairs
-losses, so no DTLS, SCTP or native code is needed.
+distribution) stays removed: records are signed and sealed and the river is
+best-effort, so no DTLS, SCTP or native code is needed.
 
 ## Mac and iPhone
 

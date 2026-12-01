@@ -9,9 +9,10 @@
 %% author's Session time in milliseconds (UTC), strictly increasing. Promises
 %% stay in force however old; observations live for their topic's lifetime.
 %%
-%% A new record goes once, over UDP, to the active neighbours. A receiver
-%% keeps the newest revision and forwards it once, skipping the incoming
-%% neighbour. No digests, replies, replay or repair.
+%% A new record goes once, over UDP, to every Device with a connected direct
+%% path (its own active view and those that chose it). A receiver keeps the
+%% newest revision and forwards it once, skipping the incoming neighbour. No
+%% digests, replies, replay or repair.
 %%
 %% topic/1 gives each kind its subject, lifetime and schema; deliver/1 hands
 %% newer records to the module that decides what they mean.
@@ -307,8 +308,8 @@ route(<<"request:",_/binary>>) -> addressed;
 route(Topic) when ?DIRECT(Topic) -> addressed;
 route(_) -> river.
 
-forward(From,Packet,#{peers := Peers}=S) ->
-    case Peers--[From] of
+forward(From,Packet,S) ->
+    case ba_direct_path:connected()--[From] of
         [] -> ok;
         Others ->
             Sealed=seal(#{<<"kind">> => <<"river">>,<<"record">> => {bytes,Packet}},S),

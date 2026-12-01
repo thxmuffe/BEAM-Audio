@@ -2,6 +2,20 @@
 
 This is a small personal project worked on directly by the owner and assistant. Use common sense and favor practical progress over corporate/team rituals, elaborate approval flows, or mechanically applying generic best practices. Make focused edits directly on `main` without creating branches or pull requests unless explicitly asked. Do not be excessively cautious about ordinary development breakage: it is acceptable for work in progress to break, and we will fix problems as we find them. Do not knowingly compromise credentials, security boundaries or user data; preserve unrelated changes.
 
+## Test levels
+
+There are two levels of tests, both registered in `scripts/run-tests.py`:
+
+- **Automatic:** unit tests (EUnit, ExUnit, Swift, Node), smoke and
+  integration checks. `python3 scripts/run-tests.py` runs them.
+- **Regression:** Session load at 16, 100 and 1000 Devices
+  (`tests/control/session-load.py`). `python3 scripts/run-tests.py --all`
+  runs both levels.
+
+When the owner says "run all tests", run `--all`, regression included. In
+ordinary development, choose the tests the change needs. A load size this
+host cannot hold reports UNAVAILABLE, which never counts as passed.
+
 ## Start with the CLI for Session diagnostics
 
 The public CLI can join an existing Session from its invitation and inspect its

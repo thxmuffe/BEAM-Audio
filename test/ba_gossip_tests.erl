@@ -123,7 +123,7 @@ river_never_goes_through_reception_even_without_paths_test() ->
     end).
 
 %% A direct record (stream setup, answer blocks) goes to its subject alone and
-%% is kept by neither side: no neighbour gets it, no digest changes.
+%% is kept by neither side: no neighbour gets it.
 a_direct_record_goes_only_to_its_subject_and_is_not_kept_test() ->
     with_state(fun(S,{Session,InvKey,Ctx}) ->
         Far=binary:copy(<<"D">>,64),
@@ -238,6 +238,18 @@ forward_once_to_the_other_neighbours_test() ->
         ?assertEqual(maps:get(records,S1),maps:get(records,S3)),
         ?assertEqual(none,udp()),
         ?assertEqual(none,sent())
+    end).
+
+%% Paths are two-way: a Device that chose this one (not in its own view)
+%% still gets the forward, so a late joiner nobody chose still hears.
+forward_reaches_a_device_that_chose_this_one_test() ->
+    with_state(fun(S,{Session,InvKey,Ctx}) ->
+        {Author,Key,C}=signer(Session,InvKey,Ctx),
+        Topic= <<"chat:",(binary:copy(<<"2">>,32))/binary>>,
+        Packet=ba_gossip:sign(C,Author,Key,{Session,Topic,#{<<"text">> => <<"late">>}},now_ms()),
+        _=river(<<"B">>,Packet,S#{peers := [<<"B">>]}),
+        {<<"C">>,#{<<"kind">> := <<"river">>,<<"record">> := Packet}}=udp(),
+        ?assertEqual(none,udp())
     end).
 
 chat_is_forwarded_by_an_intermediate_device_test() ->

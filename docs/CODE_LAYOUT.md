@@ -100,11 +100,11 @@ How this Device answers (policies, the person's approval) is in `configuration/`
 
 ### `network/gossip/`: how messages behave
 The rules: records and who may write them, newest revision wins, promises and
-observations, lifetimes, digests, anti-entropy and when to send.
+observations, lifetimes and forward-once delivery (the river).
 | Module | Responsibility |
 |---|---|
-| ba_gossip | records, digests, anti-entropy |
-| ba_trickle, ba_observations | send timing, weighted observations |
+| ba_gossip | records, forward-once river, addressed control |
+| ba_trickle, ba_observations | Response time report timing, weighted observations |
 | ba_join | entering and leaving one link's gossip ring: create, join, leave, kick everyone |
 | ba_chat | chat lines and local notices |
 

@@ -41,6 +41,21 @@ class RunnerTests(unittest.TestCase):
         self.assertTrue(any('OpenSoundKit/Package.swift' in t.name for t in tests))
         self.assertFalse(any('/.claude/' in t.name for t in tests), 'agent worktree copies are not tests')
 
+    def test_regression_level_is_session_load_at_three_sizes(self):
+        tests = runner.catalog(runner.CORE.parent/'OpenSound')
+        regression = [t for t in tests if t.level == 'regression']
+        self.assertEqual(['16', '100', '1000'], [t.command[-1] for t in regression])
+        self.assertTrue(all(t.command[1].endswith('session-load.py') for t in regression))
+        self.assertFalse(any('session-load' in t.name for t in tests if t.level == 'automatic'))
+
+    def test_a_load_too_large_for_this_host_is_unavailable(self):
+        total = runner.physical_memory()
+        if total is None:
+            self.skipTest('physical memory unknown on this host')
+        test = runner.Test('load', [sys.executable], Path('.'), memory=total+1)
+        self.assertIn('needs', test.unavailable())
+        self.assertEqual('', runner.Test('load', [sys.executable], Path('.'), memory=1).unavailable())
+
 
 if __name__ == '__main__':
     unittest.main()

@@ -1,4 +1,4 @@
-"""One real Session, 1,000 distinct headless Devices by default. Opt-in."""
+"""One real Session, 1,000 distinct headless Devices by default. Regression level (run-tests.py --all)."""
 import argparse
 import asyncio
 import json

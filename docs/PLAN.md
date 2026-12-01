@@ -474,7 +474,7 @@ history and the 2026-11-21 on-device checklists, is in git history.
   goes through Devices: introductions, path and stream setup to others
   (relayed by a neighbour), chat history and presence. Done 2026-11-30:
   records for a Device without a direct path go through a connected
-  neighbour, and digests wait. Reception carries the first connection (a
+  neighbour. Reception carries the first connection (a
   path still being set up, a Device that reached this one through
   Reception) and everything when no neighbour is connected. Still through
   Reception: the mailbox look when a present Device goes silent, and the last
@@ -482,10 +482,9 @@ history and the 2026-11-21 on-device checklists, is in git history.
 - **Chat is ephemeral and minimal (owner, 2026-11-30).** It is not a chat
   application: it helps testing and lets installers of a large system talk.
   Lines live only in the running Devices' memory, at most an hour, and are
-  never saved, so the chat ends with its Session. A new line is gossiped once
-  and takes part in the digest exchange for a minute (loss repair). A Device
-  that joins gets the history once, as signed lines, from the first Device it
-  meets (`ba_reads` read `chat`). If saved or delivered chat is ever wanted,
+  never saved, so the chat ends with its Session. A new line enters the river
+  once; nothing repairs a loss and a Device that joins later does not get
+  earlier lines (owner, 2026-12-01). If saved or delivered chat is ever wanted,
   embed an existing service (Signal or similar) rather than building one.
 - Crash notices stay visible in chat; engine crash reports are posted in full
   during development. Version on every home page: `0.<OpenSound commit count>`.

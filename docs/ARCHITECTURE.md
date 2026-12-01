@@ -35,7 +35,9 @@ shutdown. See [Session admission and policy](SESSION_MEMBERSHIP.md).
 
 A Device injects a new signed Session record into the river once. Every
 Device that accepts a newer record forwards that same signed record over
-UDP to its active neighbours (up to eight), skipping the incoming neighbour.
+UDP over every connected direct path, skipping the incoming neighbour. Paths
+are two-way: a Device's own active view (up to eight) plus the Devices that
+chose it, so a Device that joined after every view was full still hears.
 No digest, summary, acknowledgment, network retry, history pull, or old
 record replay. The latest local revision doubles as the duplicate filter.
 Publishing audio gives a Device no different forwarding role.

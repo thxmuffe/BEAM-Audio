@@ -1,5 +1,37 @@
 # Current implementation and validation
 
+## Session gossip is a forward-once river — 2026-12-01
+
+- `ba_gossip` no longer sends digests or summaries, repairs range gaps,
+  replays old records or pulls chat history (`ba_reads` read `chat` is
+  gone). A new record enters the river once; a Device that accepts a newer
+  revision forwards it once over UDP to its other neighbours. A lost record
+  stays lost. See [ARCHITECTURE](ARCHITECTURE.md#session-gossip-the-river).
+  Present-tense docs that still described digests or anti-entropy were
+  corrected; PLAN 4b/4c keep the history under a banner.
+- Fixed the 16-Device chat miss: the river forwarded only to a Device's own
+  active view, though direct paths are two-way. A late joiner that nobody
+  else's full, sticky view picked could send but never heard (one of 16
+  missed chat with normal ICE). The river now forwards over every connected
+  direct path (`ba_direct_path:connected/0`), as HyParView's symmetric active
+  view does; the load probe reports the same edges.
+- Verified on this Mac: `ba_gossip_tests` and `ba_direct_path_tests`
+  passed (25 tests, including the new two-way forward). Before the fix,
+  `session-load.py --devices 16` failed with normal ICE (14/15 chat). After
+  the fix it passed once with `--loopback-ice` and three times with normal
+  ICE, with all 16 Devices reachable each time. `--devices 100` (normal
+  ICE, 24 GB / 10-core Mac) passed: boot 4.9 s, 100/100 joined and
+  exchanged (last 9.8 s after start), 1526 connected paths counted from both
+  ends (about 15 per Device), chat 99/99, last delivery at 25 ms.
+  `--devices 800` on the same Mac failed twice, both times right after all
+  800 booted: one probe command missed the driver's 20 s reply limit. A
+  freshly booted VM is resident at about 70 MB (13.4 GB for 193 VMs). From
+  about 580 VMs macOS swapped (swap 2.3 → 9.3 GB), the 5 s memory sampler
+  itself stalled for 60 s, and the timeout followed. This is a test-host
+  memory limit, not a Session result. Not yet shown: more than 100 Devices,
+  1000 Devices,
+  and loss on a real network (nothing repairs it, by design).
+
 ## Audio receiver wakes for changes and deadlines — 2026-12-01
 
 - Removed the Erlang receiver's regular 250 ms sweep. Control events drive

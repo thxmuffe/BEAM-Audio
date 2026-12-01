@@ -1,5 +1,9 @@
 #!/usr/bin/env python3
-"""Sequential repository-wide test runner; unavailable tests never count as passed."""
+"""Sequential repository-wide test runner; unavailable tests never count as passed.
+
+Two levels: automatic tests (unit, smoke, integration) run by default;
+regression tests (Session load at 16, 100 and 1000 Devices) run with --all.
+"""
 import argparse
 from collections import Counter
 from dataclasses import dataclass
@@ -14,6 +18,18 @@ import sys
 import time
 
 CORE = Path(__file__).resolve().parents[1]
+# Session load sizes for the regression level.
+LOAD_DEVICES = (16, 100, 1000)
+# Physical memory one load-test Device needs: a freshly booted VM is resident
+# at about 70 MB (measured 2026-12-01). A larger run swaps and times out.
+DEVICE_MEMORY = 70 * 2**20
+
+
+def physical_memory():
+    try:
+        return os.sysconf('SC_PAGE_SIZE') * os.sysconf('SC_PHYS_PAGES')
+    except (AttributeError, ValueError, OSError):
+        return None  # unknown here (Windows): not checked
 
 
 def prepare_tools():
@@ -54,6 +70,8 @@ class Test:
     required: tuple = ()
     modules: tuple = ()
     variables: tuple = ()
+    level: str = 'automatic'
+    memory: int = 0
 
     def unavailable(self):
         if self.platform and sys.platform != self.platform:
@@ -66,6 +84,9 @@ class Test:
         missing = [str(p) for p in self.required if not p.exists()]
         if missing:
             return 'missing build/prerequisite: ' + ', '.join(missing)
+        total = physical_memory()
+        if self.memory and total is not None and total < self.memory:
+            return f'needs {self.memory/2**30:.0f} GB of memory; this host has {total/2**30:.0f} GB'
         missing = [m for m in self.modules if importlib.util.find_spec(m) is None]
         return 'missing Python module: ' + ', '.join(missing) if missing else ''
 
@@ -122,6 +143,12 @@ def catalog(product):
             for name, args in variants:
                 result.append(Test(f'{root.name}/{relative} [{name}]', command+args,
                     p.parent if p.name.startswith('test_') else root, platform, tuple(required), modules, ()))
+    load = CORE/'tests/control/session-load.py'
+    for devices in LOAD_DEVICES:
+        result.append(Test(f'{CORE.name}/tests/control/session-load.py [{devices} Devices]',
+            [sys.executable, str(load), '--devices', str(devices)], CORE,
+            required=(CORE/'builds/intermediates/control/default/lib/ba_core/ebin',),
+            level='regression', memory=devices*DEVICE_MEMORY))
     # Integration scripts load the default core ebin, not EUnit's test profile.
     # Build it first, even on a checkout where only test-profile artifacts exist.
     result.sort(key=lambda t: 0 if t.name == f'{CORE.name}/rebar.config (EUnit)' else 1)
@@ -173,20 +200,21 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--product-root', type=Path, default=Path(os.environ.get('OPENSOUND_ROOT', CORE.parent/'OpenSound')))
     parser.add_argument('--list', action='store_true', help='List all suites/variants without executing')
+    parser.add_argument('--all', action='store_true', help='Include regression tests (Session load at 16, 100 and 1000 Devices)')
     parser.add_argument('--match', help='Run only names containing this string; explicitly a partial run')
     args = parser.parse_args()
     product = args.product_root.resolve()
     if not (product/'src/Apps').is_dir():
         parser.error(f'OpenSound product checkout not found: {product}')
     prepare_tools()
-    tests = catalog(product)
+    tests = [t for t in catalog(product) if args.all or t.level == 'automatic']
     selected = [t for t in tests if not args.match or args.match in t.name]
     if not selected:
         parser.error('no matching tests')
     if args.list:
         for test in selected:
             reason = test.unavailable()
-            print(test.name + (' — UNAVAILABLE: '+reason if reason else ''))
+            print(f'{test.name} ({test.level})' + (' — UNAVAILABLE: '+reason if reason else ''))
         print(f'{len(selected)}/{len(tests)} registered suites/scenarios; no tests executed.')
         return 0
     env = dict(os.environ, OPENSOUND_ROOT=str(product), BA_TEST_ERL=shutil.which('erl') or 'erl')
@@ -209,7 +237,8 @@ def main():
               + (f' — log: {r["log"]}' if r.get('log') else ''))
     print(dict(Counter(r['status'] for r in results)))
     print(f'Selection: {len(selected)}/{len(tests)} suites/scenarios. Report: {report}')
-    print('ALL registered tests passed.' if len(selected)==len(tests) and exit_code(results)==0
+    level = 'automatic and regression' if args.all else 'automatic (regression not run; use --all)'
+    print(f'ALL registered {level} tests passed.' if len(selected)==len(tests) and exit_code(results)==0
           else 'Run failed, incomplete, or limited to a subset; see results above.')
     return exit_code(results)
 
