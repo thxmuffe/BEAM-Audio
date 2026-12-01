@@ -6,8 +6,8 @@
 %% Each side promises its path to the neighbour as gossip (topic `path`,
 %% addressed to it): its ICE credentials and candidates, and which of the
 %% neighbour's agents they answer (`to`). Gossip keeps only the newest promise,
-%% so an old setup cannot come back. Until the path is connected, the gossip
-%% carrying it goes through Reception.
+%% so an old setup cannot come back. A first contact exchanges setup through
+%% Reception. An introduced Device uses the temporary callback route.
 %%
 %% ICE offer and answer (RFC 8445): the Device with the smaller ID controls.
 %%   - The controlled side follows the controller's newest credentials: setting
@@ -23,12 +23,11 @@
 %% silently drops data in any other state, and a datagram arriving proves only
 %% that the neighbour's side works. A datagram is handed to ba_gossip.
 %%
-%% Paths follow the gossip neighbours (neighbours/1): new ones are opened, ones
-%% no longer listed are closed. A failed path stays closed until the neighbour
-%% list names that Device again or the neighbour offers a new path.
+%% A path can carry introductions as soon as ICE connects. Only accepted
+%% neighbours carry the river. Pending paths expire if neither side selects them.
 -module(ba_direct_path).
 -behaviour(gen_server).
--export([start_link/0,neighbours/1,send/2,connected/0,connected/1,setting_up/1,setup/2,status/0,network_changed/0]).
+-export([start_link/0,probe/2,activate/1,send/2,connected/0,connected/1,setting_up/1,setup/3,status/0,network_changed/0]).
 -export([init/1,handle_call/3,handle_cast/2,handle_info/2,terminate/2]).
 -ifdef(TEST).
 -export([answer/3]).
@@ -39,13 +38,15 @@
 -define(CANDIDATE_BYTES,640).
 %% The largest datagram that crosses networks without IP fragmentation.
 -define(DATAGRAM,1200).
+-define(PENDING_MS,12000).
+-define(MAX_PATHS,32).
 
 start_link() -> gen_server:start_link(ba_session_scope:registration(?MODULE),?MODULE,[],[]).
 
-%% From gossip: the neighbours to keep paths to.
-neighbours(Peers) -> cast({neighbours,Peers}).
+probe(Peer,Via) -> cast({probe,Peer,Via}).
+activate(Peer) -> cast({activate,Peer}).
 %% From gossip: a neighbour's newest path promise to this Device.
-setup(Peer,Value) -> cast({setup,Peer,Value}).
+setup(Peer,Value,Via) -> cast({setup,Peer,Value,Via}).
 %% ok when a connected path took the sealed packet; {error, no_path}, or
 %% {error, too_large} for a packet that would need IP fragmentation.
 send(Peer,Sealed) when byte_size(Sealed) > ?DATAGRAM -> _=Peer,{error,too_large};
@@ -59,9 +60,10 @@ status() -> gen_server:call(ba_session_scope:ref(?MODULE),status).
 %% This Device's network path changed (the host saw it): every path is set up
 %% again at once, in every Session, instead of waiting for ICE to fail.
 network_changed() -> [gen_server:cast(P,network_changed) || P <- ba_session_scope:all(?MODULE)],ok.
-%% Every Device this side has a connected path to, whichever side chose it:
-%% the river's neighbours, so a Device nobody chose still hears (a local read).
-connected() -> try ets:select(table(),[{{'$1','_'},[{is_binary,'$1'}],['$1']}]) catch error:badarg -> [] end.
+%% Accepted neighbours whose paths are up (local read).
+connected() ->
+    try [P || {{neighbour,P},true} <- ets:match_object(table(),{{neighbour,'_'},true}),connected(P)]
+    catch error:badarg -> [] end.
 %% Whether this side's path to Peer is connected now (a local read, no call).
 connected(Peer) -> try ets:member(table(),Peer) catch error:badarg -> false end.
 %% Whether this side's first path to Peer is still being set up (never yet
@@ -85,33 +87,40 @@ init([]) ->
     process_flag(trap_exit,true),
     ba_session_scope:new_table(?MODULE,[named_table,protected,set,{read_concurrency,true}]),
     {Pub,_}=ba_authentication:identity(),
-    {ok,#{id => binary:encode_hex(Pub),paths => #{},agents => #{},failed => [],neighbours => []}}.
+    notify_session(path_ready),
+    {ok,#{id => binary:encode_hex(Pub),paths => #{},agents => #{}}}.
 
 %% #{Peer => #{state, received}}: received counts datagrams that came on the path.
 handle_call(status,_,#{paths := Paths}=S) ->
     {reply,maps:map(fun(_,P) -> maps:with([state,received],P) end,Paths),S};
 handle_call(_,_,S) -> {reply,{error,unsupported},S}.
 
-handle_cast({neighbours,Peers},#{neighbours := Previous,failed := Failed}=S) ->
-    %% Local fanout does not own inbound-only links. Unrelated view updates
-    %% must not close a path that another Device selected for its fanout.
-    Gone=Previous--Peers,
-    Opened=lists:foldl(fun open/2,lists:foldl(fun close/2,S,Gone),[P || P <- Peers,not lists:member(P,Failed)]),
-    {noreply,Opened#{failed := [P || P <- Failed,lists:member(P,Peers)],neighbours := Peers}};
+handle_cast({probe,Peer,Via},S) -> {noreply,open(Peer,Via,S)};
+handle_cast({activate,Peer},#{paths := Paths}=S) ->
+    case maps:find(Peer,Paths) of
+        {ok,#{state := State,neighbour := false}=Path} ->
+            ets:insert(table(),{{neighbour,Peer},true}),
+            [greet(Peer) || State=:=connected],
+            {noreply,put_path(Peer,Path#{neighbour := true},S)};
+        _ -> {noreply,S}
+    end;
 %% A new network: the controlling side offers again; the controlled side
 %% restarts and tells the controller its new credentials, which makes the
-%% controller offer again (answer/3). Paths that failed open afresh.
-handle_cast(network_changed,#{paths := Paths,failed := Failed,neighbours := Peers}=S) ->
+%% controller offer again (answer/3).
+handle_cast(network_changed,#{paths := Paths}=S) ->
     logger:notice("Direct paths: network changed; setting up again"),
     Restarted=maps:fold(fun(Peer,Path,Acc) -> renew(Peer,Path,role(Peer,Acc),Acc) end,S,Paths),
-    {noreply,lists:foldl(fun open/2,Restarted#{failed := []},[P || P <- Failed,lists:member(P,Peers)])};
-handle_cast({setup,Peer,Value},#{failed := Failed}=S0) ->
-    S=open(Peer,S0#{failed := lists:delete(Peer,Failed)}),
-    Path=maps:get(Peer,maps:get(paths,S)),
-    {noreply,case answer(role(Peer,S),Path,Value) of
-        ignore -> S;
-        take -> remote(Peer,Path,Value,S);
-        restart -> restart(Peer,Path,S)
+    {noreply,Restarted};
+handle_cast({setup,Peer,Value,Via},S0) ->
+    #{paths := Paths}=S=open(Peer,Via,S0),
+    {noreply,case maps:find(Peer,Paths) of
+        {ok,Path} ->
+            case answer(role(Peer,S),Path,Value) of
+                ignore -> S;
+                take -> remote(Peer,Path#{via := Via},Value,S);
+                restart -> restart(Peer,Path#{via := Via},S)
+            end;
+        error -> S
     end};
 handle_cast(_,S) -> {noreply,S}.
 
@@ -125,6 +134,11 @@ handle_info({'EXIT',Agent,_},#{agents := Agents}=S) ->
         {ok,Peer} -> {noreply,failed(Peer,S)};
         error -> {noreply,S}
     end;
+handle_info({pending_expired,Peer,Agent},#{paths := Paths}=S) ->
+    case maps:find(Peer,Paths) of
+        {ok,#{agent := Agent,neighbour := false}} -> {noreply,close(Peer,S)};
+        _ -> {noreply,S}
+    end;
 handle_info(_,S) -> {noreply,S}.
 
 terminate(_,#{agents := Agents}) ->
@@ -134,29 +148,35 @@ stop(Agent) -> try 'Elixir.ExICE.ICEAgent':stop(Agent) catch exit:_ -> ok end.
 %% ---- Paths ------------------------------------------------------------------------
 role(Peer,#{id := Id}) -> case Id<Peer of true -> controlling;false -> controlled end.
 
-open(Peer,#{paths := Paths,agents := Agents}=S) ->
-    case maps:is_key(Peer,Paths) of
+open(Peer,Via,#{paths := Paths,agents := Agents}=S) ->
+    case maps:is_key(Peer,Paths) orelse map_size(Paths)>=?MAX_PATHS of
         true -> S;
         false ->
             {ok,Agent}='Elixir.ExICE.ICEAgent':start_link([{role,role(Peer,S)},{ice_servers,ice_servers()}|ba_settings:app(direct_ice_options,[])]),
             'Elixir.ExICE.ICEAgent':gather_candidates(Agent),
             ets:insert(table(),{{setup,Peer},true}),
-            S#{paths := Paths#{Peer => #{agent => Agent,state => gathering,candidates => [],received => 0}},
+            erlang:send_after(?PENDING_MS,self(),{pending_expired,Peer,Agent}),
+            S#{paths := Paths#{Peer => #{agent => Agent,state => gathering,candidates => [],received => 0,
+                                       via => Via,neighbour => false}},
                agents := Agents#{Agent => Peer}}
     end.
 
-close(Peer,#{paths := Paths,agents := Agents}=S) ->
+close(Peer,S) -> close(Peer,S,true).
+close(Peer,#{paths := Paths,agents := Agents}=S,Notify) ->
     case maps:take(Peer,Paths) of
         {#{agent := Agent},Rest} ->
             unlink(Agent),stop(Agent),
             ets:delete(table(),Peer),ets:delete(table(),{setup,Peer}),
+            ets:delete(table(),{neighbour,Peer}),
+            ba_gossip:path_closed(Peer),
+            [notify_session({path_down,Peer}) || Notify],
             S#{paths := Rest,agents := maps:remove(Agent,Agents)};
         error -> S
     end.
 
-failed(Peer,#{failed := Failed}=S) ->
+failed(Peer,S) ->
     logger:notice("Direct path to ~ts failed; river records skip this path",[binary:part(Peer,0,12)]),
-    (close(Peer,S))#{failed := lists:usort([Peer|Failed])}.
+    close(Peer,S).
 
 %% The neighbour's credentials and candidates. An agent that already had remote
 %% credentials restarts (ex_ice) and gathers again, then answers.
@@ -177,8 +197,12 @@ remote(Peer,#{agent := Agent}=Path,#{<<"ufrag">> := U,<<"pwd">> := P,<<"candidat
 %% This side's network changed: as controller a new offer; as controlled a
 %% fresh agent, whose credentials (answering nothing) make the controller
 %% offer again (answer/3).
-renew(Peer,Path,controlling,S) -> restart(Peer,Path,S);
-renew(Peer,_,controlled,S) -> open(Peer,close(Peer,S)).
+renew(Peer,Path,controlling,S) -> restart(Peer,Path#{via := reception},S);
+renew(Peer,#{neighbour := Neighbour},controlled,S) ->
+    %% Keep the accepted relationship across ICE restart on a network change.
+    #{paths := Paths}=Next=open(Peer,reception,close(Peer,S,false)),
+    [ets:insert(table(),{{neighbour,Peer},true}) || Neighbour],
+    put_path(Peer,(maps:get(Peer,Paths))#{neighbour := Neighbour},Next).
 
 %% The controller's new offer after the other side restarted.
 restart(Peer,#{agent := Agent}=Path,S) ->
@@ -193,7 +217,7 @@ regather(Peer,#{agent := Agent}=Path) ->
 promise(Peer,#{local := U,pwd := P,candidates := Cs}=Path) ->
     Numbered=maps:from_list([{integer_to_binary(N),C} || {N,C} <- lists:zip(lists:seq(1,length(Cs)),Cs)]),
     To=case maps:get(remote,Path,undefined) of {R,_} -> R;undefined -> null end,
-    ba_gossip:promise(Peer,<<"path">>,#{<<"ufrag">> => U,<<"pwd">> => P,<<"candidates">> => Numbered,<<"to">> => To}).
+    ba_gossip:path(Peer,#{<<"ufrag">> => U,<<"pwd">> => P,<<"candidates">> => Numbered,<<"to">> => To},maps:get(via,Path)).
 
 %% Gathering ends with this side's promise. The agent may connect before
 %% that (the controlled side takes an offer while it still gathers), so it
@@ -211,8 +235,8 @@ event(Peer,{gathering_state_change,complete},#{agent := Agent,state := State}=Pa
     put_path(Peer,Next,S);
 event(Peer,{connection_state_change,State},#{agent := Agent,state := Was}=Path,S) when State=:=connected;State=:=completed ->
     ets:insert(table(),{Peer,Agent}),ets:delete(table(),{setup,Peer}),
-    %% Newly connected: gossip greets the neighbour with what it keeps.
-    [Gossip ! {path_connected,Peer} || Was=/=connected,Gossip <- [ba_session_scope:whereis(ba_gossip)],is_pid(Gossip)],
+    [notify_session({path_up,Peer,maps:get(via,Path)}) || Was=/=connected],
+    [greet(Peer) || Was=/=connected,maps:get(neighbour,Path)],
     put_path(Peer,Path#{state := connected},S);
 event(Peer,{connection_state_change,State},_,S) when State=:=failed;State=:=closed ->
     failed(Peer,S);
@@ -231,6 +255,10 @@ event(Peer,{data,Sealed},#{agent := Agent,state := State,received := N}=Path,S) 
 event(_,_,_,S) -> S.
 
 put_path(Peer,Path,#{paths := Paths}=S) -> S#{paths := Paths#{Peer => Path}}.
+notify_session(Message) ->
+    [Pid ! Message || Pid <- [ba_session_scope:whereis(ba_session)],is_pid(Pid)],ok.
+greet(Peer) ->
+    [Pid ! {path_connected,Peer} || Pid <- [ba_session_scope:whereis(ba_gossip)],is_pid(Pid)],ok.
 
 %% The same STUN servers the audio engine uses.
 ice_servers() -> [#{urls => U} || U <- ba_settings:app(direct_stun_urls,[])].

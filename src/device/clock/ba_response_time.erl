@@ -16,7 +16,7 @@
 %% timings measured around one are discarded.
 -module(ba_response_time).
 -behaviour(gen_server).
--export([start_link/0,default/0,valid/1,valid_selection/1,current/0,view/0,playback_states/0,set/1,setting/1,activity/4,remote_playback/2,reported/2,network_changed/0]).
+-export([start_link/0,default/0,valid/1,valid_selection/1,current/0,view/0,playback_states/0,set/1,setting/1,activity/4,remote_playback/2,forget_playback/1,reported/2,network_changed/0]).
 -export([init/1,handle_call/3,handle_cast/2,handle_info/2]).
 -define(MAX_MS,3000).
 -define(IMIN_MS,250).
@@ -67,6 +67,7 @@ setting(Setting) -> cast({setting,Setting}).
 reported(Author,Body) -> cast({reported,Author,Body}).
 activity(Known,Playing,Failed,Published) -> cast({activity,self(),Known,Playing,Failed,Published}).
 remote_playback(Device,Body) -> cast({remote_playback,Device,Body}).
+forget_playback(Device) -> cast({forget_playback,Device}).
 %% From the audio route: this Device's network changed, or its audio reconnected.
 network_changed() -> cast(network_changed).
 cast(Message) -> gen_server:cast(ba_session_scope:ref(?MODULE),Message).
@@ -107,6 +108,8 @@ handle_cast({remote_playback,Device,#{<<"playing">> := Playing,<<"failed">> := F
             {noreply,save(adjust(case Started of true -> restart(Next);false -> Next end))};
         false -> {noreply,S}
     end;
+handle_cast({forget_playback,Device},#{playback_states := States}=S) when is_map_key(Device,States) ->
+    {noreply,save(S#{playback_states := maps:remove(Device,States)})};
 handle_cast(_,S) -> {noreply,S}.
 
 handle_info({trickle,Ref},#{timer := Ref,trickle := T}=S) ->

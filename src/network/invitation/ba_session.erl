@@ -12,24 +12,11 @@
 -export([init/1,handle_call/3,handle_cast/2,handle_info/2,format_status/1]).
 %% For ba_privileges and ba_session_records, inside this process.
 -export([changed/1,contacts/1]).
-%% Pure, for tests.
--export([select/5]).
--define(LOOKUP_MS,2000).
-%% The active view (PLAN 4c step 4, after the Hybrid Partial View protocol): the neighbours gossip and
-%% direct paths go to. A neighbour not heard for ?LOST_MS and without a
-%% connected path is lost; it is replaced from the Devices known, and not
-%% taken back for ?COOLDOWN_MS unless it is heard again.
--define(ACTIVE,8).
--define(LOST_MS,30000).
--define(COOLDOWN_MS,300000).
--define(REFRESH_MS,2000).
-%% Reception is asked only while this Device has no neighbour: at once, then
-%% less often, up to every ?LOOKUP_MAX_MS. Silence does not trigger a lookup.
--define(LOOKUP_MAX_MS,30000).
+-define(STARTUP_MS,8000).
+-define(ATTEMPT_MS,1000).
+-define(CONTACTS,8).
 %% Devices this one has dealt with, most recent first.
 -define(ENCOUNTERED,64).
-%% Devices Reception reports reachable on the Session mailbox (a neighbour source).
--define(REACHABLE,32).
 start_link() -> gen_server:start_link(ba_session_scope:registration(?MODULE),?MODULE,[],[]).
 status() -> gen_server:call(ba_session_scope:ref(?MODULE),status).
 audio_view() -> gen_server:call(ba_session_scope:ref(?MODULE),audio_view).
@@ -42,8 +29,7 @@ resend_chat() -> gen_server:cast(ba_session_scope:ref(?MODULE),resend_chat).
 init([]) ->
     {Pub,Private} = ba_authentication:identity(),Id = binary:encode_hex(Pub),
     {ok,Config} = ba_session_scope:get_env(session_membership),
-    S = boot(Config,#{id => Id,private => Private,rejected => 0}),
-    erlang:send_after(250,self(),tick),{ok,S}.
+    {ok,boot(Config,#{id => Id,private => Private,rejected => 0})}.
 %% Creating writes the permanent link; the creator then participates like anyone.
 boot(#{mode := create,name := Name,receptions := URLs} = Config,#{id := Id} = S) ->
     ok = ba_invitation:urls(URLs),true = ba_session_records:valid_name(Name),
@@ -73,9 +59,9 @@ start(Link,I,Primary,#{id := Id}=S) ->
     Ready = S#{envelope => ba_authentication:envelope_key(Secret),invitation => Invitation,
         join => ba_authentication:join(Session,Id,InvitationKey),link => Link,session => Session,authority => Creator,
         cap => ba_invitation:mailbox(Secret),name => maps:get(name,Saved,maps:get(<<"name">>,I)),urls => URLs,primary => Primary,
-        held => Held,settings => #{},reachable => #{},encountered => [],
-        state => authorized,active => #{},dropped => #{},present => [],looked => #{},
-        next_lookup => now_ms(),lookup_backoff => ?LOOKUP_MS,last_refresh => now_ms()},
+        held => Held,settings => #{},encountered => [],contacts => [],
+        state => authorized,active => #{},present => [],receptions => #{},startup => waiting,
+        recent => maps:get(neighbours,Saved,[]),target => min(?CONTACTS,max(1,ba_settings:app(neighbour_target,4)))},
     ok = ba_reception:configure(Session,URLs,Primary,#{}),
     ok = ba_reception:advertise(maps:get(cap,Ready)),
     publish(checkpoint(ba_privileges:promise_held(Ready))).
@@ -90,8 +76,8 @@ audio_changed(S,S) -> ok;
 audio_changed(S,Next) ->
     %% Matching the input fields first skips even building the contact list on idle ticks.
     case {S,Next} of
-        {#{state := State,held := Held,encountered := Seen,reachable := Routes},
-         #{state := State,held := Held,encountered := Seen,reachable := Routes}} -> ok;
+        {#{state := State,held := Held,encountered := Seen,contacts := Contacts},
+         #{state := State,held := Held,encountered := Seen,contacts := Contacts}} -> ok;
         _ -> case audio_view(S)=:=audio_view(Next) of
             true -> ok;
             false -> ba_device_handler:audio_input_changed()
@@ -112,7 +98,7 @@ on_call(status,_,S) ->
         grant_holders => ba_privileges:grant_holders(S),name => ba_session_records:name(S),owner => maps:get(authority,S),
         requests => ba_privileges:open_requests(S),
         state => maps:get(state,S),grant_holder_present => grant_holder_present(S),
-        members => known(S),participants => maps:get(present,S),
+        members => known(S),participants => maps:get(present,S),neighbour_discovery => discovery_status(S),
         device_facts => maps:with(known(S),ba_gossip:values(<<"device">>)),
         rejected => maps:get(rejected,S)},S};
 on_call(current,_,#{state := authorized} = S) -> {reply,{ok,view(S)},S};
@@ -153,6 +139,12 @@ on_cast({response_time,Request},S) -> {_,Next} = response_time(Request,S),{norep
 %% From gossip: another Device's wish, an answer about this Device, a kick.
 on_cast({wish,Device,What,Value},#{state := authorized}=S) ->
     {noreply,wish(ba_privileges:holds(grant,S),Device,What,Value,S)};
+on_cast({privilege_wish,From,Device,Wire,Rev},#{state := authorized}=S) ->
+    Next = ba_privileges:wished(ba_privileges:holds(grant,S),Device,Wire,S),
+    %% An automatic answer and this decision are queued in order to gossip.
+    %% An open wish can continue while a manual decision is pending.
+    ba_gossip:continue_wish(From,Device,Wire,Rev),
+    {noreply,Next};
 on_cast({answered,Wire},#{state := authorized}=S) -> {noreply,ba_privileges:answered(Wire,S)};
 on_cast({kicked,_By},#{state := authorized}=S) -> {noreply,kicked(S)};
 %% Gossip started after this process (or again): what this Device promised
@@ -166,97 +158,203 @@ on_cast(gossip_started,#{state := authorized,settings := Settings}=S) ->
 %% A newly learned Session name is saved, for the next start.
 on_cast(gossip_changed,#{state := authorized}=S) ->
     {noreply,publish(case ba_session_records:name(S)=:=maps:get(named,S,undefined) of true -> S;false -> checkpoint(S) end)};
-%% A Device this one dealt with: a candidate neighbour.
+%% A Device this one dealt with is shown locally. It is not a neighbour offer.
 on_cast({encountered,Peer,_Revision},#{state := authorized}=S) ->
-    Seen = lists:sublist([Peer|lists:delete(Peer,maps:get(encountered,S))],?ENCOUNTERED),
-    %% A Device met is a candidate neighbour at once (it may be a newcomer
-    %% introducing itself).
-    {noreply,publish(refresh(S#{encountered := Seen}))};
+    {noreply,publish(encounter(Peer,S))};
 %% A Device said it is here or gone (gossip): presence changes now.
 on_cast(refresh,S) -> {noreply,refresh(S)};
+on_cast({introduction,Peer,Attempt,Hops,Packet},#{state := authorized}=S) ->
+    %% Take the attempt if we can use this neighbour. Otherwise keep it moving.
+    case available(Peer,S) andalso not ba_direct_path:connected(Peer) of
+        true -> ba_direct_path:probe(Peer,{introduction,Attempt});
+        false -> ba_gossip:continue_introduction(Attempt,Hops,Packet)
+    end,
+    {noreply,S};
+on_cast({neighbour,Peer,Join,Decision},#{state := authorized}=S) ->
+    {noreply,neighbour(Peer,Join,Decision,S)};
 on_cast(_,S) -> {noreply,S}.
 
-on_info(tick,S1) ->
-    Now = now_ms(),
-    S2 = case Now-maps:get(last_refresh,S1) >= ?REFRESH_MS of
-        true -> refresh(S1#{last_refresh := Now});
-        false -> S1
-    end,
-    erlang:send_after(250,self(),tick),{noreply,lookup(S2)};
-on_info({reception_event,_,connected},S) ->
-    %% A Reception became usable: ask it now if this Device has no neighbour.
-    {noreply,lookup(S#{next_lookup := now_ms()})};
-on_info({reception_event,_,_},S) -> {noreply,S};
-on_info({lookup,URL,{ok,Owners}},#{id := Id,reachable := Reachable}=S) when is_list(Owners) ->
-    Present = [O || O <- lists:usort(Owners),O=/=Id,ba_hex:valid(O,64)],
-    %% A sticky random sample (peer sampling): keep neighbours still present,
-    %% fill free places at random. Nobody needs the whole Session.
-    Kept = [O || O <- maps:get(URL,Reachable,[]),lists:member(O,Present)],
-    Fresh = [O || {_,O} <- lists:sort([{rand:uniform(),O} || O <- Present--Kept])],
-    Found = lists:sort(lists:sublist(Kept++Fresh,?REACHABLE)),
-    %% What the Session mailbox showed, and when: presence until gossip says more.
-    {noreply,refresh(S#{reachable := Reachable#{URL => Found},looked := (maps:get(looked,S))#{URL => {now_ms(),Present}}})};
-on_info({lookup,_,_},S) -> {noreply,S};
+%% An introduction path is temporary until both Devices choose it.
+on_info(path_ready,#{startup := waiting,id := Id,recent := Recent}=S) ->
+    Join = fresh(16), Now = now_ms(),
+    Saved = lists:sublist([P || P <- Recent,P=/=Id,ba_hex:valid(P,64)],4),
+    Start = #{join => Join,until => Now+?STARTUP_MS,next => Now,queue => Saved,
+              tried => #{},asked => #{},resampled => false,ready => [],requested => #{}},
+    erlang:send_after(?STARTUP_MS,self(),{startup_done,Join}),
+    {noreply,start_attempt(S#{startup := Start})};
+on_info(path_ready,S) ->
+    %% A transport worker restart lost its paths. Maintenance is a later step.
+    {noreply,refresh(S#{active := #{}})};
+on_info({reception_event,URL,connected},#{receptions := Receptions}=S) ->
+    {noreply,discover(S#{receptions := Receptions#{URL => true}})};
+on_info({reception_event,URL,disconnected},#{receptions := Receptions}=S) ->
+    {noreply,S#{receptions := maps:remove(URL,Receptions)}};
+on_info({startup_contacts,Join,Kind,{ok,Owners}},#{id := Id,contacts := Contacts,
+        startup := #{join := Join,queue := Queue,tried := Tried}=Start}=S) ->
+    Candidates = [P || P <- Owners,P=/=Id,ba_hex:valid(P,64)],
+    Fresh = [P || P <- Candidates,not maps:is_key(P,Tried),not lists:member(P,Queue)],
+    Ordered = case Kind of initial -> Queue++Fresh;refresh -> Fresh++Queue end,
+    %% An empty first sample may precede the other Devices' advertisements.
+    [erlang:send_after(?ATTEMPT_MS,self(),{startup_next,Join}) || Kind=:=initial,Ordered=:=[],map_size(Tried)=:=0],
+    %% Media and reads can still use the bounded Reception contacts.
+    Next = S#{contacts := lists:sublist(Contacts++(Candidates--Contacts),?CONTACTS),
+             startup := Start#{queue := lists:sublist(Ordered,?CONTACTS-map_size(Tried))}},
+    {noreply,start_attempt(publish(Next))};
+on_info({startup_contacts,Join,initial,{error,_}},S) ->
+    on_info({startup_contacts,Join,initial,{ok,[]}},S);
+on_info({startup_next,Join},#{startup := #{join := Join,requested := Requested}}=S) ->
+    [ba_gossip:neighbour(Peer,Join,<<"request">>) || Peer <- maps:keys(Requested),ba_direct_path:connected(Peer)],
+    {noreply,start_attempt(resample(offer_neighbours(S)))};
+on_info({startup_done,Join},#{startup := #{join := Join}}=S) ->
+    {noreply,finish_startup(S)};
+on_info({path_up,Peer,Via},S) ->
+    {noreply,refresh(path_up(Peer,Via,S))};
+on_info({path_down,Peer},#{active := Active}=S) ->
+    Next = refresh(release_request(Peer,S#{active := maps:remove(Peer,Active)})),
+    {noreply,offer_neighbours(Next)};
 on_info(_,S) -> {noreply,S}.
 
-%% Reception lists Devices present on the Session mailbox: first contacts,
-%% not a membership list. Asked only while the active view is empty (joining,
-%% or every neighbour lost; PLAN 4c step 5); lookups run outside this process.
-lookup(#{state := authorized,active := Active,next_lookup := At,lookup_backoff := Backoff}=S) when map_size(Active)=:=0 ->
-    case now_ms() >= At of
-        true -> discover(S),S#{next_lookup := now_ms()+Backoff,lookup_backoff := min(?LOOKUP_MAX_MS,Backoff*2)};
+start_attempt(#{startup := #{until := Until}}=S) ->
+    case now_ms() < Until of
+        true -> try_contact(discover(S),now_ms());
+        false -> finish_startup(S)
+    end;
+start_attempt(S) -> S.
+try_contact(#{startup := #{next := Next}}=S,Now) when Now<Next -> S;
+try_contact(#{startup := #{queue := [Peer|Rest],tried := Tried,join := Join}=Start}=S,Now) ->
+    Attempt = fresh(16),
+    erlang:send_after(?ATTEMPT_MS,self(),{startup_next,Join}),
+    Next = S#{startup := Start#{queue := Rest,tried := Tried#{Peer => Attempt},next := Now+?ATTEMPT_MS}},
+    case ba_direct_path:connected(Peer) of
+        true -> path_up(Peer,reception,Next);
+        false -> ba_direct_path:probe(Peer,reception),Next
+    end;
+try_contact(S,_) -> S.
+
+%% After trying a saved neighbour, start looking up fresh contacts at the next
+%% attempt. Reception replies are candidates for this startup only.
+discover(#{startup := #{tried := Tried,queue := Queue,asked := Asked}=Start,
+           receptions := Receptions,active := Active}=S) when map_size(Active)=:=0 ->
+    case map_size(Tried)+length(Queue)<?CONTACTS andalso
+         (Queue=:=[] orelse map_size(Tried)>0) andalso now_ms()>=maps:get(next,Start) of
+        true ->
+            URLs = maps:keys(maps:without(maps:keys(Asked),Receptions)),
+            lookup_contacts(initial,URLs,S),
+            S#{startup := Start#{asked := maps:merge(Asked,maps:with(URLs,Receptions))}};
         false -> S
     end;
-lookup(S) -> S#{lookup_backoff := ?LOOKUP_MS}.
-discover(#{urls := URLs,cap := Cap}) ->
-    Self = self(),
-    [ba_session_scope:spawn(fun() ->
-        Self ! {lookup,URL,try ba_reception:lookup(URL,Cap) catch _:_ -> {error,unavailable} end}
-    end) || URL <- URLs],ok.
+discover(S) -> S.
 
-%% ---- Active view ---------------------------------------------------------------------------
-%% Known Devices: met in gossip, found through Reception, or heard of through
-%% their own `device` promise (the passive view; gossip spreads those, so no
-%% separate shuffle is needed). A Device is present while it was heard in the
-%% last ?LOST_MS, has a connected direct path, or a recent look at the Session
-%% mailbox listed it; not when it promised it left (`here` false: Leave and
-%% shutdown say so at once), and not when the newest look missed it and
-%% nothing was heard from it since (a crash). Published on change.
-refresh(#{state := authorized,id := Id}=S) ->
-    Now = now_ms(),
-    Heard = ba_gossip:heard(),
-    Paths = try ba_direct_path:status() catch exit:_ -> #{} end,
-    Here = ba_gossip:values(<<"here">>),
-    Looks = maps:values(maps:get(looked,S)),
-    Listed = fun(P) -> lists:any(fun({At,Owners}) -> Now-At < ?LOST_MS andalso lists:member(P,Owners) end,Looks) end,
-    %% Missed by a look made after it was last heard.
-    Missed = fun(P) -> Looks=/=[] andalso not Listed(P) andalso
-        case maps:find(P,Heard) of
-            {ok,Age} -> lists:any(fun({At,_}) -> At > Now-Age end,Looks);
-            error -> true  % never heard, and not in the mailbox
-        end end,
-    Alive = fun(P) -> maps:get(P,Here,true)=/=false andalso not Missed(P) andalso (maps:get(P,Heard,infinity) < ?LOST_MS
-        orelse maps:get(state,maps:get(P,Paths,#{}),none)=:=connected orelse Listed(P)) end,
-    Known = lists:usort(maps:get(encountered,S)++reachable(S)++maps:keys(ba_gossip:values(<<"device">>)))--[Id],
-    {Active,Dropped} = select(maps:get(active,S),Known,Alive,maps:get(dropped,S),Now),
-    Present = [P || P <- Known,Alive(P)],
-    case Active=:=maps:get(active,S) andalso Present=:=maps:get(present,S) of
-        true -> S#{dropped := Dropped};
-        false -> publish(S#{active := Active,dropped := Dropped,present := Present})
+%% While isolated, get one newer sample if the first look was empty or two
+%% attempts went by without a link. The total contact-attempt budget stands.
+resample(#{startup := #{resampled := false,asked := Asked,queue := Queue,tried := Tried,until := Until}=Start,
+           active := Active,receptions := Receptions}=S)
+        when map_size(Active)=:=0,map_size(Asked)>0,map_size(Tried)<?CONTACTS,
+             map_size(Receptions)>0,(Queue=:=[] orelse map_size(Tried)>=2) ->
+    case now_ms()<Until of
+        true -> lookup_contacts(refresh,maps:keys(Receptions),S),S#{startup := Start#{resampled := true}};
+        false -> S
     end;
+resample(S) -> S.
+
+lookup_contacts(Kind,URLs,#{startup := #{join := Join},cap := Cap}) ->
+    Self = self(),
+    [ba_session_scope:spawn(fun() -> Self ! {startup_contacts,Join,Kind,ba_reception:lookup(URL,Cap)} end) || URL <- URLs].
+
+path_up(Peer,Via,#{startup := #{join := Join,tried := Tried,ready := Ready}=Start}=S) ->
+    case {maps:find(Peer,Tried),Via} of
+        {{ok,Attempt},_} ->
+            ba_gossip:introduce(Peer,Join,Attempt),
+            offer_neighbours(S#{startup := Start#{ready := add_once(Peer,Ready)}});
+        {error,{introduction,Attempt}} ->
+            case lists:member(Attempt,maps:values(Tried)) of
+                true -> offer_neighbours(S#{startup := Start#{ready := add_once(Peer,Ready)}});
+                false -> S
+            end;
+        _ -> S
+    end;
+path_up(_,_,S) -> S.
+
+offer_neighbours(#{startup := #{join := Join,ready := Ready,requested := Requested,until := Until}=Start,
+                   target := Target,active := Active}=S) ->
+    Slots = Target-map_size(Active)-map_size(Requested),
+    case now_ms()<Until andalso Slots>0 of
+        true ->
+            Peers = lists:sublist([P || P <- Ready,not maps:is_key(P,Active),not maps:is_key(P,Requested),
+                                       ba_direct_path:connected(P)],Slots),
+            [ba_gossip:neighbour(P,Join,<<"request">>) || P <- Peers],
+            S#{startup := Start#{ready := Ready--Peers,requested := maps:merge(Requested,maps:from_keys(Peers,true))}};
+        false -> S
+    end;
+offer_neighbours(S) -> S.
+
+%% An outbound request reserves a slot until it is answered or the startup
+%% expires. A simultaneous request from the same Device shares that slot.
+neighbour(Peer,Join,<<"request">>,S) ->
+    case ba_direct_path:connected(Peer) of
+        true ->
+            case available(Peer,S) of
+                true -> ba_gossip:neighbour(Peer,Join,<<"accepted">>),accept_neighbour(Peer,S);
+                false -> ba_gossip:neighbour(Peer,Join,<<"full">>),S
+            end;
+        false -> S
+    end;
+neighbour(Peer,Join,Decision,#{startup := #{join := Join,requested := Requested,until := Until}}=S)
+        when is_map_key(Peer,Requested) ->
+    case now_ms()<Until andalso Decision=:= <<"accepted">> andalso ba_direct_path:connected(Peer) of
+        true -> accept_neighbour(Peer,S);
+        false -> offer_neighbours(release_request(Peer,S))
+    end;
+neighbour(_,_,_,S) -> S.
+
+available(Peer,#{active := Active,target := Target,startup := Start}) ->
+    Requested = case Start of #{requested := R} -> R;_ -> #{} end,
+    %% Both ends count an edge. Leave room for arrivals after this Device
+    %% finishes its own search, or a full small mesh cannot grow.
+    not ba_device_state:excluded(Peer) andalso
+        (maps:is_key(Peer,Active) orelse maps:is_key(Peer,Requested) orelse
+         map_size(Active)+map_size(Requested)<3*Target).
+
+accept_neighbour(Peer,#{active := Active,recent := Recent,target := Target}=S) ->
+    case maps:is_key(Peer,Active) of
+        true -> S;
+        false ->
+            ba_direct_path:activate(Peer),
+            Next = release_request(Peer,encounter(Peer,S#{active := Active#{Peer => true},
+                        recent := lists:sublist([Peer|lists:delete(Peer,Recent)],?CONTACTS)})),
+            Ready = refresh(checkpoint(Next)),
+            case map_size(Active)+1>=Target of
+                true -> finish_startup(Ready);
+                false -> offer_neighbours(Ready)
+            end
+    end.
+
+release_request(Peer,#{startup := #{requested := Requested,ready := Ready}=Start}=S) ->
+    S#{startup := Start#{requested := maps:remove(Peer,Requested),ready := lists:delete(Peer,Ready)}};
+release_request(_,S) -> S.
+
+finish_startup(#{startup := #{tried := Tried,resampled := Resampled},active := Active,contacts := Contacts}=S) ->
+    ba_gossip:end_introductions(maps:values(Tried)),
+    Summary=#{contacts => length(Contacts),attempts => map_size(Tried),resampled => Resampled,
+              connected_contacts => length([P || P <- maps:keys(Tried),ba_direct_path:connected(P)]),
+              accepted => map_size(Active)},
+    S#{startup := done,startup_result => Summary};
+finish_startup(S) -> S.
+
+discovery_status(#{active := Active}) when map_size(Active)>0 -> connected;
+discovery_status(#{startup := done}) -> no_neighbours;
+discovery_status(_) -> searching.
+
+add_once(Peer,Peers) ->
+    case lists:member(Peer,Peers) of true -> Peers;false -> Peers++[Peer] end.
+encounter(Peer,#{encountered := Seen}=S) ->
+    S#{encountered := lists:sublist([Peer|lists:delete(Peer,Seen)],?ENCOUNTERED)}.
+
+refresh(#{state := authorized,active := Active,present := Previous}=S) ->
+    Here = ba_gossip:values(<<"here">>),
+    Present = lists:sort([Peer || Peer <- maps:keys(Active),ba_direct_path:connected(Peer),maps:get(Peer,Here,true)=/=false]),
+    case Present=:=Previous of true -> S;false -> publish(S#{present := Present}) end;
 refresh(S) -> S.
-%% The active view after one look: neighbours still alive (or added less than
-%% ?LOST_MS ago) stay; the lost cool down; free places are filled at random
-%% from the known, leaving out the cooling unless they are alive again.
-select(Active,Known,Alive,Dropped0,Now) ->
-    Dropped1 = maps:filter(fun(_,Until) -> Until > Now end,Dropped0),
-    {Keep,Lost} = maps:fold(fun(P,Since,{K,L}) ->
-        case Alive(P) orelse Now-Since < ?LOST_MS of true -> {K#{P => Since},L};false -> {K,[P|L]} end
-    end,{#{},[]},Active),
-    Dropped = lists:foldl(fun(P,D) -> D#{P => Now+?COOLDOWN_MS} end,Dropped1,Lost),
-    Pool = [P || P <- Known,not maps:is_key(P,Keep),not maps:is_key(P,Dropped) orelse Alive(P)],
-    Fill = lists:sublist([P || {_,P} <- lists:sort([{rand:uniform(),P} || P <- Pool])],max(0,?ACTIVE-map_size(Keep))),
-    {maps:merge(Keep,maps:from_list([{P,Now} || P <- Fill])),Dropped}.
 
 %% A wish heard by gossip. A grant holder (first argument) writes the Session
 %% setting asked for; a privilege wish goes to ba_privileges.
@@ -301,12 +399,12 @@ wish_aloud(Setting,Value) -> ba_gossip:promise(<<"wish:",Setting/binary>>,Value)
 %% ---- Saving and publishing ---------------------------------------------------------------
 %% Something this Device holds or wrote changed: saved and shown.
 changed(S) -> publish(checkpoint(S)).
-checkpoint(#{session := Session,link := Link,held := Held}=S) ->
+checkpoint(#{session := Session,link := Link,held := Held,recent := Recent}=S) ->
     Saved = ba_device_store:load(held_privileges,#{}),
     Kept = maps:from_list(lists:sublist(lists:reverse(lists:keysort(2,
         [{K,maps:get(at,V,0)} || {K,V} <- maps:to_list(maps:remove(Session,Saved))])),31)),
     Name = ba_session_records:name(S),
-    ok = save(held_privileges,(maps:with(maps:keys(Kept),Saved))#{Session => #{link => Link,held => Held,name => Name,at => erlang:system_time(second)}}),
+    ok = save(held_privileges,(maps:with(maps:keys(Kept),Saved))#{Session => #{link => Link,held => Held,name => Name,neighbours => Recent,at => erlang:system_time(second)}}),
     ba_join:remember(self(),#{name => Name,session => Session,config => #{mode => join,invitation => Link}}),S#{named => Name}.
 save(Name,Data) ->
     try ba_device_store:save(Name,Data)
@@ -336,8 +434,8 @@ chat(Event) -> case ba_session_scope:whereis(ba_chat) of undefined -> ok;Chat ->
 %% Dark Sessions: the Devices shown are this one and the ones it has bumped
 %% into. There is no Manager; nobody knows the rest.
 known(#{id := Id}=S) -> [Id|lists:delete(Id,maps:get(encountered,S))].
-reachable(#{reachable := R}) -> lists:usort(lists:append(maps:values(R))).
-contacts(#{id := Id}=S) -> lists:delete(Id,lists:usort(maps:get(encountered,S)++reachable(S))).
+contacts(#{id := Id,encountered := Seen,contacts := Contacts}) ->
+    lists:delete(Id,lists:usort(Seen++Contacts)).
 grant_holder_present(#{id := Self}=S) ->
     lists:any(fun(Id) -> Id=:=Self orelse lists:member(Id,maps:get(present,S)) end,ba_privileges:grant_holders(S)).
 fresh(N) -> binary:encode_hex(crypto:strong_rand_bytes(N)).

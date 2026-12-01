@@ -53,7 +53,7 @@ defmodule Reception.RelayTest do
     assert {:error, :unavailable} = :ba_reception_sessions.command(sender, self(), envelope)
   end
 
-  test "capability lookup reports live owners without electing one" do
+  test "capability lookup samples mailbox advertisements without electing an owner" do
     cap = Base.encode16(:crypto.strong_rand_bytes(16))
     session = Base.encode16(:crypto.strong_rand_bytes(16))
     request = Base.encode16(:crypto.strong_rand_bytes(16))
@@ -73,6 +73,13 @@ defmodule Reception.RelayTest do
       assert :ok = :ba_reception_sessions.command(client, self(), lookup)
       assert_receive {:reception, %{op: "found", request: ^request, owners: found}}
       assert Enum.sort(found) == Enum.sort(Enum.map(owners, &elem(&1, 0)))
+      {closed, closed_pid} = List.last(owners)
+      ref = Process.monitor(closed_pid)
+      send(closed_pid, :stop)
+      assert_receive {:DOWN, ^ref, :process, ^closed_pid, :normal}
+      assert :ok = :ba_reception_sessions.command(client, self(), lookup)
+      assert_receive {:reception, %{op: "found", request: ^request, owners: after_disconnect}}
+      assert closed in after_disconnect
       # Reauthentication does not resurrect the identity's old advertisements.
       {first, first_pid} = hd(owners)
       :ok = :ba_reception_sessions.attach(first, first_pid)
@@ -80,11 +87,6 @@ defmodule Reception.RelayTest do
       assert_receive {:reception, %{op: "found", request: ^request, owners: remaining}}
       assert remaining == [elem(List.last(owners), 0)]
       assert :ok = :ba_reception_sessions.command(client, self(), %{lookup | "mailbox" => String.duplicate("0", 32)})
-      assert_receive {:reception, %{op: "found", request: ^request, owners: []}}
-      for {id, pid} <- owners do
-        :ok = :ba_reception_sessions.command(id, pid, %{"op" => "close", "mailbox" => cap})
-      end
-      assert :ok = :ba_reception_sessions.command(client, self(), lookup)
       assert_receive {:reception, %{op: "found", request: ^request, owners: []}}
     after
       for {_, pid} <- owners, do: send(pid, :stop)

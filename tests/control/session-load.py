@@ -217,6 +217,7 @@ async def exercise(args, paths, state, url, devices):
                       "chat_delivery_s": timing(list(delivery_seconds.values()), 0),
                       "not_joined_sample": not_joined[:5],
                       "missing_exchange_sample": [p.id for p in no_exchange[:5]],
+                      "missing_exchange_startup": await asyncio.gather(*(p.ask("load_startup") for p in no_exchange[:5])),
                       "missing_chat_sample": [p.id for p in no_chat[:5]]}), flush=True)
     return 0 if len(joined) == len(exchanges) == args.devices and len(delivery_seconds) == args.devices - 1 else 1
 

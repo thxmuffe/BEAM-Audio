@@ -1,5 +1,77 @@
 # Current implementation and validation
 
+## Forwarding stops when a wish is answered — 2026-12-01
+
+- Topics define `always` or `until_handled`. A grant holder that grants or
+  declines immediately sends its answer before the forwarding decision.
+  The answer identifies the wish by revision. Devices that know the answer
+  omit the old wish from forwarding and from greetings. A fresh wish stays
+  open. A Device that takes a join attempt starts the callback and stops the
+  walk. A Device that cannot take it can pass it along one more hop.
+- Reception samples all currently known mailbox advertisements, including
+  recently disconnected entries. A Device that remains isolated can ask
+  for one fresher sample during startup and still tries at most eight
+  contacts. The completed startup counts are available to the load probe.
+- Passed 39 focused BEAM tests, four Reception tests, and the privilege
+  and neighbour startup integration tests on loopback. The 16-Device run
+  reached all 16 and delivered chat to all 15 recipients. The 100-Device
+  run reached all 100, completed every signed exchange within 5.44 s, and
+  delivered chat to all 99 recipients within 16 ms. This run does not
+  establish the cause of the earlier miss or verify real-network behavior.
+
+## Device records stay between neighbours — 2026-12-01
+
+- Device facts, presence and playback status travel directly from their author.
+  A new neighbour gets this Device's own facts and the live river records.
+  When a link closes, its remote Device records and playback status are cleared.
+  Session records such as publications, privileges and chat still use the river.
+- Moved the signed record format and schemas into `ba_gossip_record` and
+  application dispatch into `ba_gossip_events`. `ba_gossip` still owns the
+  record store and transport decisions.
+- All 39 focused tests passed, including rejecting relayed Device facts and
+  clearing them when a link closes. The Session membership test passed on
+  loopback. A 16-Device loopback run completed all signed exchanges and
+  delivered chat to all 15 recipients. Devices need the updated topic scope
+  to exchange Device facts. Real-network behavior remains unverified.
+- The 100-Device loopback run did not pass. All 100 accepted the invitation,
+  99 completed a signed exchange, and 99 were reachable from the chat
+  sender over UDP. The same Device missed both the signed exchange and the
+  chat. The other 98 recipients received chat within 14 ms. The UDP graph
+  had 512 neighbour entries across the 100 Devices, counting both directions.
+
+## Shared handling for gossip and addressed records — 2026-12-01
+
+- The topic definition now sets delivery and retention alongside validation
+  and lifetime. Sending and receiving both use that policy. Stream setup
+  and read answers use the same local signing path as retained records.
+- First-contact and callback ICE records use the same verifier, revision
+  history, and path handler. The introduction envelope supplies the return
+  route. Join promises, neighbour decisions and ordinary addressed relays
+  share the record verifier. Stream setup and read answers use the same
+  topic dispatch as other records. The wire format stays the same.
+- All 28 focused tests passed, including duplicate ICE records arriving by
+  different routes. The loopback startup test passed, including a callback
+  from a Device detached from Reception.
+
+## Startup neighbour discovery — 2026-12-01
+
+- Joining and reopening use one eight-second round. Try recent neighbour IDs
+  first, then sample up to eight possible contacts from Reception when needed.
+  Start contact attempts one second apart and exchange fresh ICE details.
+  Only accepted neighbour IDs are saved. The default discovery target is four,
+  with room for inbound neighbours after reaching it.
+- A first contact can forward a signed join promise along a short walk. A
+  matching Device returns ICE setup along that route. Matching accepts all
+  candidates with room. The old lookup loop and selection from Session-wide
+  Device records are gone. Ongoing neighbour maintenance is deferred.
+- The core and the changed Reception Erlang module compiled. The 27 focused
+  EUnit tests passed. Loopback integration covered the startup deadline,
+  first link, a callback from a Device detached from Reception, saved-neighbour
+  fallback and the existing Session membership flows. A 16-Device loopback
+  run exchanged signed records on all 16 (last at 1.44 s) and delivered chat
+  to all 15 recipients. Real-network timing, NAT behavior and larger runs
+  remain unverified. The new introduction messages need updated Devices.
+
 ## Silence does not trigger discovery — 2026-12-01
 
 - Removed Reception lookups triggered by quiet Devices. Discovery still retries

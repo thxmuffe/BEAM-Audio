@@ -16,7 +16,7 @@
 -export([wire/1,parse/1,names/1,valid/1,has/2,promised/0,promised/1,holders/1,creator/0,may_publish/2]).
 -export([request/1,give/2,take/2,decline/2,set/2]).
 -export([holds/2,grant_holders/1,request_in/2,decline_in/3,change_in/4,set_in/3,set_held/3,
-         promise_held/1,open_requests/1,wished/4,answered/2]).
+         promise_held/1,open_requests/1,wished/4,answered/2,wish_answered/3]).
 
 %% On the wire a privilege is its name: grant, on_air, kick_everyone.
 wire(Privilege) when Privilege=:=grant;Privilege=:=on_air;Privilege=:=kick_everyone -> atom_to_binary(Privilege).
@@ -97,7 +97,13 @@ set_in(Device,Wires,S) ->
                 end
             end,{ok,S},creator())
     end.
-answer(Device,Wire,Held) -> ba_gossip:observe(Device,<<"privilege:",Wire/binary>>,#{<<"held">> => Held}).
+answer(Device,Wire,Held) ->
+    Choice=#{<<"held">> => Held},
+    Value=case ba_gossip:newest(Device,<<"wish:",Wire/binary>>) of
+        #{revision := Asked} -> Choice#{<<"wish_revision">> => Asked};
+        undefined -> Choice
+    end,
+    ba_gossip:observe(Device,<<"privilege:",Wire/binary>>,Value).
 
 %% This Device's own privileges: changed, promised and saved.
 set_held(Wire,Held,#{held := Old}=S) ->
@@ -145,13 +151,11 @@ open_requests(S) ->
 open(Device,Wire,#{id := Id,held := Held}) ->
     HeldBy = case Device of Id -> Held;_ -> promised(Device) end,
     case {lists:member(Wire,HeldBy),ba_gossip:newest(Device,<<"wish:",Wire/binary>>)} of
-        {false,#{revision := Asked}} -> answered_at(Device,Wire) < Asked;
+        {false,#{revision := Asked}} -> not wish_answered(Device,Wire,Asked);
         _ -> false
     end.
-answered_at(Device,Wire) ->
-    case ba_gossip:newest(Device,<<"privilege:",Wire/binary>>) of
-        #{revision := At} -> At;
-        undefined -> 0
-    end.
+wish_answered(Device,Wire,Asked) ->
+    lists:any(fun(#{value := Value}) -> maps:get(<<"wish_revision">>,Value,0)>=Asked end,
+        ba_gossip:about(Device,<<"privilege:",Wire/binary>>)).
 
 chat(Event) -> case ba_session_scope:whereis(ba_chat) of undefined -> ok;Chat -> Chat ! Event,ok end.

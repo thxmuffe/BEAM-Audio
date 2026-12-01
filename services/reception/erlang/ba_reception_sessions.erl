@@ -33,14 +33,15 @@ handle_info(sweep, S) ->
     {noreply, maps:filter(fun(_, E) -> is_pid(maps:get(pid, E)) orelse now_ms() - maps:get(seen, E) < 300000 end, S)};
 handle_info(_, S) -> {noreply, S}.
 
-%% Capability-scoped discovery only: no Owner election, claim or durable room.
-%% More than one live owner may advertise the same address.
-route(_, #{pid := Pid}, #{<<"op">> := <<"lookup">>, <<"request">> := Request,
+%% Sample advertisements for this mailbox, including disconnected entries
+%% until the sweep removes them. An introduction does not establish liveness.
+route(Self, #{pid := Pid}, #{<<"op">> := <<"lookup">>, <<"request">> := Request,
                          <<"mailbox">> := Cap, <<"session">> := Session}, S) ->
     case hex(Request,32) andalso hex(Cap,32) andalso hex(Session,32) of
         true ->
-            Owners=lists:sublist(lists:sort([Id || {Id,#{pid := Owner,boxes := Boxes}} <- maps:to_list(S),
-                is_pid(Owner),is_process_alive(Owner),maps:get(Cap,Boxes,undefined)=:=Session]),16),
+            Owners=[Id || {_,Id} <- lists:sublist(lists:sort([{rand:uniform(),Id} ||
+                {Id,#{boxes := Boxes}} <- maps:to_list(S),
+                Id=/=Self,maps:get(Cap,Boxes,undefined)=:=Session]),8)],
             Pid ! {reception,#{op => <<"found">>,request => Request,owners => Owners}},
             {ok,S};
         false -> {{error,invalid_lookup},S}

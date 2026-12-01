@@ -39,9 +39,3 @@ a_controlled_side_that_starts_over_gets_a_new_offer_test() ->
     ?assertEqual(restart,ba_direct_path:answer(controlling,path(<<"mine">>,<<"answer">>),setup(<<"fresh">>,null))),
     ?assertEqual(ignore,ba_direct_path:answer(controlling,path(<<"mine">>,<<"answer">>),setup(<<"answer">>,null))),
     ?assertEqual(ignore,ba_direct_path:answer(controlling,path(<<"mine">>,undefined),setup(<<"fresh">>,null))).
-
-
-an_inbound_only_path_survives_an_unrelated_fanout_update_test() ->
-    Peer= <<"inbound">>,
-    S=#{neighbours => [],failed => [],paths => #{Peer => path(undefined,undefined)}},
-    ?assertEqual({noreply,S},ba_direct_path:handle_cast({neighbours,[]},S)).

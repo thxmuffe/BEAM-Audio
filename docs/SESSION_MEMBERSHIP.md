@@ -84,10 +84,14 @@ invitation key.
 
 Every Device advertises the Session mailbox,
 sha256("beamaudio-session-mailbox/v1:" ‖ secret), on the link's Receptions.
-Reception's lookup is a source of neighbours (a sticky random sample of at most
-32), not membership. There is no Manager. Records spread by gossip
-(`ba_gossip`); the Device list shows this Device and the Devices it has
-encountered (at most 64).
+Reception's lookup offers up to eight possible contacts for startup. Each
+Device chooses its own neighbours. On restart it tries recent neighbour IDs
+first and exchanges fresh ICE details. The Session reports when it has
+reached a neighbour, or when the eight-second startup window ends without one.
+Session records such as active publications spread by gossip (`ba_gossip`).
+Device facts, presence and playback status stay on direct links. Each Device
+keeps live facts about itself and its neighbours. The Device list shows this
+Device and its own recent encounters (at most 64).
 
 ### Leave and return
 

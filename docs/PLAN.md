@@ -21,10 +21,10 @@ history and the 2026-11-21 on-device checklists, is in git history.
 are greeted ([ARCHITECTURE](ARCHITECTURE.md#session-gossip-the-river)). Open:
 direct paths to a restarted Device can take over 30 s to reconnect, and
 records it makes meanwhile wait for its first path (`session-privileges`
-line 141 fails about one run in three). A greeting sends every live record,
-one datagram each; measure that burst at 100 and 1000 Devices. Silence no
-longer triggers a Reception lookup; the Session's local refresh timer and
-the use of partial lookup results in presence detection still need review.
+line 141 failed about one run in three before startup discovery changed).
+Recheck reconnect time on real networks. A greeting sends live river records
+and this Device's own neighbour records, one datagram each. Measure that burst
+at 100 and 1000 Devices.
 
 See [Startup neighbour discovery](#startup-neighbour-discovery) for the
 implementation plan.
@@ -69,23 +69,25 @@ implementation plan.
 
 ## Startup neighbour discovery
 
-One startup procedure for joining and reopening a Session. Keep the
-neighbour target configurable, with four as the initial value to try.
+Implemented for joining and reopening a Session. The configurable discovery
+target defaults to four, with separate capacity for later inbound neighbours.
 One working neighbour is enough to start exchanging Session records.
 
 1. **Start with a bounded contact list.** Try recent neighbours by Device ID
    first, leaving room for fresh contacts. Save only IDs of neighbours that
    actually connected. Keep peer addresses, ports, ICE candidates and
    credentials in memory and exchange fresh details for each connection
-   attempt. Reception returns a varied sample of up to eight possibly
-   reachable Devices from the mailbox through the existing lookup response.
+   attempt. Reception samples up to eight mailbox advertisements at random,
+   including recently disconnected Devices, through the existing lookup
+   response.
    A missing ID says nothing about presence. Reception continues to route
    opaque setup messages. The Device owns matching, retries and neighbour
    selection.
 2. **Ask one contact to introduce the newcomer.** After a direct authenticated
    connection, the newcomer sends its signed join promise to the contact.
-   The contact forwards it along a short path of existing gossip links,
-   choosing one next neighbour at each hop and stopping at the hop limit.
+   The contact sends it along existing gossip links. A Device that can take
+   the attempt stops the walk and starts the callback. Otherwise the promise
+   continues to one next neighbour until the hop limit.
    The promise carries a join ID, an expiry and enough information to route
    a callback. The first implementation accepts all matches. Keep the
    matching decision in one place so it can later prefer coarse OS location,
@@ -99,15 +101,16 @@ One working neighbour is enough to start exchanging Session records.
    choose it. Send the existing gossip greeting on accepted neighbour paths.
 4. **Finish the startup attempt within eight seconds.** Start one attempt
    immediately and move to the next candidate after one second while below
-   target. Fetch fresh contacts after the first unsuccessful saved attempt
-   while discovery continues. Treat one second as the pace for trying the
+   target. Fetch fresh contacts after the first saved attempt if still
+   isolated. Allow one newer sample if the first look was empty or two
+   attempts have made no link. Treat one second as the pace for trying the
    next contact and measure time to the first link separately. Accept late
    callbacks within the startup window while there is room. Correlate
    callbacks by join ID, deduplicate repeats of the same introduction and
    count each neighbour once. End at the target or deadline, keep the links
-   that worked, and report zero reachable neighbours if none connected. Use asynchronous
-   messages and one-shot deadlines. Ongoing neighbour maintenance stays a
-   placeholder.
+   that worked, and report zero reachable neighbours if none connected. Use
+   asynchronous messages and one-shot deadlines. Ongoing neighbour maintenance
+   stays a placeholder.
 5. **Replace the old startup selection when the new path works.** Remove the
    dependence on Session-wide `device` records for choosing startup
    neighbours and retire the startup lookup loop that the new procedure

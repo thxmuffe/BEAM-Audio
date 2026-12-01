@@ -1,0 +1,72 @@
+%% Route accepted records to the processes that own their meaning.
+-module(ba_gossip_events).
+-export([deliver/2,stored/1,path_closed/1,handled/1,consider/2]).
+
+handled(#{topic := <<"wish:",Wire/binary>>,author := Device,revision := Asked}) ->
+    ba_privileges:valid([Wire]) andalso ba_privileges:wish_answered(Device,Wire,Asked);
+handled(_) -> false.
+
+consider(#{topic := <<"wish:",Wire/binary>>,author := Device,revision := Rev},From) ->
+    session({privilege_wish,From,Device,Wire,Rev}).
+
+stored(#{subject := Peer,topic := <<"kept:publication:",Source/binary>>}) ->
+    audio_event({publication_observed,Peer,Source});
+stored(_) -> ok.
+
+path_closed(Peer) -> ba_response_time:forget_playback(Peer).
+
+%% The path handler needs the return route for its next ICE promise.
+deliver(#{author := A,topic := <<"path">>,value := V},Via) -> ba_direct_path:setup(A,V,Via);
+deliver(Record,_) -> deliver(Record).
+
+%% The module that decides what a newer record means.
+deliver(#{author := A,topic := <<"device">>,value := #{<<"name">> := Name}}) ->
+    ba_saved_sessions:observe_name(A,Name),gen_server:cast(ba_session_scope:ref(ba_join),{peer_name,A,Name});
+deliver(#{author := A,topic := <<"playback">>,value := V,revision := R}) ->
+    ba_response_time:remote_playback(A,V#{<<"revision">> => R});
+deliver(#{topic := <<"publication:",_/binary>>}=R) -> audio_event(publication_event(R));
+deliver(#{author := A,topic := <<"levels">>,value := V}) -> ba_audio_observer:reported_levels(A,V);
+deliver(#{topic := <<"levels_interest">>}) -> ba_audio_observer:levels_interest();
+deliver(#{author := A,topic := <<"response">>,value := V,revision := R}) ->
+    ba_response_time:reported(A,V#{<<"revision">> => R});
+deliver(#{topic := <<"here">>}) -> gen_server:cast(ba_session_scope:ref(ba_session),refresh);
+deliver(#{topic := T}) when T=:= <<"privileges">>;T=:= <<"session_name">>;T=:= <<"response_setting">> ->
+    gen_server:cast(ba_session_scope:ref(ba_session),gossip_changed);
+deliver(#{author := A,topic := <<"wish:",What/binary>>,value := V}) -> session({wish,A,What,V});
+deliver(#{topic := <<"privilege:",Wire/binary>>}) -> session({answered,Wire});
+deliver(#{author := A,topic := T}) when T=:= <<"kick">>;T=:= <<"kick_everyone">> -> session({kicked,A});
+deliver(#{author := A,topic := <<"playback_",Kind/binary>>,value := V,revision := R}) ->
+    ba_playback_control:execute(A,V#{<<"kind">> => <<"playback_",Kind/binary>>},R);
+deliver(#{author := A,topic := <<"chat:",Id/binary>>,value := #{<<"text">> := Text},revision := R}) ->
+    case ba_session_scope:whereis(ba_chat) of
+        undefined -> ok;
+        Chat -> Chat ! {chat_line,A,Id,Text,R div 1000},ok
+    end;
+deliver(#{author := A,topic := <<"request:",_/binary>>,value := V,revision := R}) ->
+    ba_requests:deliver(A,V,R);
+deliver(#{author := A,topic := <<"neighbour">>,value := #{<<"join">> := Join,<<"decision">> := Decision}}) ->
+    session({neighbour,A,Join,Decision});
+deliver(#{topic := <<"kept:",Promise/binary>>,value := #{<<"kept">> := false,<<"revision">> := Seen}}) ->
+    keeper(Promise,Seen);
+deliver(#{topic := <<"kept:",_/binary>>}) -> ok;
+deliver(#{author := A,topic := <<"answer:",Block/binary>>,value := V}) ->
+    <<ReadId:32/binary,":",N/binary>> = Block,
+    ba_reads:answered(A,ReadId,binary_to_integer(N),V);
+deliver(#{author := A,topic := <<"listen:",Source/binary>>,value := V,revision := R}) -> stream_setup(A,R,{listen,Source,V});
+deliver(#{author := A,topic := <<"stream:",Source/binary>>,value := V,revision := R}) -> stream_setup(A,R,{stream,Source,V}).
+stream_setup(Author,Revision,Setup) -> audio_event({stream_setup,Author,Revision,Setup}).
+
+publication_event(#{author := A,topic := <<"publication:",Source/binary>>,value := V,revision := R}) ->
+    {publication,A,V#{<<"source">> => Source,<<"revision">> => R}}.
+
+%% The part of this Device that keeps each kind of promise answers "not kept".
+keeper(<<"publication:",Source/binary>>,Seen) -> audio_event({not_kept,Source,Seen});
+keeper(_,_) -> ok.
+
+audio_event(Message) ->
+    case ba_session_scope:whereis(ba_audio_receiver) of
+        undefined -> ok;
+        Pid -> Pid ! Message,ok
+    end.
+
+session(Event) -> gen_server:cast(ba_session_scope:ref(ba_session),Event).

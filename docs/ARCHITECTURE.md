@@ -35,20 +35,43 @@ shutdown. See [Session admission and policy](SESSION_MEMBERSHIP.md).
 
 A Device injects a new signed Session record into the river once. Every
 Device that accepts a newer record forwards that same signed record over
-UDP over every connected direct path, skipping the incoming neighbour. Paths
-are two-way: a Device's own active view (up to eight) plus the Devices that
-chose it, so a Device that joined after every view was full still hears.
-No digest, summary, acknowledgment, network retry or history pull. The
+UDP to its connected neighbours, skipping the incoming neighbour. Both
+Devices choose the link before sending river records on it. The startup
+target leaves room for later inbound neighbours. No digest, summary,
+acknowledgment, network retry or history pull. The
 latest local revision doubles as the duplicate filter. Publishing audio
 gives a Device no different forwarding role.
 
 When a direct path newly connects, each side greets the other once with
-every record it keeps that is still in force; the receiver keeps the newer
-ones and forwards them by the same rule. Nobody asks for anything: a record
+live river records and its own Device facts, presence, and playback status.
+Device records stay between direct neighbours and their live copies are
+discarded when the link closes. A Session has no global Device roster. The
+receiver keeps newer river records and forwards them by the same rule. A record
 reaches a Device that joined, restarted or was not yet connected as soon as
 it has a path. A connected neighbour graph is necessary, not a guarantee
 against UDP loss. ICE setup may use Reception to establish paths; the river
 itself never uses Reception, including when a path fails.
+
+Each topic defines when forwarding stops. A Session-wide record such as a
+publication uses `always`: neighbours forward the first copy. A privilege
+wish uses `until_handled`: a holder who immediately grants or declines it
+sends the answer in its place. An open wish continues while a manual decision
+is pending. The answer names the wish revision. Devices that know the answer
+omit the answered wish from forwarding and from greetings.
+
+On startup a Device tries saved neighbour IDs and up to eight total contacts.
+It uses Reception to get a random sample of mailbox advertisements and
+exchange fresh ICE details with a first contact. Recent disconnected contacts
+can appear in that sample. A Device that still has zero neighbours can get
+one fresh sample during startup. The newcomer asks a contact to forward a
+short-lived, signed join promise. A Device that can take the attempt starts
+the callback and stops the walk. The callback ICE exchange can return along
+the same route. Both first-contact and callback ICE promises use
+the same signature and freshness checks, revision history and topic handler.
+The envelope carries the temporary return route. Each Device counts only
+connected links it has accepted. Startup finishes at the target or after eight
+seconds. Path failures update the local view. Ongoing discovery and replacement
+are deferred.
 
 Communication is one way: nothing waits for a reply. Requests are records
 everyone keeps: a Device wishes for a privilege or a Session setting
@@ -56,11 +79,10 @@ everyone keeps: a Device wishes for a privilege or a Session setting
 (`privilege:<name>`) or writes the setting, a kick names its Device (`kick`,
 `kick_everyone`), playback control is `playback_step` and
 `playback_result`. Only the Device a record is about acts on it; every
-Device shows the same state. Only three things are addressed to one Device:
-ICE path setup, stream setup between a listener and a publisher, and reads
-of one Device's private state (Inspect). Session authentication and Device
-consent still apply. The gossip wire format changes with these topics;
-update Devices together.
+Device shows the same state. Neighbour decisions, ICE path setup, stream
+setup and private reads (Inspect) are sent to one Device. Session
+authentication and Device consent still apply. Both delivery scopes use the
+same signed record format.
 
 ### Session state changes are event-driven
 

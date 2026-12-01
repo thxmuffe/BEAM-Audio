@@ -105,6 +105,8 @@ command(#{<<"op">> := <<"load_neighbours">>},_,_) ->
         {ok,View} -> maps:with([session,neighbours],View);
         {error,Reason} -> #{error => Reason}
     end;
+command(#{<<"op">> := <<"load_startup">>},_,_) ->
+    maps:get(startup_result,sys:get_state(ba_session_scope:ref(ba_session)),#{});
 %% The edges the river forwards on: every connected direct path.
 command(#{<<"op">> := <<"load_udp_neighbours">>},_,_) ->
     case ba_session:current() of
@@ -128,6 +130,7 @@ command(#{<<"op">> := <<"load_chat_seen">>,<<"sender">> := From,<<"text">> := Te
     after 1000 -> #{error => chat_trace_timeout} end;
 %% The direct paths to neighbours: #{Peer => gathering | checking | connected}.
 command(#{<<"op">> := <<"direct">>},_,_) -> ba_direct_path:status();
+command(#{<<"op">> := <<"reception_detach">>},_,_) -> result(ba_reception:reset());
 %% What the gossip process holds: record count per topic and refusals.
 command(#{<<"op">> := <<"gossip">>},_,_) ->
     S=sys:get_state(ba_session_scope:ref(ba_gossip)),
@@ -157,8 +160,8 @@ command(#{<<"op">> := <<"attack">>,<<"peer">> := Peer},Id,_) ->
     {StrangerPub,StrangerPriv}=crypto:generate_key(eddsa,ed25519),Stranger=binary:encode_hex(StrangerPub),
     Facts=#{<<"name">> => <<"Forged">>,<<"playback_control">> => null,<<"audio_error">> => false},
     Now=erlang:system_time(millisecond),
-    Forged=ba_gossip:sign(Ctx,Id,FakePriv,{Id,<<"device">>,Facts},Now),
-    Uninvited=ba_gossip:sign(Ctx#{join := binary:copy(<<"0">>,128)},Stranger,StrangerPriv,{Stranger,<<"device">>,Facts},Now),
+    Forged=ba_gossip_record:sign(Ctx,Id,FakePriv,{Id,<<"device">>,Facts},Now),
+    Uninvited=ba_gossip_record:sign(Ctx#{join := binary:copy(<<"0">>,128)},Stranger,StrangerPriv,{Stranger,<<"device">>,Facts},Now),
     Seal=fun(P) -> ba_cose:encrypt0(Key,<<"beamaudio-gossip/v1:",Session/binary>>,
         ba_cose:encode(#{<<"kind">> => <<"river">>,<<"record">> => {bytes,P}})) end,
     Wires=[Seal(Forged),Seal(Uninvited),crypto:strong_rand_bytes(64)],
@@ -188,6 +191,10 @@ ensure_started() ->
         undefined ->
             application:load(ba_core),
             application:set_env(ba_core,clock_reference,system),
+            case os:getenv("BA_TEST_NEIGHBOUR_TARGET") of
+                "1" -> application:set_env(ba_core,neighbour_target,1);
+                _ -> ok
+            end,
             case os:getenv("BA_TEST_LOOPBACK_ICE") of
                 "1" ->
                     application:set_env(ba_core,direct_stun_urls,[]),

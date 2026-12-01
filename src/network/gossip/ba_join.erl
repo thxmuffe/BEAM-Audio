@@ -120,9 +120,11 @@ restore(Config,S) ->
     end.
 stop(S) ->
     case maps:find(monitor,S) of {ok,Ref} -> demonitor(Ref,[flush]);error -> ok end,
-    %% Others see this Device gone at once: its last promise, sent before its
-    %% gossip stops (and repeated through Reception as last words).
-    case ba_session_scope:whereis(ba_gossip) of undefined -> ok;_ -> ba_gossip:promise(<<"here">>,false) end,
+    %% Hand the departure promise to the direct paths before stopping them.
+    case ba_session_scope:whereis(ba_gossip) of
+        undefined -> ok;
+        _ -> try ba_gossip:observe_now(self,<<"here">>,false) catch exit:_ -> ok end
+    end,
     supervisor:terminate_child(ba_session_scope:ref(ba_sup),ba_session_runtime_sup),
     supervisor:delete_child(ba_session_scope:ref(ba_sup),ba_session_runtime_sup),
     ba_reception:reset(),(maps:with([remembered],S))#{state => idle,connection_state => unavailable}.
@@ -154,23 +156,25 @@ description(#{mode := join,invitation := Link}=C) ->
     #{name => maps:get(<<"name">>,I),session => maps:get(<<"session">>,I),config => C}.
 connection_view(#{remembered := undefined}) -> #{state => idle};
 connection_view(#{remembered := Saved}=S) ->
-    State=case maps:get(state,S) of
+    {State,Discovery}=case maps:get(state,S) of
         active -> case membership_status() of
-            #{state := ended} -> unavailable;
-            #{state := ending} -> unavailable;
-            #{state := authorized} -> joined;
-            _ -> rejoining
+            #{state := ended} -> {unavailable,undefined};
+            #{state := ending} -> {unavailable,undefined};
+            #{state := authorized,neighbour_discovery := D} -> {joined,D};
+            _ -> {rejoining,undefined}
         end;
-        idle -> maps:get(connection_state,S)
+        idle -> {maps:get(connection_state,S),undefined}
     end,
     Owner=owner_id(Saved),
     Label=maps:get(owner_name,Saved,owner_fallback(Owner)),
-    Message=case State of
-        joined -> <<"Connected">>;
-        rejoining -> <<"Rejoining Session — waiting for Reception and ",Label/binary,"…"/utf8>>;
-        unavailable -> <<"Could not reconnect to ",Label/binary,". That Device is unavailable or the Session has ended.">>;
-        failed -> <<"Could not restore the saved connection. Paste its invitation to join or start a fresh gathering.">>;
-        idle -> <<"Previous Session remembered">>
+    Message=case {State,Discovery} of
+        {joined,searching} -> <<"Looking for neighbours…"/utf8>>;
+        {joined,no_neighbours} -> <<"No neighbour reached">>;
+        {joined,connected} -> <<"Connected">>;
+        {rejoining,_} -> <<"Rejoining Session…"/utf8>>;
+        {unavailable,_} -> <<"Could not reconnect to ",Label/binary,". That Device is unavailable or the Session has ended.">>;
+        {failed,_} -> <<"Could not restore the saved connection. Paste its invitation to join or start a fresh gathering.">>;
+        {idle,_} -> <<"Previous Session remembered">>
     end,
     (maps:with([name,session],Saved))#{state => State,message => Message,owner => Owner,owner_name => Label}.
 owner_id(#{config := #{invitation := Link}}) ->
