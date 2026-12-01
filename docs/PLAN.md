@@ -26,6 +26,9 @@ one datagram each; measure that burst at 100 and 1000 Devices. Silence no
 longer triggers a Reception lookup; the Session's local refresh timer and
 the use of partial lookup results in presence detection still need review.
 
+See [Startup neighbour discovery](#startup-neighbour-discovery) for the
+implementation plan.
+
 1. **Owner test: Windows ↔ iPhone.** Rebuild OpenSound on Windows (Build.cmd)
    and the iPhone app (the shared engine changed: discontinuity rule, packet
    thread wake). Check: Windows plays the iPhone's broadcast; Windows ON AIR
@@ -63,6 +66,61 @@ the use of partial lookup results in presence detection still need review.
    media connection plays until the new one connects, and the engine no
    longer stalls 5 s on the switch); page zoom on iPhone and Mac; ON AIR pressed many
    times. Windows when its build is settled.
+
+## Startup neighbour discovery
+
+One startup procedure for joining and reopening a Session. Keep the
+neighbour target configurable, with four as the initial value to try.
+One working neighbour is enough to start exchanging Session records.
+
+1. **Start with a bounded contact list.** Try recent neighbours by Device ID
+   first, leaving room for fresh contacts. Save only IDs of neighbours that
+   actually connected. Keep peer addresses, ports, ICE candidates and
+   credentials in memory and exchange fresh details for each connection
+   attempt. Reception returns a varied sample of up to eight possibly
+   reachable Devices from the mailbox through the existing lookup response.
+   A missing ID says nothing about presence. Reception continues to route
+   opaque setup messages. The Device owns matching, retries and neighbour
+   selection.
+2. **Ask one contact to introduce the newcomer.** After a direct authenticated
+   connection, the newcomer sends its signed join promise to the contact.
+   The contact forwards it along a short path of existing gossip links,
+   choosing one next neighbour at each hop and stopping at the hop limit.
+   The promise carries a join ID, an expiry and enough information to route
+   a callback. The first implementation accepts all matches. Keep the
+   matching decision in one place so it can later prefer coarse OS location,
+   then IP commonality when location is unavailable. Devices can connect
+   without either hint. Other Devices leave the signed promise intact.
+3. **Use the existing ICE setup for callbacks.** Offers and answers travel
+   through the introducing contact, using the paths that carried the join
+   promise back to that contact. Keep this routing state only while an
+   introduction is pending. A neighbour counts once both sides accept and
+   the direct path is up. The introducing contact can count if both sides
+   choose it. Send the existing gossip greeting on accepted neighbour paths.
+4. **Finish the startup attempt within eight seconds.** Start one attempt
+   immediately and move to the next candidate after one second while below
+   target. Fetch fresh contacts after the first unsuccessful saved attempt
+   while discovery continues. Treat one second as the pace for trying the
+   next contact and measure time to the first link separately. Accept late
+   callbacks within the startup window while there is room. Correlate
+   callbacks by join ID, deduplicate repeats of the same introduction and
+   count each neighbour once. End at the target or deadline, keep the links
+   that worked, and report zero reachable neighbours if none connected. Use asynchronous
+   messages and one-shot deadlines. Ongoing neighbour maintenance stays a
+   placeholder.
+5. **Replace the old startup selection when the new path works.** Remove the
+   dependence on Session-wide `device` records for choosing startup
+   neighbours and retire the startup lookup loop that the new procedure
+   replaces. Keep link setup in `ba_direct_path`, forwarding in `ba_gossip`
+   and the startup decision with the joining Device. Scope changes to those
+   responsibilities so other consumers of Device records can be reviewed
+   separately.
+
+Use the existing Session integration harness to check a first join through
+an introducer, a restart with fresh connection details, and an unreachable
+first contact followed by a working one. Check that one link is usable in a
+two-Device Session, that zero links resolves at the deadline, and that late
+or duplicate callbacks cannot exceed the target.
 
 ## Next
 
@@ -322,6 +380,8 @@ the use of partial lookup results in presence detection still need review.
    Reception's random sample bounds introductions, and how DSP could be
    distributed across the Session's computing capacity. Measure fan-out
    before claiming support; do not raise limits instead.
+   [Startup neighbour discovery](#startup-neighbour-discovery) bounds the
+   contact list and introduction traffic for each join.
    *Owner, 2026-11-29:* Reception must be rethought for a join burst (millions
    joining at once): one Reception is a bottleneck however little it does.
    Directions to research: Receptions sharded by mailbox, or joining through
