@@ -2,19 +2,32 @@
 %% Consent/Contracts are local; publication and receiving never enable each other.
 -module(ba_audio_worker).
 -behaviour(gen_server).
--export([start_link/1,changed/1]).
--export([init/1,handle_call/3,handle_cast/2,handle_info/2,terminate/2]).
+-export([start_link/1,changed/1,input_changed/1]).
+-export([init/1,handle_continue/2,handle_call/3,handle_cast/2,handle_info/2,terminate/2]).
 start_link(Owner) -> gen_server:start_link(?MODULE,Owner,[]).
 changed(Pid) -> gen_server:cast(Pid,changed).
+input_changed(Pid) -> gen_server:cast(Pid,input_changed).
 init(Owner) ->
-    process_flag(trap_exit,true),monitor(process,Owner),self() ! tick,
-    {ok,#{owner => Owner,contracts => [],errors => #{}}}.
+    process_flag(trap_exit,true),monitor(process,Owner),
+    {ok,#{owner => Owner,contracts => [],errors => #{},retry => undefined},{continue,reconcile}}.
+handle_continue(reconcile,S) -> {noreply,reconcile(S)}.
 handle_call(_,_,S) -> {reply,{error,unsupported},S}.
-handle_cast(changed,S) -> {noreply,reconcile(S#{errors := #{}})};
+handle_cast(changed,S) -> {noreply,queue(S#{errors := #{}})};
+handle_cast(input_changed,S) -> {noreply,queue(S)};
 handle_cast(_,S) -> {noreply,S}.
-handle_info(tick,S) -> erlang:send_after(250,self(),tick),{noreply,reconcile(S)};
+handle_info(reconcile,S) -> {noreply,reconcile(maps:remove(queued,S))};
+handle_info({timeout,Ref,retry},#{retry := Ref}=S) -> {noreply,queue(S#{retry := undefined})};
 handle_info({'DOWN',_,process,_,_},S) -> {stop,normal,S};
 handle_info(_,S) -> {noreply,S}.
+%% Several input notifications can represent one transition. Read the current
+%% values once after already queued notifications have been handled.
+queue(#{queued := true}=S) -> S;
+queue(S) -> self() ! reconcile,S#{queued => true}.
+
+retry(true,#{retry := undefined}=S) -> S#{retry := erlang:start_timer(1000,self(),retry)};
+retry(false,#{retry := Ref}=S) when is_reference(Ref) -> erlang:cancel_timer(Ref),S#{retry := undefined};
+retry(_,S) -> S.
+
 reconcile(S) ->
     %% The mic and speaker buttons are live actions on top of the gates: the
     %% microphone sends only while its button is on, the speaker plays unless muted.
@@ -32,14 +45,14 @@ reconcile(S) ->
     end,
     Requested=Gates#{microphone := maps:get(microphone,Gates) andalso ba_settings:get(mic_live,false) =:= true,
                      speaker := maps:get(speaker,Gates) andalso ba_settings:get(muted,false) =/= true},
-    OnAir=lists:member(<<"on_air">>,maps:get(privileges,ba_session:status(),[])),
+    {OnAir,Current}=ba_session:audio_view(),
     Desired=Requested#{broadcast := maps:get(broadcast,Requested) andalso OnAir},
     Consent=case ba_settings:app(audio_suspended,false) of
         true -> maps:map(fun(_,_) -> false end,Desired);false -> Desired
     end,
     [ba_audio_capture:stop(K) || K <- [microphone,broadcast],not maps:get(K,Consent),maps:get(state,ba_audio_capture:status(K))=/=stopped],
-    case ba_session:current() of
-        {ok,#{session := Session,contacts := Neighbours}} ->
+    case Current of
+        {ok,Session,Contacts} ->
             ok=ba_audio_sup:ensure_started(),
             Connected=S,
             Captured=lists:foldl(fun(K,Acc) -> capture(K,maps:get(K,Consent),Acc) end,Connected,[microphone,broadcast]),
@@ -47,7 +60,7 @@ reconcile(S) ->
             {Pub,_}=ba_authentication:identity(),Self=binary:encode_hex(Pub),
             Local=[ba_audio:describe(P) || P <- ba_audio:sources()],
             Publish=[{publish,P,maps:get(source_key,O),ba_device_state:contract(Session,Self,#{receiver => P,source => maps:get(source_key,O)})}
-                || P <- Neighbours,not ba_device_state:excluded(P),O <- Local],
+                || P <- Contacts,not ba_device_state:excluded(P),O <- Local],
             Offers=[O || O <- maps:get(offers,View),not ba_device_state:excluded(maps:get(device,O))],
             %% "Open your speakers": an ON AIR Device's offer asks this Device's
             %% Playback consent; with Ask, its user sees which Device asks.
@@ -97,10 +110,13 @@ reconcile(S) ->
             %% A Device is on air while it sends sound to the Session: this Device
             %% when it publishes a source, a peer when it offers one.
             OnAirNow=lists:usort([Self || Local=/=[]]++[maps:get(device,O) || O <- maps:get(offers,View)]),
-            maps:get(owner,S) ! {audio_state,self(),Audio},announce_on_air(OnAirNow,Captured#{contracts := Wanted});
+            maps:get(owner,S) ! {audio_state,self(),Audio},
+            Pending=lists:any(fun(#{state := State}) -> State=:=waiting_for_clock end,maps:values(Audio))
+                orelse lists:any(fun({error,_}) -> true;(_) -> false end,Playback),
+            announce_on_air(OnAirNow,retry(Pending,Captured#{contracts := Wanted}));
         _ ->
             Audio=maps:map(fun(_,B) -> #{state => case B of true -> waiting_for_membership;false -> disabled end} end,Consent),
-            maps:get(owner,S) ! {audio_state,self(),Audio},S#{on_air => []}
+            maps:get(owner,S) ! {audio_state,self(),Audio},retry(false,S#{on_air => []})
     end.
 %% Each change becomes a local chat line; the chat process owns the wording.
 announce_on_air(Now,S) ->

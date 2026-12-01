@@ -16,6 +16,24 @@ newest_publication_supplies_the_offer_and_off_air_removes_it_test() ->
         ?assertEqual({noreply,Off},ba_audio_receiver:handle_info({publication,Peer,publication(Key,1,Wire)},Off))
     end).
 
+%% Audio automation wakes for offer availability, not re-announcements.
+offer_availability_notifies_audio_automation_test() ->
+    fixture(fun(S,Peer) ->
+        true=register(ba_device_handler,self()),
+        try
+            Key= <<"microphone">>,Wire=wire(Key),
+            {noreply,Live}=ba_audio_receiver:handle_info({publication,Peer,publication(Key,1,Wire)},S),
+            audio_input_changed(),
+            {noreply,Again}=ba_audio_receiver:handle_info({publication,Peer,publication(Key,2,Wire)},Live),
+            receive {'$gen_cast',audio_input_changed} -> error(repeated_offer_woke_worker) after 0 -> ok end,
+            {noreply,_}=ba_audio_receiver:handle_info({publication,Peer,publication(Key,3,null)},Again),
+            audio_input_changed()
+        after unregister(ba_device_handler) end
+    end).
+
+audio_input_changed() ->
+    receive {'$gen_cast',audio_input_changed} -> ok after 1000 -> error(no_audio_input_event) end.
+
 %% A Device on air acquired on_air first (PLAN 4d): listeners do not check.
 another_devices_system_audio_is_trusted_test() ->
     fixture(fun(S,Peer) ->

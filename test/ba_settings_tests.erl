@@ -37,6 +37,24 @@ file_overrides_launch_configuration_test() -> fixture(fun(_) ->
     os:unsetenv("BA_SETTINGS_TEST"),application:unset_env(ba_core,settings_test)
 end).
 
+live_audio_buttons_notify_after_the_write_test() -> fixture(fun(_) ->
+    true=register(ba_device_handler,self()),
+    try
+        ok=ba_settings:put(mic_live,true),
+        audio_setting_changed(mic_live,true),
+        ok=ba_settings:put(mic_live,true),
+        ok=ba_settings:put(name,<<"Not an audio input">>),
+        receive {'$gen_cast',audio_changed} -> error(unchanged_audio_input) after 0 -> ok end,
+        ?assertEqual(true,ba_settings:update(muted,fun(X) -> not X end,false)),
+        audio_setting_changed(muted,true)
+    after unregister(ba_device_handler) end
+end).
+
+audio_setting_changed(Key,Value) ->
+    receive
+        {'$gen_cast',audio_changed} -> ?assertEqual(Value,ba_settings:get(Key,undefined))
+    after 1000 -> error(no_audio_setting_event) end.
+
 restart() -> gen_server:stop(ba_settings),{ok,_}=ba_settings:start_link(),ok.
 fixture(F) ->
     Old=os:getenv("BA_STATE_DIR"),

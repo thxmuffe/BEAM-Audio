@@ -53,13 +53,32 @@ init([]) ->
           providers => #{},publications => #{},lapsed => [],contracts => #{},
           suspended => false,resume_after => undefined,rejected => 0}}.
 waiting(I) -> #{intent => I,state => waiting_for_source,media => undefined,retry_at => now_ms()}.
-handle_call(broadcast_incarnation,_,#{sources := Sources,suspended := Suspended}=S) ->
+handle_call(Request,From,S) -> notify(S,on_call(Request,From,S)).
+handle_info(Message,S) -> notify(S,on_info(Message,S)).
+
+notify(S,{reply,_,Next}=Result) -> notify(S,Next),Result;
+notify(S,{noreply,Next}=Result) -> notify(S,Next),Result;
+notify(S,S) -> ok;
+notify(#{offers := Offers,sources := Sources,subscriptions := Subs},
+       #{offers := Offers,sources := Sources,subscriptions := Subs}) -> ok;
+notify(S,Next) ->
+    case automation_view(S)=:=automation_view(Next) of
+        true -> ok;
+        false -> ba_device_handler:audio_input_changed()
+    end.
+
+%% Ignore retries, transport counters and timing: report only what automation uses.
+automation_view(#{offers := Offers,sources := Sources,subscriptions := Subs}) ->
+    {maps:keys(Sources),maps:keys(Offers),
+     maps:map(fun(_,R) -> maps:with([intent,state,error,mix_ready],R) end,Subs)}.
+
+on_call(broadcast_incarnation,_,#{sources := Sources,suspended := Suspended}=S) ->
     Inc=case {Suspended,maps:get(<<"default-output">>,Sources,#{})} of
         {false,#{offer := #{paused := false,incarnation := Active}}} -> Active;
         _ -> undefined
     end,
     {reply,Inc,S};
-handle_call(snapshot,_,S) ->
+on_call(snapshot,_,S) ->
     View = maps:map(fun(_,R) ->
         I = maps:get(intent,R),(maps:merge(I,maps:with([state,source_paused,error,mix_ready],R)))#{transport => transport_status(R)}
     end,maps:get(subscriptions,S)),
@@ -69,7 +88,7 @@ handle_call(snapshot,_,S) ->
              provider_status => [#{peer => Peer,source => Key,transport => transport_status(R)}
                  || {{Peer,Key},R} <- maps:to_list(maps:get(providers,S))],
              rejected => maps:get(rejected,S),suspended => maps:get(suspended,S),diagnostics => ba_diagnostics:view(S)},S};
-handle_call({register,Pid},_,#{sources := Sources} = S) when is_pid(Pid),node(Pid)=:=node(),map_size(Sources)<16 ->
+on_call({register,Pid},_,#{sources := Sources} = S) when is_pid(Pid),node(Pid)=:=node(),map_size(Sources)<16 ->
     try
         Offer = gen_server:call(Pid,describe,100),Key = maps:get(source_key,Offer),
         case publication_allowed(Key) of
@@ -81,7 +100,7 @@ handle_call({register,Pid},_,#{sources := Sources} = S) when is_pid(Pid),node(Pi
         {reply,ok,announce_publication(Key,map_size(Sources)=:=0,S#{sources := Sources#{Key => Entry}})}
     catch throw:on_air_required -> {reply,{error,on_air_required},S};
           _:_ -> {reply,{error,invalid_or_duplicate_publication},S} end;
-handle_call({contract,Direction,Peer,Key,Id,Revision},_,#{contracts := Contracts} = S) ->
+on_call({contract,Direction,Peer,Key,Id,Revision},_,#{contracts := Contracts} = S) ->
     try
         true = Direction=:=publish orelse Direction=:=receive_audio,
         true = ba_hex:valid(Peer,64),true = ba_hex:valid(Id,32),
@@ -97,10 +116,10 @@ handle_call({contract,Direction,Peer,Key,Id,Revision},_,#{contracts := Contracts
                  {reply,ok,Next#{contracts := Contracts#{ContractKey => Contract}}}
         end
     catch _:_ -> {reply,{error,invalid_contract},S} end;
-handle_call({clear_contract,Direction,Peer,Key},_,S) when Direction=:=publish;Direction=:=receive_audio ->
+on_call({clear_contract,Direction,Peer,Key},_,S) when Direction=:=publish;Direction=:=receive_audio ->
     C = {Direction,Peer,Key},Next = stop_contract(C,S),
     {reply,ok,Next#{contracts := maps:remove(C,maps:get(contracts,S))}};
-handle_call({subscribe,Peer,Key,channel},_,#{subscriptions := Items,offers := Offers} = S) when map_size(Items)<16 ->
+on_call({subscribe,Peer,Key,channel},_,#{subscriptions := Items,offers := Offers} = S) when map_size(Items)<16 ->
     Existing = lists:any(fun(R) -> I = maps:get(intent,R),maps:get(device,I)=:=Peer andalso maps:get(source_key,I)=:=Key end,maps:values(Items)),
     case {Existing,maps:find({Peer,Key},Offers),session()} of
         {false,{ok,O},{ok,Session}} ->
@@ -110,11 +129,11 @@ handle_call({subscribe,Peer,Key,channel},_,#{subscriptions := Items,offers := Of
         {true,_,_} -> {reply,{error,already_subscribed},S};
         _ -> {reply,{error,source_unavailable},S}
     end;
-handle_call({stop,Id},_,S) -> {reply,ok,unsubscribe(Id,S)};
-handle_call(stop,_,S) ->
+on_call({stop,Id},_,S) -> {reply,ok,unsubscribe(Id,S)};
+on_call(stop,_,S) ->
     Next = lists:foldl(fun unsubscribe/2,S,maps:keys(maps:get(subscriptions,S))),{reply,ok,Next};
-handle_call(forget_subscription,From,S) -> handle_call(stop,From,S);
-handle_call({playback,Id,Action},_,#{subscriptions := Items} = S) when Action=:=start;Action=:=stop ->
+on_call(forget_subscription,From,S) -> on_call(stop,From,S);
+on_call({playback,Id,Action},_,#{subscriptions := Items} = S) when Action=:=start;Action=:=stop ->
     case maps:find(Id,Items) of
         {ok,#{intent := I} = R} ->
             Playing = Action=:=start,
@@ -130,11 +149,11 @@ handle_call({playback,Id,Action},_,#{subscriptions := Items} = S) when Action=:=
             end;
         error -> {reply,{error,unknown_subscription},S}
     end;
-handle_call(suspend,_,S) -> {reply,ok,disconnect_all(S#{suspended := true})};
-handle_call(resume,_,S) ->
+on_call(suspend,_,S) -> {reply,ok,disconnect_all(S#{suspended := true})};
+on_call(resume,_,S) ->
     resync_clock(resume),
     {reply,ok,disconnect_all(S#{suspended := false,resume_after := erlang:monotonic_time(nanosecond)})};
-handle_call(_,_,S) -> {reply,{error,unsupported_request},S}.
+on_call(_,_,S) -> {reply,{error,unsupported_request},S}.
 %% A path notification is a discovery hint, not proof that authenticated media
 %% or the reference clock failed. Their own checks fence real failures.
 %% Restarting acquisition here creates repeated audio bursts.
@@ -144,15 +163,15 @@ handle_cast(network_changed,S) ->
     [P ! network_hint || P <- ba_audio_sup:media()],
     {noreply,S};
 handle_cast(_,S) -> {noreply,S}.
-handle_info({publication,Peer,Body},S) -> {noreply,receive_publication(Peer,Body,S)};
+on_info({publication,Peer,Body},S) -> {noreply,receive_publication(Peer,Body,S)};
 %% A Device could not open this Device's stream from Key: still on air, the
 %% promise stands again; otherwise this Device says off air.
-handle_info({not_kept,Key,Seen},#{sources := Sources}=S) ->
+on_info({not_kept,Key,Seen},#{sources := Sources}=S) ->
     case maps:is_key(Key,Sources) of
         true -> ba_gossip:renew(<<"publication:",Key/binary>>,Seen),{noreply,S};
         false -> {noreply,announce_publication(Key,S)}
     end;
-handle_info(tick,S) ->
+on_info(tick,S) ->
     erlang:send_after(250,self(),tick),
     Next = resend(lapses(S)),
     Final = lists:foldl(fun(Id,Acc) -> restore_one(Id,true,Acc) end,Next,maps:keys(maps:get(subscriptions,Next))),
@@ -171,7 +190,7 @@ handle_info(tick,S) ->
     {noreply,hold_output(Recovered)};
 %% A stream setup record addressed to this Device (ba_gossip:direct/3); an
 %% older one than already seen from that Device about that source is late.
-handle_info({stream_setup,Peer,Rev,{Kind,Key,V}},S) ->
+on_info({stream_setup,Peer,Rev,{Kind,Key,V}},S) ->
     Seen=maps:get(seen,S,#{}),
     case Rev > maps:get({Peer,Kind,Key},Seen,0) of
         false -> {noreply,S};
@@ -181,13 +200,13 @@ handle_info({stream_setup,Peer,Rev,{Kind,Key,V}},S) ->
     end;
 %% The engine's endpoint for an attempt: the listener sends it, the
 %% publisher answers with it.
-handle_info({audio_signal,Pid,P},S) ->
+on_info({audio_signal,Pid,P},S) ->
     case transport(Pid,S) of
         {receiver,Id,R} -> {noreply,put_sub(Id,listen(R,P),S)};
         {provider,Key,R} -> {noreply,S#{providers := (maps:get(providers,S))#{Key := answer(Key,R,P)}}};
         none -> {noreply,reject(S)}
     end;
-handle_info({audio_transport,Pid,open},S) ->
+on_info({audio_transport,Pid,open},S) ->
     case transport(Pid,S) of
         {receiver,Id,R} ->
             kept(R,true),
@@ -195,7 +214,7 @@ handle_info({audio_transport,Pid,open},S) ->
         {provider,_,_} -> {noreply,S};
         none -> {noreply,reject(S)}
     end;
-handle_info({publication_rebound,Pid,Offer},#{sources := Sources}=S) ->
+on_info({publication_rebound,Pid,Offer},#{sources := Sources}=S) ->
     case [{K,E} || {K,#{pid := P}=E} <- maps:to_list(Sources),P=:=Pid] of
         [{Key,E}] ->
             Next = lists:foldl(fun({{_,Source}=K,R},Acc) ->
@@ -208,14 +227,14 @@ handle_info({publication_rebound,Pid,Offer},#{sources := Sources}=S) ->
         _ -> {noreply,reject(S)}
     end;
 %% Pause travels in the publication promise; listeners follow it there.
-handle_info({publication_state,Pid,B},#{sources := Sources} = S) ->
+on_info({publication_state,Pid,B},#{sources := Sources} = S) ->
     case [{Key,E} || {Key,#{pid := P}=E} <- maps:to_list(Sources),P=:=Pid] of
         [{Key,#{offer := O}=E}] ->
             Next=S#{sources := Sources#{Key := E#{offer := O#{paused := B}}}},
             {noreply,case maps:get(paused,O)=:=B of true -> Next;false -> announce_publication(Key,Next) end};
         _ -> {noreply,reject(S)}
     end;
-handle_info({'DOWN',Ref,process,Pid,Reason},S) ->
+on_info({'DOWN',Ref,process,Pid,Reason},S) ->
     Next = case transport(Pid,S) of
         {receiver,Id,R} ->
             Failure = ba_diagnostics:reason(Reason),
@@ -236,7 +255,7 @@ handle_info({'DOWN',Ref,process,Pid,Reason},S) ->
     Sources = maps:filter(fun(_,#{monitor := M}) -> M=/=Ref end,OldSources),
     Updated=Next#{sources := Sources},
     {noreply,lists:foldl(fun announce_publication/2,Updated,maps:keys(OldSources)--maps:keys(Sources))};
-handle_info(_,S) -> {noreply,S}.
+on_info(_,S) -> {noreply,S}.
 
 %% ---- Publisher side ---------------------------------------------------------------
 %% A listener's `listen:`: stopped (null), the same endpoint again (answered

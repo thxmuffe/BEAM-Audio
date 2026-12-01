@@ -7,7 +7,7 @@
 %% and Response time in ba_session_records.
 -module(ba_session).
 -behaviour(gen_server).
--export([start_link/0,status/0,current/0,invite/1,revoke/1,kick_everyone/0,resend_chat/0]).
+-export([start_link/0,status/0,current/0,audio_view/0,invite/1,revoke/1,kick_everyone/0,resend_chat/0]).
 -export([init/1,handle_call/3,handle_cast/2,handle_info/2,format_status/1]).
 %% Executor of Session requests about privileges and the board (ba_requests).
 -export([execute/3]).
@@ -35,6 +35,7 @@
 -define(REACHABLE,32).
 start_link() -> gen_server:start_link(ba_session_scope:registration(?MODULE),?MODULE,[],[]).
 status() -> gen_server:call(ba_session_scope:ref(?MODULE),status).
+audio_view() -> gen_server:call(ba_session_scope:ref(?MODULE),audio_view).
 current() -> gen_server:call(ba_session_scope:ref(?MODULE),current).
 invite(TTL) -> gen_server:call(ba_session_scope:ref(?MODULE),{invite,TTL}).
 revoke(Device) -> gen_server:call(ba_session_scope:ref(?MODULE),{revoke,Device}).
@@ -83,7 +84,34 @@ start(Link,I,Primary,#{id := Id}=S) ->
     ok = ba_reception:advertise(maps:get(cap,Ready)),
     publish(checkpoint(ba_privileges:promise_held(Ready))).
 
-handle_call(status,_,S) ->
+handle_call(Request,From,S) -> audio_changed(S,on_call(Request,From,S)).
+handle_cast(Request,S) -> audio_changed(S,on_cast(Request,S)).
+handle_info(Message,S) -> audio_changed(S,on_info(Message,S)).
+
+audio_changed(S,{reply,_,Next}=Result) -> audio_changed(S,Next),Result;
+audio_changed(S,{noreply,Next}=Result) -> audio_changed(S,Next),Result;
+audio_changed(S,S) -> ok;
+audio_changed(S,Next) ->
+    %% Matching the input fields first skips even building the contact list on idle ticks.
+    case {S,Next} of
+        {#{state := State,held := Held,encountered := Seen,reachable := Routes},
+         #{state := State,held := Held,encountered := Seen,reachable := Routes}} -> ok;
+        _ -> case audio_view(S)=:=audio_view(Next) of
+            true -> ok;
+            false -> ba_device_handler:audio_input_changed()
+        end
+    end.
+
+audio_view(S) ->
+    OnAir=lists:member(<<"on_air">>,maps:get(held,S)),
+    Current=case S of
+        #{state := authorized,session := Session} -> {ok,Session,contacts(S)};
+        _ -> unavailable
+    end,
+    {OnAir,Current}.
+
+on_call(audio_view,_,S) -> {reply,audio_view(S),S};
+on_call(status,_,S) ->
     {reply,#{id => maps:get(id,S),session => maps:get(session,S),privileges => ba_privileges:names(maps:get(held,S)),
         grant_holders => ba_privileges:grant_holders(S),name => ba_session_records:name(S),owner => maps:get(authority,S),
         requests => ba_privileges:open_requests(S),
@@ -91,12 +119,12 @@ handle_call(status,_,S) ->
         members => known(S),participants => maps:get(present,S),
         device_facts => maps:with(known(S),ba_gossip:values(<<"device">>)),
         rejected => maps:get(rejected,S)},S};
-handle_call(current,_,#{state := authorized} = S) -> {reply,{ok,view(S)},S};
-handle_call(current,_,S) -> {reply,{error,maps:get(state,S)},S};
+on_call(current,_,#{state := authorized} = S) -> {reply,{ok,view(S)},S};
+on_call(current,_,S) -> {reply,{error,maps:get(state,S)},S};
 %% Every participant holds the same permanent link and may share it.
-handle_call({invite,_},_,S) -> {reply,{ok,maps:get(link,S)},S};
+on_call({invite,_},_,S) -> {reply,{ok,maps:get(link,S)},S};
 %% Every other Device is asked to leave; anyone may rejoin with the link.
-handle_call(kick_everyone,_,S) ->
+on_call(kick_everyone,_,S) ->
     case ba_privileges:holds(kick_everyone,S) of
         false -> {reply,{error,kick_everyone_privilege_required},S};
         true ->
@@ -105,55 +133,55 @@ handle_call(kick_everyone,_,S) ->
             {reply,ok,S}
     end;
 %% A kick asks the Device to leave; it may return through the invitation link.
-handle_call({revoke,Device},_,#{id := Id}=S) ->
+on_call({revoke,Device},_,#{id := Id}=S) ->
     case {Device=/=Id andalso ba_hex:valid(Device,64),ba_privileges:holds(grant,S) orelse ba_privileges:holds(kick_everyone,S)} of
         {false,_} -> {reply,{error,invalid_revocation},S};
         {true,false} -> {reply,{error,kick_privilege_required},S};
         {true,true} -> {reply,ba_gossip:request(Device,#{<<"kind">> => <<"ended">>}),S}
     end;
 %% ---- Privileges (ba_privileges) ----------------------------------------------------------
-handle_call({request_privilege,Wire},_,S) -> reply(ba_privileges:request_in(Wire,S));
-handle_call({decline,Device,Wire},_,S) -> reply(ba_privileges:decline_in(Device,Wire,S));
-handle_call({change,Held,Device,Wire},_,S) -> reply(ba_privileges:change_in(Held,Device,Wire,S));
-handle_call({grant,Device,Wires},_,S) -> reply(ba_privileges:set_in(Device,Wires,S));
+on_call({request_privilege,Wire},_,S) -> reply(ba_privileges:request_in(Wire,S));
+on_call({decline,Device,Wire},_,S) -> reply(ba_privileges:decline_in(Device,Wire,S));
+on_call({change,Held,Device,Wire},_,S) -> reply(ba_privileges:change_in(Held,Device,Wire,S));
+on_call({grant,Device,Wires},_,S) -> reply(ba_privileges:set_in(Device,Wires,S));
 %% ---- Session records (ba_session_records) ------------------------------------------------
-handle_call(response_setting,_,S) -> {reply,ba_session_records:response_setting(S),S};
-handle_call({rename,Name},_,S) -> reply(rename(Name,S));
-handle_call({response_time,Request},_,S) -> reply(response_time(Request,S));
-handle_call(_,_,S) -> {reply,{error,unsupported},S}.
+on_call(response_setting,_,S) -> {reply,ba_session_records:response_setting(S),S};
+on_call({rename,Name},_,S) -> reply(rename(Name,S));
+on_call({response_time,Request},_,S) -> reply(response_time(Request,S));
+on_call(_,_,S) -> {reply,{error,unsupported},S}.
 reply({Reply,S}) -> {reply,Reply,S}.
 
 %% The chat starts after this process and may miss the first publish.
-handle_cast(resend_chat,#{state := authorized}=S) -> chat_view(S),{noreply,S};
-handle_cast({response_time,Request},S) -> {_,Next} = response_time(Request,S),{noreply,Next};
+on_cast(resend_chat,#{state := authorized}=S) -> chat_view(S),{noreply,S};
+on_cast({response_time,Request},S) -> {_,Next} = response_time(Request,S),{noreply,Next};
 %% A Session request addressed to this Device (ba_requests): followed.
-handle_cast({session_request,Peer,Payload},#{state := authorized}=S) ->
+on_cast({session_request,Peer,Payload},#{state := authorized}=S) ->
     try {noreply,session_request(Peer,Payload,S)}
     catch exit:{membership_storage_failed,_}=Reason -> exit(Reason);
           _:_ -> {noreply,S#{rejected := maps:get(rejected,S)+1}}
     end;
 %% Gossip started after this process (or again): what this Device promised
 %% and wrote before is made now (gossip sends nothing for an unchanged record).
-handle_cast(gossip_started,#{state := authorized,settings := Settings}=S) ->
+on_cast(gossip_started,#{state := authorized,settings := Settings}=S) ->
     ba_privileges:promise_held(S),
     ba_gossip:promise(<<"here">>,true),
     maps:foreach(fun(Topic,{_,Value}) -> ba_gossip:observe(session,Topic,Value) end,Settings),
     {noreply,publish(S)};
 %% Another Device's privileges or a Session setting changed (gossip).
 %% A newly learned Session name is saved, for the next start.
-handle_cast(gossip_changed,#{state := authorized}=S) ->
+on_cast(gossip_changed,#{state := authorized}=S) ->
     {noreply,publish(case ba_session_records:name(S)=:=maps:get(named,S,undefined) of true -> S;false -> checkpoint(S) end)};
 %% A Device this one dealt with: board entries and privileges reach it by gossip.
-handle_cast({encountered,Peer,_Revision},#{state := authorized}=S) ->
+on_cast({encountered,Peer,_Revision},#{state := authorized}=S) ->
     Seen = lists:sublist([Peer|lists:delete(Peer,maps:get(encountered,S))],?ENCOUNTERED),
     %% A Device met is a candidate neighbour at once (it may be a newcomer
     %% introducing itself).
     {noreply,publish(refresh(S#{encountered := Seen}))};
 %% A Device said it is here or gone (gossip): presence changes now.
-handle_cast(refresh,S) -> {noreply,refresh(S)};
-handle_cast(_,S) -> {noreply,S}.
+on_cast(refresh,S) -> {noreply,refresh(S)};
+on_cast(_,S) -> {noreply,S}.
 
-handle_info(tick,S0) ->
+on_info(tick,S0) ->
     Now = now_ms(),
     S1 = case Now-maps:get(last_expire,S0) >= ?LOOKUP_MS of
         true -> S0#{board := ba_request_board:expire(maps:get(board,S0),erlang:system_time(second)),last_expire := Now};
@@ -164,11 +192,11 @@ handle_info(tick,S0) ->
         false -> S1
     end,
     erlang:send_after(250,self(),tick),{noreply,suspect(lookup(S2))};
-handle_info({reception_event,_,connected},S) ->
+on_info({reception_event,_,connected},S) ->
     %% A Reception became usable: ask it now if this Device has no neighbour.
     {noreply,lookup(S#{next_lookup := now_ms()})};
-handle_info({reception_event,_,_},S) -> {noreply,S};
-handle_info({lookup,URL,{ok,Owners}},#{id := Id,reachable := Reachable}=S) when is_list(Owners) ->
+on_info({reception_event,_,_},S) -> {noreply,S};
+on_info({lookup,URL,{ok,Owners}},#{id := Id,reachable := Reachable}=S) when is_list(Owners) ->
     Present = [O || O <- lists:usort(Owners),O=/=Id,ba_hex:valid(O,64)],
     %% A sticky random sample (peer sampling): keep neighbours still present,
     %% fill free places at random. Nobody needs the whole Session.
@@ -177,8 +205,8 @@ handle_info({lookup,URL,{ok,Owners}},#{id := Id,reachable := Reachable}=S) when 
     Found = lists:sort(lists:sublist(Kept++Fresh,?REACHABLE)),
     %% What the Session mailbox showed, and when: presence until gossip says more.
     {noreply,refresh(S#{reachable := Reachable#{URL => Found},looked := (maps:get(looked,S))#{URL => {now_ms(),Present}}})};
-handle_info({lookup,_,_},S) -> {noreply,S};
-handle_info(_,S) -> {noreply,S}.
+on_info({lookup,_,_},S) -> {noreply,S};
+on_info(_,S) -> {noreply,S}.
 
 %% Reception lists Devices present on the Session mailbox: first contacts,
 %% not a membership list. Asked only while the active view is empty (joining,

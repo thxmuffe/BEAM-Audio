@@ -65,9 +65,9 @@ init([]) ->
     ets:insert(?TABLE,read(path())),
     {ok,#{timer => undefined,dirty => false}}.
 
-handle_call({put,Key,Value},_,S) -> ets:insert(?TABLE,{Key,Value}),{reply,ok,later(S)};
+handle_call({put,Key,Value},_,S) -> {reply,ok,put_value(Key,Value,S)};
 handle_call({update,Key,Fun,Default},_,S) ->
-    Value=Fun(get(Key,Default)),ets:insert(?TABLE,{Key,Value}),{reply,Value,later(S)};
+    Value=Fun(get(Key,Default)),{reply,Value,put_value(Key,Value,S)};
 handle_call(flush,_,S) -> {reply,write(path()),S#{dirty := false}};
 handle_call(_,_,S) -> {reply,{error,unsupported},S}.
 handle_cast(_,S) -> {noreply,S}.
@@ -75,6 +75,17 @@ handle_info(write,S) -> _=write(path()),{noreply,S#{timer := undefined,dirty := 
 handle_info(_,S) -> {noreply,S}.
 terminate(_,#{dirty := true}) -> _=write(path()),ok;
 terminate(_,_) -> ok.
+
+%% A consent event can precede the button's settings write. Notify after
+%% the value is visible so the audio Worker cannot miss that last change.
+put_value(Key,Value,S) ->
+    Old=get(Key,undefined),
+    ets:insert(?TABLE,{Key,Value}),
+    case (Key=:=mic_live orelse Key=:=muted) andalso Value=/=Old of
+        true -> [gen_server:cast(P,audio_changed) || P <- [ba_device_handler|ba_session_scope:all(ba_device_handler)]];
+        false -> ok
+    end,
+    later(S).
 
 later(#{timer := undefined}=S) -> S#{timer := erlang:send_after(?DELAY,self(),write),dirty := true};
 later(S) -> S#{dirty := true}.

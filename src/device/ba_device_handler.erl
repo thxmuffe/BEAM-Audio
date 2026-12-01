@@ -2,7 +2,7 @@
 %% arbitrary modules or hardware.
 -module(ba_device_handler).
 -behaviour(gen_server).
--export([start_link/0,capabilities/1,status/0,audio_changed/0]).
+-export([start_link/0,capabilities/1,status/0,audio_changed/0,audio_input_changed/0]).
 -export([init/1,handle_continue/2,handle_call/3,handle_cast/2,handle_info/2]).
 -ifdef(TEST).
 -export([no_worker_speaker/0]).
@@ -10,6 +10,8 @@
 
 start_link() -> gen_server:start_link(ba_session_scope:registration(?MODULE),?MODULE,[],[]).
 audio_changed() -> gen_server:cast(ba_session_scope:ref(?MODULE),audio_changed),ok.
+%% The worker's runtime inputs changed, not the user's settings.
+audio_input_changed() -> gen_server:cast(ba_session_scope:ref(?MODULE),audio_input_changed).
 %% Bounded, so a read cannot wait on a stuck handler; long enough that
 %% ordinary load does not turn a read into "unavailable".
 -define(READ_MS,1000).
@@ -36,6 +38,7 @@ handle_call(status,_,S0) ->
     {reply,#{capabilities => capability_snapshot(S),monitor => capability_metrics(S,MonitorAudio),audio => Audio},S};
 handle_call(_,_,S) -> {reply,{error,unsupported},S}.
 handle_cast(audio_changed,#{audio_worker := P}=S) -> ba_audio_worker:changed(P),{noreply,changed(S)};
+handle_cast(audio_input_changed,#{audio_worker := P}=S) -> ba_audio_worker:input_changed(P),{noreply,S};
 handle_cast(_,S) -> {noreply,S}.
 
 handle_info({audio_observation,P,View,Diagnostics,Trace},S) ->

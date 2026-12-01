@@ -43,7 +43,14 @@ source(microphone) -> {<<"mic">>,<<"microphone">>,<<"Microphone — FLAC"/utf8>>
 start_link(Kind) -> gen_server:start_link(ba_session_scope:registration(name(Kind)),?MODULE,Kind,[]).
 init(Kind) -> process_flag(trap_exit,true),{ok,#{kind => Kind,state => stopped,peers => #{}}}.
 
-handle_call(start,{Caller,_},#{kind := Kind,state := stopped}=S) ->
+handle_call(Request,From,S) -> notify(S,on_call(Request,From,S)).
+handle_info(Message,S) -> notify(S,on_info(Message,S)).
+
+notify(#{state := State},{reply,_,#{state := State}}=Result) -> Result;
+notify(#{state := State},{noreply,#{state := State}}=Result) -> Result;
+notify(_,Result) -> ba_device_handler:audio_input_changed(),Result.
+
+on_call(start,{Caller,_},#{kind := Kind,state := stopped}=S) ->
     case ba_device_permission:enter(Kind) of
         {ok,Token} ->
             Owners=lists:usort([Caller]++[P || Name <- [ba_device_config,ba_permission_pg],P <- [whereis(Name)],is_pid(P)]++
@@ -62,23 +69,23 @@ handle_call(start,{Caller,_},#{kind := Kind,state := stopped}=S) ->
                 ssrc => Ssrc,key => Key}};
         E -> {reply,E,S}
     end;
-handle_call(start,_,S) -> {reply,ok,S};
-handle_call(status,_,S) -> {reply,maps:with([state,error],S),S};
-handle_call({stream,kind},_,#{kind := Kind}=S) -> {reply,{ok,Kind},S};
-handle_call({stream,describe},_,#{started := true,engine := Engine,ssrc := Ssrc,rate := Rate}=S) ->
+on_call(start,_,S) -> {reply,ok,S};
+on_call(status,_,S) -> {reply,maps:with([state,error],S),S};
+on_call({stream,kind},_,#{kind := Kind}=S) -> {reply,{ok,Kind},S};
+on_call({stream,describe},_,#{started := true,engine := Engine,ssrc := Ssrc,rate := Rate}=S) ->
     {ok,#{packet_index := Index,position := Position}}=ba_audio_engine:command(Engine,#{op => capture_index,ssrc => Ssrc}),
     {reply,{ok,#{ssrc => Ssrc,key => maps:get(key,S),rate => Rate,packet_index => Index,position => Position}},S};
-handle_call({stream,describe},_,S) -> {reply,{error,capture_starting},S};
-handle_call({stream,{add_peers,Media,Peers}},_,#{peers := Known}=S) ->
+on_call({stream,describe},_,S) -> {reply,{error,capture_starting},S};
+on_call({stream,{add_peers,Media,Peers}},_,#{peers := Known}=S) ->
     case maps:is_key(Media,Known) of true -> ok;false -> monitor(process,Media) end,
     Next=S#{peers := Known#{Media => Peers}},
     {reply,route(Next),Next};
-handle_call(stop,_,S) -> {reply,ok,stop_capture(S)};
-handle_call({revoke_permissions,_},_,S) -> {reply,ok,stop_capture(S)};
-handle_call(_,_,S) -> {reply,{error,capture_not_running},S}.
+on_call(stop,_,S) -> {reply,ok,stop_capture(S)};
+on_call({revoke_permissions,_},_,S) -> {reply,ok,stop_capture(S)};
+on_call(_,_,S) -> {reply,{error,capture_not_running},S}.
 handle_cast(_,S) -> {noreply,S}.
 
-handle_info(Message,#{request := Request,kind := Kind}=S) ->
+on_info(Message,#{request := Request,kind := Kind}=S) ->
     case gen_server:check_response(Message,Request) of
         no_reply -> info(Message,S);
         {reply,{ok,#{input_rate := Rate}}} ->
@@ -90,7 +97,7 @@ handle_info(Message,#{request := Request,kind := Kind}=S) ->
         {reply,{error,Text}} -> {noreply,(clear(maps:remove(request,S)))#{state := error,error => Text}};
         {error,{Reason,_}} -> {stop,{audio_engine,Reason},maps:remove(request,S)}
     end;
-handle_info(Message,S) -> info(Message,S).
+on_info(Message,S) -> info(Message,S).
 
 %% The first frames are on the Session timeline: receivers can be told where.
 info({ba_audio_engine,Engine,#{event := <<"capture_started">>}},#{engine := Engine}=S) ->
