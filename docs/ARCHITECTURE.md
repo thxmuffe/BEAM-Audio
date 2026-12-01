@@ -50,6 +50,20 @@ Addressed ICE setup, reads, requests and stream signalling are not river
 records. Session authentication and Device consent still apply. The old
 gossip wire format is incompatible; update Devices together.
 
+### Session state changes are event-driven
+
+The river carries actual changes, not periodic liveness messages. A Session
+can go five hours without gossip while everyone keeps listening. Silence
+alone is not evidence that a Device left, and must not trigger polling,
+presence refreshes, or Reception lookups.
+
+React to join and Leave, new records, and explicit local link-up/down events.
+A failed link means that path failed, not that the remote Device left the
+Session. Keep transport-level connectivity checks separate from Session
+presence. Use one-shot timers only for work with a real deadline, such as a
+pending request expiring. This is the design rule; the legacy Session tick
+has not yet been removed.
+
 Each Device derives its own UTC mapping. Erlang owns Session presentation
 policy and stream lifecycle. Native code uses sample-position timestamps to
 schedule playback and owns FLAC, SRTP, buffering and output. Only control,

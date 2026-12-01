@@ -181,12 +181,13 @@ Act as an experienced **Erlang/OTP architect**, not merely a coding assistant.
   protection, current Session policy/revocations and local consent. Persisting
   signed policy and revocation state is distinct from caching a successful
   verification. Avoid separate per-feature authorization paths or routing matrices.
-- Design routine discovery, liveness and timing for large Sessions: keep checks
-  scoped to relevant peers and active streams, with bounded concurrent work.
-  Do not make every Device periodically ping or scan the whole Session. Full
-  Session diagnostics must remain explicitly requested observer work, not a
-  background dependency of ordinary Devices. Existing full-mesh control is a
-  limitation to replace incrementally, not a pattern to extend.
+- Keep Session state [event-driven](docs/ARCHITECTURE.md#session-state-changes-are-event-driven).
+  The gossip river carries changes, not heartbeats. Silence is normal, not a
+  reason to poll peers, refresh presence, or query Reception. React to real
+  changes; use one-shot deadlines for actual pending work. A link failure
+  is not a Leave. Keep transport checks separate and scoped to relevant
+  peers and active streams. Full Session diagnostics must be explicitly
+  requested observer work, not a background dependency of ordinary Devices.
 - Do not give mutually untrusted Session devices Distributed Erlang connectivity or the ability to invoke arbitrary remote functions. Keep supervision local and cross-device operations authenticated, allowlisted and scoped to explicit permissions.
 - `src/` holds only the Device runtime's Erlang (ba_core, built from the root
   `rebar.config`), lower case and grouped by part of the system
