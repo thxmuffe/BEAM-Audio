@@ -130,8 +130,7 @@ async def exercise(args, paths, state, url, devices):
         peer.attempts += 1
         return (await peer.ask("capabilities", peer=other)).get("ok", False)
 
-    async def converge(group, operation):
-        end = time.monotonic() + args.phase_timeout
+    async def converge(group, operation, end):
         reached = []
         async def check(peer):
             async with requests:
@@ -139,7 +138,10 @@ async def exercise(args, paths, state, url, devices):
                 # its reply by mistake. The overall run timer bounds the run.
                 if time.monotonic() >= end or not await operation(peer):
                     return False
-                reached.append(time.monotonic())
+                observed = time.monotonic()
+                if observed > end:
+                    return False
+                reached.append(observed)
                 return True
         while group and time.monotonic() < end:
             group = [p for p, ok in zip(group, await asyncio.gather(*(check(p) for p in group))) if not ok]
@@ -147,7 +149,7 @@ async def exercise(args, paths, state, url, devices):
                 await asyncio.sleep(min(1, max(0, end - time.monotonic())))
         return reached, group
 
-    exchanges, no_exchange = await converge(joined, exchange)
+    exchanges, no_exchange = await converge(joined, exchange, time.monotonic() + args.phase_timeout)
     print(f"Signed round trip: {len(exchanges)}/{args.devices}", flush=True)
 
     # A non-creator also publishes; every other Device must see that same line.
@@ -158,7 +160,9 @@ async def exercise(args, paths, state, url, devices):
         raise RuntimeError("Chat publisher could not send")
     async def seen(peer):
         return (await peer.ask("load_chat_seen", sender=publisher.id, text=message))["seen"]
-    chat, no_chat = await converge([p for p in joined if p is not publisher], seen)
+    chat, no_chat = await converge(
+        [p for p in joined if p is not publisher], seen, chat_start + args.chat_timeout
+    )
     def timing(values, origin):
         return ({"mean": round(statistics.mean(values) - origin, 3), "last": round(max(values) - origin, 3)}
                 if values else None)
@@ -166,6 +170,7 @@ async def exercise(args, paths, state, url, devices):
                       "join_accepted": len(joined), "signed_round_trips": len(exchanges),
                       "join_to_exchange_s": timing(exchanges, start),
                       "chat_received": len(chat), "chat_expected": args.devices - 1,
+                      "chat_cutoff_s": args.chat_timeout,
                       "chat_observed_s": timing(chat, chat_start),
                       "not_joined_sample": not_joined[:5],
                       "missing_exchange_sample": [p.id for p in no_exchange[:5]],
@@ -200,11 +205,12 @@ async def run(args, paths, state, url):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--devices", type=int, default=1000, help="includes the Session creator (default: 1000)")
-    parser.add_argument("--phase-timeout", type=float, default=180, help="seconds for each message convergence phase")
+    parser.add_argument("--phase-timeout", type=float, default=180, help="seconds to observe signed neighbour exchanges (default: 180)")
+    parser.add_argument("--chat-timeout", type=float, default=10, help="seconds from chat send to observed delivery (default: 10)")
     parser.add_argument("--timeout", type=float, default=2640, help="overall Device run budget in seconds (default: 44 min)")
     args = parser.parse_args()
-    if not 2 <= args.devices <= 4096 or not (0 < args.phase_timeout < args.timeout <= 2640):
-        parser.error("use 2–4096 Devices and 0 < phase-timeout < timeout <= 2640 seconds")
+    if not 2 <= args.devices <= 4096 or not (0 < args.phase_timeout < args.timeout <= 2640 and 0 < args.chat_timeout < args.timeout):
+        parser.error("use 2–4096 Devices and positive phase and chat timeouts below the overall timeout (max 2640 seconds)")
     paths = sorted((ROOT / "builds/intermediates/control/default/lib").glob("*/ebin"))
     if not any((p / "ba_session.beam").is_file() for p in paths):
         parser.error("compile BEAM-Audio first (rebar3 compile)")
