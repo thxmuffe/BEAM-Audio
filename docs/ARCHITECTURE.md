@@ -38,17 +38,29 @@ Device that accepts a newer record forwards that same signed record over
 UDP over every connected direct path, skipping the incoming neighbour. Paths
 are two-way: a Device's own active view (up to eight) plus the Devices that
 chose it, so a Device that joined after every view was full still hears.
-No digest, summary, acknowledgment, network retry, history pull, or old
-record replay. The latest local revision doubles as the duplicate filter.
-Publishing audio gives a Device no different forwarding role.
+No digest, summary, acknowledgment, network retry or history pull. The
+latest local revision doubles as the duplicate filter. Publishing audio
+gives a Device no different forwarding role.
 
-This is best-effort live delivery: unreachable Devices and late joiners do
-not receive records they missed. A connected neighbour graph is necessary,
-not a guarantee against UDP loss. ICE setup may use Reception to establish
-paths; the river itself never uses Reception, including when a path fails.
-Addressed ICE setup, reads, requests and stream signalling are not river
-records. Session authentication and Device consent still apply. The old
-gossip wire format is incompatible; update Devices together.
+When a direct path newly connects, each side greets the other once with
+every record it keeps that is still in force; the receiver keeps the newer
+ones and forwards them by the same rule. Nobody asks for anything: a record
+reaches a Device that joined, restarted or was not yet connected as soon as
+it has a path. A connected neighbour graph is necessary, not a guarantee
+against UDP loss. ICE setup may use Reception to establish paths; the river
+itself never uses Reception, including when a path fails.
+
+Communication is one way: nothing waits for a reply. Requests are records
+everyone keeps: a Device wishes for a privilege or a Session setting
+(`wish:<what>`), a `grant` holder answers about that Device
+(`privilege:<name>`) or writes the setting, a kick names its Device (`kick`,
+`kick_everyone`), playback control is `playback_step` and
+`playback_result`. Only the Device a record is about acts on it; every
+Device shows the same state. Only three things are addressed to one Device:
+ICE path setup, stream setup between a listener and a publisher, and reads
+of one Device's private state (Inspect). Session authentication and Device
+consent still apply. The gossip wire format changes with these topics;
+update Devices together.
 
 ### Session state changes are event-driven
 

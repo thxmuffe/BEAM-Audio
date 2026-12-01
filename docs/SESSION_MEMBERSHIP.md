@@ -12,10 +12,11 @@ conventions Devices keep, not checked by others:
 
 - Creating a Session gives the creating Device `grant`, `on_air` and
   `kick_everyone`. A joining Device holds none of them.
-- A Device asks for a privilege on the request board; a `grant` holder gives it
-  with a `privilege` request (`held: true`), and takes it back the same way
-  (`held: false`). A Device gives up its own directly. A `grant` holder's own
-  request applies at once.
+- A Device asks for a privilege with a `wish:<privilege>` record; a `grant`
+  holder answers about it with `privilege:<privilege>` (`held: true` gives,
+  `held: false` declines or takes back). Every Device keeps both; the Device
+  follows the newest answer about itself. A Device gives up its own directly.
+  A `grant` holder's own request applies at once.
 - A Device promises the privileges it holds (gossip topic `privileges`).
   Nobody verifies that promise: a listener plays any publication, and a
   Device follows a kick or a privilege change from any Device. Only a Device
@@ -105,25 +106,27 @@ synchronized clock can continue on an available on-air Device; read
 
 ## Kick and Kick everyone
 
-A kick is the `ended` request: the Device leaves, gives up its privileges and
-clears its saved return intent. It may rejoin with the link at once, as a
-Device without privileges. `revoke/1` kicks one Device; it needs `grant` or
-`kick_everyone` on the kicking Device. `ba_join:kick_everyone/0` sends the
-request to every Device this one can reach or has encountered, then this Device
+A kick is a `kick` record about the Device: it leaves, gives up its
+privileges and clears its saved return intent. It may rejoin with the link at
+once, as a Device without privileges; a kick signed before its current run is
+not acted on again. `revoke/1` kicks one Device; it needs `grant` or
+`kick_everyone` on the kicking Device. `ba_join:kick_everyone/0` sends one
+`kick_everyone` Session record, which every Device follows, then this Device
 leaves too; it needs `kick_everyone` (`kick_everyone_privilege_required`
 otherwise; a `grant` holder can request it for itself first). Nothing is
 ended: the link is permanent. There is no Ban and no removed list.
 
 ## Privilege requests
 
-`ba_privileges:request/1` posts a signed request on the Session's request board
-(`ba_request_board`), carried as gossip records. It returns
-`grant_holder_unavailable` only when this Device has no neighbour at all. A
-`grant` holder decides each new request through `ba_requests` (its
+`ba_privileges:request/1` promises `wish:<privilege>` and returns `ok`: said,
+not heard. A `grant` holder that hears it decides through `ba_requests` (its
 On-air / Give and kick rights answer, settings key `rights_requests`):
-Always gives the privilege, No posts a signed decline, Ask leaves it open. A
-request closes when its Device promises the privilege or a decline arrives;
-open requests appear per Device in `requests`. Entries expire after a day.
+Always gives the privilege, No answers `held: false`, Ask leaves it open for
+its user. A wish is open while its Device does not hold the privilege and no
+answer about it is newer than the wish; asking again reopens it. Open wishes
+appear per Device in `requests`. An on-air Device without `grant` wishes for
+a Session name or Response time the same way (`wish:session_name`,
+`wish:response_setting`); a `grant` holder that hears it writes the setting.
 
 ## Device API
 

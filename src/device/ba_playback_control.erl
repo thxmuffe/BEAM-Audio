@@ -1,4 +1,6 @@
-%% One-shot, addressed controls for a Device's own system-audio publication.
+%% One-shot controls for a Device's own system-audio publication, by gossip:
+%% `playback_step` about the publishing Device, `playback_result` about the
+%% Device that asked. Everyone keeps them; only the Device each is about acts.
 -module(ba_playback_control).
 -behaviour(gen_server).
 -export([start_link/0,request/3,execute/3,answer/2,validate/1]).
@@ -9,10 +11,14 @@ start_link() -> gen_server:start_link(ba_session_scope:registration(?MODULE),?MO
 request(Peer,Direction,Incarnation) ->
     Payload=#{<<"kind">> => <<"playback_step">>,<<"direction">> => Direction,<<"incarnation">> => Incarnation},
     ok=validate(Payload),true=ba_hex:valid(Peer,64),
-    ba_gossip:request(Peer,Payload).
+    send(Peer,Payload).
+send(Peer,#{<<"kind">> := Kind}=Payload) -> ba_gossip:observe(Peer,Kind,maps:remove(<<"kind">>,Payload)).
 
-%% Executor of playback Session requests (ba_requests).
-execute(_Peer,Payload,Context) ->
+%% From gossip (ba_gossip deliver/1): a step for this Device or the result of
+%% one it asked for. Revision is when it was signed; a step lives 30 s.
+execute(Peer,Payload,Revision) ->
+    Age=max(0,erlang:system_time(millisecond)-Revision),
+    Context=#{peer => Peer,deadline => now_ms()+max(0,30000-Age)},
     case ba_session_scope:whereis(?MODULE) of
         undefined -> ok;
         Pid ->
@@ -108,7 +114,7 @@ engine_reply(Peer,#{status := <<"done">>}=Result) ->
             case track_text(Track) of true -> Payload#{<<"track">> => Track};false -> Payload end;
         _ -> Payload
     end,
-    ba_gossip:request(Peer,Reply);
+    send(Peer,Reply);
 engine_reply(Peer,#{status := <<"no_playable_track">>}) -> reply(Peer,no_playable_track);
 engine_reply(Peer,#{status := <<"automation_denied">>}) -> reply(Peer,automation_denied);
 engine_reply(Peer,#{status := <<"unsupported">>}) -> reply(Peer,unsupported);
@@ -116,7 +122,7 @@ engine_reply(Peer,_) -> reply(Peer,unavailable).
 
 reply(Peer,Reason) ->
     Status=case Reason of consent_required -> <<"refused">>;_ -> atom_to_binary(Reason) end,
-    ba_gossip:request(Peer,#{<<"kind">> => <<"playback_result">>,<<"status">> => Status}).
+    send(Peer,#{<<"kind">> => <<"playback_result">>,<<"status">> => Status}).
 
 track_text(Track) ->
     is_binary(Track) andalso byte_size(Track)>0 andalso byte_size(Track)=<512

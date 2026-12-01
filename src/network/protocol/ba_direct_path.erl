@@ -209,8 +209,10 @@ event(Peer,{gathering_state_change,complete},#{agent := Agent,state := State}=Pa
     Next=Path#{local => U,pwd => P,state := case State of connected -> connected;_ -> checking end},
     promise(Peer,Next),
     put_path(Peer,Next,S);
-event(Peer,{connection_state_change,State},#{agent := Agent}=Path,S) when State=:=connected;State=:=completed ->
+event(Peer,{connection_state_change,State},#{agent := Agent,state := Was}=Path,S) when State=:=connected;State=:=completed ->
     ets:insert(table(),{Peer,Agent}),ets:delete(table(),{setup,Peer}),
+    %% Newly connected: gossip greets the neighbour with what it keeps.
+    [Gossip ! {path_connected,Peer} || Was=/=connected,Gossip <- [ba_session_scope:whereis(ba_gossip)],is_pid(Gossip)],
     put_path(Peer,Path#{state := connected},S);
 event(Peer,{connection_state_change,State},_,S) when State=:=failed;State=:=closed ->
     failed(Peer,S);

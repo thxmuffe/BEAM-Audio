@@ -17,6 +17,15 @@ history and the 2026-11-21 on-device checklists, is in git history.
 
 ## Now
 
+**Gossip follow-ups (2026-12-01).** Requests are river records and new paths
+are greeted ([ARCHITECTURE](ARCHITECTURE.md#session-gossip-the-river)). Open:
+direct paths to a restarted Device can take over 30 s to reconnect, and
+records it makes meanwhile wait for its first path (`session-privileges`
+line 141 fails about one run in three). A greeting sends every live record,
+one datagram each; measure that burst at 100 and 1000 Devices. Silence no
+longer triggers a Reception lookup; the Session's local refresh timer and
+the use of partial lookup results in presence detection still need review.
+
 1. **Owner test: Windows ↔ iPhone.** Rebuild OpenSound on Windows (Build.cmd)
    and the iPhone app (the shared engine changed: discontinuity rule, packet
    thread wake). Check: Windows plays the iPhone's broadcast; Windows ON AIR

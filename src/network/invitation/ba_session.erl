@@ -3,14 +3,13 @@
 %% the keys, sign its own join certificate and open the Session's Reception
 %% mailbox; every record and request carries the certificate. There is no
 %% membership list and no signed policy. This one process owns the state;
-%% privileges and the request board are in ba_privileges, the Session's name
-%% and Response time in ba_session_records.
+%% privileges are in ba_privileges, the Session's name and Response time in
+%% ba_session_records. Wishes, answers and kicks arrive as gossip (ba_gossip
+%% deliver/1); nothing here waits for another Device.
 -module(ba_session).
 -behaviour(gen_server).
 -export([start_link/0,status/0,current/0,audio_view/0,invite/1,revoke/1,kick_everyone/0,resend_chat/0]).
 -export([init/1,handle_call/3,handle_cast/2,handle_info/2,format_status/1]).
-%% Executor of Session requests about privileges and the board (ba_requests).
--export([execute/3]).
 %% For ba_privileges and ba_session_records, inside this process.
 -export([changed/1,contacts/1]).
 %% Pure, for tests.
@@ -25,10 +24,8 @@
 -define(COOLDOWN_MS,300000).
 -define(REFRESH_MS,2000).
 %% Reception is asked only while this Device has no neighbour: at once, then
-%% less often, up to every ?LOOKUP_MAX_MS; or when a present Device has been
-%% silent for ?SUSPECT_MS (at most that often), to tell a crash from quiet.
+%% less often, up to every ?LOOKUP_MAX_MS. Silence does not trigger a lookup.
 -define(LOOKUP_MAX_MS,30000).
--define(SUSPECT_MS,10000).
 %% Devices this one has dealt with, most recent first.
 -define(ENCOUNTERED,64).
 %% Devices Reception reports reachable on the Session mailbox (a neighbour source).
@@ -41,7 +38,6 @@ invite(TTL) -> gen_server:call(ba_session_scope:ref(?MODULE),{invite,TTL}).
 revoke(Device) -> gen_server:call(ba_session_scope:ref(?MODULE),{revoke,Device}).
 kick_everyone() -> gen_server:call(ba_session_scope:ref(?MODULE),kick_everyone).
 resend_chat() -> gen_server:cast(ba_session_scope:ref(?MODULE),resend_chat).
-execute(_Peer,Payload,_Context) -> gen_server:cast(ba_session_scope:ref(?MODULE),{session_request,_Peer,Payload}).
 
 init([]) ->
     {Pub,Private} = ba_authentication:identity(),Id = binary:encode_hex(Pub),
@@ -77,9 +73,9 @@ start(Link,I,Primary,#{id := Id}=S) ->
     Ready = S#{envelope => ba_authentication:envelope_key(Secret),invitation => Invitation,
         join => ba_authentication:join(Session,Id,InvitationKey),link => Link,session => Session,authority => Creator,
         cap => ba_invitation:mailbox(Secret),name => maps:get(name,Saved,maps:get(<<"name">>,I)),urls => URLs,primary => Primary,
-        held => Held,settings => #{},reachable => #{},encountered => [],board => ba_request_board:new(),
-        state => authorized,active => #{},dropped => #{},present => [],looked => #{},last_lookup => now_ms(),
-        next_lookup => now_ms(),lookup_backoff => ?LOOKUP_MS,last_refresh => now_ms(),last_expire => now_ms()},
+        held => Held,settings => #{},reachable => #{},encountered => [],
+        state => authorized,active => #{},dropped => #{},present => [],looked => #{},
+        next_lookup => now_ms(),lookup_backoff => ?LOOKUP_MS,last_refresh => now_ms()},
     ok = ba_reception:configure(Session,URLs,Primary,#{}),
     ok = ba_reception:advertise(maps:get(cap,Ready)),
     publish(checkpoint(ba_privileges:promise_held(Ready))).
@@ -123,13 +119,13 @@ on_call(current,_,#{state := authorized} = S) -> {reply,{ok,view(S)},S};
 on_call(current,_,S) -> {reply,{error,maps:get(state,S)},S};
 %% Every participant holds the same permanent link and may share it.
 on_call({invite,_},_,S) -> {reply,{ok,maps:get(link,S)},S};
-%% Every other Device is asked to leave; anyone may rejoin with the link.
+%% Every Device is asked to leave; anyone may rejoin with the link.
 on_call(kick_everyone,_,S) ->
     case ba_privileges:holds(kick_everyone,S) of
         false -> {reply,{error,kick_everyone_privilege_required},S};
         true ->
             %% Sent before this Device's own Session stops with it.
-            _=ba_gossip:request_now(contacts(S),#{<<"kind">> => <<"ended">>}),
+            _=ba_gossip:observe_now(session,<<"kick_everyone">>,#{}),
             {reply,ok,S}
     end;
 %% A kick asks the Device to leave; it may return through the invitation link.
@@ -137,7 +133,7 @@ on_call({revoke,Device},_,#{id := Id}=S) ->
     case {Device=/=Id andalso ba_hex:valid(Device,64),ba_privileges:holds(grant,S) orelse ba_privileges:holds(kick_everyone,S)} of
         {false,_} -> {reply,{error,invalid_revocation},S};
         {true,false} -> {reply,{error,kick_privilege_required},S};
-        {true,true} -> {reply,ba_gossip:request(Device,#{<<"kind">> => <<"ended">>}),S}
+        {true,true} -> {reply,ba_gossip:observe(Device,<<"kick">>,#{}),S}
     end;
 %% ---- Privileges (ba_privileges) ----------------------------------------------------------
 on_call({request_privilege,Wire},_,S) -> reply(ba_privileges:request_in(Wire,S));
@@ -154,12 +150,11 @@ reply({Reply,S}) -> {reply,Reply,S}.
 %% The chat starts after this process and may miss the first publish.
 on_cast(resend_chat,#{state := authorized}=S) -> chat_view(S),{noreply,S};
 on_cast({response_time,Request},S) -> {_,Next} = response_time(Request,S),{noreply,Next};
-%% A Session request addressed to this Device (ba_requests): followed.
-on_cast({session_request,Peer,Payload},#{state := authorized}=S) ->
-    try {noreply,session_request(Peer,Payload,S)}
-    catch exit:{membership_storage_failed,_}=Reason -> exit(Reason);
-          _:_ -> {noreply,S#{rejected := maps:get(rejected,S)+1}}
-    end;
+%% From gossip: another Device's wish, an answer about this Device, a kick.
+on_cast({wish,Device,What,Value},#{state := authorized}=S) ->
+    {noreply,wish(ba_privileges:holds(grant,S),Device,What,Value,S)};
+on_cast({answered,Wire},#{state := authorized}=S) -> {noreply,ba_privileges:answered(Wire,S)};
+on_cast({kicked,_By},#{state := authorized}=S) -> {noreply,kicked(S)};
 %% Gossip started after this process (or again): what this Device promised
 %% and wrote before is made now (gossip sends nothing for an unchanged record).
 on_cast(gossip_started,#{state := authorized,settings := Settings}=S) ->
@@ -171,7 +166,7 @@ on_cast(gossip_started,#{state := authorized,settings := Settings}=S) ->
 %% A newly learned Session name is saved, for the next start.
 on_cast(gossip_changed,#{state := authorized}=S) ->
     {noreply,publish(case ba_session_records:name(S)=:=maps:get(named,S,undefined) of true -> S;false -> checkpoint(S) end)};
-%% A Device this one dealt with: board entries and privileges reach it by gossip.
+%% A Device this one dealt with: a candidate neighbour.
 on_cast({encountered,Peer,_Revision},#{state := authorized}=S) ->
     Seen = lists:sublist([Peer|lists:delete(Peer,maps:get(encountered,S))],?ENCOUNTERED),
     %% A Device met is a candidate neighbour at once (it may be a newcomer
@@ -181,17 +176,13 @@ on_cast({encountered,Peer,_Revision},#{state := authorized}=S) ->
 on_cast(refresh,S) -> {noreply,refresh(S)};
 on_cast(_,S) -> {noreply,S}.
 
-on_info(tick,S0) ->
+on_info(tick,S1) ->
     Now = now_ms(),
-    S1 = case Now-maps:get(last_expire,S0) >= ?LOOKUP_MS of
-        true -> S0#{board := ba_request_board:expire(maps:get(board,S0),erlang:system_time(second)),last_expire := Now};
-        false -> S0
-    end,
     S2 = case Now-maps:get(last_refresh,S1) >= ?REFRESH_MS of
         true -> refresh(S1#{last_refresh := Now});
         false -> S1
     end,
-    erlang:send_after(250,self(),tick),{noreply,suspect(lookup(S2))};
+    erlang:send_after(250,self(),tick),{noreply,lookup(S2)};
 on_info({reception_event,_,connected},S) ->
     %% A Reception became usable: ask it now if this Device has no neighbour.
     {noreply,lookup(S#{next_lookup := now_ms()})};
@@ -213,19 +204,10 @@ on_info(_,S) -> {noreply,S}.
 %% or every neighbour lost; PLAN 4c step 5); lookups run outside this process.
 lookup(#{state := authorized,active := Active,next_lookup := At,lookup_backoff := Backoff}=S) when map_size(Active)=:=0 ->
     case now_ms() >= At of
-        true -> discover(S),S#{next_lookup := now_ms()+Backoff,lookup_backoff := min(?LOOKUP_MAX_MS,Backoff*2),last_lookup := now_ms()};
+        true -> discover(S),S#{next_lookup := now_ms()+Backoff,lookup_backoff := min(?LOOKUP_MAX_MS,Backoff*2)};
         false -> S
     end;
 lookup(S) -> S#{lookup_backoff := ?LOOKUP_MS}.
-%% A present Device silent for ?SUSPECT_MS: crashed, or only quiet (gossip
-%% sends nothing while records agree)? The Session mailbox tells.
-suspect(#{state := authorized,present := Present,last_lookup := Last}=S) ->
-    Now = now_ms(),Heard = ba_gossip:heard(),
-    case Now-Last >= ?SUSPECT_MS andalso lists:any(fun(P) -> maps:get(P,Heard,infinity) >= ?SUSPECT_MS end,Present) of
-        true -> discover(S),S#{last_lookup := Now};
-        false -> S
-    end;
-suspect(S) -> S.
 discover(#{urls := URLs,cap := Cap}) ->
     Self = self(),
     [ba_session_scope:spawn(fun() ->
@@ -276,18 +258,14 @@ select(Active,Known,Alive,Dropped0,Now) ->
     Fill = lists:sublist([P || {_,P} <- lists:sort([{rand:uniform(),P} || P <- Pool])],max(0,?ACTIVE-map_size(Keep))),
     {maps:merge(Keep,maps:from_list([{P,Now} || P <- Fill])),Dropped}.
 
-session_request(_,#{<<"kind">> := <<"board">>,<<"entries">> := Packets},S) -> ba_privileges:board_in(Packets,S);
-%% A grant holder gave or took one of this Device's privileges.
-session_request(_,#{<<"kind">> := <<"privilege">>,<<"privilege">> := Wire,<<"held">> := Held},S) ->
-    ba_privileges:set_held(Wire,Held,S);
-session_request(_,#{<<"kind">> := <<"response_request">>}=Request,S) ->
-    true = ba_privileges:holds(grant,S),
-    {_,Next} = response_time(maps:remove(<<"kind">>,Request),S),Next;
-session_request(_,#{<<"kind">> := <<"rename_request">>,<<"name">> := Name},S) ->
-    true = ba_privileges:holds(grant,S),
-    {_,Next} = rename(Name,S),Next;
+%% A wish heard by gossip. A grant holder (first argument) writes the Session
+%% setting asked for; a privilege wish goes to ba_privileges.
+wish(true,_,<<"session_name">>,#{<<"name">> := Name},S) -> element(2,rename(Name,S));
+wish(true,_,<<"response_setting">>,Request,S) -> element(2,response_time(Request,S));
+wish(_,_,Setting,_,S) when Setting=:= <<"session_name">>;Setting=:= <<"response_setting">> -> S;
+wish(Grant,Device,Wire,_,S) -> ba_privileges:wished(Grant,Device,Wire,S).
 %% Kicked: this Device leaves and gives up its privileges; it may rejoin.
-session_request(_,#{<<"kind">> := <<"ended">>},S0) ->
+kicked(S0) ->
     S = ba_privileges:promise_held(checkpoint(S0#{held := []})),
     ba_join:ended(self()),S#{state := ended}.
 
@@ -297,7 +275,7 @@ rename(Name,#{state := authorized}=S) ->
     case {ba_session_records:valid_name(Name),ba_privileges:holds(grant,S),ba_privileges:holds(on_air,S)} of
         {false,_,_} -> {{error,invalid_session_name},S};
         {true,true,_} -> {ok,changed(ba_session_records:write(<<"session_name">>,#{<<"name">> => Name},S))};
-        {true,false,true} -> {ask_holders(#{<<"kind">> => <<"rename_request">>,<<"name">> => Name},S),S};
+        {true,false,true} -> {wish_aloud(<<"session_name">>,#{<<"name">> => Name}),S};
         {true,false,false} -> {{error,forbidden},S}
     end;
 rename(_,S) -> {{error,forbidden},S}.
@@ -312,17 +290,13 @@ response_time(Request,#{state := authorized}=S) ->
                     Next=ba_session_records:write(<<"response_setting">>,#{<<"response_ms">> => Ms,<<"automatic">> => Automatic},S),
                     ba_response_time:setting(ba_session_records:response_setting(Next)),
                     {ok,Next};
-                false -> {ask_holders(Request#{<<"kind">> => <<"response_request">>},S),S}
+                false -> {wish_aloud(<<"response_setting">>,Request),S}
             end
     end;
 response_time(_,S) -> {{error,forbidden},S}.
-%% Sent to each grant holder in contact; each decides it. ok is local
-%% acceptance, not remote receipt.
-ask_holders(Payload,#{id := Id}=S) ->
-    case [H || H <- ba_privileges:grant_holders(S),H=/=Id,lists:member(H,contacts(S))] of
-        [] -> {error,grant_holder_unavailable};
-        Holders -> [ba_gossip:request(H,Payload) || H <- Holders],ok
-    end.
+%% A setting this Device may not write itself, wished aloud: any grant holder
+%% that hears it writes it. ok means said, not heard.
+wish_aloud(Setting,Value) -> ba_gossip:promise(<<"wish:",Setting/binary>>,Value).
 
 %% ---- Saving and publishing ---------------------------------------------------------------
 %% Something this Device holds or wrote changed: saved and shown.

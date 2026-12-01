@@ -34,6 +34,18 @@ with_state(Peers,F) ->
         [begin unlink(P),exit(P,kill) end || P <- [Receptions|Agents]],
         ets:delete(Paths),ets:delete(Table)
     end.
+%% with_state, with a stand-in Session process that collects what gossip
+%% hands it (session_event/0).
+with_session(F) ->
+    with_state(fun(S,Ctx) ->
+        Test=self(),
+        Session=spawn(fun Loop() -> receive {'$gen_cast',Event} -> Test ! {session,Event},Loop() end end),
+        true=register(ba_session,Session),
+        try F(S,Ctx) after unregister(ba_session),exit(Session,kill) end
+    end).
+%% Meeting a neighbour (encountered) is not an event under test.
+session_event() ->
+    receive {session,{encountered,_,_}} -> session_event();{session,E} -> E after 200 -> none end.
 sent() -> receive {reception,To,Packet} -> {To,open(Packet)} after 0 -> none end.
 udp() -> receive {udp,To,Packet} -> {To,open(Packet)} after 75 -> none end.
 seal(Payload) -> ba_cose:encrypt0(get(envelope),<<"beamaudio-gossip/v1:",(get(session))/binary>>,ba_cose:encode(Payload)).
@@ -288,42 +300,86 @@ promises_wait_for_the_session_test() ->
         ?assertMatch([#{value := #{<<"name">> := <<"Phone">>}}],maps:values(maps:get(records,Ready)))
     end).
 
-%% A request travels as a record addressed to one Device: its subject is sent,
-%% it is never the author, and only request kinds are accepted.
-addressed_requests_carry_their_subject_test() ->
+%% A read travels as a record addressed to one Device: its subject is sent,
+%% it is never the author, and only reads are accepted.
+addressed_reads_carry_their_subject_test() ->
     {Session,InvKey,Ctx}=context(),
     {Id,Key,C}=signer(Session,InvKey,Ctx),
     Target=binary:copy(<<"B">>,64),Topic= <<"request:",(binary:copy(<<"C">>,32))/binary>>,
-    Ended=#{<<"kind">> => <<"ended">>},
-    P=ba_gossip:sign(C,Id,Key,{Target,Topic,Ended},now_ms()),
-    ?assertMatch({ok,#{author := Id,subject := Target,value := Ended}},ba_gossip:check(P,Ctx,now_ms())),
-    ?assertError(_,ba_gossip:sign(C,Id,Key,{Id,Topic,Ended},now_ms())),
-    ?assertError(_,ba_gossip:sign(C,Id,Key,{Target,Topic,#{<<"kind">> => <<"digest">>,<<"digest">> => binary:copy(<<"D">>,32)}},now_ms())),
-    %% Requests live a minute.
-    Old=ba_gossip:sign(C,Id,Key,{Target,Topic,Ended},now_ms()-61000),
+    Read=#{<<"kind">> => <<"read">>,<<"id">> => binary:copy(<<"D">>,32),<<"read">> => <<"capabilities">>,<<"metrics">> => true},
+    P=ba_gossip:sign(C,Id,Key,{Target,Topic,Read},now_ms()),
+    ?assertMatch({ok,#{author := Id,subject := Target,value := Read}},ba_gossip:check(P,Ctx,now_ms())),
+    ?assertError(_,ba_gossip:sign(C,Id,Key,{Id,Topic,Read},now_ms())),
+    %% What used to be addressed requests are gossip records now.
+    ?assertError(_,ba_gossip:sign(C,Id,Key,{Target,Topic,#{<<"kind">> => <<"ended">>}},now_ms())),
+    %% Reads live a minute.
+    Old=ba_gossip:sign(C,Id,Key,{Target,Topic,Read},now_ms()-61000),
     ?assertEqual(error,ba_gossip:check(Old,Ctx,now_ms())).
 
-%% A request is for the Device as it runs now. One signed before this Session
-%% runtime started (the End that removed it, before it rejoined) is not
-%% executed again.
-requests_from_before_this_runtime_are_not_executed_again_test() ->
-    with_state(fun(S0,{Session,InvKey,Ctx}) ->
+%% A kick is for the Device as it runs now. One signed before this Session
+%% runtime started (the kick that sent it away, before it rejoined) is kept
+%% and passed on, but not acted on again.
+kicks_from_before_this_runtime_are_not_acted_on_test() ->
+    with_session(fun(S0,{Session,InvKey,Ctx}) ->
         #{id := Id}=S0,Started=now_ms(),S=S0#{started => Started},
         {Other,OKey,OC}=signer(Session,InvKey,Ctx),
-        Test=self(),
-        Membership=spawn(fun Loop() -> receive
-            {'$gen_call',From,current} ->
-                gen_server:reply(From,{ok,#{policy => #{members => #{Other => []},defaults => []}}}),Loop();
-            {'$gen_cast',{session_request,Peer,Payload}} -> Test ! {executed,Peer,Payload},Loop()
-        end end),
-        true=register(ba_session,Membership),
-        try
-            Ended=#{<<"kind">> => <<"ended">>},
-            Request=fun(N,Rev) -> ba_gossip:sign(OC,Other,OKey,{Id,<<"request:",(binary:copy(N,32))/binary>>,Ended},Rev) end,
-            S1=target(<<"B">>,Request(<<"1">>,Started-2000),S),
-            ?assertEqual(1,map_size(maps:get(records,S1))),
-            receive {executed,_,_}=Stale -> ?assertEqual(not_executed,Stale) after 100 -> ok end,
-            _=target(<<"B">>,Request(<<"2">>,Started+10),S1),
-            receive {executed,Other,Ended} -> ok after 1000 -> error(new_request_not_executed) end
-        after unregister(ba_session),exit(Membership,kill) end
+        Kick=fun(Rev) -> ba_gossip:sign(OC,Other,OKey,{Id,<<"kick">>,#{}},Rev) end,
+        S1=river(<<"B">>,Kick(Started-2000),S),
+        ?assertEqual(1,map_size(maps:get(records,S1))),
+        ?assertEqual(none,session_event()),
+        _=river(<<"B">>,Kick(Started+10),S1),
+        ?assertEqual({kicked,Other},session_event())
+    end).
+
+%% A wish is news each time, even with the same value: asking again after a
+%% decline is signed and sent again. A state promise with the same value is not.
+wishes_are_news_test() ->
+    with_state(fun(S,_) ->
+        S1=cast({make,self,<<"wish:on_air">>,#{}},S),
+        ?assertMatch([_,_],pushed()),
+        S2=cast({make,self,<<"wish:on_air">>,#{}},S1),
+        ?assertMatch([_,_],pushed()),
+        S3=cast({make,self,<<"device">>,facts(<<"Phone">>)},S2),
+        ?assertMatch([_,_],pushed()),
+        _=cast({make,self,<<"device">>,facts(<<"Phone">>)},S3),
+        ?assertEqual([],pushed())
+    end).
+
+%% Everyone keeps a grant holder's answer about X; only X acts on it.
+an_answer_is_kept_by_everyone_and_followed_by_its_subject_test() ->
+    with_session(fun(S,{Session,InvKey,Ctx}) ->
+        #{id := Id}=S,
+        {Holder,HKey,HC}=signer(Session,InvKey,Ctx),
+        Other=binary:copy(<<"E">>,64),
+        Answer=fun(To) -> ba_gossip:sign(HC,Holder,HKey,{To,<<"privilege:on_air">>,#{<<"held">> => true}},now_ms()) end,
+        S1=river(<<"B">>,Answer(Other),S),
+        ?assertMatch([_],pushed()),
+        ?assertEqual(none,session_event()),
+        _=river(<<"B">>,Answer(Id),S1),
+        ?assertEqual({answered,<<"on_air">>},session_event()),
+        %% A wish reaches every Device; the grant holder's process decides.
+        {Asker,AKey,AC}=signer(Session,InvKey,Ctx),
+        _=river(<<"B">>,ba_gossip:sign(AC,Asker,AKey,{Asker,<<"wish:on_air">>,#{}},now_ms()),S1),
+        ?assertEqual({wish,Asker,<<"on_air">>,#{}},session_event())
+    end).
+
+%% A wish is open until the Device holds the privilege or a grant holder
+%% answers it; asking again opens it again.
+a_wish_is_open_until_answered_test() ->
+    with_session(fun(S,{Session,InvKey,Ctx}) ->
+        Me=S#{state => authorized,held => []},
+        {Asker,AKey,AC}=signer(Session,InvKey,Ctx),
+        {Holder,HKey,HC}=signer(Session,InvKey,Ctx),
+        T0=now_ms(),
+        Wish=fun(Rev) -> ba_gossip:sign(AC,Asker,AKey,{Asker,<<"wish:on_air">>,#{}},Rev) end,
+        Answer=fun(Held,Rev) -> ba_gossip:sign(HC,Holder,HKey,{Asker,<<"privilege:on_air">>,#{<<"held">> => Held}},Rev) end,
+        S1=river(<<"B">>,Wish(T0),S),
+        ?assertEqual(#{Asker => [<<"on_air">>]},ba_privileges:open_requests(Me)),
+        S2=river(<<"B">>,Answer(false,T0+1),S1),
+        ?assertEqual(#{},ba_privileges:open_requests(Me)),
+        S3=river(<<"B">>,Wish(T0+2),S2),
+        ?assertEqual(#{Asker => [<<"on_air">>]},ba_privileges:open_requests(Me)),
+        _=river(<<"B">>,ba_gossip:sign(AC,Asker,AKey,{Asker,<<"privileges">>,#{<<"held">> => [<<"on_air">>]}},T0+3),S3),
+        ?assertEqual(#{},ba_privileges:open_requests(Me)),
+        flush()
     end).

@@ -369,8 +369,8 @@ live_actions(S) ->
         Until>Now andalso effective_policy(Key,S)=:=ask
     end,maps:get(actions,S,#{})).
 
-%% Rights requests already live on the signed Session board. Resource requests
-%% live in Device settings until answered; do not duplicate board entries here.
+%% Privilege wishes already live in gossip (wish:<privilege>). Resource
+%% requests live in Device settings until answered; do not duplicate wishes here.
 pending_request(Key,From,S) ->
     case lists:member(Key,?PROTECTED) of
         false -> {reply,{error,waiting_for_approval},S};

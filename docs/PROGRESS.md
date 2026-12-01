@@ -1,5 +1,46 @@
 # Current implementation and validation
 
+## Silence does not trigger discovery — 2026-12-01
+
+- Removed Reception lookups triggered by quiet Devices. Discovery still retries
+  while the active neighbour view is empty; local periodic refresh is unchanged.
+  A crash is no longer detected by polling Reception for a silent Device, so
+  its presence can remain stale until another observation or path change.
+- Compiled and ran `ba_session_view_tests`: 3 passed. No live Session test.
+
+## Requests are gossip records; new paths are greeted — 2026-12-01
+
+- One way, as the owner asked: privilege requests, answers, kicks, Kick
+  everyone, rename and Response-time requests and playback control are now
+  river records every Device keeps (`wish:<what>`, `privilege:<name>`,
+  `kick`, `kick_everyone`, `playback_step`, `playback_result`). Only the
+  Device a record is about acts on it, by a pattern-matched `deliver/1`
+  clause. Removed: `ba_request_board` and its separate JSON signer, the
+  addressed `privilege`, `ended`, `rename_request`, `response_request` and
+  playback request kinds, `ask_holders` and `request_now`. Fixed by it: a
+  request could show as granted everywhere while its Device never took the
+  privilege (lost addressed message). Addressed messages remain only for
+  ICE path setup, stream setup and Inspect reads.
+- A topic can be marked news (every record is new even with the same value:
+  asking again after a decline) or now-only (a kick signed before this run
+  is not followed).
+- Greeting: when a direct path newly connects, each side sends the other
+  every record it keeps that is still in force. Found while testing: a wish
+  sent while its only path led to a Device not yet connected onward never
+  reached the grant holder, and Devices that join or restart learned no
+  earlier state (for example who is on air). This replaces the "no replay
+  to late joiners" rule of this morning's river.
+- Verified on this Mac: EUnit 189 tests, 0 failures (new: kicks before this
+  run, wishes are news, answers kept by all and followed by their subject, a
+  wish open until answered); DeviceWeb 7 tests; `session-membership`
+  passed; `session-load.py --devices 16` passed. `session-privileges`
+  passed 5 of 8 runs; it fails at line 141 when the restarted creator's
+  direct paths do not reconnect within the test's 30 s wait (logged: its
+  answer was made with no connected path). HEAD fails at the same stage.
+  `session-gossip` stops at its public-Reception connection, before Session
+  logic. Not tested: Kick everyone and playback control end to end
+  (`session-kick` and the Mac playback path).
+
 ## Session gossip is a forward-once river — 2026-12-01
 
 - `ba_gossip` no longer sends digests or summaries, repairs range gaps,

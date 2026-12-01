@@ -89,9 +89,8 @@ How this Device answers (policies, the person's approval) is in `configuration/`
 | Module | Responsibility |
 |---|---|
 | ba_requests | the request/approval pipeline |
-| ba_request_board | signed request entries |
 | ba_reads | reads of another Device's private state, answered in blocks |
-| ba_privileges | asking for, giving and taking privileges; their promises; the request board's answers |
+| ba_privileges | wishes for privileges, answers, giving and taking; their promises |
 
 ### `network/authentication/`: who wrote a message, and whether it holds the link
 | Module | Responsibility |
@@ -228,7 +227,7 @@ session and the broadcast extension, WASAPI).
    "default" tab is gone: every Session, the CLI's included, runs in a tab's
    own scope.
 5. **Done 2026-11-29.** `ba_gossip`, `ba_join`, `ba_chat`, `ba_direct_path`,
-   `ba_requests`, `ba_request_board` (and their tests). Scoped processes are
+   `ba_requests` (and their tests). Scoped processes are
    named `{Scope,Name}` (since 2026-11-29 in a local `Registry`, not `global`).
 6. **Done 2026-11-29.** `ba_session_membership` → `ba_session`, one process
    whose logic is split into `ba_privileges` (privileges and the board) and

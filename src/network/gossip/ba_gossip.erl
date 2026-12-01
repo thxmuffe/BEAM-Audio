@@ -12,13 +12,22 @@
 %% A new record goes once, over UDP, to every Device with a connected direct
 %% path (its own active view and those that chose it). A receiver keeps the
 %% newest revision and forwards it once, skipping the incoming neighbour. No
-%% digests, replies, replay or repair.
+%% digests, replies or repair. When a new path connects, each side greets the
+%% other once with every record it keeps that is still in force; the newer
+%% ones flow on by the same rule. So a record reaches a Device that joined,
+%% restarted or was not yet connected, without anyone asking for it.
+%%
+%% Requests and answers are records too: a Device wishes for a privilege or a
+%% Session setting, a grant holder answers about that Device, a kick names the
+%% Device asked to leave. Everyone keeps them, so every Device shows the same
+%% state; only the Device a record is about acts on it. Nobody waits for a
+%% reply (ARCHITECTURE "one way").
 %%
 %% topic/1 gives each kind its subject, lifetime and schema; deliver/1 hands
 %% newer records to the module that decides what they mean.
 -module(ba_gossip).
 -behaviour(gen_server).
--export([start_link/0,promise/2,promise/3,observe/3,kept/3,renew/2,lapsed/2,lapse_delay/3,request/2,request_now/2,direct/3,answer/4,view/1,values/1,about/2,newest/2,heard/0]).
+-export([start_link/0,promise/2,promise/3,observe/3,observe_now/3,kept/3,renew/2,lapsed/2,lapse_delay/3,request/2,direct/3,answer/4,view/1,values/1,records/1,about/2,newest/2,heard/0]).
 -export([init/1,handle_call/3,handle_cast/2,handle_info/2,format_status/1]).
 %% Pure parts, for tests.
 -export([sign/5,check/3,lapsed/3]).
@@ -98,10 +107,10 @@ promise_revision(Author,Topic) ->
         [{_,#{revision := Rev}}] -> Rev;
         [] -> undefined
     catch error:badarg -> undefined end.
-%% A request to one Device, as a record addressed to it.
+%% A read of one Device's private state (ba_reads), addressed to it.
 request(Device,Payload) -> cast({make,Device,new_request(),Payload}).
-%% The same, signed and sent before returning: for a Device about to stop.
-request_now(Devices,Payload) -> gen_server:call(ba_session_scope:ref(?MODULE),{request_now,Devices,Payload},5000).
+%% An observation signed and sent before returning: for a Device about to stop.
+observe_now(Subject,Topic,Value) -> gen_server:call(ba_session_scope:ref(?MODULE),{make,Subject,Topic,Value},5000).
 %% A record for Device alone (a topic marked direct): signed and checked like
 %% any record, sent only to that Device (its direct path, else Reception),
 %% never kept or passed on. Nothing repairs a lost one; the
@@ -117,6 +126,11 @@ heard() ->
     try ets:select(ba_session_scope:table(?MODULE),[{{{heard,'$1'},'$2'},[],[{{'$1','$2'}}]}]) of
         Rows -> maps:from_list([{P,Now-At} || {P,At} <- Rows])
     catch error:badarg -> #{} end.
+%% Every live record on a topic: [#{author, subject, value, revision}].
+records(Topic) ->
+    try ets:select(ba_session_scope:table(?MODULE),[{{{'_','_',Topic},'$1'},[],['$1']}]) of
+        Rows -> Now=utc(),[maps:with([author,subject,value,revision],R) || #{revision := Rev}=R <- Rows,alive(Topic,Rev,Now)]
+    catch error:badarg -> [] end.
 %% The newest value per subject for a topic, #{Subject => Value}, read without the process.
 values(Topic) ->
     try ets:select(ba_session_scope:table(?MODULE),[{{{'_','$1',Topic},'$2'},[],[{{'$1','$2'}}]}]) of
@@ -154,19 +168,19 @@ init([]) ->
         _ -> {ok,S}
     end.
 
-%% Requests that must leave before this Device's Session stops (End): signed
-%% and sent before the caller goes on.
-handle_call({request_now,Peers,Payload},_,#{context := C}=S) when C=/=undefined ->
-    {reply,ok,lists:foldl(fun(Device,Acc) -> make(Device,new_request(),Payload,Acc) end,S,Peers)};
-handle_call({request_now,_,_},_,S) -> {reply,{error,no_session},S};
+%% A record that must leave before this Device's Session stops (Kick
+%% everyone): signed and sent before the caller goes on.
+handle_call({make,Subject,Topic,Value},_,#{context := C}=S) when C=/=undefined ->
+    {reply,ok,make(Subject,Topic,Value,S)};
+handle_call({make,_,_,_},_,S) -> {reply,{error,no_session},S};
 handle_call(_,_,S) -> {reply,{error,unsupported},S}.
 
 %% The origin follows the same forwarding rule as a receiver. Addressed
 %% requests and ICE setup are a separate transport, not river traffic.
 make(Subject0,Topic,Value,#{id := Id,context := #{session := Session},records := R}=S) ->
     Subject=case Subject0 of self -> Id;session -> Session;Device -> Device end,
-    case maps:find({Id,Subject,Topic},R) of
-        {ok,#{value := Value}} -> S;  % nothing changed: nothing to tell
+    case {maps:find({Id,Subject,Topic},R),news(Topic)} of
+        {{ok,#{value := Value}},false} -> S;  % nothing changed: nothing to tell
         _ -> sign_own(Subject,Topic,Value,S)
     end.
 sign_own(Subject,Topic,Value,#{id := Id,context := C,records := R}=S) ->
@@ -174,7 +188,7 @@ sign_own(Subject,Topic,Value,#{id := Id,context := C,records := R}=S) ->
     Rev=max(utc(),case maps:find(Key,R) of {ok,#{revision := Old}} -> Old+1;error -> 1 end),
     try sign(C,Id,maps:get(private,S),{Subject,Topic,Value},Rev) of
         Packet ->
-            Record=#{author => Id,subject => Subject,topic => Topic,value => Value,revision => Rev},
+            Record=#{author => Id,subject => Subject,topic => Topic,value => Value,revision => Rev,packet => Packet},
             Stored=store(Key,Record,S),
             [remember(Key,Packet,S) || remembered(Topic)],
             case route(Topic) of
@@ -229,6 +243,12 @@ handle_info({reception_delivery,_,Peer,Delivered},S) ->
     try datagram(reception,Peer,base64:decode(Delivered),S)
     catch _:_ -> {noreply,rejected(S)} end;
 handle_info({datagram,Peer,Sealed},S) -> datagram(udp,Peer,Sealed,S);
+%% A new path: greet the neighbour once with what this Device keeps.
+handle_info({path_connected,Peer},#{context := C,records := R}=S) when C=/=undefined ->
+    Now=utc(),
+    [_=ba_direct_path:send(Peer,seal(#{<<"kind">> => <<"river">>,<<"record">> => {bytes,P}},S))
+        || #{packet := P,topic := T,revision := Rev} <- maps:values(R),route(T)=:=river,alive(T,Rev,Now)],
+    {noreply,S};
 handle_info({reception_event,_,connected},#{setup_pending := Pending}=S) ->
     {noreply,maps:fold(fun send_setup/3,S,Pending)};
 handle_info(_,S) -> {noreply,S}.
@@ -282,15 +302,19 @@ keep(Peer,Packet,#{author := A,subject := Subj,topic := Topic,revision := Rev}=R
     case maps:find(Key,R) of
         {ok,#{revision := Old}} when Old>=Rev -> S;
         _ ->
-            Stored=store(Key,Record,S),
+            Stored=store(Key,Record#{packet => Packet},S),
             [forward(Peer,Packet,Stored) || A=/=Id,route(Topic)=:=river],
             [deliver(Record) || A=/=Id,(kind(Topic)=/=device orelse Subj=:=Id),for_now(Topic,Rev,S)],
             Stored
     end.
 
-%% A request signed before this Session runtime began must not act on it.
-for_now(<<"request:",_/binary>>,Rev,S) -> Rev>=maps:get(started,S,0);
-for_now(_,_,_) -> true.
+%% A request, kick or playback step signed before this Session runtime began
+%% is not for it (the kick that sent it away, before it rejoined).
+for_now(Topic,Rev,S) ->
+    case maps:get(now_only,topic(Topic),false) of
+        true -> Rev>=maps:get(started,S,0);
+        false -> true
+    end.
 
 heard_from(Peer,#{heard := Heard}=S) ->
     ets:insert(ba_session_scope:table(?MODULE),{{heard,Peer},mono()}),
@@ -367,7 +391,7 @@ restore(#{id := Id,context := #{session := Session}=C}=S) ->
     Saved=try maps:get(records,maps:get(Session,ba_device_store:load(gossip_own,#{}),#{}),#{}) catch _:_ -> #{} end,
     Restored=maps:fold(fun(_,Packet,Acc) ->
         case check(Packet,C,utc()) of
-            {ok,#{author := Id,subject := Subj,topic := Topic}=Record} -> store({Id,Subj,Topic},Record,Acc);
+            {ok,#{author := Id,subject := Subj,topic := Topic}=Record} -> store({Id,Subj,Topic},Record#{packet => Packet},Acc);
             _ -> Acc
         end
     end,S,Saved),
@@ -390,6 +414,9 @@ expire(#{records := R}=S,Now) ->
     Gone=[K || {K,#{topic := Topic,revision := Rev}} <- maps:to_list(R),not alive(Topic,Rev,Now)],
     [ets:delete(ba_session_scope:table(?MODULE),K) || K <- Gone],
     S#{records := maps:without(Gone,R),next_expiry => Now+60000}.
+%% A news topic's every record is new, even with the same value as before:
+%% asking again after a decline, a second "next track".
+news(Topic) -> maps:get(news,topic(Topic),false).
 alive(Topic,Rev,Now) ->
     case maps:get(lifetime,topic(Topic)) of infinity -> true;Life -> Rev+Life>Now end.
 %% ---- Records (pure) ----------------------------------------------------------------
@@ -459,16 +486,26 @@ topic(<<"privileges">>) -> #{subject => self,lifetime => infinity,check => fun p
 %% Session settings a grant holder sets: the newest revision from any author stands.
 topic(<<"session_name">>) -> #{subject => session,lifetime => infinity,check => fun session_name/1};
 topic(<<"response_setting">>) -> #{subject => session,lifetime => infinity,check => fun response_setting/1};
-%% A request board entry, as long as the board keeps it (a day).
-topic(<<"board:",Id/binary>>) when byte_size(Id)=:=32 ->
-    true=ba_hex:valid(Id,32),
-    #{subject => session,lifetime => 86400000,check => fun board/1};
+%% This Device would like a privilege, or a Session setting a grant holder
+%% writes. A grant holder answers; the wish stands until answered or asked again.
+topic(<<"wish:",What/binary>>) -> #{subject => self,lifetime => infinity,news => true,check => wish(What)};
+%% A grant holder's answer about one Device: held (given) or not (declined or
+%% taken back). The Device follows the newest answer from any author.
+topic(<<"privilege:",Wire/binary>>) ->
+    true=ba_privileges:valid([Wire]),
+    #{subject => device,lifetime => infinity,news => true,check => fun(#{<<"held">> := H}=V) when map_size(V)=:=1,is_boolean(H) -> ok end};
+%% Leave, asked of one Device or of every Device; anyone may rejoin by the link.
+topic(<<"kick">>) -> #{subject => device,lifetime => 60000,news => true,now_only => true,check => fun empty/1};
+topic(<<"kick_everyone">>) -> #{subject => session,lifetime => 60000,news => true,now_only => true,check => fun empty/1};
+%% Playback control of a Device's own system-audio publication, and its result.
+topic(<<"playback_step">>) ->
+    #{subject => device,lifetime => 30000,news => true,now_only => true,check => fun(V) -> ba_playback_control:validate(V#{<<"kind">> => <<"playback_step">>}) end};
+topic(<<"playback_result">>) ->
+    #{subject => device,lifetime => 60000,news => true,check => fun(V) -> ba_playback_control:validate(V#{<<"kind">> => <<"playback_result">>}) end};
 %% A chat line, for an hour: a Device that joins later sees the last hour.
 topic(<<"chat:",Id/binary>>) when byte_size(Id)=:=32 ->
     true=ba_hex:valid(Id,32),
     #{subject => session,lifetime => 3600000,check => fun chat/1};
-%% A request to one Device (rights, playback, End, ...), the same payload a
-%% Session request carries; the addressed Device executes it once.
 %% A Device's direct path to one neighbour: its ICE credentials and candidates,
 %% and the neighbour's agent they answer (ba_direct_path). The newest one stands.
 topic(<<"path">>) -> #{subject => device,lifetime => infinity,check => fun path/1};
@@ -484,9 +521,10 @@ topic(<<"stream:",Source/binary>>) when byte_size(Source)>0,byte_size(Source)=<1
 topic(<<"kept:",Promise/binary>>) ->
     #{subject := self,lifetime := infinity}=topic(Promise),
     #{subject => device,lifetime => infinity,check => fun kept/1};
+%% A read of one Device's private state (ba_reads), addressed to it.
 topic(<<"request:",Id/binary>>) when byte_size(Id)=:=32 ->
     true=ba_hex:valid(Id,32),
-    #{subject => device,lifetime => 60000,check => fun ba_requests:valid/1};
+    #{subject => device,lifetime => 60000,now_only => true,check => fun ba_requests:valid/1};
 %% One block of an answer to a read (ba_reads): never kept, so its lifetime
 %% only bounds how late it may arrive.
 topic(<<"answer:",Id:32/binary,":",N/binary>>) when byte_size(N)>0,byte_size(N)=<2 ->
@@ -506,8 +544,11 @@ deliver(#{author := A,topic := <<"response">>,value := V,revision := R}) ->
 deliver(#{topic := <<"here">>}) -> gen_server:cast(ba_session_scope:ref(ba_session),refresh);
 deliver(#{topic := T}) when T=:= <<"privileges">>;T=:= <<"session_name">>;T=:= <<"response_setting">> ->
     gen_server:cast(ba_session_scope:ref(ba_session),gossip_changed);
-deliver(#{author := A,topic := <<"board:",Id/binary>>,value := #{<<"entry">> := Entry}}) ->
-    membership(A,#{<<"kind">> => <<"board">>,<<"entries">> => #{Id => Entry}});
+deliver(#{author := A,topic := <<"wish:",What/binary>>,value := V}) -> session({wish,A,What,V});
+deliver(#{topic := <<"privilege:",Wire/binary>>}) -> session({answered,Wire});
+deliver(#{author := A,topic := T}) when T=:= <<"kick">>;T=:= <<"kick_everyone">> -> session({kicked,A});
+deliver(#{author := A,topic := <<"playback_",Kind/binary>>,value := V,revision := R}) ->
+    ba_playback_control:execute(A,V#{<<"kind">> => <<"playback_",Kind/binary>>},R);
 deliver(#{author := A,topic := <<"chat:",Id/binary>>,value := #{<<"text">> := Text},revision := R}) ->
     case ba_session_scope:whereis(ba_chat) of
         undefined -> ok;
@@ -571,13 +612,19 @@ levels(#{<<"levels">> := Levels,<<"sampled_at_ms">> := Time}=V)
         true=is_number(Rms) andalso Rms>= -96 andalso Rms=<Peak,
         true=is_integer(Age) andalso Age>=0 andalso Age=<1000
     end,Levels),ok.
-membership(Author,Payload) -> gen_server:cast(ba_session_scope:ref(ba_session),{session_request,Author,Payload}).
+session(Event) -> gen_server:cast(ba_session_scope:ref(ba_session),Event).
 privileges(#{<<"held">> := Held}=V) when map_size(V)=:=1 -> true=ba_privileges:valid(Held),ok.
 session_name(#{<<"name">> := Name}=V) when map_size(V)=:=1,is_binary(Name),byte_size(Name)>0,byte_size(Name)=<128 ->
     true=is_list(unicode:characters_to_list(Name)),ok.
 response_setting(#{<<"response_ms">> := Ms,<<"automatic">> := Auto}=V) when map_size(V)=:=2,is_boolean(Auto) ->
     ok=ba_response_time:valid(Ms).
-board(#{<<"entry">> := Entry}=V) when map_size(V)=:=1,is_binary(Entry),byte_size(Entry)=<830 -> ok.
+empty(V) when V=:=#{} -> ok.
+response_wish(#{<<"selection">> := Choice}=V) when map_size(V)=:=1 -> ok=ba_response_time:valid_selection(Choice);
+response_wish(#{<<"response_ms">> := Ms}=V) when map_size(V)=:=1 -> ok=ba_response_time:valid(Ms).
+%% What a wish may name: a privilege, or a Session setting and its value.
+wish(<<"session_name">>) -> fun session_name/1;
+wish(<<"response_setting">>) -> fun response_wish/1;
+wish(Wire) -> true=ba_privileges:valid([Wire]),fun empty/1.
 chat(#{<<"text">> := Text}=V) when map_size(V)=:=1,is_binary(Text),byte_size(Text)>0,byte_size(Text)=<?CHAT_MAX ->
     true=is_list(unicode:characters_to_list(Text)),ok.
 interest(#{<<"requested_ms">> := At}=V) when map_size(V)=:=1,is_integer(At),At>0 -> ok.

@@ -5,9 +5,7 @@
 %% sealed with the envelope key, which Reception does not have. This proves
 %% holding the link, not privileges: those are promises nobody checks (PLAN 4d).
 -module(ba_authentication).
--export([identity/0,invitation_key/1,join/3,joined/4,envelope_key/1,seal_envelope/3,open_envelope/3,
-         sign/2,verify/2]).
--define(DOMAIN,<<"beamaudio-session-membership/v1:">>).
+-export([identity/0,invitation_key/1,join/3,joined/4,envelope_key/1,seal_envelope/3,open_envelope/3]).
 -define(INVITATION_KEY,<<"beamaudio-session-invitation-key/v1:">>).
 -define(JOIN,<<"beamaudio-session-join/v1:">>).
 -define(ENVELOPE,<<"beamaudio-session-envelope/v1:">>).
@@ -40,19 +38,6 @@ envelope_key(Secret) -> true = secret(Secret),crypto:hash(sha256,[?ENVELOPE,Secr
 %% COSE_Encrypt0 (ChaCha20/Poly1305, RFC 9052) bound to the Session; raw bytes.
 seal_envelope(Key,Session,Plain) -> ba_cose:encrypt0(Key,Session,Plain).
 open_envelope(Key,Session,Sealed) -> ba_cose:decrypt0(Key,Session,Sealed).
-
-%% A signed JSON document (request board entries): the exact body bytes and
-%% the author's Ed25519 signature.
-sign(Body,Private) ->
-    Data = iolist_to_binary(json:encode(Body)),
-    Sig = crypto:sign(eddsa,none,[?DOMAIN,Data],[Private,ed25519]),
-    Packet = iolist_to_binary(json:encode(#{<<"body">> => base64:encode(Data),<<"signature">> => binary:encode_hex(Sig)})),
-    true = byte_size(Packet) =< 32768,Packet.
-verify(Packet,Signer) when is_binary(Packet),byte_size(Packet) =< 32768 ->
-    true = ba_hex:valid(Signer,64),E = ba_json:decode(Packet),ba_json:exact(E,[<<"body">>,<<"signature">>]),
-    Sig = maps:get(<<"signature">>,E),true = ba_hex:valid(Sig,128),Data = base64:decode(maps:get(<<"body">>,E)),
-    true = crypto:verify(eddsa,none,[?DOMAIN,Data],binary:decode_hex(Sig),[binary:decode_hex(Signer),ed25519]),
-    ba_json:decode(Data).
 
 %% The link's secret: 128 bits.
 secret(Secret) -> ba_hex:valid(Secret,32).

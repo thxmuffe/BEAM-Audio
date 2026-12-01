@@ -24,7 +24,7 @@ Components with their own builds are at the top of the repository:
 | `device/` | this Device's own resources: handler and audio Worker, label, execution checks, playback control, the UI snapshot |
 | `device/configuration/` | what every Device restores at start: settings, checkpoints, consent and request policies, remembered Sessions |
 | `device/clock/` | UTC per Device, the monotonic mapping, SNTP, Response time |
-| `device/requests/` | how every request is handled: the pipeline, the request board, privileges |
+| `device/requests/` | approvals, reads of one Device, privileges |
 | `device/monitoring/` | every Device can monitor: monitor, inspection, counters, crash notices |
 | `bridge/` | between the BEAM and the app around it: JSON bridges (Mac stdio, iOS loopback), the Device API, pushed views; `platforms/` the native side (iOS in-process BEAM, identity storage). The browser's bridge is `apps/device_web/` |
 | `cli/` | the command-line Device: launcher and its Erlang modules |

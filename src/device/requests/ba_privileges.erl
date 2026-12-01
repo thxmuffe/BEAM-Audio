@@ -1,19 +1,22 @@
 %% A Device holds privileges; there are no roles (PLAN 4d). Privileges are
-%% conventions Devices keep, not checked by others: a Device asks for one on
-%% the request board, a Device holding `grant` gives it with a request, and
-%% the Device then promises what it holds (gossip topic `privileges`). Nobody
-%% verifies another Device's promise; the invitation is the boundary.
-%% kick_everyone asks Devices (one or all) to leave; anyone may rejoin with the
-%% permanent invitation.
+%% conventions Devices keep, not checked by others; the invitation is the
+%% boundary. Everything goes by gossip, one way, and everyone sees it:
+%%
+%%   wish:<privilege>       X would like it (X's promise about itself)
+%%   privilege:<privilege>  a grant holder's answer about X: held or not
+%%   privileges             what X holds (X's promise about itself)
+%%
+%% A grant holder that hears a wish answers by its own setting (Always, Ask,
+%% No), now or later. X follows the newest answer about itself and promises
+%% what it holds. Nobody waits for anybody: a wish stays open until answered.
 %%
 %% The functions on a state map run inside this Device's Session process
-%% (ba_session), which owns `held` (this Device's privileges) and `board` (its
-%% copy of the request board).
+%% (ba_session), which owns `held`, this Device's privileges.
 -module(ba_privileges).
 -export([wire/1,parse/1,names/1,valid/1,has/2,promised/0,promised/1,holders/1,creator/0,may_publish/2]).
 -export([request/1,give/2,take/2,decline/2,set/2]).
 -export([holds/2,grant_holders/1,request_in/2,decline_in/3,change_in/4,set_in/3,set_held/3,
-         promise_held/1,open_requests/1,board_in/2]).
+         promise_held/1,open_requests/1,wished/4,answered/2]).
 
 %% On the wire a privilege is its name: grant, on_air, kick_everyone.
 wire(Privilege) when Privilege=:=grant;Privilege=:=on_air;Privilege=:=kick_everyone -> atom_to_binary(Privilege).
@@ -55,35 +58,29 @@ holds(_,_) -> false.
 grant_holders(#{id := Id}=S) ->
     lists:usort([Id || holds(grant,S)]++[D || D <- holders(grant),D=/=Id]).
 
-%% Every privilege is requested. A grant holder's own request needs no one else;
-%% anyone else posts a signed request on the board, which spreads by gossip.
+%% A grant holder's own wish needs no one else; anyone else wishes aloud.
 request_in(Wire,#{id := Id}=S) ->
     case holds(grant,S) of
         true -> {ok,set_held(Wire,true,S)};
         false ->
-            Entry = ba_request_board:request(maps:get(session,S),Id,maps:get(join,S),Wire,maps:get(private,S)),
-            Result = post(Entry,S),
+            ba_gossip:promise(<<"wish:",Wire/binary>>,#{}),
             chat({privilege_requested,Id,Wire}),
-            Result
+            {ok,S}
     end.
-%% A grant holder's decline is a signed board entry, so every copy closes it.
+%% Declining answers an open wish with "not held".
 decline_in(Device,Wire,S) ->
     case holds(grant,S) of
-        true -> {ok,answer(decline,Device,Wire,S)};
+        true -> answer(Device,Wire,false),{ok,S};
         false -> {{error,grant_required},S}
     end.
-%% A grant holder gives or takes a privilege with a request the Device
-%% follows; any Device may give up its own.
+%% A grant holder gives or takes a privilege by answering about the Device;
+%% any Device may give up its own.
 change_in(Held,Device,Wire,#{id := Id}=S) ->
     case {Device=:=Id,holds(grant,S)} of
         {true,Grant} when Grant;not Held -> {ok,set_held(Wire,Held,S)};
         {false,true} ->
             case ba_hex:valid(Device,64) of
-                %% Giving answers the open requests for it, on every copy.
-                true ->
-                    Reply = ba_gossip:request(Device,
-                        #{<<"kind">> => <<"privilege">>,<<"privilege">> => Wire,<<"held">> => Held}),
-                    {Reply,case Held of true -> answer(granted,Device,Wire,S);false -> S end};
+                true -> answer(Device,Wire,Held),{ok,S};
                 false -> {{error,unknown_device},S}
             end;
         _ -> {{error,grant_required},S}
@@ -100,6 +97,7 @@ set_in(Device,Wires,S) ->
                 end
             end,{ok,S},creator())
     end.
+answer(Device,Wire,Held) -> ba_gossip:observe(Device,<<"privilege:",Wire/binary>>,#{<<"held">> => Held}).
 
 %% This Device's own privileges: changed, promised and saved.
 set_held(Wire,Held,#{held := Old}=S) ->
@@ -116,46 +114,44 @@ promise_held(#{id := Id,held := Held}=S) ->
         false -> ok
     end,S.
 
-%% ---- Request board ---------------------------------------------------------------------
-%% Every Device's promised privileges, with this Device's own as it holds them.
-held_all(#{id := Id,held := Held}) -> (promised())#{Id => Held}.
-%% Open requests from this Device's copy of the board.
-open_requests(S) ->
-    maps:map(fun(_,Wires) -> names(Wires) end,ba_request_board:open(maps:get(board,S),held_all(S))).
-%% Board entries from gossip: keep the valid new ones and act on them.
-board_in(Packets,S) ->
-    {New,Board} = ba_request_board:merge(Packets,board_context(S),maps:get(board,S)),
-    lists:foldl(fun(Id,Acc) -> learned(element(1,maps:get(Id,Board)),Acc) end,S#{board := Board},New).
-board_context(S) -> #{session => maps:get(session,S),invitation => maps:get(invitation,S)}.
-%% Answers the open requests for a Device and privilege with signed entries
-%% (decline or granted), so they close on every copy for good.
-answer(How,Device,Wire,#{id := Id}=S) ->
-    Refs = ba_request_board:open_ids(maps:get(board,S),held_all(S),Device,Wire),
-    Entries = [ba_request_board:How(maps:get(session,S),Id,Ref,Device,Wire,maps:get(private,S)) || Ref <- Refs],
-    lists:foldl(fun(E,Acc) -> {_,Next} = post(E,Acc),Next end,S,Entries).
-%% A board entry this Device wrote: kept, and gossiped as its record.
-post({Id,Packet},S) ->
-    {_,Board} = ba_request_board:merge(#{Id => Packet},board_context(S),maps:get(board,S)),
-    Next = S#{board := Board},
-    ba_gossip:observe(session,<<"board:",Id/binary>>,#{<<"entry">> => Packet}),
-    case ba_session:contacts(Next) of
-        [] -> {{error,grant_holder_unavailable},Next};
-        _ -> {ok,Next}
-    end.
-%% A newly learned entry. Everyone sees a request in chat; a grant holder
-%% decides it by its own answer for such requests: Always gives the privilege,
-%% No declines (a signed entry, so other copies close too), Ask leaves it open.
-learned(#{<<"kind">> := <<"request">>,<<"device">> := Device,<<"privilege">> := Wire},S) ->
+%% ---- From gossip --------------------------------------------------------------------------
+%% Another Device's wish: everyone shows it. A grant holder (first argument)
+%% decides by its own answer for such wishes: Always gives, No declines, Ask
+%% leaves it open for this Device's user.
+wished(true,Device,Wire,S) ->
     chat({privilege_requested,Device,Wire}),
-    case holds(grant,S) of
+    case open(Device,Wire,S) andalso ba_requests:approve(policy(Wire),Device) of
         false -> S;
-        true ->
-            Answer = case Wire=:=wire(on_air) of true -> on_air_requests;false -> rights_requests end,
-            case ba_requests:approve(Answer,Device) of
-                ok -> {_,Next} = change_in(true,Device,Wire,S),Next;
-                {error,waiting_for_approval} -> S;
-                {error,_} -> answer(decline,Device,Wire,S)
-            end
+        ok -> {_,Next} = change_in(true,Device,Wire,S),Next;
+        {error,waiting_for_approval} -> S;
+        {error,_} -> answer(Device,Wire,false),S
     end;
-learned(_,S) -> S.
+wished(false,Device,Wire,S) -> chat({privilege_requested,Device,Wire}),S.
+policy(<<"on_air">>) -> on_air_requests;
+policy(_) -> rights_requests.
+
+%% An answer about this Device: it follows the newest, from any author.
+answered(Wire,#{id := Id}=S) ->
+    case ba_gossip:newest(Id,<<"privilege:",Wire/binary>>) of
+        #{value := #{<<"held">> := Held}} -> set_held(Wire,Held,S);
+        undefined -> S
+    end.
+
+%% Open wishes, #{Device => [Wire]}: wished, not held, and not answered since.
+open_requests(S) ->
+    Open = [{D,W} || W <- creator(),#{subject := D} <- ba_gossip:records(<<"wish:",W/binary>>),open(D,W,S)],
+    maps:map(fun(_,Wires) -> names(Wires) end,
+        lists:foldl(fun({D,W},Acc) -> Acc#{D => [W|maps:get(D,Acc,[])]} end,#{},Open)).
+open(Device,Wire,#{id := Id,held := Held}) ->
+    HeldBy = case Device of Id -> Held;_ -> promised(Device) end,
+    case {lists:member(Wire,HeldBy),ba_gossip:newest(Device,<<"wish:",Wire/binary>>)} of
+        {false,#{revision := Asked}} -> answered_at(Device,Wire) < Asked;
+        _ -> false
+    end.
+answered_at(Device,Wire) ->
+    case ba_gossip:newest(Device,<<"privilege:",Wire/binary>>) of
+        #{revision := At} -> At;
+        undefined -> 0
+    end.
+
 chat(Event) -> case ba_session_scope:whereis(ba_chat) of undefined -> ok;Chat -> Chat ! Event,ok end.
