@@ -81,6 +81,14 @@ history and the 2026-11-21 on-device checklists, is in git history.
      came back in about 2 s in a local trace, instead of waiting about 20 s
      for ICE to fail. The media path's own restart is unchanged. A vanished local address marks the connections bound to it
      dead immediately; do not wait for ICE consent to time out.
+   - *Remaining per-stream polling (noted 2026-12-01, not implemented).*
+     Each receiving `ba_media_session` still scans network interfaces every
+     2 s and checks the current Response time on its 250 ms permission
+     heartbeat. Route one Device-level OS path-change event to the affected
+     media workers; on platforms without a watcher, keep a single shared
+     fallback scan rather than one per stream. Apply Response-time changes
+     to active workers on a Session event, without reopening playback.
+     Keep independent permission revocation enforcement intact.
    - *Signal at once.* Reconnect Reception as soon as the path changes, rather
      than after the old TCP connection times out. Setup messages wait only for
      that reconnect.
