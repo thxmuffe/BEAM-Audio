@@ -39,3 +39,20 @@ a_controlled_side_that_starts_over_gets_a_new_offer_test() ->
     ?assertEqual(restart,ba_direct_path:answer(controlling,path(<<"mine">>,<<"answer">>),setup(<<"fresh">>,null))),
     ?assertEqual(ignore,ba_direct_path:answer(controlling,path(<<"mine">>,<<"answer">>),setup(<<"answer">>,null))),
     ?assertEqual(ignore,ba_direct_path:answer(controlling,path(<<"mine">>,undefined),setup(<<"fresh">>,null))).
+
+%% Gossip paths use the same STUN and TURN servers as audio: a relay carries the
+%% path on networks that allow no direct one (isolated Wi-Fi, carrier NAT).
+turn_servers_reach_ice_test() ->
+    Keys=[direct_stun_urls,turn_servers],
+    Old=[{K,application:get_env(ba_core,K)} || K <- Keys],
+    try
+        application:set_env(ba_core,direct_stun_urls,[<<"stun:stun.example.invalid:19302">>]),
+        application:set_env(ba_core,turn_servers,
+            [#{host => <<"turn.example.invalid">>,port => 3478,username => <<"user">>,password => <<"secret">>}]),
+        ?assertEqual([#{urls => <<"stun:stun.example.invalid:19302">>},
+                      #{urls => <<"turn:turn.example.invalid:3478?transport=udp">>,username => <<"user">>,credential => <<"secret">>}],
+                     ba_direct_path:ice_servers())
+    after
+        [case V of {ok,Value} -> application:set_env(ba_core,K,Value);
+            undefined -> application:unset_env(ba_core,K) end || {K,V} <- Old]
+    end.

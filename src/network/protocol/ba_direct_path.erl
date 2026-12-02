@@ -30,7 +30,7 @@
 -export([start_link/0,probe/2,activate/1,send/2,connected/0,connected/1,setting_up/1,setup/3,status/0,network_changed/0]).
 -export([init/1,handle_call/3,handle_cast/2,handle_info/2,terminate/2]).
 -ifdef(TEST).
--export([answer/3]).
+-export([answer/3,ice_servers/0]).
 -endif.
 %% A path promise fits one datagram: at most this many candidates, and at
 %% most ?CANDIDATE_BYTES of them in all (ba_gossip checks the same).
@@ -260,7 +260,6 @@ notify_session(Message) ->
 greet(Peer) ->
     [Pid ! {path_connected,Peer} || Pid <- [ba_session_scope:whereis(ba_gossip)],is_pid(Pid)],ok.
 
-%% The same STUN servers the audio engine uses.
 ice_options() ->
     Options=ba_settings:app(direct_ice_options,[]),
     case ba_local_ip:address() of
@@ -268,6 +267,12 @@ ice_options() ->
         _ -> [{if_discovery_module,ba_local_ip}|proplists:delete(if_discovery_module,Options)]
     end.
 
-ice_servers() -> [#{urls => U} || U <- ba_settings:app(direct_stun_urls,[])].
+%% The same STUN and TURN servers the audio engine uses (ba_audio_route). A
+%% relay carries the path when the network allows no direct one.
+ice_servers() ->
+    [#{urls => U} || U <- ba_settings:app(direct_stun_urls,[])]++
+    [#{urls => <<"turn:",(unicode:characters_to_binary(H))/binary,":",(integer_to_binary(P))/binary,"?transport=udp">>,
+       username => U,credential => W}
+     || #{host := H,port := P,username := U,password := W} <- ba_settings:app(turn_servers,[])].
 
 table() -> ba_session_scope:table(?MODULE).

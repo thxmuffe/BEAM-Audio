@@ -7,8 +7,9 @@
 -export([ice_config/0,interfaces/0]).
 
 %% STUN for public addresses, TURN relays for networks hole punching cannot
-%% cross (symmetric carrier NAT). TURN servers come from configuration:
-%% audio_turn_servers = [#{host,port,username,password}]. Pass hostnames through:
+%% cross (symmetric carrier NAT, Wi-Fi that isolates its clients). TURN servers
+%% come from configuration, shared with the gossip paths (ba_direct_path):
+%% turn_servers = [#{host,port,username,password}]. Pass hostnames through:
 %% libjuice resolves them on its resolver thread and probes the STUN addresses
 %% returned by the system. Resolving here and taking only the first address
 %% discards other address families before ICE can check them.
@@ -18,7 +19,7 @@ ice_config() ->
         [] -> undefined
     end,
     Turn=[[unicode:characters_to_binary(H),P,U,W] || #{host := H,port := P,username := U,password := W}
-        <- ba_settings:app(audio_turn_servers,[])],
+        <- ba_settings:app(turn_servers,[])],
     Config=#{stun => Stun,turn => Turn},
     case ba_local_ip:address() of
         undefined -> Config;
