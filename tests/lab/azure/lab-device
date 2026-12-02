@@ -1,0 +1,46 @@
+#!/bin/sh
+# Start one lab Device from the release this script sits in (bin/lab-device).
+# Its launcher supplies BA_STATE_DIR and BA_IDENTITY_SEED; BA_DEVICE_NAME names
+# it. On its first start it joins BA_LAB_INVITATION, when set; later starts
+# return to the saved Session as any Device does. Every 2 s it writes
+# lab-status.json in its state folder: whether it is admitted, how many
+# Devices it has a direct path to, and the names of the Devices it heard from
+# lately (azure/device-init.sh waits on it). Erlang distribution stays off,
+# as for every Device, so this bypasses relx's start script (it names a node).
+set -eu
+ROOT=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
+: "${BA_STATE_DIR:?BA_STATE_DIR is required}" "${BA_IDENTITY_SEED:?BA_IDENTITY_SEED is required}"
+# "ERTS_VSN REL_VSN", with no final newline.
+set -- $(cat "$ROOT/releases/start_erl.data")
+ERTS_VSN=$1 REL_VSN=$2
+REL="$ROOT/releases/$REL_VSN"
+export ROOTDIR="$ROOT" BINDIR="$ROOT/erts-$ERTS_VSN/bin" EMU=beam PROGNAME=erl
+mkdir -p "$BA_STATE_DIR"
+exec "$BINDIR/erlexec" +B d -noshell -boot "$REL/start" -config "$REL/sys.config" -eval '
+    try
+        Marker=filename:join(os:getenv("BA_STATE_DIR"),"lab-joined"),
+        case {os:getenv("BA_LAB_INVITATION",""),filelib:is_regular(Marker)} of
+            {"",_} -> ok;
+            {_,true} -> ok;
+            {Link,false} ->
+                #{<<"error">> := null}=ba_sessions:request(#{<<"method">> => <<"join_session">>,
+                    <<"invitation">> => list_to_binary(Link)}),
+                ok=file:write_file(Marker,<<>>)
+        end,
+        #{device := Id,device_name := Name}=ba_sessions:request(#{<<"method">> => <<"snapshot">>}),
+        io:format("Lab Device started: ~ts (~ts)~n",[Name,binary:part(Id,0,12)]),
+        Status=filename:join(os:getenv("BA_STATE_DIR"),"lab-status.json"),
+        spawn(fun Report() ->
+            try
+                S=ba_sessions:request(#{<<"method">> => <<"snapshot">>}),
+                View=#{state => maps:get(state,maps:get(session,S,#{}),idle),
+                       connected => length(maps:get(connected_this_run,S,[])),
+                       heard => [N || #{local := false,state := authorized,name := N} <- maps:get(devices,S,[])]},
+                ok=file:write_file(Status++".tmp",json:encode(View)),ok=file:rename(Status++".tmp",Status)
+            catch _:_ -> ok end,
+            timer:sleep(2000),Report()
+        end)
+    catch Class:Reason ->
+        io:format(standard_error,"Lab Device failed to start: ~p ~p~n",[Class,Reason]),
+        erlang:halt(1)
+    end.'

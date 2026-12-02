@@ -18,16 +18,15 @@ history and the 2026-11-21 on-device checklists, is in git history.
 ## Now
 
 
-**Azure Session lab.** The [one-command lab](../tests/lab/README.md) provisions
-two Linux VMs and prepares native Erlang/Elixir without containers. SSH is
+**Azure Session lab.** The [lab](../tests/lab/README.md) creates N new Linux
+Device VMs (`azure-lab.py --devices N`) from the published Linux release, and
+`--tear` deletes it. They join the owner's Session from its invitation, and
+the deployment succeeds only when every one sees all the others. SSH is
 restricted to the controller's public /32; Device traffic uses private IPs.
-Bootstrap uses the application's existing shared TLS Reception, explicitly
-configured in the lab; there is no separate private Reception deployment.
-Topology and Device counts live in [lab.json](../tests/lab/lab.json).
-Cross-host direct UDP and bidirectional chat passed on two Azure VMs.
-Next, test loss of Reception after bootstrap without stopping the shared
-production service. Measure per-host capacity
-before increasing Device counts. Keep audio and Internet/NAT tests separate.
+The earlier two-host build-and-test mode is retired; cross-host direct UDP and
+bidirectional chat had passed there. Next, run `--devices` on Azure for the
+first time, then test loss of Reception after bootstrap without stopping the
+shared production service. Keep audio and Internet/NAT tests separate.
 
 ### Device startup
 

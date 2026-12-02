@@ -1,0 +1,20 @@
+#!/usr/bin/env bash
+# Build the Device release the Azure lab's Device VMs run: the core, its
+# dependencies, Elixir's runtime and ERTS in one archive with bin/lab-device.
+# Run on the platform it targets (CI uses Ubuntu 24.04 x86-64, like the VMs)
+# with OTP, Elixir and rebar3 on PATH (tests/lab/azure/toolchain.sh).
+set -euo pipefail
+cd "$(dirname "$0")/../../.."
+rebar3 compile
+# relx takes Elixir's own applications from the build's lib folder.
+python3 scripts/place-elixir-runtime.py
+rebar3 release
+REL=builds/intermediates/control/default/rel/ba_device
+install -m 755 tests/lab/azure/lab-device "$REL/bin/lab-device"
+OUT=builds/release
+NAME=ba_device-linux-x86_64.tar.gz
+rm -rf "$OUT" && mkdir -p "$OUT"
+tar -czf "$OUT/$NAME" -C "$REL" .
+(cd "$OUT" && sha256sum "$NAME" > "$NAME.sha256")
+git rev-parse HEAD > "$OUT/commit.txt"
+du -h "$OUT/$NAME"

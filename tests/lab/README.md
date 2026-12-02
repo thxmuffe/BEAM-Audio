@@ -1,4 +1,4 @@
-# Two-host Azure Session lab
+# Azure Session lab
 
 Copy `.env.example` to `.env` in the sibling OpenSound checkout and fill in
 `AZURE_SUBSCRIPTION`, `AZURE_RESOURCE_GROUP` and `BA_LAB_INVITATION` (the
@@ -6,77 +6,84 @@ Copy `.env.example` to `.env` in the sibling OpenSound checkout and fill in
 private. Then, on macOS, Linux or Windows:
 
 ```sh
-python3 ./azure-lab.py
+python3 ./azure-lab.py --devices 20
+python3 ./azure-lab.py --devices 0
+python3 ./azure-lab.py --tear
 ```
 
 Variables already set in the environment win over `.env`, and
 `--subscription` and `--resource-group` win over both. Run from this
-repository instead, the script reads `.env` here.
+repository instead (`python3 tests/lab/azure.py …`), the script reads `.env`
+here. Add `--what-if` to either mode to preview it without changing anything.
 
 Azure CLI must already be signed in, and the dedicated resource group must
-exist. Python 3.11+, Azure CLI and OpenSSH are the only controller prerequisites;
-there are no pip dependencies. The wrapper invokes this repository's
-`tests/lab/azure.py`. It previews and deploys two Ubuntu 24.04 VMs (existing
-ones are updated in place, not recreated), installs pinned
-Erlang/Elixir/rebar3, builds the same core revision on both hosts and runs the
-existing real headless Device probe over SSH. The test Devices exit after the
-test. Then **Azure-1** and **Azure-2** start as CLI Devices joined to the
-Session in `BA_LAB_INVITATION`; they keep their identity and saved Session in
-`~/.local/state/beam-audio-lab` on each VM and keep running until the next
-deploy stops them. Use `--no-devices` to run the test only.
-It requires no Docker, VPN, Bastion or registry.
+exist. Python 3.11+ and Azure CLI are the only controller prerequisites; there
+are no pip dependencies, Docker, VPN, Bastion or registry.
 
-Any machine can deploy. Existing VMs keep the admin key they were created with;
-a machine whose key they do not accept yet is authorized through Azure
-(`az vm user update`). SSH is then allowed only from the machine that deployed
-last.
+## New Devices: `--devices N`
 
-Add `--what-if` to preview without creating resources. The script detects the
-controller's public IPv4 through ipify; use `--ssh-from A.B.C.D/32` to specify it.
-Each VM has a Standard public IP for SSH and explicit outbound package downloads.
-SSH is allowed only from that one controller IP. Device UDP is allowed only
-on the private lab subnet; all other inbound traffic is denied.
-The SSH host keys are obtained through authenticated Azure VM Run Command,
-then checked strictly on subsequent SSH connections.
+`--devices N` replaces any earlier Device VMs with N new ones, `ba-dev-1` …
+`ba-dev-N`, whose Devices are **Azure-1** … **Azure-N**. They join
+`BA_LAB_INVITATION`. Each is a new Device: a new VM, a new identity and no
+saved Session. Nothing is built on them. Each downloads the published Linux
+release (below), checks its SHA-256 and runs it as the `ba-device` systemd
+service with its state in `/var/lib/ba-device`. `--devices 0` removes them.
 
-Session bootstrap explicitly uses the application's existing shared Reception,
-`wss://beamaudio.onrender.com/reception`, configured in `lab.json`. This sends
-only fresh disposable Device identities, Session signalling and synthetic test
-messages; it uses none of the user's saved identities, Sessions or audio.
-There is no Reception deployment or TLS workaround: the runtime accepts plain
-`ws://` only on loopback. Direct UDP is checked separately and uses the private
-Azure addresses; public STUN is disabled for these test Devices.
+**Connection check.** The deployment succeeds only when every new Device is
+in the Session and sees all the others. Every 2 s, `bin/lab-device` writes
+`lab-status.json` in its state folder: its Session state, how many Devices it
+has a direct path to, and the names of the Devices it heard from in the last
+few seconds. Each VM's setup script (`azure/device-init.sh`) waits up to
+15 minutes until its Device is admitted, has a direct path, and has heard from
+every other Azure-1 … Azure-N. Otherwise it fails and says what was missing,
+and so does the deployment. The VMs stay for diagnosis
+(`journalctl -u ba-device`).
 
-Topology and VM size are in `lab.json`. Generated parameters, SSH keys, verified
-host keys, runtime config and `result.json` are under ignored
-`builds/azure-lab/SUBSCRIPTION_ID/RESOURCE_GROUP/`. Keep these keys private.
-The source bundle is the checkout's committed revision plus current `tests/lab/`
-files and their shared `tests/control/session_device.py` helper. Other
-uncommitted changes are excluded. Re-running the same command
-updates the lab, prepares the builds incrementally and tests again.
-The first build takes several minutes. A failure leaves resources for diagnosis;
-the script never deletes a resource group automatically.
+Because the check goes by name, `--devices` refuses to run while other VMs in
+the group may run Devices with the same names (the retired two-host lab's
+`ba-lab-1` and `ba-lab-2` ran Azure-1 and Azure-2). Remove them with `--tear`.
+Devices from earlier runs stay in the Session's memory as disconnected
+Devices; Forget them in the app.
 
-The test checks two distinct Device identities, Session admission, a connected
-direct UDP graph from both publishers and chat delivery in both directions. It
-does not test native audio, speaker timing, Internet/NAT conditions or continued
-delivery after Reception stops. It creates fresh disposable Device identities.
+Azure keeps the invitation in the setup script's protected settings, which it
+encrypts and never shows. A VM's disk, network interface and public IP are
+deleted with it.
 
-For core-only use:
+The size is `devices_vm_size` in `lab.json`: `Standard_D1_v2` (1 vCPU,
+3.5 GB), the smallest size this subscription's policy allows; its policy also
+denies scale sets. The region's quota is 50 vCPUs, so at most 50 Devices.
 
-```sh
-python3 tests/lab/azure.py --no-devices
-```
+## `--tear`
 
-For another prepared private environment, `lab.py render`, `lab.py what-if` and
-`lab.py run` remain available. Stage the same core build and probe on both
-hosts at `/opt/beam-audio`, configure a reachable TLS Reception URL in
-`lab.json`, and establish verified SSH access before `run`. Runtime
-configs can supply `ssh` per host and `ssh_options` for the controller. With a
-local build and Reception on 127.0.0.1:8765, `lab.py run --local` checks loopback
-only; it does not count as a cross-host test.
+`--tear` lists everything in the lab resource group and deletes it after you
+type the group's name (`--yes` skips the question). The group itself stays.
 
-VMs, disks and public IPs incur Azure charges while retained. To stop compute
-charges, deallocate both lab VMs; their disks and public IPs still cost money.
-Delete the dedicated group when the environment is no longer needed, after
-checking its contents. No automatic shutdown or deletion is configured.
+## The release
+
+`.github/workflows/lab-device.yml` runs on every push to `main` that changes
+the core, and on demand (`gh workflow run lab-device.yml`). On Ubuntu 24.04
+x86-64 it installs the pinned toolchain (`azure/toolchain.sh`) and builds the
+release (`azure/release.sh`): the core, its dependencies, Elixir's runtime and
+ERTS, about 40 MB unpacked, with `bin/lab-device`. It boots it once as a fresh
+Device, then uploads it to the rolling `lab-device` prerelease with its SHA-256
+and `commit.txt`. `--devices` says which commit that is when it differs from
+your checkout. `bin/lab-device` keeps Erlang distribution off, as every Device
+does, so it does not use relx's start script.
+
+## Access and network
+
+The network is in `lab.json` and `azure/network.bicep`. Device UDP is allowed
+only on the private lab subnet. SSH (user `labadmin`) is allowed only from the
+controller's public IPv4, which the script detects through ipify; use
+`--ssh-from A.B.C.D/32` to specify it. All other inbound traffic is denied.
+Each VM has a Standard public IP for SSH and outbound downloads. The SSH key
+is under ignored `builds/azure-lab/SUBSCRIPTION_ID/RESOURCE_GROUP/`; keep it
+private.
+
+The Devices reach the Session through the Reception in its invitation. They
+carry new identities and the Session's own traffic, and none of your saved
+identities, Sessions or audio.
+
+VMs, disks and public IPs incur Azure charges while they exist. Remove the
+Devices with `--devices 0`, or everything with `--tear`. No automatic shutdown
+or deletion is configured.

@@ -1,0 +1,62 @@
+# The Linux Device release the Azure lab's new Device VMs run
+# (tests/lab/azure.py --devices N; tests/lab/README.md). Built on Ubuntu 24.04
+# x86-64, like the lab VMs, and published as the rolling prerelease lab-device.
+name: Lab Device release
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - src/**
+      - rebar.config
+      - rebar.lock
+      - scripts/place-elixir-runtime.py
+      - tests/lab/azure/**
+      - .github/workflows/lab-device.yml
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: lab-device
+  cancel-in-progress: true
+
+jobs:
+  release:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Toolchain (the lab's pinned OTP, Elixir and rebar3)
+        run: bash tests/lab/azure/toolchain.sh
+
+      - name: Build the release
+        run: bash tests/lab/azure/release.sh
+
+      - name: Boot it once as a fresh Device
+        run: |
+          dir=$(mktemp -d)
+          tar -xzf builds/release/ba_device-linux-x86_64.tar.gz -C "$dir"
+          export BA_STATE_DIR="$dir/state" BA_DEVICE_NAME=CI
+          export BA_IDENTITY_SEED=$(openssl rand -hex 32 | tr a-f A-F)
+          "$dir/bin/lab-device" > "$dir/out.log" 2>&1 &
+          pid=$!
+          for _ in $(seq 1 60); do
+            grep -q 'Lab Device started' "$dir/out.log" && break
+            kill -0 "$pid" 2>/dev/null || break
+            sleep 0.5
+          done
+          kill "$pid" 2>/dev/null || true
+          cat "$dir/out.log"
+          grep -q 'Lab Device started: Linux | CI' "$dir/out.log"
+
+      - name: Publish as the lab-device prerelease
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release view lab-device > /dev/null 2>&1 ||
+            gh release create lab-device --prerelease --target "$GITHUB_SHA" \
+              --title 'Lab Device (Linux x86-64)' \
+              --notes 'Built by .github/workflows/lab-device.yml for the Azure lab (tests/lab/README.md). commit.txt names the commit.'
+          gh release upload lab-device builds/release/* --clobber

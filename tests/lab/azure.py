@@ -1,30 +1,31 @@
 #!/usr/bin/env python3
-"""Deploy the committed source to two Azure VMs, test them, and leave the
-Azure-1 and Azure-2 Devices running in your Session. Python standard library only."""
+"""Azure lab. --devices N: replace the lab's Device VMs with N new ones, Azure-1
+… Azure-N, from the published Linux release; they join BA_LAB_INVITATION and
+the deployment succeeds only once every one sees all the others. --tear:
+delete the lab. Settings come from .env. Python standard library only."""
 import argparse
-import hashlib
 import ipaddress
 import json
 import os
+import re
+import shlex
 from pathlib import Path
 import shutil
 import subprocess
 import sys
-import tarfile
+import tempfile
 import time
+import urllib.error
 import urllib.request
 
-from lab import HERE, ROOT, config, render
+HERE = Path(__file__).resolve().parent
+ROOT = HERE.parents[1]
 
 
 def command(argv, capture=False, **kwargs):
     print("Running: " + " ".join(map(str, argv[:4])), flush=True)
     return subprocess.run(list(map(str, argv)), check=True, text=True,
                           stdout=subprocess.PIPE if capture else None, **kwargs)
-
-
-# Where Azure-1 and Azure-2 keep their identity and Session between deploys.
-DEVICE_HOME = "BA_CLI_HOME=/home/labadmin/.local/state/beam-audio-lab"
 
 
 def load_env(path):
@@ -53,19 +54,151 @@ def invitation(text):
     return text
 
 
-def ssh_ok(ssh_options, host):
-    return subprocess.run(["ssh", *ssh_options, host, "true"], stdout=subprocess.DEVNULL,
-                          stderr=subprocess.DEVNULL).returncode == 0
+# The release new Device VMs run (.github/workflows/lab-device.yml).
+RELEASE_ASSET = "ba_device-linux-x86_64.tar.gz"
+
+
+def release_url(name):
+    """A public asset of the rolling lab-device prerelease in this repository's GitHub origin."""
+    origin = command(["git", "-C", ROOT, "remote", "get-url", "origin"], True).stdout.strip()
+    match = re.search(r"github\.com[:/]([^/]+/[^/]+?)(?:\.git)?$", origin)
+    if not match:
+        raise RuntimeError("the origin remote is not a GitHub repository")
+    return f"https://github.com/{match.group(1)}/releases/download/lab-device/{name}"
+
+
+def fetch_text(url):
+    try:
+        with urllib.request.urlopen(url, timeout=30) as response:
+            return response.read().decode().strip()
+    except urllib.error.HTTPError as error:
+        if error.code == 404:
+            raise RuntimeError("no lab-device release yet: push to main, or run the "
+                               "'Lab Device release' workflow (gh workflow run lab-device.yml)") from None
+        raise
+
+
+def lab_devices(az, scope):
+    """The new-Device VMs' resources still in the group (VMs, disks, interfaces, IPs)."""
+    return json.loads(command([az, "resource", "list", *scope[:2], "--resource-group", scope[3], "--query",
+                               "[?starts_with(name, 'ba-dev-')].id", "-o", "json"], True).stdout)
+
+
+def new_devices(az, scope, count, link, data, key, state, what_if):
+    """Replace the Device VMs with `count` new ones; 0 removes them."""
+    every = json.loads(command([az, "vm", "list", *scope, "--query",
+                                "[].{id:id,name:name,tag:tags.\"ba-lab\"}", "-o", "json"], True).stdout)
+    vms = [vm["id"] for vm in every if vm["tag"] == "new-device"]
+    others = sorted(vm["name"] for vm in every if vm["tag"] != "new-device")
+    if others and count:
+        # The retired two-host lab's VMs run Devices named Azure-1 and Azure-2,
+        # which the new Devices would take for each other.
+        problem = (f"other VMs in the lab group ({', '.join(others)}) may run Devices with the "
+                   "same names: remove them first with --tear")
+        if not what_if:
+            raise RuntimeError(problem)
+        print(f"A real run stops here: {problem}.", flush=True)
+    if what_if:
+        print(f"Would remove {len(vms)} and create {count} new Device VMs.")
+    elif vms:
+        # Every Device it makes is new: no VM carries over an identity or Session.
+        print(f"Removing the {len(vms)} previous Device VMs, so every Device is new.", flush=True)
+        command([az, "vm", "delete", "--ids", *vms, "--yes", "--no-wait"])
+    if not what_if:
+        # Their disks, interfaces and IPs go after them; new VMs reuse the names.
+        deadline = time.monotonic() + 1200
+        while lab_devices(az, scope):
+            if time.monotonic() > deadline:
+                raise RuntimeError("the previous Device VMs were not deleted in 20 minutes")
+            time.sleep(10)
+    if count == 0:
+        return
+    try:
+        built = fetch_text(release_url("commit.txt"))
+        digest = fetch_text(release_url(RELEASE_ASSET + ".sha256")).split()[0]
+    except RuntimeError as error:
+        if not what_if:
+            raise
+        print(f"Preview without a release ({error}).", flush=True)
+        built, digest = "none", "0" * 64
+    head = command(["git", "-C", ROOT, "rev-parse", "HEAD"], True).stdout.strip()
+    print(f"Release built from commit {built[:12]}.", flush=True)
+    if built != head:
+        print(f"Your checkout is at {head[:12]}: push it and let the Lab Device release workflow "
+              "finish to run newer code.", flush=True)
+    script = (HERE / "azure" / "device-init.sh").read_text(encoding="utf-8")
+    for name, value in (("RELEASE_URL", release_url(RELEASE_ASSET)), ("RELEASE_SHA256", digest),
+                        ("INVITATION", link or ""), ("COUNT", str(count))):
+        script = script.replace(f"@{name}@", shlex.quote(value))
+    net = data["network"]
+    values = dict(networkCidr=net["cidr"], subnetCidr=net["subnet"], sshFrom=net["ssh_from"], count=count,
+                  vmSize=data["devices_vm_size"], adminUser="labadmin",
+                  sshPublicKey=Path(str(key) + ".pub").read_text(encoding="utf-8").strip(), setupScript=script)
+    # The invitation is in setupScript: an owner-only file, removed after the deployment.
+    parameters = state / "devices-parameters.json"
+    parameters.touch(mode=0o600)
+    parameters.write_text(json.dumps({"$schema": "https://schema.management.azure.com/schemas/2019-04-01/"
+                                      "deploymentParameters.json#", "contentVersion": "1.0.0.0",
+                                      "parameters": {k: {"value": v} for k, v in values.items()}}), encoding="utf-8")
+    try:
+        options = [*scope, "--name", "ba-lab-devices", "--mode", "Incremental",
+                   "--template-file", HERE / "azure" / "devices.bicep", "--parameters", "@" + str(parameters)]
+        if what_if:
+            command([az, "deployment", "group", "what-if", *options])
+            return
+        names = ", ".join(f"Azure-{i}" for i in range(1, count + 1)) if count <= 4 else f"Azure-1 … Azure-{count}"
+        print(f"Creating {names}. Each VM finishes only when its Device is in the Session and sees "
+              f"the other {count - 1}; that takes a few minutes.", flush=True)
+        # Each VM's setup script reports its own failure (who it could not see).
+        command([az, "deployment", "group", "create", *options, "-o", "none"])
+    finally:
+        parameters.unlink(missing_ok=True)
+    print(f"Connected: {names} are in your Session and all see each other. "
+          "Remove them with --devices 0 or --tear.", flush=True)
+
+
+def tear(az, scope, resource_group, yes):
+    """Delete every resource in the dedicated lab group; the group itself stays."""
+    resources = json.loads(command([az, "resource", "list", *scope[:2], "--resource-group", resource_group,
+                                    "--query", "[].{name:name,type:type}", "-o", "json"], True).stdout)
+    if not resources:
+        print(f"{resource_group} is already empty.")
+        return
+    for r in sorted(resources, key=lambda r: (r["type"], r["name"])):
+        print(f"  {r['type'].split('/', 1)[1]}: {r['name']}")
+    if not yes:
+        if not sys.stdin.isatty():
+            raise RuntimeError("--tear deletes everything listed above; add --yes to confirm without a prompt")
+        answer = input(f"Delete these {len(resources)} resources? Type the group name ({resource_group}) to confirm: ")
+        if answer.strip() != resource_group:
+            print("Nothing deleted.")
+            return
+    # A Complete deployment of an empty template removes everything in the group.
+    with tempfile.TemporaryDirectory(prefix="ba-lab-tear-") as directory:
+        empty = Path(directory) / "empty.json"
+        empty.write_text(json.dumps({"$schema": "https://schema.management.azure.com/schemas/2019-04-01/"
+                                     "deploymentTemplate.json#", "contentVersion": "1.0.0.0", "resources": []}),
+                         encoding="utf-8")
+        command([az, "deployment", "group", "create", *scope, "--name", "ba-lab-tear", "--mode", "Complete",
+                 "--template-file", empty, "-o", "none"])
+    print(f"Deleted the lab in {resource_group}; the resource group itself remains.", flush=True)
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--subscription", help="default: AZURE_SUBSCRIPTION from .env")
     parser.add_argument("--resource-group", help="default: AZURE_RESOURCE_GROUP from .env")
-    parser.add_argument("--no-devices", action="store_true", help="test only; leave no Devices running")
-    parser.add_argument("--what-if", action="store_true", help="preview only; do not create VMs")
+    mode = parser.add_mutually_exclusive_group(required=True)
+    mode.add_argument("--devices", type=int, metavar="N",
+                      help="replace the Device VMs with N new Devices, Azure-1 … Azure-N, that join "
+                           "BA_LAB_INVITATION and must all see each other (0 removes them)")
+    mode.add_argument("--tear", action="store_true", help="delete everything in the lab resource group")
+    parser.add_argument("--yes", action="store_true", help="with --tear: do not ask for confirmation")
+    parser.add_argument("--what-if", action="store_true", help="preview only; change nothing")
     parser.add_argument("--ssh-from", help="controller public IPv4 /32; detected if omitted")
     args = parser.parse_args()
+    if args.devices is not None and args.devices < 0:
+        parser.error("--devices takes 0 or more")
     # .env in the folder you run from (the OpenSound wrapper runs from its
     # checkout), then this repository's; see .env.example.
     for env in dict.fromkeys([Path.cwd() / ".env", ROOT / ".env"]):
@@ -75,9 +208,9 @@ def main():
     if not subscription or not resource_group:
         parser.error("set AZURE_SUBSCRIPTION and AZURE_RESOURCE_GROUP in .env (see .env.example)")
     link = None
-    if not args.no_devices and not args.what_if:
+    if args.devices:
         if not os.environ.get("BA_LAB_INVITATION"):
-            parser.error("set BA_LAB_INVITATION in .env (or use --no-devices)")
+            parser.error("set BA_LAB_INVITATION in .env (see .env.example)")
         try:
             link = invitation(os.environ["BA_LAB_INVITATION"])
         except ValueError as error:
@@ -89,10 +222,18 @@ def main():
     group = json.loads(command([az, "group", "show", *scope, "-o", "json"], True).stdout)
     state = ROOT / "builds" / "azure-lab" / group["id"].split("/")[2] / group["name"]
     state.mkdir(parents=True, exist_ok=True)
+    if args.tear:
+        if args.what_if:
+            command([az, "resource", "list", *scope[:2], "--resource-group", resource_group, "-o", "table"])
+            return
+        tear(az, scope, resource_group, args.yes)
+        return
     key = state / "id_rsa"
     if not key.exists():
         command(["ssh-keygen", "-q", "-t", "rsa", "-b", "3072", "-N", "", "-f", key])
-    data = config(HERE / "lab.json")
+    data = json.loads((HERE / "lab.json").read_text(encoding="utf-8"))
+    if not ipaddress.IPv4Network(data["network"]["subnet"]).subnet_of(ipaddress.IPv4Network(data["network"]["cidr"])):
+        raise ValueError("lab.json: the subnet must be inside the network")
     source = args.ssh_from
     if not source:
         with urllib.request.urlopen("https://api.ipify.org", timeout=20) as response:
@@ -101,98 +242,10 @@ def main():
     if network.prefixlen != 32 or not network.network_address.is_global:
         parser.error("--ssh-from must be the controller's public IPv4 /32")
     data["network"]["ssh_from"] = str(network)
-    # Existing VMs keep the admin key they were created with (Azure does not
-    # change it in place); this machine's key is authorized after deployment.
-    template_key = Path(str(key) + ".pub")
-    existing = subprocess.run([az, "vm", "show", *scope, "--name", "ba-lab-1", "--query",
-                               "osProfile.linuxConfiguration.ssh.publicKeys[0].keyData", "-o", "tsv"],
-                              text=True, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
-    if existing.returncode == 0 and existing.stdout.strip():
-        template_key = state / "vm_admin_key.pub"
-        template_key.write_text(existing.stdout.strip() + "\n", encoding="utf-8")
-    parameters = state / "parameters.json"
-    parameters.write_text(json.dumps(render(data, "labadmin", template_key)), encoding="utf-8")
-    template = HERE / "azure" / "main.bicep"
     if subprocess.run([az, "bicep", "version"], stdout=subprocess.DEVNULL,
                       stderr=subprocess.DEVNULL).returncode:
         command([az, "bicep", "install"])
-    base = [az, "deployment", "group"]
-    options = [*scope, "--name", "ba-lab", "--mode", "Incremental", "--template-file", template,
-               "--parameters", "@" + str(parameters)]
-    command([*base, "what-if", *options])
-    if args.what_if:
-        return
-    deployment = json.loads(command([*base, "create", *options, "-o", "json"], True).stdout)
-    public = deployment["properties"]["outputs"]["publicIPs"]["value"]
-    known = state / "known_hosts"
-    lines = []
-    # Trust SSH keys obtained through the authenticated Azure control plane.
-    for i, address in enumerate(public, 1):
-        result = json.loads(command([az, "vm", "run-command", "invoke", *scope,
-            "--name", f"ba-lab-{i}", "--command-id", "RunShellScript", "--scripts",
-            "cat /etc/ssh/ssh_host_ed25519_key.pub", "-o", "json"], True).stdout)
-        output = "\n".join(item["message"] for item in result["value"])
-        hostkey = next(line for line in output.splitlines() if line.startswith("ssh-ed25519 "))
-        lines.append(address + " " + " ".join(hostkey.split()[:2]))
-    known.write_text("\n".join(lines) + "\n", encoding="utf-8")
-    ssh_options = ["-i", str(key), "-o", "IdentitiesOnly=yes", "-o", "BatchMode=yes", "-o", "ConnectTimeout=15",
-                   "-o", "StrictHostKeyChecking=yes", "-o", f"UserKnownHostsFile={known}"]
-    archive = state / "source.tar"
-    # Deploy a reproducible committed source tree plus this lab's current scripts.
-    revision = command(["git", "-C", ROOT, "rev-parse", "HEAD"], True).stdout.strip()
-    command(["git", "-C", ROOT, "archive", "--format=tar", "--output", archive, revision])
-    with tarfile.open(archive, "a") as bundle:
-        helper = ROOT / "tests" / "control" / "session_device.py"
-        bundle.add(helper, arcname=helper.relative_to(ROOT).as_posix())
-        for path in HERE.rglob("*"):
-            if path.is_file() and "__pycache__" not in path.parts:
-                bundle.add(path, arcname=path.relative_to(ROOT).as_posix())
-    for i, address in enumerate(public, 1):
-        host = f"labadmin@{address}"
-        if not ssh_ok(ssh_options, host):
-            # Authorize this machine through the authenticated Azure control plane.
-            command([az, "vm", "user", "update", *scope, "--name", f"ba-lab-{i}", "--username", "labadmin",
-                     "--ssh-key-value", Path(str(key) + ".pub").read_text().strip(), "-o", "none"])
-            for _ in range(12):
-                if ssh_ok(ssh_options, host):
-                    break
-                time.sleep(5)
-            else:
-                raise RuntimeError(f"ba-lab-{i} does not accept this machine's SSH key")
-    for i, address in enumerate(public):
-        host = f"labadmin@{address}"
-        command(["scp", *ssh_options, archive, host + ":source.tar"])
-        command(["ssh", *ssh_options, host,
-                 # Stop the Devices left running by the previous deploy before replacing their code.
-                 f"for cli in /opt/beam-audio/scripts/cli/beamaudio /opt/beam-audio/scripts/cli/beam-audio; do "
-                 f"if [ -x $cli ]; then {DEVICE_HOME} $cli stop device --all >/dev/null 2>&1 || true; break; fi; done; "
-                 "mkdir -p /opt/beam-audio 2>/dev/null || sudo install -d -o labadmin -g labadmin /opt/beam-audio; "
-                 "tar -xf ~/source.tar -C /opt/beam-audio && "
-                 "bash /opt/beam-audio/tests/lab/azure/setup.sh"])
-        data["hosts"][i]["ssh"] = address
-    data["ssh_options"] = ssh_options
-    runtime = state / "lab.json"
-    runtime.write_text(json.dumps(data, indent=2), encoding="utf-8")
-    command([sys.executable, HERE / "lab.py", "--config", runtime, "run"])
-    result = {"source_revision": revision, "source_bundle_sha256": hashlib.sha256(archive.read_bytes()).hexdigest(), "public_ips": public,
-              "private_ips": [h["ip"] for h in data["hosts"]], "devices": sum(h["devices"] for h in data["hosts"]),
-              "reception_url": data["session"]["reception_url"],
-              "direct_udp_and_chat": "passed", "checked_at_utc": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())}
-    if link:
-        result["devices_running"] = []
-        for i, address in enumerate(public, 1):
-            name = f"Azure-{i}"
-            # The invitation reaches the VM on SSH standard input; nothing stores it there.
-            started = command(["ssh", *ssh_options, f"labadmin@{address}",
-                               f"cd /opt/beam-audio && IFS= read -r INVITATION && exec env {DEVICE_HOME} scripts/cli/beamaudio "
-                               f"new device --devicename {name} --joinsession \"$INVITATION\" --wait admitted --timeout 90s"],
-                              True, input=link + "\n")
-            if json.loads(started.stdout).get("state") != "ready":
-                raise RuntimeError(f"{name} was not admitted to the Session")
-            result["devices_running"].append(name)
-            print(f"{name} is running in your Session.", flush=True)
-    (state / "result.json").write_text(json.dumps(result, indent=2), encoding="utf-8")
-    print(f"Two-host Azure test passed. Results: {state / 'result.json'}", flush=True)
+    new_devices(az, scope, args.devices, link, data, key, state, args.what_if)
 
 
 if __name__ == "__main__":

@@ -1,5 +1,31 @@
 # Current implementation and validation
 
+## Azure lab: new Devices from a Linux release — 2026-12-02
+
+- `.github/workflows/lab-device.yml` builds the Linux x86-64 Device release
+  (`tests/lab/azure/release.sh`: relx with ERTS, about 40 MB) on Ubuntu 24.04,
+  boots it once and publishes it as the rolling `lab-device` prerelease. Not
+  yet run on GitHub: it starts with the next push to `main`.
+- `azure-lab.py --devices N` replaces earlier Device VMs with N new ones
+  (`ba-dev-1` …, Devices Azure-1 …). Each downloads the release, checks its
+  SHA-256, makes a new identity and joins the `.env` invitation
+  (`tests/lab/azure/device-init.sh`, `bin/lab-device`). `--tear` empties the
+  lab resource group after confirmation. Settings come from `.env`.
+- Connection check: `bin/lab-device` writes `lab-status.json` every 2 s, and
+  each VM's setup script waits until its Device is admitted, has a direct
+  path and has heard from every other Azure-N, so the deployment succeeds
+  only then. `--devices` refuses to run beside other VMs in the group, whose
+  Devices could carry the same names.
+- Retired the two-host build-and-test mode (`lab.py`, `azure/main.bicep`,
+  `azure/setup.sh`); `azure-lab.py` now needs `--devices N` or `--tear`.
+- The subscription's policy denies scale sets and allows only some D-series
+  sizes, so these are separate `Standard_D1_v2` VMs (1 vCPU).
+- Checked: the release boots non-distributed through `bin/lab-device` (87 MB).
+  Locally (Mac build), two lab Devices joined a Session and the connection
+  check passed for both, and failed as it should when a third was expected.
+  Azure what-if previews pass for `--devices 2` and `--tear`. No Device VM has
+  been created yet.
+
 ## Forget, Ban and the Devices list — 2026-12-02
 
 - Owner's decision (PLAN "Forget, Ban and the Devices list"): Kick and Kick

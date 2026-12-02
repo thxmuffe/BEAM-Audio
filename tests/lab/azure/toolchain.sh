@@ -1,6 +1,8 @@
 #!/usr/bin/env bash
+# The pinned build toolchain for Ubuntu 24.04 x86-64: OTP, Elixir and rebar3
+# under /opt/ba-lab, on PATH through /usr/local/bin. Used by CI
+# (.github/workflows/lab-device.yml) to build the lab Device release.
 set -euo pipefail
-cd /opt/beam-audio
 export DEBIAN_FRONTEND=noninteractive
 sudo -E apt-get update -qq
 sudo -E apt-get install -y -qq --no-install-recommends -o Dpkg::Use-Pty=0 ca-certificates curl unzip git build-essential libssl3t64 libncurses6 libsctp1
@@ -25,9 +27,3 @@ sudo ln -sf /opt/ba-lab/rebar3 /usr/local/bin/rebar3
 export PATH=/opt/ba-lab/otp/bin:/opt/ba-lab/elixir/bin:$PATH
 mix local.hex --force
 mix local.rebar --force
-# Hosts built before the ba_core → ba_device rename (2026-12-02) keep its
-# old output, whose modules would shadow the new ones.
-rm -rf builds/intermediates/control/*/lib/ba_core
-rebar3 compile
-python3 scripts/place-elixir-runtime.py
-echo 'BEAM Audio lab host prepared.'
