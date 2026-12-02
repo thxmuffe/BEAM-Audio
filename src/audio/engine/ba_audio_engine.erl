@@ -14,6 +14,10 @@
 %% A probe slower than this was delayed by a busy VM (on iPhone the VM shares the
 %% app's CPU with the UI): its midpoint is not the engine's time; skip it.
 -define(MAX_PROBE_NS,5000000).
+%% Each mapping uses the fastest of this many probes: a round trip's midpoint
+%% misses the engine's time by up to half of it (on Windows the port's round
+%% trip varies from 0.2 to over 1 ms).
+-define(PROBES,5).
 -define(CHAT_LIMIT,4000).
 
 %% One engine per Device, in its Session runtime: it serves every speaker,
@@ -94,7 +98,7 @@ handle_info({tcp_closed,Port},#{port := Port}=S) -> {stop,native_engine_closed,m
 %% must keep serving meanwhile.
 handle_info(clock,S) ->
     erlang:send_after(?CLOCK_INTERVAL,self(),clock),
-    {noreply,async(#{op => clock},{clock_probe,erlang:monotonic_time(nanosecond)},S)};
+    {noreply,clock_probe(1,[],S)};
 handle_info({Port,{exit_status,Status}},#{port := Port,crash_file := Crash}=S) ->
     report(iolist_to_binary([io_lib:format("Audio engine exited with status ~p.~n",[Status]),crash_text(Crash)])),
     {stop,{native_engine_exit,Status},maps:remove(port,S)};
@@ -137,11 +141,16 @@ event(E,S) ->
     S.
 
 replied({caller,From},Reply,S) -> gen_server:reply(From,Reply),S;
-replied({clock_probe,Sent},{ok,#{internal_ns := Internal,session_ns := Native}},S) ->
+replied({clock_probe,Sent,N,Samples0},{ok,#{internal_ns := Internal,session_ns := Native}},S) ->
     Received=erlang:monotonic_time(nanosecond),
-    case Received-Sent=<?MAX_PROBE_NS andalso (maps:get(clock,S))((Sent+Received) div 2) of
-        Global when is_integer(Global) -> async(clock_map(Internal,Global,Native,S),clock_mapped,S#{revision := maps:get(revision,S)+1});
-        _ -> S
+    Samples=case Received-Sent=<?MAX_PROBE_NS andalso (maps:get(clock,S))((Sent+Received) div 2) of
+        Global when is_integer(Global) -> [{Received-Sent,Internal,Global,Native}|Samples0];
+        _ -> Samples0
+    end,
+    case {N<?PROBES,lists:sort(Samples)} of
+        {true,_} -> clock_probe(N+1,Samples,S);
+        {false,[]} -> S;
+        {false,[{_,I,G,Nat}|_]} -> async(clock_map(I,G,Nat,S),clock_mapped,S#{revision := maps:get(revision,S)+1})
     end;
 replied(clock_mapped,{ok,_},S) -> S.
 
@@ -176,13 +185,15 @@ make_ref_id() -> -erlang:unique_integer([positive]).
 %% fastest of five probes; later ones correct the rate towards Session time
 %% over about five seconds, never stepping it.
 map_clock(first,S) ->
-    case lists:sort([P || {ok,_,_,_}=P <- [probe(S) || _ <- lists:seq(1,5)]]) of
+    case lists:sort([P || {ok,_,_,_}=P <- [probe(S) || _ <- lists:seq(1,?PROBES)]]) of
         [] -> S;
         [{ok,_Rtt,Internal,{Global,Native}}|_] ->
             Next=S#{revision := maps:get(revision,S)+1},
             {ok,_}=sync(clock_map(Internal,Global,Native,Next),Next),
             Next
     end.
+%% One periodic probe; its reply sends the next until the mapping is made.
+clock_probe(N,Samples,S) -> async(#{op => clock},{clock_probe,erlang:monotonic_time(nanosecond),N,Samples},S).
 clock_map(Internal,Global,Native,S) ->
     PPM=case Native of
         undefined -> 0.0;

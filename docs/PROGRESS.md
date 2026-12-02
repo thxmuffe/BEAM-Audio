@@ -18,6 +18,36 @@
   timing, Internet/NAT behavior or continued delivery after Reception loss.
   The VMs, disks and public IPs remain provisioned and billable.
 
+## Windows check-up: network watch, tests, 16-Device load — 2026-12-02
+
+- Windows now reports network path changes like the Mac and iPhone hosts:
+  `ba_network_watch.exe` (`src/bridge/platforms/Windows/network_watch.c`,
+  `NotifyIpInterfaceChange` and unicast address notifications, coalesced for
+  500 ms) prints a line when the usable path (up adapters with a gateway,
+  their addresses and gateways) changes; the OpenSound Windows host sends
+  `network_changed`. Built and started; a real network switch is not yet
+  owner-tested.
+- Engine clock mapping: periodic re-mapping (every 5 s) now uses the fastest
+  of five port probes, like the first mapping, instead of any single probe
+  up to 5 ms. On Windows the Erlang↔engine round trip is 0.2 to over 1 ms,
+  and single probes left engines up to ~0.8 ms apart on one host.
+- Session load harness: probe stdin is an ordinary pipe written from a
+  thread (asyncio's overlapped stdin pipe never delivered a line to erl on
+  Windows), and probes run two dirty I/O schedulers (on Windows the waiting
+  stdin read holds one; with only one, direct paths never connected).
+- Tests updated to the current code: privileges waits for the gossiped
+  decline; the Windows rejoin test removes per-Session checkpoints
+  (`sessions/*/`); the Windows web test follows `create_session`'s new ID;
+  `ba_media_session_tests` gives the provider its peer; the capability test
+  expects playback control only on macOS. `audio-engine-sync` has Windows
+  marks of 500 µs (scheduling and clock probe; IAudioClock and port timing
+  are coarser). `run-tests.py` reads physical memory on Windows.
+- Verified on Windows 11 (15 GB): all automatic tests applicable here pass;
+  `session-load.py --devices 16` passed twice (16/16 exchange, routes and
+  chat). `ba_clock_tests:system_reference_test` failed once in four runs
+  (system clock more than 50 ms from the reading; Windows time service).
+  Reception release smoke needs a built release and was not run.
+
 ## Private Session lab prototype — 2026-12-02
 
 - A [single lab config and Azure template](../tests/lab/README.md) describe
