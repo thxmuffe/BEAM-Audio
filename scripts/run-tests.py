@@ -26,10 +26,21 @@ DEVICE_MEMORY = 70 * 2**20
 
 
 def physical_memory():
+    if sys.platform == 'win32':
+        import ctypes
+
+        class Status(ctypes.Structure):
+            _fields_ = [('length', ctypes.c_ulong), ('load', ctypes.c_ulong),
+                        ('total', ctypes.c_ulonglong), ('available', ctypes.c_ulonglong),
+                        ('page_total', ctypes.c_ulonglong), ('page_available', ctypes.c_ulonglong),
+                        ('virtual_total', ctypes.c_ulonglong), ('virtual_available', ctypes.c_ulonglong),
+                        ('extended', ctypes.c_ulonglong)]
+        status = Status(length=ctypes.sizeof(Status))
+        return status.total if ctypes.windll.kernel32.GlobalMemoryStatusEx(ctypes.byref(status)) else None
     try:
         return os.sysconf('SC_PAGE_SIZE') * os.sysconf('SC_PHYS_PAGES')
     except (AttributeError, ValueError, OSError):
-        return None  # unknown here (Windows): not checked
+        return None  # unknown here: not checked
 
 
 def prepare_tools():

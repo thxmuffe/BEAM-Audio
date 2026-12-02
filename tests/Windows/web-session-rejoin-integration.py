@@ -42,7 +42,10 @@ with tempfile.TemporaryDirectory(prefix="ba-web-rejoin-") as temporary:
         device.close()
 
     # The invitation in user settings is sufficient even without a return checkpoint.
-    (directory / "session_connection.term").unlink()
+    # Each Session keeps its return checkpoint in its own state folder.
+    checkpoints = list(directory.glob("sessions/*/session_connection.term"))
+    assert checkpoints, "no saved return checkpoint"
+    for checkpoint in checkpoints: checkpoint.unlink()
     device = web.Device(directory, seed,
                         core_ebin=web.CORE / "builds/intermediates/control/default/lib/ba_core/ebin",
                         assets=web.PRODUCT / "builds/WebApp")

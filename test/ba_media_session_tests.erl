@@ -20,7 +20,7 @@ ops(Op) -> [maps:get(conn,C) || #{op := O}=C <- commands(),O=:=Op].
 
 provider() ->
     Fake=fake(self()),
-    #{role => provider,engine => Fake,source => Fake,path => none,open => true,
+    #{role => provider,peer => <<"PEER">>,engine => Fake,source => Fake,path => none,open => true,
         endpoint => #{<<"ice">> => <<"remote">>}}.
 
 state(Conn,State) -> {ba_audio_engine,self(),#{event => <<"ice_state">>,conn => Conn,state => State,local => <<"host">>,remote => <<"host">>}}.

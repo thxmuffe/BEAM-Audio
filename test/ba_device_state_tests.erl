@@ -61,7 +61,9 @@ unavailable_capabilities_from_capture_sources_test() ->
     Old=application:get_env(ba_core,audio_capture_sources),
     try
         application:set_env(ba_core,audio_capture_sources,[broadcast,microphone]),
-        ?assertEqual(#{},ba_device_state:unavailable_capabilities()),
+        %% Track control drives Music, so it exists only on a Mac.
+        ?assertEqual(case os:type() of {unix,darwin} -> [];_ -> [<<"playback_control">>] end,
+                     maps:keys(ba_device_state:unavailable_capabilities())),
         application:set_env(ba_core,audio_capture_sources,[microphone]),
         %% Without system audio there is nothing to control playback of either.
         ?assertEqual([<<"broadcast">>,<<"playback_control">>],lists:sort(maps:keys(ba_device_state:unavailable_capabilities()))),

@@ -268,7 +268,9 @@ per stream); where measurement runs for Devices that only listen.
      `NWPathMonitor`, Windows `NotifyIpInterfaceChange`) instead of the 2 s
      address poll. Built: iPhone, and the Mac app since 2026-11-30
      (`NetworkPathWatcher` in OpenSoundKit); each sends `network_changed`, and
-     OTP replaces its Reception connections at once. Not built: Windows.
+     OTP replaces its Reception connections at once. Windows since 2026-12-02
+     (`ba_network_watch.exe`, `NotifyIpInterfaceChange` and unicast address
+     notifications, started by the OpenSound Windows host); not yet owner-tested.
      Gossip paths are set up again at once on `network_changed` too
      (2026-11-30): the controlling side offers again, the controlled side
      starts over with a fresh agent and the controller then offers. Both

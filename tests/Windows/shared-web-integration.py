@@ -177,7 +177,8 @@ def main():
             print("PASS: both endpoints restart; the original invitation admits a new Device", flush=True)
             # Match Home's Join path while another Session is already active.
             slot = a.req("new_session")["session_id"]
-            a.req("create_session", session=slot, name="Second local Session", receptions=[reception_url])
+            # The new Session takes its own ID; its tab is addressed by it from now on.
+            slot = a.req("create_session", session=slot, name="Second local Session", receptions=[reception_url])["session_id"]
             link2 = a.req("invitation", session=slot)["result"]
             blank = b.req("new_session")["session_id"]
             joined = b.req("join_session", session=blank, invitation=link2)["session_id"]

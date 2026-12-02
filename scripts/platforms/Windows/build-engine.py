@@ -30,7 +30,9 @@ def msvc_environment():
     if not vs:
         raise RuntimeError("Install Visual Studio Desktop development with C++ tools.")
     dev = Path(vs) / "Common7/Tools/VsDevCmd.bat"
-    listing = subprocess.check_output(f'"{dev}" -no_logo -arch=x64 -host_arch=x64 && set', shell=True, text=True)
+    # VsDevCmd.bat runs vswhere by name; its folder is not on PATH by default.
+    env = dict(os.environ, PATH=os.pathsep.join([str(vswhere.parent), os.environ["PATH"]]))
+    listing = subprocess.check_output(f'"{dev}" -no_logo -arch=x64 -host_arch=x64 && set', shell=True, text=True, env=env)
     return dict(line.split("=", 1) for line in listing.splitlines() if "=" in line)
 
 

@@ -78,7 +78,8 @@ def main():
             # Requests and on-air grants are debug entries (shown with debug messages on).
             told(a, b, 'asks to go on air', 'debug'); told(b, b, 'asks to go on air', 'debug')
             assert a.request('decline_privilege',peer=b.identity['id'],privilege='on_air')['ok']
-            assert b.identity['id'] not in a.request('snapshot')['membership']['requests']
+            # The answer is gossip, recorded by the Session in its own time.
+            control.wait(a,lambda s: b.identity['id'] not in s['membership']['requests'])
             assert c.request('decline_privilege',peer=b.identity['id'],privilege='on_air') == {'error': 'grant_required'}
             assert b.request('request_privilege',privilege='on_air')['ok']
             control.wait(a,lambda s: s['membership']['requests'].get(b.identity['id']) == ['on_air'])
@@ -89,7 +90,8 @@ def main():
             holds(b)
             # Losing a privilege is debug-level: never an info entry.
             for d in (a, b, c): assert not any(m['text']=='can no longer go on air' and m.get('level')!='debug' for m in d.request('chat_history'))
-            assert b.identity['id'] not in a.request('snapshot')['membership']['requests']
+            # The answer is gossip, recorded by the Session in its own time.
+            control.wait(a,lambda s: b.identity['id'] not in s['membership']['requests'])
             # The grant holder's own policy answers on-air requests: no, then always.
             assert a.request('answer_on_air_requests',value='no')['ok']
             assert c.request('request_privilege',privilege='on_air')['ok']
