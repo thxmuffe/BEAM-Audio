@@ -54,7 +54,10 @@ init(#{owner := Owner,role := Role,descriptor := D,attempt := Attempt,peer := Pe
                 %% engine (2026-11-30: with the network gone a connect took 5 s,
                 %% and the receiver and every window waited with it).
                 receiver ->
-                    erlang:send_after(?NETWORK_CHECK,self(),network_check),
+                    case ba_local_ip:address() of
+                        undefined -> erlang:send_after(?NETWORK_CHECK,self(),network_check);
+                        _ -> ok
+                    end,
                     {ok,S#{interfaces => ba_audio_route:interfaces()},{continue,connect}};
                 provider -> {ok,S}
             end;

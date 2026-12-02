@@ -3,6 +3,12 @@
 -export([start/2, stop/1]).
 
 start(_Type, _Args) ->
+    case ba_local_ip:configure() of
+        ok -> start_device();
+        {error,_}=Error -> Error
+    end.
+
+start_device() ->
     %% ex_ice starts Elixir's logger, which adds primary filters that translate
     %% OTP reports and drop supervisor reports; the core's crash notices are
     %% built from those reports, so Erlang's logger keeps its own configuration.

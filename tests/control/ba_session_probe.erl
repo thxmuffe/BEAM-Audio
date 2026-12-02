@@ -1,8 +1,6 @@
 %% Disposable integration harness, never packaged as a runtime command endpoint.
 -module(ba_session_probe).
--export([main/0,crash_child/0,getifaddrs/0]).
-%% ICE exercises real UDP while the load fixture supplies a local address.
-getifaddrs() -> {ok,[{"load-test",[{flags,[up,running]},{addr,{127,0,0,1}}]}]}.
+-export([main/0,crash_child/0]).
 crash_child() -> {ok,spawn_link(fun() -> receive crash -> exit({badmatch,<<"PRIVATE_EXCEPTION">>}) end end)}.
 
 main() ->
@@ -216,7 +214,7 @@ ensure_started() ->
             case os:getenv("BA_TEST_LOOPBACK_ICE") of
                 "1" ->
                     application:set_env(ba_core,direct_stun_urls,[]),
-                    application:set_env(ba_core,direct_ice_options,[{if_discovery_module,?MODULE}]);
+                    os:putenv("BA_LOCAL_IP","127.0.0.1");
                 _ -> ok
             end,
             {ok,_} = ba_runtime:start(),

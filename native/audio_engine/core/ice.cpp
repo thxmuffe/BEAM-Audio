@@ -47,6 +47,11 @@ void Ice::connect(ConnId id, const json &config) {
     conn->ice = this, conn->id = id;
     juice_config_t c{};
     c.concurrency_mode = JUICE_CONCURRENCY_MODE_POLL;  // one libjuice thread for every connection
+    std::string bind_address;
+    if (config.contains("bind_address")) {
+        bind_address = config.at("bind_address").get<std::string>();
+        c.bind_address = bind_address.c_str();
+    }
     std::string stun_host;
     if (config.contains("stun") && config["stun"].is_array()) {
         stun_host = config["stun"].at(0).get<std::string>();

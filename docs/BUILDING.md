@@ -58,6 +58,29 @@ to Xcode when using a different layout. `OPENSOUND_ROOT` locates product sources
 for core-owned UI/integration checks. Existing keychain/DPAPI identifiers, bundle
 IDs, protocol names and Erlang module names are preserved.
 
+## Fixed local IP at runtime
+
+Set `BA_LOCAL_IP` in the Device process environment before it starts to bind
+both peer and native audio ICE to one IP already assigned to that machine or
+network namespace. Use a numeric address, not a hostname, wildcard or port.
+Each socket still obtains a local port, and ICE still checks connectivity.
+Without the variable, both paths discover interfaces as before. With it, neither
+ICE path enumerates interfaces; restart the Device with a new value to change
+the bind address. It does not configure the OS, change Reception, STUN or TURN
+settings, or make a private address reachable from another network.
+
+On one host, after building the core and local Reception, use the existing
+regression with the fixed address:
+
+```sh
+BA_LOCAL_IP=127.0.0.1 python3 tests/control/session-load.py --devices 16
+```
+
+For a multi-host installation, give each host its own assigned IP, never
+`127.0.0.1`. The current load script itself runs on one host. Its
+`--loopback-ice` shortcut uses the same fixed address and disables external
+STUN for that run.
+
 ## Linux
 
 Install the tools listed in the [Linux quick start](../README.md#cloud-and-linux-quick-start).

@@ -29,8 +29,8 @@ class Ice {
     Ice();
     ~Ice();
     // Control thread. config: stun ([host, port] or null), turn ([[host, port,
-    // username, password], ...]). Events: ice_description once gathering is
-    // done (send it to the peer), ice_state on every state change.
+    // username, password], ...]), and optional bind_address. Emits ice_description
+    // once gathering is done and ice_state on every state change.
     void connect(ConnId id, const json &config);
     void set_remote(ConnId id, const std::string &description);
     void close(ConnId id);

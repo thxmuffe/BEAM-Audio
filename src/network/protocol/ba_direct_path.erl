@@ -152,7 +152,7 @@ open(Peer,Via,#{paths := Paths,agents := Agents}=S) ->
     case maps:is_key(Peer,Paths) orelse map_size(Paths)>=?MAX_PATHS of
         true -> S;
         false ->
-            {ok,Agent}='Elixir.ExICE.ICEAgent':start_link([{role,role(Peer,S)},{ice_servers,ice_servers()}|ba_settings:app(direct_ice_options,[])]),
+            {ok,Agent}='Elixir.ExICE.ICEAgent':start_link([{role,role(Peer,S)},{ice_servers,ice_servers()}|ice_options()]),
             'Elixir.ExICE.ICEAgent':gather_candidates(Agent),
             ets:insert(table(),{{setup,Peer},true}),
             erlang:send_after(?PENDING_MS,self(),{pending_expired,Peer,Agent}),
@@ -261,6 +261,13 @@ greet(Peer) ->
     [Pid ! {path_connected,Peer} || Pid <- [ba_session_scope:whereis(ba_gossip)],is_pid(Pid)],ok.
 
 %% The same STUN servers the audio engine uses.
+ice_options() ->
+    Options=ba_settings:app(direct_ice_options,[]),
+    case ba_local_ip:address() of
+        undefined -> Options;
+        _ -> [{if_discovery_module,ba_local_ip}|proplists:delete(if_discovery_module,Options)]
+    end.
+
 ice_servers() -> [#{urls => U} || U <- ba_settings:app(direct_stun_urls,[])].
 
 table() -> ba_session_scope:table(?MODULE).

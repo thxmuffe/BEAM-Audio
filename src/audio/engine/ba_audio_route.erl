@@ -19,7 +19,11 @@ ice_config() ->
     end,
     Turn=[[unicode:characters_to_binary(H),P,U,W] || #{host := H,port := P,username := U,password := W}
         <- ba_settings:app(audio_turn_servers,[])],
-    #{stun => Stun,turn => Turn}.
+    Config=#{stun => Stun,turn => Turn},
+    case ba_local_ip:address() of
+        undefined -> Config;
+        IP -> Config#{bind_address => list_to_binary(inet:ntoa(IP))}
+    end.
 stun(Url) ->
     ["stun",Host|Rest]=string:split(binary_to_list(Url),":",all),
     {Host,case Rest of [P] -> list_to_integer(P);[] -> 3478 end}.
@@ -27,6 +31,12 @@ stun(Url) ->
 %% This Device's usable addresses; a change means its network changed and its
 %% connections must be set up again (ICE restart).
 interfaces() ->
+    case ba_local_ip:address() of
+        undefined -> discover_interfaces();
+        IP -> [IP]
+    end.
+
+discover_interfaces() ->
     {ok,Interfaces}=inet:getifaddrs(),
     lists:usort([A || {_,Options} <- Interfaces,
         lists:member(up,proplists:get_value(flags,Options,[])),
