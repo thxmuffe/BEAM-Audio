@@ -1,6 +1,6 @@
 ## Repository workflow — main branch only
 
-This is a small personal project worked on directly by the owner and assistant. Use common sense and favor practical progress over corporate/team rituals, elaborate approval flows, or mechanically applying generic best practices. Make focused edits directly on `main` without creating branches or pull requests unless explicitly asked. Do not be excessively cautious about ordinary development breakage: it is acceptable for work in progress to break, and we will fix problems as we find them. Do not knowingly compromise credentials, security boundaries or user data; preserve unrelated changes.
+This is a small personal project worked on directly by the owner and assistant. Use common sense and favor practical progress over corporate/team rituals, elaborate approval flows, or mechanically applying generic best practices. Make focused edits directly on `main` without creating branches or pull requests unless explicitly asked. Commit and push completed, requested repository changes to `main` by default; do not hand them back as a patch unless asked or blocked from publishing. Do not be excessively cautious about ordinary development breakage: it is acceptable for work in progress to break, and we will fix problems as we find them. Do not knowingly compromise credentials, security boundaries or user data; preserve unrelated changes.
 
 ## Test levels
 
@@ -153,7 +153,7 @@ Act as an experienced **Erlang/OTP architect**, not merely a coding assistant.
 
 ### Development Style and Working Practices
 
-- Prioritize tokens and effort for design and implementation. Skip optional actions such as committing, deploying to iOS or other targets, and building unless explicitly requested or needed for agreed testing. The user is happy to handle routine mouse clicks and manual steps; give concise instructions when useful rather than automating every action.
+- Prioritize tokens and effort for design and implementation. Skip optional deployments to iOS or other targets, and builds unless explicitly requested or needed for agreed testing. Pushing repository changes to `main` does not authorize deployment. The user is happy to handle routine mouse clicks and manual steps; give concise instructions when useful rather than automating every action.
 - Explain the architectural reason for a change and distinguish implementation, compilation, testing and deployment. Distinguish confirmed facts from assumptions; use primary documentation and existing project code for technical research.
 - Preserve unrelated work and respect the requested platform/component scope. Prefer small, reviewable changes over broad restructuring or naming cleanup.
 - Keep the current work and next steps in [docs/PLAN.md](docs/PLAN.md), completed work and validation limits in [docs/PROGRESS.md](docs/PROGRESS.md), and usage details in the relevant component README. Keep these instructions focused on enduring principles rather than task status.

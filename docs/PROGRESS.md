@@ -1,5 +1,15 @@
 # Current implementation and validation
 
+## Private Session lab prototype — 2026-12-02
+
+- A [single lab config and Azure template](../tests/lab/README.md) describe
+  the private subnet, VMs and Device counts. A controller reuses the Session
+  probe over stdio (SSH on real hosts) to check direct routes and chat.
+- Bicep compiled locally. Loopback passed with two and four distinct
+  Devices; both publishers reached every other Device. The original
+  two-Device load regression still passed. No Azure preview, deployment,
+  cross-host UDP, post-Reception outage or native audio has been verified.
+
 ## Large clock corrections re-position once — 2026-12-02
 
 - Live baseline before this change: on the congested Wi-Fi only 3 of 256

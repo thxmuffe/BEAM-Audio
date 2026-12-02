@@ -17,6 +17,16 @@ history and the 2026-11-21 on-device checklists, is in git history.
 
 ## Now
 
+
+**Azure Session lab.** Start with two private Linux hosts and real headless
+Devices, no Docker. Keep topology and Device counts in
+[one example lab description](../tests/lab/lab.yaml), and use
+[Bicep and the existing stdio probe](../tests/lab/README.md) for deployment
+and checks. Verify cross-host direct UDP and chat in the approved Azure
+subscription, then repeat with Reception stopped after bootstrap. Only after
+measuring per-host capacity, increase Device counts and add their automatic
+staging or packaging. Keep virtual audio and Internet/NAT tests separate.
+
 **Gossip follow-ups (2026-12-01).** Requests are river records and new paths
 are greeted ([ARCHITECTURE](ARCHITECTURE.md#session-gossip-the-river)). Open:
 direct paths to a restarted Device can take over 30 s to reconnect, and

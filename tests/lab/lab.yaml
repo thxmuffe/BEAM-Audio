@@ -1,0 +1,13 @@
+# Example addresses only. Use a range approved for the lab before deployment.
+network:
+  cidr: 10.77.0.0/16
+  subnet: 10.77.1.0/24
+  ssh_from: 10.77.1.0/24
+hosts:
+  - {ip: 10.77.1.10, devices: 1}
+  - {ip: 10.77.1.11, devices: 1}
+session:
+  reception_port: 8765
+  timeout_s: 30
+azure:
+  vm_size: Standard_B2als_v2
