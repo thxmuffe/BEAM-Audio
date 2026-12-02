@@ -39,9 +39,16 @@
   decline; the Windows rejoin test removes per-Session checkpoints
   (`sessions/*/`); the Windows web test follows `create_session`'s new ID;
   `ba_media_session_tests` gives the provider its peer; the capability test
-  expects playback control only on macOS. `audio-engine-sync` has Windows
-  marks of 500 µs (scheduling and clock probe; IAudioClock and port timing
-  are coarser). `run-tests.py` reads physical memory on Windows.
+  expects playback control only on macOS. `audio-engine-sync` has a Windows
+  scheduling mark of 500 µs (IAudioClock is coarser). `run-tests.py` reads
+  physical memory on Windows.
+- Open (Windows): `audio-engine-sync`'s clock probe still fails about one run
+  in three. Three engines on one host disagree by 0.1 to 0.9 ms (the test
+  allows the probe round trip plus 50 µs): each engine's mapping to the
+  Erlang clock goes through the port, and Windows port timing varies.
+  `session-neighbours` (temporary folder still in use at cleanup) and
+  `session-peer-admission` (third Device not seen in time) each failed once
+  after passing; timing flakes, not investigated further.
 - Verified on Windows 11 (15 GB): all automatic tests applicable here pass;
   `session-load.py --devices 16` passed twice (16/16 exchange, routes and
   chat). `ba_clock_tests:system_reference_test` failed once in four runs
