@@ -7,7 +7,7 @@ artifacts live under each repository's `builds/` directory.
 ## Root build commands
 
 Both repositories have one `build.sh` for Linux, macOS and Windows (Git Bash).
-OpenSound also has **Build.cmd** for double-clicking on Windows. There are no PowerShell scripts.
+There are no PowerShell scripts or `.cmd` build wrappers.
 They work from any current directory; run the script belonging to the repository
 you want to build. **OpenSound always invokes the matching BEAM-Audio root build
 first and stops if it fails.** Core builders never require product sources.
@@ -48,8 +48,8 @@ location for product scripts. Windows root commands currently use the pinned
 private OTP/native runtime prepared in BEAM-Audio/builds.
 
 Validation of these wrappers: Bash syntax/help and fail-fast orchestration
-review on Mac. Windows builds run through `build.sh` (Git Bash) or Build.cmd,
-both delegating to Python.
+review on Mac. Windows builds run through `build.sh` (Git Bash), which
+delegates to Python.
 
 
 Use sibling `BEAM-Audio/` and `OpenSound/` checkouts. `BEAM_AUDIO_ROOT` selects a
@@ -134,8 +134,7 @@ Unsigned compilation does not install the app or prove playback.
 ## Windows
 
 The build fetches the pinned OTP/rebar3 itself (BEAM-Audio
-`scripts/platforms/Windows/setup.py`). From the OpenSound checkout, double-click **Build.cmd**. The build
-window reports success/failure and waits for a key. Open the output at
+`scripts/platforms/Windows/setup.py`). From the OpenSound checkout, run `./build.sh` in Git Bash. Open the output at
 `builds/Windows/OpenSound/OpenSound.exe`.
 
 `build.py` is the single Python backend. Optional terminal usage:

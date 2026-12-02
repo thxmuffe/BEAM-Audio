@@ -41,7 +41,7 @@ at 100 and 1000 Devices.
 See [Startup neighbour discovery](#startup-neighbour-discovery) for the
 implementation plan.
 
-1. **Owner test: Windows ↔ iPhone.** Rebuild OpenSound on Windows (Build.cmd)
+1. **Owner test: Windows ↔ iPhone.** Rebuild OpenSound on Windows (`./build.sh`)
    and the iPhone app (the shared engine changed: discontinuity rule, packet
    thread wake). Check: Windows plays the iPhone's broadcast; Windows ON AIR
    (system audio) plays on the iPhone and is not echoed back; Windows
