@@ -1,6 +1,6 @@
 ## Repository workflow — main branch only
 
-This is a small personal project worked on directly by the owner and assistant. Use common sense and favor practical progress over corporate/team rituals, elaborate approval flows, or mechanically applying generic best practices. Make focused edits directly on `main` without creating branches or pull requests unless explicitly asked. Commit and push completed, requested repository changes to `main` by default; do not hand them back as a patch unless asked or blocked from publishing. Do not be excessively cautious about ordinary development breakage: it is acceptable for work in progress to break, and we will fix problems as we find them. Do not knowingly compromise credentials, security boundaries or user data; preserve unrelated changes.
+This is a small personal project worked on directly by the owner and assistant. Use common sense and favor practical progress over corporate/team rituals, elaborate approval flows, or mechanically applying generic best practices. Make focused edits directly on `main` without creating branches or pull requests unless explicitly asked. The owner makes the commits. Commit or push only when the owner asks for it in the conversation (for example when leaving the computer); otherwise leave changes in the working tree. These instructions change only when the owner explicitly asks to update them, never as a side effect of a one-off instruction. Do not be excessively cautious about ordinary development breakage: it is acceptable for work in progress to break, and we will fix problems as we find them. Do not knowingly compromise credentials, security boundaries or user data; preserve unrelated changes.
 
 ## Test levels
 
@@ -59,30 +59,6 @@ alone do not prove audible playback or physical speaker timing. Keep invitations
 and identity seeds out of logs, reports and commits. Visual/listening acceptance
 remains user-led.
 
-## Session replaces Buffee — 2026-11-20
-
-**Session** is the name of the concept in UI, documentation, wire protocol and code.
-The Buffee/buffet analogy is fully retired. All `buffee` identifiers (modules,
-wire fields, signed domains, saved-state files, CLI flags, APIs) have been renamed
-to `session`. Do not introduce new Buffee names. Where "session" could also mean
-the control protocol's authenticated link or a Media Session, qualify it (e.g.
-"link" for authenticated device-to-device relationships, "media" for native media workers).
-
-## Privileges replace roles — 2026-11-15
-
-There are no roles. Everyone in a Session is a Device, and Devices hold
-privileges: `grant` (give and take back privileges), `on_air` (send sound to the
-Session) and `kick_everyone` (kick one Device or everyone; anyone may rejoin
-with the permanent invitation link, so nothing is ended or destroyed). Privileges are requested and a `grant` holder
-answers; creating a Session gives the creator all three. Chef, Guest and Owner
-are retired words: do not add them to new code, documentation or UI. On the
-wire a privilege is its name (2026-11-29). End, Destroy and moderator are retired
-words for kicking (2026-11-28); see docs/TERMINOLOGY.md. Session
-privileges never answer Device consent; only a Device's own user does. This
-supersedes every rule below that speaks of Owner, Chef or Guest roles; read
-"Owner" there as a `grant` holder and "Chef" as a Device holding `on_air`. See
-docs/TERMINOLOGY.md.
-
 # Repository Instructions
 
 These instructions apply throughout this repository. Keep shared design
@@ -136,8 +112,7 @@ Act as an experienced **Erlang/OTP architect**, not merely a coding assistant.
   the shared clock reference, Session presentation policy and correction
   commands; only control/signalling, timing metadata and bounded diagnostic
   summaries cross that boundary. Prefer established native media libraries over
-  custom audio engines. The current Erlang media path is legacy implementation
-  to replace, not the architecture to extend.
+  custom audio engines.
 - Build incrementally. Do not introduce features, fallbacks, or complexity for hypothetical future needs.
 - Use continuous native audio streams with sample-position timestamps and an
   explicit mapping to the shared Session clock, using established RTP/RTCP
@@ -153,7 +128,7 @@ Act as an experienced **Erlang/OTP architect**, not merely a coding assistant.
 
 ### Development Style and Working Practices
 
-- Prioritize tokens and effort for design and implementation. Skip optional deployments to iOS or other targets, and builds unless explicitly requested or needed for agreed testing. Pushing repository changes to `main` does not authorize deployment. The user is happy to handle routine mouse clicks and manual steps; give concise instructions when useful rather than automating every action.
+- Prioritize tokens and effort for design and implementation. Skip optional actions such as committing, deploying to iOS or other targets, and building unless explicitly requested or needed for agreed testing. The user is happy to handle routine mouse clicks and manual steps; give concise instructions when useful rather than automating every action.
 - Explain the architectural reason for a change and distinguish implementation, compilation, testing and deployment. Distinguish confirmed facts from assumptions; use primary documentation and existing project code for technical research.
 - Preserve unrelated work and respect the requested platform/component scope. Prefer small, reviewable changes over broad restructuring or naming cleanup.
 - Keep the current work and next steps in [docs/PLAN.md](docs/PLAN.md), completed work and validation limits in [docs/PROGRESS.md](docs/PROGRESS.md), and usage details in the relevant component README. Keep these instructions focused on enduring principles rather than task status.
@@ -161,7 +136,7 @@ Act as an experienced **Erlang/OTP architect**, not merely a coding assistant.
 
 ### Architecture and Repository Boundaries
 
-- Keep cluster networking, negotiation, trust and runtime control in the BEAM layer. Approved audio backends may execute media transport under Erlang control. UI layers submit commands and display state; keep ordinary text editing, selection, copy and paste simple and available.
+- Keep Session networking, negotiation, trust and runtime control in the BEAM layer. Approved audio backends may execute media transport under Erlang control. UI layers submit commands and display state; keep ordinary text editing, selection, copy and paste simple and available.
 - Keep Reception a small, stable authentication, introduction and opaque-message
   routing service. It must not interpret ownership, roles, invitations, audio
   policy or application payloads. Its authentication domain and versioned wire
@@ -171,16 +146,6 @@ Act as an experienced **Erlang/OTP architect**, not merely a coding assistant.
   Select All and Copy. Do not render error messages solely as static labels or
   implement custom clipboard/context-menu handling for them.
 - Use OTP for process lifecycle, supervision, messaging, links/monitors and process-group membership. Keep admission permission distinct from observed connection/process liveness.
-- Device requests share one request/approval pipeline. The Device responsible
-  for the requested action verifies the requester and applicable permissions,
-  makes an explicit manual or automatic approval decision, then executes only
-  approved work. Automatic approval does not bypass that stage. Managers use
-  the same pipeline and gain no privileges from being Managers. Do not cache
-  authentication/authorization verification results: verify request signatures
-  and supplied grant/delegation evidence for each request, alongside replay
-  protection, current Session policy/revocations and local consent. Persisting
-  signed policy and revocation state is distinct from caching a successful
-  verification. Avoid separate per-feature authorization paths or routing matrices.
 - Keep Session state [event-driven](docs/ARCHITECTURE.md#session-state-changes-are-event-driven).
   The gossip river carries changes, not heartbeats. Silence is normal, not a
   reason to poll peers, refresh presence, or query Reception. React to real
@@ -212,7 +177,7 @@ Act as an experienced **Erlang/OTP architect**, not merely a coding assistant.
 
 Use **Session** for logical, mutually untrusted device collaboration,
 **Reception** for public admission/introductions, and **Response time** for the
-shared playback delay in new user-facing design. Manager and Inspector are predefined processes whose VM placement grants no ownership or override of local consent.
+shared playback delay in new user-facing design.
 Keep computing capacity literal. **BEAM Audio** is the open-source
 technology; **OpenSound App** names only the commercial user interface. Use the
 canonical component terminology in docs/TERMINOLOGY.md. Core-owned Erlang modules,
@@ -234,19 +199,3 @@ Canonical shared PNG/SVG logo artwork belongs in `src/styles/`. OpenSound keeps
 its commercial product name while using the BEAM-Audio logo and, where space
 permits, “Powered by BEAM-Audio”; platform icon copies are derived from this art.
 
-Device is the entity; privileges determine participation. Manager is a
-separate coordination responsibility; Worker is a local process. Keep Device
-in entity labels, lists and counts, and display privilege information separately.
-
-**Buffee** is a retired name for a Session. Do not introduce or restore it.
-
-## Trusted grant holders and return
-
-The invitation link is the boundary (PLAN 4d, 2026-11-29). Privileges are
-conventions: a Device promises the privileges it holds, and nobody verifies
-that promise. A `grant` holder may give and take back privileges, including
-`grant` itself, and kick a Device. Kicking everyone needs `kick_everyone`. A
-kick asks a Device to leave; it may rejoin with the link. Leave and
-disconnection preserve privileges, including full shutdown; Kick everyone is
-separate. Do not add speculative offline ceremonies, quorums or an external
-registry. Manager/Inspector placement grants no privileges.

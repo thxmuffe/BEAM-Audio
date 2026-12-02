@@ -4,8 +4,6 @@
 
 A **Session** is a time-bound gathering of Devices sharing audio and voluntarily
 offered resources: Devices enter and leave, and their privileges change.
-**Buffee** is its retired name (2026-11-15). It survives in existing identifiers,
-wire fields and older text, and is replaced only where it gets in the way.
 
 There are no roles (2026-11-15). Everyone in a Session is a **Device**, and each
 Device holds **privileges**. Chef, Guest and Owner are retired words:
