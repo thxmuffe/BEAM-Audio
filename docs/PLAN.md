@@ -18,14 +18,16 @@ history and the 2026-11-21 on-device checklists, is in git history.
 ## Now
 
 
-**Azure Session lab.** Start with two private Linux hosts and real headless
-Devices, no Docker. Keep topology and Device counts in
-[one example lab description](../tests/lab/lab.yaml), and use
-[Bicep and the existing stdio probe](../tests/lab/README.md) for deployment
-and checks. Verify cross-host direct UDP and chat in the approved Azure
-subscription, then repeat with Reception stopped after bootstrap. Only after
-measuring per-host capacity, increase Device counts and add their automatic
-staging or packaging. Keep virtual audio and Internet/NAT tests separate.
+**Azure Session lab.** The [one-command lab](../tests/lab/README.md) provisions
+two Linux VMs and prepares native Erlang/Elixir without containers. SSH is
+restricted to the controller's public /32; Device traffic uses private IPs.
+Bootstrap uses the application's existing shared TLS Reception, explicitly
+configured in the lab; there is no separate private Reception deployment.
+Topology and Device counts live in [lab.json](../tests/lab/lab.json).
+Cross-host direct UDP and bidirectional chat passed on two Azure VMs.
+Next, test loss of Reception after bootstrap without stopping the shared
+production service. Measure per-host capacity
+before increasing Device counts. Keep audio and Internet/NAT tests separate.
 
 **Gossip follow-ups (2026-12-01).** Requests are river records and new paths
 are greeted ([ARCHITECTURE](ARCHITECTURE.md#session-gossip-the-river)). Open:

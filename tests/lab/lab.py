@@ -14,17 +14,15 @@ import subprocess
 import sys
 import tempfile
 
-import yaml
-
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[1]
 CONTROL = HERE.parent / "control"
 sys.path.insert(0, str(CONTROL))
-from session_device import Device, VM_FLAGS
+from session_device import start, VM_FLAGS
 
 
 def config(path):
-    data = yaml.safe_load(path.read_text())
+    data = json.loads(path.read_text(encoding="utf-8"))
     net = data["network"]
     vnet, subnet, access = (ipaddress.IPv4Network(net[key])
                             for key in ("cidr", "subnet", "ssh_from"))
@@ -61,7 +59,7 @@ def render(data, user, public_key_path):
     net = data["network"]
     values = dict(networkCidr=net["cidr"], subnetCidr=net["subnet"], sshFrom=net["ssh_from"],
                   hosts=[{"ip": h["ip"]} for h in data["hosts"]],
-                  receptionPort=data["session"]["reception_port"], vmSize=data["azure"]["vm_size"],
+                  vmSize=data["azure"]["vm_size"],
                   adminUser=user, sshPublicKey=key)
     return {"$schema": "https://schema.management.azure.com/schemas/2019-04-01/deploymentParameters.json#",
             "contentVersion": "1.0.0.0", "parameters": {k: {"value": v} for k, v in values.items()}}
@@ -112,7 +110,8 @@ async def run(data, user, remote_root, local):
         raise ValueError("the initial lab runner is capped at 16 Devices pending per-host capacity checks")
     timeout = data["session"]["timeout_s"]
     devices = []
-    url = f'ws://{("127.0.0.1" if local else data["hosts"][0]["ip"])}:{data["session"]["reception_port"]}/reception'
+    url = (f'ws://127.0.0.1:{data["session"]["reception_port"]}/reception' if local
+           else data["session"]["reception_url"])
     try:
         async with asyncio.timeout(timeout):
             for host in data["hosts"]:
@@ -121,19 +120,18 @@ async def run(data, user, remote_root, local):
                     command = [sys.executable, str(HERE / "lab.py"), "serve", "127.0.0.1"]
                 else:
                     entrypoint = shlex.join(["python3", f"{remote_root}/tests/lab/lab.py", "serve", ip])
-                    command = ["ssh", "-o", "BatchMode=yes", "-o", "StrictHostKeyChecking=yes",
-                               "-o", "ConnectTimeout=10", "-T", f"{user}@{ip}", entrypoint]
+                    command = ["ssh", *data.get("ssh_options", []), "-o", "BatchMode=yes", "-o", "StrictHostKeyChecking=yes",
+                               "-o", "ConnectTimeout=10", "-T", f'{user}@{host.get("ssh", ip)}', entrypoint]
                 for _ in range(host["devices"]):
-                    process = await asyncio.create_subprocess_exec(*command, stdin=asyncio.subprocess.PIPE,
-                                                                   stdout=asyncio.subprocess.PIPE)
-                    devices.append(Device(process))
+                    devices.append(await start(*command, env=os.environ.copy()))
             for device, hello in zip(devices, await asyncio.gather(*(d.read() for d in devices))):
                 device.id = hello["id"]
             if len({d.id for d in devices}) != count:
                 raise RuntimeError("A Device identity was reused")
             creator, *peers = devices
-            if not (await creator.ask("create", receptions=[url])).get("ok"):
-                raise RuntimeError("Session create was not accepted")
+            if not (reply := await creator.ask("create", receptions=[url])).get("ok"):
+                diagnostic = {k: reply[k] for k in ("error", "class", "reason", "functions") if k in reply}
+                raise RuntimeError(f"Session create was not accepted: {diagnostic}")
             invitation = (await creator.ask("invite"))["value"]
             replies = await asyncio.gather(*(peer.ask("join", invitation=invitation, reception=url) for peer in peers))
             if not all(reply.get("ok") for reply in replies):
@@ -165,7 +163,7 @@ async def run(data, user, remote_root, local):
                               "direct_udp_routes": True, "chat_received_per_publisher": count - 1}))
     finally:
         for device in devices:
-            device.process.stdin.close()
+            device.close_input()
         try:
             await asyncio.wait_for(asyncio.gather(*(d.process.wait() for d in devices)), timeout=5)
         except TimeoutError:
@@ -189,7 +187,7 @@ def reaches_all(graph, start):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--config", type=Path, default=HERE / "lab.yaml")
+    parser.add_argument("--config", type=Path, default=HERE / "lab.json")
     commands = parser.add_subparsers(dest="action", required=True)
     spec = commands.add_parser("render")
     spec.add_argument("--user", required=True)
@@ -219,7 +217,7 @@ def main():
                 raise ValueError("invalid SSH user")
             asyncio.run(run(data, args.user, args.remote_root, args.local))
         return 0
-    except (ValueError, KeyError, TypeError, OSError, RuntimeError, subprocess.CalledProcessError, yaml.YAMLError) as exc:
+    except (ValueError, KeyError, TypeError, OSError, RuntimeError, subprocess.CalledProcessError) as exc:
         print(f"Lab failed: {exc or type(exc).__name__}", file=sys.stderr)
         return 1
 

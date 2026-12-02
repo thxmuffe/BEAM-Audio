@@ -19,7 +19,7 @@ sys.path.insert(0, str(HERE.parent / "Reception"))
 sys.path.insert(0, str(HERE))
 import local_reception
 from local_sntp import SntpServer
-from session_device import Device, VM_FLAGS
+from session_device import VM_FLAGS, start as start_device
 
 BATCH = 16
 
@@ -66,10 +66,7 @@ async def exercise(args, paths, state, url, devices, sntp):
                    BA_TEST_SNTP_PORT=str(sntp.port))
         if args.loopback_ice:
             env["BA_TEST_LOOPBACK_ICE"] = "1"
-        process = await asyncio.create_subprocess_exec(
-            erl, *VM_FLAGS, "-noshell", "-pa", *map(str, paths), "-s", "ba_session_probe", "main",
-            env=env, stdin=asyncio.subprocess.PIPE, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.DEVNULL)
-        device = Device(process)
+        device = await start_device(erl, *VM_FLAGS, "-noshell", "-pa", *map(str, paths), "-s", "ba_session_probe", "main", env=env)
         devices.append(device)
         device.id = (await asyncio.wait_for(device.read(), timeout=25))["id"]
         await device.ask("start_runtime")
@@ -222,6 +219,7 @@ async def run(args, paths, state, url, sntp):
             return await exercise(args, paths, state, url, devices, sntp)
     finally:
         for device in devices:
+            device.close_input()
             if device.process.returncode is None:
                 try:
                     device.process.terminate()

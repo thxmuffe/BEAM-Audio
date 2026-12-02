@@ -1,5 +1,23 @@
 # Current implementation and validation
 
+## Two-host Azure lab — 2026-12-02
+
+- The OpenSound `azure-lab.py` command now previews, deploys, prepares and
+  tests two Ubuntu 24.04 hosts. JSON config removes the PyYAML dependency.
+  The education subscription permits Standard_D2_v5, but rejected the earlier
+  B-series size. Both hosts built with OTP 29.1.2 and Elixir 1.20.5.
+- Two distinct disposable Devices joined one Session on separate Azure VMs;
+  connected direct UDP routes and chat delivery passed in both directions.
+  SSH uses verified host keys and is restricted to the controller's public /32;
+  direct UDP uses 10.77.1.10 and 10.77.1.11 with public STUN disabled.
+- The original private plaintext Reception URL was rejected by the runtime,
+  which permits plaintext only on loopback. The lab now explicitly uses the
+  application's existing shared TLS Reception, with synthetic identities and
+  test messages. No custom certificates, containers, VPN or Bastion are needed.
+- This verifies Session signalling and direct chat, not native audio, speaker
+  timing, Internet/NAT behavior or continued delivery after Reception loss.
+  The VMs, disks and public IPs remain provisioned and billable.
+
 ## Private Session lab prototype — 2026-12-02
 
 - A [single lab config and Azure template](../tests/lab/README.md) describe

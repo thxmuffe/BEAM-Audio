@@ -5,10 +5,16 @@ param networkCidr string
 param subnetCidr string
 param sshFrom string
 param hosts array
-param receptionPort int
 param vmSize string
 param adminUser string
 param sshPublicKey string
+
+resource publicIP 'Microsoft.Network/publicIPAddresses@2024-05-01' = [for (_, i) in hosts: {
+  name: 'ba-lab-${i + 1}-ip'
+  location: location
+  sku: { name: 'Standard' }
+  properties: { publicIPAllocationMethod: 'Static' }
+}]
 
 resource nsg 'Microsoft.Network/networkSecurityGroups@2024-05-01' = {
   name: 'ba-lab-nsg'
@@ -26,19 +32,6 @@ resource nsg 'Microsoft.Network/networkSecurityGroups@2024-05-01' = {
           sourcePortRange: '*'
           destinationAddressPrefix: subnetCidr
           destinationPortRange: '*'
-        }
-      }
-      {
-        name: 'lab-reception'
-        properties: {
-          priority: 110
-          access: 'Allow'
-          direction: 'Inbound'
-          protocol: 'Tcp'
-          sourceAddressPrefix: subnetCidr
-          sourcePortRange: '*'
-          destinationAddressPrefix: hosts[0].ip
-          destinationPortRange: string(receptionPort)
         }
       }
       {
@@ -100,6 +93,7 @@ resource nic 'Microsoft.Network/networkInterfaces@2024-05-01' = [for (host, i) i
           subnet: { id: subnet.id }
           privateIPAllocationMethod: 'Static'
           privateIPAddress: host.ip
+          publicIPAddress: { id: publicIP[i].id }
         }
       }
     ]
@@ -142,3 +136,4 @@ resource vm 'Microsoft.Compute/virtualMachines@2024-07-01' = [for (_, i) in host
 }]
 
 output privateIPs array = [for host in hosts: host.ip]
+output publicIPs array = [for (_, i) in hosts: publicIP[i].properties.ipAddress]
