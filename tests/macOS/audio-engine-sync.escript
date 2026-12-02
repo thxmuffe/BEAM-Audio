@@ -86,11 +86,8 @@ main(Args) ->
     io:format("Clock probe: ~p~nNeeded Response time, mean ms: ~w~n",[Timing,Needs]),
     %% Offsets are the sender's clock minus the receiver's: -Skew for receiver 2.
     %% The applied offset follows a median of the last 8 s: within 0.5 ms.
-    %% On Windows each engine's own mapping to the host clock goes through a
-    %% slower, more variable port round trip: allow it 500 us, as above.
-    Slack=case os:type() of {win32,_} -> 500;_ -> 50 end,
     Probed=lists:all(fun({#{samples := N,offset_session_us := O,applied_offset_us := A,rtt_min_us := R},Expected}) ->
-                         N>=2*Seconds andalso abs(O-Expected)=<R+Slack andalso abs(A-Expected)=<500;
+                         N>=2*Seconds andalso abs(O-Expected)=<R+50 andalso abs(A-Expected)=<500;
                         (_) -> false end,lists:zip(Timing,[0,-Skew*1000])),
     SameNeed=case Needs of [N1,N2] when is_integer(N1),is_integer(N2) -> abs(N1-N2)=<2;_ -> false end,
     %% The pass mark was set on the Mac. Windows' IAudioClock readings are
