@@ -273,6 +273,6 @@ ice_servers() ->
     [#{urls => U} || U <- ba_settings:app(direct_stun_urls,[])]++
     [#{urls => <<"turn:",(unicode:characters_to_binary(H))/binary,":",(integer_to_binary(P))/binary,"?transport=udp">>,
        username => U,credential => W}
-     || #{host := H,port := P,username := U,password := W} <- ba_settings:app(turn_servers,[])].
+     || #{host := H,port := P,username := U,password := W} <- ba_reception_sup:turn_servers()].
 
 table() -> ba_session_scope:table(?MODULE).

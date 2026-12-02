@@ -43,6 +43,32 @@ The 2026-11-20 rename deliberately changes the mailbox scope field to `session`.
 Clients and Reception must both run that protocol; an older deployed Reception
 cannot route new clients. The authentication domain remains unchanged.
 
+## TURN relay in the same container (2026-12-02)
+
+Some networks allow no direct path between Devices: Wi-Fi that isolates its
+clients and has no NAT hairpinning (school and office login networks),
+or carrier NAT on both sides. The container image therefore also runs
+[coturn](https://github.com/coturn/coturn) as a separate process
+(`start.sh`); audio never passes through the BEAM. With `BA_TURN_SECRET` set,
+Reception sends each authenticated Device a `turn` message after `ready`:
+coturn's time-limited REST credentials (username `EXPIRY:DEVICE_ID`, password
+the HMAC-SHA1 of it under the secret), renewed at half their lifetime. The
+secret never leaves the container. Older clients ignore the message.
+
+| Variable | Meaning |
+| --- | --- |
+| `BA_TURN_SECRET` | Shared secret, at least 32 characters; unset means no TURN |
+| `BA_TURN_HOST` | Public host name or address Devices use for TURN |
+| `BA_TURN_PORT` | TURN port, default 3478 (UDP) |
+| `BA_TURN_MIN_PORT`, `BA_TURN_MAX_PORT` | Relay port range, default 49160–49200 (UDP) |
+| `BA_TURN_EXTERNAL_IP` | Public address when the host is behind NAT |
+| `BA_TURN_TTL` | Credential lifetime in seconds, default 86400 |
+
+The host must forward UDP 3478 and the relay range to the container; Render
+does not carry UDP, so TURN needs another platform. coturn refuses to relay to
+private and loopback addresses (`BA_TURN_ALLOWED_PEER_IP` overrides this for
+local tests only).
+
 ## Run locally on Windows
 
 From Git Bash:

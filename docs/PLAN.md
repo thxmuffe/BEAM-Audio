@@ -31,14 +31,16 @@ before increasing Device counts. Keep audio and Internet/NAT tests separate.
 
 **TURN relay (owner, 2026-12-02).** Windows and iPhone found each other
 through Reception but never connected: the iPhone on mobile data, then both on
-a school's login Wi-Fi, which isolates its clients (no ping between them; only
-the router answers). Without a relay, ICE has no path, so gossip, chat and
-audio never reach the other Device. Done (df31673): one `turn_servers`
-setting (`[#{host,port,username,password}]`, UDP) used by both audio (libjuice)
-and gossip paths (ex_ice), replacing `audio_turn_servers`. Next: a TURN server
-(for example coturn with time-limited REST credentials) and how Devices get
-its address and credentials; then re-test this Windows ↔ iPhone case. Keep
-Reception free of TURN logic unless the owner decides otherwise.
+a school's login Wi-Fi, which isolates its clients and does not hairpin (no
+ping between them; a packet to the school's own public address never came
+back). Without a relay, ICE has no path, so gossip, chat and audio never reach
+the other Device. At home both cases work directly. Owner's choice: Reception
+and coturn in one container on a platform that carries UDP, leaving Render.
+Built: the image runs coturn beside Reception; Reception hands each Device
+time-limited TURN credentials (`turn` message); audio (libjuice) and gossip
+paths (ex_ice) use them. Next: choose the platform and deploy, point the
+default Reception URL there, then re-test this Windows ↔ iPhone case on the
+school Wi-Fi.
 
 **Gossip follow-ups (2026-12-01).** Requests are river records and new paths
 are greeted ([ARCHITECTURE](ARCHITECTURE.md#session-gossip-the-river)). Open:

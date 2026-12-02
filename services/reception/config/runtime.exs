@@ -7,6 +7,16 @@ secret = System.get_env("SECRET_KEY_BASE") || if config_env() == :prod do
 else
   String.duplicate("local-reception-development-", 3)
 end
+# TURN relay beside Reception (start.sh runs coturn when the secret is set).
+# Devices get time-limited credentials from Reception, never the secret.
+turn = case System.get_env("BA_TURN_SECRET") do
+  secret when is_binary(secret) and byte_size(secret) >= 32 ->
+    %{secret: secret, host: System.fetch_env!("BA_TURN_HOST"),
+      port: String.to_integer(System.get_env("BA_TURN_PORT") || "3478"),
+      ttl: String.to_integer(System.get_env("BA_TURN_TTL") || "86400")}
+  nil -> nil
+end
+config :reception, turn: turn
 config :reception, Reception.Endpoint,
   http: [ip: ip, port: port,
          transport_options: [socket_opts: [send_timeout: 5_000, send_timeout_close: true]]],

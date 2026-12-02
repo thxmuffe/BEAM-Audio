@@ -142,6 +142,10 @@ incoming(#{<<"op">> := <<"delivery">>, <<"from">> := From, <<"mailbox">> := Cap,
         _ -> ok
     end,
     case Delivery of {error,overloaded} -> ba_diagnostics:count(reception_owner_overloaded,S);_ -> S end;
+%% Time-limited TURN credentials; Reception renews them before they expire.
+incoming(#{<<"op">> := <<"turn">>, <<"v">> := 1, <<"servers">> := Servers}, S)
+        when is_list(Servers), length(Servers) =< 4 ->
+    ok = ba_reception_sup:turn(maps:get(url, S), [turn_server(T) || T <- Servers]), S;
 incoming(#{<<"op">> := <<"presence">>, <<"online">> := Online}, S) when is_list(Online), length(Online) =< 256 ->
     notify({presence, Online}, S), S#{online := Online};
 incoming(#{<<"op">> := <<"found">>,<<"request">> := Request,<<"owners">> := Owners},S)
@@ -151,6 +155,10 @@ incoming(#{<<"op">> := <<"found">>,<<"request">> := Request,<<"owners">> := Owne
 incoming(#{<<"op">> := <<"error">>, <<"request">> := Request, <<"error">> := Error}, S) ->
     notify({error, Request, Error}, S), lookup_reply(Request,{error,Error},S#{error := Error});
 incoming(_, S) -> S.
+turn_server(#{<<"host">> := H, <<"port">> := P, <<"username">> := U, <<"credential">> := W, <<"expires">> := E})
+        when is_binary(H), byte_size(H) =< 253, is_integer(P), P > 0, P < 65536,
+             is_binary(U), byte_size(U) =< 256, is_binary(W), byte_size(W) =< 256, is_integer(E) ->
+    #{host => H, port => P, username => U, password => W, expires => E}.
 lookup_reply(Request,Reply,S) ->
     case maps:take(Request,maps:get(lookups,S,#{})) of
         {From,Rest} -> gen_server:reply(From,Reply),S#{lookups := Rest};

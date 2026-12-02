@@ -92,4 +92,31 @@ defmodule Reception.RelayTest do
       for {_, pid} <- owners, do: send(pid, :stop)
     end
   end
+  test "with a TURN secret, a Device gets time-limited credentials after ready" do
+    Application.put_env(:reception, :turn, %{secret: String.duplicate("s", 32), host: "turn.example", port: 3478, ttl: 600})
+    port = :ranch.get_port(Reception.Endpoint.HTTP)
+    {:ok, conn} = :gun.open(~c"127.0.0.1", port, %{protocols: [:http]})
+    try do
+      {:ok, :http} = :gun.await_up(conn)
+      stream = :gun.ws_upgrade(conn, ~c"/reception")
+      assert_receive {:gun_upgrade, ^conn, ^stream, ["websocket"], _}, 2000
+      assert_receive {:gun_ws, ^conn, ^stream, {:text, challenge}}, 2000
+      %{"nonce" => nonce} = Jason.decode!(challenge)
+      {public, private} = :crypto.generate_key(:eddsa, :ed25519)
+      sig = :crypto.sign(:eddsa, :none, "beamaudio-reception/v1:" <> nonce, [private, :ed25519])
+      id = Base.encode16(public)
+      :gun.ws_send(conn, stream, {:text, Jason.encode!(%{op: "hello", v: 1, id: id, signature: Base.encode16(sig)})})
+      assert_receive {:gun_ws, ^conn, ^stream, {:text, ready}}, 2000
+      assert %{"op" => "ready", "id" => ^id} = Jason.decode!(ready)
+      assert_receive {:gun_ws, ^conn, ^stream, {:text, turn}}, 2000
+      assert %{"op" => "turn", "v" => 1, "servers" => [server]} = Jason.decode!(turn)
+      assert %{"host" => "turn.example", "port" => 3478, "username" => username, "credential" => credential, "expires" => expires} = server
+      assert username == "#{expires}:#{id}"
+      assert expires > System.os_time(:second)
+      assert credential == Base.encode64(:crypto.mac(:hmac, :sha, String.duplicate("s", 32), username))
+    after
+      Application.put_env(:reception, :turn, nil)
+      :gun.close(conn)
+    end
+  end
 end

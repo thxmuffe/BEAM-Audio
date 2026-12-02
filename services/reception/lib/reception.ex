@@ -72,6 +72,13 @@ defmodule Reception.Socket do
     Process.send_after(self(), :ping, 15_000)
     {:push, {:ping, ""}, state}
   end
+  # Credentials are renewed at half their lifetime, on this connection only.
+  def handle_info(:turn, %{id: id} = state) when is_binary(id) do
+    case Reception.Turn.credentials(id) do
+      nil -> {:ok, state}
+      turn -> push(turn, state)
+    end
+  end
   def handle_info(:replaced, state), do: {:stop, :normal, {1008, "Session replaced"}, state}
   def handle_info({:reception, message}, state), do: push(message, state)
   def handle_info(_, state), do: {:ok, state}
@@ -83,7 +90,11 @@ defmodule Reception.Socket do
     sig = Base.decode16!(signature, case: :upper)
     true = :crypto.verify(:eddsa, :none, "beamaudio-reception/v1:" <> state.nonce, sig, [public, :ed25519])
     :ok = :ba_reception_sessions.attach(id, self())
-    push(%{op: "ready", v: 1, id: id}, %{state | id: id, nonce: nil})
+    ready = Jason.encode!(%{op: "ready", v: 1, id: id})
+    case Reception.Turn.credentials(id) do
+      nil -> {:push, {:text, ready}, %{state | id: id, nonce: nil}}
+      turn -> {:push, [{:text, ready}, {:text, Jason.encode!(turn)}], %{state | id: id, nonce: nil}}
+    end
   end
   defp command(message, %{id: id} = state) when is_binary(id) do
     result = :ba_reception_sessions.command(id, self(), message)
@@ -93,6 +104,23 @@ defmodule Reception.Socket do
     end
   end
   defp push(message, state), do: {:push, {:text, Jason.encode!(message)}, state}
+end
+
+# Time-limited TURN credentials (coturn's REST scheme, use-auth-secret): the
+# username carries the expiry and Device ID, the password is its HMAC under
+# the shared secret. Reception only signs; coturn relays.
+defmodule Reception.Turn do
+  def credentials(id) do
+    case Application.get_env(:reception, :turn) do
+      nil -> nil
+      %{secret: secret, host: host, port: port, ttl: ttl} ->
+        expires = System.os_time(:second) + ttl
+        username = "#{expires}:#{id}"
+        Process.send_after(self(), :turn, div(ttl, 2) * 1000)
+        %{op: "turn", v: 1, servers: [%{host: host, port: port, username: username,
+          credential: Base.encode64(:crypto.mac(:hmac, :sha, secret, username)), expires: expires}]}
+    end
+  end
 end
 
 defmodule Reception.Endpoint do
