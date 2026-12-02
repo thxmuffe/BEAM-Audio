@@ -60,8 +60,8 @@ reconcile(S) ->
             {Pub,_}=ba_authentication:identity(),Self=binary:encode_hex(Pub),
             Local=[ba_audio:describe(P) || P <- ba_audio:sources()],
             Publish=[{publish,P,maps:get(source_key,O),ba_device_state:contract(Session,Self,#{receiver => P,source => maps:get(source_key,O)})}
-                || P <- Contacts,not ba_device_state:excluded(P),O <- Local],
-            Offers=[O || O <- maps:get(offers,View),not ba_device_state:excluded(maps:get(device,O))],
+                || P <- Contacts,not ba_device_state:blocked(P),O <- Local],
+            Offers=[O || O <- maps:get(offers,View),not ba_device_state:blocked(maps:get(device,O))],
             %% "Open your speakers": an ON AIR Device's offer asks this Device's
             %% Playback consent; with Ask, its user sees which Device asks.
             case maps:get(speaker,Gates) of
@@ -78,7 +78,7 @@ reconcile(S) ->
             [ba_audio_receiver:set_contract(D,P,K,C,1) || {D,P,K,C} <- Wanted],
             Subs=maps:get(subscriptions,View),
             [ba_audio_receiver:stop(Id) || {Id,I} <- maps:to_list(Subs),
-                not maps:get(speaker,Consent) orelse ba_device_state:excluded(maps:get(device,I))],
+                not maps:get(speaker,Consent) orelse ba_device_state:blocked(maps:get(device,I))],
             Playback=case maps:get(speaker,Consent) of
                 false -> [];
                 true ->

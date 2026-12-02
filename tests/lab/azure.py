@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
-"""Create, prepare and test two Azure VMs; Python standard library only."""
+"""Deploy the committed source to two Azure VMs, test them, and leave the
+Azure-1 and Azure-2 Devices running in your Session. Python standard library only."""
 import argparse
 import hashlib
 import ipaddress
@@ -21,20 +22,64 @@ def command(argv, capture=False, **kwargs):
                           stdout=subprocess.PIPE if capture else None, **kwargs)
 
 
+# The last lab used from this checkout (ignored builds/): subscription, group
+# and the path of the private invitation file, never the invitation itself.
+DEFAULTS = ROOT / "builds" / "azure-lab" / "defaults.json"
+# Where Azure-1 and Azure-2 keep their identity and Session between deploys.
+DEVICE_HOME = "BA_CLI_HOME=/home/labadmin/.local/state/beam-audio-lab"
+
+
+def defaults():
+    try:
+        return json.loads(DEFAULTS.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+
+
+def invitation(path):
+    text = Path(path).read_text(encoding="utf-8").strip()
+    if not text.startswith("beamaudio://") or any(c.isspace() for c in text):
+        raise ValueError(f"{path} must hold one beamaudio:// invitation")
+    return text
+
+
+def ssh_ok(ssh_options, host):
+    return subprocess.run(["ssh", *ssh_options, host, "true"], stdout=subprocess.DEVNULL,
+                          stderr=subprocess.DEVNULL).returncode == 0
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--subscription", required=True)
-    parser.add_argument("--resource-group", required=True)
+    parser.add_argument("--subscription", help="remembered after the first run")
+    parser.add_argument("--resource-group", help="remembered after the first run")
+    parser.add_argument("--invitation-file", help="private file with your Session's invitation; remembered")
+    parser.add_argument("--no-devices", action="store_true", help="test only; leave no Devices running")
     parser.add_argument("--what-if", action="store_true", help="preview only; do not create VMs")
     parser.add_argument("--ssh-from", help="controller public IPv4 /32; detected if omitted")
     args = parser.parse_args()
+    saved = defaults()
+    subscription = args.subscription or saved.get("subscription")
+    resource_group = args.resource_group or saved.get("resource_group")
+    if not subscription or not resource_group:
+        parser.error("supply --subscription and --resource-group once; later runs reuse them")
+    invitation_file = args.invitation_file or saved.get("invitation_file")
+    link = None
+    if not args.no_devices and not args.what_if:
+        if not invitation_file:
+            parser.error("supply --invitation-file once (or --no-devices)")
+        invitation_file = str(Path(invitation_file).expanduser().resolve())
+        link = invitation(invitation_file)
     az = shutil.which("az")
     if not az:
         parser.error("Install Azure CLI and sign in with az login")
-    scope = ["--subscription", args.subscription, "--resource-group", args.resource_group]
+    scope = ["--subscription", subscription, "--resource-group", resource_group]
     group = json.loads(command([az, "group", "show", *scope, "-o", "json"], True).stdout)
     state = ROOT / "builds" / "azure-lab" / group["id"].split("/")[2] / group["name"]
     state.mkdir(parents=True, exist_ok=True)
+    remembered = {"subscription": subscription, "resource_group": resource_group}
+    if invitation_file:
+        remembered["invitation_file"] = invitation_file
+    DEFAULTS.write_text(json.dumps(remembered, indent=2) + "\n", encoding="utf-8")
     key = state / "id_rsa"
     if not key.exists():
         command(["ssh-keygen", "-q", "-t", "rsa", "-b", "3072", "-N", "", "-f", key])
@@ -47,8 +92,17 @@ def main():
     if network.prefixlen != 32 or not network.network_address.is_global:
         parser.error("--ssh-from must be the controller's public IPv4 /32")
     data["network"]["ssh_from"] = str(network)
+    # Existing VMs keep the admin key they were created with (Azure does not
+    # change it in place); this machine's key is authorized after deployment.
+    template_key = Path(str(key) + ".pub")
+    existing = subprocess.run([az, "vm", "show", *scope, "--name", "ba-lab-1", "--query",
+                               "osProfile.linuxConfiguration.ssh.publicKeys[0].keyData", "-o", "tsv"],
+                              text=True, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
+    if existing.returncode == 0 and existing.stdout.strip():
+        template_key = state / "vm_admin_key.pub"
+        template_key.write_text(existing.stdout.strip() + "\n", encoding="utf-8")
     parameters = state / "parameters.json"
-    parameters.write_text(json.dumps(render(data, "labadmin", Path(str(key) + ".pub"))), encoding="utf-8")
+    parameters.write_text(json.dumps(render(data, "labadmin", template_key)), encoding="utf-8")
     template = HERE / "azure" / "main.bicep"
     if subprocess.run([az, "bicep", "version"], stdout=subprocess.DEVNULL,
                       stderr=subprocess.DEVNULL).returncode:
@@ -84,10 +138,25 @@ def main():
         for path in HERE.rglob("*"):
             if path.is_file() and "__pycache__" not in path.parts:
                 bundle.add(path, arcname=path.relative_to(ROOT).as_posix())
+    for i, address in enumerate(public, 1):
+        host = f"labadmin@{address}"
+        if not ssh_ok(ssh_options, host):
+            # Authorize this machine through the authenticated Azure control plane.
+            command([az, "vm", "user", "update", *scope, "--name", f"ba-lab-{i}", "--username", "labadmin",
+                     "--ssh-key-value", Path(str(key) + ".pub").read_text().strip(), "-o", "none"])
+            for _ in range(12):
+                if ssh_ok(ssh_options, host):
+                    break
+                time.sleep(5)
+            else:
+                raise RuntimeError(f"ba-lab-{i} does not accept this machine's SSH key")
     for i, address in enumerate(public):
         host = f"labadmin@{address}"
         command(["scp", *ssh_options, archive, host + ":source.tar"])
         command(["ssh", *ssh_options, host,
+                 # Stop the Devices left running by the previous deploy before replacing their code.
+                 f"for cli in /opt/beam-audio/scripts/cli/beamaudio /opt/beam-audio/scripts/cli/beam-audio; do "
+                 f"if [ -x $cli ]; then {DEVICE_HOME} $cli stop device --all >/dev/null 2>&1 || true; break; fi; done; "
                  "mkdir -p /opt/beam-audio 2>/dev/null || sudo install -d -o labadmin -g labadmin /opt/beam-audio; "
                  "tar -xf ~/source.tar -C /opt/beam-audio && "
                  "bash /opt/beam-audio/tests/lab/azure/setup.sh"])
@@ -100,6 +169,19 @@ def main():
               "private_ips": [h["ip"] for h in data["hosts"]], "devices": sum(h["devices"] for h in data["hosts"]),
               "reception_url": data["session"]["reception_url"],
               "direct_udp_and_chat": "passed", "checked_at_utc": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())}
+    if link:
+        result["devices_running"] = []
+        for i, address in enumerate(public, 1):
+            name = f"Azure-{i}"
+            # The invitation reaches the VM on SSH standard input; nothing stores it there.
+            started = command(["ssh", *ssh_options, f"labadmin@{address}",
+                               f"cd /opt/beam-audio && IFS= read -r INVITATION && exec env {DEVICE_HOME} scripts/cli/beamaudio "
+                               f"new device --devicename {name} --joinsession \"$INVITATION\" --wait admitted --timeout 90s"],
+                              True, input=link + "\n")
+            if json.loads(started.stdout).get("state") != "ready":
+                raise RuntimeError(f"{name} was not admitted to the Session")
+            result["devices_running"].append(name)
+            print(f"{name} is running in your Session.", flush=True)
     (state / "result.json").write_text(json.dumps(result, indent=2), encoding="utf-8")
     print(f"Two-host Azure test passed. Results: {state / 'result.json'}", flush=True)
 

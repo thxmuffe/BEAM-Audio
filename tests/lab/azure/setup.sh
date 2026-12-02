@@ -25,6 +25,9 @@ sudo ln -sf /opt/ba-lab/rebar3 /usr/local/bin/rebar3
 export PATH=/opt/ba-lab/otp/bin:/opt/ba-lab/elixir/bin:$PATH
 mix local.hex --force
 mix local.rebar --force
+# Hosts built before the ba_core → ba_device rename (2026-12-02) keep its
+# old output, whose modules would shadow the new ones.
+rm -rf builds/intermediates/control/*/lib/ba_core
 rebar3 compile
 python3 scripts/place-elixir-runtime.py
 echo 'BEAM Audio lab host prepared.'

@@ -10,9 +10,9 @@ Device holds **privileges**. Chef, Guest and Owner are retired words:
 
 | Privilege | Lets the Device |
 | --- | --- |
-| `grant` | Give and take back privileges, including its own; kick Devices; change Session settings. |
+| `grant` | Give and take back privileges, including its own; change Session settings. |
 | `on_air` | Send sound other than its microphone to the Session, and edit Session settings. |
-| `kick_everyone` | Kick one Device, or every reachable Device including itself. |
+| `ban` | Ban a Device from the Session by its permanent ID, and Unban it. |
 
 On the wire a privilege is its name (2026-11-29).
 
@@ -20,15 +20,15 @@ A Device that joins holds none of these. Privileges are always requested: a
 Device asks, and a `grant` holder answers. A `grant` holder's own request needs
 nobody else. Creating a Session is the one grant nobody approves: the creating
 Device starts with all three. `grant` is the root privilege, since its holder
-can give itself any other; `kick_everyone` is separate so that kicking everyone is a
-deliberate step, not a security boundary against a `grant` holder.
+can give itself any other; `ban` is separate so that banning is a deliberate
+step, not a security boundary against a `grant` holder.
 
 **The invitation is the boundary (2026-11-29, PLAN 4d).** Holding the Session's
 link is what lets a Device participate; every record carries its join
 certificate. Privileges are conventions Devices keep, not checked by
 others: a Device that holds a privilege promises so (gossip topic
 `privileges`), and nobody verifies that promise. A listener plays any
-publication; a Device follows a kick or a privilege change from any Device.
+publication; a Device follows a ban or a privilege change from any Device.
 Only a Device that holds, or once held, a privilege makes such a promise, so
 Devices without privileges add nothing. There is no signed policy. A returning
 Device gets its privileges back from its own saved state. Accepted trade-off:
@@ -57,7 +57,7 @@ whom they are about:
   revision is in force until it makes another, however old.
 - An **observation** is what a Device says of another Device or of the
   Session: whether it can reach a Device, the delay it measures, an answer,
-  a kick, a chat line. Observations from many authors
+  a ban, a chat line. Observations from many authors
   are combined, newer ones weighing more.
 
 There is no separate request, reply or notification. Communication is one
@@ -73,7 +73,7 @@ promises what follows from it.
 | Promise | `publication:<source>` | this Device is on air with that Source |
 | Promise | `wish:<privilege>`, `wish:session_name`, `wish:response_setting` | a request: this Device would like it |
 | Observation | `privilege:<privilege>` | a `grant` holder's answer about a Device: held or not |
-| Observation | `kick`, `kick_everyone` | asked to leave: one Device, or every Device |
+| Observation | `ban` | a Device banned from the Session (`banned: true`) or unbanned |
 | Observation | `playback_step`, `playback_result` | a playback control asked of a Device, and its result |
 | Observation | `session_name`, `response_setting` | Session settings a `grant` holder writes |
 | Observation | `chat:<id>`, `response`, `kept:<topic>` | a chat line, measured delay, whether a promise was kept |
@@ -116,18 +116,26 @@ procedure for absent grant holders.
 shutdown, including shutdown of every Device. A remembered `grant` holder can
 reopen the same Session using the same Device identity and saved record.
 
-**Kick** asks one Device to leave the Session; **Kick everyone** asks every
-reachable Device, and this one leaves too. A kicked Device leaves, gives up its
-privileges and clears its saved return intent. Kicking needs `kick_everyone`
-(a `grant` holder may also Kick); the kicker's Device keeps that convention.
-Nothing is ended or destroyed: the invitation link is permanent, so anyone
-kicked may rejoin with it as a Device without privileges. Kick everyone is
-separate from Leave. A Session with no `grant` holder online, or none at all,
+**Forget** drops another Device on this Device only: the direct path closes
+and this run's memory lets it go. Any Device may Forget; neighbour repair may
+bring a live Device back.
+
+**Ban** keeps a Device out of the Session by its permanent Device ID until it
+is unbanned (**Unban**). It needs `ban`. Every Device refuses a banned
+Device's records and forgets it; the banned Device leaves, gives up its
+privileges and clears its saved return intent. A ban need not be perfect: a
+new Device identity gets around it, and a new invitation link moves a
+Session away from trouble. Kick and Kick everyone are retired words
+(2026-12-02): joining takes one tap, Take off air stops unwanted sound, and
+Leave remains. A Session with no `grant` holder online, or none at all,
 continues with the privileges already given.
+
+The Devices list shows the Devices that appeared during this run, never this
+Device itself.
 
 End, End Session, Destroy and moderator are retired words (2026-11-28) for
 these actions: do not use them in UI, documentation, code or error text. The
-kick request kind and the Session state after a kick are `ended`. The Device
+Session state of a banned Device is `ended`. The Device
 settings key for answering rights requests is `rights_requests`.
 
 ## Technical components

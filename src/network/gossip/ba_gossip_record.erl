@@ -93,9 +93,10 @@ topic(<<"wish:",What/binary>>) ->
 topic(<<"privilege:",Wire/binary>>) ->
     true=ba_privileges:valid([Wire]),
     #{subject => device,lifetime => infinity,news => true,check => fun privilege_answer/1};
-%% Leave, asked of one Device or of every Device; anyone may rejoin by the link.
-topic(<<"kick">>) -> #{subject => device,lifetime => 60000,news => true,now_only => true,check => fun empty/1};
-topic(<<"kick_everyone">>) -> #{subject => session,lifetime => 60000,news => true,now_only => true,check => fun empty/1};
+%% A ban holder's word about one Device: banned or not. The newest record from
+%% any author stands for the Session; every Device refuses a banned Device's
+%% records. Its author keeps it across restarts (remember).
+topic(<<"ban">>) -> #{subject => device,lifetime => infinity,remember => true,check => fun ban/1};
 %% Playback control of a Device's own system-audio publication, and its result.
 topic(<<"playback_step">>) ->
     #{subject => device,lifetime => 30000,news => true,now_only => true,check => fun(V) -> ba_playback_control:validate(V#{<<"kind">> => <<"playback_step">>}) end};
@@ -134,6 +135,7 @@ topic(<<"answer:",Id:32/binary,":",N/binary>>) when byte_size(N)>0,byte_size(N)=
     true=ba_hex:valid(Id,32),true=binary_to_integer(N)<32,
     #{subject => device,lifetime => 60000,delivery => addressed,retain => false,check => fun answer/1}.
 
+ban(#{<<"banned">> := Banned}=V) when map_size(V)=:=1,is_boolean(Banned) -> ok.
 neighbour_value(#{<<"join">> := Join,<<"decision">> := Decision}=V) when map_size(V)=:=2 ->
     true=ba_hex:valid(Join,32),
     true=lists:member(Decision,[<<"request">>,<<"accepted">>,<<"full">>]),ok.

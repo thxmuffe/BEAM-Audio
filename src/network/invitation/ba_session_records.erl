@@ -25,7 +25,8 @@ write(Topic,Value,#{settings := Settings}=S) ->
     S#{settings := Settings#{Topic => {erlang:system_time(millisecond),Value}}}.
 setting(Topic,#{session := Session,settings := Settings}) ->
     case {ba_gossip:newest(Session,Topic),maps:find(Topic,Settings)} of
-        {#{revision := Rev,value := V},{ok,{At,_}}} when Rev>=At -> {Rev,V};
+        %% Two writes in one millisecond: an equal revision is ours only with our value.
+        {#{revision := Rev,value := V},{ok,{At,Mine}}} when Rev>At;Rev=:=At,V=:=Mine -> {Rev,V};
         {_,{ok,Own}} -> Own;
         {#{revision := Rev,value := V},error} -> {Rev,V};
         {undefined,error} -> undefined

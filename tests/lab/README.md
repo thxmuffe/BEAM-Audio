@@ -1,19 +1,32 @@
 # Two-host Azure Session lab
 
-From the sibling OpenSound checkout, in Git Bash or PowerShell:
+From the sibling OpenSound checkout, on macOS, Linux or Windows:
 
 ```sh
-python ./azure-lab.py --subscription SUBSCRIPTION --resource-group LAB_RESOURCE_GROUP
+python3 ./azure-lab.py --subscription SUBSCRIPTION --resource-group LAB_RESOURCE_GROUP --invitation-file PRIVATE_INVITATION_FILE
 ```
+
+Later runs need no arguments: the subscription, group and invitation file path
+are remembered in ignored `builds/azure-lab/defaults.json` (the invitation
+itself is never stored there). `python3 ./azure-lab.py` then redeploys.
 
 Azure CLI must already be signed in, and the dedicated resource group must
 exist. Python 3.11+, Azure CLI and OpenSSH are the only controller prerequisites;
 there are no pip dependencies. The wrapper invokes this repository's
-`tests/lab/azure.py`. It previews, deploys two Ubuntu 24.04 VMs, installs pinned
+`tests/lab/azure.py`. It previews and deploys two Ubuntu 24.04 VMs (existing
+ones are updated in place, not recreated), installs pinned
 Erlang/Elixir/rebar3, builds the same core revision on both hosts and runs the
-existing real headless Device probe over SSH.
-It requires no Docker, VPN, Bastion or registry. The Devices exit after the test;
-the VMs remain available for the next run.
+existing real headless Device probe over SSH. The test Devices exit after the
+test. Then **Azure-1** and **Azure-2** start as CLI Devices joined to the
+Session in the invitation file; they keep their identity and saved Session in
+`~/.local/state/beam-audio-lab` on each VM and keep running until the next
+deploy stops them. Use `--no-devices` to run the test only.
+It requires no Docker, VPN, Bastion or registry.
+
+Any machine can deploy. Existing VMs keep the admin key they were created with;
+a machine whose key they do not accept yet is authorized through Azure
+(`az vm user update`). SSH is then allowed only from the machine that deployed
+last.
 
 Add `--what-if` to preview without creating resources. The script detects the
 controller's public IPv4 through ipify; use `--ssh-from A.B.C.D/32` to specify it.

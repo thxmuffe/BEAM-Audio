@@ -11,6 +11,8 @@ consider(#{topic := <<"wish:",Wire/binary>>,author := Device,revision := Rev},Fr
 
 stored(#{subject := Peer,topic := <<"kept:publication:",Source/binary>>}) ->
     audio_event({publication_observed,Peer,Source});
+%% Every Device acts on a ban, its own included: the Session leaves it out.
+stored(#{subject := Device,topic := <<"ban">>}) -> session({ban_changed,Device});
 stored(_) -> ok.
 
 path_closed(Peer) -> ba_response_time:forget_playback(Peer).
@@ -34,7 +36,7 @@ deliver(#{topic := T}) when T=:= <<"privileges">>;T=:= <<"session_name">>;T=:= <
     gen_server:cast(ba_session_scope:ref(ba_session),gossip_changed);
 deliver(#{author := A,topic := <<"wish:",What/binary>>,value := V}) -> session({wish,A,What,V});
 deliver(#{topic := <<"privilege:",Wire/binary>>}) -> session({answered,Wire});
-deliver(#{author := A,topic := T}) when T=:= <<"kick">>;T=:= <<"kick_everyone">> -> session({kicked,A});
+deliver(#{topic := <<"ban">>}) -> ok;
 deliver(#{author := A,topic := <<"playback_",Kind/binary>>,value := V,revision := R}) ->
     ba_playback_control:execute(A,V#{<<"kind">> => <<"playback_",Kind/binary>>},R);
 deliver(#{author := A,topic := <<"chat:",Id/binary>>,value := #{<<"text">> := Text},revision := R}) ->

@@ -10,8 +10,12 @@ with_promises(Promises,F) ->
         revision => 1,value => #{<<"held">> => Held}}}) || {D,Held} <- Promises],
     try F() after ets:delete(Table) end.
 
-creator_starts_with_grant_on_air_and_kick_everyone_test() ->
-    ?assertEqual([<<"grant">>,<<"kick_everyone">>,<<"on_air">>],?P:names(?P:creator())).
+creator_starts_with_grant_on_air_and_ban_test() ->
+    ?assertEqual([<<"ban">>,<<"grant">>,<<"on_air">>],?P:names(?P:creator())).
+
+%% This Device's own saved kick_everyone (before 2026-12-02) is now ban.
+saved_kick_everyone_becomes_ban_test() ->
+    ?assertEqual([<<"ban">>,<<"grant">>],?P:saved([<<"kick_everyone">>,<<"grant">>,<<"unknown">>])).
 
 promised_privileges_are_read_from_gossip_test() ->
     A=binary:copy(<<"A">>,64),B=binary:copy(<<"B">>,64),
@@ -38,6 +42,7 @@ microphone_contribution_needs_no_privilege_test() ->
 names_never_accept_retired_spellings_test() ->
     ?assertEqual(<<"grant">>,?P:parse(<<"grant">>)),
     ?assertEqual(<<"on_air">>,?P:parse(<<"on_air">>)),
-    ?assertEqual(<<"kick_everyone">>,?P:parse(<<"kick_everyone">>)),
-    ?assertEqual(<<"kick_everyone">>,?P:wire(kick_everyone)),
+    ?assertEqual(<<"ban">>,?P:parse(<<"ban">>)),
+    ?assertEqual(<<"ban">>,?P:wire(ban)),
+    ?assertError(_,?P:parse(<<"kick_everyone">>)),
     ?assertError(_,?P:parse(<<"owner">>)),?assertError(_,?P:parse(<<"end_session">>)),?assertError(_,?P:parse(<<"chef">>)).

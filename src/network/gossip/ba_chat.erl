@@ -47,7 +47,7 @@ handle_info({ba_debug_notice,Text},S) ->
     {noreply,debug(binary:encode_hex(Pub),Text,S)};
 %% Another Device's line, from gossip; lines from Devices this one excluded are not shown.
 handle_info({chat_line,Author,Id,Text,At},S) ->
-    case ba_device_state:excluded(Author) of
+    case ba_device_state:blocked(Author) of
         true -> {noreply,S};
         false -> {noreply,S#{messages := add(Id,Author,Text,At,maps:get(messages,S))}}
     end;
@@ -59,7 +59,7 @@ handle_info({participants,Ids},#{present := Present}=S) ->
 %% A request waits for an answer from a Device that can give rights.
 handle_info({privilege_requested,Device,Wire},S) ->
     Text=case [T || {Privilege,T} <- [{on_air,<<"asks to go on air">>},{grant,<<"asks for the right to give and take rights">>},
-                                      {kick_everyone,<<"asks for the right to kick everyone">>}],ba_privileges:wire(Privilege)=:=Wire] of
+                                      {ban,<<"asks for the right to ban Devices">>}],ba_privileges:wire(Privilege)=:=Wire] of
         [T] -> T;[] -> <<"asks for a right">> end,
     {noreply,debug(Device,Text,S)};
 %% A Device starts or stops sending sound to the Session (seen locally).
@@ -80,7 +80,7 @@ handle_info(_,S) -> {noreply,S}.
 named() ->
     [{on_air,<<"can now go on air">>,<<"can no longer go on air">>,debug},
      {grant,<<"can now give and take privileges">>,<<"can no longer give and take privileges">>,info},
-     {kick_everyone,<<"can now kick everyone">>,<<"can no longer kick everyone">>,info}].
+     {ban,<<"can now ban Devices">>,<<"can no longer ban Devices">>,info}].
 %% The text completes a sentence that starts with the subject Device's name.
 info(Subject,Text,S) -> info(Subject,Text,#{},S).
 info(Subject,Text,Fields,#{messages := M}=S) ->

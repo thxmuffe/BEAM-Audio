@@ -1,4 +1,4 @@
-"""Three real local Devices: requested privileges, shared grant, return and Kick everyone."""
+"""Three real local Devices: requested privileges, shared grant, return and Ban."""
 import importlib.util
 from pathlib import Path
 import shutil
@@ -35,7 +35,7 @@ def main():
                 d = control.Runtime(paths, seed=seed, state=str(Path(state) / name))
                 devices.append(d)
                 return d
-            NAMED = {'grant', 'on_air', 'kick_everyone'}
+            NAMED = {'grant', 'on_air', 'ban'}
             def holds(d, *wanted):
                 return control.wait(d, lambda s: s['membership']['state'] == 'authorized'
                                     and NAMED & set(s['membership']['privileges']) == set(wanted))
@@ -63,7 +63,7 @@ def main():
             a = device('creator')
             assert a.request('create', receptions=[url])['ok']
             control.wait(a, lambda s: s['reception']['connections'][url]['connected'])
-            holds(a, 'grant', 'on_air', 'kick_everyone')
+            holds(a, 'grant', 'on_air', 'ban')
             invitation = a.request('invite')['value']
             b, c = device('second'), device('third')
             for d in (b, c):
@@ -105,7 +105,7 @@ def main():
             assert b.request('request_privilege',privilege='on_air')['ok']
             assert a.request('grant',peer=b.identity['id'],permissions=['on_air'])['ok']
             holds(b, 'on_air')
-            assert b.request('kick_everyone')=={'error':'kick_everyone_privilege_required'}
+            assert b.request('ban',peer=c.identity['id'],banned=True)=={'error':'ban_privilege_required'}
             assert b.request('grant_privilege', peer=c.identity['id'], privilege='on_air') == {'error': 'grant_required'}
             assert a.request('grant_privilege', peer=b.identity['id'], privilege='grant')['ok']
             holds(b, 'grant', 'on_air')
@@ -135,29 +135,32 @@ def main():
             a = device('creator', first_seed)
             assert a.identity['id'] == first_id
             a.request('start_app')
-            holds(a, 'grant', 'on_air', 'kick_everyone')
+            holds(a, 'grant', 'on_air', 'ban')
             control.wait(a, lambda s: b.identity['id'] in s['membership']['participants'])
             # The returning creator keeps its original Session identity.
             assert a.request('snapshot')['membership']['session'] == b.request('snapshot')['membership']['session']
             assert a.request('grant_privilege',peer=b.identity['id'],privilege='grant')['ok']
             holds(b,'grant','on_air')
             assert b.request('take_privilege', peer=first_id, privilege='grant')['ok']
-            holds(a, 'on_air', 'kick_everyone')
+            holds(a, 'on_air', 'ban')
             assert a.request('take_privilege', peer=c.identity['id'], privilege='on_air') == {'error': 'grant_required'}
-            # kick_everyone is its own privilege: grant alone cannot kick everyone, but a grant
+            # ban is its own privilege: grant alone cannot ban, but a grant
             # holder's own request for it needs nobody else.
-            assert b.request('kick_everyone')=={'error':'kick_everyone_privilege_required'}
-            assert b.request('request_privilege',privilege='kick_everyone')['ok']
-            holds(b,'grant','on_air','kick_everyone')
-            assert b.request('kick_everyone')['ok']
-            for d in (a, b, c):
-                deadline = time.monotonic() + 10
-                while d.request('session_status') != {'state': 'idle'}:
-                    assert time.monotonic() < deadline
-                    time.sleep(.1)
-            saved_seed=b.seed;b.close();b=device('second',saved_seed);b.request('start_app')
-            assert b.request('session_status')=={'state':'idle'}
-            print('PASS: requested privileges; shared grant; creator return; acquired clock continues with on-air Devices and no online grant holder; giving up grant; Kick everyone needs its own privilege (software timing only)')
+            assert b.request('ban',peer=c.identity['id'],banned=True)=={'error':'ban_privilege_required'}
+            assert b.request('request_privilege',privilege='ban')['ok']
+            holds(b,'grant','on_air','ban')
+            assert b.request('ban',peer=c.identity['id'],banned=True)['ok']
+            # The banned Device leaves and forgets its return link; the others stay.
+            deadline = time.monotonic() + 10
+            while c.request('session_status') != {'state': 'idle'}:
+                assert time.monotonic() < deadline
+                time.sleep(.1)
+            for d in (a, b):
+                assert d.request('session_status')['state'] == 'authorized'
+            assert not c.request('saved_sessions')['return_link']
+            saved_seed=c.seed;c.close();c=device('third',saved_seed);c.request('start_app')
+            assert c.request('session_status')=={'state':'idle'}
+            print('PASS: requested privileges; shared grant; creator return; acquired clock continues with on-air Devices and no online grant holder; giving up grant; Ban needs its own privilege and sends the banned Device away (software timing only)')
             # Stop the VMs before their state folder is removed (Windows keeps
             # open files locked, so cleanup would otherwise fail).
             for d in devices:

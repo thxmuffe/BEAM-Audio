@@ -166,7 +166,7 @@ direct_device(#{dir := Dir}=C) ->
         [?assertEqual(200,status(post(URL,Command))) || Command <-
             [#{method => request_privilege,privilege => on_air},#{method => grant_privilege,device => <<"unknown">>,privilege => on_air},
              #{method => take_privilege,device => <<"unknown">>,privilege => on_air},
-             #{method => remove_device,device => <<"unknown">>}]],
+             #{method => forget_device,device => <<"unknown">>},#{method => ban_device,device => <<"unknown">>,banned => true}]],
         ?assertEqual(<<"idle">>,maps:get(<<"state">>,maps:get(<<"session">>,Snapshot))),
         ?assertNot(maps:is_key(<<"managed">>,Snapshot)),
         {200,_,Changed}=post(URL,#{method => capability,capability => microphone,enabled => true}),

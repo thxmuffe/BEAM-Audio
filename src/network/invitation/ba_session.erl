@@ -4,11 +4,11 @@
 %% mailbox; every record and request carries the certificate. There is no
 %% membership list and no signed policy. This one process owns the state;
 %% privileges are in ba_privileges, the Session's name and Response time in
-%% ba_session_records. Wishes, answers and kicks arrive as gossip (ba_gossip
+%% ba_session_records. Wishes, answers and bans arrive as gossip (ba_gossip
 %% deliver/1); nothing here waits for another Device.
 -module(ba_session).
 -behaviour(gen_server).
--export([start_link/0,status/0,current/0,audio_view/0,invite/1,revoke/1,kick_everyone/0,resend_chat/0,media_connected/1]).
+-export([start_link/0,status/0,current/0,audio_view/0,invite/1,ban/2,forget/1,resend_chat/0,media_connected/1]).
 -export([init/1,handle_call/3,handle_cast/2,handle_info/2,format_status/1]).
 %% For ba_privileges and ba_session_records, inside this process.
 -export([changed/1,contacts/1]).
@@ -26,8 +26,10 @@ status() -> gen_server:call(ba_session_scope:ref(?MODULE),status).
 audio_view() -> gen_server:call(ba_session_scope:ref(?MODULE),audio_view).
 current() -> gen_server:call(ba_session_scope:ref(?MODULE),current).
 invite(TTL) -> gen_server:call(ba_session_scope:ref(?MODULE),{invite,TTL}).
-revoke(Device) -> gen_server:call(ba_session_scope:ref(?MODULE),{revoke,Device}).
-kick_everyone() -> gen_server:call(ba_session_scope:ref(?MODULE),kick_everyone).
+%% Ban (true) or Unban (false) a Device for this Session; needs the ban privilege.
+ban(Device,Banned) -> gen_server:call(ba_session_scope:ref(?MODULE),{ban,Device,Banned}).
+%% Forget a Device on this Device only: no privilege and no record.
+forget(Device) -> gen_server:call(ba_session_scope:ref(?MODULE),{forget,Device}).
 resend_chat() -> gen_server:cast(ba_session_scope:ref(?MODULE),resend_chat).
 media_connected(Peer) -> gen_server:cast(ba_session_scope:ref(?MODULE),{media_connected,Peer}).
 
@@ -57,7 +59,7 @@ start(Link,I,Primary,#{id := Id}=S) ->
     %% knew stands until gossip brings the Session's record.
     Saved = maps:get(Session,ba_device_store:load(held_privileges,#{}),#{}),
     Held = case Saved of
-        #{held := H} -> H;
+        #{held := H} -> ba_privileges:saved(H);
         _ when Id=:=Creator -> ba_privileges:creator();
         _ -> []
     end,
@@ -111,21 +113,18 @@ on_call(current,_,#{state := authorized} = S) -> {reply,{ok,view(S)},S};
 on_call(current,_,S) -> {reply,{error,maps:get(state,S)},S};
 %% Every participant holds the same permanent link and may share it.
 on_call({invite,_},_,S) -> {reply,{ok,maps:get(link,S)},S};
-%% Every Device is asked to leave; anyone may rejoin with the link.
-on_call(kick_everyone,_,S) ->
-    case ba_privileges:holds(kick_everyone,S) of
-        false -> {reply,{error,kick_everyone_privilege_required},S};
-        true ->
-            %% Sent before this Device's own Session stops with it.
-            _=ba_gossip:observe_now(session,<<"kick_everyone">>,#{}),
-            {reply,ok,S}
+%% A ban stands against the Device's permanent ID for the Session; every
+%% Device, the banned one included, acts on the record (on_cast ban_changed).
+on_call({ban,Device,Banned},_,#{id := Id}=S) when is_boolean(Banned) ->
+    case {Device=/=Id andalso ba_hex:valid(Device,64),ba_privileges:holds(ban,S)} of
+        {false,_} -> {reply,{error,unknown_device},S};
+        {true,false} -> {reply,{error,ban_privilege_required},S};
+        {true,true} -> {reply,ba_gossip:observe(Device,<<"ban">>,#{<<"banned">> => Banned}),S}
     end;
-%% A kick asks the Device to leave; it may return through the invitation link.
-on_call({revoke,Device},_,#{id := Id}=S) ->
-    case {Device=/=Id andalso ba_hex:valid(Device,64),ba_privileges:holds(grant,S) orelse ba_privileges:holds(kick_everyone,S)} of
-        {false,_} -> {reply,{error,invalid_revocation},S};
-        {true,false} -> {reply,{error,kick_privilege_required},S};
-        {true,true} -> {reply,ba_gossip:observe(Device,<<"kick">>,#{}),S}
+on_call({forget,Device},_,#{id := Id}=S) ->
+    case Device=/=Id andalso ba_hex:valid(Device,64) of
+        true -> {reply,ok,forget_peer(Device,S)};
+        false -> {reply,{error,unknown_device},S}
     end;
 %% ---- Privileges (ba_privileges) ----------------------------------------------------------
 on_call({request_privilege,Wire},_,S) -> reply(ba_privileges:request_in(Wire,S));
@@ -142,7 +141,7 @@ reply({Reply,S}) -> {reply,Reply,S}.
 %% The chat starts after this process and may miss the first publish.
 on_cast(resend_chat,#{state := authorized}=S) -> chat_view(S),{noreply,S};
 on_cast({response_time,Request},S) -> {_,Next} = response_time(Request,S),{noreply,Next};
-%% From gossip: another Device's wish, an answer about this Device, a kick.
+%% From gossip: another Device's wish, an answer about this Device, a ban.
 on_cast({wish,Device,What,Value},#{state := authorized}=S) ->
     {noreply,wish(ba_privileges:holds(grant,S),Device,What,Value,S)};
 on_cast({privilege_wish,From,Device,Wire,Rev},#{state := authorized}=S) ->
@@ -152,7 +151,13 @@ on_cast({privilege_wish,From,Device,Wire,Rev},#{state := authorized}=S) ->
     ba_gossip:continue_wish(From,Device,Wire,Rev),
     {noreply,Next};
 on_cast({answered,Wire},#{state := authorized}=S) -> {noreply,ba_privileges:answered(Wire,S)};
-on_cast({kicked,_By},#{state := authorized}=S) -> {noreply,kicked(S)};
+%% A ban about this Device sends it away; about another, it is forgotten here.
+on_cast({ban_changed,Device},#{state := authorized,id := Id}=S) ->
+    {noreply,case ba_gossip:banned(Device) of
+        false -> S;
+        true when Device=:=Id -> banned(S);
+        true -> forget_peer(Device,S)
+    end};
 %% Gossip started after this process (or again): what this Device promised
 %% and wrote before is made now (gossip sends nothing for an unchanged record).
 on_cast(gossip_started,#{state := authorized,settings := Settings}=S) ->
@@ -204,7 +209,7 @@ on_info({reception_event,URL,disconnected},#{receptions := Receptions}=S) ->
     {noreply,S#{receptions := maps:remove(URL,Receptions)}};
 on_info({startup_contacts,Join,Kind,{ok,Owners}},#{id := Id,contacts := Contacts,active := Active,
         startup := #{join := Join,queue := Queue,tried := Tried}=Start}=S) ->
-    Candidates = [P || P <- Owners,P=/=Id,ba_hex:valid(P,64)],
+    Candidates = [P || P <- Owners,P=/=Id,ba_hex:valid(P,64),not ba_gossip:banned(P)],
     Fresh = [P || P <- Candidates,not maps:is_key(P,Tried),not lists:member(P,Queue),not maps:is_key(P,Active)],
     Ordered = case Kind of initial -> Queue++Fresh;refresh -> Fresh++Queue end,
     %% An empty first sample may precede the other Devices' advertisements.
@@ -364,7 +369,7 @@ available(Peer,#{active := Active,target := Target,startup := Start}) ->
     Requested = case Start of #{requested := R} -> R;_ -> #{} end,
     %% Both ends count an edge. Leave room for arrivals after this Device
     %% finishes its own search, or a full small mesh cannot grow.
-    not ba_device_state:excluded(Peer) andalso
+    not ba_device_state:blocked(Peer) andalso
         (maps:is_key(Peer,Active) orelse maps:is_key(Peer,Requested) orelse
          map_size(Active)+map_size(Requested)<3*Target).
 
@@ -420,10 +425,16 @@ wish(true,_,<<"session_name">>,#{<<"name">> := Name},S) -> element(2,rename(Name
 wish(true,_,<<"response_setting">>,Request,S) -> element(2,response_time(Request,S));
 wish(_,_,Setting,_,S) when Setting=:= <<"session_name">>;Setting=:= <<"response_setting">> -> S;
 wish(Grant,Device,Wire,_,S) -> ba_privileges:wished(Grant,Device,Wire,S).
-%% Kicked: this Device leaves and gives up its privileges; it may rejoin.
-kicked(S0) ->
+%% Banned: this Device leaves, gives up its privileges and forgets the link.
+banned(S0) ->
     S = ba_privileges:promise_held(checkpoint(S0#{held := []})),
     ba_join:ended(self()),S#{state := ended}.
+%% Forgotten here: the path closes and this run's memory drops the Device.
+%% Neighbour repair then looks again (path_down); a live Device may return.
+forget_peer(Peer,#{encountered := Seen,recent := Recent,session := Session}=S) ->
+    ba_sessions:forget_peer(Session,Peer),
+    ba_direct_path:close(Peer),
+    publish(checkpoint(S#{encountered := lists:delete(Peer,Seen),recent := lists:delete(Peer,Recent)})).
 
 %% ---- Session records ---------------------------------------------------------------------
 %% A grant holder writes; an on-air Device asks the grant holders.

@@ -1,7 +1,7 @@
 -module(ba_requests_tests).
 -include_lib("eunit/include/eunit.hrl").
 
-%% Only reads are addressed requests now; wishes, answers, kicks and playback
+%% Only reads are addressed requests now; wishes, answers, bans and playback
 %% control are gossip records (ba_gossip topics).
 only_reads_are_requests_test() ->
     [?assertError(_,ba_requests:valid(P)) || P <- [

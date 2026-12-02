@@ -20,7 +20,7 @@ def load(name,path):
 control=load('control',HERE/'session-gossip-integration.py')
 local_reception=load('local_reception',HERE.parent/'Reception/local_reception.py')
 local_reception.ERL=Path(shutil.which('erl'))
-ADMIN={'grant','on_air','kick_everyone'}
+ADMIN={'grant','on_air','ban'}
 
 def main():
     with socket.socket() as sock:

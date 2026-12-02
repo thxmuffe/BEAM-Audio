@@ -1,7 +1,7 @@
 %% One active Session per local Session scope. Ownership survives leaving or app shutdown.
 -module(ba_join).
 -behaviour(gen_server).
--export([start_link/0,create/3,join/1,join/2,start/1,status/0,connection/0,disconnect/0,remember/2,leave/0,kick_everyone/0,ended/1,broadcast/0,broadcast/1,broadcast_token/0]).
+-export([start_link/0,create/3,join/1,join/2,start/1,status/0,connection/0,disconnect/0,remember/2,leave/0,ended/1,broadcast/0,broadcast/1,broadcast_token/0]).
 -export([init/1,handle_call/3,handle_cast/2,handle_info/2,format_status/1]).
 -export([forget_session/1]).
 start_link() -> gen_server:start_link(ba_session_scope:registration(?MODULE),?MODULE,[],[]).
@@ -23,7 +23,6 @@ disconnect() -> gen_server:call(ba_session_scope:ref(?MODULE),disconnect,15000).
 remember(Pid,Saved) -> gen_server:cast(ba_session_scope:ref(?MODULE),{remember,Pid,Saved}).
 leave() -> gen_server:call(ba_session_scope:ref(?MODULE),leave,15000).
 forget_session(Session) -> gen_server:call(ba_session_scope:ref(?MODULE),{forget_session,Session},15000).
-kick_everyone() -> gen_server:call(ba_session_scope:ref(?MODULE),kick_everyone,15000).
 ended(Membership) -> gen_server:cast(ba_session_scope:ref(?MODULE),{ended,Membership}).
 init([]) ->
     %% Load the record schema's atoms before binary_to_term(...,[safe]).
@@ -52,11 +51,6 @@ handle_call({start,Input},_,#{state := idle}=S) ->
             {reply,Result,Next}
     end;
 handle_call({start,_},_,S) -> {reply,{error,already_in_session},S};
-handle_call(kick_everyone,_,#{state := active}=S) ->
-    case ba_session:kick_everyone() of
-        ok -> {reply,ok,ended_session(S)};
-        Error -> {reply,Error,S}
-    end;
 handle_call(leave,_,#{state := active}=S) ->
     %% Privileges are kept in every case (ba_session's saved policy);
     %% only a grant holder also keeps the intent to return on next start.
@@ -70,7 +64,7 @@ handle_call(leave,_,#{remembered := Saved}=S) ->
         false -> {reply,ok,forget(stop(S))}
     end;
 handle_call(disconnect,_,S) ->
-    %% App/transport closure is not Kick everyone, even for a kick_everyone holder.
+    %% App/transport closure keeps the intent to return.
     {reply,ok,stop(S)};
 handle_call({forget_session,Session},_,S) ->
     Next=case maps:get(remembered,S,undefined) of
@@ -140,9 +134,8 @@ activate(Config,S) ->
     end.
 forget(S) -> ok=ba_device_store:save(session_connection,undefined),
     S#{remembered := undefined,connection_state := idle}.
-%% Being kicked (or kicking everyone) clears saved return intent: the return
-%% link and that Session's saved privilege policy (Leave keeps the policy so a
-%% Device can return). The invitation link still admits the Device again.
+%% Being banned clears saved return intent: the return link and that Session's
+%% saved privilege policy (Leave keeps the policy so a Device can return).
 ended_session(S) ->
     Session=try maps:get(session,ba_session:status(),undefined) catch _:_ -> undefined end,
     Next=forget(stop(S)),

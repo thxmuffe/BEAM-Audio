@@ -28,7 +28,7 @@ with_state(Peers,F) ->
     true=register(ba_reception,Receptions),flush(),
     put(envelope,crypto:strong_rand_bytes(32)),put(session,Session),
     try F(#{id => Id,private => Key,context => C,peers => Peers,records => #{},
-            pending => #{},heard => #{},introductions => #{},neighbour_records => #{},envelope => get(envelope),rejected => 0},
+            pending => #{},heard => #{},introductions => #{},neighbour_records => #{},banned => #{},envelope => get(envelope),rejected => 0},
           {Session,InvKey,Ctx})
     after
         [begin unlink(P),exit(P,kill) end || P <- [Receptions|Agents]],
@@ -361,20 +361,40 @@ addressed_reads_carry_their_subject_test() ->
     Old=ba_gossip_record:sign(C,Id,Key,{Target,Topic,Read},now_ms()-61000),
     ?assertEqual(error,ba_gossip_record:check(Old,Ctx,now_ms())).
 
-%% A kick is for the Device as it runs now. One signed before this Session
-%% runtime started (the kick that sent it away, before it rejoined) is kept
-%% and passed on, but not acted on again.
-kicks_from_before_this_runtime_are_not_acted_on_test() ->
-    with_session(fun(S0,{Session,InvKey,Ctx}) ->
-        #{id := Id}=S0,Started=now_ms(),S=S0#{started => Started},
-        {Other,OKey,OC}=signer(Session,InvKey,Ctx),
-        Kick=fun(Rev) -> ba_gossip_record:sign(OC,Other,OKey,{Id,<<"kick">>,#{}},Rev) end,
-        S1=river(<<"B">>,Kick(Started-2000),S),
-        ?assertEqual(1,map_size(maps:get(records,S1))),
-        ?assertEqual(none,session_event()),
-        _=river(<<"B">>,Kick(Started+10),S1),
-        ?assertEqual({kicked,Other},session_event())
+%% A ban stands against a Device's permanent ID. Every Device hears of it and
+%% refuses the banned Device's records until a newer record lifts it (Unban).
+bans_refuse_the_banned_devices_records_until_lifted_test() ->
+    with_session(fun(S,{Session,InvKey,Ctx}) ->
+        {Admin,AKey,AC}=signer(Session,InvKey,Ctx),
+        {Bad,BKey,BC}=signer(Session,InvKey,Ctx),
+        Held=fun(Rev) -> ba_gossip_record:sign(BC,Bad,BKey,{Bad,<<"privileges">>,#{<<"held">> => []}},Rev) end,
+        Ban=fun(Banned,Rev) -> ba_gossip_record:sign(AC,Admin,AKey,{Bad,<<"ban">>,#{<<"banned">> => Banned}},Rev) end,
+        T0=now_ms(),
+        S1=river(<<"B">>,Held(T0),S),
+        ?assert(maps:is_key({Bad,Bad,<<"privileges">>},maps:get(records,S1))),
+        ?assertEqual(gossip_changed,session_event()),
+        S2=river(<<"B">>,Ban(true,T0+1),S1),
+        ?assertEqual({ban_changed,Bad},session_event()),
+        ?assert(ba_gossip:banned(Bad)),?assertEqual([Bad],ba_gossip:banned()),
+        Rejected=maps:get(rejected,S2),
+        S3=river(<<"B">>,Held(T0+2),S2),
+        ?assertEqual(Rejected+1,maps:get(rejected,S3)),
+        ?assertMatch(#{revision := T0},maps:get({Bad,Bad,<<"privileges">>},maps:get(records,S3))),
+        S4=river(<<"B">>,Ban(false,T0+3),S3),
+        ?assertEqual({ban_changed,Bad},session_event()),
+        ?assertNot(ba_gossip:banned(Bad)),?assertEqual([],ba_gossip:banned()),
+        S5=river(<<"B">>,Held(T0+4),S4),
+        ?assertMatch(#{revision := R} when R=:=T0+4,maps:get({Bad,Bad,<<"privileges">>},maps:get(records,S5)))
     end).
+
+%% A ban is about another Device and lasts for the Session.
+ban_records_are_about_another_device_test() ->
+    {Session,InvKey,Ctx}=context(),
+    {Id,Key,C}=signer(Session,InvKey,Ctx),{Other,_}=device(),
+    P=ba_gossip_record:sign(C,Id,Key,{Other,<<"ban">>,#{<<"banned">> => true}},now_ms()-86400000),
+    ?assertMatch({ok,#{subject := Other,value := #{<<"banned">> := true}}},ba_gossip_record:check(P,Ctx,now_ms())),
+    ?assertError(_,ba_gossip_record:sign(C,Id,Key,{Id,<<"ban">>,#{<<"banned">> => true}},now_ms())),
+    ?assertError(_,ba_gossip_record:sign(C,Id,Key,{Other,<<"ban">>,#{<<"banned">> => yes}},now_ms())).
 
 %% A wish is news each time, even with the same value: asking again after a
 %% decline is signed and sent again. A state promise with the same value is not.

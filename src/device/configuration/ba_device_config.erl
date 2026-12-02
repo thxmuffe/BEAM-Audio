@@ -8,8 +8,8 @@
 %% PROTECTED uses still carry a consent flag; the others are recorded choices only.
 -define(PROTECTED,[speaker,microphone,calibrate_microphone,calibrate_speaker,dsp,inspect]).
 -define(USES,[location,playback_control]).
-%% Requests for rights: on_air, and the rights to give rights and kick (grant,
-%% kick_everyone): rights_requests.
+%% Requests for rights: on_air, and the rights to give rights and ban (grant,
+%% ban): rights_requests.
 -define(GRANTS,[on_air_requests,rights_requests]).
 %% The live resources the speaker and mic buttons act on (owner 2026-11-30):
 %% Always follows the Session by itself; once the person presses the button,

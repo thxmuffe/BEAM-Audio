@@ -13,15 +13,19 @@
 %% The functions on a state map run inside this Device's Session process
 %% (ba_session), which owns `held`, this Device's privileges.
 -module(ba_privileges).
--export([wire/1,parse/1,names/1,valid/1,has/2,promised/0,promised/1,holders/1,creator/0,may_publish/2]).
+-export([wire/1,parse/1,saved/1,names/1,valid/1,has/2,promised/0,promised/1,holders/1,creator/0,may_publish/2]).
 -export([request/1,give/2,take/2,decline/2,set/2]).
 -export([holds/2,grant_holders/1,request_in/2,decline_in/3,change_in/4,set_in/3,set_held/3,
          promise_held/1,open_requests/1,wished/4,answered/2,wish_answered/3]).
 
-%% On the wire a privilege is its name: grant, on_air, kick_everyone.
-wire(Privilege) when Privilege=:=grant;Privilege=:=on_air;Privilege=:=kick_everyone -> atom_to_binary(Privilege).
+%% On the wire a privilege is its name: grant, on_air, ban.
+wire(Privilege) when Privilege=:=grant;Privilege=:=on_air;Privilege=:=ban -> atom_to_binary(Privilege).
 %% A name from the Device API, checked.
-parse(Name) when Name=:= <<"grant">>;Name=:= <<"on_air">>;Name=:= <<"kick_everyone">> -> Name.
+parse(Name) when Name=:= <<"grant">>;Name=:= <<"on_air">>;Name=:= <<"ban">> -> Name.
+%% This Device's own saved privileges: ban replaced kick_everyone on 2026-12-02.
+saved(Wires) ->
+    lists:usort([W || W0 <- Wires,W <- [case W0 of <<"kick_everyone">> -> wire(ban);_ -> W0 end],
+                      lists:member(W,creator())]).
 names(Wires) -> lists:sort(Wires).
 
 %% A sorted list of distinct privilege wire constants.
@@ -36,7 +40,7 @@ promised(Device) -> maps:get(Device,promised(),[]).
 holders(Privilege) -> [D || {D,Held} <- maps:to_list(promised()),has(Privilege,Held)].
 
 %% Creating a Session is the one grant nobody gives.
-creator() -> lists:sort([wire(grant),wire(on_air),wire(kick_everyone)]).
+creator() -> lists:sort([wire(grant),wire(on_air),wire(ban)]).
 
 %% A microphone may always contribute; any other Source needs on_air.
 may_publish(_,<<"microphone">>) -> true;

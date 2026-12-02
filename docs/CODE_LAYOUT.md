@@ -106,7 +106,7 @@ observations, lifetimes and forward-once delivery (the river).
 | ba_gossip_record | signed record format, topic schema and delivery rules |
 | ba_gossip_events | dispatch accepted records to their owners |
 | ba_trickle, ba_observations | Response time report timing, weighted observations |
-| ba_join | entering and leaving one link's gossip ring: create, join, leave, kick everyone |
+| ba_join | entering and leaving one link's gossip ring: create, join, leave, banned |
 | ba_chat | chat lines and local notices |
 
 ### `network/protocol/`: how messages are formed, sent and received

@@ -72,11 +72,11 @@ try:
         assert restored['session'] == old['session']
         assert restored['privileges'] == old['privileges']
         assert member.request('start_app')['connection']['state'] == 'joined'
-        # Removal is not a ban: a Device removed while its app is closed returns
+        # Forget is local: a Device forgotten while its app is closed returns
         # through its saved invitation on restart.
         assert member.request('disconnect_app')['ok']
         member.close()
-        assert owner.request('revoke', peer=member.identity['id'])['ok']
+        assert owner.request('forget', peer=member.identity['id'])['ok']
         member = runtime('member', seed)
         member.request('start_app')
         control.wait(member, lambda s: s['membership']['state'] == 'authorized')

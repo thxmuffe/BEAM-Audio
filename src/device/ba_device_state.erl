@@ -1,6 +1,6 @@
 %% Local app boundary. Consent is device-local; no remote caller can enable it.
 -module(ba_device_state).
--export([configure/0,configure/1,consent/0,capability/2,snapshot/0,exclude/2,excluded/1,contract/3]).
+-export([configure/0,configure/1,consent/0,capability/2,snapshot/0,exclude/2,excluded/1,blocked/1,contract/3]).
 %% Also read by ba_session_device_handler: what this Device takes requests for.
 -export([unavailable_capabilities/0]).
 configure() ->
@@ -34,6 +34,8 @@ capability(Key,B) when (Key=:=speaker orelse Key=:=microphone),is_boolean(B) ->
 capability(_,_) -> {error,invalid_capability}.
 exclusions() -> ba_device_store:load(session_exclusions,[]).
 excluded(Peer) -> lists:member(Peer,exclusions()).
+%% Nothing is exchanged with a Device this one excluded or the Session banned.
+blocked(Peer) -> excluded(Peer) orelse ba_gossip:banned(Peer).
 exclude(Peer,B) when is_boolean(B) ->
     {Public,_}=ba_authentication:identity(),Self=binary:encode_hex(Public),
     %% Excluded: this Device stops acting on that Device (its offers and
@@ -71,6 +73,7 @@ snapshot() ->
             Peers=[P || P <- ba_direct_path:connected(),lists:member(P,maps:get(participants,Session,[]))],
             Live=maps:from_keys(Peers++media_peers(Audio),true),
             Connected=lists:usort(maps:keys(Live)++ba_sessions:connected_peers(maps:get(session,Session,undefined))),
+            Banned=lists:sort(ba_gossip:banned()),
             History=maps:from_keys(Connected,true),
             Devices=[#{id => D,name => case D=:=Id of true -> LocalName;false -> maps:get(<<"name">>,maps:get(D,Facts,#{}),<<>>) end,
                 local => D=:=Id,excluded => excluded(D),
@@ -85,9 +88,11 @@ snapshot() ->
                         (not is_map_key(D,History) andalso (maps:get(state,maps:get(D,Paths,#{}),none)=:=connected
                             orelse maps:get(D,Heard,infinity)<10000)) of
                     true -> authorized;false -> disconnected end}
-                || D <- lists:usort(Connected++maps:get(members,Session,[]))],
+                || D <- lists:usort(Connected++maps:get(members,Session,[])),not lists:member(D,Banned)],
             Base#{device_name := LocalName,handler => Handler,devices := Devices,audio := Audio,clock := Clock,
-                connected_this_run => Connected,
+                connected_this_run => Connected--Banned,
+                %% Banned for this Session (Unban lifts it); not in the Devices list.
+                banned => Banned,
                 %% Direct gossip paths per neighbour: state and datagrams received.
                 direct => Paths,
                 messages := safe(fun ba_chat:history/0,[])}

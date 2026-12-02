@@ -101,7 +101,7 @@ execute(#{from := Peer,direction := Direction}=Action,S) ->
 
 eligible(#{from := Peer,incarnation := Inc,deadline := Until}) ->
     try
-        true=now_ms()<Until andalso not ba_device_state:excluded(Peer),
+        true=now_ms()<Until andalso not ba_device_state:blocked(Peer),
         {ok,#{local_permissions := Local}}=ba_session:current(),
         true=ba_privileges:has(on_air,Local),
         Inc=:=ba_audio_receiver:broadcast_incarnation()

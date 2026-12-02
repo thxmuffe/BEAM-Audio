@@ -16,7 +16,7 @@
 %% and playback status stay on that link and are discarded when it closes.
 %%
 %% Requests and answers are records too: a Device wishes for a privilege or a
-%% Session setting, a grant holder answers about that Device, a kick names the
+%% Session setting, a grant holder answers about that Device, a ban names the
 %% Device asked to leave. Everyone keeps them, so every Device shows the same
 %% state; only the Device a record is about acts on it. Nobody waits for a
 %% reply (ARCHITECTURE "one way").
@@ -29,7 +29,7 @@
 -export([start_link/0,promise/2,observe/3,observe_now/3,kept/3,renew/2,lapsed/2,lapse_delay/3,request/2,direct/3,answer/4,view/1,values/1,records/1,about/2,newest/2,heard/0]).
 -export([init/1,handle_call/3,handle_cast/2,handle_info/2,format_status/1]).
 -export([introduce/3,continue_introduction/3,continue_wish/4,neighbour/3,path/3,path_closed/1,end_introductions/1]).
--export([lapsed/3]).
+-export([lapsed/3,banned/0,banned/1]).
 -define(INTRODUCTION_HOPS,3).
 -define(MAX_INTRODUCTIONS,64).
 %% Gossip messages are sealed for the Session under their own AAD, so they
@@ -146,7 +146,7 @@ init([]) ->
     ba_session_scope:new_table(?MODULE,[named_table,protected,set,{read_concurrency,true}]),
     {Pub,Private}=ba_authentication:identity(),
     S=#{id => binary:encode_hex(Pub),private => Private,context => undefined,peers => [],records => #{},
-        pending => #{},heard => #{},introductions => #{},neighbour_records => #{},
+        pending => #{},heard => #{},introductions => #{},neighbour_records => #{},banned => #{},
         started => utc(),rejected => 0},
     %% Started after membership: an authorized Session gives its view now, so
     %% this Device's own records are back before the Session start returns.
@@ -158,8 +158,8 @@ init([]) ->
         _ -> {ok,S}
     end.
 
-%% A record that must leave before this Device's Session stops (Kick
-%% everyone): signed and sent before the caller goes on.
+%% A record that must leave before this Device's Session stops (its own
+%% departure): signed and sent before the caller goes on.
 handle_call({make,Subject,Topic,Value},_,#{context := C}=S) when C=/=undefined ->
     {reply,ok,make(Subject,Topic,Value,S)};
 handle_call({make,_,_,_},_,S) -> {reply,{error,no_session},S};
@@ -317,6 +317,9 @@ receive_packet(_,_,_,S) -> rejected(S).
 
 accept(Channel,Peer,Packet,#{context := C}=S) ->
     case ba_gossip_record:check(Packet,C,utc()) of
+        %% A banned Device is heard by nobody: not its records, requests or path setup.
+        {ok,#{author := Author}} when Author=/=map_get(id,S) andalso is_map_key(Author,map_get(banned,S)) ->
+            rejected(S);
         {ok,#{topic := Topic}=Record} ->
             Definition=ba_gossip_record:topic(Topic),
             receive_record(Channel,ba_gossip_record:delivery(Definition),Peer,Packet,Record,Definition,S);
@@ -378,8 +381,8 @@ applied(Peer,Key,Packet,#{subject := Subj,revision := Rev}=Record,Definition,Via
             Next
     end.
 
-%% A request, kick or playback step signed before this Session runtime began
-%% is not for it (the kick that sent it away, before it rejoined).
+%% A request or playback step signed before this Session runtime began is
+%% not for it.
 for_now(Definition,Rev,S) ->
     case maps:get(now_only,Definition,false) of
         true -> Rev>=maps:get(started,S,0);
@@ -508,7 +511,8 @@ send_target(To,Payload,#{peers := Peers}=S) ->
 %% wrote (topics that never expire and are not addressed to one Device) are
 %% saved and put back, signed as they were, when its Session starts again. A
 %% newer record from anyone still wins. Records by others are not saved.
-remembered(#{subject := Kind,lifetime := Life}) -> Life=:=infinity andalso Kind=/=device.
+remembered(#{subject := Kind,lifetime := Life}=Definition) ->
+    (Life=:=infinity andalso Kind=/=device) orelse maps:get(remember,Definition,false).
 remember(Key,Packet,#{context := #{session := Session}}) ->
     try
         All=ba_device_store:load(gossip_own,#{}),
@@ -532,8 +536,25 @@ restore(#{id := Id,context := #{session := Session}=C}=S) ->
 store(Key,Record,S0) ->
     #{records := R}=S=expire(S0,utc()),
     ets:insert(ba_session_scope:table(?MODULE),{Key,Record}),
+    Next=ban_changed(Record,S#{records := R#{Key => Record}}),
     ba_gossip_events:stored(Record),
-    S#{records := R#{Key => Record}}.
+    Next.
+%% The banned Devices: the newest ban record about each from any author.
+ban_changed(#{topic := <<"ban">>,subject := Device},#{banned := Banned}=S) ->
+    case newest(Device,<<"ban">>) of
+        #{value := #{<<"banned">> := true}} ->
+            ets:insert(ba_session_scope:table(?MODULE),{{banned,Device},true}),
+            S#{banned := Banned#{Device => true}};
+        _ ->
+            ets:delete(ba_session_scope:table(?MODULE),{banned,Device}),
+            S#{banned := maps:remove(Device,Banned)}
+    end;
+ban_changed(_,S) -> S.
+%% Whether this Session bans Device, and every banned Device; read without the process.
+banned(Device) ->
+    try ets:member(ba_session_scope:table(?MODULE),{banned,Device}) catch error:badarg -> false end.
+banned() ->
+    try ets:select(ba_session_scope:table(?MODULE),[{{{banned,'$1'},'_'},[],['$1']}]) catch error:badarg -> [] end.
 %% Observations past their topic's lifetime are gone, on every Device alike.
 expire(#{next_expiry := Next}=S,Now) when Now<Next -> S;
 expire(#{records := R}=S,Now) ->

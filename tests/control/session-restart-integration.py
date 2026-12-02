@@ -97,7 +97,7 @@ def main():
             assert api(b, method='join_session', invitation=link).get('error') is None
             snap = api(b, method='snapshot')
             assert snap['device'] == identities[1]
-            assert not {'grant', 'on_air', 'kick_everyone'} & set(snap['session']['privileges'])
+            assert not {'grant', 'on_air', 'ban'} & set(snap['session']['privileges'])
             print('PASS: Forget removes saved delegated privileges; offline rejoin holds none', flush=True)
     finally:
         for d in devices: d.close()

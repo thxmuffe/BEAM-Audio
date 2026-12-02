@@ -3,12 +3,12 @@
 -define(S,<<"0123456789ABCDEF0123456789ABCDEF">>).
 id(C) -> list_to_binary(lists:duplicate(64,C)).
 
-%% The memory only grows: Devices are added, never removed; a kick changes the status.
-grows_and_keeps_kicked_devices_test() -> fixture(fun() ->
+%% The memory only grows: Devices are added, never removed; a ban changes the status.
+grows_and_keeps_banned_devices_test() -> fixture(fun() ->
     ba_saved_sessions:observe(?S,<<"IRON2">>,[id($A),id($B)]),sync(),
-    ba_saved_sessions:observe(?S,<<"IRON2">>,[id($A)]),ba_saved_sessions:kicked(?S,id($B)),sync(),
+    ba_saved_sessions:observe(?S,<<"IRON2">>,[id($A)]),ba_saved_sessions:banned(?S,id($B),true),sync(),
     #{sessions := #{?S := E}}=ba_saved_sessions:list(),
-    ?assertEqual(#{id($A) => member,id($B) => kicked},maps:get(devices,E)),
+    ?assertEqual(#{id($A) => member,id($B) => banned},maps:get(devices,E)),
     ?assertEqual(<<"IRON2">>,maps:get(name,E)),
     %% Seen again as a member (re-admitted), it is a member again.
     ba_saved_sessions:observe(?S,<<"IRON2">>,[id($B)]),sync(),

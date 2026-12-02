@@ -1,5 +1,35 @@
 # Current implementation and validation
 
+## Forget, Ban and the Devices list — 2026-12-02
+
+- Owner's decision (PLAN "Forget, Ban and the Devices list"): Kick and Kick
+  everyone are removed, with `ba_session:revoke/1`, `ba_join:kick_everyone/0`,
+  the `remove_device` and `kick_everyone` commands and the `kick` and
+  `kick_everyone` records. The `kick_everyone` privilege is now `ban`; a
+  Device's own saved `kick_everyone` loads as `ban`.
+- Forget (`ba_session:forget/1`, command `forget_device`) is local and
+  always allowed: it closes the direct path and drops the Device from this
+  run's memory.
+- Ban (`ba_session:ban/2`, command `ban_device`) makes a `ban` gossip record
+  about the Device's permanent ID; `banned: false` unbans. `ba_gossip` keeps
+  the banned set and refuses records by banned authors. Every Device forgets
+  a banned Device, and its audio, playback and chat code treat it as
+  excluded (`ba_device_state:blocked/1`). The banned Device leaves, gives up
+  its privileges and clears its return intent. Snapshots list `banned` and
+  leave banned Devices out of `devices` and `connected_this_run`.
+- The OpenSound Devices list no longer shows this Device. Each row menu has
+  Forget and Ban, and a list of banned Devices offers Unban.
+- `ba_session_records` fixed a same-millisecond race: an older gossip record
+  with an equal revision no longer hides this Device's newer setting.
+- `session-kick-integration.py` is now `session-ban-integration.py`.
+- Passed: 192 core and 7 Device Web EUnit tests, the full automatic run
+  (27 passed; Windows-only tests unavailable here) and the 100-Device load
+  test. `session-peer-admission` fails about one run in three before and after
+  this change (a restarted Device is slow to meet the others). Web tests: 40
+  unit tests under Node 26 and the browser test with local Chrome. The runner's
+  Node 22 is broken on this Mac (`libsimdjson`). OpenSoundKit's six tests
+  pass with the air-buttons test's stub fix (another Device on air).
+
 ## The application is the Device — 2026-12-02
 
 - Owner's decision: starting the runtime always starts a Device, so the OTP

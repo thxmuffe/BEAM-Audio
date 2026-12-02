@@ -2,7 +2,7 @@
 
 The runtime uses local OTP supervision and authenticated scoped messages.
 Ordinary Devices never obtain Distributed Erlang connectivity. Devices hold
-`grant`, `on_air` and `kick_everyone` privileges, independent of process placement.
+`grant`, `on_air` and `ban` privileges, independent of process placement.
 
 `src/` holds only the Device runtime's Erlang (ba_device), lower case and grouped
 by part of the system, built from the repository's root `rebar.config`
@@ -54,7 +54,8 @@ a local `create_session` or `join_session` Device API command at startup.
 Tests can use `beamaudio:start_clean(Directory)` before starting a Device in
 the VM. It creates a new directory and identity and starts idle. The test owns
 the directory and its cleanup.
-`ba_join:create/3`, `join/1`, `leave/0` and `kick_everyone/0` control participation. Membership provides
+`ba_join:create/3`, `join/1` and `leave/0` control participation; `ba_session:ban/2` and
+`forget/1` act on another Device. Membership provides
 `request_privilege/1`, `grant_privilege/2`, `take_privilege/2` and invitations. Applications use `ba_device_api`;
 frontends submit commands and display snapshots, without owning policy.
 

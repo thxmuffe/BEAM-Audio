@@ -63,8 +63,8 @@ session_test_() ->
       fun idle_and_lifecycle/0,
       fun leave_and_resume_owner/0,
       fun response_time_selection_survives_rejoin_and_ignores_adjustments_when_fixed/0,
-      fun kick_everyone_needs_its_own_privilege/0,
-      fun kick_is_not_ban/0,
+      fun ban_needs_its_own_privilege/0,
+      fun forget_and_ban_are_about_other_devices/0,
       fun bridge_json_protocol/0,
       fun owner_name_in_connection/0,
       fun crash_notice_does_not_block_supervision/0]] end}.
@@ -79,6 +79,17 @@ create(Name) ->
     #{<<"error">> := null,session_id := Id}=ba_sessions:request(#{<<"method">> => <<"create_session">>,
         <<"name">> => Name,<<"receptions">> => [<<"ws://127.0.0.1:4000/reception">>]}),
     put(ba_session_scope,Id),ok.
+%% End the test's Session as a Device that forgets it: stop and drop the return link.
+end_session() ->
+    #{session := Session}=ba_join:status(),
+    ok=ba_join:forget_session(Session),
+    ?assertEqual(#{state => idle},ba_join:status()).
+await_banned(Peer,0) -> error({not_banned,Peer});
+await_banned(Peer,N) ->
+    case ba_gossip:banned(Peer) of true -> ok;false -> receive after 10 -> ok end,await_banned(Peer,N-1) end.
+await_unbanned(Peer,0) -> error({still_banned,Peer});
+await_unbanned(Peer,N) ->
+    case ba_gossip:banned(Peer) of false -> ok;true -> receive after 10 -> ok end,await_unbanned(Peer,N-1) end.
 
 owner_name_in_connection() ->
     Join=ba_session_scope:ref(ba_join),Original=sys:get_state(Join),
@@ -116,7 +127,7 @@ response_time_selection_survives_rejoin_and_ignores_adjustments_when_fixed() ->
         ok=ba_session_records:adjust_response_time(113),
         ?assertMatch({113,true,_,true},ba_session_records:response_setting())
     after
-        ba_join:kick_everyone()
+        end_session()
     end.
 
 crash_notice_does_not_block_supervision() ->
@@ -133,7 +144,7 @@ crash_notice_does_not_block_supervision() ->
         _=gen_server:call(Sup,which_children,500)
     after sys:resume(Chat) end,
     await_notice(100),
-    ok=ba_join:kick_everyone(),
+    end_session(),
     ?assertMatch({error,_},logger:get_handler_config(ba_chat)).
 await_notice(0) -> error(no_chat_notice);
 await_notice(N) ->
@@ -144,19 +155,21 @@ await_notice(N) ->
 
 idle_and_lifecycle() ->
     ?assertEqual(#{state => idle}, ba_join:status()),
-    ?assertEqual({error, no_active_session}, ba_join:kick_everyone()),
+    %% Ban needs a Session; the page's command says so instead of failing.
+    #{<<"error">> := BanError}=ba_sessions:request(#{<<"method">> => <<"ban_device">>,
+        <<"device">> => binary:copy(<<"9">>,64),<<"banned">> => true}),
+    ?assert(is_binary(BanError)),
     ?assertEqual(ok, ba_join:leave()),
     URL = <<"ws://127.0.0.1:4000/reception">>,
     ?assertEqual(ok, create(<<"Living Room Jam">>)),
     Status = ba_join:status(),
-    ?assertEqual([],[<<"grant">>,<<"kick_everyone">>,<<"on_air">>]--maps:get(privileges,Status)),
+    ?assertEqual([],[<<"ban">>,<<"grant">>,<<"on_air">>]--maps:get(privileges,Status)),
     ?assertEqual(<<"Living Room Jam">>, maps:get(name, Status)),
     ?assertEqual(authorized, maps:get(state, Status)),
     ?assertEqual({error, already_in_session}, ba_join:create(<<"Another">>,[URL],undefined)),
     {ok, Link} = ba_session:invite(null),
     ?assert(is_binary(Link)),
-    ?assertEqual(ok, ba_join:kick_everyone()),
-    ?assertEqual(#{state => idle}, ba_join:status()).
+    end_session().
 
 bridge_json_protocol() ->
     %% The bridge takes the page's commands (ba_device_api:client_methods/0) and refuses the rest.
@@ -174,26 +187,32 @@ bridge_json_protocol() ->
     ?assertEqual(<<"session_control">>, maps:get(<<"profile">>, SnapRes)),
     ?assertEqual(#{<<"state">> => <<"idle">>}, maps:get(<<"session">>, SnapRes)).
 
-kick_everyone_needs_its_own_privilege() ->
-    ok=create(<<"Kick everyone privilege">>),
-    Self=maps:get(id,ba_join:status()),Kick=ba_privileges:wire(kick_everyone),
-    ok=ba_privileges:take(Self,Kick),
-    ?assertNot(lists:member(<<"kick_everyone">>,maps:get(privileges,ba_join:status()))),
-    ?assertEqual({error,kick_everyone_privilege_required},ba_join:kick_everyone()),
-    ?assertEqual(authorized,maps:get(state,ba_join:status())),
-    %% A grant holder's own request needs nobody else's approval.
-    ok=ba_privileges:request(Kick),
-    ok=ba_join:kick_everyone(),?assertEqual(#{state => idle},ba_join:status()).
-%% A kick asks the Device to leave (PLAN 4d); it is not a Ban, and the
-%% invitation link still admits it. The kicker stays in the Session.
-kick_is_not_ban() ->
-    ok=create(<<"Kick">>),
+ban_needs_its_own_privilege() ->
+    ok=create(<<"Ban privilege">>),
+    Self=maps:get(id,ba_join:status()),Ban=ba_privileges:wire(ban),
     Peer=binary:copy(<<"7">>,64),
-    ok=ba_privileges:give(Peer,ba_privileges:wire(on_air)),
-    ok=ba_session:revoke(Peer),
-    ?assertEqual({error,invalid_revocation},ba_session:revoke(maps:get(id,ba_join:status()))),
+    ok=ba_privileges:take(Self,Ban),
+    ?assertNot(lists:member(Ban,maps:get(privileges,ba_join:status()))),
+    ?assertEqual({error,ban_privilege_required},ba_session:ban(Peer,true)),
+    ?assertNot(ba_gossip:banned(Peer)),
+    %% A grant holder's own request needs nobody else's approval.
+    ok=ba_privileges:request(Ban),
+    ok=ba_session:ban(Peer,true),await_banned(Peer,200),
+    ?assertEqual([Peer],ba_gossip:banned()),
+    %% The banner stays in the Session; Unban lifts the ban.
     ?assertEqual(authorized,maps:get(state,ba_join:status())),
-    ok=ba_join:kick_everyone().
+    ok=ba_session:ban(Peer,false),await_unbanned(Peer,200),
+    end_session().
+%% Forget is local and always allowed; neither Forget nor Ban applies to this Device.
+forget_and_ban_are_about_other_devices() ->
+    ok=create(<<"Forget">>),
+    Self=maps:get(id,ba_join:status()),Peer=binary:copy(<<"7">>,64),
+    ok=ba_session:forget(Peer),
+    ?assertEqual({error,unknown_device},ba_session:forget(Self)),
+    ?assertEqual({error,unknown_device},ba_session:ban(Self,true)),
+    ?assertEqual({error,unknown_device},ba_session:ban(<<"not a device">>,true)),
+    ?assertEqual(authorized,maps:get(state,ba_join:status())),
+    end_session().
 leave_and_resume_owner() ->
     ok=create(<<"Remember ownership">>),
     Before=ba_join:status(),{ok,Link}=ba_session:invite(null),
@@ -201,7 +220,7 @@ leave_and_resume_owner() ->
     #{config := #{mode := join,invitation := Link}}=ba_device_store:load(session_connection,undefined),
     ok=ba_join:join(Link),After=ba_join:status(),
     ?assertEqual(maps:get(session,Before),maps:get(session,After)),
-    ?assertEqual([],[<<"grant">>,<<"kick_everyone">>,<<"on_air">>]--maps:get(privileges,After)),
+    ?assertEqual([],[<<"ban">>,<<"grant">>,<<"on_air">>]--maps:get(privileges,After)),
     ok=ba_join:leave(),#{config := Config}=ba_device_store:load(session_connection,undefined),
     ok=ba_join:start(Config),
-    ok=ba_join:kick_everyone(),?assertEqual(undefined,ba_device_store:load(session_connection,undefined)).
+    end_session(),?assertEqual(undefined,ba_device_store:load(session_connection,undefined)).

@@ -1,5 +1,6 @@
-"""Public CLI regression: a kick_everyone holder kicks Devices, including the
-grant holder, without being able to change privileges; others are refused."""
+"""Public CLI regression: a ban holder bans Devices, including the grant
+holder, without being able to change privileges; others are refused. A banned
+Device leaves, and the others do not take it back until it is unbanned."""
 from pathlib import Path
 import importlib.util
 import json
@@ -26,7 +27,7 @@ def main():
     reception = local_reception.start_reception(port)
     names = []
     try:
-        with tempfile.TemporaryDirectory(prefix='session-kick-cli-') as home:
+        with tempfile.TemporaryDirectory(prefix='session-ban-cli-') as home:
             env = dict(os.environ, BA_CLI_HOME=home)
             if os.name=='nt':
                 env['PATH'] = str(otp)+os.pathsep+env.get('PATH','')
@@ -56,28 +57,40 @@ def main():
                     assert time.monotonic()<deadline, 'Public Device state did not converge'
                     time.sleep(.1)
             try:
-                for name in ('creator','kicker','target','independent'):
+                for name in ('creator','banner','target','independent'):
                     names.append(name)
                     cli('new','device','--devicename',name,'--wait','endpoint','--timeout','20s')
                 ids={name:api(name,'snapshot')['device'] for name in names}
-                assert not api('creator','create_session',name='Local kick test',receptions=[f'ws://127.0.0.1:{port}/reception'])['error']
+                assert not api('creator','create_session',name='Local ban test',receptions=[f'ws://127.0.0.1:{port}/reception'])['error']
                 invitation=api('creator','invitation')['result']
                 for name in names[1:]:
                     assert not api(name,'join_session',invitation=invitation)['error']
                     wait(name,lambda s:s['session']['state']=='authorized')
-                denied=api('target','remove_device',device=ids['kicker'])
-                assert denied['error']=='This Device may not kick Devices.'
-                assert not api('creator','grant_privilege',device=ids['kicker'],privilege='kick_everyone')['error']
-                wait('kicker',lambda s:'kick_everyone' in s['session']['privileges'])
-                assert 'grant' not in api('kicker','snapshot')['session']['privileges']
-                assert api('kicker','grant_privilege',device=ids['target'],privilege='grant')['error']=='Only a Device with the grant privilege can change privileges.'
-                for target in ('target','creator','independent'):
-                    # Dark Sessions: the kicker need not have bumped into the target;
-                    # a signed kick reaches any Device ID at the Session mailbox.
-                    assert not api('kicker','remove_device',device=ids[target])['error']
+                denied=api('target','ban_device',device=ids['banner'],banned=True)
+                assert denied['error']=='This Device may not ban Devices.'
+                # Forget needs no privilege and stays on this Device.
+                assert not api('target','forget_device',device=ids['banner'])['error']
+                assert api('banner','snapshot')['session']['state']=='authorized'
+                assert not api('creator','grant_privilege',device=ids['banner'],privilege='ban')['error']
+                wait('banner',lambda s:'ban' in s['session']['privileges'])
+                assert 'grant' not in api('banner','snapshot')['session']['privileges']
+                assert api('banner','grant_privilege',device=ids['target'],privilege='grant')['error']=='Only a Device with the grant privilege can change privileges.'
+                for target in ('target','creator'):
+                    assert not api('banner','ban_device',device=ids[target],banned=True)['error']
                     wait(target,lambda s:s['session']['state']=='idle')
-                    assert api('kicker','snapshot')['session']['state']=='authorized'
-                print('PASS: public CLI kick_everyone holder kicks Devices and the grant holder, stays in the Session, cannot change privileges; a Device without kick_everyone is refused')
+                    assert api('banner','snapshot')['session']['state']=='authorized'
+                    wait('independent',lambda s,t=ids[target]:t in s.get('banned',[]) and t not in s.get('connected_this_run',[]))
+                # A banned Device that rejoins is not taken back: nobody lists it.
+                assert not api('target','join_session',invitation=invitation)['error']
+                end=time.monotonic()+5
+                while time.monotonic()<end:
+                    for name in ('banner','independent'):
+                        assert ids['target'] not in [d['id'] for d in api(name,'snapshot')['devices']]
+                    time.sleep(.25)
+                # Unban: the Device may come back.
+                assert not api('banner','ban_device',device=ids['creator'],banned=False)['error']
+                wait('independent',lambda s:ids['creator'] not in s.get('banned',[]))
+                print('PASS: public CLI ban holder bans Devices and the grant holder, stays in the Session, cannot change privileges; Forget is local; a banned Device is not taken back; Unban; a Device without ban is refused')
             finally:
                 for name in reversed(names):
                     stopped=cli('stop','device','--devicename',name,'--timeout','5s',check=False)

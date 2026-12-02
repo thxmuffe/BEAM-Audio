@@ -27,7 +27,7 @@ Use local OTP supervision, messaging, monitors and process groups. Cross-device
 operations use authenticated, scoped Session messages. Reception authenticates
 connections and routes opaque envelopes. The invitation is the boundary: a
 join certificate proves admission. Privileges (`grant`, `on_air`,
-`kick_everyone`) are conventions each Device promises and nobody verifies
+`ban`) are conventions each Device promises and nobody verifies
 (PLAN 4d). Saved Device identity and privileges survive ordinary Leave and
 shutdown. See [Session admission and policy](SESSION_MEMBERSHIP.md).
 
@@ -92,9 +92,9 @@ before asking Reception for a fresh one.
 Communication is one way: nothing waits for a reply. Requests are records
 everyone keeps: a Device wishes for a privilege or a Session setting
 (`wish:<what>`), a `grant` holder answers about that Device
-(`privilege:<name>`) or writes the setting, a kick names its Device (`kick`,
-`kick_everyone`), playback control is `playback_step` and
-`playback_result`. Only the Device a record is about acts on it; every
+(`privilege:<name>`) or writes the setting, a ban names its Device (`ban`),
+playback control is `playback_step` and `playback_result`. Only the Device a
+record is about acts on it, except a ban, which every Device acts on; every
 Device shows the same state. Neighbour decisions, ICE path setup, stream
 setup and private reads (Inspect) are sent to one Device. Session
 authentication and Device consent still apply. Both delivery scopes use the

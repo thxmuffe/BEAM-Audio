@@ -60,6 +60,41 @@ Reception fallback for addressed messages such as stream setup and private
 reads. Ordinary river forwarding never uses the Reception WebSocket. Keep
 Reception delivery limited to ICE setup when removing those fallbacks.
 
+### Forget, Ban and the Devices list (owner, 2026-12-02; built 2026-12-02)
+
+- **Devices list:** the other Devices this Device has met during this run of
+  the Session, from runtime memory only. This Device is not a row; its own
+  privileges stay in the Session view.
+- **Forget** (Device menu): local only, no privilege and no record. Close the
+  direct path and drop the Device from this run's memory (`ba_gossip`
+  already forgets a neighbour's records when its path closes). Neighbour repair
+  then shows resilience: a live Device in a small Session returns soon; a
+  stopped one, or one in a large Session, stays gone.
+- **Kick and Kick everyone are removed** (with `ba_session:revoke/1`,
+  `ba_join:kick_everyone/0`, the `remove_device` and `kick_everyone` commands
+  and the `kick` and `kick_everyone` records). Rejoining takes one tap, so a
+  kick changed little; Take off air handles unwanted sound and Leave remains.
+- **The `kick_everyone` privilege becomes `ban`** (UI: Can ban), requested
+  and answered like the others; a creating Device starts with `grant`,
+  `on_air` and `ban`. This deliberately changes the signed privilege names:
+  older Devices do not recognise `privilege:ban`. A Device's own saved
+  `kick_everyone` loads as `ban` (`ba_privileges:saved/1`). Update Session, Device and UI vocabulary
+  (OpenSound AGENTS.md, DESIGN_STANDARDS, TERMINOLOGY) to match.
+- **Ban** is against the permanent Device ID, which changes only when an
+  identity is deliberately made anew. A signed `ban` record about the Device,
+  made by a Device holding `ban`, lasts for the Session; its author keeps it
+  with its saved own records (topic `remember`), and others learn it from
+  gossip and the greeting to a new neighbour. A later record can lift it (Unban).
+  The banned Device leaves the Session. Since nobody approves joining (the
+  join certificate is self-signed with the invitation key), every Device
+  enforces the ban itself: it rejects the banned ID's records, requests and
+  path setup, and does not list it. The aim is that the banned Device cannot
+  come straight back; it need not be perfect. A Session with a persistent
+  problem moves to a new link.
+- Open: a banned Device that rejoins may find nobody who listens and stay
+  alone in the Session without learning it is banned. A record to it
+  would let it say so; nothing needs that yet.
+
 **Gossip follow-ups (2026-12-01).** Requests are river records and new paths
 are greeted ([ARCHITECTURE](ARCHITECTURE.md#session-gossip-the-river)). Open:
 direct paths to a restarted Device can take over 30 s to reconnect, and
@@ -513,8 +548,8 @@ per stream); where measurement runs for Devices that only listen.
      promises the privilege it holds (topic per privilege, so the UI shows
      it and requests find holders). Taking one back is a request the Device
      follows. Nobody verifies another Device's privileges.
-   - *A kick is a request to leave:* the Device leaves and may rejoin with
-     the link at once; kick everyone is that request to every Device.
+   - *A kick was a request to leave* (removed 2026-12-02 for Forget and
+     Ban; see the section above).
    - *Session settings are small records:* the Session name and Response
      time, newest revision wins.
    - *Removed by it:* the signed policy statement and its `policy` records,
@@ -582,7 +617,7 @@ per stream); where measurement runs for Devices that only listen.
      of item 5.
    - *Open owner question: a leaked link.* The link is the boundary and
      privileges are unchecked promises (4d), so any link holder can claim
-     `grant` and kick, and the link cannot be revoked. Outsiders cannot read
+     `grant` and `ban`, and the link cannot be revoked. Outsiders cannot read
      or forge anything (envelope key and join certificate). If this should
      change, the creator key in the link allows privilege grants that chain
      to the creator and that every Device checks itself, with no registry.
@@ -599,7 +634,7 @@ per stream); where measurement runs for Devices that only listen.
    changes their mind meanwhile (cancel, a late approval, a changed setting);
    how long a waiting operation stays valid; which privilege to ask for when
    several suffice; which operations run automatically and which only obtain
-   the privilege (never Kick everyone). First step: list every UI control that
+   the privilege (never Ban). First step: list every UI control that
    needs a privilege or consent and how its chain resolves today. ON AIR
    already asks for `on_air`; the rest are disabled with a hint.
 
@@ -664,9 +699,9 @@ per stream); where measurement runs for Devices that only listen.
   the requester, checks rights and local consent, approves manually or
   automatically, then acts. Signatures and evidence are verified for each
   request; verification results are never cached.
-- **Session, Device, privileges** (`grant`, `on_air`, `kick_everyone`); no roles.
+- **Session, Device, privileges** (`grant`, `on_air`, `ban`); no roles.
   Holding the invitation link is enough to participate; links last forever.
-  Leave keeps privileges; Kick everyone is separate (anyone may rejoin).
+  Leave keeps privileges; a banned Device ID is refused until Unban.
 - **The speaker follows the Session until the person takes it over (owner,
   2026-11-30).** On Always, the speaker plays by itself when another Device
   goes on air and is off when nobody is: subscriptions close with the last
@@ -678,9 +713,8 @@ per stream); where measurement runs for Devices that only listen.
   diagnostics and log reads.
 - **Rights are signed grants held by the requester (decided 2026-11-19, not
   built).** An approval is signed and given to the requester; switching to No
-  refuses future requests only; only a kick or ban ends a grant. Current code
-  still uses a shared statement where No revokes. Kick is not Ban; Ban is not
-  implemented.
+  refuses future requests only; only a ban ends a grant. Current code
+  still uses a shared statement where No revokes.
 - **Playback continues in the background and when locked, on every Device;
   joins never interrupt other Devices' playback.**
 - **OTP ownership is mandatory.** A native stream stops when its owning OTP

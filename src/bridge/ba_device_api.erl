@@ -9,9 +9,9 @@ methods() -> lists:usort(client_methods()++[
 %% The one list of commands an app window may send (web, Mac, iOS, Windows).
 client_methods() ->
     [<<"audio_diagnostics">>,<<"answer_consent">>,<<"playback_step">>,<<"rename_session">>,<<"list_sessions">>,<<"new_session">>,<<"close_session">>,<<"snapshot">>,<<"create_session">>,<<"join_session">>,<<"leave_session">>,
-     <<"kick_everyone">>,<<"capability">>,<<"policy">>,<<"auto_accept">>,<<"auto_grant">>,<<"preset">>,<<"decline_privilege">>,<<"rename_saved_session">>,<<"forget_saved_session">>,
+     <<"capability">>,<<"policy">>,<<"auto_accept">>,<<"auto_grant">>,<<"preset">>,<<"decline_privilege">>,<<"rename_saved_session">>,<<"forget_saved_session">>,
      <<"ui_get">>,<<"ui_set">>,<<"microphone_live">>,<<"speaker_mute">>,<<"undo">>,<<"redo">>,<<"send">>,<<"offset">>,<<"inspect">>,<<"invitation">>,
-     <<"request_privilege">>,<<"grant_privilege">>,<<"take_privilege">>,<<"remove_device">>,<<"exclude">>].
+     <<"request_privilege">>,<<"grant_privilege">>,<<"take_privilege">>,<<"ban_device">>,<<"forget_device">>,<<"exclude">>].
 request(Request) when is_map(Request) ->
     %% The owner's local commands are this Device's user deciding; remote
     %% requests are decided by ba_requests instead.
@@ -26,8 +26,7 @@ request(_) -> request(#{}).
 printable(owner_or_valid_invitation_required) -> <<"Rejoin using an invitation to recover the shareable link.">>;
 printable(revocation_incomplete) -> <<"Permission is OFF, but stopping has not been confirmed. New grants are blocked; retry OFF or restart the app.">>;
 printable(grant_required) -> <<"Only a Device with the grant privilege can change privileges.">>;
-printable(kick_privilege_required) -> <<"This Device may not kick Devices.">>;
-printable(kick_everyone_privilege_required) -> <<"This Device may not kick everyone.">>;
+printable(ban_privilege_required) -> <<"This Device may not ban Devices.">>;
 printable(waiting_for_approval) -> <<"Waiting for this Device's approval in Requests.">>;
 printable(declined) -> <<"Declined on this Device. Change the choice in Settings to ask again.">>;
 printable(refused) -> <<"Not allowed in this Device's Settings.">>;
@@ -169,16 +168,18 @@ command(#{<<"method">> := <<"forget_saved_session">>,<<"entry">> := Session}) ->
     end;
 command(#{<<"method">> := <<"rename_saved_session">>,<<"entry">> := Session,<<"name">> := Name}) ->
     ba_saved_sessions:rename_session(Session,Name);
-%% A kicked Device stays in this Device's memory of the Session, marked kicked.
-command(#{<<"method">> := <<"remove_device">>,<<"device">> := Device}) ->
-    case ba_session:revoke(Device) of
-        ok -> case ba_join:status() of #{session := Session} -> ba_saved_sessions:kicked(Session,Device);_ -> ok end,ok;
+%% Ban or Unban a Device for the Session; this Device's memory of the Session
+%% marks it banned.
+command(#{<<"method">> := <<"ban_device">>,<<"device">> := Device,<<"banned">> := Banned}) ->
+    case ba_session:ban(Device,Banned) of
+        ok -> case ba_join:status() of #{session := Session} -> ba_saved_sessions:banned(Session,Device,Banned);_ -> ok end,ok;
         Other -> Other
     end;
+%% Forget a Device here only; neighbour repair may bring a live one back.
+command(#{<<"method">> := <<"forget_device">>,<<"device">> := Device}) ->
+    ba_session:forget(Device);
 command(#{<<"method">> := <<"leave_session">>}) ->
     ba_join:leave();
-command(#{<<"method">> := <<"kick_everyone">>}) ->
-    ba_join:kick_everyone();
 command(_) ->
     {error, <<"Unsupported request.">>}.
 

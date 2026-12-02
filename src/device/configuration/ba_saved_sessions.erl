@@ -6,8 +6,8 @@
 -export([start_link/0,list/0,observe/3,observe_name/2]).
 %% Sessions memory: every Session this Device has known, by Session id, with its
 %% name, its original invitation link and the Devices seen there. It only grows:
-%% a Device is never removed, a kicked one keeps its place with status kicked.
--export([link/1,kicked/2,rename_session/2,forget_session/1,forgotten/1]).
+%% a Device is never removed, a banned one keeps its place with status banned.
+-export([link/1,banned/3,rename_session/2,forget_session/1,forgotten/1]).
 %% Only the person removes an entry; nothing is forgotten automatically.
 -export([init/1,handle_call/3,handle_cast/2,handle_info/2]).
 observe(Session,Name,Ids) -> gen_server:cast(?MODULE,{observe,Session,Name,Ids}).
@@ -15,7 +15,7 @@ observe_name(Id,Name) -> gen_server:cast(?MODULE,{observe_name,Id,Name}).
 start_link() -> gen_server:start_link({local,?MODULE},?MODULE,[],[]).
 list() -> gen_server:call(?MODULE,list).
 link(Link) -> gen_server:cast(?MODULE,{link,Link}).
-kicked(Session,Device) -> gen_server:cast(?MODULE,{kicked,Session,Device}).
+banned(Session,Device,Banned) -> gen_server:cast(?MODULE,{banned,Session,Device,Banned}).
 rename_session(Session,Name) -> gen_server:call(?MODULE,{rename_session,Session,Name}).
 forget_session(Session) -> gen_server:call(?MODULE,{forget_session,Session}).
 %% Keep only the ID of a forgotten Session, so background observations and
@@ -64,10 +64,11 @@ handle_cast({link,Link},S) ->
         persist(S#{sessions => Sessions#{Session => Linked#{last => now_s()}},
                    forgotten_sessions => maps:remove(Session,maps:get(forgotten_sessions,S,#{}))},S)
     catch _:_ -> {noreply,S} end;
-handle_cast({kicked,Session,Device},S) ->
+handle_cast({banned,Session,Device,Banned},S) ->
     Sessions=maps:get(sessions,S,#{}),
+    Status=case Banned of true -> banned;false -> member end,
     case maps:find(Session,Sessions) of
-        {ok,#{devices := D}=E} -> persist(S#{sessions => Sessions#{Session => E#{devices := D#{Device => kicked}}}},S);
+        {ok,#{devices := D}=E} -> persist(S#{sessions => Sessions#{Session => E#{devices := D#{Device => Status}}}},S);
         error -> {noreply,S}
     end;
 handle_cast({observe_name,Id,Name},S) ->

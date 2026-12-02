@@ -63,11 +63,11 @@ JSON lines on stdin and stdout.
 | Check | What it proves |
 | --- | --- |
 | `session-gossip-integration.py` | Over the public Reception (`--url` for another): Device promises are gossiped on a direct ICE path, signed requests are verified, links are authorized, forged, replayed and malformed packets are refused |
-| `session-membership-integration.py` | A shared invitation admits several Devices across two Receptions; Leave and rejoin; explicit grants; a Reception failure does not reach Devices; a removed Device returns by invitation; Kick everyone removes every Device |
+| `session-membership-integration.py` | A shared invitation admits several Devices across two Receptions; Leave and rejoin; explicit grants; a Reception failure does not reach Devices; Forget is local; a banned Device leaves and returns after Unban; Leave tears down each Session runtime |
 | `session-peer-admission-integration.py` | Admission without a hub: the creator delegates `grant` and goes offline, and a newcomer accepts the delegated policy through its certificate chain |
-| `session-privileges-integration.py` | Requested and granted privileges, a shared `grant`, the creator's return, giving up `grant`, Kick everyone needs `kick_everyone`; an acquired clock continues with no `grant` holder online |
+| `session-privileges-integration.py` | Requested and granted privileges, a shared `grant`, the creator's return, giving up `grant`, Ban needs `ban` and sends the banned Device away; an acquired clock continues with no `grant` holder online |
 | `session-restart-integration.py` | Restart keeps the Device identity and returns to the Session; Forget stays forgotten; an explicit Join restores it |
-| `session-reconnect-integration.py` | App-style startup restores the saved Session; a Device removed while closed returns by its link; Leave clears the return |
+| `session-reconnect-integration.py` | App-style startup restores the saved Session; a Device forgotten while closed returns by its link; Leave clears the return |
 | `parallel-sessions-integration.py` | Two Sessions at once on one Device identity and one Reception connection; chat isolation; both restore after restart |
 | `device-label-integration.py` | Two handlers on the same named hardware get distinct Device labels |
 | `crash-chat-integration.py` | A supervised crash summary reaches a peer's chat without exception data; the Device stays in the Session |
@@ -86,7 +86,7 @@ Devices Inspect consent through their own settings files, as a user would.
 | `cli-config-integration.py` | Settings survive restarts in the shared settings file; undo history lasts only while the Device runs |
 | `cli-session-integration.py` | Create, invite and join; shared readiness; scoped Inspect with consent from user settings; the CLI sees both Devices |
 | `cli-session-memory-integration.py` | Restart returns to the Session; Forget and explicit Join; the monitor's remembered Session |
-| `session-kick-integration.py` | A `kick_everyone` holder kicks Devices, including the `grant` holder, but cannot change privileges; a Device without it is refused |
+| `session-ban-integration.py` | A `ban` holder bans Devices, including the `grant` holder, but cannot change privileges; Forget is local; a banned Device that rejoins is not taken back; Unban; a Device without `ban` is refused |
 | `desktop-web-instances-smoke.py` | Two web Devices get distinct identities and ports and stop independently |
 
 `naming-check.py` checks that project-owned text uses current names.

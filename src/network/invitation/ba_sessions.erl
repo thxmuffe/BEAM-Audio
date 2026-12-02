@@ -4,13 +4,14 @@
 %% creates or joins a Session, so every command has a scope to run in.
 -module(ba_sessions).
 -behaviour(gen_server).
--export([start_link/0,request/1,forget/1,disconnect_all/0,remember_peer/2,connected_peers/1]).
+-export([start_link/0,request/1,forget/1,disconnect_all/0,remember_peer/2,forget_peer/2,connected_peers/1]).
 -export([init/1,handle_call/3,handle_cast/2,handle_info/2]).
 start_link() -> gen_server:start_link({local,?MODULE},?MODULE,[],[]).
 request(Command) -> gen_server:call(?MODULE,{request,Command},30000).
 
 %% Connections made by this Device during this run, across Session tab restarts.
 remember_peer(Session,Peer) -> gen_server:cast(?MODULE,{connected,Session,Peer}).
+forget_peer(Session,Peer) -> gen_server:cast(?MODULE,{forget_peer,Session,Peer}).
 connected_peers(Session) ->
     try [Peer || {_,Peer} <- ets:lookup(ba_connected_peers,Session)]
     catch error:badarg -> [] end.
@@ -43,6 +44,8 @@ handle_info(restore,#{tabs := Tabs}=S) ->
 handle_info(_,S) -> {noreply,S}.
 handle_cast({connected,Session,Peer},S) ->
     ets:insert(ba_connected_peers,{Session,Peer}),{noreply,S};
+handle_cast({forget_peer,Session,Peer},S) ->
+    ets:delete_object(ba_connected_peers,{Session,Peer}),{noreply,S};
 handle_cast({forget_connections,Session},S) ->
     ets:delete(ba_connected_peers,Session),{noreply,S};
 handle_cast(_,S) -> {noreply,S}.

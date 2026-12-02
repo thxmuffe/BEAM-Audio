@@ -70,7 +70,7 @@ handle_call({send,To,Type,Packet},From,S) ->
     end;
 handle_call({send_route,To,Route,Type,Packet},_,S) ->
     Result = try
-        true = ba_hex:valid(To,64),false = ba_device_state:excluded(To),
+        true = ba_hex:valid(To,64),false = ba_device_state:blocked(To),
         true = is_binary(Packet) andalso byte_size(Packet) =< 32768,
         true = Type =:= <<"session_gossip">>,
         valid_route(Route,maps:get(urls,S)),
@@ -86,7 +86,7 @@ handle_call({send_route,To,Route,Type,Packet},_,S) ->
 handle_call(_,_,S) -> {reply,{error,unsupported},S}.
 handle_cast(_,S) -> {noreply,S}.
 handle_info({reception,URL,{delivery,From,Cap,Payload}},#{session := Session} = S) ->
-    case ba_device_state:excluded(From) orelse
+    case ba_device_state:blocked(From) orelse
          not (Cap=:=maps:get(mailbox,S) orelse lists:member(Cap,maps:get(aliases,S))) of
         true -> {noreply,ba_diagnostics:count(peer_excluded,S)};
         false -> delivery(URL,From,Payload,Session,S)

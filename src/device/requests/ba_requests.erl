@@ -2,7 +2,7 @@
 %% is a `request:<id>` record addressed to the Device that answers it
 %% (ba_gossip): its author's signature and join certificate are checked with
 %% the record. Everything else between Devices is gossip everyone keeps
-%% (wishes, answers, kicks, playback). Here, for every requester alike:
+%% (wishes, answers, bans, playback). Here, for every requester alike:
 %%
 %%   1. valid/1:      the payload has exactly the fields of its kind (also the
 %%                    record's own check, so nothing invalid is kept).

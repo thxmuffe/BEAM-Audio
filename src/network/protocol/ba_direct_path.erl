@@ -27,7 +27,7 @@
 %% neighbours carry the river. Pending paths expire if neither side selects them.
 -module(ba_direct_path).
 -behaviour(gen_server).
--export([start_link/0,probe/2,activate/1,send/2,connected/0,connected/1,setting_up/1,setup/3,status/0,network_changed/0]).
+-export([start_link/0,probe/2,activate/1,close/1,send/2,connected/0,connected/1,setting_up/1,setup/3,status/0,network_changed/0]).
 -export([init/1,handle_call/3,handle_cast/2,handle_info/2,terminate/2]).
 -ifdef(TEST).
 -export([answer/3,ice_servers/0]).
@@ -45,6 +45,8 @@ start_link() -> gen_server:start_link(ba_session_scope:registration(?MODULE),?MO
 
 probe(Peer,Via) -> cast({probe,Peer,Via}).
 activate(Peer) -> cast({activate,Peer}).
+%% Forget or Ban: drop the path; the Session's neighbour repair takes over.
+close(Peer) -> cast({close,Peer}).
 %% From gossip: a neighbour's newest path promise to this Device.
 setup(Peer,Value,Via) -> cast({setup,Peer,Value,Via}).
 %% ok when a connected path took the sealed packet; {error, no_path}, or
@@ -107,6 +109,7 @@ handle_cast({activate,Peer},#{paths := Paths}=S) ->
 %% A new network: the controlling side offers again; the controlled side
 %% restarts and tells the controller its new credentials, which makes the
 %% controller offer again (answer/3).
+handle_cast({close,Peer},S) -> {noreply,close(Peer,S)};
 handle_cast(network_changed,#{paths := Paths}=S) ->
     logger:notice("Direct paths: network changed; setting up again"),
     Restarted=maps:fold(fun(Peer,Path,Acc) -> renew(Peer,Path,role(Peer,Acc),Acc) end,S,Paths),

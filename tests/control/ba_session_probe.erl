@@ -47,7 +47,6 @@ command(#{<<"op">> := <<"join">>}=Request,_,_) ->
 command(#{<<"op">> := Op}=Request,_,_) when Op=:= <<"create_session">>;Op=:= <<"join_session">> ->
     start((maps:remove(<<"op">>,Request))#{<<"method">> => Op});
 command(#{<<"op">> := <<"leave_session">>},_,_) -> ensure_started(),result(ba_join:leave());
-command(#{<<"op">> := <<"kick_everyone">>},_,_) -> ensure_started(),result(ba_join:kick_everyone());
 command(#{<<"op">> := <<"session_status">>},_,_) -> ensure_started(),ba_join:status();
 command(#{<<"op">> := <<"lifecycle">>},_,_) ->
     ensure_started(),
@@ -71,7 +70,7 @@ command(#{<<"op">> := <<"vm_monitor">>},_,_) ->
 command(#{<<"op">> := <<"vm_report">>},_,_) ->
     Ref=make_ref(),ba_probe_vm_monitor ! {report,self(),Ref},
     receive {Ref,R} -> R after 2000 -> #{error => timeout} end;
-%% Saved return intent: Kick everyone must leave no return link and no saved policy for it.
+%% Saved return intent: a ban must leave no return link and no saved policy for it.
 command(#{<<"op">> := <<"saved_sessions">>},_,_) ->
     ensure_started(),
     #{return_link => ba_device_store:load(session_connection,undefined)=/=undefined,
@@ -90,7 +89,8 @@ command(#{<<"op">> := <<"grant_privilege">>,<<"peer">> := Peer,<<"privilege">> :
     result(ba_privileges:give(Peer,ba_privileges:parse(Name)));
 command(#{<<"op">> := <<"take_privilege">>,<<"peer">> := Peer,<<"privilege">> := Name},_,_) ->
     result(ba_privileges:take(Peer,ba_privileges:parse(Name)));
-command(#{<<"op">> := <<"revoke">>,<<"peer">> := Peer},_,_) -> result(ba_session:revoke(Peer));
+command(#{<<"op">> := <<"ban">>,<<"peer">> := Peer,<<"banned">> := Banned},_,_) -> result(ba_session:ban(Peer,Banned));
+command(#{<<"op">> := <<"forget">>,<<"peer">> := Peer},_,_) -> result(ba_session:forget(Peer));
 %% Narrow reads for the load driver; no full Device snapshot per sample.
 command(#{<<"op">> := <<"load_neighbours">>},_,_) ->
     case ba_session:current() of

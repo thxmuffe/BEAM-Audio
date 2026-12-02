@@ -15,7 +15,7 @@ are in [CODE_LAYOUT.md](CODE_LAYOUT.md); words in [TERMINOLOGY.md](TERMINOLOGY.m
 - The command-line tool is `beamaudio-cli`, shortened to **CLI**. Its command
   is `beamaudio`. An independent Device opened for observation is labelled CLI
   plus the platform, for example **CLI Mac**.
-- Devices hold privileges `grant`, `on_air` and `kick_everyone`; there are no
+- Devices hold privileges `grant`, `on_air` and `ban`; there are no
   roles. Manager is a process name. The CLI uses ordinary Devices.
 - UI package: `OpenSoundKit`; commercial applications: OpenSound.
 - Invitations: `beamaudio://s/<ticket>` (v6, 2026-11-17) only; earlier formats are rejected (2026-11-29).
