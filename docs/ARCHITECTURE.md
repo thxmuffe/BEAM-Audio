@@ -135,3 +135,42 @@ to copy or grant Device permissions. The current-profile permission owner starts
 with all grants OFF and refuses history changes that would grant a permission.
 Final resource enforcement and acknowledged revocation are planned, not complete;
 see PLAN.md and the latest security entry in PROGRESS.md.
+
+## Design direction: Open Session and BEAM Audio
+
+BEAM Audio currently contains both peer coordination and audio. The long-term
+direction is to make the two independently reusable. These are working
+boundaries, not a migration plan, repository split, or naming change.
+
+- **Open Session** (working name): a general-purpose, zero-trust peer runtime.
+  It introduces Devices, establishes authenticated links, and carries shared
+  facts by gossip and addressed messages directly. The invitation can outlive
+  a live Session. Admission is not permission to use another Device's
+  resources: each Device joins on its own terms and keeps local control over
+  what it offers and what it agrees to do. The runtime has no audio concepts.
+- **BEAM Audio**: synchronized audio on top of a replaceable signalling
+  adapter. It owns clock synchronization, timing observations and playback
+  policy, source announcements, and opening and closing stream subscriptions.
+  The native media path still carries the samples.
+- **OpenSound**: the app suite and tooling that put these pieces together for
+  real installations, including setup, calibration and diagnostics.
+
+A small Erlang behaviour owned by BEAM Audio is one possible adapter seam:
+watch for and push relevant changes, publish a fact, or send a message to a
+peer. Open Session could be the first implementation. The adapter carries
+timing, state and subscription messages; it does not interpret them, poll
+peers, or block waiting for a remote reply. An audio subscription stays an
+audio concept, not a network subscription. No exact callbacks or migration
+order are decided. The boundary works if a non-audio app can use Open Session
+and BEAM Audio can synchronize speakers on a different Device network.
+
+### Spatial sound on a shared timeline
+
+The audio direction is to describe and distribute sounds according to their
+3D position over time, so only relevant audio needs to reach a region and each
+speaker can render its part. A sound object describes where and when to render;
+it does not prescribe an encoding. A live waveform, a synthesized sound, or
+a preloaded clip triggered by a cue can all share the same playback timeline.
+Automatically representing recorded audio with compact descriptions is worth
+exploring, but is not a prerequisite for spatial audio or a replacement for
+the native waveform path.
