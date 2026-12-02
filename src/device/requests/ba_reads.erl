@@ -1,6 +1,6 @@
 %% Reads of another Device: its capabilities with metrics and chunks of its logs
 %% (private, ONE_MESSAGING_PATH 3), and its chat history (shared, handed once
-%% to a Device that has just joined). The Inspector and the monitor ask;
+%% to a Device that has just joined). The CLI can ask;
 %% the Device's Inspect consent decides, as for any request.
 %%
 %%   - The read is a `request:<id>` record addressed to the Device, kind

@@ -1,5 +1,53 @@
 # Current implementation and validation
 
+## The application is the Device — 2026-12-02
+
+- Owner's decision: starting the runtime always starts a Device, so the OTP
+  application `ba_core` is now `ba_device`, and its root supervisor `ba_sup`
+  is now `ba_device_sup`. The per-Session Device Handler and its supervisors
+  are `ba_session_device_handler`, `ba_session_device_sup` and
+  `ba_session_device_worker_sup`. Each Session's root supervisor now registers
+  in its scope as `ba_session_sup`.
+- Application environment keys and the release name moved with the
+  application (`-ba_device Key Value`; `rel/ba_device`; iOS bundles
+  `lib/ba_device-0.1.0`). Identity storage and wire constants are unchanged.
+
+## Shared Device startup — 2026-12-02
+
+- `beamaudio:start/0` starts the same Device runtime for the app hosts, CLI
+  and integration probes. The Device loads its own settings and restores
+  saved participation. Explicit CLI consent and Session commands apply after
+  that startup. A CLI monitor uses normal Device restoration before it
+  uses an invitation for an idle observer.
+- `beamaudio:start_clean/1` gives tests a new identity and directory with no
+  saved Session. A startup test verified persistent settings and Session
+  return, and verified that a clean start leaves the existing state intact.
+- Passed 190 core and seven Device Web EUnit tests. Local CLI
+  Session memory and neighbour startup integration tests passed. Native app
+  packages were not rebuilt for this change.
+
+## Persistent Azure Devices in the live Session — 2026-12-02
+
+- Azure-1 and Azure-2 are running as named CLI Devices with persistent local
+  state. Their saved and live Session IDs match the Mac's saved Session.
+  The Azure Devices have a direct link to each other. The Mac appears in
+  neither Device's current paths nor its connection history for this run.
+- The deployed lab firewall allows new inbound UDP only from the lab subnet.
+  Both processes bind locally to their private lab addresses. This limits
+  Internet reachability. Their runtime logs were empty, so the exact failure
+  point of any attempted connection to the Mac remains unverified.
+
+## School network investigation — 2026-12-02
+
+- The iPhone runtime log records 11 failed gossip path attempts to three peer
+  IDs between 15:52:44 and 15:53:47 Helsinki time. Two IDs were later identified
+  as Azure-1 and Azure-2. The third remains unidentified. The iPhone log does
+  not record which local or remote ICE candidates were exchanged or tested.
+- Separate bursts of UDP `enotconn` warnings at 15:42:31 and 15:58:57 onward
+  included crashes and supervised restarts of ExICE's mDNS resolver. This
+  confirms a socket error in those windows. The cause of the failed links,
+  the school's UDP policy and the need for TURN remain unverified.
+
 ## Two-host Azure lab — 2026-12-02
 
 - The OpenSound `azure-lab.py` command now previews, deploys, prepares and

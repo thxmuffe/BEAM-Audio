@@ -172,12 +172,12 @@ restart() -> gen_server:stop(ba_device_config),{ok,_}=ba_device_config:start_lin
 fixture(F) ->
     Env=[{K,os:getenv(K)} || K <- ["BA_STATE_DIR","BA_IDENTITY_SEED"]],
     Keys=[audio_automation,audio_capture_sources],
-    Old=[{K,application:get_env(ba_core,K)} || K <- Keys],
+    Old=[{K,application:get_env(ba_device,K)} || K <- Keys],
     Dir=filename:join("/tmp","ba-config-"++integer_to_list(erlang:unique_integer([positive]))),
     ok=file:make_dir(Dir),os:putenv("BA_STATE_DIR",Dir),os:putenv("BA_IDENTITY_SEED",lists:duplicate(64,$A)),
     {ok,_}=ba_settings:start_link(),{ok,_}=ba_device_config:start_link(),
     try F(Dir) after
         gen_server:stop(ba_device_config),gen_server:stop(ba_settings),file:del_dir_r(Dir),
         [case V of false -> os:unsetenv(K);_ -> os:putenv(K,V) end || {K,V} <- Env],
-        [case V of undefined -> application:unset_env(ba_core,K);{ok,X} -> application:set_env(ba_core,K,X) end || {K,V} <- Old]
+        [case V of undefined -> application:unset_env(ba_device,K);{ok,X} -> application:set_env(ba_device,K,X) end || {K,V} <- Old]
     end.

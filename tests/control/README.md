@@ -74,7 +74,7 @@ JSON lines on stdin and stdout.
 
 ## Public CLI checks
 
-These use only the `beam-audio` CLI, the same way an agent diagnoses a real
+These use only the `beamaudio` CLI, the same way an agent diagnoses a real
 Session ([CLI guide](../../src/cli/README.md)). The CLI keeps user settings
 and state like an app does. `cli-session-integration.py` therefore gives its test
 Devices Inspect consent through their own settings files, as a user would.
@@ -84,7 +84,7 @@ Devices Inspect consent through their own settings files, as a user would.
 | `cli-smoke.py` | Two idle CLI Devices start, report and stop independently |
 | `cli-api-integration.py` | Generic `call device`: method discovery, JSON and stdin arguments, Session routing, errors |
 | `cli-config-integration.py` | Settings survive restarts in the shared settings file; undo history lasts only while the Device runs |
-| `cli-session-integration.py` | Create, invite and join; shared readiness; scoped Inspect with consent from user settings; a monitor (an Inspector) sees both Devices |
+| `cli-session-integration.py` | Create, invite and join; shared readiness; scoped Inspect with consent from user settings; the CLI sees both Devices |
 | `cli-session-memory-integration.py` | Restart returns to the Session; Forget and explicit Join; the monitor's remembered Session |
 | `session-kick-integration.py` | A `kick_everyone` holder kicks Devices, including the `grant` holder, but cannot change privileges; a Device without it is refused |
 | `desktop-web-instances-smoke.py` | Two web Devices get distinct identities and ports and stop independently |

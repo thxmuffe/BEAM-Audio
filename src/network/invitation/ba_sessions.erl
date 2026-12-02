@@ -117,19 +117,20 @@ at_least_one(#{tabs := []}=S) ->
 at_least_one(S) -> save(S).
 start(Id) ->
     Spec=#{id => {session,Id},start => {ba_session_sup,start_link,[Id]},type => supervisor,shutdown => infinity},
-    case supervisor:start_child(ba_sup,Spec) of
+    case supervisor:start_child(ba_device_sup,Spec) of
         {ok,_} -> ok;{error,{already_started,_}} -> ok;Error -> Error
     end.
-stop(Id) -> supervisor:terminate_child(ba_sup,{session,Id}),supervisor:delete_child(ba_sup,{session,Id}),ba_session_scope:clear(Id).
+stop(Id) -> supervisor:terminate_child(ba_device_sup,{session,Id}),supervisor:delete_child(ba_device_sup,{session,Id}),ba_session_scope:clear(Id).
 save_changed(#{tabs := Tabs},#{tabs := Tabs}=S) -> S;
 save_changed(_,S) -> save(S).
 save(#{tabs := Tabs}=S) -> ok=ba_settings:put(open_sessions,Tabs),S.
 metadata(Id,Reply,#{tabs := Tabs},Command) ->
     Base=#{<<"error">> => null,session_id => Id,sessions => Tabs,supports_sessions => true},
     maps:merge(maps:merge(Base,Reply),maps:with([<<"request_id">>],Command)).
-prepare(Id,#{<<"method">> := <<"join_session">>,<<"invitation">> := Link},#{tabs := Tabs}=S) ->
+prepare(Id,#{<<"method">> := <<"join_session">>,<<"invitation">> := Link}=Command,#{tabs := Tabs}=S) ->
     try
-        {_,I}=ba_invitation:parse_invitation(Link),Target=maps:get(<<"session">>,I),
+        {_,#{<<"session">> := Target,<<"receptions">> := URLs}}=ba_invitation:parse_invitation(Link),
+        true=lists:member(maps:get(<<"reception">>,Command,hd(URLs)),URLs),
         Existing=[maps:get(id,D) || D <- Tabs,maps:get(session,D,null)=:=Target],
         case Existing of
             [Selected|_] ->

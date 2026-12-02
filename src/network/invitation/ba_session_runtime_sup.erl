@@ -9,7 +9,7 @@ init([]) ->
          [#{id => ba_session,start => {ba_session,start_link,[]},restart => temporary,significant => true},
           %% After membership (it gives the view), before the Device's own processes (they promise).
           #{id => ba_gossip,start => {ba_gossip,start_link,[]}},
-          #{id => ba_device_sup,start => {ba_device_sup,start_link,[]},type => supervisor,shutdown => infinity},
+          #{id => ba_session_device_sup,start => {ba_session_device_sup,start_link,[]},type => supervisor,shutdown => infinity},
           #{id => ba_reads,start => {ba_reads,start_link,[]}},
           #{id => ba_direct_path,start => {ba_direct_path,start_link,[]}},
           #{id => ba_playback_control,start => {ba_playback_control,start_link,[]}},

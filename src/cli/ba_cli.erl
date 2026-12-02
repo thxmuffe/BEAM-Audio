@@ -4,7 +4,7 @@
 main(Args,Root) ->
     %% Compact invitations omit the default Reception; parsing needs app defaults
     %% before a Device has been started (notably the monitor invitation file).
-    _=application:load(ba_core),
+    _=application:load(ba_device),
     try case lists:member("--help",Args) of
         true -> io:put_chars(argparse:help(spec(Root),#{progname => "beamaudio",command => [A || A <- Args,A=/="--help"]}));
         false -> case argparse:parse(Args,spec(Root),#{progname => "beamaudio"}) of
@@ -29,6 +29,7 @@ spec(Root) ->
             #{name => json,long => "-json",action => {store,true},default => false},
             #{name => timeout,long => "-timeout",type => string,default => "120s"}],
     Device=fun(F,Extra) -> #{arguments => Extra,handler => fun(A) -> F(A) end} end,
+    Inspect=Device(fun inspect_device/1,[#{name => deviceid,long => "-deviceid",type => string}]),
     #{help => "Real headless BEAM Audio Devices; no UI or Distributed Erlang.",arguments => Common,commands => #{
       "monitor" => #{arguments => [#{name => all,long => "-all",action => {store,true},default => false},
           #{name => invitation_file,long => "-invitation-file",type => string},
@@ -47,18 +48,11 @@ spec(Root) ->
            #{name => until,long => "-wait",type => {string,["endpoint","admitted","ready"]},default => "admitted"},
            #{name => web_assets,long => "-web-assets",type => string},
            #{name => web_port,long => "-web-port",type => {integer,[{min,0},{max,65535}]},default => 8766}])}},
-      "inspect" => #{commands => #{
+      "inspect" => Inspect#{commands => #{
           "logs" => Device(fun download_log/1,
-              [#{name => deviceid,long => "-deviceid",type => string,required => true},
-               #{name => output,long => "-output",type => string,required => true},
+              [#{name => output,long => "-output",type => string,required => true},
                #{name => log,long => "-log",type => string,default => "runtime.log"}]),
-          "device" => Device(fun(A) ->
-              Command=case maps:find(deviceid,A) of
-                  error -> #{<<"method">> => <<"snapshot">>};
-                  {ok,Id} -> #{<<"method">> => <<"inspect">>,<<"device">> => list_to_binary(Id)}
-              end,
-              emit(request(one_name(A),Command))
-          end,[#{name => deviceid,long => "-deviceid",type => string}]),
+          "device" => Device(fun inspect_device/1,[]),
           "session" => Device(fun inspect_session/1,[#{name => sessionid,long => "-sessionid",type => string,required => true}])}},
       "get" => #{commands => #{
           "methods" => #{handler => fun(_) -> emit(ba_device_api:methods()) end},
@@ -172,13 +166,42 @@ poll(N,Previous) ->
         _ -> #{<<"endpoint">> => false}
     end.
 predicate(P,V) -> V#{<<"satisfied">> => maps:get(list_to_binary(P),V,false)}.
+inspect_device(A) ->
+    Name=inspect_origin(A),
+    case maps:find(deviceid,A) of
+        error -> emit(request(Name,#{<<"method">> => <<"snapshot">>}));
+        {ok,Text} ->
+            Id=inspect_id(Name,Text),
+            emit(request(Name,#{<<"method">> => <<"inspect">>,<<"device">> => Id}))
+    end.
+inspect_origin(#{devicename := _}=A) -> one_name(A);
+inspect_origin(_) ->
+    case ba_cli_store:names() of
+        [Name] -> Name;
+        _ -> fail(2,<<"Supply --devicename to select a local Device.">>)
+    end.
+inspect_id(Name,Text) ->
+    Prefix=unicode:characters_to_binary(string:uppercase(Text)),Size=byte_size(Prefix),
+    case ba_hex:valid(Prefix,Size) andalso Size=<64 of
+        true when Size=:=64 -> Prefix;
+        true ->
+            R=request(Name,#{<<"method">> => <<"snapshot">>}),
+            Ids=[maps:get(<<"device">>,R,<<>>)|[Id || #{<<"id">> := Id} <- maps:get(<<"devices">>,R,[])]],
+            case lists:usort([Id || Id <- Ids,binary:match(Id,Prefix)=:={0,Size}]) of
+                [Id] -> Id;
+                [] -> fail(1,<<"No known Device matches that ID prefix.">>);
+                _ -> fail(2,<<"Several Devices match. Supply a longer ID prefix.">>)
+            end;
+        false -> fail(2,<<"Supply a hexadecimal Device ID or prefix.">>)
+    end.
 inspect_session(A) ->
     Id=list_to_binary(maps:get(sessionid,A)),
     Candidates=case maps:find(devicename,A) of {ok,_} -> names(A);error -> ba_cli_store:names() end,
     Views=[R || N <- Candidates,R <- [request(N,#{<<"method">> => <<"snapshot">>})],maps:get(<<"session">>,maps:get(<<"session">>,R,#{}),null)=:=Id],
     case Views of [] -> fail(1,<<"No running authorized local view of that Session. Supply --devicename when needed.">>);_ -> emit(#{session => Id,views => Views}) end.
 download_log(A) ->
-    Name=one_name(A),Peer=list_to_binary(maps:get(deviceid,A)),
+    Text=case maps:find(deviceid,A) of {ok,Id} -> Id;error -> fail(2,<<"Supply --deviceid.">>) end,
+    Name=inspect_origin(A),Peer=inspect_id(Name,Text),
     Query=#{<<"method">> => <<"inspect">>,<<"device">> => Peer,<<"log">> => list_to_binary(maps:get(log,A)),
             <<"offset">> => 0,<<"length">> => ba_inspection:chunk_size()},
     First=log_chunk(Name,Query),Path=maps:get(output,A),

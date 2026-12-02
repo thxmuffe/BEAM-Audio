@@ -22,36 +22,30 @@ loop(Id,Cap) ->
                     functions => [<<(atom_to_binary(M))/binary,":",(atom_to_binary(F))/binary>> || {M,F,_,_} <- Stack]}) end,
             loop(Id,Cap)
     end.
-command(#{<<"op">> := <<"start_runtime">>},_,_) -> ensure_started(),ba_device_state:snapshot();
+command(#{<<"op">> := Op},_,_) when Op=:= <<"start_runtime">>;Op=:= <<"start_app">> ->
+    ensure_started(),ba_device_state:snapshot();
 command(#{<<"op">> := <<"chat_history">>},_,_) -> ba_chat:history();
 %% The app path: the same Device API the windows use (it also records Session memory).
 %% Like the CLI and the apps: the app layer, so the audio worker runs.
 command(#{<<"op">> := <<"configure_app">>},_,_) ->
-    application:load(ba_core),result(ba_device_state:configure(#{platform => mac,consent => #{speaker => false,microphone => false,broadcast => false}}));
+    application:load(ba_device),result(ba_device_state:configure(#{platform => mac,consent => #{speaker => false,microphone => false,broadcast => false}}));
 %% Through the Device's tabs, as the apps send it; follow the tab it names.
 command(#{<<"op">> := <<"api">>,<<"request">> := Request},_,_) ->
-    ensure_started(),Reply=ba_sessions:request(Request),
-    case maps:get(session_id,Reply,null) of Tab when is_binary(Tab) -> ok=ba_session_scope:enter(Tab);_ -> ok end,
-    Reply;
+    ensure_started(),follow(ba_sessions:request(Request));
 command(#{<<"op">> := <<"crash_test_worker">>},_,_) ->
     logger:set_primary_config(level,error),logger:set_handler_config(default,level,critical),
-    {ok,Child}=supervisor:start_child(ba_session_scope:ref(ba_device_sup),
+    {ok,Child}=supervisor:start_child(ba_session_scope:ref(ba_session_device_sup),
         #{id => ba_crash_test_child,start => {?MODULE,crash_child,[]},restart => temporary}),
     Child ! crash,#{ok => true};
 command(#{<<"op">> := <<"set_observer">>},_,_) ->
-    application:set_env(ba_core,session_observer,true),#{ok => true};
-command(#{<<"op">> := <<"start_app">>},_,_) ->
-    application:load(ba_core),application:set_env(ba_core,restore_session_on_start,true),
-    ensure_started(),ba_device_state:snapshot();
+    application:set_env(ba_device,session_observer,true),#{ok => true};
 command(#{<<"op">> := <<"disconnect_app">>},_,_) -> result(ba_join:disconnect());
 command(#{<<"op">> := <<"create">>,<<"receptions">> := URLs},_,_) ->
-    start(#{mode => create,name => <<"Test gathering">>,receptions => URLs});
-command(#{<<"op">> := <<"join">>,<<"invitation">> := Link,<<"reception">> := Reception},_,_) ->
-    start(#{mode => join,invitation => Link,reception => Reception});
-command(#{<<"op">> := <<"create_session">>,<<"name">> := Name,<<"receptions">> := URLs},_,_) ->
-    ensure_started(),result(ba_join:create(Name,URLs,undefined));
-command(#{<<"op">> := <<"join_session">>,<<"invitation">> := Link},_,_) ->
-    ensure_started(),result(ba_join:join(Link));
+    start(#{<<"method">> => <<"create_session">>,<<"name">> => <<"Test gathering">>,<<"receptions">> => URLs});
+command(#{<<"op">> := <<"join">>}=Request,_,_) ->
+    start((maps:remove(<<"op">>,Request))#{<<"method">> => <<"join_session">>});
+command(#{<<"op">> := Op}=Request,_,_) when Op=:= <<"create_session">>;Op=:= <<"join_session">> ->
+    start((maps:remove(<<"op">>,Request))#{<<"method">> => Op});
 command(#{<<"op">> := <<"leave_session">>},_,_) -> ensure_started(),result(ba_join:leave());
 command(#{<<"op">> := <<"kick_everyone">>},_,_) -> ensure_started(),result(ba_join:kick_everyone());
 command(#{<<"op">> := <<"session_status">>},_,_) -> ensure_started(),ba_join:status();
@@ -63,7 +57,7 @@ command(#{<<"op">> := <<"lifecycle">>},_,_) ->
       mailboxes => lists:sum([try map_size(maps:get(boxes,sys:get_state(P,1000),#{})) catch exit:_ -> 0 end
           || P <- maps:values(ba_reception_sup:connections())]),
       live => [atom_to_binary(N) || N <- [ba_session_runtime_sup,ba_session,
-        ba_device_sup,ba_reads,ba_clock_sup,ba_clock,
+        ba_session_device_sup,ba_reads,ba_clock_sup,ba_clock,
         ba_audio_sup,ba_audio_receiver],is_pid(ba_session_scope:whereis(N))]};
 %% Scheduler evidence (OTP system_monitor): which processes/ports held a
 %% scheduler or garbage-collected for longer than 40 ms. Test diagnostics only.
@@ -150,7 +144,7 @@ command(#{<<"op">> := <<"snapshot">>},_,_) ->
     #{reception => ba_reception:status(),membership => ba_session:status(),heard => ba_gossip:heard(),
       rejected => maps:get(rejected,sys:get_state(ba_session_scope:ref(ba_gossip))),
       node => atom_to_binary(node()),nodes => [atom_to_binary(N) || N <- nodes()],
-      children => lists:sort([atom_to_binary(N) || {N,_,_,_} <- supervisor:which_children(ba_sup),is_atom(N)])};
+      children => lists:sort([atom_to_binary(N) || {N,_,_,_} <- supervisor:which_children(ba_device_sup),is_atom(N)])};
 %% A signed read and its signed answer blocks (ba_reads).
 command(#{<<"op">> := <<"capabilities">>,<<"peer">> := Peer},_,_) ->
     result(ba_reads:read(Peer,#{<<"read">> => <<"capabilities">>,<<"metrics">> => false},7000));
@@ -189,7 +183,7 @@ command(#{<<"op">> := <<"backend_ids">>},_,_) ->
         nomatch = binary:match(term_to_binary(Spec),Private)
      end || URL <- maps:keys(ba_reception_sup:connections())],
     #{processes => maps:from_list([{atom_to_binary(N),list_to_binary(pid_to_list(ba_session_scope:whereis(N)))} || N <-
-        [ba_reception,ba_session,ba_device_sup,ba_reads,ba_clock]])};
+        [ba_reception,ba_session,ba_session_device_sup,ba_reads,ba_clock]])};
 command(#{<<"op">> := <<"reception_crash">>,<<"reception">> := URL},_,_) ->
     P = maps:get(URL,ba_reception_sup:connections()),exit(P,kill),#{ok => true};
 command(_,_,_) -> #{ok => false,error => <<"unknown_probe_command">>}.
@@ -198,34 +192,44 @@ restarted(Old) ->
         New when is_pid(New),New=/=Old -> ok;
         _ -> timer:sleep(10),restarted(Old)
     end.
-ensure_started() ->
-    case whereis(ba_sup) of
+ensure_started() -> _=ensure_started(#{}),ok.
+ensure_started(Options) ->
+    case whereis(ba_device_sup) of
         undefined ->
-            application:load(ba_core),
+            application:load(ba_device),
             %% A test's local time server (local_sntp.py), else the system clock.
-            application:set_env(ba_core,clock_reference,case os:getenv("BA_TEST_SNTP_PORT") of
+            application:set_env(ba_device,clock_reference,case os:getenv("BA_TEST_SNTP_PORT") of
                 false -> system;
                 Port -> {ntp,"127.0.0.1",list_to_integer(Port)}
             end),
             case os:getenv("BA_TEST_NEIGHBOUR_TARGET") of
-                "1" -> application:set_env(ba_core,neighbour_target,1);
+                "1" -> application:set_env(ba_device,neighbour_target,1);
                 _ -> ok
             end,
             case os:getenv("BA_TEST_LOOPBACK_ICE") of
                 "1" ->
-                    application:set_env(ba_core,direct_stun_urls,[]),
+                    application:set_env(ba_device,direct_stun_urls,[]),
                     os:putenv("BA_LOCAL_IP","127.0.0.1");
                 _ -> ok
             end,
-            {ok,_} = ba_runtime:start(),
+            {ok,Reply} = beamaudio:start(Options),
             %% Like every app and the CLI: work in the Device's first tab.
             #{sessions := [#{id := Tab}|_]} = ba_sessions:request(#{<<"method">> => <<"list_sessions">>}),
-            ok = ba_session_scope:enter(Tab);
-        _ -> ok
+            ok = ba_session_scope:enter(Tab),follow(Reply);
+        _ ->
+            case maps:find(session,Options) of
+                {ok,Request} -> follow(ba_sessions:request(Request#{<<"session">> => ba_session_scope:current()}));
+                error -> #{}
+            end
     end.
-start(Config) ->
-    ensure_started(),
-    result(ba_join:start(Config)).
+follow(Reply) ->
+    case maps:get(session_id,Reply,null) of Tab when is_binary(Tab) -> ok=ba_session_scope:enter(Tab);_ -> ok end,
+    Reply.
+start(Request) ->
+    case ensure_started(#{session => Request}) of
+        #{<<"error">> := null} -> result(ok);
+        #{<<"error">> := Error} -> result({error,Error})
+    end.
 result(ok) -> #{ok => true};
 result({ok,V}) -> #{ok => true,value => V};
 result({error,R}) -> #{error => R}.

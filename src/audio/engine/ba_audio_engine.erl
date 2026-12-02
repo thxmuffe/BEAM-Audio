@@ -49,9 +49,9 @@ send_command(Pid,Command) -> gen_server:send_request(Pid,{command,Command}).
 
 executable() ->
     case ba_settings:env("BA_AUDIO_ENGINE") of
-        %% Source-tree runtimes (CLI, Web UI): ba_core is built at
-        %% builds/intermediates/control/default/lib/ba_core; apps set the variable.
-        false -> program(filename:absname(filename:join([code:lib_dir(ba_core),"..","..","..","..",".."])));
+        %% Source-tree runtimes (CLI, Web UI): ba_device is built at
+        %% builds/intermediates/control/default/lib/ba_device; apps set the variable.
+        false -> program(filename:absname(filename:join([code:lib_dir(ba_device),"..","..","..","..",".."])));
         Path -> Path
     end.
 %% The engine built into a builds/ folder (CLI/ba_audio_engine, .exe on Windows).

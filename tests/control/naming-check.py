@@ -30,7 +30,8 @@ for repository in (ROOT, WORKSPACE / 'OpenSound'):
             errors.append(f'{repository.name}/{relative}: obsolete vocabulary')
         if repository == ROOT and path.suffix == '.erl':
             module = re.search(r'^-module\((\w+)\)\.', content, re.M)
-            if not module or module[1] != path.stem or not path.stem.startswith('ba_'):
+            # beamaudio is the documented Device entry point (docs/NAMING.md).
+            if not module or module[1] != path.stem or not (path.stem.startswith('ba_') or path.stem == 'beamaudio'):
                 errors.append(f'{repository.name}/{relative}: module must match its ba_ filename')
 assert not errors, '\n'.join(errors)
 print(f'PASS: {checked} project-owned text files use current names')

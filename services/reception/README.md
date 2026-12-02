@@ -45,11 +45,15 @@ cannot route new clients. The authentication domain remains unchanged.
 
 ## TURN relay in the same container (2026-12-02)
 
+This section describes the optional relay experiment. The [direct transport
+plan](../../docs/PLAN.md#direct-transport) supersedes its proposed deployment.
+
 Some networks allow no direct path between Devices: Wi-Fi that isolates its
 clients and has no NAT hairpinning (school and office login networks),
 or carrier NAT on both sides. The container image therefore also runs
 [coturn](https://github.com/coturn/coturn) as a separate process
-(`start.sh`); audio never passes through the BEAM. With `BA_TURN_SECRET` set,
+(`start.sh`). When a Device selects a TURN path, coturn forwards every
+datagram on that path, including gossip or native audio. With `BA_TURN_SECRET` set,
 Reception sends each authenticated Device a `turn` message after `ready`:
 coturn's time-limited REST credentials (username `EXPIRY:DEVICE_ID`, password
 the HMAC-SHA1 of it under the secret), renewed at half their lifetime. The
@@ -91,7 +95,7 @@ bash services/reception/run.sh
 ```
 
 New Sessions use the public BEAM Audio Reception configured in
-`src/ba_core.app.src` (`default_reception_url`); an invitation
+`src/ba_device.app.src` (`default_reception_url`); an invitation
 carries its Session's Reception, so joining needs no URL entry. Never use a
 localhost URL on a different device: localhost always refers to that device.
 

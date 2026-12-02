@@ -6,8 +6,10 @@ idle_link() -> {ok,spawn_link(fun Loop() -> receive stop -> ok;_ -> Loop() end e
 
 command_parser_and_no_restore_command_test() ->
     Spec=ba_cli:spec("/tmp"),
-    ?assertMatch({ok,#{enable := "speaker"},_,_},argparse:parse(["new","device","--devicename","one","--createsession","--enable","speaker"],Spec,#{progname => "beam-audio"})),
-    ?assertMatch({error,_},argparse:parse(["start","device","--devicename","one"],Spec,#{progname => "beam-audio"})),
+    ?assertMatch({ok,#{enable := "speaker"},_,_},argparse:parse(["new","device","--devicename","one","--createsession","--enable","speaker"],Spec,#{progname => "beamaudio"})),
+    ?assertMatch({error,_},argparse:parse(["start","device","--devicename","one"],Spec,#{progname => "beamaudio"})),
+    ?assertMatch({ok,#{deviceid := "1298214989847"},["beamaudio","inspect"],_},
+        argparse:parse(["inspect","--deviceid","1298214989847"],Spec,#{progname => "beamaudio"})),
     ?assertMatch({ok,#{web_assets := "/tmp",web_port := 0},_,_},
         argparse:parse(["new","device","--devicename","one","--web-assets","/tmp","--web-port","0"],Spec,#{progname => "beamaudio"})),
     ?assertMatch({ok,#{devicename := "one",all := true},_,_},

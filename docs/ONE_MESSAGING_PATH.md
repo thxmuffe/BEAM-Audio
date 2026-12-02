@@ -21,7 +21,7 @@ carries onto gossip and the direct path, then removes it.
 |---|---|---|
 | Stream setup | `subscribe`, `accepted`, `rejected`, `signal.endpoint`, `signal.stream`, `state`, `close` | `ba_audio_receiver`, `ba_media_session` |
 | Stream liveness | link lease: `audio_link_up`, `_renewed`, `_down`; a hello every 10 s per subscribed publisher (`maintain_links`) | `ba_audio_receiver` |
-| Peer reads | `capabilities.read/reply/error`, `inspect.read/reply/error` | `ba_monitor`, `ba_device_api` (Inspector, CLI) |
+| Peer reads | `capabilities.read/reply/error`, `inspect.read/reply/error` | `ba_monitor`, `ba_device_api` (CLI) |
 | Exclusion | `exclude/1` closes the link | `ba_device_state` |
 
 Every Session request already travels as an addressed `request:<id>`
@@ -85,7 +85,7 @@ that. The first step measures real descriptions from the Mac, iPhone and
 Windows logs. If needed, the description travels as compact fields
 (credentials plus at most 8 candidates, as `path` does), not as SDP text.
 
-### 3. Inspector reads: a request record, answers in blocks
+### 3. CLI reads: a request record, answers in blocks
 
 Reads return up to several kB (log chunks of 8 kB, capabilities with
 metrics), which never fit one datagram. They are rare, manual and go to one
@@ -194,7 +194,7 @@ ancestor lookup stay. If Elixir should stay limited to protocol libraries,
      change. Owner check: Mac ↔ iPhone ↔ Windows audio, pause, stop,
      speaker off/on and Wi-Fi off/on. Every Device must run this build,
      because older builds set up streams over the link protocol.
-5. **Inspector reads in blocks. Built 2026-11-30** (design 3): `ba_reads`.
+5. **CLI reads in blocks. Built 2026-11-30** (design 3): `ba_reads`.
    A read is a `request:` record of kind `read` (`capabilities` with or
    without metrics, or an `inspect` log chunk). The answer is CBOR split
    into `answer:<id>:<n>` records of at most 720 data bytes (at most 32

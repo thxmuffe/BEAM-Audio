@@ -1,4 +1,4 @@
--module(ba_sup).
+-module(ba_device_sup).
 -behaviour(supervisor).
 -export([start_link/0, init/1]).
 

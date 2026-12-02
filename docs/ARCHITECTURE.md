@@ -5,7 +5,7 @@ DSP code. OpenSound owns commercial UI and packaging. Core builds independently.
 
 ## Shared Device model
 
-CLI, Inspector and web UI submit commands to the shared Device API. DeviceWeb
+The CLI and web UI submit commands to the shared Device API. DeviceWeb
 and the CLI route Session commands through `ba_sessions`; Device configuration
 and persistent settings belong to the backend, not each client. Clients attached
 to the same running Device share that memory. An explicitly created observer is
@@ -30,6 +30,22 @@ join certificate proves admission. Privileges (`grant`, `on_air`,
 `kick_everyone`) are conventions each Device promises and nobody verifies
 (PLAN 4d). Saved Device identity and privileges survive ordinary Leave and
 shutdown. See [Session admission and policy](SESSION_MEMBERSHIP.md).
+
+## Device-to-Device transport
+
+Session data travels directly between Devices. Gossip uses accepted neighbour
+links while a Device participates in the Session. Native media connections
+start when a listener subscribes to an on-air source and end with the subscription. Today
+the media connection terminates at the publishing Device. A future Device-based
+media distribution design can change that endpoint.
+
+Each layer chooses its own direct network path and can try another available
+interface, such as cellular on a phone. Reception authenticates Devices,
+offers possible contacts and carries bounded ICE setup envelopes for direct
+links at join or repair. The target permits only that setup traffic through
+Reception. Application messages and media use Device-to-Device paths. When
+no such path can be established, the Device stays disconnected or continues
+through its other neighbours. See the [current implementation gaps](PLAN.md#direct-transport).
 
 ## Session gossip: the river
 
@@ -70,8 +86,8 @@ the same route. Both first-contact and callback ICE promises use
 the same signature and freshness checks, revision history and topic handler.
 The envelope carries the temporary return route. Each Device counts only
 connected links it has accepted. Startup finishes at the target or after eight
-seconds. Path failures update the local view. Ongoing discovery and replacement
-are deferred.
+seconds. After losing a neighbour, a Device tries contacts from its last sample
+before asking Reception for a fresh one.
 
 Communication is one way: nothing waits for a reply. Requests are records
 everyone keeps: a Device wishes for a privilege or a Session setting
@@ -105,7 +121,7 @@ signalling, timing metadata and bounded diagnostics cross the BEAM boundary.
 See [Session time](SESSION_TIME.md), the [audio engine](AUDIO_ENGINE.md) and
 [Session streams](SESSION_STREAMS.md).
 
-Routine work targets relevant peers and active streams. A CLI Inspector can
+Routine work targets relevant peers and active streams. The CLI can
 explicitly collect wider Session diagnostics. Relaying across neighbours at
 large Session sizes remains planned work. Swift hosts keep OS permission and
 identity handling and reuse the web UI and the shared BEAM APIs.
@@ -117,7 +133,15 @@ the CLI's included, runs in its own `ba_session_sup` OTP tree; `ba_session_scope
 state under `sessions/<SessionId>/`. OTP ancestor metadata supplies the scope
 to supervised children; explicitly spawned helpers inherit it. Scoped names
 are `{Scope,Name}` in one local Elixir `Registry` (`ba_registry`, started by
-`ba_sup`); Distributed Erlang is not enabled.
+`ba_device_sup`); Distributed Erlang is not enabled.
+
+```
+ba_device (application) → ba_device_sup        the Device
+  settings, Device configuration, saved Sessions, Reception connections, ba_sessions
+  ba_session_sup, one per Session               Reception mailbox, ba_join
+    ba_session_runtime_sup                      membership, gossip, chat, clock
+      ba_session_device_sup → ba_session_device_handler, its Workers
+```
 
 Identity and Session memory belong to the Device. `ba_reception_sup` shares one
 `ba_reception_connection` connection per URL, dispatching mailboxes to the owning Session and

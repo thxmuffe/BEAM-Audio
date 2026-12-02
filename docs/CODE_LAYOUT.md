@@ -5,7 +5,7 @@ how it got here.
 
 The model: Devices talk in gossip, directly or through Reception. A Session is
 only the namespace of one invitation link. Every Device behaves the same, a
-helper like an Inspector included: it is a Device without audio. Erlang decides
+including a CLI Device used to observe without audio. Erlang decides
 and connects; native code owns the audio.
 
 A Device is one app process with three layers: its UI, the BEAM runtime
@@ -29,8 +29,8 @@ put them together are in `src/Apps/<platform>` (OpenSound),
 ## Layout
 
 ```
-rebar.config            builds the Device runtime (ba_core); unit tests in test/
-src/                    ba_app, ba_sup, ba_runtime, ba_core.app.src   (Erlang only)
+rebar.config            builds the Device runtime (ba_device); unit tests in test/
+src/                    ba_app, ba_device_sup, beamaudio, ba_device.app.src   (Erlang only)
   audio/                engine/  streams/  diagnostics/
   network/              protocol/  gossip/  reception/  invitation/  authentication/
   device/               (own resources)  configuration/  clock/  requests/  monitoring/
@@ -52,8 +52,8 @@ signaling server and libp2p a rendezvous point; a Session is what others call
 a room.
 
 ### Top: the Device runtime
-ba_app, ba_sup, ba_runtime: the OTP application, the root supervisor and the
-runtime start.
+ba_app, ba_device_sup, beamaudio: the Device's OTP application, its root
+supervisor and its start.
 
 ### `bridge/`: between the BEAM and the app around it
 | Module | Responsibility |
@@ -79,7 +79,7 @@ Windows).
 |---|---|
 | ba_device_permission | execution checks for local uses |
 | ba_device_label | display name and OS metadata |
-| ba_device_handler, ba_device_sup, ba_device_worker_sup | capabilities and the audio Worker |
+| ba_session_device_handler, ba_session_device_sup, ba_session_device_worker_sup | capabilities and the audio Worker |
 | ba_device_state | consent, capabilities, exclusions, the UI snapshot |
 | ba_playback_control | Music control on this Device |
 
@@ -171,7 +171,7 @@ deployed.
 ### `device/monitoring/` (every Device can monitor; audio's own in `audio/diagnostics/`)
 | Module | Responsibility |
 |---|---|
-| ba_monitor | Session observation for monitor and Inspectors |
+| ba_monitor | Session observation for the CLI |
 | ba_inspection | capability and log reads |
 | ba_diagnostics | failure counters |
 | ba_crash_notices | crashes to chat |
@@ -182,9 +182,11 @@ deployed.
 | ba_audio_diagnostics, ba_audio_observer | audio projections for monitors and chat, levels |
 
 ### `src/cli/`
-The command-line Device: its launcher (`beam-audio`, `build.sh`) and its
-Erlang modules (ba_cli, ba_cli_device, ba_cli_monitor, ba_cli_store), which
-are part of ba_core.
+The command-line Device is the `beamaudio.escript` program, started by the
+`scripts/cli/beamaudio` (macOS, Linux) and `beamaudio.cmd` (Windows) commands,
+and built by `build.sh`.
+Its Erlang modules (ba_cli, ba_cli_device, ba_cli_monitor, ba_cli_store)
+are part of ba_device.
 
 ### `native/audio_engine/`
 `core/`: the platform-independent C++ engine (speaker and timing, capture, FLAC,

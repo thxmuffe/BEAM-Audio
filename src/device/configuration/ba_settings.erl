@@ -5,7 +5,7 @@
 %% the last saved settings.
 %%
 %% It is also the single read path for launch configuration: environment
-%% variables and ba_core application settings are read through env/1 and app/2,
+%% variables and ba_device application settings are read through env/1 and app/2,
 %% and the file may override either ({environment,#{}} and {runtime,#{}}).
 %% Secrets never pass through here.
 -module(ba_settings).
@@ -43,11 +43,11 @@ env(Name,Default) ->
                 _ -> os:getenv(Name,Default)
             end
     end.
-%% A ba_core application setting, unless the file overrides it.
+%% A ba_device application setting, unless the file overrides it.
 app(Key) ->
     case maps:find(Key,get(runtime,#{})) of
         {ok,V} -> {ok,V};
-        error -> application:get_env(ba_core,Key)
+        error -> application:get_env(ba_device,Key)
     end.
 app(Key,Default) -> case app(Key) of {ok,V} -> V;undefined -> Default end.
 
@@ -82,7 +82,7 @@ put_value(Key,Value,S) ->
     Old=get(Key,undefined),
     ets:insert(?TABLE,{Key,Value}),
     case (Key=:=mic_live orelse Key=:=muted) andalso Value=/=Old of
-        true -> [gen_server:cast(P,audio_changed) || P <- [ba_device_handler|ba_session_scope:all(ba_device_handler)]];
+        true -> [gen_server:cast(P,audio_changed) || P <- [ba_session_device_handler|ba_session_scope:all(ba_session_device_handler)]];
         false -> ok
     end,
     later(S).

@@ -1,6 +1,6 @@
 %% Local Session namespaces. Device identity, contacts and Reception sockets stay shared.
 %% A scoped process is named {Scope, Name} in one local Registry (Elixir's,
-%% started by ba_sup), which drops the name when the process exits.
+%% started by ba_device_sup), which drops the name when the process exits.
 -module(ba_session_scope).
 -export([init/0,registry/0,name/2,all/1,enter/1,current/0,run/2,ref/1,registration/1,whereis/1,
          new_table/2,table/1,state_directory/1,set_env/2,unset_env/1,get_env/1,get_env/2,
@@ -8,13 +8,13 @@
 -define(TABLE,ba_session_registry).
 -define(REGISTRY,ba_registry).
 init() -> ets:new(?TABLE,[named_table,public,set,{read_concurrency,true}]),ok.
-%% The child spec of the one Registry, for ba_sup.
+%% The child spec of the one Registry, for ba_device_sup.
 registry() -> #{id => ?REGISTRY,start => {'Elixir.Registry',start_link,[[{keys,unique},{name,?REGISTRY}]]},
                 type => supervisor,shutdown => infinity}.
 %% The name of process Name in Scope.
 name(Scope,N) -> {via,'Elixir.Registry',{?REGISTRY,{Scope,N}}}.
 %% The process named Name in every scope; none while no Registry runs (no
-%% ba_sup, so no scope either).
+%% ba_device_sup, so no scope either).
 all(N) ->
     case erlang:whereis(?REGISTRY) of
         undefined -> [];
@@ -65,9 +65,9 @@ state_directory(Name) ->
         {Root,undefined,_} -> Root;
         {Root,Scope,_} -> filename:join([Root,"sessions",binary_to_list(Scope)])
     end.
-set_env(Key,Value) -> case current() of undefined -> application:set_env(ba_core,Key,Value);
+set_env(Key,Value) -> case current() of undefined -> application:set_env(ba_device,Key,Value);
     Scope -> ets:insert(?TABLE,{{env,Scope,Key},Value}),ok end.
-unset_env(Key) -> case current() of undefined -> application:unset_env(ba_core,Key);
+unset_env(Key) -> case current() of undefined -> application:unset_env(ba_device,Key);
     Scope -> ets:delete(?TABLE,{env,Scope,Key}),ok end.
 get_env(Key) -> case current() of undefined -> ba_settings:app(Key);Scope ->
     case ets:lookup(?TABLE,{env,Scope,Key}) of [{_,V}] -> {ok,V};[] -> ba_settings:app(Key) end end.

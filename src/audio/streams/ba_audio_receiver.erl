@@ -82,7 +82,7 @@ notify(#{offers := Offers,sources := Sources,subscriptions := Subs},
 notify(S,Next) ->
     case automation_view(S)=:=automation_view(Next) of
         true -> ok;
-        false -> ba_device_handler:audio_input_changed()
+        false -> ba_session_device_handler:audio_input_changed()
     end.
 
 %% Ignore retries, transport counters and timing: report only what automation uses.

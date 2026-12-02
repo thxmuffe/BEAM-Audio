@@ -19,7 +19,7 @@ newest_publication_supplies_the_offer_and_off_air_removes_it_test() ->
 %% Audio automation wakes for offer availability, not re-announcements.
 offer_availability_notifies_audio_automation_test() ->
     fixture(fun(S,Peer) ->
-        true=register(ba_device_handler,self()),
+        true=register(ba_session_device_handler,self()),
         try
             Key= <<"microphone">>,Wire=wire(Key),
             {noreply,Live}=ba_audio_receiver:handle_info({publication,Peer,publication(Key,1,Wire)},S),
@@ -28,7 +28,7 @@ offer_availability_notifies_audio_automation_test() ->
             receive {'$gen_cast',audio_input_changed} -> error(repeated_offer_woke_worker) after 0 -> ok end,
             {noreply,_}=ba_audio_receiver:handle_info({publication,Peer,publication(Key,3,null)},Again),
             audio_input_changed()
-        after unregister(ba_device_handler) end
+        after unregister(ba_session_device_handler) end
     end).
 
 audio_input_changed() ->

@@ -5,12 +5,11 @@
 %% A new Device starts in tight; presets write real settings; advanced only reveals them.
 presets_test() ->
     Env=[{K,os:getenv(K)} || K <- ["BA_STATE_DIR","BA_IDENTITY_SEED"]],
-    Old=[{K,application:get_env(ba_core,K)} || K <- [restore_session_on_start,device_default_preset]],
+    Old=[{device_default_preset,application:get_env(ba_device,device_default_preset)}],
     Dir=filename:join("/tmp","ba-presets-"++integer_to_list(erlang:unique_integer([positive]))),
     ok=file:make_dir(Dir),os:putenv("BA_STATE_DIR",Dir),os:putenv("BA_IDENTITY_SEED",lists:duplicate(64,$C)),
-    application:set_env(ba_core,restore_session_on_start,false),
-    application:unset_env(ba_core,device_default_preset),
-    {ok,Sup}=ba_sup:start_link(),unlink(Sup),
+    application:unset_env(ba_device,device_default_preset),
+    {ok,Sup}=ba_device_sup:start_link(),unlink(Sup),
     try
         Snap=fun() -> ba_device_config:snapshot() end,Pol=fun(K) -> maps:get(K,maps:get(policies,Snap())) end,
         ?assertEqual(tight,maps:get(preset,Snap())),
@@ -45,19 +44,17 @@ presets_test() ->
     after
         gen_server:stop(Sup,shutdown,5000),file:del_dir_r(Dir),
         [case V of false -> os:unsetenv(K);_ -> os:putenv(K,V) end || {K,V} <- Env],
-        [case V of undefined -> application:unset_env(ba_core,K);{ok,X} -> application:set_env(ba_core,K,X) end || {K,V} <- Old]
+        [case V of undefined -> application:unset_env(ba_device,K);{ok,X} -> application:set_env(ba_device,K,X) end || {K,V} <- Old]
     end.
 
 device_wide_consent_test() ->
     Env=[{K,os:getenv(K)} || K <- ["BA_STATE_DIR","BA_IDENTITY_SEED"]],
-    Keys=[restore_session_on_start,device_default_preset],
-    Old=[{K,application:get_env(ba_core,K)} || K <- Keys],
+    Old=[{device_default_preset,application:get_env(ba_device,device_default_preset)}],
     Dir=filename:join("/tmp","ba-consent-"++integer_to_list(erlang:unique_integer([positive]))),
     ok=file:make_dir(Dir),os:putenv("BA_STATE_DIR",Dir),os:putenv("BA_IDENTITY_SEED",lists:duplicate(64,$B)),
-    application:set_env(ba_core,restore_session_on_start,false),
     %% These tests start from the plain defaults; the presets have their own test below.
-    application:set_env(ba_core,device_default_preset,advanced),
-    {ok,Sup}=ba_sup:start_link(),unlink(Sup),
+    application:set_env(ba_device,device_default_preset,advanced),
+    {ok,Sup}=ba_device_sup:start_link(),unlink(Sup),
     try
         ?assertNot(maps:get(speaker,ba_device_state:consent())),
         A=maps:get(session_id,ba_sessions:request(#{<<"method">> => <<"new_session">>})),
@@ -154,7 +151,7 @@ device_wide_consent_test() ->
     after
         gen_server:stop(Sup,shutdown,5000),file:del_dir_r(Dir),
         [case V of false -> os:unsetenv(K);_ -> os:putenv(K,V) end || {K,V} <- Env],
-        [case V of undefined -> application:unset_env(ba_core,K);{ok,X} -> application:set_env(ba_core,K,X) end || {K,V} <- Old]
+        [case V of undefined -> application:unset_env(ba_device,K);{ok,X} -> application:set_env(ba_device,K,X) end || {K,V} <- Old]
     end.
 wait_config(_,0) -> error(config_not_restarted);
 wait_config(Old,N) -> case whereis(ba_device_config) of

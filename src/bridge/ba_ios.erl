@@ -4,18 +4,18 @@
 main() ->
     Root = code:root_dir(),
     code:add_paths(filelib:wildcard(filename:join([Root, "lib", "*", "ebin"]))),
-    ok = application:load(ba_core),
+    ok = application:load(ba_device),
     ba_bridge:file_log(),
     %% iOS cannot spawn inet_gethost. Resolve through the statically linked
     %% prim_net NIF, then let Gun look up the original hostname in this VM.
     ok = inet_db:set_lookup([file]),
-    application:set_env(ba_core, reception_resolver, {?MODULE, resolve_host}),
-    application:set_env(ba_core, clock_resolver, {?MODULE, resolve_host}),
+    application:set_env(ba_device, reception_resolver, {?MODULE, resolve_host}),
+    application:set_env(ba_device, clock_resolver, {?MODULE, resolve_host}),
     CA = filename:join(code:root_dir(), "cacerts.pem"),
-    case filelib:is_file(CA) of true -> application:set_env(ba_core, reception_cacertfile, CA); false -> ok end,
+    case filelib:is_file(CA) of true -> application:set_env(ba_device, reception_cacertfile, CA); false -> ok end,
     %% The embedded app is always an unnamed, scoped Session Device.
     {ok, _} = application:ensure_all_started(crypto),
-    {ok, _} = application:ensure_all_started(ba_core),
+    {ok, _} = beamaudio:start(),
     Proof = #{status => <<"running">>, otp => list_to_binary(erlang:system_info(otp_release)),
               erts => list_to_binary(erlang:system_info(version)),
               os_pid => list_to_binary(os:getpid()), node => atom_to_binary(node())},

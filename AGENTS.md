@@ -18,7 +18,8 @@ host cannot hold reports UNAVAILABLE, which never counts as passed.
 
 ## Start with the CLI for Session diagnostics
 
-The public CLI can join an existing Session from its invitation and inspect its
+The full name is `beamaudio-cli`. Use **CLI** in conversation and UI. The
+`beamaudio` command can join an existing Session from its invitation and inspect its
 Devices from a terminal; no product UI is required. Read
 [CLI usage](src/cli/README.md) before writing a custom probe or driving an
 app to investigate runtime/audio behavior. Use the public CLI for high-level
@@ -49,9 +50,9 @@ and regression tests before adding bespoke switches or internal probes. It does
 not expose arbitrary Erlang module/function calls.
 
 For an agent-created observer, use a private invitation file and a separate
-temporary `BA_CLI_HOME`, keep audio OFF, and retain the visible **Inspector Mac**
-(or Inspector + platform) label. Inspectors are ordinary Devices, with no extra
-privileges; their name must distinguish them from the user's app. At completion,
+temporary `BA_CLI_HOME`, keep audio OFF, and retain the visible **CLI Mac**
+(or CLI + platform) label. A CLI observer is an ordinary Device with the
+Session privileges it holds. At completion,
 stop only the observer you created (`stop device --devicename ba-monitor-SESSION_ID`)
 unless the user requests continued monitoring. Do not stop the user's Devices.
 Compare fresh counter samples and meter age/stage; moving meters or counters
@@ -154,7 +155,7 @@ Act as an experienced **Erlang/OTP architect**, not merely a coding assistant.
   peers and active streams. Full Session diagnostics must be explicitly
   requested observer work, not a background dependency of ordinary Devices.
 - Do not give mutually untrusted Session devices Distributed Erlang connectivity or the ability to invoke arbitrary remote functions. Keep supervision local and cross-device operations authenticated, allowlisted and scoped to explicit permissions.
-- `src/` holds only the Device runtime's Erlang (ba_core, built from the root
+- `src/` holds only the Device runtime's Erlang (ba_device, built from the root
   `rebar.config`), lower case and grouped by part of the system
   ([docs/CODE_LAYOUT.md](docs/CODE_LAYOUT.md)): `audio/`, `network/`,
   `device/`, `bridge/`, `cli/`, plus `styles/`. Components with their own
@@ -182,7 +183,7 @@ Keep computing capacity literal. **BEAM Audio** is the open-source
 technology; **OpenSound App** names only the commercial user interface. Use the
 canonical component terminology in docs/TERMINOLOGY.md. Core-owned Erlang modules,
 registered processes and native exports use the `ba_` prefix; the OTP application
-is `ba_core`, its facade is `ba_runtime`, and configuration uses `BA_*`. A
+is `ba_device`, its entry point is `beamaudio`, and configuration uses `BA_*`. A
 Subscription is persistent intent; a Media Session is a temporary transport.
 Use Session Clock and Playback Offset consistently. Legacy "cluster" names describe
 only explicitly trusted Distributed Erlang code, never the secure Session boundary.

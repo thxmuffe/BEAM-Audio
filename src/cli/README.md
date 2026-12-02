@@ -1,6 +1,6 @@
-# BEAM Audio CLI — macOS
+# beamaudio-cli
 
-`beamaudio` (also available as `beam-audio`) manages real, headless Devices: independent unnamed Erlang VMs using
+`beamaudio` manages real, headless Devices: independent unnamed Erlang VMs using
 production Session gossip, clocks, OS audio and Device Handler automation. No
 OpenSound UI is required. This first version runs/manages processes locally on
 macOS; it does not deploy or launch processes on remote machines.
@@ -24,8 +24,8 @@ building. Standalone release distribution and Windows launch support are later.
 
 ## Windows
 
-The same escript runs on Windows; only the launcher differs. `scripts\cli\beamaudio.cmd`
-(alias `scripts\cli\beam-audio.cmd`) prefers the pinned OTP from `./build.sh`
+The `beamaudio` command uses `scripts/cli/beamaudio.cmd` on Windows.
+This launcher prefers the pinned OTP from `./build.sh`
 (`builds\intermediates\Windows\otp`) and passes all arguments through:
 
 ```bat
@@ -166,8 +166,12 @@ only by the explicit credential command, not ordinary inspection. To read a
 remote participant's scoped capabilities through a local Device:
 
 ```sh
-beamaudio inspect device --devicename test1 --deviceid PUBLIC_DEVICE_ID
+beamaudio inspect --deviceid PUBLIC_DEVICE_ID
 ```
+
+Use a full Device ID or an unambiguous prefix of a known ID. With one local
+CLI Device, `inspect` selects it automatically. Use `--devicename` when
+several local Devices are available.
 
 Session inspection returns available authorized local views, not a global lookup;
 use `--devicename` to select one. A Session ID alone grants no access. There is no
@@ -201,8 +205,10 @@ The monitor remembers its last Session by default in owner-only `monitor.json`
 under `BA_CLI_HOME` (the normal Device-state directory when unset). Monitoring
 with `--devicename` remembers that Device's current invitation when available;
 `--invitation-file PATH` selects and remembers another Session. Next time,
-`beamaudio monitor --all` rejoins the remembered Session, even if its Inspector
-was stopped. No audio is enabled. An ended or unavailable Session is reported
+`beamaudio monitor --all` selects the remembered Session even if its CLI
+Device was stopped. The Device restores its saved participation through the
+same startup as `beamaudio new device`. A new Device uses the selected
+invitation to join. No audio is enabled. An ended or unavailable Session is reported
 as such; the monitor never creates a replacement.
 
 Use `--no-user-state` to skip remembered monitor selection and automatic
@@ -247,9 +253,9 @@ Meters appear only when available; check `meter_age_ms` and `meter_stage` along
 with `peak_db`/`rms_db`. This read does not enable capture or playback. Ordinary
 `wait --until audio-flowing` checks fresh counters and can pass for silence.
 
-Updated apps pass the OS Device name to OTP; named CLI Devices advertise their
-configured name and the observer advertises “Inspector Mac” (Inspector plus the
-platform name on other hosts). Its prefix remains visible in compact Device
+Updated apps pass the OS Device name to OTP. Named CLI Devices advertise their
+configured name. A CLI Device opened for observation advertises **CLI Mac**,
+or CLI plus the platform on other hosts. Its prefix remains visible in compact Device
 rows, so it cannot be mistaken for a second app. The name travels
 only in the existing signed opt-in diagnostic reply. Plain capability replies
 remain unchanged. Contact labels are used when a peer has no advertised name,
@@ -368,7 +374,7 @@ data channel/decoder) or `open`. Candidate *types* seen on each side appear as
 `mdns`, `srflx`, `prflx`, `relay`); addresses are never reported.
 `transport.ice.stun_urls` / `turn_urls` count the configured ICE server URLs,
 never credentials. Every platform uses `ba_media_session:ice_servers/0`: the
-`ba_transport` `native_ice_servers` override, else `ba_core` `direct_stun_urls`
+`ba_transport` `native_ice_servers` override, else `ba_device` `direct_stun_urls`
 (public STUN by default). No TURN relay is configured by default. A transport that stops before opening names its step in the
 failure reason: `setup_timeout_ice_checking`, `setup_timeout_no_answer`,
 `transport_failed_ice`, `transport_failed_dtls` and so on. The console prints
@@ -393,7 +399,7 @@ Names contain 1–48 letters/digits, dashes or underscores. Each Device uses an
 owner-only state directory beneath `filename:basedir(user_data,"beam-audio")/devices`;
 `BA_CLI_HOME` overrides that devices directory for isolated runs. Its new CLI
 identity is a 32-byte `identity.seed` file with mode 0600 in a 0700 directory;
-this is OS file protection, **not Keychain encryption**. App/Inspector identities
+this is OS file protection, **not Keychain encryption**. Native app identities
 and their Keychain entries are untouched. Native children do not receive the
 identity seed. The Unix socket is random per instance and mode 0600; commands
 also verify the recorded instance. Do not copy an identity into simultaneous VMs.
@@ -401,9 +407,10 @@ also verify the recorded instance. Do not copy an identity into simultaneous VMs
 `stop device --devicename test1,test2` leaves/ends gatherings and waits for local
 teardown; `kill device ...` explicitly terminates the verified runtime process.
 `--all` affects only this CLI's managed names. Stopping a Device preserves its Session return intent and privileges.
-Names/identity and Device audio settings/history remain. Live Session state is
-not saved. Run `new device` again under that name without `--enable` to resume
-settings in a new idle runtime; provide fresh creation/join flags when needed.
+Names, identity and Device audio settings/history remain. Run `new device`
+again under the same name to load those settings and return to saved Sessions,
+as the desktop and phone apps do. A new name starts with an empty state.
+Explicit creation, joining and audio flags apply after the Device starts.
 `start device` and saved group-startup recipes are not implemented.
 
 ## Configuration history
@@ -432,7 +439,7 @@ stopped. Every change is written within 200 ms and atomically (temporary file,
 then rename), so after a crash the Device starts from the last saved settings. An
 unreadable file is kept as `settings.config.broken` and the Device starts from
 defaults. Every configuration read goes through `ba_settings`: the file may
-override environment variables (`{environment,#{"BA_..." => "..."}}`) and ba_core
+override environment variables (`{environment,#{"BA_..." => "..."}}`) and ba_device
 application settings (`{runtime,#{key => value}}`). Secrets never go in it: the
 identity seed stays in its own private file. Hardware failure is separate
 observed state. Shared Offset, Session memory, ephemeral

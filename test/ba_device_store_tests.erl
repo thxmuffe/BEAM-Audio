@@ -2,7 +2,7 @@
 -include_lib("eunit/include/eunit.hrl").
 
 records_in_another_format_are_dropped_identity_is_retained_test() ->
-    Dir = filename:join("/tmp","ba_core-state-reset-"++integer_to_list(erlang:unique_integer([positive]))),
+    Dir = filename:join("/tmp","ba_device-state-reset-"++integer_to_list(erlang:unique_integer([positive]))),
     Saved = [{K,os:getenv(K)} || K <- ["BA_STATE_DIR","BA_IDENTITY_SEED"]],
     Names = [policy,authority,reception,audio_subscription],
     try

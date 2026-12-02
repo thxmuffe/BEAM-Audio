@@ -107,7 +107,7 @@ device_request(Command,#{record := Path}) ->
     Result;
 device_request(Command,_) ->
     %% The service is optional: it never creates a Device or enables audio.
-    true=is_pid(whereis(ba_sup)),
+    true=is_pid(whereis(ba_device_sup)),
     ba_sessions:request(Command).
 
 %% What the window shows, pushed when it changes (ba_view_stream). A closed

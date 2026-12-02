@@ -28,17 +28,17 @@ end).
 
 %% Launch configuration: the file overrides environment and application settings; secrets never come from it.
 file_overrides_launch_configuration_test() -> fixture(fun(_) ->
-    os:putenv("BA_SETTINGS_TEST","from-env"),application:set_env(ba_core,settings_test,from_app),
+    os:putenv("BA_SETTINGS_TEST","from-env"),application:set_env(ba_device,settings_test,from_app),
     ?assertEqual("from-env",ba_settings:env("BA_SETTINGS_TEST")),?assertEqual(from_app,ba_settings:app(settings_test,none)),
     ok=ba_settings:put(environment,#{"BA_SETTINGS_TEST" => "from-file","BA_IDENTITY_SEED" => "not-a-secret-source"}),
     ok=ba_settings:put(runtime,#{settings_test => from_file}),
     ?assertEqual("from-file",ba_settings:env("BA_SETTINGS_TEST")),?assertEqual(from_file,ba_settings:app(settings_test,none)),
     ?assertEqual(os:getenv("BA_IDENTITY_SEED"),ba_settings:env("BA_IDENTITY_SEED")),
-    os:unsetenv("BA_SETTINGS_TEST"),application:unset_env(ba_core,settings_test)
+    os:unsetenv("BA_SETTINGS_TEST"),application:unset_env(ba_device,settings_test)
 end).
 
 live_audio_buttons_notify_after_the_write_test() -> fixture(fun(_) ->
-    true=register(ba_device_handler,self()),
+    true=register(ba_session_device_handler,self()),
     try
         ok=ba_settings:put(mic_live,true),
         audio_setting_changed(mic_live,true),
@@ -47,7 +47,7 @@ live_audio_buttons_notify_after_the_write_test() -> fixture(fun(_) ->
         receive {'$gen_cast',audio_changed} -> error(unchanged_audio_input) after 0 -> ok end,
         ?assertEqual(true,ba_settings:update(muted,fun(X) -> not X end,false)),
         audio_setting_changed(muted,true)
-    after unregister(ba_device_handler) end
+    after unregister(ba_session_device_handler) end
 end).
 
 audio_setting_changed(Key,Value) ->

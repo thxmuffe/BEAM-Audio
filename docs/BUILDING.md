@@ -1,6 +1,6 @@
 # Building after the repository split
 
-Core uses `ba_*` / `ba_core` / `BA_*`. OpenSound resolves the sibling core through
+Core uses `ba_*` / `ba_device` / `BA_*`. OpenSound resolves the sibling core through
 `BEAM_AUDIO_ROOT`. Product sources are not needed for core compilation. Generated
 artifacts live under each repository's `builds/` directory.
 
@@ -30,7 +30,7 @@ From either repository on Windows (Git Bash, e.g. the VS Code terminal):
 In BEAM-Audio these prepare/compile the core runtime and the native audio
 engine for the chosen targets (on Windows: pinned OTP and rebar3, the core and
 `ba_audio_engine.exe`); they do not build commercial UIs,
-Inspector or independently deployed services. In OpenSound they then build the
+CLI or independently deployed services. In OpenSound they then build the
 products: `builds/macOS/OpenSound.app`, `builds/iOS/Debug-iphoneos/OpenSound.app` or
 `builds/Windows/OpenSound/OpenSound.exe`. Existing component builders may recheck core
 inputs; native tools reuse their normal build caches. These are incremental

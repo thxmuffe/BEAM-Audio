@@ -72,9 +72,9 @@ with tempfile.TemporaryDirectory(prefix='ba-cli-session-memory-') as directory:
         invitation_file.chmod(0o600)
         run('monitor', '--all', '--once', '--json', '--metrics', '--invitation-file', str(invitation_file))
         observer = inspect('ba-monitor-' + session_id)
-        assert observer['managed']['observer'] and observer['device_name'].startswith('Inspector Mac | ')
+        assert observer['managed']['observer'] and observer['device_name'].startswith('CLI Mac | ')
         assert not any(observer['consent'].values())
-        print('PASS: an independent CLI observer identifies itself as Inspector Mac with audio OFF', flush=True)
+        print('PASS: an independent CLI observer identifies itself as CLI Mac with audio OFF', flush=True)
 
         memory = Path(directory) / 'monitor.json'
         assert memory.stat().st_mode & 0o077 == 0

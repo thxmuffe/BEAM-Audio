@@ -29,7 +29,7 @@ setup() ->
     #{dir => Dir}.
 
 cleanup(#{dir := Dir}) ->
-    application:stop(ba_device_web),application:stop(ba_core),
+    application:stop(ba_device_web),application:stop(ba_device),
     file:del_dir_r(Dir).
 
 start(#{dir := Dir},Extra) ->
@@ -140,10 +140,10 @@ direct_device(#{dir := Dir}=C) ->
     Old=[{K,os:getenv(K)} || K <- ["BA_STATE_DIR","BA_IDENTITY_SEED"]],
     os:putenv("BA_STATE_DIR",Dir),
     os:putenv("BA_IDENTITY_SEED",binary_to_list(binary:encode_hex(crypto:strong_rand_bytes(32)))),
-    application:load(ba_core),
-    application:set_env(ba_core,audio_automation,false),
+    application:load(ba_device),
+    application:set_env(ba_device,audio_automation,false),
     try
-        {ok,_}=ba_runtime:start(),
+        {ok,_}=beamaudio:start(),
         URL=start(C,#{}),
         NativeListRequest = <<"native-list-request">>,
         NativeList = json:decode(ba_bridge:request(json:encode(
@@ -172,7 +172,7 @@ direct_device(#{dir := Dir}=C) ->
         {200,_,Changed}=post(URL,#{method => capability,capability => microphone,enabled => true}),
         ?assertEqual(true,maps:get(<<"microphone">>,maps:get(<<"consent">>,json:decode(Changed)))),
         ?assertEqual(true,maps:get(microphone,ba_device_config:consent())),
-        ?assertEqual(undefined,whereis(ba_device_handler)),
+        ?assertEqual(undefined,whereis(ba_session_device_handler)),
         [#{<<"id">> := FirstTab}|_]=maps:get(<<"sessions">>,NativeClosed),
         Monitor=ba_session_scope:run(FirstTab,fun() -> ba_monitor:snapshot(#{metrics => false,plain => []}) end),
         ?assertMatch([#{local := true,state := idle}],maps:get(devices,Monitor)),
@@ -203,7 +203,7 @@ direct_device(#{dir := Dir}=C) ->
         ?assertEqual(MissingRequest,maps:get(<<"request_id">>,MissingReply)),
         ?assertEqual(<<"No open Session.">>,maps:get(<<"error">>,MissingReply))
     after
-        application:stop(ba_core),
+        application:stop(ba_device),
         lists:foreach(fun({K,false}) -> os:unsetenv(K);({K,V}) -> os:putenv(K,V) end,Old)
     end.
 

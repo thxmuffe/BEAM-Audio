@@ -4,7 +4,7 @@
 startup_address_test() ->
     Name="BA_LOCAL_IP",
     Previous=os:getenv(Name),
-    Saved=application:get_env(ba_core,local_ip),
+    Saved=application:get_env(ba_device,local_ip),
     try
         os:putenv(Name,"127.0.0.1"),
         ?assertEqual(ok,ba_local_ip:configure()),
@@ -25,6 +25,6 @@ startup_address_test() ->
         ?assertNot(maps:is_key(bind_address,ba_audio_route:ice_config()))
     after
         case Previous of false -> os:unsetenv(Name); _ -> os:putenv(Name,Previous) end,
-        case Saved of undefined -> application:unset_env(ba_core,local_ip);
-            {ok,Address} -> application:set_env(ba_core,local_ip,Address) end
+        case Saved of undefined -> application:unset_env(ba_device,local_ip);
+            {ok,Address} -> application:set_env(ba_device,local_ip,Address) end
     end.

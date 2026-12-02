@@ -19,5 +19,5 @@ start_device() ->
     ok=logger:set_primary_config(level,info),
     %% Configure the platform before starting any restore/audio owners.
     ba_device_state:configure(),
-    ba_sup:start_link().
+    ba_device_sup:start_link().
 stop(_State) -> ok.

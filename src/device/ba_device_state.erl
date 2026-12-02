@@ -1,12 +1,12 @@
 %% Local app boundary. Consent is device-local; no remote caller can enable it.
 -module(ba_device_state).
 -export([configure/0,configure/1,consent/0,capability/2,snapshot/0,exclude/2,excluded/1,contract/3]).
-%% Also read by ba_device_handler: what this Device takes requests for.
+%% Also read by ba_session_device_handler: what this Device takes requests for.
 -export([unavailable_capabilities/0]).
 configure() ->
     case ba_settings:env("BA_PLATFORM") of
-        "mac" -> application:set_env(ba_core,restore_session_on_start,true),configure(#{platform => mac});
-        "ios" -> application:set_env(ba_core,restore_session_on_start,true),configure(#{platform => ios});
+        "mac" -> configure(#{platform => mac});
+        "ios" -> configure(#{platform => ios});
         "windows" -> configure(#{platform => windows});
         _ -> ok
     end.
@@ -19,8 +19,8 @@ configure(#{platform := Platform}) ->
         _ when Platform=:=mac;Platform=:=ios;Platform=:=windows -> [broadcast,microphone];
         _ -> []
     end,
-    application:set_env(ba_core,audio_automation,true),
-    application:set_env(ba_core,audio_capture_sources,Sources).
+    application:set_env(ba_device,audio_automation,true),
+    application:set_env(ba_device,audio_capture_sources,Sources).
 
 consent() ->
     case ba_session_scope:whereis(ba_device_config) of
@@ -42,7 +42,7 @@ exclude(Peer,B) when is_boolean(B) ->
         true ->
             Old=exclusions(),New=case B of true -> lists:usort([Peer|Old]);false -> lists:delete(Peer,Old) end,
             ok=ba_device_store:save(session_exclusions,New),
-            ba_device_handler:audio_changed();
+            ba_session_device_handler:audio_changed();
         false -> {error,invalid_or_inactive_device}
     end.
 contract(Session,Publisher,#{receiver := Receiver,source := Source}) ->
@@ -59,7 +59,7 @@ snapshot() ->
     case maps:get(state,Session) of
         idle -> Base;
         _ ->
-            Handler=safe(fun ba_device_handler:status/0,#{}),
+            Handler=safe(fun ba_session_device_handler:status/0,#{}),
             Audio=safe(fun() -> case ba_session_scope:whereis(ba_audio_receiver) of undefined -> #{};_ -> ba_audio_receiver:snapshot() end end,#{}),
             Clock=ba_clock:status(),
             LocalName=maps:get(<<"device_name">>,maps:get(capabilities,Handler,#{}),ba_device_label:local(Id)),

@@ -26,7 +26,7 @@ link(#{<<"authority">> := Creator,<<"nonce">> := Nonce,<<"secret">> := Secret,<<
     Tail = case Receptions =:= [default_reception()] of true -> <<>>;false -> iolist_to_binary(lists:join(<<"\n">>,Receptions)) end,
     Bytes = <<6,(binary:decode_hex(Creator))/binary,(binary:decode_hex(Nonce))/binary,(binary:decode_hex(Secret))/binary,Tail/binary>>,
     <<?V6/binary,(base64:encode(Bytes,#{mode => urlsafe,padding => false}))/binary>>.
-%% The one default Reception: ba_core.app.src (default_reception_url).
+%% The one default Reception: ba_device.app.src (default_reception_url).
 default_reception() -> {ok,URL}=ba_settings:app(default_reception_url),URL.
 parse_invitation(<<"beamaudio://s/",Ticket/binary>>=Link) when byte_size(Link) =< 4096 ->
     <<6,Creator:32/binary,Nonce:16/binary,Secret:16/binary,Tail/binary>> = base64:decode(Ticket,#{mode => urlsafe,padding => false}),

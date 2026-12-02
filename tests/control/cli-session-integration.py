@@ -25,7 +25,7 @@ with socket.socket() as sock:
 with tempfile.TemporaryDirectory(prefix='ba-cli-session-') as directory:
     # Normal production algorithm with an explicit system reference and short
     # sampling window for this no-audio fixture. CLI defaults remain unchanged.
-    flags = '-ba_core clock_reference system'
+    flags = '-ba_device clock_reference system'
     env = dict(os.environ, BA_CLI_HOME=directory, ERL_AFLAGS=flags)
     reception = local_reception.start_reception(port)
     try:
@@ -34,7 +34,7 @@ with tempfile.TemporaryDirectory(prefix='ba-cli-session-') as directory:
                                     capture_output=True, text=True, timeout=40)
             assert result.returncode == 0, (args[:2], result.stderr)
             if args[:1] == ('monitor',):
-                assert 'Connecting Session monitor' in result.stderr
+                assert 'Connecting CLI to the Session' in result.stderr
             return result.stdout.strip() if scalar else json.loads(result.stdout)
 
         url = f'ws://127.0.0.1:{port}/reception'
@@ -56,7 +56,7 @@ with tempfile.TemporaryDirectory(prefix='ba-cli-session-') as directory:
         assert all(v['managed']['node'] == 'nonode@nohost' and v['consent'].get('inspect')
                    and not any(on for k, on in v['consent'].items() if k != 'inspect') for v in views), views
         member = run('inspect', 'device', '--devicename', 'test2')
-        scoped = run('inspect', 'device', '--devicename', 'test1', '--deviceid', member['device'])
+        scoped = run('inspect', '--devicename', 'test1', '--deviceid', member['device'][:13])
         assert scoped['error'] is None and 'instance' in scoped['result']
         monitor_invitation = invitation  # Forward the same link already used by test2.
         invitation_file = Path(directory, 'monitor-invitation.txt')
@@ -66,10 +66,9 @@ with tempfile.TemporaryDirectory(prefix='ba-cli-session-') as directory:
             return run('monitor', '--all', '--once', '--json', '--invitation-file', str(invitation_file), '--timeout', '15s')
         frame = monitor()
         end = time.monotonic() + 15
-        while not all(row['state'] == 'ok' for row in frame['devices']):
+        while len(frame['devices']) != 3 or not all(row['state'] == 'ok' for row in frame['devices']):
             assert time.monotonic() < end, frame
             frame = monitor()
-        assert len(frame['devices']) == 3
         observer_name = 'ba-monitor-' + session
         observer = run('inspect', 'device', '--devicename', observer_name)
         assert observer['managed']['observer'] and not any(observer['consent'].values())
@@ -82,10 +81,10 @@ with tempfile.TemporaryDirectory(prefix='ba-cli-session-') as directory:
         for _ in range(5):
             named_frame = json.loads(view.stdout.readline())
             # Labels are "<Device type> | <hardware name> | <instance>"; the CLI
-            # names the hardware after --devicename, and the monitor is an Inspector.
+            # names the hardware after --devicename, and the observing Device uses the CLI label.
             names = [row.get('name') or '' for row in named_frame['devices']]
             if (any(' | test1 | ' in n for n in names) and any(' | test2 | ' in n for n in names)
-                    and any(n.startswith('Inspector ') for n in names)):
+                    and any(n.startswith('CLI ') for n in names)):
                 break
         else:
             raise AssertionError(('Monitor did not receive Device names',[(r.get('name'),r.get('state')) for r in named_frame['devices']]))

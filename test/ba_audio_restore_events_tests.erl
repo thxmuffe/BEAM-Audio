@@ -174,7 +174,7 @@ fixture(Fun) ->
     Session = spawn(fun Loop() -> receive {'$gen_call',From,current} ->
         gen_server:reply(From,{ok,#{session => maps:get(session,I),neighbours => [Peer]}}),Loop() end end),
     true = register(ba_session,Session),
-    Old = application:get_env(ba_core,audio_clock_adapter),application:set_env(ba_core,audio_clock_adapter,?MODULE),
+    Old = application:get_env(ba_device,audio_clock_adapter),application:set_env(ba_device,audio_clock_adapter,?MODULE),
     R = #{intent => I,state => waiting_for_source,media => undefined,retry_at => erlang:monotonic_time(millisecond)-1,packets => 0},
     D = #{sample_rate => 48000,channel_count => 2,clock => <<"test">>},
     %% Any existing file stands in for the engine executable.
@@ -187,7 +187,7 @@ fixture(Fun) ->
         erase(test_resync),erase(test_clock),flush_wakeups(),
         [begin exit(P,kill),unregister_if_present(N) end || {N,P} <- [{ba_gossip,Gossip},{ba_session,Session}]],
         case OldPort of false -> os:unsetenv("BA_AUDIO_ENGINE");_ -> os:putenv("BA_AUDIO_ENGINE",OldPort) end,
-        case Old of undefined -> application:unset_env(ba_core,audio_clock_adapter);{ok,V} -> application:set_env(ba_core,audio_clock_adapter,V) end
+        case Old of undefined -> application:unset_env(ba_device,audio_clock_adapter);{ok,V} -> application:set_env(ba_device,audio_clock_adapter,V) end
     end.
 %% A just-killed owner may drop its name between a check and the unregister.
 unregister_if_present(Name) -> try unregister(Name) catch error:badarg -> ok end.

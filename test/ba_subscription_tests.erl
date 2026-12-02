@@ -22,7 +22,7 @@ fresh_clock_required_after_resume_test() ->
     ?assert(ba_subscription:clock_ready(Clock,undefined)),
     ?assertNot(ba_subscription:clock_ready(#{state => acquiring},undefined)).
 with_store(Fun) ->
-    Dir = filename:join("/tmp","ba_core-subscriptions-"++integer_to_list(erlang:unique_integer([positive]))),
+    Dir = filename:join("/tmp","ba_device-subscriptions-"++integer_to_list(erlang:unique_integer([positive]))),
     Saved = [{K,os:getenv(K)} || K <- ["BA_STATE_DIR","BA_IDENTITY_SEED"]],
     %% The live Session runtime creates this table (ba_session_runtime_sup).
     ba_session_scope:new_table(ba_session_state,[named_table,public,set]),

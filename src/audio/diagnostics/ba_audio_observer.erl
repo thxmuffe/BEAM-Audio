@@ -14,7 +14,7 @@ session_levels() ->
 cast(Message) -> gen_server:cast(ba_session_scope:ref(?MODULE),Message).
 
 init([]) ->
-    Owner=ba_session_scope:whereis(ba_device_handler), monitor(process,Owner),self() ! sample,{ok,#{owner => Owner}}.
+    Owner=ba_session_scope:whereis(ba_session_device_handler), monitor(process,Owner),self() ! sample,{ok,#{owner => Owner}}.
 handle_call(session_levels,_,S) ->
     Now=now_ms(),
     Levels=maps:map(fun(_,Rows) ->

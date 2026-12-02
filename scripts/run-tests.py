@@ -150,7 +150,7 @@ def catalog(product):
             if relative.startswith('tests/control/cli-') or p.name == 'desktop-web-instances-smoke.py':
                 platform = 'darwin'
             if relative.startswith('tests/control/'):
-                required.append(CORE/'builds/intermediates/control/default/lib/ba_core/ebin')
+                required.append(CORE/'builds/intermediates/control/default/lib/ba_device/ebin')
             if p.name == 'desktop-web-instances-smoke.py':
                 required.append(product/'builds/WebApp')
             variants = [('default', [])]
@@ -161,7 +161,7 @@ def catalog(product):
     for devices in LOAD_DEVICES:
         result.append(Test(f'{CORE.name}/tests/control/session-load.py [{devices} Devices]',
             [sys.executable, str(load), '--devices', str(devices)], CORE,
-            required=(CORE/'builds/intermediates/control/default/lib/ba_core/ebin',),
+            required=(CORE/'builds/intermediates/control/default/lib/ba_device/ebin',),
             level='regression', memory=devices*DEVICE_MEMORY))
     # Integration scripts load the default core ebin, not EUnit's test profile.
     # Build it first, even on a checkout where only test-profile artifacts exist.

@@ -86,7 +86,7 @@ audio_changed(S,Next) ->
          #{state := State,held := Held,encountered := Seen,contacts := Contacts}} -> ok;
         _ -> case audio_view(S)=:=audio_view(Next) of
             true -> ok;
-            false -> ba_device_handler:audio_input_changed()
+            false -> ba_session_device_handler:audio_input_changed()
         end
     end.
 

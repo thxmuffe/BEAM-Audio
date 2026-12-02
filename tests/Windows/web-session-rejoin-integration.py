@@ -17,7 +17,7 @@ spec.loader.exec_module(web)
 with tempfile.TemporaryDirectory(prefix="ba-web-rejoin-") as temporary:
     directory = Path(temporary)
     seed = secrets.token_hex(32)
-    device = web.Device(directory, seed, core_ebin=web.CORE / "builds/intermediates/control/default/lib/ba_core/ebin",
+    device = web.Device(directory, seed, core_ebin=web.CORE / "builds/intermediates/control/default/lib/ba_device/ebin",
                         assets=web.PRODUCT / "builds/WebApp")
     try:
         created = device.req("create_session", name="Gossip 1", receptions=["ws://127.0.0.1:19999/reception"])
@@ -28,7 +28,7 @@ with tempfile.TemporaryDirectory(prefix="ba-web-rejoin-") as temporary:
         time.sleep(.5)  # Allow the normal settings writer to persist the invitation.
     finally:
         device.close()
-    device = web.Device(directory, seed, core_ebin=web.CORE / "builds/intermediates/control/default/lib/ba_core/ebin",
+    device = web.Device(directory, seed, core_ebin=web.CORE / "builds/intermediates/control/default/lib/ba_device/ebin",
                         assets=web.PRODUCT / "builds/WebApp")
     try:
         # Verify the real HTTP endpoint before opening the real frontend.
@@ -47,7 +47,7 @@ with tempfile.TemporaryDirectory(prefix="ba-web-rejoin-") as temporary:
     assert checkpoints, "no saved return checkpoint"
     for checkpoint in checkpoints: checkpoint.unlink()
     device = web.Device(directory, seed,
-                        core_ebin=web.CORE / "builds/intermediates/control/default/lib/ba_core/ebin",
+                        core_ebin=web.CORE / "builds/intermediates/control/default/lib/ba_device/ebin",
                         assets=web.PRODUCT / "builds/WebApp")
     try:
         assert device.req("snapshot")["session"]["state"] == "idle"
@@ -64,7 +64,7 @@ with tempfile.TemporaryDirectory(prefix="ba-web-rejoin-") as temporary:
         '{runtime,#{clock_reference => system}}.\n',
         encoding="utf-8")
     device = web.Device(joining, secrets.token_hex(32),
-                        core_ebin=web.CORE / "builds/intermediates/control/default/lib/ba_core/ebin",
+                        core_ebin=web.CORE / "builds/intermediates/control/default/lib/ba_device/ebin",
                         assets=web.PRODUCT / "builds/WebApp")
     try:
         joined = device.req("join_session", invitation=invitation)

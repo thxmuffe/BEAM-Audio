@@ -43,10 +43,10 @@ a_controlled_side_that_starts_over_gets_a_new_offer_test() ->
 %% Gossip paths use the same STUN and TURN servers as audio: a relay carries the
 %% path on networks that allow no direct one (isolated Wi-Fi, carrier NAT).
 turn_servers_reach_ice_test() ->
-    Old=application:get_env(ba_core,direct_stun_urls),
+    Old=application:get_env(ba_device,direct_stun_urls),
     Owned=case ets:whereis(ba_turn) of undefined -> ets:new(ba_turn,[named_table,public,set]),true;_ -> false end,
     try
-        application:set_env(ba_core,direct_stun_urls,[<<"stun:stun.example.invalid:19302">>]),
+        application:set_env(ba_device,direct_stun_urls,[<<"stun:stun.example.invalid:19302">>]),
         ok=ba_reception_sup:turn(<<"test">>,[#{host => <<"turn.example.invalid">>,port => 3478,
             username => <<"user">>,password => <<"secret">>,expires => erlang:system_time(second)+600}]),
         ?assertEqual([#{urls => <<"stun:stun.example.invalid:19302">>},
@@ -55,6 +55,6 @@ turn_servers_reach_ice_test() ->
     after
         ets:delete(ba_turn,<<"test">>),
         [ets:delete(ba_turn) || Owned],
-        case Old of {ok,V} -> application:set_env(ba_core,direct_stun_urls,V);
-            undefined -> application:unset_env(ba_core,direct_stun_urls) end
+        case Old of {ok,V} -> application:set_env(ba_device,direct_stun_urls,V);
+            undefined -> application:unset_env(ba_device,direct_stun_urls) end
     end.

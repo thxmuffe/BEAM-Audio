@@ -55,7 +55,7 @@ void ba_beam_start(const char *root, const char *data_directory, uint16_t port) 
     char bindir[2048], boot[2048], beams[2048], dump[2048], proof[2048], port_string[16];
     snprintf(bindir, sizeof(bindir), "%s/erts-17.1.1/bin", root);
     snprintf(boot, sizeof(boot), "%s/start_clean", root);
-    snprintf(beams, sizeof(beams), "%s/lib/ba_core-0.1.0/ebin", root);
+    snprintf(beams, sizeof(beams), "%s/lib/ba_device-0.1.0/ebin", root);
     snprintf(dump, sizeof(dump), "%s/ba_erl_crash.dump", data_directory);
     snprintf(proof, sizeof(proof), "%s/ba_runtime_proof.json", data_directory);
     snprintf(port_string, sizeof(port_string), "%u", port);

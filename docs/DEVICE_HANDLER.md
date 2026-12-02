@@ -1,8 +1,8 @@
-# Local Device Handler and Workers
+# Device Handler and Workers
 
-`ba_device_handler` describes this Device's capabilities (name, instance,
+Each Session has its own Device Handler. `ba_session_device_handler` describes this Device's capabilities (name, instance,
 revision and the speaker/microphone/broadcast audio states) and owns its audio
-Worker under `ba_device_sup` / `ba_device_worker_sup`. Remote Devices can read
+Worker under `ba_session_device_sup` / `ba_session_device_worker_sup`. Remote Devices can read
 capabilities with the `capabilities_read` grant; they cannot start Workers or
 choose modules or arguments. The test-job capability was removed on 2026-11-20.
 

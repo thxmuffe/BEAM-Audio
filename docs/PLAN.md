@@ -29,18 +29,36 @@ Next, test loss of Reception after bootstrap without stopping the shared
 production service. Measure per-host capacity
 before increasing Device counts. Keep audio and Internet/NAT tests separate.
 
-**TURN relay (owner, 2026-12-02).** Windows and iPhone found each other
-through Reception but never connected: the iPhone on mobile data, then both on
-a school's login Wi-Fi, which isolates its clients and does not hairpin (no
-ping between them; a packet to the school's own public address never came
-back). Without a relay, ICE has no path, so gossip, chat and audio never reach
-the other Device. At home both cases work directly. Owner's choice: Reception
-and coturn in one container on a platform that carries UDP, leaving Render.
-Built: the image runs coturn beside Reception; Reception hands each Device
-time-limited TURN credentials (`turn` message); audio (libjuice) and gossip
-paths (ex_ice) use them. Next: choose the platform and deploy, point the
-default Reception URL there, then re-test this Windows ↔ iPhone case on the
-school Wi-Fi.
+### Device startup
+
+`beamaudio` is the shared Device entry point. The launcher supplies the local
+identity and state directory. The Device's OTP tree loads its settings,
+restores saved participation and establishes fresh links asynchronously.
+The CLI applies explicit options after the Device starts. A monitor starts or
+attaches to an ordinary Device with audio disabled and lets it restore first.
+
+A Session's Device Handler acts within that Session. Tests can use the normal
+startup with isolated persistent state or `beamaudio:start_clean/1` with a
+fresh directory and identity. Integration tests use separate VMs. Running
+several Devices in one BEAM VM additionally requires Device-scoped names,
+tables, identities and state directories.
+
+### Direct transport
+
+Devices carry Session traffic directly. Use the OS-preferred path first and
+another available interface when needed. Reception helps discover contacts
+and exchange fresh ICE details for direct links at join or repair. Gossip
+uses the local neighbour graph. Native media connections follow subscriptions
+to on-air sources. Media distribution through other Devices is a later design.
+
+The school Wi-Fi test did not establish a Windows ↔ iPhone link. The TURN
+experiment added optional coturn beside Reception after that test. If ICE
+selects a TURN path, coturn forwards every datagram on it, including gossip
+or audio. The planned relay deployment is superseded by direct transport.
+The existing implementation gaps are the optional TURN configuration and the
+Reception fallback for addressed messages such as stream setup and private
+reads. Ordinary river forwarding never uses the Reception WebSocket. Keep
+Reception delivery limited to ICE setup when removing those fallbacks.
 
 **Gossip follow-ups (2026-12-01).** Requests are river records and new paths
 are greeted ([ARCHITECTURE](ARCHITECTURE.md#session-gossip-the-river)). Open:
@@ -446,7 +464,7 @@ per stream); where measurement runs for Devices that only listen.
       Device; chat lines `chat:<id>` (an hour); board entries `board:<id>`
       (a day); privileges and Session settings are records since 4d.
       Still messages: stream setup (its ICE descriptions exceed
-      one datagram) and the Inspector's reads.* Originally planned, one kind at a time: playback
+      one datagram) and CLI reads.* Originally planned, one kind at a time: playback
       requests and results (addressed records with a short lifetime), chat
       lines, the request board and policy statements, stream setup. Records
       meant for one Device are a scope to settle (PLAN 4b) so they need not
@@ -633,13 +651,13 @@ per stream); where measurement runs for Devices that only listen.
 - **Need-to-know Sessions.** No Device needs to know or reach everyone. ON AIR
   Devices push "subscribe to my audio" and "open your speakers"; listeners do
   not discover sources. Routine checks stay on relevant peers and active
-  streams; Session-wide reads belong to an explicit Inspector.
+  streams; Session-wide reads belong to the CLI.
 - **Devices tell, they are not asked; gossip only on events (owner,
   2026-11-28).** New information enters gossip once, when it happens; nothing
   is broadcast on a timer and nothing is sent twice. A Device's public facts
   (name, playback-control offer, audio error) travel in a signed `device` note
   when they change, and the current note is handed once to each Device it
-  meets (not forwarded). Direct reads are only the consent-gated Inspector
+  meets (not forwarded). Direct reads are only the consent-gated CLI
   reads of private diagnostics and logs. Timed sends that remain are listed
   under Backlog, Cleanup.
 - **One Device request/approval pipeline.** The executing Device authenticates

@@ -62,13 +62,13 @@ command(#{<<"method">> := <<"monitor">>}=R) -> {ok,ba_monitor:snapshot(#{metrics
 command(#{<<"method">> := <<"readiness">>}=R) ->
     {ok,readiness(ba_device_state:snapshot(),maps:get(<<"previous">>,R,#{}))};
 command(#{<<"method">> := <<"audio_lifecycle">>,<<"active">> := Active}) when is_boolean(Active) ->
-    application:set_env(ba_core,audio_suspended,not Active),
+    application:set_env(ba_device,audio_suspended,not Active),
     case ba_session_scope:whereis(ba_audio_receiver) of
         undefined -> ok;
         _ when Active -> ba_audio_receiver:resume();
         _ -> ba_audio_receiver:suspend()
     end,
-    case ba_session_scope:whereis(ba_device_handler) of undefined -> ok;_ -> ba_device_handler:audio_changed() end;
+    case ba_session_scope:whereis(ba_session_device_handler) of undefined -> ok;_ -> ba_session_device_handler:audio_changed() end;
 %% The host saw the network path change: every Session reconnects at once
 %% (Reception, gossip paths, media) and reads UTC again.
 command(#{<<"method">> := <<"network_changed">>}) ->
@@ -140,8 +140,11 @@ command(#{<<"method">> := <<"create_session">>, <<"name">> := Name, <<"reception
         ok -> _=try remember_link(ba_session:invite(null)) catch _:_ -> ok end,ok;
         Other -> Other
     end;
-command(#{<<"method">> := <<"join_session">>, <<"invitation">> := Link}) ->
-    case ba_join:join(Link) of ok -> ba_saved_sessions:link(Link),ok;Other -> Other end;
+command(#{<<"method">> := <<"join_session">>, <<"invitation">> := Link}=Command) ->
+    case ba_join:join(Link,maps:get(<<"reception">>,Command,undefined)) of
+        ok -> ba_saved_sessions:link(Link),ok;
+        Other -> Other
+    end;
 %% Live audio actions next to ON AIR; saved like every Device setting.
 %% Pressing either button takes it over: its choice becomes Ask (owner 2026-11-30).
 command(#{<<"method">> := <<"microphone_live">>,<<"enabled">> := B}) when is_boolean(B) ->

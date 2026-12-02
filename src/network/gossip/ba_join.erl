@@ -1,7 +1,7 @@
 %% One active Session per local Session scope. Ownership survives leaving or app shutdown.
 -module(ba_join).
 -behaviour(gen_server).
--export([start_link/0,create/3,join/1,start/1,status/0,connection/0,disconnect/0,remember/2,leave/0,kick_everyone/0,ended/1,broadcast/0,broadcast/1,broadcast_token/0]).
+-export([start_link/0,create/3,join/1,join/2,start/1,status/0,connection/0,disconnect/0,remember/2,leave/0,kick_everyone/0,ended/1,broadcast/0,broadcast/1,broadcast_token/0]).
 -export([init/1,handle_call/3,handle_cast/2,handle_info/2,format_status/1]).
 -export([forget_session/1]).
 start_link() -> gen_server:start_link(ba_session_scope:registration(?MODULE),?MODULE,[],[]).
@@ -10,7 +10,9 @@ create(Name,Receptions,Nonce) ->
     Config=case Nonce of undefined -> #{mode => create,name => Name,receptions => Receptions};
         _ -> #{mode => create,name => Name,receptions => Receptions,nonce => Nonce} end,
     start(case ba_session_scope:current() of undefined -> Config;Id -> Config#{session => Id} end).
-join(Link) -> start(#{mode => join,invitation => Link}).
+join(Link) -> join(Link,undefined).
+join(Link,undefined) -> start(#{mode => join,invitation => Link});
+join(Link,Reception) -> start(#{mode => join,invitation => Link,reception => Reception}).
 start(Config) -> gen_server:call(ba_session_scope:ref(?MODULE),{start,Config},15000).
 broadcast_token() -> gen_server:call(ba_session_scope:ref(?MODULE),broadcast_token).
 broadcast() -> gen_server:call(ba_session_scope:ref(?MODULE),broadcast).
@@ -32,7 +34,7 @@ init([]) ->
 handle_call(broadcast_token,_,S) -> {reply,case maps:get(broadcast,S,false) of true -> {ok,maps:get(broadcast_token,S)};false -> {error,consent_required} end,S};
 handle_call(broadcast,_,S) -> {reply,maps:get(broadcast,S,false),S};
 handle_call({broadcast,B},_,S) ->
-    case ba_session_scope:whereis(ba_device_handler) of undefined -> ok;_ -> ba_device_handler:audio_changed() end,
+    case ba_session_scope:whereis(ba_session_device_handler) of undefined -> ok;_ -> ba_session_device_handler:audio_changed() end,
     {reply,ok,S#{broadcast => B,broadcast_token => make_ref()}};
 handle_call(status,_,#{state := idle}=S) -> {reply,#{state => idle},S};
 handle_call(status,_,S) ->
@@ -97,19 +99,15 @@ handle_cast(_,S) -> {noreply,S}.
 handle_info(cleanup,S) ->
     %% Recreate local workers before restoring saved participation or ownership.
     ba_session_scope:unset_env(session_membership),
-    Next=stop(S),
-    case restore_enabled() of
-        true -> self() ! restore;
-        false -> ok
-    end,
-    {noreply,Next};
-handle_info(restore,#{state := idle,remembered := #{config := Config}=Saved}=S) ->
+    restore_saved(stop(S));
+handle_info({'DOWN',Ref,process,_,_},#{monitor := Ref}=S) -> {noreply,stop(S)};
+handle_info(_,S) -> {noreply,S}.
+restore_saved(#{remembered := #{config := Config}=Saved}=S) ->
     case ba_saved_sessions:forgotten(maps:get(session,Saved,undefined)) of
         true -> {noreply,forget(S)};
         false -> restore(Config,S)
     end;
-handle_info({'DOWN',Ref,process,_,_},#{monitor := Ref}=S) -> {noreply,stop(S)};
-handle_info(_,S) -> {noreply,S}.
+restore_saved(S) -> {noreply,S}.
 restore(Config,S) ->
     case maps:get(mode,Config) of
         create -> {noreply,S#{connection_state := failed}};
@@ -125,12 +123,12 @@ stop(S) ->
         undefined -> ok;
         _ -> try ba_gossip:observe_now(self,<<"here">>,false) catch exit:_ -> ok end
     end,
-    supervisor:terminate_child(ba_session_scope:ref(ba_sup),ba_session_runtime_sup),
-    supervisor:delete_child(ba_session_scope:ref(ba_sup),ba_session_runtime_sup),
+    supervisor:terminate_child(ba_session_scope:ref(ba_session_sup),ba_session_runtime_sup),
+    supervisor:delete_child(ba_session_scope:ref(ba_session_sup),ba_session_runtime_sup),
     ba_reception:reset(),(maps:with([remembered],S))#{state => idle,connection_state => unavailable}.
 activate(Config,S) ->
     ba_session_scope:set_env(session_membership,Config),
-    Result=supervisor:start_child(ba_session_scope:ref(ba_sup),#{id => ba_session_runtime_sup,
+    Result=supervisor:start_child(ba_session_scope:ref(ba_session_sup),#{id => ba_session_runtime_sup,
         start => {ba_session_runtime_sup,start_link,[]},restart => temporary,
         type => supervisor,shutdown => infinity}),
     ba_session_scope:unset_env(session_membership),
@@ -197,10 +195,9 @@ valid(#{mode := create,name := Name,receptions := Receptions}) ->
     try true = is_binary(Name) andalso byte_size(Name)>0 andalso byte_size(Name)=<128,
         true = is_list(unicode:characters_to_list(Name)),ok = ba_invitation:urls(Receptions),true
     catch _:_ -> false end;
-valid(#{mode := join,invitation := Link}) ->
-    try ba_invitation:parse_invitation(Link),true catch _:_ -> false end;
+valid(#{mode := join,invitation := Link}=Config) ->
+    try {_,#{<<"receptions">> := URLs}}=ba_invitation:parse_invitation(Link),
+        lists:member(maps:get(reception,Config,hd(URLs)),URLs)
+    catch _:_ -> false end;
 valid(_) -> false.
 format_status(Status) -> maps:map(fun(state,S) -> maps:with([state],S);(log,_) -> [];(_,_) -> redacted end,Status).
-
-
-restore_enabled() -> ba_session_scope:get_env(restore_session_on_start,false).

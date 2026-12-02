@@ -46,13 +46,13 @@ named(#{id := Id}=Row,Names) ->
         <<>> -> Row;Name -> Row#{name => Name}
     end.
 read(Self,Self,Metrics) ->
-    case ba_session_scope:whereis(ba_device_handler) of
+    case ba_session_scope:whereis(ba_session_device_handler) of
         undefined ->
             %% An idle Device has no Session audio Handler. Report that honestly,
             %% so a local monitor can stay open across Create/Join/Leave.
             #{id => Self,local => true,state => idle,
               name => ba_device_label:local(Self)};
-        _ -> #{id => Self,local => true,state => ok,capabilities => ba_device_handler:capabilities(Metrics)}
+        _ -> #{id => Self,local => true,state => ok,capabilities => ba_session_device_handler:capabilities(Metrics)}
     end;
 read(Peer,_,Metrics) ->
     try

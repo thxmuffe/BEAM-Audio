@@ -50,8 +50,8 @@ for name in ['kernel', 'stdlib', 'compiler', 'inets', 'crypto', 'asn1', 'public_
     assert len(matches) == 1, (name, matches)
     app = matches[0]
     shutil.copytree(app / 'ebin', resources / 'lib' / app.name / 'ebin', dirs_exist_ok=True)
-shutil.copytree(ROOT / 'builds/intermediates/control/default/lib/ba_core/ebin',
-                resources / 'lib/ba_core-0.1.0/ebin', dirs_exist_ok=True)
+shutil.copytree(ROOT / 'builds/intermediates/control/default/lib/ba_device/ebin',
+                resources / 'lib/ba_device-0.1.0/ebin', dirs_exist_ok=True)
 # ex_ice (the OTP layer's direct paths), cbor (gossip and control encoding,
 # ba_cose) and the Elixir runtime they need.
 for name in ['gun', 'cowlib', 'ex_ice', 'ex_stun', 'ex_turn', 'elixir_uuid', 'cbor', 'elixir', 'logger']:

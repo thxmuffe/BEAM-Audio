@@ -31,7 +31,7 @@ def main():
             if os.name=='nt':
                 env['PATH'] = str(otp)+os.pathsep+env.get('PATH','')
             def cli(*args, request=None, check=True):
-                result = subprocess.run([executable,str(CORE/'src/cli/beam-audio'),*args],
+                result = subprocess.run([executable,str(CORE/'src/cli/beamaudio.escript'),*args],
                     env=env, input=json.dumps(request) if request is not None else None,
                     text=True, capture_output=True, encoding='utf-8',timeout=40)
                 if check:

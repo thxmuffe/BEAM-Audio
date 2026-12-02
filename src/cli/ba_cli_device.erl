@@ -25,32 +25,22 @@ boot() ->
         case os:getenv("BA_AUDIO_ENGINE") of
             false -> os:putenv("BA_AUDIO_ENGINE",ba_audio_engine:program(filename:join(Root,"builds")));_ -> ok
         end,
-        ok=application:load(ba_core),
+        ok=application:load(ba_device),
         ok=ba_device_state:configure(#{platform => case os:type() of {win32,_} -> windows;_ -> mac end}),
         case maps:get(<<"observer">>,C,false) of
-            true -> application:set_env(ba_core,audio_automation,false),application:set_env(ba_core,session_observer,true);
-            %% Like the apps: a Device returns to the Sessions it was in, including as their creator.
-            false -> application:set_env(ba_core,restore_session_on_start,true)
+            true -> application:set_env(ba_device,audio_automation,false),application:set_env(ba_device,session_observer,true);
+            false -> ok
         end,
-        {ok,_}=ba_runtime:start(),
+        {ok,Startup}=beamaudio:start(#{consent => startup_consent(C),session => startup_session(C)}),
         case maps:find(<<"web">>,C) of
             {ok,#{<<"assets">> := Assets,<<"port">> := WebPort}} ->
                 application:set_env(ba_device_web,options,#{assets => binary_to_list(Assets),port => WebPort}),
                 {ok,_}=application:ensure_all_started(ba_device_web);
             error -> ok
         end,
-        case maps:get(<<"enabled">>,C) of
-            null -> ok;
-            Enabled -> ok=ba_device_config:change(maps:from_list([{K,lists:member(atom_to_binary(K),Enabled)} || K <- [speaker,microphone,broadcast]]),#{})
-        end,
         Public=maps:without([<<"invitation">>],C),
-        {ok,Pid}=supervisor:start_child(ba_sup,#{id => ?MODULE,start => {?MODULE,start_link,[Public#{dir => Dir}]},restart => temporary}),
-        Command=case maps:get(<<"mode">>,C) of
-            <<"idle">> -> #{<<"method">> => <<"snapshot">>};
-            <<"create">> -> #{<<"method">> => <<"create_session">>,<<"name">> => maps:get(<<"name">>,C),<<"receptions">> => [case maps:get(<<"reception">>,C) of null -> ba_invitation:default_reception();Reception -> Reception end]};
-            <<"join">> -> #{<<"method">> => <<"join_session">>,<<"invitation">> => maps:get(<<"invitation">>,C)}
-        end,
-        Pid ! {start_session,Command},
+        Config=Public#{dir => Dir,startup_error => maps:get(<<"error">>,Startup,null)},
+        {ok,_}=supervisor:start_child(ba_device_sup,#{id => ?MODULE,start => {?MODULE,start_link,[Config]},restart => temporary}),
         receive shutdown -> ok end
     catch Class:Reason:Stack ->
         %% Do not print launch arguments, credentials or private key material.
@@ -58,6 +48,17 @@ boot() ->
         logger:error("CLI startup failed: ~p ~p ~p",[Class,safe_reason(Reason),Trace]),
         ba_cli_store:remove(filename:join(Dir,"running.json")),init:stop(1)
     end.
+startup_consent(#{<<"enabled">> := null}) -> #{};
+startup_consent(#{<<"enabled">> := Enabled}) ->
+    #{speaker => lists:member(<<"speaker">>,Enabled),microphone => lists:member(<<"microphone">>,Enabled),
+      broadcast => lists:member(<<"broadcast">>,Enabled)}.
+startup_session(#{<<"mode">> := <<"idle">>}) -> undefined;
+startup_session(#{<<"mode">> := <<"create">>,<<"name">> := Name,<<"reception">> := Reception}) ->
+    Url=case Reception of null -> ba_invitation:default_reception();_ -> Reception end,
+    #{<<"method">> => <<"create_session">>,<<"name">> => Name,<<"receptions">> => [Url]};
+startup_session(#{<<"mode">> := <<"join">>,<<"invitation">> := Link,<<"reception">> := Reception}) ->
+    Request=#{<<"method">> => <<"join_session">>,<<"invitation">> => Link},
+    case Reception of null -> Request;_ -> Request#{<<"reception">> => Reception} end.
 safe_reason({badmatch,{error,R}}) when is_atom(R) -> {badmatch,R};
 safe_reason(R) when is_atom(R) -> R;
 safe_reason(_) -> startup_failed.
@@ -68,7 +69,7 @@ init(C) ->
         {active,false},{send_timeout,2000},{send_timeout_close,true}]),
     Parent=self(),
     A=spawn_link(fun() -> accept(L,Parent) end),
-    {ok,C#{listener => L,acceptor => A,startup_error => null}}.
+    {ok,C#{listener => L,acceptor => A}}.
 listen(#{<<"socket">> := Path},Opts) ->
     {ok,L}=gen_tcp:listen(0,[local,{ifaddr,{local,Path}}|Opts]),
     ok=file:change_mode(Path,8#600),{ok,L};
@@ -100,9 +101,6 @@ accept(L,Parent) ->
         {error,closed} -> ok;
         {error,R} -> exit({accept_failed,R})
     end.
-handle_info({start_session,Command},C) ->
-    Reply=ba_sessions:request(Command),
-    {noreply,C#{startup_error := maps:get(<<"error">>,Reply,null)}};
 handle_info({'EXIT',A,R},#{acceptor := A}=S) -> {stop,{acceptor_exit,R},S};
 handle_info(_,S) -> {noreply,S}.
 handle_call({request,#{<<"instance">> := I}=R},_,#{<<"instance">> := I}=S) ->

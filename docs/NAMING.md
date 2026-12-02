@@ -5,12 +5,18 @@ are in [CODE_LAYOUT.md](CODE_LAYOUT.md); words in [TERMINOLOGY.md](TERMINOLOGY.m
 
 ## Current names
 
-- Core modules/processes/native exports: `ba_`; application: `ba_core`;
-  facade: `ba_runtime`; configuration: `BA_*`.
+- Core modules/processes/native exports: `ba_`; application: `ba_device`
+  (renamed from `ba_core` on 2026-12-02; starting it starts the Device);
+  root supervisor: `ba_device_sup`; entry point: `beamaudio`; configuration: `BA_*`.
+- Per Session: `ba_session_sup`, and this Device's Device Handler
+  `ba_session_device_handler` under `ba_session_device_sup`.
 - One open Session: `ba_session` (this Device in it), tabs: `ba_sessions`,
   local namespace: `ba_session_scope`.
+- The command-line tool is `beamaudio-cli`, shortened to **CLI**. Its command
+  is `beamaudio`. An independent Device opened for observation is labelled CLI
+  plus the platform, for example **CLI Mac**.
 - Devices hold privileges `grant`, `on_air` and `kick_everyone`; there are no
-  roles. Manager and Inspector are process names, not kinds of Device.
+  roles. Manager is a process name. The CLI uses ordinary Devices.
 - UI package: `OpenSoundKit`; commercial applications: OpenSound.
 - Invitations: `beamaudio://s/<ticket>` (v6, 2026-11-17) only; earlier formats are rejected (2026-11-29).
 

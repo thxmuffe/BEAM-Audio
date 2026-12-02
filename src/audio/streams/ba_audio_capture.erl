@@ -48,13 +48,13 @@ handle_info(Message,S) -> notify(S,on_info(Message,S)).
 
 notify(#{state := State},{reply,_,#{state := State}}=Result) -> Result;
 notify(#{state := State},{noreply,#{state := State}}=Result) -> Result;
-notify(_,Result) -> ba_device_handler:audio_input_changed(),Result.
+notify(_,Result) -> ba_session_device_handler:audio_input_changed(),Result.
 
 on_call(start,{Caller,_},#{kind := Kind,state := stopped}=S) ->
     case ba_device_permission:enter(Kind) of
         {ok,Token} ->
             Owners=lists:usort([Caller]++[P || Name <- [ba_device_config,ba_permission_pg],P <- [whereis(Name)],is_pid(P)]++
-                [P || Name <- [ba_join,ba_device_handler,ba_device_sup,ba_device_worker_sup],P <- [ba_session_scope:whereis(Name)],is_pid(P)]),
+                [P || Name <- [ba_join,ba_session_device_handler,ba_session_device_sup,ba_session_device_worker_sup],P <- [ba_session_scope:whereis(Name)],is_pid(P)]),
             [monitor(process,P) || P <- Owners],
             {ok,Engine}=ba_audio_engine:ensure(),
             monitor(process,Engine),

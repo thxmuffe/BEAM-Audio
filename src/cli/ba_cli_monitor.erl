@@ -19,9 +19,9 @@ run(A,Root) ->
             io:format(standard_error,"Monitoring local Device ~s and its current Session. Ctrl-C exits this view.~n",[Selected]),
             Selected;
         error ->
-            io:put_chars(standard_error,"Connecting Session monitor (audio stays disabled)...\n"),
+            io:put_chars(standard_error,"Connecting CLI to the Session (audio stays disabled)...\n"),
             Observer=choose(A,Root),
-            io:format(standard_error,"Monitoring through Device ~s. Audio disabled. Ctrl-C exits this view; Device stays connected.~n",[Observer]),
+            io:format(standard_error,"CLI connected through Device ~s. Audio disabled. Ctrl-C closes this view. The Device stays connected.~n",[Observer]),
             Observer
     end,
     follow_chat(Name,filename:join([Root,"builds/live/chat.log"])),
@@ -109,23 +109,24 @@ invitation_path(A,Root) -> maps:get(invitation_file,A,filename:join([Root,"build
 ensure(Name,Link,Id,A,Root) ->
     case ba_cli_store:read(Name) of
         {error,not_running} ->
-            ba_cli:new_device(#{devicename => Name,enable => "",createsession => false,joinsession => binary_to_list(Link),
-                observer => true,until => "admitted",timeout => maps:get(timeout,A,"120s")},Root),ok;
-        {ok,_} ->
-            R=ba_cli:request(Name,#{<<"method">> => <<"snapshot">>}),
-            case maps:get(<<"observer">>,maps:get(<<"managed">>,R),false) of true -> ok;false -> fail(<<"Reserved monitor name is owned by a non-observer Device.">>) end,
-            Session=maps:get(<<"session">>,R),
-            case {maps:get(<<"state">>,Session),maps:get(<<"session">>,Session,null)} of
-                {<<"idle">>,_} -> ba_cli:request(Name,#{<<"method">> => <<"join_session">>,<<"invitation">> => Link});
-                {<<"authorized">>,Id} -> ok;
-                {_,Id} ->
-                    ba_cli:request(Name,#{<<"method">> => <<"leave_session">>}),
-                    ba_cli:request(Name,#{<<"method">> => <<"join_session">>,<<"invitation">> => Link});
-                _ -> fail(<<"Monitor belongs to another live gathering. Stop it before changing invitations.">>)
-            end,
-            await_admission(Name,erlang:monotonic_time(millisecond)+ba_cli:timeout(A),undefined);
+            ba_cli:new_device(#{devicename => Name,enable => "",createsession => false,
+                observer => true,timeout => maps:get(timeout,A,"120s")},Root);
+        {ok,_} -> ok;
         _ -> fail(<<"Monitor process record is unavailable; inspect its private runtime.log.">>)
-    end.
+    end,
+    %% The Device has already recovered its saved Session. The selected
+    %% invitation is needed for an idle observer's first join.
+    R=ba_cli:request(Name,#{<<"method">> => <<"snapshot">>}),
+    case maps:get(<<"observer">>,maps:get(<<"managed">>,R),false) of
+        true -> ok;
+        false -> fail(<<"Reserved monitor name is owned by a non-observer Device.">>)
+    end,
+    case maps:get(<<"session">>,R) of
+        #{<<"state">> := <<"idle">>} -> ba_cli:request(Name,#{<<"method">> => <<"join_session">>,<<"invitation">> => Link});
+        #{<<"session">> := Id} -> ok;
+        _ -> fail(<<"Monitor belongs to another live gathering. Stop it before changing invitations.">>)
+    end,
+    await_admission(Name,erlang:monotonic_time(millisecond)+ba_cli:timeout(A),undefined).
 await_admission(Name,Until,LastState) ->
     Reply=ba_cli:request(Name,#{<<"method">> => <<"readiness">>}),
     View=maps:get(<<"result">>,Reply),State=maps:get(<<"membership_state">>,View),

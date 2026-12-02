@@ -1,10 +1,10 @@
-# The Device runtime (ba_core)
+# The Device runtime (ba_device)
 
 The runtime uses local OTP supervision and authenticated scoped messages.
 Ordinary Devices never obtain Distributed Erlang connectivity. Devices hold
 `grant`, `on_air` and `kick_everyone` privileges, independent of process placement.
 
-`src/` holds only the Device runtime's Erlang (ba_core), lower case and grouped
+`src/` holds only the Device runtime's Erlang (ba_device), lower case and grouped
 by part of the system, built from the repository's root `rebar.config`
 (module names do not depend on folders); unit tests are in `../test/`.
 Components with their own builds are at the top of the repository:
@@ -48,8 +48,13 @@ Compile with `rebar3 compile` here. Run repository EUnit checks with `rebar3 eun
 from this directory; see [builds](../docs/BUILDING.md). Use private persistent `BA_STATE_DIR` and
 `BA_IDENTITY_SEED` for a stable Device. Never print or share identity seeds.
 
-`ba_runtime:start()` starts an idle runtime. `ba_join:create/2`,
-`join/1`, `leave/0` and `kick_everyone/0` control participation. Membership provides
+`beamaudio:start()` starts the Device and restores saved Session participation.
+An empty state starts idle. `beamaudio:start(#{session => Command})` also accepts
+a local `create_session` or `join_session` Device API command at startup.
+Tests can use `beamaudio:start_clean(Directory)` before starting a Device in
+the VM. It creates a new directory and identity and starts idle. The test owns
+the directory and its cleanup.
+`ba_join:create/3`, `join/1`, `leave/0` and `kick_everyone/0` control participation. Membership provides
 `request_privilege/1`, `grant_privilege/2`, `take_privilege/2` and invitations. Applications use `ba_device_api`;
 frontends submit commands and display snapshots, without owning policy.
 

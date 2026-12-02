@@ -4,7 +4,7 @@
 contacts_test_() ->
     {setup,
      fun() ->
-         application:load(ba_core),
+         application:load(ba_device),
          Saved=[{K,os:getenv(K)} || K <- ["BA_STATE_DIR","BA_IDENTITY_SEED"]],
          Dir=filename:join("/tmp","ba_ephemeral_unit_"++integer_to_list(erlang:unique_integer([positive]))),
          os:putenv("BA_STATE_DIR",Dir),

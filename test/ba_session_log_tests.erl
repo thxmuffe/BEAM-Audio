@@ -3,15 +3,15 @@
 
 event(Reason) ->
     #{msg => {report,#{label => {supervisor,child_terminated},report =>
-        [{supervisor,{local,ba_device_sup}},{reason,Reason},
-         {offender,[{id,private_id},{mfargs,{ba_device_handler,start_link,[<<"PRIVATE_ARGUMENT">>]}}]}]}}}.
+        [{supervisor,{local,ba_session_device_sup}},{reason,Reason},
+         {offender,[{id,private_id},{mfargs,{ba_session_device_handler,start_link,[<<"PRIVATE_ARGUMENT">>]}}]}]}}}.
 
 summary_does_not_forward_exception_data_test() ->
-    _=application:stop(ba_core),
+    _=application:stop(ba_device),
     flush(),
     ok=ba_crash_notices:log(event({{badmatch,<<"PRIVATE_EXCEPTION">>},[]}),#{config => #{recipient => self()}}),
     receive {ba_crash_notice,Text} ->
-        ?assertEqual(<<"System: ba_device_handler stopped (badmatch).">>,Text),
+        ?assertEqual(<<"System: ba_session_device_handler stopped (badmatch).">>,Text),
         ?assertEqual(nomatch,binary:match(Text,<<"PRIVATE">>))
     after 1000 -> error(no_notice) end.
 

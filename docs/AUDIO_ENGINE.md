@@ -225,7 +225,7 @@ Android and Linux rows describe planned platform work.
 
 ## Chat to a file for live tests
 
-Live manual tests run an Inspector from the CLI that follows Session chat and
+Live manual tests use the CLI to follow Session chat and
 appends every line to `builds/live/chat.log` (timestamp, Device, text). Claude
 reads that file while the owner tests. It works for every platform's crashes,
 including the iPhone, because they arrive through the shared chat.

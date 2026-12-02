@@ -342,7 +342,7 @@ publish(S) ->
         true -> maps:get(K,Tokens,make_ref());false -> make_ref() end end,C),
     ets:insert(?MODULE,{permissions,C,T,whereis(ba_permission_pg)}),ok.
 changed() ->
-    Names=[ba_device_handler|ba_session_scope:all(ba_device_handler)],
+    Names=[ba_session_device_handler|ba_session_scope:all(ba_session_device_handler)],
     [gen_server:cast(Name,audio_changed) || Name <- Names],ok.
 history_allowed(Old,New) ->
     not lists:any(fun(K) -> maps:get(K,New,false) andalso not maps:get(K,Old,false) end,?PROTECTED).

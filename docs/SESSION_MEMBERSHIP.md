@@ -54,7 +54,7 @@ Supply a stable `BA_IDENTITY_SEED` and a private `BA_STATE_DIR`, then start an
 unnamed VM:
 
 ```erlang
-{ok,_} = ba_runtime:start().
+{ok,_} = beamaudio:start().
 ok = ba_join:create(<<"Evening session">>,[ReceptionURL],undefined).
 {ok,Link} = ba_session:invite(null).
 %% On a different Device:

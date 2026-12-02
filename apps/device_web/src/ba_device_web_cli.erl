@@ -28,9 +28,7 @@ main() ->
                         error(missing_persistent_identity)
                 end,
                 os:putenv("BA_DEVICE_NAME",ba_settings:env("BA_DEVICE_NAME",ba_device_label:os_name())),
-                application:load(ba_core),
-                application:set_env(ba_core,restore_session_on_start,true),
-                {ok,_}=ba_runtime:start();
+                {ok,_}=beamaudio:start();
             false -> ok
         end,
         application:set_env(ba_device_web,options,Options),
@@ -55,7 +53,7 @@ main() ->
         end,
         application:stop(ba_device_web),
         case maps:get(local_device,Options,false) of
-            true -> ok=ba_settings:flush(),application:stop(ba_core);
+            true -> ok=ba_settings:flush(),application:stop(ba_device);
             false -> ok
         end,
         halt()

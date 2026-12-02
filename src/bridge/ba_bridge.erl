@@ -7,7 +7,7 @@ main() ->
     logger:update_handler_config(default, config, #{type => standard_error}),
     file_log(),
     io:setopts(standard_io, [binary, {encoding, utf8}]),
-    {ok, _} = ba_runtime:start(),
+    {ok, _} = beamaudio:start(),
     %% What the window shows arrives as event lines, only when it changes.
     {ok, _} = ba_view_stream:start(fun({event, Body}) -> io:put_chars(standard_io, [Body, $\n]); (heartbeat) -> ok end),
     loop().

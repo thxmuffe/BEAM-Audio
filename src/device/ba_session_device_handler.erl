@@ -1,6 +1,6 @@
 %% This Device's capabilities and its audio Worker. No network ingress,
 %% arbitrary modules or hardware.
--module(ba_device_handler).
+-module(ba_session_device_handler).
 -behaviour(gen_server).
 -export([start_link/0,capabilities/1,status/0,audio_changed/0,audio_input_changed/0]).
 -export([init/1,handle_continue/2,handle_call/3,handle_cast/2,handle_info/2]).
@@ -47,10 +47,10 @@ handle_info({audio_observation,P,View,Diagnostics,Trace},S) ->
         false -> {noreply,S}
     end;
 handle_info(audio_worker,S) ->
-    case ba_session_scope:whereis(ba_device_worker_sup) of
+    case ba_session_scope:whereis(ba_session_device_worker_sup) of
         undefined -> erlang:send_after(50,self(),audio_worker),{noreply,S};
         _ ->
-            case supervisor:start_child(ba_session_scope:ref(ba_device_worker_sup),#{id => audio,start => {ba_audio_worker,start_link,[self()]},restart => temporary}) of
+            case supervisor:start_child(ba_session_scope:ref(ba_session_device_worker_sup),#{id => audio,start => {ba_audio_worker,start_link,[self()]},restart => temporary}) of
                 {ok,P} -> monitor(process,P),{noreply,S#{audio_worker => P}};
                 {error,{already_started,P}} -> {noreply,S#{audio_worker => P}};
                 _ -> erlang:send_after(250,self(),audio_worker),{noreply,S}
@@ -100,7 +100,7 @@ capability_snapshot(#{instance := Instance,revision := Revision}=S0) ->
     end.
 
 %% Without the audio automation Worker nothing subscribes or plays here (e.g.
-%% an Inspector). Say so instead of looking idle-but-ready.
+%% a CLI Device). Say so instead of looking idle-but-ready.
 no_worker_speaker() ->
     case maps:get(speaker,ba_device_state:consent(),false) of
         true -> #{state => unsupported,error => <<"Playback is not available on this Device yet.">>};

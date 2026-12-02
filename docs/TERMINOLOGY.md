@@ -105,10 +105,10 @@ next revision revives it. 45 s is the earliest that distributed Erlang
 declares a silent node down by default. A lapse ends attempts, not wishes: a
 listener's subscription stays and reopens when the publisher promises again.
 
-**Manager** and **Inspector** are predefined processes. Their placement grants
-no privileges. `grant` holders are deliberately trusted; there is no quorum,
-external registry or special procedure for an absent one. Normal signed state
-exchange applies when Devices reconnect. Do not add speculative mechanisms.
+**Manager** placement and use of the **CLI** grant no privileges. `grant`
+holders are deliberately trusted. The design uses ordinary signed state
+exchange on reconnect and requires no quorum, external registry or special
+procedure for absent grant holders.
 
 ## Lifetime
 
@@ -135,7 +135,7 @@ settings key for answering rights requests is `rights_requests`.
 | Term | Meaning |
 | --- | --- |
 | Reception | Authenticates Devices, introduces them and routes control messages; does not own the Session or carry audio. |
-| Device Handler | Local OTP service controlling this Device's resources and Workers. |
+| Device Handler | Per-Session OTP service (`ba_session_device_handler`) controlling this Device's resources and Workers in that Session. |
 | Worker | A supervised local process executing a predefined operation. |
 | Computing capacity | Resources voluntarily offered by a Device. |
 | Source | Stable identity of a local capture or other audio producer. |
@@ -148,9 +148,10 @@ settings key for answering rights requests is `rights_requests`.
 | Presentation Target | Independent broadcaster-assigned playback target carried by every packet. |
 | Response time | Session-wide delay before scheduled playback; existing technical APIs use Playback Offset and `offset_ms`. |
 
-The OTP application is `ba_core`; the facade is `ba_runtime`; core modules use
-`ba_` and environment variables use `BA_*`. There is one runtime behaviour;
-the trusted Distributed Erlang cluster and its profiles were removed (2026-11-20).
+The main program is `beamaudio` and its OTP application is `ba_device`:
+starting it starts the Device, supervised by `ba_device_sup`.
+Core modules use `ba_` and environment variables use `BA_*`. The trusted
+Distributed Erlang cluster and its profiles were removed on 2026-11-20.
 
 See [membership and ownership](SESSION_MEMBERSHIP.md), [clock](SESSION_TIME.md),
 [names and migration](NAMING.md) and [current plan](PLAN.md).
