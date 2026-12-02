@@ -9,6 +9,7 @@ from pathlib import Path
 import re
 import secrets
 import shlex
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -64,6 +65,30 @@ def render(data, user, public_key_path):
                   adminUser=user, sshPublicKey=key)
     return {"$schema": "https://schema.management.azure.com/schemas/2019-04-01/deploymentParameters.json#",
             "contentVersion": "1.0.0.0", "parameters": {k: {"value": v} for k, v in values.items()}}
+
+
+def preview(data, args):
+    az = shutil.which("az")
+    if not az:
+        raise RuntimeError("Azure CLI (az) was not found on PATH")
+    with tempfile.TemporaryDirectory(prefix="ba-azure-preview-") as directory:
+        path = Path(directory)
+        key = args.ssh_public_key
+        if key is None:
+            # Preview only: no guest is created and neither key is retained.
+            ssh_keygen = shutil.which("ssh-keygen")
+            if not ssh_keygen:
+                raise RuntimeError("install OpenSSH or pass --ssh-public-key FILE")
+            private = path / "preview"
+            subprocess.run([ssh_keygen, "-q", "-t", "rsa", "-b", "2048", "-N", "", "-f", str(private)],
+                           check=True)
+            key = path / "preview.pub"
+        parameters = path / "parameters.json"
+        parameters.write_text(json.dumps(render(data, args.user, key)), encoding="utf-8")
+        return subprocess.call([az, "deployment", "group", "what-if",
+                                "--subscription", args.subscription, "--resource-group", args.resource_group,
+                                "--mode", "Incremental", "--template-file", str(HERE / "azure" / "main.bicep"),
+                                "--parameters", f"@{parameters}"])
 
 
 def serve(ip):
@@ -169,6 +194,11 @@ def main():
     spec = commands.add_parser("render")
     spec.add_argument("--user", required=True)
     spec.add_argument("--ssh-public-key", type=Path, required=True)
+    what_if = commands.add_parser("what-if", help="preview the Azure lab without deploying")
+    what_if.add_argument("--subscription", required=True)
+    what_if.add_argument("--resource-group", required=True)
+    what_if.add_argument("--user", default="labadmin")
+    what_if.add_argument("--ssh-public-key", type=Path)
     controller = commands.add_parser("run")
     controller.add_argument("--user", default="labadmin")
     controller.add_argument("--remote-root", default="/opt/beam-audio")
@@ -180,6 +210,8 @@ def main():
         if args.action == "serve":
             return serve(args.ip)
         data = config(args.config)
+        if args.action == "what-if":
+            return preview(data, args)
         if args.action == "render":
             print(json.dumps(render(data, args.user, args.ssh_public_key), indent=2))
         else:
@@ -187,7 +219,7 @@ def main():
                 raise ValueError("invalid SSH user")
             asyncio.run(run(data, args.user, args.remote_root, args.local))
         return 0
-    except (ValueError, KeyError, TypeError, OSError, RuntimeError, yaml.YAMLError) as exc:
+    except (ValueError, KeyError, TypeError, OSError, RuntimeError, subprocess.CalledProcessError, yaml.YAMLError) as exc:
         print(f"Lab failed: {exc or type(exc).__name__}", file=sys.stderr)
         return 1
 

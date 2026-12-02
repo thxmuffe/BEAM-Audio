@@ -14,7 +14,21 @@ required. Reception is only a disposable bootstrap fixture for this test.
 
 Install Python 3.11+ and PyYAML on the controller and hosts. Check the example
 CIDRs against the tenant's networks and set `network.ssh_from` to the approved
-private management source. Run these commands from the repository root:
+private management source. With Azure CLI signed in, run from the BEAM-Audio
+root (use `python` on Windows):
+
+```sh
+python3 tests/lab/lab.py what-if --subscription SUBSCRIPTION --resource-group LAB_RESOURCE_GROUP
+```
+
+OpenSound's root-level `azure-lab.py` runs this same preview. There is no ZIP
+or prebuilt JSON. Azure CLI compiles the checked-in Bicep, and the runner
+renders parameters from `lab.yaml` in a temporary directory. By default,
+`ssh-keygen` makes a temporary preview key; pass `--ssh-public-key FILE` to
+preview with the key you intend to deploy. No resources are created.
+
+For a real deployment, use an authorized SSH public key and render the
+parameters explicitly. From the BEAM-Audio root:
 
 ```sh
 python3 tests/lab/lab.py render --user labadmin --ssh-public-key ~/.ssh/id_ed25519.pub \
