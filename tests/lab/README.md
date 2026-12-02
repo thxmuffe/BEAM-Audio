@@ -1,14 +1,17 @@
 # Two-host Azure Session lab
 
-From the sibling OpenSound checkout, on macOS, Linux or Windows:
+Copy `.env.example` to `.env` in the sibling OpenSound checkout and fill in
+`AZURE_SUBSCRIPTION`, `AZURE_RESOURCE_GROUP` and `BA_LAB_INVITATION` (the
+`beamaudio://` invitation to your Session). Git ignores `.env`; keep it
+private. Then, on macOS, Linux or Windows:
 
 ```sh
-python3 ./azure-lab.py --subscription SUBSCRIPTION --resource-group LAB_RESOURCE_GROUP --invitation-file PRIVATE_INVITATION_FILE
+python3 ./azure-lab.py
 ```
 
-Later runs need no arguments: the subscription, group and invitation file path
-are remembered in ignored `builds/azure-lab/defaults.json` (the invitation
-itself is never stored there). `python3 ./azure-lab.py` then redeploys.
+Variables already set in the environment win over `.env`, and
+`--subscription` and `--resource-group` win over both. Run from this
+repository instead, the script reads `.env` here.
 
 Azure CLI must already be signed in, and the dedicated resource group must
 exist. Python 3.11+, Azure CLI and OpenSSH are the only controller prerequisites;
@@ -18,7 +21,7 @@ ones are updated in place, not recreated), installs pinned
 Erlang/Elixir/rebar3, builds the same core revision on both hosts and runs the
 existing real headless Device probe over SSH. The test Devices exit after the
 test. Then **Azure-1** and **Azure-2** start as CLI Devices joined to the
-Session in the invitation file; they keep their identity and saved Session in
+Session in `BA_LAB_INVITATION`; they keep their identity and saved Session in
 `~/.local/state/beam-audio-lab` on each VM and keep running until the next
 deploy stops them. Use `--no-devices` to run the test only.
 It requires no Docker, VPN, Bastion or registry.
@@ -62,7 +65,7 @@ delivery after Reception stops. It creates fresh disposable Device identities.
 For core-only use:
 
 ```sh
-python tests/lab/azure.py --subscription SUBSCRIPTION --resource-group LAB_RESOURCE_GROUP
+python3 tests/lab/azure.py --no-devices
 ```
 
 For another prepared private environment, `lab.py render`, `lab.py what-if` and

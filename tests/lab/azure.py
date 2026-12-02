@@ -5,6 +5,7 @@ import argparse
 import hashlib
 import ipaddress
 import json
+import os
 from pathlib import Path
 import shutil
 import subprocess
@@ -22,24 +23,33 @@ def command(argv, capture=False, **kwargs):
                           stdout=subprocess.PIPE if capture else None, **kwargs)
 
 
-# The last lab used from this checkout (ignored builds/): subscription, group
-# and the path of the private invitation file, never the invitation itself.
-DEFAULTS = ROOT / "builds" / "azure-lab" / "defaults.json"
 # Where Azure-1 and Azure-2 keep their identity and Session between deploys.
 DEVICE_HOME = "BA_CLI_HOME=/home/labadmin/.local/state/beam-audio-lab"
 
 
-def defaults():
+def load_env(path):
+    """Read KEY=VALUE lines from a .env file (dotenv convention): blank lines and
+    # comments are skipped, `export ` and matching quotes are dropped, and a
+    variable already set in the environment wins."""
     try:
-        return json.loads(DEFAULTS.read_text(encoding="utf-8"))
-    except (OSError, ValueError):
-        return {}
+        lines = Path(path).read_text(encoding="utf-8").splitlines()
+    except OSError:
+        return
+    for line in lines:
+        line = line.strip()
+        if not line or line.startswith("#") or "=" not in line:
+            continue
+        key, value = line.removeprefix("export ").split("=", 1)
+        key, value = key.strip(), value.strip()
+        if len(value) >= 2 and value[0] == value[-1] and value[0] in "'\"":
+            value = value[1:-1]
+        os.environ.setdefault(key, value)
 
 
-def invitation(path):
-    text = Path(path).read_text(encoding="utf-8").strip()
+def invitation(text):
+    text = text.strip()
     if not text.startswith("beamaudio://") or any(c.isspace() for c in text):
-        raise ValueError(f"{path} must hold one beamaudio:// invitation")
+        raise ValueError("BA_LAB_INVITATION must be one beamaudio:// invitation")
     return text
 
 
@@ -50,25 +60,28 @@ def ssh_ok(ssh_options, host):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--subscription", help="remembered after the first run")
-    parser.add_argument("--resource-group", help="remembered after the first run")
-    parser.add_argument("--invitation-file", help="private file with your Session's invitation; remembered")
+    parser.add_argument("--subscription", help="default: AZURE_SUBSCRIPTION from .env")
+    parser.add_argument("--resource-group", help="default: AZURE_RESOURCE_GROUP from .env")
     parser.add_argument("--no-devices", action="store_true", help="test only; leave no Devices running")
     parser.add_argument("--what-if", action="store_true", help="preview only; do not create VMs")
     parser.add_argument("--ssh-from", help="controller public IPv4 /32; detected if omitted")
     args = parser.parse_args()
-    saved = defaults()
-    subscription = args.subscription or saved.get("subscription")
-    resource_group = args.resource_group or saved.get("resource_group")
+    # .env in the folder you run from (the OpenSound wrapper runs from its
+    # checkout), then this repository's; see .env.example.
+    for env in dict.fromkeys([Path.cwd() / ".env", ROOT / ".env"]):
+        load_env(env)
+    subscription = args.subscription or os.environ.get("AZURE_SUBSCRIPTION")
+    resource_group = args.resource_group or os.environ.get("AZURE_RESOURCE_GROUP")
     if not subscription or not resource_group:
-        parser.error("supply --subscription and --resource-group once; later runs reuse them")
-    invitation_file = args.invitation_file or saved.get("invitation_file")
+        parser.error("set AZURE_SUBSCRIPTION and AZURE_RESOURCE_GROUP in .env (see .env.example)")
     link = None
     if not args.no_devices and not args.what_if:
-        if not invitation_file:
-            parser.error("supply --invitation-file once (or --no-devices)")
-        invitation_file = str(Path(invitation_file).expanduser().resolve())
-        link = invitation(invitation_file)
+        if not os.environ.get("BA_LAB_INVITATION"):
+            parser.error("set BA_LAB_INVITATION in .env (or use --no-devices)")
+        try:
+            link = invitation(os.environ["BA_LAB_INVITATION"])
+        except ValueError as error:
+            parser.error(str(error))
     az = shutil.which("az")
     if not az:
         parser.error("Install Azure CLI and sign in with az login")
@@ -76,10 +89,6 @@ def main():
     group = json.loads(command([az, "group", "show", *scope, "-o", "json"], True).stdout)
     state = ROOT / "builds" / "azure-lab" / group["id"].split("/")[2] / group["name"]
     state.mkdir(parents=True, exist_ok=True)
-    remembered = {"subscription": subscription, "resource_group": resource_group}
-    if invitation_file:
-        remembered["invitation_file"] = invitation_file
-    DEFAULTS.write_text(json.dumps(remembered, indent=2) + "\n", encoding="utf-8")
     key = state / "id_rsa"
     if not key.exists():
         command(["ssh-keygen", "-q", "-t", "rsa", "-b", "3072", "-N", "", "-f", key])
