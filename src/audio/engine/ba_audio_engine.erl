@@ -9,7 +9,6 @@
 -export([start_link/0,start_link/1,ensure/0,command/2,command/3,send_command/2,available/0,program/1]).
 -export([init/1,handle_call/3,handle_cast/2,handle_info/2,terminate/2]).
 
--define(CLOCK_INTERVAL,5000).
 -define(MAX_PPM,500).
 %% A probe slower than this was delayed by a busy VM (on iPhone the VM shares the
 %% app's CPU with the UI): its midpoint is not the engine's time; skip it.
@@ -72,7 +71,6 @@ init(Opts) ->
     end,
     {ok,#{version := 1}}=sync(#{op => hello},S),
     S1=map_clock(first,S#{listeners => #{}}),
-    erlang:send_after(?CLOCK_INTERVAL,self(),clock),
     %% A new Session engine must receive the current output hold even if
     %% playback intent did not change.
     [Pid ! audio_engine_ready || maps:get(owner,Opts)=:=undefined,
@@ -88,17 +86,17 @@ handle_call({command,C},{Caller,_}=From,#{next := Id}=S) ->
         _ -> maps:get(listeners,S)
     end,
     {noreply,S#{next := Id+1,calls := (maps:get(calls,S))#{Id => {caller,From}},listeners := Listeners}}.
+%% The Device's clock read UTC (ba_clock, every few minutes or after a resume
+%% or network change): map the engine's clock to it once. Nothing polls between.
+handle_cast({clock_synced,IntervalMs},S) -> {noreply,clock_probe(1,[],IntervalMs,S)};
 handle_cast(_,S) -> {noreply,S}.
 
 handle_info({Port,{data,B}},#{port := Port}=S) -> {noreply,event(binary_to_term(B),S)};
 handle_info({tcp,Port,B},#{port := Port}=S) -> {noreply,event(binary_to_term(B),S)};
 handle_info({tcp_closed,Port},#{port := Port}=S) -> {stop,native_engine_closed,maps:remove(port,S)};
-%% Periodic probes are ordinary asynchronous commands: the engine may be busy
+%% Clock probes are ordinary asynchronous commands: the engine may be busy
 %% (an OS permission prompt can hold a command for minutes) and this process
 %% must keep serving meanwhile.
-handle_info(clock,S) ->
-    erlang:send_after(?CLOCK_INTERVAL,self(),clock),
-    {noreply,clock_probe(1,[],S)};
 handle_info({Port,{exit_status,Status}},#{port := Port,crash_file := Crash}=S) ->
     report(iolist_to_binary([io_lib:format("Audio engine exited with status ~p.~n",[Status]),crash_text(Crash)])),
     {stop,{native_engine_exit,Status},maps:remove(port,S)};
@@ -141,16 +139,16 @@ event(E,S) ->
     S.
 
 replied({caller,From},Reply,S) -> gen_server:reply(From,Reply),S;
-replied({clock_probe,Sent,N,Samples0},{ok,#{internal_ns := Internal,session_ns := Native}},S) ->
+replied({clock_probe,Sent,N,IntervalMs,Samples0},{ok,#{internal_ns := Internal,session_ns := Native}},S) ->
     Received=erlang:monotonic_time(nanosecond),
     Samples=case Received-Sent=<?MAX_PROBE_NS andalso (maps:get(clock,S))((Sent+Received) div 2) of
         Global when is_integer(Global) -> [{Received-Sent,Internal,Global,Native}|Samples0];
         _ -> Samples0
     end,
     case {N<?PROBES,lists:sort(Samples)} of
-        {true,_} -> clock_probe(N+1,Samples,S);
+        {true,_} -> clock_probe(N+1,Samples,IntervalMs,S);
         {false,[]} -> S;
-        {false,[{_,I,G,Nat}|_]} -> async(clock_map(I,G,Nat,S),clock_mapped,S#{revision := maps:get(revision,S)+1})
+        {false,[{_,I,G,Nat}|_]} -> async(clock_map(I,G,Nat,IntervalMs,S),clock_mapped,S#{revision := maps:get(revision,S)+1})
     end;
 replied(clock_mapped,{ok,_},S) -> S.
 
@@ -189,15 +187,17 @@ map_clock(first,S) ->
         [] -> S;
         [{ok,_Rtt,Internal,{Global,Native}}|_] ->
             Next=S#{revision := maps:get(revision,S)+1},
-            {ok,_}=sync(clock_map(Internal,Global,Native,Next),Next),
+            {ok,_}=sync(clock_map(Internal,Global,Native,1,Next),Next),
             Next
     end.
-%% One periodic probe; its reply sends the next until the mapping is made.
-clock_probe(N,Samples,S) -> async(#{op => clock},{clock_probe,erlang:monotonic_time(nanosecond),N,Samples},S).
-clock_map(Internal,Global,Native,S) ->
+%% One probe; its reply sends the next until the mapping is made.
+clock_probe(N,Samples,IntervalMs,S) -> async(#{op => clock},{clock_probe,erlang:monotonic_time(nanosecond),N,IntervalMs,Samples},S).
+%% The engine keeps Session time continuous and takes up the difference
+%% evenly until the next reading (IntervalMs).
+clock_map(Internal,Global,Native,IntervalMs,S) ->
     PPM=case Native of
         undefined -> 0.0;
-        _ -> float(max(-?MAX_PPM,min(?MAX_PPM,(Global-Native)/5000)))
+        _ -> float(max(-?MAX_PPM,min(?MAX_PPM,(Global-Native)/IntervalMs)))
     end,
     #{op => clock_map,internal_ns => Internal,session_ns => Global,correction_ppm => PPM,revision => maps:get(revision,S)}.
 probe(S) ->

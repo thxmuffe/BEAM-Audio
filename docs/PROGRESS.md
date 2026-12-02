@@ -27,10 +27,11 @@
   their addresses and gateways) changes; the OpenSound Windows host sends
   `network_changed`. Built and started; a real network switch is not yet
   owner-tested.
-- Engine clock mapping: periodic re-mapping (every 5 s) now uses the fastest
-  of five port probes, like the first mapping, instead of any single probe
-  up to 5 ms. On Windows the Erlang↔engine round trip is 0.2 to over 1 ms,
-  and single probes left engines up to ~0.8 ms apart on one host.
+- Engine clock mapping (owner, 2026-12-02: simplify): no 5 s timer. The
+  engine maps its clock once per `ba_clock` reading (every five minutes and
+  after a resume or network change), from the fastest of five port probes,
+  and takes up the difference evenly until the next reading.
+  `audio-engine-sync` then passed twice on Windows, clock probe included.
 - Session load harness: probe stdin is an ordinary pipe written from a
   thread (asyncio's overlapped stdin pipe never delivered a line to erl on
   Windows), and probes run two dirty I/O schedulers (on Windows the waiting

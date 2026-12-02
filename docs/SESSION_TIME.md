@@ -31,8 +31,8 @@ measures its stream's sender directly and places the stream on its own clock
 
 Readers use `session_time/1` and `presentation/1` (times plus the Response
 time); `status/0` feeds the monitor and diagnostics. The audio engine receives
-the mapping through `ba_audio_engine` clock probes and converges by rate, never
-by a step.
+the mapping once per reading (`ba_audio_engine` clock probes, no timer between)
+and converges by rate until the next reading, never by a step.
 
 Measured from one Mac (2026-11-20, 12 queries to ntp.metas.ch): most readings
 agree within ±0.5 ms; slow replies (round trip 54–65 ms against the usual 47)

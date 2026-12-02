@@ -125,9 +125,13 @@ apply_reading(Source,{ok,#{offset_ns := Offset,sampled_at := At}=R},#{clock := D
     end,
     Count=case Kind of step -> steps;slew -> corrections end,
     Readings=maps:get(ntp_readings,D)+case Source of ntp -> 1;system -> 0 end,
-    save(S#{clock := D#{mapping => Mapping,synced_at => At,source => Source,last_error := null,
+    engine_synced(save(S#{clock := D#{mapping => Mapping,synced_at => At,source => Source,last_error := null,
         round_trip_ns => maps:get(round_trip_ns,R,0),uncertainty_ns => maps:get(uncertainty_ns,R,null),
-        Count := maps:get(Count,D)+1,ntp_readings := Readings}}).
+        Count := maps:get(Count,D)+1,ntp_readings := Readings}})).
+%% The audio engine maps its own clock once per reading, not on a timer.
+engine_synced(#{interval := Interval}=S) ->
+    [gen_server:cast(P,{clock_synced,Interval}) || P <- [ba_session_scope:whereis(ba_audio_engine)],is_pid(P)],
+    S.
 %% The mapping keeps running on the monotonic clock; only the error is shown.
 failed(Reason,#{clock := D}=S) -> save(S#{clock := D#{last_error := Reason}}).
 
