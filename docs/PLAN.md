@@ -29,6 +29,17 @@ Next, test loss of Reception after bootstrap without stopping the shared
 production service. Measure per-host capacity
 before increasing Device counts. Keep audio and Internet/NAT tests separate.
 
+**TURN relay (owner, 2026-12-02).** Windows and iPhone found each other
+through Reception but never connected: the iPhone on mobile data, then both on
+a school's login Wi-Fi, which isolates its clients (no ping between them; only
+the router answers). Without a relay, ICE has no path, so gossip, chat and
+audio never reach the other Device. Done (df31673): one `turn_servers`
+setting (`[#{host,port,username,password}]`, UDP) used by both audio (libjuice)
+and gossip paths (ex_ice), replacing `audio_turn_servers`. Next: a TURN server
+(for example coturn with time-limited REST credentials) and how Devices get
+its address and credentials; then re-test this Windows ↔ iPhone case. Keep
+Reception free of TURN logic unless the owner decides otherwise.
+
 **Gossip follow-ups (2026-12-01).** Requests are river records and new paths
 are greeted ([ARCHITECTURE](ARCHITECTURE.md#session-gossip-the-river)). Open:
 direct paths to a restarted Device can take over 30 s to reconnect, and
@@ -768,7 +779,7 @@ grants; per-Session trust differences; boards as replicated logs so a returning
 **Audio.** Mac ON AIR from chosen apps only (a process tap of selected
 applications); follow default-device changes on every shell; a playback test
 with a known tone started and stopped by the test (counters alone can pass for
-silence); TURN only if real cross-network checks show it is needed.
+silence). TURN: see Now.
 
 **Topology.** Clock master on an ON AIR Device: see [Playback clock](#playback-clock-owner-approved-2026-12-01-measure-first).
 
