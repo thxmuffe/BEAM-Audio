@@ -52,7 +52,7 @@ contract(Session,Publisher,#{receiver := Receiver,source := Source}) ->
 snapshot() ->
     {Public,_}=ba_authentication:identity(),Id=binary:encode_hex(Public),
     Session=ba_join:status(),Config=ba_device_config:snapshot(),
-    Base=#{profile => session_control,device => Id,device_name => ba_device_label:local(Id),device_label => ba_device_label:display(unicode:characters_to_binary(ba_settings:env("BA_DEVICE_NAME",ba_device_label:os_name()))),session => Session,connection => ba_join:connection(),contacts => ba_saved_sessions:list(),live => #{microphone => ba_settings:get(mic_live,false)=:=true,muted => ba_settings:get(muted,false)=:=true},
+    Base=#{profile => session_control,device => Id,device_name => ba_device_label:local(Id),device_label => ba_device_label:display(ba_device_label:name()),session => Session,connection => ba_join:connection(),contacts => ba_saved_sessions:list(),live => #{microphone => ba_settings:get(mic_live,false)=:=true,muted => ba_settings:get(muted,false)=:=true},
         receptions => safe(fun ba_reception:status/0,#{}),
         default_reception => ba_invitation:default_reception(),
         configuration => maps:without([entries],Config),consent => consent(),excluded => exclusions(),messages => [],devices => [],

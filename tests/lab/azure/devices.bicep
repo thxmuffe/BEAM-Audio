@@ -60,7 +60,8 @@ resource vm 'Microsoft.Compute/virtualMachines@2024-07-01' = [for i in range(0, 
       imageReference: {
         publisher: 'Canonical'
         offer: 'ubuntu-24_04-lts'
-        sku: 'server'
+        // Generation 1: Standard_D1_v2 boots only that (every allowed size does).
+        sku: 'server-gen1'
         version: 'latest'
       }
       osDisk: {

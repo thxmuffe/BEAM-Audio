@@ -38,7 +38,7 @@ jobs:
         run: |
           dir=$(mktemp -d)
           tar -xzf builds/release/ba_device-linux-x86_64.tar.gz -C "$dir"
-          export BA_STATE_DIR="$dir/state" BA_DEVICE_NAME=CI
+          export BA_STATE_DIR="$dir/state" BA_DEVICE_GIVEN_NAME=CI
           export BA_IDENTITY_SEED=$(openssl rand -hex 32 | tr a-f A-F)
           "$dir/bin/lab-device" > "$dir/out.log" 2>&1 &
           pid=$!
@@ -49,7 +49,7 @@ jobs:
           done
           kill "$pid" 2>/dev/null || true
           cat "$dir/out.log"
-          grep -q 'Lab Device started: Linux | CI' "$dir/out.log"
+          grep -q 'Lab Device started: Linux | “CI” |' "$dir/out.log"
 
       - name: Publish as the lab-device prerelease
         env:

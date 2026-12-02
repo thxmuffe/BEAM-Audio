@@ -1,11 +1,11 @@
 %% Display metadata only: never used for identity, routing or admission.
 -module(ba_device_label).
--export([local/1,format/3,os_name/0,display/1]).
+-export([local/1,format/3,name/0,os_name/0,display/1]).
 -ifdef(TEST).
 -export([family_type/1]).
 -endif.
 local(Instance) ->
-    Name=display(unicode:characters_to_binary(ba_settings:env("BA_DEVICE_NAME",os_name()))),
+    Name=display(name()),
     Label=case ba_settings:app(session_observer,false) of true -> <<"CLI ",Name/binary>>;false -> Name end,
     %% "Web" marks a Device people open in a browser. A native app host that
     %% merely draws the same UI in its own window sets BA_NATIVE_APP=1.
@@ -24,6 +24,16 @@ format(Name,Origin,Instance) ->
     end,
     Short=binary:part(Instance,0,min(8,byte_size(Instance))),
     <<Clean/binary,Web/binary," | ",Short/binary>>.
+
+%% The name part of the label. A name given to this Device
+%% (BA_DEVICE_GIVEN_NAME, such as a lab's "Azure-1") is written in “quotes”, so
+%% apps show it; a hardware name (BA_DEVICE_NAME or the host's) stays unquoted,
+%% and apps leave it out. A given name cannot contain the parts' separator.
+name() ->
+    case string:trim(ba_settings:env("BA_DEVICE_GIVEN_NAME","")) of
+        "" -> unicode:characters_to_binary(ba_settings:env("BA_DEVICE_NAME",os_name()));
+        Given -> unicode:characters_to_binary(["“",string:replace(Given,"|","/",all),"”"])
+    end.
 
 %% Resolve display metadata at startup; never use a hardware name as identity.
 os_name() ->

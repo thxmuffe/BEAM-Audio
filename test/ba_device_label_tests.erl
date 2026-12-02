@@ -59,6 +59,18 @@ observer_label_is_visible_before_the_host_name_test() ->
         case Observer of undefined -> application:unset_env(ba_device,session_observer);{ok,V} -> application:set_env(ba_device,session_observer,V) end
     end.
 
+given_name_is_quoted_test() ->
+    Old=[{K,os:getenv(K)} || K <- ["BA_PLATFORM","BA_DEVICE_NAME","BA_DEVICE_GIVEN_NAME"]],
+    try
+        os:putenv("BA_PLATFORM","mac"),os:putenv("BA_DEVICE_NAME","Test Mac"),
+        os:putenv("BA_DEVICE_GIVEN_NAME"," Azure-1 "),
+        ?assertEqual(<<"Mac | “Azure-1” | ABCDEF01"/utf8>>,ba_device_label:local(<<"ABCDEF012345">>)),
+        os:putenv("BA_DEVICE_GIVEN_NAME","Left | Right"),
+        ?assertEqual(<<"Mac | “Left / Right” | ABCDEF01"/utf8>>,ba_device_label:local(<<"ABCDEF012345">>)),
+        os:putenv("BA_DEVICE_GIVEN_NAME",""),
+        ?assertEqual(<<"Mac | Test Mac | ABCDEF01">>,ba_device_label:local(<<"ABCDEF012345">>))
+    after lists:foreach(fun({K,false}) -> os:unsetenv(K);({K,V}) -> os:putenv(K,V) end,Old) end.
+
 windows_family_type_test() ->
     Reg=fun(V) -> "\r\nHKEY_LOCAL_MACHINE\\HARDWARE\\DESCRIPTION\\System\\BIOS\r\n    SystemFamily    REG_SZ    "++V++"\r\n\r\n" end,
     ?assertEqual(<<"ThinkPad">>,ba_device_label:family_type(Reg("ThinkPad E14 Gen 3"))),

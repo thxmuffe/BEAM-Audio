@@ -23,7 +23,8 @@ are no pip dependencies, Docker, VPN, Bastion or registry.
 ## New Devices: `--devices N`
 
 `--devices N` replaces any earlier Device VMs with N new ones, `ba-dev-1` …
-`ba-dev-N`, whose Devices are **Azure-1** … **Azure-N**. They join
+`ba-dev-N`, whose Devices are **Azure-1** … **Azure-N** (given names,
+`BA_DEVICE_GIVEN_NAME`, which the app shows). They join
 `BA_LAB_INVITATION`. Each is a new Device: a new VM, a new identity and no
 saved Session. Nothing is built on them. Each downloads the published Linux
 release (below), checks its SHA-256 and runs it as the `ba-device` systemd

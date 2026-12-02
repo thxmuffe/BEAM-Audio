@@ -21,6 +21,7 @@ umask 077
 cat > /etc/ba-device.env <<ENV
 BA_STATE_DIR=/var/lib/ba-device
 BA_IDENTITY_SEED=$(openssl rand -hex 32 | tr a-f A-F)
+BA_DEVICE_GIVEN_NAME=$name
 BA_DEVICE_NAME=$name
 BA_LAB_INVITATION=$INVITATION
 HOME=/var/lib/ba-device
@@ -58,8 +59,8 @@ while time.monotonic() < deadline:
             view = json.load(status)
     except (OSError, ValueError):
         pass
-    # Device names read "Linux | Azure-2 | 1A2B3C4D".
-    heard = {part for name in view.get("heard", []) for part in name.split(" | ")}
+    # Device names read "Linux | “Azure-2” | 1A2B3C4D" (a given name, in quotes).
+    heard = {part.strip("“”") for name in view.get("heard", []) for part in name.split(" | ")}
     missing = sorted(want - heard)
     if view.get("state") == "authorized" and (not want or view.get("connected", 0) > 0) and not missing:
         print(f"{me} is in the Session and sees all {count} new Devices.")

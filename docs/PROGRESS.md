@@ -1,5 +1,20 @@
 # Current implementation and validation
 
+## Given Device names — 2026-12-03
+
+- Owner's request after the first Azure run: the five lab Devices showed as
+  "Linux 17A924C7", because the app hides a label's second part (a host name).
+- `BA_DEVICE_GIVEN_NAME` gives a Device a name to show. `ba_device_label`
+  writes it in “quotes” in place of the hardware name ("Linux | “Azure-1” |
+  17A924C7"); `|` in it becomes `/`. `BA_DEVICE_NAME` stays the hardware name
+  (the Mac app's computer name, the iPhone model). No wire change: the signed
+  Device record still carries one name, and older apps show it as before.
+- Web app: `nameParts` returns `given`; a Device row reads **Azure-1** Linux
+  17A924C7, and other names `Azure-1 · Linux · 17A924C7`.
+- Lab: `device-init.sh` sets both variables, so a release from before this
+  change still passes the connection check, which ignores the quotes. The
+  release workflow's boot test checks the quoted name.
+
 ## Azure lab: new Devices from a Linux release — 2026-12-02
 
 - `.github/workflows/lab-device.yml` builds the Linux x86-64 Device release
