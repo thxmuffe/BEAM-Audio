@@ -19,19 +19,19 @@ snapshot(#{metrics := Metrics}) when is_boolean(Metrics) ->
         authorized ->
             {ok,Replies}=ba_quiescence:collect(<<"monitor">>),
             Heard=maps:from_list([{maps:get(id,Row),Row#{state => ok}} || Row <- Replies]),
-            Peers=lists:usort(maps:keys(Heard)++maps:get(members,Session,[])++maps:get(participants,Session,[])),
+            Ids=lists:usort([Self|maps:keys(Heard)++maps:get(members,Session,[])++maps:get(participants,Session,[])]),
             [case Id=:=Self of
                 true -> local_row(Self,Metrics);
                 false -> maps:get(Id,Heard,#{id => Id,state => timeout})
-            end || Id <- Peers];
+            end || Id <- Ids];
         _ -> [local_row(Self,Metrics)]
     end,
     Rows=case Metrics of
         true ->
             Levels=ba_audio_observer:session_levels(),
             Known=maps:from_list([{maps:get(id,Row),Row} || Row <- ReadRows]),
-            Ids=lists:usort(maps:keys(Known)++maps:keys(Levels)),
-            [meter_row(maps:get(Id,Known,#{id => Id,state => observed}),maps:get(Id,Levels,#{})) || Id <- Ids];
+            MeterIds=lists:usort(maps:keys(Known)++maps:keys(Levels)),
+            [meter_row(maps:get(Id,Known,#{id => Id,state => observed}),maps:get(Id,Levels,#{})) || Id <- MeterIds];
         false -> ReadRows
     end,
     Names=maps:get(names,maps:get(contacts,Local)),
@@ -40,7 +40,12 @@ snapshot(#{metrics := Metrics}) when is_boolean(Metrics) ->
                                 reported_delay_age_ms => max(0,Now-Revision)}}
         || #{author := Id,revision := Revision,value := #{<<"count">> := Count,<<"sum_ns">> := Sum}}
             <- ba_gossip:records(<<"response">>),Count>0]),
-    Devices=[maps:merge(named(Row,Names),maps:get(Id,Reports,#{})) || #{id := Id}=Row <- Rows],
+    Privileges=case maps:get(state,Session) of
+        authorized -> ba_device_state:device_privileges();
+        _ -> #{}
+    end,
+    Devices=[maps:merge(named(Row#{privileges => maps:get(Id,Privileges,[])},Names),maps:get(Id,Reports,#{}))
+        || #{id := Id}=Row <- Rows],
     #{session => Session,device => Self,clock => maps:get(clock,Local),devices => Devices,
       state => maps:get(state,Session),observed_at_ms => Now}.
 meter_row(Row,Levels) when map_size(Levels)=:=0 -> Row;

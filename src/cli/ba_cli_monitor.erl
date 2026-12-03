@@ -209,9 +209,18 @@ render(Data,Color) -> render_sessions([Data],Color,undefined,false).
 render_sessions(Frames,Color,Path,Details) ->
     Info=case Path of undefined -> [];_ -> ["more info: ",snapshot_link(Path),"\n"] end,
     Width=case terminal_columns() of {ok,Cols} -> max(1,Cols-1);_ -> 100 end,
-    ["BEAM-Audio Monitor running\n",Info,"\n",
-     lists:join("\n",[render_session(Frame,Color,Width,Details) || Frame <- Frames])].
-render_session(Data,Color,Width,Details) ->
+    Layout=device_layout(Width,Details),
+    ["BEAM-Audio Monitor running\n",Info,"\n",local_header(Frames,Color,Layout,Details),
+     lists:join("\n",[render_session(Frame,Color,Width,Layout,Details) || Frame <- Frames])].
+
+local_header(Frames,Color,Layout,Details) ->
+    case [{Row,Session} || #{<<"session">> := Session,<<"devices">> := Rows} <- Frames,
+                            #{<<"local">> := true}=Row <- Rows] of
+        [{Row,Session}|_] -> [row_lines(Row,Color,Layout,Session,Details),"\n"];
+        [] -> []
+    end.
+
+render_session(Data,Color,Width,Layout,Details) ->
     Session=maps:get(<<"session">>,Data),Rows=maps:get(<<"devices">>,Data),
     Name=case maps:get(<<"state">>,Data) of
         <<"idle">> -> "No joined Session";
@@ -223,9 +232,7 @@ render_session(Data,Color,Width,Details) ->
         _ -> "N/A"
     end,
     Error=case maps:find(<<"error">>,Data) of {ok,E} -> ["  ! ",safe(E),"\n"];error -> [] end,
-    Admins=maps:get(<<"grant_holders">>,Session,[]),
-    Layout=device_layout(Width,Details),
-    DeviceRows=[row_lines(R,Color,Layout,Admins,Details) || R <- Rows],
+    DeviceRows=[row_lines(R,Color,Layout,Session,Details) || R <- Rows,not maps:get(<<"local">>,R,false)],
     Rule=paint("90",lists:duplicate(Width,$-),Color),
     [paint("1",fit(Name,Width),Color),"\nResponse time: ",Response,"\n",Error,
      session_activity(Session,Color),"\n",table_header(Layout,Color),"\n",Rule,"\n",DeviceRows].
@@ -256,21 +263,34 @@ file_url(Path) ->
     end.
 
 %% One aligned line per Device. Only errors add lines.
-row_lines(#{<<"id">> := Id,<<"state">> := State}=R,Color,Layout,Admins,Details) ->
+row_lines(#{<<"id">> := Id,<<"state">> := State}=R,Color,Layout,Session,Details) ->
     Caps=maps:get(<<"capabilities">>,R,#{}),
     Audio=maps:get(<<"audio">>,Caps,#{}),
     {Name,Instance}=device_label(maps:get(<<"name">>,R,<<>>)),
-    Status={device_status(R,State,lists:member(Id,Admins)),State},
+    Marks=privilege_marks(row_privileges(R,Session)),
+    Status={device_status(State),State},
     IdText=case {Details,Instance} of
         {true,_} -> ["ID: ",short_id(Id)];
         {false,<<>>} -> short_id(Id);
         {false,_} -> Instance
     end,
-    [device_values(Name,Status,IdText,Audio,R,Color,Layout),"\n",
+    [device_values({Name,Marks},Status,IdText,Audio,R,Color,Layout),"\n",
      diagnostic_lines(Caps,Audio,Color)].
 
+row_privileges(#{<<"privileges">> := Held},_) -> Held;
+%% Older Device snapshots only show the local privileges and grant holders.
+row_privileges(#{<<"local">> := true},Session) -> maps:get(<<"privileges">>,Session,[]);
+row_privileges(#{<<"id">> := Id},Session) ->
+    [<<"grant">> || lists:member(Id,maps:get(<<"grant_holders">>,Session,[]))].
+
+privilege_marks(Held) ->
+    case [Mark || {Privilege,Mark} <- [{grant,$G},{on_air,$A},{ban,$B}],ba_privileges:has(Privilege,Held)] of
+        [] -> [];
+        Marks -> " ["++Marks++"]"
+    end.
+
 %% Headings and values use the same widths at each terminal size.
-device_layout(Width,_) when Width<42 -> {name_only,Width};
+device_layout(Width,_) when Width<48 -> {name_only,Width};
 device_layout(Width,Details) ->
     {Gap,StatusWidth,IdWidth,MicWidth,SpeakerWidth,AirWidth,SpeakerLabel}=case Width of
         W when W>=94 -> {2,18,case Details of true -> 16;false -> 12 end,12,16,8,"Speaker"};
@@ -291,7 +311,7 @@ table_header(#{widths := [Name,Status,Id,Mic,Speaker,Air],gap := Space,speaker :
     paint("90",lists:join(Space,Columns++[Last]),Color).
 
 device_values(Name,_,_,_,_,Color,{name_only,Width}) ->
-    paint("1",fit(Name,Width),Color);
+    paint("1",fit_device_name(Name,Width),Color);
 device_values(Name,Status,Id,Audio,Row,Color,
               #{widths := [NameWidth,StatusWidth,IdWidth,MicWidth,SpeakerWidth,AirWidth],
                 gap := Space,speaker := SpeakerLabel,delay := DelayWidth}) ->
@@ -299,7 +319,7 @@ device_values(Name,Status,Id,Audio,Row,Color,
     Speaker=channel(SpeakerLabel,maps:get(<<"speaker">>,Audio,#{}),SpeakerWidth),
     {Air,AirState}=on_air(maps:get(<<"broadcast">>,Audio,#{})),
     AirText=fit(Air,AirWidth),
-    Head=[paint("1",pad(Name,NameWidth),Color),Space,control_cell(Status,StatusWidth,Color),Space,
+    Head=[paint("1",pad(fit_device_name(Name,NameWidth),NameWidth),Color),Space,control_cell(Status,StatusWidth,Color),Space,
           paint("90",pad(Id,IdWidth),Color),Space,control_cell(Mic,MicWidth,Color),
           Space,control_cell(Speaker,SpeakerWidth,Color),Space,tint(AirState,AirText,Color)],
     case maps:get(<<"reported_delay_ms">>,Row,undefined) of
@@ -308,21 +328,19 @@ device_values(Name,Status,Id,Audio,Row,Color,
         _ -> Head
     end.
 
+fit_device_name({Name,Marks},Width) when Width>length(Marks) -> [fit(Name,Width-length(Marks)),Marks];
+fit_device_name({Name,_},Width) -> fit(Name,Width).
+
 control_cell({Text,State},Width,Color) -> tint(State,pad(Text,Width),Color).
 pad(Text,Width) ->
     Fitted=fit(Text,Width),
     [Fitted,lists:duplicate(Width-text_width(Fitted),$ )].
 
-device_status(R,State,Admin) ->
-    Status=case {maps:get(<<"local">>,R,false),State} of
-        {true,_} -> "You";
-        {_,<<"ok">>} -> "Connected";
-        {_,<<"timeout">>} -> "Timed out";
-        {_,<<"observed">>} -> "Observed";
-        {_,<<"idle">>} -> "Not connected";
-        _ -> safe(State)
-    end,
-    Status++case Admin of true -> " · Admin";false -> [] end.
+device_status(<<"ok">>) -> "Connected";
+device_status(<<"timeout">>) -> "Timed out";
+device_status(<<"observed">>) -> "Observed";
+device_status(<<"idle">>) -> "Not connected";
+device_status(State) -> safe(State).
 
 channel(Label,Entry,Width) ->
     State=maps:get(<<"state">>,Entry,<<"unknown">>),

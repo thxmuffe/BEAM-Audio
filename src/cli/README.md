@@ -238,12 +238,16 @@ explicit failure. If the saved Owner is offline, keep it online; if that Session
 ended or was replaced, supply a valid invitation for the current gathering.
 A saved invitation cannot discover or resurrect a different Session.
 
-The monitor shows each open Session, its Response time, and whether it is
+The monitor shows the local Device at the top, then each open Session,
+its Response time, and whether it is
 **Empty** (grey), **Quiet** (green), or **On air** (red). The selected Device
 reports On air when it sees a broadcast, Quiet when it has a connected
 neighbour but sees no broadcast, and Empty when it has neither. Each Device takes one line with its name, status, ID, mic,
 speaker and on-air state under aligned headings. Red shows live audio.
-Amber shows errors and waiting states. Errors can add a line. Use `--details` to show the
+Amber shows errors and waiting states. Errors can add a line. Letters after a
+Device name show its Session privileges. `G` means grant, `A` means on air,
+and `B` means ban. The local header uses the first available Session.
+Use `--details` to show the
 Device's signing ID prefix and latest reported delay when space allows. The delay
 comes from the Device's latest audio timing report.
 

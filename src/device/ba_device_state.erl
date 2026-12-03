@@ -1,6 +1,7 @@
 %% Local app boundary. Consent is device-local; no remote caller can enable it.
 -module(ba_device_state).
--export([configure/0,configure/1,consent/0,capability/2,snapshot/0,exclude/2,excluded/1,blocked/1,contract/3]).
+-export([configure/0,configure/1,consent/0,capability/2,snapshot/0,exclude/2,excluded/1,blocked/1,contract/3,
+         device_privileges/0]).
 %% Also read by ba_session_device_handler: what this Device takes requests for.
 -export([unavailable_capabilities/0]).
 -ifdef(TEST).

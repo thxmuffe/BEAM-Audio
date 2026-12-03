@@ -1,5 +1,12 @@
 # Current implementation and validation
 
+## Monitor Device header and privileges — 2026-12-03
+
+The monitor displays its local Device once above the Session tables. Device
+names carry compact markers for their Session privileges. The focused CLI
+integration test verified the header position, privilege markers, and saved
+JSON with two open Sessions on loopback.
+
 ## Device-owned Session activity — 2026-12-03
 
 The Device includes `session.activity` in its snapshot. A broadcast takes
