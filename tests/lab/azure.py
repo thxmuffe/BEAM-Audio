@@ -380,8 +380,10 @@ class HostOps:
         self.tag(host, numbers)
 
     def tag(self, host, numbers):
-        command([self.az, "vm", "update", *self.scope, "--name", host.name, "--set",
-                 f"tags.ba-lab-devices={lab_placement.format_numbers(numbers)}", "-o", "none"])
+        # `az vm update --set` reads a lone number such as 1 as an integer and refuses it as a tag.
+        vm = command([self.az, "vm", "show", *self.scope, "--name", host.name, "--query", "id", "-o", "tsv"], True).stdout.strip()
+        command([self.az, "tag", "update", "--resource-id", vm, "--operation", "Merge", "--tags",
+                 f"ba-lab-devices={lab_placement.format_numbers(numbers)}", "-o", "none"])
 
     def status(self, host):
         return json.loads(self.ssh(host, "sudo lab-host status"))
