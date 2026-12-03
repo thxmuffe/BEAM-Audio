@@ -542,7 +542,9 @@ uint16_t serve_loopback(Shell &shell, const char *crash_file) {
             const int fd = accept(listener, nullptr, nullptr);
             if (fd < 0) continue;
             int on = 1;
+#if defined(SO_NOSIGPIPE)  // Apple; Linux has no such option and uses no loopback engine
             setsockopt(fd, SOL_SOCKET, SO_NOSIGPIPE, &on, sizeof(on));
+#endif
             serve(instance, fd, fd);
             close(fd);
         }
