@@ -116,16 +116,16 @@ network_hints_preserve_clock_acquisition_and_live_media_test() ->
 %% once and doesn't wake every 250 ms.
 idle_receiver_has_no_periodic_wakeup_test() ->
     Parent=self(),
-    Response=spawn(fun Loop() -> receive {'$gen_cast',{activity,_,_,_,_,_}=Msg} -> Parent ! Msg,Loop() end end),
+    Response=spawn(fun Loop() -> receive {'$gen_cast',{activity,_,_,_,_}=Msg} -> Parent ! Msg,Loop() end end),
     true=register(ba_response_time,Response),
     {ok,Receiver}=gen_server:start(ba_audio_receiver,[],[]),
     try
-        receive {activity,Receiver,[],[],false,[]} -> ok after 1000 -> error(no_activity) end,
+        receive {activity,Receiver,[],[],false} -> ok after 1000 -> error(no_activity) end,
         ?assertEqual(undefined,maps:get(timer,sys:get_state(Receiver))),
         1=erlang:trace(Receiver,true,['receive']),
         receive
             {trace,Receiver,'receive',Message} -> error({idle_wakeup,Message});
-            {activity,Receiver,_,_,_,_} -> error(repeated_activity)
+            {activity,Receiver,_,_,_} -> error(repeated_activity)
         after 600 -> ok
         end
     after
