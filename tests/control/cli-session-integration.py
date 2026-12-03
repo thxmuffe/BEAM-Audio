@@ -55,9 +55,17 @@ with tempfile.TemporaryDirectory(prefix='ba-cli-session-') as directory:
         run('new', 'device', '--devicename', 'test2', '--joinsession', invitation, '--timeout', '15s')
         ready = run('wait', 'device', '--devicename', 'test1,test2', '--until', 'ready', '--timeout', '20s')
         assert ready['state'] == 'ready'
-        views = run('inspect', 'session', '--sessionid', session)['views']
-        assert len(views) == 2
-        assert all(v['session']['session'] == session and len(v['devices']) == 2 for v in views)
+        # Ready covers admission and the clock. Neighbour discovery and
+        # delivery of the Session name continue independently.
+        deadline = time.monotonic() + 15
+        while True:
+            views = run('inspect', 'session', '--sessionid', session)['views']
+            if len(views) == 2 and all(view['session']['session'] == session
+                    and view['session']['name'] == 'Renamed by admin'
+                    and len(view['devices']) == 2 for view in views):
+                break
+            assert time.monotonic() < deadline, 'Both Devices did not discover each other and learn the Session name'
+            time.sleep(.25)
         assert all(v['managed']['node'] == 'nonode@nohost' and v['consent'].get('inspect')
                    and not any(on for k, on in v['consent'].items() if k != 'inspect') for v in views), views
         member = run('inspect', 'device', '--devicename', 'test2')
@@ -94,7 +102,7 @@ with tempfile.TemporaryDirectory(prefix='ba-cli-session-') as directory:
         started = subprocess.run([str(CLI)], cwd=ROOT, env=env, capture_output=True, text=True, timeout=30)
         assert started.returncode == 0, started.stderr
         run('wait', 'device', '--devicename', 'CLI', '--until', 'admitted', '--timeout', '20s')
-        listing = run('list', '--all', '--json', '--die-off', '2000', '--t-max', '12000')
+        listing = run('list', '--all', '--json')
         assert len(listing) == 4, listing
         assert any(' | test1 | ' in row['name'] for row in listing), listing
         assert any(' | test2 | ' in row['name'] for row in listing), listing

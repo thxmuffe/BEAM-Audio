@@ -76,7 +76,7 @@ NAME = "Azure"  # the Devices are NAME-1 … NAME-N; --region sets it to the reg
 REGIONS = {
     "swedencentral": "Sweden (Gävle)",
     "northeurope": "Ireland",
-    "westeurope": "Netherlands",
+    "polandcentral": "Warsaw",
     "uksouth": "London",
     "francecentral": "Paris",
     "germanywestcentral": "Frankfurt",

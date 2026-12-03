@@ -62,8 +62,8 @@ render_fresh_peak_and_delay_in_device_row_test() ->
           <<"capabilities">> => #{<<"audio">> => Audio}},
     View=#{<<"session">> => #{},<<"state">> => <<"authorized">>,<<"devices">> => [Row]},
     Text=unicode:characters_to_binary(ba_cli_monitor:render(View)),
-    ?assertMatch({match,_},re:run(Text,<<"Phone +Connected +AAAAAAAA +-25dB +playing +Air - +83 ms">>)),
-    ?assertEqual(nomatch,binary:match(Text,<<"-18dB">>)),
+    ?assertMatch({match,_},re:run(Text,<<"Phone +Connected +AAAAAAAA +-25dB +~?-18dB +Air - +83 ms">>)),
+    ?assertNotEqual(nomatch,binary:match(Text,<<"~-18dB">>)),
     Older=unicode:characters_to_binary(ba_cli_monitor:render(View#{<<"devices">> := [Row#{<<"reported_delay_age_ms">> := 8000}]})),
     ?assertNotEqual(nomatch,binary:match(Older,<<"~83 ms">>)).
 

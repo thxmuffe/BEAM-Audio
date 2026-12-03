@@ -6,6 +6,7 @@
 -export([init/1,handle_call/3,handle_cast/2,handle_info/2,terminate/2,format_status/1]).
 -define(MAX_REQUEST,262144).
 -define(MAX_REPLY,2000000).
+-define(MAX_LIST_REPLY,16777216).
 -ifdef(TEST).
 -export([child_spec/1]).
 -endif.
@@ -155,7 +156,8 @@ format_status(Status) -> maps:map(fun(state,S) -> maps:with([<<"name">>,startup_
 call(Record,Request) ->
     %% Line mode can split lines at the receive-buffer boundary. Match the
     %% buffer to the existing reply bound so a large snapshot is one JSON line.
-    case connect(Record,[binary,{packet,line},{packet_size,?MAX_REPLY},{buffer,?MAX_REPLY},{active,false}]) of
+    MaxReply=reply_size(Request),
+    case connect(Record,[binary,{packet,line},{packet_size,MaxReply},{buffer,MaxReply},{active,false}]) of
         {ok,S} ->
             try
                 ok=gen_tcp:send(S,[json:encode(Request#{<<"instance">> => maps:get(<<"instance">>,Record)}),$\n]),
@@ -171,7 +173,12 @@ connect(#{<<"socket">> := Path},Opts) when is_binary(Path) -> gen_tcp:connect({l
 connect(#{<<"port">> := Port},Opts) when is_integer(Port) -> gen_tcp:connect({127,0,0,1},Port,Opts,1000);
 connect(_,_) -> {error,endpoint_pending}.
 
+reply_size(#{<<"method">> := <<"session_devices">>}) -> ?MAX_LIST_REPLY;
+reply_size(#{<<"method">> := <<"monitor">>,<<"t_max_ms">> := _}=R) when not is_map_key(<<"peer_limit">>,R) ->
+    ?MAX_LIST_REPLY;
+reply_size(_) -> ?MAX_REPLY.
+
 %% A Quiescence request may intentionally wait longer than ordinary commands.
 request_timeout(#{<<"method">> := Method,<<"t_max_ms">> := Ms})
-        when (Method=:=<<"session_devices">> orelse Method=:=<<"monitor">>),is_integer(Ms),Ms>0,Ms=<60000 -> max(20000,Ms+10000);
+        when (Method=:=<<"session_devices">> orelse Method=:=<<"monitor">>),is_integer(Ms),Ms>0,Ms=<120000 -> max(20000,Ms+10000);
 request_timeout(_) -> 20000.

@@ -230,8 +230,9 @@ asks the Session for public capability snapshots using the same signed
 Quiescence gossip as `list`. Devices can answer through intermediate
 neighbours. Known Devices that do not answer remain visible as timed out.
 Devices and intermediate neighbours need a build that supports monitor
-replies. Each collection ends after two seconds without a new answer or ten
-seconds in total.
+replies. The Monitor shows up to 20 other Devices per Session and stops
+collecting when it has 20 replies, after two seconds without a new answer,
+or after ten seconds total.
 
 Startup prints a connecting message immediately, then admission progress or an
 explicit failure. If the saved Owner is offline, keep it online; if that Session
@@ -259,8 +260,8 @@ the latest readings, including full Device IDs. `--json` also emits the first
 Session in its existing format and adds a `sessions` array for multiple
 Sessions. Colours can be disabled with `NO_COLOR=1`.
 
-The Monitor requests Session meter gossip. Fresh peak levels appear in dBFS
-in the mic and speaker columns when they fit. Recent mean delay reports appear
+The Monitor and the terminal list request Session meter gossip. Peak levels
+appear in dBFS in the Mic, Speaker, and On air columns when they fit. Recent mean delay reports appear
 in the Delay column. A tilde marks older reports and a dash means a report
 is unavailable. Remote Devices publish meters when their Inspect policy
 is Always. Use `--metrics` to include detailed local diagnostics.
@@ -302,7 +303,7 @@ or physical speaker alignment.
 beamaudio                         # starts the audio-disabled CLI Device
 beamaudio list              # print the Monitor list once
 beamaudio list --json
-beamaudio list --die-off 2000 --t-max 10000  # milliseconds
+beamaudio list --die-off 5000 --t-max 120000  # milliseconds
 beamaudio get devices --devicename ba-monitor-SESSION_ID
 ```
 
@@ -315,17 +316,18 @@ commands accept `--all` for compatibility with existing scripts.
 
 The selected Device sends a signed Session-wide request and prints the same
 Session and Device rows the Monitor refreshes. `--json` returns the established
-array of responder names and IDs. The collection ends after quiescence (two
-seconds without a new Device reply)
-or at the ten-second deadline, whichever comes first. The signed request and
-answers carry the deadline; Devices reject or stop forwarding them after it.
-The two CLI limits are milliseconds, individually configurable from 1 to 60000.
+array of responder names and IDs. The list has no Device-count cap. Collection
+ends after five seconds without a new Device reply or after two minutes total.
+The signed request and answers carry the deadline. Devices reject or stop
+forwarding them after it. Both CLI timings accept 1 to 120000 milliseconds.
+For a Session with older builds, use `--t-max 60000` or less.
 The network expiry uses UTC, so badly skewed Device clocks can cause early or
 late expiry. The table includes known Devices that timed out. Devices that
 have never been seen and fail to reply may be absent.
 The request and replies travel through the connected gossip graph, so all
 intermediate Devices must also support this protocol. The Inspector itself is
-included. No private metrics, logs or audio are requested.
+included. Terminal output includes meters that Devices share under their
+Inspect policy.
 
 ## Inspect consent and log downloads
 

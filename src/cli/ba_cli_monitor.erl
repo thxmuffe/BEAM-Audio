@@ -146,7 +146,7 @@ await_admission(Name,Until,LastState) ->
     end.
 
 loop(Name,A,Metrics,Names) ->
-    try session_frames(Name,#{},Metrics,Names) of
+    try session_frames(Name,#{<<"peer_limit">> => 20},Metrics,Names) of
         Frames -> show(Frames,Name,A)
     catch throw:{cli_error,_,Detail} when not (is_map_key(once,A) andalso map_get(once,A) =:= true) ->
         io:put_chars(["Device read failed, retrying: ",safe(error_text(Detail)),"\n"]),
@@ -325,8 +325,9 @@ device_values(Name,Status,Id,Audio,Row,Color,
                 gap := Space,delay := DelayWidth}) ->
     Mic=channel(maps:get(<<"microphone">>,Audio,#{}),"live",MicWidth),
     Speaker=channel(maps:get(<<"speaker">>,Audio,#{}),"playing",SpeakerWidth),
-    {Air,AirState}=on_air(maps:get(<<"broadcast">>,Audio,#{})),
-    AirText=fit(Air,AirWidth),
+    Broadcast=maps:get(<<"broadcast">>,Audio,#{}),
+    {Air,AirState}=on_air(Broadcast),
+    AirText=fit(meter_text(Air,Broadcast,AirWidth),AirWidth),
     Head=[name_cell(Name,NameWidth,Color),Space,control_cell(Status,StatusWidth,Color),Space,
           paint("90",pad(Id,IdWidth),Color),Space,control_cell(Mic,MicWidth,Color),
           Space,control_cell(Speaker,SpeakerWidth,Color),Space,tint(AirState,AirText,Color)],
@@ -379,8 +380,9 @@ channel(Entry,Running,Width) ->
     {meter_text(Status,Entry,Width),State}.
 
 meter_text(Status,#{<<"peak_db">> := Peak,<<"meter_age_ms">> := Age},Width)
-        when is_number(Peak),Age=<5000 ->
-    Level=integer_to_list(round(Peak))++"dB",
+        when is_number(Peak),is_integer(Age),Age=<125000 ->
+    Prefix=case Age>5000 of true -> "~";false -> [] end,
+    Level=Prefix++integer_to_list(round(Peak))++"dB",
     WithStatus=Status++" "++Level,
     case text_width(WithStatus)=<Width of
         true -> WithStatus;

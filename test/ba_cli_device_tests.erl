@@ -37,12 +37,21 @@ large_fragmented_reply_test() ->
     <<First:4096/binary,Rest/binary>>=Wire,
     ?assertEqual({ok,Reply},local_reply([First,Rest])).
 
+list_reply_accepts_ten_thousand_device_rows_test() ->
+    Label=binary:copy(<<"a">>,240),
+    Rows=[#{<<"id">> => N,<<"name">> => Label} || N <- lists:seq(1,10000)],
+    Reply=#{<<"devices">> => Rows},
+    Wire=iolist_to_binary([json:encode(Reply),$\n]),
+    ?assert(byte_size(Wire)>2000000),
+    ?assertEqual({ok,Reply},local_reply([Wire],#{<<"method">> => <<"session_devices">>})).
+
 malformed_reply_is_an_error_test() ->
     ?assertEqual({error,invalid_response},local_reply([<<"{\"devices\":\n">>])).
 
 %% The same endpoint kinds as ba_cli_device: a Unix socket, or on Windows a
 %% loopback port named in the process record.
-local_reply(Chunks) ->
+local_reply(Chunks) -> local_reply(Chunks,#{<<"method">> => <<"monitor">>}).
+local_reply(Chunks,Request) ->
     {L,Record,Path}=case os:type() of
         {win32,_} ->
             {ok,Lw}=gen_tcp:listen(0,[binary,{ip,{127,0,0,1}},{packet,line},{active,false}]),{ok,Port}=inet:port(Lw),
@@ -59,7 +68,7 @@ local_reply(Chunks) ->
         gen_tcp:close(S)
     end),
     try
-        ba_cli_device:call(Record#{<<"instance">> => <<"fixture">>},#{<<"method">> => <<"monitor">>})
+        ba_cli_device:call(Record#{<<"instance">> => <<"fixture">>},Request)
     after
         gen_tcp:close(L),case Path of undefined -> ok;_ -> file:delete(Path) end,
         receive {'DOWN',Ref,process,Pid,normal} -> ok;

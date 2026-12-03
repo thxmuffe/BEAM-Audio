@@ -1,5 +1,26 @@
 # Current implementation and validation
 
+## Device list collection and volume — 2026-12-03
+
+The Monitor collects up to 20 replies from other Devices per Session.
+The terminal Device list has no row cap and collects for up to 120 seconds
+with a five-second quiet window. The signed deadline and CLI socket support
+the longer request. Mic, speaker and broadcast peaks are shown when Devices
+share them. Older peaks are marked with a tilde. A synthetic 10,000-Device
+reply passed the local socket check. Live 10,000-Device coverage remains
+unmeasured.
+
+
+## Session restart and test follow-up — 2026-12-03
+
+Startup now distinguishes a missing Session connection checkpoint from
+one explicitly cleared by Leave or Ban. A configured tab with no checkpoint
+can still bootstrap from its saved invitation. The CLI smoke test waits for
+peer discovery and the gossiped Session name after readiness. The idle
+receiver fixture uses the current activity message, and the Chromium fixture
+finds macOS Chrome by default. The two Session restart checks, CLI smoke
+test and Chromium fixture passed.
+
 ## Five-second playback and compact Monitor — 2026-12-03
 
 The native receive ring now holds about 5.25 seconds, with a 5-second

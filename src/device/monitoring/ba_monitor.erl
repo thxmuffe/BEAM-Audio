@@ -16,24 +16,27 @@ snapshot(#{metrics := Metrics}=Options) when is_boolean(Metrics) ->
         true -> ba_audio_observer:request_levels();
         false -> ok
     end,
+    Limit=case maps:get(<<"peer_limit">>,Options,infinity) of
+        Cap when is_integer(Cap),Cap>0 -> Cap;
+        _ -> infinity
+    end,
     ReadRows=case maps:get(state,Session) of
         authorized ->
             {ok,Replies}=ba_quiescence:collect(<<"monitor">>,maps:get(<<"die_off_ms">>,Options,2000),
-                                              maps:get(<<"t_max_ms">>,Options,10000)),
+                                              maps:get(<<"t_max_ms">>,Options,10000),reply_limit(Limit)),
             Heard=maps:from_list([{maps:get(id,Row),Row#{state => ok}} || Row <- Replies]),
-            Ids=lists:usort([Self|maps:keys(Heard)++maps:get(members,Session,[])++maps:get(participants,Session,[])]),
-            [case Id=:=Self of
-                true -> local_row(Self,Metrics);
-                false -> maps:get(Id,Heard,#{id => Id,state => timeout})
-            end || Id <- Ids];
+            Known=lists:usort(maps:get(members,Session,[])++maps:get(participants,Session,[])),
+            Peers=(lists:sort(maps:keys(Heard))--[Self])++[Id || Id <- Known,Id=/=Self,not is_map_key(Id,Heard)],
+            [local_row(Self,Metrics)|[maps:get(Id,Heard,#{id => Id,state => timeout}) || Id <- take(Limit,Peers)]];
         _ -> [local_row(Self,Metrics)]
     end,
     Rows=case ShowLevels of
         true ->
             Levels=ba_audio_observer:session_levels(),
-            Known=maps:from_list([{maps:get(id,Row),Row} || Row <- ReadRows]),
-            MeterIds=lists:usort(maps:keys(Known)++maps:keys(Levels)),
-            [meter_row(maps:get(Id,Known,#{id => Id,state => observed}),maps:get(Id,Levels,#{})) || Id <- MeterIds];
+            Existing=maps:from_keys([maps:get(id,Row) || Row <- ReadRows],true),
+            Extra=[#{id => Id,state => observed} || Id <- lists:sort(maps:keys(Levels)),not is_map_key(Id,Existing)],
+            [LocalRow|PeerRows]=ReadRows++Extra,
+            [meter_row(Row,maps:get(Id,Levels,#{})) || #{id := Id}=Row <- [LocalRow|take(Limit,PeerRows)]];
         false -> ReadRows
     end,
     Names=maps:get(names,maps:get(contacts,Local)),
@@ -47,6 +50,12 @@ snapshot(#{metrics := Metrics}=Options) when is_boolean(Metrics) ->
         || #{id := Id}=Row <- Rows],
     #{session => Session,device => Self,clock => maps:get(clock,Local),devices => Devices,
       state => maps:get(state,Session),observed_at_ms => Now}.
+reply_limit(infinity) -> infinity;
+reply_limit(Limit) -> Limit+1.
+
+take(infinity,Rows) -> Rows;
+take(Limit,Rows) -> lists:sublist(Rows,Limit).
+
 meter_row(Row,Levels) when map_size(Levels)=:=0 -> Row;
 meter_row(Row,Levels) ->
     Caps=maps:get(capabilities,Row,#{}),Audio=maps:get(<<"audio">>,Caps,#{}),

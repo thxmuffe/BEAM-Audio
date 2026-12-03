@@ -9,7 +9,7 @@
 start_link() -> gen_server:start_link({local,?MODULE},?MODULE,[],[]).
 request(Command) -> gen_server:call(?MODULE,{request,Command},request_timeout(Command)).
 request_timeout(#{<<"method">> := Method,<<"t_max_ms">> := Ms})
-        when (Method=:=<<"session_devices">> orelse Method=:=<<"monitor">>),is_integer(Ms),Ms>0,Ms=<60000 -> max(30000,Ms+5000);
+        when (Method=:=<<"session_devices">> orelse Method=:=<<"monitor">>),is_integer(Ms),Ms>0,Ms=<120000 -> max(30000,Ms+5000);
 request_timeout(_) -> 30000.
 
 %% Connections made by this Device during this run, across Session tab restarts.
@@ -47,11 +47,12 @@ handle_info(restore,#{tabs := Tabs}=S) ->
     [spawn(fun() -> rejoin(Id,Session) end) || #{id := Id,session := Session} <- Tabs,is_binary(Session)],
     {noreply,at_least_one(S)};
 handle_info(_,S) -> {noreply,S}.
-%% An open Session the Device has no connection record for (a new Device, or one
-%% that left) joins from the invitation saved for it; one it has resumes by itself.
+%% A configured Session with no checkpoint can bootstrap from a saved link.
+%% Leave and Ban write an explicit undefined checkpoint to clear return intent.
+%% An existing connection checkpoint is restored by ba_join.
 rejoin(Id,Session) ->
     try
-        undefined=in(Id,fun() -> ba_device_store:load(session_connection,undefined) end),
+        unconfigured=in(Id,fun() -> ba_device_store:load(session_connection,unconfigured) end),
         #{sessions := Saved}=ba_saved_sessions:list(),
         #{link := Link}=maps:get(Session,Saved),
         true=is_binary(Link),

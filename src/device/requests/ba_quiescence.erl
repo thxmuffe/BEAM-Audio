@@ -2,17 +2,20 @@
 %% answers once; an idle timeout or the deadline ends collection, never membership.
 -module(ba_quiescence).
 -behaviour(gen_server).
--export([start_link/0,collect/1,collect/3,request/3,answer/3,valid_request/1,valid_answer/1]).
+-export([start_link/0,collect/1,collect/3,collect/4,max_ms/0,request/3,answer/3,valid_request/1,valid_answer/1]).
 -export([init/1,handle_call/3,handle_cast/2,handle_info/2]).
 -define(IDLE_MS,2000).
 -define(MAX_MS,10000).
--define(LIMIT_MS,60000).
+-define(LIMIT_MS,120000).
+
+max_ms() -> ?LIMIT_MS.
 
 start_link() -> gen_server:start_link(ba_session_scope:registration(?MODULE),?MODULE,[],[]).
 collect(Kind) -> collect(Kind,?IDLE_MS,?MAX_MS).
-collect(Kind,Idle,Max) when is_integer(Idle),Idle>0,is_integer(Max),Max>0,Max=< ?LIMIT_MS ->
+collect(Kind,Idle,Max) -> collect(Kind,Idle,Max,infinity).
+collect(Kind,Idle,Max,Limit) when is_integer(Idle),Idle>0,is_integer(Max),Max>0,Max=< ?LIMIT_MS ->
     Value=local_value(Kind),
-    gen_server:call(ba_session_scope:ref(?MODULE),{collect,Kind,Value,Idle,Max},Max+2000).
+    gen_server:call(ba_session_scope:ref(?MODULE),{collect,Kind,Value,Idle,Max,Limit},Max+2000).
 request(_Author,Id,#{<<"kind">> := Kind,<<"expires_ms">> := Expires}) ->
     _=ba_session_scope:spawn(fun() ->
         try
@@ -45,7 +48,7 @@ valid_answer(#{<<"name">> := Name,<<"expires_ms">> := End}=V)
     end.
 
 init([]) -> {ok,#{}}.
-handle_call({collect,Kind,Value,Idle,MaxMs},From,S) when Kind=:= <<"devices">>; Kind=:= <<"monitor">> ->
+handle_call({collect,Kind,Value,Idle,MaxMs,Limit},From,S) when Kind=:= <<"devices">>; Kind=:= <<"monitor">> ->
     Id=binary:encode_hex(crypto:strong_rand_bytes(16)),
     {Public,_}=ba_authentication:identity(),
     Self=binary:encode_hex(Public),
@@ -54,20 +57,25 @@ handle_call({collect,Kind,Value,Idle,MaxMs},From,S) when Kind=:= <<"devices">>; 
     Timer=erlang:start_timer(min(Idle,MaxMs),self(),{idle,Id}),
     Max=erlang:start_timer(MaxMs,self(),{deadline,Id}),
     ba_gossip:observe(session,<<"collect_request:",Id/binary>>,#{<<"kind">> => Kind,<<"expires_ms">> => Expires}),
-    {noreply,S#{Id => #{from => From,kind => Kind,rows => #{Self => row(Self,Value)},
+    {noreply,S#{Id => #{from => From,kind => Kind,limit => Limit,rows => #{Self => row(Self,Value)},
                          timer => Timer,max => Max,idle => Idle,deadline => Now+MaxMs,expires => Expires}}};
 handle_call(_,_,S) -> {reply,{error,unsupported},S}.
 
 handle_cast({answer,Author,Id,#{<<"expires_ms">> := Expires}=Value},S) ->
     Now=erlang:monotonic_time(millisecond),
     case maps:find(Id,S) of
-        {ok,#{rows := Rows,timer := Timer,idle := Idle,deadline := Deadline,expires := Expires,kind := Kind}=C}
+        {ok,#{rows := Rows,timer := Timer,idle := Idle,deadline := Deadline,expires := Expires,kind := Kind,limit := Limit}=C}
                 when Now<Deadline,not is_map_key(Author,Rows) ->
             case (Kind=:= <<"monitor">>) =:= maps:is_key(<<"capabilities">>,Value) of
                 true ->
-                    erlang:cancel_timer(Timer),
-                    T=erlang:start_timer(min(Idle,Deadline-Now),self(),{idle,Id}),
-                    {noreply,S#{Id := C#{rows := Rows#{Author => row(Author,Value)},timer := T}}};
+                    Updated=Rows#{Author => row(Author,Value)},
+                    case map_size(Updated)=:=Limit of
+                        true -> finish(Id,S#{Id := C#{rows := Updated}});
+                        false ->
+                            erlang:cancel_timer(Timer),
+                            T=erlang:start_timer(min(Idle,Deadline-Now),self(),{idle,Id}),
+                            {noreply,S#{Id := C#{rows := Updated,timer := T}}}
+                    end;
                 false -> {noreply,S}
             end;
         _ -> {noreply,S}

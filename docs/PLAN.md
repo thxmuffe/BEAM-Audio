@@ -770,6 +770,15 @@ Track requests (Next/Previous) work only with Music on macOS.
 
 ## Known issues
 
+- **Locked iPhone misses the next broadcast.** In two tests, the locked
+  iPhone failed to resubscribe after Off Air → On Air. The unlocked phone
+  resumed, and the result followed screen lock across iOS versions. The
+  receiver keeps native output open during reconnects while a publication
+  exists. Off Air removes the last publication and releases that hold.
+  Check whether the app is suspended during that gap and how it restores
+  playback when foregrounded.
+
+
 - **Verify Automatic Response time on real Devices.** Compare per-Device
   late packets and audible transitions with local and Wi-Fi listeners. Check
   startup, a sudden delay increase and a sustained decrease.

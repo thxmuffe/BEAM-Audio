@@ -125,6 +125,20 @@ identical_delay_batches_are_sent_with_fresh_revisions_test() ->
         ?assert(After>Before)
     end).
 
+quiescence_records_live_until_the_two_minute_deadline_test() ->
+    {Session,InvKey,Ctx}=context(),
+    {Id,Key,C}=signer(Session,InvKey,Ctx),
+    Now=now_ms(),Expires=Now+120000,
+    Prefixes=[{<<"collect_request:">>,#{<<"kind">> => <<"devices">>}},
+              {<<"collect_answer:">>,#{<<"name">> => <<"Phone">>}}],
+    lists:foreach(fun({Prefix,Fields}) ->
+        Topic= <<Prefix/binary,(binary:copy(<<"A">>,32))/binary>>,
+        Value=Fields#{<<"expires_ms">> => Expires},
+        Packet=ba_gossip_record:sign(C,Id,Key,{Session,Topic,Value},Now),
+        ?assertMatch({ok,_},ba_gossip_record:check(Packet,Ctx,Expires-1)),
+        ?assertEqual(error,ba_gossip_record:check(Packet,Ctx,Expires))
+    end,Prefixes).
+
 %% ---- Promising ----------------------------------------------------------------------
 a_promise_is_signed_once_per_change_and_pushed_once_to_each_neighbour_test() ->
     with_state(fun(S,_) ->

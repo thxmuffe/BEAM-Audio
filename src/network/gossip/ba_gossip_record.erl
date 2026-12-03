@@ -18,9 +18,9 @@ alive(Topic,Rev,Now) ->
     case maps:get(lifetime,topic(Topic)) of infinity -> true;Life -> Rev+Life>Now end.
 %% Session-wide requests and answers carry their signed absolute deadline.
 alive(<<"collect_request:",_/binary>>=Topic,#{<<"expires_ms">> := End},Rev,Now) ->
-    alive(Topic,Rev,Now) andalso End>Now andalso End>=Rev andalso End-Rev=<60000;
+    alive(Topic,Rev,Now) andalso End>Now andalso End>=Rev andalso End-Rev=<ba_quiescence:max_ms();
 alive(<<"collect_answer:",_/binary>>=Topic,#{<<"expires_ms">> := End},Rev,Now) ->
-    alive(Topic,Rev,Now) andalso End>Now andalso End>=Rev andalso End-Rev=<60000;
+    alive(Topic,Rev,Now) andalso End>Now andalso End>=Rev andalso End-Rev=<ba_quiescence:max_ms();
 alive(Topic,_,Rev,Now) -> alive(Topic,Rev,Now).
 %% ---- Records (pure) ----------------------------------------------------------------
 %% A COSE_Sign1 (ba_cose) in CBOR. The subject is sent only for records
@@ -134,10 +134,10 @@ topic(<<"kept:",Promise/binary>>) ->
 %% Bounded session-wide requests and their signed, per-author answers.
 topic(<<"collect_request:",Id/binary>>) when byte_size(Id)=:=32 ->
     true=ba_hex:valid(Id,32),
-    #{subject => session,lifetime => 60000,now_only => true,check => fun ba_quiescence:valid_request/1};
+    #{subject => session,lifetime => ba_quiescence:max_ms(),now_only => true,check => fun ba_quiescence:valid_request/1};
 topic(<<"collect_answer:",Id/binary>>) when byte_size(Id)=:=32 ->
     true=ba_hex:valid(Id,32),
-    #{subject => session,lifetime => 60000,now_only => true,check => fun ba_quiescence:valid_answer/1};
+    #{subject => session,lifetime => ba_quiescence:max_ms(),now_only => true,check => fun ba_quiescence:valid_answer/1};
 %% A read of one Device's private state (ba_reads), addressed to it.
 topic(<<"request:",Id/binary>>) when byte_size(Id)=:=32 ->
     true=ba_hex:valid(Id,32),
