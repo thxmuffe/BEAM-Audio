@@ -530,3 +530,46 @@ product's (OpenSound `builds/WebApp`), so `--assets` or `BA_WEB_ASSETS` names it
 Device is used as it is; stop it first (`beamaudio stop device`) to restart it with the web
 service. `beamaudio monitor --all` shows what it is doing.
 
+## Session diagnostics
+
+The full name is `beamaudio-cli`. Use **CLI** in conversation and UI. The
+`beamaudio` command can join an existing Session from its invitation and inspect its
+Devices from a terminal; no product UI is required. Read
+[CLI usage](README.md) before writing a custom probe or driving an
+app to investigate runtime/audio behavior. Use the public CLI for high-level
+regression tests where it exposes the required operation.
+
+From this repository:
+
+```sh
+scripts/cli/beamaudio monitor --all --metrics --invitation-file /private/path/session-link.txt --once --json
+scripts/cli/beamaudio inspect device --devicename DEVICE_NAME
+scripts/cli/beamaudio monitor --all --devicename DEVICE_NAME --metrics
+scripts/cli/beamaudio get methods
+scripts/cli/beamaudio call device --devicename DEVICE_NAME --request '{"method":"snapshot"}'
+```
+
+The invitation-file form joins an independent audio-disabled observer; omit
+`--once --json` for a live terminal display. It works with a valid invitation
+for the target Session, including across machines; a Session ID alone grants
+no access. `--devicename` instead attaches to an existing local Device. Build
+the core if needed; native audio helpers are unnecessary for observation.
+
+`call device` forwards any declared public Device command as JSON through the
+same Session router and API as the apps. Omit `--request` to read one object
+from stdin (including redirected files). Pass `session` to target a scope and
+preserve API fields/types; the Device validates arguments and privileges. New
+public API commands need no individual CLI wrapper. Use this path for control
+and regression tests before adding bespoke switches or internal probes. It does
+not expose arbitrary Erlang module/function calls.
+
+For an agent-created observer, use a private invitation file and a separate
+temporary `BA_CLI_HOME`, keep audio OFF, and retain the visible **CLI Mac**
+(or CLI + platform) label. A CLI observer is an ordinary Device with the
+Session privileges it holds. At completion,
+stop only the observer you created (`stop device --devicename ba-monitor-SESSION_ID`)
+unless the user requests continued monitoring. Do not stop the user's Devices.
+Compare fresh counter samples and meter age/stage; moving meters or counters
+alone do not prove audible playback or physical speaker timing. Keep invitations
+and identity seeds out of logs, reports and commits. Visual/listening acceptance
+remains user-led.

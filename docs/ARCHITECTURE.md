@@ -198,3 +198,115 @@ a preloaded clip triggered by a cue can all share the same playback timeline.
 Automatically representing recorded audio with compact descriptions is worth
 exploring, but is not a prerequisite for spatial audio or a replacement for
 the native waveform path.
+
+## Architecture principles
+
+- **One default way.** Each behaviour has exactly one implementation. Do not
+  add or keep alternative methods, fallbacks, compatibility paths or
+  special-case variants; remove them when found. Prefer the standard behaviour
+  of OTP and the libraries in use over custom behaviour built on top of them.
+  When the primary default behaviour is unclear, ask the owner.
+
+- **Nothing waits (owner 2026-11-29).** Every component sends a request and
+  gets its answer some time later; none blocks on another. The UI and the
+  BEAM are separate processes talking in messages, and UI components show
+  transient (pending) state until the answer arrives. In Erlang a process
+  answers from its own state: no `gen_server:call` from inside a callback to
+  a process whose latency depends on the network or on another process. Work
+  that can be slow (DNS, connects, peer requests) runs in its own process and
+  reports back as a message; use casts, monitors and `gen_server:send_request`
+  rather than nested calls. Bridges handle requests concurrently and match
+  replies by request ID.
+
+- Prioritize established Erlang/OTP patterns, abstractions, libraries, and ecosystem solutions before inventing custom implementations.
+- Actively research relevant Erlang solutions rather than defaulting to patterns popular in JavaScript or other ecosystems.
+
+
+
+- Prefer architectural simplicity, clarity, and minimal code over feature completeness or defensive complexity.
+- Preserve the user’s stated product behavior. Established standards guide implementation mechanics; they do not justify silently adding restrictions or replacing the design with conventional product behavior. Explain proposed departures before implementing them. Easy sharing and playback at the assigned shared time are core requirements.
+- Avoid reinventing functionality already provided by OTP or established libraries.
+- Erlang/OTP connects, authorizes, configures and supervises the audio pipes;
+  audio payloads must stay entirely in native code and OS/media libraries.
+  Neither PCM nor encoded audio packets may pass through Erlang processes,
+  ports or sockets. Native components own capture, codecs, media transport,
+  reordering, buffering, resampling, mixing, metering and playback. Erlang owns
+  the shared clock reference, Session presentation policy and correction
+  commands; only control/signalling, timing metadata and bounded diagnostic
+  summaries cross that boundary. Prefer established native media libraries over
+  custom audio engines.
+- Build incrementally. Do not introduce features, fallbacks, or complexity for hypothetical future needs.
+- Use continuous native audio streams with sample-position timestamps and an
+  explicit mapping to the shared Session clock, using established RTP/RTCP
+  mechanisms where appropriate. Send an initial mapping promptly and refresh it
+  periodically; do not wait for a periodic report to start synchronization.
+  This replaces the earlier requirement for an independent absolute timestamp
+  on every packet. Arrival order must never define presentation time. Native
+  playback follows the agreed Session schedule with smooth rate correction;
+  it must not silently select an unrelated adaptive playout timeline. Keep
+  software scheduling evidence distinct from physical speaker timing.
+
+## Architecture and repository boundaries
+
+- Keep Session networking, negotiation, trust and runtime control in the BEAM layer. Approved audio backends may execute media transport under Erlang control. UI layers submit commands and display state; keep ordinary text editing, selection, copy and paste simple and available.
+- Keep Reception a small, stable authentication, introduction and opaque-message
+  routing service. It must not interpret ownership, roles, invitations, audio
+  policy or application payloads. Its authentication domain and versioned wire
+  fields are fixed transport contracts; ordinary client features and terminology
+  changes must not require a Reception update.
+- Display errors in native selectable text controls with built-in selection,
+  Select All and Copy. Do not render error messages solely as static labels or
+  implement custom clipboard/context-menu handling for them.
+- Use OTP for process lifecycle, supervision, messaging, links/monitors and process-group membership. Keep admission permission distinct from observed connection/process liveness.
+- Keep Session state [event-driven](ARCHITECTURE.md#session-state-changes-are-event-driven).
+  The gossip river carries changes, not heartbeats. Silence is normal, not a
+  reason to poll peers, refresh presence, or query Reception. React to real
+  changes; use one-shot deadlines for actual pending work. A link failure
+  is not a Leave. Keep transport checks separate and scoped to relevant
+  peers and active streams. Full Session diagnostics must be explicitly
+  requested observer work, not a background dependency of ordinary Devices.
+- Do not give mutually untrusted Session devices Distributed Erlang connectivity or the ability to invoke arbitrary remote functions. Keep supervision local and cross-device operations authenticated, allowlisted and scoped to explicit permissions.
+- `src/` holds only the Device runtime's Erlang (ba_device, built from the root
+  `rebar.config`), lower case and grouped by part of the system
+  ([docs/CODE_LAYOUT.md](CODE_LAYOUT.md)): `audio/`, `network/`,
+  `device/`, `bridge/`, `cli/`, `webapp/` (its own rebar3 project, built into
+  `builds/webapp`), plus `styles/`. Components with their own build sit at the
+  top: `native/audio_engine/` (C++) and `services/reception/` (mix). Product apps live in OpenSound's
+  `src/Apps/`. Unit tests are in `test/`, cross-component checks in `tests/`,
+  documentation in `docs/` and repository-wide tooling in `scripts/`.
+- Keep the Erlang audio parts (`src/audio/`) platform independent. Platform
+  audio bindings and native helpers belong under
+  `native/audio_engine/platforms/<platform>/`. Adapters supply source-format descriptions,
+  timing metadata and bounded summaries, never audio sample blocks or encoded
+  media payloads. Shared Erlang code owns publication metadata, presentation
+  policy and backend lifecycle; native components carry and process the audio
+  directly. This boundary preserves heterogeneous source formats rather than
+  imposing one rate or precision.
+- Generated apps, dependencies, runtimes and caches belong under the ignored top-level `builds/` directory. Modify project sources rather than generated copies or downloaded dependency files.
+- Keep experimental implementations isolated until the planned integration step. Follow the current accepted plan in [docs/PLAN.md](PLAN.md); do not turn speculative future requirements into present architecture.
+
+## Product and repository split
+
+Use **Session** for logical, mutually untrusted device collaboration,
+**Reception** for public admission/introductions, and **Response time** for the
+shared playback delay in new user-facing design.
+Keep computing capacity literal. **BEAM Audio** is the open-source
+technology; **OpenSound App** names only the commercial user interface. Use the
+canonical component terminology in TERMINOLOGY.md. Core-owned Erlang modules,
+registered processes and native exports use the `ba_` prefix; the OTP application
+is `ba_device`, its entry point is `beamaudio`, and configuration uses `BA_*`. A
+Subscription is persistent intent; a Media Session is a temporary transport.
+Use Session Clock and Playback Offset consistently. Legacy "cluster" names describe
+only explicitly trusted Distributed Erlang code, never the secure Session boundary.
+Preserve device identity storage, established invitation schemes and signed/wire
+protocol constants unless an explicit migration changes them. See docs/NAMING.md
+and the accepted roadmap in PLAN.md.
+
+BEAM Audio owns reusable runtime, audio handlers, platform bindings, services,
+tooling, tests and project documentation. Commercial UI/app sources live in the
+sibling OpenSound repository. Use docs/PLAN.md and docs/PROGRESS.md here for
+shared status. App packaging may consume this checkout through BEAM_AUDIO_ROOT;
+keep generated core artifacts under this repository's builds/.
+Canonical shared PNG/SVG logo artwork belongs in `src/styles/`. OpenSound keeps
+its commercial product name while using the BEAM-Audio logo and, where space
+permits, “Powered by BEAM-Audio”; platform icon copies are derived from this art.
