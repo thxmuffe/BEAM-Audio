@@ -84,7 +84,10 @@ web-service modules, so native releases remain independent of this application.
   Only direct, non-hidden files with supported web extensions are served;
   directory traversal and arbitrary host files are not exposed.
 
-The listener binds only to IPv4 loopback. Host, Origin, Fetch-Site and a random
+The listener binds only to IPv4 loopback, unless the `open` option is set (the
+Azure lab's Devices): then it listens on every address and accepts any Host, with
+no login, still requiring a request's Origin to equal its Host. Use it only
+where anyone reaching the port may control the Device. Host, Origin, Fetch-Site and a random
 per-application session token protect the local browser boundary. The token is
 kept out of supervisor specifications/reports. Commands are allowlisted;
 stop/kill, arbitrary RPC and browser-supplied instance credentials are rejected.

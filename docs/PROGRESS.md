@@ -14,10 +14,12 @@
 
 - The lab release carries `src/webapp` and its dependencies (`web/`), and
   `bin/lab-device` starts them when `BA_WEB_PORT` is set (8765 + VM number,
-  127.0.0.1 only). `azure-lab.py --devices` copies the front end to each VM
-  (`--web-assets`; the OpenSound wrapper builds and passes `builds/WebApp`), and
-  `--tunnel` opens SSH tunnels with one URL per Device. VM host keys come from
-  the setup output through Azure. Checked locally: a lab Device with
+  open to anyone, owner's decision: the web service has an `open` option that
+  listens on every address and accepts any Host, still requiring Origin = Host;
+  the lab firewall allows 8766-8999 from anywhere). `azure-lab.py --devices`
+  copies the front end to each VM (`--web-assets`; the OpenSound wrapper builds
+  and passes `builds/WebApp`) and prints each Device's address (`--list`
+  lists them). VM host keys come from the setup output through Azure. Checked locally: a lab Device with
   `BA_WEB_PORT` serves the front end, `/api/session` and a `snapshot` command.
   Not run on Azure yet.
 

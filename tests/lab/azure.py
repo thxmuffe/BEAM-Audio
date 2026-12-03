@@ -2,8 +2,8 @@
 """Azure lab. --devices N: replace the lab's Device VMs with N new ones, Azure-1
 … Azure-N, from the published Linux release; they join BA_LAB_INVITATION and
 the deployment succeeds only once every one sees all the others. --tear:
-delete the lab. --tunnel opens each Device's web app on this machine. Settings
-come from .env. Python standard library only."""
+delete the lab. --list lists each Device's web app address. Settings come
+from .env. Python standard library only."""
 import argparse
 import base64
 import concurrent.futures
@@ -88,9 +88,8 @@ def lab_devices(az, scope):
                                "[?starts_with(name, 'ba-dev-')].id", "-o", "json"], True).stdout)
 
 
-# Each Device's web app listens on 127.0.0.1 only, on its own port: 8765 + the VM's
-# number (azure/device-init.sh). The browser's Host check needs the same port
-# through the SSH tunnel.
+# Each Device's web app is open to anyone on its own port: 8765 + the VM's number
+# (azure/device-init.sh; the lab's firewall allows 8766-8999).
 def web_port(vm_name):
     return 8765 + int(vm_name.rsplit("-", 1)[1])
 
@@ -148,29 +147,13 @@ def upload_web(az, scope, vms, key, state, assets):
     print(f"Front end copied to {len(vms)} Devices.", flush=True)
 
 
-def tunnel(az, scope, key, state):
-    """Forward each Device's web app to this machine until interrupted."""
+def list_entry_points(az, scope):
+    """Print each Device's web app address."""
     vms = lab_vms(az, scope)
-    known = state / "known_hosts"
-    if not vms or not known.is_file():
-        raise RuntimeError("no Device VMs to reach: run --devices N first")
-    processes = []
-    try:
-        for vm in vms:
-            port = web_port(vm["name"])
-            processes.append(subprocess.Popen(
-                ["ssh", "-N", *ssh_options(key, known), "-o", "ExitOnForwardFailure=yes",
-                 "-L", f"{port}:127.0.0.1:{port}", f"labadmin@{vm['ip']}"]))
-            print(f"Azure-{vm['name'].rsplit('-', 1)[1]}: http://127.0.0.1:{port}/", flush=True)
-        print("Tunnels are open. Press Control-C to close them.", flush=True)
-        while all(p.poll() is None for p in processes):
-            time.sleep(1)
-        print("A tunnel closed (is this machine's IP the one SSH was allowed from?).", file=sys.stderr)
-    except KeyboardInterrupt:
-        pass
-    finally:
-        for p in processes:
-            p.terminate()
+    if not vms:
+        raise RuntimeError("no Device VMs: run --devices N first")
+    for vm in vms:
+        print(f"Azure-{vm['name'].rsplit('-', 1)[1]}: http://{vm['ip']}:{web_port(vm['name'])}/", flush=True)
 
 
 def new_devices(az, scope, count, link, data, key, state, what_if, assets=None):
@@ -248,7 +231,7 @@ def new_devices(az, scope, count, link, data, key, state, what_if, assets=None):
           "Remove them with --devices 0 or --tear.", flush=True)
     if assets:
         upload_web(az, scope, lab_vms(az, scope), key, state, assets)
-        print("Open their web apps with --tunnel.", flush=True)
+        list_entry_points(az, scope)
     else:
         print("No front end was copied (pass --web-assets); each Device still serves its API.", flush=True)
 
@@ -289,8 +272,7 @@ def main():
                       help="replace the Device VMs with N new Devices, Azure-1 … Azure-N, that join "
                            "BA_LAB_INVITATION and must all see each other (0 removes them)")
     mode.add_argument("--tear", action="store_true", help="delete everything in the lab resource group")
-    mode.add_argument("--tunnel", action="store_true",
-                      help="open SSH tunnels to every Device's web app and print their URLs")
+    mode.add_argument("--list", action="store_true", help="list every Device's web app address (the entry points)")
     parser.add_argument("--web-assets", type=Path, metavar="DIR",
                         help="with --devices: the built front end (index.html …) to copy to every Device")
     parser.add_argument("--yes", action="store_true", help="with --tear: do not ask for confirmation")
@@ -329,8 +311,8 @@ def main():
         tear(az, scope, resource_group, args.yes)
         return
     key = state / "id_rsa"
-    if args.tunnel:
-        tunnel(az, scope, key, state)
+    if args.list:
+        list_entry_points(az, scope)
         return
     if not key.exists():
         command(["ssh-keygen", "-q", "-t", "rsa", "-b", "3072", "-N", "", "-f", key])

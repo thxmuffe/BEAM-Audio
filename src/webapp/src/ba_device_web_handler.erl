@@ -5,13 +5,22 @@
 -define(MAX_REPLY,2000000).
 
 init(Req,State) ->
-    Reply=case local_request(Req) of
+    Reply=case local_request(Req,State) of
         true -> route(cowboy_req:method(Req),cowboy_req:path(Req),Req,State);
         false -> reply(403,#{error => <<"Same-origin local requests only.">>},Req)
     end,
     {ok,Reply,State}.
 
-local_request(Req) ->
+%% Open (a lab's Devices, reached by their public address): any Host is served,
+%% but a request must still come from the page itself (Origin = this Host) and
+%% not from another site.
+local_request(Req,#{open := true}) ->
+    Host=cowboy_req:header(<<"host">>,Req,<<>>),
+    Same= <<"http://",Host/binary>>,
+    Host=/=<<>> andalso cowboy_req:header(<<"origin">>,Req,Same)=:=Same andalso
+    lists:member(cowboy_req:header(<<"sec-fetch-site">>,Req,<<"same-origin">>),
+                 [<<"same-origin">>,<<"none">>]);
+local_request(Req,_) ->
     Origin=ba_device_web_sup:origin(),
     Host=binary:part(Origin,7,byte_size(Origin)-7),
     cowboy_req:header(<<"host">>,Req)=:=Host andalso

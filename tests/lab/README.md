@@ -58,26 +58,27 @@ The size is `devices_vm_size` in `lab.json`: `Standard_D1_v2` (1 vCPU,
 3.5 GB), the smallest size this subscription's policy allows; its policy also
 denies scale sets. The region's quota is 50 vCPUs, so at most 50 Devices.
 
-## Web app on every Device: `--tunnel`
+## Web app on every Device
 
-Every Device VM also runs the web service (`src/webapp`), listening on
-`127.0.0.1` only, on port 8765 + the VM's number (Azure-1: 8766, Azure-2:
-8767 …). Nothing is opened to the Internet: the web app has full control of its
-Device. `--devices N` copies the built front end to each VM afterwards (the
-OpenSound `azure-lab.py` builds `builds/WebApp` and passes it with
-`--web-assets DIR`; the core's script serves the API only without it). The
-VM's SSH host key reaches the script through Azure (the setup output), not from
-the network.
+Every Device VM also runs the web service (`src/webapp`) in its open mode, on
+port 8765 + the VM's number (Azure-1: 8766, Azure-2: 8767 …), and the lab's
+firewall allows ports 8766–8999 from anywhere, with no login. That is
+deliberate: anyone with the address can open a lab Device's web app and use
+it, so use a Session you don't mind that for. `--devices N` copies the built
+front end to each VM after the Devices connect (the OpenSound `azure-lab.py`
+builds `builds/WebApp` and passes it with `--web-assets DIR`; the core's script
+serves the API only without it) and prints the addresses. `--list` prints them
+again:
 
-```sh
-python3 ./azure-lab.py --tunnel
+```
+Azure-1: http://20.1.2.3:8766/
 ```
 
-opens an SSH tunnel to every Device and prints one URL each
-(`http://127.0.0.1:8766/` …); open one to see that Device's neighbours, chat
-and settings. Control-C closes the tunnels. The tunnel uses the same local
-port as the VM's, because the browser's Host check requires it. SSH accepts
-only the controller IP that deployed last (`--ssh-from`).
+Open one to see that Device's neighbours, chat and settings. The page is plain
+HTTP. Open mode still requires a request to come from the page itself (its
+Origin is its own Host), so other websites cannot command a Device through
+your browser. The VM's SSH host key, used for the front-end copy, reaches the
+script through Azure (the setup output), not from the network.
 
 ## `--tear`
 

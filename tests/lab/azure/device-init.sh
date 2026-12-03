@@ -13,8 +13,8 @@ SETTINGS=@SETTINGS@
 # Azure-1, Azure-2, …: the number in this VM's name (ba-dev-1, ba-dev-2, …).
 vm=$(curl -fsS -H Metadata:true "http://169.254.169.254/metadata/instance/compute/name?api-version=2021-02-01&format=text")
 name="Azure-${vm##*-}"
-# This Device's web app listens on 127.0.0.1 only, on its own port per VM (the
-# browser's Host check needs the same port through the SSH tunnel).
+# This Device's web app listens on every address, open to anyone (the lab's
+# firewall allows ports 8766-8999), on its own port per VM.
 web_port=$((8765 + ${vm##*-}))
 id ba-device > /dev/null 2>&1 || useradd --system --home-dir /var/lib/ba-device --shell /usr/sbin/nologin ba-device
 install -d -m 700 -o ba-device -g ba-device /var/lib/ba-device

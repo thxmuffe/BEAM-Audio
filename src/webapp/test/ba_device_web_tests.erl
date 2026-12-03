@@ -6,6 +6,7 @@ web_test_() ->
         [?_test(session_and_assets(C)),
          ?_test(origin_and_token(C)),
          ?_test(command_boundary(C)),
+         ?_test(open_mode(C)),
          ?_test(preview_is_isolated(C)),
          %% The transitional CLI socket bridge is Unix-only. Windows apps use
          %% the direct Device API exercised below.
@@ -74,6 +75,19 @@ origin_and_token(C) ->
     ?assertEqual(403,status(request(URL,get,"/api/session",<<>>,[{"origin","https://other.example"}]))),
     ?assertEqual(403,status(request(URL,post,"/api/command",<<"{}">>,
         [{"x-beam-audio-token",Token},{"sec-fetch-site","cross-site"}]))).
+
+%% Open mode serves any Host, but only the page itself may command.
+open_mode(C) ->
+    URL=start(C,#{open => true}),
+    ?assertEqual(200,status(request(URL,get,"/api/session",<<>>,[{"host","lab.example:8766"}]))),
+    ?assertEqual(200,status(request(URL,get,"/api/session",<<>>,[{"host","lab.example:8766"},
+        {"origin","http://lab.example:8766"}]))),
+    ?assertEqual(403,status(request(URL,get,"/api/session",<<>>,[{"host","lab.example:8766"},
+        {"origin","http://attacker.example"}]))),
+    ?assertEqual(403,status(request(URL,get,"/api/session",<<>>,[{"sec-fetch-site","cross-site"}]))),
+    %% Closed again by default.
+    URL2=start(C,#{}),
+    ?assertEqual(403,status(request(URL2,get,"/api/session",<<>>,[{"host","lab.example:8766"}]))).
 
 command_boundary(C) ->
     URL=start(C,#{}),Token=binary_to_list(token(URL)),
