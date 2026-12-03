@@ -27,14 +27,14 @@ starts_empty() ->
 %% added. A Device's last seen name is kept while a remembered Session lists it.
 names_follow_remembered_sessions() ->
     A=binary:copy(<<"A">>,64),B=binary:copy(<<"B">>,64),Session=binary:copy(<<"1">>,32),
-    ba_saved_sessions:observe(Session,<<"10SWARNING">>,[A,A,B]),
+    ba_saved_sessions:observe(Session,[A,A,B]),
     ba_saved_sessions:observe_name(A,<<"MacBook Air | AABBCCDD">>),
-    ba_saved_sessions:observe(Session,<<"Renamed gathering">>,[A,B]),
+    ba_saved_sessions:observe(Session,[A,B]),
     ba_saved_sessions:observe_name(A,<<"MacBook Air | NEW00001">>),
     ba_saved_sessions:observe_name(<<"short">>,<<"Invalid">>),
     #{names := Names,sessions := Sessions}=ba_saved_sessions:list(),
     ?assertEqual(#{A => <<"MacBook Air | NEW00001">>},Names),
-    ?assertEqual(#{name => <<"10SWARNING">>,devices => #{A => member,B => member}},
+    ?assertEqual(#{devices => #{A => member,B => member}},
                  maps:with([name,devices],maps:get(Session,Sessions))),
     ok=ba_saved_sessions:forget_session(Session),
     ?assertEqual(#{names => #{},sessions => #{}},ba_saved_sessions:list()).

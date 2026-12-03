@@ -9,7 +9,7 @@ methods() -> lists:usort(client_methods()++[
 %% The one list of commands an app window may send (web, Mac, iOS, Windows).
 client_methods() ->
     [<<"audio_diagnostics">>,<<"answer_consent">>,<<"playback_step">>,<<"rename_session">>,<<"list_sessions">>,<<"new_session">>,<<"close_session">>,<<"snapshot">>,<<"create_session">>,<<"join_session">>,<<"leave_session">>,
-     <<"capability">>,<<"policy">>,<<"auto_accept">>,<<"auto_grant">>,<<"preset">>,<<"decline_privilege">>,<<"rename_saved_session">>,<<"forget_saved_session">>,
+     <<"capability">>,<<"policy">>,<<"auto_accept">>,<<"auto_grant">>,<<"preset">>,<<"decline_privilege">>,<<"forget_saved_session">>,
      <<"ui_get">>,<<"ui_set">>,<<"microphone_live">>,<<"speaker_mute">>,<<"undo">>,<<"redo">>,<<"send">>,<<"offset">>,<<"inspect">>,<<"invitation">>,
      <<"request_privilege">>,<<"grant_privilege">>,<<"take_privilege">>,<<"ban_device">>,<<"forget_device">>,<<"exclude">>].
 request(Request) when is_map(Request) ->
@@ -166,8 +166,6 @@ command(#{<<"method">> := <<"forget_saved_session">>,<<"entry">> := Session}) ->
         ok -> ba_sessions:forget(Session);
         Error -> Error
     end;
-command(#{<<"method">> := <<"rename_saved_session">>,<<"entry">> := Session,<<"name">> := Name}) ->
-    ba_saved_sessions:rename_session(Session,Name);
 %% Ban or Unban a Device for the Session; this Device's memory of the Session
 %% marks it banned.
 command(#{<<"method">> := <<"ban_device">>,<<"device">> := Device,<<"banned">> := Banned}) ->

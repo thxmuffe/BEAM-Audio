@@ -36,12 +36,25 @@ disconnect_all() ->
 %% snapshot supplies its current Session identity.
 init([]) ->
     ets:new(ba_connected_peers,[named_table,protected,bag,{read_concurrency,true}]),
-    Saved=ba_settings:get(open_sessions,[]),
+    Saved=[#{id => B,name => <<"New Session">>,session => B}
+           || E <- ba_settings:get(open_sessions,[]),B <- [open_id(E)],is_binary(B)],
     self() ! restore,{ok,#{tabs => Saved}}.
 handle_info(restore,#{tabs := Tabs}=S) ->
     [start(Id) || #{id := Id} <- Tabs],
+    [spawn(fun() -> rejoin(Id,Session) end) || #{id := Id,session := Session} <- Tabs,is_binary(Session)],
     {noreply,at_least_one(S)};
 handle_info(_,S) -> {noreply,S}.
+%% An open Session that did not resume on its own (a new Device, or one that
+%% left) joins again from the invitation saved for it.
+rejoin(Id,Session) ->
+    timer:sleep(2000),
+    try
+        #{sessions := Saved}=ba_saved_sessions:list(),
+        #{link := Link}=maps:get(Session,Saved),
+        true=is_binary(Link),
+        #{session := #{state := idle}}=request(#{<<"method">> => <<"snapshot">>,<<"session">> => Id}),
+        request(#{<<"method">> => <<"join_session">>,<<"invitation">> => Link,<<"session">> => Id})
+    catch _:_ -> ok end.
 handle_cast({connected,Session,Peer},S) ->
     ets:insert(ba_connected_peers,{Session,Peer}),{noreply,S};
 handle_cast({forget_peer,Session,Peer},S) ->
@@ -126,7 +139,11 @@ start(Id) ->
 stop(Id) -> supervisor:terminate_child(ba_device_sup,{session,Id}),supervisor:delete_child(ba_device_sup,{session,Id}),ba_session_scope:clear(Id).
 save_changed(#{tabs := Tabs},#{tabs := Tabs}=S) -> S;
 save_changed(_,S) -> save(S).
-save(#{tabs := Tabs}=S) -> ok=ba_settings:put(open_sessions,Tabs),S.
+%% open_sessions lists the IDs of the Sessions to join at start (an older file
+%% holds maps with the ID under session); empty slots are not kept.
+save(#{tabs := Tabs}=S) -> ok=ba_settings:put(open_sessions,[B || #{session := B} <- Tabs,is_binary(B)]),S.
+open_id(#{session := B}) -> B;
+open_id(B) -> B.
 metadata(Id,Reply,#{tabs := Tabs},Command) ->
     Base=#{<<"error">> => null,session_id => Id,sessions => Tabs,supports_sessions => true},
     maps:merge(maps:merge(Base,Reply),maps:with([<<"request_id">>],Command)).

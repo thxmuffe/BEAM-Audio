@@ -489,7 +489,7 @@ view(#{id := Id}=S) ->
       envelope => maps:get(envelope,S),neighbours => lists:sort(maps:keys(maps:get(active,S))),contacts => contacts(S),
       device_privileges => Privileges,local_permissions => maps:get(held,S)}.
 publish(#{state := authorized}=S) ->
-    ba_saved_sessions:observe(maps:get(session,S),ba_session_records:name(S),maps:get(encountered,S)),
+    ba_saved_sessions:observe(maps:get(session,S),maps:get(encountered,S)),
     View = chat_view(S),
     ba_gossip:view(View),
     ba_response_time:setting(ba_session_records:response_setting(S)),S;
