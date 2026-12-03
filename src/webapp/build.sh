@@ -5,5 +5,8 @@ export REBAR_CACHE_DIR="$ROOT/builds/intermediates/rebar-cache"
 # Erlang only: no native audio build or product checkout is needed.
 cd "$ROOT"
 rebar3 compile
-cd "$ROOT/apps/device_web"
+cd "$ROOT/src/webapp"
 rebar3 compile
+# The master settings every Device starts from (src/cli/README.md, "Settings file").
+mkdir -p "$ROOT/builds/webapp"
+cp "$ROOT/src/device/configuration/settings.config" "$ROOT/builds/webapp/settings.config"

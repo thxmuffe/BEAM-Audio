@@ -8,9 +8,14 @@ RELEASE_URL=@RELEASE_URL@
 RELEASE_SHA256=@RELEASE_SHA256@
 INVITATION=@INVITATION@
 COUNT=@COUNT@
+# The shared Device settings file (master settings.config), base64.
+SETTINGS=@SETTINGS@
 # Azure-1, Azure-2, …: the number in this VM's name (ba-dev-1, ba-dev-2, …).
 vm=$(curl -fsS -H Metadata:true "http://169.254.169.254/metadata/instance/compute/name?api-version=2021-02-01&format=text")
 name="Azure-${vm##*-}"
+# This Device's web app listens on 127.0.0.1 only, on its own port per VM (the
+# browser's Host check needs the same port through the SSH tunnel).
+web_port=$((8765 + ${vm##*-}))
 id ba-device > /dev/null 2>&1 || useradd --system --home-dir /var/lib/ba-device --shell /usr/sbin/nologin ba-device
 install -d -m 700 -o ba-device -g ba-device /var/lib/ba-device
 curl -fsSL --retry 5 "$RELEASE_URL" -o /tmp/ba_device.tar.gz
@@ -18,11 +23,15 @@ echo "$RELEASE_SHA256  /tmp/ba_device.tar.gz" | sha256sum -c -
 rm -rf /opt/ba_device && mkdir -p /opt/ba_device
 tar -xzf /tmp/ba_device.tar.gz -C /opt/ba_device && rm /tmp/ba_device.tar.gz
 umask 077
+# Every Device starts from this file, before its first start.
+echo "$SETTINGS" | base64 -d > /var/lib/ba-device/settings.config
+chown ba-device:ba-device /var/lib/ba-device/settings.config
 cat > /etc/ba-device.env <<ENV
 BA_STATE_DIR=/var/lib/ba-device
 BA_IDENTITY_SEED=$(openssl rand -hex 32 | tr a-f A-F)
 BA_DEVICE_GIVEN_NAME=$name
 BA_DEVICE_NAME=$name
+BA_WEB_PORT=$web_port
 BA_LAB_INVITATION=$INVITATION
 HOME=/var/lib/ba-device
 ENV
@@ -43,8 +52,14 @@ RestartSec=5
 [Install]
 WantedBy=multi-user.target
 UNIT
+# The front end is uploaded after deployment (azure-lab.py) into the folder the
+# web app serves from.
+install -d -m 755 -o ba-device -g ba-device /var/lib/ba-device/webapp
 systemctl daemon-reload
 systemctl enable --now ba-device.service
+# This VM's SSH host key, for azure-lab.py to trust through Azure (the
+# extension's output is read with the Azure CLI).
+echo "HOSTKEY $(cut -d' ' -f1,2 /etc/ssh/ssh_host_ed25519_key.pub)"
 echo "$name started; waiting until it sees the other $((COUNT - 1)) new Devices."
 # Admitted, with a direct path when there are others, and recently heard from
 # every other new Device (Azure-1 … Azure-COUNT). Its Device writes the status.

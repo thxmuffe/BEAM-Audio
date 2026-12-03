@@ -52,7 +52,7 @@ export REBAR_CACHE_DIR="$ROOT/builds/intermediates/rebar-cache"
 (cd "$ROOT" && rebar3 compile)
 python3 "$ROOT/scripts/place-elixir-runtime.py"
 if [ "$PLATFORM" = Linux ]; then
-  (cd "$ROOT/apps/device_web" && rebar3 compile)
+  (cd "$ROOT/src/webapp" && rebar3 compile)
   echo "BEAM Audio build complete: linux. Artifacts: $ROOT/builds"
   exit 0
 fi

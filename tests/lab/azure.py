@@ -2,8 +2,11 @@
 """Azure lab. --devices N: replace the lab's Device VMs with N new ones, Azure-1
 … Azure-N, from the published Linux release; they join BA_LAB_INVITATION and
 the deployment succeeds only once every one sees all the others. --tear:
-delete the lab. Settings come from .env. Python standard library only."""
+delete the lab. --tunnel opens each Device's web app on this machine. Settings
+come from .env. Python standard library only."""
 import argparse
+import base64
+import concurrent.futures
 import ipaddress
 import json
 import os
@@ -13,6 +16,7 @@ from pathlib import Path
 import shutil
 import subprocess
 import sys
+import tarfile
 import tempfile
 import time
 import urllib.error
@@ -84,7 +88,92 @@ def lab_devices(az, scope):
                                "[?starts_with(name, 'ba-dev-')].id", "-o", "json"], True).stdout)
 
 
-def new_devices(az, scope, count, link, data, key, state, what_if):
+# Each Device's web app listens on 127.0.0.1 only, on its own port: 8765 + the VM's
+# number (azure/device-init.sh). The browser's Host check needs the same port
+# through the SSH tunnel.
+def web_port(vm_name):
+    return 8765 + int(vm_name.rsplit("-", 1)[1])
+
+
+def lab_vms(az, scope):
+    """The Device VMs with their public IPs, in number order."""
+    found = json.loads(command([az, "vm", "list", "-d", *scope, "--query",
+                                "[?tags.\"ba-lab\"=='new-device'].{name:name,ip:publicIps}", "-o", "json"], True).stdout)
+    return sorted(found, key=lambda vm: int(vm["name"].rsplit("-", 1)[1]))
+
+
+def ssh_options(key, known):
+    return ["-i", str(key), "-o", "IdentitiesOnly=yes", "-o", "BatchMode=yes", "-o", "ConnectTimeout=15",
+            "-o", "StrictHostKeyChecking=yes", "-o", f"UserKnownHostsFile={known}"]
+
+
+def trust_hosts(az, scope, vms, state):
+    """Write known_hosts from the SSH host keys each VM reported through Azure
+    (its setup output), not from the network."""
+    lines = []
+    for vm in vms:
+        output = command([az, "vm", "extension", "show", *scope, "--vm-name", vm["name"], "--name", "lab-device",
+                          "--instance-view", "--query", "instanceView.statuses[0].message", "-o", "tsv"], True).stdout
+        found = re.search(r"HOSTKEY (ssh-ed25519 [A-Za-z0-9+/=]+)", output)
+        if not found:
+            raise RuntimeError(f"{vm['name']} did not report its SSH host key")
+        lines.append(f"{vm['ip']} {found.group(1)}")
+    known = state / "known_hosts"
+    known.write_text("\n".join(lines) + "\n", encoding="utf-8")
+    return known
+
+
+def upload_web(az, scope, vms, key, state, assets):
+    """Copy the front end to every Device VM; its web app serves it from disk."""
+    if not (assets / "index.html").is_file():
+        raise RuntimeError(f"{assets} has no index.html: build the front end first")
+    known = trust_hosts(az, scope, vms, state)
+    options = ssh_options(key, known)
+    archive = state / "webapp.tgz"
+    with tarfile.open(archive, "w:gz") as bundle:
+        for path in sorted(assets.iterdir()):
+            if path.is_file():
+                bundle.add(path, arcname=path.name)
+
+    def one(vm):
+        host = f"labadmin@{vm['ip']}"
+        subprocess.run(["scp", *options, str(archive), f"{host}:/tmp/webapp.tgz"], check=True)
+        subprocess.run(["ssh", *options, host,
+                        "sudo rm -rf /var/lib/ba-device/webapp/* && "
+                        "sudo tar -xzf /tmp/webapp.tgz -C /var/lib/ba-device/webapp --no-same-owner && "
+                        "sudo chown -R ba-device:ba-device /var/lib/ba-device/webapp && rm /tmp/webapp.tgz"],
+                       check=True)
+    with concurrent.futures.ThreadPoolExecutor(max_workers=8) as pool:
+        list(pool.map(one, vms))
+    print(f"Front end copied to {len(vms)} Devices.", flush=True)
+
+
+def tunnel(az, scope, key, state):
+    """Forward each Device's web app to this machine until interrupted."""
+    vms = lab_vms(az, scope)
+    known = state / "known_hosts"
+    if not vms or not known.is_file():
+        raise RuntimeError("no Device VMs to reach: run --devices N first")
+    processes = []
+    try:
+        for vm in vms:
+            port = web_port(vm["name"])
+            processes.append(subprocess.Popen(
+                ["ssh", "-N", *ssh_options(key, known), "-o", "ExitOnForwardFailure=yes",
+                 "-L", f"{port}:127.0.0.1:{port}", f"labadmin@{vm['ip']}"]))
+            print(f"Azure-{vm['name'].rsplit('-', 1)[1]}: http://127.0.0.1:{port}/", flush=True)
+        print("Tunnels are open. Press Control-C to close them.", flush=True)
+        while all(p.poll() is None for p in processes):
+            time.sleep(1)
+        print("A tunnel closed (is this machine's IP the one SSH was allowed from?).", file=sys.stderr)
+    except KeyboardInterrupt:
+        pass
+    finally:
+        for p in processes:
+            p.terminate()
+
+
+def new_devices(az, scope, count, link, data, key, state, what_if, assets=None):
     """Replace the Device VMs with `count` new ones; 0 removes them."""
     every = json.loads(command([az, "vm", "list", *scope, "--query",
                                 "[].{id:id,name:name,tag:tags.\"ba-lab\"}", "-o", "json"], True).stdout)
@@ -126,9 +215,11 @@ def new_devices(az, scope, count, link, data, key, state, what_if):
     if built != head:
         print(f"Your checkout is at {head[:12]}: push it and let the Lab Device release workflow "
               "finish to run newer code.", flush=True)
+    # Always: every Device starts from the repository's settings file.
+    settings = base64.b64encode((ROOT / "src" / "device" / "configuration" / "settings.config").read_bytes()).decode()
     script = (HERE / "azure" / "device-init.sh").read_text(encoding="utf-8")
     for name, value in (("RELEASE_URL", release_url(RELEASE_ASSET)), ("RELEASE_SHA256", digest),
-                        ("INVITATION", link or ""), ("COUNT", str(count))):
+                        ("INVITATION", link or ""), ("COUNT", str(count)), ("SETTINGS", settings)):
         script = script.replace(f"@{name}@", shlex.quote(value))
     net = data["network"]
     values = dict(networkCidr=net["cidr"], subnetCidr=net["subnet"], sshFrom=net["ssh_from"], count=count,
@@ -155,6 +246,11 @@ def new_devices(az, scope, count, link, data, key, state, what_if):
         parameters.unlink(missing_ok=True)
     print(f"Connected: {names} are in your Session and all see each other. "
           "Remove them with --devices 0 or --tear.", flush=True)
+    if assets:
+        upload_web(az, scope, lab_vms(az, scope), key, state, assets)
+        print("Open their web apps with --tunnel.", flush=True)
+    else:
+        print("No front end was copied (pass --web-assets); each Device still serves its API.", flush=True)
 
 
 def tear(az, scope, resource_group, yes):
@@ -193,6 +289,10 @@ def main():
                       help="replace the Device VMs with N new Devices, Azure-1 … Azure-N, that join "
                            "BA_LAB_INVITATION and must all see each other (0 removes them)")
     mode.add_argument("--tear", action="store_true", help="delete everything in the lab resource group")
+    mode.add_argument("--tunnel", action="store_true",
+                      help="open SSH tunnels to every Device's web app and print their URLs")
+    parser.add_argument("--web-assets", type=Path, metavar="DIR",
+                        help="with --devices: the built front end (index.html …) to copy to every Device")
     parser.add_argument("--yes", action="store_true", help="with --tear: do not ask for confirmation")
     parser.add_argument("--what-if", action="store_true", help="preview only; change nothing")
     parser.add_argument("--ssh-from", help="controller public IPv4 /32; detected if omitted")
@@ -229,6 +329,9 @@ def main():
         tear(az, scope, resource_group, args.yes)
         return
     key = state / "id_rsa"
+    if args.tunnel:
+        tunnel(az, scope, key, state)
+        return
     if not key.exists():
         command(["ssh-keygen", "-q", "-t", "rsa", "-b", "3072", "-N", "", "-f", key])
     data = json.loads((HERE / "lab.json").read_text(encoding="utf-8"))
@@ -245,7 +348,8 @@ def main():
     if subprocess.run([az, "bicep", "version"], stdout=subprocess.DEVNULL,
                       stderr=subprocess.DEVNULL).returncode:
         command([az, "bicep", "install"])
-    new_devices(az, scope, args.devices, link, data, key, state, args.what_if)
+    new_devices(az, scope, args.devices, link, data, key, state, args.what_if,
+                args.web_assets.resolve() if args.web_assets else None)
 
 
 if __name__ == "__main__":

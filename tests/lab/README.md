@@ -46,6 +46,10 @@ the group may run Devices with the same names (the retired two-host lab's
 Devices from earlier runs stay in the Session's memory as disconnected
 Devices; Forget them in the app.
 
+Every Device starts from the repository's master `src/device/configuration/settings.config`, which
+`azure-lab.py` always copies into the VM's state directory before the Device
+starts; only the identity seed, the invitation and the name are set per VM.
+
 Azure keeps the invitation in the setup script's protected settings, which it
 encrypts and never shows. A VM's disk, network interface and public IP are
 deleted with it.
@@ -53,6 +57,27 @@ deleted with it.
 The size is `devices_vm_size` in `lab.json`: `Standard_D1_v2` (1 vCPU,
 3.5 GB), the smallest size this subscription's policy allows; its policy also
 denies scale sets. The region's quota is 50 vCPUs, so at most 50 Devices.
+
+## Web app on every Device: `--tunnel`
+
+Every Device VM also runs the web service (`src/webapp`), listening on
+`127.0.0.1` only, on port 8765 + the VM's number (Azure-1: 8766, Azure-2:
+8767 …). Nothing is opened to the Internet: the web app has full control of its
+Device. `--devices N` copies the built front end to each VM afterwards (the
+OpenSound `azure-lab.py` builds `builds/WebApp` and passes it with
+`--web-assets DIR`; the core's script serves the API only without it). The
+VM's SSH host key reaches the script through Azure (the setup output), not from
+the network.
+
+```sh
+python3 ./azure-lab.py --tunnel
+```
+
+opens an SSH tunnel to every Device and prints one URL each
+(`http://127.0.0.1:8766/` …); open one to see that Device's neighbours, chat
+and settings. Control-C closes the tunnels. The tunnel uses the same local
+port as the VM's, because the browser's Host check requires it. SSH accepts
+only the controller IP that deployed last (`--ssh-from`).
 
 ## `--tear`
 

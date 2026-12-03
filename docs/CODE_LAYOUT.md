@@ -11,7 +11,7 @@ and connects; native code owns the audio.
 A Device is one app process with three layers: its UI, the BEAM runtime
 (`src/<part>/`) and the native audio engine (`native/audio_engine`). The apps that
 put them together are in `src/Apps/<platform>` (OpenSound),
-`apps/device_web` and `src/cli`.
+`src/webapp` (its own rebar3 project) and `src/cli`.
 
 ## Rules for the refactor
 
@@ -37,8 +37,8 @@ src/                    ba_app, ba_device_sup, beamaudio, ba_device.app.src   (E
   bridge/               native JSON bridges, Device API, view stream;  platforms/
   cli/                  launcher and ba_cli*
   styles/               logo artwork; shared styles for tooling later
+  webapp/               DeviceWeb: the browser's bridge (rebar3, own build into builds/webapp)
 native/audio_engine/    core/ (C++ engine)  platforms/{macOS,iOS,Windows}
-apps/device_web/        DeviceWeb: the browser's bridge (rebar3, own build)
 services/reception/     the Reception on Render (Elixir, own build)
 ```
 
@@ -207,7 +207,7 @@ session and the broadcast extension, WASAPI).
    long-gone modules.
 6d. **Done 2026-11-29.** Owner's review choices: components with their own
    build out of `src/` (`native/audio_engine`, `apps/device_web`,
-   `services/reception`), `audio/diagnostics/`, `network/communication` →
+   `services/reception`; the web app returned to `src/webapp` on 2026-12-03, owner), `audio/diagnostics/`, `network/communication` →
    `network/protocol`.
 6c. **Done 2026-11-29.** Grouping (owner): `audio/` (engine, streams,
    native C++), `network/` (communication, gossip, reception, invitation,

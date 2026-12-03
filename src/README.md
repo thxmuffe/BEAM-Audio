@@ -7,8 +7,9 @@ Ordinary Devices never obtain Distributed Erlang connectivity. Devices hold
 `src/` holds only the Device runtime's Erlang (ba_device), lower case and grouped
 by part of the system, built from the repository's root `rebar.config`
 (module names do not depend on folders); unit tests are in `../test/`.
-Components with their own builds are at the top of the repository:
-`native/audio_engine/` (C++), `apps/device_web/` and `services/reception/`.
+`webapp/` is the web app's own rebar3 project (built into `builds/webapp`) and
+is not compiled into the core. Other components with their own builds are at
+the top of the repository: `native/audio_engine/` (C++) and `services/reception/`.
 
 | Folder | Holds |
 | --- | --- |
@@ -26,8 +27,9 @@ Components with their own builds are at the top of the repository:
 | `device/clock/` | UTC per Device, the monotonic mapping, SNTP, Response time |
 | `device/requests/` | approvals, reads of one Device, privileges |
 | `device/monitoring/` | every Device can monitor: monitor, inspection, counters, crash notices |
-| `bridge/` | between the BEAM and the app around it: JSON bridges (Mac stdio, iOS loopback), the Device API, pushed views; `platforms/` the native side (iOS in-process BEAM, identity storage). The browser's bridge is `apps/device_web/` |
+| `bridge/` | between the BEAM and the app around it: JSON bridges (Mac stdio, iOS loopback), the Device API, pushed views; `platforms/` the native side (iOS in-process BEAM, identity storage). The browser's bridge is `src/webapp/` |
 | `cli/` | the command-line Device: launcher and its Erlang modules |
+| `webapp/` | the web app's own rebar3 project (DeviceWeb), built into `builds/webapp` |
 | `styles/` | shared logo artwork; shared styles for tooling later |
 
 The layout and the renames still to come are in [CODE_LAYOUT.md](../docs/CODE_LAYOUT.md).

@@ -158,9 +158,9 @@ Act as an experienced **Erlang/OTP architect**, not merely a coding assistant.
 - `src/` holds only the Device runtime's Erlang (ba_device, built from the root
   `rebar.config`), lower case and grouped by part of the system
   ([docs/CODE_LAYOUT.md](docs/CODE_LAYOUT.md)): `audio/`, `network/`,
-  `device/`, `bridge/`, `cli/`, plus `styles/`. Components with their own
-  build sit at the top: `native/audio_engine/` (C++), `apps/device_web/`
-  (rebar3) and `services/reception/` (mix). Product apps live in OpenSound's
+  `device/`, `bridge/`, `cli/`, `webapp/` (its own rebar3 project, built into
+  `builds/webapp`), plus `styles/`. Components with their own build sit at the
+  top: `native/audio_engine/` (C++) and `services/reception/` (mix). Product apps live in OpenSound's
   `src/Apps/`. Unit tests are in `test/`, cross-component checks in `tests/`,
   documentation in `docs/` and repository-wide tooling in `scripts/`.
 - Keep the Erlang audio parts (`src/audio/`) platform independent. Platform

@@ -11,6 +11,13 @@ python3 scripts/place-elixir-runtime.py
 rebar3 release
 REL=builds/intermediates/control/default/rel/ba_device
 install -m 755 tests/lab/azure/lab-device "$REL/bin/lab-device"
+# The web service (src/webapp) and its dependencies, started by bin/lab-device
+# when BA_WEB_PORT is set. They are on the same OTP as the release, not in it.
+(cd src/webapp && rebar3 compile)
+for lib in builds/webapp/default/lib/*; do
+  mkdir -p "$REL/web/$(basename "$lib")"
+  cp -R "$lib/ebin" "$REL/web/$(basename "$lib")/ebin"
+done
 OUT=builds/release
 NAME=ba_device-linux-x86_64.tar.gz
 rm -rf "$OUT" && mkdir -p "$OUT"

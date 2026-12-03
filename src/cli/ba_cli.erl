@@ -105,9 +105,9 @@ new_device(A,Root) ->
         error -> C0;
         {ok,Assets} ->
             case filelib:is_dir(Assets) andalso filelib:is_regular(filename:join([Root,
-                    "builds/intermediates/DeviceWeb/default/lib/ba_device_web/ebin/ba_device_web.app"])) of
+                    "builds/webapp/default/lib/ba_device_web/ebin/ba_device_web.app"])) of
                 true -> C0#{web => #{assets => list_to_binary(filename:absname(Assets)),port => maps:get(web_port,A,8766)}};
-                false -> fail(2,<<"Check --web-assets and build the service: bash apps/device_web/build.sh.">>)
+                false -> fail(2,<<"Check --web-assets and build the service: bash src/webapp/build.sh.">>)
             end
     end,
     {Name,D}=case ba_cli_store:reserve(BaseName,maps:get(next_instance,A,false),maps:with([instance,name,socket],Candidate)) of
@@ -121,7 +121,7 @@ new_device(A,Root) ->
         Erl=os:find_executable("erl"),
         Paths=filelib:wildcard(filename:join([Root,"builds/intermediates/control/default/lib","*","ebin"]))++
               case maps:is_key(web,C) of
-                  true -> filelib:wildcard(filename:join([Root,"builds/intermediates/DeviceWeb/default/lib","*","ebin"]));
+                  true -> filelib:wildcard(filename:join([Root,"builds/webapp/default/lib","*","ebin"]));
                   false -> []
               end,
         Args=["+S","2:2","+SDcpu","1","+SDio","1","-detached","-noshell","-noinput","-start_epmd","false","-pa"]++Paths++

@@ -20,7 +20,7 @@ local_request(Req) ->
                  [<<"same-origin">>,<<"none">>]).
 
 route(<<"GET">>,<<"/api/session">>,Req,#{mode := Mode}) ->
-    reply(200,#{mode => Mode,device_name => ba_device_label:display(unicode:characters_to_binary(ba_device_label:os_name())),token => ba_device_web_sup:token()},Req);
+    reply(200,#{mode => Mode,device_name => ba_device_label:display(ba_device_label:name()),token => ba_device_web_sup:token()},Req);
 route(<<"POST">>,<<"/api/command">>,Req,State) ->
     Token=ba_device_web_sup:token(),
     Given=cowboy_req:header(<<"x-beam-audio-token">>,Req,<<>>),

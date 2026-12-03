@@ -1,5 +1,33 @@
 # Current implementation and validation
 
+## One settings file for CLI and lab Devices — 2026-12-03
+
+- The master `src/device/configuration/settings.config` is the file every Device
+  starts from. The CLI build copies it to `builds/CLI/settings.config` and the
+  web app build to `builds/webapp/settings.config`; `azure-lab.py` always
+  embeds it in the VM setup script, which writes it to the state directory
+  before the Device starts. The seed, invitation and name stay per VM (they
+  are private or differ per Device). Checked: a lab Device boots from it and
+  rewrites it; the `--devices` preview passes. No VM created yet.
+
+## Web app on the lab Devices — 2026-12-03
+
+- The lab release carries `src/webapp` and its dependencies (`web/`), and
+  `bin/lab-device` starts them when `BA_WEB_PORT` is set (8765 + VM number,
+  127.0.0.1 only). `azure-lab.py --devices` copies the front end to each VM
+  (`--web-assets`; the OpenSound wrapper builds and passes `builds/WebApp`), and
+  `--tunnel` opens SSH tunnels with one URL per Device. VM host keys come from
+  the setup output through Azure. Checked locally: a lab Device with
+  `BA_WEB_PORT` serves the front end, `/api/session` and a `snapshot` command.
+  Not run on Azure yet.
+
+## Web app moved to src/webapp — 2026-12-03
+
+- Owner's layout: source in `src/webapp` (was `apps/device_web`), build output
+  in `builds/webapp` (was `builds/intermediates/DeviceWeb`). Module and
+  application names (`ba_device_web*`) are unchanged. The core's `rebar.config`
+  now lists its source folders, so it does not compile `src/webapp`.
+
 ## Given Device names — 2026-12-03
 
 - Owner's request after the first Azure run: the five lab Devices showed as
@@ -830,7 +858,7 @@
 
 - After a review against common conventions (owner chose 1–3): `src/` holds
   only ba_core's Erlang. The C++ engine is `native/audio_engine/`, DeviceWeb
-  `apps/device_web/`, the Reception `services/reception/` (Render `rootDir`
+  `src/webapp/`, the Reception `services/reception/` (Render `rootDir`
   follows). The root `rebar.config` sets `project_app_dirs` to `.` so rebar3
   does not take `apps/*` as part of this project; `src_dirs` is `src`.
 - Audio's own observations moved to `src/audio/diagnostics/`

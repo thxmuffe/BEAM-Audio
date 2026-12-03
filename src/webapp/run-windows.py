@@ -73,12 +73,12 @@ def main(args):
         subprocess.run([sys.executable, ROOT / 'scripts/platforms/Windows/setup.py'], check=True)
     env = dict(os.environ, REBAR_CACHE_DIR=str(ROOT / 'builds/intermediates/rebar-cache'))
     env['PATH'] = str(OTP / 'bin') + os.pathsep + env['PATH']
-    for project in ('.', 'apps/device_web'):
+    for project in ('.', 'src/webapp'):
         subprocess.run([OTP / 'bin/escript.exe', REBAR, 'compile'], cwd=ROOT / project, env=env, check=True)
     if '--build-only' in args:
         return 0
-    paths = [str(p) for project in ('control', 'DeviceWeb')
-             for p in (ROOT / f'builds/intermediates/{project}/default/lib').glob('*/ebin')]
+    paths = [str(p) for project in ('intermediates/control', 'webapp')
+             for p in (ROOT / f'builds/{project}/default/lib').glob('*/ebin')]
     local = '--local-device' in args
     if local and not env.get('BA_IDENTITY_SEED'):
         slot, _handle = lease()  # kept open for the runtime's lifetime

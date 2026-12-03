@@ -20,7 +20,7 @@ setup() ->
     [true=code:add_patha(Path) || Path <- filelib:wildcard(filename:join(Root,"builds/intermediates/control/default/lib/*/ebin"))],
     {ok,_}=application:ensure_all_started(inets),
     {ok,_}=application:ensure_all_started(cowboy),
-    Dir=filename:join([Root,"builds/intermediates/DeviceWeb",
+    Dir=filename:join([Root,"builds/webapp",
         "test-"++binary_to_list(binary:encode_hex(crypto:strong_rand_bytes(8)))]),
     ok=filelib:ensure_dir(filename:join(Dir,"index.html")),
     ok=file:write_file(filename:join(Dir,"index.html"),<<"<!doctype html><title>Test UI</title>">>),

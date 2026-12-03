@@ -5,7 +5,8 @@
 # return to the saved Session as any Device does. Every 2 s it writes
 # lab-status.json in its state folder: whether it is admitted, how many
 # Devices it has a direct path to, and the names of the Devices it heard from
-# lately (azure/device-init.sh waits on it). Erlang distribution stays off,
+# lately (azure/device-init.sh waits on it). With BA_WEB_PORT it also serves the
+# web app on 127.0.0.1:BA_WEB_PORT. Erlang distribution stays off,
 # as for every Device, so this bypasses relx's start script (it names a node).
 set -eu
 ROOT=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
@@ -16,8 +17,20 @@ ERTS_VSN=$1 REL_VSN=$2
 REL="$ROOT/releases/$REL_VSN"
 export ROOTDIR="$ROOT" BINDIR="$ROOT/erts-$ERTS_VSN/bin" EMU=beam PROGNAME=erl
 mkdir -p "$BA_STATE_DIR"
-exec "$BINDIR/erlexec" +B d -noshell -boot "$REL/start" -config "$REL/sys.config" -eval '
+# The web service's code (release.sh puts it in web/).
+PA=""
+for dir in "$ROOT"/web/*/ebin; do [ -d "$dir" ] && PA="$PA $dir"; done
+exec "$BINDIR/erlexec" +B d -noshell -boot "$REL/start" -config "$REL/sys.config" ${PA:+-pa $PA} -eval '
     try
+        %% With BA_WEB_PORT, this Device also serves the web app (its front end is
+        %% in BA_STATE_DIR/webapp) on 127.0.0.1 only; reach it through SSH.
+        case os:getenv("BA_WEB_PORT") of
+            false -> ok;
+            Port ->
+                application:set_env(ba_device_web,options,#{assets => filename:join(os:getenv("BA_STATE_DIR"),"webapp"),
+                    port => list_to_integer(Port)}),
+                {ok,_}=application:ensure_all_started(ba_device_web)
+        end,
         Marker=filename:join(os:getenv("BA_STATE_DIR"),"lab-joined"),
         case {os:getenv("BA_LAB_INVITATION",""),filelib:is_regular(Marker)} of
             {"",_} -> ok;
