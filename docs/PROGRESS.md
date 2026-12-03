@@ -1,14 +1,19 @@
 # Current implementation and validation
 
-## One settings file for CLI and lab Devices — 2026-12-03
+## Master settings for every Device — 2026-12-03
 
-- The master `src/device/configuration/settings.config` is the file every Device
-  starts from. The CLI build copies it to `builds/CLI/settings.config` and the
-  web app build to `builds/webapp/settings.config`; `azure-lab.py` always
-  embeds it in the VM setup script, which writes it to the state directory
-  before the Device starts. The seed, invitation and name stay per VM (they
-  are private or differ per Device). Checked: a lab Device boots from it and
-  rewrites it; the `--devices` preview passes. No VM created yet.
+- `src/device/configuration/settings.config` is the owner's plain-text master,
+  written in the form a Device writes its own file (automation, consent,
+  mic_live, muted, open_sessions, saved_sessions with the Session's link, ui),
+  taken from the real OpenSound Device's file. Builds copy it (`builds/CLI/`,
+  `builds/webapp/`; the launchers pass it as `BA_DEFAULT_SETTINGS`) and
+  `azure-lab.py` always copies it to each lab VM
+  (`/etc/ba-device-master.config`). `ba_settings` reads it as defaults for
+  what a Device has not set, and never writes it into the Device's file. A lab
+  Device joins the Session saved in it on its first start (`bin/lab-device`);
+  no separate invitation setting exists. The file holds a real invitation and
+  is in a public repository: the owner's decision. Unit test
+  `master_defaults_test`.
 
 ## Web app on the lab Devices — 2026-12-03
 

@@ -1,9 +1,9 @@
 # Azure Session lab
 
 Copy `.env.example` to `.env` in the sibling OpenSound checkout and fill in
-`AZURE_SUBSCRIPTION`, `AZURE_RESOURCE_GROUP` and `BA_LAB_INVITATION` (the
-`beamaudio://` invitation to your Session). Git ignores `.env`; keep it
-private. Then, on macOS, Linux or Windows:
+`AZURE_SUBSCRIPTION` and `AZURE_RESOURCE_GROUP`. Git ignores `.env`; keep it
+private. The Session the Devices join is the saved Session in the master
+`src/device/configuration/settings.config`. Then, on macOS, Linux or Windows:
 
 ```sh
 python3 ./azure-lab.py --devices 20
@@ -25,7 +25,7 @@ are no pip dependencies, Docker, VPN, Bastion or registry.
 `--devices N` replaces any earlier Device VMs with N new ones, `ba-dev-1` …
 `ba-dev-N`, whose Devices are **Azure-1** … **Azure-N** (given names,
 `BA_DEVICE_GIVEN_NAME`, which the app shows). They join
-`BA_LAB_INVITATION`. Each is a new Device: a new VM, a new identity and no
+the Session saved in the master settings. Each is a new Device: a new VM, a new identity and no
 saved Session. Nothing is built on them. Each downloads the published Linux
 release (below), checks its SHA-256 and runs it as the `ba-device` systemd
 service with its state in `/var/lib/ba-device`. `--devices 0` removes them.
@@ -46,11 +46,11 @@ the group may run Devices with the same names (the retired two-host lab's
 Devices from earlier runs stay in the Session's memory as disconnected
 Devices; Forget them in the app.
 
-Every Device starts from the repository's master `src/device/configuration/settings.config`, which
-`azure-lab.py` always copies into the VM's state directory before the Device
-starts; only the identity seed, the invitation and the name are set per VM.
-
-Azure keeps the invitation in the setup script's protected settings, which it
+The Devices take their defaults from the repository's master
+`src/device/configuration/settings.config`, which `azure-lab.py` always copies
+to each VM before the Device starts (`/etc/ba-device-master.config`); only the
+identity seed and the name are set per VM. The master holds the Session's
+invitation; Azure keeps it in the setup script's protected settings, which it
 encrypts and never shows. A VM's disk, network interface and public IP are
 deleted with it.
 

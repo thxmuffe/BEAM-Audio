@@ -1,9 +1,10 @@
 #!/usr/bin/env python3
 """Azure lab. --devices N: replace the lab's Device VMs with N new ones, Azure-1
-… Azure-N, from the published Linux release; they join BA_LAB_INVITATION and
-the deployment succeeds only once every one sees all the others. --tear:
-delete the lab. --list lists each Device's web app address. Settings come
-from .env. Python standard library only."""
+… Azure-N, from the published Linux release. They join the invitation in
+src/device/configuration/settings.config, and the deployment succeeds
+only once every one sees all the others. --list lists each Device's web app
+address. --tear deletes the lab. The Azure account settings come from .env.
+Python standard library only."""
 import argparse
 import base64
 import concurrent.futures
@@ -51,10 +52,14 @@ def load_env(path):
         os.environ.setdefault(key, value)
 
 
-def invitation(text):
-    text = text.strip()
-    if not text.startswith("beamaudio://") or any(c.isspace() for c in text):
-        raise ValueError("BA_LAB_INVITATION must be one beamaudio:// invitation")
+MASTER = ROOT / "src" / "device" / "configuration" / "settings.config"
+
+
+def device_settings():
+    """The master settings every lab Device gets; they must hold a saved Session to join."""
+    text = MASTER.read_text(encoding="utf-8")
+    if not re.search(r'link\s*=>\s*<<"beamaudio://[^"\s]+">>', text):
+        raise ValueError(f"{MASTER} has no saved Session link to join")
     return text
 
 
@@ -156,7 +161,7 @@ def list_entry_points(az, scope):
         print(f"Azure-{vm['name'].rsplit('-', 1)[1]}: http://{vm['ip']}:{web_port(vm['name'])}/", flush=True)
 
 
-def new_devices(az, scope, count, link, data, key, state, what_if, assets=None):
+def new_devices(az, scope, count, data, key, state, what_if, assets=None):
     """Replace the Device VMs with `count` new ones; 0 removes them."""
     every = json.loads(command([az, "vm", "list", *scope, "--query",
                                 "[].{id:id,name:name,tag:tags.\"ba-lab\"}", "-o", "json"], True).stdout)
@@ -198,11 +203,11 @@ def new_devices(az, scope, count, link, data, key, state, what_if, assets=None):
     if built != head:
         print(f"Your checkout is at {head[:12]}: push it and let the Lab Device release workflow "
               "finish to run newer code.", flush=True)
-    # Always: every Device starts from the repository's settings file.
-    settings = base64.b64encode((ROOT / "src" / "device" / "configuration" / "settings.config").read_bytes()).decode()
+    # Always: every Device takes its defaults from the repository's master settings.
+    settings = base64.b64encode(device_settings().encode()).decode()
     script = (HERE / "azure" / "device-init.sh").read_text(encoding="utf-8")
     for name, value in (("RELEASE_URL", release_url(RELEASE_ASSET)), ("RELEASE_SHA256", digest),
-                        ("INVITATION", link or ""), ("COUNT", str(count)), ("SETTINGS", settings)):
+                        ("COUNT", str(count)), ("SETTINGS", settings)):
         script = script.replace(f"@{name}@", shlex.quote(value))
     net = data["network"]
     values = dict(networkCidr=net["cidr"], subnetCidr=net["subnet"], sshFrom=net["ssh_from"], count=count,
@@ -270,7 +275,7 @@ def main():
     mode = parser.add_mutually_exclusive_group(required=True)
     mode.add_argument("--devices", type=int, metavar="N",
                       help="replace the Device VMs with N new Devices, Azure-1 … Azure-N, that join "
-                           "BA_LAB_INVITATION and must all see each other (0 removes them)")
+                           "the invitation in settings.config and must all see each other (0 removes them)")
     mode.add_argument("--tear", action="store_true", help="delete everything in the lab resource group")
     mode.add_argument("--list", action="store_true", help="list every Device's web app address (the entry points)")
     parser.add_argument("--web-assets", type=Path, metavar="DIR",
@@ -289,12 +294,9 @@ def main():
     resource_group = args.resource_group or os.environ.get("AZURE_RESOURCE_GROUP")
     if not subscription or not resource_group:
         parser.error("set AZURE_SUBSCRIPTION and AZURE_RESOURCE_GROUP in .env (see .env.example)")
-    link = None
     if args.devices:
-        if not os.environ.get("BA_LAB_INVITATION"):
-            parser.error("set BA_LAB_INVITATION in .env (see .env.example)")
         try:
-            link = invitation(os.environ["BA_LAB_INVITATION"])
+            device_settings()
         except ValueError as error:
             parser.error(str(error))
     az = shutil.which("az")
@@ -330,7 +332,7 @@ def main():
     if subprocess.run([az, "bicep", "version"], stdout=subprocess.DEVNULL,
                       stderr=subprocess.DEVNULL).returncode:
         command([az, "bicep", "install"])
-    new_devices(az, scope, args.devices, link, data, key, state, args.what_if,
+    new_devices(az, scope, args.devices, data, key, state, args.what_if,
                 args.web_assets.resolve() if args.web_assets else None)
 
 

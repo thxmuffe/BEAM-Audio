@@ -433,9 +433,11 @@ small revision/consent/history summary; `history` includes entries.
 ## Settings file
 
 The repository's master settings, `src/device/configuration/settings.config`,
-are the file every Device starts from. The CLI build copies it to
-`builds/CLI/` and the web app build to `builds/webapp/`, and `azure-lab.py` puts
-it in each lab VM's state directory before the Device starts.
+are a plain-text file you edit. They give every Device its defaults: the CLI
+build copies it to `builds/CLI/` and the web app build to `builds/webapp/`,
+those launchers pass it as `BA_DEFAULT_SETTINGS`, and `azure-lab.py` copies it
+to each lab VM. A Device uses a master value for whatever it has not set itself
+and never writes it into its own file below.
 
 Every Device (CLI, web, Mac, iOS, Windows) keeps its settings in one plain-text
 file, `settings.config` in its state directory, owned by `ba_settings`. It holds

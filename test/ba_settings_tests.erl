@@ -37,6 +37,25 @@ file_overrides_launch_configuration_test() -> fixture(fun(_) ->
     os:unsetenv("BA_SETTINGS_TEST"),application:unset_env(ba_device,settings_test)
 end).
 
+%% The master settings give every Device its defaults without being copied into its file.
+master_defaults_test() -> fixture(fun(Dir) ->
+    Master=filename:join(Dir,"master.config"),
+    ok=file:write_file(Master,<<"{runtime,#{neighbour_target => 7}}.\n{theme,dark}.\n">>),
+    os:putenv("BA_DEFAULT_SETTINGS",Master),
+    try
+        restart(),
+        ?assertEqual(dark,ba_settings:get(theme,undefined)),
+        ?assertEqual({ok,7},{ok,ba_settings:app(neighbour_target,0)}),
+        ok=ba_settings:put(theme,light),ok=ba_settings:flush(),
+        ?assertEqual(light,ba_settings:get(theme,undefined)),
+        {ok,Terms}=file:consult(filename:join(Dir,"settings.config")),
+        ?assertEqual(undefined,proplists:get_value(runtime,Terms)),
+        ?assertEqual(light,proplists:get_value(theme,Terms)),
+        ok=file:write_file(Master,<<"{broken">>),restart(),
+        ?assertEqual(light,ba_settings:get(theme,undefined))
+    after os:unsetenv("BA_DEFAULT_SETTINGS"),restart() end
+end).
+
 live_audio_buttons_notify_after_the_write_test() -> fixture(fun(_) ->
     true=register(ba_session_device_handler,self()),
     try

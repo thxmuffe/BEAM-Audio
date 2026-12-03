@@ -6,9 +6,8 @@
 set -euo pipefail
 RELEASE_URL=@RELEASE_URL@
 RELEASE_SHA256=@RELEASE_SHA256@
-INVITATION=@INVITATION@
 COUNT=@COUNT@
-# The shared Device settings file (master settings.config), base64.
+# The master settings plus the private additions (the lab's invitation), base64.
 SETTINGS=@SETTINGS@
 # Azure-1, Azure-2, …: the number in this VM's name (ba-dev-1, ba-dev-2, …).
 vm=$(curl -fsS -H Metadata:true "http://169.254.169.254/metadata/instance/compute/name?api-version=2021-02-01&format=text")
@@ -23,16 +22,17 @@ echo "$RELEASE_SHA256  /tmp/ba_device.tar.gz" | sha256sum -c -
 rm -rf /opt/ba_device && mkdir -p /opt/ba_device
 tar -xzf /tmp/ba_device.tar.gz -C /opt/ba_device && rm /tmp/ba_device.tar.gz
 umask 077
-# Every Device starts from this file, before its first start.
-echo "$SETTINGS" | base64 -d > /var/lib/ba-device/settings.config
-chown ba-device:ba-device /var/lib/ba-device/settings.config
+# The master settings: the Device's defaults, read from here at every start.
+echo "$SETTINGS" | base64 -d > /etc/ba-device-master.config
+# It can hold the lab's invitation: readable by root and the Device only.
+chown root:ba-device /etc/ba-device-master.config && chmod 640 /etc/ba-device-master.config
 cat > /etc/ba-device.env <<ENV
 BA_STATE_DIR=/var/lib/ba-device
 BA_IDENTITY_SEED=$(openssl rand -hex 32 | tr a-f A-F)
 BA_DEVICE_GIVEN_NAME=$name
 BA_DEVICE_NAME=$name
 BA_WEB_PORT=$web_port
-BA_LAB_INVITATION=$INVITATION
+BA_DEFAULT_SETTINGS=/etc/ba-device-master.config
 HOME=/var/lib/ba-device
 ENV
 umask 022

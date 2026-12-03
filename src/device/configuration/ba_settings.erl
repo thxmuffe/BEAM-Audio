@@ -4,6 +4,10 @@
 %% write replaces the file atomically, so after a crash the Device starts from
 %% the last saved settings.
 %%
+%% BA_DEFAULT_SETTINGS names a master file of the same form (the builds copy the
+%% repository's settings.config) whose entries apply to every Device that has
+%% not set them itself.
+%%
 %% It is also the single read path for launch configuration: environment
 %% variables and ba_device application settings are read through env/1 and app/2,
 %% and the file may override either ({environment,#{}} and {runtime,#{}}).
@@ -14,14 +18,19 @@
 -export([env/1,env/2,app/1,app/2]).
 -export([init/1,handle_call/3,handle_cast/2,handle_info/2,terminate/2]).
 -define(TABLE,?MODULE).
+-define(DEFAULTS,ba_settings_defaults).
 -define(DELAY,200).
 %% Read from the process environment only; never from or into the file.
 -define(SECRETS,["BA_IDENTITY_SEED"]).
 
 start_link() -> gen_server:start_link({local,?MODULE},?MODULE,[],[]).
 
+%% A Device's own settings win; the master defaults (BA_DEFAULT_SETTINGS) fill in
+%% what it has not set. Defaults are never written into the Device's file.
 get(Key,Default) ->
-    try ets:lookup(?TABLE,Key) of [{_,V}] -> V;[] -> Default
+    try ets:lookup(?TABLE,Key) of
+        [{_,V}] -> V;
+        [] -> try ets:lookup(?DEFAULTS,Key) of [{_,V}] -> V;[] -> Default catch error:badarg -> Default end
     catch error:badarg -> Default end.
 %% Without a running settings owner (unit tests of single processes) a change
 %% stays in the caller and is not saved.
@@ -62,6 +71,8 @@ path() ->
 init([]) ->
     process_flag(trap_exit,true),
     ets:new(?TABLE,[named_table,protected,set,{read_concurrency,true}]),
+    ets:new(?DEFAULTS,[named_table,protected,set,{read_concurrency,true}]),
+    ets:insert(?DEFAULTS,defaults(os:getenv("BA_DEFAULT_SETTINGS"))),
     ets:insert(?TABLE,read(path())),
     {ok,#{timer => undefined,dirty => false}}.
 
@@ -89,6 +100,16 @@ put_value(Key,Value,S) ->
 
 later(#{timer := undefined}=S) -> S#{timer := erlang:send_after(?DELAY,self(),write),dirty := true};
 later(S) -> S#{dirty := true}.
+
+%% The master settings file (a plain-text copy of the repository's
+%% src/device/configuration/settings.config). Never changed or renamed here.
+defaults(false) -> [];
+defaults("") -> [];
+defaults(Path) ->
+    case file:consult(Path) of
+        {ok,Terms} -> [T || {K,_}=T <- Terms,is_atom(K)];
+        {error,Reason} -> logger:error("Default settings file ~ts is unreadable (~p); ignored",[Path,Reason]),[]
+    end.
 
 read(undefined) -> [];
 read(Path) ->
