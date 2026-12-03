@@ -28,7 +28,7 @@ NAT; it does not restrict Device connectivity to the private Azure subnet.
 ## New Devices: `--devices N`
 
 `--devices N` sets the number of Devices to N, Azure-1 … Azure-N, **several to a VM**.
-Each host VM (`ba-dev-1` …, size `host_vm_size` in `lab.json`, 4 vCPU and 16 GB) runs
+Each host VM (`ba-dev-1` …, size `host_vm_size` in `lab.json`: `Standard_D2_v3`, 2 vCPU and 8 GB) runs
 `lab-host` (`azure/lab-host`), which starts the Devices it was given one at a time as
 long as the VM's memory use is under 65 %, and reports the rest as waiting. The script
 gives a VM every missing number; what it cannot run goes to the next VM, a new one when
@@ -133,3 +133,12 @@ identities, Sessions or audio.
 VMs, disks and public IPs incur Azure charges while they exist. Remove the
 Devices with `--devices 0`, or everything with `--tear`. No automatic shutdown
 or deletion is configured.
+
+## VM sizes
+
+A policy on the subscription's root management group allows only `Standard_D1_v2`,
+`D2_v2`, `D2_v3`, `D2_v4`, `D5_v2` and `D2_v5`; any other size is refused at deployment
+(`RequestDisallowedByPolicy`). Each size has its own 50 vCPU quota here, and the region
+allows 50 vCPUs in all. `D5_v2` (16 vCPU, 56 GB) is the largest. All of these boot
+Generation 1 images.
+

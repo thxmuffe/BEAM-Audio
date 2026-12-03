@@ -4,5 +4,5 @@
     "subnet": "10.77.1.0/24"
   },
   "devices_vm_size": "Standard_D1_v2",
-  "host_vm_size": "Standard_D4s_v3"
+  "host_vm_size": "Standard_D2_v3"
 }

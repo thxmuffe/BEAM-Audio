@@ -409,6 +409,8 @@ def packed_devices(az, scope, count, data, key, state, what_if, assets=None):
         command([az, "network", "nsg", "rule", "update", *scope, "--nsg-name", "ba-lab-nsg",
                  "--name", "lab-private-ssh", "--source-address-prefixes", data["network"]["ssh_from"], "-o", "none"])
     lab_placement.set_count(ops, hosts, count)
+    for host in hosts:
+        ops.tag(host, host.numbers)
     problems = lab_placement.check_connected(ops, hosts, count) if count else {}
     if assets and hosts:
         upload_web(az, scope, [ops.vms[h.name] for h in hosts], key, state, assets)
