@@ -60,7 +60,7 @@ with tempfile.TemporaryDirectory(prefix="ba-web-rejoin-") as temporary:
     # Joining the compact invitation also works from an idle tab.
     joining = directory / "joining"
     joining.mkdir()
-    (joining / "settings.config").write_text(
+    (joining / "device.config").write_text(
         '{runtime,#{clock_reference => system}}.\n',
         encoding="utf-8")
     device = web.Device(joining, secrets.token_hex(32),

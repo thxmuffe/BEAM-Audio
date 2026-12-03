@@ -9,4 +9,4 @@ cd "$ROOT/src/webapp"
 rebar3 compile
 # The master settings every Device starts from (src/cli/README.md, "Settings file").
 mkdir -p "$ROOT/builds/webapp"
-cp "$ROOT/src/device/configuration/settings.config" "$ROOT/builds/webapp/settings.config"
+cp "$ROOT/src/device/configuration/device.config" "$ROOT/builds/webapp/device.config"

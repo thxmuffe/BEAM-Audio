@@ -24,7 +24,7 @@ with socket.socket() as sock:
     port = sock.getsockname()[1]
 
 with tempfile.TemporaryDirectory(prefix='ba-cli-session-memory-') as directory:
-    env = dict(os.environ, BA_CLI_HOME=directory)
+    env = dict(os.environ, BA_CLI_HOME=directory, BA_DEFAULT_SETTINGS='')
     reception = local_reception.start_reception(port)
 
     def run(*args, scalar=False, ok=True):

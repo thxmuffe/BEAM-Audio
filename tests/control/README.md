@@ -83,6 +83,7 @@ Devices Inspect consent through their own settings files, as a user would.
 | --- | --- |
 | `cli-smoke.py` | Two idle CLI Devices start, report and stop independently |
 | `cli-api-integration.py` | Generic `call device`: method discovery, JSON and stdin arguments, Session routing, errors |
+| `cli-defaults-integration.py` | A new CLI Device takes its defaults from the master `device.config` (fails if it is faulty) |
 | `cli-config-integration.py` | Settings survive restarts in the shared settings file; undo history lasts only while the Device runs |
 | `cli-session-integration.py` | Create, invite and join; shared readiness; scoped Inspect with consent from user settings; the CLI sees both Devices |
 | `cli-session-memory-integration.py` | Restart returns to the Session; Forget and explicit Join; the monitor's remembered Session |

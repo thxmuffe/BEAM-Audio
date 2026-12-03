@@ -12,7 +12,7 @@ ROOT = Path(__file__).resolve().parents[2]
 CLI = ROOT / ('scripts/cli/beamaudio.cmd' if os.name == 'nt' else 'scripts/cli/beamaudio')
 
 with tempfile.TemporaryDirectory(prefix='ba-cli-check-') as directory:
-    env = dict(os.environ, BA_CLI_HOME=directory)
+    env = dict(os.environ, BA_CLI_HOME=directory, BA_DEFAULT_SETTINGS='')
 
     def run(*args, ok=True):
         result = subprocess.run([str(CLI), *args], cwd=ROOT, env=env,

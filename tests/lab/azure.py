@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Azure lab. --devices N: replace the lab's Device VMs with N new ones, Azure-1
 … Azure-N, from the published Linux release. They join the invitation in
-src/device/configuration/settings.config, and the deployment succeeds
+src/device/configuration/device.config, and the deployment succeeds
 only once every one sees all the others. --list lists each Device's web app
 address. --tear deletes the lab. The Azure account settings come from .env.
 Python standard library only."""
@@ -52,7 +52,7 @@ def load_env(path):
         os.environ.setdefault(key, value)
 
 
-MASTER = ROOT / "src" / "device" / "configuration" / "settings.config"
+MASTER = ROOT / "src" / "device" / "configuration" / "device.config"
 
 
 def device_settings():
@@ -275,7 +275,7 @@ def main():
     mode = parser.add_mutually_exclusive_group(required=True)
     mode.add_argument("--devices", type=int, metavar="N",
                       help="replace the Device VMs with N new Devices, Azure-1 … Azure-N, that join "
-                           "the invitation in settings.config and must all see each other (0 removes them)")
+                           "the invitation in device.config and must all see each other (0 removes them)")
     mode.add_argument("--tear", action="store_true", help="delete everything in the lab resource group")
     mode.add_argument("--list", action="store_true", help="list every Device's web app address (the entry points)")
     parser.add_argument("--web-assets", type=Path, metavar="DIR",

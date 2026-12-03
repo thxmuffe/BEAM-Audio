@@ -75,7 +75,7 @@ def main(args):
     env['PATH'] = str(OTP / 'bin') + os.pathsep + env['PATH']
     for project in ('.', 'src/webapp'):
         subprocess.run([OTP / 'bin/escript.exe', REBAR, 'compile'], cwd=ROOT / project, env=env, check=True)
-    env['BA_DEFAULT_SETTINGS'] = str(ROOT / 'builds/webapp/settings.config')
+    env['BA_DEFAULT_SETTINGS'] = str(ROOT / 'builds/webapp/device.config')
     if '--build-only' in args:
         return 0
     paths = [str(p) for project in ('intermediates/control', 'webapp')

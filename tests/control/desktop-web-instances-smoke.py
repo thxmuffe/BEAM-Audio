@@ -8,7 +8,7 @@ import urllib.request
 root = Path(__file__).resolve().parents[2]
 product = Path(os.environ.get('OPENSOUND_ROOT', root.parent/'OpenSound'))
 with tempfile.TemporaryDirectory() as directory:
-    env = dict(os.environ, BA_CLI_HOME=directory)
+    env = dict(os.environ, BA_CLI_HOME=directory, BA_DEFAULT_SETTINGS='')
     def cli(*args):
         return subprocess.run([str(root/'scripts/cli/beamaudio'), *args], env=env, check=True,
             capture_output=True, text=True).stdout.strip()

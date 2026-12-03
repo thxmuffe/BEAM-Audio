@@ -69,7 +69,7 @@ Windows).
 ### `device/configuration/`: what every Device restores at start
 | Module | Responsibility |
 |---|---|
-| ba_settings | settings.config, launch configuration |
+| ba_settings | device.config, launch configuration |
 | ba_device_store | small checkpoints |
 | ba_device_config | how this Device answers: consent and request policies (Always, Ask, No), pending approvals, undo/redo, presets |
 | ba_saved_sessions | remembered Sessions, links and last-seen names |

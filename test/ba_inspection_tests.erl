@@ -42,5 +42,5 @@ logs_require_inspect_for_every_chunk_test() ->
 only_bounded_named_log_reads_test() ->
     Q=#{<<"log">> => <<"runtime.log">>,<<"offset">> => 0,<<"length">> => 8192},
     [?assertException(error,_,ba_inspection:validate_request(P)) || P <-
-        [Q#{<<"log">> := <<"../identity.seed">>},Q#{<<"log">> := <<"settings.config">>},
+        [Q#{<<"log">> := <<"../identity.seed">>},Q#{<<"log">> := <<"device.config">>},
          Q#{<<"offset">> := -1},Q#{<<"length">> := 8193},Q#{<<"extra">> => true}]].

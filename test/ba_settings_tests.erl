@@ -5,11 +5,21 @@
 saved_as_text_and_restored_test() -> fixture(fun(Dir) ->
     ok=ba_settings:put(automation,#{auto_accept => true}),ok=ba_settings:put(name,<<"Living room">>),
     timer:sleep(400),
-    {ok,Terms}=file:consult(filename:join(Dir,"settings.config")),
+    {ok,Terms}=file:consult(filename:join(Dir,"device.config")),
     ?assertEqual(#{auto_accept => true},proplists:get_value(automation,Terms)),
     restart(),
     ?assertEqual(<<"Living room">>,ba_settings:get(name,undefined)),
     ?assertEqual(43,ba_settings:update(count,fun(N) -> N+1 end,42))
+end).
+
+%% A Device that has the old settings.config keeps its settings under the new name.
+old_file_name_is_migrated_test() -> fixture(fun(Dir) ->
+    gen_server:stop(ba_settings),
+    ok=file:write_file(filename:join(Dir,"settings.config"),<<"{name,<<\"Old\">>}.\n">>),
+    {ok,_}=ba_settings:start_link(),
+    ?assertEqual(<<"Old">>,ba_settings:get(name,undefined)),
+    ?assert(filelib:is_regular(filename:join(Dir,"device.config"))),
+    ?assertNot(filelib:is_regular(filename:join(Dir,"settings.config")))
 end).
 
 %% A crash loses at most the last ?DELAY ms; an orderly stop loses nothing.
@@ -20,7 +30,7 @@ end).
 
 %% A file the person broke is kept aside; the Device starts from defaults.
 unreadable_file_is_kept_aside_test() -> fixture(fun(Dir) ->
-    Path=filename:join(Dir,"settings.config"),
+    Path=filename:join(Dir,"device.config"),
     gen_server:stop(ba_settings),ok=file:write_file(Path,<<"{broken">>),{ok,_}=ba_settings:start_link(),
     ?assertEqual(undefined,ba_settings:get(on_air,undefined)),
     ?assert(filelib:is_regular(Path++".broken"))
@@ -48,7 +58,7 @@ master_defaults_test() -> fixture(fun(Dir) ->
         ?assertEqual({ok,7},{ok,ba_settings:app(neighbour_target,0)}),
         ok=ba_settings:put(theme,light),ok=ba_settings:flush(),
         ?assertEqual(light,ba_settings:get(theme,undefined)),
-        {ok,Terms}=file:consult(filename:join(Dir,"settings.config")),
+        {ok,Terms}=file:consult(filename:join(Dir,"device.config")),
         ?assertEqual(undefined,proplists:get_value(runtime,Terms)),
         ?assertEqual(light,proplists:get_value(theme,Terms)),
         ok=file:write_file(Master,<<"{broken">>),restart(),

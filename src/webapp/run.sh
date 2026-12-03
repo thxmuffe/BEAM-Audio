@@ -6,8 +6,8 @@ case "$(uname -s)" in
   MINGW*|MSYS*|CYGWIN*) exec python "$ROOT/src/webapp/run-windows.py" "$@" ;;
 esac
 bash "$ROOT/src/webapp/build.sh"
-# The master settings the build copied (src/device/configuration/settings.config).
-export BA_DEFAULT_SETTINGS="$ROOT/builds/webapp/settings.config"
+# The master settings the build copied (src/device/configuration/device.config).
+export BA_DEFAULT_SETTINGS="$ROOT/builds/webapp/device.config"
 exec erl -noshell \
   -pa "$ROOT"/builds/intermediates/control/default/lib/*/ebin \
       "$ROOT"/builds/webapp/default/lib/*/ebin \

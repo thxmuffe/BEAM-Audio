@@ -15,7 +15,7 @@ class Device:
     def __init__(self, directory, seed, *, core_ebin=None, assets=None):
         self.directory, self.seed = directory, seed
         directory.mkdir(parents=True, exist_ok=True)
-        settings = directory / "settings.config"
+        settings = directory / "device.config"
         if not settings.exists():
             settings.write_text("{runtime,#{clock_reference => system}}.\n")
         self.lines = queue.Queue()
@@ -102,7 +102,7 @@ def browser_lifetime(directory):
             ERL_LIBS=str(APP/"lib"), BA_WEB_BROWSER=str(script)),
         stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, timeout=25)
     assert completed.returncode == 0, "App lifetime did not shut down cleanly"
-    assert (state/"settings.config").exists(), "App close did not flush Device settings"
+    assert (state/"device.config").exists(), "App close did not flush Device settings"
     print("PASS: app process exit shuts down Device and saves settings; browser inherits no identity seed", flush=True)
 
 

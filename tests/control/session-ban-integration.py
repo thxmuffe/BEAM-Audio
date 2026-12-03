@@ -28,7 +28,7 @@ def main():
     names = []
     try:
         with tempfile.TemporaryDirectory(prefix='session-ban-cli-') as home:
-            env = dict(os.environ, BA_CLI_HOME=home)
+            env = dict(os.environ, BA_CLI_HOME=home, BA_DEFAULT_SETTINGS='')
             if os.name=='nt':
                 env['PATH'] = str(otp)+os.pathsep+env.get('PATH','')
             def cli(*args, request=None, check=True):

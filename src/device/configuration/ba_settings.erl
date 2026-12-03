@@ -1,11 +1,11 @@
 %% The Device's settings: one plain-text file a person can read and edit
-%% (`settings.config`, Erlang terms read with file:consult/1). Every change is
+%% (`device.config`, Erlang terms read with file:consult/1). Every change is
 %% written soon after it happens: changes within ?DELAY ms share one write, and a
 %% write replaces the file atomically, so after a crash the Device starts from
 %% the last saved settings.
 %%
 %% BA_DEFAULT_SETTINGS names a master file of the same form (the builds copy the
-%% repository's settings.config) whose entries apply to every Device that has
+%% repository's device.config) whose entries apply to every Device that has
 %% not set them itself.
 %%
 %% It is also the single read path for launch configuration: environment
@@ -65,7 +65,7 @@ path() ->
     case os:getenv("BA_STATE_DIR") of
         false -> undefined;
         "" -> undefined;
-        Dir -> filename:join(Dir,"settings.config")
+        Dir -> filename:join(Dir,"device.config")
     end.
 
 init([]) ->
@@ -102,7 +102,7 @@ later(#{timer := undefined}=S) -> S#{timer := erlang:send_after(?DELAY,self(),wr
 later(S) -> S#{dirty := true}.
 
 %% The master settings file (a plain-text copy of the repository's
-%% src/device/configuration/settings.config). Never changed or renamed here.
+%% src/device/configuration/device.config). Never changed or renamed here.
 defaults(false) -> [];
 defaults("") -> [];
 defaults(Path) ->
@@ -111,8 +111,18 @@ defaults(Path) ->
         {error,Reason} -> logger:error("Default settings file ~ts is unreadable (~p); ignored",[Path,Reason]),[]
     end.
 
+%% The file was called settings.config until 2026-12-03: a Device that has the old
+%% one and no device.config keeps its settings under the new name.
+migrate(Path) ->
+    Old=filename:join(filename:dirname(Path),"settings.config"),
+    case filelib:is_regular(Path) orelse not filelib:is_regular(Old) of
+        true -> ok;
+        false -> ok=file:rename(Old,Path)
+    end.
+
 read(undefined) -> [];
 read(Path) ->
+    migrate(Path),
     case file:consult(Path) of
         {ok,Terms} -> [T || {K,_}=T <- Terms,is_atom(K)];
         {error,enoent} -> [];

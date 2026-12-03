@@ -26,7 +26,7 @@ with tempfile.TemporaryDirectory(prefix='ba-cli-session-') as directory:
     # Normal production algorithm with an explicit system reference and short
     # sampling window for this no-audio fixture. CLI defaults remain unchanged.
     flags = '-ba_device clock_reference system'
-    env = dict(os.environ, BA_CLI_HOME=directory, ERL_AFLAGS=flags)
+    env = dict(os.environ, BA_CLI_HOME=directory, BA_DEFAULT_SETTINGS='', ERL_AFLAGS=flags)
     reception = local_reception.start_reception(port)
     try:
         def run(*args, scalar=False):
@@ -42,7 +42,7 @@ with tempfile.TemporaryDirectory(prefix='ba-cli-session-') as directory:
         # read when each Device first starts; audio consent stays off.
         for name in ('test1', 'test2'):
             Path(directory, name).mkdir(parents=True, exist_ok=True)
-            Path(directory, name, 'settings.config').write_text('{automation,#{choices => #{inspect => always}}}.\n')
+            Path(directory, name, 'device.config').write_text('{automation,#{choices => #{inspect => always}}}.\n')
         run('new', 'device', '--devicename', 'test1', '--createsession', '--reception', url, '--timeout', '15s')
         session = run('get', 'session', '--devicename', 'test1', scalar=True)
         invitation = run('get', 'invitation', '--devicename', 'test1', scalar=True)

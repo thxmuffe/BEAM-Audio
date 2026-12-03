@@ -1,5 +1,18 @@
 # Current implementation and validation
 
+## device.config and the CLI defaults test — 2026-12-03
+
+- The Device's settings file is now `device.config` (was `settings.config`), the
+  master is `src/device/configuration/device.config`, and builds copy it to
+  `builds/CLI/` and `builds/webapp/` under that name. A Device that has the old
+  `settings.config` and no `device.config` has it renamed at start
+  (`old_file_name_is_migrated_test`). Older entries below use the old name.
+- `tests/control/cli-defaults-integration.py` starts a real CLI Device from the
+  master (copied to `builds/CLI` as the build does) and checks that it took the
+  saved Session and automation. Checked: it passes, and fails with a broken
+  master. The other CLI integration tests set `BA_DEFAULT_SETTINGS=''` so they
+  start from the built-in defaults; `ba_cli_device` keeps a launcher's choice.
+
 ## Master settings for every Device — 2026-12-03
 
 - `src/device/configuration/settings.config` is the owner's plain-text master,

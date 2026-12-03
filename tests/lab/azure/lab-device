@@ -2,7 +2,7 @@
 # Start one lab Device from the release this script sits in (bin/lab-device).
 # Its launcher supplies BA_STATE_DIR and BA_IDENTITY_SEED; BA_DEVICE_GIVEN_NAME
 # names it. On its first start it joins the Session saved in its settings
-# (the master settings.config); later starts return to it as any Device does. Every 2 s it writes
+# (the master device.config); later starts return to it as any Device does. Every 2 s it writes
 # lab-status.json in its state folder: whether it is admitted, how many
 # Devices it has a direct path to, and the names of the Devices it heard from
 # lately (azure/device-init.sh waits on it). With BA_WEB_PORT it also serves the

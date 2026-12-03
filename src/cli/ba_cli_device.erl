@@ -18,9 +18,13 @@ boot() ->
         {ok,_}=application:ensure_all_started(crypto),
         Seed=ba_cli_store:identity(Dir),os:putenv("BA_IDENTITY_SEED",binary_to_list(Seed)),os:putenv("BA_STATE_DIR",Dir),
         os:putenv("BA_APP_PID",os:getpid()),
-        %% The master settings the CLI build copied (src/device/configuration/settings.config).
-        Master=filename:join([Root,"builds","CLI","settings.config"]),
-        case filelib:is_regular(Master) of true -> os:putenv("BA_DEFAULT_SETTINGS",Master);false -> ok end,
+        %% The master settings the CLI build copied (src/device/configuration/device.config).
+        Master=filename:join([Root,"builds","CLI","device.config"]),
+        %% A launcher that set BA_DEFAULT_SETTINGS (even to nothing) keeps its choice.
+        case {os:getenv("BA_DEFAULT_SETTINGS"),filelib:is_regular(Master)} of
+            {false,true} -> os:putenv("BA_DEFAULT_SETTINGS",Master);
+            _ -> ok
+        end,
         os:putenv("BA_DEVICE_NAME",case maps:get(<<"observer">>,C,false) of
             true -> ba_device_label:os_name();false -> case maps:is_key(<<"web">>,C) of
                 true -> ba_device_label:os_name();false -> binary_to_list(maps:get(<<"name">>,C)) end end),

@@ -11,8 +11,8 @@ import tempfile
 ROOT = Path(__file__).resolve().parents[2]
 CLI = ROOT / 'scripts/cli/beamaudio'
 with tempfile.TemporaryDirectory(prefix='ba-cli-config-') as directory:
-    env = dict(os.environ, BA_CLI_HOME=directory)
-    settings = Path(directory) / 'saved' / 'settings.config'
+    env = dict(os.environ, BA_CLI_HOME=directory, BA_DEFAULT_SETTINGS='')
+    settings = Path(directory) / 'saved' / 'device.config'
     def run(*args):
         result = subprocess.run([str(CLI), *args, '--devicename', 'saved', '--timeout', '10s'],
                                 env=env, capture_output=True, text=True, timeout=30)
@@ -49,7 +49,7 @@ with tempfile.TemporaryDirectory(prefix='ba-cli-config-') as directory:
         # A person edits the file while the Device is stopped; the next start uses it.
         settings.write_text(settings.read_text().replace('microphone => true', 'microphone => false'))
         run('new', 'device')
-        assert not history()['consent']['microphone'], 'hand edit of settings.config ignored'
+        assert not history()['consent']['microphone'], 'hand edit of device.config ignored'
         run('stop', 'device')
         print('CLI configuration smoke passed: settings saved as text and restored across restarts, hand edits honoured, in-run undo and branching; no Session/audio.')
     finally:

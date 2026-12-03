@@ -3,7 +3,7 @@
 Copy `.env.example` to `.env` in the sibling OpenSound checkout and fill in
 `AZURE_SUBSCRIPTION` and `AZURE_RESOURCE_GROUP`. Git ignores `.env`; keep it
 private. The Session the Devices join is the saved Session in the master
-`src/device/configuration/settings.config`. Then, on macOS, Linux or Windows:
+`src/device/configuration/device.config`. Then, on macOS, Linux or Windows:
 
 ```sh
 python3 ./azure-lab.py --devices 20
@@ -47,7 +47,7 @@ Devices from earlier runs stay in the Session's memory as disconnected
 Devices; Forget them in the app.
 
 The Devices take their defaults from the repository's master
-`src/device/configuration/settings.config`, which `azure-lab.py` always copies
+`src/device/configuration/device.config`, which `azure-lab.py` always copies
 to each VM before the Device starts (`/etc/ba-device-master.config`); only the
 identity seed and the name are set per VM. The master holds the Session's
 invitation; Azure keeps it in the setup script's protected settings, which it

@@ -432,7 +432,7 @@ small revision/consent/history summary; `history` includes entries.
 
 ## Settings file
 
-The repository's master settings, `src/device/configuration/settings.config`,
+The repository's master settings, `src/device/configuration/device.config`,
 are a plain-text file you edit. They give every Device its defaults: the CLI
 build copies it to `builds/CLI/` and the web app build to `builds/webapp/`,
 those launchers pass it as `BA_DEFAULT_SETTINGS`, and `azure-lab.py` copies it
@@ -440,11 +440,11 @@ to each lab VM. A Device uses a master value for whatever it has not set itself
 and never writes it into its own file below.
 
 Every Device (CLI, web, Mac, iOS, Windows) keeps its settings in one plain-text
-file, `settings.config` in its state directory, owned by `ba_settings`. It holds
+file, `device.config` in its state directory, owned by `ba_settings`. It holds
 Erlang terms (`file:consult/1`) and may be edited by hand while the Device is
 stopped. Every change is written within 200 ms and atomically (temporary file,
 then rename), so after a crash the Device starts from the last saved settings. An
-unreadable file is kept as `settings.config.broken` and the Device starts from
+unreadable file is kept as `device.config.broken` and the Device starts from
 defaults. Every configuration read goes through `ba_settings`: the file may
 override environment variables (`{environment,#{"BA_..." => "..."}}`) and ba_device
 application settings (`{runtime,#{key => value}}`). Secrets never go in it: the

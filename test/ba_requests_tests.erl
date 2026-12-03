@@ -18,7 +18,7 @@ reads_are_capabilities_or_bounded_log_chunks_test() ->
         <<"log">> => <<"runtime.log">>,<<"offset">> => 0,<<"length">> => 8192})),
     [?assertError(_,ba_requests:valid(P)) || P <- [
         #{<<"kind">> => <<"read">>,<<"id">> => <<"short">>,<<"read">> => <<"capabilities">>,<<"metrics">> => true},
-        #{<<"kind">> => <<"read">>,<<"id">> => Id,<<"read">> => <<"inspect">>,<<"log">> => <<"../settings.config">>,
+        #{<<"kind">> => <<"read">>,<<"id">> => Id,<<"read">> => <<"inspect">>,<<"log">> => <<"../device.config">>,
           <<"offset">> => 0,<<"length">> => 10},
         #{<<"kind">> => <<"read">>,<<"id">> => Id,<<"read">> => <<"inspect">>,<<"log">> => <<"runtime.log">>,
           <<"offset">> => 0,<<"length">> => 100000}]].
