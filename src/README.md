@@ -40,7 +40,7 @@ estimated target with a logarithmic margin. The designated grant holder
 raises the delay quickly and waits for a sustained improvement before lowering
 it.
 Passing a numeric `offset_ms` to `offset` pins that delay. Passing `"automatic"`
-resumes adjustment from the current value. The mode travels with signed Session
+restarts adjustment at 1,500 ms after a fixed setting. The mode travels with signed Session
 settings. See [timing](../docs/SESSION_TIME.md).
 
 Compile with `rebar3 compile` here. Run repository EUnit checks with `rebar3 eunit`

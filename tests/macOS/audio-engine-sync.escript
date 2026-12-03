@@ -10,7 +10,7 @@
 %% timestamps and reported device latency. This is software scheduling
 %% evidence, not physical speaker timing. Receivers are silent unless --audible.
 %%
-%% Usage: escript tests/macOS/audio-engine-sync.escript [--audible] [--seconds N] [--source system] [--loss PERCENT] [--skew-ms N]
+%% Usage: escript tests/macOS/audio-engine-sync.escript [--audible] [--seconds N] [--source system] [--loss PERCENT] [--skew-ms N] [--delay-ms N]
 %% --skew-ms sets receiver 2's Session clock N ms ahead of the others. Its
 %% clock probe must measure that and place the stream on its own clock, so it
 %% plays as receiver 1 does after one re-position, and measures the same need.
@@ -43,7 +43,7 @@ main(Args) ->
     Clock=fun(Ahead) -> fun(Monotonic) -> Monotonic+erlang:time_offset(nanosecond)+Ahead*1000000 end end,
     Start=fun(Ahead) -> {ok,P}=ba_audio_engine:start_link(#{executable => Engine,clock => Clock(Ahead)}),P end,
     [Sender,R1,R2]=[Start(A) || A <- [0,0,Skew]],
-    Key=crypto:strong_rand_bytes(30),Ssrc=rand:uniform(16#7fffffff),Delay=200,
+    Key=crypto:strong_rand_bytes(30),Ssrc=rand:uniform(16#7fffffff),Delay=option("--delay-ms",Args,200),
     %% The stream keeps the capture device's rate; each receiver resamples once.
     {ok,#{input_rate := Rate}}=ba_audio_engine:command(Sender,#{op => start_capture,source => Source,ssrc => Ssrc,key => Key}),
     Conns=[link(Sender,R,N) || {R,N} <- [{R1,1},{R2,2}]],
@@ -58,7 +58,7 @@ main(Args) ->
         [Source,Rate,OutRates,Delay,Seconds,case Gain>=0.1 of true -> "audible";false -> "silent"end]),
     io:format("~6s  ~-24s ~-36s ~-36s~n",["t s","sender error us (mean/max)","receiver 1 error us / missing late","receiver 2 error us / missing late"]),
     %% The first window includes start-up positioning; judge the rest.
-    timer:sleep(2000),[ba_audio_engine:command(E,#{op => status}) || E <- [Sender,R1,R2]],
+    timer:sleep(Delay+2000),[ba_audio_engine:command(E,#{op => status}) || E <- [Sender,R1,R2]],
     %% A skewed receiver re-positions once, early; judge what follows.
     Warm=[begin {ok,S}=ba_audio_engine:command(R,#{op => status}),hd(maps:get(speakers,S)) end || R <- [R1,R2]],
     [ba_audio_engine:command(R,#{op => response}) || R <- [R1,R2]],
@@ -72,6 +72,8 @@ main(Args) ->
         0 -> lists:sum([maps:get(K,F) || F <- Final,K <- [late,rejected,jumps]]);
         _ -> lists:sum([maps:get(K,F)-maps:get(K,W) || {F,W} <- lists:zip(Final,Warm),K <- [late,rejected,jumps]])
     end,
+    Overflows=lists:sum([maps:get(early,F)-maps:get(early,W) || {F,W} <- lists:zip(Final,Warm)]),
+    Missing=lists:sum([maps:get(missing_frames,F)-maps:get(missing_frames,W) || {F,W} <- lists:zip(Final,Warm)]),
     Needs=[begin {ok,#{speakers := [N]}}=ba_audio_engine:command(R,#{op => response}),maps:get(mean_ms,N,undefined) end || R <- [R1,R2]],
     case Loss of
         0 -> ok;
@@ -93,11 +95,11 @@ main(Args) ->
     %% The pass mark was set on the Mac. Windows' IAudioClock readings are
     %% coarser: receivers there sit at 200-335 us (PROGRESS 2026-11-27).
     Mark=case os:type() of {win32,_} -> 500.0;_ -> 100.0 end,
-    case WorstMean<Mark andalso Faults=:=0 andalso Probed andalso SameNeed of
+    case WorstMean<Mark andalso Faults=:=0 andalso Overflows=:=0 andalso (Delay=/=5000 orelse Missing=:=0) andalso Probed andalso SameNeed of
         true -> io:format("PASS: worst mean scheduling error ~.1f us; no late, rejected or re-positioned audio; "
                           "clock probe agrees~n",[WorstMean]),halt(0);
-        false -> io:format("FAIL: worst mean scheduling error ~.1f us; late+rejected+jumps ~p; clock probe ~p; same need ~p~n",
-                           [WorstMean,Faults,Probed,SameNeed]),halt(1)
+        false -> io:format("FAIL: worst mean scheduling error ~.1f us; late+rejected+jumps ~p; early ~p; missing frames ~p; clock probe ~p; same need ~p~n",
+                           [WorstMean,Faults,Overflows,Missing,Probed,SameNeed]),halt(1)
     end.
 
 sample(T,Sender,R1,R2) ->

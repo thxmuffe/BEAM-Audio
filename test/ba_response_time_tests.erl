@@ -59,7 +59,7 @@ decrease_needs_ten_seconds_and_a_fresh_report_test() ->
         expect_no_response(),
         {noreply,Next}=report(<<"listener">>,1,120000000,Started+1,Down),
         finish(Timer,Next),
-        expect_response(261)
+        expect_response(400)
     end) end).
 
 adjustment_needs_a_ready_automatic_writer_and_fresh_reports_test() ->

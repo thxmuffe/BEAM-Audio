@@ -259,8 +259,10 @@ the latest readings, including full Device IDs. `--json` also emits the first
 Session in its existing format and adds a `sessions` array for multiple
 Sessions. Colours can be disabled with `NO_COLOR=1`.
 
-Use `--metrics` to request Session meter gossip and include detailed local
-diagnostics. Remote Devices publish meters when their Inspect policy is Always.
+The Monitor requests Session meter gossip. Fresh peak levels appear in dBFS
+in the mic and speaker columns when they fit. Recent mean delay reports appear
+in the Delay column. Remote Devices publish meters when their Inspect policy
+is Always. Use `--metrics` to include detailed local diagnostics.
 Use `beamaudio inspect device --deviceid ID` for detailed remote diagnostics
 under the Device's Inspect policy.
 

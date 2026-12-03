@@ -13,6 +13,7 @@
 -export([setting/1,control/1,select/2,apply_adjustment/3,session_changed/1]).
 -export([init/1,handle_call/3,handle_cast/2,handle_info/2]).
 -define(MAX_MS,5000).
+-define(MIN_AUTOMATIC_MS,400).
 -define(IMIN_MS,250).
 -define(IMAX_MS,3000).
 -define(HALF_LIFE_MS,20000).
@@ -70,12 +71,13 @@ setting(#{state := State}=S) ->
     end.
 %% The setting a request asks for: {Ms, Automatic}, or an error.
 response_change(#{<<"selection">> := Selection},S) ->
-    {Current,_,_,_} = setting(S),
+    {Current,Auto,_,_} = setting(S),
     case ba_privileges:holds(grant,S) orelse ba_privileges:holds(on_air,S) of
         false -> {error,forbidden};
         true ->
             case valid_selection(Selection) of
-                ok when Selection=:= <<"automatic">> -> {Current,true};
+                ok when Selection=:= <<"automatic">>,Auto -> {Current,true};
+                ok when Selection=:= <<"automatic">> -> {default(),true};
                 ok -> {Selection,false};
                 Error -> Error
             end
@@ -316,7 +318,7 @@ estimate(#{observations := Observations}) ->
         {Mean,Latest} ->
             Delay=Mean/1000000,
             Margin=300*math:log(1+Delay/200),
-            {min(?MAX_MS,round(Delay+Margin)),max(25,round(Margin/4)),Latest}
+            {min(?MAX_MS,max(?MIN_AUTOMATIC_MS,round(Delay+Margin))),max(25,round(Margin/4)),Latest}
     end.
 
 effective_offset(#{requested := undefined,offset_ms := Offset}) -> Offset;

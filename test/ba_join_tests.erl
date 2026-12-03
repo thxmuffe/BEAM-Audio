@@ -125,9 +125,9 @@ response_time_selection_survives_rejoin_and_ignores_adjustments_when_fixed() ->
         ?assertMatch({2000,false,_,true},ba_response_time:setting()),
         ?assertMatch(#{offset_ms := 2000,automatic := false},ba_response_time:view()),
         ok=ba_response_time:set(<<"automatic">>),
-        ?assertMatch({2000,true,_,true},ba_response_time:setting()),
+        ?assertMatch({1500,true,_,true},ba_response_time:setting()),
         ok=ba_response_time:adjust_response_time(113,Revision),
-        {2000,true,AutomaticRevision,true}=ba_response_time:setting(),
+        {1500,true,AutomaticRevision,true}=ba_response_time:setting(),
         ok=ba_response_time:adjust_response_time(113,AutomaticRevision),
         ?assertMatch({113,true,_,true},ba_response_time:setting())
     after

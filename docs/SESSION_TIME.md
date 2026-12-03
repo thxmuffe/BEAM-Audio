@@ -50,7 +50,7 @@ RTCP sender reports) plus the Response time.
 the newest revision from any author stands (PLAN 4d). New Sessions start in
 Automatic at 1,500 ms. OpenSound offers
 Automatic, 250 ms and 5 s. Selecting a fixed value pins the shared delay.
-Returning to Automatic starts at the current value and resumes adjustment.
+Returning from a fixed delay to Automatic restarts at 1,500 ms.
 Grant holders write selections directly and on_air holders can request them.
 Every listener contributes measurements regardless of privileges. The Device API accepts a whole number of
 milliseconds or the string `"automatic"` in the `offset` command's
@@ -82,7 +82,7 @@ through the shared record store. Take the highest fresh listener average `d` in
 milliseconds. The estimated target is `d + margin`, where
 `margin = 300 × ln(1 + d / 200)`. The threshold is
 `max(25, margin / 4)`. Calculated values round to whole milliseconds and
-Response time stays within 5 seconds.
+Automatic targets stay between 400 ms and 5 seconds.
 
 - Hold the initial 1,500 ms for 5 seconds of measurements before lowering it.
 - When the target exceeds the current setting by more than the threshold,

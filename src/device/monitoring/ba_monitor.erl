@@ -11,7 +11,8 @@ configure(Device,Options) ->
     end.
 snapshot(#{metrics := Metrics}=Options) when is_boolean(Metrics) ->
     Local=ba_device_state:snapshot(),Session=maps:get(session,Local),Self=maps:get(device,Local),
-    case Metrics andalso maps:get(state,Session)=:=authorized of
+    ShowLevels=Metrics orelse maps:get(<<"levels">>,Options,false)=:=true,
+    case ShowLevels andalso maps:get(state,Session)=:=authorized of
         true -> ba_audio_observer:request_levels();
         false -> ok
     end,
@@ -27,7 +28,7 @@ snapshot(#{metrics := Metrics}=Options) when is_boolean(Metrics) ->
             end || Id <- Ids];
         _ -> [local_row(Self,Metrics)]
     end,
-    Rows=case Metrics of
+    Rows=case ShowLevels of
         true ->
             Levels=ba_audio_observer:session_levels(),
             Known=maps:from_list([{maps:get(id,Row),Row} || Row <- ReadRows]),

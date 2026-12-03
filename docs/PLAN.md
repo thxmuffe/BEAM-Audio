@@ -17,9 +17,8 @@ history and the 2026-11-21 on-device checklists, is in git history.
 
 ## Now
 
-Redeploy the monitor's public capability replies and the admin-only Session
-rename on participating builds. Verify monitor coverage and a fresh join's
-Session name on the live mesh after the rollout.
+The owner confirmed that a fresh join works after deployment. Check Monitor
+coverage on the live mesh.
 
 The CLI can start an audio-disabled Device and ask for responding Session
 Devices using a bounded Quiescence request. Update participating builds and
@@ -122,10 +121,7 @@ implementation plan.
    (system audio) plays on the iPhone and is not echoed back; Windows
    microphone; speaker off/on; Wi-Fi reconnect on the PC. Report audible
    problems and keep `builds/live/chat.log` if the engine crashes.
-2. **Owner check: page zoom.** On iPhone, the Mac app and Windows: pinch,
-   Ctrl/⌘ + wheel and Ctrl/⌘ + plus/minus/0 zoom only the page; the top
-   controls and bottom row stay put; double tap does nothing. Windows good
-   (owner 2026-11-30); iPhone and Mac not reported.
+2. **Page zoom.** The owner confirmed it works in the apps.
 
 3. **Nothing waits (owner 2026-11-29; AGENTS.md).** Done: both bridges
    answer each request in its own process; `ba_reception_connection` resolves the Reception host in a
@@ -151,7 +147,7 @@ implementation plan.
    through a neighbour; the Mac app switching networks (Wi-Fi off/on,
    Ethernet) reconnects at once; audio through a network switch (the old
    media connection plays until the new one connects, and the engine no
-   longer stalls 5 s on the switch); page zoom on iPhone and Mac; ON AIR pressed many
+   longer stalls 5 s on the switch); ON AIR pressed many
    times. Windows when its build is settled.
 
 ## Startup neighbour discovery
@@ -789,10 +785,10 @@ Track requests (Next/Previous) work only with Music on macOS.
 - Windows integration baseline (2026-11-20): 17 passed, 8 failed, 10 macOS-only.
   Stale integration assertions and multi-Device timeouts need reconciling.
   Two unit tests assume macOS or call a removed function (PROGRESS 2026-11-27).
-- Packaged Mac apps must link `ei` from the OTP runtime they ship (dev builds
-  link Homebrew's, built for the host macOS).
-- Stale Web Device records (`running.json` without a process) still need
-  explicit inspection.
+- **Packaged Mac deployment target.** The app advertises macOS 14.2, but
+  its bundled OTP executable and the `libei` archive used by the audio
+  engine have a macOS 27.0 deployment target. Use OTP and `libei` built for
+  the advertised minimum, then verify the app on that macOS version.
 
 ## Backlog
 

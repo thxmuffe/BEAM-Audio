@@ -1,5 +1,14 @@
 # Current implementation and validation
 
+## Packaged Mac build and owner checks — 2026-12-03
+
+The owner confirmed page zoom and a fresh join after deployment, and
+closed stale Web Device records as an issue. The packaged Mac app passed
+strict code-signature verification. Its bundled ERTS 17.1.1 matches the
+installed Homebrew OTP 29.1.2 binary byte for byte. The audio engine links
+`ei` statically from that installation. The app advertises macOS 14.2,
+but the bundled BEAM executable and the `libei` archive target macOS 27.0.
+
 ## One-shot Device list and Monitor — 2026-12-03
 
 `list` prints one copy of the Session and Device tables that

@@ -16,7 +16,7 @@ render_keeps_clock_details_out_of_the_console_test() ->
         <<"source">> => <<"ntp">>,<<"reference">> => <<"ntp.metas.ch">>,<<"last_error">> => null},
     Text=iolist_to_binary(ba_cli_monitor:render(View#{<<"clock">> => Clock})),
     ?assertMatch({match,_},re:run(Text,<<"^BEAM-Audio Monitor running\n\nTogether\nResponse time: N/A\nQuiet\n\n"
-        "Device +Status +ID +Mic +Speaker +On air\n-+\n$">>)),
+        "Device +Status +ID +Mic +Speaker +On air +Delay\n-+\n$">>)),
     Green=unicode:characters_to_binary(ba_cli_monitor:render(View,true)),
     ?assertNotEqual(nomatch,binary:match(Green,<<27,"[32mQuiet",27,"[0m">>)),
     Red=unicode:characters_to_binary(ba_cli_monitor:render(View#{<<"session">> := Session#{<<"activity">> := <<"on_air">>}},true)),
@@ -53,6 +53,17 @@ render_ready_speaker_and_active_microphone_in_red_test() ->
     [?assertNotEqual(nomatch,binary:match(Text,Mark)) ||
         Mark <- [<<27,"[31mMic running">>,<<27,"[31mSpeaker ready">>,
                  <<27,"[33m+">>,<<27,"[36m", "♪"/utf8>>,<<27,"[35m", "⊘"/utf8>>]].
+
+render_fresh_peak_and_delay_in_device_row_test() ->
+    Audio=#{<<"microphone">> => #{<<"state">> => <<"running">>,<<"peak_db">> => -25.4,<<"meter_age_ms">> => 20},
+            <<"speaker">> => #{<<"state">> => <<"running">>,<<"peak_db">> => -18,<<"meter_age_ms">> => 6000}},
+    Row=#{<<"id">> => <<"AAAAAAAA">>,<<"name">> => <<"Phone">>,<<"state">> => <<"ok">>,
+          <<"reported_delay_ms">> => 83,<<"reported_delay_age_ms">> => 50,
+          <<"capabilities">> => #{<<"audio">> => Audio}},
+    View=#{<<"session">> => #{},<<"state">> => <<"authorized">>,<<"devices">> => [Row]},
+    Text=unicode:characters_to_binary(ba_cli_monitor:render(View)),
+    ?assertMatch({match,_},re:run(Text,<<"Phone +Connected +AAAAAAAA +Mic -25dB +Speaker running +Air - +83 ms">>)),
+    ?assertEqual(nomatch,binary:match(Text,<<"-18dB">>)).
 
 gossiped_levels_keep_the_last_observation_for_each_signal_test() ->
     Speaker=#{<<"peak_db">> => -9.0,<<"rms_db">> => -14.0,<<"meter_age_ms">> => 10},

@@ -160,7 +160,7 @@ print_once(Name,Timing) ->
 session_frames(Name,Timing,Metrics,Names) ->
     Reply=monitor_request(Name,#{<<"method">> => <<"list_sessions">>}),
     Tabs=[Tab || #{<<"session">> := Id}=Tab <- maps:get(<<"sessions">>,Reply,[]),is_binary(Id)],
-    Command=Timing#{<<"method">> => <<"monitor">>,<<"metrics">> => Metrics},
+    Command=Timing#{<<"method">> => <<"monitor">>,<<"levels">> => true,<<"metrics">> => Metrics},
     case Tabs of
         [] -> [frame_result(monitor_request(Name,Command),Names)];
         _ -> [session_frame(Name,Tab,Command,Names) || Tab <- Tabs]
@@ -299,14 +299,16 @@ privilege_marks(Held) ->
 device_layout(Width,_) when Width<48 -> {name_only,Width};
 device_layout(Width,Details) ->
     {Gap,StatusWidth,IdWidth,MicWidth,SpeakerWidth,AirWidth,SpeakerLabel}=case Width of
-        W when W>=94 -> {2,18,case Details of true -> 16;false -> 12 end,12,16,8,"Speaker"};
+        W when W>=94 -> {2,13,case Details of true -> 16;false -> 12 end,12,16,8,"Speaker"};
         W when W>=57 -> {1,10,8,9,9,7,"Spk"};
         _ -> {1,7,8,7,7,7,"Spk"}
     end,
     FieldsWidth=5*Gap+StatusWidth+IdWidth+MicWidth+SpeakerWidth+AirWidth,
     NameLimit=case Details of true -> max(10,Width-FieldsWidth-16);false -> 30 end,
-    NameWidth=min(NameLimit,Width-FieldsWidth),
-    DelayWidth=case Details of true -> max(0,Width-FieldsWidth-NameWidth-Gap);false -> 0 end,
+    Available=Width-FieldsWidth,
+    DelayWidth=case Available>=12+Gap+7 of true -> 7;false -> 0 end,
+    Reserved=case DelayWidth of 0 -> 0;_ -> Gap+DelayWidth end,
+    NameWidth=min(NameLimit,Available-Reserved),
     #{widths => [NameWidth,StatusWidth,IdWidth,MicWidth,SpeakerWidth,AirWidth],
       gap => lists:duplicate(Gap,$ ),speaker => SpeakerLabel,delay => DelayWidth}.
 
@@ -328,8 +330,8 @@ device_values(Name,Status,Id,Audio,Row,Color,
     Head=[name_cell(Name,NameWidth,Color),Space,control_cell(Status,StatusWidth,Color),Space,
           paint("90",pad(Id,IdWidth),Color),Space,control_cell(Mic,MicWidth,Color),
           Space,control_cell(Speaker,SpeakerWidth,Color),Space,tint(AirState,AirText,Color)],
-    case maps:get(<<"reported_delay_ms">>,Row,undefined) of
-        Ms when is_integer(Ms),DelayWidth>=5 ->
+    case {maps:get(<<"reported_delay_ms">>,Row,undefined),maps:get(<<"reported_delay_age_ms">>,Row,0)} of
+        {Ms,Age} when is_integer(Ms),Age=<7000,DelayWidth>=5 ->
             [Head,lists:duplicate(AirWidth-text_width(AirText),$ ),Space,fit([integer_to_list(Ms)," ms"],DelayWidth)];
         _ -> Head
     end.
@@ -373,7 +375,20 @@ channel(Label,Entry,Width) ->
         {true,<<"ready">>} -> "rdy";
         _ -> Text
     end,
-    {Label++" "++Short,State}.
+    Status=Label++" "++Short,
+    {meter_text(Label,Status,Entry,Width),State}.
+
+meter_text(Label,Status,#{<<"peak_db">> := Peak,<<"meter_age_ms">> := Age},Width)
+        when is_number(Peak),Age=<5000 ->
+    Level=integer_to_list(round(Peak))++"dB",
+    WithStatus=Status++" "++Level,
+    case text_width(WithStatus)=<Width of
+        true -> WithStatus;
+        false ->
+            Compact=Label++" "++Level,
+            case text_width(Compact)=<Width of true -> Compact;false -> Status end
+    end;
+meter_text(_,Status,_,_) -> Status.
 on_air(Entry) ->
     case maps:get(<<"state">>,Entry,<<"unknown">>) of
         <<"running">> -> {"ON AIR",<<"running">>};

@@ -17,7 +17,8 @@
 #include "timing.h"
 
 namespace ba {
-constexpr double RingSeconds = 4.1;  // the longest Response time plus margin
+constexpr int64_t MaxResponseMs = 5000;
+constexpr double RingSeconds = MaxResponseMs / 1000.0 + 0.25;  // headroom beyond the delay limit
 constexpr uint32_t MaxCallback = 8192;           // largest device callback served
 constexpr uint32_t Chunk = 32;                   // frames handed to the resampler at a time
 
@@ -143,7 +144,7 @@ class Speaker {
     ErrorWindow error_;
     // Needed Response time per packet: arrival after capture, plus how far
     // ahead of the speaker the output reads (render_lead_ns_). 1 ms bins.
-    static constexpr int ResponseBins = 4000;
+    static constexpr int ResponseBins = MaxResponseMs + 1;
     std::atomic<int64_t> render_lead_ns_{0};
     std::unique_ptr<std::atomic<uint32_t>[]> response_{new std::atomic<uint32_t>[ResponseBins]()};
     std::atomic<int64_t> response_sum_ns_{0};
