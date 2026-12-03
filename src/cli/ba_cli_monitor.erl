@@ -404,7 +404,12 @@ text_width(Text) ->
     lists:sum([cell_width(C) || C <- unicode:characters_to_list(Text)]).
 cell_width(C) when C<128 -> 1;
 cell_width(C) ->
-    try prim_tty:npwcwidth(C) of N when is_integer(N),N>=0 -> N;_ -> 2
+    try prim_tty:npwcwidth(C) of
+        %% OTP reports 0 for some visible characters (the apostrophe in "Paavo’s"):
+        %% only a mark that joins the character before it takes no cell.
+        0 -> case string:length([$a,C]) of 1 -> 0;_ -> 1 end;
+        N when is_integer(N),N>0 -> N;
+        _ -> 2
     catch error:_ -> 2 end.
 fit(Text,Width) ->
     case text_width(Text)=<Width of
