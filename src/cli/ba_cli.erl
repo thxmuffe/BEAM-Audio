@@ -39,6 +39,11 @@ spec(Root) ->
           #{name => metrics,long => "-metrics",action => {store,true},default => false},
           #{name => interval,long => "-interval",type => {integer,[{min,500},{max,10000}]},default => 1000}],
           handler => fun(A) -> ba_cli_monitor:run(A,Root) end},
+      "web" => #{arguments => [#{name => assets,long => "-assets",type => string},
+          #{name => web_port,long => "-web-port",type => {integer,[{min,0},{max,65535}]},default => 8766},
+          #{name => no_open,long => "-no-open",action => {store,true},default => false}],
+          help => "Start the standard Device with the web service (if it is not running), print its URL and open it.",
+          handler => fun(A) -> web(A,Root) end},
       "new" => #{commands => #{"device" => Device(fun(A) -> emit(new_device(A,Root)) end,
           [#{name => next_instance,long => "-next-instance",action => {store,true},default => false},
            #{name => createsession,long => "-createsession",action => {store,true},default => false},
@@ -80,6 +85,32 @@ spec(Root) ->
       "stop" => #{commands => #{"device" => Device(fun(A) -> stop(A,<<"stop">>) end,[#{name => all,long => "-all",action => {store,true},default => false}])}},
       "kill" => #{commands => #{"device" => Device(fun(A) -> stop(A,<<"kill">>) end,[#{name => all,long => "-all",action => {store,true},default => false}])}}
     }}.
+%% The standard Device with its web service; the front end is the product's, so
+%% --assets (or BA_WEB_ASSETS) names it. A running Device is used as it is.
+web(A,Root) ->
+    Name=one_name(A),
+    Assets=case {maps:find(assets,A),os:getenv("BA_WEB_ASSETS")} of
+        {{ok,Dir},_} -> Dir;
+        {error,false} -> fail(2,<<"Supply --assets DIR or set BA_WEB_ASSETS.">>);
+        {error,Dir} -> Dir
+    end,
+    case ba_cli_store:read(Name) of
+        {error,not_running} -> new_device(A#{web_assets => Assets,createsession => false,until => "endpoint"},Root);
+        _ -> ok
+    end,
+    R=request(Name,#{<<"method">> => <<"snapshot">>}),
+    case maps:get(<<"web_url">>,maps:get(<<"managed">>,R),null) of
+        null -> fail(1,<<"This Device is running without the web service. Stop it first: beamaudio stop device.">>);
+        URL ->
+            case maps:get(no_open,A,false) of
+                true -> ok;
+                false -> open_browser(binary_to_list(URL))
+            end,
+            scalar(URL,A)
+    end.
+open_browser(URL) ->
+    Command=case os:type() of {unix,darwin} -> "open"; {win32,_} -> "cmd /c start \"\""; _ -> "xdg-open" end,
+    _=os:cmd(Command++" \""++URL++"\""),ok.
 new_device(A,Root) ->
     BaseName=one_name(A),Enabled=capabilities(maps:get(enable,A,"")),Timeout=timeout(A),
     Create=maps:get(createsession,A),Join=maps:get(joinsession,A,undefined),
@@ -303,7 +334,8 @@ await_stopped(N,Until) ->
 names(A) ->
     case maps:find(devicename,A) of
         {ok,N} -> Ns=string:split(N,",",all),case Ns=/=[] andalso lists:all(fun ba_cli_store:valid_name/1,Ns) of true -> lists:usort(Ns);false -> fail(2,<<"Use Device names of 1–48 letters/digits, underscore or dash.">>) end;
-        error -> fail(2,<<"Supply --devicename.">>)
+        %% Without --devicename the CLI and the web app use the same Device.
+        error -> ["OpenSound"]
     end.
 one_name(A) -> case names(A) of [N] -> N;_ -> fail(2,<<"This command needs exactly one Device name.">>) end.
 capabilities("") -> [];

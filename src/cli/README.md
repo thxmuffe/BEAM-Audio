@@ -516,3 +516,17 @@ Device (`OpenSound` by default), starting it with the same saved identity when
 stopped. Set `OPENSOUND_DEVICE_NAME` to explicitly use another named Device.
 An attached shortcut does not stop a Device it did not start. Stale records fail
 instead of silently allocating a different identity.
+
+## Web app: `beamaudio web`
+
+```sh
+beamaudio web --assets DIR      # or export BA_WEB_ASSETS=DIR
+```
+
+Starts the standard Device (`OpenSound`, the one used when `--devicename` is omitted) with
+its web service on port 8766 if it is not running, prints the URL and opens it in the
+browser (`--no-open` skips that; `--web-port N` picks another port). The front end is the
+product's (OpenSound `builds/WebApp`), so `--assets` or `BA_WEB_ASSETS` names it. A running
+Device is used as it is; stop it first (`beamaudio stop device`) to restart it with the web
+service. `beamaudio monitor --all` shows what it is doing.
+
