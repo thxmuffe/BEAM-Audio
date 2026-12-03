@@ -32,13 +32,17 @@ spec(Root) ->
             #{name => json,long => "-json",action => {store,true},default => false},
             #{name => timeout,long => "-timeout",type => string,default => "120s"}],
     Device=fun(F,Extra) -> #{arguments => Extra,handler => fun(A) -> F(A) end} end,
+    ListScope=#{name => all,long => "-all",action => {store,true},
+                help => "Compatibility flag. All known Session Devices are included by default."},
     Inspect=Device(fun inspect_device/1,[#{name => deviceid,long => "-deviceid",type => string}]),
     #{help => "Real headless BEAM Audio Devices; no UI or Distributed Erlang.",arguments => Common,commands => #{
-      "list" => #{arguments => [#{name => all,long => "-all",action => {store,true},default => false},
+      "list" => #{help => "Print the Session and Device list once. With --json, print responder names and IDs.",
+          arguments => [ListScope,
           #{name => die_off,long => "-die-off",type => {integer,[{min,1},{max,60000}]},default => 2000,help => "Milliseconds without a new answer (default 2000)."},
           #{name => t_max,long => "-t-max",type => {integer,[{min,1},{max,60000}]},default => 10000,help => "Maximum request lifetime in milliseconds (default 10000)."}],
           handler => fun list_devices/1},
-      "monitor" => #{arguments => [#{name => all,long => "-all",action => {store,true},default => false},
+      "monitor" => #{help => "Print the same Session and Device list continuously. Add --once for a single frame.",
+          arguments => [ListScope,
           #{name => invitation_file,long => "-invitation-file",type => string},
           #{name => no_user_state,long => "-no-user-state",action => {store,true},default => false,
             help => "Ignore remembered monitor Session and automatic observer selection; do not save this selection."},
@@ -113,13 +117,13 @@ start_inspector(Root) ->
         {error,R} -> fail(1,R)
     end.
 list_devices(A) ->
-    case maps:get(all,A,false) of true -> ok;false -> fail(2,<<"Use beamaudio list --all.">>) end,
     Name=case maps:find(devicename,A) of {ok,_} -> one_name(A);error -> "CLI" end,
-    R=request(Name,#{<<"method">> => <<"session_devices">>,<<"die_off_ms">> => maps:get(die_off,A),<<"t_max_ms">> => maps:get(t_max,A)}),
-    Rows=maps:get(<<"result">>,R),
+    Timing=#{<<"die_off_ms">> => maps:get(die_off,A),<<"t_max_ms">> => maps:get(t_max,A)},
     case maps:get(json,A,false) of
-        true -> emit(Rows);
-        false -> [io:format("~ts  ~ts~n",[maps:get(<<"name">>,Row),maps:get(<<"id">>,Row)]) || Row <- Rows],ok
+        true ->
+            R=request(Name,Timing#{<<"method">> => <<"session_devices">>}),
+            emit(maps:get(<<"result">>,R));
+        false -> ba_cli_monitor:print_once(Name,Timing)
     end.
 %% The standard Device with its web service; the front end is the product's, so
 %% --assets (or BA_WEB_ASSETS) names it. A running Device is used as it is.

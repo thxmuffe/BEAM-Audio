@@ -34,14 +34,11 @@ the top of the repository: `native/audio_engine/` (C++) and `services/reception/
 
 The layout and the renames still to come are in [CODE_LAYOUT.md](../docs/CODE_LAYOUT.md).
 
-In Automatic, while any unpaused input is published (system capture, microphone or another
-source), the Device automatically requests a shared Response time of 2.5 times
-the fresh sample-weighted Session delay average. It checks after 0.5 seconds,
-then at 1, 2, 4 and finally 5-second intervals. A new input or playback start
-resets that cadence. The result rounds to whole milliseconds and is capped at
-3000 ms; a 45 ms mean gives 113 ms. Without fresh measurements the setting stays
-unchanged. Grant holders sign changes; other members request them through the
-authenticated Session request path, including microphone-only publishers.
+In Automatic, each listener gossips recent delay measurements. The shared
+Response time starts at 1,500 ms. The slowest fresh listener average sets the
+estimated target with a logarithmic margin. The designated grant holder
+raises the delay quickly and waits for a sustained improvement before lowering
+it.
 Passing a numeric `offset_ms` to `offset` pins that delay. Passing `"automatic"`
 resumes adjustment from the current value. The mode travels with signed Session
 settings. See [timing](../docs/SESSION_TIME.md).

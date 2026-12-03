@@ -311,14 +311,13 @@ arm(Due,S) ->
         _ -> S#{timer => {erlang:start_timer(Due,self(),work,[{abs,true}]),Due}}
     end.
 
-report_activity(#{subscriptions := Subs,sources := Sources}=S) ->
+report_activity(#{subscriptions := Subs}=S) ->
     Known=lists:sort(maps:keys(Subs)),
     Playing=lists:sort([Id || {Id,#{state := active,mix_ready := true,intent := #{playing := true}}} <- maps:to_list(Subs)]),
     Failed=lists:any(fun(#{intent := I}=R) -> maps:get(playing,I,false) andalso maps:is_key(error,R) end,maps:values(Subs)),
-    Published=lists:sort([Key || {Key,#{offer := #{paused := false}}} <- maps:to_list(Sources)]),
-    case {Known,Playing,Failed,Published} of
+    case {Known,Playing,Failed} of
         Activity when Activity=:=map_get(activity,S) -> S;
-        Activity -> ba_response_time:activity(Known,Playing,Failed,Published),S#{activity => Activity}
+        Activity -> ba_response_time:activity(Known,Playing,Failed),S#{activity => Activity}
     end.
 
 %% ---- Publisher side ---------------------------------------------------------------

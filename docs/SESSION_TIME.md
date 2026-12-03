@@ -48,12 +48,11 @@ RTCP sender reports) plus the Response time.
 **Setting.** A Session record, `response_setting`, carries the effective delay
 (`response_ms`, 0–5000 ms) and whether adjustment is automatic (`automatic`);
 the newest revision from any author stands (PLAN 4d). New Sessions start in
-Automatic at 150 ms. OpenSound offers
+Automatic at 1,500 ms. OpenSound offers
 Automatic, 250 ms and 5 s. Selecting a fixed value pins the shared delay.
 Returning to Automatic starts at the current value and resumes adjustment.
 Grant holders write selections directly and on_air holders can request them.
-Any member can submit a measured adjustment because microphone publication
-needs no on_air privilege. The Device API accepts a whole number of
+Every listener contributes measurements regardless of privileges. The Device API accepts a whole number of
 milliseconds or the string `"automatic"` in the `offset` command's
 `offset_ms` field.
 
@@ -66,39 +65,42 @@ the one gossip pattern ([PLAN 4b](PLAN.md)):
 - Each playing Device reports its newest batch as an observation: a signed
   `response` note with the count, the sum and a revision (its Session time in
   milliseconds). Reports are timed by Trickle (`ba_trickle`, RFC 6206): a new
-  playback starts at 250 ms, quiet intervals double up to 3 s, and a report is
-  skipped when two other Devices reported within 10 % (or 2 ms) of this
-  Device's last value in the same interval. The last stream stopping stops
-  reporting.
-- `ba_observations` keeps each Device's newest batch only, so a note that
-  arrives by several routes counts once, and weighs it by age with a 20 s
-  half-life; observations below 1 % weight are forgotten. The measured value
-  is the weighted sum divided by the weighted count.
+  playback starts at 250 ms and intervals double up to 3 s. Every listener
+  continues reporting even when its average matches another listener’s.
+  Reporting stops with the last stream.
+- `ba_observations` keeps the newest batch per Device. For diagnostics, it
+  weights each batch by age with a 20 s half-life and discards batches below
+  1% weight. Automatic adjustment uses each listener’s own average from
+  reports no more than 7 seconds old.
 - Signed `playback` notes report playback starts, stops and changes in playback
   failure state. The Device snapshot exposes the last known playback state for
   its listed Devices.
 
-**Automatic adjustment.** In Automatic, a Device with at least one unpaused published input
-(system capture, microphone or any other source) asks for **2.5 times the
-measured Session mean**, rounded once to integer milliseconds and capped at
-5000 ms. For example, 45 ms gives 113 ms. It is checked whenever a report, the
-playback state, the inputs or the signed setting change, and each new value is
-asked for once. It changes nothing unless audio is streaming (some Device
-reports playing), at least two reports have arrived and the signed setting is
-ready.
+**Automatic adjustment.** `ba_response_time.erl` owns the timing policy,
+measurement, and selection rules. The Session process stores signed settings
+through the shared record store. Take the highest fresh listener average `d` in
+milliseconds. The estimated target is `d + margin`, where
+`margin = 300 × ln(1 + d / 200)`. The threshold is
+`max(25, margin / 4)`. Calculated values round to whole milliseconds and
+Response time stays within 5 seconds.
 
-A network switch is not a reason to change it (owner, 2026-11-28). When a
-Device's addresses change, and again when its audio connection returns, it
-discards its current timing window and for 10 seconds neither reports nor
-accepts reports made in that time. Late packets from the switch therefore
-never raise the Session's setting.
+- Hold the initial 1,500 ms for 5 seconds of measurements before lowering it.
+- When the target exceeds the current setting by more than the threshold,
+  immediately add twice the threshold. Gather measurements for 5 seconds
+  and settle on the new target.
+- When the target drops below the current setting by more than the threshold,
+  keep the setting for 10 seconds. Apply the lower value if the drop holds.
+  An increase can interrupt a pending decrease.
 
-The existing authenticated request/approval path applies: a grant holder signs
-the setting, while another Device requests that change from a grant holder.
-Without a reachable grant holder, requests cannot change the shared setting.
-Identical settings do not create new signed revisions. Grant holders check
-the signed mode when processing a measurement, so an adjustment already in
-flight cannot change a fixed delay.
+New reports update the estimate without restarting its deadline. If reports
+go stale, keep the current setting. A Device changing networks pauses its own
+reports for 10 seconds while healthy listeners keep reporting.
+
+The grant holder with the lowest Device ID among the known, unbanned grant
+holders publishes automatic changes. If that Device is offline, Automatic
+holds its last value. The writer also checks the setting revision before
+applying an adjustment so a queued calculation cannot override a newer
+selection.
 
 ## Not yet verified
 

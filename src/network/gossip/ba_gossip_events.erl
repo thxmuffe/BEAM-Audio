@@ -46,7 +46,13 @@ deliver(#{author := A,topic := <<"chat:",Id/binary>>,value := #{<<"text">> := Te
     end;
 deliver(#{author := A,topic := <<"collect_request:",Id/binary>>,value := V}) ->
     ba_quiescence:request(A,Id,V);
-deliver(#{author := A,topic := <<"collect_answer:",Id/binary>>,value := V}) ->
+deliver(#{author := A,subject := Session,topic := <<"collect_answer:",Id/binary>>,value := #{<<"name">> := Name}=V}) ->
+    %% A signed reply can supply the label if the neighbour greeting was missed
+    %% or the Device was only connected for media. Keep the local roster scoped.
+    case lists:member(A,ba_sessions:connected_peers(Session)) of
+        true -> ba_saved_sessions:observe_name(A,Name);
+        false -> ok
+    end,
     ba_quiescence:answer(A,Id,V);
 deliver(#{author := A,topic := <<"request:",_/binary>>,value := V,revision := R}) ->
     ba_requests:deliver(A,V,R);

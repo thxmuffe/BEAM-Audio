@@ -8,7 +8,8 @@
 -export([init/1,handle_call/3,handle_cast/2,handle_info/2]).
 start_link() -> gen_server:start_link({local,?MODULE},?MODULE,[],[]).
 request(Command) -> gen_server:call(?MODULE,{request,Command},request_timeout(Command)).
-request_timeout(#{<<"method">> := <<"session_devices">>,<<"t_max_ms">> := Ms}) when is_integer(Ms),Ms>0,Ms=<60000 -> max(30000,Ms+5000);
+request_timeout(#{<<"method">> := Method,<<"t_max_ms">> := Ms})
+        when (Method=:=<<"session_devices">> orelse Method=:=<<"monitor">>),is_integer(Ms),Ms>0,Ms=<60000 -> max(30000,Ms+5000);
 request_timeout(_) -> 30000.
 
 %% Connections made by this Device during this run, across Session tab restarts.

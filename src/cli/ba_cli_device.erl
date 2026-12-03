@@ -172,5 +172,6 @@ connect(#{<<"port">> := Port},Opts) when is_integer(Port) -> gen_tcp:connect({12
 connect(_,_) -> {error,endpoint_pending}.
 
 %% A Quiescence request may intentionally wait longer than ordinary commands.
-request_timeout(#{<<"method">> := <<"session_devices">>,<<"t_max_ms">> := Ms}) when is_integer(Ms),Ms>0,Ms=<60000 -> max(20000,Ms+10000);
+request_timeout(#{<<"method">> := Method,<<"t_max_ms">> := Ms})
+        when (Method=:=<<"session_devices">> orelse Method=:=<<"monitor">>),is_integer(Ms),Ms>0,Ms=<60000 -> max(20000,Ms+10000);
 request_timeout(_) -> 20000.

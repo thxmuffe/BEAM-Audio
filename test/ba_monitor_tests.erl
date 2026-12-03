@@ -42,6 +42,18 @@ render_missing_levels_is_not_silence_test() ->
     ?assertMatch({match,_},re:run(Text,<<"Mic - +Speaker - +ON AIR\n">>)).
 
 
+render_ready_speaker_and_active_microphone_in_red_test() ->
+    Audio=#{<<"speaker">> => #{<<"state">> => <<"ready">>},
+            <<"microphone">> => #{<<"state">> => <<"running">>}},
+    View=#{<<"session">> => #{},<<"state">> => <<"authorized">>,<<"devices">> => [
+        #{<<"name">> => <<"Phone">>,<<"id">> => <<"AAAAAAAA">>,<<"state">> => <<"ok">>,
+          <<"privileges">> => [<<"grant">>,<<"on_air">>,<<"ban">>],
+          <<"capabilities">> => #{<<"audio">> => Audio}}]},
+    Text=unicode:characters_to_binary(ba_cli_monitor:render(View,true)),
+    [?assertNotEqual(nomatch,binary:match(Text,Mark)) ||
+        Mark <- [<<27,"[31mMic running">>,<<27,"[31mSpeaker ready">>,
+                 <<27,"[33m+">>,<<27,"[36m", "♪"/utf8>>,<<27,"[35m", "⊘"/utf8>>]].
+
 gossiped_levels_keep_the_last_observation_for_each_signal_test() ->
     Speaker=#{<<"peak_db">> => -9.0,<<"rms_db">> => -14.0,<<"meter_age_ms">> => 10},
     Mic=Speaker#{<<"peak_db">> := -3.0},

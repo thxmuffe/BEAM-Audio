@@ -132,15 +132,17 @@ on_call({decline,Device,Wire},_,S) -> reply(ba_privileges:decline_in(Device,Wire
 on_call({change,Held,Device,Wire},_,S) -> reply(ba_privileges:change_in(Held,Device,Wire,S));
 on_call({grant,Device,Wires},_,S) -> reply(ba_privileges:set_in(Device,Wires,S));
 %% ---- Session records (ba_session_records) ------------------------------------------------
-on_call(response_setting,_,S) -> {reply,ba_session_records:response_setting(S),S};
+on_call(response_setting,_,S) -> {reply,ba_response_time:setting(S),S};
+on_call(response_control,_,S) -> {reply,ba_response_time:control(S),S};
 on_call({rename,Name},_,S) -> reply(rename(Name,S));
-on_call({response_time,Request},_,S) -> reply(response_time(Request,S));
+on_call({response_time,Request},_,S) -> reply(ba_response_time:select(Request,S));
 on_call(_,_,S) -> {reply,{error,unsupported},S}.
 reply({Reply,S}) -> {reply,Reply,S}.
 
 %% The chat starts after this process and may miss the first publish.
 on_cast(resend_chat,#{state := authorized}=S) -> chat_view(S),{noreply,S};
-on_cast({response_time,Request},S) -> {_,Next} = response_time(Request,S),{noreply,Next};
+on_cast({automatic_response_time,Ms,Revision},S) ->
+    {noreply,ba_response_time:apply_adjustment(Ms,Revision,S)};
 %% From gossip: another Device's wish, an answer about this Device, a ban.
 on_cast({wish,Device,What,Value},#{state := authorized}=S) ->
     {noreply,wish(ba_privileges:holds(grant,S),Device,What,Value,S)};
@@ -154,7 +156,7 @@ on_cast({answered,Wire},#{state := authorized}=S) -> {noreply,ba_privileges:answ
 %% A ban about this Device sends it away; about another, it is forgotten here.
 on_cast({ban_changed,Device},#{state := authorized,id := Id}=S) ->
     {noreply,case ba_gossip:banned(Device) of
-        false -> S;
+        false -> publish(S);
         true when Device=:=Id -> banned(S);
         true -> forget_peer(Device,S)
     end};
@@ -380,7 +382,7 @@ accept_neighbour(Peer,#{active := Active,recent := Recent,target := Target,sessi
             ba_direct_path:activate(Peer),
             ba_sessions:remember_peer(Session,Peer),
             Next = release_request(Peer,encounter(Peer,S#{active := Active#{Peer => true},
-                        retry := undefined,retry_ms := ?RETRY_MIN_MS,
+                        retry_ms := ?RETRY_MIN_MS,
                         recent := lists:sublist([Peer|lists:delete(Peer,Recent)],?CONTACTS)})),
             Ready = refresh(checkpoint(Next)),
             case map_size(Active)+1>=Target of
@@ -423,7 +425,7 @@ refresh(S) -> S.
 
 %% A wish heard by gossip. A grant holder (first argument) writes the Session
 %% setting asked for; a privilege wish goes to ba_privileges.
-wish(true,_,<<"response_setting">>,Request,S) -> element(2,response_time(Request,S));
+wish(true,_,<<"response_setting">>,#{<<"selection">> := _}=Request,S) -> element(2,ba_response_time:select(Request,S));
 wish(_,_,Setting,_,S) when Setting=:= <<"session_name">>;Setting=:= <<"response_setting">> -> S;
 wish(Grant,Device,Wire,_,S) -> ba_privileges:wished(Grant,Device,Wire,S).
 %% Banned: this Device leaves, gives up its privileges and forgets the link.
@@ -446,25 +448,6 @@ rename(Name,#{state := authorized}=S) ->
         {true,false} -> {{error,forbidden},S}
     end;
 rename(_,S) -> {{error,forbidden},S}.
-response_time(Request,#{state := authorized}=S) ->
-    {Current,Auto,_,_} = ba_session_records:response_setting(S),
-    case ba_session_records:response_change(Request,S) of
-        {error,_}=Error -> {Error,S};
-        {Current,Auto} -> {ok,S};
-        {Ms,Automatic} ->
-            case ba_privileges:holds(grant,S) of
-                true ->
-                    Next=ba_session_records:write(<<"response_setting">>,#{<<"response_ms">> => Ms,<<"automatic">> => Automatic},S),
-                    ba_response_time:setting(ba_session_records:response_setting(Next)),
-                    {ok,Next};
-                false -> {wish_aloud(<<"response_setting">>,Request),S}
-            end
-    end;
-response_time(_,S) -> {{error,forbidden},S}.
-%% A setting this Device may not write itself, wished aloud: any grant holder
-%% that hears it writes it. ok means said, not heard.
-wish_aloud(Setting,Value) -> ba_gossip:promise(<<"wish:",Setting/binary>>,Value).
-
 %% ---- Saving and publishing ---------------------------------------------------------------
 %% Something this Device holds or wrote changed: saved and shown.
 changed(S) -> publish(checkpoint(S)).
@@ -492,7 +475,7 @@ publish(#{state := authorized}=S) ->
     ba_saved_sessions:observe(maps:get(session,S),maps:get(encountered,S)),
     View = chat_view(S),
     ba_gossip:view(View),
-    ba_response_time:setting(ba_session_records:response_setting(S)),S;
+    ba_response_time:session_changed(S),S;
 publish(S) -> S.
 chat_view(S) ->
     chat({participants,maps:get(present,S)}),

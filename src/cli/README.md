@@ -29,7 +29,7 @@ This launcher prefers the pinned OTP from `./build.sh`
 (`builds\intermediates\Windows\otp`) and passes all arguments through:
 
 ```bat
-scripts\cli\beamaudio.cmd monitor --all --metrics --invitation-file C:\private\session-link.txt
+scripts\cli\beamaudio.cmd monitor --metrics --invitation-file C:\private\session-link.txt
 ```
 
 Monitor, inspect, call, wait, get, history, stop and kill work as on macOS
@@ -188,7 +188,7 @@ Restart the launcher to reconnect the display, or stop the named Device explicit
 To monitor an existing local Device directly, including while idle:
 
 ```sh
-beamaudio monitor --all --devicename OpenSound
+beamaudio monitor --devicename OpenSound
 ```
 
 With an explicit Device name the monitor attaches to that Device's existing API,
@@ -198,14 +198,14 @@ The monitor does not change that Device's audio consent. Without `--devicename`,
 the invitation/independent-observer workflow below remains available.
 
 ```sh
-beamaudio monitor --all
+beamaudio monitor
 ```
 
 The monitor remembers its last Session by default in owner-only `monitor.json`
 under `BA_CLI_HOME` (the normal Device-state directory when unset). Monitoring
 with `--devicename` remembers that Device's current invitation when available;
 `--invitation-file PATH` selects and remembers another Session. Next time,
-`beamaudio monitor --all` selects the remembered Session even if its CLI
+`beamaudio monitor` selects the remembered Session even if its CLI
 Device was stopped. The Device restores its saved participation through the
 same startup as `beamaudio new device`. A new Device uses the selected
 invitation to join. No audio is enabled. An ended or unavailable Session is reported
@@ -227,7 +227,7 @@ files. The monitor verifies the ticket and uses an independent named
 
 The observer joins as an ordinary audio-disabled Device. Each monitor frame
 asks the Session for public capability snapshots using the same signed
-Quiescence gossip as `list --all`. Devices can answer through intermediate
+Quiescence gossip as `list`. Devices can answer through intermediate
 neighbours. Known Devices that do not answer remain visible as timed out.
 Devices and intermediate neighbours need a build that supports monitor
 replies. Each collection ends after two seconds without a new answer or ten
@@ -243,10 +243,11 @@ its Response time, and whether it is
 **Empty** (grey), **Quiet** (green), or **On air** (red). The selected Device
 reports On air when it sees a broadcast, Quiet when it has a connected
 neighbour but sees no broadcast, and Empty when it has neither. Each Device takes one line with its name, status, ID, mic,
-speaker and on-air state under aligned headings. Red shows live audio.
-Amber shows errors and waiting states. Errors can add a line. Letters after a
-Device name show its Session privileges. `G` means grant, `A` means on air,
-and `B` means ban. The local header uses the first available Session.
+speaker and on-air state under aligned headings. Red shows active audio and
+a speaker that is open and ready to play.
+Amber shows errors and waiting states. Errors can add a line. Symbols after a
+Device name show its Session privileges. `+` means grant, `♪` means permission to go on air,
+and `⊘` means permission to ban. The local header uses the first available Session.
 Use `--details` to show the
 Device's signing ID prefix and latest reported delay when space allows. The delay
 comes from the Device's latest audio timing report.
@@ -259,13 +260,12 @@ Session in its existing format and adds a `sessions` array for multiple
 Sessions. Colours can be disabled with `NO_COLOR=1`.
 
 Use `--metrics` to request Session meter gossip and include detailed local
-diagnostics in the first frame. Continuous mode enables metrics on following
-frames. Remote Devices publish meters when their Inspect policy is Always.
+diagnostics. Remote Devices publish meters when their Inspect policy is Always.
 Use `beamaudio inspect device --deviceid ID` for detailed remote diagnostics
 under the Device's Inspect policy.
 
 ```sh
-beamaudio monitor --all --devicename test1 --metrics --once --json
+beamaudio monitor --devicename test1 --metrics --once --json
 ```
 
 Names in Quiescence replies come from the Devices. Contact labels or short IDs
@@ -283,7 +283,7 @@ marked "not ready" while the policy is not ready, or N/A when unavailable.
 JSON carries the same value under `clock.offset_policy.offset_ms`, readiness
 under `clock.offset_policy.ready` and the measured average under
 `clock.offset_policy.measured_ms`, with the age-weighted Session sample count in
-`clock.offset_policy.measurement_count`. New Sessions default to 150 ms; existing
+`clock.offset_policy.measurement_count`. New Sessions default to 1,500 ms; existing
 Session values are retained. This display does not require `--metrics`.
 `stop device --devicename ba-monitor-SESSION_ID`
 leaves the gathering; `stop device --all` includes managed observers.
@@ -293,31 +293,33 @@ Meters describe samples at a stage of the audio path. Use `meter_age_ms` and
 was measured. Transport counters and meters cannot confirm audible playback
 or physical speaker alignment.
 
-## List responding Session Devices
+## List Session Devices
 
 ```sh
 beamaudio                         # starts the audio-disabled CLI Device
-beamaudio list --all              # names and IDs of responders
-beamaudio list --all --json
-beamaudio list --all --die-off 2000 --t-max 10000  # milliseconds
+beamaudio list              # print the Monitor list once
+beamaudio list --json
+beamaudio list --die-off 2000 --t-max 10000  # milliseconds
 beamaudio get devices --devicename ba-monitor-SESSION_ID
 ```
 
 The first command starts the persistent CLI Device and returns to the shell.
 It restores its saved Session on subsequent starts. On its first start, it uses
 the monitor's last saved invitation if available; otherwise it starts idle.
-Run `beamaudio` again to check that it is already running. `list --all` uses
-this Device, or `--devicename NAME` selects another local CLI Device.
+Run `beamaudio` again to check that it is already running. `list` uses
+this Device, or `--devicename NAME` selects another local CLI Device. Both
+commands accept `--all` for compatibility with existing scripts.
 
-The selected Inspector sends a signed Session-wide request and prints the IDs
-and public names of the Devices that reply. The collection ends after quiescence (two seconds without a new Device reply)
+The selected Device sends a signed Session-wide request and prints the same
+Session and Device rows the Monitor refreshes. `--json` returns the established
+array of responder names and IDs. The collection ends after quiescence (two
+seconds without a new Device reply)
 or at the ten-second deadline, whichever comes first. The signed request and
 answers carry the deadline; Devices reject or stop forwarding them after it.
 The two CLI limits are milliseconds, individually configurable from 1 to 60000.
 The network expiry uses UTC, so badly skewed Device clocks can cause early or
-late expiry. This is a list of
-responders, not proof of every Session member: disconnected Devices, delayed or
-lost messages, and older builds that do not support this request may be absent.
+late expiry. The table includes known Devices that timed out. Devices that
+have never been seen and fail to reply may be absent.
 The request and replies travel through the connected gossip graph, so all
 intermediate Devices must also support this protocol. The Inspector itself is
 included. No private metrics, logs or audio are requested.
@@ -528,7 +530,7 @@ its web service on port 8766 if it is not running, prints the URL and opens it i
 browser (`--no-open` skips that; `--web-port N` picks another port). The front end is the
 product's (OpenSound `builds/WebApp`), so `--assets` or `BA_WEB_ASSETS` names it. A running
 Device is used as it is; stop it first (`beamaudio stop device`) to restart it with the web
-service. `beamaudio monitor --all` shows what it is doing.
+service. `beamaudio monitor` shows what it is doing.
 
 ## Session diagnostics
 
@@ -542,9 +544,9 @@ regression tests where it exposes the required operation.
 From this repository:
 
 ```sh
-scripts/cli/beamaudio monitor --all --metrics --invitation-file /private/path/session-link.txt --once --json
+scripts/cli/beamaudio monitor --metrics --invitation-file /private/path/session-link.txt --once --json
 scripts/cli/beamaudio inspect device --devicename DEVICE_NAME
-scripts/cli/beamaudio monitor --all --devicename DEVICE_NAME --metrics
+scripts/cli/beamaudio monitor --devicename DEVICE_NAME --metrics
 scripts/cli/beamaudio get methods
 scripts/cli/beamaudio call device --devicename DEVICE_NAME --request '{"method":"snapshot"}'
 ```

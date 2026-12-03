@@ -9,7 +9,7 @@ configure(Device,Options) ->
         Self -> ba_audio_diagnostics:configure(Options);
         _ -> read_capabilities(Device,true)
     end.
-snapshot(#{metrics := Metrics}) when is_boolean(Metrics) ->
+snapshot(#{metrics := Metrics}=Options) when is_boolean(Metrics) ->
     Local=ba_device_state:snapshot(),Session=maps:get(session,Local),Self=maps:get(device,Local),
     case Metrics andalso maps:get(state,Session)=:=authorized of
         true -> ba_audio_observer:request_levels();
@@ -17,7 +17,8 @@ snapshot(#{metrics := Metrics}) when is_boolean(Metrics) ->
     end,
     ReadRows=case maps:get(state,Session) of
         authorized ->
-            {ok,Replies}=ba_quiescence:collect(<<"monitor">>),
+            {ok,Replies}=ba_quiescence:collect(<<"monitor">>,maps:get(<<"die_off_ms">>,Options,2000),
+                                              maps:get(<<"t_max_ms">>,Options,10000)),
             Heard=maps:from_list([{maps:get(id,Row),Row#{state => ok}} || Row <- Replies]),
             Ids=lists:usort([Self|maps:keys(Heard)++maps:get(members,Session,[])++maps:get(participants,Session,[])]),
             [case Id=:=Self of

@@ -4,39 +4,29 @@
 %% The setting is a Session record (`response_setting`, like the Session
 %% name) that grant holders write, also on member requests (PLAN 4d).
 %%
-%% The measurement follows the one gossip pattern (PLAN 4b). Each playing
-%% Device observes the delay its packets needed and reports its newest batch
-%% as an observation; ba_observations keeps each Device's newest one and
-%% weighs it by age (half-life ?HALF_LIFE_MS). Reports are timed by Trickle
-%% (ba_trickle): often after playback starts, then sparser, at most ?IMAX_MS
-%% apart, and skipped when ?K other Devices already reported about the same
-%% delay. Devices publishing any input request 2.5 times the weighted mean as
-%% the setting, when it changes, while audio plays and after at least
-%% ?MIN_REPORTS reports. A network switch is not a reason to change it:
-%% timings measured around one are discarded.
+%% Each listening Device gossips a batch of delay measurements. Use the
+%% highest fresh listener average and a logarithmic margin for adjustment.
+%% Each Device keeps the measurements. The designated grant holder writes.
 -module(ba_response_time).
 -behaviour(gen_server).
--export([start_link/0,default/0,valid/1,valid_selection/1,current/0,view/0,playback_states/0,set/1,setting/1,activity/4,remote_playback/2,forget_playback/1,reported/2,network_changed/0]).
+-export([start_link/0,default/0,valid/1,valid_selection/1,current/0,view/0,playback_states/0,set/1,setting/0,adjust_response_time/2,activity/3,remote_playback/2,forget_playback/1,reported/2,network_changed/0]).
+-export([setting/1,control/1,select/2,apply_adjustment/3,session_changed/1]).
 -export([init/1,handle_call/3,handle_cast/2,handle_info/2]).
 -define(MAX_MS,5000).
 -define(IMIN_MS,250).
 -define(IMAX_MS,3000).
--define(K,2).
 -define(HALF_LIFE_MS,20000).
 -define(PRUNE_BELOW,0.01).
--define(AUTHORS,16).
--define(MIN_REPORTS,2).
--define(RAISE,1.1).
--define(LOWER,0.75).
-%% Another report is about the same delay when within this share or 2 ms.
--define(SAME_SHARE,0.1).
+-define(FRESH_MS,7000).
+-define(SETTLE_UP_MS,5000).
+-define(SETTLE_DOWN_MS,10000).
 %% How long timings stay out after this Device's network changes or its audio
 %% reconnects; late packets from the switch would otherwise raise the setting.
 -define(SETTLE_MS,10000).
 
 start_link() -> gen_server:start_link(ba_session_scope:registration(?MODULE),?MODULE,[],[]).
 
-default() -> 150.
+default() -> 1500.
 valid(Ms) when is_integer(Ms),Ms>=0,Ms=<?MAX_MS -> ok;
 valid(_) -> {error,invalid_response_time}.
 valid_selection(<<"automatic">>) -> ok;
@@ -59,13 +49,80 @@ view() ->
 playback_states() ->
     maps:map(fun(_,#{playing := Playing,failed := Failed}) -> #{playing => Playing,failed => Failed} end,
         maps:get(playback_states,snapshot(),#{})).
-set(Ms) -> ba_session_records:set_response_time(Ms).
+set(Selection) ->
+    gen_server:call(ba_session_scope:ref(ba_session),{response_time,#{<<"selection">> => Selection}}).
+setting() -> gen_server:call(ba_session_scope:ref(ba_session),response_setting).
+adjust_response_time(Ms,Revision) ->
+    gen_server:cast(ba_session_scope:ref(ba_session),{automatic_response_time,Ms,Revision}).
 
-%% From membership: the setting changed.
-setting(Setting) -> cast({setting,Setting}).
+%% These functions run in the Session process, which owns signed settings.
+control(S) -> {setting(S),automatic_writer(S)}.
+
+session_changed(S) ->
+    {Setting,Writer}=control(S),
+    cast({setting,Setting,Writer}).
+
+%% {Ms, Automatic, Revision, Ready}, from the newest record.
+setting(#{state := State}=S) ->
+    case ba_session_records:setting(<<"response_setting">>,S) of
+        {Rev,#{<<"response_ms">> := Ms,<<"automatic">> := Auto}} -> {Ms,Auto,Rev,State=:=authorized};
+        undefined -> {default(),true,0,State=:=authorized}
+    end.
+%% The setting a request asks for: {Ms, Automatic}, or an error.
+response_change(#{<<"selection">> := Selection},S) ->
+    {Current,_,_,_} = setting(S),
+    case ba_privileges:holds(grant,S) orelse ba_privileges:holds(on_air,S) of
+        false -> {error,forbidden};
+        true ->
+            case valid_selection(Selection) of
+                ok when Selection=:= <<"automatic">> -> {Current,true};
+                ok -> {Selection,false};
+                Error -> Error
+            end
+    end;
+%% Recheck the mode here so an in-flight adjustment cannot unpin it.
+response_change(#{<<"response_ms">> := Ms},S) ->
+    case setting(S) of
+        {Current,false,_,_} -> {Current,false};
+        _ -> case valid(Ms) of ok -> {Ms,true};Error -> Error end
+    end.
+select(Request,#{state := authorized}=S) ->
+    {Current,Auto,_,_} = setting(S),
+    case response_change(Request,S) of
+        {error,_}=Error -> {Error,S};
+        {Current,Auto} -> {ok,S};
+        {Ms,Automatic} ->
+            case ba_privileges:holds(grant,S) of
+                true ->
+                    Next=ba_session_records:write(<<"response_setting">>,#{<<"response_ms">> => Ms,<<"automatic">> => Automatic},S),
+                    session_changed(Next),
+                    {ok,Next};
+                false -> {ba_gossip:promise(<<"wish:response_setting">>,Request),S}
+            end
+    end;
+select(_,S) -> {{error,forbidden},S}.
+
+apply_adjustment(Ms,Revision,S) ->
+    case setting(S) of
+        {_,true,Revision,true} ->
+            case automatic_writer(S) of
+                true -> {_,Next}=select(#{<<"response_ms">> => Ms},S),Next;
+                false -> S
+            end;
+        _ -> S
+    end.
+
+%% Use a stable order over promised grant holders. A quiet or distant
+%% grant holder can still receive the same listener observations.
+automatic_writer(#{id := Self}=S) ->
+    case [Id || Id <- ba_privileges:grant_holders(S),not ba_gossip:banned(Id)] of
+        [Self|_] -> true;
+        _ -> false
+    end.
+
 %% From gossip: another Device's observed delay.
 reported(Author,Body) -> cast({reported,Author,Body}).
-activity(Known,Playing,Failed,Published) -> cast({activity,self(),Known,Playing,Failed,Published}).
+activity(Known,Playing,Failed) -> cast({activity,self(),Known,Playing,Failed}).
 remote_playback(Device,Body) -> cast({remote_playback,Device,Body}).
 forget_playback(Device) -> cast({forget_playback,Device}).
 %% From the audio route: this Device's network changed, or its audio reconnected.
@@ -76,30 +133,39 @@ init([]) ->
     ba_session_scope:new_table(?MODULE,[named_table,protected,{read_concurrency,true}]),
     {Pub,_}=ba_authentication:identity(),
     %% Membership starts first and may have published the setting already.
-    {Ms,Auto,Revision,Ready}=ba_session_records:response_setting(),
+    {{Ms,Auto,Revision,Ready},Writer}=gen_server:call(ba_session_scope:ref(ba_session),response_control),
     S=save(#{self => binary:encode_hex(Pub),offset_ms => Ms,automatic => Auto,revision => Revision,ready => Ready,
-               observations => ba_observations:new(?AUTHORS),reports => 0,reported => undefined,requested => undefined,
+               observations => ba_observations:new(infinity),writer => Writer,requested => undefined,
+               warming => true,analysis => undefined,
                playback_states => #{},active => [],started => [],failed => false,receiver => undefined,
-               revision_playback => 0,report_revision => 0,published => [],settle_until => 0,trickle => undefined,timer => undefined}),
+               revision_playback => 0,report_revision => 0,settle_until => 0,trickle => undefined,timer => undefined}),
     [Pid ! response_time_ready || Pid <- [ba_session_scope:whereis(ba_audio_receiver)],is_pid(Pid)],
     {ok,S}.
 
 handle_call(_,_,S) -> {reply,{error,unsupported},S}.
 
-handle_cast({setting,{Ms,Auto,Revision,Ready}},S) ->
-    {noreply,save(adjust(S#{offset_ms := Ms,automatic := Auto,revision := Revision,ready := Ready,requested := undefined}))};
+handle_cast({setting,{Ms,Auto,Revision,Ready},Writer},S) ->
+    Changed=Revision=/=maps:get(revision,S) orelse Ms=/=maps:get(offset_ms,S)
+        orelse Writer=/=maps:get(writer,S),
+    Next=S#{offset_ms := Ms,automatic := Auto,revision := Revision,ready := Ready,writer := Writer},
+    Updated=case Changed of true -> Next#{requested := undefined};false -> Next end,
+    Armed=case Auto andalso not maps:get(automatic,S) of
+        true -> cancel_analysis(Updated#{warming := true});
+        false -> Updated
+    end,
+    {noreply,save(adjust(Armed))};
 handle_cast({reported,Author,#{<<"count">> := N,<<"sum_ns">> := Sum,<<"revision">> := Rev}},S) ->
-    {noreply,save(adjust(consistent(N,Sum,observe(Author,{N,Sum},Rev,S))))};
+    {noreply,save(adjust(observe(Author,{N,Sum},Rev,S)))};
 handle_cast(network_changed,S) ->
     _ = measure(),
     {noreply,S#{settle_until := now_utc()+?SETTLE_MS}};
-handle_cast({activity,Pid,Known,Active,Failed,Published},#{receiver := Receiver}=S) ->
+handle_cast({activity,Pid,Known,Active,Failed},#{receiver := Receiver}=S) ->
     Next=case Receiver of
         {Pid,_} -> S;
         undefined -> S#{receiver := {Pid,monitor(process,Pid)}};
         {_,Ref} -> demonitor(Ref,[flush]),S#{receiver := {Pid,monitor(process,Pid)}}
     end,
-    {noreply,save(adjust(local_playback(Known,Active,Failed,Next#{published := Published})))};
+    {noreply,save(adjust(local_playback(Known,Active,Failed,Next)))};
 handle_cast({remote_playback,Device,#{<<"playing">> := Playing,<<"failed">> := Failed,
         <<"started">> := Started,<<"revision">> := Revision}},#{playback_states := States}=S) ->
     case Revision > maps:get(revision,maps:get(Device,States,#{}),0) of
@@ -112,12 +178,14 @@ handle_cast({forget_playback,Device},#{playback_states := States}=S) when is_map
     {noreply,save(S#{playback_states := maps:remove(Device,States)})};
 handle_cast(_,S) -> {noreply,S}.
 
-handle_info({trickle,Ref},#{timer := Ref,trickle := T}=S) ->
+handle_info({timeout,Timer,response_analysis},#{analysis := {Phase,Timer,Started}}=S) ->
+    {noreply,save(finish_analysis(Phase,Started,S#{analysis := undefined}))};
+handle_info({trickle,Ref},#{timer := {Ref,_},trickle := T}=S) ->
     {Action,Next}=ba_trickle:fire(T,now_ms()),
     Sent=case Action of send -> report(S);quiet -> S end,
     {noreply,save(adjust(schedule(Sent#{trickle := Next})))};
 handle_info({'DOWN',Ref,process,Pid,_},#{receiver := {Pid,Ref}}=S) ->
-    {noreply,save(local_playback([],[],false,S#{receiver := undefined,published := []}))};
+    {noreply,save(local_playback([],[],false,S#{receiver := undefined}))};
 handle_info(_,S) -> {noreply,S}.
 
 local_playback(Known,Active,Failed,#{active := Old,started := Previous,failed := OldFailed,
@@ -147,17 +215,20 @@ local_playback(Known,Active,Failed,#{active := Old,started := Previous,failed :=
 %% ---- Reporting (Trickle) -------------------------------------------------------
 %% A new playback starts reporting from Imin; a stopped one stops it.
 restart(#{active := []}=S) -> S;
-restart(#{trickle := undefined}=S) -> schedule(S#{trickle := ba_trickle:new(?IMIN_MS,?IMAX_MS,?K,now_ms())});
+restart(#{trickle := undefined}=S) -> schedule(S#{trickle := ba_trickle:new(?IMIN_MS,?IMAX_MS,1,now_ms())});
 restart(#{trickle := T}=S) -> schedule(S#{trickle := ba_trickle:reset(T,now_ms())}).
 stop(#{timer := Timer}=S) ->
-    case Timer of undefined -> ok;_ -> erlang:cancel_timer(Timer) end,
+    cancel_report_timer(Timer),
     S#{trickle := undefined,timer := undefined}.
 schedule(#{trickle := undefined}=S) -> S;
 schedule(#{trickle := T,timer := Old}=S) ->
-    case Old of undefined -> ok;_ -> erlang:cancel_timer(Old) end,
+    cancel_report_timer(Old),
     Ref=make_ref(),
-    erlang:send_after(max(0,ba_trickle:due(T)-now_ms()),self(),{trickle,Ref}),
-    S#{timer := Ref}.
+    Timer=erlang:send_after(max(0,ba_trickle:due(T)-now_ms()),self(),{trickle,Ref}),
+    S#{timer := {Ref,Timer}}.
+
+cancel_report_timer(undefined) -> ok;
+cancel_report_timer({_,Timer}) -> erlang:cancel_timer(Timer).
 
 %% This Device's newest batch, as an observation for the Session. While the
 %% network settles the batch is measured and discarded.
@@ -168,60 +239,96 @@ report(S) ->
         {{Count,Sum},false} ->
             Rev=max(now_utc(),maps:get(report_revision,S)+1),
             ba_gossip:observe(session,<<"response">>,#{<<"count">> => Count,<<"sum_ns">> => Sum}),
-            observe(maps:get(self,S),{Count,Sum},Rev,S#{report_revision := Rev,reported := Sum/Count})
+            observe(maps:get(self,S),{Count,Sum},Rev,S#{report_revision := Rev})
     end.
 
-%% Another Device reported about the delay this one last reported: this
-%% Device's next report would add nothing (Trickle's consistent message).
-consistent(N,Sum,#{reported := Mine,trickle := T}=S) when is_number(Mine),T=/=undefined ->
-    case abs(Sum/N-Mine) =< max(2000000,?SAME_SHARE*Mine) of
-        true -> S#{trickle := ba_trickle:heard(T)};
-        false -> S
-    end;
-consistent(_,_,S) -> S.
-
-%% Batches measured while this Device's network settles include the switch.
-observe(Author,Value,Rev,S) ->
-    case Rev < maps:get(settle_until,S) of
-        true -> S;
-        false ->
-            Old=maps:get(observations,S),
-            case ba_observations:put(Author,Value,Rev,Rev,Old) of
-                Old -> S;  % already known: the same report by another route
-                New -> S#{observations := ba_observations:prune(New,?HALF_LIFE_MS,now_utc(),?PRUNE_BELOW),
-                          reports := maps:get(reports,S)+1}
+%% Independent listeners must report even when another listener saw a
+%% similar delay. Keep just the newest batch per listener.
+observe(Author,Value,Rev,#{observations := Old}=S) ->
+    New=ba_observations:put(Author,Value,Rev,Rev,Old),
+    Now=now_utc(),
+    Next=case maps:get(analysis,S) of
+        undefined -> S;
+        _ ->
+            case ba_observations:slowest(Old,Now-?FRESH_MS) of
+                undefined -> cancel_analysis(S);
+                _ -> S
             end
-    end.
+    end,
+    Next#{observations := ba_observations:prune(New,?HALF_LIFE_MS,Now,?PRUNE_BELOW)}.
 
 measured(#{observations := O}) -> ba_observations:aggregate(O,?HALF_LIFE_MS,now_utc());
 measured(_) -> #{count => 0,sum => 0,mean => undefined}.
 
 %% ---- Automatic adjustment ------------------------------------------------------
-%% Checked whenever something it depends on changes; each new value is asked
-%% for once. Every change moves every speaker, and one beyond 20 ms is a
-%% re-position, an audible jump (owner 2026-11-29: a jump each time the
-%% measurement wandered between 424 and 467 ms; none at a fixed 2 s). So the
-%% setting follows the measurement only outside a band: up as soon as it
-%% needs more than ?RAISE times the current value, down only when ?LOWER
-%% times would do.
-adjust(#{published := []}=S) -> S;
-adjust(#{ready := false}=S) -> S;
-adjust(#{automatic := false}=S) -> S;
-adjust(#{reports := N}=S) when N < ?MIN_REPORTS -> S;
-adjust(S) ->
-    case {playing(S),measured(S)} of
-        {true,#{mean := Mean}} when is_number(Mean) ->
-            Ms=min(?MAX_MS,round(Mean*5/2000000)),Current=maps:get(offset_ms,S),
-            Outside=Ms>Current*?RAISE orelse Ms<Current*?LOWER,
-            case Outside andalso Ms=/=maps:get(requested,S) of
-                false -> S;
-                true -> ba_session_records:adjust_response_time(Ms),S#{requested := Ms}
-            end;
-        _ -> S
+adjust(#{writer := true,automatic := true,ready := true}=S) ->
+    case estimate(S) of
+        undefined -> cancel_analysis(S);
+        {Target,Threshold,_} -> adjust(Target,Threshold,S)
+    end;
+adjust(S) -> cancel_analysis(S).
+
+adjust(Target,Threshold,S) ->
+    Current=effective_offset(S),
+    case {Target>Current+Threshold,Target<Current-Threshold,maps:get(analysis,S)} of
+        {true,_,{{up,Previous},Timer,Started}} when Target>Previous+Threshold ->
+            raise(Threshold,S#{analysis := {{up,Target},Timer,Started}});
+        {_,_,{{up,_},_,_}} -> S;
+        {true,_,_} -> start_analysis({up,Target},?SETTLE_UP_MS,raise(Threshold,S));
+        {_,_,{warmup,_,_}} -> S;
+        {_,_,undefined} when map_get(warming,S) -> start_analysis(warmup,?SETTLE_UP_MS,S);
+        {_,true,undefined} -> start_analysis(down,?SETTLE_DOWN_MS,S);
+        {_,true,{down,_,_}} -> S;
+        _ -> cancel_analysis(S)
     end.
 
-%% Audio is streaming: some Device in the Session is playing it.
-playing(#{playback_states := States}) -> lists:any(fun(#{playing := P}) -> P end,maps:values(States)).
+%% An emergency increase is immediate. Further increases during the window
+%% can raise it again without postponing the decision.
+raise(Threshold,S) ->
+    request(min(?MAX_MS,effective_offset(S)+2*Threshold),S).
+
+start_analysis(Phase,Delay,S) ->
+    Next=cancel_analysis(S),
+    Timer=erlang:start_timer(Delay,self(),response_analysis),
+    Next#{analysis := {Phase,Timer,now_utc()}}.
+
+cancel_analysis(#{analysis := undefined}=S) -> S;
+cancel_analysis(#{analysis := {_,Timer,_}}=S) ->
+    _=erlang:cancel_timer(Timer),
+    S#{analysis := undefined}.
+
+finish_analysis(Phase,Started,#{writer := true,automatic := true,ready := true}=S) ->
+    Current=effective_offset(S),
+    case estimate(S) of
+        {Target,Threshold,Latest} when Latest>Started ->
+            Next=S#{warming := false},
+            case is_tuple(Phase) orelse Target<Current-Threshold of
+                true -> request(Target,Next);
+                false -> Next
+            end;
+        _ -> S
+    end;
+finish_analysis(_,_,S) -> S.
+
+estimate(#{observations := Observations}) ->
+    case ba_observations:slowest(Observations,now_utc()-?FRESH_MS) of
+        undefined -> undefined;
+        {Mean,Latest} ->
+            Delay=Mean/1000000,
+            Margin=300*math:log(1+Delay/200),
+            {min(?MAX_MS,round(Delay+Margin)),max(25,round(Margin/4)),Latest}
+    end.
+
+effective_offset(#{requested := undefined,offset_ms := Offset}) -> Offset;
+effective_offset(#{requested := Offset}) -> Offset.
+
+request(Ms,S) ->
+    case Ms=:=effective_offset(S) of
+        true -> S;
+        false ->
+            adjust_response_time(Ms,maps:get(revision,S)),
+            S#{requested := Ms}
+    end.
 
 %% Reading the engine drains each speaker's current window exactly once.
 measure() ->

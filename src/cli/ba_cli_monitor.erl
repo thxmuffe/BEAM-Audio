@@ -1,6 +1,6 @@
 %% Console projection of ordinary Session-member observations. No PCM or audio I/O.
 -module(ba_cli_monitor).
--export([run/2,run_local/1,render/1,render/2]).
+-export([run/2,run_local/1,print_once/2,render/1,render/2]).
 %% Embedded launchers use the same monitor loop without a second Device/socket.
 run_local(Options) ->
     Request=fun(Command) ->
@@ -11,7 +11,6 @@ run_local(Options) ->
 monitor_request(Request,Command) when is_function(Request,1) -> Request(Command);
 monitor_request(Name,Command) -> ba_cli:request(Name,Command).
 run(A,Root) ->
-    case maps:get(all,A,false) of true -> ok;false -> fail(<<"Use beamaudio monitor --all.">>) end,
     _=ba_cli:timeout(A),
     Name=case maps:find(devicename,A) of
         {ok,Selected} ->
@@ -147,17 +146,21 @@ await_admission(Name,Until,LastState) ->
     end.
 
 loop(Name,A,Metrics,Names) ->
-    try session_frames(Name,Metrics,Names) of
+    try session_frames(Name,#{},Metrics,Names) of
         Frames -> show(Frames,Name,A)
     catch throw:{cli_error,_,Detail} when not (is_map_key(once,A) andalso map_get(once,A) =:= true) ->
         io:put_chars(["Device read failed, retrying: ",safe(error_text(Detail)),"\n"]),
         receive stop_monitor -> ok after maps:get(interval,A,1000) -> loop(Name,A,Metrics,Names) end
     end.
 
-session_frames(Name,Metrics,Names) ->
+print_once(Name,Timing) ->
+    Frames=session_frames(Name,Timing,false,#{}),
+    io:put_chars(render_frames(Frames,terminal_color(),false)).
+
+session_frames(Name,Timing,Metrics,Names) ->
     Reply=monitor_request(Name,#{<<"method">> => <<"list_sessions">>}),
     Tabs=[Tab || #{<<"session">> := Id}=Tab <- maps:get(<<"sessions">>,Reply,[]),is_binary(Id)],
-    Command=#{<<"method">> => <<"monitor">>,<<"metrics">> => Metrics},
+    Command=Timing#{<<"method">> => <<"monitor">>,<<"metrics">> => Metrics},
     case Tabs of
         [] -> [frame_result(monitor_request(Name,Command),Names)];
         _ -> [session_frame(Name,Tab,Command,Names) || Tab <- Tabs]
@@ -202,15 +205,18 @@ show(Frames,Name,A) ->
         false ->
             NextNames=maps:from_list([{Id,N} || Frame <- Frames,
                 #{<<"id">> := Id,<<"name">> := N} <- maps:get(<<"devices">>,Frame),N=/=<<>>]),
-            receive stop_monitor -> ok after maps:get(interval,A,1000) -> loop(Name,A,true,NextNames) end
+            receive stop_monitor -> ok after maps:get(interval,A,1000) -> loop(Name,A,maps:get(metrics,A,false),NextNames) end
     end.
 render(Data) -> render(Data,false).
 render(Data,Color) -> render_sessions([Data],Color,undefined,false).
 render_sessions(Frames,Color,Path,Details) ->
     Info=case Path of undefined -> [];_ -> ["more info: ",snapshot_link(Path),"\n"] end,
+    ["BEAM-Audio Monitor running\n",Info,"\n",render_frames(Frames,Color,Details)].
+
+render_frames(Frames,Color,Details) ->
     Width=case terminal_columns() of {ok,Cols} -> max(1,Cols-1);_ -> 100 end,
     Layout=device_layout(Width,Details),
-    ["BEAM-Audio Monitor running\n",Info,"\n",local_header(Frames,Color,Layout,Details),
+    [local_header(Frames,Color,Layout,Details),
      lists:join("\n",[render_session(Frame,Color,Width,Layout,Details) || Frame <- Frames])].
 
 local_header(Frames,Color,Layout,Details) ->
@@ -284,9 +290,9 @@ row_privileges(#{<<"id">> := Id},Session) ->
     [<<"grant">> || lists:member(Id,maps:get(<<"grant_holders">>,Session,[]))].
 
 privilege_marks(Held) ->
-    case [Mark || {Privilege,Mark} <- [{grant,$G},{on_air,$A},{ban,$B}],ba_privileges:has(Privilege,Held)] of
+    case [Mark || {Privilege,Mark} <- [{grant,$+},{on_air,$♪},{ban,$⊘}],ba_privileges:has(Privilege,Held)] of
         [] -> [];
-        Marks -> " ["++Marks++"]"
+        Marks -> [$ |Marks]
     end.
 
 %% Headings and values use the same widths at each terminal size.
@@ -311,7 +317,7 @@ table_header(#{widths := [Name,Status,Id,Mic,Speaker,Air],gap := Space,speaker :
     paint("90",lists:join(Space,Columns++[Last]),Color).
 
 device_values(Name,_,_,_,_,Color,{name_only,Width}) ->
-    paint("1",fit_device_name(Name,Width),Color);
+    name_cell(Name,Width,Color);
 device_values(Name,Status,Id,Audio,Row,Color,
               #{widths := [NameWidth,StatusWidth,IdWidth,MicWidth,SpeakerWidth,AirWidth],
                 gap := Space,speaker := SpeakerLabel,delay := DelayWidth}) ->
@@ -319,7 +325,7 @@ device_values(Name,Status,Id,Audio,Row,Color,
     Speaker=channel(SpeakerLabel,maps:get(<<"speaker">>,Audio,#{}),SpeakerWidth),
     {Air,AirState}=on_air(maps:get(<<"broadcast">>,Audio,#{})),
     AirText=fit(Air,AirWidth),
-    Head=[paint("1",pad(fit_device_name(Name,NameWidth),NameWidth),Color),Space,control_cell(Status,StatusWidth,Color),Space,
+    Head=[name_cell(Name,NameWidth,Color),Space,control_cell(Status,StatusWidth,Color),Space,
           paint("90",pad(Id,IdWidth),Color),Space,control_cell(Mic,MicWidth,Color),
           Space,control_cell(Speaker,SpeakerWidth,Color),Space,tint(AirState,AirText,Color)],
     case maps:get(<<"reported_delay_ms">>,Row,undefined) of
@@ -328,8 +334,18 @@ device_values(Name,Status,Id,Audio,Row,Color,
         _ -> Head
     end.
 
-fit_device_name({Name,Marks},Width) when Width>length(Marks) -> [fit(Name,Width-length(Marks)),Marks];
-fit_device_name({Name,_},Width) -> fit(Name,Width).
+name_cell({Name,Marks},Width,Color) ->
+    case Width-text_width(Marks) of
+        Left when Left>0 ->
+            Label=fit(Name,Left),
+            [paint("1",Label,Color),[colored_mark(M,Color) || M <- Marks],lists:duplicate(Left-text_width(Label),$ )];
+        _ -> paint("1",pad(Name,Width),Color)
+    end.
+
+colored_mark($+,Color) -> paint("33","+",Color);
+colored_mark($♪,Color) -> paint("36",<<"♪"/utf8>>,Color);
+colored_mark($⊘,Color) -> paint("35",<<"⊘"/utf8>>,Color);
+colored_mark($ ,_) -> " ".
 
 control_cell({Text,State},Width,Color) -> tint(State,pad(Text,Width),Color).
 pad(Text,Width) ->
@@ -453,7 +469,7 @@ tint(State,Text,Color) ->
         <<"disabled">> -> "90";
         <<"unsupported">> -> "90";
         <<"unknown">> -> "90";
-        <<"ready">> -> "90";
+        <<"ready">> -> "31";
         <<"unavailable">> -> "90";
         _ -> "33"
     end,paint(Code,Text,Color).

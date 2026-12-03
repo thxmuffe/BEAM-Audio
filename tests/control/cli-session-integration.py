@@ -78,7 +78,7 @@ with tempfile.TemporaryDirectory(prefix='ba-cli-session-') as directory:
         invitation_file.write_text(monitor_invitation + '\n')
         invitation_file.chmod(0o600)
         def monitor():
-            return run('monitor', '--all', '--once', '--json', '--invitation-file', str(invitation_file), '--timeout', '15s')
+            return run('monitor', '--once', '--json', '--invitation-file', str(invitation_file), '--timeout', '15s')
         frame = monitor()
         end = time.monotonic() + 15
         while len(frame['devices']) != 3 or not all(row['state'] == 'ok' for row in frame['devices']):
@@ -98,6 +98,10 @@ with tempfile.TemporaryDirectory(prefix='ba-cli-session-') as directory:
         assert len(listing) == 4, listing
         assert any(' | test1 | ' in row['name'] for row in listing), listing
         assert any(' | test2 | ' in row['name'] for row in listing), listing
+        table = run('list', '--die-off', '2000', '--t-max', '12000', scalar=True)
+        assert 'Renamed by admin' in table and 'Response time:' in table, table
+        assert 'Mic' in table and 'Speaker' in table and 'Connected' in table, table
+        assert 'BEAM-Audio Monitor running' not in table, table
         run('stop', 'device', '--devicename', 'CLI')
         restarted = subprocess.run([str(CLI)], cwd=ROOT, env=env, capture_output=True, text=True, timeout=30)
         assert restarted.returncode == 0, restarted.stderr

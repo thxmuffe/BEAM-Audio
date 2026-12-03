@@ -84,7 +84,7 @@ topic(<<"publication:",Source/binary>>) when byte_size(Source)>0,byte_size(Sourc
 topic(<<"levels">>) -> #{subject => self,lifetime => 5000,check => fun levels/1};
 %% Each request for fresh meters names when it was made, so each is news.
 topic(<<"levels_interest">>) -> #{subject => session,lifetime => 5000,check => fun interest/1};
-topic(<<"response">>) -> #{subject => session,lifetime => 160000,check => fun response/1};
+topic(<<"response">>) -> #{subject => session,lifetime => 160000,news => true,check => fun response/1};
 %% The privileges this Device holds (PLAN 4d): a promise nobody checks.
 topic(<<"privileges">>) -> #{subject => self,lifetime => infinity,check => fun privileges/1};
 %% Session settings a grant holder sets: the newest revision from any author stands.

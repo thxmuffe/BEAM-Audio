@@ -61,15 +61,15 @@ with tempfile.TemporaryDirectory(prefix='ba-cli-session-memory-') as directory:
         assert not any(member['consent'].values())
         identity = member['device']
         frame = run('monitor', '--all', '--devicename', 'member', '--once', '--json', '--metrics')
-        assert frame['clock']['offset_policy']['offset_ms'] == 150
+        assert frame['clock']['offset_policy']['offset_ms'] == 1500
         plain = run('monitor', '--all', '--devicename', 'member', '--once', scalar=True)
-        assert 'Response time: 150 ms' in plain
+        assert 'Response time: 1500 ms' in plain
         local = next(row for row in frame['devices'] if row['id'] == identity)
         assert local['local'] and local['state'] == 'ok' and 'audio_diagnostics' in local['capabilities']
         assert all(not row['consent'] for row in local['capabilities']['audio'].values())
         creator_row = next(row for row in frame['devices'] if row['id'] == creator['device'])
         assert set(creator_row['privileges']) == {'grant', 'on_air', 'ban'}, creator_row
-        assert '[GAB]' in plain, plain
+        assert '+♪⊘' in plain, plain
         print('PASS: CLI shows Session response time and diagnostic JSON without enabling audio or creating an observer', flush=True)
         def call_member(**command):
             return run('call', 'device', '--devicename', 'member', '--request', json.dumps(command))
@@ -83,7 +83,8 @@ with tempfile.TemporaryDirectory(prefix='ba-cli-session-memory-') as directory:
         assert 'Second monitor Session' in plain and plain.count('Response time:') == 2, plain
         local_id = 'ID: ' + identity[:12]
         assert plain.count(local_id) == 1 and plain.index(local_id) < plain.index('Response time:'), plain
-        assert snapshot.stat().st_mode & 0o077 == 0
+        if os.name != 'nt':
+            assert snapshot.stat().st_mode & 0o077 == 0
         data = json.loads(snapshot.read_text())
         assert {f['session']['session'] for f in data['sessions']} == {session_id, extra_id}, data
         assert all(f['device'] == identity for f in data['sessions']), data
@@ -95,12 +96,13 @@ with tempfile.TemporaryDirectory(prefix='ba-cli-session-memory-') as directory:
         invitation_file.chmod(0o600)
         run('monitor', '--all', '--once', '--json', '--metrics', '--invitation-file', str(invitation_file))
         observer = inspect('ba-monitor-' + session_id)
-        assert observer['managed']['observer'] and observer['device_name'].startswith('CLI Mac | ')
+        assert observer['managed']['observer'] and observer['device_name'].startswith('CLI ')
         assert not any(observer['consent'].values())
-        print('PASS: an independent CLI observer identifies itself as CLI Mac with audio OFF', flush=True)
+        print('PASS: an independent CLI observer identifies itself as a CLI Device with audio OFF', flush=True)
 
         memory = Path(directory) / 'monitor.json'
-        assert memory.stat().st_mode & 0o077 == 0
+        if os.name != 'nt':
+            assert memory.stat().st_mode & 0o077 == 0
         saved = memory.read_bytes(), memory.stat().st_mtime_ns
         run('monitor', '--all', '--once', '--json', '--no-user-state', ok=False)
         run('monitor', '--all', '--once', '--json', '--no-user-state', '--invitation-file', str(invitation_file))

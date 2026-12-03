@@ -4,6 +4,7 @@
 crash_child() -> {ok,spawn_link(fun() -> receive crash -> exit({badmatch,<<"PRIVATE_EXCEPTION">>}) end end)}.
 
 device_startup_restores_participation_test() ->
+    _=application:load(ba_device),
     Env=[{K,os:getenv(K)} || K <- ["BA_STATE_DIR","BA_IDENTITY_SEED","BA_PLATFORM"]],
     Dir=filename:join(os:getenv("TMPDIR",os:getenv("TEMP","/tmp")),
                       "ba-startup-"++integer_to_list(erlang:unique_integer([positive]))),
@@ -113,19 +114,22 @@ response_time_selection_survives_rejoin_and_ignores_adjustments_when_fixed() ->
     ok=create(<<"Response time">>),
     {ok,Link}=ba_session:invite(null),
     try
-        ?assertMatch({150,true,_,true},ba_session_records:response_setting()),
+        ?assertMatch({1500,true,_,true},ba_response_time:setting()),
         ok=ba_response_time:set(250),
         ok=ba_response_time:set(2000),
-        ok=ba_session_records:adjust_response_time(113),
-        ?assertMatch({2000,false,_,true},ba_session_records:response_setting()),
+        {_,_,Revision,_}=ba_response_time:setting(),
+        ok=ba_response_time:adjust_response_time(113,Revision),
+        ?assertMatch({2000,false,_,true},ba_response_time:setting()),
         ok=ba_join:leave(),
         ok=ba_join:join(Link),
-        ?assertMatch({2000,false,_,true},ba_session_records:response_setting()),
+        ?assertMatch({2000,false,_,true},ba_response_time:setting()),
         ?assertMatch(#{offset_ms := 2000,automatic := false},ba_response_time:view()),
         ok=ba_response_time:set(<<"automatic">>),
-        ?assertMatch({2000,true,_,true},ba_session_records:response_setting()),
-        ok=ba_session_records:adjust_response_time(113),
-        ?assertMatch({113,true,_,true},ba_session_records:response_setting())
+        ?assertMatch({2000,true,_,true},ba_response_time:setting()),
+        ok=ba_response_time:adjust_response_time(113,Revision),
+        {2000,true,AutomaticRevision,true}=ba_response_time:setting(),
+        ok=ba_response_time:adjust_response_time(113,AutomaticRevision),
+        ?assertMatch({113,true,_,true},ba_response_time:setting())
     after
         end_session()
     end.

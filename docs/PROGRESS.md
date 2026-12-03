@@ -1,5 +1,33 @@
 # Current implementation and validation
 
+## One-shot Device list and Monitor — 2026-12-03
+
+`list` prints one copy of the Session and Device tables that
+`monitor` refreshes. Both commands accept the old `--all` flag. The commands share collection and rendering
+for terminal output. The list JSON keeps its responder array. Help
+describes both modes. Compilation and the CLI Session smoke test passed.
+
+## Adaptive Automatic Response time — 2026-12-03
+
+New Sessions start at 1,500 ms. The designated grant holder uses the
+slowest fresh listener average with a logarithmic margin. Rises get an
+immediate adjustment and a five-second analysis. Decreases need ten
+seconds of sustained lower estimates. Each listener continues to report
+its own batches. Core compilation, focused Erlang tests and WebApp
+state tests passed. Physical playback and late packet rates await
+verification on real Devices.
+
+## Device names, privilege marks and speaker status — 2026-12-03
+
+Signed discovery replies fill in remembered labels for Devices already
+connected in that Session. A Device view uses the remembered label when
+a current neighbour label is unavailable. The Monitor and Device UI use
+the same grant, on-air and ban symbols beside names. The Monitor shows
+ready speakers and running audio in red, keeping their state labels.
+Neighbour recovery keeps its pending search after a partial inbound
+connection. Focused Erlang and frontend tests, the browser fixture and
+loopback peer admission passed.
+
 ## Monitor Device header and privileges — 2026-12-03
 
 The monitor displays its local Device once above the Session tables. Device

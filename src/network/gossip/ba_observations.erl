@@ -14,8 +14,9 @@
 %%
 %% Times are in milliseconds on any clock the authors share (Session UTC).
 -module(ba_observations).
--export([new/1,put/5,aggregate/3,prune/4,authors/1]).
+-export([new/1,put/5,aggregate/3,prune/4,authors/1,slowest/2]).
 
+new(infinity) -> #{limit => infinity,entries => #{}};
 new(Limit) when is_integer(Limit),Limit>0 -> #{limit => Limit,entries => #{}}.
 
 put(Author,Value,Revision,At,#{limit := Limit,entries := Entries}=O) ->
@@ -42,11 +43,20 @@ prune(#{entries := Entries}=O,HalfLife,Now,Floor) ->
 
 authors(#{entries := Entries}) -> maps:keys(Entries).
 
+%% Highest fresh batch mean and the time of the latest fresh report.
+slowest(#{entries := Entries},Since) ->
+    maps:fold(fun
+        (_,#{at := At},Acc) when At<Since -> Acc;
+        (_,#{count := N,sum := Sum,at := At},undefined) -> {Sum/N,At};
+        (_,#{count := N,sum := Sum,at := At},{Mean,Latest}) -> {max(Mean,Sum/N),max(Latest,At)}
+    end,undefined,Entries).
+
 value({Count,Sum}) when is_number(Count),Count>0,is_number(Sum) -> {Count,Sum};
 value(true) -> {1,1};
 value(false) -> {1,0};
 value(X) when is_number(X) -> {1,X}.
 
+newest(infinity,Entries) -> Entries;
 newest(Limit,Entries) when map_size(Entries)=<Limit -> Entries;
 newest(Limit,Entries) ->
     Sorted=lists:sort(fun({_,A},{_,B}) -> maps:get(at,A)>=maps:get(at,B) end,maps:to_list(Entries)),
