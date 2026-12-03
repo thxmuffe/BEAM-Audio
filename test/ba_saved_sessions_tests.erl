@@ -18,23 +18,12 @@ contacts_test_() ->
          file:del_dir_r(Dir)
      end,
      [fun starts_empty/0,
-      fun names_follow_remembered_sessions/0]}.
+      fun touch_does_not_create_a_session/0]}.
 
 starts_empty() ->
-    ?assertEqual(#{names => #{}, sessions => #{}}, ba_saved_sessions:list()).
+    ?assertEqual(#{sessions => #{}}, ba_saved_sessions:list()).
 
-%% Each Session seen is its own entry: its first name is kept, Devices are only
-%% added. A Device's last seen name is kept while a remembered Session lists it.
-names_follow_remembered_sessions() ->
-    A=binary:copy(<<"A">>,64),B=binary:copy(<<"B">>,64),Session=binary:copy(<<"1">>,32),
-    ba_saved_sessions:observe(Session,[A,A,B]),
-    ba_saved_sessions:observe_name(A,<<"MacBook Air | AABBCCDD">>),
-    ba_saved_sessions:observe(Session,[A,B]),
-    ba_saved_sessions:observe_name(A,<<"MacBook Air | NEW00001">>),
-    ba_saved_sessions:observe_name(<<"short">>,<<"Invalid">>),
-    #{names := Names,sessions := Sessions}=ba_saved_sessions:list(),
-    ?assertEqual(#{A => <<"MacBook Air | NEW00001">>},Names),
-    ?assertEqual(#{devices => #{A => member,B => member}},
-                 maps:with([name,devices],maps:get(Session,Sessions))),
-    ok=ba_saved_sessions:forget_session(Session),
-    ?assertEqual(#{names => #{},sessions => #{}},ba_saved_sessions:list()).
+%% A Session not remembered is not created by a background update.
+touch_does_not_create_a_session() ->
+    ba_saved_sessions:touch(binary:copy(<<"1">>,32)),
+    ?assertEqual(#{sessions => #{}},ba_saved_sessions:list()).

@@ -168,13 +168,9 @@ command(#{<<"method">> := <<"forget_saved_session">>,<<"entry">> := Session}) ->
         ok -> ba_sessions:forget(Session);
         Error -> Error
     end;
-%% Ban or Unban a Device for the Session; this Device's memory of the Session
-%% marks it banned.
+%% Ban or Unban a Device for the Session.
 command(#{<<"method">> := <<"ban_device">>,<<"device">> := Device,<<"banned">> := Banned}) ->
-    case ba_session:ban(Device,Banned) of
-        ok -> case ba_join:status() of #{session := Session} -> ba_saved_sessions:banned(Session,Device,Banned);_ -> ok end,ok;
-        Other -> Other
-    end;
+    ba_session:ban(Device,Banned);
 %% Forget a Device here only; neighbour repair may bring a live one back.
 command(#{<<"method">> := <<"forget_device">>,<<"device">> := Device}) ->
     ba_session:forget(Device);

@@ -23,7 +23,7 @@ deliver(Record,_) -> deliver(Record).
 
 %% The module that decides what a newer record means.
 deliver(#{author := A,topic := <<"device">>,value := #{<<"name">> := Name}}) ->
-    ba_saved_sessions:observe_name(A,Name),gen_server:cast(ba_session_scope:ref(ba_join),{peer_name,A,Name});
+    gen_server:cast(ba_session_scope:ref(ba_join),{peer_name,A,Name});
 deliver(#{author := A,topic := <<"playback">>,value := V,revision := R}) ->
     ba_response_time:remote_playback(A,V#{<<"revision">> => R});
 deliver(#{topic := <<"publication:",_/binary>>}=R) -> audio_event(publication_event(R));
@@ -46,13 +46,7 @@ deliver(#{author := A,topic := <<"chat:",Id/binary>>,value := #{<<"text">> := Te
     end;
 deliver(#{author := A,topic := <<"collect_request:",Id/binary>>,value := V}) ->
     ba_quiescence:request(A,Id,V);
-deliver(#{author := A,subject := Session,topic := <<"collect_answer:",Id/binary>>,value := #{<<"name">> := Name}=V}) ->
-    %% A signed reply can supply the label if the neighbour greeting was missed
-    %% or the Device was only connected for media. Keep the local roster scoped.
-    case lists:member(A,ba_sessions:connected_peers(Session)) of
-        true -> ba_saved_sessions:observe_name(A,Name);
-        false -> ok
-    end,
+deliver(#{author := A,topic := <<"collect_answer:",Id/binary>>,value := #{<<"name">> := _}=V}) ->
     ba_quiescence:answer(A,Id,V);
 deliver(#{author := A,topic := <<"request:",_/binary>>,value := V,revision := R}) ->
     ba_requests:deliver(A,V,R);

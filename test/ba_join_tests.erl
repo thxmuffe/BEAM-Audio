@@ -185,7 +185,7 @@ bridge_json_protocol() ->
      end || M <- [<<"list_contacts">>,<<"save_contact">>,<<"put_group">>]],
     ListRes = json:decode(ba_bridge:request(json:encode(#{method => <<"snapshot">>}))),
     ?assertEqual(null, maps:get(<<"error">>, ListRes)),
-    ?assertEqual([<<"names">>,<<"sessions">>], lists:sort(maps:keys(maps:get(<<"contacts">>, ListRes)))),
+    ?assertEqual([<<"sessions">>], lists:sort(maps:keys(maps:get(<<"contacts">>, ListRes)))),
     SnapReq = json:encode(#{method => <<"snapshot">>}),
     SnapRes = json:decode(ba_bridge:request(SnapReq)),
     ?assertEqual(<<"session_control">>, maps:get(<<"profile">>, SnapRes)),

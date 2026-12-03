@@ -1,21 +1,6 @@
 -module(ba_session_memory_tests).
 -include_lib("eunit/include/eunit.hrl").
 -define(S,<<"0123456789ABCDEF0123456789ABCDEF">>).
-id(C) -> list_to_binary(lists:duplicate(64,C)).
-
-%% The memory only grows: Devices are added, never removed; a ban changes the status.
-grows_and_keeps_banned_devices_test() -> fixture(fun() ->
-    ba_saved_sessions:observe(?S,[id($A),id($B)]),sync(),
-    ba_saved_sessions:observe(?S,[id($A)]),ba_saved_sessions:banned(?S,id($B),true),sync(),
-    #{sessions := #{?S := E}}=ba_saved_sessions:list(),
-    ?assertEqual(#{id($A) => member,id($B) => banned},maps:get(devices,E)),
-    %% Seen again as a member (re-admitted), it is a member again.
-    ba_saved_sessions:observe(?S,[id($B)]),sync(),
-    ?assertEqual(member,maps:get(id($B),maps:get(devices,maps:get(?S,maps:get(sessions,ba_saved_sessions:list()))))),
-    %% It is in the settings, so it survives a restart.
-    gen_server:stop(ba_saved_sessions),{ok,_}=ba_saved_sessions:start_link(),
-    ?assertEqual(member,maps:get(id($B),maps:get(devices,maps:get(?S,maps:get(sessions,ba_saved_sessions:list())))))
-end).
 
 sync() -> _=ba_saved_sessions:list(),ok.
 fixture(F) ->
@@ -28,35 +13,48 @@ fixture(F) ->
 
 %% Forgetting is the person's choice and removes the whole entry.
 forget_removes_the_entry_test() -> fixture(fun() ->
-    ba_saved_sessions:observe(?S,[id($A)]),sync(),
-    ok=ba_saved_sessions:forget_session(?S),
-    ?assertNot(maps:is_key(?S,maps:get(sessions,ba_saved_sessions:list()))),
-    ?assertEqual({error,unknown_session},ba_saved_sessions:forget_session(?S))
+    ba_saved_sessions:link(invite()),sync(),
+    ok=ba_saved_sessions:forget_session(session()),
+    ?assertNot(maps:is_key(session(),maps:get(sessions,ba_saved_sessions:list()))),
+    ?assertEqual({error,unknown_session},ba_saved_sessions:forget_session(session()))
 end).
 
-forget_survives_background_observation_test() -> fixture(fun() ->
-    ba_saved_sessions:observe(?S,[id($A)]),sync(),
-    ok=ba_saved_sessions:forget_session(?S),
-    %% A restored worker or a delayed peer update is not the user's Join.
-    ba_saved_sessions:observe(?S,[id($A),id($B)]),sync(),
-    ?assertNot(maps:is_key(?S,maps:get(sessions,ba_saved_sessions:list()))),
-    ?assertNot(maps:is_key(id($B),maps:get(names,ba_saved_sessions:list()))),
+%% Settings written when Devices and names were saved lose them; only link and last remain.
+old_devices_and_names_are_dropped_test() -> fixture(fun() ->
+    Session=session(),
+    ok=ba_settings:put(saved_sessions,#{sessions => #{Session => #{link => null,last => 0,devices => #{<<"x">> => member},name => <<"Old">>}},
+                                        names => #{<<"x">> => <<"Old">>}}),
     gen_server:stop(ba_saved_sessions),{ok,_}=ba_saved_sessions:start_link(),
-    ba_saved_sessions:observe(?S,[id($A)]),sync(),
-    ?assert(ba_saved_sessions:forgotten(?S)),
-    ?assertNot(maps:is_key(?S,maps:get(sessions,ba_saved_sessions:list())))
+    ?assertEqual(#{sessions => #{Session => #{link => null,last => 0}}},ba_saved_sessions:list()),
+    ba_saved_sessions:touch(Session),sync(),
+    #{sessions := #{Session := #{last := Last}}}=ba_saved_sessions:list(),
+    ?assert(Last>0)
+end).
+
+%% A restored worker's update is not the person's Join: it never recreates the entry.
+forget_survives_background_update_test() -> fixture(fun() ->
+    ba_saved_sessions:link(invite()),sync(),
+    ok=ba_saved_sessions:forget_session(session()),
+    ba_saved_sessions:touch(session()),sync(),
+    ?assertNot(maps:is_key(session(),maps:get(sessions,ba_saved_sessions:list()))),
+    gen_server:stop(ba_saved_sessions),{ok,_}=ba_saved_sessions:start_link(),
+    ba_saved_sessions:touch(session()),sync(),
+    ?assert(ba_saved_sessions:forgotten(session())),
+    ?assertNot(maps:is_key(session(),maps:get(sessions,ba_saved_sessions:list())))
 end).
 
 explicit_link_remembers_a_forgotten_session_test() -> fixture(fun() ->
-    {Pub,_}=crypto:generate_key(eddsa,ed25519),
-    Link=ba_invitation:link(#{<<"authority">> => binary:encode_hex(Pub),
-        <<"nonce">> => binary:copy(<<"A">>,32),<<"secret">> => binary:copy(<<"B">>,32),
-        <<"receptions">> => [<<"ws://127.0.0.1:4000/reception">>]}),
-    {_,I}=ba_invitation:parse_invitation(Link),Session=maps:get(<<"session">>,I),
+    Link=invite(),Session=session(),
     ba_saved_sessions:link(Link),sync(),ok=ba_saved_sessions:forget_session(Session),
-    ba_saved_sessions:link(Link),ba_saved_sessions:observe(Session,[id($A)]),sync(),
+    ba_saved_sessions:link(Link),sync(),
     ?assertNot(ba_saved_sessions:forgotten(Session)),
-    E=maps:get(Session,maps:get(sessions,ba_saved_sessions:list())),
-    ?assertEqual(Link,maps:get(link,E)),
-    ?assertEqual(#{id($A) => member},maps:get(devices,E))
+    ?assertEqual(Link,maps:get(link,maps:get(Session,maps:get(sessions,ba_saved_sessions:list()))))
 end).
+
+%% A fixed invitation; its Session is session().
+invite() ->
+    {Pub,_}=crypto:generate_key(eddsa,ed25519,binary:copy(<<1>>,32)),
+    ba_invitation:link(#{<<"authority">> => binary:encode_hex(Pub),
+        <<"nonce">> => binary:copy(<<"A">>,32),<<"secret">> => binary:copy(<<"B">>,32),
+        <<"receptions">> => [<<"ws://127.0.0.1:4000/reception">>]}).
+session() -> {_,I}=ba_invitation:parse_invitation(invite()),maps:get(<<"session">>,I).

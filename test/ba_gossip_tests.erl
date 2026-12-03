@@ -60,24 +60,6 @@ river(Peer,Packet,S) -> input(udp,Peer,<<"river">>,Packet,S).
 target(Peer,Packet,S) -> input(reception,Peer,<<"control">>,Packet,S).
 cast(M,S) -> {noreply,Next}=ba_gossip:handle_cast(M,S),Next.
 
-collection_reply_remembers_labels_for_this_sessions_connected_devices_test() ->
-    Session = <<"session">>,OtherSession = <<"other">>,
-    Peer = <<"peer">>,Stranger = <<"stranger">>,Name = <<"Phone">>,
-    Table=ets:new(ba_connected_peers,[named_table,bag]),
-    true=ets:insert(Table,[{Session,Peer},{OtherSession,Stranger}]),
-    true=register(ba_saved_sessions,self()),
-    try
-        Reply=#{subject => Session,topic => <<"collect_answer:probe">>,value => #{<<"name">> => Name}},
-        ok=ba_gossip_events:deliver(Reply#{author => Stranger},undefined),
-        ok=ba_gossip_events:deliver(Reply#{author => Peer},undefined),
-        receive
-            {'$gen_cast',{observe_name,Id,Label}} -> ?assertEqual({Peer,Name},{Id,Label})
-        after 0 -> ?assert(false)
-        end
-    after
-        unregister(ba_saved_sessions),ets:delete(Table)
-    end.
-
 %% ---- Records ----------------------------------------------------------------------
 promises_are_about_their_author_and_observations_about_the_session_test() ->
     {Session,InvKey,Ctx}=context(),
