@@ -189,7 +189,10 @@ The macOS, iOS and Windows shells are implemented
 float32 at the device rate with WASAPI converting the channel layout; output
 time from `IAudioClock`, capture time from each packet's QPC position; system
 audio by process loopback excluding the engine's own process tree). The
-Android and Linux rows describe planned platform work.
+Android and the PipeWire Linux backend are planned. `platforms/Linux/engine_shell.cpp` is a
+no-sound-device shell for lab VMs: output is rendered on a timer and discarded, the only
+capture is the test tone, and ICE, SRTP, clock and meters run as everywhere else. Build it with
+`scripts/platforms/Linux/build-engine.sh` (untested on Linux so far).
 
 ## Hosting and the control protocol
 

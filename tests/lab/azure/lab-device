@@ -31,6 +31,8 @@ if [ -n "${LAB_DEVICE_SHOW:-}" ]; then
   echo "$BA_STATE_DIR $BA_DEVICE_GIVEN_NAME $BA_WEB_PORT ${BA_WEB_ASSETS:-} $BA_IDENTITY_SEED"
   exit 0
 fi
+# The audio engine shipped in the release (no sound device; it carries traffic).
+[ -x "$ROOT/bin/ba_audio_engine" ] && export BA_AUDIO_ENGINE="$ROOT/bin/ba_audio_engine"
 # "ERTS_VSN REL_VSN", with no final newline.
 set -- $(cat "$ROOT/releases/start_erl.data")
 ERTS_VSN=$1 REL_VSN=$2

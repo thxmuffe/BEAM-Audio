@@ -1,0 +1,23 @@
+#!/bin/bash
+# Build the audio engine executable for Linux (the no-sound-device shell, for
+# lab VMs) from the pinned libraries. Needs: g++, cmake, make, curl, and
+# Erlang with erl_interface (libei) on the build machine.
+set -euo pipefail
+ROOT=$(cd "$(dirname "$0")/../../.." && pwd)
+DEPS="$ROOT/builds/intermediates/engine-deps/Linux"
+OUTPUT="$ROOT/builds/CLI/ba_audio_engine"
+python3 "$ROOT/scripts/platforms/prepare-engine-deps.py" --platform Linux
+EI=$(erl -noshell -eval 'io:format("~s",[code:lib_dir(erl_interface)]),halt().')
+WORK="$ROOT/builds/intermediates/engine/Linux"
+mkdir -p "$(dirname "$OUTPUT")" "$WORK"
+FLAGS=(-std=c++17 -O2 -g -Wall -Wextra -I "$DEPS/include" -I "$EI/include")
+OBJECTS=()
+for SOURCE in "$ROOT"/native/audio_engine/core/*.cpp "$ROOT/native/audio_engine/platforms/Linux/engine_shell.cpp"; do
+  OBJECT="$WORK/$(basename "$SOURCE").o"
+  g++ "${FLAGS[@]}" -c "$SOURCE" -o "$OBJECT"
+  OBJECTS+=("$OBJECT")
+done
+g++ "${OBJECTS[@]}" \
+  -L "$DEPS/lib" -L "$DEPS/lib64" -L "$EI/lib" -lFLAC -lsrtp2 -lsamplerate -ljuice -lcpptrace -ldwarf -lzstd -lz -lei -lpthread \
+  -o "$OUTPUT"
+printf 'Built audio engine: %s\n' "$OUTPUT"

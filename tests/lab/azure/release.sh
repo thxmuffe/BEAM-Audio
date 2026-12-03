@@ -16,6 +16,10 @@ install -m 644 tests/lab/azure/ba-device.service "$REL/etc/ba-device.service"
 install -m 755 tests/lab/azure/lab-host "$REL/bin/lab-host"
 install -m 644 tests/lab/azure/ba-device@.service "$REL/etc/ba-device@.service"
 install -m 644 tests/lab/azure/ba-lab-host.service "$REL/etc/ba-lab-host.service"
+# The audio engine (Linux shell: no sound device), which carries the Devices'
+# ICE and SRTP traffic. Needs OTP's erl_interface on PATH's OTP.
+bash scripts/platforms/Linux/build-engine.sh
+install -m 755 builds/CLI/ba_audio_engine "$REL/bin/ba_audio_engine"
 git rev-parse HEAD > "$REL/commit.txt"
 # The web service (src/webapp) and its dependencies, started by bin/lab-device
 # when BA_WEB_PORT is set. They are on the same OTP as the release, not in it.

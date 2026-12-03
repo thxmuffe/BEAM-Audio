@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Download the audio engine's pinned library sources and build them as static
-libraries under builds/ for macOS, iOS or Windows; nothing is installed
+libraries under builds/ for macOS, iOS, Windows or Linux; nothing is installed
 system-wide. On Windows, run it inside the MSVC environment (build-engine.py does)."""
 import argparse
 import hashlib
@@ -16,6 +16,7 @@ DOWNLOADS = BASE / "downloads"
 # CMake settings per platform; iOS apps link these into the app binary. Windows
 # links the static C runtime (/MT), like the launcher and OTP's ei.lib.
 PLATFORMS = {
+    "Linux": [],
     "macOS": ["-DCMAKE_OSX_DEPLOYMENT_TARGET=14.2"],
     "iOS": ["-DCMAKE_SYSTEM_NAME=iOS", "-DCMAKE_OSX_SYSROOT=iphoneos", "-DCMAKE_OSX_ARCHITECTURES=arm64",
             "-DCMAKE_OSX_DEPLOYMENT_TARGET=17.0"],

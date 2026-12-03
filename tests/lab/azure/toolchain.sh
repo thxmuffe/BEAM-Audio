@@ -5,7 +5,7 @@
 set -euo pipefail
 export DEBIAN_FRONTEND=noninteractive
 sudo -E apt-get update -qq
-sudo -E apt-get install -y -qq --no-install-recommends -o Dpkg::Use-Pty=0 ca-certificates curl unzip git build-essential libssl3t64 libncurses6 libsctp1
+sudo -E apt-get install -y -qq --no-install-recommends -o Dpkg::Use-Pty=0 ca-certificates curl unzip git build-essential cmake libssl3t64 libncurses6 libsctp1
 if [ ! -x /opt/ba-lab/otp/bin/erl ]; then
   sudo mkdir -p /opt/ba-lab/otp /opt/ba-lab/elixir
   curl -fsSL https://builds.hex.pm/builds/otp/amd64/ubuntu-24.04/OTP-29.1.2.tar.gz -o /tmp/ba-otp.tar.gz
