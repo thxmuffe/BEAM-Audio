@@ -225,12 +225,13 @@ for old signed links. Using a link does not consume it. You can instead supply `
 files. The monitor verifies the ticket and uses an independent named
 `ba-monitor-SESSION_ID` identity. It never creates a Session as a fallback.
 
-This is an ordinary admitted, audio-disabled Device using the existing Reception,
-signed control sessions and `capabilities_read` permission. It subscribes to no
-audio and accepts no audio Jobs; there is no app attachment or arbitrary RPC.
-`--all` means all members of this gathering, not every Device on the Internet.
-Adding the observer is a real membership change and may reset existing control
-sessions under the currently documented membership-churn behavior.
+The observer joins as an ordinary audio-disabled Device. Each monitor frame
+asks the Session for public capability snapshots using the same signed
+Quiescence gossip as `list --all`. Devices can answer through intermediate
+neighbours. Known Devices that do not answer remain visible as timed out.
+Devices and intermediate neighbours need a build that supports monitor
+replies. Each collection ends after two seconds without a new answer or ten
+seconds in total.
 
 Startup prints a connecting message immediately, then admission progress or an
 explicit failure. If the saved Owner is offline, keep it online; if that Session
@@ -242,45 +243,26 @@ Device. Running channels are green, disabled ones grey, and failures red; disabl
 channels omit unused meter columns. Colours are used only in a terminal and can
 be disabled with `NO_COLOR=1`; JSON and redirected output remain uncoloured.
 
-Scripts can request the existing opt-in meter/diagnostic fields without an
-interactive keypress:
+Use `--metrics` to request Session meter gossip and include detailed local
+diagnostics in the first frame. Continuous mode also enables this on following
+frames. Remote Devices publish meters when their Inspect policy is Always.
+Use `beamaudio inspect device --deviceid ID` for detailed remote diagnostics
+under the Device's Inspect policy.
 
 ```sh
 beamaudio monitor --all --devicename test1 --metrics --once --json
 ```
 
-Meters appear only when available; check `meter_age_ms` and `meter_stage` along
-with `peak_db`/`rms_db`. This read does not enable capture or playback. Ordinary
-`wait --until audio-flowing` checks fresh counters and can pass for silence.
+Names in Quiescence replies come from the Devices. Contact labels or short IDs
+identify Devices that do not answer. A CLI observer displays **CLI Mac** (or CLI
+plus its platform). A short ID distinguishes duplicate names.
 
-Updated apps pass the OS Device name to OTP. Named CLI Devices advertise their
-configured name. A CLI Device opened for observation advertises **CLI Mac**,
-or CLI plus the platform on other hosts. Its prefix remains visible in compact Device
-rows, so it cannot be mistaken for a second app. The name travels
-only in the existing signed opt-in diagnostic reply. Plain capability replies
-remain unchanged. Contact labels are used when a peer has no advertised name,
-otherwise an ID appears once as a fallback. A short ID is appended only when
-Device names collide. Names are retained across temporary read failures.
+The monitor waits for each collection, then waits the interval before the next
+frame (`--interval 500` chooses milliseconds). Use `--json` for JSON frames or
+`--once` for a single frame. Ctrl-C closes the view. The background observer
+stays connected. Rerunning uses that member. A cold restart rejoins using its
+saved ticket and identity while the gathering is available.
 
-Name reporting requires rebuilt apps and a restarted observer runtime, not just
-restarting the foreground display. Stop only the observer with
-`beamaudio stop device --devicename ba-monitor-SESSION_ID`, then rerun
-`beamaudio monitor --all`; keep audio Devices running. Older builds still work
-with ID fallback. The first plain diagnostic frame may precede name reporting;
-continuous mode requests extended diagnostics on following frames. On iOS 16+
-Apple normally supplies a generic name such as “iPhone”; the user-assigned name
-requires [Apple's entitlement](https://developer.apple.com/documentation/uikit/uidevice/name).
-
-The table refreshes each second (`--interval 500` chooses milliseconds); use
-`--json` for JSON frames or `--once` for a single frame. Ctrl-C exits the view;
-the background observer remains connected and renews authorization normally.
-Rerunning uses that member. If its invitation file is unavailable, a
-single still-authorized observer can be reused without another invitation;
-`--devicename` selects one when necessary. A cold restart rejoins using the saved
-ticket and stable identity only while the ticket and gathering remain valid.
-Revoked credentials or an ended gathering require fresh admission, not
-restoration of cached permissions. A Device can start a fresh gathering from the
-same reusable link; the observer itself waits for a Device to do so.
 The console header shows the Session's shared Response time in milliseconds,
 marked "not ready" while the policy is not ready, or N/A when unavailable.
 JSON carries the same value under `clock.offset_policy.offset_ms`, readiness
@@ -291,36 +273,10 @@ Session values are retained. This display does not require `--metrics`.
 `stop device --devicename ba-monitor-SESSION_ID`
 leaves the gathering; `stop device --all` includes managed observers.
 
-Updated diagnostic replies also include `audio_diagnostics`: a bounded flat map
-of cached receiver, aggregate transport and local clock observations. Mixing and
-output belong to the native engine; its counters arrive as `transport.*` totals.
-The console shows channel error reasons, clock state/correction, the engine's
-receive, send and path lines and nonzero failure totals. Cumulative totals
-appear as muted Failure history with the last event's age when available.
-Current channel errors still show as alerts. Missing diagnostics appear as
-unavailable. Audio analysis is off by default, and only the diagnostics
-switches are reported then. Transport rejection counts
-are not a measurement of RTP network loss, and these reports do not measure
-physical speaker underruns or speaker alignment.
-
-A supervised audio observer projects the receiver snapshot and clock state every
-250 ms; the Handler serves this cache even when audio automation is disabled. Monitor requests do not add
-synchronous calls to the audio processes. Only opt-in extended replies carry it;
-ordinary capability replies keep their shape. Reports contain bounded counters
-and reason codes, never PCM, credentials, descriptors or arbitrary process state.
-
-Updated Devices expose opt-in, bounded authenticated peak/RMS levels in dBFS,
-age, stage and capture counters. Capture meters describe mic/default-output
-input. `receive_max` describes the maximum individual received Source's level,
-not the physical speaker or mixed OS output. No audio samples/credentials cross
-this diagnostic interface. Older app builds still show their existing capability
-states; meter values display **N/A** until those apps are rebuilt. The monitor
-probes extended reporting, falls back to plain capability reads on timeouts and
-periodically retries; ordinary existing inspectors keep the original response
-shape. Permission denial/disconnection also remains visible, never fake silence.
-
-Native capture/playback and physical timing are not enabled or qualified merely
-by running this command. A “running” state alone is not proof of sound.
+Meters describe samples at a stage of the audio path. Use `meter_age_ms` and
+`meter_stage` with `peak_db` and `rms_db` to judge freshness and where the level
+was measured. Transport counters and meters cannot confirm audible playback
+or physical speaker alignment.
 
 ## List responding Session Devices
 

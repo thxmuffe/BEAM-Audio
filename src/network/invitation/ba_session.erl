@@ -423,7 +423,6 @@ refresh(S) -> S.
 
 %% A wish heard by gossip. A grant holder (first argument) writes the Session
 %% setting asked for; a privilege wish goes to ba_privileges.
-wish(true,_,<<"session_name">>,#{<<"name">> := Name},S) -> element(2,rename(Name,S));
 wish(true,_,<<"response_setting">>,Request,S) -> element(2,response_time(Request,S));
 wish(_,_,Setting,_,S) when Setting=:= <<"session_name">>;Setting=:= <<"response_setting">> -> S;
 wish(Grant,Device,Wire,_,S) -> ba_privileges:wished(Grant,Device,Wire,S).
@@ -439,13 +438,12 @@ forget_peer(Peer,#{encountered := Seen,recent := Recent,session := Session}=S) -
     publish(checkpoint(S#{encountered := lists:delete(Peer,Seen),recent := lists:delete(Peer,Recent)})).
 
 %% ---- Session records ---------------------------------------------------------------------
-%% A grant holder writes; an on-air Device asks the grant holders.
+%% Only a Device holding grant can rename the Session.
 rename(Name,#{state := authorized}=S) ->
-    case {ba_session_records:valid_name(Name),ba_privileges:holds(grant,S),ba_privileges:holds(on_air,S)} of
-        {false,_,_} -> {{error,invalid_session_name},S};
-        {true,true,_} -> {ok,changed(ba_session_records:write(<<"session_name">>,#{<<"name">> => Name},S))};
-        {true,false,true} -> {wish_aloud(<<"session_name">>,#{<<"name">> => Name}),S};
-        {true,false,false} -> {{error,forbidden},S}
+    case {ba_session_records:valid_name(Name),ba_privileges:holds(grant,S)} of
+        {false,_} -> {{error,invalid_session_name},S};
+        {true,true} -> {ok,changed(ba_session_records:write(<<"session_name">>,#{<<"name">> => Name},S))};
+        {true,false} -> {{error,forbidden},S}
     end;
 rename(_,S) -> {{error,forbidden},S}.
 response_time(Request,#{state := authorized}=S) ->

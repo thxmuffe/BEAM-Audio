@@ -47,6 +47,11 @@ with tempfile.TemporaryDirectory(prefix='ba-cli-session-') as directory:
         session = run('get', 'session', '--devicename', 'test1', scalar=True)
         invitation = run('get', 'invitation', '--devicename', 'test1', scalar=True)
         assert len(session) == 32 and invitation.startswith('beamaudio://')
+        def call(device_name, **command):
+            return run('call', 'device', '--devicename', device_name, '--request', json.dumps(command))
+
+        # Create the invitation first so the name can only arrive from gossip.
+        call('test1', method='rename_session', name='Renamed by admin')
         run('new', 'device', '--devicename', 'test2', '--joinsession', invitation, '--timeout', '15s')
         ready = run('wait', 'device', '--devicename', 'test1,test2', '--until', 'ready', '--timeout', '20s')
         assert ready['state'] == 'ready'
@@ -56,6 +61,16 @@ with tempfile.TemporaryDirectory(prefix='ba-cli-session-') as directory:
         assert all(v['managed']['node'] == 'nonode@nohost' and v['consent'].get('inspect')
                    and not any(on for k, on in v['consent'].items() if k != 'inspect') for v in views), views
         member = run('inspect', 'device', '--devicename', 'test2')
+        assert member['session']['name'] == 'Renamed by admin', member['session']
+        call('test1', method='grant_privilege', device=member['device'], privilege='on_air')
+        end = time.monotonic() + 8
+        while 'on_air' not in call('test2', method='snapshot')['session']['privileges']:
+            assert time.monotonic() < end, 'on-air grant did not arrive'
+            time.sleep(0.25)
+        denied = subprocess.run([str(CLI), 'call', 'device', '--devicename', 'test2', '--request',
+                                 '{"method":"rename_session","name":"On-air rename"}'],
+                                cwd=ROOT, env=env, capture_output=True, text=True, timeout=10)
+        assert denied.returncode != 0 and json.loads(denied.stderr)['error'] == 'forbidden', denied.stderr
         scoped = run('inspect', '--devicename', 'test1', '--deviceid', member['device'][:13])
         assert scoped['error'] is None and 'instance' in scoped['result']
         monitor_invitation = invitation  # Forward the same link already used by test2.
@@ -94,7 +109,7 @@ with tempfile.TemporaryDirectory(prefix='ba-cli-session-') as directory:
                                  '--invitation-file', str(invitation_file)], env=env,
                                 stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True)
         assert json.loads(view.stdout.readline())['state'] == 'authorized'
-        # Extended, signed diagnostics carry the named CLI Devices end to end.
+        # Signed Quiescence replies carry public capabilities end to end.
         for _ in range(5):
             named_frame = json.loads(view.stdout.readline())
             # Labels are "<Device type> | <hardware name> | <instance>"; the CLI
@@ -107,9 +122,8 @@ with tempfile.TemporaryDirectory(prefix='ba-cli-session-') as directory:
             raise AssertionError(('Monitor did not receive Device names',[(r.get('name'),r.get('state')) for r in named_frame['devices']]))
         for row in named_frame['devices']:
             if ' | test1 | ' in (row.get('name') or '') or ' | test2 | ' in (row.get('name') or ''):
-                diagnostics = row['capabilities']['audio_diagnostics']
-                # Native audio keeps its own counters; the monitor sees which diagnostics are on.
-                assert {'diagnostics.meters', 'diagnostics.analysis'} <= diagnostics.keys(), diagnostics
+                assert row['state'] == 'ok' and 'instance' in row['capabilities'], row
+                assert 'audio_diagnostics' not in row['capabilities'], row
         view.send_signal(signal.SIGINT)
         view.wait(timeout=5)
         assert run('inspect', 'device', '--devicename', observer_name)['session']['state'] == 'authorized'

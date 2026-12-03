@@ -17,7 +17,7 @@
 %% each answer is built in its own process.
 -module(ba_reads).
 -behaviour(gen_server).
--export([start_link/0,read/3,execute/3,answered/4,valid/1]).
+-export([start_link/0,read/3,execute/3,answered/4,valid/1,validate_public_capabilities/1]).
 -export([init/1,handle_call/3,handle_cast/2,handle_info/2]).
 %% Data per block: a signed record of at most 1090 bytes keeps this much.
 -define(BLOCK,720).
@@ -120,6 +120,12 @@ answer(Peer,Id,Result) ->
     end.
 split(Bin) when byte_size(Bin)=<?BLOCK -> [Bin];
 split(<<B:?BLOCK/binary,Rest/binary>>) -> [B|split(Rest)].
+
+%% Session-wide replies are limited to the public capability fields.
+validate_public_capabilities(Caps) ->
+    true=maps:without([<<"device_name">>,<<"instance">>,<<"revision">>,<<"playback_control">>,<<"audio">>],Caps)=:=#{},
+    maps:foreach(fun(_,Row) -> ba_json:exact(Row,[<<"consent">>,<<"state">>,<<"available">>]) end,maps:get(<<"audio">>,Caps,#{})),
+    capabilities(Caps).
 
 %% Capabilities with their bounded diagnostics (was the link protocol's check).
 capabilities(P) ->

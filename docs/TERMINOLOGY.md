@@ -71,7 +71,7 @@ promises what follows from it.
 | Promise | `device`, `here`, `playback`, `levels` | name and playback offer, present, playing, its own meters |
 | Promise | `privileges` | the privileges this Device holds |
 | Promise | `publication:<source>` | this Device is on air with that Source |
-| Promise | `wish:<privilege>`, `wish:session_name`, `wish:response_setting` | a request: this Device would like it |
+| Promise | `wish:<privilege>`, `wish:response_setting` | a request: this Device would like it |
 | Observation | `privilege:<privilege>` | a `grant` holder's answer about a Device: held or not |
 | Observation | `ban` | a Device banned from the Session (`banned: true`) or unbanned |
 | Observation | `playback_step`, `playback_result` | a playback control asked of a Device, and its result |

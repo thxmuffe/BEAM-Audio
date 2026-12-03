@@ -6,7 +6,7 @@ run_local(Options) ->
     Request=fun(Command) ->
         json:decode(iolist_to_binary(json:encode(ba_sessions:request(Command))))
     end,
-    loop(Request,Options,false,#{},#{},#{}).
+    loop(Request,Options,false,#{}).
 monitor_request(Request,Command) when is_function(Request,1) -> Request(Command);
 monitor_request(Name,Command) -> ba_cli:request(Name,Command).
 run(A,Root) ->
@@ -25,7 +25,7 @@ run(A,Root) ->
             Observer
     end,
     follow_chat(Name,filename:join([Root,"builds/live/chat.log"])),
-    loop(Name,A,maps:get(metrics,A,false),#{},#{},#{}).
+    loop(Name,A,maps:get(metrics,A,false),#{}).
 %% Live tests: every chat entry the monitored Device sees is appended to a file
 %% Claude can read while the owner tests. One line per entry, never rewritten.
 follow_chat(Name,Path) ->
@@ -149,20 +149,17 @@ await_admission(Name,Until,LastState) ->
             end
     end.
 
-loop(Name,A,Metrics,Plain,Instances,Names) ->
-    Now=erlang:monotonic_time(millisecond),
-    Skip=[Id || {Id,#{retry := Until}} <- maps:to_list(Plain),Now<Until],
-    %% A watch outlives one failed read: show it and try again on the next tick.
-    try monitor_request(Name,#{<<"method">> => <<"monitor">>,<<"metrics">> => Metrics,<<"plain">> => Skip}) of
-        R -> show(R,Name,A,Metrics,Plain,Instances,Names,Now)
+loop(Name,A,Metrics,Names) ->
+    try monitor_request(Name,#{<<"method">> => <<"monitor">>,<<"metrics">> => Metrics}) of
+        R -> show(R,Name,A,Names)
     catch throw:{cli_error,_,Detail} when not (is_map_key(once,A) andalso map_get(once,A) =:= true) ->
         io:put_chars(["Device read failed, retrying: ",safe(error_text(Detail)),"\n"]),
-        receive stop_monitor -> ok after maps:get(interval,A,1000) -> loop(Name,A,Metrics,Plain,Instances,Names) end
+        receive stop_monitor -> ok after maps:get(interval,A,1000) -> loop(Name,A,Metrics,Names) end
     end.
 error_text(#{error := E}) when is_binary(E) -> E;
 error_text(#{error := E}) -> iolist_to_binary(io_lib:format("~p",[E]));
 error_text(_) -> <<"unknown error">>.
-show(R,Name,A,Metrics,Plain,Instances,Names,Now) ->
+show(R,Name,A,Names) ->
     Raw=maps:get(<<"result">>,R),
     Rows=[case maps:get(<<"name">>,Row,maps:get(maps:get(<<"id">>,Row),Names,<<>>)) of
         <<>> -> Row;N -> Row#{<<"name">> => N}
@@ -176,20 +173,9 @@ show(R,Name,A,Metrics,Plain,Instances,Names,Now) ->
             case io:columns() of {ok,_} -> io:put_chars(<<27,"[H",27,"[2J">>);_ -> ok end,
             io:put_chars(render(Data,terminal_color()))
     end,
-    {NextPlain,NextInstances}=lists:foldl(fun(Row,{P,Is}) ->
-        Id=maps:get(<<"id">>,Row),State=maps:get(<<"state">>,Row),Caps=maps:get(<<"capabilities">>,Row,#{}),
-        case maps:find(<<"instance">>,Caps) of
-            {ok,I} ->
-                Changed=maps:get(Id,Is,I)=/=I,
-                {case Changed of true -> maps:remove(Id,P);false -> P end,Is#{Id => I}};
-            error when Metrics,State=:=<<"request_timeout">>;Metrics,State=:=<<"timeout">> ->
-                {P#{Id => #{retry => Now+30000}},Is};
-            error -> {P,Is}
-        end
-    end,{Plain,Instances},maps:get(<<"devices">>,Data)),
     case maps:get(once,A,false) of
         true -> ok;
-        false -> receive stop_monitor -> ok after maps:get(interval,A,1000) -> loop(Name,A,true,NextPlain,NextInstances,NextNames) end
+        false -> receive stop_monitor -> ok after maps:get(interval,A,1000) -> loop(Name,A,true,NextNames) end
     end.
 render(Data) -> render(Data,false).
 render(Data,Color) ->

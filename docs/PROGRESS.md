@@ -1,5 +1,22 @@
 # Current implementation and validation
 
+## Monitor discovery and Session rename — 2026-12-03
+
+- Monitor requests public capability snapshots through Quiescence gossip.
+  Previously known Devices stay visible when a reply times out. Session meter
+  gossip still honors the publisher's Inspect setting. Detailed remote
+  diagnostics use explicit Inspect.
+- Admins (`grant` holders) rename the Session. Updated Devices ignore legacy
+  rename wishes. Devices learn the newest signed `session_name` record as
+  neighbours exchange their retained river records.
+- Core compilation, the loopback CLI integration and the WebApp state tests
+  passed. The loopback check covers an admin rename learned by a fresh join,
+  an on-air-only Device denied a rename, and public monitor replies.
+- The six live Azure VMs answered the Device API on ports 8766–8771. Their
+  frontend returned HTTP 404. Port 80 timed out and the live lab web firewall
+  rule still allowed 8766–8999. The OpenSound redeploy wrapper uploads the built
+  frontend and the core update sets the service and firewall to port 80.
+
 ## CLI Quiescence requests — 2026-12-03
 
 - `beamaudio` starts a detached, audio-disabled CLI Device; `list --all` asks

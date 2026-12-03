@@ -17,6 +17,10 @@ history and the 2026-11-21 on-device checklists, is in git history.
 
 ## Now
 
+Redeploy the monitor's public capability replies and the admin-only Session
+rename on participating builds. Verify monitor coverage and a fresh join's
+Session name on the live mesh after the rollout.
+
 The CLI can start an audio-disabled Device and ask for responding Session
 Devices using a bounded Quiescence request. Update participating builds and
 check it on a live, connected Session; unreachable and older Devices cannot be
