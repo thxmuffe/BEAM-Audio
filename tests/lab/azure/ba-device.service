@@ -1,0 +1,15 @@
+[Unit]
+Description=BEAM Audio lab Device
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+User=ba-device
+AmbientCapabilities=CAP_NET_BIND_SERVICE
+EnvironmentFile=/etc/ba-device.env
+ExecStart=/opt/ba_device/bin/lab-device
+Restart=on-failure
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target

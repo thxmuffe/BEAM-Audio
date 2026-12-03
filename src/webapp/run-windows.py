@@ -12,12 +12,15 @@ from ctypes import wintypes
 import os
 from pathlib import Path
 import secrets
+import shutil
 import subprocess
 import sys
 
 ROOT = Path(__file__).resolve().parents[2]
 OTP = Path(os.environ.get('BA_OTP_ROOT', ROOT / 'builds/intermediates/Windows/otp'))
 REBAR = ROOT / 'builds/intermediates/tools/rebar3'
+sys.path.insert(0, str(ROOT / 'scripts/platforms/Windows'))
+from setup import tool_environment
 ERROR_ALREADY_EXISTS = 183
 CRYPTPROTECT_UI_FORBIDDEN = 1
 
@@ -69,12 +72,14 @@ def identity(slot):
 
 
 def main(args):
-    if not (OTP / 'bin/erl.exe').is_file() or not REBAR.is_file():
+    if not (OTP / 'bin/erl.exe').is_file() or not REBAR.is_file() or not (ROOT / 'builds/intermediates/tools/elixir/bin/elixir.bat').is_file():
         subprocess.run([sys.executable, ROOT / 'scripts/platforms/Windows/setup.py'], check=True)
-    env = dict(os.environ, REBAR_CACHE_DIR=str(ROOT / 'builds/intermediates/rebar-cache'))
-    env['PATH'] = str(OTP / 'bin') + os.pathsep + env['PATH']
+    env = tool_environment(OTP)
     for project in ('.', 'src/webapp'):
         subprocess.run([OTP / 'bin/escript.exe', REBAR, 'compile'], cwd=ROOT / project, env=env, check=True)
+    subprocess.run([sys.executable, ROOT / 'scripts/place-elixir-runtime.py'], env=env, check=True)
+    (ROOT / 'builds/webapp').mkdir(parents=True, exist_ok=True)
+    shutil.copy2(ROOT / 'src/device/configuration/device.config', ROOT / 'builds/webapp/device.config')
     env['BA_DEFAULT_SETTINGS'] = str(ROOT / 'builds/webapp/device.config')
     if '--build-only' in args:
         return 0

@@ -389,7 +389,7 @@ struct Engine {
     }
 
     json delay(uint32_t ssrc, int64_t delay_ms) {
-        if (delay_ms < 0 || delay_ms > 3000) fail("delay must be 0-3000 ms");
+        if (delay_ms < 0 || delay_ms > 5000) fail("delay must be 0-5000 ms");
         for (auto &slot : speakers)
             if (Speaker *s = slot.load(); s && s->ssrc() == ssrc) return s->set_delay(delay_ms), json::object();
         fail("no such speaker");

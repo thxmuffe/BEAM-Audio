@@ -1,5 +1,35 @@
 # Current implementation and validation
 
+## Windows startup, Internet ICE and 5 s Response time — 2026-12-03
+
+- Fixed Windows web startup's missing Elixir environment, packaging's old
+  DeviceWeb build path and the retired ba_core cleanup hook (Windows reports
+  `x86_64-pc-windows`, not `win32`). The old ba_core output had shadowed the
+  current CLI and hidden its `web` command. The Windows build now ends with an
+  explicit success message; the native backend and CLI web service start.
+- Start Web UI.cmd now runs `beamaudio web`, then monitors the same OpenSound
+  Device. It copies master settings while retaining the CLI identity. Native
+  Windows Credential Manager identities and state paths are unchanged.
+- ICE gathering on this Windows host produced eight host candidates before
+  the ninth, public STUN candidate; the old first-eight truncation dropped it.
+  Bounded selection now keeps NAT/relay candidates and routable host addresses
+  ahead of extra IPv6 link-local interfaces, preserving the 8/640-byte limits.
+- Windows and Azure-1 exchanged a synthetic chat message in both directions.
+  The owner confirmed hearing their home Mac's music on Windows in the school's
+  Wi-Fi network. Native counters showed an active NAT path and zero relay
+  paths; audio did not traverse TURN or Reception. Physical synchronization
+  between speakers was not tested.
+- Response choices are Automatic, 250 ms and 5 s, with the shared policy,
+  preview validation and native engine accepting up to 5000 ms. Focused ICE
+  and Response time EUnit: 18 passed; frontend state tests: 29 passed. Existing
+  Azure VMs retain their published Linux release until the next normal update.
+- The owner authorized UDP from every peer IP in Azure; the live NSG and
+  network template now allow it. Default Internet outbound remains allowed;
+  SSH remains separate. Local OpenSound .env now holds the lab account settings.
+- iPhone joins locally but sees no peers: its connectivity failure is not
+  diagnosed without iPhone-side evidence; the shared ICE fix is not yet deployed
+  to the iPhone. The working Windows playback was left uninterrupted.
+
 ## device.config and the CLI defaults test — 2026-12-03
 
 - The Device's settings file is now `device.config` (was `settings.config`), the

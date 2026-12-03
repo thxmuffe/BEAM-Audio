@@ -30,7 +30,7 @@
 -export([start_link/0,probe/2,activate/1,close/1,send/2,connected/0,connected/1,setting_up/1,setup/3,status/0,network_changed/0]).
 -export([init/1,handle_call/3,handle_cast/2,handle_info/2,terminate/2]).
 -ifdef(TEST).
--export([answer/3,ice_servers/0]).
+-export([answer/3,ice_servers/0,candidates/1]).
 -endif.
 %% A path promise fits one datagram: at most this many candidates, and at
 %% most ?CANDIDATE_BYTES of them in all (ba_gossip checks the same).
@@ -225,12 +225,10 @@ promise(Peer,#{local := U,pwd := P,candidates := Cs}=Path) ->
 %% Gathering ends with this side's promise. The agent may connect before
 %% that (the controlled side takes an offer while it still gathers), so it
 %% depends only on whether this side's credentials are known yet.
-%% Candidates in the order gathered (host first), while they fit the promise.
-event(Peer,{new_candidate,C},#{candidates := Cs}=Path,S) when not is_map_key(local,Path),length(Cs)<?CANDIDATES,byte_size(C)=<256 ->
-    case lists:sum([byte_size(X) || X <- [C|Cs]])=<?CANDIDATE_BYTES of
-        true -> put_path(Peer,Path#{candidates := Cs++[C]},S);
-        false -> S
-    end;
+%% A bounded promise must retain NAT/relay candidates gathered after hosts.
+%% Otherwise eight local interfaces can hide the only Internet-reachable path.
+event(Peer,{new_candidate,C},#{candidates := Cs}=Path,S) when not is_map_key(local,Path),byte_size(C)=<256 ->
+    put_path(Peer,Path#{candidates := candidates([C|Cs])},S);
 event(Peer,{gathering_state_change,complete},#{agent := Agent,state := State}=Path,S) when not is_map_key(local,Path) ->
     {ok,U,P}='Elixir.ExICE.ICEAgent':get_local_credentials(Agent),
     Next=Path#{local => U,pwd => P,state := case State of connected -> connected;_ -> checking end},
@@ -256,6 +254,30 @@ event(Peer,{data,Sealed},#{agent := Agent,state := State,received := N}=Path,S) 
     [ets:insert(table(),{Peer,Agent}) || State=:=connected],
     put_path(Peer,Path#{received := N+1},S);
 event(_,_,_,S) -> S.
+
+%% This selects what fits the signalling packet, not ICE's pair preference;
+%% ExICE retains each candidate's original priority for connectivity checks.
+candidates(Cs) ->
+    Ranked=lists:sort([{candidate_rank(C),C} || C <- lists:usort(Cs)]),
+    {Chosen,_}=lists:foldl(fun({_,C},{Acc,Bytes}) ->
+        case length(Acc)<?CANDIDATES andalso Bytes+byte_size(C)=<?CANDIDATE_BYTES of
+            true -> {[C|Acc],Bytes+byte_size(C)};
+            false -> {Acc,Bytes}
+        end
+    end,{[],0},Ranked),
+    lists:reverse(Chosen).
+candidate_rank(C) ->
+    {ok,#{type := Type,address := Address,priority := Priority}}='Elixir.ExICE.Candidate':unmarshal(C),
+    Rank=case {Type,Address} of
+        {relay,_} -> 0;
+        {srflx,_} -> 1;
+        {prflx,_} -> 1;
+        %% Link-local IPv6 pairs only with link-local IPv6 (RFC 8445 6.1.2.2).
+        %% Keep usable IPv4/global IPv6 hosts before extra link-local interfaces.
+        {host,{First,_,_,_,_,_,_,_}} when First band 16#FFC0 =:= 16#FE80 -> 3;
+        {host,_} -> 2
+    end,
+    {Rank,-Priority}.
 
 put_path(Peer,Path,#{paths := Paths}=S) -> S#{paths := Paths#{Peer => Path}}.
 notify_session(Message) ->

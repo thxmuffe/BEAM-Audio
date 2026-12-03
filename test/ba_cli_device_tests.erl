@@ -1,5 +1,35 @@
 -module(ba_cli_device_tests).
 -include_lib("eunit/include/eunit.hrl").
+-export([init/1]).
+
+%% A broken local endpoint must not strand the otherwise healthy Device/web app.
+endpoint_restart_keeps_its_instance_record_test() ->
+    Base=case os:getenv("TEMP") of false -> "/tmp";P -> P end,
+    Dir=filename:join(Base,"ba-cli-restart-"++integer_to_list(erlang:unique_integer([positive]))),
+    ok=file:make_dir(Dir),Record=filename:join(Dir,"running.json"),
+    C=#{dir => Dir,<<"name">> => <<"Test">>,<<"instance">> => <<"fixture">>,startup_error => null},
+    ok=ba_cli_store:write(Record,maps:with([<<"name">>,<<"instance">>],C)),
+    {ok,Sup}=supervisor:start_link(?MODULE,C),unlink(Sup),
+    try
+        [{ba_cli_device,Old,_,_}]=supervisor:which_children(Sup),
+        #{acceptor := Acceptor}=sys:get_state(Old),exit(Acceptor,kill),
+        await_replacement(Sup,Old,100),
+        {ok,B}=file:read_file(Record),R=json:decode(B),
+        ?assertEqual(<<"fixture">>,maps:get(<<"instance">>,R)),
+        ?assertMatch({ok,#{<<"error">> := <<"Device instance mismatch.">>}},
+            ba_cli_device:call(R#{<<"instance">> := <<"wrong">>},#{<<"method">> => <<"snapshot">>}))
+    after
+        Ref=monitor(process,Sup),exit(Sup,shutdown),
+        receive {'DOWN',Ref,process,Sup,_} -> ok after 1000 -> error(supervisor_stop_timeout) end,
+        file:del_dir_r(Dir)
+    end.
+init(C) -> {ok,{#{strategy => one_for_one,intensity => 5,period => 10},[ba_cli_device:child_spec(C)]}}.
+await_replacement(_,_,0) -> error(endpoint_not_restarted);
+await_replacement(Sup,Old,N) ->
+    case supervisor:which_children(Sup) of
+        [{ba_cli_device,New,_,_}] when is_pid(New),New=/=Old -> ok;
+        _ -> receive after 10 -> ok end,await_replacement(Sup,Old,N-1)
+    end.
 
 large_fragmented_reply_test() ->
     Reply=#{<<"devices">> => binary:copy(<<"device metrics ">>,10000)},

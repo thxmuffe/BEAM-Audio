@@ -20,6 +20,11 @@ Azure CLI must already be signed in, and the dedicated resource group must
 exist. Python 3.11+ and Azure CLI are the only controller prerequisites; there
 are no pip dependencies, Docker, VPN, Bastion or registry.
 
+The lab's Device UDP rule accepts peers from any IP, and the normal Azure
+outbound rules allow UDP to any Internet IP. SSH remains restricted to the
+controller's /32. This supports ordinary Internet peers, including ones behind
+NAT; it does not restrict Device connectivity to the private Azure subnet.
+
 ## New Devices: `--devices N`
 
 `--devices N` replaces any earlier Device VMs with N new ones, `ba-dev-1` …
@@ -61,8 +66,8 @@ denies scale sets. The region's quota is 50 vCPUs, so at most 50 Devices.
 ## Web app on every Device
 
 Every Device VM also runs the web service (`src/webapp`) in its open mode, on
-port 8765 + the VM's number (Azure-1: 8766, Azure-2: 8767 …), and the lab's
-firewall allows ports 8766–8999 from anywhere, with no login. That is
+standard HTTP port 80 on its own public IP, and the lab's
+firewall allows port 80 from anywhere, with no login. That is
 deliberate: anyone with the address can open a lab Device's web app and use
 it, so use a Session you don't mind that for. `--devices N` copies the built
 front end to each VM after the Devices connect (the OpenSound `azure-lab.py`
@@ -71,7 +76,7 @@ serves the API only without it) and prints the addresses. `--list` prints them
 again:
 
 ```
-Azure-1: http://20.1.2.3:8766/
+Azure-1: http://20.1.2.3/
 ```
 
 Open one to see that Device's neighbours, chat and settings. The page is plain
@@ -79,6 +84,9 @@ HTTP. Open mode still requires a request to come from the page itself (its
 Origin is its own Host), so other websites cannot command a Device through
 your browser. The VM's SSH host key, used for the front-end copy, reaches the
 script through Azure (the setup output), not from the network.
+
+The systemd service remains the unprivileged `ba-device` user;
+`AmbientCapabilities=CAP_NET_BIND_SERVICE` lets it bind HTTP port 80.
 
 ## `--tear`
 

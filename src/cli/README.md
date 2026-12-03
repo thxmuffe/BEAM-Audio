@@ -81,7 +81,7 @@ its arguments. This is a JSON adapter to that API, not reflection over Erlang
 exports, `apply`, eval or Distributed Erlang. Process creation/stop/kill keep
 their existing lifecycle commands. Convenience commands remain available.
 
-The Response time is a signed Session setting (0–3000 ms). Receiving Devices
+The Response time is a signed Session setting (0–5000 ms). Receiving Devices
 measure the Response time they actually needed and gossip it; the monitor shows
 the average after the setting (`measured: 92 ms average of 2 Devices`).
 

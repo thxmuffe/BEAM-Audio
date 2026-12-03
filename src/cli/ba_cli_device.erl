@@ -6,6 +6,11 @@
 -export([init/1,handle_call/3,handle_cast/2,handle_info/2,terminate/2,format_status/1]).
 -define(MAX_REQUEST,262144).
 -define(MAX_REPLY,2000000).
+-ifdef(TEST).
+-export([child_spec/1]).
+-endif.
+child_spec(Config) ->
+    #{id => ?MODULE,start => {?MODULE,start_link,[Config]},restart => transient}.
 boot() ->
     [Dir,Instance,Root]=init:get_plain_arguments(),
     Log=filename:join(Dir,"runtime.log"),
@@ -47,12 +52,14 @@ boot() ->
         end,
         Public=maps:without([<<"invitation">>],C),
         Config=Public#{dir => Dir,startup_error => maps:get(<<"error">>,Startup,null)},
-        {ok,_}=supervisor:start_child(ba_device_sup,#{id => ?MODULE,start => {?MODULE,start_link,[Config]},restart => temporary}),
+        {ok,_}=supervisor:start_child(ba_device_sup,child_spec(Config)),
         receive shutdown -> ok end
     catch Class:Reason:Stack ->
         %% Do not print launch arguments, credentials or private key material.
         Trace=[{M,F,A,proplists:get_value(line,Info)} || {M,F,A,Info} <- Stack,is_integer(A)],
+        logger:set_primary_config(level,error),
         logger:error("CLI startup failed: ~p ~p ~p",[Class,safe_reason(Reason),Trace]),
+        logger_std_h:filesync(default),
         ba_cli_store:remove(filename:join(Dir,"running.json")),init:stop(1)
     end.
 startup_consent(#{<<"enabled">> := null}) -> #{};
@@ -133,10 +140,17 @@ handle_cast(kill,S) ->
     Kill=case os:type() of {win32,_} -> "taskkill /F /PID ";_ -> "/bin/kill -KILL " end,
     spawn(fun() -> os:cmd(Kill++os:getpid()) end),{stop,normal,S};
 handle_cast(_,S) -> {noreply,S}.
-terminate(_,S) ->
+terminate(Reason,S) ->
     gen_tcp:close(maps:get(listener,S)),
     case maps:find(<<"socket">>,S) of {ok,Path} -> ba_cli_store:remove(Path);error -> ok end,
-    ba_cli_store:remove(filename:join(maps:get(dir,S),"running.json")),ok.
+    %% An abnormal endpoint exit is restarted by its local supervisor. Keep
+    %% the instance record so the replacement can publish its new endpoint.
+    case Reason of
+        normal -> ba_cli_store:remove(filename:join(maps:get(dir,S),"running.json"));
+        shutdown -> ba_cli_store:remove(filename:join(maps:get(dir,S),"running.json"));
+        {shutdown,_} -> ba_cli_store:remove(filename:join(maps:get(dir,S),"running.json"));
+        _ -> ok
+    end,ok.
 format_status(Status) -> maps:map(fun(state,S) -> maps:with([<<"name">>,startup_error],S);(log,_) -> [];(_,_) -> redacted end,Status).
 call(Record,Request) ->
     %% Line mode can split lines at the receive-buffer boundary. Match the

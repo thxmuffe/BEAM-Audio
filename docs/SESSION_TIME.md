@@ -46,10 +46,10 @@ sample n plays at its capture time on its sender's line (from the stream's
 RTCP sender reports) plus the Response time.
 
 **Setting.** A Session record, `response_setting`, carries the effective delay
-(`response_ms`, 0–3000 ms) and whether adjustment is automatic (`automatic`);
+(`response_ms`, 0–5000 ms) and whether adjustment is automatic (`automatic`);
 the newest revision from any author stands (PLAN 4d). New Sessions start in
 Automatic at 150 ms. OpenSound offers
-Automatic, 250 ms and 2 s. Selecting a fixed value pins the shared delay.
+Automatic, 250 ms and 5 s. Selecting a fixed value pins the shared delay.
 Returning to Automatic starts at the current value and resumes adjustment.
 Grant holders write selections directly and on_air holders can request them.
 Any member can submit a measured adjustment because microphone publication
@@ -81,7 +81,7 @@ the one gossip pattern ([PLAN 4b](PLAN.md)):
 **Automatic adjustment.** In Automatic, a Device with at least one unpaused published input
 (system capture, microphone or any other source) asks for **2.5 times the
 measured Session mean**, rounded once to integer milliseconds and capped at
-3000 ms. For example, 45 ms gives 113 ms. It is checked whenever a report, the
+5000 ms. For example, 45 ms gives 113 ms. It is checked whenever a report, the
 playback state, the inputs or the signed setting change, and each new value is
 asked for once. It changes nothing unless audio is streaming (some Device
 reports playing), at least two reports have arrived and the signed setting is

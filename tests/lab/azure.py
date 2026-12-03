@@ -2,7 +2,8 @@
 """Azure lab. --devices N: replace the lab's Device VMs with N new ones, Azure-1
 … Azure-N, from the published Linux release. They join the invitation in
 src/device/configuration/device.config, and the deployment succeeds
-only once every one sees all the others. --list lists each Device's web app
+only once every one sees all the others. --update deploys the latest release
+to the existing VMs without replacing identities or state. --list lists each Device's web app
 address. --tear deletes the lab. The Azure account settings come from .env.
 Python standard library only."""
 import argparse
@@ -93,12 +94,6 @@ def lab_devices(az, scope):
                                "[?starts_with(name, 'ba-dev-')].id", "-o", "json"], True).stdout)
 
 
-# Each Device's web app is open to anyone on its own port: 8765 + the VM's number
-# (azure/device-init.sh; the lab's firewall allows 8766-8999).
-def web_port(vm_name):
-    return 8765 + int(vm_name.rsplit("-", 1)[1])
-
-
 def lab_vms(az, scope):
     """The Device VMs with their public IPs, in number order."""
     found = json.loads(command([az, "vm", "list", "-d", *scope, "--query",
@@ -158,7 +153,49 @@ def list_entry_points(az, scope):
     if not vms:
         raise RuntimeError("no Device VMs: run --devices N first")
     for vm in vms:
-        print(f"Azure-{vm['name'].rsplit('-', 1)[1]}: http://{vm['ip']}:{web_port(vm['name'])}/", flush=True)
+        print(f"Azure-{vm['name'].rsplit('-', 1)[1]}: http://{vm['ip']}/", flush=True)
+
+
+def update_devices(az, scope, state, what_if, assets, ssh_from):
+    vms = lab_vms(az, scope)
+    if not vms:
+        raise RuntimeError("no existing Device VMs: create them with --devices N first")
+    revision = fetch_text(release_url("commit.txt"))
+    head = command(["git", "-C", ROOT, "rev-parse", "HEAD"], True).stdout.strip()
+    if revision != head:
+        raise RuntimeError("the published Linux release is not this checkout's commit; "
+                           "wait for the Lab Device release workflow before --update")
+    digest = fetch_text(release_url(RELEASE_ASSET + ".sha256")).split()[0]
+    if what_if:
+        print(f"Would update {len(vms)} existing VMs to {revision[:12]} and serve HTTP on port 80.")
+        return
+    script = (HERE / "azure/update-device.sh").read_text(encoding="utf-8")
+    for name, value in (("RELEASE_URL", release_url(RELEASE_ASSET)), ("RELEASE_SHA256", digest),
+                        ("REVISION", revision)):
+        script = script.replace(f"@{name}@", shlex.quote(value))
+    path = state / "update-device.sh"
+    path.write_text(script, encoding="utf-8", newline="\n")
+    command([az, "network", "nsg", "rule", "update", *scope, "--nsg-name", "ba-lab-nsg",
+             "--name", "lab-web", "--destination-port-ranges", "80", "-o", "none"])
+
+    def one(vm):
+        result = json.loads(command([az, "vm", "run-command", "invoke", *scope,
+            "--name", vm["name"], "--command-id", "RunShellScript", "--scripts", "@" + str(path),
+            "-o", "json"], True).stdout)
+        output = "\n".join(item.get("message", "") for item in result.get("value", []))
+        if f"UPDATED_COMMIT={revision}" not in output:
+            raise RuntimeError(f"{vm['name']} update failed: {output[-1800:]}")
+        print(f"Updated {vm['name']}: http://{vm['ip']}/", flush=True)
+    with concurrent.futures.ThreadPoolExecutor(max_workers=4) as pool:
+        list(pool.map(one, vms))
+    if assets:
+        # Use the same verified SSH/front-end upload as --devices. The controller
+        # may have moved networks since the original deployment.
+        command([az, "network", "nsg", "rule", "update", *scope, "--nsg-name", "ba-lab-nsg",
+                 "--name", "lab-private-ssh", "--source-address-prefixes", ssh_from, "-o", "none"])
+        upload_web(az, scope, vms, state / "id_rsa", state, assets)
+    (state / "update-result.json").write_text(json.dumps({"revision": revision, "vms": vms}, indent=2))
+    print(f"Updated all {len(vms)} existing VMs; identities and state preserved.", flush=True)
 
 
 def new_devices(az, scope, count, data, key, state, what_if, assets=None):
@@ -278,8 +315,9 @@ def main():
                            "the invitation in device.config and must all see each other (0 removes them)")
     mode.add_argument("--tear", action="store_true", help="delete everything in the lab resource group")
     mode.add_argument("--list", action="store_true", help="list every Device's web app address (the entry points)")
+    mode.add_argument("--update", action="store_true", help="update the published release and web UI on existing VMs")
     parser.add_argument("--web-assets", type=Path, metavar="DIR",
-                        help="with --devices: the built front end (index.html …) to copy to every Device")
+                        help="with --devices or --update: the built front end (index.html …) to copy to every Device")
     parser.add_argument("--yes", action="store_true", help="with --tear: do not ask for confirmation")
     parser.add_argument("--what-if", action="store_true", help="preview only; change nothing")
     parser.add_argument("--ssh-from", help="controller public IPv4 /32; detected if omitted")
@@ -316,6 +354,8 @@ def main():
     if args.list:
         list_entry_points(az, scope)
         return
+    if args.update and args.web_assets and not key.exists():
+        raise RuntimeError(f"the existing lab's SSH key is missing: {key}")
     if not key.exists():
         command(["ssh-keygen", "-q", "-t", "rsa", "-b", "3072", "-N", "", "-f", key])
     data = json.loads((HERE / "lab.json").read_text(encoding="utf-8"))
@@ -329,6 +369,10 @@ def main():
     if network.prefixlen != 32 or not network.network_address.is_global:
         parser.error("--ssh-from must be the controller's public IPv4 /32")
     data["network"]["ssh_from"] = str(network)
+    if args.update:
+        update_devices(az, scope, state, args.what_if,
+                       args.web_assets.resolve() if args.web_assets else None, str(network))
+        return
     if subprocess.run([az, "bicep", "version"], stdout=subprocess.DEVNULL,
                       stderr=subprocess.DEVNULL).returncode:
         command([az, "bicep", "install"])

@@ -1,4 +1,9 @@
 #!/bin/sh
 set -eu
 ROOT=$(CDPATH= cd -- "$(dirname -- "$0")/../.." && pwd)
+case "$(uname -s)" in
+  MINGW*|MSYS*|CYGWIN*)
+    export PATH="$ROOT/builds/intermediates/Windows/otp/bin:$PATH"
+    ;;
+esac
 exec escript "$ROOT/src/cli/beamaudio.escript" "$@"

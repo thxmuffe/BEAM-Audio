@@ -1,5 +1,5 @@
-// The lab Devices' network (devices.bicep): Device UDP stays inside the
-// subnet, SSH only from the controller, the Devices' web apps (8766-8999) are
+// The lab Devices' network (devices.bicep): Device UDP accepts every peer IP,
+// SSH only from the controller, the Devices' web apps (HTTP port 80) are
 // open to everyone, and outbound access comes from the VMs' public IPs.
 param location string = resourceGroup().location
 param networkCidr string
@@ -18,7 +18,7 @@ resource nsg 'Microsoft.Network/networkSecurityGroups@2024-05-01' = {
           access: 'Allow'
           direction: 'Inbound'
           protocol: 'Udp'
-          sourceAddressPrefix: subnetCidr
+          sourceAddressPrefix: '*'
           sourcePortRange: '*'
           destinationAddressPrefix: subnetCidr
           destinationPortRange: '*'
@@ -38,7 +38,7 @@ resource nsg 'Microsoft.Network/networkSecurityGroups@2024-05-01' = {
         }
       }
       {
-        // The Devices' web apps (port 8765 + VM number), open to everyone on purpose.
+        // Standard HTTP on each VM's own IP, open to everyone on purpose.
         name: 'lab-web'
         properties: {
           priority: 130
@@ -48,7 +48,7 @@ resource nsg 'Microsoft.Network/networkSecurityGroups@2024-05-01' = {
           sourceAddressPrefix: '*'
           sourcePortRange: '*'
           destinationAddressPrefix: subnetCidr
-          destinationPortRange: '8766-8999'
+          destinationPortRange: '80'
         }
       }
       {

@@ -1,6 +1,10 @@
 -module(ba_response_time_tests).
 -include_lib("eunit/include/eunit.hrl").
 
+response_time_limit_test() ->
+    ?assertEqual(ok,ba_response_time:valid(5000)),
+    ?assertEqual({error,invalid_response_time},ba_response_time:valid(5001)).
+
 %% Each Device counts once, with its newest batch; batches weigh by their size.
 each_device_counts_once_with_its_newest_batch_test() ->
     with_state(fun(S) ->
@@ -72,7 +76,7 @@ adjustment_rounds_once_and_respects_the_limit_test() ->
         {noreply,F1}=report(<<"a">>,5,227000000,Now,Base),{noreply,_}=report(<<"b">>,5,227000000,Now,F1),
         expect_response(114),
         {noreply,L1}=report(<<"a">>,1,2000000000,Now,Base),{noreply,_}=report(<<"b">>,1,2000000000,Now,L1),
-        expect_response(3000)
+        expect_response(5000)
     end) end).
 
 %% Older observations weigh less: a report one half-life (20 s) old counts half.

@@ -18,10 +18,11 @@ WORK = ROOT / 'builds/intermediates/Windows'
 TOOLS = ROOT / 'builds/intermediates/tools'
 
 
-def tool_environment():
+def tool_environment(otp=None):
     """PATH, MIX_HOME and HEX_HOME for every Windows build and test step."""
     return dict(os.environ, MIX_HOME=str(TOOLS / 'mix'), HEX_HOME=str(TOOLS / 'hex'),
-                PATH=os.pathsep.join([str(WORK / 'otp/bin'), str(TOOLS / 'elixir/bin'), os.environ.get('PATH', '')]))
+                REBAR_CACHE_DIR=str(ROOT / 'builds/intermediates/rebar-cache'),
+                PATH=os.pathsep.join([str((otp or WORK / 'otp') / 'bin'), str(TOOLS / 'elixir/bin'), os.environ.get('PATH', '')]))
 OTP_VERSION = '29.1.2'
 OTP = dict(url=f'https://github.com/erlang/otp/releases/download/OTP-{OTP_VERSION}/otp_win64_{OTP_VERSION}.zip',
            sha256='4efe9772a84c6c1ef75377e9326815584958776c905f2bf687b62509e2d809c0')

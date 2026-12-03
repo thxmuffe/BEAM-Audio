@@ -18,7 +18,7 @@
 -behaviour(gen_server).
 -export([start_link/0,default/0,valid/1,valid_selection/1,current/0,view/0,playback_states/0,set/1,setting/1,activity/4,remote_playback/2,forget_playback/1,reported/2,network_changed/0]).
 -export([init/1,handle_call/3,handle_cast/2,handle_info/2]).
--define(MAX_MS,3000).
+-define(MAX_MS,5000).
 -define(IMIN_MS,250).
 -define(IMAX_MS,3000).
 -define(K,2).

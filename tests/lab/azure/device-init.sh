@@ -13,8 +13,7 @@ SETTINGS=@SETTINGS@
 vm=$(curl -fsS -H Metadata:true "http://169.254.169.254/metadata/instance/compute/name?api-version=2021-02-01&format=text")
 name="Azure-${vm##*-}"
 # This Device's web app listens on every address, open to anyone (the lab's
-# firewall allows ports 8766-8999), on its own port per VM.
-web_port=$((8765 + ${vm##*-}))
+# firewall allows HTTP port 80). Each VM already has its own public IP.
 id ba-device > /dev/null 2>&1 || useradd --system --home-dir /var/lib/ba-device --shell /usr/sbin/nologin ba-device
 install -d -m 700 -o ba-device -g ba-device /var/lib/ba-device
 curl -fsSL --retry 5 "$RELEASE_URL" -o /tmp/ba_device.tar.gz
@@ -31,27 +30,12 @@ BA_STATE_DIR=/var/lib/ba-device
 BA_IDENTITY_SEED=$(openssl rand -hex 32 | tr a-f A-F)
 BA_DEVICE_GIVEN_NAME=$name
 BA_DEVICE_NAME=$name
-BA_WEB_PORT=$web_port
+BA_WEB_PORT=80
 BA_DEFAULT_SETTINGS=/etc/ba-device-master.config
 HOME=/var/lib/ba-device
 ENV
 umask 022
-cat > /etc/systemd/system/ba-device.service <<'UNIT'
-[Unit]
-Description=BEAM Audio lab Device
-Wants=network-online.target
-After=network-online.target
-
-[Service]
-User=ba-device
-EnvironmentFile=/etc/ba-device.env
-ExecStart=/opt/ba_device/bin/lab-device
-Restart=on-failure
-RestartSec=5
-
-[Install]
-WantedBy=multi-user.target
-UNIT
+install -m 644 /opt/ba_device/etc/ba-device.service /etc/systemd/system/ba-device.service
 # The front end is uploaded after deployment (azure-lab.py) into the folder the
 # web app serves from.
 install -d -m 755 -o ba-device -g ba-device /var/lib/ba-device/webapp

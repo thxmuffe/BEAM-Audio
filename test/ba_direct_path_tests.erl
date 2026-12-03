@@ -1,6 +1,17 @@
 -module(ba_direct_path_tests).
 -include_lib("eunit/include/eunit.hrl").
 
+late_public_candidate_survives_many_local_interfaces_test() ->
+    Hosts=[iolist_to_binary(io_lib:format("~B 1 UDP ~B fe80::~B 50000 typ host",[N,2130000000-N,N]))
+           || N <- lists:seq(1,8)],
+    Public= <<"9 1 UDP 1693426431 185.11.210.42 56246 typ srflx raddr 0.0.0.0 rport 9">>,
+    Wifi= <<"10 1 UDP 2120000000 10.16.6.141 56246 typ host">>,
+    Kept=lists:foldl(fun(C,Cs) -> ba_direct_path:candidates([C|Cs]) end,[],Hosts++[Wifi,Public]),
+    ?assert(lists:member(Public,Kept)),
+    ?assert(lists:member(Wifi,Kept)),
+    ?assertEqual(8,length(Kept)),
+    ?assert(lists:sum([byte_size(C) || C <- Kept])=<640).
+
 %% ICE offer and answer between two neighbours (ba_direct_path): what a setup from
 %% the neighbour means for this side's path to it.
 setup(U,To) -> #{<<"ufrag">> => U,<<"pwd">> => <<"p">>,<<"candidates">> => #{},<<"to">> => To}.
