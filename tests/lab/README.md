@@ -74,6 +74,22 @@ The size is `devices_vm_size` in `lab.json`: `Standard_D1_v2` (1 vCPU,
 3.5 GB), the smallest size this subscription's policy allows; its policy also
 denies scale sets. The region's quota is 50 vCPUs, so at most 50 Devices.
 
+## Regions: `--region`
+
+```bash
+python3 ./azure-lab.py --region                          # lists ten regions (Europe, US, Japan, Australia)
+python3 ./azure-lab.py --region australiaeast --devices 5
+python3 ./azure-lab.py --region australiaeast --status    # also --list, --update, --tear
+```
+
+With `--region NAME` the lab lives in its own resource group `ba_NAME`, created on
+first use in that region. Its Devices are named `NAME-1 … NAME-N` (so they differ from
+Azure-N in the default group) and `--devices N` counts only that region's Devices.
+Each region has its own network, SSH key and state folder; the Devices of all regions
+join the same Session over the Internet. Without `--region` the group is `AZURE_RESOURCE_GROUP`
+from `.env`, as before. A region can be refused by the subscription's policy or have
+no quota or VM size (Standard_D2_v3): Azure then says so and `--devices` stops.
+
 ## Web app on every Device
 
 Every Device VM also runs the web service (`src/webapp`) in its open mode, on

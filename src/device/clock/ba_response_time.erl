@@ -9,7 +9,7 @@
 %% Each Device keeps the measurements. The designated grant holder writes.
 -module(ba_response_time).
 -behaviour(gen_server).
--export([start_link/0,default/0,valid/1,valid_selection/1,current/0,view/0,playback_states/0,set/1,setting/0,adjust_response_time/2,activity/3,remote_playback/2,forget_playback/1,reported/2,network_changed/0]).
+-export([start_link/0,default/0,valid/1,valid_selection/1,current/0,view/0,delay_reports/0,playback_states/0,set/1,setting/0,adjust_response_time/2,activity/3,remote_playback/2,forget_playback/1,reported/2,network_changed/0]).
 -export([setting/1,control/1,select/2,apply_adjustment/3,session_changed/1]).
 -export([init/1,handle_call/3,handle_cast/2,handle_info/2]).
 -define(MAX_MS,5000).
@@ -47,6 +47,18 @@ view() ->
       revision => maps:get(revision,D,null),ready => maps:get(ready,D,false),
       measured_ms => case Mean of undefined -> null;_ -> round(Mean/1000000) end,
       measurement_count => round(Count),measurement_sum_ns => round(Sum)}.
+%% Show the same per-Device measurements that feed Automatic, including
+%% batches recorded locally before their gossip is sent.
+delay_reports() ->
+    Now=now_utc(),
+    case snapshot() of
+        #{observations := #{entries := Entries}} ->
+            maps:map(fun(_,#{count := Count,sum := Sum,at := At}) ->
+                #{reported_delay_ms => round(Sum/(Count*1000000)),
+                  reported_delay_age_ms => max(0,Now-At)}
+            end,maps:filter(fun(_,#{at := At}) -> Now-At=<160000 end,Entries));
+        _ -> #{}
+    end.
 playback_states() ->
     maps:map(fun(_,#{playing := Playing,failed := Failed}) -> #{playing => Playing,failed => Failed} end,
         maps:get(playback_states,snapshot(),#{})).

@@ -69,6 +69,22 @@ def device_settings():
 
 # The release new Device VMs run (.github/workflows/lab-device.yml).
 RELEASE_ASSET = "ba_device-linux-x86_64.tar.gz"
+NAME = "Azure"  # the Devices are NAME-1 … NAME-N; --region sets it to the region
+
+# --region choices: Azure's region names. Each region gets its own resource group,
+# ba_<region>, created on first use. (Not every subscription may use every region.)
+REGIONS = {
+    "swedencentral": "Sweden (Gävle)",
+    "northeurope": "Ireland",
+    "westeurope": "Netherlands",
+    "uksouth": "London",
+    "francecentral": "Paris",
+    "germanywestcentral": "Frankfurt",
+    "italynorth": "Milan",
+    "eastus": "Virginia, US",
+    "japaneast": "Tokyo",
+    "australiaeast": "Sydney, Australia",
+}
 
 
 def release_url(name):
@@ -171,10 +187,10 @@ def list_entry_points(az, scope):
     """Print each Device's web app address, and which VM runs it."""
     lines = {}
     for vm in lab_vms(az, scope):
-        lines[device_number(vm["name"])] = f"Azure-{device_number(vm['name'])}: http://{vm['ip']}/  ({vm['name']})"
+        lines[device_number(vm["name"])] = f"{NAME}-{device_number(vm['name'])}: http://{vm['ip']}/  ({vm['name']})"
     for vm in host_vms(az, scope):
         for n in lab_placement.parse_numbers(vm["numbers"] or ""):
-            lines[n] = f"Azure-{n}: http://{vm['ip']}:{8765 + n}/  ({vm['name']})"
+            lines[n] = f"{NAME}-{n}: http://{vm['ip']}:{8765 + n}/  ({vm['name']})"
     if not lines:
         raise RuntimeError("no Device VMs: run --devices N first")
     for n in sorted(lines):
@@ -248,7 +264,8 @@ def deploy_vms(az, scope, data, key, state, vm_numbers, count, devices, role, si
     settings = base64.b64encode(device_settings().encode()).decode()
     script = (HERE / "azure" / "device-init.sh").read_text(encoding="utf-8")
     for name, value in (("RELEASE_URL", release_url(RELEASE_ASSET)), ("RELEASE_SHA256", digest),
-                        ("COUNT", str(count)), ("NUMBERS", devices), ("SETTINGS", settings)):
+                        ("COUNT", str(count)), ("NUMBERS", devices), ("LAB_NAME", NAME),
+                        ("SETTINGS", settings)):
         script = script.replace(f"@{name}@", shlex.quote(value))
     net = data["network"]
     values = dict(networkCidr=net["cidr"], subnetCidr=net["subnet"], sshFrom=net["ssh_from"], numbers=vm_numbers,
@@ -311,7 +328,7 @@ def new_devices(az, scope, count, data, key, state, what_if, assets=None):
             upload_web(az, scope, lab_vms(az, scope), key, state, assets)
             list_entry_points(az, scope)
         return
-    names = ", ".join(f"Azure-{i}" for i in missing) if len(missing) <= 4 else f"{len(missing)} Devices"
+    names = ", ".join(f"{NAME}-{i}" for i in missing) if len(missing) <= 4 else f"{len(missing)} Devices"
     if not deploy_vms(az, scope, data, key, state, missing, count, "", "new-device", data["devices_vm_size"], what_if,
                       f"Creating {names}. Each VM finishes only when its Device is in the Session with "
                       "direct paths to other Devices; that takes a few minutes."):
@@ -419,7 +436,7 @@ def packed_devices(az, scope, count, data, key, state, what_if, assets=None):
     print(f"{count} Devices on {len(hosts)} VMs: " + ", ".join(repr(h) for h in hosts) if count
           else "No Device VMs remain.", flush=True)
     if problems:
-        first = "; ".join(f"Azure-{n}: {text}" for n, text in list(problems.items())[:8])
+        first = "; ".join(f"{NAME}-{n}: {text}" for n, text in list(problems.items())[:8])
         raise RuntimeError(f"{len(problems)} Devices are not connected yet: {first}")
 
 
@@ -444,7 +461,7 @@ def lab_status(az, scope, key, state, ssh_from):
               f"(limit {status.get('limit_percent')} %)" + (f", error: {status['error']}" if status.get("error") else ""))
         for n, view in sorted(status.get("devices", {}).items(), key=lambda item: int(item[0])):
             if view.get("state") != "authorized" or not view.get("connected"):
-                print(f"  Azure-{n}: state {view.get('state')}, {view.get('connected', 0)} direct paths")
+                print(f"  {NAME}-{n}: state {view.get('state')}, {view.get('connected', 0)} direct paths")
 
 
 def tear(az, scope, resource_group, yes):
@@ -478,7 +495,11 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--subscription", help="default: AZURE_SUBSCRIPTION from .env")
     parser.add_argument("--resource-group", help="default: AZURE_RESOURCE_GROUP from .env")
-    mode = parser.add_mutually_exclusive_group(required=True)
+    parser.add_argument("--region", nargs="?", const="", metavar="NAME",
+                        help="work in this Azure region, in its own resource group ba_<region> (created if missing; "
+                             "its Devices are named <region>-1 …); without a name: list some regions. "
+                             "Default: the AZURE_RESOURCE_GROUP lab")
+    mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--devices", type=int, metavar="N",
                       help="set the number of Devices to N (Azure-1 … Azure-N), several to a VM: a VM runs Devices until "
                            "its memory use reaches 65 %, then the next VM takes over; they join the invitation in "
@@ -495,6 +516,14 @@ def main():
     parser.add_argument("--what-if", action="store_true", help="preview only; change nothing")
     parser.add_argument("--ssh-from", help="controller public IPv4 /32; detected if omitted")
     args = parser.parse_args()
+    if args.region == "":
+        for name, place in REGIONS.items():
+            print(f"  {name:20} {place}")
+        print("Use: --region NAME with --devices N, --status, --list, --update or --tear. "
+              "Any other Azure region name works too.")
+        return
+    if not (args.devices is not None or args.status or args.tear or args.list or args.update):
+        parser.error("choose one of --devices, --status, --tear, --list, --update (or --region alone to list regions)")
     if args.devices is not None and args.devices < 0:
         parser.error("--devices takes 0 or more")
     # .env in the folder you run from (the OpenSound wrapper runs from its
@@ -503,6 +532,13 @@ def main():
         load_env(env)
     subscription = args.subscription or os.environ.get("AZURE_SUBSCRIPTION")
     resource_group = args.resource_group or os.environ.get("AZURE_RESOURCE_GROUP")
+    if args.region:
+        global NAME
+        if args.resource_group:
+            parser.error("--region chooses the resource group: use one of --region and --resource-group")
+        if not re.fullmatch(r"[a-z0-9]+", args.region):
+            parser.error("--region takes an Azure region name such as australiaeast (see --region alone)")
+        resource_group, NAME = f"ba_{args.region}", args.region
     if not subscription or not resource_group:
         parser.error("set AZURE_SUBSCRIPTION and AZURE_RESOURCE_GROUP in .env (see .env.example)")
     if args.devices:
@@ -514,6 +550,14 @@ def main():
     if not az:
         parser.error("Install Azure CLI and sign in with az login")
     scope = ["--subscription", subscription, "--resource-group", resource_group]
+    if args.region and command([az, "group", "exists", *scope], True).stdout.strip() != "true":
+        if args.what_if and args.devices:
+            print(f"Would create resource group {resource_group} in {args.region} and set up {args.devices} Devices there.")
+            return
+        if args.what_if or args.status or args.list or args.tear or args.update:
+            raise RuntimeError(f"no lab in {args.region}: create one with --region {args.region} --devices N")
+        print(f"Creating resource group {resource_group} in {args.region}.", flush=True)
+        command([az, "group", "create", *scope[:2], "--name", resource_group, "--location", args.region, "-o", "none"])
     group = json.loads(command([az, "group", "show", *scope, "-o", "json"], True).stdout)
     state = ROOT / "builds" / "azure-lab" / group["id"].split("/")[2] / group["name"]
     state.mkdir(parents=True, exist_ok=True)

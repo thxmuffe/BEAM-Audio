@@ -1,5 +1,19 @@
 # Current implementation and validation
 
+## Five-second playback and compact Monitor — 2026-12-03
+
+The native receive ring now holds about 5.25 seconds, with a 5-second
+Response time limit. Two local Mac receivers showed zero early or late
+drops and no new missing frames after warm-up at 5 seconds. The longer
+warm-up run recorded 102.3 µs worst mean scheduling error against a
+100 µs test limit. Physical and network playback remain to be checked.
+
+The app offers Automatic, 350 ms and 5 s. Switching back to Automatic
+starts at 1,500 ms and keeps a 400 ms floor. Monitor channel cells omit
+their header labels. The delay column uses the per-Device measurements
+from the Response time process and marks older readings with a tilde.
+
+
 ## Packaged Mac build and owner checks — 2026-12-03
 
 The owner confirmed page zoom and a fresh join after deployment, and

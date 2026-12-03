@@ -21,7 +21,7 @@ if [ $# -gt 0 ]; then
   [ -s "$BA_STATE_DIR/lab-seed" ] ||
     (umask 077; head -c 32 /dev/urandom | od -An -tx1 | tr -d ' \n' | tr a-f A-F > "$BA_STATE_DIR/lab-seed")
   BA_IDENTITY_SEED=$(cat "$BA_STATE_DIR/lab-seed")
-  BA_DEVICE_GIVEN_NAME=Azure-$N BA_DEVICE_NAME=Azure-$N BA_WEB_PORT=$((8765 + N))
+  BA_DEVICE_GIVEN_NAME=${BA_LAB_NAME:-Azure}-$N BA_DEVICE_NAME=${BA_LAB_NAME:-Azure}-$N BA_WEB_PORT=$((8765 + N))
   BA_WEB_ASSETS=${BA_LAB_DEVICES:-/var/lib/ba-device}/webapp
   export BA_STATE_DIR BA_IDENTITY_SEED BA_DEVICE_GIVEN_NAME BA_DEVICE_NAME BA_WEB_PORT BA_WEB_ASSETS
 fi

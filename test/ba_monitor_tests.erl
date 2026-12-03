@@ -39,7 +39,7 @@ render_missing_levels_is_not_silence_test() ->
     Text=iolist_to_binary(ba_cli_monitor:render(View)),
     %% Missing levels are left out, never shown as silence.
     ?assertEqual(nomatch,binary:match(Text,<<"-96.0">>)),
-    ?assertMatch({match,_},re:run(Text,<<"Mic - +Speaker - +ON AIR\n">>)).
+    ?assertMatch({match,_},re:run(Text,<<"- +- +ON AIR +-\n">>)).
 
 
 render_ready_speaker_and_active_microphone_in_red_test() ->
@@ -51,7 +51,7 @@ render_ready_speaker_and_active_microphone_in_red_test() ->
           <<"capabilities">> => #{<<"audio">> => Audio}}]},
     Text=unicode:characters_to_binary(ba_cli_monitor:render(View,true)),
     [?assertNotEqual(nomatch,binary:match(Text,Mark)) ||
-        Mark <- [<<27,"[31mMic running">>,<<27,"[31mSpeaker ready">>,
+        Mark <- [<<27,"[31mlive">>,<<27,"[31mready">>,
                  <<27,"[33m+">>,<<27,"[36m", "♪"/utf8>>,<<27,"[35m", "⊘"/utf8>>]].
 
 render_fresh_peak_and_delay_in_device_row_test() ->
@@ -62,8 +62,10 @@ render_fresh_peak_and_delay_in_device_row_test() ->
           <<"capabilities">> => #{<<"audio">> => Audio}},
     View=#{<<"session">> => #{},<<"state">> => <<"authorized">>,<<"devices">> => [Row]},
     Text=unicode:characters_to_binary(ba_cli_monitor:render(View)),
-    ?assertMatch({match,_},re:run(Text,<<"Phone +Connected +AAAAAAAA +Mic -25dB +Speaker running +Air - +83 ms">>)),
-    ?assertEqual(nomatch,binary:match(Text,<<"-18dB">>)).
+    ?assertMatch({match,_},re:run(Text,<<"Phone +Connected +AAAAAAAA +-25dB +playing +Air - +83 ms">>)),
+    ?assertEqual(nomatch,binary:match(Text,<<"-18dB">>)),
+    Older=unicode:characters_to_binary(ba_cli_monitor:render(View#{<<"devices">> := [Row#{<<"reported_delay_age_ms">> := 8000}]})),
+    ?assertNotEqual(nomatch,binary:match(Older,<<"~83 ms">>)).
 
 gossiped_levels_keep_the_last_observation_for_each_signal_test() ->
     Speaker=#{<<"peak_db">> => -9.0,<<"rms_db">> => -14.0,<<"meter_age_ms">> => 10},
@@ -135,19 +137,17 @@ render_devices_in_app_order_and_opt_in_color_test() ->
     [_,Table]=binary:split(Plain,<<"On air\n\n">>),
     [Header,_Rule,First,Second,<<>>]=binary:split(Table,<<"\n">>,[global]),
     ?assertEqual({0,byte_size(Name)},binary:match(First,Name)),
-    ?assertMatch({match,_},re:run(First,<<"Connected +AAAAAAAAAAAA +Mic running +Speaker running +ON AIR$">>)),
-    ?assertMatch({match,_},re:run(Second,<<"^Device +connecting +BBBBBBBBBBBB +Mic - +Speaker - +Air -$">>)),
+    ?assertMatch({match,_},re:run(First,<<"Connected +AAAAAAAAAAAA +live +playing +ON AIR +-$">>)),
+    ?assertMatch({match,_},re:run(Second,<<"^Device +connecting +BBBBBBBBBBBB +- +- +Air - +-$">>)),
     [begin
-         [BeforeFirst,_]=binary:split(First,Label),
-         [BeforeSecond,_]=binary:split(Second,Label),
+         [BeforeFirst,_]=binary:split(First,Value),
          [BeforeHeader,_]=binary:split(Header,Label),
-         ?assertEqual(string:length(BeforeHeader),string:length(BeforeFirst)),
-         ?assertEqual(string:length(BeforeHeader),string:length(BeforeSecond))
-     end || Label <- [<<"Mic">>,<<"Speaker">>]],
+         ?assertEqual(string:length(BeforeHeader),string:length(BeforeFirst))
+     end || {Label,Value} <- [{<<"Mic">>,<<"live">>},{<<"Speaker">>,<<"playing">>}]],
     ?assertEqual(nomatch,binary:match(Plain,<<27>>)),
     Color=unicode:characters_to_binary(ba_cli_monitor:render(View,true)),
     [?assertNotEqual(nomatch,binary:match(Color,<<27,"[31m",Live/binary>>))
-     || Live <- [<<"Mic running">>,<<"Speaker running">>,<<"ON AIR">>]],
+     || Live <- [<<"live">>,<<"playing">>,<<"ON AIR">>]],
     ?assertEqual(nomatch,binary:match(Color,<<27,"[32m">>)),
     ?assertNotEqual(nomatch,binary:match(Color,<<27,"[90m">>)).
 

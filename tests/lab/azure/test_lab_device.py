@@ -13,7 +13,7 @@ HERE = Path(__file__).resolve().parent
 
 def render(numbers):
     text = (HERE / "device-init.sh").read_text()
-    for name, value in (("RELEASE_URL", "u"), ("RELEASE_SHA256", "h"), ("COUNT", "5"), ("NUMBERS", numbers),
+    for name, value in (("RELEASE_URL", "u"), ("RELEASE_SHA256", "h"), ("COUNT", "5"), ("NUMBERS", numbers), ("LAB_NAME", "Azure"),
                         ("SETTINGS", "e30=")):
         text = text.replace(f"@{name}@", f"'{value}'")
     return text

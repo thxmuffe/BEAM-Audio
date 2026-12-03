@@ -299,8 +299,8 @@ privilege_marks(Held) ->
 device_layout(Width,_) when Width<48 -> {name_only,Width};
 device_layout(Width,Details) ->
     {Gap,StatusWidth,IdWidth,MicWidth,SpeakerWidth,AirWidth,SpeakerLabel}=case Width of
-        W when W>=94 -> {2,13,case Details of true -> 16;false -> 12 end,12,16,8,"Speaker"};
-        W when W>=57 -> {1,10,8,9,9,7,"Spk"};
+        W when W>=94 -> {2,13,case Details of true -> 16;false -> 12 end,9,11,8,"Speaker"};
+        W when W>=57 -> {1,10,8,7,7,7,"Speaker"};
         _ -> {1,7,8,7,7,7,"Spk"}
     end,
     FieldsWidth=5*Gap+StatusWidth+IdWidth+MicWidth+SpeakerWidth+AirWidth,
@@ -322,19 +322,26 @@ device_values(Name,_,_,_,_,Color,{name_only,Width}) ->
     name_cell(Name,Width,Color);
 device_values(Name,Status,Id,Audio,Row,Color,
               #{widths := [NameWidth,StatusWidth,IdWidth,MicWidth,SpeakerWidth,AirWidth],
-                gap := Space,speaker := SpeakerLabel,delay := DelayWidth}) ->
-    Mic=channel("Mic",maps:get(<<"microphone">>,Audio,#{}),MicWidth),
-    Speaker=channel(SpeakerLabel,maps:get(<<"speaker">>,Audio,#{}),SpeakerWidth),
+                gap := Space,delay := DelayWidth}) ->
+    Mic=channel(maps:get(<<"microphone">>,Audio,#{}),"live",MicWidth),
+    Speaker=channel(maps:get(<<"speaker">>,Audio,#{}),"playing",SpeakerWidth),
     {Air,AirState}=on_air(maps:get(<<"broadcast">>,Audio,#{})),
     AirText=fit(Air,AirWidth),
     Head=[name_cell(Name,NameWidth,Color),Space,control_cell(Status,StatusWidth,Color),Space,
           paint("90",pad(Id,IdWidth),Color),Space,control_cell(Mic,MicWidth,Color),
           Space,control_cell(Speaker,SpeakerWidth,Color),Space,tint(AirState,AirText,Color)],
-    case {maps:get(<<"reported_delay_ms">>,Row,undefined),maps:get(<<"reported_delay_age_ms">>,Row,0)} of
-        {Ms,Age} when is_integer(Ms),Age=<7000,DelayWidth>=5 ->
-            [Head,lists:duplicate(AirWidth-text_width(AirText),$ ),Space,fit([integer_to_list(Ms)," ms"],DelayWidth)];
-        _ -> Head
+    case DelayWidth of
+        0 -> Head;
+        _ -> [Head,lists:duplicate(AirWidth-text_width(AirText),$ ),Space,fit(delay_text(Row),DelayWidth)]
     end.
+
+%% Keep the last reading visible while the report is still retained. A tilde
+%% marks one older than the window Automatic uses.
+delay_text(#{<<"reported_delay_ms">> := Ms}=Row) when is_integer(Ms) ->
+    Prefix=case maps:get(<<"reported_delay_age_ms">>,Row,0)>7000 of true -> "~";false -> [] end,
+    Unit=case Prefix=/=[] andalso Ms>=1000 of true -> "ms";false -> " ms" end,
+    [Prefix,integer_to_list(Ms),Unit];
+delay_text(_) -> "-".
 
 name_cell({Name,Marks},Width,Color) ->
     case Width-text_width(Marks) of
@@ -360,35 +367,27 @@ device_status(<<"observed">>) -> "Observed";
 device_status(<<"idle">>) -> "Not connected";
 device_status(State) -> safe(State).
 
-channel(Label,Entry,Width) ->
+channel(Entry,Running,Width) ->
     State=maps:get(<<"state">>,Entry,<<"unknown">>),
-    Text=case State of
+    Status=case State of
+        <<"running">> -> Running;
         <<"disabled">> -> "off";
         <<"unsupported">> -> "n/a";
         <<"unknown">> -> "-";
         _ -> safe(State)
     end,
-    Short=case {text_width(Text)+length(Label)+1>Width,State} of
-        {true,<<"running">>} -> "on";
-        {true,<<"waiting">>} -> "wait";
-        {true,<<"observed">>} -> "seen";
-        {true,<<"ready">>} -> "rdy";
-        _ -> Text
-    end,
-    Status=Label++" "++Short,
-    {meter_text(Label,Status,Entry,Width),State}.
+    {meter_text(Status,Entry,Width),State}.
 
-meter_text(Label,Status,#{<<"peak_db">> := Peak,<<"meter_age_ms">> := Age},Width)
+meter_text(Status,#{<<"peak_db">> := Peak,<<"meter_age_ms">> := Age},Width)
         when is_number(Peak),Age=<5000 ->
     Level=integer_to_list(round(Peak))++"dB",
     WithStatus=Status++" "++Level,
     case text_width(WithStatus)=<Width of
         true -> WithStatus;
         false ->
-            Compact=Label++" "++Level,
-            case text_width(Compact)=<Width of true -> Compact;false -> Status end
+            case text_width(Level)=<Width of true -> Level;false -> Status end
     end;
-meter_text(_,Status,_,_) -> Status.
+meter_text(Status,_,_) -> Status.
 on_air(Entry) ->
     case maps:get(<<"state">>,Entry,<<"unknown">>) of
         <<"running">> -> {"ON AIR",<<"running">>};

@@ -38,10 +38,7 @@ snapshot(#{metrics := Metrics}=Options) when is_boolean(Metrics) ->
     end,
     Names=maps:get(names,maps:get(contacts,Local)),
     Now=erlang:system_time(millisecond),
-    Reports=maps:from_list([{Id,#{reported_delay_ms => round(Sum/(Count*1000000)),
-                                reported_delay_age_ms => max(0,Now-Revision)}}
-        || #{author := Id,revision := Revision,value := #{<<"count">> := Count,<<"sum_ns">> := Sum}}
-            <- ba_gossip:records(<<"response">>),Count>0]),
+    Reports=ba_response_time:delay_reports(),
     Privileges=case maps:get(state,Session) of
         authorized -> ba_device_state:device_privileges();
         _ -> #{}

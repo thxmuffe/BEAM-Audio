@@ -15,7 +15,9 @@ each_device_counts_once_with_its_newest_batch_test() ->
         %% The same report by another route, or an older one, changes nothing.
         ?assertEqual({noreply,S2},report(<<"a">>,1,30000000,Now,S2)),
         {noreply,_}=report(<<"a">>,1,90000000,Now+1,S2),
-        ?assertMatch(#{measured_ms := 75,measurement_count := 4},ba_response_time:view())
+        ?assertMatch(#{measured_ms := 75,measurement_count := 4},ba_response_time:view()),
+        ?assertMatch(#{<<"a">> := #{reported_delay_ms := 90},<<"b">> := #{reported_delay_ms := 70}},
+                     ba_response_time:delay_reports())
     end).
 
 warmup_uses_the_slowest_listener_after_five_seconds_test() ->

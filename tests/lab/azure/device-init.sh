@@ -10,11 +10,13 @@ COUNT=@COUNT@
 # Empty: this VM runs one Device (Azure-<its number>). Otherwise the Device
 # numbers this VM runs, e.g. 1-38: lab-host starts them as memory allows.
 NUMBERS=@NUMBERS@
+# The Devices are named <LAB_NAME>-<number>: Azure, or the region when it is not the default one.
+LAB_NAME=@LAB_NAME@
 # The master settings plus the private additions (the lab's invitation), base64.
 SETTINGS=@SETTINGS@
 # Azure-1, Azure-2, …: the number in this VM's name (ba-dev-1, ba-dev-2, …).
 vm=$(curl -fsS -H Metadata:true "http://169.254.169.254/metadata/instance/compute/name?api-version=2021-02-01&format=text")
-name="Azure-${vm##*-}"
+name="$LAB_NAME-${vm##*-}"
 # This Device's web app listens on every address, open to anyone (the lab's
 # firewall allows HTTP port 80). Each VM already has its own public IP.
 id ba-device > /dev/null 2>&1 || useradd --system --home-dir /var/lib/ba-device --shell /usr/sbin/nologin ba-device
@@ -47,6 +49,7 @@ ENV
   systemctl enable --now ba-device.service
 else
   cat > /etc/ba-device.env <<ENV
+BA_LAB_NAME=$LAB_NAME
 BA_DEFAULT_SETTINGS=/etc/ba-device-master.config
 HOME=/var/lib/ba-device
 ENV

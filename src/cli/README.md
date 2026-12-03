@@ -261,7 +261,8 @@ Sessions. Colours can be disabled with `NO_COLOR=1`.
 
 The Monitor requests Session meter gossip. Fresh peak levels appear in dBFS
 in the mic and speaker columns when they fit. Recent mean delay reports appear
-in the Delay column. Remote Devices publish meters when their Inspect policy
+in the Delay column. A tilde marks older reports and a dash means a report
+is unavailable. Remote Devices publish meters when their Inspect policy
 is Always. Use `--metrics` to include detailed local diagnostics.
 Use `beamaudio inspect device --deviceid ID` for detailed remote diagnostics
 under the Device's Inspect policy.
