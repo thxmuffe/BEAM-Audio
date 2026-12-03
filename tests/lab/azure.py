@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
-"""Azure lab. --devices N: replace the lab's Device VMs with N new ones, Azure-1
-… Azure-N, from the published Linux release. They join the invitation in
+"""Azure lab. --devices N: set the number of the lab's Devices to N (Azure-1 …
+Azure-N), several to a VM until a VM's memory is 65 % used (--one-per-vm: one small VM
+each), from the published Linux release. They join the invitation in
 src/device/configuration/device.config, and the deployment succeeds
-only once every one sees all the others. --update deploys the latest release
+only once every one has direct paths to other Devices. --update deploys the latest release
 to the existing VMs without replacing identities or state. --list lists each Device's web app
 address. --tear deletes the lab. The Azure account settings come from .env.
 Python standard library only."""
@@ -23,6 +24,8 @@ import tempfile
 import time
 import urllib.error
 import urllib.request
+
+import lab_placement
 
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[1]
@@ -115,6 +118,14 @@ def trust_hosts(az, scope, vms, state):
                           "--instance-view", "--query", "instanceView.statuses[0].message", "-o", "tsv"], True).stdout
         found = re.search(r"HOSTKEY (ssh-ed25519 [A-Za-z0-9+/=]+)", output)
         if not found:
+            # The setup script did not finish (its output has no key): ask the VM
+            # through Azure instead, still not over the network.
+            result = json.loads(command([az, "vm", "run-command", "invoke", *scope, "--name", vm["name"],
+                "--command-id", "RunShellScript", "--scripts",
+                "echo HOSTKEY $(cut -d' ' -f1,2 /etc/ssh/ssh_host_ed25519_key.pub)", "-o", "json"], True).stdout)
+            output = "\n".join(item.get("message", "") for item in result.get("value", []))
+            found = re.search(r"HOSTKEY (ssh-ed25519 [A-Za-z0-9+/=]+)", output)
+        if not found:
             raise RuntimeError(f"{vm['name']} did not report its SSH host key")
         lines.append(f"{vm['ip']} {found.group(1)}")
     known = state / "known_hosts"
@@ -147,13 +158,27 @@ def upload_web(az, scope, vms, key, state, assets):
     print(f"Front end copied to {len(vms)} Devices.", flush=True)
 
 
+def host_vms(az, scope):
+    """The VMs that run several Devices, with the Device numbers each was last given
+    (its tag), in VM number order."""
+    found = json.loads(command([az, "vm", "list", "-d", *scope, "--query",
+        "[?tags.\"ba-lab\"=='device-host'].{name:name,ip:publicIps,numbers:tags.\"ba-lab-devices\"}",
+        "-o", "json"], True).stdout)
+    return sorted(found, key=lambda vm: device_number(vm["name"]))
+
+
 def list_entry_points(az, scope):
-    """Print each Device's web app address."""
-    vms = lab_vms(az, scope)
-    if not vms:
+    """Print each Device's web app address, and which VM runs it."""
+    lines = {}
+    for vm in lab_vms(az, scope):
+        lines[device_number(vm["name"])] = f"Azure-{device_number(vm['name'])}: http://{vm['ip']}/  ({vm['name']})"
+    for vm in host_vms(az, scope):
+        for n in lab_placement.parse_numbers(vm["numbers"] or ""):
+            lines[n] = f"Azure-{n}: http://{vm['ip']}:{8765 + n}/  ({vm['name']})"
+    if not lines:
         raise RuntimeError("no Device VMs: run --devices N first")
-    for vm in vms:
-        print(f"Azure-{vm['name'].rsplit('-', 1)[1]}: http://{vm['ip']}/", flush=True)
+    for n in sorted(lines):
+        print(lines[n], flush=True)
 
 
 def update_devices(az, scope, state, what_if, assets, ssh_from):
@@ -164,7 +189,7 @@ def update_devices(az, scope, state, what_if, assets, ssh_from):
     head = command(["git", "-C", ROOT, "rev-parse", "HEAD"], True).stdout.strip()
     if revision != head:
         raise RuntimeError("the published Linux release is not this checkout's commit; "
-                           "wait for the Lab Device release workflow before --update")
+                           "push, run the Lab Device release workflow (gh workflow run lab-device.yml) and wait for it, then --update")
     digest = fetch_text(release_url(RELEASE_ASSET + ".sha256")).split()[0]
     if what_if:
         print(f"Would update {len(vms)} existing VMs to {revision[:12]} and serve HTTP on port 80.")
@@ -176,7 +201,7 @@ def update_devices(az, scope, state, what_if, assets, ssh_from):
     path = state / "update-device.sh"
     path.write_text(script, encoding="utf-8", newline="\n")
     command([az, "network", "nsg", "rule", "update", *scope, "--nsg-name", "ba-lab-nsg",
-             "--name", "lab-web", "--destination-port-ranges", "80", "-o", "none"])
+             "--name", "lab-web", "--destination-port-ranges", "80", "8766-8999", "-o", "none"])
 
     def one(vm):
         result = json.loads(command([az, "vm", "run-command", "invoke", *scope,
@@ -198,35 +223,14 @@ def update_devices(az, scope, state, what_if, assets, ssh_from):
     print(f"Updated all {len(vms)} existing VMs; identities and state preserved.", flush=True)
 
 
-def new_devices(az, scope, count, data, key, state, what_if, assets=None):
-    """Replace the Device VMs with `count` new ones; 0 removes them."""
-    every = json.loads(command([az, "vm", "list", *scope, "--query",
-                                "[].{id:id,name:name,tag:tags.\"ba-lab\"}", "-o", "json"], True).stdout)
-    vms = [vm["id"] for vm in every if vm["tag"] == "new-device"]
-    others = sorted(vm["name"] for vm in every if vm["tag"] != "new-device")
-    if others and count:
-        # The retired two-host lab's VMs run Devices named Azure-1 and Azure-2,
-        # which the new Devices would take for each other.
-        problem = (f"other VMs in the lab group ({', '.join(others)}) may run Devices with the "
-                   "same names: remove them first with --tear")
-        if not what_if:
-            raise RuntimeError(problem)
-        print(f"A real run stops here: {problem}.", flush=True)
-    if what_if:
-        print(f"Would remove {len(vms)} and create {count} new Device VMs.")
-    elif vms:
-        # Every Device it makes is new: no VM carries over an identity or Session.
-        print(f"Removing the {len(vms)} previous Device VMs, so every Device is new.", flush=True)
-        command([az, "vm", "delete", "--ids", *vms, "--yes", "--no-wait"])
-    if not what_if:
-        # Their disks, interfaces and IPs go after them; new VMs reuse the names.
-        deadline = time.monotonic() + 1200
-        while lab_devices(az, scope):
-            if time.monotonic() > deadline:
-                raise RuntimeError("the previous Device VMs were not deleted in 20 minutes")
-            time.sleep(10)
-    if count == 0:
-        return
+def device_number(name):
+    found = re.search(r"ba-dev-(\d+)", name)
+    return int(found.group(1)) if found else None
+
+
+def deploy_vms(az, scope, data, key, state, vm_numbers, count, devices, role, size, what_if, message):
+    """Create the VMs ba-dev-<number>; `devices` is what each runs (empty: its own
+    number; else lab-host's Device numbers). Returns False for a preview."""
     try:
         built = fetch_text(release_url("commit.txt"))
         digest = fetch_text(release_url(RELEASE_ASSET + ".sha256")).split()[0]
@@ -238,17 +242,17 @@ def new_devices(az, scope, count, data, key, state, what_if, assets=None):
     head = command(["git", "-C", ROOT, "rev-parse", "HEAD"], True).stdout.strip()
     print(f"Release built from commit {built[:12]}.", flush=True)
     if built != head:
-        print(f"Your checkout is at {head[:12]}: push it and let the Lab Device release workflow "
-              "finish to run newer code.", flush=True)
+        print(f"Your checkout is at {head[:12]}: to run newer code, push it and run the Lab Device "
+              "release workflow (gh workflow run lab-device.yml).", flush=True)
     # Always: every Device takes its defaults from the repository's master settings.
     settings = base64.b64encode(device_settings().encode()).decode()
     script = (HERE / "azure" / "device-init.sh").read_text(encoding="utf-8")
     for name, value in (("RELEASE_URL", release_url(RELEASE_ASSET)), ("RELEASE_SHA256", digest),
-                        ("COUNT", str(count)), ("SETTINGS", settings)):
+                        ("COUNT", str(count)), ("NUMBERS", devices), ("SETTINGS", settings)):
         script = script.replace(f"@{name}@", shlex.quote(value))
     net = data["network"]
-    values = dict(networkCidr=net["cidr"], subnetCidr=net["subnet"], sshFrom=net["ssh_from"], count=count,
-                  vmSize=data["devices_vm_size"], adminUser="labadmin",
+    values = dict(networkCidr=net["cidr"], subnetCidr=net["subnet"], sshFrom=net["ssh_from"], numbers=vm_numbers,
+                  vmSize=size, role=role, adminUser="labadmin",
                   sshPublicKey=Path(str(key) + ".pub").read_text(encoding="utf-8").strip(), setupScript=script)
     # The invitation is in setupScript: an owner-only file, removed after the deployment.
     parameters = state / "devices-parameters.json"
@@ -261,21 +265,184 @@ def new_devices(az, scope, count, data, key, state, what_if, assets=None):
                    "--template-file", HERE / "azure" / "devices.bicep", "--parameters", "@" + str(parameters)]
         if what_if:
             command([az, "deployment", "group", "what-if", *options])
-            return
-        names = ", ".join(f"Azure-{i}" for i in range(1, count + 1)) if count <= 4 else f"Azure-1 … Azure-{count}"
-        print(f"Creating {names}. Each VM finishes only when its Device is in the Session and sees "
-              f"the other {count - 1}; that takes a few minutes.", flush=True)
+            return False
+        print(message, flush=True)
         # Each VM's setup script reports its own failure (who it could not see).
         command([az, "deployment", "group", "create", *options, "-o", "none"])
     finally:
         parameters.unlink(missing_ok=True)
-    print(f"Connected: {names} are in your Session and all see each other. "
+    return True
+
+
+def new_devices(az, scope, count, data, key, state, what_if, assets=None):
+    """Set the number of Device VMs to `count`: create the missing numbers
+    (Azure-1 … Azure-count) and remove those above it. VMs that stay are not touched."""
+    every = json.loads(command([az, "vm", "list", *scope, "--query",
+                                "[].{id:id,name:name,tag:tags.\"ba-lab\"}", "-o", "json"], True).stdout)
+    have = {device_number(vm["name"]): vm["id"] for vm in every if vm["tag"] == "new-device"}
+    others = sorted(vm["name"] for vm in every if vm["tag"] != "new-device")
+    remove = {n: i for n, i in have.items() if n > count}
+    missing = [n for n in range(1, count + 1) if n not in have]
+    if others and count:
+        # The retired two-host lab's VMs run Devices named Azure-1 and Azure-2,
+        # which the new Devices would take for each other.
+        problem = (f"other VMs in the lab group ({', '.join(others)}) may run Devices with the "
+                   "same names: remove them first with --tear")
+        if not what_if:
+            raise RuntimeError(problem)
+        print(f"A real run stops here: {problem}.", flush=True)
+    kept = len(have) - len(remove)
+    if what_if:
+        print(f"Would keep {kept}, remove {len(remove)} and create {len(missing)} Device VMs.")
+    else:
+        print(f"Keeping {kept}, removing {len(remove)}, creating {len(missing)} Device VMs.", flush=True)
+        if remove:
+            command([az, "vm", "delete", "--ids", *remove.values(), "--yes", "--no-wait"])
+        # Their disks, interfaces and IPs go after them; new VMs reuse names.
+        busy = set(remove) | set(missing)
+        deadline = time.monotonic() + 1200
+        while any(device_number(i.rsplit("/", 1)[1]) in busy for i in lab_devices(az, scope)):
+            if time.monotonic() > deadline:
+                raise RuntimeError("the removed Device VMs were not deleted in 20 minutes")
+            time.sleep(10)
+    if not missing:
+        # Nothing to create; a front end passed in still goes to every Device.
+        if assets and count and not what_if:
+            upload_web(az, scope, lab_vms(az, scope), key, state, assets)
+            list_entry_points(az, scope)
+        return
+    names = ", ".join(f"Azure-{i}" for i in missing) if len(missing) <= 4 else f"{len(missing)} Devices"
+    if not deploy_vms(az, scope, data, key, state, missing, count, "", "new-device", data["devices_vm_size"], what_if,
+                      f"Creating {names}. Each VM finishes only when its Device is in the Session with "
+                      "direct paths to other Devices; that takes a few minutes."):
+        return
+    print(f"Connected: {names} are in your Session and connected to each other. "
           "Remove them with --devices 0 or --tear.", flush=True)
     if assets:
         upload_web(az, scope, lab_vms(az, scope), key, state, assets)
         list_entry_points(az, scope)
     else:
         print("No front end was copied (pass --web-assets); each Device still serves its API.", flush=True)
+
+
+class HostOps:
+    """lab_placement's ops on Azure: VMs through az, lab-host over SSH (the host keys
+    come through Azure, as for the front-end copy)."""
+
+    def __init__(self, az, scope, data, key, state, count):
+        self.az, self.scope, self.data, self.key, self.state, self.count = az, scope, data, key, state, count
+        self.known = state / "known_hosts"
+        self.vms = {vm["name"]: vm for vm in host_vms(az, scope)}
+
+    def trust(self):
+        trust_hosts(self.az, self.scope, list(self.vms.values()), self.state)
+
+    def ssh(self, host, remote):
+        ip = self.vms[host.name]["ip"]
+        result = subprocess.run(["ssh", *ssh_options(self.key, self.known), f"labadmin@{ip}", remote],
+                                capture_output=True, text=True)
+        if result.returncode:
+            raise RuntimeError(f"{host.name}: {remote} failed: {result.stderr.strip()[-400:]}")
+        return result.stdout
+
+    def create(self, numbers):
+        taken = {device_number(name) for name in self.vms}
+        number = next(i for i in range(1, 1000) if i not in taken)
+        name = f"ba-dev-{number}"
+        deploy_vms(self.az, self.scope, self.data, self.key, self.state, [number], self.count,
+                   lab_placement.format_numbers(numbers), "device-host", self.data["host_vm_size"], False,
+                   f"Creating {name} for Devices {lab_placement.format_numbers(numbers)}; the Devices start as "
+                   "its memory allows.")
+        self.vms = {vm["name"]: vm for vm in host_vms(self.az, self.scope)}
+        self.trust()
+        return lab_placement.Host(name, self.vms[name]["ip"])
+
+    def set_target(self, host, numbers):
+        self.ssh(host, f"sudo lab-host set {lab_placement.format_numbers(numbers) or chr(39) * 2}")
+        self.tag(host, numbers)
+
+    def tag(self, host, numbers):
+        command([self.az, "vm", "update", *self.scope, "--name", host.name, "--set",
+                 f"tags.ba-lab-devices={lab_placement.format_numbers(numbers)}", "-o", "none"])
+
+    def status(self, host):
+        return json.loads(self.ssh(host, "sudo lab-host status"))
+
+    def delete(self, host):
+        command([self.az, "vm", "delete", *self.scope, "--name", host.name, "--yes"])
+        number = device_number(host.name)
+        deadline = time.monotonic() + 1200
+        while any(device_number(i.rsplit("/", 1)[1]) == number for i in lab_devices(self.az, self.scope)):
+            if time.monotonic() > deadline:
+                raise RuntimeError(f"{host.name} was not deleted in 20 minutes")
+            time.sleep(10)
+        self.vms.pop(host.name, None)
+
+    def sleep(self, seconds):
+        time.sleep(seconds)
+
+
+def packed_devices(az, scope, count, data, key, state, what_if, assets=None):
+    """Set the number of Devices to `count`, several to a VM: each VM runs Devices until
+    its memory use reaches lab-host's limit, then the next VM takes over."""
+    every = json.loads(command([az, "vm", "list", *scope, "--query",
+                                "[].{name:name,tag:tags.\"ba-lab\"}", "-o", "json"], True).stdout)
+    others = sorted(vm["name"] for vm in every if vm["tag"] != "device-host")
+    if others and count:
+        problem = (f"VMs that run one Device each exist ({', '.join(others)}): remove them first with "
+                   "--one-per-vm --devices 0 (or --tear); their Devices have the same names")
+        if not what_if:
+            raise RuntimeError(problem)
+        print(f"A real run stops here: {problem}.", flush=True)
+    hosts = [lab_placement.Host(vm["name"], vm["ip"], lab_placement.parse_numbers(vm["numbers"] or ""))
+             for vm in host_vms(az, scope)]
+    if what_if:
+        have = sorted(n for h in hosts for n in h.numbers)
+        print(f"Would keep {len([n for n in have if n <= count])} of {len(have)} Devices on {len(hosts)} VMs, "
+              f"remove {len([n for n in have if n > count])} and start {len(set(range(1, count + 1)) - set(have))} "
+              f"more (on the last VM while it has room, then on new {data['host_vm_size']} VMs).")
+        return
+    ops = HostOps(az, scope, data, key, state, count)
+    if ops.vms:
+        trust_hosts(az, scope, list(ops.vms.values()), state)
+        # SSH to the existing VMs from where the controller is now.
+        command([az, "network", "nsg", "rule", "update", *scope, "--nsg-name", "ba-lab-nsg",
+                 "--name", "lab-private-ssh", "--source-address-prefixes", data["network"]["ssh_from"], "-o", "none"])
+    lab_placement.set_count(ops, hosts, count)
+    problems = lab_placement.check_connected(ops, hosts, count) if count else {}
+    if assets and hosts:
+        upload_web(az, scope, [ops.vms[h.name] for h in hosts], key, state, assets)
+    if hosts:
+        list_entry_points(az, scope)
+    print(f"{count} Devices on {len(hosts)} VMs: " + ", ".join(repr(h) for h in hosts) if count
+          else "No Device VMs remain.", flush=True)
+    if problems:
+        first = "; ".join(f"Azure-{n}: {text}" for n, text in list(problems.items())[:8])
+        raise RuntimeError(f"{len(problems)} Devices are not connected yet: {first}")
+
+
+def lab_status(az, scope, key, state, ssh_from):
+    """What each VM that runs several Devices says: which are up, which wait for memory."""
+    vms = host_vms(az, scope)
+    if not vms:
+        raise RuntimeError("no VMs that run several Devices: run --devices N first")
+    command([az, "network", "nsg", "rule", "update", *scope, "--nsg-name", "ba-lab-nsg",
+             "--name", "lab-private-ssh", "--source-address-prefixes", ssh_from, "-o", "none"])
+    trust_hosts(az, scope, vms, state)
+    known = state / "known_hosts"
+    for vm in vms:
+        out = subprocess.run(["ssh", *ssh_options(key, known), f"labadmin@{vm['ip']}", "sudo lab-host status"],
+                             capture_output=True, text=True)
+        if out.returncode:
+            print(f"{vm['name']} ({vm['ip']}): not reachable: {out.stderr.strip()[-200:]}")
+            continue
+        status = json.loads(out.stdout)
+        print(f"{vm['name']} ({vm['ip']}): Devices {status.get('up') or 'none'} up, "
+              f"{status.get('waiting') or 'none'} waiting, memory {status.get('memory_percent')} % "
+              f"(limit {status.get('limit_percent')} %)" + (f", error: {status['error']}" if status.get("error") else ""))
+        for n, view in sorted(status.get("devices", {}).items(), key=lambda item: int(item[0])):
+            if view.get("state") != "authorized" or not view.get("connected"):
+                print(f"  Azure-{n}: state {view.get('state')}, {view.get('connected', 0)} direct paths")
 
 
 def tear(az, scope, resource_group, yes):
@@ -311,11 +478,15 @@ def main():
     parser.add_argument("--resource-group", help="default: AZURE_RESOURCE_GROUP from .env")
     mode = parser.add_mutually_exclusive_group(required=True)
     mode.add_argument("--devices", type=int, metavar="N",
-                      help="replace the Device VMs with N new Devices, Azure-1 … Azure-N, that join "
-                           "the invitation in device.config and must all see each other (0 removes them)")
+                      help="set the number of Devices to N (Azure-1 … Azure-N), several to a VM: a VM runs Devices until "
+                           "its memory use reaches 65 %, then the next VM takes over; they join the invitation in "
+                           "device.config. Extra Devices are removed, highest first (0 removes all)")
+    mode.add_argument("--status", action="store_true", help="what each VM that runs several Devices reports")
     mode.add_argument("--tear", action="store_true", help="delete everything in the lab resource group")
     mode.add_argument("--list", action="store_true", help="list every Device's web app address (the entry points)")
     mode.add_argument("--update", action="store_true", help="update the published release and web UI on existing VMs")
+    parser.add_argument("--one-per-vm", action="store_true",
+                        help="with --devices: one small VM per Device (Azure-N on ba-dev-N) instead of several to a VM")
     parser.add_argument("--web-assets", type=Path, metavar="DIR",
                         help="with --devices or --update: the built front end (index.html …) to copy to every Device")
     parser.add_argument("--yes", action="store_true", help="with --tear: do not ask for confirmation")
@@ -369,6 +540,9 @@ def main():
     if network.prefixlen != 32 or not network.network_address.is_global:
         parser.error("--ssh-from must be the controller's public IPv4 /32")
     data["network"]["ssh_from"] = str(network)
+    if args.status:
+        lab_status(az, scope, key, state, str(network))
+        return
     if args.update:
         update_devices(az, scope, state, args.what_if,
                        args.web_assets.resolve() if args.web_assets else None, str(network))
@@ -376,8 +550,11 @@ def main():
     if subprocess.run([az, "bicep", "version"], stdout=subprocess.DEVNULL,
                       stderr=subprocess.DEVNULL).returncode:
         command([az, "bicep", "install"])
-    new_devices(az, scope, args.devices, data, key, state, args.what_if,
-                args.web_assets.resolve() if args.web_assets else None)
+    assets = args.web_assets.resolve() if args.web_assets else None
+    if args.one_per_vm:
+        new_devices(az, scope, args.devices, data, key, state, args.what_if, assets)
+    else:
+        packed_devices(az, scope, args.devices, data, key, state, args.what_if, assets)
 
 
 if __name__ == "__main__":

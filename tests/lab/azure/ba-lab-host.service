@@ -1,0 +1,12 @@
+[Unit]
+Description=BEAM Audio lab Device host (starts the Devices lab-host set asked for)
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+ExecStart=/opt/ba_device/bin/lab-host run
+Restart=always
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target

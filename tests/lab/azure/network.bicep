@@ -38,7 +38,8 @@ resource nsg 'Microsoft.Network/networkSecurityGroups@2024-05-01' = {
         }
       }
       {
-        // Standard HTTP on each VM's own IP, open to everyone on purpose.
+        // The web apps on each VM's own IP, open to everyone on purpose: port 80 for a VM
+        // that runs one Device, 8766 and up (8765 + the Device's number) for several.
         name: 'lab-web'
         properties: {
           priority: 130
@@ -48,7 +49,7 @@ resource nsg 'Microsoft.Network/networkSecurityGroups@2024-05-01' = {
           sourceAddressPrefix: '*'
           sourcePortRange: '*'
           destinationAddressPrefix: subnetCidr
-          destinationPortRange: '80'
+          destinationPortRanges: ['80', '8766-8999']
         }
       }
       {

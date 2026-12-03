@@ -3,16 +3,8 @@
 # x86-64, like the lab VMs, and published as the rolling prerelease lab-device.
 name: Lab Device release
 
+# Run it when the lab needs newer code: gh workflow run lab-device.yml
 on:
-  push:
-    branches: [main]
-    paths:
-      - src/**
-      - rebar.config
-      - rebar.lock
-      - scripts/place-elixir-runtime.py
-      - tests/lab/azure/**
-      - .github/workflows/lab-device.yml
   workflow_dispatch:
 
 permissions:

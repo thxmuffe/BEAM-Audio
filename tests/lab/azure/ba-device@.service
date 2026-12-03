@@ -1,0 +1,12 @@
+[Unit]
+Description=BEAM Audio lab Device %i
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+User=ba-device
+EnvironmentFile=/etc/ba-device.env
+ExecStart=/opt/ba_device/bin/lab-device %i
+Restart=on-failure
+RestartSec=5
+# Started and stopped by lab-host, not enabled.

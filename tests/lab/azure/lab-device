@@ -1,7 +1,7 @@
 #!/bin/sh
-# Start one lab Device from the release this script sits in (bin/lab-device).
+# Start one lab Device from the release this script sits in (bin/lab-device [N]).
 # Its launcher supplies BA_STATE_DIR and BA_IDENTITY_SEED; BA_DEVICE_GIVEN_NAME
-# names it. It joins the Session in its settings' open_sessions (the master
+# names it. With N, it takes all of these from the number (see below). It joins the Session in its settings' open_sessions (the master
 # device.config) as any Device does. Every 2 s it writes
 # lab-status.json in its state folder: whether it is admitted, how many
 # Devices it has a direct path to, and the names of the Devices it heard from
@@ -10,7 +10,27 @@
 # as for every Device, so this bypasses relx's start script (it names a node).
 set -eu
 ROOT=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
+# With a number (lab-device 17, from ba-device@17 on a VM that runs several Devices):
+# Azure-17, with its own state folder and identity, web port 8765+17, and the
+# front end shared by every Device on the VM.
+if [ $# -gt 0 ]; then
+  case $1 in ''|*[!0-9]*) echo "usage: lab-device [NUMBER]" >&2; exit 2;; esac
+  N=$1
+  BA_STATE_DIR=${BA_LAB_DEVICES:-/var/lib/ba-device}/$N
+  (umask 077; mkdir -p "$BA_STATE_DIR")
+  [ -s "$BA_STATE_DIR/lab-seed" ] ||
+    (umask 077; head -c 32 /dev/urandom | od -An -tx1 | tr -d ' \n' | tr a-f A-F > "$BA_STATE_DIR/lab-seed")
+  BA_IDENTITY_SEED=$(cat "$BA_STATE_DIR/lab-seed")
+  BA_DEVICE_GIVEN_NAME=Azure-$N BA_DEVICE_NAME=Azure-$N BA_WEB_PORT=$((8765 + N))
+  BA_WEB_ASSETS=${BA_LAB_DEVICES:-/var/lib/ba-device}/webapp
+  export BA_STATE_DIR BA_IDENTITY_SEED BA_DEVICE_GIVEN_NAME BA_DEVICE_NAME BA_WEB_PORT BA_WEB_ASSETS
+fi
 : "${BA_STATE_DIR:?BA_STATE_DIR is required}" "${BA_IDENTITY_SEED:?BA_IDENTITY_SEED is required}"
+# For the test: show the Device's settings and stop.
+if [ -n "${LAB_DEVICE_SHOW:-}" ]; then
+  echo "$BA_STATE_DIR $BA_DEVICE_GIVEN_NAME $BA_WEB_PORT ${BA_WEB_ASSETS:-} $BA_IDENTITY_SEED"
+  exit 0
+fi
 # "ERTS_VSN REL_VSN", with no final newline.
 set -- $(cat "$ROOT/releases/start_erl.data")
 ERTS_VSN=$1 REL_VSN=$2
@@ -27,7 +47,8 @@ exec "$BINDIR/erlexec" +B d -noshell -boot "$REL/start" -config "$REL/sys.config
         case os:getenv("BA_WEB_PORT") of
             false -> ok;
             Port ->
-                application:set_env(ba_device_web,options,#{assets => filename:join(os:getenv("BA_STATE_DIR"),"webapp"),
+                Assets=case os:getenv("BA_WEB_ASSETS") of false -> filename:join(os:getenv("BA_STATE_DIR"),"webapp");Dir -> Dir end,
+                application:set_env(ba_device_web,options,#{assets => Assets,
                     port => list_to_integer(Port),open => true}),
                 {ok,_}=application:ensure_all_started(ba_device_web)
         end,

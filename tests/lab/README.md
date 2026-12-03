@@ -27,23 +27,34 @@ NAT; it does not restrict Device connectivity to the private Azure subnet.
 
 ## New Devices: `--devices N`
 
-`--devices N` replaces any earlier Device VMs with N new ones, `ba-dev-1` …
-`ba-dev-N`, whose Devices are **Azure-1** … **Azure-N** (given names,
-`BA_DEVICE_GIVEN_NAME`, which the app shows). They join
-the Session saved in the master settings. Each is a new Device: a new VM, a new identity and no
-saved Session. Nothing is built on them. Each downloads the published Linux
-release (below), checks its SHA-256 and runs it as the `ba-device` systemd
-service with its state in `/var/lib/ba-device`. `--devices 0` removes them.
+`--devices N` sets the number of Devices to N, Azure-1 … Azure-N, **several to a VM**.
+Each host VM (`ba-dev-1` …, size `host_vm_size` in `lab.json`, 4 vCPU and 16 GB) runs
+`lab-host` (`azure/lab-host`), which starts the Devices it was given one at a time as
+long as the VM's memory use is under 65 %, and reports the rest as waiting. The script
+gives a VM every missing number; what it cannot run goes to the next VM, a new one when
+needed. Fewer Devices: the highest numbers stop first, and a VM left with none is
+deleted. The same N again changes nothing.
 
-**Connection check.** The deployment succeeds only when every new Device is
-in the Session and sees all the others. Every 2 s, `bin/lab-device` writes
-`lab-status.json` in its state folder: its Session state, how many Devices it
-has a direct path to, and the names of the Devices it heard from in the last
-few seconds. Each VM's setup script (`azure/device-init.sh`) waits up to
-15 minutes until its Device is admitted, has a direct path, and has heard from
-every other Azure-1 … Azure-N. Otherwise it fails and says what was missing,
-and so does the deployment. The VMs stay for diagnosis
-(`journalctl -u ba-device`).
+A Device is the systemd unit `ba-device@N` with its own state folder and identity
+(`/var/lib/ba-device/N`) and web port 8765 + N. Each is a new Device with no saved
+Session. The VMs download the published Linux release (below), check its SHA-256 and
+take their defaults from the master `device.config`, which holds the Session's invitation.
+
+Which Devices a VM runs is its tag `ba-lab-devices` (for example `1-25`; the VM's own
+`lab-host status` is the truth). By hand on a VM: `sudo lab-host status`,
+`sudo lab-host set 1-10`.
+
+```sh
+python3 ./azure-lab.py --devices 60    # fills VMs, copies the front end, prints every address
+python3 ./azure-lab.py --list          # Azure-N: http://IP:PORT/  (the VM)
+python3 ./azure-lab.py --status        # per VM: up, waiting, memory; Devices not yet connected
+```
+
+`--devices` ends only when every Device is in the Session with direct paths to two others
+(a Device keeps only a few neighbours, never all N), and says which are not.
+`--one-per-vm --devices N` is the earlier mode: one small VM (`devices_vm_size`) per
+Device, Azure-N on `ba-dev-N`, web app on port 80. The two modes cannot be mixed: remove
+one kind (`--devices 0`) before the other.
 
 Because the check goes by name, `--devices` refuses to run while other VMs in
 the group may run Devices with the same names (the retired two-host lab's
@@ -95,8 +106,8 @@ type the group's name (`--yes` skips the question). The group itself stays.
 
 ## The release
 
-`.github/workflows/lab-device.yml` runs on every push to `main` that changes
-the core, and on demand (`gh workflow run lab-device.yml`). On Ubuntu 24.04
+`.github/workflows/lab-device.yml` runs on demand only (`gh workflow run lab-device.yml`),
+when the lab needs newer code. On Ubuntu 24.04
 x86-64 it installs the pinned toolchain (`azure/toolchain.sh`) and builds the
 release (`azure/release.sh`): the core, its dependencies, Elixir's runtime and
 ERTS, about 40 MB unpacked, with `bin/lab-device`. It boots it once as a fresh

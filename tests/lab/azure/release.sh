@@ -13,6 +13,9 @@ REL=builds/intermediates/control/default/rel/ba_device
 install -m 755 tests/lab/azure/lab-device "$REL/bin/lab-device"
 mkdir -p "$REL/etc"
 install -m 644 tests/lab/azure/ba-device.service "$REL/etc/ba-device.service"
+install -m 755 tests/lab/azure/lab-host "$REL/bin/lab-host"
+install -m 644 tests/lab/azure/ba-device@.service "$REL/etc/ba-device@.service"
+install -m 644 tests/lab/azure/ba-lab-host.service "$REL/etc/ba-lab-host.service"
 git rev-parse HEAD > "$REL/commit.txt"
 # The web service (src/webapp) and its dependencies, started by bin/lab-device
 # when BA_WEB_PORT is set. They are on the same OTP as the release, not in it.

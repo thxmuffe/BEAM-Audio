@@ -1,5 +1,6 @@
-// Lab Devices (azure.py --devices N): N small VMs, ba-dev-1 … on the lab
-// network, whose Devices are Azure-1 … (this subscription's policy denies
+// Lab Devices (azure.py --devices N): small VMs ba-dev-<number> for each number
+// in `numbers` (those not yet running), on the lab network, whose Devices are
+// Azure-<number> (this subscription's policy denies
 // scale sets). Each VM starts fresh: setupScript (device-init.sh) downloads
 // the published Linux release, makes a new identity, joins the Session and
 // finishes once its Device sees the others, so the deployment succeeds only
@@ -10,8 +11,10 @@ param location string = resourceGroup().location
 param networkCidr string
 param subnetCidr string
 param sshFrom string
-param count int
+param numbers array
 param vmSize string
+// The VM's tag ba-lab: new-device (one Device) or device-host (several, azure.py).
+param role string = 'new-device'
 param adminUser string
 param sshPublicKey string
 // Holds the invitation: Azure keeps protected extension settings encrypted
@@ -29,16 +32,16 @@ module net 'network.bicep' = {
   }
 }
 
-resource vm 'Microsoft.Compute/virtualMachines@2024-07-01' = [for i in range(0, count): {
-  name: 'ba-dev-${i + 1}'
+resource vm 'Microsoft.Compute/virtualMachines@2024-07-01' = [for n in numbers: {
+  name: 'ba-dev-${n}'
   location: location
-  tags: { 'ba-lab': 'new-device' }
+  tags: { 'ba-lab': role }
   properties: {
     hardwareProfile: { vmSize: vmSize }
     networkProfile: {
       networkApiVersion: '2022-11-01'
       networkInterfaceConfigurations: [{
-        name: 'ba-dev-${i + 1}-nic'
+        name: 'ba-dev-${n}-nic'
         properties: {
           primary: true
           deleteOption: 'Delete'
@@ -47,7 +50,7 @@ resource vm 'Microsoft.Compute/virtualMachines@2024-07-01' = [for i in range(0, 
             properties: {
               subnet: { id: net.outputs.subnetId }
               publicIPAddressConfiguration: {
-                name: 'ba-dev-${i + 1}-ip'
+                name: 'ba-dev-${n}-ip'
                 sku: { name: 'Standard', tier: 'Regional' }
                 properties: { deleteOption: 'Delete', publicIPAllocationMethod: 'Static' }
               }
@@ -71,7 +74,7 @@ resource vm 'Microsoft.Compute/virtualMachines@2024-07-01' = [for i in range(0, 
       }
     }
     osProfile: {
-      computerName: 'ba-dev-${i + 1}'
+      computerName: 'ba-dev-${n}'
       adminUsername: adminUser
       linuxConfiguration: {
         disablePasswordAuthentication: true
@@ -86,7 +89,7 @@ resource vm 'Microsoft.Compute/virtualMachines@2024-07-01' = [for i in range(0, 
   }
 }]
 
-resource init 'Microsoft.Compute/virtualMachines/extensions@2024-07-01' = [for i in range(0, count): {
+resource init 'Microsoft.Compute/virtualMachines/extensions@2024-07-01' = [for (n, i) in numbers: {
   parent: vm[i]
   name: 'lab-device'
   location: location
