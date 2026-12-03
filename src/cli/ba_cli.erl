@@ -44,6 +44,8 @@ spec(Root) ->
             help => "Ignore remembered monitor Session and automatic observer selection; do not save this selection."},
           #{name => once,long => "-once",action => {store,true},default => false},
           #{name => metrics,long => "-metrics",action => {store,true},default => false},
+          #{name => details,long => "-details",action => {store,true},default => false,
+            help => "Show signing ID prefixes and any reported delay when space allows."},
           #{name => interval,long => "-interval",type => {integer,[{min,500},{max,10000}]},default => 1000}],
           handler => fun(A) -> ba_cli_monitor:run(A,Root) end},
       "web" => #{arguments => [#{name => assets,long => "-assets",type => string},

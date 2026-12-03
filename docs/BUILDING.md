@@ -197,6 +197,9 @@ There are two levels of tests, both registered in `scripts/run-tests.py`:
 - **Regression:** Session load at 16, 100 and 1000 Devices
   (`tests/control/session-load.py`). `python3 scripts/run-tests.py --all`
   runs both levels.
+  Use `python3 scripts/run-tests.py --regression-size 16` for the automatic
+  tests plus only the 16-Device regression. The parent OpenSound workspace's
+  VS Code task **Run Tests 16** runs that selection.
 
 When the owner says "run all tests", run `--all`, regression included. In
 ordinary development, choose the tests the change needs. A load size this

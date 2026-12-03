@@ -34,8 +34,15 @@ snapshot(#{metrics := Metrics}) when is_boolean(Metrics) ->
             [meter_row(maps:get(Id,Known,#{id => Id,state => observed}),maps:get(Id,Levels,#{})) || Id <- Ids];
         false -> ReadRows
     end,
-    #{session => Session,device => Self,clock => maps:get(clock,Local),devices => [named(Row,maps:get(names,maps:get(contacts,Local))) || Row <- Rows],
-      state => maps:get(state,Session),observed_at_ms => erlang:system_time(millisecond)}.
+    Names=maps:get(names,maps:get(contacts,Local)),
+    Now=erlang:system_time(millisecond),
+    Reports=maps:from_list([{Id,#{reported_delay_ms => round(Sum/(Count*1000000)),
+                                reported_delay_age_ms => max(0,Now-Revision)}}
+        || #{author := Id,revision := Revision,value := #{<<"count">> := Count,<<"sum_ns">> := Sum}}
+            <- ba_gossip:records(<<"response">>),Count>0]),
+    Devices=[maps:merge(named(Row,Names),maps:get(Id,Reports,#{})) || #{id := Id}=Row <- Rows],
+    #{session => Session,device => Self,clock => maps:get(clock,Local),devices => Devices,
+      state => maps:get(state,Session),observed_at_ms => Now}.
 meter_row(Row,Levels) when map_size(Levels)=:=0 -> Row;
 meter_row(Row,Levels) ->
     Caps=maps:get(capabilities,Row,#{}),Audio=maps:get(<<"audio">>,Caps,#{}),

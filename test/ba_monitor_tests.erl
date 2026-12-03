@@ -1,23 +1,36 @@
 -module(ba_monitor_tests).
 -include_lib("eunit/include/eunit.hrl").
 
-render_utc_clock_source_and_age_test() ->
-    View=#{<<"session">> => #{},<<"state">> => <<"authorized">>,<<"devices">> => []},
+device_session_activity_test() ->
+    Running=#{audio => #{broadcast => #{state => running}}},
+    Offer=#{source_key => <<"default-output">>,paused => false},
+    ?assertEqual(empty,ba_device_state:session_activity([],#{},#{})),
+    ?assertEqual(quiet,ba_device_state:session_activity([<<"peer">>],#{},#{offers => [Offer#{paused := true}]})),
+    ?assertEqual(on_air,ba_device_state:session_activity([],Running,#{})),
+    ?assertEqual(on_air,ba_device_state:session_activity([],#{},#{offers => [Offer]})).
+
+render_keeps_clock_details_out_of_the_console_test() ->
+    Session=#{<<"name">> => <<"Together">>,<<"activity">> => <<"quiet">>},
+    View=#{<<"session">> => Session,<<"state">> => <<"authorized">>,<<"devices">> => []},
     Clock=#{<<"state">> => <<"synchronized">>,<<"utc_time_ns">> => 1794941608123456789,<<"age_ns">> => 12000000000,
         <<"source">> => <<"ntp">>,<<"reference">> => <<"ntp.metas.ch">>,<<"last_error">> => null},
-    Render=fun(C) -> iolist_to_binary(ba_cli_monitor:render(View#{<<"clock">> => C})) end,
-    ?assertNotEqual(nomatch,binary:match(Render(Clock),<<"Clock: 2026-11-17T18:53:28.123Z UTC | ntp.metas.ch | read 12 s ago">>)),
-    ?assertNotEqual(nomatch,binary:match(Render(Clock#{<<"source">> := <<"system">>}),<<"| system clock |">>)),
-    ?assertNotEqual(nomatch,binary:match(Render(#{}),<<"Clock: N/A">>)).
+    Text=iolist_to_binary(ba_cli_monitor:render(View#{<<"clock">> => Clock})),
+    ?assertMatch({match,_},re:run(Text,<<"^BEAM-Audio Monitor running\n\nTogether\nResponse time: N/A\nQuiet\n\n"
+        "Device +Status +ID +Mic +Speaker +On air\n-+\n$">>)),
+    Green=unicode:characters_to_binary(ba_cli_monitor:render(View,true)),
+    ?assertNotEqual(nomatch,binary:match(Green,<<27,"[32mQuiet",27,"[0m">>)),
+    Red=unicode:characters_to_binary(ba_cli_monitor:render(View#{<<"session">> := Session#{<<"activity">> := <<"on_air">>}},true)),
+    ?assertNotEqual(nomatch,binary:match(Red,<<27,"[31mOn air",27,"[0m">>)),
+    Empty=unicode:characters_to_binary(ba_cli_monitor:render(View#{<<"session">> := Session#{<<"activity">> := <<"empty">>}},true)),
+    ?assertNotEqual(nomatch,binary:match(Empty,<<27,"[90mEmpty",27,"[0m">>)).
 
 render_shared_response_time_and_readiness_test() ->
     View=#{<<"session">> => #{},<<"state">> => <<"authorized">>,<<"devices">> => []},
     Render=fun(P) -> iolist_to_binary(ba_cli_monitor:render(View#{<<"clock">> => #{<<"offset_policy">> => P}})) end,
-    ?assertNotEqual(nomatch,binary:match(Render(#{<<"offset_ms">> => 150,<<"ready">> => true}),<<"Response time: 150 ms\n">>)),
+    ?assertNotEqual(nomatch,binary:match(Render(#{<<"offset_ms">> => 150,<<"ready">> => true,
+        <<"measured_ms">> => 92,<<"measurement_count">> => 2}),<<"Response time: 150 ms\n">>)),
     ?assertNotEqual(nomatch,binary:match(Render(#{<<"offset_ms">> => 800,<<"ready">> => false}),<<"Response time: 800 ms (not ready)">>)),
-    ?assertNotEqual(nomatch,binary:match(Render(#{}),<<"Response time: N/A">>)),
-    ?assertNotEqual(nomatch,binary:match(Render(#{<<"offset_ms">> => 150,<<"ready">> => true,<<"measured_ms">> => 92,<<"measured">> => [80,104]}),
-        <<"Response time: 150 ms  measured: 92 ms average of 2 Devices">>)).
+    ?assertNotEqual(nomatch,binary:match(Render(#{}),<<"Response time: N/A">>)).
 
 render_missing_levels_is_not_silence_test() ->
     Id=binary:copy(<<"A">>,64),Entry=#{<<"state">> => <<"running">>,<<"consent">> => true,<<"available">> => true},
@@ -26,8 +39,7 @@ render_missing_levels_is_not_silence_test() ->
     Text=iolist_to_binary(ba_cli_monitor:render(View)),
     %% Missing levels are left out, never shown as silence.
     ?assertEqual(nomatch,binary:match(Text,<<"-96.0">>)),
-    ?assertNotEqual(nomatch,binary:match(Text,<<"diagnostics unavailable\n">>)),
-    ?assertNotEqual(nomatch,binary:match(Text,<<"running">>)).
+    ?assertMatch({match,_},re:run(Text,<<"Mic - +Speaker - +ON AIR\n">>)).
 
 
 gossiped_levels_keep_the_last_observation_for_each_signal_test() ->
@@ -85,22 +97,35 @@ normal_capabilities_include_label_but_not_metrics_test() ->
         case OldName of false -> os:unsetenv("BA_DEVICE_NAME");_ -> os:putenv("BA_DEVICE_NAME",OldName) end,
         case Old of undefined -> application:unset_env(ba_device,audio_automation);{ok,X} -> application:set_env(ba_device,audio_automation,X) end end.
 
-render_devices_once_with_separators_and_opt_in_color_test() ->
+render_devices_in_app_order_and_opt_in_color_test() ->
     Id=binary:copy(<<"A">>,64),Other=binary:copy(<<"B">>,64),
-    Running=#{<<"state">> => <<"running">>},Disabled=#{<<"state">> => <<"disabled">>},
+    Running=#{<<"state">> => <<"running">>},
     Name = <<"Paavo’s iPhone (2)"/utf8>>,
-    View=#{<<"session">> => #{<<"name">> => <<"Together">>},<<"state">> => <<"authorized">>,
+    View=#{<<"session">> => #{<<"name">> => <<"Together">>,<<"activity">> => <<"on_air">>},<<"state">> => <<"authorized">>,
         <<"devices">> => [#{<<"id">> => Id,<<"name">> => Name,<<"state">> => <<"ok">>,
-            <<"capabilities">> => #{<<"audio">> => #{<<"speaker">> => Running,<<"microphone">> => Disabled,<<"broadcast">> => Disabled}}},
+            <<"capabilities">> => #{<<"audio">> => #{<<"speaker">> => Running,<<"microphone">> => Running,<<"broadcast">> => Running}}},
             #{<<"id">> => Other,<<"state">> => <<"connecting">>}]},
     Plain=unicode:characters_to_binary(ba_cli_monitor:render(View)),
     ?assertEqual(1,length(binary:matches(Plain,Name))),
-    ?assertEqual(nomatch,binary:match(Plain,binary:part(Id,0,12))),
+    ?assertEqual(1,length(binary:matches(Plain,binary:part(Id,0,12)))),
     ?assertEqual(1,length(binary:matches(Plain,binary:part(Other,0,12)))),
-    ?assertEqual(2,length(binary:matches(Plain,list_to_binary(lists:duplicate(83,$-))))),
+    [_,Table]=binary:split(Plain,<<"On air\n\n">>),
+    [Header,_Rule,First,Second,<<>>]=binary:split(Table,<<"\n">>,[global]),
+    ?assertEqual({0,byte_size(Name)},binary:match(First,Name)),
+    ?assertMatch({match,_},re:run(First,<<"Connected +AAAAAAAAAAAA +Mic running +Speaker running +ON AIR$">>)),
+    ?assertMatch({match,_},re:run(Second,<<"^Device +connecting +BBBBBBBBBBBB +Mic - +Speaker - +Air -$">>)),
+    [begin
+         [BeforeFirst,_]=binary:split(First,Label),
+         [BeforeSecond,_]=binary:split(Second,Label),
+         [BeforeHeader,_]=binary:split(Header,Label),
+         ?assertEqual(string:length(BeforeHeader),string:length(BeforeFirst)),
+         ?assertEqual(string:length(BeforeHeader),string:length(BeforeSecond))
+     end || Label <- [<<"Mic">>,<<"Speaker">>]],
     ?assertEqual(nomatch,binary:match(Plain,<<27>>)),
     Color=unicode:characters_to_binary(ba_cli_monitor:render(View,true)),
-    ?assertNotEqual(nomatch,binary:match(Color,<<27,"[32m">>)),
+    [?assertNotEqual(nomatch,binary:match(Color,<<27,"[31m",Live/binary>>))
+     || Live <- [<<"Mic running">>,<<"Speaker running">>,<<"ON AIR">>]],
+    ?assertEqual(nomatch,binary:match(Color,<<27,"[32m">>)),
     ?assertNotEqual(nomatch,binary:match(Color,<<27,"[90m">>)).
 
 render_untrusted_device_names_without_terminal_controls_test() ->
@@ -117,18 +142,14 @@ render_channel_error_and_failure_history_test() ->
             <<"audio_diagnostics">> => #{<<"clock.state">> => <<"synchronized">>,
                 <<"transport.failure.invalid_timing">> => 2}}}]},
     Text=unicode:characters_to_binary(ba_cli_monitor:render(View,true)),
-    ?assertNotEqual(nomatch,binary:match(Text,<<27,"[31m  ! speaker: output_closed">>)),
-    ?assertNotEqual(nomatch,binary:match(Text,<<27,"[90m  Failure history: transport.failure.invalid_timing: 2">>)),
-    ?assertNotEqual(nomatch,binary:match(Text,<<"clock synchronized">>)).
+    ?assertNotEqual(nomatch,binary:match(Text,<<27,"[33m  ! Speaker: output_closed">>)),
+    ?assertNotEqual(nomatch,binary:match(Text,<<27,"[90m  Failure history: transport.failure.invalid_timing: 2">>)).
 
-render_engine_counters_and_analysis_off_test() ->
+render_healthy_rows_stay_one_line_with_engine_diagnostics_test() ->
     View=fun(D) -> #{<<"session">> => #{},<<"state">> => <<"authorized">>,<<"devices">> => [
         #{<<"id">> => binary:copy(<<"A">>,64),<<"state">> => <<"ok">>,<<"capabilities">> => #{<<"audio_diagnostics">> => D}}]} end,
-    Text=iolist_to_binary(ba_cli_monitor:render(View(#{<<"transport.packets">> => 960,<<"transport.late">> => 2,
-        <<"transport.recovered">> => 5,<<"transport.nacks">> => 6,<<"transport.sent">> => 704,<<"transport.retransmits">> => 1}))),
-    ?assertNotEqual(nomatch,binary:match(Text,<<"in  960 pkts  2 late">>)),
-    ?assertNotEqual(nomatch,binary:match(Text,<<"5/6 recovered">>)),
-    ?assertNotEqual(nomatch,binary:match(Text,<<"out 704 sends  1 resent">>)),
-    Off=iolist_to_binary(ba_cli_monitor:render(View(#{<<"diagnostics.analysis">> => false,<<"diagnostics.meters">> => false}))),
-    ?assertNotEqual(nomatch,binary:match(Off,<<"audio analysis off">>)),
-    ?assertEqual(nomatch,binary:match(Off,<<"clock unavailable">>)).
+    Plain=iolist_to_binary(ba_cli_monitor:render(View(#{}))),
+    ?assertEqual(Plain,iolist_to_binary(ba_cli_monitor:render(View(#{<<"transport.packets">> => 960,
+        <<"transport.late">> => 2,<<"transport.recovered">> => 5,<<"transport.sent">> => 704})))),
+    ?assertEqual(Plain,iolist_to_binary(ba_cli_monitor:render(View(#{<<"diagnostics.analysis">> => false,
+        <<"diagnostics.meters">> => false})))).

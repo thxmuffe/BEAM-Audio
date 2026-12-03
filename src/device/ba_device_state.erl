@@ -3,6 +3,9 @@
 -export([configure/0,configure/1,consent/0,capability/2,snapshot/0,exclude/2,excluded/1,blocked/1,contract/3]).
 %% Also read by ba_session_device_handler: what this Device takes requests for.
 -export([unavailable_capabilities/0]).
+-ifdef(TEST).
+-export([session_activity/3]).
+-endif.
 configure() ->
     case ba_settings:env("BA_PLATFORM") of
         "mac" -> configure(#{platform => mac});
@@ -89,13 +92,34 @@ snapshot() ->
                             orelse maps:get(D,Heard,infinity)<10000)) of
                     true -> authorized;false -> disconnected end}
                 || D <- lists:usort(Connected++maps:get(members,Session,[])),not lists:member(D,Banned)],
-            Base#{device_name := LocalName,handler => Handler,devices := Devices,audio := Audio,clock := Clock,
+            SessionView=case Session of
+                #{state := authorized} -> Session#{activity => session_activity(Peers,Handler,Audio)};
+                _ -> Session
+            end,
+            Base#{device_name := LocalName,session := SessionView,handler => Handler,devices := Devices,audio := Audio,clock := Clock,
                 connected_this_run => Connected--Banned,
                 %% Banned for this Session (Unban lifts it); not in the Devices list.
                 banned => Banned,
                 %% Direct gossip paths per neighbour: state and datagrams received.
                 direct => Paths,
                 messages := safe(fun ba_chat:history/0,[])}
+    end.
+
+%% This Device's view of the Session. Remembered contacts and the local
+%% Device do not count as neighbours. A broadcast takes priority.
+session_activity(Peers,Handler,Audio) ->
+    LocalBroadcast=case Handler of
+        #{audio := #{broadcast := #{state := running}}} -> true;
+        _ -> false
+    end,
+    RemoteBroadcast=lists:any(fun
+        (#{source_key := <<"default-output">>,paused := false}) -> true;
+        (_) -> false
+    end,maps:get(offers,Audio,[])),
+    case {LocalBroadcast orelse RemoteBroadcast,Peers} of
+        {true,_} -> on_air;
+        {false,[]} -> empty;
+        {false,_} -> quiet
     end.
 
 media_peers(Audio) ->

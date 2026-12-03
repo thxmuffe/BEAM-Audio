@@ -6,7 +6,8 @@ run_local(Options) ->
     Request=fun(Command) ->
         json:decode(iolist_to_binary(json:encode(ba_sessions:request(Command))))
     end,
-    loop(Request,Options,false,#{}).
+    Path=filename:join(filename:absname(ba_settings:env("BA_STATE_DIR")),"monitor-snapshot.json"),
+    loop(Request,Options#{snapshot_path => Path},false,#{}).
 monitor_request(Request,Command) when is_function(Request,1) -> Request(Command);
 monitor_request(Name,Command) -> ba_cli:request(Name,Command).
 run(A,Root) ->
@@ -16,21 +17,17 @@ run(A,Root) ->
         {ok,Selected} ->
             _=ba_cli:request(Selected,#{<<"method">> => <<"snapshot">>}),
             remember_local(Selected,A),
-            io:format(standard_error,"Monitoring local Device ~s and its current Session. Ctrl-C exits this view.~n",[Selected]),
             Selected;
         error ->
             io:put_chars(standard_error,"Connecting CLI to the Session (audio stays disabled)...\n"),
-            Observer=choose(A,Root),
-            io:format(standard_error,"CLI connected through Device ~s. Audio disabled. Ctrl-C closes this view. The Device stays connected.~n",[Observer]),
-            Observer
+            choose(A,Root)
     end,
     follow_chat(Name,filename:join([Root,"builds/live/chat.log"])),
-    loop(Name,A,maps:get(metrics,A,false),#{}).
+    loop(Name,A#{snapshot_path => ba_cli_store:monitor_snapshot_path(Name)},maps:get(metrics,A,false),#{}).
 %% Live tests: every chat entry the monitored Device sees is appended to a file
 %% Claude can read while the owner tests. One line per entry, never rewritten.
 follow_chat(Name,Path) ->
     ok=filelib:ensure_dir(Path),
-    io:format(standard_error,"Session chat is appended to ~ts~n",[Path]),
     spawn_link(fun() -> chat_loop(Name,Path,sets:new([{version,2}])) end).
 chat_loop(Name,Path,Seen) ->
     Next=try ba_cli:request(Name,#{<<"method">> => <<"snapshot">>}) of
@@ -150,102 +147,232 @@ await_admission(Name,Until,LastState) ->
     end.
 
 loop(Name,A,Metrics,Names) ->
-    try monitor_request(Name,#{<<"method">> => <<"monitor">>,<<"metrics">> => Metrics}) of
-        R -> show(R,Name,A,Names)
+    try session_frames(Name,Metrics,Names) of
+        Frames -> show(Frames,Name,A)
     catch throw:{cli_error,_,Detail} when not (is_map_key(once,A) andalso map_get(once,A) =:= true) ->
         io:put_chars(["Device read failed, retrying: ",safe(error_text(Detail)),"\n"]),
         receive stop_monitor -> ok after maps:get(interval,A,1000) -> loop(Name,A,Metrics,Names) end
     end.
-error_text(#{error := E}) when is_binary(E) -> E;
-error_text(#{error := E}) -> iolist_to_binary(io_lib:format("~p",[E]));
-error_text(_) -> <<"unknown error">>.
-show(R,Name,A,Names) ->
-    Raw=maps:get(<<"result">>,R),
+
+session_frames(Name,Metrics,Names) ->
+    Reply=monitor_request(Name,#{<<"method">> => <<"list_sessions">>}),
+    Tabs=[Tab || #{<<"session">> := Id}=Tab <- maps:get(<<"sessions">>,Reply,[]),is_binary(Id)],
+    Command=#{<<"method">> => <<"monitor">>,<<"metrics">> => Metrics},
+    case Tabs of
+        [] -> [frame_result(monitor_request(Name,Command),Names)];
+        _ -> [session_frame(Name,Tab,Command,Names) || Tab <- Tabs]
+    end.
+session_frame(Name,#{<<"id">> := Scope}=Tab,Command,Names) ->
+    try monitor_request(Name,Command#{<<"session">> => Scope}) of
+        #{<<"result">> := _}=Reply -> frame_result(Reply,Names);
+        #{<<"error">> := Error} -> unavailable_session(Tab,Error)
+    catch throw:{cli_error,_,Detail} -> unavailable_session(Tab,error_text(Detail)) end.
+unavailable_session(Tab,Error) ->
+    #{<<"session">> => maps:with([<<"session">>,<<"name">>],Tab),<<"state">> => <<"unavailable">>,
+      <<"error">> => Error,<<"devices">> => []}.
+frame_result(#{<<"result">> := Raw},Names) ->
     Rows=[case maps:get(<<"name">>,Row,maps:get(maps:get(<<"id">>,Row),Names,<<>>)) of
         <<>> -> Row;N -> Row#{<<"name">> => N}
     end || Row <- maps:get(<<"devices">>,Raw)],
-    Data=Raw#{<<"devices">> := Rows},
-    NextNames=maps:from_list([{maps:get(<<"id">>,Row),N} || Row <- Rows,
-        N <- [maps:get(<<"name">>,Row,<<>>)],N=/=<<>>]),
+    Raw#{<<"devices">> := Rows};
+frame_result(#{<<"error">> := Error},_) -> fail(Error).
+
+error_text(#{error := E}) when is_binary(E) -> E;
+error_text(#{error := E}) -> iolist_to_binary(io_lib:format("~p",[E]));
+error_text(_) -> <<"unknown error">>.
+show(Frames,Name,A) ->
+    Path=maps:get(snapshot_path,A),
+    Snapshot=#{<<"sessions">> => Frames},
+    Saved=case ba_cli_store:replace(Path,Snapshot) of
+        ok -> Path;
+        {error,Reason} -> io:format(standard_error,"Could not save monitor snapshot: ~p~n",[Reason]),undefined
+    end,
     case maps:get(json,A,false) of
-        true -> io:put_chars([json:encode(Data),$\n]);
+        true ->
+            [First|_]=Frames,
+            %% Keep the first Session at its existing location for CLI consumers.
+            Data=case Frames of [_] -> First;_ -> maps:merge(First,Snapshot) end,
+            io:put_chars([json:encode(Data),$\n]);
         false ->
-            case io:columns() of {ok,_} -> io:put_chars(<<27,"[H",27,"[2J">>);_ -> ok end,
-            io:put_chars(render(Data,terminal_color()))
+            case terminal_columns() of {ok,_} -> io:put_chars(<<27,"[H",27,"[2J">>);_ -> ok end,
+            io:put_chars(render_sessions(Frames,terminal_color(),Saved,maps:get(details,A,false)))
     end,
     case maps:get(once,A,false) of
         true -> ok;
-        false -> receive stop_monitor -> ok after maps:get(interval,A,1000) -> loop(Name,A,true,NextNames) end
+        false ->
+            NextNames=maps:from_list([{Id,N} || Frame <- Frames,
+                #{<<"id">> := Id,<<"name">> := N} <- maps:get(<<"devices">>,Frame),N=/=<<>>]),
+            receive stop_monitor -> ok after maps:get(interval,A,1000) -> loop(Name,A,true,NextNames) end
     end.
 render(Data) -> render(Data,false).
-render(Data,Color) ->
+render(Data,Color) -> render_sessions([Data],Color,undefined,false).
+render_sessions(Frames,Color,Path,Details) ->
+    Info=case Path of undefined -> [];_ -> ["more info: ",snapshot_link(Path),"\n"] end,
+    Width=case terminal_columns() of {ok,Cols} -> max(1,Cols-1);_ -> 100 end,
+    ["BEAM-Audio Monitor running\n",Info,"\n",
+     lists:join("\n",[render_session(Frame,Color,Width,Details) || Frame <- Frames])].
+render_session(Data,Color,Width,Details) ->
     Session=maps:get(<<"session">>,Data),Rows=maps:get(<<"devices">>,Data),
-    Header=io_lib:format("Session: ~ts  ~ts  (~ts)~n",[safe(maps:get(<<"name">>,Session,<<>>)),safe(maps:get(<<"session">>,Session,<<>>)),safe(maps:get(<<"state">>,Data))]),
-    Clock=maps:get(<<"clock">>,Data,#{}),
-    Policy=maps:get(<<"offset_policy">>,Clock,#{}),
+    Name=case maps:get(<<"state">>,Data) of
+        <<"idle">> -> "No joined Session";
+        _ -> safe(maps:get(<<"name">>,Session,<<"Session">>))
+    end,
+    Policy=maps:get(<<"offset_policy">>,maps:get(<<"clock">>,Data,#{}),#{}),
     Response=case maps:get(<<"offset_ms">>,Policy,null) of
         Ms when is_integer(Ms) -> [integer_to_list(Ms)," ms",case maps:get(<<"ready">>,Policy,false) of true -> [];false -> " (not ready)" end];
         _ -> "N/A"
     end,
-    Measured=case {maps:get(<<"measured_ms">>,Policy,null),maps:get(<<"measurement_count">>,Policy,undefined)} of
-        {Avg,Count} when is_integer(Avg),is_integer(Count),Count>0 ->
-            ["  measured: ",integer_to_list(Avg)," ms average of ",integer_to_list(Count)," sample",
-             case Count of 1 -> [];_ -> "s" end];
-        {Avg,undefined} when is_integer(Avg) ->
-            Values=maps:get(<<"measured">>,Policy,[]),
-            ["  measured: ",integer_to_list(Avg)," ms average of ",integer_to_list(length(Values))," Device",
-             case length(Values) of 1 -> [];_ -> "s" end];
-        _ -> []
-    end,
-    Names=[device_name(R) || R <- Rows],
-    [Header,clock_line(Clock),"  Response time: ",Response,Measured,"\n",
-     [row_lines(R,Color,length([N || N <- Names,N=:=device_name(R)])>1) || R <- Rows]].
-%% Session time is UTC; each Device reads it itself (time server or its own clock).
-clock_line(#{<<"state">> := <<"synchronized">>,<<"utc_time_ns">> := UTC,<<"age_ns">> := Age}=Clock) when is_integer(UTC),is_integer(Age) ->
-    Time=calendar:system_time_to_rfc3339(UTC div 1000000,[{unit,millisecond},{offset,"Z"}]),
-    Source=case maps:get(<<"source">>,Clock,null) of <<"ntp">> -> maps:get(<<"reference">>,Clock,<<"time server">>);_ -> <<"system clock">> end,
-    Error=case maps:get(<<"last_error">>,Clock,null) of null -> [];E -> io_lib:format(" (time server: ~tp)",[E]) end,
-    ["Clock: ",Time," UTC | ",safe(Source)," | read ",integer_to_list(Age div 1000000000)," s ago",Error,"\n"];
-clock_line(_) -> "Clock: N/A\n".
-%% One Device: its name and channels on one line, then only what has content.
-row_lines(#{<<"id">> := Id,<<"state">> := State}=R,Color,Duplicate) ->
-    Short=binary:part(Id,0,min(12,byte_size(Id))),Name=device_name(R),
-    Title=case Duplicate of true -> [Name," (",Short,")"];false -> Name end,
-    Channels=case maps:find(<<"capabilities">>,R) of
-        error -> tint(State,safe(State),Color);
-        {ok,C} ->
-            Audio=maps:get(<<"audio">>,C,#{}),
-            case map_size(Audio) of
-                0 -> tint(<<"disabled">>,"no audio",Color);
-                _ -> lists:join("  ",[channel(K,maps:get(K,Audio,#{}),State,Color) || K <- [<<"speaker">>,<<"microphone">>,<<"broadcast">>]])
-            end
-    end,
-    [paint("1",Title,Color),"   ",Channels,"\n",diagnostic_lines(R,Color),paint("90",[lists:duplicate(83,$-),"\n"],Color)].
-channel(K,E,Default,Color) ->
-    Status=maps:get(<<"state">>,E,Default),
-    Levels=case maps:find(<<"peak_db">>,E) of
-        {ok,Peak} when is_number(Peak) -> [" ",level(Peak),"/",level(maps:get(<<"rms_db">>,E,null))," dB"];
-        _ -> []
-    end,
-    tint(Status,[K," ",case Status of <<"disabled">> -> "off";_ -> safe(Status) end,Levels],Color).
-diagnostic_lines(R,Color) ->
-    Caps=maps:get(<<"capabilities">>,R,#{}),
-    Errors=[tint(<<"error">>,["  ! ",K,": ",safe(Error),"\n"],Color) ||
-        {K,Entry} <- maps:to_list(maps:get(<<"audio">>,Caps,#{})),
-        Error <- [maps:get(<<"error">>,Entry,<<>>)],Error=/=<<>>,maps:get(<<"state">>,Entry,undefined)=/=<<"unsupported">>],
-    case maps:find(<<"audio_diagnostics">>,Caps) of
-        error -> [Errors,case maps:is_key(<<"audio">>,Caps) of
-            true -> paint("90","  diagnostics unavailable\n",Color);
-            false -> [] end];
-        {ok,D} ->
-            Analysis=case maps:get(<<"diagnostics.analysis">>,D,true) of
-                false -> "  audio analysis off\n";
-                true -> [io_lib:format("  clock ~ts (~ts ns)  sample ~ts ms~n",[safe(maps:get(<<"clock.state">>,D,<<"unavailable">>)),
-                            number(maps:get(<<"clock.remaining_correction_ns">>,D,null)),number(maps:get(<<"diagnostics.age_ms">>,D,null))]),
-                         engine_lines(D)]
-            end,
-            [Analysis,Errors,failure_history_line(D,maps:get(<<"audio_trace">>,Caps,#{}),Color)]
+    Error=case maps:find(<<"error">>,Data) of {ok,E} -> ["  ! ",safe(E),"\n"];error -> [] end,
+    Admins=maps:get(<<"grant_holders">>,Session,[]),
+    Layout=device_layout(Width,Details),
+    DeviceRows=[row_lines(R,Color,Layout,Admins,Details) || R <- Rows],
+    Rule=paint("90",lists:duplicate(Width,$-),Color),
+    [paint("1",fit(Name,Width),Color),"\nResponse time: ",Response,"\n",Error,
+     session_activity(Session,Color),"\n",table_header(Layout,Color),"\n",Rule,"\n",DeviceRows].
+
+session_activity(#{<<"activity">> := <<"on_air">>},Color) -> [paint("31","On air",Color),"\n"];
+session_activity(#{<<"activity">> := <<"quiet">>},Color) -> [paint("32","Quiet",Color),"\n"];
+session_activity(#{<<"activity">> := <<"empty">>},Color) -> [paint("90","Empty",Color),"\n"];
+session_activity(_,_) -> [].
+
+snapshot_link(Path) ->
+    case terminal_columns() of
+        {ok,_} ->
+            case os:getenv("TERM_PROGRAM") of
+                "vscode" -> hyperlink(Path);
+                "iTerm.app" -> hyperlink(Path);
+                %% Apple Terminal and other terminals can open the URL itself.
+                _ -> file_url(Path)
+            end;
+        _ -> safe(Path)
     end.
+hyperlink(Path) ->
+    [<<27,"]8;;">>,file_url(Path),<<27,92>>,safe(filename:basename(Path)),<<27,"]8;;",27,92>>].
+file_url(Path) ->
+    Encoded=uri_string:quote(unicode:characters_to_binary(Path),"/:"),
+    case Encoded of
+        <<"/",_/binary>> -> <<"file://",Encoded/binary>>;
+        _ -> <<"file:///",Encoded/binary>>
+    end.
+
+%% One aligned line per Device. Only errors add lines.
+row_lines(#{<<"id">> := Id,<<"state">> := State}=R,Color,Layout,Admins,Details) ->
+    Caps=maps:get(<<"capabilities">>,R,#{}),
+    Audio=maps:get(<<"audio">>,Caps,#{}),
+    {Name,Instance}=device_label(maps:get(<<"name">>,R,<<>>)),
+    Status={device_status(R,State,lists:member(Id,Admins)),State},
+    IdText=case {Details,Instance} of
+        {true,_} -> ["ID: ",short_id(Id)];
+        {false,<<>>} -> short_id(Id);
+        {false,_} -> Instance
+    end,
+    [device_values(Name,Status,IdText,Audio,R,Color,Layout),"\n",
+     diagnostic_lines(Caps,Audio,Color)].
+
+%% Headings and values use the same widths at each terminal size.
+device_layout(Width,_) when Width<42 -> {name_only,Width};
+device_layout(Width,Details) ->
+    {Gap,StatusWidth,IdWidth,MicWidth,SpeakerWidth,AirWidth,SpeakerLabel}=case Width of
+        W when W>=94 -> {2,18,case Details of true -> 16;false -> 12 end,12,16,8,"Speaker"};
+        W when W>=57 -> {1,10,8,9,9,7,"Spk"};
+        _ -> {1,7,8,7,7,7,"Spk"}
+    end,
+    FieldsWidth=5*Gap+StatusWidth+IdWidth+MicWidth+SpeakerWidth+AirWidth,
+    NameLimit=case Details of true -> max(10,Width-FieldsWidth-16);false -> 30 end,
+    NameWidth=min(NameLimit,Width-FieldsWidth),
+    DelayWidth=case Details of true -> max(0,Width-FieldsWidth-NameWidth-Gap);false -> 0 end,
+    #{widths => [NameWidth,StatusWidth,IdWidth,MicWidth,SpeakerWidth,AirWidth],
+      gap => lists:duplicate(Gap,$ ),speaker => SpeakerLabel,delay => DelayWidth}.
+
+table_header({name_only,Width},Color) -> paint("90",fit("Device",Width),Color);
+table_header(#{widths := [Name,Status,Id,Mic,Speaker,Air],gap := Space,speaker := SpeakerLabel,delay := Delay},Color) ->
+    Columns=[pad("Device",Name),pad("Status",Status),pad("ID",Id),pad("Mic",Mic),pad(SpeakerLabel,Speaker)],
+    Last=case Delay>=5 of true -> [pad("On air",Air),Space,"Delay"];false -> fit("On air",Air) end,
+    paint("90",lists:join(Space,Columns++[Last]),Color).
+
+device_values(Name,_,_,_,_,Color,{name_only,Width}) ->
+    paint("1",fit(Name,Width),Color);
+device_values(Name,Status,Id,Audio,Row,Color,
+              #{widths := [NameWidth,StatusWidth,IdWidth,MicWidth,SpeakerWidth,AirWidth],
+                gap := Space,speaker := SpeakerLabel,delay := DelayWidth}) ->
+    Mic=channel("Mic",maps:get(<<"microphone">>,Audio,#{}),MicWidth),
+    Speaker=channel(SpeakerLabel,maps:get(<<"speaker">>,Audio,#{}),SpeakerWidth),
+    {Air,AirState}=on_air(maps:get(<<"broadcast">>,Audio,#{})),
+    AirText=fit(Air,AirWidth),
+    Head=[paint("1",pad(Name,NameWidth),Color),Space,control_cell(Status,StatusWidth,Color),Space,
+          paint("90",pad(Id,IdWidth),Color),Space,control_cell(Mic,MicWidth,Color),
+          Space,control_cell(Speaker,SpeakerWidth,Color),Space,tint(AirState,AirText,Color)],
+    case maps:get(<<"reported_delay_ms">>,Row,undefined) of
+        Ms when is_integer(Ms),DelayWidth>=5 ->
+            [Head,lists:duplicate(AirWidth-text_width(AirText),$ ),Space,fit([integer_to_list(Ms)," ms"],DelayWidth)];
+        _ -> Head
+    end.
+
+control_cell({Text,State},Width,Color) -> tint(State,pad(Text,Width),Color).
+pad(Text,Width) ->
+    Fitted=fit(Text,Width),
+    [Fitted,lists:duplicate(Width-text_width(Fitted),$ )].
+
+device_status(R,State,Admin) ->
+    Status=case {maps:get(<<"local">>,R,false),State} of
+        {true,_} -> "You";
+        {_,<<"ok">>} -> "Connected";
+        {_,<<"timeout">>} -> "Timed out";
+        {_,<<"observed">>} -> "Observed";
+        {_,<<"idle">>} -> "Not connected";
+        _ -> safe(State)
+    end,
+    Status++case Admin of true -> " · Admin";false -> [] end.
+
+channel(Label,Entry,Width) ->
+    State=maps:get(<<"state">>,Entry,<<"unknown">>),
+    Text=case State of
+        <<"disabled">> -> "off";
+        <<"unsupported">> -> "n/a";
+        <<"unknown">> -> "-";
+        _ -> safe(State)
+    end,
+    Short=case {text_width(Text)+length(Label)+1>Width,State} of
+        {true,<<"running">>} -> "on";
+        {true,<<"waiting">>} -> "wait";
+        {true,<<"observed">>} -> "seen";
+        {true,<<"ready">>} -> "rdy";
+        _ -> Text
+    end,
+    {Label++" "++Short,State}.
+on_air(Entry) ->
+    case maps:get(<<"state">>,Entry,<<"unknown">>) of
+        <<"running">> -> {"ON AIR",<<"running">>};
+        <<"unknown">> -> {"Air -",<<"unknown">>};
+        <<"observed">> -> {"Air -",<<"unknown">>};
+        <<"error">> -> {"Air err",<<"error">>};
+        _ -> {"OFF AIR",<<"disabled">>}
+    end.
+%% Use OTP's terminal character widths for padding, and truncate
+%% between graphemes so accents and emoji stay intact.
+text_width(Text) ->
+    lists:sum([cell_width(C) || C <- unicode:characters_to_list(Text)]).
+cell_width(C) when C<128 -> 1;
+cell_width(C) ->
+    try prim_tty:npwcwidth(C) of N when is_integer(N),N>=0 -> N;_ -> 2
+    catch error:_ -> 2 end.
+fit(Text,Width) ->
+    case text_width(Text)=<Width of
+        true -> Text;
+        false when Width=<3 -> lists:duplicate(Width,$.);
+        false -> [fit_prefix(string:to_graphemes(Text),Width-3),"..."]
+    end.
+fit_prefix([],_) -> [];
+fit_prefix([G|Rest],Left) ->
+    Width=case is_integer(G) of true -> cell_width(G);false -> text_width(G) end,
+    case Width=<Left of true -> [G|fit_prefix(Rest,Left-Width)];false -> [] end.
+
+diagnostic_lines(Caps,Audio,Color) ->
+    Channels=[{<<"microphone">>,"Mic"},{<<"speaker">>,"Speaker"},{<<"broadcast">>,"On air"}],
+    Errors=[tint(<<"error">>,["  ! ",Label,": ",safe(Error),"\n"],Color) ||
+        {Key,Label} <- Channels,Entry <- [maps:get(Key,Audio,#{})],
+        Error <- [maps:get(<<"error">>,Entry,<<>>)],Error=/=<<>>,maps:get(<<"state">>,Entry,undefined)=/=<<"unsupported">>],
+    [Errors,failure_history_line(maps:get(<<"audio_diagnostics">>,Caps,#{}),maps:get(<<"audio_trace">>,Caps,#{}),Color)].
 %% These totals outlive individual media attempts and describe history.
 failure_history_line(D,Trace,Color) ->
     Failures=[io_lib:format("~ts: ~B",[safe(K),V]) ||
@@ -259,47 +386,61 @@ failure_history_line(D,Trace,Color) ->
         [] -> [];
         _ -> paint("90",["  Failure history: ",lists:join("  ",Failures),Recent,"\n"],Color)
     end.
-%% The audio engine's own counters: receiving and/or sending streams.
-engine_lines(D) ->
-    N=fun(K) -> number(maps:get(<<"transport.",K/binary>>,D,null)) end,
-    Receive=case maps:is_key(<<"transport.packets">>,D) of
-        false -> [];
-        true -> io_lib:format("  in  ~ts pkts  ~ts late  ~ts missing  ~ts jumps  ~ts dup  ~ts rej  ~ts/~ts recovered  err ~ts/~ts us~n",
-            [N(K) || K <- [<<"packets">>,<<"late">>,<<"missing_frames">>,<<"jumps">>,<<"duplicates">>,<<"rejected">>,
-                          <<"recovered">>,<<"nacks">>,<<"schedule_error_mean_us">>,<<"schedule_error_max_us">>]])
-    end,
-    Send=case maps:is_key(<<"transport.sent">>,D) of
-        false -> [];
-        true -> io_lib:format("  out ~ts sends  ~ts resent  ~ts errors  ~ts overruns  ~ts jumps  err ~ts us~n",
-            [N(K) || K <- [<<"sent">>,<<"retransmits">>,<<"send_errors">>,<<"capture_overruns">>,<<"capture_jumps">>,<<"capture_error_max_us">>]])
-    end,
-    %% How each connection travels: same network, through NATs, or via TURN.
-    Path=case lists:sum([maps:get(<<"transport.path_",K/binary>>,D,0) || K <- [<<"direct">>,<<"nat">>,<<"relay">>,<<"none">>]]) of
-        0 -> [];
-        _ -> io_lib:format("  path ~ts direct  ~ts through NAT  ~ts relayed  ~ts not connected  ~ts re-routes  ~ts ICE failures~n",
-            [N(K) || K <- [<<"path_direct">>,<<"path_nat">>,<<"path_relay">>,<<"path_none">>,<<"route_changes">>,<<"ice_failures">>]])
-    end,
-    [Receive,Send,Path].
-device_name(#{<<"id">> := Id}=R) ->
-    case maps:get(<<"name">>,R,<<>>) of
-        <<>> -> binary:part(Id,0,min(12,byte_size(Id)));
-        N -> safe(N)
+short_id(Id) -> safe(binary:part(Id,0,min(12,byte_size(Id)))).
+
+%% The app shows the given name first, then the model and Web label.
+%% The second part of a runtime label may be an unshown hardware hostname.
+device_label(<<>>) -> {"Device",<<>>};
+device_label(Name) ->
+    case binary:split(Name,<<" | ">>,[global]) of
+        [Type,Second|Rest] ->
+            {Given,Model}=case safe(Second) of
+                [16#201C|Chars] when Chars=/=[] ->
+                    case lists:reverse(Chars) of
+                        [16#201D|Reversed] -> {lists:reverse(Reversed),Type};
+                        _ -> {[],Type}
+                    end;
+                _ -> case string:prefix(Second,<<Type/binary," ">>) of
+                    nomatch -> {[],Type};
+                    _ -> {[],Second}
+                end
+            end,
+            Parts=[Second|Rest],
+            Web=[<<"Web">> || lists:member(<<"Web">>,Parts)],
+            Last=lists:last(Parts),
+            Instance=case byte_size(Last)>=6 andalso byte_size(Last)=<16 andalso ba_hex:valid(Last,byte_size(Last)) of
+                true -> Last;
+                false -> <<>>
+            end,
+            {lists:join(" ",[safe(P) || P <- [Given,Model]++Web,P=/=[]]),Instance};
+        _ -> {safe(Name),<<>>}
     end.
 terminal_color() ->
     os:getenv("NO_COLOR")=:=false andalso os:getenv("TERM")=/="dumb" andalso
-        case io:columns() of {ok,_} -> true;_ -> false end.
+        case terminal_columns() of {ok,_} -> true;_ -> false end.
+terminal_columns() ->
+    %% An inherited terminal can supply its size even while output is piped.
+    case io:getopts() of
+        Opts when is_list(Opts) ->
+            case proplists:get_value(stdout,Opts,false) of
+                true -> io:columns();
+                false -> {error,enotsup}
+            end;
+        _ -> {error,enotsup}
+    end.
 tint(State,Text,Color) ->
     Code=case State of
-        <<"running">> -> "32";
+        <<"running">> -> "31";
+        <<"ok">> -> "0";
         <<"disabled">> -> "90";
-        <<"error">> -> "31";
-        <<"unavailable">> -> "31";
+        <<"unsupported">> -> "90";
+        <<"unknown">> -> "90";
+        <<"ready">> -> "90";
+        <<"unavailable">> -> "90";
         _ -> "33"
     end,paint(Code,Text,Color).
 paint(Code,Text,true) -> [<<27,"[">>,Code,"m",Text,<<27,"[0m">>];
 paint(_,Text,false) -> Text.
-level(N) when is_number(N) -> io_lib:format("~.1f",[float(N)]);
-level(_) -> "N/A".
 number(true) -> "running";
 number(false) -> "stopped";
 number(N) when is_integer(N) -> integer_to_list(N);

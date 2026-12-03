@@ -53,6 +53,7 @@ with tempfile.TemporaryDirectory(prefix='ba-cli-session-memory-') as directory:
         url = f'ws://127.0.0.1:{port}/reception'
         run('new', 'device', '--devicename', 'creator', '--createsession', '--reception', url)
         creator = inspect('creator')
+        assert creator['session']['activity'] == 'empty', creator['session']
         session_id = creator['session']['session']
         invitation = run('get', 'invitation', '--devicename', 'creator', scalar=True)
         run('new', 'device', '--devicename', 'member', '--joinsession', invitation)
@@ -67,6 +68,24 @@ with tempfile.TemporaryDirectory(prefix='ba-cli-session-memory-') as directory:
         assert local['state'] == 'ok' and 'audio_diagnostics' in local['capabilities']
         assert all(not row['consent'] for row in local['capabilities']['audio'].values())
         print('PASS: CLI shows Session response time and diagnostic JSON without enabling audio or creating an observer', flush=True)
+        def call_member(**command):
+            return run('call', 'device', '--devicename', 'member', '--request', json.dumps(command))
+
+        slot = call_member(method='new_session')['session_id']
+        extra = call_member(method='create_session', session=slot, name='Second monitor Session', receptions=[url])
+        extra_id = extra['session']['session']
+        plain = run('monitor', '--all', '--devicename', 'member', '--once', '--details', scalar=True)
+        snapshot = Path(directory, 'member', 'monitor-snapshot.json')
+        assert plain.startswith('BEAM-Audio Monitor running\nmore info: ' + str(snapshot)), plain
+        assert 'Second monitor Session' in plain and plain.count('Response time:') == 2, plain
+        assert 'ID: ' + identity[:12] in plain, plain
+        assert snapshot.stat().st_mode & 0o077 == 0
+        data = json.loads(snapshot.read_text())
+        assert {f['session']['session'] for f in data['sessions']} == {session_id, extra_id}, data
+        assert all(f['device'] == identity for f in data['sessions']), data
+        assert {f['session']['session']: f['session']['activity'] for f in data['sessions']} == {
+            session_id: 'quiet', extra_id: 'empty'}, data
+        call_member(method='close_session', session=extra['session_id'])
         invitation_file = Path(directory) / 'invitation.txt'
         invitation_file.write_text(invitation + '\n')
         invitation_file.chmod(0o600)

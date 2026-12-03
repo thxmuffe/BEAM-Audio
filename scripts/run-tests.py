@@ -102,7 +102,7 @@ class Test:
         return 'missing Python module: ' + ', '.join(missing) if missing else ''
 
 
-def catalog(product):
+def catalog(product, load_sizes=LOAD_DEVICES):
     result = []
     node = shutil.which('node') or 'node'
     for root in (CORE, product):
@@ -158,7 +158,7 @@ def catalog(product):
                 result.append(Test(f'{root.name}/{relative} [{name}]', command+args,
                     p.parent if p.name.startswith('test_') else root, platform, tuple(required), modules, ()))
     load = CORE/'tests/control/session-load.py'
-    for devices in LOAD_DEVICES:
+    for devices in load_sizes:
         result.append(Test(f'{CORE.name}/tests/control/session-load.py [{devices} Devices]',
             [sys.executable, str(load), '--devices', str(devices)], CORE,
             required=(CORE/'builds/intermediates/control/default/lib/ba_device/ebin',),
@@ -214,14 +214,18 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--product-root', type=Path, default=Path(os.environ.get('OPENSOUND_ROOT', CORE.parent/'OpenSound')))
     parser.add_argument('--list', action='store_true', help='List all suites/variants without executing')
-    parser.add_argument('--all', action='store_true', help='Include regression tests (Session load at 16, 100 and 1000 Devices)')
+    regression = parser.add_mutually_exclusive_group()
+    regression.add_argument('--all', action='store_true', help='Include regression tests (Session load at 16, 100 and 1000 Devices)')
+    regression.add_argument('--regression-size', type=int, choices=LOAD_DEVICES,
+                            help='Run automatic tests plus one Session load regression')
     parser.add_argument('--match', help='Run only names containing this string; explicitly a partial run')
     args = parser.parse_args()
     product = args.product_root.resolve()
     if not (product/'src/Apps').is_dir():
         parser.error(f'OpenSound product checkout not found: {product}')
     prepare_tools()
-    tests = [t for t in catalog(product) if args.all or t.level == 'automatic']
+    load_sizes = LOAD_DEVICES if args.all else (args.regression_size,) if args.regression_size else ()
+    tests = catalog(product, load_sizes)
     selected = [t for t in tests if not args.match or args.match in t.name]
     if not selected:
         parser.error('no matching tests')
@@ -251,7 +255,8 @@ def main():
               + (f' — log: {r["log"]}' if r.get('log') else ''))
     print(dict(Counter(r['status'] for r in results)))
     print(f'Selection: {len(selected)}/{len(tests)} suites/scenarios. Report: {report}')
-    level = 'automatic and regression' if args.all else 'automatic (regression not run; use --all)'
+    level = (f'automatic and {args.regression_size}-Device regression' if args.regression_size
+             else 'automatic and regression' if args.all else 'automatic (regression not run; use --all)')
     print(f'ALL registered {level} tests passed.' if len(selected)==len(tests) and exit_code(results)==0
           else 'Run failed, incomplete, or limited to a subset; see results above.')
     return exit_code(results)

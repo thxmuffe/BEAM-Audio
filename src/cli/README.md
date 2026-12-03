@@ -238,13 +238,24 @@ explicit failure. If the saved Owner is offline, keep it online; if that Session
 ended or was replaced, supply a valid invitation for the current gathering.
 A saved invitation cannot discover or resurrect a different Session.
 
-The table groups channels under one Device name with a separator after each
-Device. Running channels are green, disabled ones grey, and failures red; disabled
-channels omit unused meter columns. Colours are used only in a terminal and can
-be disabled with `NO_COLOR=1`; JSON and redirected output remain uncoloured.
+The monitor shows each open Session, its Response time, and whether it is
+**Empty** (grey), **Quiet** (green), or **On air** (red). The selected Device
+reports On air when it sees a broadcast, Quiet when it has a connected
+neighbour but sees no broadcast, and Empty when it has neither. Each Device takes one line with its name, status, ID, mic,
+speaker and on-air state under aligned headings. Red shows live audio.
+Amber shows errors and waiting states. Errors can add a line. Use `--details` to show the
+Device's signing ID prefix and latest reported delay when space allows. The delay
+comes from the Device's latest audio timing report.
+
+The `more info` link opens `monitor-snapshot.json` in the Device's private
+state directory. In Apple Terminal, Command-double-click the displayed file
+URL. In VS Code, Command-click the link. Each refresh replaces the file with
+the latest readings, including full Device IDs. `--json` also emits the first
+Session in its existing format and adds a `sessions` array for multiple
+Sessions. Colours can be disabled with `NO_COLOR=1`.
 
 Use `--metrics` to request Session meter gossip and include detailed local
-diagnostics in the first frame. Continuous mode also enables this on following
+diagnostics in the first frame. Continuous mode enables metrics on following
 frames. Remote Devices publish meters when their Inspect policy is Always.
 Use `beamaudio inspect device --deviceid ID` for detailed remote diagnostics
 under the Device's Inspect policy.

@@ -1,5 +1,64 @@
 # Current implementation and validation
 
+## Device-owned Session activity — 2026-12-03
+
+The Device includes `session.activity` in its snapshot. A broadcast takes
+priority. Otherwise a connected neighbour means Quiet and no connected
+neighbours means Empty. The app and monitor display that field. Core and web
+unit tests passed. The local CLI integration checked a Quiet Session and an
+Empty Session through the monitor's saved JSON.
+
+## Monitor Session activity — 2026-12-03
+
+The monitor shows green Quiet or red On air above the aligned Device table.
+It uses current broadcast reports or unpaused broadcast offers known to the
+monitor. Core compilation, ten monitor unit tests, and terminal checks at
+48 and 105 columns passed. The layout check used synthetic Device rows.
+
+## Compact monitor rows and live audio color — 2026-12-03
+
+The monitor shows one aligned line per Device with no blank lines between rows.
+Live microphone, speaker and broadcast states use red, matching the app.
+The ten monitor unit tests passed. A terminal output check kept sixteen Device
+rows aligned within 48, 80 and 105 columns.
+
+## Monitor links and Device identity layout — 2026-12-03
+
+The monitor shows two lines per Device, with aligned status, ID and controls
+under the name. Blank lines separate Devices and a single rule introduces
+the list. The private snapshot has a local file link. The app also shows the
+instance ID beside the status. Ten monitor unit tests, terminal output checks
+at 48 and 107 columns, and WebApp syntax checks passed. The file click and
+updated app layout have not been checked by hand.
+
+## Monitor Sessions and VS Code test task — 2026-12-03
+
+- The monitor shows each open Session and writes the latest frame to the
+  Device's private `monitor-snapshot.json`. `--details` shows Device IDs and
+  the latest available playback delay reports. Core compilation and the
+  two-Session CLI check passed. The fixture used no playback hardware.
+  The full test run exposed six unit assertions for the previous layout and
+  escape codes in captured monitor output. Updated the assertions and limited
+  terminal escapes to actual terminal output. All ten monitor unit tests and
+  the focused CLI Session-memory check passed.
+- The workspace's **Run Tests 16** task selects the automatic suites plus the
+  16-Device load regression. The runner's unit checks and the test selection
+  passed. The selected suites were not run as part of setting up the shortcut.
+
+## Terminal monitor Device rows — 2026-12-03
+
+The monitor shows the name and status, then mic, speaker and on-air state.
+Names shorten to fit the terminal. Only channel errors and recorded failures
+add lines. JSON still carries the full diagnostics. Core compilation and
+a focused render check at 48, 80 and 120 columns passed.
+
+## Narrow Device rows — 2026-12-03
+
+The shared OpenSound row reserves one line each for the name and status.
+Both truncate to fit. Removing the initial badge frees space, and widths up
+to 420 px omit the unavailable remote microphone and speaker controls.
+JavaScript syntax and diff checks passed. Visual confirmation is pending.
+
 ## Monitor discovery and Session rename — 2026-12-03
 
 - Monitor requests public capability snapshots through Quiescence gossip.
