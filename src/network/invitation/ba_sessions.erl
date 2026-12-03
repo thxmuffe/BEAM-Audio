@@ -44,15 +44,14 @@ handle_info(restore,#{tabs := Tabs}=S) ->
     [spawn(fun() -> rejoin(Id,Session) end) || #{id := Id,session := Session} <- Tabs,is_binary(Session)],
     {noreply,at_least_one(S)};
 handle_info(_,S) -> {noreply,S}.
-%% An open Session that did not resume on its own (a new Device, or one that
-%% left) joins again from the invitation saved for it.
+%% An open Session the Device has no connection record for (a new Device, or one
+%% that left) joins from the invitation saved for it; one it has resumes by itself.
 rejoin(Id,Session) ->
-    timer:sleep(2000),
     try
+        undefined=in(Id,fun() -> ba_device_store:load(session_connection,undefined) end),
         #{sessions := Saved}=ba_saved_sessions:list(),
         #{link := Link}=maps:get(Session,Saved),
         true=is_binary(Link),
-        #{session := #{state := idle}}=request(#{<<"method">> => <<"snapshot">>,<<"session">> => Id}),
         request(#{<<"method">> => <<"join_session">>,<<"invitation">> => Link,<<"session">> => Id})
     catch _:_ -> ok end.
 handle_cast({connected,Session,Peer},S) ->

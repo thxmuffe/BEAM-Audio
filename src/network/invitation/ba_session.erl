@@ -393,13 +393,15 @@ release_request(Peer,#{startup := #{requested := Requested,ready := Ready}=Start
     S#{startup := Start#{requested := maps:remove(Peer,Requested),ready := lists:delete(Peer,Ready)}};
 release_request(_,S) -> S.
 
-finish_startup(#{startup := #{tried := Tried,resampled := Resampled},active := Active,contacts := Contacts}=S) ->
+finish_startup(#{startup := #{tried := Tried,resampled := Resampled},active := Active,contacts := Contacts,target := Target}=S) ->
     ba_gossip:end_introductions(maps:values(Tried)),
     Summary=#{contacts => length(Contacts),attempts => map_size(Tried),resampled => Resampled,
               connected_contacts => length([P || P <- maps:keys(Tried),ba_direct_path:connected(P)]),
               accepted => map_size(Active)},
     Done = S#{startup := done,startup_result => Summary,searched := true},
-    case map_size(Active) of 0 -> retry_later(Done);_ -> Done end;
+    %% Fewer neighbours than the target (Devices that joined at the same time
+    %% may not have found each other yet): look again later, with growing waits.
+    case map_size(Active)<Target of true -> retry_later(Done);false -> Done end;
 finish_startup(S) -> S.
 
 %% "searching" only until the first search ends; later searches keep the
