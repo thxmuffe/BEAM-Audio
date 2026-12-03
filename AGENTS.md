@@ -5,7 +5,7 @@ The owner makes the commits. Do not commit or push unless asked. Work directly o
 
 For a task with several parts, agree on a short plan and do one step at a time. Do several steps only when the owner asks.
 
-If tooling or process hangs or blocks progress, stop and discuss it with the owner; do not keep retrying or investigating indefinitely.
+Investigate and fix ordinary errors independently. If the work starts dragging on, the same attempts fail repeatedly, or you drift further from the original task, stop and discuss it with the owner. Do not endlessly try new workarounds. Explain what you know, what is blocking progress, and what you recommend next.
 
 Use judgment and focus on the owner's intended goal. Try to minimize lines of code and maximize reuse but not at the expense of readability.
 
