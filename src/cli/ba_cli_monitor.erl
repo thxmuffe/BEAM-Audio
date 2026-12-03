@@ -1,6 +1,9 @@
 %% Console projection of ordinary Session-member observations. No PCM or audio I/O.
 -module(ba_cli_monitor).
 -export([run/2,run_local/1,print_once/2,render/1,render/2]).
+-ifdef(TEST).
+-export([hide_stale/3]).
+-endif.
 %% Embedded launchers use the same monitor loop without a second Device/socket.
 run_local(Options) ->
     Request=fun(Command) ->
@@ -147,11 +150,24 @@ await_admission(Name,Until,LastState) ->
 
 loop(Name,A,Metrics,Names) ->
     try session_frames(Name,#{<<"peer_limit">> => 20},Metrics,Names) of
-        Frames -> show(Frames,Name,A)
+        Frames -> {Shown,Seen}=hide_stale(Frames,maps:get(seen,A,#{}),erlang:monotonic_time(millisecond)),
+                  show(Shown,Name,A#{seen => Seen})
     catch throw:{cli_error,_,Detail} when not (is_map_key(once,A) andalso map_get(once,A) =:= true) ->
         io:put_chars(["Device read failed, retrying: ",safe(error_text(Detail)),"\n"]),
         receive stop_monitor -> ok after maps:get(interval,A,1000) -> loop(Name,A,Metrics,Names) end
     end.
+
+%% A Device that has not answered for STALE_MS is left out (the Session still remembers it):
+%% Seen is when each was last heard, or first listed when it never answered.
+-define(STALE_MS,300000).
+hide_stale(Frames,Seen0,Now) ->
+    Seen=lists:foldl(fun(#{<<"id">> := Id}=Row,Acc) ->
+        case maps:get(<<"state">>,Row,<<>>) of
+            <<"timeout">> -> case maps:is_key(Id,Acc) of true -> Acc;false -> Acc#{Id => Now} end;
+            _ -> Acc#{Id => Now}
+        end end,Seen0,[Row || #{<<"devices">> := Rows} <- Frames,Row <- Rows]),
+    Stale=fun(#{<<"id">> := Id,<<"state">> := <<"timeout">>}) -> Now-maps:get(Id,Seen)>?STALE_MS;(_) -> false end,
+    {[Frame#{<<"devices">> := [Row || Row <- Rows,not Stale(Row)]} || #{<<"devices">> := Rows}=Frame <- Frames],Seen}.
 
 print_once(Name,Timing) ->
     Frames=session_frames(Name,Timing,false,#{}),

@@ -39,14 +39,13 @@ snapshot(#{metrics := Metrics}=Options) when is_boolean(Metrics) ->
             [meter_row(Row,maps:get(Id,Levels,#{})) || #{id := Id}=Row <- [LocalRow|take(Limit,PeerRows)]];
         false -> ReadRows
     end,
-    Names=maps:get(names,maps:get(contacts,Local)),
     Now=erlang:system_time(millisecond),
     Reports=ba_response_time:delay_reports(),
     Privileges=case maps:get(state,Session) of
         authorized -> ba_device_state:device_privileges();
         _ -> #{}
     end,
-    Devices=[maps:merge(named(Row#{privileges => maps:get(Id,Privileges,[])},Names),maps:get(Id,Reports,#{}))
+    Devices=[maps:merge(named(Row#{privileges => maps:get(Id,Privileges,[])}),maps:get(Id,Reports,#{}))
         || #{id := Id}=Row <- Rows],
     #{session => Session,device => Self,clock => maps:get(clock,Local),devices => Devices,
       state => maps:get(state,Session),observed_at_ms => Now}.
@@ -66,9 +65,9 @@ meter_row(Row,Levels) ->
     end,Audio,Levels),
     Row#{capabilities => Caps#{<<"audio">> => Updated}}.
 
-named(#{id := Id}=Row,Names) ->
+named(Row) ->
     Caps=maps:get(capabilities,Row,#{}),
-    case maps:get(<<"device_name">>,Caps,maps:get(Id,Names,<<>>)) of
+    case maps:get(<<"device_name">>,Caps,<<>>) of
         <<>> -> Row;Name -> Row#{name => Name}
     end.
 local_row(Self,Metrics) ->
