@@ -1,7 +1,7 @@
 # Azure Session lab
 
 Copy `.env.example` to `.env` in the sibling OpenSound checkout and fill in
-`AZURE_SUBSCRIPTION` and `AZURE_RESOURCE_GROUP`. Git ignores `.env`; keep it
+`AZURE_SUBSCRIPTION`. Git ignores `.env`; keep it
 private. The Session the Devices join is the saved Session in the master
 `src/device/configuration/device.config`. Then, on macOS, Linux or Windows:
 
@@ -83,12 +83,16 @@ python3 ./azure-lab.py --region australiaeast --status    # also --list, --updat
 ```
 
 With `--region NAME` the lab lives in its own resource group `ba_NAME`, created on
-first use in that region. Its Devices are named `NAME-1 … NAME-N` (so they differ from
-Azure-N in the default group) and `--devices N` counts only that region's Devices.
-Each region has its own network, SSH key and state folder; the Devices of all regions
-join the same Session over the Internet. Without `--region` the group is `AZURE_RESOURCE_GROUP`
-from `.env`, as before. A region can be refused by the subscription's policy or have
-no quota or VM size (Standard_D2_v3): Azure then says so and `--devices` stops.
+first use in that region. The default region is `swedencentral` (group
+`ba_swedencentral`), so `--devices N` alone works there. Devices are named
+`NAME-1 … NAME-N` and `--devices N` counts only that region's Devices. Each region has its
+own network, SSH key and state folder; the Devices of all regions join the same Session
+over the Internet. **`--devices 0`, `--list`, `--status` and `--update` without `--region` cover every `ba_*`
+resource group** (`--devices 0` removes all Devices); with `--region` only that region's.
+`--tear` and `--devices N` act on `--region`, or the default region. `--resource-group NAME` still
+works for an older, existing group (its Devices are named `Azure-N`). A region can be
+refused by the subscription's policy or lack quota or the VM size (Standard_D2_v3): Azure
+then says so and `--devices` stops.
 
 ## Web app on every Device
 

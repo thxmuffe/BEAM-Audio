@@ -69,7 +69,8 @@ def device_settings():
 
 # The release new Device VMs run (.github/workflows/lab-device.yml).
 RELEASE_ASSET = "ba_device-linux-x86_64.tar.gz"
-NAME = "Azure"  # the Devices are NAME-1 … NAME-N; --region sets it to the region
+NAME = "Azure"  # the Devices are NAME-1 … NAME-N: the region (Azure for --resource-group)
+DEFAULT_REGION = "swedencentral"
 
 # --region choices: Azure's region names. Each region gets its own resource group,
 # ba_<region>, created on first use. (Not every subscription may use every region.)
@@ -494,11 +495,11 @@ def tear(az, scope, resource_group, yes):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--subscription", help="default: AZURE_SUBSCRIPTION from .env")
-    parser.add_argument("--resource-group", help="default: AZURE_RESOURCE_GROUP from .env")
+    parser.add_argument("--resource-group", help="work in this existing resource group instead of a region's ba_<region> (its Devices are named Azure-N)")
     parser.add_argument("--region", nargs="?", const="", metavar="NAME",
                         help="work in this Azure region, in its own resource group ba_<region> (created if missing; "
                              "its Devices are named <region>-1 …); without a name: list some regions. "
-                             "Default: the AZURE_RESOURCE_GROUP lab")
+                             "Default: swedencentral. --devices 0, --list, --status and --update without --region cover every region")
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--devices", type=int, metavar="N",
                       help="set the number of Devices to N (Azure-1 … Azure-N), several to a VM: a VM runs Devices until "
@@ -531,16 +532,12 @@ def main():
     for env in dict.fromkeys([Path.cwd() / ".env", ROOT / ".env"]):
         load_env(env)
     subscription = args.subscription or os.environ.get("AZURE_SUBSCRIPTION")
-    resource_group = args.resource_group or os.environ.get("AZURE_RESOURCE_GROUP")
-    if args.region:
-        global NAME
-        if args.resource_group:
-            parser.error("--region chooses the resource group: use one of --region and --resource-group")
-        if not re.fullmatch(r"[a-z0-9]+", args.region):
-            parser.error("--region takes an Azure region name such as australiaeast (see --region alone)")
-        resource_group, NAME = f"ba_{args.region}", args.region
-    if not subscription or not resource_group:
-        parser.error("set AZURE_SUBSCRIPTION and AZURE_RESOURCE_GROUP in .env (see .env.example)")
+    if args.region and args.resource_group:
+        parser.error("--region chooses the resource group: use one of --region and --resource-group")
+    if args.region and not re.fullmatch(r"[a-z0-9]+", args.region):
+        parser.error("--region takes an Azure region name such as australiaeast (see --region alone)")
+    if not subscription:
+        parser.error("set AZURE_SUBSCRIPTION in .env (see .env.example)")
     if args.devices:
         try:
             device_settings()
@@ -549,15 +546,49 @@ def main():
     az = shutil.which("az")
     if not az:
         parser.error("Install Azure CLI and sign in with az login")
+    if args.resource_group:
+        targets = [(args.resource_group, None)]
+    elif args.region or args.tear or args.devices:
+        region = args.region or DEFAULT_REGION
+        targets = [(f"ba_{region}", region)]
+    else:
+        # --devices 0, --list, --status and --update without --region: every region's lab.
+        found = json.loads(command([az, "group", "list", "--subscription", subscription, "--query",
+                                    "[?starts_with(name, 'ba_')].{name:name,location:location}", "-o", "json"], True).stdout)
+        targets = [(g["name"], g["location"]) for g in sorted(found, key=lambda g: g["name"])]
+        if not targets:
+            print("No lab resource groups (ba_<region>) exist.")
+    failed = []
+    for resource_group, region in targets:
+        if len(targets) > 1:
+            print(f"== {resource_group}", flush=True)
+            try:
+                work(args, az, subscription, resource_group, region)
+            except RuntimeError as exc:  # the other regions still get their turn
+                print(f"{resource_group}: {exc}", file=sys.stderr, flush=True)
+                failed.append(resource_group)
+        else:
+            work(args, az, subscription, resource_group, region)
+    if failed:
+        raise RuntimeError(f"failed in {', '.join(failed)}")
+
+
+def work(args, az, subscription, resource_group, region):
+    """The requested action in one resource group; `region` names its Devices (None: Azure)."""
+    global NAME
+    NAME = region or "Azure"
     scope = ["--subscription", subscription, "--resource-group", resource_group]
-    if args.region and command([az, "group", "exists", *scope], True).stdout.strip() != "true":
-        if args.what_if and args.devices:
-            print(f"Would create resource group {resource_group} in {args.region} and set up {args.devices} Devices there.")
+    if command([az, "group", "exists", *scope], True).stdout.strip() != "true":
+        if args.devices == 0:
+            print(f"{resource_group} does not exist: no Devices to remove.")
             return
-        if args.what_if or args.status or args.list or args.tear or args.update:
-            raise RuntimeError(f"no lab in {args.region}: create one with --region {args.region} --devices N")
-        print(f"Creating resource group {resource_group} in {args.region}.", flush=True)
-        command([az, "group", "create", *scope[:2], "--name", resource_group, "--location", args.region, "-o", "none"])
+        if not args.devices or not region:
+            raise RuntimeError(f"no lab in {resource_group}: create one with --devices N")
+        if args.what_if:
+            print(f"Would create resource group {resource_group} in {region} and set up {args.devices} Devices there.")
+            return
+        print(f"Creating resource group {resource_group} in {region}.", flush=True)
+        command([az, "group", "create", *scope[:2], "--name", resource_group, "--location", region, "-o", "none"])
     group = json.loads(command([az, "group", "show", *scope, "-o", "json"], True).stdout)
     state = ROOT / "builds" / "azure-lab" / group["id"].split("/")[2] / group["name"]
     state.mkdir(parents=True, exist_ok=True)
