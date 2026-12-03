@@ -104,8 +104,7 @@ class Test:
 
 def catalog(product):
     result = []
-    node22 = Path('/opt/homebrew/opt/node@22/bin/node')
-    node = str(node22) if node22.is_file() else 'node'
+    node = shutil.which('node') or 'node'
     for root in (CORE, product):
         paths = list(files(root))
         for p in paths:
@@ -125,7 +124,8 @@ def catalog(product):
         for p in paths:
             relative = p.relative_to(root).as_posix()
             if relative == 'src/Apps/WebApp/tests/device-view-browser.mjs':
-                chrome = os.environ.get('BA_TEST_CHROME') or 'C:/Program Files/Google/Chrome/Application/chrome.exe'
+                chrome = os.environ.get('BA_TEST_CHROME') or ('/Applications/Google Chrome.app/Contents/MacOS/Google Chrome'
+                    if sys.platform == 'darwin' else 'C:/Program Files/Google/Chrome/Application/chrome.exe')
                 result.append(Test(f'{root.name}/{relative} (Chromium)',
                     [node, str(p)], root, required=(Path(chrome),)))
             python = p.suffix == '.py' and (p.name.startswith('test_') or
