@@ -32,7 +32,12 @@ if [ -n "${LAB_DEVICE_SHOW:-}" ]; then
   exit 0
 fi
 # The audio engine shipped in the release (no sound device; it carries traffic).
-[ -x "$ROOT/bin/ba_audio_engine" ] && export BA_AUDIO_ENGINE="$ROOT/bin/ba_audio_engine"
+AUDIO=""
+if [ -x "$ROOT/bin/ba_audio_engine" ]; then
+  export BA_AUDIO_ENGINE="$ROOT/bin/ba_audio_engine"
+  # Without this the Device runs no audio worker: its speaker stays "not available".
+  AUDIO="-ba_device audio_automation true"
+fi
 # "ERTS_VSN REL_VSN", with no final newline.
 set -- $(cat "$ROOT/releases/start_erl.data")
 ERTS_VSN=$1 REL_VSN=$2
@@ -42,7 +47,7 @@ mkdir -p "$BA_STATE_DIR"
 # The web service's code (release.sh puts it in web/).
 PA=""
 for dir in "$ROOT"/web/*/ebin; do [ -d "$dir" ] && PA="$PA $dir"; done
-exec "$BINDIR/erlexec" +B d -noshell -boot "$REL/start" -config "$REL/sys.config" ${PA:+-pa $PA} -eval '
+exec "$BINDIR/erlexec" +B d -noshell -boot "$REL/start" -config "$REL/sys.config" $AUDIO ${PA:+-pa $PA} -eval '
     try
         %% With BA_WEB_PORT, this Device also serves the web app (its front end is
         %% in BA_STATE_DIR/webapp) on every address, open to anyone: a lab Device.
