@@ -70,6 +70,23 @@ with tempfile.TemporaryDirectory(prefix='ba-cli-session-') as directory:
             assert time.monotonic() < end, frame
             frame = monitor()
         observer_name = 'ba-monitor-' + session
+        discovered = run('get', 'devices', '--devicename', observer_name)
+        assert len(discovered) == 3, discovered
+        assert any(' | test1 | ' in row['name'] for row in discovered), discovered
+        assert any(' | test2 | ' in row['name'] for row in discovered), discovered
+        # The short command starts an independent audio-disabled CLI and uses
+        # the monitor's saved invitation on its first start.
+        started = subprocess.run([str(CLI)], cwd=ROOT, env=env, capture_output=True, text=True, timeout=30)
+        assert started.returncode == 0, started.stderr
+        run('wait', 'device', '--devicename', 'CLI', '--until', 'admitted', '--timeout', '20s')
+        listing = run('list', '--all', '--json', '--die-off', '2000', '--t-max', '12000')
+        assert len(listing) == 4, listing
+        assert any(' | test1 | ' in row['name'] for row in listing), listing
+        assert any(' | test2 | ' in row['name'] for row in listing), listing
+        run('stop', 'device', '--devicename', 'CLI')
+        restarted = subprocess.run([str(CLI)], cwd=ROOT, env=env, capture_output=True, text=True, timeout=30)
+        assert restarted.returncode == 0, restarted.stderr
+        run('wait', 'device', '--devicename', 'CLI', '--until', 'admitted', '--timeout', '20s')
         observer = run('inspect', 'device', '--devicename', observer_name)
         assert observer['managed']['observer'] and not any(observer['consent'].values())
         # Foreground monitoring can be interrupted without ending membership.
@@ -102,7 +119,7 @@ with tempfile.TemporaryDirectory(prefix='ba-cli-session-') as directory:
         assert not list(Path(directory).glob('*/running.json'))
         print('CLI Session smoke passed: loopback admission, invitation, shared readiness, scoped inspection, teardown; no audio.')
     finally:
-        for name in ['test1', 'test2', 'ba-monitor-' + locals().get('session', '')]:
+        for name in ['CLI', 'test1', 'test2', 'ba-monitor-' + locals().get('session', '')]:
             subprocess.run([str(CLI), 'stop', 'device', '--devicename', name, '--timeout', '2s'],
                            env=env, capture_output=True, timeout=25)
         reception.terminate()

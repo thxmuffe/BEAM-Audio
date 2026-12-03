@@ -5,12 +5,15 @@ main(Args,Root) ->
     %% Compact invitations omit the default Reception; parsing needs app defaults
     %% before a Device has been started (notably the monitor invitation file).
     _=application:load(ba_device),
-    try case lists:member("--help",Args) of
+    try case Args of
+        [] -> start_inspector(Root);
+        _ -> case lists:member("--help",Args) of
         true -> io:put_chars(argparse:help(spec(Root),#{progname => "beamaudio",command => [A || A <- Args,A=/="--help"]}));
         false -> case argparse:parse(Args,spec(Root),#{progname => "beamaudio"}) of
             {ok,A,_,#{handler := F}} -> F(A);
             {error,R} -> io:format(standard_error,"~ts~n",[argparse:format_error(R)]),halt(2)
         end
+    end
     end
     catch
         throw:{cli_error,Code,Detail} -> io:put_chars(standard_error,[json:encode(Detail),$\n]),halt(Code);
@@ -31,6 +34,10 @@ spec(Root) ->
     Device=fun(F,Extra) -> #{arguments => Extra,handler => fun(A) -> F(A) end} end,
     Inspect=Device(fun inspect_device/1,[#{name => deviceid,long => "-deviceid",type => string}]),
     #{help => "Real headless BEAM Audio Devices; no UI or Distributed Erlang.",arguments => Common,commands => #{
+      "list" => #{arguments => [#{name => all,long => "-all",action => {store,true},default => false},
+          #{name => die_off,long => "-die-off",type => {integer,[{min,1},{max,60000}]},default => 2000,help => "Milliseconds without a new answer (default 2000)."},
+          #{name => t_max,long => "-t-max",type => {integer,[{min,1},{max,60000}]},default => 10000,help => "Maximum request lifetime in milliseconds (default 10000)."}],
+          handler => fun list_devices/1},
       "monitor" => #{arguments => [#{name => all,long => "-all",action => {store,true},default => false},
           #{name => invitation_file,long => "-invitation-file",type => string},
           #{name => no_user_state,long => "-no-user-state",action => {store,true},default => false,
@@ -61,6 +68,7 @@ spec(Root) ->
           "session" => Device(fun inspect_session/1,[#{name => sessionid,long => "-sessionid",type => string,required => true}])}},
       "get" => #{commands => #{
           "methods" => #{handler => fun(_) -> emit(ba_device_api:methods()) end},
+          "devices" => Device(fun(A) -> R=request(one_name(A),#{<<"method">> => <<"session_devices">>}),emit(maps:get(<<"result">>,R)) end,[]),
           "web" => Device(fun(A) ->
               R=request(one_name(A),#{<<"method">> => <<"snapshot">>}),
               case maps:get(<<"web_url">>,maps:get(<<"managed">>,R),null) of
@@ -85,6 +93,32 @@ spec(Root) ->
       "stop" => #{commands => #{"device" => Device(fun(A) -> stop(A,<<"stop">>) end,[#{name => all,long => "-all",action => {store,true},default => false}])}},
       "kill" => #{commands => #{"device" => Device(fun(A) -> stop(A,<<"kill">>) end,[#{name => all,long => "-all",action => {store,true},default => false}])}}
     }}.
+%% A reusable, audio-disabled CLI Device. Its own saved Sessions return at
+%% startup. On first use, the monitor's selected invitation is also useful.
+start_inspector(Root) ->
+    Name="CLI",
+    case ba_cli_store:read(Name) of
+        {error,not_running} ->
+            A=#{devicename => Name,createsession => false,observer => true,enable => "",until => "endpoint"},
+            First=not ba_cli_store:has_state(Name),
+            Args=case {First,ba_cli_store:last_session()} of
+                {true,{ok,Link}} -> A#{joinsession => binary_to_list(Link)};
+                _ -> A
+            end,
+            _=new_device(Args,Root),
+            io:put_chars("CLI Device started.\n");
+        {ok,_} -> _=request(Name,#{<<"method">> => <<"snapshot">>}),io:put_chars("CLI Device is already running.\n");
+        {error,R} -> fail(1,R)
+    end.
+list_devices(A) ->
+    case maps:get(all,A,false) of true -> ok;false -> fail(2,<<"Use beamaudio list --all.">>) end,
+    Name=case maps:find(devicename,A) of {ok,_} -> one_name(A);error -> "CLI" end,
+    R=request(Name,#{<<"method">> => <<"session_devices">>,<<"die_off_ms">> => maps:get(die_off,A),<<"t_max_ms">> => maps:get(t_max,A)}),
+    Rows=maps:get(<<"result">>,R),
+    case maps:get(json,A,false) of
+        true -> emit(Rows);
+        false -> [io:format("~ts  ~ts~n",[maps:get(<<"name">>,Row),maps:get(<<"id">>,Row)]) || Row <- Rows],ok
+    end.
 %% The standard Device with its web service; the front end is the product's, so
 %% --assets (or BA_WEB_ASSETS) names it. A running Device is used as it is.
 web(A,Root) ->

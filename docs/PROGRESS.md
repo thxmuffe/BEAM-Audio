@@ -1,5 +1,26 @@
 # Current implementation and validation
 
+## CLI Quiescence requests — 2026-12-03
+
+- `beamaudio` starts a detached, audio-disabled CLI Device; `list --all` asks
+  for responding Session Devices. The die-off limit and maximum can be supplied
+  in milliseconds. Signed request and response records carry their UTC deadline
+  and stop being accepted or forwarded after it, subject to clock accuracy.
+- Compiled and checked expiry boundaries plus isolated CLI Session integration.
+  The protocol needs updated builds on requesters, responders and intermediate
+  gossip Devices; it has not been deployed or verified in the live Session.
+
+## Inspector session-wide Device request — 2026-12-03
+
+- Added a signed gossip request and bounded reply collector, defaulting to a two-second idle timeout without a new author and a ten-second
+  deadline. It returns responding
+  Device IDs and public names; silence is not proof of absence. Join's existing
+  eight-second search and contact pacing are unchanged.
+- `beamaudio get devices --devicename NAME` uses the selected Session Device.
+  The core compiled and the isolated three-Device loopback CLI integration
+  passed. It has not been deployed or checked against the live Session; older
+  Devices cannot forward or answer the new gossip topics.
+
 ## Windows startup, Internet ICE and 5 s Response time — 2026-12-03
 
 - Fixed Windows web startup's missing Elixir environment, packaging's old

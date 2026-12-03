@@ -1,6 +1,6 @@
 %% Signed record format and topic rules. No process or transport state.
 -module(ba_gossip_record).
--export([sign/5,check/3,topic/1,alive/3,delivery/1,forwarding/1,retained/1]).
+-export([sign/5,check/3,topic/1,alive/3,alive/4,delivery/1,forwarding/1,retained/1]).
 -define(SKEW_MS,300000).
 %% Every record fits one datagram (PLAN 4c step 2): a signed record of at most
 %% this many bytes, sealed alone in a records message, stays under the limit.
@@ -16,6 +16,12 @@
 
 alive(Topic,Rev,Now) ->
     case maps:get(lifetime,topic(Topic)) of infinity -> true;Life -> Rev+Life>Now end.
+%% Session-wide requests and answers carry their signed absolute deadline.
+alive(<<"collect_request:",_/binary>>=Topic,#{<<"expires_ms">> := End},Rev,Now) ->
+    alive(Topic,Rev,Now) andalso End>Now andalso End>=Rev andalso End-Rev=<60000;
+alive(<<"collect_answer:",_/binary>>=Topic,#{<<"expires_ms">> := End},Rev,Now) ->
+    alive(Topic,Rev,Now) andalso End>Now andalso End>=Rev andalso End-Rev=<60000;
+alive(Topic,_,Rev,Now) -> alive(Topic,Rev,Now).
 %% ---- Records (pure) ----------------------------------------------------------------
 %% A COSE_Sign1 (ba_cose) in CBOR. The subject is sent only for records
 %% addressed to one Device; otherwise the topic says whose it is (the
@@ -42,7 +48,7 @@ check(Packet,#{session := Session,invitation := Invitation},Now) ->
         Subject=case Addressed of [] -> subject(Topic,Author,Session);_ -> maps:get(<<"subject">>,Body) end,
         true=ba_authentication:joined(Session,Author,Join,Invitation),
         ok=valid(Author,Subject,Topic,Value,Session),
-        true=is_integer(Rev) andalso Rev>0 andalso Rev=<Now+?SKEW_MS andalso alive(Topic,Rev,Now),
+        true=is_integer(Rev) andalso Rev>0 andalso Rev=<Now+?SKEW_MS andalso alive(Topic,Value,Rev,Now),
         {ok,#{author => Author,subject => Subject,topic => Topic,value => Value,revision => Rev}}
     catch _:_ -> error end.
 
@@ -125,6 +131,13 @@ topic(<<"stream:",Source/binary>>) when byte_size(Source)>0,byte_size(Source)=<1
 topic(<<"kept:",Promise/binary>>) ->
     #{subject := self,lifetime := infinity}=topic(Promise),
     #{subject => device,lifetime => infinity,check => fun kept/1};
+%% Bounded session-wide requests and their signed, per-author answers.
+topic(<<"collect_request:",Id/binary>>) when byte_size(Id)=:=32 ->
+    true=ba_hex:valid(Id,32),
+    #{subject => session,lifetime => 60000,now_only => true,check => fun ba_quiescence:valid_request/1};
+topic(<<"collect_answer:",Id/binary>>) when byte_size(Id)=:=32 ->
+    true=ba_hex:valid(Id,32),
+    #{subject => session,lifetime => 60000,now_only => true,check => fun ba_quiescence:valid_answer/1};
 %% A read of one Device's private state (ba_reads), addressed to it.
 topic(<<"request:",Id/binary>>) when byte_size(Id)=:=32 ->
     true=ba_hex:valid(Id,32),

@@ -17,6 +17,11 @@ history and the 2026-11-21 on-device checklists, is in git history.
 
 ## Now
 
+The CLI can start an audio-disabled Device and ask for responding Session
+Devices using a bounded Quiescence request. Update participating builds and
+check it on a live, connected Session; unreachable and older Devices cannot be
+counted. The join search retains its existing deadline and attempt pacing.
+
 
 **Azure Session lab.** The [lab](../tests/lab/README.md) creates N new Linux
 Device VMs (`azure-lab.py --devices N`) from the published Linux release, and

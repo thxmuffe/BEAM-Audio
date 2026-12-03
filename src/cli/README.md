@@ -322,6 +322,35 @@ shape. Permission denial/disconnection also remains visible, never fake silence.
 Native capture/playback and physical timing are not enabled or qualified merely
 by running this command. A “running” state alone is not proof of sound.
 
+## List responding Session Devices
+
+```sh
+beamaudio                         # starts the audio-disabled CLI Device
+beamaudio list --all              # names and IDs of responders
+beamaudio list --all --json
+beamaudio list --all --die-off 2000 --t-max 10000  # milliseconds
+beamaudio get devices --devicename ba-monitor-SESSION_ID
+```
+
+The first command starts the persistent CLI Device and returns to the shell.
+It restores its saved Session on subsequent starts. On its first start, it uses
+the monitor's last saved invitation if available; otherwise it starts idle.
+Run `beamaudio` again to check that it is already running. `list --all` uses
+this Device, or `--devicename NAME` selects another local CLI Device.
+
+The selected Inspector sends a signed Session-wide request and prints the IDs
+and public names of the Devices that reply. The collection ends after quiescence (two seconds without a new Device reply)
+or at the ten-second deadline, whichever comes first. The signed request and
+answers carry the deadline; Devices reject or stop forwarding them after it.
+The two CLI limits are milliseconds, individually configurable from 1 to 60000.
+The network expiry uses UTC, so badly skewed Device clocks can cause early or
+late expiry. This is a list of
+responders, not proof of every Session member: disconnected Devices, delayed or
+lost messages, and older builds that do not support this request may be absent.
+The request and replies travel through the connected gossip graph, so all
+intermediate Devices must also support this protocol. The Inspector itself is
+included. No private metrics, logs or audio are requested.
+
 ## Inspect consent and log downloads
 
 The Device's **Inspect** choice gates private metrics, meters, playback analysis

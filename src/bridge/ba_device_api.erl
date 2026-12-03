@@ -4,7 +4,7 @@
 %% Public owner-local commands. The generic CLI uses this list directly;
 %% command arguments and their validation belong to the Device API below.
 methods() -> lists:usort(client_methods()++[
-    <<"monitor">>,<<"readiness">>,<<"configuration">>,<<"capabilities">>,
+    <<"monitor">>,<<"session_devices">>,<<"readiness">>,<<"configuration">>,<<"capabilities">>,
     <<"network_changed">>,<<"audio_lifecycle">>]).
 %% The one list of commands an app window may send (web, Mac, iOS, Windows).
 client_methods() ->
@@ -57,6 +57,8 @@ command(#{<<"method">> := <<"inspect">>,<<"device">> := Device}=R) ->
             false -> ba_reads:read(Device,#{<<"read">> => <<"capabilities">>,<<"metrics">> => true},8000)
         end
     end;
+command(#{<<"method">> := <<"session_devices">>}=R) ->
+    ba_quiescence:collect(<<"devices">>,maps:get(<<"die_off_ms">>,R,2000),maps:get(<<"t_max_ms">>,R,10000));
 command(#{<<"method">> := <<"monitor">>}=R) -> {ok,ba_monitor:snapshot(#{metrics => maps:get(<<"metrics">>,R,false),plain => maps:get(<<"plain">>,R,[])})};
 command(#{<<"method">> := <<"readiness">>}=R) ->
     {ok,readiness(ba_device_state:snapshot(),maps:get(<<"previous">>,R,#{}))};

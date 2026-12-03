@@ -44,6 +44,10 @@ deliver(#{author := A,topic := <<"chat:",Id/binary>>,value := #{<<"text">> := Te
         undefined -> ok;
         Chat -> Chat ! {chat_line,A,Id,Text,R div 1000},ok
     end;
+deliver(#{author := A,topic := <<"collect_request:",Id/binary>>,value := V}) ->
+    ba_quiescence:request(A,Id,V);
+deliver(#{author := A,topic := <<"collect_answer:",Id/binary>>,value := V}) ->
+    ba_quiescence:answer(A,Id,V);
 deliver(#{author := A,topic := <<"request:",_/binary>>,value := V,revision := R}) ->
     ba_requests:deliver(A,V,R);
 deliver(#{author := A,topic := <<"neighbour">>,value := #{<<"join">> := Join,<<"decision">> := Decision}}) ->

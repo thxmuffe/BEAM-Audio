@@ -101,7 +101,7 @@ accept(L,Parent) ->
                 {ok,B} ->
                     try
                         Request=json:decode(B),
-                        Reply=gen_server:call(Parent,{request,Request},20000),
+                        Reply=gen_server:call(Parent,{request,Request},request_timeout(Request)),
                         ok=gen_tcp:send(S,[json:encode(Reply),$\n]),
                         case {maps:get(<<"method">>,Request,<<>>),maps:get(error,Reply,invalid)} of
                             {<<"stop">>,null} -> gen_server:cast(Parent,stop);
@@ -159,7 +159,7 @@ call(Record,Request) ->
         {ok,S} ->
             try
                 ok=gen_tcp:send(S,[json:encode(Request#{<<"instance">> => maps:get(<<"instance">>,Record)}),$\n]),
-                case gen_tcp:recv(S,0,20000) of
+                case gen_tcp:recv(S,0,request_timeout(Request)+2000) of
                     {ok,B} -> try json:decode(B) of Reply -> {ok,Reply}
                               catch error:_ -> {error,invalid_response} end;
                     E -> E
@@ -170,3 +170,7 @@ call(Record,Request) ->
 connect(#{<<"socket">> := Path},Opts) when is_binary(Path) -> gen_tcp:connect({local,Path},0,[local|Opts],1000);
 connect(#{<<"port">> := Port},Opts) when is_integer(Port) -> gen_tcp:connect({127,0,0,1},Port,Opts,1000);
 connect(_,_) -> {error,endpoint_pending}.
+
+%% A Quiescence request may intentionally wait longer than ordinary commands.
+request_timeout(#{<<"method">> := <<"session_devices">>,<<"t_max_ms">> := Ms}) when is_integer(Ms),Ms>0,Ms=<60000 -> max(20000,Ms+10000);
+request_timeout(_) -> 20000.

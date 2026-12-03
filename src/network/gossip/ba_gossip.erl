@@ -271,7 +271,7 @@ handle_info({path_connected,Peer},#{id := Id,context := C,records := R}=S) when 
     Now=utc(),
     [send_record(Peer,frame(Kind,P),S)
         || #{author := A,packet := P,topic := T,revision := Rev}=Record <- maps:values(R),
-           ba_gossip_record:alive(T,Rev,Now), Definition <- [ba_gossip_record:topic(T)],
+           ba_gossip_record:alive(T,maps:get(value,Record),Rev,Now), Definition <- [ba_gossip_record:topic(T)],
            Kind <- greeting(ba_gossip_record:delivery(Definition),A=:=Id),should_forward(Record,Definition)],
     {noreply,S};
 handle_info({reception_event,_,connected},#{setup_pending := Pending}=S) ->
@@ -284,7 +284,8 @@ greeting(river,_) -> [<<"river">>];
 greeting(neighbour,true) -> [<<"neighbour">>];
 greeting(_,_) -> [].
 
-should_forward(Record,Definition) ->
+should_forward(#{topic := Topic,value := Value,revision := Rev}=Record,Definition) ->
+    ba_gossip_record:alive(Topic,Value,Rev,utc()) andalso
     case ba_gossip_record:forwarding(Definition) of
         always -> true;
         until_handled -> not ba_gossip_events:handled(Record)
@@ -372,7 +373,7 @@ applied(Peer,Key,Packet,#{subject := Subj,revision := Rev}=Record,Definition,Via
             [ba_gossip_events:consider(Record,Peer) || should_forward(Record,Definition)],S;
         {Delivery,_} ->
             Next=case Delivery of
-                river -> broadcast(<<"river">>,Peer,Packet,S),S;
+                river -> [broadcast(<<"river">>,Peer,Packet,S) || should_forward(Record,Definition)],S;
                 neighbour -> remember_neighbour(Peer,Key,S);
                 _ -> S
             end,
@@ -558,7 +559,7 @@ banned() ->
 %% Observations past their topic's lifetime are gone, on every Device alike.
 expire(#{next_expiry := Next}=S,Now) when Now<Next -> S;
 expire(#{records := R}=S,Now) ->
-    Gone=[K || {K,#{topic := Topic,revision := Rev}} <- maps:to_list(R),not ba_gossip_record:alive(Topic,Rev,Now)],
+    Gone=[K || {K,#{topic := Topic,value := Value,revision := Rev}} <- maps:to_list(R),not ba_gossip_record:alive(Topic,Value,Rev,Now)],
     [ets:delete(ba_session_scope:table(?MODULE),K) || K <- Gone],
     S#{records := maps:without(Gone,R),next_expiry => Now+60000}.
 %% A news topic's every record is new, even with the same value as before:
