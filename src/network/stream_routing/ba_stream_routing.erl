@@ -1,15 +1,46 @@
 %% Route selection and addressed stream control. The subscription owner
 %% executes these transitions so there is one decision at a time for a feed.
 -module(ba_stream_routing).
--export([inputs/4,observe/2,probe/1,reset/1,received_flow/4,send/3]).
+-export([inputs/4,track/5,remove/2,observe/2,probe/1,reset/1,received_flow/4,received_observation/4,send/3]).
 
 observe(Rows,S) -> update_feeds(fun(F,At) -> ba_audio_feed:observe(Rows,At,F) end,S).
 probe(S) -> schedule_feed_probe(update_feeds(fun ba_audio_feed:probe/2,maps:remove(feed_probe,S))).
-reset(S) -> maps:remove(feeds,S).
+reset(S) -> maps:without([feeds,route_inputs],S).
+
+%% A media worker owns one neighbour connection. SSRC groups the inputs for
+%% the native receiver that authenticates and deduplicates their packets.
+track(Worker,Ssrc,Conn,Target,S) ->
+    Known=maps:get(route_inputs,S,#{}),
+    Old=maps:get(Worker,Known,undefined),
+    Next=S#{route_inputs => Known#{Worker => {Ssrc,Conn,Target}}},
+    refresh_tracks(lists:usort([Ssrc|case Old of {Previous,_,_} -> [Previous];_ -> [] end]),Next).
+
+remove(Worker,S) ->
+    case maps:take(Worker,maps:get(route_inputs,S,#{})) of
+        {{Ssrc,_,_},Rest} -> refresh_tracks([Ssrc],S#{route_inputs => Rest});
+        error -> S
+    end.
+
+refresh_tracks(Ssrcs,S) ->
+    lists:foldl(fun(Ssrc,Acc) ->
+        Inputs=maps:from_list([{Conn,Target} || {Stream,Conn,Target} <- maps:values(maps:get(route_inputs,Acc)),Stream=:=Ssrc]),
+        Feeds=maps:get(feeds,Acc,#{}), Key={stream,Ssrc},
+        Feed=maps:get(Key,Feeds,ba_audio_feed:new(Ssrc)),
+        {Next,Actions}=ba_audio_feed:inputs(Inputs,erlang:monotonic_time(millisecond),Feed),
+        send_feed_actions(Actions),
+        Updated=case map_size(Inputs) of 0 -> maps:remove(Key,Feeds);_ -> Feeds#{Key => Next} end,
+        schedule_feed_probe(Acc#{feeds => Updated})
+    end,S,Ssrcs).
 
 received_flow(Peer,Key,#{<<"attempt">> := Attempt,<<"held">> := Held},Providers) ->
     case maps:get({Peer,Key},Providers,undefined) of
         #{attempt := Attempt,media := Media} -> gen_server:cast(Media,{flow,Held});
+        _ -> ok
+    end.
+
+received_observation(Peer,Key,#{<<"attempt">> := Attempt,<<"observation">> := Observation},Providers) ->
+    case maps:get({Peer,Key},Providers,undefined) of
+        #{attempt := Attempt,media := Media} -> gen_server:cast(Media,{observation,Observation});
         _ -> ok
     end.
 
@@ -55,7 +86,8 @@ update_feeds(_,S) -> S.
 
 send_feed_actions(Actions) ->
     lists:foreach(fun({Action,{Peer,Key,Attempt}}) ->
-        send(Peer,<<"flow:",Key/binary>>,fun() -> ba_stream_format:flow(Attempt,Action=:=hold) end)
+        Observation=case Action of hold -> <<"duplicate">>;resume -> <<"needed">> end,
+        send(Peer,<<"observation:",Key/binary>>,fun() -> ba_stream_format:observation(Attempt,Observation) end)
     end,Actions).
 
 %% A stream setup message to one Device: the value sent, or undefined when it

@@ -185,6 +185,12 @@ a_direct_record_goes_only_to_its_subject_and_is_not_kept_test() ->
             ?assertEqual(maps:get(records,S2),maps:get(records,S3)),
             receive {stream_setup,A,_,{flow,<<"music">>,Flow}} -> ok
             after 1000 -> error(hold_not_delivered) end,
+            Observation=ba_stream_format:observation(binary:copy(<<"A">>,32),<<"duplicate">>),
+            Packet2=ba_gossip_record:sign(C,A,AKey,{maps:get(id,S),<<"observation:music">>,Observation},now_ms()),
+            S4=target(A,Packet2,S3),
+            ?assertEqual(maps:get(records,S3),maps:get(records,S4)),
+            receive {stream_setup,A,_,{observation,<<"music">>,Observation}} -> ok
+            after 1000 -> error(observation_not_delivered) end,
             ?assert(is_binary(Out))
         after unregister(ba_audio_receiver) end
     end).

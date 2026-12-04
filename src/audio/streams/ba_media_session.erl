@@ -105,6 +105,9 @@ handle_cast({flow,Held},#{role := provider}=S) when is_boolean(Held) ->
         true -> {noreply,S};
         false -> Next=S#{held => Held},send_routes(Next),{noreply,Next}
     end;
+%% The provider decides locally how to respond to the listener's observation.
+handle_cast({observation,<<"duplicate">>},#{role := provider}=S) -> handle_cast({flow,true},S);
+handle_cast({observation,<<"needed">>},#{role := provider}=S) -> handle_cast({flow,false},S);
 %% The receiver's connection (first, or new after a network change): answer
 %% with a fresh connection of our own; the stream goes there once ICE connects.
 handle_cast({signal,#{<<"kind">> := <<"signal.endpoint">>}=P},#{role := provider}=S) ->
@@ -147,6 +150,7 @@ handle_info({ba_audio_engine,_,#{event := <<"ice_state">>,conn := Conn,state := 
     {noreply,ice_state(State,E,S)};
 %% The connection being replaced failed before its successor connected.
 handle_info({ba_audio_engine,_,#{event := <<"ice_state">>,conn := Old,state := <<"failed">>}},#{old_conn := Old}=S) ->
+    case S of #{role := receiver,owner := Owner} -> Owner ! {audio_input_closed,self()};_ -> ok end,
     {noreply,retire(S)};
 handle_info(network_check,#{role := receiver}=S) ->
     erlang:send_after(?NETWORK_CHECK,self(),network_check),
@@ -167,10 +171,11 @@ handle_info({'DOWN',_,process,_,_},S) -> logger:debug("Audio route stops with it
 handle_info(_,S) -> {noreply,S}.
 
 terminate(_,#{engine := Engine}=S) ->
+    case S of #{role := receiver,owner := Owner} -> Owner ! {audio_input_closed,self()};_ -> ok end,
     [try ba_audio_engine:command(Engine,#{op => disconnect,conn => C},1000) catch exit:_ -> ok end || K <- [conn,old_conn],{ok,C} <- [maps:find(K,S)]],
     case S of
         #{role := receiver,ssrc := Ssrc,open := true} ->
-            try ba_audio_engine:command(Engine,#{op => stop_speaker,ssrc => Ssrc},1000) catch exit:_ -> ok end;
+            try ba_audio_engine:command(Engine,#{op => stop_speaker,ssrc => Ssrc,owner => maps:get(attempt,S)},1000) catch exit:_ -> ok end;
         _ -> ok
     end,ok;
 terminate(_,_) -> ok.
@@ -249,9 +254,13 @@ ice_state(State,E,#{peer := Peer}=S) when State=:= <<"connected">>;State=:= <<"c
                 error -> ok
             end,
             %% The stream now runs here: the replaced connection can go.
-            count(route_changes,retire(maps:remove(reconnecting,S#{path := Path})))
+            input_ready(count(route_changes,retire(maps:remove(reconnecting,S#{path := Path}))))
     end;
 ice_state(_,_,S) -> S.
+input_ready(#{role := receiver,open := true,ssrc := Ssrc,conn := Conn,path := Path,owner := Owner,peer := Peer}=S)
+        when Path=/=none,Path=/=failed ->
+    Owner ! {audio_input,self(),Ssrc,Conn,Peer},S;
+input_ready(S) -> S.
 send_routes(#{role := provider,source := Source}=S) ->
     Routes=case S of
         #{held := true} -> [];
@@ -279,11 +288,12 @@ start_speaker(#{engine := Engine}=S) ->
     case ba_clock:presentation([]) of
         {ok,#{offset_ms := Delay}} ->
             C=#{op => start_speaker,ssrc => maps:get(ssrc,S),rate => maps:get(rate,S),position => maps:get(position,S),
-                delay_ms => Delay,key => maps:get(key,S),gain => maps:get(gain,S),packet_index => maps:get(packet_index,S)},
+                delay_ms => Delay,key => maps:get(key,S),gain => maps:get(gain,S),packet_index => maps:get(packet_index,S),
+                owner => maps:get(attempt,S)},
             %% Starting the first speaker activates the OS audio session, which
             %% can take seconds on iPhone.
             case ba_audio_engine:command(Engine,C,15000) of
-                {ok,_} -> maps:get(owner,S) ! {audio_transport,self(),open},S#{open := true,delay => Delay};
+                {ok,_} -> maps:get(owner,S) ! {audio_transport,self(),open},input_ready(S#{open := true,delay => Delay});
                 {error,<<"clock mapping required",_/binary>>} -> erlang:send_after(?HEARTBEAT,self(),retry_speaker),S;
                 %% E.g. the OS audio session cannot be activated right now
                 %% (another app holds it, or this app is in the background).

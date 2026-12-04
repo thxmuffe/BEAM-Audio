@@ -39,16 +39,19 @@ unmatched observations alone cannot be used to select a route.
 and its cumulative `dropped` count, or `undefined` before the first batch.
 The packet thread records metadata without waiting for the reporter.
 
-For multipath audio, the media setup registers authorized input connections
-with `ba_audio_receiver:input_routes/3` for one original publication
-incarnation. The selector holds a redundant input after 16 consecutive
+For multipath audio, connected media workers register their neighbour and
+connection with the receiver. Inputs with the same SSRC are grouped for route
+selection. Workers sharing a stream and key use one native receiver, whose
+replay window identifies duplicate packets. The selector holds an input after 16 consecutive
 duplicate packets confirm that another input was timely and supplied the
 same audio. It probes a held input after five seconds, with the current
 input still active. Removing the active input wakes a standby immediately.
-A signed, addressed `flow:<source>` record applies only to the requesting
-Device's matching attempt. It changes packet delivery while keeping ICE
-and the subscription open. Native forwarding supplies the real multipath
-inputs in the next step.
+A signed, addressed `observation:<source>` message reports duplicate audio
+or that audio is needed again for a matching attempt. The provider chooses how
+to respond. Its current policy pauses or resumes packet delivery while keeping
+ICE and the subscription open. The ordinary subscription still starts one upstream
+worker. Multiple upstream workers and a Session-level diamond have not yet
+been exercised through the normal subscription path.
 
 Pause, unsubscribe, consent withdrawal, Contract revocation and source incarnation
 changes fence affected media. Recovery negotiates a fresh eligible attempt instead

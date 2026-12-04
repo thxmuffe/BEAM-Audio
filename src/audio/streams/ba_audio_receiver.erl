@@ -201,6 +201,13 @@ on_info({not_kept,Key,Seen},#{sources := Sources}=S) ->
 on_info({publication_observed,Peer,Key},S) ->
     {noreply,publication_lapse({Peer,Key},S)};
 on_info(audio_engine_ready,S) -> {noreply,queue(ba_stream_routing:reset(S))};
+on_info({audio_input,Pid,Ssrc,Conn,Peer},S) ->
+    case transport(Pid,S) of
+        {receiver,_,#{intent := #{source_key := Key},attempt := Attempt}} ->
+            {noreply,ba_stream_routing:track(Pid,Ssrc,Conn,{Peer,Key,Attempt},S)};
+        _ -> {noreply,S}
+    end;
+on_info({audio_input_closed,Pid},S) -> {noreply,ba_stream_routing:remove(Pid,S)};
 on_info({ba_audio_engine,Engine,#{event := <<"duplicate_observations">>,observations := Rows}},#{feeds := _}=S) ->
     case Engine=:=ba_session_scope:whereis(ba_audio_engine) of
         true -> {noreply,ba_stream_routing:observe(Rows,S)};
@@ -225,6 +232,9 @@ on_info({stream_setup,Peer,Rev,{Kind,Key,V}},S) ->
                 stream -> answered(Peer,Key,V,Next);
                 flow ->
                     ba_stream_routing:received_flow(Peer,Key,V,maps:get(providers,Next)),
+                    Next;
+                observation ->
+                    ba_stream_routing:received_observation(Peer,Key,V,maps:get(providers,Next)),
                     Next
             end}
     end;
@@ -281,9 +291,10 @@ on_info({'DOWN',Ref,process,Pid,Reason},S) ->
             case Reason of normal -> Removed;_ -> ba_diagnostics:count(Reason,Removed) end;
         none -> S
     end,
-    OldSources = maps:get(sources,Next),
+    Tracked=ba_stream_routing:remove(Pid,Next),
+    OldSources = maps:get(sources,Tracked),
     Sources = maps:filter(fun(_,#{monitor := M}) -> M=/=Ref end,OldSources),
-    Updated=Next#{sources := Sources},
+    Updated=Tracked#{sources := Sources},
     {noreply,lists:foldl(fun announce_publication/2,Updated,maps:keys(OldSources)--maps:keys(Sources))};
 on_info(_,S) -> {noreply,S}.
 

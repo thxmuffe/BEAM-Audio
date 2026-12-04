@@ -5,12 +5,12 @@
 #include <cstring>
 
 namespace ba {
-Receiver::Receiver(const json &c, const Clock &clock) : clock_(clock), ssrc_(c.at("ssrc")), playback_(c, clock) {
+Receiver::Receiver(const json &c, const Clock &clock) : clock_(clock), ssrc_(c.at("ssrc")), key_(c.at("key").get<std::string>()), rate_(c.at("rate")), playback_(c, clock) {
     initial_index_ = c.at("packet_index").get<uint64_t>();
     if (initial_index_ >= (uint64_t(1) << 48)) fail("invalid SRTP packet index");
     packet_index_ = initial_index_;
     position_ = c.at("position").get<uint64_t>();
-    srtp_ = make_srtp(ssrc_, c.at("key").get<std::string>());
+    srtp_ = make_srtp(ssrc_, key_);
 }
 
 Receiver::~Receiver() {

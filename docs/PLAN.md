@@ -59,12 +59,12 @@ changes. Leave the ON AIR publication and its metadata in place.
    packet thread and count overflow.
 2. **Select and hold in Erlang (implemented with synthetic inputs).** Compare
    a short sample of the same stream on the available connections. Keep a
-   confirmed, timely input and send
-   addressed `hold` only to other inputs that add no useful packets. One
+   confirmed, timely input and report duplicate packets to other inputs that
+   add no useful packets. The provider decides locally whether to pause. One
    Erlang process serializes these decisions per publication incarnation so
    that a mixed sequence of first arrivals cannot put every input on hold.
-   A hold keeps the link and the standby subscription. On failure, ask a
-   standby to resume promptly. Periodic reevaluation measures a candidate
+   A pause keeps the link and the standby subscription. On failure, report to a
+   standby that audio is needed. Periodic reevaluation measures a candidate
    alongside the current input before putting either on hold. Connect
    multiple real inputs in step 3.
 3. **Forward in the native engine.** Add a route for unchanged encoded media
@@ -80,11 +80,11 @@ changes. Leave the ON AIR publication and its metadata in place.
    through the forwarders, and downstream NACKs can use their packet history.
    An active receiver can provide its stream to an explicitly contracted
    listener, with up to 16 downstream workers and per-listener flow control.
-   A four-engine local test configures its routes directly and exercises hold
-   and resume with the feed decision logic. Still needed: connect multiple
-   upstream media workers to one original subscription and register their
-   inputs automatically, followed by an end-to-end diamond test through the
-   Session control path.
+   Connected workers now register their input for the SSRC, and matching
+   workers can share the native receiver. A four-engine local test configures
+   routes directly and checks the emitted hold and resume decisions. Still
+   needed: open multiple upstream media workers from one ordinary subscription
+   and test the diamond end to end through the Session control path.
 4. **Discover and subscribe through neighbours.** On ON AIR, a listener asks
    its neighbours about that publication. A neighbour can offer available
    capacity immediately, but confirms a feed only when it is the source or

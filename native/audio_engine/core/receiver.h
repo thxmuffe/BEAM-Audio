@@ -30,6 +30,7 @@ class Receiver {
     Receiver &operator=(const Receiver &) = delete;
 
     uint32_t ssrc() const { return ssrc_; }
+    bool matches(const json &command) const { return key_ == command.at("key").get<std::string>() && rate_ == command.at("rate").get<uint32_t>(); }
     bool fresh(uint64_t now) const { return authenticated_ && now >= last_received_ && now - last_received_ < 2000000000ull; }
     uint64_t packet_index() const { return packet_index_; }
     uint64_t position() const { return position_; }
@@ -59,6 +60,8 @@ class Receiver {
    private:
     const Clock &clock_;
     uint32_t ssrc_;
+    const std::string key_;
+    const uint32_t rate_;
     Playback playback_;
     srtp_t srtp_ = nullptr;
     uint64_t initial_index_ = 0;

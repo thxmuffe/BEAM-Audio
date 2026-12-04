@@ -35,6 +35,8 @@
 #include <functional>
 #include <future>
 #include <mutex>
+#include <map>
+#include <set>
 #include <thread>
 
 #include "capture.h"
@@ -171,6 +173,7 @@ struct Engine {
     Ice ice;
     DuplicateReports duplicates;
     std::array<std::atomic<Receiver *>, MaxReceivers> receivers{};
+    std::map<uint32_t, std::set<std::string>> speaker_owners;  // control thread
     std::array<std::atomic<Sender *>, MaxCaptures> senders{};  // slot i drains capture_rings[i]
     std::atomic<uint32_t> out_rate{0};
     // Control thread only: Erlang holds the output open between attempts.
@@ -306,7 +309,7 @@ struct Engine {
         if (op == "remote") return ice.set_remote(c.at("conn"), c.at("description")), json::object();
         if (op == "disconnect") return ice.close(c.at("conn")), json::object();
         if (op == "start_speaker") return start_speaker(c);
-        if (op == "stop_speaker") return stop_speaker(c.at("ssrc"));
+        if (op == "stop_speaker") return stop_speaker(c.at("ssrc"), c.value("owner", std::string()));
         if (op == "hold_output") return hold_output(c.at("hold"));
         if (op == "start_capture") return start_capture(c);
         if (op == "stop_capture") return stop_capture(c.at("ssrc"));
@@ -363,16 +366,26 @@ struct Engine {
     }
 
     json start_speaker(const json &c) {
-        auto s = std::make_unique<Receiver>(c, clock);
+        const uint32_t ssrc = c.at("ssrc");
+        const std::string owner = c.value("owner", std::string());
         for (auto &slot : receivers)
-            if (Receiver *p = slot.load(); p && p->ssrc() == s->ssrc()) {
+            if (Receiver *p = slot.load(); p && p->ssrc() == ssrc) {
+                if (!owner.empty()) {
+                    auto it = speaker_owners.find(ssrc);
+                    if (it == speaker_owners.end() || !p->matches(c)) fail("speaker stream does not match");
+                    it->second.insert(owner);
+                    return {{"output_rate", out_rate.load()}};
+                }
+                auto s = std::make_unique<Receiver>(c, clock);
                 fade_out(p);
                 slot.store(s.release());
+                speaker_owners.erase(ssrc);
                 on_packet_thread([this, p] {
                     retired.emplace_back(std::chrono::steady_clock::now() + std::chrono::seconds(1), [p] { delete p; });
                 });
                 return {{"output_rate", out_rate.load()}};
             }
+        auto s = std::make_unique<Receiver>(c, clock);
         bool first = true;
         for (auto &slot : receivers)
             if (slot.load()) first = false;
@@ -384,12 +397,19 @@ struct Engine {
         for (auto &slot : receivers)
             if (!slot.load()) {
                 slot.store(s.release());
+                if (!owner.empty()) speaker_owners[ssrc].insert(owner);
                 return {{"output_rate", out_rate.load()}};
             }
         fail("too many speakers");
     }
 
-    json stop_speaker(uint32_t ssrc) {
+    json stop_speaker(uint32_t ssrc, const std::string &owner = {}) {
+        auto owners = speaker_owners.find(ssrc);
+        if (!owner.empty()) {
+            if (owners == speaker_owners.end() || !owners->second.erase(owner)) fail("no such speaker owner");
+            if (!owners->second.empty()) return json::object();
+        }
+        speaker_owners.erase(ssrc);
         bool found = false, any = false;
         for (auto &slot : receivers) {
             Receiver *p = slot.load();

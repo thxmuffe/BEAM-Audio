@@ -46,11 +46,35 @@ receiver_sends_hold_only_to_the_redundant_attempt_test() ->
         {reply,ok,Configured}=ba_audio_receiver:handle_call({input_routes,Pub,1,Inputs},undefined,S),
         Event=#{event => <<"duplicate_observations">>,observations => run(2,1)},
         {noreply,_}=ba_audio_receiver:handle_info({ba_audio_engine,Engine,Event},Configured),
-        receive {'$gen_cast',{direct,B,<<"flow:music">>,#{<<"attempt">> := Second,<<"held">> := true}}} -> ok
+        receive {'$gen_cast',{direct,B,<<"observation:music">>,#{<<"attempt">> := Second,<<"observation">> := <<"duplicate">>}}} -> ok
         after 0 -> error(hold_not_sent) end,
         receive {'$gen_cast',{direct,_,_,_}} -> error(extra_flow_command) after 0 -> ok end
     after
         unregister(ba_gossip),unregister(ba_audio_engine),Engine ! stop
+    end.
+
+connected_workers_register_by_stream_and_resume_after_failure_test() ->
+    A=binary:copy(<<"A">>,64),B=binary:copy(<<"B">>,64),Key= <<"music">>,
+    Attempt1=binary:copy(<<"C">>,32),Attempt2=binary:copy(<<"D">>,32),
+    Worker1=spawn(fun() -> receive stop -> ok end end),
+    Worker2=spawn(fun() -> receive stop -> ok end end),
+    Engine=spawn(fun() -> receive stop -> ok end end),
+    true=register(ba_audio_engine,Engine),true=register(ba_gossip,self()),
+    try
+        Subs=#{one => #{intent => #{device => A,source_key => Key},attempt => Attempt1,media => Worker1},
+               two => #{intent => #{device => B,source_key => Key},attempt => Attempt2,media => Worker2}},
+        S=#{offers => #{},sources => #{},subscriptions => Subs,providers => #{}},
+        {noreply,S1}=ba_audio_receiver:handle_info({audio_input,Worker1,1,1,A},S),
+        {noreply,S2}=ba_audio_receiver:handle_info({audio_input,Worker2,1,2,B},S1),
+        {noreply,S3}=ba_audio_receiver:handle_info({ba_audio_engine,Engine,#{event => <<"duplicate_observations">>,observations => run(2,1)}},S2),
+        receive {'$gen_cast',{direct,B,<<"observation:music">>,#{<<"attempt">> := Attempt2,<<"observation">> := <<"duplicate">>}}} -> ok
+        after 0 -> error(hold_not_sent) end,
+        {noreply,_}=ba_audio_receiver:handle_info({audio_input_closed,Worker1},S3),
+        receive {'$gen_cast',{direct,B,<<"observation:music">>,#{<<"attempt">> := Attempt2,<<"observation">> := <<"needed">>}}} -> ok
+        after 0 -> error(resume_not_sent) end
+    after
+        unregister(ba_gossip),unregister(ba_audio_engine),
+        Worker1 ! stop,Worker2 ! stop,Engine ! stop
     end.
 
 flow_control_keeps_the_media_connection_and_checks_the_attempt_test() ->
@@ -74,12 +98,20 @@ flow_control_keeps_the_media_connection_and_checks_the_attempt_test() ->
         end,[hold,resume])
     end),
     Session=#{role => provider,source => Source,conn => 42,path => direct},
-    {noreply,Held}=ba_media_session:handle_cast({flow,true},Session),
+    {noreply,Held}=ba_media_session:handle_cast({observation,<<"duplicate">>},Session),
     ?assertMatch(#{conn := 42,held := true},Held),
     receive {routes,[]} -> ok after 1000 -> error(not_held) end,
-    {noreply,Resumed}=ba_media_session:handle_cast({flow,false},Held),
+    {noreply,Resumed}=ba_media_session:handle_cast({observation,<<"needed">>},Held),
     ?assertMatch(#{conn := 42,held := false},Resumed),
     receive {routes,[42]} -> ok after 1000 -> error(not_resumed) end.
+
+observation_is_delivered_only_to_the_matching_attempt_test() ->
+    Peer=binary:copy(<<"A">>,64),Key= <<"music">>,Attempt=binary:copy(<<"B">>,32),
+    Providers=#{{Peer,Key} => #{attempt => Attempt,media => self()}},
+    ba_stream_routing:received_observation(Peer,Key,ba_stream_format:observation(Attempt,<<"duplicate">>),Providers),
+    receive {'$gen_cast',{observation,<<"duplicate">>}} -> ok after 0 -> error(observation_not_delivered) end,
+    ba_stream_routing:received_observation(Peer,Key,ba_stream_format:observation(binary:copy(<<"C">>,32),<<"needed">>),Providers),
+    receive {'$gen_cast',_} -> error(stale_attempt) after 0 -> ok end.
 
 feed() ->
     {S,[]}=ba_audio_feed:inputs(#{1 => 1,2 => 2},0,ba_audio_feed:new(1)),S.

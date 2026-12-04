@@ -1,5 +1,17 @@
 # Current implementation and validation
 
+## Shared receiver and route registration — 2026-12-04
+
+Connected media workers register their neighbour connections by SSRC. Workers
+with matching keys and rates share a native receiver until the last worker
+stops. Focused Erlang tests cover automatic hold and resume, while a macOS
+four-engine test covers the shared receiver and real duplicate observations.
+The test configures its routes and applies flow decisions directly. Addressed
+observations report duplicates or renewed need for audio. Providers currently
+respond by pausing or resuming their own output. Ordinary
+subscriptions still start only one upstream worker, and the full Session-level
+diamond remains untested.
+
 ## Forwarding control — 2026-12-04
 
 An active receiver can accept a stream request from an explicitly contracted
