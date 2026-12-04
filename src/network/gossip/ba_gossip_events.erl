@@ -61,7 +61,9 @@ deliver(#{author := A,topic := <<"answer:",Block/binary>>,value := V}) ->
 deliver(#{author := A,topic := <<"listen:",Source/binary>>,value := V,revision := R}) -> stream_setup(A,R,{listen,Source,V});
 deliver(#{author := A,topic := <<"stream:",Source/binary>>,value := V,revision := R}) -> stream_setup(A,R,{stream,Source,V});
 deliver(#{author := A,topic := <<"flow:",Source/binary>>,value := V,revision := R}) -> stream_setup(A,R,{flow,Source,V});
-deliver(#{author := A,topic := <<"observation:",Source/binary>>,value := V,revision := R}) -> stream_setup(A,R,{observation,Source,V}).
+deliver(#{author := A,topic := <<"observation:",Source/binary>>,value := V,revision := R}) -> stream_setup(A,R,{observation,Source,V});
+deliver(#{author := A,topic := <<"seek:",Source/binary>>,value := V,revision := R}) -> stream_setup(A,R,{seek,Source,V});
+deliver(#{author := A,topic := <<"feed:",Source/binary>>,value := V,revision := R}) -> stream_setup(A,R,{feed,Source,V}).
 stream_setup(Author,Revision,Setup) -> audio_event({stream_setup,Author,Revision,Setup}).
 
 publication_event(#{author := A,topic := <<"publication:",Source/binary>>,value := V,revision := R}) ->

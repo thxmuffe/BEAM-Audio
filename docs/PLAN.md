@@ -98,8 +98,11 @@ changes. Leave the ON AIR publication and its metadata in place.
    A contracted listener's endpoint can now wait locally for its source,
    retrying until the source appears or the listener withdraws. Audio
    automation also establishes forwarding contracts for eligible contacts.
-   Ordinary subscriptions still address the original source and do not yet
-   open or maintain multiple neighbour attempts.
+   Listeners now search neighbours (`seek:` / `feed:`) with bounded fan-out
+   and depth, share pending searches per publication, forward each search ID at
+   most once, and open media paths only to neighbours that confirm they are the
+   source or are receiving fresh authenticated audio (`ba_media_session`
+   `audio_fresh`). Live Session diamond and cut-access checks remain to be run.
 
 ### Device startup
 

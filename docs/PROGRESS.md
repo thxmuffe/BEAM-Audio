@@ -1,5 +1,20 @@
 # Current implementation and validation
 
+## Neighbour feed discovery and freshness gating — 2026-12-04
+
+Added addressed `seek:` and `feed:` control records (`ba_stream_format`,
+`ba_gossip_record`, `ba_gossip_events`), fresh-packet tracking in
+`ba_media_session` (`audio_fresh`), and neighbour search/confirmation in
+`ba_audio_receiver`. Listeners share pending searches per publication, forward
+each search ID at most once with bounded fan-out (4) and depth (4), and open
+paths only to neighbours that confirm they are the source or are receiving fresh
+audio. Waiting neighbours without fresh audio reply only with `capacity`,
+preventing them from reporting a usable feed to each other when the source is
+unreachable. Focused EUnit tests (`ba_audio_receiver_tests`,
+`ba_audio_feed_tests`, `ba_media_session_tests`, `ba_gossip_tests`: 52 tests)
+passed. End-to-end Session-level diamond audio and NACK recovery through a
+forwarder remain unverified on live Devices.
+
 ## Waiting stream requests — 2026-12-04
 
 An authorized stream endpoint is retained while its source is unavailable,

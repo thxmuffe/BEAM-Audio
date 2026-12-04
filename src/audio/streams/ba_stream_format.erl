@@ -2,7 +2,8 @@
 %% setup records. Control only: PCM and encoded audio stay in the engine.
 -module(ba_stream_format).
 -export([validate/1,offer/3,descriptor/1,valid_descriptor/1,wire_profile/0,
-         listen/4,answer/2,refused/2,flow/2,check_flow/1,observation/2,check_observation/1,check_listen/1,check_stream/1,
+         listen/4,answer/2,refused/2,flow/2,check_flow/1,observation/2,check_observation/1,
+         seek/4,check_seek/1,feed/4,check_feed/1,check_listen/1,check_stream/1,
          endpoint/1,stream/1,compact_ice/1,expand_ice/1]).
 %% The one audio format: stereo FLAC over SRTP, carried by the native engine.
 -define(WIRE_PROFILE,<<"engine_flac_srtp_v3">>).
@@ -46,6 +47,25 @@ observation(Attempt,Kind) ->
 check_observation(#{<<"attempt">> := Attempt,<<"observation">> := Kind}=V) when map_size(V)=:=2 ->
     true=ba_hex:valid(Attempt,32),
     true=lists:member(Kind,[<<"duplicate">>,<<"needed">>]),ok.
+
+seek(Origin,Inc,Search,Depth) ->
+    V=#{<<"origin">> => Origin,<<"incarnation">> => Inc,<<"search">> => Search,<<"depth">> => Depth},
+    ok=check_seek(V),V.
+check_seek(#{<<"origin">> := Origin,<<"incarnation">> := Inc,<<"search">> := Search,<<"depth">> := Depth}=V)
+        when map_size(V)=:=4,is_integer(Depth),Depth>=0,Depth=<8 ->
+    true=ba_hex:valid(Origin,64),
+    true=ba_hex:valid(Inc,32),
+    true=ba_hex:valid(Search,32),ok.
+
+feed(Origin,Inc,Search,Status) ->
+    V=#{<<"origin">> => Origin,<<"incarnation">> => Inc,<<"search">> => Search,<<"status">> => Status},
+    ok=check_feed(V),V.
+check_feed(#{<<"origin">> := Origin,<<"incarnation">> := Inc,<<"search">> := Search,<<"status">> := Status}=V)
+        when map_size(V)=:=4 ->
+    true=ba_hex:valid(Origin,64),
+    true=ba_hex:valid(Inc,32),
+    true=ba_hex:valid(Search,32),
+    true=lists:member(Status,[<<"capacity">>,<<"confirmed">>]),ok.
 
 check_listen(null) -> ok;
 check_listen(V) ->

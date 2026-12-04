@@ -1,6 +1,67 @@
 -module(ba_audio_receiver_tests).
 -include_lib("eunit/include/eunit.hrl").
 
+waiting_neighbours_cannot_confirm_without_fresh_audio_test() ->
+    A=binary:copy(<<"A">>,64),B=binary:copy(<<"B">>,64),C=binary:copy(<<"C">>,64),
+    Key= <<"music">>,Inc=binary:copy(<<"1">>,32),Search=binary:copy(<<"2">>,32),
+    Worker=spawn(fun() -> receive stop -> ok end end),
+    Intent=#{device => A,source_key => Key,playing => false},
+    Sub=#{intent => Intent,upstream => B,incarnation => Inc,descriptor => #{},
+          state => active,fresh => false,media => Worker},
+    S=#{offers => #{},sources => #{},subscriptions => #{sub => Sub},providers => #{},
+        contracts => #{{publish,C,Key} => #{id => Search,revision => 1}}},
+    true=register(ba_gossip,self()),
+    try
+        Seek=ba_stream_format:seek(A,Inc,Search,0),
+        {noreply,S1}=ba_audio_receiver:handle_info({stream_setup,C,1,{seek,Key,Seek}},S),
+        receive
+            {'$gen_cast',{direct,C,<<"feed:music">>,#{<<"status">> := <<"capacity">>}}} -> ok
+        after 200 -> ?assert(false)
+        end,
+        receive
+            {'$gen_cast',{direct,C,<<"feed:music">>,#{<<"status">> := <<"confirmed">>}}} -> ?assert(false)
+        after 20 -> ok
+        end,
+        {noreply,S2}=ba_audio_receiver:handle_info({audio_fresh,Worker,true},S1),
+        receive
+            {'$gen_cast',{direct,C,<<"feed:music">>,#{<<"status">> := <<"confirmed">>}}} -> ok
+        after 200 -> ?assert(false)
+        end,
+        {noreply,S3}=ba_audio_receiver:handle_info({audio_fresh,Worker,false},S2),
+        Search2=binary:copy(<<"3">>,32),
+        {noreply,_}=ba_audio_receiver:handle_info({stream_setup,C,2,{seek,Key,ba_stream_format:seek(A,Inc,Search2,0)}},S3),
+        receive
+            {'$gen_cast',{direct,C,<<"feed:music">>,#{<<"status">> := <<"capacity">>}}} -> ok
+        after 200 -> ?assert(false)
+        end,
+        receive
+            {'$gen_cast',{direct,C,<<"feed:music">>,#{<<"status">> := <<"confirmed">>}}} -> ?assert(false)
+        after 20 -> ok
+        end
+    after
+        unregister(ba_gossip),Worker ! stop
+    end.
+
+search_dedup_and_depth_limit_test() ->
+    A=binary:copy(<<"A">>,64),B=binary:copy(<<"B">>,64),
+    Key= <<"music">>,Inc=binary:copy(<<"1">>,32),
+    Search1=binary:copy(<<"4">>,32),Search2=binary:copy(<<"5">>,32),
+    S=#{offers => #{},sources => #{},subscriptions => #{},providers => #{},contracts => #{}},
+    {noreply,S1}=ba_audio_receiver:handle_info({stream_setup,B,1,{seek,Key,ba_stream_format:seek(A,Inc,Search1,0)}},S),
+    ?assert(maps:is_key(Search1,maps:get(seen_searches,S1))),
+    {noreply,S2}=ba_audio_receiver:handle_info({stream_setup,B,2,{seek,Key,ba_stream_format:seek(A,Inc,Search2,4)}},S1),
+    ?assertNot(maps:is_key(Search2,maps:get(seen_searches,S2,#{}))).
+
+confirmed_feed_records_only_confirmed_status_test() ->
+    A=binary:copy(<<"A">>,64),B=binary:copy(<<"B">>,64),C=binary:copy(<<"C">>,64),
+    Key= <<"music">>,Inc=binary:copy(<<"1">>,32),Search=binary:copy(<<"6">>,32),
+    S=#{offers => #{},sources => #{},subscriptions => #{},providers => #{},contracts => #{}},
+    {noreply,S1}=ba_audio_receiver:handle_info({stream_setup,B,1,{feed,Key,ba_stream_format:feed(A,Inc,Search,<<"capacity">>)}},S),
+    ?assertEqual(#{},maps:get(confirmed_feeds,S1,#{})),
+    {noreply,S2}=ba_audio_receiver:handle_info({stream_setup,B,2,{feed,Key,ba_stream_format:feed(A,Inc,Search,<<"confirmed">>)}},S1),
+    {noreply,S3}=ba_audio_receiver:handle_info({stream_setup,C,1,{feed,Key,ba_stream_format:feed(A,Inc,Search,<<"confirmed">>)}},S2),
+    ?assertEqual([B,C],maps:get({A,Key,Inc},maps:get(confirmed_feeds,S3))).
+
 listener_waits_for_a_source_and_can_withdraw_test() ->
     Peer=binary:copy(<<"A">>,64),Key= <<"music">>,Inc=binary:copy(<<"B">>,32),
     Attempt=binary:copy(<<"C">>,32),

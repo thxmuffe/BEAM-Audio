@@ -130,6 +130,10 @@ topic(<<"flow:",Source/binary>>) when byte_size(Source)>0,byte_size(Source)=<128
     #{subject => device,lifetime => 60000,delivery => addressed,retain => false,check => fun ba_stream_format:check_flow/1};
 topic(<<"observation:",Source/binary>>) when byte_size(Source)>0,byte_size(Source)=<128 ->
     #{subject => device,lifetime => 60000,delivery => addressed,retain => false,check => fun ba_stream_format:check_observation/1};
+topic(<<"seek:",Source/binary>>) when byte_size(Source)>0,byte_size(Source)=<128 ->
+    #{subject => device,lifetime => 60000,delivery => addressed,retain => false,check => fun ba_stream_format:check_seek/1};
+topic(<<"feed:",Source/binary>>) when byte_size(Source)>0,byte_size(Source)=<128 ->
+    #{subject => device,lifetime => 60000,delivery => addressed,retain => false,check => fun ba_stream_format:check_feed/1};
 %% Whether a Device's promise on Promise, at the revision named, was kept,
 %% addressed to that Device. Bound to a revision, it never misleads later.
 topic(<<"kept:",Promise/binary>>) ->
