@@ -1,6 +1,42 @@
 -module(ba_audio_receiver_tests).
 -include_lib("eunit/include/eunit.hrl").
 
+listener_waits_for_a_source_and_can_withdraw_test() ->
+    Peer=binary:copy(<<"A">>,64),Key= <<"music">>,Inc=binary:copy(<<"B">>,32),
+    Attempt=binary:copy(<<"C">>,32),
+    S=#{offers => #{},sources => #{},subscriptions => #{},providers => #{},
+        contracts => #{{publish,Peer,Key} => #{id => Attempt,revision => 1}}},
+    Request=#{<<"incarnation">> => Inc,<<"attempt">> => Attempt},
+    {noreply,S1}=ba_audio_receiver:handle_info({stream_setup,Peer,1,{listen,Key,Request}},S),
+    ?assertEqual(Request,maps:get({Peer,Key},maps:get(pending_listeners,S1))),
+    {noreply,S2}=ba_audio_receiver:handle_info({stream_setup,Peer,2,{listen,Key,null}},S1),
+    ?assertEqual(#{},maps:get(pending_listeners,S2)),
+    {noreply,S3}=ba_audio_receiver:handle_info({stream_setup,Peer,3,{listen,Key,Request}},S2),
+    {reply,ok,S4}=ba_audio_receiver:handle_call({clear_contract,publish,Peer,Key},undefined,S3),
+    ?assertEqual(#{},maps:get(pending_listeners,S4)).
+
+first_connected_neighbour_becomes_the_subscription_and_survives_failure_test() ->
+    A=binary:copy(<<"A">>,64),B=binary:copy(<<"B">>,64),C=binary:copy(<<"C">>,64),Key= <<"music">>,
+    Worker1=spawn(fun() -> receive stop -> ok end end),Worker2=spawn(fun() -> receive stop -> ok end end),
+    M1=monitor(process,Worker1),M2=monitor(process,Worker2),
+    Intent=#{device => A,source_key => Key,playing => false},
+    First=#{intent => Intent,upstream => B,attempt => binary:copy(<<"1">>,32),state => opening,
+        media => Worker1,monitor => M1,source_paused => false,retry_at => 0},
+    Other=First#{upstream := C,attempt := binary:copy(<<"2">>,32),media := Worker2,monitor := M2},
+    S=#{offers => #{},sources => #{},subscriptions => #{sub => First},providers => #{},
+        audio_paths => #{{sub,C} => Other}},
+    true=register(ba_gossip,self()),
+    try
+        {noreply,S1}=ba_audio_receiver:handle_info({audio_transport,Worker2,open},S),
+        ?assertMatch(#{subscriptions := #{sub := #{media := Worker2,state := active}},
+                       audio_paths := #{{sub,B} := #{media := Worker1}}},S1),
+        {noreply,S2}=ba_audio_receiver:handle_info({'DOWN',M2,process,Worker2,normal},S1),
+        ?assertMatch(#{subscriptions := #{sub := #{media := Worker1,state := opening}}},S2)
+    after
+        unregister(ba_gossip),demonitor(M1,[flush]),demonitor(M2,[flush]),
+        Worker1 ! stop,Worker2 ! stop
+    end.
+
 %% A dead provider must release its attempt instead of rejecting every fresh
 %% receiver subscription after a lost close/endpoint during a network change.
 %% Late failure events from an older ICE connection must leave its replacement.

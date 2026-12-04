@@ -1,5 +1,14 @@
 # Current implementation and validation
 
+## Waiting stream requests — 2026-12-04
+
+An authorized stream endpoint is retained while its source is unavailable,
+retried locally, and removed on withdrawal or contract removal. Audio
+automation prepares forwarding contracts for contacts while speaker consent is
+active. Focused Erlang tests cover waiting and withdrawal. Ordinary listeners
+still contact their original source, so neighbour discovery, multiple
+upstreams and end-to-end forwarding are not implemented yet.
+
 ## Shared receiver and route registration — 2026-12-04
 
 Connected media workers register their neighbour connections by SSRC. Workers

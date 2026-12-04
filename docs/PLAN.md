@@ -95,6 +95,11 @@ changes. Leave the ON AIR publication and its metadata in place.
    discovery in the diamond without preconfiguring D's upstream. Also cut
    access to A and check that waiting neighbours cannot keep reporting a
    usable feed to each other.
+   A contracted listener's endpoint can now wait locally for its source,
+   retrying until the source appears or the listener withdraws. Audio
+   automation also establishes forwarding contracts for eligible contacts.
+   Ordinary subscriptions still address the original source and do not yet
+   open or maintain multiple neighbour attempts.
 
 ### Device startup
 

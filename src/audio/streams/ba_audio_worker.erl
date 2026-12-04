@@ -73,7 +73,16 @@ reconcile(S) ->
                     ba_device_state:contract(Session,maps:get(device,O),#{receiver => Self,source => maps:get(source_key,O)})} || O <- Offers];
                 false -> []
             end,
-            Wanted=lists:sublist(Publish++Receive,32),
+            %% A receiving Device can also provide that stream to its contacts.
+            %% The provider still waits until it has fresh authenticated audio.
+            Forward=case maps:get(speaker,Consent) of
+                true -> [{publish,P,maps:get(source_key,O),
+                    ba_device_state:contract(Session,Self,#{receiver => P,source => maps:get(source_key,O)})}
+                    || P <- Contacts,not ba_device_state:blocked(P),O <- Offers,P=/=maps:get(device,O)];
+                false -> []
+            end,
+            Existing=Publish++Receive,
+            Wanted=lists:sublist(Existing++[C || C <- lists:usort(Forward),not lists:member(C,Existing)],32),
             [ba_audio_receiver:clear_contract(D,P,K) || {D,P,K,_}=C <- maps:get(contracts,S),not lists:member(C,Wanted)],
             [ba_audio_receiver:set_contract(D,P,K,C,1) || {D,P,K,C} <- Wanted],
             Subs=maps:get(subscriptions,View),

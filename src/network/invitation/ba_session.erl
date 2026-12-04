@@ -70,6 +70,14 @@ audio_changed(S,{reply,_,Next}=Result) -> audio_changed(S,Next),Result;
 audio_changed(S,{noreply,Next}=Result) -> audio_changed(S,Next),Result;
 audio_changed(S,S) -> ok;
 audio_changed(S,Next) ->
+    case maps:get(active,S,undefined)=:=maps:get(active,Next,undefined) of
+        true -> ok;
+        false ->
+            case ba_session_scope:whereis(ba_audio_receiver) of
+                Pid when is_pid(Pid) -> gen_server:cast(Pid,neighbours_changed);
+                _ -> ok
+            end
+    end,
     %% Matching the input fields first skips even building the contact list on idle ticks.
     case {S,Next} of
         {#{state := State,held := Held,encountered := Seen,contacts := Contacts},
