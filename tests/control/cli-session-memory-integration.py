@@ -82,7 +82,7 @@ with tempfile.TemporaryDirectory(prefix='ba-cli-session-memory-') as directory:
         assert plain.startswith('BEAM-Audio Monitor running\nmore info: ' + str(snapshot)), plain
         assert 'Second monitor Session' in plain and plain.count('Response time:') == 2, plain
         local_id = 'ID: ' + identity[:12]
-        assert plain.count(local_id) == 1 and plain.index(local_id) < plain.index('Response time:'), plain
+        assert plain.count(local_id) == 2 and plain.index('----') < plain.index(local_id), plain
         if os.name != 'nt':
             assert snapshot.stat().st_mode & 0o077 == 0
         data = json.loads(snapshot.read_text())
