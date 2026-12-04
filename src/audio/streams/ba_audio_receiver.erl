@@ -999,12 +999,7 @@ ensure_search(Pub,Key,Peers,S,Force) ->
     end.
 
 search_targets(Exclude,{Origin,_,_},Peers) ->
-    Filtered=[P || P <- Peers,P=/=Exclude],
-    Ordered=case lists:member(Origin,Filtered) of
-        true -> [Origin|[P || P <- Filtered,P=/=Origin]];
-        false -> Filtered
-    end,
-    lists:sublist(Ordered,?SEARCH_FANOUT).
+    lists:sublist([P || P <- Peers,P=/=Exclude,P=/=Origin],?SEARCH_FANOUT).
 
 confirmed_for({Origin,_,_}=Pub,Peers,S) ->
     Confirmed=[P || P <- maps:get(Pub,maps:get(confirmed_feeds,S,#{}),[]),lists:member(P,Peers)],
