@@ -29,6 +29,16 @@ command(#{<<"op">> := <<"chat_history">>},_,_) -> ba_chat:history();
 %% Like the CLI and the apps: the app layer, so the audio worker runs.
 command(#{<<"op">> := <<"configure_app">>},_,_) ->
     application:load(ba_device),result(ba_device_state:configure(#{platform => mac,consent => #{speaker => false,microphone => false,broadcast => false}}));
+command(#{<<"op">> := <<"load_audio_configure">>},_,_) ->
+    application:load(ba_device),
+    ok=ba_device_state:configure(#{platform => mac}),
+    ok=application:set_env(ba_device,broadcast_capture_source,<<"tone">>),
+    #{ok => true};
+command(#{<<"op">> := <<"load_audio_record">>,<<"path">> := Path},_,_) ->
+    ba_stream_trace:start(Path);
+command(#{<<"op">> := <<"load_audio_sample">>},_,_) -> ba_stream_trace:sample();
+command(#{<<"op">> := <<"load_audio_connections">>},_,_) -> ba_stream_trace:connections();
+command(#{<<"op">> := <<"load_audio_stop">>},_,_) -> ba_stream_trace:stop();
 %% Through the Device's tabs, as the apps send it; follow the tab it names.
 command(#{<<"op">> := <<"api">>,<<"request">> := Request},_,_) ->
     ensure_started(),follow(ba_sessions:request(Request));

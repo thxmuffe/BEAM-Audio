@@ -39,19 +39,16 @@ unmatched observations alone cannot be used to select a route.
 and its cumulative `dropped` count, or `undefined` before the first batch.
 The packet thread records metadata without waiting for the reporter.
 
-For multipath audio, connected media workers register their neighbour and
-connection with the receiver. Inputs with the same SSRC are grouped for route
-selection. Workers sharing a stream and key use one native receiver, whose
-replay window identifies duplicate packets. The selector holds an input after 16 consecutive
-duplicate packets confirm that another input was timely and supplied the
-same audio. It probes a held input after five seconds, with the current
-input still active. Removing the active input wakes a standby immediately.
-A signed, addressed `observation:<source>` message reports duplicate audio
-or that audio is needed again for a matching attempt. The provider chooses how
-to respond. Its current policy pauses or resumes packet delivery while keeping
-ICE and the subscription open. The ordinary subscription still starts one upstream
-worker. Multiple upstream workers and a Session-level diamond have not yet
-been exercised through the normal subscription path.
+Each listener chooses up to two upstream providers for a publication. It asks
+neighbours for a feed, starting with the publisher if directly reachable, and
+spaces discovery requests by 500 ms. The listener opens the first confirmed
+path for playback and opens a second in a held state if another provider is
+available. Both paths use the same native receiver and replay window for the
+stream's SSRC. The listener resumes the standby if the active path closes or
+stops delivering audio. A signed, addressed `flow:<source>` record updates
+the provider's hold state for the matching attempt while keeping ICE open.
+The [16-Device regression](../tests/control/README.md#session-load-regression-level)
+checks these paths and their native send counters on loopback.
 
 Pause, unsubscribe, consent withdrawal, Contract revocation and source incarnation
 changes fence affected media. Recovery negotiates a fresh eligible attempt instead

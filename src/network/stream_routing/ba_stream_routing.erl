@@ -1,7 +1,7 @@
 %% Route selection and addressed stream control. The subscription owner
 %% executes these transitions so there is one decision at a time for a feed.
 -module(ba_stream_routing).
--export([inputs/4,track/5,remove/2,observe/2,probe/1,reset/1,received_flow/4,received_observation/4,send/3]).
+-export([inputs/4,track/5,track/6,remove/2,stalled/2,observe/2,probe/1,reset/1,received_flow/4,received_observation/4,send/3]).
 
 observe(Rows,S) -> update_feeds(fun(F,At) -> ba_audio_feed:observe(Rows,At,F) end,S).
 probe(S) -> schedule_feed_probe(update_feeds(fun ba_audio_feed:probe/2,maps:remove(feed_probe,S))).
@@ -9,25 +9,44 @@ reset(S) -> maps:without([feeds,route_inputs],S).
 
 %% A media worker owns one neighbour connection. SSRC groups the inputs for
 %% the native receiver that authenticates and deduplicates their packets.
-track(Worker,Ssrc,Conn,Target,S) ->
+track(Worker,Ssrc,Conn,Target,S) -> track(Worker,Ssrc,Conn,Target,undefined,S).
+track(Worker,Ssrc,Conn,Target,Held,S) ->
     Known=maps:get(route_inputs,S,#{}),
     Old=maps:get(Worker,Known,undefined),
-    Next=S#{route_inputs => Known#{Worker => {Ssrc,Conn,Target}}},
-    refresh_tracks(lists:usort([Ssrc|case Old of {Previous,_,_} -> [Previous];_ -> [] end]),Next).
+    Next=S#{route_inputs => Known#{Worker => {Ssrc,Conn,Target,Held}}},
+    refresh_tracks(lists:usort([Ssrc|case Old of {Previous,_,_,_} -> [Previous];_ -> [] end]),Next).
 
 remove(Worker,S) ->
     case maps:take(Worker,maps:get(route_inputs,S,#{})) of
-        {{Ssrc,_,_},Rest} -> refresh_tracks([Ssrc],S#{route_inputs => Rest});
+        {{Ssrc,_,_,_},Rest} -> refresh_tracks([Ssrc],S#{route_inputs => Rest});
+        error -> S
+    end.
+
+stalled(Worker,S) ->
+    case maps:find(Worker,maps:get(route_inputs,S,#{})) of
+        {ok,{Ssrc,Conn,_,_}} ->
+            Key={stream,Ssrc},Feeds=maps:get(feeds,S,#{}),
+            {Next,Actions}=ba_audio_feed:stalled(Conn,erlang:monotonic_time(millisecond),maps:get(Key,Feeds)),
+            send_feed_actions(Actions,Next),S#{feeds := Feeds#{Key := Next}};
         error -> S
     end.
 
 refresh_tracks(Ssrcs,S) ->
     lists:foldl(fun(Ssrc,Acc) ->
-        Inputs=maps:from_list([{Conn,Target} || {Stream,Conn,Target} <- maps:values(maps:get(route_inputs,Acc)),Stream=:=Ssrc]),
+        Tracks=[{Conn,Target,Held} || {Stream,Conn,Target,Held} <-
+            maps:values(maps:get(route_inputs,Acc)),Stream=:=Ssrc],
+        Inputs=maps:from_list([{Conn,Target} || {Conn,Target,_} <- Tracks]),
         Feeds=maps:get(feeds,Acc,#{}), Key={stream,Ssrc},
         Feed=maps:get(Key,Feeds,ba_audio_feed:new(Ssrc)),
-        {Next,Actions}=ba_audio_feed:inputs(Inputs,erlang:monotonic_time(millisecond),Feed),
-        send_feed_actions(Actions),
+        Now=erlang:monotonic_time(millisecond),
+        {Next,Actions}=case maps:get(mode,Feed,undefined)=:=standby orelse
+                lists:any(fun({_,_,H}) -> is_boolean(H) end,Tracks) of
+            true ->
+                Held=maps:from_list([{Conn,Now} || {Conn,_,true} <- Tracks]),
+                ba_audio_feed:standby_inputs(Inputs,Held,Now,Feed);
+            false -> ba_audio_feed:inputs(Inputs,Now,Feed)
+        end,
+        send_feed_actions(Actions,Next),
         Updated=case map_size(Inputs) of 0 -> maps:remove(Key,Feeds);_ -> Feeds#{Key => Next} end,
         schedule_feed_probe(Acc#{feeds => Updated})
     end,S,Ssrcs).
@@ -62,7 +81,7 @@ inputs({Origin,Key,Inc}=Publication,Ssrc,Inputs,S)
                 _ -> ba_audio_feed:new(Ssrc)
             end,
             {Next,Actions}=ba_audio_feed:inputs(Inputs,erlang:monotonic_time(millisecond),Feed),
-            send_feed_actions(Actions),
+            send_feed_actions(Actions,Next),
             {ok,schedule_feed_probe(S#{feeds => Feeds#{Publication => Next}})}
     end;
 inputs(_,_,_,_) -> error.
@@ -80,11 +99,15 @@ update_feeds(Update,#{feeds := Feeds}=S) ->
     Now=erlang:monotonic_time(millisecond),
     S#{feeds := maps:map(fun(_,Feed) ->
         {Next,Actions}=Update(Feed,Now),
-        send_feed_actions(Actions),Next
+        send_feed_actions(Actions,Next),Next
     end,Feeds)};
 update_feeds(_,S) -> S.
 
-send_feed_actions(Actions) ->
+send_feed_actions(Actions,#{mode := standby}) ->
+    lists:foreach(fun({Action,{Peer,Key,Attempt}}) ->
+        send(Peer,<<"flow:",Key/binary>>,fun() -> ba_stream_format:flow(Attempt,Action=:=hold) end)
+    end,Actions);
+send_feed_actions(Actions,_) ->
     lists:foreach(fun({Action,{Peer,Key,Attempt}}) ->
         Observation=case Action of hold -> <<"duplicate">>;resume -> <<"needed">> end,
         send(Peer,<<"observation:",Key/binary>>,fun() -> ba_stream_format:observation(Attempt,Observation) end)

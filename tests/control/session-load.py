@@ -20,6 +20,7 @@ sys.path.insert(0, str(HERE))
 import local_reception
 from local_sntp import SntpServer
 from session_device import VM_FLAGS, start as start_device
+import session_load_audio
 
 BATCH = 16
 
@@ -66,9 +67,13 @@ async def exercise(args, paths, state, url, devices, sntp):
                    BA_TEST_SNTP_PORT=str(sntp.port))
         if args.loopback_ice:
             env["BA_TEST_LOOPBACK_ICE"] = "1"
+        if args.audio_seconds:
+            env["BA_AUDIO_ENGINE"] = str(args.audio_engine)
         device = await start_device(erl, *VM_FLAGS, "-noshell", "-pa", *map(str, paths), "-s", "ba_session_probe", "main", env=env)
         devices.append(device)
         device.id = (await asyncio.wait_for(device.read(), timeout=25))["id"]
+        if args.audio_seconds:
+            await session_load_audio.probe(device, "load_audio_configure")
         await device.ask("start_runtime")
         return device
 
@@ -208,8 +213,13 @@ async def exercise(args, paths, state, url, devices, sntp):
                       "missing_exchange_startup": await asyncio.gather(*(p.ask("load_startup") for p in no_exchange[:5])),
                       "missing_chat_sample": [p.id for p in no_chat[:5]],
                       "unsynced_clock_sample": unsynced[:5]}), flush=True)
-    return 0 if (len(joined) == len(exchanges) == args.devices and len(delivery_seconds) == args.devices - 1
-                 and not unsynced) else 1
+    control_ok = (len(joined) == len(exchanges) == args.devices and len(delivery_seconds) == args.devices - 1
+                  and not unsynced)
+    audio_ok = not args.audio_seconds or len(joined) == len(reachable) == args.devices and await (
+        session_load_audio.exercise(joined, creator, args.audio_seconds, args.audio_output))
+    if args.audio_seconds and len(reachable) != args.devices:
+        print("Audio phase skipped: the UDP graph did not reach every Device", flush=True)
+    return 0 if control_ok and audio_ok else 1
 
 
 async def run(args, paths, state, url, sntp):
@@ -243,16 +253,35 @@ def main():
     parser.add_argument("--devices", type=int, default=1000, help="includes the Session creator (default: 1000)")
     parser.add_argument("--phase-timeout", type=float, default=180, help="seconds per signed exchange and UDP graph setup phase (default: 180)")
     parser.add_argument("--chat-timeout", type=float, default=10, help="seconds from chat send to observed delivery (default: 10)")
+    parser.add_argument("--audio-seconds", type=float, help="on-air observation window (default: 30 at 16 Devices, 0 otherwise)")
+    parser.add_argument("--audio-output", type=Path, help="new directory for the audio and gossip records")
     parser.add_argument("--timeout", type=float, default=2640, help="overall Device run budget in seconds (default: 44 min)")
     args = parser.parse_args()
-    if not 2 <= args.devices <= 4096 or not (0 < args.phase_timeout < args.timeout <= 2640 and 0 < args.chat_timeout < args.timeout):
-        parser.error("use 2–4096 Devices and positive phase and chat timeouts below the overall timeout (max 2640 seconds)")
+    if args.audio_seconds is None:
+        args.audio_seconds = 30 if args.devices == 16 else 0
+    if not (2 <= args.devices <= 4096 and 0 < args.phase_timeout < args.timeout <= 2640
+            and 0 < args.chat_timeout < args.timeout and 0 <= args.audio_seconds < args.timeout):
+        parser.error("use 2–4096 Devices and phase windows below the overall timeout (max 2640 seconds)")
     paths = sorted((ROOT / "builds/intermediates/control/default/lib").glob("*/ebin"))
     if not any((p / "ba_session.beam").is_file() for p in paths):
         parser.error("compile BEAM-Audio first (rebar3 compile)")
+    probes = [HERE / "ba_session_probe.erl"]
+    if args.audio_seconds:
+        filename = "ba_audio_engine.exe" if os.name == "nt" else "ba_audio_engine"
+        args.audio_engine = Path(os.environ.get("BA_AUDIO_ENGINE", ROOT / "builds/CLI" / filename)).resolve()
+        if not args.audio_engine.is_file():
+            parser.error(f"build the native audio engine first ({args.audio_engine})")
+        if args.audio_output is None:
+            artifacts = ROOT / "builds/test-artifacts"
+            artifacts.mkdir(parents=True, exist_ok=True)
+            args.audio_output = Path(tempfile.mkdtemp(prefix="session-load-audio-", dir=artifacts))
+        else:
+            args.audio_output = args.audio_output.resolve()
+            args.audio_output.mkdir(parents=True)
+        probes.append(HERE / "ba_stream_trace.erl")
     with tempfile.TemporaryDirectory(prefix="ba-session-load-") as directory:
         state = Path(directory)
-        subprocess.run(["erlc", "-Werror", "-o", str(state), str(HERE / "ba_session_probe.erl")], check=True)
+        subprocess.run(["erlc", "-Werror", "-o", str(state), *map(str, probes)], check=True)
         with socket.socket() as sock:
             sock.bind(("127.0.0.1", 0))
             port = sock.getsockname()[1]

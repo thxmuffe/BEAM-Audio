@@ -1,5 +1,55 @@
 # Current implementation and validation
 
+## Two upstream providers and response-time reporting — 2026-12-04
+
+Each listener opens one sending path and keeps at most one more path connected
+on hold. Removing the active path or losing its audio resumes the standby.
+Playback announcements update Device status and leave existing report timers
+and Automatic analysis alone. Each listening Device starts its report timer
+on its first playback and contributes one aggregate batch per interval.
+
+Regression 16 passed on macOS loopback. All 15 listeners rendered the tone
+with one sending path and one held standby each. The native counters recorded
+109,286 audio sends on active paths, none on standbys, and no duplicate
+arrivals. Over 30 seconds the run recorded 15 playback announcements,
+181 measurement batches, and one Automatic setting change from 1,500 to
+400 ms at 5.44 seconds. Thirty-eight focused EUnit tests passed, including
+standby activation on simulated loss and reporting timer continuity.
+Hardware playback interruption during failover remains unmeasured.
+
+## Mirroring through live neighbours — 2026-12-04
+
+The freshness check now runs on its first heartbeat, including on VMs
+whose monotonic clock starts negative. Listeners pace discovery at 500 ms
+per neighbour and wait for confirmation from the publisher as well as mirrors
+so a listener opens its endpoint after the provider's contract is ready.
+The native engine combines forwarding routes from all receiver workers that
+share a stream. Each worker changes its own routes independently.
+
+The 30-second macOS loopback regression passed. All 15 listeners sent signed
+requests, received a matching delivery promise, and rendered the tone.
+Ten relied on mirrors. The pre-shutdown snapshot measured 37 UDP neighbour
+links and 69 open media connections, with successful native sends on every
+connection. It recorded 49,152 duplicate arrivals (21 observations dropped),
+97 holds, 54 resumes and no stream deletions during the window. Fifteen
+focused EUnit tests passed. Azure and iPhone rejoin were outside this run.
+
+## Distributed audio in regression 16 — 2026-12-04
+
+The local 16-Device regression records a timed native tone broadcast, gossip
+record metadata, media attempts, hold/resume and native duplicate observations.
+The first 20-second loopback run passed join, signed exchange, chat and clock
+checks. All 15 listeners saw the publication. Only the publisher's four
+direct neighbours opened speakers and rendered the tone. The trace recorded
+four `listen:` sends, 457 `seek:` sends and 451 capacity replies with zero
+confirmed feeds. Eight media workers started, with no deletions, holds,
+resumes or reported duplicate packets during the window.
+
+`ba_media_session:check_fresh/1` defaults its last-check timestamp to zero.
+This VM's monotonic clock starts negative, so the first freshness poll never
+runs. Playback was measured on one Mac; forwarding across hosts remains
+unverified.
+
 ## Neighbour feed discovery and freshness gating — 2026-12-04
 
 Added addressed `seek:` and `feed:` control records (`ba_stream_format`,

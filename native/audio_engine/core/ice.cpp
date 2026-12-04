@@ -95,12 +95,16 @@ void Ice::set_remote(ConnId id, const std::string &description) {
     juice_set_remote_gathering_done(it->second->agent);  // descriptions are sent complete
 }
 
-void Ice::close(ConnId id) {
+json Ice::Conn::stats() const {
+    return {{"conn", id}, {"audio_sent", audio_sent}, {"audio_send_errors", audio_send_errors}};
+}
+
+json Ice::close(ConnId id) {
     std::unique_ptr<Conn> conn;
     {
         std::lock_guard<std::mutex> lock(mutex_);
         auto it = conns_.find(id);
-        if (it == conns_.end()) return;
+        if (it == conns_.end()) return nullptr;
         conn = std::move(it->second);
         conns_.erase(it);
     }
@@ -109,7 +113,9 @@ void Ice::close(ConnId id) {
     // engine command waited behind this one (iPhone, 2026-11-30). Destroy it
     // aside: the connection is already out of the map, so nothing sends on it,
     // and Erlang ignores late events for a connection it closed.
+    auto stats = conn->stats();
     std::thread([c = std::move(conn)] { juice_destroy(c->agent); }).detach();
+    return stats;
 }
 
 void Ice::close_all() {
@@ -121,10 +127,24 @@ void Ice::close_all() {
     for (auto &[id, conn] : all) juice_destroy(conn->agent);
 }
 
-bool Ice::send(ConnId id, const uint8_t *data, size_t size) {
+bool Ice::send(ConnId id, const uint8_t *data, size_t size, bool audio) {
     std::lock_guard<std::mutex> lock(mutex_);
     auto it = conns_.find(id);
-    return it != conns_.end() && juice_send(it->second->agent, reinterpret_cast<const char *>(data), size) == 0;
+    if (it == conns_.end()) return false;
+    Conn &conn = *it->second;
+    const bool sent = juice_send(conn.agent, reinterpret_cast<const char *>(data), size) == 0;
+    if (audio) {
+        if (sent) ++conn.audio_sent;
+        else ++conn.audio_send_errors;
+    }
+    return sent;
+}
+
+json Ice::connection_stats() {
+    std::lock_guard<std::mutex> lock(mutex_);
+    json rows = json::array();
+    for (const auto &[id, conn] : conns_) rows.push_back(conn->stats());
+    return rows;
 }
 
 bool Ice::pop(Inbound &out) {

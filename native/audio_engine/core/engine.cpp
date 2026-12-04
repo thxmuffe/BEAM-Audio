@@ -275,7 +275,7 @@ struct Engine {
             ssrc = read32(packet + 4);
             for (auto &slot : receivers)
                 if (Receiver *s = slot.load(); s && s->ssrc() == ssrc) {
-                    if (s->receive_report(packet, size)) s->forward(ice, packet, size, from);
+                    if (s->receive_report(packet, size)) s->forward(ice, packet, size, from, false);
                     return;
                 }
             return;
@@ -285,7 +285,7 @@ struct Engine {
             if (Receiver *s = slot.load(); s && s->ssrc() == ssrc) {
                 DuplicateObservation observation;
                 if (s->receive(packet, size, from, arrived, observation))
-                    s->forward(ice, packet, size, from);
+                    s->forward(ice, packet, size, from, true);
                 if (observation.reason != DuplicateObservation::Reason::none) duplicates.push(observation);
                 return;
             }
@@ -307,7 +307,7 @@ struct Engine {
         }
         if (op == "connect") return connect(c);
         if (op == "remote") return ice.set_remote(c.at("conn"), c.at("description")), json::object();
-        if (op == "disconnect") return ice.close(c.at("conn")), json::object();
+        if (op == "disconnect") return {{"connection", ice.close(c.at("conn"))}};
         if (op == "start_speaker") return start_speaker(c);
         if (op == "stop_speaker") return stop_speaker(c.at("ssrc"), c.value("owner", std::string()));
         if (op == "hold_output") return hold_output(c.at("hold"));
@@ -325,7 +325,8 @@ struct Engine {
         }
         if (op == "receiver_index") return receiver_index(c.at("ssrc"));
         if (op == "route") return route(c.at("ssrc"), c.at("conns").get<std::vector<ConnId>>());
-        if (op == "forward_route") return forward_route(c.at("ssrc"), c.at("conns").get<std::vector<ConnId>>());
+        if (op == "forward_route")
+            return forward_route(c.at("ssrc"), c.value("owner", std::string()), c.at("conns").get<std::vector<ConnId>>());
         if (op == "volume") return volume(c.at("ssrc"), c.at("gain"));
         if (op == "delay") return delay(c.at("ssrc"), c.at("delay_ms"));
         if (op == "test_loss") {
@@ -336,6 +337,7 @@ struct Engine {
             return json::object();
         }
         if (op == "status") return status();
+        if (op == "connection_stats") return {{"connections", ice.connection_stats()}};
         if (op == "levels") return levels();
         if (op == "response") {
             json out = {{"speakers", json::array()}};
@@ -407,7 +409,7 @@ struct Engine {
         auto owners = speaker_owners.find(ssrc);
         if (!owner.empty()) {
             if (owners == speaker_owners.end() || !owners->second.erase(owner)) fail("no such speaker owner");
-            if (!owners->second.empty()) return json::object();
+            if (!owners->second.empty()) return forward_route(ssrc, owner, {});
         }
         speaker_owners.erase(ssrc);
         bool found = false, any = false;
@@ -504,11 +506,15 @@ struct Engine {
         return json::object();
     }
 
-    json forward_route(uint32_t ssrc, std::vector<ConnId> conns) {
+    json forward_route(uint32_t ssrc, const std::string &owner, std::vector<ConnId> conns) {
+        if (!owner.empty() && !conns.empty()) {
+            auto owners = speaker_owners.find(ssrc);
+            if (owners == speaker_owners.end() || !owners->second.count(owner)) fail("no such speaker owner");
+        }
         on_packet_thread([&] {
             for (auto &slot : receivers)
                 if (Receiver *s = slot.load(); s && s->ssrc() == ssrc) {
-                    s->set_routes(std::move(conns));
+                    s->set_routes(owner, std::move(conns));
                     return;
                 }
             fail("no such receiver stream");

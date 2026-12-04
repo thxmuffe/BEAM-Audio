@@ -179,13 +179,13 @@ handle_cast({activity,Pid,Known,Active,Failed},#{receiver := Receiver}=S) ->
         undefined -> S#{receiver := {Pid,monitor(process,Pid)}};
         {_,Ref} -> demonitor(Ref,[flush]),S#{receiver := {Pid,monitor(process,Pid)}}
     end,
-    {noreply,save(adjust(local_playback(Known,Active,Failed,Next)))};
+    {noreply,save(local_playback(Known,Active,Failed,Next))};
 handle_cast({remote_playback,Device,#{<<"playing">> := Playing,<<"failed">> := Failed,
-        <<"started">> := Started,<<"revision">> := Revision}},#{playback_states := States}=S) ->
+        <<"revision">> := Revision}},#{playback_states := States}=S) ->
     case Revision > maps:get(revision,maps:get(Device,States,#{}),0) of
         true ->
             Next=S#{playback_states := States#{Device => #{playing => Playing,failed => Failed,revision => Revision}}},
-            {noreply,save(adjust(case Started of true -> restart(Next);false -> Next end))};
+            {noreply,save(Next)};
         false -> {noreply,S}
     end;
 handle_cast({forget_playback,Device},#{playback_states := States}=S) when is_map_key(Device,States) ->
@@ -220,17 +220,15 @@ local_playback(Known,Active,Failed,#{active := Old,started := Previous,failed :=
                 States#{Self => #{playing => Playing,failed => Failed,revision => Revision}}};
         false -> Next
     end,
-    case {Started,Playing} of
-        {true,_} -> restart(Reported);
-        {_,false} -> stop(Reported);
+    case {Old,Playing} of
+        {[],true} -> start_reporting(Reported);
+        {[_|_],false} -> stop(Reported);
         _ -> Reported
     end.
 
 %% ---- Reporting (Trickle) -------------------------------------------------------
-%% A new playback starts reporting from Imin; a stopped one stops it.
-restart(#{active := []}=S) -> S;
-restart(#{trickle := undefined}=S) -> schedule(S#{trickle := ba_trickle:new(?IMIN_MS,?IMAX_MS,1,now_ms())});
-restart(#{trickle := T}=S) -> schedule(S#{trickle := ba_trickle:reset(T,now_ms())}).
+%% One timer per listening Device, from its first playback to its last.
+start_reporting(S) -> schedule(S#{trickle := ba_trickle:new(?IMIN_MS,?IMAX_MS,1,now_ms())}).
 stop(#{timer := Timer}=S) ->
     cancel_report_timer(Timer),
     S#{trickle := undefined,timer := undefined}.

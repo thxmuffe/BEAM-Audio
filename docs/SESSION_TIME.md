@@ -64,8 +64,9 @@ the one gossip pattern ([PLAN 4b](PLAN.md)):
   count and exact sum in nanoseconds, alongside its diagnostic percentiles.
 - Each playing Device reports its newest batch as an observation: a signed
   `response` note with the count, the sum and a revision (its Session time in
-  milliseconds). Reports are timed by Trickle (`ba_trickle`, RFC 6206): a new
-  playback starts at 250 ms and intervals double up to 3 s. Every listener
+  milliseconds). Reports are timed by Trickle (`ba_trickle`, RFC 6206): the
+  Device's first active subscription starts the 250 ms interval, which doubles
+  up to 3 s. Every listener
   continues reporting even when its average matches another listener’s.
   Reporting stops with the last stream.
 - `ba_observations` keeps the newest batch per Device. For diagnostics, it
@@ -74,7 +75,8 @@ the one gossip pattern ([PLAN 4b](PLAN.md)):
   reports no more than 7 seconds old.
 - Signed `playback` notes report playback starts, stops and changes in playback
   failure state. The Device snapshot exposes the last known playback state for
-  its listed Devices.
+  its listed Devices. These notes update playback state. Timing reports drive
+  the automatic estimate, and playback notes leave the reporting timers running.
 
 **Automatic adjustment.** `ba_response_time.erl` owns the timing policy,
 measurement, and selection rules. The Session process stores signed settings

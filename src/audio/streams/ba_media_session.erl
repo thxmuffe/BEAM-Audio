@@ -46,6 +46,7 @@ init(#{owner := Owner,role := Role,descriptor := D,attempt := Attempt,peer := Pe
             {Public,Private}=crypto:generate_key(ecdh,x25519),
             S=#{owner => Owner,role => Role,descriptor => D,attempt => Attempt,peer => Peer,
                 permission => Permission,token => Token,engine => Engine,public => Public,private => Private,
+                held => maps:get(held,Args,false),
                 source => maps:get(source_pid,Args,undefined),open => false,gain => 0.0,path => none,forward_peers => #{}},
             erlang:send_after(?HEARTBEAT,self(),heartbeat),
             erlang:send_after(?SETUP_TIMEOUT,self(),setup_timeout),
@@ -270,8 +271,9 @@ send_routes(#{role := provider,source := Source}=S) ->
     end,
     ok=gen_server:call(Source,{stream,{add_peers,self(),Routes}},1000);
 send_routes(_) -> ok.
-forward_routes(#{engine := Engine,ssrc := Ssrc,forward_peers := Peers}) ->
-    case ba_audio_engine:command(Engine,#{op => forward_route,ssrc => Ssrc,conns => lists:append(maps:values(Peers))}) of
+forward_routes(#{engine := Engine,ssrc := Ssrc,attempt := Attempt,forward_peers := Peers}) ->
+    case ba_audio_engine:command(Engine,#{op => forward_route,ssrc => Ssrc,owner => Attempt,
+            conns => lists:append(maps:values(Peers))}) of
         {ok,_} -> ok;
         Error -> Error
     end.
@@ -322,7 +324,7 @@ follow_delay(S) -> S.
 %% Confirm fresh authenticated packets are arriving before this receiver offers to forward.
 check_fresh(#{role := receiver,open := true,engine := Engine,ssrc := Ssrc,owner := Owner}=S) ->
     Now=erlang:monotonic_time(millisecond),
-    case Now-maps:get(fresh_checked_at,S,0)>=500 of
+    case Now-maps:get(fresh_checked_at,S,Now-500)>=500 of
         false -> S;
         true ->
             Packets=case try ba_audio_engine:command(Engine,#{op => status},500) catch exit:_ -> error end of

@@ -15,7 +15,8 @@ and probes run only through the scenarios that use them. `--list` shows the
 inventory without running anything; `--match TEXT` selects a subset. Use
 `--match smoke` for quick build verification. Those are the automatic tests.
 `--all` adds the regression level: the [Session load check](control/README.md#session-load-regression-level)
-at 16, 100 and 1000 Devices.
+at 16, 100 and 1000 Devices. The 16-Device run adds a timed distributed-audio
+phase and requires the native audio engine.
 
 Tests run one after another and continue after a failure. The summary lists
 every result and is saved to `builds/test-results/TIMESTAMP/summary.json`. Exit

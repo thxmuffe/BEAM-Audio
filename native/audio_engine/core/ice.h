@@ -33,10 +33,11 @@ class Ice {
     // once gathering is done and ice_state on every state change.
     void connect(ConnId id, const json &config);
     void set_remote(ConnId id, const std::string &description);
-    void close(ConnId id);
+    json close(ConnId id);
     void close_all();
     // Any thread.
-    bool send(ConnId id, const uint8_t *data, size_t size);
+    bool send(ConnId id, const uint8_t *data, size_t size, bool audio = false);
+    json connection_stats();
     // Packet thread: the next received packet, if any. host_ns: when libjuice
     // handed it over, on the host clock (clock measurement uses it).
     struct Inbound {
@@ -54,6 +55,8 @@ class Ice {
         Ice *ice;
         ConnId id;
         juice_agent_t *agent = nullptr;
+        uint64_t audio_sent = 0, audio_send_errors = 0;  // guarded by mutex_
+        json stats() const;
     };
     static void on_state(juice_agent_t *agent, juice_state_t state, void *user);
     static void on_gathered(juice_agent_t *agent, void *user);

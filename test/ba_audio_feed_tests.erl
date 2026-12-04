@@ -33,6 +33,20 @@ primary_failure_resumes_the_surviving_standby_test() ->
     {Done,[{resume,2}]}=ba_audio_feed:probe(Retry,2002),
     ?assertEqual({Done,[]},ba_audio_feed:probe(Done,3002)).
 
+managed_standby_stays_held_until_primary_stalls_test() ->
+    {Ready,[]}=ba_audio_feed:standby_inputs(#{1 => primary,2 => backup},#{2 => 10},10,ba_audio_feed:new(1)),
+    ?assertEqual({Ready,[]},ba_audio_feed:probe(Ready,6000)),
+    {Switched,[{resume,backup},{hold,primary}]}=ba_audio_feed:stalled(1,6001,Ready),
+    ?assertMatch(#{primary := 2,held := #{1 := 6001}},Switched),
+    ?assertEqual({Switched,[]},ba_audio_feed:stalled(2,6001,Switched)),
+    {Replaced,[]}=ba_audio_feed:standby_inputs(#{3 => primary,4 => backup},#{4 => 7000},7000,Switched),
+    ?assertMatch(#{primary := 4,held := #{3 := 6001}},Replaced).
+
+managed_standby_resumes_immediately_when_primary_disconnects_test() ->
+    {Ready,[]}=ba_audio_feed:standby_inputs(#{1 => primary,2 => backup},#{2 => 10},10,ba_audio_feed:new(1)),
+    {Switched,[{resume,backup}]}=ba_audio_feed:standby_inputs(#{2 => backup},#{2 => 20},20,Ready),
+    ?assertMatch(#{primary := 2,held := #{}},Switched).
+
 receiver_sends_hold_only_to_the_redundant_attempt_test() ->
     A=binary:copy(<<"A">>,64), B=binary:copy(<<"B">>,64), Key= <<"music">>,
     First=binary:copy(<<"C">>,32), Second=binary:copy(<<"D">>,32),

@@ -1,7 +1,7 @@
 %% Local route choice for one publication incarnation. Connections are
 %% authenticated inputs; their identifiers and route controls are caller-owned.
 -module(ba_audio_feed).
--export([new/1,inputs/3,observe/3,probe/2]).
+-export([new/1,inputs/3,standby_inputs/4,stalled/3,observe/3,probe/2]).
 
 -define(SAMPLES,16).
 -define(WINDOW_NS,250000000).
@@ -24,6 +24,39 @@ inputs(Inputs,Now,#{inputs := Old,primary := Primary,held := Held}=S) ->
         false -> resume(Next#{primary := undefined},Now)
     end.
 
+%% Ordinary subscriptions have one sending route and one pre-held backup.
+%% Hold follows the attempt if an ICE restart replaces its connection.
+standby_inputs(Inputs,InitiallyHeld,Now,#{inputs := Old,held := Held}=S) ->
+    Previous=maps:from_list([{Binding,maps:get(Conn,Held,undefined)} || {Conn,Binding} <- maps:to_list(Old)]),
+    Updated=maps:from_list([{Conn,At} || {Conn,Binding} <- maps:to_list(Inputs),
+        At <- [maps:get(Binding,Previous,maps:get(Conn,InitiallyHeld,undefined))],is_integer(At)]),
+    Next0=S#{mode => standby,inputs := Inputs,held := Updated,probe_at := undefined},
+    Next=case maps:get(retry,Next0,undefined) of
+        {Conn,_} when not is_map_key(Conn,Inputs) -> maps:remove(retry,Next0);
+        _ -> Next0
+    end,
+    case maps:keys(Inputs)--maps:keys(Updated) of
+        [Primary|_] -> {Next#{primary := Primary},[]};
+        [] -> switch_to_standby(Next#{primary := undefined},Now)
+    end.
+
+stalled(Conn,Now,#{mode := standby,primary := Conn}=S) when not is_map_key(retry,S) ->
+    switch_to_standby(S,Now);
+stalled(_,_,S) -> {S,[]}.
+
+switch_to_standby(#{held := Held}=S,_) when map_size(Held)=:=0 -> {S,[]};
+switch_to_standby(#{held := Held,inputs := Inputs,primary := Primary}=S,Now) ->
+    [Next|_]=maps:keys(Held),
+    Resume={resume,maps:get(Next,Inputs)},
+    case maps:find(Primary,Inputs) of
+        {ok,Old} ->
+            {S#{primary := Next,held := (maps:remove(Next,Held))#{Primary => Now},retry => {Next,2}},
+             [Resume,{hold,Old}]};
+        error ->
+            {S#{primary := Next,held := maps:remove(Next,Held),retry => {Next,2}},[Resume]}
+    end.
+
+observe(_,_,#{mode := standby}=S) -> {S,[]};
 observe(Rows,Now,S) ->
     choose(lists:foldl(fun sample/2,S,Rows),Now).
 

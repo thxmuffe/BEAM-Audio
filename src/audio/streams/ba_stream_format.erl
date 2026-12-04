@@ -2,7 +2,7 @@
 %% setup records. Control only: PCM and encoded audio stay in the engine.
 -module(ba_stream_format).
 -export([validate/1,offer/3,descriptor/1,valid_descriptor/1,wire_profile/0,
-         listen/4,answer/2,refused/2,flow/2,check_flow/1,observation/2,check_observation/1,
+         listen/4,listen/5,answer/2,refused/2,flow/2,check_flow/1,observation/2,check_observation/1,
          seek/4,check_seek/1,feed/4,check_feed/1,check_listen/1,check_stream/1,
          endpoint/1,stream/1,compact_ice/1,expand_ice/1]).
 %% The one audio format: stereo FLAC over SRTP, carried by the native engine.
@@ -28,6 +28,9 @@ validate(#{<<"kind">> := <<"catalog.offer">>} = P) ->
 listen(Inc,Attempt,Public,Sdp) ->
     V=#{<<"incarnation">> => Inc,<<"attempt">> => Attempt,<<"public">> => Public,<<"ice">> => compact_ice(Sdp)},
     ok=check_listen(V),V.
+listen(Inc,Attempt,Public,Sdp,false) -> listen(Inc,Attempt,Public,Sdp);
+listen(Inc,Attempt,Public,Sdp,true) ->
+    (listen(Inc,Attempt,Public,Sdp))#{<<"held">> => true}.
 answer(Attempt,#{<<"public">> := Public,<<"wrapped">> := Wrapped,<<"ssrc">> := Ssrc,<<"rate">> := Rate,
                  <<"position">> := Position,<<"packet_index">> := Index,<<"ice">> := Sdp}) ->
     V=#{<<"attempt">> => Attempt,<<"public">> => Public,<<"wrapped">> => Wrapped,<<"ssrc">> => Ssrc,<<"rate">> => Rate,
@@ -68,6 +71,7 @@ check_feed(#{<<"origin">> := Origin,<<"incarnation">> := Inc,<<"search">> := Sea
     true=lists:member(Status,[<<"capacity">>,<<"confirmed">>]),ok.
 
 check_listen(null) -> ok;
+check_listen(#{<<"held">> := true}=V) -> check_listen(maps:remove(<<"held">>,V));
 check_listen(V) ->
     ba_json:exact(V,[<<"incarnation">>,<<"attempt">>,<<"public">>,<<"ice">>]),
     true = ba_hex:valid(maps:get(<<"incarnation">>,V),32) andalso ba_hex:valid(maps:get(<<"attempt">>,V),32),

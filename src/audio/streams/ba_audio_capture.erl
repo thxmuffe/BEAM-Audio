@@ -37,7 +37,11 @@ reason(microphone) -> <<"This Device cannot send its microphone.">>;
 reason(broadcast) -> <<"This Device cannot share its system audio.">>.
 name(broadcast) -> ba_audio_capture_broadcast;
 name(microphone) -> ba_audio_capture_microphone.
-source(broadcast) -> {<<"system">>,<<"default-output">>,<<"System audio — FLAC"/utf8>>};
+source(broadcast) ->
+    %% A headless regression can use the engine's native tone through the same
+    %% on-air, permission and publication path.
+    {application:get_env(ba_device,broadcast_capture_source,<<"system">>),
+     <<"default-output">>,<<"System audio — FLAC"/utf8>>};
 source(microphone) -> {<<"mic">>,<<"microphone">>,<<"Microphone — FLAC"/utf8>>}.
 
 start_link(Kind) -> gen_server:start_link(ba_session_scope:registration(name(Kind)),?MODULE,Kind,[]).

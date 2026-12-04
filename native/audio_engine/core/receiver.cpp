@@ -17,15 +17,19 @@ Receiver::~Receiver() {
     srtp_dealloc(srtp_);
 }
 
-void Receiver::set_routes(std::vector<ConnId> routes) {
-    std::sort(routes.begin(), routes.end());
-    routes.erase(std::unique(routes.begin(), routes.end()), routes.end());
-    routes_ = std::move(routes);
+void Receiver::set_routes(const std::string &owner, std::vector<ConnId> routes) {
+    if (routes.empty()) routes_by_owner_.erase(owner);
+    else routes_by_owner_[owner] = std::move(routes);
+    routes_.clear();
+    for (const auto &entry : routes_by_owner_)
+        routes_.insert(routes_.end(), entry.second.begin(), entry.second.end());
+    std::sort(routes_.begin(), routes_.end());
+    routes_.erase(std::unique(routes_.begin(), routes_.end()), routes_.end());
 }
 
-void Receiver::forward(Ice &ice, const uint8_t *wire, int size, ConnId from) {
+void Receiver::forward(Ice &ice, const uint8_t *wire, int size, ConnId from, bool audio) {
     for (ConnId route : routes_)
-        if (route != from) ice.send(route, wire, size_t(size));
+        if (route != from) ice.send(route, wire, size_t(size), audio);
 }
 
 void Receiver::retransmit(Ice &ice, const uint8_t *seqs, int count, ConnId from) {

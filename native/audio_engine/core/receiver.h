@@ -3,6 +3,7 @@
 #pragma once
 #include <array>
 #include <atomic>
+#include <map>
 #include <vector>
 
 #include "ice.h"
@@ -40,8 +41,8 @@ class Receiver {
     // Returns true only for a newly authenticated and parsed packet.
     bool receive(const uint8_t *wire, int size, ConnId from, uint64_t arrived, DuplicateObservation &observation);
     // Packet thread: outputs explicitly configured for this received stream.
-    void set_routes(std::vector<ConnId> routes);
-    void forward(Ice &ice, const uint8_t *wire, int size, ConnId from);
+    void set_routes(const std::string &owner, std::vector<ConnId> routes);
+    void forward(Ice &ice, const uint8_t *wire, int size, ConnId from, bool audio);
     bool forward_probe_query(Ice &ice, const uint8_t *packet, int size, ConnId from, Stamp t1);
     bool forward_probe_reply(Ice &ice, const uint8_t *packet, int size, ConnId from, Stamp t1);
     void retransmit(Ice &ice, const uint8_t *seqs, int count, ConnId from);
@@ -68,7 +69,10 @@ class Receiver {
     uint64_t packet_index_ = 0, position_ = 0;
     uint64_t last_received_ = 0;
     bool authenticated_ = false;  // packet thread; never reset an established replay window
-    std::vector<ConnId> routes_;  // packet thread
+    // Receivers for the same SSRC share this engine stream; their route sets
+    // are independent. Send each packet once per downstream connection.
+    std::map<std::string, std::vector<ConnId>> routes_by_owner_;  // packet thread
+    std::vector<ConnId> routes_;
     History history_;  // authenticated packets available for downstream recovery
     struct ProbeRoute { Stamp t1; ConnId upstream = 0, downstream = 0; uint64_t expires = 0; };
     std::array<ProbeRoute, 64> probe_routes_{};

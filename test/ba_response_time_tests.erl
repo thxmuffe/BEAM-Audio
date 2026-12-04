@@ -121,6 +121,18 @@ playback_starts_and_stops_reporting_test() ->
         ?assertMatch(#{trickle := undefined,timer := undefined},Stopped)
     end).
 
+new_playback_keeps_the_existing_reporting_timer_test() ->
+    with_state(fun(S) ->
+        {noreply,Playing}=ba_response_time:handle_cast({activity,self(),[one],[one],false},S),
+        Timer=maps:get(timer,Playing),
+        {noreply,Remote}=ba_response_time:handle_cast({remote_playback,<<"peer">>,
+            #{<<"playing">> => true,<<"failed">> => false,<<"started">> => true,<<"revision">> => 1}},Playing),
+        ?assertMatch(#{timer := Timer,analysis := undefined},Remote),
+        {noreply,Local}=ba_response_time:handle_cast({activity,self(),[one,two],[one,two],false},Remote),
+        ?assertMatch(#{timer := Timer,analysis := undefined},Local),
+        {noreply,_}=ba_response_time:handle_cast({activity,self(),[one,two],[],false},Local)
+    end).
+
 receiver_exit_stops_automatic_adjustment_test() ->
     with_state(fun(S) ->
         {noreply,S1}=ba_response_time:handle_cast({activity,self(),[],[],false},S),

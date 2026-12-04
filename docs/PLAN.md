@@ -104,6 +104,14 @@ changes. Leave the ON AIR publication and its metadata in place.
    source or are receiving fresh authenticated audio (`ba_media_session`
    `audio_fresh`). Live Session diamond and cut-access checks remain to be run.
 
+   The 16-Device Session regression now goes on air, records playback and
+   gossip, and maps the live neighbour and media connections. The 30-second
+   loopback run passed with ten listeners receiving exclusively through
+   mirrors. Check rejoin and branch recovery across hosts.
+   The upstream policy now keeps one sending provider and at most one held
+   standby per publication. Measure the audible interruption when the
+   sending path is lost on a live network.
+
 ### Device startup
 
 `beamaudio` is the shared Device entry point. The launcher supplies the local

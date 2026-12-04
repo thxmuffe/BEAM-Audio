@@ -46,7 +46,7 @@ FLAC__StreamEncoderWriteStatus sender_write(const FLAC__StreamEncoder *, const F
     s.octets_ += uint32_t(bytes);
     if (s.test_loss_.load() > 0 && std::rand() % 100 < s.test_loss_.load()) return ++s.test_dropped_, FLAC__STREAM_ENCODER_WRITE_STATUS_OK;
     for (ConnId route : s.routes_)
-        if (s.ice_.send(route, packet, size_t(size)))
+        if (s.ice_.send(route, packet, size_t(size), true))
             ++s.sent_;
         else
             ++s.send_errors_;
