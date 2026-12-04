@@ -1,7 +1,7 @@
 // No audio devices or network: exercise the real SRTP construction,
 // initial-index handoff and duplicate observations.
 #include "net.h"
-#include "speaker.h"
+#include "receiver.h"
 
 #include <array>
 #include <cstring>
@@ -58,11 +58,11 @@ void check_duplicate_observations(const Packet &recent, const Packet &old) {
     using Reason = ba::DuplicateObservation::Reason;
     ba::Clock clock;
     clock.update(0, 0, 0);
-    ba::Speaker speaker({{"ssrc", Ssrc}, {"key", Key}, {"packet_index", recent.index},
+    ba::Receiver receiver({{"ssrc", Ssrc}, {"key", Key}, {"packet_index", recent.index},
                          {"rate", 48000}, {"position", 0}, {"delay_ms", 100}}, clock);
     auto arrive = [&](const Packet &p, ba::ConnId conn, uint64_t time) {
         ba::DuplicateObservation result;
-        speaker.receive(p.bytes.data(), p.size, conn, time, result);
+        receiver.receive(p.bytes.data(), p.size, conn, time, result);
         return result;
     };
     check(arrive(recent, 3, 10).reason == Reason::none, "first copy reported as a duplicate");

@@ -170,7 +170,8 @@ than behind a portable audio library.
 | --- | --- |
 | `engine.h` | API for shells: `Shell` interface, `ba_engine_render`, `ba_engine_capture` |
 | `engine.cpp` | control loop, packet thread, command dispatch |
-| `speaker.*` | receive: SRTP, FLAC decode, timestamp ring, render with drift correction |
+| `receiver.*` | receive: SRTP, duplicate detection, sender reports and packet recovery |
+| `playback.*` | local output: FLAC decoding, sample ring, scheduling and resampling |
 | `capture.*` | send: capture ring, line on Session time, FLAC encode, SRTP send, sender reports |
 | `timing.h` | clock mapping, servo, error summary |
 | `net.*` | packet formats: SRTP sessions, RTP header |

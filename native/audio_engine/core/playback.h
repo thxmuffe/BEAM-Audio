@@ -1,19 +1,11 @@
-// Speaker: one received stream. The packet thread decodes FLAC frames into a
-// ring indexed by stream sample position and follows the sender's reports of
-// where those positions sit on the Session timeline; the render callback reads
-// the ring by Session time and resamples it onto the output device. This is
-// the stream's only sample-rate conversion.
+// Local playback of one stream. Decode into a sample-position ring on the
+// packet thread and render it on the Session timeline on the audio thread.
 #pragma once
 #include <FLAC/stream_decoder.h>
 #include <samplerate.h>
-#include <srtp2/srtp.h>
 
-#include <array>
 #include <atomic>
 #include <memory>
-
-#include "ice.h"
-#include "recovery.h"
 
 #include "timing.h"
 
@@ -23,39 +15,17 @@ constexpr double RingSeconds = MaxResponseMs / 1000.0 + 0.25;  // headroom beyon
 constexpr uint32_t MaxCallback = 8192;           // largest device callback served
 constexpr uint32_t Chunk = 32;                   // frames handed to the resampler at a time
 
-struct DuplicateObservation {
-    enum class Reason { none, replay, too_old };
-    Reason reason = Reason::none;
-    uint32_t ssrc = 0, timestamp = 0;
-    uint16_t sequence = 0, size = 0;
-    ConnId conn = 0, first_conn = 0;
-    uint64_t arrival_ns = 0, first_arrival_ns = 0;
-    bool matched = false;
-    bool first_timely = false;
-};
-
-class Speaker {
+class Playback {
    public:
-    // Command map: ssrc, rate, position, delay_ms, key, packet_index, gain (optional).
-    // position: a recent stream position of the sender, to place timestamps.
-    Speaker(const json &command, const Clock &clock);
-    ~Speaker();
-    Speaker(const Speaker &) = delete;
-    Speaker &operator=(const Speaker &) = delete;
+    Playback(const json &command, const Clock &clock);
+    ~Playback();
+    Playback(const Playback &) = delete;
+    Playback &operator=(const Playback &) = delete;
 
-    uint32_t ssrc() const { return ssrc_; }
-    // Packet thread: preserve the wire bytes so a replay can be matched to
-    // a packet which passed SRTP authentication, even on another connection.
-    void receive(const uint8_t *wire, int size, ConnId from, uint64_t arrived, DuplicateObservation &observation);
-    // Packet thread: an SRTCP packet for this SSRC: the sender's report.
-    void receive_report(uint8_t *packet, int size);
-    // Packet thread: ask the sender again for packets still missing.
-    void send_nacks(Ice &ice);
-    // Packet thread: every 250 ms, ask the sender for its clocks (net.h).
-    void send_probe(Ice &ice);
-    // Packet thread: the sender's answer, received at t4. It moves the offset
-    // applied to the sender's reports (see offset_ns_).
-    void receive_probe(Stamp t1, Stamp t2, Stamp t3, Stamp t4);
+    // Packet thread: authenticated FLAC frame; true if buffered before its deadline.
+    bool buffer(uint32_t timestamp, const uint8_t *frame, size_t size);
+    // Packet thread: authenticated sender report mapped to this Device's clock.
+    void set_timeline(uint32_t timestamp, int64_t session_ns);
     // Audio thread: add this stream's frames for Session time `present` to mix.
     bool render(float *mix, uint32_t frames, int64_t present, uint32_t out_rate);
     json status();
@@ -73,17 +43,17 @@ class Speaker {
     bool silent() const { return silent_.load(std::memory_order_acquire); }
 
    private:
-    friend FLAC__StreamDecoderReadStatus speaker_read(const FLAC__StreamDecoder *, FLAC__byte[], size_t *, void *);
-    friend FLAC__StreamDecoderWriteStatus speaker_write(const FLAC__StreamDecoder *, const FLAC__Frame *, const FLAC__int32 *const[],
+    friend FLAC__StreamDecoderReadStatus playback_read(const FLAC__StreamDecoder *, FLAC__byte[], size_t *, void *);
+    friend FLAC__StreamDecoderWriteStatus playback_write(const FLAC__StreamDecoder *, const FLAC__Frame *, const FLAC__int32 *const[],
                                                         void *);
-    friend void speaker_error(const FLAC__StreamDecoder *, FLAC__StreamDecoderErrorStatus, void *);
+    friend void playback_error(const FLAC__StreamDecoder *, FLAC__StreamDecoderErrorStatus, void *);
     void read_ring(int64_t pos, long frames, float *dest);
     // Resamples up to `frames` output frames from the current position into dest.
     long produce(float *dest, long frames, double ratio);
     bool mix_out(float *mix, float *out, long produced, uint32_t out_rate);
 
     const Clock &clock_;
-    uint32_t ssrc_ = 0, rate_ = 0, blocks_ = 0;
+    uint32_t rate_ = 0, blocks_ = 0;
     // The stream's line (sender reports): written here, read by render.
     StreamMap map_;
     int64_t position_ = 0;  // where the newest report placed its timestamp
@@ -91,17 +61,6 @@ class Speaker {
     bool mapped_ = false;   // packet thread
     std::atomic<int64_t> delay_{0};
     std::atomic<float> gain_{1};
-    srtp_t srtp_ = nullptr;
-    uint64_t initial_index_ = 0;
-    bool authenticated_ = false;  // packet thread; never reset an established replay window
-    struct RecentPacket {
-        uint8_t wire[sizeof(Ice::Inbound::data)];
-        uint64_t arrived = 0;
-        ConnId conn = 0;
-        int size = 0;
-        bool timely = false;
-    };
-    std::array<RecentPacket, 128> recent_{};  // packet thread, indexed by RTP sequence
     FLAC__StreamDecoder *decoder_ = nullptr;
     // Packet being decoded (packet thread only).
     const uint8_t *packet_ = nullptr;
@@ -134,32 +93,8 @@ class Speaker {
     long fade_len_ = 0, fade_pos_ = 0;
     float gain_now_ = 0;  // the ramped gain actually applied
     std::atomic<bool> stopping_{false}, silent_{true};
-    // Recovery (packet thread only): where the stream arrives from, and what is lost.
-    ConnId source_ = 0;
-    bool has_source_ = false;
-    LossTracker loss_;
-    // Two-way clock measurement with the sender (PLAN "Playback clock").
-    // offset_ns_: the sender's Session clock minus this one's, subtracted from
-    // its reports so the stream is placed on this Device's clock rather than
-    // on both Devices' UTC readings. The first estimate applies at once. Later
-    // ones move by at most MaxSlewNs per probe, which the rate servo follows
-    // without re-positioning; an estimate further away than the engine's
-    // re-position threshold (JumpSeconds) for StepProbes probes in a row
-    // applies at once, as one re-position, like any other large timing error.
-    static constexpr int64_t MaxSlewNs = 250000;
-    static constexpr int64_t StepNs = int64_t(JumpSeconds * 1e9);
-    static constexpr int StepProbes = 4;
-    ProbeStats probe_;
-    uint64_t next_probe_ns_ = 0;  // packet thread
-    bool offset_known_ = false;   // packet thread
-    int64_t offset_ns_ = 0;       // packet thread
-    int far_probes_ = 0;          // packet thread: estimates beyond StepNs in a row
-    std::atomic<int64_t> offset_shown_ns_{0};
-    std::atomic<uint64_t> offset_steps_{0};
-    // Counters.
-    // duplicates: the same packet again (resent while the first copy was still on its way).
     // unmapped: arrived before the sender's first report placed the stream.
-    std::atomic<uint64_t> packets_{0}, duplicates_{0}, late_{0}, early_{0}, rejected_{0}, missing_{0}, jumps_{0}, unmapped_{0},
+    std::atomic<uint64_t> packets_{0}, late_{0}, early_{0}, rejected_{0}, missing_{0}, jumps_{0}, unmapped_{0},
         reports_{0};
     ErrorWindow error_;
     // Needed Response time per packet: arrival after capture, plus how far

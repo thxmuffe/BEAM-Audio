@@ -1,5 +1,17 @@
 # Current implementation and validation
 
+## Native receive and playback separation — 2026-12-04
+
+`receiver.cpp` owns SRTP, duplicate observations, loss recovery and sender
+timing reports. `playback.cpp` accepts authenticated FLAC frames and time
+mappings for local decoding, buffering, scheduling and resampling. The
+engine still attaches one playback instance to each receiver and keeps
+the same Erlang commands and status fields.
+
+The macOS build, native SRTP test, two-path routing test and four-second
+playback timing measurement passed. The worst mean scheduling error in
+that run was 21.2 µs. Physical playback alignment was not measured.
+
 ## Audio route selection and standby control — 2026-12-04
 
 The routing modules live in `src/audio/audio_routes/`. Erlang compares

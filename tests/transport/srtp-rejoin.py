@@ -13,7 +13,7 @@ subprocess.run([
     "-I", str(ROOT / "native/audio_engine/core"), "-I", str(DEPS / "include"),
     str(Path(__file__).with_suffix(".cpp")),
     *(str(ROOT / "native/audio_engine/core" / source)
-      for source in ("net.cpp", "speaker.cpp", "recovery.cpp", "ice.cpp")),
+      for source in ("net.cpp", "receiver.cpp", "playback.cpp", "recovery.cpp", "ice.cpp")),
     *(str(DEPS / "lib" / archive)
       for archive in ("libsrtp2.a", "libFLAC.a", "libsamplerate.a", "libjuice.a")),
     "-o", str(binary),

@@ -1,0 +1,87 @@
+// Receive an SRTP stream, track its packet origins and recover losses.
+// The current engine attaches local playback to each received stream.
+#pragma once
+#include <array>
+#include <atomic>
+
+#include "ice.h"
+#include "net.h"
+#include "playback.h"
+#include "recovery.h"
+
+namespace ba {
+struct DuplicateObservation {
+    enum class Reason { none, replay, too_old };
+    Reason reason = Reason::none;
+    uint32_t ssrc = 0, timestamp = 0;
+    uint16_t sequence = 0, size = 0;
+    ConnId conn = 0, first_conn = 0;
+    uint64_t arrival_ns = 0, first_arrival_ns = 0;
+    bool matched = false;
+    bool first_timely = false;
+};
+
+class Receiver {
+   public:
+    Receiver(const json &command, const Clock &clock);
+    ~Receiver();
+    Receiver(const Receiver &) = delete;
+    Receiver &operator=(const Receiver &) = delete;
+
+    uint32_t ssrc() const { return ssrc_; }
+    Playback &playback() { return playback_; }
+    // Packet thread: preserve the wire bytes so a replay can be matched to
+    // a packet which passed SRTP authentication, even on another connection.
+    void receive(const uint8_t *wire, int size, ConnId from, uint64_t arrived, DuplicateObservation &observation);
+    // Packet thread: an SRTCP packet for this SSRC: the sender's report.
+    void receive_report(uint8_t *packet, int size);
+    // Packet thread: ask the sender again for packets still missing.
+    void send_nacks(Ice &ice);
+    // Packet thread: every 250 ms, ask the sender for its clocks (net.h).
+    void send_probe(Ice &ice);
+    // Packet thread: the sender's answer, received at t4. It moves the offset
+    // applied to the sender's reports (see offset_ns_).
+    void receive_probe(Stamp t1, Stamp t2, Stamp t3, Stamp t4);
+    json status();
+    json take_response();
+
+   private:
+    const Clock &clock_;
+    uint32_t ssrc_;
+    Playback playback_;
+    srtp_t srtp_ = nullptr;
+    uint64_t initial_index_ = 0;
+    bool authenticated_ = false;  // packet thread; never reset an established replay window
+    struct RecentPacket {
+        uint8_t wire[sizeof(Ice::Inbound::data)];
+        uint64_t arrived = 0;
+        ConnId conn = 0;
+        int size = 0;
+        bool timely = false;
+    };
+    std::array<RecentPacket, 128> recent_{};  // packet thread, indexed by RTP sequence
+    // Recovery (packet thread only): where the stream arrives from, and what is lost.
+    ConnId source_ = 0;
+    bool has_source_ = false;
+    LossTracker loss_;
+    // Two-way clock measurement with the sender (PLAN "Playback clock").
+    // offset_ns_: the sender's Session clock minus this one's, subtracted from
+    // its reports so the stream is placed on this Device's clock rather than
+    // on both Devices' UTC readings. The first estimate applies at once. Later
+    // ones move by at most MaxSlewNs per probe, which the rate servo follows
+    // without re-positioning; an estimate further away than the engine's
+    // re-position threshold (JumpSeconds) for StepProbes probes in a row
+    // applies at once, as one re-position, like any other large timing error.
+    static constexpr int64_t MaxSlewNs = 250000;
+    static constexpr int64_t StepNs = int64_t(JumpSeconds * 1e9);
+    static constexpr int StepProbes = 4;
+    ProbeStats probe_;
+    uint64_t next_probe_ns_ = 0;  // packet thread
+    bool offset_known_ = false;   // packet thread
+    int64_t offset_ns_ = 0;       // packet thread
+    int far_probes_ = 0;          // packet thread: estimates beyond StepNs in a row
+    std::atomic<int64_t> offset_shown_ns_{0};
+    std::atomic<uint64_t> offset_steps_{0};
+    std::atomic<uint64_t> duplicates_{0}, rejected_{0};
+};
+}  // namespace ba

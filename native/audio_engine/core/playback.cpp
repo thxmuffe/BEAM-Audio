@@ -1,15 +1,13 @@
-#include "speaker.h"
+#include "playback.h"
 
 #include <algorithm>
 #include <cmath>
 #include <cstring>
 #include <vector>
 
-#include "net.h"
-
 namespace ba {
-FLAC__StreamDecoderReadStatus speaker_read(const FLAC__StreamDecoder *, FLAC__byte buffer[], size_t *bytes, void *data) {
-    auto &s = *static_cast<Speaker *>(data);
+FLAC__StreamDecoderReadStatus playback_read(const FLAC__StreamDecoder *, FLAC__byte buffer[], size_t *bytes, void *data) {
+    auto &s = *static_cast<Playback *>(data);
     const size_t left = s.packet_size_ - s.packet_offset_;
     if (!left) {
         *bytes = 0;
@@ -22,9 +20,9 @@ FLAC__StreamDecoderReadStatus speaker_read(const FLAC__StreamDecoder *, FLAC__by
     return FLAC__STREAM_DECODER_READ_STATUS_CONTINUE;
 }
 
-FLAC__StreamDecoderWriteStatus speaker_write(const FLAC__StreamDecoder *, const FLAC__Frame *frame,
+FLAC__StreamDecoderWriteStatus playback_write(const FLAC__StreamDecoder *, const FLAC__Frame *frame,
                                              const FLAC__int32 *const channels[], void *data) {
-    auto &s = *static_cast<Speaker *>(data);
+    auto &s = *static_cast<Playback *>(data);
     if (frame->header.blocksize != Block || frame->header.channels != Channels) {
         ++s.rejected_;
         return FLAC__STREAM_DECODER_WRITE_STATUS_CONTINUE;
@@ -41,8 +39,8 @@ FLAC__StreamDecoderWriteStatus speaker_write(const FLAC__StreamDecoder *, const 
 }
 
 // A gap in frame numbers is a lost packet, which recovery handles; not an error.
-void speaker_error(const FLAC__StreamDecoder *, FLAC__StreamDecoderErrorStatus status, void *data) {
-    if (status != FLAC__STREAM_DECODER_ERROR_STATUS_MISSING_FRAME) ++static_cast<Speaker *>(data)->rejected_;
+void playback_error(const FLAC__StreamDecoder *, FLAC__StreamDecoderErrorStatus status, void *data) {
+    if (status != FLAC__STREAM_DECODER_ERROR_STATUS_MISSING_FRAME) ++static_cast<Playback *>(data)->rejected_;
 }
 
 namespace {
@@ -59,8 +57,8 @@ std::vector<uint8_t> flac_header(uint32_t rate) {
 }
 }  // namespace
 
-Speaker::Speaker(const json &c, const Clock &clock) : clock_(clock) {
-    ssrc_ = c.at("ssrc"), rate_ = c.at("rate");
+Playback::Playback(const json &c, const Clock &clock) : clock_(clock) {
+    rate_ = c.at("rate");
     position_ = c.at("position").get<int64_t>();
     delay_.store(c.at("delay_ms").get<int64_t>() * 1000000);
     gain_.store(c.value("gain", 1.0f));
@@ -69,15 +67,12 @@ Speaker::Speaker(const json &c, const Clock &clock) : clock_(clock) {
     ring_.reset(new float[size_t(blocks_) * Block * Channels]());
     marks_.reset(new std::atomic<int64_t>[blocks_]);
     for (uint32_t i = 0; i < blocks_; ++i) marks_[i].store(-1);
-    srtp_ = make_srtp(ssrc_, c.at("key").get<std::string>());
-    initial_index_ = c.at("packet_index").get<uint64_t>();
-    if (initial_index_ >= (uint64_t(1) << 48)) fail("invalid SRTP packet index");
     int error = 0;
     src_ = src_new(SRC_SINC_MEDIUM_QUALITY, Channels, &error);
     if (!src_) fail("resampler: " + std::string(src_strerror(error)));
     decoder_ = FLAC__stream_decoder_new();
-    if (!decoder_ || FLAC__stream_decoder_init_stream(decoder_, speaker_read, nullptr, nullptr, nullptr, nullptr, speaker_write, nullptr,
-                                                      speaker_error, this) != FLAC__STREAM_DECODER_INIT_STATUS_OK)
+    if (!decoder_ || FLAC__stream_decoder_init_stream(decoder_, playback_read, nullptr, nullptr, nullptr, nullptr, playback_write, nullptr,
+                                                      playback_error, this) != FLAC__STREAM_DECODER_INIT_STATUS_OK)
         fail("FLAC decoder init failed");
     const auto header = flac_header(rate_);
     packet_ = header.data(), packet_size_ = header.size(), packet_offset_ = 0;
@@ -85,47 +80,18 @@ Speaker::Speaker(const json &c, const Clock &clock) : clock_(clock) {
     if (!clock.ready()) fail("clock mapping required before start_speaker");
 }
 
-Speaker::~Speaker() {
+Playback::~Playback() {
     if (decoder_) FLAC__stream_decoder_delete(decoder_);
     if (src_) src_delete(src_);
-    if (srtp_) srtp_dealloc(srtp_);
 }
 
-void Speaker::receive(const uint8_t *wire, int size, ConnId from, uint64_t arrived, DuplicateObservation &observation) {
-    const uint16_t seq = read16(wire + 2);
-    if (!authenticated_ && !prime_srtp(srtp_, ssrc_, initial_index_, seq)) return void(++rejected_);
-    uint8_t packet[sizeof(Ice::Inbound::data)];
-    memcpy(packet, wire, size_t(size));
-    int clear_size = size;
-    const srtp_err_status_t status = srtp_unprotect(srtp_, packet, &clear_size);
-    auto &first = recent_[seq % recent_.size()];
-    if (status == srtp_err_status_replay_fail || status == srtp_err_status_replay_old) {
-        ++duplicates_;
-        const auto reason = status == srtp_err_status_replay_fail
-            ? DuplicateObservation::Reason::replay : DuplicateObservation::Reason::too_old;
-        const bool matched = reason == DuplicateObservation::Reason::replay &&
-            first.size == size && memcmp(first.wire, wire, size_t(size)) == 0;
-        observation = {reason, ssrc_, read32(wire + 4), seq, uint16_t(size), from,
-                       matched ? first.conn : 0, arrived, matched ? first.arrived : 0, matched, matched && first.timely};
-        return;
-    }
-    if (status != srtp_err_status_ok) return void(++rejected_);
-    authenticated_ = true;
-    Rtp rtp;
-    if (!parse_rtp(packet, clear_size, rtp)) return void(++rejected_);
-    memcpy(first.wire, wire, size_t(size));
-    first.arrived = arrived, first.conn = from, first.size = size;
-    first.timely = false;
-    // Authenticated by SRTP: this is where the stream comes from now (it may
-    // change with the sender's network), and its sequence shows what is lost.
-    source_ = from, has_source_ = true;
-    loss_.received(rtp.seq);
+bool Playback::buffer(uint32_t timestamp, const uint8_t *frame, size_t size) {
     Line line;
-    if (!map_.read(line)) return void(++unmapped_);
+    if (!map_.read(line)) { ++unmapped_; return false; }
     // Extend the 32-bit timestamp to the stream position nearest the reader.
     const int64_t read = read_pos_.load(std::memory_order_acquire);
-    const int64_t pos = read + int32_t(rtp.timestamp - uint32_t(read));
-    if (pos < 0 || pos % Block) return void(++rejected_);
+    const int64_t pos = read + int32_t(timestamp - uint32_t(read));
+    if (pos < 0 || pos % Block) { ++rejected_; return false; }
     // The Response time this packet needed, late or not: when its last sample
     // was captured, on the sender's line.
     if (int64_t now = 0; gain_.load(std::memory_order_relaxed) > 0 && clock_.map(host_now_ns(), now)) {
@@ -133,37 +99,35 @@ void Speaker::receive(const uint8_t *wire, int size, ConnId from, uint64_t arriv
         response_[std::clamp<int64_t>(need / 1000000, 0, ResponseBins - 1)].fetch_add(1, std::memory_order_relaxed);
         response_sum_ns_.fetch_add(std::max<int64_t>(need, 0), std::memory_order_relaxed);
     }
-    if (pos + Block <= read) return void(++late_);
-    if (pos >= read + int64_t(blocks_ - 2) * Block) return void(++early_);
+    if (pos + Block <= read) { ++late_; return false; }
+    if (pos >= read + int64_t(blocks_ - 2) * Block) { ++early_; return false; }
     ++packets_;
-    packet_ = rtp.payload, packet_size_ = rtp.payload_size, packet_offset_ = 0;
+    packet_ = frame, packet_size_ = size, packet_offset_ = 0;
     block_ = pos / Block, decoded_ = false;
     FLAC__stream_decoder_process_single(decoder_);
+    bool timely = false;
     if (decoded_) {
         memcpy(ring_.get() + size_t(block_ % blocks_) * Block * Channels, decoded_frame_, sizeof(decoded_frame_));
         marks_[block_ % blocks_].store(block_ + 1, std::memory_order_release);
-        first.timely = pos >= read_pos_.load(std::memory_order_acquire);
+        timely = pos >= read_pos_.load(std::memory_order_acquire);
     } else {
         ++rejected_;
     }
     if (FLAC__stream_decoder_get_state(decoder_) != FLAC__STREAM_DECODER_SEARCH_FOR_FRAME_SYNC) FLAC__stream_decoder_flush(decoder_);
+    return timely;
 }
 
 // The sender's line: its newest point and, from the previous report, its
 // slope. A point off the line by more than 2 ms is a new line (the sender
 // re-positioned); render re-positions too.
-void Speaker::receive_report(uint8_t *packet, int size) {
-    if (srtp_unprotect_rtcp(srtp_, packet, &size) != srtp_err_status_ok) return void(++rejected_);
-    Report report;
-    if (!parse_report(packet, size, report)) return;
-    report.session_ns -= offset_ns_;  // the sender's time on this Device's clock
-    const int64_t pos = position_ + int32_t(report.timestamp - uint32_t(position_));
+void Playback::set_timeline(uint32_t timestamp, int64_t session_ns) {
+    const int64_t pos = position_ + int32_t(timestamp - uint32_t(position_));
     if (mapped_ && pos <= reported_.pos) return;  // an older report, reordered on the way
-    Line line{pos, report.session_ns, 1e9 / rate_};
+    Line line{pos, session_ns, 1e9 / rate_};
     if (mapped_) {
         const double span = double(pos - reported_.pos);
-        if (std::fabs(reported_.at(pos) - double(report.session_ns)) <= 2e6 && span > 0)
-            line.ns = std::clamp(double(report.session_ns - reported_.session) / span, line.ns * 0.999, line.ns * 1.001);
+        if (std::fabs(reported_.at(pos) - double(session_ns)) <= 2e6 && span > 0)
+            line.ns = std::clamp(double(session_ns - reported_.session) / span, line.ns * 0.999, line.ns * 1.001);
     } else if (int64_t now = 0; clock_.map(host_now_ns(), now)) {
         read_pos_.store(int64_t(std::floor(line.position(now - delay_.load()))), std::memory_order_release);
         mapped_ = true;
@@ -175,38 +139,8 @@ void Speaker::receive_report(uint8_t *packet, int size) {
     ++reports_;
 }
 
-void Speaker::send_nacks(Ice &ice) {
-    uint8_t packet[NackHeader + 2 * MaxNack];
-    if (const size_t size = has_source_ ? loss_.due(ssrc_, packet) : 0) ice.send(source_, packet, size);
-}
-
-void Speaker::receive_probe(Stamp t1, Stamp t2, Stamp t3, Stamp t4) {
-    probe_.add(t1, t2, t3, t4);
-    int64_t estimate = 0;
-    if (!probe_.offset(estimate) || std::llabs(estimate) > 3000000000ll) return;
-    const int64_t away = estimate - offset_ns_;
-    far_probes_ = std::llabs(away) > StepNs ? far_probes_ + 1 : 0;
-    if (!offset_known_ || far_probes_ >= StepProbes) {
-        if (offset_known_) offset_steps_.fetch_add(1, std::memory_order_relaxed);
-        offset_ns_ = estimate, far_probes_ = 0;
-    } else {
-        offset_ns_ += std::clamp(away, -MaxSlewNs, MaxSlewNs);
-    }
-    offset_known_ = true;
-    offset_shown_ns_.store(offset_ns_, std::memory_order_relaxed);
-}
-
-void Speaker::send_probe(Ice &ice) {
-    Stamp t1{int64_t(host_now_ns()), 0};
-    if (!has_source_ || uint64_t(t1.host) < next_probe_ns_ || !clock_.map(uint64_t(t1.host), t1.session)) return;
-    next_probe_ns_ = uint64_t(t1.host) + 250000000ull;
-    uint8_t packet[ProbeQuery];
-    write_probe_query(packet, ssrc_, t1);
-    ice.send(source_, packet, sizeof(packet));
-}
-
 // Copies frames [pos, pos + n) from the ring; absent blocks play as silence.
-void Speaker::read_ring(int64_t pos, long n, float *dest) {
+void Playback::read_ring(int64_t pos, long n, float *dest) {
     long done = 0;
     while (done < n) {
         const int64_t p = pos + done;
@@ -223,7 +157,7 @@ void Speaker::read_ring(int64_t pos, long n, float *dest) {
     }
 }
 
-bool Speaker::render(float *mix, uint32_t frames, int64_t present, uint32_t out_rate) {
+bool Playback::render(float *mix, uint32_t frames, int64_t present, uint32_t out_rate) {
     if (int64_t now = 0; clock_.map(host_now_ns(), now)) render_lead_ns_.store(present - now, std::memory_order_relaxed);
     Line line;
     if (!map_.read(line)) return false;  // silent until the sender's first report
@@ -291,7 +225,7 @@ bool Speaker::render(float *mix, uint32_t frames, int64_t present, uint32_t out_
 }
 
 // Mixes `produced` frames of out into mix: through the fade, at the ramped gain.
-bool Speaker::mix_out(float *mix, float *out, long produced, uint32_t out_rate) {
+bool Playback::mix_out(float *mix, float *out, long produced, uint32_t out_rate) {
     // Equal-power crossfade from the old position (or from silence).
     for (long i = 0; i < produced && fade_pos_ < fade_len_; ++i, ++fade_pos_) {
         const double t = (double(fade_pos_) + 0.5) / double(fade_len_) * 1.5707963267948966;
@@ -310,7 +244,7 @@ bool Speaker::mix_out(float *mix, float *out, long produced, uint32_t out_rate) 
     return (gain_now_ > 0 || target > 0) && produced > 0;
 }
 
-long Speaker::produce(float *dest, long frames, double ratio) {
+long Playback::produce(float *dest, long frames, double ratio) {
     long produced = 0;
     while (produced < frames) {
         if (chunk_used_ == chunk_size_) {
@@ -331,14 +265,14 @@ long Speaker::produce(float *dest, long frames, double ratio) {
     return produced;
 }
 
-json Speaker::take_response() {
+json Playback::take_response() {
     uint64_t count = 0;
     int max = -1;
     std::vector<uint32_t> bins(ResponseBins);
     for (int i = 0; i < ResponseBins; ++i)
         if ((bins[size_t(i)] = response_[i].exchange(0, std::memory_order_relaxed))) count += bins[size_t(i)], max = i;
     const int64_t sum = response_sum_ns_.exchange(0, std::memory_order_relaxed);
-    json out = {{"ssrc", ssrc_}, {"count", count}, {"sum_ns", sum}};
+    json out = {{"count", count}, {"sum_ns", sum}};
     if (!count) return out;
     // The smallest Response time that would have played this share of packets in time.
     const auto percentile = [&](uint64_t share) {
@@ -352,14 +286,9 @@ json Speaker::take_response() {
     return out;
 }
 
-json Speaker::status() {
-    json timing = probe_.summary();
-    timing["applied_offset_us"] = offset_shown_ns_.load(std::memory_order_relaxed) / 1000;
-    timing["applied_steps"] = offset_steps_.load(std::memory_order_relaxed);
-    return {{"ssrc", ssrc_},       {"packets", packets_.load()}, {"duplicates", duplicates_.load()},        {"late", late_.load()},
-            {"early", early_.load()}, {"rejected", rejected_.load()},      {"missing_frames", missing_.load()},
-            {"jumps", jumps_.load()}, {"nacks", loss_.nacks()}, {"recovered", loss_.recovered()},
-            {"unmapped", unmapped_.load()}, {"reports", reports_.load()},
-            {"error", error_.take()}, {"timing", timing}};
+json Playback::status() {
+    return {{"packets", packets_.load()}, {"late", late_.load()}, {"early", early_.load()},
+            {"rejected", rejected_.load()}, {"missing_frames", missing_.load()}, {"jumps", jumps_.load()},
+            {"unmapped", unmapped_.load()}, {"reports", reports_.load()}, {"error", error_.take()}};
 }
 }  // namespace ba

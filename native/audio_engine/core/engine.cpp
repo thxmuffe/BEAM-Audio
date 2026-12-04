@@ -5,7 +5,7 @@
 // Timing model: a stream frame plays one delay (the Response time) after the
 // Session time its sender's line places it at. Erlang supplies the clock
 // mapping (host ns -> Session ns) and each stream's delay; senders report
-// their lines in RTCP sender reports (capture.cpp); speaker.cpp keeps the
+// their lines in RTCP sender reports (capture.cpp); playback.cpp keeps the
 // output device on them.
 #include "engine.h"
 
@@ -42,13 +42,13 @@
 #include "ice.h"
 #include "net.h"
 #include "recovery.h"
-#include "speaker.h"
+#include "receiver.h"
 #include "term.h"
 #include "timing.h"
 
 namespace ba {
 namespace {
-constexpr int MaxSpeakers = 8;
+constexpr int MaxReceivers = 8;
 
 // Engine threads outrank UI work: on iPhone the UI shares the CPU with the
 // in-process engine. The render callback itself is Core Audio's real-time thread.
@@ -170,7 +170,7 @@ struct Engine {
     Clock clock;
     Ice ice;
     DuplicateReports duplicates;
-    std::array<std::atomic<Speaker *>, MaxSpeakers> speakers{};
+    std::array<std::atomic<Receiver *>, MaxReceivers> receivers{};
     std::array<std::atomic<Sender *>, MaxCaptures> senders{};  // slot i drains capture_rings[i]
     std::atomic<uint32_t> out_rate{0};
     // Control thread only: Erlang holds the output open between attempts.
@@ -218,8 +218,8 @@ struct Engine {
             if (stopping.load()) return;
             ice.wait(std::chrono::milliseconds(2));
             for (Ice::Inbound in; ice.pop(in);) receive(in.data, in.size, in.conn, in.host_ns);
-            for (auto &slot : speakers)
-                if (Speaker *s = slot.load()) s->send_nacks(ice), s->send_probe(ice);
+            for (auto &slot : receivers)
+                if (Receiver *s = slot.load()) s->send_nacks(ice), s->send_probe(ice);
             for (int i = 0; i < MaxCaptures; ++i)
                 if (Sender *s = senders[i].load()) s->drain(capture_rings[i], clock);
         }
@@ -227,7 +227,7 @@ struct Engine {
 
     // A packet from an ICE connection: a NACK or clock query for one of our
     // captures, or media, a sender report or a clock answer for one of our
-    // speakers (by SSRC: streams from many senders mix here). arrived: host ns.
+    // receivers (by SSRC: streams from many senders mix here). arrived: host ns.
     void receive(uint8_t *packet, int size, ConnId from, uint64_t arrived) {
         uint32_t ssrc = 0;
         const uint8_t *seqs = nullptr;
@@ -248,19 +248,19 @@ struct Engine {
         }
         if (Stamp t1, t2, t3, t4{int64_t(arrived), 0}; parse_probe_reply(packet, size, ssrc, t1, t2, t3)) {
             if (!clock.map(arrived, t4.session)) return;
-            for (auto &slot : speakers)
-                if (Speaker *s = slot.load(); s && s->ssrc() == ssrc) return s->receive_probe(t1, t2, t3, t4);
+            for (auto &slot : receivers)
+                if (Receiver *s = slot.load(); s && s->ssrc() == ssrc) return s->receive_probe(t1, t2, t3, t4);
             return;
         }
         if (is_rtcp(packet, size)) {
             ssrc = read32(packet + 4);
-            for (auto &slot : speakers)
-                if (Speaker *s = slot.load(); s && s->ssrc() == ssrc) return s->receive_report(packet, size);
+            for (auto &slot : receivers)
+                if (Receiver *s = slot.load(); s && s->ssrc() == ssrc) return s->receive_report(packet, size);
             return;
         }
         if (!rtp_ssrc(packet, size, ssrc)) return;
-        for (auto &slot : speakers)
-            if (Speaker *s = slot.load(); s && s->ssrc() == ssrc) {
+        for (auto &slot : receivers)
+            if (Receiver *s = slot.load(); s && s->ssrc() == ssrc) {
                 DuplicateObservation observation;
                 s->receive(packet, size, from, arrived, observation);
                 if (observation.reason != DuplicateObservation::Reason::none) duplicates.push(observation);
@@ -315,8 +315,8 @@ struct Engine {
         if (op == "response") {
             json out = {{"speakers", json::array()}};
             on_packet_thread([&] {
-                for (auto &slot : speakers)
-                    if (Speaker *s = slot.load()) out["speakers"].push_back(s->take_response());
+                for (auto &slot : receivers)
+                    if (Receiver *s = slot.load()) out["speakers"].push_back(s->take_response());
             });
             return out;
         }
@@ -335,15 +335,15 @@ struct Engine {
     // caller gave up waiting).
     // A stream leaves the mix only after fading out: wait (control thread)
     // until its render has reached zero, at most a few callbacks long.
-    void fade_out(Speaker *p) {
-        p->stop();
-        for (int i = 0; i < 60 && out_rate.load() && !p->silent(); ++i) std::this_thread::sleep_for(std::chrono::milliseconds(5));
+    void fade_out(Receiver *p) {
+        p->playback().stop();
+        for (int i = 0; i < 60 && out_rate.load() && !p->playback().silent(); ++i) std::this_thread::sleep_for(std::chrono::milliseconds(5));
     }
 
     json start_speaker(const json &c) {
-        auto s = std::make_unique<Speaker>(c, clock);
-        for (auto &slot : speakers)
-            if (Speaker *p = slot.load(); p && p->ssrc() == s->ssrc()) {
+        auto s = std::make_unique<Receiver>(c, clock);
+        for (auto &slot : receivers)
+            if (Receiver *p = slot.load(); p && p->ssrc() == s->ssrc()) {
                 fade_out(p);
                 slot.store(s.release());
                 on_packet_thread([this, p] {
@@ -352,14 +352,14 @@ struct Engine {
                 return {{"output_rate", out_rate.load()}};
             }
         bool first = true;
-        for (auto &slot : speakers)
+        for (auto &slot : receivers)
             if (slot.load()) first = false;
         if (first && !out_rate.load()) {
             output_level.clear();
             output_gain.store(1.0f, std::memory_order_relaxed);
             out_rate.store(shell.start_output());
         }
-        for (auto &slot : speakers)
+        for (auto &slot : receivers)
             if (!slot.load()) {
                 slot.store(s.release());
                 return {{"output_rate", out_rate.load()}};
@@ -369,8 +369,8 @@ struct Engine {
 
     json stop_speaker(uint32_t ssrc) {
         bool found = false, any = false;
-        for (auto &slot : speakers) {
-            Speaker *p = slot.load();
+        for (auto &slot : receivers) {
+            Receiver *p = slot.load();
             if (p && p->ssrc() == ssrc) {
                 fade_out(p);
                 slot.store(nullptr);
@@ -395,7 +395,7 @@ struct Engine {
     json hold_output(bool hold) {
         output_held = hold;
         bool any = false;
-        for (auto &slot : speakers)
+        for (auto &slot : receivers)
             if (slot.load()) any = true;
         if (!hold && !any && out_rate.load()) shell.stop_output(), out_rate.store(0);
         return json::object();
@@ -463,15 +463,15 @@ struct Engine {
     }
 
     json volume(uint32_t ssrc, float gain) {
-        for (auto &slot : speakers)
-            if (Speaker *s = slot.load(); s && s->ssrc() == ssrc) return s->set_gain(gain), json::object();
+        for (auto &slot : receivers)
+            if (Receiver *s = slot.load(); s && s->ssrc() == ssrc) return s->playback().set_gain(gain), json::object();
         fail("no such speaker");
     }
 
     json delay(uint32_t ssrc, int64_t delay_ms) {
         if (delay_ms < 0 || delay_ms > MaxResponseMs) fail("delay must be 0-5000 ms");
-        for (auto &slot : speakers)
-            if (Speaker *s = slot.load(); s && s->ssrc() == ssrc) return s->set_delay(delay_ms), json::object();
+        for (auto &slot : receivers)
+            if (Receiver *s = slot.load(); s && s->ssrc() == ssrc) return s->playback().set_delay(delay_ms), json::object();
         fail("no such speaker");
     }
 
@@ -497,8 +497,8 @@ struct Engine {
     json status() {
         json out = {{"clock_ready", clock.ready()}, {"output_rate", out_rate.load()}, {"callbacks", callbacks.load()},
                     {"oversized_callbacks", oversized.load()}, {"speakers", json::array()}};
-        for (auto &slot : speakers)
-            if (Speaker *s = slot.load()) out["speakers"].push_back(s->status());
+        for (auto &slot : receivers)
+            if (Receiver *s = slot.load()) out["speakers"].push_back(s->status());
         out["captures"] = json::array();
         for (int i = 0; i < MaxCaptures; ++i)
             if (Sender *s = senders[i].load()) out["captures"].push_back(s->status(capture_rings[i]));
@@ -510,8 +510,8 @@ struct Engine {
         output_held = false;
         for (auto &slot : senders)
             if (Sender *s = slot.load()) stop_capture(s->ssrc());
-        for (auto &slot : speakers)
-            if (Speaker *p = slot.load()) stop_speaker(p->ssrc());
+        for (auto &slot : receivers)
+            if (Receiver *p = slot.load()) stop_speaker(p->ssrc());
         if (out_rate.load()) shell.stop_output(), out_rate.store(0);
         on_packet_thread([this] {
             ice.close_all();
@@ -657,8 +657,8 @@ extern "C" void ba_engine_render(float *out, uint32_t frames, uint64_t host_time
     int64_t present = 0;
     unsigned inputs = 0;
     if (e->clock.map(host_time_ns, present)) {
-        for (auto &slot : e->speakers)
-            if (ba::Speaker *s = slot.load(std::memory_order_acquire)) inputs += s->render(out, frames, present, rate);
+        for (auto &slot : e->receivers)
+            if (ba::Receiver *s = slot.load(std::memory_order_acquire)) inputs += s->playback().render(out, frames, present, rate);
     }
     // The mix shares full scale among its streams; a stream joining or leaving
     // ramps that share instead of stepping it.
