@@ -146,6 +146,10 @@ topic(<<"collect_request:",Id/binary>>) when byte_size(Id)=:=32 ->
 topic(<<"collect_answer:",Id/binary>>) when byte_size(Id)=:=32 ->
     true=ba_hex:valid(Id,32),
     #{subject => session,lifetime => ba_quiescence:max_ms(),now_only => true,check => fun ba_quiescence:valid_answer/1};
+topic(<<"collect_answer:",Id:32/binary,":",N/binary>>) when byte_size(N)>0,byte_size(N)=<2 ->
+    true=ba_hex:valid(Id,32),Block=binary_to_integer(N),
+    true=Block>=0 andalso Block<32 andalso N=:=integer_to_binary(Block),
+    #{subject => session,lifetime => ba_quiescence:max_ms(),now_only => true,check => fun ba_quiescence:valid_graph_block/1};
 %% A read of one Device's private state (ba_reads), addressed to it.
 topic(<<"request:",Id/binary>>) when byte_size(Id)=:=32 ->
     true=ba_hex:valid(Id,32),

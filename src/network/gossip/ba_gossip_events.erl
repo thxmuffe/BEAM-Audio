@@ -48,6 +48,8 @@ deliver(#{author := A,topic := <<"collect_request:",Id/binary>>,value := V}) ->
     ba_quiescence:request(A,Id,V);
 deliver(#{author := A,topic := <<"collect_answer:",Id/binary>>,value := #{<<"name">> := _}=V}) ->
     ba_quiescence:answer(A,Id,V);
+deliver(#{author := A,topic := <<"collect_answer:",Id:32/binary,":",N/binary>>,value := V}) ->
+    ba_quiescence:graph_block(A,Id,binary_to_integer(N),V);
 deliver(#{author := A,topic := <<"request:",_/binary>>,value := V,revision := R}) ->
     ba_requests:deliver(A,V,R);
 deliver(#{author := A,topic := <<"neighbour">>,value := #{<<"join">> := Join,<<"decision">> := Decision}}) ->

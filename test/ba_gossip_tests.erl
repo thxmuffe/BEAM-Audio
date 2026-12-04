@@ -121,6 +121,15 @@ quiescence_records_live_until_the_two_minute_deadline_test() ->
         ?assertEqual(error,ba_gossip_record:check(Packet,Ctx,Expires))
     end,Prefixes).
 
+monitor_graph_blocks_fit_one_signed_gossip_record_test() ->
+    {Session,InvKey,Ctx}=context(),
+    {Id,Key,C}=signer(Session,InvKey,Ctx),
+    Now=now_ms(),Topic= <<"collect_answer:",(binary:copy(<<"A">>,32))/binary,":31">>,
+    Value=#{<<"expires_ms">> => Now+2000,<<"data">> => binary:copy(<<255>>,720),<<"more">> => false},
+    Packet=ba_gossip_record:sign(C,Id,Key,{Session,Topic,Value},Now),
+    ?assertMatch({ok,#{value := Value}},ba_gossip_record:check(Packet,Ctx,Now)),
+    ?assertEqual(error,ba_gossip_record:check(Packet,Ctx,Now+2000)).
+
 %% ---- Promising ----------------------------------------------------------------------
 a_promise_is_signed_once_per_change_and_pushed_once_to_each_neighbour_test() ->
     with_state(fun(S,_) ->
@@ -373,6 +382,34 @@ device_activity_uses_contact_and_signed_river_revision_test() ->
         ?assertEqual(aging,maps:get(Author,ba_gossip:device_activity())),
         _=river(Peer,Sign(now_ms()),S3),
         ?assertEqual(recent,maps:get(Author,ba_gossip:device_activity()))
+    end).
+
+monitor_trace_keeps_new_incoming_gossip_in_arrival_order_test() ->
+    with_state(fun(S,{Session,InvKey,Ctx}) ->
+        {Author,Key,C}=signer(Session,InvKey,Ctx),
+        Topic= <<"chat:",(binary:copy(<<"3">>,32))/binary>>,
+        Now=now_ms(),
+        Sign=fun(Rev,Text) -> ba_gossip_record:sign(C,Author,Key,{Session,Topic,#{<<"text">> => Text}},Rev) end,
+        First=Sign(Now-4,<<"one">>),
+        S1=river(<<"B">>,First,S),
+        S2=river(<<"C">>,First,S1),
+        S3=river(<<"B">>,Sign(Now-5,<<"stale">>),S2),
+        S4=cast({make,self,<<"here">>,true},S3),
+        ?assertEqual([<<"one">>],ba_gossip:recent_trace()),
+        _=lists:foldl(fun({Rev,Text},Acc) -> river(<<"B">>,Sign(Rev,Text),Acc) end,S4,
+                     lists:zip(lists:seq(Now-3,Now),[<<"two">>,<<"three">>,<<"four">>,<<"five">>])),
+        ?assertEqual([<<"two">>,<<"three">>,<<"four">>,<<"five">>],ba_gossip:recent_trace())
+    end).
+
+monitor_trace_shows_an_ephemeral_record_once_test() ->
+    with_state(fun(#{id := Self}=S,{Session,InvKey,Ctx}) ->
+        {Author,Key,C}=signer(Session,InvKey,Ctx),
+        Topic= <<"answer:",(binary:copy(<<"A">>,32))/binary,":0">>,
+        Value=#{<<"data">> => <<"result">>,<<"more">> => false},
+        Packet=ba_gossip_record:sign(C,Author,Key,{Self,Topic,Value},now_ms()),
+        S1=target(<<"B">>,Packet,S),
+        _=target(<<"C">>,Packet,S1),
+        ?assertEqual([Topic],ba_gossip:recent_trace())
     end).
 
 an_introduction_path_does_not_receive_river_traffic_test() ->

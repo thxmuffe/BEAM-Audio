@@ -10,15 +10,15 @@ The focused gossip and web state tests passed. Visual inspection is pending.
 
 ## Monitor messages and graph totals — 2026-12-05
 
-The terminal Monitor reserves four lines below the Device table for recent
-signed Session chat text. It shows local neighbour and stream totals, held
-streams and shortest-path ranges in Devices. The shared graph builder
-computes the same statistics when it receives multiple Device snapshots.
-The Monitor currently reads its own Device's snapshot.
-The foreground Monitor can fill in missing fields when attached to an older
-Inspector. Its message feed includes chat and user-visible Session notices.
-The OpenSound modal overlays audio and gossip edges and includes current
-server-routed links in the local view.
+The terminal Monitor reserves four lines after a blank separator for the
+latest new signed gossip the Inspector received. It collects bounded graph reports across
+the Session, shows response coverage, connection counts and path ranges,
+and includes both graphs in its JSON snapshot. The OpenSound modal refreshes
+its graph every three seconds, including known neighbours whose links
+are down, with separate lines for gossip and audio. **Show all Devices**
+uses the Monitor's Session-wide topology collection alongside a presence
+request. Devices that report presence without readings still appear in the
+graph. The live cluster was left untouched.
 
 ## ICE route classification off the gossip path — 2026-12-05
 

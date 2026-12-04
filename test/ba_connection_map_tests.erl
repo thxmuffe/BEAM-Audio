@@ -9,6 +9,38 @@ reports_one_sided_edges_in_a_local_graph_test() ->
         stream_graph := #{nodes := [<<"a">>,<<"b">>],
         edges := [#{open := false,held := true,audio_sent := 7,receiver_endpoint := null}]}},Graph).
 
+lists_configured_neighbours_with_missing_links_test() ->
+    A=(snapshot(<<"a">>,[<<"b">>],[]))#{<<"neighbours">> := [<<"b">>,<<"c">>]},
+    {ok,Graph}=ba_connection_map:merge([A]),
+    ?assertMatch(#{neighbour_graph := #{nodes := [<<"a">>,<<"b">>,<<"c">>],
+        edges := [#{route := direct},#{b := <<"c">>,route := missing}]},
+        stats := #{neighbour_connections := 1}},Graph).
+
+session_graph_includes_devices_that_report_presence_without_connections_test() ->
+    {ok,Graph}=ba_connection_map:merge([snapshot(<<"a">>,[<<"b">>],[])]),
+    Names=#{<<"a">> => <<"Mac">>,<<"c">> => <<"Phone">>},
+    ?assertMatch(#{coverage := #{reported := 1,missing := [<<"b">>,<<"c">>]},
+        names := Names,neighbour_graph := #{nodes := [<<"a">>,<<"b">>,<<"c">>],edges := [_]},
+        stream_graph := #{nodes := [<<"a">>,<<"c">>],edges := []}},
+        ba_connection_map:with_presence(Graph,Names,[<<"b">>])).
+
+monitor_collection_reassembles_out_of_order_graph_blocks_test() ->
+    Device=binary:copy(<<"A">>,64),Peer=binary:copy(<<"B">>,64),Request= <<"request">>,
+    Self=snapshot(Device,[],[]),
+    Attempt=binary:copy(<<"A">>,32),
+    Remote=(snapshot(Peer,[Device],[endpoint(<<"provider">>,Device,Attempt,false,1)]))#{<<"relayed">> => []},
+    <<First:100/binary,Last/binary>>=ba_cose:encode(maps:without([<<"device">>,<<"session">>],Remote)),
+    Timer=erlang:start_timer(2000,self(),idle),
+    Collection=#{kind => <<"monitor_graph">>,deadline => erlang:monotonic_time(millisecond)+2000,
+                 expires => 1000,rows => #{Device => #{snapshot => Self}},blocks => #{},
+                 idle => 2000,timer => Timer,limit => infinity},
+    Block=fun(N,Data,More) -> {graph_block,Peer,Request,N,#{<<"data">> => Data,<<"more">> => More,<<"expires_ms">> => 1000}} end,
+    {noreply,#{Request := Partial}=Next}=ba_quiescence:handle_cast(Block(1,Last,false),#{Request => Collection}),
+    ?assertEqual([Device],maps:keys(maps:get(rows,Partial))),
+    {noreply,#{Request := Result}}=ba_quiescence:handle_cast(Block(0,First,true),Next),
+    erlang:cancel_timer(maps:get(timer,Result)),
+    ?assertMatch(#{Peer := #{snapshot := Remote}},maps:get(rows,Result)).
+
 joins_media_endpoints_by_direction_and_attempt_test() ->
     A=snapshot(<<"a">>,[<<"b">>],[endpoint(<<"provider">>,<<"b">>,<<"match">>,false,9)]),
     B=snapshot(<<"b">>,[<<"a">>],[endpoint(<<"receiver">>,<<"a">>,<<"match">>,false,0),

@@ -1,23 +1,24 @@
 -module(ba_monitor_tests).
 -include_lib("eunit/include/eunit.hrl").
 
-recent_messages_include_session_activity_and_skip_debug_test() ->
-    Rows=[#{<<"text">> => <<"third">>,<<"time">> => 3,<<"level">> => <<"info">>},
-          #{text => <<"hidden">>,time => 6,level => debug},
-          #{text => <<"first">>,time => 1},#{text => <<"fourth">>,time => 4},
-          #{text => <<"second">>,time => 2},#{text => <<"fifth">>,time => 5}],
-    ?assertEqual([<<"second">>,<<"third">>,<<"fourth">>,<<"fifth">>],ba_monitor:recent_messages(Rows)).
-
-render_graph_totals_and_four_chat_lines_test() ->
+render_session_graph_totals_and_four_gossip_lines_test() ->
     View=#{<<"session">> => #{<<"name">> => <<"Test">>},<<"state">> => <<"authorized">>,<<"devices">> => [],
-        <<"recent_messages">> => [<<"older">>,<<"one">>,<<"two">>,<<"three">>,<<"four">>],
-        <<"graph_stats">> => #{<<"neighbour_connections">> => 3,<<"observed_open_streams">> => 2,
-            <<"observed_held_streams">> => 1,<<"neighbour_path_nodes">> => #{<<"min">> => 2,<<"max">> => 4}}},
+        <<"recent_gossip">> => [<<"older">>,<<"one">>,<<"two">>,<<"three">>,<<"four">>],
+        <<"graph_scope">> => <<"session">>,<<"graph_coverage">> => #{<<"reported">> => 4,<<"missing">> => []},
+        <<"graph_stats">> => #{<<"neighbour_connections">> => 3,<<"stream_connections">> => 3,<<"open_streams">> => 2,
+            <<"held_streams">> => 1,<<"neighbour_path_nodes">> => #{<<"min">> => 2,<<"max">> => 4}}},
     Text=iolist_to_binary(ba_cli_monitor:render(View)),
-    ?assertMatch({match,_},re:run(Text,<<"Local graph  Links 3 \\| Open streams 2 \\| Held 1">>)),
+    ?assertMatch({match,_},re:run(Text,<<"Session graph  Links 3 \\| Streams 3 \\| Open 2 \\| Held 1">>)),
     ?assertMatch({match,_},re:run(Text,<<"Path nodes   Neighbours 2-4">>)),
-    ?assertMatch({match,_},re:run(Text,<<"\none\ntwo\nthree\nfour\n$">>)),
+    ?assertMatch({match,_},re:run(Text,<<"\n\none\ntwo\nthree\nfour\n$">>)),
     ?assertEqual(nomatch,binary:match(Text,<<"older">>)).
+
+render_distinguishes_unavailable_gossip_from_empty_feed_test() ->
+    View=#{<<"session">> => #{},<<"state">> => <<"authorized">>,<<"devices">> => []},
+    Old=iolist_to_binary(ba_cli_monitor:render(View#{<<"recent_gossip">> => null})),
+    Quiet=iolist_to_binary(ba_cli_monitor:render(View#{<<"recent_gossip">> => []})),
+    ?assertNotEqual(nomatch,binary:match(Old,<<"Gossip unavailable. Restart this Device">>)),
+    ?assertMatch({match,_},re:run(Quiet,<<"-+\n\n\n\n\n\n$">>)).
 
 device_session_activity_test() ->
     Running=#{audio => #{broadcast => #{state => running}}},

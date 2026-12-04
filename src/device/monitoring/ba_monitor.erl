@@ -1,7 +1,7 @@
 %% Session observation: public Device capabilities via Quiescence gossip.
 %% No audio subscription, hardware access or remote code execution.
 -module(ba_monitor).
--export([snapshot/1,configure/2,recent_messages/1]).
+-export([snapshot/1,configure/2]).
 configure(Device,Options) ->
     ok=ba_audio_diagnostics:validate_options(Options),
     #{device := Self}=ba_device_state:snapshot(),
@@ -11,6 +11,11 @@ configure(Device,Options) ->
     end.
 snapshot(#{metrics := Metrics}=Options) when is_boolean(Metrics) ->
     Local=ba_device_state:snapshot(),Session=maps:get(session,Local),Self=maps:get(device,Local),
+    Idle=maps:get(<<"die_off_ms">>,Options,2000),Max=maps:get(<<"t_max_ms">>,Options,10000),
+    GraphRead=case {maps:get(state,Session),maps:get(<<"full_graph">>,Options,false)} of
+        {authorized,true} -> ba_connection_map:start_collect(Idle,Max);
+        _ -> undefined
+    end,
     ShowLevels=Metrics orelse maps:get(<<"levels">>,Options,false)=:=true,
     case ShowLevels andalso maps:get(state,Session)=:=authorized of
         true -> ba_audio_observer:request_levels();
@@ -20,15 +25,16 @@ snapshot(#{metrics := Metrics}=Options) when is_boolean(Metrics) ->
         Cap when is_integer(Cap),Cap>0 -> Cap;
         _ -> infinity
     end,
-    ReadRows=case maps:get(state,Session) of
+    {ReadRows,Present}=case maps:get(state,Session) of
         authorized ->
-            {ok,Replies}=ba_quiescence:collect(<<"monitor">>,maps:get(<<"die_off_ms">>,Options,2000),
-                                              maps:get(<<"t_max_ms">>,Options,10000),reply_limit(Limit)),
+            {ok,Replies}=ba_quiescence:collect(<<"monitor">>,Idle,Max,
+                case GraphRead of undefined -> reply_limit(Limit);_ -> infinity end),
             Heard=maps:from_list([{maps:get(id,Row),Row#{state => ok}} || Row <- Replies]),
             Known=lists:usort(maps:get(members,Session,[])++maps:get(participants,Session,[])),
             Peers=(lists:sort(maps:keys(Heard))--[Self])++[Id || Id <- Known,Id=/=Self,not is_map_key(Id,Heard)],
-            [local_row(Self,Metrics)|[maps:get(Id,Heard,#{id => Id,state => timeout}) || Id <- take(Limit,Peers)]];
-        _ -> [local_row(Self,Metrics)]
+            Names=maps:from_list([{Id,Name} || #{id := Id,name := Name} <- Replies]),
+            {[local_row(Self,Metrics)|[maps:get(Id,Heard,#{id => Id,state => timeout}) || Id <- take(Limit,Peers)]],Names};
+        _ -> {[local_row(Self,Metrics)],#{}}
     end,
     Rows=case ShowLevels of
         true ->
@@ -47,28 +53,24 @@ snapshot(#{metrics := Metrics}=Options) when is_boolean(Metrics) ->
     end,
     Devices=[maps:merge(named(Row#{privileges => maps:get(Id,Privileges,[])}),maps:get(Id,Reports,#{}))
         || #{id := Id}=Row <- Rows],
-    #{session => Session,device => Self,clock => maps:get(clock,Local),devices => Devices,
-      recent_messages => recent_messages(maps:get(messages,Local,[])),
-      graph_stats => graph_stats(Session),state => maps:get(state,Session),observed_at_ms => Now}.
+    Graph=graph_fields(GraphRead,Session,Present),
+    Base=#{session => Session,device => Self,clock => maps:get(clock,Local),devices => Devices,
+      recent_gossip => ba_gossip:recent_trace(),state => maps:get(state,Session),observed_at_ms => Now},
+    maps:merge(Base,Graph).
 
-recent_messages(Messages) ->
-    %% Replay can deliver older chat after newer lines. Keep user-visible
-    %% Session activity and chat in timestamp order.
-    Ordered=lists:keysort(1,lists:filtermap(fun chat_text/1,Messages)),
-    [Text || {_,Text} <- lists:nthtail(max(0,length(Ordered)-4),Ordered)].
-
-chat_text(#{time := At,text := Text}=M) when not is_map_key(level,M) -> {true,{At,Text}};
-chat_text(#{time := At,text := Text,level := info}) -> {true,{At,Text}};
-chat_text(#{<<"time">> := At,<<"text">> := Text}=M) when not is_map_key(<<"level">>,M) -> {true,{At,Text}};
-chat_text(#{<<"time">> := At,<<"text">> := Text,<<"level">> := <<"info">>}) -> {true,{At,Text}};
-chat_text(_) -> false.
-
-graph_stats(#{state := authorized}) ->
+graph_fields(undefined,#{state := authorized},_) ->
     try ba_connection_map:local() of
-        {ok,#{stats := Stats}} -> Stats;
-        _ -> null
-    catch exit:_ -> null end;
-graph_stats(_) -> null.
+        {ok,#{stats := Stats}} -> #{graph_stats => Stats};
+        _ -> #{graph_stats => null}
+    catch exit:_ -> #{graph_stats => null} end;
+graph_fields(undefined,_,_) -> #{graph_stats => null};
+graph_fields(Ref,Session,Present) ->
+    case ba_connection_map:finish_collect(Ref) of
+        {ok,#{stats := Stats}=Graph} ->
+            #{coverage := Coverage}=Full=ba_connection_map:with_presence(Graph,Present,maps:get(participants,Session,[])),
+            #{graph_scope => session,graph => Full,graph_stats => Stats,graph_coverage => Coverage};
+        _ -> #{graph_scope => session,graph_stats => null}
+    end.
 reply_limit(infinity) -> infinity;
 reply_limit(Limit) -> Limit+1.
 

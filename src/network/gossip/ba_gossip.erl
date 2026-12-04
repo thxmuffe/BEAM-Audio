@@ -30,12 +30,13 @@
 -export([init/1,handle_call/3,handle_cast/2,handle_info/2,format_status/1]).
 -export([introduce/3,continue_introduction/3,continue_wish/4,neighbour/3,path/3,path_closed/1,end_introductions/1]).
 -export([lapsed/3,banned/0,banned/1]).
--export([device_activity/0]).
+-export([device_activity/0,recent_trace/0]).
 -ifdef(TEST).
 -export([connection/2]).
 -endif.
 -define(INTRODUCTION_HOPS,3).
 -define(MAX_INTRODUCTIONS,64).
+-define(TRACE_SEEN_LIMIT,512).
 %% Gossip messages are sealed for the Session under their own AAD, so they
 %% are never confused with Session-control packets.
 -define(SEALED,<<"beamaudio-gossip/v1:">>).
@@ -139,6 +140,41 @@ device_activity() ->
 activity(Age) when Age<10000 -> recent;
 activity(Age) when Age=<60000 -> aging;
 activity(_) -> stale.
+
+recent_trace() ->
+    try ets:lookup(ba_session_scope:table(?MODULE),recent_trace) of
+        [{_,Lines}] -> lists:reverse(Lines);
+        [] -> []
+    catch error:badarg -> [] end.
+
+trace_received(#{author := Id},#{id := Id}) -> ok;
+trace_received(#{author := Author,subject := Subject,topic := Topic,revision := Rev,value := Value},#{records := Records}) ->
+    case maps:find({Author,Subject,Topic},Records) of
+        {ok,#{revision := Previous}} when Previous>=Rev -> ok;
+        _ -> trace_once({trace_seen,Author,Subject,Topic,Rev},Topic,Value)
+    end.
+
+%% Retained records use the river's revision check. The bounded ring also
+%% remembers ephemeral records and revisions discarded on path closure.
+trace_once(Key,Topic,Value) ->
+    Table=ba_session_scope:table(?MODULE),
+    case ets:insert_new(Table,{Key,true}) of
+        true ->
+            Index=ets:update_counter(Table,trace_index,{2,1,?TRACE_SEEN_LIMIT,1},{trace_index,0}),
+            Slot={trace_slot,Index},
+            [ets:delete(Table,Expired) || {_,Expired} <- ets:lookup(Table,Slot)],
+            ets:insert(Table,{Slot,Key}),
+            append_trace(Table,Topic,Value);
+        false -> ok
+    end.
+
+append_trace(Table,Topic,Value) ->
+    Text=case {Topic,Value} of
+        {<<"chat:",_/binary>>,#{<<"text">> := Line}} -> Line;
+        _ -> Topic
+    end,
+    Previous=case ets:lookup(Table,recent_trace) of [{_,Lines}] -> Lines;[] -> [] end,
+    ets:insert(Table,{recent_trace,lists:sublist([Text|Previous],4)}).
 
 %% Every live record on a topic: [#{author, subject, value, revision}].
 records(Topic) ->
@@ -366,7 +402,12 @@ accept(Channel,Peer,Packet,#{context := C}=S) ->
             rejected(S);
         {ok,#{topic := Topic}=Record} ->
             Definition=ba_gossip_record:topic(Topic),
-            receive_record(Channel,ba_gossip_record:delivery(Definition),Peer,Packet,Record,Definition,S);
+            Next=receive_record(Channel,ba_gossip_record:delivery(Definition),Peer,Packet,Record,Definition,S),
+            case maps:get(rejected,Next)=:=maps:get(rejected,S) of
+                true -> trace_received(Record,S);
+                false -> ok
+            end,
+            Next;
         error -> rejected(S)
     end.
 

@@ -2,13 +2,86 @@
 %% Device IDs and bounded transport metadata. Both snapshots and graphs can
 %% cross a JSON boundary without carrying worker state or credentials.
 -module(ba_connection_map).
--export([local/0,snapshot/0,merge/1,statistics/1]).
+-export([local/0,snapshot/0,merge/1,statistics/1,report/0,decode_report/3]).
+-export([session/0,start_collect/2,finish_collect/1,with_presence/3]).
 
 local() ->
     case snapshot() of
         {ok,Snapshot} -> merge([Snapshot]);
         Error -> Error
     end.
+
+session() ->
+    case ba_join:status() of
+        #{state := authorized}=Status ->
+            Ref=start_collect(2000,10000),
+            {ok,Present}=ba_quiescence:collect(<<"devices">>),
+            case finish_collect(Ref) of
+                {ok,Graph} ->
+                    Names=maps:from_list([{Id,Name} || #{id := Id,name := Name} <- Present]),
+                    {ok,with_presence(Graph,Names,maps:get(participants,Status,[]))};
+                Error -> Error
+            end;
+        _ -> {error,no_authorized_membership}
+    end.
+
+%% Run the topology request alongside the caller's presence request.
+start_collect(Idle,Max) ->
+    {_,Ref}=ba_session_scope:spawn_monitor(fun() ->
+        exit({connection_snapshots,ba_quiescence:collect(<<"monitor_graph">>,Idle,Max)})
+    end),
+    Ref.
+
+finish_collect(Ref) ->
+    receive
+        {'DOWN',Ref,process,_,{connection_snapshots,{ok,Rows}}} ->
+            merge([Snap || #{snapshot := Snap} <- Rows]);
+        {'DOWN',Ref,process,_,_} -> {error,connection_graph_unavailable}
+    end.
+
+with_presence(#{devices := Devices,neighbour_graph := #{nodes := Neighbours}=NeighbourGraph,
+                stream_graph := #{nodes := Streams}=StreamGraph}=Graph,Names,Known) ->
+    Present=maps:keys(Names),
+    Reported=maps:keys(Devices),
+    Missing=lists:usort(Present++Known++Neighbours++Streams)--Reported,
+    Graph#{names => Names,coverage => #{reported => length(Reported),missing => Missing},
+      neighbour_graph := NeighbourGraph#{nodes := lists:usort(Neighbours++Present)},
+      stream_graph := StreamGraph#{nodes := lists:usort(Streams++Present)}}.
+
+%% The Monitor shares topology and bounded counters, without local engine IDs
+%% or transport details. The signed answer supplies the Session and Device.
+report() ->
+    {ok,Snap}=snapshot(),
+    Media=[(maps:with([<<"peer">>,<<"role">>,<<"attempt">>,<<"ssrc">>,<<"open">>,<<"connected">>,<<"held">>],E))#{
+        <<"native">> => [maps:with([<<"audio_sent">>,<<"audio_send_errors">>],N) || N <- Native]}
+        || #{<<"native">> := Native}=E <- maps:get(<<"media">>,Snap)],
+    Snap#{<<"media">> := Media}.
+
+decode_report(Data,Device,Session) ->
+    try
+        #{<<"at_us">> := At,<<"direct">> := Direct,<<"neighbours">> := Neighbours,<<"relayed">> := Relayed,
+          <<"media">> := Media,<<"errors">> := Errors}=Report=ba_cose:decode(Data),
+        true=is_integer(At) andalso At>0 andalso map_size(Report)=:=6,
+        true=lists:all(fun(Id) -> ba_hex:valid(Id,64) end,Direct++Neighbours++Relayed),
+        true=lists:all(fun(E) -> lists:member(E,[<<"media_worker_unavailable">>,<<"native_connections_unavailable">>]) end,Errors),
+        true=lists:all(fun valid_endpoint/1,Media),
+        {ok,Report#{<<"device">> => Device,<<"session">> => Session}}
+    catch error:_ -> error end.
+
+valid_endpoint(#{<<"peer">> := Peer,<<"role">> := Role,<<"attempt">> := Attempt,
+                 <<"open">> := Open,<<"connected">> := Connected,<<"held">> := Held,<<"native">> := Native}=E) ->
+    map_size(E)=:=7+maps:size(maps:with([<<"ssrc">>],E)) andalso
+    ba_hex:valid(Peer,64) andalso ba_hex:valid(Attempt,32) andalso
+    lists:member(Role,[<<"provider">>,<<"receiver">>]) andalso
+    is_boolean(Open) andalso is_boolean(Connected) andalso is_boolean(Held) andalso
+    valid_counter(maps:get(<<"ssrc">>,E,0)) andalso length(Native)=<2 andalso
+    lists:all(fun(Counters) ->
+        maps:with([<<"audio_sent">>,<<"audio_send_errors">>],Counters)=:=Counters andalso
+        lists:all(fun valid_counter/1,maps:values(Counters))
+    end,Native);
+valid_endpoint(_) -> false.
+
+valid_counter(N) -> is_integer(N) andalso N>=0.
 
 snapshot() ->
     case ba_session:current() of
@@ -97,7 +170,9 @@ statistics(Neighbours,Streams) ->
             _ -> Acc
         end
     end,#{},Observed),
-    #{neighbour_connections => length(Neighbours),stream_connections => length(Streams),
+    #{neighbour_connections => length([E || E <- Neighbours,
+            not lists:member(maps:get(route,E,direct),[missing,<<"missing">>])]),
+      stream_connections => length(Streams),
       open_streams => length(Open),observed_open_streams => length(Observed),
       held_streams => length([E || #{held := true}=E <- Open]),
       observed_held_streams => length([E || #{held := true,provider_endpoint := P}=E <- Observed,open_endpoint(P)]),
@@ -126,19 +201,21 @@ furthest(Front,Seen,Nodes,Graph) ->
 add_snapshot(#{<<"device">> := Device,<<"direct">> := Direct,<<"media">> := Workers}=Snapshot,
         {Devices,Neighbours,Media}) ->
     Relayed=maps:get(<<"relayed">>,Snapshot,[]),
+    Missing=maps:get(<<"neighbours">>,Snapshot,[])--lists:usort(Direct++Relayed),
     NextNeighbours=lists:foldl(fun({Peer,Route},Acc) ->
         Pair={min(Device,Peer),max(Device,Peer)},
         Report={Device,Route},
         maps:update_with(Pair,fun(Reported) -> [Report|Reported] end,[Report],Acc)
-    end,Neighbours,[{P,direct} || P <- Direct]++[{P,server} || P <- Relayed--Direct]),
+    end,Neighbours,[{P,direct} || P <- Direct]++[{P,server} || P <- Relayed--Direct]++
+        [{P,missing} || P <- Missing]),
     NextMedia=lists:foldl(fun(Worker,Acc) -> add_endpoint(Device,Worker,Acc) end,Media,Workers),
     {Devices#{Device => maps:with([<<"at_us">>,<<"neighbours">>,<<"errors">>],Snapshot)},
      NextNeighbours,NextMedia}.
 
 neighbour_route(Reports) ->
-    case lists:keymember(direct,2,Reports) of
-        true -> direct;
-        false -> server
+    case [Route || Route <- [direct,server],lists:keymember(Route,2,Reports)] of
+        [Best|_] -> Best;
+        [] -> missing
     end.
 
 add_endpoint(Device,#{<<"peer">> := Peer,<<"role">> := Role,<<"attempt">> := Attempt}=Endpoint,Media) ->

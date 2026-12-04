@@ -176,7 +176,7 @@ print_once(Name,Timing) ->
 session_frames(Name,Timing,Metrics,Names) ->
     Reply=monitor_request(Name,#{<<"method">> => <<"list_sessions">>}),
     Tabs=[Tab || #{<<"session">> := Id}=Tab <- maps:get(<<"sessions">>,Reply,[]),is_binary(Id)],
-    Command=Timing#{<<"method">> => <<"monitor">>,<<"levels">> => true,<<"metrics">> => Metrics},
+    Command=Timing#{<<"method">> => <<"monitor">>,<<"levels">> => true,<<"metrics">> => Metrics,<<"full_graph">> => true},
     case Tabs of
         [] -> [frame_result(Name,Command,monitor_request(Name,Command),Names)];
         _ -> [session_frame(Name,Tab,Command,Names) || Tab <- Tabs]
@@ -190,26 +190,20 @@ session_frame(Name,#{<<"id">> := Scope}=Tab,Command,Names) ->
 unavailable_session(Tab,Error) ->
     #{<<"session">> => maps:with([<<"session">>,<<"name">>],Tab),<<"state">> => <<"unavailable">>,
       <<"error">> => Error,<<"devices">> => []}.
-frame_result(Name,Command,#{<<"result">> := Raw}=Reply,Names) ->
+frame_result(Name,Command,#{<<"result">> := Raw},Names) ->
     Rows=[case maps:get(<<"name">>,Row,maps:get(maps:get(<<"id">>,Row),Names,<<>>)) of
         <<>> -> Row;N -> Row#{<<"name">> => N}
     end || Row <- maps:get(<<"devices">>,Raw)],
-    Frame=Raw#{<<"devices">> := Rows},
-    monitor_fields(Name,Command,Reply,Frame);
+    Frame=Raw#{<<"devices">> := Rows,<<"recent_gossip">> => maps:get(<<"recent_gossip">>,Raw,null)},
+    monitor_fields(Name,Command,Frame);
 frame_result(_,_,#{<<"error">> := Error},_) -> fail(Error).
 
-monitor_fields(_,_,_,#{<<"recent_messages">> := _,<<"graph_stats">> := _}=Frame) -> Frame;
-monitor_fields(Name,Command,Reply,#{<<"state">> := <<"authorized">>}=Frame) ->
-    %% The foreground monitor can attach to an Inspector started by an
-    %% older build. Its Device reply already carries the Session chat.
-    Messages=maps:get(<<"recent_messages">>,Frame,ba_monitor:recent_messages(maps:get(<<"messages">>,Reply,[]))),
+monitor_fields(_,_,#{<<"graph_stats">> := _}=Frame) -> Frame;
+monitor_fields(Name,Command,#{<<"state">> := <<"authorized">>}=Frame) ->
+    %% Older Inspectors can supply their local graph.
     GraphRequest=(maps:with([<<"session">>],Command))#{<<"method">> => <<"connection_graph">>},
-    Stats=case maps:find(<<"graph_stats">>,Frame) of
-        {ok,Existing} -> Existing;
-        error -> read_graph_stats(Name,GraphRequest)
-    end,
-    Frame#{<<"recent_messages">> => Messages,<<"graph_stats">> => Stats};
-monitor_fields(_,_,_,Frame) -> Frame.
+    Frame#{<<"graph_stats">> => read_graph_stats(Name,GraphRequest)};
+monitor_fields(_,_,Frame) -> Frame.
 
 read_graph_stats(Name,Command) ->
     try monitor_request(Name,Command) of
@@ -278,22 +272,34 @@ render_session(Data,Color,Width,Layout,Details) ->
      session_activity(Session,Color),"\n",table_header(Layout,Color),"\n",Rule,"\n",
      LocalRows,Spacer,OtherRows,recent_lines(Data,Width)].
 
+graph_lines(#{<<"graph_scope">> := <<"session">>,<<"graph_stats">> := #{<<"neighbour_connections">> := Links,
+        <<"stream_connections">> := Streams,<<"open_streams">> := Open,<<"held_streams">> := Held}=Stats,
+        <<"graph_coverage">> := #{<<"reported">> := Reported,<<"missing">> := Missing}}) ->
+    ["Session graph  Links ",integer_to_list(Links)," | Streams ",integer_to_list(Streams),
+     " | Open ",integer_to_list(Open)," | Held ",integer_to_list(Held),"\n",
+     "Graph readings ",integer_to_list(Reported)," | Missing ",integer_to_list(length(Missing)),"\n",
+     path_lines(Stats)];
+graph_lines(#{<<"graph_scope">> := <<"session">>,<<"graph_stats">> := null}) -> "Session graph unavailable\n";
 graph_lines(#{<<"graph_stats">> := #{<<"neighbour_connections">> := Links,<<"observed_open_streams">> := Streams,
         <<"observed_held_streams">> := Held}=Stats}) ->
     ["Local graph  Links ",integer_to_list(Links)," | Open streams ",integer_to_list(Streams),
-     " | Held ",integer_to_list(Held),"\n",
-     "Path nodes   Neighbours ",path_range(maps:get(<<"neighbour_path_nodes">>,Stats,null)),
-     " | Active streams ",path_range(maps:get(<<"active_stream_path_nodes">>,Stats,null)),"\n"];
+     " | Held ",integer_to_list(Held),"\n",path_lines(Stats)];
 graph_lines(#{<<"state">> := <<"authorized">>,<<"graph_stats">> := null}) -> "Local graph unavailable\n";
 graph_lines(_) -> [].
+
+path_lines(Stats) ->
+    ["Path nodes   Neighbours ",path_range(maps:get(<<"neighbour_path_nodes">>,Stats,null)),
+     " | Active streams ",path_range(maps:get(<<"active_stream_path_nodes">>,Stats,null)),"\n"].
 
 path_range(#{<<"min">> := Min,<<"max">> := Max}) ->
     [integer_to_list(Min),"-",integer_to_list(Max)];
 path_range(_) -> "-".
 
-recent_lines(#{<<"recent_messages">> := Messages},Width) ->
+recent_lines(#{<<"recent_gossip">> := Messages},Width) when is_list(Messages) ->
     Recent=lists:nthtail(max(0,length(Messages)-4),Messages),
-    [lists:duplicate(4-length(Recent),$\n),[[fit(safe(Text),Width),"\n"] || Text <- Recent]];
+    ["\n",lists:duplicate(4-length(Recent),$\n),[[fit(safe(Text),Width),"\n"] || Text <- Recent]];
+recent_lines(#{<<"state">> := <<"authorized">>,<<"recent_gossip">> := null},Width) ->
+    ["\n",fit("Gossip unavailable. Restart this Device to load the updated runtime.",Width),"\n"];
 recent_lines(_,_) -> [].
 
 session_activity(#{<<"activity">> := <<"on_air">>},Color) -> [paint("31","On air",Color),"\n"];
