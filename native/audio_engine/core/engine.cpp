@@ -15,6 +15,7 @@
 #include <fcntl.h>
 #include <io.h>
 #include <windows.h>
+#include "../platforms/Windows/process_lifetime.h"
 #else
 #include <arpa/inet.h>
 #include <netinet/in.h>
@@ -477,7 +478,7 @@ Engine &start_engine(Shell &shell, const char *crash_file) {
 }
 
 // One owner's control connection, until it closes; then everything is released.
-void serve(Engine &instance, int in, int out) {
+void serve(Engine &instance, int in, int out, const std::function<void()> &disconnected = {}) {
     audio_priority();
     {
         std::lock_guard<std::mutex> lock(out_mutex);
@@ -504,6 +505,7 @@ void serve(Engine &instance, int in, int out) {
         reply["op"] = c.at("op");
         emit(reply);
     }
+    if (disconnected) disconnected();
     {
         std::lock_guard<std::mutex> lock(out_mutex);
         out_fd = -1;
@@ -517,11 +519,20 @@ int run(Shell &shell, int argc, const char **argv) {
     for (int i = 1; i + 1 < argc; ++i)
         if (!strcmp(argv[i], "--crash-file")) crash_file = argv[i + 1];
 #if defined(_WIN32)
+    DWORD parent_pid = 0;
+    for (int i = 1; i + 1 < argc; ++i)
+        if (!strcmp(argv[i], "--parent-pid")) parent_pid = std::stoul(argv[i + 1]);
+    // Outlive the shell and Engine destructors, and exception unwinding.
+    static ProcessLifetime lifetime(parent_pid);
     // The port's pipes carry binary frames; text mode would rewrite bytes 0x0A/0x1A.
     _setmode(0, _O_BINARY), _setmode(1, _O_BINARY);
 #endif
     Engine &instance = start_engine(shell, crash_file);
+#if defined(_WIN32)
+    serve(instance, 0, 1, [&] { lifetime.disconnect(); });
+#else
     serve(instance, 0, 1);  // until Erlang closes the port
+#endif
     instance.stopping.store(true);
     instance.packet_thread.join();
     return 0;

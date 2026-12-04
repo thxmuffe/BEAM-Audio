@@ -117,7 +117,11 @@ connect(Opts) ->
                 "engine-crash-"++os:getpid()++"-"++integer_to_list(erlang:unique_integer([positive]))++".txt"),
             ok=filelib:ensure_dir(Crash),
             Exe=maps:get(executable,Opts,executable()),
-            {program,open_port({spawn_executable,Exe},[{packet,4},binary,exit_status,use_stdio,hide,{args,["--crash-file",Crash]}]),Crash};
+            Args=["--crash-file",Crash]++case os:type() of
+                {win32,_} -> ["--parent-pid",os:getpid()];
+                _ -> []
+            end,
+            {program,open_port({spawn_executable,Exe},[{packet,4},binary,exit_status,use_stdio,hide,{args,Args}]),Crash};
         Text ->
             {ok,Socket}=gen_tcp:connect({127,0,0,1},list_to_integer(Text),[binary,{packet,4},{active,true},{nodelay,true}],2000),
             {loopback,Socket,ba_settings:env("BA_AUDIO_ENGINE_CRASH_FILE")}
