@@ -32,6 +32,7 @@ Use Python 3.11 or newer. After building the control runtime (`rebar3 compile`) 
 ```sh
 python3 tests/control/session-load.py                # 1000 Devices total, including the creator
 python3 tests/control/session-load.py --devices 16   # includes distributed audio
+python3 tests/control/session-load.py --devices 100  # same scenario and assertions, with 99 listeners
 python3 tests/control/session-load.py --devices 16 --loopback-ice  # same-host real UDP, no public STUN
 ```
 
@@ -54,7 +55,7 @@ deadline; startup and cleanup are also bounded separately.
 The 1000-Device run needs a suitably sized runner; Linux checks remaining
 memory where available. A smaller run does not establish 1000-Device capacity.
 
-At 16 Devices the creator also goes on air with the native engine's test
+At 16 and 100 Devices the creator also goes on air with the native engine's test
 tone. Build the native audio engine first, or set `BA_AUDIO_ENGINE` to an
 existing build. Listeners authorize speaker playback before the source goes
 on air. The test records the next 30 seconds (`--audio-seconds`) and checks
@@ -64,15 +65,17 @@ for each listener, paced feed requests and a maximum of two upstream workers.
 Immediately before going off air, the test reads the live UDP neighbours and
 both endpoints of each media connection. It verifies one sending provider per
 listener and a held second connection when another neighbour confirmed a feed.
-The 100- and 1000-Device runs default to control only.
+The 1000-Device run defaults to control only.
 
 The per-Device JSONL files contain timestamped gossip record metadata, stream
 starts and stops, hold/resume transitions, native duplicate observations and
-audio counter samples. The summary identifies missing and repeated listen
+audio counter samples. The pacing check compares request submission times
+and signing times, which can differ while requests wait in the gossip worker.
+The summary identifies missing and repeated listen
 attempts and reports stream churn within the window. The neighbour and media
-maps are `neighbours.md` and `streams.md`. The test requests the graphs from
-`ba_connection_map` before shutdown and saves the returned nodes, edges,
-endpoint states and packet counts in `connections.json`. Files are under
+maps are `neighbours.md` and `streams.md`. The Erlang probe assembles the graphs
+with `ba_connection_map` before shutdown and writes the nodes, edges, endpoint
+states and packet counts directly to `connections.json`. Files are under
 `builds/test-artifacts/session-load-audio-*` by default, or in the new directory
 specified by `--audio-output`. The native output meter measures rendered sound.
 On macOS and Windows the tone can be audible. Linux uses its headless output sink.

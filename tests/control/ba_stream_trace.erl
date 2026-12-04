@@ -6,7 +6,7 @@
 start(Path) ->
     Parent=self(),
     {Tracer,Monitor}=spawn_monitor(fun() ->
-        {ok,File}=file:open(Path,[write,raw,binary,exclusive]),
+        {ok,File}=file:open(Path,[write,raw,binary,exclusive,{delayed_write,65536,100}]),
         Parent ! {self(),ready},
         record(File)
     end),
@@ -14,6 +14,10 @@ start(Path) ->
     Trace=trace:session_create(?MODULE,Tracer,[]),
     trace_call(Trace,ba_gossip_record,sign,['$1','$2','_',{'$3','$4','$5'},'$6'],
         {gossip_sent,'$2','$3','$4','$5','$6'}),
+    %% Discovery paces submissions to gossip. A busy gossip worker can sign
+    %% queued requests close together after being scheduled again.
+    trace_call(Trace,ba_gossip,direct,['$1','_',#{<<"search">> => '$2',<<"depth">> => '$3'}],
+        {seek_submitted,'$1','$2','$3'}),
     trace_call(Trace,ba_gossip,receive_record,
         ['$1','_','$2','_',#{author => '$3',subject => '$4',topic => '$5',value => '$6',revision => '$7'},'_','_'],
         {gossip_received,'$1','$2','$3','$4','$5','$6','$7'}),
@@ -107,6 +111,8 @@ event({gossip_sent,Author,Subject,Topic,Value,Revision}) ->
 event({gossip_received,Channel,Peer,Author,Subject,Topic,Value,Revision}) ->
     (gossip(Author,Subject,Topic,Value,Revision))#{event => gossip_received,via => printable(Channel),peer => Peer};
 event(gossip_rejected) -> #{event => gossip_rejected};
+event({seek_submitted,Peer,Search,Depth}) ->
+    #{event => seek_submitted,peer => Peer,search => Search,depth => Depth};
 event({neighbours,Peers}) -> #{event => neighbours,peers => Peers};
 event({duplicates,Rows,Dropped}) -> #{event => duplicates,observations => Rows,dropped => Dropped};
 event({connection_closed,Conn,Sent,Errors}) ->

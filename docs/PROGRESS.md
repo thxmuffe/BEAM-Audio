@@ -1,5 +1,34 @@
 # Current implementation and validation
 
+## ICE route classification off the gossip path — 2026-12-05
+
+The direct-path worker caches the selected ICE route in ETS and refreshes it
+outside the datagram handlers. Gossip reads that cache. A reply from a
+superseded connection cannot repopulate the cache. All 39 focused direct-path
+and gossip unit tests passed.
+
+The 100-Device loopback rerun passed the control phase and verified all 198
+media connections, including 99 held standbys. Discovery still submitted
+requests at least 499.1 ms apart. Gossip signed requests faster than the
+499 ms threshold on 19 Devices. The shortest gap was 12.9 ms, where the first
+request waited 503.4 ms before signing. All 99 listeners opened speakers and
+accepted packets. The native output meter measured the tone on 82 listeners.
+Both pacing and playback checks failed the regression.
+
+## 100-Device audio regression — 2026-12-05
+
+The 16- and 100-Device presets now run the same 30-second audio scenario.
+The Erlang probe writes the graph artifact directly, and buffered trace files
+handle the larger gossip volume. The 100-Device Mac loopback runs passed the
+control checks and all 99 listeners rendered audio with zero reported duplicates.
+One completed run verified all 198 media connections, including 99 standbys.
+
+The full regression still fails at this size. In the last run the shortest
+discovery submission gap was 499.2 ms, while gossip signed some queued
+requests 19.6 ms apart. One Device's native connection read also failed,
+leaving several endpoints unverified in the final graph. The Erlang probe
+wrote the 300,354-byte graph successfully.
+
 ## Shared connection graphs — 2026-12-05
 
 `ba_connection_map` reads local connection metadata and assembles neighbour

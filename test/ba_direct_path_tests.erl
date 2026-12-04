@@ -6,8 +6,21 @@ an_unresponsive_ice_agent_cannot_break_gossip_status_test() ->
     Agent=spawn(fun() -> receive stop -> ok end end),
     try
         ets:insert(Table,{<<"peer">>,Agent}),
-        ?assertEqual(unknown,ba_direct_path:route(<<"peer">>))
+        ?assertEqual(unknown,ba_direct_path:route(<<"peer">>)),
+        ets:insert(Table,{{route,<<"peer">>},direct}),
+        ?assertEqual(direct,ba_direct_path:route(<<"peer">>))
     after exit(Agent,kill),ets:delete(Table) end.
+
+old_route_read_cannot_label_a_restarted_path_test() ->
+    Table=ets:new(ba_direct_path,[named_table,public]),
+    Peer= <<"peer">>,Old=make_ref(),Current=make_ref(),
+    S=#{paths => #{Peer => #{state => connected,route_request => Current}}},
+    try
+        ?assertEqual({noreply,S},ba_direct_path:handle_info({route_read,Peer,Old,server},S)),
+        ?assertEqual(unknown,ba_direct_path:route(Peer)),
+        {noreply,_}=ba_direct_path:handle_info({route_read,Peer,Current,direct},S),
+        ?assertEqual(direct,ba_direct_path:route(Peer))
+    after ets:delete(Table) end.
 
 gossip_route_uses_the_selected_pair_not_available_turn_candidates_test() ->
     Ice=#{selected_pair_id => 1,checklist => #{1 => #{local_cand_id => 10,remote_cand_id => 20},

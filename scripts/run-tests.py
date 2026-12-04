@@ -162,7 +162,7 @@ def catalog(product, load_sizes=LOAD_DEVICES):
     load = CORE/'tests/control/session-load.py'
     for devices in load_sizes:
         required = (CORE/'builds/intermediates/control/default/lib/ba_device/ebin',)
-        if devices == 16:
+        if devices in (16, 100):
             filename = 'ba_audio_engine.exe' if os.name == 'nt' else 'ba_audio_engine'
             required += (Path(os.environ.get('BA_AUDIO_ENGINE', CORE/'builds/CLI'/filename)),)
         result.append(Test(f'{CORE.name}/tests/control/session-load.py [{devices} Devices]',

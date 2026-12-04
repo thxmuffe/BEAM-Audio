@@ -1,4 +1,4 @@
-"""Capture and check one on-air window in the 16-Device Session regression."""
+"""Capture and check one on-air window in the Session load regression."""
 import asyncio
 from collections import Counter, defaultdict
 import json
@@ -36,25 +36,33 @@ async def exercise(peers, publisher, seconds, output):
             await asyncio.gather(*(probe(p, "load_audio_sample") for p in peers))
             await asyncio.sleep(min(1, max(0, deadline - time.monotonic())))
         snapshots = await asyncio.gather(*(probe(p, "connection_snapshot") for p in peers))
-        connections = await probe(publisher, "connection_graph", snapshots=snapshots)
+        graph_path = output / "connections.json"
+        await probe(publisher, "connection_graph", snapshots=snapshots, path=str(graph_path))
     finally:
-        # Stop collecting before telling the source to go off air so teardown
-        # cannot inflate the in-window churn counts.
-        await asyncio.gather(*(probe(p, "load_audio_stop") for p in peers))
-        await device_command(publisher, "capability", capability="broadcast", enabled=False)
+        # Release the audio workload before draining the trace files. Events
+        # at or after the window's cutoff are excluded from the assertions.
+        try:
+            await device_command(publisher, "capability", capability="broadcast", enabled=False)
+        finally:
+            await asyncio.gather(*(probe(p, "load_audio_stop") for p in peers))
+    graph = json.loads(graph_path.read_text(encoding="utf-8"))
+    return analyze_audio(graph, publisher.id, initial, began, seconds, output)
+
+
+def analyze_audio(graph, publisher, initial, began, seconds, output):
     cutoff = began + int(seconds * 1_000_000)
     rows = {}
-    for peer in peers:
-        with (output / f"{peer.id}.jsonl").open(encoding="utf-8") as trace:
+    for device, neighbours in initial.items():
+        with (output / f"{device}.jsonl").open(encoding="utf-8") as trace:
             events = [json.loads(line) for line in trace]
-        rows[peer.id] = summarize(
+        rows[device] = summarize(
             sorted((e for e in events if began <= e["at_us"] < cutoff), key=lambda e: e["at_us"]),
-            initial[peer.id], peer is publisher)
-    counts = inspect_connections(connections, publisher.id, rows, output)
-    result = {"publisher": publisher.id, "started_us": began, "seconds": seconds, **counts,
+            neighbours, device == publisher)
+    counts = inspect_connections(graph, publisher, rows, output)
+    result = {"publisher": publisher, "started_us": began, "seconds": seconds, **counts,
               "devices": rows, "failures": {p: r["failures"] for p, r in rows.items() if r["failures"]}}
     (output / "summary.json").write_text(json.dumps(result, indent=2) + "\n", encoding="utf-8")
-    listeners = [row for device, row in rows.items() if device != publisher.id]
+    listeners = [row for device, row in rows.items() if device != publisher]
     print(json.dumps({
         "audio_listeners": len(listeners),
         "listeners_who_requested": sum(bool(r["listen_by_neighbour"]) for r in listeners),
@@ -83,7 +91,8 @@ def summarize(events, neighbours, is_publisher):
     dropped = Counter()
     provider_connections = {}
     closed_connections = {}
-    seek_times = []
+    seek_submissions = []
+    seek_signatures = []
     final_neighbours = set(neighbours)
     confirmed = set()
     initial_standbys = set()
@@ -103,7 +112,7 @@ def summarize(events, neighbours, is_publisher):
                 if value.get("held"):
                     initial_standbys.add(value["attempt"])
             if kind == "gossip_sent" and topic == "seek":
-                seek_times.append(event["at_us"])
+                seek_signatures.append(event["at_us"])
             if kind == "gossip_received" and topic == "feed" and isinstance(value, dict) and value.get("status") == "confirmed":
                 confirmed.add(event["author"])
             if topic == "stream" and isinstance(value, dict) and "ssrc" in value:
@@ -111,6 +120,8 @@ def summarize(events, neighbours, is_publisher):
                     promised[event["author"]].add(value["attempt"])
                 elif kind == "gossip_sent":
                     offered[event["subject"]].add(value["attempt"])
+        elif kind == "seek_submitted":
+            seek_submissions.append(event["at_us"])
         elif kind == "duplicates":
             duplicate_batches[event["pid"]] += len(event["observations"])
             dropped[event["pid"]] = max(dropped[event["pid"]], event["dropped"])
@@ -137,7 +148,8 @@ def summarize(events, neighbours, is_publisher):
     heard = packet_max > 0 or any(e["event"] == "audio_fresh" and e["fresh"] for e in events)
     speaker_open = counts["speaker_open"] > 0
     repeated = sorted(p for p, attempts in listen.items() if len(attempts) > 1)
-    seek_gap = min((b - a for a, b in zip(seek_times, seek_times[1:])), default=None)
+    seek_gap = minimum_gap(seek_signatures)
+    submission_gap = minimum_gap(seek_submissions)
     failures = []
     if is_publisher and not sent:
         failures.append("publisher sent no audio packets")
@@ -158,10 +170,14 @@ def summarize(events, neighbours, is_publisher):
             failures.append("no tone measured at the native output")
     if peak_receivers > UPSTREAM_LIMIT:
         failures.append(f"{peak_receivers} receiver workers exceeded the upstream limit")
+    if seek_signatures and not seek_submissions:
+        failures.append("signed seek requests lack submission timestamps")
     # The scheduler uses millisecond monotonic timestamps. The trace logs
     # microseconds and can see the fractional millisecond at either end.
     if seek_gap is not None and seek_gap < 499_000:
-        failures.append(f"seek requests only {seek_gap / 1000:g} ms apart")
+        failures.append(f"gossip signed seek requests only {seek_gap / 1000:g} ms apart")
+    if submission_gap is not None and submission_gap < 499_000:
+        failures.append(f"discovery submitted seek requests only {submission_gap / 1000:g} ms apart")
     return {
         "speaker_open": speaker_open, "audio_received": heard, "rendered_tone": rendered,
         "peak_db": peak_db, "max_buffered_packets": packet_max, "max_output_callbacks": callbacks,
@@ -178,6 +194,7 @@ def summarize(events, neighbours, is_publisher):
         "delivery_promises": delivery,
         "promised_to_deliver": {p: sorted(attempts) for p, attempts in offered.items()},
         "min_seek_gap_ms": None if seek_gap is None else seek_gap / 1000,
+        "min_seek_submission_gap_ms": None if submission_gap is None else submission_gap / 1000,
         "closed_provider_connections": [
             {"listener": provider_connections[c][0], "attempt": provider_connections[c][1],
              "conn": c, "audio_sent": record["audio_sent"], "audio_send_errors": record["audio_send_errors"]}
@@ -185,6 +202,10 @@ def summarize(events, neighbours, is_publisher):
         ],
         "failures": failures,
     }
+
+
+def minimum_gap(times):
+    return min((b - a for a, b in zip(times, times[1:])), default=None)
 
 
 def inspect_connections(graph, publisher, rows, output):
@@ -223,7 +244,6 @@ def inspect_connections(graph, publisher, rows, output):
         row["promised_destinations_without_audio_sent"] = unsent
         if unsent:
             row["failures"].append(f"promised audio to {len(unsent)} neighbours without a successful native send")
-    (output / "connections.json").write_text(json.dumps(graph, indent=2) + "\n", encoding="utf-8")
     write_graph(output / "neighbours.md", "Live UDP neighbour connections", neighbours["nodes"], publisher,
                 [neighbour_arrow(edge) for edge in neighbours["edges"]])
     write_graph(output / "streams.md", "Live media connections (provider to listener)", graph["stream_graph"]["nodes"], publisher,

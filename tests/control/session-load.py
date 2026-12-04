@@ -253,12 +253,12 @@ def main():
     parser.add_argument("--devices", type=int, default=1000, help="includes the Session creator (default: 1000)")
     parser.add_argument("--phase-timeout", type=float, default=180, help="seconds per signed exchange and UDP graph setup phase (default: 180)")
     parser.add_argument("--chat-timeout", type=float, default=10, help="seconds from chat send to observed delivery (default: 10)")
-    parser.add_argument("--audio-seconds", type=float, help="on-air observation window (default: 30 at 16 Devices, 0 otherwise)")
+    parser.add_argument("--audio-seconds", type=float, help="on-air observation window (default: 30 at 16 and 100 Devices, 0 otherwise)")
     parser.add_argument("--audio-output", type=Path, help="new directory for the audio and gossip records")
     parser.add_argument("--timeout", type=float, default=2640, help="overall Device run budget in seconds (default: 44 min)")
     args = parser.parse_args()
     if args.audio_seconds is None:
-        args.audio_seconds = 30 if args.devices == 16 else 0
+        args.audio_seconds = 30 if args.devices in (16, 100) else 0
     if not (2 <= args.devices <= 4096 and 0 < args.phase_timeout < args.timeout <= 2640
             and 0 < args.chat_timeout < args.timeout and 0 <= args.audio_seconds < args.timeout):
         parser.error("use 2–4096 Devices and phase windows below the overall timeout (max 2640 seconds)")

@@ -40,6 +40,7 @@
 -define(DATAGRAM,1200).
 -define(PENDING_MS,12000).
 -define(MAX_PATHS,32).
+-define(ROUTE_REFRESH_MS,1000).
 
 start_link() -> gen_server:start_link(ba_session_scope:registration(?MODULE),?MODULE,[],[]).
 
@@ -59,16 +60,30 @@ send(Peer,Sealed) ->
     catch error:badarg -> {error,no_path}  % no direct paths in this Session scope
     end.
 status() -> gen_server:call(ba_session_scope:ref(?MODULE),status).
-%% Read only when authenticated gossip arrives, never poll the neighbour.
-%% ExICE 0.16.1's public stats omit the selected pair ID. Read its pinned
-%% local state so unused TURN candidates cannot make a direct path look relayed.
+%% Gossip reads the last route classification without waiting for ICE.
 route(Peer) ->
-    try
-        case ets:lookup(table(),Peer) of
-            [{Peer,Agent}] -> selected_route(sys:get_state(Agent,100));
-            _ -> unknown
-        end
-    catch exit:_ -> unknown;error:_ -> unknown end.
+    try ets:lookup_element(table(),{route,Peer},2,unknown)
+    catch error:badarg -> unknown end.
+
+%% ExICE 0.16.1's stats omit the selected pair ID, so inspect its local
+%% state. Keep one read per path in flight, outside both packet handlers.
+refresh_route(Peer,#{agent := Agent}=Path,Now) when not is_map_key(route_request,Path) ->
+    case Now >= maps:get(route_refresh,Path,Now) of
+        true ->
+            Owner=self(),Ref=make_ref(),
+            spawn(fun() ->
+                Route=try selected_route(sys:get_state(Agent,100)) catch exit:_ -> unknown end,
+                Owner ! {route_read,Peer,Ref,Route}
+            end),
+            Path#{route_request => Ref,route_refresh => Now+?ROUTE_REFRESH_MS};
+        false -> Path
+    end;
+refresh_route(_,Path,_) -> Path.
+
+clear_route(Peer,Path) ->
+    ets:delete(table(),{route,Peer}),
+    maps:without([route_request,route_refresh],Path).
+
 selected_route(#{ice_agent := #{selected_pair_id := Id,checklist := Pairs,
                               local_cands := Locals,remote_cands := Remotes}}) ->
     case maps:find(Id,Pairs) of
@@ -167,6 +182,13 @@ handle_info({pending_expired,Peer,Agent},#{paths := Paths}=S) ->
         {ok,#{agent := Agent,neighbour := false}} -> {noreply,close(Peer,S)};
         _ -> {noreply,S}
     end;
+handle_info({route_read,Peer,Ref,Route},#{paths := Paths}=S) ->
+    case maps:find(Peer,Paths) of
+        {ok,#{state := connected,route_request := Ref}=Path} ->
+            ets:insert(table(),{{route,Peer},Route}),
+            {noreply,put_path(Peer,maps:remove(route_request,Path),S)};
+        _ -> {noreply,S}
+    end;
 handle_info(_,S) -> {noreply,S}.
 
 terminate(_,#{agents := Agents}) ->
@@ -195,7 +217,7 @@ close(Peer,#{paths := Paths,agents := Agents}=S,Notify) ->
         {#{agent := Agent},Rest} ->
             unlink(Agent),stop(Agent),
             ets:delete(table(),Peer),ets:delete(table(),{setup,Peer}),
-            ets:delete(table(),{neighbour,Peer}),
+            ets:delete(table(),{neighbour,Peer}),ets:delete(table(),{route,Peer}),
             ba_gossip:path_closed(Peer),
             [notify_session({path_down,Peer}) || Notify],
             S#{paths := Rest,agents := maps:remove(Agent,Agents)};
@@ -240,7 +262,7 @@ restart(Peer,#{agent := Agent}=Path,S) ->
 regather(Peer,#{agent := Agent}=Path) ->
     ets:delete(table(),Peer),
     'Elixir.ExICE.ICEAgent':gather_candidates(Agent),
-    (maps:without([local,pwd],Path))#{state := gathering,candidates := []}.
+    (maps:without([local,pwd],clear_route(Peer,Path)))#{state := gathering,candidates := []}.
 
 promise(Peer,#{local := U,pwd := P,candidates := Cs}=Path) ->
     Numbered=maps:from_list([{integer_to_binary(N),C} || {N,C} <- lists:zip(lists:seq(1,length(Cs)),Cs)]),
@@ -263,21 +285,28 @@ event(Peer,{connection_state_change,State},#{agent := Agent,state := Was}=Path,S
     ets:insert(table(),{Peer,Agent}),ets:delete(table(),{setup,Peer}),
     [notify_session({path_up,Peer,maps:get(via,Path)}) || Was=/=connected],
     [greet(Peer) || Was=/=connected,maps:get(neighbour,Path)],
-    put_path(Peer,Path#{state := connected},S);
+    Connected=(maps:remove(route_refresh,Path))#{state := connected},
+    put_path(Peer,refresh_route(Peer,Connected,erlang:monotonic_time(millisecond)),S);
 event(Peer,{connection_state_change,State},_,S) when State=:=failed;State=:=closed ->
     failed(Peer,S);
 %% Checking again (an ICE restart): nothing can be sent until it connects.
 event(Peer,{connection_state_change,_},#{state := connected}=Path,S) ->
     ets:delete(table(),Peer),
-    put_path(Peer,Path#{state := checking},S);
+    put_path(Peer,clear_route(Peer,Path#{state := checking}),S);
 %% Data stays on the ICE datagram path.
 event(Peer,{data,Sealed},#{agent := Agent,state := State,received := N}=Path,S) ->
     case ba_session_scope:whereis(ba_gossip) of
         undefined -> ok;
         Gossip -> Gossip ! {datagram,Peer,Sealed}
     end,
-    [ets:insert(table(),{Peer,Agent}) || State=:=connected],
-    put_path(Peer,Path#{received := N+1},S);
+    Next=case State of
+        connected ->
+            ets:insert(table(),{Peer,Agent}),
+            %% A selected pair can change without a new connection-state event.
+            refresh_route(Peer,Path,erlang:monotonic_time(millisecond));
+        _ -> Path
+    end,
+    put_path(Peer,Next#{received := N+1},S);
 event(_,_,_,S) -> S.
 
 %% This selects what fits the signalling packet, not ICE's pair preference;
