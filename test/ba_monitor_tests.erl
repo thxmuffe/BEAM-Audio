@@ -190,3 +190,19 @@ stale_devices_are_hidden_test() ->
     ?assertEqual([<<"me">>],Ids(F3)),
     {F4,_}=ba_cli_monitor:hide_stale(Frame([Row(<<"me">>,<<"ok">>),Row(<<"old">>,<<"ok">>)]),S3,302000),
     ?assertEqual([<<"me">>,<<"old">>],Ids(F4)).
+
+render_local_device_after_rule_and_cap_16_others_test() ->
+    Peers=[#{<<"id">> => list_to_binary(lists:flatten(io_lib:format("~64.16.0b",[N]))),
+             <<"name">> => iolist_to_binary(["Peer-",integer_to_list(N)]),<<"state">> => <<"ok">>}
+           || N <- lists:seq(1,20)],
+    Local=#{<<"id">> => binary:copy(<<"0">>,64),<<"name">> => <<"Local">>,<<"state">> => <<"ok">>,<<"local">> => true},
+    Text=iolist_to_binary(ba_cli_monitor:render(#{<<"session">> => #{<<"name">> => <<"Test">>},
+        <<"state">> => <<"authorized">>,<<"devices">> => Peers++[Local]})),
+    Lines=binary:split(Text,<<"\n">>,[global]),
+    RuleIdx=length(lists:takewhile(fun(L) -> binary:match(L,<<"----">>) =:= nomatch end,Lines))+1,
+    ?assertEqual(nomatch,binary:match(iolist_to_binary(lists:sublist(Lines,RuleIdx)),<<"Local">>)),
+    ?assertNotEqual(nomatch,binary:match(lists:nth(RuleIdx+1,Lines),<<"Local">>)),
+    ?assertEqual(<<>>,lists:nth(RuleIdx+2,Lines)),
+    ?assertNotEqual(nomatch,binary:match(lists:nth(RuleIdx+3,Lines),<<"Peer-1">>)),
+    ?assertNotEqual(nomatch,binary:match(Text,<<"Peer-16">>)),
+    ?assertEqual(nomatch,binary:match(Text,<<"Peer-17">>)).

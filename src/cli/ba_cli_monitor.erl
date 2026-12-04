@@ -149,7 +149,7 @@ await_admission(Name,Until,LastState) ->
     end.
 
 loop(Name,A,Metrics,Names) ->
-    try session_frames(Name,#{<<"peer_limit">> => 20},Metrics,Names) of
+    try session_frames(Name,#{<<"peer_limit">> => 16},Metrics,Names) of
         Frames -> {Shown,Seen}=hide_stale(Frames,maps:get(seen,A,#{}),erlang:monotonic_time(millisecond)),
                   show(Shown,Name,A#{seen => Seen})
     catch throw:{cli_error,_,Detail} when not (is_map_key(once,A) andalso map_get(once,A) =:= true) ->
@@ -232,15 +232,7 @@ render_sessions(Frames,Color,Path,Details) ->
 render_frames(Frames,Color,Details) ->
     Width=case terminal_columns() of {ok,Cols} -> max(1,Cols-1);_ -> 100 end,
     Layout=device_layout(Width,Details),
-    [local_header(Frames,Color,Layout,Details),
-     lists:join("\n",[render_session(Frame,Color,Width,Layout,Details) || Frame <- Frames])].
-
-local_header(Frames,Color,Layout,Details) ->
-    case [{Row,Session} || #{<<"session">> := Session,<<"devices">> := Rows} <- Frames,
-                            #{<<"local">> := true}=Row <- Rows] of
-        [{Row,Session}|_] -> [row_lines(Row,Color,Layout,Session,Details),"\n"];
-        [] -> []
-    end.
+    lists:join("\n",[render_session(Frame,Color,Width,Layout,Details) || Frame <- Frames]).
 
 render_session(Data,Color,Width,Layout,Details) ->
     Session=maps:get(<<"session">>,Data),Rows=maps:get(<<"devices">>,Data),
@@ -254,10 +246,14 @@ render_session(Data,Color,Width,Layout,Details) ->
         _ -> "N/A"
     end,
     Error=case maps:find(<<"error">>,Data) of {ok,E} -> ["  ! ",safe(E),"\n"];error -> [] end,
-    DeviceRows=[row_lines(R,Color,Layout,Session,Details) || R <- Rows,not maps:get(<<"local">>,R,false)],
+    LocalRows=[row_lines(R,Color,Layout,Session,Details) || R <- Rows,maps:get(<<"local">>,R,false)],
+    OtherRows=[row_lines(R,Color,Layout,Session,Details)
+        || R <- lists:sublist([R || R <- Rows,not maps:get(<<"local">>,R,false)],16)],
+    Spacer=case LocalRows of [] -> [];_ -> "\n" end,
     Rule=paint("90",lists:duplicate(Width,$-),Color),
     [paint("1",fit(Name,Width),Color),"\nResponse time: ",Response,"\n",Error,
-     session_activity(Session,Color),"\n",table_header(Layout,Color),"\n",Rule,"\n",DeviceRows].
+     session_activity(Session,Color),"\n",table_header(Layout,Color),"\n",Rule,"\n",
+     LocalRows,Spacer,OtherRows].
 
 session_activity(#{<<"activity">> := <<"on_air">>},Color) -> [paint("31","On air",Color),"\n"];
 session_activity(#{<<"activity">> := <<"quiet">>},Color) -> [paint("32","Quiet",Color),"\n"];
