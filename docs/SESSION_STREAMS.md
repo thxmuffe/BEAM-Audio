@@ -29,13 +29,26 @@ that final signal.
 The engine reports SRTP replay rejections as bounded `duplicate_observations`
 batches. Each observation contains the incoming ICE connection ID, SSRC, RTP
 sequence and timestamp, wire size, local arrival time in nanoseconds and
-`replay` or `too_old` as its reason. `first_conn` and `first_arrival_ns` are
-present when the wire bytes match a recently authenticated packet. This
+`replay` or `too_old` as its reason. `first_conn`, `first_arrival_ns` and
+`first_timely` are present when the wire bytes match a recently authenticated
+packet. `first_timely` means the first copy reached the playback buffer before
+its block was due. This
 distinguishes copies from another route from retries on the same connection;
 unmatched observations alone cannot be used to select a route.
 `ba_audio_engine:duplicate_observations(EnginePid)` returns the latest batch
 and its cumulative `dropped` count, or `undefined` before the first batch.
 The packet thread records metadata without waiting for the reporter.
+
+For multipath audio, the media setup registers authorized input connections
+with `ba_audio_receiver:input_routes/3` for one original publication
+incarnation. The selector holds a redundant input after 16 consecutive
+duplicate packets confirm that another input was timely and supplied the
+same audio. It probes a held input after five seconds, with the current
+input still active. Removing the active input wakes a standby immediately.
+A signed, addressed `flow:<source>` record applies only to the requesting
+Device's matching attempt. It changes packet delivery while keeping ICE
+and the subscription open. Native forwarding supplies the real multipath
+inputs in the next step.
 
 Pause, unsubscribe, consent withdrawal, Contract revocation and source incarnation
 changes fence affected media. Recovery negotiates a fresh eligible attempt instead

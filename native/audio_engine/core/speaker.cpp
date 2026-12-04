@@ -106,7 +106,7 @@ void Speaker::receive(const uint8_t *wire, int size, ConnId from, uint64_t arriv
         const bool matched = reason == DuplicateObservation::Reason::replay &&
             first.size == size && memcmp(first.wire, wire, size_t(size)) == 0;
         observation = {reason, ssrc_, read32(wire + 4), seq, uint16_t(size), from,
-                       matched ? first.conn : 0, arrived, matched ? first.arrived : 0, matched};
+                       matched ? first.conn : 0, arrived, matched ? first.arrived : 0, matched, matched && first.timely};
         return;
     }
     if (status != srtp_err_status_ok) return void(++rejected_);
@@ -115,6 +115,7 @@ void Speaker::receive(const uint8_t *wire, int size, ConnId from, uint64_t arriv
     if (!parse_rtp(packet, clear_size, rtp)) return void(++rejected_);
     memcpy(first.wire, wire, size_t(size));
     first.arrived = arrived, first.conn = from, first.size = size;
+    first.timely = false;
     // Authenticated by SRTP: this is where the stream comes from now (it may
     // change with the sender's network), and its sequence shows what is lost.
     source_ = from, has_source_ = true;
@@ -141,6 +142,7 @@ void Speaker::receive(const uint8_t *wire, int size, ConnId from, uint64_t arriv
     if (decoded_) {
         memcpy(ring_.get() + size_t(block_ % blocks_) * Block * Channels, decoded_frame_, sizeof(decoded_frame_));
         marks_[block_ % blocks_].store(block_ + 1, std::memory_order_release);
+        first.timely = pos >= read_pos_.load(std::memory_order_acquire);
     } else {
         ++rejected_;
     }

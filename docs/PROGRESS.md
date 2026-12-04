@@ -1,5 +1,20 @@
 # Current implementation and validation
 
+## Audio route selection and standby control — 2026-12-04
+
+The routing modules live in `src/audio/audio_routes/`. Erlang compares
+confirmed copies of the same stream and keeps a timely input active before
+holding redundant feeds. A standby can resume without closing its ICE
+connection. Signed flow commands are scoped to a Device's current attempt.
+
+The focused Erlang checks passed, including 32 inputs, mixed first arrivals,
+standby probes and recovery, and delivery of addressed flow commands. The
+native duplicate check also passed. On macOS, the routing integration check
+passed with a real sender and receiver and two local ICE connections. Real
+duplicate packets produced a hold decision, the remaining route kept carrying
+packets, and the held route resumed on the same connection. Routing through
+distinct neighbours still needs forwarding and input registration from step 3.
+
 ## Duplicate observations from the native engine — 2026-12-04
 
 The engine delivers bounded SRTP replay observation batches to Erlang, with

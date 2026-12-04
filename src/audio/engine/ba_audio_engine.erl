@@ -138,7 +138,11 @@ event(#{id := Id}=E,#{calls := Calls}=S) ->
     {Pending,Rest}=maps:take(Id,Calls),
     replied(Pending,reply(E),S#{calls := Rest});
 event(#{event := <<"duplicate_observations">>}=E,#{owner := Owner}=S) ->
-    [Owner ! {ba_audio_engine,self(),E} || is_pid(Owner)],
+    Target=case Owner of
+        undefined -> ba_session_scope:whereis(ba_audio_receiver);
+        _ -> Owner
+    end,
+    [Target ! {ba_audio_engine,self(),E} || is_pid(Target)],
     S#{duplicates => maps:remove(event,E)};
 event(E,S) ->
     Target=case E of

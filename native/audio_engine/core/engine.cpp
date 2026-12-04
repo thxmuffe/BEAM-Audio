@@ -124,6 +124,7 @@ class DuplicateReports {
                 if (r.matched) {
                     row["first_conn"] = r.first_conn;
                     row["first_arrival_ns"] = r.first_arrival_ns;
+                    row["first_timely"] = r.first_timely;
                 }
                 rows.push_back(std::move(row));
             }

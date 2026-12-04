@@ -2,7 +2,8 @@
 %% setup records. Control only: PCM and encoded audio stay in the engine.
 -module(ba_stream_format).
 -export([validate/1,offer/3,descriptor/1,valid_descriptor/1,wire_profile/0,
-         listen/4,answer/2,refused/2,check_listen/1,check_stream/1,endpoint/1,stream/1,compact_ice/1,expand_ice/1]).
+         listen/4,answer/2,refused/2,flow/2,check_flow/1,check_listen/1,check_stream/1,
+         endpoint/1,stream/1,compact_ice/1,expand_ice/1]).
 %% The one audio format: stereo FLAC over SRTP, carried by the native engine.
 -define(WIRE_PROFILE,<<"engine_flac_srtp_v3">>).
 
@@ -33,6 +34,12 @@ answer(Attempt,#{<<"public">> := Public,<<"wrapped">> := Wrapped,<<"ssrc">> := S
     ok=check_stream(V),V.
 refused(Attempt,Reason) ->
     V=#{<<"attempt">> => Attempt,<<"refused">> => Reason},ok=check_stream(V),V.
+
+flow(Attempt,Held) ->
+    V=#{<<"attempt">> => Attempt,<<"held">> => Held},ok=check_flow(V),V.
+check_flow(#{<<"attempt">> := Attempt,<<"held">> := Held}=V)
+        when map_size(V)=:=2,is_boolean(Held) ->
+    true=ba_hex:valid(Attempt,32),ok.
 
 check_listen(null) -> ok;
 check_listen(V) ->

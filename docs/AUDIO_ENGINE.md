@@ -184,6 +184,13 @@ is `src/audio/engine/ba_audio_engine.erl`. Build with
 `scripts/platforms/macOS/build-engine.sh` (pinned libraries via
 `prepare-engine-deps.py`).
 
+With the core and engine built, `escript tests/macOS/audio-engine-sync.escript --routing`
+runs a tone through two local ICE connections between two engine processes.
+It checks that real duplicate observations lead Erlang to hold a route, that
+packets continue on one route, and that the held connection can resume without
+reconnecting. The test drives the sender's routes locally; neighbour forwarding
+and addressed Session control are outside this test.
+
 The macOS, iOS and Windows shells are implemented
 (`adapters/Windows/engine_shell.cpp`: WASAPI shared mode, event driven, stereo
 float32 at the device rate with WASAPI converting the channel layout; output

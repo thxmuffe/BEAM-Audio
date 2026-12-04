@@ -31,6 +31,7 @@ struct DuplicateObservation {
     ConnId conn = 0, first_conn = 0;
     uint64_t arrival_ns = 0, first_arrival_ns = 0;
     bool matched = false;
+    bool first_timely = false;
 };
 
 class Speaker {
@@ -98,6 +99,7 @@ class Speaker {
         uint64_t arrived = 0;
         ConnId conn = 0;
         int size = 0;
+        bool timely = false;
     };
     std::array<RecentPacket, 128> recent_{};  // packet thread, indexed by RTP sequence
     FLAC__StreamDecoder *decoder_ = nullptr;

@@ -154,6 +154,8 @@ def catalog(product, load_sizes=LOAD_DEVICES):
             if p.name == 'desktop-web-instances-smoke.py':
                 required.append(product/'builds/WebApp')
             variants = [('default', [])]
+            if relative == 'tests/macOS/audio-engine-sync.escript':
+                variants.append(('routing', ['--routing']))
             for name, args in variants:
                 result.append(Test(f'{root.name}/{relative} [{name}]', command+args,
                     p.parent if p.name.startswith('test_') else root, platform, tuple(required), modules, ()))

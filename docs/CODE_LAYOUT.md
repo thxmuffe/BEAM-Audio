@@ -31,7 +31,7 @@ put them together are in `src/Apps/<platform>` (OpenSound),
 ```
 rebar.config            builds the Device runtime (ba_device); unit tests in test/
 src/                    ba_app, ba_device_sup, beamaudio, ba_device.app.src   (Erlang only)
-  audio/                engine/  streams/  diagnostics/
+  audio/                audio_routes/  engine/  streams/  diagnostics/
   network/              protocol/  gossip/  reception/  invitation/  authentication/
   device/               (own resources)  configuration/  clock/  requests/  monitoring/
   bridge/               native JSON bridges, Device API, view stream;  platforms/
@@ -161,11 +161,16 @@ deployed.
 | ba_audio_worker | the Device's audio Worker |
 | ba_stream_format | offers, descriptors (FLAC over SRTP) |
 
+### `audio/audio_routes/`: audio input selection and connectivity
+| Module | Responsibility |
+|---|---|
+| ba_audio_feed | select an input from duplicate observations, hold and probe standbys |
+| ba_audio_route | ICE configuration, network changes |
+
 ### `audio/engine/`: the Erlang owner of the native engine
 | Module | Responsibility |
 |---|---|
 | ba_audio_engine | engine port, commands, clock mapping, crash reports |
-| ba_audio_route | ICE configuration, network changes |
 | ba_native_env | the engine's environment without secrets |
 
 ### `device/monitoring/` (every Device can monitor; audio's own in `audio/diagnostics/`)

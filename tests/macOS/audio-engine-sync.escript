@@ -11,6 +11,8 @@
 %% evidence, not physical speaker timing. Receivers are silent unless --audible.
 %%
 %% Usage: escript tests/macOS/audio-engine-sync.escript [--audible] [--seconds N] [--source system] [--loss PERCENT] [--skew-ms N] [--delay-ms N]
+%% --routing runs one sender and one receiver over two ICE paths and tests
+%% Erlang's route choice against the engine's real duplicate reports.
 %% --skew-ms sets receiver 2's Session clock N ms ahead of the others. Its
 %% clock probe must measure that and place the stream on its own clock, so it
 %% plays as receiver 1 does after one re-position, and measures the same need.
@@ -31,6 +33,12 @@ main(Args) ->
     end,
     logger:set_primary_config(level,warning),
     process_flag(trap_exit,true),
+    case Args of
+        ["--routing"] -> routing(Engine);
+        _ -> measure(Args,Engine)
+    end.
+
+measure(Args,Engine) ->
     %% Silent runs play at -80 dB: inaudible, but above zero, so receivers
     %% still measure the Response time they need.
     Gain=case lists:member("--audible",Args) of true -> 0.1;false -> 0.0001 end,
@@ -40,9 +48,7 @@ main(Args) ->
     Skew=option("--skew-ms",Args,0),
     %% Every engine maps its host clock to this Erlang node's system time;
     %% receiver 2 reads it Skew ms ahead.
-    Clock=fun(Ahead) -> fun(Monotonic) -> Monotonic+erlang:time_offset(nanosecond)+Ahead*1000000 end end,
-    Start=fun(Ahead) -> {ok,P}=ba_audio_engine:start_link(#{executable => Engine,clock => Clock(Ahead)}),P end,
-    [Sender,R1,R2]=[Start(A) || A <- [0,0,Skew]],
+    [Sender,R1,R2]=[start(Engine,A) || A <- [0,0,Skew]],
     Key=crypto:strong_rand_bytes(30),Ssrc=rand:uniform(16#7fffffff),Delay=option("--delay-ms",Args,200),
     %% The stream keeps the capture device's rate; each receiver resamples once.
     {ok,#{input_rate := Rate}}=ba_audio_engine:command(Sender,#{op => start_capture,source => Source,ssrc => Ssrc,key => Key}),
@@ -101,6 +107,85 @@ main(Args) ->
         false -> io:format("FAIL: worst mean scheduling error ~.1f us; late+rejected+jumps ~p; early ~p; missing frames ~p; clock probe ~p; same need ~p~n",
                            [WorstMean,Faults,Overflows,Missing,Probed,SameNeed]),halt(1)
     end.
+
+start(Engine,OffsetMs) ->
+    Clock=fun(Monotonic) -> Monotonic+erlang:time_offset(nanosecond)+OffsetMs*1000000 end,
+    {ok,Pid}=ba_audio_engine:start_link(#{executable => Engine,clock => Clock}),Pid.
+
+routing(Engine) ->
+    Sender=start(Engine,0),Receiver=start(Engine,0),
+    try
+        Key=crypto:strong_rand_bytes(30),Ssrc=rand:uniform(16#7fffffff),
+        Tx1=link(Sender,Receiver,1),Tx2=link(Sender,Receiver,2),
+        {ok,#{input_rate := Rate}}=ba_audio_engine:command(Sender,#{op => start_capture,source => <<"tone">>,ssrc => Ssrc,key => Key}),
+        receive {ba_audio_engine,Sender,#{event := <<"capture_started">>}} -> ok
+        after 3000 -> error(capture_not_started) end,
+        {ok,#{packet_index := Index,position := Position}}=ba_audio_engine:command(Sender,#{op => capture_index,ssrc => Ssrc}),
+        {ok,_}=ba_audio_engine:command(Receiver,#{op => start_speaker,ssrc => Ssrc,rate => Rate,key => Key,
+            packet_index => Index,position => Position,delay_ms => 200,gain => 0.0001}),
+        Inputs=#{201 => Tx1,202 => Tx2},
+        {Feed,[]}=ba_audio_feed:inputs(Inputs,now_ms(),ba_audio_feed:new(Ssrc)),
+        route(Sender,Ssrc,[Tx1,Tx2]),
+        {Held,Standby}=await_hold(Receiver,Feed,now_ms()+6000),
+        PrimaryRx=maps:get(primary,Held),Primary=maps:get(PrimaryRx,Inputs),
+        [StandbyRx]=maps:keys(maps:remove(PrimaryRx,Inputs)),
+        route(Sender,Ssrc,[Primary]),
+        check_single_feed(Receiver),
+        %% Invoke the planned probe without waiting five seconds. The same
+        %% ICE connection must work after hold, while the first is still live.
+        {_,[{resume,Standby}]}=ba_audio_feed:probe(Held,maps:get(probe_at,Held)),
+        {ok,#{internal_ns := Since}}=ba_audio_engine:command(Receiver,#{op => clock}),
+        route(Sender,Ssrc,[Primary,Standby]),
+        await_pair(Receiver,PrimaryRx,StandbyRx,Since,now_ms()+1500),
+        route(Sender,Ssrc,[Standby]),
+        check_single_feed(Receiver),
+        io:format("PASS: real duplicate packets selected one ICE path; the held path resumed without reconnecting~n")
+    after
+        gen_server:stop(Receiver),
+        gen_server:stop(Sender)
+    end.
+
+await_hold(Receiver,Feed,Deadline) ->
+    Wait=remaining(Deadline,no_hold_from_real_packets),
+    receive
+        {ba_audio_engine,Receiver,#{event := <<"duplicate_observations">>,observations := Rows}} ->
+            case ba_audio_feed:observe(Rows,now_ms(),Feed) of
+                {Next,[{hold,Standby}]} -> {Next,Standby};
+                {Next,[]} -> await_hold(Receiver,Next,Deadline)
+            end
+    after Wait -> error(no_hold_from_real_packets) end.
+
+check_single_feed(Receiver) ->
+    timer:sleep(100), % Drain packets already sent on the held connection.
+    #{packets := Packets,duplicates := Duplicates}=speaker(Receiver),
+    timer:sleep(150),
+    case speaker(Receiver) of
+        #{packets := More,duplicates := Duplicates} when More>Packets -> ok;
+        Other -> error({single_feed_not_confirmed,maps:with([packets,duplicates],Other)})
+    end.
+
+await_pair(Receiver,A,B,Since,Deadline) ->
+    Wait=remaining(Deadline,held_feed_did_not_return),
+    receive
+        {ba_audio_engine,Receiver,#{event := <<"duplicate_observations">>,observations := Rows}} ->
+            case lists:any(fun
+                (#{conn := C,first_conn := F,arrival_ns := At}) when At>=Since ->
+                    (C=:=A andalso F=:=B) orelse (C=:=B andalso F=:=A);
+                (_) -> false
+            end,Rows) of
+                true -> ok;
+                false -> await_pair(Receiver,A,B,Since,Deadline)
+            end
+    after Wait -> error(held_feed_did_not_return) end.
+
+remaining(Deadline,Error) ->
+    case Deadline-now_ms() of Left when Left>0 -> Left;_ -> error(Error) end.
+
+speaker(Engine) ->
+    {ok,#{speakers := [Speaker]}}=ba_audio_engine:command(Engine,#{op => status}),Speaker.
+route(Engine,Ssrc,Connections) ->
+    {ok,_}=ba_audio_engine:command(Engine,#{op => route,ssrc => Ssrc,conns => Connections}).
+now_ms() -> erlang:monotonic_time(millisecond).
 
 sample(T,Sender,R1,R2) ->
     timer:sleep(2000),

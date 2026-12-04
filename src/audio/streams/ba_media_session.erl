@@ -81,6 +81,11 @@ handle_cast({output,Action},#{role := receiver}=S) when Action=:=play;Action=:=p
         error -> ok
     end,
     {noreply,S#{gain := Gain}};
+handle_cast({flow,Held},#{role := provider}=S) when is_boolean(Held) ->
+    case maps:get(held,S,false)=:=Held of
+        true -> {noreply,S};
+        false -> Next=S#{held => Held},send_routes(Next),{noreply,Next}
+    end;
 %% The receiver's connection (first, or new after a network change): answer
 %% with a fresh connection of our own; the stream goes there once ICE connects.
 handle_cast({signal,#{<<"kind">> := <<"signal.endpoint">>}=P},#{role := provider}=S) ->
@@ -208,17 +213,14 @@ describe(Description,#{role := provider,source := Source,attempt := Attempt,endp
 %% ICE reports progress; once connected, the stream goes on this connection.
 %% The path is the selected candidate pair: host (same network), srflx or prflx
 %% (through NATs), relay (through TURN).
-ice_state(State,E,#{conn := Conn,peer := Peer}=S) when State=:= <<"connected">>;State=:= <<"completed">> ->
+ice_state(State,E,#{peer := Peer}=S) when State=:= <<"connected">>;State=:= <<"completed">> ->
     Path=path(maps:get(local,E,<<"unknown">>),maps:get(remote,E,<<"unknown">>)),
     case maps:get(path,S) of
         Path -> S;
         _ ->
             logger:notice("Audio route: ICE ~ts via ~ts (~ts)",[State,Path,maps:get(remote_address,E,<<"?">>)]),
             ba_session:media_connected(Peer),
-            case S of
-                #{role := provider,source := Source} -> ok=gen_server:call(Source,{stream,{add_peers,self(),[Conn]}},1000);
-                _ -> ok
-            end,
+            send_routes(S#{path := Path}),
             %% Timings settle again from the moment audio returns.
             case maps:take(reconnecting,S) of
                 {true,_} -> ba_response_time:network_changed();
@@ -228,6 +230,15 @@ ice_state(State,E,#{conn := Conn,peer := Peer}=S) when State=:= <<"connected">>;
             count(route_changes,retire(maps:remove(reconnecting,S#{path := Path})))
     end;
 ice_state(_,_,S) -> S.
+send_routes(#{role := provider,source := Source}=S) ->
+    Routes=case S of
+        #{held := true} -> [];
+        #{conn := Conn,path := Path} when Path=/=none,Path=/=failed -> [Conn];
+        #{old_conn := Old} -> [Old];
+        _ -> []
+    end,
+    ok=gen_server:call(Source,{stream,{add_peers,self(),Routes}},1000);
+send_routes(_) -> ok.
 media_connected(#{path := Path}=S) ->
     (Path=/=none andalso Path=/=failed) orelse is_map_key(old_conn,S).
 path(<<"relay">>,_) -> relay;

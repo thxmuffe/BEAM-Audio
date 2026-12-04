@@ -54,14 +54,16 @@ changes. Leave the ON AIR publication and its metadata in place.
    result alone does not confirm either the first connection or that the
    delayed packet was authentic. Keep encoding and control I/O off the
    packet thread and count overflow.
-2. **Select and hold in Erlang.** Compare a short sample of the same stream on
-   the available connections. Keep a confirmed, timely input and send
+2. **Select and hold in Erlang (implemented with synthetic inputs).** Compare
+   a short sample of the same stream on the available connections. Keep a
+   confirmed, timely input and send
    addressed `hold` only to other inputs that add no useful packets. One
    Erlang process serializes these decisions per publication incarnation so
    that a mixed sequence of first arrivals cannot put every input on hold.
    A hold keeps the link and the standby subscription. On failure, ask a
    standby to resume promptly. Periodic reevaluation measures a candidate
-   alongside the current input before putting either on hold.
+   alongside the current input before putting either on hold. Connect
+   multiple real inputs in step 3.
 3. **Forward in the native engine.** Add a route for unchanged encoded media
    from an input to an authorized neighbour, including the source's timing
    mapping. Each Device forwards an original packet at most once to each

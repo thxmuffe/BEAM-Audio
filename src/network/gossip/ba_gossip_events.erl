@@ -59,7 +59,8 @@ deliver(#{author := A,topic := <<"answer:",Block/binary>>,value := V}) ->
     <<ReadId:32/binary,":",N/binary>> = Block,
     ba_reads:answered(A,ReadId,binary_to_integer(N),V);
 deliver(#{author := A,topic := <<"listen:",Source/binary>>,value := V,revision := R}) -> stream_setup(A,R,{listen,Source,V});
-deliver(#{author := A,topic := <<"stream:",Source/binary>>,value := V,revision := R}) -> stream_setup(A,R,{stream,Source,V}).
+deliver(#{author := A,topic := <<"stream:",Source/binary>>,value := V,revision := R}) -> stream_setup(A,R,{stream,Source,V});
+deliver(#{author := A,topic := <<"flow:",Source/binary>>,value := V,revision := R}) -> stream_setup(A,R,{flow,Source,V}).
 stream_setup(Author,Revision,Setup) -> audio_event({stream_setup,Author,Revision,Setup}).
 
 publication_event(#{author := A,topic := <<"publication:",Source/binary>>,value := V,revision := R}) ->

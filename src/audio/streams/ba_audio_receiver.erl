@@ -17,7 +17,7 @@
 -behaviour(gen_server).
 -export([start_link/0,snapshot/0,subscribe/3,stop/0,stop/1,
          playback/2,set_contract/5,clear_contract/3,register_source/1,
-         suspend/0,resume/0,network_changed/0,broadcast_incarnation/0]).
+         suspend/0,resume/0,network_changed/0,broadcast_incarnation/0,input_routes/3]).
 -export([init/1,handle_call/3,handle_cast/2,handle_info/2,terminate/2,format_status/1]).
 -define(RESEND_MS,1000).
 -define(BLOCKED_RETRY_MS,250).
@@ -38,6 +38,9 @@ broadcast_incarnation() ->
         Pid -> gen_server:call(Pid,broadcast_incarnation)
     end.
 network_changed() -> gen_server:cast(ba_session_scope:ref(?MODULE),network_changed).
+%% The media setup supplies authenticated inputs for an original publication.
+%% An empty map removes the feed; removing a failed input can resume a standby.
+input_routes(Publication,Ssrc,Inputs) -> call({input_routes,Publication,Ssrc,Inputs}).
 call(Request) ->
     case ba_audio_sup:ensure_started() of ok -> gen_server:call(ba_session_scope:ref(?MODULE),Request,10000);Error -> Error end.
 init([]) ->
@@ -106,6 +109,11 @@ on_call(snapshot,_,S) ->
              provider_status => [#{peer => Peer,source => Key,transport => transport_status(R)}
                  || {{Peer,Key},R} <- maps:to_list(maps:get(providers,S))],
              rejected => maps:get(rejected,S),suspended => maps:get(suspended,S),diagnostics => ba_diagnostics:view(S)},S};
+on_call({input_routes,Publication,Ssrc,Inputs},_,S) ->
+    case configure_feed(Publication,Ssrc,Inputs,S) of
+        {ok,Next} -> {reply,ok,Next};
+        error -> {reply,{error,invalid_input_routes},S}
+    end;
 on_call({register,Pid},_,#{sources := Sources} = S) when is_pid(Pid),node(Pid)=:=node(),map_size(Sources)<16 ->
     try
         Offer = gen_server:call(Pid,describe,100),Key = maps:get(source_key,Offer),
@@ -192,7 +200,15 @@ on_info({not_kept,Key,Seen},#{sources := Sources}=S) ->
     end;
 on_info({publication_observed,Peer,Key},S) ->
     {noreply,publication_lapse({Peer,Key},S)};
-on_info(audio_engine_ready,S) -> {noreply,queue(S)};
+on_info(audio_engine_ready,S) -> {noreply,queue(maps:remove(feeds,S))};
+on_info({ba_audio_engine,Engine,#{event := <<"duplicate_observations">>,observations := Rows}},#{feeds := _}=S) ->
+    case Engine=:=ba_session_scope:whereis(ba_audio_engine) of
+        true -> {noreply,update_feeds(fun(F,At) -> ba_audio_feed:observe(Rows,At,F) end,S)};
+        false -> {noreply,S}
+    end;
+on_info(probe_feeds,S) ->
+    Next=update_feeds(fun ba_audio_feed:probe/2,maps:remove(feed_probe,S)),
+    {noreply,schedule_feed_probe(Next)};
 on_info(audio_clock_ready,#{lapses := Lapses}=S) ->
     %% Resume can change the relationship between UTC and monotonic time.
     {noreply,queue(lists:foldl(fun publication_lapse/2,S,maps:keys(Lapses)))};
@@ -205,7 +221,11 @@ on_info({stream_setup,Peer,Rev,{Kind,Key,V}},S) ->
         false -> {noreply,S};
         true ->
             Next=S#{seen => Seen#{{Peer,Kind,Key} => Rev}},
-            {noreply,case Kind of listen -> listened(Peer,Key,V,Next);stream -> answered(Peer,Key,V,Next) end}
+            {noreply,case Kind of
+                listen -> listened(Peer,Key,V,Next);
+                stream -> answered(Peer,Key,V,Next);
+                flow -> requested_flow(Peer,Key,V,Next)
+            end}
     end;
 %% The engine's endpoint for an attempt: the listener sends it, the
 %% publisher answers with it.
@@ -321,6 +341,13 @@ report_activity(#{subscriptions := Subs}=S) ->
     end.
 
 %% ---- Publisher side ---------------------------------------------------------------
+requested_flow(Peer,Key,#{<<"attempt">> := Attempt,<<"held">> := Held},#{providers := Providers}=S) ->
+    case maps:get({Peer,Key},Providers,undefined) of
+        #{attempt := Attempt,media := Media} -> gen_server:cast(Media,{flow,Held});
+        _ -> ok
+    end,
+    S.
+
 %% A listener's `listen:`: stopped (null), the same endpoint again (answered
 %% again: the listener has not heard the answer), the same attempt with a new
 %% endpoint (its ICE restart), an attempt this side already closed (closed
@@ -580,6 +607,51 @@ announce_publication(Key,Refresh,#{sources := Sources}=S) ->
     %% This Device's own meters too, as a new source starts.
     case Refresh of true -> ba_audio_observer:levels_interest();false -> ok end,
     S.
+
+%% ---- Incoming feed selection ------------------------------------------------------
+configure_feed({Origin,Key,Inc}=Publication,Ssrc,Inputs,S)
+        when is_integer(Ssrc),Ssrc>=0,Ssrc=<16#ffffffff,is_map(Inputs),map_size(Inputs)=<32 ->
+    Feeds=maps:get(feeds,S,#{}),
+    Targets=[{Peer,Source} || {Peer,Source,_} <- maps:values(Inputs)],
+    Valid=ba_hex:valid(Origin,64) andalso ba_hex:valid(Inc,32) andalso valid_source_key(Key)
+        andalso (is_map_key(Publication,Feeds) orelse map_size(Feeds)<16)
+        andalso length(lists:usort(Targets))=:=map_size(Inputs)
+        andalso lists:all(fun valid_input/1,maps:to_list(Inputs)),
+    case Valid of
+        false -> error;
+        true when map_size(Inputs)=:=0 -> {ok,S#{feeds => maps:remove(Publication,Feeds)}};
+        true ->
+            Feed=case maps:get(Publication,Feeds,undefined) of
+                #{ssrc := Ssrc}=Existing -> Existing;
+                _ -> ba_audio_feed:new(Ssrc)
+            end,
+            {Next,Actions}=ba_audio_feed:inputs(Inputs,now_ms(),Feed),
+            send_feed_actions(Actions),
+            {ok,schedule_feed_probe(S#{feeds => Feeds#{Publication => Next}})}
+    end;
+configure_feed(_,_,_,_) -> error.
+
+valid_input({Conn,{Peer,Key,Attempt}}) when is_integer(Conn),Conn>0,Conn=<16#ffffffff ->
+    ba_hex:valid(Peer,64) andalso valid_source_key(Key) andalso ba_hex:valid(Attempt,32);
+valid_input(_) -> false.
+valid_source_key(Key) -> is_binary(Key) andalso byte_size(Key)>0 andalso byte_size(Key)=<128.
+
+schedule_feed_probe(#{feeds := Feeds}=S) when map_size(Feeds)>0,not is_map_key(feed_probe,S) ->
+    erlang:send_after(1000,self(),probe_feeds),S#{feed_probe => true};
+schedule_feed_probe(S) -> S.
+
+update_feeds(Update,#{feeds := Feeds}=S) ->
+    Now=now_ms(),
+    S#{feeds := maps:map(fun(_,Feed) ->
+        {Next,Actions}=Update(Feed,Now),
+        send_feed_actions(Actions),Next
+    end,Feeds)};
+update_feeds(_,S) -> S.
+
+send_feed_actions(Actions) ->
+    lists:foreach(fun({Action,{Peer,Key,Attempt}}) ->
+        send(Peer,<<"flow:",Key/binary>>,fun() -> ba_stream_format:flow(Attempt,Action=:=hold) end)
+    end,Actions).
 
 %% A stream setup message to one Device: the value sent, or undefined when it
 %% cannot be built (an endpoint without usable candidates): logged, and the
