@@ -15,9 +15,20 @@ Receiver::~Receiver() {
     srtp_dealloc(srtp_);
 }
 
-void Receiver::receive(const uint8_t *wire, int size, ConnId from, uint64_t arrived, DuplicateObservation &observation) {
+void Receiver::set_routes(std::vector<ConnId> routes) {
+    std::sort(routes.begin(), routes.end());
+    routes.erase(std::unique(routes.begin(), routes.end()), routes.end());
+    routes_ = std::move(routes);
+}
+
+void Receiver::forward(Ice &ice, const uint8_t *wire, int size, ConnId from) {
+    for (ConnId route : routes_)
+        if (route != from) ice.send(route, wire, size_t(size));
+}
+
+bool Receiver::receive(const uint8_t *wire, int size, ConnId from, uint64_t arrived, DuplicateObservation &observation) {
     const uint16_t seq = read16(wire + 2);
-    if (!authenticated_ && !prime_srtp(srtp_, ssrc_, initial_index_, seq)) return void(++rejected_);
+    if (!authenticated_ && !prime_srtp(srtp_, ssrc_, initial_index_, seq)) { ++rejected_; return false; }
     uint8_t packet[sizeof(Ice::Inbound::data)];
     memcpy(packet, wire, size_t(size));
     int clear_size = size;
@@ -31,12 +42,12 @@ void Receiver::receive(const uint8_t *wire, int size, ConnId from, uint64_t arri
             first.size == size && memcmp(first.wire, wire, size_t(size)) == 0;
         observation = {reason, ssrc_, read32(wire + 4), seq, uint16_t(size), from,
                        matched ? first.conn : 0, arrived, matched ? first.arrived : 0, matched, matched && first.timely};
-        return;
+        return false;
     }
-    if (status != srtp_err_status_ok) return void(++rejected_);
+    if (status != srtp_err_status_ok) { ++rejected_; return false; }
     authenticated_ = true;
     Rtp rtp;
-    if (!parse_rtp(packet, clear_size, rtp)) return void(++rejected_);
+    if (!parse_rtp(packet, clear_size, rtp)) { ++rejected_; return false; }
     memcpy(first.wire, wire, size_t(size));
     first.arrived = arrived, first.conn = from, first.size = size;
     // Authenticated by SRTP: this is where the stream comes from now (it may
@@ -44,6 +55,7 @@ void Receiver::receive(const uint8_t *wire, int size, ConnId from, uint64_t arri
     source_ = from, has_source_ = true;
     loss_.received(rtp.seq);
     first.timely = playback_.buffer(rtp.timestamp, rtp.payload, rtp.payload_size);
+    return true;
 }
 
 void Receiver::receive_report(uint8_t *packet, int size) {

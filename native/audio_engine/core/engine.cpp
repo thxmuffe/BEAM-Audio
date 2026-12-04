@@ -262,7 +262,8 @@ struct Engine {
         for (auto &slot : receivers)
             if (Receiver *s = slot.load(); s && s->ssrc() == ssrc) {
                 DuplicateObservation observation;
-                s->receive(packet, size, from, arrived, observation);
+                if (s->receive(packet, size, from, arrived, observation))
+                    s->forward(ice, packet, size, from);
                 if (observation.reason != DuplicateObservation::Reason::none) duplicates.push(observation);
                 return;
             }
@@ -301,6 +302,7 @@ struct Engine {
             return {{"packet_index", s->packet_index()}, {"position", s->position()}};
         }
         if (op == "route") return route(c.at("ssrc"), c.at("conns").get<std::vector<ConnId>>());
+        if (op == "forward_route") return forward_route(c.at("ssrc"), c.at("conns").get<std::vector<ConnId>>());
         if (op == "volume") return volume(c.at("ssrc"), c.at("gain"));
         if (op == "delay") return delay(c.at("ssrc"), c.at("delay_ms"));
         if (op == "test_loss") {
@@ -458,6 +460,18 @@ struct Engine {
             Sender *s = find_sender(ssrc);
             if (!s) fail("no such capture stream");
             s->set_routes(std::move(conns));
+        });
+        return json::object();
+    }
+
+    json forward_route(uint32_t ssrc, std::vector<ConnId> conns) {
+        on_packet_thread([&] {
+            for (auto &slot : receivers)
+                if (Receiver *s = slot.load(); s && s->ssrc() == ssrc) {
+                    s->set_routes(std::move(conns));
+                    return;
+                }
+            fail("no such receiver stream");
         });
         return json::object();
     }

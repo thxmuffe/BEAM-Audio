@@ -75,6 +75,9 @@ changes. Leave the ON AIR publication and its metadata in place.
    toggle only that neighbour's output for this stream. A forwarder offers
    capacity within its local sending budget. Check that D sees both copies,
    holds one and resumes it when the active branch is removed.
+   The receiver now returns whether an incoming packet was newly authenticated
+   and parsed. Next, connect that result to a configured native output and
+   forward the original wire packet, then add timing reports and control.
 4. **Discover and subscribe through neighbours.** On ON AIR, a listener asks
    its neighbours about that publication. A neighbour can offer available
    capacity immediately, but confirms a feed only when it is the source or

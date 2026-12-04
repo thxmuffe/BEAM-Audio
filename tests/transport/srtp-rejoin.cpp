@@ -60,21 +60,22 @@ void check_duplicate_observations(const Packet &recent, const Packet &old) {
     clock.update(0, 0, 0);
     ba::Receiver receiver({{"ssrc", Ssrc}, {"key", Key}, {"packet_index", recent.index},
                          {"rate", 48000}, {"position", 0}, {"delay_ms", 100}}, clock);
-    auto arrive = [&](const Packet &p, ba::ConnId conn, uint64_t time) {
+    auto arrive = [&](const Packet &p, ba::ConnId conn, uint64_t time, bool expected_accepted) {
         ba::DuplicateObservation result;
-        receiver.receive(p.bytes.data(), p.size, conn, time, result);
+        check(receiver.receive(p.bytes.data(), p.size, conn, time, result) == expected_accepted,
+              "incorrect packet acceptance result");
         return result;
     };
-    check(arrive(recent, 3, 10).reason == Reason::none, "first copy reported as a duplicate");
-    const auto same = arrive(recent, 3, 11);
+    check(arrive(recent, 3, 10, true).reason == Reason::none, "first copy reported as a duplicate");
+    const auto same = arrive(recent, 3, 11, false);
     check(same.reason == Reason::replay && same.matched && same.first_conn == same.conn,
           "same-connection retransmission lost its origin");
-    const auto other = arrive(recent, 7, 12);
+    const auto other = arrive(recent, 7, 12, false);
     check(other.reason == Reason::replay && other.matched && other.ssrc == Ssrc &&
           other.conn == 7 && other.first_conn == 3 && other.first_arrival_ns == 10 && other.arrival_ns == 12 &&
           other.sequence == uint16_t(recent.index) && other.timestamp == recent.index * 192 && other.size == recent.size,
           "duplicate from a second connection lost its metadata");
-    const auto late = arrive(old, 7, 13);
+    const auto late = arrive(old, 7, 13, false);
     check(late.reason == Reason::too_old && !late.matched, "an unseen old packet was reported as a confirmed copy");
 }
 }  // namespace

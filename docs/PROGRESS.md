@@ -1,5 +1,12 @@
 # Current implementation and validation
 
+## Native forwarding preparation — 2026-12-04
+
+The receiver reports whether a packet was newly authenticated and parsed,
+so a future forwarding route can discard replays and old packets. Forwarding,
+timing reports and downstream control are still to be implemented. The native
+SRTP check covers accepted packets and duplicate and old-packet rejection.
+
 ## Erlang stream routing and neighbours — 2026-12-04
 
 `src/network/stream_routing/` owns route selection, standby probes and

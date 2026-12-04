@@ -3,6 +3,7 @@
 #pragma once
 #include <array>
 #include <atomic>
+#include <vector>
 
 #include "ice.h"
 #include "net.h"
@@ -32,7 +33,11 @@ class Receiver {
     Playback &playback() { return playback_; }
     // Packet thread: preserve the wire bytes so a replay can be matched to
     // a packet which passed SRTP authentication, even on another connection.
-    void receive(const uint8_t *wire, int size, ConnId from, uint64_t arrived, DuplicateObservation &observation);
+    // Returns true only for a newly authenticated and parsed packet.
+    bool receive(const uint8_t *wire, int size, ConnId from, uint64_t arrived, DuplicateObservation &observation);
+    // Packet thread: outputs explicitly configured for this received stream.
+    void set_routes(std::vector<ConnId> routes);
+    void forward(Ice &ice, const uint8_t *wire, int size, ConnId from);
     // Packet thread: an SRTCP packet for this SSRC: the sender's report.
     void receive_report(uint8_t *packet, int size);
     // Packet thread: ask the sender again for packets still missing.
@@ -52,6 +57,7 @@ class Receiver {
     srtp_t srtp_ = nullptr;
     uint64_t initial_index_ = 0;
     bool authenticated_ = false;  // packet thread; never reset an established replay window
+    std::vector<ConnId> routes_;  // packet thread
     struct RecentPacket {
         uint8_t wire[sizeof(Ice::Inbound::data)];
         uint64_t arrived = 0;
