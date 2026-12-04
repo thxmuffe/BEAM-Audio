@@ -91,14 +91,30 @@ Speaker::~Speaker() {
     if (srtp_) srtp_dealloc(srtp_);
 }
 
-void Speaker::receive(uint8_t *packet, int size, ConnId from) {
-    if (!authenticated_ && !prime_srtp(srtp_, ssrc_, initial_index_, read16(packet + 2))) return void(++rejected_);
-    const srtp_err_status_t status = srtp_unprotect(srtp_, packet, &size);
-    if (status == srtp_err_status_replay_fail || status == srtp_err_status_replay_old) return void(++duplicates_);
+void Speaker::receive(const uint8_t *wire, int size, ConnId from, uint64_t arrived, DuplicateObservation &observation) {
+    const uint16_t seq = read16(wire + 2);
+    if (!authenticated_ && !prime_srtp(srtp_, ssrc_, initial_index_, seq)) return void(++rejected_);
+    uint8_t packet[sizeof(Ice::Inbound::data)];
+    memcpy(packet, wire, size_t(size));
+    int clear_size = size;
+    const srtp_err_status_t status = srtp_unprotect(srtp_, packet, &clear_size);
+    auto &first = recent_[seq % recent_.size()];
+    if (status == srtp_err_status_replay_fail || status == srtp_err_status_replay_old) {
+        ++duplicates_;
+        const auto reason = status == srtp_err_status_replay_fail
+            ? DuplicateObservation::Reason::replay : DuplicateObservation::Reason::too_old;
+        const bool matched = reason == DuplicateObservation::Reason::replay &&
+            first.size == size && memcmp(first.wire, wire, size_t(size)) == 0;
+        observation = {reason, ssrc_, read32(wire + 4), seq, uint16_t(size), from,
+                       matched ? first.conn : 0, arrived, matched ? first.arrived : 0, matched};
+        return;
+    }
     if (status != srtp_err_status_ok) return void(++rejected_);
     authenticated_ = true;
     Rtp rtp;
-    if (!parse_rtp(packet, size, rtp)) return void(++rejected_);
+    if (!parse_rtp(packet, clear_size, rtp)) return void(++rejected_);
+    memcpy(first.wire, wire, size_t(size));
+    first.arrived = arrived, first.conn = from, first.size = size;
     // Authenticated by SRTP: this is where the stream comes from now (it may
     // change with the sender's network), and its sequence shows what is lost.
     source_ = from, has_source_ = true;

@@ -1,5 +1,19 @@
 # Current implementation and validation
 
+## Duplicate observations from the native engine — 2026-12-04
+
+The engine delivers bounded SRTP replay observation batches to Erlang, with
+the arriving connection and timing metadata. A byte-for-byte match in the
+short native history also identifies the first authenticated copy. The packet
+thread never waits for the reporter, and the batches include a dropped count.
+The [stream guide](SESSION_STREAMS.md) documents the Erlang reader.
+
+The focused SRTP test covered repeats on the same connection, copies from a
+second connection and unseen old packets. A local fixture passed one
+observation from the native packet path through the real port to Erlang.
+Live Devices and high fan-out traffic have not been tested; route decisions
+are the next step.
+
 ## Neighbour audio forwarding experiment — 2026-12-04
 
 The local SRTP test confirmed that the native library reports different

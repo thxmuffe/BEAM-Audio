@@ -29,6 +29,7 @@
 #include <array>
 #include <chrono>
 #include <cmath>
+#include <condition_variable>
 #include <cstring>
 #include <deque>
 #include <functional>
@@ -92,10 +93,82 @@ bool read_exact(int fd, uint8_t *p, size_t n) {
 constexpr int MaxCaptures = 4;  // concurrent local sources (system audio, microphone, ...)
 std::array<CaptureRing, MaxCaptures> capture_rings;
 
+// A stalled control connection must not stall the packet thread. Copy only
+// fixed-size metadata here; the reporter builds and writes Erlang terms.
+class DuplicateReports {
+    static constexpr size_t Capacity = 128;
+    std::array<DuplicateObservation, Capacity> pending;
+    std::mutex mutex;
+    std::condition_variable ready;
+    size_t count = 0;
+    bool running = false;
+    std::atomic<uint64_t> dropped{0};
+    std::thread reporter;
+
+    void report() {
+        std::array<DuplicateObservation, Capacity> batch;
+        std::unique_lock<std::mutex> lock(mutex);
+        while (running) {
+            ready.wait(lock, [this] { return count || !running; });
+            if (!running) break;
+            const size_t size = count;
+            std::copy_n(pending.begin(), size, batch.begin());
+            count = 0;
+            lock.unlock();
+            json rows = json::array();
+            for (size_t i = 0; i < size; ++i) {
+                const auto &r = batch[i];
+                json row = {{"ssrc", r.ssrc}, {"conn", r.conn}, {"sequence", r.sequence}, {"timestamp", r.timestamp},
+                            {"arrival_ns", r.arrival_ns}, {"size", r.size},
+                            {"reason", r.reason == DuplicateObservation::Reason::replay ? "replay" : "too_old"}};
+                if (r.matched) {
+                    row["first_conn"] = r.first_conn;
+                    row["first_arrival_ns"] = r.first_arrival_ns;
+                }
+                rows.push_back(std::move(row));
+            }
+            emit({{"event", "duplicate_observations"}, {"observations", std::move(rows)}, {"dropped", dropped.load()}});
+            lock.lock();
+            // Report the first hit promptly and coalesce subsequent bursts.
+            ready.wait_for(lock, std::chrono::milliseconds(10), [this] { return !running; });
+        }
+    }
+
+public:
+    void start() {
+        std::lock_guard<std::mutex> lock(mutex);
+        count = 0;
+        dropped.store(0, std::memory_order_relaxed);
+        running = true;
+        reporter = std::thread([this] { report(); });
+    }
+
+    void stop() {
+        {
+            std::lock_guard<std::mutex> lock(mutex);
+            running = false;
+        }
+        ready.notify_one();
+        reporter.join();
+    }
+
+    void push(const DuplicateObservation &row) {
+        std::unique_lock<std::mutex> lock(mutex, std::try_to_lock);
+        if (!lock.owns_lock()) return void(dropped.fetch_add(1, std::memory_order_relaxed));
+        if (!running) return;
+        if (count == Capacity) return void(dropped.fetch_add(1, std::memory_order_relaxed));
+        const bool wake = count == 0;
+        pending[count++] = row;
+        lock.unlock();
+        if (wake) ready.notify_one();
+    }
+};
+
 struct Engine {
     Shell &shell;
     Clock clock;
     Ice ice;
+    DuplicateReports duplicates;
     std::array<std::atomic<Speaker *>, MaxSpeakers> speakers{};
     std::array<std::atomic<Sender *>, MaxCaptures> senders{};  // slot i drains capture_rings[i]
     std::atomic<uint32_t> out_rate{0};
@@ -186,7 +259,12 @@ struct Engine {
         }
         if (!rtp_ssrc(packet, size, ssrc)) return;
         for (auto &slot : speakers)
-            if (Speaker *s = slot.load(); s && s->ssrc() == ssrc) return s->receive(packet, size, from);
+            if (Speaker *s = slot.load(); s && s->ssrc() == ssrc) {
+                DuplicateObservation observation;
+                s->receive(packet, size, from, arrived, observation);
+                if (observation.reason != DuplicateObservation::Reason::none) duplicates.push(observation);
+                return;
+            }
     }
 
     // ---- Commands from Erlang --------------------------------------------------
@@ -484,6 +562,7 @@ void serve(Engine &instance, int in, int out, const std::function<void()> &disco
         std::lock_guard<std::mutex> lock(out_mutex);
         out_fd = out;
     }
+    instance.duplicates.start();
     std::vector<uint8_t> body;
     for (;;) {
         uint8_t header[4];
@@ -506,6 +585,7 @@ void serve(Engine &instance, int in, int out, const std::function<void()> &disco
         emit(reply);
     }
     if (disconnected) disconnected();
+    instance.duplicates.stop();
     {
         std::lock_guard<std::mutex> lock(out_mutex);
         out_fd = -1;

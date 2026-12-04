@@ -8,6 +8,7 @@
 #include <samplerate.h>
 #include <srtp2/srtp.h>
 
+#include <array>
 #include <atomic>
 #include <memory>
 
@@ -22,6 +23,16 @@ constexpr double RingSeconds = MaxResponseMs / 1000.0 + 0.25;  // headroom beyon
 constexpr uint32_t MaxCallback = 8192;           // largest device callback served
 constexpr uint32_t Chunk = 32;                   // frames handed to the resampler at a time
 
+struct DuplicateObservation {
+    enum class Reason { none, replay, too_old };
+    Reason reason = Reason::none;
+    uint32_t ssrc = 0, timestamp = 0;
+    uint16_t sequence = 0, size = 0;
+    ConnId conn = 0, first_conn = 0;
+    uint64_t arrival_ns = 0, first_arrival_ns = 0;
+    bool matched = false;
+};
+
 class Speaker {
    public:
     // Command map: ssrc, rate, position, delay_ms, key, packet_index, gain (optional).
@@ -32,9 +43,9 @@ class Speaker {
     Speaker &operator=(const Speaker &) = delete;
 
     uint32_t ssrc() const { return ssrc_; }
-    // Packet thread: an SRTP packet for this SSRC (decrypted in place),
-    // arriving on ICE connection `from`.
-    void receive(uint8_t *packet, int size, ConnId from);
+    // Packet thread: preserve the wire bytes so a replay can be matched to
+    // a packet which passed SRTP authentication, even on another connection.
+    void receive(const uint8_t *wire, int size, ConnId from, uint64_t arrived, DuplicateObservation &observation);
     // Packet thread: an SRTCP packet for this SSRC: the sender's report.
     void receive_report(uint8_t *packet, int size);
     // Packet thread: ask the sender again for packets still missing.
@@ -82,6 +93,13 @@ class Speaker {
     srtp_t srtp_ = nullptr;
     uint64_t initial_index_ = 0;
     bool authenticated_ = false;  // packet thread; never reset an established replay window
+    struct RecentPacket {
+        uint8_t wire[sizeof(Ice::Inbound::data)];
+        uint64_t arrived = 0;
+        ConnId conn = 0;
+        int size = 0;
+    };
+    std::array<RecentPacket, 128> recent_{};  // packet thread, indexed by RTP sequence
     FLAC__StreamDecoder *decoder_ = nullptr;
     // Packet being decoded (packet thread only).
     const uint8_t *packet_ = nullptr;

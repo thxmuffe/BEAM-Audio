@@ -1,12 +1,19 @@
-// No audio devices or network: exercise the engine's real SRTP construction
-// and initial-index handoff against the pinned libsrtp implementation.
+// No audio devices or network: exercise the real SRTP construction,
+// initial-index handoff and duplicate observations.
 #include "net.h"
+#include "speaker.h"
 
 #include <array>
 #include <cstring>
 #include <iostream>
 #include <stdexcept>
 #include <vector>
+
+// The receive path needs neither a running engine nor an ICE connection in this test.
+namespace ba {
+uint64_t host_now_ns() { return 0; }
+void emit(const json &) {}
+}
 
 namespace {
 constexpr uint32_t Ssrc = 12345;
@@ -32,6 +39,44 @@ void rejoin(const Packet &p, uint64_t reference) {
     check(replay == srtp_err_status_replay_fail || replay == srtp_err_status_replay_old, "replay was accepted");
     srtp_dealloc(receiver);
 }
+
+void check_replay_reasons(const Packet &recent, const Packet &old) {
+    auto receiver = ba::make_srtp(Ssrc, Key);
+    check(ba::prime_srtp(receiver, Ssrc, recent.index, ba::read16(recent.bytes.data() + 2)),
+          "could not prime SRTP for the replay check");
+    check(receive(receiver, recent) == srtp_err_status_ok, "first copy did not authenticate");
+    // SRTP sees only the packet and the stream context. A repeat on the
+    // same connection and a copy on another connection look identical here.
+    check(receive(receiver, recent) == srtp_err_status_replay_fail,
+          "repeat inside the replay window should be classified as a replay");
+    check(receive(receiver, old) == srtp_err_status_replay_old,
+          "unseen packet outside the replay window should be classified as old");
+    srtp_dealloc(receiver);
+}
+
+void check_duplicate_observations(const Packet &recent, const Packet &old) {
+    using Reason = ba::DuplicateObservation::Reason;
+    ba::Clock clock;
+    clock.update(0, 0, 0);
+    ba::Speaker speaker({{"ssrc", Ssrc}, {"key", Key}, {"packet_index", recent.index},
+                         {"rate", 48000}, {"position", 0}, {"delay_ms", 100}}, clock);
+    auto arrive = [&](const Packet &p, ba::ConnId conn, uint64_t time) {
+        ba::DuplicateObservation result;
+        speaker.receive(p.bytes.data(), p.size, conn, time, result);
+        return result;
+    };
+    check(arrive(recent, 3, 10).reason == Reason::none, "first copy reported as a duplicate");
+    const auto same = arrive(recent, 3, 11);
+    check(same.reason == Reason::replay && same.matched && same.first_conn == same.conn,
+          "same-connection retransmission lost its origin");
+    const auto other = arrive(recent, 7, 12);
+    check(other.reason == Reason::replay && other.matched && other.ssrc == Ssrc &&
+          other.conn == 7 && other.first_conn == 3 && other.first_arrival_ns == 10 && other.arrival_ns == 12 &&
+          other.sequence == uint16_t(recent.index) && other.timestamp == recent.index * 192 && other.size == recent.size,
+          "duplicate from a second connection lost its metadata");
+    const auto late = arrive(old, 7, 13);
+    check(late.reason == Reason::too_old && !late.matched, "an unseen old packet was reported as a confirmed copy");
+}
 }  // namespace
 
 int main() {
@@ -54,6 +99,8 @@ int main() {
         rejoin(saved[2], 65536);   // first arrival is from just before that wrap
         rejoin(saved[4], 131071);  // another wrap during setup
 
+        check_replay_reasons(saved[2], saved[1]);  // same rollover counter; older packet never received
+        check_duplicate_observations(saved[2], saved[1]);
         auto receiver = ba::make_srtp(Ssrc, Key);
         Packet forged = saved.back();
         forged.bytes[12] ^= 1;
@@ -64,7 +111,7 @@ int main() {
         srtp_dealloc(receiver);
         srtp_dealloc(sender);
         srtp_shutdown();
-        std::cout << "PASS: late join, wrap during setup, reordered first packet, authentication and replay rejection\n";
+        std::cout << "PASS: SRTP late join, wrap, authentication, and duplicate observations on one or two connections\n";
         return 0;
     } catch (const std::exception &e) {
         std::cerr << "FAIL: " << e.what() << '\n';

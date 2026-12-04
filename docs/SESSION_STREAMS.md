@@ -26,6 +26,17 @@ resampling once to the output device. The speaker mixer averages contributions f
 to keep the final mixed signal in full-scale range. The speaker meter measures
 that final signal.
 
+The engine reports SRTP replay rejections as bounded `duplicate_observations`
+batches. Each observation contains the incoming ICE connection ID, SSRC, RTP
+sequence and timestamp, wire size, local arrival time in nanoseconds and
+`replay` or `too_old` as its reason. `first_conn` and `first_arrival_ns` are
+present when the wire bytes match a recently authenticated packet. This
+distinguishes copies from another route from retries on the same connection;
+unmatched observations alone cannot be used to select a route.
+`ba_audio_engine:duplicate_observations(EnginePid)` returns the latest batch
+and its cumulative `dropped` count, or `undefined` before the first batch.
+The packet thread records metadata without waiting for the reporter.
+
 Pause, unsubscribe, consent withdrawal, Contract revocation and source incarnation
 changes fence affected media. Recovery negotiates a fresh eligible attempt instead
 of replaying stale buffers. The sender accepts a new attempt for the same

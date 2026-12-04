@@ -46,11 +46,10 @@ source, B and C receive from A, and D can receive from B and C. D keeps its
 original subscription and the source's sample timeline as the incoming route
 changes. Leave the ON AIR publication and its metadata in place.
 
-1. **Report duplicate arrivals.** Start by checking the pinned SRTP library's
-   result for a repeat and for an unseen packet too old for its replay
-   window. Then add bounded metadata batches from the native packet path to
-   Erlang. Record the stream, incoming connection, packet sequence and sample
-   timestamp, arrival time, and rejection reason. For a confirmed copy,
+1. **Report duplicate arrivals (implemented).** The native engine sends
+   bounded metadata batches to Erlang. It records the stream, incoming
+   connection, packet sequence and sample timestamp, arrival time, and
+   rejection reason. For a confirmed copy,
    include the first accepted connection and arrival time. SRTP's replay
    result alone does not confirm either the first connection or that the
    delayed packet was authentic. Keep encoding and control I/O off the
