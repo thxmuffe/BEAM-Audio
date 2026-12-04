@@ -1,7 +1,7 @@
 %% Session observation: public Device capabilities via Quiescence gossip.
 %% No audio subscription, hardware access or remote code execution.
 -module(ba_monitor).
--export([snapshot/1,configure/2]).
+-export([snapshot/1,configure/2,recent_messages/1]).
 configure(Device,Options) ->
     ok=ba_audio_diagnostics:validate_options(Options),
     #{device := Self}=ba_device_state:snapshot(),
@@ -52,10 +52,16 @@ snapshot(#{metrics := Metrics}=Options) when is_boolean(Metrics) ->
       graph_stats => graph_stats(Session),state => maps:get(state,Session),observed_at_ms => Now}.
 
 recent_messages(Messages) ->
-    %% Signed chat lines share history with locally derived info and debug
-    %% entries. Replay can deliver a signed line older than the latest chat.
-    Ordered=lists:keysort(1,[{At,Text} || #{time := At,text := Text}=M <- Messages,not is_map_key(level,M)]),
+    %% Replay can deliver older chat after newer lines. Keep user-visible
+    %% Session activity and chat in timestamp order.
+    Ordered=lists:keysort(1,lists:filtermap(fun chat_text/1,Messages)),
     [Text || {_,Text} <- lists:nthtail(max(0,length(Ordered)-4),Ordered)].
+
+chat_text(#{time := At,text := Text}=M) when not is_map_key(level,M) -> {true,{At,Text}};
+chat_text(#{time := At,text := Text,level := info}) -> {true,{At,Text}};
+chat_text(#{<<"time">> := At,<<"text">> := Text}=M) when not is_map_key(<<"level">>,M) -> {true,{At,Text}};
+chat_text(#{<<"time">> := At,<<"text">> := Text,<<"level">> := <<"info">>}) -> {true,{At,Text}};
+chat_text(_) -> false.
 
 graph_stats(#{state := authorized}) ->
     try ba_connection_map:local() of

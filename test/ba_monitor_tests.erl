@@ -1,6 +1,13 @@
 -module(ba_monitor_tests).
 -include_lib("eunit/include/eunit.hrl").
 
+recent_messages_include_session_activity_and_skip_debug_test() ->
+    Rows=[#{<<"text">> => <<"third">>,<<"time">> => 3,<<"level">> => <<"info">>},
+          #{text => <<"hidden">>,time => 6,level => debug},
+          #{text => <<"first">>,time => 1},#{text => <<"fourth">>,time => 4},
+          #{text => <<"second">>,time => 2},#{text => <<"fifth">>,time => 5}],
+    ?assertEqual([<<"second">>,<<"third">>,<<"fourth">>,<<"fifth">>],ba_monitor:recent_messages(Rows)).
+
 render_graph_totals_and_four_chat_lines_test() ->
     View=#{<<"session">> => #{<<"name">> => <<"Test">>},<<"state">> => <<"authorized">>,<<"devices">> => [],
         <<"recent_messages">> => [<<"older">>,<<"one">>,<<"two">>,<<"three">>,<<"four">>],

@@ -352,9 +352,27 @@ invalid_gossip_does_not_refresh_connection_test() ->
     with_state(fun(S,_) ->
         {noreply,_}=ba_gossip:handle_info({datagram,<<"B">>,<<"invalid">>},S),
         ?assertEqual(#{},ba_gossip:connections()),
+        ?assertEqual(#{},ba_gossip:device_activity()),
         %% Queuing an outbound datagram has no delivery acknowledgement.
         _=ba_direct_path:send(<<"B">>,<<"outbound">>),
         ?assertEqual(#{},ba_gossip:connections())
+    end).
+
+device_activity_uses_contact_and_signed_river_revision_test() ->
+    with_state(fun(S,{Session,InvKey,Ctx}) ->
+        {Author,Key,C}=signer(Session,InvKey,Ctx),
+        Peer= <<"B">>,
+        Topic= <<"chat:",(binary:copy(<<"3">>,32))/binary>>,
+        Sign=fun(Rev) -> ba_gossip_record:sign(C,Author,Key,{Session,Topic,#{<<"text">> => <<"river">>}},Rev) end,
+        Old=Sign(now_ms()-61000),
+        S1=river(Peer,Old,S),
+        ?assertEqual(#{Peer => recent,Author => stale},ba_gossip:device_activity()),
+        S2=river(Peer,Old,S1),
+        ?assertEqual(stale,maps:get(Author,ba_gossip:device_activity())),
+        S3=river(Peer,Sign(now_ms()-15000),S2),
+        ?assertEqual(aging,maps:get(Author,ba_gossip:device_activity())),
+        _=river(Peer,Sign(now_ms()),S3),
+        ?assertEqual(recent,maps:get(Author,ba_gossip:device_activity()))
     end).
 
 an_introduction_path_does_not_receive_river_traffic_test() ->

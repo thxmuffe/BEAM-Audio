@@ -36,6 +36,16 @@ graph_statistics_count_paths_in_nodes_test() ->
     ?assertMatch(#{neighbour_connections := 3,stream_connections := 3,open_streams := 3,held_streams := 1,
         neighbour_path_nodes := #{min := 2,max := 4},active_stream_path_nodes := #{min := 2,max := 3}},Stats).
 
+server_routed_gossip_is_visible_and_excluded_from_direct_paths_test() ->
+    A=(snapshot(<<"a">>,[<<"b">>],[]))#{<<"relayed">> => [<<"b">>,<<"c">>]},
+    {ok,Graph}=ba_connection_map:merge([A]),
+    ?assertMatch(#{neighbour_graph := #{nodes := [<<"a">>,<<"b">>,<<"c">>],
+        edges := [#{b := <<"b">>,route := direct},#{b := <<"c">>,route := server}]},
+        stats := #{neighbour_connections := 2,neighbour_path_nodes := #{min := 2,max := 2}}},Graph),
+    Legacy=maps:remove(stats,Graph),
+    ?assertEqual(maps:get(stats,Graph),ba_connection_map:statistics(
+        json:decode(iolist_to_binary(json:encode(Legacy))))).
+
 snapshot(Device,Direct,Media) ->
     #{<<"device">> => Device,<<"session">> => <<"session">>,<<"direct">> => Direct,
       <<"neighbours">> => Direct,<<"media">> => Media,<<"at_us">> => 1,<<"errors">> => []}.

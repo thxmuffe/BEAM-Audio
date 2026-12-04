@@ -74,6 +74,7 @@ snapshot() ->
             %% arrive in their signed gossip notes.
             Facts=maps:get(device_facts,Session,#{}),
             Paths=safe(fun ba_direct_path:status/0,#{}),Heard=ba_gossip:heard(),Gossip=ba_gossip:connections(),
+            Activity=ba_gossip:device_activity(),
             Peers=[P || P <- ba_direct_path:connected(),lists:member(P,maps:get(participants,Session,[]))],
             Live=maps:from_keys(Peers,true),
             Connected=lists:usort(maps:keys(Live)++ba_sessions:connected_peers(maps:get(session,Session,undefined))),
@@ -82,6 +83,7 @@ snapshot() ->
             Devices=[#{id => D,name => case D=:=Id of true -> LocalName;false -> maps:get(<<"name">>,maps:get(D,Facts,#{}),<<>>) end,
                 local => D=:=Id,excluded => excluded(D),
                 gossip => maps:get(D,Gossip,#{state => not_yet_connected}),
+                gossip_activity => maps:get(D,Activity,unknown),
                 playback => maps:get(D,Playback,#{playing => false,failed => false}),
                 has_error => maps:get(<<"audio_error">>,maps:get(D,Facts,#{}),false),
                 %% always or ask when that Device takes playback requests, else null.

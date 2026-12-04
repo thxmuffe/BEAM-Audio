@@ -2,7 +2,7 @@
 %% Device IDs and bounded transport metadata. Both snapshots and graphs can
 %% cross a JSON boundary without carrying worker state or credentials.
 -module(ba_connection_map).
--export([local/0,snapshot/0,merge/1]).
+-export([local/0,snapshot/0,merge/1,statistics/1]).
 
 local() ->
     case snapshot() of
@@ -16,11 +16,13 @@ snapshot() ->
             {Public,_}=ba_authentication:identity(),
             At=erlang:system_time(microsecond),
             Direct=lists:usort(ba_direct_path:connected()),
+            Relayed=lists:sort([Peer || {Peer,#{state := connected,route := server}} <-
+                maps:to_list(ba_gossip:connections())]),
             Readings=[read_media(Pid) || Pid <- ba_audio_sup:media()],
             {Native,Errors}=read_native(),
             Media=[wire(Row#{native => connection_counters(Row,Native)}) || {ok,Row} <- Readings],
             {ok,#{<<"device">> => binary:encode_hex(Public),<<"session">> => Session,<<"at_us">> => At,
-                  <<"neighbours">> => Neighbours,<<"direct">> => Direct,<<"media">> => Media,
+                  <<"neighbours">> => Neighbours,<<"direct">> => Direct,<<"relayed">> => Relayed,<<"media">> => Media,
                   <<"errors">> => Errors++[Reason || {error,Reason} <- Readings]}};
         {error,Reason} -> {error,Reason}
     end.
@@ -59,8 +61,9 @@ merge([]) -> {error,no_connection_snapshots}.
 
 graph(Session,Snapshots) ->
     {Devices,Neighbours,Media}=lists:foldl(fun add_snapshot/2,{#{},#{},#{}},Snapshots),
-    NeighbourEdges=[#{a => A,b => B,reported_by => lists:usort(Reporters)}
-                    || {{A,B},Reporters} <- lists:sort(maps:to_list(Neighbours))],
+    NeighbourEdges=[#{a => A,b => B,reported_by => lists:usort([D || {D,_} <- Reports]),
+                      route => neighbour_route(Reports)}
+                    || {{A,B},Reports} <- lists:sort(maps:to_list(Neighbours))],
     StreamEdges=[stream_edge(Key,Endpoints) || {Key,Endpoints} <- lists:sort(maps:to_list(Media))],
     Nodes=maps:keys(Devices),
     #{session => Session,devices => Devices,
@@ -70,11 +73,22 @@ graph(Session,Snapshots) ->
                         edges => StreamEdges},
       stats => statistics(NeighbourEdges,StreamEdges)}.
 
+%% The console can also summarize a graph from a running Device whose
+%% version predates the statistics field in the JSON reply.
+statistics(#{<<"neighbour_graph">> := #{<<"edges">> := Neighbours},
+             <<"stream_graph">> := #{<<"edges">> := Streams}}) ->
+    statistics([edge_fields(E,[a,b,route]) || E <- Neighbours],
+               [edge_fields(E,[provider,listener,open,held,provider_endpoint,receiver_endpoint]) || E <- Streams]).
+
+edge_fields(Edge,Keys) ->
+    maps:from_list([{Key,Value} || Key <- Keys,{ok,Value} <- [maps:find(atom_to_binary(Key),Edge)]]).
+
 statistics(Neighbours,Streams) ->
     Open=[E || #{open := true}=E <- Streams],
     Observed=[E || #{provider_endpoint := P,receiver_endpoint := R}=E <- Streams,
         open_endpoint(P) orelse open_endpoint(R)],
-    NeighbourPairs=[{A,B} || #{a := A,b := B} <- Neighbours,A=/=B],
+    NeighbourPairs=[{A,B} || #{a := A,b := B}=E <- Neighbours,A=/=B,
+        lists:member(maps:get(route,E,direct),[direct,<<"direct">>])],
     %% Keep independent publications apart. A held path is available as
     %% standby and does not contribute to the active media path lengths.
     ByStream=lists:foldl(fun(#{provider := A,listener := B,held := Held,provider_endpoint := P},Acc) ->
@@ -111,13 +125,21 @@ furthest(Front,Seen,Nodes,Graph) ->
 
 add_snapshot(#{<<"device">> := Device,<<"direct">> := Direct,<<"media">> := Workers}=Snapshot,
         {Devices,Neighbours,Media}) ->
-    NextNeighbours=lists:foldl(fun(Peer,Acc) ->
+    Relayed=maps:get(<<"relayed">>,Snapshot,[]),
+    NextNeighbours=lists:foldl(fun({Peer,Route},Acc) ->
         Pair={min(Device,Peer),max(Device,Peer)},
-        maps:update_with(Pair,fun(Reported) -> [Device|Reported] end,[Device],Acc)
-    end,Neighbours,Direct),
+        Report={Device,Route},
+        maps:update_with(Pair,fun(Reported) -> [Report|Reported] end,[Report],Acc)
+    end,Neighbours,[{P,direct} || P <- Direct]++[{P,server} || P <- Relayed--Direct]),
     NextMedia=lists:foldl(fun(Worker,Acc) -> add_endpoint(Device,Worker,Acc) end,Media,Workers),
     {Devices#{Device => maps:with([<<"at_us">>,<<"neighbours">>,<<"errors">>],Snapshot)},
      NextNeighbours,NextMedia}.
+
+neighbour_route(Reports) ->
+    case lists:keymember(direct,2,Reports) of
+        true -> direct;
+        false -> server
+    end.
 
 add_endpoint(Device,#{<<"peer">> := Peer,<<"role">> := Role,<<"attempt">> := Attempt}=Endpoint,Media) ->
     Key=case Role of

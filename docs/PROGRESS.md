@@ -1,5 +1,13 @@
 # Current implementation and validation
 
+## Session Device activity — 2026-12-05
+
+The Devices page shows a colored bullet beside each live Session Device's
+connection status. The runtime classifies the latest valid peer message
+or signed gossip from the Device using the 10- and 60-second thresholds.
+The current Session outline is thinner and extends farther at both ends.
+The focused gossip and web state tests passed. Visual inspection is pending.
+
 ## Monitor messages and graph totals — 2026-12-05
 
 The terminal Monitor reserves four lines below the Device table for recent
@@ -7,6 +15,10 @@ signed Session chat text. It shows local neighbour and stream totals, held
 streams and shortest-path ranges in Devices. The shared graph builder
 computes the same statistics when it receives multiple Device snapshots.
 The Monitor currently reads its own Device's snapshot.
+The foreground Monitor can fill in missing fields when attached to an older
+Inspector. Its message feed includes chat and user-visible Session notices.
+The OpenSound modal overlays audio and gossip edges and includes current
+server-routed links in the local view.
 
 ## ICE route classification off the gossip path — 2026-12-05
 

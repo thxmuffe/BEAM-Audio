@@ -178,23 +178,46 @@ session_frames(Name,Timing,Metrics,Names) ->
     Tabs=[Tab || #{<<"session">> := Id}=Tab <- maps:get(<<"sessions">>,Reply,[]),is_binary(Id)],
     Command=Timing#{<<"method">> => <<"monitor">>,<<"levels">> => true,<<"metrics">> => Metrics},
     case Tabs of
-        [] -> [frame_result(monitor_request(Name,Command),Names)];
+        [] -> [frame_result(Name,Command,monitor_request(Name,Command),Names)];
         _ -> [session_frame(Name,Tab,Command,Names) || Tab <- Tabs]
     end.
 session_frame(Name,#{<<"id">> := Scope}=Tab,Command,Names) ->
-    try monitor_request(Name,Command#{<<"session">> => Scope}) of
-        #{<<"result">> := _}=Reply -> frame_result(Reply,Names);
+    Scoped=Command#{<<"session">> => Scope},
+    try monitor_request(Name,Scoped) of
+        #{<<"result">> := _}=Reply -> frame_result(Name,Scoped,Reply,Names);
         #{<<"error">> := Error} -> unavailable_session(Tab,Error)
     catch throw:{cli_error,_,Detail} -> unavailable_session(Tab,error_text(Detail)) end.
 unavailable_session(Tab,Error) ->
     #{<<"session">> => maps:with([<<"session">>,<<"name">>],Tab),<<"state">> => <<"unavailable">>,
       <<"error">> => Error,<<"devices">> => []}.
-frame_result(#{<<"result">> := Raw},Names) ->
+frame_result(Name,Command,#{<<"result">> := Raw}=Reply,Names) ->
     Rows=[case maps:get(<<"name">>,Row,maps:get(maps:get(<<"id">>,Row),Names,<<>>)) of
         <<>> -> Row;N -> Row#{<<"name">> => N}
     end || Row <- maps:get(<<"devices">>,Raw)],
-    Raw#{<<"devices">> := Rows};
-frame_result(#{<<"error">> := Error},_) -> fail(Error).
+    Frame=Raw#{<<"devices">> := Rows},
+    monitor_fields(Name,Command,Reply,Frame);
+frame_result(_,_,#{<<"error">> := Error},_) -> fail(Error).
+
+monitor_fields(_,_,_,#{<<"recent_messages">> := _,<<"graph_stats">> := _}=Frame) -> Frame;
+monitor_fields(Name,Command,Reply,#{<<"state">> := <<"authorized">>}=Frame) ->
+    %% The foreground monitor can attach to an Inspector started by an
+    %% older build. Its Device reply already carries the Session chat.
+    Messages=maps:get(<<"recent_messages">>,Frame,ba_monitor:recent_messages(maps:get(<<"messages">>,Reply,[]))),
+    GraphRequest=(maps:with([<<"session">>],Command))#{<<"method">> => <<"connection_graph">>},
+    Stats=case maps:find(<<"graph_stats">>,Frame) of
+        {ok,Existing} -> Existing;
+        error -> read_graph_stats(Name,GraphRequest)
+    end,
+    Frame#{<<"recent_messages">> => Messages,<<"graph_stats">> => Stats};
+monitor_fields(_,_,_,Frame) -> Frame.
+
+read_graph_stats(Name,Command) ->
+    try monitor_request(Name,Command) of
+        #{<<"result">> := #{<<"stats">> := Stats}} -> Stats;
+        #{<<"result">> := Graph} ->
+            json:decode(iolist_to_binary(json:encode(ba_connection_map:statistics(Graph))));
+        _ -> null
+    catch throw:{cli_error,_,_} -> null;error:_ -> null end.
 
 error_text(#{error := E}) when is_binary(E) -> E;
 error_text(#{error := E}) -> iolist_to_binary(io_lib:format("~p",[E]));
@@ -261,6 +284,7 @@ graph_lines(#{<<"graph_stats">> := #{<<"neighbour_connections">> := Links,<<"obs
      " | Held ",integer_to_list(Held),"\n",
      "Path nodes   Neighbours ",path_range(maps:get(<<"neighbour_path_nodes">>,Stats,null)),
      " | Active streams ",path_range(maps:get(<<"active_stream_path_nodes">>,Stats,null)),"\n"];
+graph_lines(#{<<"state">> := <<"authorized">>,<<"graph_stats">> := null}) -> "Local graph unavailable\n";
 graph_lines(_) -> [].
 
 path_range(#{<<"min">> := Min,<<"max">> := Max}) ->

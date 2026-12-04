@@ -30,6 +30,7 @@
 -export([init/1,handle_call/3,handle_cast/2,handle_info/2,format_status/1]).
 -export([introduce/3,continue_introduction/3,continue_wish/4,neighbour/3,path/3,path_closed/1,end_introductions/1]).
 -export([lapsed/3,banned/0,banned/1]).
+-export([device_activity/0]).
 -ifdef(TEST).
 -export([connection/2]).
 -endif.
@@ -120,6 +121,25 @@ connections() ->
 connection(Age,Route) when Age=<25000,(Route=:=direct orelse Route=:=server) ->
     #{state => connected,route => Route};
 connection(Age,_) -> #{state => last_message,age_seconds => max(0,Age div 1000)}.
+
+%% Gossip receipt proves contact with the sending peer. A forwarded record
+%% is evidence of its author's activity at the signed revision time.
+device_activity() ->
+    Now=mono(),
+    try ets:select(ba_session_scope:table(?MODULE),[
+            {{{message,'$1'},{'$2','_'}},[],[{{'$1','$2'}}]},
+            {{{river_activity,'$1'},'$2'},[],[{{'$1','$2'}}]}]) of
+        Rows ->
+            Latest=lists:foldl(fun({Id,At},Acc) ->
+                maps:update_with(Id,fun(Previous) -> max(At,Previous) end,At,Acc)
+            end,#{},Rows),
+            maps:map(fun(_,At) -> activity(Now-At) end,Latest)
+    catch error:badarg -> #{} end.
+
+activity(Age) when Age<10000 -> recent;
+activity(Age) when Age=<60000 -> aging;
+activity(_) -> stale.
+
 %% Every live record on a topic: [#{author, subject, value, revision}].
 records(Topic) ->
     try ets:select(ba_session_scope:table(?MODULE),[{{{'_','_',Topic},'$1'},[],['$1']}]) of
@@ -308,8 +328,8 @@ datagram(Via,Peer,Sealed,#{context := #{session := Session},envelope := Key}=S) 
     try ba_cose:decode(ba_cose:decrypt0(Key,<<?SEALED/binary,Session/binary>>,Sealed)) of
         Payload ->
             Next=receive_packet(Via,Peer,Payload,S),
-            %% Invalid packets and unrelated records about another Device do
-            %% not prove contact with that author. Only the delivering peer counts.
+            %% A valid packet proves contact with its delivering peer.
+            %% Forwarded records contribute separately to author activity.
             case maps:get(rejected,Next)=:=maps:get(rejected,S) of
                 true ->
                     Route=case Via of reception -> server;udp -> ba_direct_path:route(Peer) end,
@@ -390,11 +410,13 @@ keep(Peer,Packet,#{author := A,subject := Subj,topic := Topic,revision := Rev}=R
     end.
 
 applied(_,_,_,#{author := Id},_,_,#{id := Id}=S) -> S;
-applied(Peer,Key,Packet,#{subject := Subj,revision := Rev}=Record,Definition,Via,#{id := Id}=S) ->
-    case {ba_gossip_record:delivery(Definition),ba_gossip_record:forwarding(Definition)} of
+applied(Peer,Key,Packet,#{author := Author,subject := Subj,revision := Rev}=Record,Definition,Via,#{id := Id}=S) ->
+    Delivery=ba_gossip_record:delivery(Definition),
+    [remember_river_activity(Author,Rev) || Delivery=:=river],
+    case {Delivery,ba_gossip_record:forwarding(Definition)} of
         {river,until_handled} ->
             [ba_gossip_events:consider(Record,Peer) || should_forward(Record,Definition)],S;
-        {Delivery,_} ->
+        {_,_} ->
             Next=case Delivery of
                 river -> [broadcast(<<"river">>,Peer,Packet,S) || should_forward(Record,Definition)],S;
                 neighbour -> remember_neighbour(Peer,Key,S);
@@ -403,6 +425,14 @@ applied(Peer,Key,Packet,#{subject := Subj,revision := Rev}=Record,Definition,Via
             [ba_gossip_events:deliver(Record,Via) ||
                 (maps:get(subject,Definition)=/=device orelse Subj=:=Id),for_now(Definition,Rev,S)],
             Next
+    end.
+
+remember_river_activity(Author,Rev) ->
+    Table=ba_session_scope:table(?MODULE),Key={river_activity,Author},
+    At=mono()+min(0,Rev-utc()),
+    case ets:lookup(Table,Key) of
+        [{_,Previous}] when Previous>=At -> ok;
+        _ -> ets:insert(Table,{Key,At})
     end.
 
 %% A request or playback step signed before this Session runtime began is

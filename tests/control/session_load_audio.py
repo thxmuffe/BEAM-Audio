@@ -211,6 +211,7 @@ def minimum_gap(times):
 def inspect_connections(graph, publisher, rows, output):
     devices = graph["devices"]
     neighbours = graph["neighbour_graph"]
+    direct = [edge for edge in neighbours["edges"] if edge.get("route", "direct") == "direct"]
     streams = graph["stream_graph"]["edges"]
     opened = [stream for stream in streams if stream["open"]]
     standbys = {attempt for row in rows.values() for attempt in row["initial_standby_attempts"]}
@@ -245,11 +246,11 @@ def inspect_connections(graph, publisher, rows, output):
         if unsent:
             row["failures"].append(f"promised audio to {len(unsent)} neighbours without a successful native send")
     write_graph(output / "neighbours.md", "Live UDP neighbour connections", neighbours["nodes"], publisher,
-                [neighbour_arrow(edge) for edge in neighbours["edges"]])
+                [neighbour_arrow(edge) for edge in direct])
     write_graph(output / "streams.md", "Live media connections (provider to listener)", graph["stream_graph"]["nodes"], publisher,
                 [(s["provider"], s["listener"], "-.->" if s["held"] else "-->") for s in opened])
-    return {"neighbour_connections": len(neighbours["edges"]),
-            "neighbour_directions": sum(len(e["reported_by"]) for e in neighbours["edges"]),
+    return {"neighbour_connections": len(direct),
+            "neighbour_directions": sum(len(e["reported_by"]) for e in direct),
             "open_stream_connections": len(opened), "stream_attempts_in_snapshot": len(streams),
             "connected_standbys": sum(s["held"] for s in opened),
             "streams_with_audio_sent": len(sent), "closed_streams_with_audio_sent": len(historical - sent),
