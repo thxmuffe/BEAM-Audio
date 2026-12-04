@@ -61,3 +61,17 @@ a_third_connection_closes_the_oldest_test() ->
     {noreply,S3}=ba_media_session:handle_cast({signal,#{<<"kind">> => <<"signal.endpoint">>}},S2),
     ?assertEqual([First],ops(disconnect)),
     ?assertMatch(#{old_conn := Second},S3).
+
+forwarding_routes_follow_each_provider_test() ->
+    Engine=fake(self()),Provider1=spawn(fun() -> receive stop -> ok end end),
+    Provider2=spawn(fun() -> receive stop -> ok end end),
+    S=#{role => receiver,owner => self(),open => true,engine => Engine,ssrc => 123,forward_peers => #{}},
+    {reply,ok,S1}=ba_media_session:handle_call({attach,Provider1},{self(),make_ref()},S),
+    {reply,ok,S2}=ba_media_session:handle_call({attach,Provider2},{self(),make_ref()},S1),
+    {reply,ok,S3}=ba_media_session:handle_call({stream,{add_peers,Provider1,[1]}},{Provider1,make_ref()},S2),
+    {reply,ok,S4}=ba_media_session:handle_call({stream,{add_peers,Provider2,[2]}},{Provider2,make_ref()},S3),
+    {reply,ok,S5}=ba_media_session:handle_call({stream,{add_peers,Provider1,[]}},{Provider1,make_ref()},S4),
+    {reply,ok,_}=ba_media_session:handle_call({stream,{add_peers,Provider1,[1]}},{Provider1,make_ref()},S5),
+    Routes=[lists:sort(C) || #{op := forward_route,conns := C} <- commands()],
+    ?assertEqual([[1],[1,2],[2],[1,2]],Routes),
+    Provider1 ! stop,Provider2 ! stop,Engine ! stop.

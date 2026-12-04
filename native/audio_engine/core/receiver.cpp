@@ -8,6 +8,8 @@ namespace ba {
 Receiver::Receiver(const json &c, const Clock &clock) : clock_(clock), ssrc_(c.at("ssrc")), playback_(c, clock) {
     initial_index_ = c.at("packet_index").get<uint64_t>();
     if (initial_index_ >= (uint64_t(1) << 48)) fail("invalid SRTP packet index");
+    packet_index_ = initial_index_;
+    position_ = c.at("position").get<uint64_t>();
     srtp_ = make_srtp(ssrc_, c.at("key").get<std::string>());
 }
 
@@ -78,6 +80,11 @@ bool Receiver::receive(const uint8_t *wire, int size, ConnId from, uint64_t arri
     authenticated_ = true;
     Rtp rtp;
     if (!parse_rtp(packet, clear_size, rtp)) { ++rejected_; return false; }
+    last_received_ = arrived;
+    const int64_t index = int64_t(packet_index_) + int16_t(uint16_t(rtp.seq - uint16_t(packet_index_)));
+    if (index >= 0 && uint64_t(index) > packet_index_) packet_index_ = uint64_t(index);
+    const int64_t position = int64_t(position_) + int32_t(rtp.timestamp - uint32_t(position_));
+    if (position >= 0 && uint64_t(position) > position_) position_ = uint64_t(position);
     history_.keep(rtp.seq, wire, size);
     memcpy(first.wire, wire, size_t(size));
     first.arrived = arrived, first.conn = from, first.size = size;

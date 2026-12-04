@@ -30,6 +30,9 @@ class Receiver {
     Receiver &operator=(const Receiver &) = delete;
 
     uint32_t ssrc() const { return ssrc_; }
+    bool fresh(uint64_t now) const { return authenticated_ && now >= last_received_ && now - last_received_ < 2000000000ull; }
+    uint64_t packet_index() const { return packet_index_; }
+    uint64_t position() const { return position_; }
     Playback &playback() { return playback_; }
     // Packet thread: preserve the wire bytes so a replay can be matched to
     // a packet which passed SRTP authentication, even on another connection.
@@ -59,6 +62,8 @@ class Receiver {
     Playback playback_;
     srtp_t srtp_ = nullptr;
     uint64_t initial_index_ = 0;
+    uint64_t packet_index_ = 0, position_ = 0;
+    uint64_t last_received_ = 0;
     bool authenticated_ = false;  // packet thread; never reset an established replay window
     std::vector<ConnId> routes_;  // packet thread
     History history_;  // authenticated packets available for downstream recovery

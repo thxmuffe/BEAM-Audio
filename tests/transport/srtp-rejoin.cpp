@@ -67,6 +67,8 @@ void check_duplicate_observations(const Packet &recent, const Packet &old) {
         return result;
     };
     check(arrive(recent, 3, 10, true).reason == Reason::none, "first copy reported as a duplicate");
+    check(receiver.packet_index() == recent.index && receiver.position() == recent.index * 192,
+          "forwarder did not retain the current stream position");
     const auto same = arrive(recent, 3, 11, false);
     check(same.reason == Reason::replay && same.matched && same.first_conn == same.conn,
           "same-connection retransmission lost its origin");

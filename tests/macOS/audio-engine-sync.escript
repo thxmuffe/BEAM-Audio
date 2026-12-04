@@ -127,6 +127,9 @@ forwarding(Engine) ->
         {Feed,[]}=ba_audio_feed:inputs(#{203 => B,204 => C},now_ms(),ba_audio_feed:new(Ssrc)),
         route(A,Ssrc,[AB,AC]),
         {Held,Standby}=await_hold(D,Feed,now_ms()+6000),
+        {ok,#{packet_index := ForwardIndex,position := ForwardPosition}}=
+            ba_audio_engine:command(B,#{op => receiver_index,ssrc => Ssrc}),
+        true=ForwardIndex>=Index andalso ForwardPosition>=Position,
         Primary=case maps:get(primary,Held) of 203 -> B;204 -> C end,
         forward_route(Standby,Ssrc,[]),
         check_single_feed(D),

@@ -366,13 +366,25 @@ listened(Peer,Key,#{<<"attempt">> := Attempt}=V,#{providers := Providers}=S) ->
         {error,_} -> admit(Peer,Key,V,S)
     end.
 
-admit(Peer,Key,#{<<"incarnation">> := Inc,<<"attempt">> := Attempt}=V,#{sources := Sources,providers := Providers}=S) ->
-    case {maps:find(Key,Sources),maps:is_key({publish,Peer,Key},maps:get(contracts,S))} of
+admit(Peer,Key,#{<<"incarnation">> := Inc,<<"attempt">> := Attempt}=V,#{providers := Providers}=S) ->
+    case {provider_source(Key,Inc,S),maps:is_key({publish,Peer,Key},maps:get(contracts,S))} of
         {{ok,#{offer := #{incarnation := Inc}}=Source},true} when map_size(Providers)<16 ->
             start_provider({Peer,Key},Attempt,V,Source,S);
         {{ok,#{offer := #{incarnation := Inc}}},true} -> refuse({Peer,Key},Attempt,<<"capacity">>),S;
         {{ok,_},_} -> refuse({Peer,Key},Attempt,<<"contract">>),S;
         _ -> refuse({Peer,Key},Attempt,<<"unavailable">>),S
+    end.
+
+provider_source(Key,Inc,#{sources := Sources,subscriptions := Subs}) ->
+    case maps:find(Key,Sources) of
+        {ok,#{offer := #{incarnation := Inc}}=Source} -> {ok,Source};
+        _ ->
+            case [#{pid => P,offer => #{incarnation => Inc,profiles => #{channel => D}}} ||
+                    #{intent := #{source_key := K},incarnation := I,state := active,media := P,descriptor := D} <- maps:values(Subs),
+                    K=:=Key,I=:=Inc,is_pid(P)] of
+                [Source] -> {ok,Source};
+                _ -> error
+            end
     end.
 
 start_provider({Peer,Key}=ProviderKey,Attempt,V,#{pid := Source,offer := #{profiles := #{channel := D}}},#{providers := Providers}=S) ->

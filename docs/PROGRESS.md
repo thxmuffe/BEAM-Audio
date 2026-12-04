@@ -1,5 +1,15 @@
 # Current implementation and validation
 
+## Forwarding control — 2026-12-04
+
+An active receiver can accept a stream request from an explicitly contracted
+listener. The ordinary listener does not yet initiate requests to forwarders.
+Its media worker tracks at most 16 downstream workers, applies their individual
+hold and resume states, and supplies a fresh authenticated packet index and
+position for a late join. Focused Erlang tests cover the route updates. The
+normal listener still opens only one upstream worker for a subscription, so
+the automatic multipath registration and Session-level diamond remain open.
+
 ## Native forwarding experiment — 2026-12-04
 
 Explicitly configured native routes forward authenticated original audio and

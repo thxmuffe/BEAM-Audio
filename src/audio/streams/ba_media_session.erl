@@ -46,7 +46,7 @@ init(#{owner := Owner,role := Role,descriptor := D,attempt := Attempt,peer := Pe
             {Public,Private}=crypto:generate_key(ecdh,x25519),
             S=#{owner => Owner,role => Role,descriptor => D,attempt => Attempt,peer => Peer,
                 permission => Permission,token => Token,engine => Engine,public => Public,private => Private,
-                source => maps:get(source_pid,Args,undefined),open => false,gain => 0.0,path => none},
+                source => maps:get(source_pid,Args,undefined),open => false,gain => 0.0,path => none,forward_peers => #{}},
             erlang:send_after(?HEARTBEAT,self(),heartbeat),
             erlang:send_after(?SETUP_TIMEOUT,self(),setup_timeout),
             case Role of
@@ -70,6 +70,25 @@ handle_call(status,_,S) ->
     {reply,#{open => maps:get(open,S),role => maps:get(role,S),connected => media_connected(S),
         setup => #{stage => case maps:get(open,S) of true -> open;false -> engine_negotiating end},
         stats => engine_stats(S)},S};
+handle_call({stream,kind},_,#{role := receiver}=S) -> {reply,{ok,playback},S};
+handle_call({stream,describe},_,#{role := receiver,open := true,engine := Engine,ssrc := Ssrc}=S) ->
+    Reply=case ba_audio_engine:command(Engine,#{op => receiver_index,ssrc => Ssrc}) of
+        {ok,#{packet_index := Index,position := Position}} ->
+            {ok,#{ssrc => Ssrc,key => maps:get(key,S),rate => maps:get(rate,S),packet_index => Index,position => Position}};
+        _ -> {error,capture_starting}
+    end,
+    {reply,Reply,S};
+handle_call({stream,describe},_,#{role := receiver}=S) -> {reply,{error,capture_starting},S};
+handle_call({attach,Pid},{Owner,_},#{role := receiver,owner := Owner,open := true,forward_peers := Peers}=S)
+        when is_pid(Pid),node(Pid)=:=node(),map_size(Peers)<16 ->
+    monitor(process,Pid),{reply,ok,S#{forward_peers := Peers#{Pid => []}}};
+handle_call({stream,{add_peers,Pid,Routes}},{Pid,_},#{role := receiver,forward_peers := Peers}=S)
+        when is_map_key(Pid,Peers),is_list(Routes),length(Routes)=<1 ->
+    Next=S#{forward_peers := Peers#{Pid := Routes}},
+    case forward_routes(Next) of
+        ok -> {reply,ok,Next};
+        Error -> {reply,Error,S}
+    end;
 handle_call({revoke_permissions,_},_,S) -> {stop,normal,ok,S};
 handle_call(_,_,S) -> {reply,{error,unsupported_engine_command},S}.
 
@@ -139,6 +158,9 @@ handle_info(retry_connect,S) -> {noreply,remote(connect(S))};
 handle_info(retry_speaker,#{open := false}=S) -> {noreply,start_speaker(S)};
 handle_info(retry_provide,#{open := false,ice_local := Description}=S) -> {noreply,describe(Description,S)};
 handle_info(setup_timeout,#{open := false}=S) -> {stop,engine_setup_timeout,S};
+handle_info({'DOWN',_,process,Pid,_},#{role := receiver,forward_peers := Peers}=S) when is_map_key(Pid,Peers) ->
+    Next=S#{forward_peers := maps:remove(Pid,Peers)},
+    _=forward_routes(Next),{noreply,Next};
 handle_info({'DOWN',_,process,Engine,_},#{engine := Engine}=S) -> {stop,audio_engine_down,maps:without([ssrc,conn,old_conn],S)};
 %% The owner (receiver or capture) stopped: an orderly stop, debug only.
 handle_info({'DOWN',_,process,_,_},S) -> logger:debug("Audio route stops with its owner"),{stop,{shutdown,owner_down},S};
@@ -239,6 +261,11 @@ send_routes(#{role := provider,source := Source}=S) ->
     end,
     ok=gen_server:call(Source,{stream,{add_peers,self(),Routes}},1000);
 send_routes(_) -> ok.
+forward_routes(#{engine := Engine,ssrc := Ssrc,forward_peers := Peers}) ->
+    case ba_audio_engine:command(Engine,#{op => forward_route,ssrc => Ssrc,conns => lists:append(maps:values(Peers))}) of
+        {ok,_} -> ok;
+        Error -> Error
+    end.
 media_connected(#{path := Path}=S) ->
     (Path=/=none andalso Path=/=failed) orelse is_map_key(old_conn,S).
 path(<<"relay">>,_) -> relay;

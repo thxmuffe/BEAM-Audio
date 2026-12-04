@@ -320,6 +320,7 @@ struct Engine {
             if (!s) fail("no such capture stream");
             return {{"packet_index", s->packet_index()}, {"position", s->position()}};
         }
+        if (op == "receiver_index") return receiver_index(c.at("ssrc"));
         if (op == "route") return route(c.at("ssrc"), c.at("conns").get<std::vector<ConnId>>());
         if (op == "forward_route") return forward_route(c.at("ssrc"), c.at("conns").get<std::vector<ConnId>>());
         if (op == "volume") return volume(c.at("ssrc"), c.at("gain"));
@@ -493,6 +494,20 @@ struct Engine {
             fail("no such receiver stream");
         });
         return json::object();
+    }
+
+    json receiver_index(uint32_t ssrc) {
+        json result;
+        on_packet_thread([&] {
+            for (auto &slot : receivers)
+                if (Receiver *s = slot.load(); s && s->ssrc() == ssrc) {
+                    if (!s->fresh(host_now_ns())) fail("receiver has no fresh authenticated media");
+                    result = {{"packet_index", s->packet_index()}, {"position", s->position()}};
+                    return;
+                }
+            fail("no such receiver stream");
+        });
+        return result;
     }
 
     json volume(uint32_t ssrc, float gain) {

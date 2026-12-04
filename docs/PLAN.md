@@ -78,10 +78,13 @@ changes. Leave the ON AIR publication and its metadata in place.
    Native forwarding now carries authenticated original packets and sender
    reports on explicitly configured outputs. Clock probes reach the source
    through the forwarders, and downstream NACKs can use their packet history.
+   An active receiver can provide its stream to an explicitly contracted
+   listener, with up to 16 downstream workers and per-listener flow control.
    A four-engine local test configures its routes directly and exercises hold
-   and resume with the feed decision logic. Still needed: Erlang-managed
-   forwarding subscriptions, per-neighbour flow commands and sending budget,
-   followed by an end-to-end diamond test through the Session control path.
+   and resume with the feed decision logic. Still needed: connect multiple
+   upstream media workers to one original subscription and register their
+   inputs automatically, followed by an end-to-end diamond test through the
+   Session control path.
 4. **Discover and subscribe through neighbours.** On ON AIR, a listener asks
    its neighbours about that publication. A neighbour can offer available
    capacity immediately, but confirms a feed only when it is the source or
