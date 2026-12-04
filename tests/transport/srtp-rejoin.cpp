@@ -77,6 +77,15 @@ void check_duplicate_observations(const Packet &recent, const Packet &old) {
           "duplicate from a second connection lost its metadata");
     const auto late = arrive(old, 7, 13, false);
     check(late.reason == Reason::too_old && !late.matched, "an unseen old packet was reported as a confirmed copy");
+
+    auto reporter = ba::make_srtp(Ssrc, Key);
+    uint8_t report[ba::SenderReport + SRTP_MAX_TRAILER_LEN];
+    ba::write_report(report, {Ssrc, 123, 1700000000000000000ll}, 1, 4);
+    int report_size = ba::SenderReport;
+    check(srtp_protect_rtcp(reporter, report, &report_size) == srtp_err_status_ok, "protect report failed");
+    check(receiver.receive_report(report, report_size), "authenticated report rejected");
+    check(!receiver.receive_report(report, report_size), "duplicate report accepted");
+    srtp_dealloc(reporter);
 }
 }  // namespace
 

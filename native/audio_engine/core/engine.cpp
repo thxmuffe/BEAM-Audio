@@ -234,11 +234,24 @@ struct Engine {
         int count = 0;
         if (parse_nack(packet, size, ssrc, seqs, count)) {
             if (Sender *s = find_sender(ssrc)) s->retransmit(seqs, count, from);
+            else for (auto &slot : receivers)
+                if (Receiver *s = slot.load(); s && s->ssrc() == ssrc) {
+                    s->retransmit(ice, seqs, count, from);
+                    break;
+                }
             return;
         }
         if (Stamp t1, t2, t3; parse_probe_query(packet, size, ssrc, t1)) {
             // Answer at once, to this stream's receivers only.
             Sender *s = find_sender(ssrc);
+            if (!s) {
+                for (auto &slot : receivers)
+                    if (Receiver *r = slot.load(); r && r->ssrc() == ssrc) {
+                        r->forward_probe_query(ice, packet, size, from, t1);
+                        return;
+                    }
+                return;
+            }
             t2.host = int64_t(arrived), t3.host = int64_t(host_now_ns());
             if (!s || !s->serves(from) || !clock.map(uint64_t(t2.host), t2.session) || !clock.map(uint64_t(t3.host), t3.session)) return;
             uint8_t reply[ProbeReply];
@@ -249,13 +262,19 @@ struct Engine {
         if (Stamp t1, t2, t3, t4{int64_t(arrived), 0}; parse_probe_reply(packet, size, ssrc, t1, t2, t3)) {
             if (!clock.map(arrived, t4.session)) return;
             for (auto &slot : receivers)
-                if (Receiver *s = slot.load(); s && s->ssrc() == ssrc) return s->receive_probe(t1, t2, t3, t4);
+                if (Receiver *s = slot.load(); s && s->ssrc() == ssrc) {
+                    if (!s->forward_probe_reply(ice, packet, size, from, t1)) s->receive_probe(t1, t2, t3, t4);
+                    return;
+                }
             return;
         }
         if (is_rtcp(packet, size)) {
             ssrc = read32(packet + 4);
             for (auto &slot : receivers)
-                if (Receiver *s = slot.load(); s && s->ssrc() == ssrc) return s->receive_report(packet, size);
+                if (Receiver *s = slot.load(); s && s->ssrc() == ssrc) {
+                    if (s->receive_report(packet, size)) s->forward(ice, packet, size, from);
+                    return;
+                }
             return;
         }
         if (!rtp_ssrc(packet, size, ssrc)) return;

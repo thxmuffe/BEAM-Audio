@@ -75,9 +75,13 @@ changes. Leave the ON AIR publication and its metadata in place.
    toggle only that neighbour's output for this stream. A forwarder offers
    capacity within its local sending budget. Check that D sees both copies,
    holds one and resumes it when the active branch is removed.
-   The receiver now returns whether an incoming packet was newly authenticated
-   and parsed. Next, connect that result to a configured native output and
-   forward the original wire packet, then add timing reports and control.
+   Native forwarding now carries authenticated original packets and sender
+   reports on explicitly configured outputs. Clock probes reach the source
+   through the forwarders, and downstream NACKs can use their packet history.
+   A four-engine local test configures its routes directly and exercises hold
+   and resume with the feed decision logic. Still needed: Erlang-managed
+   forwarding subscriptions, per-neighbour flow commands and sending budget,
+   followed by an end-to-end diamond test through the Session control path.
 4. **Discover and subscribe through neighbours.** On ON AIR, a listener asks
    its neighbours about that publication. A neighbour can offer available
    capacity immediately, but confirms a feed only when it is the source or

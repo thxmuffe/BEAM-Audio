@@ -38,8 +38,11 @@ class Receiver {
     // Packet thread: outputs explicitly configured for this received stream.
     void set_routes(std::vector<ConnId> routes);
     void forward(Ice &ice, const uint8_t *wire, int size, ConnId from);
+    bool forward_probe_query(Ice &ice, const uint8_t *packet, int size, ConnId from, Stamp t1);
+    bool forward_probe_reply(Ice &ice, const uint8_t *packet, int size, ConnId from, Stamp t1);
+    void retransmit(Ice &ice, const uint8_t *seqs, int count, ConnId from);
     // Packet thread: an SRTCP packet for this SSRC: the sender's report.
-    void receive_report(uint8_t *packet, int size);
+    bool receive_report(const uint8_t *wire, int size);
     // Packet thread: ask the sender again for packets still missing.
     void send_nacks(Ice &ice);
     // Packet thread: every 250 ms, ask the sender for its clocks (net.h).
@@ -58,6 +61,10 @@ class Receiver {
     uint64_t initial_index_ = 0;
     bool authenticated_ = false;  // packet thread; never reset an established replay window
     std::vector<ConnId> routes_;  // packet thread
+    History history_;  // authenticated packets available for downstream recovery
+    struct ProbeRoute { Stamp t1; ConnId upstream = 0, downstream = 0; uint64_t expires = 0; };
+    std::array<ProbeRoute, 64> probe_routes_{};
+    size_t next_probe_route_ = 0;
     struct RecentPacket {
         uint8_t wire[sizeof(Ice::Inbound::data)];
         uint64_t arrived = 0;

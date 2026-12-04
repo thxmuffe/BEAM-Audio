@@ -30,6 +30,10 @@ Windows system audio is every process except the engine itself (process loopback
   and reports each engine's scheduling error. This is software scheduling
   evidence, not physical speaker timing.
 - Two CLI Devices: see the [CLI README](../../src/cli/README.md).
+- Forwarding experiment: `escript tests/macOS/audio-engine-sync.escript
+  --forwarding` configures a local four-engine diamond and checks duplicate
+  routing, standby resumption and source-clock measurement. The test sets
+  routes directly; Session-managed forwarding is still being developed.
 - Crashes: the engine's report (stack trace, last commands, keys redacted) is
   posted to Session chat; `beamaudio monitor` appends chat to
   `builds/live/chat.log`.

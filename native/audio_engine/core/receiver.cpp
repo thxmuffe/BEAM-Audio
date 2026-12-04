@@ -26,6 +26,36 @@ void Receiver::forward(Ice &ice, const uint8_t *wire, int size, ConnId from) {
         if (route != from) ice.send(route, wire, size_t(size));
 }
 
+void Receiver::retransmit(Ice &ice, const uint8_t *seqs, int count, ConnId from) {
+    if (!std::binary_search(routes_.begin(), routes_.end(), from)) return;
+    for (int i = 0; i < count; ++i) {
+        const uint8_t *packet = nullptr;
+        int size = 0;
+        if (history_.find(read16(seqs + 2 * i), packet, size)) ice.send(from, packet, size_t(size));
+    }
+}
+
+bool Receiver::forward_probe_query(Ice &ice, const uint8_t *packet, int size, ConnId from, Stamp t1) {
+    if (!has_source_ || source_ == from || !std::binary_search(routes_.begin(), routes_.end(), from)) return false;
+    if (!ice.send(source_, packet, size_t(size))) return false;
+    probe_routes_[next_probe_route_] = {t1, source_, from, host_now_ns() + 2000000000ull};
+    next_probe_route_ = (next_probe_route_ + 1) % probe_routes_.size();
+    return true;
+}
+
+bool Receiver::forward_probe_reply(Ice &ice, const uint8_t *packet, int size, ConnId from, Stamp t1) {
+    const uint64_t now = host_now_ns();
+    for (auto &route : probe_routes_) {
+        if (route.expires > now && route.upstream == from && route.t1.host == t1.host && route.t1.session == t1.session) {
+            if (std::binary_search(routes_.begin(), routes_.end(), route.downstream))
+                ice.send(route.downstream, packet, size_t(size));
+            route.expires = 0;
+            return true;
+        }
+    }
+    return false;
+}
+
 bool Receiver::receive(const uint8_t *wire, int size, ConnId from, uint64_t arrived, DuplicateObservation &observation) {
     const uint16_t seq = read16(wire + 2);
     if (!authenticated_ && !prime_srtp(srtp_, ssrc_, initial_index_, seq)) { ++rejected_; return false; }
@@ -48,6 +78,7 @@ bool Receiver::receive(const uint8_t *wire, int size, ConnId from, uint64_t arri
     authenticated_ = true;
     Rtp rtp;
     if (!parse_rtp(packet, clear_size, rtp)) { ++rejected_; return false; }
+    history_.keep(rtp.seq, wire, size);
     memcpy(first.wire, wire, size_t(size));
     first.arrived = arrived, first.conn = from, first.size = size;
     // Authenticated by SRTP: this is where the stream comes from now (it may
@@ -58,11 +89,14 @@ bool Receiver::receive(const uint8_t *wire, int size, ConnId from, uint64_t arri
     return true;
 }
 
-void Receiver::receive_report(uint8_t *packet, int size) {
-    if (srtp_unprotect_rtcp(srtp_, packet, &size) != srtp_err_status_ok) return void(++rejected_);
+bool Receiver::receive_report(const uint8_t *wire, int size) {
+    uint8_t packet[sizeof(Ice::Inbound::data)];
+    memcpy(packet, wire, size_t(size));
+    if (srtp_unprotect_rtcp(srtp_, packet, &size) != srtp_err_status_ok) { ++rejected_; return false; }
     Report report;
-    if (!parse_report(packet, size, report)) return;
+    if (!parse_report(packet, size, report)) return false;
     playback_.set_timeline(report.timestamp, report.session_ns - offset_ns_);
+    return true;
 }
 
 void Receiver::send_nacks(Ice &ice) {

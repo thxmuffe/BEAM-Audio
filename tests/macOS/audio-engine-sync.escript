@@ -35,6 +35,7 @@ main(Args) ->
     process_flag(trap_exit,true),
     case Args of
         ["--routing"] -> routing(Engine);
+        ["--forwarding"] -> forwarding(Engine);
         _ -> measure(Args,Engine)
     end.
 
@@ -111,6 +112,39 @@ measure(Args,Engine) ->
 start(Engine,OffsetMs) ->
     Clock=fun(Monotonic) -> Monotonic+erlang:time_offset(nanosecond)+OffsetMs*1000000 end,
     {ok,Pid}=ba_audio_engine:start_link(#{executable => Engine,clock => Clock}),Pid.
+
+forwarding(Engine) ->
+    [A,B,C,D]=Devices=[start(Engine,Offset) || Offset <- [100,0,0,0]],
+    try
+        Key=crypto:strong_rand_bytes(30),Ssrc=rand:uniform(16#7fffffff),
+        AB=link(A,B,1),AC=link(A,C,2),BD=link(B,D,3),CD=link(C,D,4),
+        {ok,#{input_rate := Rate}}=ba_audio_engine:command(A,#{op => start_capture,source => <<"tone">>,ssrc => Ssrc,key => Key}),
+        receive {ba_audio_engine,A,#{event := <<"capture_started">>}} -> ok after 3000 -> error(capture_not_started) end,
+        {ok,#{packet_index := Index,position := Position}}=ba_audio_engine:command(A,#{op => capture_index,ssrc => Ssrc}),
+        [begin {ok,_}=ba_audio_engine:command(R,#{op => start_speaker,ssrc => Ssrc,rate => Rate,key => Key,
+            packet_index => Index,position => Position,delay_ms => 200,gain => 0.0001}) end || R <- [B,C,D]],
+        forward_route(B,Ssrc,[BD]),forward_route(C,Ssrc,[CD]),
+        {Feed,[]}=ba_audio_feed:inputs(#{203 => B,204 => C},now_ms(),ba_audio_feed:new(Ssrc)),
+        route(A,Ssrc,[AB,AC]),
+        {Held,Standby}=await_hold(D,Feed,now_ms()+6000),
+        Primary=case maps:get(primary,Held) of 203 -> B;204 -> C end,
+        forward_route(Standby,Ssrc,[]),
+        check_single_feed(D),
+        {_,[{resume,Standby}]}=ba_audio_feed:inputs(
+            maps:without([maps:get(primary,Held)],#{203 => B,204 => C}),now_ms(),Held),
+        forward_route(Standby,Ssrc,[case Standby of B -> BD;C -> CD end]),
+        forward_route(Primary,Ssrc,[]),
+        check_single_feed(D),
+        timer:sleep(1500),
+        #{timing := #{samples := Samples,applied_offset_us := Offset}}=speaker(D),
+        true=Samples>=2 andalso abs(Offset-100000)<5000,
+        io:format("PASS: four engines forwarded duplicate audio, held one branch and resumed it after failure~n")
+    after
+        [gen_server:stop(P) || P <- Devices]
+    end.
+
+forward_route(Engine,Ssrc,Connections) ->
+    {ok,_}=ba_audio_engine:command(Engine,#{op => forward_route,ssrc => Ssrc,conns => Connections}).
 
 routing(Engine) ->
     Sender=start(Engine,0),Receiver=start(Engine,0),

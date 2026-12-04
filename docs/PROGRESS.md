@@ -1,11 +1,14 @@
 # Current implementation and validation
 
-## Native forwarding preparation — 2026-12-04
+## Native forwarding experiment — 2026-12-04
 
-The receiver reports whether a packet was newly authenticated and parsed,
-so a future forwarding route can discard replays and old packets. Forwarding,
-timing reports and downstream control are still to be implemented. The native
-SRTP check covers accepted packets and duplicate and old-packet rejection.
+Explicitly configured native routes forward authenticated original audio and
+sender reports, relay clock probes to the source, and keep packet history for
+downstream NACKs. A macOS four-engine diamond test passed with real ICE, a
+100 ms source-clock offset, duplicate detection and manually applied hold and
+resume decisions. The SRTP test checks report authentication and replay. The
+test does not exercise NACK recovery through a forwarder. Erlang subscription
+setup, per-neighbour flow control and a sending budget remain incomplete.
 
 ## Erlang stream routing and neighbours — 2026-12-04
 
