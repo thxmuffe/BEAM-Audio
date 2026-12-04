@@ -112,6 +112,10 @@ changes. Leave the ON AIR publication and its metadata in place.
    standby per publication. Measure the audible interruption when the
    sending path is lost on a live network.
 
+   Connection graphs are assembled by `src/network/maps/ba_connection_map.erl`.
+   The local Device API exposes `connection_graph` for the UI. A wider UI view
+   can merge snapshots collected from other Devices when that view is added.
+
 ### Device startup
 
 `beamaudio` is the shared Device entry point. The launcher supplies the local

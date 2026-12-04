@@ -19,7 +19,7 @@
 %% closes (or sooner, if it fails). Two connections exist only for that moment.
 -module(ba_media_session).
 -behaviour(gen_server).
--export([start_link/1]).
+-export([start_link/1,connection/1]).
 -export([init/1,handle_continue/2,handle_call/3,handle_cast/2,handle_info/2,terminate/2,format_status/1]).
 -export([wrap/3,unwrap/3]).
 
@@ -28,6 +28,7 @@
 -define(NETWORK_CHECK,2000).
 
 start_link(Args) -> gen_server:start_link(?MODULE,Args,[]).
+connection(Pid) -> gen_server:call(Pid,connection,250).
 
 init(#{owner := Owner,role := Role,descriptor := D,attempt := Attempt,peer := Peer}=Args) ->
     process_flag(trap_exit,true),
@@ -71,6 +72,9 @@ handle_call(status,_,S) ->
     {reply,#{open => maps:get(open,S),role => maps:get(role,S),connected => media_connected(S),
         setup => #{stage => case maps:get(open,S) of true -> open;false -> engine_negotiating end},
         stats => engine_stats(S)},S};
+handle_call(connection,_,S) ->
+    Info=maps:with([role,peer,attempt,ssrc,open,path,conn,old_conn],S),
+    {reply,Info#{connected => media_connected(S),held => maps:get(held,S,false)},S};
 handle_call({stream,kind},_,#{role := receiver}=S) -> {reply,{ok,playback},S};
 handle_call({stream,describe},_,#{role := receiver,open := true,engine := Engine,ssrc := Ssrc}=S) ->
     Reply=case ba_audio_engine:command(Engine,#{op => receiver_index,ssrc => Ssrc}) of

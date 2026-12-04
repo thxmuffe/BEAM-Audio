@@ -1,7 +1,7 @@
 %% Test-only trace for a disposable Device. Persist control metadata and
 %% native counters, with no audio, keys, or ICE descriptions.
 -module(ba_stream_trace).
--export([start/1,sample/0,connections/0,stop/0]).
+-export([start/1,sample/0,stop/0]).
 
 start(Path) ->
     Parent=self(),
@@ -61,20 +61,6 @@ sample() ->
         status => native(Engine,status),levels => native(Engine,levels),
         capture => ba_audio_capture:status(broadcast)}},
     #{ok => true}.
-
-connections() ->
-    {ok,#{neighbours := Neighbours}}=ba_session:current(),
-    Workers=[try media_state(sys:get_state(P,250))
-             catch exit:Reason -> #{pid => pid(P),error => printable(Reason)} end
-             || P <- ba_audio_sup:media()],
-    #{at_us => erlang:system_time(microsecond),neighbours => Neighbours,
-      direct => ba_direct_path:connected(),workers => Workers,
-      native => native(ba_session_scope:whereis(ba_audio_engine),connection_stats)}.
-
-media_state(#{path := Path}=S) ->
-    (maps:with([role,peer,attempt,ssrc,open,path,conn,old_conn],S))#{
-        connected => Path=/=none andalso Path=/=failed orelse is_map_key(old_conn,S),
-        held => maps:get(held,S,false)}.
 
 native(undefined,_) -> null;
 native(Engine,Op) ->

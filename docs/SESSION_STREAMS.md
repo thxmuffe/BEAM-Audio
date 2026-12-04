@@ -62,5 +62,13 @@ The app Device Handler starts eligible audio Workers from desired settings.
 Speaker receive, microphone capture and system capture are separate actions.
 The Web UI submits commands; the browser itself does not carry audio.
 
+The owner-local Device API method `connection_graph` returns the Session's
+neighbour and stream graphs as observed by that Device. Edges in the
+neighbour graph identify the reporting Devices. Each directed media edge
+matches a provider and listener by attempt ID and includes endpoint
+observations, hold state and native send counters. A missing endpoint is
+`null`. The shared Erlang graph builder can also merge snapshots from several
+Devices, as regression 16 does before teardown.
+
 See [audio engine](AUDIO_ENGINE.md), [clock](SESSION_TIME.md),
 [Session policy](SESSION_MEMBERSHIP.md) and [current validation](PROGRESS.md).

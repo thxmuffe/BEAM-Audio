@@ -1,5 +1,15 @@
 # Current implementation and validation
 
+## Shared connection graphs — 2026-12-05
+
+`ba_connection_map` reads local connection metadata and assembles neighbour
+and directed media graphs from Device snapshots. The owner-local Device API
+returns the local view, including one-sided edges. Regression 16 requests the
+merged graphs from Erlang before teardown and uses them for assertions and
+the JSON and Mermaid artifacts. The loopback run passed with 41 neighbour
+links and 30 live media connections, including 15 held standbys. All three
+focused graph assembly tests passed.
+
 ## Two upstream providers and response-time reporting — 2026-12-04
 
 Each listener opens one sending path and keeps at most one more path connected

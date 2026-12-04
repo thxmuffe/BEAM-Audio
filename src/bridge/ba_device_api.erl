@@ -11,7 +11,8 @@ client_methods() ->
     [<<"audio_diagnostics">>,<<"answer_consent">>,<<"playback_step">>,<<"rename_session">>,<<"list_sessions">>,<<"new_session">>,<<"close_session">>,<<"snapshot">>,<<"create_session">>,<<"join_session">>,<<"leave_session">>,
      <<"capability">>,<<"policy">>,<<"auto_accept">>,<<"auto_grant">>,<<"preset">>,<<"decline_privilege">>,<<"forget_saved_session">>,
      <<"ui_get">>,<<"ui_set">>,<<"microphone_live">>,<<"speaker_mute">>,<<"undo">>,<<"redo">>,<<"send">>,<<"offset">>,<<"inspect">>,<<"invitation">>,
-     <<"request_privilege">>,<<"grant_privilege">>,<<"take_privilege">>,<<"ban_device">>,<<"forget_device">>,<<"exclude">>].
+     <<"request_privilege">>,<<"grant_privilege">>,<<"take_privilege">>,<<"ban_device">>,<<"forget_device">>,<<"exclude">>,
+     <<"connection_graph">>].
 request(Request) when is_map(Request) ->
     %% The owner's local commands are this Device's user deciding; remote
     %% requests are decided by ba_requests instead.
@@ -59,6 +60,7 @@ command(#{<<"method">> := <<"inspect">>,<<"device">> := Device}=R) ->
     end;
 command(#{<<"method">> := <<"session_devices">>}=R) ->
     ba_quiescence:collect(<<"devices">>,maps:get(<<"die_off_ms">>,R,2000),maps:get(<<"t_max_ms">>,R,10000));
+command(#{<<"method">> := <<"connection_graph">>}) -> ba_connection_map:local();
 command(#{<<"method">> := <<"monitor">>}=R) -> {ok,ba_monitor:snapshot((maps:with([<<"die_off_ms">>,<<"t_max_ms">>,<<"levels">>,<<"peer_limit">>],R))#{metrics => maps:get(<<"metrics">>,R,false)})};
 command(#{<<"method">> := <<"readiness">>}=R) ->
     {ok,readiness(ba_device_state:snapshot(),maps:get(<<"previous">>,R,#{}))};

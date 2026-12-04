@@ -70,8 +70,9 @@ The per-Device JSONL files contain timestamped gossip record metadata, stream
 starts and stops, hold/resume transitions, native duplicate observations and
 audio counter samples. The summary identifies missing and repeated listen
 attempts and reports stream churn within the window. The neighbour and media
-maps are `neighbours.md` and `streams.md`. Full IDs, endpoint states and
-packet counts are in `connections.json`. Files are under
+maps are `neighbours.md` and `streams.md`. The test requests the graphs from
+`ba_connection_map` before shutdown and saves the returned nodes, edges,
+endpoint states and packet counts in `connections.json`. Files are under
 `builds/test-artifacts/session-load-audio-*` by default, or in the new directory
 specified by `--audio-output`. The native output meter measures rendered sound.
 On macOS and Windows the tone can be audible. Linux uses its headless output sink.

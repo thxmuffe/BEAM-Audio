@@ -37,7 +37,9 @@ command(#{<<"op">> := <<"load_audio_configure">>},_,_) ->
 command(#{<<"op">> := <<"load_audio_record">>,<<"path">> := Path},_,_) ->
     ba_stream_trace:start(Path);
 command(#{<<"op">> := <<"load_audio_sample">>},_,_) -> ba_stream_trace:sample();
-command(#{<<"op">> := <<"load_audio_connections">>},_,_) -> ba_stream_trace:connections();
+command(#{<<"op">> := <<"connection_snapshot">>},_,_) -> result(ba_connection_map:snapshot());
+command(#{<<"op">> := <<"connection_graph">>,<<"snapshots">> := Snapshots},_,_) ->
+    result(ba_connection_map:merge(Snapshots));
 command(#{<<"op">> := <<"load_audio_stop">>},_,_) -> ba_stream_trace:stop();
 %% Through the Device's tabs, as the apps send it; follow the tab it names.
 command(#{<<"op">> := <<"api">>,<<"request">> := Request},_,_) ->

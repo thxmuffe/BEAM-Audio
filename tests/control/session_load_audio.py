@@ -17,6 +17,7 @@ async def probe(peer, op, **values):
     reply = await peer.ask(op, **values)
     if not reply.get("ok"):
         raise RuntimeError(f"{op} failed on {peer.id}: {reply}")
+    return reply.get("value")
 
 
 async def exercise(peers, publisher, seconds, output):
@@ -34,8 +35,8 @@ async def exercise(peers, publisher, seconds, output):
         while time.monotonic() < deadline:
             await asyncio.gather(*(probe(p, "load_audio_sample") for p in peers))
             await asyncio.sleep(min(1, max(0, deadline - time.monotonic())))
-        snapshots = dict(zip((p.id for p in peers), await asyncio.gather(
-            *(p.ask("load_audio_connections") for p in peers))))
+        snapshots = await asyncio.gather(*(probe(p, "connection_snapshot") for p in peers))
+        connections = await probe(publisher, "connection_graph", snapshots=snapshots)
     finally:
         # Stop collecting before telling the source to go off air so teardown
         # cannot inflate the in-window churn counts.
@@ -49,8 +50,8 @@ async def exercise(peers, publisher, seconds, output):
         rows[peer.id] = summarize(
             sorted((e for e in events if began <= e["at_us"] < cutoff), key=lambda e: e["at_us"]),
             initial[peer.id], peer is publisher)
-    connections = map_connections(snapshots, publisher.id, rows, output)
-    result = {"publisher": publisher.id, "started_us": began, "seconds": seconds, **connections,
+    counts = inspect_connections(connections, publisher.id, rows, output)
+    result = {"publisher": publisher.id, "started_us": began, "seconds": seconds, **counts,
               "devices": rows, "failures": {p: r["failures"] for p, r in rows.items() if r["failures"]}}
     (output / "summary.json").write_text(json.dumps(result, indent=2) + "\n", encoding="utf-8")
     listeners = [row for device, row in rows.items() if device != publisher.id]
@@ -67,7 +68,7 @@ async def exercise(peers, publisher, seconds, output):
         **{key: sum(r[key] for r in rows.values()) for key in
            ("duplicates", "duplicate_observations_dropped", "stream_created", "stream_start_failed",
             "stream_deleted", "stream_held", "stream_resumed")},
-        **connections, "failed_devices": len(result["failures"]), "audio_report": str(output / "summary.json"),
+        **counts, "failed_devices": len(result["failures"]), "audio_report": str(output / "summary.json"),
     }), flush=True)
     return not result["failures"]
 
@@ -186,41 +187,10 @@ def summarize(events, neighbours, is_publisher):
     }
 
 
-def map_connections(snapshots, publisher, rows, output):
-    """Match both live endpoints by Device IDs and the signed media attempt ID."""
-    neighbour_links = set()
-    neighbour_directions = set()
-    media = defaultdict(dict)
-    for device, snapshot in snapshots.items():
-        if "workers" not in snapshot:
-            rows[device]["failures"].append(f"connection snapshot failed: {snapshot}")
-            continue
-        physical = set(snapshot["direct"])
-        neighbour_directions.update((device, peer) for peer in physical)
-        neighbour_links.update(tuple(sorted((device, peer))) for peer in physical)
-        native = snapshot["native"] or {}
-        if "error" in native:
-            rows[device]["failures"].append(f"native connection readings failed: {native['error']}")
-        counters = {r["conn"]: r for r in native.get("connections", [])}
-        for worker in snapshot["workers"]:
-            if "error" in worker:
-                rows[device]["failures"].append(f"media worker snapshot failed: {worker['error']}")
-                continue
-            role, peer = worker["role"], worker["peer"]
-            provider, listener = (device, peer) if role == "provider" else (peer, device)
-            worker["native"] = [counters[c] for c in (worker.get("conn"), worker.get("old_conn")) if c in counters]
-            media[provider, listener, worker["attempt"]][role] = worker
-    streams = []
-    for (provider, listener, attempt), endpoints in sorted(media.items()):
-        is_open = all(endpoints.get(role, {}).get("open") and endpoints[role]["connected"]
-                      and endpoints[role]["native"] for role in ("provider", "receiver"))
-        sends = endpoints.get("provider", {}).get("native", [])
-        streams.append({"provider": provider, "listener": listener, "attempt": attempt, "open": is_open,
-                        "held": endpoints.get("provider", {}).get("held", False),
-                        "audio_sent": sum(c["audio_sent"] for c in sends),
-                        "audio_send_errors": sum(c["audio_send_errors"] for c in sends),
-                        "provider_endpoint": endpoints.get("provider"),
-                        "receiver_endpoint": endpoints.get("receiver")})
+def inspect_connections(graph, publisher, rows, output):
+    devices = graph["devices"]
+    neighbours = graph["neighbour_graph"]
+    streams = graph["stream_graph"]["edges"]
     opened = [stream for stream in streams if stream["open"]]
     standbys = {attempt for row in rows.values() for attempt in row["initial_standby_attempts"]}
     resumed = {attempt for row in rows.values() for attempt in row["resumed_attempts"]}
@@ -228,12 +198,17 @@ def map_connections(snapshots, publisher, rows, output):
     historical = {(device, c["listener"], c["attempt"]) for device, row in rows.items()
                   for c in row["closed_provider_connections"] if c["audio_sent"]}
     for device, row in rows.items():
+        snapshot = devices.get(device)
+        if snapshot is None:
+            row["failures"].append("missing connection snapshot")
+            continue
+        row["failures"].extend(f"connection snapshot: {error}" for error in snapshot["errors"])
         inbound = [s for s in opened if s["listener"] == device]
         active = [s for s in inbound if not s["held"]]
         held = [s for s in inbound if s["held"]]
         row["open_receivers_from"] = sorted(s["provider"] for s in inbound)
         if device != publisher:
-            available = set(row["confirmed_feeds"]) & set(snapshots[device].get("neighbours", []))
+            available = set(row["confirmed_feeds"]) & set(snapshot["neighbours"])
             if len(active) != 1 or len(inbound) > UPSTREAM_LIMIT:
                 row["failures"].append(f"expected one sending path and at most one standby, found {len(active)} and {len(held)}")
             elif not active[0]["audio_sent"]:
@@ -248,20 +223,24 @@ def map_connections(snapshots, publisher, rows, output):
         row["promised_destinations_without_audio_sent"] = unsent
         if unsent:
             row["failures"].append(f"promised audio to {len(unsent)} neighbours without a successful native send")
-    (output / "connections.json").write_text(json.dumps({
-        "devices": snapshots, "neighbour_links": sorted(neighbour_links), "media_streams": streams,
-    }, indent=2) + "\n", encoding="utf-8")
-    write_graph(output / "neighbours.md", "Live UDP neighbour connections", snapshots, publisher,
-                [(a, b, "---" if (b, a) in neighbour_directions else "-->")
-                 for a, b in sorted(neighbour_directions)
-                 if a < b or (b, a) not in neighbour_directions])
-    write_graph(output / "streams.md", "Live media connections (provider to listener)", snapshots, publisher,
+    (output / "connections.json").write_text(json.dumps(graph, indent=2) + "\n", encoding="utf-8")
+    write_graph(output / "neighbours.md", "Live UDP neighbour connections", neighbours["nodes"], publisher,
+                [neighbour_arrow(edge) for edge in neighbours["edges"]])
+    write_graph(output / "streams.md", "Live media connections (provider to listener)", graph["stream_graph"]["nodes"], publisher,
                 [(s["provider"], s["listener"], "-.->" if s["held"] else "-->") for s in opened])
-    return {"neighbour_connections": len(neighbour_links), "neighbour_directions": len(neighbour_directions),
+    return {"neighbour_connections": len(neighbours["edges"]),
+            "neighbour_directions": sum(len(e["reported_by"]) for e in neighbours["edges"]),
             "open_stream_connections": len(opened), "stream_attempts_in_snapshot": len(streams),
             "connected_standbys": sum(s["held"] for s in opened),
             "streams_with_audio_sent": len(sent), "closed_streams_with_audio_sent": len(historical - sent),
             "mirrors_that_sent_audio": len({provider for provider, _, _ in sent | historical} - {publisher})}
+
+
+def neighbour_arrow(edge):
+    a, b, reporters = edge["a"], edge["b"], edge["reported_by"]
+    if len(reporters) == 2:
+        return a, b, "---"
+    return (a, b, "-->") if reporters[0] == a else (b, a, "-->")
 
 
 def write_graph(path, title, devices, publisher, edges):
