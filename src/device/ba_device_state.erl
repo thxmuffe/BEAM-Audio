@@ -73,14 +73,15 @@ snapshot() ->
             %% Other Devices' names, playback-control offers and audio errors
             %% arrive in their signed gossip notes.
             Facts=maps:get(device_facts,Session,#{}),
-            Paths=safe(fun ba_direct_path:status/0,#{}),Heard=ba_gossip:heard(),
+            Paths=safe(fun ba_direct_path:status/0,#{}),Heard=ba_gossip:heard(),Gossip=ba_gossip:connections(),
             Peers=[P || P <- ba_direct_path:connected(),lists:member(P,maps:get(participants,Session,[]))],
-            Live=maps:from_keys(Peers++media_peers(Audio),true),
+            Live=maps:from_keys(Peers,true),
             Connected=lists:usort(maps:keys(Live)++ba_sessions:connected_peers(maps:get(session,Session,undefined))),
             Banned=lists:sort(ba_gossip:banned()),
             History=maps:from_keys(Connected,true),
             Devices=[#{id => D,name => case D=:=Id of true -> LocalName;false -> maps:get(<<"name">>,maps:get(D,Facts,#{}),<<>>) end,
                 local => D=:=Id,excluded => excluded(D),
+                gossip => maps:get(D,Gossip,#{state => not_yet_connected}),
                 playback => maps:get(D,Playback,#{playing => false,failed => false}),
                 has_error => maps:get(<<"audio_error">>,maps:get(D,Facts,#{}),false),
                 %% always or ask when that Device takes playback requests, else null.
@@ -92,7 +93,7 @@ snapshot() ->
                         (not is_map_key(D,History) andalso (maps:get(state,maps:get(D,Paths,#{}),none)=:=connected
                             orelse maps:get(D,Heard,infinity)<10000)) of
                     true -> authorized;false -> disconnected end}
-                || D <- lists:usort(Connected++maps:get(members,Session,[])),not lists:member(D,Banned)],
+                || D <- lists:usort(Connected++maps:keys(Paths)++maps:get(members,Session,[])),not lists:member(D,Banned)],
             SessionView=case Session of
                 #{state := authorized} -> Session#{activity => session_activity(Peers,Handler,Audio)};
                 _ -> Session
@@ -123,9 +124,6 @@ session_activity(Peers,Handler,Audio) ->
         {false,_} -> quiet
     end.
 
-media_peers(Audio) ->
-    [D || #{device := D,transport := #{connected := true}} <- maps:values(maps:get(subscriptions,Audio,#{}))]++
-    [D || #{peer := D,transport := #{connected := true}} <- maps:get(provider_status,Audio,[])].
 %% A slow part of the snapshot holds up every window (ba_view_stream): logged,
 %% so a frozen UI names the process it waited for (2026-11-29, Wi-Fi off on
 %% the iPhone froze the UI for 15-20 s).

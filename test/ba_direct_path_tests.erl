@@ -1,6 +1,27 @@
 -module(ba_direct_path_tests).
 -include_lib("eunit/include/eunit.hrl").
 
+an_unresponsive_ice_agent_cannot_break_gossip_status_test() ->
+    Table=ets:new(ba_direct_path,[named_table,public]),
+    Agent=spawn(fun() -> receive stop -> ok end end),
+    try
+        ets:insert(Table,{<<"peer">>,Agent}),
+        ?assertEqual(unknown,ba_direct_path:route(<<"peer">>))
+    after exit(Agent,kill),ets:delete(Table) end.
+
+gossip_route_uses_the_selected_pair_not_available_turn_candidates_test() ->
+    Ice=#{selected_pair_id => 1,checklist => #{1 => #{local_cand_id => 10,remote_cand_id => 20},
+        2 => #{local_cand_id => 11,remote_cand_id => 21}},
+        local_cands => #{10 => #{base => #{type => host}},11 => #{base => #{type => relay}}},
+        remote_cands => #{20 => #{type => srflx},21 => #{type => relay}}},
+    ?assertEqual(direct,ba_direct_path:selected_route(#{ice_agent => Ice})),
+    ?assertEqual(server,ba_direct_path:selected_route(#{ice_agent => Ice#{selected_pair_id := 2}})),
+    ?assertEqual(server,ba_direct_path:selected_route(#{ice_agent => Ice#{
+        remote_cands := #{20 => #{type => relay}}}})),
+    ?assertEqual(server,ba_direct_path:selected_route(#{ice_agent => Ice#{
+        local_cands := #{10 => #{base => #{type => relay}}}}})),
+    ?assertEqual(unknown,ba_direct_path:selected_route(#{ice_agent => Ice#{selected_pair_id := undefined}})).
+
 late_public_candidate_survives_many_local_interfaces_test() ->
     Hosts=[iolist_to_binary(io_lib:format("~B 1 UDP ~B fe80::~B 50000 typ host",[N,2130000000-N,N]))
            || N <- lists:seq(1,8)],

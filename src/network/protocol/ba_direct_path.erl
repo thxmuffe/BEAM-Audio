@@ -27,10 +27,10 @@
 %% neighbours carry the river. Pending paths expire if neither side selects them.
 -module(ba_direct_path).
 -behaviour(gen_server).
--export([start_link/0,probe/2,activate/1,close/1,send/2,connected/0,connected/1,setting_up/1,setup/3,status/0,network_changed/0]).
+-export([start_link/0,probe/2,activate/1,close/1,send/2,connected/0,connected/1,setting_up/1,setup/3,status/0,network_changed/0,route/1]).
 -export([init/1,handle_call/3,handle_cast/2,handle_info/2,terminate/2]).
 -ifdef(TEST).
--export([answer/3,ice_servers/0,candidates/1]).
+-export([answer/3,ice_servers/0,candidates/1,selected_route/1]).
 -endif.
 %% A path promise fits one datagram: at most this many candidates, and at
 %% most ?CANDIDATE_BYTES of them in all (ba_gossip checks the same).
@@ -59,6 +59,31 @@ send(Peer,Sealed) ->
     catch error:badarg -> {error,no_path}  % no direct paths in this Session scope
     end.
 status() -> gen_server:call(ba_session_scope:ref(?MODULE),status).
+%% Read only when authenticated gossip arrives, never poll the neighbour.
+%% ExICE 0.16.1's public stats omit the selected pair ID. Read its pinned
+%% local state so unused TURN candidates cannot make a direct path look relayed.
+route(Peer) ->
+    try
+        case ets:lookup(table(),Peer) of
+            [{Peer,Agent}] -> selected_route(sys:get_state(Agent,100));
+            _ -> unknown
+        end
+    catch exit:_ -> unknown;error:_ -> unknown end.
+selected_route(#{ice_agent := #{selected_pair_id := Id,checklist := Pairs,
+                              local_cands := Locals,remote_cands := Remotes}}) ->
+    case maps:find(Id,Pairs) of
+        {ok,#{local_cand_id := L,remote_cand_id := R}} ->
+            case {maps:get(L,Locals,undefined),maps:get(R,Remotes,undefined)} of
+                {#{base := #{type := relay}},_} -> server;
+                {_,#{type := relay}} -> server;
+                {#{base := #{type := LT}},#{type := RT}}
+                        when (LT=:=host orelse LT=:=srflx orelse LT=:=prflx),
+                             (RT=:=host orelse RT=:=srflx orelse RT=:=prflx) -> direct;
+                _ -> unknown
+            end;
+        _ -> unknown
+    end;
+selected_route(_) -> unknown.
 %% This Device's network path changed (the host saw it): every path is set up
 %% again at once, in every Session, instead of waiting for ICE to fail.
 network_changed() -> [gen_server:cast(P,network_changed) || P <- ba_session_scope:all(?MODULE)],ok.

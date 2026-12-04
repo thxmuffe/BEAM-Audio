@@ -316,12 +316,33 @@ device_facts_are_kept_only_on_the_authors_direct_link_test() ->
         ?assertEqual(2,maps:get(rejected,River)),
         Direct=input(udp,Peer,<<"neighbour">>,Packet,River),
         ?assertEqual(#{Peer => Facts},ba_gossip:values(<<"device">>)),
+        ?assertMatch(#{Peer := #{state := last_message}},ba_gossip:connections()),
+        %% Last-message history survives link loss; neighbour facts do not.
+        At=erlang:monotonic_time(millisecond)-35000,
+        ets:insert(ba_gossip,{{message,Peer},{At,direct}}),
         ?assertEqual({noreply,Direct},ba_gossip:handle_info({path_connected,<<"C">>},Direct)),
         ?assertEqual(none,udp()),
         ets:delete(ba_direct_path,Peer),
         _=cast({path_closed,Peer},Direct),
         ?assertEqual(#{},ba_gossip:values(<<"device">>)),
-        ?assertEqual(#{},ba_gossip:heard())
+        ?assertEqual(#{},ba_gossip:heard()),
+        ?assertMatch(#{Peer := #{state := last_message,age_seconds := 35}},ba_gossip:connections())
+    end).
+
+gossip_connection_uses_a_25_second_boundary_test() ->
+    ?assertEqual(#{state => connected,route => direct},ba_gossip:connection(25000,direct)),
+    ?assertEqual(#{state => connected,route => server},ba_gossip:connection(25000,server)),
+    ?assertEqual(#{state => last_message,age_seconds => 25},ba_gossip:connection(25001,direct)),
+    ?assertEqual(#{state => last_message,age_seconds => 35},ba_gossip:connection(35000,server)),
+    ?assertEqual(#{state => last_message,age_seconds => 0},ba_gossip:connection(0,unknown)).
+
+invalid_gossip_does_not_refresh_connection_test() ->
+    with_state(fun(S,_) ->
+        {noreply,_}=ba_gossip:handle_info({datagram,<<"B">>,<<"invalid">>},S),
+        ?assertEqual(#{},ba_gossip:connections()),
+        %% Queuing an outbound datagram has no delivery acknowledgement.
+        _=ba_direct_path:send(<<"B">>,<<"outbound">>),
+        ?assertEqual(#{},ba_gossip:connections())
     end).
 
 an_introduction_path_does_not_receive_river_traffic_test() ->

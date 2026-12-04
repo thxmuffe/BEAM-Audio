@@ -26,10 +26,13 @@
 %% accepted record to the process that owns its meaning.
 -module(ba_gossip).
 -behaviour(gen_server).
--export([start_link/0,promise/2,observe/3,observe_now/3,kept/3,renew/2,lapsed/2,lapse_delay/3,request/2,direct/3,answer/4,view/1,values/1,records/1,about/2,newest/2,heard/0]).
+-export([start_link/0,promise/2,observe/3,observe_now/3,kept/3,renew/2,lapsed/2,lapse_delay/3,request/2,direct/3,answer/4,view/1,values/1,records/1,about/2,newest/2,heard/0,connections/0]).
 -export([init/1,handle_call/3,handle_cast/2,handle_info/2,format_status/1]).
 -export([introduce/3,continue_introduction/3,continue_wish/4,neighbour/3,path/3,path_closed/1,end_introductions/1]).
 -export([lapsed/3,banned/0,banned/1]).
+-ifdef(TEST).
+-export([connection/2]).
+-endif.
 -define(INTRODUCTION_HOPS,3).
 -define(MAX_INTRODUCTIONS,64).
 %% Gossip messages are sealed for the Session under their own AAD, so they
@@ -107,6 +110,16 @@ heard() ->
     try ets:select(ba_session_scope:table(?MODULE),[{{{heard,'$1'},'$2'},[],[{{'$1','$2'}}]}]) of
         Rows -> maps:from_list([{P,Now-At} || {P,At} <- Rows])
     catch error:badarg -> #{} end.
+%% Local evidence of gossip delivery, independent of ICE liveness and audio.
+%% Keep it after a path closes; silence says when we last heard, not "offline".
+connections() ->
+    Now=mono(),
+    try ets:select(ba_session_scope:table(?MODULE),[{{{message,'$1'},'$2'},[],[{{'$1','$2'}}]}]) of
+        Rows -> maps:from_list([{P,connection(Now-At,Route)} || {P,{At,Route}} <- Rows])
+    catch error:badarg -> #{} end.
+connection(Age,Route) when Age=<25000,(Route=:=direct orelse Route=:=server) ->
+    #{state => connected,route => Route};
+connection(Age,_) -> #{state => last_message,age_seconds => max(0,Age div 1000)}.
 %% Every live record on a topic: [#{author, subject, value, revision}].
 records(Topic) ->
     try ets:select(ba_session_scope:table(?MODULE),[{{{'_','_',Topic},'$1'},[],['$1']}]) of
@@ -293,7 +306,17 @@ should_forward(#{topic := Topic,value := Value,revision := Rev}=Record,Definitio
 
 datagram(Via,Peer,Sealed,#{context := #{session := Session},envelope := Key}=S) ->
     try ba_cose:decode(ba_cose:decrypt0(Key,<<?SEALED/binary,Session/binary>>,Sealed)) of
-        Payload -> {noreply,receive_packet(Via,Peer,Payload,S)}
+        Payload ->
+            Next=receive_packet(Via,Peer,Payload,S),
+            %% Invalid packets and unrelated records about another Device do
+            %% not prove contact with that author. Only the delivering peer counts.
+            case maps:get(rejected,Next)=:=maps:get(rejected,S) of
+                true ->
+                    Route=case Via of reception -> server;udp -> ba_direct_path:route(Peer) end,
+                    ets:insert(ba_session_scope:table(?MODULE),{{message,Peer},{mono(),Route}});
+                false -> ok
+            end,
+            {noreply,Next}
     catch _:_ -> {noreply,rejected(S)} end;
 datagram(_,_,_,S) -> {noreply,rejected(S)}.
 
