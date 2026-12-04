@@ -1,5 +1,23 @@
 # Current implementation and validation
 
+## Neighbour audio forwarding experiment — 2026-12-04
+
+The local SRTP test confirmed that the native library reports different
+results for a repeat within the replay window and an unseen packet older
+than that window. The arrival connection is separate metadata from ICE.
+The [implementation plan](PLAN.md#audio-forwarding-through-neighbours) starts
+with duplicate observations in Erlang, followed by hold/resume, native
+forwarding and neighbour subscription. Live stream behaviour is unchanged.
+
+## Azure lab status — 2026-12-04
+
+`--status` reads each multi-Device VM's status through Azure Run Command
+using the current Azure CLI login. It does not use a local SSH key or update
+the SSH firewall rule. Empty groups are reported without failing the check.
+A local check through the OpenSound wrapper covered an empty group, a status
+larger than the Run Command output limit before compression, and a failed
+remote command. Validation on an Azure VM is pending.
+
 ## Device list collection and volume — 2026-12-03
 
 The Monitor collects up to 20 replies from other Devices per Session.

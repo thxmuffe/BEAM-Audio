@@ -50,6 +50,10 @@ python3 ./azure-lab.py --list          # Azure-N: http://IP:PORT/  (the VM)
 python3 ./azure-lab.py --status        # per VM: up, waiting, memory; Devices not yet connected
 ```
 
+`--status` uses your existing `az login` session and reads the VM's status
+through Azure Run Command. It needs no local SSH key or SSH firewall rule
+change. A resource group with no multi-Device VM is reported as empty.
+
 `--devices` ends only when every Device is in the Session with direct paths to two others
 (a Device keeps only a few neighbours, never all N), and says which are not.
 `--one-per-vm --devices N` is the earlier mode: one small VM (`devices_vm_size`) per

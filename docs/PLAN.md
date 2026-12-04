@@ -32,10 +32,55 @@ Device VMs (`azure-lab.py --devices N`) from the published Linux release, and
 the deployment succeeds only when every one sees all the others. SSH is
 restricted to the controller's public /32; Device UDP is allowed from and to
 any Internet IP, as well as within the private subnet.
+Check `azure-lab.py --status` on an existing Azure lab using the owner's Azure
+CLI session. Device placement and Web UI uploads still use SSH.
 The earlier two-host build-and-test mode is retired; cross-host direct UDP and
 bidirectional chat had passed there. Next, run `--devices` on Azure for the
 first time, then test loss of Reception after bootstrap without stopping the
 shared production service. Keep audio and Internet/NAT tests separate.
+
+### Audio forwarding through neighbours
+
+Start with one unchanged ON AIR stream and a four-Device diamond. A is the
+source, B and C receive from A, and D can receive from B and C. D keeps its
+original subscription and the source's sample timeline as the incoming route
+changes. Leave the ON AIR publication and its metadata in place.
+
+1. **Report duplicate arrivals.** Start by checking the pinned SRTP library's
+   result for a repeat and for an unseen packet too old for its replay
+   window. Then add bounded metadata batches from the native packet path to
+   Erlang. Record the stream, incoming connection, packet sequence and sample
+   timestamp, arrival time, and rejection reason. For a confirmed copy,
+   include the first accepted connection and arrival time. SRTP's replay
+   result alone does not confirm either the first connection or that the
+   delayed packet was authentic. Keep encoding and control I/O off the
+   packet thread and count overflow.
+2. **Select and hold in Erlang.** Compare a short sample of the same stream on
+   the available connections. Keep a confirmed, timely input and send
+   addressed `hold` only to other inputs that add no useful packets. One
+   Erlang process serializes these decisions per publication incarnation so
+   that a mixed sequence of first arrivals cannot put every input on hold.
+   A hold keeps the link and the standby subscription. On failure, ask a
+   standby to resume promptly. Periodic reevaluation measures a candidate
+   alongside the current input before putting either on hold.
+3. **Forward in the native engine.** Add a route for unchanged encoded media
+   from an input to an authorized neighbour, including the source's timing
+   mapping. Each Device forwards an original packet at most once to each
+   active downstream neighbour. Mark it seen before forwarding and discard
+   duplicates and packets older than the receive window. Hold and resume
+   toggle only that neighbour's output for this stream. A forwarder offers
+   capacity within its local sending budget. Check that D sees both copies,
+   holds one and resumes it when the active branch is removed.
+4. **Discover and subscribe through neighbours.** On ON AIR, a listener asks
+   its neighbours about that publication. A neighbour can offer available
+   capacity immediately, but confirms a feed only when it is the source or
+   is receiving fresh audio. Share pending searches per publication, and
+   forward each search ID at most once per Device with bounded fan-out and
+   depth. Let the first usable feeds and the hold policy select branches
+   without a separate topology algorithm in the first experiment. Verify
+   discovery in the diamond without preconfiguring D's upstream. Also cut
+   access to A and check that waiting neighbours cannot keep reporting a
+   usable feed to each other.
 
 ### Device startup
 

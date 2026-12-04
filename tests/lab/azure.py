@@ -10,6 +10,7 @@ Python standard library only."""
 import argparse
 import base64
 import concurrent.futures
+import gzip
 import ipaddress
 import json
 import os
@@ -443,28 +444,46 @@ def packed_devices(az, scope, count, data, key, state, what_if, assets=None):
         raise RuntimeError(f"{len(problems)} Devices are not connected yet: {first}")
 
 
-def lab_status(az, scope, key, state, ssh_from):
+def run_host_status(az, scope, name):
+    # Run Command returns only the last 4 KiB. Compress the per-Device JSON
+    # and label it so it can be extracted from Azure's stdout/stderr wrapper.
+    script = """set -e
+status=$(/usr/local/bin/lab-host status)
+printf 'LAB_STATUS='
+printf '%s' "$status" | gzip -c | base64 -w 0
+printf '\\n'
+"""
+    result = json.loads(command([az, "vm", "run-command", "invoke", *scope,
+        "--name", name, "--command-id", "RunShellScript", "--scripts", script, "-o", "json"], True).stdout)
+    output = "\n".join(item.get("message", "") for item in result.get("value", []))
+    match = re.search(r"^LAB_STATUS=([A-Za-z0-9+/=]+)$", output, re.MULTILINE)
+    if not match:
+        raise RuntimeError(f"Run Command returned no complete lab status: {output.strip()[-400:]}")
+    return json.loads(gzip.decompress(base64.b64decode(match.group(1), validate=True)))
+
+
+def lab_status(az, scope):
     """What each VM that runs several Devices says: which are up, which wait for memory."""
     vms = host_vms(az, scope)
     if not vms:
-        raise RuntimeError("no VMs that run several Devices: run --devices N first")
-    command([az, "network", "nsg", "rule", "update", *scope, "--nsg-name", "ba-lab-nsg",
-             "--name", "lab-private-ssh", "--source-address-prefixes", ssh_from, "-o", "none"])
-    trust_hosts(az, scope, vms, state)
-    known = state / "known_hosts"
+        print("No VMs that run several Devices.")
+        return
+    failed = []
     for vm in vms:
-        out = subprocess.run(["ssh", *ssh_options(key, known), f"labadmin@{vm['ip']}", "sudo lab-host status"],
-                             capture_output=True, text=True)
-        if out.returncode:
-            print(f"{vm['name']} ({vm['ip']}): not reachable: {out.stderr.strip()[-200:]}")
+        try:
+            status = run_host_status(az, scope, vm["name"])
+        except (OSError, EOFError, ValueError, RuntimeError, subprocess.CalledProcessError) as exc:
+            print(f"{vm['name']} ({vm['ip']}): status unavailable: {exc}", file=sys.stderr, flush=True)
+            failed.append(vm["name"])
             continue
-        status = json.loads(out.stdout)
         print(f"{vm['name']} ({vm['ip']}): Devices {status.get('up') or 'none'} up, "
               f"{status.get('waiting') or 'none'} waiting, memory {status.get('memory_percent')} % "
               f"(limit {status.get('limit_percent')} %)" + (f", error: {status['error']}" if status.get("error") else ""))
         for n, view in sorted(status.get("devices", {}).items(), key=lambda item: int(item[0])):
             if view.get("state") != "authorized" or not view.get("connected"):
                 print(f"  {NAME}-{n}: state {view.get('state')}, {view.get('connected', 0)} direct paths")
+    if failed:
+        raise RuntimeError(f"could not read status from {', '.join(failed)}")
 
 
 def tear(az, scope, resource_group, yes):
@@ -505,9 +524,9 @@ def main():
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--devices", type=int, metavar="N",
                       help="set the number of Devices to N (Azure-1 … Azure-N), several to a VM: a VM runs Devices until "
-                           "its memory use reaches 65 %, then the next VM takes over; they join the invitation in "
+                           "its memory use reaches 65 %%, then the next VM takes over; they join the invitation in "
                            "device.config. Extra Devices are removed, highest first (0 removes all)")
-    mode.add_argument("--status", action="store_true", help="what each VM that runs several Devices reports")
+    mode.add_argument("--status", action="store_true", help="what each VM that runs several Devices reports via Azure Run Command")
     mode.add_argument("--tear", action="store_true", help="delete everything in the lab resource group")
     mode.add_argument("--list", action="store_true", help="list every Device's web app address (the entry points)")
     mode.add_argument("--update", action="store_true", help="update the published release and web UI on existing VMs")
@@ -591,6 +610,9 @@ def work(args, az, subscription, resource_group, region):
             return
         print(f"Creating resource group {resource_group} in {region}.", flush=True)
         command([az, "group", "create", *scope[:2], "--name", resource_group, "--location", region, "-o", "none"])
+    if args.status:
+        lab_status(az, scope)
+        return
     group = json.loads(command([az, "group", "show", *scope, "-o", "json"], True).stdout)
     state = ROOT / "builds" / "azure-lab" / group["id"].split("/")[2] / group["name"]
     state.mkdir(parents=True, exist_ok=True)
@@ -619,9 +641,6 @@ def work(args, az, subscription, resource_group, region):
     if network.prefixlen != 32 or not network.network_address.is_global:
         parser.error("--ssh-from must be the controller's public IPv4 /32")
     data["network"]["ssh_from"] = str(network)
-    if args.status:
-        lab_status(az, scope, key, state, str(network))
-        return
     if args.update:
         update_devices(az, scope, state, args.what_if,
                        args.web_assets.resolve() if args.web_assets else None, str(network))
