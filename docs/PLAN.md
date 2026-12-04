@@ -41,6 +41,9 @@ shared production service. Keep audio and Internet/NAT tests separate.
 
 ### Audio forwarding through neighbours
 
+Erlang stream routing is under `src/network/stream_routing/` and neighbour
+discovery and maintenance are under `src/network/neighbours/`.
+
 Start with one unchanged ON AIR stream and a four-Device diamond. A is the
 source, B and C receive from A, and D can receive from B and C. D keeps its
 original subscription and the source's sample timeline as the incoming route

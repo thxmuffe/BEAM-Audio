@@ -1,5 +1,16 @@
 # Current implementation and validation
 
+## Erlang stream routing and neighbours — 2026-12-04
+
+`src/network/stream_routing/` owns route selection, standby probes and
+addressed stream control. `src/network/neighbours/` owns discovery, presence
+and direct-path recovery. The existing audio receiver and Session processes
+still own their respective state.
+
+Erlang compiled and 45 focused routing, direct-path and gossip tests passed.
+The local neighbour integration check passed, including rediscovery after
+losing every neighbour. The integration check covers control, without audio.
+
 ## Native receive and playback separation — 2026-12-04
 
 `receiver.cpp` owns SRTP, duplicate observations, loss recovery and sender
@@ -14,7 +25,7 @@ that run was 21.2 µs. Physical playback alignment was not measured.
 
 ## Audio route selection and standby control — 2026-12-04
 
-The routing modules live in `src/audio/audio_routes/`. Erlang compares
+The routing modules live in `src/network/stream_routing/`. Erlang compares
 confirmed copies of the same stream and keeps a timely input active before
 holding redundant feeds. A standby can resume without closing its ICE
 connection. Signed flow commands are scoped to a Device's current attempt.

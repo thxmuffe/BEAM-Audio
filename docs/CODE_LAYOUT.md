@@ -31,8 +31,9 @@ put them together are in `src/Apps/<platform>` (OpenSound),
 ```
 rebar.config            builds the Device runtime (ba_device); unit tests in test/
 src/                    ba_app, ba_device_sup, beamaudio, ba_device.app.src   (Erlang only)
-  audio/                audio_routes/  engine/  streams/  diagnostics/
-  network/              protocol/  gossip/  reception/  invitation/  authentication/
+  audio/                engine/  streams/  diagnostics/
+  network/              neighbours/  stream_routing/  protocol/  gossip/
+                        reception/  invitation/  authentication/
   device/               (own resources)  configuration/  clock/  requests/  monitoring/
   bridge/               native JSON bridges, Device API, view stream;  platforms/
   cli/                  launcher and ba_cli*
@@ -113,10 +114,22 @@ observations, lifetimes and forward-once delivery (the river).
 | Module | Responsibility |
 |---|---|
 | ba_cose, ba_hex, ba_json | COSE framing (CBOR, signing and sealing), wire IDs, bounded JSON |
+
+### `network/neighbours/`: discover and maintain the Device's neighbours
+| Module | Responsibility |
+|---|---|
+| ba_neighbours | discovery, admission, presence and repair in the Session process |
 | ba_direct_path | direct ICE/STUN paths to neighbours (ex_ice) |
 
-Reception is its own part below. Audio's ICE runs in the native engine
-(libjuice), configured from `audio_engine/`.
+### `network/stream_routing/`: choose audio inputs and talk to peers
+| Module | Responsibility |
+|---|---|
+| ba_stream_routing | routing state transitions and addressed stream control |
+| ba_audio_feed | select an input from duplicate observations, hold and probe standbys |
+| ba_audio_route | ICE configuration and network changes for native media |
+
+The subscription process executes these transitions. Media ICE runs in the
+native engine (libjuice).
 
 ### `network/invitation/`: invitation links and one link's namespace
 | Module | Responsibility |
@@ -160,12 +173,6 @@ deployed.
 | ba_audio, ba_audio_source, ba_audio_capture | local publications and ON AIR capture |
 | ba_audio_worker | the Device's audio Worker |
 | ba_stream_format | offers, descriptors (FLAC over SRTP) |
-
-### `audio/audio_routes/`: audio input selection and connectivity
-| Module | Responsibility |
-|---|---|
-| ba_audio_feed | select an input from duplicate observations, hold and probe standbys |
-| ba_audio_route | ICE configuration, network changes |
 
 ### `audio/engine/`: the Erlang owner of the native engine
 | Module | Responsibility |

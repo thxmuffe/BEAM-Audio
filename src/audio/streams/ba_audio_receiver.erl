@@ -110,7 +110,7 @@ on_call(snapshot,_,S) ->
                  || {{Peer,Key},R} <- maps:to_list(maps:get(providers,S))],
              rejected => maps:get(rejected,S),suspended => maps:get(suspended,S),diagnostics => ba_diagnostics:view(S)},S};
 on_call({input_routes,Publication,Ssrc,Inputs},_,S) ->
-    case configure_feed(Publication,Ssrc,Inputs,S) of
+    case ba_stream_routing:inputs(Publication,Ssrc,Inputs,S) of
         {ok,Next} -> {reply,ok,Next};
         error -> {reply,{error,invalid_input_routes},S}
     end;
@@ -200,15 +200,14 @@ on_info({not_kept,Key,Seen},#{sources := Sources}=S) ->
     end;
 on_info({publication_observed,Peer,Key},S) ->
     {noreply,publication_lapse({Peer,Key},S)};
-on_info(audio_engine_ready,S) -> {noreply,queue(maps:remove(feeds,S))};
+on_info(audio_engine_ready,S) -> {noreply,queue(ba_stream_routing:reset(S))};
 on_info({ba_audio_engine,Engine,#{event := <<"duplicate_observations">>,observations := Rows}},#{feeds := _}=S) ->
     case Engine=:=ba_session_scope:whereis(ba_audio_engine) of
-        true -> {noreply,update_feeds(fun(F,At) -> ba_audio_feed:observe(Rows,At,F) end,S)};
+        true -> {noreply,ba_stream_routing:observe(Rows,S)};
         false -> {noreply,S}
     end;
 on_info(probe_feeds,S) ->
-    Next=update_feeds(fun ba_audio_feed:probe/2,maps:remove(feed_probe,S)),
-    {noreply,schedule_feed_probe(Next)};
+    {noreply,ba_stream_routing:probe(S)};
 on_info(audio_clock_ready,#{lapses := Lapses}=S) ->
     %% Resume can change the relationship between UTC and monotonic time.
     {noreply,queue(lists:foldl(fun publication_lapse/2,S,maps:keys(Lapses)))};
@@ -224,7 +223,9 @@ on_info({stream_setup,Peer,Rev,{Kind,Key,V}},S) ->
             {noreply,case Kind of
                 listen -> listened(Peer,Key,V,Next);
                 stream -> answered(Peer,Key,V,Next);
-                flow -> requested_flow(Peer,Key,V,Next)
+                flow ->
+                    ba_stream_routing:received_flow(Peer,Key,V,maps:get(providers,Next)),
+                    Next
             end}
     end;
 %% The engine's endpoint for an attempt: the listener sends it, the
@@ -341,13 +342,6 @@ report_activity(#{subscriptions := Subs}=S) ->
     end.
 
 %% ---- Publisher side ---------------------------------------------------------------
-requested_flow(Peer,Key,#{<<"attempt">> := Attempt,<<"held">> := Held},#{providers := Providers}=S) ->
-    case maps:get({Peer,Key},Providers,undefined) of
-        #{attempt := Attempt,media := Media} -> gen_server:cast(Media,{flow,Held});
-        _ -> ok
-    end,
-    S.
-
 %% A listener's `listen:`: stopped (null), the same endpoint again (answered
 %% again: the listener has not heard the answer), the same attempt with a new
 %% endpoint (its ICE restart), an attempt this side already closed (closed
@@ -360,7 +354,7 @@ listened(Peer,Key,null,S) ->
 listened(Peer,Key,#{<<"attempt">> := Attempt}=V,#{providers := Providers}=S) ->
     case {maps:find({Peer,Key},Providers),maps:get({Peer,Key},maps:get(closed,S,#{}),none)} of
         {{ok,#{attempt := Attempt,listen := V}=R},_} ->
-            [send(Peer,<<"stream:",Key/binary>>,fun() -> A end) || A <- [maps:get(answer,R,undefined)],A=/=undefined],S;
+            [ba_stream_routing:send(Peer,<<"stream:",Key/binary>>,fun() -> A end) || A <- [maps:get(answer,R,undefined)],A=/=undefined],S;
         {{ok,#{attempt := Attempt,media := Media}=R},_} ->
             gen_server:cast(Media,{signal,ba_stream_format:endpoint(V)}),
             S#{providers := Providers#{{Peer,Key} := (maps:remove(answer,R))#{listen := V}}};
@@ -401,18 +395,18 @@ start_provider({Peer,Key}=ProviderKey,Attempt,V,#{pid := Source,offer := #{profi
 
 %% The answer is kept, to repeat it to a repeated endpoint.
 answer({Peer,Key},#{attempt := Attempt}=R,P) ->
-    case send(Peer,<<"stream:",Key/binary>>,fun() -> ba_stream_format:answer(Attempt,P) end) of
+    case ba_stream_routing:send(Peer,<<"stream:",Key/binary>>,fun() -> ba_stream_format:answer(Attempt,P) end) of
         undefined -> R;
         A -> R#{answer => A}
     end.
 refuse({Peer,Key},Attempt,Reason) ->
-    send(Peer,<<"stream:",Key/binary>>,fun() -> ba_stream_format:refused(Attempt,Reason) end).
+    ba_stream_routing:send(Peer,<<"stream:",Key/binary>>,fun() -> ba_stream_format:refused(Attempt,Reason) end).
 
 %% ---- Listener side ----------------------------------------------------------------
 %% The endpoint for the current attempt, sent now and again until answered.
 listen(#{intent := #{device := Peer,source_key := Key},incarnation := Inc,attempt := Attempt}=R,
        #{<<"public">> := Public,<<"ice">> := Sdp}) ->
-    case send(Peer,<<"listen:",Key/binary>>,fun() -> ba_stream_format:listen(Inc,Attempt,Public,Sdp) end) of
+    case ba_stream_routing:send(Peer,<<"listen:",Key/binary>>,fun() -> ba_stream_format:listen(Inc,Attempt,Public,Sdp) end) of
         undefined -> R;
         V -> (maps:without([answer],R))#{listen => V,resend_at => now_ms()+?RESEND_MS}
     end.
@@ -422,12 +416,12 @@ resend(#{subscriptions := Subs}=S) ->
     S#{subscriptions := maps:map(fun
         (_,#{intent := #{device := Peer,source_key := Key},listen := V,resend_at := At,media := M}=R)
                 when is_pid(M),At=<Now,not is_map_key(answer,R) ->
-            send(Peer,<<"listen:",Key/binary>>,fun() -> V end),R#{resend_at := Now+?RESEND_MS};
+            ba_stream_routing:send(Peer,<<"listen:",Key/binary>>,fun() -> V end),R#{resend_at := Now+?RESEND_MS};
         (_,R) -> R
     end,Subs)}.
 %% No longer listening to Peer's Key: the publisher closes its side.
 withdraw(#{intent := #{device := Peer,source_key := Key}}) ->
-    send(Peer,<<"listen:",Key/binary>>,fun() -> null end).
+    ba_stream_routing:send(Peer,<<"listen:",Key/binary>>,fun() -> null end).
 
 %% The publisher's answer, if it answers the current attempt; a repeat of the
 %% answer already taken changes nothing.
@@ -607,58 +601,6 @@ announce_publication(Key,Refresh,#{sources := Sources}=S) ->
     %% This Device's own meters too, as a new source starts.
     case Refresh of true -> ba_audio_observer:levels_interest();false -> ok end,
     S.
-
-%% ---- Incoming feed selection ------------------------------------------------------
-configure_feed({Origin,Key,Inc}=Publication,Ssrc,Inputs,S)
-        when is_integer(Ssrc),Ssrc>=0,Ssrc=<16#ffffffff,is_map(Inputs),map_size(Inputs)=<32 ->
-    Feeds=maps:get(feeds,S,#{}),
-    Targets=[{Peer,Source} || {Peer,Source,_} <- maps:values(Inputs)],
-    Valid=ba_hex:valid(Origin,64) andalso ba_hex:valid(Inc,32) andalso valid_source_key(Key)
-        andalso (is_map_key(Publication,Feeds) orelse map_size(Feeds)<16)
-        andalso length(lists:usort(Targets))=:=map_size(Inputs)
-        andalso lists:all(fun valid_input/1,maps:to_list(Inputs)),
-    case Valid of
-        false -> error;
-        true when map_size(Inputs)=:=0 -> {ok,S#{feeds => maps:remove(Publication,Feeds)}};
-        true ->
-            Feed=case maps:get(Publication,Feeds,undefined) of
-                #{ssrc := Ssrc}=Existing -> Existing;
-                _ -> ba_audio_feed:new(Ssrc)
-            end,
-            {Next,Actions}=ba_audio_feed:inputs(Inputs,now_ms(),Feed),
-            send_feed_actions(Actions),
-            {ok,schedule_feed_probe(S#{feeds => Feeds#{Publication => Next}})}
-    end;
-configure_feed(_,_,_,_) -> error.
-
-valid_input({Conn,{Peer,Key,Attempt}}) when is_integer(Conn),Conn>0,Conn=<16#ffffffff ->
-    ba_hex:valid(Peer,64) andalso valid_source_key(Key) andalso ba_hex:valid(Attempt,32);
-valid_input(_) -> false.
-valid_source_key(Key) -> is_binary(Key) andalso byte_size(Key)>0 andalso byte_size(Key)=<128.
-
-schedule_feed_probe(#{feeds := Feeds}=S) when map_size(Feeds)>0,not is_map_key(feed_probe,S) ->
-    erlang:send_after(1000,self(),probe_feeds),S#{feed_probe => true};
-schedule_feed_probe(S) -> S.
-
-update_feeds(Update,#{feeds := Feeds}=S) ->
-    Now=now_ms(),
-    S#{feeds := maps:map(fun(_,Feed) ->
-        {Next,Actions}=Update(Feed,Now),
-        send_feed_actions(Actions),Next
-    end,Feeds)};
-update_feeds(_,S) -> S.
-
-send_feed_actions(Actions) ->
-    lists:foreach(fun({Action,{Peer,Key,Attempt}}) ->
-        send(Peer,<<"flow:",Key/binary>>,fun() -> ba_stream_format:flow(Attempt,Action=:=hold) end)
-    end,Actions).
-
-%% A stream setup message to one Device: the value sent, or undefined when it
-%% cannot be built (an endpoint without usable candidates): logged, and the
-%% attempt times out.
-send(Peer,Topic,Value) ->
-    try V=Value(),ba_gossip:direct(Peer,Topic,V),V
-    catch _:Why -> logger:warning("Stream setup ~ts not sent: ~p",[Topic,Why]),undefined end.
 
 session() ->
     try ba_session:current() of
