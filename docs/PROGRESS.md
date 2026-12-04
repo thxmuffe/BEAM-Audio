@@ -1,5 +1,13 @@
 # Current implementation and validation
 
+## Monitor messages and graph totals — 2026-12-05
+
+The terminal Monitor reserves four lines below the Device table for recent
+signed Session chat text. It shows local neighbour and stream totals, held
+streams and shortest-path ranges in Devices. The shared graph builder
+computes the same statistics when it receives multiple Device snapshots.
+The Monitor currently reads its own Device's snapshot.
+
 ## ICE route classification off the gossip path — 2026-12-05
 
 The direct-path worker caches the selected ICE route in ETS and refreshes it

@@ -48,7 +48,21 @@ snapshot(#{metrics := Metrics}=Options) when is_boolean(Metrics) ->
     Devices=[maps:merge(named(Row#{privileges => maps:get(Id,Privileges,[])}),maps:get(Id,Reports,#{}))
         || #{id := Id}=Row <- Rows],
     #{session => Session,device => Self,clock => maps:get(clock,Local),devices => Devices,
-      state => maps:get(state,Session),observed_at_ms => Now}.
+      recent_messages => recent_messages(maps:get(messages,Local,[])),
+      graph_stats => graph_stats(Session),state => maps:get(state,Session),observed_at_ms => Now}.
+
+recent_messages(Messages) ->
+    %% Signed chat lines share history with locally derived info and debug
+    %% entries. Replay can deliver a signed line older than the latest chat.
+    Ordered=lists:keysort(1,[{At,Text} || #{time := At,text := Text}=M <- Messages,not is_map_key(level,M)]),
+    [Text || {_,Text} <- lists:nthtail(max(0,length(Ordered)-4),Ordered)].
+
+graph_stats(#{state := authorized}) ->
+    try ba_connection_map:local() of
+        {ok,#{stats := Stats}} -> Stats;
+        _ -> null
+    catch exit:_ -> null end;
+graph_stats(_) -> null.
 reply_limit(infinity) -> infinity;
 reply_limit(Limit) -> Limit+1.
 

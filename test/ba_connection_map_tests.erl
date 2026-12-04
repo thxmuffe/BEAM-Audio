@@ -25,11 +25,22 @@ rejects_snapshots_from_different_sessions_test() ->
     B=(snapshot(<<"b">>,[],[]))#{<<"session">> := <<"other">>},
     ?assertEqual({error,mixed_sessions},ba_connection_map:merge([A,B])).
 
+graph_statistics_count_paths_in_nodes_test() ->
+    A=snapshot(<<"a">>,[<<"b">>],[endpoint(<<"provider">>,<<"b">>,<<"ab">>,false,9)]),
+    B=snapshot(<<"b">>,[<<"a">>,<<"c">>],[endpoint(<<"receiver">>,<<"a">>,<<"ab">>,false,0),
+        endpoint(<<"provider">>,<<"c">>,<<"bc">>,false,9)]),
+    C=snapshot(<<"c">>,[<<"b">>,<<"d">>],[endpoint(<<"receiver">>,<<"b">>,<<"bc">>,false,0),
+        endpoint(<<"provider">>,<<"d">>,<<"cd">>,true,0)]),
+    D=snapshot(<<"d">>,[<<"c">>],[endpoint(<<"receiver">>,<<"c">>,<<"cd">>,false,0)]),
+    {ok,#{stats := Stats}}=ba_connection_map:merge([A,B,C,D]),
+    ?assertMatch(#{neighbour_connections := 3,stream_connections := 3,open_streams := 3,held_streams := 1,
+        neighbour_path_nodes := #{min := 2,max := 4},active_stream_path_nodes := #{min := 2,max := 3}},Stats).
+
 snapshot(Device,Direct,Media) ->
     #{<<"device">> => Device,<<"session">> => <<"session">>,<<"direct">> => Direct,
       <<"neighbours">> => Direct,<<"media">> => Media,<<"at_us">> => 1,<<"errors">> => []}.
 
 endpoint(Role,Peer,Attempt,Held,Sent) ->
-    #{<<"role">> => Role,<<"peer">> => Peer,<<"attempt">> => Attempt,
+    #{<<"role">> => Role,<<"peer">> => Peer,<<"attempt">> => Attempt,<<"ssrc">> => 1,
       <<"open">> => true,<<"connected">> => true,<<"held">> => Held,
       <<"native">> => [#{<<"audio_sent">> => Sent,<<"audio_send_errors">> => 0}]}.

@@ -1,6 +1,17 @@
 -module(ba_monitor_tests).
 -include_lib("eunit/include/eunit.hrl").
 
+render_graph_totals_and_four_chat_lines_test() ->
+    View=#{<<"session">> => #{<<"name">> => <<"Test">>},<<"state">> => <<"authorized">>,<<"devices">> => [],
+        <<"recent_messages">> => [<<"older">>,<<"one">>,<<"two">>,<<"three">>,<<"four">>],
+        <<"graph_stats">> => #{<<"neighbour_connections">> => 3,<<"observed_open_streams">> => 2,
+            <<"observed_held_streams">> => 1,<<"neighbour_path_nodes">> => #{<<"min">> => 2,<<"max">> => 4}}},
+    Text=iolist_to_binary(ba_cli_monitor:render(View)),
+    ?assertMatch({match,_},re:run(Text,<<"Local graph  Links 3 \\| Open streams 2 \\| Held 1">>)),
+    ?assertMatch({match,_},re:run(Text,<<"Path nodes   Neighbours 2-4">>)),
+    ?assertMatch({match,_},re:run(Text,<<"\none\ntwo\nthree\nfour\n$">>)),
+    ?assertEqual(nomatch,binary:match(Text,<<"older">>)).
+
 device_session_activity_test() ->
     Running=#{audio => #{broadcast => #{state => running}}},
     Offer=#{source_key => <<"default-output">>,paused => false},

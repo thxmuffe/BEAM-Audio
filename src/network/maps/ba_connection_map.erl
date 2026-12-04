@@ -67,7 +67,47 @@ graph(Session,Snapshots) ->
       neighbour_graph => #{nodes => lists:usort(Nodes++[D || {A,B} <- maps:keys(Neighbours),D <- [A,B]]),
                            edges => NeighbourEdges},
       stream_graph => #{nodes => lists:usort(Nodes++[D || {A,B,_} <- maps:keys(Media),D <- [A,B]]),
-                        edges => StreamEdges}}.
+                        edges => StreamEdges},
+      stats => statistics(NeighbourEdges,StreamEdges)}.
+
+statistics(Neighbours,Streams) ->
+    Open=[E || #{open := true}=E <- Streams],
+    Observed=[E || #{provider_endpoint := P,receiver_endpoint := R}=E <- Streams,
+        open_endpoint(P) orelse open_endpoint(R)],
+    NeighbourPairs=[{A,B} || #{a := A,b := B} <- Neighbours,A=/=B],
+    %% Keep independent publications apart. A held path is available as
+    %% standby and does not contribute to the active media path lengths.
+    ByStream=lists:foldl(fun(#{provider := A,listener := B,held := Held,provider_endpoint := P},Acc) ->
+        case {Held,open_endpoint(P),P} of
+            {false,true,#{<<"ssrc">> := Ssrc}} -> maps:update_with(Ssrc,fun(Pairs) -> [{A,B}|Pairs] end,[{A,B}],Acc);
+            _ -> Acc
+        end
+    end,#{},Observed),
+    #{neighbour_connections => length(Neighbours),stream_connections => length(Streams),
+      open_streams => length(Open),observed_open_streams => length(Observed),
+      held_streams => length([E || #{held := true}=E <- Open]),
+      observed_held_streams => length([E || #{held := true,provider_endpoint := P}=E <- Observed,open_endpoint(P)]),
+      neighbour_path_nodes => path_nodes([NeighbourPairs++[{B,A} || {A,B} <- NeighbourPairs]]),
+      active_stream_path_nodes => path_nodes(maps:values(ByStream))}.
+
+%% Shortest reachable paths count both endpoints. Walking breadth-first
+%% prevents loops from inflating the result and omits disconnected pairs.
+path_nodes(Graphs) ->
+    Maxima=lists:append([distances(Pairs) || Pairs <- Graphs]),
+    case Maxima of [] -> null;_ -> #{min => 2,max => lists:max(Maxima)} end.
+
+distances(Pairs) ->
+    Graph=lists:foldl(fun({From,To},Acc) ->
+        maps:update_with(From,fun(Ns) -> [To|Ns] end,[To],Acc)
+    end,#{},[{From,To} || {From,To} <- Pairs,From=/=To]),
+    [furthest([From],#{From => true},1,Graph) || From <- maps:keys(Graph)].
+
+furthest(Front,Seen,Nodes,Graph) ->
+    Next=lists:usort([N || From <- Front,N <- maps:get(From,Graph,[]),not maps:is_key(N,Seen)]),
+    case Next of
+        [] -> Nodes;
+        _ -> furthest(Next,maps:merge(Seen,maps:from_keys(Next,true)),Nodes+1,Graph)
+    end.
 
 add_snapshot(#{<<"device">> := Device,<<"direct">> := Direct,<<"media">> := Workers}=Snapshot,
         {Devices,Neighbours,Media}) ->

@@ -251,9 +251,26 @@ render_session(Data,Color,Width,Layout,Details) ->
         || R <- lists:sublist([R || R <- Rows,not maps:get(<<"local">>,R,false)],16)],
     Spacer=case LocalRows of [] -> [];_ -> "\n" end,
     Rule=paint("90",lists:duplicate(Width,$-),Color),
-    [paint("1",fit(Name,Width),Color),"\nResponse time: ",Response,"\n",Error,
+    [paint("1",fit(Name,Width),Color),"\nResponse time: ",Response,"\n",Error,graph_lines(Data),
      session_activity(Session,Color),"\n",table_header(Layout,Color),"\n",Rule,"\n",
-     LocalRows,Spacer,OtherRows].
+     LocalRows,Spacer,OtherRows,recent_lines(Data,Width)].
+
+graph_lines(#{<<"graph_stats">> := #{<<"neighbour_connections">> := Links,<<"observed_open_streams">> := Streams,
+        <<"observed_held_streams">> := Held}=Stats}) ->
+    ["Local graph  Links ",integer_to_list(Links)," | Open streams ",integer_to_list(Streams),
+     " | Held ",integer_to_list(Held),"\n",
+     "Path nodes   Neighbours ",path_range(maps:get(<<"neighbour_path_nodes">>,Stats,null)),
+     " | Active streams ",path_range(maps:get(<<"active_stream_path_nodes">>,Stats,null)),"\n"];
+graph_lines(_) -> [].
+
+path_range(#{<<"min">> := Min,<<"max">> := Max}) ->
+    [integer_to_list(Min),"-",integer_to_list(Max)];
+path_range(_) -> "-".
+
+recent_lines(#{<<"recent_messages">> := Messages},Width) ->
+    Recent=lists:nthtail(max(0,length(Messages)-4),Messages),
+    [lists:duplicate(4-length(Recent),$\n),[[fit(safe(Text),Width),"\n"] || Text <- Recent]];
+recent_lines(_,_) -> [].
 
 session_activity(#{<<"activity">> := <<"on_air">>},Color) -> [paint("31","On air",Color),"\n"];
 session_activity(#{<<"activity">> := <<"quiet">>},Color) -> [paint("32","Quiet",Color),"\n"];

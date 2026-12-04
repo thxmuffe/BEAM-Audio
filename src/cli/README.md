@@ -268,6 +268,12 @@ is Always. Use `--metrics` to include detailed local diagnostics.
 Use `beamaudio inspect device --deviceid ID` for detailed remote diagnostics
 under the Device's Inspect policy.
 
+Below the Device table, four lines show the latest signed Session chat text,
+oldest to newest, with empty lines before the first messages. The graph summary
+shows observed neighbour links, open streams, held streams and the shortest-path
+range in Devices, including both endpoints. It uses the monitored Device's
+local graph. Active media paths require a sending endpoint observation.
+
 ```sh
 beamaudio monitor --devicename test1 --metrics --once --json
 ```
