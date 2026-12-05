@@ -1,5 +1,16 @@
 # Current implementation and validation
 
+## Sweden lab Session reconnection — 2026-12-05
+
+The Sweden lab and the two Macs had matching invitations and reported the
+same Reception endpoint, but a fresh Mac-side lookup returned only the
+local Devices. Restarting Sweden Device 5 restored direct paths to both Macs.
+A rolling restart of the remaining nine Devices restored the full graph.
+Both sides reported the same 12 Devices, and native send counters increased
+on streams to all ten Sweden listeners. The iPhone was absent at the final
+check. The restart restored discovery without a code or Reception deployment
+change. Why the Sweden registrations stopped appearing remains unverified.
+
 ## 100-Device load follow-up
 
 The Mac hardware name is cached per VM. Gossip reuses signature verification
