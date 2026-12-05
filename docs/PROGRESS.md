@@ -1,5 +1,25 @@
 # Current implementation and validation
 
+## Mesh layout for the UI graph — 2026-12-06
+
+Replaced the self-centred radial drawing with Fruchterman–Reingold force-directed
+placement. Connected nodes attract and nodes repel, producing shorter links with
+space between devices. The local Device has its existing visual marker but no
+special position. Parallel gossip/audio lines retain their colours and offsets;
+duplicate connections do not multiply the layout's attraction.
+
+Layouts are cached by Session tab and topology. Status/counter refreshes reuse
+positions; changes start from existing positions. The solver yields inside its
+pair loop and advances in approximately two-millisecond scheduled slices. It
+stops after settling iterations and is cancelled when the dialog closes. Resizes
+start from scaled positions. This is a layout heuristic, not a proof of globally
+minimum total line length.
+
+All four focused layout tests passed, including shorter clustered links, node
+spacing, a non-local hub, cache reuse, parallel streams and a yielding 100-node
+layout. Frontend syntax checks passed. Native apps have not been rebuilt and
+on-device appearance, performance and audio impact remain for manual testing.
+
 ## Quiet monitoring and presence — 2026-12-06
 
 Removed the startup `here=true` announcement and local "is online" chat notices.

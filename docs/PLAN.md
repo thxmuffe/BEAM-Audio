@@ -17,6 +17,10 @@ history and the 2026-11-21 on-device checklists, is in git history.
 
 ## Now
 
+The shared UI graph now uses a cached force-directed mesh, without pinning this
+Device at the centre. Inspect its layout on iPhone after rebuilding; only focused
+layout checks have run, without an on-device audio/performance measurement.
+
 Continuous monitoring and expanded UI graphs now follow initial reports and
 state changes. Idle refreshes read local copies. Build participating Devices
 before checking the new protocol on iPhone/Azure; explicit one-shot collection
