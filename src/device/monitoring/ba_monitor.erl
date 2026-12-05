@@ -45,7 +45,6 @@ snapshot(#{metrics := Metrics}=Options) when is_boolean(Metrics) ->
             [meter_row(Row,maps:get(Id,Levels,#{})) || #{id := Id}=Row <- [LocalRow|take(Limit,PeerRows)]];
         false -> ReadRows
     end,
-    Now=erlang:system_time(millisecond),
     Reports=ba_response_time:delay_reports(),
     Privileges=case maps:get(state,Session) of
         authorized -> ba_device_state:device_privileges();
@@ -55,7 +54,8 @@ snapshot(#{metrics := Metrics}=Options) when is_boolean(Metrics) ->
         || #{id := Id}=Row <- Rows],
     Graph=graph_fields(GraphRead,Session,Present),
     Base=#{session => Session,device => Self,clock => maps:get(clock,Local),devices => Devices,
-      recent_gossip => ba_gossip:recent_trace(),state => maps:get(state,Session),observed_at_ms => Now},
+      recent_gossip => ba_gossip:recent_trace(),gossip_stats => ba_gossip:trace_stats(),
+      state => maps:get(state,Session),observed_at_ms => erlang:system_time(millisecond)},
     maps:merge(Base,Graph).
 
 graph_fields(undefined,#{state := authorized},_) ->

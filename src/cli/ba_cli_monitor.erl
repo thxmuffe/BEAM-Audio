@@ -295,12 +295,19 @@ path_range(#{<<"min">> := Min,<<"max">> := Max}) ->
     [integer_to_list(Min),"-",integer_to_list(Max)];
 path_range(_) -> "-".
 
-recent_lines(#{<<"recent_gossip">> := Messages},Width) when is_list(Messages) ->
+recent_lines(#{<<"recent_gossip">> := Messages}=Data,Width) when is_list(Messages) ->
     Recent=lists:nthtail(max(0,length(Messages)-4),Messages),
-    ["\n",lists:duplicate(4-length(Recent),$\n),[[fit(safe(Text),Width),"\n"] || Text <- Recent]];
+    ["\n",gossip_stats_line(Data,Width),lists:duplicate(4-length(Recent),$\n),
+     [[fit(safe(Text),Width),"\n"] || Text <- Recent]];
 recent_lines(#{<<"state">> := <<"authorized">>,<<"recent_gossip">> := null},Width) ->
     ["\n",fit("Gossip unavailable. Restart this Device to load the updated runtime.",Width),"\n"];
 recent_lines(_,_) -> [].
+
+gossip_stats_line(#{<<"gossip_stats">> := #{<<"received">> := Total,<<"last_second">> := Recent,
+                                           <<"rejected">> := Rejected}},Width) ->
+    Text=lists:flatten(io_lib:format("Gossip  ~B total | ~B in last 1 s | ~B rejected",[Total,Recent,Rejected])),
+    [fit(Text,Width),"\n"];
+gossip_stats_line(_,_) -> [].
 
 session_activity(#{<<"activity">> := <<"on_air">>},Color) -> [paint("31","On air",Color),"\n"];
 session_activity(#{<<"activity">> := <<"quiet">>},Color) -> [paint("32","Quiet",Color),"\n"];

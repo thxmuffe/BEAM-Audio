@@ -4,13 +4,15 @@
 render_session_graph_totals_and_four_gossip_lines_test() ->
     View=#{<<"session">> => #{<<"name">> => <<"Test">>},<<"state">> => <<"authorized">>,<<"devices">> => [],
         <<"recent_gossip">> => [<<"older">>,<<"one">>,<<"two">>,<<"three">>,<<"four">>],
+        <<"gossip_stats">> => #{<<"received">> => 12,<<"last_second">> => 5,<<"rejected">> => 2},
         <<"graph_scope">> => <<"session">>,<<"graph_coverage">> => #{<<"reported">> => 4,<<"missing">> => []},
         <<"graph_stats">> => #{<<"neighbour_connections">> => 3,<<"stream_connections">> => 3,<<"open_streams">> => 2,
             <<"held_streams">> => 1,<<"neighbour_path_nodes">> => #{<<"min">> => 2,<<"max">> => 4}}},
     Text=iolist_to_binary(ba_cli_monitor:render(View)),
     ?assertMatch({match,_},re:run(Text,<<"Session graph  Links 3 \\| Streams 3 \\| Open 2 \\| Held 1">>)),
     ?assertMatch({match,_},re:run(Text,<<"Path nodes   Neighbours 2-4">>)),
-    ?assertMatch({match,_},re:run(Text,<<"\n\none\ntwo\nthree\nfour\n$">>)),
+    ?assertNotEqual(nomatch,binary:match(Text,
+        <<"\n\nGossip  12 total | 5 in last 1 s | 2 rejected\none\ntwo\nthree\nfour\n">>)),
     ?assertEqual(nomatch,binary:match(Text,<<"older">>)).
 
 render_distinguishes_unavailable_gossip_from_empty_feed_test() ->

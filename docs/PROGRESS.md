@@ -21,7 +21,9 @@ The focused gossip and web state tests passed. Visual inspection is pending.
 ## Monitor messages and graph totals — 2026-12-05
 
 The terminal Monitor reserves four lines after a blank separator for the
-latest new signed gossip the Inspector received. It collects bounded graph reports across
+latest new signed gossip the Inspector received. Above them it shows the
+running count of new records, the count received in the preceding second,
+and the count of rejected incoming messages. It collects bounded graph reports across
 the Session, shows response coverage, connection counts and path ranges,
 and includes both graphs in its JSON snapshot. The OpenSound modal refreshes
 its graph every three seconds, including known neighbours whose links

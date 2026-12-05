@@ -20,10 +20,9 @@ history and the 2026-11-21 on-device checklists, is in git history.
 The owner confirmed that a fresh join works after deployment. Check Monitor
 coverage on the live mesh.
 
-After graph validation, review incoming and outgoing message flow through
-Device, the Device handler, the UI bridge and gossip. Identify which calls,
-queues and hardware operations can delay unrelated work before changing
-process ownership or concurrency.
+Start the [published Device state plan](#published-device-state-and-change-notifications)
+with audio status and control replies. Use the existing graph regression to
+check Session behaviour as later steps reach membership and gossip.
 
 The CLI can start an audio-disabled Device and ask for responding Session
 Devices using a bounded Quiescence request. Update participating builds and
@@ -233,6 +232,53 @@ implementation plan.
    media connection plays until the new one connects, and the engine no
    longer stalls 5 s on the switch); ON AIR pressed many
    times. Windows when its build is settled.
+
+## Published Device state and change notifications
+
+The Device API is the interface for the UI, CLI and Monitor. The processes
+that own audio, membership and other Device state publish their observations.
+Other processes use the same read and notification contract. A caller reads the
+last published value immediately, including its age where relevant. It can
+ask for a refresh and receive a later update if the value changes. The first
+read returns unknown when the owner has yet to publish.
+
+1. **Implement the shared read and notification contract.** Use protected,
+   Session-scoped ETS for published state and the existing view stream for
+   delivery to the UI. Keep a single writer per property. Attach a revision
+   and observation time to each publication. Make subscribing and reading the
+   initial value safe against a concurrent update by registering interest
+   before reading and comparing revisions. A refreshed timestamp alone
+   updates freshness without notifying subscribers of a value change.
+2. **Reuse the existing audio level sampler.** Extend the pattern in
+   `ba_audio_observer` to audio worker status. A read with refresh returns
+   the cached value and asks the owner to refresh asynchronously. Concurrent
+   readers share one pending refresh per property. On timeout, clear the
+   pending refresh and keep the last value with its age. Ignore a late reply
+   from a superseded request or previous worker. Invalidate published state
+   when its Session ends or its owner is replaced. Ordinary UI reads and
+   command replies should use published audio state without calling each
+   media worker. Keep detailed diagnostic reads on their explicit path.
+3. **Separate audio command acceptance from completion.** Return the request
+   ID and acceptance once local validation and enqueueing succeed. Publish
+   the requested state and the last confirmed state separately. The owner
+   reports completion, failure or supersession under that request ID. For
+   example, ON AIR can show starting until the native engine confirms it.
+   Keep permission and hardware transitions under their existing owners.
+4. **Apply the contract to membership and gossip.** Publish membership and
+   path status as join, ICE and leave progress through their existing
+   processes. Keep other Device reads responsive through those transitions.
+   Track graph collection and peer reads as requests with deadlines. Keep
+   signed gossip on the existing wire protocol. Measure queue delay
+   separately from handler time, then move waits or split queues where the
+   measurements show unrelated work is held up. Preserve revision ordering
+   and delivery rules for control messages.
+5. **Validate each step.** Unit tests cover an unknown first value, two
+   readers sharing a refresh, a changed reply, an unchanged reply, timeout
+   and a stale reply after restart. Hold an engine reply open in a focused
+   integration test and verify that UI status, chat and an unrelated control
+   respond before releasing it. Confirm the affected control remains pending
+   and then reports its real outcome. Run Regression 16 when the changes reach
+   membership and gossip to check join, graph coverage and on-air playback.
 
 ## Startup neighbour discovery
 

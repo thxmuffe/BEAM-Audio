@@ -30,7 +30,7 @@
 -export([init/1,handle_call/3,handle_cast/2,handle_info/2,format_status/1]).
 -export([introduce/3,continue_introduction/3,continue_wish/4,neighbour/3,path/3,path_closed/1,end_introductions/1]).
 -export([lapsed/3,banned/0,banned/1]).
--export([device_activity/0,recent_trace/0]).
+-export([device_activity/0,recent_trace/0,trace_stats/0]).
 -ifdef(TEST).
 -export([connection/2]).
 -endif.
@@ -147,6 +147,17 @@ recent_trace() ->
         [] -> []
     catch error:badarg -> [] end.
 
+trace_stats() ->
+    Table=ba_session_scope:table(?MODULE),Now=mono(),
+    try
+        Recent=ets:select(Table,[{{{trace_ms,'_'},'$1','$2'},[{'>','$1',Now-1000},{'=<','$1',Now}],['$2']}]),
+        #{received => trace_counter(Table,trace_index),last_second => lists:sum(Recent),
+          rejected => trace_counter(Table,trace_rejected)}
+    catch error:badarg -> null end.
+
+trace_counter(Table,Key) ->
+    case ets:lookup(Table,Key) of [{_,N}] -> N;[] -> 0 end.
+
 trace_received(#{author := Id},#{id := Id}) -> ok;
 trace_received(#{author := Author,subject := Subject,topic := Topic,revision := Rev,value := Value},#{records := Records}) ->
     case maps:find({Author,Subject,Topic},Records) of
@@ -160,12 +171,21 @@ trace_once(Key,Topic,Value) ->
     Table=ba_session_scope:table(?MODULE),
     case ets:insert_new(Table,{Key,true}) of
         true ->
-            Index=ets:update_counter(Table,trace_index,{2,1,?TRACE_SEEN_LIMIT,1},{trace_index,0}),
-            Slot={trace_slot,Index},
+            Index=ets:update_counter(Table,trace_index,1,{trace_index,0}),
+            Slot={trace_slot,(Index-1) rem ?TRACE_SEEN_LIMIT},
             [ets:delete(Table,Expired) || {_,Expired} <- ets:lookup(Table,Slot)],
             ets:insert(Table,{Slot,Key}),
+            count_recent(Table,mono()),
             append_trace(Table,Topic,Value);
         false -> ok
+    end.
+
+%% Reuse one slot per millisecond for an exact trailing second with bounded storage.
+count_recent(Table,Now) ->
+    Slot={trace_ms,((Now rem 1000)+1000) rem 1000},
+    case ets:lookup(Table,Slot) of
+        [{_,Now,_}] -> ets:update_counter(Table,Slot,{3,1});
+        _ -> ets:insert(Table,{Slot,Now,1})
     end.
 
 append_trace(Table,Topic,Value) ->
@@ -506,7 +526,9 @@ forget_neighbour(Peer,#{neighbour_records := Neighbours,records := Records,heard
     ba_gossip_events:path_closed(Peer),
     S#{neighbour_records := maps:remove(Peer,Neighbours),records := maps:without(Keys,Records),
        heard := maps:remove(Peer,Heard)}.
-rejected(S) -> S#{rejected := maps:get(rejected,S)+1}.
+rejected(S) ->
+    ets:update_counter(ba_session_scope:table(?MODULE),trace_rejected,1,{trace_rejected,0}),
+    S#{rejected := maps:get(rejected,S)+1}.
 format_status(Status) -> maps:map(fun(state,S) -> maps:with([id,rejected],S);(log,_) -> [];(_,_) -> redacted end,Status).
 
 broadcast(Kind,From,Packet,S) ->

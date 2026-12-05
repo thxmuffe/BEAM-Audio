@@ -271,7 +271,10 @@ under the Device's Inspect policy.
 Below the Device table, a blank line separates the four latest new signed
 gossip records the Inspector received, oldest to newest. Repeated deliveries,
 older revisions and locally sent records stay out of the feed. Chat shows its
-text and control gossip shows its topic. The Monitor requests connection
+text and control gossip shows its topic. Above the four lines, the Monitor
+counts new records since the local gossip process started, new records in
+the preceding second at refresh time, and incoming gossip it rejected.
+The Monitor requests connection
 readings across the Session and shows the number of replies and missing
 readings alongside gossip links, audio streams, and shortest-path ranges in
 Devices. The JSON snapshot includes both Session graphs. Devices along the

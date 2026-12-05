@@ -396,9 +396,14 @@ monitor_trace_keeps_new_incoming_gossip_in_arrival_order_test() ->
         S3=river(<<"B">>,Sign(Now-5,<<"stale">>),S2),
         S4=cast({make,self,<<"here">>,true},S3),
         ?assertEqual([<<"one">>],ba_gossip:recent_trace()),
-        _=lists:foldl(fun({Rev,Text},Acc) -> river(<<"B">>,Sign(Rev,Text),Acc) end,S4,
+        S5=lists:foldl(fun({Rev,Text},Acc) -> river(<<"B">>,Sign(Rev,Text),Acc) end,S4,
                      lists:zip(lists:seq(Now-3,Now),[<<"two">>,<<"three">>,<<"four">>,<<"five">>])),
-        ?assertEqual([<<"two">>,<<"three">>,<<"four">>,<<"five">>],ba_gossip:recent_trace())
+        ?assertEqual([<<"two">>,<<"three">>,<<"four">>,<<"five">>],ba_gossip:recent_trace()),
+        {noreply,_}=ba_gossip:handle_info({datagram,<<"B">>,<<"invalid">>},S5),
+        ?assertEqual(#{received => 5,last_second => 5,rejected => 1},ba_gossip:trace_stats()),
+        [ets:insert(ba_gossip,{Bucket,At-1000,Count}) ||
+            {Bucket,At,Count} <- ets:match_object(ba_gossip,{{trace_ms,'_'},'_','_'})],
+        ?assertEqual(#{received => 5,last_second => 0,rejected => 1},ba_gossip:trace_stats())
     end).
 
 monitor_trace_shows_an_ephemeral_record_once_test() ->
