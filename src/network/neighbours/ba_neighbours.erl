@@ -35,9 +35,11 @@ info(path_ready,S) ->
     {noreply,lost_neighbour(refresh(S#{active := #{}}))};
 info({reception_event,URL,connected},#{receptions := Receptions}=S) ->
     Next = S#{receptions := Receptions#{URL => true}},
-    %% Isolated: a Reception that came back may know where the others are.
+    %% A Reception that came back can introduce Devices outside the surviving
+    %% local links. Start with a new sample when there are neighbour slots left.
     {noreply,case Next of
-        #{startup := done,active := Active} when map_size(Active)=:=0 -> rejoin(cancel_retry(Next));
+        #{startup := done,active := Active,target := Target} when map_size(Active)<Target ->
+            search([],false,cancel_retry(Next));
         _ -> discover(Next)
     end};
 info({search_again,Ref},#{retry := Ref,state := authorized,startup := done,active := Active,target := Target}=S)

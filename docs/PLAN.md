@@ -39,8 +39,8 @@ restricted to the controller's public /32; Device UDP is allowed from and to
 any Internet IP, as well as within the private subnet.
 Check `azure-lab.py --status` on an existing Azure lab using the owner's Azure
 CLI session. Device placement and Web UI uploads still use SSH.
-If the Sweden and local graphs split again, capture the Reception registration
-state on both sides before reconnecting the lab Devices.
+When live testing resumes, verify that the Sweden and local graphs recover
+after a Reception restart with the registration check enabled.
 The earlier two-host build-and-test mode is retired; cross-host direct UDP and
 bidirectional chat had passed there. Next, run `--devices` on Azure for the
 first time, then test loss of Reception after bootstrap without stopping the

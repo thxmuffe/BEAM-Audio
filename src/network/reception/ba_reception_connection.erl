@@ -5,6 +5,7 @@
 -behaviour(gen_server).
 -export([start_link/1, valid_url/1]).
 -export([init/1, handle_call/3, handle_cast/2, handle_info/2, terminate/2, format_status/1]).
+-define(REGISTRATION_CHECK_MS,30000).
 start_link(Options) -> gen_server:start_link(?MODULE,Options,[]).
 valid_url(URL) when is_binary(URL), byte_size(URL) =< 512 ->
     try
@@ -104,14 +105,23 @@ handle_info({gun_up, Pid, http}, #{conn := Pid} = S) ->
 handle_info({gun_upgrade, Pid, Stream, [<<"websocket">>], _}, #{conn := Pid, stream := Stream} = S) -> {noreply, S};
 handle_info({gun_ws, Pid, Stream, {text, Text}}, #{conn := Pid, stream := Stream} = S) when byte_size(Text) =< 131072 ->
     try {noreply, incoming(json:decode(Text), S)} catch _:_ -> {noreply, retry(invalid_reception_message,S)} end;
+handle_info({gun_ws, Pid, Stream, close}, #{conn := Pid, stream := Stream} = S) ->
+    {noreply, retry(connection_closed,S)};
+handle_info({gun_ws, Pid, Stream, {close,_,_}}, #{conn := Pid, stream := Stream} = S) ->
+    {noreply, retry(connection_closed,S)};
 handle_info({gun_down, Pid, _, Reason, _}, #{conn := Pid} = S) -> {noreply, retry(Reason,S)};
-handle_info({'DOWN', _, process, Pid, _}, #{conn := Pid} = S) -> {noreply, retry(connection_closed,S)};
+handle_info({reception_socket_down,_,process,Pid,_},#{conn := Pid}=S) ->
+    {noreply,retry(connection_closed,S)};
 handle_info({'DOWN',_,process,Owner,_},S) -> handle_cast({detach,Owner},S);
 handle_info({handshake_timeout, Pid}, #{conn := Pid, ready := false} = S) -> {noreply, retry(handshake_timeout,S)};
 handle_info({gun_error, Pid, _, Reason}, #{conn := Pid} = S) -> {noreply, retry(Reason,S)};
 handle_info({gun_error, Pid, Reason}, #{conn := Pid} = S) -> {noreply, retry(Reason,S)};
 handle_info({gun_response, Pid, _, _, _, _}, #{conn := Pid} = S) -> {noreply, retry(http_upgrade_rejected,S)};
 handle_info({lookup_timeout,Request},S) -> {noreply,lookup_reply(Request,{error,lookup_timeout},S)};
+handle_info({timeout,Ref,check_registration},#{registration_check := Ref,presence_pending := true}=S) ->
+    {noreply,retry(registration_timeout,S)};
+handle_info({timeout,Ref,check_registration},#{registration_check := Ref,ready := true}=S) ->
+    {noreply,check_registration(S)};
 handle_info(_, S) -> {noreply, S}.
 open(Family, #{url := URL} = S) ->
     #{scheme := Scheme, host := Host} = U = uri_string:parse(URL),
@@ -123,7 +133,7 @@ open(Family, #{url := URL} = S) ->
         ResolvedOpts = case Family of undefined -> Opts; _ -> Opts#{tcp_opts => [Family]} end,
         Options = case TLS of true -> ResolvedOpts#{tls_opts => tls_options()}; false -> ResolvedOpts end,
         {ok, Pid} = gun:open(binary_to_list(Host), Port, Options),
-        monitor(process, Pid),
+        erlang:monitor(process,Pid,[{tag,reception_socket_down}]),
         erlang:send_after(10000, self(), {handshake_timeout, Pid}),
         S#{conn := Pid}
     catch _:_ -> retry(connect_failed,S) end.
@@ -132,10 +142,10 @@ incoming(#{<<"op">> := <<"challenge">>, <<"v">> := 1, <<"nonce">> := Nonce}, S)
     Sig = crypto:sign(eddsa, none, <<"beamaudio-reception/v1:", Nonce/binary>>, [maps:get(private, S), ed25519]),
     ok = ws(#{op => <<"hello">>,v => 1,id => maps:get(identity,S),signature => binary:encode_hex(Sig)},S),S;
 incoming(#{<<"op">> := <<"ready">>, <<"v">> := 1, <<"id">> := Id}, S) ->
-    Id = maps:get(identity,S), Next = S#{ready := true, backoff := 500, error := null},
-    [ws(#{op => <<"open">>, session => Session, mailbox => Cap}, Next) || {Cap, Session} <- maps:to_list(maps:get(boxes, S))],
-    ws(#{op => <<"watch">>, nodes => maps:get(watch, S)}, Next),
-    notify(connected, Next), Next;
+    Id=maps:get(identity,S),
+    Next=check_registration(S#{ready := true,backoff := 500,error := null}),
+    [notify(connected,Next) || maps:get(ready,Next)],
+    Next;
 incoming(#{<<"op">> := <<"delivery">>, <<"from">> := From, <<"mailbox">> := Cap, <<"payload">> := Payload}, #{boxes := Boxes} = S) ->
     Delivery = case {maps:find(Cap, Boxes), Payload} of
         {{ok, Session}, #{<<"session">> := Session}} -> notify({delivery, From, Cap, Payload}, S);
@@ -147,11 +157,13 @@ incoming(#{<<"op">> := <<"turn">>, <<"v">> := 1, <<"servers">> := Servers}, S)
         when is_list(Servers), length(Servers) =< 4 ->
     ok = ba_reception_sup:turn(maps:get(url, S), [turn_server(T) || T <- Servers]), S;
 incoming(#{<<"op">> := <<"presence">>, <<"online">> := Online}, S) when is_list(Online), length(Online) =< 256 ->
-    notify({presence, Online}, S), S#{online := Online};
+    notify({presence, Online}, S), S#{online := Online,presence_pending => false};
 incoming(#{<<"op">> := <<"found">>,<<"request">> := Request,<<"owners">> := Owners},S)
         when is_list(Owners),length(Owners)=<16 ->
     true=lists:all(fun(Id) -> ba_hex:valid(Id,64) end,Owners),
     lookup_reply(Request,{ok,Owners},S);
+incoming(#{<<"op">> := <<"error">>, <<"error">> := <<"unauthenticated">>}, S) ->
+    retry(registration_lost,S);
 incoming(#{<<"op">> := <<"error">>, <<"request">> := Request, <<"error">> := Error}, S) ->
     notify({error, Request, Error}, S), lookup_reply(Request,{error,Error},S#{error := Error});
 incoming(_, S) -> S.
@@ -164,12 +176,23 @@ lookup_reply(Request,Reply,S) ->
         {From,Rest} -> gen_server:reply(From,Reply),S#{lookups := Rest};
         error -> S
     end.
+%% A socket can appear open after Reception loses its registrations. Replay
+%% the idempotent mailbox opens, then use the watch reply as a round trip.
+check_registration(#{boxes := Boxes,watch := Watch}=S) ->
+    Opens=[#{op => <<"open">>,session => Session,mailbox => Cap} || {Cap,Session} <- maps:to_list(Boxes)],
+    case lists:all(fun(Message) -> ws(Message,S)=:=ok end,Opens++[#{op => <<"watch">>,nodes => Watch}]) of
+        true ->
+            Ref=erlang:start_timer(?REGISTRATION_CHECK_MS,self(),check_registration),
+            S#{registration_check => Ref,presence_pending => true};
+        false -> retry(registration_send_failed,S)
+    end.
 retry(Reason,S) -> retry(ba_diagnostics:count(Reason,S)).
 retry(#{conn := Pid, backoff := Delay} = S) ->
+    [erlang:cancel_timer(Ref) || {ok,Ref} <- [maps:find(registration_check,S)]],
     maps:foreach(fun(_,From) -> gen_server:reply(From,{error,disconnected}) end,maps:get(lookups,S,#{})),
     case Pid of undefined -> ok; _ -> try gun:close(Pid) catch _:_ -> ok end end,
     erlang:send_after(Delay + rand:uniform(250), self(), connect), notify(disconnected, S),
-    S#{conn := undefined, stream := undefined, ready := false, online := [],lookups := #{},
+    (maps:without([registration_check,presence_pending],S))#{conn := undefined, stream := undefined, ready := false, online := [],lookups := #{},
        error := <<"Connection failed. Check the reception URL and TLS trust.">>, backoff := min(10000, Delay * 2)}.
 maybe_ws(Msg, #{ready := true} = S) -> ws(Msg, S);
 maybe_ws(_, _) -> ok.

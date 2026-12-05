@@ -23,3 +23,30 @@ reception_url_validation_test() ->
     [?assertNot(ba_reception_connection:valid_url(U)) || U <- [<<"ws://public.example/reception">>,
         <<"wss://user:secret@reception.example/reception">>, <<"wss://reception.example/reception#secret">>,
         <<"wss://reception.example/reception?x=y">>, <<"wss://reception.example/other">>, <<"not a URL">>]].
+
+registration_refresh_reopens_mailboxes_and_recovers_on_timeout_test() ->
+    URL= <<"wss://reception.example/reception">>, Ref=make_ref(),
+    S=#{owner => self(),url => URL,conn => self(),stream => stream,ready => true,
+        boxes => #{<<"cap">> => <<"session">>},watch => [],online => [],lookups => #{},
+        backoff => 500,error => null,registration_check => Ref},
+    {noreply,#{registration_check := FirstCheck,presence_pending := true}=Waiting}=
+        ba_reception_connection:handle_info({timeout,Ref,check_registration},S),
+    ?assertEqual(#{<<"op">> => <<"open">>,<<"session">> => <<"session">>,<<"mailbox">> => <<"cap">>},outgoing()),
+    ?assertEqual(#{<<"op">> => <<"watch">>,<<"nodes">> => []},outgoing()),
+    Frame=iolist_to_binary(json:encode(#{op => <<"presence">>,online => []})),
+    {noreply,#{presence_pending := false}=Ready}=
+        ba_reception_connection:handle_info({gun_ws,self(),stream,{text,Frame}},Waiting),
+    receive {reception,URL,{presence,[]}} -> ok after 1000 -> error(no_presence) end,
+    erlang:cancel_timer(FirstCheck),
+    {noreply,#{registration_check := SecondCheck}=Pending}=
+        ba_reception_connection:handle_info({timeout,FirstCheck,check_registration},Ready),
+    _=outgoing(),_=outgoing(),
+    ?assertMatch({noreply,#{ready := false,conn := undefined,boxes := #{<<"cap">> := <<"session">>},
+        diagnostics := #{last_error := registration_timeout}}},
+        ba_reception_connection:handle_info({timeout,SecondCheck,check_registration},Pending)),
+    receive {reception,URL,disconnected} -> ok after 1000 -> error(no_disconnect) end,
+    receive connect -> ok after 1000 -> error(no_reconnect) end.
+
+outgoing() ->
+    receive {'$gen_cast',{ws_send,_,stream,{text,Frame}}} -> json:decode(Frame)
+    after 1000 -> error(no_registration_frame) end.

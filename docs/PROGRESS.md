@@ -11,6 +11,18 @@ on streams to all ten Sweden listeners. The iPhone was absent at the final
 check. The restart restored discovery without a code or Reception deployment
 change. Why the Sweden registrations stopped appearing remains unverified.
 
+When the partition recurred, fresh lookups from both networks returned the
+three local Devices and none of the Sweden Devices. Render logged repeated
+Reception restarts. The client now refreshes its mailbox registrations every
+30 seconds, using a presence reply to check that Reception responds. A
+missing reply, lost authentication or closed WebSocket reconnects the client.
+When Reception returns, Devices below their neighbour target take a fresh
+sample while retaining their existing paths.
+
+The earlier implementation passed the focused tests and a local Reception
+restart check. Sweden Device 5 also reached both Macs and the iPhone with
+that build. The final source revision and full lab rollout remain unverified.
+
 ## 100-Device load follow-up
 
 The Mac hardware name is cached per VM. Gossip reuses signature verification
