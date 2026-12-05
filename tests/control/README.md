@@ -62,9 +62,14 @@ on air. The test records the next 30 seconds (`--audio-seconds`) and checks
 that every listener opened its speaker, accepted audio and measured the
 tone at native output. It also checks for a matching signed delivery promise
 for each listener, paced feed requests and a maximum of two upstream workers.
-Immediately before going off air, the test reads the live UDP neighbours and
-both endpoints of each media connection. It verifies one sending provider per
-listener and a held second connection when another neighbour confirmed a feed.
+Before going on air and again before going off air, the test reads each
+Device's local Erlang graph and checks that it includes itself and every
+recorded neighbour once. The merged graph must cover every Device and
+provide an open audio path from the publisher to every listener while on air.
+At both stages the test also calls the production Monitor API and requires a
+complete report within 12 seconds, with a 10-second collection deadline.
+It verifies one sending provider per listener and a held second connection
+when another neighbour confirmed a feed.
 The 1000-Device run defaults to control only.
 
 The per-Device JSONL files contain timestamped gossip record metadata, stream
@@ -75,7 +80,9 @@ The summary identifies missing and repeated listen
 attempts and reports stream churn within the window. The neighbour and media
 maps are `neighbours.md` and `streams.md`. The Erlang probe assembles the graphs
 with `ba_connection_map` before shutdown and writes the nodes, edges, endpoint
-states and packet counts directly to `connections.json`. Files are under
+states and packet counts directly to `connections.json`. The quiet graph is
+saved as `connections-quiet.json`. The two Monitor readings are saved as
+`monitor-quiet.json` and `monitor-on-air.json`. Files are under
 `builds/test-artifacts/session-load-audio-*` by default, or in the new directory
 specified by `--audio-output`. The native output meter measures rendered sound.
 On macOS and Windows the tone can be audible. Linux uses its headless output sink.

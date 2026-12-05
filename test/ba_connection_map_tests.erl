@@ -68,6 +68,24 @@ graph_statistics_count_paths_in_nodes_test() ->
     ?assertMatch(#{neighbour_connections := 3,stream_connections := 3,open_streams := 3,held_streams := 1,
         neighbour_path_nodes := #{min := 2,max := 4},active_stream_path_nodes := #{min := 2,max := 3}},Stats).
 
+sixteen_device_graphs_include_every_local_neighbour_and_relay_test() ->
+    Devices=[list_to_binary(io_lib:format("~2..0B",[N])) || N <- lists:seq(1,16)],
+    [Publisher|_]=Devices,
+    Pairs=lists:zip(lists:droplast(Devices),tl(Devices)),
+    Quiet=[snapshot(D,[B || {A,B} <- Pairs++[{Y,X} || {X,Y} <- Pairs],A=:=D],[]) || D <- Devices],
+    [begin
+        {ok,#{neighbour_graph := #{nodes := Nodes}}}=ba_connection_map:merge([S]),
+        ?assertEqual(lists:sort([D|Neighbours]),Nodes)
+     end || #{<<"device">> := D,<<"neighbours">> := Neighbours}=S <- Quiet],
+    {ok,#{neighbour_graph := #{nodes := Devices},stream_graph := #{nodes := Devices,edges := []},
+          stats := #{neighbour_path_nodes := #{min := 2,max := 16}}}}=ba_connection_map:merge(Quiet),
+    OnAir=[S#{<<"media">> := [endpoint(<<"provider">>,B,A,false,9) || {A,B} <- Pairs,A=:=D]++
+                            [endpoint(<<"receiver">>,A,A,false,0) || {A,B} <- Pairs,B=:=D]}
+           || #{<<"device">> := D}=S <- Quiet],
+    {ok,#{stream_graph := #{nodes := Devices,edges := [#{provider := Publisher}|_]},
+          stats := #{open_streams := 15,active_stream_path_nodes := #{min := 2,max := 16}}}}=
+        ba_connection_map:merge(OnAir).
+
 server_routed_gossip_is_visible_and_excluded_from_direct_paths_test() ->
     A=(snapshot(<<"a">>,[<<"b">>],[]))#{<<"relayed">> => [<<"b">>,<<"c">>]},
     {ok,Graph}=ba_connection_map:merge([A]),

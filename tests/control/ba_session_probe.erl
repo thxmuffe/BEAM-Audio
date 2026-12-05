@@ -38,6 +38,16 @@ command(#{<<"op">> := <<"load_audio_record">>,<<"path">> := Path},_,_) ->
     ba_stream_trace:start(Path);
 command(#{<<"op">> := <<"load_audio_sample">>},_,_) -> ba_stream_trace:sample();
 command(#{<<"op">> := <<"connection_snapshot">>},_,_) -> result(ba_connection_map:snapshot());
+command(#{<<"op">> := <<"local_connection_graph">>},_,_) ->
+    {ok,Snapshot}=ba_connection_map:snapshot(),
+    {ok,Graph}=ba_connection_map:merge([Snapshot]),
+    result({ok,#{snapshot => Snapshot,graph => Graph}});
+command(#{<<"op">> := <<"monitor_connection_graph">>,<<"path">> := Path,<<"t_max_ms">> := Max},_,_) ->
+    case ba_device_api:request(#{<<"method">> => <<"monitor">>,<<"full_graph">> => true,<<"t_max_ms">> => Max}) of
+        #{<<"error">> := null,<<"result">> := Frame} ->
+            result(file:write_file(Path,[json:encode(Frame),$\n],[exclusive]));
+        #{<<"error">> := Error} -> result({error,Error})
+    end;
 command(#{<<"op">> := <<"connection_graph">>,<<"snapshots">> := Snapshots,<<"path">> := Path},_,_) ->
     case ba_connection_map:merge(Snapshots) of
         {ok,Graph} -> result(file:write_file(Path,[json:encode(Graph),$\n],[exclusive]));

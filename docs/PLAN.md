@@ -20,6 +20,11 @@ history and the 2026-11-21 on-device checklists, is in git history.
 The owner confirmed that a fresh join works after deployment. Check Monitor
 coverage on the live mesh.
 
+After graph validation, review incoming and outgoing message flow through
+Device, the Device handler, the UI bridge and gossip. Identify which calls,
+queues and hardware operations can delay unrelated work before changing
+process ownership or concurrency.
+
 The CLI can start an audio-disabled Device and ask for responding Session
 Devices using a bounded Quiescence request. Update participating builds and
 check it on a live, connected Session; unreachable and older Devices cannot be

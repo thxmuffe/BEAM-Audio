@@ -5,6 +5,8 @@ import json
 import time
 
 UPSTREAM_LIMIT = 2
+MONITOR_MAX_MS = 10000
+MONITOR_DEADLINE_S = 12
 
 
 async def device_command(peer, method, **values):
@@ -23,9 +25,9 @@ async def probe(peer, op, **values):
 async def exercise(peers, publisher, seconds, output):
     await asyncio.gather(*(device_command(p, "policy", key="speaker", value="always")
                            for p in peers if p is not publisher))
-    graph = dict(zip((p.id for p in peers), await asyncio.gather(
-        *(p.ask("load_neighbours") for p in peers))))
-    initial = {device: sorted(view["neighbours"]) for device, view in graph.items()}
+    quiet, initial, failures = await read_graphs(peers, publisher, output / "connections-quiet.json")
+    failures.extend(check_session_graph(quiet, initial, publisher.id, on_air=False))
+    failures.extend(await check_monitor_graph(publisher, initial, output / "monitor-quiet.json", on_air=False))
     print(f"Recording {seconds:g}s of on-air activity in {output}", flush=True)
     await asyncio.gather(*(probe(p, "load_audio_record", path=str(output / f"{p.id}.jsonl")) for p in peers))
     began = time.time_ns() // 1000
@@ -35,9 +37,10 @@ async def exercise(peers, publisher, seconds, output):
         while time.monotonic() < deadline:
             await asyncio.gather(*(probe(p, "load_audio_sample") for p in peers))
             await asyncio.sleep(min(1, max(0, deadline - time.monotonic())))
-        snapshots = await asyncio.gather(*(probe(p, "connection_snapshot") for p in peers))
-        graph_path = output / "connections.json"
-        await probe(publisher, "connection_graph", snapshots=snapshots, path=str(graph_path))
+        graph, _, local_failures = await read_graphs(peers, publisher, output / "connections.json")
+        failures.extend(local_failures)
+        failures.extend(check_session_graph(graph, initial, publisher.id, on_air=True))
+        failures.extend(await check_monitor_graph(publisher, initial, output / "monitor-on-air.json", on_air=True))
     finally:
         # Release the audio workload before draining the trace files. Events
         # at or after the window's cutoff are excluded from the assertions.
@@ -45,11 +48,91 @@ async def exercise(peers, publisher, seconds, output):
             await device_command(publisher, "capability", capability="broadcast", enabled=False)
         finally:
             await asyncio.gather(*(probe(p, "load_audio_stop") for p in peers))
-    graph = json.loads(graph_path.read_text(encoding="utf-8"))
-    return analyze_audio(graph, publisher.id, initial, began, seconds, output)
+    if failures:
+        print("Graph assertions failed:\n  " + "\n  ".join(failures), flush=True)
+    return analyze_audio(graph, publisher.id, initial, began, seconds, output, failures)
 
 
-def analyze_audio(graph, publisher, initial, began, seconds, output):
+async def read_graphs(peers, requester, path):
+    readings = await asyncio.gather(*(probe(p, "local_connection_graph") for p in peers))
+    snapshots = []
+    neighbours = {}
+    failures = []
+    for peer, reading in zip(peers, readings):
+        snapshot, local = reading["snapshot"], reading["graph"]
+        snapshots.append(snapshot)
+        neighbours[peer.id] = sorted(snapshot["neighbours"])
+        expected = set(snapshot["neighbours"] + snapshot["direct"] + snapshot["relayed"]) - {peer.id}
+        nodes = local["neighbour_graph"]["nodes"]
+        edges = local["neighbour_graph"]["edges"]
+        neighbours_on_graph = {edge["a"] if edge["b"] == peer.id else edge["b"] for edge in edges}
+        if (len(nodes) != len(expected) + 1 or set(nodes) != expected | {peer.id}
+                or len(edges) != len(expected) or neighbours_on_graph != expected
+                or any(peer.id not in (e["a"], e["b"]) for e in edges)):
+            failures.append(f"{path.stem}: local graph for {peer.id[:12]} must contain itself and each neighbour once")
+        expected_audio = {peer.id, *(e["peer"] for e in snapshot["media"])}
+        if local["stream_graph"]["nodes"] != sorted(expected_audio):
+            failures.append(f"{path.stem}: local audio graph for {peer.id[:12]} differs from media endpoints")
+    await probe(requester, "connection_graph", snapshots=snapshots, path=str(path))
+    return json.loads(path.read_text(encoding="utf-8")), neighbours, failures
+
+
+async def check_monitor_graph(requester, expected, path, on_air):
+    start = time.monotonic()
+    await probe(requester, "monitor_connection_graph", path=str(path), t_max_ms=MONITOR_MAX_MS)
+    elapsed = time.monotonic() - start
+    frame = json.loads(path.read_text(encoding="utf-8"))
+    coverage = frame.get("graph_coverage", {})
+    graph = frame.get("graph")
+    errors = []
+    if (frame.get("graph_scope") != "session" or coverage.get("reported") != len(expected)
+            or coverage.get("missing") != []):
+        errors.append(f"{path.stem}: incomplete Monitor graph {coverage}; expected {len(expected)} reports")
+    if elapsed > MONITOR_DEADLINE_S:
+        errors.append(f"{path.stem}: Monitor graph took {elapsed:.2f}s (limit {MONITOR_DEADLINE_S}s)")
+    if graph is None:
+        errors.append(f"{path.stem}: Monitor returned no graph")
+    else:
+        errors.extend(f"{path.stem}: {error}" for error in check_session_graph(graph, expected, requester.id, on_air))
+    print(f"{path.stem}: Monitor received {coverage.get('reported', 0)}/{len(expected)} graph reports in {elapsed:.2f}s",
+          flush=True)
+    return errors
+
+
+def check_session_graph(graph, expected, publisher, on_air):
+    expected_ids = set(expected)
+    graph_errors = []
+    for label, ids in (("reporting Devices", graph["devices"]), ("neighbour nodes", graph["neighbour_graph"]["nodes"]),
+                       ("stream nodes", graph["stream_graph"]["nodes"])):
+        if sorted(ids) != sorted(expected_ids):
+            graph_errors.append(f"{label}: missing {len(expected_ids - set(ids))}, unexpected or repeated "
+                                f"{len(ids) - len(expected_ids & set(ids))}")
+    links = [(e["a"], e["b"]) for e in graph["neighbour_graph"]["edges"] if e["route"] == "direct"]
+    if reachable(publisher, links + [(b, a) for a, b in links]) != expected_ids:
+        graph_errors.append("neighbour graph does not connect every Device via direct gossip links")
+    streams = graph["stream_graph"]["edges"]
+    if not on_air and streams:
+        graph_errors.append("quiet graph already contains stream edges")
+    if on_air:
+        active = [(e["provider"], e["listener"]) for e in streams if e["open"] and not e["held"]]
+        if reachable(publisher, active) != expected_ids:
+            graph_errors.append("on-air graph has no open audio path from the publisher to every Device")
+    return graph_errors
+
+
+def reachable(start, links):
+    neighbours = defaultdict(set)
+    for a, b in links:
+        neighbours[a].add(b)
+    seen, pending = {start}, [start]
+    for node in pending:
+        next_nodes = neighbours[node] - seen
+        pending.extend(next_nodes)
+        seen.update(next_nodes)
+    return seen
+
+
+def analyze_audio(graph, publisher, initial, began, seconds, output, graph_failures):
     cutoff = began + int(seconds * 1_000_000)
     rows = {}
     for device, neighbours in initial.items():
@@ -60,6 +143,7 @@ def analyze_audio(graph, publisher, initial, began, seconds, output):
             neighbours, device == publisher)
     counts = inspect_connections(graph, publisher, rows, output)
     result = {"publisher": publisher, "started_us": began, "seconds": seconds, **counts,
+              "graph_failures": graph_failures,
               "devices": rows, "failures": {p: r["failures"] for p, r in rows.items() if r["failures"]}}
     (output / "summary.json").write_text(json.dumps(result, indent=2) + "\n", encoding="utf-8")
     listeners = [row for device, row in rows.items() if device != publisher]
@@ -76,9 +160,10 @@ def analyze_audio(graph, publisher, initial, began, seconds, output):
         **{key: sum(r[key] for r in rows.values()) for key in
            ("duplicates", "duplicate_observations_dropped", "stream_created", "stream_start_failed",
             "stream_deleted", "stream_held", "stream_resumed")},
-        **counts, "failed_devices": len(result["failures"]), "audio_report": str(output / "summary.json"),
+        **counts, "failed_devices": len(result["failures"]), "graph_failures": len(graph_failures),
+        "audio_report": str(output / "summary.json"),
     }), flush=True)
-    return not result["failures"]
+    return not result["failures"] and not graph_failures
 
 
 def summarize(events, neighbours, is_publisher):

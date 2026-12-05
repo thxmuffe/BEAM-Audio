@@ -1,5 +1,15 @@
 # Current implementation and validation
 
+## Session graph regression
+
+The 16- and 100-Device audio regressions check each local Erlang graph and
+require complete Monitor graphs before and during playback. The 16-Device
+loopback run received all reports in 2.40 s quiet and 2.47 s on air. Both
+graph checks passed with 39 neighbour links, and the on-air graph had 15
+active and 15 held streams. All 15 listeners rendered the tone. The overall
+regression failed because one Device's gossip signed two seek requests
+487.766 ms apart. The focused graph and Monitor unit tests passed.
+
 ## Session Device activity — 2026-12-05
 
 The Devices page shows a colored bullet beside each live Session Device's
