@@ -10,33 +10,52 @@ input_changed(Pid) -> gen_server:cast(Pid,input_changed).
 control(Pid,Control,Desired,Id) -> gen_server:cast(Pid,{control,Control,Desired,Id}).
 init(Owner) ->
     process_flag(trap_exit,true),monitor(process,Owner),
-    {ok,#{owner => Owner,contracts => [],errors => #{},retry => undefined},{continue,reconcile}}.
+    {ok,#{owner => Owner,contracts => [],errors => #{},retry => undefined,actions => #{},waiting => #{}},{continue,reconcile}}.
 handle_continue(reconcile,S) -> {noreply,reconcile(S)}.
 handle_call(_,_,S) -> {reply,{error,unsupported},S}.
 handle_cast(changed,S) -> {noreply,queue(S#{errors := #{}})};
 handle_cast(input_changed,S) -> {noreply,queue(S)};
-handle_cast({control,Control,Desired,Id},#{owner := Owner}=S) ->
-    case ba_audio_controls:current(Control,Id) of
-        true ->
-            Result=try ba_audio_controls:apply_request(Control,Desired)
-                catch error:{badmatch,{error,Reason}} -> {error,Reason};
-                      exit:{timeout,_} -> {error,audio_control_timed_out};
-                      _:_ -> {error,audio_control_failed}
-                end,
-            Owner ! {audio_control_applied,self(),Control,Id,Result},
-            Next=case {Control,Desired,Result} of
-                {speaker,false,ok} -> S#{confirm_mute => Id};
-                {speaker,_,_} -> maps:remove(confirm_mute,S);
-                _ -> S
-            end,
-            {noreply,queue(Next#{errors := #{}})};
-        false -> {noreply,S}
-    end;
+handle_cast({control,Control,Desired,Id},S) ->
+    {noreply,submit_control(Control,Desired,Id,S)};
 handle_cast(_,S) -> {noreply,S}.
 handle_info(reconcile,S) -> {noreply,reconcile(maps:remove(queued,S))};
 handle_info({timeout,Ref,retry},#{retry := Ref}=S) -> {noreply,queue(S#{retry := undefined})};
-handle_info({'DOWN',_,process,_,_},S) -> {stop,normal,S};
+handle_info({'DOWN',_,process,Owner,_},#{owner := Owner}=S) -> {stop,normal,S};
+handle_info({'DOWN',Ref,process,_,Outcome},#{actions := Actions}=S) ->
+    case [Control || {Control,#{monitor := Monitor}} <- maps:to_list(Actions),Monitor=:=Ref] of
+        [Control] -> {noreply,control_done(Control,Outcome,S)};
+        [] -> {noreply,S}
+    end;
 handle_info(_,S) -> {noreply,S}.
+
+submit_control(Control,Desired,Id,#{actions := Actions,waiting := Waiting}=S) ->
+    case {ba_audio_controls:current(Control,Id),maps:is_key(Control,Actions)} of
+        {false,_} -> S;
+        {true,true} -> S#{waiting := Waiting#{Control => {Desired,Id}}};
+        {true,false} ->
+            {Pid,Ref}=ba_session_scope:spawn_monitor(fun() -> exit({applied,apply_control(Control,Desired)}) end),
+            S#{actions := Actions#{Control => #{pid => Pid,monitor => Ref,desired => Desired,id => Id}}}
+    end.
+apply_control(Control,Desired) ->
+    try ba_audio_controls:apply_request(Control,Desired)
+    catch error:{badmatch,{error,Reason}} -> {error,Reason};
+          exit:{timeout,_} -> {error,audio_control_timed_out};
+          _:_ -> {error,audio_control_failed}
+    end.
+control_done(Control,Outcome,#{owner := Owner,actions := Actions,waiting := Waiting}=S) ->
+    {#{id := Id,desired := Desired},Running}=maps:take(Control,Actions),
+    Result=case Outcome of {applied,Value} -> Value;_ -> {error,audio_control_failed} end,
+    Owner ! {audio_control_applied,self(),Control,Id,Result},
+    Next=case {Control,Desired,Result} of
+        {speaker,false,ok} -> S#{confirm_mute => Id};
+        {speaker,_,_} -> maps:remove(confirm_mute,S);
+        _ -> S
+    end,
+    Ready=queue(Next#{actions := Running,errors := #{}}),
+    case maps:take(Control,Waiting) of
+        {{Then,LaterId},Rest} -> submit_control(Control,Then,LaterId,Ready#{waiting := Rest});
+        error -> Ready
+    end.
 %% Several input notifications can represent one transition. Read the current
 %% values once after already queued notifications have been handled.
 queue(#{queued := true}=S) -> S;
@@ -53,12 +72,12 @@ reconcile(S) ->
     %% The mic button is on but Recording is not allowed: with Ask, raise a
     %% request this Device's user answers in Requests (deduplicated there).
     case ba_settings:get(mic_live,false)=:=true andalso not maps:get(microphone,Gates,false) of
-        true -> ba_requests:approve(microphone,<<"local">>);
+        true -> ba_device_config:request_async(microphone,<<"local">>);
         false -> ok
     end,
     %% Likewise the speaker: unmuted while Playback is not allowed.
     case ba_settings:get(muted,false)=/=true andalso not maps:get(speaker,Gates,false) of
-        true -> ba_requests:approve(speaker,<<"local">>);
+        true -> ba_device_config:request_async(speaker,<<"local">>);
         false -> ok
     end,
     Requested=Gates#{microphone := maps:get(microphone,Gates) andalso ba_settings:get(mic_live,false) =:= true,
@@ -74,16 +93,16 @@ reconcile(S) ->
             ok=ba_audio_sup:ensure_started(),
             Connected=S,
             Captured=lists:foldl(fun(K,Acc) -> capture(K,maps:get(K,Consent),Acc) end,Connected,[microphone,broadcast]),
-            View=ba_audio_receiver:snapshot(),
+            View=ba_audio_receiver:published_snapshot(),
             {Pub,_}=ba_authentication:identity(),Self=binary:encode_hex(Pub),
             Local=[ba_audio:describe(P) || P <- ba_audio:sources()],
             Publish=[{publish,P,maps:get(source_key,O),ba_device_state:contract(Session,Self,#{receiver => P,source => maps:get(source_key,O)})}
                 || P <- Contacts,not ba_device_state:blocked(P),O <- Local],
-            Offers=[O || O <- maps:get(offers,View),not ba_device_state:blocked(maps:get(device,O))],
+            Offers=[O || O <- maps:get(offers,View,[]),not ba_device_state:blocked(maps:get(device,O))],
             %% "Open your speakers": an ON AIR Device's offer asks this Device's
             %% Playback consent; with Ask, its user sees which Device asks.
             case maps:get(speaker,Gates) of
-                false -> [ba_requests:approve(speaker,maps:get(device,O)) || O <- Offers];
+                false -> [ba_device_config:request_async(speaker,maps:get(device,O)) || O <- Offers];
                 true -> ok
             end,
             Receive=case maps:get(speaker,Consent) of
@@ -103,7 +122,7 @@ reconcile(S) ->
             Wanted=lists:sublist(Existing++[C || C <- lists:usort(Forward),not lists:member(C,Existing)],32),
             [ba_audio_receiver:clear_contract(D,P,K) || {D,P,K,_}=C <- maps:get(contracts,S),not lists:member(C,Wanted)],
             [ba_audio_receiver:set_contract(D,P,K,C,1) || {D,P,K,C} <- Wanted],
-            Subs=maps:get(subscriptions,View),
+            Subs=maps:get(subscriptions,View,#{}),
             [ba_audio_receiver:stop(Id) || {Id,I} <- maps:to_list(Subs),
                 not maps:get(speaker,Consent) orelse ba_device_state:blocked(maps:get(device,I))],
             Playback=case maps:get(speaker,Consent) of
@@ -116,14 +135,14 @@ reconcile(S) ->
                     end || O <- Offers],
                     [ba_audio_receiver:playback(Id,start) || {Id,#{state := active,playing := false}} <- maps:to_list(Subs)]
             end,
-            NextView=ba_audio_receiver:snapshot(),
+            NextView=ba_audio_receiver:published_snapshot(),
             Speaker=case maps:get(speaker,Consent) of
                 false -> #{state => disabled};
                 true ->
-                    Failures=[R || {error,R} <- Playback]++[maps:get(error,I) || I <- maps:values(maps:get(subscriptions,NextView)),
+                    Failures=[R || {error,R} <- Playback]++[maps:get(error,I) || I <- maps:values(maps:get(subscriptions,NextView,#{})),
                         maps:get(playing,I,false),maps:is_key(error,I)],
                     Playing=lists:any(fun(I) -> maps:get(playing,I,false) andalso maps:get(state,I)=:=active andalso maps:get(mix_ready,I,false) end,
-                        maps:values(maps:get(subscriptions,NextView))),
+                        maps:values(maps:get(subscriptions,NextView,#{}))),
                     case Failures of
                         [Reason|_] -> #{state => error,error => printable(Reason)};
                         [] -> #{state => case Playing of true -> running;false -> ready end}
@@ -136,7 +155,7 @@ reconcile(S) ->
             end,
             %% A Device is on air while it sends sound to the Session: this Device
             %% when it publishes a source, a peer when it offers one.
-            OnAirNow=lists:usort([Self || Local=/=[]]++[maps:get(device,O) || O <- maps:get(offers,View)]),
+            OnAirNow=lists:usort([Self || Local=/=[]]++[maps:get(device,O) || O <- maps:get(offers,View,[])]),
             Reported=report_audio(Audio,Captured),
             Pending=lists:any(fun(#{state := State}) -> State=:=waiting_for_clock end,maps:values(Audio))
                 orelse lists:any(fun({error,_}) -> true;(_) -> false end,Playback),
@@ -151,7 +170,11 @@ report_audio(Audio,#{owner := Owner}=S) ->
     case maps:take(confirm_mute,S) of
         {Id,Next} ->
             case ba_audio_controls:current(speaker,Id) of
-                true -> Owner ! {audio_control_finished,self(),speaker,Id,ba_audio_controls:confirm_mute()};
+                true ->
+                    Worker=self(),
+                    ba_session_scope:spawn(fun() ->
+                        Owner ! {audio_control_finished,Worker,speaker,Id,ba_audio_controls:confirm_mute()}
+                    end);
                 false -> ok
             end,
             Next;
@@ -180,6 +203,7 @@ capture(K,true,S) ->
     S#{audio => (maps:get(audio,S,#{}))#{K => Result},errors := Errors}.
 printable(R) when is_binary(R) -> R;
 printable(R) -> iolist_to_binary(io_lib:format("~p",[R])).
-terminate(_,_) ->
+terminate(_,#{actions := Actions}) ->
+    [exit(Pid,kill) || #{pid := Pid} <- maps:values(Actions)],
     [try ba_audio_capture:stop(K) catch exit:_ -> ok end || K <- [microphone,broadcast]],
     case ba_session_scope:whereis(ba_audio_receiver) of undefined -> ok;_ -> try ba_audio_receiver:stop() catch exit:_ -> ok end end,ok.

@@ -19,36 +19,65 @@ lookup(URL,Cap) ->
         Error -> Error
     catch exit:_ -> {error,reception_unavailable} end.
 send(To,Type,Packet) ->
-    try gen_server:call(ba_session_scope:ref(?MODULE),{send,To,Type,Packet}) catch exit:_ -> {error,unavailable} end.
-status() -> gen_server:call(ba_session_scope:ref(?MODULE),status).
+    case published() of
+        #{send := S} ->
+            case route_packet(To,Type,Packet,S) of
+                {error,unavailable}=Error -> gen_server:cast(ba_session_scope:ref(?MODULE),send_failed),Error;
+                Reply -> Reply
+            end;
+        _ -> {error,unavailable}
+    end.
+status() ->
+    case published() of
+        #{status := Status,send := S} ->
+            Status#{connections := maps:from_list([{URL,view(URL,S)} || URL <- maps:get(urls,S)])};
+        _ -> #{}
+    end.
+published() ->
+    case ba_published_state:read(ba_reception_state) of
+        {ok,#{value := Published}} -> Published;
+        unknown -> #{}
+    end.
 init([]) ->
     true = ba_settings:env("BA_IDENTITY_SEED") =/= false,
     true = ba_settings:env("BA_STATE_DIR") =/= false,
     {Public,_} = ba_authentication:identity(),Id = binary:encode_hex(Public),
+    _=ba_published_state:open(ba_reception_state),
     Saved = ba_device_store:load(receptions,#{id => Id,mailbox => fresh()}),
     Id = maps:get(id,Saved),
     {ok,#{id => Id,mailbox => maps:get(mailbox,Saved),session => maps:get(session,Saved,undefined),
           primary => maps:get(primary,Saved,undefined),urls => maps:get(urls,Saved,[]),
           routes => maps:get(routes,Saved,#{}),aliases => [],bound => #{},rejected => 0,views => #{},retry => undefined},{continue,bind}}.
-handle_continue(bind,S) -> {noreply,repair(S)}.
-handle_call(reset,_,S) ->
+handle_continue(bind,S) -> {noreply,publish(repair(S))}.
+handle_call(Request,From,S) ->
+    {reply,Reply,Next}=on_call(Request,From,S),
+    {reply,Reply,publish(S,Next)}.
+handle_info(Message,S) ->
+    {noreply,Next}=on_info(Message,S),
+    {noreply,publish(S,Next)}.
+publish(S,S) -> S;
+publish(_,Next) -> publish(Next).
+publish(S) ->
+    Views=maps:from_list([{URL,view(URL,S)} || URL <- maps:get(urls,S)]),
+    Status=#{id => maps:get(id,S),connections => Views,rejected => maps:get(rejected,S),diagnostics => ba_diagnostics:view(S)},
+    Routes=(maps:with([routes,aliases,primary,session,urls,bound],S))#{views => Views},
+    ok=ba_published_state:publish(ba_reception_state,#{status => Status,send => Routes}),S.
+
+on_call(reset,_,S) ->
     [gen_server:cast(P,{detach,self()}) || P <- maps:values(ba_reception_sup:connections())],
     {reply,ok,cancel_retry(S#{mailbox := fresh(),session := undefined,primary := undefined,
         urls := [],routes := #{},aliases := [],bound := #{}})};
-handle_call({advertise,Cap},_,S) ->
+on_call({advertise,Cap},_,S) ->
     true=ba_hex:valid(Cap,32),
     {reply,ok,repair(S#{aliases := lists:usort([Cap|maps:get(aliases,S)]),bound := #{}})};
-handle_call({lookup,URL,Cap},_,S) ->
+on_call({lookup,URL,Cap},_,S) ->
     Result=try
         true=lists:member(URL,maps:get(urls,S)),true=ba_hex:valid(Cap,32),
         true=connected(URL,S),
         {ok,maps:get(URL,ba_reception_sup:connections()),maps:get(session,S)}
     catch _:_ -> {error,reception_unavailable} end,
     {reply,Result,S};
-handle_call(status,_,S) ->
-    Views = maps:from_list([{URL,view(URL,S)} || URL <- maps:get(urls,S)]),
-    {reply,#{id => maps:get(id,S),connections => Views,rejected => maps:get(rejected,S),diagnostics => ba_diagnostics:view(S)},S};
-handle_call({configure,Session,URLs,Primary,Routes},_,S) ->
+on_call({configure,Session,URLs,Primary,Routes},_,S) ->
     true = ba_hex:valid(Session,32),
     true = is_list(URLs) andalso length(URLs) > 0 andalso length(URLs) =< 4,
     true = length(lists:usort(URLs)) =:= length(URLs),
@@ -60,38 +89,38 @@ handle_call({configure,Session,URLs,Primary,Routes},_,S) ->
     ok = ba_device_store:save(receptions,Saved#{session => Session,urls => URLs,primary => Primary,routes => Routes}),
     Next = S#{session := Session,primary := Primary,urls := URLs,routes := Routes,bound := #{}},
     {reply,ok,repair(Next)};
-%% Every Device in a Session opens the Session mailbox, so any Device ID is
-%% addressable there without exchanging routes first.
-handle_call({send,To,Type,Packet},From,S) ->
+on_call(_,_,S) -> {reply,{error,unsupported},S}.
+
+%% Read a consistent route and connection view and queue the frame on the
+%% existing connection process. Gossip need not wait for this Session worker.
+route_packet(To,Type,Packet,S) ->
     case {maps:find(To,maps:get(routes,S)),maps:get(aliases,S)} of
-        {{ok,R},_} -> handle_call({send_route,To,R,Type,Packet},From,S);
-        {error,[Cap|_]} -> handle_call({send_route,To,#{<<"reception">> => maps:get(primary,S),<<"mailbox">> => Cap},Type,Packet},From,S);
-        {error,[]} -> {reply,{error,no_route},S}
-    end;
-handle_call({send_route,To,Route,Type,Packet},_,S) ->
-    Result = try
+        {{ok,Route},_} -> send_route(To,Route,Type,Packet,S);
+        {error,[Cap|_]} -> send_route(To,#{<<"reception">> => maps:get(primary,S),<<"mailbox">> => Cap},Type,Packet,S);
+        {error,[]} -> {error,no_route}
+    end.
+send_route(To,Route,Type,Packet,S) ->
+    try
         true = ba_hex:valid(To,64),false = ba_device_state:blocked(To),
         true = is_binary(Packet) andalso byte_size(Packet) =< 32768,
         true = Type =:= <<"session_gossip">>,
         valid_route(Route,maps:get(urls,S)),
-        %% Every configured Reception opens this Device's same scoped mailbox.
-        %% Try the advertised route first, then another live Reception; never fan out.
-        Preferred = maps:get(<<"reception">>,Route),
-        URLs = [Preferred|lists:delete(Preferred,maps:get(urls,S))],
-        PacketBody = #{<<"type">> => Type,<<"session">> => maps:get(session,S),<<"packet">> => Packet},
-        send_available([U || U <- URLs,connected(U,S)],ba_reception_sup:connections(),To,maps:get(<<"mailbox">>,Route),PacketBody)
-    catch _:_ -> {error,unavailable} end,
-    Next = case Result of ok -> S;_ -> ba_diagnostics:count(route_unavailable,S) end,
-    {reply,Result,Next};
-handle_call(_,_,S) -> {reply,{error,unsupported},S}.
+        Preferred=maps:get(<<"reception">>,Route),
+        URLs=[Preferred|lists:delete(Preferred,maps:get(urls,S))],
+        Body=#{<<"type">> => Type,<<"session">> => maps:get(session,S),<<"packet">> => Packet},
+        send_available([URL || URL <- URLs,connected(URL,S)],maps:get(bound,S),
+                       To,maps:get(<<"mailbox">>,Route),Body)
+    catch _:_ -> {error,unavailable} end.
+
+handle_cast(send_failed,S) -> {noreply,publish(ba_diagnostics:count(route_unavailable,S))};
 handle_cast(_,S) -> {noreply,S}.
-handle_info({reception,URL,{delivery,From,Cap,Payload}},#{session := Session} = S) ->
+on_info({reception,URL,{delivery,From,Cap,Payload}},#{session := Session} = S) ->
     case ba_device_state:blocked(From) orelse
          not (Cap=:=maps:get(mailbox,S) orelse lists:member(Cap,maps:get(aliases,S))) of
         true -> {noreply,ba_diagnostics:count(peer_excluded,S)};
         false -> delivery(URL,From,Payload,Session,S)
     end;
-handle_info({reception,URL,Event},S0) ->
+on_info({reception,URL,Event},S0) ->
     Views = maps:get(views,S0),
     S1 = S0#{views := Views#{URL => observe(Event,view(URL,S0))}},
     %% A new connection reopens this Session's mailboxes; a repeated
@@ -105,16 +134,16 @@ handle_info({reception,URL,Event},S0) ->
 %% A connection process that dies sends no disconnected: its view is cleared
 %% here, so nothing reads a dead connection as live, and repair binds the
 %% supervisor's replacement.
-handle_info({{connection_down,URL},_,process,Pid,_},S0) ->
+on_info({{connection_down,URL},_,process,Pid,_},S0) ->
     case maps:get(URL,maps:get(bound,S0),undefined) of
         Pid ->
-            {noreply,S}=handle_info({reception,URL,disconnected},S0#{bound := maps:remove(URL,maps:get(bound,S0))}),
+            {noreply,S}=on_info({reception,URL,disconnected},S0#{bound := maps:remove(URL,maps:get(bound,S0))}),
             {noreply,repair(S)};
         _ -> {noreply,S0}
     end;
-handle_info({timeout,Ref,repair},#{retry := Ref}=S) ->
+on_info({timeout,Ref,repair},#{retry := Ref}=S) ->
     {noreply,repair(S#{retry := undefined})};
-handle_info(_,S) -> {noreply,S}.
+on_info(_,S) -> {noreply,S}.
 valid_route(#{<<"reception">> := URL,<<"mailbox">> := Cap} = R,URLs) ->
     true = map_size(R) =:= 2,true = lists:member(URL,URLs),true = ba_hex:valid(Cap,32),ok.
 notify(Name,Event) ->

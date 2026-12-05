@@ -1,8 +1,8 @@
 %% What a window shows, pushed when it changes (AGENTS.md, Nothing waits).
 %% One loop for every host: DeviceWeb streams it as server-sent events, the
-%% Mac and iPhone bridges as JSON lines. It looks at the Device's state in its
-%% own process every ?INTERVAL_MS and hands over only what changed, so a window
-%% never polls and never waits. Events:
+%% Mac and iPhone bridges as JSON lines. Published changes schedule a read of
+%% the affected Session. A separate timer handles time-based gossip status.
+%% Events:
 %%   #{type => sessions, sessions => Tabs}
 %%   #{type => session, session_id => Id, snapshot => View}  (without chat)
 %%   #{type => chat, session_id => Id, add => Messages, remove => Ids}
@@ -15,7 +15,6 @@
 -ifdef(TEST).
 -export([chat/4]).
 -endif.
--define(INTERVAL_MS, 500).
 -define(PUBLISH_DELAY_MS, 100).
 -define(HEARTBEAT_MS, 15000).
 
@@ -30,70 +29,112 @@ active(Active) when is_boolean(Active) ->
     case whereis(?MODULE) of undefined -> ok; Pid -> Pid ! {active, Active}, ok end.
 
 %% Runs in the caller's process until it is stopped.
-run(Send) -> loop(Send, #{}, now_ms(), true, false).
+run(Send) ->
+    subscribe([ba_session_tabs,ba_configuration_state,ba_settings_view,ba_connected_peers]),
+    loop(Send,look(Send,#{},all),true,#{},false).
 
-loop(Send, Sent, Beat, Active, Scheduled) ->
+loop(Send,Sent,Active,Dirty,Scheduled) ->
     receive
-        {active, false} -> loop(Send, Sent, Beat, false, Scheduled);
-        {active, true} -> loop(Send, maps:with([watched],Sent), Beat, true, Scheduled);
-        {published_state,_,_,_} when Active,not Scheduled ->
-            erlang:send_after(?PUBLISH_DELAY_MS,self(),published_update),
-            loop(Send,Sent,Beat,Active,true);
-        {published_state,_,_,_} when not Active -> update(Send,Sent,Beat,Active,Scheduled);
-        {published_state,_,_,_} -> loop(Send,Sent,Beat,Active,Scheduled);
-        published_update -> update(Send,Sent,Beat,Active,false)
-    after ?INTERVAL_MS ->
-        update(Send,Sent,Beat,Active,Scheduled)
+        {active,false} -> loop(Send,Sent,false,Dirty,Scheduled);
+        {active,true} -> loop(Send,look(Send,maps:with([watched,expiry],Sent),all),true,#{},Scheduled);
+        {published_state,Scope,Key,_} ->
+            Next=dirty(Scope,Key,Dirty),
+            case Active andalso not Scheduled of
+                true -> erlang:send_after(?PUBLISH_DELAY_MS,self(),published_update),
+                        loop(Send,Sent,Active,Next,true);
+                false -> loop(Send,Sent,Active,Next,Scheduled)
+            end;
+        published_update when Active ->
+            Next=case Dirty of Empty when Empty=:=#{} -> Sent;_ -> look(Send,Sent,Dirty) end,
+            loop(Send,Next,Active,#{},false);
+        published_update -> loop(Send,Sent,Active,Dirty,false);
+        {timeout,Ref,gossip_expiry} when map_get(expiry,Sent)=:=Ref ->
+            Scopes=maps:get(due,Sent,[]),
+            Refreshed=lists:foldl(fun(Id,Acc) -> dirty(Id,ba_gossip_view,Acc) end,Dirty,Scopes),
+            case Active of
+                true -> loop(Send,look(Send,Sent,Refreshed),Active,#{},Scheduled);
+                false -> loop(Send,Sent,Active,Refreshed,Scheduled)
+            end;
+        {timeout,_,gossip_expiry} -> loop(Send,Sent,Active,Dirty,Scheduled)
+    after ?HEARTBEAT_MS ->
+        Send(heartbeat),loop(Send,Sent,Active,Dirty,Scheduled)
     end.
 
-update(Send,Sent,Beat,Active,Scheduled) ->
-    Next = case Active of true -> look(Send, Sent); false -> Sent end,
-    Now = now_ms(),
-    NextBeat = case Now - Beat > ?HEARTBEAT_MS of true -> Send(heartbeat), Now; false -> Beat end,
-    loop(Send,Next,NextBeat,Active,Scheduled).
+dirty(undefined,_,_) -> all;
+dirty(_,_,all) -> all;
+dirty(Scope,ba_chat_state,Dirty) when not is_map_key(Scope,Dirty) -> Dirty#{Scope => chat};
+dirty(_,ba_chat_state,Dirty) -> Dirty;
+dirty(Scope,_,Dirty) -> Dirty#{Scope => view}.
 
-look(Send, Sent) ->
-    Start = now_ms(),
-    Next = try
-        Tabs = maps:get(<<"sessions">>, public(ba_sessions:request(#{<<"method">> => <<"list_sessions">>})), []),
-        Watched=watch([Id || #{<<"id">> := Id} <- Tabs],maps:get(watched,Sent,[])),
-        S1 = changed(Send, sessions, #{<<"type">> => <<"sessions">>, <<"sessions">> => Tabs}, Sent#{watched => Watched}),
-        lists:foldl(fun(#{<<"id">> := Id}, Acc) ->
-            Snap = public(ba_sessions:request(#{<<"method">> => <<"snapshot">>, <<"session">> => Id})),
-            Viewed = changed(Send, {session, Id}, #{<<"type">> => <<"session">>, <<"session_id">> => Id,
-                <<"snapshot">> => view(maps:remove(<<"messages">>, Snap))}, Acc),
-            chat(Send, Id, maps:get(<<"messages">>, Snap, []), Viewed)
-        end, S1, Tabs)
-    catch Class:Why -> logger:warning("View not built: ~p:~p", [Class, Why]), Sent end,
-    %% Every window waits for this look: a slow one is a frozen UI.
-    case now_ms() - Start of
-        Ms when Ms >= 1000 -> logger:warning("View took ~B ms", [Ms]);
-        _ -> ok
-    end,
-    Next.
+look(Send,Sent,Changed) ->
+    Tabs=ba_sessions:tabs(),
+    Ids=[Id || #{id := Id} <- Tabs],
+    Old=maps:get(watched,Sent,[]),
+    watch(Ids,Old),
+    Dropped=[K || Id <- Old--Ids,K <- [{session,Id},{chat,Id},{expiry,Id}]],
+    Clean=maps:without(Dropped,Sent),
+    S1=changed(Send,sessions,#{type => sessions,sessions => Tabs,ui => ba_settings:get(ui,#{})},Clean#{watched => Ids}),
+    S2=lists:foldl(fun(Id,Acc) ->
+        case Changed of
+            all -> look_session(Send,Id,view,Acc);
+            #{Id := Kind} -> look_session(Send,Id,Kind,Acc);
+            _ -> Acc
+        end
+    end,S1,Ids),
+    schedule_expiry(Ids,S2).
+
+look_session(Send,Id,Kind,Sent) ->
+    try ba_session_scope:run(Id,fun() ->
+        case {Kind,ba_session_scope:whereis(ba_join)} of
+            {_,undefined} -> Sent;
+            {chat,_} -> chat(Send,Id,public(ba_chat:history()),Sent);
+            {view,_} ->
+                Snap=ba_device_state:snapshot(),
+                Viewed=changed(Send,{session,Id},#{type => session,session_id => Id,
+                    snapshot => view(public(maps:remove(messages,Snap)))},Sent),
+                AsOf=Viewed#{{expiry,Id} => ba_gossip:view_expiry()},
+                chat(Send,Id,public(maps:get(messages,Snap,[])),AsOf)
+        end
+    end) catch Class:Why ->
+        logger:warning("Session view not built: ~p:~p",[Class,Why]),Sent
+    end.
 
 watch(Ids,Old) ->
     Keys=[ba_audio_receiver_state,ba_audio_handler_state,ba_audio_control_state,
-          ba_join_state,ba_membership_state,ba_direct_path_state],
-    [ba_session_scope:run(Id,fun() -> [ba_published_state:subscribe(K) || K <- Keys] end) || Id <- Ids--Old],
+          ba_join_state,ba_membership_state,ba_direct_path_state,ba_chat_state,
+          ba_gossip_view,ba_clock_view,ba_exclusions_view],
+    [ba_session_scope:run(Id,fun() -> subscribe(Keys) end) || Id <- Ids--Old],
     [ba_session_scope:run(Id,fun() -> [ba_published_state:unsubscribe(K) || K <- Keys] end) || Id <- Old--Ids],
-    Ids.
+    ok.
+subscribe(Keys) ->
+    [ba_published_state:subscribe(K) || K <- Keys],ok.
+
+schedule_expiry(Ids,Sent) ->
+    [erlang:cancel_timer(Ref) || {ok,Ref} <- [maps:find(expiry,Sent)]],
+    case [{At,Id} || Id <- Ids,At <- [maps:get({expiry,Id},Sent,infinity)],is_integer(At)] of
+        [] -> maps:without([expiry,due],Sent);
+        Due ->
+            {First,_}=lists:min(Due),
+            Next=erlang:start_timer(max(1,First-now_ms()),self(),gossip_expiry),
+            Sent#{expiry => Next,due => [Id || {At,Id} <- Due,At=:=First]}
+    end.
 
 %% The lines added since the last look, and the ids of those that left the
 %% bounded history.
 chat(Send, Id, Messages, Sent) ->
     Ids = [message_id(M) || M <- Messages],
-    Prev = maps:get({chat, Id}, Sent, []),
-    case Ids =:= Prev of
-        true -> Sent;
-        false ->
-            Old = sets:from_list(Prev, [{version, 2}]),
-            Add = [M || M <- Messages, not sets:is_element(message_id(M), Old)],
-            Remove = Prev -- Ids,
-            Send({event, iolist_to_binary(json:encode(#{<<"type">> => <<"chat">>, <<"session_id">> => Id,
-                <<"add">> => Add, <<"remove">> => Remove}))}),
-            Sent#{{chat, Id} => Ids}
+    Key={chat,Id},
+    case maps:find(Key,Sent) of
+        {ok,Ids} -> Sent;
+        {ok,Prev} ->
+            Old=sets:from_list(Prev,[{version,2}]),
+            Add=[M || M <- Messages,not sets:is_element(message_id(M),Old)],
+            send_chat(Send,Id,Add,Prev--Ids,false),Sent#{Key => Ids};
+        error -> send_chat(Send,Id,Messages,[],true),Sent#{Key => Ids}
     end.
+send_chat(Send,Id,Add,Remove,Reset) ->
+    Send({event,iolist_to_binary(json:encode(#{type => chat,session_id => Id,
+        add => Add,remove => Remove,reset => Reset}))}).
 message_id(#{<<"id">> := Id}) -> Id;
 message_id(M) -> iolist_to_binary(json:encode(maps:with([<<"sender">>, <<"time">>, <<"text">>], M))).
 
@@ -108,7 +149,9 @@ public(Result) -> json:decode(iolist_to_binary(json:encode(Result))).
 
 %% What the window shows, without readings that change on every look.
 view(Snap) ->
-    Clock = maps:with([<<"state">>, <<"offset_policy">>], maps:get(<<"clock">>, Snap, #{})),
+    Clock0=maps:get(<<"clock">>,Snap,#{}),
+    Clock=(maps:with([<<"state">>],Clock0))#{<<"offset_policy">> =>
+        maps:with([<<"offset_ms">>,<<"ready">>,<<"automatic">>],maps:get(<<"offset_policy">>,Clock0,#{}))},
     Handler0=maps:get(<<"handler">>,Snap,#{}),
     Handler = (maps:with([<<"audio_controls">>],Handler0))#{
         <<"audio">> => maps:map(fun(_, R) when is_map(R) -> maps:with([<<"state">>, <<"error">>], R); (_, R) -> R end,
@@ -119,7 +162,15 @@ view(Snap) ->
               <<"subscriptions">> => maps:map(fun(_, I) when is_map(I) -> maps:with([<<"state">>, <<"device">>, <<"playing">>], I); (_, I) -> I end,
                                              maps:get(<<"subscriptions">>, Audio0, #{}))},
     Managed = maps:with([<<"name">>], maps:get(<<"managed">>, Snap, #{})),
+    Devices=[view_device(D) || D <- maps:get(<<"devices">>,Snap,[])],
     (maps:without([<<"receptions">>, <<"diagnostics">>, <<"request_id">>], Snap))#{
+        <<"devices">> => Devices,
         <<"clock">> => Clock, <<"handler">> => Handler, <<"audio">> => Audio, <<"managed">> => Managed}.
+
+view_device(#{<<"gossip">> := #{<<"state">> := <<"last_message">>,<<"age_seconds">> := Age}=Gossip}=Device) ->
+    Group=if Age<60 -> 0;Age>3600 -> 3601;true -> 60 end,
+    Stable=case Group of 60 -> Gossip;_ -> maps:remove(<<"last_at_ms">>,Gossip) end,
+    Device#{<<"gossip">> := Stable#{<<"age_seconds">> := Group}};
+view_device(Device) -> Device.
 
 now_ms() -> erlang:monotonic_time(millisecond).

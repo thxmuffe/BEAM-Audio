@@ -13,3 +13,49 @@ chat_goes_to_the_page_as_additions_test() ->
     _=ba_view_stream:chat(Send,<<"tab">>,[M(<<"b">>),M(<<"c">>)],S1),
     ?assertMatch(#{<<"add">> := [#{<<"id">> := <<"c">>}],<<"remove">> := [<<"a">>]},event()).
 event() -> receive {event,Body} -> json:decode(Body) after 0 -> none end.
+
+%% A stream starts and reacts to a new setting even if the command router
+%% and configuration owner cannot answer synchronous requests at all.
+view_stream_reads_published_state_test() ->
+    Keys=["BA_STATE_DIR","BA_IDENTITY_SEED"],
+    Env=[{K,os:getenv(K)} || K <- Keys],
+    Dir=filename:join(os:getenv("TMPDIR","/tmp"),"ba-view-"++binary_to_list(binary:encode_hex(crypto:strong_rand_bytes(8)))),
+    {ok,_}=beamaudio:start_clean(Dir),
+    try view_stream_reads_with_owners_suspended()
+    after
+        application:stop(ba_device),
+        [case Value of false -> os:unsetenv(K);_ -> os:putenv(K,Value) end || {K,Value} <- Env],
+        file:del_dir_r(Dir)
+    end.
+
+view_stream_reads_with_owners_suspended() ->
+    #{sessions := [#{id := Id}|_]}=ba_sessions:request(#{<<"method">> => <<"list_sessions">>}),
+    Self=self(),
+    ok=sys:suspend(ba_sessions),
+    ok=sys:suspend(ba_device_config),
+    Stream=spawn(fun() -> ba_view_stream:run(fun(Event) -> Self ! Event end) end),
+    try
+        ?assertMatch(#{<<"type">> := <<"sessions">>},await_view(<<"sessions">>)),
+        ?assertMatch(#{<<"session_id">> := Id},await_view(<<"session">>)),
+        Current=ba_settings:get(mic_live,false),
+        ok=ba_settings:put(mic_live,not Current),
+        ?assertMatch(#{<<"snapshot">> := #{<<"live">> := #{<<"microphone">> := Updated}}}
+            when Updated=/=Current,await_view(<<"session">>))
+    after
+        exit(Stream,kill),
+        sys:resume(ba_device_config),
+        sys:resume(ba_sessions)
+    end.
+
+await_view(Type) ->
+    Deadline=erlang:monotonic_time(millisecond)+1000,
+    await_view(Type,Deadline).
+await_view(Type,Deadline) ->
+    receive
+        {event,Body} ->
+            case json:decode(Body) of
+                #{<<"type">> := Type}=View -> View;
+                _ -> await_view(Type,Deadline)
+            end
+    after max(0,Deadline-erlang:monotonic_time(millisecond)) -> error({view_timeout,Type})
+    end.

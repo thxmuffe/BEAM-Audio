@@ -30,7 +30,7 @@
 -export([init/1,handle_call/3,handle_cast/2,handle_info/2,format_status/1]).
 -export([introduce/2,continue_wish/4,neighbour/3,path/3,path_closed/1]).
 -export([lapsed/3,banned/0,banned/1]).
--export([device_activity/0,recent_trace/0,trace_stats/0]).
+-export([device_activity/0,view_expiry/0,recent_trace/0,trace_stats/0]).
 -export([direct/4]).
 -ifdef(TEST).
 -export([connection/2]).
@@ -48,7 +48,6 @@
 %% (net_ticktime 60 s, checked every 15 s: down after 45-75 s).
 -define(LAPSE_MS,45000).
 %% Sessions whose own records a Device keeps (remember/3).
--define(OWN_SESSIONS,32).
 start_link() -> gen_server:start_link(ba_session_scope:registration(?MODULE),?MODULE,[],[]).
 
 %% This Device's promise about itself, for the whole Session.
@@ -121,11 +120,33 @@ heard() ->
 connections() ->
     Now=mono(),
     try ets:select(ba_session_scope:table(?MODULE),[{{{message,'$1'},'$2'},[],[{{'$1','$2'}}]}]) of
-        Rows -> maps:from_list([{P,connection(Now-At,Route)} || {P,{At,Route}} <- Rows])
+        Rows -> maps:from_list([{P,connection_at(Now-At,Route)} || {P,{At,Route}} <- Rows])
     catch error:badarg -> #{} end.
 connection(Age,Route) when Age=<25000,(Route=:=direct orelse Route=:=server) ->
     #{state => connected,route => Route};
 connection(Age,_) -> #{state => last_message,age_seconds => max(0,Age div 1000)}.
+connection_at(Age,Route) ->
+    case connection(Age,Route) of
+        #{state := last_message}=Value ->
+            At=erlang:system_time(millisecond)-Age,
+            Value#{last_at_ms => (At div 60000)*60000};
+        Value -> Value
+    end.
+
+%% Wake a subscribed view only when the interpretation of a reading changes.
+view_expiry() ->
+    Now=mono(),
+    try ets:select(ba_session_scope:table(?MODULE),[
+        {{{message,'_'},{'$1','_'}},[],['$1']},
+        {{{heard,'_'},'$1'},[],['$1']},
+        {{{river_activity,'_'},'$1'},[],['$1']}]) of
+        Rows -> lists:foldl(fun(At,Next) ->
+            lists:foldl(fun(Ms,Earlier) ->
+                Due=At+Ms,
+                case Due>Now of true -> min(Earlier,Due);false -> Earlier end
+            end,Next,[10000,25001,60000,60001,3601000])
+        end,infinity,Rows)
+    catch error:badarg -> infinity end.
 
 %% Gossip receipt proves contact with the sending peer. A forwarded record
 %% is evidence of its author's activity at the signed revision time.
@@ -388,7 +409,7 @@ datagram(Via,Peer,Sealed,#{context := #{session := Session},envelope := Key}=S) 
             case maps:get(rejected,Next)=:=maps:get(rejected,S) of
                 true ->
                     Route=case Via of reception -> server;udp -> ba_direct_path:route(Peer) end,
-                    ets:insert(ba_session_scope:table(?MODULE),{{message,Peer},{mono(),Route}});
+                    remember_message(Peer,Route);
                 false -> ok
             end,
             {noreply,Next}
@@ -493,12 +514,24 @@ applied(Peer,Key,Packet,#{author := Author,subject := Subj,revision := Rev}=Reco
             Next
     end.
 
+remember_message(Peer,Route) ->
+    Table=ba_session_scope:table(?MODULE),Key={message,Peer},Now=mono(),
+    Previous=ets:lookup(Table,Key),
+    ets:insert(Table,{Key,{Now,Route}}),
+    case Previous of
+        [{_,{At,Route}}] when Now-At<10000 -> ok;
+        _ -> ba_published_state:notify(ba_gossip_view)
+    end.
 remember_river_activity(Author,Rev) ->
     Table=ba_session_scope:table(?MODULE),Key={river_activity,Author},
-    At=mono()+min(0,Rev-utc()),
+    Now=mono(),At=Now+min(0,Rev-utc()),
     case ets:lookup(Table,Key) of
         [{_,Previous}] when Previous>=At -> ok;
-        _ -> ets:insert(Table,{Key,At})
+        [{_,Previous}] ->
+            ets:insert(Table,{Key,At}),
+            [ba_published_state:notify(ba_gossip_view) || activity(Now-Previous)=/=activity(Now-At)],ok;
+        [] ->
+            ets:insert(Table,{Key,At}),ba_published_state:notify(ba_gossip_view)
     end.
 
 %% A request or playback step signed before this Session runtime began is
@@ -624,15 +657,9 @@ send_target(To,Payload,#{peers := Peers}=S) ->
 remembered(#{subject := Kind,lifetime := Life}=Definition) ->
     (Life=:=infinity andalso Kind=/=device) orelse maps:get(remember,Definition,false).
 remember(Key,Packet,#{context := #{session := Session}}) ->
-    try
-        All=ba_device_store:load(gossip_own,#{}),
-        Own=maps:get(records,maps:get(Session,All,#{}),#{}),
-        Others=lists:sublist(lists:reverse(lists:keysort(2,[{K,maps:get(at,V,0)} || {K,V} <- maps:to_list(maps:remove(Session,All))])),?OWN_SESSIONS-1),
-        ok=ba_device_store:save(gossip_own,(maps:with([K || {K,_} <- Others],All))#{
-            Session => #{records => Own#{key_id(Key) => Packet},at => utc()}})
-    catch _:_ -> ok end.
+    ba_gossip_store:remember(Session,key_id(Key),Packet,utc()).
 restore(#{id := Id,context := #{session := Session}=C}=S) ->
-    Saved=try maps:get(records,maps:get(Session,ba_device_store:load(gossip_own,#{}),#{}),#{}) catch _:_ -> #{} end,
+    Saved=try ba_gossip_store:restore(Session) catch _:_ -> #{} end,
     Restored=maps:fold(fun(_,Packet,Acc) ->
         case ba_gossip_record:check(Packet,C,utc()) of
             {ok,#{author := Id,subject := Subj,topic := Topic}=Record} -> store({Id,Subj,Topic},Record#{packet => Packet},Acc);
@@ -653,6 +680,7 @@ store(Key,Record,S0) ->
         _ -> Rest
     end,
     Next=ban_changed(Record,S#{records := R#{Key => Record},river_packets := Index}),
+    [ba_published_state:notify(ba_gossip_view) || Topic=:= <<"ban">>],
     ba_gossip_events:stored(Record),
     Next.
 %% The banned Devices: the newest ban record about each from any author.

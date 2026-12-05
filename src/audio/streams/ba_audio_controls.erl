@@ -43,14 +43,22 @@ apply_request(speaker,Desired) ->
 stop_capture(_,true) -> ok;
 stop_capture(Kind,false) -> ba_audio_capture:stop_confirmed(Kind).
 
-confirm_mute() ->
+%% Stream workers stop in their own mailboxes. Confirm in the command job
+%% until the engine has processed the stops, without holding the audio worker.
+confirm_mute() -> confirm_mute(erlang:monotonic_time(millisecond)+2000).
+confirm_mute(Deadline) ->
     case ba_session_scope:whereis(ba_audio_engine) of
         undefined -> completed;
         Engine ->
-            try ba_audio_engine:command(Engine,#{op => status},500) of
-                {ok,#{speakers := []}} -> completed;
-                _ -> mute_unconfirmed()
-            catch exit:_ -> mute_unconfirmed() end
+            Remaining=Deadline-erlang:monotonic_time(millisecond),
+            case Remaining>0 of
+                true ->
+                    try ba_audio_engine:command(Engine,#{op => status},min(500,Remaining)) of
+                        {ok,#{speakers := []}} -> completed;
+                        _ -> timer:sleep(min(50,Remaining)),confirm_mute(Deadline)
+                    catch exit:_ -> mute_unconfirmed() end;
+                false -> mute_unconfirmed()
+            end
     end.
 mute_unconfirmed() -> {failed,<<"The audio engine did not confirm that the speaker muted.">>}.
 

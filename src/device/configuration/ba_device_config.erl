@@ -2,7 +2,7 @@
 %% configuration. One serialized owner records changes from every supported client.
 -module(ba_device_config).
 -behaviour(gen_server).
--export([start_link/0,consent/0,snapshot/0,change/2,undo/1,redo/1,allowed/1,token/1,policy/1,policy/3,take_control/2,auto_accept/2,auto_grant/2,preset/2,request/2,answer/3,request_action/3,answer_action/3]).
+-export([start_link/0,consent/0,snapshot/0,published/0,change/2,undo/1,redo/1,allowed/1,token/1,policy/1,policy/3,take_control/2,auto_accept/2,auto_grant/2,preset/2,request/2,request_async/2,answer/3,request_action/3,answer_action/3]).
 %% Device resources the Session may ask to use, and requests from other Devices
 %% that this Device answers. Each has a policy: always, ask (default) or no.
 %% PROTECTED uses still carry a consent flag; the others are recorded choices only.
@@ -21,10 +21,16 @@
 start_link() -> gen_server:start_link(ba_session_scope:registration(?MODULE),?MODULE,[],[]).
 consent() -> gen_server:call(ba_session_scope:ref(?MODULE),consent).
 snapshot() -> gen_server:call(ba_session_scope:ref(?MODULE),snapshot).
+published() -> maps:get(configuration,copy(),#{}).
+copy() ->
+    case ba_session_scope:run(undefined,fun() -> ba_published_state:read(ba_configuration_state) end) of
+        {ok,#{value := Published}} -> Published;
+        unknown -> #{}
+    end.
 change(Patch,Options) -> gen_server:call(ba_session_scope:ref(?MODULE),{edit,Patch,Options}).
 undo(Options) -> gen_server:call(ba_session_scope:ref(?MODULE),{undo,Options}).
 redo(Options) -> gen_server:call(ba_session_scope:ref(?MODULE),{redo,Options}).
-policy(Key) -> gen_server:call(ba_session_scope:ref(?MODULE),{policy,Key}).
+policy(Key) -> maps:get(Key,maps:get(effective,copy(),#{}),ask).
 policy(Key,Value,Options) -> gen_server:call(ba_session_scope:ref(?MODULE),{policy,Key,Value,Options}).
 %% The person pressed the speaker or mic button: they control it now (Ask),
 %% and turning it on is their consent.
@@ -37,6 +43,7 @@ auto_grant(Enabled,Options) -> gen_server:call(ba_session_scope:ref(?MODULE),{au
 %% Device's user answers in Requests; a declined requester is not asked again
 %% until the policy changes. Never blocks the caller.
 request(Key,From) -> gen_server:call(ba_session_scope:ref(?MODULE),{request,Key,From}).
+request_async(Key,From) -> gen_server:cast(ba_session_scope:ref(?MODULE),{request,Key,From}).
 request_action(Key,From,Action) -> gen_server:call(ba_session_scope:ref(?MODULE),{request_action,Key,From,Action}).
 %% Approving one request approves its Device for this kind until the choice
 %% changes or the app restarts: ask once per Device, not per track.
@@ -65,6 +72,7 @@ allowed(Key) ->
     catch error:badarg -> false end.
 init([]) ->
     ets:new(?MODULE,[named_table,protected,set,{read_concurrency,true}]),
+    _=ba_published_state:open(ba_configuration_state),
     %% The Device starts from its settings: every grant, ON AIR and the standing
     %% choices. Only a first start begins with everything off. Undo history lives
     %% only while the Device runs.
@@ -104,7 +112,7 @@ init([]) ->
     ok=validate(S),
     Restored=S#{choices => Choices,auto_accept => maps:get(auto_accept,Gates,false),auto_grant => maps:get(auto_grant,Gates,false),preset => maps:get(preset,Gates,advanced)},
     _=save_gates(Restored),
-    publish(Restored),changed(),{ok,Restored#{permission_registry => whereis(ba_permission_pg)}}.
+    publish(Restored),publish_view(Restored),changed(),{ok,Restored#{permission_registry => whereis(ba_permission_pg)}}.
 %% Only well-formed choices are read back; anything else is dropped.
 read_gates(Saved) when is_map(Saved) ->
     Choices=maps:filter(fun(K,V) -> lists:member(K,?PROTECTED++?ANSWERS) andalso
@@ -133,8 +141,17 @@ public(#{states := States,cursor := C,revision := R}=S) ->
       cursor => C,entries => [E#{selected => I=:=C} || {I,E} <- lists:zip(lists:seq(0,length(States)-1),States)],
       requests => [#{key => K,from => F} || {K,Fs} <- lists:sort(maps:to_list(maps:get(requests,S,#{}))),not maps:get(K,current(S),false),F <- Fs]
         ++ [maps:with([key,id,from,direction],Action) || Action <- maps:values(live_actions(S))]}.
-handle_call(consent,_,S) -> {reply,current(S),S};
-handle_call({request_action,Key,From,#{id := Id}=Action},_,S) ->
+handle_call(Request,From,S) ->
+    {reply,_,Next}=Result=on_call(Request,From,S),
+    [publish_view(Next) || Next=/=S],
+    Result.
+publish_view(S) ->
+    Effective=maps:from_list([{Key,effective_policy(Key,S)} || Key <- ?PROTECTED++?ANSWERS]),
+    ba_published_state:publish(ba_configuration_state,
+        #{configuration => maps:remove(entries,public(S)),effective => Effective}).
+
+on_call(consent,_,S) -> {reply,current(S),S};
+on_call({request_action,Key,From,#{id := Id}=Action},_,S) ->
     case effective_policy(Key,S) of
         always -> {reply,ok,S};
         no -> {reply,{error,refused},S};
@@ -151,7 +168,7 @@ handle_call({request_action,Key,From,#{id := Id}=Action},_,S) ->
                     {reply,{error,waiting_for_approval},S#{actions => Actions#{Id => Action#{key => Key,from => From}}}}
             end
     end;
-handle_call({answer_action,Key,Id,Allow},_,S) ->
+on_call({answer_action,Key,Id,Allow},_,S) ->
     Actions=live_actions(S),
     case maps:take(Id,Actions) of
         {#{key := Key,from := From}=Action,Rest} ->
@@ -159,7 +176,7 @@ handle_call({answer_action,Key,Id,Allow},_,S) ->
             changed(),{reply,{ok,Action},S#{actions => Rest,approved => Approved}};
         _ -> {reply,{error,request_expired},S#{actions => Actions}}
     end;
-handle_call({request,Key,From},_,S) when is_binary(From) ->
+on_call({request,Key,From},_,S) when is_binary(From) ->
     case lists:member(Key,?PROTECTED++?ANSWERS) of
         false -> {reply,{error,invalid_configuration},S};
         true ->
@@ -171,34 +188,34 @@ handle_call({request,Key,From},_,S) when is_binary(From) ->
                 end
             end
     end;
-handle_call({answer,Key,true,Options},From,S) ->
-    case lists:member(Key,?PROTECTED) andalso handle_call({edit,#{Key => true},Options},From,S) of
+on_call({answer,Key,true,Options},From,S) ->
+    case lists:member(Key,?PROTECTED) andalso on_call({edit,#{Key => true},Options},From,S) of
         {reply,ok,Next} -> changed(),{reply,ok,Next#{requests => maps:remove(Key,maps:get(requests,Next,#{}))}};
         false -> {reply,{error,invalid_configuration},S};
         Other -> Other
     end;
-handle_call({answer,Key,false,_},_,S) ->
+on_call({answer,Key,false,_},_,S) ->
     Declined=maps:get(declined,S,#{}),Asked=maps:get(Key,maps:get(requests,S,#{}),[]),
     changed(),
     {reply,ok,S#{requests => maps:remove(Key,maps:get(requests,S,#{})),
                  declined => Declined#{Key => lists:usort(Asked++maps:get(Key,Declined,[]))}}};
-handle_call(snapshot,_,S) -> {reply,public(S),S};
-handle_call({policy,Key},_,S) -> {reply,effective_policy(Key,S),S};
+on_call(snapshot,_,S) -> {reply,public(S),S};
+on_call({policy,Key},_,S) -> {reply,effective_policy(Key,S),S};
 %% Trust every Device that asks for a right. Grants nothing on this Device itself.
-handle_call({auto_grant,Enabled,_},_,S) when is_boolean(Enabled) -> {reply,ok,save_gates(S#{auto_grant => Enabled,preset => advanced})};
+on_call({auto_grant,Enabled,_},_,S) when is_boolean(Enabled) -> {reply,ok,save_gates(S#{auto_grant => Enabled,preset => advanced})};
 %% Accept every request. The stored choices stay as they are and are ignored
 %% while this is on. Turning it off is always recorded, even if a stop is pending.
-handle_call({auto_accept,Enabled,Options},From,S) when is_boolean(Enabled) ->
+on_call({auto_accept,Enabled,Options},From,S) when is_boolean(Enabled) ->
     Patch=maps:from_list([{K,Enabled orelse stored(K,S)=:=always} || K <- ?PROTECTED]),
-    case handle_call({edit,Patch,Options},From,S) of
+    case on_call({edit,Patch,Options},From,S) of
         {reply,ok,Next} -> {reply,ok,save_gates(Next#{auto_accept => Enabled,preset => advanced})};
         {reply,Error,Next} when not Enabled -> {reply,Error,save_gates(Next#{auto_accept => false,preset => advanced})};
         Other -> Other
     end;
 %% A preset writes its values as one change (grants first go through the same stop
 %% barrier as any other); advanced only marks the choice and changes nothing.
-handle_call({preset,advanced,_},_,S) -> {reply,ok,save_gates(S#{preset => advanced})};
-handle_call({preset,Name,Options},From,S) ->
+on_call({preset,advanced,_},_,S) -> {reply,ok,save_gates(S#{preset => advanced})};
+on_call({preset,Name,Options},From,S) ->
     case lists:member(Name,?PRESETS) of
         false -> {reply,{error,invalid_configuration},S};
         true ->
@@ -209,13 +226,13 @@ handle_call({preset,Name,Options},From,S) ->
             Stops=maps:filter(fun(K,On) -> not On andalso maps:get(K,current(S),false) end,Patch),
             Step=case map_size(Stops) of
                 0 -> {reply,ok,S};
-                _ -> handle_call({edit,Stops,maps:remove(request_id,Options)},From,S)
+                _ -> on_call({edit,Stops,maps:remove(request_id,Options)},From,S)
             end,
             Again=fun(S1) -> case maps:is_key(expected_revision,Options) of
                 true -> Options#{expected_revision => maps:get(revision,S1)};false -> Options end end,
             case Step of
                 {reply,ok,S1} ->
-                    case handle_call({edit,Patch,Again(S1)},From,S1) of
+                    case on_call({edit,Patch,Again(S1)},From,S1) of
                         {reply,ok,Next} -> {reply,ok,save_gates(Next#{auto_accept => Auto,auto_grant => maps:get(auto_grant,V),choices => Choices,preset => Name})};
                         Other -> Other
                     end;
@@ -224,18 +241,18 @@ handle_call({preset,Name,Options},From,S) ->
     end;
 %% always is the standing grant; ask and no both keep the grant OFF. Nothing
 %% here approves a request: ask only records that the user wants to be asked.
-handle_call({take_control,Key,On},From,S) ->
+on_call({take_control,Key,On},From,S) ->
     Taken=save_gates(S#{choices => (maps:get(choices,S,#{}))#{Key => ask},preset => advanced}),
     case On andalso not maps:get(Key,current(Taken),false) of
-        true -> handle_call({edit,#{Key => true},#{}},From,Taken);
+        true -> on_call({edit,#{Key => true},#{}},From,Taken);
         false -> changed(),{reply,ok,Taken}
     end;
-handle_call({policy,Key,Value,Options},From,S) ->
+on_call({policy,Key,Value,Options},From,S) ->
     Keys=case Key of calibration -> [calibrate_microphone,calibrate_speaker];_ -> [Key] end,
     case {lists:member(Value,[always,ask,no]),lists:all(fun(K) -> lists:member(K,?PROTECTED) end,Keys),lists:member(Key,?ANSWERS)} of
         {true,true,_} ->
             Patch=maps:from_keys(Keys,auto(S) orelse Value=:=always),
-            case handle_call({edit,Patch,Options},From,S) of
+            case on_call({edit,Patch,Options},From,S) of
                 {reply,ok,Next0} ->
                     Next=Next0#{requests => maps:without(Keys,maps:get(requests,Next0,#{})),declined => maps:without(Keys,maps:get(declined,Next0,#{}))},
                     {reply,ok,lists:foldl(fun(K,Acc) -> choose(K,Value,Acc) end,Next,Keys)};
@@ -247,7 +264,7 @@ handle_call({policy,Key,Value,Options},From,S) ->
             {reply,ok,Next#{actions => live_actions(Next),approved => [A || {K,_}=A <- maps:get(approved,Next,[]),K=/=Key]}};
         _ -> {reply,{error,invalid_configuration},S}
     end;
-handle_call(Command,_,S) ->
+on_call(Command,_,S) ->
     try operation(Command,S) of
         unchanged -> case maps:get(revocation_pending,S,[]) of [] -> {reply,ok,S};_ -> commit(S,S) end;
         {error,R} -> {reply,{error,R},S};
@@ -281,7 +298,7 @@ commit_registered(Old,Next) ->
             end;
         _ ->
             %% Deny BEFORE stopping or disk I/O. A failure never restores a grant.
-            publish(Next),Keys=lists:usort(Removed++Pending),
+            publish(Next),publish_view(Next),Keys=lists:usort(Removed++Pending),
             Stop=ba_device_permission:revoke(Keys,maps:get(revocation_executors,Old,[])),Saved=persist(Next),changed(),
             case {Stop,Saved} of
                 {ok,ok} -> {reply,ok,Next#{revocation_pending => [],revocation_executors => []}};
@@ -406,6 +423,8 @@ policy_of(Key,Stored,S) ->
     end.
 choose(Key,ask,S) -> save_gates(S#{choices => maps:remove(Key,maps:get(choices,S,#{})),preset => advanced});
 choose(Key,Value,S) -> save_gates(S#{choices => (maps:get(choices,S,#{}))#{Key => Value},preset => advanced}).
+handle_cast({request,Key,From},S) ->
+    {reply,_,Next}=handle_call({request,Key,From},undefined,S),{noreply,Next};
 handle_cast(_,S) -> {noreply,S}.
 handle_info(_,S) -> {noreply,S}.
 format_status(Status) -> maps:map(fun(state,S) -> maps:with([revision,cursor],S);(log,_) -> [];(_,_) -> redacted end,Status).

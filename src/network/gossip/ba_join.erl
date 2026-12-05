@@ -30,14 +30,28 @@ init([]) ->
     Saved=ba_device_store:load(session_connection,undefined),
     self() ! cleanup,
     _=ba_published_state:open(ba_join_state),
-    {ok,publish(#{state => idle,remembered => Saved,connection_state => idle})}.
+    Initial=#{state => idle,remembered => Saved,connection_state => idle},
+    case Saved of
+        #{config := #{mode := join},session := Session} ->
+            case ba_saved_sessions:forgotten(Session) of
+                true -> publish(Initial);
+                false -> publish(Initial#{state := starting})
+            end;
+        _ -> publish(Initial)
+    end,
+    {ok,Initial}.
 
 handle_call(Request,From,S) -> publish_result(S,on_call(Request,From,S)).
 handle_cast(Request,S) -> publish_result(S,on_cast(Request,S)).
 handle_info(Message,S) -> publish_result(S,on_info(Message,S)).
-publish_result(Old,{reply,_,Next}=Result) when Old=/=Next -> publish(Next),Result;
-publish_result(Old,{noreply,Next}=Result) when Old=/=Next -> publish(Next),Result;
+publish_result(Old,{reply,_,Next}=Result) when Old=/=Next -> publish_transition(Old,Next),Result;
+publish_result(Old,{noreply,Next}=Result) when Old=/=Next -> publish_transition(Old,Next),Result;
 publish_result(_,Result) -> Result.
+
+publish_transition(#{state := active},#{state := idle}=Next) ->
+    [ba_sessions:ended(Scope) || Scope <- [ba_session_scope:current()],is_binary(Scope)],
+    publish(Next);
+publish_transition(_,Next) -> publish(Next).
 
 publish(S) ->
     View=maps:merge(connection_details(S),maps:with([state,connection_state,broadcast],S)),
@@ -150,6 +164,7 @@ stop(S) ->
     end,
     supervisor:terminate_child(ba_session_scope:ref(ba_session_sup),ba_session_runtime_sup),
     supervisor:delete_child(ba_session_scope:ref(ba_session_sup),ba_session_runtime_sup),
+    _=try ba_gossip_store:flush() catch exit:_ -> ok end,
     ba_reception:reset(),(maps:with([remembered],S))#{state => idle,connection_state => unavailable}.
 activate(Config,S) ->
     publish(S#{state := starting}),

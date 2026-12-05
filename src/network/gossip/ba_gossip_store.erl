@@ -1,0 +1,63 @@
+%% One file writer per Session slot. Signing and forwarding never wait for disk.
+-module(ba_gossip_store).
+-behaviour(gen_server).
+-export([start_link/0,restore/1,remember/4,forget/1,flush/0]).
+-export([init/1,handle_call/3,handle_cast/2,handle_info/2]).
+
+-define(OWN_SESSIONS,32).
+
+start_link() -> gen_server:start_link(ba_session_scope:registration(?MODULE),?MODULE,[],[]).
+
+%% Joining or restarting gossip reads the last saved records once. Binding the
+%% current gossip process also prevents a late write from restoring forgotten data.
+restore(Session) ->
+    case ba_session_scope:whereis(?MODULE) of
+        undefined -> records(Session,load());
+        Pid -> gen_server:call(Pid,{restore,Session})
+    end.
+remember(Session,Key,Packet,At) ->
+    gen_server:cast(ba_session_scope:ref(?MODULE),{remember,self(),Session,Key,Packet,At}).
+flush() ->
+    case ba_session_scope:whereis(?MODULE) of
+        undefined -> ok;
+        Pid -> gen_server:call(Pid,flush)
+    end.
+forget(Session) ->
+    case ba_session_scope:whereis(?MODULE) of
+        undefined -> All=load(),persist(All,maps:remove(Session,All));
+        Pid -> gen_server:call(Pid,{forget,Session})
+    end.
+
+init([]) ->
+    All=try load() catch _:Reason -> logger:warning("Own gossip could not be read: ~p",[Reason]),#{} end,
+    {ok,#{records => All,owner => undefined}}.
+
+handle_call(flush,_,S) -> {reply,ok,S};
+handle_call({restore,Session},{Pid,_},#{records := All}=S) ->
+    {reply,records(Session,All),S#{owner := {Pid,Session}}};
+handle_call({forget,Session},_,#{records := All,owner := Owner}=S) ->
+    Rest=maps:remove(Session,All),
+    Next=case Owner of {_,Session} -> undefined;_ -> Owner end,
+    case persist(All,Rest) of
+        ok -> {reply,ok,S#{records := Rest,owner := Next}};
+        Error -> {reply,Error,S#{owner := Next}}
+    end.
+handle_cast({remember,Pid,Session,Key,Packet,At},#{owner := {Pid,Session},records := All}=S) ->
+    Existing=records(Session,All),
+    Others=lists:sublist(lists:reverse(lists:keysort(2,[{K,maps:get(at,V,0)}
+        || {K,V} <- maps:to_list(maps:remove(Session,All))])),?OWN_SESSIONS-1),
+    Next=(maps:with([K || {K,_} <- Others],All))#{Session => #{records => Existing#{Key => Packet},at => At}},
+    case persist(All,Next) of
+        ok -> {noreply,S#{records := Next}};
+        {error,Reason} -> logger:warning("Own gossip could not be saved: ~p",[Reason]),{noreply,S}
+    end;
+handle_cast(_,S) -> {noreply,S}.
+handle_info(_,S) -> {noreply,S}.
+
+records(Session,All) -> maps:get(records,maps:get(Session,All,#{}),#{}).
+load() -> ba_device_store:load(gossip_own,#{}).
+persist(All,All) -> ok;
+persist(_,Next) -> save(Next).
+save(Next) ->
+    try ba_device_store:save(gossip_own,Next)
+    catch _:Reason -> {error,Reason} end.

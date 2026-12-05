@@ -6,6 +6,7 @@ start_link(Id) -> supervisor:start_link(ba_session_scope:name(Id,ba_session_sup)
 init([Id]) ->
     ba_session_scope:clear(Id),ba_session_scope:enter(Id),
     {ok,{#{strategy => one_for_one,intensity => 5,period => 10},[
+        #{id => ba_gossip_store,start => {ba_gossip_store,start_link,[]}},
         #{id => ba_reception,start => {ba_reception,start_link,[]}},
         #{id => ba_join,start => {ba_join,start_link,[]}}
     ]}}.

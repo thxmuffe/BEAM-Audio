@@ -1,5 +1,24 @@
 # Current implementation and validation
 
+## Event-driven app views and Device work — 2026-12-05
+
+Apps receive initial Session views and chat through the existing event stream.
+Published changes replace snapshot polling, including cached settings,
+capabilities, membership, and chat. Gossip status updates at its age boundaries.
+In the shared frontend, audio controls and other affected parts update
+independently, and hidden panels render when opened.
+
+Reception sends queue from a published route view. Gossip persistence and
+Device settings disk writes run outside their packet or settings handlers.
+Session creation and replacement hand lifecycle operations to monitored
+workers. Audio control work is serialized per control, with asynchronous
+speaker startup and separate mute confirmation. On iPhone the app requests
+microphone permission before sending the command to the native engine.
+
+Permission revocation still waits for a verified stop in the configuration
+owner. Some media startup and routing calls remain synchronous in their
+workers. The source change has no on-device iPhone hang trace.
+
 ## Neighbour discovery with addressed callbacks — 2026-12-05
 
 A Device takes a fresh Reception sample and uses one search ID across its

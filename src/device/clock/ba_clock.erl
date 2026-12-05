@@ -147,7 +147,10 @@ measure({ntp,Host,Port}) ->
         [] -> ba_sntp:query(Host,Port,?QUERY_TIMEOUT_MS)
     end.
 
-save(#{clock := D}=S) -> ets:insert(ba_session_scope:table(?MODULE),{clock,D}),S.
+save(#{clock := D}=S) ->
+    Previous=maps:is_key(mapping,snapshot()),
+    ets:insert(ba_session_scope:table(?MODULE),{clock,D}),
+    [ba_published_state:notify(ba_clock_view) || Previous=/=maps:is_key(mapping,D)],S.
 snapshot() ->
     try ets:lookup(ba_session_scope:table(?MODULE),clock) of [{clock,D}] -> D;_ -> #{}
     catch error:badarg -> #{} end.

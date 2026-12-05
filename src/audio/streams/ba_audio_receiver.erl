@@ -842,7 +842,7 @@ stop_provider(Key,R,Reason,S) ->
     logger:notice("Native provider closed: ~p",[Reason]),
     demonitor(maps:get(monitor,R),[flush]),stop_worker(maps:get(media,R)),
     S#{providers := maps:remove(Key,maps:get(providers,S))}.
-stop_worker(Pid) -> try gen_server:stop(Pid,normal,1000) catch exit:_ -> exit(Pid,kill) end.
+stop_worker(Pid) -> gen_server:cast(Pid,close).
 unsubscribe(Id,S) ->
     case maps:find(Id,maps:get(subscriptions,S)) of
         {ok,R} ->

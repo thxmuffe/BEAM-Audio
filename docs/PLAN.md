@@ -286,6 +286,16 @@ read returns unknown when the owner has yet to publish.
    and then reports its real outcome. Run Regression 16 when the changes reach
    membership and gossip to check join, graph coverage and on-air playback.
 
+The app now receives its initial view through the event stream. Published
+changes wake the affected Session; only gossip age thresholds need a timed
+refresh. Command replies remain available for standalone callers. The shared
+frontend updates affected sections and postpones hidden panels until shown.
+
+The remaining waits to trace are permission changes that require confirmed
+revocation, media worker startup and route programming, and native audio
+activation. Keep confirmation and ordering for each resource. Validate on
+iPhone while a command is pending and while a large Session is joining.
+
 ## Startup neighbour discovery
 
 Implemented for joining and reopening a Session. The configurable discovery

@@ -19,13 +19,18 @@ with_state(Peers,F) ->
     %% Fake transport endpoints only. Tests exercise production wire encoding,
     %% callbacks and forwarding, with UDP and Reception recorded separately.
     Test=self(),
-    Receptions=spawn_link(fun Loop() -> receive {'$gen_call',From,{send,To,_,Packet}} ->
-        Test ! {reception,To,base64:decode(Packet)},gen_server:reply(From,ok),Loop() end end),
+    URL= <<"ws://127.0.0.1:7777/reception">>,
+    Receptions=spawn_link(fun Loop() -> receive {'$gen_cast',{send,To,_,#{<<"packet">> := Packet}}} ->
+        Test ! {reception,To,base64:decode(Packet)},Loop() end end),
+    Routes=ba_published_state:open(ba_reception_state),
+    ok=ba_published_state:publish(ba_reception_state,#{send => #{
+        session => Session,routes => #{},aliases => [Session],primary => URL,urls => [URL],
+        bound => #{URL => Receptions},views => #{URL => #{connected => true}}}}),
     Paths=ets:new(ba_direct_path,[named_table,public,set]),
     Agents=[spawn_link(fun Loop() -> receive {'$gen_cast',{send_data,Packet}} ->
         Test ! {udp,Peer,Packet},Loop() end end) || Peer <- Peers],
     true=ets:insert(Paths,lists:zip(Peers,Agents)++[{{neighbour,Peer},true} || Peer <- Peers]),
-    true=register(ba_reception,Receptions),flush(),
+    flush(),
     put(envelope,crypto:strong_rand_bytes(32)),put(session,Session),
     try F(#{id => Id,private => Key,context => C,peers => Peers,records => #{},
             pending => #{},heard => #{},introductions => #{},neighbour_records => #{},banned => #{},river_packets => #{},
@@ -33,7 +38,7 @@ with_state(Peers,F) ->
           {Session,InvKey,Ctx})
     after
         [begin unlink(P),exit(P,kill) end || P <- [Receptions|Agents]],
-        ets:delete(Paths),ets:delete(Table)
+        ets:delete(Paths),ets:delete(Table),ets:delete(Routes)
     end.
 %% with_state, with a stand-in Session process that collects what gossip
 %% hands it (session_event/0).
@@ -47,7 +52,7 @@ with_session(F) ->
 %% Meeting a neighbour (encountered) is not an event under test.
 session_event() ->
     receive {session,{encountered,_,_}} -> session_event();{session,E} -> E after 200 -> none end.
-sent() -> receive {reception,To,Packet} -> {To,open(Packet)} after 0 -> none end.
+sent() -> receive {reception,To,Packet} -> {To,open(Packet)} after 75 -> none end.
 udp() -> receive {udp,To,Packet} -> {To,open(Packet)} after 75 -> none end.
 seal(Payload) -> ba_cose:encrypt0(get(envelope),<<"beamaudio-gossip/v1:",(get(session))/binary>>,ba_cose:encode(Payload)).
 open(Sealed) -> ba_cose:decode(ba_cose:decrypt0(get(envelope),<<"beamaudio-gossip/v1:",(get(session))/binary>>,Sealed)).

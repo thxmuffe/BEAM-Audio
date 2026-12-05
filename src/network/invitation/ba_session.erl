@@ -14,7 +14,11 @@
 -export([changed/1,contacts/1,publish/1,checkpoint/1]).
 start_link() -> gen_server:start_link(ba_session_scope:registration(?MODULE),?MODULE,[],[]).
 status() -> gen_server:call(ba_session_scope:ref(?MODULE),status).
-audio_view() -> gen_server:call(ba_session_scope:ref(?MODULE),audio_view).
+audio_view() ->
+    case ba_published_state:read(ba_membership_state) of
+        {ok,#{value := #{audio := Audio}}} -> Audio;
+        unknown -> {false,unavailable}
+    end.
 current() -> gen_server:call(ba_session_scope:ref(?MODULE),current).
 invite(TTL) -> gen_server:call(ba_session_scope:ref(?MODULE),{invite,TTL}).
 %% Ban (true) or Unban (false) a Device for this Session; needs the ban privilege.
@@ -63,10 +67,10 @@ start(Link,I,Primary,#{id := Id}=S) ->
     ok = ba_reception:advertise(maps:get(cap,Ready)),
     publish(checkpoint(ba_privileges:promise_held(Ready))).
 
-handle_call(Request,From,S) -> publish_result(S,audio_changed(S,on_call(Request,From,S))).
-handle_cast(gossip_changed,S) -> publish_result(undefined,audio_changed(S,on_cast(gossip_changed,S)));
-handle_cast(Request,S) -> publish_result(S,audio_changed(S,on_cast(Request,S))).
-handle_info(Message,S) -> publish_result(S,audio_changed(S,ba_neighbours:info(Message,S))).
+handle_call(Request,From,S) -> audio_changed(S,publish_result(S,on_call(Request,From,S))).
+handle_cast(gossip_changed,S) -> audio_changed(S,publish_result(undefined,on_cast(gossip_changed,S)));
+handle_cast(Request,S) -> audio_changed(S,publish_result(S,on_cast(Request,S))).
+handle_info(Message,S) -> audio_changed(S,publish_result(S,ba_neighbours:info(Message,S))).
 
 publish_result(Old,{reply,_,Next}=Result) when Old=/=Next -> publish_status(Next),Result;
 publish_result(Old,{noreply,Next}=Result) when Old=/=Next -> publish_status(Next),Result;
@@ -75,7 +79,7 @@ publish_result(_,Result) -> Result.
 publish_status(S) ->
     Status=status_view(S),
     Privileges=maps:get(device_privileges,view(S)),
-    ok=ba_published_state:publish(ba_membership_state,#{status => Status,privileges => Privileges}),
+    ok=ba_published_state:publish(ba_membership_state,#{status => Status,privileges => Privileges,audio => audio_view(S)}),
     S.
 
 published_status() ->
@@ -131,7 +135,6 @@ audio_view(S) ->
     end,
     {OnAir,Current}.
 
-on_call(audio_view,_,S) -> {reply,audio_view(S),S};
 on_call(status,_,S) -> {reply,with_device_facts(status_view(S)),S};
 on_call(current,_,#{state := authorized} = S) -> {reply,{ok,view(S)},S};
 on_call(current,_,S) -> {reply,{error,maps:get(state,S)},S};

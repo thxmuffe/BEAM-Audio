@@ -133,6 +133,7 @@ handle_cast({signal,#{<<"kind">> := <<"signal.stream">>,<<"ice">> := Remote}=P},
             logger:notice("Audio route: ignored an answer for a replaced connection (~ts)",[Reason]),
             {noreply,S}
     end;
+handle_cast(close,S) -> {stop,normal,S};
 handle_cast(_,S) -> {noreply,S}.
 
 handle_info(heartbeat,S) ->
@@ -173,13 +174,18 @@ handle_info({'DOWN',_,process,Pid,_},#{role := receiver,forward_peers := Peers}=
 handle_info({'DOWN',_,process,Engine,_},#{engine := Engine}=S) -> {stop,audio_engine_down,maps:without([ssrc,conn,old_conn],S)};
 %% The owner (receiver or capture) stopped: an orderly stop, debug only.
 handle_info({'DOWN',_,process,_,_},S) -> logger:debug("Audio route stops with its owner"),{stop,{shutdown,owner_down},S};
+handle_info(Message,#{speaker_request := {Request,Delay}}=S) ->
+    case gen_server:check_response(Message,Request) of
+        no_reply -> {noreply,S};
+        Result -> {noreply,speaker_result(Result,Delay,maps:remove(speaker_request,S))}
+    end;
 handle_info(_,S) -> {noreply,S}.
 
 terminate(_,#{engine := Engine}=S) ->
     case S of #{role := receiver,owner := Owner} -> Owner ! {audio_input_closed,self()};_ -> ok end,
     [try ba_audio_engine:command(Engine,#{op => disconnect,conn => C},1000) catch exit:_ -> ok end || K <- [conn,old_conn],{ok,C} <- [maps:find(K,S)]],
     case S of
-        #{role := receiver,ssrc := Ssrc,open := true} ->
+        #{role := receiver,ssrc := Ssrc,open := Open} when Open;is_map_key(speaker_request,S) ->
             try ba_audio_engine:command(Engine,#{op => stop_speaker,ssrc => Ssrc,owner => maps:get(attempt,S)},1000) catch exit:_ -> ok end;
         _ -> ok
     end,ok;
@@ -290,29 +296,30 @@ path(_,_) -> nat.
 count(K,S) -> S#{K => maps:get(K,S,0)+1}.
 
 %% ---- Receiver ---------------------------------------------------------------------
+start_speaker(#{speaker_request := _}=S) -> S;
 start_speaker(#{engine := Engine}=S) ->
     case ba_clock:presentation([]) of
         {ok,#{offset_ms := Delay}} ->
-            C=#{op => start_speaker,ssrc => maps:get(ssrc,S),rate => maps:get(rate,S),position => maps:get(position,S),
-                delay_ms => Delay,key => maps:get(key,S),gain => maps:get(gain,S),packet_index => maps:get(packet_index,S),
-                owner => maps:get(attempt,S)},
-            %% Starting the first speaker activates the OS audio session, which
-            %% can take seconds on iPhone.
-            case ba_audio_engine:command(Engine,C,15000) of
-                {ok,_} -> maps:get(owner,S) ! {audio_transport,self(),open},input_ready(S#{open := true,delay => Delay});
-                {error,<<"clock mapping required",_/binary>>} -> erlang:send_after(?HEARTBEAT,self(),retry_speaker),S;
-                %% E.g. the OS audio session cannot be activated right now
-                %% (another app holds it, or this app is in the background).
-                %% Try again; the setup timeout ends the attempt if it lasts.
-                {error,Reason} ->
-                    case maps:get(speaker_error,S,undefined) of
-                        Reason -> ok;
-                        _ -> logger:notice("Audio output not started: ~ts; trying again",[Reason])
-                    end,
-                    erlang:send_after(1000,self(),retry_speaker),S#{speaker_error => Reason}
-            end;
+            Command=#{op => start_speaker,ssrc => maps:get(ssrc,S),rate => maps:get(rate,S),
+                position => maps:get(position,S),delay_ms => Delay,key => maps:get(key,S),
+                gain => maps:get(gain,S),packet_index => maps:get(packet_index,S),owner => maps:get(attempt,S)},
+            %% Activating the OS audio session may take seconds. Still accept
+            %% close and timeout messages for this attempt while it starts.
+            S#{speaker_request => {ba_audio_engine:send_command(Engine,Command),Delay}};
         _ -> erlang:send_after(?HEARTBEAT,self(),retry_speaker),S
     end.
+
+speaker_result({reply,{ok,_}},Delay,S) ->
+    maps:get(owner,S) ! {audio_transport,self(),open},input_ready(S#{open := true,delay => Delay});
+speaker_result({reply,{error,<<"clock mapping required",_/binary>>}},_,S) ->
+    erlang:send_after(?HEARTBEAT,self(),retry_speaker),S;
+speaker_result({reply,{error,Reason}},_,S) ->
+    case maps:get(speaker_error,S,undefined) of
+        Reason -> ok;
+        _ -> logger:notice("Audio output not started: ~ts; trying again",[Reason])
+    end,
+    erlang:send_after(1000,self(),retry_speaker),S#{speaker_error => Reason};
+speaker_result(_,_,S) -> S.
 
 %% The Response time can change while playing: the speaker moves in place, so
 %% the output device and the OS audio session stay open.

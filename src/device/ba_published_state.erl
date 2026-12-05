@@ -1,6 +1,6 @@
 %% One protected copy per owner and Session. A read never calls the owner.
 -module(ba_published_state).
--export([open/1,publish/2,publish/3,read/1,read/2,subscribe/1,unsubscribe/1]).
+-export([open/1,publish/2,publish/3,read/1,read/2,subscribe/1,unsubscribe/1,notify/1]).
 
 open(Key) -> ba_session_scope:new_table(Key,[named_table,protected,set,{read_concurrency,true}]).
 
@@ -16,12 +16,17 @@ publish(Key,Value,Comparable) ->
                 _ ->
                     Revision=erlang:unique_integer([monotonic,positive]),
                     ets:insert(Table,{value,Revision,Now,Value,Comparable}),
-                    Scope=ba_session_scope:current(),
-                    [Pid ! {published_state,Scope,Key,Revision} ||
-                        Pid <- pg:get_local_members(?MODULE,{Scope,Key})],ok
+                    notify(Key,Revision)
             end;
         _ -> ok
     end.
+
+%% Publish an invalidation when the owner already maintains a readable ETS view.
+notify(Key) -> notify(Key,undefined).
+notify(Key,Revision) ->
+    Scope=ba_session_scope:current(),
+    [Pid ! {published_state,Scope,Key,Revision} ||
+        Pid <- pg:get_local_members(?MODULE,{Scope,Key})],ok.
 
 read(Key) ->
     try ets:lookup(ba_session_scope:table(Key),value) of

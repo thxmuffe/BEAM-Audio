@@ -74,32 +74,62 @@ init([]) ->
     ets:new(?DEFAULTS,[named_table,protected,set,{read_concurrency,true}]),
     ets:insert(?DEFAULTS,defaults(os:getenv("BA_DEFAULT_SETTINGS"))),
     ets:insert(?TABLE,read(path())),
-    {ok,#{timer => undefined,dirty => false}}.
+    {ok,#{timer => undefined,revision => 0,saved => 0,writer => undefined,flush => []}}.
 
 handle_call({put,Key,Value},_,S) -> {reply,ok,put_value(Key,Value,S)};
 handle_call({update,Key,Fun,Default},_,S) ->
     Value=Fun(get(Key,Default)),{reply,Value,put_value(Key,Value,S)};
-handle_call(flush,_,S) -> {reply,write(path()),S#{dirty := false}};
+handle_call(flush,From,#{revision := Revision,flush := Waiters}=S) ->
+    {noreply,start_write(cancel_write(S#{flush := [{Revision,From}|Waiters]}))};
 handle_call(_,_,S) -> {reply,{error,unsupported},S}.
 handle_cast(_,S) -> {noreply,S}.
-handle_info(write,S) -> _=write(path()),{noreply,S#{timer := undefined,dirty := false}};
+handle_info({timeout,Timer,write},#{timer := Timer}=S) -> {noreply,start_write(S#{timer := undefined})};
+handle_info({'DOWN',Ref,process,_,Result},#{writer := {Ref,Written},flush := Waiters}=S) ->
+    Reply=case Result of {written,Outcome} -> Outcome;_ -> {error,settings_not_saved} end,
+    {Done,Pending}=lists:partition(fun({Revision,_}) -> Revision=<Written end,Waiters),
+    [gen_server:reply(From,Reply) || {_,From} <- Done],
+    Next=S#{writer := undefined,saved := Written,flush := Pending},
+    {noreply,case Pending of
+        [_|_] -> start_write(Next);
+        [] -> later(Next)
+    end};
 handle_info(_,S) -> {noreply,S}.
-terminate(_,#{dirty := true}) -> _=write(path()),ok;
-terminate(_,_) -> ok.
+terminate(_,S) ->
+    Written=case maps:get(writer,S) of
+        {Ref,Revision} ->
+            receive {'DOWN',Ref,process,_,{written,ok}} -> Revision;
+                    {'DOWN',Ref,process,_,_} -> maps:get(saved,S)
+            end;
+        undefined -> maps:get(saved,S)
+    end,
+    [write(path(),ets:tab2list(?TABLE)) || maps:get(revision,S)>Written],ok.
+
+cancel_write(#{timer := undefined}=S) -> S;
+cancel_write(#{timer := Timer}=S) ->
+    _=erlang:cancel_timer(Timer),S#{timer := undefined}.
+start_write(#{writer := undefined,revision := Revision}=S) ->
+    Path=path(),Terms=ets:tab2list(?TABLE),
+    {_,Ref}=spawn_opt(fun() -> exit({written,write(Path,Terms)}) end,[link,monitor]),
+    S#{writer := {Ref,Revision}};
+start_write(S) -> S.
 
 %% A consent event can precede the button's settings write. Notify after
 %% the value is visible so the audio Worker cannot miss that last change.
 put_value(Key,Value,S) ->
     Old=get(Key,undefined),
+    Modified=ets:lookup(?TABLE,Key)=/=[{Key,Value}],
     ets:insert(?TABLE,{Key,Value}),
+    [ba_published_state:notify(ba_settings_view) || Value=/=Old,
+        lists:member(Key,[mic_live,muted,saved_sessions])],
     case (Key=:=mic_live orelse Key=:=muted) andalso Value=/=Old of
         true -> [gen_server:cast(P,audio_changed) || P <- [ba_session_device_handler|ba_session_scope:all(ba_session_device_handler)]];
         false -> ok
     end,
-    later(S).
+    case Modified of true -> later(S#{revision := maps:get(revision,S)+1});false -> S end.
 
-later(#{timer := undefined}=S) -> S#{timer := erlang:send_after(?DELAY,self(),write),dirty := true};
-later(S) -> S#{dirty := true}.
+later(#{timer := undefined,writer := undefined,revision := Revision,saved := Saved}=S) when Revision>Saved ->
+    S#{timer := erlang:start_timer(?DELAY,self(),write)};
+later(S) -> S.
 
 %% The master settings file (a plain-text copy of the repository's
 %% src/device/configuration/device.config). Never changed or renamed here.
@@ -132,9 +162,9 @@ read(Path) ->
             _=file:rename(Path,Path++".broken"),[]
     end.
 
-write(undefined) -> ok;
-write(Path) ->
-    Terms=lists:sort(ets:tab2list(?TABLE)),
+write(undefined,_) -> ok;
+write(Path,Unsorted) ->
+    Terms=lists:sort(Unsorted),
     Text=[<<"%% BEAM Audio Device settings. Plain Erlang terms; edit with care while the app is closed.\n">>,
           [io_lib:format("~tp.~n",[T]) || T <- Terms]],
     Temp=Path++".tmp",

@@ -4,7 +4,7 @@
 %% creates or joins a Session, so every command has a scope to run in.
 -module(ba_sessions).
 -behaviour(gen_server).
--export([start_link/0,request/1,forget/1,disconnect_all/0,remember_peer/2,forget_peer/2,connected_peers/1]).
+-export([start_link/0,request/1,forget/1,disconnect_all/0,remember_peer/2,forget_peer/2,connected_peers/1,tabs/0,ended/1]).
 -export([init/1,handle_call/3,handle_cast/2,handle_info/2]).
 start_link() -> gen_server:start_link({local,?MODULE},?MODULE,[],[]).
 request(Command) -> gen_server:call(?MODULE,{request,Command},request_timeout(Command)).
@@ -12,7 +12,14 @@ request_timeout(#{<<"method">> := Method,<<"t_max_ms">> := Ms})
         when (Method=:=<<"session_devices">> orelse Method=:=<<"monitor">>),is_integer(Ms),Ms>0,Ms=<120000 -> max(30000,Ms+5000);
 request_timeout(_) -> 30000.
 
+tabs() ->
+    case ba_published_state:read(ba_session_tabs) of
+        {ok,#{value := Tabs}} -> Tabs;
+        unknown -> []
+    end.
+
 %% Connections made by this Device during this run, across Session tab restarts.
+ended(Scope) -> gen_server:cast(?MODULE,{ended,Scope}).
 remember_peer(Session,Peer) -> gen_server:cast(?MODULE,{connected,Session,Peer}).
 forget_peer(Session,Peer) -> gen_server:cast(?MODULE,{forget_peer,Session,Peer}).
 connected_peers(Session) ->
@@ -41,11 +48,16 @@ init([]) ->
     ets:new(ba_connected_peers,[named_table,protected,bag,{read_concurrency,true}]),
     Saved=[#{id => B,name => <<"New Session">>,session => B}
            || E <- ba_settings:get(open_sessions,[]),B <- [open_id(E)],is_binary(B)],
-    self() ! restore,{ok,#{tabs => Saved}}.
+    _=ba_published_state:open(ba_session_tabs),
+    ok=ba_published_state:publish(ba_session_tabs,Saved),
+    self() ! restore,{ok,#{tabs => Saved,lifecycle => #{}}}.
 handle_info(restore,#{tabs := Tabs}=S) ->
     [start(Id) || #{id := Id} <- Tabs],
     [spawn(fun() -> rejoin(Id,Session) end) || #{id := Id,session := Session} <- Tabs,is_binary(Session)],
     {noreply,at_least_one(S)};
+handle_info({'DOWN',Ref,process,_,Outcome},#{lifecycle := Jobs}=S) when is_map_key(Ref,Jobs) ->
+    {Job,Pending}=maps:take(Ref,Jobs),
+    {noreply,finish_lifecycle(Job,Outcome,S#{lifecycle := Pending})};
 handle_info(_,S) -> {noreply,S}.
 %% A configured Session with no checkpoint can bootstrap from a saved link.
 %% Leave and Ban write an explicit undefined checkpoint to clear return intent.
@@ -59,39 +71,31 @@ rejoin(Id,Session) ->
         request(#{<<"method">> => <<"join_session">>,<<"invitation">> => Link,<<"session">> => Id})
     catch _:_ -> ok end.
 handle_cast({connected,Session,Peer},S) ->
-    ets:insert(ba_connected_peers,{Session,Peer}),{noreply,S};
+    case lists:member(Peer,connected_peers(Session)) of
+        false -> ets:insert(ba_connected_peers,{Session,Peer}),ba_published_state:notify(ba_connected_peers);
+        true -> ok
+    end,{noreply,S};
 handle_cast({forget_peer,Session,Peer},S) ->
-    ets:delete_object(ba_connected_peers,{Session,Peer}),{noreply,S};
+    ets:delete_object(ba_connected_peers,{Session,Peer}),ba_published_state:notify(ba_connected_peers),{noreply,S};
 handle_cast({forget_connections,Session},S) ->
-    ets:delete(ba_connected_peers,Session),{noreply,S};
+    ets:delete(ba_connected_peers,Session),ba_published_state:notify(ba_connected_peers),{noreply,S};
+handle_cast({ended,Id},#{tabs := Tabs}=S) ->
+    Next=[case maps:get(id,Tab) of Id -> Tab#{name := <<"New Session">>,session := null};_ -> Tab end || Tab <- Tabs],
+    {noreply,save_changed(S,S#{tabs := Next})};
 handle_cast(_,S) -> {noreply,S}.
 handle_call({request,#{<<"method">> := <<"list_sessions">>}=Command},_,S) ->
     {reply,metadata(null,#{},S,Command),S};
-handle_call({request,#{<<"method">> := <<"new_session">>}=Command},_,#{tabs := Tabs}=S) ->
-    %% A created Session's ID names its creator, so the scope gets that same ID.
+handle_call({request,#{<<"method">> := <<"new_session">>}=Command},From,S) ->
     Nonce=binary:encode_hex(crypto:strong_rand_bytes(16)),
-    Id=case maps:get(<<"create">>,Command,false) of
+    Create=maps:get(<<"create">>,Command,false),
+    Id=case Create of
         true -> {Pub,_}=ba_authentication:identity(),ba_invitation:session_id(binary:encode_hex(Pub),Nonce);
         false -> Nonce
     end,
-    case start(Id) of
-        ok ->
-            case maps:get(<<"create">>,Command,false) of
-                true ->
-                    Reception=ba_invitation:default_reception(),
-                    Reply=in(Id,fun() -> ba_device_api:request(#{<<"method">> => <<"create_session">>,<<"name">> => <<"New Session">>,<<"receptions">> => [Reception],<<"nonce">> => Nonce}) end),
-                    case maps:get(<<"error">>,Reply,null) of
-                        null -> Next=save(S#{tabs := Tabs++[#{id => Id,name => <<"New Session">>,session => Id}]}),
-                            {reply,metadata(Id,Reply,Next,Command),Next};
-                        _ -> stop(Id),{reply,metadata(null,Reply,S,Command),S}
-                    end;
-                false -> Next=save(S#{tabs := Tabs++[#{id => Id,name => <<"New Session">>,session => null}]}),
-                    {reply,metadata(Id,#{},Next,Command),Next}
-            end;
-        {error,_} -> {reply,metadata(null,#{<<"error">> => <<"Could not start Session.">>},S,Command),S}
-    end;
+    Job=#{kind => new,ids => [Id],id => Id,from => From,command => Command,create => Create},
+    {noreply,lifecycle(Job,fun() -> new_session(Id,Create,Nonce) end,S)};
 handle_call({request,#{<<"method">> := <<"close_session">>,<<"session">> := Id}=Command},_,#{tabs := Tabs}=S) ->
-    case lists:any(fun(D) -> maps:get(id,D)=:=Id end,Tabs) of
+    case lists:any(fun(D) -> maps:get(id,D)=:=Id end,Tabs) andalso not busy(Id,S) of
         false -> {reply,metadata(null,#{<<"error">> => <<"Unknown Session.">>},S,Command),S};
         true ->
             %% The tab goes at once; leaving and stopping its workers can take
@@ -103,13 +107,16 @@ handle_call({request,#{<<"method">> := <<"close_session">>,<<"session">> := Id}=
 handle_call({request,Command},From,#{tabs := Tabs}=S) ->
     Default=case Tabs of [#{id := I}|_] -> I;[] -> null end,
     Id=maps:get(<<"session">>,Command,Default),
-    case lists:any(fun(D) -> maps:get(id,D)=:=Id end,Tabs) of
+    case lists:any(fun(D) -> maps:get(id,D)=:=Id end,Tabs) andalso not busy(Id,S) of
         false -> {reply,metadata(null,#{<<"error">> => <<"No open Session.">>},S,Command),S};
         true ->
             case prepare(Id,Command,S) of
                 {error,Message} -> {reply,metadata(Id,#{<<"error">> => Message},S,Command),S};
-                {Selected,Next} -> run(Selected,Command,From,Next);
-                {Selected,Next,Rewritten} -> run(Selected,Rewritten,From,Next)
+                {ready,Selected} -> run(Selected,Command,From,S);
+                {replace,Selected,Start,Rewritten} ->
+                    Job=#{kind => replace,ids => [Id,Selected],id => Selected,old => Id,start => Start,
+                          from => From,command => Rewritten},
+                    {noreply,lifecycle(Job,fun() -> replace_session(Id,Selected,Start) end,S)}
             end
     end;
 handle_call({finished,Id,Reply,Command},_,#{tabs := Tabs}=S) ->
@@ -129,6 +136,49 @@ run(Selected,Command,From,Next) ->
         gen_server:reply(From,Result)
     end),
     {noreply,Next}.
+busy(Id,#{lifecycle := Jobs}) ->
+    lists:any(fun(#{ids := Ids}) -> lists:member(Id,Ids) end,maps:values(Jobs)).
+lifecycle(Job,Work,#{lifecycle := Jobs}=S) ->
+    {_,Ref}=spawn_monitor(fun() -> exit({session_lifecycle,Work()}) end),
+    S#{lifecycle := Jobs#{Ref => Job}}.
+
+new_session(Id,Create,Nonce) ->
+    case start(Id) of
+        ok when Create ->
+            Reply=try in(Id,fun() -> ba_device_api:request(#{<<"method">> => <<"create_session">>,
+                <<"name">> => <<"New Session">>,<<"receptions">> => [ba_invitation:default_reception()],
+                <<"nonce">> => Nonce}) end)
+            catch _:_ -> #{<<"error">> => <<"Could not create Session.">>} end,
+            case maps:get(<<"error">>,Reply,null) of
+                null -> {ok,Reply};
+                _ -> stop(Id),{error,Reply}
+            end;
+        ok -> {ok,#{}};
+        {error,_} -> {error,#{<<"error">> => <<"Could not start Session.">>}}
+    end.
+replace_session(Old,Id,true) ->
+    case start(Id) of ok -> stop(Old),ok;{error,_}=Error -> Error end;
+replace_session(Old,_,false) -> stop(Old),ok.
+
+finish_lifecycle(#{kind := new,id := Id,from := From,command := Command,create := Create},
+                 {session_lifecycle,{ok,Reply}},#{tabs := Tabs}=S) ->
+    Session=case Create of true -> Id;false -> null end,
+    Next=save(S#{tabs := Tabs++[#{id => Id,name => <<"New Session">>,session => Session}]}),
+    gen_server:reply(From,metadata(Id,Reply,Next,Command)),Next;
+finish_lifecycle(#{kind := replace,id := Id,old := Old,start := Start,from := From,command := Command},
+                 {session_lifecycle,ok},#{tabs := Tabs}=S) ->
+    Replaced=case Start of
+        true -> [case maps:get(id,Tab) of Old -> Tab#{id := Id};_ -> Tab end || Tab <- Tabs];
+        false -> [Tab || #{id := Slot}=Tab <- Tabs,Slot=/=Old]
+    end,
+    {noreply,Next}=run(Id,Command,From,save(S#{tabs := Replaced})),Next;
+finish_lifecycle(#{from := From,command := Command},Outcome,S) ->
+    Reply=case Outcome of
+        {session_lifecycle,{error,Reason}} when is_map(Reason) -> Reason;
+        _ -> #{<<"error">> => <<"Could not start Session.">>}
+    end,
+    gen_server:reply(From,metadata(null,Reply,S,Command)),S.
+
 in(Id,F) -> ba_session_scope:run(Id,F).
 %% An empty tab, so the Device always has a scope for its commands.
 at_least_one(#{tabs := []}=S) ->
@@ -145,7 +195,9 @@ save_changed(#{tabs := Tabs},#{tabs := Tabs}=S) -> S;
 save_changed(_,S) -> save(S).
 %% open_sessions lists the IDs of the Sessions to join at start (an older file
 %% holds maps with the ID under session); empty slots are not kept.
-save(#{tabs := Tabs}=S) -> ok=ba_settings:put(open_sessions,[B || #{session := B} <- Tabs,is_binary(B)]),S.
+save(#{tabs := Tabs}=S) ->
+    ok=ba_settings:put(open_sessions,[B || #{session := B} <- Tabs,is_binary(B)]),
+    ok=ba_published_state:publish(ba_session_tabs,Tabs),S.
 open_id(#{session := B}) -> B;
 open_id(B) -> B.
 metadata(Id,Reply,#{tabs := Tabs},Command) ->
@@ -155,37 +207,31 @@ prepare(Id,#{<<"method">> := <<"join_session">>,<<"invitation">> := Link}=Comman
     try
         {_,#{<<"session">> := Target,<<"receptions">> := URLs}}=ba_invitation:parse_invitation(Link),
         true=lists:member(maps:get(<<"reception">>,Command,hd(URLs)),URLs),
-        Existing=[maps:get(id,D) || D <- Tabs,maps:get(session,D,null)=:=Target],
+        false=busy(Target,S),
+        Existing=[Slot || #{id := Slot}=D <- Tabs,maps:get(session,D,null)=:=Target orelse Slot=:=Target],
         case Existing of
+            [Id|_] -> {ready,Id};
             [Selected|_] ->
-                case Id=:=Selected of true -> {Id,S};false ->
-                    case blank(Id,Tabs) of true -> stop(Id),{Selected,save(S#{tabs := [D || D <- Tabs,maps:get(id,D)=/=Id]})};
-                        false -> {error,<<"Leave this Session before joining another.">>} end end;
-            [] when Id=:=Target -> {Id,S};
+                case blank(Id,Tabs) of
+                    true -> {replace,Selected,false,Command};
+                    false -> {error,<<"Leave this Session before joining another.">>}
+                end;
             [] ->
                 true=blank(Id,Tabs),
-                ok=start(Target),
-                stop(Id),Next=save(S#{tabs := [case maps:get(id,D)=:=Id of true -> D#{id := Target};false -> D end || D <- Tabs]}),
-                {Target,Next}
+                {replace,Target,true,Command}
         end
     catch _:_ -> {error,<<"Invalid invitation or Session unavailable.">>} end;
-%% A created Session's ID names its creator, so an empty slot takes that ID
-%% before creating in it (as new_session with create does).
-prepare(Id,#{<<"method">> := <<"create_session">>}=Command,#{tabs := Tabs}=S)
+%% A created Session's ID names its creator, so an empty slot takes that ID.
+prepare(Id,#{<<"method">> := <<"create_session">>}=Command,#{tabs := Tabs})
         when not is_map_key(<<"nonce">>,Command) ->
     case blank(Id,Tabs) of
-        false -> {Id,S};
+        false -> {ready,Id};
         true ->
             Nonce=binary:encode_hex(crypto:strong_rand_bytes(16)),
             {Pub,_}=ba_authentication:identity(),Target=ba_invitation:session_id(binary:encode_hex(Pub),Nonce),
-            case start(Target) of
-                ok -> stop(Id),
-                    Next=save(S#{tabs := [case maps:get(id,D)=:=Id of true -> D#{id := Target};false -> D end || D <- Tabs]}),
-                    {Target,Next,Command#{<<"nonce">> => Nonce}};
-                _ -> {error,<<"Could not start Session.">>}
-            end
+            {replace,Target,true,Command#{<<"nonce">> => Nonce}}
     end;
-prepare(Id,_,S) -> {Id,S}.
+prepare(Id,_,_) -> {ready,Id}.
 blank(Id,Tabs) -> lists:any(fun(D) -> maps:get(id,D)=:=Id andalso maps:get(session,D,null)=:=null end,Tabs).
 dispatch(#{<<"method">> := <<"join_session">>,<<"invitation">> := Link}=Command) ->
     {_,I}=ba_invitation:parse_invitation(Link),

@@ -27,10 +27,10 @@ configure(#{platform := Platform}) ->
     application:set_env(ba_device,audio_capture_sources,Sources).
 
 consent() ->
-    case ba_session_scope:whereis(ba_device_config) of
-        undefined -> #{speaker => false,microphone => false,broadcast => false,calibrate_microphone => false,calibrate_speaker => false,dsp => false};
-        _ -> C=ba_device_config:consent(),
-             B=try ba_join:broadcast() catch exit:_ -> false end,C#{broadcast => B}
+    case ba_device_config:published() of
+        #{consent := Consent} -> Consent#{broadcast => maps:get(broadcast,ba_join:published(),false)};
+        _ -> #{speaker => false,microphone => false,broadcast => false,
+               calibrate_microphone => false,calibrate_speaker => false,dsp => false}
     end.
 capability(broadcast,B) when is_boolean(B) -> ba_join:broadcast(B);
 capability(Key,B) when (Key=:=speaker orelse Key=:=microphone),is_boolean(B) ->
@@ -48,6 +48,7 @@ exclude(Peer,B) when is_boolean(B) ->
         true ->
             Old=exclusions(),New=case B of true -> lists:usort([Peer|Old]);false -> lists:delete(Peer,Old) end,
             ok=ba_device_store:save(session_exclusions,New),
+            ba_published_state:notify(ba_exclusions_view),
             ba_session_device_handler:audio_changed();
         false -> {error,invalid_or_inactive_device}
     end.
@@ -56,11 +57,11 @@ contract(Session,Publisher,#{receiver := Receiver,source := Source}) ->
 snapshot() ->
     {Public,_}=ba_authentication:identity(),Id=binary:encode_hex(Public),
     #{session := Session,connection := Connection,broadcast := Broadcast}=ba_join:published(),
-    Config=ba_device_config:snapshot(),
-    Base=#{profile => session_control,device => Id,device_name => ba_device_label:local(Id),device_label => ba_device_label:display(ba_device_label:name()),session => Session,connection => Connection,contacts => ba_saved_sessions:list(),live => #{microphone => ba_settings:get(mic_live,false)=:=true,muted => ba_settings:get(muted,false)=:=true},
-        receptions => safe(fun ba_reception:status/0,#{}),
+    Config=ba_device_config:published(),
+    Base=#{profile => session_control,device => Id,device_name => ba_device_label:local(Id),device_label => ba_device_label:display(ba_device_label:name()),session => Session,connection => Connection,contacts => maps:with([sessions],ba_settings:get(saved_sessions,#{sessions => #{}})),live => #{microphone => ba_settings:get(mic_live,false)=:=true,muted => ba_settings:get(muted,false)=:=true},
+        receptions => ba_reception:status(),
         default_reception => ba_invitation:default_reception(),
-        configuration => maps:without([entries],Config),consent => (ba_device_config:consent())#{broadcast => Broadcast},excluded => exclusions(),messages => [],devices => [],
+        configuration => Config,consent => (maps:get(consent,Config,#{}))#{broadcast => Broadcast},excluded => exclusions(),messages => [],devices => [],
         audio_diagnostics => ba_audio_diagnostics:options(),audio => #{},clock => #{state => idle},
         unavailable_capabilities => unavailable_capabilities()},
     case maps:get(state,Session) of
@@ -107,7 +108,7 @@ snapshot() ->
                 banned => Banned,
                 %% Direct gossip paths per neighbour: state and datagrams received.
                 direct => Paths,
-                messages := safe(fun ba_chat:history/0,[])}
+                messages := ba_chat:history()}
     end.
 
 %% This Device's view of the Session. Remembered contacts and the local
@@ -127,19 +128,6 @@ session_activity(Peers,Handler,Audio) ->
         {false,_} -> quiet
     end.
 
-%% A slow part of the snapshot holds up every window (ba_view_stream): logged,
-%% so a frozen UI names the process it waited for (2026-11-29, Wi-Fi off on
-%% the iPhone froze the UI for 15-20 s).
-safe(F,Default) ->
-    Start=erlang:monotonic_time(millisecond),
-    Result=try F() catch exit:_ -> Default end,
-    case erlang:monotonic_time(millisecond)-Start of
-        Ms when Ms>=300 ->
-            {module,M}=erlang:fun_info(F,module),{name,N}=erlang:fun_info(F,name),
-            logger:warning("Snapshot: ~ts:~ts took ~B ms",[M,N,Ms]);
-        _ -> ok
-    end,
-    Result.
 %% Capabilities this platform's engine shell cannot provide, with the reason
 %% shown to the user (#{<<"microphone">> | <<"broadcast">> => Text}).
 unavailable_capabilities() ->

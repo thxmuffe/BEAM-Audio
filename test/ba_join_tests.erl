@@ -23,8 +23,7 @@ device_startup_restores_participation_test() ->
         ok=ba_settings:flush(),
         ok=application:stop(ba_device),
         {ok,_}=beamaudio:start(),
-        ?assertMatch(#{session_id := Id,session := #{state := authorized,session := Id}},
-            ba_sessions:request(#{<<"method">> => <<"snapshot">>})),
+        await_restored(Id,100),
         ?assert(maps:get(speaker,ba_device_config:consent())),
         CleanDir=filename:join(Dir,"clean"),
         ?assertEqual({error,device_already_started},beamaudio:start_clean(CleanDir)),
@@ -228,3 +227,11 @@ leave_and_resume_owner() ->
     ok=ba_join:leave(),#{config := Config}=ba_device_store:load(session_connection,undefined),
     ok=ba_join:start(Config),
     end_session(),?assertEqual(undefined,ba_device_store:load(session_connection,undefined)).
+
+%% Startup status is now a published read while the join worker restores.
+await_restored(Id,0) -> error({session_not_restored,Id});
+await_restored(Id,Attempts) ->
+    case ba_sessions:request(#{<<"method">> => <<"snapshot">>}) of
+        #{session_id := Id,session := #{state := authorized,session := Id}} -> ok;
+        _ -> timer:sleep(10),await_restored(Id,Attempts-1)
+    end.

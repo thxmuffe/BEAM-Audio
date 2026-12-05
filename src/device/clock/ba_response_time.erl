@@ -171,8 +171,7 @@ handle_cast({setting,{Ms,Auto,Revision,Ready},Writer},S) ->
 handle_cast({reported,Author,#{<<"count">> := N,<<"sum_ns">> := Sum,<<"revision">> := Rev}},S) ->
     {noreply,save(adjust(observe(Author,{N,Sum},Rev,S)))};
 handle_cast(network_changed,S) ->
-    _ = measure(),
-    {noreply,S#{settle_until := now_utc()+?SETTLE_MS}};
+    {noreply,request_measure(discard,S#{settle_until := now_utc()+?SETTLE_MS})};
 handle_cast({activity,Pid,Known,Active,Failed},#{receiver := Receiver}=S) ->
     Next=case Receiver of
         {Pid,_} -> S;
@@ -196,10 +195,24 @@ handle_info({timeout,Timer,response_analysis},#{analysis := {Phase,Timer,Started
     {noreply,save(finish_analysis(Phase,Started,S#{analysis := undefined}))};
 handle_info({trickle,Ref},#{timer := {Ref,_},trickle := T}=S) ->
     {Action,Next}=ba_trickle:fire(T,now_ms()),
-    Sent=case Action of send -> report(S);quiet -> S end,
+    Sent=case Action of send -> request_measure(report,S);quiet -> S end,
     {noreply,save(adjust(schedule(Sent#{trickle := Next})))};
 handle_info({'DOWN',Ref,process,Pid,_},#{receiver := {Pid,Ref}}=S) ->
     {noreply,save(local_playback([],[],false,S#{receiver := undefined}))};
+handle_info({timeout,Timer,measurement},#{measurement := {Request,Timer,_}}=S) ->
+    _=gen_server:receive_response(Request,0),
+    {noreply,maps:remove(measurement,S)};
+handle_info(Message,#{measurement := {Request,Timer,Mode}}=S) ->
+    case gen_server:check_response(Message,Request) of
+        no_reply -> {noreply,S};
+        Result ->
+            erlang:cancel_timer(Timer),
+            Next=maps:remove(measurement,S),
+            case Mode of
+                report -> {noreply,save(adjust(report(measurement(Result),Next)))};
+                discard -> {noreply,Next}
+            end
+    end;
 handle_info(_,S) -> {noreply,S}.
 
 local_playback(Known,Active,Failed,#{active := Old,started := Previous,failed := OldFailed,
@@ -244,8 +257,8 @@ cancel_report_timer({_,Timer}) -> erlang:cancel_timer(Timer).
 
 %% This Device's newest batch, as an observation for the Session. While the
 %% network settles the batch is measured and discarded.
-report(S) ->
-    case {measure(),now_utc() < maps:get(settle_until,S)} of
+report(Measurement,S) ->
+    case {Measurement,now_utc() < maps:get(settle_until,S)} of
         {{0,_},_} -> S;
         {_,true} -> S;
         {{Count,Sum},false} ->
@@ -343,24 +356,31 @@ request(Ms,S) ->
     end.
 
 %% Reading the engine drains each speaker's current window exactly once.
-measure() ->
+request_measure(discard,#{measurement := {Request,Timer,_}}=S) ->
+    S#{measurement := {Request,Timer,discard}};
+request_measure(_,#{measurement := _}=S) -> S;
+request_measure(Mode,S) ->
     case ba_session_scope:whereis(ba_audio_engine) of
-        undefined -> {0,0};
+        undefined -> S;
         Engine ->
-            try ba_audio_engine:command(Engine,#{op => response},500) of
-                {ok,#{speakers := Speakers}} ->
-                    lists:foldl(fun
-                        (#{count := N,sum_ns := Ns},{Count,Sum}) -> {Count+N,Sum+Ns};
-                        (_,Totals) -> Totals
-                    end,{0,0},Speakers);
-                _ -> {0,0}
-            catch exit:_ -> {0,0} end
+            Request=ba_audio_engine:send_command(Engine,#{op => response}),
+            S#{measurement => {Request,erlang:start_timer(500,self(),measurement),Mode}}
     end.
+measurement({reply,{ok,#{speakers := Speakers}}}) ->
+    lists:foldl(fun
+        (#{count := N,sum_ns := Ns},{Count,Sum}) -> {Count+N,Sum+Ns};
+        (_,Totals) -> Totals
+    end,{0,0},Speakers);
+measurement(_) -> {0,0}.
 
 now_ms() -> erlang:monotonic_time(millisecond).
 %% Observations carry Session time (UTC) so their ages agree across Devices.
 now_utc() -> erlang:system_time(millisecond).
-save(S) -> ets:insert(ba_session_scope:table(?MODULE),{state,maps:with([offset_ms,automatic,revision,ready,observations,playback_states],S)}),S.
+save(S) ->
+    Keys=[offset_ms,automatic,revision,ready,playback_states],
+    Previous=maps:with(Keys,snapshot()),
+    ets:insert(ba_session_scope:table(?MODULE),{state,maps:with([observations|Keys],S)}),
+    [ba_published_state:notify(ba_clock_view) || Previous=/=maps:with(Keys,S)],S.
 snapshot() ->
     try ets:lookup(ba_session_scope:table(?MODULE),state) of [{state,D}] -> D;_ -> #{}
     catch error:badarg -> #{} end.

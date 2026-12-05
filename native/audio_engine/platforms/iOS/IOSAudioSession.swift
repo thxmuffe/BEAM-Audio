@@ -38,18 +38,11 @@ private final class EngineSessionToken {
     let value: UUID
     init(_ value: UUID) { self.value = value }
 }
-/// Called on the engine's control thread, never the main thread: the first
-/// microphone use waits here for the user's answer to the permission prompt.
+/// The app asks for permission before submitting capture. The control thread
+/// can reject an unapproved request immediately and move on to other commands.
 @_cdecl("ba_engine_audio_acquire")
 func baEngineAudioAcquire(_ microphone: Bool, _ mixing: Bool) -> UnsafeMutableRawPointer? {
-    if microphone {
-        if AVAudioApplication.shared.recordPermission == .undetermined {
-            let answered = DispatchSemaphore(value: 0)
-            AVAudioApplication.requestRecordPermission { _ in answered.signal() }
-            answered.wait()
-        }
-        guard AVAudioApplication.shared.recordPermission == .granted else { return nil }
-    }
+    guard !microphone || AVAudioApplication.shared.recordPermission == .granted else { return nil }
     guard let token = try? IOSAudioSession.shared.acquire(microphone: microphone, mixing: mixing) else { return nil }
     return Unmanaged.passRetained(EngineSessionToken(token)).toOpaque()
 }
