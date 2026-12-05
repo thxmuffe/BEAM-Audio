@@ -29,6 +29,7 @@ handle_call({pause,B},{Owner,_},#{owner := Owner,offer := Offer} = S) when is_bo
     ba_session_scope:whereis(ba_audio_receiver) ! {publication_state,self(),B},
     {reply,ok,S#{offer := Offer#{paused := B}}};
 handle_call(_,_,S) -> {reply,{error,invalid_request_or_owner},S}.
+handle_cast({withdraw,Owner},#{owner := Owner}=S) -> {stop,normal,S};
 handle_cast(_,S) -> {noreply,S}.
 handle_info({'DOWN',Ref,process,Pid,_},#{owner := Pid} = S) -> _ = Ref,{stop,normal,S};
 handle_info({'DOWN',Ref,process,_,_},#{media := Media} = S) -> {noreply,S#{media := maps:remove(Ref,Media)}};

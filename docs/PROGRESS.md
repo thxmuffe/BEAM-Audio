@@ -1,5 +1,22 @@
 # Current implementation and validation
 
+## 100-Device load follow-up
+
+The Mac hardware name is cached per VM. Gossip reuses signature verification
+for byte-identical copies of retained river records and still checks their
+current validity. Stream discovery starts its 500 ms interval when gossip
+finishes processing the previous request. Going off air confirms native
+capture stop before revoking broadcast consent, and capture withdraws its
+publication asynchronously.
+
+The 100-Device Mac loopback run passed. Monitor collected 100/100 reports
+while quiet (3.32 s) and on air (9.74 s). All 99 listeners rendered the tone.
+The final graph had 238 neighbour links, 99 sending streams and 99 held
+standbys. No duplicate audio was reported. The shortest signing gap was
+499.335 ms within the scheduler's millisecond tolerance, even with one seek
+waiting 1.97 s in gossip's mailbox. The trace now times seek dispatch and
+signing without tracing every inbound datagram handler's return state.
+
 ## Published membership and bounded network requests
 
 Device snapshots use published join, membership and ICE path state.

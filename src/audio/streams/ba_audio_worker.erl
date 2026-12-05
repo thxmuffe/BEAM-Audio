@@ -20,6 +20,7 @@ handle_cast({control,Control,Desired,Id},#{owner := Owner}=S) ->
         true ->
             Result=try ba_audio_controls:apply_request(Control,Desired)
                 catch error:{badmatch,{error,Reason}} -> {error,Reason};
+                      exit:{timeout,_} -> {error,audio_control_timed_out};
                       _:_ -> {error,audio_control_failed}
                 end,
             Owner ! {audio_control_applied,self(),Control,Id,Result},

@@ -1,6 +1,6 @@
 %% Signed record format and topic rules. No process or transport state.
 -module(ba_gossip_record).
--export([sign/5,check/3,topic/1,alive/3,alive/4,delivery/1,forwarding/1,retained/1]).
+-export([sign/5,check/3,topic/1,alive/3,alive/4,valid_time/2,delivery/1,forwarding/1,retained/1]).
 -define(SKEW_MS,300000).
 %% Every record fits one datagram (PLAN 4c step 2): a signed record of at most
 %% this many bytes, sealed alone in a records message, stays under the limit.
@@ -48,9 +48,13 @@ check(Packet,#{session := Session,invitation := Invitation},Now) ->
         Subject=case Addressed of [] -> subject(Topic,Author,Session);_ -> maps:get(<<"subject">>,Body) end,
         true=ba_authentication:joined(Session,Author,Join,Invitation),
         ok=valid(Author,Subject,Topic,Value,Session),
-        true=is_integer(Rev) andalso Rev>0 andalso Rev=<Now+?SKEW_MS andalso alive(Topic,Value,Rev,Now),
-        {ok,#{author => Author,subject => Subject,topic => Topic,value => Value,revision => Rev}}
+        Record=#{author => Author,subject => Subject,topic => Topic,value => Value,revision => Rev},
+        true=valid_time(Record,Now),
+        {ok,Record}
     catch _:_ -> error end.
+
+valid_time(#{topic := Topic,value := Value,revision := Rev},Now) ->
+    is_integer(Rev) andalso Rev>0 andalso Rev=<Now+?SKEW_MS andalso alive(Topic,Value,Rev,Now).
 
 subject(Topic,Author,Session) ->
     case kind(Topic) of self -> Author;session -> Session end.

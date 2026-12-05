@@ -101,8 +101,9 @@ on_info(Message,#{request := Request,kind := Kind}=S) ->
             D=#{sample_rate => Rate,channel_count => 2,clock => ba_clock:id()},
             {_,Key,Name}=source(Kind),
             {ok,Source}=ba_audio:publish(#{source_key => Key,name => Name,profiles => #{channel => D}},self()),
-            monitor(process,Source),
-            {noreply,(maps:remove(request,S))#{state := running,source => Source,source_clock => maps:get(clock,D),rate => Rate}};
+            Ref=monitor(process,Source),
+            {noreply,(maps:remove(request,S))#{state := running,source => Source,source_monitor => Ref,
+                source_clock => maps:get(clock,D),rate => Rate}};
         {reply,{error,Text}} -> {noreply,(clear(maps:remove(request,S)))#{state := error,error => Text}};
         {error,{Reason,_}} -> {stop,{audio_engine,Reason},maps:remove(request,S)}
     end;
@@ -147,6 +148,9 @@ stop_capture_result(#{state := State,engine := Engine}=S) when State=:=running;S
     catch exit:_ -> {error,<<"The audio engine did not confirm that capture stopped.">>} end,
     unpublish(S),{Result,(clear(S))#{state := stopped}};
 stop_capture_result(S) -> {ok,S}.
-unpublish(#{source := Source}) -> try ba_audio:unpublish(Source) catch exit:_ -> ok end;
+%% The publication can be waiting for this capture's stream metadata.
+%% Native capture already stopped, so do not wait for the publication to exit.
+unpublish(#{source := Source,source_monitor := Ref}) ->
+    demonitor(Ref,[flush]),gen_server:cast(Source,{withdraw,self()});
 unpublish(_) -> ok.
-clear(S) -> (maps:without([engine,ssrc,key,started,rate,source,source_clock,token],S))#{peers := #{}}.
+clear(S) -> (maps:without([engine,ssrc,key,started,rate,source,source_monitor,source_clock,token],S))#{peers := #{}}.

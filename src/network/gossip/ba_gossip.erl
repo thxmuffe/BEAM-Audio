@@ -31,6 +31,7 @@
 -export([introduce/3,continue_introduction/3,continue_wish/4,neighbour/3,path/3,path_closed/1,end_introductions/1]).
 -export([lapsed/3,banned/0,banned/1]).
 -export([device_activity/0,recent_trace/0,trace_stats/0]).
+-export([direct/4]).
 -ifdef(TEST).
 -export([connection/2]).
 -endif.
@@ -102,6 +103,7 @@ observe_now(Subject,Topic,Value) -> gen_server:call(ba_session_scope:ref(?MODULE
 %% Stream setup and read answers use addressed delivery. Their topic
 %% definitions make them transient so a sender can repeat the same value.
 direct(Device,Topic,Value) -> cast({direct,Device,Topic,Value}).
+direct(Device,Topic,Value,Tag) -> cast({direct,Device,Topic,Value,{self(),Tag}}).
 %% One block of an answer to Device's read (ba_reads).
 answer(Device,Id,N,Value) -> direct(Device,<<"answer:",Id/binary,":",(integer_to_binary(N))/binary>>,Value).
 %% From membership: the Session context (join, neighbours, removed Devices).
@@ -235,7 +237,7 @@ init([]) ->
     ba_session_scope:new_table(?MODULE,[named_table,protected,set,{read_concurrency,true}]),
     {Pub,Private}=ba_authentication:identity(),
     S=#{id => binary:encode_hex(Pub),private => Private,context => undefined,peers => [],records => #{},
-        pending => #{},heard => #{},introductions => #{},neighbour_records => #{},banned => #{},
+        pending => #{},heard => #{},introductions => #{},neighbour_records => #{},banned => #{},river_packets => #{},
         started => utc(),rejected => 0},
     %% Started after membership: an authorized Session gives its view now, so
     %% this Device's own records are back before the Session start returns.
@@ -314,6 +316,10 @@ handle_cast(audio_publications,#{records := Records,id := Id}=S) ->
         (_,_) -> ok
     end,Records),
     {noreply,S};
+handle_cast({direct,Device,Topic,Value,{Caller,Tag}},#{context := Context}=S) ->
+    Next=case Context of undefined -> S;_ -> sign_own(Device,Topic,Value,S) end,
+    Caller ! {gossip_processed,Tag,erlang:monotonic_time(millisecond)},
+    {noreply,Next};
 handle_cast(_,#{context := undefined}=S) -> {noreply,S};
 handle_cast({make,Subject,Topic,Value},S) -> {noreply,make(Subject,Topic,Value,S)};
 handle_cast({renew,Topic,Seen},S) -> {noreply,renew_own(Topic,Seen,S)};
@@ -416,7 +422,8 @@ receive_packet(udp,Peer,#{<<"kind">> := <<"relay">>,<<"to">> := Raw,
 receive_packet(_,_,_,S) -> rejected(S).
 
 accept(Channel,Peer,Packet,#{context := C}=S) ->
-    case ba_gossip_record:check(Packet,C,utc()) of
+    Now=utc(),
+    case checked_record(Channel,Packet,C,Now,S) of
         %% A banned Device is heard by nobody: not its records, requests or path setup.
         {ok,#{author := Author}} when Author=/=map_get(id,S) andalso is_map_key(Author,map_get(banned,S)) ->
             rejected(S);
@@ -430,6 +437,16 @@ accept(Channel,Peer,Packet,#{context := C}=S) ->
             Next;
         error -> rejected(S)
     end.
+
+%% The river delivers byte-identical copies through several neighbours.
+%% Reuse verification only for the exact packet still retained in this Session.
+checked_record(river,Packet,_,Now,#{river_packets := Packets,records := Records}) when is_map_key(Packet,Packets) ->
+    Record=maps:get(maps:get(Packet,Packets),Records),
+    case ba_gossip_record:valid_time(Record,Now) of
+        true -> {ok,Record};
+        false -> error
+    end;
+checked_record(_,Packet,C,Now,_) -> ba_gossip_record:check(Packet,C,Now).
 
 receive_record(river,river,Peer,Packet,Record,Definition,S) ->
     receive_local(Peer,Packet,Record,Definition,undefined,heard_from(Peer,S));
@@ -651,9 +668,15 @@ restore(#{id := Id,context := #{session := Session}=C}=S) ->
 
 %% ---- Store -----------------------------------------------------------------------
 store(Key,Record,S0) ->
-    #{records := R}=S=expire(S0,utc()),
+    #{records := R,river_packets := Packets}=S=expire(S0,utc()),
     ets:insert(ba_session_scope:table(?MODULE),{Key,Record}),
-    Next=ban_changed(Record,S#{records := R#{Key => Record}}),
+    Rest=remove_river_packet(Key,R,Packets),
+    #{topic := Topic,packet := Packet}=Record,
+    Index=case ba_gossip_record:delivery(ba_gossip_record:topic(Topic)) of
+        river -> Rest#{Packet => Key};
+        _ -> Rest
+    end,
+    Next=ban_changed(Record,S#{records := R#{Key => Record},river_packets := Index}),
     ba_gossip_events:stored(Record),
     Next.
 %% The banned Devices: the newest ban record about each from any author.
@@ -674,10 +697,17 @@ banned() ->
     try ets:select(ba_session_scope:table(?MODULE),[{{{banned,'$1'},'_'},[],['$1']}]) catch error:badarg -> [] end.
 %% Observations past their topic's lifetime are gone, on every Device alike.
 expire(#{next_expiry := Next}=S,Now) when Now<Next -> S;
-expire(#{records := R}=S,Now) ->
+expire(#{records := R,river_packets := Packets}=S,Now) ->
     Gone=[K || {K,#{topic := Topic,value := Value,revision := Rev}} <- maps:to_list(R),not ba_gossip_record:alive(Topic,Value,Rev,Now)],
     [ets:delete(ba_session_scope:table(?MODULE),K) || K <- Gone],
-    S#{records := maps:without(Gone,R),next_expiry => Now+60000}.
+    Index=lists:foldl(fun(Key,Acc) -> remove_river_packet(Key,R,Acc) end,Packets,Gone),
+    S#{records := maps:without(Gone,R),river_packets := Index,next_expiry => Now+60000}.
+
+remove_river_packet(Key,Records,Packets) ->
+    case maps:find(Key,Records) of
+        {ok,#{packet := Packet}} -> maps:remove(Packet,Packets);
+        error -> Packets
+    end.
 %% A news topic's every record is new, even with the same value as before:
 %% asking again after a decline, a second "next track".
 news(Topic) -> maps:get(news,ba_gossip_record:topic(Topic),false).

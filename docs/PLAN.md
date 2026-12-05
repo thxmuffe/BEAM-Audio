@@ -17,8 +17,9 @@ history and the 2026-11-21 on-device checklists, is in git history.
 
 ## Now
 
-The owner confirmed that a fresh join works after deployment. Check Monitor
-coverage on the live mesh.
+The owner confirmed that a fresh join works after deployment. Regression
+100 now passes locally. Check Monitor coverage on the live mesh and
+investigate the remaining gossip mailbox delays under load.
 
 The [published Device state plan](#published-device-state-and-change-notifications)
 now covers ordinary audio status reads and asynchronous audio controls.

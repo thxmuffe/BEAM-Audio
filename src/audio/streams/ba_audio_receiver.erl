@@ -258,6 +258,14 @@ on_info(audio_clock_ready,#{lapses := Lapses}=S) ->
     %% Resume can change the relationship between UTC and monotonic time.
     {noreply,queue(lists:foldl(fun publication_lapse/2,S,maps:keys(Lapses)))};
 on_info(response_time_ready,S) -> {noreply,queue(maps:remove(activity,S))};
+on_info({gossip_processed,{Pub,Ref},At},#{searches := Searches}=S) ->
+    case maps:get(Pub,Searches,undefined) of
+        #{next := {awaiting,Ref},depth := Depth,pending := Pending}=R ->
+            Next=R#{next := At+?SEEK_INTERVAL_MS},
+            Seek=case {Depth,Pending} of {0,[]} -> Next#{retry => At+?SEARCH_RETRY_MS};_ -> Next end,
+            {noreply,queue(S#{searches := Searches#{Pub := Seek}})};
+        _ -> {noreply,S}
+    end;
 %% A stream setup record addressed to this Device (ba_gossip:direct/3); an
 %% older one than already seen from that Device about that source is late.
 on_info({stream_setup,Peer,Rev,{Kind,Key,V}},S) ->
@@ -419,7 +427,7 @@ schedule(#{subscriptions := Subs,lapses := Lapses}=S) ->
     %% (e.g. a custom clock adapter without a readiness event).
     Retries=[case At=<Now of true -> Now+?BLOCKED_RETRY_MS;false -> At end || {_,At} <- restores(S)],
     Searches=maps:values(maps:get(searches,S,#{})),
-    Seeks=[At || #{pending := [_|_],next := At} <- Searches],
+    Seeks=[At || #{pending := [_|_],next := At} <- Searches,is_integer(At)],
     SeekRetries=[At || #{pending := [],retry := At} <- Searches],
     case Resends++Expiries++Retries++Seeks++SeekRetries of
         [] -> arm(undefined,S);
@@ -1008,11 +1016,11 @@ ensure_search({Origin,_,_}=Pub,Neighbours,S) ->
     end,
     Searches=maps:get(searches,S,#{}),Now=now_ms(),
     case maps:get(Pub,Searches,undefined) of
-        #{depth := 0,pending := Pending}=R ->
+        #{depth := 0,pending := Pending,next := NextAt}=R ->
             %% Keep the pacing deadline when peers arrive or confirm a feed.
             Unsent=[P || P <- Pending,lists:member(P,Peers)]++((Peers--Pending)--maps:get(sent,R)),
             case {Unsent,Peers,maps:get(retry,R,Now)} of
-                {[],[_|_],At} when At=<Now ->
+                {[],[_|_],At} when is_integer(NextAt),At=<Now ->
                     Search=fresh(),
                     Next=put_search(Pub,Search,0,Peers,S),
                     remember_search(Search,Next);
@@ -1027,9 +1035,9 @@ ensure_search({Origin,_,_}=Pub,Neighbours,S) ->
     end.
 
 put_search(Pub,Search,Depth,Peers,S) ->
-    Searches=maps:get(searches,S,#{}),Now=now_ms(),
-    At=maps:get(next,maps:get(Pub,Searches,#{}),Now),
-    S#{searches => Searches#{Pub => #{id => Search,depth => Depth,pending => Peers,sent => [],next => max(At,Now)}}}.
+    Searches=maps:get(searches,S,#{}),
+    Next=maps:get(next,maps:get(Pub,Searches,#{}),now_ms()),
+    S#{searches => Searches#{Pub => #{id => Search,depth => Depth,pending => Peers,sent => [],next => Next}}}.
 
 send_due_seeks(#{searches := Searches,subscriptions := Subs}=S,Now) ->
     Peers=case membership() of {ok,#{neighbours := Ns}} -> Ns;_ -> [] end,
@@ -1038,17 +1046,14 @@ send_due_seeks(#{searches := Searches,subscriptions := Subs}=S,Now) ->
     Active=maps:filter(fun(Pub,#{depth := Depth}) -> Depth>0 orelse maps:is_key(Pub,Live) end,Searches),
     S#{searches := maps:map(fun({Origin,Key,Inc},R) ->
         case R of
-            #{id := Search,depth := Depth,pending := Pending,sent := Sent,next := At} when At=<Now ->
+            #{id := Search,depth := Depth,pending := Pending,sent := Sent,next := At} when is_integer(At),At=<Now ->
                 case [P || P <- Pending,lists:member(P,Peers)] of
                     [Peer|Rest] ->
-                        ba_stream_routing:send(Peer,<<"seek:",Key/binary>>,
-                            fun() -> ba_stream_format:seek(Origin,Inc,Search,Depth) end),
-                        At1=now_ms(),
-                        Next=R#{pending := Rest,sent := [Peer|Sent],next := At1+?SEEK_INTERVAL_MS},
-                        case {Depth,Rest} of
-                            {0,[]} -> Next#{retry => At1+?SEARCH_RETRY_MS};
-                            _ -> Next
-                        end;
+                        Ref=make_ref(),
+                        ba_gossip:direct(Peer,<<"seek:",Key/binary>>,ba_stream_format:seek(Origin,Inc,Search,Depth),
+                            {{Origin,Key,Inc},Ref}),
+                        %% Pace from processing, so a busy gossip mailbox cannot release a burst.
+                        maps:remove(retry,R#{pending := Rest,sent := [Peer|Sent],next := {awaiting,Ref}});
                     [] -> R#{pending := []}
                 end;
             _ -> R

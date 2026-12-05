@@ -25,9 +25,12 @@ current(Control,Id) ->
 
 %% Executed by the audio worker after acceptance. The settings and capture
 %% owners still enforce the same consent and persistence rules.
-apply_request(broadcast,Desired) ->
-    ok=ba_device_state:capability(broadcast,Desired),
-    stop_capture(broadcast,Desired);
+apply_request(broadcast,true) -> ba_device_state:capability(broadcast,true);
+apply_request(broadcast,false) ->
+    %% Revoking first can make the capture heartbeat exit while this command
+    %% waits for confirmation. Always revoke, including after a failed stop.
+    try ba_audio_capture:stop_confirmed(broadcast)
+    after ok=ba_device_state:capability(broadcast,false) end;
 apply_request(microphone,Desired) ->
     ok=ba_device_config:take_control(microphone,Desired),
     ok=ba_settings:put(mic_live,Desired),
@@ -116,6 +119,7 @@ settle({failed,Reason},Row) -> Row#{state := failed,error => error_text(Reason)}
 
 error_text(Reason) when is_binary(Reason) -> Reason;
 error_text(audio_worker_stopped) -> <<"The audio worker stopped before confirming the change.">>;
+error_text(audio_control_timed_out) -> <<"An audio control operation timed out.">>;
 error_text(audio_control_failed) -> <<"The audio worker could not apply the control.">>;
 error_text(Reason) when is_atom(Reason) -> atom_to_binary(Reason);
 error_text(_) -> <<"The audio control failed.">>.

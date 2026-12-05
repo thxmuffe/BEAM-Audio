@@ -40,8 +40,15 @@ os_name() ->
     case ba_settings:env("BA_DEVICE_NAME") of
         false -> case ba_settings:env("BA_PLATFORM") of
             "ios" -> "iPhone"; % iOS has no desktop subprocess/hostname dependency.
-            _ -> desktop_name()
+            _ -> cached_desktop_name()
         end;
+        Name -> Name
+    end.
+cached_desktop_name() ->
+    case persistent_term:get({?MODULE,desktop_name},undefined) of
+        undefined ->
+            Name=desktop_name(),
+            persistent_term:put({?MODULE,desktop_name},Name),Name;
         Name -> Name
     end.
 desktop_name() ->

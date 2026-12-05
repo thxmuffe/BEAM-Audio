@@ -28,7 +28,8 @@ with_state(Peers,F) ->
     true=register(ba_reception,Receptions),flush(),
     put(envelope,crypto:strong_rand_bytes(32)),put(session,Session),
     try F(#{id => Id,private => Key,context => C,peers => Peers,records => #{},
-            pending => #{},heard => #{},introductions => #{},neighbour_records => #{},banned => #{},envelope => get(envelope),rejected => 0},
+            pending => #{},heard => #{},introductions => #{},neighbour_records => #{},banned => #{},river_packets => #{},
+            envelope => get(envelope),rejected => 0},
           {Session,InvKey,Ctx})
     after
         [begin unlink(P),exit(P,kill) end || P <- [Receptions|Agents]],

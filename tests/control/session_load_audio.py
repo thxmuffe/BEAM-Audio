@@ -96,6 +96,8 @@ async def exercise(peers, publisher, seconds, output):
         try:
             request_id = await audio_control(publisher, False)
             await await_audio_control(publisher, request_id, False)
+        except RuntimeError as error:
+            failures.append(f"off-air cleanup failed: {error}")
         finally:
             await asyncio.gather(*(probe(p, "load_audio_stop") for p in peers))
     if failures:
