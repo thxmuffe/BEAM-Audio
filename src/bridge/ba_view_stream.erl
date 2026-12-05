@@ -73,7 +73,7 @@ look(Send, Sent) ->
     Next.
 
 watch(Ids,Old) ->
-    Keys=[ba_audio_receiver_state,ba_audio_handler_state],
+    Keys=[ba_audio_receiver_state,ba_audio_handler_state,ba_audio_control_state],
     [ba_session_scope:run(Id,fun() -> [ba_published_state:subscribe(K) || K <- Keys] end) || Id <- Ids--Old],
     [ba_session_scope:run(Id,fun() -> [ba_published_state:unsubscribe(K) || K <- Keys] end) || Id <- Old--Ids],
     Ids.
@@ -108,8 +108,10 @@ public(Result) -> json:decode(iolist_to_binary(json:encode(Result))).
 %% What the window shows, without readings that change on every look.
 view(Snap) ->
     Clock = maps:with([<<"state">>, <<"offset_policy">>], maps:get(<<"clock">>, Snap, #{})),
-    Handler = #{<<"audio">> => maps:map(fun(_, R) when is_map(R) -> maps:with([<<"state">>, <<"error">>], R); (_, R) -> R end,
-                                        maps:get(<<"audio">>, maps:get(<<"handler">>, Snap, #{}), #{}))},
+    Handler0=maps:get(<<"handler">>,Snap,#{}),
+    Handler = (maps:with([<<"audio_controls">>],Handler0))#{
+        <<"audio">> => maps:map(fun(_, R) when is_map(R) -> maps:with([<<"state">>, <<"error">>], R); (_, R) -> R end,
+                              maps:get(<<"audio">>,Handler0,#{}))},
     Audio0 = maps:get(<<"audio">>, Snap, #{}),
     Audio = #{<<"offers">> => [maps:with([<<"device">>, <<"source_key">>, <<"incarnation">>, <<"paused">>], O)
                                || O <- maps:get(<<"offers">>, Audio0, []), is_map(O)],

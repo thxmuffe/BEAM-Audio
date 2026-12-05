@@ -6,7 +6,7 @@
 %% ba_device_state:configure/1 (audio_capture_sources).
 -module(ba_audio_capture).
 -behaviour(gen_server).
--export([start/1,stop/1,status/1,start_link/1,unavailable/0]).
+-export([start/1,stop/1,stop_confirmed/1,status/1,start_link/1,unavailable/0]).
 -export([init/1,handle_call/3,handle_cast/2,handle_info/2,terminate/2,format_status/1]).
 
 
@@ -23,6 +23,8 @@ start(Kind) ->
             end
     end.
 stop(Kind) -> case ba_session_scope:whereis(name(Kind)) of undefined -> ok;P -> gen_server:call(P,stop) end.
+stop_confirmed(Kind) ->
+    case ba_session_scope:whereis(name(Kind)) of undefined -> ok;P -> gen_server:call(P,stop_confirmed) end.
 status(Kind) ->
     case {supported(Kind),ba_session_scope:whereis(name(Kind))} of
         {false,_} -> #{state => unsupported,error => reason(Kind)};
@@ -85,6 +87,9 @@ on_call({stream,{add_peers,Media,Peers}},_,#{peers := Known}=S) ->
     Next=S#{peers := Known#{Media => Peers}},
     {reply,route(Next),Next};
 on_call(stop,_,S) -> {reply,ok,stop_capture(S)};
+on_call(stop_confirmed,_,S) ->
+    {Result,Next}=stop_capture_result(S),
+    {reply,Result,Next};
 on_call({revoke_permissions,_},_,S) -> {reply,ok,stop_capture(S)};
 on_call(_,_,S) -> {reply,{error,capture_not_running},S}.
 handle_cast(_,S) -> {noreply,S}.
@@ -134,10 +139,14 @@ format_status(Status) -> maps:map(fun(state,S) -> maps:with([kind,state,ssrc],S)
 route(#{engine := Engine,ssrc := Ssrc,peers := Peers}) ->
     {ok,_}=ba_audio_engine:command(Engine,#{op => route,ssrc => Ssrc,conns => lists:append(maps:values(Peers))}),ok.
 
-stop_capture(#{state := State,engine := Engine}=S) when State=:=running;State=:=starting ->
-    try ba_audio_engine:command(Engine,#{op => stop_capture,ssrc => maps:get(ssrc,S)},2000) catch exit:_ -> ok end,
-    unpublish(S),(clear(S))#{state := stopped};
-stop_capture(S) -> S.
+stop_capture(S) -> element(2,stop_capture_result(S)).
+stop_capture_result(#{state := State,engine := Engine}=S) when State=:=running;State=:=starting ->
+    Result=try ba_audio_engine:command(Engine,#{op => stop_capture,ssrc => maps:get(ssrc,S)},2000) of
+        {ok,_} -> ok;
+        _ -> {error,<<"The audio engine did not confirm that capture stopped.">>}
+    catch exit:_ -> {error,<<"The audio engine did not confirm that capture stopped.">>} end,
+    unpublish(S),{Result,(clear(S))#{state := stopped}};
+stop_capture_result(S) -> {ok,S}.
 unpublish(#{source := Source}) -> try ba_audio:unpublish(Source) catch exit:_ -> ok end;
 unpublish(_) -> ok.
 clear(S) -> (maps:without([engine,ssrc,key,started,rate,source,source_clock,token],S))#{peers := #{}}.

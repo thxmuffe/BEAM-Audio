@@ -2,11 +2,12 @@
 %% Consent/Contracts are local; publication and receiving never enable each other.
 -module(ba_audio_worker).
 -behaviour(gen_server).
--export([start_link/1,changed/1,input_changed/1]).
+-export([start_link/1,changed/1,input_changed/1,control/4]).
 -export([init/1,handle_continue/2,handle_call/3,handle_cast/2,handle_info/2,terminate/2]).
 start_link(Owner) -> gen_server:start_link(?MODULE,Owner,[]).
 changed(Pid) -> gen_server:cast(Pid,changed).
 input_changed(Pid) -> gen_server:cast(Pid,input_changed).
+control(Pid,Control,Desired,Id) -> gen_server:cast(Pid,{control,Control,Desired,Id}).
 init(Owner) ->
     process_flag(trap_exit,true),monitor(process,Owner),
     {ok,#{owner => Owner,contracts => [],errors => #{},retry => undefined},{continue,reconcile}}.
@@ -14,6 +15,22 @@ handle_continue(reconcile,S) -> {noreply,reconcile(S)}.
 handle_call(_,_,S) -> {reply,{error,unsupported},S}.
 handle_cast(changed,S) -> {noreply,queue(S#{errors := #{}})};
 handle_cast(input_changed,S) -> {noreply,queue(S)};
+handle_cast({control,Control,Desired,Id},#{owner := Owner}=S) ->
+    case ba_audio_controls:current(Control,Id) of
+        true ->
+            Result=try ba_audio_controls:apply_request(Control,Desired)
+                catch error:{badmatch,{error,Reason}} -> {error,Reason};
+                      _:_ -> {error,audio_control_failed}
+                end,
+            Owner ! {audio_control_applied,self(),Control,Id,Result},
+            Next=case {Control,Desired,Result} of
+                {speaker,false,ok} -> S#{confirm_mute => Id};
+                {speaker,_,_} -> maps:remove(confirm_mute,S);
+                _ -> S
+            end,
+            {noreply,queue(Next#{errors := #{}})};
+        false -> {noreply,S}
+    end;
 handle_cast(_,S) -> {noreply,S}.
 handle_info(reconcile,S) -> {noreply,reconcile(maps:remove(queued,S))};
 handle_info({timeout,Ref,retry},#{retry := Ref}=S) -> {noreply,queue(S#{retry := undefined})};
@@ -119,13 +136,25 @@ reconcile(S) ->
             %% A Device is on air while it sends sound to the Session: this Device
             %% when it publishes a source, a peer when it offers one.
             OnAirNow=lists:usort([Self || Local=/=[]]++[maps:get(device,O) || O <- maps:get(offers,View)]),
-            maps:get(owner,S) ! {audio_state,self(),Audio},
+            Reported=report_audio(Audio,Captured),
             Pending=lists:any(fun(#{state := State}) -> State=:=waiting_for_clock end,maps:values(Audio))
                 orelse lists:any(fun({error,_}) -> true;(_) -> false end,Playback),
-            announce_on_air(OnAirNow,retry(Pending,Captured#{contracts := Wanted}));
+            announce_on_air(OnAirNow,retry(Pending,Reported#{contracts := Wanted}));
         _ ->
             Audio=maps:map(fun(_,B) -> #{state => case B of true -> waiting_for_membership;false -> disabled end} end,Consent),
-            maps:get(owner,S) ! {audio_state,self(),Audio},retry(false,S#{on_air => []})
+            retry(false,(report_audio(Audio,S))#{on_air => []})
+    end.
+
+report_audio(Audio,#{owner := Owner}=S) ->
+    Owner ! {audio_state,self(),Audio},
+    case maps:take(confirm_mute,S) of
+        {Id,Next} ->
+            case ba_audio_controls:current(speaker,Id) of
+                true -> Owner ! {audio_control_finished,self(),speaker,Id,ba_audio_controls:confirm_mute()};
+                false -> ok
+            end,
+            Next;
+        error -> S
     end.
 %% Each change becomes a local chat line; the chat process owns the wording.
 announce_on_air(Now,S) ->

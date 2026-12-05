@@ -23,7 +23,8 @@ published_status() ->
     case ba_published_state:read(ba_audio_handler_state,ba_audio_observer) of
         {ok,#{value := #{audio := Rows}=Status,observed_at_ms := At}} ->
             Elapsed=max(0,erlang:monotonic_time(millisecond)-At),
-            Status#{audio := maps:map(fun(_,Row) -> age_meter(Row,Elapsed) end,Rows)};
+            Status#{audio := maps:map(fun(_,Row) -> age_meter(Row,Elapsed) end,Rows),
+                    audio_controls => ba_audio_controls:published()};
         unknown -> #{}
     end.
 
@@ -33,6 +34,7 @@ age_meter(Row,_) -> maps:remove(meter,Row).
 
 init([]) ->
     _=ba_published_state:open(ba_audio_handler_state),
+    _=ba_published_state:open(ba_audio_control_state),
     case ba_settings:app(audio_automation,false) of true -> self() ! audio_worker;false -> ok end,
     {ok,#{instance => fresh(),revision => 0,publishing => true},{continue,resolve_label}}.
 
@@ -47,7 +49,23 @@ handle_call(capabilities,_,S0) -> S=tell(playback_seen(S0)),{reply,capability_sn
 handle_call(status,_,S0) ->
     S=tell(playback_seen(S0)),
     {reply,status_view(S),S};
+handle_call({audio_control,Control,Desired,Id,Deadline},_,#{audio_worker := Worker}=S) ->
+    case erlang:monotonic_time(millisecond)<Deadline of
+        true -> accept_audio_control(Control,Desired,Id,Worker,S);
+        false -> {reply,{error,audio_controls_unavailable},S}
+    end;
+handle_call({audio_control,_,_,_,_},_,S) -> {reply,{error,audio_controls_unavailable},S};
 handle_call(_,_,S) -> {reply,{error,unsupported},S}.
+
+accept_audio_control(Control,Desired,Id,Worker,S) ->
+    case ba_audio_controls:accept(Control,Desired,Id,maps:get(audio_controls,S,#{})) of
+        {new,Request,Controls} ->
+            Next=publish_controls(Controls,S),
+            ba_audio_worker:control(Worker,Control,Desired,Id),
+            {reply,{ok,Request},Next};
+        {known,Request} -> {reply,{ok,Request},S};
+        Error -> {reply,Error,S}
+    end.
 handle_cast(audio_changed,#{audio_worker := P}=S) -> ba_audio_worker:changed(P),{noreply,changed(S)};
 handle_cast(audio_input_changed,#{audio_worker := P}=S) -> ba_audio_worker:input_changed(P),{noreply,S};
 handle_cast(_,S) -> {noreply,S}.
@@ -70,12 +88,29 @@ handle_info(audio_worker,S) ->
             end
     end;
 handle_info({audio_state,P,Audio},#{audio_worker := P}=S) ->
-    {noreply,publish(tell(changed(S#{audio => Audio})))};
+    Next=publish(tell(changed(S#{audio => Audio}))),
+    {noreply,publish_controls(ba_audio_controls:observed(Audio,maps:get(audio_controls,S,#{})),Next)};
+handle_info({audio_control_applied,P,Control,Id,Result},#{audio_worker := P}=S) ->
+    {noreply,publish_controls(
+        ba_audio_controls:applied(Control,Id,Result,maps:get(audio_controls,S,#{})),S)};
+handle_info({audio_control_finished,P,Control,Id,Result},#{audio_worker := P}=S) ->
+    {noreply,publish_controls(
+        ba_audio_controls:finished(Control,Id,Result,maps:get(audio_controls,S,#{})),S)};
 handle_info({'DOWN',_,process,P,_},#{audio_worker := P}=S) ->
-    erlang:send_after(250,self(),audio_worker),{noreply,publish(maps:remove(audio_worker,S#{audio => #{},audio_diagnostics => #{}}))};
+    erlang:send_after(250,self(),audio_worker),
+    Next=publish(maps:remove(audio_worker,S#{audio => #{},audio_diagnostics => #{}})),
+    {noreply,publish_controls(ba_audio_controls:worker_down(maps:get(audio_controls,S,#{})),Next)};
 handle_info(_,S) -> {noreply,S}.
 
 changed(S) -> S#{revision := maps:get(revision,S)+1}.
+
+publish_controls(Controls,S) ->
+    case maps:get(audio_controls,S,#{}) of
+        Controls -> S;
+        _ ->
+            ok=ba_published_state:publish(ba_audio_control_state,ba_audio_controls:view(Controls)),
+            S#{audio_controls => Controls}
+    end.
 
 status_view(S) ->
     Audio=app_audio(S),

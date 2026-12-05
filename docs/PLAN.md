@@ -21,9 +21,8 @@ The owner confirmed that a fresh join works after deployment. Check Monitor
 coverage on the live mesh.
 
 The [published Device state plan](#published-device-state-and-change-notifications)
-now covers ordinary audio status reads. Next, separate control acceptance
-from completion. Use the existing graph regression as later steps reach
-membership and gossip.
+now covers ordinary audio status reads and asynchronous audio controls.
+Use the existing graph regression as later steps reach membership and gossip.
 
 The CLI can start an audio-disabled Device and ask for responding Session
 Devices using a bounded Quiescence request. Update participating builds and
@@ -259,7 +258,8 @@ read returns unknown when the owner has yet to publish.
    when its Session ends or its owner is replaced. Ordinary UI reads and
    command replies should use published audio state without calling each
    media worker. Keep detailed diagnostic reads on their explicit path.
-3. **Separate audio command acceptance from completion.** Return the request
+3. **Separate audio command acceptance from completion (implemented for the
+   three main audio controls).** Return the request
    ID and acceptance once local validation and enqueueing succeed. Publish
    the requested state and the last confirmed state separately. The owner
    reports completion, failure or supersession under that request ID. For

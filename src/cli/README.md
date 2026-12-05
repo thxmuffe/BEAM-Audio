@@ -582,6 +582,13 @@ public API commands need no individual CLI wrapper. Use this path for control
 and regression tests before adding bespoke switches or internal probes. It does
 not expose arbitrary Erlang module/function calls.
 
+For asynchronous audio controls, send `audio_control` with `control`
+(`broadcast`, `microphone` or `speaker`), a boolean `enabled` and a
+unique `request_id`. The acknowledgement returns a pending request.
+Read `handler.audio_controls.current` for the latest outcome per control
+or `handler.audio_controls.history` for recent superseded or replaced
+requests. Confirmed audio state is under `handler.audio`.
+
 For an agent-created observer, use a private invitation file and a separate
 temporary `BA_CLI_HOME`, keep audio OFF, and retain the visible **CLI Mac**
 (or CLI + platform) label. A CLI observer is an ordinary Device with the

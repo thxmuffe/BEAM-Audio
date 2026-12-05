@@ -12,7 +12,14 @@ client_methods() ->
      <<"capability">>,<<"policy">>,<<"auto_accept">>,<<"auto_grant">>,<<"preset">>,<<"decline_privilege">>,<<"forget_saved_session">>,
      <<"ui_get">>,<<"ui_set">>,<<"microphone_live">>,<<"speaker_mute">>,<<"undo">>,<<"redo">>,<<"send">>,<<"offset">>,<<"inspect">>,<<"invitation">>,
      <<"request_privilege">>,<<"grant_privilege">>,<<"take_privilege">>,<<"ban_device">>,<<"forget_device">>,<<"exclude">>,
-     <<"connection_graph">>,<<"session_connection_graph">>].
+     <<"connection_graph">>,<<"session_connection_graph">>,<<"audio_control">>].
+request(#{<<"method">> := <<"audio_control">>}=Request) ->
+    Id=maps:get(<<"request_id">>,Request,null),
+    Reply=try submit_audio_control(Request,Id) of
+        {ok,Data} -> #{<<"error">> => null,<<"result">> => Data};
+        {error,Reason} -> #{<<"error">> => printable(Reason)}
+    catch exit:_ -> #{<<"error">> => <<"Audio controls are unavailable.">>} end,
+    Reply#{<<"request_id">> => Id};
 request(Request) when is_map(Request) ->
     %% The owner's local commands are this Device's user deciding; remote
     %% requests are decided by ba_requests instead.
@@ -24,6 +31,18 @@ request(Request) when is_map(Request) ->
     catch _:_ -> (ba_device_state:snapshot())#{<<"error">> => <<"Invalid request or unavailable worker.">>} end,
     maps:merge(Reply,maps:with([<<"request_id">>],Request));
 request(_) -> request(#{}).
+
+submit_audio_control(#{<<"control">> := Control,<<"enabled">> := Desired},Id)
+        when is_boolean(Desired),is_binary(Id),byte_size(Id)>0,byte_size(Id)=<128 ->
+    case Control of
+        <<"broadcast">> -> ba_audio_controls:submit(broadcast,Desired,Id);
+        <<"microphone">> -> ba_audio_controls:submit(microphone,Desired,Id);
+        <<"speaker">> -> ba_audio_controls:submit(speaker,Desired,Id);
+        _ -> {error,invalid_audio_control}
+    end;
+submit_audio_control(_,_) -> {error,invalid_audio_control}.
+
+printable(audio_controls_unavailable) -> <<"Audio controls are unavailable in this Session.">>;
 printable(owner_or_valid_invitation_required) -> <<"Rejoin using an invitation to recover the shareable link.">>;
 printable(revocation_incomplete) -> <<"Permission is OFF, but stopping has not been confirmed. New grants are blocked; retry OFF or restart the app.">>;
 printable(grant_required) -> <<"Only a Device with the grant privilege can change privileges.">>;

@@ -1,0 +1,121 @@
+%% Audio command intent and completion are separate from transport and meters.
+-module(ba_audio_controls).
+-export([submit/3,current/2,published/0,apply_request/2,confirm_mute/0,outcome/3,
+         accept/4,applied/4,finished/4,observed/2,worker_down/1,view/1]).
+
+submit(Control,Desired,Id) ->
+    case ba_session_scope:whereis(ba_session_device_handler) of
+        undefined -> {error,audio_controls_unavailable};
+        Handler ->
+            Deadline=erlang:monotonic_time(millisecond)+2000,
+            gen_server:call(Handler,{audio_control,Control,Desired,Id,Deadline},2000)
+    end.
+
+published() ->
+    case ba_published_state:read(ba_audio_control_state) of
+        {ok,#{value := View}} -> View;
+        unknown -> #{}
+    end.
+
+current(Control,Id) ->
+    case maps:get(Control,maps:get(current,published(),#{}),undefined) of
+        #{request_id := Id,state := pending} -> true;
+        _ -> false
+    end.
+
+%% Executed by the audio worker after acceptance. The settings and capture
+%% owners still enforce the same consent and persistence rules.
+apply_request(broadcast,Desired) ->
+    ok=ba_device_state:capability(broadcast,Desired),
+    stop_capture(broadcast,Desired);
+apply_request(microphone,Desired) ->
+    ok=ba_device_config:take_control(microphone,Desired),
+    ok=ba_settings:put(mic_live,Desired),
+    stop_capture(microphone,Desired);
+apply_request(speaker,Desired) ->
+    ok=ba_device_config:take_control(speaker,Desired),
+    ok=ba_settings:put(muted,not Desired),
+    ba_audio_observer:request_levels().
+
+stop_capture(_,true) -> ok;
+stop_capture(Kind,false) -> ba_audio_capture:stop_confirmed(Kind).
+
+confirm_mute() ->
+    case ba_session_scope:whereis(ba_audio_engine) of
+        undefined -> completed;
+        Engine ->
+            try ba_audio_engine:command(Engine,#{op => status},500) of
+                {ok,#{speakers := []}} -> completed;
+                _ -> mute_unconfirmed()
+            catch exit:_ -> mute_unconfirmed() end
+    end.
+mute_unconfirmed() -> {failed,<<"The audio engine did not confirm that the speaker muted.">>}.
+
+outcome(_,_,#{state := State,error := Error}) when State=:=error;State=:=unsupported ->
+    {failed,Error};
+outcome(_,_,#{state := unsupported}) -> {failed,audio_unavailable};
+outcome(speaker,true,#{state := ready}) -> completed;
+outcome(_,true,#{state := running}) -> completed;
+outcome(speaker,false,_) -> pending;
+outcome(_,false,#{state := disabled}) -> completed;
+outcome(_,_,_) -> pending.
+
+accept(Control,Desired,Id,S) ->
+    Current=maps:get(current,S,#{}),History=maps:get(history,S,[]),
+    case [R || #{request_id := Seen}=R <- maps:values(Current)++History,Seen=:=Id] of
+        [#{control := Control,desired := Desired}=Existing] -> {known,public(Existing)};
+        [_] -> {error,audio_control_id_conflict};
+        [] ->
+            Request=#{control => Control,desired => Desired,request_id => Id,state => pending,applied => false},
+            Previous=case maps:find(Control,Current) of
+                {ok,#{state := pending}=Row} -> [Row#{state := superseded}|History];
+                {ok,Row} -> [Row|History];
+                error -> History
+            end,
+            {new,public(Request),#{current => Current#{Control => Request},history => lists:sublist(Previous,16)}}
+    end.
+
+applied(Control,Id,ok,S) ->
+    edit(Control,Id,fun(Row) -> Row#{applied := true} end,S);
+applied(Control,Id,{error,Reason},S) ->
+    finished(Control,Id,{failed,Reason},S).
+
+finished(Control,Id,Result,S) -> edit(Control,Id,fun(Row) -> settle(Result,Row) end,S).
+
+observed(Audio,#{current := Current}=S) ->
+    S#{current := maps:map(fun
+        (Control,#{state := pending,applied := true,desired := Desired}=Row) ->
+            settle(outcome(Control,Desired,maps:get(Control,Audio,#{})),Row);
+        (_,Row) -> Row
+    end,Current)};
+observed(_,S) -> S.
+
+worker_down(#{current := Current}=S) ->
+    S#{current := maps:map(fun
+        (_,#{state := pending}=Row) -> settle({failed,audio_worker_stopped},Row);
+        (_,Row) -> Row
+    end,Current)};
+worker_down(S) -> S.
+
+view(S) ->
+    #{current => maps:map(fun(_,Row) -> public(Row) end,maps:get(current,S,#{})),
+      history => [public(Row) || Row <- maps:get(history,S,[])]}.
+
+public(Row) -> maps:remove(applied,Row).
+
+edit(Control,Id,Fun,#{current := Current}=S) ->
+    case maps:get(Control,Current,undefined) of
+        #{request_id := Id,state := pending}=Row -> S#{current := Current#{Control := Fun(Row)}};
+        _ -> S
+    end;
+edit(_,_,_,S) -> S.
+
+settle(pending,Row) -> Row;
+settle(completed,Row) -> Row#{state := completed};
+settle({failed,Reason},Row) -> Row#{state := failed,error => error_text(Reason)}.
+
+error_text(Reason) when is_binary(Reason) -> Reason;
+error_text(audio_worker_stopped) -> <<"The audio worker stopped before confirming the change.">>;
+error_text(audio_control_failed) -> <<"The audio worker could not apply the control.">>;
+error_text(Reason) when is_atom(Reason) -> atom_to_binary(Reason);
+error_text(_) -> <<"The audio control failed.">>.

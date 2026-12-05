@@ -36,6 +36,9 @@ command(#{<<"op">> := <<"load_audio_configure">>},_,_) ->
     #{ok => true};
 command(#{<<"op">> := <<"load_audio_record">>,<<"path">> := Path},_,_) ->
     ba_stream_trace:start(Path);
+command(#{<<"op">> := <<"load_audio_worker_pause">>,<<"paused">> := Paused},_,_) ->
+    [{audio,Worker,worker,_}]=supervisor:which_children(ba_session_scope:ref(ba_session_device_worker_sup)),
+    result(case Paused of true -> sys:suspend(Worker,1000);false -> sys:resume(Worker,1000) end);
 command(#{<<"op">> := <<"load_audio_sample">>},_,_) -> ba_stream_trace:sample();
 command(#{<<"op">> := <<"connection_snapshot">>},_,_) -> result(ba_connection_map:snapshot());
 command(#{<<"op">> := <<"local_connection_graph">>},_,_) ->

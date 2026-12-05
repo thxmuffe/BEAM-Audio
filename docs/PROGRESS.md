@@ -1,5 +1,17 @@
 # Current implementation and validation
 
+## Audio command acceptance and completion
+
+ON AIR, microphone and speaker controls use the `audio_control` Device
+command. Its immediate reply carries a request ID and pending state. The
+published audio control state tracks completion, failure and supersession,
+while the UI continues to display confirmed audio state. The legacy CLI
+commands retain their reply format.
+
+Regression 16 accepted ON AIR, returned status and sent chat with the
+audio worker suspended. It confirmed ON AIR and off-air after release. All
+15 listeners rendered the tone and both graphs had complete coverage.
+
 ## Published audio state
 
 Ordinary Device snapshots and command replies read protected, Session-scoped

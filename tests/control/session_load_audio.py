@@ -2,6 +2,7 @@
 import asyncio
 from collections import Counter, defaultdict
 import json
+import secrets
 import time
 
 UPSTREAM_LIMIT = 2
@@ -13,6 +14,7 @@ async def device_command(peer, method, **values):
     reply = await peer.ask("api", request={"method": method, **values})
     if "error" not in reply or reply["error"] is not None:
         raise RuntimeError(f"{method} failed on {peer.id}: {reply}")
+    return reply
 
 
 async def probe(peer, op, **values):
@@ -20,6 +22,31 @@ async def probe(peer, op, **values):
     if not reply.get("ok"):
         raise RuntimeError(f"{op} failed on {peer.id}: {reply}")
     return reply.get("value")
+
+
+async def audio_control(peer, enabled):
+    request_id = secrets.token_hex(16)
+    reply = await device_command(peer, "audio_control", control="broadcast", enabled=enabled, request_id=request_id)
+    if reply.get("result") != {"control": "broadcast", "desired": enabled, "request_id": request_id, "state": "pending"}:
+        raise RuntimeError(f"Audio control did not acknowledge a pending request: {reply}")
+    return request_id
+
+
+async def await_audio_control(peer, request_id, enabled):
+    end = time.monotonic() + 10
+    while time.monotonic() < end:
+        frame = await device_command(peer, "snapshot")
+        handler = frame.get("handler", {})
+        control = handler.get("audio_controls", {}).get("current", {}).get("broadcast", {})
+        if control.get("request_id") == request_id:
+            if control["state"] == "completed":
+                expected = "running" if enabled else "disabled"
+                if handler.get("audio", {}).get("broadcast", {}).get("state") == expected:
+                    return
+            elif control["state"] in ("failed", "superseded"):
+                raise RuntimeError(f"Audio control did not complete: {control}")
+        await asyncio.sleep(.1)
+    raise RuntimeError(f"Audio control {request_id} did not complete in 10 seconds")
 
 
 async def exercise(peers, publisher, seconds, output):
@@ -33,7 +60,19 @@ async def exercise(peers, publisher, seconds, output):
     began = time.time_ns() // 1000
     deadline = time.monotonic() + seconds
     try:
-        await device_command(publisher, "capability", capability="broadcast", enabled=True)
+        # A suspended worker cannot apply the command. Acceptance and an
+        # independent Device snapshot must still finish.
+        await probe(publisher, "load_audio_worker_pause", paused=True)
+        try:
+            request_id = await asyncio.wait_for(audio_control(publisher, True), 2)
+            frame = await asyncio.wait_for(device_command(publisher, "snapshot"), 2)
+            tracked = frame["handler"]["audio_controls"]["current"]["broadcast"]
+            if tracked["state"] != "pending" or tracked["request_id"] != request_id:
+                raise RuntimeError(f"Audio control settled while its worker was paused: {tracked}")
+            await asyncio.wait_for(device_command(publisher, "send", text="Checking chat while audio waits"), 2)
+        finally:
+            await probe(publisher, "load_audio_worker_pause", paused=False)
+        await await_audio_control(publisher, request_id, True)
         while time.monotonic() < deadline:
             await asyncio.gather(*(probe(p, "load_audio_sample") for p in peers))
             await asyncio.sleep(min(1, max(0, deadline - time.monotonic())))
@@ -45,7 +84,8 @@ async def exercise(peers, publisher, seconds, output):
         # Release the audio workload before draining the trace files. Events
         # at or after the window's cutoff are excluded from the assertions.
         try:
-            await device_command(publisher, "capability", capability="broadcast", enabled=False)
+            request_id = await audio_control(publisher, False)
+            await await_audio_control(publisher, request_id, False)
         finally:
             await asyncio.gather(*(probe(p, "load_audio_stop") for p in peers))
     if failures:
