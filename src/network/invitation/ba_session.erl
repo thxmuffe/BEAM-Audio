@@ -121,6 +121,7 @@ status_view(S) ->
         grant_holders => ba_privileges:grant_holders(S),name => ba_session_records:name(S),owner => maps:get(authority,S),
         requests => ba_privileges:open_requests(S),
         state => maps:get(state,S),grant_holder_present => grant_holder_present(S),
+        neighbours => lists:sort(maps:keys(maps:get(active,S))),
         members => ba_neighbours:known(S),participants => maps:get(present,S),neighbour_discovery => ba_neighbours:discovery_status(S),
         rejected => maps:get(rejected,S)}.
 

@@ -150,6 +150,20 @@ unchanged_response_writes_no_new_record_test() ->
         ?assertEqual({reply,ok,S},ba_session:handle_call({response_time,#{<<"response_ms">> => Default}},undefined,S))
     end || Held <- [[<<"grant">>],[]]].
 
+app_response_time_acknowledges_without_a_session_snapshot_test() ->
+    Session=spawn(fun() ->
+        receive
+            {'$gen_call',From,{response_time,#{<<"selection">> := <<"automatic">>}}} ->
+                gen_server:reply(From,ok)
+        end
+    end),
+    true=register(ba_session,Session),
+    try
+        ?assertEqual(#{<<"error">> => null,<<"request_id">> => <<"offset-test">>},
+            ba_device_api:request(#{<<"method">> => <<"offset">>,<<"offset_ms">> => <<"automatic">>,
+                                    <<"ack_only">> => true,<<"request_id">> => <<"offset-test">>}))
+    after exit(Session,kill) end.
+
 report(Author,Count,Sum,Rev,S) ->
     ba_response_time:handle_cast({reported,Author,#{<<"count">> => Count,<<"sum_ns">> => Sum,<<"revision">> => Rev}},S).
 expect_response(Ms) ->

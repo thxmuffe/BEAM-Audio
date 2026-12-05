@@ -17,6 +17,10 @@ history and the 2026-11-21 on-device checklists, is in git history.
 
 ## Now
 
+The Device UI lists the Session owner's accepted neighbours, excluding discovery
+paths and connection history. Verify on iPhone after rebuilding. Repeated network
+change notifications and the resulting path restarts remain under investigation.
+
 The owner confirmed that a fresh join works after deployment. Regression
 100 now passes locally. Check Monitor coverage on the live mesh and
 investigate the remaining gossip mailbox delays under load.

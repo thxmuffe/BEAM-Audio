@@ -20,6 +20,15 @@ request(#{<<"method">> := <<"audio_control">>}=Request) ->
         {error,Reason} -> #{<<"error">> => printable(Reason)}
     catch exit:_ -> #{<<"error">> => <<"Audio controls are unavailable.">>} end,
     Reply#{<<"request_id">> => Id};
+%% The app gets confirmation from the published offset policy. Reply only to
+%% the submission, without building and sending another Session snapshot.
+request(#{<<"method">> := <<"offset">>,<<"ack_only">> := true,<<"offset_ms">> := Offset}=Request) ->
+    Error=try ba_response_time:set(Offset) of
+        ok -> null;
+        {error,forbidden} -> <<"This Device cannot change the response time.">>;
+        {error,Reason} -> printable(Reason)
+    catch exit:_ -> <<"The response-time request could not be confirmed.">> end,
+    (maps:with([<<"request_id">>],Request))#{<<"error">> => Error};
 request(Request) when is_map(Request) ->
     %% The owner's local commands are this Device's user deciding; remote
     %% requests are decided by ba_requests instead.

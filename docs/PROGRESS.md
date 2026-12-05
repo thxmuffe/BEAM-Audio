@@ -1,5 +1,27 @@
 # Current implementation and validation
 
+## Neighbours in the Device UI — 2026-12-06
+
+Session status publishes the accepted neighbour IDs from its membership state.
+The shared UI uses that list for live rows and their count, excluding temporary
+ICE paths and previously connected Devices. An accepted neighbour stays listed
+during connection repair until membership removes it. Discovery target and
+inbound capacity are unchanged. Network-change restarts remain unresolved.
+
+All 32 frontend state tests passed, including candidates, connected probes, old
+connections, connection repair, removal and Session switching. Erlang compiled
+and frontend syntax checks passed. Native apps have not been rebuilt or tested
+on-device for this change.
+
+## Response-time control feedback — 2026-12-05
+
+The requested response-time choice blinks while the last confirmed choice
+stays selected. The app command returns an acknowledgement without a Session
+snapshot. The published offset policy settles the control, and refusal or
+timeout appears beside it. Updates reach the control even while it has focus.
+The browser regression held the reply, switched panels, then published the
+new setting. The iPhone timing report still needs an on-device check.
+
 ## Event-driven app views and Device work — 2026-12-05
 
 Apps receive initial Session views and chat through the existing event stream.
