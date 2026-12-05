@@ -2,7 +2,7 @@
 %% arbitrary modules or hardware.
 -module(ba_session_device_handler).
 -behaviour(gen_server).
--export([start_link/0,capabilities/1,status/0,audio_changed/0,audio_input_changed/0]).
+-export([start_link/0,capabilities/1,status/0,published_status/0,audio_changed/0,audio_input_changed/0]).
 -export([init/1,handle_continue/2,handle_call/3,handle_cast/2,handle_info/2]).
 -ifdef(TEST).
 -export([no_worker_speaker/0]).
@@ -19,31 +19,44 @@ capabilities() -> gen_server:call(ba_session_scope:ref(?MODULE),capabilities,?RE
 capabilities(false) -> capabilities();
 capabilities(true) -> gen_server:call(ba_session_scope:ref(?MODULE),capability_metrics,?READ_MS).
 status() -> gen_server:call(ba_session_scope:ref(?MODULE),status).
+published_status() ->
+    case ba_published_state:read(ba_audio_handler_state,ba_audio_observer) of
+        {ok,#{value := #{audio := Rows}=Status,observed_at_ms := At}} ->
+            Elapsed=max(0,erlang:monotonic_time(millisecond)-At),
+            Status#{audio := maps:map(fun(_,Row) -> age_meter(Row,Elapsed) end,Rows)};
+        unknown -> #{}
+    end.
+
+age_meter(#{meter := #{<<"meter_age_ms">> := Age}=Meter}=Row,Elapsed) when Age+Elapsed=<1000 ->
+    Row#{meter := Meter#{<<"meter_age_ms">> := Age+Elapsed}};
+age_meter(Row,_) -> maps:remove(meter,Row).
+
 init([]) ->
+    _=ba_published_state:open(ba_audio_handler_state),
     case ba_settings:app(audio_automation,false) of true -> self() ! audio_worker;false -> ok end,
-    {ok,#{instance => fresh(),revision => 0},{continue,resolve_label}}.
+    {ok,#{instance => fresh(),revision => 0,publishing => true},{continue,resolve_label}}.
 
 %% Resolving the label's OS metadata (a registry query on Windows, plus first
 %% module loads) can exceed the 100 ms capability call. Do it once at start,
 %% so a peer's first capability read after authorization gets its answer.
 handle_continue(resolve_label,#{instance := Instance}=S) ->
-    _=ba_device_label:local(Instance),{noreply,tell(playback_seen(S))}.
+    _=ba_device_label:local(Instance),{noreply,publish(tell(playback_seen(S)))}.
 
 handle_call(capability_metrics,_,S0) -> S=tell(playback_seen(S0)),{reply,capability_metrics(S),S};
 handle_call(capabilities,_,S0) -> S=tell(playback_seen(S0)),{reply,capability_snapshot(S),S};
 handle_call(status,_,S0) ->
     S=tell(playback_seen(S0)),
-    Audio=app_audio(S),
-    MonitorAudio=maps:map(fun(_,Row) -> maps:remove(meter,Row) end,Audio),
-    {reply,#{capabilities => capability_snapshot(S),monitor => capability_metrics(S,MonitorAudio),audio => Audio},S};
+    {reply,status_view(S),S};
 handle_call(_,_,S) -> {reply,{error,unsupported},S}.
 handle_cast(audio_changed,#{audio_worker := P}=S) -> ba_audio_worker:changed(P),{noreply,changed(S)};
 handle_cast(audio_input_changed,#{audio_worker := P}=S) -> ba_audio_worker:input_changed(P),{noreply,S};
 handle_cast(_,S) -> {noreply,S}.
 
-handle_info({audio_observation,P,View,Diagnostics,Trace},S) ->
+handle_info({audio_observation,P,View,{Diagnostics,Trace,DiagnosticsAt}},S) ->
     case P=:=ba_session_scope:whereis(ba_audio_observer) of
-        true -> {noreply,S#{audio_view => View,audio_diagnostics => Diagnostics,audio_trace => Trace,audio_observed_at => erlang:monotonic_time(millisecond)}};
+        true -> {noreply,publish(tell(playback_seen(S#{audio_view => View,audio_diagnostics => Diagnostics,
+            audio_trace => Trace,diagnostics_observed_at => DiagnosticsAt,
+            audio_observed_at => erlang:monotonic_time(millisecond)})))};
         false -> {noreply,S}
     end;
 handle_info(audio_worker,S) ->
@@ -57,12 +70,27 @@ handle_info(audio_worker,S) ->
             end
     end;
 handle_info({audio_state,P,Audio},#{audio_worker := P}=S) ->
-    {noreply,tell(changed(S#{audio => Audio}))};
+    {noreply,publish(tell(changed(S#{audio => Audio})))};
 handle_info({'DOWN',_,process,P,_},#{audio_worker := P}=S) ->
-    erlang:send_after(250,self(),audio_worker),{noreply,maps:remove(audio_worker,S#{audio => #{},audio_diagnostics => #{}})};
+    erlang:send_after(250,self(),audio_worker),{noreply,publish(maps:remove(audio_worker,S#{audio => #{},audio_diagnostics => #{}}))};
 handle_info(_,S) -> {noreply,S}.
 
 changed(S) -> S#{revision := maps:get(revision,S)+1}.
+
+status_view(S) ->
+    Audio=app_audio(S),
+    MonitorAudio=maps:map(fun(_,Row) -> maps:remove(meter,Row) end,Audio),
+    #{capabilities => capability_snapshot(S),monitor => capability_metrics(S,MonitorAudio),audio => Audio}.
+
+publish(#{publishing := true}=S) ->
+    #{audio := Audio,monitor := Monitor}=View=status_view(S),
+    SemanticAudio=maps:map(fun
+        (_,#{meter := Meter}=Row) -> Row#{meter := maps:remove(<<"meter_age_ms">>,Meter)};
+        (_,Row) -> Row
+    end,Audio),
+    Comparable=View#{audio := SemanticAudio,monitor := maps:remove(<<"audio_diagnostics">>,Monitor)},
+    ok=ba_published_state:publish(ba_audio_handler_state,View,Comparable),S;
+publish(S) -> S.
 %% What other Devices show about this one: its name, whether it takes playback
 %% requests, and whether its audio has an error: its promise, made again
 %% only when it changes.
@@ -129,9 +157,9 @@ app_audio(S) ->
 capability_metrics(S) -> capability_metrics(S,app_audio(S)).
 capability_metrics(S,Audio) ->
     Named=capability_snapshot(S#{audio => Audio}),
-    SampleAge=case maps:find(audio_observed_at,S) of
-        {ok,At} -> #{<<"diagnostics.age_ms">> => max(0,erlang:monotonic_time(millisecond)-At)};
-        error -> #{}
+    SampleAge=case maps:get(diagnostics_observed_at,S,undefined) of
+        At when is_integer(At) -> #{<<"diagnostics.age_ms">> => max(0,erlang:monotonic_time(millisecond)-At)};
+        undefined -> #{}
     end,
     Base=case ba_audio_diagnostics:enabled(analysis) of
         true -> Named#{<<"audio_diagnostics">> => maps:merge(maps:merge(maps:get(audio_diagnostics,S,#{}),SampleAge),diagnostic_flags())};

@@ -1,5 +1,18 @@
 # Current implementation and validation
 
+## Published audio state
+
+Ordinary Device snapshots and command replies read protected, Session-scoped
+copies of audio state. The view stream subscribes to changes. Meter
+refreshes share one pending request and retain the last reading on timeout.
+Detailed transport diagnostics use their own bounded request.
+
+The 16-Device loopback regression passed with complete graphs before and
+during playback. All 15 listeners rendered the tone. Focused tests also
+covered reads while a publisher was busy, unchanged notifications, late
+meter replies, and a transport diagnostic waiting while ordinary reads
+still succeeded.
+
 ## Session graph regression
 
 The 16- and 100-Device audio regressions check each local Erlang graph and

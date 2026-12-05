@@ -65,8 +65,8 @@ snapshot() ->
     case maps:get(state,Session) of
         idle -> Base;
         _ ->
-            Handler=safe(fun ba_session_device_handler:status/0,#{}),
-            Audio=safe(fun() -> case ba_session_scope:whereis(ba_audio_receiver) of undefined -> #{};_ -> ba_audio_receiver:snapshot() end end,#{}),
+            Handler=ba_session_device_handler:published_status(),
+            Audio=ba_audio_receiver:published_snapshot(),
             Clock=ba_clock:status(),
             LocalName=maps:get(<<"device_name">>,maps:get(capabilities,Handler,#{}),ba_device_label:local(Id)),
             Privileges=device_privileges(),Playback=ba_response_time:playback_states(),

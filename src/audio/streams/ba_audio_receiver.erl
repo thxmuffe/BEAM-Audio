@@ -15,7 +15,7 @@
 %% lapses (ba_gossip).
 -module(ba_audio_receiver).
 -behaviour(gen_server).
--export([start_link/0,snapshot/0,subscribe/3,stop/0,stop/1,
+-export([start_link/0,snapshot/0,published_snapshot/0,diagnostic_snapshot/0,subscribe/3,stop/0,stop/1,
          playback/2,set_contract/5,clear_contract/3,register_source/1,
          suspend/0,resume/0,network_changed/0,broadcast_incarnation/0,input_routes/3]).
 -export([init/1,handle_call/3,handle_cast/2,handle_info/2,terminate/2,format_status/1]).
@@ -29,6 +29,34 @@
 -define(UPSTREAM_LIMIT,2).
 start_link() -> gen_server:start_link(ba_session_scope:registration(?MODULE),?MODULE,[],[]).
 snapshot() -> call(snapshot).
+published_snapshot() ->
+    case ba_published_state:read(ba_audio_receiver_state) of
+        {ok,#{value := #{view := View}}} -> View;
+        unknown -> #{}
+    end.
+
+%% Explicit diagnostics sample workers from the requesting process. The
+%% receiver remains free to handle negotiation and hardware control.
+diagnostic_snapshot() ->
+    case ba_published_state:read(ba_audio_receiver_state) of
+        {ok,#{value := #{view := View,workers := Workers}}} ->
+            Requests=maps:fold(fun(Key,Pid,Acc) -> gen_server:send_request(Pid,status,Key,Acc) end,
+                               gen_server:reqids_new(),Workers),
+            Status=read_transports(Requests,{abs,now_ms()+100},#{}),
+            Subs=maps:map(fun(Id,Row) -> Row#{transport => maps:get({subscription,Id},Status,#{})} end,
+                          maps:get(subscriptions,View)),
+            Providers=[Row#{transport => maps:get({provider,{Peer,Source}},Status,#{})} ||
+                        #{peer := Peer,source := Source}=Row <- maps:get(provider_status,View)],
+            View#{subscriptions := Subs,provider_status := Providers};
+        unknown -> #{}
+    end.
+
+read_transports(Requests,Deadline,Acc) ->
+    case gen_server:receive_response(Requests,Deadline,true) of
+        {{reply,Status},Key,Rest} -> read_transports(Rest,Deadline,Acc#{Key => Status});
+        {{error,_},Key,Rest} -> read_transports(Rest,Deadline,Acc#{Key => #{error => unavailable}});
+        _ -> Acc
+    end.
 subscribe(Peer,Source,Profile) -> call({subscribe,Peer,Source,Profile}).
 stop() -> call(stop).
 stop(Id) -> call({stop,Id}).
@@ -57,18 +85,19 @@ init([]) ->
     Items = ba_subscription:load(),
     %% A restarted receiver can have missed publications already in gossip.
     gen_server:cast(ba_session_scope:ref(ba_gossip),audio_publications),
-    {ok,queue(#{sources => #{},offers => #{},subscriptions => maps:map(fun(_,I) -> waiting(I) end,Items),
+    _=ba_published_state:open(ba_audio_receiver_state),
+    {ok,publish(queue(#{sources => #{},offers => #{},subscriptions => maps:map(fun(_,I) -> waiting(I) end,Items),
           providers => #{},publications => #{},lapses => #{},contracts => #{},
-          suspended => false,resume_after => undefined,rejected => 0})}.
+          suspended => false,resume_after => undefined,rejected => 0,publishing => true}))}.
 waiting(I) -> #{intent => I,state => waiting_for_source,media => undefined,retry_at => now_ms()}.
 handle_call(Request,From,S) ->
     {reply,Reply,Next}=on_call(Request,From,S),
     {reply,Reply,changed(S,Next)}.
 
 handle_info(reconcile,S) ->
-    {noreply,reconcile(S#{queued => false})};
+    {noreply,publish(reconcile(S#{queued => false}))};
 handle_info({timeout,Ref,work},#{timer := {Ref,_}}=S) ->
-    {noreply,reconcile(S#{timer := undefined})};
+    {noreply,publish(reconcile(S#{timer := undefined}))};
 handle_info(Message,S) ->
     {noreply,Next}=on_info(Message,S),
     {noreply,changed(S,Next)}.
@@ -79,6 +108,7 @@ queue(S) -> self() ! reconcile,S#{queued => true}.
 
 changed(S,Next) ->
     notify(S,Next),
+    [publish(Next) || S=/=Next],
     Keys=[offers,subscriptions,contracts,sources,suspended,lapses,audio_paths,confirmed_feeds],
     case maps:with(Keys,S)=:=maps:with(Keys,Next) of
         true -> Next;
@@ -105,16 +135,7 @@ on_call(broadcast_incarnation,_,#{sources := Sources,suspended := Suspended}=S) 
         _ -> undefined
     end,
     {reply,Inc,S};
-on_call(snapshot,_,S) ->
-    View = maps:map(fun(_,R) ->
-        I = maps:get(intent,R),(maps:merge(I,maps:with([state,source_paused,error,mix_ready],R)))#{transport => transport_status(R)}
-    end,maps:get(subscriptions,S)),
-    Rows = [O#{device => Peer,source_key => Key} || {{Peer,Key},O} <- maps:to_list(maps:get(offers,S))],
-    {reply,#{subscriptions => View,offers => Rows,publications => map_size(maps:get(sources,S)),
-             providers => map_size(maps:get(providers,S)),
-             provider_status => [#{peer => Peer,source => Key,transport => transport_status(R)}
-                 || {{Peer,Key},R} <- maps:to_list(maps:get(providers,S))],
-             rejected => maps:get(rejected,S),suspended => maps:get(suspended,S),diagnostics => ba_diagnostics:view(S)},S};
+on_call(snapshot,_,S) -> {reply,snapshot_view(S),S};
 on_call({input_routes,Publication,Ssrc,Inputs},_,S) ->
     case ba_stream_routing:inputs(Publication,Ssrc,Inputs,S) of
         {ok,Next} -> {reply,ok,Next};
@@ -871,9 +892,22 @@ resync_clock(Reason) ->
         true -> Module:resync(Reason);false -> Module:resync()
     end catch _:_ -> unavailable end.
 
-transport_status(#{media := P}) when is_pid(P) ->
-    try gen_server:call(P,status,100) catch exit:_ -> #{error => unavailable} end;
-transport_status(_) -> #{}.
+publish(#{publishing := true,subscriptions := Subs,providers := Providers}=S) ->
+    Workers=maps:from_list([{{subscription,Id},Pid} || {Id,#{media := Pid}} <- maps:to_list(Subs),is_pid(Pid)]++
+                           [{{provider,Id},Pid} || {Id,#{media := Pid}} <- maps:to_list(Providers),is_pid(Pid)]),
+    View=snapshot_view(S),
+    ok=ba_published_state:publish(ba_audio_receiver_state,#{view => View,workers => Workers},View),
+    S;
+publish(S) -> S.
+
+snapshot_view(S) ->
+    Subs=maps:map(fun(_,R) -> maps:merge(maps:get(intent,R),maps:with([state,source_paused,error,mix_ready],R)) end,
+                  maps:get(subscriptions,S)),
+    Offers=[O#{device => Peer,source_key => Key} || {{Peer,Key},O} <- maps:to_list(maps:get(offers,S))],
+    Providers=maps:get(providers,S),
+    #{subscriptions => Subs,offers => Offers,publications => map_size(maps:get(sources,S)),
+      providers => map_size(Providers),provider_status => [#{peer => P,source => K} || {P,K} <- maps:keys(Providers)],
+      rejected => maps:get(rejected,S),suspended => maps:get(suspended,S),diagnostics => ba_diagnostics:view(S)}.
 
 %% Whether this Device may publish Key. Others' publications are trusted: a
 %% Device on air acquired on_air first (PLAN 4d).

@@ -25,6 +25,8 @@ handle_call(session_levels,_,S) ->
     end,maps:get(session_levels,S,#{})),
     {reply,Levels,S};
 handle_call(_,_,S) -> {reply,{error,unsupported},S}.
+handle_cast({refresh_published_state,ba_audio_handler_state},S) ->
+    {noreply,read_levels(S)};
 handle_cast(request_levels,S) ->
     Now=now_ms(),
     case Now>=maps:get(interest_due,S,Now) of
@@ -51,17 +53,11 @@ handle_cast({reported_levels,Author,#{<<"levels">> := Levels,<<"sampled_at_ms">>
 handle_cast(_,S) -> {noreply,S}.
 handle_info(sample,#{owner := Owner}=S) ->
     erlang:send_after(250,self(),sample),
-    Flags=ba_audio_diagnostics:options(),
-    try
-        View=case lists:any(fun(V) -> V end,maps:values(Flags)) of
-            true -> case ba_session_scope:whereis(ba_audio_receiver) of undefined -> #{};_ -> ba_audio_receiver:snapshot() end;
-            false -> #{}
-        end,
-        Observed=View#{levels => levels(S)},
-        Clock=case ba_audio_diagnostics:enabled(analysis) of true -> ba_clock:status();false -> #{} end,
-        Owner ! {audio_observation,self(),Observed,ba_audio_diagnostics:snapshot(Observed,Clock),ba_audio_diagnostics:trace(View)}
-    catch exit:_ -> ok end,
-    {noreply,read_levels(S)};
+    Current=read_levels(S),
+    View=ba_audio_receiver:published_snapshot(),
+    Diagnostics=maps:get(diagnostic_snapshot,Current,{#{},#{},undefined}),
+    Owner ! {audio_observation,self(),View#{levels => levels(Current)},Diagnostics},
+    {noreply,read_diagnostics(Current)};
 handle_info(publish_levels,S) ->
     %% The note goes to the Session. A per-request Inspect approval does
     %% not authorize broadcasting the Device's meters to other members.
@@ -78,25 +74,67 @@ handle_info(publish_levels,S) ->
     catch exit:_ -> ok end,
     {noreply,S};
 handle_info({'DOWN',_,process,Owner,_},#{owner := Owner}=S) -> {stop,normal,S};
-handle_info(Message,#{level_request := Request}=S) ->
+handle_info({'DOWN',Ref,process,_,Result},#{diagnostic_request := Ref}=S) ->
+    Next=maps:remove(diagnostic_request,S),
+    case Result of
+        {diagnostics,Diagnostics,Trace,At} -> {noreply,Next#{diagnostic_snapshot => {Diagnostics,Trace,At}}};
+        _ -> {noreply,Next}
+    end;
+handle_info({timeout,Timer,levels},#{level_request := {Request,Timer,_}}=S) ->
+    _=gen_server:receive_response(Request,0),
+    {noreply,maps:remove(level_request,S)};
+handle_info({timeout,_,levels},S) -> {noreply,S};
+handle_info(Message,#{level_request := {Request,Timer,Engine}}=S) ->
     case gen_server:check_response(Message,Request) of
         no_reply -> {noreply,S};
         {reply,{ok,Levels}} when is_map(Levels) ->
-            {noreply,(maps:remove(level_request,S))#{level_snapshot => {Levels,now_ms()}}};
-        _ -> {noreply,maps:without([level_request,level_snapshot],S)}
+            Next=finish_levels(Timer,S),
+            case ba_session_scope:whereis(ba_audio_engine) of
+                Engine -> {noreply,Next#{level_snapshot => {Engine,Levels,now_ms()}}};
+                _ -> {noreply,maps:remove(level_snapshot,Next)}
+            end;
+        _ -> {noreply,finish_levels(Timer,S)}
     end;
 handle_info(_,S) -> {noreply,S}.
 
-%% One request in flight, including while the native engine is waiting for
-%% hardware permissions. Both local UI and remote Inspect use the same cache.
-read_levels(#{level_request := _}=S) -> S;
-read_levels(S) ->
-    case ba_session_scope:whereis(ba_audio_engine) of
-        undefined -> maps:remove(level_snapshot,S);
-        Engine -> S#{level_request => ba_audio_engine:send_command(Engine,#{op => levels})}
+finish_levels(Timer,S) ->
+    erlang:cancel_timer(Timer),maps:remove(level_request,S).
+
+read_diagnostics(#{diagnostic_request := _}=S) -> S;
+read_diagnostics(S) ->
+    case ba_audio_diagnostics:enabled(analysis) of
+        false -> maps:remove(diagnostic_snapshot,S);
+        true ->
+            {_,Ref}=ba_session_scope:spawn_monitor(fun() ->
+                View=ba_audio_receiver:diagnostic_snapshot(),
+                exit({diagnostics,ba_audio_diagnostics:snapshot(View,ba_clock:status()),
+                      ba_audio_diagnostics:trace(View),now_ms()})
+            end),
+            S#{diagnostic_request => Ref}
     end.
 
-levels(#{level_snapshot := {Levels,At}}) ->
+%% One request in flight, including while the native engine is waiting for
+%% hardware permissions. Both local UI and remote Inspect use the same cache.
+read_levels(S) ->
+    read_levels(ba_session_scope:whereis(ba_audio_engine),S).
+read_levels(Engine,#{level_request := {_,_,Engine}}=S) -> S;
+read_levels(Engine,#{level_request := {Request,Timer,_}}=S) ->
+    _=gen_server:receive_response(Request,0),
+    read_levels(Engine,maps:remove(level_snapshot,finish_levels(Timer,S)));
+read_levels(undefined,S) -> maps:remove(level_snapshot,S);
+read_levels(Engine,S0) ->
+    S=case maps:get(level_snapshot,S0,undefined) of {Engine,_,_} -> S0;_ -> maps:remove(level_snapshot,S0) end,
+    case maps:get(level_snapshot,S,undefined) of
+        {Engine,_,At} ->
+            case now_ms()-At>=250 of true -> send_levels(Engine,S);false -> S end;
+        _ -> send_levels(Engine,S)
+    end.
+
+send_levels(Engine,S) ->
+    Request=ba_audio_engine:send_command(Engine,#{op => levels}),
+    S#{level_request => {Request,erlang:start_timer(1000,self(),levels),Engine}}.
+
+levels(#{level_snapshot := {_,Levels,At}}) ->
     Elapsed=max(0,now_ms()-At),
     maps:map(fun(_,#{meter_age_ms := Age}=Level) -> Level#{meter_age_ms := Age+Elapsed} end,Levels);
 levels(_) -> #{}.

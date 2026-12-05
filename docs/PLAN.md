@@ -20,9 +20,10 @@ history and the 2026-11-21 on-device checklists, is in git history.
 The owner confirmed that a fresh join works after deployment. Check Monitor
 coverage on the live mesh.
 
-Start the [published Device state plan](#published-device-state-and-change-notifications)
-with audio status and control replies. Use the existing graph regression to
-check Session behaviour as later steps reach membership and gossip.
+The [published Device state plan](#published-device-state-and-change-notifications)
+now covers ordinary audio status reads. Next, separate control acceptance
+from completion. Use the existing graph regression as later steps reach
+membership and gossip.
 
 The CLI can start an audio-disabled Device and ask for responding Session
 Devices using a bounded Quiescence request. Update participating builds and
@@ -242,14 +243,14 @@ last published value immediately, including its age where relevant. It can
 ask for a refresh and receive a later update if the value changes. The first
 read returns unknown when the owner has yet to publish.
 
-1. **Implement the shared read and notification contract.** Use protected,
+1. **Shared read and notification contract (implemented for audio).** Use protected,
    Session-scoped ETS for published state and the existing view stream for
    delivery to the UI. Keep a single writer per property. Attach a revision
    and observation time to each publication. Make subscribing and reading the
    initial value safe against a concurrent update by registering interest
    before reading and comparing revisions. A refreshed timestamp alone
    updates freshness without notifying subscribers of a value change.
-2. **Reuse the existing audio level sampler.** Extend the pattern in
+2. **Reuse the existing audio level sampler (implemented).** Extend the pattern in
    `ba_audio_observer` to audio worker status. A read with refresh returns
    the cached value and asks the owner to refresh asynchronously. Concurrent
    readers share one pending refresh per property. On timeout, clear the

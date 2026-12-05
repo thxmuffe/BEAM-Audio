@@ -16,6 +16,7 @@
 -export([chat/4]).
 -endif.
 -define(INTERVAL_MS, 500).
+-define(PUBLISH_DELAY_MS, 100).
 -define(HEARTBEAT_MS, 15000).
 
 %% A linked stream for a bridge; Send(Event) is called with {event,JSON} or
@@ -29,24 +30,34 @@ active(Active) when is_boolean(Active) ->
     case whereis(?MODULE) of undefined -> ok; Pid -> Pid ! {active, Active}, ok end.
 
 %% Runs in the caller's process until it is stopped.
-run(Send) -> loop(Send, #{}, now_ms(), true).
+run(Send) -> loop(Send, #{}, now_ms(), true, false).
 
-loop(Send, Sent, Beat, Active) ->
+loop(Send, Sent, Beat, Active, Scheduled) ->
     receive
-        {active, false} -> loop(Send, Sent, Beat, false);
-        {active, true} -> loop(Send, #{}, Beat, true)
+        {active, false} -> loop(Send, Sent, Beat, false, Scheduled);
+        {active, true} -> loop(Send, maps:with([watched],Sent), Beat, true, Scheduled);
+        {published_state,_,_,_} when Active,not Scheduled ->
+            erlang:send_after(?PUBLISH_DELAY_MS,self(),published_update),
+            loop(Send,Sent,Beat,Active,true);
+        {published_state,_,_,_} when not Active -> update(Send,Sent,Beat,Active,Scheduled);
+        {published_state,_,_,_} -> loop(Send,Sent,Beat,Active,Scheduled);
+        published_update -> update(Send,Sent,Beat,Active,false)
     after ?INTERVAL_MS ->
-        Next = case Active of true -> look(Send, Sent); false -> Sent end,
-        Now = now_ms(),
-        NextBeat = case Now - Beat > ?HEARTBEAT_MS of true -> Send(heartbeat), Now; false -> Beat end,
-        loop(Send, Next, NextBeat, Active)
+        update(Send,Sent,Beat,Active,Scheduled)
     end.
+
+update(Send,Sent,Beat,Active,Scheduled) ->
+    Next = case Active of true -> look(Send, Sent); false -> Sent end,
+    Now = now_ms(),
+    NextBeat = case Now - Beat > ?HEARTBEAT_MS of true -> Send(heartbeat), Now; false -> Beat end,
+    loop(Send,Next,NextBeat,Active,Scheduled).
 
 look(Send, Sent) ->
     Start = now_ms(),
     Next = try
         Tabs = maps:get(<<"sessions">>, public(ba_sessions:request(#{<<"method">> => <<"list_sessions">>})), []),
-        S1 = changed(Send, sessions, #{<<"type">> => <<"sessions">>, <<"sessions">> => Tabs}, Sent),
+        Watched=watch([Id || #{<<"id">> := Id} <- Tabs],maps:get(watched,Sent,[])),
+        S1 = changed(Send, sessions, #{<<"type">> => <<"sessions">>, <<"sessions">> => Tabs}, Sent#{watched => Watched}),
         lists:foldl(fun(#{<<"id">> := Id}, Acc) ->
             Snap = public(ba_sessions:request(#{<<"method">> => <<"snapshot">>, <<"session">> => Id})),
             Viewed = changed(Send, {session, Id}, #{<<"type">> => <<"session">>, <<"session_id">> => Id,
@@ -60,6 +71,12 @@ look(Send, Sent) ->
         _ -> ok
     end,
     Next.
+
+watch(Ids,Old) ->
+    Keys=[ba_audio_receiver_state,ba_audio_handler_state],
+    [ba_session_scope:run(Id,fun() -> [ba_published_state:subscribe(K) || K <- Keys] end) || Id <- Ids--Old],
+    [ba_session_scope:run(Id,fun() -> [ba_published_state:unsubscribe(K) || K <- Keys] end) || Id <- Old--Ids],
+    Ids.
 
 %% The lines added since the last look, and the ids of those that left the
 %% bounded history.

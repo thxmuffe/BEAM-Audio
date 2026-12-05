@@ -64,7 +64,8 @@ command(#{<<"method">> := <<"connection_graph">>}) -> ba_connection_map:local();
 command(#{<<"method">> := <<"session_connection_graph">>}) -> ba_connection_map:session();
 command(#{<<"method">> := <<"monitor">>}=R) -> {ok,ba_monitor:snapshot((maps:with([<<"die_off_ms">>,<<"t_max_ms">>,<<"levels">>,<<"peer_limit">>,<<"full_graph">>],R))#{metrics => maps:get(<<"metrics">>,R,false)})};
 command(#{<<"method">> := <<"readiness">>}=R) ->
-    {ok,readiness(ba_device_state:snapshot(),maps:get(<<"previous">>,R,#{}))};
+    Snapshot=ba_device_state:snapshot(),
+    {ok,readiness(Snapshot#{audio := ba_audio_receiver:diagnostic_snapshot()},maps:get(<<"previous">>,R,#{}))};
 command(#{<<"method">> := <<"audio_lifecycle">>,<<"active">> := Active}) when is_boolean(Active) ->
     application:set_env(ba_device,audio_suspended,not Active),
     case ba_session_scope:whereis(ba_audio_receiver) of

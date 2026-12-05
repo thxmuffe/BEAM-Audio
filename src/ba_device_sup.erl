@@ -10,6 +10,7 @@ init([]) ->
          [ba_session_scope:registry(),
           #{id => ba_settings,start => {ba_settings,start_link,[]}},
           #{id => ba_permission_pg,start => {pg,start_link,[ba_permission_pg]}},
+          #{id => ba_published_state,start => {pg,start_link,[ba_published_state]}},
           #{id => ba_device_config,start => {ba_device_config,start_link,[]}},
           #{id => ba_saved_sessions,start => {ba_saved_sessions,start_link,[]}},
           #{id => ba_reception_sup,start => {ba_reception_sup,start_link,[]},type => supervisor,shutdown => infinity},
