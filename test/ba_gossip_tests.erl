@@ -205,30 +205,45 @@ a_direct_record_goes_only_to_its_subject_and_is_not_kept_test() ->
         after unregister(ba_audio_receiver) end
     end).
 
-path_records_share_one_revision_history_across_delivery_routes_test() ->
-    with_state(fun(#{id := Id}=S,{Session,InvKey,Ctx}) ->
-        {Peer,Key,C}=signer(Session,InvKey,Ctx),
-        Attempt=binary:copy(<<"A">>,32), Relay= <<"B">>, Now=now_ms(),
-        Setup=fun(U) -> #{<<"ufrag">> => U,<<"pwd">> => <<"password">>,
-                           <<"candidates">> => #{},<<"to">> => null} end,
-        Value=Setup(<<"callback">>), NewValue=Setup(<<"updated">>),
-        Sign=fun(V,Rev) -> ba_gossip_record:sign(C,Peer,Key,{Id,<<"path">>,V},Rev) end,
-        Routed=Sign(Value,Now), Direct=Sign(NewValue,Now+1),
-        Via=seal(#{<<"kind">> => <<"join_path">>,<<"record">> => {bytes,Routed},
-                   <<"attempt">> => {bytes,binary:decode_hex(Attempt)}}),
-        Ready=S#{introductions := #{Attempt => {Id,undefined,Relay}}},
-        true=register(ba_direct_path,self()),
-        try
-            {noreply,Seen}=ba_gossip:handle_info({datagram,Relay,Via},Ready),
-            receive {'$gen_cast',{setup,Peer,Value,{introduction,Attempt}}} -> ok
-            after 0 -> error(callback_not_delivered) end,
-            ?assertEqual(Seen,target(Peer,Routed,Seen)),
-            Latest=target(Peer,Direct,Seen),
-            receive {'$gen_cast',{setup,Peer,NewValue,reception}} -> ok
-            after 0 -> error(direct_path_not_delivered) end,
-            ?assertEqual({noreply,Latest},ba_gossip:handle_info({datagram,Relay,Via},Latest)),
-            receive {'$gen_cast',{setup,_,_,_}} -> error(duplicate_path_delivered) after 0 -> ok end
-        after unregister(ba_direct_path) end
+one_search_reaches_multiple_neighbours_and_notifies_each_once_test() ->
+    with_session(fun(#{id := Id}=S,{Session,InvKey,Ctx}) ->
+        {Origin,Key,C}=signer(Session,InvKey,Ctx), Search=binary:copy(<<"A">>,32),
+        Topic= <<"neighbour_search:",Search/binary>>,
+        Record=ba_gossip_record:sign(C,Origin,Key,{Origin,Topic,true},now_ms()),
+        Frame=seal(#{<<"kind">> => <<"introduce">>,<<"record">> => {bytes,Record},<<"hops">> => 3}),
+        {noreply,Seen}=ba_gossip:handle_info({datagram,Origin,Frame},S),
+        %% The seed forwards over both links. Relays can respond and still
+        %% pass on the signed request with one fewer hop.
+        Sent=[udp(),udp()],
+        ?assertEqual([<<"B">>,<<"C">>],lists:sort([To || {To,#{<<"record">> := R,<<"hops">> := 2}} <- Sent,R=:=Record])),
+        ?assertEqual(none,session_event()),
+        Fresh=ba_gossip_record:sign(C,Origin,Key,{Origin,Topic,true},now_ms()),
+        Relayed=seal(#{<<"kind">> => <<"introduce">>,<<"record">> => {bytes,Fresh},<<"hops">> => 2}),
+        {noreply,Answered}=ba_gossip:handle_info({datagram,<<"B">>,Relayed},S),
+        ?assertEqual({introduction,Origin,Search},session_event()),
+        ?assertMatch({<<"C">>,#{<<"record">> := Fresh,<<"hops">> := 1}},udp()),
+        {noreply,Answered}=ba_gossip:handle_info({datagram,<<"C">>,Frame},Answered),
+        ?assertEqual(none,session_event()),
+        ?assertEqual(none,udp()),
+        ?assertEqual(none,sent()),
+        ?assertEqual(#{ {Origin,Search} => true},maps:get(introductions,Seen)),
+        ?assert(Origin=/=Id)
+    end).
+
+callbacks_send_ice_setup_directly_to_the_searching_device_test() ->
+    with_session(fun(#{id := Id}=S,{Session,InvKey,Ctx}) ->
+        {Peer,Key,C}=signer(Session,InvKey,Ctx),Search=binary:copy(<<"A">>,32),
+        Value=#{<<"ufrag">> => <<"callback">>,<<"pwd">> => <<"password">>,
+                <<"candidates">> => #{},<<"to">> => null},
+        Topic= <<"neighbour_callback:",Search/binary>>,
+        _=cast({path,Peer,Value,{callback,Search}},S),
+        {Peer,#{<<"kind">> := <<"control">>,<<"record">> := Out}}=sent(),
+        ?assertMatch({ok,#{author := Id,subject := Peer,topic := Topic,value := Value}},
+                     ba_gossip_record:check(Out,Ctx,now_ms())),
+        Packet=ba_gossip_record:sign(C,Peer,Key,{Id,Topic,Value},now_ms()),
+        ?assertEqual(S,target(Peer,Packet,S)),
+        ?assertEqual({neighbour_callback,Peer,Search,Value},session_event()),
+        ?assertEqual(none,udp())
     end).
 
 not_kept_decides_with_time_about_the_current_revision_test() ->

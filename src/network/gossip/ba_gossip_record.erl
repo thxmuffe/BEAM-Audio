@@ -9,7 +9,8 @@
 %% Within it: a chat line's text, and a path promise's candidates in all.
 -define(CHAT_MAX,800).
 -define(PATH_CANDIDATES,640).
--define(INTRODUCTION_MS,8000).
+-define(SEARCH_MS,20000).
+-define(NEIGHBOUR_REQUEST_MS,8000).
 %% Signed with the Session ID as COSE external AAD.
 -define(DOMAIN,<<"beamaudio-gossip-record/v4:">>).
 -define(WIRE_HEX,[{<<"author">>,64},{<<"join">>,128}]).
@@ -119,10 +120,13 @@ topic(<<"chat:",Id/binary>>) when byte_size(Id)=:=32 ->
 %% A Device's direct path to one neighbour: its ICE credentials and candidates,
 %% and the neighbour's agent they answer (ba_direct_path). The newest one stands.
 topic(<<"path">>) -> #{subject => device,lifetime => 60000,delivery => setup,check => fun path/1};
-topic(<<"join:",Attempt:32/binary>>) ->
-    true=ba_hex:valid(Attempt,32),
-    #{subject => self,lifetime => ?INTRODUCTION_MS,delivery => introduction,retain => false,check => fun(V) -> true=ba_hex:valid(V,32),ok end};
-topic(<<"neighbour">>) -> #{subject => device,lifetime => ?INTRODUCTION_MS,delivery => neighbour,retain => false,check => fun neighbour_value/1};
+topic(<<"neighbour_search:",Search:32/binary>>) ->
+    true=ba_hex:valid(Search,32),
+    #{subject => self,lifetime => ?SEARCH_MS,delivery => introduction,retain => false,check => fun(true) -> ok end};
+topic(<<"neighbour_callback:",Search:32/binary>>) ->
+    true=ba_hex:valid(Search,32),
+    #{subject => device,lifetime => ?SEARCH_MS,delivery => setup,retain => false,check => fun path/1};
+topic(<<"neighbour">>) -> #{subject => device,lifetime => ?NEIGHBOUR_REQUEST_MS,delivery => neighbour,retain => false,check => fun neighbour_value/1};
 %% Stream setup, direct between the two Devices (ba_stream_format): a
 %% listener's endpoint for one attempt at a publisher's source, and the
 %% publisher's answer; null means the listener stopped.

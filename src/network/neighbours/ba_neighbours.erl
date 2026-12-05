@@ -1,179 +1,159 @@
 %% Neighbour discovery, admission, presence and repair. These transitions
 %% run in the Session owner, which saves and publishes the resulting view.
 -module(ba_neighbours).
--export([initial/1,info/2,introduction/5,neighbour/4,refresh/1,encounter/2,forget/2,
+-export([initial/0,info/2,introduction/3,callback/4,neighbour/4,refresh/1,encounter/2,forget/2,
          discovery_status/1,known/1,contacts/1]).
 
--define(STARTUP_MS,8000).
--define(ATTEMPT_MS,1000).
+-define(SEARCH_MS,20000).
+-define(CONTACT_MS,2000).
+-define(RETRY_REQUEST_MS,1000).
 -define(CONTACTS,8).
-%% Neighbour maintenance: an isolated Device joins again after this wait,
-%% doubled after each fruitless rejoin up to the maximum.
+%% A Device below its target retries with bounded backoff.
 -define(RETRY_MIN_MS,5000).
 -define(RETRY_MAX_MS,60000).
 %% Devices this one has dealt with, most recent first.
 -define(ENCOUNTERED,64).
 
-initial(Recent) ->
+initial() ->
     #{encountered => [],contacts => [],active => #{},present => [],receptions => #{},
       startup => waiting,searched => false,retry_ms => ?RETRY_MIN_MS,retry => undefined,
-      recent => Recent,target => min(?CONTACTS,max(1,ba_settings:app(neighbour_target,4)))}.
+      target => min(?CONTACTS,max(1,ba_settings:app(neighbour_target,4)))}.
 
-introduction(Peer,Attempt,Hops,Packet,S) ->
-    %% Take the attempt if we can use this neighbour. Otherwise keep it moving.
-    case available(Peer,S) andalso not ba_direct_path:connected(Peer) of
-        true -> ba_direct_path:probe(Peer,{introduction,Attempt});
-        false -> ba_gossip:continue_introduction(Attempt,Hops,Packet)
-    end,
+%% The signed author is a Reception address in this Session. The response
+%% goes to that Device, independently of the gossip hops that found us.
+introduction(Peer,Search,#{active := Active}=S) ->
+    [ba_direct_path:callback(Peer,Search) || not is_map_key(Peer,Active),available(Peer,S)],
     S.
 
-%% An introduction path is temporary until both Devices choose it.
-info(path_ready,#{startup := waiting,id := Id,recent := Recent}=S) ->
-    {noreply,search(lists:sublist([P || P <- Recent,P=/=Id,ba_hex:valid(P,64)],4),false,S)};
+callback(Peer,Search,Value,#{startup := #{join := Search,until := Until,peers := Peers}=Start,active := Active}=S) ->
+    case now_ms()<Until andalso not is_map_key(Peer,Active) andalso
+            not ba_device_state:blocked(Peer) andalso (is_map_key(Peer,Peers) orelse map_size(Peers)<?CONTACTS) of
+        true ->
+            ba_direct_path:setup(Peer,Value,reception),
+            Next=add_candidate(Peer,S,Start),
+            case ba_direct_path:connected(Peer) of true -> ready(Peer,Next); false -> Next end;
+        false -> S
+    end;
+callback(_,_,_,S) -> S.
+
+info(path_ready,#{startup := waiting}=S) -> {noreply,search(S)};
 info(path_ready,S) ->
-    %% A transport worker restart lost every path.
-    {noreply,lost_neighbour(refresh(S#{active := #{}}))};
+    %% A transport worker restart lost every path and invalidated the search.
+    {noreply,search(refresh(S#{active := #{}}))};
 info({reception_event,URL,connected},#{receptions := Receptions}=S) ->
-    Next = S#{receptions := Receptions#{URL => true}},
-    %% A Reception that came back can introduce Devices outside the surviving
-    %% local links. Start with a new sample when there are neighbour slots left.
+    Next=S#{receptions := Receptions#{URL => true}},
     {noreply,case Next of
-        #{startup := done,active := Active,target := Target} when map_size(Active)<Target ->
-            search([],false,cancel_retry(Next));
-        _ -> discover(Next)
+        #{startup := done,active := Active,target := Target} when map_size(Active)<Target -> search(Next);
+        _ -> advance(Next)
     end};
-info({search_again,Ref},#{retry := Ref,state := authorized,startup := done,active := Active,target := Target}=S)
-        when map_size(Active)<Target ->
-    {noreply,rejoin(S#{retry := undefined})};
-info({search_again,Ref},#{retry := Ref}=S) ->
-    {noreply,S#{retry := undefined}};
 info({reception_event,URL,disconnected},#{receptions := Receptions}=S) ->
     {noreply,S#{receptions := maps:remove(URL,Receptions)}};
-info({startup_contacts,Join,Kind,{ok,Owners}},#{id := Id,contacts := Contacts,active := Active,
-        startup := #{join := Join,queue := Queue,tried := Tried}=Start}=S) ->
-    Candidates = [P || P <- Owners,P=/=Id,ba_hex:valid(P,64),not ba_gossip:banned(P)],
-    Fresh = [P || P <- Candidates,not maps:is_key(P,Tried),not lists:member(P,Queue),not maps:is_key(P,Active)],
-    Ordered = case Kind of initial -> Queue++Fresh;refresh -> Fresh++Queue end,
-    %% An empty first sample may precede the other Devices' advertisements.
-    [erlang:send_after(?ATTEMPT_MS,self(),{startup_next,Join}) || Kind=:=initial,Ordered=:=[],map_size(Tried)=:=0],
-    %% Media and reads can still use the bounded Reception contacts. The
-    %% newest sample comes first: a later rejoin tries these.
-    Next = S#{contacts := lists:sublist(Candidates++(Contacts--Candidates),?CONTACTS),
-             startup := Start#{queue := lists:sublist(Ordered,?CONTACTS-map_size(Tried))}},
-    {noreply,start_attempt(ba_session:publish(Next))};
-info({startup_contacts,Join,initial,{error,_}},S) ->
-    info({startup_contacts,Join,initial,{ok,[]}},S);
-info({startup_next,Join},#{startup := #{join := Join,requested := Requested}}=S) ->
-    [ba_gossip:neighbour(Peer,Join,<<"request">>) || Peer <- maps:keys(Requested),ba_direct_path:connected(Peer)],
-    {noreply,start_attempt(resample(offer_neighbours(S)))};
-info({startup_done,Join},#{startup := #{join := Join}}=S) ->
-    {noreply,finish_startup(S)};
-info({path_up,Peer,Via},S) ->
-    {noreply,refresh(path_up(Peer,Via,S))};
+info({search_again,Ref},#{retry := Ref,startup := done,active := Active,target := Target}=S)
+        when map_size(Active)<Target ->
+    {noreply,search(S)};
+info({search_contacts,Search,URL,Result},#{startup := #{join := Search,lookup := URL}=Start}=S) ->
+    {noreply,contact_list(Result,S#{startup := Start#{lookup := undefined}})};
+info({search_tick,Search},#{startup := #{join := Search,requested := Requested,until := Until}}=S) ->
+    [ba_gossip:neighbour(Peer,Search,<<"request">>) || now_ms()<Until,
+        Peer <- maps:keys(Requested),ba_direct_path:connected(Peer)],
+    Next=advance(offer_neighbours(S)),
+    [schedule_tick(Search) || is_map(maps:get(startup,Next))],
+    {noreply,Next};
+info({path_up,Peer,_},S) -> {noreply,refresh(path_up(Peer,S))};
 info({path_down,Peer},#{active := Active}=S) ->
-    Next = refresh(release_request(Peer,S#{active := maps:remove(Peer,Active)})),
-    {noreply,case maps:is_key(Peer,Active) of
-        true -> lost_neighbour(offer_neighbours(Next));
-        false -> offer_neighbours(Next)
+    Next=refresh(release_request(Peer,S#{active := maps:remove(Peer,Active)})),
+    {noreply,case Next of
+        #{startup := #{contact := {Peer,_,_}}=Start} -> advance(offer_neighbours(Next#{startup := Start#{contact := undefined}}));
+        #{startup := done,target := Target} when is_map_key(Peer,Active),map_size(Active)-1<Target -> search(Next);
+        _ -> offer_neighbours(Next)
     end};
 info(_,S) -> {noreply,S}.
 
-%% One bounded join (PLAN 4c step 4): the first contacts, then the join
-%% promise walks and Devices call back, until the target or the deadline.
-%% At startup the saved neighbours come first and Reception is asked after the
-%% first attempt. KnownFirst: Reception is asked only once Queue is used up.
-search(Queue,KnownFirst,S) ->
-    Join = fresh(16), Now = now_ms(),
-    Start = #{join => Join,until => Now+?STARTUP_MS,next => Now,queue => Queue,known_first => KnownFirst,
-              tried => #{},asked => #{},resampled => false,ready => [],requested => #{}},
-    erlang:send_after(?STARTUP_MS,self(),{startup_done,Join}),
-    start_attempt(S#{startup := Start}).
+%% One search ID, one contact at a time. Reception supplies spare contacts.
+%% Only successful progress extends the current contact's wait.
+search(S) ->
+    Join=fresh(16),Now=now_ms(),
+    Start=#{join => Join,until => Now+?SEARCH_MS,contact => undefined,queue => [],
+            lookup => undefined,asked => [],tried => [],peers => #{},ready => [],requested => #{}},
+    schedule_tick(Join),
+    advance(S#{startup := Start,retry := undefined}).
 
-%% Neighbour maintenance, as Hybrid Partial View membership repairs its
-%% active view: a Device that loses a neighbour after its search ended joins
-%% again at once, choosing new neighbours rather than holding on to the old
-%% ones. A search in progress already looks; when it ends isolated it
-%% schedules the next.
-lost_neighbour(#{startup := done}=S) -> rejoin(cancel_retry(S));
-lost_neighbour(S) -> S.
+schedule_tick(Join) -> erlang:send_after(?RETRY_REQUEST_MS,self(),{search_tick,Join}).
 
-%% The same join, from the contacts this Device already holds (the last
-%% Reception sample, at most ?CONTACTS); Reception gives new ones when those
-%% are used up.
-rejoin(#{id := Id,contacts := Contacts,active := Active}=S) ->
-    search([P || P <- Contacts,P=/=Id,not maps:is_key(P,Active)],true,S).
+advance(#{startup := #{until := Until}=Start,active := Active,target := Target}=S) ->
+    Now=now_ms(),
+    case Now>=Until orelse map_size(Active)>=Target of
+        true -> finish_startup(S);
+        false -> next_contact(maps:get(contact,Start),Now,S)
+    end;
+advance(S) -> S.
 
-%% Isolated after a search: join again later, each wait twice the last.
-retry_later(#{retry := undefined,retry_ms := Ms}=S) ->
-    Ref = make_ref(),
-    erlang:send_after(Ms,self(),{search_again,Ref}),
-    S#{retry := Ref,retry_ms := min(?RETRY_MAX_MS,2*Ms)};
-retry_later(S) -> S.
-cancel_retry(S) -> S#{retry := undefined}.
+next_contact({_,Until,_},Now,S) when Now<Until -> S;
+next_contact(_,Now,#{startup := Start}=S) ->
+    close_unused_probe(S),
+    select_contact(Now,S#{startup := Start#{contact := undefined}}).
 
-start_attempt(#{startup := #{until := Until}}=S) ->
-    case now_ms() < Until of
-        true -> try_contact(discover(S),now_ms());
+%% A contact may independently have become an accepted neighbour or sent a
+%% callback while we were probing it. Keep those paths.
+close_unused_probe(#{startup := #{contact := {Peer,_,probing},peers := Peers},active := Active}) ->
+    [ba_direct_path:close(Peer) || not is_map_key(Peer,Active),not is_map_key(Peer,Peers)],ok;
+close_unused_probe(_) -> ok.
+
+select_contact(Now,#{startup := #{queue := [Peer|Rest],tried := Tried}=Start,active := Active}=S) ->
+    Next=S#{startup := Start#{queue := Rest}},
+    case maps:is_key(Peer,Active) orelse ba_device_state:blocked(Peer) of
+        true -> select_contact(Now,Next);
+        false ->
+            Probing=Next#{startup := Start#{queue := Rest,tried := [Peer|Tried],contact := {Peer,Now+?CONTACT_MS,probing}}},
+            case ba_direct_path:connected(Peer) of
+                true -> path_up(Peer,Probing);
+                false -> ba_direct_path:probe(Peer,reception),Probing
+            end
+    end;
+select_contact(_,#{startup := #{lookup := undefined,tried := Tried}}=S) when length(Tried)<?CONTACTS -> lookup_contacts(S);
+select_contact(_,S) -> S.
+
+lookup_contacts(#{startup := #{join := Join,asked := Asked}=Start,cap := Cap,
+                  primary := Primary,receptions := Receptions}=S) ->
+    URLs=[Primary|lists:delete(Primary,maps:keys(Receptions))],
+    case [U || U <- URLs,is_map_key(U,Receptions),not lists:member(U,Asked)] of
+        [URL|_] ->
+            Self=self(),
+            ba_session_scope:spawn(fun() -> Self ! {search_contacts,Join,URL,ba_reception:lookup(URL,Cap)} end),
+            S#{startup := Start#{lookup := URL,asked := [URL|Asked]}};
+        [] -> S
+    end.
+
+contact_list({ok,Owners},#{id := Id,contacts := Contacts,active := Active,startup := #{tried := Tried}=Start}=S) ->
+    Candidates=[P || P <- Owners,P=/=Id,ba_hex:valid(P,64),not ba_device_state:blocked(P)],
+    Queue=[P || P <- Candidates,not is_map_key(P,Active),not lists:member(P,Tried)],
+    Next=S#{contacts := lists:sublist(Candidates++(Contacts--Candidates),?CONTACTS),
+            startup := Start#{queue := lists:sublist(Queue,?CONTACTS-length(Tried))}},
+    advance(ba_session:publish(Next));
+contact_list(_,S) -> advance(S).
+
+path_up(Peer,#{startup := #{join := Join,until := Until,contact := {Peer,_,probing}}=Start}=S) ->
+    Now=now_ms(),
+    case Now<Until of
+        true ->
+            ba_gossip:introduce(Peer,Join),
+            ready(Peer,add_candidate(Peer,S,Start#{contact := {Peer,Now+?CONTACT_MS,collecting}}));
         false -> finish_startup(S)
     end;
-start_attempt(S) -> S.
-try_contact(#{startup := #{next := Next}}=S,Now) when Now<Next -> S;
-try_contact(#{startup := #{queue := [Peer|Rest],tried := Tried,join := Join}=Start}=S,Now) ->
-    Attempt = fresh(16),
-    erlang:send_after(?ATTEMPT_MS,self(),{startup_next,Join}),
-    Next = S#{startup := Start#{queue := Rest,tried := Tried#{Peer => Attempt},next := Now+?ATTEMPT_MS}},
-    case ba_direct_path:connected(Peer) of
-        true -> path_up(Peer,reception,Next);
-        false -> ba_direct_path:probe(Peer,reception),Next
-    end;
-try_contact(S,_) -> S.
+path_up(Peer,#{startup := #{peers := Peers}}=S) when is_map_key(Peer,Peers) ->
+    ready(Peer,S);
+path_up(_,S) -> S.
 
-%% After trying a saved neighbour, start looking up fresh contacts at the next
-%% attempt. Reception replies are candidates for this search only.
-discover(#{startup := #{tried := Tried,queue := Queue,asked := Asked,known_first := KnownFirst}=Start,
-           receptions := Receptions,active := Active,target := Target}=S) when map_size(Active)<Target ->
-    Due = case KnownFirst of
-        true -> Queue=:=[];
-        false -> map_size(Tried)+length(Queue)<?CONTACTS andalso (Queue=:=[] orelse map_size(Tried)>0)
-    end,
-    case Due andalso now_ms()>=maps:get(next,Start) of
-        true ->
-            URLs = maps:keys(maps:without(maps:keys(Asked),Receptions)),
-            lookup_contacts(initial,URLs,S),
-            S#{startup := Start#{asked := maps:merge(Asked,maps:with(URLs,Receptions))}};
-        false -> S
-    end;
-discover(S) -> S.
+add_candidate(Peer,S,#{peers := Peers}=Start) when is_map_key(Peer,Peers) ->
+    S#{startup := Start};
+add_candidate(Peer,S,#{peers := Peers}=Start) ->
+    S#{startup := extend_contact(Start#{peers := Peers#{Peer => true}})}.
 
-%% While isolated, get one newer sample if the first look was empty or two
-%% attempts went by without a link. The total contact-attempt budget stands.
-resample(#{startup := #{resampled := false,asked := Asked,queue := Queue,tried := Tried,until := Until}=Start,
-           active := Active,receptions := Receptions}=S)
-        when map_size(Active)=:=0,map_size(Asked)>0,map_size(Tried)<?CONTACTS,
-             map_size(Receptions)>0,(Queue=:=[] orelse map_size(Tried)>=2) ->
-    case now_ms()<Until of
-        true -> lookup_contacts(refresh,maps:keys(Receptions),S),S#{startup := Start#{resampled := true}};
-        false -> S
-    end;
-resample(S) -> S.
+extend_contact(#{contact := {Peer,_,collecting}}=Start) -> Start#{contact := {Peer,now_ms()+?CONTACT_MS,collecting}};
+extend_contact(Start) -> Start.
 
-lookup_contacts(Kind,URLs,#{startup := #{join := Join},cap := Cap}) ->
-    Self = self(),
-    [ba_session_scope:spawn(fun() -> Self ! {startup_contacts,Join,Kind,ba_reception:lookup(URL,Cap)} end) || URL <- URLs].
-
-path_up(Peer,Via,#{startup := #{join := Join,tried := Tried,ready := Ready}=Start}=S) ->
-    case {maps:find(Peer,Tried),Via} of
-        {{ok,Attempt},_} ->
-            ba_gossip:introduce(Peer,Join,Attempt),
-            offer_neighbours(S#{startup := Start#{ready := add_once(Peer,Ready)}});
-        {error,{introduction,Attempt}} ->
-            case lists:member(Attempt,maps:values(Tried)) of
-                true -> offer_neighbours(S#{startup := Start#{ready := add_once(Peer,Ready)}});
-                false -> S
-            end;
-        _ -> S
-    end;
-path_up(_,_,S) -> S.
+ready(Peer,#{startup := #{ready := Ready}=Start}=S) ->
+    offer_neighbours(S#{startup := Start#{ready := add_once(Peer,Ready)}}).
 
 offer_neighbours(#{startup := #{join := Join,ready := Ready,requested := Requested,until := Until}=Start,
                    target := Target,active := Active}=S) ->
@@ -215,35 +195,40 @@ available(Peer,#{active := Active,target := Target,startup := Start}) ->
         (maps:is_key(Peer,Active) orelse maps:is_key(Peer,Requested) orelse
          map_size(Active)+map_size(Requested)<3*Target).
 
-accept_neighbour(Peer,#{active := Active,recent := Recent,target := Target,session := Session}=S) ->
+accept_neighbour(Peer,#{active := Active,target := Target,session := Session}=S) ->
     case maps:is_key(Peer,Active) of
         true -> S;
         false ->
             ba_direct_path:activate(Peer),
             ba_sessions:remember_peer(Session,Peer),
-            Next = release_request(Peer,encounter(Peer,S#{active := Active#{Peer => true},
-                        retry_ms := ?RETRY_MIN_MS,
-                        recent := lists:sublist([Peer|lists:delete(Peer,Recent)],?CONTACTS)})),
-            Ready = refresh(ba_session:checkpoint(Next)),
+            Next = release_request(Peer,encounter(Peer,S#{active := Active#{Peer => true},retry_ms := ?RETRY_MIN_MS})),
+            Ready = refresh(progress(Next)),
             case map_size(Active)+1>=Target of
                 true -> finish_startup(Ready);
                 false -> offer_neighbours(Ready)
             end
     end.
 
+progress(#{startup := Start}=S) when is_map(Start) -> S#{startup := extend_contact(Start)};
+progress(S) -> S.
+
 release_request(Peer,#{startup := #{requested := Requested,ready := Ready}=Start}=S) ->
     S#{startup := Start#{requested := maps:remove(Peer,Requested),ready := lists:delete(Peer,Ready)}};
 release_request(_,S) -> S.
 
-finish_startup(#{startup := #{tried := Tried,resampled := Resampled},active := Active,contacts := Contacts,target := Target}=S) ->
-    ba_gossip:end_introductions(maps:values(Tried)),
-    Summary=#{contacts => length(Contacts),attempts => map_size(Tried),resampled => Resampled,
-              connected_contacts => length([P || P <- maps:keys(Tried),ba_direct_path:connected(P)]),
+finish_startup(#{startup := #{tried := Tried},active := Active,contacts := Contacts,target := Target,retry_ms := Delay}=S) ->
+    close_unused_probe(S),
+    Summary=#{contacts => length(Contacts),attempts => length(Tried),
+              connected_contacts => length([P || P <- Tried,ba_direct_path:connected(P)]),
               accepted => map_size(Active)},
-    Done = S#{startup := done,startup_result => Summary,searched := true},
-    %% Fewer neighbours than the target (Devices that joined at the same time
-    %% may not have found each other yet): look again later, with growing waits.
-    case map_size(Active)<Target of true -> retry_later(Done);false -> Done end;
+    Done=S#{startup := done,startup_result => Summary,searched := true},
+    case map_size(Active)<Target of
+        true ->
+            Ref=make_ref(),
+            erlang:send_after(Delay,self(),{search_again,Ref}),
+            Done#{retry := Ref,retry_ms := min(?RETRY_MAX_MS,2*Delay)};
+        false -> Done
+    end;
 finish_startup(S) -> S.
 
 %% "searching" only until the first search ends; later searches keep the
@@ -264,10 +249,10 @@ refresh(#{state := authorized,active := Active,present := Previous}=S) ->
 refresh(S) -> S.
 
 %% Forget locally. Closing the path lets repair look for neighbours again.
-forget(Peer,#{encountered := Seen,recent := Recent,session := Session}=S) ->
+forget(Peer,#{encountered := Seen,session := Session}=S) ->
     ba_sessions:forget_peer(Session,Peer),
     ba_direct_path:close(Peer),
-    ba_session:changed(S#{encountered := lists:delete(Peer,Seen),recent := lists:delete(Peer,Recent)}).
+    ba_session:publish(S#{encountered := lists:delete(Peer,Seen)}).
 
 %% ---- Neighbours --------------------------------------------------------------------------
 %% Dark Sessions: the Devices shown are this one and the ones it has bumped

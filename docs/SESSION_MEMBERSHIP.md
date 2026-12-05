@@ -85,10 +85,13 @@ invitation key.
 
 Every Device advertises the Session mailbox,
 sha256("beamaudio-session-mailbox/v1:" ‖ secret), on the link's Receptions.
-Reception's lookup offers up to eight possible contacts for startup. Each
-Device chooses its own neighbours. On restart it tries recent neighbour IDs
-first and exchanges fresh ICE details. The Session reports when it has
-reached a neighbour, or when the eight-second startup window ends without one.
+Reception's lookup offers up to eight possible contacts for a search.
+A Device uses one contact to spread its signed search, and keeps the others
+as spares. Interested Devices address ICE callbacks to the searching Device.
+The first mutually accepted neighbour lets it exchange Session gossip. The
+default target of four adds redundancy, and one search lasts at most
+20 seconds. The invitation certificate establishes authorization before
+neighbour discovery so other Devices can find an isolated Device.
 Session records such as active publications spread by gossip (`ba_gossip`).
 Device facts, presence and playback status stay on direct links. Each Device
 keeps live facts about itself and its neighbours. The app lists Devices it

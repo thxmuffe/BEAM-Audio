@@ -292,56 +292,31 @@ Implemented for joining and reopening a Session. The configurable discovery
 target defaults to four, with separate capacity for later inbound neighbours.
 One working neighbour is enough to start exchanging Session records.
 
-1. **Start with a bounded contact list.** Try recent neighbours by Device ID
-   first, leaving room for fresh contacts. Save only IDs of neighbours that
-   actually connected. Keep peer addresses, ports, ICE candidates and
-   credentials in memory and exchange fresh details for each connection
-   attempt. Reception samples up to eight mailbox advertisements at random,
-   including recently disconnected Devices, through the existing lookup
-   response.
-   A missing ID says nothing about presence. Reception continues to route
-   opaque setup messages. The Device owns matching, retries and neighbour
-   selection.
-2. **Ask one contact to introduce the newcomer.** After a direct authenticated
-   connection, the newcomer sends its signed join promise to the contact.
-   The contact sends it along existing gossip links. A Device that can take
-   the attempt stops the walk and starts the callback. Otherwise the promise
-   continues to one next neighbour until the hop limit.
-   The promise carries a join ID, an expiry and enough information to route
-   a callback. The first implementation accepts all matches. Keep the
-   matching decision in one place so it can later prefer coarse OS location,
-   then IP commonality when location is unavailable. Devices can connect
-   without either hint. Other Devices leave the signed promise intact.
-3. **Use the existing ICE setup for callbacks.** Offers and answers travel
-   through the introducing contact, using the paths that carried the join
-   promise back to that contact. Keep this routing state only while an
-   introduction is pending. A neighbour counts once both sides accept and
-   the direct path is up. The introducing contact can count if both sides
-   choose it. Send the existing gossip greeting on accepted neighbour paths.
-4. **Finish the startup attempt within eight seconds.** Start one attempt
-   immediately and move to the next candidate after one second while below
-   target. Fetch fresh contacts after the first saved attempt while below
-   target. Allow one newer sample if the first look was empty or two
-   attempts have made no link. Treat one second as the pace for trying the
-   next contact and measure time to the first link separately. Accept late
-   callbacks within the startup window while there is room. Correlate
-   callbacks by join ID, deduplicate repeats of the same introduction and
-   count each neighbour once. End at the target or deadline, keep the links
-   that worked, and report zero reachable neighbours if none connected. Use
-   asynchronous messages and one-shot deadlines.
-   **Maintenance (2026-12-01):** after its search ends, a Device that loses a
-   neighbour, or every path when its path worker restarts, joins again at once
-   with the same procedure. It chooses new neighbours rather than holding on
-   to the old ones (the active-view repair of Hybrid Partial View
-   membership). The rejoin tries the Device's last Reception sample of up to
-   eight contacts first and asks
-   Reception for a new sample only once those are used up. A rejoin that ends
-   isolated tries again after 5 s, doubling to at most 60 s; any accepted
-   neighbour resets the wait. A Reception that reconnects to an isolated
-   Device starts a rejoin. Network changes still restart ICE on existing
-   paths first; only paths that then fail lead to a rejoin. Lost Session
-   records are not repaired while the same neighbours remain connected; add
-   anti-entropy only if values still diverge with stable neighbours.
+1. **Get a bounded contact list.** Reception samples up to eight mailbox
+   advertisements. A Device tries one contact at a time and uses the rest
+   as spares. A new search takes a fresh sample. Reception can advertise a
+   Device before it has any neighbours, so a new Session can bootstrap.
+2. **Spread one signed search.** The searching Device owns one search ID.
+   The first working contact starts forwarding the signed request. Each
+   forwarding Device chooses up to two eligible gossip paths, for at most
+   three hops and 250 ms from signing. A Device can offer a callback once
+   per search and still forward the request. The seed can also become a
+   neighbour through its existing temporary path.
+3. **Address callbacks to the searching Device.** Use the signed author
+   ID and the existing Session mailbox for the ICE candidates and
+   credentials. Send over a direct path when one is already up, otherwise
+   send the setup message through Reception. The relays that forwarded the
+   search keep no return route. The searching Device accepts callbacks
+   for its current search and counts a neighbour once both sides accept
+   and the direct path is up.
+4. **Fill vacancies with the same procedure.** One accepted neighbour is
+   enough to exchange Session gossip. The search stops when the Device
+   reaches its target or the 20-second search deadline passes. A contact
+   gets two seconds for setup or further progress before the next spare
+   is tried. Late callbacks are ignored when the search ends. Losing a
+   neighbour below target starts another search. A search that ends below
+   target retries after five seconds, doubling to at most 60 seconds,
+   and accepting a neighbour resets the delay.
 5. **Replace the old startup selection when the new path works.** Remove the
    dependence on Session-wide `device` records for choosing startup
    neighbours and retire the startup lookup loop that the new procedure

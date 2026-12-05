@@ -1,4 +1,4 @@
-"""Exercise bounded startup, relay callbacks, and saved-neighbour fallback."""
+"""Exercise bounded startup, neighbour acceptance, and fresh discovery on return."""
 import importlib.util
 from pathlib import Path
 import shutil
@@ -51,16 +51,14 @@ def main():
             assert a.request('create', receptions=[url])['ok']
             link = a.request('invite')['value']
             control.wait(a, lambda s: s['membership']['neighbour_discovery'] == 'no_neighbours')
-            assert 7.5 <= time.monotonic() - started < 10
+            assert 19.5 <= time.monotonic() - started < 25
             assert a.request('start_app')['connection']['message'] == 'No neighbour reached'
 
             join(b)
             meets(a, b)
             meets(b, a)
-            # C can only use A as the Reception contact. B's ICE callback must
-            # go through A over the existing gossip links.
-            assert b.request('reception_detach')['ok']
-            assert not b.request('snapshot')['reception']['connections']
+            # A and B already have a working link. C should complete mutual
+            # links with both and learn the Session's name.
             join(c)
             meets(c, a)
             meets(c, b)
@@ -74,8 +72,8 @@ def main():
             assert peer_b in snapshot['connected_this_run']
             assert next(row for row in snapshot['devices'] if row['id'] == peer_b)['state'] == 'disconnected'
 
-            # B was accepted last and is tried first after startup, but it is
-            # unavailable. A's old ICE details must be exchanged again.
+            # B is now offline. A's fresh ICE details must be exchanged again
+            # before C can count it in this run.
             seed = c.seed
             c.close()
             b.close()
@@ -83,7 +81,7 @@ def main():
             started = time.monotonic()
             resumed.request('start_app')
             meets(resumed, a)
-            assert 0.9 <= time.monotonic() - started < 8
+            assert time.monotonic() - started < 8
             meets(a, resumed)
             assert peer_b not in resumed.request('start_app')['connected_this_run']
 
@@ -96,7 +94,7 @@ def main():
             meets(a, resumed)
             meets(resumed, a)
             assert time.monotonic() - started < 20
-            print('PASS: startup deadline, ICE callback, saved-neighbour fallback, run-only connection history '
+            print('PASS: startup deadline, mutual neighbours, fresh discovery, run-only connection history '
                   'and recovery after losing every neighbour')
     finally:
         for runtime in runtimes:

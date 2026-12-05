@@ -17,8 +17,10 @@ stored(_) -> ok.
 
 path_closed(Peer) -> ba_response_time:forget_playback(Peer).
 
-%% The path handler needs the return route for its next ICE promise.
+%% Only a current neighbour search can accept an addressed callback.
 deliver(#{author := A,topic := <<"path">>,value := V},Via) -> ba_direct_path:setup(A,V,Via);
+deliver(#{author := A,topic := <<"neighbour_callback:",Search/binary>>,value := V},_) ->
+    session({neighbour_callback,A,Search,V});
 deliver(Record,_) -> deliver(Record).
 
 %% The module that decides what a newer record means.

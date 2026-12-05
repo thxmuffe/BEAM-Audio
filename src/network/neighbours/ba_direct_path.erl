@@ -7,7 +7,7 @@
 %% addressed to it): its ICE credentials and candidates, and which of the
 %% neighbour's agents they answer (`to`). Gossip keeps only the newest promise,
 %% so an old setup cannot come back. A first contact exchanges setup through
-%% Reception. An introduced Device uses the temporary callback route.
+%% Reception. A callback carries the search ID until setup is answered.
 %%
 %% ICE offer and answer (RFC 8445): the Device with the smaller ID controls.
 %%   - The controlled side follows the controller's newest credentials: setting
@@ -27,7 +27,7 @@
 %% neighbours carry the river. Pending paths expire if neither side selects them.
 -module(ba_direct_path).
 -behaviour(gen_server).
--export([start_link/0,probe/2,activate/1,close/1,send/2,connected/0,connected/1,setting_up/1,setup/3,status/0,published_status/0,network_changed/0,route/1]).
+-export([start_link/0,probe/2,callback/2,activate/1,close/1,send/2,connected/0,connected/1,setting_up/1,setup/3,status/0,published_status/0,network_changed/0,route/1]).
 -export([init/1,handle_call/3,handle_cast/2,handle_info/2,terminate/2]).
 -ifdef(TEST).
 -export([answer/3,ice_servers/0,candidates/1,selected_route/1]).
@@ -45,6 +45,7 @@
 start_link() -> gen_server:start_link(ba_session_scope:registration(?MODULE),?MODULE,[],[]).
 
 probe(Peer,Via) -> cast({probe,Peer,Via}).
+callback(Peer,Search) -> cast({callback,Peer,Search}).
 activate(Peer) -> cast({activate,Peer}).
 %% Forget or Ban: drop the path; the Session's neighbour repair takes over.
 close(Peer) -> cast({close,Peer}).
@@ -155,6 +156,13 @@ handle_call(status,_,#{paths := Paths}=S) ->
 handle_call(_,_,S) -> {reply,{error,unsupported},S}.
 
 on_cast({probe,Peer,Via},S) -> {noreply,open(Peer,Via,S)};
+on_cast({callback,Peer,Search},#{paths := Paths}=S) ->
+    Via={callback,Search},
+    case maps:find(Peer,Paths) of
+        {ok,#{local := _}=Path} -> promise(Peer,Path#{via := Via}),{noreply,S};
+        {ok,Path} -> {noreply,put_path(Peer,Path#{via := Via},S)};
+        error -> {noreply,open(Peer,Via,S)}
+    end;
 on_cast({activate,Peer},#{paths := Paths}=S) ->
     case maps:find(Peer,Paths) of
         {ok,#{state := State,neighbour := false}=Path} ->

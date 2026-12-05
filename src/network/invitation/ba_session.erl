@@ -55,7 +55,7 @@ start(Link,I,Primary,#{id := Id}=S) ->
         _ when Id=:=Creator -> ba_privileges:creator();
         _ -> []
     end,
-    Ready = (maps:merge(S,ba_neighbours:initial(maps:get(neighbours,Saved,[]))))#{envelope => ba_authentication:envelope_key(Secret),invitation => Invitation,
+    Ready = (maps:merge(S,ba_neighbours:initial()))#{envelope => ba_authentication:envelope_key(Secret),invitation => Invitation,
         join => ba_authentication:join(Session,Id,InvitationKey),link => Link,session => Session,authority => Creator,
         cap => ba_invitation:mailbox(Secret),name => maps:get(name,Saved,maps:get(<<"name">>,I)),urls => URLs,primary => Primary,
         held => Held,settings => #{},state => authorized},
@@ -202,8 +202,10 @@ on_cast({encountered,Peer,_Revision},#{state := authorized}=S) ->
 on_cast(refresh,S) -> {noreply,ba_neighbours:refresh(S)};
 on_cast({media_connected,Peer},#{state := authorized,session := Session}=S) ->
     ba_sessions:remember_peer(Session,Peer),{noreply,S};
-on_cast({introduction,Peer,Attempt,Hops,Packet},#{state := authorized}=S) ->
-    {noreply,ba_neighbours:introduction(Peer,Attempt,Hops,Packet,S)};
+on_cast({introduction,Peer,Search},#{state := authorized}=S) ->
+    {noreply,ba_neighbours:introduction(Peer,Search,S)};
+on_cast({neighbour_callback,Peer,Search,Value},#{state := authorized}=S) ->
+    {noreply,ba_neighbours:callback(Peer,Search,Value,S)};
 on_cast({neighbour,Peer,Join,Decision},#{state := authorized}=S) ->
     {noreply,ba_neighbours:neighbour(Peer,Join,Decision,S)};
 on_cast(_,S) -> {noreply,S}.
@@ -229,12 +231,12 @@ rename(_,S) -> {{error,forbidden},S}.
 %% ---- Saving and publishing ---------------------------------------------------------------
 %% Something this Device holds or wrote changed: saved and shown.
 changed(S) -> publish(checkpoint(S)).
-checkpoint(#{session := Session,link := Link,held := Held,recent := Recent}=S) ->
+checkpoint(#{session := Session,link := Link,held := Held}=S) ->
     Saved = ba_device_store:load(held_privileges,#{}),
     Kept = maps:from_list(lists:sublist(lists:reverse(lists:keysort(2,
         [{K,maps:get(at,V,0)} || {K,V} <- maps:to_list(maps:remove(Session,Saved))])),31)),
     Name = ba_session_records:name(S),
-    ok = save(held_privileges,(maps:with(maps:keys(Kept),Saved))#{Session => #{link => Link,held => Held,name => Name,neighbours => Recent,at => erlang:system_time(second)}}),
+    ok = save(held_privileges,(maps:with(maps:keys(Kept),Saved))#{Session => #{link => Link,held => Held,name => Name,at => erlang:system_time(second)}}),
     ba_join:remember(self(),#{name => Name,session => Session,config => #{mode => join,invitation => Link}}),S#{named => Name}.
 save(Name,Data) ->
     try ba_device_store:save(Name,Data)

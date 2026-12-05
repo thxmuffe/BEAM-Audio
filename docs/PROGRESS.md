@@ -1,5 +1,20 @@
 # Current implementation and validation
 
+## Neighbour discovery with addressed callbacks — 2026-12-05
+
+A Device takes a fresh Reception sample and uses one search ID across its
+contacts. Each contact can introduce it to several peers through at most
+three gossip hops and a 250 ms forwarding window. A responder addresses its
+ICE offer to the signed author over an existing direct path or the Session
+mailbox. Gossip relays keep only enough state to deduplicate the search.
+Old builds can still accept a seed connection, and forwarding the new
+search and handling its callbacks require the updated build.
+
+The focused loopback integration passed mutual acceptance, fresh discovery
+after restart, and keeping previously connected Devices visible after
+disconnection. The Sweden and iPhone paths have not been retested with
+this change.
+
 ## Sweden lab Session reconnection — 2026-12-05
 
 The Sweden lab and the two Macs had matching invitations and reported the

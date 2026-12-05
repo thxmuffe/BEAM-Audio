@@ -21,14 +21,14 @@
 %% state; only the Device a record is about acts on it. Nobody waits for a
 %% reply (ARCHITECTURE "one way").
 %%
-%% Join promises take a short walk and leave a temporary callback route.
+%% Neighbour searches spread with a small hop budget. Callbacks are addressed.
 %% ba_gossip_record defines the record rules. ba_gossip_events hands each
 %% accepted record to the process that owns its meaning.
 -module(ba_gossip).
 -behaviour(gen_server).
 -export([start_link/0,promise/2,observe/3,observe_now/3,kept/3,renew/2,lapsed/2,lapse_delay/3,request/2,direct/3,answer/4,view/1,values/1,records/1,about/2,newest/2,heard/0,connections/0]).
 -export([init/1,handle_call/3,handle_cast/2,handle_info/2,format_status/1]).
--export([introduce/3,continue_introduction/3,continue_wish/4,neighbour/3,path/3,path_closed/1,end_introductions/1]).
+-export([introduce/2,continue_wish/4,neighbour/3,path/3,path_closed/1]).
 -export([lapsed/3,banned/0,banned/1]).
 -export([device_activity/0,recent_trace/0,trace_stats/0]).
 -export([direct/4]).
@@ -36,6 +36,8 @@
 -export([connection/2]).
 -endif.
 -define(INTRODUCTION_HOPS,3).
+-define(INTRODUCTION_FANOUT,2).
+-define(INTRODUCTION_SPREAD_MS,250).
 -define(MAX_INTRODUCTIONS,64).
 -define(TRACE_SEEN_LIMIT,512).
 %% Gossip messages are sealed for the Session under their own AAD, so they
@@ -221,13 +223,11 @@ about(Subject,Topic) ->
     catch error:badarg -> [] end.
 cast(Message) -> gen_server:cast(ba_session_scope:ref(?MODULE),Message).
 
-introduce(Peer,Join,Attempt) -> cast({introduce,Peer,Join,Attempt}).
-continue_introduction(Attempt,Hops,Packet) -> cast({continue_introduction,Attempt,Hops,Packet}).
+introduce(Peer,Search) -> cast({introduce,Peer,Search}).
 continue_wish(From,Device,Wire,Rev) -> cast({continue_wish,From,Device,Wire,Rev}).
 neighbour(Peer,Join,Decision) -> cast({neighbour,Peer,Join,Decision}).
 path(Peer,Value,Via) -> cast({path,Peer,Value,Via}).
 path_closed(Peer) -> cast({path_closed,Peer}).
-end_introductions(Attempts) -> cast({end_introductions,Attempts}).
 
 init([]) ->
     %% At a Session's orderly end (End, Leave, quit) the supervisor's stop
@@ -323,23 +323,16 @@ handle_cast({direct,Device,Topic,Value,{Caller,Tag}},#{context := Context}=S) ->
 handle_cast(_,#{context := undefined}=S) -> {noreply,S};
 handle_cast({make,Subject,Topic,Value},S) -> {noreply,make(Subject,Topic,Value,S)};
 handle_cast({renew,Topic,Seen},S) -> {noreply,renew_own(Topic,Seen,S)};
-handle_cast({path,Peer,Value,Via},S) ->
-    {noreply,sign_own(Peer,<<"path">>,Value,Via,S)};
+handle_cast({path,Peer,Value,{callback,Search}},S) ->
+    {noreply,sign_own(Peer,<<"neighbour_callback:",Search/binary>>,Value,callback,S)};
+handle_cast({path,Peer,Value,reception},S) ->
+    {noreply,sign_own(Peer,<<"path">>,Value,S)};
 handle_cast({path_closed,Peer},S) ->
     {noreply,forget_neighbour(Peer,S#{setup_pending => maps:remove(Peer,maps:get(setup_pending,S,#{}))})};
-handle_cast({introduce,_,_,Attempt},#{introductions := Routes}=S) when is_map_key(Attempt,Routes) -> {noreply,S};
-handle_cast({introduce,Peer,Join,Attempt},#{id := Id}=S) ->
-    Packet=ephemeral(Id,<<"join:",Attempt/binary>>,Join,S),
-    Next=remember_introduction(Attempt,Id,undefined,Peer,S),
-    forward_introduction(Peer,?INTRODUCTION_HOPS,Packet,Next),
-    {noreply,Next};
-handle_cast({end_introductions,Attempts},#{introductions := Routes}=S) ->
-    {noreply,S#{introductions := maps:without(Attempts,Routes)}};
-handle_cast({continue_introduction,Attempt,Hops,Packet},#{introductions := Routes}=S) ->
-    case maps:find(Attempt,Routes) of
-        {ok,{Origin,Peer,undefined}} -> {noreply,pass_introduction(Attempt,Origin,Peer,Hops,Packet,S)};
-        _ -> {noreply,S}
-    end;
+handle_cast({introduce,Peer,Search},#{id := Id}=S) ->
+    Packet=ephemeral(Id,<<"neighbour_search:",Search/binary>>,true,S),
+    forward_introduction([Peer],?INTRODUCTION_HOPS,Packet,S),
+    {noreply,S};
 handle_cast({continue_wish,From,Device,Wire,Rev},#{records := Records}=S) ->
     Topic= <<"wish:",Wire/binary>>,
     case maps:find({Device,Device,Topic},Records) of
@@ -408,9 +401,6 @@ receive_packet(udp,Peer,#{<<"kind">> := <<"river">>,<<"record">> := Packet}=M,S)
 receive_packet(udp,Peer,#{<<"kind">> := <<"introduce">>,<<"record">> := Packet,<<"hops">> := Hops}=M,S)
         when map_size(M)=:=3,is_integer(Hops),Hops>=0,Hops=< ?INTRODUCTION_HOPS ->
     accept({introduce,Hops},Peer,Packet,S);
-receive_packet(udp,Peer,#{<<"kind">> := <<"join_path">>,<<"record">> := Packet,<<"attempt">> := Attempt}=M,S)
-        when map_size(M)=:=3,is_binary(Attempt),byte_size(Attempt)=:=16 ->
-    accept({join_path,binary:encode_hex(Attempt)},Peer,Packet,S);
 receive_packet(udp,Peer,#{<<"kind">> := <<"neighbour">>,<<"record">> := Packet}=M,S) when map_size(M)=:=2 ->
     accept(neighbour,Peer,Packet,S);
 receive_packet(_,Peer,#{<<"kind">> := <<"control">>,<<"record">> := Packet}=M,S) when map_size(M)=:=2 ->
@@ -467,8 +457,6 @@ receive_record(neighbour,neighbour,Peer,Packet,#{author := Peer,subject := Peer}
     end;
 receive_record({introduce,Hops},introduction,Peer,Packet,Record,_,S) ->
     receive_introduction(Peer,Hops,Packet,Record,S);
-receive_record({join_path,Attempt},setup,Peer,Packet,Record,Definition,S) ->
-    receive_join_path(Peer,Attempt,Packet,Record,Definition,S);
 receive_record(_,_,_,_,_,_,S) -> rejected(S).
 
 receive_local(Peer,Packet,Record,Definition,Via,S) ->
@@ -565,55 +553,43 @@ seal(Payload,#{context := #{session := Session},envelope := Key}) ->
 send_reception(To,Payload,S) ->
     ba_reception:send(To,<<"session_gossip">>,base64:encode(seal(Payload,S))).
 
-%% A join promise follows one short walk. Only the participants in that walk
-%% can relay this attempt's signed ICE messages, and only until it expires.
 ephemeral(Subject,Topic,Value,#{id := Id,private := Private,context := C}) ->
     ba_gossip_record:sign(C,Id,Private,{Subject,Topic,Value},utc()).
-remember_introduction(Attempt,Origin,Previous,Next,#{introductions := Routes}=S) ->
-    #{lifetime := Lifetime}=ba_gossip_record:topic(<<"join:",Attempt/binary>>),
-    erlang:send_after(Lifetime,self(),{expire_introduction,Attempt}),
-    S#{introductions := Routes#{Attempt => {Origin,Previous,Next}}}.
-forward_introduction(Peer,Hops,Packet,S) ->
-    send_record(Peer,(frame(<<"introduce">>,Packet))#{<<"hops">> => Hops},S).
-receive_introduction(Peer,Hops,Packet,#{author := Origin,topic := <<"join:",Attempt/binary>>},
-        #{id := Id,introductions := Routes}=S)
-        when Origin=/=Id,not is_map_key(Attempt,Routes),map_size(Routes)<?MAX_INTRODUCTIONS ->
-    Ready=remember_introduction(Attempt,Origin,Peer,undefined,S),
-    case Peer=:=Origin of
-        true -> pass_introduction(Attempt,Origin,Peer,Hops,Packet,Ready);
+
+%% Deduplicate by author and search ID. A later spare can carry the same
+%% search into another part of the graph without inviting a second callback.
+receive_introduction(Peer,Hops,Packet,#{author := Origin,topic := <<"neighbour_search:",Search/binary>>,
+        revision := Rev},#{id := Id,introductions := Seen}=S)
+        when Origin=/=Id,map_size(Seen)<?MAX_INTRODUCTIONS ->
+    Key={Origin,Search},
+    case is_map_key(Key,Seen) of
+        true -> S;
         false ->
-            gen_server:cast(ba_session_scope:ref(ba_session),{introduction,Origin,Attempt,Hops,Packet}),
-            Ready
+            #{lifetime := Lifetime}=ba_gossip_record:topic(<<"neighbour_search:",Search/binary>>),
+            erlang:send_after(Lifetime,self(),{expire_introduction,Key}),
+            [gen_server:cast(ba_session_scope:ref(ba_session),{introduction,Origin,Search}) || Peer=/=Origin],
+            case Hops>0 andalso utc()-Rev<?INTRODUCTION_SPREAD_MS of
+                true ->
+                    Next=ba_direct_path:connected()--[Peer,Origin],
+                    Selected=lists:sublist(lists:sort([{rand:uniform(),N} || N <- Next]),?INTRODUCTION_FANOUT),
+                    forward_introduction([N || {_,N} <- Selected],Hops-1,Packet,S);
+                false -> ok
+            end,
+            S#{introductions := Seen#{Key => true}}
     end;
 receive_introduction(_,_,_,_,S) -> S.
-pass_introduction(Attempt,Origin,Peer,Hops,Packet,#{introductions := Routes}=S) when Hops>0 ->
-    case ba_direct_path:connected()--[Peer,Origin] of
-        [] -> S;
-        Neighbours ->
-            Next=lists:nth(rand:uniform(length(Neighbours)),Neighbours),
-            forward_introduction(Next,Hops-1,Packet,S),
-            S#{introductions := Routes#{Attempt := {Origin,Peer,Next}}}
-    end;
-pass_introduction(_,_,_,_,_,S) -> S.
+
+forward_introduction([],_,_,_) -> ok;
+forward_introduction(Peers,Hops,Packet,S) ->
+    Sealed=seal((frame(<<"introduce">>,Packet))#{<<"hops">> => Hops},S),
+    [ba_direct_path:send(Peer,Sealed) || Peer <- Peers],ok.
+
 send_path(reception,Peer,Packet,S) -> send_setup(Peer,Packet,S);
-send_path({introduction,Attempt},Peer,Packet,#{id := Id,introductions := Routes}=S) ->
-    case maps:find(Attempt,Routes) of
-        {ok,{Id,undefined,Next}} -> send_join_path(Next,Attempt,Packet,S);
-        {ok,{Peer,Previous,undefined}} -> send_join_path(Previous,Attempt,Packet,S);
-        _ -> ok
-    end,S.
-send_join_path(Peer,Attempt,Packet,S) ->
-    send_record(Peer,(frame(<<"join_path">>,Packet))#{<<"attempt">> => {bytes,binary:decode_hex(Attempt)}},S).
-receive_join_path(Peer,Attempt,Packet,#{author := Author,subject := Subject}=Record,Definition,#{introductions := Routes}=S) ->
-    case maps:find(Attempt,Routes) of
-        {ok,{Author,Peer,Next}} -> relay_join_path(Next,Attempt,Packet,Record,Definition,S);
-        {ok,{Subject,Previous,Peer}} -> relay_join_path(Previous,Attempt,Packet,Record,Definition,S);
-        _ -> S
+send_path(callback,Peer,Packet,S) ->
+    case send_record(Peer,control(Packet),S) of
+        ok -> S;
+        {error,_} -> send_setup(Peer,Packet,S)
     end.
-relay_join_path(undefined,Attempt,Packet,#{author := Author,subject := Id}=Record,Definition,#{id := Id}=S) ->
-    receive_local(Author,Packet,Record,Definition,{introduction,Attempt},S);
-relay_join_path(undefined,_,_,_,_,S) -> S;
-relay_join_path(Peer,Attempt,Packet,_,_,S) -> send_join_path(Peer,Attempt,Packet,S),S.
 %% An ICE offer generated while the signalling socket is unavailable has
 %% not been sent. Hand off only the latest offer when the socket reopens.
 send_setup(To,Packet,S) ->
