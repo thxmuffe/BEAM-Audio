@@ -2,7 +2,7 @@
 -module(ba_cli_monitor).
 -export([run/2,run_local/1,print_once/2,render/1,render/2]).
 -ifdef(TEST).
--export([hide_stale/3]).
+-export([hide_stale/3,refresh_rates/3]).
 -endif.
 %% Embedded launchers use the same monitor loop without a second Device/socket.
 run_local(Options) ->
@@ -149,13 +149,33 @@ await_admission(Name,Until,LastState) ->
     end.
 
 loop(Name,A,Metrics,Names) ->
-    try session_frames(Name,#{<<"peer_limit">> => 16},Metrics,Names) of
-        Frames -> {Shown,Seen}=hide_stale(Frames,maps:get(seen,A,#{}),erlang:monotonic_time(millisecond)),
-                  show(Shown,Name,A#{seen => Seen})
+    try session_frames(Name,#{<<"peer_limit">> => 16,<<"follow">> => not maps:get(once,A,false)},Metrics,Names) of
+        Frames -> Now=erlang:monotonic_time(millisecond),
+                  {Rated,Rates}=refresh_rates(Frames,maps:get(rates,A,#{}),Now),
+                  {Shown,Seen}=hide_stale(Rated,maps:get(seen,A,#{}),Now),
+                  show(Shown,Name,A#{seen => Seen,rates => Rates})
     catch throw:{cli_error,_,Detail} when not (is_map_key(once,A) andalso map_get(once,A) =:= true) ->
         io:put_chars(["Device read failed, retrying: ",safe(error_text(Detail)),"\n"]),
         receive stop_monitor -> ok after maps:get(interval,A,1000) -> loop(Name,A,Metrics,Names) end
     end.
+
+%% Count all new receipts between terminal refreshes, including bursts that
+%% finished before this look. Use elapsed time rather than assuming exactly 1 s.
+refresh_rates(Frames,Previous,Now) ->
+    lists:mapfoldl(fun(Frame,Acc) ->
+        Key={maps:get(<<"device">>,Frame,undefined),maps:get(<<"session">>,maps:get(<<"session">>,Frame,#{}),undefined)},
+        case maps:find(<<"gossip_stats">>,Frame) of
+            {ok,#{<<"received">> := Total}=Stats} ->
+                Next=case maps:find(Key,Previous) of
+                    {ok,{Old,At}} when Now>At,Total>=Old ->
+                        Frame#{<<"gossip_stats">> := Stats#{<<"per_second">> => round((Total-Old)*1000/(Now-At)),
+                            <<"since_refresh">> => Total-Old,<<"refresh_ms">> => Now-At}};
+                    _ -> Frame
+                end,
+                {Next,Acc#{Key => {Total,Now}}};
+            _ -> {Frame,Acc}
+        end
+    end,#{},Frames).
 
 %% A Device that has not answered for STALE_MS is left out (the Session still remembers it):
 %% Seen is when each was last heard, or first listed when it never answered.
@@ -274,8 +294,9 @@ render_session(Data,Color,Width,Layout,Details) ->
 
 graph_lines(#{<<"graph_scope">> := <<"session">>,<<"graph_stats">> := #{<<"neighbour_connections">> := Links,
         <<"stream_connections">> := Streams,<<"open_streams">> := Open,<<"held_streams">> := Held}=Stats,
-        <<"graph_coverage">> := #{<<"reported">> := Reported,<<"missing">> := Missing}}) ->
-    ["Session graph  Links ",integer_to_list(Links)," | Streams ",integer_to_list(Streams),
+        <<"graph_coverage">> := #{<<"reported">> := Reported,<<"missing">> := Missing}}=Data) ->
+    Label=case maps:get(<<"graph_mode">>,Data,undefined) of <<"last_reported">> -> "Session graph (last reported)  Links ";_ -> "Session graph  Links " end,
+    [Label,integer_to_list(Links)," | Streams ",integer_to_list(Streams),
      " | Open ",integer_to_list(Open)," | Held ",integer_to_list(Held),"\n",
      "Graph readings ",integer_to_list(Reported)," | Missing ",integer_to_list(length(Missing)),"\n",
      path_lines(Stats)];
@@ -304,8 +325,12 @@ recent_lines(#{<<"state">> := <<"authorized">>,<<"recent_gossip">> := null},Widt
 recent_lines(_,_) -> [].
 
 gossip_stats_line(#{<<"gossip_stats">> := #{<<"received">> := Total,<<"last_second">> := Recent,
-                                           <<"rejected">> := Rejected}},Width) ->
-    Text=lists:flatten(io_lib:format("Gossip  ~B total | ~B in last 1 s | ~B rejected",[Total,Recent,Rejected])),
+                                           <<"rejected">> := Rejected}=Stats},Width) ->
+    Rate=case maps:find(<<"per_second">>,Stats) of
+        {ok,N} -> io_lib:format("~B/s",[N]);
+        error -> io_lib:format("~B in last 1 s",[Recent])
+    end,
+    Text=lists:flatten(io_lib:format("Gossip  ~B total | ~s | ~B rejected",[Total,Rate,Rejected])),
     [fit(Text,Width),"\n"];
 gossip_stats_line(_,_) -> [].
 
@@ -431,6 +456,7 @@ pad(Text,Width) ->
 device_status(<<"ok">>) -> "Connected";
 device_status(<<"timeout">>) -> "Timed out";
 device_status(<<"observed">>) -> "Observed";
+device_status(<<"reported">>) -> "Reported";
 device_status(<<"idle">>) -> "Not connected";
 device_status(State) -> safe(State).
 

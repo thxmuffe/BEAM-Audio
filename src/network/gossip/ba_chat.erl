@@ -65,10 +65,6 @@ on_info({chat_line,Author,Id,Text,At},S) ->
         true -> {noreply,S};
         false -> {noreply,S#{messages := add(Id,Author,Text,At,maps:get(messages,S))}}
     end;
-%% Presence follows links, which drop and return with networks and restarts.
-%% Users see joins (signed membership, below), not reconnects: debug only.
-on_info({participants,Ids},#{present := Present}=S) ->
-    {noreply,lists:foldl(fun(Peer,Acc) -> debug(Peer,<<"is online">>,Acc) end,S#{present := Ids},Ids--Present)};
 %% Privileges affect everyone, so each signed change is shown to everyone.
 %% A request waits for an answer from a Device that can give rights.
 on_info({privilege_requested,Device,Wire},S) ->

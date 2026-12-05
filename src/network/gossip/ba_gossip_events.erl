@@ -33,7 +33,14 @@ deliver(#{author := A,topic := <<"levels">>,value := V}) -> ba_audio_observer:re
 deliver(#{topic := <<"levels_interest">>}) -> ba_audio_observer:levels_interest();
 deliver(#{author := A,topic := <<"response">>,value := V,revision := R}) ->
     ba_response_time:reported(A,V#{<<"revision">> => R});
-deliver(#{topic := <<"here">>}) -> gen_server:cast(ba_session_scope:ref(ba_session),refresh);
+%% An orderly departure ends the neighbour relationship; no online heartbeat.
+deliver(#{author := A,topic := <<"here">>,value := false}) ->
+    case ba_session_scope:whereis(ba_session) of undefined -> ok;P -> P ! {departed,A} end;
+deliver(#{topic := <<"here">>}) -> ok;
+deliver(#{topic := <<"monitor_interest">>}) -> ba_monitor_stream:interest_changed();
+deliver(#{author := A,topic := <<"monitor_update:",Watch:32/binary,":",Rest/binary>>,value := V}) ->
+    [Revision,N]=binary:split(Rest,<<":">>),
+    ba_monitor_stream:block(A,Watch,binary_to_integer(Revision),binary_to_integer(N),V);
 deliver(#{topic := T}) when T=:= <<"privileges">>;T=:= <<"session_name">>;T=:= <<"response_setting">> ->
     gen_server:cast(ba_session_scope:ref(ba_session),gossip_changed);
 deliver(#{author := A,topic := <<"wish:",What/binary>>,value := V}) -> session({wish,A,What,V});

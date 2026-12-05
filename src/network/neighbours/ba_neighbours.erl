@@ -60,6 +60,9 @@ info({search_tick,Search},#{startup := #{join := Search,requested := Requested,u
     [schedule_tick(Search) || is_map(maps:get(startup,Next))],
     {noreply,Next};
 info({path_up,Peer,_},S) -> {noreply,refresh(path_up(Peer,S))};
+info({departed,Peer},S) ->
+    ba_direct_path:close(Peer),
+    info({path_down,Peer},S);
 info({path_down,Peer},#{active := Active}=S) ->
     Next=refresh(release_request(Peer,S#{active := maps:remove(Peer,Active)})),
     {noreply,case Next of

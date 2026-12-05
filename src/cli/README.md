@@ -225,14 +225,14 @@ for old signed links. Using a link does not consume it. You can instead supply `
 files. The monitor verifies the ticket and uses an independent named
 `ba-monitor-SESSION_ID` identity. It never creates a Session as a fallback.
 
-The observer joins as an ordinary audio-disabled Device. Each monitor frame
-asks the Session for public capability snapshots using the same signed
-Quiescence gossip as `list`. Devices can answer through intermediate
-neighbours. Known Devices that do not answer remain visible as timed out.
-Devices and intermediate neighbours need a build that supports monitor
-replies. The Monitor shows up to 20 other Devices per Session and stops
-collecting when it has 20 replies, after two seconds without a new answer,
-or after ten seconds total.
+The observer joins as an ordinary audio-disabled Device. Continuous monitoring
+announces one subscription. Devices send an initial public capability and graph
+report, followed by addressed updates when their state changes. Terminal
+refreshes read the local published reports and generate no collection gossip.
+New arrivals learn the subscription through ordinary gossip greetings. Devices
+need an updated runtime to participate; missing graph reports remain explicit.
+The terminal shows up to 16 other Devices; its JSON graph includes all reports.
+`--once` and explicit collection commands retain their bounded fresh collection.
 
 Startup prints a connecting message immediately, then admission progress or an
 explicit failure. If the saved Owner is offline, keep it online; if that Session
@@ -260,10 +260,12 @@ the latest readings, including full Device IDs. `--json` also emits the first
 Session in its existing format and adds a `sessions` array for multiple
 Sessions. Colours can be disabled with `NO_COLOR=1`.
 
-The Monitor and the terminal list request Session meter gossip. Peak levels
+The continuous Monitor receives changing active meters with its reports; it
+does not repeatedly request meter gossip. Explicit one-shot reads can request it. Peak levels
 appear in dBFS in the Mic, Speaker, and On air columns when they fit. Recent mean delay reports appear
 in the Delay column. A tilde marks older reports and a dash means a report
-is unavailable. Remote Devices publish meters when their Inspect policy
+is unavailable. Cached meters age locally and are not presented as fresh readings.
+Remote Devices publish meters when their Inspect policy
 is Always. Use `--metrics` to include detailed local diagnostics.
 Use `beamaudio inspect device --deviceid ID` for detailed remote diagnostics
 under the Device's Inspect policy.
@@ -274,8 +276,8 @@ older revisions and locally sent records stay out of the feed. Chat shows its
 text and control gossip shows its topic. Above the four lines, the Monitor
 counts new records since the local gossip process started, new records in
 the preceding second at refresh time, and incoming gossip it rejected.
-The Monitor requests connection
-readings across the Session and shows the number of replies and missing
+The Monitor receives connection
+readings across the Session and shows the number of reports and missing
 readings alongside gossip links, audio streams, and shortest-path ranges in
 Devices. The JSON snapshot includes both Session graphs. Devices along the
 gossip path need the updated runtime to participate in graph collection.
@@ -288,10 +290,18 @@ Names in Quiescence replies come from the Devices. Contact labels or short IDs
 identify Devices that do not answer. A CLI observer displays **CLI Mac** (or CLI
 plus its platform). A short ID distinguishes duplicate names.
 
-The monitor waits for each collection, then waits the interval before the next
-frame (`--interval 500` chooses milliseconds). Use `--json` for JSON frames or
+The continuous monitor refreshes its local display approximately every second
+(`--interval 500` chooses milliseconds). Its messages/second display uses the
+change in the total received count divided by actual time between refreshes,
+so it includes bursts between frames. The first frame uses the trailing-second
+counter. Use `--json` for JSON frames or
 `--once` for a single frame. Ctrl-C closes the view. The background observer
-stays connected. Rerunning uses that member. A cold restart rejoins using its
+stays connected. After 15 seconds without local Monitor/expanded-graph reads,
+the Device withdraws its subscription. Orderly Session departure also withdraws
+it and removes that Device's report from other monitors. Reports and graphs are
+labelled last-reported state; an abrupt remote crash cannot be proven from silence
+without another observation. Subscription interests are not saved to disk.
+Rerunning uses that member. A cold restart rejoins using its
 saved ticket and identity while the gathering is available.
 
 The console header shows the Session's shared Response time in milliseconds,

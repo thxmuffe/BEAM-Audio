@@ -66,7 +66,19 @@ init(#{owner := Owner,role := Role,descriptor := D,attempt := Attempt,peer := Pe
         {error,R} -> {stop,R}
     end.
 
-handle_continue(connect,S) -> {noreply,connect(S)}.
+handle_continue(connect,S) -> topology_result(S,{noreply,connect(S)}).
+
+handle_cast(Request,S) -> topology_result(S,on_cast(Request,S)).
+handle_info(Message,S) -> topology_result(S,on_info(Message,S)).
+
+topology_result(Old,{noreply,Next}=Result) -> topology_changed(Old,Next),Result;
+topology_result(Old,{stop,_,Next}=Result) -> topology_changed(Old,Next),Result.
+topology_changed(Old,Next) ->
+    Keys=[role,peer,attempt,ssrc,open,path,conn,old_conn,held],
+    case maps:with(Keys,Old)=:=maps:with(Keys,Next) of
+        true -> ok;
+        false -> ba_published_state:notify(ba_media_topology)
+    end.
 
 handle_call(status,_,S) ->
     {reply,#{open => maps:get(open,S),role => maps:get(role,S),connected => media_connected(S),
@@ -98,26 +110,26 @@ handle_call({revoke_permissions,_},_,S) -> {stop,normal,ok,S};
 handle_call(_,_,S) -> {reply,{error,unsupported_engine_command},S}.
 
 %% Play or pause this stream's output; sent, not awaited (the engine may be slow).
-handle_cast({output,Action},#{role := receiver}=S) when Action=:=play;Action=:=pause ->
+on_cast({output,Action},#{role := receiver}=S) when Action=:=play;Action=:=pause ->
     Gain=case Action of play -> 1.0;pause -> 0.0 end,
     case maps:find(ssrc,S) of
         {ok,Ssrc} -> _=command(S,#{op => volume,ssrc => Ssrc,gain => Gain});
         error -> ok
     end,
     {noreply,S#{gain := Gain}};
-handle_cast({flow,Held},#{role := provider}=S) when is_boolean(Held) ->
+on_cast({flow,Held},#{role := provider}=S) when is_boolean(Held) ->
     case maps:get(held,S,false)=:=Held of
         true -> {noreply,S};
         false -> Next=S#{held => Held},send_routes(Next),{noreply,Next}
     end;
 %% The provider decides locally how to respond to the listener's observation.
-handle_cast({observation,<<"duplicate">>},#{role := provider}=S) -> handle_cast({flow,true},S);
-handle_cast({observation,<<"needed">>},#{role := provider}=S) -> handle_cast({flow,false},S);
+on_cast({observation,<<"duplicate">>},#{role := provider}=S) -> on_cast({flow,true},S);
+on_cast({observation,<<"needed">>},#{role := provider}=S) -> on_cast({flow,false},S);
 %% The receiver's connection (first, or new after a network change): answer
 %% with a fresh connection of our own; the stream goes there once ICE connects.
-handle_cast({signal,#{<<"kind">> := <<"signal.endpoint">>}=P},#{role := provider}=S) ->
+on_cast({signal,#{<<"kind">> := <<"signal.endpoint">>}=P},#{role := provider}=S) ->
     {noreply,remote(connect(S#{endpoint => P}))};
-handle_cast({signal,#{<<"kind">> := <<"signal.stream">>,<<"ice">> := Remote}=P},#{role := receiver,conn := Conn,engine := Engine}=S) ->
+on_cast({signal,#{<<"kind">> := <<"signal.stream">>,<<"ice">> := Remote}=P},#{role := receiver,conn := Conn,engine := Engine}=S) ->
     case ba_audio_engine:command(Engine,#{op => remote,conn => Conn,description => Remote}) of
         {ok,_} ->
             case maps:get(open,S) orelse maps:is_key(ssrc,S) of
@@ -133,10 +145,10 @@ handle_cast({signal,#{<<"kind">> := <<"signal.stream">>,<<"ice">> := Remote}=P},
             logger:notice("Audio route: ignored an answer for a replaced connection (~ts)",[Reason]),
             {noreply,S}
     end;
-handle_cast(close,S) -> {stop,normal,S};
-handle_cast(_,S) -> {noreply,S}.
+on_cast(close,S) -> {stop,normal,S};
+on_cast(_,S) -> {noreply,S}.
 
-handle_info(heartbeat,S) ->
+on_info(heartbeat,S) ->
     case live(S) of
         false -> {stop,permission_revoked,S};
         true ->
@@ -144,44 +156,45 @@ handle_info(heartbeat,S) ->
             {noreply,check_fresh(follow_delay(S))}
     end;
 %% Our side of the connection is ready: send its description to the peer.
-handle_info({ba_audio_engine,_,#{event := <<"ice_description">>,conn := Conn,description := Description}},#{conn := Conn}=S) ->
+on_info({ba_audio_engine,_,#{event := <<"ice_description">>,conn := Conn,description := Description}},#{conn := Conn}=S) ->
     {noreply,describe(Description,S)};
 %% A failed ICE agent cannot carry this attempt. End it so the receiver's
 %% retained subscription can retry; keeping a dead provider here would reject
 %% that retry because it carries a fresh attempt ID.
-handle_info({ba_audio_engine,_,#{event := <<"ice_state">>,conn := Conn,state := <<"failed">>}},#{conn := Conn}=S) ->
+on_info({ba_audio_engine,_,#{event := <<"ice_state">>,conn := Conn,state := <<"failed">>}},#{conn := Conn}=S) ->
     logger:notice("Audio route: ICE failed; closing media attempt"),
     {stop,{shutdown,ice_failed},count(ice_failures,S#{path := failed})};
-handle_info({ba_audio_engine,_,#{event := <<"ice_state">>,conn := Conn,state := State}=E},#{conn := Conn}=S) ->
+on_info({ba_audio_engine,_,#{event := <<"ice_state">>,conn := Conn,state := State}=E},#{conn := Conn}=S) ->
     {noreply,ice_state(State,E,S)};
 %% The connection being replaced failed before its successor connected.
-handle_info({ba_audio_engine,_,#{event := <<"ice_state">>,conn := Old,state := <<"failed">>}},#{old_conn := Old}=S) ->
+on_info({ba_audio_engine,_,#{event := <<"ice_state">>,conn := Old,state := <<"failed">>}},#{old_conn := Old}=S) ->
     case S of #{role := receiver,owner := Owner} -> Owner ! {audio_input_closed,self()};_ -> ok end,
     {noreply,retire(S)};
-handle_info(network_check,#{role := receiver}=S) ->
+on_info(network_check,#{role := receiver}=S) ->
     erlang:send_after(?NETWORK_CHECK,self(),network_check),
     {noreply,check_network(S)};
 %% The OS reported a path change (iPhone): check now, not at the next poll.
-handle_info(network_hint,#{role := receiver}=S) -> {noreply,check_network(S)};
-handle_info(retry_connect,#{conn := _}=S) -> {noreply,S};
-handle_info(retry_connect,S) -> {noreply,remote(connect(S))};
-handle_info(retry_speaker,#{open := false}=S) -> {noreply,start_speaker(S)};
-handle_info(retry_provide,#{open := false,ice_local := Description}=S) -> {noreply,describe(Description,S)};
-handle_info(setup_timeout,#{open := false}=S) -> {stop,engine_setup_timeout,S};
-handle_info({'DOWN',_,process,Pid,_},#{role := receiver,forward_peers := Peers}=S) when is_map_key(Pid,Peers) ->
+on_info(network_hint,#{role := receiver}=S) -> {noreply,check_network(S)};
+on_info(retry_connect,#{conn := _}=S) -> {noreply,S};
+on_info(retry_connect,S) -> {noreply,remote(connect(S))};
+on_info(retry_speaker,#{open := false}=S) -> {noreply,start_speaker(S)};
+on_info(retry_provide,#{open := false,ice_local := Description}=S) -> {noreply,describe(Description,S)};
+on_info(setup_timeout,#{open := false}=S) -> {stop,engine_setup_timeout,S};
+on_info({'DOWN',_,process,Pid,_},#{role := receiver,forward_peers := Peers}=S) when is_map_key(Pid,Peers) ->
     Next=S#{forward_peers := maps:remove(Pid,Peers)},
     _=forward_routes(Next),{noreply,Next};
-handle_info({'DOWN',_,process,Engine,_},#{engine := Engine}=S) -> {stop,audio_engine_down,maps:without([ssrc,conn,old_conn],S)};
+on_info({'DOWN',_,process,Engine,_},#{engine := Engine}=S) -> {stop,audio_engine_down,maps:without([ssrc,conn,old_conn],S)};
 %% The owner (receiver or capture) stopped: an orderly stop, debug only.
-handle_info({'DOWN',_,process,_,_},S) -> logger:debug("Audio route stops with its owner"),{stop,{shutdown,owner_down},S};
-handle_info(Message,#{speaker_request := {Request,Delay}}=S) ->
+on_info({'DOWN',_,process,_,_},S) -> logger:debug("Audio route stops with its owner"),{stop,{shutdown,owner_down},S};
+on_info(Message,#{speaker_request := {Request,Delay}}=S) ->
     case gen_server:check_response(Message,Request) of
         no_reply -> {noreply,S};
         Result -> {noreply,speaker_result(Result,Delay,maps:remove(speaker_request,S))}
     end;
-handle_info(_,S) -> {noreply,S}.
+on_info(_,S) -> {noreply,S}.
 
 terminate(_,#{engine := Engine}=S) ->
+    ba_published_state:notify(ba_media_topology),
     case S of #{role := receiver,owner := Owner} -> Owner ! {audio_input_closed,self()};_ -> ok end,
     [try ba_audio_engine:command(Engine,#{op => disconnect,conn => C},1000) catch exit:_ -> ok end || K <- [conn,old_conn],{ok,C} <- [maps:find(K,S)]],
     case S of

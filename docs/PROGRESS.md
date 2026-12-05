@@ -1,5 +1,41 @@
 # Current implementation and validation
 
+## Quiet monitoring and presence — 2026-12-06
+
+Removed the startup `here=true` announcement and local "is online" chat notices.
+Orderly departure is a transient neighbour signal and removes that relationship;
+old online announcements are accepted without action. Departure is not restored
+from disk on rejoin.
+
+Continuous Monitor reads announce one subscription, then consume published
+reports. Updated Devices send public capabilities, connection graphs and allowed
+active meters directly to the subscriber when projected state changes. Timestamp,
+packet-counter and capability-revision changes alone do not send reports.
+Media workers notify topology changes; a separate monitored job assembles reports.
+The expanded UI graph shares the same subscription and local copies. One-shot
+collections and regression diagnostic snapshots retain their fresh-read behavior.
+Recent addressed contact through Reception no longer creates a graph edge unless
+the peer is still an accepted neighbour.
+
+Local reads renew a local 15-second lease, without gossip renewal. Expiry sends
+one unsubscribe. Orderly Session shutdown withdraws reports and subscriptions.
+Subscriptions are not persisted. Cached graphs are labelled last reported and
+meters age locally. Abrupt crashes still need later observations to establish
+failure; cached reports are not proof of current liveness. Older Devices need
+rebuilding to supply streaming reports.
+
+The Monitor rate is the total-count difference divided by actual time between
+refreshes, avoiding the quiet-end sampling of the old collection loop. Its first
+frame retains the trailing-second count.
+
+The 72 focused unit checks passed. After the departure/graph fix, all 33 affected
+Monitor/map checks passed again. The three-Device loopback check measured zero
+new gossip during repeated idle Monitor and expanded-graph refreshes, complete
+initial reports, and pushed arrival/departure updates. Unit checks also cover
+block reassembly, stale updates, unsubscription, signed packet size and rate
+calculation. Erlang compiled and frontend syntax checks passed. No iPhone/Azure
+deployment or 16/100-device regression is included in this change.
+
 ## Neighbours in the Device UI — 2026-12-06
 
 Session status publishes the accepted neighbour IDs from its membership state.

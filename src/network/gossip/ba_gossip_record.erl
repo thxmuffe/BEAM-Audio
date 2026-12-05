@@ -80,9 +80,18 @@ forwarding(Definition) ->
 retained(Definition) -> maps:get(retain,Definition,true).
 
 topic(<<"device">>) -> #{subject => self,lifetime => infinity,delivery => neighbour,check => fun device/1};
-%% Whether this Device is in the Session: true while it runs, false when it
-%% leaves or shuts down (ba_join), so others see it gone at once.
-topic(<<"here">>) -> #{subject => self,lifetime => infinity,delivery => neighbour,check => fun(B) when is_boolean(B) -> ok end};
+%% One-shot orderly departure. Accept old builds' true but do not use it.
+topic(<<"here">>) -> #{subject => self,lifetime => 10000,delivery => neighbour,retain => false,now_only => true,
+    check => fun(B) when is_boolean(B) -> ok end};
+%% One Session-scoped subscription, followed by addressed, unretained reports.
+topic(<<"monitor_interest">>) ->
+    #{subject => self,lifetime => infinity,remember => false,check => fun ba_monitor_stream:valid_interest/1};
+topic(<<"monitor_update:",Watch:32/binary,":",Rest/binary>>) ->
+    true=ba_hex:valid(Watch,32),[Revision,N]=binary:split(Rest,<<":">>),
+    R=binary_to_integer(Revision),B=binary_to_integer(N),
+    true=R>0 andalso Revision=:=integer_to_binary(R),
+    true=B>=0 andalso B<32 andalso N=:=integer_to_binary(B),
+    #{subject => device,lifetime => 60000,delivery => addressed,retain => false,check => fun answer/1};
 topic(<<"playback">>) -> #{subject => self,lifetime => infinity,delivery => neighbour,check => fun playback/1};
 topic(<<"publication:",Source/binary>>) when byte_size(Source)>0,byte_size(Source)=<128 ->
     #{subject => self,lifetime => infinity,check => fun(V) -> publication(Source,V) end};

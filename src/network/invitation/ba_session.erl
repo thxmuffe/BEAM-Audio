@@ -192,7 +192,6 @@ on_cast({ban_changed,Device},#{state := authorized,id := Id}=S) ->
 %% and wrote before is made now (gossip sends nothing for an unchanged record).
 on_cast(gossip_started,#{state := authorized,settings := Settings}=S) ->
     ba_privileges:promise_held(S),
-    ba_gossip:promise(<<"here">>,true),
     maps:foreach(fun(Topic,{_,Value}) -> ba_gossip:observe(session,Topic,Value) end,Settings),
     {noreply,publish(S)};
 %% Another Device's privileges or a Session setting changed (gossip).
@@ -262,7 +261,6 @@ publish(#{state := authorized}=S) ->
     ba_response_time:session_changed(S),S;
 publish(S) -> S.
 chat_view(S) ->
-    chat({participants,maps:get(present,S)}),
     View = view(S),chat({session_privileges,maps:get(device_privileges,View)}),View.
 chat(Event) -> case ba_session_scope:whereis(ba_chat) of undefined -> ok;Chat -> Chat ! Event,ok end.
 

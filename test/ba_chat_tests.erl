@@ -23,4 +23,5 @@ visible_notices_test() ->
     ?assertEqual([{<<"I">>,<<"joined the Session">>},{<<"I">>,<<"is going on air">>}],texts(S10)),
     ?assert(lists:all(fun(E) -> maps:get(level,E)=:=info end,maps:get(messages,S10))),
     ?assert(lists:member({<<"I">>,<<"can now go on air">>},debug_texts(S10))),
+    ?assertNot(lists:member({<<"I">>,<<"is online">>},debug_texts(S10))),
     ?assert(lists:all(fun(E) -> maps:get(level,E)=:=debug end,maps:get(debug,S10))).

@@ -3,7 +3,7 @@
 %% cross a JSON boundary without carrying worker state or credentials.
 -module(ba_connection_map).
 -export([local/0,snapshot/0,merge/1,statistics/1,report/0,decode_report/3]).
--export([session/0,start_collect/2,finish_collect/1,with_presence/3]).
+-export([session/0,session/1,reported/2,start_collect/2,finish_collect/1,with_presence/3]).
 
 local() ->
     case snapshot() of
@@ -23,6 +23,23 @@ session() ->
                 Error -> Error
             end;
         _ -> {error,no_authorized_membership}
+    end.
+
+%% An open graph follows the same reports as the Monitor; its three-second
+%% browser redraws read the local copy rather than start another collection.
+session(follow) ->
+    case ba_session:published_status() of
+        #{state := authorized}=Status ->
+            reported(ba_monitor_stream:follow(),maps:get(neighbours,Status,[]));
+        _ -> {error,no_authorized_membership}
+    end.
+
+reported(Reports,Known) ->
+    case merge([Snap || #{snapshot := Snap} <- maps:values(Reports)]) of
+        {ok,Graph} ->
+            Names=maps:from_list([{Id,maps:get(<<"device_name">>,Caps)} || {Id,#{capabilities := Caps}} <- maps:to_list(Reports)]),
+            {ok,(with_presence(Graph,Names,Known))#{mode => last_reported}};
+        Error -> Error
     end.
 
 %% Run the topology request alongside the caller's presence request.
@@ -92,7 +109,7 @@ snapshot() ->
             At=erlang:system_time(microsecond),
             Direct=lists:usort(ba_direct_path:connected()),
             Relayed=lists:sort([Peer || {Peer,#{state := connected,route := server}} <-
-                maps:to_list(ba_gossip:connections())]),
+                maps:to_list(ba_gossip:connections()),lists:member(Peer,Neighbours)]),
             Readings=read_media(ba_audio_sup:media()),
             {Native,Errors}=read_native(),
             Media=[wire(Row#{native => connection_counters(Row,Native)}) || {ok,Row} <- Readings],

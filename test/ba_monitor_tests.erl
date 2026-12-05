@@ -1,6 +1,16 @@
 -module(ba_monitor_tests).
 -include_lib("eunit/include/eunit.hrl").
 
+rate_includes_bursts_between_refreshes_and_uses_actual_elapsed_time_test() ->
+    F=fun(Total) -> #{<<"device">> => <<"D">>,<<"session">> => #{<<"session">> => <<"S">>},
+        <<"gossip_stats">> => #{<<"received">> => Total,<<"last_second">> => 1,<<"rejected">> => 0}} end,
+    {_,Previous}=ba_cli_monitor:refresh_rates([F(100)],#{},1000),
+    {[Frame],_}=ba_cli_monitor:refresh_rates([F(250)],Previous,2500),
+    ?assertMatch(#{<<"gossip_stats">> := #{<<"per_second">> := 100,<<"since_refresh">> := 150,
+        <<"refresh_ms">> := 1500}},Frame),
+    {[Reset],_}=ba_cli_monitor:refresh_rates([F(2)],Previous,3000),
+    ?assertNot(maps:is_key(<<"per_second">>,maps:get(<<"gossip_stats">>,Reset))).
+
 render_session_graph_totals_and_four_gossip_lines_test() ->
     View=#{<<"session">> => #{<<"name">> => <<"Test">>},<<"state">> => <<"authorized">>,<<"devices">> => [],
         <<"recent_gossip">> => [<<"older">>,<<"one">>,<<"two">>,<<"three">>,<<"four">>],

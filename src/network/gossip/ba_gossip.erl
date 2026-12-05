@@ -655,14 +655,18 @@ send_target(To,Payload,#{peers := Peers}=S) ->
 %% saved and put back, signed as they were, when its Session starts again. A
 %% newer record from anyone still wins. Records by others are not saved.
 remembered(#{subject := Kind,lifetime := Life}=Definition) ->
-    (Life=:=infinity andalso Kind=/=device) orelse maps:get(remember,Definition,false).
+    maps:get(remember,Definition,Life=:=infinity andalso Kind=/=device).
 remember(Key,Packet,#{context := #{session := Session}}) ->
     ba_gossip_store:remember(Session,key_id(Key),Packet,utc()).
 restore(#{id := Id,context := #{session := Session}=C}=S) ->
     Saved=try ba_gossip_store:restore(Session) catch _:_ -> #{} end,
     Restored=maps:fold(fun(_,Packet,Acc) ->
         case ba_gossip_record:check(Packet,C,utc()) of
-            {ok,#{author := Id,subject := Subj,topic := Topic}=Record} -> store({Id,Subj,Topic},Record#{packet => Packet},Acc);
+            {ok,#{author := Id,subject := Subj,topic := Topic}=Record} ->
+                case remembered(ba_gossip_record:topic(Topic)) of
+                    true -> store({Id,Subj,Topic},Record#{packet => Packet},Acc);
+                    false -> Acc
+                end;
             _ -> Acc
         end
     end,S,Saved),

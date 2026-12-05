@@ -89,8 +89,9 @@ command(#{<<"method">> := <<"inspect">>,<<"device">> := Device}=R) ->
 command(#{<<"method">> := <<"session_devices">>}=R) ->
     ba_quiescence:collect(<<"devices">>,maps:get(<<"die_off_ms">>,R,2000),maps:get(<<"t_max_ms">>,R,10000));
 command(#{<<"method">> := <<"connection_graph">>}) -> ba_connection_map:local();
+command(#{<<"method">> := <<"session_connection_graph">>,<<"follow">> := true}) -> ba_connection_map:session(follow);
 command(#{<<"method">> := <<"session_connection_graph">>}) -> ba_connection_map:session();
-command(#{<<"method">> := <<"monitor">>}=R) -> {ok,ba_monitor:snapshot((maps:with([<<"die_off_ms">>,<<"t_max_ms">>,<<"levels">>,<<"peer_limit">>,<<"full_graph">>],R))#{metrics => maps:get(<<"metrics">>,R,false)})};
+command(#{<<"method">> := <<"monitor">>}=R) -> {ok,ba_monitor:snapshot((maps:with([<<"die_off_ms">>,<<"t_max_ms">>,<<"levels">>,<<"peer_limit">>,<<"full_graph">>,<<"follow">>],R))#{metrics => maps:get(<<"metrics">>,R,false)})};
 command(#{<<"method">> := <<"readiness">>}=R) ->
     Snapshot=ba_device_state:snapshot(),
     {ok,readiness(Snapshot#{audio := ba_audio_receiver:diagnostic_snapshot()},maps:get(<<"previous">>,R,#{}))};

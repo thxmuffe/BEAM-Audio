@@ -17,6 +17,11 @@ history and the 2026-11-21 on-device checklists, is in git history.
 
 ## Now
 
+Continuous monitoring and expanded UI graphs now follow initial reports and
+state changes. Idle refreshes read local copies. Build participating Devices
+before checking the new protocol on iPhone/Azure; explicit one-shot collection
+remains available for fresh diagnostic assertions. No deployment is included.
+
 The Device UI lists the Session owner's accepted neighbours, excluding discovery
 paths and connection history. Verify on iPhone after rebuilding. Repeated network
 change notifications and the resulting path restarts remain under investigation.
