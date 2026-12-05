@@ -1,6 +1,31 @@
 -module(ba_audio_receiver_tests).
 -include_lib("eunit/include/eunit.hrl").
 
+published_connections_do_not_wait_for_media_workers_test() ->
+    {ok,PubSub}=pg:start_link(ba_published_state),
+    _=ba_published_state:open(ba_audio_receiver_state),
+    Worker=spawn(fun() -> receive stop -> ok end end),
+    Sub=#{intent => #{},state => active,media => Worker},
+    S=#{offers => #{},sources => #{},subscriptions => #{sub => Sub},providers => #{},
+        publishing => true,suspended => false,rejected => 0},
+    Info=#{role => receiver,peer => <<"peer">>,attempt => <<"attempt">>,
+        open => true,connected => true,held => false,path => direct},
+    try
+        _=ba_published_state:subscribe(ba_media_topology),
+        {noreply,S1}=ba_audio_receiver:handle_info({media_connection,Worker,Info},S),
+        receive {published_state,_,ba_media_topology,_} -> ok after 100 -> ?assert(false) end,
+        %% Neither this worker nor the owner needs to answer a read request.
+        ?assertEqual([Info],ba_audio_receiver:published_connections()),
+        Held=Info#{held := true},
+        {noreply,S2}=ba_audio_receiver:handle_info({media_connection,Worker,Held},S1),
+        ?assertEqual([Held],ba_audio_receiver:published_connections()),
+        %% A delayed update from an untracked worker cannot add a phantom edge.
+        {noreply,S2}=ba_audio_receiver:handle_info({media_connection,self(),Info},S2),
+        ?assertEqual([Held],ba_audio_receiver:published_connections())
+    after
+        Worker ! stop,ets:delete(ba_audio_receiver_state),gen_server:stop(PubSub)
+    end.
+
 waiting_neighbours_cannot_confirm_without_fresh_audio_test() ->
     A=binary:copy(<<"A">>,64),B=binary:copy(<<"B">>,64),C=binary:copy(<<"C">>,64),
     Key= <<"music">>,Inc=binary:copy(<<"1">>,32),Search=binary:copy(<<"2">>,32),

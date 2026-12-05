@@ -110,26 +110,13 @@ snapshot() ->
             Direct=lists:usort(ba_direct_path:connected()),
             Relayed=lists:sort([Peer || {Peer,#{state := connected,route := server}} <-
                 maps:to_list(ba_gossip:connections()),lists:member(Peer,Neighbours)]),
-            Readings=read_media(ba_audio_sup:media()),
+            Readings=ba_audio_receiver:published_connections(),
             {Native,Errors}=read_native(),
-            Media=[wire(Row#{native => connection_counters(Row,Native)}) || {ok,Row} <- Readings],
+            Media=[wire(Row#{native => connection_counters(Row,Native)}) || Row <- Readings],
             {ok,#{<<"device">> => binary:encode_hex(Public),<<"session">> => Session,<<"at_us">> => At,
                   <<"neighbours">> => Neighbours,<<"direct">> => Direct,<<"relayed">> => Relayed,<<"media">> => Media,
-                  <<"errors">> => Errors++[Reason || {error,Reason} <- Readings]}};
+                  <<"errors">> => Errors}};
         {error,Reason} -> {error,Reason}
-    end.
-
-read_media(Pids) ->
-    Requests=lists:foldl(fun(Pid,Acc) -> gen_server:send_request(Pid,connection,Pid,Acc) end,
-                         gen_server:reqids_new(),Pids),
-    read_media(Requests,{abs,erlang:monotonic_time(millisecond)+250},[]).
-
-read_media(Requests,Deadline,Acc) ->
-    case gen_server:receive_response(Requests,Deadline,true) of
-        {{reply,Row},_,Rest} -> read_media(Rest,Deadline,[{ok,Row}|Acc]);
-        {{error,_},_,Rest} -> read_media(Rest,Deadline,[{error,<<"media_worker_unavailable">>}|Acc]);
-        no_request -> Acc;
-        timeout -> lists:duplicate(gen_server:reqids_size(Requests),{error,<<"media_worker_unavailable">>})++Acc
     end.
 
 read_native() ->

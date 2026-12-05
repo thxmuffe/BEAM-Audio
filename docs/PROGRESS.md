@@ -1,5 +1,102 @@
 # Current implementation and validation
 
+## Regression 100: ICE setup and published graph reads — 2026-12-06
+
+The saved failure trace showed providers with a connected host route waiting
+for STUN gathering to finish before advertising their stream endpoint. Native
+ICE now emits descriptions as candidates arrive and at gathering completion.
+Repeated descriptions add only new candidates to the existing agent; changed
+credentials still replace the connection. Providers preserve their current
+connection while answering candidate updates. No regression deadlines, duration
+or assertions were relaxed. The native engine was rebuilt for these checks.
+
+The focused native `tests/macOS/ice-gathering.escript` passed: two engines
+connected in 503 ms while a deliberately silent STUN socket was still pending.
+It also checks repeated descriptions, a later candidate and completion without
+audio hardware. The standard 100-Device, 30-second audio rerun under
+`builds/test-artifacts/session-load-audio-n5o8nb1q/` delivered and rendered tone
+on all 99 listeners, with 396 stream creations, no start failures or in-window
+deletions, 198 open stream connections and 49 forwarding Devices. All 100
+Devices passed join, signed exchange and clock checks; all 99 received Chat.
+
+That run still failed its Monitor graph assertion: all 100 reports arrived,
+but busy media workers on two Devices missed seven endpoint reads. The direct graph was
+complete. Workers now send their bounded connection metadata to their owner
+on initialization and topology changes; the owner publishes it through
+`ba_published_state`, including alternate receiver paths, and removes stopped
+workers. Graph reads use that copy instead of waiting 250 ms on each worker.
+Notifications follow publication. Native packet counters remain an explicit
+bounded engine query. Compilation and 26 focused media, receiver and graph
+EUnit tests passed, including reading metadata from an unresponsive worker,
+updates and ignoring late updates from an untracked worker.
+
+The final standard rerun (`session-load-audio-4_nrxr_g`) again passed control
+checks and collected 100/100 graph reports in 3.27 s quiet and 3.76 s on air,
+but audio failed: the first eight receivers could not open output. Two native
+stack samples both locate the stall in `MacShell::start_output`, inside
+`AudioObjectGetPropertyData` / `HALSystem::InitializeDevices` waiting on Core
+Audio IPC; packet and ICE threads remained live. The eight orphaned test
+engines were removed after capturing stacks alongside that run's artifacts.
+No live app was stopped and the host audio service was not restarted.
+Consequently, a passing full regression after the graph fix is still pending.
+
+Packet-quality limit: existing assertions prove some received audio and a
+rendered tone, not exact packet completeness or every-packet deadlines. In the
+99-listener audio run, late-window sample deltas covered roughly 8.15–9.17 s
+per Device and counted 202,199 accepted packets, with no increases in late,
+early, rejected, missing-frame, unmapped or duplicate counters. Startup did
+record missing frames and packets before clock mapping. These readings must
+not be presented as zero loss across the entire 30-second startup window.
+
+## Fixed-size graph styling during zoom — 2026-12-06
+
+Graph zoom now transforms node coordinates into screen space before drawing.
+Line thickness, dashes, arrowheads, parallel-line gaps, node circles and label
+text/backgrounds keep their CSS-pixel size. Labels follow nodes when panned,
+including offscreen, rather than clamping to the viewport edge. This changes
+rendering only, without layout or network work. Frontend syntax and whitespace
+checks passed; the apps have not been rebuilt or visually tested for this change.
+
+## Regression 100 audio failure — 2026-12-06
+
+Ran the standard `tests/control/session-load.py --devices 100` scenario, using
+normal interface discovery/ICE, a disposable local Reception and time server,
+and the full 30-second audio window. Erlang compiled before the run. All 100
+Devices joined, completed signed round trips and synchronized their clocks;
+all 99 chat recipients received the message, within 15 ms at the last recipient.
+Both quiet and on-air Monitor graphs collected 100/100 reports, in 3.37 and
+8.95 seconds respectively.
+
+The audio phase failed. Only 82 listeners issued a signed listen request, 69
+obtained a delivery promise, 53 received audio and 50 measured rendered tone.
+Both on-air graphs lacked a complete open audio path from the publisher.
+The trace recorded 272 stream creations, no start failures, 28 deletions and
+no duplicate arrivals. Its final graph had 251 neighbour links, 106 open stream
+connections and 39 connected standbys. Neighbour counts ranged from 1–10 in
+the quiet snapshot and 4–11 in the final snapshot. The 17 listeners without a
+signed listen request nevertheless recorded incoming publication gossip.
+These observations locate incomplete setup but do not establish its cause.
+
+The run exited with failure and cleaned up its disposable runtimes. Full traces,
+graphs and per-Device failures are under
+`builds/test-artifacts/session-load-audio-burn7y4i/`, including `summary.json`.
+No runtime code, assertions or timing limits were changed for this run.
+
+## Graph zoom and pan — 2026-12-06
+
+The shared graph supports mouse/touch dragging, two-finger pinch and mouse-wheel
+or trackpad zoom anchored to the gesture position. Plus/minus buttons zoom around
+the canvas centre; Fit restores the whole graph. With the canvas focused, arrows
+pan, plus/minus zoom and zero resets. Graph gestures do not trigger app page zoom.
+The view persists across graph refreshes and resets when reopened. Gestures only
+redraw cached positions, coalesced per animation frame, without layout or network
+work. Pointer capture is released when gestures cancel or the dialog closes.
+
+All eight focused graph checks passed, covering placement, gesture anchors,
+pinch-to-pan transitions, wheel/WebKit gestures, keyboard controls and reset.
+Syntax and whitespace checks passed. Native apps have not been rebuilt and
+iPhone gesture behavior remains for manual testing.
+
 ## Mesh layout for the UI graph — 2026-12-06
 
 Replaced the self-centred radial drawing with Fruchterman–Reingold force-directed

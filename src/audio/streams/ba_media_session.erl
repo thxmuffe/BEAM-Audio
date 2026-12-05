@@ -51,6 +51,7 @@ init(#{owner := Owner,role := Role,descriptor := D,attempt := Attempt,peer := Pe
                 source => maps:get(source_pid,Args,undefined),open => false,gain => 0.0,path => none,forward_peers => #{}},
             erlang:send_after(?HEARTBEAT,self(),heartbeat),
             erlang:send_after(?SETUP_TIMEOUT,self(),setup_timeout),
+            publish_connection(S),
             case Role of
                 %% The engine connects after init: its owner never waits on the
                 %% engine (2026-11-30: with the network gone a connect took 5 s,
@@ -77,16 +78,22 @@ topology_changed(Old,Next) ->
     Keys=[role,peer,attempt,ssrc,open,path,conn,old_conn,held],
     case maps:with(Keys,Old)=:=maps:with(Keys,Next) of
         true -> ok;
-        false -> ba_published_state:notify(ba_media_topology)
+        false -> publish_connection(Next)
     end.
+
+connection_view(S) ->
+    Info=maps:with([role,peer,attempt,ssrc,open,path,conn,old_conn],S),
+    Info#{connected => media_connected(S),held => maps:get(held,S,false)}.
+
+publish_connection(#{owner := Owner}=S) -> Owner ! {media_connection,self(),connection_view(S)},ok;
+publish_connection(_) -> ok.
 
 handle_call(status,_,S) ->
     {reply,#{open => maps:get(open,S),role => maps:get(role,S),connected => media_connected(S),
         setup => #{stage => case maps:get(open,S) of true -> open;false -> engine_negotiating end},
         stats => engine_stats(S)},S};
 handle_call(connection,_,S) ->
-    Info=maps:with([role,peer,attempt,ssrc,open,path,conn,old_conn],S),
-    {reply,Info#{connected => media_connected(S),held => maps:get(held,S,false)},S};
+    {reply,connection_view(S),S};
 handle_call({stream,kind},_,#{role := receiver}=S) -> {reply,{ok,playback},S};
 handle_call({stream,describe},_,#{role := receiver,open := true,engine := Engine,ssrc := Ssrc}=S) ->
     Reply=case ba_audio_engine:command(Engine,#{op => receiver_index,ssrc => Ssrc}) of
@@ -127,6 +134,17 @@ on_cast({observation,<<"duplicate">>},#{role := provider}=S) -> on_cast({flow,tr
 on_cast({observation,<<"needed">>},#{role := provider}=S) -> on_cast({flow,false},S);
 %% The receiver's connection (first, or new after a network change): answer
 %% with a fresh connection of our own; the stream goes there once ICE connects.
+%% More candidates with the same credentials update the existing connection.
+on_cast({signal,#{<<"kind">> := <<"signal.endpoint">>,<<"ice">> := Remote}=P},#{role := provider,conn := Conn}=S) ->
+    case command(S,#{op => remote,conn => Conn,description => Remote}) of
+        {ok,_} ->
+            Next=S#{endpoint => P},
+            {noreply,case maps:find(ice_local,Next) of
+                {ok,Description} -> describe(Description,Next);
+                error -> Next
+            end};
+        _ -> {noreply,remote(connect(S#{endpoint => P}))}
+    end;
 on_cast({signal,#{<<"kind">> := <<"signal.endpoint">>}=P},#{role := provider}=S) ->
     {noreply,remote(connect(S#{endpoint => P}))};
 on_cast({signal,#{<<"kind">> := <<"signal.stream">>,<<"ice">> := Remote}=P},#{role := receiver,conn := Conn,engine := Engine}=S) ->
@@ -194,7 +212,6 @@ on_info(Message,#{speaker_request := {Request,Delay}}=S) ->
 on_info(_,S) -> {noreply,S}.
 
 terminate(_,#{engine := Engine}=S) ->
-    ba_published_state:notify(ba_media_topology),
     case S of #{role := receiver,owner := Owner} -> Owner ! {audio_input_closed,self()};_ -> ok end,
     [try ba_audio_engine:command(Engine,#{op => disconnect,conn => C},1000) catch exit:_ -> ok end || K <- [conn,old_conn],{ok,C} <- [maps:find(K,S)]],
     case S of

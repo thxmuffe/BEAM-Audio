@@ -9,13 +9,13 @@
 %% endpoint, or why it refused or closed). Nothing repairs a lost message, so
 %% the listener sends its endpoint again every ?RESEND_MS until answered, and
 %% the publisher answers a repeated endpoint with its same answer. A new
-%% attempt is a new ICE connection; the same attempt with a new endpoint is an
-%% ICE restart. Liveness belongs to the media path: an attempt ends when its
-%% ICE checks fail or its worker stops, and a publication that is not kept
-%% lapses (ba_gossip).
+%% attempt is a new ICE connection; the same attempt may add ICE candidates or
+%% restart ICE with new credentials. Liveness belongs to the media path: an
+%% attempt ends when its ICE checks fail or its worker stops, and a publication
+%% that is not kept lapses (ba_gossip).
 -module(ba_audio_receiver).
 -behaviour(gen_server).
--export([start_link/0,snapshot/0,published_snapshot/0,diagnostic_snapshot/0,subscribe/3,stop/0,stop/1,
+-export([start_link/0,snapshot/0,published_snapshot/0,published_connections/0,diagnostic_snapshot/0,subscribe/3,stop/0,stop/1,
          playback/2,set_contract/5,clear_contract/3,register_source/1,
          suspend/0,resume/0,network_changed/0,broadcast_incarnation/0,input_routes/3]).
 -export([init/1,handle_call/3,handle_cast/2,handle_info/2,terminate/2,format_status/1]).
@@ -33,6 +33,13 @@ published_snapshot() ->
     case ba_published_state:read(ba_audio_receiver_state) of
         {ok,#{value := #{view := View}}} -> View;
         unknown -> #{}
+    end.
+
+%% Topology reads never wait behind a worker's native engine commands.
+published_connections() ->
+    case ba_published_state:read(ba_audio_receiver_state) of
+        {ok,#{value := #{connections := Connections}}} -> maps:values(Connections);
+        _ -> []
     end.
 
 %% Explicit diagnostics sample workers from the requesting process. The
@@ -287,6 +294,12 @@ on_info({stream_setup,Peer,Rev,{Kind,Key,V}},S) ->
                 feed -> fed(Peer,Key,V,Next)
             end}
     end;
+%% Workers push bounded topology changes; graph readers use the published copy.
+on_info({media_connection,Pid,Info},S) ->
+    case transport(Pid,S) of
+        none -> {noreply,S};
+        _ -> {noreply,S#{connections => (maps:get(connections,S,#{}))#{Pid => Info}}}
+    end;
 %% The engine's endpoint for an attempt: the listener sends it, the
 %% publisher answers with it.
 on_info({audio_signal,Pid,P},S) ->
@@ -355,7 +368,7 @@ on_info({'DOWN',Ref,process,Pid,Reason},S) ->
     Tracked=ba_stream_routing:remove(Pid,Next),
     OldSources = maps:get(sources,Tracked),
     Sources = maps:filter(fun(_,#{monitor := M}) -> M=/=Ref end,OldSources),
-    Updated=Tracked#{sources := Sources},
+    Updated=Tracked#{sources := Sources,connections => maps:remove(Pid,maps:get(connections,Tracked,#{}))},
     {noreply,lists:foldl(fun announce_publication/2,Updated,maps:keys(OldSources)--maps:keys(Sources))};
 on_info(_,S) -> {noreply,S}.
 
@@ -457,8 +470,8 @@ report_activity(#{subscriptions := Subs}=S) ->
 %% ---- Publisher side ---------------------------------------------------------------
 %% A listener's `listen:`: stopped (null), the same endpoint again (answered
 %% again: the listener has not heard the answer), the same attempt with a new
-%% endpoint (its ICE restart), an attempt this side already closed (closed
-%% again), or a new attempt.
+%% endpoint (more candidates or an ICE restart), an attempt this side already
+%% closed (closed again), or a new attempt.
 listened(Peer,Key,null,S) ->
     Pending=maps:remove({Peer,Key},maps:get(pending_listeners,S,#{})),
     Next=S#{pending_listeners => Pending},
@@ -904,7 +917,16 @@ publish(#{publishing := true,subscriptions := Subs,providers := Providers}=S) ->
     Workers=maps:from_list([{{subscription,Id},Pid} || {Id,#{media := Pid}} <- maps:to_list(Subs),is_pid(Pid)]++
                            [{{provider,Id},Pid} || {Id,#{media := Pid}} <- maps:to_list(Providers),is_pid(Pid)]),
     View=snapshot_view(S),
-    ok=ba_published_state:publish(ba_audio_receiver_state,#{view => View,workers => Workers},View),
+    Paths=maps:get(audio_paths,S,#{}),
+    Pids=maps:values(Workers)++[Pid || #{media := Pid} <- maps:values(Paths),is_pid(Pid)],
+    Connections=maps:with(Pids,maps:get(connections,S,#{})),
+    Previous=published_connections(),
+    ok=ba_published_state:publish(ba_audio_receiver_state,
+        #{view => View,workers => Workers,connections => Connections},{View,Connections}),
+    case lists:sort(Previous)=:=lists:sort(maps:values(Connections)) of
+        true -> ok;
+        false -> ba_published_state:notify(ba_media_topology)
+    end,
     S;
 publish(S) -> S.
 

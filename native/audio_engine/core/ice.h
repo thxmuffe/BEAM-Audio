@@ -18,6 +18,8 @@
 #include <map>
 #include <memory>
 #include <mutex>
+#include <set>
+#include <string>
 
 #include "common.h"
 
@@ -30,7 +32,7 @@ class Ice {
     ~Ice();
     // Control thread. config: stun ([host, port] or null), turn ([[host, port,
     // username, password], ...]), and optional bind_address. Emits ice_description
-    // once gathering is done and ice_state on every state change.
+    // as candidates arrive and when gathering ends; ice_state on state changes.
     void connect(ConnId id, const json &config);
     void set_remote(ConnId id, const std::string &description);
     json close(ConnId id);
@@ -56,10 +58,15 @@ class Ice {
         ConnId id;
         juice_agent_t *agent = nullptr;
         uint64_t audio_sent = 0, audio_send_errors = 0;  // guarded by mutex_
+        std::string local_description;
+        bool remote_set = false;
+        std::set<std::string> remote_candidates;
         json stats() const;
     };
     static void on_state(juice_agent_t *agent, juice_state_t state, void *user);
     static void on_gathered(juice_agent_t *agent, void *user);
+    static void on_candidate(juice_agent_t *agent, const char *, void *user);
+    static void describe(juice_agent_t *agent, Conn *conn);
     static void on_recv(juice_agent_t *agent, const char *data, size_t size, void *user);
     void push(ConnId id, const char *data, size_t size);
 

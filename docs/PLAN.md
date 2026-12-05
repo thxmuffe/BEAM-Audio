@@ -17,9 +17,13 @@ history and the 2026-11-21 on-device checklists, is in git history.
 
 ## Now
 
+Graph zoom now scales positions while keeping strokes, markers and labels at
+fixed screen sizes. Check this visually after rebuilding.
+
 The shared UI graph now uses a cached force-directed mesh, without pinning this
-Device at the centre. Inspect its layout on iPhone after rebuilding; only focused
-layout checks have run, without an on-device audio/performance measurement.
+Device at the centre, with canvas drag/pinch/wheel navigation and Fit controls.
+Inspect the layout and gestures on iPhone after rebuilding; only focused checks
+have run, without an on-device audio/performance measurement.
 
 Continuous monitoring and expanded UI graphs now follow initial reports and
 state changes. Idle refreshes read local copies. Build participating Devices
@@ -30,9 +34,14 @@ The Device UI lists the Session owner's accepted neighbours, excluding discovery
 paths and connection history. Verify on iPhone after rebuilding. Repeated network
 change notifications and the resulting path restarts remain under investigation.
 
-The owner confirmed that a fresh join works after deployment. Regression
-100 now passes locally. Check Monitor coverage on the live mesh and
-investigate the remaining gossip mailbox delays under load.
+The 100-Device audio setup now signals ICE candidates before STUN completes:
+one rerun delivered and rendered tone on all 99 listeners. That run exposed
+Monitor graph reads timing out on busy media workers; topology now uses their
+published connection state instead. Focused tests pass. The final rerun received
+100/100 graph reports but audio could not open: native stack samples locate the
+stall in macOS Core Audio device initialization. Retest the full scenario when
+host output initialization works; a complete passing run is still outstanding.
+Zero packet loss and every-packet deadlines are not regression assertions yet.
 
 The [published Device state plan](#published-device-state-and-change-notifications)
 now covers ordinary audio status reads and asynchronous audio controls.

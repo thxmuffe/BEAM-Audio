@@ -4,6 +4,7 @@
 #include <cstdlib>
 #include <cstring>
 #include <string>
+#include <sstream>
 #include <thread>
 #include <vector>
 
@@ -75,6 +76,7 @@ void Ice::connect(ConnId id, const json &config) {
         c.turn_servers_count = int(turn.size());
     }
     c.cb_state_changed = on_state, c.cb_gathering_done = on_gathered, c.cb_recv = on_recv;
+    c.cb_candidate = on_candidate;
     c.user_ptr = conn.get();
     conn->agent = juice_create(&c);
     if (!conn->agent) fail("ICE connection could not be created");
@@ -91,8 +93,21 @@ void Ice::set_remote(ConnId id, const std::string &description) {
     std::lock_guard<std::mutex> lock(mutex_);
     auto it = conns_.find(id);
     if (it == conns_.end()) fail("no such ICE connection");
-    if (juice_set_remote_description(it->second->agent, description.c_str())) fail("invalid ICE description");
-    juice_set_remote_gathering_done(it->second->agent);  // descriptions are sent complete
+    Conn &conn = *it->second;
+    if (juice_set_remote_description(conn.agent, description.c_str())) fail("invalid ICE description");
+    // libjuice ignores repeated descriptions with the same credentials.
+    // Add only their new candidates, until the peer signals completion.
+    std::istringstream lines(description);
+    std::string line;
+    while (std::getline(lines, line)) {
+        if (!line.empty() && line.back() == '\r') line.pop_back();
+        if (line.rfind("a=candidate:", 0) == 0 && conn.remote_candidates.insert(line).second && conn.remote_set) {
+            if (juice_add_remote_candidate(conn.agent, line.c_str())) fail("invalid ICE candidate");
+        }
+    }
+    conn.remote_set = true;
+    if (description.find("a=end-of-candidates") != std::string::npos)
+        juice_set_remote_gathering_done(conn.agent);
 }
 
 json Ice::Conn::stats() const {
@@ -182,9 +197,19 @@ void Ice::on_recv(juice_agent_t *, const char *data, size_t size, void *user) {
 }
 
 void Ice::on_gathered(juice_agent_t *agent, void *user) {
+    describe(agent, static_cast<Conn *>(user));
+}
+
+void Ice::on_candidate(juice_agent_t *agent, const char *, void *user) {
+    describe(agent, static_cast<Conn *>(user));
+}
+
+void Ice::describe(juice_agent_t *agent, Conn *conn) {
     char description[JUICE_MAX_SDP_STRING_LEN];
     if (juice_get_local_description(agent, description, sizeof(description))) return;
-    emit({{"event", "ice_description"}, {"conn", static_cast<Conn *>(user)->id}, {"description", description}});
+    if (conn->local_description == description) return;
+    conn->local_description = description;
+    emit({{"event", "ice_description"}, {"conn", conn->id}, {"description", description}});
 }
 
 // The chosen path, by candidate type: host (same network), srflx/prflx

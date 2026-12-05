@@ -44,7 +44,13 @@ macOS's System Audio Recording permission.
 
 ICE server hostnames from `direct_stun_urls` and `turn_servers` are passed
 to libjuice, which resolves them on its resolver thread. Do not pre-resolve and
-keep only one address family. `BA_ICE_DEBUG=1` enables libjuice connectivity
+keep only one address family. Candidate descriptions are signalled as soon as
+host candidates are available, then updated as more candidates arrive. The same
+ICE credentials update the existing connection; changed credentials create a
+replacement. Remote gathering is marked complete only on `a=end-of-candidates`.
+An unresponsive STUN server therefore does not delay a usable direct route.
+`escript tests/macOS/ice-gathering.escript` checks this against a silent local
+STUN socket, without audio hardware. `BA_ICE_DEBUG=1` enables libjuice connectivity
 checks on stderr; the Session chat log contains notices, not these detailed
 checks. Failed ICE workers terminate so subscriptions can retry. Mobile playback
 was heard after an ON AIR restart; no TURN was needed for that test.

@@ -25,6 +25,13 @@ provider() ->
 
 state(Conn,State) -> {ba_audio_engine,self(),#{event => <<"ice_state">>,conn => Conn,state => State,local => <<"host">>,remote => <<"host">>}}.
 
+candidate_update_keeps_the_existing_connection_test() ->
+    S=(provider())#{conn => 42,path := direct},
+    P=#{<<"kind">> => <<"signal.endpoint">>,<<"ice">> => <<"same credentials, more candidates">>},
+    {noreply,Next}=ba_media_session:handle_cast({signal,P},S),
+    ?assertMatch(#{conn := 42,path := direct,endpoint := P},Next),
+    ?assertEqual([#{op => remote,conn => 42,description => maps:get(<<"ice">>,P)}],commands()).
+
 restart_keeps_the_old_connection_until_the_new_one_connects_test() ->
     {noreply,S1}=ba_media_session:handle_cast({signal,#{<<"kind">> => <<"signal.endpoint">>}},provider()),
     #{conn := First}=S1,
