@@ -22,7 +22,12 @@ start(Path) ->
         ['$1','_','$2','_',#{author => '$3',subject => '$4',topic => '$5',value => '$6',revision => '$7'},'_','_'],
         {gossip_received,'$1','$2','$3','$4','$5','$6','$7'}),
     trace_call(Trace,ba_gossip,rejected,['_'],gossip_rejected),
-    trace_call(Trace,ba_gossip,handle_cast,[{view,#{neighbours => '$1'}},'_'],{neighbours,'$1'}),
+    1=trace:function(Trace,{ba_gossip,handle_cast,2},[
+        {[{view,#{neighbours => '$1'}},'_'],[],[{message,{{neighbours,'$1'}}}]},
+        {[{direct,'$1','_',#{<<"search">> => '$2',<<"depth">> => '_'}},'_'],[],
+            [{message,{{seek_started,'$1','$2'}}},{return_trace}]}],[local]),
+    1=trace:function(Trace,{ba_gossip,datagram,4},[
+        {['$1','_','_','_'],[],[{message,{{datagram_started,'$1'}}},{return_trace}]}],[local]),
     trace_calls(Trace,ba_audio_engine,event,2,[
         {[#{event => <<"duplicate_observations">>,observations => '$1',dropped => '$2'},'_'],[],{duplicates,'$1','$2'}},
         {[#{op => <<"disconnect">>,connection => #{conn => '$1',audio_sent => '$2',audio_send_errors => '$3'}},'_'],
@@ -99,6 +104,9 @@ write(File,{trace_ts,Pid,call,_MFA,Details,{Mega,Sec,Us}}) ->
 write(File,{trace_ts,Pid,return_from,{ba_media_session,init,1},Return,{Mega,Sec,Us}}) ->
     Result=case Return of {ok,_} -> stream_created;{ok,_,_} -> stream_created;_ -> stream_start_failed end,
     line(File,#{event => Result,pid => pid(Pid),at_us => (Mega*1000000+Sec)*1000000+Us});
+write(File,{trace_ts,Pid,return_from,{ba_gossip,Function,_},_,{Mega,Sec,Us}}) ->
+    line(File,#{event => gossip_handler_finished,handler => Function,pid => pid(Pid),
+        at_us => (Mega*1000000+Sec)*1000000+Us});
 write(_,_) -> ok.
 
 line(File,Event) -> ok=file:write(File,[json:encode(Event),$\n]).
@@ -113,6 +121,10 @@ event({gossip_received,Channel,Peer,Author,Subject,Topic,Value,Revision}) ->
 event(gossip_rejected) -> #{event => gossip_rejected};
 event({seek_submitted,Peer,Search,Depth}) ->
     #{event => seek_submitted,peer => Peer,search => Search,depth => Depth};
+event({seek_started,Peer,Search}) ->
+    #{event => gossip_handler_started,handler => handle_cast,peer => Peer,search => Search};
+event({datagram_started,Via}) ->
+    #{event => gossip_handler_started,handler => datagram,via => Via};
 event({neighbours,Peers}) -> #{event => neighbours,peers => Peers};
 event({duplicates,Rows,Dropped}) -> #{event => duplicates,observations => Rows,dropped => Dropped};
 event({connection_closed,Conn,Sent,Errors}) ->

@@ -27,7 +27,7 @@
 %% neighbours carry the river. Pending paths expire if neither side selects them.
 -module(ba_direct_path).
 -behaviour(gen_server).
--export([start_link/0,probe/2,activate/1,close/1,send/2,connected/0,connected/1,setting_up/1,setup/3,status/0,network_changed/0,route/1]).
+-export([start_link/0,probe/2,activate/1,close/1,send/2,connected/0,connected/1,setting_up/1,setup/3,status/0,published_status/0,network_changed/0,route/1]).
 -export([init/1,handle_call/3,handle_cast/2,handle_info/2,terminate/2]).
 -ifdef(TEST).
 -export([answer/3,ice_servers/0,candidates/1,selected_route/1]).
@@ -60,6 +60,11 @@ send(Peer,Sealed) ->
     catch error:badarg -> {error,no_path}  % no direct paths in this Session scope
     end.
 status() -> gen_server:call(ba_session_scope:ref(?MODULE),status).
+published_status() ->
+    case ba_published_state:read(ba_direct_path_state) of
+        {ok,#{value := View}} -> View;
+        unknown -> #{}
+    end.
 %% Gossip reads the last route classification without waiting for ICE.
 route(Peer) ->
     try ets:lookup_element(table(),{route,Peer},2,unknown)
@@ -129,16 +134,28 @@ init([]) ->
     process_flag(trap_exit,true),
     ba_session_scope:new_table(?MODULE,[named_table,protected,set,{read_concurrency,true}]),
     {Pub,_}=ba_authentication:identity(),
+    _=ba_published_state:open(ba_direct_path_state),
     notify_session(path_ready),
     {ok,#{id => binary:encode_hex(Pub),paths => #{},agents => #{}}}.
 
+handle_cast(Request,S) -> publish_result(S,on_cast(Request,S)).
+handle_info(Message,S) -> publish_result(S,on_info(Message,S)).
+
+publish_result(#{paths := Previous},{noreply,#{paths := Paths}}=Result) when Previous=/=Paths ->
+    View=path_view(Paths),
+    ok=ba_published_state:publish(ba_direct_path_state,View,maps:map(fun(_,P) -> maps:get(state,P) end,View)),
+    Result;
+publish_result(_,Result) -> Result.
+
+path_view(Paths) -> maps:map(fun(_,P) -> maps:with([state,received],P) end,Paths).
+
 %% #{Peer => #{state, received}}: received counts datagrams that came on the path.
 handle_call(status,_,#{paths := Paths}=S) ->
-    {reply,maps:map(fun(_,P) -> maps:with([state,received],P) end,Paths),S};
+    {reply,path_view(Paths),S};
 handle_call(_,_,S) -> {reply,{error,unsupported},S}.
 
-handle_cast({probe,Peer,Via},S) -> {noreply,open(Peer,Via,S)};
-handle_cast({activate,Peer},#{paths := Paths}=S) ->
+on_cast({probe,Peer,Via},S) -> {noreply,open(Peer,Via,S)};
+on_cast({activate,Peer},#{paths := Paths}=S) ->
     case maps:find(Peer,Paths) of
         {ok,#{state := State,neighbour := false}=Path} ->
             ets:insert(table(),{{neighbour,Peer},true}),
@@ -149,12 +166,12 @@ handle_cast({activate,Peer},#{paths := Paths}=S) ->
 %% A new network: the controlling side offers again; the controlled side
 %% restarts and tells the controller its new credentials, which makes the
 %% controller offer again (answer/3).
-handle_cast({close,Peer},S) -> {noreply,close(Peer,S)};
-handle_cast(network_changed,#{paths := Paths}=S) ->
+on_cast({close,Peer},S) -> {noreply,close(Peer,S)};
+on_cast(network_changed,#{paths := Paths}=S) ->
     logger:notice("Direct paths: network changed; setting up again"),
     Restarted=maps:fold(fun(Peer,Path,Acc) -> renew(Peer,Path,role(Peer,Acc),Acc) end,S,Paths),
     {noreply,Restarted};
-handle_cast({setup,Peer,Value,Via},S0) ->
+on_cast({setup,Peer,Value,Via},S0) ->
     #{paths := Paths}=S=open(Peer,Via,S0),
     {noreply,case maps:find(Peer,Paths) of
         {ok,Path} ->
@@ -165,31 +182,31 @@ handle_cast({setup,Peer,Value,Via},S0) ->
             end;
         error -> S
     end};
-handle_cast(_,S) -> {noreply,S}.
+on_cast(_,S) -> {noreply,S}.
 
-handle_info({ex_ice,Agent,Event},#{agents := Agents}=S) ->
+on_info({ex_ice,Agent,Event},#{agents := Agents}=S) ->
     case maps:find(Agent,Agents) of
         {ok,Peer} -> {noreply,event(Peer,Event,maps:get(Peer,maps:get(paths,S)),S)};
         error -> {noreply,S}
     end;
-handle_info({'EXIT',Agent,_},#{agents := Agents}=S) ->
+on_info({'EXIT',Agent,_},#{agents := Agents}=S) ->
     case maps:find(Agent,Agents) of
         {ok,Peer} -> {noreply,failed(Peer,S)};
         error -> {noreply,S}
     end;
-handle_info({pending_expired,Peer,Agent},#{paths := Paths}=S) ->
+on_info({pending_expired,Peer,Agent},#{paths := Paths}=S) ->
     case maps:find(Peer,Paths) of
         {ok,#{agent := Agent,neighbour := false}} -> {noreply,close(Peer,S)};
         _ -> {noreply,S}
     end;
-handle_info({route_read,Peer,Ref,Route},#{paths := Paths}=S) ->
+on_info({route_read,Peer,Ref,Route},#{paths := Paths}=S) ->
     case maps:find(Peer,Paths) of
         {ok,#{state := connected,route_request := Ref}=Path} ->
             ets:insert(table(),{{route,Peer},Route}),
             {noreply,put_path(Peer,maps:remove(route_request,Path),S)};
         _ -> {noreply,S}
     end;
-handle_info(_,S) -> {noreply,S}.
+on_info(_,S) -> {noreply,S}.
 
 terminate(_,#{agents := Agents}) ->
     [stop(A) || A <- maps:keys(Agents)],ok.

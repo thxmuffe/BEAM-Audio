@@ -55,15 +55,16 @@ contract(Session,Publisher,#{receiver := Receiver,source := Source}) ->
     <<Id:16/binary,_/binary>>=crypto:hash(sha256,term_to_binary({Session,Publisher,Receiver,Source})),binary:encode_hex(Id).
 snapshot() ->
     {Public,_}=ba_authentication:identity(),Id=binary:encode_hex(Public),
-    Session=ba_join:status(),Config=ba_device_config:snapshot(),
-    Base=#{profile => session_control,device => Id,device_name => ba_device_label:local(Id),device_label => ba_device_label:display(ba_device_label:name()),session => Session,connection => ba_join:connection(),contacts => ba_saved_sessions:list(),live => #{microphone => ba_settings:get(mic_live,false)=:=true,muted => ba_settings:get(muted,false)=:=true},
+    #{session := Session,connection := Connection,broadcast := Broadcast}=ba_join:published(),
+    Config=ba_device_config:snapshot(),
+    Base=#{profile => session_control,device => Id,device_name => ba_device_label:local(Id),device_label => ba_device_label:display(ba_device_label:name()),session => Session,connection => Connection,contacts => ba_saved_sessions:list(),live => #{microphone => ba_settings:get(mic_live,false)=:=true,muted => ba_settings:get(muted,false)=:=true},
         receptions => safe(fun ba_reception:status/0,#{}),
         default_reception => ba_invitation:default_reception(),
-        configuration => maps:without([entries],Config),consent => consent(),excluded => exclusions(),messages => [],devices => [],
+        configuration => maps:without([entries],Config),consent => (ba_device_config:consent())#{broadcast => Broadcast},excluded => exclusions(),messages => [],devices => [],
         audio_diagnostics => ba_audio_diagnostics:options(),audio => #{},clock => #{state => idle},
         unavailable_capabilities => unavailable_capabilities()},
     case maps:get(state,Session) of
-        idle -> Base;
+        Transition when Transition=:=idle;Transition=:=joining;Transition=:=leaving;Transition=:=ending -> Base;
         _ ->
             Handler=ba_session_device_handler:published_status(),
             Audio=ba_audio_receiver:published_snapshot(),
@@ -73,7 +74,7 @@ snapshot() ->
             %% Other Devices' names, playback-control offers and audio errors
             %% arrive in their signed gossip notes.
             Facts=maps:get(device_facts,Session,#{}),
-            Paths=safe(fun ba_direct_path:status/0,#{}),Heard=ba_gossip:heard(),Gossip=ba_gossip:connections(),
+            Paths=ba_direct_path:published_status(),Heard=ba_gossip:heard(),Gossip=ba_gossip:connections(),
             Activity=ba_gossip:device_activity(),
             Peers=[P || P <- ba_direct_path:connected(),lists:member(P,maps:get(participants,Session,[]))],
             Live=maps:from_keys(Peers,true),
@@ -149,7 +150,4 @@ unavailable_capabilities() ->
         _ -> Audio#{<<"playback_control">> => <<"Playback control is available when broadcasting Music on macOS.">>}
     end.
 device_privileges() ->
-    case ba_session:current() of
-        {ok,#{device_privileges := Held}} -> maps:map(fun(_,Wires) -> ba_privileges:names(Wires) end,Held);
-        _ -> #{}
-    end.
+    maps:map(fun(_,Wires) -> ba_privileges:names(Wires) end,ba_session:published_privileges()).

@@ -114,6 +114,7 @@ handle_call({request,Command},From,#{tabs := Tabs}=S) ->
     end;
 handle_call({finished,Id,Reply,Command},_,#{tabs := Tabs}=S) ->
     Next=case maps:get(session,Reply,undefined) of
+        #{state := Transition} when Transition=:=joining;Transition=:=leaving;Transition=:=ending -> S;
         #{state := idle} -> save_changed(S,S#{tabs := [case maps:get(id,D)=:=Id of true -> D#{name := <<"New Session">>,session := null};false -> D end || D <- Tabs]});
         #{name := Name,session := Session} -> save_changed(S,S#{tabs := [case maps:get(id,D)=:=Id of true -> D#{name := Name,session := Session};false -> D end || D <- Tabs]});
         _ -> S

@@ -39,6 +39,10 @@ command(#{<<"op">> := <<"load_audio_record">>,<<"path">> := Path},_,_) ->
 command(#{<<"op">> := <<"load_audio_worker_pause">>,<<"paused">> := Paused},_,_) ->
     [{audio,Worker,worker,_}]=supervisor:which_children(ba_session_scope:ref(ba_session_device_worker_sup)),
     result(case Paused of true -> sys:suspend(Worker,1000);false -> sys:resume(Worker,1000) end);
+command(#{<<"op">> := <<"load_network_workers_pause">>,<<"paused">> := Paused},_,_) ->
+    Workers=[ba_session_scope:whereis(Name) || Name <- [ba_join,ba_session,ba_direct_path]],
+    [ok=case Paused of true -> sys:suspend(Pid,1000);false -> sys:resume(Pid,1000) end || Pid <- Workers],
+    result(ok);
 command(#{<<"op">> := <<"load_audio_sample">>},_,_) -> ba_stream_trace:sample();
 command(#{<<"op">> := <<"connection_snapshot">>},_,_) -> result(ba_connection_map:snapshot());
 command(#{<<"op">> := <<"local_connection_graph">>},_,_) ->

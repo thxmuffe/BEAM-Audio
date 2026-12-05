@@ -1,5 +1,22 @@
 # Current implementation and validation
 
+## Published membership and bounded network requests
+
+Device snapshots use published join, membership and ICE path state.
+The view stream follows changes, including join and leave in progress.
+Peer read retries share one deadline, and graph collection bounds its wait
+and samples media workers concurrently. Signed gossip uses its existing
+wire format and ordering.
+
+The 16-Device loopback rerun passed with join, membership and ICE workers
+deliberately paused during a Device snapshot. Monitor returned all 16
+reports before and during playback, and all 15 listeners rendered the
+tone. The first run failed during the on-air follow-up and the rerun did
+not reproduce it. In the passing run, the maximum time from seek submission
+to gossip dispatch was 0.131 ms. Maximum handler wall times were 0.325 ms
+for seek and 19.486 ms for an incoming UDP datagram. The measurements
+cover the 16-Device loopback case.
+
 ## Audio command acceptance and completion
 
 ON AIR, microphone and speaker controls use the `audio_control` Device

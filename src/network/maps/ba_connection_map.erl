@@ -12,8 +12,8 @@ local() ->
     end.
 
 session() ->
-    case ba_join:status() of
-        #{state := authorized}=Status ->
+    case ba_join:published() of
+        #{session := #{state := authorized}=Status} ->
             Ref=start_collect(2000,10000),
             {ok,Present}=ba_quiescence:collect(<<"devices">>),
             case finish_collect(Ref) of
@@ -27,16 +27,18 @@ session() ->
 
 %% Run the topology request alongside the caller's presence request.
 start_collect(Idle,Max) ->
-    {_,Ref}=ba_session_scope:spawn_monitor(fun() ->
+    {Pid,Ref}=ba_session_scope:spawn_monitor(fun() ->
         exit({connection_snapshots,ba_quiescence:collect(<<"monitor_graph">>,Idle,Max)})
     end),
-    Ref.
+    {Pid,Ref,erlang:monotonic_time(millisecond)+Max+2000}.
 
-finish_collect(Ref) ->
+finish_collect({Pid,Ref,Deadline}) ->
     receive
         {'DOWN',Ref,process,_,{connection_snapshots,{ok,Rows}}} ->
             merge([Snap || #{snapshot := Snap} <- Rows]);
         {'DOWN',Ref,process,_,_} -> {error,connection_graph_unavailable}
+    after max(0,Deadline-erlang:monotonic_time(millisecond)) ->
+        erlang:demonitor(Ref,[flush]),exit(Pid,kill),{error,timeout}
     end.
 
 with_presence(#{devices := Devices,neighbour_graph := #{nodes := Neighbours}=NeighbourGraph,
@@ -91,7 +93,7 @@ snapshot() ->
             Direct=lists:usort(ba_direct_path:connected()),
             Relayed=lists:sort([Peer || {Peer,#{state := connected,route := server}} <-
                 maps:to_list(ba_gossip:connections())]),
-            Readings=[read_media(Pid) || Pid <- ba_audio_sup:media()],
+            Readings=read_media(ba_audio_sup:media()),
             {Native,Errors}=read_native(),
             Media=[wire(Row#{native => connection_counters(Row,Native)}) || {ok,Row} <- Readings],
             {ok,#{<<"device">> => binary:encode_hex(Public),<<"session">> => Session,<<"at_us">> => At,
@@ -100,9 +102,18 @@ snapshot() ->
         {error,Reason} -> {error,Reason}
     end.
 
-read_media(Pid) ->
-    try {ok,ba_media_session:connection(Pid)}
-    catch exit:_ -> {error,<<"media_worker_unavailable">>} end.
+read_media(Pids) ->
+    Requests=lists:foldl(fun(Pid,Acc) -> gen_server:send_request(Pid,connection,Pid,Acc) end,
+                         gen_server:reqids_new(),Pids),
+    read_media(Requests,{abs,erlang:monotonic_time(millisecond)+250},[]).
+
+read_media(Requests,Deadline,Acc) ->
+    case gen_server:receive_response(Requests,Deadline,true) of
+        {{reply,Row},_,Rest} -> read_media(Rest,Deadline,[{ok,Row}|Acc]);
+        {{error,_},_,Rest} -> read_media(Rest,Deadline,[{error,<<"media_worker_unavailable">>}|Acc]);
+        no_request -> Acc;
+        timeout -> lists:duplicate(gen_server:reqids_size(Requests),{error,<<"media_worker_unavailable">>})++Acc
+    end.
 
 read_native() ->
     case ba_session_scope:whereis(ba_audio_engine) of

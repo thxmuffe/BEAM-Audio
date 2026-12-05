@@ -265,14 +265,16 @@ read returns unknown when the owner has yet to publish.
    reports completion, failure or supersession under that request ID. For
    example, ON AIR can show starting until the native engine confirms it.
    Keep permission and hardware transitions under their existing owners.
-4. **Apply the contract to membership and gossip.** Publish membership and
+4. **Apply the contract to membership and gossip (16-Device validation complete).** Publish membership and
    path status as join, ICE and leave progress through their existing
    processes. Keep other Device reads responsive through those transitions.
    Track graph collection and peer reads as requests with deadlines. Keep
    signed gossip on the existing wire protocol. Measure queue delay
    separately from handler time, then move waits or split queues where the
    measurements show unrelated work is held up. Preserve revision ordering
-   and delivery rules for control messages.
+   and delivery rules for control messages. The 16-Device loopback check
+   did not reproduce the longer gossip queue delays. Use the same timing
+   trace at 100 Devices before deciding whether to split gossip work.
 5. **Validate each step.** Unit tests cover an unknown first value, two
    readers sharing a refresh, a changed reply, an unchanged reply, timeout
    and a stale reply after restart. Hold an engine reply open in a focused

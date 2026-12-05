@@ -3,7 +3,7 @@
 -behaviour(gen_server).
 -export([start_link/0,create/3,join/1,join/2,start/1,status/0,connection/0,disconnect/0,remember/2,leave/0,ended/1,broadcast/0,broadcast/1,broadcast_token/0]).
 -export([init/1,handle_call/3,handle_cast/2,handle_info/2,format_status/1]).
--export([forget_session/1]).
+-export([forget_session/1,published/0]).
 start_link() -> gen_server:start_link(ba_session_scope:registration(?MODULE),?MODULE,[],[]).
 %% A scoped Session's ID is derived from this Device's key and the scope's nonce.
 create(Name,Receptions,Nonce) ->
@@ -29,18 +29,48 @@ init([]) ->
     {module,ba_session}=code:ensure_loaded(ba_session),
     Saved=ba_device_store:load(session_connection,undefined),
     self() ! cleanup,
-    {ok,#{state => idle,remembered => Saved,connection_state => idle}}.
-handle_call(broadcast_token,_,S) -> {reply,case maps:get(broadcast,S,false) of true -> {ok,maps:get(broadcast_token,S)};false -> {error,consent_required} end,S};
-handle_call(broadcast,_,S) -> {reply,maps:get(broadcast,S,false),S};
-handle_call({broadcast,B},_,S) ->
+    _=ba_published_state:open(ba_join_state),
+    {ok,publish(#{state => idle,remembered => Saved,connection_state => idle})}.
+
+handle_call(Request,From,S) -> publish_result(S,on_call(Request,From,S)).
+handle_cast(Request,S) -> publish_result(S,on_cast(Request,S)).
+handle_info(Message,S) -> publish_result(S,on_info(Message,S)).
+publish_result(Old,{reply,_,Next}=Result) when Old=/=Next -> publish(Next),Result;
+publish_result(Old,{noreply,Next}=Result) when Old=/=Next -> publish(Next),Result;
+publish_result(_,Result) -> Result.
+
+publish(S) ->
+    View=maps:merge(connection_details(S),maps:with([state,connection_state,broadcast],S)),
+    ok=ba_published_state:publish(ba_join_state,View),S.
+
+connection_details(#{remembered := Saved}) when is_map(Saved) ->
+    Owner=owner_id(Saved),
+    (maps:with([name,session],Saved))#{owner => Owner,owner_name => maps:get(owner_name,Saved,owner_fallback(Owner))};
+connection_details(_) -> #{}.
+
+published() ->
+    Join=case ba_published_state:read(ba_join_state) of
+        {ok,#{value := View}} -> View;
+        unknown -> #{state => idle}
+    end,
+    Session=case maps:get(state,Join) of
+        active -> ba_session:published_status();
+        starting -> (maps:with([session,name],Join))#{state => joining};
+        leaving -> maps:merge(ba_session:published_status(),#{state => leaving});
+        idle -> #{state => idle}
+    end,
+    #{session => Session,connection => connection_projection(Join,Session),broadcast => maps:get(broadcast,Join,false)}.
+on_call(broadcast_token,_,S) -> {reply,case maps:get(broadcast,S,false) of true -> {ok,maps:get(broadcast_token,S)};false -> {error,consent_required} end,S};
+on_call(broadcast,_,S) -> {reply,maps:get(broadcast,S,false),S};
+on_call({broadcast,B},_,S) ->
     case ba_session_scope:whereis(ba_session_device_handler) of undefined -> ok;_ -> ba_session_device_handler:audio_changed() end,
     {reply,ok,S#{broadcast => B,broadcast_token => make_ref()}};
-handle_call(status,_,#{state := idle}=S) -> {reply,#{state => idle},S};
-handle_call(status,_,S) ->
+on_call(status,_,#{state := idle}=S) -> {reply,#{state => idle},S};
+on_call(status,_,S) ->
     View = membership_status(),
     {reply,View,S};
-handle_call(connection,_,S) -> {reply,connection_view(S),S};
-handle_call({start,Input},_,#{state := idle}=S) ->
+on_call(connection,_,S) -> {reply,connection_view(S),S};
+on_call({start,Input},_,#{state := idle}=S) ->
     Config=Input,
     case valid(Config) of
         false -> {reply,{error,invalid_session_config},S};
@@ -50,38 +80,38 @@ handle_call({start,Input},_,#{state := idle}=S) ->
             {Result,Next}=activate(Config,S#{remembered := Saved}),
             {reply,Result,Next}
     end;
-handle_call({start,_},_,S) -> {reply,{error,already_in_session},S};
-handle_call(leave,_,#{state := active}=S) ->
+on_call({start,_},_,S) -> {reply,{error,already_in_session},S};
+on_call(leave,_,#{state := active}=S) ->
     %% Privileges are kept in every case (ba_session's saved policy);
     %% only a grant holder also keeps the intent to return on next start.
     case lists:member(<<"grant">>,maps:get(privileges,ba_session:status(),[])) of
         true -> {reply,ok,stop(S)};
         false -> {reply,ok,forget(stop(S))}
     end;
-handle_call(leave,_,#{remembered := Saved}=S) ->
+on_call(leave,_,#{remembered := Saved}=S) ->
     case holds_grant(Saved) of
         true -> {reply,ok,stop(S)};
         false -> {reply,ok,forget(stop(S))}
     end;
-handle_call(disconnect,_,S) ->
+on_call(disconnect,_,S) ->
     %% App/transport closure keeps the intent to return.
     {reply,ok,stop(S)};
-handle_call({forget_session,Session},_,S) ->
+on_call({forget_session,Session},_,S) ->
     Next=case maps:get(remembered,S,undefined) of
         #{session := Session} -> forget(stop(S));
         _ -> S
     end,
     ok=ba_device_store:forget_session(Session),{reply,ok,Next};
-handle_call(_,_,S) -> {reply,{error,no_active_session},S}.
-handle_cast({peer_name,Peer,Name},#{remembered := Saved}=S) when is_map(Saved),is_binary(Name) ->
+on_call(_,_,S) -> {reply,{error,no_active_session},S}.
+on_cast({peer_name,Peer,Name},#{remembered := Saved}=S) when is_map(Saved),is_binary(Name) ->
     case owner_id(Saved)=:=Peer andalso maps:get(owner_name,Saved,undefined)=/=Name of
         true -> Next=Saved#{owner_name => Name},ok=ba_device_store:save(session_connection,Next),
             {noreply,S#{remembered := Next}};
         false -> {noreply,S}
     end;
-handle_cast({ended,Membership},#{membership := Membership}=S) -> {noreply,ended_session(S)};
+on_cast({ended,Membership},#{membership := Membership}=S) -> {noreply,ended_session(S)};
 %% Returning to a Session is joining it again with its permanent link.
-handle_cast({remember,Membership,Saved},#{membership := Membership}=S) ->
+on_cast({remember,Membership,Saved},#{membership := Membership}=S) ->
     Previous=maps:get(remembered,S,undefined),
     Named=case is_map(Previous) andalso owner_id(Previous)=:=owner_id(Saved) of
         true -> maps:merge(maps:with([owner_name],Previous),Saved);
@@ -89,13 +119,13 @@ handle_cast({remember,Membership,Saved},#{membership := Membership}=S) ->
     end,
     ok=ba_device_store:save(session_connection,Named),
     {noreply,S#{remembered := Named}};
-handle_cast(_,S) -> {noreply,S}.
-handle_info(cleanup,S) ->
+on_cast(_,S) -> {noreply,S}.
+on_info(cleanup,S) ->
     %% Recreate local workers before restoring saved participation or ownership.
     ba_session_scope:unset_env(session_membership),
     restore_saved(stop(S));
-handle_info({'DOWN',Ref,process,_,_},#{monitor := Ref}=S) -> {noreply,stop(S)};
-handle_info(_,S) -> {noreply,S}.
+on_info({'DOWN',Ref,process,_,_},#{monitor := Ref}=S) -> {noreply,stop(S)};
+on_info(_,S) -> {noreply,S}.
 restore_saved(#{remembered := #{config := Config}=Saved}=S) ->
     case ba_saved_sessions:forgotten(maps:get(session,Saved,undefined)) of
         true -> {noreply,forget(S)};
@@ -111,6 +141,7 @@ restore(Config,S) ->
         end
     end.
 stop(S) ->
+    [publish(S#{state := leaving}) || maps:get(state,S)=:=active],
     case maps:find(monitor,S) of {ok,Ref} -> demonitor(Ref,[flush]);error -> ok end,
     %% Hand the departure promise to the direct paths before stopping them.
     case ba_session_scope:whereis(ba_gossip) of
@@ -121,6 +152,7 @@ stop(S) ->
     supervisor:delete_child(ba_session_scope:ref(ba_session_sup),ba_session_runtime_sup),
     ba_reception:reset(),(maps:with([remembered],S))#{state => idle,connection_state => unavailable}.
 activate(Config,S) ->
+    publish(S#{state := starting}),
     ba_session_scope:set_env(session_membership,Config),
     Result=supervisor:start_child(ba_session_scope:ref(ba_session_sup),#{id => ba_session_runtime_sup,
         start => {ba_session_runtime_sup,start_link,[]},restart => temporary,
@@ -145,19 +177,21 @@ description(#{mode := create,name := Name}=C) -> #{name => Name,config => C};
 description(#{mode := join,invitation := Link}=C) ->
     {_,I}=ba_invitation:parse_invitation(Link),
     #{name => maps:get(<<"name">>,I),session => maps:get(<<"session">>,I),config => C}.
-connection_view(#{remembered := undefined}) -> #{state => idle};
-connection_view(#{remembered := Saved}=S) ->
-    {State,Discovery}=case maps:get(state,S) of
-        active -> case membership_status() of
-            #{state := ended} -> {unavailable,undefined};
-            #{state := ending} -> {unavailable,undefined};
+connection_view(S) ->
+    Session=case maps:get(state,S) of active -> membership_status();_ -> #{} end,
+    connection_projection(maps:merge(connection_details(S),S),Session).
+
+connection_projection(#{owner := Owner,owner_name := Label}=Join,Session) ->
+    {State,Discovery}=case maps:get(state,Join) of
+        active -> case Session of
+            #{state := End} when End=:=ended;End=:=ending -> {unavailable,undefined};
             #{state := authorized,neighbour_discovery := D} -> {joined,D};
             _ -> {rejoining,undefined}
         end;
-        idle -> {maps:get(connection_state,S),undefined}
+        starting -> {rejoining,undefined};
+        leaving -> {leaving,undefined};
+        idle -> {maps:get(connection_state,Join),undefined}
     end,
-    Owner=owner_id(Saved),
-    Label=maps:get(owner_name,Saved,owner_fallback(Owner)),
     Message=case {State,Discovery} of
         {joined,searching} -> <<"Looking for neighbours…"/utf8>>;
         {joined,no_neighbours} -> <<"No neighbour reached">>;
@@ -165,9 +199,11 @@ connection_view(#{remembered := Saved}=S) ->
         {rejoining,_} -> <<"Rejoining Session…"/utf8>>;
         {unavailable,_} -> <<"Could not reconnect to ",Label/binary,". That Device is unavailable or the Session has ended.">>;
         {failed,_} -> <<"Could not restore the saved connection. Paste its invitation to join or start a fresh gathering.">>;
+        {leaving,_} -> <<"Leaving Session…"/utf8>>;
         {idle,_} -> <<"Previous Session remembered">>
     end,
-    (maps:with([name,session],Saved))#{state => State,message => Message,owner => Owner,owner_name => Label}.
+    (maps:with([name,session],Join))#{state => State,message => Message,owner => Owner,owner_name => Label};
+connection_projection(_,_) -> #{state => idle}.
 owner_id(#{config := #{invitation := Link}}) ->
     try {_,I}=ba_invitation:parse_invitation(Link),maps:get(<<"authority">>,I) catch _:_ -> <<>> end;
 owner_id(_) -> <<>>.

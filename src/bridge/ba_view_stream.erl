@@ -73,7 +73,8 @@ look(Send, Sent) ->
     Next.
 
 watch(Ids,Old) ->
-    Keys=[ba_audio_receiver_state,ba_audio_handler_state,ba_audio_control_state],
+    Keys=[ba_audio_receiver_state,ba_audio_handler_state,ba_audio_control_state,
+          ba_join_state,ba_membership_state,ba_direct_path_state],
     [ba_session_scope:run(Id,fun() -> [ba_published_state:subscribe(K) || K <- Keys] end) || Id <- Ids--Old],
     [ba_session_scope:run(Id,fun() -> [ba_published_state:unsubscribe(K) || K <- Keys] end) || Id <- Old--Ids],
     Ids.

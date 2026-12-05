@@ -1,6 +1,6 @@
 """Capture and check one on-air window in the Session load regression."""
 import asyncio
-from collections import Counter, defaultdict
+from collections import Counter, defaultdict, deque
 import json
 import secrets
 import time
@@ -55,6 +55,13 @@ async def exercise(peers, publisher, seconds, output):
     quiet, initial, failures = await read_graphs(peers, publisher, output / "connections-quiet.json")
     failures.extend(check_session_graph(quiet, initial, publisher.id, on_air=False))
     failures.extend(await check_monitor_graph(publisher, initial, output / "monitor-quiet.json", on_air=False))
+    await probe(publisher, "load_network_workers_pause", paused=True)
+    try:
+        frame = await asyncio.wait_for(device_command(publisher, "snapshot"), 2)
+        if frame["session"]["state"] != "authorized" or not frame["direct"]:
+            failures.append("published membership or path state was unavailable while its owner was paused")
+    finally:
+        await probe(publisher, "load_network_workers_pause", paused=False)
     print(f"Recording {seconds:g}s of on-air activity in {output}", flush=True)
     await asyncio.gather(*(probe(p, "load_audio_record", path=str(output / f"{p.id}.jsonl")) for p in peers))
     began = time.time_ns() // 1000
@@ -80,6 +87,9 @@ async def exercise(peers, publisher, seconds, output):
         failures.extend(local_failures)
         failures.extend(check_session_graph(graph, initial, publisher.id, on_air=True))
         failures.extend(await check_monitor_graph(publisher, initial, output / "monitor-on-air.json", on_air=True))
+    except Exception as error:
+        print(f"On-air checks interrupted: {error}", flush=True)
+        raise
     finally:
         # Release the audio workload before draining the trace files. Events
         # at or after the window's cutoff are excluded from the assertions.
@@ -218,6 +228,10 @@ def summarize(events, neighbours, is_publisher):
     closed_connections = {}
     seek_submissions = []
     seek_signatures = []
+    queued_seeks = defaultdict(deque)
+    handler_start = {}
+    queue_delays = []
+    handler_times = defaultdict(list)
     final_neighbours = set(neighbours)
     confirmed = set()
     initial_standbys = set()
@@ -247,6 +261,18 @@ def summarize(events, neighbours, is_publisher):
                     offered[event["subject"]].add(value["attempt"])
         elif kind == "seek_submitted":
             seek_submissions.append(event["at_us"])
+            queued_seeks[event["peer"], event["search"]].append(event["at_us"])
+        elif kind == "gossip_handler_started":
+            handler_start[event["pid"], event["handler"]] = event
+            if event["handler"] == "handle_cast":
+                queue = queued_seeks[event["peer"], event["search"]]
+                if queue:
+                    queue_delays.append(event["at_us"] - queue.popleft())
+        elif kind == "gossip_handler_finished":
+            start = handler_start.pop((event["pid"], event["handler"]), None)
+            if start:
+                label = start.get("via", "seek")
+                handler_times[label].append(event["at_us"] - start["at_us"])
         elif kind == "duplicates":
             duplicate_batches[event["pid"]] += len(event["observations"])
             dropped[event["pid"]] = max(dropped[event["pid"]], event["dropped"])
@@ -320,6 +346,8 @@ def summarize(events, neighbours, is_publisher):
         "promised_to_deliver": {p: sorted(attempts) for p, attempts in offered.items()},
         "min_seek_gap_ms": None if seek_gap is None else seek_gap / 1000,
         "min_seek_submission_gap_ms": None if submission_gap is None else submission_gap / 1000,
+        "gossip_timing": {"seek_queue": timing_sample(queue_delays),
+                          **{f"{kind}_handler": timing_sample(times) for kind, times in handler_times.items()}},
         "closed_provider_connections": [
             {"listener": provider_connections[c][0], "attempt": provider_connections[c][1],
              "conn": c, "audio_sent": record["audio_sent"], "audio_send_errors": record["audio_send_errors"]}
@@ -331,6 +359,10 @@ def summarize(events, neighbours, is_publisher):
 
 def minimum_gap(times):
     return min((b - a for a, b in zip(times, times[1:])), default=None)
+
+
+def timing_sample(times):
+    return {"count": len(times), "max_ms": max(times, default=0) / 1000}
 
 
 def inspect_connections(graph, publisher, rows, output):

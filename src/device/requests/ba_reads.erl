@@ -30,9 +30,10 @@ start_link() -> gen_server:start_link(ba_session_scope:registration(?MODULE),?MO
 
 %% {ok,Value} | {error,Reason}. Read: #{<<"read">> => <<"capabilities">>,
 %% <<"metrics">> => boolean()} or #{<<"read">> => <<"inspect">>, Query...}.
-read(Peer,Read,Timeout) ->
+read(Peer,Read,Timeout) when is_integer(Timeout),Timeout>0 ->
     ok=valid(Read),true=ba_hex:valid(Peer,64),
-    try gen_server:call(ba_session_scope:ref(?MODULE),{read,Peer,Read},Timeout)
+    Deadline=erlang:monotonic_time(millisecond)+min(Timeout,?TIMEOUT_MS),
+    try gen_server:call(ba_session_scope:ref(?MODULE),{read,Peer,Read,Deadline},Timeout)
     catch exit:{timeout,_} -> {error,timeout};exit:_ -> {error,unavailable} end.
 
 %% The request's payload, as a record carries it.
@@ -50,18 +51,29 @@ answered(Author,Id,N,Value) -> gen_server:cast(ba_session_scope:ref(?MODULE),{bl
 
 init([]) -> {ok,#{waiting => #{}}}.
 
-handle_call({read,Peer,Read},From,#{waiting := W}=S) ->
-    Id=ask(Peer,Read),
-    erlang:send_after(?RETRY_MS,self(),{retry,Id}),
-    erlang:send_after(?TIMEOUT_MS,self(),{timeout,Id}),
-    {noreply,S#{waiting := W#{Id => #{from => From,peer => Peer,read => Read,blocks => #{},last => undefined}}}};
+handle_call({read,Peer,Read,Deadline},From,#{waiting := W}=S) ->
+    Remaining=Deadline-erlang:monotonic_time(millisecond),
+    case Remaining>0 of
+        true -> start_read(Peer,Read,Deadline,From,Remaining,W,S);
+        false -> {reply,{error,timeout},S}
+    end;
 handle_call(_,_,S) -> {reply,{error,unsupported},S}.
+
+start_read(Peer,Read,Deadline,From,Remaining,W,S) ->
+    Id=ask(Peer,Read),
+    [erlang:send_after(?RETRY_MS,self(),{retry,Id}) || Remaining>?RETRY_MS],
+    erlang:send_after(Remaining,self(),{timeout,Id}),
+    {noreply,S#{waiting := W#{Id => #{from => From,peer => Peer,read => Read,deadline => Deadline,blocks => #{},last => undefined}}}}.
 
 handle_cast({block,Peer,Id,N,#{<<"data">> := Data,<<"more">> := More}},#{waiting := W}=S) ->
     case maps:find(Id,W) of
-        {ok,#{peer := Peer,blocks := B}=R} ->
-            Next=R#{blocks := B#{N => Data},last := case More of false -> N;true -> maps:get(last,R) end},
-            {noreply,S#{waiting := complete(Id,Next,W)}};
+        {ok,#{peer := Peer,blocks := B,deadline := Deadline}=R} ->
+            case erlang:monotonic_time(millisecond)<Deadline of
+                true ->
+                    Next=R#{blocks := B#{N => Data},last := case More of false -> N;true -> maps:get(last,R) end},
+                    {noreply,S#{waiting := complete(Id,Next,W)}};
+                false -> handle_info({timeout,Id},S)
+            end;
         _ -> {noreply,S}
     end;
 handle_cast(_,S) -> {noreply,S}.
@@ -69,10 +81,15 @@ handle_cast(_,S) -> {noreply,S}.
 %% Still incomplete: the same read once more, under a new request ID.
 handle_info({retry,Id},#{waiting := W}=S) ->
     case maps:take(Id,W) of
-        {#{peer := Peer,read := Read}=R,Rest} ->
-            New=ask(Peer,Read),
-            erlang:send_after(?TIMEOUT_MS-?RETRY_MS,self(),{timeout,New}),
-            {noreply,S#{waiting := Rest#{New => R#{blocks := #{},last := undefined}}}};
+        {#{peer := Peer,read := Read,deadline := Deadline}=R,Rest} ->
+            Remaining=Deadline-erlang:monotonic_time(millisecond),
+            case Remaining>0 of
+                true ->
+                    New=ask(Peer,Read),
+                    erlang:send_after(Remaining,self(),{timeout,New}),
+                    {noreply,S#{waiting := Rest#{New => R#{blocks := #{},last := undefined}}}};
+                false -> handle_info({timeout,Id},S)
+            end;
         error -> {noreply,S}
     end;
 handle_info({timeout,Id},#{waiting := W}=S) ->

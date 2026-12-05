@@ -8,7 +8,7 @@
 %% deliver/1); nothing here waits for another Device.
 -module(ba_session).
 -behaviour(gen_server).
--export([start_link/0,status/0,current/0,audio_view/0,invite/1,ban/2,forget/1,resend_chat/0,media_connected/1]).
+-export([start_link/0,status/0,published_status/0,published_privileges/0,current/0,audio_view/0,invite/1,ban/2,forget/1,resend_chat/0,media_connected/1]).
 -export([init/1,handle_call/3,handle_cast/2,handle_info/2,format_status/1]).
 %% Shared Session view and persistence, called within this process.
 -export([changed/1,contacts/1,publish/1,checkpoint/1]).
@@ -27,7 +27,8 @@ media_connected(Peer) -> gen_server:cast(ba_session_scope:ref(?MODULE),{media_co
 init([]) ->
     {Pub,Private} = ba_authentication:identity(),Id = binary:encode_hex(Pub),
     {ok,Config} = ba_session_scope:get_env(session_membership),
-    {ok,boot(Config,#{id => Id,private => Private,rejected => 0})}.
+    _=ba_published_state:open(ba_membership_state),
+    {ok,publish_status(boot(Config,#{id => Id,private => Private,rejected => 0}))}.
 %% Creating writes the permanent link; the creator then participates like anyone.
 boot(#{mode := create,name := Name,receptions := URLs} = Config,#{id := Id} = S) ->
     ok = ba_invitation:urls(URLs),true = ba_session_records:valid_name(Name),
@@ -62,9 +63,32 @@ start(Link,I,Primary,#{id := Id}=S) ->
     ok = ba_reception:advertise(maps:get(cap,Ready)),
     publish(checkpoint(ba_privileges:promise_held(Ready))).
 
-handle_call(Request,From,S) -> audio_changed(S,on_call(Request,From,S)).
-handle_cast(Request,S) -> audio_changed(S,on_cast(Request,S)).
-handle_info(Message,S) -> audio_changed(S,ba_neighbours:info(Message,S)).
+handle_call(Request,From,S) -> publish_result(S,audio_changed(S,on_call(Request,From,S))).
+handle_cast(gossip_changed,S) -> publish_result(undefined,audio_changed(S,on_cast(gossip_changed,S)));
+handle_cast(Request,S) -> publish_result(S,audio_changed(S,on_cast(Request,S))).
+handle_info(Message,S) -> publish_result(S,audio_changed(S,ba_neighbours:info(Message,S))).
+
+publish_result(Old,{reply,_,Next}=Result) when Old=/=Next -> publish_status(Next),Result;
+publish_result(Old,{noreply,Next}=Result) when Old=/=Next -> publish_status(Next),Result;
+publish_result(_,Result) -> Result.
+
+publish_status(S) ->
+    Status=status_view(S),
+    Privileges=maps:get(device_privileges,view(S)),
+    ok=ba_published_state:publish(ba_membership_state,#{status => Status,privileges => Privileges}),
+    S.
+
+published_status() ->
+    case ba_published_state:read(ba_membership_state) of
+        {ok,#{value := #{status := Status}}} -> with_device_facts(Status);
+        unknown -> #{state => ending}
+    end.
+
+published_privileges() ->
+    case ba_published_state:read(ba_membership_state) of
+        {ok,#{value := #{status := #{state := authorized},privileges := Privileges}}} -> Privileges;
+        _ -> #{}
+    end.
 
 audio_changed(S,{reply,_,Next}=Result) -> audio_changed(S,Next),Result;
 audio_changed(S,{noreply,Next}=Result) -> audio_changed(S,Next),Result;
@@ -88,6 +112,17 @@ audio_changed(S,Next) ->
         end
     end.
 
+status_view(S) ->
+    #{id => maps:get(id,S),session => maps:get(session,S),privileges => ba_privileges:names(maps:get(held,S)),
+        grant_holders => ba_privileges:grant_holders(S),name => ba_session_records:name(S),owner => maps:get(authority,S),
+        requests => ba_privileges:open_requests(S),
+        state => maps:get(state,S),grant_holder_present => grant_holder_present(S),
+        members => ba_neighbours:known(S),participants => maps:get(present,S),neighbour_discovery => ba_neighbours:discovery_status(S),
+        rejected => maps:get(rejected,S)}.
+
+with_device_facts(#{members := Members}=Status) ->
+    Status#{device_facts => maps:with(Members,ba_gossip:values(<<"device">>))}.
+
 audio_view(S) ->
     OnAir=lists:member(<<"on_air">>,maps:get(held,S)),
     Current=case S of
@@ -97,14 +132,7 @@ audio_view(S) ->
     {OnAir,Current}.
 
 on_call(audio_view,_,S) -> {reply,audio_view(S),S};
-on_call(status,_,S) ->
-    {reply,#{id => maps:get(id,S),session => maps:get(session,S),privileges => ba_privileges:names(maps:get(held,S)),
-        grant_holders => ba_privileges:grant_holders(S),name => ba_session_records:name(S),owner => maps:get(authority,S),
-        requests => ba_privileges:open_requests(S),
-        state => maps:get(state,S),grant_holder_present => grant_holder_present(S),
-        members => ba_neighbours:known(S),participants => maps:get(present,S),neighbour_discovery => ba_neighbours:discovery_status(S),
-        device_facts => maps:with(ba_neighbours:known(S),ba_gossip:values(<<"device">>)),
-        rejected => maps:get(rejected,S)},S};
+on_call(status,_,S) -> {reply,with_device_facts(status_view(S)),S};
 on_call(current,_,#{state := authorized} = S) -> {reply,{ok,view(S)},S};
 on_call(current,_,S) -> {reply,{error,maps:get(state,S)},S};
 %% Every participant holds the same permanent link and may share it.
