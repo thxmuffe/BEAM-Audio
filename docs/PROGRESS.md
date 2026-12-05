@@ -19,6 +19,15 @@ Permission revocation still waits for a verified stop in the configuration
 owner. Some media startup and routing calls remain synchronous in their
 workers. The source change has no on-device iPhone hang trace.
 
+Regression 16 reproduced a broadcast stall. A supervised Session worker
+tried to read Device-wide consent from its Session scope. The configuration
+now reads the shared published table explicitly. The focused consent and
+audio control tests passed, including a read from a supervised Session worker.
+The macOS loopback rerun passed the full 30-second audio phase. All 15
+listeners rendered the tone, five mirrors sent audio, and no duplicates
+were observed. The Monitor collected all 16 graph reports both before and
+during the broadcast.
+
 ## Neighbour discovery with addressed callbacks — 2026-12-05
 
 A Device takes a fresh Reception sample and uses one search ID across its

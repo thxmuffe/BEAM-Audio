@@ -68,6 +68,14 @@ device_wide_consent_test() ->
         ok=In(A,fun() -> ba_device_state:capability(broadcast,true) end),
         ?assert(maps:get(broadcast,In(A,fun ba_device_state:consent/0))),
         ?assertNot(maps:get(broadcast,In(B,fun ba_device_state:consent/0))),
+        %% A supervised Session process inherits its scope from its parents.
+        %% It must still be able to read Device-wide consent without a call.
+        Parent=self(),Join=In(A,fun() -> ba_session_scope:whereis(ba_join) end),
+        _=sys:replace_state(Join,fun(State) ->
+            Parent ! {worker_consent,ba_session_scope:current(),ba_device_state:consent()},State
+        end),
+        receive {worker_consent,A,Consent} -> ?assertMatch(#{microphone := true,broadcast := true},Consent)
+        after 1000 -> error(no_worker_consent) end,
         ok=In(B,fun() -> ba_device_state:capability(microphone,false) end),
         ?assertNot(maps:get(microphone,In(A,fun ba_device_state:consent/0))),
         ?assertEqual({error,local_approval_required},ba_device_config:undo(#{})),

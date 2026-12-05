@@ -23,7 +23,7 @@ consent() -> gen_server:call(ba_session_scope:ref(?MODULE),consent).
 snapshot() -> gen_server:call(ba_session_scope:ref(?MODULE),snapshot).
 published() -> maps:get(configuration,copy(),#{}).
 copy() ->
-    case ba_session_scope:run(undefined,fun() -> ba_published_state:read(ba_configuration_state) end) of
+    case ba_published_state:read_shared(ba_configuration_state) of
         {ok,#{value := Published}} -> Published;
         unknown -> #{}
     end.

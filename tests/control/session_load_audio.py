@@ -38,15 +38,18 @@ async def await_audio_control(peer, request_id, enabled):
         frame = await device_command(peer, "snapshot")
         handler = frame.get("handler", {})
         control = handler.get("audio_controls", {}).get("current", {}).get("broadcast", {})
+        broadcast = handler.get("audio", {}).get("broadcast", {})
         if control.get("request_id") == request_id:
             if control["state"] == "completed":
                 expected = "running" if enabled else "disabled"
-                if handler.get("audio", {}).get("broadcast", {}).get("state") == expected:
+                if broadcast.get("state") == expected:
                     return
             elif control["state"] in ("failed", "superseded"):
                 raise RuntimeError(f"Audio control did not complete: {control}")
         await asyncio.sleep(.1)
-    raise RuntimeError(f"Audio control {request_id} did not complete in 10 seconds")
+    consent = frame.get("consent", {}).get("broadcast")
+    raise RuntimeError(f"Audio control {request_id} did not complete in 10 seconds: "
+                       f"command={control}, broadcast={broadcast}, consent={consent}")
 
 
 async def exercise(peers, publisher, seconds, output):
