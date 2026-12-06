@@ -1071,6 +1071,13 @@ playing stream, and the screen. Measure with Xcode's Energy Impact gauge and
 Instruments (Energy Log, Time Profiler, Network) on a real iPhone: idle in a
 Session, listening, listening with three inputs, and in the background.
 
+**Response-time reports grow with Devices² (built 2026-12-06; verify).** A
+Device more than 25 ms faster than a recent report now stays quiet (see
+[PROGRESS](PROGRESS.md#quieter-response-time-reports--2026-12-06)). Check at
+100 and 150 Devices that `response` gossip drops and the missing frames heard
+at 100 go away. Trade-off: each Device's `measured` average now covers only the
+slow reporters.
+
 **Topology.** Clock master on an ON AIR Device: see [Playback clock](#playback-clock-owner-approved-2026-12-01-measure-first).
 
 **Store distribution and invitation links (2027).** https invitation links on an

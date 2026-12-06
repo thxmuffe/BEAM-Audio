@@ -1,5 +1,18 @@
 # Current implementation and validation
 
+## Quieter response-time reports — 2026-12-06
+
+A 150-Device regression timed out on air: graph reads slowed from about 1 s to
+58 s while the Mac used half its cores. In 110 s, 4,160 `response` reports
+reached every Device about 2.3 times each: 1.44M arrivals, 92% of all gossip.
+Only the slowest fresh report sets the response time, so
+`ba_response_time:report/2` now stays quiet while this Device is more than
+25 ms faster than another Device's report from the last 12 s. Unit test:
+`a_device_clearly_faster_than_a_recent_report_stays_quiet_test`. The signed
+exchange check in `session-load.py` now prints why a Device failed it. Not yet
+verified at 100 or 150 Devices. `ba_audio_worker_tests` and
+`ba_audio_restore_events_tests` fail before and after this change.
+
 ## 75-Device regression timing — 2026-12-06
 
 `./scripts/regress-test 75 15` now passes; 75 30 failed before. Causes, all in

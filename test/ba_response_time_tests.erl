@@ -91,6 +91,20 @@ stable_measurements_are_coalesced_but_changes_and_refresh_are_sent_test() ->
         receive {'$gen_cast',{make,session,<<"response">>,_}} -> ok after 100 -> error(refresh_not_sent) end
     end) after unregister(ba_gossip) end.
 
+a_device_clearly_faster_than_a_recent_report_stays_quiet_test() ->
+    true=register(ba_gossip,self()),
+    try with_state(fun(S) ->
+        {noreply,Heard}=report(<<"slow">>,1,300000000,now_ms(),S#{writer := false}),
+        Fast=ba_response_time:report({1,100000000},Heard),
+        receive {'$gen_cast',{make,session,<<"response">>,_}} -> error(fast_report_sent) after 0 -> ok end,
+        ?assertNot(is_map_key(last_sent,Fast)),
+        _=ba_response_time:report({1,290000000},Fast),
+        receive {'$gen_cast',{make,session,<<"response">>,_}} -> ok after 100 -> error(close_report_missing) end,
+        {noreply,Stale}=report(<<"slow">>,1,300000000,now_ms()-13000,S#{writer := false}),
+        _=ba_response_time:report({1,100000000},Stale),
+        receive {'$gen_cast',{make,session,<<"response">>,_}} -> ok after 100 -> error(report_after_stale_missing) end
+    end) after unregister(ba_gossip) end.
+
 two_second_delay_settles_under_three_seconds_test() ->
     with_membership(fun() -> with_state(fun(S) ->
         {noreply,Up}=report(<<"listener">>,1,2000000000,now_ms(),S),

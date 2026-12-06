@@ -11,6 +11,7 @@ import statistics
 import subprocess
 import sys
 import tempfile
+from collections import Counter
 import time
 
 HERE = Path(__file__).resolve().parent
@@ -113,16 +114,22 @@ async def exercise(args, paths, state, url, devices, sntp):
     requests = asyncio.Semaphore(64)
 
     async def exchange(peer):
+        peer.failure = "no answer to the neighbour read"
         local = await peer.ask("load_neighbours")
         if local.get("session") != session:
+            peer.failure = f"not in the Session: {str(local)[:120]}"
             return False
         candidates = [n for n in local["neighbours"] if n in ids and n != peer.id]
         if not candidates:
+            peer.failure = "no neighbours yet"
             return False
         # Rotate on failure instead of retrying the same neighbour forever.
         other = candidates[peer.attempts % len(candidates)]
         peer.attempts += 1
-        return (await peer.ask("capabilities", peer=other)).get("ok", False)
+        peer.failure = f"no answer from neighbour {other[:12]} ({len(candidates)} neighbours)"
+        reply = await peer.ask("capabilities", peer=other)
+        peer.failure = f"neighbour {other[:12]} read failed: {str(reply)[:160]}"
+        return reply.get("ok", False)
 
     async def converge(group, operation, end):
         reached = []
@@ -150,7 +157,8 @@ async def exercise(args, paths, state, url, devices, sntp):
     exchanges, no_exchange = await converge(joined, exchange, time.monotonic() + args.phase_timeout)
     print(f"{result_label(not no_exchange)}: Signed peer exchanges {len(exchanges)}/{args.devices}", flush=True)
     if no_exchange:
-        print(f"  Devices without signed exchange: {', '.join(p.id for p in no_exchange)}", flush=True)
+        for p in no_exchange:
+            print(f"  Device without signed exchange: {p.id[:12]}: {getattr(p, 'failure', 'not checked')}", flush=True)
         return 1
 
     # A non-creator also publishes; every other Device must see that same line.
@@ -173,6 +181,8 @@ async def exercise(args, paths, state, url, devices, sntp):
         for task in pending:
             task.cancel()
         graph = {reads[task]: task.result() for task in done if not task.exception()}
+        read_errors = Counter(f"{type(task.exception()).__name__}: {task.exception()}"[:200]
+                              for task in done if task.exception())
         reachable, frontier = {publisher.id}, [publisher.id]
         for node in frontier:
             for neighbour in graph.get(node, []):
@@ -186,6 +196,8 @@ async def exercise(args, paths, state, url, devices, sntp):
     if len(graph) != args.devices:
         print(f"  {args.devices - len(graph)} Devices did not answer the neighbour read within "
               f"{args.phase_timeout:g}s; slowest answer {max(answer_s.values(), default=0):.1f}s", flush=True)
+        for error, count in read_errors.most_common(3):
+            print(f"  {count} reads failed: {error}", flush=True)
     if len(reachable) != args.devices:
         if unreachable := sorted(set(graph) - reachable):
             print(f"  Devices unreachable from publisher: {', '.join(unreachable)}", flush=True)

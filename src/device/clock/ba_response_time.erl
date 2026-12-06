@@ -261,7 +261,10 @@ cancel_report_timer(undefined) -> ok;
 cancel_report_timer({_,Timer}) -> erlang:cancel_timer(Timer).
 
 %% This Device's newest batch, as an observation for the Session. While the
-%% network settles the batch is measured and discarded.
+%% network settles the batch is measured and discarded. Only the slowest
+%% recent delay sets the response time, so a Device clearly faster than one
+%% heard in the last ?FRESH_MS stays quiet: reports stop growing with
+%% Devices squared.
 report(Measurement,S) ->
     case {Measurement,now_utc() < maps:get(settle_until,S)} of
         {{0,_},_} -> S;
@@ -269,7 +272,13 @@ report(Measurement,S) ->
         {{Count,Sum},false} ->
             Rev=max(now_utc(),maps:get(report_revision,S)+1),
             Mean=Sum/Count,Now=now_ms(),
-            Send=case maps:get(last_sent,S,undefined) of
+            #{entries := Heard}=Observations=maps:get(observations,S),
+            Slower=case ba_observations:slowest(Observations#{entries := maps:remove(maps:get(self,S),Heard)},
+                                                now_utc()-?FRESH_MS) of
+                {Slowest,_} -> Mean<Slowest-?REPORT_CHANGE_NS;
+                undefined -> false
+            end,
+            Send=not Slower andalso case maps:get(last_sent,S,undefined) of
                 undefined -> true;
                 {Previous,At,N} -> N<2 orelse abs(Mean-Previous)>=?REPORT_CHANGE_NS orelse Now-At>=?REPORT_REFRESH_MS
             end,
