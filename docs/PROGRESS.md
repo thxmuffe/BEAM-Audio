@@ -1,5 +1,25 @@
 # Current implementation and validation
 
+## 75-Device regression timing — 2026-12-06
+
+`./scripts/regress-test 75 15` now passes; 75 30 failed before. Causes, all in
+the test harness or collection timing, not the Devices (a sampled failing run
+used about one of ten cores):
+- Every probe request waited at most 20 s, so a Monitor collection allowed
+  ~28 s was abandoned. Requests with `t_max_ms` now wait that much longer.
+- The one-shot Monitor graph waited to its deadline even when complete. It now
+  ends once every Device named as a neighbour in the reports has reported
+  (75/75 in 2.5–3.2 s instead of 22–30 s). A first version that waited for the
+  "known members" ended at 6/75: a Device knows only its own neighbours.
+- The UDP reachability check discarded a whole round when one Device's read was
+  slow, reporting 1/75. Each answer now counts on its own (75/75 within 10 s);
+  a failure reports how many Devices did not answer and the slowest answer.
+- The tone plays for half the phase limit. At 75 Devices audio paths to every
+  listener, standbys included, opened after 7.5–8.0 s, then the Monitor took
+  ~3 s, so 10 s is too short for the on-air phase and 15 s passes.
+Runs do not share state: each has its own state folder, Reception, identities
+and processes.
+
 ## Audio counters in graph nodes — 2026-12-06
 
 The regression no longer asks the native engine for status or levels. The

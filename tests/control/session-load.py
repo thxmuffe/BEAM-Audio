@@ -155,21 +155,24 @@ async def exercise(args, paths, state, url, devices, sntp):
 
     # A non-creator also publishes; every other Device must see that same line.
     publisher = joined[-1]
+    answer_s = {}
     async def links(peer):
         async with requests:
-            return (await peer.ask("load_udp_neighbours")).get("neighbours", [])
+            started = time.monotonic()
+            neighbours = (await peer.ask("load_udp_neighbours")).get("neighbours", [])
+            answer_s[peer.id] = max(answer_s.get(peer.id, 0), time.monotonic() - started)
+            return neighbours
 
     # UDP fanout needs an actual route. Signed reads can pass via Reception
     # before ICE connects; give the graph its own bounded setup window.
     ready_by = time.monotonic() + args.phase_timeout
     while True:
-        reads_timed_out = False
-        try:
-            graph_rows = await asyncio.wait_for(asyncio.gather(*(links(p) for p in joined)),
-                                                max(.001, ready_by - time.monotonic()))
-        except asyncio.TimeoutError:
-            graph_rows, reads_timed_out = [[] for _ in joined], True
-        graph = dict(zip((p.id for p in joined), graph_rows))
+        # Each Device's answer counts on its own: one slow Device must not hide the rest.
+        reads = {asyncio.create_task(links(p)): p.id for p in joined}
+        done, pending = await asyncio.wait(reads, timeout=max(.001, ready_by - time.monotonic()))
+        for task in pending:
+            task.cancel()
+        graph = {reads[task]: task.result() for task in done if not task.exception()}
         reachable, frontier = {publisher.id}, [publisher.id]
         for node in frontier:
             for neighbour in graph.get(node, []):
@@ -180,11 +183,12 @@ async def exercise(args, paths, state, url, devices, sntp):
             break
         await asyncio.sleep(.5)
     print(f"{result_label(len(reachable) == args.devices)}: Devices reachable over UDP {len(reachable)}/{args.devices}", flush=True)
-    if reads_timed_out:
-        print(f"  UDP neighbour reads did not finish within {args.phase_timeout:g}s; reachability unknown", flush=True)
-        return 1
+    if len(graph) != args.devices:
+        print(f"  {args.devices - len(graph)} Devices did not answer the neighbour read within "
+              f"{args.phase_timeout:g}s; slowest answer {max(answer_s.values(), default=0):.1f}s", flush=True)
     if len(reachable) != args.devices:
-        print(f"  Devices unreachable from publisher: {', '.join(sorted(ids - reachable))}", flush=True)
+        if unreachable := sorted(set(graph) - reachable):
+            print(f"  Devices unreachable from publisher: {', '.join(unreachable)}", flush=True)
         return 1
     print("Sending one chat line", flush=True)
     message = "load:" + secrets.token_hex(8)
@@ -237,7 +241,7 @@ async def exercise(args, paths, state, url, devices, sntp):
                       "join_accepted": len(joined), "signed_round_trips": len(exchanges),
                       "join_to_exchange_s": timing(exchanges, start),
                       "chat_received": len(delivery_seconds), "chat_expected": args.devices - 1,
-                      "udp_edges_at_send": sum(map(len, graph_rows)),
+                      "udp_edges_at_send": sum(map(len, graph.values())),
                       "udp_reachable_at_send": len(reachable),
                       "chat_cutoff_s": args.chat_timeout,
                       "chat_delivery_s": timing(list(delivery_seconds.values()), 0),

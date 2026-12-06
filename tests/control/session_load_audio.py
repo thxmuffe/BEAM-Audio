@@ -117,8 +117,9 @@ async def exercise(peers, publisher, seconds, output, loss=0):
         failures.extend(on_air_failures)
         if on_air_failures:
             return False
-        print(f"Playing for {seconds:g}s", flush=True)
-        await asyncio.sleep(seconds)
+        # The tone plays for half the time limit; the other phases keep the whole limit.
+        print(f"Playing for {seconds / 2:g}s", flush=True)
+        await asyncio.sleep(seconds / 2)
         # Each Device's graph node carries its published audio counters and
         # meters; read them while the tone still plays.
         playing, _, playing_failures = await read_graphs(peers, publisher, output / "connections-playing.json")
@@ -180,6 +181,9 @@ async def collect_graphs(peers, publisher, initial, output, phase, on_air, timeo
             # not prove multiple providers, so this is not itself an assertion.
             settled = ready and (not on_air or standby_paths_settled(graph, expected, publisher.id))
             if settled or not on_air or time.monotonic() - started >= timeout - reserve:
+                if on_air:
+                    print(f"{phase}: audio paths {'ready' if ready else 'not ready'} after "
+                          f"{time.monotonic() - started:.1f}s ({attempt} graph reads)", flush=True)
                 errors.extend(graph_errors)
                 if on_air and not graph_errors and not ready:
                     errors.append("on-air connections did not begin sending audio before the deadline")

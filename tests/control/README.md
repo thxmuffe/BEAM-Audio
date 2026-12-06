@@ -85,7 +85,8 @@ memory where available. A smaller run does not establish 1000-Device capacity.
 At 16 and 100 Devices the creator also goes on air with the native engine's test
 tone. Build the native audio engine first, or set `BA_AUDIO_ENGINE` to an
 existing build. Listeners authorize speaker playback before the source goes
-on air. The test records the next 30 seconds (`--audio-seconds`) and checks
+on air. Each phase may take `--audio-seconds` (default 30); the tone plays for
+half of that, and the test prints how long the audio paths took to open. It checks
 that every listener opened its speaker, accepted audio and measured the
 tone at native output. It also checks for a matching signed delivery promise
 for each listener, paced feed requests and a maximum of two upstream workers.
