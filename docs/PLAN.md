@@ -17,6 +17,11 @@ history and the 2026-11-21 on-device checklists, is in git history.
 
 ## Now
 
+Use `./scripts/regress-test` to prepare the local Reception and run the
+200-Device, 90-second audio regression; a complete passing run is still pending.
+The owner's 16-Device run subsequently produced no audio sends; inspect why
+publisher ICE connections were replaced before attempting another large run.
+
 Graph zoom now scales positions while keeping strokes, markers and labels at
 fixed screen sizes. Check this visually after rebuilding.
 

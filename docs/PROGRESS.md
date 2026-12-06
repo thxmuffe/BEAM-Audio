@@ -1,5 +1,23 @@
 # Current implementation and validation
 
+## Regression command — 2026-12-06
+
+`scripts/regress-test` compiles the control runtime and local Reception before
+running the Session load test. It defaults to 200 Devices and 90 seconds of
+audio; positional arguments select another count and duration. Shell syntax was
+checked; the regression itself was not run. The native engine must be built first.
+It now ends with an explicit PASS or FAIL, including preparation errors, while
+preserving the exit status.
+
+The owner's later 16-Device run (`session-load-audio-_qf7cx5d`) passed join,
+signed exchange, chat, clock and 16/16 Monitor report collection, but failed
+audio and both on-air graph assertions. The publisher generated capture frames
+but sent zero audio packets. Four direct listeners obtained promises and opened
+speakers; no packets arrived, so they could not become forwarding providers and
+the other 11 had no confirmed provider to request. The final graph shows all
+four provider endpoints replacing connections (current path `none`, old
+connection retained); the trace does not establish why. No fix is verified.
+
 ## Regression 100: ICE setup and published graph reads — 2026-12-06
 
 The saved failure trace showed providers with a connected host route waiting

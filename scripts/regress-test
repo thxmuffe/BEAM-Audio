@@ -1,0 +1,23 @@
+#!/bin/sh
+set -eu
+
+root=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
+devices=${1:-200}
+seconds=${2:-90}
+
+report() {
+    status=$?
+    trap - EXIT
+    if [ "$status" -eq 0 ]; then
+        printf '\nPASS: regression completed successfully.\n'
+    else
+        printf '\nFAIL: regression did not pass (exit %s). See the output above for details.\n' "$status" >&2
+    fi
+    exit "$status"
+}
+trap report EXIT
+
+cd "$root"
+rebar3 compile
+(cd services/reception && mix deps.get && mix compile)
+python3 tests/control/session-load.py --devices "$devices" --audio-seconds "$seconds"

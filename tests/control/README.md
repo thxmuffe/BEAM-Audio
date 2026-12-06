@@ -20,6 +20,13 @@ The repository runner includes both by default; the Session load test is the reg
 
 ## Session load (regression level)
 
+On macOS, `./scripts/regress-test` prepares the control runtime and local
+Reception, then runs 200 Devices with 90 seconds of audio. To choose another
+size and audio duration, use `./scripts/regress-test 16 30`. The native audio
+engine must already be built; see the audio engine build instructions below.
+The command ends with PASS or FAIL and preserves the failing exit status, including
+when preparation fails; detailed audio and graph failures are printed above it.
+
 The repository runner registers this test at 16, 100 and 1000 Devices as
 the regression level: `python3 scripts/run-tests.py --all` runs them after
 the automatic tests; a plain run leaves them out. A size whose Devices need
