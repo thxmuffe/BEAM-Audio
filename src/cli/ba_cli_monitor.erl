@@ -24,8 +24,16 @@ run(A,Root) ->
             io:put_chars(standard_error,"Connecting CLI to the Session (audio stays disabled)...\n"),
             choose(A,Root)
     end,
-    follow_chat(Name,filename:join([Root,"builds/live/chat.log"])),
-    loop(Name,A#{snapshot_path => ba_cli_store:monitor_snapshot_path(Name)},maps:get(metrics,A,false),#{}).
+    case maps:get(output,A,undefined) of
+        %% Every Device's published state, gathered by gossip and merged; done
+        %% when every named neighbour has reported (at most 10 s).
+        "graph" ->
+            R=ba_cli:request(Name,#{<<"method">> => <<"session_connection_graph">>}),
+            io:put_chars([json:encode(maps:get(<<"result">>,R)),$\n]);
+        undefined ->
+            follow_chat(Name,filename:join([Root,"builds/live/chat.log"])),
+            loop(Name,A#{snapshot_path => ba_cli_store:monitor_snapshot_path(Name)},maps:get(metrics,A,false),#{})
+    end.
 %% Live tests: every chat entry the monitored Device sees is appended to a file
 %% Claude can read while the owner tests. One line per entry, never rewritten.
 follow_chat(Name,Path) ->

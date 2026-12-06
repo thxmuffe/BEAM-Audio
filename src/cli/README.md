@@ -147,6 +147,7 @@ beamaudio new device --devicename owner --createsession --reception ws://127.0.0
 beamaudio devices 100 --devicename owner --reception ws://127.0.0.1:PORT/reception
 beamaudio devices 20 --devicename owner   # stops device-100 down to device-21
 beamaudio devices 0                       # stops them all
+beamaudio kill device --all               # test teardown: nothing left running
 ```
 
 `devices COUNT` keeps `device-1` to `device-COUNT` (`--prefix NAME` for
@@ -204,6 +205,17 @@ stderr, with an exception tag and source locations. They are separate from the
 background Device's `runtime.log`; private exception terms/arguments are omitted.
 The OpenSound launcher keeps its Device alive if the monitor fails unexpectedly.
 Restart the launcher to reconnect the display, or stop the named Device explicitly.
+
+To collect the whole Session's graph once, as JSON, and exit:
+
+```sh
+beamaudio monitor --output graph --devicename monitor > graph.json
+```
+
+The Device gossips a collect request; every Device answers with its published
+state (its neighbours and direct paths, audio counters and clock) and the
+answers are merged into one graph. It is done when every Device named as a
+neighbour has reported, or after 10 s; `coverage.missing` lists who did not.
 
 To monitor an existing local Device directly, including while idle:
 
@@ -454,7 +466,10 @@ identity seed. The Unix socket is random per instance and mode 0600; commands
 also verify the recorded instance. Do not copy an identity into simultaneous VMs.
 
 `stop device --devicename test1,test2` leaves/ends gatherings and waits for local
-teardown; `kill device ...` explicitly terminates the verified runtime process.
+teardown. `kill device ...` (macOS, Linux) ends the runtime processes at once with
+SIGKILL, found by the random instance on their command line, so also one that is
+frozen or still starting, and removes their process records; use `kill device --all`
+at test teardown to leave nothing running. On Windows it asks the Device to end itself.
 `--all` affects only this CLI's managed names. Stopping a Device preserves its Session return intent and privileges.
 Names, identity and Device audio settings/history remain. Run `new device`
 again under the same name to load those settings and return to saved Sessions,
@@ -504,9 +519,8 @@ cannot revive a Session, bypass OS permissions or restore packet/clock state.
 
 An externally killed VM may leave `running.json`/`launch.json` and its socket.
 Duplicate/stale records are rejected rather than risking two VMs sharing an
-identity. Inspect the private log and verify the old process is gone before
-removing those runtime records/socket; keep `identity.seed`. This first version
-has no automatic stale-record recovery or remote force-kill fallback.
+identity. `kill device --devicename NAME` clears them (reporting `gone`) and keeps
+`identity.seed`.
 
 Expected native write/closure failures fence and flush affected playback, report
 an error and retry through the receiver without restarting Sources or

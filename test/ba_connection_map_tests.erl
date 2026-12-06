@@ -32,6 +32,19 @@ graph_nodes_carry_audio_measurements_test() ->
     TooLong=Remote#{<<"audio_measurements">> := #{<<"speaker_start_ms">> => lists:duplicate(17,hd(History))}},
     ?assertEqual(error,ba_connection_map:decode_report(ba_connection_map:encode_report(TooLong),Peer,<<"session">>)).
 
+%% The clock travels with the node; a report without it (an older Device) still decodes.
+graph_nodes_carry_the_clock_test() ->
+    Peer=binary:copy(<<"B">>,64),
+    Remote=(snapshot(Peer,[],[]))#{<<"relayed">> => []},
+    Clock=#{<<"synchronized">> => true,<<"ntp_readings">> => 3,<<"error">> => <<"timeout">>},
+    WithClock=Remote#{<<"clock">> => Clock},
+    {ok,Decoded}=ba_connection_map:decode_report(ba_connection_map:encode_report(WithClock),Peer,<<"session">>),
+    {ok,#{devices := #{Peer := #{<<"clock">> := Clock}}}}=ba_connection_map:merge([Decoded]),
+    ?assertMatch({ok,_},ba_connection_map:decode_report(ba_connection_map:encode_report(Remote),Peer,<<"session">>)),
+    [?assertEqual(error,ba_connection_map:decode_report(ba_connection_map:encode_report(Remote#{<<"clock">> => Bad}),Peer,<<"session">>))
+        || Bad <- [Clock#{<<"secret">> => 1},Clock#{<<"ntp_readings">> := -1},Clock#{<<"error">> := binary:copy(<<"x">>,65)},
+                   maps:remove(<<"synchronized">>,Clock)]].
+
 reports_one_sided_edges_in_a_local_graph_test() ->
     A=snapshot(<<"a">>,[<<"b">>],[endpoint(<<"provider">>,<<"b">>,<<"attempt">>,true,7)]),
     {ok,Graph}=ba_connection_map:merge([A]),

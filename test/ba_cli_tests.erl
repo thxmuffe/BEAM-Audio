@@ -52,8 +52,29 @@ devices_command_test() ->
     ?assertMatch({ok,#{count := 100,prefix := "device",reception := "http://127.0.0.1:8080"},["beamaudio","devices"],_},
         argparse:parse(["devices","100","--reception","http://127.0.0.1:8080"],Spec,#{progname => "beamaudio"})),
     ?assertMatch({error,_},argparse:parse(["devices","-1"],Spec,#{progname => "beamaudio"})),
+    ?assertMatch({ok,#{output := "graph",devicename := "monitor"},["beamaudio","monitor"],_},
+        argparse:parse(["monitor","--output","graph","--devicename","monitor"],Spec,#{progname => "beamaudio"})),
+    ?assertMatch({error,_},argparse:parse(["monitor","--output","table"],Spec,#{progname => "beamaudio"})),
     Running=["CLI","ba-monitor-AB","device-1","device-3","device-12","device-x","other-2"],
     ?assertEqual({["device-2","device-4"],["device-12"]},ba_cli:devices_plan("device",Running,4)),
     ?assertEqual({[],["device-12","device-3","device-1"]},ba_cli:devices_plan("device",Running,0)),
     ?assertEqual({[],[]},ba_cli:devices_plan("device",["device-1","device-2"],2)),
     ?assertEqual({["Azure-1"],[]},ba_cli:devices_plan("Azure",Running,1)).
+
+%% A record whose VM is gone (killed outside the CLI) is cleared; identity stays.
+kill_clears_stale_record_test() ->
+    Home=filename:join("/tmp","ba-cli-kill-"++integer_to_list(erlang:unique_integer([positive]))),
+    Old=os:getenv("BA_CLI_HOME"),os:putenv("BA_CLI_HOME",Home),
+    try
+        Instance=binary_to_list(binary:encode_hex(crypto:strong_rand_bytes(16))),
+        {ok,"stale",Dir}=ba_cli_store:reserve("stale",false,#{instance => list_to_binary(Instance)}),
+        ok=file:write_file(filename:join(Dir,"identity.seed"),<<"kept">>),
+        ?assertEqual(["stale"],ba_cli_store:names()),
+        ?assertEqual(gone,ba_cli:kill_process("stale")),
+        ?assertEqual([],ba_cli_store:names()),
+        ?assert(filelib:is_regular(filename:join(Dir,"identity.seed"))),
+        ?assertEqual(stopped,ba_cli:kill_process("stale"))
+    after
+        case Old of false -> os:unsetenv("BA_CLI_HOME");_ -> os:putenv("BA_CLI_HOME",Old) end,
+        file:del_dir_r(Home)
+    end.

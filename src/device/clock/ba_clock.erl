@@ -9,7 +9,7 @@
 %% as the first answer from the time server, steps it.
 -module(ba_clock).
 -behaviour(gen_server).
--export([start_link/0,id/0,session_time/1,presentation/1,status/0,resync/1,network_changed/0]).
+-export([start_link/0,id/0,session_time/1,presentation/1,status/0,published/0,resync/1,network_changed/0]).
 -export([init/1,handle_call/3,handle_cast/2,handle_info/2,terminate/2]).
 -define(TIMELINE,<<"utc">>).
 -define(STEP_NS,50000000).
@@ -36,6 +36,16 @@ presentation(Times) ->
         _ -> {error,clock_or_offset_unavailable}
     end.
 
+%% For the Session graph: the published copy only, in wire form; nothing is asked.
+published() ->
+    D=snapshot(),
+    Base=#{<<"synchronized">> => maps:is_key(mapping,D),<<"ntp_readings">> => maps:get(ntp_readings,D,0)},
+    case maps:get(last_error,D,null) of
+        null -> Base;
+        E when is_atom(E) -> Base#{<<"error">> => atom_to_binary(E)};
+        E when is_tuple(E),tuple_size(E)>0,is_atom(element(1,E)) -> Base#{<<"error">> => atom_to_binary(element(1,E))};
+        _ -> Base#{<<"error">> => <<"failed">>}
+    end.
 status() ->
     case snapshot() of
         #{mapping := M,synced_at := At}=D ->

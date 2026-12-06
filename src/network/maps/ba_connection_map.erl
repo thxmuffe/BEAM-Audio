@@ -124,7 +124,8 @@ decode_report(Data,Device,Session) ->
     try
         #{<<"at_us">> := At,<<"direct">> := Direct,<<"neighbours">> := Neighbours,<<"relayed">> := Relayed,
           <<"media">> := Media,<<"errors">> := Errors}=Report=ba_cose:decode(report_data(Data)),
-        true=is_integer(At) andalso At>0 andalso map_size(Report)=:=6+map_size(maps:with([<<"audio_measurements">>,<<"audio">>],Report)),
+        true=is_integer(At) andalso At>0 andalso map_size(Report)=:=6+map_size(maps:with([<<"audio_measurements">>,<<"audio">>,<<"clock">>],Report)),
+        true=valid_clock(maps:get(<<"clock">>,Report,#{<<"synchronized">> => false,<<"ntp_readings">> => 0})),
         true=valid_measurements(maps:get(<<"audio_measurements">>,Report,#{})),
         true=valid_audio(maps:get(<<"audio">>,Report,#{})),
         true=lists:all(fun(Id) -> ba_hex:valid(Id,64) end,Direct++Neighbours++Relayed),
@@ -163,6 +164,14 @@ valid_endpoint(#{<<"peer">> := Peer,<<"role">> := Role,<<"attempt">> := Attempt,
 valid_endpoint(_) -> false.
 
 valid_counter(N) -> is_integer(N) andalso N>=0.
+
+valid_clock(#{<<"synchronized">> := Synced,<<"ntp_readings">> := N}=C) ->
+    is_boolean(Synced) andalso valid_counter(N) andalso
+    case maps:find(<<"error">>,C) of
+        error -> map_size(C)=:=2;
+        {ok,E} -> map_size(C)=:=3 andalso is_binary(E) andalso byte_size(E)=<64
+    end;
+valid_clock(_) -> false.
 
 valid_measurements(M) when is_map(M),map_size(M)=<8 ->
     lists:all(fun({Name,History}) ->
@@ -205,7 +214,7 @@ snapshot() ->
             {ok,#{<<"device">> => binary:encode_hex(Public),<<"session">> => Session,<<"at_us">> => At,
                   <<"neighbours">> => Neighbours,<<"direct">> => Direct,<<"relayed">> => Relayed,<<"media">> => Media,
                   <<"errors">> => Errors,<<"audio_measurements">> => measurements(),
-                  <<"audio">> => audio()}};
+                  <<"audio">> => audio(),<<"clock">> => ba_clock:published()}};
         _ -> {error,no_authorized_membership}
     end.
 
@@ -341,7 +350,7 @@ add_snapshot(#{<<"device">> := Device,<<"direct">> := Direct,<<"media">> := Work
     end,Neighbours,[{P,direct} || P <- Direct]++[{P,server} || P <- Relayed--Direct]++
         [{P,missing} || P <- Missing]),
     NextMedia=lists:foldl(fun(Worker,Acc) -> add_endpoint(Device,Worker,Acc) end,Media,Workers),
-    {Devices#{Device => maps:with([<<"at_us">>,<<"neighbours">>,<<"errors">>,<<"audio_measurements">>,<<"audio">>],Snapshot)},
+    {Devices#{Device => maps:with([<<"at_us">>,<<"neighbours">>,<<"errors">>,<<"audio_measurements">>,<<"audio">>,<<"clock">>],Snapshot)},
      NextNeighbours,NextMedia}.
 
 neighbour_route(Reports) ->

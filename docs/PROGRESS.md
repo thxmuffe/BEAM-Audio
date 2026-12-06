@@ -1,5 +1,22 @@
 # Current implementation and validation
 
+## Test Devices through the CLI — 2026-12-06
+
+Toward a regression run entirely through `beamaudio`: `beamaudio devices N`
+keeps `device-1`…`device-N` in the Session of the running Monitor (or
+`--devicename`), starting the missing ones at once and stopping the highest
+first; `0` stops all. `kill device` now ends the VMs with SIGKILL, found by the
+random instance on their command line (so also a frozen or starting one), and
+clears their records: `kill device --all` is the test teardown.
+`monitor --output graph` prints the Session graph once, as JSON (the existing
+`session_connection_graph` collect). Each Device's graph report now carries its
+clock from the published copy (synchronized, time-server readings, last
+error), optional so older Devices' reports still decode. CLI output is UTF-8
+(a "…" was printed as `\x{2026}`, invalid JSON). Checked by hand with a local
+Reception: 20 Devices joined in 1.9 s; the graph of 9 Devices took 2.3 s, all
+reported and synchronized; 4 Devices, one frozen with SIGSTOP, killed in
+0.3 s with nothing left. Next: the graph-based regression.
+
 ## Neighbour search keeps trying — 2026-12-06
 
 In 100-Device runs 1–5 Devices had no neighbour 20 s after joining. One such

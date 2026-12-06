@@ -2,7 +2,7 @@
 -module(ba_cli).
 -export([main/2,spec/1,new_device/2,request/2,timeout/1]).
 -ifdef(TEST).
--export([devices_plan/3]).
+-export([devices_plan/3,kill_process/1]).
 -endif.
 main(Args,Root) ->
     %% Compact invitations omit the default Reception; parsing needs app defaults
@@ -53,6 +53,8 @@ spec(Root) ->
           #{name => no_user_state,long => "-no-user-state",action => {store,true},default => false,
             help => "Ignore remembered monitor Session and automatic observer selection; do not save this selection."},
           #{name => once,long => "-once",action => {store,true},default => false},
+          #{name => output,long => "-output",type => {string,["graph"]},
+            help => "graph: collect the whole Session's graph once, print it as JSON and exit."},
           #{name => metrics,long => "-metrics",action => {store,true},default => false},
           #{name => details,long => "-details",action => {store,true},default => false,
             help => "Show signing ID prefixes and any reported delay when space allows."},
@@ -110,7 +112,7 @@ spec(Root) ->
       "wait" => #{commands => #{"device" => Device(fun(A) -> emit(wait(names(A),maps:get(until,A),timeout(A))) end,
           [#{name => until,long => "-until",type => {string,["endpoint","admitted","ready","audio-flowing"]},default => "ready"}])}},
       "stop" => #{commands => #{"device" => Device(fun(A) -> stop(A,<<"stop">>) end,[#{name => all,long => "-all",action => {store,true},default => false}])}},
-      "kill" => #{commands => #{"device" => Device(fun(A) -> stop(A,<<"kill">>) end,[#{name => all,long => "-all",action => {store,true},default => false}])}}
+      "kill" => #{commands => #{"device" => Device(fun kill/1,[#{name => all,long => "-all",action => {store,true},default => false}])}}
     }}.
 %% A reusable, audio-disabled CLI Device. Its own saved Sessions return at
 %% startup. On first use, the monitor's selected invitation is also useful.
@@ -402,6 +404,31 @@ call_device(A) ->
 stop(A,Method) ->
     Ns=case maps:get(all,A,false) of true -> ba_cli_store:names();false -> names(A) end,
     emit(stop_names(Ns,Method,timeout(A))).
+%% The OS processes themselves, found by the random instance on their command
+%% line (so also one that is still starting or no longer answers), and their
+%% records, so nothing stale is left. (Windows: the Device is asked, as for stop.)
+kill(A) ->
+    Ns=case maps:get(all,A,false) of true -> ba_cli_store:names();false -> names(A) end,
+    case os:type() of
+        {unix,_} -> emit([#{device => list_to_binary(N),state => kill_process(N)} || N <- Ns]);
+        _ -> emit(stop_names(Ns,<<"kill">>,timeout(A)))
+    end.
+kill_process(N) ->
+    case ba_cli_store:read(N) of
+        {error,not_running} -> stopped;
+        Read ->
+            R=case Read of {ok,Record} -> Record;_ -> #{} end,
+            Instance=binary_to_list(maps:get(<<"instance">>,R,<<>>)),
+            Pids=case re:run(Instance,"^[0-9A-F]{32}$",[{capture,none}]) of
+                %% [X]YZ matches XYZ but not the shell running this pgrep.
+                match -> string:lexemes(os:cmd("pgrep -f '["++[hd(Instance)]++"]"++tl(Instance)++"'"),"\n");
+                nomatch -> []
+            end,
+            _=[os:cmd("/bin/kill -KILL "++P) || P <- Pids],
+            _=[ba_cli_store:remove(binary_to_list(S)) || S <- [maps:get(<<"socket">>,R,null)],is_binary(S)],
+            ok=ba_cli_store:remove_records(N),
+            case Pids of [] -> gone;_ -> killed end
+    end.
 %% Ask every Device first, then wait for them together.
 stop_names(Ns,Method,Timeout) ->
     Asked=[try request(N,#{<<"method">> => Method}),N catch throw:{cli_error,_,D} -> #{device => list_to_binary(N),error => D} end || N <- Ns],
