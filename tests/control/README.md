@@ -164,3 +164,6 @@ edges. These checks use published control state and graph snapshots, not an
 independent enumeration of native resources. The audio measurements include
 both the on-air graph collection and the requested playback interval. Use a
 longer limit when the chosen Device count or host needs more time.
+The on-air snapshot is retried while paths open; a portion of the collection
+deadline is reserved for the Monitor graph. Standby paths are given time to
+appear, without treating neighbour count alone as proof of available providers.

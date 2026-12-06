@@ -142,9 +142,31 @@ async def exercise(peers, publisher, seconds, output):
 async def collect_graphs(peers, publisher, initial, output, phase, on_air, timeout):
     async def collect():
         started = time.monotonic()
-        graph, neighbours, errors = await read_graphs(peers, publisher, output / f"connections-{phase}.json")
-        expected = neighbours if initial is None else initial
-        errors.extend(check_session_graph(graph, expected, publisher.id, on_air=on_air))
+        attempt = 0
+        previous = None
+        # Leave time for the Monitor's independent collection in the same
+        # deadline. Keep only the last snapshot for the later assertions.
+        reserve = min(1.0, timeout / 4)
+        while True:
+            attempt += 1
+            path = output / f"connections-{phase}-attempt-{attempt}.json"
+            graph, neighbours, errors = await read_graphs(peers, publisher, path)
+            if previous is not None:
+                previous.unlink()
+            previous = path
+            expected = neighbours if initial is None else initial
+            graph_errors = check_session_graph(graph, expected, publisher.id, on_air=on_air)
+            ready = not graph_errors and (not on_air or on_air_connections_ready(graph, expected, publisher.id))
+            # Give standby paths time to appear too. Multiple neighbours do
+            # not prove multiple providers, so this is not itself an assertion.
+            settled = ready and (not on_air or standby_paths_settled(graph, expected, publisher.id))
+            if settled or not on_air or time.monotonic() - started >= timeout - reserve:
+                errors.extend(graph_errors)
+                if on_air and not graph_errors and not ready:
+                    errors.append("on-air connections did not begin sending audio before the deadline")
+                break
+            await asyncio.sleep(min(.2, max(0, timeout - reserve - (time.monotonic() - started))))
+        previous.replace(output / f"connections-{phase}.json")
         remaining_ms = int((timeout - (time.monotonic() - started) - min(.25, timeout/10)) * 1000)
         if remaining_ms <= 0:
             errors.append(f"{phase}: no time left to collect the Monitor graph")
@@ -156,6 +178,25 @@ async def collect_graphs(peers, publisher, initial, output, phase, on_air, timeo
         return await asyncio.wait_for(collect(), timeout)
     except asyncio.TimeoutError:
         raise RuntimeError(f"{phase}: graph collection exceeded {timeout:g}s") from None
+
+
+def on_air_connections_ready(graph, expected, publisher):
+    edges = graph["stream_graph"]["edges"]
+    for device in set(expected) - {publisher}:
+        active = [edge for edge in edges if edge["listener"] == device and edge["open"] and not edge["held"]]
+        if len(active) != 1 or not active[0].get("audio_sent"):
+            return False
+    return True
+
+
+def standby_paths_settled(graph, expected, publisher):
+    edges = graph["stream_graph"]["edges"]
+    for device in set(expected) - {publisher}:
+        neighbours = graph["devices"].get(device, {}).get("neighbours", [])
+        if len(neighbours) >= UPSTREAM_LIMIT and sum(edge["listener"] == device and edge["open"]
+                                                    for edge in edges) < UPSTREAM_LIMIT:
+            return False
+    return True
 
 
 def report_checks(label, failures):

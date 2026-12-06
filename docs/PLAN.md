@@ -17,9 +17,8 @@ history and the 2026-11-21 on-device checklists, is in git history.
 
 ## Now
 
-Verify the revised regression sequence in a user-run load test: the second
-argument sets each state-change and graph deadline and the playback duration.
-Check on-air and off-air graphs and confirm stream teardown within that limit.
+The five-Device regression now passes with a five-second limit. Verify the
+revised deadlines and graph retries with a larger Device count when needed.
 
 Graph nodes show available published peak levels; manually verify the graph on
 the target apps, including compact cards, stale readings and Devices with no

@@ -1,4 +1,5 @@
 import unittest
+import tempfile
 from types import SimpleNamespace
 from unittest.mock import patch
 
@@ -64,14 +65,60 @@ class GraphDeadlineTests(unittest.IsolatedAsyncioTestCase):
         async def monitor(_requester, _expected, _path, **options):
             observed.append(options)
             return []
-        with patch("session_load_audio.read_graphs", return_value=(graph, {"A": []}, [])), \
+        async def read(_peers, _publisher, path):
+            path.write_text("{}")
+            return graph, {"A": []}, []
+        with tempfile.TemporaryDirectory() as directory, \
+             patch("session_load_audio.read_graphs", side_effect=read), \
              patch("session_load_audio.check_monitor_graph", side_effect=monitor):
-            _, neighbours, failures = await collect_graphs([], SimpleNamespace(id="A"), None, Path("."), "quiet", False, 2)
+            _, neighbours, failures = await collect_graphs([], SimpleNamespace(id="A"), None, Path(directory), "quiet", False, 2)
         self.assertEqual(neighbours, {"A": []})
         self.assertEqual(failures, [])
         self.assertEqual(observed[0]["deadline_s"], 2)
         self.assertGreater(observed[0]["max_ms"], 0)
         self.assertLessEqual(observed[0]["max_ms"], 2000)
+
+    async def test_on_air_graph_is_retried_until_audio_is_sending(self):
+        graph = {"devices": {"A": {}, "B": {}},
+                 "neighbour_graph": {"nodes": ["A", "B"], "edges": [{"a": "A", "b": "B", "route": "direct"}]},
+                 "stream_graph": {"nodes": ["A", "B"], "edges": []}}
+        calls = []
+        async def read(_peers, _publisher, path):
+            calls.append(path)
+            path.write_text("{}")
+            if len(calls) == 2:
+                graph["stream_graph"]["edges"].append({"provider": "A", "listener": "B", "open": True,
+                                                         "held": False, "audio_sent": 1})
+            return graph, {"A": ["B"], "B": ["A"]}, []
+        with tempfile.TemporaryDirectory() as directory, \
+             patch("session_load_audio.read_graphs", side_effect=read), \
+             patch("session_load_audio.check_monitor_graph", return_value=[]):
+            _, _, failures = await collect_graphs([], SimpleNamespace(id="A"), {"A": [], "B": []},
+                                                   Path(directory), "on-air", True, 2)
+            self.assertTrue((Path(directory) / "connections-on-air.json").exists())
+        self.assertEqual(len(calls), 2)
+        self.assertEqual(failures, [])
+
+    async def test_on_air_graph_gives_standby_time_to_open(self):
+        graph = {"devices": {"A": {}, "B": {"neighbours": ["A", "C"]}},
+                 "neighbour_graph": {"nodes": ["A", "B"], "edges": [{"a": "A", "b": "B", "route": "direct"}]},
+                 "stream_graph": {"nodes": ["A", "B"], "edges": [
+                     {"provider": "A", "listener": "B", "open": True, "held": False, "audio_sent": 1}]}}
+        calls = []
+        async def read(_peers, _publisher, path):
+            calls.append(path)
+            path.write_text("{}")
+            if len(calls) == 2:
+                graph["stream_graph"]["edges"].append({"provider": "C", "listener": "B", "open": True,
+                                                         "held": True, "audio_sent": 0})
+            return graph, {"A": ["B"], "B": ["A"]}, []
+        with tempfile.TemporaryDirectory() as directory, \
+             patch("session_load_audio.read_graphs", side_effect=read), \
+             patch("session_load_audio.check_monitor_graph", return_value=[]):
+            _, _, failures = await collect_graphs([], SimpleNamespace(id="A"), {"A": [], "B": []},
+                                                   Path(directory), "on-air", True, 2)
+        self.assertEqual(len(calls), 2)
+        self.assertEqual(failures, [])
 
 
 if __name__ == "__main__":

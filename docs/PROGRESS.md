@@ -8,10 +8,17 @@ limit, plays for that duration, then shares the same limit between off-air
 confirmation and checking that all published media workers and connections
 are gone. It collects the off-air graphs within the same limit and
 asserts that no stream edges remain. These checks do not independently
-enumerate native resources. The updated sequence needs a full regression run.
-Six focused assertion tests passed, including graph deadlines and teardown;
-the test probes compiled and the Python files passed syntax checks. The wrapper
-also applies the supplied limit to join, peer exchange, routes and chat.
+enumerate native resources. The on-air graph is sampled repeatedly until each
+listener has an active sending path, giving standby paths time to appear while
+reserving part of the deadline for the Monitor. The wrapper also applies the
+supplied limit to join, peer exchange, routes and chat.
+
+Eight focused tests passed. `./scripts/regress-test 5 5` passed in
+`session-load-audio-peqkvl5j`: four listeners received and rendered the tone,
+the graph recorded four active and four standby streams, all five Monitor
+reports arrived, and off-air teardown and graphs passed. An earlier run passed
+the active-path graph but sampled before standby paths opened; the graph retry
+was adjusted before the passing run. No larger run was performed.
 
 ## Audio levels in connection graphs — 2026-12-06
 
