@@ -55,10 +55,11 @@ def settle(ops, host):
 
 
 def shrink(ops, hosts, count):
-    """Drop every number above `count`, highest VMs first; a VM left with none is deleted."""
+    """Drop every number above `count`, highest VMs first; a VM left with none is deleted,
+    also one that had none already (an earlier run stopped before deleting it)."""
     for host in reversed(list(hosts)):
         keep = {n for n in host.numbers if n <= count}
-        if keep == host.numbers:
+        if keep and keep == host.numbers:
             continue
         if keep:
             ops.set_target(host, keep)

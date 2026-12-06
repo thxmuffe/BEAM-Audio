@@ -60,6 +60,12 @@ class PlacementTest(unittest.TestCase):
         lp.set_count(ops, hosts, 0)
         self.assertEqual((hosts, ops.deleted), ([], ["ba-dev-3", "ba-dev-2", "ba-dev-1"]))
 
+    def test_a_vm_left_without_devices_is_deleted(self):
+        ops, hosts = FakeOps(25), [lp.Host("ba-dev-1", "10.0.0.1")]
+        ops.target["ba-dev-1"] = set()
+        lp.set_count(ops, hosts, 0)
+        self.assertEqual((hosts, ops.deleted), ([], ["ba-dev-1"]))
+
     def test_growing_uses_the_room_in_the_last_vm_before_a_new_one(self):
         ops, hosts = FakeOps(25), []
         lp.set_count(ops, hosts, 30)
