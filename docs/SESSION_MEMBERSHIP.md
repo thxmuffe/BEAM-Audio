@@ -92,6 +92,8 @@ The first mutually accepted neighbour lets it exchange Session gossip. The
 default target of four adds redundancy, and one search lasts at most
 20 seconds. The invitation certificate establishes authorization before
 neighbour discovery so other Devices can find an isolated Device.
+The current search, retry and connection deadlines are listed in
+[operation timing](OPERATION_TIMING.md#neighbour-discovery).
 Session records such as active publications spread by gossip (`ba_gossip`).
 Device facts, presence and playback status stay on direct links. Each Device
 keeps live facts about itself and its neighbours. The app lists Devices it

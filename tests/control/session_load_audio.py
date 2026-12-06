@@ -4,6 +4,7 @@ from collections import Counter, defaultdict, deque
 import json
 import secrets
 import time
+from console_output import result_label
 
 UPSTREAM_LIMIT = 2
 MONITOR_MAX_MS = 10000
@@ -77,6 +78,8 @@ async def exercise(peers, publisher, seconds, output):
                            for p in peers if p is not publisher)), seconds)
     _, initial, failures = await collect_graphs(peers, publisher, None, output, "quiet", False, seconds)
     report_checks("Quiet graph checks", failures)
+    if failures:
+        return False
     await probe(publisher, "load_network_workers_pause", paused=True)
     try:
         frame = await asyncio.wait_for(device_command(publisher, "snapshot"), seconds)
@@ -84,6 +87,9 @@ async def exercise(peers, publisher, seconds, output):
             failures.append("published membership or path state was unavailable while its owner was paused")
     finally:
         await probe(publisher, "load_network_workers_pause", paused=False)
+    if failures:
+        report_checks("Published state checks", failures)
+        return False
     print(f"Recording on-air activity in {output}", flush=True)
     await asyncio.gather(*(probe(p, "load_audio_record", path=str(output / f"{p.id}.jsonl")) for p in peers))
     off_confirmed = False
@@ -109,6 +115,8 @@ async def exercise(peers, publisher, seconds, output):
         monitor_end = time.time_ns() // 1000
         report_checks("On-air graph checks", on_air_failures)
         failures.extend(on_air_failures)
+        if on_air_failures:
+            return False
         print(f"Playing for {seconds:g}s", flush=True)
         await asyncio.sleep(seconds)
         off_started = time.monotonic()
@@ -120,10 +128,14 @@ async def exercise(peers, publisher, seconds, output):
         teardown_failures = await check_stream_teardown(peers, timeout=max(.001, seconds-(time.monotonic()-off_started)))
         report_checks("Off-air stream teardown", teardown_failures)
         failures.extend(teardown_failures)
+        if teardown_failures:
+            return False
         print(f"Collecting off-air graphs (maximum {seconds:g}s)", flush=True)
         _, _, off_air_failures = await collect_graphs(peers, publisher, initial, output, "off-air", False, seconds)
         report_checks("Off-air graph checks", off_air_failures)
         failures.extend(off_air_failures)
+        if off_air_failures:
+            return False
     except Exception as error:
         print(f"Audio checks interrupted: {error}", flush=True)
         raise
@@ -200,9 +212,9 @@ def standby_paths_settled(graph, expected, publisher):
 
 
 def report_checks(label, failures):
-    print(f"{'FAIL' if failures else 'PASS'}: {label}", flush=True)
+    print(f"{result_label(not failures)}: {label}", flush=True)
     for failure in failures:
-        print(f"  FAIL: {failure}", flush=True)
+        print(f"  {result_label(False)}: {failure}", flush=True)
 
 
 async def read_graphs(peers, requester, path):
@@ -314,13 +326,13 @@ def analyze_audio(graph, publisher, initial, began, seconds, output, graph_failu
         native_summary[op] = {"attempts": len(readings), "failed": errors, "over_500_ms": slow,
                               "max_ms": round(max(durations, default=0)/1000, 3),
                               "p95_ms": round(durations[(len(durations)-1)*95//100]/1000, 3) if durations else None}
-        print(f"  {'PASS' if readings and not errors and not slow else 'FAIL'}: {op}: {len(readings)-errors}/{len(readings)} succeeded, "
+        print(f"  {result_label(readings and not errors and not slow)}: {op}: {len(readings)-errors}/{len(readings)} succeeded, "
               f"{slow} exceeded 500 ms; "
               f"p95 {native_summary[op]['p95_ms']} ms, max {native_summary[op]['max_ms']} ms", flush=True)
     native_ok=all(native[op] and native_summary[op]["failed"] == 0 and native_summary[op]["over_500_ms"] == 0 for op in native)
     sample_gaps=[row["sample_gap_ms"] for row in rows.values() if row["sample_gap_ms"] is not None]
     sampling_ok=len(sample_gaps)==len(rows) and max(sample_gaps,default=0)<=SAMPLE_GAP_LIMIT_MS
-    print(f"  {'PASS' if sampling_ok else 'FAIL'}: Sampling cadence: {len(sample_gaps)}/{len(rows)} Devices "
+    print(f"  {result_label(sampling_ok)}: Sampling cadence: {len(sample_gaps)}/{len(rows)} Devices "
           f"with at least two samples, max gap {max(sample_gaps,default=0):.1f} ms "
           f"(limit {SAMPLE_GAP_LIMIT_MS} ms)", flush=True)
     result = {"publisher": publisher, "started_us": began, "seconds": seconds, **counts,
@@ -338,14 +350,14 @@ def analyze_audio(graph, publisher, initial, began, seconds, output, graph_failu
         ("Audio received", sum(r["audio_received"] for r in listeners)),
         ("Tone rendered", sum(r["rendered_tone"] for r in listeners)),
     ):
-        print(f"  {'PASS' if count == len(listeners) else 'FAIL'}: {label} {count}/{len(listeners)}", flush=True)
+        print(f"  {result_label(count == len(listeners))}: {label} {count}/{len(listeners)}", flush=True)
     problems=Counter(failure for row in rows.values() for failure in row["failures"])
     if problems:
         print("  Additional per-device assertion failures:", flush=True)
         for failure,count in sorted(problems.items()):
-            print(f"    FAIL: {failure} ({count} Device{'s' if count != 1 else ''})", flush=True)
+            print(f"    {result_label(False)}: {failure} ({count} Device{'s' if count != 1 else ''})", flush=True)
     else:
-        print("  PASS: All remaining per-device assertions", flush=True)
+        print(f"  {result_label(True)}: All remaining per-device assertions", flush=True)
     print("Audio and connection counters:", flush=True)
     print(json.dumps({
         "audio_listeners": len(listeners),

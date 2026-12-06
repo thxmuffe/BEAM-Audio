@@ -17,6 +17,14 @@ history and the 2026-11-21 on-device checklists, is in git history.
 
 ## Now
 
+Allow graph collection callers with an explicit expected Device ID set to
+finish when all complete reports arrive; preserve deadline-based collection
+for callers without that knowledge. Verify missing and multi-block reports
+before using it in the regression. See [operation timing](OPERATION_TIMING.md).
+
+Verify fail-fast regression behavior in a future run, including Device cleanup
+after a failed signed exchange and off-air cleanup after a failed graph check.
+
 The five-Device regression now passes with a five-second limit. Verify the
 revised deadlines and graph retries with a larger Device count when needed.
 

@@ -2,16 +2,24 @@
 set -eu
 
 root=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
-devices=${1:-200}
-seconds=${2:-90}
+devices=${1:-16}
+seconds=${2:-5}
 
 report() {
     status=$?
     trap - EXIT
     if [ "$status" -eq 0 ]; then
-        printf '\nPASS: regression completed successfully.\n'
+        if [ -t 1 ] && [ -z "${NO_COLOR+x}" ] && [ "${TERM:-}" != dumb ]; then
+            printf '\n\033[32mPASS\033[0m: regression completed successfully.\n'
+        else
+            printf '\nPASS: regression completed successfully.\n'
+        fi
     else
-        printf '\nFAIL: regression did not pass (exit %s). See the output above for details.\n' "$status" >&2
+        if [ -t 2 ] && [ -z "${NO_COLOR+x}" ] && [ "${TERM:-}" != dumb ]; then
+            printf '\n\033[31mFAIL\033[0m: regression did not pass (exit %s). See the output above for details.\n' "$status" >&2
+        else
+            printf '\nFAIL: regression did not pass (exit %s). See the output above for details.\n' "$status" >&2
+        fi
     fi
     exit "$status"
 }

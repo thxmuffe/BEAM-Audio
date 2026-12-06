@@ -21,6 +21,7 @@ import local_reception
 from local_sntp import SntpServer
 from session_device import VM_FLAGS, start as start_device
 import session_load_audio
+from console_output import result_label
 
 BATCH = 16
 
@@ -101,7 +102,11 @@ async def exercise(args, paths, state, url, devices, sntp):
     replies = await asyncio.wait_for(asyncio.gather(*(join(p) for p in peers[1:])), args.phase_timeout)
     joined = [creator, *(p for p, ok in zip(peers[1:], replies) if ok)]
     not_joined = [p.id for p, ok in zip(peers[1:], replies) if not ok]
-    print(f"Join accepted: {len(joined)}/{args.devices}; checking each Device's signed peer exchange", flush=True)
+    print(f"{result_label(not not_joined)}: Devices joined {len(joined)}/{args.devices}", flush=True)
+    if not_joined:
+        print(f"  Devices not joined: {', '.join(not_joined)}", flush=True)
+        return 1
+    print("Checking each Device's signed peer exchange", flush=True)
     # Do not funnel the benchmark through the creator or hammer full snapshots.
     requests = asyncio.Semaphore(64)
 
@@ -141,7 +146,10 @@ async def exercise(args, paths, state, url, devices, sntp):
         return reached, group
 
     exchanges, no_exchange = await converge(joined, exchange, time.monotonic() + args.phase_timeout)
-    print(f"Signed round trip: {len(exchanges)}/{args.devices}", flush=True)
+    print(f"{result_label(not no_exchange)}: Signed peer exchanges {len(exchanges)}/{args.devices}", flush=True)
+    if no_exchange:
+        print(f"  Devices without signed exchange: {', '.join(p.id for p in no_exchange)}", flush=True)
+        return 1
 
     # A non-creator also publishes; every other Device must see that same line.
     publisher = joined[-1]
@@ -168,7 +176,11 @@ async def exercise(args, paths, state, url, devices, sntp):
         if len(reachable) == len(joined) or time.monotonic() >= ready_by:
             break
         await asyncio.sleep(.5)
-    print(f"UDP routes from publisher: {len(reachable)}/{args.devices}; sending one chat line", flush=True)
+    print(f"{result_label(len(reachable) == args.devices)}: Devices reachable over UDP {len(reachable)}/{args.devices}", flush=True)
+    if len(reachable) != args.devices:
+        print(f"  Devices unreachable from publisher: {', '.join(sorted(ids - reachable))}", flush=True)
+        return 1
+    print("Sending one chat line", flush=True)
     message = "load:" + secrets.token_hex(8)
     listeners = [p for p in joined if p is not publisher]
     # The probes share this host clock. Timestamp delivery inside each chat
@@ -197,6 +209,10 @@ async def exercise(args, paths, state, url, devices, sntp):
             async with requests:
                 return await seen(peer)
         no_chat = [p for p, ok in zip(no_chat, await asyncio.gather(*(sample(p) for p in no_chat))) if not ok]
+    print(f"{result_label(not no_chat)}: Chat recipients {len(delivery_seconds)}/{args.devices - 1}", flush=True)
+    if no_chat:
+        print(f"  Devices without chat: {', '.join(p.id for p in no_chat)}", flush=True)
+        return 1
     # Before teardown: every Device in the Session read UTC from the (local)
     # time server at least once, without a clock error.
     async def clock(peer):
@@ -204,6 +220,10 @@ async def exercise(args, paths, state, url, devices, sntp):
             return await peer.ask("load_clock")
     clocks = await asyncio.gather(*(clock(p) for p in joined))
     unsynced = [p.id for p, c in zip(joined, clocks) if not (c.get("ntp_readings", 0) >= 1 and c.get("last_error") is None)]
+    print(f"{result_label(not unsynced)}: Clocks synchronized {len(joined)-len(unsynced)}/{args.devices}", flush=True)
+    if unsynced:
+        print(f"  Devices without synchronized clocks: {', '.join(unsynced)}", flush=True)
+        return 1
     def timing(values, origin):
         return ({"mean": round(statistics.mean(values) - origin, 3), "last": round(max(values) - origin, 3)}
                 if values else None)
@@ -221,24 +241,8 @@ async def exercise(args, paths, state, url, devices, sntp):
                       "missing_exchange_startup": await asyncio.gather(*(p.ask("load_startup") for p in no_exchange[:5])),
                       "missing_chat_sample": [p.id for p in no_chat[:5]],
                       "unsynced_clock_sample": unsynced[:5]}), flush=True)
-    control_ok = (len(joined) == len(exchanges) == args.devices and len(delivery_seconds) == args.devices - 1
-                  and not unsynced)
-    print("\nControl assertions:", flush=True)
-    checks = [
-        ("Devices joined", len(joined), args.devices),
-        ("Signed peer exchanges", len(exchanges), args.devices),
-        ("Chat recipients", len(delivery_seconds), args.devices - 1),
-        ("Clocks synchronized", len(joined) - len(unsynced), args.devices),
-    ]
-    if args.audio_seconds:
-        checks.append(("Devices reachable over UDP", len(reachable), args.devices))
-    for label, count, expected in checks:
-        print(f"  {'PASS' if count == expected else 'FAIL'}: {label} {count}/{expected}", flush=True)
-    audio_ok = not args.audio_seconds or len(joined) == len(reachable) == args.devices and await (
-        session_load_audio.exercise(joined, creator, args.audio_seconds, args.audio_output))
-    if args.audio_seconds and len(reachable) != args.devices:
-        print("Audio phase skipped: the UDP graph did not reach every Device", flush=True)
-    return 0 if control_ok and audio_ok else 1
+    audio_ok = not args.audio_seconds or await session_load_audio.exercise(joined, creator, args.audio_seconds, args.audio_output)
+    return 0 if audio_ok else 1
 
 
 async def run(args, paths, state, url, sntp):

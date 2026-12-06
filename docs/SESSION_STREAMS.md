@@ -47,6 +47,7 @@ available. Both paths use the same native receiver and replay window for the
 stream's SSRC. The listener resumes the standby if the active path closes or
 stops delivering audio. A signed, addressed `flow:<source>` record updates
 the provider's hold state for the matching attempt while keeping ICE open.
+Setup and teardown deadlines are listed in [operation timing](OPERATION_TIMING.md#audio-setup-and-teardown).
 The [16-Device regression](../tests/control/README.md#session-load-regression-level)
 checks these paths and their native send counters on loopback.
 

@@ -1,5 +1,27 @@
 # Current implementation and validation
 
+## Operation timing reference — 2026-12-06
+
+Added [operation timing](OPERATION_TIMING.md) covering discovery, Reception,
+reads, graph collection, audio setup and teardown, and regression deadlines.
+It distinguishes recorded reasons from values whose rationale is not recorded.
+No runtime timings changed. Early graph completion needs an explicit expected
+Device ID set and complete block validation; implementation remains planned.
+
+## Regression wrapper defaults — 2026-12-06
+
+`./scripts/regress-test` now defaults to 16 Devices and a five-second time
+limit. The owner observed that 30/5 works and 50/5 fails and is investigating.
+The new defaults have not been run.
+
+## Fail-fast session regression — 2026-12-06
+
+The regression stops between phases after a failed join, signed exchange, UDP
+reachability, chat, clock, quiet graph, on-air graph or off-air teardown/graph
+check. It reports affected Devices within the failed phase and retains the
+existing cleanup of processes and temporary state; recorded artifacts remain.
+The color and fail-fast changes have not been run or tested yet.
+
 ## Timed regression audio window — 2026-12-06
 
 The test tone is the native capture source started by on-air. The load test

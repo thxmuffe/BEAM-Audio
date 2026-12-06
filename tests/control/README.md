@@ -21,11 +21,14 @@ The repository runner includes both by default; the Session load test is the reg
 ## Session load (regression level)
 
 On macOS, `./scripts/regress-test` prepares the control runtime and local
-Reception, then runs 200 Devices with 90 seconds of audio. To choose another
+Reception, then runs 16 Devices with a five-second limit. To choose another
 size and time limit, use `./scripts/regress-test 16 30`. The native audio
 engine must already be built; see the audio engine build instructions below.
 The command ends with PASS or FAIL and preserves the failing exit status, including
 when preparation fails; detailed audio and graph failures are printed above it.
+The test reports all observed failures in the current phase and stops before
+the next phase. Test Device processes and temporary state are cleaned up on
+success or failure; audio trace artifacts remain for inspection.
 Control and audio assertions show their individual pass/fail counts; graph
 phases and remaining per-Device failures are listed separately.
 During audio, the test also times native status and level reads (existing
