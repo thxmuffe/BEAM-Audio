@@ -60,9 +60,16 @@ command(#{<<"op">> := <<"monitor_connection_graph">>,<<"path">> := Path,<<"t_max
             result(file:write_file(Path,[json:encode(Frame),$\n],[exclusive]));
         #{<<"error">> := Error} -> result({error,Error})
     end;
-command(#{<<"op">> := <<"connection_graph">>,<<"snapshots">> := Snapshots,<<"path">> := Path},_,_) ->
-    case ba_connection_map:merge(Snapshots) of
-        {ok,Graph} -> result(file:write_file(Path,[json:encode(Graph),$\n],[exclusive]));
+%% Snapshots arrive in a file, not as one large stdin line. Reports how long
+%% the command waited to be read (sent_us is the harness's clock, the same
+%% machine) and how long the merge took.
+command(#{<<"op">> := <<"connection_graph">>,<<"snapshots_path">> := In,<<"path">> := Path,<<"sent_us">> := Sent},_,_) ->
+    Got=erlang:system_time(microsecond),
+    {ok,Bin}=file:read_file(In),
+    case ba_connection_map:merge(json:decode(Bin)) of
+        {ok,Graph} ->
+            ok=file:write_file(Path,[json:encode(Graph),$\n],[exclusive]),
+            result({ok,#{queued_ms => (Got-Sent) div 1000,work_ms => (erlang:system_time(microsecond)-Got) div 1000}});
         Error -> result(Error)
     end;
 command(#{<<"op">> := <<"load_audio_stop">>},_,_) -> ba_stream_trace:stop();

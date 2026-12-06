@@ -200,7 +200,14 @@ async def collect_graphs(peers, publisher, initial, output, phase, on_air, timeo
     try:
         return await asyncio.wait_for(collect(), timeout)
     except asyncio.TimeoutError:
-        raise RuntimeError(f"{phase}: graph collection exceeded {timeout:g}s") from None
+        read = graph_read
+        if read.get("merge_from") is not None:
+            where = (f"Devices answered in {read['merge_from']:.1f}s, then the merge waited "
+                     f"{time.monotonic() - read['started'] - read['merge_from']:.1f}s")
+        else:
+            where = (f"{len(read.get('answered', {}))}/{read.get('devices', 0)} Devices answered in "
+                     f"{time.monotonic() - read.get('started', time.monotonic()):.1f}s")
+        raise RuntimeError(f"{phase}: graph collection exceeded {timeout:g}s; last graph read: {where}") from None
 
 
 def on_air_connections_ready(graph, expected, publisher):
@@ -228,8 +235,19 @@ def report_checks(label, failures):
         print(f"  {result_label(False)}: {failure}", flush=True)
 
 
+# What the graph read in progress is waiting for, for a timeout to report.
+graph_read = {}
+
+
 async def read_graphs(peers, requester, path):
-    readings = await asyncio.gather(*(probe(p, "local_connection_graph") for p in peers))
+    started = time.monotonic()
+    answered = {}
+    graph_read.update(started=started, answered=answered, devices=len(peers), merge_from=None)
+    async def read(peer):
+        reading = await probe(peer, "local_connection_graph")
+        answered[peer.id] = time.monotonic() - started
+        return reading
+    readings = await asyncio.gather(*(read(p) for p in peers))
     snapshots = []
     neighbours = {}
     failures = []
@@ -248,7 +266,20 @@ async def read_graphs(peers, requester, path):
         expected_audio = {peer.id, *(e["peer"] for e in snapshot["media"])}
         if local["stream_graph"]["nodes"] != sorted(expected_audio):
             failures.append(f"{path.stem}: local audio graph for {peer.id[:12]} differs from media endpoints")
-    await probe(requester, "connection_graph", snapshots=snapshots, path=str(path))
+    snapshots_path = path.with_name(f"{path.stem}-snapshots.json")
+    snapshots_path.write_text(json.dumps(snapshots), encoding="utf-8")
+    read_s = time.monotonic() - started
+    graph_read["merge_from"] = read_s
+    merge = await probe(requester, "connection_graph", snapshots_path=str(snapshots_path), path=str(path),
+                        sent_us=time.time_ns() // 1000)
+    snapshots_path.unlink()
+    total_s = time.monotonic() - started
+    if total_s > 5:
+        slowest = max(answered, key=answered.get)
+        print(f"{path.stem}: graph read took {total_s:.1f}s: Device answers {read_s:.1f}s "
+              f"(slowest {slowest[:12]} {answered[slowest]:.1f}s), merge on {requester.id[:12]} "
+              f"{total_s - read_s:.1f}s (waited {merge['queued_ms']} ms to be read, worked {merge['work_ms']} ms)",
+              flush=True)
     return json.loads(path.read_text(encoding="utf-8")), neighbours, failures
 
 
