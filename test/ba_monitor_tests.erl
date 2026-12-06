@@ -222,20 +222,6 @@ render_healthy_rows_stay_one_line_with_engine_diagnostics_test() ->
     ?assertEqual(Plain,iolist_to_binary(ba_cli_monitor:render(View(#{<<"diagnostics.analysis">> => false,
         <<"diagnostics.meters">> => false})))).
 
-%% A Device that has not answered for five minutes is no longer listed; one that answers again is.
-stale_devices_are_hidden_test() ->
-    Row=fun(Id,State) -> #{<<"id">> => Id,<<"state">> => State} end,
-    Frame=fun(Rows) -> [#{<<"devices">> => Rows}] end,
-    Ids=fun(Frames) -> [maps:get(<<"id">>,R) || #{<<"devices">> := Rs} <- Frames,R <- Rs] end,
-    {F1,S1}=ba_cli_monitor:hide_stale(Frame([Row(<<"me">>,<<"ok">>),Row(<<"old">>,<<"timeout">>)]),#{},0),
-    ?assertEqual([<<"me">>,<<"old">>],Ids(F1)),
-    {F2,S2}=ba_cli_monitor:hide_stale(Frame([Row(<<"me">>,<<"ok">>),Row(<<"old">>,<<"timeout">>)]),S1,299000),
-    ?assertEqual([<<"me">>,<<"old">>],Ids(F2)),
-    {F3,S3}=ba_cli_monitor:hide_stale(Frame([Row(<<"me">>,<<"ok">>),Row(<<"old">>,<<"timeout">>)]),S2,301000),
-    ?assertEqual([<<"me">>],Ids(F3)),
-    {F4,_}=ba_cli_monitor:hide_stale(Frame([Row(<<"me">>,<<"ok">>),Row(<<"old">>,<<"ok">>)]),S3,302000),
-    ?assertEqual([<<"me">>,<<"old">>],Ids(F4)).
-
 render_local_device_after_rule_and_cap_16_others_test() ->
     Peers=[#{<<"id">> => list_to_binary(lists:flatten(io_lib:format("~64.16.0b",[N]))),
              <<"name">> => iolist_to_binary(["Peer-",integer_to_list(N)]),<<"state">> => <<"ok">>}

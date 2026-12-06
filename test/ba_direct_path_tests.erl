@@ -1,5 +1,61 @@
 -module(ba_direct_path_tests).
 -include_lib("eunit/include/eunit.hrl").
+-export([init/1,handle_call/3,handle_cast/2]).
+
+%% A control-only ICE stand-in: the tests drive state notifications directly.
+init([]) -> {ok,#{}}.
+handle_call(_,_,S) -> {reply,ok,S}.
+handle_cast(_,S) -> {noreply,S}.
+
+reconnecting_neighbour_frees_its_slot_and_has_a_deadline_test() ->
+    with_connected_neighbour(fun(Peer,Agent,S) ->
+        {noreply,Next}=ba_direct_path:handle_info({ex_ice,Agent,{connection_state_change,checking}},S),
+        ?assertNot(ba_direct_path:connected(Peer)),
+        ?assert(ba_direct_path:setting_up(Peer)),
+        ?assert(ets:member(ba_direct_path,{neighbour,Peer})),
+        #{Peer := #{state := checking,expiry := Ref}}=maps:get(paths,Next),
+        ?assert(is_reference(Ref)),
+        receive {path_down,Peer} -> ok after 0 -> error(neighbour_slot_not_released) end,
+        %% An accepted relationship must not exempt a stalled restart.
+        {noreply,Expired}=ba_direct_path:handle_info({timeout,Ref,{path_expired,Peer,Agent}},Next),
+        ?assertEqual(#{},maps:get(paths,Expired)),
+        ?assertNot(ets:member(ba_direct_path,{neighbour,Peer}))
+    end).
+
+reconnected_neighbour_restores_acceptance_and_ignores_old_deadline_test() ->
+    with_connected_neighbour(fun(Peer,Agent,S) ->
+        {noreply,Pending}=ba_direct_path:handle_info({ex_ice,Agent,{connection_state_change,checking}},S),
+        #{Peer := #{expiry := Ref}}=maps:get(paths,Pending),
+        receive {path_down,Peer} -> ok after 0 -> error(no_path_down) end,
+        {noreply,Ready}=ba_direct_path:handle_info({ex_ice,Agent,{connection_state_change,connected}},Pending),
+        ?assert(ba_direct_path:connected(Peer)),
+        ?assertNot(ba_direct_path:setting_up(Peer)),
+        ?assertNot(maps:is_key(expiry,maps:get(Peer,maps:get(paths,Ready)))),
+        receive {path_restored,Peer} -> ok after 0 -> error(no_restoration) end,
+        ?assertEqual({noreply,Ready},ba_direct_path:handle_info({timeout,Ref,{path_expired,Peer,Agent}},Ready))
+    end).
+
+ice_failure_releases_an_accepted_neighbour_test() ->
+    with_connected_neighbour(fun(Peer,Agent,S) ->
+        {noreply,Next}=ba_direct_path:handle_info({ex_ice,Agent,{connection_state_change,failed}},S),
+        ?assertEqual(#{},maps:get(paths,Next)),
+        ?assertNot(ba_direct_path:connected(Peer)),
+        receive {path_down,Peer} -> ok after 0 -> error(no_failure_notification) end
+    end).
+
+with_connected_neighbour(Fun) ->
+    Table=ets:new(ba_direct_path,[named_table,public]),
+    true=register(ba_session,self()),
+    {ok,Agent}=gen_server:start(?MODULE,[],[]),Peer=binary:copy(<<"A">>,64),
+    Path=#{agent => Agent,state => connected,neighbour => true,via => reception,
+           received => 0,candidates => [],route_request => make_ref()},
+    ets:insert(Table,[{Peer,Agent},{{neighbour,Peer},true}]),
+    try Fun(Peer,Agent,#{paths => #{Peer => Path},agents => #{Agent => Peer}})
+    after
+        unregister(ba_session),ets:delete(Table),
+        try gen_server:stop(Agent) catch exit:_ -> ok end,
+        receive {path_down,Peer} -> ok after 0 -> ok end
+    end.
 
 an_unresponsive_ice_agent_cannot_break_gossip_status_test() ->
     Table=ets:new(ba_direct_path,[named_table,public]),

@@ -68,16 +68,14 @@ session_graph_includes_devices_that_report_presence_without_connections_test() -
         stream_graph := #{nodes := [<<"a">>,<<"c">>],edges := []}},
         ba_connection_map:with_presence(Graph,Names,[<<"b">>])).
 
-reported_graph_carries_aged_levels_without_inventing_missing_readings_test() ->
-    Now=erlang:system_time(millisecond),
-    Level=#{<<"peak_db">> => -12,<<"rms_db">> => -18,<<"meter_age_ms">> => 100},
-    Reports=#{<<"a">> => #{snapshot => snapshot(<<"a">>,[<<"b">>],[]),
-        capabilities => #{<<"device_name">> => <<"Mac">>},
-        levels => #{<<"speaker">> => Level},received_at_ms => Now-2000}},
-    {ok,#{node_levels := Levels}}=ba_connection_map:reported(Reports,[<<"b">>]),
-    ?assertNot(maps:is_key(<<"b">>,Levels)),
-    #{<<"speaker">> := #{<<"peak_db">> := -12,<<"meter_age_ms">> := Age}}=maps:get(<<"a">>,Levels),
-    ?assert(Age>=2100).
+previous_collection_cannot_supply_a_new_graph_test() ->
+    Device=binary:copy(<<"A">>,64),Peer=binary:copy(<<"B">>,64),Request= <<"new-request">>,
+    C=#{kind => <<"monitor_graph">>,deadline => erlang:monotonic_time(millisecond)+2000,
+        expires => 1000,rows => #{Device => #{snapshot => snapshot(Device,[],[])}},blocks => #{}},
+    Current=#{Request => C},
+    OldBlock={graph_block,Peer,<<"previous-request">>,0,
+        #{<<"data">> => <<"old report">>,<<"more">> => false,<<"expires_ms">> => 1000}},
+    ?assertEqual({noreply,Current},ba_quiescence:handle_cast(OldBlock,Current)).
 
 monitor_collection_reassembles_out_of_order_graph_blocks_test() ->
     Device=binary:copy(<<"A">>,64),Peer=binary:copy(<<"B">>,64),Request= <<"request">>,
@@ -95,6 +93,26 @@ monitor_collection_reassembles_out_of_order_graph_blocks_test() ->
     {noreply,#{Request := Result}}=ba_quiescence:handle_cast(Block(0,First,true),Next),
     erlang:cancel_timer(maps:get(timer,Result)),
     ?assertMatch(#{Peer := #{snapshot := Remote}},maps:get(rows,Result)).
+
+fixed_duration_collection_waits_even_when_graph_is_complete_test() ->
+    Device=binary:copy(<<"A">>,64),Peer=binary:copy(<<"B">>,64),Request= <<"timed">>,Tag=make_ref(),
+    Self=#{id => Device,snapshot => snapshot(Device,[Peer],[])},
+    Remote=(snapshot(Peer,[Device],[]))#{<<"relayed">> => []},
+    Data=ba_cose:encode(maps:without([<<"device">>,<<"session">>],Remote)),
+    Max=erlang:start_timer(5000,self(),deadline),
+    Collection=#{kind => <<"monitor_graph">>,deadline => erlang:monotonic_time(millisecond)+5000,
+        expires => 1000,rows => #{Device => Self},blocks => #{},idle => 5000,
+        timer => erlang:start_timer(5000,self(),idle),max => Max,limit => infinity,from => {self(),Tag}},
+    Block={graph_block,Peer,Request,0,#{<<"data">> => Data,<<"more">> => false,<<"expires_ms">> => 1000}},
+    {noreply,#{Request := Updated}=Pending}=ba_quiescence:handle_cast(Block,#{Request => Collection}),
+    ?assert(ba_quiescence:complete(maps:get(rows,Updated),neighbours)),
+    receive {Tag,_} -> error(finished_early) after 0 -> ok end,
+    ?assertEqual({noreply,#{}},ba_quiescence:handle_info({timeout,Max,{deadline,Request}},Pending)),
+    receive {Tag,{ok,Rows}} -> ?assertEqual(2,length(Rows)) after 0 -> error(no_timed_result) end,
+    %% Expiry also returns a partial graph instead of requiring its missing peer.
+    Partial=Collection#{timer := erlang:start_timer(5000,self(),idle)},
+    ?assertEqual({noreply,#{}},ba_quiescence:handle_info({timeout,Max,{deadline,Request}},#{Request => Partial})),
+    receive {Tag,{ok,[Self]}} -> ok after 0 -> error(no_partial_result) end.
 
 monitor_collection_finishes_once_every_named_neighbour_reported_test() ->
     Device=binary:copy(<<"A">>,64),Peer=binary:copy(<<"B">>,64),Request= <<"request">>,

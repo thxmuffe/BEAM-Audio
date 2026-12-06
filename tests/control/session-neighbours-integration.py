@@ -94,8 +94,26 @@ def main():
             meets(a, resumed)
             meets(resumed, a)
             assert time.monotonic() - started < 20
+            # A network handover renews ICE without restarting either owner.
+            # Both roles must restore the already accepted link.
+            for device in (a, resumed):
+                assert device.request('api', request={'method': 'network_changed'}).get('error') is None
+                device.request('direct')  # process the queued renewal before reading membership
+            meets(a, resumed)
+            meets(resumed, a)
+
+            # No Leave/departure message: ICE's own checks must release the
+            # dead neighbour and leave identity/history/privileges intact.
+            before = a.request('snapshot')['membership']
+            dead = resumed.identity['id']
+            resumed.process.kill()
+            resumed.process.wait(timeout=5)
+            after = control.wait(a, lambda s: dead not in s['membership']['neighbours'])['membership']
+            assert dead not in after['participants'], after
+            assert dead in after['members'], after
+            assert after['privileges'] == before['privileges']
             print('PASS: startup deadline, mutual neighbours, fresh discovery, run-only connection history '
-                  'and recovery after losing every neighbour')
+                  'and recovery after losing every neighbour; ICE renewal and silent-peer removal preserve identity and rights')
     finally:
         for runtime in runtimes:
             runtime.close()

@@ -64,6 +64,13 @@ info({search_tick,Search},#{startup := #{join := Search,requested := Requested,u
     [schedule_tick(Search) || is_map(maps:get(startup,Next))],
     {noreply,Next};
 info({path_up,Peer,_},S) -> {noreply,refresh(path_up(Peer,S))};
+%% This path was already accepted before its ICE restart. It counts again
+%% only now that transport works; replacements may have filled the capacity.
+info({path_restored,Peer},S) ->
+    case available(Peer,S) of
+        true -> {noreply,refresh(accept_neighbour(Peer,S))};
+        false -> ba_direct_path:close(Peer),{noreply,S}
+    end;
 info({departed,Peer},S) ->
     ba_direct_path:close(Peer),
     info({path_down,Peer},S);

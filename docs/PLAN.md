@@ -17,6 +17,52 @@ history and the 2026-11-21 on-device checklists, is in git history.
 
 ## Now
 
+Session graph/Monitor refreshes now use bounded fresh collections, replacing
+the retained `monitor_report` subscription. UI: five-second collection every
+ten seconds while open; CLI: up to five seconds collecting plus a five-second
+pause by default. Previous collections cannot supply Device rows or reports.
+Rebuild/restart the collector runtime and Web assets to use this; older peers
+may still emit the removed subscription protocol until rebuilt.
+
+Azure placement now accepts `--devices N --max-per-vm M`, retaining memory
+admission limits and explicit per-VM assignments for shrinking/zero. Existing
+VMs still over the requested cap are rejected without placement changes;
+automatic saved-identity migration is not implemented. Run with the cap after
+reducing the current lab to fit; no Azure changes were executed here.
+
+Neighbour recovery (2026-12-07): reconnecting control paths now release their
+working-neighbour slots immediately, restore them only after ICE connects,
+and expire stalled reconnections after 12 seconds. Existing ICE keepalives
+handle silent connected peers; identity/history/privileges stay intact.
+Build participating runtimes before checking this on iPhone/Azure.
+
+Azure playback investigation (2026-12-07): all 50 Sweden Devices are on one
+2-vCPU VM, which is CPU-saturated (load about 130, 144–168 runnable threads).
+Memory-only placement admitted this load. Next establish a smaller working
+baseline and CPU-aware capacity before treating the missing streams as a
+consent issue. No Devices stopped, moved or resized during investigation.
+
+Apple network-change diagnostics now carry old/new path details into
+`runtime.log`; rebuild/install the iPhone app and inspect the next incident.
+Reconnection policy is unchanged. Check whether resets coincide with a real
+Wi-Fi/cellular/status change or updates without visible property changes.
+
+CLI graph downloads now honor `--wait` without `--until`: collect for the full
+duration and return available reports (default 10 s). Compiled and focused
+checks passed; a running local Monitor must restart to load the updated handler.
+
+Live iPhone neighbour investigation (2026-12-07): address repeated host
+`network_changed` notifications before adding neighbour eviction. The phone's
+log records 79 resets from 00:02 to 00:23; fresh graphs show it losing peers.
+Check which NWPath changes trigger resets. The accepted-path timeout exemption
+and reserved slots during reconnection are now fixed; on-device validation
+remains. Findings and collection limits are in PROGRESS.
+
+Investigated the 2026-12-06 full test run (PROGRESS, 2026-12-07). Next:
+repair standalone-engine publication ownership and early CLI timeout validation;
+update obsolete test fixtures; isolate Session restoration and Monitor departure
+failures before treating them as stale assertions. No implementation fixes yet.
+
 Add further collected audio measurements (dropouts, stop delay) to graph
 nodes' `audio_measurements`, next to speaker startup. Keep current state and
 measurement history apart.

@@ -1,5 +1,241 @@
 # Current implementation and validation
 
+## Fresh Session graph and Monitor collections — 2026-12-07
+
+Removed the retained-report subscription: `ba_monitor_stream`, its supervisor
+child, `monitor_interest`/`monitor_report` topics and delivery hooks, and the
+cached `ba_connection_map:reported/2` projection. Graphs and Monitor refreshes
+use the existing bounded Quiescence request/answer protocol with a new request
+ID and collector map each time. Prior request blocks cannot populate a later
+collection. Old subscription records are no longer accepted by updated peers.
+Chats, publications, identities and privileges retain their existing lifetimes.
+
+Monitor rows now include only current responders plus the local Device, with
+no remembered timeout rows or extra rows revived by old meter readings. Removed
+the stale-row age filter and its obsolete tests. CLI monitoring collects for
+up to five seconds and pauses five seconds between collections by default;
+`--interval` changes that pause. Explicit graph `--wait` behavior is preserved.
+The legacy JSON `follow` field no longer selects a cached subscription.
+
+The Web graph requests a fixed five-second window every ten seconds while open
+(or on Refresh). A smaller new result immediately replaces the old graph; the
+12-second grace period for keeping larger old graphs is removed. Read failures
+hide the previous drawing, and closing cancels scheduled refreshes and drops
+the viewer's diagnostic data. Missing readings can still name peers referenced
+by this collection, but they are not counted as reporting Devices.
+
+Validation: 67 focused graph/Monitor/gossip EUnit tests passed; the local Monitor
+integration passed with a peer abruptly killed after appearing in the graph:
+its report and Monitor row were absent from the very next collection, and no
+retained report subscription was created. Web JavaScript syntax checks passed.
+No performance measurements, full regression, visual review or live deployment
+performed. Rebuild/restart the collector runtime and Web assets; rebuilding
+older participating Devices also stops their old unsolicited report traffic.
+
+## Azure maximum Devices per VM — 2026-12-07
+
+Added `--max-per-vm N` to the lab controller (forwarded by OpenSound's
+`azure-lab.py` / `bazure` alias). Placement assigns bounded batches, fills
+existing VM capacity first and creates additional VMs for the remainder.
+Memory admission can still produce fewer than the cap. Omitting the flag
+retains memory-only placement; the cap is per invocation, not saved policy.
+The flag accepts positive integers with `--devices` and rejects `--one-per-vm`.
+
+Count reductions and zero use recorded Device assignments, independent of the
+cap. New VM assignments are tagged immediately so a later deployment failure
+does not leave an earlier VM untracked until the final refresh. Over-cap
+existing assignments are rejected before placement changes (after considering
+the requested count reduction). No automatic cross-VM state/identity migration
+is implemented; the error explains this limitation instead of recreating keys.
+README/help and the placement preview describe the cap and empty-VM deletion.
+
+Validation: 13 placement tests passed, including explicit cap versus memory,
+growth, unchanged count, shrink/zero without the original cap, over-cap refusal
+without changes, count reduction under a lower cap and invalid cap values.
+CLI help was inspected. No Azure deployment, scale change or live preview run.
+
+## Working-neighbour recovery — 2026-12-07
+
+Fixed the gap between accepted relationships and usable control transport.
+When a connected ICE path starts checking/gathering again, `ba_direct_path`
+removes its send route and notifies the Session that the working neighbour is
+down. `ba_neighbours` frees the slot, publishes the changed view and searches
+for replacements using the existing discovery flow. Path-local acceptance is
+retained during reconnection; a successful path restores the neighbour without
+another admission exchange, subject to the existing incoming capacity limit.
+Restoring an old path cannot exceed that limit if replacements filled it.
+
+One reference-tagged 12-second setup/selection timer now covers both unaccepted
+paths and accepted reconnecting paths. Successful acceptance/connection cancels
+it, stale timeout messages are ignored, and repeated setup on the same pending
+attempt does not extend its deadline. Closing a stuck path uses the existing
+failure/repair flow. The installed ExICE implementation already checks connected
+paths every five seconds and times out silent candidate pairs after eight
+seconds; no second heartbeat or Session-wide pulse added. These are nominal
+timeouts, subject to process scheduling under load.
+
+This changes live-neighbour accounting, not saved identity, encounter history,
+privileges or cached graph-report expiry. Those remain distinct. The default
+runtime compiled and 16 focused neighbour/direct-path unit tests passed.
+The focused local `session-neighbours-integration.py` check passed: mutual
+discovery and return, recovery after transport-worker loss, network-triggered
+ICE renewal on both roles, and removal after an abrupt peer kill with no Leave
+message. It verifies retained identity/history and unchanged local privileges.
+No full regression, iPhone/Azure deployment or live Session modification was
+performed. Rebuild/restart each runtime that should use the fix.
+
+## Azure playback investigation — 2026-12-07
+
+Read-only inspection of PCS through the running OpenSound CLI endpoint, Azure
+VM inventory, existing lab SSH and selected Devices' web APIs. The fresh list
+and five-second graph returned six Devices (three Azure); the UI's 55 entries
+are last-reported state, not evidence that all 55 currently answer requests.
+Azure confirms all 50 lab Devices run on `ba-dev-1`, a 2-vCPU/8-GB host.
+
+Host readings: load averages 130.31/131.14/120.84, 144–164 runnable threads in
+vmstat, 0% CPU idle, no swapping or I/O wait, about 2.6 GB available memory.
+A separate two-second sample found 168 runnable threads; most measured CPU
+ticks were in the VMs' Erlang scheduler threads, followed by native audio
+threads. This establishes severe CPU contention, not which Erlang functions
+or scheduler spinning account for it. Placement (`lab-host` and
+`lab_placement.py`) gates on memory, not CPU, and therefore admitted all 50.
+
+Device 1 and 20 journals show repeated `engine_setup_timeout`, failed control
+paths and `Publication ... lapsed: not kept, no answer`. Direct web snapshot
+requests to both timed out. Devices 29, 41 and 49 answered directly; they see
+the Mac publication and have approved/running speakers and active subscriptions.
+Device 29's snapshot counts 61 setup timeouts and 926 stale media signals.
+Fresh graph readings from responding Azure listeners show millions of missing
+audio frames. The failure is not explained by absent speaker consent in these
+samples. Delayed setup/publication control under host contention is the leading
+explanation; other transport/forwarding defects are not excluded.
+
+Evidence: `/private/tmp/azure-audio-{devices,graph,vms}.json`,
+`/private/tmp/azure-audio-host-{status,load}.txt`,
+`/private/tmp/azure-audio-thread-sample.json`, `/private/tmp/azure-41-inspect.json`
+and `/private/tmp/azure-audio-http/`. Linux logs were read through journalctl;
+the signed runtime-log download returned unavailable. No runtime, Session,
+consent, VM size or placement changes, deployments or test runs performed.
+Next compare a smaller active population on the same host, then set capacity
+from CPU as well as memory; that comparison has not been run.
+
+## Network-change reasons in runtime logs — 2026-12-07
+
+iOS and macOS now attach `NWPathMonitor` diagnostics to `network_changed`:
+changed field names, previous/current status, unsatisfied reason, interface
+types used (Wi-Fi, cellular, Ethernet, loopback, other), available interface
+names/types, expensive/constrained flags, IPv4/IPv6/DNS support and a bounded
+Apple path description. A path change with no differing visible properties
+gets an explicit label. BEAM logs these details once before the existing
+reconnect actions; callers without details log an unspecified source.
+
+The shared Swift helper formats both Apple hosts' diagnostics. No change to
+which notifications trigger reconnection, and no claim that a path update
+proves weak Wi-Fi or Wi-Fi Assist. Existing phone logs cannot gain these fields
+retroactively; installing the rebuilt app/runtime and observing another update
+is still required. iOS README documents the log and installation requirement.
+
+Validation: OpenSoundKit Swift build and BEAM `rebar3 compile` passed; both
+Apple host files passed Swift syntax parsing. No full app build, installation,
+on-device log verification or regression suite performed.
+
+## CLI graph collection duration — 2026-12-07
+
+`beamaudio monitor --output graph --wait 5` now requests a fixed five-second
+collection and returns the available graph successfully, even when incomplete.
+It also waits the full duration if every named neighbour answers early. Plain
+collection defaults to 10 seconds, with a 120-second maximum. `--until` retains
+its existing conditional retries and 120-second default. The API carries the
+duration as `t_max_ms`; existing Quiescence deadlines implement the wait, with
+no report-count completion limit. Both local request layers allow the longer
+call duration. Remote Devices need no protocol change.
+
+Fixed the timeout parser's handling of bare seconds (`5`); absent optional
+regex captures previously caused rejection. README and CLI help describe the
+new behavior. Focused graph/parser checks passed: 16 tests, zero failures.
+The initial two-module test run exposed the bare-seconds bug and also timed out
+in the existing process-tree kill test; that unrelated test was excluded from
+the focused rerun. No full regression or live Session recollection performed.
+The default runtime was compiled; existing running Monitors must restart to
+load the changed collection handler. No app build or deployment included.
+
+## Live iPhone neighbour investigation — 2026-12-07
+
+Inspected the owner's PCS Session through an audio-disabled CLI observer,
+two explicit `monitor --output graph` collections, remote Inspect and the
+iPhone runtime log. No app/runtime implementation or Session settings changed.
+Raw evidence is in `/private/tmp/opensound-iphone-{monitor,graph,graph-later,inspect}.json`
+and `/private/tmp/opensound-iphone-runtime.log` on the investigating Mac.
+
+- The iPhone (0C15DC65, iPhone 12 mini) initially reported three accepted
+  neighbours. The first explicit graph reported four, including the newly
+  joined diagnostic observer; one edge had no usable route. The next graph
+  reported two, Mac 0608ECAE and the observer. Thus the apparent recovery to
+  four was partly caused by inspection, and it did not persist.
+- The iPhone log records 79 direct-path resets from 00:02:40 to 00:23:57
+  Helsinki time today, paired with Reception reconnects. Numerous path failures
+  and media setup timeouts accompany this history. Current iOS source sends
+  `network_changed` whenever a subsequent satisfied NWPath compares unequal;
+  the log does not include path properties, so actual network changes versus
+  unnecessarily broad change detection remain unproven.
+- Earlier fresh iPhone audio readings had zero late packets/missing frames;
+  the later collection had 16 late, 3,158 missing frames and two jumps.
+  These counters do not establish physical speaker output or prove a cause.
+- Mac 0608ECAE reported 12 neighbours and Web Mac DC5B9AA9 seven. This matches
+  `ba_neighbours:available/2`: four is an outgoing search target, while incoming
+  requests may grow the accepted set to three times that target. There is no
+  latency-based neighbour selection or routine eviction back to four.
+- Reconnecting accepted paths keep their neighbour slot; the 12-second pending
+  expiry only closes non-neighbours. Investigate stuck reconnections before
+  deciding on an expiry policy. Do not equate admission with usable transport.
+- Graph collections were incomplete: eight reports/15 missing, then six/15
+  missing. Missing reports alone cannot distinguish offline Devices, old builds
+  and failed gossip paths, or reconstruct the entire Session history.
+
+Recommended next investigation: record the network-path change reason, correlate
+it with failed/reconnecting control paths, then repair healthy-neighbour recovery.
+Do not introduce a strict four-edge cap or evict slow peers from this evidence;
+spare incoming capacity currently lets new Devices join a settled mesh.
+
+## Test failure investigation — 2026-12-07
+
+Inspected all ten failed suites in `builds/test-results/20261206-235421`.
+No implementation or test sources changed.
+
+- Three native scenarios (sync, routing, ICE gathering) start multiple standalone
+  engines without Session scopes. Each now opens the same named
+  `ba_audio_connection_stats` ETS table; the second engine fails during init.
+  Standalone publication ownership needs a fix; sharing a protected table
+  between independent engine owners would not preserve their snapshots.
+- CLI smoke: `new_device/2` launches before calling `timeout/1`, so `0ms`
+  creates Device state before rejection. Validate before launch.
+- CLI Session integration expects remote Monitor rows to have `state=ok`;
+  follow-mode rows explicitly use `reported` now.
+- Both EUnit failures reproduced with
+  `rebar3 eunit --module=ba_audio_worker_tests,ba_audio_restore_events_tests`
+  (8 tests, 2 failures). The worker fixture expects an `audio_view` call,
+  now an ETS read. The restore fixture expects an immediate transport failure,
+  but receiving now searches for a confirmed upstream before starting media.
+- Both Swift failures use an obsolete runtime stub: it emits raw snapshots
+  instead of `sessions` events (including saved `ui`) and `session` events.
+  The host forwards view events and the frontend waits for initial pushed views.
+  The stub's old speaker-command expectation also needs updating to `audio_control`.
+- Monitor integration retains the departed third Device's last report and
+  times out waiting for two reports. Departure propagation remains unresolved;
+  shutdown ordering stops direct paths before the Monitor stream sends its
+  departure record, a candidate cause requiring verification.
+- Privileges integration reproduced with local test sockets: the apparent
+  `KeyError: membership` masks a probe reply with `probe_command_failed`,
+  `class=exit`, `reason=noproc`, in its snapshot command after creator restart.
+  The underlying Session restoration/scope failure remains unresolved.
+- Reconnect integration reads `connection.name` immediately after startup,
+  but receives a projection without that key. Restoration is asynchronous;
+  distinguish a startup-read race from a missing restored Session before fixing.
+
+Validation limited to source/log inspection, the two focused EUnit modules and
+the privilege integration reproducer. No full regression, Swift rerun, native
+audio measurement or deployment performed.
+
 ## Test Devices through the CLI — 2026-12-06
 
 Toward a regression run entirely through `beamaudio`: `beamaudio devices N`

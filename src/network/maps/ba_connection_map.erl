@@ -3,7 +3,7 @@
 %% cross a JSON boundary without carrying worker state or credentials.
 -module(ba_connection_map).
 -export([local/0,snapshot/0,merge/1,statistics/1,report/0,decode_report/3]).
--export([session/0,session/1,reported/2,start_collect/2,finish_collect/1,with_presence/3,encode_report/1]).
+-export([session/0,session/1,start_collect/2,finish_collect/1,with_presence/3,encode_report/1]).
 
 local() ->
     case snapshot() of
@@ -13,11 +13,13 @@ local() ->
         Error -> Error
     end.
 
-session() ->
+session() -> collect_session(2000,10000,neighbours).
+
+collect_session(Idle,Max,Limit) ->
     case ba_join:published() of
         #{session := #{state := authorized}=Status} ->
-            Ref=start_collect(2000,10000),
-            {ok,Present}=ba_quiescence:collect(<<"devices">>),
+            Ref=start_collect(Idle,Max,Limit),
+            {ok,Present}=ba_quiescence:collect(<<"devices">>,Idle,Max),
             case finish_collect(Ref) of
                 {ok,Graph} ->
                     Names=maps:from_list([{Id,Name} || #{id := Id,name := Name} <- Present]),
@@ -28,30 +30,9 @@ session() ->
         _ -> {error,no_authorized_membership}
     end.
 
-%% An open graph follows the same reports as the Monitor; its three-second
-%% browser redraws read the local copy rather than start another collection.
-session(follow) ->
-    case ba_session:published_status() of
-        #{state := authorized}=Status ->
-            case reported(ba_monitor_stream:follow(),maps:get(neighbours,Status,[])) of
-                {ok,Graph} ->
-                    {Public,_}=ba_authentication:identity(),
-                    {ok,with_local_levels(Graph,binary:encode_hex(Public))};
-                Error -> Error
-            end;
-        _ -> {error,no_authorized_membership}
-    end.
-
-reported(Reports,Known) ->
-    case merge([Snap || #{snapshot := Snap} <- maps:values(Reports)]) of
-        {ok,Graph} ->
-            Names=maps:from_list([{Id,maps:get(<<"device_name">>,Caps)} || {Id,#{capabilities := Caps}} <- maps:to_list(Reports)]),
-            Now=erlang:system_time(millisecond),
-            Levels=maps:from_list([{Id,age_levels(L,max(0,Now-At))} ||
-                {Id,#{levels := L,received_at_ms := At}} <- maps:to_list(Reports),map_size(L)>0]),
-            {ok,(with_presence(Graph,Names,Known))#{mode => last_reported,node_levels => Levels}};
-        Error -> Error
-    end.
+%% A caller can request a fixed collection window. Every call starts from
+%% empty collector state; no Session-wide reports are retained between calls.
+session({wait,Ms}) when is_integer(Ms),Ms>0,Ms=<120000 -> collect_session(Ms,Ms,infinity).
 
 %% Use already published readings; opening the graph does not request meters.
 with_local_levels(#{neighbour_graph := #{nodes := Nodes},stream_graph := #{nodes := StreamNodes}}=Graph,Self) ->
@@ -80,9 +61,10 @@ age_levels(Levels,Elapsed) ->
 
 %% Run the topology request alongside the caller's presence request.
 %% Done when every Device a report names as a neighbour has reported too, else at Max.
-start_collect(Idle,Max) ->
+start_collect(Idle,Max) -> start_collect(Idle,Max,neighbours).
+start_collect(Idle,Max,Limit) ->
     {Pid,Ref}=ba_session_scope:spawn_monitor(fun() ->
-        exit({connection_snapshots,ba_quiescence:collect(<<"monitor_graph">>,Idle,Max,neighbours)})
+        exit({connection_snapshots,ba_quiescence:collect(<<"monitor_graph">>,Idle,Max,Limit)})
     end),
     {Pid,Ref,erlang:monotonic_time(millisecond)+Max+2000}.
 

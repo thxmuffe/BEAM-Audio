@@ -37,9 +37,6 @@ deliver(#{author := A,topic := <<"response">>,value := V,revision := R}) ->
 deliver(#{author := A,topic := <<"here">>,value := false}) ->
     case ba_session_scope:whereis(ba_session) of undefined -> ok;P -> P ! {departed,A} end;
 deliver(#{topic := <<"here">>}) -> ok;
-deliver(#{topic := <<"monitor_interest">>}) -> ba_monitor_stream:interest_changed();
-deliver(#{author := A,topic := <<"monitor_report:",N/binary>>,value := #{<<"report">> := Revision}=V}) ->
-    ba_monitor_stream:block(A,Revision,binary_to_integer(N),V);
 deliver(#{topic := T}) when T=:= <<"privileges">>;T=:= <<"session_name">>;T=:= <<"response_setting">> ->
     gen_server:cast(ba_session_scope:ref(ba_session),gossip_changed);
 deliver(#{author := A,topic := <<"wish:",What/binary>>,value := V}) -> session({wish,A,What,V});

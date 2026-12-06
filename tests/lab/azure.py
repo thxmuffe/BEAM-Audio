@@ -374,7 +374,11 @@ class HostOps:
                    "its memory allows.")
         self.vms = {vm["name"]: vm for vm in host_vms(self.az, self.scope)}
         self.trust()
-        return lab_placement.Host(name, self.vms[name]["ip"])
+        host = lab_placement.Host(name, self.vms[name]["ip"])
+        # Record this VM immediately; a later VM's deployment may fail before
+        # the overall placement run reaches its final tag refresh.
+        self.tag(host, numbers)
+        return host
 
     def set_target(self, host, numbers):
         self.ssh(host, f"sudo lab-host set {lab_placement.format_numbers(numbers) or chr(39) * 2}")
@@ -403,9 +407,8 @@ class HostOps:
         time.sleep(seconds)
 
 
-def packed_devices(az, scope, count, data, key, state, what_if, assets=None):
-    """Set the number of Devices to `count`, several to a VM: each VM runs Devices until
-    its memory use reaches lab-host's limit, then the next VM takes over."""
+def packed_devices(az, scope, count, data, key, state, what_if, assets=None, max_per_vm=None):
+    """Set the Device count, bounded by the optional per-VM cap and memory limit."""
     every = json.loads(command([az, "vm", "list", *scope, "--query",
                                 "[].{name:name,tag:tags.\"ba-lab\"}", "-o", "json"], True).stdout)
     others = sorted(vm["name"] for vm in every if vm["tag"] != "device-host")
@@ -417,11 +420,16 @@ def packed_devices(az, scope, count, data, key, state, what_if, assets=None):
         print(f"A real run stops here: {problem}.", flush=True)
     hosts = [lab_placement.Host(vm["name"], vm["ip"], lab_placement.parse_numbers(vm["numbers"] or ""))
              for vm in host_vms(az, scope)]
+    lab_placement.validate_limit(hosts, count, max_per_vm)
     if what_if:
         have = sorted(n for h in hosts for n in h.numbers)
         print(f"Would keep {len([n for n in have if n <= count])} of {len(have)} Devices on {len(hosts)} VMs, "
               f"remove {len([n for n in have if n > count])} and start {len(set(range(1, count + 1)) - set(have))} "
-              f"more (on the last VM while it has room, then on new {data['host_vm_size']} VMs).")
+              f"more (on existing VMs while they have room, then on new {data['host_vm_size']} VMs). "
+              "Empty VMs are deleted.")
+        if max_per_vm:
+            print(f"At most {max_per_vm} Devices per VM; memory may allow fewer. "
+                  f"At least {(count + max_per_vm - 1) // max_per_vm} VMs are needed for {count} Devices.")
         return
     ops = HostOps(az, scope, data, key, state, count)
     if ops.vms:
@@ -429,7 +437,7 @@ def packed_devices(az, scope, count, data, key, state, what_if, assets=None):
         # SSH to the existing VMs from where the controller is now.
         command([az, "network", "nsg", "rule", "update", *scope, "--nsg-name", "ba-lab-nsg",
                  "--name", "lab-private-ssh", "--source-address-prefixes", data["network"]["ssh_from"], "-o", "none"])
-    lab_placement.set_count(ops, hosts, count)
+    lab_placement.set_count(ops, hosts, count, max_per_vm)
     for host in hosts:
         ops.tag(host, host.numbers)
     problems = lab_placement.check_connected(ops, hosts, count) if count else {}
@@ -532,6 +540,9 @@ def main():
     mode.add_argument("--update", action="store_true", help="update the published release and web UI on existing VMs")
     parser.add_argument("--one-per-vm", action="store_true",
                         help="with --devices: one small VM per Device (Azure-N on ba-dev-N) instead of several to a VM")
+    parser.add_argument("--max-per-vm", type=int, metavar="N",
+                        help="with --devices: at most N Devices per host VM; memory may allow fewer. "
+                             "Omit for memory-only placement. Does not migrate existing Devices between VMs.")
     parser.add_argument("--web-assets", type=Path, metavar="DIR",
                         help="with --devices or --update: the built front end (index.html …) to copy to every Device")
     parser.add_argument("--yes", action="store_true", help="with --tear: do not ask for confirmation")
@@ -548,6 +559,11 @@ def main():
         parser.error("choose one of --devices, --status, --tear, --list, --update (or --region alone to list regions)")
     if args.devices is not None and args.devices < 0:
         parser.error("--devices takes 0 or more")
+    if args.max_per_vm is not None:
+        if args.max_per_vm < 1:
+            parser.error("--max-per-vm must be at least 1")
+        if args.devices is None or args.one_per_vm:
+            parser.error("--max-per-vm requires --devices and cannot be combined with --one-per-vm")
     # .env in the folder you run from (the OpenSound wrapper runs from its
     # checkout), then this repository's; see .env.example.
     for env in dict.fromkeys([Path.cwd() / ".env", ROOT / ".env"]):
@@ -652,7 +668,7 @@ def work(args, az, subscription, resource_group, region):
     if args.one_per_vm:
         new_devices(az, scope, args.devices, data, key, state, args.what_if, assets)
     else:
-        packed_devices(az, scope, args.devices, data, key, state, args.what_if, assets)
+        packed_devices(az, scope, args.devices, data, key, state, args.what_if, assets, args.max_per_vm)
 
 
 if __name__ == "__main__":

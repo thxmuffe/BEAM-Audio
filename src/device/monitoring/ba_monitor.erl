@@ -9,31 +9,9 @@ configure(Device,Options) ->
         Self -> ba_audio_diagnostics:configure(Options);
         _ -> read_capabilities(Device,true)
     end.
-snapshot(#{<<"follow">> := true,metrics := Metrics}) ->
-    Local=ba_device_state:snapshot(),Session=maps:get(session,Local),Self=maps:get(device,Local),
-    Reports=case maps:get(state,Session) of authorized -> ba_monitor_stream:follow();_ -> #{} end,
-    Rows=[local_row(Self,Metrics)|[#{id => Id,state => reported,reported_at_ms => Revision div 1000,
-        name => maps:get(<<"device_name">>,Caps),capabilities => Caps} ||
-        {Id,#{capabilities := Caps,revision := Revision}} <- lists:sort(maps:to_list(Reports)),Id=/=Self]],
-    Now=erlang:system_time(millisecond),
-    Levels=maps:map(fun(_,#{levels := L,received_at_ms := At}) ->
-        maps:map(fun(_,Level) -> Level#{<<"meter_age_ms">> := maps:get(<<"meter_age_ms">>,Level)+max(0,Now-At)} end,L)
-    end,Reports),
-    Delays=ba_response_time:delay_reports(),Privileges=ba_device_state:device_privileges(),
-    Devices=[maps:merge(meter_row(Row#{privileges => maps:get(Id,Privileges,[])},maps:get(Id,Levels,#{})),
-        maps:get(Id,Delays,#{})) || #{id := Id}=Row <- Rows],
-    Graph=case ba_connection_map:reported(Reports,maps:get(neighbours,Session,[])) of
-        {ok,Full} ->
-            #{graph_scope => session,graph => Full,graph_stats => maps:get(stats,Full),
-              graph_coverage => maps:get(coverage,Full),graph_mode => last_reported};
-        _ -> #{graph_scope => session,graph_stats => null}
-    end,
-    maps:merge(#{session => Session,device => Self,clock => maps:get(clock,Local),devices => Devices,
-        recent_gossip => ba_gossip:recent_trace(),gossip_stats => ba_gossip:trace_stats(),
-        state => maps:get(state,Session),observed_at_ms => erlang:system_time(millisecond)},Graph);
 snapshot(#{metrics := Metrics}=Options) when is_boolean(Metrics) ->
     Local=ba_device_state:snapshot(),Session=maps:get(session,Local),Self=maps:get(device,Local),
-    Idle=maps:get(<<"die_off_ms">>,Options,2000),Max=maps:get(<<"t_max_ms">>,Options,10000),
+    Idle=maps:get(<<"die_off_ms">>,Options,1000),Max=maps:get(<<"t_max_ms">>,Options,5000),
     GraphRead=case {maps:get(state,Session),maps:get(<<"full_graph">>,Options,false)} of
         {authorized,true} -> ba_connection_map:start_collect(Idle,Max);
         _ -> undefined
@@ -52,19 +30,15 @@ snapshot(#{metrics := Metrics}=Options) when is_boolean(Metrics) ->
             {ok,Replies}=ba_quiescence:collect(<<"monitor">>,Idle,Max,
                 case GraphRead of undefined -> reply_limit(Limit);_ -> infinity end),
             Heard=maps:from_list([{maps:get(id,Row),Row#{state => ok}} || Row <- Replies]),
-            Known=lists:usort(maps:get(members,Session,[])++maps:get(participants,Session,[])),
-            Peers=(lists:sort(maps:keys(Heard))--[Self])++[Id || Id <- Known,Id=/=Self,not is_map_key(Id,Heard)],
+            Peers=lists:sort(maps:keys(Heard))--[Self],
             Names=maps:from_list([{Id,Name} || #{id := Id,name := Name} <- Replies]),
-            {[local_row(Self,Metrics)|[maps:get(Id,Heard,#{id => Id,state => timeout}) || Id <- take(Limit,Peers)]],Names};
+            {[local_row(Self,Metrics)|[maps:get(Id,Heard) || Id <- take(Limit,Peers)]],Names};
         _ -> {[local_row(Self,Metrics)],#{}}
     end,
     Rows=case ShowLevels of
         true ->
             Levels=ba_audio_observer:session_levels(),
-            Existing=maps:from_keys([maps:get(id,Row) || Row <- ReadRows],true),
-            Extra=[#{id => Id,state => observed} || Id <- lists:sort(maps:keys(Levels)),not is_map_key(Id,Existing)],
-            [LocalRow|PeerRows]=ReadRows++Extra,
-            [meter_row(Row,maps:get(Id,Levels,#{})) || #{id := Id}=Row <- [LocalRow|take(Limit,PeerRows)]];
+            [meter_row(Row,maps:get(Id,Levels,#{})) || #{id := Id}=Row <- ReadRows];
         false -> ReadRows
     end,
     Reports=ba_response_time:delay_reports(),

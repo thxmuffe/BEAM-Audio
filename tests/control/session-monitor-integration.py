@@ -1,4 +1,4 @@
-"""Monitor subscriptions converge, discover arrivals, and remain quiet while idle."""
+"""Each Monitor/graph request collects fresh reports and drops departed Devices."""
 import importlib.util
 from pathlib import Path
 import shutil
@@ -45,7 +45,7 @@ def main():
             control.wait(monitor, lambda s: a.identity['id'] in s['membership']['neighbours'])
 
             def frame():
-                reply = monitor.request('api', request={'method': 'monitor', 'follow': True, 'full_graph': True})
+                reply = monitor.request('api', request={'method': 'monitor', 'full_graph': True, 'die_off_ms': 200, 't_max_ms': 1500})
                 assert reply.get('error') is None, reply
                 return reply['result']
 
@@ -56,35 +56,32 @@ def main():
                     if f.get('graph_coverage', {}).get('reported') == count and not f['graph_coverage']['missing']:
                         return f
                     time.sleep(.2)
-                raise AssertionError(f'Incomplete subscription graph: {f}')
+                raise AssertionError(f'Incomplete fresh graph: {f}')
 
             coverage(2)
-            # Settle the initial greeting; repainting locally must send no polls.
-            for _ in range(10):
-                frame()
-                graph = monitor.request('api', request={'method': 'session_connection_graph', 'follow': True})
-                assert graph.get('error') is None, graph
-                assert graph['result']['coverage']['reported'] == 2
-                time.sleep(.2)
-            before = frame()['gossip_stats']['received']
-            for _ in range(10):
-                frame()
-                graph = monitor.request('api', request={'method': 'session_connection_graph', 'follow': True})
-                assert graph.get('error') is None, graph
-                time.sleep(.2)
-            after = frame()['gossip_stats']['received']
-            assert after == before, f'Idle Monitor received {after-before} new records'
-            assert not any(t.startswith('collect_') for t in monitor.request('gossip')['topics'])
-            assert 'here' not in a.request('gossip')['topics']
+            graph = monitor.request('api', request={'method': 'session_connection_graph', 't_max_ms': 500})
+            assert graph.get('error') is None, graph
+            assert graph['result']['coverage']['reported'] == 2
+            assert 'mode' not in graph['result'], graph
+            topics = monitor.request('gossip')['topics']
+            assert any(t.startswith('collect_request:') for t in topics), topics
+            assert not any(t.startswith('monitor_report:') or t == 'monitor_interest' for t in topics), topics
 
             c = device('c')
             assert c.request('join', invitation=invitation)['ok']
             latest = coverage(3)
             assert c.identity['id'] in latest['graph']['devices']
-            assert c.request('leave_session')['ok']
+            # No departure message: the next collection must not reuse C's
+            # report or its capability row, even before neighbour ICE expires.
+            dead = c.identity['id']
+            c.process.kill()
+            c.process.wait(timeout=5)
+            immediate = frame()
+            assert dead not in immediate['graph']['devices'], immediate
+            assert dead not in [row['id'] for row in immediate['devices']], immediate
             latest = coverage(2)
             assert c.identity['id'] not in latest['graph']['devices']
-            print('PASS: 2 initial reports; zero idle gossip during Monitor/graph refreshes; arrival and departure pushed correctly')
+            print('PASS: fresh Monitor/graph collections; no retained report subscription; abrupt departure absent from next collection')
     finally:
         for d in reversed(devices):
             d.close()

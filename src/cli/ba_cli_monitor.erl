@@ -2,7 +2,7 @@
 -module(ba_cli_monitor).
 -export([run/2,run_local/1,print_once/2,render/1,render/2]).
 -ifdef(TEST).
--export([hide_stale/3,refresh_rates/3]).
+-export([refresh_rates/3]).
 -endif.
 %% Embedded launchers use the same monitor loop without a second Device/socket.
 run_local(Options) ->
@@ -41,17 +41,21 @@ create(A,Root) ->
     R=ba_cli:request(Name,#{<<"method">> => <<"snapshot">>}),
     #{device => list_to_binary(Name),session => maps:get(<<"session">>,maps:get(<<"session">>,R))}.
 %% Every Device's published state, gathered by gossip and merged; one
-%% collection is done when every named neighbour has reported (at most 10 s).
+%% A plain collection waits its full duration and returns available reports.
 %% With --until, collect again until the condition holds or --wait passes.
 graph(Name,A) ->
     Collect=fun() -> maps:get(<<"result">>,ba_cli:request(Name,#{<<"method">> => <<"session_connection_graph">>})) end,
     case maps:find(until,A) of
-        error -> ba_cli:emit(Collect());
+        error ->
+            Ms=ba_cli:timeout(#{timeout => maps:get(wait,A,"10s")}),
+            Ms=<ba_quiescence:max_ms() orelse fail(<<"Graph collection wait must be at most 120s.">>),
+            ba_cli:emit(maps:get(<<"result">>,ba_cli:request(Name,
+                #{<<"method">> => <<"session_connection_graph">>,<<"t_max_ms">> => Ms})));
         {ok,Until} ->
             Monitor=maps:get(<<"device">>,ba_cli:request(Name,#{<<"method">> => <<"snapshot">>})),
             Context=#{monitor => Monitor,expect => maps:get(expect,A,undefined)},
             Started=erlang:monotonic_time(millisecond),
-            graph_until(Collect,Until,Context,Started,Started+ba_cli:timeout(#{timeout => maps:get(wait,A)}),1)
+            graph_until(Collect,Until,Context,Started,Started+ba_cli:timeout(#{timeout => maps:get(wait,A,"120s")}),1)
     end.
 graph_until(Collect,Until,Context,Started,Deadline,Round) ->
     Graph=Collect(),Checks=ba_cli_graph:checks(Until,Graph,Context),
@@ -187,14 +191,13 @@ await_admission(Name,Until,LastState) ->
     end.
 
 loop(Name,A,Metrics,Names) ->
-    try session_frames(Name,#{<<"peer_limit">> => 16,<<"follow">> => not maps:get(once,A,false)},Metrics,Names) of
+    try session_frames(Name,#{<<"peer_limit">> => 16,<<"die_off_ms">> => 1000,<<"t_max_ms">> => 5000},Metrics,Names) of
         Frames -> Now=erlang:monotonic_time(millisecond),
                   {Rated,Rates}=refresh_rates(Frames,maps:get(rates,A,#{}),Now),
-                  {Shown,Seen}=hide_stale(Rated,maps:get(seen,A,#{}),Now),
-                  show(Shown,Name,A#{seen => Seen,rates => Rates})
+                  show(Rated,Name,A#{rates => Rates})
     catch throw:{cli_error,_,Detail} when not (is_map_key(once,A) andalso map_get(once,A) =:= true) ->
         io:put_chars(["Device read failed, retrying: ",safe(error_text(Detail)),"\n"]),
-        receive stop_monitor -> ok after maps:get(interval,A,1000) -> loop(Name,A,Metrics,Names) end
+        receive stop_monitor -> ok after maps:get(interval,A,5000) -> loop(Name,A,Metrics,Names) end
     end.
 
 %% Count all new receipts between terminal refreshes, including bursts that
@@ -214,18 +217,6 @@ refresh_rates(Frames,Previous,Now) ->
             _ -> {Frame,Acc}
         end
     end,#{},Frames).
-
-%% A Device that has not answered for STALE_MS is left out (the Session still remembers it):
-%% Seen is when each was last heard, or first listed when it never answered.
--define(STALE_MS,300000).
-hide_stale(Frames,Seen0,Now) ->
-    Seen=lists:foldl(fun(#{<<"id">> := Id}=Row,Acc) ->
-        case maps:get(<<"state">>,Row,<<>>) of
-            <<"timeout">> -> case maps:is_key(Id,Acc) of true -> Acc;false -> Acc#{Id => Now} end;
-            _ -> Acc#{Id => Now}
-        end end,Seen0,[Row || #{<<"devices">> := Rows} <- Frames,Row <- Rows]),
-    Stale=fun(#{<<"id">> := Id,<<"state">> := <<"timeout">>}) -> Now-maps:get(Id,Seen)>?STALE_MS;(_) -> false end,
-    {[Frame#{<<"devices">> := [Row || Row <- Rows,not Stale(Row)]} || #{<<"devices">> := Rows}=Frame <- Frames],Seen}.
 
 print_once(Name,Timing) ->
     Frames=session_frames(Name,Timing,false,#{}),
@@ -296,7 +287,7 @@ show(Frames,Name,A) ->
         false ->
             NextNames=maps:from_list([{Id,N} || Frame <- Frames,
                 #{<<"id">> := Id,<<"name">> := N} <- maps:get(<<"devices">>,Frame),N=/=<<>>]),
-            receive stop_monitor -> ok after maps:get(interval,A,1000) -> loop(Name,A,maps:get(metrics,A,false),NextNames) end
+            receive stop_monitor -> ok after maps:get(interval,A,5000) -> loop(Name,A,maps:get(metrics,A,false),NextNames) end
     end.
 render(Data) -> render(Data,false).
 render(Data,Color) -> render_sessions([Data],Color,undefined,false).
@@ -332,9 +323,8 @@ render_session(Data,Color,Width,Layout,Details) ->
 
 graph_lines(#{<<"graph_scope">> := <<"session">>,<<"graph_stats">> := #{<<"neighbour_connections">> := Links,
         <<"stream_connections">> := Streams,<<"open_streams">> := Open,<<"held_streams">> := Held}=Stats,
-        <<"graph_coverage">> := #{<<"reported">> := Reported,<<"missing">> := Missing}}=Data) ->
-    Label=case maps:get(<<"graph_mode">>,Data,undefined) of <<"last_reported">> -> "Session graph (last reported)  Links ";_ -> "Session graph  Links " end,
-    [Label,integer_to_list(Links)," | Streams ",integer_to_list(Streams),
+        <<"graph_coverage">> := #{<<"reported">> := Reported,<<"missing">> := Missing}}) ->
+    ["Session graph  Links ",integer_to_list(Links)," | Streams ",integer_to_list(Streams),
      " | Open ",integer_to_list(Open)," | Held ",integer_to_list(Held),"\n",
      "Graph readings ",integer_to_list(Reported)," | Missing ",integer_to_list(length(Missing)),"\n",
      path_lines(Stats)];

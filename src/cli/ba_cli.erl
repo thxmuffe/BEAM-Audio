@@ -57,7 +57,8 @@ spec(Root) ->
             help => "graph: collect the whole Session's graph, print it as JSON and exit."},
           #{name => until,long => "-until",type => {atom,[joined,settled,playing,silent]},
             help => "With --output graph: collect again until this holds (exit 0) or --wait passes (exit 1)."},
-          #{name => wait,long => "-wait",type => string,default => "120s"},
+          #{name => wait,long => "-wait",type => string,
+            help => "Graph collection duration (default 10s, maximum 120s). Without --until, wait the full time and return available reports; with --until, bound retries (default 120s)."},
           #{name => expect,long => "-expect",type => {integer,[{min,1}]},
             help => "Devices the Session should have, the Monitor included (default: those present)."},
           #{name => createsession,long => "-createsession",action => {store,true},default => false,
@@ -66,7 +67,8 @@ spec(Root) ->
           #{name => metrics,long => "-metrics",action => {store,true},default => false},
           #{name => details,long => "-details",action => {store,true},default => false,
             help => "Show signing ID prefixes and any reported delay when space allows."},
-          #{name => interval,long => "-interval",type => {integer,[{min,500},{max,10000}]},default => 1000}],
+          #{name => interval,long => "-interval",type => {integer,[{min,500},{max,10000}]},default => 5000,
+            help => "Pause between fresh collections, in milliseconds; each collection takes up to five seconds."}],
           handler => fun(A) -> ba_cli_monitor:run(A,Root) end},
       "web" => #{arguments => [#{name => assets,long => "-assets",type => string},
           #{name => web_port,long => "-web-port",type => {integer,[{min,0},{max,65535}]},default => 8766},
@@ -526,8 +528,8 @@ capabilities(Text) -> lists:usort([case string:trim(K) of
 timeout(A) ->
     Text=maps:get(timeout,A,"120s"),
     try
-        {match,[Digits,Unit]}=re:run(Text,"^([0-9]+)(ms|s)?$",[{capture,all_but_first,list}]),
-        N=list_to_integer(Digits)*case Unit of "ms" -> 1;_ -> 1000 end,
+        {match,[Digits|Units]}=re:run(Text,"^([0-9]+)(ms|s)?$",[{capture,all_but_first,list}]),
+        N=list_to_integer(Digits)*case Units of ["ms"] -> 1;_ -> 1000 end,
         true=N>0 andalso N=<600000,N
     catch _:_ -> fail(2,<<"Timeout must be 1ms–600s, e.g. 120s."/utf8>>) end.
 scalar(V,#{json := true}) -> emit(V);

@@ -83,15 +83,6 @@ topic(<<"device">>) -> #{subject => self,lifetime => infinity,delivery => neighb
 %% One-shot orderly departure. Accept old builds' true but do not use it.
 topic(<<"here">>) -> #{subject => self,lifetime => 10000,delivery => neighbour,retain => false,now_only => true,
     check => fun(B) when is_boolean(B) -> ok end};
-%% One Session-scoped subscription, followed by addressed, unretained reports.
-topic(<<"monitor_interest">>) ->
-    #{subject => self,lifetime => infinity,remember => false,check => fun ba_monitor_stream:valid_interest/1};
-%% Block N of a Device's newest Monitor report, on the river: sent only when
-%% its connections change, so every Device keeps every Device's last report.
-topic(<<"monitor_report:",N/binary>>) when byte_size(N)>0,byte_size(N)=<2 ->
-    B=binary_to_integer(N),
-    true=B>=0 andalso B<32 andalso N=:=integer_to_binary(B),
-    #{subject => self,lifetime => infinity,remember => false,check => fun report_block/1};
 topic(<<"playback">>) -> #{subject => self,lifetime => infinity,delivery => neighbour,check => fun playback/1};
 topic(<<"publication:",Source/binary>>) when byte_size(Source)>0,byte_size(Source)=<128 ->
     #{subject => self,lifetime => infinity,check => fun(V) -> publication(Source,V) end};
@@ -183,8 +174,6 @@ neighbour_value(#{<<"join">> := Join,<<"decision">> := Decision}=V) when map_siz
     true=lists:member(Decision,[<<"request">>,<<"accepted">>,<<"full">>]),ok.
 
 answer(#{<<"data">> := Data,<<"more">> := More}=V) when map_size(V)=:=2,is_binary(Data),byte_size(Data)=<760,is_boolean(More) -> ok.
-report_block(#{<<"report">> := R,<<"data">> := Data,<<"more">> := More}=V)
-        when map_size(V)=:=3,is_integer(R),R>0,is_binary(Data),byte_size(Data)=<760,is_boolean(More) -> ok.
 path(#{<<"ufrag">> := U,<<"pwd">> := P,<<"candidates">> := Cs,<<"to">> := To}=V) when map_size(V)=:=4 ->
     [true=is_binary(X) andalso byte_size(X)>0 andalso byte_size(X)=<256 || X <- [U,P]],
     true=To=:=null orelse (is_binary(To) andalso byte_size(To)>0 andalso byte_size(To)=<256),

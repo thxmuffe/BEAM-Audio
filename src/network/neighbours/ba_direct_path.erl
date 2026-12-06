@@ -24,7 +24,7 @@
 %% that the neighbour's side works. A datagram is handed to ba_gossip.
 %%
 %% A path can carry introductions as soon as ICE connects. Only accepted
-%% neighbours carry the river. Pending paths expire if neither side selects them.
+%% neighbours carry the river. Pending paths and stuck reconnections expire.
 -module(ba_direct_path).
 -behaviour(gen_server).
 -export([start_link/0,probe/2,callback/2,activate/1,close/1,send/2,connected/0,connected/1,setting_up/1,setup/3,status/0,published_status/0,network_changed/0,route/1]).
@@ -114,8 +114,8 @@ connected() ->
     catch error:badarg -> [] end.
 %% Whether this side's path to Peer is connected now (a local read, no call).
 connected(Peer) -> try ets:member(table(),Peer) catch error:badarg -> false end.
-%% Whether this side's first path to Peer is still being set up (never yet
-%% connected): the first connection, which Reception carries meanwhile.
+%% A first connection or reconnection is already being set up; discovery
+%% should not start another probe on top of it. Reception carries setup.
 setting_up(Peer) -> try ets:member(table(),{setup,Peer}) catch error:badarg -> false end.
 cast(Message) -> gen_server:cast(ba_session_scope:ref(?MODULE),Message).
 
@@ -168,7 +168,8 @@ on_cast({activate,Peer},#{paths := Paths}=S) ->
         {ok,#{state := State,neighbour := false}=Path} ->
             ets:insert(table(),{{neighbour,Peer},true}),
             [greet(Peer) || State=:=connected],
-            {noreply,put_path(Peer,Path#{neighbour := true},S)};
+            Next=Path#{neighbour := true},
+            {noreply,put_path(Peer,case State of connected -> cancel_expiry(Next);_ -> Next end,S)};
         _ -> {noreply,S}
     end;
 %% A new network: the controlling side offers again; the controlled side
@@ -202,9 +203,11 @@ on_info({'EXIT',Agent,_},#{agents := Agents}=S) ->
         {ok,Peer} -> {noreply,failed(Peer,S)};
         error -> {noreply,S}
     end;
-on_info({pending_expired,Peer,Agent},#{paths := Paths}=S) ->
+on_info({timeout,Ref,{path_expired,Peer,Agent}},#{paths := Paths}=S) ->
     case maps:find(Peer,Paths) of
-        {ok,#{agent := Agent,neighbour := false}} -> {noreply,close(Peer,S)};
+        {ok,#{agent := Agent,expiry := Ref}} ->
+            logger:notice("Direct path to ~ts did not become a working neighbour before its setup deadline",[binary:part(Peer,0,min(12,byte_size(Peer)))]),
+            {noreply,close(Peer,S)};
         _ -> {noreply,S}
     end;
 on_info({route_read,Peer,Ref,Route},#{paths := Paths}=S) ->
@@ -230,16 +233,17 @@ open(Peer,Via,#{paths := Paths,agents := Agents}=S) ->
             {ok,Agent}='Elixir.ExICE.ICEAgent':start_link([{role,role(Peer,S)},{ice_servers,ice_servers()}|ice_options()]),
             'Elixir.ExICE.ICEAgent':gather_candidates(Agent),
             ets:insert(table(),{{setup,Peer},true}),
-            erlang:send_after(?PENDING_MS,self(),{pending_expired,Peer,Agent}),
-            S#{paths := Paths#{Peer => #{agent => Agent,state => gathering,candidates => [],received => 0,
-                                       via => Via,neighbour => false}},
+            Path=arm_expiry(Peer,#{agent => Agent,state => gathering,candidates => [],received => 0,
+                                  via => Via,neighbour => false}),
+            S#{paths := Paths#{Peer => Path},
                agents := Agents#{Agent => Peer}}
     end.
 
 close(Peer,S) -> close(Peer,S,true).
 close(Peer,#{paths := Paths,agents := Agents}=S,Notify) ->
     case maps:take(Peer,Paths) of
-        {#{agent := Agent},Rest} ->
+        {#{agent := Agent}=Path,Rest} ->
+            _=cancel_expiry(Path),
             unlink(Agent),stop(Agent),
             ets:delete(table(),Peer),ets:delete(table(),{setup,Peer}),
             ets:delete(table(),{neighbour,Peer}),ets:delete(table(),{route,Peer}),
@@ -273,8 +277,9 @@ remote(Peer,#{agent := Agent}=Path,#{<<"ufrag">> := U,<<"pwd">> := P,<<"candidat
 %% fresh agent, whose credentials (answering nothing) make the controller
 %% offer again (answer/3).
 renew(Peer,Path,controlling,S) -> restart(Peer,Path#{via := reception},S);
-renew(Peer,#{neighbour := Neighbour},controlled,S) ->
-    %% Keep the accepted relationship across ICE restart on a network change.
+renew(Peer,#{neighbour := Neighbour}=Path,controlled,S) ->
+    %% Keep acceptance, but free the working-neighbour slot while reconnecting.
+    [notify_session({path_down,Peer}) || Neighbour,maps:get(state,Path)=:=connected],
     #{paths := Paths}=Next=open(Peer,reception,close(Peer,S,false)),
     [ets:insert(table(),{{neighbour,Peer},true}) || Neighbour],
     put_path(Peer,(maps:get(Peer,Paths))#{neighbour := Neighbour},Next).
@@ -285,9 +290,25 @@ restart(Peer,#{agent := Agent}=Path,S) ->
     put_path(Peer,regather(Peer,maps:remove(remote,Path)),S).
 
 regather(Peer,#{agent := Agent}=Path) ->
-    ets:delete(table(),Peer),
+    Next=unavailable(Peer,Path),
     'Elixir.ExICE.ICEAgent':gather_candidates(Agent),
-    (maps:without([local,pwd],clear_route(Peer,Path)))#{state := gathering,candidates := []}.
+    (maps:without([local,pwd],Next))#{state := gathering,candidates := []}.
+
+%% ICE checks detect a silent connected peer. Our deadline covers setup and
+%% restart, where no successful pair exists for those checks to time out.
+%% Repeated setup messages must not keep extending a stalled attempt.
+arm_expiry(_,#{expiry := _}=Path) -> Path;
+arm_expiry(Peer,#{agent := Agent}=Path) ->
+    Path#{expiry => erlang:start_timer(?PENDING_MS,self(),{path_expired,Peer,Agent})}.
+cancel_expiry(Path) ->
+    case maps:take(expiry,Path) of
+        {Ref,Next} -> erlang:cancel_timer(Ref),Next;
+        error -> Path
+    end.
+unavailable(Peer,Path) ->
+    ets:delete(table(),Peer),ets:insert(table(),{{setup,Peer},true}),
+    [notify_session({path_down,Peer}) || maps:get(neighbour,Path,false),maps:get(state,Path)=:=connected],
+    arm_expiry(Peer,clear_route(Peer,Path)).
 
 promise(Peer,#{local := U,pwd := P,candidates := Cs}=Path) ->
     Numbered=maps:from_list([{integer_to_binary(N),C} || {N,C} <- lists:zip(lists:seq(1,length(Cs)),Cs)]),
@@ -308,16 +329,18 @@ event(Peer,{gathering_state_change,complete},#{agent := Agent,state := State}=Pa
     put_path(Peer,Next,S);
 event(Peer,{connection_state_change,State},#{agent := Agent,state := Was}=Path,S) when State=:=connected;State=:=completed ->
     ets:insert(table(),{Peer,Agent}),ets:delete(table(),{setup,Peer}),
-    [notify_session({path_up,Peer,maps:get(via,Path)}) || Was=/=connected],
+    Neighbour=maps:get(neighbour,Path),
+    [notify_session(case Neighbour of true -> {path_restored,Peer};false -> {path_up,Peer,maps:get(via,Path)} end)
+        || Was=/=connected],
     [greet(Peer) || Was=/=connected,maps:get(neighbour,Path)],
-    Connected=(maps:remove(route_refresh,Path))#{state := connected},
+    Ready=case Neighbour of true -> cancel_expiry(Path);false -> Path end,
+    Connected=(maps:remove(route_refresh,Ready))#{state := connected},
     put_path(Peer,refresh_route(Peer,Connected,erlang:monotonic_time(millisecond)),S);
 event(Peer,{connection_state_change,State},_,S) when State=:=failed;State=:=closed ->
     failed(Peer,S);
 %% Checking again (an ICE restart): nothing can be sent until it connects.
 event(Peer,{connection_state_change,_},#{state := connected}=Path,S) ->
-    ets:delete(table(),Peer),
-    put_path(Peer,clear_route(Peer,Path#{state := checking}),S);
+    put_path(Peer,(unavailable(Peer,Path))#{state := checking},S);
 %% Data stays on the ICE datagram path.
 event(Peer,{data,Sealed},#{agent := Agent,state := State,received := N}=Path,S) ->
     case ba_session_scope:whereis(ba_gossip) of

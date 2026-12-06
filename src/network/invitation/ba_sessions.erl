@@ -9,7 +9,7 @@
 start_link() -> gen_server:start_link({local,?MODULE},?MODULE,[],[]).
 request(Command) -> gen_server:call(?MODULE,{request,Command},request_timeout(Command)).
 request_timeout(#{<<"method">> := Method,<<"t_max_ms">> := Ms})
-        when (Method=:=<<"session_devices">> orelse Method=:=<<"monitor">>),is_integer(Ms),Ms>0,Ms=<120000 -> max(30000,Ms+5000);
+        when (Method=:=<<"session_devices">> orelse Method=:=<<"monitor">> orelse Method=:=<<"session_connection_graph">>),is_integer(Ms),Ms>0,Ms=<120000 -> max(30000,Ms+5000);
 request_timeout(_) -> 30000.
 
 tabs() ->

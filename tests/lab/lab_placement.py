@@ -73,18 +73,36 @@ def has_room(status):
     return not status.get("waiting") and status.get("memory_percent", 0) < status.get("limit_percent", 65)
 
 
-def grow(ops, hosts, count):
-    """Give every missing number to a VM: the last one while it has room, then new ones."""
+def validate_limit(hosts, count, max_per_vm):
+    if max_per_vm is None:
+        return
+    if max_per_vm < 1:
+        raise ValueError("--max-per-vm must be at least 1")
+    oversized = [f"{h.name} ({sum(n <= count for n in h.numbers)} Devices)"
+                 for h in hosts if sum(n <= count for n in h.numbers) > max_per_vm]
+    if oversized:
+        raise RuntimeError(f"--max-per-vm {max_per_vm} would leave existing VMs over the limit: "
+                           + ", ".join(oversized)
+                           + ". Reduce the Device count first. Automatic migration of saved identities "
+                             "between VMs is not supported; no placement changes made.")
+
+
+def grow(ops, hosts, count, max_per_vm=None):
+    """Fill existing room, then new VMs, respecting both the cap and memory limit."""
     missing = set(range(1, count + 1)) - {n for h in hosts for n in h.numbers}
-    full = False
+    full = set()
     while missing:
-        if hosts and not full and has_room(ops.status(hosts[-1])):
-            host = hosts[-1]
-            ops.set_target(host, host.numbers | missing)
+        host = next((h for h in reversed(hosts) if h.name not in full
+                     and (max_per_vm is None or len(h.numbers) < max_per_vm)
+                     and has_room(ops.status(h))), None)
+        slots = max_per_vm - len(host.numbers) if host and max_per_vm else max_per_vm
+        batch = set(sorted(missing)[:slots])
+        if host:
+            ops.set_target(host, host.numbers | batch)
         else:
-            host = ops.create(missing)
+            host = ops.create(batch)
             hosts.append(host)
-        wanted = host.numbers | missing
+        wanted = host.numbers | batch
         held = set(parse_numbers(settle(ops, host).get("waiting", "")))
         if held:
             # Out of memory (or failing): keep what runs, the rest goes to the next VM.
@@ -92,13 +110,15 @@ def grow(ops, hosts, count):
         if not wanted - held:
             raise RuntimeError(f"{host.name} could not run even one Device: {ops.status(host)}")
         host.numbers = wanted - held
-        full = bool(held)
-        missing = held
+        if held:
+            full.add(host.name)
+        missing = (missing - batch) | held
 
 
-def set_count(ops, hosts, count):
+def set_count(ops, hosts, count, max_per_vm=None):
+    validate_limit(hosts, count, max_per_vm)
     shrink(ops, hosts, count)
-    grow(ops, hosts, count)
+    grow(ops, hosts, count, max_per_vm)
     return hosts
 
 

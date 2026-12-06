@@ -210,18 +210,23 @@ To collect the whole Session's graph once, as JSON, and exit:
 
 ```sh
 beamaudio monitor --output graph > graph.json                 # the running Monitor, or --devicename
+beamaudio monitor --output graph --wait 5 > graph.json         # collect for five seconds, return available reports
 beamaudio monitor --output graph --until playing --wait 60s --expect 17
 ```
 
 The Device gossips a collect request; every Device answers with its published
 state (its neighbours and direct paths, audio counters and clock) and the
-answers are merged into one graph. It is done when every Device named as a
-neighbour has reported, or after 10 s; `coverage.missing` lists who did not.
+answers are merged into one graph. Without `--until`, collection waits the
+full `--wait` duration (default 10 s, maximum 120 s), then returns what arrived,
+even if coverage is incomplete. A bare number means seconds; `500ms` also works.
+`coverage.missing` lists known Devices whose reports did not arrive; an
+incomplete collection still exits successfully.
 With `--until joined|settled|playing|silent` it collects again until that
 condition holds (exit 0) or `--wait` passes (exit 1), and prints the last graph
 with `checks`, each naming the Devices that fail it (conditions:
 `tests/control/README.md`, Session load). `--expect` is the number of Devices,
-the Monitor included.
+the Monitor included. With `--until`, `--wait` defaults to 120 s and each
+collection retains its existing neighbour-completion/10-second bound.
 
 For tests and labs, a Monitor can start a new Session itself, and a Device can
 go on air:
@@ -280,19 +285,25 @@ for old signed links. Using a link does not consume it. You can instead supply `
 files. The monitor verifies the ticket and uses an independent named
 `ba-monitor-SESSION_ID` identity. It never creates a Session as a fallback.
 
-The observer joins as an ordinary audio-disabled Device. Continuous monitoring
-announces one subscription. Devices send an initial public capability and graph
-report, followed by addressed updates when their state changes. Terminal
-refreshes read the local published reports and generate no collection gossip.
-New arrivals learn the subscription through ordinary gossip greetings. Devices
-need an updated runtime to participate; missing graph reports remain explicit.
-The terminal shows up to 16 other Devices; its JSON graph includes all reports.
-`--once` and explicit collection commands retain their bounded fresh collection.
+The observer joins as an ordinary audio-disabled Device. Each Monitor refresh
+requests fresh capabilities and a fresh graph. Each Device answers once per
+request; the collector builds a new map and does not merge reports from earlier
+refreshes. Monitor rows list current responders only. The terminal shows up to
+16 other Devices; its JSON graph includes all reports received in that collection.
+Known neighbours that did not answer can appear as missing graph readings,
+not as responding Devices. There is no retained report subscription.
 
 Startup prints a connecting message immediately, then admission progress or an
 explicit failure. If the saved Owner is offline, keep it online; if that Session
 ended or was replaced, supply a valid invitation for the current gathering.
 A saved invitation cannot discover or resurrect a different Session.
+
+Working neighbours require connected control paths. A reconnecting path frees
+its slot immediately so discovery can find replacements, and counts again
+after ICE connects. Stuck setup/reconnection attempts expire after 12 seconds;
+existing ICE keepalives detect silent connected peers. Losing a path does not
+Forget the Device or remove its privileges. These local changes reach the
+Session graph in its next fresh collection.
 
 The monitor shows the local Device at the top, then each open Session,
 its Response time, and whether it is
@@ -345,19 +356,13 @@ Names in Quiescence replies come from the Devices. Contact labels or short IDs
 identify Devices that do not answer. A CLI observer displays **CLI Mac** (or CLI
 plus its platform). A short ID distinguishes duplicate names.
 
-The continuous monitor refreshes its local display approximately every second
-(`--interval 500` chooses milliseconds). Its messages/second display uses the
-change in the total received count divided by actual time between refreshes,
-so it includes bursts between frames. The first frame uses the trailing-second
-counter. Use `--json` for JSON frames or
-`--once` for a single frame. Ctrl-C closes the view. The background observer
-stays connected. After 15 seconds without local Monitor/expanded-graph reads,
-the Device withdraws its subscription. Orderly Session departure also withdraws
-it and removes that Device's report from other monitors. Reports and graphs are
-labelled last-reported state; an abrupt remote crash cannot be proven from silence
-without another observation. Subscription interests are not saved to disk.
-Rerunning uses that member. A cold restart rejoins using its
-saved ticket and identity while the gathering is available.
+The continuous monitor collects for up to five seconds, then pauses five
+seconds before the next collection by default (`--interval` sets that pause in
+milliseconds). Collections from that monitor do not overlap. Its messages/second
+display uses the actual time between frames. Use `--json` for JSON frames or
+`--once` for one collection. Ctrl-C closes the view and stops its requests; the
+background observer stays connected. A later invocation collects a fresh view.
+Its saved invitation and identity are independent of diagnostic reports.
 
 The console header shows the Session's shared Response time in milliseconds,
 marked "not ready" while the policy is not ready, or N/A when unavailable.
