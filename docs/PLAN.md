@@ -17,6 +17,10 @@ history and the 2026-11-21 on-device checklists, is in git history.
 
 ## Now
 
+Graph nodes show available published peak levels; manually verify the graph on
+the target apps, including compact cards, stale readings and Devices with no
+meter permission.
+
 One-shot Monitor graph reports now compress before gossip and wait through the
 existing collection deadline. The 128-Device run improved from 7 to 102 reports
 but remained incomplete; investigate the 26 missing blocks and host load. Older

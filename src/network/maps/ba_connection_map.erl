@@ -7,7 +7,9 @@
 
 local() ->
     case snapshot() of
-        {ok,Snapshot} -> merge([Snapshot]);
+        {ok,Snapshot} ->
+            {ok,Graph}=merge([Snapshot]),
+            {ok,with_local_levels(Graph,maps:get(<<"device">>,Snapshot))};
         Error -> Error
     end.
 
@@ -19,7 +21,8 @@ session() ->
             case finish_collect(Ref) of
                 {ok,Graph} ->
                     Names=maps:from_list([{Id,Name} || #{id := Id,name := Name} <- Present]),
-                    {ok,with_presence(Graph,Names,maps:get(participants,Status,[]))};
+                    {Public,_}=ba_authentication:identity(),
+                    {ok,with_local_levels(with_presence(Graph,Names,maps:get(participants,Status,[])),binary:encode_hex(Public))};
                 Error -> Error
             end;
         _ -> {error,no_authorized_membership}
@@ -30,7 +33,12 @@ session() ->
 session(follow) ->
     case ba_session:published_status() of
         #{state := authorized}=Status ->
-            reported(ba_monitor_stream:follow(),maps:get(neighbours,Status,[]));
+            case reported(ba_monitor_stream:follow(),maps:get(neighbours,Status,[])) of
+                {ok,Graph} ->
+                    {Public,_}=ba_authentication:identity(),
+                    {ok,with_local_levels(Graph,binary:encode_hex(Public))};
+                Error -> Error
+            end;
         _ -> {error,no_authorized_membership}
     end.
 
@@ -38,9 +46,28 @@ reported(Reports,Known) ->
     case merge([Snap || #{snapshot := Snap} <- maps:values(Reports)]) of
         {ok,Graph} ->
             Names=maps:from_list([{Id,maps:get(<<"device_name">>,Caps)} || {Id,#{capabilities := Caps}} <- maps:to_list(Reports)]),
-            {ok,(with_presence(Graph,Names,Known))#{mode => last_reported}};
+            Now=erlang:system_time(millisecond),
+            Levels=maps:from_list([{Id,age_levels(L,max(0,Now-At))} ||
+                {Id,#{levels := L,received_at_ms := At}} <- maps:to_list(Reports),map_size(L)>0]),
+            {ok,(with_presence(Graph,Names,Known))#{mode => last_reported,node_levels => Levels}};
         Error -> Error
     end.
+
+%% Use already published readings; opening the graph does not request meters.
+with_local_levels(#{neighbour_graph := #{nodes := Nodes},stream_graph := #{nodes := StreamNodes}}=Graph,Self) ->
+    Now=erlang:system_time(millisecond),
+    Gossip=maps:map(fun(_,#{<<"levels">> := L,<<"sampled_at_ms">> := At}) ->
+        age_levels(L,max(0,Now-At))
+    end,ba_gossip:values(<<"levels">>)),
+    Audio=maps:get(audio,ba_session_device_handler:published_status(),#{}),
+    Own=maps:from_list([{atom_to_binary(Key),maps:with([<<"peak_db">>,<<"rms_db">>,<<"meter_age_ms">>],Meter)} ||
+        {Key,#{state := running,meter := Meter}} <- maps:to_list(Audio)]),
+    Levels=maps:merge(Gossip,maps:get(node_levels,Graph,#{})),
+    Combined=case map_size(Own) of 0 -> Levels;_ -> Levels#{Self => Own} end,
+    Graph#{node_levels => maps:with(Nodes++StreamNodes,Combined)}.
+
+age_levels(Levels,Elapsed) ->
+    maps:map(fun(_,Level) -> Level#{<<"meter_age_ms">> := maps:get(<<"meter_age_ms">>,Level)+Elapsed} end,Levels).
 
 %% Run the topology request alongside the caller's presence request.
 start_collect(Idle,Max) ->

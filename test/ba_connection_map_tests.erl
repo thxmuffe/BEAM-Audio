@@ -36,6 +36,17 @@ session_graph_includes_devices_that_report_presence_without_connections_test() -
         stream_graph := #{nodes := [<<"a">>,<<"c">>],edges := []}},
         ba_connection_map:with_presence(Graph,Names,[<<"b">>])).
 
+reported_graph_carries_aged_levels_without_inventing_missing_readings_test() ->
+    Now=erlang:system_time(millisecond),
+    Level=#{<<"peak_db">> => -12,<<"rms_db">> => -18,<<"meter_age_ms">> => 100},
+    Reports=#{<<"a">> => #{snapshot => snapshot(<<"a">>,[<<"b">>],[]),
+        capabilities => #{<<"device_name">> => <<"Mac">>},
+        levels => #{<<"speaker">> => Level},received_at_ms => Now-2000}},
+    {ok,#{node_levels := Levels}}=ba_connection_map:reported(Reports,[<<"b">>]),
+    ?assertNot(maps:is_key(<<"b">>,Levels)),
+    #{<<"speaker">> := #{<<"peak_db">> := -12,<<"meter_age_ms">> := Age}}=maps:get(<<"a">>,Levels),
+    ?assert(Age>=2100).
+
 monitor_collection_reassembles_out_of_order_graph_blocks_test() ->
     Device=binary:copy(<<"A">>,64),Peer=binary:copy(<<"B">>,64),Request= <<"request">>,
     Self=snapshot(Device,[],[]),

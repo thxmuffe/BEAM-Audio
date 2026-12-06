@@ -1,5 +1,22 @@
 # Current implementation and validation
 
+## Audio levels in connection graphs — 2026-12-06
+
+Graph nodes now group the Device name, locally observed connection status and
+available levels in a compact card. Devices without a local status reading say
+so; a last-message timestamp is not presented as an active connection. The
+cards stay the same size during zoom and remain to be checked visually.
+The eight graph layout and viewport tests and a status-formatting check passed.
+
+Connection graphs include available published levels keyed by Device ID. The
+UI displays peak dB for air, microphone and output, marking reports older than
+five seconds with `~`. Missing readings remain unknown; graph reports retain
+the existing inspection permission and update-on-change behavior. Local graphs
+use already available local and gossip readings without requesting more gossip.
+Visual verification on the target apps remains for the owner.
+The focused graph suite passed 11 tests; compilation and a UI level-formatting
+check passed. No device regression or visual test was run for this change.
+
 ## Monitor graph collection at 128 Devices — 2026-12-06
 
 In `session-load-audio-tud6zq3p`, graph blocks continued to arrive after the
