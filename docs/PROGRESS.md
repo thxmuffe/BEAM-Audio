@@ -15,7 +15,29 @@ error), optional so older Devices' reports still decode. CLI output is UTF-8
 (a "…" was printed as `\x{2026}`, invalid JSON). Checked by hand with a local
 Reception: 20 Devices joined in 1.9 s; the graph of 9 Devices took 2.3 s, all
 reported and synchronized; 4 Devices, one frozen with SIGSTOP, killed in
-0.3 s with nothing left. Next: the graph-based regression.
+0.3 s with nothing left.
+
+`tests/control/session_graph.py` runs that Session with no test code in the
+Devices: a local Reception and time server, `new device --createsession` for
+the Monitor, `devices N`, then `monitor --output graph` until the graph shows
+every Device present and reported, each with neighbours, all in one group over
+direct links and every clock synchronized; `kill device --all` at the end. At
+16 Devices it passed: joined in 2.1 s, graph settled in 5.5 s (2 rounds),
+nothing left running.
+
+Audio, also through the public API only. The test's own master settings
+(`tests/control/session-graph.config`, as `BA_DEFAULT_SETTINGS`) make the
+broadcast the engine's tone; `ba_audio_capture` now reads that setting through
+`ba_settings` like every other, so a settings file can set it. Playback starts
+as soon as every Device is in with a neighbour (owner); the Monitor grants
+`on_air` to the last Device, which switches its broadcast on, and the on-air
+graphs must show an open path to every listener, each playing the tone, and
+the Session settled: every Device at the neighbour target of 4 (the search
+converged and stopped), one direct-link group, clocks synchronized. After off
+air, no streams. `kill device` now also kills each VM's process tree, so the
+audio engines end with it. At 16 Devices: joined in 1.9 s, on air 8.8 s after
+the grant, off air 2.2 s; nothing left. Not in `run-tests.py` until it has
+also passed at 100.
 
 ## Neighbour search keeps trying — 2026-12-06
 

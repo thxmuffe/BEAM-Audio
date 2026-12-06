@@ -18,6 +18,40 @@ Use **smoke** for short checks that a build starts and an essential flow works.
 The longer scenarios below are integration checks, named for what they test.
 The repository runner includes both by default; the Session load test is the regression level (`--all`).
 
+## Session through the CLI, checked from its graph
+
+```sh
+python3 tests/control/session_graph.py --devices 16
+python3 tests/control/session_graph.py --devices 16 --audio-seconds 0   # Session only
+```
+
+The same Session as the load test below, run only through `beamaudio`, with
+no test code in the Devices:
+
+1. A local Reception and time server, a fresh `BA_CLI_HOME` (new identities,
+   a new Session every run) and this test's master settings,
+   `session-graph.config` (`BA_DEFAULT_SETTINGS`): the broadcast is the audio
+   engine's own tone, so no capture permission is needed.
+2. A Monitor Device creates the Session and plays nothing
+   (`new device --createsession --enable ""`); `beamaudio devices N --enable speaker`
+   joins N more.
+3. `beamaudio monitor --output graph` is repeated until every Device is in the
+   Session, has reported and has a neighbour, with no audio streams yet.
+4. The Monitor grants `on_air` to the last Device, which switches its broadcast
+   on (`audio_control`). Graphs are collected until there is an open audio path
+   to every listener, each listener has received and played the tone (its own
+   published speaker counters and meter) and measured its speaker startup, and
+   the Session has settled: every Device has the neighbour target of 4
+   (fewer only in a smaller Session), all are in one group over direct (UDP)
+   links and every clock is synchronized from the local time server.
+5. Off air; graphs until no streams remain. `beamaudio kill device --all` ends
+   every Device and the processes it started, answering or not.
+
+Each phase gives up after `--phase-timeout` (180 s); failures name the Devices.
+The graphs are saved under `builds/test-artifacts/session-graph-*`. Not yet
+covered here, still by the load test: frame traces, paused workers and packet
+loss timing. Not in `run-tests.py` until it has passed at 16 and 100 Devices.
+
 ## Session load (regression level)
 
 On macOS, `./scripts/regress-test` prepares the control runtime and local

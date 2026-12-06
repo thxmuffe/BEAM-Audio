@@ -42,7 +42,7 @@ name(microphone) -> ba_audio_capture_microphone.
 source(broadcast) ->
     %% A headless regression can use the engine's native tone through the same
     %% on-air, permission and publication path.
-    {application:get_env(ba_device,broadcast_capture_source,<<"system">>),
+    {ba_settings:app(broadcast_capture_source,<<"system">>),
      <<"default-output">>,<<"System audio — FLAC"/utf8>>};
 source(microphone) -> {<<"mic">>,<<"microphone">>,<<"Microphone — FLAC"/utf8>>}.
 
