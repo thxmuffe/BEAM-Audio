@@ -1,6 +1,6 @@
 %% CLI presentation/lifecycle only. Device behavior and readiness live in OTP APIs.
 -module(ba_cli).
--export([main/2,spec/1,new_device/2,request/2,timeout/1]).
+-export([main/2,spec/1,new_device/2,request/2,timeout/1,emit/1,session_source/1]).
 -ifdef(TEST).
 -export([devices_plan/3,kill_process/1]).
 -endif.
@@ -54,7 +54,15 @@ spec(Root) ->
             help => "Ignore remembered monitor Session and automatic observer selection; do not save this selection."},
           #{name => once,long => "-once",action => {store,true},default => false},
           #{name => output,long => "-output",type => {string,["graph"]},
-            help => "graph: collect the whole Session's graph once, print it as JSON and exit."},
+            help => "graph: collect the whole Session's graph, print it as JSON and exit."},
+          #{name => until,long => "-until",type => {atom,[joined,settled,playing,silent]},
+            help => "With --output graph: collect again until this holds (exit 0) or --wait passes (exit 1)."},
+          #{name => wait,long => "-wait",type => string,default => "120s"},
+          #{name => expect,long => "-expect",type => {integer,[{min,1}]},
+            help => "Devices the Session should have, the Monitor included (default: those present)."},
+          #{name => createsession,long => "-createsession",action => {store,true},default => false,
+            help => "Start an audio-less Monitor Device in a new Session, print it and exit."},
+          #{name => reception,long => "-reception",type => string},
           #{name => metrics,long => "-metrics",action => {store,true},default => false},
           #{name => details,long => "-details",action => {store,true},default => false,
             help => "Show signing ID prefixes and any reported delay when space allows."},
@@ -81,6 +89,10 @@ spec(Root) ->
            #{name => enable,long => "-enable",type => string},
            #{name => reception,long => "-reception",type => string}],
           handler => fun(A) -> emit(devices(A,Root)) end},
+      "control" => #{help => "Put a local Device on air (the Monitor grants it on_air; returns once it streams "
+                   "to a neighbour) or off air.",
+          arguments => [#{name => onair,long => "-onair",type => {atom,[true,false]},required => true}],
+          handler => fun(A) -> emit(control(A)) end},
       "inspect" => Inspect#{commands => #{
           "logs" => Device(fun download_log/1,
               [#{name => output,long => "-output",type => string,required => true},
@@ -236,6 +248,54 @@ devices(A,Root) ->
             _=wait(Names,"admitted",timeout(A)),Names
     end,
     #{devices => maps:get(count,A),started => [list_to_binary(N) || N <- Started],stopped => Stopped}.
+%% On air: on_air from the Monitor if needed, the broadcast on, then a stream
+%% open to a neighbour. Off air: the broadcast off. --timeout bounds it.
+control(A) ->
+    Name=one_name(A),Until=erlang:monotonic_time(millisecond)+timeout(A),
+    case maps:get(onair,A) of
+        true ->
+            case on_air(Name) of
+                true -> ok;
+                false ->
+                    Id=maps:get(<<"device">>,request(Name,#{<<"method">> => <<"snapshot">>})),
+                    _=request(session_source(maps:remove(devicename,A)),#{<<"method">> => <<"grant_privilege">>,
+                        <<"device">> => Id,<<"privilege">> => <<"on_air">>}),
+                    await(fun() -> on_air(Name) end,Until,<<"No on_air privilege arrived.">>)
+            end,
+            broadcast(Name,true,Until),
+            %% Its own graph knows only its own end of each stream.
+            await(fun() -> lists:any(fun(#{<<"provider_endpoint">> := #{<<"open">> := true,<<"connected">> := true}}) -> true;
+                                        (_) -> false end,
+                maps:get(<<"edges">>,maps:get(<<"stream_graph">>,
+                    maps:get(<<"result">>,request(Name,#{<<"method">> => <<"connection_graph">>})),#{}),[]))
+            end,Until,<<"On air, but no stream opened to a neighbour.">>);
+        false -> broadcast(Name,false,Until)
+    end,
+    #{device => list_to_binary(Name),on_air => maps:get(onair,A)}.
+on_air(Name) ->
+    lists:member(<<"on_air">>,maps:get(<<"privileges">>,maps:get(<<"session">>,request(Name,#{<<"method">> => <<"snapshot">>})),[])).
+broadcast(Name,On,Until) ->
+    Id=binary:encode_hex(crypto:strong_rand_bytes(16)),
+    _=request(Name,#{<<"method">> => <<"audio_control">>,<<"control">> => <<"broadcast">>,<<"enabled">> => On,<<"request_id">> => Id}),
+    Want=case On of true -> <<"running">>;false -> <<"disabled">> end,
+    await(fun() ->
+        Handler=maps:get(<<"handler">>,request(Name,#{<<"method">> => <<"snapshot">>}),#{}),
+        Control=maps:get(<<"broadcast">>,maps:get(<<"current">>,maps:get(<<"audio_controls">>,Handler,#{}),#{}),#{}),
+        case maps:get(<<"request_id">>,Control,null)=:=Id andalso maps:get(<<"state">>,Control) of
+            <<"completed">> -> maps:get(<<"state">>,maps:get(<<"broadcast">>,maps:get(<<"audio">>,Handler,#{}),#{}),null)=:=Want;
+            S when S=:=<<"failed">>;S=:=<<"superseded">> -> fail(1,#{error => <<"Broadcast switch failed.">>,control => Control});
+            _ -> false
+        end
+    end,Until,<<"The broadcast switch did not complete.">>).
+await(Done,Until,Error) ->
+    case Done() of
+        true -> ok;
+        false ->
+            case erlang:monotonic_time(millisecond)>=Until of
+                true -> fail(1,Error);
+                false -> receive after 200 -> await(Done,Until,Error) end
+            end
+    end.
 %% Which of PREFIX-1..PREFIX-COUNT to start, and which running ones above COUNT
 %% to stop, highest first.
 devices_plan(Prefix,Running,Count) ->

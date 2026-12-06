@@ -17,27 +17,26 @@ Reception: 20 Devices joined in 1.9 s; the graph of 9 Devices took 2.3 s, all
 reported and synchronized; 4 Devices, one frozen with SIGSTOP, killed in
 0.3 s with nothing left.
 
-`tests/control/session_graph.py` runs that Session with no test code in the
-Devices: a local Reception and time server, `new device --createsession` for
-the Monitor, `devices N`, then `monitor --output graph` until the graph shows
-every Device present and reported, each with neighbours, all in one group over
-direct links and every clock synchronized; `kill device --all` at the end. At
-16 Devices it passed: joined in 2.1 s, graph settled in 5.5 s (2 rounds),
-nothing left running.
-
-Audio, also through the public API only. The test's own master settings
-(`tests/control/session-graph.config`, as `BA_DEFAULT_SETTINGS`) make the
-broadcast the engine's tone; `ba_audio_capture` now reads that setting through
-`ba_settings` like every other, so a settings file can set it. Playback starts
-as soon as every Device is in with a neighbour (owner); the Monitor grants
-`on_air` to the last Device, which switches its broadcast on, and the on-air
-graphs must show an open path to every listener, each playing the tone, and
-the Session settled: every Device at the neighbour target of 4 (the search
-converged and stopped), one direct-link group, clocks synchronized. After off
-air, no streams. `kill device` now also kills each VM's process tree, so the
-audio engines end with it. At 16 Devices: joined in 1.9 s, on air 8.8 s after
-the grant, off air 2.2 s; nothing left. Not in `run-tests.py` until it has
-also passed at 100.
+The Session load regression is now that list of `beamaudio` commands
+(owner: the waiting and the conditions belong in the CLI, not in Python).
+`monitor --createsession` starts an audio-less Monitor in a new Session;
+`devices N`; `monitor --output graph --until joined|settled|playing|silent`
+collects until the condition holds or `--wait` passes, printing the checks
+with the failing Devices named (`ba_cli_graph`); `control --onair true|false`
+puts a Device on air (the Monitor grants `on_air`) and returns once it
+streams to a neighbour. Playback starts once every Device is in with a
+neighbour; `playing` then also requires the neighbour target of 4 (the search
+converged and stopped), one direct-link group and synchronized clocks. The
+broadcast is the engine's tone from the test's settings
+(`tests/control/session-load.config`); `ba_audio_capture` now reads that
+setting through `ba_settings`. `kill device` also kills each VM's process
+tree, so the audio engines end with it. Between steps the test prints this
+Mac's CPU and memory and its Devices by kind. Removed: the probe-based load
+driver, its audio analysis, frame traces, worker-pause checks, per-VM Erlang
+statistics and the load-only probe operations (about 2,000 lines of Python
+and Erlang). At 16 Devices every step passed: joined 1.6 s, graph joined
+2.3 s, on air 0.6 s, playing 2.2 s, off air 0.4 s, silent 2.2 s; nothing left
+running. Not yet run at 100 or 1000.
 
 ## Neighbour search keeps trying — 2026-12-06
 

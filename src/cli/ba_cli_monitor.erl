@@ -13,6 +13,8 @@ run_local(Options) ->
     loop(Request,Options#{snapshot_path => Path},false,#{}).
 monitor_request(Request,Command) when is_function(Request,1) -> Request(Command);
 monitor_request(Name,Command) -> ba_cli:request(Name,Command).
+run(#{createsession := true}=A,Root) -> ba_cli:emit(create(A,Root));
+run(#{output := "graph"}=A,_) -> graph(ba_cli:session_source(A),A);
 run(A,Root) ->
     _=ba_cli:timeout(A),
     Name=case maps:find(devicename,A) of
@@ -24,15 +26,43 @@ run(A,Root) ->
             io:put_chars(standard_error,"Connecting CLI to the Session (audio stays disabled)...\n"),
             choose(A,Root)
     end,
-    case maps:get(output,A,undefined) of
-        %% Every Device's published state, gathered by gossip and merged; done
-        %% when every named neighbour has reported (at most 10 s).
-        "graph" ->
-            R=ba_cli:request(Name,#{<<"method">> => <<"session_connection_graph">>}),
-            io:put_chars([json:encode(maps:get(<<"result">>,R)),$\n]);
-        undefined ->
-            follow_chat(Name,filename:join([Root,"builds/live/chat.log"])),
-            loop(Name,A#{snapshot_path => ba_cli_store:monitor_snapshot_path(Name)},maps:get(metrics,A,false),#{})
+    follow_chat(Name,filename:join([Root,"builds/live/chat.log"])),
+    loop(Name,A#{snapshot_path => ba_cli_store:monitor_snapshot_path(Name)},maps:get(metrics,A,false),#{}).
+%% A new Session for tests and labs: an audio-less Monitor Device creates it.
+%% Later commands find it as the one running ba-monitor-*.
+create(A,Root) ->
+    case [N || N <- ba_cli_store:names(),lists:prefix("ba-monitor-",N)] of
+        [] -> ok;
+        Running -> fail(iolist_to_binary(["A Monitor is already running (",lists:join(", ",Running),"). Stop it first."]))
+    end,
+    Name="ba-monitor-"++binary_to_list(binary:encode_hex(crypto:strong_rand_bytes(4))),
+    _=ba_cli:new_device((maps:with([reception,timeout],A))#{devicename => Name,createsession => true,enable => "",
+        until => "admitted"},Root),
+    R=ba_cli:request(Name,#{<<"method">> => <<"snapshot">>}),
+    #{device => list_to_binary(Name),session => maps:get(<<"session">>,maps:get(<<"session">>,R))}.
+%% Every Device's published state, gathered by gossip and merged; one
+%% collection is done when every named neighbour has reported (at most 10 s).
+%% With --until, collect again until the condition holds or --wait passes.
+graph(Name,A) ->
+    Collect=fun() -> maps:get(<<"result">>,ba_cli:request(Name,#{<<"method">> => <<"session_connection_graph">>})) end,
+    case maps:find(until,A) of
+        error -> ba_cli:emit(Collect());
+        {ok,Until} ->
+            Monitor=maps:get(<<"device">>,ba_cli:request(Name,#{<<"method">> => <<"snapshot">>})),
+            Context=#{monitor => Monitor,expect => maps:get(expect,A,undefined)},
+            Started=erlang:monotonic_time(millisecond),
+            graph_until(Collect,Until,Context,Started,Started+ba_cli:timeout(#{timeout => maps:get(wait,A)}),1)
+    end.
+graph_until(Collect,Until,Context,Started,Deadline,Round) ->
+    Graph=Collect(),Checks=ba_cli_graph:checks(Until,Graph,Context),
+    Satisfied=lists:all(fun(#{passed := P}) -> P end,Checks),
+    Now=erlang:monotonic_time(millisecond),
+    case Satisfied orelse Now>=Deadline of
+        true ->
+            ba_cli:emit(#{until => Until,satisfied => Satisfied,rounds => Round,seconds => (Now-Started)/1000,
+                          checks => Checks,graph => Graph}),
+            Satisfied orelse halt(1),ok;
+        false -> receive after 1000 -> graph_until(Collect,Until,Context,Started,Deadline,Round+1) end
     end.
 %% Live tests: every chat entry the monitored Device sees is appended to a file
 %% Claude can read while the owner tests. One line per entry, never rewritten.

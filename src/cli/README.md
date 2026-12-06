@@ -209,13 +209,36 @@ Restart the launcher to reconnect the display, or stop the named Device explicit
 To collect the whole Session's graph once, as JSON, and exit:
 
 ```sh
-beamaudio monitor --output graph --devicename monitor > graph.json
+beamaudio monitor --output graph > graph.json                 # the running Monitor, or --devicename
+beamaudio monitor --output graph --until playing --wait 60s --expect 17
 ```
 
 The Device gossips a collect request; every Device answers with its published
 state (its neighbours and direct paths, audio counters and clock) and the
 answers are merged into one graph. It is done when every Device named as a
 neighbour has reported, or after 10 s; `coverage.missing` lists who did not.
+With `--until joined|settled|playing|silent` it collects again until that
+condition holds (exit 0) or `--wait` passes (exit 1), and prints the last graph
+with `checks`, each naming the Devices that fail it (conditions:
+`tests/control/README.md`, Session load). `--expect` is the number of Devices,
+the Monitor included.
+
+For tests and labs, a Monitor can start a new Session itself, and a Device can
+go on air:
+
+```sh
+beamaudio monitor --createsession --reception ws://127.0.0.1:PORT/reception
+beamaudio devices 16 --enable speaker
+beamaudio control --devicename device-16 --onair true    # the Monitor grants on_air
+beamaudio control --devicename device-16 --onair false
+```
+
+`monitor --createsession` starts an audio-less Monitor Device (`ba-monitor-…`)
+that creates the Session, prints its name and Session, and exits; the Device
+keeps running, and `devices`, `control` and `monitor --output graph` find it.
+`control --onair true` gets `on_air` from the Monitor if needed, switches the
+broadcast on and returns once a stream to a neighbour is open; `false`
+switches it off. `--timeout` bounds each.
 
 To monitor an existing local Device directly, including while idle:
 

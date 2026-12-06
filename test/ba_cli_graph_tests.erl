@@ -1,0 +1,69 @@
+-module(ba_cli_graph_tests).
+-include_lib("eunit/include/eunit.hrl").
+
+-define(CLOCK,#{<<"synchronized">> => true,<<"ntp_readings">> => 1}).
+-define(SPEAKER,#{<<"packets">> => 90,<<"retry_requests">> => 0,<<"longest_run_ms">> => 1500}).
+
+%% Links as {A,B,Route}; every Device reported with four neighbours and a clock.
+graph(Links) ->
+    Nodes=lists:usort([D || {A,B,_} <- Links,D <- [A,B]]),
+    #{<<"names">> => maps:from_list([{D,string:uppercase(D)} || D <- Nodes]),
+      <<"devices">> => maps:from_list([{D,#{<<"neighbours">> => [<<"w">>,<<"x">>,<<"y">>,<<"z">>],<<"clock">> => ?CLOCK}} || D <- Nodes]),
+      <<"coverage">> => #{<<"missing">> => []},
+      <<"neighbour_graph">> => #{<<"edges">> => [#{<<"a">> => A,<<"b">> => B,<<"route">> => R} || {A,B,R} <- Links]},
+      <<"stream_graph">> => #{<<"edges">> => []}}.
+
+failed(Checks) -> maps:from_list([{N,D} || #{name := N,passed := false,details := D} <- Checks]).
+device(G,D,Fun) -> G#{<<"devices">> := maps:update_with(D,Fun,maps:get(<<"devices">>,G))}.
+
+joined_needs_presence_reports_and_a_neighbour_test() ->
+    G=graph([{<<"a">>,<<"b">>,<<"direct">>},{<<"b">>,<<"c">>,<<"server">>}]),
+    ?assertEqual(#{},failed(ba_cli_graph:checks(joined,G,#{}))),
+    ?assertMatch(#{<<"Devices in the Session">> := [<<"3/4 present">>]},failed(ba_cli_graph:checks(joined,G,#{expect => 4}))),
+    Lonely=device(G,<<"c">>,fun(R) -> R#{<<"neighbours">> := []} end),
+    ?assertEqual(#{<<"Devices with neighbours">> => [<<"no neighbours: C">>]},failed(ba_cli_graph:checks(joined,Lonely,#{}))),
+    Missing=G#{<<"coverage">> := #{<<"missing">> => [<<"c">>]}},
+    ?assertMatch(#{<<"Devices reported to the Monitor">> := [_,<<"no report from C">>]},failed(ba_cli_graph:checks(joined,Missing,#{}))).
+
+settled_needs_the_neighbour_target_direct_links_and_clocks_test() ->
+    Ring=[{<<"a">>,<<"b">>,<<"direct">>},{<<"b">>,<<"c">>,<<"direct">>},{<<"c">>,<<"d">>,<<"direct">>},{<<"d">>,<<"e">>,<<"server">>}],
+    Problems=failed(ba_cli_graph:checks(playing,device(graph(Ring),<<"c">>,fun(R) ->
+        R#{<<"neighbours">> := [<<"b">>,<<"d">>],<<"clock">> := maps:put(<<"error">>,<<"timeout">>,?CLOCK)} end),#{})),
+    ?assertEqual([<<"below 4 neighbours: C: 2">>],maps:get(<<"Neighbour search converged (4 each)">>,Problems)),
+    ?assertEqual([<<"4/5 in one direct-link group">>,<<"not reached: E">>],maps:get(<<"Devices reachable over UDP">>,Problems)),
+    ?assertEqual([<<"C: last time-server read failed: timeout">>],maps:get(<<"Clocks synchronized">>,Problems)),
+    %% Three Devices can give each other only two neighbours.
+    Small=graph([{<<"a">>,<<"b">>,<<"direct">>},{<<"b">>,<<"c">>,<<"direct">>}]),
+    Two=maps:map(fun(_,R) -> R#{<<"neighbours">> := [<<"p">>,<<"q">>]} end,maps:get(<<"devices">>,Small)),
+    ?assertNot(maps:is_key(<<"Neighbour search converged (2 each)">>,failed(ba_cli_graph:checks(playing,Small#{<<"devices">> := Two},#{})))).
+
+playing_needs_open_paths_and_each_listener_playing_test() ->
+    Links=[{<<"m">>,<<"a">>,<<"direct">>},{<<"a">>,<<"b">>,<<"direct">>},{<<"b">>,<<"c">>,<<"direct">>}],
+    G0=maps:fold(fun(D,_,G) -> device(G,D,fun(R) -> R#{<<"audio">> => #{<<"speakers">> => [?SPEAKER],
+            <<"levels">> => #{<<"speaker">> => #{<<"peak_db">> => -12.0}}},
+            <<"audio_measurements">> => #{<<"speaker_start_ms">> => [#{<<"value">> => 600}]}} end) end,
+        graph(Links),#{<<"b">> => 1,<<"c">> => 1}),
+    G1=device(device(G0,<<"a">>,fun(R) -> R#{<<"audio">> => #{<<"captures">> => [#{<<"sent">> => 90}]}} end),
+              <<"m">>,fun(R) -> R#{<<"audio">> => #{}} end),
+    Stream=fun(P,L,Open,Held) -> #{<<"provider">> => P,<<"listener">> => L,<<"open">> => Open,<<"held">> => Held} end,
+    Playing=G1#{<<"stream_graph">> := #{<<"edges">> => [Stream(<<"a">>,<<"b">>,true,false),Stream(<<"b">>,<<"c">>,true,false)]}},
+    ?assertEqual(#{},failed(ba_cli_graph:checks(playing,Playing,#{monitor => <<"m">>}))),
+    Held=G1#{<<"stream_graph">> := #{<<"edges">> => [Stream(<<"a">>,<<"b">>,true,false),Stream(<<"b">>,<<"c">>,true,true)]}},
+    ?assertEqual(#{<<"Open audio path to every listener">> => [<<"1 on air; 1/2 listeners reached">>,<<"not reached: C">>]},
+                 failed(ba_cli_graph:checks(playing,Held,#{monitor => <<"m">>}))),
+    Quiet=device(Playing,<<"c">>,fun(R) -> R#{<<"audio">> := #{<<"speakers">> => [maps:put(<<"longest_run_ms">>,200,?SPEAKER)],
+        <<"levels">> => #{<<"speaker">> => #{<<"peak_db">> => -12.0}}}} end),
+    ?assertEqual(#{<<"Listeners playing">> => [<<"C: no 1000 ms of consecutive audio">>]},
+                 failed(ba_cli_graph:checks(playing,Quiet,#{monitor => <<"m">>}))),
+    ?assertMatch(#{<<"No audio streams">> := [<<"2 stream links">>]},failed(ba_cli_graph:checks(silent,Playing,#{}))),
+    ?assertEqual(#{},failed(ba_cli_graph:checks(silent,G1,#{}))).
+
+parser_test() ->
+    Spec=ba_cli:spec("/tmp"),
+    ?assertMatch({ok,#{output := "graph",until := playing,wait := "60s",expect := 101},_,_},
+        argparse:parse(["monitor","--output","graph","--until","playing","--wait","60s","--expect","101"],Spec,#{progname => "beamaudio"})),
+    ?assertMatch({ok,#{createsession := true,reception := "ws://x"},_,_},
+        argparse:parse(["monitor","--createsession","--reception","ws://x"],Spec,#{progname => "beamaudio"})),
+    ?assertMatch({ok,#{onair := false,devicename := "device-16"},["beamaudio","control"],_},
+        argparse:parse(["control","--devicename","device-16","--onair","false"],Spec,#{progname => "beamaudio"})),
+    ?assertMatch({error,_},argparse:parse(["monitor","--output","graph","--until","loud"],Spec,#{progname => "beamaudio"})).
