@@ -29,6 +29,7 @@ class Device:
         self.process = process
         self.stdin = stdin
         self.attempts = 0
+        self.lock = asyncio.Lock()
 
     async def read(self):
         while line := await self.process.stdout.readline():
@@ -39,8 +40,15 @@ class Device:
         raise RuntimeError(f"Device ended without replying (exit {await self.process.wait()})")
 
     async def ask(self, op, **args):
-        await asyncio.to_thread(os.write, self.stdin, json.dumps(dict(op=op, **args)).encode() + b"\n")
-        return await asyncio.wait_for(self.read(), timeout=20)
+        # A caller's deadline must not leave a late reply for the next command.
+        task = asyncio.create_task(self._ask(op, args))
+        task.add_done_callback(lambda done: None if done.cancelled() else done.exception())
+        return await asyncio.shield(task)
+
+    async def _ask(self, op, args):
+        async with self.lock:
+            await asyncio.to_thread(os.write, self.stdin, json.dumps(dict(op=op, **args)).encode() + b"\n")
+            return await asyncio.wait_for(self.read(), timeout=20)
 
     def close_input(self):
         if self.stdin is not None:

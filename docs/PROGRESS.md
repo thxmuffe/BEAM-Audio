@@ -1,5 +1,18 @@
 # Current implementation and validation
 
+## Timed regression audio window — 2026-12-06
+
+The test tone is the native capture source started by on-air. The load test
+collects on-air Device and Monitor graphs within the user-specified time
+limit, plays for that duration, then shares the same limit between off-air
+confirmation and checking that all published media workers and connections
+are gone. It collects the off-air graphs within the same limit and
+asserts that no stream edges remain. These checks do not independently
+enumerate native resources. The updated sequence needs a full regression run.
+Six focused assertion tests passed, including graph deadlines and teardown;
+the test probes compiled and the Python files passed syntax checks. The wrapper
+also applies the supplied limit to join, peer exchange, routes and chat.
+
 ## Audio levels in connection graphs — 2026-12-06
 
 Graph nodes now group the Device name, locally observed connection status and

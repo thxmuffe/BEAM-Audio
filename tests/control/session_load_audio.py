@@ -33,8 +33,8 @@ async def audio_control(peer, enabled):
     return request_id
 
 
-async def await_audio_control(peer, request_id, enabled):
-    end = time.monotonic() + 10
+async def await_audio_control(peer, request_id, enabled, timeout=10):
+    end = time.monotonic() + timeout
     while time.monotonic() < end:
         frame = await device_command(peer, "snapshot")
         handler = frame.get("handler", {})
@@ -49,66 +49,113 @@ async def await_audio_control(peer, request_id, enabled):
                 raise RuntimeError(f"Audio control did not complete: {control}")
         await asyncio.sleep(.1)
     consent = frame.get("consent", {}).get("broadcast")
-    raise RuntimeError(f"Audio control {request_id} did not complete in 10 seconds: "
+    raise RuntimeError(f"Audio control {request_id} did not complete in {timeout:g} seconds: "
                        f"command={control}, broadcast={broadcast}, consent={consent}")
 
 
+async def check_stream_teardown(peers, timeout):
+    deadline = time.monotonic() + timeout
+    while True:
+        try:
+            readings = await asyncio.wait_for(asyncio.gather(
+                *(probe(p, "load_audio_streams") for p in peers), return_exceptions=True),
+                max(.001, deadline - time.monotonic()))
+        except asyncio.TimeoutError:
+            return [f"Stream teardown readings did not complete within {timeout:g}s"]
+        remaining = {peer.id: str(reading) if isinstance(reading, Exception) else reading
+                     for peer, reading in zip(peers, readings)
+                     if isinstance(reading, Exception) or reading.get("workers") != 0 or reading.get("connections") != 0}
+        if not remaining:
+            return []
+        if time.monotonic() >= deadline:
+            return [f"{len(remaining)} Device(s) still have audio workers, connections or unavailable state after {timeout}s: {remaining}"]
+        await asyncio.sleep(min(.5, max(0, deadline - time.monotonic())))
+
+
 async def exercise(peers, publisher, seconds, output):
-    await asyncio.gather(*(device_command(p, "policy", key="speaker", value="always")
-                           for p in peers if p is not publisher))
-    quiet, initial, failures = await read_graphs(peers, publisher, output / "connections-quiet.json")
-    failures.extend(check_session_graph(quiet, initial, publisher.id, on_air=False))
-    failures.extend(await check_monitor_graph(publisher, initial, output / "monitor-quiet.json", on_air=False))
+    await asyncio.wait_for(asyncio.gather(*(device_command(p, "policy", key="speaker", value="always")
+                           for p in peers if p is not publisher)), seconds)
+    _, initial, failures = await collect_graphs(peers, publisher, None, output, "quiet", False, seconds)
     report_checks("Quiet graph checks", failures)
     await probe(publisher, "load_network_workers_pause", paused=True)
     try:
-        frame = await asyncio.wait_for(device_command(publisher, "snapshot"), 2)
+        frame = await asyncio.wait_for(device_command(publisher, "snapshot"), seconds)
         if frame["session"]["state"] != "authorized" or not frame["direct"]:
             failures.append("published membership or path state was unavailable while its owner was paused")
     finally:
         await probe(publisher, "load_network_workers_pause", paused=False)
-    print(f"Recording {seconds:g}s of on-air activity in {output}", flush=True)
+    print(f"Recording on-air activity in {output}", flush=True)
     await asyncio.gather(*(probe(p, "load_audio_record", path=str(output / f"{p.id}.jsonl")) for p in peers))
-    began = time.time_ns() // 1000
-    deadline = time.monotonic() + seconds
+    off_confirmed = False
     try:
-        # A suspended worker cannot apply the command. Acceptance and an
-        # independent Device snapshot must still finish.
+        # Verify that a blocked worker does not block unrelated Device calls.
         await probe(publisher, "load_audio_worker_pause", paused=True)
         try:
-            request_id = await asyncio.wait_for(audio_control(publisher, True), 2)
-            frame = await asyncio.wait_for(device_command(publisher, "snapshot"), 2)
+            request_id = await asyncio.wait_for(audio_control(publisher, True), seconds)
+            frame = await asyncio.wait_for(device_command(publisher, "snapshot"), seconds)
             tracked = frame["handler"]["audio_controls"]["current"]["broadcast"]
             if tracked["state"] != "pending" or tracked["request_id"] != request_id:
                 raise RuntimeError(f"Audio control settled while its worker was paused: {tracked}")
-            await asyncio.wait_for(device_command(publisher, "send", text="Checking chat while audio waits"), 2)
+            await asyncio.wait_for(device_command(publisher, "send", text="Checking chat while audio waits"), seconds)
         finally:
             await probe(publisher, "load_audio_worker_pause", paused=False)
-        await await_audio_control(publisher, request_id, True)
-        while time.monotonic() < deadline:
-            await asyncio.gather(*(probe(p, "load_audio_sample") for p in peers))
-            await asyncio.sleep(min(1, max(0, deadline - time.monotonic())))
-        graph, _, local_failures = await read_graphs(peers, publisher, output / "connections.json")
-        on_air_failures=local_failures+check_session_graph(graph, initial, publisher.id, on_air=True)
+        await asyncio.wait_for(await_audio_control(publisher, request_id, True, seconds), seconds)
+        began = time.time_ns() // 1000
+        began_mono = time.monotonic()
+        await asyncio.gather(*(probe(p, "load_audio_sample_start", duration_ms=round((2*seconds+2)*1000)) for p in peers))
+        print(f"On air; collecting graphs (maximum {seconds:g}s)", flush=True)
         monitor_start = time.time_ns() // 1000
-        on_air_failures.extend(await check_monitor_graph(publisher, initial, output / "monitor-on-air.json", on_air=True))
+        graph, _, on_air_failures = await collect_graphs(peers, publisher, initial, output, "on-air", True, seconds)
         monitor_end = time.time_ns() // 1000
         report_checks("On-air graph checks", on_air_failures)
         failures.extend(on_air_failures)
+        print(f"Playing for {seconds:g}s", flush=True)
+        await asyncio.sleep(seconds)
+        off_started = time.monotonic()
+        observed_seconds = off_started - began_mono
+        request_id = await asyncio.wait_for(audio_control(publisher, False), seconds)
+        remaining = max(.001, seconds-(time.monotonic()-off_started))
+        await asyncio.wait_for(await_audio_control(publisher, request_id, False, remaining), remaining)
+        off_confirmed = True
+        teardown_failures = await check_stream_teardown(peers, timeout=max(.001, seconds-(time.monotonic()-off_started)))
+        report_checks("Off-air stream teardown", teardown_failures)
+        failures.extend(teardown_failures)
+        print(f"Collecting off-air graphs (maximum {seconds:g}s)", flush=True)
+        _, _, off_air_failures = await collect_graphs(peers, publisher, initial, output, "off-air", False, seconds)
+        report_checks("Off-air graph checks", off_air_failures)
+        failures.extend(off_air_failures)
     except Exception as error:
-        print(f"On-air checks interrupted: {error}", flush=True)
+        print(f"Audio checks interrupted: {error}", flush=True)
         raise
     finally:
-        # Release the audio workload before draining the trace files. Events
-        # at or after the window's cutoff are excluded from the assertions.
         try:
-            request_id = await audio_control(publisher, False)
-            await await_audio_control(publisher, request_id, False)
+            if not off_confirmed:
+                request_id = await audio_control(publisher, False)
+                await await_audio_control(publisher, request_id, False)
         except RuntimeError as error:
             failures.append(f"off-air cleanup failed: {error}")
         finally:
             await asyncio.gather(*(probe(p, "load_audio_stop") for p in peers))
-    return analyze_audio(graph, publisher.id, initial, began, seconds, output, failures, (monitor_start, monitor_end))
+    return analyze_audio(graph, publisher.id, initial, began, observed_seconds, output, failures, (monitor_start, monitor_end))
+
+
+async def collect_graphs(peers, publisher, initial, output, phase, on_air, timeout):
+    async def collect():
+        started = time.monotonic()
+        graph, neighbours, errors = await read_graphs(peers, publisher, output / f"connections-{phase}.json")
+        expected = neighbours if initial is None else initial
+        errors.extend(check_session_graph(graph, expected, publisher.id, on_air=on_air))
+        remaining_ms = int((timeout - (time.monotonic() - started) - min(.25, timeout/10)) * 1000)
+        if remaining_ms <= 0:
+            errors.append(f"{phase}: no time left to collect the Monitor graph")
+        else:
+            errors.extend(await check_monitor_graph(publisher, expected, output / f"monitor-{phase}.json",
+                                                    on_air=on_air, max_ms=remaining_ms, deadline_s=timeout))
+        return graph, neighbours, errors
+    try:
+        return await asyncio.wait_for(collect(), timeout)
+    except asyncio.TimeoutError:
+        raise RuntimeError(f"{phase}: graph collection exceeded {timeout:g}s") from None
 
 
 def report_checks(label, failures):
@@ -141,9 +188,9 @@ async def read_graphs(peers, requester, path):
     return json.loads(path.read_text(encoding="utf-8")), neighbours, failures
 
 
-async def check_monitor_graph(requester, expected, path, on_air):
+async def check_monitor_graph(requester, expected, path, on_air, max_ms=MONITOR_MAX_MS, deadline_s=MONITOR_DEADLINE_S):
     start = time.monotonic()
-    await probe(requester, "monitor_connection_graph", path=str(path), t_max_ms=MONITOR_MAX_MS)
+    await probe(requester, "monitor_connection_graph", path=str(path), t_max_ms=max_ms)
     elapsed = time.monotonic() - start
     frame = json.loads(path.read_text(encoding="utf-8"))
     coverage = frame.get("graph_coverage", {})
@@ -152,8 +199,8 @@ async def check_monitor_graph(requester, expected, path, on_air):
     if (frame.get("graph_scope") != "session" or coverage.get("reported") != len(expected)
             or coverage.get("missing") != []):
         errors.append(f"{path.stem}: incomplete Monitor graph {coverage}; expected {len(expected)} reports")
-    if elapsed > MONITOR_DEADLINE_S:
-        errors.append(f"{path.stem}: Monitor graph took {elapsed:.2f}s (limit {MONITOR_DEADLINE_S}s)")
+    if elapsed > deadline_s:
+        errors.append(f"{path.stem}: Monitor graph took {elapsed:.2f}s (limit {deadline_s}s)")
     if graph is None:
         errors.append(f"{path.stem}: Monitor returned no graph")
     else:
@@ -207,7 +254,8 @@ def analyze_audio(graph, publisher, initial, began, seconds, output, graph_failu
                               and e["event"] in ("gossip_sent", "gossip_received")
                               and e.get("topic", "").startswith(("collect_request:", "collect_answer:")))
         rows[device] = summarize(
-            sorted((e for e in events if began <= e["at_us"] < cutoff), key=lambda e: e["at_us"]),
+            sorted((e for e in events if e["at_us"] < cutoff and
+                    (e["event"] != "sample" or e["at_us"] >= began)), key=lambda e: e["at_us"]),
             neighbours, device == publisher)
     counts = inspect_connections(graph, publisher, rows, output)
     progress, progress_failures = monitor_progress(monitor_events, publisher, set(initial))

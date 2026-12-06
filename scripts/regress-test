@@ -20,4 +20,4 @@ trap report EXIT
 cd "$root"
 rebar3 compile
 (cd services/reception && mix deps.get && mix compile)
-python3 tests/control/session-load.py --devices "$devices" --audio-seconds "$seconds"
+python3 tests/control/session-load.py --devices "$devices" --audio-seconds "$seconds" --phase-timeout "$seconds" --chat-timeout "$seconds"

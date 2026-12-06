@@ -98,7 +98,7 @@ async def exercise(args, paths, state, url, devices, sntp):
         return (await peer.ask("join", invitation=link, reception=url)).get("ok", False)
 
     start = time.monotonic()
-    replies = await asyncio.gather(*(join(p) for p in peers[1:]))
+    replies = await asyncio.wait_for(asyncio.gather(*(join(p) for p in peers[1:])), args.phase_timeout)
     joined = [creator, *(p for p, ok in zip(peers[1:], replies) if ok)]
     not_joined = [p.id for p, ok in zip(peers[1:], replies) if not ok]
     print(f"Join accepted: {len(joined)}/{args.devices}; checking each Device's signed peer exchange", flush=True)
@@ -121,9 +121,13 @@ async def exercise(args, paths, state, url, devices, sntp):
         reached = []
         async def check(peer):
             async with requests:
-                # Finish a command already sent so the next phase cannot read
-                # its reply by mistake. The overall run timer bounds the run.
-                if time.monotonic() >= end or not await operation(peer):
+                remaining = end - time.monotonic()
+                if remaining <= 0:
+                    return False
+                try:
+                    if not await asyncio.wait_for(operation(peer), remaining):
+                        return False
+                except asyncio.TimeoutError:
                     return False
                 observed = time.monotonic()
                 if observed > end:
@@ -149,7 +153,11 @@ async def exercise(args, paths, state, url, devices, sntp):
     # before ICE connects; give the graph its own bounded setup window.
     ready_by = time.monotonic() + args.phase_timeout
     while True:
-        graph_rows = await asyncio.gather(*(links(p) for p in joined))
+        try:
+            graph_rows = await asyncio.wait_for(asyncio.gather(*(links(p) for p in joined)),
+                                                max(.001, ready_by - time.monotonic()))
+        except asyncio.TimeoutError:
+            graph_rows = [[] for _ in joined]
         graph = dict(zip((p.id for p in joined), graph_rows))
         reachable, frontier = {publisher.id}, [publisher.id]
         for node in frontier:

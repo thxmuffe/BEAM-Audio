@@ -22,7 +22,7 @@ The repository runner includes both by default; the Session load test is the reg
 
 On macOS, `./scripts/regress-test` prepares the control runtime and local
 Reception, then runs 200 Devices with 90 seconds of audio. To choose another
-size and audio duration, use `./scripts/regress-test 16 30`. The native audio
+size and time limit, use `./scripts/regress-test 16 30`. The native audio
 engine must already be built; see the audio engine build instructions below.
 The command ends with PASS or FAIL and preserves the failing exit status, including
 when preparation fails; detailed audio and graph failures are printed above it.
@@ -149,3 +149,18 @@ They carry no audio. Audio engine timing is covered by
 Clock checks use the system clock reference and fast sampling, which is software
 timing evidence, not speaker alignment. Same-host runs do not show Internet path
 asymmetry, NAT traversal beyond the local host, or behaviour under load.
+# Timed audio window
+
+The tone is the publisher's native capture source, started by the on-air
+control. The second argument is the time in seconds for each state-change or
+graph-collection deadline and for the playback wait. For example,
+`./scripts/regress-test 35 5` uses five seconds for each. The Device and Monitor
+graphs share each graph-collection deadline; after the on-air graphs, the test
+keeps playing for the specified interval. Off-air confirmation and teardown
+share one deadline. Every Device must
+report zero media workers and connections; missing state is a failure. A final
+graph collection has another deadline of the same length and must contain no stream
+edges. These checks use published control state and graph snapshots, not an
+independent enumeration of native resources. The audio measurements include
+both the on-air graph collection and the requested playback interval. Use a
+longer limit when the chosen Device count or host needs more time.

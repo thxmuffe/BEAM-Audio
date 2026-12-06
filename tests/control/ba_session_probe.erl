@@ -44,6 +44,14 @@ command(#{<<"op">> := <<"load_network_workers_pause">>,<<"paused">> := Paused},_
     [ok=case Paused of true -> sys:suspend(Pid,1000);false -> sys:resume(Pid,1000) end || Pid <- Workers],
     result(ok);
 command(#{<<"op">> := <<"load_audio_sample">>},_,_) -> ba_stream_trace:sample();
+command(#{<<"op">> := <<"load_audio_sample_start">>,<<"duration_ms">> := Duration},_,_) ->
+    ba_stream_trace:start_sampling(Duration);
+command(#{<<"op">> := <<"load_audio_streams">>},_,_) ->
+    case ba_published_state:read(ba_audio_receiver_state) of
+        {ok,#{value := #{workers := Workers,connections := Connections}}} ->
+            result({ok,#{workers => map_size(Workers),connections => map_size(Connections)}});
+        unknown -> result({error,stream_state_unavailable})
+    end;
 command(#{<<"op">> := <<"connection_snapshot">>},_,_) -> result(ba_connection_map:snapshot());
 command(#{<<"op">> := <<"local_connection_graph">>},_,_) ->
     {ok,Snapshot}=ba_connection_map:snapshot(),

@@ -1,7 +1,7 @@
 %% Test-only trace for a disposable Device. Persist control metadata and
 %% native counters, with no audio, keys, or ICE descriptions.
 -module(ba_stream_trace).
--export([start/1,sample/0,stop/0]).
+-export([start/1,sample/0,start_sampling/1,stop/0]).
 
 start(Path) ->
     Parent=self(),
@@ -62,13 +62,28 @@ trace_message(Message) -> Message.
 
 sample() ->
     {_,Tracer,_}=get(?MODULE),
+    sample(Tracer).
+
+start_sampling(Duration) ->
+    {_,Tracer,_}=get(?MODULE),
+    Sampler=ba_session_scope:spawn(fun() -> sample_until(Tracer,erlang:monotonic_time(millisecond)+Duration) end),
+    put(audio_sampler,Sampler),#{ok => true}.
+
+sample_until(Tracer,Deadline) ->
+    case erlang:monotonic_time(millisecond)<Deadline of
+        true -> sample(Tracer),receive after 1000 -> ok end,sample_until(Tracer,Deadline);
+        false -> ok
+    end.
+
+sample(Tracer) ->
     Engine=ba_session_scope:whereis(ba_audio_engine),
     {Status,StatusTiming}=native(Engine,status),
     {Levels,LevelsTiming}=native(Engine,levels),
-    Tracer ! {sample,erlang:system_time(microsecond),#{engine => pid(Engine),
+    Sample=#{engine => pid(Engine),
         status => Status,levels => Levels,native_timing => #{status => StatusTiming,levels => LevelsTiming},
-        capture => ba_audio_capture:status(broadcast)}},
-    #{ok => true}.
+        capture => ba_audio_capture:status(broadcast)},
+    Tracer ! {sample,erlang:system_time(microsecond),Sample},
+    #{ok => true,value => Sample}.
 
 native(undefined,_) -> {null,#{state => unavailable}};
 native(Engine,Op) ->
@@ -80,6 +95,7 @@ native(Engine,Op) ->
     {Value,#{state => State,elapsed_us => erlang:monotonic_time(microsecond)-Started}}.
 
 stop() ->
+    case erase(audio_sampler) of undefined -> ok;Sampler -> exit(Sampler,kill) end,
     {Trace,Tracer,Monitor}=erase(?MODULE),
     _=trace:process(Trace,all,false,[call]),
     Tracer ! {stop,Trace},
