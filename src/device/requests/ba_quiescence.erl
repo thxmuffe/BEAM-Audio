@@ -3,7 +3,7 @@
 -module(ba_quiescence).
 -behaviour(gen_server).
 -export([start_link/0,collect/1,collect/3,collect/4,max_ms/0,request/3,answer/3,valid_request/1,valid_answer/1]).
--export([graph_block/4,valid_graph_block/1]).
+-export([graph_block/4,valid_graph_block/1,complete/2]).
 -export([init/1,handle_call/3,handle_cast/2,handle_info/2]).
 -define(IDLE_MS,2000).
 -define(MAX_MS,10000).
@@ -82,7 +82,7 @@ handle_call({collect,Kind,Value,Idle,MaxMs,Limit},From,S)
     Expires=erlang:system_time(millisecond)+MaxMs,
     %% Graph blocks can arrive in bursts under load; use the full existing
     %% deadline instead of declaring the graph complete during a quiet gap,
-    %% unless every expected Device has reported (Limit).
+    %% unless every Device named as a neighbour has reported (complete/2).
     Wait=case Kind of <<"monitor_graph">> -> MaxMs;_ -> min(Idle,MaxMs) end,
     Timer=erlang:start_timer(Wait,self(),{idle,Id}),
     Max=erlang:start_timer(MaxMs,self(),{deadline,Id}),
@@ -134,10 +134,17 @@ complete_report(Blocks,Author,Rows) ->
 
 add_row(Id,Author,Row,#{rows := Rows,limit := Limit}=C,S,Now) ->
     Updated=Rows#{Author => Row},
-    case map_size(Updated)=:=Limit of
+    case complete(Updated,Limit) of
         true -> finish(Id,S#{Id := C#{rows := Updated}});
         false -> wait_more(Id,C#{rows := Updated},S,Now)
     end.
+
+%% No Device knows the whole Session; in a connected one, following neighbours
+%% reaches every Device, so the graph is whole once each one named has reported.
+complete(Rows,neighbours) ->
+    lists:all(fun(Id) -> is_map_key(Id,Rows) end,
+              [N || #{snapshot := Snapshot} <- maps:values(Rows),N <- maps:get(<<"neighbours">>,Snapshot,[])]);
+complete(Rows,Limit) -> map_size(Rows)=:=Limit.
 
 wait_more(Id,#{timer := Timer,idle := Idle,deadline := Deadline}=C,S,Now) ->
     erlang:cancel_timer(Timer),

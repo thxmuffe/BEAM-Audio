@@ -83,16 +83,18 @@ monitor_collection_reassembles_out_of_order_graph_blocks_test() ->
     erlang:cancel_timer(maps:get(timer,Result)),
     ?assertMatch(#{Peer := #{snapshot := Remote}},maps:get(rows,Result)).
 
-monitor_collection_finishes_once_every_expected_device_reported_test() ->
+monitor_collection_finishes_once_every_named_neighbour_reported_test() ->
     Device=binary:copy(<<"A">>,64),Peer=binary:copy(<<"B">>,64),Request= <<"request">>,
     Attempt=binary:copy(<<"A">>,32),
     Remote=(snapshot(Peer,[Device],[endpoint(<<"provider">>,Device,Attempt,false,1)]))#{<<"relayed">> => []},
     Data=ba_cose:encode(maps:without([<<"device">>,<<"session">>],Remote)),
     Tag=make_ref(),
     Collection=#{kind => <<"monitor_graph">>,deadline => erlang:monotonic_time(millisecond)+60000,
-                 expires => 1000,rows => #{Device => #{id => Device,snapshot => snapshot(Device,[],[])}},blocks => #{},
+                 expires => 1000,rows => #{Device => #{id => Device,snapshot => snapshot(Device,[Peer],[])}},blocks => #{},
                  idle => 60000,timer => erlang:start_timer(60000,self(),idle),
-                 max => erlang:start_timer(60000,self(),deadline),limit => 2,from => {self(),Tag}},
+                 max => erlang:start_timer(60000,self(),deadline),limit => neighbours,from => {self(),Tag}},
+    %% The requester names Peer, so the graph is not whole until Peer's report arrives.
+    ?assertNot(ba_quiescence:complete(maps:get(rows,Collection),neighbours)),
     Block={graph_block,Peer,Request,0,#{<<"data">> => Data,<<"more">> => false,<<"expires_ms">> => 1000}},
     ?assertEqual({noreply,#{}},ba_quiescence:handle_cast(Block,#{Request => Collection})),
     receive {Tag,{ok,Rows}} -> ?assertEqual([Device,Peer],lists:sort([Id || #{id := Id} <- Rows]))

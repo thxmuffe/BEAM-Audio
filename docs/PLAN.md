@@ -44,7 +44,7 @@ the target apps, including compact cards, stale readings and Devices with no
 meter permission.
 
 One-shot Monitor graph reports now compress before gossip and wait through the
-existing collection deadline, or until every known member has reported. The 128-Device run improved from 7 to 102 reports
+existing collection deadline, or until every Device named as a neighbour has reported. The 128-Device run improved from 7 to 102 reports
 but remained incomplete; investigate the 26 missing blocks and host load. Older
 Devices cannot decode compressed one-shot reports, so rebuild peers together.
 
