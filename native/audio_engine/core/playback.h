@@ -29,6 +29,8 @@ class Playback {
     // Audio thread: add this stream's frames for Session time `present` to mix.
     bool render(float *mix, uint32_t frames, int64_t present, uint32_t out_rate);
     json status();
+    // Cumulative atomics only, readable from any thread; published to the Device.
+    json counters() const;
     // Packet thread: the Response time this stream needed since the last call
     // (count, sum_ns, mean_ms, p85_ms, p99_ms, max_ms), then a fresh window.
     json take_response();

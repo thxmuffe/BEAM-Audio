@@ -177,3 +177,9 @@ the 500 ms assertion is unchanged. Timeout requests do not have a completed
 breakdown. The report compares intervals containing status failures against
 changes in late-packet, missing-frame and playback-jump counters; these coarse
 intervals show coincidence, not causation or exact packet loss.
+The test also traces native command names and IDs (not their payloads) and
+prints recent commands around a diagnostic timeout. If a standby is missing
+from the graph, it prints its snapshot edges and later receiver changes.
+Speaker startup is asserted from the on-air graph: each listener's node must
+carry `audio_measurements.speaker_start_ms`, measured by the Device from its
+first `start_speaker` attempt to an open speaker, within the speed limit.

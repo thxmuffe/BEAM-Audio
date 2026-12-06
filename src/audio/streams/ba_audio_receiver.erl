@@ -15,7 +15,7 @@
 %% that is not kept lapses (ba_gossip).
 -module(ba_audio_receiver).
 -behaviour(gen_server).
--export([start_link/0,snapshot/0,published_snapshot/0,published_connections/0,diagnostic_snapshot/0,subscribe/3,stop/0,stop/1,
+-export([start_link/0,snapshot/0,published_snapshot/0,published_connections/0,published_measurements/0,diagnostic_snapshot/0,subscribe/3,stop/0,stop/1,
          playback/2,set_contract/5,clear_contract/3,register_source/1,
          suspend/0,resume/0,network_changed/0,broadcast_incarnation/0,input_routes/3]).
 -export([init/1,handle_call/3,handle_cast/2,handle_info/2,terminate/2,format_status/1]).
@@ -27,6 +27,7 @@
 -define(SEARCH_RETRY_MS,2000).
 -define(SEEK_INTERVAL_MS,500).
 -define(UPSTREAM_LIMIT,2).
+-define(MEASUREMENT_HISTORY,16).
 start_link() -> gen_server:start_link(ba_session_scope:registration(?MODULE),?MODULE,[],[]).
 snapshot() -> call(snapshot).
 published_snapshot() ->
@@ -40,6 +41,14 @@ published_connections() ->
     case ba_published_state:read(ba_audio_receiver_state) of
         {ok,#{value := #{connections := Connections}}} -> maps:values(Connections);
         _ -> []
+    end.
+
+%% Recent measurements, newest first, e.g. speaker_start_ms: time from the
+%% first start_speaker attempt to an open speaker. Graph nodes carry these.
+published_measurements() ->
+    case ba_published_state:read(ba_audio_receiver_state) of
+        {ok,#{value := #{measurements := Measurements}}} -> Measurements;
+        _ -> #{}
     end.
 
 %% Explicit diagnostics sample workers from the requesting process. The
@@ -370,6 +379,11 @@ on_info({'DOWN',Ref,process,Pid,Reason},S) ->
     Sources = maps:filter(fun(_,#{monitor := M}) -> M=/=Ref end,OldSources),
     Updated=Tracked#{sources := Sources,connections => maps:remove(Pid,maps:get(connections,Tracked,#{}))},
     {noreply,lists:foldl(fun announce_publication/2,Updated,maps:keys(OldSources)--maps:keys(Sources))};
+on_info({audio_measurement,Name,Value},S) when is_atom(Name),is_integer(Value),Value>=0 ->
+    Entry=#{at_ms => erlang:system_time(millisecond),value => Value},
+    {noreply,S#{measurements => maps:update_with(Name,fun(History) ->
+        lists:sublist([Entry|History],?MEASUREMENT_HISTORY)
+    end,[Entry],maps:get(measurements,S,#{}))}};
 on_info(_,S) -> {noreply,S}.
 
 %% No periodic sweep: events run work immediately, and only pending work
@@ -921,8 +935,10 @@ publish(#{publishing := true,subscriptions := Subs,providers := Providers}=S) ->
     Pids=maps:values(Workers)++[Pid || #{media := Pid} <- maps:values(Paths),is_pid(Pid)],
     Connections=maps:with(Pids,maps:get(connections,S,#{})),
     Previous=published_connections(),
+    Measurements=maps:get(measurements,S,#{}),
     ok=ba_published_state:publish(ba_audio_receiver_state,
-        #{view => View,workers => Workers,connections => Connections},{View,Connections}),
+        #{view => View,workers => Workers,connections => Connections,measurements => Measurements},
+        {View,Connections,Measurements}),
     case lists:sort(Previous)=:=lists:sort(maps:values(Connections)) of
         true -> ok;
         false -> ba_published_state:notify(ba_media_topology)

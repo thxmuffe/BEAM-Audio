@@ -1,5 +1,30 @@
 # Current implementation and validation
 
+## Speaker startup measurements — 2026-12-06
+
+Each Device now measures speaker readiness itself: the media worker times
+from its first `start_speaker` attempt to an open speaker (retries included)
+and `ba_audio_receiver` keeps the 16 newest values, published with its state.
+Graph snapshots carry them in each node as `audio_measurements`
+(`speaker_start_ms`: `at_ms`, `value`), so the Monitor, UI and regression read
+the same data. The regression asserts every listener's on-air graph node has a
+measurement within the speed limit; it makes no request of its own for it.
+
+## Regression failure investigation — 2026-12-06
+
+In `session-load-audio-y88sxfm4` and `session-load-audio-2mpuol1i`, status
+timeouts clustered around 1.7–2.1 s after on-air. Successful native execution
+was fast; the traces did not identify which preceding native commands delayed
+the failed requests. In `session-load-audio-wvzz5hkk`, one standby was still
+connecting in the on-air snapshot; its receiver closed normally and a new
+receiver opened about two seconds later. The reason for that change is not
+established. Added passive tracing of engine command names, IDs and replies,
+and report nearby commands for timeouts and later receiver changes for a missing
+standby; this issues no additional native requests. A 5/7 verification stopped
+on a signed exchange before the trace phase. A 5/15 run passed in
+`session-load-audio-820d7kl_` and recorded command/reply events; it did not
+reproduce either failure. Nine focused tests passed.
+
 ## Published graph readings — 2026-12-06
 
 Graph snapshots now read published membership, meter and cached native

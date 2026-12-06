@@ -174,6 +174,11 @@ void Sender::append(const float *data, uint32_t frames) {
     }
 }
 
+json Sender::counters(const CaptureRing &ring) const {
+    return {{"ssrc", ssrc_}, {"sent", sent_.load()}, {"send_errors", send_errors_.load()},
+            {"overruns", ring.overruns.load()}, {"jumps", jumps_.load()}};
+}
+
 json Sender::status(const CaptureRing &ring) {
     return {{"ssrc", ssrc_},           {"frames", frames_.load()},        {"sent", sent_.load()},     {"send_errors", send_errors_.load()},
             {"overruns", ring.overruns.load()}, {"jumps", jumps_.load()},

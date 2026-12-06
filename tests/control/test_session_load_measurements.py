@@ -3,7 +3,7 @@ import tempfile
 from types import SimpleNamespace
 from unittest.mock import patch
 
-from session_load_audio import check_session_graph, check_stream_teardown, collect_graphs, monitor_progress, summarize
+from session_load_audio import check_session_graph, check_stream_teardown, collect_graphs, monitor_progress, graph_audio, speaker_startup
 from pathlib import Path
 
 
@@ -28,15 +28,35 @@ class MonitorProgressTests(unittest.TestCase):
         self.assertTrue(failures)
 
 
-class StatusAudioTimingTests(unittest.TestCase):
-    def test_failed_request_is_compared_between_successful_counter_samples(self):
-        def sample(at, state, late):
-            return {"event": "sample", "at_us": at,
-                    "native_timing": {"status": {"state": state}},
-                    "status": {"speakers": [{"ssrc": 1, "packets": 1, "late": late}]}, "levels": {}}
-        rows = summarize([sample(1, "ok", 0), sample(2, "error", 0), sample(3, "ok", 1)], [], True)
-        self.assertEqual(rows["status_audio_intervals"]["failed_status_intervals"], 1)
-        self.assertEqual(rows["status_audio_intervals"]["failed_status_intervals_with_audio_events"], 1)
+class SpeakerStartupTests(unittest.TestCase):
+    def test_reads_published_measurements_from_graph_nodes(self):
+        node = lambda *values: {"audio_measurements": {"speaker_start_ms": [{"at_ms": 1, "value": v} for v in values]}}
+        graph = {"devices": {"pub": {}, "fast": node(640, 910), "slow": node(6000), "none": {}}}
+        with patch("builtins.print"):
+            result, failures = speaker_startup(graph, ["pub", "fast", "slow", "none"], "pub", 5000)
+        self.assertEqual(sorted(failures), ["none", "slow"])
+        self.assertEqual(result["measurements_ms"]["fast"], [640, 910])
+
+
+class GraphAudioTests(unittest.TestCase):
+    def test_reads_counters_and_meters_from_the_graph_node(self):
+        node = {"audio": {"callbacks": 9, "captures": [],
+                          "speakers": [{"ssrc": 1, "packets": 50, "late": 2, "missing_frames": 3, "jumps": 0}],
+                          "levels": {"speaker": {"peak_db": -20}}}}
+        failures = []
+        row = graph_audio(node, False, failures)
+        self.assertEqual(failures, [])
+        self.assertTrue(row["audio_received"] and row["rendered_tone"])
+        self.assertEqual((row["late_packets"], row["missing_frames"]), (2, 3))
+
+    def test_missing_counters_and_silence_fail(self):
+        failures = []
+        graph_audio({}, False, failures)
+        self.assertEqual(failures, ["graph node has no audio counters"])
+        failures = []
+        graph_audio({"audio": {"callbacks": 9, "speakers": [{"packets": 5, "late": 0, "missing_frames": 0, "jumps": 0}],
+                               "levels": {}}}, False, failures)
+        self.assertEqual(failures, ["no tone measured at the native output"])
 
 
 class StreamTeardownTests(unittest.IsolatedAsyncioTestCase):

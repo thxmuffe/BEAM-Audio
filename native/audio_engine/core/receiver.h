@@ -56,6 +56,7 @@ class Receiver {
     // applied to the sender's reports (see offset_ns_).
     void receive_probe(Stamp t1, Stamp t2, Stamp t3, Stamp t4);
     json status();
+    json counters() const;
     json take_response();
 
    private:

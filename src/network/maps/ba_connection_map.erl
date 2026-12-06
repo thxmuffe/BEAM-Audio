@@ -59,17 +59,21 @@ with_local_levels(#{neighbour_graph := #{nodes := Nodes},stream_graph := #{nodes
     Gossip=maps:map(fun(_,#{<<"levels">> := L,<<"sampled_at_ms">> := At}) ->
         age_levels(L,max(0,Now-At))
     end,ba_gossip:values(<<"levels">>)),
+    Own=own_levels(),
+    Levels=maps:merge(Gossip,maps:get(node_levels,Graph,#{})),
+    Combined=case map_size(Own) of 0 -> Levels;_ -> Levels#{Self => Own} end,
+    Graph#{node_levels => maps:with(Nodes++StreamNodes,Combined)}.
+
+%% This Device's fresh meters (at most a second old), from the handler's published copy.
+own_levels() ->
     {Audio,Age}=case ba_published_state:read(ba_audio_handler_state) of
         {ok,#{value := #{audio := Rows},observed_at_ms := At}} ->
             {Rows,max(0,erlang:monotonic_time(millisecond)-At)};
         _ -> {#{},0}
     end,
-    Own=maps:from_list([{atom_to_binary(Key),
+    maps:from_list([{atom_to_binary(Key),
         (maps:with([<<"peak_db">>,<<"rms_db">>,<<"meter_age_ms">>],Meter))#{<<"meter_age_ms">> := MeterAge+Age}} ||
-        {Key,#{state := running,meter := #{<<"meter_age_ms">> := MeterAge}=Meter}} <- maps:to_list(Audio),MeterAge+Age=<1000]),
-    Levels=maps:merge(Gossip,maps:get(node_levels,Graph,#{})),
-    Combined=case map_size(Own) of 0 -> Levels;_ -> Levels#{Self => Own} end,
-    Graph#{node_levels => maps:with(Nodes++StreamNodes,Combined)}.
+        {Key,#{state := running,meter := #{<<"meter_age_ms">> := MeterAge}=Meter}} <- maps:to_list(Audio),MeterAge+Age=<1000]).
 
 age_levels(Levels,Elapsed) ->
     maps:map(fun(_,Level) -> Level#{<<"meter_age_ms">> := maps:get(<<"meter_age_ms">>,Level)+Elapsed} end,Levels).
@@ -119,7 +123,9 @@ decode_report(Data,Device,Session) ->
     try
         #{<<"at_us">> := At,<<"direct">> := Direct,<<"neighbours">> := Neighbours,<<"relayed">> := Relayed,
           <<"media">> := Media,<<"errors">> := Errors}=Report=ba_cose:decode(report_data(Data)),
-        true=is_integer(At) andalso At>0 andalso map_size(Report)=:=6,
+        true=is_integer(At) andalso At>0 andalso map_size(Report)=:=6+map_size(maps:with([<<"audio_measurements">>,<<"audio">>],Report)),
+        true=valid_measurements(maps:get(<<"audio_measurements">>,Report,#{})),
+        true=valid_audio(maps:get(<<"audio">>,Report,#{})),
         true=lists:all(fun(Id) -> ba_hex:valid(Id,64) end,Direct++Neighbours++Relayed),
         true=lists:all(fun(E) -> lists:member(E,[<<"media_worker_unavailable">>,<<"native_connections_unavailable">>]) end,Errors),
         true=lists:all(fun valid_endpoint/1,Media),
@@ -157,6 +163,32 @@ valid_endpoint(_) -> false.
 
 valid_counter(N) -> is_integer(N) andalso N>=0.
 
+valid_measurements(M) when is_map(M),map_size(M)=<8 ->
+    lists:all(fun({Name,History}) ->
+        is_binary(Name) andalso is_list(History) andalso length(History)=<16 andalso
+        lists:all(fun(#{<<"at_ms">> := At,<<"value">> := V}=E) -> map_size(E)=:=2 andalso valid_counter(At) andalso valid_counter(V);
+                     (_) -> false end,History)
+    end,maps:to_list(M));
+valid_measurements(_) -> false.
+
+valid_audio(A) when is_map(A) ->
+    Rows=fun(Key,Max,Fields) ->
+        L=maps:get(Key,A,[]),
+        is_list(L) andalso length(L)=<Max andalso lists:all(fun(R) ->
+            is_map(R) andalso maps:with(Fields,R)=:=R andalso lists:all(fun valid_counter/1,maps:values(R))
+        end,L)
+    end,
+    Levels=maps:get(<<"levels">>,A,#{}),
+    maps:with([<<"callbacks">>,<<"speakers">>,<<"captures">>,<<"levels">>],A)=:=A andalso
+    valid_counter(maps:get(<<"callbacks">>,A,0)) andalso
+    Rows(<<"speakers">>,8,[<<"ssrc">>,<<"packets">>,<<"late">>,<<"missing_frames">>,<<"jumps">>]) andalso
+    Rows(<<"captures">>,4,[<<"ssrc">>,<<"sent">>,<<"send_errors">>,<<"overruns">>,<<"jumps">>]) andalso
+    is_map(Levels) andalso map_size(Levels)=<4 andalso lists:all(fun({K,L}) ->
+        is_binary(K) andalso is_map(L) andalso maps:with([<<"peak_db">>,<<"rms_db">>,<<"meter_age_ms">>],L)=:=L andalso
+        lists:all(fun is_number/1,maps:values(L))
+    end,maps:to_list(Levels));
+valid_audio(_) -> false.
+
 snapshot() ->
     case ba_session:published_status() of
         #{state := authorized,session := Session,neighbours := Neighbours} ->
@@ -170,21 +202,46 @@ snapshot() ->
             Media=[wire(Row#{native => connection_counters(Row,Native)}) || Row <- Readings],
             {ok,#{<<"device">> => binary:encode_hex(Public),<<"session">> => Session,<<"at_us">> => At,
                   <<"neighbours">> => Neighbours,<<"direct">> => Direct,<<"relayed">> => Relayed,<<"media">> => Media,
-                  <<"errors">> => Errors}};
+                  <<"errors">> => Errors,<<"audio_measurements">> => measurements(),
+                  <<"audio">> => audio()}};
         _ -> {error,no_authorized_membership}
     end.
 
+%% Collected measurements travel with the node, newest first.
+measurements() ->
+    maps:from_list([{atom_to_binary(Name),[wire(E) || E <- History]} ||
+        {Name,History} <- maps:to_list(ba_audio_receiver:published_measurements())]).
+
+%% Current playback and capture counters with this Device's meters. The
+%% engine pushes the counters every second; nothing here asks the engine.
+audio() ->
+    Counters=case engine_stats() of
+        {ok,#{audio := #{callbacks := Callbacks,speakers := Speakers,captures := Captures}}} ->
+            #{<<"callbacks">> => Callbacks,<<"speakers">> => [wire(R) || R <- Speakers],
+              <<"captures">> => [wire(R) || R <- Captures]};
+        _ -> #{}
+    end,
+    Counters#{<<"levels">> => own_levels()}.
+
 read_native() ->
+    case engine_stats() of
+        none -> {#{},[]};
+        {ok,#{connections := Rows}} -> {maps:from_list([{Conn,wire(Row)} || #{conn := Conn}=Row <- Rows]),[]};
+        unavailable -> {#{},[<<"native_connections_unavailable">>]}
+    end.
+
+%% The running engine's latest push, if it is at most three seconds old.
+engine_stats() ->
     case ba_session_scope:whereis(ba_audio_engine) of
-        undefined -> {#{},[]};
+        undefined -> none;
         Engine ->
             case ba_published_state:read(ba_audio_connection_stats) of
-                {ok,#{value := #{engine := Engine,connections := Rows},observed_at_ms := At}} ->
+                {ok,#{value := #{engine := Engine}=Value,observed_at_ms := At}} ->
                     case erlang:monotonic_time(millisecond)-At=<3000 of
-                        true -> {maps:from_list([{Conn,wire(Row)} || #{conn := Conn}=Row <- Rows]),[]};
-                        false -> {#{},[<<"native_connections_unavailable">>]}
+                        true -> {ok,Value};
+                        false -> unavailable
                     end;
-                _ -> {#{},[<<"native_connections_unavailable">>]}
+                _ -> unavailable
             end
     end.
 
@@ -282,7 +339,7 @@ add_snapshot(#{<<"device">> := Device,<<"direct">> := Direct,<<"media">> := Work
     end,Neighbours,[{P,direct} || P <- Direct]++[{P,server} || P <- Relayed--Direct]++
         [{P,missing} || P <- Missing]),
     NextMedia=lists:foldl(fun(Worker,Acc) -> add_endpoint(Device,Worker,Acc) end,Media,Workers),
-    {Devices#{Device => maps:with([<<"at_us">>,<<"neighbours">>,<<"errors">>],Snapshot)},
+    {Devices#{Device => maps:with([<<"at_us">>,<<"neighbours">>,<<"errors">>,<<"audio_measurements">>,<<"audio">>],Snapshot)},
      NextNeighbours,NextMedia}.
 
 neighbour_route(Reports) ->

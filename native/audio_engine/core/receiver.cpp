@@ -154,6 +154,12 @@ json Receiver::status() {
     return out;
 }
 
+json Receiver::counters() const {
+    auto out = playback_.counters();
+    out["ssrc"] = ssrc_;
+    return out;
+}
+
 json Receiver::take_response() {
     auto out = playback_.take_response();
     out["ssrc"] = ssrc_;

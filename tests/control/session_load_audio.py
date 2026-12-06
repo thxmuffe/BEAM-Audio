@@ -9,7 +9,6 @@ from console_output import result_label
 UPSTREAM_LIMIT = 2
 MONITOR_MAX_MS = 10000
 MONITOR_DEADLINE_S = 12
-SAMPLE_GAP_LIMIT_MS = 3000
 
 
 async def device_command(peer, method, **values):
@@ -108,7 +107,6 @@ async def exercise(peers, publisher, seconds, output):
         await asyncio.wait_for(await_audio_control(publisher, request_id, True, seconds), seconds)
         began = time.time_ns() // 1000
         began_mono = time.monotonic()
-        await asyncio.gather(*(probe(p, "load_audio_sample_start", duration_ms=round((2*seconds+2)*1000)) for p in peers))
         print(f"On air; collecting graphs (maximum {seconds:g}s)", flush=True)
         monitor_start = time.time_ns() // 1000
         graph, _, on_air_failures = await collect_graphs(peers, publisher, initial, output, "on-air", True, seconds)
@@ -119,6 +117,13 @@ async def exercise(peers, publisher, seconds, output):
             return False
         print(f"Playing for {seconds:g}s", flush=True)
         await asyncio.sleep(seconds)
+        # Each Device's graph node carries its published audio counters and
+        # meters; read them while the tone still plays.
+        playing, _, playing_failures = await read_graphs(peers, publisher, output / "connections-playing.json")
+        report_checks("Playing graph checks", playing_failures)
+        failures.extend(playing_failures)
+        if playing_failures:
+            return False
         off_started = time.monotonic()
         observed_seconds = off_started - began_mono
         request_id = await asyncio.wait_for(audio_control(publisher, False), seconds)
@@ -148,7 +153,7 @@ async def exercise(peers, publisher, seconds, output):
             failures.append(f"off-air cleanup failed: {error}")
         finally:
             await asyncio.gather(*(probe(p, "load_audio_stop") for p in peers))
-    return analyze_audio(graph, publisher.id, initial, began, observed_seconds, output, failures, (monitor_start, monitor_end))
+    return analyze_audio(graph, playing, publisher.id, initial, began, observed_seconds, output, failures, (monitor_start, monitor_end), seconds)
 
 
 async def collect_graphs(peers, publisher, initial, output, phase, on_air, timeout):
@@ -296,7 +301,7 @@ def reachable(start, links):
     return seen
 
 
-def analyze_audio(graph, publisher, initial, began, seconds, output, graph_failures, monitor_window):
+def analyze_audio(graph, playing, publisher, initial, began, seconds, output, graph_failures, monitor_window, startup_limit):
     cutoff = began + int(seconds * 1_000_000)
     rows = {}
     monitor_events = []
@@ -307,52 +312,24 @@ def analyze_audio(graph, publisher, initial, began, seconds, output, graph_failu
                               and e["event"] in ("gossip_sent", "gossip_received")
                               and e.get("topic", "").startswith(("collect_request:", "collect_answer:")))
         rows[device] = summarize(
-            sorted((e for e in events if e["at_us"] < cutoff and
-                    (e["event"] != "sample" or e["at_us"] >= began)), key=lambda e: e["at_us"]),
+            sorted((e for e in events if e["at_us"] < cutoff), key=lambda e: e["at_us"]),
             neighbours, device == publisher)
+        rows[device].update(graph_audio(playing["devices"].get(device, {}), device == publisher, rows[device]["failures"]))
+        rows[device]["stream_changes_after_snapshot"] = [
+            {"seconds": round((e["at_us"]-graph["devices"][device]["at_us"])/1_000_000, 3),
+             "event": e["event"], "peer": e.get("peer"), "attempt": e.get("attempt"), "reason": e.get("reason")}
+            for e in events if device in graph["devices"] and
+            graph["devices"][device]["at_us"] < e["at_us"] < cutoff and
+            e["event"] in ("stream_start", "stream_deleted") and e.get("role") == "receiver"]
     counts = inspect_connections(graph, publisher, rows, output)
+    startup, startup_failures = speaker_startup(playing, initial, publisher, startup_limit * 1000)
     progress, progress_failures = monitor_progress(monitor_events, publisher, set(initial))
     graph_failures.extend(progress_failures)
     report_checks("Monitor response transmission and arrival", progress_failures)
     print("Monitor collection progress: " + json.dumps(progress), flush=True)
-    native = {op: [reading for row in rows.values() for reading in row["native_timing"][op]]
-              for op in ("status", "levels")}
-    native_summary = {}
-    correlations = [row["status_audio_intervals"] for row in rows.values()]
-    correlation = {key: sum(item[key] for item in correlations) for key in
-                   ("failed_status_intervals", "failed_status_intervals_with_audio_events",
-                    "successful_status_intervals", "successful_status_intervals_with_audio_events")}
-    print("Native diagnostics assertions (500 ms per request):", flush=True)
-    for op, readings in native.items():
-        errors=sum(r["state"] != "ok" for r in readings)
-        slow=sum(r["state"] == "ok" and r["elapsed_us"] > 500000 for r in readings)
-        durations=sorted(r["elapsed_us"] for r in readings)
-        native_summary[op] = {"attempts": len(readings), "failed": errors, "over_500_ms": slow,
-                              "max_ms": round(max(durations, default=0)/1000, 3),
-                              "p95_ms": round(durations[(len(durations)-1)*95//100]/1000, 3) if durations else None}
-        for field in ("queue_us", "round_trip_us", "native_execution_us"):
-            measured = sorted(r[field] for r in readings if isinstance(r.get(field), (int, float)))
-            native_summary[op][field] = {"count": len(measured),
-                "p95_ms": round(measured[(len(measured)-1)*95//100]/1000, 3) if measured else None,
-                "max_ms": round(max(measured)/1000, 3) if measured else None}
-        print(f"  {result_label(readings and not errors and not slow)}: {op}: {len(readings)-errors}/{len(readings)} succeeded, "
-              f"{slow} exceeded 500 ms; "
-              f"p95 {native_summary[op]['p95_ms']} ms, max {native_summary[op]['max_ms']} ms", flush=True)
-        if op == "status":
-            print("    Timing for completed requests: " + json.dumps({field: native_summary[op][field] for field in
-                  ("queue_us", "round_trip_us", "native_execution_us")}), flush=True)
-    native_ok=all(native[op] and native_summary[op]["failed"] == 0 and native_summary[op]["over_500_ms"] == 0 for op in native)
-    sample_gaps=[row["sample_gap_ms"] for row in rows.values() if row["sample_gap_ms"] is not None]
-    sampling_ok=len(sample_gaps)==len(rows) and max(sample_gaps,default=0)<=SAMPLE_GAP_LIMIT_MS
-    print(f"  {result_label(sampling_ok)}: Sampling cadence: {len(sample_gaps)}/{len(rows)} Devices "
-          f"with at least two samples, max gap {max(sample_gaps,default=0):.1f} ms "
-          f"(limit {SAMPLE_GAP_LIMIT_MS} ms)", flush=True)
-    print("Status timeouts and audio-counter intervals: " + json.dumps(correlation), flush=True)
     result = {"publisher": publisher, "started_us": began, "seconds": seconds, **counts,
-              "graph_failures": graph_failures, "monitor_progress": progress, "native_timing": native_summary,
-              "status_audio_intervals": correlation,
-              "sampling": {"devices_with_two_samples":len(sample_gaps),"max_gap_ms":max(sample_gaps,default=None),
-                           "limit_ms":SAMPLE_GAP_LIMIT_MS},
+              "graph_failures": graph_failures, "monitor_progress": progress,
+              "speaker_startup": startup,
               "devices": rows, "failures": {p: r["failures"] for p, r in rows.items() if r["failures"]}}
     (output / "summary.json").write_text(json.dumps(result, indent=2) + "\n", encoding="utf-8")
     listeners = [row for device, row in rows.items() if device != publisher]
@@ -370,6 +347,14 @@ def analyze_audio(graph, publisher, initial, began, seconds, output, graph_failu
         print("  Additional per-device assertion failures:", flush=True)
         for failure,count in sorted(problems.items()):
             print(f"    {result_label(False)}: {failure} ({count} Device{'s' if count != 1 else ''})", flush=True)
+            if failure == "no live standby despite two confirmed neighbours":
+                for device, row in rows.items():
+                    if failure in row["failures"]:
+                        inbound = [{"provider": edge["provider"][:12], "open": edge["open"],
+                                    "held": edge["held"], "attempt": edge["attempt"]}
+                                   for edge in graph["stream_graph"]["edges"] if edge["listener"] == device]
+                        print(f"      {device[:12]}: snapshot {json.dumps(inbound)}; "
+                              f"later changes {json.dumps(row['stream_changes_after_snapshot'])}", flush=True)
     else:
         print(f"  {result_label(True)}: All remaining per-device assertions", flush=True)
     print("Audio and connection counters:", flush=True)
@@ -385,11 +370,55 @@ def analyze_audio(graph, publisher, initial, began, seconds, output, graph_failu
                           for topic in ("playback", "response", "response_setting")},
         **{key: sum(r[key] for r in rows.values()) for key in
            ("duplicates", "duplicate_observations_dropped", "stream_created", "stream_start_failed",
-            "stream_deleted", "stream_held", "stream_resumed")},
+            "stream_deleted", "stream_held", "stream_resumed", "late_packets", "missing_frames",
+            "playback_jumps", "capture_overruns")},
         **counts, "failed_devices": len(result["failures"]), "graph_failures": len(graph_failures),
         "audio_report": str(output / "summary.json"),
     }), flush=True)
-    return not result["failures"] and not graph_failures and native_ok and sampling_ok
+    return not result["failures"] and not graph_failures and not startup_failures
+
+
+def graph_audio(node, is_publisher, failures):
+    """Audio counters and meters a Device published in its graph node."""
+    audio = node.get("audio", {})
+    speakers, captures = audio.get("speakers", []), audio.get("captures", [])
+    peak_db = audio.get("levels", {}).get("speaker", {}).get("peak_db", -120)
+    row = {"audio_received": any(s["packets"] for s in speakers),
+           "rendered_tone": audio.get("callbacks", 0) > 0 and peak_db > -90, "peak_db": peak_db,
+           "max_sent_packets": sum(c["sent"] for c in captures),
+           **{key: sum(s[field] for s in speakers) for key, field in
+              (("received_packets", "packets"), ("late_packets", "late"), ("missing_frames", "missing_frames"),
+               ("playback_jumps", "jumps"))},
+           "capture_overruns": sum(c["overruns"] for c in captures)}
+    if "audio" not in node:
+        failures.append("graph node has no audio counters")
+    elif is_publisher and not row["max_sent_packets"]:
+        failures.append("publisher sent no audio packets")
+    elif not is_publisher and not row["audio_received"]:
+        failures.append("no accepted audio")
+    elif not is_publisher and not row["rendered_tone"]:
+        failures.append("no tone measured at the native output")
+    return row
+
+
+def speaker_startup(graph, devices, publisher, limit_ms):
+    """Assert the speaker readiness each Device measured and published in its graph node."""
+    times, failures = {}, []
+    for device in devices:
+        if device == publisher:
+            continue
+        history = graph["devices"].get(device, {}).get("audio_measurements", {}).get("speaker_start_ms", [])
+        times[device] = [entry["value"] for entry in history]
+        if not history or max(times[device]) > limit_ms:
+            failures.append(device)
+    measured = [t for values in times.values() for t in values]
+    print(f"{result_label(not failures)}: Speaker startup: {sum(bool(v) for v in times.values())}/{len(times)} "
+          f"listeners measured; mean {sum(measured)/len(measured):.0f} ms, max {max(measured)} ms "
+          f"(limit {limit_ms:g} ms)" if measured else
+          f"{result_label(False)}: Speaker startup: no measurements in the graph", flush=True)
+    if failures:
+        print("  Missing or slow speaker startup: " + ", ".join(device[:12] for device in failures), flush=True)
+    return {"limit_ms": limit_ms, "measurements_ms": times, "failed_devices": failures}, failures
 
 
 def monitor_progress(events, publisher, expected):
@@ -432,20 +461,12 @@ def summarize(events, neighbours, is_publisher):
     handler_start = {}
     queue_delays = []
     handler_times = defaultdict(list)
-    native_timing = {"status": [], "levels": []}
-    sample_times = []
-    status_audio_intervals = {"failed_status_intervals": 0, "failed_status_intervals_with_audio_events": 0,
-                              "successful_status_intervals": 0, "successful_status_intervals_with_audio_events": 0}
-    previous_speakers = None
-    failed_since_sample = False
     final_neighbours = set(neighbours)
     confirmed = set()
     initial_standbys = set()
     receiver_starts = set()
     open_workers = set()
     peak_receivers = 0
-    packet_max = callbacks = sent = 0
-    peak_db = -120
     for event in events:
         kind = event["event"]
         if kind in topics:
@@ -495,37 +516,11 @@ def summarize(events, neighbours, is_publisher):
             provider_connections[event["conn"]] = (event["peer"], event["attempt"])
         elif kind == "connection_closed":
             closed_connections[event["conn"]] = event
-        elif kind == "sample":
-            sample_times.append(event["at_us"])
-            for op,reading in event.get("native_timing", {}).items():
-                if op in native_timing and reading.get("state") != "unavailable":
-                    native_timing[op].append(reading)
-            status = event["status"] or {}
-            state = event.get("native_timing", {}).get("status", {}).get("state")
-            if state == "error":
-                failed_since_sample = True
-            elif state == "ok":
-                speakers = {s["ssrc"]: s for s in status.get("speakers", []) if "ssrc" in s}
-                if previous_speakers is not None and speakers.keys() == previous_speakers.keys() and speakers:
-                    changed = any(s.get(key, 0) > previous_speakers[ssrc].get(key, 0)
-                                  for ssrc, s in speakers.items() for key in ("late", "missing_frames", "jumps"))
-                    prefix = "failed_status_intervals" if failed_since_sample else "successful_status_intervals"
-                    status_audio_intervals[prefix] += 1
-                    status_audio_intervals[prefix + "_with_audio_events"] += int(changed)
-                previous_speakers, failed_since_sample = speakers, False
-            packet_max = max(packet_max, sum(s["packets"] for s in status.get("speakers", [])))
-            callbacks = max(callbacks, status.get("callbacks", 0))
-            sent = max(sent, sum(s["sent"] for s in status.get("captures", [])))
-            peak_db = max(peak_db, (event["levels"] or {}).get("speaker", {}).get("peak_db", -120))
-    rendered = callbacks > 0 and peak_db > -90
-    heard = packet_max > 0 or any(e["event"] == "audio_fresh" and e["fresh"] for e in events)
     speaker_open = counts["speaker_open"] > 0
     repeated = sorted(p for p, attempts in listen.items() if len(attempts) > 1)
     seek_gap = minimum_gap(seek_signatures)
     submission_gap = minimum_gap(seek_submissions)
     failures = []
-    if is_publisher and not sent:
-        failures.append("publisher sent no audio packets")
     if is_publisher and listen:
         failures.append("publisher requested a receiver for its own stream")
     delivery = {p: sorted(attempts & listen[p].keys()) for p, attempts in promised.items()
@@ -537,10 +532,6 @@ def summarize(events, neighbours, is_publisher):
             failures.append("no signed delivery promise for a listen request")
         if not speaker_open:
             failures.append("speaker never opened")
-        if not heard:
-            failures.append("no accepted audio")
-        if not rendered:
-            failures.append("no tone measured at the native output")
     if peak_receivers > UPSTREAM_LIMIT:
         failures.append(f"{peak_receivers} receiver workers exceeded the upstream limit")
     if seek_signatures and not seek_submissions:
@@ -552,10 +543,7 @@ def summarize(events, neighbours, is_publisher):
     if submission_gap is not None and submission_gap < 499_000:
         failures.append(f"discovery submitted seek requests only {submission_gap / 1000:g} ms apart")
     return {
-        "status_audio_intervals": status_audio_intervals,
-        "speaker_open": speaker_open, "audio_received": heard, "rendered_tone": rendered,
-        "peak_db": peak_db, "max_buffered_packets": packet_max, "max_output_callbacks": callbacks,
-        "max_sent_packets": sent, "duplicates": sum(duplicate_batches.values()) + sum(dropped.values()),
+        "speaker_open": speaker_open, "duplicates": sum(duplicate_batches.values()) + sum(dropped.values()),
         "duplicate_observations_dropped": sum(dropped.values()),
         **{key: counts[key] for key in ("stream_created", "stream_start_failed", "stream_deleted", "gossip_rejected")},
         "stream_held": sum(e["event"] == "stream_flow" and e["held"] for e in events),
@@ -569,9 +557,6 @@ def summarize(events, neighbours, is_publisher):
         "promised_to_deliver": {p: sorted(attempts) for p, attempts in offered.items()},
         "min_seek_gap_ms": None if seek_gap is None else seek_gap / 1000,
         "min_seek_submission_gap_ms": None if submission_gap is None else submission_gap / 1000,
-        "native_timing": native_timing,
-        "sample_gap_ms": max((b-a for a,b in zip(sample_times,sample_times[1:])),default=None) / 1000
-            if len(sample_times)>=2 else None,
         "gossip_timing": {"seek_queue": timing_sample(queue_delays),
                           **{f"{kind}_handler": timing_sample(times) for kind, times in handler_times.items()}},
         "closed_provider_connections": [

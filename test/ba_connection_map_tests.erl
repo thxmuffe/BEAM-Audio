@@ -13,6 +13,24 @@ compressed_graph_report_roundtrip_and_limit_test() ->
     ?assertEqual(error,ba_connection_map:decode_report(<<0,Bomb/binary>>,Peer,<<"session">>)),
     ?assertEqual(error,ba_connection_map:decode_report(<<0,1,2>>,Peer,<<"session">>)).
 
+graph_nodes_carry_audio_measurements_test() ->
+    Peer=binary:copy(<<"B">>,64),
+    History=[#{<<"at_ms">> => 2,<<"value">> => 640},#{<<"at_ms">> => 1,<<"value">> => 910}],
+    Remote=(snapshot(Peer,[],[]))#{<<"relayed">> => [],<<"audio_measurements">> => #{<<"speaker_start_ms">> => History}},
+    {ok,Decoded}=ba_connection_map:decode_report(ba_connection_map:encode_report(Remote),Peer,<<"session">>),
+    {ok,#{devices := #{Peer := #{<<"audio_measurements">> := #{<<"speaker_start_ms">> := History}}}}}=
+        ba_connection_map:merge([Decoded]),
+    Audio=#{<<"callbacks">> => 40,<<"speakers">> => [#{<<"ssrc">> => 7,<<"packets">> => 90,<<"late">> => 0,
+        <<"missing_frames">> => 0,<<"jumps">> => 0}],<<"captures">> => [],
+        <<"levels">> => #{<<"speaker">> => #{<<"peak_db">> => -12.5,<<"rms_db">> => -20.0,<<"meter_age_ms">> => 40}}},
+    WithAudio=Remote#{<<"audio">> => Audio},
+    {ok,DecodedAudio}=ba_connection_map:decode_report(ba_connection_map:encode_report(WithAudio),Peer,<<"session">>),
+    {ok,#{devices := #{Peer := #{<<"audio">> := Audio}}}}=ba_connection_map:merge([DecodedAudio]),
+    Unknown=WithAudio#{<<"audio">> := Audio#{<<"speakers">> := [#{<<"secret">> => 1}]}},
+    ?assertEqual(error,ba_connection_map:decode_report(ba_connection_map:encode_report(Unknown),Peer,<<"session">>)),
+    TooLong=Remote#{<<"audio_measurements">> := #{<<"speaker_start_ms">> => lists:duplicate(17,hd(History))}},
+    ?assertEqual(error,ba_connection_map:decode_report(ba_connection_map:encode_report(TooLong),Peer,<<"session">>)).
+
 reports_one_sided_edges_in_a_local_graph_test() ->
     A=snapshot(<<"a">>,[<<"b">>],[endpoint(<<"provider">>,<<"b">>,<<"attempt">>,true,7)]),
     {ok,Graph}=ba_connection_map:merge([A]),

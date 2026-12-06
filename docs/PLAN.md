@@ -17,6 +17,14 @@ history and the 2026-11-21 on-device checklists, is in git history.
 
 ## Now
 
+Add further collected audio measurements (dropouts, stop delay) to graph
+nodes' `audio_measurements`, next to speaker startup. Keep current state and
+measurement history apart.
+
+Use the passive engine command/reply and standby-change trace in a future
+50-Device run to investigate startup diagnostic timeouts and a standby that
+was still connecting at snapshot time. The 5/15 trace verification passed.
+
 Finish moving regression diagnostics into published graph data: native
 connection counters now arrive as published snapshots without polling, but the
 regression still directly samples native status and levels. Replace those

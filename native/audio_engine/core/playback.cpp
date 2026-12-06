@@ -286,6 +286,10 @@ json Playback::take_response() {
     return out;
 }
 
+json Playback::counters() const {
+    return {{"packets", packets_.load()}, {"late", late_.load()}, {"missing_frames", missing_.load()}, {"jumps", jumps_.load()}};
+}
+
 json Playback::status() {
     return {{"packets", packets_.load()}, {"late", late_.load()}, {"early", early_.load()},
             {"rejected", rejected_.load()}, {"missing_frames", missing_.load()}, {"jumps", jumps_.load()},

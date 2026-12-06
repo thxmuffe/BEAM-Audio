@@ -68,6 +68,7 @@ class Sender {
     // Packet thread: encode and send everything the ring holds.
     void drain(CaptureRing &ring, const Clock &clock);
     json status(const CaptureRing &ring);
+    json counters(const CaptureRing &ring) const;
 
    private:
     friend FLAC__StreamEncoderWriteStatus sender_write(const FLAC__StreamEncoder *, const FLAC__byte[], size_t, uint32_t, uint32_t,

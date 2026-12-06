@@ -568,6 +568,16 @@ struct Engine {
         return out;
     }
 
+    // Packet thread (streams are freed there): bounded counters for the Device.
+    json audio_counters() {
+        json out = {{"callbacks", callbacks.load()}, {"speakers", json::array()}, {"captures", json::array()}};
+        for (auto &slot : receivers)
+            if (Receiver *s = slot.load()) out["speakers"].push_back(s->counters());
+        for (int i = 0; i < MaxCaptures; ++i)
+            if (Sender *s = senders[i].load()) out["captures"].push_back(s->counters(capture_rings[i]));
+        return out;
+    }
+
     json status() {
         json out = {{"clock_ready", clock.ready()}, {"output_rate", out_rate.load()}, {"callbacks", callbacks.load()},
                     {"oversized_callbacks", oversized.load()}, {"speakers", json::array()}};
@@ -638,16 +648,19 @@ void serve(Engine &instance, int in, int out, const std::function<void()> &disco
         out_fd = out;
     }
     instance.duplicates.start();
-    // Publish bounded transport counters to the Device without a polling
-    // command. Snapshot on the packet thread; serialize outside that thread.
+    // Publish bounded transport and playback counters to the Device without a
+    // polling command. Snapshot on the packet thread; serialize outside it.
     std::atomic<bool> reporting{true};
     std::thread reporter([&] {
         while (reporting.load()) {
             std::this_thread::sleep_for(std::chrono::milliseconds(1000));
             if (!reporting.load()) break;
-            json rows;
-            instance.on_packet_thread([&] { rows = instance.ice.connection_stats(); });
-            emit({{"event", "connection_snapshot"}, {"connections", std::move(rows)}});
+            json rows, audio;
+            instance.on_packet_thread([&] {
+                rows = instance.ice.connection_stats();
+                audio = instance.audio_counters();
+            });
+            emit({{"event", "connection_snapshot"}, {"connections", std::move(rows)}, {"audio", std::move(audio)}});
         }
     });
     std::vector<uint8_t> body;
@@ -661,15 +674,12 @@ void serve(Engine &instance, int in, int out, const std::function<void()> &disco
         if (shown.contains("key")) shown["key"] = "(redacted)";
         remember_command(shown.dump(-1, ' ', false, json::error_handler_t::replace));
         json reply;
-        const auto started = host_now_ns();
         try {
             reply = instance.command(c);
             reply["event"] = "ok";
         } catch (const std::runtime_error &e) {  // command or OS refusal: reply; other faults crash
             reply = {{"event", "error"}, {"error", e.what()}};
         }
-        if (c.value("diagnostic_timing", false))
-            reply["native_execution_us"] = (host_now_ns() - started) / 1000;
         reply["id"] = c.at("id");
         reply["op"] = c.at("op");
         emit(reply);

@@ -345,12 +345,15 @@ start_speaker(#{engine := Engine}=S) ->
                 gain => maps:get(gain,S),packet_index => maps:get(packet_index,S),owner => maps:get(attempt,S)},
             %% Activating the OS audio session may take seconds. Still accept
             %% close and timeout messages for this attempt while it starts.
-            S#{speaker_request => {ba_audio_engine:send_command(Engine,Command),Delay}};
+            %% Readiness counts from the first attempt, retries included.
+            S#{speaker_request => {ba_audio_engine:send_command(Engine,Command),Delay},
+               speaker_started_at => maps:get(speaker_started_at,S,erlang:monotonic_time(millisecond))};
         _ -> erlang:send_after(?HEARTBEAT,self(),retry_speaker),S
     end.
 
-speaker_result({reply,{ok,_}},Delay,S) ->
-    maps:get(owner,S) ! {audio_transport,self(),open},input_ready(S#{open := true,delay => Delay});
+speaker_result({reply,{ok,_}},Delay,#{owner := Owner,speaker_started_at := Started}=S) ->
+    Owner ! {audio_measurement,speaker_start_ms,erlang:monotonic_time(millisecond)-Started},
+    Owner ! {audio_transport,self(),open},input_ready(S#{open := true,delay => Delay});
 speaker_result({reply,{error,<<"clock mapping required",_/binary>>}},_,S) ->
     erlang:send_after(?HEARTBEAT,self(),retry_speaker),S;
 speaker_result({reply,{error,Reason}},_,S) ->
