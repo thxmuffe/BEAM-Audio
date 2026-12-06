@@ -7,6 +7,7 @@ import asyncio
 import json
 import os
 import re
+import subprocess
 import sys
 import time
 from collections import defaultdict
@@ -105,6 +106,7 @@ class MachineLoad:
         self.load, self.process, self.task, self.previous = {}, None, None, None
         self.processes, self.tree, self.sampler, self.reporter = processes, [], None, None
         self.vm_files = []  # Each Device's <id>.vm.jsonl, from the probe's vm_stats_follow.
+        self.vms = ""  # Their newest samples, summed up by the sampler.
         self.paused = False  # While another line (the on-air counter) carries the load.
 
     async def start(self, every=None):
@@ -132,21 +134,27 @@ class MachineLoad:
     async def _sample(self):
         previous, sampled = {}, None
         while True:
-            if sys.platform == "darwin":
-                memory = await output("vm_stat")
-                memsize, pressure = (await output("sysctl", "-n", "hw.memsize",
-                                                  "kern.memorystatus_vm_pressure_level")).split()
-                parse_vm_stat(memory, int(memsize), int(pressure), self.load)
-            rows = parse_ps(await output("ps", "-A", "-o", "pid=,ppid=,rss=,time=,comm="))
-            # The test itself (this Python) and every process below it.
-            tree = [row for row in rows if row["pid"] == os.getpid()] + descendants(rows, os.getpid())
-            now = time.monotonic()
-            previous = add_cpu(tree, previous, now - sampled if sampled else 0)
-            self.tree, sampled = tree, now
-            if self.processes:
-                with self.processes.open("a", encoding="utf-8") as file:
-                    file.write(json.dumps({"at_ms": int(time.time() * 1000), "processes": self.tree}) + "\n")
+            previous, sampled = await asyncio.to_thread(self._sample_once, previous, sampled)
             await asyncio.sleep(2)
+
+    def _sample_once(self, previous, sampled):
+        """One sample, in a thread: with a malware scanner checking every file
+        the Devices write (Microsoft Defender here), opening a file or starting
+        ps can wait 20 s, and the test must not stop meanwhile."""
+        if sys.platform == "darwin":
+            memsize, pressure = output("sysctl", "-n", "hw.memsize", "kern.memorystatus_vm_pressure_level").split()
+            parse_vm_stat(output("vm_stat"), int(memsize), int(pressure), self.load)
+        rows = parse_ps(output("ps", "-A", "-o", "pid=,ppid=,rss=,time=,comm="))
+        # The test itself (this Python) and every process below it.
+        tree = [row for row in rows if row["pid"] == os.getpid()] + descendants(rows, os.getpid())
+        now = time.monotonic()
+        previous = add_cpu(tree, previous, now - sampled if sampled else 0)
+        self.tree = tree
+        self.vms = describe_vms([newest_line(path) for path in list(self.vm_files)])
+        if self.processes:
+            with self.processes.open("a", encoding="utf-8") as file:
+                file.write(json.dumps({"at_ms": int(time.time() * 1000), "processes": tree}) + "\n")
+        return previous, now
 
     async def _read_top(self):
         while line := await self.process.stdout.readline():
@@ -172,8 +180,7 @@ class MachineLoad:
 
     def details(self):
         """'test: ' and the test's own processes by kind and the Devices' VM statistics, or ''."""
-        parts = " · ".join(part for part in (describe_tree(self.tree),
-                                             describe_vms([newest_line(path) for path in self.vm_files])) if part)
+        parts = " · ".join(part for part in (describe_tree(self.tree), self.vms) if part)
         return f"test: {parts}" if parts else ""
 
     def stop(self):
@@ -184,10 +191,8 @@ class MachineLoad:
                 task.cancel()
 
 
-async def output(*command):
-    process = await asyncio.create_subprocess_exec(*command, stdout=asyncio.subprocess.PIPE,
-                                                   stderr=asyncio.subprocess.DEVNULL)
-    return (await process.communicate())[0].decode(errors="replace")
+def output(*command):
+    return subprocess.run(command, capture_output=True).stdout.decode(errors="replace")
 
 
 def newest_line(path):

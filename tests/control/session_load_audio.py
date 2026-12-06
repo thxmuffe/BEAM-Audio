@@ -74,10 +74,23 @@ async def check_stream_teardown(peers, timeout):
         await asyncio.sleep(min(.5, max(0, deadline - time.monotonic())))
 
 
-async def exercise(peers, publisher, seconds, output, loss=0, load=None):
+async def exercise(peers, publisher, seconds, output, loss=0, load=None, monitor=None):
+    """peers: every Device in the Session. monitor: the audio-less Device that
+    follows the Session and merges the graphs (the publisher when not given)."""
+    monitor = monitor or publisher
+    silent = frozenset({monitor.id} - {publisher.id})  # Plays no audio.
     await asyncio.wait_for(asyncio.gather(*(device_command(p, "policy", key="speaker", value="always")
-                           for p in peers if p is not publisher)), seconds)
-    _, initial, failures = await collect_graphs(peers, publisher, None, output, "quiet", False, seconds)
+                           for p in peers if p is not publisher and p.id not in silent)), seconds)
+    if monitor is not publisher:
+        # The Monitor created the Session; a joined Device goes on air once a grant holder lets it.
+        await device_command(monitor, "grant_privilege", device=publisher.id, privilege="on_air")
+        end = time.monotonic() + seconds
+        while "on_air" not in (await device_command(publisher, "snapshot"))["session"].get("privileges", []):
+            if time.monotonic() > end:
+                raise RuntimeError(f"{publisher.id[:12]} did not receive the on-air privilege within {seconds:g}s")
+            await asyncio.sleep(.1)
+    _, initial, failures = await collect_graphs(peers, publisher, None, output, "quiet", False, seconds,
+                                                monitor=monitor, silent=silent)
     report_checks("Quiet graph checks", failures)
     if failures:
         return False
@@ -93,9 +106,9 @@ async def exercise(peers, publisher, seconds, output, loss=0, load=None):
         return False
     print(f"Recording on-air activity in {output}", flush=True)
     await asyncio.gather(*(probe(p, "load_audio_record", path=str(output / f"{p.id}.jsonl")) for p in peers))
-    # The publisher's Monitor follows the Session and writes a frame a second.
+    # The Monitor follows the Session and writes a frame a second.
     follow = output / "monitor-follow.jsonl"
-    await probe(publisher, "monitor_follow", path=str(follow))
+    await probe(monitor, "monitor_follow", path=str(follow))
     off_confirmed = False
     try:
         # Verify that a blocked worker does not block unrelated Device calls.
@@ -118,7 +131,7 @@ async def exercise(peers, publisher, seconds, output, loss=0, load=None):
             load.paused = True  # The counter lines carry it.
         try:
             graph, _, on_air_failures = await collect_graphs(peers, publisher, initial, output, "on-air", True,
-                                                             seconds, follow, load)
+                                                             seconds, follow, load, monitor, silent)
         finally:
             if load:
                 load.paused = False
@@ -132,7 +145,7 @@ async def exercise(peers, publisher, seconds, output, loss=0, load=None):
         await asyncio.sleep(seconds / 2)
         # Each Device's graph node carries its published audio counters and
         # meters; read them while the tone still plays.
-        playing, _, playing_failures = await read_graphs(peers, publisher, output / "connections-playing.json")
+        playing, _, playing_failures = await read_graphs(peers, monitor, output / "connections-playing.json")
         report_checks("Playing graph checks", playing_failures)
         failures.extend(playing_failures)
         if playing_failures:
@@ -143,13 +156,14 @@ async def exercise(peers, publisher, seconds, output, loss=0, load=None):
         remaining = max(.001, seconds-(time.monotonic()-off_started))
         await asyncio.wait_for(await_audio_control(publisher, request_id, False, remaining), remaining)
         off_confirmed = True
-        teardown_failures = await check_stream_teardown(peers, timeout=max(.001, seconds-(time.monotonic()-off_started)))
+        teardown_failures = await check_stream_teardown([p for p in peers if p.id not in silent], timeout=max(.001, seconds-(time.monotonic()-off_started)))
         report_checks("Off-air stream teardown", teardown_failures)
         failures.extend(teardown_failures)
         if teardown_failures:
             return False
         print(f"Collecting off-air graphs (maximum {seconds:g}s)", flush=True)
-        _, _, off_air_failures = await collect_graphs(peers, publisher, initial, output, "off-air", False, seconds)
+        _, _, off_air_failures = await collect_graphs(peers, publisher, initial, output, "off-air", False, seconds,
+                                                      monitor=monitor, silent=silent)
         report_checks("Off-air graph checks", off_air_failures)
         failures.extend(off_air_failures)
         if off_air_failures:
@@ -166,17 +180,22 @@ async def exercise(peers, publisher, seconds, output, loss=0, load=None):
             failures.append(f"off-air cleanup failed: {error}")
         finally:
             await asyncio.gather(*(probe(p, "load_audio_stop") for p in peers))
-    return analyze_audio(graph, playing, publisher.id, initial, began, observed_seconds, output, failures, (monitor_start, monitor_end), seconds, loss)
+    return analyze_audio(graph, playing, publisher.id, initial, began, observed_seconds, output, failures,
+                         (monitor_start, monitor_end), seconds, loss, monitor.id)
 
 
-async def collect_graphs(peers, publisher, initial, output, phase, on_air, timeout, follow=None, load=None):
-    """With follow (the publisher's Monitor frames), wait on the newest frame
-    instead of reading every Device."""
+async def collect_graphs(peers, publisher, initial, output, phase, on_air, timeout, follow=None, load=None,
+                         monitor=None, silent=frozenset()):
+    """With follow (the Monitor's frames), wait on the newest frame instead of
+    reading every Device. monitor merges the graphs (the publisher when not
+    given); silent Devices play no audio."""
+    monitor = monitor or publisher
     async def collect():
         started = time.monotonic()
         attempt = 0
         previous = None
-        frames = {"offset": 0, "rest": b"", "latest": None, "count": 0}
+        frames = {"file": None, "rest": b"", "latest": None, "count": 0}
+        progress = (output / f"progress-{phase}.txt").open("a", encoding="utf-8") if follow else None
         shown = 0
         graph_read.clear()
         # Leave time for the Monitor's independent collection in the same
@@ -188,7 +207,7 @@ async def collect_graphs(peers, publisher, initial, output, phase, on_air, timeo
                 graph, neighbours, errors = newest_frame_graph(follow, frames), initial, []
             else:
                 path = output / f"connections-{phase}-attempt-{attempt}.json"
-                graph, neighbours, errors = await read_graphs(peers, publisher, path)
+                graph, neighbours, errors = await read_graphs(peers, monitor, path)
                 if previous is not None:
                     previous.unlink()
                 previous = path
@@ -198,18 +217,18 @@ async def collect_graphs(peers, publisher, initial, output, phase, on_air, timeo
                 # load beside it, also kept with the run.
                 shown = frames["count"]
                 line = frame_progress(phase, time.monotonic() - started, graph, expected, publisher.id,
-                                      load.text() if load else "")
+                                      load.text() if load else "", silent)
                 if load and (details := load.details()):
                     line += f"\n    {details}"
                 print(line, flush=True)
-                with (output / f"progress-{phase}.txt").open("a", encoding="utf-8") as progress:
-                    progress.write(line + "\n")
-            graph_errors = (check_session_graph(graph, expected, publisher.id, on_air=on_air) if graph
+                progress.write(line + "\n")
+                progress.flush()
+            graph_errors = (check_session_graph(graph, expected, publisher.id, on_air=on_air, silent=silent) if graph
                             else ["the Monitor has written no graph yet"])
-            ready = not graph_errors and (not on_air or on_air_connections_ready(graph, expected, publisher.id))
+            ready = not graph_errors and (not on_air or on_air_connections_ready(graph, expected, publisher.id, silent))
             # Give standby paths time to appear too. Multiple neighbours do
             # not prove multiple providers, so this is not itself an assertion.
-            settled = ready and (not on_air or standby_paths_settled(graph, expected, publisher.id))
+            settled = ready and (not on_air or standby_paths_settled(graph, expected, publisher.id, silent))
             if settled or not on_air or time.monotonic() - started >= timeout - reserve:
                 if on_air:
                     reads = f"{frames['count']} Monitor frames" if follow else f"{attempt} graph reads"
@@ -221,6 +240,9 @@ async def collect_graphs(peers, publisher, initial, output, phase, on_air, timeo
                 break
             await asyncio.sleep(min(.2, max(0, timeout - reserve - (time.monotonic() - started))))
         if follow:
+            if frames["file"]:
+                frames["file"].close()
+            progress.close()
             (output / f"connections-{phase}.json").write_text(json.dumps(graph) + "\n", encoding="utf-8")
         else:
             previous.replace(output / f"connections-{phase}.json")
@@ -228,8 +250,9 @@ async def collect_graphs(peers, publisher, initial, output, phase, on_air, timeo
         if remaining_ms <= 0:
             errors.append(f"{phase}: no time left to collect the Monitor graph")
         else:
-            errors.extend(await check_monitor_graph(publisher, expected, output / f"monitor-{phase}.json",
-                                                    on_air=on_air, max_ms=remaining_ms, deadline_s=timeout))
+            errors.extend(await check_monitor_graph(monitor, expected, output / f"monitor-{phase}.json",
+                                                    on_air=on_air, max_ms=remaining_ms, deadline_s=timeout,
+                                                    publisher=publisher.id, silent=silent))
         return graph, neighbours, errors
     try:
         return await asyncio.wait_for(collect(), timeout)
@@ -247,45 +270,47 @@ async def collect_graphs(peers, publisher, initial, output, phase, on_air, timeo
 
 
 def newest_frame_graph(path, frames):
-    """The graph in the newest complete line the Monitor appended to path."""
-    with path.open("rb") as file:
-        file.seek(frames["offset"])
-        data = file.read()
-    frames["offset"] += len(data)
+    """The graph in the newest complete line the Monitor appended to path. The
+    file stays open: with a malware scanner checking the Devices' writes, each
+    open can wait seconds."""
+    if frames.get("file") is None:
+        frames["file"] = path.open("rb")
+    data = frames["file"].read()
     *lines, frames["rest"] = (frames["rest"] + data).split(b"\n")
     frames["count"] += len(lines)
     frames["latest"] = lines[-1] if lines else frames["latest"]
     return json.loads(frames["latest"]).get("graph") if frames["latest"] else None
 
 
-def on_air_connections_ready(graph, expected, publisher):
-    return audio_counts(graph, expected, publisher)["receiving"] == len(set(expected) - {publisher})
+def on_air_connections_ready(graph, expected, publisher, silent=frozenset()):
+    return audio_counts(graph, expected, publisher, silent)["receiving"] == len(set(expected) - {publisher} - silent)
 
 
-def audio_counts(graph, expected, publisher):
-    """Listeners by their active (open, not held) streams: one sending audio is ready."""
+def audio_counts(graph, expected, publisher, silent=frozenset()):
+    """Listeners (every Device but the publisher and silent ones) by their
+    active (open, not held) streams: one sending audio is ready."""
     edges, counts = graph["stream_graph"]["edges"], Counter()
-    for device in set(expected) - {publisher}:
+    for device in set(expected) - {publisher} - silent:
         active = [edge for edge in edges if edge["listener"] == device and edge["open"] and not edge["held"]]
         counts["receiving" if len(active) == 1 and active[0].get("audio_sent") else
                "no stream" if not active else "two streams" if len(active) > 1 else "no audio yet"] += 1
     return counts
 
 
-def frame_progress(phase, seconds, graph, expected, publisher, load=""):
+def frame_progress(phase, seconds, graph, expected, publisher, load="", silent=frozenset()):
     """One line for a Monitor frame: reports so far, listeners receiving audio, and the machine's load."""
     tail = f" · {load}" if load else ""
     if not graph:
         return f"{phase} {seconds:5.1f}s: no Monitor graph yet{tail}"
-    counts = audio_counts(graph, expected, publisher)
+    counts = audio_counts(graph, expected, publisher, silent)
     waiting = ", ".join(f"{counts[k]} {k}" for k in ("no stream", "two streams", "no audio yet") if counts[k])
     return (f"{phase} {seconds:5.1f}s: {graph.get('coverage', {}).get('reported', 0)}/{len(expected)} Devices reported · "
-            f"audio to {counts['receiving']}/{len(set(expected) - {publisher})} listeners" + (f" ({waiting})" if waiting else "") + tail)
+            f"audio to {counts['receiving']}/{len(set(expected) - {publisher} - silent)} listeners" + (f" ({waiting})" if waiting else "") + tail)
 
 
-def standby_paths_settled(graph, expected, publisher):
+def standby_paths_settled(graph, expected, publisher, silent=frozenset()):
     edges = graph["stream_graph"]["edges"]
-    for device in set(expected) - {publisher}:
+    for device in set(expected) - {publisher} - silent:
         neighbours = graph["devices"].get(device, {}).get("neighbours", [])
         if len(neighbours) >= UPSTREAM_LIMIT and sum(edge["listener"] == device and edge["open"]
                                                     for edge in edges) < UPSTREAM_LIMIT:
@@ -347,7 +372,8 @@ async def read_graphs(peers, requester, path):
     return json.loads(path.read_text(encoding="utf-8")), neighbours, failures
 
 
-async def check_monitor_graph(requester, expected, path, on_air, max_ms=MONITOR_MAX_MS, deadline_s=MONITOR_DEADLINE_S):
+async def check_monitor_graph(requester, expected, path, on_air, max_ms=MONITOR_MAX_MS, deadline_s=MONITOR_DEADLINE_S,
+                              publisher=None, silent=frozenset()):
     start = time.monotonic()
     await probe(requester, "monitor_connection_graph", path=str(path), t_max_ms=max_ms)
     elapsed = time.monotonic() - start
@@ -363,13 +389,14 @@ async def check_monitor_graph(requester, expected, path, on_air, max_ms=MONITOR_
     if graph is None:
         errors.append(f"{path.stem}: Monitor returned no graph")
     else:
-        errors.extend(f"{path.stem}: {error}" for error in check_session_graph(graph, expected, requester.id, on_air))
+        errors.extend(f"{path.stem}: {error}" for error in
+                      check_session_graph(graph, expected, publisher or requester.id, on_air, silent))
     print(f"{path.stem}: Monitor received {coverage.get('reported', 0)}/{len(expected)} graph reports in {elapsed:.2f}s",
           flush=True)
     return errors
 
 
-def check_session_graph(graph, expected, publisher, on_air):
+def check_session_graph(graph, expected, publisher, on_air, silent=frozenset()):
     expected_ids = set(expected)
     graph_errors = []
     for label, ids in (("reporting Devices", graph["devices"]), ("neighbour nodes", graph["neighbour_graph"]["nodes"]),
@@ -385,7 +412,7 @@ def check_session_graph(graph, expected, publisher, on_air):
         graph_errors.append("quiet graph already contains stream edges")
     if on_air:
         active = [(e["provider"], e["listener"]) for e in streams if e["open"] and not e["held"]]
-        if reachable(publisher, active) != expected_ids:
+        if reachable(publisher, active) != expected_ids - silent:
             graph_errors.append("on-air graph has no open audio path from the publisher to every Device")
     return graph_errors
 
@@ -402,7 +429,10 @@ def reachable(start, links):
     return seen
 
 
-def analyze_audio(graph, playing, publisher, initial, began, seconds, output, graph_failures, monitor_window, startup_limit, loss=0):
+def analyze_audio(graph, playing, publisher, initial, began, seconds, output, graph_failures, monitor_window, startup_limit,
+                  loss=0, monitor=None):
+    """monitor: the Device that ran the Monitor; when it is not the publisher it plays no audio."""
+    monitor = monitor or publisher
     cutoff = began + int(seconds * 1_000_000)
     rows = {}
     monitor_events = []
@@ -412,6 +442,8 @@ def analyze_audio(graph, playing, publisher, initial, began, seconds, output, gr
         monitor_events.extend((device, e) for e in events if monitor_window[0] <= e["at_us"] <= monitor_window[1]
                               and e["event"] in ("gossip_sent", "gossip_received")
                               and e.get("topic", "").startswith(("collect_request:", "collect_answer:")))
+        if device == monitor != publisher:
+            continue
         rows[device] = summarize(
             sorted((e for e in events if e["at_us"] < cutoff), key=lambda e: e["at_us"]),
             neighbours, device == publisher)
@@ -423,8 +455,8 @@ def analyze_audio(graph, playing, publisher, initial, began, seconds, output, gr
             graph["devices"][device]["at_us"] < e["at_us"] < cutoff and
             e["event"] in ("stream_start", "stream_deleted") and e.get("role") == "receiver"]
     counts = inspect_connections(graph, publisher, rows, output)
-    startup, startup_failures = speaker_startup(playing, initial, publisher, startup_limit * 1000)
-    progress, progress_failures = monitor_progress(monitor_events, publisher, set(initial))
+    startup, startup_failures = speaker_startup(playing, rows, publisher, startup_limit * 1000)
+    progress, progress_failures = monitor_progress(monitor_events, monitor, set(initial))
     graph_failures.extend(progress_failures)
     report_checks("Monitor response transmission and arrival", progress_failures)
     print("Monitor collection progress: " + json.dumps(progress), flush=True)
@@ -537,18 +569,18 @@ def speaker_startup(graph, devices, publisher, limit_ms):
     return {"limit_ms": limit_ms, "measurements_ms": times, "failed_devices": failures}, failures
 
 
-def monitor_progress(events, publisher, expected):
-    requests = [e for device,e in events if device == publisher and e["event"] == "gossip_sent"
+def monitor_progress(events, monitor, expected):
+    requests = [e for device,e in events if device == monitor and e["event"] == "gossip_sent"
                 and e["topic"].startswith("collect_request:") and e.get("value", {}).get("kind") == "monitor_graph"]
     if len(requests) != 1:
         return {"requests": len(requests)}, [f"Monitor graph request trace: expected one, found {len(requests)}"]
     request=requests[0]
     prefix="collect_answer:" + request["topic"].split(":",1)[1] + ":"
     sent={(e["author"],e["topic"]) for _,e in events if e["event"] == "gossip_sent" and e["topic"].startswith(prefix)}
-    received={(e["author"],e["topic"]) for device,e in events if device == publisher
+    received={(e["author"],e["topic"]) for device,e in events if device == monitor
               and e["event"] == "gossip_received" and e["topic"].startswith(prefix)}
     authors={author for author,_ in sent}
-    missing_authors=(expected-{publisher})-authors
+    missing_authors=(expected-{monitor})-authors
     missing_blocks=sent-received
     progress={"expected_remote_devices":len(expected)-1,"devices_sent":len(authors),
               "devices_seen":len({author for author,_ in received}),"blocks_sent":len(sent),

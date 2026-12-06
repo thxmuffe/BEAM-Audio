@@ -70,7 +70,7 @@ async def exercise(args, paths, state, url, devices, sntp, load):
                    BA_TEST_SNTP_PORT=str(sntp.port))
         if args.loopback_ice:
             env["BA_TEST_LOOPBACK_ICE"] = "1"
-        if args.audio_seconds:
+        if args.audio_seconds and index:  # Device 0, the Monitor, has no audio.
             env["BA_AUDIO_ENGINE"] = str(args.audio_engine)
         if args.loss:
             env["BA_TEST_LOSS"] = str(args.loss)
@@ -83,7 +83,8 @@ async def exercise(args, paths, state, url, devices, sntp, load):
         if log:
             log.rename(log.with_name(f"{device.id}.log"))
         if args.audio_seconds:
-            await session_load_audio.probe(device, "load_audio_configure")
+            if index:
+                await session_load_audio.probe(device, "load_audio_configure")
             # This VM's own statistics every 2 s from OTP's collectors, until it exits.
             path = args.audio_output / f"{device.id}.vm.jsonl"
             await session_load_audio.probe(device, "vm_stats_follow", path=str(path))
@@ -91,18 +92,21 @@ async def exercise(args, paths, state, url, devices, sntp, load):
         await device.ask("start_runtime")
         return device
 
+    # Device 0 is the Monitor: it creates the Session, follows it and merges
+    # the graphs, and plays no audio. The others join it.
+    total = args.devices + 1
     peers = []
-    for first in range(0, args.devices, BATCH):
-        n = min(args.devices, first + BATCH)
+    for first in range(0, total, BATCH):
+        n = min(total, first + BATCH)
         peers.extend(await asyncio.gather(*(boot(i) for i in range(first, n))))
-        print(f"Booted {n}/{args.devices} Devices", flush=True)
-        check_capacity(peers, args.devices)
+        print(f"Booted {n}/{total} Devices (the Monitor and {args.devices})", flush=True)
+        check_capacity(peers, total)
     ids = {d.id for d in peers}
-    if len(ids) != args.devices:
+    if len(ids) != total:
         raise RuntimeError("A Device identity was reused")
     boot_s = time.monotonic() - born
 
-    creator = peers[0]
+    creator = monitor = peers[0]
     if not (reply := await creator.ask("create", receptions=[url])).get("ok"):
         raise RuntimeError(f"Create failed: {reply}")
     link = (await creator.ask("invite"))["value"]
@@ -115,7 +119,7 @@ async def exercise(args, paths, state, url, devices, sntp, load):
     replies = await asyncio.wait_for(asyncio.gather(*(join(p) for p in peers[1:])), args.phase_timeout)
     joined = [creator, *(p for p, ok in zip(peers[1:], replies) if ok)]
     not_joined = [p.id for p, ok in zip(peers[1:], replies) if not ok]
-    print(f"{result_label(not not_joined)}: Devices joined {len(joined)}/{args.devices}", flush=True)
+    print(f"{result_label(not not_joined)}: Devices joined {len(joined)}/{total}", flush=True)
     if not_joined:
         print(f"  Devices not joined: {', '.join(not_joined)}", flush=True)
         return 1
@@ -165,7 +169,7 @@ async def exercise(args, paths, state, url, devices, sntp, load):
         return reached, group
 
     exchanges, no_exchange = await converge(joined, exchange, time.monotonic() + args.phase_timeout)
-    print(f"{result_label(not no_exchange)}: Signed peer exchanges {len(exchanges)}/{args.devices}", flush=True)
+    print(f"{result_label(not no_exchange)}: Signed peer exchanges {len(exchanges)}/{total}", flush=True)
     if no_exchange:
         for p in no_exchange:
             print(f"  Device without signed exchange: {p.id[:12]}: {getattr(p, 'failure', 'not checked')}", flush=True)
@@ -204,13 +208,13 @@ async def exercise(args, paths, state, url, devices, sntp, load):
         if len(reachable) == len(joined) or time.monotonic() + 1 >= ready_by:
             break
         await asyncio.sleep(.5)
-    print(f"{result_label(len(reachable) == args.devices)}: Devices reachable over UDP {len(reachable)}/{args.devices}", flush=True)
-    if len(graph) != args.devices:
-        print(f"  {args.devices - len(graph)} Devices did not answer the neighbour read within "
+    print(f"{result_label(len(reachable) == total)}: Devices reachable over UDP {len(reachable)}/{total}", flush=True)
+    if len(graph) != total:
+        print(f"  {total - len(graph)} Devices did not answer the neighbour read within "
               f"{args.phase_timeout:g}s; slowest answer {max(answer_s.values(), default=0):.1f}s", flush=True)
         for error, count in read_errors.most_common(3):
             print(f"  {count} reads failed: {error}", flush=True)
-    if len(reachable) != args.devices:
+    if len(reachable) != total:
         if unreachable := sorted(set(graph) - reachable):
             print(f"  Devices unreachable from publisher: {', '.join(unreachable)}", flush=True)
         return 1
@@ -243,7 +247,7 @@ async def exercise(args, paths, state, url, devices, sntp, load):
             async with requests:
                 return await seen(peer)
         no_chat = [p for p, ok in zip(no_chat, await asyncio.gather(*(sample(p) for p in no_chat))) if not ok]
-    print(f"{result_label(not no_chat)}: Chat recipients {len(delivery_seconds)}/{args.devices - 1}", flush=True)
+    print(f"{result_label(not no_chat)}: Chat recipients {len(delivery_seconds)}/{total - 1}", flush=True)
     if no_chat:
         print(f"  Devices without chat: {', '.join(p.id for p in no_chat)}", flush=True)
         return 1
@@ -254,17 +258,17 @@ async def exercise(args, paths, state, url, devices, sntp, load):
             return await peer.ask("load_clock")
     clocks = await asyncio.gather(*(clock(p) for p in joined))
     unsynced = [p.id for p, c in zip(joined, clocks) if not (c.get("ntp_readings", 0) >= 1 and c.get("last_error") is None)]
-    print(f"{result_label(not unsynced)}: Clocks synchronized {len(joined)-len(unsynced)}/{args.devices}", flush=True)
+    print(f"{result_label(not unsynced)}: Clocks synchronized {len(joined)-len(unsynced)}/{total}", flush=True)
     if unsynced:
         print(f"  Devices without synchronized clocks: {', '.join(unsynced)}", flush=True)
         return 1
     def timing(values, origin):
         return ({"mean": round(statistics.mean(values) - origin, 3), "last": round(max(values) - origin, 3)}
                 if values else None)
-    print(json.dumps({"devices": args.devices, "boot_s": round(boot_s, 3),
+    print(json.dumps({"devices": total, "boot_s": round(boot_s, 3),
                       "join_accepted": len(joined), "signed_round_trips": len(exchanges),
                       "join_to_exchange_s": timing(exchanges, start),
-                      "chat_received": len(delivery_seconds), "chat_expected": args.devices - 1,
+                      "chat_received": len(delivery_seconds), "chat_expected": total - 1,
                       "udp_edges_at_send": sum(map(len, graph.values())),
                       "udp_reachable_at_send": len(reachable),
                       "chat_cutoff_s": args.chat_timeout,
@@ -275,7 +279,9 @@ async def exercise(args, paths, state, url, devices, sntp, load):
                       "missing_exchange_startup": await asyncio.gather(*(p.ask("load_startup") for p in no_exchange[:5])),
                       "missing_chat_sample": [p.id for p in no_chat[:5]],
                       "unsynced_clock_sample": unsynced[:5]}), flush=True)
-    audio_ok = not args.audio_seconds or await session_load_audio.exercise(joined, creator, args.audio_seconds, args.audio_output, args.loss, load)
+    # The first Device to join goes on air; the Monitor follows from Device 0.
+    audio_ok = not args.audio_seconds or await session_load_audio.exercise(
+        joined, joined[1], args.audio_seconds, args.audio_output, args.loss, load, monitor)
     return 0 if audio_ok else 1
 
 
@@ -310,7 +316,7 @@ async def run(args, paths, state, url, sntp):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--loopback-ice", action="store_true", help="use real UDP on loopback; bypass interface discovery and public STUN")
-    parser.add_argument("--devices", type=int, default=1000, help="includes the Session creator (default: 1000)")
+    parser.add_argument("--devices", type=int, default=1000, help="Devices besides the Monitor, which creates the Session (default: 1000)")
     parser.add_argument("--phase-timeout", type=float, default=180, help="seconds per signed exchange and UDP graph setup phase (default: 180)")
     parser.add_argument("--chat-timeout", type=float, default=10, help="seconds from chat send to observed delivery (default: 10)")
     parser.add_argument("--audio-seconds", type=float, help="on-air observation window (default: 30 at 16 and 100 Devices, 0 otherwise)")

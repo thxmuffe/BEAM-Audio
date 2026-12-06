@@ -5,10 +5,14 @@
          discovery_status/1,known/1,contacts/1]).
 
 -define(SEARCH_MS,20000).
--define(CONTACT_MS,2000).
+%% Each contact gets a second to connect before the next is tried; a slower
+%% one may still connect and is taken while the search lasts.
+-define(CONTACT_MS,1000).
 -define(RETRY_REQUEST_MS,1000).
 -define(CONTACTS,8).
-%% A Device below its target retries with bounded backoff.
+%% A Device below its target retries with bounded backoff; one with no
+%% neighbour searches again at once (one more Reception call) while there are
+%% other Devices.
 -define(RETRY_MIN_MS,5000).
 -define(RETRY_MAX_MS,60000).
 %% Devices this one has dealt with, most recent first.
@@ -93,27 +97,38 @@ advance(S) -> S.
 
 next_contact({_,Until,_},Now,S) when Now<Until -> S;
 next_contact(_,Now,#{startup := Start}=S) ->
-    close_unused_probe(S),
     select_contact(Now,S#{startup := Start#{contact := undefined}}).
 
-%% A contact may independently have become an accepted neighbour or sent a
-%% callback while we were probing it. Keep those paths.
-close_unused_probe(#{startup := #{contact := {Peer,_,probing},peers := Peers},active := Active}) ->
-    [ba_direct_path:close(Peer) || not is_map_key(Peer,Active),not is_map_key(Peer,Peers)],ok;
-close_unused_probe(_) -> ok.
+%% When the search ends, close the attempts that never became neighbours or
+%% candidates. A contact may independently have become an accepted neighbour
+%% or sent a callback while we were probing it. Keep those paths.
+close_unused_probes(#{startup := #{tried := Tried,peers := Peers},active := Active}) ->
+    [ba_direct_path:close(Peer) || Peer <- Tried,not is_map_key(Peer,Active),not is_map_key(Peer,Peers)],ok;
+close_unused_probes(_) -> ok.
 
 select_contact(Now,#{startup := #{queue := [Peer|Rest],tried := Tried}=Start,active := Active}=S) ->
     Next=S#{startup := Start#{queue := Rest}},
     case maps:is_key(Peer,Active) orelse ba_device_state:blocked(Peer) of
         true -> select_contact(Now,Next);
         false ->
-            Probing=Next#{startup := Start#{queue := Rest,tried := [Peer|Tried],contact := {Peer,Now+?CONTACT_MS,probing}}},
+            Probing=Next#{startup := Start#{queue := Rest,tried := add_once(Peer,Tried),contact := {Peer,Now+?CONTACT_MS,probing}}},
             case ba_direct_path:connected(Peer) of
                 true -> path_up(Peer,Probing);
-                false -> ba_direct_path:probe(Peer,reception),Probing
+                false ->
+                    %% A contact tried again may still be setting up from before.
+                    [ba_direct_path:probe(Peer,reception) || not ba_direct_path:setting_up(Peer)],
+                    Probing
             end
     end;
-select_contact(_,#{startup := #{lookup := undefined,tried := Tried}}=S) when length(Tried)<?CONTACTS -> lookup_contacts(S);
+%% One Reception call per search names up to eight contacts; the joining
+%% load is then carried by Devices, not Reception. Out of contacts, try the
+%% same ones again, one a second, until the target is reached.
+select_contact(_,#{startup := #{lookup := undefined,asked := []}}=S) -> lookup_contacts(S);
+select_contact(Now,#{startup := #{lookup := undefined,named := [_|_]=Named}=Start,active := Active}=S) ->
+    case [P || P <- Named,not is_map_key(P,Active),not ba_device_state:blocked(P)] of
+        [] -> S;
+        Again -> select_contact(Now,S#{startup := Start#{queue := Again}})
+    end;
 select_contact(_,S) -> S.
 
 lookup_contacts(#{startup := #{join := Join,asked := Asked}=Start,cap := Cap,
@@ -131,7 +146,7 @@ contact_list({ok,Owners},#{id := Id,contacts := Contacts,active := Active,startu
     Candidates=[P || P <- Owners,P=/=Id,ba_hex:valid(P,64),not ba_device_state:blocked(P)],
     Queue=[P || P <- Candidates,not is_map_key(P,Active),not lists:member(P,Tried)],
     Next=S#{contacts := lists:sublist(Candidates++(Contacts--Candidates),?CONTACTS),
-            startup := Start#{queue := lists:sublist(Queue,?CONTACTS-length(Tried))}},
+            startup := Start#{queue := Queue,named => lists:sublist(Candidates,?CONTACTS)}},
     advance(ba_session:publish(Next));
 contact_list(_,S) -> advance(S).
 
@@ -145,6 +160,11 @@ path_up(Peer,#{startup := #{join := Join,until := Until,contact := {Peer,_,probi
     end;
 path_up(Peer,#{startup := #{peers := Peers}}=S) when is_map_key(Peer,Peers) ->
     ready(Peer,S);
+path_up(Peer,#{startup := #{join := Join,until := Until,tried := Tried}=Start}=S) ->
+    case now_ms()<Until andalso lists:member(Peer,Tried) of
+        true -> ba_gossip:introduce(Peer,Join),ready(Peer,add_candidate(Peer,S,Start));
+        false -> S
+    end;
 path_up(_,S) -> S.
 
 add_candidate(Peer,S,#{peers := Peers}=Start) when is_map_key(Peer,Peers) ->
@@ -220,12 +240,17 @@ release_request(Peer,#{startup := #{requested := Requested,ready := Ready}=Start
 release_request(_,S) -> S.
 
 finish_startup(#{startup := #{tried := Tried},active := Active,contacts := Contacts,target := Target,retry_ms := Delay}=S) ->
-    close_unused_probe(S),
+    close_unused_probes(S),
     Summary=#{contacts => length(Contacts),attempts => length(Tried),
               connected_contacts => length([P || P <- Tried,ba_direct_path:connected(P)]),
               accepted => map_size(Active)},
     Done=S#{startup := done,startup_result => Summary,searched := true},
     case map_size(Active)<Target of
+        true when map_size(Active)=:=0,Tried=/=[] ->
+            %% Alone, though other Devices exist: search again at once.
+            Ref=make_ref(),
+            self() ! {search_again,Ref},
+            Done#{retry := Ref};
         true ->
             Ref=make_ref(),
             erlang:send_after(Delay,self(),{search_again,Ref}),

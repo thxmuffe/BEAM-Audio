@@ -1,5 +1,27 @@
 # Current implementation and validation
 
+## Neighbour search keeps trying — 2026-12-06
+
+In 100-Device runs 1–5 Devices had no neighbour 20 s after joining. One such
+Device had tried all 8 contacts from its single Reception lookup, 2 s each;
+no direct path came up during the join burst, so it waited out the 20 s
+search and 5 s of backoff, then connected at once. The search now follows
+the owner's design: a contact gets 1 s, then the next is tried while the
+earlier attempt stays open and is still taken if it connects; one Reception
+call per search names up to eight contacts, which are tried again in turn,
+one a second, until the target of four is reached (the joining load stays
+with Devices, not Reception); and a Device left with no neighbour while
+others exist searches again at once instead of backing off. Attempts that
+never connected are closed when the search ends. At 100 Devices and 20 s,
+signed exchanges and UDP reachability went from failing to 100/100, join to
+exchange 3.6 s on average and 6.1 s at most (measured with a version that
+asked Reception again each second; the one-call version passes the
+neighbour, membership, peer admission and gossip tests, not yet rerun at 100). The on-air
+audio paths still need longer than 20 s there (31.5 s in a 60 s run). The
+neighbour, membership, peer admission and gossip integration tests pass;
+session-reconnect fails as it did before this change (no `name` in the
+connection).
+
 ## Tunnels are not network changes — 2026-12-06
 
 The failing 16-Device run above replaced audio connections in two waves (125

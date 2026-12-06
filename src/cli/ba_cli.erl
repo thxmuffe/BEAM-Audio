@@ -1,10 +1,16 @@
 %% CLI presentation/lifecycle only. Device behavior and readiness live in OTP APIs.
 -module(ba_cli).
 -export([main/2,spec/1,new_device/2,request/2,timeout/1]).
+-ifdef(TEST).
+-export([devices_plan/3]).
+-endif.
 main(Args,Root) ->
     %% Compact invitations omit the default Reception; parsing needs app defaults
     %% before a Device has been started (notably the monitor invitation file).
     _=application:load(ba_device),
+    %% Output is UTF-8 (JSON, names, "…"); escript's default Latin-1 would
+    %% print other characters as \x{2026}, which is not JSON.
+    _=[io:setopts(D,[{encoding,unicode}]) || D <- [standard_io,standard_error]],
     try case Args of
         [] -> start_inspector(Root);
         _ -> case lists:member("--help",Args) of
@@ -66,6 +72,13 @@ spec(Root) ->
            #{name => until,long => "-wait",type => {string,["endpoint","admitted","ready"]},default => "admitted"},
            #{name => web_assets,long => "-web-assets",type => string},
            #{name => web_port,long => "-web-port",type => {integer,[{min,0},{max,65535}]},default => 8766}])}},
+      "devices" => #{help => "Run COUNT numbered Devices (PREFIX-1 to PREFIX-COUNT) in the running Monitor's Session, "
+                   "or in --devicename's: start the missing ones, stop the ones above COUNT, highest first. 0 stops them all.",
+          arguments => [#{name => count,type => {integer,[{min,0},{max,1000}]}},
+           #{name => prefix,long => "-prefix",type => string,default => "device"},
+           #{name => enable,long => "-enable",type => string},
+           #{name => reception,long => "-reception",type => string}],
+          handler => fun(A) -> emit(devices(A,Root)) end},
       "inspect" => Inspect#{commands => #{
           "logs" => Device(fun download_log/1,
               [#{name => output,long => "-output",type => string,required => true},
@@ -152,7 +165,11 @@ open_browser(URL) ->
     Command=case os:type() of {unix,darwin} -> "open"; {win32,_} -> "cmd /c start \"\""; _ -> "xdg-open" end,
     _=os:cmd(Command++" \""++URL++"\""),ok.
 new_device(A,Root) ->
-    BaseName=one_name(A),Enabled=capabilities(maps:get(enable,A,"")),Timeout=timeout(A),
+    {Name,Predicate}=launch(A,Root),
+    wait([Name],Predicate,timeout(A)).
+%% Start one Device's runtime; it is not ready yet. Returns its name and what to wait for.
+launch(A,Root) ->
+    BaseName=one_name(A),Enabled=capabilities(maps:get(enable,A,"")),
     Create=maps:get(createsession,A),Join=maps:get(joinsession,A,undefined),
     case Create andalso Join=/=undefined of true -> fail(2,<<"Choose createsession or joinsession, not both.">>);false -> ok end,
     %% Observation and control are platform independent; audio needs the
@@ -200,8 +217,37 @@ new_device(A,Root) ->
         Port=open_port({spawn_executable,Erl},[binary,exit_status,{env,[{"BA_IDENTITY_SEED",false},{"ERL_CRASH_DUMP",filename:join(D,"erl_crash.dump")} ]},{args,Args}]),
         receive {Port,{exit_status,0}} -> ok;{Port,{exit_status,_}} -> error(runtime_launch_failed) after 5000 -> error(runtime_launch_timeout) end
     catch _:_ -> ba_cli_store:remove(Record),ba_cli_store:remove(filename:join(D,"launch.json")),fail(1,<<"Could not launch Device runtime.">>) end,
-    Predicate=case Mode of <<"idle">> -> "endpoint";_ -> maps:get(until,A) end,
-    wait([Name],Predicate,Timeout).
+    {Name,case Mode of <<"idle">> -> "endpoint";_ -> maps:get(until,A,"admitted") end}.
+%% beamaudio devices COUNT: the numbered Devices join the Session of one local
+%% Device (the running Monitor unless --devicename names another) all at once.
+devices(A,Root) ->
+    Prefix=maps:get(prefix,A),
+    case length(Prefix)=<40 andalso ba_cli_store:valid_name(Prefix) of true -> ok;false -> fail(2,<<"Use a prefix of 1 to 40 letters/digits, underscore or dash.">>) end,
+    {Start,Stop}=devices_plan(Prefix,ba_cli_store:names(),maps:get(count,A)),
+    Stopped=stop_names(Stop,<<"stop">>,timeout(A)),
+    Started=case Start of
+        [] -> [];
+        _ ->
+            Invitation=maps:get(<<"result">>,request(session_source(A),#{<<"method">> => <<"invitation">>})),
+            Join=(maps:with([enable,reception,timeout],A))#{createsession => false,joinsession => binary_to_list(Invitation)},
+            Names=[element(1,launch(Join#{devicename => N},Root)) || N <- Start],
+            _=wait(Names,"admitted",timeout(A)),Names
+    end,
+    #{devices => maps:get(count,A),started => [list_to_binary(N) || N <- Started],stopped => Stopped}.
+%% Which of PREFIX-1..PREFIX-COUNT to start, and which running ones above COUNT
+%% to stop, highest first.
+devices_plan(Prefix,Running,Count) ->
+    Numbers=[I || N <- Running,{match,[D]} <- [re:run(N,"^"++Prefix++"-([1-9][0-9]*)$",[{capture,all_but_first,list}])],I <- [list_to_integer(D)]],
+    Name=fun(I) -> Prefix++"-"++integer_to_list(I) end,
+    {[Name(I) || I <- lists:seq(1,Count),not lists:member(I,Numbers)],
+     [Name(I) || I <- lists:reverse(lists:sort(Numbers)),I>Count]}.
+session_source(#{devicename := _}=A) -> one_name(A);
+session_source(_) ->
+    case [N || N <- ba_cli_store:names(),lists:prefix("ba-monitor-",N)] of
+        [N] -> N;
+        [] -> fail(2,<<"Start beamaudio monitor first, or supply --devicename to join that Device's Session.">>);
+        _ -> fail(2,<<"Several Monitors are running. Supply --devicename.">>)
+    end.
 request(N,Command) ->
     case ba_cli_store:read(N) of
         {ok,R} -> case ba_cli_device:call(R,Command) of
@@ -354,14 +400,19 @@ call_device(A) ->
     emit(request(Name,Command)).
 
 stop(A,Method) ->
-    Timeout=timeout(A),
     Ns=case maps:get(all,A,false) of true -> ba_cli_store:names();false -> names(A) end,
-    Results=[try
-        request(N,#{<<"method">> => Method}),await_stopped(N,erlang:monotonic_time(millisecond)+Timeout),
-        #{device => list_to_binary(N),state => stopped}
-    catch throw:{cli_error,_,D} -> #{device => list_to_binary(N),error => D} end || N <- Ns],
+    emit(stop_names(Ns,Method,timeout(A))).
+%% Ask every Device first, then wait for them together.
+stop_names(Ns,Method,Timeout) ->
+    Asked=[try request(N,#{<<"method">> => Method}),N catch throw:{cli_error,_,D} -> #{device => list_to_binary(N),error => D} end || N <- Ns],
+    Until=erlang:monotonic_time(millisecond)+Timeout,
+    Results=[case N of
+        #{} -> N;
+        _ -> try await_stopped(N,Until),#{device => list_to_binary(N),state => stopped}
+             catch throw:{cli_error,_,D} -> #{device => list_to_binary(N),error => D} end
+    end || N <- Asked],
     case lists:any(fun(R) -> maps:is_key(error,R) end,Results) of
-        true -> fail(1,#{error => incomplete_stop,devices => Results});false -> emit(Results)
+        true -> fail(1,#{error => incomplete_stop,devices => Results});false -> Results
     end.
 await_stopped(N,Until) ->
     case ba_cli_store:read(N) of
@@ -373,7 +424,7 @@ await_stopped(N,Until) ->
     end.
 names(A) ->
     case maps:find(devicename,A) of
-        {ok,N} -> Ns=string:split(N,",",all),case Ns=/=[] andalso lists:all(fun ba_cli_store:valid_name/1,Ns) of true -> lists:usort(Ns);false -> fail(2,<<"Use Device names of 1–48 letters/digits, underscore or dash.">>) end;
+        {ok,N} -> Ns=string:split(N,",",all),case Ns=/=[] andalso lists:all(fun ba_cli_store:valid_name/1,Ns) of true -> lists:usort(Ns);false -> fail(2,<<"Use Device names of 1–48 letters/digits, underscore or dash."/utf8>>) end;
         %% Without --devicename the CLI and the web app use the same Device.
         error -> ["OpenSound"]
     end.
@@ -388,7 +439,7 @@ timeout(A) ->
         {match,[Digits,Unit]}=re:run(Text,"^([0-9]+)(ms|s)?$",[{capture,all_but_first,list}]),
         N=list_to_integer(Digits)*case Unit of "ms" -> 1;_ -> 1000 end,
         true=N>0 andalso N=<600000,N
-    catch _:_ -> fail(2,<<"Timeout must be 1ms–600s, e.g. 120s.">>) end.
+    catch _:_ -> fail(2,<<"Timeout must be 1ms–600s, e.g. 120s."/utf8>>) end.
 scalar(V,#{json := true}) -> emit(V);
 scalar(V,_) when is_binary(V) -> io:put_chars([V,$\n]);
 scalar(_,_) -> fail(1,<<"No value available.">>).

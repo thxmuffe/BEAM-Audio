@@ -46,3 +46,14 @@ helper_environment_does_not_receive_seed_test() ->
         ?assertEqual("must-stay-in-parent",os:getenv("BA_IDENTITY_SEED"))
     after case Old of false -> os:unsetenv("BA_IDENTITY_SEED");_ -> os:putenv("BA_IDENTITY_SEED",Old) end end.
 
+
+devices_command_test() ->
+    Spec=ba_cli:spec("/tmp"),
+    ?assertMatch({ok,#{count := 100,prefix := "device",reception := "http://127.0.0.1:8080"},["beamaudio","devices"],_},
+        argparse:parse(["devices","100","--reception","http://127.0.0.1:8080"],Spec,#{progname => "beamaudio"})),
+    ?assertMatch({error,_},argparse:parse(["devices","-1"],Spec,#{progname => "beamaudio"})),
+    Running=["CLI","ba-monitor-AB","device-1","device-3","device-12","device-x","other-2"],
+    ?assertEqual({["device-2","device-4"],["device-12"]},ba_cli:devices_plan("device",Running,4)),
+    ?assertEqual({[],["device-12","device-3","device-1"]},ba_cli:devices_plan("device",Running,0)),
+    ?assertEqual({[],[]},ba_cli:devices_plan("device",["device-1","device-2"],2)),
+    ?assertEqual({["Azure-1"],[]},ba_cli:devices_plan("Azure",Running,1)).

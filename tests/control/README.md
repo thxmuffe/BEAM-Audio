@@ -57,7 +57,7 @@ Use Python 3.11 or newer. After building the control runtime (`rebar3 compile`) 
 (`mix compile` in `services/reception`), run from the BEAM-Audio root:
 
 ```sh
-python3 tests/control/session-load.py                # 1000 Devices total, including the creator
+python3 tests/control/session-load.py                # 1000 Devices and the Monitor
 python3 tests/control/session-load.py --devices 16   # includes distributed audio
 python3 tests/control/session-load.py --devices 100  # same scenario and assertions, with 99 listeners
 python3 tests/control/session-load.py --devices 16 --loopback-ice  # same-host real UDP, no public STUN
@@ -65,8 +65,9 @@ python3 tests/control/session-load.py --devices 16 --loopback-ice  # same-host r
 
 This starts separate real BEAM VMs, one loopback Reception and one loopback
 time server (`local_sntp.py`; public time servers must not get bursts from
-test Devices). Devices join
-one Session concurrently. Each must exchange a signed request and reply with
+test Devices). One extra VM is the Monitor: an ordinary Device with no
+audio, like the CLI Monitor, that creates the Session; the `--devices`
+Devices then join it concurrently. Each must exchange a signed request and reply with
 a discovered neighbour, and every other Device must receive a chat line from
 a non-creator. Signed control exchanges may use local Reception; chat never
 does. The test waits for UDP reachability separately and reports how many
@@ -82,12 +83,12 @@ deadline; startup and cleanup are also bounded separately.
 The 1000-Device run needs a suitably sized runner; Linux checks remaining
 memory where available. A smaller run does not establish 1000-Device capacity.
 
-At 16 and 100 Devices the creator also goes on air with the native engine's test
-tone. Build the native audio engine first, or set `BA_AUDIO_ENGINE` to an
+At 16 and 100 Devices the first Device to join goes on air with the native
+engine's test tone, once the Monitor has granted it `on_air`. Build the native audio engine first, or set `BA_AUDIO_ENGINE` to an
 existing build. Listeners authorize speaker playback before the source goes
 on air. Each phase may take `--audio-seconds` (default 30); the tone plays for
 half of that, and the test prints how long the audio paths took to open.
-Before going on air the publisher starts its Monitor in follow mode, which
+Before going on air the Monitor starts following the Session, which
 appends a frame a second (devices, graph, levels, delays, gossip statistics)
 to `monitor-follow.jsonl` in the artifacts until audio stops. The on-air
 phase waits on the newest frame instead of reading every Device, and that

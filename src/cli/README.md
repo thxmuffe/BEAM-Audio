@@ -139,6 +139,26 @@ feedback. This has been compiled, not checked with actual sound. Microphone to
 speaker acoustic feedback still requires appropriate hardware setup/headphones.
 A different playback implementation/path is not automatically excluded.
 
+## Many Devices: `beamaudio devices COUNT`
+
+```sh
+export BA_CLI_HOME=/tmp/ba-test-devices   # fresh identities and Sessions for a test run
+beamaudio new device --devicename owner --createsession --reception ws://127.0.0.1:PORT/reception
+beamaudio devices 100 --devicename owner --reception ws://127.0.0.1:PORT/reception
+beamaudio devices 20 --devicename owner   # stops device-100 down to device-21
+beamaudio devices 0                       # stops them all
+```
+
+`devices COUNT` keeps `device-1` to `device-COUNT` (`--prefix NAME` for
+`NAME-1`…) running in the Session of one local Device: the running Monitor
+(`ba-monitor-…`), or the Device `--devicename` names. It starts the missing ones
+at once with that Device's invitation and waits until all are admitted, and it
+stops the ones numbered above COUNT, highest first. The same COUNT again changes
+nothing. `--enable` and `--reception` are passed to each new Device as in
+`new device`; `--timeout` bounds the whole wait. It prints which Devices it
+started and stopped. A Device that stopped on its own keeps its process record
+and counts as running; `stop device --devicename device-7` reports it.
+
 ## Wait and inspect
 
 Commands return while the Devices continue running. `new` waits for admission
