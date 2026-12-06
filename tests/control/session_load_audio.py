@@ -318,6 +318,10 @@ def analyze_audio(graph, publisher, initial, began, seconds, output, graph_failu
     native = {op: [reading for row in rows.values() for reading in row["native_timing"][op]]
               for op in ("status", "levels")}
     native_summary = {}
+    correlations = [row["status_audio_intervals"] for row in rows.values()]
+    correlation = {key: sum(item[key] for item in correlations) for key in
+                   ("failed_status_intervals", "failed_status_intervals_with_audio_events",
+                    "successful_status_intervals", "successful_status_intervals_with_audio_events")}
     print("Native diagnostics assertions (500 ms per request):", flush=True)
     for op, readings in native.items():
         errors=sum(r["state"] != "ok" for r in readings)
@@ -326,17 +330,27 @@ def analyze_audio(graph, publisher, initial, began, seconds, output, graph_failu
         native_summary[op] = {"attempts": len(readings), "failed": errors, "over_500_ms": slow,
                               "max_ms": round(max(durations, default=0)/1000, 3),
                               "p95_ms": round(durations[(len(durations)-1)*95//100]/1000, 3) if durations else None}
+        for field in ("queue_us", "round_trip_us", "native_execution_us"):
+            measured = sorted(r[field] for r in readings if isinstance(r.get(field), (int, float)))
+            native_summary[op][field] = {"count": len(measured),
+                "p95_ms": round(measured[(len(measured)-1)*95//100]/1000, 3) if measured else None,
+                "max_ms": round(max(measured)/1000, 3) if measured else None}
         print(f"  {result_label(readings and not errors and not slow)}: {op}: {len(readings)-errors}/{len(readings)} succeeded, "
               f"{slow} exceeded 500 ms; "
               f"p95 {native_summary[op]['p95_ms']} ms, max {native_summary[op]['max_ms']} ms", flush=True)
+        if op == "status":
+            print("    Timing for completed requests: " + json.dumps({field: native_summary[op][field] for field in
+                  ("queue_us", "round_trip_us", "native_execution_us")}), flush=True)
     native_ok=all(native[op] and native_summary[op]["failed"] == 0 and native_summary[op]["over_500_ms"] == 0 for op in native)
     sample_gaps=[row["sample_gap_ms"] for row in rows.values() if row["sample_gap_ms"] is not None]
     sampling_ok=len(sample_gaps)==len(rows) and max(sample_gaps,default=0)<=SAMPLE_GAP_LIMIT_MS
     print(f"  {result_label(sampling_ok)}: Sampling cadence: {len(sample_gaps)}/{len(rows)} Devices "
           f"with at least two samples, max gap {max(sample_gaps,default=0):.1f} ms "
           f"(limit {SAMPLE_GAP_LIMIT_MS} ms)", flush=True)
+    print("Status timeouts and audio-counter intervals: " + json.dumps(correlation), flush=True)
     result = {"publisher": publisher, "started_us": began, "seconds": seconds, **counts,
               "graph_failures": graph_failures, "monitor_progress": progress, "native_timing": native_summary,
+              "status_audio_intervals": correlation,
               "sampling": {"devices_with_two_samples":len(sample_gaps),"max_gap_ms":max(sample_gaps,default=None),
                            "limit_ms":SAMPLE_GAP_LIMIT_MS},
               "devices": rows, "failures": {p: r["failures"] for p, r in rows.items() if r["failures"]}}
@@ -420,6 +434,10 @@ def summarize(events, neighbours, is_publisher):
     handler_times = defaultdict(list)
     native_timing = {"status": [], "levels": []}
     sample_times = []
+    status_audio_intervals = {"failed_status_intervals": 0, "failed_status_intervals_with_audio_events": 0,
+                              "successful_status_intervals": 0, "successful_status_intervals_with_audio_events": 0}
+    previous_speakers = None
+    failed_since_sample = False
     final_neighbours = set(neighbours)
     confirmed = set()
     initial_standbys = set()
@@ -483,6 +501,18 @@ def summarize(events, neighbours, is_publisher):
                 if op in native_timing and reading.get("state") != "unavailable":
                     native_timing[op].append(reading)
             status = event["status"] or {}
+            state = event.get("native_timing", {}).get("status", {}).get("state")
+            if state == "error":
+                failed_since_sample = True
+            elif state == "ok":
+                speakers = {s["ssrc"]: s for s in status.get("speakers", []) if "ssrc" in s}
+                if previous_speakers is not None and speakers.keys() == previous_speakers.keys() and speakers:
+                    changed = any(s.get(key, 0) > previous_speakers[ssrc].get(key, 0)
+                                  for ssrc, s in speakers.items() for key in ("late", "missing_frames", "jumps"))
+                    prefix = "failed_status_intervals" if failed_since_sample else "successful_status_intervals"
+                    status_audio_intervals[prefix] += 1
+                    status_audio_intervals[prefix + "_with_audio_events"] += int(changed)
+                previous_speakers, failed_since_sample = speakers, False
             packet_max = max(packet_max, sum(s["packets"] for s in status.get("speakers", [])))
             callbacks = max(callbacks, status.get("callbacks", 0))
             sent = max(sent, sum(s["sent"] for s in status.get("captures", [])))
@@ -522,6 +552,7 @@ def summarize(events, neighbours, is_publisher):
     if submission_gap is not None and submission_gap < 499_000:
         failures.append(f"discovery submitted seek requests only {submission_gap / 1000:g} ms apart")
     return {
+        "status_audio_intervals": status_audio_intervals,
         "speaker_open": speaker_open, "audio_received": heard, "rendered_tone": rendered,
         "peak_db": peak_db, "max_buffered_packets": packet_max, "max_output_callbacks": callbacks,
         "max_sent_packets": sent, "duplicates": sum(duplicate_batches.values()) + sum(dropped.values()),

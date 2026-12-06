@@ -6,7 +6,7 @@
 %% 2026-11-20). See docs/AUDIO_ENGINE.md.
 -module(ba_audio_engine).
 -behaviour(gen_server).
--export([start_link/0,start_link/1,ensure/0,command/2,command/3,send_command/2,duplicate_observations/1,available/0,program/1]).
+-export([start_link/0,start_link/1,ensure/0,command/2,command/3,timed_command/3,send_command/2,duplicate_observations/1,available/0,program/1]).
 -export([init/1,handle_call/3,handle_cast/2,handle_info/2,terminate/2]).
 
 -define(MAX_PPM,500).
@@ -43,6 +43,9 @@ start_link(Opts) -> gen_server:start_link(?MODULE,Opts#{owner => maps:get(owner,
 %% Returns {ok,Reply} or {error,Text}; Reply is the engine's map without id/op/event.
 command(Pid,Command) -> command(Pid,Command,5000).
 command(Pid,Command,Timeout) -> gen_server:call(Pid,{command,Command},Timeout).
+%% Bounded diagnostic timing; native execution time is reported separately.
+timed_command(Pid,Command,Timeout) ->
+    gen_server:call(Pid,{timed_command,Command,erlang:monotonic_time(microsecond)},Timeout).
 %% For commands that may wait on the user (an OS permission prompt): the reply
 %% arrives later; match it with gen_server:check_response/2.
 send_command(Pid,Command) -> gen_server:send_request(Pid,{command,Command}).
@@ -81,6 +84,10 @@ init(Opts) ->
 
 handle_call(duplicate_observations,_,S) ->
     {reply,maps:get(duplicates,S,undefined),S};
+handle_call({timed_command,C,Started},From,#{next := Id}=S) ->
+    Sent=erlang:monotonic_time(microsecond),
+    send(C#{id => Id,diagnostic_timing => true},S),
+    {noreply,S#{next := Id+1,calls := (maps:get(calls,S))#{Id => {timed_caller,From,Started,Sent}}}};
 handle_call({command,C},{Caller,_}=From,#{next := Id}=S) ->
     send(C#{id => Id},S),
     %% Events about a stream or connection go to whoever started it.
@@ -154,6 +161,9 @@ event(E,S) ->
     S.
 
 replied({caller,From},Reply,S) -> gen_server:reply(From,Reply),S;
+replied({timed_caller,From,Started,Sent},Reply,S) ->
+    Received=erlang:monotonic_time(microsecond),
+    gen_server:reply(From,{Reply,#{queue_us => Sent-Started,round_trip_us => Received-Sent}}),S;
 replied({clock_probe,Sent,N,IntervalMs,Samples0},{ok,#{internal_ns := Internal,session_ns := Native}},S) ->
     Received=erlang:monotonic_time(nanosecond),
     Samples=case Received-Sent=<?MAX_PROBE_NS andalso (maps:get(clock,S))((Sent+Received) div 2) of

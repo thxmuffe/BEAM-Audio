@@ -1,5 +1,17 @@
 # Current implementation and validation
 
+## Native status diagnostics — 2026-12-06
+
+Regression sampling is staggered, and completed diagnostic requests record
+Erlang queue, native round-trip and native execution times. The 500 ms limit is
+unchanged. The report compares intervals spanning failed status requests with
+late, missing-frame and jump counter changes; it cannot establish causation.
+Timeouts have no completed breakdown. A lighter native snapshot remains a
+measurement-driven follow-up rather than an assumed fix.
+Erlang compilation and nine focused Python tests passed. The native engine has
+not been rebuilt and the instrumented regression has not yet been run; native
+execution timings require a rebuilt engine.
+
 ## Operation timing reference — 2026-12-06
 
 Added [operation timing](OPERATION_TIMING.md) covering discovery, Reception,

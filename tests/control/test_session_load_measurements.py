@@ -3,7 +3,7 @@ import tempfile
 from types import SimpleNamespace
 from unittest.mock import patch
 
-from session_load_audio import check_session_graph, check_stream_teardown, collect_graphs, monitor_progress
+from session_load_audio import check_session_graph, check_stream_teardown, collect_graphs, monitor_progress, summarize
 from pathlib import Path
 
 
@@ -26,6 +26,17 @@ class MonitorProgressTests(unittest.TestCase):
         self.assertTrue(failures)
         _, failures = monitor_progress([], "A", {"A", "B"})
         self.assertTrue(failures)
+
+
+class StatusAudioTimingTests(unittest.TestCase):
+    def test_failed_request_is_compared_between_successful_counter_samples(self):
+        def sample(at, state, late):
+            return {"event": "sample", "at_us": at,
+                    "native_timing": {"status": {"state": state}},
+                    "status": {"speakers": [{"ssrc": 1, "packets": 1, "late": late}]}, "levels": {}}
+        rows = summarize([sample(1, "ok", 0), sample(2, "error", 0), sample(3, "ok", 1)], [], True)
+        self.assertEqual(rows["status_audio_intervals"]["failed_status_intervals"], 1)
+        self.assertEqual(rows["status_audio_intervals"]["failed_status_intervals_with_audio_events"], 1)
 
 
 class StreamTeardownTests(unittest.IsolatedAsyncioTestCase):

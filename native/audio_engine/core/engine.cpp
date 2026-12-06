@@ -649,12 +649,15 @@ void serve(Engine &instance, int in, int out, const std::function<void()> &disco
         if (shown.contains("key")) shown["key"] = "(redacted)";
         remember_command(shown.dump(-1, ' ', false, json::error_handler_t::replace));
         json reply;
+        const auto started = host_now_ns();
         try {
             reply = instance.command(c);
             reply["event"] = "ok";
         } catch (const std::runtime_error &e) {  // command or OS refusal: reply; other faults crash
             reply = {{"event", "error"}, {"error", e.what()}};
         }
+        if (c.value("diagnostic_timing", false))
+            reply["native_execution_us"] = (host_now_ns() - started) / 1000;
         reply["id"] = c.at("id");
         reply["op"] = c.at("op");
         emit(reply);

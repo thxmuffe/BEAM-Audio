@@ -170,3 +170,10 @@ longer limit when the chosen Device count or host needs more time.
 The on-air snapshot is retried while paths open; a portion of the collection
 deadline is reserved for the Monitor graph. Standby paths are given time to
 appear, without treating neighbour count alone as proof of available providers.
+
+Native samples are staggered across Devices. Successful status and level
+requests include Erlang queue, native round-trip and native execution timings;
+the 500 ms assertion is unchanged. Timeout requests do not have a completed
+breakdown. The report compares intervals containing status failures against
+changes in late-packet, missing-frame and playback-jump counters; these coarse
+intervals show coincidence, not causation or exact packet loss.

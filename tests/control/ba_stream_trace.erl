@@ -66,7 +66,11 @@ sample() ->
 
 start_sampling(Duration) ->
     {_,Tracer,_}=get(?MODULE),
-    Sampler=ba_session_scope:spawn(fun() -> sample_until(Tracer,erlang:monotonic_time(millisecond)+Duration) end),
+    Deadline=erlang:monotonic_time(millisecond)+Duration,
+    Sampler=ba_session_scope:spawn(fun() ->
+        receive after rand:uniform(1000)-1 -> ok end,
+        sample_until(Tracer,Deadline)
+    end),
     put(audio_sampler,Sampler),#{ok => true}.
 
 sample_until(Tracer,Deadline) ->
@@ -88,11 +92,11 @@ sample(Tracer) ->
 native(undefined,_) -> {null,#{state => unavailable}};
 native(Engine,Op) ->
     Started=erlang:monotonic_time(microsecond),
-    {Value,State}=try ba_audio_engine:command(Engine,#{op => Op},500) of
-        {ok,Reply} -> {Reply,ok};
-        {error,Reason} -> {#{error => printable(Reason)},error}
-    catch exit:Reason -> {#{error => printable(Reason)},error} end,
-    {Value,#{state => State,elapsed_us => erlang:monotonic_time(microsecond)-Started}}.
+    {Value,State,Timing}=try ba_audio_engine:timed_command(Engine,#{op => Op},500) of
+        {{ok,Reply},T} -> {Reply,ok,T#{native_execution_us => maps:get(native_execution_us,Reply,null)}};
+        {{error,Reason},T} -> {#{error => printable(Reason)},error,T}
+    catch exit:Reason -> {#{error => printable(Reason)},error,#{}} end,
+    {Value,Timing#{state => State,elapsed_us => erlang:monotonic_time(microsecond)-Started}}.
 
 stop() ->
     case erase(audio_sampler) of undefined -> ok;Sampler -> exit(Sampler,kill) end,

@@ -17,6 +17,10 @@ history and the 2026-11-21 on-device checklists, is in git history.
 
 ## Now
 
+Build the native engine and compare staggered regression samples, including
+Erlang queue and native execution timings and playback-counter intervals.
+Decide whether a lighter native status snapshot is justified by measurements.
+
 Allow graph collection callers with an explicit expected Device ID set to
 finish when all complete reports arrive; preserve deadline-based collection
 for callers without that knowledge. Verify missing and multi-block reports
