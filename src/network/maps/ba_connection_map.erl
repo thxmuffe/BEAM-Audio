@@ -59,9 +59,14 @@ with_local_levels(#{neighbour_graph := #{nodes := Nodes},stream_graph := #{nodes
     Gossip=maps:map(fun(_,#{<<"levels">> := L,<<"sampled_at_ms">> := At}) ->
         age_levels(L,max(0,Now-At))
     end,ba_gossip:values(<<"levels">>)),
-    Audio=maps:get(audio,ba_session_device_handler:published_status(),#{}),
-    Own=maps:from_list([{atom_to_binary(Key),maps:with([<<"peak_db">>,<<"rms_db">>,<<"meter_age_ms">>],Meter)} ||
-        {Key,#{state := running,meter := Meter}} <- maps:to_list(Audio)]),
+    {Audio,Age}=case ba_published_state:read(ba_audio_handler_state) of
+        {ok,#{value := #{audio := Rows},observed_at_ms := At}} ->
+            {Rows,max(0,erlang:monotonic_time(millisecond)-At)};
+        _ -> {#{},0}
+    end,
+    Own=maps:from_list([{atom_to_binary(Key),
+        (maps:with([<<"peak_db">>,<<"rms_db">>,<<"meter_age_ms">>],Meter))#{<<"meter_age_ms">> := MeterAge+Age}} ||
+        {Key,#{state := running,meter := #{<<"meter_age_ms">> := MeterAge}=Meter}} <- maps:to_list(Audio),MeterAge+Age=<1000]),
     Levels=maps:merge(Gossip,maps:get(node_levels,Graph,#{})),
     Combined=case map_size(Own) of 0 -> Levels;_ -> Levels#{Self => Own} end,
     Graph#{node_levels => maps:with(Nodes++StreamNodes,Combined)}.
@@ -153,8 +158,8 @@ valid_endpoint(_) -> false.
 valid_counter(N) -> is_integer(N) andalso N>=0.
 
 snapshot() ->
-    case ba_session:current() of
-        {ok,#{session := Session,neighbours := Neighbours}} ->
+    case ba_session:published_status() of
+        #{state := authorized,session := Session,neighbours := Neighbours} ->
             {Public,_}=ba_authentication:identity(),
             At=erlang:system_time(microsecond),
             Direct=lists:usort(ba_direct_path:connected()),
@@ -166,18 +171,21 @@ snapshot() ->
             {ok,#{<<"device">> => binary:encode_hex(Public),<<"session">> => Session,<<"at_us">> => At,
                   <<"neighbours">> => Neighbours,<<"direct">> => Direct,<<"relayed">> => Relayed,<<"media">> => Media,
                   <<"errors">> => Errors}};
-        {error,Reason} -> {error,Reason}
+        _ -> {error,no_authorized_membership}
     end.
 
 read_native() ->
     case ba_session_scope:whereis(ba_audio_engine) of
         undefined -> {#{},[]};
         Engine ->
-            try ba_audio_engine:command(Engine,#{op => connection_stats},500) of
-                {ok,#{connections := Rows}} ->
-                    {maps:from_list([{Conn,wire(Row)} || #{conn := Conn}=Row <- Rows]),[]};
+            case ba_published_state:read(ba_audio_connection_stats) of
+                {ok,#{value := #{engine := Engine,connections := Rows},observed_at_ms := At}} ->
+                    case erlang:monotonic_time(millisecond)-At=<3000 of
+                        true -> {maps:from_list([{Conn,wire(Row)} || #{conn := Conn}=Row <- Rows]),[]};
+                        false -> {#{},[<<"native_connections_unavailable">>]}
+                    end;
                 _ -> {#{},[<<"native_connections_unavailable">>]}
-            catch exit:_ -> {#{},[<<"native_connections_unavailable">>]} end
+            end
     end.
 
 connection_counters(Row,Native) ->

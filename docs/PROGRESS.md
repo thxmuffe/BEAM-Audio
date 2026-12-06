@@ -1,5 +1,17 @@
 # Current implementation and validation
 
+## Published graph readings — 2026-12-06
+
+Graph snapshots now read published membership, meter and cached native
+connection counters rather than synchronously querying the Session or native
+engine. The separate counter polling loop has been removed at the owner's
+request; native publication of those counters is not implemented yet, so graph
+counter readings currently report unavailable while the engine is running.
+The focused graph EUnit suite passed 11 tests. This is partial: the regression
+still directly samples the native engine, and its one-shot Session collection
+is not yet the Monitor/UI follow path. The full requested model has not been
+validated in a regression run.
+
 ## Native status diagnostics — 2026-12-06
 
 Regression sampling is staggered, and completed diagnostic requests record
