@@ -48,7 +48,8 @@ class Device:
     async def _ask(self, op, args):
         async with self.lock:
             await asyncio.to_thread(os.write, self.stdin, json.dumps(dict(op=op, **args)).encode() + b"\n")
-            return await asyncio.wait_for(self.read(), timeout=20)
+            # A request that may run t_max_ms (a Monitor collection) gets that long too.
+            return await asyncio.wait_for(self.read(), timeout=20 + args.get("t_max_ms", 0) / 1000)
 
     def close_input(self):
         if self.stdin is not None:

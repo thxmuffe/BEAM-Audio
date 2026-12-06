@@ -35,7 +35,8 @@ snapshot(#{metrics := Metrics}=Options) when is_boolean(Metrics) ->
     Local=ba_device_state:snapshot(),Session=maps:get(session,Local),Self=maps:get(device,Local),
     Idle=maps:get(<<"die_off_ms">>,Options,2000),Max=maps:get(<<"t_max_ms">>,Options,10000),
     GraphRead=case {maps:get(state,Session),maps:get(<<"full_graph">>,Options,false)} of
-        {authorized,true} -> ba_connection_map:start_collect(Idle,Max);
+        {authorized,true} ->
+            ba_connection_map:start_collect(Idle,Max,maps:get(members,Session,[])++maps:get(participants,Session,[]));
         _ -> undefined
     end,
     ShowLevels=Metrics orelse maps:get(<<"levels">>,Options,false)=:=true,

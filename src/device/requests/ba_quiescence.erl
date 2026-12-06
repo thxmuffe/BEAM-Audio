@@ -81,7 +81,8 @@ handle_call({collect,Kind,Value,Idle,MaxMs,Limit},From,S)
     Now=erlang:monotonic_time(millisecond),
     Expires=erlang:system_time(millisecond)+MaxMs,
     %% Graph blocks can arrive in bursts under load; use the full existing
-    %% deadline instead of declaring the graph complete during a quiet gap.
+    %% deadline instead of declaring the graph complete during a quiet gap,
+    %% unless every expected Device has reported (Limit).
     Wait=case Kind of <<"monitor_graph">> -> MaxMs;_ -> min(Idle,MaxMs) end,
     Timer=erlang:start_timer(Wait,self(),{idle,Id}),
     Max=erlang:start_timer(MaxMs,self(),{deadline,Id}),

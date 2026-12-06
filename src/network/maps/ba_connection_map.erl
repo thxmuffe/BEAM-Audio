@@ -3,7 +3,7 @@
 %% cross a JSON boundary without carrying worker state or credentials.
 -module(ba_connection_map).
 -export([local/0,snapshot/0,merge/1,statistics/1,report/0,decode_report/3]).
--export([session/0,session/1,reported/2,start_collect/2,finish_collect/1,with_presence/3,encode_report/1]).
+-export([session/0,session/1,reported/2,start_collect/3,finish_collect/1,with_presence/3,encode_report/1]).
 
 local() ->
     case snapshot() of
@@ -16,7 +16,7 @@ local() ->
 session() ->
     case ba_join:published() of
         #{session := #{state := authorized}=Status} ->
-            Ref=start_collect(2000,10000),
+            Ref=start_collect(2000,10000,maps:get(members,Status,[])++maps:get(participants,Status,[])),
             {ok,Present}=ba_quiescence:collect(<<"devices">>),
             case finish_collect(Ref) of
                 {ok,Graph} ->
@@ -79,9 +79,12 @@ age_levels(Levels,Elapsed) ->
     maps:map(fun(_,Level) -> Level#{<<"meter_age_ms">> := maps:get(<<"meter_age_ms">>,Level)+Elapsed} end,Levels).
 
 %% Run the topology request alongside the caller's presence request.
-start_collect(Idle,Max) ->
+%% Done when every known Device (this one included) has reported, else at Max.
+start_collect(Idle,Max,Known) ->
+    {Public,_}=ba_authentication:identity(),
+    Expected=length(lists:usort([binary:encode_hex(Public)|Known])),
     {Pid,Ref}=ba_session_scope:spawn_monitor(fun() ->
-        exit({connection_snapshots,ba_quiescence:collect(<<"monitor_graph">>,Idle,Max)})
+        exit({connection_snapshots,ba_quiescence:collect(<<"monitor_graph">>,Idle,Max,Expected)})
     end),
     {Pid,Ref,erlang:monotonic_time(millisecond)+Max+2000}.
 

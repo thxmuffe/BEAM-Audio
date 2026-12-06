@@ -163,11 +163,12 @@ async def exercise(args, paths, state, url, devices, sntp):
     # before ICE connects; give the graph its own bounded setup window.
     ready_by = time.monotonic() + args.phase_timeout
     while True:
+        reads_timed_out = False
         try:
             graph_rows = await asyncio.wait_for(asyncio.gather(*(links(p) for p in joined)),
                                                 max(.001, ready_by - time.monotonic()))
         except asyncio.TimeoutError:
-            graph_rows = [[] for _ in joined]
+            graph_rows, reads_timed_out = [[] for _ in joined], True
         graph = dict(zip((p.id for p in joined), graph_rows))
         reachable, frontier = {publisher.id}, [publisher.id]
         for node in frontier:
@@ -179,6 +180,9 @@ async def exercise(args, paths, state, url, devices, sntp):
             break
         await asyncio.sleep(.5)
     print(f"{result_label(len(reachable) == args.devices)}: Devices reachable over UDP {len(reachable)}/{args.devices}", flush=True)
+    if reads_timed_out:
+        print(f"  UDP neighbour reads did not finish within {args.phase_timeout:g}s; reachability unknown", flush=True)
+        return 1
     if len(reachable) != args.devices:
         print(f"  Devices unreachable from publisher: {', '.join(sorted(ids - reachable))}", flush=True)
         return 1
