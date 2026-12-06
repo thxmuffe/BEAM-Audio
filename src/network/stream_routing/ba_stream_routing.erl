@@ -36,6 +36,7 @@ refresh_tracks(Ssrcs,S) ->
         Tracks=[{Conn,Target,Held} || {Stream,Conn,Target,Held} <-
             maps:values(maps:get(route_inputs,Acc)),Stream=:=Ssrc],
         Inputs=maps:from_list([{Conn,Target} || {Conn,Target,_} <- Tracks]),
+        upstreams(Ssrc,maps:keys(Inputs)),
         Feeds=maps:get(feeds,Acc,#{}), Key={stream,Ssrc},
         Feed=maps:get(Key,Feeds,ba_audio_feed:new(Ssrc)),
         Now=erlang:monotonic_time(millisecond),
@@ -50,6 +51,14 @@ refresh_tracks(Ssrcs,S) ->
         Updated=case map_size(Inputs) of 0 -> maps:remove(Key,Feeds);_ -> Feeds#{Key => Next} end,
         schedule_feed_probe(Acc#{feeds => Updated})
     end,S,Ssrcs).
+
+%% Every open input of a stream, held ones too: the engine asks each once for a lost packet.
+upstreams(_,[]) -> ok;
+upstreams(Ssrc,Conns) ->
+    case ba_session_scope:whereis(ba_audio_engine) of
+        Engine when is_pid(Engine) -> _=ba_audio_engine:send_command(Engine,#{op => upstreams,ssrc => Ssrc,conns => Conns}),ok;
+        _ -> ok
+    end.
 
 received_flow(Peer,Key,#{<<"attempt">> := Attempt,<<"held">> := Held},Providers) ->
     case maps:get({Peer,Key},Providers,undefined) of

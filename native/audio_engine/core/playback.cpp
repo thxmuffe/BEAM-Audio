@@ -109,6 +109,7 @@ bool Playback::buffer(uint32_t timestamp, const uint8_t *frame, size_t size) {
     if (decoded_) {
         memcpy(ring_.get() + size_t(block_ % blocks_) * Block * Channels, decoded_frame_, sizeof(decoded_frame_));
         marks_[block_ % blocks_].store(block_ + 1, std::memory_order_release);
+        if (block_ < first_block_.load(std::memory_order_relaxed)) first_block_.store(block_, std::memory_order_relaxed);
         timely = pos >= read_pos_.load(std::memory_order_acquire);
     } else {
         ++rejected_;
@@ -139,7 +140,8 @@ void Playback::set_timeline(uint32_t timestamp, int64_t session_ns) {
     ++reports_;
 }
 
-// Copies frames [pos, pos + n) from the ring; absent blocks play as silence.
+// Copies frames [pos, pos + n) from the ring; absent blocks play as silence
+// and count as missing from the first block this receiver got.
 void Playback::read_ring(int64_t pos, long n, float *dest) {
     long done = 0;
     while (done < n) {
@@ -149,9 +151,10 @@ void Playback::read_ring(int64_t pos, long n, float *dest) {
         if (block >= 0 && marks_[block % blocks_].load(std::memory_order_acquire) == block + 1) {
             memcpy(dest + done * Channels, ring_.get() + (size_t(block % blocks_) * Block + offset) * Channels,
                    size_t(take) * Channels * sizeof(float));
+            if ((run_ += take) > longest_run_.load(std::memory_order_relaxed)) longest_run_.store(run_, std::memory_order_relaxed);
         } else {
             memset(dest + done * Channels, 0, size_t(take) * Channels * sizeof(float));
-            if (block >= 0) missing_.fetch_add(uint64_t(take), std::memory_order_relaxed);
+            if (block >= first_block_.load(std::memory_order_relaxed)) missing_.fetch_add(uint64_t(take), std::memory_order_relaxed), run_ = 0;
         }
         done += take;
     }
@@ -287,7 +290,8 @@ json Playback::take_response() {
 }
 
 json Playback::counters() const {
-    return {{"packets", packets_.load()}, {"late", late_.load()}, {"missing_frames", missing_.load()}, {"jumps", jumps_.load()}};
+    return {{"packets", packets_.load()}, {"late", late_.load()}, {"missing_frames", missing_.load()}, {"jumps", jumps_.load()},
+            {"longest_run_ms", longest_run_.load() * 1000 / rate_}};
 }
 
 json Playback::status() {

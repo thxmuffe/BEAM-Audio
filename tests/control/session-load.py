@@ -70,6 +70,8 @@ async def exercise(args, paths, state, url, devices, sntp):
             env["BA_TEST_LOOPBACK_ICE"] = "1"
         if args.audio_seconds:
             env["BA_AUDIO_ENGINE"] = str(args.audio_engine)
+        if args.loss:
+            env["BA_TEST_LOSS"] = str(args.loss)
         device = await start_device(erl, *VM_FLAGS, "-noshell", "-pa", *map(str, paths), "-s", "ba_session_probe", "main", env=env)
         devices.append(device)
         device.id = (await asyncio.wait_for(device.read(), timeout=25))["id"]
@@ -241,7 +243,7 @@ async def exercise(args, paths, state, url, devices, sntp):
                       "missing_exchange_startup": await asyncio.gather(*(p.ask("load_startup") for p in no_exchange[:5])),
                       "missing_chat_sample": [p.id for p in no_chat[:5]],
                       "unsynced_clock_sample": unsynced[:5]}), flush=True)
-    audio_ok = not args.audio_seconds or await session_load_audio.exercise(joined, creator, args.audio_seconds, args.audio_output)
+    audio_ok = not args.audio_seconds or await session_load_audio.exercise(joined, creator, args.audio_seconds, args.audio_output, args.loss)
     return 0 if audio_ok else 1
 
 
@@ -277,14 +279,15 @@ def main():
     parser.add_argument("--phase-timeout", type=float, default=180, help="seconds per signed exchange and UDP graph setup phase (default: 180)")
     parser.add_argument("--chat-timeout", type=float, default=10, help="seconds from chat send to observed delivery (default: 10)")
     parser.add_argument("--audio-seconds", type=float, help="on-air observation window (default: 30 at 16 and 100 Devices, 0 otherwise)")
+    parser.add_argument("--loss", type=int, default=0, help="percent of audio packets the publisher drops, first sends and resends alike, to exercise recovery (default: 0)")
     parser.add_argument("--audio-output", type=Path, help="new directory for the audio and gossip records")
     parser.add_argument("--timeout", type=float, default=2640, help="overall Device run budget in seconds (default: 44 min)")
     args = parser.parse_args()
     if args.audio_seconds is None:
         args.audio_seconds = 30 if args.devices in (16, 100) else 0
     if not (2 <= args.devices <= 4096 and 0 < args.phase_timeout < args.timeout <= 2640
-            and 0 < args.chat_timeout < args.timeout and 0 <= args.audio_seconds < args.timeout):
-        parser.error("use 2–4096 Devices and phase windows below the overall timeout (max 2640 seconds)")
+            and 0 < args.chat_timeout < args.timeout and 0 <= args.audio_seconds < args.timeout and 0 <= args.loss <= 50):
+        parser.error("use 2–4096 Devices, 0–50% loss and phase windows below the overall timeout (max 2640 seconds)")
     paths = sorted((ROOT / "builds/intermediates/control/default/lib").glob("*/ebin"))
     if not any((p / "ba_session.beam").is_file() for p in paths):
         parser.error("compile BEAM-Audio first (rebar3 compile)")

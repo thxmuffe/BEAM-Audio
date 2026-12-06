@@ -21,7 +21,8 @@ graph_nodes_carry_audio_measurements_test() ->
     {ok,#{devices := #{Peer := #{<<"audio_measurements">> := #{<<"speaker_start_ms">> := History}}}}}=
         ba_connection_map:merge([Decoded]),
     Audio=#{<<"callbacks">> => 40,<<"speakers">> => [#{<<"ssrc">> => 7,<<"packets">> => 90,<<"late">> => 0,
-        <<"missing_frames">> => 0,<<"jumps">> => 0}],<<"captures">> => [],
+        <<"missing_frames">> => 0,<<"jumps">> => 0,<<"longest_run_ms">> => 1500,<<"retry_requests">> => 0,
+        <<"recovered">> => 0,<<"standby_recovered">> => 0}],<<"captures">> => [],
         <<"levels">> => #{<<"speaker">> => #{<<"peak_db">> => -12.5,<<"rms_db">> => -20.0,<<"meter_age_ms">> => 40}}},
     WithAudio=Remote#{<<"audio">> => Audio},
     {ok,DecodedAudio}=ba_connection_map:decode_report(ba_connection_map:encode_report(WithAudio),Peer,<<"session">>),

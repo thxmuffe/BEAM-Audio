@@ -181,8 +181,9 @@ valid_audio(A) when is_map(A) ->
     Levels=maps:get(<<"levels">>,A,#{}),
     maps:with([<<"callbacks">>,<<"speakers">>,<<"captures">>,<<"levels">>],A)=:=A andalso
     valid_counter(maps:get(<<"callbacks">>,A,0)) andalso
-    Rows(<<"speakers">>,8,[<<"ssrc">>,<<"packets">>,<<"late">>,<<"missing_frames">>,<<"jumps">>]) andalso
-    Rows(<<"captures">>,4,[<<"ssrc">>,<<"sent">>,<<"send_errors">>,<<"overruns">>,<<"jumps">>]) andalso
+    Rows(<<"speakers">>,8,[<<"ssrc">>,<<"packets">>,<<"late">>,<<"missing_frames">>,<<"jumps">>,
+                           <<"longest_run_ms">>,<<"retry_requests">>,<<"recovered">>,<<"standby_recovered">>]) andalso
+    Rows(<<"captures">>,4,[<<"ssrc">>,<<"sent">>,<<"send_errors">>,<<"overruns">>,<<"jumps">>,<<"retransmits">>]) andalso
     is_map(Levels) andalso map_size(Levels)=<4 andalso lists:all(fun({K,L}) ->
         is_binary(K) andalso is_map(L) andalso maps:with([<<"peak_db">>,<<"rms_db">>,<<"meter_age_ms">>],L)=:=L andalso
         lists:all(fun is_number/1,maps:values(L))

@@ -41,7 +41,9 @@ class Receiver {
     // Returns true only for a newly authenticated and parsed packet.
     bool receive(const uint8_t *wire, int size, ConnId from, uint64_t arrived, DuplicateObservation &observation);
     // Packet thread: outputs explicitly configured for this received stream.
-    void set_routes(const std::string &owner, std::vector<ConnId> routes);
+    void set_routes(const std::string &owner, std::vector<ConnId> routes, std::vector<ConnId> standby);
+    // Packet thread: every connection this stream arrives on, held ones too.
+    void set_upstreams(std::vector<ConnId> conns) { upstreams_ = std::move(conns); }
     void forward(Ice &ice, const uint8_t *wire, int size, ConnId from, bool audio);
     bool forward_probe_query(Ice &ice, const uint8_t *packet, int size, ConnId from, Stamp t1);
     bool forward_probe_reply(Ice &ice, const uint8_t *packet, int size, ConnId from, Stamp t1);
@@ -72,8 +74,8 @@ class Receiver {
     bool authenticated_ = false;  // packet thread; never reset an established replay window
     // Receivers for the same SSRC share this engine stream; their route sets
     // are independent. Send each packet once per downstream connection.
-    std::map<std::string, std::vector<ConnId>> routes_by_owner_;  // packet thread
-    std::vector<ConnId> routes_;
+    std::map<std::string, std::vector<ConnId>> routes_by_owner_, standby_by_owner_;  // packet thread
+    std::vector<ConnId> routes_, standby_;  // standby: held downstreams, resends only
     History history_;  // authenticated packets available for downstream recovery
     struct ProbeRoute { Stamp t1; ConnId upstream = 0, downstream = 0; uint64_t expires = 0; };
     std::array<ProbeRoute, 64> probe_routes_{};
@@ -89,6 +91,7 @@ class Receiver {
     // Recovery (packet thread only): where the stream arrives from, and what is lost.
     ConnId source_ = 0;
     bool has_source_ = false;
+    std::vector<ConnId> upstreams_;
     LossTracker loss_;
     // Two-way clock measurement with the sender (PLAN "Playback clock").
     // offset_ns_: the sender's Session clock minus this one's, subtracted from
@@ -109,5 +112,6 @@ class Receiver {
     std::atomic<int64_t> offset_shown_ns_{0};
     std::atomic<uint64_t> offset_steps_{0};
     std::atomic<uint64_t> duplicates_{0}, rejected_{0};
+    std::atomic<uint64_t> standby_recovered_{0};  // lost packets recovered over another input than the source
 };
 }  // namespace ba

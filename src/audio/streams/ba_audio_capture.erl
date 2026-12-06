@@ -138,7 +138,7 @@ format_status(Status) -> maps:map(fun(state,S) -> maps:with([kind,state,ssrc],S)
 
 %% Every receiver's ICE connection; the engine sends each packet on all of them.
 route(#{engine := Engine,ssrc := Ssrc,peers := Peers}) ->
-    {ok,_}=ba_audio_engine:command(Engine,#{op => route,ssrc => Ssrc,conns => lists:append(maps:values(Peers))}),ok.
+    {ok,_}=ba_audio_engine:command(Engine,(ba_media_session:route_conns(Peers))#{op => route,ssrc => Ssrc}),ok.
 
 stop_capture(S) -> element(2,stop_capture_result(S)).
 stop_capture_result(#{state := State,engine := Engine}=S) when State=:=running;State=:=starting ->

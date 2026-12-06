@@ -39,23 +39,40 @@ class SpeakerStartupTests(unittest.TestCase):
 
 
 class GraphAudioTests(unittest.TestCase):
+    @staticmethod
+    def node(**speaker):
+        row = {"ssrc": 1, "packets": 1000, "late": 0, "missing_frames": 0, "jumps": 0,
+               "longest_run_ms": 1500, "retry_requests": 0, "recovered": 0, "standby_recovered": 0, **speaker}
+        return {"audio": {"callbacks": 9, "captures": [], "speakers": [row], "levels": {"speaker": {"peak_db": -20}}}}
+
     def test_reads_counters_and_meters_from_the_graph_node(self):
-        node = {"audio": {"callbacks": 9, "captures": [],
-                          "speakers": [{"ssrc": 1, "packets": 50, "late": 2, "missing_frames": 3, "jumps": 0}],
-                          "levels": {"speaker": {"peak_db": -20}}}}
         failures = []
-        row = graph_audio(node, False, failures)
+        row = graph_audio(self.node(missing_frames=3, retry_requests=10), False, failures)
         self.assertEqual(failures, [])
         self.assertTrue(row["audio_received"] and row["rendered_tone"])
-        self.assertEqual((row["late_packets"], row["missing_frames"]), (2, 3))
+        self.assertEqual((row["missing_frames"], row["retry_requests"], row["longest_run_ms"]), (3, 10, 1500))
+
+    def test_short_listening_and_frequent_re_requests_fail(self):
+        failures = []
+        graph_audio(self.node(longest_run_ms=900, retry_requests=11), False, failures)
+        self.assertEqual(failures, ["no 1000 ms of consecutive audio",
+                                    "packet re-requests above 1% of received packets"])
+
+    def test_test_loss_asks_for_recovery_instead_of_few_re_requests(self):
+        failures = []
+        graph_audio(self.node(retry_requests=40, recovered=30), False, failures, loss=2)
+        self.assertEqual(failures, [])
+        graph_audio(self.node(retry_requests=40), False, failures, loss=2)
+        self.assertEqual(failures, ["no lost packet recovered with 2% test loss"])
 
     def test_missing_counters_and_silence_fail(self):
         failures = []
         graph_audio({}, False, failures)
-        self.assertEqual(failures, ["graph node has no audio counters"])
+        self.assertEqual(failures[0], "graph node has no audio counters")
         failures = []
-        graph_audio({"audio": {"callbacks": 9, "speakers": [{"packets": 5, "late": 0, "missing_frames": 0, "jumps": 0}],
-                               "levels": {}}}, False, failures)
+        node = self.node()
+        node["audio"]["levels"] = {}
+        graph_audio(node, False, failures)
         self.assertEqual(failures, ["no tone measured at the native output"])
 
 

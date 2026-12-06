@@ -54,16 +54,19 @@ FLAC__StreamEncoderWriteStatus sender_write(const FLAC__StreamEncoder *, const F
 }
 
 void Sender::retransmit(const uint8_t *seqs, int count, ConnId from) {
-    if (std::find(routes_.begin(), routes_.end(), from) == routes_.end()) return;  // only to this stream's receivers
+    if (!serves(from) && std::find(standby_.begin(), standby_.end(), from) == standby_.end()) return;  // only to this stream's receivers
     for (int i = 0; i < count; ++i) {
         const uint8_t *data = nullptr;
         int size = 0;
-        if (history_.find(read16(seqs + 2 * i), data, size) && ice_.send(from, data, size_t(size))) ++retransmits_;
+        if (!history_.find(read16(seqs + 2 * i), data, size)) continue;
+        if (test_loss_.load() > 0 && std::rand() % 100 < test_loss_.load()) ++test_dropped_;  // a lost resend: the next input is asked
+        else if (ice_.send(from, data, size_t(size))) ++retransmits_;
     }
 }
 
 Sender::Sender(const json &c, Ice &ice) : microphone_(c.value("source", "system") == "mic"), ice_(ice) {
     ssrc_ = c.at("ssrc");
+    if (const char *loss = std::getenv("BA_TEST_LOSS")) test_loss_.store(std::atoi(loss));  // the regression's --loss
     srtp_ = make_srtp(ssrc_, c.at("key").get<std::string>());
     encoder_ = FLAC__stream_encoder_new();
     if (!encoder_) fail("FLAC encoder allocation failed");
@@ -176,7 +179,7 @@ void Sender::append(const float *data, uint32_t frames) {
 
 json Sender::counters(const CaptureRing &ring) const {
     return {{"ssrc", ssrc_}, {"sent", sent_.load()}, {"send_errors", send_errors_.load()},
-            {"overruns", ring.overruns.load()}, {"jumps", jumps_.load()}};
+            {"overruns", ring.overruns.load()}, {"jumps", jumps_.load()}, {"retransmits", retransmits_.load()}};
 }
 
 json Sender::status(const CaptureRing &ring) {

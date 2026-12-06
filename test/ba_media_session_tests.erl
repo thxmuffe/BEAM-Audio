@@ -103,7 +103,9 @@ forwarding_routes_follow_each_provider_test() ->
     {reply,ok,S3}=ba_media_session:handle_call({stream,{add_peers,Provider1,[1]}},{Provider1,make_ref()},S2),
     {reply,ok,S4}=ba_media_session:handle_call({stream,{add_peers,Provider2,[2]}},{Provider2,make_ref()},S3),
     {reply,ok,S5}=ba_media_session:handle_call({stream,{add_peers,Provider1,[]}},{Provider1,make_ref()},S4),
-    {reply,ok,_}=ba_media_session:handle_call({stream,{add_peers,Provider1,[1]}},{Provider1,make_ref()},S5),
-    Routes=[lists:sort(C) || #{op := forward_route,owner := <<"receiver-attempt">>,conns := C} <- commands()],
-    ?assertEqual([[1],[1,2],[2],[1,2]],Routes),
+    {reply,ok,S6}=ba_media_session:handle_call({stream,{add_peers,Provider1,[1]}},{Provider1,make_ref()},S5),
+    %% A held downstream gets no stream, only the resends it asks for.
+    {reply,ok,_}=ba_media_session:handle_call({stream,{add_peers,Provider2,[{standby,2}]}},{Provider2,make_ref()},S6),
+    Routes=[{lists:sort(C),Standby} || #{op := forward_route,owner := <<"receiver-attempt">>,conns := C,standby := Standby} <- commands()],
+    ?assertEqual([{[1],[]},{[1,2],[]},{[2],[]},{[1,2],[]},{[1],[2]}],Routes),
     Provider1 ! stop,Provider2 ! stop,Engine ! stop.

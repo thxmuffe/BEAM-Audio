@@ -22,7 +22,12 @@ The repository runner includes both by default; the Session load test is the reg
 
 On macOS, `./scripts/regress-test` prepares the control runtime and local
 Reception, then runs 16 Devices with a five-second limit. To choose another
-size and time limit, use `./scripts/regress-test 16 30`. The native audio
+size and time limit, use `./scripts/regress-test 16 30`. A third argument,
+`./scripts/regress-test 5 5 10`, makes the publisher drop that percent of its
+audio packets, first sends and resends alike (`BA_TEST_LOSS`), to exercise
+recovery: each listener must then recover lost packets instead of keeping
+re-requests within 1%, and `standby_recovered` counts packets a held standby
+resent. The native audio
 engine must already be built; see the audio engine build instructions below.
 The command ends with PASS or FAIL and preserves the failing exit status, including
 when preparation fails; detailed audio and graph failures are printed above it.

@@ -17,14 +17,17 @@ Receiver::~Receiver() {
     srtp_dealloc(srtp_);
 }
 
-void Receiver::set_routes(const std::string &owner, std::vector<ConnId> routes) {
-    if (routes.empty()) routes_by_owner_.erase(owner);
-    else routes_by_owner_[owner] = std::move(routes);
-    routes_.clear();
-    for (const auto &entry : routes_by_owner_)
-        routes_.insert(routes_.end(), entry.second.begin(), entry.second.end());
-    std::sort(routes_.begin(), routes_.end());
-    routes_.erase(std::unique(routes_.begin(), routes_.end()), routes_.end());
+void Receiver::set_routes(const std::string &owner, std::vector<ConnId> routes, std::vector<ConnId> standby) {
+    auto merge = [&](std::map<std::string, std::vector<ConnId>> &by_owner, std::vector<ConnId> &all, std::vector<ConnId> conns) {
+        if (conns.empty()) by_owner.erase(owner);
+        else by_owner[owner] = std::move(conns);
+        all.clear();
+        for (const auto &entry : by_owner) all.insert(all.end(), entry.second.begin(), entry.second.end());
+        std::sort(all.begin(), all.end());
+        all.erase(std::unique(all.begin(), all.end()), all.end());
+    };
+    merge(routes_by_owner_, routes_, std::move(routes));
+    merge(standby_by_owner_, standby_, std::move(standby));
 }
 
 void Receiver::forward(Ice &ice, const uint8_t *wire, int size, ConnId from, bool audio) {
@@ -33,7 +36,7 @@ void Receiver::forward(Ice &ice, const uint8_t *wire, int size, ConnId from, boo
 }
 
 void Receiver::retransmit(Ice &ice, const uint8_t *seqs, int count, ConnId from) {
-    if (!std::binary_search(routes_.begin(), routes_.end(), from)) return;
+    if (!std::binary_search(routes_.begin(), routes_.end(), from) && !std::binary_search(standby_.begin(), standby_.end(), from)) return;
     for (int i = 0; i < count; ++i) {
         const uint8_t *packet = nullptr;
         int size = 0;
@@ -92,10 +95,12 @@ bool Receiver::receive(const uint8_t *wire, int size, ConnId from, uint64_t arri
     history_.keep(rtp.seq, wire, size);
     memcpy(first.wire, wire, size_t(size));
     first.arrived = arrived, first.conn = from, first.size = size;
-    // Authenticated by SRTP: this is where the stream comes from now (it may
-    // change with the sender's network), and its sequence shows what is lost.
-    source_ = from, has_source_ = true;
-    loss_.received(rtp.seq);
+    // Authenticated by SRTP: the newest packet shows where the stream comes
+    // from now (it may change with the sender's network; a resend, which may
+    // come from a held input, does not), and its sequence shows what is lost.
+    const uint64_t recovered = loss_.recovered();
+    if (loss_.received(rtp.seq)) source_ = from, has_source_ = true;
+    else if (from != source_ && loss_.recovered() > recovered) ++standby_recovered_;
     first.timely = playback_.buffer(rtp.timestamp, rtp.payload, rtp.payload_size);
     return true;
 }
@@ -110,9 +115,16 @@ bool Receiver::receive_report(const uint8_t *wire, int size) {
     return true;
 }
 
+// Ask the source first, then each other open input in turn, 30 ms apart:
+// one try per input.
 void Receiver::send_nacks(Ice &ice) {
+    if (!has_source_) return;
+    std::vector<ConnId> asked{source_};
+    for (ConnId conn : upstreams_)
+        if (conn != source_) asked.push_back(conn);
     uint8_t packet[NackHeader + 2 * MaxNack];
-    if (const size_t size = has_source_ ? loss_.due(ssrc_, packet) : 0) ice.send(source_, packet, size);
+    for (size_t attempt = 0; attempt < asked.size(); ++attempt)
+        if (const size_t size = loss_.due(ssrc_, packet, int(attempt), int(asked.size()))) ice.send(asked[attempt], packet, size);
 }
 
 void Receiver::receive_probe(Stamp t1, Stamp t2, Stamp t3, Stamp t4) {
@@ -157,6 +169,9 @@ json Receiver::status() {
 json Receiver::counters() const {
     auto out = playback_.counters();
     out["ssrc"] = ssrc_;
+    out["retry_requests"] = loss_.requested();
+    out["recovered"] = loss_.recovered();
+    out["standby_recovered"] = standby_recovered_.load();
     return out;
 }
 

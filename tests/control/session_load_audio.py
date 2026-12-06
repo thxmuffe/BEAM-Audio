@@ -9,6 +9,8 @@ from console_output import result_label
 UPSTREAM_LIMIT = 2
 MONITOR_MAX_MS = 10000
 MONITOR_DEADLINE_S = 12
+LISTENED_MS = 1000         # consecutive audio that counts as having listened
+RETRY_REQUEST_SHARE = .01  # packet re-requests per received packet
 
 
 async def device_command(peer, method, **values):
@@ -72,7 +74,7 @@ async def check_stream_teardown(peers, timeout):
         await asyncio.sleep(min(.5, max(0, deadline - time.monotonic())))
 
 
-async def exercise(peers, publisher, seconds, output):
+async def exercise(peers, publisher, seconds, output, loss=0):
     await asyncio.wait_for(asyncio.gather(*(device_command(p, "policy", key="speaker", value="always")
                            for p in peers if p is not publisher)), seconds)
     _, initial, failures = await collect_graphs(peers, publisher, None, output, "quiet", False, seconds)
@@ -153,7 +155,7 @@ async def exercise(peers, publisher, seconds, output):
             failures.append(f"off-air cleanup failed: {error}")
         finally:
             await asyncio.gather(*(probe(p, "load_audio_stop") for p in peers))
-    return analyze_audio(graph, playing, publisher.id, initial, began, observed_seconds, output, failures, (monitor_start, monitor_end), seconds)
+    return analyze_audio(graph, playing, publisher.id, initial, began, observed_seconds, output, failures, (monitor_start, monitor_end), seconds, loss)
 
 
 async def collect_graphs(peers, publisher, initial, output, phase, on_air, timeout):
@@ -301,7 +303,7 @@ def reachable(start, links):
     return seen
 
 
-def analyze_audio(graph, playing, publisher, initial, began, seconds, output, graph_failures, monitor_window, startup_limit):
+def analyze_audio(graph, playing, publisher, initial, began, seconds, output, graph_failures, monitor_window, startup_limit, loss=0):
     cutoff = began + int(seconds * 1_000_000)
     rows = {}
     monitor_events = []
@@ -314,7 +316,7 @@ def analyze_audio(graph, playing, publisher, initial, began, seconds, output, gr
         rows[device] = summarize(
             sorted((e for e in events if e["at_us"] < cutoff), key=lambda e: e["at_us"]),
             neighbours, device == publisher)
-        rows[device].update(graph_audio(playing["devices"].get(device, {}), device == publisher, rows[device]["failures"]))
+        rows[device].update(graph_audio(playing["devices"].get(device, {}), device == publisher, rows[device]["failures"], loss))
         rows[device]["stream_changes_after_snapshot"] = [
             {"seconds": round((e["at_us"]-graph["devices"][device]["at_us"])/1_000_000, 3),
              "event": e["event"], "peer": e.get("peer"), "attempt": e.get("attempt"), "reason": e.get("reason")}
@@ -327,7 +329,7 @@ def analyze_audio(graph, playing, publisher, initial, began, seconds, output, gr
     graph_failures.extend(progress_failures)
     report_checks("Monitor response transmission and arrival", progress_failures)
     print("Monitor collection progress: " + json.dumps(progress), flush=True)
-    result = {"publisher": publisher, "started_us": began, "seconds": seconds, **counts,
+    result = {"publisher": publisher, "started_us": began, "seconds": seconds, "test_loss_percent": loss, **counts,
               "graph_failures": graph_failures, "monitor_progress": progress,
               "speaker_startup": startup,
               "devices": rows, "failures": {p: r["failures"] for p, r in rows.items() if r["failures"]}}
@@ -340,6 +342,11 @@ def analyze_audio(graph, playing, publisher, initial, began, seconds, output, gr
         ("Speaker opened", sum(r["speaker_open"] for r in listeners)),
         ("Audio received", sum(r["audio_received"] for r in listeners)),
         ("Tone rendered", sum(r["rendered_tone"] for r in listeners)),
+        (f"Listened ({LISTENED_MS} ms consecutive audio)", sum(r["longest_run_ms"] >= LISTENED_MS for r in listeners)),
+        # With the publisher dropping packets on purpose, every listener must get some back.
+        ("Lost packets recovered", sum(r["recovered_packets"] > 0 for r in listeners)) if loss else
+        (f"Packet re-requests within {RETRY_REQUEST_SHARE:.0%}",
+         sum(r["retry_requests"] <= RETRY_REQUEST_SHARE * r["received_packets"] for r in listeners)),
     ):
         print(f"  {result_label(count == len(listeners))}: {label} {count}/{len(listeners)}", flush=True)
     problems=Counter(failure for row in rows.values() for failure in row["failures"])
@@ -371,25 +378,29 @@ def analyze_audio(graph, playing, publisher, initial, began, seconds, output, gr
         **{key: sum(r[key] for r in rows.values()) for key in
            ("duplicates", "duplicate_observations_dropped", "stream_created", "stream_start_failed",
             "stream_deleted", "stream_held", "stream_resumed", "late_packets", "missing_frames",
-            "playback_jumps", "capture_overruns")},
+            "playback_jumps", "capture_overruns", "retry_requests", "recovered_packets", "standby_recovered",
+            "retransmits")},
         **counts, "failed_devices": len(result["failures"]), "graph_failures": len(graph_failures),
         "audio_report": str(output / "summary.json"),
     }), flush=True)
     return not result["failures"] and not graph_failures and not startup_failures
 
 
-def graph_audio(node, is_publisher, failures):
-    """Audio counters and meters a Device published in its graph node."""
+def graph_audio(node, is_publisher, failures, loss=0):
+    """Audio counters and meters a Device published in its graph node; loss: the publisher's test drop %."""
     audio = node.get("audio", {})
     speakers, captures = audio.get("speakers", []), audio.get("captures", [])
     peak_db = audio.get("levels", {}).get("speaker", {}).get("peak_db", -120)
     row = {"audio_received": any(s["packets"] for s in speakers),
            "rendered_tone": audio.get("callbacks", 0) > 0 and peak_db > -90, "peak_db": peak_db,
            "max_sent_packets": sum(c["sent"] for c in captures),
+           "longest_run_ms": max((s["longest_run_ms"] for s in speakers), default=0),
            **{key: sum(s[field] for s in speakers) for key, field in
               (("received_packets", "packets"), ("late_packets", "late"), ("missing_frames", "missing_frames"),
-               ("playback_jumps", "jumps"))},
-           "capture_overruns": sum(c["overruns"] for c in captures)}
+               ("playback_jumps", "jumps"), ("retry_requests", "retry_requests"), ("recovered_packets", "recovered"),
+               ("standby_recovered", "standby_recovered"))},
+           "capture_overruns": sum(c["overruns"] for c in captures),
+           "retransmits": sum(c["retransmits"] for c in captures)}
     if "audio" not in node:
         failures.append("graph node has no audio counters")
     elif is_publisher and not row["max_sent_packets"]:
@@ -398,6 +409,12 @@ def graph_audio(node, is_publisher, failures):
         failures.append("no accepted audio")
     elif not is_publisher and not row["rendered_tone"]:
         failures.append("no tone measured at the native output")
+    if not is_publisher and row["longest_run_ms"] < LISTENED_MS:
+        failures.append(f"no {LISTENED_MS} ms of consecutive audio")
+    if loss and not is_publisher and not row["recovered_packets"]:
+        failures.append(f"no lost packet recovered with {loss}% test loss")
+    elif not loss and row["retry_requests"] > RETRY_REQUEST_SHARE * row["received_packets"]:
+        failures.append(f"packet re-requests above {RETRY_REQUEST_SHARE:.0%} of received packets")
     return row
 
 

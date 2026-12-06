@@ -19,7 +19,7 @@
 %% closes (or sooner, if it fails). Two connections exist only for that moment.
 -module(ba_media_session).
 -behaviour(gen_server).
--export([start_link/1,connection/1]).
+-export([start_link/1,connection/1,route_conns/1]).
 -export([init/1,handle_continue/2,handle_call/3,handle_cast/2,handle_info/2,terminate/2,format_status/1]).
 -export([wrap/3,unwrap/3]).
 
@@ -314,6 +314,8 @@ input_ready(#{role := receiver,open := true,ssrc := Ssrc,conn := Conn,path := Pa
 input_ready(S) -> S.
 send_routes(#{role := provider,source := Source}=S) ->
     Routes=case S of
+        %% A held input still answers the listener's re-requests (one try per open input).
+        #{held := true,conn := Conn,path := Path} when Path=/=none,Path=/=failed -> [{standby,Conn}];
         #{held := true} -> [];
         #{conn := Conn,path := Path} when Path=/=none,Path=/=failed -> [Conn];
         #{old_conn := Old} -> [Old];
@@ -322,11 +324,14 @@ send_routes(#{role := provider,source := Source}=S) ->
     ok=gen_server:call(Source,{stream,{add_peers,self(),Routes}},1000);
 send_routes(_) -> ok.
 forward_routes(#{engine := Engine,ssrc := Ssrc,attempt := Attempt,forward_peers := Peers}) ->
-    case ba_audio_engine:command(Engine,#{op => forward_route,ssrc => Ssrc,owner => Attempt,
-            conns => lists:append(maps:values(Peers))}) of
+    case ba_audio_engine:command(Engine,(route_conns(Peers))#{op => forward_route,ssrc => Ssrc,owner => Attempt}) of
         {ok,_} -> ok;
         Error -> Error
     end.
+%% The connections a stream is sent on, and the held ones that only get resends.
+route_conns(Peers) ->
+    All=lists:append(maps:values(Peers)),
+    #{conns => [C || C <- All,not is_tuple(C)],standby => [C || {standby,C} <- All]}.
 media_connected(#{path := Path}=S) ->
     (Path=/=none andalso Path=/=failed) orelse is_map_key(old_conn,S).
 path(<<"relay">>,_) -> relay;

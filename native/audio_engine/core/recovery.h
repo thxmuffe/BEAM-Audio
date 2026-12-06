@@ -1,5 +1,5 @@
 // Lost-packet recovery. A receiver notices gaps in a stream's RTP sequence
-// numbers and asks its sender again (NACK, at most three times, 30 ms apart);
+// numbers and asks again (NACK) once on each connection the stream arrives on, 30 ms apart;
 // the sender resends from a short history, exactly as first sent. Recovery
 // works within the Response time; what does not arrive in time plays as silence.
 //   NACK packet: "BANK" + SSRC(32) + count(16) + count x seq(16)
@@ -20,10 +20,14 @@ constexpr size_t NackHeader = 10;
 // Receiver side (packet thread only).
 class LossTracker {
    public:
-    void received(uint16_t seq);
-    // A NACK for every sequence number now due to be asked for; its size, or 0.
-    size_t due(uint32_t ssrc, uint8_t *packet);
+    // Whether seq is the newest yet (not a late or resent packet).
+    bool received(uint16_t seq);
+    // A NACK for every sequence number now due its try number `attempt`
+    // (of `attempts`, 30 ms apart); its size, or 0.
+    size_t due(uint32_t ssrc, uint8_t *packet, int attempt, int attempts);
     uint64_t nacks() const { return nacks_.load(); }
+    // Packet re-requests, each try of each sequence number counted.
+    uint64_t requested() const { return requested_.load(); }
     uint64_t recovered() const { return recovered_.load(); }
 
    private:
@@ -34,7 +38,7 @@ class LossTracker {
     };
     int64_t highest_ = -1;
     std::deque<Missing> lost_;
-    std::atomic<uint64_t> nacks_{0}, recovered_{0};
+    std::atomic<uint64_t> nacks_{0}, requested_{0}, recovered_{0};
 };
 
 // Sender side (packet thread only): the last 512 packets, ~2 s at 250/s.

@@ -324,9 +324,10 @@ struct Engine {
             return {{"packet_index", s->packet_index()}, {"position", s->position()}};
         }
         if (op == "receiver_index") return receiver_index(c.at("ssrc"));
-        if (op == "route") return route(c.at("ssrc"), c.at("conns").get<std::vector<ConnId>>());
+        if (op == "route") return route(c.at("ssrc"), c.at("conns").get<std::vector<ConnId>>(), standby(c));
         if (op == "forward_route")
-            return forward_route(c.at("ssrc"), c.value("owner", std::string()), c.at("conns").get<std::vector<ConnId>>());
+            return forward_route(c.at("ssrc"), c.value("owner", std::string()), c.at("conns").get<std::vector<ConnId>>(), standby(c));
+        if (op == "upstreams") return upstreams(c.at("ssrc"), c.at("conns").get<std::vector<ConnId>>());
         if (op == "volume") return volume(c.at("ssrc"), c.at("gain"));
         if (op == "delay") return delay(c.at("ssrc"), c.at("delay_ms"));
         if (op == "test_loss") {
@@ -496,17 +497,31 @@ struct Engine {
         fail("no such capture stream");
     }
 
+    // Held connections: they get no stream, only resends a listener asks for.
+    static std::vector<ConnId> standby(const json &c) { return c.value("standby", std::vector<ConnId>{}); }
+
     // The ICE connections (one per receiver) a capture is sent on.
-    json route(uint32_t ssrc, std::vector<ConnId> conns) {
+    json route(uint32_t ssrc, std::vector<ConnId> conns, std::vector<ConnId> standby) {
         on_packet_thread([&] {
             Sender *s = find_sender(ssrc);
             if (!s) fail("no such capture stream");
-            s->set_routes(std::move(conns));
+            s->set_routes(std::move(conns), std::move(standby));
         });
         return json::object();
     }
 
-    json forward_route(uint32_t ssrc, const std::string &owner, std::vector<ConnId> conns) {
+    // Every connection a received stream comes in on, held ones too: a lost
+    // packet is asked for once on each.
+    json upstreams(uint32_t ssrc, std::vector<ConnId> conns) {
+        on_packet_thread([&] {
+            for (auto &slot : receivers)
+                if (Receiver *s = slot.load(); s && s->ssrc() == ssrc) return s->set_upstreams(std::move(conns));
+            fail("no such receiver stream");
+        });
+        return json::object();
+    }
+
+    json forward_route(uint32_t ssrc, const std::string &owner, std::vector<ConnId> conns, std::vector<ConnId> standby = {}) {
         if (!owner.empty() && !conns.empty()) {
             auto owners = speaker_owners.find(ssrc);
             if (owners == speaker_owners.end() || !owners->second.count(owner)) fail("no such speaker owner");
@@ -514,7 +529,7 @@ struct Engine {
         on_packet_thread([&] {
             for (auto &slot : receivers)
                 if (Receiver *s = slot.load(); s && s->ssrc() == ssrc) {
-                    s->set_routes(owner, std::move(conns));
+                    s->set_routes(owner, std::move(conns), std::move(standby));
                     return;
                 }
             fail("no such receiver stream");

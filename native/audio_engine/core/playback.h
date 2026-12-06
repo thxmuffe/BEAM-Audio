@@ -59,6 +59,13 @@ class Playback {
     // The stream's line (sender reports): written here, read by render.
     StreamMap map_;
     int64_t position_ = 0;  // where the newest report placed its timestamp
+    // The first block this receiver got: it enters the stream there. Earlier
+    // blocks play as silence without counting as missing. Packet thread writes.
+    std::atomic<int64_t> first_block_{INT64_MAX};
+    // Consecutive frames played from received audio: the current run (audio
+    // thread) and the longest so far.
+    int64_t run_ = 0;
+    std::atomic<int64_t> longest_run_{0};
     Line reported_;         // the newest report (packet thread)
     bool mapped_ = false;   // packet thread
     std::atomic<int64_t> delay_{0};

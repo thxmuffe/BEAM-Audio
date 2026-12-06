@@ -11,8 +11,31 @@ asserts audio received, tone rendered and the publisher's sent packets from it;
 late packets, missing frames, jumps and capture overruns are reported. The
 sampler, its 500 ms request and cadence assertions, `timed_command` and the
 engine command trace were removed. `./scripts/regress-test 5 5` passed in
-`session-load-audio-yax436n3`; it reported 64,512 missing frames across four
-listeners, not yet explained. `ba_audio_worker_tests` and
+`session-load-audio-yax436n3`. Missing frames now count only from the first
+packet a listener received: it enters the stream there, and earlier audio was
+never sent to it. Before that change each listener reported the stream's
+opening (16,128 frames) as missing. A listener counts as having listened when it
+played at least 1 s of consecutive received audio (`longest_run_ms`). Packet
+re-requests (NACK) are tried once per open input of the stream: first the
+connection the stream arrives on, then 30 ms later each held standby
+(`ba_stream_routing` gives the engine every input as `upstreams`). A held
+provider or mirror keeps its connection as `standby`: it sends no stream there
+but answers re-requests, and resends do not count as sent audio. A listener
+with no standby asks once. A resend no longer changes the connection the
+stream is taken to come from. Speakers publish
+`retry_requests` and `recovered`, captures `retransmits`, and the regression
+asserts re-requests stay within 1% of a listener's received packets. A 5/5 run
+passed with zero re-requests (`session-load-audio-h5p0elw8`, 4 connected
+standbys, none sent audio). `./scripts/regress-test 5 5 LOSS` (`--loss`,
+`BA_TEST_LOSS`) makes the publisher drop that percent of first sends and
+resends; listeners then must recover packets, and publish `standby_recovered`,
+packets recovered over another input than the stream's source. At 2% the active
+input answered every first request (159 asked, 159 recovered, no missing
+frames), since only first sends were dropped then. At 10% with resends dropped
+too (`session-load-audio-3iv8ojkd`) the run passed: 928 asked, 819 recovered,
+79 of them from a held standby (16–25 per listener), 12 packets (2,304 frames)
+lost for good, every listener heard at least 3.6 s without a gap. Their
+frequency under real load is not yet measured. `ba_audio_worker_tests` and
 `ba_audio_restore_events_tests` fail on this and the previous commit.
 
 ## Speaker startup measurements — 2026-12-06

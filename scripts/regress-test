@@ -4,6 +4,7 @@ set -eu
 root=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
 devices=${1:-16}
 seconds=${2:-5}
+loss=${3:-0}  # percent of audio packets the publisher drops, first sends and resends alike, to exercise recovery
 
 report() {
     status=$?
@@ -28,4 +29,4 @@ trap report EXIT
 cd "$root"
 rebar3 compile
 (cd services/reception && mix deps.get && mix compile)
-python3 tests/control/session-load.py --devices "$devices" --audio-seconds "$seconds" --phase-timeout "$seconds" --chat-timeout "$seconds"
+python3 tests/control/session-load.py --devices "$devices" --audio-seconds "$seconds" --phase-timeout "$seconds" --chat-timeout "$seconds" --loss "$loss"

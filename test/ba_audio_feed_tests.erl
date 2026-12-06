@@ -114,7 +114,8 @@ flow_control_keeps_the_media_connection_and_checks_the_attempt_test() ->
     Session=#{role => provider,source => Source,conn => 42,path => direct},
     {noreply,Held}=ba_media_session:handle_cast({observation,<<"duplicate">>},Session),
     ?assertMatch(#{conn := 42,held := true},Held),
-    receive {routes,[]} -> ok after 1000 -> error(not_held) end,
+    %% Held: no stream on the connection, only the resends the listener asks for.
+    receive {routes,[{standby,42}]} -> ok after 1000 -> error(not_held) end,
     {noreply,Resumed}=ba_media_session:handle_cast({observation,<<"needed">>},Held),
     ?assertMatch(#{conn := 42,held := false},Resumed),
     receive {routes,[42]} -> ok after 1000 -> error(not_resumed) end.

@@ -57,13 +57,15 @@ class Sender {
     // Control thread, once, before the packet thread drains: the device rate is the stream rate.
     void set_input_rate(uint32_t rate);
     uint32_t input_rate() const { return rate_.load(); }
-    void set_routes(std::vector<ConnId> routes) { routes_ = std::move(routes), report_due_ = true; }  // packet thread
+    void set_routes(std::vector<ConnId> routes, std::vector<ConnId> standby) {  // packet thread
+        routes_ = std::move(routes), standby_ = std::move(standby), report_due_ = true;
+    }
     // Packet thread: resend the requested packets, exactly as first sent, to
-    // the requester, if it is one of this stream's receivers.
+    // the requester, if it is one of this stream's receivers or held inputs.
     void retransmit(const uint8_t *seqs, int count, ConnId from);
     // Packet thread: whether this stream is sent on connection `conn`.
     bool serves(ConnId conn) const { return std::find(routes_.begin(), routes_.end(), conn) != routes_.end(); }
-    // Measurements only: drop this share of first transmissions to exercise recovery.
+    // Measurements only: drop this share of first transmissions and resends to exercise recovery.
     void set_test_loss(int percent) { test_loss_.store(percent); }
     // Packet thread: encode and send everything the ring holds.
     void drain(CaptureRing &ring, const Clock &clock);
@@ -85,6 +87,7 @@ class Sender {
     FLAC__StreamEncoder *encoder_ = nullptr;
     Servo servo_;
     std::vector<ConnId> routes_;  // one ICE connection per receiver
+    std::vector<ConnId> standby_;  // held receivers: resends only
     bool anchored_ = false, report_due_ = false;
     // Where the stream's frames sit on the Session timeline (packet thread).
     Line line_;
