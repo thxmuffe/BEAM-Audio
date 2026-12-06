@@ -93,6 +93,9 @@ async def exercise(peers, publisher, seconds, output, loss=0):
         return False
     print(f"Recording on-air activity in {output}", flush=True)
     await asyncio.gather(*(probe(p, "load_audio_record", path=str(output / f"{p.id}.jsonl")) for p in peers))
+    # The publisher's Monitor follows the Session and writes a frame a second.
+    follow = output / "monitor-follow.jsonl"
+    await probe(publisher, "monitor_follow", path=str(follow))
     off_confirmed = False
     try:
         # Verify that a blocked worker does not block unrelated Device calls.
@@ -111,7 +114,7 @@ async def exercise(peers, publisher, seconds, output, loss=0):
         began_mono = time.monotonic()
         print(f"On air; collecting graphs (maximum {seconds:g}s)", flush=True)
         monitor_start = time.time_ns() // 1000
-        graph, _, on_air_failures = await collect_graphs(peers, publisher, initial, output, "on-air", True, seconds)
+        graph, _, on_air_failures = await collect_graphs(peers, publisher, initial, output, "on-air", True, seconds, follow)
         monitor_end = time.time_ns() // 1000
         report_checks("On-air graph checks", on_air_failures)
         failures.extend(on_air_failures)
@@ -159,37 +162,49 @@ async def exercise(peers, publisher, seconds, output, loss=0):
     return analyze_audio(graph, playing, publisher.id, initial, began, observed_seconds, output, failures, (monitor_start, monitor_end), seconds, loss)
 
 
-async def collect_graphs(peers, publisher, initial, output, phase, on_air, timeout):
+async def collect_graphs(peers, publisher, initial, output, phase, on_air, timeout, follow=None):
+    """With follow (the publisher's Monitor frames), wait on the newest frame
+    instead of reading every Device."""
     async def collect():
         started = time.monotonic()
         attempt = 0
         previous = None
+        frames = {"offset": 0, "rest": b"", "latest": None, "count": 0}
+        graph_read.clear()
         # Leave time for the Monitor's independent collection in the same
         # deadline. Keep only the last snapshot for the later assertions.
         reserve = min(1.0, timeout / 4)
         while True:
             attempt += 1
-            path = output / f"connections-{phase}-attempt-{attempt}.json"
-            graph, neighbours, errors = await read_graphs(peers, publisher, path)
-            if previous is not None:
-                previous.unlink()
-            previous = path
+            if follow:
+                graph, neighbours, errors = newest_frame_graph(follow, frames), initial, []
+            else:
+                path = output / f"connections-{phase}-attempt-{attempt}.json"
+                graph, neighbours, errors = await read_graphs(peers, publisher, path)
+                if previous is not None:
+                    previous.unlink()
+                previous = path
             expected = neighbours if initial is None else initial
-            graph_errors = check_session_graph(graph, expected, publisher.id, on_air=on_air)
+            graph_errors = (check_session_graph(graph, expected, publisher.id, on_air=on_air) if graph
+                            else ["the Monitor has written no graph yet"])
             ready = not graph_errors and (not on_air or on_air_connections_ready(graph, expected, publisher.id))
             # Give standby paths time to appear too. Multiple neighbours do
             # not prove multiple providers, so this is not itself an assertion.
             settled = ready and (not on_air or standby_paths_settled(graph, expected, publisher.id))
             if settled or not on_air or time.monotonic() - started >= timeout - reserve:
                 if on_air:
+                    reads = f"{frames['count']} Monitor frames" if follow else f"{attempt} graph reads"
                     print(f"{phase}: audio paths {'ready' if ready else 'not ready'} after "
-                          f"{time.monotonic() - started:.1f}s ({attempt} graph reads)", flush=True)
+                          f"{time.monotonic() - started:.1f}s ({reads})", flush=True)
                 errors.extend(graph_errors)
                 if on_air and not graph_errors and not ready:
                     errors.append("on-air connections did not begin sending audio before the deadline")
                 break
             await asyncio.sleep(min(.2, max(0, timeout - reserve - (time.monotonic() - started))))
-        previous.replace(output / f"connections-{phase}.json")
+        if follow:
+            (output / f"connections-{phase}.json").write_text(json.dumps(graph) + "\n", encoding="utf-8")
+        else:
+            previous.replace(output / f"connections-{phase}.json")
         remaining_ms = int((timeout - (time.monotonic() - started) - min(.25, timeout/10)) * 1000)
         if remaining_ms <= 0:
             errors.append(f"{phase}: no time left to collect the Monitor graph")
@@ -201,13 +216,27 @@ async def collect_graphs(peers, publisher, initial, output, phase, on_air, timeo
         return await asyncio.wait_for(collect(), timeout)
     except asyncio.TimeoutError:
         read = graph_read
-        if read.get("merge_from") is not None:
+        if not read:
+            where = "none (waiting on the Monitor's frames)"
+        elif read.get("merge_from") is not None:
             where = (f"Devices answered in {read['merge_from']:.1f}s, then the merge waited "
                      f"{time.monotonic() - read['started'] - read['merge_from']:.1f}s")
         else:
             where = (f"{len(read.get('answered', {}))}/{read.get('devices', 0)} Devices answered in "
                      f"{time.monotonic() - read.get('started', time.monotonic()):.1f}s")
         raise RuntimeError(f"{phase}: graph collection exceeded {timeout:g}s; last graph read: {where}") from None
+
+
+def newest_frame_graph(path, frames):
+    """The graph in the newest complete line the Monitor appended to path."""
+    with path.open("rb") as file:
+        file.seek(frames["offset"])
+        data = file.read()
+    frames["offset"] += len(data)
+    *lines, frames["rest"] = (frames["rest"] + data).split(b"\n")
+    frames["count"] += len(lines)
+    frames["latest"] = lines[-1] if lines else frames["latest"]
+    return json.loads(frames["latest"]).get("graph") if frames["latest"] else None
 
 
 def on_air_connections_ready(graph, expected, publisher):

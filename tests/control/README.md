@@ -86,10 +86,16 @@ At 16 and 100 Devices the creator also goes on air with the native engine's test
 tone. Build the native audio engine first, or set `BA_AUDIO_ENGINE` to an
 existing build. Listeners authorize speaker playback before the source goes
 on air. Each phase may take `--audio-seconds` (default 30); the tone plays for
-half of that, and the test prints how long the audio paths took to open. A
-graph read over 5 s, or one cut off by the deadline, prints how long the
-Devices took to answer and how long the merge waited and worked (the
-snapshots reach the merging Device in a file, not on its stdin). It checks
+half of that, and the test prints how long the audio paths took to open.
+Before going on air the publisher starts its Monitor in follow mode, which
+appends a frame a second (devices, graph, levels, delays, gossip statistics)
+to `monitor-follow.jsonl` in the artifacts until audio stops. The on-air
+phase waits on the newest frame instead of reading every Device, and that
+frame's graph is `connections-on-air.json`. The quiet, playing and off-air
+graphs still read every Device: a read over 5 s, or one cut off by the
+deadline, prints how long the Devices took to answer and how long the merge
+waited and worked (the snapshots reach the merging Device in a file, not on
+its stdin). It checks
 that every listener opened its speaker, accepted audio and measured the
 tone at native output. It also checks for a matching signed delivery promise
 for each listener, paced feed requests and a maximum of two upstream workers.

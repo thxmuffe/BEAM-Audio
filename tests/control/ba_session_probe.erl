@@ -72,7 +72,20 @@ command(#{<<"op">> := <<"connection_graph">>,<<"snapshots_path">> := In,<<"path"
             result({ok,#{queued_ms => (Got-Sent) div 1000,work_ms => (erlang:system_time(microsecond)-Got) div 1000}});
         Error -> result(Error)
     end;
-command(#{<<"op">> := <<"load_audio_stop">>},_,_) -> ba_stream_trace:stop();
+%% This Device's Monitor in follow mode: one frame a second appended to Path
+%% until load_audio_stop. Each request renews the follow lease.
+command(#{<<"op">> := <<"monitor_follow">>,<<"path">> := Path},_,_) ->
+    Parent=self(),Scope=ba_session_scope:current(),
+    %% A raw file belongs to the process that opened it; the Session scope is per process.
+    Pid=spawn(fun() ->
+        ok=ba_session_scope:enter(Scope),
+        {ok,File}=file:open(Path,[write,raw,binary,exclusive]),Parent ! {self(),opened},follow_monitor(File)
+    end),
+    receive {Pid,opened} -> put(monitor_follow,Pid),#{ok => true} after 5000 -> exit(Pid,kill),#{error => monitor_follow_not_started} end;
+command(#{<<"op">> := <<"load_audio_stop">>},_,_) ->
+    [begin Ref=monitor(process,Pid),Pid ! stop,receive {'DOWN',Ref,process,Pid,_} -> ok after 5000 -> ok end end
+     || Pid <- [erase(monitor_follow)],is_pid(Pid)],
+    ba_stream_trace:stop();
 %% Through the Device's tabs, as the apps send it; follow the tab it names.
 command(#{<<"op">> := <<"api">>,<<"request">> := Request},_,_) ->
     ensure_started(),follow(ba_sessions:request(Request));
@@ -315,6 +328,14 @@ location(long_schedule,Info) ->
     case proplists:get_value(in,Info) of {M,F,A} -> io_lib:format("~p:~p/~p",[M,F,A]);_ -> "" end;
 location(_,_) -> "".
 catch_flush() -> case whereis(ba_settings) of undefined -> ok;_ -> ba_settings:flush() end.
+
+follow_monitor(File) ->
+    Line=case ba_device_api:request(#{<<"method">> => <<"monitor">>,<<"follow">> => true}) of
+        #{<<"error">> := null,<<"result">> := Frame} -> json:encode(Frame);
+        #{<<"error">> := Error} -> json:encode(#{error => Error})
+    end,
+    ok=file:write(File,[Line,$\n]),
+    receive stop -> file:close(File) after 1000 -> follow_monitor(File) end.
 
 
 load_chat_timestamp(Us) ->
