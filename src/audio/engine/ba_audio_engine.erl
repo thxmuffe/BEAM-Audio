@@ -65,6 +65,7 @@ program(Builds) ->
 
 init(Opts) ->
     process_flag(trap_exit,true),
+    _=ba_published_state:open(ba_audio_connection_stats),
     {Kind,Port,Crash}=connect(Opts),
     S=#{port => Port,kind => Kind,owner => maps:get(owner,Opts),crash_file => Crash,next => 1,calls => #{},revision => 0,
         clock => maps:get(clock,Opts,fun session_time/1)},
@@ -144,6 +145,9 @@ send(C,#{kind := loopback,port := Socket}) -> ok=gen_tcp:send(Socket,term_to_bin
 event(#{id := Id}=E,#{calls := Calls}=S) ->
     {Pending,Rest}=maps:take(Id,Calls),
     replied(Pending,reply(E),S#{calls := Rest});
+event(#{event := <<"connection_snapshot">>,connections := Rows},S) when is_list(Rows) ->
+    ok=ba_published_state:publish(ba_audio_connection_stats,#{engine => self(),connections => Rows},self()),
+    S;
 event(#{event := <<"duplicate_observations">>}=E,#{owner := Owner}=S) ->
     Target=case Owner of
         undefined -> ba_session_scope:whereis(ba_audio_receiver);

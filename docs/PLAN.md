@@ -17,11 +17,12 @@ history and the 2026-11-21 on-device checklists, is in git history.
 
 ## Now
 
-Finish moving regression diagnostics into published graph data: the graph
-must consume native-published summaries without a separate counter polling
-loop. The regression still directly samples native status and levels; replace
-those requests and unify its Session graph collection with the Monitor/UI
-follow path, preserving audio, stream and teardown assertions.
+Finish moving regression diagnostics into published graph data: native
+connection counters now arrive as published snapshots without polling, but the
+regression still directly samples native status and levels. Replace those
+requests and unify its Session graph collection with the Monitor/UI follow
+path, preserving audio, stream and teardown assertions. Measure the impact of
+native snapshot collection on the packet thread under load.
 
 Build the native engine and compare staggered regression samples, including
 Erlang queue and native execution timings and playback-counter intervals.

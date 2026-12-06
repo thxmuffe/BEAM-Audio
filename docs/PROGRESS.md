@@ -4,13 +4,17 @@
 
 Graph snapshots now read published membership, meter and cached native
 connection counters rather than synchronously querying the Session or native
-engine. The separate counter polling loop has been removed at the owner's
-request; native publication of those counters is not implemented yet, so graph
-counter readings currently report unavailable while the engine is running.
-The focused graph EUnit suite passed 11 tests. This is partial: the regression
-still directly samples the native engine, and its one-shot Session collection
-is not yet the Monitor/UI follow path. The full requested model has not been
-validated in a regression run.
+engine. The native engine now publishes connection snapshots once per second;
+the Device stores them as a published copy. Counters are unavailable until a
+snapshot arrives or when it is stale. The native packet thread collects the
+snapshot, so its effect under load remains to be measured. A rebuilt native
+engine is needed on each platform.
+
+`./scripts/regress-test 50 7` passed in `session-load-audio-ifcxyeu7`: all 49
+listeners received and rendered audio, the on-air and off-air graphs passed,
+and teardown passed. The focused graph EUnit suite also passed 11 tests. This
+is partial: the regression still directly samples native status and levels,
+and its one-shot Session collection is not yet the Monitor/UI follow path.
 
 ## Native status diagnostics — 2026-12-06
 

@@ -638,6 +638,18 @@ void serve(Engine &instance, int in, int out, const std::function<void()> &disco
         out_fd = out;
     }
     instance.duplicates.start();
+    // Publish bounded transport counters to the Device without a polling
+    // command. Snapshot on the packet thread; serialize outside that thread.
+    std::atomic<bool> reporting{true};
+    std::thread reporter([&] {
+        while (reporting.load()) {
+            std::this_thread::sleep_for(std::chrono::milliseconds(1000));
+            if (!reporting.load()) break;
+            json rows;
+            instance.on_packet_thread([&] { rows = instance.ice.connection_stats(); });
+            emit({{"event", "connection_snapshot"}, {"connections", std::move(rows)}});
+        }
+    });
     std::vector<uint8_t> body;
     for (;;) {
         uint8_t header[4];
@@ -663,6 +675,8 @@ void serve(Engine &instance, int in, int out, const std::function<void()> &disco
         emit(reply);
     }
     if (disconnected) disconnected();
+    reporting.store(false);
+    reporter.join();
     instance.duplicates.stop();
     {
         std::lock_guard<std::mutex> lock(out_mutex);
