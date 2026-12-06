@@ -91,7 +91,23 @@ Before going on air the publisher starts its Monitor in follow mode, which
 appends a frame a second (devices, graph, levels, delays, gossip statistics)
 to `monitor-follow.jsonl` in the artifacts until audio stops. The on-air
 phase waits on the newest frame instead of reading every Device, and that
-frame's graph is `connections-on-air.json`. The quiet, playing and off-air
+frame's graph is `connections-on-air.json`. Each new frame prints a live
+counter line, also kept in `progress-on-air.txt`: Devices reported, listeners
+receiving audio (and why the others are not: no stream, two streams, no audio
+yet), and this machine's CPU and memory (macOS through `top`, `vm_stat` and
+`sysctl`, with its own memory pressure level; Linux through `/proc`;
+compressed memory on macOS means memory is short). A second line
+sums the test's own processes by kind (count, resident memory, CPU over the
+last 2 s from the CPU time each used) and spans
+the Devices' VM statistics (Erlang processes, VM memory, longest run queue).
+The same two lines print every 5 s from the first boot (`load 35s: …`), except
+while the on-air counter carries them. Behind them, every 2 s from boot,
+`processes.jsonl` lists each process below the test (from `ps`), and
+`<id>.vm.jsonl` holds that Device's `observer_backend:sys_info/0` counts and
+memory and its five largest Erlang processes by memory (from
+`observer_backend:etop_collect/1`, what `etop` shows). Each Device's log
+output (level `error` and up), including an audio engine's crash report, is kept
+as `<id>.log` beside its `<id>.jsonl` trace. The quiet, playing and off-air
 graphs still read every Device: a read over 5 s, or one cut off by the
 deadline, prints how long the Devices took to answer and how long the merge
 waited and worked (the snapshots reach the merging Device in a file, not on

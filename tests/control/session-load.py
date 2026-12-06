@@ -21,6 +21,7 @@ sys.path.insert(0, str(HERE))
 import local_reception
 from local_sntp import SntpServer
 from session_device import VM_FLAGS, start as start_device
+from machine_load import MachineLoad
 import session_load_audio
 from console_output import result_label
 
@@ -60,7 +61,7 @@ def check_capacity(devices, target):
         raise RuntimeError("Runner has less than 1 GiB available; use a larger runner or --devices.")
 
 
-async def exercise(args, paths, state, url, devices, sntp):
+async def exercise(args, paths, state, url, devices, sntp, load):
     erl = str(local_reception.ERL)
     born = time.monotonic()
 
@@ -73,11 +74,20 @@ async def exercise(args, paths, state, url, devices, sntp):
             env["BA_AUDIO_ENGINE"] = str(args.audio_engine)
         if args.loss:
             env["BA_TEST_LOSS"] = str(args.loss)
-        device = await start_device(erl, *VM_FLAGS, "-noshell", "-pa", *map(str, paths), "-s", "ba_session_probe", "main", env=env)
+        # Each Device's log goes with the audio records, named by its id once known.
+        log = args.audio_output / f"device-{index}.log" if args.audio_seconds else None
+        device = await start_device(erl, *VM_FLAGS, "-noshell", "-pa", *map(str, paths), "-s", "ba_session_probe", "main",
+                                    env=env, log=log)
         devices.append(device)
         device.id = (await asyncio.wait_for(device.read(), timeout=25))["id"]
+        if log:
+            log.rename(log.with_name(f"{device.id}.log"))
         if args.audio_seconds:
             await session_load_audio.probe(device, "load_audio_configure")
+            # This VM's own statistics every 2 s from OTP's collectors, until it exits.
+            path = args.audio_output / f"{device.id}.vm.jsonl"
+            await session_load_audio.probe(device, "vm_stats_follow", path=str(path))
+            load.vm_files.append(path)
         await device.ask("start_runtime")
         return device
 
@@ -189,7 +199,9 @@ async def exercise(args, paths, state, url, devices, sntp):
                 if neighbour in graph and neighbour not in reachable:
                     reachable.add(neighbour)
                     frontier.append(neighbour)
-        if len(reachable) == len(joined) or time.monotonic() >= ready_by:
+        # Stop while there is still time for a whole round: a round cut short
+        # by the deadline would replace this graph with an empty one.
+        if len(reachable) == len(joined) or time.monotonic() + 1 >= ready_by:
             break
         await asyncio.sleep(.5)
     print(f"{result_label(len(reachable) == args.devices)}: Devices reachable over UDP {len(reachable)}/{args.devices}", flush=True)
@@ -263,16 +275,19 @@ async def exercise(args, paths, state, url, devices, sntp):
                       "missing_exchange_startup": await asyncio.gather(*(p.ask("load_startup") for p in no_exchange[:5])),
                       "missing_chat_sample": [p.id for p in no_chat[:5]],
                       "unsynced_clock_sample": unsynced[:5]}), flush=True)
-    audio_ok = not args.audio_seconds or await session_load_audio.exercise(joined, creator, args.audio_seconds, args.audio_output, args.loss)
+    audio_ok = not args.audio_seconds or await session_load_audio.exercise(joined, creator, args.audio_seconds, args.audio_output, args.loss, load)
     return 0 if audio_ok else 1
 
 
 async def run(args, paths, state, url, sntp):
     devices = []
+    # This machine's load, the test's processes and the Devices' VMs, printed every 5 s from boot.
+    load = await MachineLoad(args.audio_output / "processes.jsonl" if args.audio_seconds else None).start(every=5)
     try:
         async with asyncio.timeout(args.timeout):
-            return await exercise(args, paths, state, url, devices, sntp)
+            return await exercise(args, paths, state, url, devices, sntp, load)
     finally:
+        load.stop()
         for device in devices:
             device.close_input()
             if device.process.returncode is None:

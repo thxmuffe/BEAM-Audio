@@ -1,10 +1,12 @@
 %% Disposable integration harness, never packaged as a runtime command endpoint.
 -module(ba_session_probe).
 -export([main/0,crash_child/0]).
+-include_lib("runtime_tools/include/observer_backend.hrl").
 crash_child() -> {ok,spawn_link(fun() -> receive crash -> exit({badmatch,<<"PRIVATE_EXCEPTION">>}) end end)}.
 
 main() ->
-    logger:set_primary_config(level,case os:getenv("BA_TEST_VERBOSE") of false -> critical;_ -> warning end),
+    %% Errors (an audio engine's crash report among them) reach the Device's log file.
+    logger:set_primary_config(level,case os:getenv("BA_TEST_VERBOSE") of false -> error;_ -> warning end),
     {ok,_} = application:ensure_all_started(crypto),
     {Pub,_} = ba_authentication:identity(),
     Id = binary:encode_hex(Pub), Cap = binary:encode_hex(crypto:strong_rand_bytes(16)),
@@ -82,6 +84,11 @@ command(#{<<"op">> := <<"monitor_follow">>,<<"path">> := Path},_,_) ->
         {ok,File}=file:open(Path,[write,raw,binary,exclusive]),Parent ! {self(),opened},follow_monitor(File)
     end),
     receive {Pid,opened} -> put(monitor_follow,Pid),#{ok => true} after 5000 -> exit(Pid,kill),#{error => monitor_follow_not_started} end;
+%% This VM's statistics every 2 s, appended to Path until the VM exits.
+command(#{<<"op">> := <<"vm_stats_follow">>,<<"path">> := Path},_,_) ->
+    Parent=self(),
+    Pid=spawn(fun() -> {ok,File}=file:open(Path,[write,raw,binary,exclusive]),Parent ! {self(),opened},follow_vm(File) end),
+    receive {Pid,opened} -> put(vm_stats_follow,Pid),#{ok => true} after 5000 -> exit(Pid,kill),#{error => vm_stats_not_started} end;
 command(#{<<"op">> := <<"load_audio_stop">>},_,_) ->
     [begin Ref=monitor(process,Pid),Pid ! stop,receive {'DOWN',Ref,process,Pid,_} -> ok after 5000 -> ok end end
      || Pid <- [erase(monitor_follow)],is_pid(Pid)],
@@ -337,6 +344,23 @@ follow_monitor(File) ->
     ok=file:write(File,[Line,$\n]),
     receive stop -> file:close(File) after 1000 -> follow_monitor(File) end.
 
+
+%% OTP's own collectors: observer_backend:sys_info/0 (what Observer's System
+%% tab shows) and etop's per-process sample; the five largest processes by memory.
+follow_vm(File) ->
+    Self=self(),observer_backend:etop_collect(Self),
+    Procs=receive {Self,#etop_info{procinfo=P}} -> P after 1000 -> [] end,
+    Info=observer_backend:sys_info(),
+    Top=lists:sublist(lists:reverse(lists:keysort(#etop_proc_info.mem,Procs)),5),
+    Line=#{at_ms => erlang:system_time(millisecond),
+           vm => maps:from_list([{K,proplists:get_value(K,Info)} || K <- [run_queue,process_count,port_count,ets_count,
+               atom_count,total,processes,binary,code,ets,atom]]),
+           top_memory => [#{pid => list_to_binary(pid_to_list(Pid)),memory => Mem,message_queue => Mq,
+                            name => iolist_to_binary(io_lib:format("~0p",[Name])),
+                            function => iolist_to_binary(io_lib:format("~0p",[Cf]))}
+                          || #etop_proc_info{pid=Pid,mem=Mem,mq=Mq,name=Name,cf=Cf} <- Top]},
+    ok=file:write(File,[json:encode(Line),$\n]),
+    timer:sleep(2000),follow_vm(File).
 
 load_chat_timestamp(Us) ->
     receive

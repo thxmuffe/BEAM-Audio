@@ -1,10 +1,13 @@
+import sys
 import unittest
 import tempfile
 from types import SimpleNamespace
 from unittest.mock import patch
 
-from session_load_audio import check_session_graph, check_stream_teardown, collect_graphs, monitor_progress, graph_audio, speaker_startup
+from session_load_audio import check_session_graph, check_stream_teardown, collect_graphs, monitor_progress, graph_audio, speaker_startup, frame_progress
 from pathlib import Path
+
+MACHINE = "Mac" if sys.platform == "darwin" else "machine"
 
 
 class MonitorProgressTests(unittest.TestCase):
@@ -171,3 +174,75 @@ class GraphDeadlineTests(unittest.IsolatedAsyncioTestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class FrameProgressTests(unittest.TestCase):
+    def test_counts_reports_and_listeners_by_their_active_streams(self):
+        stream = lambda listener, open=True, held=False, sent=10: {
+            "listener": listener, "open": open, "held": held, "audio_sent": sent}
+        graph = {"coverage": {"reported": 4},
+                 "stream_graph": {"edges": [stream("a"), stream("a", held=True), stream("b", sent=0),
+                                            stream("c"), stream("c"), stream("d", open=False)]}}
+        line = frame_progress("on-air", 3.25, graph, ["p", "a", "b", "c", "d"], "p")
+        self.assertEqual(line, "on-air   3.2s: 4/5 Devices reported · audio to 1/4 listeners "
+                               "(1 no stream, 1 two streams, 1 no audio yet)")
+        self.assertEqual(frame_progress("on-air", 0, None, ["p"], "p"), "on-air   0.0s: no Monitor graph yet")
+
+
+class MachineLoadTests(unittest.TestCase):
+    def test_reads_cpu_and_memory_from_macos_top(self):
+        from machine_load import describe, parse_top
+        load = {}
+        from machine_load import parse_vm_stat
+        parse_top("CPU usage: 6.39% user, 10.77% sys, 82.82% idle", load)
+        parse_top("PhysMem: 23G used (2463M wired, 6976M compressor), 364M unused.", load)
+        parse_vm_stat("Mach Virtual Memory Statistics: (page size of 16384 bytes)\n"
+                      "Pages free:                                    32768.\n"
+                      "Pages stored in compressor:                   931792.\n"
+                      "Pages occupied by compressor:                 393216.\n", 24 * 2**30, 2, load)
+        self.assertEqual(describe(load), f"{MACHINE}: CPU 17% · memory 23.5/24.0 GB (6.0 GB compressed) · pressure warning")
+        self.assertEqual(describe({}), "")
+
+    def test_counter_line_carries_the_load(self):
+        self.assertEqual(frame_progress("on-air", 1, None, ["p"], "p", "CPU 98%"),
+                         "on-air   1.0s: no Monitor graph yet · CPU 98%")
+
+    def test_test_processes_are_the_tree_below_this_one(self):
+        from machine_load import add_cpu, describe_tree, descendants, parse_ps
+        rows = parse_ps("  1     0  100   1:48.05 /sbin/launchd\n 10     1  200   0:01.00 python3\n"
+                        " 11    10 2097152 1-00:00:03.00 /opt/otp/erts/bin/beam.smp\n"
+                        " 12    11 1048576   0:01.00 ba_audio_engine\n"
+                        " 13    10 2097152 1:00:00 /opt/otp/erts/bin/beam.smp\n 99     1  300  9:00.00 Safari\n")
+        tree = descendants(rows, 10)
+        self.assertEqual(sorted(row["pid"] for row in tree), [11, 12, 13])
+        self.assertEqual([row["cpu_s"] for row in sorted(tree, key=lambda r: r["pid"])], [86403, 1, 3600])
+        # Over 2 s: 11 used 1 s more, 12 is new (1 s since it started), 13 used 1.4 s more.
+        add_cpu(tree, {11: 86402, 13: 3598.6}, 2)
+        self.assertEqual(describe_tree(tree), "2 beam.smp 4.0 GB 120% · 1 ba_audio_engine 1.0 GB 50%")
+
+    def test_vm_summary_spans_the_devices_newest_samples(self):
+        from machine_load import describe_vms, newest_line
+        vm = lambda count, mb, queue: {"vm": {"process_count": count, "total": mb * 2**20, "run_queue": queue}}
+        self.assertEqual(describe_vms([vm(210, 38, 0), None, vm(530, 95, 12)]),
+                         "BEAM processes 210–530 · memory 38–95 MB · run queue ≤12")
+        self.assertEqual(describe_vms([None]), "")
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "A.vm.jsonl"
+            path.write_text('{"n": 1}\n{"n": 2}\n{"n": 3')
+            self.assertEqual(newest_line(path), {"n": 2})
+            self.assertIsNone(newest_line(Path(directory) / "missing"))
+
+
+class DeviceLogTests(unittest.IsolatedAsyncioTestCase):
+    async def test_logger_lines_go_to_the_log_and_replies_are_queued(self):
+        from session_device import start
+        with tempfile.TemporaryDirectory() as directory:
+            log = Path(directory) / "device.log"
+            script = "print('=ERROR REPORT==== engine exited'); print('{\"id\": \"A\"}'); print('later line')"
+            device = await start(sys.executable, "-c", script, env=None, log=log)
+            self.assertEqual(await device.read(), {"id": "A"})
+            await device.process.wait()
+            await device.reader
+            self.assertEqual(log.read_text(), "=ERROR REPORT==== engine exited\nlater line\n")
+            with self.assertRaises(RuntimeError):
+                await device.read()

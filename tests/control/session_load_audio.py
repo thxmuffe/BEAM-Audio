@@ -74,7 +74,7 @@ async def check_stream_teardown(peers, timeout):
         await asyncio.sleep(min(.5, max(0, deadline - time.monotonic())))
 
 
-async def exercise(peers, publisher, seconds, output, loss=0):
+async def exercise(peers, publisher, seconds, output, loss=0, load=None):
     await asyncio.wait_for(asyncio.gather(*(device_command(p, "policy", key="speaker", value="always")
                            for p in peers if p is not publisher)), seconds)
     _, initial, failures = await collect_graphs(peers, publisher, None, output, "quiet", False, seconds)
@@ -114,7 +114,14 @@ async def exercise(peers, publisher, seconds, output, loss=0):
         began_mono = time.monotonic()
         print(f"On air; collecting graphs (maximum {seconds:g}s)", flush=True)
         monitor_start = time.time_ns() // 1000
-        graph, _, on_air_failures = await collect_graphs(peers, publisher, initial, output, "on-air", True, seconds, follow)
+        if load:
+            load.paused = True  # The counter lines carry it.
+        try:
+            graph, _, on_air_failures = await collect_graphs(peers, publisher, initial, output, "on-air", True,
+                                                             seconds, follow, load)
+        finally:
+            if load:
+                load.paused = False
         monitor_end = time.time_ns() // 1000
         report_checks("On-air graph checks", on_air_failures)
         failures.extend(on_air_failures)
@@ -162,7 +169,7 @@ async def exercise(peers, publisher, seconds, output, loss=0):
     return analyze_audio(graph, playing, publisher.id, initial, began, observed_seconds, output, failures, (monitor_start, monitor_end), seconds, loss)
 
 
-async def collect_graphs(peers, publisher, initial, output, phase, on_air, timeout, follow=None):
+async def collect_graphs(peers, publisher, initial, output, phase, on_air, timeout, follow=None, load=None):
     """With follow (the publisher's Monitor frames), wait on the newest frame
     instead of reading every Device."""
     async def collect():
@@ -170,6 +177,7 @@ async def collect_graphs(peers, publisher, initial, output, phase, on_air, timeo
         attempt = 0
         previous = None
         frames = {"offset": 0, "rest": b"", "latest": None, "count": 0}
+        shown = 0
         graph_read.clear()
         # Leave time for the Monitor's independent collection in the same
         # deadline. Keep only the last snapshot for the later assertions.
@@ -185,6 +193,17 @@ async def collect_graphs(peers, publisher, initial, output, phase, on_air, timeo
                     previous.unlink()
                 previous = path
             expected = neighbours if initial is None else initial
+            if follow and frames["count"] != shown:
+                # A live counter, one line per Monitor frame with this machine's
+                # load beside it, also kept with the run.
+                shown = frames["count"]
+                line = frame_progress(phase, time.monotonic() - started, graph, expected, publisher.id,
+                                      load.text() if load else "")
+                if load and (details := load.details()):
+                    line += f"\n    {details}"
+                print(line, flush=True)
+                with (output / f"progress-{phase}.txt").open("a", encoding="utf-8") as progress:
+                    progress.write(line + "\n")
             graph_errors = (check_session_graph(graph, expected, publisher.id, on_air=on_air) if graph
                             else ["the Monitor has written no graph yet"])
             ready = not graph_errors and (not on_air or on_air_connections_ready(graph, expected, publisher.id))
@@ -240,12 +259,28 @@ def newest_frame_graph(path, frames):
 
 
 def on_air_connections_ready(graph, expected, publisher):
-    edges = graph["stream_graph"]["edges"]
+    return audio_counts(graph, expected, publisher)["receiving"] == len(set(expected) - {publisher})
+
+
+def audio_counts(graph, expected, publisher):
+    """Listeners by their active (open, not held) streams: one sending audio is ready."""
+    edges, counts = graph["stream_graph"]["edges"], Counter()
     for device in set(expected) - {publisher}:
         active = [edge for edge in edges if edge["listener"] == device and edge["open"] and not edge["held"]]
-        if len(active) != 1 or not active[0].get("audio_sent"):
-            return False
-    return True
+        counts["receiving" if len(active) == 1 and active[0].get("audio_sent") else
+               "no stream" if not active else "two streams" if len(active) > 1 else "no audio yet"] += 1
+    return counts
+
+
+def frame_progress(phase, seconds, graph, expected, publisher, load=""):
+    """One line for a Monitor frame: reports so far, listeners receiving audio, and the machine's load."""
+    tail = f" · {load}" if load else ""
+    if not graph:
+        return f"{phase} {seconds:5.1f}s: no Monitor graph yet{tail}"
+    counts = audio_counts(graph, expected, publisher)
+    waiting = ", ".join(f"{counts[k]} {k}" for k in ("no stream", "two streams", "no audio yet") if counts[k])
+    return (f"{phase} {seconds:5.1f}s: {graph.get('coverage', {}).get('reported', 0)}/{len(expected)} Devices reported · "
+            f"audio to {counts['receiving']}/{len(set(expected) - {publisher})} listeners" + (f" ({waiting})" if waiting else "") + tail)
 
 
 def standby_paths_settled(graph, expected, publisher):
