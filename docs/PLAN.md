@@ -196,6 +196,36 @@ changes. Leave the ON AIR publication and its metadata in place.
    Connection graphs are assembled by `src/network/maps/ba_connection_map.erl`.
    The local Device API exposes `connection_graph` for the UI. A wider UI view
    can merge snapshots collected from other Devices when that view is added.
+5. **Recovery over spare inputs (owner idea 2026-12-06; not started).** Now a
+   lost packet is asked for once per open input: the source first, then the
+   held standby 30 ms later (`./scripts/regress-test 5 5 10` exercises it).
+   The idea:
+   keep three inputs open, one sending and two held spares. A re-request
+   never goes to the main input; it goes to both spares at once, one round,
+   no further retries. Measure each spare's answer delay, then keep the main
+   or switch to a spare that is better. In the background, now and then
+   silently replace a spare with another neighbour, so every neighbour's
+   latency is measured over time and reported in the graph. A Device-level
+   handler reads those reports, drops slow neighbours and looks for better
+   ones. Points to settle first:
+   - A spare answers from its history, so its resend delay is a round trip to
+     it, not how early its live stream would arrive (a mirror adds its own
+     upstream). Choose the main by live arrival: briefly resume a spare and
+     compare first copies, as the feed's duplicate comparison already does.
+   - Without loss there are no resends to time. Clock probes (every 250 ms,
+     now only to the source) could go to every input to give each one a
+     steady round-trip reading.
+   - Small Sessions may have no spare; then ask the main once.
+   - A packet lost before the paths split (the publisher's uplink) may be
+     missing on a mirror spare too; only the publisher's history has it.
+     Count which input answered to see whether skipping the main loses
+     packets.
+   - Three inputs per listener: update the "up to two upstream providers"
+     rule (`SESSION_STREAMS.md`, `OPERATION_TIMING.md`).
+   Suggested order: (a) ask both spares at once (the main only without a
+   spare), with per-input answers and delays in the graph; (b) clock probes
+   to every input; (c) choose the main by live arrival, with spare rotation;
+   (d) the Device-level neighbour handler.
 
 ### Device startup
 
@@ -1026,6 +1056,20 @@ grants; per-Session trust differences; boards as replicated logs so a returning
 applications); follow default-device changes on every shell; a playback test
 with a known tone started and stopped by the test (counters alone can pass for
 silence). TURN: see Now.
+
+**Battery (iPhone; estimates from the code 2026-12-06, not measured).** A
+held input costs almost nothing: libjuice consent checks every 4–6 s,
+STUN keepalive every 15 s, the media session's 250 ms Erlang heartbeat, no
+audio packets and no decoding (one shared receiver per SSRC). The parts of
+the spare-input idea above are all small; rotating spares costs one
+connection setup each time, fine every few minutes. Likely real costs: the
+Wi-Fi radio receiving 250 packets/s (4 ms packets keep it from dozing; larger
+packets would trade latency for battery), the engine's packet thread waking
+every 2 ms (`ice.wait` in `engine.cpp`) even when nothing plays (check
+whether it runs while the Session is quiet), decoding and output of the
+playing stream, and the screen. Measure with Xcode's Energy Impact gauge and
+Instruments (Energy Log, Time Profiler, Network) on a real iPhone: idle in a
+Session, listening, listening with three inputs, and in the background.
 
 **Topology.** Clock master on an ON AIR Device: see [Playback clock](#playback-clock-owner-approved-2026-12-01-measure-first).
 
