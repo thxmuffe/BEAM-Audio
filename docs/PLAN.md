@@ -21,20 +21,12 @@ Add further collected audio measurements (dropouts, stop delay) to graph
 nodes' `audio_measurements`, next to speaker startup. Keep current state and
 measurement history apart.
 
-Use the passive engine command/reply and standby-change trace in a future
-50-Device run to investigate startup diagnostic timeouts and a standby that
-was still connecting at snapshot time. The 5/15 trace verification passed.
+Use the standby-change trace in a future 50-Device run to investigate a
+standby that was still connecting at snapshot time.
 
-Finish moving regression diagnostics into published graph data: native
-connection counters now arrive as published snapshots without polling, but the
-regression still directly samples native status and levels. Replace those
-requests and unify its Session graph collection with the Monitor/UI follow
+Unify the regression's Session graph collection with the Monitor/UI follow
 path, preserving audio, stream and teardown assertions. Measure the impact of
-native snapshot collection on the packet thread under load.
-
-Build the native engine and compare staggered regression samples, including
-Erlang queue and native execution timings and playback-counter intervals.
-Decide whether a lighter native status snapshot is justified by measurements.
+the per-second native snapshot on the packet thread under load.
 
 Allow graph collection callers with an explicit expected Device ID set to
 finish when all complete reports arrive; preserve deadline-based collection

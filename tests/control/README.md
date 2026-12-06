@@ -31,15 +31,16 @@ the next phase. Test Device processes and temporary state are cleaned up on
 success or failure; audio trace artifacts remain for inspection.
 Control and audio assertions show their individual pass/fail counts; graph
 phases and remaining per-Device failures are listed separately.
-During audio, the test also times native status and level reads (existing
-500 ms per-call timeout) and requires successful reads within 500 ms. It
-requires at least two samples per Device with no gap over 3 seconds, allowing
-for the one-second polling interval and two native reads. These are diagnostic
-responsiveness checks, not packet deadlines. The on-air Monitor check compares
+The test makes no audio requests of its own. Just before going off air it
+reads every Device's graph snapshot; each node carries `audio`, the counters
+the native engine pushes each second (output callbacks, per-speaker packets,
+late packets, missing frames and jumps, per-capture sent packets and overruns)
+with the Device's published meters. Audio received, tone rendered and the
+publisher's sent packets are asserted from it. The on-air Monitor check compares
 signed graph blocks sent by the Devices with blocks observed by the requester;
 its output and `summary.json` include Device and block counts. A received block
 is not necessarily an accepted or fully reassembled report: graph coverage is
-asserted independently. These measurements include tracing and sampling load.
+asserted independently. These measurements include tracing load.
 
 The repository runner registers this test at 16, 100 and 1000 Devices as
 the regression level: `python3 scripts/run-tests.py --all` runs them after
@@ -171,15 +172,8 @@ The on-air snapshot is retried while paths open; a portion of the collection
 deadline is reserved for the Monitor graph. Standby paths are given time to
 appear, without treating neighbour count alone as proof of available providers.
 
-Native samples are staggered across Devices. Successful status and level
-requests include Erlang queue, native round-trip and native execution timings;
-the 500 ms assertion is unchanged. Timeout requests do not have a completed
-breakdown. The report compares intervals containing status failures against
-changes in late-packet, missing-frame and playback-jump counters; these coarse
-intervals show coincidence, not causation or exact packet loss.
-The test also traces native command names and IDs (not their payloads) and
-prints recent commands around a diagnostic timeout. If a standby is missing
-from the graph, it prints its snapshot edges and later receiver changes.
-Speaker startup is asserted from the on-air graph: each listener's node must
+If a standby is missing from the graph, the test prints its snapshot edges and
+later receiver changes.
+Speaker startup is asserted from the playing graph: each listener's node must
 carry `audio_measurements.speaker_start_ms`, measured by the Device from its
 first `start_speaker` attempt to an open speaker, within the speed limit.

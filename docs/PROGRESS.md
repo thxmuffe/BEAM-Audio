@@ -1,5 +1,20 @@
 # Current implementation and validation
 
+## Audio counters in graph nodes — 2026-12-06
+
+The regression no longer asks the native engine for status or levels. The
+engine's once-per-second push now carries output callbacks and per-speaker and
+per-capture counters, read from atomics on the packet thread; graph snapshots
+carry them with the Device's published meters as `audio` in each node, and
+Monitor reports accept them. The test reads one graph while the tone plays and
+asserts audio received, tone rendered and the publisher's sent packets from it;
+late packets, missing frames, jumps and capture overruns are reported. The
+sampler, its 500 ms request and cadence assertions, `timed_command` and the
+engine command trace were removed. `./scripts/regress-test 5 5` passed in
+`session-load-audio-yax436n3`; it reported 64,512 missing frames across four
+listeners, not yet explained. `ba_audio_worker_tests` and
+`ba_audio_restore_events_tests` fail on this and the previous commit.
+
 ## Speaker startup measurements — 2026-12-06
 
 Each Device now measures speaker readiness itself: the media worker times
