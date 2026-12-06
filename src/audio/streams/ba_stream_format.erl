@@ -109,7 +109,12 @@ compact_ice(Sdp) ->
     Lines=binary:split(Sdp,[<<"\r\n">>,<<"\n">>],[global,trim_all]),
     [U]=[X || <<"a=ice-ufrag:",X/binary>> <- Lines],[P]=[X || <<"a=ice-pwd:",X/binary>> <- Lines],
     Cs=lists:sublist(lists:reverse(lists:sort([C || <<"a=candidate:",L/binary>> <- Lines,C <- candidate(L)])),?CANDIDATES),
-    Ice=#{<<"u">> => U,<<"p">> => P,<<"c">> => Cs},ok=ice(Ice),Ice.
+    Base=#{<<"u">> => U,<<"p">> => P,<<"c">> => Cs},
+    Ice=case binary:match(Sdp,<<"a=end-of-candidates">>) of
+        nomatch -> Base#{<<"done">> => false};
+        _ -> Base
+    end,
+    ok=ice(Ice),Ice.
 candidate(Line) ->
     try
         [_Foundation,<<"1">>,Transport,Prio,Addr,Port,<<"typ">>,Type|_]=binary:split(Line,<<" ">>,[global,trim_all]),
@@ -118,12 +123,12 @@ candidate(Line) ->
         T=index(Type,?TYPES,0),
         [[binary_to_integer(Prio),address(Ip),binary_to_integer(Port),T]]
     catch _:_ -> [] end.
-expand_ice(#{<<"u">> := U,<<"p">> := P,<<"c">> := Cs}) ->
+expand_ice(#{<<"u">> := U,<<"p">> := P,<<"c">> := Cs}=Ice) ->
     Lines=[[<<"a=candidate:">>,integer_to_binary(N),<<" 1 UDP ">>,integer_to_binary(Prio),<<" ">>,ip(Addr),<<" ">>,
             integer_to_binary(Port),<<" typ ">>,lists:nth(T+1,?TYPES),<<"\r\n">>]
         || {N,[Prio,Addr,Port,T]} <- lists:zip(lists:seq(1,length(Cs)),Cs)],
-    iolist_to_binary([<<"a=ice-ufrag:">>,U,<<"\r\na=ice-pwd:">>,P,<<"\r\n">>,Lines,
-                      <<"a=end-of-candidates\r\na=ice-options:ice2\r\n">>]).
+    Done=case maps:get(<<"done">>,Ice,true) of true -> <<"a=end-of-candidates\r\n">>;false -> <<>> end,
+    iolist_to_binary([<<"a=ice-ufrag:">>,U,<<"\r\na=ice-pwd:">>,P,<<"\r\n">>,Lines,Done,<<"a=ice-options:ice2\r\n">>]).
 ice(#{<<"u">> := U,<<"p">> := P,<<"c">> := Cs}=I) when map_size(I)=:=3,is_list(Cs),length(Cs)>=1,length(Cs)=<?CANDIDATES ->
     text(U,256),text(P,256),
     lists:foreach(fun([Prio,Addr,Port,T]) ->
@@ -131,7 +136,8 @@ ice(#{<<"u">> := U,<<"p">> := P,<<"c">> := Cs}=I) when map_size(I)=:=3,is_list(C
         true = is_binary(Addr) andalso (byte_size(Addr)=:=4 orelse byte_size(Addr)=:=16),
         true = is_integer(Port) andalso Port>0 andalso Port<65536,
         true = is_integer(T) andalso T>=0 andalso T<length(?TYPES)
-    end,Cs),ok.
+    end,Cs),ok;
+ice(#{<<"done">> := false}=I) when map_size(I)=:=4 -> ice(maps:remove(<<"done">>,I)).
 address({A,B,C,D}) -> <<A,B,C,D>>;
 address({A,B,C,D,E,F,G,H}) -> <<A:16,B:16,C:16,D:16,E:16,F:16,G:16,H:16>>.
 ip(<<A,B,C,D>>) -> list_to_binary(inet:ntoa({A,B,C,D}));

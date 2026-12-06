@@ -30,6 +30,9 @@ main(_) ->
         More= <<DB/binary,"a=candidate:9999 1 UDP 1 127.0.0.1 9 typ host\r\n">>,
         {ok,_}=ba_audio_engine:command(A,#{op => remote,conn => 1,description => More}),
         {ok,_}=ba_audio_engine:command(A,#{op => remote,conn => 1,description => More}),
+        %% Compact signalling can renumber a candidate after sorting.
+        Renumbered=binary:replace(More,<<"a=candidate:9999 ">>,<<"a=candidate:9998 ">>),
+        {ok,_}=ba_audio_engine:command(A,#{op => remote,conn => 1,description => Renumbered}),
         Complete= <<More/binary,"a=end-of-candidates\r\n">>,
         {ok,_}=ba_audio_engine:command(A,#{op => remote,conn => 1,description => Complete}),
         Took=erlang:monotonic_time(millisecond)-Began,

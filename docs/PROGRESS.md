@@ -1,5 +1,28 @@
 # Current implementation and validation
 
+## 16-Device regression and ICE signalling — 2026-12-06
+
+Incremental ICE descriptions were incorrectly marked complete by the compact
+stream signalling format. Subsequent candidates were rejected by libjuice and
+the provider treated the error as an ICE restart. This explains the connection
+replacement mechanism seen in the failed 16-Device graph. The compact format
+now carries an explicit incomplete marker; descriptions without it remain
+complete. Candidate deduplication ignores renumbered foundations, since the
+compact format sorts and renumbers candidates. Older builds reject the new
+incomplete marker: rebuild all participating Devices together.
+
+The regression now prints pass/fail counts for join, exchanges, chat, clocks,
+UDP reachability, graph phases and individual listener audio assertions, plus
+all per-Device failure reasons. It retains the full JSON counters and report.
+With the same 30-second audio window, the 16-Device run passed: 15/15 listener
+requests, promises, open speakers, audio and rendered tone; both graph checks
+and all control assertions passed. It recorded 30 open streams, 15 standbys,
+four forwarding Devices, two stream deletions and no duplicate observations.
+Artifacts: `builds/test-artifacts/session-load-audio-mfrmbvk0/`. Focused EUnit
+tests (18) and the native ICE gathering test passed. The native engine was
+rebuilt; product apps and remote Devices were not rebuilt or deployed. This
+run does not prove zero packet loss or deadline compliance.
+
 ## Regression command — 2026-12-06
 
 `scripts/regress-test` compiles the control runtime and local Reception before

@@ -218,3 +218,13 @@ compact_ice_keeps_candidates_test() ->
             || N <- lists:seq(1,12)]]),
     #{<<"c">> := Kept}=ba_stream_format:compact_ice(Many),
     ?assertEqual(lists:seq(12,5,-1),[P || [P,_,_,_] <- Kept]).
+
+partial_ice_stays_partial_when_signalled_test() ->
+    Sdp = <<"a=ice-ufrag:abcd\r\na=ice-pwd:0123456789abcdefghijkl\r\n"
+            "a=candidate:1 1 UDP 42 127.0.0.1 5000 typ host\r\n">>,
+    Partial=ba_stream_format:compact_ice(Sdp),
+    ?assertMatch(#{<<"done">> := false},Partial),
+    ?assertEqual(nomatch,binary:match(ba_stream_format:expand_ice(Partial),<<"a=end-of-candidates">>)),
+    Complete=ba_stream_format:compact_ice(<<Sdp/binary,"a=end-of-candidates\r\n">>),
+    ?assertNot(maps:is_key(<<"done">>,Complete)),
+    ?assertNotEqual(nomatch,binary:match(ba_stream_format:expand_ice(Complete),<<"a=end-of-candidates">>)).

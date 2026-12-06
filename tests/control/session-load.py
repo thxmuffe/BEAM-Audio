@@ -215,6 +215,17 @@ async def exercise(args, paths, state, url, devices, sntp):
                       "unsynced_clock_sample": unsynced[:5]}), flush=True)
     control_ok = (len(joined) == len(exchanges) == args.devices and len(delivery_seconds) == args.devices - 1
                   and not unsynced)
+    print("\nControl assertions:", flush=True)
+    checks = [
+        ("Devices joined", len(joined), args.devices),
+        ("Signed peer exchanges", len(exchanges), args.devices),
+        ("Chat recipients", len(delivery_seconds), args.devices - 1),
+        ("Clocks synchronized", len(joined) - len(unsynced), args.devices),
+    ]
+    if args.audio_seconds:
+        checks.append(("Devices reachable over UDP", len(reachable), args.devices))
+    for label, count, expected in checks:
+        print(f"  {'PASS' if count == expected else 'FAIL'}: {label} {count}/{expected}", flush=True)
     audio_ok = not args.audio_seconds or len(joined) == len(reachable) == args.devices and await (
         session_load_audio.exercise(joined, creator, args.audio_seconds, args.audio_output))
     if args.audio_seconds and len(reachable) != args.devices:

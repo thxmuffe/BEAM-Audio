@@ -26,6 +26,8 @@ size and audio duration, use `./scripts/regress-test 16 30`. The native audio
 engine must already be built; see the audio engine build instructions below.
 The command ends with PASS or FAIL and preserves the failing exit status, including
 when preparation fails; detailed audio and graph failures are printed above it.
+Control and audio assertions show their individual pass/fail counts; graph
+phases and remaining per-Device failures are listed separately.
 
 The repository runner registers this test at 16, 100 and 1000 Devices as
 the regression level: `python3 scripts/run-tests.py --all` runs them after

@@ -58,6 +58,7 @@ async def exercise(peers, publisher, seconds, output):
     quiet, initial, failures = await read_graphs(peers, publisher, output / "connections-quiet.json")
     failures.extend(check_session_graph(quiet, initial, publisher.id, on_air=False))
     failures.extend(await check_monitor_graph(publisher, initial, output / "monitor-quiet.json", on_air=False))
+    report_checks("Quiet graph checks", failures)
     await probe(publisher, "load_network_workers_pause", paused=True)
     try:
         frame = await asyncio.wait_for(device_command(publisher, "snapshot"), 2)
@@ -87,9 +88,10 @@ async def exercise(peers, publisher, seconds, output):
             await asyncio.gather(*(probe(p, "load_audio_sample") for p in peers))
             await asyncio.sleep(min(1, max(0, deadline - time.monotonic())))
         graph, _, local_failures = await read_graphs(peers, publisher, output / "connections.json")
-        failures.extend(local_failures)
-        failures.extend(check_session_graph(graph, initial, publisher.id, on_air=True))
-        failures.extend(await check_monitor_graph(publisher, initial, output / "monitor-on-air.json", on_air=True))
+        on_air_failures=local_failures+check_session_graph(graph, initial, publisher.id, on_air=True)
+        on_air_failures.extend(await check_monitor_graph(publisher, initial, output / "monitor-on-air.json", on_air=True))
+        report_checks("On-air graph checks", on_air_failures)
+        failures.extend(on_air_failures)
     except Exception as error:
         print(f"On-air checks interrupted: {error}", flush=True)
         raise
@@ -103,9 +105,13 @@ async def exercise(peers, publisher, seconds, output):
             failures.append(f"off-air cleanup failed: {error}")
         finally:
             await asyncio.gather(*(probe(p, "load_audio_stop") for p in peers))
-    if failures:
-        print("Graph assertions failed:\n  " + "\n  ".join(failures), flush=True)
     return analyze_audio(graph, publisher.id, initial, began, seconds, output, failures)
+
+
+def report_checks(label, failures):
+    print(f"{'FAIL' if failures else 'PASS'}: {label}", flush=True)
+    for failure in failures:
+        print(f"  FAIL: {failure}", flush=True)
 
 
 async def read_graphs(peers, requester, path):
@@ -202,6 +208,23 @@ def analyze_audio(graph, publisher, initial, began, seconds, output, graph_failu
               "devices": rows, "failures": {p: r["failures"] for p, r in rows.items() if r["failures"]}}
     (output / "summary.json").write_text(json.dumps(result, indent=2) + "\n", encoding="utf-8")
     listeners = [row for device, row in rows.items() if device != publisher]
+    print("\nAudio assertions:", flush=True)
+    for label, count in (
+        ("Signed listen request", sum(bool(r["listen_by_neighbour"]) for r in listeners)),
+        ("Matching delivery promise", sum(bool(r["delivery_promises"]) for r in listeners)),
+        ("Speaker opened", sum(r["speaker_open"] for r in listeners)),
+        ("Audio received", sum(r["audio_received"] for r in listeners)),
+        ("Tone rendered", sum(r["rendered_tone"] for r in listeners)),
+    ):
+        print(f"  {'PASS' if count == len(listeners) else 'FAIL'}: {label} {count}/{len(listeners)}", flush=True)
+    problems=Counter(failure for row in rows.values() for failure in row["failures"])
+    if problems:
+        print("  Additional per-device assertion failures:", flush=True)
+        for failure,count in sorted(problems.items()):
+            print(f"    FAIL: {failure} ({count} Device{'s' if count != 1 else ''})", flush=True)
+    else:
+        print("  PASS: All remaining per-device assertions", flush=True)
+    print("Audio and connection counters:", flush=True)
     print(json.dumps({
         "audio_listeners": len(listeners),
         "listeners_who_requested": sum(bool(r["listen_by_neighbour"]) for r in listeners),

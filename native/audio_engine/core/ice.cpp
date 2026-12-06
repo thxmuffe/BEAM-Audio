@@ -101,7 +101,10 @@ void Ice::set_remote(ConnId id, const std::string &description) {
     std::string line;
     while (std::getline(lines, line)) {
         if (!line.empty() && line.back() == '\r') line.pop_back();
-        if (line.rfind("a=candidate:", 0) == 0 && conn.remote_candidates.insert(line).second && conn.remote_set) {
+        // The wire format renumbers foundations when candidate priorities change.
+        // Match the candidate attributes, not that unstable number.
+        if (line.rfind("a=candidate:", 0) == 0 && line.find(' ') != std::string::npos &&
+            conn.remote_candidates.insert(line.substr(line.find(' '))).second && conn.remote_set) {
             if (juice_add_remote_candidate(conn.agent, line.c_str())) fail("invalid ICE candidate");
         }
     }
