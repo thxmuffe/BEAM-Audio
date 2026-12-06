@@ -1,14 +1,17 @@
-%% Public monitoring: one interest announcement, then addressed updates on
-%% change. Local terminal refreshes renew only a local lease, never gossip.
+%% Public monitoring: one interest announcement, then each Device puts its
+%% report on the river when its connections change, at most once a second
+%% (?GAP_MS). Every Device keeps every Device's last report, so a Monitor
+%% starts from them. Local terminal refreshes renew only a local lease.
 -module(ba_monitor_stream).
 -behaviour(gen_server).
--export([start_link/0,follow/0,interest_changed/0,block/5,valid_interest/1]).
+-export([start_link/0,follow/0,interest_changed/0,block/4,valid_interest/1]).
 -export([init/1,handle_call/3,handle_cast/2,handle_info/2,terminate/2]).
 -ifdef(TEST).
 -export([comparable/1,send_changes/2]).
 -endif.
 -define(LEASE_MS,15000).
 -define(BLOCK,720).
+-define(GAP_MS,1000).
 
 start_link() -> gen_server:start_link(ba_session_scope:registration(?MODULE),?MODULE,[],[]).
 follow() ->
@@ -18,8 +21,8 @@ follow() ->
         unknown -> #{}
     end.
 interest_changed() -> gen_server:cast(ba_session_scope:ref(?MODULE),interest_changed).
-block(Author,Watch,Revision,N,Value) ->
-    gen_server:cast(ba_session_scope:ref(?MODULE),{block,Author,Watch,Revision,N,Value}).
+block(Author,Revision,N,Value) ->
+    gen_server:cast(ba_session_scope:ref(?MODULE),{block,Author,Revision,N,Value}).
 valid_interest(#{<<"watch">> := Watch,<<"enabled">> := Enabled}=V) when map_size(V)=:=2,is_boolean(Enabled) ->
     true=ba_hex:valid(Watch,32),ok.
 
@@ -29,40 +32,16 @@ init([]) ->
     [ba_published_state:subscribe(K) || K <-
         [ba_membership_state,ba_direct_path_state,ba_audio_handler_state,ba_audio_receiver_state,ba_media_topology]],
     self() ! interests,
-    {ok,#{watch => undefined,watchers => #{},sent => #{},reports => #{},versions => #{},blocks => #{},scheduled => false,revision => 0}}.
+    {ok,#{watch => undefined,watchers => #{},reports => #{},versions => #{},blocks => #{},scheduled => false,revision => 0}}.
 handle_call(_,_,S) -> {reply,{error,unsupported},S}.
 handle_cast(follow,#{watch := undefined}=S) ->
     Watch=binary:encode_hex(crypto:strong_rand_bytes(16)),
     ba_gossip:promise(<<"monitor_interest">>,#{<<"watch">> => Watch,<<"enabled">> => true}),
     erlang:send_after(?LEASE_MS,self(),lease),
-    {noreply,schedule(S#{watch := Watch,lease => now_ms()+?LEASE_MS})};
+    {noreply,schedule(stored(S#{watch := Watch,lease => now_ms()+?LEASE_MS}))};
 handle_cast(follow,S) -> {noreply,S#{lease => now_ms()+?LEASE_MS}};
 handle_cast(interest_changed,S) -> {noreply,interests(S)};
-handle_cast({block,Author,Watch,Revision,N,#{<<"data">> := Data,<<"more">> := More}},
-            #{watch := Watch,reports := Reports,blocks := Pending}=S) when is_binary(Watch) ->
-    Versions=maps:get(versions,S,#{}),
-    Previous=maps:get(Author,Versions,maps:get(revision,maps:get(Author,Reports,#{}),0)),
-    case Revision>Previous of
-        false -> {noreply,S};
-        true ->
-            {R,Parts}=maps:get(Author,Pending,{Revision,#{}}),
-            case Revision<R of
-                true -> {noreply,S};
-                false ->
-                    Next=case Revision=:=R of true -> Parts;false -> #{} end,
-                    Blocks=Next#{N => {Data,More}},
-                    case complete(Author,Blocks) of
-                        {ok,departed} ->
-                            {noreply,publish(S#{reports := maps:remove(Author,Reports),versions => Versions#{Author => Revision},
-                                blocks := maps:remove(Author,Pending)})};
-                        {ok,Report} ->
-                            {noreply,publish(S#{reports := Reports#{Author => Report#{revision => Revision,
-                                    received_at_ms => erlang:system_time(millisecond)}},versions => Versions#{Author => Revision},
-                                blocks := maps:remove(Author,Pending)})};
-                        _ -> {noreply,S#{blocks := Pending#{Author => {Revision,Blocks}}}}
-                    end
-            end
-    end;
+handle_cast({block,Author,Revision,N,Value},S) -> {noreply,add_block(Author,Revision,N,Value,S)};
 handle_cast(_,S) -> {noreply,S}.
 
 handle_info(interests,S) -> {noreply,interests(S)};
@@ -86,25 +65,28 @@ handle_info({'DOWN',Ref,process,_,_},#{job := Ref}=S) ->
     {noreply,maps:remove(job,S)};
 handle_info(_,S) -> {noreply,S}.
 
-terminate(_,#{watch := Watch,watchers := Watchers,revision := Last}) ->
+terminate(_,#{watch := Watch,revision := Last}=S) ->
     Revision=max(Last+1,erlang:system_time(microsecond)),
-    [send_blocks(Peer,Id,Revision,ba_cose:encode(#{<<"departed">> => true})) || {Peer,Id} <- maps:to_list(Watchers)],
+    [try ba_gossip:observe_now(self,<<"monitor_report:0">>,#{<<"report">> => Revision,
+        <<"data">> => ba_cose:encode(#{<<"departed">> => true}),<<"more">> => false}) catch exit:_ -> ok end
+     || is_map_key(published,S)],
     case Watch of
         undefined -> ok;
         _ -> try ba_gossip:observe_now(self,<<"monitor_interest">>,#{<<"watch">> => Watch,<<"enabled">> => false})
              catch exit:_ -> ok end
     end.
 
-interests(#{sent := Sent}=S) ->
+interests(S) ->
     {Public,_}=ba_authentication:identity(),Self=binary:encode_hex(Public),
     Watchers=maps:from_list([{Peer,Watch} || {Peer,#{<<"enabled">> := true,<<"watch">> := Watch}} <-
         maps:to_list(ba_gossip:values(<<"monitor_interest">>)),Peer=/=Self]),
-    Keys=[{Peer,Watch} || {Peer,Watch} <- maps:to_list(Watchers)],
-    schedule(S#{watchers := Watchers,sent := maps:with(Keys,Sent)}).
+    schedule(S#{watchers := Watchers}).
 
 schedule(#{scheduled := true}=S) -> S;
 schedule(#{watch := undefined,watchers := Watchers}=S) when map_size(Watchers)=:=0 -> S;
-schedule(S) -> erlang:send_after(100,self(),sample),S#{scheduled := true}.
+schedule(S) ->
+    Wait=case maps:find(sent_at,S) of {ok,At} -> At+?GAP_MS-now_ms();error -> 0 end,
+    erlang:send_after(max(100,Wait),self(),sample),S#{scheduled := true}.
 
 local_report() ->
     {ok,#{value := #{capabilities := Caps,audio := Audio}}}=ba_published_state:read(ba_audio_handler_state),
@@ -122,17 +104,21 @@ public_levels(Audio) ->
                 Meter <- [maps:map(fun(_,V) -> round(V) end,maps:with([<<"peak_db">>,<<"rms_db">>],M))]])
     end.
 
-%% Fresh timestamps and increasing packet counters do not change topology.
-comparable(#{capabilities := Caps,snapshot := Snapshot,levels := Levels}) ->
-    Media=lists:sort([E#{<<"native">> := [maps:without([<<"audio_sent">>,<<"audio_send_errors">>],N)
-        || N <- maps:get(<<"native">>,E)]} || E <- maps:get(<<"media">>,Snapshot)]),
-    {maps:remove(<<"revision">>,Caps),maps:remove(<<"at_us">>,Snapshot#{<<"media">> := Media}),Levels}.
+%% Connections only: timestamps, counters, measurements and meters change
+%% all the time and would make reports frequent. A path that starts
+%% sending audio is a change.
+comparable(#{capabilities := Caps,snapshot := Snapshot}) ->
+    Media=lists:sort([E#{<<"native">> := [maps:get(<<"audio_sent">>,N,0)>0 || N <- maps:get(<<"native">>,E)]}
+        || E <- maps:get(<<"media">>,Snapshot)]),
+    {maps:remove(<<"revision">>,Caps),
+     maps:without([<<"at_us">>,<<"audio">>,<<"audio_measurements">>],Snapshot#{<<"media">> := Media})}.
 
-send_changes(#{snapshot := #{<<"device">> := Self}}=Report,#{watchers := Watchers,sent := Sent,revision := Last}=S) ->
+send_changes(#{snapshot := #{<<"device">> := Self}}=Report,#{watchers := Watchers,revision := Last}=S) ->
     Comparable=comparable(Report),Revision=max(Last+1,erlang:system_time(microsecond)),
-    Changes=[{Peer,Watch} || {Peer,Watch} <- maps:to_list(Watchers),maps:get({Peer,Watch},Sent,undefined)=/=Comparable],
-    [send_report(Peer,Watch,Revision,Report) || {Peer,Watch} <- Changes],
-    Next=S#{sent := lists:foldl(fun(Key,Acc) -> Acc#{Key => Comparable} end,Sent,Changes),revision := Revision},
+    Next=case map_size(Watchers)>0 andalso maps:get(published,S,undefined)=/=Comparable of
+        true -> publish_report(Revision,Report),S#{published => Comparable,sent_at => now_ms(),revision := Revision};
+        false -> S#{revision := Revision}
+    end,
     case maps:get(watch,S) of
         undefined -> Next;
         _ ->
@@ -149,20 +135,48 @@ send_changes(#{snapshot := #{<<"device">> := Self}}=Report,#{watchers := Watcher
             end
     end.
 
-send_report(Peer,Watch,Revision,#{capabilities := Caps,snapshot := Snapshot,levels := Levels}) ->
-    Body=ba_cose:encode(#{<<"capabilities">> => Caps,<<"snapshot">> =>
-        ba_cose:encode(maps:without([<<"device">>,<<"session">>],Snapshot)),<<"levels">> => Levels}),
-    send_blocks(Peer,Watch,Revision,Body).
-
-send_blocks(Peer,Watch,Revision,Body) ->
+%% Meters travel in their own levels gossip; the report carries none.
+publish_report(Revision,#{capabilities := Caps,snapshot := Snapshot}) ->
+    Body=ba_cose:encode(#{<<"capabilities">> => Caps,<<"snapshot">> => ba_connection_map:encode_report(Snapshot),
+        <<"levels">> => #{}}),
     Blocks=split(Body),
     case length(Blocks)=<32 of
         true ->
             Last=length(Blocks)-1,
-            [ba_gossip:direct(Peer,<<"monitor_update:",Watch/binary,":",(integer_to_binary(Revision))/binary,":",(integer_to_binary(N))/binary>>,
-                #{<<"data">> => Data,<<"more">> => N<Last}) || {N,Data} <- lists:zip(lists:seq(0,Last),Blocks)];
+            [ba_gossip:observe(self,<<"monitor_report:",(integer_to_binary(N))/binary>>,
+                #{<<"report">> => Revision,<<"data">> => Data,<<"more">> => N<Last}) || {N,Data} <- lists:zip(lists:seq(0,Last),Blocks)];
         false -> logger:warning("Monitor report exceeds the block limit")
     end.
+
+%% Every Device's last report is already kept here; start from those.
+stored(S) ->
+    lists:foldl(fun(N,Acc) ->
+        maps:fold(fun(Author,#{<<"report">> := Revision}=Value,In) -> add_block(Author,Revision,N,Value,In) end,
+                  Acc,ba_gossip:values(<<"monitor_report:",(integer_to_binary(N))/binary>>))
+    end,S,lists:seq(0,31)).
+
+add_block(Author,Revision,N,#{<<"data">> := Data,<<"more">> := More},#{watch := Watch,reports := Reports,blocks := Pending}=S)
+        when is_binary(Watch) ->
+    Versions=maps:get(versions,S,#{}),
+    Previous=maps:get(Author,Versions,maps:get(revision,maps:get(Author,Reports,#{}),0)),
+    {R,Parts}=maps:get(Author,Pending,{Revision,#{}}),
+    case Revision>Previous andalso Revision>=R of
+        false -> S;
+        true ->
+            Blocks=(case Revision=:=R of true -> Parts;false -> #{} end)#{N => {Data,More}},
+            case complete(Author,Blocks) of
+                {ok,departed} ->
+                    publish(S#{reports := maps:remove(Author,Reports),versions => Versions#{Author => Revision},
+                        blocks := maps:remove(Author,Pending)});
+                {ok,Report} ->
+                    publish(S#{reports := Reports#{Author => Report#{revision => Revision,
+                            received_at_ms => erlang:system_time(millisecond)}},versions => Versions#{Author => Revision},
+                        blocks := maps:remove(Author,Pending)});
+                _ -> S#{blocks := Pending#{Author => {Revision,Blocks}}}
+            end
+    end;
+add_block(_,_,_,_,S) -> S.
+
 split(Bin) when byte_size(Bin)=< ?BLOCK -> [Bin];
 split(<<Block:?BLOCK/binary,Rest/binary>>) -> [Block|split(Rest)].
 

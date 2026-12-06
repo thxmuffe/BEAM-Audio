@@ -44,7 +44,10 @@ OS audio (Core Audio, WASAPI, AAudio/Oboe, PipeWire)
   (ba_stream_format, candidates in compact form). ICE itself (candidates, checks, path
   choice, NAT traversal, relay) runs in libjuice in the engine.
 - **Network change.** Notices new addresses (a 2 s check, and at once on the
-  iPhone's path notifications) and starts a new connection (ICE restart); the
+  iPhone's path notifications) and starts a new connection (ICE restart).
+  Tunnels (point-to-point interfaces: VPNs, Xcode's link to a paired iPhone)
+  are not counted: they come and go on their own, and a path through one that
+  dies is caught by ICE consent checks (4–6 s). The
   sender follows. Streams are identified by SSRC and SRTP key, so playback
   continues from the same buffer.
 - **Keys.** Every Session message is sealed for the Session. The sender

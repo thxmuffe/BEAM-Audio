@@ -30,6 +30,7 @@ Source: [neighbour discovery](../src/network/neighbours/ba_neighbours.erl),
 | --- | --- | --- |
 | Signed Device read | Retry once after 2.5 s; maximum 7 s | Bounds waiting for a signed capabilities or diagnostic answer. Exact values' rationale is unrecorded. A caller may use a shorter deadline. |
 | One-shot collection | 2 s idle, 10 s maximum by default | Collect Session answers within a bounded window. Caller can set the maximum up to 120 s. Exact defaults' rationale is unrecorded. |
+| Followed Monitor reports | On a connection change, at most once a second per Device, only while another Device follows | Reports go on the river and every Device keeps every Device's last one, so a Monitor starts from them and reaches Devices any number of hops away. Counters, measurements, meters and timestamps are not changes; a path that starts sending audio is. A 15 s lease ends following. |
 | One-shot graph reports | Until every named neighbour has reported, else the configured maximum | Graph replies may arrive in bursts and span blocks, so an idle gap does not end the collection. No Device knows the whole Session, so it ends as soon as every Device named as a neighbour in the reports so far has reported too (in a connected Session, that is every Device); one that never reports keeps it open to the deadline. |
 
 Source: [Device reads](../src/device/requests/ba_reads.erl) and

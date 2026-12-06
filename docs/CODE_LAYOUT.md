@@ -184,6 +184,7 @@ deployed.
 | Module | Responsibility |
 |---|---|
 | ba_monitor | Session observation for the CLI |
+| ba_monitor_stream | followed Monitor: reports on the river when connections change |
 | ba_inspection | capability and log reads |
 | ba_diagnostics | failure counters |
 | ba_crash_notices | crashes to chat |

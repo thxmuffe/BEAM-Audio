@@ -27,6 +27,14 @@ ice_server_names_reach_library_test() ->
             undefined -> application:unset_env(ba_device,direct_stun_urls) end
     end.
 
+%% A tunnel appearing (Xcode pairing, a VPN) is not a network change.
+tunnels_are_not_part_of_the_network_test() ->
+    Lan=[{"en0",[{flags,[up,broadcast,running,multicast]},{addr,{192,168,1,137}},{addr,{16#fd00,0,0,0,0,0,0,1}}]}],
+    Tunnel={"utun5",[{flags,[up,pointtopoint,running,multicast]},{addr,{16#fddc,16#3cac,16#730,0,0,0,0,2}}]},
+    ?assertEqual([{192,168,1,137},{16#fd00,0,0,0,0,0,0,1}],ba_audio_route:addresses(Lan)),
+    ?assertEqual(ba_audio_route:addresses(Lan),ba_audio_route:addresses(Lan++[Tunnel])),
+    ?assertEqual([],ba_audio_route:addresses([{"en1",[{flags,[up,broadcast,multicast]},{addr,{10,0,0,2}}]}])).
+
 %% The table ba_reception_sup owns, or a temporary one when it is not running.
 turn_table() ->
     case ets:whereis(ba_turn) of

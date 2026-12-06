@@ -5,6 +5,9 @@
 %% Session messages (ba_media_session).
 -module(ba_audio_route).
 -export([ice_config/0,interfaces/0]).
+-ifdef(TEST).
+-export([addresses/1]).
+-endif.
 
 %% STUN for public addresses, TURN relays for networks hole punching cannot
 %% cross (symmetric carrier NAT, Wi-Fi that isolates its clients). TURN relays
@@ -39,9 +42,12 @@ interfaces() ->
 
 discover_interfaces() ->
     {ok,Interfaces}=inet:getifaddrs(),
-    lists:usort([A || {_,Options} <- Interfaces,
-        lists:member(up,proplists:get_value(flags,Options,[])),
-        lists:member(running,proplists:get_value(flags,Options,[])),
+    addresses(Interfaces).
+%% Tunnels (point-to-point: VPNs, Xcode's link to a paired iPhone) come and
+%% go on their own; a change there would restart every audio connection.
+addresses(Interfaces) ->
+    lists:usort([A || {_,Options} <- Interfaces,Flags <- [proplists:get_value(flags,Options,[])],
+        lists:member(up,Flags),lists:member(running,Flags),not lists:member(pointtopoint,Flags),
         {addr,A} <- Options,usable(A)]).
 usable({127,_,_,_}) -> false;
 usable({169,254,_,_}) -> false;

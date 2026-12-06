@@ -1,5 +1,40 @@
 # Current implementation and validation
 
+## Tunnels are not network changes — 2026-12-06
+
+The failing 16-Device run above replaced audio connections in two waves (125
+provider connections for about 45 streams; the passing run made 30). The
+macOS log shows why: `remotepairingd` (Xcode's link to a paired iPhone)
+created and removed tunnel interfaces `utun5`/`utun6`, each with an IPv6
+address, four times in 15 s, and about once a minute since 15:41. Every
+receiver's 2 s address check saw a new network and restarted ICE; providers
+followed. The passing run had no tunnel events. `ba_audio_route` now ignores
+point-to-point interfaces (every `utun` on macOS is one; Wi-Fi and Ethernet
+are not). Unit test: `tunnels_are_not_part_of_the_network_test`. Not yet
+rerun with tunnels coming and going. This narrows the owner's "react to any
+network change" (PLAN Next 1) to changes outside tunnels; a VPN switching on
+or off no longer restarts connections at once.
+
+## Monitor reports on the river — 2026-12-06
+
+Followed Monitor reports were addressed to each watcher. A relay reaches only
+one Device beyond the sender, so in a 16-Device run the 4 Devices three hops
+from the publisher never reached its Monitor (the app's live graph uses the
+same path). Reports now go on the river (`monitor_report:N` blocks, compressed,
+kept by every Device, not saved to disk) and only when a Device's connections
+change, at most once a second, while another Device follows. Counters,
+measurements, meters and timestamps are not changes; a path that starts
+sending is. Meters reach the Monitor through the levels gossip, so the report
+carries none. A new Monitor starts from the reports already kept.
+
+16 Devices, 20 s: two runs. Both saw every audio path ready on the Monitor
+(7.1 s and 5.1 s). The second passed everything with 4–6 reports per Device
+(8,045 block arrivals). The first failed packet re-requests above 1% on 14 of
+15 listeners; it sent 10–12 reports per Device (17,812 arrivals) because
+providers' native connection rows kept disappearing and restarting their
+counters, which turned edges closed and open about once a second. That churn
+is not explained yet. Not measured at 100 or 150 Devices.
+
 ## Quieter response-time reports — 2026-12-06
 
 A 150-Device regression timed out on air: graph reads slowed from about 1 s to
