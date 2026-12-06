@@ -36,7 +36,9 @@ driver, its audio analysis, frame traces, worker-pause checks, per-VM Erlang
 statistics and the load-only probe operations (about 2,000 lines of Python
 and Erlang). At 16 Devices every step passed: joined 1.6 s, graph joined
 2.3 s, on air 0.6 s, playing 2.2 s, off air 0.4 s, silent 2.2 s; nothing left
-running. Not yet run at 100 or 1000.
+running. Not yet run at 100 or 1000. The lost diagnostics come back as
+`beamaudio` features that tests and engineers share (owner); the order is in
+PLAN, "Diagnostics as `beamaudio` features".
 
 ## Neighbour search keeps trying — 2026-12-06
 

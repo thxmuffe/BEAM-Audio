@@ -21,23 +21,32 @@ Add further collected audio measurements (dropouts, stop delay) to graph
 nodes' `audio_measurements`, next to speaker startup. Keep current state and
 measurement history apart.
 
-Use the standby-change trace in a future 50-Device run to investigate a
-standby that was still connecting at snapshot time.
+**Diagnostics as `beamaudio` features (owner 2026-12-06).** The Session load
+regression is now a list of `beamaudio` commands (PROGRESS, "Test Devices
+through the CLI"); it passed at 16 Devices and is not yet run at 100 or 1000.
+Moving to it dropped diagnostics that the old Python driver dug out itself:
+frame traces, the standby-change trace, worker-pause checks, the packet-loss
+mode, per-VM Erlang statistics and Monitor block accounting. They come back
+as CLI functionality that tests use and engineers use on their own Sessions,
+not as test code. In order:
 
-Unify the regression's Session graph collection with the Monitor/UI follow
-path, preserving audio, stream and teardown assertions. Measure the impact of
-the per-second native snapshot on the packet thread under load.
+1. **Explain failures in `monitor --output graph --until`.** For a Device that
+   fails a check or is missing from the graph, read it directly on this
+   machine (startup result, neighbour search state, last errors), so a gossip
+   failure shows its cause and not only "no report from device-7".
+2. **Per-VM statistics in the graph:** Erlang process count, VM memory and run
+   queue as a published field of each Device's report.
+3. **Packet loss:** a `--loss` option and a `playing` condition that requires
+   recovered packets.
+4. **Paused workers:** published state stays readable while its owner is
+   paused; a small Erlang test, since it is a property of one Device.
+5. **Frame traces** only when a real problem needs them; the graph already
+   carries speaker startup, late and missing frames, jumps and longest run.
 
-Allow graph collection callers with an explicit expected Device ID set to
-finish when all complete reports arrive; preserve deadline-based collection
-for callers without that knowledge. Verify missing and multi-block reports
-before using it in the regression. See [operation timing](OPERATION_TIMING.md).
-
-Verify fail-fast regression behavior in a future run, including Device cleanup
-after a failed signed exchange and off-air cleanup after a failed graph check.
-
-The five-Device regression now passes with a five-second limit. Verify the
-revised deadlines and graph retries with a larger Device count when needed.
+The graph collect ends when every named neighbour has reported, after 2 s idle
+or 10 s at most; check at 1000 Devices whether that, and 32 blocks a report,
+are enough. Measure the impact of the per-second native snapshot on the packet
+thread under load.
 
 Graph nodes show available published peak levels; manually verify the graph on
 the target apps, including compact cards, stale readings and Devices with no
@@ -58,13 +67,11 @@ timeouts under load. Provider description requests are now asynchronous and
 coalesced; verify in a future load run, then investigate the still-blocking
 route updates and native engine responsiveness. The run also recorded late
 packets and missing playback frames; separate startup from steady-state timing.
-The load regression now records native read latency and Monitor block progress
-and asserts their completion; see PROGRESS for the first 128-Device results.
-Next isolate native command stalls, gossip collection and tracing overhead before
-changing deadlines. Check whether sampling itself impacts the media path.
+See PROGRESS for the first 128-Device results. Next isolate native command
+stalls and gossip collection before changing deadlines.
 
-Use `./scripts/regress-test` to prepare the local Reception and run the
-200-Device, 90-second audio regression; a complete passing run is still pending.
+`./scripts/regress-test 100 120` runs the regression at 100 Devices with
+audio, 120 s a step; a passing run at that size is still pending.
 The 16-Device audio regression now passes after preserving ICE gathering state
 in stream signalling. Rebuild all participating Devices before testing this
 protocol change; rerun the 200-Device scenario separately when requested.
@@ -198,7 +205,8 @@ changes. Leave the ON AIR publication and its metadata in place.
    can merge snapshots collected from other Devices when that view is added.
 5. **Recovery over spare inputs (owner idea 2026-12-06; not started).** Now a
    lost packet is asked for once per open input: the source first, then the
-   held standby 30 ms later (`./scripts/regress-test 5 5 10` exercises it).
+   held standby 30 ms later (the regression's packet-loss mode exercised it;
+   it returns as a `beamaudio` option, see Now).
    The idea:
    keep three inputs open, one sending and two held spares. A re-request
    never goes to the main input; it goes to both spares at once, one round,

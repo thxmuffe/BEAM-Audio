@@ -57,7 +57,10 @@ fail it, and between steps this machine's CPU and memory (macOS: `top`,
 Devices by kind (count, memory, CPU since the previous step). Each step's
 output, the graphs included, is saved under `builds/test-artifacts/session-load-*`.
 `beamaudio kill device --all` ends every Device and what it started, answering
-or not. On macOS and Windows the tone can be audible.
+or not. On macOS and Windows the tone can be audible. Deeper diagnostics
+(why a Device is missing, VM statistics, packet loss) are planned as
+`beamaudio` features, usable outside the test too; see
+[PLAN](../../docs/PLAN.md#now).
 
 The repository runner registers this test at 16, 100 and 1000 Devices as the
 regression level: `python3 scripts/run-tests.py --all`. A size whose Devices

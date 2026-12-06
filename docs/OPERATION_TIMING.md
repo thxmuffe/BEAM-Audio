@@ -58,10 +58,10 @@ work and native commands can still delay teardown. Sources:
 
 ## Regression time limit
 
-`./scripts/regress-test DEVICE_COUNT SECONDS` uses the supplied seconds for
-the phase deadlines and playback wait. Each graph phase shares its limit
-between local snapshots and the Monitor graph. The off-air command and teardown
-check also share a limit. The limit is a test criterion, not a replacement for
+`./scripts/regress-test DEVICE_COUNT SECONDS` gives each `beamaudio` step
+SECONDS: a command's `--timeout`, and the `--wait` within which
+`monitor --output graph --until` must see its condition (it collects again
+each second until then). The limit is a test criterion, not a replacement for
 the runtime timers above. See [regression usage](../tests/control/README.md).
 
 ## Candidates for measurement
