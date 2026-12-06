@@ -72,8 +72,24 @@ adjustment_needs_a_ready_automatic_writer_and_fresh_reports_test() ->
             ?assertEqual(undefined,maps:get(analysis,Next)),
             expect_no_response()
         end || {Rev,State} <- [{Now,S#{ready := false}},{Now,S#{automatic := false}},
-                               {Now,S#{writer := false}},{Now-8000,S}]]
+                               {Now,S#{writer := false}},{Now-13000,S}]]
     end) end).
+
+stable_measurements_are_coalesced_but_changes_and_refresh_are_sent_test() ->
+    true=register(ba_gossip,self()),
+    try with_state(fun(S) ->
+        A=ba_response_time:report({10,1000000000},S),
+        receive {'$gen_cast',{make,session,<<"response">>,_}} -> ok after 100 -> error(first_report_missing) end,
+        B=ba_response_time:report({10,1000000000},A),
+        receive {'$gen_cast',{make,session,<<"response">>,_}} -> ok after 100 -> error(warmup_report_missing) end,
+        C=ba_response_time:report({10,1100000000},B),
+        receive {'$gen_cast',{make,session,<<"response">>,_}} -> error(stable_report_sent) after 0 -> ok end,
+        D=ba_response_time:report({10,1400000000},C),
+        receive {'$gen_cast',{make,session,<<"response">>,_}} -> ok after 100 -> error(change_not_sent) end,
+        {Mean,_,N}=maps:get(last_sent,D),
+        _=ba_response_time:report({10,1400000000},D#{last_sent := {Mean,erlang:monotonic_time(millisecond)-6000,N}}),
+        receive {'$gen_cast',{make,session,<<"response">>,_}} -> ok after 100 -> error(refresh_not_sent) end
+    end) after unregister(ba_gossip) end.
 
 two_second_delay_settles_under_three_seconds_test() ->
     with_membership(fun() -> with_state(fun(S) ->

@@ -29,17 +29,17 @@ handle_cast({refresh_published_state,ba_audio_handler_state},S) ->
     {noreply,read_levels(S)};
 handle_cast(request_levels,S) ->
     Now=now_ms(),
-    case Now>=maps:get(interest_due,S,Now) of
+    Local=schedule_levels(S),
+    case Now>=maps:get(interest_due,Local,Now) andalso not maps:is_key(interest_timer,Local) of
         true ->
-            %% Other Devices learn of the interest by gossip; this one at once.
-            ba_gossip:observe(session,<<"levels_interest">>,#{<<"requested_ms">> => erlang:system_time(millisecond)}),gen_server:cast(self(),levels_interest),
-            {noreply,S#{interest_due => Now+1000}};
-        false -> {noreply,S}
+            Ref=erlang:start_timer(rand:uniform(250),self(),announce_interest),
+            {noreply,Local#{interest_timer => Ref}};
+        false -> {noreply,Local}
     end;
 handle_cast(levels_interest,S) ->
-    %% Give a newly started native path one sampling cycle. Each distinct
-    %% interest reaches this process at most once through Session membership.
-    erlang:send_after(250,self(),publish_levels),{noreply,S};
+    %% A recent request from any peer satisfies our pending session request.
+    [erlang:cancel_timer(Timer) || {ok,Timer} <- [maps:find(interest_timer,S)]],
+    {noreply,schedule_levels((maps:remove(interest_timer,S))#{interest_due => now_ms()+1000})};
 handle_cast({reported_levels,Author,#{<<"levels">> := Levels,<<"sampled_at_ms">> := Sampled}},S) ->
     Known=maps:get(session_levels,S,#{}),
     Current=maps:get(Author,Known,#{}),Now=now_ms(),
@@ -58,7 +58,12 @@ handle_info(sample,#{owner := Owner}=S) ->
     Diagnostics=maps:get(diagnostic_snapshot,Current,{#{},#{},undefined}),
     Owner ! {audio_observation,self(),View#{levels => levels(Current)},Diagnostics},
     {noreply,read_diagnostics(Current)};
-handle_info(publish_levels,S) ->
+handle_info({timeout,Ref,announce_interest},#{interest_timer := Ref}=S) ->
+    ba_gossip:observe(session,<<"levels_interest">>,#{<<"requested_ms">> => erlang:system_time(millisecond)}),
+    {noreply,(maps:remove(interest_timer,S))#{interest_due => now_ms()+1000}};
+handle_info({timeout,_,announce_interest},S) -> {noreply,S};
+handle_info(publish_levels,S0) ->
+    S=maps:remove(levels_pending,S0),
     %% The note goes to the Session. A per-request Inspect approval does
     %% not authorize broadcasting the Device's meters to other members.
     try ba_device_permission:allowed(inspect) andalso ba_device_config:policy(inspect)=:=always of
@@ -140,3 +145,6 @@ levels(#{level_snapshot := {_,Levels,At}}) ->
 levels(_) -> #{}.
 
 now_ms() -> erlang:monotonic_time(millisecond).
+
+schedule_levels(#{levels_pending := true}=S) -> S;
+schedule_levels(S) -> erlang:send_after(250,self(),publish_levels),S#{levels_pending => true}.

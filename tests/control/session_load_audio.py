@@ -8,6 +8,7 @@ import time
 UPSTREAM_LIMIT = 2
 MONITOR_MAX_MS = 10000
 MONITOR_DEADLINE_S = 12
+SAMPLE_GAP_LIMIT_MS = 3000
 
 
 async def device_command(peer, method, **values):
@@ -89,7 +90,9 @@ async def exercise(peers, publisher, seconds, output):
             await asyncio.sleep(min(1, max(0, deadline - time.monotonic())))
         graph, _, local_failures = await read_graphs(peers, publisher, output / "connections.json")
         on_air_failures=local_failures+check_session_graph(graph, initial, publisher.id, on_air=True)
+        monitor_start = time.time_ns() // 1000
         on_air_failures.extend(await check_monitor_graph(publisher, initial, output / "monitor-on-air.json", on_air=True))
+        monitor_end = time.time_ns() // 1000
         report_checks("On-air graph checks", on_air_failures)
         failures.extend(on_air_failures)
     except Exception as error:
@@ -105,7 +108,7 @@ async def exercise(peers, publisher, seconds, output):
             failures.append(f"off-air cleanup failed: {error}")
         finally:
             await asyncio.gather(*(probe(p, "load_audio_stop") for p in peers))
-    return analyze_audio(graph, publisher.id, initial, began, seconds, output, failures)
+    return analyze_audio(graph, publisher.id, initial, began, seconds, output, failures, (monitor_start, monitor_end))
 
 
 def report_checks(label, failures):
@@ -193,18 +196,48 @@ def reachable(start, links):
     return seen
 
 
-def analyze_audio(graph, publisher, initial, began, seconds, output, graph_failures):
+def analyze_audio(graph, publisher, initial, began, seconds, output, graph_failures, monitor_window):
     cutoff = began + int(seconds * 1_000_000)
     rows = {}
+    monitor_events = []
     for device, neighbours in initial.items():
         with (output / f"{device}.jsonl").open(encoding="utf-8") as trace:
             events = [json.loads(line) for line in trace]
+        monitor_events.extend((device, e) for e in events if monitor_window[0] <= e["at_us"] <= monitor_window[1]
+                              and e["event"] in ("gossip_sent", "gossip_received")
+                              and e.get("topic", "").startswith(("collect_request:", "collect_answer:")))
         rows[device] = summarize(
             sorted((e for e in events if began <= e["at_us"] < cutoff), key=lambda e: e["at_us"]),
             neighbours, device == publisher)
     counts = inspect_connections(graph, publisher, rows, output)
+    progress, progress_failures = monitor_progress(monitor_events, publisher, set(initial))
+    graph_failures.extend(progress_failures)
+    report_checks("Monitor response transmission and arrival", progress_failures)
+    print("Monitor collection progress: " + json.dumps(progress), flush=True)
+    native = {op: [reading for row in rows.values() for reading in row["native_timing"][op]]
+              for op in ("status", "levels")}
+    native_summary = {}
+    print("Native diagnostics assertions (500 ms per request):", flush=True)
+    for op, readings in native.items():
+        errors=sum(r["state"] != "ok" for r in readings)
+        slow=sum(r["state"] == "ok" and r["elapsed_us"] > 500000 for r in readings)
+        durations=sorted(r["elapsed_us"] for r in readings)
+        native_summary[op] = {"attempts": len(readings), "failed": errors, "over_500_ms": slow,
+                              "max_ms": round(max(durations, default=0)/1000, 3),
+                              "p95_ms": round(durations[(len(durations)-1)*95//100]/1000, 3) if durations else None}
+        print(f"  {'PASS' if readings and not errors and not slow else 'FAIL'}: {op}: {len(readings)-errors}/{len(readings)} succeeded, "
+              f"{slow} exceeded 500 ms; "
+              f"p95 {native_summary[op]['p95_ms']} ms, max {native_summary[op]['max_ms']} ms", flush=True)
+    native_ok=all(native[op] and native_summary[op]["failed"] == 0 and native_summary[op]["over_500_ms"] == 0 for op in native)
+    sample_gaps=[row["sample_gap_ms"] for row in rows.values() if row["sample_gap_ms"] is not None]
+    sampling_ok=len(sample_gaps)==len(rows) and max(sample_gaps,default=0)<=SAMPLE_GAP_LIMIT_MS
+    print(f"  {'PASS' if sampling_ok else 'FAIL'}: Sampling cadence: {len(sample_gaps)}/{len(rows)} Devices "
+          f"with at least two samples, max gap {max(sample_gaps,default=0):.1f} ms "
+          f"(limit {SAMPLE_GAP_LIMIT_MS} ms)", flush=True)
     result = {"publisher": publisher, "started_us": began, "seconds": seconds, **counts,
-              "graph_failures": graph_failures,
+              "graph_failures": graph_failures, "monitor_progress": progress, "native_timing": native_summary,
+              "sampling": {"devices_with_two_samples":len(sample_gaps),"max_gap_ms":max(sample_gaps,default=None),
+                           "limit_ms":SAMPLE_GAP_LIMIT_MS},
               "devices": rows, "failures": {p: r["failures"] for p, r in rows.items() if r["failures"]}}
     (output / "summary.json").write_text(json.dumps(result, indent=2) + "\n", encoding="utf-8")
     listeners = [row for device, row in rows.items() if device != publisher]
@@ -241,7 +274,31 @@ def analyze_audio(graph, publisher, initial, began, seconds, output, graph_failu
         **counts, "failed_devices": len(result["failures"]), "graph_failures": len(graph_failures),
         "audio_report": str(output / "summary.json"),
     }), flush=True)
-    return not result["failures"] and not graph_failures
+    return not result["failures"] and not graph_failures and native_ok and sampling_ok
+
+
+def monitor_progress(events, publisher, expected):
+    requests = [e for device,e in events if device == publisher and e["event"] == "gossip_sent"
+                and e["topic"].startswith("collect_request:") and e.get("value", {}).get("kind") == "monitor_graph"]
+    if len(requests) != 1:
+        return {"requests": len(requests)}, [f"Monitor graph request trace: expected one, found {len(requests)}"]
+    request=requests[0]
+    prefix="collect_answer:" + request["topic"].split(":",1)[1] + ":"
+    sent={(e["author"],e["topic"]) for _,e in events if e["event"] == "gossip_sent" and e["topic"].startswith(prefix)}
+    received={(e["author"],e["topic"]) for device,e in events if device == publisher
+              and e["event"] == "gossip_received" and e["topic"].startswith(prefix)}
+    authors={author for author,_ in sent}
+    missing_authors=(expected-{publisher})-authors
+    missing_blocks=sent-received
+    progress={"expected_remote_devices":len(expected)-1,"devices_sent":len(authors),
+              "devices_seen":len({author for author,_ in received}),"blocks_sent":len(sent),
+              "blocks_seen":len(sent & received),"blocks_missing":len(missing_blocks)}
+    failures=[]
+    if missing_authors:
+        failures.append(f"{len(missing_authors)} Devices did not send a graph response during collection")
+    if missing_blocks:
+        failures.append(f"{len(missing_blocks)} sent graph blocks were not observed by the Monitor during collection")
+    return progress,failures
 
 
 def summarize(events, neighbours, is_publisher):
@@ -260,6 +317,8 @@ def summarize(events, neighbours, is_publisher):
     handler_start = {}
     queue_delays = []
     handler_times = defaultdict(list)
+    native_timing = {"status": [], "levels": []}
+    sample_times = []
     final_neighbours = set(neighbours)
     confirmed = set()
     initial_standbys = set()
@@ -318,6 +377,10 @@ def summarize(events, neighbours, is_publisher):
         elif kind == "connection_closed":
             closed_connections[event["conn"]] = event
         elif kind == "sample":
+            sample_times.append(event["at_us"])
+            for op,reading in event.get("native_timing", {}).items():
+                if op in native_timing and reading.get("state") != "unavailable":
+                    native_timing[op].append(reading)
             status = event["status"] or {}
             packet_max = max(packet_max, sum(s["packets"] for s in status.get("speakers", [])))
             callbacks = max(callbacks, status.get("callbacks", 0))
@@ -374,6 +437,9 @@ def summarize(events, neighbours, is_publisher):
         "promised_to_deliver": {p: sorted(attempts) for p, attempts in offered.items()},
         "min_seek_gap_ms": None if seek_gap is None else seek_gap / 1000,
         "min_seek_submission_gap_ms": None if submission_gap is None else submission_gap / 1000,
+        "native_timing": native_timing,
+        "sample_gap_ms": max((b-a for a,b in zip(sample_times,sample_times[1:])),default=None) / 1000
+            if len(sample_times)>=2 else None,
         "gossip_timing": {"seek_queue": timing_sample(queue_delays),
                           **{f"{kind}_handler": timing_sample(times) for kind, times in handler_times.items()}},
         "closed_provider_connections": [

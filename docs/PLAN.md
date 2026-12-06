@@ -17,11 +17,25 @@ history and the 2026-11-21 on-device checklists, is in git history.
 
 ## Now
 
+One-shot Monitor graph reports now compress before gossip and wait through the
+existing collection deadline. The 128-Device run improved from 7 to 102 reports
+but remained incomplete; investigate the 26 missing blocks and host load. Older
+Devices cannot decode compressed one-shot reports, so rebuild peers together.
+
+Playback response reports now coalesce stable measurements and level-interest
+requests can suppress concurrent duplicates. The first 128-Device comparison
+reduced level-interest gossip but still failed Monitor, native responsiveness
+and audio checks; investigate the remaining collection and load bottlenecks.
+
 The 128-Device run exposed synchronous stream-description and route-update
 timeouts under load. Provider description requests are now asynchronous and
 coalesced; verify in a future load run, then investigate the still-blocking
 route updates and native engine responsiveness. The run also recorded late
 packets and missing playback frames; separate startup from steady-state timing.
+The load regression now records native read latency and Monitor block progress
+and asserts their completion; see PROGRESS for the first 128-Device results.
+Next isolate native command stalls, gossip collection and tracing overhead before
+changing deadlines. Check whether sampling itself impacts the media path.
 
 Use `./scripts/regress-test` to prepare the local Reception and run the
 200-Device, 90-second audio regression; a complete passing run is still pending.

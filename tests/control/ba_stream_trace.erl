@@ -63,17 +63,21 @@ trace_message(Message) -> Message.
 sample() ->
     {_,Tracer,_}=get(?MODULE),
     Engine=ba_session_scope:whereis(ba_audio_engine),
+    {Status,StatusTiming}=native(Engine,status),
+    {Levels,LevelsTiming}=native(Engine,levels),
     Tracer ! {sample,erlang:system_time(microsecond),#{engine => pid(Engine),
-        status => native(Engine,status),levels => native(Engine,levels),
+        status => Status,levels => Levels,native_timing => #{status => StatusTiming,levels => LevelsTiming},
         capture => ba_audio_capture:status(broadcast)}},
     #{ok => true}.
 
-native(undefined,_) -> null;
+native(undefined,_) -> {null,#{state => unavailable}};
 native(Engine,Op) ->
-    try ba_audio_engine:command(Engine,#{op => Op},500) of
-        {ok,Value} -> Value;
-        {error,Reason} -> #{error => printable(Reason)}
-    catch exit:Reason -> #{error => printable(Reason)} end.
+    Started=erlang:monotonic_time(microsecond),
+    {Value,State}=try ba_audio_engine:command(Engine,#{op => Op},500) of
+        {ok,Reply} -> {Reply,ok};
+        {error,Reason} -> {#{error => printable(Reason)},error}
+    catch exit:Reason -> {#{error => printable(Reason)},error} end,
+    {Value,#{state => State,elapsed_us => erlang:monotonic_time(microsecond)-Started}}.
 
 stop() ->
     {Trace,Tracer,Monitor}=erase(?MODULE),

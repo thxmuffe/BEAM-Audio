@@ -11,6 +11,9 @@
 -behaviour(gen_server).
 -export([start_link/0,default/0,valid/1,valid_selection/1,current/0,view/0,delay_reports/0,playback_states/0,set/1,setting/0,adjust_response_time/2,activity/3,remote_playback/2,forget_playback/1,reported/2,network_changed/0]).
 -export([setting/1,control/1,select/2,apply_adjustment/3,session_changed/1]).
+-ifdef(TEST).
+-export([report/2]).
+-endif.
 -export([init/1,handle_call/3,handle_cast/2,handle_info/2]).
 -define(MAX_MS,5000).
 -define(MIN_AUTOMATIC_MS,400).
@@ -18,7 +21,9 @@
 -define(IMAX_MS,3000).
 -define(HALF_LIFE_MS,20000).
 -define(PRUNE_BELOW,0.01).
--define(FRESH_MS,7000).
+-define(FRESH_MS,12000).
+-define(REPORT_REFRESH_MS,6000).
+-define(REPORT_CHANGE_NS,25000000).
 -define(SETTLE_UP_MS,5000).
 -define(SETTLE_DOWN_MS,10000).
 %% How long timings stay out after this Device's network changes or its audio
@@ -244,7 +249,7 @@ local_playback(Known,Active,Failed,#{active := Old,started := Previous,failed :=
 start_reporting(S) -> schedule(S#{trickle := ba_trickle:new(?IMIN_MS,?IMAX_MS,1,now_ms())}).
 stop(#{timer := Timer}=S) ->
     cancel_report_timer(Timer),
-    S#{trickle := undefined,timer := undefined}.
+    maps:remove(last_sent,S#{trickle := undefined,timer := undefined}).
 schedule(#{trickle := undefined}=S) -> S;
 schedule(#{trickle := T,timer := Old}=S) ->
     cancel_report_timer(Old),
@@ -263,8 +268,19 @@ report(Measurement,S) ->
         {_,true} -> S;
         {{Count,Sum},false} ->
             Rev=max(now_utc(),maps:get(report_revision,S)+1),
-            ba_gossip:observe(session,<<"response">>,#{<<"count">> => Count,<<"sum_ns">> => Sum}),
-            observe(maps:get(self,S),{Count,Sum},Rev,S#{report_revision := Rev})
+            Mean=Sum/Count,Now=now_ms(),
+            Send=case maps:get(last_sent,S,undefined) of
+                undefined -> true;
+                {Previous,At,N} -> N<2 orelse abs(Mean-Previous)>=?REPORT_CHANGE_NS orelse Now-At>=?REPORT_REFRESH_MS
+            end,
+            Next=case Send of
+                true ->
+                    ba_gossip:observe(session,<<"response">>,#{<<"count">> => Count,<<"sum_ns">> => Sum}),
+                    Sent=case maps:get(last_sent,S,undefined) of undefined -> 1;{_,_,N0} -> N0+1 end,
+                    S#{last_sent => {Mean,Now,Sent}};
+                false -> S
+            end,
+            observe(maps:get(self,S),{Count,Sum},Rev,Next#{report_revision := Rev})
     end.
 
 %% Independent listeners must report even when another listener saw a

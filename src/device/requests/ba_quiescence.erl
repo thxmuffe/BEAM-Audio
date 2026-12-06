@@ -31,7 +31,7 @@ request(_Author,Id,#{<<"kind">> := Kind,<<"expires_ms">> := Expires}) ->
     end),ok.
 
 send_answer(<<"monitor_graph">>,Id,Snapshot,Expires) ->
-    Blocks=split(ba_cose:encode(maps:without([<<"device">>,<<"session">>],Snapshot))),
+    Blocks=split(ba_connection_map:encode_report(Snapshot)),
     case length(Blocks)=< ?GRAPH_BLOCKS of
         true ->
             Last=length(Blocks)-1,
@@ -80,11 +80,14 @@ handle_call({collect,Kind,Value,Idle,MaxMs,Limit},From,S)
     Self=binary:encode_hex(Public),
     Now=erlang:monotonic_time(millisecond),
     Expires=erlang:system_time(millisecond)+MaxMs,
-    Timer=erlang:start_timer(min(Idle,MaxMs),self(),{idle,Id}),
+    %% Graph blocks can arrive in bursts under load; use the full existing
+    %% deadline instead of declaring the graph complete during a quiet gap.
+    Wait=case Kind of <<"monitor_graph">> -> MaxMs;_ -> min(Idle,MaxMs) end,
+    Timer=erlang:start_timer(Wait,self(),{idle,Id}),
     Max=erlang:start_timer(MaxMs,self(),{deadline,Id}),
     ba_gossip:observe(session,<<"collect_request:",Id/binary>>,#{<<"kind">> => Kind,<<"expires_ms">> => Expires}),
     {noreply,S#{Id => #{from => From,kind => Kind,limit => Limit,rows => #{Self => row(Self,Value)},blocks => #{},
-                         timer => Timer,max => Max,idle => Idle,deadline => Now+MaxMs,expires => Expires}}};
+                         timer => Timer,max => Max,idle => Wait,deadline => Now+MaxMs,expires => Expires}}};
 handle_call(_,_,S) -> {reply,{error,unsupported},S}.
 
 handle_cast({answer,Author,Id,#{<<"expires_ms">> := Expires}=Value},S) ->

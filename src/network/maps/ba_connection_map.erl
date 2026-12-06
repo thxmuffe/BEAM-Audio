@@ -3,7 +3,7 @@
 %% cross a JSON boundary without carrying worker state or credentials.
 -module(ba_connection_map).
 -export([local/0,snapshot/0,merge/1,statistics/1,report/0,decode_report/3]).
--export([session/0,session/1,reported/2,start_collect/2,finish_collect/1,with_presence/3]).
+-export([session/0,session/1,reported/2,start_collect/2,finish_collect/1,with_presence/3,encode_report/1]).
 
 local() ->
     case snapshot() of
@@ -76,16 +76,39 @@ report() ->
         || #{<<"native">> := Native}=E <- maps:get(<<"media">>,Snap)],
     Snap#{<<"media">> := Media}.
 
+%% One-shot graph reports repeat public IDs and metadata; compression reduces
+%% the number of signed gossip blocks while retaining the same graph schema.
+encode_report(Snapshot) ->
+    Raw=ba_cose:encode(maps:without([<<"device">>,<<"session">>],Snapshot)),
+    Compressed=zlib:compress(Raw),
+    case byte_size(Compressed)+1<byte_size(Raw) of true -> <<0,Compressed/binary>>;false -> Raw end.
+
 decode_report(Data,Device,Session) ->
     try
         #{<<"at_us">> := At,<<"direct">> := Direct,<<"neighbours">> := Neighbours,<<"relayed">> := Relayed,
-          <<"media">> := Media,<<"errors">> := Errors}=Report=ba_cose:decode(Data),
+          <<"media">> := Media,<<"errors">> := Errors}=Report=ba_cose:decode(report_data(Data)),
         true=is_integer(At) andalso At>0 andalso map_size(Report)=:=6,
         true=lists:all(fun(Id) -> ba_hex:valid(Id,64) end,Direct++Neighbours++Relayed),
         true=lists:all(fun(E) -> lists:member(E,[<<"media_worker_unavailable">>,<<"native_connections_unavailable">>]) end,Errors),
         true=lists:all(fun valid_endpoint/1,Media),
         {ok,Report#{<<"device">> => Device,<<"session">> => Session}}
     catch error:_ -> error end.
+
+report_data(<<0,Compressed/binary>>) ->
+    Z=zlib:open(),
+    try ok=zlib:inflateInit(Z),inflate_report(Z,Compressed,0,[])
+    after zlib:close(Z) end;
+report_data(Data) -> Data.
+
+inflate_report(Z,Input,Size,Chunks) ->
+    {Status,Output}=zlib:safeInflate(Z,Input),
+    Next=Size+iolist_size(Output),
+    true=Next=<131072,
+    case Status of
+        finished -> iolist_to_binary(lists:reverse([Output|Chunks]));
+        continue when Next=:=Size -> error(invalid_compressed_report);
+        continue -> inflate_report(Z,<<>>,Next,[Output|Chunks])
+    end.
 
 valid_endpoint(#{<<"peer">> := Peer,<<"role">> := Role,<<"attempt">> := Attempt,
                  <<"open">> := Open,<<"connected">> := Connected,<<"held">> := Held,<<"native">> := Native}=E) ->

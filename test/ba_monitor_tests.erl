@@ -1,6 +1,20 @@
 -module(ba_monitor_tests).
 -include_lib("eunit/include/eunit.hrl").
 
+level_interest_from_peer_cancels_pending_request_test() ->
+    true=register(ba_gossip,self()),
+    try
+        {noreply,Requested}=ba_audio_observer:handle_cast(request_levels,#{}),
+        Timer=maps:get(interest_timer,Requested),
+        {noreply,Coalesced}=ba_audio_observer:handle_cast(levels_interest,Requested),
+        ?assertNot(maps:is_key(interest_timer,Coalesced)),
+        ?assertMatch(#{levels_pending := true},Coalesced),
+        {noreply,Coalesced}=ba_audio_observer:handle_info({timeout,Timer,announce_interest},Coalesced),
+        receive {'$gen_cast',{make,session,<<"levels_interest">>,_}} -> error(redundant_interest)
+        after 0 -> ok end,
+        {noreply,Coalesced}=ba_audio_observer:handle_cast(request_levels,Coalesced)
+    after unregister(ba_gossip) end.
+
 rate_includes_bursts_between_refreshes_and_uses_actual_elapsed_time_test() ->
     F=fun(Total) -> #{<<"device">> => <<"D">>,<<"session">> => #{<<"session">> => <<"S">>},
         <<"gossip_stats">> => #{<<"received">> => Total,<<"last_second">> => 1,<<"rejected">> => 0}} end,

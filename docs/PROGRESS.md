@@ -1,6 +1,111 @@
 # Current implementation and validation
 
+## Monitor graph collection at 128 Devices — 2026-12-06
+
+In `session-load-audio-tud6zq3p`, graph blocks continued to arrive after the
+collector had ended on a two-second idle gap, and 327 signed blocks were flooded
+through the Session. One-shot graph reports are now compressed before being
+split into gossip blocks; the decoder still accepts uncompressed reports and
+limits decompressed output to 128 KiB. Graph collections use their existing
+maximum deadline rather than stopping on an idle gap. This affects one-shot
+full graph reads, which may now take the full configured collection time; the
+continuous Monitor and UI follow path is unchanged. Older Devices cannot decode
+compressed one-shot reports, so rebuild all peers before using full collection.
+
+63 focused graph, Monitor and gossip EUnit tests passed, including compressed
+and legacy round trips and an oversized decompression rejection. The requested
+128-Device/30-second regression (`session-load-audio-kfkp31__`) still failed.
+It assembled 102/128 on-air reports in 10.62 s, versus 7/128 previously. All
+127 remote Devices sent 131 blocks, of which 105 were observed and 26 missed
+during the collection; the previous run sent 327 and observed 38. Quiet graph
+coverage was 128/128 in 10.03 s. All 127 listeners requested, received and
+rendered tone, but stream/graph assertions and native responsiveness checks
+failed (53/1368 status reads failed, 10/1368 level reads failed, with 6 slow
+successful reads for each; maximum sample gap 4225.2 ms). The comparison is one
+run each and does not establish a causal effect on audio. Further investigation
+is needed for missing blocks, trace/host load and the remaining audio failures.
+
+## Playback gossip comparison — 2026-12-06
+
+Listeners still measure locally on the existing Trickle schedule. They send
+the first two response batches for automatic-response warmup, then send when
+the mean moves by at least 25 ms from the last transmitted mean or after six
+seconds without a report (the next sample can be up to roughly three seconds
+later). Freshness is 12 seconds to accommodate that cadence. Local observations
+remain current, and stopping playback clears the sent baseline. Level-interest
+requests are delayed by a random 0–250 ms; a recently received peer request
+suppresses a pending local announcement. Local and remote meter publishing is
+coalesced for 250 ms. This keeps the existing wire format and inspect policy.
+38 focused EUnit tests passed, including changes, stable measurements, refresh
+and coalescing. Automatic adjustment tests pass; real network reaction time
+under load has not been measured separately.
+
+The requested 128-Device, 30-second regression (`session-load-audio-tud6zq3p`)
+failed: control and quiet graph passed, 126/127 listeners received and rendered
+audio, and the on-air Monitor assembled only 7/128 reports. It observed 38/327
+graph blocks; 289 were missing during collection. Native status reads failed
+42/1423 and levels 23/1423, plus five and two successful reads respectively
+exceeded 500 ms; maximum sampling gap was 4383 ms. Nine streams were deleted.
+
+Compared with `session-load-audio-5tswg5md` (same 128/30 command), level-interest
+records fell from 125 to 33 and their arrivals including duplicates from 66,476
+to 17,632. Response records rose from 834 to 953 while the number of reporting
+listeners rose from 93 to 126; in the last ten seconds reports per reporting
+listener fell from 3.23 to 2.63. Most consecutive transmitted means differed
+by at least 25 ms, so the change did not eliminate response traffic under this
+unstable workload. Audio improved from 93/127 to 126/127, while Monitor reports
+fell from 72/128 to 7/128; this single-run comparison does not establish cause.
+These counts include tracing overhead and are not byte or network-capacity
+measurements. Product apps and remote Devices were not rebuilt or deployed.
+
+## Load-test measurements — 2026-12-06
+
+The Session regression now records elapsed monotonic time and outcome for each
+native status and levels read; it prints counts, p95 and maximum and asserts
+success within the existing 500 ms timeout. It also checks each Device has at
+least two samples and no sampling gap over 3 seconds. On-air Monitor diagnostics
+count distinct graph-response authors and blocks signed and observed by the
+requester during collection; missing authors and blocks fail the test, alongside
+the existing accepted-report coverage and deadline assertions. The counts are
+saved in `summary.json`, including individual native readings and sample gaps.
+They measure the instrumented run, not unloaded engine or network latency.
+
+In `session-load-audio-5tswg5md`, control and quiet graph checks passed for
+128 Devices. The on-air Monitor assembled 72/128 reports; all 127 other
+Devices sent 336 graph blocks, 196 were observed and 140 were not observed
+during the collection. Native status reads succeeded 1459/1524 times (p95
+443.616 ms, max 1014.192 ms); levels succeeded 1488/1524 times (p95 236.148 ms,
+max 856.866 ms). Audio reached and rendered tone on 93/127 listeners; the run
+failed. The sampling-gap and successful-read-over-500-ms checks were added
+while that run was already executing, so checked afterward from its raw trace:
+59 Devices exceeded the 3-second sampling gap (maximum 3561.844 ms), and three
+successful status reads and one level read exceeded 500 ms. The new checks
+have not yet been exercised in a second full run. Two targeted Python tests,
+Erlang trace compilation and Python syntax checks passed.
+
 ## 128-Device load investigation — 2026-12-06
+
+In the subsequent 128-Device run (`session-load-audio-3w9nvxye`), all 127
+listeners received audio, 124 measured tone, and the direct graph connected all
+Devices. Six stream workers closed (down from 294); no description timeout was
+recorded, while one route-update timeout and one native remote-command timeout
+remained. The three listeners without a measured tone opened speakers at
+27.2–28.6 seconds and reported fresh audio at 27.6–29.9 seconds, near the
+30-second cutoff. That timing may explain a missed sample, but does not prove
+that the tone would have been measured later.
+
+For the on-air Monitor request all 127 remote Devices signed graph blocks:
+334 blocks in total. The requester saw blocks from 70 authors, but could
+reassemble only 55 remote reports plus its own within the collection window.
+These are session-wide gossip records, which every neighbour forwards; trace
+input also included 456,131 received `response` records during the audio
+window. These counts include duplicate arrivals, not unique gossip messages.
+The run's trace files totalled 536 MB (64 Devices: 142 MB), and 195 native
+status and 176 level samples timed out across the 128-Device run. The test
+recorded 15 samples per Device instead of 29 at 64 Devices. This shows
+substantial diagnostic and system load, but the available trace does not
+identify whether the engine, OS audio, scheduling, gossip or tracing caused
+the slow reads or missing blocks. Do not treat a longer deadline as a fix.
 
 The owner's 30-second `session-load-audio-x70lsqh4` run joined all 128 and
 delivered audio to all 127 listeners at least once, but failed audio graph and

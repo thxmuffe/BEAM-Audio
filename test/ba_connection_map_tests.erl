@@ -1,6 +1,18 @@
 -module(ba_connection_map_tests).
 -include_lib("eunit/include/eunit.hrl").
 
+compressed_graph_report_roundtrip_and_limit_test() ->
+    Device=binary:copy(<<"A">>,64),Peer=binary:copy(<<"B">>,64),Attempt=binary:copy(<<"C">>,32),
+    Remote=(snapshot(Peer,[Device],[endpoint(<<"provider">>,Device,Attempt,false,1)]))#{<<"relayed">> => []},
+    Encoded=ba_connection_map:encode_report(Remote),
+    ?assertMatch(<<0,_/binary>>,Encoded),
+    ?assertEqual({ok,Remote},ba_connection_map:decode_report(Encoded,Peer,<<"session">>)),
+    Legacy=ba_cose:encode(maps:without([<<"device">>,<<"session">>],Remote)),
+    ?assertEqual({ok,Remote},ba_connection_map:decode_report(Legacy,Peer,<<"session">>)),
+    Bomb=zlib:compress(binary:copy(<<0>>,131073)),
+    ?assertEqual(error,ba_connection_map:decode_report(<<0,Bomb/binary>>,Peer,<<"session">>)),
+    ?assertEqual(error,ba_connection_map:decode_report(<<0,1,2>>,Peer,<<"session">>)).
+
 reports_one_sided_edges_in_a_local_graph_test() ->
     A=snapshot(<<"a">>,[<<"b">>],[endpoint(<<"provider">>,<<"b">>,<<"attempt">>,true,7)]),
     {ok,Graph}=ba_connection_map:merge([A]),

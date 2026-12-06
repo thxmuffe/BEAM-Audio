@@ -28,6 +28,15 @@ The command ends with PASS or FAIL and preserves the failing exit status, includ
 when preparation fails; detailed audio and graph failures are printed above it.
 Control and audio assertions show their individual pass/fail counts; graph
 phases and remaining per-Device failures are listed separately.
+During audio, the test also times native status and level reads (existing
+500 ms per-call timeout) and requires successful reads within 500 ms. It
+requires at least two samples per Device with no gap over 3 seconds, allowing
+for the one-second polling interval and two native reads. These are diagnostic
+responsiveness checks, not packet deadlines. The on-air Monitor check compares
+signed graph blocks sent by the Devices with blocks observed by the requester;
+its output and `summary.json` include Device and block counts. A received block
+is not necessarily an accepted or fully reassembled report: graph coverage is
+asserted independently. These measurements include tracing and sampling load.
 
 The repository runner registers this test at 16, 100 and 1000 Devices as
 the regression level: `python3 scripts/run-tests.py --all` runs them after
