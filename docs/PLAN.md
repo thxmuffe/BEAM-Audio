@@ -17,6 +17,17 @@ history and the 2026-11-21 on-device checklists, is in git history.
 
 ## Now
 
+Azure Device-count operations now finish with the Device list, then status,
+including CPU busy percentage, load averages and CPU count. Focused local
+checks cover ordering, failure handling and the probe protocol; no Azure
+placement or live status request was run for this change.
+
+iPhone repeated drops (2026-12-07 01:33 Helsinki): new network diagnostics show
+resets with identical recorded old/new path properties, both using Wi-Fi en0.
+Next narrow the host's network-change trigger to connectivity-relevant changes;
+check routes/addresses as well as interface type before suppressing updates.
+The diagnostic change itself did not alter the broad NWPath comparison.
+
 Session graph/Monitor refreshes now use bounded fresh collections, replacing
 the retained `monitor_report` subscription. UI: five-second collection every
 ten seconds while open; CLI: up to five seconds collecting plus a five-second

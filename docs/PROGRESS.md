@@ -1,5 +1,49 @@
 # Current implementation and validation
 
+## Azure post-placement diagnostics — 2026-12-07
+
+Every `--devices N` operation now ends with the Device list first and VM status
+last, including zero and unchanged counts. Placement failures still attempt
+both diagnostics and retain the original error; a list failure does not skip
+status. Preview output explicitly labels diagnostics as current state.
+
+Status now includes a one-second host CPU busy sample, 1/5/15-minute load
+averages and logical CPU count. The controller sends a read-only Python probe
+through the existing Azure Run Command request, so existing VMs need no new
+Device release. Both multi-Device and one-Device VM modes are supported.
+
+Validation: seven focused local tests for diagnostic order/failures, both VM
+modes, Linux CPU accounting and the compressed status protocol. No Azure
+operation or live VM validation was performed; no iPhone code changed here.
+
+## iPhone neighbour drops, new diagnostic evidence — 2026-12-07
+
+Fresh five-second list through OpenSound reached 12 Azure Devices and two Macs,
+but no iPhone. A full phone runtime-log transfer began returning a flood of
+older `udp_error/enotconn` warnings, then timed out; the CLI removed its partial
+output. A small direct read through OpenSound also timed out. A temporary named
+Inspector subsequently retrieved file metadata and the last 8 KiB through the
+signed log-read API; it was stopped after inspection.
+
+The new fields are active on the phone. At 01:32:35, 01:33:17 and 01:33:20
+Helsinki time, `Network changed:` records explicitly say
+`path_changed_without_visible_property_change`. Both previous/current maps
+are identical: satisfied, uses Wi-Fi on en0, IPv4/DNS true, IPv6 false,
+expensive/constrained false, same available interfaces and Apple description.
+The description lists cellular as an opportunistic fallback, not the current
+used interface. Each event immediately restarts direct paths and Reception;
+the log then records failed neighbours and setup expiry. These samples do not
+show a switch from Wi-Fi to cellular.
+
+The host still triggers reconnection on any unequal NWPath; logging was added
+without changing that policy. Evidence points to an overly broad restart
+trigger. Identical logged properties do not prove all underlying route/address
+state is identical; inspect connectivity-relevant properties before choosing
+a filter. No implementation change or phone deployment in this investigation.
+Evidence: `/private/tmp/iphone-drops-latest-tail.log`,
+`/private/tmp/iphone-drops-log-{metadata,tail-response}.json` and
+`/private/tmp/iphone-drops-devices.json`.
+
 ## Fresh Session graph and Monitor collections — 2026-12-07
 
 Removed the retained-report subscription: `ba_monitor_stream`, its supervisor

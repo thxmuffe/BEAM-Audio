@@ -194,7 +194,8 @@ def list_entry_points(az, scope):
         for n in lab_placement.parse_numbers(vm["numbers"] or ""):
             lines[n] = f"{NAME}-{n}: http://{vm['ip']}:{8765 + n}/  ({vm['name']})"
     if not lines:
-        raise RuntimeError("no Device VMs: run --devices N first")
+        print("No Device VMs remain.", flush=True)
+        return
     for n in sorted(lines):
         print(lines[n], flush=True)
 
@@ -328,7 +329,6 @@ def new_devices(az, scope, count, data, key, state, what_if, assets=None):
         # Nothing to create; a front end passed in still goes to every Device.
         if assets and count and not what_if:
             upload_web(az, scope, lab_vms(az, scope), key, state, assets)
-            list_entry_points(az, scope)
         return
     names = ", ".join(f"{NAME}-{i}" for i in missing) if len(missing) <= 4 else f"{len(missing)} Devices"
     if not deploy_vms(az, scope, data, key, state, missing, count, "", "new-device", data["devices_vm_size"], what_if,
@@ -339,7 +339,6 @@ def new_devices(az, scope, count, data, key, state, what_if, assets=None):
           "Remove them with --devices 0 or --tear.", flush=True)
     if assets:
         upload_web(az, scope, lab_vms(az, scope), key, state, assets)
-        list_entry_points(az, scope)
     else:
         print("No front end was copied (pass --web-assets); each Device still serves its API.", flush=True)
 
@@ -443,8 +442,6 @@ def packed_devices(az, scope, count, data, key, state, what_if, assets=None, max
     problems = lab_placement.check_connected(ops, hosts, count) if count else {}
     if assets and hosts:
         upload_web(az, scope, [ops.vms[h.name] for h in hosts], key, state, assets)
-    if hosts:
-        list_entry_points(az, scope)
     print(f"{count} Devices on {len(hosts)} VMs: " + ", ".join(repr(h) for h in hosts) if count
           else "No Device VMs remain.", flush=True)
     if problems:
@@ -452,15 +449,11 @@ def packed_devices(az, scope, count, data, key, state, what_if, assets=None, max
         raise RuntimeError(f"{len(problems)} Devices are not connected yet: {first}")
 
 
-def run_host_status(az, scope, name):
+def run_host_status(az, scope, name, single_device=0):
     # Run Command returns only the last 4 KiB. Compress the per-Device JSON
     # and label it so it can be extracted from Azure's stdout/stderr wrapper.
-    script = """set -e
-status=$(/usr/local/bin/lab-host status)
-printf 'LAB_STATUS='
-printf '%s' "$status" | gzip -c | base64 -w 0
-printf '\\n'
-"""
+    probe = (HERE / "azure/status.py").read_text(encoding="utf-8")
+    script = f"python3 - {single_device} <<'PY'\n{probe}\nPY\n"
     result = json.loads(command([az, "vm", "run-command", "invoke", *scope,
         "--name", name, "--command-id", "RunShellScript", "--scripts", script, "-o", "json"], True).stdout)
     output = "\n".join(item.get("message", "") for item in result.get("value", []))
@@ -471,22 +464,27 @@ printf '\\n'
 
 
 def lab_status(az, scope):
-    """What each VM that runs several Devices says: which are up, which wait for memory."""
-    vms = host_vms(az, scope)
+    """Read Device state, memory, CPU usage and load from every lab VM."""
+    vms = host_vms(az, scope) + [dict(vm, single_device=device_number(vm["name"])) for vm in lab_vms(az, scope)]
+    vms.sort(key=lambda vm: device_number(vm["name"]))
     if not vms:
-        print("No VMs that run several Devices.")
+        print("No Device VMs remain.")
         return
     failed = []
     for vm in vms:
         try:
-            status = run_host_status(az, scope, vm["name"])
+            status = run_host_status(az, scope, vm["name"], vm.get("single_device", 0))
         except (OSError, EOFError, ValueError, RuntimeError, subprocess.CalledProcessError) as exc:
             print(f"{vm['name']} ({vm['ip']}): status unavailable: {exc}", file=sys.stderr, flush=True)
             failed.append(vm["name"])
             continue
+        load = "/".join(f"{value:.2f}" for value in status["load_average"])
+        limit = f" (limit {status['limit_percent']} %)" if "limit_percent" in status else ""
         print(f"{vm['name']} ({vm['ip']}): Devices {status.get('up') or 'none'} up, "
-              f"{status.get('waiting') or 'none'} waiting, memory {status.get('memory_percent')} % "
-              f"(limit {status.get('limit_percent')} %)" + (f", error: {status['error']}" if status.get("error") else ""))
+              f"{status.get('waiting') or 'none'} waiting, memory {status.get('memory_percent')} %"
+              f"{limit}, CPU {status['cpu_percent']:.1f} %, "
+              f"load 1/5/15m {load} ({status['cpu_count']} CPUs)"
+              + (f", error: {status['error']}" if status.get("error") else ""), flush=True)
         for n, view in sorted(status.get("devices", {}).items(), key=lambda item: int(item[0])):
             if view.get("state") != "authorized" or not view.get("connected"):
                 print(f"  {NAME}-{n}: state {view.get('state')}, {view.get('connected', 0)} direct paths")
@@ -611,6 +609,38 @@ def main():
 
 
 def work(args, az, subscription, resource_group, region):
+    """Every Device-count operation ends with the list, then status."""
+    if args.devices is None:
+        return work_group(args, az, subscription, resource_group, region)
+    scope = ["--subscription", subscription, "--resource-group", resource_group]
+    try:
+        empty_group = work_group(args, az, subscription, resource_group, region) is False
+    except Exception:
+        # A failed change is when these diagnostics are especially useful.
+        # Preserve its original error if either diagnostic also fails.
+        device_diagnostics(az, scope, preview=args.what_if)
+        raise
+    failed = device_diagnostics(az, scope, empty_group, args.what_if)
+    if failed:
+        raise RuntimeError("could not read post-change " + " and ".join(failed))
+
+
+def device_diagnostics(az, scope, empty_group=False, preview=False):
+    failed = []
+    for label, read in (("Device list", list_entry_points), ("Status", lab_status)):
+        print(f"\n== {label}" + (" (current state; preview only)" if preview else ""), flush=True)
+        if empty_group:
+            print("No Device VMs remain.", flush=True)
+            continue
+        try:
+            read(az, scope)
+        except Exception as exc:
+            print(f"{label} unavailable: {exc}", file=sys.stderr, flush=True)
+            failed.append(label.lower())
+    return failed
+
+
+def work_group(args, az, subscription, resource_group, region):
     """The requested action in one resource group; `region` names its Devices (None: Azure)."""
     global NAME
     NAME = region or "Azure"
@@ -618,12 +648,12 @@ def work(args, az, subscription, resource_group, region):
     if command([az, "group", "exists", *scope], True).stdout.strip() != "true":
         if args.devices == 0:
             print(f"{resource_group} does not exist: no Devices to remove.")
-            return
+            return False
         if not args.devices or not region:
             raise RuntimeError(f"no lab in {resource_group}: create one with --devices N")
         if args.what_if:
             print(f"Would create resource group {resource_group} in {region} and set up {args.devices} Devices there.")
-            return
+            return False
         print(f"Creating resource group {resource_group} in {region}.", flush=True)
         command([az, "group", "create", *scope[:2], "--name", resource_group, "--location", region, "-o", "none"])
     if args.status:

@@ -1,0 +1,96 @@
+"""Post-placement diagnostics and the read-only Linux CPU probe; no Azure calls."""
+import base64
+from contextlib import redirect_stdout, redirect_stderr
+import gzip
+import importlib.util
+import io
+import json
+from pathlib import Path
+import tempfile
+from types import SimpleNamespace
+import unittest
+from unittest.mock import patch
+
+import azure as lab
+
+spec = importlib.util.spec_from_file_location("status_probe", Path(__file__).parent / "azure/status.py")
+probe = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(probe)
+
+
+class DiagnosticsTest(unittest.TestCase):
+    def run_work(self, count):
+        lab.work(SimpleNamespace(devices=count, what_if=False), "az", "sub", "group", "region")
+
+    def test_device_changes_and_zero_end_with_list_then_status(self):
+        for count in (12, 0):
+            calls = []
+            with patch.object(lab, "work_group", side_effect=lambda *a: calls.append("change")), \
+                 patch.object(lab, "list_entry_points", side_effect=lambda *a: calls.append("list")), \
+                 patch.object(lab, "lab_status", side_effect=lambda *a: calls.append("status")), \
+                 redirect_stdout(io.StringIO()):
+                self.run_work(count)
+            self.assertEqual(calls, ["change", "list", "status"])
+
+    def test_failed_change_keeps_its_error_and_attempts_both_diagnostics(self):
+        with patch.object(lab, "work_group", side_effect=RuntimeError("placement failed")), \
+             patch.object(lab, "list_entry_points", side_effect=RuntimeError("list failed")) as listing, \
+             patch.object(lab, "lab_status") as status, \
+             redirect_stdout(io.StringIO()), redirect_stderr(io.StringIO()):
+            with self.assertRaisesRegex(RuntimeError, "^placement failed$"):
+                self.run_work(12)
+            listing.assert_called_once()
+            status.assert_called_once()
+
+    def test_failed_list_does_not_skip_status(self):
+        with patch.object(lab, "work_group"), \
+             patch.object(lab, "list_entry_points", side_effect=RuntimeError("list failed")), \
+             patch.object(lab, "lab_status") as status, \
+             redirect_stdout(io.StringIO()), redirect_stderr(io.StringIO()):
+            with self.assertRaisesRegex(RuntimeError, "post-change device list"):
+                self.run_work(12)
+            status.assert_called_once()
+
+    def test_non_device_commands_do_not_get_extra_diagnostics(self):
+        with patch.object(lab, "work_group"), patch.object(lab, "device_diagnostics") as diagnostics:
+            self.run_work(None)
+            diagnostics.assert_not_called()
+
+    def test_status_reports_cpu_load_and_cores_for_both_vm_modes(self):
+        packed = {"name": "ba-dev-1", "ip": "10.0.0.1"}
+        single = {"name": "ba-dev-2", "ip": "10.0.0.2"}
+        data = dict(up="1", waiting="", memory_percent=40, cpu_percent=80,
+                    load_average=[3, 2, 1], cpu_count=2)
+        out = io.StringIO()
+        with patch.object(lab, "host_vms", return_value=[packed]), \
+             patch.object(lab, "lab_vms", return_value=[single]), \
+             patch.object(lab, "run_host_status", return_value=data) as read, redirect_stdout(out):
+            lab.lab_status("az", [])
+        self.assertIn("CPU 80.0 %, load 1/5/15m 3.00/2.00/1.00 (2 CPUs)", out.getvalue())
+        self.assertEqual([call.args[-1] for call in read.call_args_list], [0, 2])
+
+
+class ProbeTest(unittest.TestCase):
+    def test_linux_cpu_accounting_excludes_duplicate_guest_times(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "stat"
+            path.write_text("cpu 100 20 50 200 30 10 5 3 40 2\ncpu0 0\n")
+            self.assertEqual(probe.cpu_times(path), (418, 230))
+        self.assertEqual(probe.cpu_percent((1000, 700), (1100, 720)), 80.0)
+        self.assertEqual(probe.cpu_percent((1000, 700), (1000, 700)), 0.0)
+
+    def test_probe_preserves_device_status_in_compressed_protocol(self):
+        out = io.StringIO()
+        with patch.object(probe, "read_status", return_value={"up": "1-12"}), \
+             patch.object(probe, "cpu_times", side_effect=[(1000, 700), (1100, 720)]), \
+             patch.object(probe.time, "sleep"), patch.object(probe.os, "cpu_count", return_value=2), \
+             patch.object(probe.os, "getloadavg", return_value=(3, 2, 1)), redirect_stdout(out):
+            probe.main()
+        prefix, encoded = out.getvalue().strip().split("=", 1)
+        self.assertEqual(prefix, "LAB_STATUS")
+        self.assertEqual(json.loads(gzip.decompress(base64.b64decode(encoded))),
+                         dict(up="1-12", cpu_percent=80.0, cpu_count=2, load_average=[3, 2, 1]))
+
+
+if __name__ == "__main__":
+    unittest.main()

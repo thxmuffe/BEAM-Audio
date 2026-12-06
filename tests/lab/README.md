@@ -48,7 +48,7 @@ Which Devices a VM runs is its tag `ba-lab-devices` (for example `1-25`; the VM'
 python3 ./azure-lab.py --devices 60    # fills VMs, copies the front end, prints every address
 python3 ./azure-lab.py --devices 50 --max-per-vm 25  # at least two VMs, at most 25 Devices each
 python3 ./azure-lab.py --list          # Azure-N: http://IP:PORT/  (the VM)
-python3 ./azure-lab.py --status        # per VM: up, waiting, memory; Devices not yet connected
+python3 ./azure-lab.py --status        # per VM: up, waiting, memory, CPU and load
 ```
 
 `--max-per-vm N` caps assignments to each host VM for that command. The memory
@@ -66,9 +66,17 @@ preserves identities of Devices that stay; removed Devices are not promised
 the same identity if created again elsewhere. Use `--what-if` to preview.
 `--max-per-vm` requires `--devices` and cannot accompany `--one-per-vm`.
 
+Every `--devices N` operation finishes with the Device list first and status
+last, including unchanged counts and zero. Failed operations also attempt both
+diagnostics. With `--what-if`, these diagnostics describe the current state,
+not the proposed placement.
+
 `--status` uses your existing `az login` session and reads the VM's status
 through Azure Run Command. It needs no local SSH key or SSH firewall rule
-change. A resource group with no multi-Device VM is reported as empty.
+change. Both VM modes report CPU busy percentage sampled over one second,
+1/5/15-minute load averages and logical CPU count, alongside Device and memory
+state. The probe is sent with each request, so existing VMs need no new release.
+A resource group with no Device VMs is reported as empty.
 
 `--devices` ends only when every Device is in the Session with direct paths to two others
 (a Device keeps only a few neighbours, never all N), and says which are not.
