@@ -25,6 +25,30 @@ provider() ->
 
 state(Conn,State) -> {ba_audio_engine,self(),#{event => <<"ice_state">>,conn => Conn,state => State,local => <<"host">>,remote => <<"host">>}}.
 
+provider_does_not_wait_for_source_description_test() ->
+    Parent=self(),
+    Source=spawn(fun() ->
+        receive {'$gen_call',From,{stream,describe}} ->
+            Parent ! {describe_requested,From},
+            receive release -> gen_server:reply(From,{error,capture_starting}) end
+        end
+    end),
+    S=#{role => provider,source => Source,owner => self(),conn => 42,path => none,open => false},
+    Event=fun(D) -> {ba_audio_engine,self(),#{event => <<"ice_description">>,conn => 42,description => D}} end,
+    try
+        {noreply,S1}=ba_media_session:handle_info(Event(<<"first">>),S),
+        receive {describe_requested,_} -> ok after 1000 -> error(no_request) end,
+        {noreply,S2}=ba_media_session:handle_info(Event(<<"newest">>),S1),
+        ?assertEqual(maps:get(description_request,S1),maps:get(description_request,S2)),
+        ?assertEqual(<<"newest">>,maps:get(ice_local,S2)),
+        Source ! release,
+        receive Reply ->
+            {noreply,S3}=ba_media_session:handle_info(Reply,S2),
+            ?assertNot(maps:is_key(description_request,S3)),
+            ?assertEqual(<<"newest">>,maps:get(ice_local,S3))
+        after 1000 -> error(no_reply) end
+    after exit(Source,kill) end.
+
 candidate_update_keeps_the_existing_connection_test() ->
     S=(provider())#{conn => 42,path := direct},
     P=#{<<"kind">> => <<"signal.endpoint">>,<<"ice">> => <<"same credentials, more candidates">>},

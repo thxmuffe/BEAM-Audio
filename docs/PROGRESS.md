@@ -1,5 +1,30 @@
 # Current implementation and validation
 
+## 128-Device load investigation — 2026-12-06
+
+The owner's 30-second `session-load-audio-x70lsqh4` run joined all 128 and
+delivered audio to all 127 listeners at least once, but failed audio graph and
+stream assertions. The trace recorded 294 in-window stream deletions, including
+19 providers timing out on synchronous source descriptions and six on route
+updates; many others ended normally or with their owner. Some engine status
+samples also timed out. These observations do not identify the original cause
+of every closure. Monitor collected 124/128 on-air reports by its deadline.
+
+Providers now request their source description asynchronously, coalescing
+candidate updates while waiting and using the latest description when the
+reply arrives. This removes the one-second blocking call and its associated
+provider exit; setup and source lifecycle still govern unavailable sources.
+19 focused media and receiver EUnit tests passed, including a deliberately
+unresponsive source. Route updates and some source/native calls still block;
+this change has not been validated by another load run.
+
+The sampled playback counters included late packets on 113 listeners and
+missing frames on all 127, including startup; cumulative counts do not isolate
+the audible period. The publisher's last capture sample reported zero overruns
+and zero capture jumps. This supports investigating playback timing and host
+load, without proving which caused the crackling. No physical speaker timing
+or packet-by-packet delivery guarantee is established by these counters.
+
 ## 16-Device regression and ICE signalling — 2026-12-06
 
 Incremental ICE descriptions were incorrectly marked complete by the compact

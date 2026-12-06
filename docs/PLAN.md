@@ -17,6 +17,12 @@ history and the 2026-11-21 on-device checklists, is in git history.
 
 ## Now
 
+The 128-Device run exposed synchronous stream-description and route-update
+timeouts under load. Provider description requests are now asynchronous and
+coalesced; verify in a future load run, then investigate the still-blocking
+route updates and native engine responsiveness. The run also recorded late
+packets and missing playback frames; separate startup from steady-state timing.
+
 Use `./scripts/regress-test` to prepare the local Reception and run the
 200-Device, 90-second audio regression; a complete passing run is still pending.
 The 16-Device audio regression now passes after preserving ICE gathering state

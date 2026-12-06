@@ -70,6 +70,12 @@ init(#{owner := Owner,role := Role,descriptor := D,attempt := Attempt,peer := Pe
 handle_continue(connect,S) -> topology_result(S,{noreply,connect(S)}).
 
 handle_cast(Request,S) -> topology_result(S,on_cast(Request,S)).
+handle_info(Message,#{description_request := Request}=S) ->
+    Result=case gen_server:check_response(Message,Request) of
+        no_reply -> on_info(Message,S);
+        Reply -> {noreply,description_result(Reply,maps:remove(description_request,S))}
+    end,
+    topology_result(S,Result);
 handle_info(Message,S) -> topology_result(S,on_info(Message,S)).
 
 topology_result(Old,{noreply,Next}=Result) -> topology_changed(Old,Next),Result;
@@ -196,7 +202,7 @@ on_info(network_hint,#{role := receiver}=S) -> {noreply,check_network(S)};
 on_info(retry_connect,#{conn := _}=S) -> {noreply,S};
 on_info(retry_connect,S) -> {noreply,remote(connect(S))};
 on_info(retry_speaker,#{open := false}=S) -> {noreply,start_speaker(S)};
-on_info(retry_provide,#{open := false,ice_local := Description}=S) -> {noreply,describe(Description,S)};
+on_info(retry_provide,#{role := provider,ice_local := Description}=S) -> {noreply,describe(Description,S)};
 on_info(setup_timeout,#{open := false}=S) -> {stop,engine_setup_timeout,S};
 on_info({'DOWN',_,process,Pid,_},#{role := receiver,forward_peers := Peers}=S) when is_map_key(Pid,Peers) ->
     Next=S#{forward_peers := maps:remove(Pid,Peers)},
@@ -264,19 +270,23 @@ describe(Description,#{role := receiver,owner := Owner,public := Public}=S) ->
     Owner ! {audio_signal,self(),#{<<"kind">> => <<"signal.endpoint">>,<<"public">> => binary:encode_hex(Public),
         <<"ice">> => Description}},
     S#{ice_local => Description};
-describe(Description,#{role := provider,source := Source,attempt := Attempt,endpoint := #{<<"public">> := Peer}}=S) ->
-    %% The capture describes its stream once its first frames arrive: retry briefly.
-    case gen_server:call(Source,{stream,describe},1000) of
-        {ok,#{ssrc := Ssrc,key := StreamKey,rate := Rate,packet_index := Index,position := Position}} ->
+describe(Description,#{role := provider,source := Source}=S) ->
+    Next=S#{ice_local => Description},
+    case maps:is_key(description_request,Next) of
+        true -> Next;
+        false -> Next#{description_request => gen_server:send_request(Source,{stream,describe})}
+    end.
+
+description_result({reply,{ok,#{ssrc := Ssrc,key := StreamKey,rate := Rate,packet_index := Index,position := Position}}},
+                   #{attempt := Attempt,endpoint := #{<<"public">> := Peer},ice_local := Description}=S) ->
             Wrapped=wrap(StreamKey,secret(binary:decode_hex(Peer),S),Attempt),
             Message=#{<<"kind">> => <<"signal.stream">>,
                 <<"public">> => binary:encode_hex(maps:get(public,S)),<<"wrapped">> => binary:encode_hex(Wrapped),
                 <<"ssrc">> => Ssrc,<<"rate">> => Rate,<<"position">> => Position,<<"packet_index">> => Index,<<"ice">> => Description},
             maps:get(owner,S) ! {audio_signal,self(),Message},
-            S#{open := true,ssrc => Ssrc,ice_local => Description};
-        {error,capture_starting} ->
-            erlang:send_after(100,self(),retry_provide),S#{ice_local => Description}
-    end.
+            S#{open := true,ssrc => Ssrc};
+description_result(_,S) ->
+    erlang:send_after(100,self(),retry_provide),S.
 
 %% ICE reports progress; once connected, the stream goes on this connection.
 %% The path is the selected candidate pair: host (same network), srflx or prflx
