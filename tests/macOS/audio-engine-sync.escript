@@ -1,14 +1,14 @@
 #!/usr/bin/env escript
 %%! -noshell
 %% Audio engine measurement (macOS, Windows): one sender capturing a test tone and two
-%% receivers playing it through the default output, over ICE connections
+%% receivers rendering through null output (--audible selects hardware), over ICE connections
 %% (libjuice, local candidates) with SRTP and FLAC, all on one Session clock
 %% (this host's Erlang clock).
 %%
 %% Reports each engine's own scheduling error: how far the device position is
-%% from where the Session timeline says it should be, using the OS callback
-%% timestamps and reported device latency. This is software scheduling
-%% evidence, not physical speaker timing. Receivers are silent unless --audible.
+%% from where the Session timeline says it should be, using render timestamps
+%% (OS callback timestamps and device latency with --audible). This is software
+%% scheduling evidence, not physical speaker timing.
 %%
 %% Usage: escript tests/macOS/audio-engine-sync.escript [--audible] [--seconds N] [--source system] [--loss PERCENT] [--skew-ms N] [--delay-ms N]
 %% --routing runs one sender and one receiver over two ICE paths and tests
@@ -34,22 +34,23 @@ main(Args) ->
     logger:set_primary_config(level,warning),
     process_flag(trap_exit,true),
     case Args of
+        ["--null-output-check"] -> null_output_check(Engine);
         ["--routing"] -> routing(Engine);
         ["--forwarding"] -> forwarding(Engine);
         _ -> measure(Args,Engine)
     end.
 
 measure(Args,Engine) ->
-    %% Silent runs play at -80 dB: inaudible, but above zero, so receivers
-    %% still measure the Response time they need.
-    Gain=case lists:member("--audible",Args) of true -> 0.1;false -> 0.0001 end,
+    %% Normal rendering and level analysis continue in the null sink.
+    Output=case lists:member("--audible",Args) of true -> device;false -> null end,
+    Gain=0.1,
     Seconds=option("--seconds",Args,20),
     Source=list_to_binary(option("--source",Args,"tone")),
     Loss=option("--loss",Args,0),
     Skew=option("--skew-ms",Args,0),
     %% Every engine maps its host clock to this Erlang node's system time;
     %% receiver 2 reads it Skew ms ahead.
-    [Sender,R1,R2]=[start(Engine,A) || A <- [0,0,Skew]],
+    [Sender,R1,R2]=[start(Engine,A,Output) || A <- [0,0,Skew]],
     Key=crypto:strong_rand_bytes(30),Ssrc=rand:uniform(16#7fffffff),Delay=option("--delay-ms",Args,200),
     %% The stream keeps the capture device's rate; each receiver resamples once.
     {ok,#{input_rate := Rate}}=ba_audio_engine:command(Sender,#{op => start_capture,source => Source,ssrc => Ssrc,key => Key}),
@@ -62,7 +63,7 @@ measure(Args,Engine) ->
     OutRates=[begin {ok,#{output_rate := O}}=ba_audio_engine:command(R,#{op => start_speaker,ssrc => Ssrc,rate => Rate,
         position => Position,delay_ms => Delay,key => Key,gain => Gain,packet_index => Index}),O end || R <- [R1,R2]],
     io:format("~ts ~p Hz capture and stream -> outputs ~p Hz; delay ~p ms; ~p s; ~s~n",
-        [Source,Rate,OutRates,Delay,Seconds,case Gain>=0.1 of true -> "audible";false -> "silent"end]),
+        [Source,Rate,OutRates,Delay,Seconds,case Output of device -> "audible";null -> "null output" end]),
     io:format("~6s  ~-24s ~-36s ~-36s~n",["t s","sender error us (mean/max)","receiver 1 error us / missing late","receiver 2 error us / missing late"]),
     %% The first window includes start-up positioning; judge the rest.
     timer:sleep(Delay+2000),[ba_audio_engine:command(E,#{op => status}) || E <- [Sender,R1,R2]],
@@ -109,9 +110,35 @@ measure(Args,Engine) ->
                            [WorstMean,Faults,Overflows,Missing,Probed,SameNeed]),halt(1)
     end.
 
-start(Engine,OffsetMs) ->
+start(Engine,OffsetMs) -> start(Engine,OffsetMs,null).
+start(Engine,OffsetMs,Output) ->
     Clock=fun(Monotonic) -> Monotonic+erlang:time_offset(nanosecond)+OffsetMs*1000000 end,
-    {ok,Pid}=ba_audio_engine:start_link(#{executable => Engine,clock => Clock}),Pid.
+    {ok,Pid}=ba_audio_engine:start_link(#{executable => Engine,clock => Clock,output => Output}),Pid.
+
+%% Full native ICE/SRTP/decode/render path, with no OS output device.
+null_output_check(Engine) ->
+    Clock=fun(M) -> M+erlang:time_offset(nanosecond) end,
+    Devices=[begin {ok,P}=ba_audio_engine:start_link(#{executable => Engine,clock => Clock,output => null}),P end || _ <- [1,2]],
+    [Sender,Receiver]=Devices,
+    try
+        [{ok,#{output_backend := <<"null">>}}=ba_audio_engine:command(P,#{op => hello}) || P <- Devices],
+        Key=crypto:strong_rand_bytes(30),Ssrc=rand:uniform(16#7fffffff),
+        Conn=link(Sender,Receiver,1),
+        {ok,#{input_rate := Rate}}=ba_audio_engine:command(Sender,#{op => start_capture,source => <<"tone">>,ssrc => Ssrc,key => Key}),
+        receive {ba_audio_engine,Sender,#{event := <<"capture_started">>}} -> ok after 3000 -> error(no_capture) end,
+        %% Exercise stop/restart too, so no sink thread survives its output.
+        [begin
+            {ok,#{packet_index := Index,position := Position}}=ba_audio_engine:command(Sender,#{op => capture_index,ssrc => Ssrc}),
+            {ok,#{output_rate := 48000}}=ba_audio_engine:command(Receiver,#{op => start_speaker,ssrc => Ssrc,rate => Rate,
+                position => Position,delay_ms => 200,key => Key,gain => 1.0,packet_index => Index}),
+            route(Sender,Ssrc,[Conn]),timer:sleep(1500),
+            #{packets := Packets}=speaker(Receiver),true=Packets>100,
+            {ok,#{speaker := #{peak_db := Peak}}}=ba_audio_engine:command(Receiver,#{op => levels}),true=Peak> -30,
+            {ok,_}=ba_audio_engine:command(Receiver,#{op => stop_speaker,ssrc => Ssrc}),
+            {ok,#{output_rate := 0,speakers := []}}=ba_audio_engine:command(Receiver,#{op => status})
+        end || _ <- [1,2]],
+        io:format("PASS: null output decoded, rendered and metered SRTP tone; output stop/restart passed~n")
+    after [gen_server:stop(P) || P <- Devices] end.
 
 forwarding(Engine) ->
     [A,B,C,D]=Devices=[start(Engine,Offset) || Offset <- [100,0,0,0]],

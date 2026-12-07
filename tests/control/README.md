@@ -30,9 +30,13 @@ python3 tests/control/session-load.py --devices 16 --loopback-ice  # same-host r
 
 One real Session through `beamaudio` only; the test is the list of commands in
 `session-load.py`'s docstring. A local Reception and time server
-(`local_sntp.py`), a fresh `BA_CLI_HOME` (new identities, a new Session every
-run) and the test's settings, `session-load.config` (`BA_DEFAULT_SETTINGS`:
-the broadcast is the audio engine's own tone, so no capture permission). Then
+(`local_sntp.py`), a fresh test-owned `BA_CLI_HOME` (new identities and a new
+Session after cleaning the previous run) and the test's settings, `session-load.config` (`BA_DEFAULT_SETTINGS`:
+the broadcast is the audio engine's own tone, so no capture permission;
+`audio_output => null` renders and meters the decoded/mixed audio without
+opening OS speakers). A
+per-run copy sets `clock_reference` to the loopback SNTP server's actual port;
+no public time-server queries are needed. Then
 `monitor --createsession` starts an audio-less Monitor in a new Session,
 `devices N` joins N Devices (speakers on), and `monitor --output graph --until`
 collects the Session graph until a condition holds or `--wait` passes:
@@ -89,8 +93,22 @@ When run through the repository runner, that runner samples the whole test
 process tree and saves readings in the suite log; the nested sampler is
 disabled to avoid duplicate work. Other complex tests receive the same
 sampling automatically through the repository runner (`--match` selects one).
-`beamaudio kill device --all` ends every Device and what it started, answering
-or not. On macOS and Windows the tone can be audible. Deeper diagnostics
+The next run first stops the previous test Devices and services, then clears
+`builds/intermediates/session-load-runtime`. After an audio phase, off-air is
+always attempted, including after failed checks or exceptions; a failed off-air
+command triggers teardown of just the publisher and its children. The silent
+graph is checked whenever commands return normally. Other Devices, Reception,
+time server and runtime files remain available for inspection. Runtime logs
+are also copied
+into each result's `runtime-logs/` directory, without identities/settings.
+Use `BA_CLI_HOME="$PWD/builds/intermediates/session-load-runtime"` with the CLI
+to inspect these test Devices. `beamaudio kill device --all` with that environment
+stops just these Devices; touching `stop-services` in that directory stops the
+local fixtures. The next test performs both automatically.
+
+The regression tone is not sent to hardware. Rebuild the native engine once
+for null-output support; an older binary fails rather than falling back to
+speakers. Deeper diagnostics
 (why a Device is missing, VM statistics, packet loss) are planned as
 `beamaudio` features, usable outside the test too; see
 [PLAN](../../docs/PLAN.md#now).

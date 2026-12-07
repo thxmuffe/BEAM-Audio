@@ -25,7 +25,8 @@ using json = nlohmann::json;
 uint64_t host_now_ns();
 struct Shell {
     virtual ~Shell() = default;
-    // Starts the default output device; returns its sample rate.
+    virtual const char *output_backend() const { return "device"; }
+    // Starts the selected output adapter; returns its sample rate.
     virtual uint32_t start_output() = 0;
     virtual void stop_output() = 0;
     // source: "system" (OS output tap), "mic", "tone" (test signal). Several

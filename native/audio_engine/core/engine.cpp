@@ -8,6 +8,7 @@
 // their lines in RTCP sender reports (capture.cpp); playback.cpp keeps the
 // output device on them.
 #include "engine.h"
+#include "null_output.h"
 
 #if defined(_WIN32)
 #define NOMINMAX
@@ -294,7 +295,7 @@ struct Engine {
     // ---- Commands from Erlang --------------------------------------------------
     json command(const json &c) {
         const std::string op = c.at("op");
-        if (op == "hello") return {{"version", 1}, {"codec", "flac"}, {"block_frames", Block}, {"bits", Bits}};
+        if (op == "hello") return {{"version", 1}, {"codec", "flac"}, {"block_frames", Block}, {"bits", Bits}, {"output_backend", shell.output_backend()}};
         if (op == "clock") {
             const uint64_t now = host_now_ns();
             int64_t session = 0;
@@ -642,11 +643,12 @@ void emit(const json &event) {
 }
 
 namespace {
-Engine &start_engine(Shell &shell, const char *crash_file) {
+Engine &start_engine(Shell &shell, const char *crash_file, bool null_output = false) {
     install_crash_handlers(crash_file);
     if (srtp_init() != srtp_err_status_ok) throw std::runtime_error("srtp_init failed");
     term_init();
-    static Engine instance(shell);
+    static NullOutputShell silent(shell);
+    static Engine instance(null_output ? silent : shell);
     engine = &instance;
     instance.packet_thread = std::thread([] {
         audio_priority();
@@ -713,6 +715,14 @@ void serve(Engine &instance, int in, int out, const std::function<void()> &disco
 
 int run(Shell &shell, int argc, const char **argv) {
     const char *crash_file = nullptr;
+    bool null_output = false;
+    for (int i = 1; i + 1 < argc; ++i) {
+        if (!strcmp(argv[i], "--output")) {
+            const std::string output = argv[i + 1];
+            if (output != "null" && output != "device") throw std::runtime_error("unsupported output adapter " + output);
+            null_output = output == "null";
+        }
+    }
     for (int i = 1; i + 1 < argc; ++i)
         if (!strcmp(argv[i], "--crash-file")) crash_file = argv[i + 1];
 #if defined(_WIN32)
@@ -724,7 +734,7 @@ int run(Shell &shell, int argc, const char **argv) {
     // The port's pipes carry binary frames; text mode would rewrite bytes 0x0A/0x1A.
     _setmode(0, _O_BINARY), _setmode(1, _O_BINARY);
 #endif
-    Engine &instance = start_engine(shell, crash_file);
+    Engine &instance = start_engine(shell, crash_file, null_output);
 #if defined(_WIN32)
     serve(instance, 0, 1, [&] { lifetime.disconnect(); });
 #else

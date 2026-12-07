@@ -77,7 +77,17 @@ init(Opts) ->
         true -> report(iolist_to_binary(["Audio engine crashed in the previous run.\n",crash_text(Crash)]));
         false -> ok
     end,
-    {ok,#{version := 1}}=sync(#{op => hello},S),
+    {ok,#{version := 1}=Hello}=sync(#{op => hello},S),
+    %% An old binary ignores unknown arguments: never let a null-output test
+    %% silently use hardware. Confirm before creating any speakers/captures.
+    case maps:get(output,Opts,ba_settings:app(audio_output,device)) of
+        null ->
+            case maps:get(output_backend,Hello,undefined) of
+                <<"null">> -> ok;
+                _ -> error(null_output_unavailable_rebuild_audio_engine)
+            end;
+        device -> ok
+    end,
     S1=map_clock(first,S#{listeners => #{}}),
     %% A new Session engine must receive the current output hold even if
     %% playback intent did not change.
@@ -127,7 +137,9 @@ connect(Opts) ->
                 "engine-crash-"++os:getpid()++"-"++integer_to_list(erlang:unique_integer([positive]))++".txt"),
             ok=filelib:ensure_dir(Crash),
             Exe=maps:get(executable,Opts,executable()),
-            Args=["--crash-file",Crash]++case os:type() of
+            Output=maps:get(output,Opts,ba_settings:app(audio_output,device)),
+            true=lists:member(Output,[device,null]),
+            Args=["--crash-file",Crash,"--output",atom_to_list(Output)]++case os:type() of
                 {win32,_} -> ["--parent-pid",os:getpid()];
                 _ -> []
             end,

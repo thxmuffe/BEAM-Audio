@@ -111,9 +111,9 @@ handle_call(Request,From,S) ->
     {reply,Reply,changed(S,Next)}.
 
 handle_info(reconcile,S) ->
-    {noreply,publish(reconcile(S#{queued => false}))};
+    {noreply,reconcile_published(S#{queued => false})};
 handle_info({timeout,Ref,work},#{timer := {Ref,_}}=S) ->
-    {noreply,publish(reconcile(S#{timer := undefined}))};
+    {noreply,reconcile_published(S#{timer := undefined})};
 handle_info(Message,S) ->
     {noreply,Next}=on_info(Message,S),
     {noreply,changed(S,Next)}.
@@ -123,8 +123,9 @@ queue(#{queued := true}=S) -> S;
 queue(S) -> self() ! reconcile,S#{queued => true}.
 
 changed(S,Next) ->
-    notify(S,Next),
+    %% Publish before waking automation: its first read must see this change.
     [publish(Next) || S=/=Next],
+    notify(S,Next),
     Keys=[offers,subscriptions,contracts,sources,suspended,lapses,audio_paths,confirmed_feeds],
     case maps:with(Keys,S)=:=maps:with(Keys,Next) of
         true -> Next;
@@ -389,6 +390,10 @@ on_info(_,S) -> {noreply,S}.
 %% No periodic sweep: events run work immediately, and only pending work
 %% schedules a wakeup. Durations use monotonic time; a gossip lapse is
 %% revalidated against the stored observation and UTC when its deadline fires.
+reconcile_published(S) ->
+    Next=publish(reconcile(S)),
+    notify(S,Next),Next.
+
 reconcile(S) ->
     Now=now_ms(),
     Lapses=maps:get(lapses,S),
@@ -406,7 +411,6 @@ reconcile(S) ->
         false -> Next
     end,
     Routed=send_due_seeks(sync_neighbours(Recovered),Now),
-    notify(S,Routed),
     schedule(hold_output(report_activity(Routed))).
 
 sync_neighbours(#{suspended := true}=S) -> S;

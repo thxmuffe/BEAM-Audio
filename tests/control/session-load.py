@@ -12,14 +12,16 @@ settings (session-load.config: the broadcast is the engine's own tone), then:
                                                           each, one direct group, clocks synced
     beamaudio control --devicename device-N --onair false
     beamaudio monitor --output graph --until silent       no streams left
-    beamaudio kill device --all                           teardown, answering or not
+    beamaudio kill device --all                           before the next run
 
 Without audio (above 100 Devices) the graph step is --until settled. Each
 step's output is saved; shared background resource sampling runs throughout.
+Devices and local services remain available afterwards; the next run cleans them.
 """
 import argparse
 import json
 import os
+import shutil
 from pathlib import Path
 import socket
 import subprocess
@@ -54,6 +56,40 @@ def gossip_checks(graph, expected, max_sent=None, max_received=None):
     return checks
 
 
+def write_local_settings(path, sntp_port):
+    # Use the normal settings path; BA_TEST_SNTP_PORT is understood by the
+    # integration probe, not the public CLI's Device launcher.
+    settings = (HERE / "session-load.config").read_text()
+    runtime = 'broadcast_capture_source => <<"tone">>'
+    assert settings.count(runtime) == 1
+    path.write_text(settings.replace(runtime, runtime +
+                    f',clock_reference => {{ntp,"127.0.0.1",{sntp_port}}}'))
+
+
+def audio_phase(step, graph, publisher, wait, play):
+    # Attempt off-air even when enabling/graph collection fails or raises.
+    # Device homes and listeners remain available for diagnosis afterwards.
+    try:
+        ok = step(f"{publisher} on air", "control", "--devicename", publisher,
+                  "--onair", "true", "--timeout", wait)
+        if ok:
+            time.sleep(play)
+            ok = graph("playing")
+    finally:
+        stopped = False
+        try:
+            stopped = step(f"{publisher} off air", "control", "--devicename", publisher,
+                           "--onair", "false", "--timeout", wait)
+        finally:
+            if not stopped:
+                # An unresponsive publisher cannot confirm stop; tear down
+                # that Device and its children, retaining its diagnostic files.
+                step(f"{publisher} kill after failed off air", "kill", "device",
+                     "--devicename", publisher, "--timeout", wait)
+    silent = graph("silent")
+    return ok and stopped and silent
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--devices", type=int, default=1000, help="Devices besides the Monitor (default: 1000)")
@@ -76,13 +112,42 @@ def main():
     with socket.socket() as sock:
         sock.bind(("127.0.0.1", 0))
         port = sock.getsockname()[1]
-    with tempfile.TemporaryDirectory(prefix="ba-session-load-") as home, \
-            Sampler(home=home, log=output / "resources.log") as resources:
-        url = f"ws://127.0.0.1:{port}/reception"
-        reception = local_reception.start_reception(port)
-        sntp = SntpServer()
-        env = dict(os.environ, BA_CLI_HOME=home, BA_DEFAULT_SETTINGS=str(HERE / "session-load.config"),
-                   BA_TEST_SNTP_PORT=str(sntp.port), **({"BA_TEST_LOOPBACK_ICE": "1"} if args.loopback_ice else {}))
+    home = ROOT / "builds/intermediates/session-load-runtime"
+    env = dict(os.environ, BA_CLI_HOME=str(home), BA_DEFAULT_SETTINGS=str(HERE / "session-load.config"))
+    # Stop only this test's previous runtimes, before removing their state.
+    if home.exists():
+        subprocess.run([BEAMAUDIO, "kill", "device", "--all"], env=env, capture_output=True, check=True)
+        ready = home / "services.json"
+        (home / "stop-services").touch()
+        for _ in range(100):
+            if not ready.exists():
+                break
+            time.sleep(.1)
+        if ready.exists():
+            raise RuntimeError(f"Previous test services did not stop; retained {home}")
+        shutil.rmtree(home)
+    home.mkdir(parents=True, mode=0o700)
+    with (home / "services.log").open("w") as log:
+        services = subprocess.Popen([sys.executable, str(Path(__file__).resolve()),
+                                     "--serve-fixtures", str(home), str(port)], stdout=log, stderr=log)
+    for _ in range(150):
+        if (home / "services.json").exists():
+            break
+        if services.poll() is not None:
+            raise RuntimeError(f"Test services failed; see {home / 'services.log'}")
+        time.sleep(.1)
+    else:
+        services.terminate()
+        services.wait(timeout=5)
+        raise TimeoutError("Test service startup")
+    ports = json.loads((home / "services.json").read_text())
+    url = f"ws://127.0.0.1:{port}/reception"
+    settings = home / "session-load.config"
+    write_local_settings(settings, ports["sntp_port"])
+    env.update(BA_DEFAULT_SETTINGS=str(settings),
+               **({"BA_TEST_LOOPBACK_ICE": "1"} if args.loopback_ice else {}))
+    print(f"Runtime home (retained for inspection): {home}", flush=True)
+    with Sampler(home=str(home), log=output / "resources.log") as resources:
         steps = iter(range(1, 100))
 
         def step(name, *command):
@@ -129,26 +194,45 @@ def main():
                            *(["--enable", "speaker"] if audio else []), "--timeout", wait)
                   and graph("joined"))
             if ok and audio:
-                ok = step(f"{publisher} on air", "control", "--devicename", publisher, "--onair", "true", "--timeout", wait)
-                if ok:
-                    time.sleep(args.play)
-                    ok = graph("playing")
-                ok = step(f"{publisher} off air", "control", "--devicename", publisher, "--onair", "false",
-                          "--timeout", wait) and ok and graph("silent")
+                ok = audio_phase(step, graph, publisher, wait, args.play)
             elif ok:
                 ok = graph("settled")
             print(f"Step outputs: {output}", flush=True)
             return 0 if ok else 1
         finally:
-            subprocess.run([BEAMAUDIO, "kill", "device", "--all"], env=env, capture_output=True)
-            sntp.close()
-            reception.terminate()
-            try:
-                reception.wait(timeout=5)
-            except subprocess.TimeoutExpired:
-                reception.kill()
-                reception.wait()
+            # Snapshot logs into the result too; live runtime files stay put.
+            # Copy logs only, never identities or saved settings.
+            for log in Path(home).rglob("runtime.log*"):
+                if log.is_file():
+                    target = output / "runtime-logs" / log.relative_to(home)
+                    target.parent.mkdir(parents=True, exist_ok=True)
+                    shutil.copy2(log, target)
+
+
+def serve_fixtures(home, port):
+    """Keep loopback services alive with the retained Devices until the next run."""
+    reception = local_reception.start_reception(port)
+    sntp = SntpServer()
+    ready = home / "services.json"
+    ready.write_text(json.dumps({"sntp_port": sntp.port, "reception_port": port}))
+    try:
+        while not (home / "stop-services").exists():
+            if reception.poll() is not None:
+                raise RuntimeError("Local Reception stopped")
+            time.sleep(.2)
+    finally:
+        sntp.close()
+        reception.terminate()
+        try:
+            reception.wait(timeout=5)
+        except subprocess.TimeoutExpired:
+            reception.kill()
+            reception.wait()
+        ready.unlink(missing_ok=True)
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    if len(sys.argv) == 4 and sys.argv[1] == "--serve-fixtures":
+        serve_fixtures(Path(sys.argv[2]), int(sys.argv[3]))
+    else:
+        sys.exit(main())

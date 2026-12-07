@@ -6,6 +6,17 @@ limits: [PROGRESS](PROGRESS.md). Historical plans and unselected ideas are in
 
 ## Now
 
+Regression playback selects the shared native null-output adapter, retaining
+full decode/render/meter checks without opening OS speakers. Qualify Windows
+and Linux builds when those targets are next built.
+
+The 16-Device publication/notification race is fixed locally. Preserve runtime
+logs and inspect the next intermittent worker failure if it recurs; its original
+exit reason is still unknown. Test cleanup now runs before the next test;
+audio phases always attempt off-air, falling back to publisher teardown.
+The 64-Device test exposed a fixture clock misconfiguration; generated settings
+now select local SNTP. Qualify this on the next owner-run regression.
+
 Monitor collection replies now return only to the requesting Device, with
 transport counts and optional regression caps. One Device-local graph now owns
 published sections and ready snapshots; remote collections remain fresh.

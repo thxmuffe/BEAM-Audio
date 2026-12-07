@@ -15,6 +15,7 @@
 #include <vector>
 
 #include "../../core/engine.h"
+#include "../../core/null_output.h"
 
 namespace {
 constexpr uint32_t Rate = 48000, Frames = 480;  // 10 ms blocks
@@ -43,20 +44,14 @@ struct Ticker {
 };
 
 class LinuxShell : public ba::Shell {
-    Ticker output_;
+    ba::NullOutput output_;
     std::map<int, std::unique_ptr<Ticker>> captures_;
 
    public:
     ~LinuxShell() override { stop_output(); }
 
-    uint32_t start_output() override {
-        output_.stop();
-        output_.start([](uint64_t, uint64_t at) {
-            static thread_local std::vector<float> block(Frames * 2);
-            ba_engine_render(block.data(), Frames, at);
-        });
-        return Rate;
-    }
+    const char *output_backend() const override { return "null"; }
+    uint32_t start_output() override { return output_.start(); }
 
     void stop_output() override { output_.stop(); }
 

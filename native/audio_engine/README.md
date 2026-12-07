@@ -13,6 +13,7 @@ Erlang decides (`src/audio/streams/`, `audio_engine/` and `monitoring/`),
 | `core/` | the C++ engine: speaker, capture, ICE, recovery, timing, control terms, crash reports |
 | `platforms/macOS/` | `engine_shell.mm` (Core Audio output, system tap, microphone, test tone) |
 | `platforms/iOS/` | `engine_shell.mm` (RemoteIO output and microphone, in-process engine); `IOSAudioSession.swift` (shared audio session) |
+| `platforms/Linux/` | null output, native tone capture and monotonic host clock for lab VMs |
 | `platforms/Windows/` | `engine_shell.cpp` (WASAPI output and microphone, process-loopback system audio, test tone) |
 
 Platforms today: Mac, iPhone and Windows each send system audio and microphone
@@ -21,13 +22,27 @@ Windows system audio is every process except the engine itself (process loopback
 
 ## Running and testing
 
+The port engine accepts `--output null` for a clocked 48 kHz stereo sink shared
+with Linux lab VMs. It calls the normal render callback every 10 ms and discards
+its output without opening an OS audio device. ICE/SRTP, decoding, buffering,
+resampling, mixing and meters remain active. `hello.output_backend` confirms
+`null` or `device`. This measures software rendering, not hardware speaker timing.
+
+Erlang selects it with runtime setting `audio_output => null`, or standalone
+`ba_audio_engine:start_link(#{output => null})`. Session-load regressions use
+this with native tone capture by default. If an old binary cannot confirm null
+output, startup fails before opening speakers; rebuild the native engine.
+`escript tests/macOS/audio-engine-sync.escript --null-output-check` checks
+transport, decoded tone levels and output stop/restart without speaker hardware.
+
 - Build: `scripts/platforms/macOS/build-engine.sh` (also run by `./build.sh`);
   iOS: `scripts/platforms/iOS/build-engine.sh device`, run by the app's
   runtime preparation; Windows: `python scripts/platforms/Windows/build-engine.py`. Libraries come from pinned sources via
   `scripts/platforms/prepare-engine-deps.py`.
 - Measure: `escript tests/macOS/audio-engine-sync.escript [--audible]
   [--source system] [--seconds N]` runs a sender and two receivers on one Mac or PC
-  and reports each engine's scheduling error. This is software scheduling
+  and reports each engine's scheduling error. It uses null output by default;
+  `--audible` explicitly selects the physical output adapter. This is software scheduling
   evidence, not physical speaker timing.
 - Two CLI Devices: see the [CLI README](../../src/cli/README.md).
 - Forwarding experiment: `escript tests/macOS/audio-engine-sync.escript

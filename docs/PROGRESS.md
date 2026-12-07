@@ -1,5 +1,66 @@
 # Current implementation and validation
 
+## Native null output for tests — 2026-12-07
+
+The existing Linux lab output timer is now a shared native NullOutput adapter.
+Port engines on macOS/Windows/Linux accept --output null; Erlang selects it
+with audio_output => null (standalone option output => null). It renders stereo
+48 kHz blocks every 10 ms and discards samples without opening OS audio output.
+Transport, decryption, FLAC decoding, buffering, resampling, mixing and meters
+still run normally. Session-load uses this by default; the scheduling/routing
+measurement script also defaults to null, with --audible selecting hardware.
+The engine hello identifies the adapter; Erlang rejects old binaries that do
+not confirm null output before starting any speakers/captures.
+
+Validation: macOS native rebuild and Erlang compile pass; two ownership EUnit
+checks and nine Python checks pass. The focused two-engine ICE/SRTP tone check
+passes decoded packet counts, nonzero output levels and output stop/restart,
+using confirmed null adapters. No broad regression, product deployment or
+Windows/Linux target build; null rendering does not measure physical latency.
+
+## 64-Device clock failure and audio cleanup — 2026-12-07
+
+The supplied session-load-o9s3agg5 run passes playback for every listener but
+fails the time-server check: 24 of 65 Devices have zero SNTP readings and a
+last-read timeout, retaining their usable system-clock mapping. Saved runtime
+logs show no crash reports. The test started local SNTP but set only
+BA_TEST_SNTP_PORT, which the integration probe understands and the public CLI
+does not. CLI Devices therefore still queried the public default server.
+A generated per-run settings file now selects the local server through the
+normal clock_reference setting; production clock behaviour is unchanged.
+
+The regression's failed-graph branch skipped off-air. This is corrected:
+finally attempts off-air after any audio-phase outcome, including exceptions;
+if it cannot confirm the stop, the test tears down just the publisher and its
+children. Logs and other Devices/services remain available until the next run.
+
+Validation: nine focused Python checks pass, covering failed checks, failed
+enable/stop, exceptions, success and local clock configuration. Erlang file:consult
+confirms the generated settings contain the chosen local port and tone source.
+No regression was rerun and no running Devices were stopped during this fix.
+
+## Intermittent 16-Device playback investigation — 2026-12-07
+
+The supplied failures report all 17 clocks synchronized; failed listeners have
+no native counters or startup measurement, pointing before playback timing.
+One reproduction showed the same missing listener and off-air worker error.
+A receiver race was found: automation was notified before its changed section
+was published, allowing its first read to miss an offer. Both ordinary changes
+and reconciliation now publish before notifying. A deterministic test suspends
+the graph writer and verifies automation cannot wake before publication.
+
+CLI runtime logging now uses the existing dedicated file handler, surviving
+Elixir Logger startup. Regression results retain runtime logs; the 16-Device
+fixture now cleans its own previous Devices/services/state before the next run,
+leaving current Devices, Reception and SNTP available afterwards. The initial
+preserve-publisher-on-failure behaviour is superseded by mandatory off-air above.
+
+Validation: 21 focused EUnit checks and default compilation pass. One 16-Device
+run after the ordering fix passes joined, playback, off-air and silence; three
+additional on/off transitions pass. The original off-air worker exit reason
+remains unproven because its old logs were empty; no clock change was made.
+Current test runtimes remain available, off air. No deployment.
+
 ## One local graph per Device — 2026-12-07
 
 `ba_local_graph` now owns all published sections in one protected ETS table,

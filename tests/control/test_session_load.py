@@ -2,6 +2,7 @@
 import importlib.util
 from pathlib import Path
 import unittest
+import tempfile
 
 spec = importlib.util.spec_from_file_location("session_load", Path(__file__).with_name("session-load.py"))
 load = importlib.util.module_from_spec(spec)
@@ -21,6 +22,61 @@ class GossipLimitsTest(unittest.TestCase):
 
     def test_no_implicit_cap(self):
         self.assertEqual(load.gossip_checks({}, 3), [])
+
+
+class AudioCleanupTest(unittest.TestCase):
+    def run_phase(self, playing=True, stop=True, enable=True, raises=False):
+        calls = []
+        def step(name, *args):
+            calls.append(name)
+            if name.endswith("on air"):
+                return enable
+            if name.endswith("off air"):
+                return stop
+            return True
+        def graph(kind):
+            calls.append(kind)
+            if kind == "playing":
+                if raises:
+                    raise RuntimeError("collection failed")
+                return playing
+            return True
+        return calls, lambda: load.audio_phase(step, graph, "device-16", "5s", 0)
+
+    def test_graph_failure_still_stops_audio_and_checks_silence(self):
+        calls, run = self.run_phase(playing=False)
+        self.assertFalse(run())
+        self.assertEqual(calls, ["device-16 on air", "playing", "device-16 off air", "silent"])
+
+    def test_exception_still_stops_audio(self):
+        calls, run = self.run_phase(raises=True)
+        with self.assertRaises(RuntimeError):
+            run()
+        self.assertIn("device-16 off air", calls)
+
+    def test_failed_off_air_kills_only_publisher(self):
+        calls, run = self.run_phase(stop=False)
+        self.assertFalse(run())
+        self.assertIn("device-16 kill after failed off air", calls)
+
+    def test_failed_enable_still_attempts_off_air(self):
+        calls, run = self.run_phase(enable=False)
+        self.assertFalse(run())
+        self.assertIn("device-16 off air", calls)
+
+    def test_success_stops_audio_and_checks_silence(self):
+        calls, run = self.run_phase()
+        self.assertTrue(run())
+        self.assertEqual(calls[-2:], ["device-16 off air", "silent"])
+
+    def test_generated_settings_use_local_time_server_and_native_tone(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "session-load.config"
+            load.write_local_settings(path, 12345)
+            settings = path.read_text()
+            self.assertIn('clock_reference => {ntp,"127.0.0.1",12345}', settings)
+            self.assertIn('broadcast_capture_source => <<"tone">>', settings)
+            self.assertIn('audio_output => null', settings)
 
 
 if __name__ == "__main__":

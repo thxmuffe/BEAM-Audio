@@ -14,9 +14,10 @@ child_spec(Config) ->
     #{id => ?MODULE,start => {?MODULE,start_link,[Config]},restart => transient}.
 boot() ->
     [Dir,Instance,Root]=init:get_plain_arguments(),
-    Log=filename:join(Dir,"runtime.log"),
-    logger:remove_handler(default),
-    ok=logger:add_handler(default,logger_std_h,#{config => #{type => file,file => Log}}),
+    %% A dedicated handler survives Elixir Logger startup; its default
+    %% handler replaces a file handler named default, losing runtime reports.
+    os:putenv("BA_STATE_DIR",Dir),
+    ba_bridge:file_log(),
     try
         nonode@nohost=node(),
         Launch=filename:join(Dir,"launch.json"),{ok,B}=file:read_file(Launch),C=json:decode(B),
@@ -60,7 +61,7 @@ boot() ->
         Trace=[{M,F,A,proplists:get_value(line,Info)} || {M,F,A,Info} <- Stack,is_integer(A)],
         logger:set_primary_config(level,error),
         logger:error("CLI startup failed: ~p ~p ~p",[Class,safe_reason(Reason),Trace]),
-        logger_std_h:filesync(default),
+        logger_std_h:filesync(state_file),
         ba_cli_store:remove(filename:join(Dir,"running.json")),init:stop(1)
     end.
 startup_consent(#{<<"enabled">> := null}) -> #{};

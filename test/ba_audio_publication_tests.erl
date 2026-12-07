@@ -31,6 +31,45 @@ offer_availability_notifies_audio_automation_test() ->
         after unregister(ba_session_device_handler) end
     end).
 
+%% Force the graph write to wait: automation must not be notified while its
+%% readable section still contains the previous offer set.
+offer_is_published_before_automation_wakes_test() ->
+    fixture(fun(S,Peer) ->
+        Parent=self(),Key= <<"microphone">>,
+        true=register(ba_session_device_handler,self()),
+        Publisher=spawn(fun() ->
+            ok=ba_published_state:open(ba_audio_receiver_state),
+            Parent ! publisher_ready,
+            receive publish ->
+                {noreply,_}=ba_audio_receiver:handle_info(
+                    {publication,Peer,publication(Key,1,wire(Key))},S#{publishing => true,rejected => 0}),
+                Parent ! publication_done,
+                receive stop -> ok end
+            end
+        end),
+        Graph=whereis(ba_local_graph),
+        try
+            receive publisher_ready -> ok after 1000 -> error(no_publisher) end,
+            ok=sys:suspend(Graph),Publisher ! publish,
+            await_graph_write(Graph,100),
+            receive {'$gen_cast',audio_input_changed} -> error(notified_before_publication) after 0 -> ok end,
+            ok=sys:resume(Graph),audio_input_changed(),
+            ?assertMatch(#{offers := [#{device := Peer,source_key := Key}]},ba_audio_receiver:published_snapshot()),
+            receive publication_done -> ok after 1000 -> error(no_publication) end
+        after
+            _=sys:resume(Graph),Publisher ! stop,
+            unregister(ba_session_device_handler)
+        end
+    end).
+
+await_graph_write(_,0) -> error(no_graph_write);
+await_graph_write(Graph,N) ->
+    {messages,Messages}=process_info(Graph,messages),
+    case [M || {'$gen_call',_,{publish,_,_,_}}=M <- Messages] of
+        [_|_] -> ok;
+        [] -> receive after 10 -> await_graph_write(Graph,N-1) end
+    end.
+
 audio_input_changed() ->
     receive {'$gen_cast',audio_input_changed} -> ok after 1000 -> error(no_audio_input_event) end.
 
@@ -160,6 +199,7 @@ nothing_promised() -> receive {promised,_,_}=M -> error({unexpected_promise,M}) 
 
 %% This Device holds on_air. Gossip is a stand-in that reports this Device's promises.
 fixture(F) ->
+    {ok,Graph}=ba_local_graph:start_link(),
     Peer=binary:copy(<<"A">>,64),Parent=self(),
     OldSeed=os:getenv("BA_IDENTITY_SEED"),os:putenv("BA_IDENTITY_SEED",lists:duplicate(64,$E)),
     View=#{local_permissions => [ba_privileges:wire(on_air)]},
@@ -169,7 +209,7 @@ fixture(F) ->
     S=#{sources => #{},offers => #{},subscriptions => #{},providers => #{},publications => #{},lapses => #{},contracts => #{},suspended => false},
     try F(S,Peer) after
         receive reconcile -> ok after 0 -> ok end,
-        unregister(ba_session),unregister(ba_gossip),
+        unregister(ba_session),unregister(ba_gossip),gen_server:stop(Graph),
         [exit(P,kill) || P <- [Membership,Gossip]],
         case OldSeed of false -> os:unsetenv("BA_IDENTITY_SEED");_ -> os:putenv("BA_IDENTITY_SEED",OldSeed) end
     end.
