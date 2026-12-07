@@ -1,5 +1,27 @@
 # Current implementation and validation
 
+## Registry and process-group recovery — 2026-12-07
+
+The Device root now restarts dependants in order when Registry/pg owners fail.
+A small Registry partition watcher also detects registration loss beneath a
+surviving Registry supervisor and waits out orphaned partitions after a hard
+kill. Session trees and their coordinator share one_for_all supervision; their
+dynamic tree owner is replaced and ephemeral bindings cleared before restoring
+saved IDs. Identity/settings remain outside that group. External view streams
+monitor/rejoin the publication scope and resume pushed updates.
+
+Validation: nine focused EUnit checks pass, including five injected failures
+(Registry supervisor, Registry partition, permission pg, publication pg and
+Session coordinator), existing consent/view tests, old-owner stop, clean tree
+restoration, stale tokens, fresh permission-group membership and post-recovery
+view delivery. A disposable macOS native check passed for all four Registry/pg
+faults: old owner/port/OS process stopped and a restored Session started a fresh
+engine. Native binary was reused; no microphone, playback or external Session
+was used. This does not prove active audio/hardware-buffer draining or iOS/
+Windows recovery. No product build/deployment or full regression was run.
+Evidence: /tmp/ba-device-recovery-tests.log and
+/tmp/ba-native-recovery-check.log. Asynchronous Session helpers remain next.
+
 ## Standalone engine statistics ownership fixed — 2026-12-07
 
 Standalone engines no longer open the Session's named statistics table. Their

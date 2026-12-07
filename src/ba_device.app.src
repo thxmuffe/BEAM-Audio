@@ -1,7 +1,7 @@
 {application, ba_device, [
     {description, "BEAM Audio Device"},
     {vsn, "0.1.0"},
-    {registered, [ba_permission_pg,ba_sessions,ba_device_config,ba_playback_control,ba_chat,ba_saved_sessions,ba_join,ba_device_sup,ba_session_runtime_sup,
+    {registered, [ba_permission_pg,ba_registry_watch,ba_sessions,ba_sessions_sup,ba_session_trees_sup,ba_device_config,ba_playback_control,ba_chat,ba_saved_sessions,ba_join,ba_device_sup,ba_session_runtime_sup,
                   ba_reception_sup,ba_clock_sup,ba_clock,ba_response_time,ba_audio_sup,ba_audio_receiver,ba_reception,
                   ba_session,ba_reads,ba_gossip,ba_direct_path,ba_session_device_sup,ba_session_device_handler,ba_session_device_worker_sup]},
     {mod, {ba_app, []}},

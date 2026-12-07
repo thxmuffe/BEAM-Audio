@@ -187,10 +187,10 @@ at_least_one(#{tabs := []}=S) ->
 at_least_one(S) -> save(S).
 start(Id) ->
     Spec=#{id => {session,Id},start => {ba_session_sup,start_link,[Id]},type => supervisor,shutdown => infinity},
-    case supervisor:start_child(ba_device_sup,Spec) of
+    case supervisor:start_child(ba_session_trees_sup,Spec) of
         {ok,_} -> ok;{error,{already_started,_}} -> ok;Error -> Error
     end.
-stop(Id) -> supervisor:terminate_child(ba_device_sup,{session,Id}),supervisor:delete_child(ba_device_sup,{session,Id}),ba_session_scope:clear(Id).
+stop(Id) -> supervisor:terminate_child(ba_session_trees_sup,{session,Id}),supervisor:delete_child(ba_session_trees_sup,{session,Id}),ba_session_scope:clear(Id).
 save_changed(#{tabs := Tabs},#{tabs := Tabs}=S) -> S;
 save_changed(_,S) -> save(S).
 %% open_sessions lists the IDs of the Sessions to join at start; empty slots

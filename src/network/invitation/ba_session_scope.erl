@@ -4,7 +4,7 @@
 -module(ba_session_scope).
 -export([init/0,registry/0,name/2,all/1,enter/1,current/0,run/2,ref/1,registration/1,whereis/1,
          new_table/2,table/1,state_directory/1,set_env/2,unset_env/1,get_env/1,get_env/2,
-         spawn/1,spawn_monitor/1,clear/1]).
+         spawn/1,spawn_monitor/1,clear/1,clear_all/0]).
 -define(TABLE,ba_session_registry).
 -define(REGISTRY,ba_registry).
 init() -> ets:new(?TABLE,[named_table,public,set,{read_concurrency,true}]),ok.
@@ -39,6 +39,7 @@ ancestor(Pid) -> Pid.
 run(Scope,F) -> Old=get(ba_session_scope),put(ba_session_scope,Scope),
     try F() after put(ba_session_scope,Old) end.
 shared(N) -> lists:member(N,[ba_permission_pg,ba_device_config,ba_saved_sessions,ba_reception_sup,ba_sessions,
+                            ba_sessions_sup,ba_session_trees_sup,ba_registry_watch,
                             ba_cli_device,ba_device_web_sup,ba_device_web]).
 scoped(N) when is_atom(N) -> lists:prefix("ba_",atom_to_list(N)) andalso not shared(N);
 scoped(_) -> false.
@@ -76,3 +77,6 @@ spawn(F) -> Scope=current(),erlang:spawn(fun() -> run(Scope,F) end).
 spawn_monitor(F) -> Scope=current(),erlang:spawn_monitor(fun() -> run(Scope,F) end).
 clear(Scope) -> ets:match_delete(?TABLE,{{table,Scope,'_'},'_'}),
     ets:match_delete(?TABLE,{{env,Scope,'_'},'_'}),ets:match_delete(?TABLE,{{process,'_'},Scope}),ok.
+%% Only while the complete Session tree group is down. Identity and Device
+%% configuration are not stored here; these are ephemeral scoped bindings.
+clear_all() -> ets:delete_all_objects(?TABLE),ok.

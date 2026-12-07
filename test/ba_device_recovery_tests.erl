@@ -1,0 +1,103 @@
+-module(ba_device_recovery_tests).
+-behaviour(gen_server).
+-include_lib("eunit/include/eunit.hrl").
+-export([start_link/1,init/1,handle_call/3,handle_cast/2,handle_info/2,terminate/2]).
+
+%% A scoped trapping resource owner, like the native engine boundary. It must
+%% be explicitly stopped; losing its Registry link alone does not stop it.
+start_link(Parent) -> gen_server:start_link(ba_session_scope:registration(ba_recovery_probe),?MODULE,Parent,[]).
+init(Parent) -> process_flag(trap_exit,true),{ok,Parent}.
+handle_call(token,_,S) -> {reply,ba_device_permission:enter(playback),S};
+handle_call({revoke_permissions,_},_,S) -> {reply,ok,S}.
+handle_cast(_,S) -> {noreply,S}.
+handle_info(_,S) -> {noreply,S}.
+terminate(_,Parent) -> Parent ! {resource_stopped,self()},ok.
+
+dependency_recovery_test_() ->
+    [{atom_to_list(Fault),{timeout,15,fun() -> fixture(fun() -> recover(Fault) end) end}}
+     || Fault <- [ba_registry,registry_partition,ba_permission_pg,ba_published_state,ba_sessions]].
+
+recover(Fault) ->
+    #{sessions := [#{id := Blank}|_]}=ba_sessions:request(#{<<"method">> => <<"list_sessions">>}),
+    #{session_id := A}=ba_sessions:request(#{<<"method">> => <<"new_session">>}),
+    #{session_id := B}=ba_sessions:request(#{<<"method">> => <<"new_session">>}),
+    %% Simulate two saved Session IDs; no network/admission is needed to test
+    %% restoration of their trees. The unsaved empty tab must not be resurrected.
+    ok=ba_settings:put(open_sessions,[A,B]),
+    OldTrees=[scoped(Id,ba_session_sup) || Id <- [Blank,A,B]],
+    OldJoins=[scoped(Id,ba_join) || Id <- [A,B]],
+    ok=ba_device_config:change(#{speaker => true},#{}),
+    {ok,Resource}=resource(A),
+    {ok,Token}=gen_server:call(Resource,token),
+    Parent=self(),
+    Stream=spawn(fun() -> ba_view_stream:run(fun(Event) -> Parent ! {recovery_view,Event} end) end),
+    try
+        await(fun() -> joined(Stream,undefined,ba_configuration_state) andalso joined(Stream,A,ba_join_state) end),
+        Settings=whereis(ba_settings),Coordinator=whereis(ba_sessions),
+        FaultName=case Fault of registry_partition -> ba_registry_watch;_ -> Fault end,
+        OldFault=whereis(FaultName),
+        Target=case Fault of
+            registry_partition -> [{_,Partition,_,_}|_]=supervisor:which_children(ba_registry),Partition;
+            _ -> OldFault
+        end,
+        exit(Target,kill),
+        await(fun() -> is_pid(whereis(FaultName)) andalso whereis(FaultName)=/=OldFault
+                      andalso is_pid(whereis(ba_sessions)) andalso whereis(ba_sessions)=/=Coordinator end),
+        await(fun() -> lists:all(fun(P) -> not is_process_alive(P) end,[Resource|OldTrees++OldJoins]) end),
+        receive {resource_stopped,Resource} -> ok after 1000 -> error(no_resource_stop) end,
+        await(fun() -> lists:sort([Id || {{session,Id},P,_,_} <- supervisor:which_children(ba_session_trees_sup),is_pid(P)])=:=lists:sort([A,B]) end),
+        ?assertEqual(Settings,whereis(ba_settings)),
+        ?assert(is_pid(scoped(A,ba_join))),?assert(is_pid(scoped(B,ba_join))),
+        ?assertEqual(undefined,scoped(Blank,ba_session_sup)),
+        ?assertEqual(undefined,ba_session_scope:run(Blank,fun() -> ba_session_scope:table(ba_join_state) end)),
+        ?assert(is_process_alive(Stream)),
+        await(fun() -> joined(Stream,undefined,ba_configuration_state) andalso joined(Stream,A,ba_join_state) end),
+        Marker=atom_to_binary(Fault),
+        ok=ba_settings:put(ui,#{<<"recovery">> => Marker}),
+        ok=ba_settings:put(mic_live,not ba_settings:get(mic_live,false)),
+        await_view(Marker,erlang:monotonic_time(millisecond)+2000),
+        %% Restored choices can issue fresh grants; stale generations cannot
+        %% become valid under a replacement authority/permission group.
+        await(fun() -> ba_device_permission:allowed(playback) end),
+        case Fault of ba_sessions -> ok;_ -> ?assertNot(ba_device_permission:valid(playback,Token)) end,
+        {ok,FreshResource}=resource(A),
+        ?assertMatch({ok,_},gen_server:call(FreshResource,token)),
+        ?assert(lists:member(FreshResource,pg:get_local_members(ba_permission_pg,speaker))),
+        ok=ba_device_config:change(#{speaker => false},#{}),
+        ?assertNot(ba_device_permission:allowed(playback))
+    after exit(Stream,kill) end.
+
+resource(Id) ->
+    Parent=self(),
+    supervisor:start_child(scoped(Id,ba_session_sup),
+        #{id => recovery_probe,start => {?MODULE,start_link,[Parent]},restart => temporary}).
+scoped(Id,Name) -> ba_session_scope:run(Id,fun() -> ba_session_scope:whereis(Name) end).
+joined(Pid,Scope,Key) -> lists:member(Pid,pg:get_local_members(ba_published_state,{Scope,Key})).
+await_view(Marker,Deadline) ->
+    receive
+        {recovery_view,{event,Body}} ->
+            case json:decode(Body) of
+                #{<<"type">> := <<"sessions">>,<<"ui">> := #{<<"recovery">> := Marker}} -> ok;
+                _ -> await_view(Marker,Deadline)
+            end
+    after max(0,Deadline-erlang:monotonic_time(millisecond)) -> error(no_recovered_view_update)
+    end.
+await(F) -> await(F,300).
+await(_,0) -> error(recovery_timeout);
+await(F,N) ->
+    Ready=try F() catch _:_ -> false end,
+    case Ready of true -> ok;_ -> receive after 10 -> await(F,N-1) end end.
+
+fixture(F) ->
+    Env=[{K,os:getenv(K)} || K <- ["BA_STATE_DIR","BA_IDENTITY_SEED","BA_DEFAULT_SETTINGS"]],
+    Old=application:get_env(ba_device,device_default_preset),
+    Dir=filename:join(os:getenv("TMPDIR","/tmp"),"ba-recovery-"++binary_to_list(binary:encode_hex(crypto:strong_rand_bytes(8)))),
+    ok=file:make_dir(Dir),os:putenv("BA_STATE_DIR",Dir),
+    os:putenv("BA_IDENTITY_SEED",lists:duplicate(64,$B)),os:putenv("BA_DEFAULT_SETTINGS",""),
+    application:set_env(ba_device,device_default_preset,advanced),
+    {ok,Sup}=ba_device_sup:start_link(),unlink(Sup),
+    try F() after
+        _=try gen_server:stop(Sup,shutdown,5000) catch exit:noproc -> ok end,file:del_dir_r(Dir),
+        [case V of false -> os:unsetenv(K);_ -> os:putenv(K,V) end || {K,V} <- Env],
+        case Old of undefined -> application:unset_env(ba_device,device_default_preset);{ok,V} -> application:set_env(ba_device,device_default_preset,V) end
+    end.

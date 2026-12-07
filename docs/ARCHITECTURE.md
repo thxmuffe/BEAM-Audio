@@ -18,6 +18,12 @@ Keep admission, privileges and live connection state separate. Do not persist
 PIDs, sockets, media buffers or monotonic deadlines as authority.
 Slow work runs outside coordinating callbacks and reports back asynchronously.
 
+Shared dependencies use rest_for_one recovery. Registry partitions are watched
+because they own registrations. ba_sessions_sup groups the coordinator and
+ba_session_trees_sup with one_for_all; it rebuilds saved Session trees after a
+shared dependency fails. Native owners stop before grants/groups are replaced.
+External bridge/view streams rejoin publication groups after their owner restarts.
+
 ## Admission and privileges
 
 The invitation is a bearer credential and the Session boundary. Devices sign

@@ -30,13 +30,23 @@ active(Active) when is_boolean(Active) ->
 
 %% Runs in the caller's process until it is stopped.
 run(Send) ->
-    subscribe([ba_session_tabs,ba_configuration_state,ba_settings_view,ba_connected_peers]),
-    loop(Send,look(Send,#{},all),true,#{},false).
+    self() ! subscribe_publications,
+    loop(Send,#{publication_registry => pending},true,all,false).
 
 loop(Send,Sent,Active,Dirty,Scheduled) ->
     receive
+        {published_registry_down,Ref,process,_,_} when map_get(publication_registry,Sent)=:=Ref ->
+            self() ! subscribe_publications,
+            loop(Send,Sent#{publication_registry := pending},Active,all,Scheduled);
+        subscribe_publications ->
+            case attach_publications(maps:get(watched,Sent,[])) of
+                {ok,Ref} when Active -> loop(Send,look(Send,Sent#{publication_registry := Ref},all),Active,#{},Scheduled);
+                {ok,Ref} -> loop(Send,Sent#{publication_registry := Ref},Active,all,Scheduled);
+                false -> erlang:send_after(100,self(),subscribe_publications),
+                         loop(Send,Sent,Active,all,Scheduled)
+            end;
         {active,false} -> loop(Send,Sent,false,Dirty,Scheduled);
-        {active,true} -> loop(Send,look(Send,maps:with([watched,expiry],Sent),all),true,#{},Scheduled);
+        {active,true} -> loop(Send,look(Send,maps:with([watched,expiry,publication_registry],Sent),all),true,#{},Scheduled);
         {published_state,Scope,Key,_} ->
             Next=dirty(Scope,Key,Dirty),
             case Active andalso not Scheduled of
@@ -60,13 +70,31 @@ loop(Send,Sent,Active,Dirty,Scheduled) ->
         Send(heartbeat),loop(Send,Sent,Active,Dirty,Scheduled)
     end.
 
+%% A bridge/SSE stream outlives Device recovery. Watch the actual pg owner,
+%% rejoin before reading, and retry only while that real recovery is pending.
+attach_publications(Scopes) ->
+    case whereis(ba_published_state) of
+        undefined -> false;
+        Pid ->
+            Ref=monitor(process,Pid,[{tag,published_registry_down}]),
+            try
+                subscribe([ba_session_tabs,ba_configuration_state,ba_settings_view,ba_connected_peers]),
+                watch(Scopes,[]),{ok,Ref}
+            catch exit:_ -> demonitor(Ref,[flush]),false end
+    end.
+
 dirty(undefined,_,_) -> all;
 dirty(_,_,all) -> all;
 dirty(Scope,ba_chat_state,Dirty) when not is_map_key(Scope,Dirty) -> Dirty#{Scope => chat};
 dirty(_,ba_chat_state,Dirty) -> Dirty;
 dirty(Scope,_,Dirty) -> Dirty#{Scope => view}.
 
+look(_,#{publication_registry := pending}=Sent,_) -> Sent;
 look(Send,Sent,Changed) ->
+    try look_ready(Send,Sent,Changed)
+    catch exit:{Reason,_} when Reason=:=noproc;Reason=:=normal;Reason=:=shutdown -> Sent end.
+
+look_ready(Send,Sent,Changed) ->
     Tabs=ba_sessions:tabs(),
     Ids=[Id || #{id := Id} <- Tabs],
     Old=maps:get(watched,Sent,[]),

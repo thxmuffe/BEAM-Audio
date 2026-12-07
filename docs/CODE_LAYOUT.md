@@ -22,8 +22,9 @@ The root `rebar.config` explicitly selects Erlang source directories; DeviceWeb,
 the native engine and Reception have their own builds. Core builders must not
 require the product checkout. Product builders resolve BEAM_AUDIO_ROOT.
 
-Each Session has a ba_session_sup tree; Device-wide identity/configuration and
-Reception connections remain outside it. Read [architecture](ARCHITECTURE.md)
+Each Session has a ba_session_sup tree under ba_session_trees_sup. Its parent
+ba_sessions_sup also owns the coordinator; they restart together. Device-wide
+identity/configuration and Reception connections remain outside that group. Read [architecture](ARCHITECTURE.md)
 and the [ownership report](OTP_OWNERSHIP.md) before changing failure boundaries.
 Runtime modules keep their stable names; folders do not define Erlang namespaces.
 Completed moves and speculative layouts are in [old stuff](old-stuff/2026-12-07/README.md).

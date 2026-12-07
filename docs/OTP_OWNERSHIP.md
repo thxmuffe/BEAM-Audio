@@ -4,31 +4,34 @@ Scope: shared Device/Session supervisors, scoped names and ETS publications,
 configuration/process groups, native engine and asynchronous Session work.
 This is a focused source review with isolated reproductions, not a full fault-
 injection audit. Standalone engine publication ownership is now fixed below;
-Registry/pg restart policy and Session helper lifetimes remain unchanged.
+Registry/pg recovery is now fixed below. Asynchronous Session helper lifetimes
+remain the next open issue.
 
 ## Findings
 
-### High: Registry restart can leave trapping owners alive but unnamed
+### Fixed: Registry and its users now recover together
 
-`ba_device_sup` puts ba_registry before its dependants under `one_for_one`.
-`ba_session_scope` uses that Registry for scoped names. Registry registration
-links the registrant to a Registry worker: non-trapping owners can die when
-it stops, while trapping owners can survive with their registrations lost.
-`ba_audio_engine` and ba_chat trap exits; their catch-all handlers do not
-restore registration when a Registry worker exits. The root does not order a
-coherent restart of all dependent Session trees after Registry replacement.
+The Device root uses rest_for_one in dependency order. A Registry failure
+stops dependent owners before recreating their registration/permission scopes.
+`ba_registry_watch` monitors the Registry's actual partition owners: replacing
+one invalidates registrations even when the Registry supervisor survives.
+If the supervisor is hard-killed, the watcher waits for its old partitions to
+stop before the root starts a new Registry, preventing name collisions.
 
-An isolated Registry test confirmed a trapping registrant stayed alive while
-lookup returned [] after stop/restart. The earlier non-trapping check exited on
-shutdown, so this is not a claim that every registered process survives.
-Full application/native cleanup after this failure remains untested.
+Session coordination and dynamic trees now share a one_for_all parent:
+ba_sessions_sup owns ba_session_trees_sup and ba_sessions. Recovery replaces
+the entire dynamic tree owner, clears ephemeral scope bindings and restores
+saved Session IDs. Old empty-tab child specs cannot reappear beside restored
+tabs. Device identity and settings stay outside this failure domain.
 
-Recommendation: define one dependency failure domain for Registry and its
-Session users, or explicitly recover registrations. Do not blanket-change the
-root strategy without accounting for dynamic Session children and native stops.
+Validation: fault tests kill the Registry supervisor and a partition, check
+that trapping owners stop, restored names resolve and old Session trees/bindings
+are gone. A disposable native-engine check confirmed that the owner, port and
+OS process exit and a fresh engine starts after both failures. These are local
+macOS process checks, not physical audio tests.
 
-Sources: `src/ba_device_sup.erl`, `src/network/invitation/ba_session_scope.erl`,
-`src/audio/engine/ba_audio_engine.erl`, `src/network/gossip/ba_chat.erl`.
+Sources: src/ba_device_sup.erl, src/network/invitation/ba_registry_watch.erl,
+ba_sessions_sup.erl, ba_session_trees_sup.erl and ba_session_scope.erl.
 
 ### Fixed: standalone engines shared one named ETS publication
 
@@ -50,22 +53,26 @@ Sources: `src/audio/engine/ba_audio_engine.erl:init/1`,
 `src/device/ba_published_state.erl:open/1`,
 `src/network/invitation/ba_session_scope.erl:new_table/2`.
 
-### Medium: Device process-group restart has no matching consumer recovery
+### Fixed: process groups and their consumers recover together
 
-The permission and publication pg scopes are independent `one_for_one` children.
-Permission executors cache the Registry PID; configuration also records it and
-rejects commits after replacement (`permission_registry_lost`). That protects
-against silently accepting an old registry, but recovery requires more than
-restarting pg. Publication subscribers join their pg once; the current code
-has no shared re-subscribe path after that pg restarts.
+Permission/publication pg owners precede configuration and Session trees in
+the root's rest_for_one order. Their replacement stops old resource owners,
+then recreates authority, tokens and Session subscribers. Existing settings
+are restored; stale permission generations remain invalid.
 
-These are source-confirmed recovery gaps, not a reproduced permission bypass.
-Whether existing native streams stop promptly needs a separate fault test.
-Recommendation: specify recovery/failure policy for each group's dependants;
-keep denial on stale grants, and restore subscriptions or restart their owners.
+Bridge/SSE view streams live outside this tree. They monitor the publication
+pg PID, retry attachment only during an outage, rejoin their shared/scoped
+groups and refresh current views. Expected shutdown races do not kill the
+stream; normal operation adds no polling loop.
 
-Sources: `src/ba_device_sup.erl`, `src/device/ba_device_permission.erl`,
-`src/device/configuration/ba_device_config.erl`, `src/device/ba_published_state.erl`.
+Validation: permission/publication pg fault tests verify fresh grants and
+membership, invalid old tokens, a surviving stream and real view updates after
+recovery. Native owner/port/OS-process teardown and fresh engine startup passed
+for both pg faults on macOS. iOS/Windows and active hardware playback recovery
+remain untested.
+
+Sources: src/ba_device_sup.erl, src/bridge/ba_view_stream.erl and
+ test/ba_device_recovery_tests.erl.
 
 ### Medium: asynchronous Session work can outlive its coordinator
 
@@ -94,6 +101,5 @@ Source: `src/network/invitation/ba_sessions.erl` (restore, close, run, lifecycle
 - Fresh graph collectors own request-local results, distinct from saved Session
   identity/history. No retained Monitor subscription is needed.
 
-Next implementation recommendation: define the root Registry/pg failure policy
-now that standalone engine statistics no longer collide.
+Next: cancel/fence asynchronous Session helpers that outlive their coordinator.
 Reuse/module/dependency restructuring remains deferred.
