@@ -47,7 +47,7 @@ disconnect_all() ->
 init([]) ->
     ets:new(ba_connected_peers,[named_table,protected,bag,{read_concurrency,true}]),
     Saved=[#{id => B,name => <<"New Session">>,session => B}
-           || E <- ba_settings:get(open_sessions,[]),B <- [open_id(E)],is_binary(B)],
+           || B <- ba_settings:get(open_sessions,[]),is_binary(B)],
     _=ba_published_state:open(ba_session_tabs),
     ok=ba_published_state:publish(ba_session_tabs,Saved),
     self() ! restore,{ok,#{tabs => Saved,lifecycle => #{}}}.
@@ -193,13 +193,11 @@ start(Id) ->
 stop(Id) -> supervisor:terminate_child(ba_device_sup,{session,Id}),supervisor:delete_child(ba_device_sup,{session,Id}),ba_session_scope:clear(Id).
 save_changed(#{tabs := Tabs},#{tabs := Tabs}=S) -> S;
 save_changed(_,S) -> save(S).
-%% open_sessions lists the IDs of the Sessions to join at start (an older file
-%% holds maps with the ID under session); empty slots are not kept.
+%% open_sessions lists the IDs of the Sessions to join at start; empty slots
+%% and obsolete formats are not kept.
 save(#{tabs := Tabs}=S) ->
     ok=ba_settings:put(open_sessions,[B || #{session := B} <- Tabs,is_binary(B)]),
     ok=ba_published_state:publish(ba_session_tabs,Tabs),S.
-open_id(#{session := B}) -> B;
-open_id(B) -> B.
 metadata(Id,Reply,#{tabs := Tabs},Command) ->
     Base=#{<<"error">> => null,session_id => Id,sessions => Tabs,supports_sessions => true},
     maps:merge(maps:merge(Base,Reply),maps:with([<<"request_id">>],Command)).

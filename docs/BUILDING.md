@@ -108,7 +108,7 @@ to the ignored `builds/`. Core compile does not need OpenSound. Use the CLI
 (`scripts/cli/beamaudio`) to inspect Devices.
 
 Elixir is needed for one library: ex_ice, the ICE agent of the OTP layer's
-direct paths (PLAN 4c), pure BEAM code, Apache-2.0. rebar3 builds it through
+direct paths, pure BEAM code, Apache-2.0. rebar3 builds it through
 the rebar_mix plugin; `scripts/place-elixir-runtime.py` (run by `build.sh`)
 puts Elixir's own `elixir` and `logger` applications beside the core's, where
 launchers and packagers find them, and relx includes them in the Mac release.
@@ -160,25 +160,6 @@ older command examples describe the monorepo unless updated here. Existing UI
 checks are now under tests/UI and can be run with `bash scripts/test-app-ui.sh`.
 Shared runtime checks use the existing rebar3/component commands. No new tests
 are introduced by the split. No service deployment is needed for local repairs.
-
-## Manual baseline check for this handoff
-
-1. Launch the rebuilt `OpenSound/builds/macOS/OpenSound.app`.
-2. Open `OpenSound/src/Apps/OpenSound.xcworkspace`, select **OpenSound iPhone** or **OpenSound Both**
-   scheme and your physical iPhone, then Run to sign/install the current sources.
-3. On Windows, pull both repositories and run the Windows preparation/packaging
-   commands above. Updating only OpenSound cannot update the core sources.
-4. Check saved identity/rejoin and chat, start Mac Opus broadcast, subscribe and
-   play on each receiver, then check stop/play. Listen to each output alone too.
-   Report failures at this baseline before the scheduled-output implementation.
-
-The Mac and unsigned device builds pass. On Windows, core/native compilation,
-packaging and isolated native app startup were verified on November 4; saved
-rejoin and real cross-platform playback still need your manual check. See the
-[Windows verification record](../../OpenSound/docs/Windows/README.md). Keep the existing presentation expectation:
-these builds preserve adaptive playback and do not yet synchronize the speakers.
-The moved Render configuration is ready for the core repository layout; the live
-service's repository selection/deployment has not been changed.
 
 ## Release analysis
 

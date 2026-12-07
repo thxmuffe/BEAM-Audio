@@ -51,11 +51,35 @@ With audio (up to 100 Devices; `--audio`/`--no-audio`): `joined`, then
 `control --devicename device-N --onair true` (the Monitor grants `on_air`; it
 returns once a stream to a neighbour is open), `--play` seconds of tone,
 `playing`, off air, `silent`. Without: `joined`, then `settled`.
-Every step prints PASS or FAIL with its time, each check, the Devices that
-fail it, and between steps this machine's CPU and memory (macOS: `top`,
-`vm_stat`, `sysctl` and its memory pressure; Linux: `/proc`) and the test's
-Devices by kind (count, memory, CPU since the previous step). Each step's
-output, the graphs included, is saved under `builds/test-artifacts/session-load-*`.
+Every step prints PASS or FAIL with its time, each check and the Devices that
+fail it. The shared `machine_load.Sampler` runs in a background thread every
+second throughout the test, including operations and waits. It prints UTC
+timestamps, the actual sampling interval, host CPU/memory and the test's
+process groups. Step starts and finishes have matching timestamps. Sampling
+adds no one-second wait to test steps.
+
+Console samples occupy one line with a short UTC time, host CPU/pressure,
+active/compressed memory on Mac, and process RSS/CPU (`beam`, `audio`). Units,
+total RAM and measurement caveats appear once in a header; `…` means a new
+process needs a CPU baseline. Idle helpers such as `inet_gethost` are omitted
+from the console. Full timestamps, all memory categories, actual intervals
+and the detailed process groups remain in the resource/suite log.
+
+Mac memory is labelled by native VM counter: active, inactive, wired,
+compressor, file-backed and free, plus total RAM and memory pressure. These
+are not additive: file-backed pages overlap active/inactive. There is no
+misleading total-minus-free application-memory figure. Process memory is
+summed RSS (shared pages may repeat), not physical footprint. Host CPU is
+0–100% across all cores; process CPU uses 100% per fully occupied core. A new
+process gets a CPU baseline before a percentage is reported.
+
+Each step's output, the graphs included, is saved under
+`builds/test-artifacts/session-load-*`. Direct runs, including `regress-test`,
+also save the resource timeline and step markers there as `resources.log`.
+When run through the repository runner, that runner samples the whole test
+process tree and saves readings in the suite log; the nested sampler is
+disabled to avoid duplicate work. Other complex tests receive the same
+sampling automatically through the repository runner (`--match` selects one).
 `beamaudio kill device --all` ends every Device and what it started, answering
 or not. On macOS and Windows the tone can be audible. Deeper diagnostics
 (why a Device is missing, VM statistics, packet loss) are planned as

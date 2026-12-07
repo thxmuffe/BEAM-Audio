@@ -10,6 +10,7 @@ Python standard library only."""
 import argparse
 import base64
 import concurrent.futures
+from datetime import datetime, timezone
 import gzip
 import ipaddress
 import json
@@ -33,9 +34,14 @@ ROOT = HERE.parents[1]
 
 
 def command(argv, capture=False, **kwargs):
-    print("Running: " + " ".join(map(str, argv[:4])), flush=True)
-    return subprocess.run(list(map(str, argv)), check=True, text=True,
-                          stdout=subprocess.PIPE if capture else None, **kwargs)
+    stamp = datetime.now(timezone.utc).isoformat(timespec="seconds")
+    print(stamp + " Running: " + " ".join(map(str, argv[:4])), flush=True)
+    result = subprocess.run(list(map(str, argv)), text=True,
+                            stdout=subprocess.PIPE if capture else None, **kwargs)
+    print(datetime.now(timezone.utc).isoformat(timespec="seconds") + " Finished: "
+          + " ".join(map(str, argv[:4])) + f" (exit {result.returncode})", flush=True)
+    result.check_returncode()
+    return result
 
 
 def load_env(path):
@@ -485,11 +491,26 @@ def lab_status(az, scope):
               f"{limit}, CPU {status['cpu_percent']:.1f} %, "
               f"load 1/5/15m {load} ({status['cpu_count']} CPUs)"
               + (f", error: {status['error']}" if status.get("error") else ""), flush=True)
+        print_resource_history(status.get("resource_samples", []))
+        if status.get("resource_samples_omitted"):
+            print(f"  {status['resource_samples_omitted']} older samples omitted to fit Azure's output limit.")
         for n, view in sorted(status.get("devices", {}).items(), key=lambda item: int(item[0])):
             if view.get("state") != "authorized" or not view.get("connected"):
                 print(f"  {NAME}-{n}: state {view.get('state')}, {view.get('connected', 0)} direct paths")
     if failed:
         raise RuntimeError(f"could not read status from {', '.join(failed)}")
+
+
+def print_resource_history(samples):
+    if not samples:
+        print("  No background samples yet (requires the lab resource sampler service).", flush=True)
+        return
+    duration = sum(row[1] for row in samples)
+    average = sum(row[1] * row[2] for row in samples) / duration
+    print(f"  Recent CPU: average {average:.1f} %, peak {max(row[2] for row in samples):.1f} % "
+          f"over {duration:.1f}s; peak memory {max(row[3] for row in samples):.1f} %", flush=True)
+    for stamp, interval, cpu, memory in samples:
+        print(f"  {stamp} CPU {cpu:.1f} %, memory {memory:.1f} %, interval {interval:.3f}s", flush=True)
 
 
 def tear(az, scope, resource_group, yes):

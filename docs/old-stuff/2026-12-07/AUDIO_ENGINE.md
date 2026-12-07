@@ -1,0 +1,266 @@
+# Audio engine design
+
+Owner decisions 2026-11-20. This engine is the only audio implementation; the
+earlier GStreamer path and its experiments were removed on 2026-11-20. Current work is in the [plan](PLAN.md).
+
+## Principle
+
+Erlang is the network and control layer: it decides everything. The C++ engine
+is a slave that executes Erlang's instructions on audio and packets. No audio
+sample or encoded packet passes through Erlang; no decision is made in C++.
+
+```
+UI (Swift / web)            commands and state only
+        │
+Erlang/OTP (src/)
+  trust, keys, peers, routes, network changes, Session clock,
+  stream setup, supervision, crash reporting to chat
+        │  control protocol (length-prefixed messages)
+        ▼
+C++ engine (native/audio_engine/core)            one codebase, all platforms
+  UDP sockets · SRTP · FLAC · NACK/RTX · RTCP sender reports ·
+  timestamp ring buffer · clock mapping · one resampling stage at the player ·
+  mixing · DSP · counters
+        │  two C functions, in-process
+        ▼
+Platform shell (native/audio_engine/platforms/<platform>)
+  permissions, audio session, device callbacks, system capture
+        │
+OS audio (Core Audio, WASAPI, AAudio/Oboe, PipeWire)
+```
+
+## What does what
+
+### Erlang: decides
+
+- **Network setup.** Decides who connects to whom: one ICE connection per
+  sender–receiver pair, which it names and opens in the engine, configures
+  (STUN and TURN hostnames supplied by `ba_audio_route`, resolved on libjuice's
+  resolver thread)
+  and whose descriptions it carries in two signed messages sent directly
+  between the two Devices, the listener's `listen:<source>` and the
+  publisher's `stream:<source>`
+  (ba_stream_format, candidates in compact form). ICE itself (candidates, checks, path
+  choice, NAT traversal, relay) runs in libjuice in the engine.
+- **Network change.** Notices new addresses (a 2 s check, and at once on the
+  iPhone's path notifications) and starts a new connection (ICE restart).
+  Tunnels (point-to-point interfaces: VPNs, Xcode's link to a paired iPhone)
+  are not counted: they come and go on their own, and a path through one that
+  dies is caught by ICE consent checks (4–6 s). The
+  sender follows. Streams are identified by SSRC and SRTP key, so playback
+  continues from the same buffer.
+- **Keys.** Every Session message is sealed for the Session. The sender
+  generates the SRTP key and salt. Each side includes an ephemeral X25519 public
+  key in its signed stream setup. Erlang uses ECDH and HKDF-SHA256 to derive a
+  wrapping key for delivering the media key to the intended receiver.
+- **Clock.** Owns the Session clock and sends the mapping
+  `session_ns = host_ns × (1 + ppm) + offset`, refreshed periodically.
+- **Stream timing (2026-11-28).** A stream keeps its capture device's own
+  sample rate (any standard FLAC rate, 8–192 kHz); the sender never converts
+  samples. It follows its device clock on the Session timeline as a line from
+  stream position to Session time, and sends that line in standard RTCP sender
+  reports over SRTCP on the media connection (every 250 ms, at once after a
+  route or timeline change). Each frame plays one Response time after the
+  time its sender's line gives it. The player resamples once, from the
+  stream's rate on the Session clock to its output device. Erlang distributes
+  the playback delay; it carries no per-stream anchor.
+- **Late joins.** The publisher's signed `stream:` answer includes the native sender's 48-bit
+  `packet_index` and a recent stream `position`. A fresh receiver chooses the
+  nearest extended index for its first packet and seeds libsrtp's rollover
+  counter before authentication, and places 32-bit RTP timestamps near that
+  position. This preserves ongoing streams after sequence and timestamp wrap
+  without resetting an established receiver's replay state. Packets that
+  arrive before the first sender report are dropped (`unmapped`). The offer
+  advertises `engine_flac_srtp_v3`; update every Device together.
+- **Lifecycle.** One OTP process owns each engine; the engine is linked to it.
+  Commands: `start_speaker`, `stop_speaker`, `start_capture` / `stop_capture`
+  (system audio, microphone; several at once), `connect`, `remote`,
+  `disconnect`, `route`, `clock_map`, `volume`, `delay`, `status`.
+- `levels` returns one current peak/RMS snapshot per physical audio path:
+  `microphone` at the input callback, `broadcast` at the encoded system-audio
+  source, and `speaker` on the final mix submitted to the output driver.
+  All use dBFS. No entry is returned when the path has no fresh measurement.
+  The OTP audio observer makes one read for all paths and caches it for the
+  local Device snapshot and Session level gossip. Engine commands and level
+  snapshots use the same control connection; PCM remains in the native engine.
+- A signed `levels_interest` note comes from the metrics monitor (at most
+  once a second) and speaker switches. The first active audio publication
+  also requests the same refresh in its signed publication note.
+  Each Device sees a distinct interest once and may publish one signed
+  `levels` note with fresh values. The monitor reads those notes from its
+  cache. Old measurements keep their ages across new interests and audio
+  transitions. Devices share levels only with Session-wide Inspect permission.
+
+- **Crashes.** Let it crash. The supervisor restarts the engine; the crash
+  report, with stack trace, is posted to Session chat.
+
+### C++ engine: executes
+
+| Part | Library | Ours |
+| --- | --- | --- |
+| UDP sockets, batched receive | OS sockets (`recvmmsg` where available) | socket loop |
+| Encryption | **libsrtp** | — |
+| Codec | **libFLAC** (lossless, owner choice for development) | — |
+| Connectivity | **libjuice** (MPL-2.0): ICE, STUN, TURN | thin wrapper (`ice.*`) |
+| Packet recovery | — | NACK and resend from history (`recovery.*`, ~80 lines) |
+| Buffer | — | ring buffer indexed by RTP timestamp; a late or missing slot fades to silence and resumes in sync |
+| Timing | — | sender: capture host times against its line → line slope (servo), a hole (5 ms) leaves missing blocks, an overlap drops repeated frames, a large error (20 ms) starts a new line; RTCP sender reports carry the line. Player: each sample's play time against the callback's hardware host time → resampler ratio, large error (20 ms) or a hole in the device timeline (5 ms) → re-position once |
+| Resampling | **libsamplerate** (variable ratio), at the player only | — |
+| Mixing | — | sum with gains |
+| Crash traces | **cpptrace** (MIT) | crash handler |
+
+Real-time rule: the audio callback and the packet loop never allocate, lock or
+throw. Setup and control code is ordinary C++17.
+
+A fixed playback delay on a shared clock makes adaptive jitter buffering
+unnecessary: packets go to the slot their timestamp names, playback reads by time.
+
+Drift and discontinuity are different (2026-11-27). Clock drift is slow: a
+sender follows it in its line's slope and a player slews through its resampler
+(each at most 1000 ppm). A callback whose host time does not continue where the
+previous one ended by more than 5 ms (`GapNs`) is a hole or overlap in the
+device's timeline, such as Windows reconfiguring its audio engine when another
+output starts: the sender leaves the hole as missing blocks or drops the
+repeated frames, keeping its line, and a speaker re-positions at once instead
+of slewing up to 20 ms over 20 s. Each counts as a `jump`.
+
+Every change in what plays goes through the mixer as a fade, never a cut
+(owner 2026-11-29; `FadeSeconds`, 20 ms). A re-position forward (a shorter
+Response time, a skipped stretch) crossfades from the old position to the new
+one, equal power, for a tenth of the skip, at least 20 ms and at most 100 ms.
+A short skip keeps a short fade, because two nearly equal signals would comb.
+A re-position back by more than the fade (a longer Response time) never plays
+audio twice: the old position fades out, the speaker waits silent until the
+timeline reaches where it stopped, and fades in there. A stream fades in when
+it starts and out before it is stopped or replaced; the engine removes it once
+silent, after at most 300 ms. Gain changes (play/pause) ramp, and so does
+the mixer's share of full scale when a stream joins or leaves.
+
+Packets stay 192 frames (4 ms at 48 kHz). Longer packets would cut header
+overhead, but a 24-bit stereo FLAC block that does not compress (noise) is
+nearly raw: 192 frames is about 1.2 kB with headers, at the limit of a safe
+datagram size through TURN and tunnels. Larger fixed blocks would fragment.
+
+### Platform shell: owns the OS
+
+Permissions, audio session (iOS `AVAudioSession`, interruptions, route changes,
+background), opening the device and running its real-time callback, and
+platform-specific sources (Mac process tap, Windows loopback). Swift may manage
+the session; real-time callbacks are C/Objective-C++. The shell calls the
+engine in-process:
+
+```cpp
+void ba_engine_render(float *out, uint32_t frames, uint64_t host_time_ns);
+void ba_engine_capture(const float *in, uint32_t frames, uint64_t host_time_ns);
+```
+
+The host timestamp comes from the OS callback (Core Audio `mHostTime`, WASAPI
+`IAudioClock`, AAudio timestamps), which is why device I/O stays native rather
+than behind a portable audio library.
+
+| Platform | Device API | Shell language |
+| --- | --- | --- |
+| macOS | Core Audio (AudioUnit, process tap) | Objective-C++ |
+| iOS | Core Audio (AudioUnit), `AVAudioSession` | Objective-C++ + Swift |
+| Windows | WASAPI (incl. loopback) | C++ |
+| Android | Oboe/AAudio | C++ + Kotlin |
+| Linux | PipeWire | C++ |
+
+## Source layout (`native/audio_engine/core/`)
+
+| File | Role |
+| --- | --- |
+| `engine.h` | API for shells: `Shell` interface, `ba_engine_render`, `ba_engine_capture` |
+| `engine.cpp` | control loop, packet thread, command dispatch |
+| `receiver.*` | receive: SRTP, duplicate detection, sender reports and packet recovery |
+| `playback.*` | local output: FLAC decoding, sample ring, scheduling and resampling |
+| `capture.*` | send: capture ring, line on Session time, FLAC encode, SRTP send, sender reports |
+| `timing.h` | clock mapping, servo, error summary |
+| `net.*` | packet formats: SRTP sessions, RTP header |
+| `ice.*` | connectivity: ICE connections (libjuice), events to Erlang, inbound queue |
+| `recovery.*` | lost-packet recovery: loss tracking, NACK, resend history |
+| `term.*` | Erlang external term format via OTP's `ei` |
+| `crash.cpp` | crash reports (cpptrace) |
+
+The macOS shell is `native/audio_engine/platforms/macOS/engine_shell.mm`; the Erlang owner
+is `src/audio/engine/ba_audio_engine.erl`. Build with
+`scripts/platforms/macOS/build-engine.sh` (pinned libraries via
+`prepare-engine-deps.py`).
+
+With the core and engine built, `escript tests/macOS/audio-engine-sync.escript --routing`
+runs a tone through two local ICE connections between two engine processes.
+It checks that real duplicate observations lead Erlang to hold a route, that
+packets continue on one route, and that the held connection can resume without
+reconnecting. The test drives the sender's routes locally; neighbour forwarding
+and addressed Session control are outside this test.
+
+The macOS, iOS and Windows shells are implemented
+(`adapters/Windows/engine_shell.cpp`: WASAPI shared mode, event driven, stereo
+float32 at the device rate with WASAPI converting the channel layout; output
+time from `IAudioClock`, capture time from each packet's QPC position; system
+audio by process loopback excluding the engine's own process tree). The
+Android and the PipeWire Linux backend are planned. `platforms/Linux/engine_shell.cpp` is a
+no-sound-device shell for lab VMs: output is rendered on a timer and discarded, the only
+capture is the test tone, and ICE, SRTP, clock and meters run as everywhere else. Build it with
+`scripts/platforms/Linux/build-engine.sh` (untested on Linux so far).
+
+## Hosting and the control protocol
+
+- **Where the OS allows child processes** (macOS, Windows, Linux): the engine is
+  an executable started with `open_port({spawn_executable, …}, [{packet, 4},
+  exit_status, binary, hide])`, following the OTP interoperability guide: messages
+  are `term_to_binary` maps decoded with OTP's `ei`, raw `read(0)`/`write(1)`
+  (Windows: `_read`/`_write` on binary-mode descriptors; never C stdio on the
+  protocol channel), diagnostics on stderr, exit on stdin EOF. An engine crash is an `exit_status` to its owner, which stops and is
+  restarted by its supervisor. OTP recommends external ports over NIFs or
+  linked-in drivers because a native fault there takes down the whole VM.
+- **iOS** cannot spawn processes, so the engine runs in-process on its own
+  thread with the same message protocol. A crash there ends the app; the crash
+  report is written to a file and posted to chat on the next launch.
+- **Windows shutdown.** The OpenSound launcher owns a non-inherited Job Object
+  with `JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE`; the runtime joins it at creation,
+  and its descendants inherit membership. Runtime exit closes the job before
+  any error dialog; launcher termination also closes it through the OS. Thus
+  leftover helpers cannot outlive the app. Independently, the engine receives
+  the actual BEAM PID (`--parent-pid`) and watches a retained process handle,
+  including CLI launches. Parent death or detected stdin EOF allows two seconds
+  for normal cleanup, then terminates a stuck engine. Parent-death detection is
+  independent of the audio/control thread; the EOF deadline starts when the
+  control reader observes disconnection. Check with
+  `python tests/Windows/process-lifetime.py` (also requires the sibling OpenSound
+  sources, or `OPENSOUND_ROOT`).
+- Messages are small maps (commands, events, bounded counters). Never audio.
+  Every command carries an `id`; the reply is `#{event := <<"ok">> | <<"error">>,
+  id, op, ...}`. Unsolicited events (e.g. `capture_started` with the stream
+  rate) go to the owner as `{ba_audio_engine, Pid, Event}`.
+
+## Crash reporting
+
+- The engine installs handlers for fatal signals and `std::terminate` (Windows
+  unhandled exceptions with the Windows shell). Each writes a report: reason,
+  symbolized stack trace with file:line (cpptrace, template arguments pruned),
+  and the last eight commands with SRTP keys redacted. Symbolizing inside a
+  signal handler is best effort.
+- The report goes to stderr of the port (desktop) and to a crash file in the
+  Device's data directory (all platforms).
+- Erlang's engine owner reads the report on exit and posts it **in full** to
+  Session chat. The existing crash notice deliberately strips detail; during
+  development native crash reports are an owner-approved exception, to be
+  hidden later.
+
+## Chat to a file for live tests
+
+Live manual tests use the CLI to follow Session chat and
+appends every line to `builds/live/chat.log` (timestamp, Device, text). Claude
+reads that file while the owner tests. It works for every platform's crashes,
+including the iPhone, because they arrive through the shared chat.
+
+## Requirements and how they are met
+
+| Requirement | How |
+| --- | --- |
+| All platforms | one C++ engine; small native shell per platform |
+| Wi-Fi ↔ mobile data | ICE restart on address change; mobile-data failure under investigation, detailed ICE checks needed before deciding whether TURN is necessary |
+| Fast networks | one packet thread, batched receive, lock-free handoff to the callback; no Erlang in the packet path |
+| Our choice of parts | codec, encryption, recovery, resampler and DSP sit behind internal function boundaries; no plugin system until needed |
+| Visible failures | let it crash, full trace in chat and in `builds/live/chat.log` |

@@ -14,6 +14,8 @@ install -m 755 tests/lab/azure/lab-device "$REL/bin/lab-device"
 mkdir -p "$REL/etc"
 install -m 644 tests/lab/azure/ba-device.service "$REL/etc/ba-device.service"
 install -m 755 tests/lab/azure/lab-host "$REL/bin/lab-host"
+install -m 644 tests/lab/azure/status.py "$REL/bin/lab-resources"
+install -m 644 tests/lab/azure/ba-lab-resources.service "$REL/etc/ba-lab-resources.service"
 install -m 644 tests/lab/azure/ba-device@.service "$REL/etc/ba-device@.service"
 install -m 644 tests/lab/azure/ba-lab-host.service "$REL/etc/ba-lab-host.service"
 # The audio engine (Linux shell: no sound device), which carries the Devices'

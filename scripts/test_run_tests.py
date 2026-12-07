@@ -7,6 +7,7 @@ from pathlib import Path
 import sys
 import tempfile
 import unittest
+from unittest.mock import patch
 
 spec = importlib.util.spec_from_file_location('repository_test_runner', Path(__file__).with_name('run-tests.py'))
 runner = importlib.util.module_from_spec(spec)
@@ -15,6 +16,26 @@ spec.loader.exec_module(runner)
 
 
 class RunnerTests(unittest.TestCase):
+    def test_background_samples_share_test_log_without_changing_test_exit(self):
+        with tempfile.TemporaryDirectory() as folder:
+            log = Path(folder)/'slow.log'
+            test = runner.Test('slow', [sys.executable, '-u', '-c',
+                'import os,time; print("child sampler:", os.environ["BA_TEST_RESOURCE_SAMPLER"]); time.sleep(1.2); raise SystemExit(7)'], Path(folder))
+            console = io.StringIO()
+            with contextlib.redirect_stdout(console), patch.dict(os.environ, {}, clear=True), \
+                 patch('machine_load.Machine') as machine, patch('machine_load.Devices.line', return_value='RSS sample'):
+                machine.return_value.line.return_value = 'CPU sample'
+                machine.return_value.compact = 'CPU short'
+                machine.return_value.total_gib = 24
+                self.assertEqual(runner.run(test, dict(os.environ), log), 7)
+            text = log.read_text()
+            self.assertIn('child sampler: 1', text)
+            self.assertIn('CPU sample', text)
+            self.assertIn('RSS sample', text)
+            self.assertIn('CPU short', console.getvalue())
+            self.assertNotIn('CPU sample', console.getvalue())
+            self.assertNotIn('RSS sample', console.getvalue())
+
     def test_failure_and_unavailable_do_not_stop_later_tests(self):
         with tempfile.TemporaryDirectory() as folder:
             root = Path(folder)

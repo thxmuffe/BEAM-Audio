@@ -3,9 +3,7 @@
 A **Reception** provides authentication, introduction and message routing for Devices.
 The current Phoenix/WebSocket service uses `ba_reception_sessions`; core Reception
 configuration is `BA_RECEPTION_BIND` / `BA_RECEPTION_PORT` (or conventional `PORT`). Existing
-hosted service addresses remain unchanged. The explicit namespace migration
-changed the authentication domain and mailbox scope field; deploy matching
-Reception/client versions once for that migration.
+hosted service addresses remain unchanged. Authentication and mailbox wire fields are stable transport contracts.
 See [naming/migration](../../docs/NAMING.md) and
 [canonical terminology](../../docs/TERMINOLOGY.md).
 
@@ -39,39 +37,8 @@ Native hosts carry audio separately. Reception does not join Sessions or own
 their histories. The full browser frontend lives in the sibling OpenSound
 checkout; `/` here is only a small Reception landing page.
 
-The 2026-11-20 rename deliberately changes the mailbox scope field to `session`.
-Clients and Reception must both run that protocol; an older deployed Reception
-cannot route new clients. The authentication domain remains unchanged.
-
-## TURN relay in the same container (2026-12-02)
-
-This section describes the optional relay experiment. The [direct transport
-plan](../../docs/PLAN.md#direct-transport) supersedes its proposed deployment.
-
-Some networks allow no direct path between Devices: Wi-Fi that isolates its
-clients and has no NAT hairpinning (school and office login networks),
-or carrier NAT on both sides. The container image therefore also runs
-[coturn](https://github.com/coturn/coturn) as a separate process
-(`start.sh`). When a Device selects a TURN path, coturn forwards every
-datagram on that path, including gossip or native audio. With `BA_TURN_SECRET` set,
-Reception sends each authenticated Device a `turn` message after `ready`:
-coturn's time-limited REST credentials (username `EXPIRY:DEVICE_ID`, password
-the HMAC-SHA1 of it under the secret), renewed at half their lifetime. The
-secret never leaves the container. Older clients ignore the message.
-
-| Variable | Meaning |
-| --- | --- |
-| `BA_TURN_SECRET` | Shared secret, at least 32 characters; unset means no TURN |
-| `BA_TURN_HOST` | Public host name or address Devices use for TURN |
-| `BA_TURN_PORT` | TURN port, default 3478 (UDP) |
-| `BA_TURN_MIN_PORT`, `BA_TURN_MAX_PORT` | Relay port range, default 49160–49200 (UDP) |
-| `BA_TURN_EXTERNAL_IP` | Public address when the host is behind NAT |
-| `BA_TURN_TTL` | Credential lifetime in seconds, default 86400 |
-
-The host must forward UDP 3478 and the relay range to the container; Render
-does not carry UDP, so TURN needs another platform. coturn refuses to relay to
-private and loopback addresses (`BA_TURN_ALLOWED_PEER_IP` overrides this for
-local tests only).
+The earlier TURN deployment experiment is [archived](../../docs/old-stuff/2026-12-07/RECEPTION_README.md).
+No service deployment is part of documentation cleanup.
 
 ## Run locally on Windows
 
@@ -150,16 +117,16 @@ invoke macOS certificate-store commands inside the phone sandbox.
 See [RECEPTION_PROTOCOL.md](../../docs/RECEPTION_PROTOCOL.md) for the wire contract,
 credentials, bounds and restart behavior. There is no public node directory on
 this endpoint. Erlang cookies, external Erlang terms and arbitrary RPC never
-cross the relay. WSS encrypts each client-to-Reception connection; messages are not
-end-to-end encrypted from other Reception operators.
+cross the relay. WSS protects each client-to-Reception connection. Application-envelope
+protection belongs to the clients; the service handles opaque payloads.
 
-Connections authenticate ephemeral Ed25519 identities with fresh challenges.
+Connections authenticate Device Ed25519 identities with fresh challenges.
 A recipient owns per-session capability-addressed mailboxes. The Reception stamps the
-sender identity and checks the destination mailbox scope. Native session workers
-validate invitations and incoming member messages. No chat is stored server-side.
+sender identity and checks the destination mailbox scope. Clients' BEAM runtimes
+validate invitations and incoming signed messages. No chat is stored server-side.
 
 On socket loss clients reconnect with bounded exponential backoff, reopen their
-mailboxes and resend membership observations. A Reception restart loses its routing
+mailboxes and watches. A Reception restart loses its routing
 state; running nodes reauthenticate with the same in-memory keys and rebuild it.
 There is no durable offline queue or exactly-once delivery. Sending while locally
 disconnected fails; a disconnect after submission can still lose a message.

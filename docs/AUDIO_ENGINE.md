@@ -1,8 +1,7 @@
 # Audio engine design
 
 Owner decisions 2026-11-20. This engine is the only audio implementation; the
-earlier GStreamer path and its experiments were removed on 2026-11-20. Status
-and next steps are in the [plan](PLAN.md#next).
+earlier GStreamer path and its experiments were removed on 2026-11-20. Current work is in the [plan](PLAN.md).
 
 ## Principle
 
@@ -196,14 +195,13 @@ reconnecting. The test drives the sender's routes locally; neighbour forwarding
 and addressed Session control are outside this test.
 
 The macOS, iOS and Windows shells are implemented
-(`adapters/Windows/engine_shell.cpp`: WASAPI shared mode, event driven, stereo
+(`platforms/Windows/engine_shell.cpp`: WASAPI shared mode, event driven, stereo
 float32 at the device rate with WASAPI converting the channel layout; output
 time from `IAudioClock`, capture time from each packet's QPC position; system
-audio by process loopback excluding the engine's own process tree). The
-Android and the PipeWire Linux backend are planned. `platforms/Linux/engine_shell.cpp` is a
+audio by process loopback excluding the engine's own process tree). Android and a Linux hardware-audio backend are not implemented. `platforms/Linux/engine_shell.cpp` is a
 no-sound-device shell for lab VMs: output is rendered on a timer and discarded, the only
 capture is the test tone, and ICE, SRTP, clock and meters run as everywhere else. Build it with
-`scripts/platforms/Linux/build-engine.sh` (untested on Linux so far).
+`scripts/platforms/Linux/build-engine.sh` (used by the Azure lab; no new Linux build was run during cleanup).
 
 ## Hosting and the control protocol
 

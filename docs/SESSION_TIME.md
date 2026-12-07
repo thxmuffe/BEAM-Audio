@@ -27,7 +27,7 @@ enough for now (owner decision 2026-11-20).
 
 Playback between Devices no longer depends on both Devices' UTC: each listener
 measures its stream's sender directly and places the stream on its own clock
-(PLAN "Playback clock"). UTC needs to be only roughly right.
+(the native stream clock mapping). UTC needs to be only roughly right.
 
 Readers use `session_time/1` and `presentation/1` (times plus the Response
 time); `status/0` feeds the monitor and diagnostics. The audio engine receives
@@ -47,7 +47,7 @@ RTCP sender reports) plus the Response time.
 
 **Setting.** A Session record, `response_setting`, carries the effective delay
 (`response_ms`, 0–5000 ms) and whether adjustment is automatic (`automatic`);
-the newest revision from any author stands (PLAN 4d). New Sessions start in
+the newest revision from any author stands . New Sessions start in
 Automatic at 1,500 ms. OpenSound offers
 Automatic, 350 ms and 5 s. Selecting a fixed value pins the shared delay.
 Returning from a fixed delay to Automatic restarts at 1,500 ms.
@@ -57,7 +57,7 @@ milliseconds or the string `"automatic"` in the `offset` command's
 `offset_ms` field.
 
 **Measurement.** `ba_response_time` (one gen_server per Session scope) follows
-the one gossip pattern ([PLAN 4b](PLAN.md)):
+the one gossip pattern ([architecture](ARCHITECTURE.md#session-gossip-the-river)):
 
 - The audio engine collects timing samples locally for speakers that are
   enabled for playback. Its `response` command drains each speaker's sample
@@ -107,7 +107,8 @@ holds its last value. The writer also checks the setting revision before
 applying an adjustment so a queued calculation cannot override a newer
 selection.
 
-## Not yet verified
+## Validation limits
 
-Playback reporting and automatic adjustment have yet to be observed on real
-Devices.
+Implementation and graph counters do not prove physical speaker alignment.
+Use the current regression and matching-platform listening checks; historical
+measurements and proposals are archived with the earlier plan.

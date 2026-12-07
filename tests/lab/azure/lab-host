@@ -13,6 +13,7 @@ Settings (environment, for tests): LAB_HOST_DIR, LAB_HOST_LIMIT (percent),
 LAB_HOST_SETTLE (seconds after a start), LAB_HOST_MEMINFO, LAB_HOST_DEVICES (the Devices' state folders), and the shell commands
 LAB_HOST_START / LAB_HOST_STOP / LAB_HOST_ACTIVE with {n} for the number."""
 import json
+from datetime import datetime, timezone
 import os
 import subprocess
 import sys
@@ -63,8 +64,13 @@ def memory_percent():
 
 
 def shell(name, default, n):
-    return subprocess.run(setting(name, default).format(n=n), shell=True,
-                          capture_output=True, text=True)
+    if name != "LAB_HOST_ACTIVE":
+        print(f"{datetime.now(timezone.utc).isoformat()} {name} {n} begin", flush=True)
+    result = subprocess.run(setting(name, default).format(n=n), shell=True,
+                            capture_output=True, text=True)
+    if name != "LAB_HOST_ACTIVE":
+        print(f"{datetime.now(timezone.utc).isoformat()} {name} {n} end ({result.returncode})", flush=True)
+    return result
 
 
 def active(n):

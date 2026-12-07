@@ -16,8 +16,11 @@ import subprocess
 import tempfile
 import sys
 import time
+import threading
 
 CORE = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(CORE/'tests/control'))
+from machine_load import Sampler
 # Session load sizes for the regression level.
 LOAD_DEVICES = (16, 100, 1000)
 # Physical memory one load-test Device needs: a freshly booted VM is resident
@@ -176,12 +179,26 @@ def catalog(product, load_sizes=LOAD_DEVICES):
 
 def run(test, env, log):
     """The test's exit code; its output goes to the console and to log."""
-    with subprocess.Popen(test.command, cwd=test.cwd, env=env,
+    child_env = dict(env, BA_TEST_RESOURCE_SAMPLER='1')
+    with subprocess.Popen(test.command, cwd=test.cwd, env=child_env,
                           stdout=subprocess.PIPE, stderr=subprocess.STDOUT) as process, open(log, 'wb') as file:
-        for line in process.stdout:
-            sys.stdout.buffer.write(line)
-            sys.stdout.flush()
-            file.write(line)
+        lock = threading.Lock()
+        def emit(line, console=True, record=True):
+            data = line.encode() + b'\n' if isinstance(line, str) else line
+            with lock:
+                if console:
+                    if hasattr(sys.stdout, 'buffer'):
+                        sys.stdout.buffer.write(data)
+                    else:
+                        sys.stdout.write(data.decode(errors='replace'))
+                    sys.stdout.flush()
+                if record:
+                    file.write(data)
+                    file.flush()
+        with Sampler(pid=process.pid, emit=lambda line: emit(line, record=False),
+                     record=lambda line: emit(line, console=False)):
+            for line in process.stdout:
+                emit(line)
     return process.returncode
 
 

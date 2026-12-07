@@ -15,6 +15,7 @@ test -x "$stage/release/bin/lab-device"
 test -f "$stage/release/etc/ba-device.service"
 test "$(cat "$stage/release/commit.txt")" = "$REVISION"
 test -f /etc/ba-device.env
+systemctl stop ba-lab-resources.service 2>/dev/null || true
 systemctl stop ba-device.service
 # Only the application release is replaced. Keep the prior release for diagnosis.
 rm -rf /opt/ba_device.previous
@@ -27,7 +28,9 @@ lines = [line for line in p.read_text().splitlines() if not line.startswith('BA_
 p.write_text('\n'.join(lines + ['BA_WEB_PORT=80']) + '\n')
 PORT
 install -m 644 /opt/ba_device/etc/ba-device.service /etc/systemd/system/ba-device.service
+install -m 644 /opt/ba_device/etc/ba-lab-resources.service /etc/systemd/system/ba-lab-resources.service
 systemctl daemon-reload
+systemctl enable --now ba-lab-resources.service
 systemctl start ba-device.service
 curl -fsS --retry 30 --retry-connrefused --retry-delay 1 http://127.0.0.1/api/session >/dev/null
 echo "UPDATED_COMMIT=$REVISION"

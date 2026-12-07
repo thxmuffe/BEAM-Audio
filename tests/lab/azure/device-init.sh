@@ -30,6 +30,14 @@ umask 077
 echo "$SETTINGS" | base64 -d > /etc/ba-device-master.config
 # It can hold the lab's invitation: readable by root and the Device only.
 chown root:ba-device /etc/ba-device-master.config && chmod 640 /etc/ba-device-master.config
+# Independent of Device activity, including startup and memory-admission waits.
+if [ -f /opt/ba_device/etc/ba-lab-resources.service ]; then
+  install -m 644 /opt/ba_device/etc/ba-lab-resources.service /etc/systemd/system/ba-lab-resources.service
+  systemctl daemon-reload
+  systemctl enable --now ba-lab-resources.service
+else
+  echo "No background resource sampler in this release; publish a newer lab release to enable it."
+fi
 if [ -z "$NUMBERS" ]; then
   cat > /etc/ba-device.env <<ENV
 BA_STATE_DIR=/var/lib/ba-device

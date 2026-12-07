@@ -5,6 +5,7 @@ import gzip
 import importlib.util
 import io
 import json
+import random
 from pathlib import Path
 import tempfile
 from types import SimpleNamespace
@@ -84,12 +85,55 @@ class ProbeTest(unittest.TestCase):
         with patch.object(probe, "read_status", return_value={"up": "1-12"}), \
              patch.object(probe, "cpu_times", side_effect=[(1000, 700), (1100, 720)]), \
              patch.object(probe.time, "sleep"), patch.object(probe.os, "cpu_count", return_value=2), \
-             patch.object(probe.os, "getloadavg", return_value=(3, 2, 1)), redirect_stdout(out):
+             patch.object(probe.os, "getloadavg", return_value=(3, 2, 1)), \
+             patch.object(probe, "resource_history", return_value=[]), redirect_stdout(out):
             probe.main()
         prefix, encoded = out.getvalue().strip().split("=", 1)
         self.assertEqual(prefix, "LAB_STATUS")
         self.assertEqual(json.loads(gzip.decompress(base64.b64decode(encoded))),
-                         dict(up="1-12", cpu_percent=80.0, cpu_count=2, load_average=[3, 2, 1]))
+                         dict(up="1-12", cpu_percent=80.0, cpu_count=2, load_average=[3, 2, 1], resource_samples=[]))
+
+    def test_sampler_keeps_sampling_without_device_operations_and_bounds_history(self):
+        out = io.StringIO()
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "resources.json"
+            # Stop the service loop after 65 samples, without waiting in real time.
+            with patch.object(probe.time, "sleep", side_effect=[None] * 65 + [KeyboardInterrupt]), \
+                 patch.object(probe.time, "monotonic", side_effect=range(200)), \
+                 patch.object(probe, "cpu_times", side_effect=[(n * 100, n * 20) for n in range(66)]), \
+                 patch.object(probe, "memory_percent", return_value=42.5), redirect_stdout(out):
+                with self.assertRaises(KeyboardInterrupt):
+                    probe.sample_forever(path)
+            rows = probe.resource_history(path)
+            self.assertEqual(len(rows), 60)
+            self.assertTrue(all(row[2:] == [80.0, 42.5] for row in rows))
+            self.assertEqual(len(out.getvalue().splitlines()), 65)
+            self.assertFalse(path.with_suffix(".tmp").exists())
+
+    def test_summary_weights_cpu_by_actual_sample_duration(self):
+        out = io.StringIO()
+        with redirect_stdout(out):
+            lab.print_resource_history([["first", 1, 0, 40], ["second", 3, 100, 50]])
+        self.assertIn("average 75.0 %, peak 100.0 % over 4.0s; peak memory 50.0 %", out.getvalue())
+        self.assertIn("second CPU 100.0 %, memory 50.0 %, interval 3.000s", out.getvalue())
+
+    def test_large_history_fits_azure_output_without_removing_device_state(self):
+        rng = random.Random(1)
+        noise = lambda n: "".join(rng.choices("abcdefghijklmnopqrstuvwxyz0123456789", k=n))
+        devices = {"1": {"diagnostic": noise(1800)}}
+        rows = [[noise(40), 1, n * 1.3717, 40 + n / 100] for n in range(60)]
+        out = io.StringIO()
+        with patch.object(probe, "read_status", return_value={"devices": devices}), \
+             patch.object(probe, "resource_history", return_value=rows), \
+             patch.object(probe, "cpu_times", side_effect=[(100, 20), (200, 40)]), \
+             patch.object(probe.time, "sleep"), redirect_stdout(out):
+            probe.main()
+        encoded = out.getvalue().strip().split("=", 1)[1]
+        status = json.loads(gzip.decompress(base64.b64decode(encoded)))
+        self.assertLessEqual(len(encoded), 3000)
+        self.assertEqual(status["devices"], devices)
+        self.assertGreater(status["resource_samples_omitted"], 0)
+        self.assertEqual(len(status["resource_samples"]) + status["resource_samples_omitted"], 60)
 
 
 if __name__ == "__main__":

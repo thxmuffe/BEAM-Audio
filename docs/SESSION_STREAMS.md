@@ -12,8 +12,8 @@ the source descriptor and incarnation that a listener uses to start an
 addressed subscription, or null when the source went off air. It stays in
 force until the publisher promises otherwise: nothing repeats it and nothing
 expires it, and a Device that joins later gets it from a neighbour. The first
-local publication also asks for a meter refresh. A publisher that vanishes
-without going off air is not yet detected (PLAN 4b: reachability).
+local publication also asks for a meter refresh. A lost transport is not a new signed publication from its source;
+keep route availability distinct from the source's publication intent.
 
 The native engine sends FLAC over SRTP on ICE connections, at the capture
 device's own sample rate. Stream offers name `engine_flac_srtp_v3`. Stream
@@ -69,8 +69,8 @@ neighbour and stream graphs as observed by that Device. Edges in the
 neighbour graph identify the reporting Devices. Each directed media edge
 matches a provider and listener by attempt ID and includes endpoint
 observations, hold state and native send counters. A missing endpoint is
-`null`. The shared Erlang graph builder can also merge snapshots from several
-Devices, as regression 16 does before teardown.
+`null`. The Monitor makes a fresh bounded collection and merges responding Devices'
+reports. Regression tests use that same CLI graph rather than merging their own.
 
 See [audio engine](AUDIO_ENGINE.md), [clock](SESSION_TIME.md),
 [Session policy](SESSION_MEMBERSHIP.md) and [current validation](PROGRESS.md).

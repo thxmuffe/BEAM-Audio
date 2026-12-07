@@ -26,6 +26,22 @@ dependency. The runner does not build native components; build them first. Run
 `rebar3 compile` in the BEAM-Audio root before the control tests, so they load
 current code. A subset never reports that all tests passed.
 
+The runner uses one shared background resource sampler
+(`control/machine_load.py`) for every suite that lasts long enough to sample.
+Every second it writes a compact single-line host/process summary to the
+console and full timestamped CPU/memory/RSS details to the suite log,
+independently of test output or steps. Measurement caveats appear once;
+idle helper processes are hidden from the console but retained in the log.
+Short checks may finish before the first sample. The test process and its
+descendants are selected by PID; unrelated applications are excluded from
+process totals, while host readings describe the whole machine. Windows
+currently reports host metrics only. Unavailable counters are reported
+explicitly rather than replaced with zero. macOS and Linux include process
+groups; summed RSS can count shared pages more than once. See the
+[Session load guide](control/README.md#session-load-regression-level) for memory
+definitions. Direct Session load runs reuse this sampler; other standalone
+checks get sampling when launched through this runner.
+
 | Directory | What it checks |
 | --- | --- |
 | `control/` | Sessions between disposable local Devices: Erlang probes and the public CLI ([details](control/README.md)) |

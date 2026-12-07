@@ -15,7 +15,7 @@ settings (session-load.config: the broadcast is the engine's own tone), then:
     beamaudio kill device --all                           teardown, answering or not
 
 Without audio (above 100 Devices) the graph step is --until settled. Each
-step's output is saved; this machine's load is printed between steps.
+step's output is saved; shared background resource sampling runs throughout.
 """
 import argparse
 import json
@@ -33,7 +33,7 @@ sys.path.insert(0, str(HERE.parent / "Reception"))
 sys.path.insert(0, str(HERE))
 import local_reception
 from local_sntp import SntpServer
-from machine_load import Devices, machine
+from machine_load import Sampler
 from console_output import result_label
 
 BEAMAUDIO = str(ROOT / "scripts/cli/beamaudio")
@@ -57,22 +57,25 @@ def main():
     with socket.socket() as sock:
         sock.bind(("127.0.0.1", 0))
         port = sock.getsockname()[1]
-    with tempfile.TemporaryDirectory(prefix="ba-session-load-") as home:
+    with tempfile.TemporaryDirectory(prefix="ba-session-load-") as home, \
+            Sampler(home=home, log=output / "resources.log") as resources:
         url = f"ws://127.0.0.1:{port}/reception"
         reception = local_reception.start_reception(port)
         sntp = SntpServer()
         env = dict(os.environ, BA_CLI_HOME=home, BA_DEFAULT_SETTINGS=str(HERE / "session-load.config"),
                    BA_TEST_SNTP_PORT=str(sntp.port), **({"BA_TEST_LOOPBACK_ICE": "1"} if args.loopback_ice else {}))
-        devices, steps = Devices(home), iter(range(1, 100))
+        steps = iter(range(1, 100))
 
         def step(name, *command):
             started = time.monotonic()
+            resources.write(f"step begin: {name}")
             try:
                 done = subprocess.run([BEAMAUDIO, *command], env=env, capture_output=True, text=True, timeout=args.wait + 60)
                 code, out, err = done.returncode, done.stdout, done.stderr
             except subprocess.TimeoutExpired:
                 code, out, err = "timeout", "", f"no answer in {args.wait + 60}s"
             (output / f"{next(steps):02}-{name}.json").write_text(out + err)
+            resources.write(f"step end: {name}, exit {code}, {time.monotonic() - started:.1f}s")
             print(f"{result_label(code == 0)}: {name} ({time.monotonic() - started:.1f}s)", flush=True)
             try:
                 checks = json.loads(out).get("checks", [])
@@ -84,9 +87,6 @@ def main():
                     print(f"    {line}", flush=True)
             if code and not checks:
                 print(f"  {err.strip()[:600]}", flush=True)
-            for line in (machine(), devices.line()):
-                if line:
-                    print(f"  {line}", flush=True)
             return code == 0
 
         wait, publisher, expect = f"{args.wait}s", f"device-{args.devices}", str(args.devices + 1)

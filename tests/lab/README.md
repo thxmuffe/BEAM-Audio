@@ -78,6 +78,28 @@ change. Both VM modes report CPU busy percentage sampled over one second,
 state. The probe is sent with each request, so existing VMs need no new release.
 A resource group with no Device VMs is reported as empty.
 
+New lab releases also install `ba-lab-resources.service` on each VM (both VM
+modes). This independent process samples host CPU and memory every second,
+including while Devices start, stop or wait. Each CPU value uses the change in
+Linux CPU counters over that interval; memory uses `MemAvailable`. Actual
+interval lengths are printed so scheduling delays on an overloaded VM remain
+visible. Samples have UTC timestamps; controller commands and multi-Device
+host start/stop actions also log their start and finish times in UTC.
+
+`--status` and the automatic final status print up to the latest 60 samples,
+duration-weighted average CPU, peak CPU and peak memory. Azure's 4 KiB Run
+Command output limit may reduce the number returned; omitted samples are
+reported. The sampler writes every sample to the systemd journal independently
+of status requests. On the VM, use `sudo journalctl -u ba-lab-resources.service
+--since '2026-12-07 00:00:00 UTC'` for a longer timeline, and
+`sudo journalctl -u ba-lab-host.service` for Device start/stop events (subject
+to the VM's journal retention).
+
+This needs a newly published lab release on the VM. Create new VMs from that
+release, or use `--update` for existing one-Device VMs; the existing updater
+does not support multi-Device VMs. Older releases still provide the one-second
+on-demand CPU reading and explicitly report that background samples are absent.
+
 `--devices` ends only when every Device is in the Session with direct paths to two others
 (a Device keeps only a few neighbours, never all N), and says which are not.
 `--one-per-vm --devices N` is the earlier mode: one small VM (`devices_vm_size`) per

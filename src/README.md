@@ -63,7 +63,7 @@ reads and bounded log reads, including log validation and the chunk-size limit
 used by the Device API and CLI. Plain capabilities remain public within an
 authorized Session. `ba_reads` asks another Device with a request record and
 collects its answer in signed blocks sent only to the requester. See the
-[CLI usage guide](CLI/README.md#inspect-consent-and-log-downloads).
+[CLI usage guide](cli/README.md#inspect-consent-and-log-downloads).
 
 Contracts and local consent gate Workers independently of admission. Shared
 clock targets remain in Erlang; native hosts process and transport audio. Reception provides
@@ -71,7 +71,6 @@ connection authentication, live mailbox lookup and bounded opaque routing.
 
 Read [architecture](../docs/ARCHITECTURE.md),
 [membership](../docs/SESSION_MEMBERSHIP.md),
-[one messaging path](../docs/ONE_MESSAGING_PATH.md),
 [streams](../docs/SESSION_STREAMS.md),
 [timing](../docs/SESSION_TIME.md) and [current limits](../docs/PROGRESS.md).
 
@@ -97,10 +96,7 @@ After compiling the core at repository root, run the focused disposable test:
 `python3 tests/control/parallel-sessions-integration.py`. It starts a local Reception
 service using the existing compiled Phoenix artifacts; it never loads app keys.
 
-Device permissions are shared across Sessions in the current profile. They start
-OFF after Device/permission-owner restart and cannot be enabled by history replay.
-System-audio broadcast intent remains per Session. Default Mac/iOS PCM playback and microphone capture use generation fencing and
-acknowledged native stops. A failed stop keeps consent OFF and blocks regrant.
-Matching native helpers must be rebuilt before testing. System-audio role-loss,
-optional backends and crash recovery remain incomplete; see
-`../../docs/CONSENT_ENFORCEMENT.md`.
+Device permissions are shared across Sessions. Current configuration restores
+configured grants; admission/history must not silently grant local resources.
+See [consent and its limits](../docs/CONSENT_ENFORCEMENT.md) and the
+[OTP ownership review](../docs/OTP_OWNERSHIP.md).
