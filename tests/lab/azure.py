@@ -78,7 +78,7 @@ def device_settings():
 RELEASE_ASSET = "ba_device-linux-x86_64.tar.gz"
 NAME = "Azure"  # the Devices are NAME-1 … NAME-N: the region (Azure for --resource-group)
 DEFAULT_REGION = "swedencentral"
-MAX_PER_VM = 20  # Devices per host VM unless --max-per-vm says otherwise
+MAX_PER_VM = 15  # Devices per host VM unless --max-per-vm says otherwise
 
 # --region choices: Azure's region names. Each region gets its own resource group,
 # ba_<region>, created on first use. (Not every subscription may use every region.)
