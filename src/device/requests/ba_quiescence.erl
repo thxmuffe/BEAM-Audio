@@ -19,29 +19,29 @@ collect(Kind,Idle,Max) -> collect(Kind,Idle,Max,infinity).
 collect(Kind,Idle,Max,Limit) when is_integer(Idle),Idle>0,is_integer(Max),Max>0,Max=< ?LIMIT_MS ->
     Value=local_value(Kind),
     gen_server:call(ba_session_scope:ref(?MODULE),{collect,Kind,Value,Idle,Max,Limit},Max+2000).
-request(_Author,Id,#{<<"kind">> := Kind,<<"expires_ms">> := Expires}) ->
+request(Author,Id,#{<<"kind">> := Kind,<<"expires_ms">> := Expires}) ->
     _=ba_session_scope:spawn(fun() ->
         try
             Value=local_value(Kind),
             case erlang:system_time(millisecond)<Expires of
-                true -> send_answer(Kind,Id,Value,Expires);
+                true -> send_answer(Author,Kind,Id,Value,Expires);
                 false -> ok
             end
         catch exit:_ -> ok end
     end),ok.
 
-send_answer(<<"monitor_graph">>,Id,Snapshot,Expires) ->
+send_answer(To,<<"monitor_graph">>,Id,Snapshot,Expires) ->
     Blocks=split(ba_connection_map:encode_report(Snapshot)),
     case length(Blocks)=< ?GRAPH_BLOCKS of
         true ->
             Last=length(Blocks)-1,
-            [ba_gossip:observe(session,<<"collect_answer:",Id/binary,":",(integer_to_binary(N))/binary>>,
+            [ba_gossip:observe(To,<<"collect_answer:",Id/binary,":",(integer_to_binary(N))/binary>>,
                 #{<<"expires_ms">> => Expires,<<"data">> => Data,<<"more">> => N<Last})
                 || {N,Data} <- lists:zip(lists:seq(0,Last),Blocks)],ok;
         false -> ok
     end;
-send_answer(_,Id,Value,Expires) ->
-    ba_gossip:observe(session,<<"collect_answer:",Id/binary>>,Value#{<<"expires_ms">> => Expires}).
+send_answer(To,_,Id,Value,Expires) ->
+    ba_gossip:observe(To,<<"collect_answer:",Id/binary>>,Value#{<<"expires_ms">> => Expires}).
 
 split(Bin) when byte_size(Bin)=< ?GRAPH_BLOCK -> [Bin];
 split(<<Block:?GRAPH_BLOCK/binary,Rest/binary>>) -> [Block|split(Rest)].

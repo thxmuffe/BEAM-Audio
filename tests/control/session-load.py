@@ -39,6 +39,21 @@ from console_output import result_label
 BEAMAUDIO = str(ROOT / "scripts/cli/beamaudio")
 
 
+def gossip_checks(graph, expected, max_sent=None, max_received=None):
+    """Optional cumulative caps: missing counter reports never mean zero work."""
+    stats = graph.get("stats", {})
+    reported = stats.get("gossip_reporting_devices", 0)
+    checks = []
+    for key, limit in (("sent", max_sent), ("received", max_received)):
+        if limit is None:
+            continue
+        total = stats.get("gossip_" + key)
+        checks.append({"name": f"Gossip {key} <= {limit}",
+                       "passed": reported == expected and isinstance(total, int) and total <= limit,
+                       "details": [f"{total} {key}; {reported}/{expected} counter reports"]})
+    return checks
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--devices", type=int, default=1000, help="Devices besides the Monitor (default: 1000)")
@@ -46,7 +61,11 @@ def main():
     parser.add_argument("--play", type=float, default=5, help="seconds of tone before the playing graph (default: 5)")
     parser.add_argument("--audio", action=argparse.BooleanOptionalAction, help="on-air steps (default: up to 100 Devices)")
     parser.add_argument("--loopback-ice", action="store_true", help="use real UDP on loopback; bypass interface discovery and public STUN")
+    parser.add_argument("--max-gossip-sent", type=int, help="cap total sent gossip envelopes across all Devices, since startup")
+    parser.add_argument("--max-gossip-received", type=int, help="cap total received gossip envelopes across all Devices, since startup")
     args = parser.parse_args()
+    if any(n is not None and n < 0 for n in (args.max_gossip_sent, args.max_gossip_received)):
+        parser.error("gossip caps must be non-negative")
     audio = args.devices <= 100 if args.audio is None else args.audio
     if not (2 <= args.devices <= 4096 and 1 <= args.wait <= 600):
         parser.error("use 2–4096 Devices and 1–600 seconds a step")
@@ -74,13 +93,25 @@ def main():
                 code, out, err = done.returncode, done.stdout, done.stderr
             except subprocess.TimeoutExpired:
                 code, out, err = "timeout", "", f"no answer in {args.wait + 60}s"
+            try:
+                data = json.loads(out)
+            except ValueError:
+                data = {}
+            checks = data.get("checks", [])
+            if "graph" in data:
+                extra = gossip_checks(data["graph"], args.devices + 1, args.max_gossip_sent, args.max_gossip_received)
+                checks = checks + extra
+                data["checks"] = checks
+                if any(not c["passed"] for c in extra):
+                    code = 1
+                    data["satisfied"] = False
+                out = json.dumps(data)
+                counts = data["graph"].get("stats", {})
+                print(f"Gossip: sent {counts.get('gossip_sent', 'unknown')} · received {counts.get('gossip_received', 'unknown')}"
+                      f" · reports {counts.get('gossip_reporting_devices', 0)}/{args.devices + 1}", flush=True)
             (output / f"{next(steps):02}-{name}.json").write_text(out + err)
             resources.write(f"step end: {name}, exit {code}, {time.monotonic() - started:.1f}s")
             print(f"{result_label(code == 0)}: {name} ({time.monotonic() - started:.1f}s)", flush=True)
-            try:
-                checks = json.loads(out).get("checks", [])
-            except (ValueError, AttributeError):
-                checks = []
             for check in checks:
                 print(f"  {result_label(check['passed'])}: {check['name']}", flush=True)
                 for line in [] if check["passed"] else check["details"][:20]:

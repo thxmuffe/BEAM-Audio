@@ -71,6 +71,17 @@ def main():
             assert c.request('join', invitation=invitation)['ok']
             latest = coverage(3)
             assert c.identity['id'] in latest['graph']['devices']
+            stats = latest['graph']['stats']
+            assert stats['gossip_reporting_devices'] == 3, stats
+            assert stats['gossip_sent'] > 0 and stats['gossip_received'] > 0, stats
+            for d in (a, monitor, c):
+                assert not any(t.startswith('collect_answer:') for t in d.request('gossip')['topics'])
+            # A second Device can independently collect; the first Monitor's
+            # request does not become shared answer state at another collector.
+            other = a.request('api', request={'method': 'session_connection_graph', 't_max_ms': 1000})
+            assert other.get('error') is None, other
+            assert other['result']['coverage']['reported'] == 3, other
+            assert other['result']['stats']['gossip_reporting_devices'] == 3, other
             # No departure message: the next collection must not reuse C's
             # report or its capability row, even before neighbour ICE expires.
             dead = c.identity['id']
@@ -81,7 +92,7 @@ def main():
             assert dead not in [row['id'] for row in immediate['devices']], immediate
             latest = coverage(2)
             assert c.identity['id'] not in latest['graph']['devices']
-            print('PASS: fresh Monitor/graph collections; no retained report subscription; abrupt departure absent from next collection')
+            print('PASS: addressed fresh replies for two collectors, transport counts, no retained answers, departed Device absent')
     finally:
         for d in reversed(devices):
             d.close()

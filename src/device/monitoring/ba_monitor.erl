@@ -50,7 +50,7 @@ snapshot(#{metrics := Metrics}=Options) when is_boolean(Metrics) ->
         || #{id := Id}=Row <- Rows],
     Graph=graph_fields(GraphRead,Session,Present),
     Base=#{session => Session,device => Self,clock => maps:get(clock,Local),devices => Devices,
-      recent_gossip => ba_gossip:recent_trace(),gossip_stats => ba_gossip:trace_stats(),
+      recent_gossip => ba_gossip:recent_trace(),gossip_stats => ba_gossip:trace_stats(),gossip_transport => ba_gossip:transport_stats(),
       state => maps:get(state,Session),observed_at_ms => erlang:system_time(millisecond)},
     maps:merge(Base,Graph).
 

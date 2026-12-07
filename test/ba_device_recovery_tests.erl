@@ -15,7 +15,7 @@ terminate(_,Parent) -> Parent ! {resource_stopped,self()},ok.
 
 dependency_recovery_test_() ->
     [{atom_to_list(Fault),{timeout,15,fun() -> fixture(fun() -> recover(Fault) end) end}}
-     || Fault <- [ba_registry,registry_partition,ba_permission_pg,ba_published_state,ba_sessions]].
+     || Fault <- [ba_registry,registry_partition,ba_permission_pg,ba_published_state,ba_local_graph,ba_sessions]].
 
 pending_work_follows_owner_test_() ->
     [{atom_to_list(Reason),{timeout,15,fun() -> fixture(fun() -> pending_work(Reason) end) end}}

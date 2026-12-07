@@ -22,7 +22,8 @@ with_state(Peers,F) ->
     URL= <<"ws://127.0.0.1:7777/reception">>,
     Receptions=spawn_link(fun Loop() -> receive {'$gen_cast',{send,To,_,#{<<"packet">> := Packet}}} ->
         Test ! {reception,To,base64:decode(Packet)},Loop() end end),
-    Routes=ba_published_state:open(ba_reception_state),
+    {ok,Graph}=ba_local_graph:start_link(),
+    _=ba_published_state:open(ba_reception_state),
     ok=ba_published_state:publish(ba_reception_state,#{send => #{
         session => Session,routes => #{},aliases => [Session],primary => URL,urls => [URL],
         bound => #{URL => Receptions},views => #{URL => #{connected => true}}}}),
@@ -38,7 +39,7 @@ with_state(Peers,F) ->
           {Session,InvKey,Ctx})
     after
         [begin unlink(P),exit(P,kill) end || P <- [Receptions|Agents]],
-        ets:delete(Paths),ets:delete(Table),ets:delete(Routes)
+        ets:delete(Paths),ets:delete(Table),gen_server:stop(Graph)
     end.
 %% with_state, with a stand-in Session process that collects what gossip
 %% hands it (session_event/0).
@@ -122,7 +123,8 @@ quiescence_records_live_until_the_two_minute_deadline_test() ->
     lists:foreach(fun({Prefix,Fields}) ->
         Topic= <<Prefix/binary,(binary:copy(<<"A">>,32))/binary>>,
         Value=Fields#{<<"expires_ms">> => Expires},
-        Packet=ba_gossip_record:sign(C,Id,Key,{Session,Topic,Value},Now),
+        Subject=case Prefix of <<"collect_answer:">> -> binary:copy(<<"B">>,64);_ -> Session end,
+        Packet=ba_gossip_record:sign(C,Id,Key,{Subject,Topic,Value},Now),
         ?assertMatch({ok,_},ba_gossip_record:check(Packet,Ctx,Expires-1)),
         ?assertEqual(error,ba_gossip_record:check(Packet,Ctx,Expires))
     end,Prefixes).
@@ -132,11 +134,51 @@ monitor_graph_blocks_fit_one_signed_gossip_record_test() ->
     {Id,Key,C}=signer(Session,InvKey,Ctx),
     Now=now_ms(),Topic= <<"collect_answer:",(binary:copy(<<"A">>,32))/binary,":31">>,
     Value=#{<<"expires_ms">> => Now+2000,<<"data">> => binary:copy(<<255>>,720),<<"more">> => false},
-    Packet=ba_gossip_record:sign(C,Id,Key,{Session,Topic,Value},Now),
+    Packet=ba_gossip_record:sign(C,Id,Key,{binary:copy(<<"B">>,64),Topic,Value},Now),
     ?assertMatch({ok,#{value := Value}},ba_gossip_record:check(Packet,Ctx,Now)),
     ?assertEqual(error,ba_gossip_record:check(Packet,Ctx,Now+2000)).
 
 %% ---- Promising ----------------------------------------------------------------------
+collection_replies_follow_the_request_route_only_test() -> collection_route(false).
+collection_replies_reach_an_adjacent_collector_only_test() -> collection_route(true).
+collection_route(Adjacent) ->
+    {Monitor,MonitorKey}=device(),{Other,OtherKey}=device(),
+    Previous=case Adjacent of true -> Monitor;false -> binary:copy(<<"C">>,64) end,
+    with_state([Previous,Other],fun(S,{Session,InvKey,Ctx}) ->
+        Id=binary:copy(<<"A">>,32),Expires=now_ms()+10000,
+        RequestTopic= <<"collect_request:",Id/binary>>,AnswerTopic= <<"collect_answer:",Id/binary>>,
+        MC=Ctx#{join => ba_authentication:join(Session,Monitor,InvKey)},
+        Request=ba_gossip_record:sign(MC,Monitor,MonitorKey,{Session,RequestTopic,
+            #{<<"kind">> => <<"devices">>,<<"expires_ms">> => Expires}},now_ms()),
+        Ready=river(Previous,Request,S),
+        ?assertEqual(1,length(pushed())),
+        Value=#{<<"name">> => <<"Device">>,<<"expires_ms">> => Expires},
+        Replied=cast({make,Monitor,AnswerTopic,Value},Ready),
+        [{[Previous],Frame}]=pushed(),
+        case Adjacent of
+            true -> ?assertMatch(#{<<"kind">> := <<"control">>},Frame);
+            false -> ?assertMatch(#{<<"kind">> := <<"relay">>},Frame)
+        end,
+        ?assertEqual(maps:get(records,Ready),maps:get(records,Replied)),
+        %% An intermediate Device forwards one copy along the same route,
+        %% without redistributing the answer to its other neighbours.
+        OC=Ctx#{join => ba_authentication:join(Session,Other,InvKey)},
+        Packet=ba_gossip_record:sign(OC,Other,OtherKey,{Monitor,AnswerTopic,Value},now_ms()),
+        Wire=seal(#{<<"kind">> => <<"relay">>,<<"to">> => {bytes,binary:decode_hex(Monitor)},
+                    <<"message">> => #{<<"kind">> => <<"control">>,<<"record">> => {bytes,Packet}}}),
+        {noreply,_}=ba_gossip:handle_info({datagram,Other,Wire},Replied),
+        ?assertEqual(1,length(pushed())),?assertEqual(none,sent()),
+        ?assertMatch(#{sent := 3,received := 2,sent_bytes := B,received_bytes := R} when B>0 andalso R>0,
+                     ba_gossip:transport_stats()),
+        _=river(Previous,Request,Ready),
+        ?assertEqual([],pushed()),
+        %% A duplicate is counted as another arrival even though it is not
+        %% delivered or forwarded as a new record.
+        ?assertMatch(#{received := 3},ba_gossip:transport_stats()),
+        _=cast({make,Monitor,<<"collect_answer:",(binary:copy(<<"D">>,32))/binary>>,Value},Ready),
+        ?assertEqual([],pushed()),?assertEqual(none,sent())
+    end).
+
 a_promise_is_signed_once_per_change_and_pushed_once_to_each_neighbour_test() ->
     with_state(fun(S,_) ->
         S1=cast({make,self,<<"device">>,facts(<<"Phone">>)},S),

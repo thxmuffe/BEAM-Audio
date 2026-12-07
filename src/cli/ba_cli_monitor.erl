@@ -353,12 +353,16 @@ recent_lines(#{<<"state">> := <<"authorized">>,<<"recent_gossip">> := null},Widt
 recent_lines(_,_) -> [].
 
 gossip_stats_line(#{<<"gossip_stats">> := #{<<"received">> := Total,<<"last_second">> := Recent,
-                                           <<"rejected">> := Rejected}=Stats},Width) ->
+                                           <<"rejected">> := Rejected}=Stats}=Data,Width) ->
     Rate=case maps:find(<<"per_second">>,Stats) of
         {ok,N} -> io_lib:format("~B/s",[N]);
         error -> io_lib:format("~B in last 1 s",[Recent])
     end,
-    Text=lists:flatten(io_lib:format("Gossip  ~B total | ~s | ~B rejected",[Total,Rate,Rejected])),
+    Traffic=case maps:get(<<"gossip_transport">>,Data,null) of
+        #{<<"sent">> := Sent,<<"received">> := Received} -> io_lib:format(" | sent ~B recv ~B",[Sent,Received]);
+        _ -> []
+    end,
+    Text=lists:flatten([io_lib:format("Gossip  ~B unique | ~s | ~B rejected",[Total,Rate,Rejected]),Traffic]),
     [fit(Text,Width),"\n"];
 gossip_stats_line(_,_) -> [].
 

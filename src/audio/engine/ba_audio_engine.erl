@@ -62,7 +62,7 @@ program(Builds) ->
 
 init(Opts) ->
     process_flag(trap_exit,true),
-    %% Only the Session engine owns its published view. Standalone engines
+    %% Only the Session engine publishes into the local graph. Standalone engines
     %% report snapshots to their explicit owner, like their other events.
     case maps:get(owner,Opts) of
         undefined -> _=ba_published_state:open(ba_audio_connection_stats);

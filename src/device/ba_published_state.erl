@@ -1,42 +1,27 @@
-%% One protected copy per owner and Session. A read never calls the owner.
+%% Publication API for the one Device-local graph. A read never calls an owner.
 -module(ba_published_state).
 -export([open/1,publish/2,publish/3,read/1,read/2,read_shared/1,subscribe/1,unsubscribe/1,notify/1]).
 
-open(Key) -> ba_session_scope:new_table(Key,[named_table,protected,set,{read_concurrency,true}]).
+%% Publication and change-subscription API. Storage and
+%% publisher lifetime now belong exclusively to the Device's local graph.
+open(Key) -> ba_local_graph:open(Key).
 
 publish(Key,Value) -> publish(Key,Value,Value).
 publish(Key,Value,Comparable) ->
-    Table=ba_session_scope:table(Key),
-    case ets:info(Table,owner) of
-        Owner when Owner=:=self() ->
-            Now=erlang:monotonic_time(millisecond),
-            case ets:lookup(Table,value) of
-                [{value,Revision,_,_,Comparable}] ->
-                    ets:insert(Table,{value,Revision,Now,Value,Comparable}),ok;
-                _ ->
-                    Revision=erlang:unique_integer([monotonic,positive]),
-                    ets:insert(Table,{value,Revision,Now,Value,Comparable}),
-                    notify(Key,Revision)
-            end;
+    case ba_local_graph:publish(Key,Value,Comparable) of
+        {Revision,true} -> notify(Key,Revision);
         _ -> ok
     end.
 
 %% Publish an invalidation when the owner already maintains a readable ETS view.
-notify(Key) -> notify(Key,undefined).
+notify(Key) -> ba_local_graph:changed(),notify(Key,undefined).
 notify(Key,Revision) ->
     Scope=ba_session_scope:current(),
     [Pid ! {published_state,Scope,Key,Revision} ||
         Pid <- pg:get_local_members(?MODULE,{Scope,Key})],ok.
 
-read(Key) -> read_table(ba_session_scope:table(Key)).
-%% A Device-wide publication is a named table, even for a Session worker.
-read_shared(Key) -> read_table(Key).
-
-read_table(Table) ->
-    try ets:lookup(Table,value) of
-        [{value,Revision,At,Value,_}] -> {ok,#{revision => Revision,observed_at_ms => At,value => Value}};
-        [] -> unknown
-    catch error:badarg -> unknown end.
+read(Key) -> ba_local_graph:read({ba_session_scope:current(),Key}).
+read_shared(Key) -> ba_local_graph:read({undefined,Key}).
 
 %% The refresh owner controls the cadence and coalesces outstanding requests.
 read(Key,RefreshOwner) ->

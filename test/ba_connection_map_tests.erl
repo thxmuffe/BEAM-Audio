@@ -1,6 +1,18 @@
 -module(ba_connection_map_tests).
 -include_lib("eunit/include/eunit.hrl").
 
+graph_carries_validated_gossip_transport_counts_test() ->
+    Peer=binary:copy(<<"B">>,64),
+    Counts=#{<<"sent">> => 10,<<"received">> => 12,<<"sent_bytes">> => 1000,
+             <<"received_bytes">> => 1200,<<"send_errors">> => 0,<<"started_at_ms">> => 1},
+    Snap=(snapshot(Peer,[],[]))#{<<"relayed">> => [],<<"gossip_transport">> => Counts},
+    {ok,Decoded}=ba_connection_map:decode_report(ba_connection_map:encode_report(Snap),Peer,<<"session">>),
+    {ok,#{devices := #{Peer := #{<<"gossip_transport">> := Counts}},
+          stats := #{gossip_reporting_devices := 1,gossip_sent := 10,gossip_received := 12}}}=
+        ba_connection_map:merge([Decoded]),
+    Invalid=Snap#{<<"gossip_transport">> := Counts#{<<"sent">> := -1}},
+    ?assertEqual(error,ba_connection_map:decode_report(ba_connection_map:encode_report(Invalid),Peer,<<"session">>)).
+
 compressed_graph_report_roundtrip_and_limit_test() ->
     Device=binary:copy(<<"A">>,64),Peer=binary:copy(<<"B">>,64),Attempt=binary:copy(<<"C">>,32),
     Remote=(snapshot(Peer,[Device],[endpoint(<<"provider">>,Device,Attempt,false,1)]))#{<<"relayed">> => []},

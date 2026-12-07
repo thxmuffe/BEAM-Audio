@@ -30,7 +30,7 @@
 -export([init/1,handle_call/3,handle_cast/2,handle_info/2,format_status/1]).
 -export([introduce/2,continue_wish/4,neighbour/3,path/3,path_closed/1]).
 -export([lapsed/3,banned/0,banned/1]).
--export([device_activity/0,view_expiry/0,recent_trace/0,trace_stats/0]).
+-export([device_activity/0,view_expiry/0,recent_trace/0,trace_stats/0,transport_stats/0]).
 -export([direct/4]).
 -ifdef(TEST).
 -export([connection/2]).
@@ -255,7 +255,8 @@ init([]) ->
     %% then queues behind promises already made, such as the audio receiver's
     %% off air: they are signed and sent before this process stops.
     process_flag(trap_exit,true),
-    ba_session_scope:new_table(?MODULE,[named_table,protected,set,{read_concurrency,true}]),
+    Table=ba_session_scope:new_table(?MODULE,[named_table,protected,set,{read_concurrency,true}]),
+    ets:insert(Table,{transport_started_ms,utc()}),
     {Pub,Private}=ba_authentication:identity(),
     S=#{id => binary:encode_hex(Pub),private => Private,context => undefined,peers => [],records => #{},
         pending => #{},heard => #{},introductions => #{},neighbour_records => #{},banned => #{},river_packets => #{},
@@ -304,7 +305,7 @@ sign_own(Subject,Topic,Value,Via,#{id := Id,context := C,records := R}=S) ->
                 river -> [broadcast(<<"river">>,undefined,Packet,Ready) || should_forward(Record,Definition)],Ready;
                 neighbour -> broadcast(<<"neighbour">>,undefined,Packet,Ready),Ready;
                 setup -> send_path(Via,Subject,Packet,Ready);
-                addressed -> send_target(Subject,control(Packet),Ready),Ready
+                addressed -> send_addressed(Subject,Topic,Value,Packet,Ready),Ready
             end
     catch _:Why ->
         %% Own records that cannot be signed (too large, invalid) are a local bug.
@@ -400,7 +401,11 @@ should_forward(#{topic := Topic,value := Value,revision := Rev}=Record,Definitio
         until_handled -> not ba_gossip_events:handled(Record)
     end.
 
-datagram(Via,Peer,Sealed,#{context := #{session := Session},envelope := Key}=S) ->
+datagram(Via,Peer,Sealed,S) ->
+    transport_count(received,Sealed),
+    decode_datagram(Via,Peer,Sealed,S).
+
+decode_datagram(Via,Peer,Sealed,#{context := #{session := Session},envelope := Key}=S) ->
     try ba_cose:decode(ba_cose:decrypt0(Key,<<?SEALED/binary,Session/binary>>,Sealed)) of
         Payload ->
             Next=receive_packet(Via,Peer,Payload,S),
@@ -414,7 +419,7 @@ datagram(Via,Peer,Sealed,#{context := #{session := Session},envelope := Key}=S) 
             end,
             {noreply,Next}
     catch _:_ -> {noreply,rejected(S)} end;
-datagram(_,_,_,S) -> {noreply,rejected(S)}.
+decode_datagram(_,_,_,S) -> {noreply,rejected(S)}.
 
 %% The envelope selects delivery. Every kind carries the same signed record.
 receive_packet(udp,Peer,#{<<"kind">> := <<"river">>,<<"record">> := Packet}=M,S) when map_size(M)=:=2 ->
@@ -467,8 +472,11 @@ receive_record(control,addressed,Peer,Packet,#{subject := Id}=Record,Definition,
     receive_local(Peer,Packet,Record,Definition,undefined,heard_from(Peer,S));
 receive_record({relay,Id},addressed,Peer,Packet,#{subject := Id}=Record,Definition,#{id := Id}=S) ->
     receive_local(Peer,Packet,Record,Definition,undefined,heard_from(Peer,S));
-receive_record({relay,To},addressed,_,Packet,#{subject := To},_,S) ->
-    _=send_record(To,control(Packet),S),S;
+receive_record({relay,To},addressed,_,Packet,#{subject := To,topic := Topic,value := Value},_,S) ->
+    _=case Topic of
+        <<"collect_answer:",_/binary>> -> send_addressed(To,Topic,Value,Packet,S);
+        _ -> send_record(To,control(Packet),S)
+    end,S;
 receive_record(neighbour,neighbour,Peer,Packet,#{author := Peer,subject := Id}=Record,Definition,#{id := Id}=S) ->
     receive_local(Peer,Packet,Record,Definition,undefined,S);
 receive_record(neighbour,neighbour,Peer,Packet,#{author := Peer,subject := Peer}=Record,Definition,S) ->
@@ -492,7 +500,9 @@ keep(Peer,Packet,#{author := A,subject := Subj,topic := Topic,revision := Rev}=R
     case maps:find(Key,R) of
         {ok,#{revision := Old}} when Old>=Rev -> S;
         _ ->
-            Stored=store(Key,Record#{packet => Packet},S),
+            %% The first accepted request defines a loop-free reverse path.
+            Routed=case Topic of <<"collect_request:",_/binary>> -> Record#{reply_via => Peer};_ -> Record end,
+            Stored=store(Key,Routed#{packet => Packet},S),
             applied(Peer,Key,Packet,Record,Definition,Via,Stored)
     end.
 
@@ -569,22 +579,62 @@ rejected(S) ->
     S#{rejected := maps:get(rejected,S)+1}.
 format_status(Status) -> maps:map(fun(state,S) -> maps:with([id,rejected],S);(log,_) -> [];(_,_) -> redacted end,Status).
 
+%% Counts are gossip-envelope handoffs, including forwards and duplicates;
+%% they exclude ICE/STUN and native media. Missing owners are not zero traffic.
+transport_stats() ->
+    Table=ba_session_scope:table(?MODULE),
+    try
+        _=ets:lookup(Table,transport_started_ms),
+        (maps:from_list([{K,trace_counter(Table,{transport,K})} || K <-
+            [sent,received,sent_bytes,received_bytes,send_errors]]))#{started_at_ms => trace_counter(Table,transport_started_ms)}
+    catch error:badarg -> null end.
+transport_count(Direction,Packet) ->
+    Table=ba_session_scope:table(?MODULE),
+    ets:update_counter(Table,{transport,Direction},1,{{transport,Direction},0}),
+    Bytes=case Direction of sent -> sent_bytes;received -> received_bytes end,
+    ets:update_counter(Table,{transport,Bytes},byte_size(Packet),{{transport,Bytes},0}),ok.
+send_datagram(Peer,Packet) ->
+    counted_send(ba_direct_path:send(Peer,Packet),Packet).
+counted_send(ok,Packet) -> transport_count(sent,Packet),ok;
+counted_send({error,_}=Error,_) ->
+    Table=ba_session_scope:table(?MODULE),
+    ets:update_counter(Table,{transport,send_errors},1,{{transport,send_errors},0}),Error.
+
+%% Collection replies use the signed request's first-arrival return route.
+%% Unlike general addressed control, there is no neighbour fanout or Reception
+%% fallback for bulk diagnostics. A lost route is a missing report this round.
+send_addressed(To,<<"collect_answer:",Id:32/binary,_/binary>>,#{<<"expires_ms">> := Expires},Packet,
+               #{context := #{session := Session},records := Records}=S) ->
+    Key={To,Session,<<"collect_request:",Id/binary>>},
+    case maps:find(Key,Records) of
+        {ok,#{reply_via := Via,value := #{<<"expires_ms">> := Expires}}} when is_binary(Via) ->
+            case utc()<Expires of
+                false -> {error,expired_collection};
+                true when Via=:=To -> send_record(To,control(Packet),S);
+                true -> send_record(Via,#{<<"kind">> => <<"relay">>,<<"to">> => {bytes,binary:decode_hex(To)},
+                                         <<"message">> => control(Packet)},S)
+            end;
+        _ -> {error,no_collection_route}
+    end;
+send_addressed(To,_,_,Packet,S) -> send_target(To,control(Packet),S).
+
 broadcast(Kind,From,Packet,S) ->
     case ba_direct_path:connected()--[From] of
         [] -> ok;
         Others ->
             Sealed=seal(frame(Kind,Packet),S),
-            [_=ba_direct_path:send(Peer,Sealed) || Peer <- Others],ok
+            [_=send_datagram(Peer,Sealed) || Peer <- Others],ok
     end.
 
 %% Requests, media signalling and answers retain their addressed path.
 control(Packet) -> frame(<<"control">>,Packet).
 frame(Kind,Packet) -> #{<<"kind">> => Kind,<<"record">> => {bytes,Packet}}.
-send_record(Peer,Frame,S) -> ba_direct_path:send(Peer,seal(Frame,S)).
+send_record(Peer,Frame,S) -> send_datagram(Peer,seal(Frame,S)).
 seal(Payload,#{context := #{session := Session},envelope := Key}) ->
     ba_cose:encrypt0(Key,<<?SEALED/binary,Session/binary>>,ba_cose:encode(Payload)).
 send_reception(To,Payload,S) ->
-    ba_reception:send(To,<<"session_gossip">>,base64:encode(seal(Payload,S))).
+    Sealed=seal(Payload,S),
+    counted_send(ba_reception:send(To,<<"session_gossip">>,base64:encode(Sealed)),Sealed).
 
 ephemeral(Subject,Topic,Value,#{id := Id,private := Private,context := C}) ->
     ba_gossip_record:sign(C,Id,Private,{Subject,Topic,Value},utc()).
@@ -615,7 +665,7 @@ receive_introduction(_,_,_,_,S) -> S.
 forward_introduction([],_,_,_) -> ok;
 forward_introduction(Peers,Hops,Packet,S) ->
     Sealed=seal((frame(<<"introduce">>,Packet))#{<<"hops">> => Hops},S),
-    [ba_direct_path:send(Peer,Sealed) || Peer <- Peers],ok.
+    [send_datagram(Peer,Sealed) || Peer <- Peers],ok.
 
 send_path(reception,Peer,Packet,S) -> send_setup(Peer,Packet,S);
 send_path(callback,Peer,Packet,S) ->
@@ -634,7 +684,7 @@ send_setup(To,Packet,S) ->
     S#{setup_pending => Next}.
 send_target(To,Payload,#{peers := Peers}=S) ->
     Sealed=seal(Payload,S),
-    case ba_direct_path:send(To,Sealed) of
+    case send_datagram(To,Sealed) of
         ok -> ok;
         {error,_} ->
             Relays=[P || P <- Peers,P=/=To,ba_direct_path:connected(P)],
@@ -642,7 +692,7 @@ send_target(To,Payload,#{peers := Peers}=S) ->
                 true -> send_reception(To,Payload,S);
                 false ->
                     Wrapped=seal(#{<<"kind">> => <<"relay">>,<<"to">> => {bytes,binary:decode_hex(To)},<<"message">> => Payload},S),
-                    case [ba_direct_path:send(P,Wrapped) || P <- Relays] of
+                    case [send_datagram(P,Wrapped) || P <- Relays] of
                         [{error,too_large}|_] -> send_reception(To,Payload,S);
                         _ -> ok
                     end

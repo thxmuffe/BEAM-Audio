@@ -1,0 +1,69 @@
+-module(ba_local_graph_tests).
+-include_lib("eunit/include/eunit.hrl").
+
+scopes_share_one_owner_without_sharing_values_test() -> with_graph(fun(Graph) ->
+    Key=ba_test_section,
+    [ba_session_scope:run(Scope,fun() ->
+        ok=ba_published_state:open(Key),ok=ba_published_state:publish(Key,Scope)
+    end) || Scope <- [<<"one">>,<<"two">>]],
+    [ba_session_scope:run(Scope,fun() ->
+        ?assertMatch({ok,#{value := Scope}},ba_published_state:read(Key))
+    end) || Scope <- [<<"one">>,<<"two">>]],
+    ?assertEqual(unknown,ba_published_state:read(Key)),
+    ?assertEqual(undefined,ets:whereis(Key)),
+    ?assertEqual(Graph,ets:info(ba_local_graph,owner))
+end).
+
+replaced_owner_cannot_overwrite_or_delete_new_values_test() -> with_graph(fun(Graph) ->
+    Parent=self(),Key=ba_test_section,
+    Old=spawn(fun() ->
+        ok=ba_published_state:open(Key),ok=ba_published_state:publish(Key,old),
+        Parent ! ready,
+        receive replace ->
+            ok=ba_published_state:publish(Key,late),Parent ! late
+        end
+    end),
+    receive ready -> ok after 1000 -> error(no_publisher) end,
+    ok=ba_published_state:open(Key),ok=ba_published_state:publish(Key,new),
+    Ref=monitor(process,Old),Old ! replace,
+    receive late -> ok after 1000 -> error(no_late_update) end,
+    receive {'DOWN',Ref,process,Old,normal} -> ok after 1000 -> error(publisher_alive) end,
+    _=sys:get_state(Graph),
+    ?assertMatch({ok,#{value := new}},ba_published_state:read(Key))
+end).
+
+snapshot_is_ready_without_owner_calls_and_removed_on_owner_death_test() ->
+    with_graph(fun(Graph) ->
+        Parent=self(),Session=binary:copy(<<"A">>,32),Peer=binary:copy(<<"C">>,64),
+        {Owner,Ref}=spawn_monitor(fun() ->
+            ok=ba_published_state:open(ba_membership_state),
+            Status=#{id => binary:copy(<<"B">>,64),state => authorized,session => Session,neighbours => [Peer],members => []},
+            ok=ba_published_state:publish(ba_membership_state,#{status => Status}),
+            Parent ! ready,
+            receive stop -> ok end
+        end),
+        receive ready -> ok after 1000 -> error(no_snapshot) end,
+        {ok,First}=ba_connection_map:snapshot(),
+        ?assertMatch(#{<<"session">> := Session,<<"neighbours">> := [Peer]},First),
+        %% Reading the ready graph neither samples nor asks its publisher.
+        ?assertEqual({ok,First},ba_connection_map:snapshot()),
+        ?assertEqual({messages,[]},process_info(Owner,messages)),
+        Graph ! sample,_=sys:get_state(Graph),
+        {ok,Next}=ba_connection_map:snapshot(),
+        ?assert(maps:get(<<"at_us">>,Next)>=maps:get(<<"at_us">>,First)),
+        Owner ! stop,
+        receive {'DOWN',Ref,process,Owner,normal} -> ok after 1000 -> error(publisher_alive) end,
+        await_removed(Graph,50),
+        ?assertEqual(unknown,ba_published_state:read(ba_membership_state))
+    end).
+
+await_removed(_,0) -> error(stale_snapshot);
+await_removed(Graph,N) ->
+    _=sys:get_state(Graph),
+    case ba_connection_map:snapshot() of
+        {error,no_authorized_membership} -> ok;
+        _ -> receive after 10 -> await_removed(Graph,N-1) end
+    end.
+with_graph(F) ->
+    {ok,Graph}=ba_local_graph:start_link(),
+    try F(Graph) after gen_server:stop(Graph) end.

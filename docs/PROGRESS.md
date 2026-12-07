@@ -1,5 +1,74 @@
 # Current implementation and validation
 
+## One local graph per Device — 2026-12-07
+
+`ba_local_graph` now owns all published sections in one protected ETS table,
+replacing the individual owner tables. Existing publication/subscription APIs
+use this storage. Session namespaces remain separate within the one Device
+process. Publishers are monitored: death clears their sections and a replaced
+publisher cannot overwrite or remove its successor's values. Graph failure
+restarts dependent publishers through the root's existing rest_for_one order.
+
+The local connection snapshot is maintained on publication/invalidation, with
+one-second local refreshes for transport counts, clock readings and meter ages.
+Monitor collection reads this ready snapshot and still collects remote reports
+fresh for each request. No remote graph cache or periodic network traffic is
+introduced; operational transport/clock tables retain their owners.
+
+Validation: 86 focused EUnit checks pass, covering namespace isolation, ready
+reads without owner calls, owner death/replacement, subscriptions, standalone
+engine events and Device recovery after graph failure. Default compilation and
+the three-Device local Monitor integration pass (two collectors, transport
+counts, no retained answers, departed Device absent). No 128-Device performance
+run, native/product build or deployment.
+
+## Addressed Monitor replies and traffic counts — 2026-12-07
+
+Collection requests still flood; graph/name replies return only to the requester
+along the request's first-arrival route. Replies are never retained or broadcast.
+The existing bounded request record owns the return route; a broken route means
+a missing report this round, with a fresh request needed to retry.
+
+Graphs and Monitor frames now expose cumulative gossip-envelope sent/received
+counts, bytes, send errors and a restart timestamp per Device. Graph totals
+include their reporting-Device count. Forwarding, duplicates and rejected
+received envelopes count; ICE/STUN and native media do not. Sends count transport
+handoffs, not delivery acknowledgements; asynchronous snapshots omit their own
+subsequent reply sends. Optional session-load/regress-test flags
+`--max-gossip-sent` and `--max-gossip-received` assert caps after graph steps,
+requiring complete counter coverage. No arbitrary default cap is imposed.
+
+Validation: 74 focused EUnit checks and three Python checks pass; default-profile
+compilation and a disposable three-Device integration pass, covering two
+independent collectors, transport counts, no retained replies and departed-Device
+absence. The 128-Device CPU effect has not been remeasured. All participating
+runtimes need this collection schema; no product/native build or deployment was
+performed. Bans are unchanged.
+
+## 128-Device startup CPU investigation — 2026-12-07
+
+The owner's run (session-load-9cmr9ht3) started 128 Devices plus a Monitor in
+12.6 s. Audio is disabled by default above 100 Devices; saved graphs show zero
+streams. The joined check took two collections; settled made 12 in 62.742 s.
+Its final graph has all 129 reports, converged neighbours and one direct group
+(406 links). Only clock checks failed: 84 Devices report time-server timeouts.
+
+CPU spikes recur roughly every five seconds during settled, matching repeated
+fresh graph collections. Each collection separately requests names and graph
+blocks; their replies were then river-flooded to all Devices. Assuming one graph
+block per responder and the final topology throughout, 256 answers/round can
+cause about 175k link sends, or about 2.1M over 12 rounds. These are topology
+estimates, not recorded transport counters; earlier rounds/topology vary.
+Each envelope is decrypted/decoded; each new record verifies its signature and
+join certificate. Exact retained duplicates reuse record verification but still
+need envelope processing. Existing gossip trace counts deduplicate accepted
+records and do not measure all sends/duplicates. Memory compression also reached
+about 10.5 GiB with pressure warning. No CPU profile was captured during that
+finished run, so crypto/serialization/GC/OS costs are not apportioned.
+
+These observations motivated the addressed replies above. A new run is needed
+to separate remaining observer work from quiet-peer load and attribute CPU costs.
+
 ## Temporary local-work ownership — 2026-12-07
 
 The Device's tab/router now owns request, restore, close and start jobs through

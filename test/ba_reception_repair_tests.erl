@@ -10,7 +10,8 @@ repair_only_while_unbound_test() ->
     Replacement=spawn(fun worker/0),
     Sup=spawn(fun() -> supervisor_stub(Parent,URL,First) end),
     true=register(ba_reception_sup,Sup),
-    Table=ba_published_state:open(ba_reception_state),
+    {ok,Graph}=ba_local_graph:start_link(),
+    _=ba_published_state:open(ba_reception_state),
     try
         Initial=#{id => <<"device">>,rejected => 0,session => <<"session">>,urls => [URL],mailbox => <<"mailbox">>,
                   aliases => [<<"alias">>],routes => #{},bound => #{},views => #{},retry => undefined},
@@ -33,7 +34,7 @@ repair_only_while_unbound_test() ->
         Replacement ! {check,self()},
         receive {opened,Replacement,[<<"mailbox">>,<<"alias">>]} -> ok after 1000 -> error(mailboxes_not_restored) end,
         ?assertEqual({noreply,Repaired},ba_reception:handle_info(Timeout,Repaired))
-    after ets:delete(Table),[exit(P,kill) || P <- [Sup,First,Replacement]] end.
+    after gen_server:stop(Graph),[exit(P,kill) || P <- [Sup,First,Replacement]] end.
 
 worker() -> worker([]).
 worker(Opened) ->

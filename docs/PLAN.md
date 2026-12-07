@@ -6,6 +6,13 @@ limits: [PROGRESS](PROGRESS.md). Historical plans and unselected ideas are in
 
 ## Now
 
+Monitor collection replies now return only to the requesting Device, with
+transport counts and optional regression caps. One Device-local graph now owns
+published sections and ready snapshots; remote collections remain fresh.
+Rerun the 128-Device test to
+compare measured traffic and CPU; profile remaining bursts before changing
+crypto. Bans remain deferred by the owner.
+
 1. The four reviewed ownership issues now have local fixes: standalone engine
    statistics, Registry/pg recovery and temporary Device-owned work. See the
    [ownership review](OTP_OWNERSHIP.md) and [validation](PROGRESS.md).

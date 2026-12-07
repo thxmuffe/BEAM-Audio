@@ -36,22 +36,22 @@ ba_sessions_sup.erl, ba_session_trees_sup.erl and ba_session_scope.erl.
 ### Fixed: standalone engines shared one named ETS publication
 
 `ba_audio_engine:start_link/1` permits multiple unnamed standalone engines.
-Each init opens ba_audio_connection_stats through ba_published_state. Without
-Session scope, ba_session_scope:new_table creates the same named ETS table.
-The second live owner gets badarg from ets:new. Scoped production engines use
-separate table IDs, so the demonstrated collision is the unscoped path.
+Originally each init opened ba_audio_connection_stats through ba_published_state.
+Without Session scope this created the same named ETS table; the second live
+owner got badarg from ets:new. The demonstrated collision was the unscoped path.
 
 An isolated two-owner publication test reproduced badarg. It did not launch
 native engines. This matches the ownership mechanism behind the earlier
 standalone test failure; it is not evidence that all engine crashes share it.
 
 Fixed by using the existing standalone owner/event channel for connection
-snapshots. Only the normal Session engine opens/publishes the scoped ETS view.
-No new registry, global name or statistics API was introduced.
+snapshots. Only the normal Session engine publishes these statistics. Published
+sections now belong to the single Device-local graph, which monitors publishers;
+standalone snapshots continue to use their explicit owner/event channel.
 
 Sources: `src/audio/engine/ba_audio_engine.erl:init/1`,
 `src/device/ba_published_state.erl:open/1`,
-`src/network/invitation/ba_session_scope.erl:new_table/2`.
+`src/device/ba_local_graph.erl`.
 
 ### Fixed: process groups and their consumers recover together
 

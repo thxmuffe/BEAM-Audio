@@ -51,6 +51,15 @@ With audio (up to 100 Devices; `--audio`/`--no-audio`): `joined`, then
 `control --devicename device-N --onair true` (the Monitor grants `on_air`; it
 returns once a stream to a neighbour is open), `--play` seconds of tone,
 `playing`, off air, `silent`. Without: `joined`, then `settled`.
+Graph steps also print cumulative gossip sent/received totals and counter
+coverage. Optional `--max-gossip-sent N --max-gossip-received N` flags assert
+chosen bounds after each completed graph step; `scripts/regress-test` forwards
+these flags after its Device-count and timeout arguments. Caps require complete
+counter coverage, are saved as JSON checks and fail the run when exceeded.
+They measure cumulative traffic since runtime startup, not a rate or throttle;
+there is no default cap. Counts include forwarding and duplicates, excluding
+ICE/STUN and native audio (see the CLI guide for sampling limits).
+
 Every step prints PASS or FAIL with its time, each check and the Devices that
 fail it. The shared `machine_load.Sampler` runs in a background thread every
 second throughout the test, including operations and waits. It prints UTC

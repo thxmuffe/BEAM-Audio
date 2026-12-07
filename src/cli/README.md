@@ -221,6 +221,28 @@ full `--wait` duration (default 10 s, maximum 120 s), then returns what arrived,
 even if coverage is incomplete. A bare number means seconds; `500ms` also works.
 `coverage.missing` lists known Devices whose reports did not arrive; an
 incomplete collection still exits successfully.
+
+Every Device maintains its own ready local graph in one supervised process.
+Publications update it directly; transport/clock readings and meter ages also
+refresh locally once a second. Collection reads that snapshot without asking
+operational owners to sample. Remote snapshots are collected fresh each time;
+there is no retained network-wide graph. `at_us` marks local snapshot assembly.
+
+Only the request floods. Replies travel back to the requesting Device along the
+request's first-arrival route; they are neither broadcast nor retained. A broken
+return route leaves a missing report until a fresh request. This collection
+schema requires updated runtimes on all participating Devices.
+
+Each `graph.devices[ID].gossip_transport` contains cumulative `sent`, `received`,
+`sent_bytes`, `received_bytes`, `send_errors` and `started_at_ms` (reset on gossip
+restart). `graph.stats` totals `gossip_sent` and `gossip_received`, with
+`gossip_reporting_devices` identifying counter coverage. Counts include envelope
+forwarding, duplicates and rejected arrivals, excluding ICE/STUN and native
+media. Sent means accepted by transport, not acknowledged delivery. Snapshots
+are asynchronous and precede their own reply sends; totals are not an atomic
+network-wide interval measurement. The terminal Monitor also shows sent/received
+alongside its existing unique-record count.
+
 With `--until joined|settled|playing|silent` it collects again until that
 condition holds (exit 0) or `--wait` passes (exit 1), and prints the last graph
 with `checks`, each naming the Devices that fail it (conditions:

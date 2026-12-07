@@ -67,10 +67,22 @@ Routine Session state follows changes, not periodic Session-wide polling.
 Silence alone does not mean a Device is dead. Transport consent checks and
 bounded retries/deadlines remain separate from Session presence.
 
+Each Device has one supervised `ba_local_graph` process and one protected table
+for its local published sections and ready connection snapshot. Open Sessions
+use separate namespaces within that graph. `ba_published_state` supplies the
+publication/subscription API, without per-publisher storage. Publisher monitors
+remove dead owners' sections; graph failure restarts dependent publishers in
+supervisor order. Operational state and transport tables stay with their owners.
+Publications update the local snapshot; a one-second local sampler refreshes
+transport/clock readings and meter ages without network or owner calls. Monitor
+requests read the ready snapshot; they do not trigger diagnostic sampling.
+
 Monitor graph requests make fresh, bounded collections. Each collection owns
 its request ID and result map; previous reports cannot repopulate the next one.
-Current graph reports are not retained as Session history. CLI graph output and
-regression checks use the same published observations.
+Only requests flood the network. Replies are addressed back to the requester
+along the request's first-arrival route, bounded by its deadline. Current graph
+reports are not retained as Session history. CLI graph output and regression
+checks use the same published observations and gossip transport counters.
 
 ## Audio and timing
 

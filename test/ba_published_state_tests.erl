@@ -4,6 +4,7 @@
 subscription_notifies_only_on_value_change_test() ->
     {ok,PubSub}=pg:start_link(ba_published_state),
     unlink(PubSub),
+    {ok,Graph}=ba_local_graph:start_link(),
     Key=ba_test_published_value,
     _=ba_published_state:open(Key),
     try
@@ -19,11 +20,12 @@ subscription_notifies_only_on_value_change_test() ->
         ok=ba_published_state:publish(Key,stopped),
         receive {published_state,undefined,Key,_} -> error(unsubscribed_update) after 0 -> ok end
     after
-        ets:delete(Key),
+        gen_server:stop(Graph),
         gen_server:stop(PubSub)
     end.
 
 read_returns_while_owner_has_unhandled_refresh_test() ->
+    {ok,Graph}=ba_local_graph:start_link(),
     Parent=self(),Key=ba_test_slow_publisher,
     {Pid,Ref}=spawn_monitor(fun() ->
         _=ba_published_state:open(Key),
@@ -39,9 +41,11 @@ read_returns_while_owner_has_unhandled_refresh_test() ->
         Pid ! stop,
         receive {'DOWN',Ref,process,Pid,normal} -> ok after 1000 -> error(owner_did_not_stop) end
     end,
-    ?assertEqual(unknown,ba_published_state:read(Key)).
+    ?assertEqual(unknown,ba_published_state:read(Key)),
+    gen_server:stop(Graph).
 
 audio_snapshot_is_readable_while_transport_diagnostics_wait_test() ->
+    {ok,Graph}=ba_local_graph:start_link(),
     Parent=self(),Key=ba_audio_receiver_state,
     _=ba_published_state:open(Key),
     Worker=spawn(fun() ->
@@ -61,7 +65,7 @@ audio_snapshot_is_readable_while_transport_diagnostics_wait_test() ->
             ?assertMatch(#{subscriptions := #{sub := #{transport := #{connected := true}}}},Detailed)
         after 1000 -> error(no_transport_status) end
     after
-        exit(Worker,kill),ets:delete(Key)
+        exit(Worker,kill),gen_server:stop(Graph)
     end.
 
 audio_refresh_coalesces_and_ignores_reply_after_timeout_test() ->

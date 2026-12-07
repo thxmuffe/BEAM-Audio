@@ -3,6 +3,7 @@
 
 published_connections_do_not_wait_for_media_workers_test() ->
     {ok,PubSub}=pg:start_link(ba_published_state),
+    {ok,Graph}=ba_local_graph:start_link(),
     _=ba_published_state:open(ba_audio_receiver_state),
     Worker=spawn(fun() -> receive stop -> ok end end),
     Sub=#{intent => #{},state => active,media => Worker},
@@ -23,7 +24,7 @@ published_connections_do_not_wait_for_media_workers_test() ->
         {noreply,S2}=ba_audio_receiver:handle_info({media_connection,self(),Info},S2),
         ?assertEqual([Held],ba_audio_receiver:published_connections())
     after
-        Worker ! stop,ets:delete(ba_audio_receiver_state),gen_server:stop(PubSub)
+        Worker ! stop,gen_server:stop(Graph),gen_server:stop(PubSub)
     end.
 
 waiting_neighbours_cannot_confirm_without_fresh_audio_test() ->

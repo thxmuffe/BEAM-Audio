@@ -2,7 +2,7 @@
 %% Device IDs and bounded transport metadata. Both snapshots and graphs can
 %% cross a JSON boundary without carrying worker state or credentials.
 -module(ba_connection_map).
--export([local/0,snapshot/0,merge/1,statistics/1,report/0,decode_report/3]).
+-export([local/0,snapshot/0,build_snapshot/0,merge/1,statistics/1,report/0,decode_report/3]).
 -export([session/0,session/1,start_collect/2,finish_collect/1,with_presence/3,encode_report/1]).
 
 local() ->
@@ -45,7 +45,7 @@ with_local_levels(#{neighbour_graph := #{nodes := Nodes},stream_graph := #{nodes
     Combined=case map_size(Own) of 0 -> Levels;_ -> Levels#{Self => Own} end,
     Graph#{node_levels => maps:with(Nodes++StreamNodes,Combined)}.
 
-%% This Device's fresh meters (at most a second old), from the handler's published copy.
+%% This Device's fresh meters (at most a second old), from its local graph section.
 own_levels() ->
     {Audio,Age}=case ba_published_state:read(ba_audio_handler_state) of
         {ok,#{value := #{audio := Rows},observed_at_ms := At}} ->
@@ -106,7 +106,8 @@ decode_report(Data,Device,Session) ->
     try
         #{<<"at_us">> := At,<<"direct">> := Direct,<<"neighbours">> := Neighbours,<<"relayed">> := Relayed,
           <<"media">> := Media,<<"errors">> := Errors}=Report=ba_cose:decode(report_data(Data)),
-        true=is_integer(At) andalso At>0 andalso map_size(Report)=:=6+map_size(maps:with([<<"audio_measurements">>,<<"audio">>,<<"clock">>],Report)),
+        true=is_integer(At) andalso At>0 andalso map_size(Report)=:=6+map_size(maps:with([<<"audio_measurements">>,<<"audio">>,<<"clock">>,<<"gossip_transport">>],Report)),
+        true=valid_traffic(maps:get(<<"gossip_transport">>,Report,undefined)),
         true=valid_clock(maps:get(<<"clock">>,Report,#{<<"synchronized">> => false,<<"ntp_readings">> => 0})),
         true=valid_measurements(maps:get(<<"audio_measurements">>,Report,#{})),
         true=valid_audio(maps:get(<<"audio">>,Report,#{})),
@@ -147,6 +148,12 @@ valid_endpoint(_) -> false.
 
 valid_counter(N) -> is_integer(N) andalso N>=0.
 
+valid_traffic(undefined) -> true;
+valid_traffic(T) when is_map(T),map_size(T)=:=6 ->
+    lists:all(fun(K) -> valid_counter(maps:get(K,T,-1)) end,
+              [<<"sent">>,<<"received">>,<<"sent_bytes">>,<<"received_bytes">>,<<"send_errors">>,<<"started_at_ms">>]);
+valid_traffic(_) -> false.
+
 valid_clock(#{<<"synchronized">> := Synced,<<"ntp_readings">> := N}=C) ->
     is_boolean(Synced) andalso valid_counter(N) andalso
     case maps:find(<<"error">>,C) of
@@ -182,10 +189,13 @@ valid_audio(A) when is_map(A) ->
     end,maps:to_list(Levels));
 valid_audio(_) -> false.
 
-snapshot() ->
-    case ba_session:published_status() of
-        #{state := authorized,session := Session,neighbours := Neighbours} ->
-            {Public,_}=ba_authentication:identity(),
+%% The graph is maintained locally before a Monitor asks; requests read it.
+snapshot() -> ba_local_graph:snapshot().
+
+%% Called only by the local graph owner, using readable local state.
+build_snapshot() ->
+    case ba_published_state:read(ba_membership_state) of
+        {ok,#{value := #{status := #{id := Device,state := authorized,session := Session,neighbours := Neighbours}}}} ->
             At=erlang:system_time(microsecond),
             Direct=lists:usort(ba_direct_path:connected()),
             Relayed=lists:sort([Peer || {Peer,#{state := connected,route := server}} <-
@@ -193,10 +203,11 @@ snapshot() ->
             Readings=ba_audio_receiver:published_connections(),
             {Native,Errors}=read_native(),
             Media=[wire(Row#{native => connection_counters(Row,Native)}) || Row <- Readings],
-            {ok,#{<<"device">> => binary:encode_hex(Public),<<"session">> => Session,<<"at_us">> => At,
+            Traffic=case ba_gossip:transport_stats() of null -> #{};T -> #{<<"gossip_transport">> => wire(T)} end,
+            {ok,maps:merge(Traffic,#{<<"device">> => Device,<<"session">> => Session,<<"at_us">> => At,
                   <<"neighbours">> => Neighbours,<<"direct">> => Direct,<<"relayed">> => Relayed,<<"media">> => Media,
                   <<"errors">> => Errors,<<"audio_measurements">> => measurements(),
-                  <<"audio">> => audio(),<<"clock">> => ba_clock:published()}};
+                  <<"audio">> => audio(),<<"clock">> => ba_clock:published()})};
         _ -> {error,no_authorized_membership}
     end.
 
@@ -267,14 +278,20 @@ graph(Session,Snapshots) ->
                            edges => NeighbourEdges},
       stream_graph => #{nodes => lists:usort(Nodes++[D || {A,B,_} <- maps:keys(Media),D <- [A,B]]),
                         edges => StreamEdges},
-      stats => statistics(NeighbourEdges,StreamEdges)}.
+      stats => maps:merge(statistics(NeighbourEdges,StreamEdges),traffic_totals(Devices))}.
+
+traffic_totals(Devices) ->
+    Rows=[T || #{<<"gossip_transport">> := T} <- maps:values(Devices)],
+    Sum=fun(Key) -> lists:sum([maps:get(Key,T) || T <- Rows]) end,
+    #{gossip_reporting_devices => length(Rows),gossip_sent => Sum(<<"sent">>),gossip_received => Sum(<<"received">>)}.
 
 %% The console can also summarize a graph from a running Device whose
 %% version predates the statistics field in the JSON reply.
 statistics(#{<<"neighbour_graph">> := #{<<"edges">> := Neighbours},
-             <<"stream_graph">> := #{<<"edges">> := Streams}}) ->
-    statistics([edge_fields(E,[a,b,route]) || E <- Neighbours],
-               [edge_fields(E,[provider,listener,open,held,provider_endpoint,receiver_endpoint]) || E <- Streams]).
+             <<"stream_graph">> := #{<<"edges">> := Streams}}=Graph) ->
+    maps:merge(statistics([edge_fields(E,[a,b,route]) || E <- Neighbours],
+               [edge_fields(E,[provider,listener,open,held,provider_endpoint,receiver_endpoint]) || E <- Streams]),
+               traffic_totals(maps:get(<<"devices">>,Graph,#{}))).
 
 edge_fields(Edge,Keys) ->
     maps:from_list([{Key,Value} || Key <- Keys,{ok,Value} <- [maps:find(atom_to_binary(Key),Edge)]]).
@@ -332,7 +349,7 @@ add_snapshot(#{<<"device">> := Device,<<"direct">> := Direct,<<"media">> := Work
     end,Neighbours,[{P,direct} || P <- Direct]++[{P,server} || P <- Relayed--Direct]++
         [{P,missing} || P <- Missing]),
     NextMedia=lists:foldl(fun(Worker,Acc) -> add_endpoint(Device,Worker,Acc) end,Media,Workers),
-    {Devices#{Device => maps:with([<<"at_us">>,<<"neighbours">>,<<"errors">>,<<"audio_measurements">>,<<"audio">>,<<"clock">>],Snapshot)},
+    {Devices#{Device => maps:with([<<"at_us">>,<<"neighbours">>,<<"errors">>,<<"audio_measurements">>,<<"audio">>,<<"clock">>,<<"gossip_transport">>],Snapshot)},
      NextNeighbours,NextMedia}.
 
 neighbour_route(Reports) ->

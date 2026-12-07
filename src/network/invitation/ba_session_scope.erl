@@ -38,7 +38,7 @@ ancestor(Name) when is_atom(Name) -> erlang:whereis(Name);
 ancestor(Pid) -> Pid.
 run(Scope,F) -> Old=get(ba_session_scope),put(ba_session_scope,Scope),
     try F() after put(ba_session_scope,Old) end.
-shared(N) -> lists:member(N,[ba_permission_pg,ba_device_config,ba_saved_sessions,ba_reception_sup,ba_sessions,
+shared(N) -> lists:member(N,[ba_local_graph,ba_permission_pg,ba_device_config,ba_saved_sessions,ba_reception_sup,ba_sessions,
                             ba_sessions_sup,ba_session_trees_sup,ba_registry_watch,
                             ba_cli_device,ba_device_web_sup,ba_device_web]).
 scoped(N) when is_atom(N) -> lists:prefix("ba_",atom_to_list(N)) andalso not shared(N);
