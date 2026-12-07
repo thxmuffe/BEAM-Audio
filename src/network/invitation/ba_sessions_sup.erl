@@ -1,4 +1,4 @@
-%% Session coordinator and its trees form one failure domain. Recreate trees
+%% Local tab owner and neighbour/gossip trees form one failure domain. Recreate trees
 %% from saved Session IDs, never from stale dynamic child specifications.
 -module(ba_sessions_sup).
 -behaviour(supervisor).

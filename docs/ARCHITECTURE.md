@@ -8,7 +8,8 @@ work and [progress](PROGRESS.md) distinguishes implementation from validation.
 ## Device and Session ownership
 
 A Device has a stable local identity, settings and consent owner. Each open
-Session has its own local OTP supervision tree and namespace. Reception sockets
+invitation/gossip scope has its own local OTP supervision tree and namespace.
+A Session is that namespace, not an independent actor or service. Reception sockets
 are shared by URL. Closing one Session must not stop another Session's audio.
 The UI and CLI submit commands through the shared Device API; they do not own
 Session policy or media lifetime. An Inspector is an ordinary, visibly named Device.
@@ -23,6 +24,9 @@ because they own registrations. ba_sessions_sup groups the coordinator and
 ba_session_trees_sup with one_for_all; it rebuilds saved Session trees after a
 shared dependency fails. Native owners stop before grants/groups are replaced.
 External bridge/view streams rejoin publication groups after their owner restarts.
+Temporary slow work is linked and monitored by its local Device owner. Results
+return to that same process; shutdown cancels outstanding jobs, and a closed
+scope cannot accept their late results.
 
 ## Admission and privileges
 

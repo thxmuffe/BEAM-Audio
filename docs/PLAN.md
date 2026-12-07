@@ -6,9 +6,11 @@ limits: [PROGRESS](PROGRESS.md). Historical plans and unselected ideas are in
 
 ## Now
 
-1. Standalone engine statistics and Registry/process-group recovery are fixed;
-   see [ownership review](OTP_OWNERSHIP.md) and [validation](PROGRESS.md).
-2. Next, cancel/fence asynchronous Session helpers that outlive their coordinator.
+1. The four reviewed ownership issues now have local fixes: standalone engine
+   statistics, Registry/pg recovery and temporary Device-owned work. See the
+   [ownership review](OTP_OWNERSHIP.md) and [validation](PROGRESS.md).
+2. Keep Session as an invitation/gossip namespace, not an independent actor;
+   qualify failure recovery on target platforms when those builds are tested.
 3. Reuse, module boundaries and dependency restructuring remain deferred.
 
 ## Current gaps
@@ -17,9 +19,9 @@ limits: [PROGRESS](PROGRESS.md). Historical plans and unselected ideas are in
   allowing rejoin unless banned. The current author persists ban records via
   `remember => true`; live-only retention and the saved privilege conversion
   need a separate focused change.
-- **OTP ownership:** asynchronous Session helpers remain open. Local fault tests
-  now cover Registry/pg replacement, trapping-owner teardown, fresh grants and
-  view recovery. Active playback on iOS/Windows still needs platform validation.
+- **Recovery qualification:** local checks cover Registry/pg replacement, old
+  resource/job teardown, fresh grants and pushed views. Active playback on
+  iOS/Windows still needs platform validation.
 - **iPhone network changes:** logs show reconnects with identical recorded
   Wi-Fi path properties. Check gateway/address/route changes before narrowing
   reset policy. The diagnostic fields alone do not prove a cellular switch.

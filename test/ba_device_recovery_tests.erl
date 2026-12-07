@@ -17,6 +17,73 @@ dependency_recovery_test_() ->
     [{atom_to_list(Fault),{timeout,15,fun() -> fixture(fun() -> recover(Fault) end) end}}
      || Fault <- [ba_registry,registry_partition,ba_permission_pg,ba_published_state,ba_sessions]].
 
+pending_work_follows_owner_test_() ->
+    [{atom_to_list(Reason),{timeout,15,fun() -> fixture(fun() -> pending_work(Reason) end) end}}
+     || Reason <- [normal,kill]].
+
+pending_work(Reason) ->
+    #{sessions := [#{id := Id}|_]}=ba_sessions:request(#{<<"method">> => <<"list_sessions">>}),
+    Owner=whereis(ba_sessions),Join=scoped(Id,ba_join),
+    ok=sys:suspend(Join),
+    Client=client(#{<<"method">> => <<"leave_session">>,<<"session">> => Id}),
+    {Ref,#{pid := Worker}}=pending(Owner,request),
+    WorkerRef=monitor(process,Worker),
+    case Reason of normal -> gen_server:stop(Owner,normal,5000);kill -> exit(Owner,kill) end,
+    receive {'DOWN',WorkerRef,process,Worker,_} -> ok after 1000 -> error(work_survived_owner) end,
+    ?assertEqual(owner_down,result(Client)),
+    await(fun() -> is_pid(whereis(ba_sessions)) andalso whereis(ba_sessions)=/=Owner end),
+    Before=ba_sessions:request(#{<<"method">> => <<"list_sessions">>}),
+    %% An old monitor result cannot change a replacement local owner's view.
+    whereis(ba_sessions) ! {'DOWN',Ref,process,Worker,{work_result,#{session => #{state => idle}}}},
+    ?assertEqual(Before,ba_sessions:request(#{<<"method">> => <<"list_sessions">>})).
+
+work_failure_does_not_kill_owner_test() -> fixture(fun() ->
+    #{sessions := [#{id := Id}|_]}=ba_sessions:request(#{<<"method">> => <<"list_sessions">>}),
+    Owner=whereis(ba_sessions),Join=scoped(Id,ba_join),ok=sys:suspend(Join),
+    try
+        Client=client(#{<<"method">> => <<"leave_session">>,<<"session">> => Id}),
+        {_,#{pid := Worker}}=pending(Owner,request),exit(Worker,kill),
+        ?assertMatch(#{<<"error">> := <<"Session unavailable.">>},result(Client)),
+        ?assertEqual(Owner,whereis(ba_sessions))
+    after sys:resume(Join) end
+end).
+
+closed_scope_rejects_late_result_test() -> fixture(fun() ->
+    #{sessions := [#{id := Id}|_]}=ba_sessions:request(#{<<"method">> => <<"list_sessions">>}),
+    Owner=whereis(ba_sessions),Join=scoped(Id,ba_join),ok=sys:suspend(Join),
+    Client=client(#{<<"method">> => <<"leave_session">>,<<"session">> => Id}),
+    _=pending(Owner,request),
+    #{<<"error">> := null}=ba_sessions:request(#{<<"method">> => <<"close_session">>,<<"session">> => Id}),
+    _=pending(Owner,close),
+    ok=sys:resume(Join),
+    ?assertMatch(#{<<"error">> := <<"No open Session.">>},result(Client)),
+    #{sessions := Tabs}=ba_sessions:request(#{<<"method">> => <<"list_sessions">>}),
+    ?assertNot(lists:any(fun(#{id := Slot}) -> Slot=:=Id end,Tabs))
+end).
+
+pending_tree_start_is_cancelled_test() -> fixture(fun() ->
+    _=ba_sessions:request(#{<<"method">> => <<"list_sessions">>}),
+    Owner=whereis(ba_sessions),Trees=whereis(ba_session_trees_sup),ok=sys:suspend(Trees),
+    Client=client(#{<<"method">> => <<"new_session">>}),
+    {_,#{pid := Worker}}=pending(Owner,new),Ref=monitor(process,Worker),
+    ok=gen_server:stop(Owner,normal,5000),
+    receive {'DOWN',Ref,process,Worker,_} -> ok after 1000 -> error(tree_start_survived_owner) end,
+    ?assertEqual(owner_down,result(Client)),
+    await(fun() -> is_pid(whereis(ba_session_trees_sup)) andalso whereis(ba_session_trees_sup)=/=Trees end),
+    #{sessions := [_]}=ba_sessions:request(#{<<"method">> => <<"list_sessions">>})
+end).
+
+client(Command) ->
+    Parent=self(),spawn(fun() ->
+        Reply=try ba_sessions:request(Command) catch exit:_ -> owner_down end,
+        Parent ! {work_reply,self(),Reply}
+    end).
+result(Client) -> receive {work_reply,Client,Reply} -> Reply after 2000 -> error(no_work_reply) end.
+pending(Owner,Kind) ->
+    Find=fun() -> [{Ref,Job} || {Ref,#{kind := K}=Job} <- maps:to_list(maps:get(jobs,sys:get_state(Owner))),K=:=Kind] end,
+    await(fun() -> Find()=/=[] end),
+    [Job|_]=Find(),Job.
+
 recover(Fault) ->
     #{sessions := [#{id := Blank}|_]}=ba_sessions:request(#{<<"method">> => <<"list_sessions">>}),
     #{session_id := A}=ba_sessions:request(#{<<"method">> => <<"new_session">>}),

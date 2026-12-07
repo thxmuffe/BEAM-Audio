@@ -1,11 +1,11 @@
-%% Device-owned Session tabs. Each Session has local OTP workers and saved state
-%% in its own scope; identity, address book and authenticated Reception
-%% connections are shared. There is always at least one tab, empty until it
-%% creates or joins a Session, so every command has a scope to run in.
+%% Device-local tabs over invitation/gossip scopes, not a remote Session entity.
+%% Each scope isolates local neighbour/gossip workers and saved state; identity,
+%% address book and Reception connections are shared. At least one empty tab
+%% exists so commands always have a local scope to run in.
 -module(ba_sessions).
 -behaviour(gen_server).
 -export([start_link/0,request/1,forget/1,disconnect_all/0,remember_peer/2,forget_peer/2,connected_peers/1,tabs/0,ended/1]).
--export([init/1,handle_call/3,handle_cast/2,handle_info/2]).
+-export([init/1,handle_call/3,handle_cast/2,handle_info/2,terminate/2]).
 start_link() -> gen_server:start_link({local,?MODULE},?MODULE,[],[]).
 request(Command) -> gen_server:call(?MODULE,{request,Command},request_timeout(Command)).
 request_timeout(#{<<"method">> := Method,<<"t_max_ms">> := Ms})
@@ -45,30 +45,37 @@ disconnect_all() ->
 %% Tab metadata is a view, not return authority: each restored worker's
 %% snapshot supplies its current Session identity.
 init([]) ->
+    process_flag(trap_exit,true),
     ets:new(ba_connected_peers,[named_table,protected,bag,{read_concurrency,true}]),
     Saved=[#{id => B,name => <<"New Session">>,session => B}
            || B <- ba_settings:get(open_sessions,[]),is_binary(B)],
     _=ba_published_state:open(ba_session_tabs),
     ok=ba_published_state:publish(ba_session_tabs,Saved),
-    self() ! restore,{ok,#{tabs => Saved,lifecycle => #{}}}.
+    self() ! restore,{ok,#{tabs => Saved,jobs => #{}}}.
 handle_info(restore,#{tabs := Tabs}=S) ->
     [start(Id) || #{id := Id} <- Tabs],
-    [spawn(fun() -> rejoin(Id,Session) end) || #{id := Id,session := Session} <- Tabs,is_binary(Session)],
-    {noreply,at_least_one(S)};
-handle_info({'DOWN',Ref,process,_,Outcome},#{lifecycle := Jobs}=S) when is_map_key(Ref,Jobs) ->
+    Owner=self(),
+    Next=lists:foldl(fun(#{id := Id,session := Session},Acc) when is_binary(Session) ->
+        work(#{kind => restore,ids => []},fun() -> rejoin(Owner,Id,Session) end,Acc);
+        (_,Acc) -> Acc
+    end,S,Tabs),
+    {noreply,at_least_one(Next)};
+handle_info({'DOWN',Ref,process,_,Outcome},#{jobs := Jobs}=S) when is_map_key(Ref,Jobs) ->
     {Job,Pending}=maps:take(Ref,Jobs),
-    {noreply,finish_lifecycle(Job,Outcome,S#{lifecycle := Pending})};
+    {noreply,finish_work(Job,Outcome,S#{jobs := Pending})};
+handle_info({'EXIT',_,_},S) -> {noreply,S};
 handle_info(_,S) -> {noreply,S}.
 %% A configured Session with no checkpoint can bootstrap from a saved link.
 %% Leave and Ban write an explicit undefined checkpoint to clear return intent.
 %% An existing connection checkpoint is restored by ba_join.
-rejoin(Id,Session) ->
+rejoin(Owner,Id,Session) ->
     try
         unconfigured=in(Id,fun() -> ba_device_store:load(session_connection,unconfigured) end),
         #{sessions := Saved}=ba_saved_sessions:list(),
         #{link := Link}=maps:get(Session,Saved),
         true=is_binary(Link),
-        request(#{<<"method">> => <<"join_session">>,<<"invitation">> => Link,<<"session">> => Id})
+        Command=#{<<"method">> => <<"join_session">>,<<"invitation">> => Link,<<"session">> => Id},
+        gen_server:call(Owner,{request,Command},request_timeout(Command))
     catch _:_ -> ok end.
 handle_cast({connected,Session,Peer},S) ->
     case lists:member(Peer,connected_peers(Session)) of
@@ -93,15 +100,19 @@ handle_call({request,#{<<"method">> := <<"new_session">>}=Command},From,S) ->
         false -> Nonce
     end,
     Job=#{kind => new,ids => [Id],id => Id,from => From,command => Command,create => Create},
-    {noreply,lifecycle(Job,fun() -> new_session(Id,Create,Nonce) end,S)};
+    Trees=whereis(ba_session_trees_sup),
+    {noreply,work(Job,fun() -> new_session(Trees,Id,Create,Nonce) end,S)};
 handle_call({request,#{<<"method">> := <<"close_session">>,<<"session">> := Id}=Command},_,#{tabs := Tabs}=S) ->
     case lists:any(fun(D) -> maps:get(id,D)=:=Id end,Tabs) andalso not busy(Id,S) of
         false -> {reply,metadata(null,#{<<"error">> => <<"Unknown Session.">>},S,Command),S};
         true ->
             %% The tab goes at once; leaving and stopping its workers can take
             %% seconds, so they run outside this process (Nothing waits).
-            _=spawn(fun() -> try in(Id,fun ba_join:leave/0) catch _:_ -> ok end,stop(Id) end),
-            Next=at_least_one(S#{tabs := [D || D <- Tabs,maps:get(id,D)=/=Id]}),
+            Trees=whereis(ba_session_trees_sup),
+            Closing=work(#{kind => close,ids => [Id]},fun() ->
+                try in(Id,fun ba_join:leave/0) catch exit:_ -> ok end,stop(Trees,Id)
+            end,S),
+            Next=at_least_one(Closing#{tabs := [D || D <- Tabs,maps:get(id,D)=/=Id]}),
             {reply,metadata(null,#{},Next,Command),Next}
     end;
 handle_call({request,Command},From,#{tabs := Tabs}=S) ->
@@ -116,34 +127,41 @@ handle_call({request,Command},From,#{tabs := Tabs}=S) ->
                 {replace,Selected,Start,Rewritten} ->
                     Job=#{kind => replace,ids => [Id,Selected],id => Selected,old => Id,start => Start,
                           from => From,command => Rewritten},
-                    {noreply,lifecycle(Job,fun() -> replace_session(Id,Selected,Start) end,S)}
+                    Trees=whereis(ba_session_trees_sup),
+                    {noreply,work(Job,fun() -> replace_session(Trees,Id,Selected,Start) end,S)}
             end
     end;
-handle_call({finished,Id,Reply,Command},_,#{tabs := Tabs}=S) ->
+handle_call(_,_,S) -> {reply,{error,unsupported},S}.
+run(Selected,Command,From,S) ->
+    Job=#{kind => request,ids => [],id => Selected,from => From,command => Command},
+    {noreply,work(Job,fun() ->
+        try in(Selected,fun() -> dispatch(Command) end)
+        catch _:_ -> #{<<"error">> => <<"Session unavailable.">>} end
+    end,S)}.
+
+finish_request(Id,Reply,Command,#{tabs := Tabs}=S) ->
     Next=case maps:get(session,Reply,undefined) of
         #{state := Transition} when Transition=:=joining;Transition=:=leaving;Transition=:=ending -> S;
         #{state := idle} -> save_changed(S,S#{tabs := [case maps:get(id,D)=:=Id of true -> D#{name := <<"New Session">>,session := null};false -> D end || D <- Tabs]});
         #{name := Name,session := Session} -> save_changed(S,S#{tabs := [case maps:get(id,D)=:=Id of true -> D#{name := Name,session := Session};false -> D end || D <- Tabs]});
         _ -> S
     end,
-    {reply,metadata(Id,Reply,Next,Command),Next};
-handle_call(_,_,S) -> {reply,{error,unsupported},S}.
-run(Selected,Command,From,Next) ->
-    spawn(fun() ->
-        Reply=try in(Selected,fun() -> dispatch(Command) end)
-            catch _:_ -> #{<<"error">> => <<"Session unavailable.">>} end,
-        Result=gen_server:call(?MODULE,{finished,Selected,Reply,Command},10000),
-        gen_server:reply(From,Result)
-    end),
-    {noreply,Next}.
-busy(Id,#{lifecycle := Jobs}) ->
-    lists:any(fun(#{ids := Ids}) -> lists:member(Id,Ids) end,maps:values(Jobs)).
-lifecycle(Job,Work,#{lifecycle := Jobs}=S) ->
-    {_,Ref}=spawn_monitor(fun() -> exit({session_lifecycle,Work()}) end),
-    S#{lifecycle := Jobs#{Ref => Job}}.
+    {metadata(Id,Reply,Next,Command),Next}.
 
-new_session(Id,Create,Nonce) ->
-    case start(Id) of
+busy(Id,#{jobs := Jobs}) ->
+    lists:any(fun(#{ids := Ids}) -> lists:member(Id,Ids) end,maps:values(Jobs)).
+work(Job,Work,#{jobs := Jobs}=S) ->
+    {Pid,Ref}=spawn_opt(fun() -> exit({work_result,Work()}) end,[link,monitor]),
+    S#{jobs := Jobs#{Ref => Job#{pid => Pid}}}.
+
+%% Links stop work on an abnormal owner exit. Normal shutdown needs explicit
+%% cancellation too; wait for DOWN before the supervisor replaces this owner.
+terminate(_,#{jobs := Jobs}) ->
+    [exit(Pid,kill) || #{pid := Pid} <- maps:values(Jobs)],
+    [receive {'DOWN',Ref,process,_,_} -> ok end || Ref <- maps:keys(Jobs)],ok.
+
+new_session(Trees,Id,Create,Nonce) ->
+    case start(Trees,Id) of
         ok when Create ->
             Reply=try in(Id,fun() -> ba_device_api:request(#{<<"method">> => <<"create_session">>,
                 <<"name">> => <<"New Session">>,<<"receptions">> => [ba_invitation:default_reception()],
@@ -151,33 +169,48 @@ new_session(Id,Create,Nonce) ->
             catch _:_ -> #{<<"error">> => <<"Could not create Session.">>} end,
             case maps:get(<<"error">>,Reply,null) of
                 null -> {ok,Reply};
-                _ -> stop(Id),{error,Reply}
+                _ -> stop(Trees,Id),{error,Reply}
             end;
         ok -> {ok,#{}};
         {error,_} -> {error,#{<<"error">> => <<"Could not start Session.">>}}
     end.
-replace_session(Old,Id,true) ->
-    case start(Id) of ok -> stop(Old),ok;{error,_}=Error -> Error end;
-replace_session(Old,_,false) -> stop(Old),ok.
+replace_session(Trees,Old,Id,true) ->
+    case start(Trees,Id) of ok -> stop(Trees,Old),ok;{error,_}=Error -> Error end;
+replace_session(Trees,Old,_,false) -> stop(Trees,Old),ok.
 
-finish_lifecycle(#{kind := new,id := Id,from := From,command := Command,create := Create},
-                 {session_lifecycle,{ok,Reply}},#{tabs := Tabs}=S) ->
+finish_work(#{kind := request,id := Id,from := From,command := Command},Outcome,#{tabs := Tabs}=S) ->
+    Current=lists:any(fun(#{id := Slot}) -> Slot=:=Id end,Tabs) andalso not busy(Id,S),
+    Reply=case {Current,Outcome} of
+        {true,{work_result,Value}} -> Value;
+        {true,_} -> #{<<"error">> => <<"Session unavailable.">>};
+        {false,_} -> #{<<"error">> => <<"No open Session.">>}
+    end,
+    {Result,Next}=case Current of
+        true -> finish_request(Id,Reply,Command,S);
+        false -> {metadata(Id,Reply,S,Command),S}
+    end,
+    gen_server:reply(From,Result),Next;
+finish_work(#{kind := new,id := Id,from := From,command := Command,create := Create},
+                 {work_result,{ok,Reply}},#{tabs := Tabs}=S) ->
     Session=case Create of true -> Id;false -> null end,
     Next=save(S#{tabs := Tabs++[#{id => Id,name => <<"New Session">>,session => Session}]}),
     gen_server:reply(From,metadata(Id,Reply,Next,Command)),Next;
-finish_lifecycle(#{kind := replace,id := Id,old := Old,start := Start,from := From,command := Command},
-                 {session_lifecycle,ok},#{tabs := Tabs}=S) ->
+finish_work(#{kind := replace,id := Id,old := Old,start := Start,from := From,command := Command},
+                 {work_result,ok},#{tabs := Tabs}=S) ->
     Replaced=case Start of
         true -> [case maps:get(id,Tab) of Old -> Tab#{id := Id};_ -> Tab end || Tab <- Tabs];
         false -> [Tab || #{id := Slot}=Tab <- Tabs,Slot=/=Old]
     end,
     {noreply,Next}=run(Id,Command,From,save(S#{tabs := Replaced})),Next;
-finish_lifecycle(#{from := From,command := Command},Outcome,S) ->
+finish_work(#{from := From,command := Command},Outcome,S) ->
     Reply=case Outcome of
-        {session_lifecycle,{error,Reason}} when is_map(Reason) -> Reason;
+        {work_result,{error,Reason}} when is_map(Reason) -> Reason;
         _ -> #{<<"error">> => <<"Could not start Session.">>}
     end,
-    gen_server:reply(From,metadata(null,Reply,S,Command)),S.
+    gen_server:reply(From,metadata(null,Reply,S,Command)),S;
+finish_work(#{kind := Kind},{work_result,_},S) when Kind=:=close;Kind=:=restore -> S;
+finish_work(#{kind := Kind},_,S) ->
+    logger:warning("Local ~p work stopped before completion.",[Kind]),S.
 
 in(Id,F) -> ba_session_scope:run(Id,F).
 %% An empty tab, so the Device always has a scope for its commands.
@@ -185,12 +218,13 @@ at_least_one(#{tabs := []}=S) ->
     Id=binary:encode_hex(crypto:strong_rand_bytes(16)),
     ok=start(Id),save(S#{tabs := [#{id => Id,name => <<"New Session">>,session => null}]});
 at_least_one(S) -> save(S).
-start(Id) ->
+start(Id) -> start(whereis(ba_session_trees_sup),Id).
+start(Trees,Id) ->
     Spec=#{id => {session,Id},start => {ba_session_sup,start_link,[Id]},type => supervisor,shutdown => infinity},
-    case supervisor:start_child(ba_session_trees_sup,Spec) of
+    case supervisor:start_child(Trees,Spec) of
         {ok,_} -> ok;{error,{already_started,_}} -> ok;Error -> Error
     end.
-stop(Id) -> supervisor:terminate_child(ba_session_trees_sup,{session,Id}),supervisor:delete_child(ba_session_trees_sup,{session,Id}),ba_session_scope:clear(Id).
+stop(Trees,Id) -> supervisor:terminate_child(Trees,{session,Id}),supervisor:delete_child(Trees,{session,Id}),ba_session_scope:clear(Id).
 save_changed(#{tabs := Tabs},#{tabs := Tabs}=S) -> S;
 save_changed(_,S) -> save(S).
 %% open_sessions lists the IDs of the Sessions to join at start; empty slots

@@ -1,5 +1,20 @@
 # Current implementation and validation
 
+## Temporary local-work ownership — 2026-12-07
+
+The Device's tab/router now owns request, restore, close and start jobs through
+one linked/monitored path. Normal shutdown cancels and waits for pending work;
+crashes end it by links. Results are applied only by the original owner through
+known monitor references, and closed scopes reject late results. Restore/tree
+operations retain original owner/supervisor PIDs instead of targeting replacements.
+This adds no independent Session entity or new lifecycle framework.
+
+Validation: 23 focused EUnit checks pass, covering owner normal stop/hard kill,
+job failure, stale results, closing scopes, cancelled tree starts and existing
+recovery/consent/view/join behaviour. Compiled in the test profile; no full
+regression, product build, native rebuild or deployment was performed. These
+checks do not promise rollback of commands already accepted by another owner.
+
 ## Registry and process-group recovery — 2026-12-07
 
 The Device root now restarts dependants in order when Registry/pg owners fail.
@@ -20,7 +35,7 @@ engine. Native binary was reused; no microphone, playback or external Session
 was used. This does not prove active audio/hardware-buffer draining or iOS/
 Windows recovery. No product build/deployment or full regression was run.
 Evidence: /tmp/ba-device-recovery-tests.log and
-/tmp/ba-native-recovery-check.log. Asynchronous Session helpers remain next.
+/tmp/ba-native-recovery-check.log. Temporary work ownership is fixed above.
 
 ## Standalone engine statistics ownership fixed — 2026-12-07
 

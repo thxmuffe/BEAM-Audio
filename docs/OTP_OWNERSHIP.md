@@ -4,8 +4,8 @@ Scope: shared Device/Session supervisors, scoped names and ETS publications,
 configuration/process groups, native engine and asynchronous Session work.
 This is a focused source review with isolated reproductions, not a full fault-
 injection audit. Standalone engine publication ownership is now fixed below;
-Registry/pg recovery is now fixed below. Asynchronous Session helper lifetimes
-remain the next open issue.
+Registry/pg recovery and temporary local-work ownership are now fixed below.
+These scopes isolate one Device's neighbours/gossip; they are not remote Session entities.
 
 ## Findings
 
@@ -74,19 +74,29 @@ remain untested.
 Sources: src/ba_device_sup.erl, src/bridge/ba_view_stream.erl and
  test/ba_device_recovery_tests.erl.
 
-### Medium: asynchronous Session work can outlive its coordinator
+### Fixed: temporary work follows its local Device owner
 
-ba_sessions tracks new/replace lifecycle helpers with spawn_monitor, but ordinary
-request dispatch, close and restore helpers use unlinked spawn. Monitoring
-observes a helper; it does not stop that helper when ba_sessions dies. Helpers
-can finish against a replacement coordinator or continue operating on a scope
-that is being closed. Existing broad catches also hide some lifecycle errors.
+All request/restore/close/start work in ba_sessions now uses one tracked
+linked-and-monitored job path. Links end work on owner crashes; normal shutdown
+also kills and waits for pending jobs. Job failures return errors without
+crashing the owner. Results are handled from known monitor references inside
+that same process; no helper sends a completion to its replacement by name.
+Restore requests use the original owner PID, and tree operations capture their
+original supervisor PID. Closing work reserves its scope until it finishes;
+late ordinary results for a removed/closing scope are rejected.
 
-This is a source-review risk; no stale completion was reproduced. Recommendation:
-make cancellation/generation ownership explicit for Session work and test a
-coordinator restart during an outstanding request before choosing a mechanism.
+These are local slow operations, retained to keep Device callbacks responsive.
+No separate Session actor, service or lifecycle framework was introduced.
 
-Source: `src/network/invitation/ba_sessions.erl` (restore, close, run, lifecycle).
+Validation: pending requests die on normal stop and hard kill; a stale result
+cannot mutate the replacement owner; a failed job leaves its owner running;
+closing a scope rejects its pending result; a blocked tree start is cancelled.
+The focused run (including recovery, consent, views and join/restore checks)
+passed 23 tests. Already-dispatched operations are not transactions and are not
+rolled back; existing supervision still owns the actual neighbour/media workers.
+
+Source: src/network/invitation/ba_sessions.erl; tests in
+ test/ba_device_recovery_tests.erl.
 
 ## Ownership that is already clear
 
@@ -101,5 +111,6 @@ Source: `src/network/invitation/ba_sessions.erl` (restore, close, run, lifecycle
 - Fresh graph collectors own request-local results, distinct from saved Session
   identity/history. No retained Monitor subscription is needed.
 
-Next: cancel/fence asynchronous Session helpers that outlive their coordinator.
+All four findings in this review now have local fixes and focused checks.
+Active hardware and cross-platform recovery qualification remain separate.
 Reuse/module/dependency restructuring remains deferred.

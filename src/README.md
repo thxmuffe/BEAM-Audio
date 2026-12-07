@@ -76,6 +76,11 @@ Read [architecture](../docs/ARCHITECTURE.md),
 
 ## Parallel web Sessions
 
+Session means an invitation/gossip namespace, not an independent service.
+The Device's local tab/router process owns temporary request, restore and
+close jobs using links and monitors. Results are handled by that same owner;
+its shutdown cancels jobs, and closed scopes reject late results.
+
 `ba_sessions:request/1` accepts `list_sessions`, `new_session`, `close_session`,
 and the existing Device API commands with an optional `session` field. Replies
 include `session_id` and `sessions`. Omitting the field targets the first open
