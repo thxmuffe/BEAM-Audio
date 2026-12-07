@@ -10,20 +10,23 @@ global roster: a Device knows its own observations and the Devices it meets.
 - Privileges are signed promises the holder follows; peers do not independently
   verify the claimed privilege. They do verify message authenticity/admission.
 - `on_air` permits system-audio publication. Microphone use requires local consent.
-- Kick asks a Device to leave; the invitation still permits returning.
+- Kick is Leave requested by another Device. The invitation permits returning
+  unless the Device is banned.
+- Ban travels in live Session gossip. A peer checks it when a Device joins and
+  refuses a banned Device; it is not intended as permanent storage.
 - Kick everyone requires `kick_everyone`. Leave/disconnection/shutdown keep privileges.
-- No offline quorum, external authority registry or permanent Ban mechanism is
-  required by the current design.
+- No offline quorum or external authority registry is required.
 
 Device permissions belong to the local user and shared Device configuration.
 They are not granted by entering a Session or receiving Session privileges.
 
 ## Implementation gap
 
-Current ba_privileges/ba_session/Device API implement `ban` and Ban/Unban,
-including a permanent-ID refusal and a saved `kick_everyone` → `ban` conversion.
-This differs from the design above. Do not describe that behaviour as Kick or
-remove its persisted state incidentally during cleanup.
+Ban itself is part of the design. The current ban topic in ba_gossip_record
+sets `remember => true`, which causes its author to save it through
+ba_gossip_store across restarts. That differs from the intended live-gossip-only
+retention. The saved `kick_everyone` → `ban` conversion is also still present;
+no privilege or retention migration is part of the engine ownership fix.
 
 ## Invitations and return
 

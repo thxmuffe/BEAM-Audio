@@ -205,6 +205,12 @@ capture is the test tone, and ICE, SRTP, clock and meters run as everywhere else
 
 ## Hosting and the control protocol
 
+The normal Session engine publishes its connection snapshots in the Session's
+scoped ETS view. Standalone engines (`ba_audio_engine:start_link/1`) instead
+send snapshots to their explicit owner through the existing engine-event
+channel; they create no shared Session statistics table. Multiple standalone
+engines can therefore coexist without colliding over a global ETS name.
+
 - **Where the OS allows child processes** (macOS, Windows, Linux): the engine is
   an executable started with `open_port({spawn_executable, …}, [{packet, 4},
   exit_status, binary, hide])`, following the OTP interoperability guide: messages

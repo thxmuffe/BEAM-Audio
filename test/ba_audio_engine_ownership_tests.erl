@@ -1,0 +1,30 @@
+-module(ba_audio_engine_ownership_tests).
+-include_lib("eunit/include/eunit.hrl").
+
+%% No native media/hardware: exercise the native control-event boundary.
+standalone_snapshots_reach_their_owner_without_a_session_publication_test() ->
+    Parent=self(),
+    Engines=[spawn_monitor(fun() ->
+        Port=make_ref(),
+        S=#{port => Port,owner => Parent,listeners => #{}},
+        E=#{event => <<"connection_snapshot">>,connections => [],audio => #{packets => N}},
+        {noreply,S}=ba_audio_engine:handle_info({Port,{data,term_to_binary(E)}},S)
+    end) || N <- [1,2]],
+    [begin
+        receive {ba_audio_engine,Pid,#{audio := #{packets := N}}} when N=:=1;N=:=2 -> ok
+        after 1000 -> error(no_standalone_snapshot) end,
+        receive {'DOWN',Ref,process,Pid,normal} -> ok after 1000 -> error(engine_failed) end
+    end || {Pid,Ref} <- Engines],
+    ?assertEqual(undefined,ets:whereis(ba_audio_connection_stats)).
+
+session_engine_still_publishes_its_statistics_test() ->
+    {ok,PubSub}=pg:start_link(ba_published_state),unlink(PubSub),
+    Key=ba_audio_connection_stats,
+    _=ba_published_state:open(Key),
+    try
+        Port=make_ref(),S=#{port => Port,owner => undefined},
+        E=#{event => <<"connection_snapshot">>,connections => [#{conn => 7}],audio => #{packets => 12}},
+        {noreply,S}=ba_audio_engine:handle_info({Port,{data,term_to_binary(E)}},S),
+        ?assertMatch({ok,#{value := #{engine := _,connections := [#{conn := 7}],audio := #{packets := 12}}}},
+                     ba_published_state:read(Key))
+    after ets:delete(Key),gen_server:stop(PubSub) end.

@@ -6,21 +6,21 @@ limits: [PROGRESS](PROGRESS.md). Historical plans and unselected ideas are in
 
 ## Now
 
-1. Clean outdated documentation and confirmed leftovers. Keep current design
-   separate from implementation gaps. Preserve identities and unrelated work.
-2. Review OTP ownership and report findings before changing restart/lifetime
-   policy. See [ownership review](OTP_OWNERSHIP.md).
-3. Resolve the design/code discrepancies below with the owner. Reuse, module
-   boundaries and dependency restructuring are deferred until design is clear.
+1. Fix the OTP ownership issues incrementally, starting with standalone engine
+   statistics ownership. See [ownership review](OTP_OWNERSHIP.md).
+2. Define coordinated Registry/pg failure recovery, then address Session helpers
+   that outlive their coordinator. No broad restart-policy change yet.
+3. Reuse, module boundaries and dependency restructuring remain deferred.
 
 ## Current gaps
 
-- **Kick versus Ban:** current code exposes persistent Ban/Unban and maps saved
-  `kick_everyone` to `ban`. The workspace design requires Kick (return allowed)
-  and a distinct Kick everyone privilege. This needs a deliberate behaviour and
-  saved-state change, not a documentation-only rename.
-- **OTP ownership:** Registry/process-group restart dependencies, standalone
-  engine publication ownership and asynchronous Session work need review.
+- **Ban retention:** Ban in live gossip is valid design; Kick is requested Leave,
+  allowing rejoin unless banned. The current author persists ban records via
+  `remember => true`; live-only retention and the saved privilege conversion
+  need a separate focused change.
+- **OTP ownership:** Registry/process-group restart dependencies and asynchronous
+  Session helpers remain open. Standalone engines now use owner-directed events
+  instead of a Session ETS publication; focused validation is recorded in PROGRESS.
 - **iPhone network changes:** logs show reconnects with identical recorded
   Wi-Fi path properties. Check gateway/address/route changes before narrowing
   reset policy. The diagnostic fields alone do not prove a cellular switch.

@@ -1,5 +1,26 @@
 # Current implementation and validation
 
+## Standalone engine statistics ownership fixed — 2026-12-07
+
+Standalone engines no longer open the Session's named statistics table. Their
+connection snapshots go to their existing explicit owner as ordinary engine
+events. The normal Session engine still owns/publishes its scoped ETS view.
+No shared publication abstraction or new global registration was added.
+
+Validation: six focused EUnit checks pass (standalone snapshot delivery,
+Session statistics publication and existing published-state tests). The core
+compiles. The existing two-native-engine loopback ICE regression passes,
+connecting in 503 ms despite incomplete STUN gathering; both standalone engines
+start concurrently without the ETS collision. No physical audio, full regression,
+platform packaging or deployment was performed. Registry/pg and Session helper
+ownership findings remain open for the next incremental change.
+
+The owner clarified that Ban is valid live-gossip state checked by peers during
+join; Kick is requested Leave, allowing rejoin unless banned. Corrected the docs
+that had treated Ban itself as contrary to the design. Source still marks the
+ban topic `remember => true` and saves the author's record through ba_gossip_store;
+that retention discrepancy is recorded separately, with no Ban behaviour change.
+
 This is the current summary, not the historical work log. Full prior notes,
 including validation limits and unselected proposals, are in
 [old stuff](old-stuff/2026-12-07/PROGRESS.md). Current design is
@@ -46,7 +67,8 @@ and native shutdown were not exercised; no ownership fix is claimed.
 
 ## Design/code gaps
 
-Permanent Ban remains implemented despite the requested Kick model. No behaviour
-or stored privilege conversion was changed during documentation cleanup.
+Ban is distinct from Kick and belongs in live gossip. Its author's current
+disk retention differs from the clarified design; no Ban or stored privilege
+conversion was changed during documentation cleanup or the engine fix.
 Hardware timing, uninterrupted playback across the whole test interval and
 cross-platform failure recovery are not proven by a graph snapshot or a compile.

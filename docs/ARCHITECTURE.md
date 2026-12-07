@@ -25,8 +25,9 @@ messages; privileges are conventions their holders promise, not centrally verifi
 A grant holder may give/take privileges and ask another Device to leave. Kick
 allows return with the invitation; Kick everyone requires `kick_everyone`.
 Ordinary Leave, disconnection and shutdown preserve identity and privileges.
-Permanent Ban is not part of this target design. Current Ban/Unban code is an
-explicit implementation mismatch, not an approved change to these rules.
+Ban is distinct from Kick: peers refuse a joining Device while it is banned
+in live Session gossip. Bans are not intended as permanently stored records.
+The author currently persists its ban records; that retention is an implementation gap.
 See [Session policy](SESSION_MEMBERSHIP.md).
 
 Device-local permission is independent of Session privileges. Remote actions

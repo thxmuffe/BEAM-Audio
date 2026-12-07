@@ -5,7 +5,7 @@
 - Product applications: OpenSound; shared Swift UI package: OpenSoundKit.
 - Session trees: ba_session_sup; tabs: ba_sessions; namespace: ba_session_scope.
 - Invitations: current `beamaudio://s/<ticket>` format only.
-- Use [current terminology](TERMINOLOGY.md), including the explicit Ban/Kick gap.
+- Use [current terminology](TERMINOLOGY.md), including the distinction between Ban and Kick.
 
 Keep identity seeds, platform Keychain/DPAPI identifiers, established invitation
 schemes and transport authentication constants stable. A source rename must not

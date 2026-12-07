@@ -3,7 +3,8 @@
 Scope: shared Device/Session supervisors, scoped names and ETS publications,
 configuration/process groups, native engine and asynchronous Session work.
 This is a focused source review with isolated reproductions, not a full fault-
-injection audit. No ownership/restart behaviour was changed.
+injection audit. Standalone engine publication ownership is now fixed below;
+Registry/pg restart policy and Session helper lifetimes remain unchanged.
 
 ## Findings
 
@@ -29,7 +30,7 @@ root strategy without accounting for dynamic Session children and native stops.
 Sources: `src/ba_device_sup.erl`, `src/network/invitation/ba_session_scope.erl`,
 `src/audio/engine/ba_audio_engine.erl`, `src/network/gossip/ba_chat.erl`.
 
-### High: standalone engines share one named ETS publication
+### Fixed: standalone engines shared one named ETS publication
 
 `ba_audio_engine:start_link/1` permits multiple unnamed standalone engines.
 Each init opens ba_audio_connection_stats through ba_published_state. Without
@@ -41,8 +42,9 @@ An isolated two-owner publication test reproduced badarg. It did not launch
 native engines. This matches the ownership mechanism behind the earlier
 standalone test failure; it is not evidence that all engine crashes share it.
 
-Recommendation: make standalone statistics owned/addressed per engine, while
-keeping a single scoped engine publication for the normal Session path.
+Fixed by using the existing standalone owner/event channel for connection
+snapshots. Only the normal Session engine opens/publishes the scoped ETS view.
+No new registry, global name or statistics API was introduced.
 
 Sources: `src/audio/engine/ba_audio_engine.erl:init/1`,
 `src/device/ba_published_state.erl:open/1`,
@@ -92,6 +94,6 @@ Source: `src/network/invitation/ba_sessions.erl` (restore, close, run, lifecycle
 - Fresh graph collectors own request-local results, distinct from saved Session
   identity/history. No retained Monitor subscription is needed.
 
-Next implementation recommendation: fix the standalone ETS collision first
-(small, directly reproduced); then define the root Registry/pg failure policy.
+Next implementation recommendation: define the root Registry/pg failure policy
+now that standalone engine statistics no longer collide.
 Reuse/module/dependency restructuring remains deferred.

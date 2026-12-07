@@ -9,7 +9,8 @@
 | Privilege | A Session convention a Device promises to follow |
 | grant | Give/take privileges and choose Session settings |
 | on_air | Permission for system-audio publication; ON AIR is the current state |
-| Kick | Ask a Device to leave, allowing return with the link |
+| Kick | Leave requested by another Device; joining works unless banned |
+| Ban | A live gossip decision peers check to refuse a joining Device |
 | kick_everyone | Privilege for asking every Device to leave |
 | Consent | This Device user's permission for local resources |
 | Source / publication | Published audio descriptor and its incarnation |
@@ -26,5 +27,5 @@ application-wide durable event log.
 
 Core names: ba_device (OTP application), beamaudio (entry/CLI), ba_* (modules
 and native exports), BA_* (configuration). OpenSound is the product application.
-No Manager/Owner/Chef role supplies authority. Current source still has Ban/Unban;
-that is an [implementation gap](SESSION_MEMBERSHIP.md#implementation-gap).
+No Manager/Owner/Chef role supplies authority. Ban and Kick are distinct;
+[ban retention](SESSION_MEMBERSHIP.md#implementation-gap) still needs correction.
