@@ -78,6 +78,7 @@ def device_settings():
 RELEASE_ASSET = "ba_device-linux-x86_64.tar.gz"
 NAME = "Azure"  # the Devices are NAME-1 … NAME-N: the region (Azure for --resource-group)
 DEFAULT_REGION = "swedencentral"
+MAX_PER_VM = 20  # Devices per host VM unless --max-per-vm says otherwise
 
 # --region choices: Azure's region names. Each region gets its own resource group,
 # ba_<region>, created on first use. (Not every subscription may use every region.)
@@ -560,8 +561,8 @@ def main():
     parser.add_argument("--one-per-vm", action="store_true",
                         help="with --devices: one small VM per Device (Azure-N on ba-dev-N) instead of several to a VM")
     parser.add_argument("--max-per-vm", type=int, metavar="N",
-                        help="with --devices: at most N Devices per host VM; memory may allow fewer. "
-                             "Omit for memory-only placement. Does not migrate existing Devices between VMs.")
+                        help=f"with --devices: at most N Devices per host VM (default {MAX_PER_VM}); memory may allow fewer. "
+                             "Does not migrate existing Devices between VMs.")
     parser.add_argument("--web-assets", type=Path, metavar="DIR",
                         help="with --devices or --update: the built front end (index.html …) to copy to every Device")
     parser.add_argument("--yes", action="store_true", help="with --tear: do not ask for confirmation")
@@ -719,7 +720,7 @@ def work_group(args, az, subscription, resource_group, region):
     if args.one_per_vm:
         new_devices(az, scope, args.devices, data, key, state, args.what_if, assets)
     else:
-        packed_devices(az, scope, args.devices, data, key, state, args.what_if, assets, args.max_per_vm)
+        packed_devices(az, scope, args.devices, data, key, state, args.what_if, assets, args.max_per_vm or MAX_PER_VM)
 
 
 if __name__ == "__main__":

@@ -46,14 +46,14 @@ Which Devices a VM runs is its tag `ba-lab-devices` (for example `1-25`; the VM'
 
 ```sh
 python3 ./azure-lab.py --devices 60    # fills VMs, copies the front end, prints every address
-python3 ./azure-lab.py --devices 50 --max-per-vm 25  # at least two VMs, at most 25 Devices each
+python3 ./azure-lab.py --devices 50 --max-per-vm 25  # at most 25 Devices a VM (default 20)
 python3 ./azure-lab.py --list          # Azure-N: http://IP:PORT/  (the VM)
 python3 ./azure-lab.py --status        # per VM: up, waiting, memory, CPU and load
 ```
 
-`--max-per-vm N` caps assignments to each host VM for that command. The memory
-limit still applies, so a VM may run fewer. Without the option, placement uses
-the existing memory-only policy; repeat the option when growing the lab.
+`--max-per-vm N` caps assignments to each host VM for that command; the
+default is 20. The memory limit still applies, so a VM may run fewer. Repeat
+the option when growing a lab placed with another cap.
 Existing assignments are kept, free room is filled first, and new VMs take the
 remaining Devices. Each VM's assignment is recorded in its `ba-lab-devices`
 Azure tag and its local `lab-host` target, so shrinking or `--devices 0` does
