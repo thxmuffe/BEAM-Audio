@@ -66,6 +66,14 @@ def write_local_settings(path, sntp_port):
                     f',clock_reference => {{ntp,"127.0.0.1",{sntp_port}}}'))
 
 
+def step_object(out):
+    try:
+        decoded = json.loads(out)
+        return decoded if isinstance(decoded, dict) else {}
+    except ValueError:
+        return {}
+
+
 def audio_phase(step, graph, publisher, wait, play):
     # Attempt off-air even when enabling/graph collection fails or raises.
     # Device homes and listeners remain available for diagnosis afterwards.
@@ -158,10 +166,7 @@ def main():
                 code, out, err = done.returncode, done.stdout, done.stderr
             except subprocess.TimeoutExpired:
                 code, out, err = "timeout", "", f"no answer in {args.wait + 60}s"
-            try:
-                data = json.loads(out)
-            except ValueError:
-                data = {}
+            data = step_object(out)
             checks = data.get("checks", [])
             if "graph" in data:
                 extra = gossip_checks(data["graph"], args.devices + 1, args.max_gossip_sent, args.max_gossip_received)

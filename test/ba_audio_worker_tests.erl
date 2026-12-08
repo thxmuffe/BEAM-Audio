@@ -82,3 +82,10 @@ observer_consumes_only_current_diagnostic_result_test() ->
     ?assertEqual(false,maps:is_key(diagnostic_request,Next)),
     ?assertEqual({#{},[],123},maps:get(diagnostic_snapshot,Next)),
     ?assertEqual({noreply,Next},ba_audio_observer:handle_info({'DOWN',Ref,process,undefined,{diagnostics,#{},[],456}},Next)).
+
+pending_stop_prevents_capture_restart_test() ->
+    S=#{actions => #{broadcast => #{desired => false}}},
+    ?assertNot(ba_audio_worker:capture_allowed(broadcast,true,S)),
+    ?assert(ba_audio_worker:capture_allowed(microphone,true,S)),
+    ?assert(ba_audio_worker:capture_allowed(broadcast,true,#{actions => #{}})),
+    ?assertNot(ba_audio_worker:capture_allowed(broadcast,false,#{actions => #{}})).

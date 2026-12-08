@@ -1,5 +1,27 @@
 # Current implementation and validation
 
+## Off-air capture ownership race — 2026-12-08
+
+The retained session-load-z6apba24 logs show that joined and playing passed;
+off-air failed when ba_audio_worker attempted capture:start during stopping.
+Capture exited with shutdown/owner_down: its catch-all DOWN clause interpreted
+late monitors from removed media peers as owner death. This supplies a concrete
+cause for the previously unexplained off-air error, unrelated to graph building
+or clock synchronization in this run.
+
+Capture now retains monitor references by role, accepts only the current
+owner/engine/source/peer reference, and demonitor-flushes them on stop. Clearing
+capture also abandons an outstanding native start response. Reconciliation
+cannot restart a capture while its off command is pending. The regression's
+fallback kill returns a JSON list; the step parser now handles that without
+trying to read object fields, preserving its result and continuing diagnostics.
+
+Validation: 14 focused EUnit checks and 10 Python checks pass, covering stale
+peer/source events after confirmed stop, actual owner events, pending-stop
+restart suppression, existing job lifecycle and list-shaped cleanup replies.
+Logs remain in runtime-logs and the retained runtime home. No Devices started
+or stopped, no native build/deployment, and no new regression run.
+
 ## Local graph as an incremental Device mirror — 2026-12-08
 
 Removed the whole-snapshot builder and the local graph's sampling timer.

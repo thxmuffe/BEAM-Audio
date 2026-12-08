@@ -79,5 +79,12 @@ class AudioCleanupTest(unittest.TestCase):
             self.assertIn('audio_output => null', settings)
 
 
+class StepReplyTest(unittest.TestCase):
+    def test_kill_list_reply_is_not_parsed_as_a_check_object(self):
+        self.assertEqual({}, load.step_object('[{"device":"device-16","state":"killed"}]'))
+        self.assertEqual({"checks": []}, load.step_object('{"checks":[]}'))
+        self.assertEqual({}, load.step_object('not json'))
+
+
 if __name__ == "__main__":
     unittest.main()

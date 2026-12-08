@@ -61,9 +61,9 @@ on_call(start,{Caller,_},#{kind := Kind,state := stopped}=S) ->
         {ok,Token} ->
             Owners=lists:usort([Caller]++[P || Name <- [ba_device_config,ba_permission_pg],P <- [whereis(Name)],is_pid(P)]++
                 [P || Name <- [ba_join,ba_session_device_handler,ba_session_device_sup,ba_session_device_worker_sup],P <- [ba_session_scope:whereis(Name)],is_pid(P)]),
-            [monitor(process,P) || P <- Owners],
+            OwnerMonitors=maps:from_list([{monitor(process,P),P} || P <- Owners]),
             {ok,Engine}=ba_audio_engine:ensure(),
-            monitor(process,Engine),
+            EngineMonitor=monitor(process,Engine),
             Ssrc=rand:uniform(16#ffffffff),Key=crypto:strong_rand_bytes(30),
             {Engine_source,_,_}=source(Kind),
             %% The first start may wait for the OS permission prompt: never
@@ -71,7 +71,7 @@ on_call(start,{Caller,_},#{kind := Kind,state := stopped}=S) ->
             %% The stream keeps the capture device's own rate (the reply's input_rate).
             Request=ba_audio_engine:send_command(Engine,#{op => start_capture,source => Engine_source,ssrc => Ssrc,key => Key}),
             erlang:send_after(250,self(),heartbeat),
-            {reply,ok,S#{state := starting,request => Request,token => Token,owners => Owners,engine => Engine,
+            {reply,ok,S#{state := starting,request => Request,token => Token,owner_monitors => OwnerMonitors,engine_monitor => EngineMonitor,engine => Engine,
                 ssrc => Ssrc,key => Key}};
         E -> {reply,E,S}
     end;
@@ -83,8 +83,9 @@ on_call({stream,describe},_,#{started := true,engine := Engine,ssrc := Ssrc,rate
     {reply,{ok,#{ssrc => Ssrc,key => maps:get(key,S),rate => Rate,packet_index => Index,position => Position}},S};
 on_call({stream,describe},_,S) -> {reply,{error,capture_starting},S};
 on_call({stream,{add_peers,Media,Peers}},_,#{peers := Known}=S) ->
-    case maps:is_key(Media,Known) of true -> ok;false -> monitor(process,Media) end,
-    Next=S#{peers := Known#{Media => Peers}},
+    Monitors=maps:get(peer_monitors,S,#{}),
+    NextMonitors=case maps:is_key(Media,Monitors) of true -> Monitors;false -> Monitors#{Media => monitor(process,Media)} end,
+    Next=S#{peers := Known#{Media => Peers},peer_monitors => NextMonitors},
     {reply,route(Next),Next};
 on_call(stop,_,S) -> {reply,ok,stop_capture(S)};
 on_call(stop_confirmed,_,S) ->
@@ -123,14 +124,24 @@ info(heartbeat,#{kind := Kind,state := State,token := Token}=S) when State=:=run
                 false -> ok=ba_audio:rebind(maps:get(source,S),Clock),{noreply,S#{source_clock := Clock}}
             end
     end;
-info({'DOWN',_,process,Pid,_},#{peers := Peers}=S) when is_map_key(Pid,Peers) ->
-    Next=S#{peers := maps:remove(Pid,Peers)},route(Next),{noreply,Next};
-info({'DOWN',_,process,Engine,_},#{engine := Engine}=S) ->
+info({'DOWN',Ref,process,Pid,_},#{peers := Peers,peer_monitors := Monitors}=S) when is_map_key(Pid,Peers) ->
+    case maps:find(Pid,Monitors) of
+        {ok,Ref} ->
+            Next=S#{peers := maps:remove(Pid,Peers),peer_monitors := maps:remove(Pid,Monitors)},
+            route(Next),{noreply,Next};
+        _ -> {noreply,S}
+    end;
+info({'DOWN',Ref,process,Engine,_},#{engine := Engine,engine_monitor := Ref}=S) ->
     unpublish(S),{noreply,(clear(S))#{state := error,error => <<"The audio engine stopped; see chat for its report.">>}};
 %% Its owner stopped (a Session ending, a stream closing): an orderly stop, not
 %% a crash, so OTP reports nothing; debug only.
-info({'DOWN',_,process,_,_},S) ->
-    logger:debug("Audio capture stops with its owner"),{stop,{shutdown,owner_down},stop_capture(S)};
+info({'DOWN',Ref,process,_,_},#{source_monitor := Ref}=S) ->
+    {stop,{shutdown,owner_down},stop_capture(S)};
+info({'DOWN',Ref,process,Pid,_},S) ->
+    case maps:find(Ref,maps:get(owner_monitors,S,#{})) of
+        {ok,Pid} -> {stop,{shutdown,owner_down},stop_capture(S)};
+        _ -> {noreply,S}  % a removed peer/previous capture is not an owner
+    end;
 info(_,S) -> {noreply,S}.
 
 terminate(_,S) -> stop_capture(S),ok.
@@ -153,4 +164,10 @@ stop_capture_result(S) -> {ok,S}.
 unpublish(#{source := Source,source_monitor := Ref}) ->
     demonitor(Ref,[flush]),gen_server:cast(Source,{withdraw,self()});
 unpublish(_) -> ok.
-clear(S) -> (maps:without([engine,ssrc,key,started,rate,source,source_monitor,source_clock,token],S))#{peers := #{}}.
+clear(S) ->
+    Refs=maps:keys(maps:get(owner_monitors,S,#{}))++maps:values(maps:get(peer_monitors,S,#{}))++
+         [Ref || Key <- [engine_monitor,source_monitor],{ok,Ref} <- [maps:find(Key,S)]],
+    [demonitor(Ref,[flush]) || Ref <- Refs],
+    case maps:find(request,S) of {ok,Request} -> _=gen_server:receive_response(Request,0);error -> ok end,
+    (maps:without([engine,engine_monitor,ssrc,key,started,rate,source,source_monitor,source_clock,token,
+                   owners,owner_monitors,peer_monitors,request],S))#{peers := #{}}.

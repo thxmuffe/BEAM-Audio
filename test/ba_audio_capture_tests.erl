@@ -1,0 +1,32 @@
+-module(ba_audio_capture_tests).
+-include_lib("eunit/include/eunit.hrl").
+
+%% A peer disappearing after a confirmed stop is no longer an owner event.
+confirmed_stop_removes_previous_monitors_test() ->
+    Engine=spawn(fun Loop() -> receive {'$gen_call',From,{command,_}} -> gen_server:reply(From,{ok,#{}}),Loop() end end),
+    Peer=spawn(fun() -> receive stop -> ok end end),
+    Source=spawn(fun() -> receive {'$gen_cast',{withdraw,_}} -> ok end end),
+    EngineRef=monitor(process,Engine),PeerRef=monitor(process,Peer),SourceRef=monitor(process,Source),
+    OwnerRef=monitor(process,self()),
+    S=#{kind => broadcast,state => running,engine => Engine,engine_monitor => EngineRef,
+        ssrc => 123,source => Source,source_monitor => SourceRef,
+        owner_monitors => #{OwnerRef => self()},peer_monitors => #{Peer => PeerRef},peers => #{Peer => [1]}},
+    try
+        {reply,ok,Stopped}=ba_audio_capture:handle_call(stop_confirmed,undefined,S),
+        ?assertMatch(#{state := stopped,peers := #{}},Stopped),
+        ?assertEqual(false,maps:is_key(engine_monitor,Stopped)),
+        ?assertEqual(false,maps:is_key(owner_monitors,Stopped)),
+        ?assertEqual(false,maps:is_key(peer_monitors,Stopped)),
+        ?assertEqual({noreply,Stopped},ba_audio_capture:handle_info({'DOWN',PeerRef,process,Peer,normal},Stopped)),
+        ?assertEqual({noreply,Stopped},ba_audio_capture:handle_info({'DOWN',SourceRef,process,Source,normal},Stopped)),
+        %% Native's old capture-started event must not restart this capture.
+        ?assertEqual({noreply,Stopped},ba_audio_capture:handle_info({ba_audio_engine,Engine,#{event => <<"capture_started">>}},Stopped))
+    after
+        [demonitor(R,[flush]) || R <- [EngineRef,PeerRef,SourceRef,OwnerRef]],
+        [exit(P,kill) || P <- [Engine,Peer,Source]]
+    end.
+
+only_current_owner_monitor_stops_capture_test() ->
+    Ref=make_ref(),S=#{kind => broadcast,state => stopped,peers => #{},owner_monitors => #{Ref => self()}},
+    ?assertEqual({noreply,S},ba_audio_capture:handle_info({'DOWN',make_ref(),process,self(),normal},S)),
+    ?assertEqual({stop,{shutdown,owner_down},S},ba_audio_capture:handle_info({'DOWN',Ref,process,self(),normal},S)).

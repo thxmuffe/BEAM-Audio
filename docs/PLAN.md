@@ -6,6 +6,11 @@ limits: [PROGRESS](PROGRESS.md). Historical plans and unselected ideas are in
 
 ## Now
 
+The retained 16-Device failure is traced to stale capture monitors during
+off-air; monitor cleanup and pending-stop reconciliation are fixed locally.
+The cleanup step also accepts the CLI kill command's list reply. Confirm with
+the next owner-run regression; preserve retained logs as before.
+
 Audio command, mute-confirmation and observer diagnostic jobs now have local
 owner links/monitors and joined cancellation on normal shutdown.
 
@@ -21,8 +26,8 @@ full decode/render/meter checks without opening OS speakers. Qualify Windows
 and Linux builds when those targets are next built.
 
 The 16-Device publication/notification race is fixed locally. Preserve runtime
-logs and inspect the next intermittent worker failure if it recurs; its original
-exit reason is still unknown. Test cleanup now runs before the next test;
+logs for any subsequent failure. The later off-air failure is now traced to
+stale capture monitors, as recorded above. Test cleanup now runs before the next test;
 audio phases always attempt off-air, falling back to publisher teardown.
 The 64-Device test exposed a fixture clock misconfiguration; generated settings
 now select local SNTP. Qualify this on the next owner-run regression.

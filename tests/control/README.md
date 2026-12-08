@@ -96,7 +96,8 @@ sampling automatically through the repository runner (`--match` selects one).
 The next run first stops the previous test Devices and services, then clears
 `builds/intermediates/session-load-runtime`. After an audio phase, off-air is
 always attempted, including after failed checks or exceptions; a failed off-air
-command triggers teardown of just the publisher and its children. The silent
+command triggers teardown of just the publisher and its children. The CLI
+cleanup command's list-shaped reply is saved without treating it as a graph. The silent
 graph is checked whenever commands return normally. Other Devices, Reception,
 time server and runtime files remain available for inspection. Runtime logs
 are also copied

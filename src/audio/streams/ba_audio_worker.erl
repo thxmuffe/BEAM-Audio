@@ -5,7 +5,7 @@
 -export([start_link/1,changed/1,input_changed/1,control/4]).
 -export([init/1,handle_continue/2,handle_call/3,handle_cast/2,handle_info/2,terminate/2]).
 -ifdef(TEST).
--export([start_job/1]).
+-export([start_job/1,capture_allowed/3]).
 -endif.
 start_link(Owner) -> gen_server:start_link(?MODULE,Owner,[]).
 changed(Pid) -> gen_server:cast(Pid,changed).
@@ -192,6 +192,18 @@ announce_on_air(Now,S) ->
     S#{on_air => Now}.
 capture(K,false,S) -> S#{audio => (maps:get(audio,S,#{}))#{K => #{state => disabled}}};
 capture(K,true,S) ->
+    case capture_allowed(K,true,S) of
+        false -> capture(K,false,S);
+        true -> capture_enabled(K,S)
+    end.
+%% A stop command has already taken responsibility for capture teardown.
+%% Reconciliation must not restart it while the command revokes its gate.
+capture_allowed(K,Allowed,S) ->
+    case maps:find(K,maps:get(actions,S,#{})) of
+        {ok,#{desired := false}} -> false;
+        _ -> Allowed
+    end.
+capture_enabled(K,S) ->
     Status=ba_audio_capture:status(K),State=maps:get(state,Status),
     Result=case {State,maps:find(K,maps:get(errors,S))} of
         {error,_} -> Status;
