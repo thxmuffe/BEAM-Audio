@@ -1,5 +1,5 @@
 """Exercise the packaged Windows host, shared HTTP API and local Reception.
-Build OpenSound (build.sh) first. All identities/state disposable.
+Build OpenSound (build) first. All identities/state disposable.
 Optional --invitation-file checks admission to a supplied Session without chat.
 """
 from pathlib import Path

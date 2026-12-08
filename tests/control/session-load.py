@@ -38,7 +38,7 @@ from local_sntp import SntpServer
 from machine_load import Sampler
 from console_output import result_label
 
-BEAMAUDIO = str(ROOT / "scripts/cli/beamaudio")
+BEAMAUDIO = str(ROOT / "scripts/cli" / ("beamaudio.cmd" if os.name == "nt" else "beamaudio"))
 
 
 def gossip_checks(graph, expected, max_sent=None, max_received=None):
@@ -98,6 +98,35 @@ def audio_phase(step, graph, publisher, wait, play):
     return ok and stopped and silent
 
 
+def fixture_ports_free(ports):
+    """A leftover ready file is removable only when both services have stopped."""
+    for kind, port in ((socket.SOCK_STREAM, ports["reception_port"]),
+                       (socket.SOCK_DGRAM, ports["sntp_port"])):
+        with socket.socket(socket.AF_INET, kind) as sock:
+            if hasattr(socket, "SO_EXCLUSIVEADDRUSE"):
+                sock.setsockopt(socket.SOL_SOCKET, socket.SO_EXCLUSIVEADDRUSE, 1)
+            try:
+                sock.bind(("127.0.0.1", port))
+            except OSError:
+                return False
+    return True
+
+
+def stop_previous_services(home):
+    ready = home / "services.json"
+    (home / "stop-services").touch()
+    for _ in range(100):
+        try:
+            ports = json.loads(ready.read_text())
+        except FileNotFoundError:
+            return
+        if fixture_ports_free(ports):
+            ready.unlink(missing_ok=True)
+            return
+        time.sleep(.1)
+    raise RuntimeError(f"Previous test services did not stop; retained {home}")
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--devices", type=int, default=1000, help="Devices besides the Monitor (default: 1000)")
@@ -114,7 +143,9 @@ def main():
     if not (2 <= args.devices <= 4096 and 1 <= args.wait <= 600):
         parser.error("use 2–4096 Devices and 1–600 seconds a step")
     if not (ROOT / "builds/intermediates/control/default/lib/ba_device/ebin/ba_session.beam").is_file():
-        parser.error("compile BEAM-Audio first (rebar3 compile)")
+        parser.error("run ./build.sh first (BEAM-Audio build missing)")
+    if not (ROOT / "builds/Reception/mix/dev/lib/reception/ebin/reception.app").is_file():
+        parser.error("run ./build.sh first (local Reception build missing)")
     (ROOT / "builds/test-artifacts").mkdir(parents=True, exist_ok=True)
     output = Path(tempfile.mkdtemp(prefix="session-load-", dir=ROOT / "builds/test-artifacts"))
     with socket.socket() as sock:
@@ -125,14 +156,7 @@ def main():
     # Stop only this test's previous runtimes, before removing their state.
     if home.exists():
         subprocess.run([BEAMAUDIO, "kill", "device", "--all"], env=env, capture_output=True, check=True)
-        ready = home / "services.json"
-        (home / "stop-services").touch()
-        for _ in range(100):
-            if not ready.exists():
-                break
-            time.sleep(.1)
-        if ready.exists():
-            raise RuntimeError(f"Previous test services did not stop; retained {home}")
+        stop_previous_services(home)
         shutil.rmtree(home)
     home.mkdir(parents=True, mode=0o700)
     with (home / "services.log").open("w") as log:

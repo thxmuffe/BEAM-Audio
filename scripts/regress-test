@@ -28,6 +28,8 @@ report() {
 trap report EXIT
 
 cd "$root"
-rebar3 compile
-(cd services/reception && mix deps.get && mix compile)
-python3 tests/control/session-load.py --devices "$devices" --wait "$seconds" "$@"
+case "$(uname -s)" in
+    MINGW*|MSYS*|CYGWIN*) python=python ;;
+    *) python=python3 ;;
+esac
+"$python" tests/control/session-load.py --devices "$devices" --wait "$seconds" "$@"

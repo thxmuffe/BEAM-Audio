@@ -3,6 +3,9 @@ import importlib.util
 from pathlib import Path
 import unittest
 import tempfile
+import json
+import socket
+from unittest.mock import patch
 
 spec = importlib.util.spec_from_file_location("session_load", Path(__file__).with_name("session-load.py"))
 load = importlib.util.module_from_spec(spec)
@@ -84,6 +87,44 @@ class StepReplyTest(unittest.TestCase):
         self.assertEqual({}, load.step_object('[{"device":"device-16","state":"killed"}]'))
         self.assertEqual({"checks": []}, load.step_object('{"checks":[]}'))
         self.assertEqual({}, load.step_object('not json'))
+
+
+class PreviousServicesTest(unittest.TestCase):
+    def test_dead_services_with_stale_ready_file_can_be_cleaned(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            home = Path(tmp)
+            ready = home / "services.json"
+            with socket.socket() as tcp, socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as udp:
+                tcp.bind(("127.0.0.1", 0))
+                udp.bind(("127.0.0.1", 0))
+                ports = {"reception_port": tcp.getsockname()[1], "sntp_port": udp.getsockname()[1]}
+            ready.write_text(json.dumps(ports))
+            load.stop_previous_services(home)
+            self.assertFalse(ready.exists())
+            self.assertTrue((home / "stop-services").exists())
+
+    def test_running_reception_is_not_treated_as_stale(self):
+        with socket.socket() as server:
+            server.bind(("127.0.0.1", 0))
+            server.listen()
+            ports = {"reception_port": server.getsockname()[1], "sntp_port": 0}
+            self.assertFalse(load.fixture_ports_free(ports))
+
+    def test_running_time_server_prevents_cleanup(self):
+        with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as udp:
+            udp.bind(("127.0.0.1", 0))
+            ports = {"reception_port": 12345, "sntp_port": udp.getsockname()[1]}
+            self.assertFalse(load.fixture_ports_free(ports))
+
+    def test_unresponsive_services_retain_state(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            home = Path(tmp)
+            ready = home / "services.json"
+            ready.write_text('{"reception_port": 12345, "sntp_port": 12346}')
+            with patch.object(load, "fixture_ports_free", return_value=False), patch.object(load.time, "sleep"):
+                with self.assertRaisesRegex(RuntimeError, "Previous test services did not stop"):
+                    load.stop_previous_services(home)
+            self.assertTrue(ready.exists())
 
 
 if __name__ == "__main__":
