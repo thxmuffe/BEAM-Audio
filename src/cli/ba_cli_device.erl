@@ -45,6 +45,12 @@ boot() ->
             true -> application:set_env(ba_device,audio_automation,false),application:set_env(ba_device,session_observer,true);
             false -> ok
         end,
+        %% --relay-only: ExICE gathers only TURN relay candidates for neighbour paths.
+        case maps:get(<<"relay_only">>,C,false) of
+            true -> Ice=application:get_env(ba_device,direct_ice_options,[]),
+                application:set_env(ba_device,direct_ice_options,[{ice_transport_policy,relay}|proplists:delete(ice_transport_policy,Ice)]);
+            false -> ok
+        end,
         {ok,Startup}=beamaudio:start(#{consent => startup_consent(C),session => startup_session(C)}),
         case maps:find(<<"web">>,C) of
             {ok,#{<<"assets">> := Assets,<<"port">> := WebPort}} ->

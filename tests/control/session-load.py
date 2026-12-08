@@ -136,6 +136,7 @@ def main():
     parser.add_argument("--loopback-ice", action="store_true", help="use real UDP on loopback; bypass interface discovery and public STUN")
     parser.add_argument("--max-gossip-sent", type=int, help="cap total sent gossip envelopes across all Devices, since startup")
     parser.add_argument("--max-gossip-received", type=int, help="cap total received gossip envelopes across all Devices, since startup")
+    parser.add_argument("--keep-running", action="store_true", help="leave the Devices and test services running for inspection")
     args = parser.parse_args()
     if any(n is not None and n < 0 for n in (args.max_gossip_sent, args.max_gossip_received)):
         parser.error("gossip caps must be non-negative")
@@ -178,7 +179,7 @@ def main():
     write_local_settings(settings, ports["sntp_port"])
     env.update(BA_DEFAULT_SETTINGS=str(settings),
                **({"BA_TEST_LOOPBACK_ICE": "1"} if args.loopback_ice else {}))
-    print(f"Runtime home (retained for inspection): {home}", flush=True)
+    print(f"Runtime home (files retained for inspection): {home}", flush=True)
     with Sampler(home=str(home), log=output / "resources.log") as resources:
         steps = iter(range(1, 100))
 
@@ -236,6 +237,12 @@ def main():
                     target = output / "runtime-logs" / log.relative_to(home)
                     target.parent.mkdir(parents=True, exist_ok=True)
                     shutil.copy2(log, target)
+            # Also on failure or Ctrl-C: hundreds of runtimes must not outlive the run.
+            if args.keep_running:
+                print(f"Devices still running; stop them with BA_CLI_HOME={home} beamaudio kill device --all", flush=True)
+            else:
+                subprocess.run([BEAMAUDIO, "kill", "device", "--all"], env=env, capture_output=True, timeout=600)
+                stop_previous_services(home)
 
 
 def serve_fixtures(home, port):

@@ -70,7 +70,9 @@ spec(Root) ->
           #{name => details,long => "-details",action => {store,true},default => false,
             help => "Show signing ID prefixes and any reported delay when space allows."},
           #{name => interval,long => "-interval",type => {integer,[{min,500},{max,10000}]},default => 5000,
-            help => "Pause between fresh collections, in milliseconds; each collection takes up to five seconds."}],
+            help => "Pause between fresh collections, in milliseconds; each collection takes up to five seconds."},
+          #{name => relay_only,long => "-relay-only",action => {store,true},default => false,
+            help => "Direct neighbour paths use only TURN relays (tests the relay). Applies when this starts the Device."}],
           handler => fun(A) -> ba_cli_monitor:run(A,Root) end},
       "web" => #{arguments => [#{name => assets,long => "-assets",type => string},
           #{name => web_port,long => "-web-port",type => {integer,[{min,0},{max,65535}]},default => 8766},
@@ -85,7 +87,9 @@ spec(Root) ->
            #{name => reception,long => "-reception",type => string},
            #{name => until,long => "-wait",type => {string,["endpoint","admitted","ready"]},default => "admitted"},
            #{name => web_assets,long => "-web-assets",type => string},
-           #{name => web_port,long => "-web-port",type => {integer,[{min,0},{max,65535}]},default => 8766}])}},
+           #{name => web_port,long => "-web-port",type => {integer,[{min,0},{max,65535}]},default => 8766},
+           #{name => relay_only,long => "-relay-only",action => {store,true},default => false,
+            help => "Direct neighbour paths use only TURN relays (tests the relay). Applies when this starts the Device."}])}},
       "devices" => #{help => "Run COUNT numbered Devices (PREFIX-1 to PREFIX-COUNT) in the running Monitor's Session, "
                    "or in --devicename's: start the missing ones, stop the ones above COUNT, highest first. 0 stops them all.",
           arguments => [#{name => count,type => {integer,[{min,0},{max,1000}]}},
@@ -198,8 +202,10 @@ open_browser(URL) ->
     Command=case os:type() of {unix,darwin} -> "open"; {win32,_} -> "cmd /c start \"\""; _ -> "xdg-open" end,
     _=os:cmd(Command++" \""++URL++"\""),ok.
 new_device(A,Root) ->
+    %% Check --timeout before launching: a rejected value must not leave a runtime behind.
+    Timeout=timeout(A),
     {Name,Predicate}=launch(A,Root),
-    wait([Name],Predicate,timeout(A)).
+    wait([Name],Predicate,Timeout).
 %% Start one Device's runtime; it is not ready yet. Returns its name and what to wait for.
 launch(A,Root) ->
     BaseName=one_name(A),Enabled=capabilities(maps:get(enable,A,"")),
@@ -221,7 +227,7 @@ launch(A,Root) ->
     end,
     Mode=case {Create,Join} of {true,_} -> <<"create">>;{_,undefined} -> <<"idle">>;_ -> <<"join">> end,
     C0=Endpoint#{instance => list_to_binary(Instance),name => list_to_binary(BaseName),mode => Mode,enabled => case maps:is_key(enable,A) of true -> Enabled;false -> null end,reception => case maps:find(reception,A) of {ok,Reception} -> list_to_binary(Reception);error -> null end,
-        observer => maps:get(observer,A,false),invitation => case Join of undefined -> null;_ -> list_to_binary(Join) end},
+        observer => maps:get(observer,A,false),relay_only => maps:get(relay_only,A,false),invitation => case Join of undefined -> null;_ -> list_to_binary(Join) end},
     Candidate=case maps:find(web_assets,A) of
         error -> C0;
         {ok,Assets} ->

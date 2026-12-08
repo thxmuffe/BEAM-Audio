@@ -1,5 +1,39 @@
 # Current implementation and validation
 
+## TURN relay, path diagnostics and Reception pings — 2026-12-08/09
+
+Both iPhones never became neighbours of the ThinkPad (on a work network). The
+new failure log showed why: no `relay:` candidates on either side, one inbound
+check answered, no responses back, all pairs failed. Reception on Render had no
+TURN relay (no `BA_TURN_SECRET`, and Render takes no public UDP).
+
+Deployed coturn on its own Azure VM (`ba-turn`, resource group `ba_turn`,
+Sweden Central, Standard_D1_v2 because school policy allows only the lab
+sizes; UDP 3478 and 49160–49200 only, no SSH). `start.sh` skips its own coturn
+with `BA_TURN_LOCAL=0`; Render runs commit 1bb39e6 with the relay settings.
+A trailing newline in the Render secret first made every allocation fail with
+401. Verified afterwards: the ThinkPad offers a relay candidate and the CLI
+graph shows both iPhones as direct neighbours of the ThinkPad, reported by
+both sides. The Monitor's own allocation answer arrived as an ExICE "Unknown
+msg", so it offered no relay itself; it connected through the ThinkPad's.
+
+Path diagnostics: a failed direct path now logs the ICE summary (candidate
+types, pair states, check counts); the summary never crashes the path owner.
+CLI read failures print their reason. Graph reports carry each Device's IPv4
+LAN addresses (at most 4); older Devices reject reports with the new field.
+`monitor`/`new device --relay-only` makes neighbour paths use relays only.
+
+Reception no longer pings Devices and has no WebSocket idle timeout (the
+15 s ping only kept the 45 s timeout from closing idle Devices); TCP keepalive
+cleans up vanished Devices. Reception tests pass; not yet deployed.
+The [join-only proposal](RECEPTION_PROTOCOL.md#proposal-reception-only-for-joining-not-implemented)
+(Reception used only while joining) awaits review.
+
+Seen but not fixed: the CLI endpoint serves one request at a time, so one hung
+request refused all later reads (`econnrefused`); a later Monitor runtime died
+at 23:17 with no log line or crash dump. 108 CLI runtimes started 08:32 kept
+running without process records.
+
 ## Device cards, metadata and neighbour-search verification — 2026-12-08
 
 The UI graph now uses the same os-device view and action renderer as list rows;

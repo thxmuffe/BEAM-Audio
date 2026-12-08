@@ -98,8 +98,10 @@ The next run first stops the previous test Devices and services, then clears
 always attempted, including after failed checks or exceptions; a failed off-air
 command triggers teardown of just the publisher and its children. The CLI
 cleanup command's list-shaped reply is saved without treating it as a graph. The silent
-graph is checked whenever commands return normally. Other Devices, Reception,
-time server and runtime files remain available for inspection. Runtime logs
+graph is checked whenever commands return normally. At the end, also after a
+failure or Ctrl-C, the test kills its Devices and stops its Reception and time
+server; runtime files remain for inspection. `--keep-running` leaves the
+Devices and services running instead. Runtime logs
 are also copied
 into each result's `runtime-logs/` directory, without identities/settings.
 Use `BA_CLI_HOME="$PWD/builds/intermediates/session-load-runtime"` with the CLI

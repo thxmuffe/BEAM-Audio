@@ -19,7 +19,10 @@ defmodule Reception.Router do
 
   get "/reception" do
     conn
-    |> WebSockAdapter.upgrade(Reception.Socket, %{}, timeout: 45_000, max_frame_size: 131_072)
+    # No idle timeout and no pings: an idle Device costs Reception nothing.
+    # TCP keepalive (runtime.exs) lets the OS close connections to Devices
+    # that vanished; a send to one also fails within send_timeout.
+    |> WebSockAdapter.upgrade(Reception.Socket, %{}, timeout: :infinity, max_frame_size: 131_072)
     |> halt()
   end
   get "/health" do
@@ -47,7 +50,6 @@ defmodule Reception.Socket do
   def init(_) do
     nonce = Base.encode16(:crypto.strong_rand_bytes(32))
     Process.send_after(self(), :auth_timeout, 10_000)
-    Process.send_after(self(), :ping, 15_000)
     push(%{op: "challenge", v: 1, nonce: nonce},
       %{id: nil, nonce: nonce, window: System.monotonic_time(:second), count: 0, bytes: 0})
   end
@@ -68,10 +70,6 @@ defmodule Reception.Socket do
   def handle_in({_data, [opcode: :pong]}, state), do: {:ok, state}
   def handle_in(_, state), do: {:stop, :normal, {1008, "Text messages required"}, state}
   def handle_info(:auth_timeout, %{id: nil} = state), do: {:stop, :normal, {1008, "Authentication timeout"}, state}
-  def handle_info(:ping, state) do
-    Process.send_after(self(), :ping, 15_000)
-    {:push, {:ping, ""}, state}
-  end
   # Credentials are renewed at half their lifetime, on this connection only.
   def handle_info(:turn, %{id: id} = state) when is_binary(id) do
     case Reception.Turn.credentials(id) do

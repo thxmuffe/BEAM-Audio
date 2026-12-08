@@ -329,6 +329,23 @@ existing ICE keepalives detect silent connected peers. Losing a path does not
 Forget the Device or remove its privileges. These local changes reach the
 Session graph in its next fresh collection.
 
+A failed path is logged in the Device's `runtime.log` as `Direct path setup to
+ID: {...}`, with an `ice` summary: candidate types per side (`host`, `srflx`,
+`relay`), pair states and check counts. No `relay:` candidates means the
+Device got no TURN relay from Reception; checks sent with no responses means
+the other side's network drops them. A Device read that fails prints its
+`reason` (for example `econnrefused` while the runtime is busy).
+
+To test the TURN relay, start a Device that uses relays only for its neighbour
+paths (audio paths are unchanged):
+
+```sh
+scripts/cli/beamaudio monitor --relay-only --invitation-file /private/path/session-link.txt
+```
+
+`new device --relay-only` does the same for any CLI Device. The switch applies
+when the command starts the Device; stop a running one first.
+
 The monitor shows the local Device at the top, then each open Session,
 its Response time, and whether it is
 **Empty** (grey), **Quiet** (green), or **On air** (red). The selected Device

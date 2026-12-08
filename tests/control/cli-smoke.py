@@ -81,6 +81,5 @@ with tempfile.TemporaryDirectory(prefix='ba-cli-check-') as directory:
         assert not list(Path(directory).glob('*/launch.json'))
         print('CLI smoke passed: independent VMs, protected local API, identity isolation, readiness, stop/kill; no audio/Session.')
     finally:
-        for name in ['test1', 'test2']:
-            subprocess.run([str(CLI), 'stop', 'device', '--devicename', name, '--timeout', '2s'],
-                           env=env, capture_output=True, timeout=25)
+        # Every Device this check may have started, including ones a failed step launched.
+        subprocess.run([str(CLI), 'kill', 'device', '--all'], env=env, capture_output=True, timeout=25)

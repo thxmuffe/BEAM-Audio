@@ -36,7 +36,7 @@ create(A,Root) ->
         Running -> fail(iolist_to_binary(["A Monitor is already running (",lists:join(", ",Running),"). Stop it first."]))
     end,
     Name="ba-monitor-"++binary_to_list(binary:encode_hex(crypto:strong_rand_bytes(4))),
-    _=ba_cli:new_device((maps:with([reception,timeout],A))#{devicename => Name,createsession => true,enable => "",
+    _=ba_cli:new_device((maps:with([reception,timeout,relay_only],A))#{devicename => Name,createsession => true,enable => "",
         until => "admitted"},Root),
     R=ba_cli:request(Name,#{<<"method">> => <<"snapshot">>}),
     #{device => list_to_binary(Name),session => maps:get(<<"session">>,maps:get(<<"session">>,R))}.
@@ -151,7 +151,7 @@ ensure(Name,Link,Id,A,Root) ->
     case ba_cli_store:read(Name) of
         {error,not_running} ->
             ba_cli:new_device(#{devicename => Name,enable => "",createsession => false,
-                observer => true,timeout => maps:get(timeout,A,"120s")},Root);
+                observer => true,relay_only => maps:get(relay_only,A,false),timeout => maps:get(timeout,A,"120s")},Root);
         {ok,_} -> ok;
         _ -> fail(<<"Monitor process record is unavailable; inspect its private runtime.log.">>)
     end,

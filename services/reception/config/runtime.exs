@@ -19,5 +19,5 @@ end
 config :reception, turn: turn
 config :reception, Reception.Endpoint,
   http: [ip: ip, port: port,
-         transport_options: [socket_opts: [send_timeout: 5_000, send_timeout_close: true]]],
+         transport_options: [socket_opts: [send_timeout: 5_000, send_timeout_close: true, keepalive: true]]],
   secret_key_base: secret
