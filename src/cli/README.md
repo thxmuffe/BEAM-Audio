@@ -468,6 +468,20 @@ Inspect policy applies. The allowlisted reply is limited to 32 KiB and 128 Devic
 rows; an oversized view returns unavailable rather than a partial Device list.
 Without `--deviceid`, `--state` inspects the selected local Device.
 
+`session.neighbour_search` separates the connection count from the current
+search: `searching`, `backoff`, `waiting` or `idle`, with target/count and pending
+contacts. Below-target searches retry with the existing 5–60 second backoff;
+the older `neighbour_discovery: connected` does not mean searching stopped.
+Updated targets also include per-path `ice` summaries: STUN check/response
+counts versus actual data packets, candidate types/families and working pairs.
+These are on-demand reads of the current ICE agents, not cumulative Session
+totals. Candidate addresses and credentials are omitted. An unavailable ICE
+read is marked explicitly, rather than reported as zero traffic.
+
+Monitor ID columns use stable public Device-ID prefixes, matching app cards;
+the run ID remains in the full Device label. ANSI monitors draw red boxes around
+running microphone or system-audio sources. Plain/JSON output stays uncoloured.
+
 `--tail N` selects the last N bytes (1–1,048,576), rather than lines; the first
 line may be partial. It works with existing runtimes that support Inspect logs.
 

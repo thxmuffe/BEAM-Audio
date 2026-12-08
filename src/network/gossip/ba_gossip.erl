@@ -746,7 +746,7 @@ store(Key,Record,S0) ->
         _ -> Rest
     end,
     Next=ban_changed(Record,S#{records := R#{Key => Record},river_packets := Index}),
-    [ba_published_state:notify(ba_gossip_view) || Topic=:= <<"ban">>],
+    [ba_published_state:notify(ba_gossip_view) || Topic=:= <<"ban">> orelse Topic=:= <<"device">>],
     ba_gossip_events:stored(Record),
     Next.
 %% The banned Devices: the newest ban record about each from any author.

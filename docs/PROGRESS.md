@@ -1,5 +1,80 @@
 # Current implementation and validation
 
+## Device cards, metadata and neighbour-search verification — 2026-12-08
+
+The UI graph now uses the same os-device view and action renderer as list rows;
+existing playback/actions retain their normal availability and permissions.
+Edges stay on canvas; cards are accessible DOM controls positioned by the same
+layout/viewport. Live pauses automatic collection, in-flight rendering and layout
+motion; zoom/pan and manual Refresh remain available. Running microphone/system
+capture gets a red outline in list/graph and an ANSI red box in the CLI monitor.
+Graph activity uses existing native captures/known publications, even without
+meters; the graph wire schema is unchanged. Stable public-ID prefixes are now
+shown consistently, with the run ID retained in the card tooltip.
+
+Found a concrete missing-name invalidation: storing device metadata did not
+notify ba_gossip_view subscribers. It now does, after storage; unchanged facts
+still produce no update. This fixes that stale-view cause, without inventing
+another name cache or changing discovery.
+
+CLI read both phones at 22:37:21: each had three neighbours including the
+temporary Inspector (two without it). XR logs show ThinkPad failures at
+22:37:07, :10, :13 and :17; mini at :09. Both had received remote credentials and
+eight candidates but remained checking with zero received data. Mini metadata
+path events at 22:36:48 and :53 correctly logged reconnect=false. Continued
+connection attempts are verified; the installed phone snapshots did not expose
+the owner's search timer. New session.neighbour_search reports real searching,
+backoff/waiting/idle phase, target/count and pending contacts in Inspect state.
+Unit checks prove below-target completion arms a retry and that retry restarts
+search. Search policy is unchanged. Inspector removed again after capture.
+
+Focused Erlang tests (including metadata invalidation, monitor rendering and
+search lifecycle), 16 JS tests, syntax checks, core compilation and Web asset
+assembly pass. Existing stale layout-test canvas sizes were enlarged for the
+larger interactive cards. App builds/installation and manual graph interaction
+checks remain for the owner. ThinkPad root cause remains open; Mac success after
+about a minute is owner-observed and must be compared with the failing phones.
+
+## On-demand ICE diagnosis and Windows logging — 2026-12-08
+
+Inspect state can now collect bounded ExICE public check/data stats outside the
+path owner, with candidate type/family counts and up to four working pair
+summaries. No addresses, credentials or workers are exposed, and no graph polling
+was added. ExICE 0.16.1 recreates local candidate IDs and omits per-pair packet
+counts in its public stats; those misleading fields are deliberately excluded.
+A fresh Inspector reached ThinkPad's public IPv4 NAT candidate and exchanged
+data within roughly seven seconds of the first observation. Other advertised
+routes failing is normal for Internet peers and does not prove school filtering.
+
+ThinkPad answers existing capabilities, while the new state read timed out and
+log read returned unavailable. Found the standalone Windows/Web entry point
+never installed retained file logging; it now calls the common file logger
+before starting the Device. Core and Web compile; Windows execution and new
+phone/Windows ICE summaries await rebuilt apps.
+
+## ThinkPad setup after Mac restart — 2026-12-08
+
+Fresh Mac diagnostics at 22:17:12, 22:17:24 and 22:18:01 show ThinkPad paths
+expiring with ICE state connected, neighbour=false, received=0, three local
+candidates and eight remote candidates, both credential-readiness flags true.
+Thus candidate exchange occurred and ICE sometimes reported connected, but
+the path did not complete neighbour acceptance before the deadline. At 22:18:15
+a later path failed after becoming an accepted neighbour and receiving 187
+datagrams. This explains delay through setup/retry cycles, but does not yet
+separate data-path failure from a neighbour-acceptance/restart race. Do not
+attribute the remaining ThinkPad issue solely to NAT or the iPhone reset bug.
+
+## VS Code terminal commands — 2026-12-08
+
+Added the missing parent-workspace `.vscode/settings.json`: integrated terminal
+PATH includes the core's aliases directory on macOS, Linux and Windows (Git
+Bash). Wrappers already resolve their repositories from their own locations,
+so changing the terminal's current directory does not affect command discovery.
+Existing terminals need reopening to inherit the new PATH.
+Verified command discovery in login zsh from the parent, product and nested test
+folders, and `build --help` from `/tmp`. Existing personal shell aliases remain
+unchanged. Windows/Linux settings are supplied but not executed here.
+
 ## Core-only build — 2026-12-08
 
 Workspace/product `build --core` now delegates to the existing host core build,

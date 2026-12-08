@@ -28,6 +28,7 @@
 -module(ba_direct_path).
 -behaviour(gen_server).
 -export([start_link/0,probe/2,callback/2,activate/1,close/1,send/2,connected/0,connected/1,setting_up/1,setup/3,status/0,published_status/0,network_changed/0,route/1]).
+-export([diagnostic_status/0]).
 -export([init/1,handle_call/3,handle_cast/2,handle_info/2,terminate/2]).
 -ifdef(TEST).
 -export([answer/3,ice_servers/0,candidates/1,selected_route/1]).
@@ -61,6 +62,17 @@ send(Peer,Sealed) ->
     catch error:badarg -> {error,no_path}  % no direct paths in this Session scope
     end.
 status() -> gen_server:call(ba_session_scope:ref(?MODULE),status).
+%% Inspect's worker reads ICE itself; the path owner only supplies references.
+%% This adds no polling to the ordinary graph or packet handling.
+diagnostic_status() ->
+    case ba_session_scope:whereis(?MODULE) of
+        undefined -> #{};
+        Owner ->
+            {View,Agents}=gen_server:call(Owner,diagnostic_agents,1000),
+            lists:foldl(fun({Peer,Agent},V) ->
+                V#{Peer := (maps:get(Peer,V))#{ice => ba_ice_diagnostics:snapshot(Agent)}}
+            end,View,Agents)
+    end.
 published_status() ->
     case ba_published_state:read(ba_direct_path_state) of
         {ok,#{value := View}} -> View;
@@ -157,6 +169,8 @@ end,Paths).
 %% #{Peer => #{state, received}}: received counts datagrams that came on the path.
 handle_call(status,_,#{paths := Paths}=S) ->
     {reply,path_view(Paths),S};
+handle_call(diagnostic_agents,_,#{paths := Paths}=S) ->
+    {reply,{path_view(Paths),[{Peer,maps:get(agent,P)} || {Peer,P} <- maps:to_list(Paths)]},S};
 handle_call(_,_,S) -> {reply,{error,unsupported},S}.
 
 on_cast({probe,Peer,Via},S) -> {noreply,open(Peer,Via,S)};

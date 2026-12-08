@@ -1,6 +1,24 @@
 -module(ba_neighbours_tests).
 -include_lib("eunit/include/eunit.hrl").
 
+search_diagnostics_distinguish_backoff_from_connected_test() ->
+    S=(fixture(<<"A">>))#{target := 4,retry := make_ref()},
+    ?assertEqual(connected,ba_neighbours:discovery_status(S)),
+    ?assertMatch(#{phase := backoff,target := 4,accepted := 1},ba_neighbours:search_status(S)),
+    Searching=S#{startup := #{join => <<"search">>,tried => [<<"B">>],requested => #{<<"B">> => true}}},
+    ?assertMatch(#{phase := searching,contacts_tried := [<<"B">>],requests_pending := [<<"B">>]},
+        ba_neighbours:search_status(Searching)).
+
+below_target_search_arms_retry_and_restarts_test() ->
+    Join= <<"search">>,
+    S=(fixture(<<"A">>))#{target := 4,startup := #{join => Join,tried => [],peers => #{},
+        ready => [],requested => #{},until => erlang:monotonic_time(millisecond)-1}},
+    {noreply,Waiting}=ba_neighbours:info({search_tick,Join},S),
+    ?assertMatch(#{phase := backoff,accepted := 1,target := 4},ba_neighbours:search_status(Waiting)),
+    Ref=maps:get(retry,Waiting),?assert(is_reference(Ref)),
+    {noreply,Searching}=ba_neighbours:info({search_again,Ref},Waiting),
+    ?assertMatch(#{phase := searching},ba_neighbours:search_status(Searching)).
+
 lost_neighbour_starts_repair_without_forgetting_identity_or_rights_test() ->
     Peer=binary:copy(<<"A">>,64),
     S=fixture(Peer),

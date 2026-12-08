@@ -6,13 +6,23 @@ limits: [PROGRESS](PROGRESS.md). Historical plans and unselected ideas are in
 
 ## Now
 
-PCS iPhone investigation: the network-change reset policy is fixed in source;
-metadata/cellular-fallback changes with the same Wi-Fi addresses preserve working
-paths. Build/restart the phone app to verify this stops neighbour-list cycling.
-The phone–ThinkPad direct link still fails; recheck after that update using CLI
-`inspect device --state` and `inspect logs --tail`. Do not change the UI to show
-non-neighbours: its list intentionally shows accepted local neighbours. New
-Inspect state reads and setup diagnostics require updated target runtimes.
+PCS iPhone network-change fix is now observed live: metadata-only notifications
+log reconnect=false and preserve paths. ThinkPad links still fail on both phones
+with spare neighbour capacity, while the Mac eventually connects. Compare the
+successful Mac ICE route with failed phone checks through updated CLI state
+inspection; do not assume school filtering or change the search policy.
+The UI still lists accepted local neighbours, not everyone the graph collector
+can reach. New graph cards/Live pause, source outlines and consistent Device IDs
+are implemented; rebuild apps and manually check interactions on phone/desktop.
+
+ThinkPad follow-up: fresh Inspector setup can succeed through its public IPv4
+NAT candidate, while previous Mac attempts repeatedly expired. On-demand ICE
+check/data counters now narrow future failures. ThinkPad answers existing
+capabilities but not the new state read; its runtime.log is unavailable. The
+standalone Windows/Web launcher now enables retained logging. Rebuild Windows
+to obtain its side through CLI before attributing the delay to school Wi-Fi or
+changing discovery/ICE timeouts. School-network comparison with a hotspot is a
+useful subsequent check when physically available.
 
 The retained 16-Device failure is traced to stale capture monitors during
 off-air; monitor cleanup and pending-stop reconciliation are fixed locally.

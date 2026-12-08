@@ -2,7 +2,7 @@
 %% run in the Session owner, which saves and publishes the resulting view.
 -module(ba_neighbours).
 -export([initial/0,info/2,introduction/3,callback/4,neighbour/4,refresh/1,encounter/2,forget/2,
-         discovery_status/1,known/1,contacts/1]).
+         discovery_status/1,search_status/1,known/1,contacts/1]).
 
 -define(SEARCH_MS,20000).
 %% Each contact gets a second to connect before the next is tried; a slower
@@ -271,6 +271,19 @@ finish_startup(S) -> S.
 discovery_status(#{active := Active}) when map_size(Active)>0 -> connected;
 discovery_status(#{searched := true}) -> no_neighbours;
 discovery_status(_) -> searching.
+
+%% Connection count and the current search are different observations.
+%% Expose the owner's real phase; "connected" alone never means search ended.
+search_status(#{active := Active,target := Target,startup := Startup}=S) ->
+    Base=#{target => Target,accepted => map_size(Active)},
+    case Startup of
+        #{join := Join,tried := Tried,requested := Requested} ->
+            Base#{phase => searching,search_id => Join,contacts_tried => Tried,
+                  requests_pending => maps:keys(Requested)};
+        waiting -> Base#{phase => waiting};
+        done -> Base#{phase => case is_reference(maps:get(retry,S,undefined)) of
+            true -> backoff;false -> idle end}
+    end.
 
 add_once(Peer,Peers) ->
     case lists:member(Peer,Peers) of true -> Peers;false -> Peers++[Peer] end.

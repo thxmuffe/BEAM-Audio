@@ -10,6 +10,16 @@ signer(Session,InvKey,Ctx) ->
 now_ms() -> erlang:system_time(millisecond).
 facts(Name) -> #{<<"name">> => Name,<<"playback_control">> => null,<<"audio_error">> => false}.
 
+device_metadata_notifies_views_after_storage_test() ->
+    {ok,PG}=pg:start_link(ba_published_state),
+    try with_state(fun(S,_) ->
+        _=ba_published_state:subscribe(ba_gossip_view),
+        First=cast({make,self,<<"device">>,facts(<<"Mac Web">>)},S),
+        receive {published_state,_,ba_gossip_view,_} -> ok after 1000 -> error(no_metadata_notification) end,
+        _=cast({make,self,<<"device">>,facts(<<"Mac Web">>)},First),
+        receive {published_state,_,ba_gossip_view,_} -> error(unchanged_metadata_notified) after 0 -> ok end
+    end) after gen_server:stop(PG) end.
+
 %% A process state as init/1 and view/1 leave it, for driving the callbacks.
 with_state(F) -> with_state([<<"B">>,<<"C">>],F).
 with_state(Peers,F) ->

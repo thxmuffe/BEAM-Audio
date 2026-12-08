@@ -297,7 +297,7 @@ render_sessions(Frames,Color,Path,Details) ->
 
 render_frames(Frames,Color,Details) ->
     Width=case terminal_columns() of {ok,Cols} -> max(1,Cols-1);_ -> 100 end,
-    Layout=device_layout(Width,Details),
+    Layout=device_layout(case Color of true -> max(1,Width-2);false -> Width end,Details),
     lists:join("\n",[render_session(Frame,Color,Width,Layout,Details) || Frame <- Frames]).
 
 render_session(Data,Color,Width,Layout,Details) ->
@@ -318,7 +318,7 @@ render_session(Data,Color,Width,Layout,Details) ->
     Spacer=case LocalRows of [] -> [];_ -> "\n" end,
     Rule=paint("90",lists:duplicate(Width,$-),Color),
     [paint("1",fit(Name,Width),Color),"\nResponse time: ",Response,"\n",Error,graph_lines(Data),
-     session_activity(Session,Color),"\n",table_header(Layout,Color),"\n",Rule,"\n",
+     session_activity(Session,Color),"\n",case Color of true -> " ";false -> [] end,table_header(Layout,Color),"\n",Rule,"\n",
      LocalRows,Spacer,OtherRows,recent_lines(Data,Width)].
 
 graph_lines(#{<<"graph_scope">> := <<"session">>,<<"graph_stats">> := #{<<"neighbour_connections">> := Links,
@@ -395,15 +395,23 @@ file_url(Path) ->
 row_lines(#{<<"id">> := Id,<<"state">> := State}=R,Color,Layout,Session,Details) ->
     Caps=maps:get(<<"capabilities">>,R,#{}),
     Audio=maps:get(<<"audio">>,Caps,#{}),
-    {Name,Instance}=device_label(maps:get(<<"name">>,R,<<>>)),
+    {Name,_Instance}=device_label(maps:get(<<"name">>,R,<<>>)),
     Marks=privilege_marks(row_privileges(R,Session)),
     Status={device_status(State),State},
-    IdText=case {Details,Instance} of
-        {true,_} -> ["ID: ",short_id(Id)];
-        {false,<<>>} -> short_id(Id);
-        {false,_} -> Instance
+    IdText=case Details of true -> ["ID: ",short_id(Id)];false -> short_id(Id) end,
+    Value=device_values({Name,Marks},Status,IdText,Audio,R,Color,Layout),
+    Active=lists:any(fun(K) -> maps:get(<<"state">>,maps:get(K,Audio,#{}),none)=:= <<"running">> end,
+                     [<<"broadcast">>,<<"microphone">>]),
+    Line=case {Color,Active} of
+        {true,true} ->
+            Raw=device_values({Name,Marks},Status,IdText,Audio,R,false,Layout),
+            Rule=lists:duplicate(text_width(Raw),16#2500),
+            [paint("31",[16#250C,Rule,16#2510],true),"\n",paint("31",[16#2502],true),Value,
+             paint("31",[16#2502],true),"\n",paint("31",[16#2514,Rule,16#2518],true),"\n"];
+        {true,false} -> [" ",Value,"\n"];
+        _ -> [Value,"\n"]
     end,
-    [device_values({Name,Marks},Status,IdText,Audio,R,Color,Layout),"\n",
+    [Line,
      diagnostic_lines(Caps,Audio,Color)].
 
 row_privileges(#{<<"privileges">> := Held},_) -> Held;

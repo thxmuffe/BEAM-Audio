@@ -123,7 +123,7 @@ status_view(S) ->
         state => maps:get(state,S),grant_holder_present => grant_holder_present(S),
         neighbours => lists:sort(maps:keys(maps:get(active,S))),
         members => ba_neighbours:known(S),participants => maps:get(present,S),neighbour_discovery => ba_neighbours:discovery_status(S),
-        rejected => maps:get(rejected,S)}.
+        neighbour_search => ba_neighbours:search_status(S),rejected => maps:get(rejected,S)}.
 
 with_device_facts(#{members := Members}=Status) ->
     Status#{device_facts => maps:with(Members,ba_gossip:values(<<"device">>))}.

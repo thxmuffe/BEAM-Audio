@@ -197,6 +197,18 @@ render_devices_in_app_order_and_opt_in_color_test() ->
     ?assertEqual(nomatch,binary:match(Color,<<27,"[32m">>)),
     ?assertNotEqual(nomatch,binary:match(Color,<<27,"[90m">>)).
 
+monitor_uses_stable_id_and_outlines_only_active_sources_test() ->
+    Id=binary:copy(<<"D">>,64),
+    Row=#{<<"id">> => Id,<<"name">> => <<"Mac | host | Web | 8766 | ABCD1234">>,<<"state">> => <<"ok">>,
+        <<"capabilities">> => #{<<"audio">> => #{<<"microphone">> => #{<<"state">> => <<"running">>}}}},
+    View=#{<<"session">> => #{},<<"state">> => <<"authorized">>,<<"devices">> => [Row]},
+    Text=unicode:characters_to_binary(ba_cli_monitor:render(View,true)),
+    ?assertNotEqual(nomatch,binary:match(Text,<<"DDDDDDDDDDDD">>)),
+    ?assertEqual(nomatch,binary:match(Text,<<"ABCD1234">>)),
+    ?assertNotEqual(nomatch,binary:match(Text,<<"┌"/utf8>>)),
+    Quiet=unicode:characters_to_binary(ba_cli_monitor:render(View#{<<"devices">> := [maps:remove(<<"capabilities">>,Row)]},true)),
+    ?assertEqual(nomatch,binary:match(Quiet,<<"┌"/utf8>>)).
+
 render_untrusted_device_names_without_terminal_controls_test() ->
     View=#{<<"session">> => #{},<<"state">> => <<"authorized">>,<<"devices">> => [
         #{<<"id">> => binary:copy(<<"A">>,64),<<"name">> => <<"Phone",27,"[2J",10,"spoof">>,<<"state">> => <<"connecting">>}]},

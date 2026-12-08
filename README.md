@@ -32,6 +32,12 @@ Automated checks cover Session control and parts of native media scheduling and 
 
 ### Cloud and Linux quick start
 
+When opening the parent folder containing both repositories in VS Code, its
+`.vscode/settings.json` adds `BEAM-Audio/aliases` to the integrated terminal's
+PATH. Open a new terminal after changing these settings. Commands such as
+`build`, `beamaudio`, `bazure` and `regress-test` then work from any current
+directory in that terminal. Windows uses Git Bash for these shell wrappers.
+
 For host-only development and regression prerequisites, run `build --core`
 (workspace alias) or `./build.sh --core` from this checkout. This builds the
 Erlang runtime/CLI, local Reception and host audio engine on macOS/Windows;

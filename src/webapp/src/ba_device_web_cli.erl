@@ -27,6 +27,9 @@ main() ->
                         io:put_chars(standard_error,"A local Device needs persistent BA_STATE_DIR and BA_IDENTITY_SEED. Use the platform app launcher or attach with --device-record.\n"),
                         error(missing_persistent_identity)
                 end,
+                %% Standalone web/Windows Devices need the same retained log
+                %% as CLI and embedded hosts, readable through Inspect.
+                ba_bridge:file_log(),
                 os:putenv("BA_DEVICE_NAME",ba_settings:env("BA_DEVICE_NAME",ba_device_label:os_name())),
                 {ok,_}=beamaudio:start();
             false -> ok
