@@ -279,9 +279,11 @@ failed(Peer,S) ->
 
 %% Bounded setup facts survive in the ordinary CLI-readable log after close.
 %% No ICE passwords, candidate addresses or process internals are exposed.
-log_setup(Peer,Path) ->
+%% The ICE summary (candidate types, pair states, check counts) tells a path
+%% that had no relay candidate from one whose checks never got an answer.
+log_setup(Peer,#{agent := Agent}=Path) ->
     logger:notice("Direct path setup to ~ts: ~ts",[binary:part(Peer,0,min(12,byte_size(Peer))),
-        json:encode(maps:get(Peer,path_view(#{Peer => Path}))) ]).
+        json:encode((maps:get(Peer,path_view(#{Peer => Path})))#{ice => ba_ice_diagnostics:snapshot(Agent)})]).
 
 %% The neighbour's credentials and candidates. An agent that already had remote
 %% credentials restarts (ex_ice) and gathers again, then answers.

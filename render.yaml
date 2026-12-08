@@ -14,3 +14,11 @@ services:
         value: 0.0.0.0
       - key: PORT
         value: 10000
+      # TURN relay on its own VM (Render has no public UDP): Reception signs
+      # credentials with the relay's shared secret, set in the dashboard.
+      - key: BA_TURN_SECRET
+        sync: false
+      - key: BA_TURN_HOST
+        sync: false
+      - key: BA_TURN_LOCAL
+        value: 0

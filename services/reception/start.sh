@@ -1,10 +1,12 @@
 #!/bin/bash
 # Container entry: Reception, and the coturn TURN relay beside it when
 # BA_TURN_SECRET is set. If either process stops, the container stops.
+# BA_TURN_LOCAL=0: the relay runs elsewhere (BA_TURN_HOST); Reception only
+# signs its credentials. A host without public UDP (Render) needs this.
 set -euo pipefail
 trap 'kill 0' TERM INT
 
-if [ -n "${BA_TURN_SECRET:-}" ]; then
+if [ -n "${BA_TURN_SECRET:-}" ] && [ "${BA_TURN_LOCAL:-1}" != 0 ]; then
   conf=/app/tmp/turnserver.conf
   umask 077
   {

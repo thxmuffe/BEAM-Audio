@@ -8,7 +8,9 @@
 
 snapshot(Agent) ->
     try summary('Elixir.ExICE.ICEAgent':get_stats(Agent,100))
-    catch exit:_ -> #{error => unavailable} end.
+    catch exit:_ -> #{error => unavailable};
+          %% Also used when a failed path is logged: never crash the path owner.
+          error:_ -> #{error => unreadable} end.
 
 summary(Stats) ->
     Pairs=maps:get(candidate_pairs,Stats,[]),

@@ -334,7 +334,9 @@ request(N,Command) ->
         {ok,R} -> case ba_cli_device:call(R,Command) of
             {ok,#{<<"error">> := null}=Reply} -> Reply;
             {ok,Reply} -> fail(1,#{device => list_to_binary(N),error => maps:get(<<"error">>,Reply,<<"Device failed.">>)});
-            {error,_} -> fail(1,#{device => list_to_binary(N),error => <<"Device endpoint unavailable; runtime may have stopped. Inspect runtime.log and the process record.">>})
+            %% econnrefused with a live runtime: its endpoint is busy with an earlier request.
+            {error,Why} -> fail(1,#{device => list_to_binary(N),reason => iolist_to_binary(io_lib:format("~0p",[Why])),
+                error => <<"Device endpoint unavailable; runtime may have stopped. Inspect runtime.log and the process record.">>})
         end;
         {error,R} -> fail(1,#{device => list_to_binary(N),error => R})
     end.
