@@ -9,6 +9,19 @@ These scopes isolate one Device's neighbours/gossip; they are not remote Session
 
 ## Findings
 
+### Fixed: audio command, mute-confirmation and diagnostic work
+
+Audio command jobs were monitor-only, mute confirmations were untracked spawns,
+and observer diagnostics could outlive their observer. All now use scoped OTP
+links and monitors. The trapping owner consumes job results by monitor reference;
+normal shutdown explicitly cancels and waits for tracked jobs, while abnormal
+owner death propagates through links. Mute completion passes through the original
+audio worker instead of a job sending directly to its handler.
+
+Sources: src/audio/streams/ba_audio_worker.erl,
+src/audio/diagnostics/ba_audio_observer.erl,
+src/network/invitation/ba_session_scope.erl.
+
 ### Fixed: Registry and its users now recover together
 
 The Device root uses rest_for_one in dependency order. A Registry failure

@@ -223,10 +223,12 @@ even if coverage is incomplete. A bare number means seconds; `500ms` also works.
 incomplete collection still exits successfully.
 
 Every Device maintains its own ready local graph in one supervised process.
-Publications update it directly; transport/clock readings and meter ages also
-refresh locally once a second. Collection reads that snapshot without asking
-operational owners to sample. Remote snapshots are collected fresh each time;
-there is no retained network-wide graph. `at_us` marks local snapshot assembly.
+A publication updates its own fields; unrelated sections are untouched. The
+graph has no rebuild or sampling timer. Clock changes and bounded native pushes
+update it directly; the gossip owner pushes transport counters once a second.
+Collection receives a stored copy without asking operational owners to sample.
+Remote copies are collected fresh each time, with no retained network-wide graph.
+`at_us` marks the latest update to the local connection fields.
 
 Only the request floods. Replies travel back to the requesting Device along the
 request's first-arrival route; they are neither broadcast nor retained. A broken

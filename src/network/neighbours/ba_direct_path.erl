@@ -148,7 +148,7 @@ publish_result(#{paths := Previous},{noreply,#{paths := Paths}}=Result) when Pre
     Result;
 publish_result(_,Result) -> Result.
 
-path_view(Paths) -> maps:map(fun(_,P) -> maps:with([state,received],P) end,Paths).
+path_view(Paths) -> maps:map(fun(_,P) -> maps:with([state,received,neighbour],P) end,Paths).
 
 %% #{Peer => #{state, received}}: received counts datagrams that came on the path.
 handle_call(status,_,#{paths := Paths}=S) ->

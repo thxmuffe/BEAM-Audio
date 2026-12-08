@@ -67,15 +67,22 @@ Routine Session state follows changes, not periodic Session-wide polling.
 Silence alone does not mean a Device is dead. Transport consent checks and
 bounded retries/deadlines remain separate from Session presence.
 
+The local graph's role is a structured mirror of the actual Device state.
+Owners update their fields; the graph supplies copies when requested. Remote
+Devices' copies are combined only by the requester. Additional independently
+maintained representations are not a design requirement.
+
 Each Device has one supervised `ba_local_graph` process and one protected table
 for its local published sections and ready connection snapshot. Open Sessions
 use separate namespaces within that graph. `ba_published_state` supplies the
 publication/subscription API, without per-publisher storage. Publisher monitors
 remove dead owners' sections; graph failure restarts dependent publishers in
 supervisor order. Operational state and transport tables stay with their owners.
-Publications update the local snapshot; a one-second local sampler refreshes
-transport/clock readings and meter ages without network or owner calls. Monitor
-requests read the ready snapshot; they do not trigger diagnostic sampling.
+Publications patch only the fields belonging to the changed section. Owner
+exit removes that section's fields. The graph has no sampler or rebuild path;
+requests receive the stored copy. Clock updates are pushed when readings change;
+gossip counters are pushed in one-second batches by their own owner. No graph
+request triggers sampling, operational-owner calls or network work.
 
 Monitor graph requests make fresh, bounded collections. Each collection owns
 its request ID and result map; previous reports cannot repopulate the next one.

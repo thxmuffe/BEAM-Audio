@@ -3,7 +3,7 @@
 %% exactly the same diagnostic projection. Remote ingress reads the Handler cache.
 -module(ba_audio_observer).
 -behaviour(gen_server).
--export([start_link/0,levels_interest/0,request_levels/0,reported_levels/2,session_levels/0,init/1,handle_call/3,handle_cast/2,handle_info/2]).
+-export([start_link/0,levels_interest/0,request_levels/0,reported_levels/2,session_levels/0,init/1,handle_call/3,handle_cast/2,handle_info/2,terminate/2]).
 start_link() -> gen_server:start_link(ba_session_scope:registration(?MODULE),?MODULE,[],[]).
 levels_interest() -> cast(levels_interest).
 request_levels() -> cast(request_levels).
@@ -14,6 +14,7 @@ session_levels() ->
 cast(Message) -> gen_server:cast(ba_session_scope:ref(?MODULE),Message).
 
 init([]) ->
+    process_flag(trap_exit,true),
     Owner=ba_session_scope:whereis(ba_session_device_handler), monitor(process,Owner),self() ! sample,{ok,#{owner => Owner}}.
 handle_call(session_levels,_,S) ->
     Now=now_ms(),
@@ -79,7 +80,7 @@ handle_info(publish_levels,S0) ->
     catch exit:_ -> ok end,
     {noreply,S};
 handle_info({'DOWN',_,process,Owner,_},#{owner := Owner}=S) -> {stop,normal,S};
-handle_info({'DOWN',Ref,process,_,Result},#{diagnostic_request := Ref}=S) ->
+handle_info({'DOWN',Ref,process,_,Result},#{diagnostic_request := {_,Ref}}=S) ->
     Next=maps:remove(diagnostic_request,S),
     case Result of
         {diagnostics,Diagnostics,Trace,At} -> {noreply,Next#{diagnostic_snapshot => {Diagnostics,Trace,At}}};
@@ -110,12 +111,12 @@ read_diagnostics(S) ->
     case ba_audio_diagnostics:enabled(analysis) of
         false -> maps:remove(diagnostic_snapshot,S);
         true ->
-            {_,Ref}=ba_session_scope:spawn_monitor(fun() ->
+            {Pid,Ref}=ba_session_scope:spawn_link_monitor(fun() ->
                 View=ba_audio_receiver:diagnostic_snapshot(),
                 exit({diagnostics,ba_audio_diagnostics:snapshot(View,ba_clock:status()),
                       ba_audio_diagnostics:trace(View),now_ms()})
             end),
-            S#{diagnostic_request => Ref}
+            S#{diagnostic_request => {Pid,Ref}}
     end.
 
 %% One request in flight, including while the native engine is waiting for
@@ -148,3 +149,9 @@ now_ms() -> erlang:monotonic_time(millisecond).
 
 schedule_levels(#{levels_pending := true}=S) -> S;
 schedule_levels(S) -> erlang:send_after(250,self(),publish_levels),S#{levels_pending => true}.
+
+terminate(_,S) ->
+    case maps:find(diagnostic_request,S) of
+        {ok,{Pid,Ref}} -> exit(Pid,kill),receive {'DOWN',Ref,process,Pid,_} -> ok end;
+        error -> ok
+    end.

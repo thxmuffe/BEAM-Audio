@@ -14,7 +14,7 @@ publish(Key,Value,Comparable) ->
     end.
 
 %% Publish an invalidation when the owner already maintains a readable ETS view.
-notify(Key) -> ba_local_graph:changed(),notify(Key,undefined).
+notify(Key) -> notify(Key,undefined).
 notify(Key,Revision) ->
     Scope=ba_session_scope:current(),
     [Pid ! {published_state,Scope,Key,Revision} ||

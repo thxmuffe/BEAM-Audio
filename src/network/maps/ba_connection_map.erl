@@ -2,7 +2,7 @@
 %% Device IDs and bounded transport metadata. Both snapshots and graphs can
 %% cross a JSON boundary without carrying worker state or credentials.
 -module(ba_connection_map).
--export([local/0,snapshot/0,build_snapshot/0,merge/1,statistics/1,report/0,decode_report/3]).
+-export([local/0,snapshot/0,changed_fields/1,merge/1,statistics/1,report/0,decode_report/3]).
 -export([session/0,session/1,start_collect/2,finish_collect/1,with_presence/3,encode_report/1]).
 
 local() ->
@@ -192,24 +192,32 @@ valid_audio(_) -> false.
 %% The graph is maintained locally before a Monitor asks; requests read it.
 snapshot() -> ba_local_graph:snapshot().
 
-%% Called only by the local graph owner, using readable local state.
-build_snapshot() ->
-    case ba_published_state:read(ba_membership_state) of
-        {ok,#{value := #{status := #{id := Device,state := authorized,session := Session,neighbours := Neighbours}}}} ->
-            At=erlang:system_time(microsecond),
-            Direct=lists:usort(ba_direct_path:connected()),
-            Relayed=lists:sort([Peer || {Peer,#{state := connected,route := server}} <-
-                maps:to_list(ba_gossip:connections()),lists:member(Peer,Neighbours)]),
-            Readings=ba_audio_receiver:published_connections(),
-            {Native,Errors}=read_native(),
-            Media=[wire(Row#{native => connection_counters(Row,Native)}) || Row <- Readings],
-            Traffic=case ba_gossip:transport_stats() of null -> #{};T -> #{<<"gossip_transport">> => wire(T)} end,
-            {ok,maps:merge(Traffic,#{<<"device">> => Device,<<"session">> => Session,<<"at_us">> => At,
-                  <<"neighbours">> => Neighbours,<<"direct">> => Direct,<<"relayed">> => Relayed,<<"media">> => Media,
-                  <<"errors">> => Errors,<<"audio_measurements">> => measurements(),
-                  <<"audio">> => audio(),<<"clock">> => ba_clock:published()})};
-        _ -> {error,no_authorized_membership}
-    end.
+%% A publication changes only its own report fields. All reads below are
+%% sections already in the Device mirror, never calls to operational owners.
+changed_fields(ba_membership_state) ->
+    Status=case section(ba_membership_state) of #{status := S} -> S;_ -> #{} end,
+    #{<<"device">> => maps:get(id,Status,remove),<<"session">> => maps:get(session,Status,remove),
+      <<"neighbours">> => maps:get(neighbours,Status,[])};
+changed_fields(ba_direct_path_state) ->
+    #{<<"direct">> => lists:sort([Peer || {Peer,#{state := connected,neighbour := true}} <- maps:to_list(section(ba_direct_path_state))])};
+changed_fields(ba_gossip_graph_state) ->
+    G=section(ba_gossip_graph_state),
+    Traffic=case maps:find(transport,G) of {ok,T} -> wire(T);error -> remove end,
+    #{<<"relayed">> => maps:get(relayed,G,[]),<<"gossip_transport">> => Traffic};
+changed_fields(ba_clock_graph_state) ->
+    #{<<"clock">> => maps:get(clock,section(ba_clock_graph_state),#{<<"synchronized">> => false,<<"ntp_readings">> => 0})};
+changed_fields(ba_audio_receiver_state) ->
+    maps:merge(media_fields(),#{<<"audio_measurements">> => measurements()});
+changed_fields(ba_audio_connection_stats) -> maps:merge(media_fields(),#{<<"audio">> => audio()});
+changed_fields(ba_audio_handler_state) -> #{<<"audio">> => audio()};
+changed_fields(_) -> unchanged.
+
+section(Key) ->
+    case ba_published_state:read(Key) of {ok,#{value := Value}} -> Value;_ -> #{} end.
+media_fields() ->
+    Readings=ba_audio_receiver:published_connections(),
+    {Native,Errors}=read_native(),
+    #{<<"media">> => [wire(Row#{native => connection_counters(Row,Native)}) || Row <- Readings],<<"errors">> => Errors}.
 
 %% Collected measurements travel with the node, newest first.
 measurements() ->

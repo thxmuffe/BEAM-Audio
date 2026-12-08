@@ -1,5 +1,47 @@
 # Current implementation and validation
 
+## Local graph as an incremental Device mirror — 2026-12-08
+
+Removed the whole-snapshot builder and the local graph's sampling timer.
+Publications patch their own connection fields while retaining other sections;
+unrelated publications do not touch the connection copy. Requested snapshots
+are stored copies, with no operational-owner reads or recalculation. Publisher
+replacement/death clears its fields and namespace separation remains intact.
+Clock owners publish changed readings; the gossip owner publishes its counters
+and relay observations in one-second batches. Native counters keep their existing
+push cadence. This adds no periodic network traffic or new remote cache.
+
+Validation: 63 focused EUnit checks and default compilation pass, covering field
+isolation, unchanged copies, owner replacement/death, schema, counters, clocks
+and publication behaviour. The three-Device integration passes independent
+collectors, transport-counter coverage, no retained replies and departed-Device
+removal. It caught an initial-counter gap: gossip now publishes its baseline
+immediately, then batches subsequent updates. A broad receive in the meter test now
+selects its own response, avoiding unrelated mailbox messages. No native build,
+large regression, deployment or retained-Device changes.
+
+## Audio temporary-job ownership — 2026-12-08
+
+Audio command jobs and mute confirmation now use linked, monitored work in the
+original Device scope. Mute results return through the original audio worker;
+only its known monitor can settle a job. Normal shutdown cancels and waits for
+all tracked jobs before releasing audio resources. Abnormal owner death also
+ends jobs through links, including hard kill when terminate cannot execute.
+The audio observer's diagnostic job now follows the same ownership rule.
+A shared scoped spawn_link_monitor helper uses OTP links/monitors directly.
+This does not roll back commands already accepted by another process.
+
+The local-graph review confirms an implementation mismatch: published sections
+mirror Device state, but updates and a periodic timer rebuild a derived graph
+snapshot. The intended graph is the Device's structured state mirror, from
+which requested copies are provided. No graph implementation, audio-routing,
+Reception fallback or module-boundary changes were made in this batch.
+
+Validation: 15 focused EUnit checks pass, covering normal/crash/hard-kill job lifetime,
+scope inheritance, mute success/failure/late results, observer shutdown/results,
+and existing command/publication behaviour. No native build, regression,
+deployment or live Device changes.
+
 ## Native null output for tests — 2026-12-07
 
 The existing Linux lab output timer is now a shared native NullOutput adapter.

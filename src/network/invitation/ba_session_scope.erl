@@ -4,7 +4,7 @@
 -module(ba_session_scope).
 -export([init/0,registry/0,name/2,all/1,enter/1,current/0,run/2,ref/1,registration/1,whereis/1,
          new_table/2,table/1,state_directory/1,set_env/2,unset_env/1,get_env/1,get_env/2,
-         spawn/1,spawn_monitor/1,clear/1,clear_all/0]).
+         spawn/1,spawn_monitor/1,spawn_link_monitor/1,clear/1,clear_all/0]).
 -define(TABLE,ba_session_registry).
 -define(REGISTRY,ba_registry).
 init() -> ets:new(?TABLE,[named_table,public,set,{read_concurrency,true}]),ok.
@@ -75,6 +75,7 @@ get_env(Key) -> case current() of undefined -> ba_settings:app(Key);Scope ->
 get_env(Key,Default) -> case get_env(Key) of {ok,V} -> V;undefined -> Default end.
 spawn(F) -> Scope=current(),erlang:spawn(fun() -> run(Scope,F) end).
 spawn_monitor(F) -> Scope=current(),erlang:spawn_monitor(fun() -> run(Scope,F) end).
+spawn_link_monitor(F) -> Scope=current(),spawn_opt(fun() -> run(Scope,F) end,[link,monitor]).
 clear(Scope) -> ets:match_delete(?TABLE,{{table,Scope,'_'},'_'}),
     ets:match_delete(?TABLE,{{env,Scope,'_'},'_'}),ets:match_delete(?TABLE,{{process,'_'},Scope}),ok.
 %% Only while the complete Session tree group is down. Identity and Device

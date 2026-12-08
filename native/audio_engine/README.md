@@ -48,7 +48,8 @@ transport, decoded tone levels and output stop/restart without speaker hardware.
 - Forwarding experiment: `escript tests/macOS/audio-engine-sync.escript
   --forwarding` configures a local four-engine diamond and checks duplicate
   routing, standby resumption and source-clock measurement. The test sets
-  routes directly; Session-managed forwarding is still being developed.
+  routes directly; it checks native forwarding between Devices, separately
+  from the runtime choosing which neighbours receive audio.
 - Crashes: the engine's report (stack trace, last commands, keys redacted) is
   posted to Session chat; `beamaudio monitor` appends chat to
   `builds/live/chat.log`.

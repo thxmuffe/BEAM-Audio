@@ -4,13 +4,16 @@
 -behaviour(gen_server).
 -export([start_link/1,changed/1,input_changed/1,control/4]).
 -export([init/1,handle_continue/2,handle_call/3,handle_cast/2,handle_info/2,terminate/2]).
+-ifdef(TEST).
+-export([start_job/1]).
+-endif.
 start_link(Owner) -> gen_server:start_link(?MODULE,Owner,[]).
 changed(Pid) -> gen_server:cast(Pid,changed).
 input_changed(Pid) -> gen_server:cast(Pid,input_changed).
 control(Pid,Control,Desired,Id) -> gen_server:cast(Pid,{control,Control,Desired,Id}).
 init(Owner) ->
     process_flag(trap_exit,true),monitor(process,Owner),
-    {ok,#{owner => Owner,contracts => [],errors => #{},retry => undefined,actions => #{},waiting => #{}},{continue,reconcile}}.
+    {ok,#{owner => Owner,contracts => [],errors => #{},retry => undefined,actions => #{},confirmations => #{},waiting => #{}},{continue,reconcile}}.
 handle_continue(reconcile,S) -> {noreply,reconcile(S)}.
 handle_call(_,_,S) -> {reply,{error,unsupported},S}.
 handle_cast(changed,S) -> {noreply,queue(S#{errors := #{}})};
@@ -24,7 +27,7 @@ handle_info({'DOWN',_,process,Owner,_},#{owner := Owner}=S) -> {stop,normal,S};
 handle_info({'DOWN',Ref,process,_,Outcome},#{actions := Actions}=S) ->
     case [Control || {Control,#{monitor := Monitor}} <- maps:to_list(Actions),Monitor=:=Ref] of
         [Control] -> {noreply,control_done(Control,Outcome,S)};
-        [] -> {noreply,S}
+        [] -> {noreply,confirmation_done(Ref,Outcome,S)}
     end;
 handle_info(_,S) -> {noreply,S}.
 
@@ -33,7 +36,7 @@ submit_control(Control,Desired,Id,#{actions := Actions,waiting := Waiting}=S) ->
         {false,_} -> S;
         {true,true} -> S#{waiting := Waiting#{Control => {Desired,Id}}};
         {true,false} ->
-            {Pid,Ref}=ba_session_scope:spawn_monitor(fun() -> exit({applied,apply_control(Control,Desired)}) end),
+            {Pid,Ref}=start_job(fun() -> {applied,apply_control(Control,Desired)} end),
             S#{actions := Actions#{Control => #{pid => Pid,monitor => Ref,desired => Desired,id => Id}}}
     end.
 apply_control(Control,Desired) ->
@@ -172,12 +175,11 @@ report_audio(Audio,#{owner := Owner}=S) ->
             case ba_audio_controls:current(speaker,Id) of
                 true ->
                     Worker=self(),
-                    ba_session_scope:spawn(fun() ->
-                        Owner ! {audio_control_finished,Worker,speaker,Id,ba_audio_controls:confirm_mute()}
-                    end);
-                false -> ok
-            end,
-            Next;
+                    {Pid,Ref}=start_job(fun() -> {confirmed,ba_audio_controls:confirm_mute()} end),
+                    Confirmations=maps:get(confirmations,Next,#{}),
+                    Next#{confirmations => Confirmations#{Ref => #{pid => Pid,id => Id,worker => Worker}}};
+                false -> Next
+            end;
         error -> S
     end.
 %% Each change becomes a local chat line; the chat process owns the wording.
@@ -203,7 +205,24 @@ capture(K,true,S) ->
     S#{audio => (maps:get(audio,S,#{}))#{K => Result},errors := Errors}.
 printable(R) when is_binary(R) -> R;
 printable(R) -> iolist_to_binary(io_lib:format("~p",[R])).
-terminate(_,#{actions := Actions}) ->
-    [exit(Pid,kill) || #{pid := Pid} <- maps:values(Actions)],
+%% Both kinds of temporary work belong to this worker. Abnormal owner death
+%% propagates through links; normal shutdown explicitly cancels and joins them.
+start_job(Work) ->
+    ba_session_scope:spawn_link_monitor(fun() -> exit(Work()) end).
+
+confirmation_done(Ref,Outcome,S) ->
+    case maps:take(Ref,maps:get(confirmations,S,#{})) of
+        {#{id := Id,worker := Worker},Rest} ->
+            Result=case Outcome of {confirmed,Value} -> Value;_ -> {failed,audio_control_failed} end,
+            maps:get(owner,S) ! {audio_control_finished,Worker,speaker,Id,Result},
+            S#{confirmations => Rest};
+        error -> S
+    end.
+
+terminate(_,#{actions := Actions}=S) ->
+    Jobs=[{maps:get(monitor,J),maps:get(pid,J)} || J <- maps:values(Actions)]++
+         [{Ref,maps:get(pid,J)} || {Ref,J} <- maps:to_list(maps:get(confirmations,S,#{}))],
+    [exit(Pid,kill) || {_,Pid} <- Jobs],
+    [receive {'DOWN',Ref,process,_,_} -> ok end || {Ref,_} <- Jobs],
     [try ba_audio_capture:stop(K) catch exit:_ -> ok end || K <- [microphone,broadcast]],
     case ba_session_scope:whereis(ba_audio_receiver) of undefined -> ok;_ -> try ba_audio_receiver:stop() catch exit:_ -> ok end end,ok.

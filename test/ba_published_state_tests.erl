@@ -92,7 +92,7 @@ audio_refresh_coalesces_and_ignores_reply_after_timeout_test() ->
         {noreply,WaitingAgain}=ba_audio_observer:handle_cast(Refresh,Cleared),
         Second=receive {meter_request,From2} -> From2 after 1000 -> error(no_refresh) end,
         Engine ! {reply,Second,{ok,#{speaker => #{peak_db => -12}}}},
-        receive Reply ->
+        receive {_,{ok,#{speaker := #{peak_db := -12}}}}=Reply ->
             ?assertMatch({noreply,#{level_snapshot := {_,#{speaker := #{peak_db := -12}},_}}},
                          ba_audio_observer:handle_info(Reply,WaitingAgain))
         after 1000 -> error(no_meter_reply)

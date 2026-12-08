@@ -6,6 +6,16 @@ limits: [PROGRESS](PROGRESS.md). Historical plans and unselected ideas are in
 
 ## Now
 
+Audio command, mute-confirmation and observer diagnostic jobs now have local
+owner links/monitors and joined cancellation on normal shutdown.
+
+The local graph now patches changed fields directly, with no rebuild or graph
+sampler. Copies are returned on request; Devices publish their own clock and
+bounded counter updates. Keep module boundaries unchanged until responsibilities
+are reviewed against this data ownership. Reception should do only the minimum
+setup needed to get Devices talking; audit remaining ordinary-control fallback
+callers separately. Bans remain deferred.
+
 Regression playback selects the shared native null-output adapter, retaining
 full decode/render/meter checks without opening OS speakers. Qualify Windows
 and Linux builds when those targets are next built.

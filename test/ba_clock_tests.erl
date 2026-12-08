@@ -39,8 +39,9 @@ with_clock(Env,Fun) ->
     application:load(ba_device),
     Keys=maps:keys(Env),
     [application:set_env(ba_device,K,V) || {K,V} <- maps:to_list(Env)],
+    {ok,Graph}=ba_local_graph:start_link(),
     {ok,Pid}=ba_clock:start_link(),
-    try Fun() after unlink(Pid),gen_server:stop(Pid),[application:unset_env(ba_device,K) || K <- Keys] end.
+    try Fun() after unlink(Pid),gen_server:stop(Pid),gen_server:stop(Graph),[application:unset_env(ba_device,K) || K <- Keys] end.
 
 await(F) -> await(F,100).
 await(F,0) -> ?assert(F());

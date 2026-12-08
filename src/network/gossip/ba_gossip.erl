@@ -250,13 +250,20 @@ neighbour(Peer,Join,Decision) -> cast({neighbour,Peer,Join,Decision}).
 path(Peer,Value,Via) -> cast({path,Peer,Value,Via}).
 path_closed(Peer) -> cast({path_closed,Peer}).
 
+graph_state() ->
+    #{relayed => lists:sort([P || {P,#{state := connected,route := server}} <- maps:to_list(connections())]),
+      transport => transport_stats()}.
+
 init([]) ->
     %% At a Session's orderly end (End, Leave, quit) the supervisor's stop
     %% then queues behind promises already made, such as the audio receiver's
     %% off air: they are signed and sent before this process stops.
     process_flag(trap_exit,true),
+    ba_published_state:open(ba_gossip_graph_state),
+    erlang:send_after(1000,self(),publish_counters),
     Table=ba_session_scope:new_table(?MODULE,[named_table,protected,set,{read_concurrency,true}]),
     ets:insert(Table,{transport_started_ms,utc()}),
+    ba_published_state:publish(ba_gossip_graph_state,graph_state()),
     {Pub,Private}=ba_authentication:identity(),
     S=#{id => binary:encode_hex(Pub),private => Private,context => undefined,peers => [],records => #{},
         pending => #{},heard => #{},introductions => #{},neighbour_records => #{},banned => #{},river_packets => #{},
@@ -372,6 +379,11 @@ handle_cast({direct,Device,Topic,Value},S) ->
 handle_cast(_,S) -> {noreply,S}.
 
 %% Reception may carry addressed setup/control, never river records.
+%% Transport counters are mirrored in bounded batches by their owner; the
+%% graph itself has no sampler and does no network work.
+handle_info(publish_counters,S) ->
+    ba_published_state:publish(ba_gossip_graph_state,graph_state()),
+    erlang:send_after(1000,self(),publish_counters),{noreply,S};
 handle_info({reception_delivery,_,Peer,Delivered},S) ->
     try datagram(reception,Peer,base64:decode(Delivered),S)
     catch _:_ -> {noreply,rejected(S)} end;

@@ -65,6 +65,7 @@ resync(Reason) when Reason=:=resume;Reason=:=network_changed;Reason=:=explicit -
 network_changed() -> [gen_server:cast(P,resync) || P <- ba_session_scope:all(?MODULE)],ok.
 
 init([]) ->
+    ba_published_state:open(ba_clock_graph_state),
     ba_session_scope:new_table(?MODULE,[named_table,protected,{read_concurrency,true}]),
     Reference=case ba_settings:app(clock_reference,{ntp,"ntp.metas.ch"}) of {ntp,H} -> {ntp,H,123};R -> R end,
     Interval=ba_settings:app(clock_interval_ms,300000),
@@ -160,6 +161,7 @@ measure({ntp,Host,Port}) ->
 save(#{clock := D}=S) ->
     Previous=maps:is_key(mapping,snapshot()),
     ets:insert(ba_session_scope:table(?MODULE),{clock,D}),
+    ba_published_state:publish(ba_clock_graph_state,#{clock => published()}),
     [ba_published_state:notify(ba_clock_view) || Previous=/=maps:is_key(mapping,D)],S.
 snapshot() ->
     try ets:lookup(ba_session_scope:table(?MODULE),clock) of [{clock,D}] -> D;_ -> #{}

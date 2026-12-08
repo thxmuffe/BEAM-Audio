@@ -3,7 +3,7 @@
 %% are namespaces within this Device, not separate graph processes.
 -module(ba_local_graph).
 -behaviour(gen_server).
--export([start_link/0,open/1,publish/3,read/1,snapshot/0,changed/0]).
+-export([start_link/0,open/1,publish/3,read/1,snapshot/0]).
 -export([init/1,handle_call/3,handle_cast/2,handle_info/2]).
 
 start_link() -> gen_server:start_link({local,?MODULE},?MODULE,[],[]).
@@ -19,22 +19,24 @@ read(Key) ->
             end;
         [] -> unknown
     catch error:badarg -> unknown end.
-snapshot() ->
-    Key={snapshot,ba_session_scope:current()},
-    try ets:lookup(?MODULE,Key) of
-        [{Key,Snapshot}] -> Snapshot;
-        [] -> {error,no_authorized_membership}
-    catch error:badarg -> {error,local_graph_unavailable} end.
-changed() -> gen_server:cast(?MODULE,{changed,ba_session_scope:current()}).
+snapshot() -> gen_server:call(?MODULE,{snapshot,ba_session_scope:current()}).
 
 init([]) ->
     ets:new(?MODULE,[named_table,protected,set,{read_concurrency,true}]),
-    erlang:send_after(1000,self(),sample),
     {ok,#{}}.
+handle_call({snapshot,Scope},_,S) ->
+    Copy=ba_session_scope:run(Scope,fun() ->
+        case ba_published_state:read(ba_membership_state) of
+            {ok,#{value := #{status := #{state := authorized}}}} ->
+                [{_,Snapshot}]=ets:lookup(?MODULE,{snapshot,Scope}),{ok,Snapshot};
+            _ -> {error,no_authorized_membership}
+        end
+    end),
+    {reply,Copy,S};
 handle_call({open,Key},{Owner,_},Owners) ->
     Next=claim(Owner,Key,Owners),
     ets:delete(?MODULE,Key),
-    refresh(element(1,Key)),
+    update(Key),
     {reply,ok,Next};
 handle_call({publish,Key,Value,Comparable},{Owner,_},Owners) ->
     case owns(Key,Owner,Owners) of
@@ -44,26 +46,21 @@ handle_call({publish,Key,Value,Comparable},{Owner,_},Owners) ->
                 _ -> {erlang:unique_integer([monotonic,positive]),true}
             end,
             ets:insert(?MODULE,{Key,Owner,Revision,erlang:monotonic_time(millisecond),Value,Comparable}),
-            refresh(element(1,Key)),
+            update(Key),
             {reply,{Revision,Changed},Owners};
         false -> {reply,ignored,Owners}
     end.
-handle_cast({changed,Scope},S) -> refresh(Scope),{noreply,S}.
-handle_info(sample,S) ->
-    %% Native counters already arrive in bounded pushes. This only samples
-    %% readable transport/clock tables and ages meters; no owner or network calls.
-    [refresh(Scope) || Scope <- scopes(S)],
-    erlang:send_after(1000,self(),sample),
-    {noreply,S};
+handle_cast(_,S) -> {noreply,S}.
 handle_info({'DOWN',Ref,process,Owner,_},S) ->
     case maps:take(Owner,S) of
         {#{ref := Ref,keys := Keys},Next} ->
             [ets:delete(?MODULE,Key) || Key <- Keys],
             [ba_session_scope:run(Scope,fun() -> ba_published_state:notify(Key) end) || {Scope,Key} <- Keys],
-            [refresh(Scope) || Scope <- lists:usort([Scope || {Scope,_} <- Keys])],
+            [update(Key) || Key <- Keys],
             {noreply,Next};
         _ -> {noreply,S}
-    end.
+    end;
+handle_info(_,S) -> {noreply,S}.
 
 claim(Owner,Key,Owners) ->
     %% Replacing a publisher revokes the old owner before its DOWN arrives.
@@ -76,10 +73,20 @@ owns(Key,Owner,Owners) ->
         {ok,#{keys := Keys}} -> lists:member(Key,Keys);
         error -> false
     end.
-scopes(Owners) -> lists:usort([Scope || #{keys := Keys} <- maps:values(Owners),{Scope,_} <- Keys]).
-refresh(Scope) ->
-    Snapshot=ba_session_scope:run(Scope,fun ba_connection_map:build_snapshot/0),
-    case Snapshot of
-        {error,no_authorized_membership} -> ets:delete(?MODULE,{snapshot,Scope});
-        {ok,_} -> ets:insert(?MODULE,{{snapshot,Scope},Snapshot})
-    end.
+%% Apply only the fields belonging to the changed section. Unrelated
+%% publications do not touch the connection copy; nothing polls or rebuilds it.
+update({Scope,Key}) ->
+    ba_session_scope:run(Scope,fun() ->
+        case ba_connection_map:changed_fields(Key) of
+            unchanged -> ok;
+            Fields ->
+                Old=case ets:lookup(?MODULE,{snapshot,Scope}) of
+                    [{_,Value}] -> Value;
+                    [] -> #{<<"direct">> => [],<<"neighbours">> => [],<<"relayed">> => [],<<"media">> => [],
+                            <<"errors">> => [],<<"audio_measurements">> => #{},<<"audio">> => #{},
+                            <<"clock">> => #{<<"synchronized">> => false,<<"ntp_readings">> => 0}}
+                end,
+                Patched=maps:fold(fun(K,remove,Acc) -> maps:remove(K,Acc);(K,V,Acc) -> Acc#{K => V} end,Old,Fields),
+                ets:insert(?MODULE,{{snapshot,Scope},Patched#{<<"at_us">> => erlang:system_time(microsecond)}})
+        end
+    end).
