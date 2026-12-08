@@ -19,10 +19,11 @@ defmodule Reception.Router do
 
   get "/reception" do
     conn
-    # No idle timeout and no pings: an idle Device costs Reception nothing.
-    # TCP keepalive (runtime.exs) lets the OS close connections to Devices
-    # that vanished; a send to one also fails within send_timeout.
-    |> WebSockAdapter.upgrade(Reception.Socket, %{}, timeout: :infinity, max_frame_size: 131_072)
+    # Render's proxy drops a WebSocket idle for about 100 s, so each
+    # connection gets a rare ping (Reception.Socket); the Device's pong also
+    # keeps this idle timeout from closing it. TCP keepalive (runtime.exs)
+    # closes connections to Devices that vanished.
+    |> WebSockAdapter.upgrade(Reception.Socket, %{}, timeout: 180_000, max_frame_size: 131_072)
     |> halt()
   end
   get "/health" do
@@ -47,9 +48,13 @@ end
 
 defmodule Reception.Socket do
   @behaviour WebSock
+  # Rare and at a random time per connection (60–90 s), so pings to many
+  # Devices never go out together; still under the proxy's idle limit.
+  defp schedule_ping, do: Process.send_after(self(), :ping, 60_000 + :rand.uniform(30_000))
   def init(_) do
     nonce = Base.encode16(:crypto.strong_rand_bytes(32))
     Process.send_after(self(), :auth_timeout, 10_000)
+    schedule_ping()
     push(%{op: "challenge", v: 1, nonce: nonce},
       %{id: nil, nonce: nonce, window: System.monotonic_time(:second), count: 0, bytes: 0})
   end
@@ -70,6 +75,10 @@ defmodule Reception.Socket do
   def handle_in({_data, [opcode: :pong]}, state), do: {:ok, state}
   def handle_in(_, state), do: {:stop, :normal, {1008, "Text messages required"}, state}
   def handle_info(:auth_timeout, %{id: nil} = state), do: {:stop, :normal, {1008, "Authentication timeout"}, state}
+  def handle_info(:ping, state) do
+    schedule_ping()
+    {:push, {:ping, ""}, state}
+  end
   # Credentials are renewed at half their lifetime, on this connection only.
   def handle_info(:turn, %{id: id} = state) when is_binary(id) do
     case Reception.Turn.credentials(id) do

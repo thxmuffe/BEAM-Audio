@@ -25,9 +25,12 @@ the public service or making it interpret application messages.
 
 ## Connection cost and the TURN relay
 
-Reception sends no pings and has no WebSocket idle timeout: an idle Device
-costs it no timers or traffic. TCP keepalive lets the OS close connections to
-Devices that vanished; a send to one fails within its send timeout.
+Render's proxy drops a WebSocket idle for about 100 s, so Reception pings
+each connection once every 60–90 s, at a random time per connection so pings
+to many Devices never go out together. Its own idle timeout is 180 s. TCP
+keepalive lets the OS close connections to Devices that vanished; a send to
+one fails within its send timeout. Once Reception is used only for joining
+(below), settled Devices hold no connection and need no ping.
 
 Connected Devices receive time-limited TURN credentials (`op: turn`), renewed
 at half their lifetime. The relay runs on its own VM because Render takes no

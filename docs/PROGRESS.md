@@ -23,9 +23,12 @@ CLI read failures print their reason. Graph reports carry each Device's IPv4
 LAN addresses (at most 4); older Devices reject reports with the new field.
 `monitor`/`new device --relay-only` makes neighbour paths use relays only.
 
-Reception no longer pings Devices and has no WebSocket idle timeout (the
-15 s ping only kept the 45 s timeout from closing idle Devices); TCP keepalive
-cleans up vanished Devices. Reception tests pass; not yet deployed.
+Reception pings each connection once every 60–90 s at a random time (was
+every 15 s, all on the same schedule), under the roughly 100 s idle limit of
+Render's proxy; its idle timeout is 180 s and TCP keepalive cleans up vanished
+Devices. Reception tests pass; not yet deployed. The load test now kills its
+Devices and services at the end (`--keep-running` keeps them), and
+`new device` rejects a bad `--timeout` before launching a runtime.
 The [join-only proposal](RECEPTION_PROTOCOL.md#proposal-reception-only-for-joining-not-implemented)
 (Reception used only while joining) awaits review.
 
