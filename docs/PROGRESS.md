@@ -1,5 +1,70 @@
 # Current implementation and validation
 
+## Core-only build — 2026-12-08
+
+Workspace/product `build --core` now delegates to the existing host core build,
+skipping apps, product UI and iOS runtime preparation. The workspace alias works
+without the product checkout. Core builds include CLI default settings and local
+Reception on Linux as well as macOS/Windows; native audio remains macOS/Windows
+only. Regression still performs no build; missing-build errors point to
+`./build.sh --core`. This is a smaller build target, not a new incremental native
+compiler: the existing audio engine script still recompiles sources.
+Verified the full `build --core` workspace-alias path on macOS, including native
+engine compilation/signing and successful completion without an app/iOS build.
+Shell syntax and regression-script Python syntax checks pass. Windows/Linux
+execution remains unverified; no regression run was started.
+
+## Bare CLI commands — 2026-12-08
+
+`kill` now defaults to all locally managed Devices, with optional `device`,
+`--all` and `--devicename` selectors. Bare `list` selects a reachable local CLI,
+Monitor, OpenSound or other managed Device instead of requiring a running CLI
+observer. It skips stale endpoints and prints an empty result if none run.
+Existing Session-wide listing and JSON formats are reused.
+Two focused CLI tests and Erlang compilation pass. Empty-home command smoke
+checks passed for bare kill/list; no user Devices were killed during validation.
+Bare list also completed against the live PCS gathering through the existing
+Inspector, without a Device selector.
+
+## iPhone reset policy and CLI diagnostics — 2026-12-08
+
+Downloaded the iPhone's full runtime log through its existing signed Inspect
+log reads, without Xcode/USB. Its Dec 8 log contains 100 network-change
+notifications by 21:36, including identical visible properties and repeated
+Wi-Fi/cellular fallback changes. Every notification reset all direct paths and
+Reception. Fresh log-tail inspection confirms the same behaviour at 21:46.
+These are real connection resets, explaining the empty/returning neighbour
+list; NWPath metadata does not establish that traffic switched to cellular.
+
+Source now distinguishes address, usable interface, status and IP-family changes
+from cost/description/fallback changes. The latter preserve working connections;
+ordinary ICE liveness checks still detect paths that fail. Swift captures local
+interface addresses at each event, rather than trying to reconstruct the old
+address after it changed, and suppresses identical path descriptions. The log
+records whether each event caused reconnection.
+
+Fresh five-second collection still has five responders. iPhone and ThinkPad each
+have three neighbours, excluding each other; the two Macs and Inspector have
+four. UI rows deliberately show accepted local neighbours, so the phone's absent
+ThinkPad row agrees with the actual graph. ThinkPad setup failures continue even
+between reset bursts: a separate NAT/ICE reachability problem remains possible.
+The ThinkPad's remote log read returned unavailable; its side is not yet verified.
+
+CLI `inspect device --state` now returns only the target's bounded, consented
+neighbour/discovery state, local Device rows, direct-path state, exclusions,
+clock and receiver state. Saved invitations/settings are excluded; replies use
+the existing addressed read protocol. `inspect logs --tail N` downloads a bounded
+recent byte range with existing rotation and approval checks. Direct-path failure
+logs now include local/remote candidate counts and credential-readiness flags,
+without credentials or candidate addresses. Own-Inspector state and a 32,000-byte
+iPhone log-tail download were verified live. Shared Swift package compilation
+passes; the iOS host file parses. Erlang compilation and 22 focused tests pass
+(reset policy, Inspect approval/bounds, CLI parsing, read deadlines and direct
+path lifecycle). The consent/direct-path fixtures now start their required graph
+owner, fixing stale fixtures from the earlier graph change. Source changes are
+not installed on user devices; the
+phone fix and target state reads remain unverified in a rebuilt phone app.
+
 ## iPhone neighbour follow-up — 2026-12-08
 
 The iPhone subsequently answered fresh collections and bounded log inspection.

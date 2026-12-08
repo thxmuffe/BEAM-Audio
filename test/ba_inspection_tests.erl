@@ -13,6 +13,7 @@ logs_require_inspect_for_every_chunk_test() ->
             ok=ba_device_config:policy(inspect,no,#{}),
             ?assertEqual({error,refused},ba_inspection:read(Q,<<"CLI">>)),
             ?assertEqual({error,refused},ba_inspection:capabilities(true,<<"CLI">>)),
+            ?assertEqual({error,refused},ba_inspection:state(<<"CLI">>)),
             ok=ba_device_config:policy(inspect,ask,#{}),
             ?assertEqual({error,waiting_for_approval},ba_inspection:read(Q,<<"CLI">>)),
             ?assertEqual({error,waiting_for_approval},ba_inspection:capabilities(true,<<"CLI">>)),
@@ -44,3 +45,12 @@ only_bounded_named_log_reads_test() ->
     [?assertException(error,_,ba_inspection:validate_request(P)) || P <-
         [Q#{<<"log">> := <<"../identity.seed">>},Q#{<<"log">> := <<"device.config">>},
          Q#{<<"offset">> := -1},Q#{<<"length">> := 8193},Q#{<<"extra">> => true}]].
+
+state_reply_is_bounded_and_excludes_saved_credentials_test() ->
+    V=#{<<"device">> => binary:copy(<<"A">>,64),<<"device_name">> => <<"iPhone">>,
+        <<"observed_at_ms">> => 1,<<"session">> => #{},<<"devices">> => [],
+        <<"direct">> => #{},<<"excluded">> => [],<<"clock">> => #{},<<"audio">> => #{}},
+    ?assertEqual(ok,ba_inspection:validate_state(V)),
+    ?assertException(error,_,ba_inspection:validate_state(V#{<<"contacts">> => #{}})),
+    ?assertException(error,_,ba_inspection:validate_state(V#{<<"device_name">> := binary:copy(<<"a">>,32769)})),
+    ?assertException(error,_,ba_inspection:validate_state(V#{<<"devices">> := lists:duplicate(129,#{})})).

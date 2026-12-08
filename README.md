@@ -32,6 +32,15 @@ Automated checks cover Session control and parts of native media scheduling and 
 
 ### Cloud and Linux quick start
 
+For host-only development and regression prerequisites, run `build --core`
+(workspace alias) or `./build.sh --core` from this checkout. This builds the
+Erlang runtime/CLI, local Reception and host audio engine on macOS/Windows;
+Linux builds the core, Reception and Device Web without native audio. It skips
+product apps/UI packaging and iOS runtime preparation. Existing build tools
+reuse their caches; the native engine build still recompiles its sources.
+Run `regress-test 16 5` afterwards; regression tests use the existing outputs
+and do not build them. Rebuild before testing source changes.
+
 On Linux, `./build.sh` builds the Erlang core and Device Web service. It does
 not build a native app or audio engine.
 

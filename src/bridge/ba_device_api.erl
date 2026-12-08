@@ -81,6 +81,8 @@ command(#{<<"method">> := <<"inspect">>,<<"device">> := Device}=R) ->
             Request=maps:merge(Query,maps:with([<<"version">>],R)),
             ok=ba_inspection:validate_request(Request),
             case Local of true -> ba_inspection:read(Request,<<"local">>);false -> ba_reads:read(Device,Request#{<<"read">> => <<"inspect">>},8000) end;
+        error when is_map_key(<<"state">>,R),map_get(<<"state">>,R)=:=true ->
+            case Local of true -> ba_inspection:state(<<"local">>);false -> ba_reads:read(Device,#{<<"read">> => <<"state">>},8000) end;
         error -> case Local of
             true -> ba_inspection:capabilities(true,<<"local">>);
             false -> ba_reads:read(Device,#{<<"read">> => <<"capabilities">>,<<"metrics">> => true},8000)
@@ -104,14 +106,20 @@ command(#{<<"method">> := <<"audio_lifecycle">>,<<"active">> := Active}) when is
         _ -> ba_audio_receiver:suspend()
     end,
     case ba_session_scope:whereis(ba_session_device_handler) of undefined -> ok;_ -> ba_session_device_handler:audio_changed() end;
-%% The host saw the network path change: every Session reconnects at once
-%% (Reception, gossip paths, media) and reads UTC again.
+%% NWPath also reports cost, fallback and descriptive metadata changes.
+%% Those are not evidence that every working ICE/WebSocket path is stale.
 command(#{<<"method">> := <<"network_changed">>}=R) ->
-    logger:notice("Network changed: ~ts",[json:encode(maps:get(<<"details">>,R,#{<<"source">> => <<"unspecified">>}))]),
-    ok=ba_reception_sup:network_changed(),
-    ok=ba_direct_path:network_changed(),
-    ok=ba_clock:network_changed(),
-    [gen_server:cast(P,network_changed) || P <- ba_session_scope:all(ba_audio_receiver)],ok;
+    Details=maps:get(<<"details">>,R,#{<<"source">> => <<"unspecified">>}),
+    Reconnect=ba_network_change:reconnect(Details),
+    logger:notice("Network changed: ~ts; reconnect=~p",[json:encode(Details),Reconnect]),
+    case Reconnect of
+        true ->
+            ok=ba_reception_sup:network_changed(),
+            ok=ba_direct_path:network_changed(),
+            ok=ba_clock:network_changed(),
+            [gen_server:cast(P,network_changed) || P <- ba_session_scope:all(ba_audio_receiver)],ok;
+        false -> ok
+    end;
 command(#{<<"method">> := <<"undo">>}=R) -> ba_device_config:undo(config_options(R));
 command(#{<<"method">> := <<"redo">>}=R) -> ba_device_config:redo(config_options(R));
 command(#{<<"method">> := <<"configuration">>}) -> {ok,ba_device_config:snapshot()};

@@ -9,10 +9,11 @@ with(Consent,Fun) ->
 
 start(Consent) ->
     Dir=os:getenv("BA_STATE_DIR"),os:unsetenv("BA_STATE_DIR"),
+    {ok,Graph}=ba_local_graph:start_link(),unlink(Graph),
     {ok,PG}=pg:start_link(ba_permission_pg),unlink(PG),
     {ok,Config}=ba_device_config:start_link(),unlink(Config),
     ok=ba_device_config:change(Consent,#{}),
-    {Dir,[Config,PG]}.
+    {Dir,[Config,PG,Graph]}.
 
 stop({Dir,Pids}) ->
     [begin Ref=monitor(process,P),exit(P,kill),receive {'DOWN',Ref,_,_,_} -> ok end end || P <- Pids],

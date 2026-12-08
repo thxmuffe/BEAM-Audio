@@ -1,5 +1,6 @@
 #!/bin/sh
 set -eu
 root=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
+if [ "${1:-}" = --core ]; then exec bash "$root/build.sh" "$@"; fi
 product=${OPENSOUND_ROOT:-"$root/../OpenSound"}
 exec bash "$product/build" "$@"

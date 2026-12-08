@@ -2,7 +2,7 @@
 %% Only named diagnostic files; never arbitrary paths, identity or settings files.
 -module(ba_inspection).
 -include_lib("kernel/include/file.hrl").
--export([capabilities/2,read/2,chunk_size/0,validate_request/1,validate_reply/1,error/1]).
+-export([capabilities/2,read/2,chunk_size/0,validate_request/1,validate_reply/1,error/1,state/1,validate_state/1]).
 -define(MAX,8192).
 chunk_size() -> ?MAX.
 %% Local and remote inspection share one approval decision; public capabilities
@@ -21,6 +21,30 @@ capabilities(true,Requester) ->
             end;
         Error -> Error
     end.
+%% A bounded, allowlisted view of this Device, not the requester's snapshot.
+%% Never include saved invitations, contacts, settings, credentials or workers.
+state(Requester) ->
+    case ba_requests:approve(inspect,Requester) of
+        ok ->
+            S=ba_device_state:snapshot(),
+            View=#{device => maps:get(device,S),device_name => maps:get(device_name,S),
+              observed_at_ms => erlang:system_time(millisecond),
+              session => maps:with([state,session,neighbours,participants,neighbour_discovery],maps:get(session,S,#{})),
+              devices => maps:get(devices,S,[]),direct => maps:get(direct,S,#{}),
+              excluded => maps:get(excluded,S,[]),clock => maps:get(clock,S,#{}),
+              audio => ba_audio_receiver:published_snapshot()},
+            Wire=json:decode(iolist_to_binary(json:encode(View))),
+            try ok=validate_state(Wire),{ok,Wire} catch error:_ -> {error,unavailable} end;
+        Error -> Error
+    end.
+validate_state(V) ->
+    ba_json:exact(V,[<<"device">>,<<"device_name">>,<<"observed_at_ms">>,<<"session">>,<<"devices">>,
+                     <<"direct">>,<<"excluded">>,<<"clock">>,<<"audio">>]),
+    true=ba_hex:valid(maps:get(<<"device">>,V),64),
+    true=is_list(maps:get(<<"devices">>,V)) andalso length(maps:get(<<"devices">>,V))=<128,
+    true=lists:all(fun(K) -> is_map(maps:get(K,V)) end,[<<"session">>,<<"direct">>,<<"clock">>,<<"audio">>]),
+    true=iolist_size(json:encode(V))=<32768,ok.
+
 validate_request(P) ->
     ba_json:exact(P,[<<"log">>,<<"offset">>,<<"length">>]++
         case maps:is_key(<<"version">>,P) of true -> [<<"version">>];false -> [] end),

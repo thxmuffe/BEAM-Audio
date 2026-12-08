@@ -2,7 +2,7 @@
 -module(ba_cli).
 -export([main/2,spec/1,new_device/2,request/2,timeout/1,emit/1,session_source/1]).
 -ifdef(TEST).
--export([devices_plan/3,kill_process/1]).
+-export([devices_plan/3,kill_process/1,kill_names/1,list_origin/1]).
 -endif.
 main(Args,Root) ->
     %% Compact invitations omit the default Reception; parsing needs app defaults
@@ -38,9 +38,11 @@ spec(Root) ->
             #{name => json,long => "-json",action => {store,true},default => false},
             #{name => timeout,long => "-timeout",type => string,default => "120s"}],
     Device=fun(F,Extra) -> #{arguments => Extra,handler => fun(A) -> F(A) end} end,
+    Kill=Device(fun kill/1,[#{name => all,long => "-all",action => {store,true},default => false}]),
     ListScope=#{name => all,long => "-all",action => {store,true},
                 help => "Compatibility flag. All known Session Devices are included by default."},
-    Inspect=Device(fun inspect_device/1,[#{name => deviceid,long => "-deviceid",type => string}]),
+    Inspect=Device(fun inspect_device/1,[#{name => deviceid,long => "-deviceid",type => string},
+        #{name => state,long => "-state",action => {store,true},default => false,help => "Inspect the target Device's own neighbours, Device list and audio state (requires updated runtime)."}]),
     #{help => "Real headless BEAM Audio Devices; no UI or Distributed Erlang.",arguments => Common,commands => #{
       "list" => #{help => "Print the Session and Device list once, without a row limit. With --json, print responder names and IDs.",
           arguments => [ListScope,
@@ -98,7 +100,8 @@ spec(Root) ->
       "inspect" => Inspect#{commands => #{
           "logs" => Device(fun download_log/1,
               [#{name => output,long => "-output",type => string,required => true},
-               #{name => log,long => "-log",type => string,default => "runtime.log"}]),
+               #{name => log,long => "-log",type => string,default => "runtime.log"},
+               #{name => tail,long => "-tail",type => {integer,[{min,1},{max,1048576}]},help => "Download only the last N bytes."}]),
           "device" => Device(fun inspect_device/1,[]),
           "session" => Device(fun inspect_session/1,[#{name => sessionid,long => "-sessionid",type => string,required => true}])}},
       "get" => #{commands => #{
@@ -126,7 +129,8 @@ spec(Root) ->
       "wait" => #{commands => #{"device" => Device(fun(A) -> emit(wait(names(A),maps:get(until,A),timeout(A))) end,
           [#{name => until,long => "-until",type => {string,["endpoint","admitted","ready","audio-flowing"]},default => "ready"}])}},
       "stop" => #{commands => #{"device" => Device(fun(A) -> stop(A,<<"stop">>) end,[#{name => all,long => "-all",action => {store,true},default => false}])}},
-      "kill" => #{commands => #{"device" => Device(fun kill/1,[#{name => all,long => "-all",action => {store,true},default => false}])}}
+      "kill" => Kill#{help => "Kill all local CLI Devices by default; --devicename selects specific Devices.",
+          commands => #{"device" => Device(fun kill/1,[])}}
     }}.
 %% A reusable, audio-disabled CLI Device. Its own saved Sessions return at
 %% startup. On first use, the monitor's selected invitation is also useful.
@@ -146,7 +150,20 @@ start_inspector(Root) ->
         {error,R} -> fail(1,R)
     end.
 list_devices(A) ->
-    Name=case maps:find(devicename,A) of {ok,_} -> one_name(A);error -> "CLI" end,
+    case list_origin(A) of
+        none -> case maps:get(json,A,false) of true -> emit([]);false -> io:put_chars("No local Devices are running.\n") end;
+        Name -> list_devices(Name,A)
+    end.
+list_origin(#{devicename := _}=A) -> one_name(A);
+list_origin(_) ->
+    Running=ba_cli_store:names(),
+    Preferred=["CLI"]++[N || N <- Running,lists:prefix("ba-monitor-",N)]++["OpenSound"]++Running,
+    live_list_origin(lists:uniq(Preferred)).
+live_list_origin([]) -> none;
+live_list_origin([N|Rest]) ->
+    try request(N,#{<<"method">> => <<"snapshot">>}),N
+    catch throw:{cli_error,_,_} -> live_list_origin(Rest) end.
+list_devices(Name,A) ->
     Timing=#{<<"die_off_ms">> => maps:get(die_off,A),<<"t_max_ms">> => maps:get(t_max,A)},
     case maps:get(json,A,false) of
         true ->
@@ -349,11 +366,23 @@ poll(N,Previous) ->
 predicate(P,V) -> V#{<<"satisfied">> => maps:get(list_to_binary(P),V,false)}.
 inspect_device(A) ->
     Name=inspect_origin(A),
-    case maps:find(deviceid,A) of
-        error -> emit(request(Name,#{<<"method">> => <<"snapshot">>}));
-        {ok,Text} ->
-            Id=inspect_id(Name,Text),
-            emit(request(Name,#{<<"method">> => <<"inspect">>,<<"device">> => Id}))
+    State=maps:get(state,A,false),
+    case {maps:find(deviceid,A),State} of
+        {error,false} -> emit(request(Name,#{<<"method">> => <<"snapshot">>}));
+        {Target,_} ->
+            Id=case Target of
+                {ok,Text} -> inspect_id(Name,Text);
+                error -> maps:get(<<"device">>,request(Name,#{<<"method">> => <<"snapshot">>}))
+            end,
+            Reply=request(Name,#{<<"method">> => <<"inspect">>,<<"device">> => Id,<<"state">> => State}),
+            case {State,Reply} of
+                {true,#{<<"error">> := null,<<"result">> := View}} ->
+                    try ba_inspection:validate_state(View)
+                    catch error:_ -> fail(1,<<"The runtime did not return a Device state view; rebuild and restart it.">>) end,
+                    emit(View);
+                {true,#{<<"error">> := Error}} -> fail(1,Error);
+                _ -> emit(Reply)
+            end
     end.
 inspect_origin(#{devicename := _}=A) -> one_name(A);
 inspect_origin(_) ->
@@ -385,14 +414,18 @@ download_log(A) ->
     Name=inspect_origin(A),Peer=inspect_id(Name,Text),
     Query=#{<<"method">> => <<"inspect">>,<<"device">> => Peer,<<"log">> => list_to_binary(maps:get(log,A)),
             <<"offset">> => 0,<<"length">> => ba_inspection:chunk_size()},
-    First=log_chunk(Name,Query),Path=maps:get(output,A),
+    Metadata=log_chunk(Name,Query),Size=maps:get(<<"size">>,Metadata),
+    Offset=max(0,Size-maps:get(tail,A,Size)),
+    StartQuery=Query#{<<"offset">> := Offset,<<"version">> => maps:get(<<"version">>,Metadata)},
+    First=case Offset of 0 -> Metadata;_ -> log_chunk(Name,StartQuery) end,
+    Path=maps:get(output,A),
     case file:open(Path,[write,binary,exclusive]) of
         {ok,F} ->
             ok=file:change_mode(Path,8#600),
             try
-                Size=maps:get(<<"size">>,First),Version=maps:get(<<"version">>,First),
-                copy_log(Name,Query,First,F,Size,Version),
-                emit(#{file => list_to_binary(Path),bytes => Size})
+                Version=maps:get(<<"version">>,First),
+                copy_log(Name,StartQuery,First,F,Size,Version),
+                emit(#{file => list_to_binary(Path),bytes => Size-Offset,offset => Offset})
             catch Class:Reason:Stack -> file:close(F),file:delete(Path),erlang:raise(Class,Reason,Stack)
             after file:close(F) end;
         {error,R} -> fail(1,#{error => R,file => list_to_binary(Path)})
@@ -470,10 +503,14 @@ stop(A,Method) ->
 %% instance on their command line (so also one that is still starting or no
 %% longer answers), and their records, so nothing stale is left. (Windows: the Device is asked, as for stop.)
 kill(A) ->
-    Ns=case maps:get(all,A,false) of true -> ba_cli_store:names();false -> names(A) end,
+    Ns=kill_names(A),
     case os:type() of
         {unix,_} -> emit([#{device => list_to_binary(N),state => kill_process(N)} || N <- Ns]);
         _ -> emit(stop_names(Ns,<<"kill">>,timeout(A)))
+    end.
+kill_names(A) ->
+    case maps:get(all,A,false) orelse not maps:is_key(devicename,A) of
+        true -> ba_cli_store:names();false -> names(A)
     end.
 kill_process(N) ->
     case ba_cli_store:read(N) of

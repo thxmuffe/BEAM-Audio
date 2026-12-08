@@ -148,7 +148,11 @@ publish_result(#{paths := Previous},{noreply,#{paths := Paths}}=Result) when Pre
     Result;
 publish_result(_,Result) -> Result.
 
-path_view(Paths) -> maps:map(fun(_,P) -> maps:with([state,received,neighbour],P) end,Paths).
+path_view(Paths) -> maps:map(fun(_,P) ->
+    (maps:with([state,received,neighbour,remote_candidates],P))#{
+        local_candidates => length(maps:get(candidates,P,[])),
+        local_ready => maps:is_key(local,P),remote_ready => maps:is_key(remote,P)}
+end,Paths).
 
 %% #{Peer => #{state, received}}: received counts datagrams that came on the path.
 handle_call(status,_,#{paths := Paths}=S) ->
@@ -205,8 +209,9 @@ on_info({'EXIT',Agent,_},#{agents := Agents}=S) ->
     end;
 on_info({timeout,Ref,{path_expired,Peer,Agent}},#{paths := Paths}=S) ->
     case maps:find(Peer,Paths) of
-        {ok,#{agent := Agent,expiry := Ref}} ->
+        {ok,#{agent := Agent,expiry := Ref}=Path} ->
             logger:notice("Direct path to ~ts did not become a working neighbour before its setup deadline",[binary:part(Peer,0,min(12,byte_size(Peer)))]),
+            log_setup(Peer,Path),
             {noreply,close(Peer,S)};
         _ -> {noreply,S}
     end;
@@ -255,7 +260,14 @@ close(Peer,#{paths := Paths,agents := Agents}=S,Notify) ->
 
 failed(Peer,S) ->
     logger:notice("Direct path to ~ts failed; river records skip this path",[binary:part(Peer,0,12)]),
+    case maps:find(Peer,maps:get(paths,S)) of {ok,Path} -> log_setup(Peer,Path);error -> ok end,
     close(Peer,S).
+
+%% Bounded setup facts survive in the ordinary CLI-readable log after close.
+%% No ICE passwords, candidate addresses or process internals are exposed.
+log_setup(Peer,Path) ->
+    logger:notice("Direct path setup to ~ts: ~ts",[binary:part(Peer,0,min(12,byte_size(Peer))),
+        json:encode(maps:get(Peer,path_view(#{Peer => Path}))) ]).
 
 %% The neighbour's credentials and candidates. An agent that already had remote
 %% credentials restarts (ex_ice) and gathers again, then answers.
@@ -264,7 +276,7 @@ remote(Peer,#{agent := Agent}=Path,#{<<"ufrag">> := U,<<"pwd">> := P,<<"candidat
     'Elixir.ExICE.ICEAgent':set_remote_credentials(Agent,U,P),
     [ 'Elixir.ExICE.ICEAgent':add_remote_candidate(Agent,C) || C <- maps:values(Cs)],
     'Elixir.ExICE.ICEAgent':end_of_candidates(Agent),
-    Next=Path#{remote => {U,P}},
+    Next=Path#{remote => {U,P},remote_candidates => map_size(Cs)},
     case Restarts of
         true -> put_path(Peer,regather(Peer,Next),S);
         false ->
@@ -287,7 +299,7 @@ renew(Peer,#{neighbour := Neighbour}=Path,controlled,S) ->
 %% The controller's new offer after the other side restarted.
 restart(Peer,#{agent := Agent}=Path,S) ->
     'Elixir.ExICE.ICEAgent':restart(Agent),
-    put_path(Peer,regather(Peer,maps:remove(remote,Path)),S).
+    put_path(Peer,regather(Peer,maps:without([remote,remote_candidates],Path)),S).
 
 regather(Peer,#{agent := Agent}=Path) ->
     Next=unavailable(Peer,Path),

@@ -44,6 +44,8 @@ ice_failure_releases_an_accepted_neighbour_test() ->
     end).
 
 with_connected_neighbour(Fun) ->
+    {ok,Graph}=ba_local_graph:start_link(),
+    _=ba_published_state:open(ba_direct_path_state),
     Table=ets:new(ba_direct_path,[named_table,public]),
     true=register(ba_session,self()),
     {ok,Agent}=gen_server:start(?MODULE,[],[]),Peer=binary:copy(<<"A">>,64),
@@ -53,6 +55,7 @@ with_connected_neighbour(Fun) ->
     try Fun(Peer,Agent,#{paths => #{Peer => Path},agents => #{Agent => Peer}})
     after
         unregister(ba_session),ets:delete(Table),
+        gen_server:stop(Graph),
         try gen_server:stop(Agent) catch exit:_ -> ok end,
         receive {path_down,Peer} -> ok after 0 -> ok end
     end.
@@ -68,6 +71,8 @@ an_unresponsive_ice_agent_cannot_break_gossip_status_test() ->
     after exit(Agent,kill),ets:delete(Table) end.
 
 old_route_read_cannot_label_a_restarted_path_test() ->
+    {ok,Graph}=ba_local_graph:start_link(),
+    _=ba_published_state:open(ba_direct_path_state),
     Table=ets:new(ba_direct_path,[named_table,public]),
     Peer= <<"peer">>,Old=make_ref(),Current=make_ref(),
     S=#{paths => #{Peer => #{state => connected,route_request => Current}}},
@@ -76,7 +81,7 @@ old_route_read_cannot_label_a_restarted_path_test() ->
         ?assertEqual(unknown,ba_direct_path:route(Peer)),
         {noreply,_}=ba_direct_path:handle_info({route_read,Peer,Current,direct},S),
         ?assertEqual(direct,ba_direct_path:route(Peer))
-    after ets:delete(Table) end.
+    after ets:delete(Table),gen_server:stop(Graph) end.
 
 gossip_route_uses_the_selected_pair_not_available_turn_candidates_test() ->
     Ice=#{selected_pair_id => 1,checklist => #{1 => #{local_cand_id => 10,remote_cand_id => 20},

@@ -37,6 +37,7 @@ read(Peer,Read,Timeout) when is_integer(Timeout),Timeout>0 ->
     catch exit:{timeout,_} -> {error,timeout};exit:_ -> {error,unavailable} end.
 
 %% The request's payload, as a record carries it.
+valid(#{<<"read">> := <<"state">>}=R) when map_size(R)=:=1 -> ok;
 valid(#{<<"read">> := <<"capabilities">>,<<"metrics">> := M}=R) when is_boolean(M),map_size(R)=:=2 -> ok;
 valid(#{<<"read">> := <<"inspect">>}=R) -> ba_inspection:validate_request(maps:remove(<<"read">>,R)).
 
@@ -115,10 +116,12 @@ complete(Id,R,W) -> W#{Id => R}.
 
 %% The requester checks what came back as the old link protocol did.
 reply(_,#{<<"error">> := Reason}) -> true=ba_inspection:error(Reason),{error,binary_to_existing_atom(Reason)};
+reply(#{<<"read">> := <<"state">>},#{<<"ok">> := V}) -> ok=ba_inspection:validate_state(V),{ok,V};
 reply(#{<<"read">> := <<"inspect">>},#{<<"ok">> := V}) -> ok=ba_inspection:validate_reply(V),{ok,V};
 reply(#{<<"read">> := <<"capabilities">>},#{<<"ok">> := V}) -> ok=capabilities(V),{ok,V}.
 
 %% ---- Answering ------------------------------------------------------------------------
+value(#{<<"read">> := <<"state">>},Peer) -> ba_inspection:state(Peer);
 value(#{<<"read">> := <<"capabilities">>,<<"metrics">> := Metrics},Peer) -> ba_inspection:capabilities(Metrics,Peer);
 value(#{<<"read">> := <<"inspect">>}=Read,Peer) -> ba_inspection:read(maps:remove(<<"read">>,Read),Peer).
 

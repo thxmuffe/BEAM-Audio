@@ -147,7 +147,7 @@ beamaudio new device --devicename owner --createsession --reception ws://127.0.0
 beamaudio devices 100 --devicename owner --reception ws://127.0.0.1:PORT/reception
 beamaudio devices 20 --devicename owner   # stops device-100 down to device-21
 beamaudio devices 0                       # stops them all
-beamaudio kill device --all               # test teardown: nothing left running
+beamaudio kill                            # kill all local CLI Devices
 ```
 
 `devices COUNT` keeps `device-1` to `device-COUNT` (`--prefix NAME` for
@@ -416,8 +416,10 @@ beamaudio get devices --devicename ba-monitor-SESSION_ID
 The first command starts the persistent CLI Device and returns to the shell.
 It restores its saved Session on subsequent starts. On its first start, it uses
 the monitor's last saved invitation if available; otherwise it starts idle.
-Run `beamaudio` again to check that it is already running. `list` uses
-this Device, or `--devicename NAME` selects another local CLI Device. Both
+Run `beamaudio` again to check that it is already running. Bare `list` selects
+a reachable local Device: CLI first, then a Monitor, OpenSound, or another
+managed Device. Stale records are skipped; with none running it prints an empty
+list without starting anything. `--devicename NAME` selects a specific Device. Both
 commands accept `--all` for compatibility with existing scripts.
 
 The selected Device sends a signed Session-wide request and prints the same
@@ -453,8 +455,21 @@ Always / Ask / No approval pipeline and never changes audio consent or schedulin
 beamaudio call device --devicename ba-monitor-SESSION_ID --request '{"method":"audio_diagnostics","device":"PUBLIC_DEVICE_ID","options":{"meters":true}}'
 beamaudio call device --devicename OpenSound --request '{"method":"answer_consent","key":"inspect","allow":true}'
 beamaudio inspect device --devicename ba-monitor-SESSION_ID --deviceid PUBLIC_DEVICE_ID
+beamaudio inspect device --devicename ba-monitor-SESSION_ID --deviceid PUBLIC_DEVICE_ID --state
 beamaudio inspect logs --devicename ba-monitor-SESSION_ID --deviceid PUBLIC_DEVICE_ID --output /private/path/phone-runtime.log
+beamaudio inspect logs --devicename ba-monitor-SESSION_ID --deviceid PUBLIC_DEVICE_ID --tail 32000 --output /private/path/phone-recent.log
 ```
+
+`--state` asks the target for its own current neighbours, discovery state, local
+Device list, direct-path setup counters, exclusions, clock and receiver state.
+It prints the target view alone, avoiding confusion with the Inspector's own
+snapshot. The target and local Inspector must run updated code, and the target's
+Inspect policy applies. The allowlisted reply is limited to 32 KiB and 128 Device
+rows; an oversized view returns unavailable rather than a partial Device list.
+Without `--deviceid`, `--state` inspects the selected local Device.
+
+`--tail N` selects the last N bytes (1–1,048,576), rather than lines; the first
+line may be partial. It works with existing runtimes that support Inspect logs.
 
 `inspect logs` downloads as signed reads (`ba_reads`); USB is unnecessary when
 the Device is reachable. Each chunk is at most 8 KiB and checks current Inspect
@@ -520,8 +535,10 @@ also verify the recorded instance. Do not copy an identity into simultaneous VMs
 `stop device --devicename test1,test2` leaves/ends gatherings and waits for local
 teardown. `kill device ...` (macOS, Linux) ends the runtime processes at once with
 SIGKILL, found by the random instance on their command line, so also one that is
-frozen or still starting, and removes their process records; use `kill device --all`
-at test teardown to leave nothing running. On Windows it asks the Device to end itself.
+frozen or still starting, and removes their process records. Bare `kill` and
+`kill device` both select all local CLI Devices; `--devicename NAME` narrows the
+selection, while `--all` explicitly selects all. The older `kill device --all`
+form still works. On Windows it asks the Device to end itself.
 `--all` affects only this CLI's managed names. Stopping a Device preserves its Session return intent and privileges.
 Names, identity and Device audio settings/history remain. Run `new device`
 again under the same name to load those settings and return to saved Sessions,

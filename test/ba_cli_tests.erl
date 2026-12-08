@@ -6,6 +6,14 @@ idle_link() -> {ok,spawn_link(fun Loop() -> receive stop -> ok;_ -> Loop() end e
 
 command_parser_and_no_restore_command_test() ->
     Spec=ba_cli:spec("/tmp"),
+    [?assertMatch({ok,_,_,#{handler := _}},argparse:parse(Args,Spec,#{progname => "beamaudio"}))
+        || Args <- [["kill"],["kill","--all"],["kill","--devicename","one"],
+                    ["kill","device"],["kill","device","--all"],["list"]]],
+    ?assertMatch({ok,#{state := true,deviceid := "1234"},_,_},
+        argparse:parse(["inspect","device","--deviceid","1234","--state"],Spec,#{progname => "beamaudio"})),
+    ?assertMatch({ok,#{tail := 32000},_,_},
+        argparse:parse(["inspect","logs","--deviceid","1234","--output","/tmp/log","--tail","32000"],Spec,#{progname => "beamaudio"})),
+    ?assertMatch({error,_},argparse:parse(["inspect","logs","--output","/tmp/log","--tail","0"],Spec,#{progname => "beamaudio"})),
     ?assertMatch({ok,#{enable := "speaker"},_,_},argparse:parse(["new","device","--devicename","one","--createsession","--enable","speaker"],Spec,#{progname => "beamaudio"})),
     ?assertMatch({error,_},argparse:parse(["start","device","--devicename","one"],Spec,#{progname => "beamaudio"})),
     ?assertMatch({ok,#{deviceid := "1298214989847"},["beamaudio","inspect"],_},
@@ -17,6 +25,26 @@ command_parser_and_no_restore_command_test() ->
     ?assertMatch({ok,#{no_user_state := true,all := true},_,_},
         argparse:parse(["monitor","--all","--no-user-state"],Spec,#{progname => "beamaudio"})),
     ?assertNot(ba_cli_store:valid_name("../other")),?assert(ba_cli_store:valid_name("test-1")).
+
+bare_command_targets_test() ->
+    Home=filename:join("/tmp","ba-cli-defaults-"++integer_to_list(erlang:unique_integer([positive]))),
+    Old=os:getenv("BA_CLI_HOME"),os:putenv("BA_CLI_HOME",Home),
+    try
+        ?assertEqual([],ba_cli:kill_names(#{})),
+        ?assertEqual(none,ba_cli:list_origin(#{})),
+        {ok,"one",_}=ba_cli_store:reserve("one",false,#{}),
+        {ok,"two",_}=ba_cli_store:reserve("two",false,#{}),
+        ?assertEqual(["one","two"],ba_cli:kill_names(#{})),
+        ?assertEqual(["one"],ba_cli:kill_names(#{devicename => "one"})),
+        ?assertEqual(["one","two"],ba_cli:kill_names(#{devicename => "one",all => true})),
+        %% Stale records must not prevent a bare list, nor create a new Device.
+        ?assertEqual(none,ba_cli:list_origin(#{})),
+        ?assertEqual("one",ba_cli:list_origin(#{devicename => "one"})),
+        ?assertEqual(["one","two"],ba_cli_store:names())
+    after
+        case Old of false -> os:unsetenv("BA_CLI_HOME");_ -> os:putenv("BA_CLI_HOME",Old) end,
+        file:del_dir_r(Home)
+    end.
 
 readiness_needs_real_work_and_fresh_progress_test() ->
     Base=#{session => #{state => authorized},consent => #{speaker => true,microphone => false,broadcast => true},

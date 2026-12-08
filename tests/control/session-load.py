@@ -143,9 +143,9 @@ def main():
     if not (2 <= args.devices <= 4096 and 1 <= args.wait <= 600):
         parser.error("use 2–4096 Devices and 1–600 seconds a step")
     if not (ROOT / "builds/intermediates/control/default/lib/ba_device/ebin/ba_session.beam").is_file():
-        parser.error("run ./build.sh first (BEAM-Audio build missing)")
+        parser.error("run ./build.sh --core first (BEAM-Audio build missing)")
     if not (ROOT / "builds/Reception/mix/dev/lib/reception/ebin/reception.app").is_file():
-        parser.error("run ./build.sh first (local Reception build missing)")
+        parser.error("run ./build.sh --core first (local Reception build missing)")
     (ROOT / "builds/test-artifacts").mkdir(parents=True, exist_ok=True)
     output = Path(tempfile.mkdtemp(prefix="session-load-", dir=ROOT / "builds/test-artifacts"))
     with socket.socket() as sock:

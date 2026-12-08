@@ -6,11 +6,13 @@ limits: [PROGRESS](PROGRESS.md). Historical plans and unselected ideas are in
 
 ## Now
 
-Live PCS inspection: the iPhone is responding again, but its direct neighbour
-path to ThinkPad repeatedly fails. Phone logs show Wi-Fi/cellular-fallback and
-metadata-only path notifications repeatedly resetting direct paths/Reception.
-Review reset triggers and ThinkPad ICE reachability before changing UI logic;
-these observations do not establish which physical network carried audio.
+PCS iPhone investigation: the network-change reset policy is fixed in source;
+metadata/cellular-fallback changes with the same Wi-Fi addresses preserve working
+paths. Build/restart the phone app to verify this stops neighbour-list cycling.
+The phone–ThinkPad direct link still fails; recheck after that update using CLI
+`inspect device --state` and `inspect logs --tail`. Do not change the UI to show
+non-neighbours: its list intentionally shows accepted local neighbours. New
+Inspect state reads and setup diagnostics require updated target runtimes.
 
 The retained 16-Device failure is traced to stale capture monitors during
 off-air; monitor cleanup and pending-stop reconciliation are fixed locally.

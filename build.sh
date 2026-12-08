@@ -3,8 +3,19 @@
 set -euo pipefail
 ROOT=$(cd "$(dirname "$0")" && pwd)
 PLATFORM=$(uname -s)
+if [ "$#" -gt 1 ]; then echo 'Only one target argument is supported.' >&2; exit 2; fi
+TARGET=${1:-all}
+cli_settings() {
+  mkdir -p "$ROOT/builds/CLI"
+  cp "$ROOT/src/device/configuration/device.config" "$ROOT/builds/CLI/device.config"
+}
 case "$PLATFORM" in
   MINGW*|MSYS*|CYGWIN*)
+    case "$TARGET" in
+      -h|--help) echo 'Usage: ./build.sh [all|windows|--core] (host runtime, CLI, Reception and audio engine; no apps)'; exit 0 ;;
+      all|windows|--core) ;;
+      *) echo 'Usage: ./build.sh [all|windows|--core]' >&2; exit 2 ;;
+    esac
     # Windows (Git Bash): pinned OTP/rebar3, the core and the audio engine.
     python "$ROOT/scripts/platforms/Windows/setup.py"
     OTP="$ROOT/builds/intermediates/Windows/otp"
@@ -14,25 +25,27 @@ case "$PLATFORM" in
     MIX_REBAR3="$TOOLS/rebar3" bash "$ROOT/services/reception/build.sh"
     python "$ROOT/scripts/place-elixir-runtime.py"
     python "$ROOT/scripts/platforms/Windows/build-engine.py"
+    cli_settings
     chmod +x "$ROOT"/aliases/*
     echo "BEAM Audio build complete: windows. Artifacts: $ROOT/builds"
     exit 0 ;;
 esac
-TARGET=${1:-all}
 case "$PLATFORM" in
   Linux)
-    USAGE='Usage: ./build.sh [all|linux] (Erlang core and Device Web; no native audio)'
+    USAGE='Usage: ./build.sh [all|linux|--core] (host core, CLI and Device Web; --core also builds local Reception; no native audio)'
     case "$TARGET" in
       -h|--help) echo "$USAGE"; exit 0 ;;
       all|linux) ;;
+      --core) TARGET=linux ;;
       *) echo "$USAGE" >&2; exit 2 ;;
     esac
     ;;
   Darwin)
     case "$TARGET" in
-      -h|--help) echo 'Usage: ./build.sh [all|mac|ios] (default: all; iOS device runtime)'; exit 0 ;;
+      -h|--help) echo 'Usage: ./build.sh [all|mac|ios|--core] (default: all; --core builds host regression prerequisites, skipping iOS)'; exit 0 ;;
+      --core) TARGET=mac ;;
       all|mac|ios) ;;
-      *) echo 'Usage: ./build.sh [all|mac|ios]' >&2; exit 2 ;;
+      *) echo 'Usage: ./build.sh [all|mac|ios|--core]' >&2; exit 2 ;;
     esac
     if [ -z "${DEVELOPER_DIR:-}" ] && [ -d /Applications/Xcode.app/Contents/Developer ]; then
       export DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer
@@ -41,7 +54,6 @@ case "$PLATFORM" in
     ;;
   *) echo 'This script supports Linux, macOS and Windows (Git Bash).' >&2; exit 2 ;;
 esac
-if [ "$#" -gt 1 ]; then echo 'Only one target argument is supported.' >&2; exit 2; fi
 if [ "$PLATFORM" = Linux ]; then
   for tool in erl elixir mix rebar3 python3; do
     if ! command -v "$tool" >/dev/null; then
@@ -52,7 +64,8 @@ if [ "$PLATFORM" = Linux ]; then
 fi
 export REBAR_CACHE_DIR="$ROOT/builds/intermediates/rebar-cache"
 (cd "$ROOT" && rebar3 compile)
-if [ "$PLATFORM" = Darwin ]; then
+cli_settings
+if [ "$PLATFORM" = Darwin ] || [ "${1:-}" = --core ]; then
   bash "$ROOT/services/reception/build.sh"
 fi
 python3 "$ROOT/scripts/place-elixir-runtime.py"
