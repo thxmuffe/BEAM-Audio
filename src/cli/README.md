@@ -367,13 +367,12 @@ the latest readings, including full Device IDs. `--json` also emits the first
 Session in its existing format and adds a `sessions` array for multiple
 Sessions. Colours can be disabled with `NO_COLOR=1`.
 
-The continuous Monitor receives changing active meters with its reports; it
-does not repeatedly request meter gossip. Explicit one-shot reads can request it. Peak levels
-appear in dBFS in the Mic, Speaker, and On air columns when they fit. Recent mean delay reports appear
-in the Delay column. A tilde marks older reports and a dash means a report
-is unavailable. Cached meters age locally and are not presented as fresh readings.
-Remote Devices publish meters when their Inspect policy
-is Always. Use `--metrics` to include detailed local diagnostics.
+Meters come only with each collected graph: every Device reports its own in
+its graph report; levels are never gossiped. Peak levels appear in dBFS in the
+Mic, Speaker, and On air columns when they fit. The Delay column shows a
+Device's mean delay only while it asks for a higher Response time (see
+[Session time](../../docs/SESSION_TIME.md)). A tilde marks older reports and a
+dash means a report is unavailable. Use `--metrics` to include detailed local diagnostics.
 Use `beamaudio inspect device --deviceid ID` for detailed remote diagnostics
 under the Device's Inspect policy.
 

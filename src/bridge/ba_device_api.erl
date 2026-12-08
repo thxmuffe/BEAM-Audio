@@ -195,10 +195,7 @@ command(#{<<"method">> := <<"microphone_live">>,<<"enabled">> := B}) when is_boo
     ok=ba_device_config:take_control(microphone,B),ba_settings:put(mic_live,B);
 command(#{<<"method">> := <<"speaker_mute">>,<<"muted">> := B}) when is_boolean(B) ->
     ok=ba_device_config:take_control(speaker,not B),
-    Old=ba_settings:get(muted,false),
-    ok=ba_settings:put(muted,B),
-    case B=/=Old of true -> ba_audio_observer:request_levels();false -> ok end,
-    ok;
+    ok=ba_settings:put(muted,B);
 %% The window's own state (which page is open) is a Device setting like the rest.
 command(#{<<"method">> := <<"ui_get">>}) -> {ok,ba_settings:get(ui,#{})};
 command(#{<<"method">> := <<"ui_set">>,<<"key">> := <<"view">>,<<"value">> := View}) ->

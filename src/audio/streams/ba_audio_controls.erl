@@ -37,8 +37,7 @@ apply_request(microphone,Desired) ->
     stop_capture(microphone,Desired);
 apply_request(speaker,Desired) ->
     ok=ba_device_config:take_control(speaker,Desired),
-    ok=ba_settings:put(muted,not Desired),
-    ba_audio_observer:request_levels().
+    ok=ba_settings:put(muted,not Desired).
 
 stop_capture(_,true) -> ok;
 stop_capture(Kind,false) -> ba_audio_capture:stop_confirmed(Kind).

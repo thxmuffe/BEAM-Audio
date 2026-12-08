@@ -230,10 +230,6 @@ local_playback(Known,Active,Failed,#{active := Old,started := Previous,failed :=
         true ->
             Revision=max(erlang:system_time(microsecond),maps:get(revision_playback,S)+1),
             ba_gossip:promise(<<"playback">>,#{<<"playing">> => Playing,<<"failed">> => Failed,<<"started">> => Started}),
-            case Playing=/=(Old=/=[]) of
-                true -> ba_audio_observer:request_levels();
-                false -> ok
-            end,
             Next#{revision_playback := Revision,playback_states :=
                 States#{Self => #{playing => Playing,failed => Failed,revision => Revision}}};
         false -> Next
@@ -260,11 +256,12 @@ schedule(#{trickle := T,timer := Old}=S) ->
 cancel_report_timer(undefined) -> ok;
 cancel_report_timer({_,Timer}) -> erlang:cancel_timer(Timer).
 
-%% This Device's newest batch, as an observation for the Session. While the
-%% network settles the batch is measured and discarded. Only the slowest
-%% recent delay sets the response time, so a Device clearly faster than one
-%% heard in the last ?FRESH_MS stays quiet: reports stop growing with
-%% Devices squared.
+%% This Device's newest batch, kept locally. While the network settles the
+%% batch is measured and discarded. The Session hears it only as a cry for
+%% help: when this delay with Automatic's margin is above the Response time in
+%% force, so the setting must rise. Otherwise the Device stays quiet, also
+%% while it plays; a cry repeats only if the delay changes or ?REPORT_REFRESH_MS
+%% passes. Lowering uses the writer's own measurements.
 report(Measurement,S) ->
     case {Measurement,now_utc() < maps:get(settle_until,S)} of
         {{0,_},_} -> S;
@@ -272,15 +269,14 @@ report(Measurement,S) ->
         {{Count,Sum},false} ->
             Rev=max(now_utc(),maps:get(report_revision,S)+1),
             Mean=Sum/Count,Now=now_ms(),
-            #{entries := Heard}=Observations=maps:get(observations,S),
-            Slower=case ba_observations:slowest(Observations#{entries := maps:remove(maps:get(self,S),Heard)},
-                                                now_utc()-?FRESH_MS) of
-                {Slowest,_} -> Mean<Slowest-?REPORT_CHANGE_NS;
-                undefined -> false
+            {Target,Threshold}=target(Mean),
+            Help=case effective_offset(S) of
+                Current when is_integer(Current) -> Target>Current+Threshold;
+                _ -> true
             end,
-            Send=not Slower andalso case maps:get(last_sent,S,undefined) of
+            Send=Help andalso case maps:get(last_sent,S,undefined) of
                 undefined -> true;
-                {Previous,At,N} -> N<2 orelse abs(Mean-Previous)>=?REPORT_CHANGE_NS orelse Now-At>=?REPORT_REFRESH_MS
+                {Previous,At,_} -> abs(Mean-Previous)>=?REPORT_CHANGE_NS orelse Now-At>=?REPORT_REFRESH_MS
             end,
             Next=case Send of
                 true ->
@@ -363,11 +359,14 @@ finish_analysis(_,_,S) -> S.
 estimate(#{observations := Observations}) ->
     case ba_observations:slowest(Observations,now_utc()-?FRESH_MS) of
         undefined -> undefined;
-        {Mean,Latest} ->
-            Delay=Mean/1000000,
-            Margin=300*math:log(1+Delay/200),
-            {min(?MAX_MS,max(?MIN_AUTOMATIC_MS,round(Delay+Margin))),max(25,round(Margin/4)),Latest}
+        {Mean,Latest} -> {Target,Threshold}=target(Mean),{Target,Threshold,Latest}
     end.
+
+%% The Response time a mean delay (ns) needs, and the change worth making.
+target(Mean) ->
+    Delay=Mean/1000000,
+    Margin=300*math:log(1+Delay/200),
+    {min(?MAX_MS,max(?MIN_AUTOMATIC_MS,round(Delay+Margin))),max(25,round(Margin/4))}.
 
 effective_offset(#{requested := undefined,offset_ms := Offset}) -> Offset;
 effective_offset(#{requested := Offset}) -> Offset.

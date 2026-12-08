@@ -81,15 +81,10 @@ OS audio (Core Audio, WASAPI, AAudio/Oboe, PipeWire)
   source, and `speaker` on the final mix submitted to the output driver.
   All use dBFS. No entry is returned when the path has no fresh measurement.
   The OTP audio observer makes one read for all paths and caches it for the
-  local Device snapshot and Session level gossip. Engine commands and level
-  snapshots use the same control connection; PCM remains in the native engine.
-- A signed `levels_interest` note comes from the metrics monitor (at most
-  once a second) and speaker switches. The first active audio publication
-  also requests the same refresh in its signed publication note.
-  Each Device sees a distinct interest once and may publish one signed
-  `levels` note with fresh values. The monitor reads those notes from its
-  cache. Old measurements keep their ages across new interests and audio
-  transitions. Devices share levels only with Session-wide Inspect permission.
+  local Device snapshot. Engine commands and level snapshots use the same
+  control connection; PCM remains in the native engine.
+- Levels are never gossiped. Other Devices see a Device's meters only in its
+  graph report, when they collect a graph (the UI graph, the CLI Monitor).
 
 - **Crashes.** Let it crash. The supervisor restarts the engine; the crash
   report, with stack trace, is posted to Session chat.

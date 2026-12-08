@@ -17,10 +17,6 @@ snapshot(#{metrics := Metrics}=Options) when is_boolean(Metrics) ->
         _ -> undefined
     end,
     ShowLevels=Metrics orelse maps:get(<<"levels">>,Options,false)=:=true,
-    case ShowLevels andalso maps:get(state,Session)=:=authorized of
-        true -> ba_audio_observer:request_levels();
-        false -> ok
-    end,
     Limit=case maps:get(<<"peer_limit">>,Options,infinity) of
         Cap when is_integer(Cap),Cap>0 -> Cap;
         _ -> infinity
@@ -35,11 +31,13 @@ snapshot(#{metrics := Metrics}=Options) when is_boolean(Metrics) ->
             {[local_row(Self,Metrics)|[maps:get(Id,Heard) || Id <- take(Limit,Peers)]],Names};
         _ -> {[local_row(Self,Metrics)],#{}}
     end,
-    Rows=case ShowLevels of
-        true ->
-            Levels=ba_audio_observer:session_levels(),
+    Graph=graph_fields(GraphRead,Session,Present),
+    %% Meters arrive only with a collected graph: each Device reports its own.
+    Rows=case {ShowLevels,Graph} of
+        {true,#{graph := Collected}} ->
+            Levels=ba_connection_map:reported_levels(Collected),
             [meter_row(Row,maps:get(Id,Levels,#{})) || #{id := Id}=Row <- ReadRows];
-        false -> ReadRows
+        _ -> ReadRows
     end,
     Reports=ba_response_time:delay_reports(),
     Privileges=case maps:get(state,Session) of
@@ -48,7 +46,6 @@ snapshot(#{metrics := Metrics}=Options) when is_boolean(Metrics) ->
     end,
     Devices=[maps:merge(named(Row#{privileges => maps:get(Id,Privileges,[])}),maps:get(Id,Reports,#{}))
         || #{id := Id}=Row <- Rows],
-    Graph=graph_fields(GraphRead,Session,Present),
     Base=#{session => Session,device => Self,clock => maps:get(clock,Local),devices => Devices,
       recent_gossip => ba_gossip:recent_trace(),gossip_stats => ba_gossip:trace_stats(),gossip_transport => ba_gossip:transport_stats(),
       state => maps:get(state,Session),observed_at_ms => erlang:system_time(millisecond)},

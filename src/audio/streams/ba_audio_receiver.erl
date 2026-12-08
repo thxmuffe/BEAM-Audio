@@ -167,7 +167,7 @@ on_call({register,Pid},_,#{sources := Sources} = S) when is_pid(Pid),node(Pid)=:
         false = maps:is_key(Key,Sources),
         _ = ba_stream_format:offer(Key,maps:get(incarnation,Offer),Offer),
         Ref = monitor(process,Pid),Entry = #{pid => Pid,monitor => Ref,offer => Offer},
-        {reply,ok,announce_publication(Key,map_size(Sources)=:=0,S#{sources := Sources#{Key => Entry}})}
+        {reply,ok,announce_publication(Key,S#{sources := Sources#{Key => Entry}})}
     catch throw:on_air_required -> {reply,{error,on_air_required},S};
           _:_ -> {reply,{error,invalid_or_duplicate_publication},S} end;
 on_call({contract,Direction,Peer,Key,Id,Revision},_,#{contracts := Contracts} = S) ->
@@ -731,11 +731,6 @@ receive_publication(Peer,#{<<"source">> := Key,<<"revision">> := Rev}=Body,#{pub
         false -> S;
         true ->
             Next=S#{publications := Known#{Ref => Body}},
-            %% A new source asks Devices allowed to see meters to report them.
-            case allowed(Ref,Next) andalso maps:get(<<"refresh_levels">>,Body,false) of
-                true -> ba_audio_observer:levels_interest();
-                false -> ok
-            end,
             follow_pause(Ref,offer(Ref,update_lapse(Ref,Next)))
     end.
 
@@ -808,16 +803,14 @@ remove_offer({Peer,Key}=Ref,#{offers := Offers}=S) ->
         false -> S
     end.
 
-announce_publication(Key,S) -> announce_publication(Key,false,S).
-
-announce_publication(Key,Refresh,#{sources := Sources}=S) ->
+announce_publication(Key,#{sources := Sources}=S) ->
     Wire=case maps:find(Key,Sources) of
         {ok,#{offer := Offer}} -> ba_stream_format:offer(Key,maps:get(incarnation,Offer),Offer);
         error -> null
     end,
-    ba_gossip:promise(<<"publication:",Key/binary>>,#{<<"offer">> => Wire,<<"refresh_levels">> => Refresh}),
-    %% This Device's own meters too, as a new source starts.
-    case Refresh of true -> ba_audio_observer:levels_interest();false -> ok end,
+    %% refresh_levels is always false: meters are no longer gossiped. The field
+    %% stays because older Devices require it in a publication.
+    ba_gossip:promise(<<"publication:",Key/binary>>,#{<<"offer">> => Wire,<<"refresh_levels">> => false}),
     S.
 
 session() ->

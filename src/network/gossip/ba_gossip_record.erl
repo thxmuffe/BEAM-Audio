@@ -86,9 +86,7 @@ topic(<<"here">>) -> #{subject => self,lifetime => 10000,delivery => neighbour,r
 topic(<<"playback">>) -> #{subject => self,lifetime => infinity,delivery => neighbour,check => fun playback/1};
 topic(<<"publication:",Source/binary>>) when byte_size(Source)>0,byte_size(Source)=<128 ->
     #{subject => self,lifetime => infinity,check => fun(V) -> publication(Source,V) end};
-topic(<<"levels">>) -> #{subject => self,lifetime => 5000,check => fun levels/1};
 %% Each request for fresh meters names when it was made, so each is news.
-topic(<<"levels_interest">>) -> #{subject => session,lifetime => 5000,check => fun interest/1};
 topic(<<"response">>) -> #{subject => session,lifetime => 160000,news => true,check => fun response/1};
 %% The privileges this Device holds (PLAN 4d): a promise nobody checks.
 topic(<<"privileges">>) -> #{subject => self,lifetime => infinity,check => fun privileges/1};
@@ -194,16 +192,6 @@ publication(Source,#{<<"offer">> := Offer,<<"refresh_levels">> := Refresh}=V) wh
         null when not Refresh -> ok;
         #{<<"source">> := Source,<<"kind">> := <<"catalog.offer">>} -> ba_stream_format:validate(Offer)
     end.
-levels(#{<<"levels">> := Levels,<<"sampled_at_ms">> := Time}=V)
-        when map_size(V)=:=2,is_integer(Time),Time>0,Time=<9007199254740991,
-             is_map(Levels),map_size(Levels)>0,map_size(Levels)=<3 ->
-    maps:foreach(fun(Key,#{<<"peak_db">> := Peak,<<"rms_db">> := Rms,<<"meter_age_ms">> := Age}=Level) ->
-        true=lists:member(Key,[<<"speaker">>,<<"microphone">>,<<"broadcast">>]),
-        true=map_size(Level)=:=3,
-        true=is_number(Peak) andalso Peak>= -96 andalso Peak=<48,
-        true=is_number(Rms) andalso Rms>= -96 andalso Rms=<Peak,
-        true=is_integer(Age) andalso Age>=0 andalso Age=<1000
-    end,Levels),ok.
 privileges(#{<<"held">> := Held}=V) when map_size(V)=:=1 -> true=ba_privileges:valid(Held),ok.
 privilege_answer(#{<<"held">> := Held}=V) when map_size(V)=:=1,is_boolean(Held) -> ok;
 privilege_answer(#{<<"held">> := Held,<<"wish_revision">> := Rev}=V)
@@ -224,6 +212,5 @@ wish_forwarding(<<"response_setting">>) -> always;
 wish_forwarding(_) -> until_handled.
 chat(#{<<"text">> := Text}=V) when map_size(V)=:=1,is_binary(Text),byte_size(Text)>0,byte_size(Text)=<?CHAT_MAX ->
     true=is_list(unicode:characters_to_list(Text)),ok.
-interest(#{<<"requested_ms">> := At}=V) when map_size(V)=:=1,is_integer(At),At>0 -> ok.
 response(#{<<"count">> := N,<<"sum_ns">> := Sum}=V) when map_size(V)=:=2,
     is_integer(N),N>0,N=<1000000,is_integer(Sum),Sum>=0,Sum=<9007199254740991 -> ok.

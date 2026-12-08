@@ -3,7 +3,7 @@
 %% cross a JSON boundary without carrying worker state or credentials.
 -module(ba_connection_map).
 -export([local/0,snapshot/0,changed_fields/1,merge/1,statistics/1,report/0,decode_report/3]).
--export([session/0,session/1,start_collect/2,finish_collect/1,with_presence/3,encode_report/1]).
+-export([session/0,session/1,start_collect/2,finish_collect/1,with_presence/3,encode_report/1,reported_levels/1]).
 
 local() ->
     case snapshot() of
@@ -34,16 +34,18 @@ collect_session(Idle,Max,Limit) ->
 %% empty collector state; no Session-wide reports are retained between calls.
 session({wait,Ms}) when is_integer(Ms),Ms>0,Ms=<120000 -> collect_session(Ms,Ms,infinity).
 
-%% Use already published readings; opening the graph does not request meters.
+%% Meters come only with collected reports (each Device's own), never gossip.
 with_local_levels(#{neighbour_graph := #{nodes := Nodes},stream_graph := #{nodes := StreamNodes}}=Graph,Self) ->
-    Now=erlang:system_time(millisecond),
-    Gossip=maps:map(fun(_,#{<<"levels">> := L,<<"sampled_at_ms">> := At}) ->
-        age_levels(L,max(0,Now-At))
-    end,ba_gossip:values(<<"levels">>)),
     Own=own_levels(),
-    Levels=maps:merge(Gossip,maps:get(node_levels,Graph,#{})),
+    Levels=reported_levels(Graph),
     Combined=case map_size(Own) of 0 -> Levels;_ -> Levels#{Self => Own} end,
     Graph#{node_levels => maps:with(Nodes++StreamNodes,Combined)}.
+
+%% Each reporting Device's meters, as sampled when it answered.
+reported_levels(Graph) ->
+    maps:filter(fun(_,Levels) -> map_size(Levels)>0 end,
+        maps:map(fun(_,Device) -> maps:get(<<"levels">>,maps:get(<<"audio">>,Device,#{}),#{}) end,
+            maps:get(devices,Graph,#{}))).
 
 %% This Device's fresh meters (at most a second old), from its local graph section.
 own_levels() ->
@@ -56,8 +58,6 @@ own_levels() ->
         (maps:with([<<"peak_db">>,<<"rms_db">>,<<"meter_age_ms">>],Meter))#{<<"meter_age_ms">> := MeterAge+Age}} ||
         {Key,#{state := running,meter := #{<<"meter_age_ms">> := MeterAge}=Meter}} <- maps:to_list(Audio),MeterAge+Age=<1000]).
 
-age_levels(Levels,Elapsed) ->
-    maps:map(fun(_,Level) -> Level#{<<"meter_age_ms">> := maps:get(<<"meter_age_ms">>,Level)+Elapsed} end,Levels).
 
 %% Run the topology request alongside the caller's presence request.
 %% Done when every Device a report names as a neighbour has reported too, else at Max.

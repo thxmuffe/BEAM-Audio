@@ -66,12 +66,15 @@ the one gossip pattern ([architecture](ARCHITECTURE.md#session-gossip-the-river)
   `response` note with the count, the sum and a revision (its Session time in
   milliseconds). Reports are timed by Trickle (`ba_trickle`, RFC 6206): the
   Device's first active subscription starts the 250 ms interval, which doubles
-  up to 3 s. A batch is sent when it changed by 25 ms or after 6 s, but not
-  while the Device is more than 25 ms faster than another Device's report from
-  the last 12 s: only the slowest listeners set the response time, and
-  reports from everyone would grow with Devices squared (1.44M arrivals in
-  110 s at 150 Devices, 2026-12-06). When the slow report ages out, the
-  others report again. Reporting stops with the last stream.
+  up to 3 s. Batches are measured locally; the Session hears one only as a
+  cry for help: when the Device's delay plus Automatic's margin is above the
+  Response time in force, so the setting must rise. It repeats while the delay
+  changes by 25 ms, or every 6 s while help is still needed. A Device whose
+  audio arrives in time stays quiet, also while playing (gossip should be
+  quiet when nothing changes; reports from everyone grew with Devices squared,
+  1.44M arrivals in 110 s at 150 Devices, 2026-12-06). Lowering the setting
+  uses only the writer's own measurements. Reporting stops with the last
+  stream.
 - `ba_observations` keeps the newest batch per Device. For diagnostics, it
   weights each batch by age with a 20 s half-life and discards batches below
   1% weight. Automatic adjustment uses the slowest listener average from

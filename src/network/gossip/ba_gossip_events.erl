@@ -29,8 +29,6 @@ deliver(#{author := A,topic := <<"device">>,value := #{<<"name">> := Name}}) ->
 deliver(#{author := A,topic := <<"playback">>,value := V,revision := R}) ->
     ba_response_time:remote_playback(A,V#{<<"revision">> => R});
 deliver(#{topic := <<"publication:",_/binary>>}=R) -> audio_event(publication_event(R));
-deliver(#{author := A,topic := <<"levels">>,value := V}) -> ba_audio_observer:reported_levels(A,V);
-deliver(#{topic := <<"levels_interest">>}) -> ba_audio_observer:levels_interest();
 deliver(#{author := A,topic := <<"response">>,value := V,revision := R}) ->
     ba_response_time:reported(A,V#{<<"revision">> => R});
 %% An orderly departure ends the neighbour relationship; no online heartbeat.

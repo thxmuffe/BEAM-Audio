@@ -1,5 +1,24 @@
 # Current implementation and validation
 
+## Quiet gossip: no level notes, delay reports only as a cry for help — 2026-12-09
+
+Devices no longer gossip `levels` or `levels_interest`: any watcher (UI,
+CLI Monitor) made every Device announce its meters to the whole Session up to
+once a second. Graph and Monitor levels now come from each Device's own graph
+report. Older Devices' level notes are rejected as unknown topics. The
+publication record keeps `refresh_levels` (always false) so older Devices
+still accept publications.
+
+`response` delay reports are sent only when a Device's delay plus Automatic's
+margin exceeds the Response time in force (was: every 6 s from the slowest
+listeners even when nothing changed). Automatic can still raise the setting at
+once; lowering now uses only the writer's own measurements.
+
+Remaining timed gossip during steady playback: none found in standby routing
+(one active route, one held). The duplicate-detection feed mode still resumes
+a held route every 5 s to test it (`ba_audio_feed` `?PROBE_MS`); it is used
+for inputs registered without a standby flag. Not changed; needs a decision.
+
 ## TURN relay, path diagnostics and Reception pings — 2026-12-08/09
 
 Both iPhones never became neighbours of the ThinkPad (on a work network). The
