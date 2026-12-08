@@ -11,8 +11,10 @@ case "$PLATFORM" in
     TOOLS="$ROOT/builds/intermediates/tools"
     export PATH="$OTP/bin:$TOOLS/elixir/bin:$PATH" REBAR_CACHE_DIR="$ROOT/builds/intermediates/rebar-cache" MIX_HOME="$TOOLS/mix" HEX_HOME="$TOOLS/hex"
     (cd "$ROOT" && "$OTP/bin/escript.exe" "$ROOT/builds/intermediates/tools/rebar3" compile)
+    MIX_REBAR3="$TOOLS/rebar3" bash "$ROOT/services/reception/build.sh"
     python "$ROOT/scripts/place-elixir-runtime.py"
     python "$ROOT/scripts/platforms/Windows/build-engine.py"
+    chmod +x "$ROOT"/aliases/*
     echo "BEAM Audio build complete: windows. Artifacts: $ROOT/builds"
     exit 0 ;;
 esac
@@ -50,6 +52,9 @@ if [ "$PLATFORM" = Linux ]; then
 fi
 export REBAR_CACHE_DIR="$ROOT/builds/intermediates/rebar-cache"
 (cd "$ROOT" && rebar3 compile)
+if [ "$PLATFORM" = Darwin ]; then
+  bash "$ROOT/services/reception/build.sh"
+fi
 python3 "$ROOT/scripts/place-elixir-runtime.py"
 if [ "$PLATFORM" = Linux ]; then
   (cd "$ROOT/src/webapp" && rebar3 compile)
@@ -63,4 +68,5 @@ fi
 if [ "$TARGET" = all ] || [ "$TARGET" = ios ]; then
   python3 "$ROOT/scripts/platforms/iOS/prepare-runtime.py" --target device
 fi
+chmod +x "$ROOT"/aliases/*
 echo "BEAM Audio build complete: $TARGET. Artifacts: $ROOT/builds"

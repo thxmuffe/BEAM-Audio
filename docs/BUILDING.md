@@ -6,25 +6,26 @@ artifacts live under each repository's `builds/` directory.
 
 ## Root build commands
 
-Both repositories have one `build.sh` for Linux, macOS and Windows (Git Bash).
+The root entry points are `OpenSound/build` and `BEAM-Audio/build.sh` for
+Linux, macOS and Windows (Git Bash). The workspace command `build` selects OpenSound.
 There are no PowerShell scripts or `.cmd` build wrappers.
 They work from any current directory; run the script belonging to the repository
 you want to build. **OpenSound always invokes the matching BEAM-Audio root build
 first and stops if it fails.** Core builders never require product sources.
 
-From either repository on macOS:
+From OpenSound on macOS (use `./build.sh` instead for the core from BEAM-Audio):
 
 ```sh
-./build.sh          # core targets / products for both Mac and physical iPhone
-./build.sh mac      # Mac only
-./build.sh ios      # physical iPhone only
-./build.sh --help
+./build          # products for both Mac and physical iPhone
+./build mac      # Mac only
+./build ios      # physical iPhone only
+./build --help
 ```
 
-From either repository on Windows (Git Bash, e.g. the VS Code terminal):
+From OpenSound on Windows (Git Bash, e.g. the VS Code terminal):
 
 ```sh
-./build.sh
+./build
 ```
 
 In BEAM-Audio these prepare/compile the core runtime and the native audio
@@ -48,7 +49,7 @@ location for product scripts. Windows root commands currently use the pinned
 private OTP/native runtime prepared in BEAM-Audio/builds.
 
 Validation of these wrappers: Bash syntax/help and fail-fast orchestration
-review on Mac. Windows builds run through `build.sh` (Git Bash), which
+review on Mac. Windows product builds run through `build` (Git Bash), which
 delegates to Python.
 
 
@@ -84,7 +85,7 @@ STUN for that run.
 ## Linux
 
 Install the tools listed in the [Linux quick start](../README.md#cloud-and-linux-quick-start).
-Run `./build.sh` from either checkout. BEAM-Audio compiles the Erlang core and
+Run `./build` from OpenSound or `./build.sh` from BEAM-Audio. BEAM-Audio compiles the Erlang core and
 Device Web and stages the Elixir runtime. OpenSound runs the sibling build first
 and then assembles its web UI in `OpenSound/builds/WebApp/`. Neither build starts
 services or produces a native Linux audio app.
@@ -106,6 +107,28 @@ and Xcode command-line tools. On Windows the build fetches the pinned OTP/rebar3
 and Elixir 1.20.5 (precompiled for OTP 29) itself. Pinned downloads go
 to the ignored `builds/`. Core compile does not need OpenSound. Use the CLI
 (`scripts/cli/beamaudio`) to inspect Devices.
+
+On macOS and Windows, `OpenSound/build` and `BEAM-Audio/build.sh` also compile the local
+Reception and its dependencies into `BEAM-Audio/builds/Reception/mix/dev`.
+`scripts/regress-test 16 5` uses the existing builds and starts a separate local
+Reception with the test's settings; it does not fetch dependencies or compile.
+Production Reception is built separately by its Docker build.
+
+Open the parent folder containing both checkouts in VS Code. Its
+`.vscode/settings.json` adds `${workspaceFolder}/BEAM-Audio/aliases` to new
+integrated terminals on Windows and macOS. Then `build`, `beamaudio`,
+`regress-test 16 5`, `bazure`, `test-all` and `start-web` work from any directory within those terminals.
+`build` runs OpenSound's `build` and forwards its arguments (for example,
+`build --help` or `build web`). After changing
+the settings, close old terminals and create a new terminal. Builds do not
+modify shell profiles or the user's or system's PATH. `bazure` runs the sibling
+OpenSound checkout's `azure-lab.py`; set `OPENSOUND_ROOT` to use a different checkout.
+
+`test-all --list` lists the test catalog; `test-all` runs automatic tests and
+`test-all --all` includes regressions. `start-web` runs the existing product Web
+development launcher (including its frontend build steps). Device operations
+such as `beamaudio web`, `beamaudio monitor` and `beamaudio inspect` already use
+the `beamaudio` command and need no separate aliases.
 
 Elixir is needed for one library: ex_ice, the ICE agent of the OTP layer's
 direct paths, pure BEAM code, Apache-2.0. rebar3 builds it through
@@ -134,11 +157,11 @@ Unsigned compilation does not install the app or prove playback.
 ## Windows
 
 The build fetches the pinned OTP/rebar3 itself (BEAM-Audio
-`scripts/platforms/Windows/setup.py`). From the OpenSound checkout, run `./build.sh` in Git Bash. Open the output at
+`scripts/platforms/Windows/setup.py`). From the OpenSound checkout, run `./build` in Git Bash. Open the output at
 `builds/Windows/OpenSound/OpenSound.exe`.
 
 `build.py` is the single Python backend. Optional terminal usage:
-`python build.py --test` or Git Bash `./build.sh windows --test`. The build and a fresh MSVC launcher/
+`python build.py --test` or Git Bash `./build windows --test`. The build and a fresh MSVC launcher/
 identity-helper compilation were validated on Windows.
 
 Windows packages the shared frontend and BEAM Device runtime through DeviceWeb in
