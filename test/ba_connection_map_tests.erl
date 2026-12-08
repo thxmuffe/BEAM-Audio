@@ -44,6 +44,15 @@ graph_nodes_carry_audio_measurements_test() ->
     TooLong=Remote#{<<"audio_measurements">> := #{<<"speaker_start_ms">> => lists:duplicate(17,hd(History))}},
     ?assertEqual(error,ba_connection_map:decode_report(ba_connection_map:encode_report(TooLong),Peer,<<"session">>)).
 
+%% LAN addresses travel with the node for the graph header; only IPv4 text passes.
+graph_nodes_carry_lan_addresses_test() ->
+    Peer=binary:copy(<<"B">>,64),
+    Remote=(snapshot(Peer,[],[]))#{<<"relayed">> => [],<<"addresses">> => [<<"192.168.1.20">>]},
+    {ok,Decoded}=ba_connection_map:decode_report(ba_connection_map:encode_report(Remote),Peer,<<"session">>),
+    {ok,#{devices := #{Peer := #{<<"addresses">> := [<<"192.168.1.20">>]}}}}=ba_connection_map:merge([Decoded]),
+    [?assertEqual(error,ba_connection_map:decode_report(ba_connection_map:encode_report(Remote#{<<"addresses">> := Bad}),Peer,<<"session">>))
+     || Bad <- [[<<"fe80::1">>],[<<"<b>">>],lists:duplicate(5,<<"10.0.0.1">>),<<"10.0.0.1">>]].
+
 %% The clock travels with the node; a report without it (an older Device) still decodes.
 graph_nodes_carry_the_clock_test() ->
     Peer=binary:copy(<<"B">>,64),

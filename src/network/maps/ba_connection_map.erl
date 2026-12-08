@@ -87,7 +87,8 @@ with_presence(#{devices := Devices,neighbour_graph := #{nodes := Neighbours}=Nei
       stream_graph := StreamGraph#{nodes := lists:usort(Streams++Present)}}.
 
 %% The Monitor shares topology and bounded counters, without local engine IDs
-%% or transport details. The signed answer supplies the Session and Device.
+%% or transport details beyond this Device's LAN addresses (which peers learn
+%% from ICE anyway). The signed answer supplies the Session and Device.
 report() ->
     {ok,Snap}=snapshot(),
     Media=[(maps:with([<<"peer">>,<<"role">>,<<"attempt">>,<<"ssrc">>,<<"open">>,<<"connected">>,<<"held">>],E))#{
@@ -106,7 +107,8 @@ decode_report(Data,Device,Session) ->
     try
         #{<<"at_us">> := At,<<"direct">> := Direct,<<"neighbours">> := Neighbours,<<"relayed">> := Relayed,
           <<"media">> := Media,<<"errors">> := Errors}=Report=ba_cose:decode(report_data(Data)),
-        true=is_integer(At) andalso At>0 andalso map_size(Report)=:=6+map_size(maps:with([<<"audio_measurements">>,<<"audio">>,<<"clock">>,<<"gossip_transport">>],Report)),
+        true=is_integer(At) andalso At>0 andalso map_size(Report)=:=6+map_size(maps:with([<<"audio_measurements">>,<<"audio">>,<<"clock">>,<<"gossip_transport">>,<<"addresses">>],Report)),
+        true=valid_addresses(maps:get(<<"addresses">>,Report,[])),
         true=valid_traffic(maps:get(<<"gossip_transport">>,Report,undefined)),
         true=valid_clock(maps:get(<<"clock">>,Report,#{<<"synchronized">> => false,<<"ntp_readings">> => 0})),
         true=valid_measurements(maps:get(<<"audio_measurements">>,Report,#{})),
@@ -147,6 +149,11 @@ valid_endpoint(#{<<"peer">> := Peer,<<"role">> := Role,<<"attempt">> := Attempt,
 valid_endpoint(_) -> false.
 
 valid_counter(N) -> is_integer(N) andalso N>=0.
+
+valid_addresses(L) when is_list(L),length(L)=<4 ->
+    lists:all(fun(A) -> is_binary(A) andalso byte_size(A)=<15 andalso
+        element(1,inet:parse_ipv4strict_address(binary_to_list(A)))=:=ok end,L);
+valid_addresses(_) -> false.
 
 valid_traffic(undefined) -> true;
 valid_traffic(T) when is_map(T),map_size(T)=:=6 ->
@@ -190,7 +197,16 @@ valid_audio(A) when is_map(A) ->
 valid_audio(_) -> false.
 
 %% The graph is maintained locally before a Monitor asks; requests read it.
-snapshot() -> ba_local_graph:snapshot().
+%% Addresses are read when asked: the graph shows them above each Device.
+snapshot() ->
+    case ba_local_graph:snapshot() of
+        {ok,Snapshot} -> {ok,Snapshot#{<<"addresses">> => addresses()}};
+        Error -> Error
+    end.
+
+%% This Device's usable IPv4 LAN addresses (the ones audio connections use).
+addresses() ->
+    lists:sublist([list_to_binary(inet:ntoa(A)) || {_,_,_,_}=A <- ba_audio_route:interfaces()],4).
 
 %% A publication changes only its own report fields. All reads below are
 %% sections already in the Device mirror, never calls to operational owners.
@@ -357,7 +373,7 @@ add_snapshot(#{<<"device">> := Device,<<"direct">> := Direct,<<"media">> := Work
     end,Neighbours,[{P,direct} || P <- Direct]++[{P,server} || P <- Relayed--Direct]++
         [{P,missing} || P <- Missing]),
     NextMedia=lists:foldl(fun(Worker,Acc) -> add_endpoint(Device,Worker,Acc) end,Media,Workers),
-    {Devices#{Device => maps:with([<<"at_us">>,<<"neighbours">>,<<"errors">>,<<"audio_measurements">>,<<"audio">>,<<"clock">>,<<"gossip_transport">>],Snapshot)},
+    {Devices#{Device => maps:with([<<"at_us">>,<<"neighbours">>,<<"errors">>,<<"audio_measurements">>,<<"audio">>,<<"clock">>,<<"gossip_transport">>,<<"addresses">>],Snapshot)},
      NextNeighbours,NextMedia}.
 
 neighbour_route(Reports) ->
