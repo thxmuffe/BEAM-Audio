@@ -1,5 +1,41 @@
 # Current implementation and validation
 
+## iPhone neighbour follow-up — 2026-12-08
+
+The iPhone subsequently answered fresh collections and bounded log inspection.
+Its report has Mac, Mac Web and the temporary CLI observer as neighbours; neither
+it nor ThinkPad reports a neighbour link to the other. The iPhone's retained
+log explicitly shows ThinkPad path failures and setup deadlines through 21:29:47.
+This is actual path establishment failure, not solely UI list rendering.
+
+At 21:28:44 the iPhone's NWPathMonitor report changed from Wi-Fi to Wi-Fi plus
+cellular fallback and expensive=true. That triggered all direct paths and
+Reception to reconnect. At 21:28:46 another notification with no visible property
+change triggered reconnection again, followed by another description change.
+Earlier records show the same pattern around 19:02. These reports do not prove
+that all audio used cellular; they establish repeated reset triggers while
+Wi-Fi remained listed. Whether reset policy or ICE/network reachability is the
+underlying ThinkPad failure remains to investigate. No runtime policy changed.
+
+## Live neighbour/Device-list investigation — 2026-12-08
+
+Fresh five-second CLI collection of PCS found Mac, Mac Web and ThinkPad, plus
+the temporary audio-disabled CLI observer. All desktop pairs reported direct
+neighbours in both directions. The only reported audio stream was ThinkPad to
+Mac. The known iPhone creator identity did not answer an addressed inspection
+and was absent from collected reports/responders; phone playback reported by
+the owner cannot be verified from these desktop-side observations.
+
+Native Mac logs record Ethernet to Wi-Fi at 21:18:59 local time, another path
+notification at 21:19:01, and the Web neighbour failing at 21:19:11 with setup
+deadline at 21:19:33. Desktop links had recovered by collection. Both Mac and
+Web logs also show repeated failures to the known iPhone identity up to 19:05.
+This establishes real neighbour-path disruption, not only a UI drawing issue;
+iPhone-side background/network/signalling state remains unverified. Native
+media and Erlang signalling use separate transports, so audio can continue
+without healthy neighbour discovery or UI updates. No app/runtime was restarted
+or changed; only the temporary observer was added for read-only inspection.
+
 ## Off-air capture ownership race — 2026-12-08
 
 The retained session-load-z6apba24 logs show that joined and playing passed;

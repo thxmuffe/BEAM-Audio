@@ -6,6 +6,12 @@ limits: [PROGRESS](PROGRESS.md). Historical plans and unselected ideas are in
 
 ## Now
 
+Live PCS inspection: the iPhone is responding again, but its direct neighbour
+path to ThinkPad repeatedly fails. Phone logs show Wi-Fi/cellular-fallback and
+metadata-only path notifications repeatedly resetting direct paths/Reception.
+Review reset triggers and ThinkPad ICE reachability before changing UI logic;
+these observations do not establish which physical network carried audio.
+
 The retained 16-Device failure is traced to stale capture monitors during
 off-air; monitor cleanup and pending-stop reconciliation are fixed locally.
 The cleanup step also accepts the CLI kill command's list reply. Confirm with
