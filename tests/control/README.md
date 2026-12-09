@@ -9,7 +9,7 @@ start their own local Reception (`../Reception/local_reception.py`).
 Devices exchange everything as gossip: promises (what a Device says about
 itself) and observations (what it saw), signed records sent directly between
 Devices once an ICE path exists. Reception only lets a Device into the gossip:
-first contact and path setup. See [TERMINOLOGY](../../docs/TERMINOLOGY.md) and
+first contact and path setup. See [design and terminology](../../docs/DESIGN.md) and
 [PLAN 4b–4c](../../docs/PLAN.md).
 
 ## Quick build verification vs. integration

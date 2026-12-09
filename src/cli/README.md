@@ -46,7 +46,7 @@ user profile's ACL rather than POSIX modes.
 The terminal/embedded monitor shows `Clock`: this Device's UTC, where it read
 it (time server or system clock) and how long ago, with the time server's error
 if it did not answer. Every Device reads UTC itself; see
-[Session time](../../docs/SESSION_TIME.md).
+[Session time](../../docs/DESIGN.md).
 Run Both updates the native apps, not an already-running managed Web Device.
 The Mac Web shortcut now stops the existing named Web Device and starts it again
 with its existing identity and newly built code. CLI users can do the same with
@@ -371,7 +371,7 @@ Meters come only with each collected graph: every Device reports its own in
 its graph report; levels are never gossiped. Peak levels appear in dBFS in the
 Mic, Speaker, and On air columns when they fit. The Delay column shows a
 Device's mean delay only while it asks for a higher Response time (see
-[Session time](../../docs/SESSION_TIME.md)). A tilde marks older reports and a
+[Session time](../../docs/DESIGN.md)). A tilde marks older reports and a
 dash means a report is unavailable. Use `--metrics` to include detailed local diagnostics.
 Use `beamaudio inspect device --deviceid ID` for detailed remote diagnostics
 under the Device's Inspect policy.

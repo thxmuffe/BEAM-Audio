@@ -1,0 +1,606 @@
+# BEAM Audio design
+
+Current design and terminology. It replaces the former ARCHITECTURE, TERMINOLOGY and
+SESSION_* documents, which are archived in `old-stuff/2026-12-09/`. Facts come from the current docs and source (2026-12-09); the last section lists what
+still needs the owner's confirmation.
+
+Naming decisions so far: no "Contract"; "gossip", not "river"; "right", not "privilege"
+(the topics `privileges` and `privilege:` keep their code names until renamed); "inspect"
+is what a Monitor does, not a second name for it; "device graph" for a Device's own
+state; "Session" is to be renamed later, not now.
+
+## 1. What it is
+
+BEAM Audio is a network of Devices that play the same audio at the same time.
+You join with a link and play. There is no configuration and no central server in the
+audio path. Every Device can be a speaker, a source, a microphone or all three, and
+the group calibrates itself.
+
+## 2. Principles
+
+### Values
+
+1. **Playback first.** High quality and completeness come before low latency.
+   Every sample that plays plays in sync, with no gaps. The delay needed for that is
+   one shared, visible setting, the Response time.
+2. **Promises, not commands.** A Device says what it will do and asks others to act.
+   Nobody can order another Device. Rights are promises their holders keep.
+3. **Self-governance.** A Device may always leave. No Device is irreplaceable. There is
+   no master, no clock leader and no owner whose absence stops the group.
+4. **Non-interference.** Messages are whispers. A Device may answer or ignore them.
+   Asking never changes another Device's state by itself.
+5. **Sharing by choice.** People join willingly and stay in control. Default settings
+   automate the work, but the user decides what the Device may be used for, and
+   nothing from outside overrides that.
+
+### Design rules that follow
+
+| Rule | In practice |
+| --- | --- |
+| Non-blocking and concurrent | Nothing waits for an answer. Prefer one-way messages over UDP. Queue or stash work instead of blocking. Slow work runs outside coordinating processes. |
+| Distributed and scalable | Each Device knows itself for certain, trusts its neighbours, and treats everything else as gossip. Nobody relies on reaching every Device: not a Device, not Reception, not the Monitor. Silence means unknown, never gone. |
+| Few obligations | A Device must keep to the Response time and sign its messages. Everything else is optional. |
+| Cheap to run (long-term goal) | Low CPU, memory and battery. Reception only introduces Devices and holds no Session state. A TURN relay carries a stream only for a pair of Devices that cannot connect directly, and is not needed once they can. |
+| One implementation per behaviour | Prefer existing OTP and library mechanisms. No speculative compatibility layers. |
+
+## 3. How it works
+
+**Joining, as it works today.** Holding the invitation link is the only admission.
+1. **Read the link.** `beamaudio://s/<ticket>` holds the creator's key, a nonce, a 128-bit
+   secret and up to four Reception addresses. The Session ID is derived from the creator's
+   key and the nonce.
+2. **Derive the keys.** From the secret the Device derives three things: an *invitation key*,
+   with which it signs its own Device ID. That signed ID is its *join certificate*, and every
+   record it writes carries it, so anyone can check that the author holds the link. An
+   *envelope key* seals Session messages; Reception does not have it. And a *mailbox ID* is
+   the name under which Devices meet at Reception.
+3. **Connect to Reception.** The Device opens an authenticated WebSocket and registers its
+   mailbox. Reception lists the Devices connected under that mailbox right now.
+4. **Search for neighbours.** One Reception call names up to eight contacts. The Device tries
+   them one at a time, about a second each, and may take a slower one that answers later.
+   Each attempt is a setup exchange through Reception (introduction, then a callback with ICE
+   details) that opens a direct path. A search lasts at most 20 s.
+5. **Accept.** Over the new path the two Devices exchange a `neighbour` request and answer
+   (`accepted` or `full`). A Device reserves a slot while its request is open.
+6. **Learn the Session.** The new neighbours send the records still alive: the Session name,
+   rights, publications and chat from the last hour. From then on the Device takes part in
+   gossip. Reception carries no Session state.
+7. **Keep going until there are 4 neighbours** (at most 8). Below target it searches again,
+   waiting 5 s, doubling to 60 s. A Device with no neighbour searches again at once.
+   Settled Devices that lose a neighbour repair the same way.
+
+Nobody knows the whole Session: a Device knows itself, its neighbours, and what gossip has
+brought. There is no member list and no manager.
+
+**Direction (proposed, not built): Reception only for joining.** Today a settled Device keeps its
+Reception connection open and pinged, so Reception's load grows with the number of Devices. The
+proposal, written up in [RECEPTION_PROTOCOL.md](RECEPTION_PROTOCOL.md), makes the load follow the rate of joins:
+- A Device is connected to Reception only while joining or while below its neighbour target.
+- Per Session, Reception lists the Devices connected right now (at most 200, newest first) and
+  gives a joiner up to 8 of them at random. Setup then goes through those live connections, as
+  today.
+- Settled Devices check in briefly (about 30 s) at random times, so a joiner never finds an empty
+  Session. The interval scales with the Session size seen in gossip, so 2 to 4 members are
+  connected on average at any size. A check-in also renews TURN credentials.
+- After joining, setup for further paths travels over neighbour links, and TURN covers paths
+  that cannot connect directly.
+- Many Reception instances can serve different Sessions with no shared state, chosen by the
+  invitation or by a hash of the Session.
+- Still open: the check-in length and target count, how an instance is chosen, and how long a
+  joiner waits before reporting that no member could be reached.
+
+**Gossip.** Devices make signed records and forward newer ones to their
+neighbours, skipping the one they came from. Each Device keeps its own copy of the
+records still alive. A record is either a *promise* (what a Device says about itself
+or sets for the Session) or an *observation* (what a Device saw about another or the
+Session). The topic of a record fixes its scope, route and lifetime. Routine state
+follows changes; nothing polls the whole Session. Silence alone never means a Device
+left.
+
+**Audio.** A publisher announces a Source with a promise. Listeners find a feed through their
+neighbours, then set up a media path with the provider. The native engine does everything
+with the sound; Erlang only controls it. See section 6.
+
+**Time.** Every Device reads UTC for itself. Listeners place each stream on their own clock
+and play it one shared Response time after it was captured. See section 5.
+
+**Leaving.** A Device may leave at any time. A failed path is not a departure. Removing an
+unwanted Device (Kick and Ban) is to be designed.
+
+## 4. Components and roles
+
+### Device
+
+One identity (an Ed25519 key) and its local runtime, settings and consent. It runs
+anywhere: phone, computer, headless box. It may have a screen, Wi-Fi, LAN or Bluetooth,
+or none of them. It can hold several Sessions at once, each isolated, so leaving one
+never stops another's audio. A Device is a speaker, a source, a microphone or any mix,
+as its user allows.
+
+### App structure
+
+- **Control layer (Erlang/OTP).** One BEAM VM per Device. It owns trust, keys,
+  neighbours, routes, the Session clock, stream setup and supervision. It decides;
+  it does not touch audio.
+- **Audio engine (C++).** Executes. It never decides policy. One codebase, with a
+  small shell per platform for the OS audio API.
+- **UI.** Shows state and submits commands through the Device API. It holds no policy
+  and carries no audio.
+- **One program.** The headless `beamaudio` CLI and the apps behave identically and
+  load configuration the same way. The CLI also serves a UI interface, so there is one
+  product.
+- **Device graph.** Each Device keeps a structured mirror of its own state. It is that
+  Device's part of the network graph. The whole network graph exists only when someone
+  collects the Devices' graphs.
+
+### Communication
+
+The gossip layer: signed records, promises and observations, forwarding and handling.
+It carries control, setup and chat, never audio.
+
+### Audio network
+
+Stream management, packet encoding, relay, mixer with fades and levels, rerouting and
+the timing described above. It is built on the engine, and Erlang controls it.
+
+### Reception
+
+An Erlang web service (WebSocket). It authenticates a Device, keeps live mailboxes,
+introduces Devices that are connected now, and passes bounded opaque setup messages
+between them. It issues time-limited TURN credentials. It keeps no Session membership
+or history, does not read signed contents, and is never in the audio path.
+
+### Monitor
+
+An ordinary Device used for diagnosis, started with the `beamaudio` CLI. Inspecting is
+what it does. It sends one request that spreads through gossip, so every Device that receives
+it may answer with its device graph, and it merges the answers that arrive before its deadline
+(10 s by default, 120 s at most). It may finish early once every Device named in the answers
+has answered. A Device that does not answer is unknown, not absent. The Monitor cannot
+command anyone, and what it gathers is not stored as Session history.
+
+### Vocabulary
+
+| Term | Meaning |
+| --- | --- |
+| Device | One identity and its local runtime |
+| Session | The namespace of an invitation; not a separate service |
+| Invitation | The link; a bearer credential naming the Session and its Receptions |
+| Neighbour | A Device with a direct link to this one |
+| Promise | A signed record a Device makes about itself or sets for the Session |
+| Observation | A signed record about what a Device saw |
+| Source, Subscription | Published audio, and a listener's intent to receive it |
+| Media Session | A temporary native transport attempt for one stream |
+| Response time | Shared delay from capture to playback |
+| Right | What a Device may do in a Session (`grant`, `on_air`, `ban`); a promise its holder keeps |
+| Device graph | A Device's structured mirror of its own state |
+| Network graph | Device graphs collected from whoever answers |
+| Consent | The user's local permission for microphone or system audio |
+| Reception | Introduction and routing service |
+
+## 5. Time
+
+Time is its own section because gossip and playback both use it.
+
+**No master clock.** Every Device reads UTC for itself. Its clock process starts from the
+system clock at once, then asks an NTP server (default `ntp.metas.ch`) every 5 minutes.
+A reading is four SNTP queries, and the reply with the shortest round trip wins. Corrections
+up to 50 ms are slewed (500 ppm); larger ones step. The clock reads again after a resume
+or a network change. UTC needs to be only roughly right (millisecond accuracy is enough),
+because playback does not compare two Devices' UTC.
+
+**Session time** is that UTC reading. Gossip uses it as the revision of every record.
+
+**Placing a stream.** Each listener measures each stream's sender directly:
+- the sender's RTCP sender reports (every 250 ms) give a line from stream position to
+  Session time;
+- the listener also sends the sender a clock probe every 250 ms (four timestamps, as in
+  NTP) to correct the offset of those reports.
+
+The listener maps the line onto its own audio clock. Erlang gives the engine the
+mapping `session_ns = host_ns × (1 + ppm) + offset`, refreshed on each clock reading.
+The engine follows it by changing rate, never by a step.
+
+**Response time.** Every speaker plays a sample at its capture time on its sender's line
+plus the Response time.
+- It is a Session setting: `response_ms` from 0 to 5,000, plus whether it is Automatic.
+- New Sessions start Automatic at 1,500 ms. OpenSound offers Automatic, 350 ms and 5 s.
+- Each playing Device measures, in its engine, how late audio arrives. It reports to the
+  Session only when its delay plus a margin is above the current setting, so a Device
+  whose audio arrives in time stays silent.
+- Automatic takes the slowest listener's recent average `d`, aims at `d + margin` with
+  `margin = 300 × ln(1 + d/200)` ms, stays within 400 ms to 5 s, and rises at once but
+  falls only after the lower value has held for 10 s.
+- The grant holder with the lowest Device ID writes automatic changes. If it is offline,
+  Automatic holds its last value.
+
+## 6. Audio
+
+Erlang decides and the engine executes. No sample and no encoded packet passes through
+Erlang, and no decision is made in C++.
+
+### 6.1 The central idea: audio that is placed, not streamed
+
+Most audio systems play packets in the order they arrive. A jitter buffer smooths the
+arrival times, and arrival decides when a sound plays. The stream is a pipe.
+
+BEAM Audio does not work like that. **An audio packet is an object with a time and a
+duration.** It says "these 4 ms belong at this moment on the Session's timeline". It may
+reach a Device by any path, in any order, at any moment. The only requirement is that it
+arrives before its moment, so the listener can write it into the right place in its output
+buffer. The speaker then reads the buffer by the clock, not by arrival.
+
+Think of numbered seats in a theatre. People can arrive in any order and by any door, as long
+as they arrive before the curtain. The seat number decides where each one sits, not the order
+they came in. A late arrival cannot take another's seat and push everyone along; that seat
+stays empty.
+
+For each packet, in practice:
+1. It carries a timestamp on its sender's timeline, and a duration of 192 frames.
+2. The listener converts that timestamp to a time on its own output clock:
+   capture time on the sender's line plus the Response time.
+3. The packet is decoded into the ring buffer at that slot.
+4. The output callback reads the slot when the clock reaches it.
+
+**What this makes possible**
+- **Any path, any order.** Relays, a standby path and several providers all feed the same
+  buffer. A duplicate is harmless, because the first copy to arrive fills the slot and
+  later copies are dropped.
+- **Sync comes from the clock, not from the stream.** Every Device plays the same sample
+  at the same moment even though their packets took different routes and arrived at
+  different times.
+- **The Response time is the budget.** It is the time a packet has to find its way: more
+  hops, a resend, a slower path. A larger budget means more paths and recoveries succeed.
+  This is why latency is secondary.
+- **Lateness is the only fault.** A packet that misses its moment is lost and its slot
+  plays as silence with a fade. It never delays the audio after it, and playback does not
+  wait or stretch for a missing packet. (Slow clock drift is a separate matter, handled by
+  the resampler in 6.7.)
+- **Recovery is simple.** A resent packet goes into the same slot it always belonged to.
+
+**Why nothing else may change this.** Relaying, multiple providers, backup paths, loss
+recovery, the shared Response time and per-listener synchronization all rest on this one
+rule. Playing packets in arrival order, or adding an adaptive jitter buffer, would break
+all of them at once. It is not an implementation detail and cannot be swapped out.
+
+**Direction (planned, not built).** The packet is meant to become an audio object in the
+fuller sense: it also has a place. Each Device would play it out of the speaker its 3D
+location target calls for, at the moment the timeline gives it. Packets would travel
+various paths, reach Devices eventually and on time, and be arranged per timecode and other
+processing before output. Today only the time and duration exist; there is no location.
+
+### 6.2 The audio engine
+
+**Process.** On macOS, Windows and Linux the engine is its own OS process. Erlang starts it
+as a port (`spawn_executable`, 4-byte length-prefixed messages) and it exits when Erlang's
+side closes, with a parent-PID watch on Windows. On iOS, which cannot spawn processes, it
+runs on its own thread inside the app with the same messages, so an engine crash ends the app.
+
+**Where it lives.** `native/audio_engine/core` is one codebase for every platform. A small
+shell per platform (`platforms/macOS`, `iOS`, `Windows`, `Linux`) owns permissions, the audio
+session and the device callbacks, and calls two functions: `ba_engine_render` and
+`ba_engine_capture`, each with the callback's host time. An Erlang process (`ba_audio_engine`)
+owns the engine and is linked to it. It starts on first use under the Session's audio
+supervisor.
+
+**What it can do.**
+- Receive: UDP and ICE, SRTP, replay and duplicate detection, FLAC decoding, loss recovery,
+  the timestamp ring buffer, clock mapping, one resampling stage, mixing with fades, meters.
+- Send: capture ring, FLAC encoding, SRTP sending, sender reports.
+- Relay: forward authenticated packets to downstream connections.
+- Report counters, levels and duplicate observations.
+
+**How it obeys.** Erlang sends small commands with an `id`: `start_speaker`, `stop_speaker`,
+`start_capture`, `stop_capture`, `connect`, `remote`, `disconnect`, `route`, `clock_map`,
+`volume`, `delay`, `status`, `levels`, `response`, `hold_output` (keep the output open while a stream
+is meant to play), `forward_route` and `upstreams` (relay targets and sources) and
+`connection_stats`. Each is answered `ok` or `error` with that `id`.
+The engine also sends unsolicited events, such as `capture_started`.
+
+**Non-blocking in practice.**
+- The audio callback and the packet loop never allocate, lock or throw.
+- Capture hands samples to the packet thread through a lock-free ring.
+- Erlang does not wait for audio; it sends a command and carries on with the reply later.
+- Duplicate-packet metadata is recorded without waiting for the reporter.
+- One read gets all levels, cached for the Device graph.
+- A failed stream signal is simply retried on the next tick.
+- ICE restarts make before break: the old path keeps carrying audio until the new one connects.
+
+### 6.3 How a stream is set up
+
+1. **Publish.** The user allows a microphone, or system audio with the `on_air` right. The
+   publisher's Erlang starts a source and the engine's capture, then makes a promise
+   `publication:<source>` holding the source descriptor and its incarnation.
+2. **Find a feed.** A listener's Erlang asks its neighbours for the stream with a `seek`
+   record, repeated every 500 ms and forwarded neighbour to neighbour up to 8 hops. Devices
+   that have the stream answer with a `feed` record whose status is `confirmed`, or `capacity` when they are full. The publisher answers directly if it is
+   reachable; so can another listener that already receives it. The listener keeps up to two
+   providers: it plays from the first confirmed one and holds the second as standby.
+3. **Listener speaks first.** For each provider the listener asks its engine for an ICE
+   connection, then sends an addressed `listen:<source>` record: the incarnation, an
+   attempt ID, an ephemeral X25519 public key and the ICE description.
+4. **Provider answers.** It checks its own consent and the incarnation, asks its engine for
+   an ICE connection, and answers with `stream:<source>`: its own key, the stream's SRTP key
+   wrapped with the agreed secret (ECDH, HKDF-SHA256, ChaCha20-Poly1305), the SSRC, rate, a
+   recent stream position and packet index, and its ICE description. Or it answers with a
+   refusal and a reason. One stream key per capture lets the provider encrypt each packet once
+   for all receivers.
+5. **Connect.** Both engines run ICE and pick a path, then SRTP flows. Packets that arrive
+   before the first sender report are dropped. Playback starts once the stream is placed on
+   the listener's clock.
+6. **Hold and release.** The listener sends a signed `flow:<source>` record to tell a provider to hold or release
+   the standby path while keeping ICE open.
+
+Who orders what: each Erlang orders only its own engine. The two engines never talk except
+over ICE and SRTP. Erlang on each side talks to the other only through addressed gossip
+records. Setup is bounded: signalling repeats every second until answered, and a worker that
+has not opened in 15 s is stopped.
+
+### 6.4 How a stream ends
+
+- **The listener stops** (pause, unsubscribe, consent withdrawn): `listen:` becomes null,
+  the provider closes the attempt, and the engine fades the stream out and removes it once
+  silent, within 300 ms.
+- **The source goes off air:** `publication:` becomes null and listeners stop. Capture stop
+  waits up to 2 s for the engine to confirm; each native cleanup command takes up to 1 s.
+- **Source changes** (a new incarnation, withdrawn permission) fence the old media. Recovery
+  negotiates a fresh attempt instead of replaying stale buffers. The provider accepts the new
+  attempt without waiting for the old ICE connection to fail.
+- **Failure:** a lost transport is not a new publication. ICE consent checks find a dead path
+  in 4 to 6 s and the standby takes over.
+- **Network change:** the listener starts a new connection (ICE restart) and the provider
+  follows. Playback continues from the same buffer.
+
+### 6.5 Backup paths and relaying
+
+A listener can receive the same stream over more than one path. All paths feed one receiver,
+which authenticates, deduplicates and replays packets by SSRC, so extra copies do no harm.
+The listener's Erlang decides which paths should send. It tells a provider with an addressed
+record: `flow:<source>` to hold or resume in the ordinary case, or `observation:<source>`
+(`duplicate` or `needed`) in the several-providers case. A held path keeps its ICE
+connection open and only stops sending audio.
+
+**Ordinary subscription: one active path, one held standby.**
+- The listener opens the first confirmed provider for playback and opens a second one in a
+  held state if another provider is available.
+- If the active path closes or stops delivering, the listener resumes the standby at once.
+  It does not wait for ICE to declare the path dead.
+- A held path is not tested; the switch happens only when the active path fails.
+
+**Several providers feeding one receiver: hold what adds nothing.**
+- The engine reports each duplicate packet with its reason (`replay` or `too_old`), which
+  connection delivered the first copy, and whether that first copy arrived in time.
+- A path is a candidate for holding when it delivers the same packets later than another
+  path. The evidence is 16 consecutive packets within a 250 ms window, always with the same
+  faster path ahead. Any gap or a different winner resets the count.
+- Then the listener tells the slower provider to hold. Nothing is lost, because the faster
+  path already supplied every packet on time.
+- A held path is tested every 5 s: the longest-held one is resumed for a moment so the
+  evidence can be collected again. A resume is repeated on the next two ticks in case the
+  addressed record was lost, and a later hold cancels the repeats. If the path is still only
+  adding duplicates it is held again; if it now supplies packets in time, it stays.
+
+**Relaying.** A listener can also relay. A receiver forwards authenticated packets, without
+decoding them, to the downstream connections configured for the stream (and its standby
+ones). Streams therefore spread as a tree and the publisher need not send to every
+listener. Relays answer retransmission requests from their own history.
+
+### 6.6 Packet recovery
+
+Lost packets are recovered by asking for them again.
+- A receiver notices gaps in the 16-bit RTP sequence numbers and sends a NACK (`BANK`, SSRC,
+  count, up to 64 sequence numbers). It asks once per connection the stream arrives on,
+  30 ms apart.
+- The sender, or a relay, resends from its history of the last 512 packets, about 2 s at
+  250 packets per second, exactly as first sent.
+- Recovery works within the Response time. A packet that does not arrive in time plays as
+  silence with a fade, and playback resumes in sync.
+
+### 6.7 Packets, headers and buffering
+
+**On the wire.** Each packet is one RTP packet protected by SRTP.
+- RTP version 2, payload type 96, a 12-byte header. SSRC identifies the stream; the 16-bit
+  sequence number orders it; the 32-bit timestamp counts samples at the stream's own rate.
+- The payload is one FLAC block: 192 frames of stereo, 24-bit audio (4 ms at 48 kHz, 250
+  packets per second). The rate is the capture device's own, any standard FLAC rate from
+  8 to 192 kHz; the sender never converts it.
+- A block of incompressible noise is nearly raw, about 1.2 kB with headers. That is the
+  largest size that crosses TURN and tunnels without fragmenting, so blocks do not grow.
+- SRTP uses AES-CM-128 with HMAC-SHA1-80. Late joiners receive the sender's 48-bit packet
+  index so they can synchronise libsrtp's rollover counter before the first packet.
+- Control packets on the same connection: SRTCP sender reports every 250 ms, clock probes,
+  and NACKs.
+
+**From the network to the speaker.**
+1. The packet thread authenticates and deduplicates the packet, then decodes the FLAC block.
+2. It places the samples in a ring buffer indexed by RTP timestamp. The ring holds the
+   longest Response time (5 s) plus 0.25 s.
+3. The output callback reads by time: the sample's time on the sender's line, plus the
+   Response time, converted to this Device's hardware clock. A fixed delay on a shared clock
+   removes the need for adaptive jitter buffering.
+4. One resampler (libsamplerate) converts from the stream's rate to the output device's. It
+   slews by at most 1,000 ppm to follow clock drift.
+5. A hole or overlap of more than 5 ms in the device's timeline, or an error above 20 ms,
+   moves the player to the right position once, with a crossfade.
+6. The mixer fades every change in 20 ms. It averages the streams it plays, keeping the final
+   mix in full scale, and the speaker meter measures that mixed signal.
+
+**On the sending side.** The capture callback writes into a lock-free ring (65,536 frames).
+The packet thread encodes FLAC blocks, sends SRTP packets and keeps a history for resends.
+The sender follows its device clock as a line on Session time. It leaves a hole as missing
+blocks and drops repeated frames.
+
+### 6.8 ICE, STUN, TURN and coturn
+
+- **Where they run.** Media paths use libjuice in the engine. Gossip paths between
+  neighbours use the `ex_ice` library in the Erlang layer. Both take the same STUN and TURN
+  settings.
+- **ICE** gathers candidate addresses (local, public via STUN, relayed via TURN), checks
+  pairs and picks a path. Each sender and receiver pair has its own connection.
+- **STUN** tells a Device its public address. The default server is
+  `stun.l.google.com:19302`.
+- **TURN** relays media for pairs that cannot connect directly, such as symmetric carrier
+  NAT or Wi-Fi that isolates clients. Reception gives connected Devices time-limited TURN
+  credentials, renewed at half their lifetime.
+- **coturn** is the TURN server software we run (see deployment).
+- **Network changes.** A Device checks its addresses every 2 s, and at once on iPhone path
+  notifications. Tunnel interfaces (VPNs, Xcode's link) are ignored. A change starts an ICE
+  restart.
+- **Diagnosis.** When a direct path fails, check the ICE log for `relay:` candidates first.
+
+## 7. Implementation
+
+### 7.1 Process hierarchy of one Device
+
+```
+ba_device_sup                     rest_for_one: later children depend on earlier ones
+├─ ba_settings
+├─ Registry (ba_registry)         registrations; watched by ba_registry_watch
+├─ ba_registry_watch
+├─ ba_permission_pg               pg group for permissions
+├─ ba_published_state             pg group for publications
+├─ ba_local_graph                 the device graph: this Device's mirror of its own state
+├─ ba_device_config
+├─ ba_saved_sessions              Session links saved for return
+├─ ba_reception_sup               one_for_one; one ba_reception_connection per Reception URL
+└─ ba_sessions_sup                one_for_all: both restart together
+   ├─ ba_session_trees_sup        one_for_one; one tree per open Session
+   │  └─ ba_session_sup <id>      one_for_one
+   │     ├─ ba_gossip_store       records kept for this Session
+   │     ├─ ba_reception          mailbox and routing for this Session
+   │     ├─ ba_join               joining; starts the runtime below
+   │     └─ ba_session_runtime_sup   rest_for_one, stops when ba_session ends
+   │        ├─ ba_session         membership; neighbour search and repair (module ba_neighbours) run inside it
+   │        ├─ ba_gossip          forwards records between neighbours
+   │        ├─ ba_session_device_sup  rest_for_one
+   │        │  ├─ ba_session_device_handler
+   │        │  ├─ ba_session_device_worker_sup   local audio attempts; children built by the handler
+   │        │  └─ ba_audio_observer
+   │        ├─ ba_reads           signed requests and answers
+   │        ├─ ba_quiescence      bounded collections
+   │        ├─ ba_direct_path     paths to neighbours
+   │        ├─ ba_playback_control
+   │        ├─ ba_chat
+   │        ├─ ba_response_time   Response time measurement and policy
+   │        ├─ ba_clock_sup → ba_clock
+   │        └─ ba_audio_sup       started on demand
+   │           ├─ ba_audio_engine    owns the native engine (a port, or in-process on iOS)
+   │           ├─ ba_audio_receiver
+   │           ├─ ba_audio_source    one per published Source
+   │           └─ ba_media_session   one per stream being received
+   └─ ba_sessions                 coordinator; saves and restores Session trees
+```
+
+Rules: use supervisors, links and monitors for local lifetimes. Never persist PIDs,
+sockets, buffers or monotonic deadlines. Slow work runs in tracked jobs that report back
+to their owner, and a closed Session rejects their late results.
+
+### 7.2 Records
+
+Every gossip record is a signed COSE Sign1 object, signed under the domain
+`beamaudio-gossip-record/v4:` plus the Session ID. Fields: `author` (key), `join` (the
+author's join certificate), `topic`, `value`, `revision`, and `subject` for topics
+addressed to a Device. `revision` is the author's Session time in milliseconds and must
+increase strictly. Newer revisions replace older ones. A record dated up to 5 minutes ahead
+is accepted.
+
+| Topic | About | Lifetime | Delivery |
+| --- | --- | --- | --- |
+| `device` | self | until replaced | neighbours only |
+| `here` | self (orderly leave) | 10 s | neighbours only |
+| `privileges` (a Device's rights) | self | until replaced | gossip |
+| `wish:<what>` | self | until answered | gossip |
+| `privilege:<…>` (a right given or taken) | a Device | until replaced | gossip |
+| `ban` | a Device | until replaced | gossip |
+| `session_name`, `response_setting` | the Session | until replaced | gossip |
+| `publication:<source>` | self | until replaced | gossip |
+| `playback` | self | until replaced | neighbours only |
+| `response` | the Session | 160 s | gossip |
+| `chat:<id>` | the Session | 1 hour | gossip |
+| `path` | a Device | 60 s | setup |
+| `neighbour_search`, `neighbour_callback` | self, a Device | 20 s | introduction, setup |
+| `neighbour` | a Device | 8 s | neighbours only |
+| `listen:<source>`, `stream:<source>` | a Device | until replaced | addressed |
+| `flow:<source>`, `observation:<source>`, `seek:<source>`, `feed:<source>` | a Device | 60 s | addressed |
+| `kept:<promise>` | a Device | until replaced | gossip |
+| `request:<id>`, `answer:<id>:<n>` (a read of one Device's private state) | a Device | 60 s | addressed |
+| `playback_step`, `playback_result` | a Device | 30 s, 60 s | gossip |
+| `collect_request:<id>` | the Session | up to the longest allowed collection | gossip |
+| `collect_answer:<id>[:<n>]` | a Device | up to the longest allowed collection | addressed |
+
+Size limits: a topic name at most 160 bytes. A signed record is at most 1,090 bytes
+(`RECORD_MAX`) so that it fits one datagram; nothing is split. Within that, a chat line is at
+most 800 bytes and a path's candidates 640 in all; an answer block holds 760 bytes. A datagram
+on a direct path is at most 1,200 bytes, and a packet through Reception at most 32,768. Streams offer the format `engine_flac_srtp_v3`.
+
+### 7.3 Protocols
+
+Wire formats, keys and the join certificate, and the rules for rights and Session settings are in
+[PROTOCOL.md](PROTOCOL.md).
+
+| Layer | Protocol |
+| --- | --- |
+| Device ↔ Reception | WebSocket (wss), Ed25519 challenge, domain `beamaudio-reception/v1:`; capability-addressed mailboxes; bounded opaque envelopes |
+| Neighbour links | ICE direct paths (Erlang side) carrying signed gossip records |
+| Media (section 6) | ICE (libjuice) → SRTP (libsrtp) → FLAC (libFLAC), RTCP sender reports every 250 ms, NACK and resend for loss |
+| Erlang ↔ engine | length-prefixed Erlang terms over a port (stdin/stdout, 4-byte header); in-process thread on iOS |
+| Engine ↔ OS | `ba_engine_render` and `ba_engine_capture` with the OS callback's host time |
+| UI ↔ Device | local Device API (HTTP/SSE for web UI, host bridge for apps) |
+
+Media packets are 192 frames (4 ms at 48 kHz). A 24-bit stereo FLAC block that doesn't
+compress is about 1.2 kB with headers, which is the largest datagram that crosses TURN
+and tunnels safely. The media key is made by the sender and delivered wrapped by an
+ECDH/HKDF key from each side's ephemeral X25519 key in the signed stream setup.
+
+### 7.4 Deployment
+
+| Piece | Where | Notes |
+| --- | --- | --- |
+| Reception | Render web service `beamaudio` (Docker, Phoenix/Cowboy) | `wss://beamaudio.onrender.com/reception`. Render's proxy drops a WebSocket idle for about 100 s, so Reception pings each connection every 60–90 s at random times. |
+| TURN | coturn on Azure VM `ba-turn` (resource group `ba_turn`, Sweden Central, size Standard_D1_v2, address 135.116.68.230; checked running on 2026-12-09) | The only inbound rule opens UDP 3478 and 49160–49200; there is no SSH. Render takes no public UDP, hence the separate VM. Reception needs `BA_TURN_SECRET` (no trailing newline), `BA_TURN_HOST` and `BA_TURN_LOCAL=0`. |
+| Clock | NTP (`ntp.metas.ch` by default) | Four queries per reading, shortest round trip wins, every 5 minutes. |
+| Apps | iOS, macOS, Windows | Linux has a no-sound lab shell; Android is not implemented. |
+
+### 7.5 Timing constants (current values)
+
+Neighbour search 20 s, retry backoff 5 s doubling to 60 s; pending direct path 12 s;
+Reception connection 5 s, handshake 10 s, retries 0.5 s to 10 s; feed requests every
+500 ms; stream setup 15 s; collections idle 2 s, at most 10 s by default (120 s cap);
+promise lapse 45 s. These are maximum waits, not delays added to successful work.
+
+## 8. Limitations and restrictions
+
+- **Not proven:** playback alignment across physical speakers. The checks measure
+  software timing only.
+- **Not implemented:** Android; Linux hardware audio; Reception that serves only joins
+  (settled Devices still hold a WebSocket and a ping today).
+- **Servers:** one Reception instance and one TURN VM. They are single points of failure
+  for joining and for strict-NAT paths. Every relayed stream passes through the TURN VM, so
+  its bandwidth is paid for by whoever runs it. The relay is a fallback, not part of the
+  design's cost model, but where many Devices sit behind carrier NAT or isolating Wi-Fi it
+  carries real traffic.
+- **Strict NATs and mobile data:** some networks, such as a school or work network, make
+  every direct path fail, and the mobile-data failure is still under investigation.
+- **iPhone:** the engine runs in the app's process, so a crash ends the app. Background
+  audio keeps the app alive only while an audio session stays active. The engine holds a
+  silent output open for that reason, and the OS won't let a background app open a new
+  session.
+- **Updates:** Devices should be updated together; the stream format name changes with
+  incompatible versions.
+- **Privacy:** gossip is sealed for the Session, but Reception still sees who connects,
+  when, and from which address. The invitation is a bearer credential: anyone holding the
+  link can join and read the Session. PRIVACY.md is more cautious than the code (open point 2).
+- **Trust:** rights are promises. Peers check that messages are authentic and
+  admitted, not that the claimed right was truly granted.
+- **Removing Devices:** Kick and Ban are to be designed.
+- **Peak levels:** under investigation; see the planned unit test.
+
+## 9. Open points for the owner
+
+1. **Kick and Ban:** to be designed.
+2. **Update PRIVACY.md.** The code seals Session messages with a key Reception does not have
+   (`ba_authentication`). PRIVACY.md says control messages are not necessarily hidden from the
+   Reception operator, which is more cautious than the code.
+3. **Backup path behaviour** in section 6.5 comes from reading `ba_audio_feed`,
+   `ba_stream_routing` and the engine's receiver, not from running them. The 16 packets,
+   250 ms and 5 s values are constants in that code. Test it before trusting it?

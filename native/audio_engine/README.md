@@ -85,9 +85,9 @@ and launch instructions are in [macOS](../../../OpenSound/docs/MACOS_APP.md),
 [iOS](../../../OpenSound/docs/iOS/README.md) and
 [Windows](../../../OpenSound/docs/Windows/README.md).
 
-Current contracts: [streams](../../docs/SESSION_STREAMS.md),
+Current contracts: [audio](../../docs/DESIGN.md),
 [audio engine](../../docs/AUDIO_ENGINE.md),
-[clock](../../docs/SESSION_TIME.md), [architecture](../../docs/ARCHITECTURE.md).
+[time](../../docs/DESIGN.md).
 See [current limits](../../docs/PROGRESS.md).
 
 The Device's supervised `ba_audio_observer` samples existing audio/clock state

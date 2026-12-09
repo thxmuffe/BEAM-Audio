@@ -39,7 +39,7 @@ Source: [Device reads](../src/device/requests/ba_reads.erl) and
 
 | Timing | Current value | Purpose and evidence |
 | --- | --- | --- |
-| Feed request spacing | 500 ms | Spaces requests to neighbours; the listener seeks up to two upstream providers. See [Session streams](SESSION_STREAMS.md). |
+| Feed request spacing | 500 ms | Spaces requests to neighbours; the listener seeks up to two upstream providers. See [audio design](DESIGN.md). |
 | Feed search retry | 2 s | Repeats discovery while seeking a provider. Exact value's rationale is unrecorded. |
 | Stream setup | 15 s | Stops a media worker that has not opened. Exact value's rationale is unrecorded. |
 | Stream signalling repeat | 1 s | Repeats stream setup signalling until answered. Exact value's rationale is unrecorded. |

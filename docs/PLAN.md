@@ -1,6 +1,6 @@
 # Current plan
 
-Current design: [ARCHITECTURE](ARCHITECTURE.md). Implemented work and validation
+Current design: [design](DESIGN.md). Implemented work and validation
 limits: [PROGRESS](PROGRESS.md). Historical plans and unselected ideas are in
 [old stuff](old-stuff/2026-12-07/README.md); they are not current requirements.
 

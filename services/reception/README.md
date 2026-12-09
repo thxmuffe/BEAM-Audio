@@ -5,7 +5,7 @@ The current Phoenix/WebSocket service uses `ba_reception_sessions`; core Recepti
 configuration is `BA_RECEPTION_BIND` / `BA_RECEPTION_PORT` (or conventional `PORT`). Existing
 hosted service addresses remain unchanged. Authentication and mailbox wire fields are stable transport contracts.
 See [naming/migration](../../docs/NAMING.md) and
-[canonical terminology](../../docs/TERMINOLOGY.md).
+[terminology and design](../../docs/DESIGN.md).
 
 ## Stable transport boundary
 
@@ -29,7 +29,7 @@ routing infrastructure. Neither service needs a Python bridge. There is no
 change to the public service URL. The v3 reusable-invitation extension adds
 capability-scoped live mailbox lookup; it does not elect Owners, claim names,
 restore authority, store Sessions or prevent simultaneous starters. See
-[membership semantics](../../docs/SESSION_MEMBERSHIP.md).
+[membership semantics](../../docs/PROTOCOL.md).
 
 The Phoenix/Cowboy host supervises Erlang relay workers. Each Device keeps an
 outbound WebSocket connection for introductions and encrypted control messages.

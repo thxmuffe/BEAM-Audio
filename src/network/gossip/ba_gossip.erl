@@ -1,4 +1,4 @@
-%% The Session's one gossip pattern (PLAN 4b; TERMINOLOGY "promises and
+%% The Session's one gossip pattern (PLAN 4b; DESIGN "promises and
 %% observations"). One process per Session scope owns every record this
 %% Device knows; it does not know what any of them means.
 %%
@@ -19,7 +19,7 @@
 %% Session setting, a grant holder answers about that Device, a ban names the
 %% Device asked to leave. Everyone keeps them, so every Device shows the same
 %% state; only the Device a record is about acts on it. Nobody waits for a
-%% reply (ARCHITECTURE "one way").
+%% reply (DESIGN "one way").
 %%
 %% Neighbour searches spread with a small hop budget. Callbacks are addressed.
 %% ba_gossip_record defines the record rules. ba_gossip_events hands each
@@ -55,7 +55,7 @@ promise(Topic,Value) -> cast({make,self,Topic,Value}).
 %% This Device's observation of a Device (its ID) or of the Session (session).
 observe(Subject,Topic,Value) -> cast({make,Subject,Topic,Value}).
 %% ---- Kept promises -------------------------------------------------------------------
-%% One rule for every promise others act on (TERMINOLOGY "kept promises"):
+%% One rule for every promise others act on (DESIGN "kept promises"):
 %%   - A Device that depends on another's promise and finds it not kept (it
 %%     cannot open that Device's stream, say) observes so once, naming the
 %%     promise's revision (kept/3). Finding it kept is observed too.

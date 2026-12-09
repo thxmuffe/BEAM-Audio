@@ -41,7 +41,7 @@ raises the delay quickly and waits for a sustained improvement before lowering
 it.
 Passing a numeric `offset_ms` to `offset` pins that delay. Passing `"automatic"`
 restarts adjustment at 1,500 ms after a fixed setting. The mode travels with signed Session
-settings. See [timing](../docs/SESSION_TIME.md).
+settings. See [timing](../docs/DESIGN.md).
 
 Compile with `rebar3 compile` here. Run repository EUnit checks with `rebar3 eunit`
 from this directory; see [builds](../docs/BUILDING.md). Use private persistent `BA_STATE_DIR` and
@@ -69,10 +69,9 @@ Contracts and local consent gate Workers independently of admission. Shared
 clock targets remain in Erlang; native hosts process and transport audio. Reception provides
 connection authentication, live mailbox lookup and bounded opaque routing.
 
-Read [architecture](../docs/ARCHITECTURE.md),
-[membership](../docs/SESSION_MEMBERSHIP.md),
-[streams](../docs/SESSION_STREAMS.md),
-[timing](../docs/SESSION_TIME.md) and [current limits](../docs/PROGRESS.md).
+Read [design](../docs/DESIGN.md),
+[protocol details](../docs/PROTOCOL.md),
+[audio and time](../docs/DESIGN.md) and [current limits](../docs/PROGRESS.md).
 
 ## Parallel web Sessions
 

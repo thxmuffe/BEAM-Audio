@@ -5,7 +5,7 @@ permalink: /privacy/
 
 # OpenSound Privacy Policy
 
-**Last updated: 14 November 2026**
+**Last updated: 9 December 2026**
 
 **Controller and developer:** Paavo Penttilä (individual developer, Finland)  
 **Privacy contact:** [thxmuffe@hotmail.com](mailto:thxmuffe@hotmail.com)
@@ -28,11 +28,13 @@ The app is not designed to use personal data for advertising or behavioral profi
 
 ## Where information goes
 
-OpenSound uses a Reception service to introduce devices and relay some control messages. The Reception can process routing information and the control messages it forwards. **Control messages are not necessarily end-to-end encrypted from the Reception operator.** Network transport uses encryption for public Reception connections.
+OpenSound uses a Reception service to introduce devices to each other. Reception sees your device's public key, your network address, when you connect, which session mailbox you use, and the size and destination of the messages it passes on. Session messages, including chat, are encrypted with a key derived from the invitation link, which Reception does not have, so Reception cannot read them. Anyone who holds the invitation link can read the session's messages, so share it only with people you trust. Network transport to Reception also uses encryption.
 
-Audio uses device-to-device transport where supported. Depending on transport and network conditions, connection paths may vary. Other session participants necessarily receive the information you choose to share with them.
+Audio travels directly between devices where possible, encrypted. Devices you connect to learn your network address as part of setting up the connection. When no direct connection is possible, the audio passes through a relay server run by the developer. The relay sees network addresses and how much data passes, but cannot decrypt the audio. Other session participants necessarily receive the information you choose to share with them.
 
-The Reception is currently hosted by an external hosting provider. Its provider may process infrastructure and security logs under its own service arrangements. Hosting and diagnostic retention settings must be confirmed before the first public release.
+To set up connections and keep time, your device also contacts third-party servers, which therefore see your network address: a public STUN server (by default one operated by Google) and a public time server (by default ntp.metas.ch).
+
+Reception is hosted by Render and the relay by Microsoft Azure. Both providers may keep infrastructure and security logs under their own terms. Hosting and diagnostic retention settings must be confirmed before the first public release.
 
 ## Storage and retention
 

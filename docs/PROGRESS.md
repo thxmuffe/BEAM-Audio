@@ -487,7 +487,7 @@ that retention discrepancy is recorded separately, with no Ban behaviour change.
 This is the current summary, not the historical work log. Full prior notes,
 including validation limits and unselected proposals, are in
 [old stuff](old-stuff/2026-12-07/PROGRESS.md). Current design is
-[ARCHITECTURE](ARCHITECTURE.md); next work is [PLAN](PLAN.md).
+[design](DESIGN.md); next work is [PLAN](PLAN.md).
 
 ## Documentation and leftover cleanup — 2026-12-07
 
