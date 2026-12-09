@@ -87,7 +87,7 @@ own_source_is_promised_on_start_pause_and_end_test() ->
         Source=spawn(fun Loop() -> receive {'$gen_call',From,describe} -> gen_server:reply(From,Offer),Loop() end end),
         try
             {reply,ok,Registered}=ba_audio_receiver:handle_call({register,Source},undefined,S),
-            {Topic,#{<<"offer">> := #{<<"source">> := Key,<<"paused">> := false},<<"refresh_levels">> := true}}=promised(),
+            {Topic,#{<<"offer">> := #{<<"source">> := Key,<<"paused">> := false},<<"refresh_levels">> := false}}=promised(),
             {noreply,Paused}=ba_audio_receiver:handle_info({publication_state,Source,true},Registered),
             {Topic,#{<<"offer">> := #{<<"paused">> := true},<<"refresh_levels">> := false}}=promised(),
             %% No change, no news.

@@ -9,7 +9,7 @@
 %% as the first answer from the time server, steps it.
 -module(ba_clock).
 -behaviour(gen_server).
--export([start_link/0,id/0,session_time/1,presentation/1,status/0,published/0,resync/1,network_changed/0]).
+-export([start_link/0,id/0,session_time/1,presentation/1,status/0,resync/1,network_changed/0]).
 -export([init/1,handle_call/3,handle_cast/2,handle_info/2,terminate/2]).
 -define(TIMELINE,<<"utc">>).
 -define(STEP_NS,50000000).

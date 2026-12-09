@@ -79,7 +79,6 @@ forwarding(Definition) ->
     case delivery(Definition) of river -> always;_ -> until_handled end.
 retained(Definition) -> maps:get(retain,Definition,true).
 
-topic(<<"device">>) -> #{subject => self,lifetime => infinity,delivery => neighbour,check => fun device/1};
 %% One-shot orderly departure. Accept old builds' true but do not use it.
 topic(<<"here">>) -> #{subject => self,lifetime => 10000,delivery => neighbour,retain => false,now_only => true,
     check => fun(B) when is_boolean(B) -> ok end};
@@ -181,10 +180,6 @@ path(#{<<"ufrag">> := U,<<"pwd">> := P,<<"candidates">> := Cs,<<"to">> := To}=V)
 
 kept(#{<<"kept">> := Kept,<<"revision">> := Rev}=V)
         when map_size(V)=:=2,is_boolean(Kept),is_integer(Rev),Rev>0,Rev=<9007199254740991 -> ok.
-device(#{<<"name">> := Name,<<"playback_control">> := Offer,<<"audio_error">> := Error}=V)
-        when map_size(V)=:=3,is_binary(Name),byte_size(Name)>0,byte_size(Name)=<256,is_boolean(Error) ->
-    true=is_list(unicode:characters_to_list(Name)),
-    true=lists:member(Offer,[null,<<"always">>,<<"ask">>]),ok.
 playback(#{<<"playing">> := Playing,<<"failed">> := Failed,<<"started">> := Started}=V)
         when map_size(V)=:=3,is_boolean(Playing),is_boolean(Failed),is_boolean(Started),(not Started orelse Playing) -> ok.
 publication(Source,#{<<"offer">> := Offer,<<"refresh_levels">> := Refresh}=V) when map_size(V)=:=2,is_boolean(Refresh) ->

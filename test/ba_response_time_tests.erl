@@ -75,34 +75,33 @@ adjustment_needs_a_ready_automatic_writer_and_fresh_reports_test() ->
                                {Now,S#{writer := false}},{Now-13000,S}]]
     end) end).
 
-stable_measurements_are_coalesced_but_changes_and_refresh_are_sent_test() ->
+%% A Device speaks only to ask for a higher setting: its delay plus Automatic's margin is
+%% above the Response time in force. The same cry is not repeated until the delay changes
+%% by 25 ms or 6 s pass.
+a_cry_for_help_is_sent_once_and_repeated_only_on_change_or_refresh_test() ->
     true=register(ba_gossip,self()),
-    try with_state(fun(S) ->
+    try with_state(fun(S0) ->
+        S=S0#{offset_ms := 150},
         A=ba_response_time:report({10,1000000000},S),
         receive {'$gen_cast',{make,session,<<"response">>,_}} -> ok after 100 -> error(first_report_missing) end,
-        B=ba_response_time:report({10,1000000000},A),
-        receive {'$gen_cast',{make,session,<<"response">>,_}} -> ok after 100 -> error(warmup_report_missing) end,
-        C=ba_response_time:report({10,1100000000},B),
+        B=ba_response_time:report({10,1100000000},A),
         receive {'$gen_cast',{make,session,<<"response">>,_}} -> error(stable_report_sent) after 0 -> ok end,
-        D=ba_response_time:report({10,1400000000},C),
+        C=ba_response_time:report({10,1400000000},B),
         receive {'$gen_cast',{make,session,<<"response">>,_}} -> ok after 100 -> error(change_not_sent) end,
-        {Mean,_,N}=maps:get(last_sent,D),
-        _=ba_response_time:report({10,1400000000},D#{last_sent := {Mean,erlang:monotonic_time(millisecond)-6000,N}}),
+        {Mean,_,N}=maps:get(last_sent,C),
+        _=ba_response_time:report({10,1400000000},C#{last_sent := {Mean,erlang:monotonic_time(millisecond)-6000,N}}),
         receive {'$gen_cast',{make,session,<<"response">>,_}} -> ok after 100 -> error(refresh_not_sent) end
     end) after unregister(ba_gossip) end.
 
-a_device_clearly_faster_than_a_recent_report_stays_quiet_test() ->
+a_delay_below_the_setting_stays_quiet_test() ->
     true=register(ba_gossip,self()),
-    try with_state(fun(S) ->
-        {noreply,Heard}=report(<<"slow">>,1,300000000,now_ms(),S#{writer := false}),
-        Fast=ba_response_time:report({1,100000000},Heard),
-        receive {'$gen_cast',{make,session,<<"response">>,_}} -> error(fast_report_sent) after 0 -> ok end,
-        ?assertNot(is_map_key(last_sent,Fast)),
-        _=ba_response_time:report({1,290000000},Fast),
-        receive {'$gen_cast',{make,session,<<"response">>,_}} -> ok after 100 -> error(close_report_missing) end,
-        {noreply,Stale}=report(<<"slow">>,1,300000000,now_ms()-13000,S#{writer := false}),
-        _=ba_response_time:report({1,100000000},Stale),
-        receive {'$gen_cast',{make,session,<<"response">>,_}} -> ok after 100 -> error(report_after_stale_missing) end
+    try with_state(fun(S0) ->
+        S=S0#{offset_ms := 600},
+        Quiet=ba_response_time:report({1,100000000},S),
+        receive {'$gen_cast',{make,session,<<"response">>,_}} -> error(report_sent_below_the_setting) after 0 -> ok end,
+        ?assertNot(is_map_key(last_sent,Quiet)),
+        _=ba_response_time:report({1,800000000},Quiet),
+        receive {'$gen_cast',{make,session,<<"response">>,_}} -> ok after 100 -> error(cry_for_help_missing) end
     end) after unregister(ba_gossip) end.
 
 two_second_delay_settles_under_three_seconds_test() ->

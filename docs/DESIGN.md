@@ -506,7 +506,6 @@ is accepted.
 
 | Topic | About | Lifetime | Delivery |
 | --- | --- | --- | --- |
-| `device` | self | until replaced | neighbours only |
 | `here` | self (orderly leave) | 10 s | neighbours only |
 | `privileges` (a Device's rights) | self | until replaced | gossip |
 | `wish:<what>` | self | until answered | gossip |
@@ -527,6 +526,11 @@ is accepted.
 | `playback_step`, `playback_result` | a Device | 30 s, 60 s | gossip |
 | `collect_request:<id>` | the Session | up to the longest allowed collection | gossip |
 | `collect_answer:<id>[:<n>]` | a Device | up to the longest allowed collection | addressed |
+
+A Device does not announce itself. Another Device's name, whether it takes playback
+requests and whether its audio has an error are read on demand, once per Device, with the
+public capabilities read (`ba_device_facts`, which uses `ba_reads`), and kept while that Device
+is shown.
 
 Size limits: a topic name at most 160 bytes. A signed record is at most 1,090 bytes
 (`RECORD_MAX`) so that it fits one datagram; nothing is split. Within that, a chat line is at
@@ -567,6 +571,39 @@ Neighbour search 20 s, retry backoff 5 s doubling to 60 s; pending direct path 1
 Reception connection 5 s, handshake 10 s, retries 0.5 s to 10 s; feed requests every
 500 ms; stream setup 15 s; collections idle 2 s, at most 10 s by default (120 s cap);
 promise lapse 45 s. These are maximum waits, not delays added to successful work.
+
+### 7.6 Code structure rules
+
+The system is parts that can be used alone, not one program. These rules say how the Erlang code
+is cut. They are agreed; the code does not follow them everywhere yet.
+
+1. **Layers.** Lowest first: *base* (pure helpers, signing, and Device-local infrastructure: store,
+   configuration, permission, diagnostics, and the ambient context), *time*, *engine*, *transport*
+   (Reception client, direct paths, neighbours), *session* (gossip, membership, rights, settings),
+   *streams* (stream setup and its engine commands), *device* (Device state and monitoring), *edge*
+   (Device API, CLI, web service, apps). The module-to-layer table is in
+   `tests/control/dependency-check.escript`.
+2. **Calls go down.** A module calls its own layer or below, never above. Upward information moves
+   as published state or messages. The check runs with the tests; the known violations are listed
+   in `tests/control/dependency-baseline.txt` (32 today) and the list may only shrink.
+3. **Context is passed in.** A component takes the Session, its settings and its clock as arguments.
+   It does not look them up from the environment (`ba_session_scope`, `ba_settings`: 249 and 84
+   calls today). The process that starts a component reads them once. This is what lets a
+   component run alone.
+4. **One result shape.** `ok`, `{ok,Value}` or `{error,Reason}`. An absent value is `undefined`
+   inside the system; `null` exists only in JSON at the edge, where it is converted.
+5. **Ids are bytes.** A Device or Session id is a raw binary everywhere inside, as on the wire.
+   Hex appears only at the edge: JSON, the CLI and logs.
+6. **One lab surface.** Everything that exists only for tests and labs sits behind one
+   explicit setting and is listed in one place: the engine's loss injection, crash op, test tone,
+   null output and recorder, and the Monitor's chat file. Production paths do not mention tests.
+
+**Direction: separate services.** The audio side should not have to live in the same process as the
+gossip side. Today the engine is already its own OS process, but its owner (the stream code) runs
+inside the Session process tree. The target is small headless services, each doing one job, and an
+organiser that tells them which Session to join. An audio service then needs only two interfaces:
+the engine control protocol (27 operations) and the stream contract (the `listen:` and `stream:`
+records of section 6.3). It receives its Session as an order and does not take part in gossip.
 
 ## 8. Limitations and restrictions
 

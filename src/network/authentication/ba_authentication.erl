@@ -5,7 +5,7 @@
 %% sealed with the envelope key, which Reception does not have. This proves
 %% holding the link, not privileges: those are promises nobody checks (PLAN 4d).
 -module(ba_authentication).
--export([identity/0,invitation_key/1,join/3,joined/4,envelope_key/1,seal_envelope/3,open_envelope/3]).
+-export([identity/0,invitation_key/1,join/3,joined/4,envelope_key/1]).
 -define(INVITATION_KEY,<<"beamaudio-session-invitation-key/v1:">>).
 -define(JOIN,<<"beamaudio-session-join/v1:">>).
 -define(ENVELOPE,<<"beamaudio-session-envelope/v1:">>).
@@ -35,9 +35,6 @@ joined(Session,Device,Join,Invitation) ->
 %% End-to-end key for Session messages: every link holder has it, Reception
 %% does not. Signatures inside still prove who wrote each message.
 envelope_key(Secret) -> true = secret(Secret),crypto:hash(sha256,[?ENVELOPE,Secret]).
-%% COSE_Encrypt0 (ChaCha20/Poly1305, RFC 9052) bound to the Session; raw bytes.
-seal_envelope(Key,Session,Plain) -> ba_cose:encrypt0(Key,Session,Plain).
-open_envelope(Key,Session,Sealed) -> ba_cose:decrypt0(Key,Session,Sealed).
 
 %% The link's secret: 128 bits.
 secret(Secret) -> ba_hex:valid(Secret,32).

@@ -1,20 +1,6 @@
 -module(ba_monitor_tests).
 -include_lib("eunit/include/eunit.hrl").
 
-level_interest_from_peer_cancels_pending_request_test() ->
-    true=register(ba_gossip,self()),
-    try
-        {noreply,Requested}=ba_audio_observer:handle_cast(request_levels,#{}),
-        Timer=maps:get(interest_timer,Requested),
-        {noreply,Coalesced}=ba_audio_observer:handle_cast(levels_interest,Requested),
-        ?assertNot(maps:is_key(interest_timer,Coalesced)),
-        ?assertMatch(#{levels_pending := true},Coalesced),
-        {noreply,Coalesced}=ba_audio_observer:handle_info({timeout,Timer,announce_interest},Coalesced),
-        receive {'$gen_cast',{make,session,<<"levels_interest">>,_}} -> error(redundant_interest)
-        after 0 -> ok end,
-        {noreply,Coalesced}=ba_audio_observer:handle_cast(request_levels,Coalesced)
-    after unregister(ba_gossip) end.
-
 rate_includes_bursts_between_refreshes_and_uses_actual_elapsed_time_test() ->
     F=fun(Total) -> #{<<"device">> => <<"D">>,<<"session">> => #{<<"session">> => <<"S">>},
         <<"gossip_stats">> => #{<<"received">> => Total,<<"last_second">> => 1,<<"rejected">> => 0}} end,
@@ -112,18 +98,6 @@ render_fresh_peak_and_delay_in_device_row_test() ->
     ?assertNotEqual(nomatch,binary:match(Text,<<"~-18dB">>)),
     Older=unicode:characters_to_binary(ba_cli_monitor:render(View#{<<"devices">> := [Row#{<<"reported_delay_age_ms">> := 8000}]})),
     ?assertNotEqual(nomatch,binary:match(Older,<<"~83 ms">>)).
-
-gossiped_levels_keep_the_last_observation_for_each_signal_test() ->
-    Speaker=#{<<"peak_db">> => -9.0,<<"rms_db">> => -14.0,<<"meter_age_ms">> => 10},
-    Mic=Speaker#{<<"peak_db">> := -3.0},
-    Report=fun(Time,Levels,S) -> ba_audio_observer:handle_cast({reported_levels,<<"peer">>,
-        #{<<"sampled_at_ms">> => Time,<<"levels">> => Levels}},S) end,
-    {noreply,S1}=Report(20,#{<<"speaker">> => Speaker},#{}),
-    {noreply,S2}=Report(21,#{<<"microphone">> => Mic},S1),
-    ?assertEqual({noreply,S2},Report(19,#{<<"speaker">> => Mic},S2)),
-    {reply,Levels,_}=ba_audio_observer:handle_call(session_levels,undefined,S2),
-    ?assertMatch(#{<<"peer">> := #{<<"speaker">> := #{<<"peak_db">> := -9.0},
-        <<"microphone">> := #{<<"peak_db">> := -3.0}}},Levels).
 
 native_levels_have_one_row_per_signal_test() ->
     Level=fun(Peak,Age) -> #{peak_db => Peak,rms_db => Peak-3,meter_age_ms => Age} end,

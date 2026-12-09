@@ -141,18 +141,8 @@ defaults(Path) ->
         {error,Reason} -> logger:error("Default settings file ~ts is unreadable (~p); ignored",[Path,Reason]),[]
     end.
 
-%% The file was called settings.config until 2026-12-03: a Device that has the old
-%% one and no device.config keeps its settings under the new name.
-migrate(Path) ->
-    Old=filename:join(filename:dirname(Path),"settings.config"),
-    case filelib:is_regular(Path) orelse not filelib:is_regular(Old) of
-        true -> ok;
-        false -> ok=file:rename(Old,Path)
-    end.
-
 read(undefined) -> [];
 read(Path) ->
-    migrate(Path),
     case file:consult(Path) of
         {ok,Terms} -> [T || {K,_}=T <- Terms,is_atom(K)];
         {error,enoent} -> [];

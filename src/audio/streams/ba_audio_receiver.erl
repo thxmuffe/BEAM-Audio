@@ -15,9 +15,9 @@
 %% that is not kept lapses (ba_gossip).
 -module(ba_audio_receiver).
 -behaviour(gen_server).
--export([start_link/0,snapshot/0,published_snapshot/0,published_connections/0,published_measurements/0,diagnostic_snapshot/0,subscribe/3,stop/0,stop/1,
+-export([start_link/0,published_snapshot/0,published_connections/0,published_measurements/0,diagnostic_snapshot/0,subscribe/3,stop/0,stop/1,
          playback/2,set_contract/5,clear_contract/3,register_source/1,
-         suspend/0,resume/0,network_changed/0,broadcast_incarnation/0,input_routes/3]).
+         suspend/0,resume/0,broadcast_incarnation/0]).
 -export([init/1,handle_call/3,handle_cast/2,handle_info/2,terminate/2,format_status/1]).
 -define(RESEND_MS,1000).
 -define(BLOCKED_RETRY_MS,250).
@@ -29,7 +29,6 @@
 -define(UPSTREAM_LIMIT,2).
 -define(MEASUREMENT_HISTORY,16).
 start_link() -> gen_server:start_link(ba_session_scope:registration(?MODULE),?MODULE,[],[]).
-snapshot() -> call(snapshot).
 published_snapshot() ->
     case ba_published_state:read(ba_audio_receiver_state) of
         {ok,#{value := #{view := View}}} -> View;
@@ -87,10 +86,6 @@ broadcast_incarnation() ->
         undefined -> undefined;
         Pid -> gen_server:call(Pid,broadcast_incarnation)
     end.
-network_changed() -> gen_server:cast(ba_session_scope:ref(?MODULE),network_changed).
-%% The media setup supplies authenticated inputs for an original publication.
-%% An empty map removes the feed; removing a failed input can resume a standby.
-input_routes(Publication,Ssrc,Inputs) -> call({input_routes,Publication,Ssrc,Inputs}).
 call(Request) ->
     case ba_audio_sup:ensure_started() of ok -> gen_server:call(ba_session_scope:ref(?MODULE),Request,10000);Error -> Error end.
 init([]) ->
@@ -152,7 +147,6 @@ on_call(broadcast_incarnation,_,#{sources := Sources,suspended := Suspended}=S) 
         _ -> undefined
     end,
     {reply,Inc,S};
-on_call(snapshot,_,S) -> {reply,snapshot_view(S),S};
 on_call({input_routes,Publication,Ssrc,Inputs},_,S) ->
     case ba_stream_routing:inputs(Publication,Ssrc,Inputs,S) of
         {ok,Next} -> {reply,ok,Next};

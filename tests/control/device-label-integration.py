@@ -2,6 +2,7 @@
 import importlib.util
 import socket
 import subprocess
+import time
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
@@ -38,14 +39,19 @@ def main():
             control.wait(local, lambda s: peer.identity['id'] in s['membership']['participants'])
         names = []
         for local, peer in ((a, b), (b, a)):
-            # Names arrive in the peer's signed gossip note on encounter.
-            state = control.wait(local, lambda s: peer.identity['id'] in s['membership'].get('device_facts', {}))
-            remote_name = state['membership']['device_facts'][peer.identity['id']]['name']
+            # Names are not announced: the first snapshot asks for them, a signed public
+            # capabilities read answers, and a later snapshot shows the name.
+            deadline = time.monotonic() + 25
+            while True:
+                app = local.request('start_runtime')
+                row = next(d for d in app['devices'] if d['id'] == peer.identity['id'])
+                if row['name']:
+                    break
+                assert time.monotonic() < deadline, app['devices']
+                time.sleep(0.2)
+            remote_name = row['name']
             # "<Device type> | <hardware name> | <instance>"; the type depends on the host.
-            assert ' | MacBook Air | ' in remote_name, state
-            app = local.request('start_runtime')
-            row = next(d for d in app['devices'] if d['id'] == peer.identity['id'])
-            assert row['name'] == remote_name
+            assert ' | MacBook Air | ' in remote_name, row
             assert app['device_name'] != remote_name
             names.append(app['device_name'])
         assert len(set(names)) == 2

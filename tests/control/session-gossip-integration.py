@@ -114,25 +114,31 @@ def main():
                 assert time.monotonic() < deadline, local.request("direct")
                 time.sleep(0.1)
 
-        def fresh_round(label):
+        # Six different playback promises; a round announces the next one.
+        STEPS = [(False, False, False), (True, False, False), (False, True, False), (True, True, False), (True, False, True), (True, True, True)]
+
+        def fresh_round(step):
             for local, remote in ((a, b), (b, a)):
                 connected(local, remote.identity["id"])
-            for index, (local, remote) in enumerate(((a, b), (b, a))):
+            playing, failed, started = STEPS[step - 1]
+            for local, remote in ((a, b), (b, a)):
                 peer = remote.identity["id"]
-                name = f"{label} {index}"
                 before = local.request("direct")[peer]["received"]
-                assert remote.request("announce", name=name)["ok"]
-                wait(local, lambda s: s["membership"].get("device_facts", {}).get(peer, {}).get("name") == name)
+                assert remote.request("announce", step=step)["ok"]
+                deadline = time.monotonic() + 25
+                while local.request("playback_values").get(peer) != {"playing": playing, "failed": failed, "started": started}:
+                    assert time.monotonic() < deadline, local.request("playback_values")
+                    time.sleep(0.1)
                 assert local.request("direct")[peer]["received"] > before
 
         # No periodic network traffic is needed to exercise a healthy path.
-        fresh_round("Before network change")
+        fresh_round(2)
         for local, remote in ((a, b), (b, a)):
             caps = local.request("capabilities", peer=remote.identity["id"])
             assert caps.get("ok") and len(caps["value"]["instance"]) == 32 and caps["value"]["device_name"], caps
         # The network notification sets up paths, not a replay of old records.
         assert a.request("api", request={"method": "network_changed"}) is not None
-        fresh_round("After network change")
+        fresh_round(3)
         assert a.request("capabilities", peer=b.identity["id"])["ok"]
         before = b.request("snapshot")["rejected"]
         assert a.request("attack", peer=b.identity["id"]) == {"ok": True}

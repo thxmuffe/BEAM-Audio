@@ -1,6 +1,6 @@
 %% Audio command intent and completion are separate from transport and meters.
 -module(ba_audio_controls).
--export([submit/3,current/2,published/0,apply_request/2,confirm_mute/0,outcome/3,
+-export([submit/3,current/2,published/0,apply_request/2,confirm_mute/0,
          accept/4,applied/4,finished/4,observed/2,worker_down/1,view/1]).
 
 submit(Control,Desired,Id) ->

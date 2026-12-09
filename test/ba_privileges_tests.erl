@@ -13,9 +13,9 @@ with_promises(Promises,F) ->
 creator_starts_with_grant_on_air_and_ban_test() ->
     ?assertEqual([<<"ban">>,<<"grant">>,<<"on_air">>],?P:names(?P:creator())).
 
-%% This Device's own saved kick_everyone (before 2026-12-02) is now ban.
-saved_kick_everyone_becomes_ban_test() ->
-    ?assertEqual([<<"ban">>,<<"grant">>],?P:saved([<<"kick_everyone">>,<<"grant">>,<<"unknown">>])).
+%% Only rights that exist are kept from a saved Session.
+saved_keeps_only_known_rights_test() ->
+    ?assertEqual([<<"grant">>],?P:saved([<<"kick_everyone">>,<<"grant">>,<<"unknown">>])).
 
 promised_privileges_are_read_from_gossip_test() ->
     A=binary:copy(<<"A">>,64),B=binary:copy(<<"B">>,64),

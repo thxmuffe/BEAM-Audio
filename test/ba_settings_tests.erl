@@ -12,16 +12,6 @@ saved_as_text_and_restored_test() -> fixture(fun(Dir) ->
     ?assertEqual(43,ba_settings:update(count,fun(N) -> N+1 end,42))
 end).
 
-%% A Device that has the old settings.config keeps its settings under the new name.
-old_file_name_is_migrated_test() -> fixture(fun(Dir) ->
-    gen_server:stop(ba_settings),
-    ok=file:write_file(filename:join(Dir,"settings.config"),<<"{name,<<\"Old\">>}.\n">>),
-    {ok,_}=ba_settings:start_link(),
-    ?assertEqual(<<"Old">>,ba_settings:get(name,undefined)),
-    ?assert(filelib:is_regular(filename:join(Dir,"device.config"))),
-    ?assertNot(filelib:is_regular(filename:join(Dir,"settings.config")))
-end).
-
 %% A crash loses at most the last ?DELAY ms; an orderly stop loses nothing.
 stop_writes_pending_changes_test() -> fixture(fun(_) ->
     ok=ba_settings:put(on_air,true),gen_server:stop(ba_settings),{ok,_}=ba_settings:start_link(),

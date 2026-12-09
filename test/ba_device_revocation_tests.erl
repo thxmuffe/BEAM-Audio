@@ -80,8 +80,9 @@ handle_info(_,S) -> {noreply,S}.
 
 fixture(F) ->
     DirEnv=os:getenv("BA_STATE_DIR"),os:unsetenv("BA_STATE_DIR"),
+    {ok,Graph}=ba_local_graph:start_link(),
     {ok,_}=pg:start_link(ba_permission_pg),{ok,C}=ba_device_config:start_link(),
     try F() after
-        gen_server:stop(C),gen_server:stop(ba_permission_pg),
+        gen_server:stop(C),unlink(Graph),exit(Graph,shutdown),gen_server:stop(ba_permission_pg),
         case DirEnv of false -> os:unsetenv("BA_STATE_DIR");_ -> os:putenv("BA_STATE_DIR",DirEnv) end
     end.

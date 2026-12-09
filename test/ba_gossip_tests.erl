@@ -8,17 +8,9 @@ context() ->
 signer(Session,InvKey,Ctx) ->
     {Id,Key}=device(),{Id,Key,Ctx#{join => ba_authentication:join(Session,Id,InvKey)}}.
 now_ms() -> erlang:system_time(millisecond).
-facts(Name) -> #{<<"name">> => Name,<<"playback_control">> => null,<<"audio_error">> => false}.
-
-device_metadata_notifies_views_after_storage_test() ->
-    {ok,PG}=pg:start_link(ba_published_state),
-    try with_state(fun(S,_) ->
-        _=ba_published_state:subscribe(ba_gossip_view),
-        First=cast({make,self,<<"device">>,facts(<<"Mac Web">>)},S),
-        receive {published_state,_,ba_gossip_view,_} -> ok after 1000 -> error(no_metadata_notification) end,
-        _=cast({make,self,<<"device">>,facts(<<"Mac Web">>)},First),
-        receive {published_state,_,ba_gossip_view,_} -> error(unchanged_metadata_notified) after 0 -> ok end
-    end) after gen_server:stop(PG) end.
+%% A value for a neighbours-only topic: playback state. "Studio" differs from the others.
+facts(<<"Studio">>) -> #{<<"playing">> => false,<<"failed">> => true,<<"started">> => false};
+facts(_) -> #{<<"playing">> => false,<<"failed">> => false,<<"started">> => false}.
 
 %% A process state as init/1 and view/1 leave it, for driving the callbacks.
 with_state(F) -> with_state([<<"B">>,<<"C">>],F).
@@ -82,9 +74,9 @@ promises_are_about_their_author_and_observations_about_the_session_test() ->
     {Session,InvKey,Ctx}=context(),
     {Id,Key,C}=signer(Session,InvKey,Ctx),
     Now=now_ms(),
-    P=ba_gossip_record:sign(C,Id,Key,{Id,<<"device">>,facts(<<"Phone">>)},Now),
-    ?assertMatch({ok,#{author := Id,subject := Id,topic := <<"device">>}},ba_gossip_record:check(P,Ctx,Now)),
-    ?assertError(_,ba_gossip_record:sign(C,Id,Key,{binary:copy(<<"B">>,64),<<"device">>,facts(<<"Phone">>)},Now)),
+    P=ba_gossip_record:sign(C,Id,Key,{Id,<<"playback">>,facts(<<"Phone">>)},Now),
+    ?assertMatch({ok,#{author := Id,subject := Id,topic := <<"playback">>}},ba_gossip_record:check(P,Ctx,Now)),
+    ?assertError(_,ba_gossip_record:sign(C,Id,Key,{binary:copy(<<"B">>,64),<<"playback">>,facts(<<"Phone">>)},Now)),
     O=ba_gossip_record:sign(C,Id,Key,{Session,<<"response">>,#{<<"count">> => 2,<<"sum_ns">> => 9}},Now),
     ?assertMatch({ok,#{subject := Session}},ba_gossip_record:check(O,Ctx,Now)),
     ?assertError(_,ba_gossip_record:sign(C,Id,Key,{Session,<<"response">>,#{<<"count">> => 0,<<"sum_ns">> => 9}},Now)).
@@ -93,7 +85,7 @@ promises_never_expire_and_observations_live_for_their_topic_test() ->
     {Session,InvKey,Ctx}=context(),
     {Id,Key,C}=signer(Session,InvKey,Ctx),
     Years=now_ms()-3*365*24*3600*1000,
-    Old=ba_gossip_record:sign(C,Id,Key,{Id,<<"device">>,facts(<<"Phone">>)},Years),
+    Old=ba_gossip_record:sign(C,Id,Key,{Id,<<"playback">>,facts(<<"Phone">>)},Years),
     ?assertMatch({ok,_},ba_gossip_record:check(Old,Ctx,now_ms())),
     Batch=ba_gossip_record:sign(C,Id,Key,{Session,<<"response">>,#{<<"count">> => 1,<<"sum_ns">> => 1}},now_ms()-200000),
     ?assertEqual(error,ba_gossip_record:check(Batch,Ctx,now_ms())).
@@ -103,13 +95,13 @@ promises_never_expire_and_observations_live_for_their_topic_test() ->
 foreign_or_forged_records_are_refused_test() ->
     {Session,InvKey,Ctx}=context(),
     {Id,Key,C}=signer(Session,InvKey,Ctx),
-    P=ba_gossip_record:sign(C,Id,Key,{Id,<<"device">>,facts(<<"Phone">>)},now_ms()),
+    P=ba_gossip_record:sign(C,Id,Key,{Id,<<"playback">>,facts(<<"Phone">>)},now_ms()),
     {Stranger,StrangerKey}=device(),
-    Uninvited=ba_gossip_record:sign(C#{join := binary:copy(<<"0">>,128)},Stranger,StrangerKey,{Stranger,<<"device">>,facts(<<"Phone">>)},now_ms()),
+    Uninvited=ba_gossip_record:sign(C#{join := binary:copy(<<"0">>,128)},Stranger,StrangerKey,{Stranger,<<"playback">>,facts(<<"Phone">>)},now_ms()),
     ?assertEqual(error,ba_gossip_record:check(Uninvited,Ctx,now_ms())),
     ?assertEqual(error,ba_gossip_record:check(P,Ctx#{session := binary:copy(<<"B">>,32)},now_ms())),
     {_,Other}=device(),
-    Forged=ba_gossip_record:sign(C,Id,Other,{Id,<<"device">>,facts(<<"Phone">>)},now_ms()),
+    Forged=ba_gossip_record:sign(C,Id,Other,{Id,<<"playback">>,facts(<<"Phone">>)},now_ms()),
     ?assertEqual(error,ba_gossip_record:check(Forged,Ctx,now_ms())).
 
 identical_delay_batches_are_sent_with_fresh_revisions_test() ->
@@ -191,16 +183,16 @@ collection_route(Adjacent) ->
 
 a_promise_is_signed_once_per_change_and_pushed_once_to_each_neighbour_test() ->
     with_state(fun(S,_) ->
-        S1=cast({make,self,<<"device">>,facts(<<"Phone">>)},S),
+        S1=cast({make,self,<<"playback">>,facts(<<"Phone">>)},S),
         [#{revision := R1}]=maps:values(maps:get(records,S1)),
         ?assertEqual([{[<<"B">>],<<"neighbour">>},{[<<"C">>],<<"neighbour">>}],
                      lists:sort([{P,Kind} || {P,#{<<"kind">> := Kind}} <- pushed()])),
         %% The same promise again changes nothing.
-        ?assertEqual(S1,cast({make,self,<<"device">>,facts(<<"Phone">>)},S1)),
+        ?assertEqual(S1,cast({make,self,<<"playback">>,facts(<<"Phone">>)},S1)),
         ?assertEqual(none,udp()),
         ?assertEqual(none,sent()),
-        S2=cast({make,self,<<"device">>,facts(<<"Studio">>)},S1),
-        [#{revision := R2,value := #{<<"name">> := <<"Studio">>}}]=maps:values(maps:get(records,S2)),
+        S2=cast({make,self,<<"playback">>,facts(<<"Studio">>)},S1),
+        [#{revision := R2,value := #{<<"failed">> := true}}]=maps:values(maps:get(records,S2)),
         ?assert(R2>R1),
         ?assertEqual(2,length(pushed()))
     end).
@@ -399,17 +391,17 @@ forward_once_to_the_other_neighbours_test() ->
         ?assertEqual(none,sent())
     end).
 
-device_facts_are_kept_only_on_the_authors_direct_link_test() ->
+neighbour_records_are_kept_only_on_the_authors_direct_link_test() ->
     with_state(fun(S,{Session,InvKey,Ctx}) ->
         {Peer,Key,C}=signer(Session,InvKey,Ctx), Facts=facts(<<"Direct neighbour">>),
-        Packet=ba_gossip_record:sign(C,Peer,Key,{Peer,<<"device">>,Facts},now_ms()),
+        Packet=ba_gossip_record:sign(C,Peer,Key,{Peer,<<"playback">>,Facts},now_ms()),
         ets:insert(ba_direct_path,{Peer,self()}),
         Relayed=input(udp,<<"B">>,<<"neighbour">>,Packet,S),
         River=river(Peer,Packet,Relayed),
-        ?assertEqual(#{},ba_gossip:values(<<"device">>)),
+        ?assertEqual(#{},ba_gossip:values(<<"playback">>)),
         ?assertEqual(2,maps:get(rejected,River)),
         Direct=input(udp,Peer,<<"neighbour">>,Packet,River),
-        ?assertEqual(#{Peer => Facts},ba_gossip:values(<<"device">>)),
+        ?assertEqual(#{Peer => Facts},ba_gossip:values(<<"playback">>)),
         ?assertMatch(#{Peer := #{state := last_message}},ba_gossip:connections()),
         %% Last-message history survives link loss; neighbour facts do not.
         At=erlang:monotonic_time(millisecond)-35000,
@@ -418,7 +410,7 @@ device_facts_are_kept_only_on_the_authors_direct_link_test() ->
         ?assertEqual(none,udp()),
         ets:delete(ba_direct_path,Peer),
         _=cast({path_closed,Peer},Direct),
-        ?assertEqual(#{},ba_gossip:values(<<"device">>)),
+        ?assertEqual(#{},ba_gossip:values(<<"playback">>)),
         ?assertEqual(#{},ba_gossip:heard()),
         ?assertMatch(#{Peer := #{state := last_message,age_seconds := 35}},ba_gossip:connections())
     end).
@@ -519,22 +511,22 @@ chat_is_forwarded_by_an_intermediate_device_test() ->
 expired_observations_are_not_visible_test() ->
     with_state(fun(S,{Session,InvKey,Ctx}) ->
         {Other,OKey,OC}=signer(Session,InvKey,Ctx),
-        Batch=ba_gossip_record:sign(OC,Other,OKey,{Session,<<"levels_interest">>,#{<<"requested_ms">> => 1}},now_ms()-4800),
+        Batch=ba_gossip_record:sign(OC,Other,OKey,{Session,<<"response">>,#{<<"count">> => 1,<<"sum_ns">> => 1}},now_ms()-159770),
         S1=river(<<"B">>,Batch,S),
         ?assertEqual(1,map_size(maps:get(records,S1))),
         timer:sleep(230),
-        ?assertEqual(#{},ba_gossip:values(<<"levels_interest">>)),
-        ?assertEqual([],ba_gossip:about(Session,<<"levels_interest">>))
+        ?assertEqual(#{},ba_gossip:values(<<"response">>)),
+        ?assertEqual([],ba_gossip:about(Session,<<"response">>))
     end).
 
 %% A promise made before the Session is known is made once the view arrives.
 promises_wait_for_the_session_test() ->
     with_state(fun(S,_) ->
-        Early=cast({make,self,<<"device">>,facts(<<"Phone">>)},S#{context := undefined}),
+        Early=cast({make,self,<<"playback">>,facts(<<"Phone">>)},S#{context := undefined}),
         ?assertEqual(#{},maps:get(records,Early)),
         #{context := #{session := Session,invitation := Inv,join := Join}}=S,
         Ready=cast({view,#{session => Session,invitation => Inv,join => Join,neighbours => [],envelope => get(envelope)}},Early),
-        ?assertMatch([#{value := #{<<"name">> := <<"Phone">>}}],maps:values(maps:get(records,Ready)))
+        ?assertMatch([#{value := #{<<"failed">> := false}}],maps:values(maps:get(records,Ready)))
     end).
 
 %% A read travels as a record addressed to one Device: its subject is sent,
@@ -596,9 +588,9 @@ wishes_are_news_test() ->
         ?assertMatch([_,_],pushed()),
         S2=cast({make,self,<<"wish:on_air">>,#{}},S1),
         ?assertMatch([_,_],pushed()),
-        S3=cast({make,self,<<"device">>,facts(<<"Phone">>)},S2),
+        S3=cast({make,self,<<"playback">>,facts(<<"Phone">>)},S2),
         ?assertMatch([_,_],pushed()),
-        _=cast({make,self,<<"device">>,facts(<<"Phone">>)},S3),
+        _=cast({make,self,<<"playback">>,facts(<<"Phone">>)},S3),
         ?assertEqual([],pushed())
     end).
 

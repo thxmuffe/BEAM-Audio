@@ -72,9 +72,6 @@ snapshot() ->
             Clock=ba_clock:status(),
             LocalName=maps:get(<<"device_name">>,maps:get(capabilities,Handler,#{}),ba_device_label:local(Id)),
             Privileges=device_privileges(),Playback=ba_response_time:playback_states(),
-            %% Other Devices' names, playback-control offers and audio errors
-            %% arrive in their signed gossip notes.
-            Facts=maps:get(device_facts,Session,#{}),
             Paths=ba_direct_path:published_status(),Heard=ba_gossip:heard(),Gossip=ba_gossip:connections(),
             Activity=ba_gossip:device_activity(),
             Peers=[P || P <- ba_direct_path:connected(),lists:member(P,maps:get(participants,Session,[]))],
@@ -82,6 +79,9 @@ snapshot() ->
             Connected=lists:usort(maps:keys(Live)++ba_sessions:connected_peers(maps:get(session,Session,undefined))),
             Banned=lists:sort(ba_gossip:banned()),
             History=maps:from_keys(Connected,true),
+            Shown=[D || D <- lists:usort(Connected++maps:keys(Paths)++maps:get(members,Session,[])),not lists:member(D,Banned)],
+            %% Other Devices' names, playback-control offers and audio errors, read on demand.
+            Facts=ba_device_facts:get(Shown--[Id]),
             Devices=[#{id => D,name => case D=:=Id of true -> LocalName;false -> maps:get(<<"name">>,maps:get(D,Facts,#{}),<<>>) end,
                 local => D=:=Id,excluded => excluded(D),
                 gossip => maps:get(D,Gossip,#{state => not_yet_connected}),
@@ -97,7 +97,7 @@ snapshot() ->
                         (not is_map_key(D,History) andalso (maps:get(state,maps:get(D,Paths,#{}),none)=:=connected
                             orelse maps:get(D,Heard,infinity)<10000)) of
                     true -> authorized;false -> disconnected end}
-                || D <- lists:usort(Connected++maps:keys(Paths)++maps:get(members,Session,[])),not lists:member(D,Banned)],
+                || D <- Shown],
             SessionView=case Session of
                 #{state := authorized} -> Session#{activity => session_activity(Peers,Handler,Audio)};
                 _ -> Session

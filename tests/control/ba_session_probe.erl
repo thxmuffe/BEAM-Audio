@@ -105,9 +105,13 @@ command(#{<<"op">> := <<"snapshot">>},_,_) ->
 %% A signed read and its signed answer blocks (ba_reads).
 command(#{<<"op">> := <<"capabilities">>,<<"peer">> := Peer},_,_) ->
     result(ba_reads:read(Peer,#{<<"read">> => <<"capabilities">>,<<"metrics">> => false},7000));
-%% An explicit fresh Device promise, after the test connects its UDP links.
-command(#{<<"op">> := <<"announce">>,<<"name">> := Name},_,_) ->
-    result(ba_gossip:promise(<<"device">>,#{<<"name">> => Name,<<"playback_control">> => null,<<"audio_error">> => false}));
+%% An explicit fresh neighbours-only promise (playback state; Step picks one of six
+%% different values), after the test connects its UDP links.
+command(#{<<"op">> := <<"announce">>,<<"step">> := Step},_,_) ->
+    {Playing,Failed,Started}=lists:nth(Step,[{false,false,false},{true,false,false},{false,true,false},{true,true,false},{true,false,true},{true,true,true}]),
+    result(ba_gossip:promise(<<"playback">>,#{<<"playing">> => Playing,<<"failed">> => Failed,<<"started">> => Started}));
+%% The playback promises this Device holds from others, by Device.
+command(#{<<"op">> := <<"playback_values">>},_,_) -> ba_gossip:values(<<"playback">>);
 %% Local harness access only: a forged record (another key's signature), an
 %% uninvited one (no valid join certificate) and an envelope that does not
 %% open, all sent through an established test link. Each is refused and counted.
@@ -116,10 +120,10 @@ command(#{<<"op">> := <<"attack">>,<<"peer">> := Peer},Id,_) ->
     Ctx=#{session => Session,invitation => Invitation,join => Join},
     {_,FakePriv}=crypto:generate_key(eddsa,ed25519),
     {StrangerPub,StrangerPriv}=crypto:generate_key(eddsa,ed25519),Stranger=binary:encode_hex(StrangerPub),
-    Facts=#{<<"name">> => <<"Forged">>,<<"playback_control">> => null,<<"audio_error">> => false},
+    Facts=#{<<"playing">> => true,<<"failed">> => false,<<"started">> => false},
     Now=erlang:system_time(millisecond),
-    Forged=ba_gossip_record:sign(Ctx,Id,FakePriv,{Id,<<"device">>,Facts},Now),
-    Uninvited=ba_gossip_record:sign(Ctx#{join := binary:copy(<<"0">>,128)},Stranger,StrangerPriv,{Stranger,<<"device">>,Facts},Now),
+    Forged=ba_gossip_record:sign(Ctx,Id,FakePriv,{Id,<<"playback">>,Facts},Now),
+    Uninvited=ba_gossip_record:sign(Ctx#{join := binary:copy(<<"0">>,128)},Stranger,StrangerPriv,{Stranger,<<"playback">>,Facts},Now),
     Seal=fun(P) -> ba_cose:encrypt0(Key,<<"beamaudio-gossip/v1:",Session/binary>>,
         ba_cose:encode(#{<<"kind">> => <<"river">>,<<"record">> => {bytes,P}})) end,
     Wires=[Seal(Forged),Seal(Uninvited),crypto:strong_rand_bytes(64)],

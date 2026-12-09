@@ -9,6 +9,10 @@ debug_texts(#{debug := D}) -> [{maps:get(sender,E),maps:get(text,E)} || E <- lis
 step(Message,S) -> {noreply,Next}=ba_chat:handle_info(Message,S),Next.
 
 visible_notices_test() ->
+    {ok,Graph}=ba_local_graph:start_link(),
+    try visible_notices()
+    after unlink(Graph),exit(Graph,shutdown) end.
+visible_notices() ->
     S0=#{messages => [],debug => [],present => [],privileges => undefined},
     S1=step({session_privileges,#{<<"A">> => [<<"grant">>]}},S0),
     S2=step({participants,[<<"A">>,<<"I">>]},S1),

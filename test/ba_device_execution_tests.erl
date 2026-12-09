@@ -5,6 +5,7 @@ execution_gates_test() ->
     Env=[{K,os:getenv(K)} || K <- ["BA_STATE_DIR","BA_IDENTITY_SEED"]],
     Dir=filename:join("/tmp","ba-gates-"++integer_to_list(erlang:unique_integer([positive]))),
     ok=file:make_dir(Dir),os:putenv("BA_STATE_DIR",Dir),os:putenv("BA_IDENTITY_SEED",lists:duplicate(64,$C)),
+    {ok,Graph}=ba_local_graph:start_link(),unlink(Graph),
     {ok,PG}=pg:start_link(ba_permission_pg),unlink(PG),
     {ok,Config}=ba_device_config:start_link(),unlink(Config),
     try
@@ -23,6 +24,6 @@ execution_gates_test() ->
         ?assertNot(ba_device_permission:allowed(calibrate_microphone))
     after
         case is_process_alive(Config) of true -> gen_server:stop(Config);false -> ok end,
-        gen_server:stop(PG),file:del_dir_r(Dir),
+        gen_server:stop(PG),exit(Graph,shutdown),file:del_dir_r(Dir),
         [case V of false -> os:unsetenv(K);_ -> os:putenv(K,V) end || {K,V} <- Env]
     end.

@@ -11,6 +11,7 @@ init([]) ->
           #{id => ba_gossip,start => {ba_gossip,start_link,[]}},
           #{id => ba_session_device_sup,start => {ba_session_device_sup,start_link,[]},type => supervisor,shutdown => infinity},
           #{id => ba_reads,start => {ba_reads,start_link,[]}},
+          #{id => ba_device_facts,start => {ba_device_facts,start_link,[]}},
           #{id => ba_quiescence,start => {ba_quiescence,start_link,[]}},
           #{id => ba_direct_path,start => {ba_direct_path,start_link,[]}},
           #{id => ba_playback_control,start => {ba_playback_control,start_link,[]}},

@@ -2,7 +2,7 @@
 %% arbitrary modules or hardware.
 -module(ba_session_device_handler).
 -behaviour(gen_server).
--export([start_link/0,capabilities/1,status/0,published_status/0,audio_changed/0,audio_input_changed/0]).
+-export([start_link/0,capabilities/1,published_status/0,audio_changed/0,audio_input_changed/0]).
 -export([init/1,handle_continue/2,handle_call/3,handle_cast/2,handle_info/2]).
 -ifdef(TEST).
 -export([no_worker_speaker/0]).
@@ -18,7 +18,6 @@ audio_input_changed() -> gen_server:cast(ba_session_scope:ref(?MODULE),audio_inp
 capabilities() -> gen_server:call(ba_session_scope:ref(?MODULE),capabilities,?READ_MS).
 capabilities(false) -> capabilities();
 capabilities(true) -> gen_server:call(ba_session_scope:ref(?MODULE),capability_metrics,?READ_MS).
-status() -> gen_server:call(ba_session_scope:ref(?MODULE),status).
 published_status() ->
     case ba_published_state:read(ba_audio_handler_state,ba_audio_observer) of
         {ok,#{value := #{audio := Rows}=Status,observed_at_ms := At}} ->
@@ -42,12 +41,12 @@ init([]) ->
 %% module loads) can exceed the 100 ms capability call. Do it once at start,
 %% so a peer's first capability read after authorization gets its answer.
 handle_continue(resolve_label,#{instance := Instance}=S) ->
-    _=ba_device_label:local(Instance),{noreply,publish(tell(playback_seen(S)))}.
+    _=ba_device_label:local(Instance),{noreply,publish(playback_seen(S))}.
 
-handle_call(capability_metrics,_,S0) -> S=tell(playback_seen(S0)),{reply,capability_metrics(S),S};
-handle_call(capabilities,_,S0) -> S=tell(playback_seen(S0)),{reply,capability_snapshot(S),S};
+handle_call(capability_metrics,_,S0) -> S=playback_seen(S0),{reply,capability_metrics(S),S};
+handle_call(capabilities,_,S0) -> S=playback_seen(S0),{reply,capability_snapshot(S),S};
 handle_call(status,_,S0) ->
-    S=tell(playback_seen(S0)),
+    S=playback_seen(S0),
     {reply,status_view(S),S};
 handle_call({audio_control,Control,Desired,Id,Deadline},_,#{audio_worker := Worker}=S) ->
     case erlang:monotonic_time(millisecond)<Deadline of
@@ -72,9 +71,9 @@ handle_cast(_,S) -> {noreply,S}.
 
 handle_info({audio_observation,P,View,{Diagnostics,Trace,DiagnosticsAt}},S) ->
     case P=:=ba_session_scope:whereis(ba_audio_observer) of
-        true -> {noreply,publish(tell(playback_seen(S#{audio_view => View,audio_diagnostics => Diagnostics,
+        true -> {noreply,publish(playback_seen(S#{audio_view => View,audio_diagnostics => Diagnostics,
             audio_trace => Trace,diagnostics_observed_at => DiagnosticsAt,
-            audio_observed_at => erlang:monotonic_time(millisecond)})))};
+            audio_observed_at => erlang:monotonic_time(millisecond)}))};
         false -> {noreply,S}
     end;
 handle_info(audio_worker,S) ->
@@ -88,7 +87,7 @@ handle_info(audio_worker,S) ->
             end
     end;
 handle_info({audio_state,P,Audio},#{audio_worker := P}=S) ->
-    Next=publish(tell(changed(S#{audio => Audio}))),
+    Next=publish(changed(S#{audio => Audio})),
     {noreply,publish_controls(ba_audio_controls:observed(Audio,maps:get(audio_controls,S,#{})),Next)};
 handle_info({audio_control_applied,P,Control,Id,Result},#{audio_worker := P}=S) ->
     {noreply,publish_controls(
@@ -126,21 +125,8 @@ publish(#{publishing := true}=S) ->
     Comparable=View#{audio := SemanticAudio,monitor := maps:remove(<<"audio_diagnostics">>,Monitor)},
     ok=ba_published_state:publish(ba_audio_handler_state,View,Comparable),S;
 publish(S) -> S.
-%% What other Devices show about this one: its name, whether it takes playback
-%% requests, and whether its audio has an error: its promise, made again
-%% only when it changes.
-facts(#{instance := Instance}=S) ->
-    #{<<"name">> => ba_device_label:local(Instance),
-      <<"playback_control">> => case maps:get(playback,S,none) of none -> null;Offer -> atom_to_binary(Offer) end,
-      <<"audio_error">> => lists:any(fun(Row) -> maps:get(state,Row,undefined)=:=error end,maps:values(maps:get(audio,S,#{})))}.
-tell(S) ->
-    Facts=facts(S),
-    case maps:get(told,S,undefined) of
-        Facts -> S;
-        _ -> ba_gossip:promise(<<"device">>,Facts),S#{told => Facts}
-    end.
 %% Whether this Device takes playback requests (Previous, Play/pause, Next) and
-%% how: always or ask. Told to peers so their controls show it; the setting can
+%% how: always or ask. Peers read it on demand (ba_device_facts); the setting can
 %% change by many routes (policy, preset, undo), so a change is noticed here.
 playback_seen(S) ->
     Offer=case maps:is_key(<<"playback_control">>,ba_device_state:unavailable_capabilities()) of

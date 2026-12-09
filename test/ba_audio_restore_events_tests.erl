@@ -21,7 +21,8 @@ restore_requires_fresh_clock_and_local_contract_test() ->
         ?assertEqual(none,failure(Id,Suspended)),?assertEqual(undefined,maps:get(timer,Suspended)),
         {noreply,Awake} = ba_audio_receiver:handle_info(audio_clock_ready,NoClock),
         {noreply,Tried} = ba_audio_receiver:handle_info(reconcile,Awake),
-        ?assertEqual(transport_unavailable,failure(Id,Tried))
+        ?assertEqual(searching,state(Id,Tried)),?assertEqual(none,failure(Id,Tried)),
+        ?assert(is_binary(maps:get(attempt,maps:get(Id,maps:get(subscriptions,Tried)))))
     end).
 
 resume_sets_the_fence_before_requesting_a_clock_read_test() ->
@@ -115,6 +116,9 @@ network_hints_preserve_clock_acquisition_and_live_media_test() ->
 %% A real process with no subscriptions or sources reports initial activity
 %% once and doesn't wake every 250 ms.
 idle_receiver_has_no_periodic_wakeup_test() ->
+    {ok,Graph}=ba_local_graph:start_link(),
+    try idle_receiver_wakeups() after unlink(Graph),exit(Graph,shutdown) end.
+idle_receiver_wakeups() ->
     Parent=self(),
     Response=spawn(fun Loop() -> receive {'$gen_cast',{activity,_,_,_,_}=Msg} -> Parent ! Msg,Loop() end end),
     true=register(ba_response_time,Response),

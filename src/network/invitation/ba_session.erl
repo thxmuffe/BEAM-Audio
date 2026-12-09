@@ -11,7 +11,7 @@
 -export([start_link/0,status/0,published_status/0,published_privileges/0,current/0,audio_view/0,invite/1,ban/2,forget/1,resend_chat/0,media_connected/1]).
 -export([init/1,handle_call/3,handle_cast/2,handle_info/2,format_status/1]).
 %% Shared Session view and persistence, called within this process.
--export([changed/1,contacts/1,publish/1,checkpoint/1]).
+-export([changed/1,publish/1]).
 start_link() -> gen_server:start_link(ba_session_scope:registration(?MODULE),?MODULE,[],[]).
 status() -> gen_server:call(ba_session_scope:ref(?MODULE),status).
 audio_view() ->
@@ -84,7 +84,7 @@ publish_status(S) ->
 
 published_status() ->
     case ba_published_state:read(ba_membership_state) of
-        {ok,#{value := #{status := Status}}} -> with_device_facts(Status);
+        {ok,#{value := #{status := Status}}} -> Status;
         unknown -> #{state => ending}
     end.
 
@@ -125,9 +125,6 @@ status_view(S) ->
         members => ba_neighbours:known(S),participants => maps:get(present,S),neighbour_discovery => ba_neighbours:discovery_status(S),
         neighbour_search => ba_neighbours:search_status(S),rejected => maps:get(rejected,S)}.
 
-with_device_facts(#{members := Members}=Status) ->
-    Status#{device_facts => maps:with(Members,ba_gossip:values(<<"device">>))}.
-
 audio_view(S) ->
     OnAir=lists:member(<<"on_air">>,maps:get(held,S)),
     Current=case S of
@@ -136,7 +133,7 @@ audio_view(S) ->
     end,
     {OnAir,Current}.
 
-on_call(status,_,S) -> {reply,with_device_facts(status_view(S)),S};
+on_call(status,_,S) -> {reply,status_view(S),S};
 on_call(current,_,#{state := authorized} = S) -> {reply,{ok,view(S)},S};
 on_call(current,_,S) -> {reply,{error,maps:get(state,S)},S};
 %% Every participant holds the same permanent link and may share it.

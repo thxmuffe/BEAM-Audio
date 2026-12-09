@@ -5,8 +5,10 @@
 sync() -> _=ba_saved_sessions:list(),ok.
 fixture(F) ->
     Old=os:getenv("BA_STATE_DIR"),os:unsetenv("BA_STATE_DIR"),
+    {ok,Graph}=ba_local_graph:start_link(),
     {ok,_}=ba_settings:start_link(),{ok,_}=ba_saved_sessions:start_link(),
     try F() after
+        unlink(Graph),exit(Graph,shutdown),
         [try gen_server:stop(P) catch exit:_ -> ok end || P <- [ba_saved_sessions,ba_settings]],
         case Old of false -> ok;_ -> os:putenv("BA_STATE_DIR",Old) end
     end.

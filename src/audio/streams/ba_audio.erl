@@ -1,6 +1,6 @@
 %% Local publication API. Remote discovery/subscription belongs to Session control.
 -module(ba_audio).
--export([publish/2,unpublish/1,rebind/2,sources/0,describe/1,validate_offer/1]).
+-export([publish/2,rebind/2,sources/0,describe/1,validate_offer/1]).
 publish(Offer0,undefined) -> publish(Offer0,self());
 publish(Offer0,Owner) when is_pid(Owner),node(Owner)=:=node() ->
     Offer = case maps:is_key(source_key,Offer0) of
@@ -18,7 +18,6 @@ publish(Offer0,Owner) when is_pid(Owner),node(Owner)=:=node() ->
         end);
         Error -> Error
     end.
-unpublish(Source) when node(Source)=:=node() -> gen_server:stop(Source).
 rebind(Source,Clock) when node(Source)=:=node() -> gen_server:call(Source,{rebind,Clock}).
 sources() ->
     case ba_session_scope:whereis(ba_audio_sup) of undefined -> [];_ ->

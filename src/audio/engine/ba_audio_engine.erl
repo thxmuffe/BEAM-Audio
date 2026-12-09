@@ -6,7 +6,7 @@
 %% 2026-11-20). See docs/AUDIO_ENGINE.md.
 -module(ba_audio_engine).
 -behaviour(gen_server).
--export([start_link/0,start_link/1,ensure/0,command/2,command/3,send_command/2,duplicate_observations/1,available/0,program/1]).
+-export([start_link/0,start_link/1,ensure/0,command/2,command/3,send_command/2,available/0,program/1]).
 -export([init/1,handle_call/3,handle_cast/2,handle_info/2,terminate/2]).
 
 -define(MAX_PPM,500).
@@ -47,7 +47,6 @@ command(Pid,Command,Timeout) -> gen_server:call(Pid,{command,Command},Timeout).
 %% arrives later; match it with gen_server:check_response/2.
 send_command(Pid,Command) -> gen_server:send_request(Pid,{command,Command}).
 %% The most recent native batch, or undefined before any SRTP rejections.
-duplicate_observations(Pid) -> gen_server:call(Pid,duplicate_observations).
 
 executable() ->
     case ba_settings:env("BA_AUDIO_ENGINE") of
@@ -95,8 +94,6 @@ init(Opts) ->
         Pid <- [ba_session_scope:whereis(ba_audio_receiver)],is_pid(Pid)],
     {ok,S1}.
 
-handle_call(duplicate_observations,_,S) ->
-    {reply,maps:get(duplicates,S,undefined),S};
 handle_call({command,C},{Caller,_}=From,#{next := Id}=S) ->
     send(C#{id => Id},S),
     %% Events about a stream or connection go to whoever started it.
@@ -165,7 +162,7 @@ event(#{event := <<"duplicate_observations">>}=E,#{owner := Owner}=S) ->
         _ -> Owner
     end,
     [Target ! {ba_audio_engine,self(),E} || is_pid(Target)],
-    S#{duplicates => maps:remove(event,E)};
+    S;
 event(E,S) ->
     Target=case E of
         #{ssrc := Ssrc} -> maps:get({ssrc,Ssrc},maps:get(listeners,S),maps:get(owner,S));

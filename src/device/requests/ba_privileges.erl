@@ -15,17 +15,15 @@
 -module(ba_privileges).
 -export([wire/1,parse/1,saved/1,names/1,valid/1,has/2,promised/0,promised/1,holders/1,creator/0,may_publish/2]).
 -export([request/1,give/2,take/2,decline/2,set/2]).
--export([holds/2,grant_holders/1,request_in/2,decline_in/3,change_in/4,set_in/3,set_held/3,
+-export([holds/2,grant_holders/1,request_in/2,decline_in/3,change_in/4,set_in/3,
          promise_held/1,open_requests/1,wished/4,answered/2,wish_answered/3]).
 
 %% On the wire a privilege is its name: grant, on_air, ban.
 wire(Privilege) when Privilege=:=grant;Privilege=:=on_air;Privilege=:=ban -> atom_to_binary(Privilege).
 %% A name from the Device API, checked.
 parse(Name) when Name=:= <<"grant">>;Name=:= <<"on_air">>;Name=:= <<"ban">> -> Name.
-%% This Device's own saved privileges: ban replaced kick_everyone on 2026-12-02.
-saved(Wires) ->
-    lists:usort([W || W0 <- Wires,W <- [case W0 of <<"kick_everyone">> -> wire(ban);_ -> W0 end],
-                      lists:member(W,creator())]).
+%% This Device's own saved privileges: only the ones that exist.
+saved(Wires) -> lists:usort([W || W <- Wires,lists:member(W,creator())]).
 names(Wires) -> lists:sort(Wires).
 
 %% A sorted list of distinct privilege wire constants.

@@ -55,8 +55,7 @@ not prove any right.
 
 - **Rights.** There are three: `grant` (give and take rights, change Session settings), `on_air`
   (publish system audio; a microphone needs only the Device's own consent) and `ban`. The
-  creator holds all three, and creating a Session is the one grant nobody gives. `kick_everyone`
-  was replaced by `ban` on 2026-12-02.
+  creator holds all three, and creating a Session is the one grant nobody gives.
 - **How a right is held.** Every Device promises the rights it holds in its `privileges` record.
   Nobody checks the promise.
 - **How a right is given.** A Device that wants a right promises a `wish:<right>`. A grant holder
