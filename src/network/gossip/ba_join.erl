@@ -49,7 +49,7 @@ publish_result(Old,{noreply,Next}=Result) when Old=/=Next -> publish_transition(
 publish_result(_,Result) -> Result.
 
 publish_transition(#{state := active},#{state := idle}=Next) ->
-    [ba_sessions:ended(Scope) || Scope <- [ba_session_scope:current()],is_binary(Scope)],
+    [ba_sessions:ended(Scope) || not maps:get(returning,Next,false),Scope <- [ba_session_scope:current()],is_binary(Scope)],
     publish(Next);
 publish_transition(_,Next) -> publish(Next).
 
@@ -108,8 +108,9 @@ on_call(leave,_,#{remembered := Saved}=S) ->
         false -> {reply,ok,forget(stop(S))}
     end;
 on_call(disconnect,_,S) ->
-    %% App/transport closure keeps the intent to return.
-    {reply,ok,stop(S)};
+    %% App/transport closure keeps the intent to return: the Session stays among the
+    %% Sessions to open at the next start (open_sessions).
+    {reply,ok,(stop(S))#{returning => true}};
 on_call({forget_session,Session},_,S) ->
     Next=case maps:get(remembered,S,undefined) of
         #{session := Session} -> forget(stop(S));

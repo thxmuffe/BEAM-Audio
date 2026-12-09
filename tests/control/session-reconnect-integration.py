@@ -39,6 +39,16 @@ try:
             runtimes.append(r)
             return r
 
+        def app(d, ready=lambda s: True, timeout=20):
+            # The Device API snapshot, as the app reads it: it follows the Session tab the
+            # saved link restored, which can take a moment after the Device starts.
+            deadline = time.monotonic() + timeout
+            while True:
+                snapshot = d.request('api', request={'method': 'snapshot'})
+                if ready(snapshot) or time.monotonic() > deadline:
+                    return snapshot
+                time.sleep(.1)
+
         url = f'ws://127.0.0.1:{port}/reception'
         owner = runtime('owner')
         assert owner.request('create', receptions=[url])['ok']
@@ -64,27 +74,27 @@ try:
         assert member.request('session_status') == {'state': 'idle'}
         member.close()
         member = runtime('member', seed)
-        first = member.request('start_app')
+        first = app(member, lambda s: s.get('connection', {}).get('name'))
         assert 'connection' in first, first
         assert first['connection']['name'] == 'Test gathering', first['connection']
         assert first['connection']['state'] in ('rejoining', 'joined')
         restored = control.wait(member, lambda s: s['membership']['state'] == 'authorized')['membership']
         assert restored['session'] == old['session']
         assert restored['privileges'] == old['privileges']
-        assert member.request('start_app')['connection']['state'] == 'joined'
+        assert app(member, lambda s: s.get('connection', {}).get('state') == 'joined')['connection']['state'] == 'joined'
         # Forget is local: a Device forgotten while its app is closed returns
         # through its saved invitation on restart.
         assert member.request('disconnect_app')['ok']
         member.close()
         assert owner.request('forget', peer=member.identity['id'])['ok']
         member = runtime('member', seed)
-        member.request('start_app')
+        app(member, lambda s: s.get('connection', {}).get('name'))
         control.wait(member, lambda s: s['membership']['state'] == 'authorized')
         # An explicit Leave differs from closing the app: it clears reconnect intent.
         assert member.request('leave_session')['ok']
         member.close()
         member = runtime('member', seed)
-        fresh = member.request('start_app')
+        fresh = app(member)
         assert fresh['session'] == {'state': 'idle'} and fresh['connection'] == {'state': 'idle'}
         # A grant holder's restart returns to the same Session through its link.
         owner_seed = owner.seed
@@ -92,7 +102,7 @@ try:
         for platform in ('mac', 'ios'):
             owner = runtime('owner', owner_seed, platform=platform)
             # Plain application startup, before any bridge/UI configure call.
-            restarted = owner.request('start_runtime')['connection']
+            restarted = app(owner, lambda s: s.get('connection', {}).get('name'))['connection']
             assert restarted['state'] in ('joined', 'rejoining'), restarted
             assert restarted['name'] == 'Test gathering' and restarted['session'] == old['session']
             owner.close()

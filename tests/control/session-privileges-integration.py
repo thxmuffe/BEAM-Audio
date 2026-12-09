@@ -134,7 +134,9 @@ def main():
             a.close()
             a = device('creator', first_seed)
             assert a.identity['id'] == first_id
-            a.request('start_app')
+            # Leave cleared the intent to return: the creator comes back through its invitation
+            # and, as the creator, holds every privilege again.
+            assert a.request('join', invitation=invitation, reception=url)['ok']
             holds(a, 'grant', 'on_air', 'ban')
             control.wait(a, lambda s: b.identity['id'] in s['membership']['participants'])
             # The returning creator keeps its original Session identity.
