@@ -35,6 +35,7 @@ main(Args) ->
     process_flag(trap_exit,true),
     case Args of
         ["--null-output-check"] -> null_output_check(Engine);
+        ["--recording"] -> recording_check(Engine);
         ["--routing"] -> routing(Engine);
         ["--forwarding"] -> forwarding(Engine);
         _ -> measure(Args,Engine)
@@ -139,6 +140,51 @@ null_output_check(Engine) ->
         end || _ <- [1,2]],
         io:format("PASS: null output decoded, rendered and metered SRTP tone; output stop/restart passed~n")
     after [gen_server:stop(P) || P <- Devices] end.
+
+%% The speaker recorder: a tone through the full native path into a float WAV,
+%% checked against the engine's own report and the file's bytes.
+recording_check(Engine) ->
+    Clock=fun(M) -> M+erlang:time_offset(nanosecond) end,
+    [Sender,Receiver]=Devices=[begin {ok,P}=ba_audio_engine:start_link(#{executable => Engine,clock => Clock,output => null}),P end || _ <- [1,2]],
+    Dir=case [D || D <- [os:getenv("TMPDIR"),os:getenv("TEMP"),"/tmp"],D=/=false] of [D1|_] -> D1 end,
+    Path=list_to_binary(filename:join(Dir,"ba-record-check-"++integer_to_list(erlang:unique_integer([positive]))++".wav")),
+    Sidecar= <<Path/binary,".json">>,
+    try
+        {error,_}=ba_audio_engine:command(Receiver,#{op => record_stop}),
+        {error,_}=ba_audio_engine:command(Receiver,#{op => record_start,path => <<"/nonexistent-folder/x.wav">>}),
+        {ok,_}=ba_audio_engine:command(Receiver,#{op => record_start,path => Path}),
+        {error,_}=ba_audio_engine:command(Receiver,#{op => record_start,path => Path}),
+        Key=crypto:strong_rand_bytes(30),Ssrc=rand:uniform(16#7fffffff),
+        Conn=link(Sender,Receiver,1),
+        {ok,#{input_rate := Rate}}=ba_audio_engine:command(Sender,#{op => start_capture,source => <<"tone">>,ssrc => Ssrc,key => Key}),
+        receive {ba_audio_engine,Sender,#{event := <<"capture_started">>}} -> ok after 3000 -> error(no_capture) end,
+        {ok,#{packet_index := Index,position := Position}}=ba_audio_engine:command(Sender,#{op => capture_index,ssrc => Ssrc}),
+        {ok,#{output_rate := 48000}}=ba_audio_engine:command(Receiver,#{op => start_speaker,ssrc => Ssrc,rate => Rate,
+            position => Position,delay_ms => 200,key => Key,gain => 1.0,packet_index => Index}),
+        route(Sender,Ssrc,[Conn]),timer:sleep(3000),
+        {ok,#{frames := Frames,rate := 48000,dropped_frames := 0,discontinuities := 0,rate_changed := false,clipped := 0,
+              first_session_ns := First,peak := Peak}}=ba_audio_engine:command(Receiver,#{op => record_stop}),
+        true=is_integer(First),
+        {error,_}=ba_audio_engine:command(Receiver,#{op => record_stop}),
+        %% The file: header, then the engine's frames, a 0.25 tone in the steady part.
+        {ok,File}=file:read_file(Path),
+        <<"RIFF",Riff:32/little,"WAVEfmt ",18:32/little,3:16/little,2:16/little,48000:32/little,384000:32/little,8:16/little,32:16/little,0:16/little,
+          "fact",4:32/little,Frames:32/little,"data",Data:32/little,Samples/binary>>=File,
+        Data=Frames*8,Data=byte_size(Samples),Riff=byte_size(File)-8,
+        true=Frames>120000 andalso Frames<160000,
+        Floats=[F || <<F:32/float-little>> <= Samples],
+        FilePeak=lists:max([abs(F) || F <- Floats]),
+        true=abs(FilePeak-Peak)<1.0e-6 andalso Peak>0.2 andalso Peak<0.3,
+        Last=lists:nthtail(length(Floats)-96000,Floats),
+        Rms=math:sqrt(lists:sum([F*F || F <- Last])/length(Last)),
+        true=abs(Rms-0.25/math:sqrt(2))<0.01,
+        {ok,Json}=file:read_file(Sidecar),
+        {match,_}=re:run(Json,"\"frames\":"++integer_to_list(Frames)),
+        io:format("PASS: recorded ~p frames of the speaker mix; peak ~.3f, tone rms ~.3f; no drops or discontinuities~n",[Frames,Peak,Rms])
+    after
+        [gen_server:stop(P) || P <- Devices],
+        file:delete(Path),file:delete(Sidecar)
+    end.
 
 forwarding(Engine) ->
     [A,B,C,D]=Devices=[start(Engine,Offset) || Offset <- [100,0,0,0]],

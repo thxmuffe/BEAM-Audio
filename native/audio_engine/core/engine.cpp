@@ -34,6 +34,7 @@
 #include <cstring>
 #include <deque>
 #include <functional>
+#include <fstream>
 #include <future>
 #include <mutex>
 #include <map>
@@ -46,6 +47,7 @@
 #include "net.h"
 #include "recovery.h"
 #include "receiver.h"
+#include "recorder.h"
 #include "term.h"
 #include "timing.h"
 
@@ -180,6 +182,7 @@ struct Engine {
     // Control thread only: Erlang holds the output open between attempts.
     bool output_held = false;
     LevelMeter output_level;
+    Recorder recorder;  // tests: the mix as the speaker gets it
     static_assert(std::atomic<float>::is_always_lock_free);
     std::atomic<float> output_gain{1.0f};
     float mix_gain = 1.0f;  // audio thread only: the ramped share of full scale
@@ -312,6 +315,8 @@ struct Engine {
         if (op == "start_speaker") return start_speaker(c);
         if (op == "stop_speaker") return stop_speaker(c.at("ssrc"), c.value("owner", std::string()));
         if (op == "hold_output") return hold_output(c.at("hold"));
+        if (op == "record_start") return record_start(c.at("path"));
+        if (op == "record_stop") return record_stop();
         if (op == "start_capture") return start_capture(c);
         if (op == "stop_capture") return stop_capture(c.at("ssrc"));
         if (op == "playback_step") {
@@ -605,8 +610,32 @@ struct Engine {
         return out;
     }
 
+    // Test recorder (recorder.h): start/stop WAV capture of the speaker mix. Stopping
+    // returns the figures and writes them next to the file as <path>.json.
+    json record_start(const std::string &path) {
+        if (!recorder.start(path)) fail(recorder.recording() ? "already recording" : "cannot create " + path);
+        return json::object();
+    }
+    json record_stop() {
+        if (!recorder.recording()) fail("not recording");
+        const Recorder::Result r = recorder.stop();
+        json out = {{"path", r.path},
+                    {"frames", r.frames},
+                    {"rate", r.rate},
+                    {"first_host_ns", r.first_host_ns},
+                    {"first_session_ns", r.first_session_ns >= 0 ? json(r.first_session_ns) : json(nullptr)},
+                    {"dropped_frames", r.dropped_frames},
+                    {"discontinuities", r.discontinuities},
+                    {"rate_changed", r.rate_changed},
+                    {"peak", r.peak},
+                    {"clipped", r.clipped}};
+        std::ofstream(r.path + ".json") << out.dump() << "\n";
+        return out;
+    }
+
     // The owner is gone: release devices and streams; the next owner starts clean.
     void reset() {
+        if (recorder.recording()) record_stop();
         output_held = false;
         for (auto &slot : senders)
             if (Sender *s = slot.load()) stop_capture(s->ssrc());
@@ -782,7 +811,8 @@ extern "C" void ba_engine_render(float *out, uint32_t frames, uint64_t host_time
     if (!rate) return;
     int64_t present = 0;
     unsigned inputs = 0;
-    if (e->clock.map(host_time_ns, present)) {
+    const bool mapped = e->clock.map(host_time_ns, present);
+    if (mapped) {
         for (auto &slot : e->receivers)
             if (ba::Receiver *s = slot.load(std::memory_order_acquire)) inputs += s->playback().render(out, frames, present, rate);
     }
@@ -798,6 +828,7 @@ extern "C" void ba_engine_render(float *out, uint32_t frames, uint64_t host_time
     e->mix_gain = gain;
     e->output_gain.store(gain, std::memory_order_relaxed);
     e->output_level.sample(out, frames * ba::Channels, ba::host_now_ns());
+    e->recorder.push(out, frames, host_time_ns, mapped ? present : -1, rate);
 }
 
 extern "C" void ba_engine_capture(int slot, const float *in, uint32_t frames, uint64_t host_time_ns) {

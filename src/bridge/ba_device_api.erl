@@ -5,7 +5,7 @@
 %% command arguments and their validation belong to the Device API below.
 methods() -> lists:usort(client_methods()++[
     <<"monitor">>,<<"session_devices">>,<<"readiness">>,<<"configuration">>,<<"capabilities">>,
-    <<"network_changed">>,<<"audio_lifecycle">>]).
+    <<"network_changed">>,<<"audio_lifecycle">>,<<"record_speaker">>,<<"record_speaker_stop">>]).
 %% The one list of commands an app window may send (web, Mac, iOS, Windows).
 client_methods() ->
     [<<"audio_diagnostics">>,<<"answer_consent">>,<<"playback_step">>,<<"rename_session">>,<<"list_sessions">>,<<"new_session">>,<<"close_session">>,<<"snapshot">>,<<"create_session">>,<<"join_session">>,<<"leave_session">>,
@@ -41,6 +41,10 @@ request(Request) when is_map(Request) ->
     maps:merge(Reply,maps:with([<<"request_id">>],Request));
 request(_) -> request(#{}).
 
+record(Command) ->
+    {ok,Engine}=ba_audio_engine:ensure(),
+    ba_audio_engine:command(Engine,Command).
+
 submit_audio_control(#{<<"control">> := Control,<<"enabled">> := Desired},Id)
         when is_boolean(Desired),is_binary(Id),byte_size(Id)>0,byte_size(Id)=<128 ->
     case Control of
@@ -73,6 +77,14 @@ command(#{<<"method">> := <<"audio_diagnostics">>,<<"options">> := Options}=R) -
         error -> ba_audio_diagnostics:configure(Options)
     end;
 command(#{<<"method">> := <<"audio_diagnostics">>}) -> {ok,ba_audio_diagnostics:options()};
+%% Tests: write this Device's speaker mix to a float WAV (and Path.json when stopped).
+%% Owner-local only: not a client method, so apps and web pages cannot send it.
+command(#{<<"method">> := <<"record_speaker">>,<<"path">> := Path}) when is_binary(Path) ->
+    case filename:pathtype(Path) of
+        absolute -> record(#{op => record_start,path => Path});
+        _ -> {error,<<"Use an absolute path.">>}
+    end;
+command(#{<<"method">> := <<"record_speaker_stop">>}) -> record(#{op => record_stop});
 command(#{<<"method">> := <<"inspect">>,<<"device">> := Device}=R) ->
     {Pub,_}=ba_authentication:identity(),Local=Device=:=binary:encode_hex(Pub),
     case maps:find(<<"log">>,R) of
