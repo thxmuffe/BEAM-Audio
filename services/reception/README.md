@@ -4,7 +4,7 @@ A **Reception** provides authentication, introduction and message routing for De
 The current Phoenix/WebSocket service uses `ba_reception_sessions`; core Reception
 configuration is `BA_RECEPTION_BIND` / `BA_RECEPTION_PORT` (or conventional `PORT`). Existing
 hosted service addresses remain unchanged. Authentication and mailbox wire fields are stable transport contracts.
-See [naming/migration](../../docs/NAMING.md) and
+See [naming/migration](../../docs/DESIGN.md#78-names-and-stable-identifiers) and
 [terminology and design](../../docs/DESIGN.md).
 
 ## Stable transport boundary
@@ -29,7 +29,7 @@ routing infrastructure. Neither service needs a Python bridge. There is no
 change to the public service URL. The v3 reusable-invitation extension adds
 capability-scoped live mailbox lookup; it does not elect Owners, claim names,
 restore authority, store Sessions or prevent simultaneous starters. See
-[membership semantics](../../docs/PROTOCOL.md).
+[membership semantics](../../docs/PROTOCOLS.md).
 
 The Phoenix/Cowboy host supervises Erlang relay workers. Each Device keeps an
 outbound WebSocket connection for introductions and encrypted control messages.
@@ -114,7 +114,7 @@ invoke macOS certificate-store commands inside the phone sandbox.
 
 ## Protocol and behavior
 
-See [RECEPTION_PROTOCOL.md](../../docs/RECEPTION_PROTOCOL.md) for the wire contract,
+See [the Reception boundary](../../docs/PROTOCOLS.md#4-reception-boundary) for the wire contract,
 credentials, bounds and restart behavior. There is no public node directory on
 this endpoint. Erlang cookies, external Erlang terms and arbitrary RPC never
 cross the relay. WSS protects each client-to-Reception connection. Application-envelope

@@ -32,7 +32,7 @@ the top of the repository: `native/audio_engine/` (C++) and `services/reception/
 | `webapp/` | the web app's own rebar3 project (DeviceWeb), built into `builds/webapp` |
 | `styles/` | shared logo artwork; shared styles for tooling later |
 
-The layout and the renames still to come are in [CODE_LAYOUT.md](../docs/CODE_LAYOUT.md).
+The layout and the renames still to come are in [the code layout](../docs/BUILDING.md#where-things-live).
 
 In Automatic, each listener gossips recent delay measurements. The shared
 Response time starts at 1,500 ms. The slowest fresh listener average sets the
@@ -70,7 +70,7 @@ clock targets remain in Erlang; native hosts process and transport audio. Recept
 connection authentication, live mailbox lookup and bounded opaque routing.
 
 Read [design](../docs/DESIGN.md),
-[protocol details](../docs/PROTOCOL.md),
+[protocol details](../docs/PROTOCOLS.md),
 [audio and time](../docs/DESIGN.md) and [current limits](../docs/PROGRESS.md).
 
 ## Parallel web Sessions
@@ -102,5 +102,5 @@ service using the existing compiled Phoenix artifacts; it never loads app keys.
 
 Device permissions are shared across Sessions. Current configuration restores
 configured grants; admission/history must not silently grant local resources.
-See [consent and its limits](../docs/CONSENT_ENFORCEMENT.md) and the
+See [consent and its limits](../docs/DESIGN.md#77-device-consent) and the
 [OTP ownership review](../docs/OTP_OWNERSHIP.md).

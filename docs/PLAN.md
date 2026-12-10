@@ -94,7 +94,7 @@ replacement or compatibility migration is included in this cleanup.
 Ordinary Session data and media belong on Device-to-Device paths. Reception
 provides introduction/setup, not an application relay. Review actual fallback
 sends before claiming that every current path follows that boundary. A TURN
-relay is deployed on its own VM (see [Reception](RECEPTION_PROTOCOL.md)); it
+relay is deployed on its own VM (see [Reception](PROTOCOLS.md#4-reception-boundary)); it
 replaces gossip relayed via Reception for paths that cannot connect directly.
-The [join-only proposal](RECEPTION_PROTOCOL.md#proposal-reception-only-for-joining-not-implemented)
+The [join-only proposal](PROTOCOLS.md#proposal-reception-only-for-joining-not-implemented)
 would end live Reception connections for settled Devices; it awaits review.

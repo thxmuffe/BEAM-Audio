@@ -1,0 +1,247 @@
+# BEAM Audio protocols
+
+Companion to [DESIGN.md](DESIGN.md). Draft for review; derived from the source of
+2026-12-09. It holds every protocol in one place: the Device protocol (1–3: byte-level formats, key
+derivations, rights rules), the Reception boundary (4) and the timers and deadlines (5) that the design
+document only summarises. Where the two differ, check the source.
+
+
+## 1. Neighbour link messages
+
+A message between neighbours is built in layers.
+
+1. **Transport.** One datagram over the ICE direct path, at most 1,200 bytes. A message that
+   would not fit is sent through Reception instead.
+2. **Seal.** The datagram is a COSE_Encrypt0 object (ChaCha20/Poly1305) under the Session's
+   envelope key. Its external AAD is `beamaudio-gossip/v1:` plus the Session ID, which binds it
+   to the Session. Everything below is hidden from Reception and from anyone without the link.
+3. **Frame.** The sealed content is a CBOR map with a `kind` and a `record`:
+
+| `kind` | Extra fields | Use |
+| --- | --- | --- |
+| `river` | | A gossip record to forward (the wire name; "river" is an old term awaiting rename) |
+| `neighbour` | | Neighbour request or answer, between two directly linked Devices |
+| `introduce` | `hops` | A neighbour search spread to others: at most 3 hops, 2 neighbours each time, within 250 ms of the record's time; a Device remembers up to 64 |
+| `control` | | An addressed record: reads, answers, stream setup |
+| `relay` | `to` (Device key), `message` (an inner `control` frame) | A neighbour carries an addressed record onward to a Device it is not linked to |
+
+4. **Record.** The `record` is a byte string holding one signed record (DESIGN section 7.2): a COSE_Sign1
+   object (EdDSA, protected header algorithm -8). Its external AAD is `beamaudio-gossip-record/v4:`
+   plus the Session ID. Its payload is a CBOR map with `author` (the 32-byte Ed25519 key), `join`
+   (the 64-byte join certificate), `topic` (text, at most 160 bytes), `value`, `revision` and,
+   for topics addressed to a Device, `subject` (32 bytes). IDs travel as raw bytes and are shown
+   as hex in code and logs. A signed record is at most 1,090 bytes, so the sealed frame stays
+   within one datagram.
+
+Through Reception the same sealed bytes travel base64-encoded in a `session_gossip` envelope of at
+most 32,768 bytes. Reception cannot read them.
+
+## 2. Keys and the join certificate
+
+Everything comes from the link's 128-bit secret and the Device's own key.
+
+| Item | How it is made | Used for |
+| --- | --- | --- |
+| Device key | Ed25519, from a 32-byte seed the launcher supplies (`BA_IDENTITY_SEED`); the seed stays in the platform keychain | Signing records; Reception authentication |
+| Session ID | First 16 bytes of SHA-256 over the creator's key and the nonce | Naming the Session; binding signatures and seals to it |
+| Invitation key | Ed25519 key pair from SHA-256(`beamaudio-session-invitation-key/v1:` + secret) | Anyone with the link can derive it |
+| Join certificate | The invitation key's signature over `beamaudio-session-join/v1:` + Session ID + Device ID (64 bytes) | Proving the author holds the link; carried in every record |
+| Envelope key | SHA-256(`beamaudio-session-envelope/v1:` + secret), 32 bytes | Sealing Session messages; Reception does not have it |
+| Mailbox ID | First 16 bytes of SHA-256(`beamaudio-session-mailbox/v1:` + secret) | The name Devices meet under at Reception |
+
+A Device checks every record's signature against its author's key and its join certificate
+against the Session's public invitation key. This proves the author holds the link. It does
+not prove any right.
+
+## 3. Rights and Session settings
+
+- **Rights.** There are three: `grant` (give and take rights, change Session settings), `on_air`
+  (publish system audio; a microphone needs only the Device's own consent) and `ban`. The
+  creator holds all three, and creating a Session is the one grant nobody gives.
+- **How a right is held.** Every Device promises the rights it holds in its `privileges` record.
+  Nobody checks the promise.
+- **How a right is given.** A Device that wants a right promises a `wish:<right>`. A grant holder
+  answers with `privilege:<right>` (held, or declined, or taken back), according to its own
+  setting: Always, Ask or No. A wish stays open until answered. The Device follows the newest
+  answer about itself.
+- **Session settings.** Two exist: `session_name` (1 to 128 bytes of text) and `response_setting`
+  (the Response time, section 5). A grant holder writes a setting as a Session record. The newest
+  revision from any author stands. A Device without `grant` makes a wish and the grant holders
+  decide. Automatic Response time changes are written by the grant holder with the lowest
+  Device ID.
+- **Ban.** A holder of `ban` writes a `ban` record about a Device. The newest record from any
+  author stands, every Device refuses a banned Device's records, and the banned Device leaves
+  and forgets the link. How Kick and Ban should work is to be designed.
+
+## 4. Reception boundary
+
+Connect to `/reception` over an authenticated WebSocket. The service challenges
+the Device's Ed25519 connection identity; the signature uses the established
+`beamaudio-reception/v1:` authentication domain. Reconnecting does not require
+a new permanent Device identity. Keep wire names stable across product changes.
+
+Authenticated Devices open capability-addressed mailboxes with an opaque
+`session` scope. They can look up matching advertisements, watch connection
+observations and send bounded opaque envelopes. The server stamps the sender;
+client code validates Session admission and signed contents. There is no
+server-owned Session membership, privilege policy, chat history or audio engine.
+
+Lookup is an introduction, not proof of liveness: the current service can sample
+disconnected advertisements until its sweep removes them. New authenticated
+connections clear their prior mailbox/watch registrations; clients reopen them.
+Delivery is live/best-effort, with no durable application queue or exactly-once
+acknowledgement. Media never travels through this WebSocket protocol.
+
+The current source of exact operations/bounds is
+[ba_reception_sessions](../services/reception/erlang/ba_reception_sessions.erl)
+and the [service guide](../services/reception/README.md). Client integration is
+in src/network/reception. Ordinary client features must not require changing
+the public service or making it interpret application messages.
+
+### Connection cost and the TURN relay
+
+Render's proxy drops a WebSocket idle for about 100 s, so Reception pings
+each connection once every 60–90 s, at a random time per connection so pings
+to many Devices never go out together. Its own idle timeout is 180 s. TCP
+keepalive lets the OS close connections to Devices that vanished; a send to
+one fails within its send timeout. Once Reception is used only for joining
+(below), settled Devices hold no connection and need no ping.
+
+Connected Devices receive time-limited TURN credentials (`op: turn`), renewed
+at half their lifetime. The relay runs on its own VM because Render takes no
+public UDP; Render sets `BA_TURN_SECRET`, `BA_TURN_HOST` and `BA_TURN_LOCAL=0`.
+The secret must have no trailing newline, or every allocation fails with 401.
+
+### Proposal: Reception only for joining (not implemented)
+
+Principle: Reception is used only for joining. It keeps no connection to
+settled Devices, so its load follows the rate of joins, not the number of
+Devices. Many Reception instances can then serve thousands of
+simultaneous joins.
+
+- **Who is reachable:** a joining Device stays connected until it has its
+  first neighbours. A member below its neighbour target counts as joining too
+  (it searches the same way), so it is briefly connected as well.
+- **Introduction:** per Session (invitation scope) Reception lists the
+  Devices connected right now, at most 200, newest first. A joining Device
+  gets up to 8 of them at random; introduction and ICE setup go through those
+  live connections, as today. A Device leaves the list when it disconnects,
+  so no missing-reports or checks are needed.
+- **Never an empty Session:** if every member is settled, nobody is connected
+  and a joiner could not be introduced. Settled members therefore check in
+  briefly (about 30 s) at random times. Each Device scales its interval with
+  the Session size it sees in gossip, so on average 2–4 members are connected
+  per Session whatever its size. A joiner waits connected until one arrives.
+- **After joining:** setup for further paths travels over neighbour links.
+  TURN covers paths that cannot connect directly, replacing gossip relayed via
+  Reception. A check-in also renews TURN credentials (24 h lifetime).
+- **Scaling Reception:** a Session's introductions must meet on one instance.
+  Sessions can be spread over instances by their scope (for example the
+  invitation names the instance, or a hash of the scope picks it), so
+  instances share no state.
+
+A stored address list without live connections was considered and rejected:
+Devices behind NAT drop unsolicited packets, saved public ports go stale
+within minutes, and both sides must exchange candidates at the same time.
+Reception also cannot verify a missing-report for a Device it cannot reach.
+
+Open questions: the check-in length and target count of connected members,
+how instances are chosen per Session, and how long a joiner waits before it
+reports that no member could be reached.
+
+The previous document mixed this transport with an obsolete native relay
+Session/chat API and ephemeral identities. It is [archived](old-stuff/2026-12-07/RECEPTION_PROTOCOL.md).
+
+## 5. Timers and deadlines
+
+This reference describes the current implementation, not a guarantee of how
+quickly a Device or network will respond. A timeout is a maximum wait, not a
+delay imposed on successful work. Times are milliseconds unless stated.
+Configuration and code are authoritative; values whose original selection is
+not explained in the code or design are marked **rationale unrecorded**.
+
+### Neighbour discovery
+
+| Timing | Current value | Purpose and evidence |
+| --- | --- | --- |
+| Search duration | 20 s | A search collects neighbours until the target is met or its deadline expires. The first accepted neighbour can be used immediately. The exact value's rationale is unrecorded. |
+| Contact window | 2 s | A Reception contact gets a chance to connect or collect callbacks before another is tried; successful progress extends the window. Exact value's rationale is unrecorded. |
+| Request repeat | 1 s | Repeat pending neighbour requests while the search is active. Exact value's rationale is unrecorded. |
+| New search backoff | 5 s initially, doubling to 60 s | Avoid continuous searching below target; accepting a neighbour resets the backoff. Exact bounds' rationale is unrecorded. |
+| Pending direct path | 12 s | Bounds a pending path attempt. Exact value's rationale is unrecorded. |
+| Introduction spread | 250 ms | Spreads introduction forwarding; exact value's rationale is unrecorded. |
+| Reception lookup | 3 s | Bounds one lookup response. Exact value's rationale is unrecorded. |
+| Reception connection | 5 s DNS/connect/TLS; 10 s handshake | Bound connection setup; retries use exponential backoff from 500 ms to 10 s plus up to 250 ms jitter. See [Reception boundary](#4-reception-boundary). |
+
+Source: [neighbour discovery](../src/network/neighbours/ba_neighbours.erl),
+[direct path](../src/network/neighbours/ba_direct_path.erl),
+[gossip](../src/network/gossip/ba_gossip.erl), and
+[Reception connection](../src/network/reception/ba_reception_connection.erl).
+
+### Reads and graph collection
+
+| Timing | Current value | Purpose and evidence |
+| --- | --- | --- |
+| Signed Device read | Retry once after 2.5 s; maximum 7 s | Bounds waiting for a signed capabilities or diagnostic answer. Exact values' rationale is unrecorded. A caller may use a shorter deadline. |
+| One-shot collection | 2 s idle, 10 s maximum by default | Collect Session answers within a bounded window. Caller can set the maximum up to 120 s. Exact defaults' rationale is unrecorded. |
+| One-shot graph reports | Fresh request; configured collection maximum | Graph replies may arrive in bursts and span blocks, so an idle gap does not end the collection. No Device knows the whole Session, so it ends as soon as every Device named as a neighbour in the reports so far has reported too (in a connected Session, that is every Device); one that never reports keeps it open to the deadline. |
+
+Source: [Device reads](../src/device/requests/ba_reads.erl) and
+[collection](../src/device/requests/ba_quiescence.erl).
+
+### Audio setup and teardown
+
+| Timing | Current value | Purpose and evidence |
+| --- | --- | --- |
+| Feed request spacing | 500 ms | Spaces requests to neighbours; the listener seeks up to two upstream providers. See [audio design](DESIGN.md). |
+| Feed search retry | 2 s | Repeats discovery while seeking a provider. Exact value's rationale is unrecorded. |
+| Stream setup | 15 s | Stops a media worker that has not opened. Exact value's rationale is unrecorded. |
+| Stream signalling repeat | 1 s | Repeats stream setup signalling until answered. Exact value's rationale is unrecorded. |
+| Capture stop | Up to 2 s | Waits for the native engine to confirm capture stopped before withdrawing the publication. Exact value's rationale is unrecorded. |
+| Native stream cleanup | Up to 1 s per disconnect or speaker-stop command | Bounds each native cleanup request; multiple commands can be necessary. Exact value's rationale is unrecorded. |
+| Promise lapse | 45 s after an unanswered not-kept observation | Failure recovery for a suspected unkept promise. The code relates this to distributed Erlang's earliest node-down detection; it is not the normal off-air delay. |
+
+Normal off-air propagation sends an updated publication as soon as the source
+is withdrawn; receivers act when they receive it. Network delivery, queued
+work and native commands can still delay teardown. Sources:
+[audio receiver](../src/audio/streams/ba_audio_receiver.erl),
+[media session](../src/audio/streams/ba_media_session.erl),
+[capture](../src/audio/streams/ba_audio_capture.erl), and
+[gossip](../src/network/gossip/ba_gossip.erl).
+
+### Regression time limit
+
+`./scripts/regress-test DEVICE_COUNT SECONDS` gives each `beamaudio` step
+SECONDS: a command's `--timeout`, and the `--wait` within which
+`monitor --output graph --until` must see its condition (it collects again
+each second until then). The limit is a test criterion, not a replacement for
+the runtime timers above. See [regression usage](../tests/control/README.md).
+
+### Stall reporting
+
+These are not deadlines the system waits for. They are the limits above which
+[ba_stall](../src/ba_stall.erl) writes a debug line in chat, so a stall in Erlang, the
+engine or the page can be told apart (added 2026-12-10; thresholds are first guesses to
+be revised from phone measurements).
+
+| Measured | Reported when | Purpose and evidence |
+| --- | --- | --- |
+| Erlang timer (100 ms tick) | Fires 250 ms or more late | Every Erlang process waited; the iPhone runs one scheduler. |
+| Erlang process or garbage collection | Runs 250 ms or more without a break | Names the registered process or its module, never its data. |
+| Speaker callbacks (engine) | Longest gap since the last report is 60 ms or more | Callbacks are normally 5–25 ms apart; a longer gap is audible. |
+| Packet thread turns (engine) | Longest gap since the last report is 100 ms or more | The loop wakes at least every 2 ms; decode and receive wait while it is away. |
+| Engine report | Waited 100 ms or more for the packet thread | The once-a-second report runs on the packet thread; a long wait shows that thread was blocked. |
+
+The engine measures the gaps itself and sends them with its once-a-second connection
+report; [engine.cpp](../native/audio_engine/core/engine.cpp) holds the counters.
+
+### Candidates for measurement
+
+Graph collection can only finish early on complete coverage when the caller
+knows the expected Device IDs and every block of every expected report has
+arrived. The general Monitor does not have an authoritative full membership
+list; count alone can falsely declare completion. A bounded collection with an
+explicit expected set is a candidate for the regression and other callers that
+have that information. Measure signed read attempts, contact progress, off-air
+delivery and native cleanup before changing their runtime deadlines.
+The stall limits above are the first of these to be measured on a phone.

@@ -74,7 +74,7 @@ brought. There is no member list and no manager.
 
 **Direction (proposed, not built): Reception only for joining.** Today a settled Device keeps its
 Reception connection open and pinged, so Reception's load grows with the number of Devices. The
-proposal, written up in [RECEPTION_PROTOCOL.md](RECEPTION_PROTOCOL.md), makes the load follow the rate of joins:
+proposal, written up in [PROTOCOLS.md](PROTOCOLS.md#proposal-reception-only-for-joining-not-implemented), makes the load follow the rate of joins:
 - A Device is connected to Reception only while joining or while below its neighbour target.
 - Per Session, Reception lists the Devices connected right now (at most 200, newest first) and
   gives a joiner up to 8 of them at random. Setup then goes through those live connections, as
@@ -540,7 +540,7 @@ on a direct path is at most 1,200 bytes, and a packet through Reception at most 
 ### 7.3 Protocols
 
 Wire formats, keys and the join certificate, and the rules for rights and Session settings are in
-[PROTOCOL.md](PROTOCOL.md).
+[PROTOCOLS.md](PROTOCOLS.md), which also holds the Reception boundary and the timers and deadlines.
 
 | Layer | Protocol |
 | --- | --- |
@@ -571,6 +571,8 @@ Neighbour search 20 s, retry backoff 5 s doubling to 60 s; pending direct path 1
 Reception connection 5 s, handshake 10 s, retries 0.5 s to 10 s; feed requests every
 500 ms; stream setup 15 s; collections idle 2 s, at most 10 s by default (120 s cap);
 promise lapse 45 s. These are maximum waits, not delays added to successful work.
+The full table, with where each value lives and which are still unexplained, is in
+[PROTOCOLS.md](PROTOCOLS.md#5-timers-and-deadlines).
 
 ### 7.6 Code structure rules
 
@@ -604,6 +606,45 @@ inside the Session process tree. The target is small headless services, each doi
 organiser that tells them which Session to join. An audio service then needs only two interfaces:
 the engine control protocol (27 operations) and the stream contract (the `listen:` and `stream:`
 records of section 6.3). It receives its Session as an order and does not take part in gossip.
+
+### 7.7 Device consent
+
+Consent is Device-local and shared across Sessions. Session admission and
+privileges do not grant microphone, playback or Inspect access. UI commands
+use the shared Device configuration and request/approval path.
+
+Current owners are ba_device_config (choices and grants), ba_device_permission
+(execution checks/tokens) and the resource-owning audio workers. Native code
+executes media operations. A missing/stale permission view must not authorize work.
+
+**Limits of what is checked.** Do not infer physical silence from an Erlang acknowledgement, or treat local
+ETS/token checks as protection against arbitrary compromised code in the same VM.
+Registry failure, pending asynchronous work and native cleanup need the
+[OTP ownership review](OTP_OWNERSHIP.md). Hardware/crash-path claims require
+matching-platform tests. Current startup restores configured grants; the older
+claim that every permission-owner restart forces all grants OFF is not current.
+
+The earlier audit of removed PCM helpers, GStreamer/LibWebRTC paths, native
+ACK protocols and speculative isolation/ledger designs is
+[archived](old-stuff/2026-12-07/CONSENT_ENFORCEMENT.md), not current coverage.
+
+### 7.8 Names and stable identifiers
+
+- Application: `ba_device`; entry point and CLI command: `beamaudio`.
+- Core modules, processes and native exports: `ba_`; configuration: `BA_*`.
+- Product applications: OpenSound; shared Swift UI package: OpenSoundKit.
+- Session trees: ba_session_sup; tabs: ba_sessions; namespace: ba_session_scope.
+- Invitations: current `beamaudio://s/<ticket>` format only.
+- Terminology is in the glossary (section 4), including the distinction between Ban and Kick.
+
+Keep identity seeds, platform Keychain/DPAPI identifiers, established invitation
+schemes and transport authentication constants stable. A source rename must not
+create a new Device identity or silently change the Reception contract.
+Never persist runtime PIDs, sockets or monotonic deadlines as ownership evidence.
+The earlier namespace migration is historical, not an instruction to rebuild
+or redeploy Reception for ordinary feature changes.
+
+Folders: [where things live](BUILDING.md#where-things-live). Current commands: [CLI](../src/cli/README.md).
 
 ## 8. Limitations and restrictions
 

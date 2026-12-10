@@ -48,7 +48,7 @@ Render's proxy; its idle timeout is 180 s and TCP keepalive cleans up vanished
 Devices. Reception tests pass; not yet deployed. The load test now kills its
 Devices and services at the end (`--keep-running` keeps them), and
 `new device` rejects a bad `--timeout` before launching a runtime.
-The [join-only proposal](RECEPTION_PROTOCOL.md#proposal-reception-only-for-joining-not-implemented)
+The [join-only proposal](PROTOCOLS.md#proposal-reception-only-for-joining-not-implemented)
 (Reception used only while joining) awaits review.
 
 Seen but not fixed: the CLI endpoint serves one request at a time, so one hung
