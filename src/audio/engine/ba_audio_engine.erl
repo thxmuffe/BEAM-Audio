@@ -153,6 +153,7 @@ event(#{id := Id}=E,#{calls := Calls}=S) ->
     {Pending,Rest}=maps:take(Id,Calls),
     replied(Pending,reply(E),S#{calls := Rest});
 event(#{event := <<"connection_snapshot">>,connections := Rows}=E,#{owner := undefined}=S) when is_list(Rows) ->
+    ok=ba_stall:engine(maps:get(audio,E,#{})),
     ok=ba_published_state:publish(ba_audio_connection_stats,
         #{engine => self(),connections => Rows,audio => maps:get(audio,E,#{})},self()),
     S;

@@ -11,7 +11,7 @@
 
 layers() -> [
     {base,       [ba_cose,ba_hex,ba_json,ba_local_ip,ba_authentication,ba_clock_mapping,ba_native_env,
-                  ba_session_scope,ba_settings,ba_published_state,
+                  ba_session_scope,ba_settings,ba_published_state,ba_stall,
                   ba_device_store,ba_device_config,ba_device_permission,ba_diagnostics]},
     {time,       [ba_sntp,ba_clock,ba_clock_sup]},
     {engine,     [ba_audio_engine]},

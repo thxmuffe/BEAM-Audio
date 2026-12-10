@@ -18,4 +18,5 @@ init([]) ->
           #{id => ba_device_config,start => {ba_device_config,start_link,[]}},
           #{id => ba_saved_sessions,start => {ba_saved_sessions,start_link,[]}},
           #{id => ba_reception_sup,start => {ba_reception_sup,start_link,[]},type => supervisor,shutdown => infinity},
-          #{id => ba_sessions_sup,start => {ba_sessions_sup,start_link,[]},type => supervisor,shutdown => infinity}]}}.
+          #{id => ba_sessions_sup,start => {ba_sessions_sup,start_link,[]},type => supervisor,shutdown => infinity},
+          #{id => ba_stall,start => {ba_stall,start_link,[]}}]}}.

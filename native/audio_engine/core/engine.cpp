@@ -187,6 +187,11 @@ struct Engine {
     std::atomic<float> output_gain{1.0f};
     float mix_gain = 1.0f;  // audio thread only: the ramped share of full scale
     std::atomic<uint64_t> callbacks{0}, oversized{0};
+    // Where time goes missing (ba_stall.erl shows it in chat): the longest gap
+    // between speaker callbacks and between packet-loop turns since the last
+    // report, and how long the report waited for the packet thread. Each has one
+    // writer; the reporter reads and clears them.
+    std::atomic<uint64_t> render_last_ns{0}, render_gap_ns{0}, packet_gap_ns{0}, report_wait_ns{0};
     std::mutex task_mutex;
     std::deque<std::function<void()>> tasks;
     std::deque<std::pair<std::chrono::steady_clock::time_point, std::function<void()>>> retired;
@@ -213,7 +218,11 @@ struct Engine {
     }
 
     void packet_loop() {
+        uint64_t turn_at = host_now_ns();
         for (;;) {
+            const uint64_t turn = host_now_ns();
+            packet_gap_ns.store(std::max(packet_gap_ns.load(std::memory_order_relaxed), turn - turn_at), std::memory_order_relaxed);
+            turn_at = turn;
             std::deque<std::function<void()>> run;
             {
                 std::lock_guard<std::mutex> lock(task_mutex);
@@ -591,7 +600,9 @@ struct Engine {
 
     // Packet thread (streams are freed there): bounded counters for the Device.
     json audio_counters() {
-        json out = {{"callbacks", callbacks.load()}, {"speakers", json::array()}, {"captures", json::array()}};
+        json out = {{"callbacks", callbacks.load()}, {"speakers", json::array()}, {"captures", json::array()},
+                    {"render_gap_ms", render_gap_ns.exchange(0) / 1000000}, {"packet_gap_ms", packet_gap_ns.exchange(0) / 1000000},
+                    {"report_wait_ms", report_wait_ns.exchange(0) / 1000000}};
         for (auto &slot : receivers)
             if (Receiver *s = slot.load()) out["speakers"].push_back(s->counters());
         for (int i = 0; i < MaxCaptures; ++i)
@@ -702,8 +713,10 @@ void serve(Engine &instance, int in, int out, const std::function<void()> &disco
             std::this_thread::sleep_for(std::chrono::milliseconds(1000));
             if (!reporting.load()) break;
             json rows, audio;
+            const uint64_t asked = host_now_ns();
             instance.on_packet_thread([&] {
                 rows = instance.ice.connection_stats();
+                instance.report_wait_ns.store(host_now_ns() - asked, std::memory_order_relaxed);
                 audio = instance.audio_counters();
             });
             emit({{"event", "connection_snapshot"}, {"connections", std::move(rows)}, {"audio", std::move(audio)}});
@@ -806,6 +819,9 @@ extern "C" void ba_engine_render(float *out, uint32_t frames, uint64_t host_time
     ba::Engine *e = ba::engine;
     if (!e) return;
     e->callbacks.fetch_add(1, std::memory_order_relaxed);
+    const uint64_t last = e->render_last_ns.exchange(host_time_ns, std::memory_order_relaxed);
+    if (last && host_time_ns - last > e->render_gap_ns.load(std::memory_order_relaxed))
+        e->render_gap_ns.store(host_time_ns - last, std::memory_order_relaxed);
     if (frames > ba::MaxCallback) return void(e->oversized.fetch_add(1, std::memory_order_relaxed));
     const uint32_t rate = e->out_rate.load(std::memory_order_relaxed);
     if (!rate) return;
