@@ -24,7 +24,7 @@ class Device:
             "-pa", str(APP / "ebin"), *(["-pa", str(core_ebin)] if core_ebin else []),
             "-s", "os_windows_host", "boot", "-extra",
             "--assets", str(assets or APP / "assets"), "--port", "0", "--local-device"
-        ], cwd=APP, env=dict(os.environ, BA_STATE_DIR=str(directory), BA_IDENTITY_SEED=seed,
+        ], cwd=APP, env=dict(os.environ, BA_STATE_DIR=str(directory), BA_IDENTITY_SEED=seed, BA_DEFAULT_SETTINGS="",
                            ERL_LIBS=str(APP / "lib")),
            stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, encoding="utf-8", errors="replace")
         def read():
@@ -98,7 +98,7 @@ def browser_lifetime(directory):
     completed = subprocess.run([str(APP/"runtime/bin/erl.exe"), "+S", "2", "-noshell", "-noinput",
         "-pa", str(APP/"ebin"), "-s", "ba_device_web_cli", "main", "-extra", "--assets",
         str(APP/"assets"), "--port", "0", "--local-device", "--app"],
-        cwd=APP, env=dict(os.environ, BA_STATE_DIR=str(state), BA_IDENTITY_SEED=secrets.token_hex(32),
+        cwd=APP, env=dict(os.environ, BA_STATE_DIR=str(state), BA_IDENTITY_SEED=secrets.token_hex(32), BA_DEFAULT_SETTINGS="",
             ERL_LIBS=str(APP/"lib"), BA_WEB_BROWSER=str(script)),
         stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, timeout=25)
     assert completed.returncode == 0, "App lifetime did not shut down cleanly"

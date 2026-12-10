@@ -50,7 +50,8 @@ with tempfile.TemporaryDirectory(prefix="ba-web-rejoin-") as temporary:
                         core_ebin=web.CORE / "builds/intermediates/control/default/lib/ba_device/ebin",
                         assets=web.PRODUCT / "builds/WebApp")
     try:
-        assert device.req("snapshot")["session"]["state"] == "idle"
+        # open_sessions: the core rejoins by the saved invitation at start.
+        assert device.req("snapshot")["session"]["session"] == session
         subprocess.run(["node", str(web.PRODUCT / "src/Apps/WebApp/tests/device-view-browser.mjs")],
             check=True, env=dict(os.environ, BA_TEST_DEVICE_URL=device.url, BA_TEST_EXPECT_SESSION=session), timeout=45)
         print("PASS: user-settings invitation alone restores the previous Session as current", flush=True)
