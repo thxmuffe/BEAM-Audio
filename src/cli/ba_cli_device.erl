@@ -113,7 +113,6 @@ accept(L,Parent) ->
                         ok=gen_tcp:send(S,[json:encode(Reply),$\n]),
                         case {maps:get(<<"method">>,Request,<<>>),maps:get(error,Reply,invalid)} of
                             {<<"stop">>,null} -> gen_server:cast(Parent,stop);
-                            {<<"kill">>,null} -> gen_server:cast(Parent,kill);
                             _ -> ok
                         end
                     catch _:_ -> gen_tcp:send(S,[json:encode(#{error => <<"Local request failed.">>}),$\n]) end;
@@ -129,7 +128,6 @@ handle_call({request,#{<<"instance">> := I}=R},_,#{<<"instance">> := I}=S) ->
     Method=maps:get(<<"method">>,R,<<"snapshot">>),
     Reply=case Method of
         <<"stop">> -> #{error => null};
-        <<"kill">> -> #{error => null};
         _ -> ba_sessions:request(maps:remove(<<"instance">>,R))
     end,
     %% The optional service publishes its endpoint; native core releases must
@@ -143,10 +141,6 @@ handle_call({request,#{<<"instance">> := I}=R},_,#{<<"instance">> := I}=S) ->
 handle_call(_,_,S) -> {reply,#{error => <<"Device instance mismatch.">>},S}.
 handle_cast(stop,S) ->
     ba_sessions:disconnect_all(),init:stop(),{stop,normal,S};
-handle_cast(kill,S) ->
-    %% Only this process can be killed, after an instance-checked local command.
-    Kill=case os:type() of {win32,_} -> "taskkill /F /PID ";_ -> "/bin/kill -KILL " end,
-    spawn(fun() -> os:cmd(Kill++os:getpid()) end),{stop,normal,S};
 handle_cast(_,S) -> {noreply,S}.
 terminate(Reason,S) ->
     gen_tcp:close(maps:get(listener,S)),

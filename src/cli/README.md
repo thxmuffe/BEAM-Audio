@@ -563,9 +563,10 @@ identity seed. The Unix socket is random per instance and mode 0600; commands
 also verify the recorded instance. Do not copy an identity into simultaneous VMs.
 
 `stop device --devicename test1,test2` leaves/ends gatherings and waits for local
-teardown. `kill device ...` (macOS, Linux) ends the runtime processes at once with
-SIGKILL, found by the random instance on their command line, so also one that is
-frozen or still starting, and removes their process records. Bare `kill` and
+teardown. `kill device ...` ends the runtime processes and their children at once
+(SIGKILL; on Windows `taskkill /F /T`), found by the random instance on their
+command line, so also one that is frozen or still starting, and removes their
+process records. Bare `kill` and
 `kill device` both select all local CLI Devices; `--devicename NAME` narrows the
 selection, while `--all` explicitly selects all. The older `kill device --all`
 form still works. On Windows it asks the Device to end itself.
