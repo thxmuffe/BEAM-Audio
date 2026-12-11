@@ -50,8 +50,11 @@ and do not build them. Rebuild before testing source changes.
 On Linux, `./build.sh` builds the Erlang core and Device Web service. It does
 not build a native app or audio engine.
 
-Install Erlang/OTP **29.1.2**, Elixir **1.20** built for OTP 29, rebar3 and
-Python 3. Set up Hex with `mix local.hex --force` on a fresh machine.
+On macOS and Linux, install Erlang/OTP **29.1.2**, Elixir **1.20** built for
+OTP 29, rebar3 and Python 3, and set up Hex with `mix local.hex --force` on a
+fresh machine. On Windows, install only Git Bash, Python 3 and Visual Studio's
+C++ tools: `./build.sh` fetches pinned OTP, Elixir, Hex and rebar3 into
+`builds/intermediates/` itself, so no system Elixir or `mix local.hex` is needed.
 From the `BEAM-Audio` checkout:
 
 ```sh

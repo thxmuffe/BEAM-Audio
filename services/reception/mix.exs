@@ -5,7 +5,7 @@ defmodule Reception.MixProject do
      build_path: "../../builds/Reception/mix",
      deps_path: "../../builds/Reception/deps",
      erlc_paths: ["erlang"], erlc_options: [:debug_info, :warnings_as_errors],
-     deps: [{:phoenix, "1.8.17"}, {:plug_cowboy, "~> 2.8"},
+     deps: [{:phoenix, "1.8.18"}, {:plug_cowboy, "~> 2.8"},
             {:websock_adapter, "~> 0.5"}, {:jason, "~> 1.4"}, {:gun, "2.7.0"},
             {:cowlib, "~> 2.22"}]]
   end

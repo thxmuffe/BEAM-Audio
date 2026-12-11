@@ -509,13 +509,9 @@ stop(A,Method) ->
     emit(stop_names(Ns,Method,timeout(A))).
 %% The OS processes themselves and everything they started, found by the random
 %% instance on their command line (so also one that is still starting or no
-%% longer answers), and their records, so nothing stale is left. (Windows: the Device is asked, as for stop.)
+%% longer answers), and their records, so nothing stale is left.
 kill(A) ->
-    Ns=kill_names(A),
-    case os:type() of
-        {unix,_} -> emit([#{device => list_to_binary(N),state => kill_process(N)} || N <- Ns]);
-        _ -> emit(stop_names(Ns,<<"kill">>,timeout(A)))
-    end.
+    emit([#{device => list_to_binary(N),state => kill_process(N)} || N <- kill_names(A)]).
 kill_names(A) ->
     case maps:get(all,A,false) orelse not maps:is_key(devicename,A) of
         true -> ba_cli_store:names();false -> names(A)
@@ -527,18 +523,30 @@ kill_process(N) ->
             R=case Read of {ok,Record} -> Record;_ -> #{} end,
             Instance=binary_to_list(maps:get(<<"instance">>,R,<<>>)),
             Pids=case re:run(Instance,"^[0-9A-F]{32}$",[{capture,none}]) of
-                %% [X]YZ matches XYZ but not the shell running this pgrep.
-                match -> string:lexemes(os:cmd("pgrep -f '["++[hd(Instance)]++"]"++tl(Instance)++"'"),"\n");
+                match -> instance_pids(Instance);
                 nomatch -> []
             end,
             %% Its children too (the audio engines, under erl_child_setup): they
             %% would end on their own once the VM is gone, but not at once.
-            _=[os:cmd("/bin/kill -KILL "++P) || P <- lists:append([tree(P) || P <- Pids])],
+            _=case os:type() of
+                {win32,_} -> [os:cmd("taskkill /F /T /PID "++P) || P <- Pids];
+                _ -> [os:cmd("/bin/kill -KILL "++P) || P <- lists:append([tree(P) || P <- Pids])]
+            end,
             _=[ba_cli_store:remove(binary_to_list(S)) || S <- [maps:get(<<"socket">>,R,null)],is_binary(S)],
             ok=ba_cli_store:remove_records(N),
             case Pids of [] -> gone;_ -> killed end
     end.
-tree(Pid) -> [Pid|lists:append([tree(C) || C <- string:lexemes(os:cmd("pgrep -P "++Pid),"\n")])].
+%% [X]YZ matches XYZ (in pgrep and WQL LIKE) but not the command running the search.
+instance_pids(Instance) ->
+    Pattern="["++[hd(Instance)]++"]"++tl(Instance),
+    pids(case os:type() of
+        {win32,_} -> os:cmd("powershell -NoProfile -Command \"(Get-CimInstance Win32_Process -Filter "
+                            "'CommandLine like ''%"++Pattern++"%''').ProcessId\"");
+        _ -> os:cmd("pgrep -f '"++Pattern++"'")
+    end).
+tree(Pid) -> [Pid|lists:append([tree(C) || C <- pids(os:cmd("pgrep -P "++Pid))])].
+%% Only process IDs: an error message from the shell is not a process.
+pids(Output) -> [P || P <- string:lexemes(Output,[[$\r,$\n],$\n]),re:run(P,"^[0-9]+$",[{capture,none}])=:=match].
 %% Ask every Device first, then wait for them together.
 stop_names(Ns,Method,Timeout) ->
     Asked=[try request(N,#{<<"method">> => Method}),N catch throw:{cli_error,_,D} -> #{device => list_to_binary(N),error => D} end || N <- Ns],

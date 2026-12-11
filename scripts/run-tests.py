@@ -150,6 +150,9 @@ def catalog(product, load_sizes=LOAD_DEVICES):
                 platform = 'win32'
                 required.append(CORE/'builds/Reception/release/bin/reception.bat'
                     if relative == 'tests/Reception/release-smoke.py' else product/'builds/Windows/OpenSound')
+            # Lab VM code (bash, load average, POSIX file modes) runs on Linux; macOS can test it too.
+            if (relative.startswith('tests/lab/azure/') or p.name == 'test_azure_status.py') and sys.platform == 'win32':
+                platform = 'linux'
             if relative.startswith('tests/control/cli-') or p.name == 'desktop-web-instances-smoke.py':
                 platform = 'darwin'
             if relative.startswith('tests/control/'):
@@ -275,16 +278,20 @@ def main():
     results = execute(selected, env, folder)
     report = folder/'summary.json'
     report.write_text(json.dumps(dict(registered=len(tests), selected=len(selected), results=results), indent=2)+'\n')
-    print('\n== Final summary')
-    for r in results:
-        print(f'{r["status"]}: {r["name"]}' + (f' — {r["reason"]}' if r['reason'] else '')
-              + (f' — log: {r["log"]}' if r.get('log') else ''))
-    print(dict(Counter(r['status'] for r in results)))
-    print(f'Selection: {len(selected)}/{len(tests)} suites/scenarios. Report: {report}')
+    # Failures come last, so a small terminal shows them without scrolling.
+    print(f'\n== Final summary ({len(selected)}/{len(tests)} selected) · report: {report}')
+    for status in ('UNAVAILABLE', 'FAILED'):
+        for r in (r for r in results if r['status'] == status):
+            print(f'{status}: {r["name"]}' + (f' — {r["reason"]}' if r['reason'] else ''))
+            if r.get('log'):
+                print(f'    log: {r["log"]}')
+    counts = Counter(r['status'] for r in results)
+    print(' · '.join(f'{s} {counts[s]}' for s in ('PASSED', 'UNAVAILABLE', 'FAILED')))
     level = (f'automatic and {args.regression_size}-Device regression' if args.regression_size
              else 'automatic and regression' if args.all else 'automatic (regression not run; use --all)')
     print(f'ALL registered {level} tests passed.' if len(selected)==len(tests) and exit_code(results)==0
-          else 'Run failed, incomplete, or limited to a subset; see results above.')
+          else f'{counts["FAILED"]} FAILED (listed above).' if counts['FAILED']
+          else 'Incomplete or limited to a subset; nothing failed.')
     return exit_code(results)
 
 
