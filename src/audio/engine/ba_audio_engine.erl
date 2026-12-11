@@ -157,7 +157,8 @@ event(#{event := <<"connection_snapshot">>,connections := Rows}=E,#{owner := und
     ok=ba_published_state:publish(ba_audio_connection_stats,
         #{engine => self(),connections => Rows,audio => maps:get(audio,E,#{})},self()),
     S;
-event(#{event := <<"duplicate_observations">>}=E,#{owner := Owner}=S) ->
+event(#{event := Kind}=E,#{owner := Owner}=S)
+        when Kind=:=<<"duplicate_observations">>;Kind=:=<<"input_stalled">>;Kind=:=<<"input_source">> ->
     Target=case Owner of
         undefined -> ba_session_scope:whereis(ba_audio_receiver);
         _ -> Owner

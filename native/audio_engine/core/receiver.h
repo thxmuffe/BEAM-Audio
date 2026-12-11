@@ -13,7 +13,7 @@
 
 namespace ba {
 struct DuplicateObservation {
-    enum class Reason { none, replay, too_old };
+    enum class Reason { none, replay, too_old, stalled, source };
     Reason reason = Reason::none;
     uint32_t ssrc = 0, timestamp = 0;
     uint16_t sequence = 0, size = 0;
@@ -57,6 +57,10 @@ class Receiver {
     // Packet thread: the sender's answer, received at t4. It moves the offset
     // applied to the sender's reports (see offset_ns_).
     void receive_probe(Stamp t1, Stamp t2, Stamp t3, Stamp t4);
+    ConnId source_conn() const { return source_; }
+    bool stalled_input(uint64_t now);
+    json interrupt_audio(int duration_ms);  // owner-local diagnostic: primary RTP only
+    json stream_status();  // packet thread: arrival measurements and playback counters
     json status();
     json counters() const;
     json take_response();
@@ -93,6 +97,16 @@ class Receiver {
     bool has_source_ = false;
     std::vector<ConnId> upstreams_;
     LossTracker loss_;
+    uint64_t next_stall_report_ = 0;
+    int retry_ms_ = 30;  // updated from native clock-probe round trips
+    Arrival arrival_{rate_};
+    uint64_t overdue_packets_ = 0;
+    struct Interruption {
+        ConnId conn = 0;
+        uint64_t start = 0, until = 0, first_drop = 0, first_backup = 0, dropped = 0;
+        uint16_t first_sequence = 0;
+    } interruption_;
+    json interruption_status() const;
     // Two-way clock measurement with the sender (PLAN "Playback clock").
     // offset_ns_: the sender's Session clock minus this one's, subtracted from
     // its reports so the stream is placed on this Device's clock rather than

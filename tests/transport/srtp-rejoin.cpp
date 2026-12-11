@@ -91,8 +91,38 @@ void check_duplicate_observations(const Packet &recent, const Packet &old) {
 }
 }  // namespace
 
+void check_arrival_recovery() {
+    ba::Arrival arrival(48000);
+    for (unsigned i = 0; i <= 100; ++i) arrival.received(uint16_t(65500 + i), 1000000000ull + i * 4000000ull, 1);
+    const auto stats = arrival.status(1400000000, 200);
+    check(stats.at("samples") == 100 && stats.at("mean_interval_ms") == 4.0, "arrival cadence measurement");
+    check(arrival.overdue(1415000000, 200) == 0, "ordinary packet jitter triggered recovery");
+    check(!arrival.stalled(1450000000, 200) && arrival.stalled(1500000000, 200), "primary stall threshold");
+    check(arrival.overdue(1420000000, 200) == 2, "silence did not predict missing tail");
+    check(arrival.overdue(6400000000ull, 200) > 1200, "prediction stopped during a five-second interruption");
+    ba::LossTracker loss;
+    check(loss.received(65535), "first packet");
+    check(loss.expect(65535, 2) == 2, "missing tail was not registered across wrap");
+    check(loss.expect(65535, 2) == 0, "tail registered twice");
+    uint8_t nack[ba::NackHeader + 2 * ba::MaxNack];
+    check(loss.due(Ssrc, nack, 0, 2) == ba::NackHeader + 4, "predicted packets did not trigger NACK");
+    check(loss.received(0) && loss.recovered() == 1, "predicted packet not counted as recovered");
+    check(loss.received(1) && loss.recovered() == 2, "second predicted packet not recovered");
+    check(loss.expect(65535, 2) == 0, "already received tail requested again");
+    check(loss.received(4), "newest packet");
+    check(loss.due(Ssrc, nack, 0, 2) == ba::NackHeader + 4, "normal gap recovery regressed");
+    check(!loss.received(2) && loss.recovered() == 3, "out-of-order gap not recovered");
+    auto later = std::chrono::steady_clock::now() + std::chrono::milliseconds(31);
+    check(loss.due(Ssrc, nack, 1, 2, 30, 200, {}, later) > 0, "backup not asked");
+    later += std::chrono::milliseconds(31);
+    check(loss.due(Ssrc, nack, 0, 2, 30, 200, {}, later) > 0, "missing packet not retried on next round");
+    check(loss.due(Ssrc, nack, 1, 2, 30, 200, [](uint16_t) { return 0; }, later) == 0,
+          "expired playback packet requested");
+}
+
 int main() {
     try {
+        check_arrival_recovery();
         check(srtp_init() == srtp_err_status_ok, "SRTP init failed");
         auto sender = ba::make_srtp(Ssrc, Key);
         std::vector<Packet> saved;

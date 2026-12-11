@@ -85,6 +85,45 @@ The Response time is a signed Session setting (0–5000 ms). Receiving Devices
 measure the Response time they actually needed and gossip it; the monitor shows
 the average after the setting (`measured: 92 ms average of 2 Devices`).
 
+## Native stream measurements and interruption checks
+
+Owner-local commands use the generic CLI; no additional observer Device is
+needed. `audio_streams` returns bounded native receiver counters, current
+primary/backup connection IDs, `source_peer` (the Device serving the current
+continuous primary, or null until its connection is known), fixed Response
+time, and `arrival` measurements:
+`expected_interval_ms`, smoothed `mean_interval_ms`, `jitter_ms`, sample count,
+current gap and `overdue_after_ms`. `inputs` lists each provider's connection,
+Device ID and advertised upstream path, excluding this receiver. Paths begin
+at the origin and end at the provider; they contain at most eight unique IDs.
+The system test checks this independence for primary and held providers.
+`overdue_packets` counts inferred missing
+packets; `standby_recovered` counts packets actually recovered from another
+input. Timing is native monotonic time, not CLI subprocess turnaround.
+
+```sh
+beamaudio call device --devicename listener --request '{"method":"audio_streams"}'
+beamaudio call device --devicename listener --request '{"method":"interrupt_audio","ssrc":12345,"duration_ms":500}'
+```
+
+`interrupt_audio` drops RTP on that stream's current primary input only, for
+1–5000 ms, restoring automatically on the native clock. It requires a primary
+and an established backup. ICE, signalling, clock reports, all other streams
+and Devices keep running. `audio_streams` includes the most recent interruption's
+start/end, first dropped packet and first recovery from a backup at/after that
+sequence, dropped packet count and active flag. These commands are owner-local;
+app/web clients cannot invoke them. They do not expose audio payloads or keys.
+
+Run `python3 tests/control/audio-backup-integration.py` for four CLI Devices at
+200 ms. Append `--baseline-only` for cadence assertions without interruptions,
+or `--primary-switch-only` for the new sustained-primary case: a 5 s primary
+block, up to 4 s to observe a different Device becoming primary while blocked,
+then stable selection after the original path returns. Backup retransmissions
+alone do not count as primary promotion. The default runs all cases.
+The script creates isolated local Reception/SNTP fixtures and retains CLI replies
+and Device logs under `builds/test-artifacts/audio-backup-*`; it kills only its
+own Devices and closes fixtures afterwards.
+
 ## Two Devices, no UI
 
 ```sh

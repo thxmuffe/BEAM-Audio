@@ -85,6 +85,15 @@ Playback::~Playback() {
     if (src_) src_delete(src_);
 }
 
+int64_t Playback::remaining_ns(uint32_t timestamp) const {
+    Line line;
+    int64_t now = 0;
+    if (!map_.read(line) || !clock_.map(host_now_ns(), now)) return delay_.load();
+    const int64_t read = read_pos_.load(std::memory_order_acquire);
+    const int64_t pos = read + int32_t(timestamp - uint32_t(read));
+    return int64_t(std::llround(line.at(pos))) + delay_.load() - render_lead_ns_.load() - now;
+}
+
 bool Playback::buffer(uint32_t timestamp, const uint8_t *frame, size_t size) {
     Line line;
     if (!map_.read(line)) { ++unmapped_; return false; }

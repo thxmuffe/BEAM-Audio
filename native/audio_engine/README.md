@@ -45,11 +45,50 @@ transport, decoded tone levels and output stop/restart without speaker hardware.
   `--audible` explicitly selects the physical output adapter. This is software scheduling
   evidence, not physical speaker timing.
 - Two CLI Devices: see the [CLI README](../../src/cli/README.md).
-- Forwarding experiment: `escript tests/macOS/audio-engine-sync.escript
-  --forwarding` configures a local four-engine diamond and checks duplicate
-  routing, standby resumption and source-clock measurement. The test sets
-  routes directly; it checks native forwarding between Devices, separately
-  from the runtime choosing which neighbours receive audio.
+- Backup recovery: `python3 tests/control/audio-backup-integration.py` starts
+  four real Devices through `beamaudio`: one ON AIR and three listeners, at a
+  fixed 200 ms Response time. It asserts arrival cadence, then drops primary
+  RTP only at one listener for 50, 500 and 5000 ms, checks backup-history
+  delivery within 200 ms, and asserts no additional missing frames, late
+  packets or playback jumps at any listener. A separate sustained case requires
+  a different Device to become primary within 4 s of a 5 s block, remain
+  primary after restoration, and preserve playback. `--primary-switch-only`
+  selects that case after baseline; `--baseline-only` omits faults. The
+  promotion assertion exposes current routing behaviour without changing it.
+  The existing `audio-engine-sync.escript --forwarding` delegates to this test.
+  Native timing measures software recovery; physical speaker continuity remains
+  a listening/measurement question.
+- Arrival detection: new original packets train a 1/16 smoothed interval and
+  transit-time variation (RTP packet duration is `192 / sample_rate`). After
+  16 samples, an overdue tail is inferred without waiting for another packet.
+  The allowance is the greater of three packet durations and mean plus four
+  jitter estimates, capped at one quarter of the Response time; the next
+  packet's duration is added to that allowance. The native 2 ms packet loop
+  adds inferred sequences to the existing NACK/history recovery. Requests rotate
+  over the primary and backup inputs and retry unresolved gaps, even after newer
+  packets arrive. Retry spacing is twice the measured source-probe RTT, clamped
+  to 5–100 ms (30 ms before a measurement). Each packet has at most 16 requests,
+  a bounded age no greater than the Response time, and an estimated playback
+  deadline including output lead; requests stop when another round trip would
+  no longer fit. Pending sequence lists remain bounded. This follows the
+  [RTP retransmission timing guidance](https://www.rfc-editor.org/rfc/rfc4588.html#section-6.3).
+- Primary health: only advancing original packets refresh the primary's native
+  arrival estimator. After warm-up, no original progress for half the Response
+  time, capped at 100 ms and floored at four packet durations, emits a bounded
+  `input_stalled` notification. Erlang uses its existing resume/hold commands to
+  select another input. Native `input_source` confirms actual original-packet
+  delivery on that input; history packets alone do not claim a new primary.
+  Notifications use the existing bounded reporter queue, outside the packet loop.
+- Independent providers: `feed` signalling now carries an upstream Device path
+  (origin first, provider last, at most eight unique IDs). Erlang advertises the
+  native-confirmed source path, excludes providers whose path includes this
+  receiver, and withdraws held paths which become dependent. Available direct
+  origins are preferred; confirmed independent relays remain usable. Updates
+  follow path changes, with no new periodic path broadcast. This is declared
+  routing metadata, not proof of physically disjoint network links. Updated
+  relays are required; older relays without paths are not eligible. Direct
+  origins can still be identified without a path field. Other platform and
+  mixed-version operation remain unqualified.
 - Crashes: the engine's report (stack trace, last commands, keys redacted) is
   posted to Session chat; `beamaudio monitor` appends chat to
   `builds/live/chat.log`.

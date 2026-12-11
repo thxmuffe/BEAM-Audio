@@ -156,6 +156,9 @@ def catalog(product, load_sizes=LOAD_DEVICES):
                 required.append(CORE/'builds/intermediates/control/default/lib/ba_device/ebin')
             if p.name == 'desktop-web-instances-smoke.py':
                 required.append(product/'builds/WebApp')
+            if p.name == 'audio-backup-integration.py':
+                required.extend((CORE/'builds/CLI'/('ba_audio_engine.exe' if os.name == 'nt' else 'ba_audio_engine'),
+                                 CORE/'builds/Reception/mix/dev/lib/reception/ebin'))
             variants = [('default', [])]
             if relative == 'tests/macOS/audio-engine-sync.escript':
                 variants.append(('routing', ['--routing']))

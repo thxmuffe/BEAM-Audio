@@ -123,6 +123,11 @@ class DuplicateReports {
             json rows = json::array();
             for (size_t i = 0; i < size; ++i) {
                 const auto &r = batch[i];
+                if (r.reason == DuplicateObservation::Reason::stalled || r.reason == DuplicateObservation::Reason::source) {
+                    emit({{"event", r.reason == DuplicateObservation::Reason::stalled ? "input_stalled" : "input_source"},
+                          {"ssrc", r.ssrc}, {"conn", r.conn}});
+                    continue;
+                }
                 json row = {{"ssrc", r.ssrc}, {"conn", r.conn}, {"sequence", r.sequence}, {"timestamp", r.timestamp},
                             {"arrival_ns", r.arrival_ns}, {"size", r.size},
                             {"reason", r.reason == DuplicateObservation::Reason::replay ? "replay" : "too_old"}};
@@ -133,7 +138,7 @@ class DuplicateReports {
                 }
                 rows.push_back(std::move(row));
             }
-            emit({{"event", "duplicate_observations"}, {"observations", std::move(rows)}, {"dropped", dropped.load()}});
+            if (!rows.empty()) emit({{"event", "duplicate_observations"}, {"observations", std::move(rows)}, {"dropped", dropped.load()}});
             lock.lock();
             // Report the first hit promptly and coalesce subsequent bursts.
             ready.wait_for(lock, std::chrono::milliseconds(10), [this] { return !running; });
@@ -235,7 +240,15 @@ struct Engine {
             ice.wait(std::chrono::milliseconds(2));
             for (Ice::Inbound in; ice.pop(in);) receive(in.data, in.size, in.conn, in.host_ns);
             for (auto &slot : receivers)
-                if (Receiver *s = slot.load()) s->send_nacks(ice), s->send_probe(ice);
+                if (Receiver *s = slot.load()) {
+                    s->send_nacks(ice), s->send_probe(ice);
+                    if (s->stalled_input(host_now_ns())) {
+                        DuplicateObservation event;
+                        event.reason = DuplicateObservation::Reason::stalled;
+                        event.ssrc = s->ssrc(), event.conn = s->source_conn();
+                        duplicates.push(event);
+                    }
+                }
             for (int i = 0; i < MaxCaptures; ++i)
                 if (Sender *s = senders[i].load()) s->drain(capture_rings[i], clock);
         }
@@ -297,8 +310,16 @@ struct Engine {
         for (auto &slot : receivers)
             if (Receiver *s = slot.load(); s && s->ssrc() == ssrc) {
                 DuplicateObservation observation;
-                if (s->receive(packet, size, from, arrived, observation))
+                const ConnId previous = s->source_conn();
+                if (s->receive(packet, size, from, arrived, observation)) {
                     s->forward(ice, packet, size, from, true);
+                    if (previous != s->source_conn()) {
+                        DuplicateObservation event;
+                        event.reason = DuplicateObservation::Reason::source;
+                        event.ssrc = s->ssrc(), event.conn = s->source_conn();
+                        duplicates.push(event);
+                    }
+                }
                 if (observation.reason != DuplicateObservation::Reason::none) duplicates.push(observation);
                 return;
             }
@@ -351,6 +372,26 @@ struct Engine {
                     if (Sender *s = slot.load()) s->set_test_loss(c.at("percent"));
             });
             return json::object();
+        }
+        if (op == "interrupt_audio") {
+            json result;
+            on_packet_thread([&] {
+                for (auto &slot : receivers)
+                    if (Receiver *s = slot.load(); s && s->ssrc() == c.at("ssrc").get<uint32_t>()) {
+                        result = s->interrupt_audio(c.at("duration_ms").get<int>());
+                        return;
+                    }
+                fail("no such received stream");
+            });
+            return result;
+        }
+        if (op == "stream_stats") {
+            json out = {{"speakers", json::array()}};
+            on_packet_thread([&] {
+                for (auto &slot : receivers)
+                    if (Receiver *s = slot.load()) out["speakers"].push_back(s->stream_status());
+            });
+            return out;
         }
         if (op == "status") return status();
         if (op == "connection_stats") return {{"connections", ice.connection_stats()}};

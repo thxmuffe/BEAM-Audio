@@ -1,6 +1,8 @@
 #include "recovery.h"
 
 #include <cstring>
+#include <algorithm>
+#include <cmath>
 
 #include "net.h"
 
@@ -12,7 +14,10 @@ bool LossTracker::received(uint16_t seq) {
     }
     const int64_t ext = highest_ + int16_t(uint16_t(seq - uint16_t(highest_)));
     if (ext > highest_) {
-        for (int64_t s = std::max(highest_ + 1, ext - MaxNack); s < ext; ++s) lost_.push_back({s, {}, 0});
+        expect(uint16_t(std::max(highest_, ext - MaxNack - 1)), unsigned(std::min<int64_t>(ext - highest_ - 1, MaxNack)));
+        // A predicted packet can arrive as the newest real packet.
+        for (auto it = lost_.begin(); it != lost_.end(); ++it)
+            if (it->seq == ext) { lost_.erase(it); ++recovered_; break; }
         highest_ = ext;
         while (lost_.size() > 256) lost_.pop_front();
         return true;
@@ -26,19 +31,76 @@ bool LossTracker::received(uint16_t seq) {
     return false;
 }
 
-size_t LossTracker::due(uint32_t ssrc, uint8_t *packet, int attempt, int attempts) {
+unsigned LossTracker::expect(uint16_t last, unsigned count) {
+    if (highest_ < 0) return 0;
+    const int64_t start = highest_ + int16_t(uint16_t(last - uint16_t(highest_)));
+    unsigned added = 0;
+    for (unsigned i = 1; i <= std::min<unsigned>(count, MaxNack); ++i) {
+        const int64_t seq = start + i;
+        if (seq <= highest_) continue;
+        if (std::none_of(lost_.begin(), lost_.end(), [seq](const Missing &m) { return m.seq == seq; })) {
+            lost_.push_back({seq, {}, 0});
+            ++added;
+        }
+    }
+    while (lost_.size() > 256) lost_.pop_front();
+    return added;
+}
+
+void Arrival::received(uint16_t seq, uint64_t at, uint32_t conn) {
+    if (started_ && conn == conn_ && uint16_t(seq - sequence_) == 1 && at >= at_) {
+        const double interval = double(at - at_);
+        mean_ns_ += (interval - mean_ns_) / 16;
+        // RFC 3550's 1/16 smoothing of variation in transit time.
+        jitter_ns_ += (std::abs(interval - expected_ns_) - jitter_ns_) / 16;
+        ++samples_;
+    } else if (!started_ || conn != conn_) {
+        mean_ns_ = expected_ns_;
+        jitter_ns_ = 0;
+        samples_ = 0;
+    }
+    sequence_ = seq, at_ = at, conn_ = conn, started_ = true;
+}
+
+double Arrival::allowance(int64_t delay_ms) const {
+    // Leave most of the Session response budget for the existing NACK rounds.
+    const double budget = std::max(0.0, double(delay_ms) * 1e6 / 4);
+    return std::min(budget, std::max(3 * expected_ns_, mean_ns_ + 4 * jitter_ns_));
+}
+
+unsigned Arrival::overdue(uint64_t now, int64_t delay_ms) const {
+    if (!started_ || samples_ < 16 || now < at_) return 0;
+    const double elapsed = double(now - at_) - allowance(delay_ms);
+    return elapsed >= expected_ns_ ? unsigned(uint64_t(elapsed / expected_ns_) & 0xffff) : 0;
+}
+
+bool Arrival::stalled(uint64_t now, int64_t delay_ms) const {
+    const double limit = std::max(4 * expected_ns_, std::min(double(delay_ms) * 5e5, 100000000.0));
+    return started_ && samples_ >= 16 && now >= at_ && double(now - at_) >= limit;
+}
+
+json Arrival::status(uint64_t now, int64_t delay_ms) const {
+    return {{"samples", samples_}, {"expected_interval_ms", expected_ns_ / 1e6},
+            {"mean_interval_ms", mean_ns_ / 1e6}, {"jitter_ms", jitter_ns_ / 1e6},
+            {"gap_ms", started_ && now >= at_ ? double(now - at_) / 1e6 : 0},
+            {"overdue_after_ms", (expected_ns_ + allowance(delay_ms)) / 1e6}};
+}
+
+size_t LossTracker::due(uint32_t ssrc, uint8_t *packet, int attempt, int attempts,
+                        int retry_ms, int budget_ms, const std::function<int64_t(uint16_t)> &remaining_ns, Time now) {
     if (lost_.empty()) return 0;
-    const auto now = std::chrono::steady_clock::now();
+    if (attempts <= 0) return 0;
     memcpy(packet, "BANK", 4);
     for (int i = 0; i < 4; ++i) packet[4 + i] = uint8_t(ssrc >> (24 - 8 * i));
     uint16_t count = 0;
     for (auto it = lost_.begin(); it != lost_.end() && count < MaxNack;) {
-        const bool waited = now - it->asked >= std::chrono::milliseconds(30);
-        if (it->tries >= attempts && waited) {  // every input asked: what still arrives is counted, then given up
+        const bool waited = now - it->asked >= std::chrono::milliseconds(retry_ms);
+        if (it->tries >= 16 || now - it->created >= std::chrono::milliseconds(budget_ms) ||
+            (remaining_ns && remaining_ns(uint16_t(it->seq)) <= int64_t(retry_ms) * 1000000)) {
             it = lost_.erase(it);
             continue;
         }
-        if (it->tries == attempt && (attempt == 0 || waited)) {
+        if (it->tries % attempts == attempt && (it->tries == 0 || waited)) {
             packet[NackHeader + 2 * count] = uint8_t(it->seq >> 8), packet[NackHeader + 1 + 2 * count] = uint8_t(it->seq);
             ++count, ++it->tries, it->asked = now;
         }

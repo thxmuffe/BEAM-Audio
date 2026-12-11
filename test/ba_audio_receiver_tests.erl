@@ -34,7 +34,11 @@ waiting_neighbours_cannot_confirm_without_fresh_audio_test() ->
     Intent=#{device => A,source_key => Key,playing => false},
     Sub=#{intent => Intent,upstream => B,incarnation => Inc,descriptor => #{},
           state => active,fresh => false,media => Worker},
-    S=#{offers => #{},sources => #{},subscriptions => #{sub => Sub},providers => #{},
+    Self=binary:copy(<<"D">>,64),
+    S=#{self_id => Self,offers => #{},sources => #{},subscriptions => #{sub => Sub},providers => #{},
+        route_inputs => #{Worker => {1,1,{B,Key,Search},false}},active_inputs => #{1 => 1},
+        feeds => #{{stream,1} => ba_audio_feed:new(1)},
+        peer_paths => #{{A,Key,Inc} => #{B => [A,B]}},
         contracts => #{{publish,C,Key} => #{id => Search,revision => 1}}},
     true=register(ba_gossip,self()),
     try
@@ -84,8 +88,8 @@ confirmed_feed_records_only_confirmed_status_test() ->
     S=#{offers => #{},sources => #{},subscriptions => #{},providers => #{},contracts => #{}},
     {noreply,S1}=ba_audio_receiver:handle_info({stream_setup,B,1,{feed,Key,ba_stream_format:feed(A,Inc,Search,<<"capacity">>)}},S),
     ?assertEqual(#{},maps:get(confirmed_feeds,S1,#{})),
-    {noreply,S2}=ba_audio_receiver:handle_info({stream_setup,B,2,{feed,Key,ba_stream_format:feed(A,Inc,Search,<<"confirmed">>)}},S1),
-    {noreply,S3}=ba_audio_receiver:handle_info({stream_setup,C,1,{feed,Key,ba_stream_format:feed(A,Inc,Search,<<"confirmed">>)}},S2),
+    {noreply,S2}=ba_audio_receiver:handle_info({stream_setup,B,2,{feed,Key,ba_stream_format:feed(A,Inc,Search,<<"confirmed">>,[A,B])}},S1),
+    {noreply,S3}=ba_audio_receiver:handle_info({stream_setup,C,1,{feed,Key,ba_stream_format:feed(A,Inc,Search,<<"confirmed">>,[A,C])}},S2),
     ?assertEqual([B,C],maps:get({A,Key,Inc},maps:get(confirmed_feeds,S3))).
 
 listener_waits_for_a_source_and_can_withdraw_test() ->
@@ -229,3 +233,17 @@ partial_ice_stays_partial_when_signalled_test() ->
     Complete=ba_stream_format:compact_ice(<<Sdp/binary,"a=end-of-candidates\r\n">>),
     ?assertNot(maps:is_key(<<"done">>,Complete)),
     ?assertNotEqual(nomatch,binary:match(ba_stream_format:expand_ice(Complete),<<"a=end-of-candidates">>)).
+
+backup_path_must_not_depend_on_receiver_test() ->
+    Origin=binary:copy(<<"A">>,64),Peer=binary:copy(<<"B">>,64),Self=binary:copy(<<"C">>,64),
+    Key= <<"music">>,Inc=binary:copy(<<"1">>,32),Search=binary:copy(<<"2">>,32),
+    S=#{self_id => Self,offers => #{},sources => #{},subscriptions => #{},providers => #{},contracts => #{}},
+    Feed=fun(Path) -> ba_stream_format:feed(Origin,Inc,Search,<<"confirmed">>,Path) end,
+    {noreply,Dependent}=ba_audio_receiver:handle_info({stream_setup,Peer,1,{feed,Key,Feed([Origin,Self,Peer])}},S),
+    ?assertEqual(#{},maps:get(confirmed_feeds,Dependent)),
+    {noreply,Independent}=ba_audio_receiver:handle_info({stream_setup,Peer,2,{feed,Key,Feed([Origin,Peer])}},Dependent),
+    ?assertEqual([Peer],maps:get({Origin,Key,Inc},maps:get(confirmed_feeds,Independent))),
+    {noreply,Withdrawn}=ba_audio_receiver:handle_info({stream_setup,Peer,3,{feed,Key,Feed([Origin,Self,Peer])}},Independent),
+    ?assertEqual(#{},maps:get(confirmed_feeds,Withdrawn)),
+    ?assertError({badmatch,false},Feed([Origin,Peer,Peer])),
+    ?assertError({badmatch,false},Feed([Peer,Origin])).

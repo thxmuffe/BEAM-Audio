@@ -5,7 +5,7 @@
 %% command arguments and their validation belong to the Device API below.
 methods() -> lists:usort(client_methods()++[
     <<"monitor">>,<<"session_devices">>,<<"readiness">>,<<"configuration">>,<<"capabilities">>,
-    <<"network_changed">>,<<"audio_lifecycle">>,<<"record_speaker">>,<<"record_speaker_stop">>]).
+    <<"network_changed">>,<<"audio_lifecycle">>,<<"record_speaker">>,<<"record_speaker_stop">>,<<"audio_streams">>,<<"interrupt_audio">>]).
 %% The one list of commands an app window may send (web, Mac, iOS, Windows).
 client_methods() ->
     [<<"audio_diagnostics">>,<<"answer_consent">>,<<"playback_step">>,<<"rename_session">>,<<"list_sessions">>,<<"new_session">>,<<"close_session">>,<<"snapshot">>,<<"create_session">>,<<"join_session">>,<<"leave_session">>,
@@ -85,6 +85,22 @@ command(#{<<"method">> := <<"record_speaker">>,<<"path">> := Path}) when is_bina
         _ -> {error,<<"Use an absolute path.">>}
     end;
 command(#{<<"method">> := <<"record_speaker_stop">>}) -> record(#{op => record_stop});
+%% Bounded native measurements through the same owner-local CLI API.
+command(#{<<"method">> := <<"audio_streams">>}) ->
+    case record(#{op => stream_stats}) of
+        {ok,#{speakers := Rows}=Stats} ->
+            Connections=ba_audio_receiver:published_connections(),
+            Peers=maps:from_list([{Conn,Peer} || #{role := receiver,conn := Conn,peer := Peer} <- Connections]),
+            Paths=maps:get(input_paths,ba_audio_receiver:published_snapshot(),[]),
+            {ok,Stats#{speakers := [R#{source_peer => maps:get(maps:get(source_conn,R,null),Peers,null),
+                inputs => [P || #{ssrc := I}=P <- Paths,I=:=maps:get(ssrc,R)]} || R <- Rows]}};
+        Error -> Error
+    end;
+%% Owner-local fault injection, timed entirely in native code. Signalling,
+%% clocks, other Devices and the backup connections keep running.
+command(#{<<"method">> := <<"interrupt_audio">>,<<"ssrc">> := Ssrc,<<"duration_ms">> := Ms})
+        when is_integer(Ssrc),Ssrc>=0,Ssrc=<16#ffffffff,is_integer(Ms),Ms>=1,Ms=<5000 ->
+    record(#{op => interrupt_audio,ssrc => Ssrc,duration_ms => Ms});
 command(#{<<"method">> := <<"inspect">>,<<"device">> := Device}=R) ->
     {Pub,_}=ba_authentication:identity(),Local=Device=:=binary:encode_hex(Pub),
     case maps:find(<<"log">>,R) of

@@ -1,5 +1,149 @@
 # Current implementation and validation
 
+## Backup retries, primary health and independent paths — 2026-12-12
+
+Implemented the three approved changes incrementally, preserving the existing
+native media/control boundary and Erlang resume/hold routing mechanism.
+
+1. Native recovery retains missing sequences across newer arrivals and rotates
+   retry rounds over inputs. Spacing is twice the measured source clock-probe
+   RTT, clamped to 5–100 ms (30 ms before a reading). Recovery stops at the
+   packet's estimated playback deadline, including output lead, the Response
+   time age cap, or 16 requests. The existing bounded pending list remains.
+   Deadline/sequence-wrap/retry native unit checks passed. The focused CLI run
+   with retries alone recovered 1244 backup packets with zero new missing/late
+   frames or jumps at all listeners; primary promotion still failed, isolating
+   that separate issue. Evidence: `builds/test-artifacts/audio-backup-m33998rl/`
+   and `/tmp/ba-retry-stage.log`.
+2. The native packet loop detects primary-original-packet silence after warm-up
+   using half the Response time, capped at 100 ms and floored at four packet
+   durations. It sends bounded `input_stalled` notifications through the
+   existing reporter thread. Erlang invokes existing standby resume/hold
+   commands; native `input_source` confirms actual original delivery on the
+   new connection. Repairs cannot make the failed primary appear healthy.
+   The focused promotion/restoration case passed without missing/late audio
+   or jumps. Evidence: `builds/test-artifacts/audio-backup-ssc15nax/` and
+   `/tmp/ba-promotion-stage.log`.
+3. `feed` now includes bounded path vectors: at most eight unique Device IDs,
+   origin first and provider last. Erlang derives its advertised path from
+   native-confirmed input and the provider's path, rejects paths containing
+   this receiver, and withdraws held routes when that dependency changes.
+   Direct origins are preferred among confirmed candidates. A discovery wait
+   for an unconfirmed origin blocked an available relay in the first system
+   run; that wait was removed. Confirmed independent relays remain usable.
+   `audio_streams.inputs` exposes the declared provider paths through the CLI.
+   The system scenario asserts independence for registered inputs at baseline
+   and after recovery/restoration. No media or arbitrary process access added.
+
+Final full CLI run PASSED: baseline intervals 3.668/3.643/3.763 ms against 4 ms;
+first backup recovery 22.9/22.9/24.7 ms during 50/500/5000 ms interruptions.
+The sustained case promoted a different Device while blocked and retained it
+on restoration. Every listener had zero additional missing frames, late
+packets or playback jumps; registered provider paths excluded their receiver.
+Evidence: `builds/test-artifacts/audio-backup-rkiyafde/primary-switch.json`,
+numbered CLI replies/Device logs alongside it, and `/tmp/ba-backup-final.log`.
+All test Devices and fixtures stopped. Erlang and native engine compilation
+and the focused native unit checks passed; the receiver/feed EUnit modules
+passed 24 cases, including dependency rejection/withdrawal and path validation.
+No full regression or product deployment.
+
+Limits: one Mac, real local ICE/SRTP, native null output and a warmed stream.
+No remote-network, Windows/Linux/iOS or physical-speaker qualification.
+Paths are trusted routing declarations and do not establish physical link
+independence. Updated relays must advertise paths; old relay confirmations
+without paths cannot be selected. Direct origins retain a known one-node
+path. Mixed-version relay operation is not qualified. The sender's separate
+CLI `audio-flowing` counter issue remains as recorded below.
+
+## Sustained primary promotion test — 2026-12-12
+
+Added a separate case to the existing four-Device CLI test: block the current
+primary RTP input for 5 s, observe for up to 4 s while still blocked, require
+another Device to become the continuous primary, and check retention after
+the old path returns. Backup retransmissions alone do not count as promotion.
+`--primary-switch-only` selects the new case after baseline; the default now
+runs it after the existing recovery cases. Four seconds is a test deadline,
+chosen to allow the current 2 s freshness threshold plus periodic checks; it
+is not a measured or newly implemented switching guarantee.
+
+The existing owner-local `audio_streams` read now adds `source_peer` by mapping
+the native source connection to the receiver's published Device connection
+metadata. This prevents a new ICE connection to the same Device from being
+mistaken for promotion to another Device. Routing and native recovery policy
+were not changed for this test.
+
+Focused run: `python3 tests/control/audio-backup-integration.py
+--primary-switch-only` FAILED on this Mac. Baseline cadence passed at
+4.001/3.789/3.934 ms against 4 ms expected. No other Device became primary
+within the 4 s observation window. The monitored listener recovered 597
+backup packets but accumulated 124224 missing frames at 48000 Hz (2.588 s of
+missing audio); no new late packets or playback jumps. Both other listeners
+had zero missing frames/late packets/jumps. Original/observed/restored source
+Device IDs are identical. The initial assertion failure was playback
+continuity; the saved summary separately confirms no primary promotion.
+
+Evidence: `builds/test-artifacts/audio-backup-w85zulgt/primary-switch.json`,
+numbered CLI replies/Device logs in that directory, and
+`/tmp/ba-primary-switch.log`. All test Devices and fixtures stopped. Erlang
+compilation and `git diff --check` passed. No native changes/build, production
+policy fix or full regression in this follow-up. The new assertion remains
+failing; the previous successful recovery run does not qualify every topology.
+Post-restoration retention cannot be validated until promotion succeeds.
+
+Next: inspect primary-path freshness separately from total stream progress,
+and explain the missing playback under this real topology before changing
+routing. No blanket conclusion about neighbour-selection correctness follows
+from this single run.
+
+## Native arrival measurements and CLI backup recovery — 2026-12-12
+
+The native receiver now measures smoothed packet interval and transit-time
+variation using new original packets only. Once 16 intervals are measured,
+the existing 2 ms packet loop can infer an overdue tail from RTP packet cadence
+without waiting for a later sequence number. Inferred sequences enter the
+existing bounded NACK/history path; the primary is asked first and other inputs
+30 ms apart. Recovered packets and duplicates do not distort the estimator or
+promote a held backup to primary. This supplies history throughout a primary
+outage; the separate Erlang continuous-route switching policy is unchanged.
+
+Owner-local `beamaudio call device` methods `audio_streams` and
+`interrupt_audio` expose bounded native measurements and a timed 1–5000 ms
+primary-RTP drop. No media payload crosses Erlang. ICE, RTCP, signalling,
+backup inputs and other Devices stay running. The fault restores on the native
+clock, with first-drop/first-backup timestamps and a dropped-packet count.
+
+`tests/control/audio-backup-integration.py` replaces the manual four-engine
+forwarding scenario (`audio-engine-sync.escript --forwarding` now delegates).
+It starts/controls/reads exactly four real CLI Devices, one ON AIR and three
+listeners, with native null output and a fixed 200 ms Response time. It asserts
+average packet interval within 75–125% of the source interval, then drops one
+listener's primary RTP input for 50, 500 and 5000 ms. Every case requires actual
+backup-history recovery within 200 ms, inferred overdue packets, continued
+packet progress, and no new missing frames, late packets or playback jumps at
+any listener. `--baseline-only` omits interruptions. The shared runner discovers
+the test. Core instructions now require CLI Device lifecycle/control/reads in
+system tests; older probe tests are to be migrated when worked on.
+
+Validation on this Mac: Erlang compilation, native engine compilation/linking,
+the native SRTP/arrival/recovery unit check (including inferred loss and sequence
+wrap), and the full CLI scenario passed. The initial cadence-only run measured
+3.72–3.83 ms against 4 ms expected, with zero missing/late playback. The full run
+measured 3.73–3.91 ms; first backup recovery was 49.6, 48.0 and 48.5 ms, with
+8, 119 and 1246 backup-recovered packets respectively. All listeners had zero
+additional missing frames, late packets or jumps. Evidence:
+`builds/test-artifacts/audio-backup-_ohk84df/` and
+`/tmp/ba-backup-integration.log`. All test Devices/fixtures were stopped.
+`git diff --check` and test catalogue discovery passed. The build script's
+process-substitution log filter was blocked by the sandbox; the same compiler
+and linker flags were used with ordinary log output, then dSYM/signing.
+
+Validation limits: only this host, real local ICE/SRTP and software null-output
+playback. No Windows/Linux/iOS build, remote-network qualification, physical
+speaker measurement, deployment or full regression. The CLI sender's existing
+`audio-flowing` predicate reports zero broadcast block progress despite actual
+successful delivery; this scenario waits on all three listeners instead and
+records native packet progression. That separate sender readiness issue remains.
+
 ## Quiet gossip: no level notes, delay reports only as a cry for help — 2026-12-09
 
 Devices no longer gossip `levels` or `levels_interest`: any watcher (UI,

@@ -97,7 +97,7 @@ init([]) ->
     %% A restarted receiver can have missed publications already in gossip.
     gen_server:cast(ba_session_scope:ref(ba_gossip),audio_publications),
     _=ba_published_state:open(ba_audio_receiver_state),
-    {ok,publish(queue(#{sources => #{},offers => #{},subscriptions => maps:map(fun(_,I) -> waiting(I) end,Items),
+    {ok,publish(queue(#{self_id => local_id(),sources => #{},offers => #{},subscriptions => maps:map(fun(_,I) -> waiting(I) end,Items),
           providers => #{},publications => #{},lapses => #{},contracts => #{},
           suspended => false,resume_after => undefined,rejected => 0,publishing => true}))}.
 waiting(I) -> #{intent => I,state => waiting_for_source,media => undefined,retry_at => now_ms()}.
@@ -117,11 +117,12 @@ handle_info(Message,S) ->
 queue(#{queued := true}=S) -> S;
 queue(S) -> self() ! reconcile,S#{queued => true}.
 
-changed(S,Next) ->
+changed(S,Next0) ->
+    Next=refresh_feed_paths(Next0),
     %% Publish before waking automation: its first read must see this change.
     [publish(Next) || S=/=Next],
     notify(S,Next),
-    Keys=[offers,subscriptions,contracts,sources,suspended,lapses,audio_paths,confirmed_feeds],
+    Keys=[offers,subscriptions,contracts,sources,suspended,lapses,audio_paths,confirmed_feeds,peer_paths],
     case maps:with(Keys,S)=:=maps:with(Keys,Next) of
         true -> Next;
         false -> queue(Next)
@@ -254,6 +255,20 @@ on_info({audio_input_closed,Pid},S) -> {noreply,ba_stream_routing:remove(Pid,S)}
 on_info({ba_audio_engine,Engine,#{event := <<"duplicate_observations">>,observations := Rows}},#{feeds := _}=S) ->
     case Engine=:=ba_session_scope:whereis(ba_audio_engine) of
         true -> {noreply,ba_stream_routing:observe(Rows,S)};
+        false -> {noreply,S}
+    end;
+%% The native engine measures each primary's original packet progress;
+%% recovered packets must not hide a stalled input behind aggregate progress.
+on_info({ba_audio_engine,Engine,#{event := <<"input_stalled">>,ssrc := Ssrc,conn := Conn}},S) ->
+    case Engine=:=ba_session_scope:whereis(ba_audio_engine) of
+        true ->
+            Workers=[P || {P,{I,C,_,_}} <- maps:to_list(maps:get(route_inputs,S,#{})),I=:=Ssrc,C=:=Conn],
+            {noreply,lists:foldl(fun ba_stream_routing:stalled/2,S,Workers)};
+        false -> {noreply,S}
+    end;
+on_info({ba_audio_engine,Engine,#{event := <<"input_source">>,ssrc := Ssrc,conn := Conn}},S) ->
+    case Engine=:=ba_session_scope:whereis(ba_audio_engine) of
+        true -> {noreply,S#{active_inputs => (maps:get(active_inputs,S,#{}))#{Ssrc => Conn}}};
         false -> {noreply,S}
     end;
 on_info({audio_fresh,Pid,Fresh},S) when is_boolean(Fresh) ->
@@ -416,7 +431,8 @@ sync_neighbours(#{subscriptions := Subs}=S) ->
             lists:foldl(fun({Id,#{state := State,incarnation := Inc,descriptor := _,intent := #{device := Origin,source_key := Key}}=R},Acc)
                     when State=:=active;State=:=opening;State=:=searching ->
                 Paths=maps:get(audio_paths,Acc,#{}),
-                Removed=[{P,Path} || {{Sub,P},Path} <- maps:to_list(Paths),Sub=:=Id,not lists:member(P,Peers)],
+                Removed=[{P,Path} || {{Sub,P},Path} <- maps:to_list(Paths),Sub=:=Id,
+                    not lists:member(P,Peers) orelse not path_usable({Origin,Key,Inc},P,S)],
                 [begin withdraw(Path),close_receiver({path,Id,P},Path) end || {P,Path} <- Removed],
                 Kept=lists:foldl(fun({P,_},M) -> maps:remove({Id,P},M) end,Paths,Removed),
                 Next0=Acc#{audio_paths => Kept},
@@ -944,7 +960,15 @@ snapshot_view(S) ->
     Providers=maps:get(providers,S),
     #{subscriptions => Subs,offers => Offers,publications => map_size(maps:get(sources,S)),
       providers => map_size(Providers),provider_status => [#{peer => P,source => K} || {P,K} <- maps:keys(Providers)],
-      rejected => maps:get(rejected,S),suspended => maps:get(suspended,S),diagnostics => ba_diagnostics:view(S)}.
+      rejected => maps:get(rejected,S),suspended => maps:get(suspended,S),diagnostics => ba_diagnostics:view(S),
+      input_paths => input_paths(S)}.
+
+input_paths(S) ->
+    [#{ssrc => Ssrc,conn => Conn,peer => Peer,path => Path} ||
+        {Pid,{Ssrc,Conn,{Peer,Key,_},_}} <- maps:to_list(maps:get(route_inputs,S,#{})),
+        {receiver,_,#{intent := #{device := Origin},incarnation := Inc}} <- [transport(Pid,S)],
+        Known <- [maps:get({Origin,Key,Inc},maps:get(peer_paths,S,#{}),#{})],
+        Path <- [maps:get(Peer,Known,case Peer=:=Origin of true -> [Origin];false -> [] end)]].
 
 %% Whether this Device may publish Key. Others' publications are trusted: a
 %% Device on air acquired on_air first (PLAN 4d).
@@ -998,10 +1022,9 @@ sought(Peer,Key,#{<<"origin">> := Origin,<<"incarnation">> := Inc,<<"search">> :
     HasCap=map_size(maps:get(providers,S,#{}))<16,
     case {provider_source(Key,Inc,S),HasContract,HasCap} of
         {{ok,_},true,true} ->
-            _=ba_stream_routing:send(Peer,<<"feed:",Key/binary>>,fun() -> ba_stream_format:feed(Origin,Inc,Search,<<"confirmed">>) end),
-            S;
+            notify_seekers(Pub,Key,add_seeker(Pub,Peer,Search,S));
         {_,true,true} ->
-            _=ba_stream_routing:send(Peer,<<"feed:",Key/binary>>,fun() -> ba_stream_format:feed(Origin,Inc,Search,<<"capacity">>) end),
+            _=ba_stream_routing:send(Peer,<<"feed:",Key/binary>>,fun() -> ba_stream_format:feed(Origin,Inc,Search,<<"capacity">>,[]) end),
             S1=add_seeker(Pub,Peer,Search,S),
             forward_seek(Peer,Pub,Key,Search,Depth,S1);
         _ ->
@@ -1028,15 +1051,62 @@ forward_seek(From,Pub,_Key,Search,Depth,S) when Depth<?MAX_SEARCH_DEPTH ->
     end;
 forward_seek(_,_,_,_,_,S) -> S.
 
-fed(Peer,Key,#{<<"origin">> := Origin,<<"incarnation">> := Inc,<<"status">> := <<"confirmed">>},S) ->
+fed(Peer,Key,#{<<"origin">> := Origin,<<"incarnation">> := Inc,<<"status">> := Status}=V,S) ->
     Pub={Origin,Key,Inc},
-    Confirmed=maps:get(confirmed_feeds,S,#{}),
-    List=maps:get(Pub,Confirmed,[]),
-    case lists:member(Peer,List) of
-        true -> S;
-        false -> S#{confirmed_feeds => Confirmed#{Pub => List++[Peer]}}
-    end;
-fed(_,_,_,S) -> S.
+    Path=maps:get(<<"path">>,V,case Peer=:=Origin of true -> [Origin];false -> [] end),
+    Paths=maps:get(peer_paths,S,#{}),
+    Known=maps:get(Pub,Paths,#{}),
+    Confirmed=maps:get(confirmed_feeds,S,#{}),List=maps:get(Pub,Confirmed,[]),
+    Usable=Status=:=<<"confirmed">> andalso valid_path(Origin,Peer,Path,maps:get(self_id,S,undefined)),
+    Peers=case Usable of true -> List++[Peer || not lists:member(Peer,List)];false -> lists:delete(Peer,List) end,
+    Updated=case Peers of [] -> maps:remove(Pub,Confirmed);_ -> Confirmed#{Pub => Peers} end,
+    S#{peer_paths => Paths#{Pub => Known#{Peer => Path}},confirmed_feeds => Updated}.
+
+%% Path vectors are bounded signalling metadata. A held backup must already
+%% have a source path which does not include this receiver.
+valid_path(Origin,Peer,[Origin|_]=Path,Self) ->
+    length(Path)=<8 andalso lists:last(Path)=:=Peer andalso
+        length(Path)=:=length(lists:usort(Path)) andalso not lists:member(Self,Path);
+valid_path(_,_,_,_) -> false.
+path_usable({Origin,_,_}=Pub,Peer,S) ->
+    Known=maps:get(Pub,maps:get(peer_paths,S,#{}),#{}),
+    Path=maps:get(Peer,Known,case Peer=:=Origin of true -> [Origin];false -> [] end),
+    valid_path(Origin,Peer,Path,maps:get(self_id,S,undefined)).
+
+local_id() -> {Pub,_}=ba_authentication:identity(),binary:encode_hex(Pub).
+source_path({Origin,Key,Inc}=Pub,S) ->
+    Self=maps:get(self_id,S,Origin),
+    case maps:get(Key,maps:get(sources,S,#{}),undefined) of
+        #{offer := #{incarnation := Inc}} when Self=:=Origin -> [Origin];
+        _ ->
+            Paths=maps:get(Pub,maps:get(peer_paths,S,#{}),#{}),
+            Active=maps:get(active_inputs,S,#{}),
+            Fresh=[P || #{media := P,fresh := true,state := active,incarnation := I,
+                intent := #{device := O,source_key := K}} <- maps:values(maps:get(subscriptions,S,#{}))++
+                    maps:values(maps:get(audio_paths,S,#{})),I=:=Inc,O=:=Origin,K=:=Key],
+            Candidates=[Path++[Self] || {Worker,{Ssrc,Conn,{Peer,K,_},_}} <- maps:to_list(maps:get(route_inputs,S,#{})),
+                K=:=Key,lists:member(Worker,Fresh),maps:get(Ssrc,Active,undefined)=:=Conn,
+                Path <- [maps:get(Peer,Paths,[])],valid_path(Origin,Peer,Path,Self),length(Path)<8],
+            case Candidates of [First|_] -> First;[] -> [] end
+    end.
+
+refresh_feed_paths(#{self_id := Self,subscriptions := Subs,sources := Sources}=S) ->
+    Pubs=lists:usort([{O,K,I} || #{intent := #{device := O,source_key := K},incarnation := I} <- maps:values(Subs)]++
+                    [{Self,K,I} || {K,#{offer := #{incarnation := I}}} <- maps:to_list(Sources)]),
+    Current=maps:from_list([{Pub,source_path(Pub,S)} || Pub <- Pubs]),
+    Old=maps:get(local_paths,S,#{}),
+    Changed=[{Pub,Path} || {Pub,Path} <- maps:to_list(Current),maps:get(Pub,Old,[]) =/= Path],
+    lists:foldl(fun({{Origin,Key,Inc}=Pub,Path},Acc) ->
+        [send_feed(Peer,Pub,fresh(),Path) || {{Peer,K},#{listen := #{<<"incarnation">> := I}}} <-
+            maps:to_list(maps:get(providers,Acc,#{})),K=:=Key,I=:=Inc],
+        notify_seekers({Origin,Key,Inc},Key,Acc)
+    end,S#{local_paths => Current},Changed);
+refresh_feed_paths(S) -> S.
+
+send_feed(Peer,{Origin,Key,Inc},Search,Path) ->
+    Status=case Path=/=[] andalso not lists:member(Peer,Path) of true -> <<"confirmed">>;false -> <<"capacity">> end,
+    ba_stream_routing:send(Peer,<<"feed:",Key/binary>>,
+        fun() -> ba_stream_format:feed(Origin,Inc,Search,Status,Path) end).
 
 ensure_search({Origin,_,_}=Pub,Neighbours,S) ->
     Peers=case lists:member(Origin,Neighbours) of
@@ -1093,8 +1163,9 @@ send_due_seeks(S,_) -> S.
 search_targets(Exclude,{Origin,_,_},Peers) ->
     lists:sublist([P || P <- Peers,P=/=Exclude,P=/=Origin],?SEARCH_FANOUT).
 
-confirmed_for(Pub,Peers,S) ->
-    [P || P <- maps:get(Pub,maps:get(confirmed_feeds,S,#{}),[]),lists:member(P,Peers)].
+confirmed_for({Origin,_,_}=Pub,Peers,S) ->
+    List=[P || P <- maps:get(Pub,maps:get(confirmed_feeds,S,#{}),[]),lists:member(P,Peers),path_usable(Pub,P,S)],
+    case lists:member(Origin,List) of true -> [Origin|lists:delete(Origin,List)];false -> List end.
 
 prune_confirmed(Peers,S) ->
     Confirmed=maps:get(confirmed_feeds,S,#{}),
@@ -1108,14 +1179,18 @@ add_seeker(Pub,Peer,Search,S) ->
         false -> S
     end.
 
-notify_seekers({Origin,_,Inc}=Pub,Key,S) ->
+notify_seekers(Pub,_Key,S) ->
     Seekers=maps:get(pending_seekers,S,#{}),
-    case maps:take(Pub,Seekers) of
-        {Waiting,Rest} ->
-            [ba_stream_routing:send(Peer,<<"feed:",Key/binary>>,fun() -> ba_stream_format:feed(Origin,Inc,Search,<<"confirmed">>) end)
-                || {Peer,Search} <- maps:to_list(Waiting)],
-            S#{pending_seekers => Rest};
-        error -> S
+    Waiting=maps:get(Pub,Seekers,#{}),Path=source_path(Pub,S),
+    Remaining=maps:filter(fun(Peer,Search) ->
+        case Path=/=[] andalso not lists:member(Peer,Path) of
+            true -> send_feed(Peer,Pub,Search,Path),false;
+            false -> true
+        end
+    end,Waiting),
+    case map_size(Remaining) of
+        0 -> S#{pending_seekers => maps:remove(Pub,Seekers)};
+        _ -> S#{pending_seekers => Seekers#{Pub => Remaining}}
     end.
 
 remember_search(Search,S) ->

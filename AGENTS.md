@@ -20,3 +20,11 @@ State what was changed, verified and left incomplete.
 Product and architecture documentation lives in docs/ and ../OpenSound/docs/.
 
 Change these preferences only when explicitly asked.
+
+## System tests
+
+System/integration tests must start, control and inspect Devices through the
+public `beamaudio` CLI. Extend its declared Device API when a necessary control
+or bounded measurement is missing; do not bypass it with Erlang probes or
+standalone engine processes. Native component/unit tests may exercise native
+classes directly. Migrate older probe-based system checks when working on them.

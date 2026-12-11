@@ -1,0 +1,211 @@
+#!/usr/bin/env python3
+"""Four real CLI Devices: one on air, three receivers, fixed 200 ms response.
+
+All Device lifecycle, commands and measurements go through beamaudio. Local
+Reception/SNTP are fixtures; no standalone engines or Erlang probe Devices.
+"""
+import argparse
+import json
+import os
+from pathlib import Path
+import socket
+import subprocess
+import sys
+import tempfile
+import time
+
+HERE = Path(__file__).resolve().parent
+ROOT = HERE.parents[1]
+sys.path.insert(0, str(HERE.parent / "Reception"))
+import local_reception
+from local_sntp import SntpServer
+
+CLI = ROOT / "scripts/cli" / ("beamaudio.cmd" if os.name == "nt" else "beamaudio")
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    selection = parser.add_mutually_exclusive_group()
+    selection.add_argument("--baseline-only", action="store_true", help="measure steady playback without interruptions")
+    selection.add_argument("--primary-switch-only", action="store_true", help="run the sustained primary-switch case after the baseline")
+    args = parser.parse_args()
+    artifacts = ROOT / "builds/test-artifacts"
+    artifacts.mkdir(parents=True, exist_ok=True)
+    output = Path(tempfile.mkdtemp(prefix="audio-backup-", dir=artifacts))
+    home = output / "devices"
+    home.mkdir(mode=0o700)
+    with socket.socket() as sock:
+        sock.bind(("127.0.0.1", 0))
+        port = sock.getsockname()[1]
+    sntp = SntpServer()
+    reception = local_reception.start_reception(port)
+    settings = output / "device.config"
+    settings.write_text((HERE / "session-load.config").read_text().replace(
+        'broadcast_capture_source => <<"tone">>',
+        'broadcast_capture_source => <<"tone">>,'
+        f'clock_reference => {{ntp,"127.0.0.1",{sntp.port}}}'))
+    env = dict(os.environ, BA_CLI_HOME=str(home), BA_DEFAULT_SETTINGS=str(settings))
+    sequence = 0
+
+    def run(*command, scalar=False):
+        nonlocal sequence
+        sequence += 1
+        done = subprocess.run([str(CLI), *command], cwd=ROOT, env=env,
+                              capture_output=True, text=True, timeout=90)
+        (output / f"{sequence:03}.json").write_text(done.stdout + done.stderr)
+        assert done.returncode == 0, (command[:3], done.stderr, str(output))
+        return done.stdout.strip() if scalar else json.loads(done.stdout)
+
+    def call(name, method, **kwargs):
+        reply = run("call", "device", "--devicename", name,
+                    "--request", json.dumps(dict(method=method, **kwargs)))
+        return reply.get("result", reply)
+
+    def stream(name):
+        rows = call(name, "audio_streams")["speakers"]
+        assert len(rows) == 1, (name, rows)
+        return rows[0]
+
+    def independent_inputs(name, row):
+        # Every registered provider must advertise a path which excludes this
+        # receiving Device, including providers currently held as backups.
+        local = call_ids[name]
+        assert len(row["inputs"]) == len(row["upstreams"]), row
+        for provider in row["inputs"]:
+            path = provider["path"]
+            assert path and path[-1] == provider["peer"] and local not in path, (name, provider)
+            assert len(path) == len(set(path)), (name, provider)
+
+    call_ids = {}
+
+    def continuity(before, after, phase):
+        for name in names[1:]:
+            for counter in ("missing_frames", "late", "jumps"):
+                assert after[name][counter] == before[name][counter], (phase, name, counter, before[name], after[name])
+            assert after[name]["packets"] > before[name]["packets"], (name, after[name])
+            assert after[name]["delay_ms"] == 200, after[name]
+
+    names = ["sender", "listener-1", "listener-2", "listener-3"]
+    print(f"Measurements: {output}", flush=True)
+    try:
+        url = f"ws://127.0.0.1:{port}/reception"
+        run("new", "device", "--devicename", names[0], "--createsession", "--reception", url,
+            "--enable", "broadcast", "--timeout", "60s")
+        invitation = run("get", "invitation", "--devicename", names[0], scalar=True)
+        call(names[0], "offset", offset_ms=200)
+        for name in names[1:]:
+            run("new", "device", "--devicename", name, "--joinsession", invitation,
+                "--reception", url, "--enable", "speaker", "--timeout", "60s")
+        run("wait", "device", "--devicename", ",".join(names), "--until", "ready", "--timeout", "60s")
+        run("control", "--devicename", names[0], "--onair", "true", "--timeout", "60s")
+        run("wait", "device", "--devicename", ",".join(names[1:]), "--until", "audio-flowing", "--timeout", "60s")
+        time.sleep(2)
+        call_ids.update({name: call(name, "snapshot")["device"] for name in names[1:]})
+        baseline = {name: stream(name) for name in names[1:]}
+        for name, row in baseline.items():
+            independent_inputs(name, row)
+            arrival = row["arrival"]
+            assert row["delay_ms"] == 200, (name, row)
+            assert arrival["samples"] >= 100, (name, arrival)
+            ratio = arrival["mean_interval_ms"] / arrival["expected_interval_ms"]
+            assert .75 <= ratio <= 1.25, (name, arrival)
+            print(f"PASS: {name} average interval {arrival['mean_interval_ms']:.3f} ms "
+                  f"(expected {arrival['expected_interval_ms']:.3f} ms)", flush=True)
+        if not args.baseline_only:
+            # Keep one receiver under observation throughout. Production routing
+            # supplies its primary and held backup; never set routes in the test.
+            monitored = names[1]
+            assert len(baseline[monitored]["upstreams"]) >= 2, baseline[monitored]
+            for duration in (() if args.primary_switch_only else (50, 500, 5000)):
+                before = {name: stream(name) for name in names[1:]}
+                fault = call(monitored, "interrupt_audio", ssrc=before[monitored]["ssrc"], duration_ms=duration)
+                time.sleep(duration / 1000 + .5)
+                after = {name: stream(name) for name in names[1:]}
+                row = after[monitored]
+                interruption = row["interruption"]
+                assert interruption["start_ns"] == fault["start_ns"] and not interruption["active"], interruption
+                assert interruption["dropped_packets"] > 0, interruption
+                assert interruption["first_backup_ns"] > interruption["first_drop_ns"] > 0, interruption
+                elapsed = (interruption["first_backup_ns"] - interruption["first_drop_ns"]) / 1e6
+                assert elapsed < 200, (duration, elapsed)
+                assert row["overdue_packets"] > before[monitored]["overdue_packets"], row
+                recovered = row["standby_recovered"] - before[monitored]["standby_recovered"]
+                assert recovered > 0, row
+                continuity(before, after, duration)
+                for name, row in after.items():
+                    independent_inputs(name, row)
+                print(f"PASS: {duration} ms primary interruption; backup recovered {recovered} packets; "
+                      f"first backup in {elapsed:.1f} ms; no missing frames, late packets or playback jumps", flush=True)
+                # Restore stable original arrivals before the next case.
+                time.sleep(1)
+            # Recovery and promotion are different assertions. Observe while the
+            # original primary is still blocked, then check stability on return.
+            before = {name: stream(name) for name in names[1:]}
+            original = before[monitored]
+            assert original["source_peer"] is not None, original
+            started = time.monotonic()
+            fault = call(monitored, "interrupt_audio", ssrc=original["ssrc"], duration_ms=5000)
+            deadline = started + 4
+            promoted = None
+            observed = original
+            while time.monotonic() < deadline:
+                observed = stream(monitored)
+                assert observed["interruption"]["start_ns"] == fault["start_ns"], observed
+                if (time.monotonic() <= deadline and observed["interruption"]["active"]
+                        and observed["source_peer"] is not None
+                        and observed["source_peer"] != original["source_peer"]):
+                    promoted = observed
+                    break
+                time.sleep(.1)
+            # Always record the full outage and the old path's restoration,
+            # even if promotion failed. Packet counters alone cannot prove it.
+            time.sleep(max(0, started + 5.5 - time.monotonic()))
+            after = {name: stream(name) for name in names[1:]}
+            recovered = after[monitored]["standby_recovered"] - original["standby_recovered"]
+            summary = {
+                "promoted_during_interruption": promoted is not None,
+                "promotion_deadline_ms": 4000,
+                "interruption_ms": 5000,
+                "original_peer": original["source_peer"],
+                "observed_peer": observed["source_peer"],
+                "restored_peer": after[monitored]["source_peer"],
+                "backup_recovered_packets": recovered,
+                "playback_deltas": {name: {key: after[name][key] - before[name][key]
+                    for key in ("missing_frames", "late", "jumps")} for name in names[1:]},
+                "interruption": after[monitored]["interruption"],
+            }
+            (output / "primary-switch.json").write_text(json.dumps(summary, indent=2) + "\n")
+            print(f"{'PASS' if promoted is not None else 'FAIL'}: primary promotion during the 4 s observation window; "
+                  f"backup recovered {recovered} packets; playback deltas {summary['playback_deltas']}", flush=True)
+            assert after[monitored]["interruption"]["dropped_packets"] > 0, summary
+            assert not after[monitored]["interruption"]["active"], summary
+            assert promoted is not None, (
+                f"No other Device became primary within 4000 ms while the primary RTP path was blocked; "
+                f"backup recovered {recovered} packets. See {output / 'primary-switch.json'}")
+            continuity(before, after, "sustained primary interruption")
+            assert after[monitored]["source_peer"] == promoted["source_peer"], (
+                "Promoted primary was not retained when the old path returned", summary)
+            time.sleep(1)
+            stable = {name: stream(name) for name in names[1:]}
+            continuity(after, stable, "promoted primary after original path returned")
+            for name, row in stable.items():
+                independent_inputs(name, row)
+            assert stable[monitored]["source_peer"] == promoted["source_peer"], stable[monitored]
+            print("PASS: a different Device became primary within 4 s while the old path was blocked; "
+                  "kept that primary on restoration, with uninterrupted playback", flush=True)
+    finally:
+        try:
+            subprocess.run([str(CLI), "kill", "device", "--all"], cwd=ROOT, env=env,
+                           capture_output=True, timeout=60, check=True)
+        finally:
+            sntp.close()
+            reception.terminate()
+            try:
+                reception.wait(timeout=5)
+            except subprocess.TimeoutExpired:
+                reception.kill()
+                reception.wait()
+
+
+if __name__ == "__main__":
+    main()

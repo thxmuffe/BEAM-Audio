@@ -37,7 +37,7 @@ main(Args) ->
         ["--null-output-check"] -> null_output_check(Engine);
         ["--recording"] -> recording_check(Engine);
         ["--routing"] -> routing(Engine);
-        ["--forwarding"] -> forwarding(Engine);
+        ["--forwarding"] -> cli_forwarding(Root);
         _ -> measure(Args,Engine)
     end.
 
@@ -186,64 +186,20 @@ recording_check(Engine) ->
         file:delete(Path),file:delete(Sidecar)
     end.
 
-forwarding(Engine) ->
-    [A,B,C,D]=Devices=[start(Engine,Offset) || Offset <- [100,0,0,0]],
-    true=register(ba_gossip,self()),
-    try
-        Key=crypto:strong_rand_bytes(30),Ssrc=rand:uniform(16#7fffffff),
-        AB=link(A,B,1),AC=link(A,C,2),BD=link(B,D,3),CD=link(C,D,4),
-        {ok,#{input_rate := Rate}}=ba_audio_engine:command(A,#{op => start_capture,source => <<"tone">>,ssrc => Ssrc,key => Key}),
-        receive {ba_audio_engine,A,#{event := <<"capture_started">>}} -> ok after 3000 -> error(capture_not_started) end,
-        {ok,#{packet_index := Index,position := Position}}=ba_audio_engine:command(A,#{op => capture_index,ssrc => Ssrc}),
-        [begin {ok,_}=ba_audio_engine:command(R,#{op => start_speaker,ssrc => Ssrc,rate => Rate,key => Key,
-            packet_index => Index,position => Position,delay_ms => 200,gain => 0.0001,owner => <<"first">>}) end || R <- [B,C,D]],
-        {ok,_}=ba_audio_engine:command(D,#{op => start_speaker,ssrc => Ssrc,rate => Rate,key => Key,
-            packet_index => Index,position => Position,delay_ms => 200,gain => 0.0001,owner => <<"second">>}),
-        {error,_}=ba_audio_engine:command(D,#{op => start_speaker,ssrc => Ssrc,rate => Rate,key => crypto:strong_rand_bytes(30),
-            packet_index => Index,position => Position,delay_ms => 200,gain => 0.0001,owner => <<"wrong">>}),
-        forward_route(B,Ssrc,[BD]),forward_route(C,Ssrc,[CD]),
-        PeerB=binary:copy(<<"B">>,64),PeerC=binary:copy(<<"C">>,64),
-        AttemptB=binary:copy(<<"1">>,32),AttemptC=binary:copy(<<"2">>,32),
-        Feed1=ba_stream_routing:track(B,Ssrc,203,{PeerB,<<"music">>,AttemptB},#{}),
-        Feed2=ba_stream_routing:track(C,Ssrc,204,{PeerC,<<"music">>,AttemptC},Feed1),
-        route(A,Ssrc,[AB,AC]),
-        {Held,StandbyPeer}=await_routing_hold(D,Feed2,now_ms()+6000),
-        Standby=case StandbyPeer of PeerB -> B;PeerC -> C end,
-        {ok,#{packet_index := ForwardIndex,position := ForwardPosition}}=
-            ba_audio_engine:command(B,#{op => receiver_index,ssrc => Ssrc}),
-        true=ForwardIndex>=Index andalso ForwardPosition>=Position,
-        Primary=case Standby of B -> C;C -> B end,
-        forward_route(Standby,Ssrc,[]),
-        check_single_feed(D),
-        _=ba_stream_routing:remove(Primary,Held),
-        receive {'$gen_cast',{direct,StandbyPeer,<<"observation:music">>,#{<<"observation">> := <<"needed">>}}} -> ok
-        after 1000 -> error(standby_not_resumed) end,
-        forward_route(Standby,Ssrc,[case Standby of B -> BD;C -> CD end]),
-        forward_route(Primary,Ssrc,[]),
-        {ok,_}=ba_audio_engine:command(D,#{op => stop_speaker,ssrc => Ssrc,owner => <<"first">>}),
-        check_single_feed(D),
-        timer:sleep(1500),
-        #{timing := #{samples := Samples,applied_offset_us := Offset}}=speaker(D),
-        true=Samples>=2 andalso abs(Offset-100000)<5000,
-        {ok,_}=ba_audio_engine:command(D,#{op => stop_speaker,ssrc => Ssrc,owner => <<"second">>}),
-        {ok,#{speakers := []}}=ba_audio_engine:command(D,#{op => status}),
-        io:format("PASS: four engines forwarded audio; routing emitted hold and resume; test applied the route changes~n")
-    after
-        unregister(ba_gossip),
-        [gen_server:stop(P) || P <- Devices]
-    end.
-
-await_routing_hold(Receiver,State,Deadline) ->
-    Wait=remaining(Deadline,no_hold_from_real_packets),
+%% System scenario: real Devices and all reads/commands through beamaudio.
+%% Kept here as the existing --forwarding entry point; Python is also discovered
+%% directly by run-tests.py.
+cli_forwarding(Root) ->
+    Python=case os:find_executable("python3") of false -> os:find_executable("python");P -> P end,
+    case Python of false -> io:format("UNAVAILABLE: Python is required~n"),halt(2);_ -> ok end,
+    Port=open_port({spawn_executable,Python},[binary,exit_status,use_stdio,stderr_to_stdout,
+        {args,[filename:join([Root,"tests","control","audio-backup-integration.py"])]}]),
+    cli_output(Port).
+cli_output(Port) ->
     receive
-        {ba_audio_engine,Receiver,#{event := <<"duplicate_observations">>,observations := Rows}} ->
-            Next=ba_stream_routing:observe(Rows,State),
-            receive {'$gen_cast',{direct,Peer,<<"observation:music">>,#{<<"observation">> := <<"duplicate">>}}} -> {Next,Peer}
-            after 0 -> await_routing_hold(Receiver,Next,Deadline) end
-    after Wait -> error(no_hold_from_real_packets) end.
-
-forward_route(Engine,Ssrc,Connections) ->
-    {ok,_}=ba_audio_engine:command(Engine,#{op => forward_route,ssrc => Ssrc,conns => Connections}).
+        {Port,{data,Data}} -> io:put_chars(Data),cli_output(Port);
+        {Port,{exit_status,Code}} -> halt(Code)
+    end.
 
 routing(Engine) ->
     Sender=start(Engine,0),Receiver=start(Engine,0),

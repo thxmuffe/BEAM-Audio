@@ -1,5 +1,35 @@
 # Current plan
 
+## Current audio recovery work — 2026-12-12
+
+Implemented native arrival measurement, deadline-bounded RTT-timed packet
+retries, native primary-stall/source notifications and Erlang provider-path
+selection. Recovery no longer gives up after one request per input; recovered
+packets no longer hide a silent primary. Discovery carries bounded upstream
+paths, rejects dependent providers and withdraws held paths when dependencies
+change. Direct origins are preferred when confirmed; independent relays do
+not wait for an origin's reply.
+
+The full four-Device `beamaudio` scenario passed locally at fixed 200 ms:
+50/500/5000 ms primary-RTP drops, actual backup delivery, different-Device
+primary promotion while blocked, retention on return, independent registered
+provider paths and zero additional missing frames/late packets/playback jumps
+at all listeners. First backup recovery was 22.9/22.9/24.7 ms. The previous
+failed promotion/missing-audio run is retained as historical evidence, now
+resolved by the focused local checks. See [current validation](PROGRESS.md#backup-retries-primary-health-and-independent-paths--2026-12-12).
+
+Run `python3 tests/control/audio-backup-integration.py`; use
+`--primary-switch-only` for baseline plus sustained promotion, or
+`--baseline-only` for steady measurements. The existing `--forwarding` entry
+point delegates to this CLI scenario.
+
+Next: qualify remote networks and other target platforms when requested;
+local null-output playback does not prove physical speaker continuity.
+Relay path metadata requires updated runtimes; mixed-version relay behaviour
+remains unqualified. Keep the existing sender `audio-flowing` counter issue
+visible for a focused CLI-readiness fix. Migrate remaining legacy probe-driven
+system scenarios when working on them, using the public CLI.
+
 Current design: [design](DESIGN.md). Implemented work and validation
 limits: [PROGRESS](PROGRESS.md). Historical plans and unselected ideas are in
 [old stuff](old-stuff/2026-12-07/README.md); they are not current requirements.

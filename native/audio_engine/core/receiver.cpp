@@ -66,6 +66,14 @@ bool Receiver::forward_probe_reply(Ice &ice, const uint8_t *packet, int size, Co
 }
 
 bool Receiver::receive(const uint8_t *wire, int size, ConnId from, uint64_t arrived, DuplicateObservation &observation) {
+    if (from == interruption_.conn && arrived >= interruption_.start && arrived < interruption_.until) {
+        if (!interruption_.first_drop) {
+            interruption_.first_drop = arrived;
+            interruption_.first_sequence = read16(wire + 2);
+        }
+        ++interruption_.dropped;
+        return false;
+    }
     const uint16_t seq = read16(wire + 2);
     if (!authenticated_ && !prime_srtp(srtp_, ssrc_, initial_index_, seq)) { ++rejected_; return false; }
     uint8_t packet[sizeof(Ice::Inbound::data)];
@@ -99,8 +107,15 @@ bool Receiver::receive(const uint8_t *wire, int size, ConnId from, uint64_t arri
     // from now (it may change with the sender's network; a resend, which may
     // come from a held input, does not), and its sequence shows what is lost.
     const uint64_t recovered = loss_.recovered();
-    if (loss_.received(rtp.seq)) source_ = from, has_source_ = true;
-    else if (from != source_ && loss_.recovered() > recovered) ++standby_recovered_;
+    const bool newest = loss_.received(rtp.seq);
+    if (newest && loss_.recovered() == recovered) source_ = from, has_source_ = true;
+    if (newest && loss_.recovered() == recovered) arrival_.received(rtp.seq, arrived, from);
+    if (from != source_ && loss_.recovered() > recovered) {
+        ++standby_recovered_;
+        if (interruption_.first_drop && !interruption_.first_backup && from != interruption_.conn &&
+            int16_t(uint16_t(rtp.seq - interruption_.first_sequence)) >= 0)
+            interruption_.first_backup = arrived;
+    }
     first.timely = playback_.buffer(rtp.timestamp, rtp.payload, rtp.payload_size);
     return true;
 }
@@ -115,20 +130,36 @@ bool Receiver::receive_report(const uint8_t *wire, int size) {
     return true;
 }
 
-// Ask the source first, then each other open input in turn, 30 ms apart:
-// one try per input.
+// Original packet progress drives promotion, independently of repaired packets.
+bool Receiver::stalled_input(uint64_t now) {
+    if (!has_source_ || now < next_stall_report_ || !arrival_.stalled(now, playback_.delay_ms())) return false;
+    next_stall_report_ = now + 250000000;
+    return true;
+}
+
+// Ask the source, then other inputs, with bounded RTT-timed retry rounds.
 void Receiver::send_nacks(Ice &ice) {
     if (!has_source_) return;
+    const uint16_t predicted = uint16_t(arrival_.sequence() + arrival_.overdue(host_now_ns(), playback_.delay_ms()));
+    const int ahead = int16_t(uint16_t(predicted - uint16_t(packet_index_)));
+    if (ahead > 0) overdue_packets_ += loss_.expect(uint16_t(packet_index_), unsigned(ahead));
     std::vector<ConnId> asked{source_};
     for (ConnId conn : upstreams_)
         if (conn != source_) asked.push_back(conn);
     uint8_t packet[NackHeader + 2 * MaxNack];
     for (size_t attempt = 0; attempt < asked.size(); ++attempt)
-        if (const size_t size = loss_.due(ssrc_, packet, int(attempt), int(asked.size()))) ice.send(asked[attempt], packet, size);
+        if (const size_t size = loss_.due(ssrc_, packet, int(attempt), int(asked.size()), retry_ms_, int(playback_.delay_ms()),
+                [&](uint16_t seq) {
+                    const int64_t pos = int64_t(position_) + int16_t(uint16_t(seq - uint16_t(packet_index_))) * int64_t(Block);
+                    return playback_.remaining_ns(uint32_t(pos));
+                })) ice.send(asked[attempt], packet, size);
 }
 
 void Receiver::receive_probe(Stamp t1, Stamp t2, Stamp t3, Stamp t4) {
     probe_.add(t1, t2, t3, t4);
+    const int64_t rtt = (t4.host - t1.host) - (t3.host - t2.host);
+    if (rtt >= 0 && rtt <= 2000000000)
+        retry_ms_ = int(std::clamp<int64_t>((rtt * 2 + 999999) / 1000000, 5, 100));
     int64_t estimate = 0;
     if (!probe_.offset(estimate) || std::llabs(estimate) > 3000000000ll) return;
     const int64_t away = estimate - offset_ns_;
@@ -150,6 +181,33 @@ void Receiver::send_probe(Ice &ice) {
     uint8_t packet[ProbeQuery];
     write_probe_query(packet, ssrc_, t1);
     ice.send(source_, packet, sizeof(packet));
+}
+
+json Receiver::interrupt_audio(int duration_ms) {
+    if (duration_ms < 1 || duration_ms > 5000) fail("use an interruption of 1–5000 ms");
+    if (!has_source_ || upstreams_.size() < 2) fail("primary and backup inputs required");
+    if (host_now_ns() < interruption_.until) fail("audio interruption already active");
+    const uint64_t now = host_now_ns();
+    interruption_ = {source_, now, now + uint64_t(duration_ms) * 1000000, 0, 0, 0, 0};
+    return interruption_status();
+}
+
+json Receiver::interruption_status() const {
+    return {{"conn", interruption_.conn}, {"start_ns", interruption_.start}, {"until_ns", interruption_.until},
+            {"first_drop_ns", interruption_.first_drop}, {"first_backup_ns", interruption_.first_backup},
+            {"dropped_packets", interruption_.dropped}, {"active", host_now_ns() < interruption_.until}};
+}
+
+json Receiver::stream_status() {
+    auto out = counters();
+    out["arrival"] = arrival_.status(host_now_ns(), playback_.delay_ms());
+    out["source_conn"] = has_source_ ? json(source_) : json(nullptr);
+    out["upstreams"] = upstreams_;
+    out["rate"] = rate_;
+    out["overdue_packets"] = overdue_packets_;
+    out["delay_ms"] = playback_.delay_ms();
+    out["interruption"] = interruption_status();
+    return out;
 }
 
 json Receiver::status() {

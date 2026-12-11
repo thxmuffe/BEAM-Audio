@@ -3,7 +3,7 @@
 -module(ba_stream_format).
 -export([validate/1,offer/3,descriptor/1,valid_descriptor/1,wire_profile/0,
          listen/4,listen/5,answer/2,refused/2,flow/2,check_flow/1,observation/2,check_observation/1,
-         seek/4,check_seek/1,feed/4,check_feed/1,check_listen/1,check_stream/1,
+         seek/4,check_seek/1,feed/4,feed/5,check_feed/1,check_listen/1,check_stream/1,
          endpoint/1,stream/1,compact_ice/1,expand_ice/1]).
 %% The one audio format: stereo FLAC over SRTP, carried by the native engine.
 -define(WIRE_PROFILE,<<"engine_flac_srtp_v3">>).
@@ -63,6 +63,14 @@ check_seek(#{<<"origin">> := Origin,<<"incarnation">> := Inc,<<"search">> := Sea
 feed(Origin,Inc,Search,Status) ->
     V=#{<<"origin">> => Origin,<<"incarnation">> => Inc,<<"search">> => Search,<<"status">> => Status},
     ok=check_feed(V),V.
+feed(Origin,Inc,Search,Status,Path) ->
+    V=(feed(Origin,Inc,Search,Status))#{<<"path">> => Path},ok=check_feed(V),V.
+check_feed(#{<<"path">> := Path,<<"origin">> := Origin}=V) ->
+    true=is_list(Path) andalso length(Path)=<8,
+    true=lists:all(fun(P) -> ba_hex:valid(P,64) end,Path),
+    true=length(Path)=:=length(lists:usort(Path)),
+    true=(Path=:=[] orelse hd(Path)=:=Origin),
+    check_feed(maps:remove(<<"path">>,V));
 check_feed(#{<<"origin">> := Origin,<<"incarnation">> := Inc,<<"search">> := Search,<<"status">> := Status}=V)
         when map_size(V)=:=4 ->
     true=ba_hex:valid(Origin,64),

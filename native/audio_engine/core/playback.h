@@ -36,6 +36,8 @@ class Playback {
     json take_response();
     // Gain changes ramp over FadeSeconds.
     void set_gain(float gain) { gain_.store(gain, std::memory_order_relaxed); }
+    int64_t remaining_ns(uint32_t timestamp) const;  // packet deadline, including output lead
+    int64_t delay_ms() const { return delay_.load(std::memory_order_relaxed) / 1000000; }
     // A new Response time: beyond JumpSeconds the next render re-positions
     // once, crossfading; devices stay open.
     void set_delay(int64_t delay_ms) { delay_.store(delay_ms * 1000000, std::memory_order_relaxed); }

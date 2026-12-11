@@ -5,6 +5,29 @@ tests stay beside their component: EUnit in `test/` (run
 `rebar3 eunit` from the BEAM-Audio root), Swift tests in each package's `Tests/`, such as
 OpenSound's OpenSoundKit.
 
+## Four-Device audio backup
+
+`python3 tests/control/audio-backup-integration.py` uses only `beamaudio` to
+start/control/read one ON AIR Device and three listeners. It asserts average
+arrival interval within 75–125% of the source packet duration, then interrupts
+one listener's primary RTP input for 50 ms, 500 ms and 5 s at a fixed 200 ms
+Response time. Each case must recover packets from backup history within 200 ms
+with no increase in missing playback frames, late packets or playback jumps
+at any listener. A separate sustained case blocks the primary for 5 s and
+requires a different Device to become the continuous primary within a 4 s
+observation window while the old path is still blocked, retain that selection
+after restoration, and preserve playback. Recovery retransmissions alone do
+not satisfy promotion. `--primary-switch-only` runs the baseline plus this
+case; `--baseline-only` measures steady playback without faults. The test also
+checks that each registered provider advertises an upstream path excluding
+its receiver. `primary-switch.json` records Device identities and playback
+deltas. All cases passed locally after the retry, primary-health and path
+independence fixes; see the current [validation record](../docs/PROGRESS.md).
+All Devices run on this host with real ICE/SRTP and native null output;
+this is not evidence about physical speakers or wide-area networks. Build the
+core, native engine and local Reception first. CLI replies/logs remain under
+`builds/test-artifacts/audio-backup-*`; all test Devices and fixtures stop on exit.
+
 ## Run the registered tests
 
 Run `python3 scripts/run-tests.py` from this repository, or open the sibling

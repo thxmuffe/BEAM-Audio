@@ -311,7 +311,7 @@ input_ready(#{role := receiver,open := true,ssrc := Ssrc,conn := Conn,path := Pa
 input_ready(S) -> S.
 send_routes(#{role := provider,source := Source}=S) ->
     Routes=case S of
-        %% A held input still answers the listener's re-requests (one try per open input).
+        %% A held input still answers the listener's bounded history requests.
         #{held := true,conn := Conn,path := Path} when Path=/=none,Path=/=failed -> [{standby,Conn}];
         #{held := true} -> [];
         #{conn := Conn,path := Path} when Path=/=none,Path=/=failed -> [Conn];
