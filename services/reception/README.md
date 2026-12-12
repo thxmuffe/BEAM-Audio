@@ -125,6 +125,12 @@ A recipient owns per-session capability-addressed mailboxes. The Reception stamp
 sender identity and checks the destination mailbox scope. Clients' BEAM runtimes
 validate invitations and incoming signed messages. No chat is stored server-side.
 
+Mailbox lookup samples up to eight owners with live authenticated connections.
+Disconnected entries can remain in internal bookkeeping until the five-minute
+sweep expires them, but cannot occupy introduction slots. Process liveness is
+checked even before the socket monitor's `DOWN` has been handled. This is an
+introduction, not proof of Device-to-Device reachability or Session admission.
+
 On socket loss clients reconnect with bounded exponential backoff, reopen their
 mailboxes and watches. A Reception restart loses its routing
 state; running nodes reauthenticate with the same in-memory keys and rebuild it.

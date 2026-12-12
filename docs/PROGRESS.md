@@ -1,5 +1,24 @@
 # Current implementation and validation
 
+## Reception lookup excludes disconnected contacts — 2026-12-12
+
+- Live public CLI inspection confirmed Mac Web and Mac were working neighbours
+  in both directions, with increasing received counts, after the reported delay.
+  Both logs showed repeated setup deadlines against old IDs with zero remote
+  candidates/received packets. The Mac still searched for its four-neighbour
+  target despite having the other two live Devices connected.
+- Found a concrete service defect: capability lookup sampled retained offline
+  advertisements for up to five minutes. Its eight slots could all select shut-down
+  Devices. Lookup now requires a live connection process before sampling; presence
+  uses the same predicate. Offline bookkeeping/expiry and the wire protocol remain.
+- Updated the disconnect/re-authentication check and added 30 stopped/two live
+  owners. Both assertions failed before the fix; all six focused Reception tests
+  passed afterwards (`mix test test/reception_test.exs`).
+- Source only: no commit, push, Reception deployment, app restart or changed live
+  Device settings. Post-deployment discovery and any remaining UI issue are not
+  validated. The existing sockets can still take time to detect an abrupt network
+  loss; this fix excludes disconnections already detected by the service.
+
 ## Full-screen graph UI — 2026-12-12
 
 - Removed the graph dialog's outer margins, frame and plot border. The canvas

@@ -1,5 +1,17 @@
 # Current plan
 
+## Reception discovery after shutdowns — 2026-12-12
+
+Fixed the service lookup to exclude disconnected/dead socket owners before
+randomly choosing its eight contacts. Previously retained advertisements could
+fill the sample for five minutes and delay discovery of the remaining live
+Devices. Presence uses the same process-liveness check. No wire/client change.
+The focused regression reproduced the failure with 30 disconnected/two live
+owners; all six Reception tests now pass. Live CLI reads confirmed Mac and Mac
+Web eventually became mutual working neighbours while still probing old IDs.
+The source fix awaits commit/push and Reception service deployment; no deployed
+fix or post-deployment discovery result is claimed.
+
 ## Full-screen connection graph — 2026-12-12
 
 OpenSound's shared UI now fills the viewport with the graph and overlays a

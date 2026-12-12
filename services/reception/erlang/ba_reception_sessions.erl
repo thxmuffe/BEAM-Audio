@@ -33,15 +33,15 @@ handle_info(sweep, S) ->
     {noreply, maps:filter(fun(_, E) -> is_pid(maps:get(pid, E)) orelse now_ms() - maps:get(seen, E) < 300000 end, S)};
 handle_info(_, S) -> {noreply, S}.
 
-%% Sample advertisements for this mailbox, including disconnected entries
-%% until the sweep removes them. An introduction does not establish liveness.
+%% Only connected mailbox owners may consume the bounded introduction sample.
+%% Retained offline entries are bookkeeping, never discovery candidates.
 route(Self, #{pid := Pid}, #{<<"op">> := <<"lookup">>, <<"request">> := Request,
                          <<"mailbox">> := Cap, <<"session">> := Session}, S) ->
     case hex(Request,32) andalso hex(Cap,32) andalso hex(Session,32) of
         true ->
             Owners=[Id || {_,Id} <- lists:sublist(lists:sort([{rand:uniform(),Id} ||
                 {Id,#{boxes := Boxes}} <- maps:to_list(S),
-                Id=/=Self,maps:get(Cap,Boxes,undefined)=:=Session]),8)],
+                Id=/=Self,connected(Id,S),maps:get(Cap,Boxes,undefined)=:=Session]),8)],
             Pid ! {reception,#{op => <<"found">>,request => Request,owners => Owners}},
             {ok,S};
         false -> {{error,invalid_lookup},S}
@@ -84,7 +84,10 @@ notify(Id, S) ->
         true -> Pid ! {reception, #{op => <<"presence">>, online => [N || N <- Watch, connected(N, S)]}};
         false -> ok
     end.
-connected(Id, S) -> case maps:find(Id, S) of {ok, #{pid := P}} -> is_pid(P); _ -> false end.
+connected(Id, S) -> case maps:find(Id, S) of
+    {ok, #{pid := P}} -> is_pid(P) andalso is_process_alive(P);
+    _ -> false
+end.
 hex(B, Size) when is_binary(B), byte_size(B) =:= Size ->
     re:run(B, <<"^[0-9A-F]+$">>, [{capture, none}]) =:= match;
 hex(_, _) -> false.

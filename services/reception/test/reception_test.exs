@@ -79,15 +79,45 @@ defmodule Reception.RelayTest do
       assert_receive {:DOWN, ^ref, :process, ^closed_pid, :normal}
       assert :ok = :ba_reception_sessions.command(client, self(), lookup)
       assert_receive {:reception, %{op: "found", request: ^request, owners: after_disconnect}}
-      assert closed in after_disconnect
+      refute closed in after_disconnect
+      assert after_disconnect == [elem(hd(owners), 0)]
       # Reauthentication does not resurrect the identity's old advertisements.
       {first, first_pid} = hd(owners)
       :ok = :ba_reception_sessions.attach(first, first_pid)
       assert :ok = :ba_reception_sessions.command(client, self(), lookup)
       assert_receive {:reception, %{op: "found", request: ^request, owners: remaining}}
-      assert remaining == [elem(List.last(owners), 0)]
+      assert remaining == []
       assert :ok = :ba_reception_sessions.command(client, self(), %{lookup | "mailbox" => String.duplicate("0", 32)})
       assert_receive {:reception, %{op: "found", request: ^request, owners: []}}
+    after
+      for {_, pid} <- owners, do: send(pid, :stop)
+    end
+  end
+
+  test "shutdown advertisements cannot crowd live Devices out of the eight-contact lookup" do
+    cap = Base.encode16(:crypto.strong_rand_bytes(16))
+    session = Base.encode16(:crypto.strong_rand_bytes(16))
+    request = Base.encode16(:crypto.strong_rand_bytes(16))
+    client = Base.encode16(:crypto.strong_rand_bytes(32))
+    :ok = :ba_reception_sessions.attach(client, self())
+    owners = for _ <- 1..32 do
+      id = Base.encode16(:crypto.strong_rand_bytes(32))
+      pid = spawn(fn -> receive do :stop -> :ok end end)
+      :ok = :ba_reception_sessions.attach(id, pid)
+      :ok = :ba_reception_sessions.command(id, pid, %{"op" => "open", "mailbox" => cap, "session" => session})
+      {id, pid}
+    end
+    {live, stopped} = Enum.split(owners, 2)
+    try do
+      for {_, pid} <- stopped do
+        ref = Process.monitor(pid)
+        send(pid, :stop)
+        assert_receive {:DOWN, ^ref, :process, ^pid, :normal}
+      end
+      lookup = %{"op" => "lookup", "mailbox" => cap, "session" => session, "request" => request}
+      assert :ok = :ba_reception_sessions.command(client, self(), lookup)
+      assert_receive {:reception, %{op: "found", request: ^request, owners: found}}
+      assert Enum.sort(found) == Enum.sort(Enum.map(live, &elem(&1, 0)))
     after
       for {_, pid} <- owners, do: send(pid, :stop)
     end

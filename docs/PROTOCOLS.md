@@ -86,9 +86,10 @@ observations and send bounded opaque envelopes. The server stamps the sender;
 client code validates Session admission and signed contents. There is no
 server-owned Session membership, privilege policy, chat history or audio engine.
 
-Lookup is an introduction, not proof of liveness: the current service can sample
-disconnected advertisements until its sweep removes them. New authenticated
-connections clear their prior mailbox/watch registrations; clients reopen them.
+Lookup samples only mailbox owners with live authenticated connection processes;
+disconnected advertisements never consume its eight-contact sample. An
+introduction still does not prove Device-to-Device reachability or admission.
+New authenticated connections clear prior mailbox/watch registrations; clients reopen them.
 Delivery is live/best-effort, with no durable application queue or exactly-once
 acknowledgement. Media never travels through this WebSocket protocol.
 
