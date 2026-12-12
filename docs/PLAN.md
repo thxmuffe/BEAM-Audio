@@ -9,8 +9,11 @@ Devices. Presence uses the same process-liveness check. No wire/client change.
 The focused regression reproduced the failure with 30 disconnected/two live
 owners; all six Reception tests now pass. Live CLI reads confirmed Mac and Mac
 Web eventually became mutual working neighbours while still probing old IDs.
-The source fix awaits commit/push and Reception service deployment; no deployed
-fix or post-deployment discovery result is claimed.
+The owner pushed the fix, and commit `639abc4` is now live on Reception (deploy
+`dep-dceqt7a9lscs73ensad0`). Health returned HTTP 200/protocol 1, and Mac Web
+reconnected to Reception and the iPhone. The native Mac app was not running at
+the post-deployment check, so its reconnection is not yet validated. No further
+mass-shutdown join test has been run against the deployed service.
 
 ## Full-screen connection graph — 2026-12-12
 
@@ -21,6 +24,11 @@ follow the line and remain upright. Fit keeps Devices below the toolbar; the
 Connections dropdown retains full endpoint/source details. Focused graph tests
 and JavaScript syntax checks passed. Visual/device validation remains manual;
 no app build, deployment or push in this change.
+
+Follow-up: the graph toolbar now has a labelled Close button with a minimum
+44-pixel touch target, using the existing dialog close/cleanup behaviour.
+Source/diff checks passed; this UI follow-up still needs an app rebuild and
+manual touch validation.
 
 ## Packet-thread wait experiment — 2026-12-12
 

@@ -14,9 +14,13 @@
 - Updated the disconnect/re-authentication check and added 30 stopped/two live
   owners. Both assertions failed before the fix; all six focused Reception tests
   passed afterwards (`mix test test/reception_test.exs`).
-- Source only: no commit, push, Reception deployment, app restart or changed live
-  Device settings. Post-deployment discovery and any remaining UI issue are not
-  validated. The existing sockets can still take time to detect an abrupt network
+- After the owner pushed, deployed exact commit `639abc4` to the shared Render
+  Reception; deploy `dep-dceqt7a9lscs73ensad0` reached `live`. `/health` returned
+  HTTP 200 with protocol 1. Mac Web reported Reception connected with no error
+  and a working iPhone neighbour. The native Mac app had shut down before the
+  deployment finished; process inspection confirmed it was not running, so its
+  reconnection remains unverified. No post-deployment mass-shutdown join test or
+  changed Device settings. Sockets can still take time to detect abrupt network
   loss; this fix excludes disconnections already detected by the service.
 
 ## Full-screen graph UI — 2026-12-12
@@ -30,6 +34,10 @@
   the route. Short links reveal labels on zoom; full details remain in Connections.
 - Fit/zoom account for the wrapping toolbar. Original capture source remains in
   the connection details, including for relays.
+- Follow-up: replaced the close glyph with a visible Close label and a minimum
+  44-pixel touch target. Existing dialog submission handles touch and keyboard
+  closure through the same cleanup. Diff checks passed; this small follow-up
+  has not been built or tested on a touchscreen.
 - All 17 focused graph activity/layout/viewport tests passed, including relay
   endpoint labels, repeated streams, reverse direction and toolbar-aware Fit/zoom.
   JavaScript syntax and diff checks passed. No automated visual review, product
