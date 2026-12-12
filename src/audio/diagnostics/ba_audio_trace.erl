@@ -1,7 +1,7 @@
 %% Payload-free incident summaries. The engine's existing report drives deltas;
 %% chat owns coalescing and signed Session distribution, never audio callbacks.
 -module(ba_audio_trace).
--export([sample/2,emit/2,wire/1,validate/1,text/1]).
+-export([sample/2,emit/2,wire/1,validate/1,text/1,summary/4]).
 
 emit(Reason,Fields) ->
     ba_measurements:record(<<"audio.incident">>,Fields#{reason => Reason}),
@@ -57,6 +57,28 @@ validate(W) when is_map(W),map_size(W)=<13 ->
             true -> ok;false -> true=((is_integer(V) andalso abs(V)=<9223372036854775807) orelse V=:=null) end
         end end,W),
     true=iolist_size(json:encode(W))=<450,ok.
+%% One bounded Device report per interval. Detailed incidents stay in native
+%% counters and the opt-in measurement recorder, rather than individual chats.
+summary(WindowMs,Events,Audio,Overflow) ->
+    Counts=lists:foldl(fun(W,A) ->
+        R=maps:get(<<"reason">>,W),N=maps:get(<<"count">>,W),
+        maps:update_with(R,fun(Old) -> Old+N end,N,A)
+    end,#{},Events),
+    Common=[<<"packet_gap">>,<<"recovery_requested">>,<<"recovery_received">>,<<"missing_frames">>,<<"late_packet">>],
+    Other=maps:without(Common,Counts),
+    Details=[io_lib:format("~ts=~b",[binary:replace(R,<<"_">>,<<" ">>,[global]),N]) ||
+        {R,N} <- lists:sublist(lists:sort(maps:to_list(Other)),3)],
+    State=fun(Key) -> maps:get(state,maps:get(Key,Audio,#{}),unavailable) end,
+    Main=io_lib:format("Audio: capture ~s, playback ~s. Last ~b s: gaps ~b, requests ~b, recovered ~b, missing ~b frames, late ~b.",
+        [State(broadcast),State(speaker),max(1,WindowMs div 1000)]++[maps:get(R,Counts,0) || R <- Common]),
+    Extra=case Details of [] -> [];_ -> [" Other: ",lists:join(", ",Details),"."] end,
+    Dropped=case Overflow of 0 -> [];_ -> io_lib:format(" Unqueued: ~b.",[Overflow]) end,
+    Description=unicode:characters_to_binary([Main,Dropped,Extra]),
+    %% All generated names/counters are ASCII; wire descriptions have a 200 B cap.
+    Bounded=case byte_size(Description)>200 of true -> <<(binary:part(Description,0,197))/binary,"...">>;false -> Description end,
+    wire(#{reason => <<"audio_status">>,stage => <<"device">>,description => Bounded,count => 1}).
+
+text(#{<<"reason">> := <<"audio_status">>,<<"description">> := Description}) -> Description;
 text(W) ->
     Reason=maps:get(<<"reason">>,W),N=maps:get(<<"count">>,W),Rate=maps:get(<<"rate">>,W,0),
     Duration=case Reason=:=<<"missing_frames">> andalso Rate>0 of

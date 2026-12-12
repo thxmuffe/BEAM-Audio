@@ -33,7 +33,27 @@ trace_bursts_coalesce_without_losing_counts_test() ->
     {noreply,B}=ba_chat:handle_cast({trace,F#{count := 3}},A),
     [W]=maps:values(maps:get(trace_pending,B)),
     ?assertEqual(5,maps:get(<<"count">>,W)),
-    ?assertEqual(1,map_size(maps:get(trace_pending,B))).
+    ?assertEqual(1,map_size(maps:get(trace_pending,B))),
+    Timer=maps:get(trace_timer,B),
+    ?assertEqual(Timer,maps:get(trace_timer,A)),
+    ?assert(erlang:read_timer(Timer)>14000),
+    erlang:cancel_timer(Timer).
+
+device_status_summarizes_the_interval_without_packet_chat_lines_test() ->
+    Events=[ba_audio_trace:wire(#{reason => R,count => N}) || {R,N} <-
+        [{<<"packet_gap">>,7},{<<"recovery_received">>,7},{<<"recovery_requested">>,9},{<<"clock_step">>,1}]],
+    Audio=#{broadcast => #{state => running},speaker => #{state => running}},
+    W=ba_audio_trace:summary(15000,Events,Audio,0),
+    ?assertEqual(ok,ba_audio_trace:validate(W)),
+    ?assertEqual(<<"audio_status">>,maps:get(<<"reason">>,W)),
+    Text=ba_audio_trace:text(W),
+    [?assertNotEqual(nomatch,binary:match(Text,S)) || S <-
+        [<<"Last 15 s">>,<<"gaps 7">>,<<"requests 9">>,<<"recovered 7">>,<<"missing 0 frames">>,<<"clock step=1">>]],
+    ?assertEqual(nomatch,binary:match(Text,<<"position -1">>)),
+    Idle=ba_audio_trace:text(ba_audio_trace:summary(45000,[],#{},4)),
+    ?assertNotEqual(nomatch,binary:match(Idle,<<"Last 45 s">>)),
+    ?assertNotEqual(nomatch,binary:match(Idle,<<"unavailable">>)),
+    ?assertNotEqual(nomatch,binary:match(Idle,<<"Unqueued: 4">>)).
 
 command_error_keeps_engine_owner_alive_test() ->
     Port=make_ref(),Tag=make_ref(),

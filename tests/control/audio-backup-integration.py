@@ -237,15 +237,20 @@ def main():
             for name, row in stable.items():
                 independent_inputs(name, row)
             assert stable[monitored]["source_peer"] == promoted["source_peer"], stable[monitored]
-            remote = call(names[3], "snapshot")
-            traces = [m for m in remote["messages"] if m.get("trace_level") == "trace"
-                      and m["sender"] == call_ids[monitored]]
-            assert traces, ("No trace incidents received from the monitored Device", str(output))
+            deadline = time.monotonic() + 16
+            while True:
+                remote = call(names[3], "snapshot")
+                traces = [m for m in remote["messages"] if m.get("trace_level") == "trace"
+                          and m["sender"] == call_ids[monitored]]
+                if traces:
+                    break
+                assert time.monotonic() < deadline, ("No 15-second Device report received", str(output))
+                time.sleep(.25)
             reasons = {m["trace"]["reason"] for m in traces}
-            assert reasons & {"recovery_requested", "primary_stalled", "primary_changed"}, reasons
+            assert "audio_status" in reasons, reasons
             assert all(m["level"] == "debug" for m in traces), traces
             (output / "remote-traces.json").write_text(json.dumps(traces, indent=2) + "\n")
-            print(f"PASS: {len(traces)} trace incidents from the monitored Device reached another Device's debug chat", flush=True)
+            print(f"PASS: {len(traces)} periodic status reports reached another Device's debug chat", flush=True)
             print("PASS: a different Device became primary within 4 s while the old path was blocked; "
                   "kept that primary on restoration, with uninterrupted playback", flush=True)
     finally:

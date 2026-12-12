@@ -9,6 +9,7 @@
 -behaviour(gen_server).
 -export([start_link/0,send/1,history/0,notice/4,trace/1]).
 -export([init/1,handle_call/3,handle_cast/2,handle_info/2,terminate/2]).
+-define(TRACE_INTERVAL_MS,15000).
 start_link() -> gen_server:start_link(ba_session_scope:registration(?MODULE),?MODULE,[],[]).
 send(Text) -> gen_server:call(ba_session_scope:ref(?MODULE),{send,Text}).
 history() ->
@@ -29,7 +30,8 @@ init([]) ->
     %% Membership starts first; ask for its current view so the baseline is the
     %% Session as this Device first saw it and every later member is a join.
     self() ! resync,
-    {ok,#{messages => [],debug => [],present => [],privileges => undefined}}.
+    {ok,trace_timer(#{messages => [],debug => [],present => [],privileges => undefined,
+                      trace_at_ms => erlang:monotonic_time(millisecond)})}.
 handle_call(Request,From,S) ->
     {reply,_,Next}=Result=on_call(Request,From,S),publish_history(S,Next),Result.
 handle_cast(Message,S) ->
@@ -69,15 +71,15 @@ on_cast({trace,Fields},S) ->
 on_cast(_,S) -> {noreply,S}.
 on_info(flush_trace,S0) ->
     S=maps:remove(trace_timer,S0),
-    Pending=lists:sort(maps:to_list(maps:get(trace_pending,S,#{}))),
-    {Batch,Rest}=lists:split(min(4,length(Pending)),Pending),
-    Next=lists:foldl(fun({_,W},Acc) -> publish_trace(W,Acc) end,S#{trace_pending => maps:from_list(Rest)},Batch),
-    Overflow=maps:get(trace_overflow,Next,0),
-    Noted=case Overflow of
-        0 -> Next;
-        _ -> publish_trace(ba_audio_trace:wire(#{reason => <<"trace_queue_overflow">>,count => Overflow}),maps:remove(trace_overflow,Next))
+    Audio=case ba_published_state:read(ba_audio_handler_state) of
+        {ok,#{value := #{audio := Rows}}} -> Rows;
+        _ -> #{}
     end,
-    {noreply,case Rest of [] -> Noted;_ -> trace_timer(Noted) end};
+    Now=erlang:monotonic_time(millisecond),
+    W=ba_audio_trace:summary(Now-maps:get(trace_at_ms,S,Now-?TRACE_INTERVAL_MS),
+        maps:values(maps:get(trace_pending,S,#{})),Audio,maps:get(trace_overflow,S,0)),
+    Next=publish_trace(W,S#{trace_pending => #{},trace_overflow => 0,trace_at_ms => Now}),
+    {noreply,trace_timer(Next)};
 on_info({trace_line,Author,Id,Text,At,W},S) ->
     case ba_device_state:blocked(Author) of
         true -> {noreply,S};
@@ -163,8 +165,10 @@ add(Id,Peer,Text,At,S) ->
 
 %% Trace entries retain the existing debug display level; trace_level and the
 %% structured fields distinguish them without adding UI settings or controls.
-trace_timer(#{trace_timer := true}=S) -> S;
-trace_timer(S) -> erlang:send_after(250,self(),flush_trace),S#{trace_timer => true}.
+trace_timer(#{trace_timer := _}=S) -> S;
+trace_timer(S) ->
+    Timer=erlang:send_after(?TRACE_INTERVAL_MS,self(),flush_trace),
+    S#{trace_timer => Timer,trace_at_ms => maps:get(trace_at_ms,S,erlang:monotonic_time(millisecond))}.
 publish_trace(W,S) ->
     Text=ba_audio_trace:text(W),Id=binary:encode_hex(crypto:strong_rand_bytes(16)),
     {Pub,_}=ba_authentication:identity(),Author=binary:encode_hex(Pub),
