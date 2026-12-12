@@ -19,8 +19,15 @@ history() ->
     end.
 notice(Topic,Subject,Text,Level) when Level=:=info;Level=:=debug ->
     gen_server:cast(ba_session_scope:ref(?MODULE),{notice,Topic,Subject,Text,Level}).
+%% Audio reports are gossiped to the whole Session only while this Device's
+%% `debug` setting is on (device.config, default off): large Sessions must not
+%% carry them by default.
+debug_on() -> ba_settings:get(debug,false)=:=true.
 trace(Fields) ->
-    case ba_session_scope:whereis(?MODULE) of undefined -> ok;P -> gen_server:cast(P,{trace,Fields}) end.
+    case debug_on() andalso ba_session_scope:whereis(?MODULE) of
+        P when is_pid(P) -> gen_server:cast(P,{trace,Fields});
+        _ -> ok
+    end.
 init([]) ->
     process_flag(trap_exit,true),
     _=ba_published_state:open(ba_chat_state),
@@ -69,7 +76,14 @@ on_cast({trace,Fields},S) ->
         error -> {noreply,S#{trace_overflow => maps:get(trace_overflow,S,0)+1}}
     end;
 on_cast(_,S) -> {noreply,S}.
-on_info(flush_trace,S0) ->
+on_info(flush_trace,S) ->
+    case debug_on() of
+        true -> on_info(send_report,S);
+        false ->  %% turned off: drop anything pending and report nothing
+            {noreply,trace_timer(maps:remove(trace_timer,S#{trace_pending => #{},trace_overflow => 0,
+                trace_at_ms => erlang:monotonic_time(millisecond)}))}
+    end;
+on_info(send_report,S0) ->
     S=maps:remove(trace_timer,S0),
     Audio=case ba_published_state:read(ba_audio_handler_state) of
         {ok,#{value := #{audio := Rows}}} -> Rows;

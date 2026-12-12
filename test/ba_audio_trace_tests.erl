@@ -12,7 +12,28 @@ bounded_wire_and_chat_schema_test() ->
     ?assertEqual(ok,Check(#{<<"text">> => Text,<<"level">> => <<"trace">>,<<"trace">> => W})),
     ?assertException(error,_,ba_audio_trace:validate(W#{<<"payload">> => <<"no audio">>})).
 
+%% Reports are only gossiped while the Device's `debug` setting is on.
+with_debug(On,Fun) ->
+    ba_settings=ets:new(ba_settings,[named_table,public]),
+    true=ets:insert(ba_settings,{debug,On}),
+    try Fun() after ets:delete(ba_settings) end.
+
+debug_setting_gates_reports_test() ->
+    true=register(ba_chat,self()),
+    try
+        with_debug(false,fun() ->
+            ok=ba_chat:trace(#{reason => <<"packet_gap">>}),
+            receive {'$gen_cast',{trace,_}} -> ?assert(false) after 50 -> ok end
+        end),
+        with_debug(true,fun() ->
+            ok=ba_chat:trace(#{reason => <<"packet_gap">>}),
+            receive {'$gen_cast',{trace,#{reason := <<"packet_gap">>}}} -> ok after 100 -> ?assert(false) end
+        end)
+    after unregister(ba_chat) end.
+
 native_deltas_do_not_repeat_test() ->
+    with_debug(true,fun native_deltas/0).
+native_deltas() ->
     true=register(ba_chat,self()),
     try
         Incident=#{count => 48,host_ns => 1,position => 192,value => 0,session_us => 1234},
@@ -62,6 +83,17 @@ device_status_summarizes_the_interval_without_packet_chat_lines_test() ->
     ?assertNotEqual(nomatch,binary:match(Idle,<<"Last 45 s">>)),
     ?assertNotEqual(nomatch,binary:match(Idle,<<"unavailable">>)),
     ?assertNotEqual(nomatch,binary:match(Idle,<<"Unqueued: 4">>)).
+
+debug_off_drops_pending_reports_and_gossips_nothing_test() ->
+    S=#{messages => [],debug => [],present => [],privileges => undefined,
+        trace_pending => #{k => ba_audio_trace:wire(#{reason => <<"packet_gap">>,count => 3})},trace_overflow => 3,trace_at_ms => 0},
+    %% No running settings owner: `debug` is at its default, off.
+    {noreply,Next}=ba_chat:handle_info(flush_trace,S),
+    ?assertEqual(#{},maps:get(trace_pending,Next)),
+    ?assertEqual(0,maps:get(trace_overflow,Next)),
+    ?assertEqual([],maps:get(debug,Next)),
+    ?assertEqual(ok,ba_chat:trace(#{reason => <<"packet_gap">>})),
+    erlang:cancel_timer(maps:get(trace_timer,Next)).
 
 command_error_keeps_engine_owner_alive_test() ->
     Port=make_ref(),Tag=make_ref(),

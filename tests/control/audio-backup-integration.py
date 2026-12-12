@@ -109,6 +109,9 @@ def main():
         for name in names[1:]:
             run("new", "device", "--devicename", name, "--joinsession", invitation,
                 "--reception", url, "--enable", "speaker", "--timeout", "60s")
+        # Devices gossip their audio reports only with debug on (the default is off).
+        for name in names:
+            call(name, "debug", enabled=True)
         run("wait", "device", "--devicename", ",".join(names), "--until", "ready", "--timeout", "60s")
         run("control", "--devicename", names[0], "--onair", "true", "--timeout", "60s")
         run("wait", "device", "--devicename", ",".join(names[1:]), "--until", "audio-flowing", "--timeout", "60s")

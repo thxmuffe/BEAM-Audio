@@ -10,7 +10,7 @@ methods() -> lists:usort(client_methods()++[
 client_methods() ->
     [<<"measurements">>,<<"audio_diagnostics">>,<<"answer_consent">>,<<"playback_step">>,<<"rename_session">>,<<"list_sessions">>,<<"new_session">>,<<"close_session">>,<<"snapshot">>,<<"create_session">>,<<"join_session">>,<<"leave_session">>,
      <<"capability">>,<<"policy">>,<<"auto_accept">>,<<"auto_grant">>,<<"preset">>,<<"decline_privilege">>,<<"forget_saved_session">>,
-     <<"ui_get">>,<<"ui_set">>,<<"microphone_live">>,<<"speaker_mute">>,<<"undo">>,<<"redo">>,<<"send">>,<<"offset">>,<<"inspect">>,<<"invitation">>,
+     <<"ui_get">>,<<"ui_set">>,<<"microphone_live">>,<<"speaker_mute">>,<<"debug">>,<<"undo">>,<<"redo">>,<<"send">>,<<"offset">>,<<"inspect">>,<<"invitation">>,
      <<"request_privilege">>,<<"grant_privilege">>,<<"take_privilege">>,<<"ban_device">>,<<"forget_device">>,<<"exclude">>,
      <<"connection_graph">>,<<"session_connection_graph">>,<<"audio_control">>].
 request(#{<<"method">> := <<"audio_control">>}=Request) ->
@@ -253,6 +253,9 @@ command(#{<<"method">> := <<"join_session">>, <<"invitation">> := Link}=Command)
 %% Pressing either button takes it over: its choice becomes Ask (owner 2026-11-30).
 command(#{<<"method">> := <<"microphone_live">>,<<"enabled">> := B}) when is_boolean(B) ->
     ok=ba_device_config:take_control(microphone,B),ba_settings:put(mic_live,B);
+%% Chat's debug switch: whether this Device gossips its audio report and shows debug lines.
+command(#{<<"method">> := <<"debug">>,<<"enabled">> := B}) when is_boolean(B) -> ba_settings:put(debug,B);
+command(#{<<"method">> := <<"debug">>}) -> {ok,ba_settings:get(debug,false)=:=true};
 command(#{<<"method">> := <<"speaker_mute">>,<<"muted">> := B}) when is_boolean(B) ->
     ok=ba_device_config:take_control(speaker,not B),
     ok=ba_settings:put(muted,B);

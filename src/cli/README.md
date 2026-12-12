@@ -209,8 +209,12 @@ uses the full Response time before deadline/history guards. The old
 Faster parallel recovery, packet-size changes and battery
 optimisation remain deferred.
 
-Turn on **Show debug messages** in Session chat to see `Trace` entries from
-all updated Devices. No new UI setting is needed. The ordinary `snapshot`
+A Device gossips its 15-second audio report only while its `debug` setting is
+on (default off, so large Sessions carry no diagnostic traffic). The chat's
+**Show debug messages** switch is that setting, saved in the Device's
+`device.config`; CLI Devices use `beamaudio call device --request
+'{"method":"debug","enabled":true}'` (without `enabled` it reports the value).
+Turn it on to see `Trace` entries from the Devices that have it on. The ordinary `snapshot`
 Device API includes these entries in `messages`; they have `level: "debug"`,
 `trace_level: "trace"` and structured `trace` fields. Existing CLI monitors can
 also display/log them. Structured fields include reason, stage, observed versus
