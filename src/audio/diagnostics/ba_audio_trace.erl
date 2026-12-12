@@ -73,12 +73,12 @@ summary(WindowMs,Events,Audio,Overflow) ->
         [State(broadcast),State(speaker),max(1,WindowMs div 1000)]++[maps:get(R,Counts,0) || R <- Common]),
     Extra=case Details of [] -> [];_ -> [" Other: ",lists:join(", ",Details),"."] end,
     %% Native capture feed (cumulative since the engine started): tells silence
-    %% from missing buffers. Omitted while nothing has been delivered.
+    %% from missing buffers. "n/a": the engine reported no feed counters.
     Feed=case maps:get(measure,Audio,#{}) of
         #{audio_app := #{buffers := B},audio_mic := #{buffers := Mic},video := #{buffers := V},
-          samples := N,non_zero_samples := Z,dropped_buffers := Drops} when B+Mic+V>0 ->
+          samples := N,non_zero_samples := Z,dropped_buffers := Drops} ->
             io_lib:format(" Feed: app ~b buf, ~b/~b non-zero, drops ~b; mic ~b, video ~b.",[B,Z,N,Drops,Mic,V]);
-        _ -> []
+        _ -> " Feed: n/a."
     end,
     Dropped=case Overflow of 0 -> [];_ -> io_lib:format(" Unqueued: ~b.",[Overflow]) end,
     Description=unicode:characters_to_binary([Main,Feed,Dropped,Extra]),
