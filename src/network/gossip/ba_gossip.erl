@@ -414,7 +414,7 @@ should_forward(#{topic := Topic,value := Value,revision := Rev}=Record,Definitio
     end.
 
 datagram(Via,Peer,Sealed,S) ->
-    transport_count(received,Sealed),
+    transport_count(received,Sealed,Peer),
     decode_datagram(Via,Peer,Sealed,S).
 
 decode_datagram(Via,Peer,Sealed,#{context := #{session := Session},envelope := Key}=S) ->
@@ -600,15 +600,17 @@ transport_stats() ->
         (maps:from_list([{K,trace_counter(Table,{transport,K})} || K <-
             [sent,received,sent_bytes,received_bytes,send_errors]]))#{started_at_ms => trace_counter(Table,transport_started_ms)}
     catch error:badarg -> null end.
-transport_count(Direction,Packet) ->
+transport_count(Direction,Packet,Peer) ->
     Table=ba_session_scope:table(?MODULE),
     ets:update_counter(Table,{transport,Direction},1,{{transport,Direction},0}),
     Bytes=case Direction of sent -> sent_bytes;received -> received_bytes end,
-    ets:update_counter(Table,{transport,Bytes},byte_size(Packet),{{transport,Bytes},0}),ok.
+    ets:update_counter(Table,{transport,Bytes},byte_size(Packet),{{transport,Bytes},0}),
+    Name=case Direction of sent -> <<"network.send">>;received -> <<"network.receive">> end,
+    ba_measurements:record(Name,#{peer => Peer,bytes => byte_size(Packet)}),ok.
 send_datagram(Peer,Packet) ->
-    counted_send(ba_direct_path:send(Peer,Packet),Packet).
-counted_send(ok,Packet) -> transport_count(sent,Packet),ok;
-counted_send({error,_}=Error,_) ->
+    counted_send(ba_direct_path:send(Peer,Packet),Packet,Peer).
+counted_send(ok,Packet,Peer) -> transport_count(sent,Packet,Peer),ok;
+counted_send({error,_}=Error,_,_) ->
     Table=ba_session_scope:table(?MODULE),
     ets:update_counter(Table,{transport,send_errors},1,{{transport,send_errors},0}),Error.
 
@@ -646,7 +648,7 @@ seal(Payload,#{context := #{session := Session},envelope := Key}) ->
     ba_cose:encrypt0(Key,<<?SEALED/binary,Session/binary>>,ba_cose:encode(Payload)).
 send_reception(To,Payload,S) ->
     Sealed=seal(Payload,S),
-    counted_send(ba_reception:send(To,<<"session_gossip">>,base64:encode(Sealed)),Sealed).
+    counted_send(ba_reception:send(To,<<"session_gossip">>,base64:encode(Sealed)),Sealed,To).
 
 ephemeral(Subject,Topic,Value,#{id := Id,private := Private,context := C}) ->
     ba_gossip_record:sign(C,Id,Private,{Subject,Topic,Value},utc()).

@@ -1,5 +1,23 @@
 # Current plan
 
+## Opt-in Device runtime measurements — 2026-12-12
+
+Implemented a Device-owned volatile recorder with an approved, separate sampler.
+It starts only on request, samples selected audio/clock/network/runtime state at
+a configurable cadence and accepts arbitrary named metadata/results. It records
+send/receive envelope metadata and existing audio incidents while active. Stop
+joins the sampler and keeps the results available in memory; killing the Device
+removes the data. Inspect approval/revocation uses the existing Device flow.
+CLI: `beamaudio measure --start`, `--stop`, `--record`, `--read`; no switch reads
+status. There is no persistent history, new audio path or automatic activation.
+
+The focused two-Device CLI check passed, including approval, real send/receive
+metadata, periodic/custom records, pagination, stop retention and kill/restart
+cleanup. The sampler reads existing native summaries; it does not record audio
+waveforms or execute calibration. Future calibration code can publish measured
+results/native recording references through the same generic record API.
+See PROGRESS and the CLI README for details and validation limits.
+
 ## Ten-Device stream sweep — 2026-12-12
 
 Implemented `beamaudio monitor --streams`: a flat JSON list of open audio

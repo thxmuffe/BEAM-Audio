@@ -4,6 +4,7 @@
 -export([sample/2,emit/2,wire/1,validate/1,text/1]).
 
 emit(Reason,Fields) ->
+    ba_measurements:record(<<"audio.incident">>,Fields#{reason => Reason}),
     ba_chat:trace(Fields#{reason => Reason,confidence => maps:get(confidence,Fields,<<"observed">>),
         session_us => maps:get(session_us,Fields,erlang:system_time(microsecond))}).
 

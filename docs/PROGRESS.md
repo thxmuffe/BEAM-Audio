@@ -968,3 +968,58 @@ native drop windows; this is not a gap-free native fault schedule. Native null
 output exercises decode/mix/render without physical speakers. No broad suite,
 remote-network or physical-device checks, app build/deployment or commits were
 performed for this change.
+
+## Opt-in Device runtime measurements — 2026-12-12
+
+Implemented the owner's simplified volatile measurement design. The Device
+creates `ba_measurements` only after an approved start request; it owns the run
+metadata and timestamped rows in ETS. A separate linked/monitored sampler reads
+selected Device state at a configurable interval (default 250 ms), anchored to
+monotonic time and skipping missed beats. Stop joins the sampler and keeps the
+recorder idle for reads. New runs preserve earlier results. There is no default
+activation, storage on disk, retention/aggregation service or health verdict.
+Device exit destroys the table/results. No other Device/app is restarted.
+
+Every row uses one format: sequence, name, value, UTC microseconds, monotonic
+microseconds and Session scope. `ba_measurements:record/2` accepts named
+JSON-compatible metadata/results from Device code and is a cheap no-op when
+stopped or never started. Initial periodic sources are audio, clock, network
+and runtime; the source module is separate from the generic recorder. Audio
+reads existing cached native send/receive summaries, callback counts and cache
+age, without ensuring/starting the engine or touching hardware. Missing audio
+state is unavailable. Sampling faster than native reports repeats cached data
+with its original observation time/age. It does not claim higher-resolution
+native measurements.
+
+Existing gossip handoff counters now optionally emit network.send and
+network.receive records (peer ID and envelope byte count only). These observations
+include forwards/duplicates and received envelopes before validation; sends are
+accepted handoffs, not proof of delivery. They exclude content and native RTP.
+Existing audio incidents optionally enter the same recorder as audio.incident.
+Audio payloads remain wholly native. This change adds no waveform recorder or
+calibration algorithm/action. Future calibration can write results or native
+recording references into the same free-form record values.
+
+Start/stop/status/read/record use the existing Inspect approval decision. The
+recorder joins the Inspect permission group; revocation stops/joins its sampler
+and blocks subsequent reads. Reapproval does not resume a run. Capture/playback
+permissions are unchanged. The public Device API method is measurements with
+action start, stop, status, read or record; it is available to CLI/native hosts.
+No remote Session control protocol or new UI was added.
+
+`beamaudio measure` has --start, --stop, --read, --record, --interval and --sources;
+without an action it returns status. Reads select a run and sequence cursor,
+returning records, next and eof (100 rows by default, up to 250 per reply).
+No rows are evicted or summarized: requested recording consumes runtime memory
+until Device exit. Usage and source semantics are in the CLI README.
+
+Validation: rebar3 compile passed; 50 focused EUnit checks across measurements,
+audio trace, gossip and CLI passed. Final lifecycle unit checks also passed
+following the disabled-path lookup optimization. A real two-Device public-CLI
+integration check passed approval refusal, opt-in sampling without any engine,
+actual send/receive metadata, arbitrary custom values, periodic source fields,
+ordered pagination, frozen results after stop, new-run retention and empty data
+after killing/restarting the Device. The final CLI check also covers Unicode
+custom values. The test is registered automatically by the repository runner.
+No broad regression, native/app build, physical-device calibration or deployment
+was performed for this change.

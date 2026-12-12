@@ -41,6 +41,63 @@ Windows OTP has no Unix-domain sockets in `gen_tcp`, so each Device listens on a
 carry the random instance secret from that per-user record. Files rely on the
 user profile's ACL rather than POSIX modes.
 
+## Runtime measurements
+
+Measurements are opt-in and stay in Device memory. Existing Inspect approval
+gates start, stop, record, status and read. With Ask, approve the Inspect request
+in the Device's existing Requests UI and retry; No refuses. Changing the policy
+to Always permits requests but does not start recording by itself.
+
+```sh
+beamaudio measure --devicename DEVICE                         # status; starts nothing
+beamaudio measure --devicename DEVICE --start --interval 100
+beamaudio measure --devicename DEVICE --record --name calibration.reference --value '{"frequency_hz":1000}'
+beamaudio measure --devicename DEVICE --stop
+beamaudio measure --devicename DEVICE --read
+beamaudio measure --devicename DEVICE --read --run RUN_ID --after 100 --limit 100
+```
+
+Default sources are `audio,clock,network,runtime`; select them with `--sources`.
+Intervals are milliseconds (default 250). The separate sampler follows a fixed
+monotonic cadence and skips missed beats instead of issuing catch-up bursts.
+Every record has `sequence`, `name`, `value`, UTC `at_us`, `monotonic_us` and
+`session`. Periodic `sample` values include the requested source maps and
+`scheduled_monotonic_us`, so timing gaps remain visible. Audio observations
+include native send/receive summaries and the cache's observation time/age;
+faster sampling does not create newer engine data. Missing audio state is
+reported as unavailable and sampling never starts an audio engine or hardware.
+
+Gossip envelope handoffs add `network.send` / `network.receive` records with
+peer ID and byte count; they exclude packet/message content. Sends mean the
+transport accepted the handoff, not proof of delivery. Receives include duplicate
+or invalid envelopes. Native media is represented by the sampled audio summaries,
+not per-RTP-packet hooks. Existing audio trace incidents add `audio.incident`.
+New Device measurements can write JSON-compatible metadata/results through
+`ba_measurements:record(Name,Value)`; while stopped/disabled it is a no-op.
+Native audio recording references/results can use the same format. PCM and
+encoded audio stay in native code; this recorder does not copy/store waveforms.
+
+One run records at a time per Device. The on-demand owner keeps prior runs and
+their records in volatile ETS; stopping joins the sampler and keeps the owner
+idle for reads. Device exit removes everything. Inspect revocation stops the
+sampler and blocks reads; granting approval again does not resume sampling.
+There is no disk history, automatic activation, retention policy or analysis
+verdict. Memory grows with the requested recording until the Device exits.
+
+`--read` returns `run`, `records`, `next` and `eof`; default run is the latest,
+default page size 100 (maximum 250). Supply `next` as `--after` for the next page.
+CLI requests target the selected local Device; no new remote Session control
+protocol was introduced. Native hosts can use the same public Device API:
+
+```json
+{"method":"measurements","action":"start","interval_ms":100,"sources":["audio","clock"]}
+```
+
+Other actions are `stop`, `status`, `record` (`name`, `value`) and `read`
+(`run`, `after`, `limit`). Run IDs and results remain available across Session
+close/new runs while this Device runtime remains alive. These measurements do
+not grant capture, playback or calibration permissions or perform those actions.
+
 ## Generic Device API calls
 
 The terminal/embedded monitor shows `Clock`: this Device's UTC, where it read
