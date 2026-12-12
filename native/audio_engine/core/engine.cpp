@@ -48,6 +48,7 @@
 #include "recovery.h"
 #include "receiver.h"
 #include "measure.h"
+#include "../platforms/iOS/ba_feed.h"
 #include "recorder.h"
 #include "term.h"
 #include "timing.h"
@@ -963,3 +964,7 @@ extern "C" void ba_measure_buffer(int kind, uint32_t frames) {
 }
 extern "C" void ba_measure_pcm(const float *samples, uint32_t count) { ba::measure().pcm(samples, count); }
 extern "C" void ba_measure_dropped(void) { ba::measure().dropped(); }
+extern "C" void ba_measure_attach(void *shared, int reset) {
+    static_assert(sizeof(ba::MeasureCounts) <= BA_FEED_BYTES, "feed block too small");
+    ba::measure().attach(static_cast<ba::MeasureCounts *>(shared), reset != 0);
+}

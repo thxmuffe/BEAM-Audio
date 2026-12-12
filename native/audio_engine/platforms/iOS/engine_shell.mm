@@ -47,8 +47,13 @@ ba_system_audio_ring *system_ring() {
     static ba_system_audio_ring *ring = [] () -> ba_system_audio_ring * {
         NSString *group = NSBundle.mainBundle.infoDictionary[@BA_SYSTEM_AUDIO_GROUP_KEY];
         NSURL *container = group ? [NSFileManager.defaultManager containerURLForSecurityApplicationGroupIdentifier:group] : nil;
-        return container ? ba_system_audio_ring_map([container URLByAppendingPathComponent:@BA_SYSTEM_AUDIO_FILE].fileSystemRepresentation, 1)
-                         : nullptr;
+        ba_system_audio_ring *mapped = container ?
+            ba_system_audio_ring_map([container URLByAppendingPathComponent:@BA_SYSTEM_AUDIO_FILE].fileSystemRepresentation, 1) : nullptr;
+#if !BA_BROADCAST_ENGINE_HOST
+        // The extension counts what ReplayKit delivers; this engine reports it.
+        if (mapped) ba_measure_attach(mapped->feed, 0);
+#endif
+        return mapped;
     }();
     return ring;
 }

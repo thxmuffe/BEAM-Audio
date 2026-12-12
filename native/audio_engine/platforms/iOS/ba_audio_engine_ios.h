@@ -17,6 +17,8 @@ void ba_system_audio_push(const float *samples, uint32_t frames, uint64_t host_n
 void ba_measure_buffer(int kind, uint32_t frames);
 void ba_measure_pcm(const float *samples, uint32_t count);
 void ba_measure_dropped(void);
+// Count into memory shared with another process (the ring's feed block).
+void ba_measure_attach(void *shared, int reset);
 // True while the system broadcast (the upload extension) is running.
 bool ba_system_audio_running(void);
 #ifdef __cplusplus

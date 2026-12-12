@@ -66,6 +66,8 @@ static void post_changed(void) {
         return;
     }
     _engineHosted = [NSBundle.mainBundle.infoDictionary[@BA_BROADCAST_ENGINE_KEY] boolValue];
+    // The app's engine reports these counters, so they live in the shared ring.
+    if (!_engineHosted) ba_measure_attach(_ring->feed, 1);
     if (_engineHosted) {
         NSString *token = control_token();
         if (!token) {

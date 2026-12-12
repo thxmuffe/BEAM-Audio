@@ -14,8 +14,10 @@
 #include <sys/mman.h>
 #include <unistd.h>
 
+#include "ba_feed.h"
+
 #define BA_SYSTEM_AUDIO_MAGIC 0x42415352u /* "BASR" */
-#define BA_SYSTEM_AUDIO_VERSION 1u
+#define BA_SYSTEM_AUDIO_VERSION 2u
 #define BA_SYSTEM_AUDIO_RATE 48000u
 #define BA_SYSTEM_AUDIO_FRAMES 65536u /* about 1.4 s; a power of two */
 #define BA_BROADCAST_ENGINE_KEY "BABroadcastEngine"
@@ -33,6 +35,7 @@ typedef struct {
     uint64_t written;      // frames written in total
     uint64_t end_host_ns;  // capture time just after the last written frame
     uint64_t heartbeat_ns; // host time of the writer's last sign of life
+    uint8_t feed[BA_FEED_BYTES]; // measurement counters (core/measure.h): writer updates, reader reports
     float samples[BA_SYSTEM_AUDIO_FRAMES * 2];
 } ba_system_audio_ring;
 
