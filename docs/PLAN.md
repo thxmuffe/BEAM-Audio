@@ -66,6 +66,13 @@ mass-shutdown join test has been run against the deployed service.
 
 ## Full-screen connection graph — 2026-12-12
 
+Source identification follow-up: each stream label includes its source
+(On air, Microphone, DSP or a custom source key), including parallel/backup
+routes. Source colours are red, yellow and blue respectively; unknown/older
+reports stay neutral. Graph reports now include the existing bounded source
+key. Air/Mic/Out levels stack vertically in cards. Focused UI/core unit checks
+pass; rebuild participating runtimes/shared UI and validate appearance manually.
+
 Compact toolbar follow-up: smaller controls everywhere, still smaller and
 collapsed behind a hamburger button at widths up to 600 px. Legend is hidden
 on opening and has a Show/Hide toggle. Close is independent in the upper-right

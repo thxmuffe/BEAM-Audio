@@ -4,6 +4,9 @@
 -module(ba_connection_map).
 -export([local/0,snapshot/0,changed_fields/1,merge/1,statistics/1,report/0,decode_report/3]).
 -export([session/0,session/1,start_collect/2,finish_collect/1,with_presence/3,encode_report/1,reported_levels/1]).
+-ifdef(TEST).
+-export([report/1]).
+-endif.
 -define(SPEAKER_COUNTERS,[<<"ssrc">>,<<"packets">>,<<"late">>,<<"missing_frames">>,<<"jumps">>,
                           <<"longest_run_ms">>,<<"retry_requests">>,<<"recovered">>,<<"standby_recovered">>,
                           <<"primary_changes">>]).
@@ -95,7 +98,9 @@ with_presence(#{devices := Devices,neighbour_graph := #{nodes := Neighbours}=Nei
 %% from ICE anyway). The signed answer supplies the Session and Device.
 report() ->
     {ok,Snap}=snapshot(),
-    Media=[(maps:with([<<"peer">>,<<"role">>,<<"attempt">>,<<"ssrc">>,<<"open">>,<<"connected">>,<<"held">>],E))#{
+    report(Snap).
+report(Snap) ->
+    Media=[(maps:with([<<"peer">>,<<"role">>,<<"attempt">>,<<"ssrc">>,<<"source_key">>,<<"open">>,<<"connected">>,<<"held">>],E))#{
         <<"native">> => [maps:with([<<"audio_sent">>,<<"audio_send_errors">>],N) || N <- Native]}
         || #{<<"native">> := Native}=E <- maps:get(<<"media">>,Snap)],
     Snap#{<<"media">> := Media}.
@@ -141,7 +146,11 @@ inflate_report(Z,Input,Size,Chunks) ->
 
 valid_endpoint(#{<<"peer">> := Peer,<<"role">> := Role,<<"attempt">> := Attempt,
                  <<"open">> := Open,<<"connected">> := Connected,<<"held">> := Held,<<"native">> := Native}=E) ->
-    map_size(E)=:=7+maps:size(maps:with([<<"ssrc">>],E)) andalso
+    map_size(E)=:=7+maps:size(maps:with([<<"ssrc">>,<<"source_key">>],E)) andalso
+    case maps:find(<<"source_key">>,E) of
+        error -> true;
+        {ok,Key} -> is_binary(Key) andalso byte_size(Key)>0 andalso byte_size(Key)=<128
+    end andalso
     ba_hex:valid(Peer,64) andalso ba_hex:valid(Attempt,32) andalso
     lists:member(Role,[<<"provider">>,<<"receiver">>]) andalso
     is_boolean(Open) andalso is_boolean(Connected) andalso is_boolean(Held) andalso

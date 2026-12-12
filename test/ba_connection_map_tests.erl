@@ -1,6 +1,18 @@
 -module(ba_connection_map_tests).
 -include_lib("eunit/include/eunit.hrl").
 
+stream_source_key_survives_graph_collection_test() ->
+    Peer=binary:copy(<<"B">>,64),Device=binary:copy(<<"A">>,64),Attempt=binary:copy(<<"C">>,32),
+    Endpoint=(endpoint(<<"provider">>,Device,Attempt,false,1))#{<<"source_key">> => <<"microphone">>},
+    Snap=(snapshot(Peer,[Device],[Endpoint]))#{<<"relayed">> => []},
+    Report=ba_connection_map:report(Snap),
+    {ok,Decoded}=ba_connection_map:decode_report(ba_connection_map:encode_report(Report),Peer,<<"session">>),
+    {ok,#{stream_graph := #{edges := [Edge]}}}=ba_connection_map:merge([Decoded]),
+    ?assertMatch(#{provider_endpoint := #{<<"source_key">> := <<"microphone">>}},Edge),
+    [?assertEqual(error,ba_connection_map:decode_report(ba_connection_map:encode_report(
+        Snap#{<<"media">> := [Endpoint#{<<"source_key">> := Bad}]}),Peer,<<"session">>))
+     || Bad <- [<<>>,123,binary:copy(<<"x">>,129)]].
+
 native_diagnostic_fields_do_not_make_graph_reports_invalid_test() ->
     {ok,PubSub}=pg:start_link(ba_published_state),
     {ok,Graph}=ba_local_graph:start_link(),

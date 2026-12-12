@@ -317,7 +317,12 @@ on_info({stream_setup,Peer,Rev,{Kind,Key,V}},S) ->
 on_info({media_connection,Pid,Info},S) ->
     case transport(Pid,S) of
         none -> {noreply,S};
-        _ -> {noreply,S#{connections => (maps:get(connections,S,#{}))#{Pid => Info}}}
+        {_,_,R} ->
+            Named=case maps:find(source,R) of
+                {ok,Key} -> Info#{source_key => Key};
+                error -> Info
+            end,
+            {noreply,S#{connections => (maps:get(connections,S,#{}))#{Pid => Named}}}
     end;
 %% The engine's endpoint for an attempt: the listener sends it, the
 %% publisher answers with it.

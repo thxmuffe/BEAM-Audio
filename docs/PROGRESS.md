@@ -1,5 +1,27 @@
 # Current implementation and validation
 
+## Graph stream sources and stacked levels — 2026-12-12
+
+Each graph stream now names its source alongside its sender/receiver, including
+parallel and backup streams. Source keys are taken from the tracked media
+subscription/provider, preserved in local and collected graph reports and
+validated as optional nonempty binaries up to 128 bytes. No media payload or
+new control protocol crosses the native boundary. Existing reports without a
+source key remain accepted by the updated runtime.
+
+The graph uses red for default-output (On air), yellow for microphone, blue for
+dsp / dsp: source keys, and neutral for other/unknown keys. Custom keys remain
+visible as names. This is display classification; no DSP producer was added.
+Dash patterns still identify backup/opening streams and the optional legend
+explains the colours. Air/Mic/Out levels stack vertically within graph cards.
+
+Validation: six focused graph UI tests and 33 receiver/connection-map EUnit
+tests passed, including source publication, report validation/collection,
+relay/parallel source labels, colours, legacy reports and stacked levels.
+JavaScript syntax and diff checks passed. No app build, live restart,
+deployment or automated visual review. Participating runtimes/shared UI need
+rebuilding; physical-device appearance remains for manual validation.
+
 ## Compact graph controls — 2026-12-12
 
 Reduced graph control text, padding and button heights independently of the

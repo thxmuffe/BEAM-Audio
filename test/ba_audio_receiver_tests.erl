@@ -6,7 +6,7 @@ published_connections_do_not_wait_for_media_workers_test() ->
     {ok,Graph}=ba_local_graph:start_link(),
     _=ba_published_state:open(ba_audio_receiver_state),
     Worker=spawn(fun() -> receive stop -> ok end end),
-    Sub=#{intent => #{},state => active,media => Worker},
+    Sub=#{intent => #{},source => <<"microphone">>,state => active,media => Worker},
     S=#{offers => #{},sources => #{},subscriptions => #{sub => Sub},providers => #{},
         publishing => true,suspended => false,rejected => 0},
     Info=#{role => receiver,peer => <<"peer">>,attempt => <<"attempt">>,
@@ -16,8 +16,9 @@ published_connections_do_not_wait_for_media_workers_test() ->
         {noreply,S1}=ba_audio_receiver:handle_info({media_connection,Worker,Info},S),
         receive {published_state,_,ba_media_topology,_} -> ok after 100 -> ?assert(false) end,
         %% Neither this worker nor the owner needs to answer a read request.
-        ?assertEqual([Info],ba_audio_receiver:published_connections()),
-        Held=Info#{held := true},
+        Named=Info#{source_key => <<"microphone">>},
+        ?assertEqual([Named],ba_audio_receiver:published_connections()),
+        Held=Named#{held := true},
         {noreply,S2}=ba_audio_receiver:handle_info({media_connection,Worker,Held},S1),
         ?assertEqual([Held],ba_audio_receiver:published_connections()),
         %% A delayed update from an untracked worker cannot add a phantom edge.
