@@ -58,7 +58,7 @@ transport, decoded tone levels and output stop/restart without speaker hardware.
   The existing `audio-engine-sync.escript --forwarding` delegates to this test.
   Native timing measures software recovery; physical speaker continuity remains
   a listening/measurement question.
-- Recovery trigger: `audio_recovery_fraction` in the Device's runtime config
+- Recovery trigger: `secondary-switch-fraction` in the Device's runtime config
   defaults to `0.2`. It is read when the engine starts; no UI control is added.
   After 16 original-packet intervals, the preferred gap threshold is the
   greater of `Response time * fraction` and `packet duration + 4 * jitter`.
@@ -136,6 +136,43 @@ late joins after the 16-bit RTP sequence wraps. Existing receivers keep replay
 protection. Run `python3 tests/transport/srtp-rejoin.py` from the core root on
 macOS with the pinned libsrtp build present. This latest fix still needs app
 rebuilds and a real Wi-Fi/mobile handover test after more than 262 seconds.
+
+## iOS engine hosting prototype
+
+The complete engine is built for both the app and broadcast extension. The
+shared iOS product setting `BA_BROADCAST_ENGINE = 1` opts into extension hosting
+while broadcasting; default 0 retains the existing shared PCM ring path.
+`ba_audio_engine_transport` separates program/local TCP transport from engine
+commands. The extension advertises an authenticated loopback endpoint in the
+private App Group `Library/audio-engine.json`, refreshed once per second and
+expiring after five seconds. The token is not included in native crash command
+history or Erlang controller crash state. ReplayKit feeds converted PCM directly
+to the extension's native engine; PCM never crosses the control connection.
+The existing ring is used for broadcast status/stop only in this configuration.
+
+The app waits for OTP's host-refresh acknowledgement before enabling capture.
+Host changes stop captures and replace the engine controller; receiver intents
+retry and capture intent is reconciled. These are stream restarts with a possible
+audible gap, not buffer/ICE migration. `hello` and `audio_streams` expose
+`engine_host` (`ios-app` or `ios-broadcast`); host changes produce Session trace.
+Socket closure releases native streams and can end an active broadcast; an open
+socket has no receive timeout after authentication. App suspension still pauses
+OTP signalling, clock refresh and control. Long suspension/control backpressure,
+extension memory limits and hardware playback need physical-device validation.
+No claim of continuous unattended operation is made by the compile check.
+
+Without a broadcast the engine runs in the app, retaining ordinary playback
+without broadcast approval. The extension compiles the same core, with a platform
+shell receiving ReplayKit directly and no UIApplication activation observer.
+Audio session/output code remains available in that host, but successful speaker
+playback inside the extension has not been demonstrated. Source audio supplied
+by other apps remains subject to iOS capture restrictions.
+
+Run `python3 tests/transport/engine-control.py` for the native control component
+check (no Device/Session or audio hardware), and `rebar3 eunit
+--module=ba_audio_engine_transport_tests,ba_audio_engine_ownership_tests,ba_audio_capture_tests`
+for endpoint lifecycle and controller ownership checks. System/device checks
+continue to use `beamaudio`. See the product iOS README for enabling/deployment.
 
 ## Links
 

@@ -1,6 +1,7 @@
 #!/bin/bash
 # Build the in-process audio engine for the iPhone app as one static library:
 # engine, iOS shell, pinned libraries and the iOS OTP runtime's own ei.
+# Also builds the same whole engine with an extension-safe iOS shell.
 # Usage: build-engine.sh device|sim   (the OTP runtime must be prepared first)
 set -euo pipefail
 ROOT=$(cd "$(dirname "$0")/../../.." && pwd)
@@ -20,13 +21,33 @@ WORK="$ROOT/builds/intermediates/iOS/engine-$TARGET"
 SYSROOT=$(xcrun --sdk "$SDK" --show-sdk-path)
 rm -rf "$WORK"; mkdir -p "$WORK/objects"
 FLAGS=(-std=c++17 -O2 -g -Wall -Wextra -arch arm64 -isysroot "$SYSROOT" "$MIN" -I "$DEPS/include" -I "$EI/include")
+archive() {
+  local name=$1; shift
+  if ! xcrun --sdk "$SDK" libtool -static -o "$WORK/$name" "$@" 2>"$WORK/$name.log"; then
+    cat "$WORK/$name.log" >&2
+    return 1
+  fi
+  sed '/has no symbols/d' "$WORK/$name.log" >&2
+}
 OBJECTS=()
 for SOURCE in "$ROOT"/native/audio_engine/core/*.cpp "$ROOT/native/audio_engine/platforms/iOS/engine_shell.mm"; do
   OBJECT="$WORK/objects/$(basename "$SOURCE").o"
   xcrun --sdk "$SDK" clang++ "${FLAGS[@]}" -fobjc-arc -c "$SOURCE" -o "$OBJECT"
   OBJECTS+=("$OBJECT")
 done
-xcrun --sdk "$SDK" libtool -static -o "$WORK/libba_audio_engine.a" "${OBJECTS[@]}" \
-  "$DEPS/lib/libFLAC.a" "$DEPS/lib/libsrtp2.a" "$DEPS/lib/libsamplerate.a" "$DEPS/lib/libjuice.a" "$DEPS/lib/libcpptrace.a" "$EI/lib/libei.a" \
-  2> >(grep -v 'has no symbols' >&2)
+archive libba_audio_engine.a "${OBJECTS[@]}" \
+  "$DEPS/lib/libFLAC.a" "$DEPS/lib/libsrtp2.a" "$DEPS/lib/libsamplerate.a" "$DEPS/lib/libjuice.a" "$DEPS/lib/libcpptrace.a" "$EI/lib/libei.a"
 printf 'Built iOS audio engine: %s\n' "$WORK/libba_audio_engine.a"
+
+# Reuse identical core/dependency objects; only the platform host is different.
+xcrun --sdk "$SDK" clang++ "${FLAGS[@]}" -fobjc-arc -fapplication-extension \
+  -DBA_BROADCAST_ENGINE_HOST=1 -c "$ROOT/native/audio_engine/platforms/iOS/engine_shell.mm" \
+  -o "$WORK/objects/extension_shell.o"
+CORE_OBJECTS=()
+for OBJECT in "${OBJECTS[@]}"; do
+  if [[ "$OBJECT" != */engine_shell.mm.o ]]; then CORE_OBJECTS+=("$OBJECT"); fi
+done
+archive libba_audio_engine_broadcast.a \
+  "${CORE_OBJECTS[@]}" "$WORK/objects/extension_shell.o" \
+  "$DEPS/lib/libFLAC.a" "$DEPS/lib/libsrtp2.a" "$DEPS/lib/libsamplerate.a" "$DEPS/lib/libjuice.a" "$DEPS/lib/libcpptrace.a" "$EI/lib/libei.a"
+printf 'Built broadcast audio engine: %s\n' "$WORK/libba_audio_engine_broadcast.a"

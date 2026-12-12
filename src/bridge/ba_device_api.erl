@@ -5,7 +5,7 @@
 %% command arguments and their validation belong to the Device API below.
 methods() -> lists:usort(client_methods()++[
     <<"monitor">>,<<"session_devices">>,<<"readiness">>,<<"configuration">>,<<"capabilities">>,
-    <<"network_changed">>,<<"audio_lifecycle">>,<<"record_speaker">>,<<"record_speaker_stop">>,<<"audio_streams">>,<<"interrupt_audio">>]).
+    <<"network_changed">>,<<"audio_lifecycle">>,<<"audio_engine_refresh">>,<<"record_speaker">>,<<"record_speaker_stop">>,<<"audio_streams">>,<<"interrupt_audio">>]).
 %% The one list of commands an app window may send (web, Mac, iOS, Windows).
 client_methods() ->
     [<<"audio_diagnostics">>,<<"answer_consent">>,<<"playback_step">>,<<"rename_session">>,<<"list_sessions">>,<<"new_session">>,<<"close_session">>,<<"snapshot">>,<<"create_session">>,<<"join_session">>,<<"leave_session">>,
@@ -44,6 +44,30 @@ request(_) -> request(#{}).
 record(Command) ->
     {ok,Engine}=ba_audio_engine:ensure(),
     ba_audio_engine:command(Engine,Command).
+
+interrupt_audio(R,Ssrc,Ms) ->
+    Command=#{op => interrupt_audio,ssrc => Ssrc,duration_ms => Ms},
+    Selected=case maps:find(<<"provider">>,R) of
+        error -> {ok,Command};
+        {ok,Provider} ->
+            case lists:usort([C || #{role := receiver,peer := P,ssrc := I,conn := C} <-
+                    ba_audio_receiver:published_connections(),P=:=Provider,I=:=Ssrc]) of
+                [Conn|_] -> {ok,Command#{conn => Conn}};
+                [] -> {error,<<"No stream from that provider is connected.">>}
+            end
+    end,
+    Result=case Selected of {ok,C} -> record(C);Error -> Error end,
+    case {Result,maps:get(<<"wait">>,R,false)} of
+        {{ok,#{start_ns := Start}},true} ->
+            %% Wait in this API job, never in the native engine/audio threads.
+            timer:sleep(Ms),
+            {ok,#{speakers := Rows}}=record(#{op => stream_stats}),
+            case [Fault || #{ssrc := I,interruption := #{start_ns := At}=Fault} <- Rows,I=:=Ssrc,At=:=Start] of
+                [Fault] -> {ok,Fault};
+                _ -> {error,<<"The stream changed during the interruption.">>}
+            end;
+        _ -> Result
+    end.
 
 submit_audio_control(#{<<"control">> := Control,<<"enabled">> := Desired},Id)
         when is_boolean(Desired),is_binary(Id),byte_size(Id)>0,byte_size(Id)=<128 ->
@@ -98,9 +122,9 @@ command(#{<<"method">> := <<"audio_streams">>}) ->
     end;
 %% Owner-local fault injection, timed entirely in native code. Signalling,
 %% clocks, other Devices and the backup connections keep running.
-command(#{<<"method">> := <<"interrupt_audio">>,<<"ssrc">> := Ssrc,<<"duration_ms">> := Ms})
+command(#{<<"method">> := <<"interrupt_audio">>,<<"ssrc">> := Ssrc,<<"duration_ms">> := Ms}=R)
         when is_integer(Ssrc),Ssrc>=0,Ssrc=<16#ffffffff,is_integer(Ms),Ms>=1,Ms=<5000 ->
-    record(#{op => interrupt_audio,ssrc => Ssrc,duration_ms => Ms});
+    interrupt_audio(R,Ssrc,Ms);
 command(#{<<"method">> := <<"inspect">>,<<"device">> := Device}=R) ->
     {Pub,_}=ba_authentication:identity(),Local=Device=:=binary:encode_hex(Pub),
     case maps:find(<<"log">>,R) of
@@ -126,6 +150,12 @@ command(#{<<"method">> := <<"monitor">>}=R) -> {ok,ba_monitor:snapshot((maps:wit
 command(#{<<"method">> := <<"readiness">>}=R) ->
     Snapshot=ba_device_state:snapshot(),
     {ok,readiness(Snapshot#{audio := ba_audio_receiver:diagnostic_snapshot()},maps:get(<<"previous">>,R,#{}))};
+command(#{<<"method">> := <<"audio_engine_refresh">>}=R) ->
+    case maps:get(<<"broadcast_running">>,R,true) of
+        false -> ok=ba_device_state:capability(broadcast,false);
+        true -> ok
+    end,
+    ba_audio_engine:refresh();
 command(#{<<"method">> := <<"audio_lifecycle">>,<<"active">> := Active}) when is_boolean(Active) ->
     ba_audio_trace:emit(<<"audio_lifecycle_changed">>,#{stage => <<"control">>,value => case Active of true -> 1;false -> 0 end}),
     application:set_env(ba_device,audio_suspended,not Active),

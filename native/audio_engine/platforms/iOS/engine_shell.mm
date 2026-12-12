@@ -1,13 +1,18 @@
 // iPhone shell for the audio engine: RemoteIO output and microphone input
 // through the app's shared audio session (IOSAudioSession.swift). Other apps'
-// audio ("system") comes only from a system broadcast: the broadcast upload
-// extension writes it to a shared ring (ba_system_audio_ring.h) and a silent
-// output unit here reads it on its real-time thread. That output also keeps the
-// app running in the background while the person is in another app.
+// audio ("system") comes only from a system broadcast. The default extension
+// writes it to a shared ring and a silent output unit reads
+// it in the app. The opt-in extension host instead feeds this complete engine
+// directly from ReplayKit, without the ring's samples or an app audio pump.
 // Owns OS audio only; the engine owns the samples.
+#ifndef BA_BROADCAST_ENGINE_HOST
+#define BA_BROADCAST_ENGINE_HOST 0
+#endif
 #import <AVFAudio/AVFAudio.h>
 #import <AudioToolbox/AudioToolbox.h>
+#if !BA_BROADCAST_ENGINE_HOST
 #import <UIKit/UIKit.h>
+#endif
 #include <mach/mach_time.h>
 
 #include <algorithm>
@@ -51,13 +56,21 @@ void check(OSStatus status, const char *what) {
     if (status != noErr) throw std::runtime_error(std::string(what) + " (OSStatus " + std::to_string(status) + ")");
 }
 
+#if BA_BROADCAST_ENGINE_HOST
+std::mutex system_capture_mutex;
+int system_capture_slot = -1;
+#endif
+
 class IOSShell final : public ba::Shell {
     AudioComponentInstance output_ = nullptr;
     void *session_ = nullptr;
     // Latencies follow the current route (speaker, Bluetooth, AirPlay, wired),
     // so a route change keeps playback on Session time; read on audio threads.
     std::atomic<uint64_t> output_latency_ns_{0}, input_latency_ns_{0};
-    id route_observer_ = nil, interruption_observer_ = nil, active_observer_ = nil;
+    id route_observer_ = nil, interruption_observer_ = nil;
+#if !BA_BROADCAST_ENGINE_HOST
+    id active_observer_ = nil;
+#endif
     // Units are created and released on the engine's control thread and
     // restarted on route_queue_ after an interruption.
     std::mutex units_;
@@ -104,6 +117,14 @@ class IOSShell final : public ba::Shell {
         ba_system_audio_ring *ring = system_ring();
         if (!ring) throw std::runtime_error("system audio needs the OpenSound broadcast extension and its app group");
         if (!BA_RING_LOAD(&ring->running)) throw std::runtime_error("the screen broadcast is not running; tap ON AIR and choose Start Broadcast");
+#if BA_BROADCAST_ENGINE_HOST
+        std::lock_guard<std::mutex> lock(system_capture_mutex);
+        if (system_capture_slot >= 0) throw std::runtime_error("system audio is already captured");
+        system_slot_ = system_capture_slot = slot;
+        return BA_SYSTEM_AUDIO_RATE;
+#else
+        if ([NSBundle.mainBundle.infoDictionary[@BA_BROADCAST_ENGINE_KEY] boolValue])
+            throw std::runtime_error("system capture needs the broadcast engine endpoint; restart the broadcast and retry ON AIR");
         if (pump_) throw std::runtime_error("system audio is already captured");
         system_slot_ = slot;
         read_ = BA_RING_LOAD(&ring->written);
@@ -125,8 +146,13 @@ class IOSShell final : public ba::Shell {
         check(AudioUnitInitialize(pump_), "initialize system audio unit");
         check(AudioOutputUnitStart(pump_), "start system audio");
         return BA_SYSTEM_AUDIO_RATE;
+#endif
     }
     void stop_system() {
+#if BA_BROADCAST_ENGINE_HOST
+        std::lock_guard<std::mutex> capture_lock(system_capture_mutex);
+        system_capture_slot = -1;
+#endif
         std::lock_guard<std::mutex> lock(units_);
         if (pump_) {
             AudioOutputUnitStop(pump_);
@@ -193,10 +219,12 @@ class IOSShell final : public ba::Shell {
                                                                                      AVAudioSessionInterruptionTypeEnded)
                                                                                      resume_units();
                                                                              }];
+#if !BA_BROADCAST_ENGINE_HOST
         active_observer_ = [NSNotificationCenter.defaultCenter addObserverForName:UIApplicationDidBecomeActiveNotification
                                                                            object:nil
                                                                             queue:route_queue_
                                                                        usingBlock:^(NSNotification *) { resume_units(); }];
+#endif
     }
     void resume_units() {
         std::lock_guard<std::mutex> lock(units_);
@@ -212,8 +240,15 @@ class IOSShell final : public ba::Shell {
     }
 
    public:
+    const char *host() const override {
+#if BA_BROADCAST_ENGINE_HOST
+        return "ios-broadcast";
+#else
+        return "ios-app";
+#endif
+    }
     uint32_t start_output() override {
-        session_ = ba_engine_audio_acquire(false, false);
+        session_ = ba_engine_audio_acquire(false, BA_BROADCAST_ENGINE_HOST);
         if (!session_) throw std::runtime_error("audio session could not be activated");
         follow_route();
         std::lock_guard<std::mutex> lock(units_);
@@ -299,14 +334,25 @@ uint64_t ba::host_now_ns() { return host_ns(mach_absolute_time()); }
 
 extern "C" bool ba_system_audio_running(void) {
     ba_system_audio_ring *ring = system_ring();
-    return ring && BA_RING_LOAD(&ring->running);
+    if (!ring || !BA_RING_LOAD(&ring->running)) return false;
+    const uint64_t heartbeat = BA_RING_LOAD(&ring->heartbeat_ns), now = ba::host_now_ns();
+    return heartbeat && now >= heartbeat && now - heartbeat < 5000000000ull;
 }
 
-extern "C" uint16_t ba_audio_engine_start(const char *crash_file) {
+extern "C" void ba_system_audio_push(const float *samples, uint32_t frames, uint64_t host_ns) {
+#if BA_BROADCAST_ENGINE_HOST
+    std::lock_guard<std::mutex> lock(system_capture_mutex);
+    if (system_capture_slot >= 0) ba_engine_capture(system_capture_slot, samples, frames, host_ns);
+#else
+    (void)samples; (void)frames; (void)host_ns;
+#endif
+}
+
+extern "C" uint16_t ba_audio_engine_start(const char *crash_file, const char *token) {
     static IOSShell shell;
-    static uint16_t port = [crash_file] {
+    static uint16_t port = [crash_file, token] {
         try {
-            return ba::serve_loopback(shell, crash_file);
+            return ba::serve_loopback(shell, crash_file, token ? token : "");
         } catch (const std::exception &) {
             return uint16_t(0);
         }

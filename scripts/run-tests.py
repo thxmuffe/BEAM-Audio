@@ -163,6 +163,8 @@ def catalog(product, load_sizes=LOAD_DEVICES):
                 required.extend((CORE/'builds/CLI'/('ba_audio_engine.exe' if os.name == 'nt' else 'ba_audio_engine'),
                                  CORE/'builds/Reception/mix/dev/lib/reception/ebin'))
             variants = [('default', [])]
+            if p.name == 'audio-backup-integration.py':
+                variants.append(('stream-sweep', ['--stream-sweep']))
             if relative == 'tests/macOS/audio-engine-sync.escript':
                 variants.append(('routing', ['--routing']))
                 variants.append(('recording', ['--recording']))

@@ -1,8 +1,78 @@
 # Current plan
 
+## Ten-Device stream sweep — 2026-12-12
+
+Implemented `beamaudio monitor --streams`: a flat JSON list of open audio
+links (`provider`, `receiver`, `ssrc`). The existing CLI recovery test now has
+`--stream-sweep`: one on-air Device, nine listeners, fixed 200 ms Response time,
+60 ms interruption per still-connected listed link, one at a time without a cooldown, then
+continuity assertions at every listener. The runner includes this variant.
+The owner-local interruption API can select a provider and wait for the fault
+to finish, returning actual drop counters. No audio or routing logic moves into
+Erlang. The requested run passed: 18 listed links, 17 interrupted, one already
+closed/skipped, 195 actual packet drops and zero playback-error deltas at all
+nine listeners. CLI overhead remains between native drop windows. The run also
+found/fixed graph reports being rejected after native diagnostic fields were
+added. See the evidence and limits in PROGRESS; no phone deployment in this work.
+
+## iOS extension engine host prototype — 2026-12-12
+
+The owner approved testing a complete native engine in the broadcast extension,
+controlled through a transport adapter with the existing engine commands.
+Implemented behind `BA_BROADCAST_ENGINE = 1` in the shared iOS Xcode config;
+default remains 0. No engine media logic is split between processes. Ordinary
+playback uses the app host without starting a broadcast. Starting/stopping a
+broadcast selects the extension/app host and restarts active streams. Seamless
+media migration and detached-controller recovery are not implemented.
+
+Next: owner rebuilds/prepares the runtime and deploys the app (including its
+extension), then checks app-only playback, Photos capture, native host/counters
+through `beamaudio`, foreground/background transitions, off-air and return to
+app playback. Compilation is not proof of on-phone capture, extension hardware
+output, memory headroom or continuous background media/control.
+
+The recovery setting is now named `secondary-switch-fraction`, with inclusive
+range 0–1 and default 0.2. It multiplies Response time; existing cadence, jitter,
+deadline and history guards still apply. No UI setting was added.
+
+## Live iPhone capture diagnosis and proposed follow-ups — 2026-12-12
+
+Confirmed capture blocker: the iPhone ReplayKit extension copied PCM into an
+AVAudioPCMBuffer before setting frameLength, leaving zero destination bytes.
+Reproduced locally: -12731 before, noErr with preserved samples after correcting
+the order. Source fix and one-time native copy-error logging are implemented;
+iOS arm64 syntax check passed. The source fix compiled with the extension-host prototype; it has not been deployed.
+Next: owner rebuilds/deploys iPhone app plus broadcast extension and restarts
+broadcast; verify with audible Photos source and real Inspector/Mac counters.
+Local Music silence under active capture is a separate unresolved observation.
+See [evidence and limits](PROGRESS.md#confirmed-iphone-pcm-copy-failure-and-local-fix--2026-12-12).
+
+Timing discussion (proposal, not implemented): capture currently publishes
+sample position mapped to capture time, while each receiver applies the shared
+signed Session Response time. Consider an authoritative presentation mapping
+published at capture/stream-policy boundaries, with a policy revision and
+explicit effective sample position for changes. Preserve RTP sample timestamps
+and capture provenance; receivers still map the presentation schedule onto their
+hardware clocks, account for output latency and report late/missing samples.
+Do not treat writing timestamps once as proof of clock/speaker synchronization.
+
+CLI direction proposed by the user, implementation deferred while diagnosing
+live audio: noun/subcommand first, options afterwards. Prioritise `beamaudio`:
+`beamaudio monitor`; `beamaudio device` defaults to info/graph;
+`beamaudio device --create --join <url>`;
+`beamaudio device --devices 50 --output json`.
+Other examples: `bazure status --region ...`, `bazure device --devices 50
+--max-per-vm N`, `bazure device --update`, `bazure list --on-air ...`;
+`testall FILTER` selects names containing FILTER;
+`testall regress --devices 50 --timeout 6`;
+`build core`, `build mac`, `build web`. Define output format versus output-file
+arguments and timeout units explicitly when implementing. Preserve a clear
+public Device API and existing scripts while introducing the new entry points.
+No CLI grammar changes have been made for this proposal.
+
 ## Configured recovery trigger and trace diagnostics — 2026-12-12
 
-Implemented the system-level `audio_recovery_fraction` runtime setting,
+Implemented the system-level `secondary-switch-fraction` runtime setting,
 default 0.2, with no UI config control. The preferred trigger scales with
 Response time (40 ms at 200 ms, 1 s at 5 s), subject to jitter, actual deadline
 and history limits. Faster recovery/parallel requests and packet-size changes

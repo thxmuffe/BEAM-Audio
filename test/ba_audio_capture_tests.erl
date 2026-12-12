@@ -30,3 +30,9 @@ only_current_owner_monitor_stops_capture_test() ->
     Ref=make_ref(),S=#{kind => broadcast,state => stopped,peers => #{},owner_monitors => #{Ref => self()}},
     ?assertEqual({noreply,S},ba_audio_capture:handle_info({'DOWN',make_ref(),process,self(),normal},S)),
     ?assertEqual({stop,{shutdown,owner_down},S},ba_audio_capture:handle_info({'DOWN',Ref,process,self(),normal},S)).
+
+stop_after_engine_failure_can_start_on_a_replacement_host_test() ->
+    S=#{kind => broadcast,state => error,error => <<"old engine stopped">>,peers => #{}},
+    {reply,ok,Stopped}=ba_audio_capture:handle_call(stop,undefined,S),
+    ?assertMatch(#{state := stopped,peers := #{}},Stopped),
+    ?assertNot(maps:is_key(error,Stopped)).

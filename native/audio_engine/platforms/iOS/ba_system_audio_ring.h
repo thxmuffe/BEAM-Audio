@@ -18,6 +18,8 @@
 #define BA_SYSTEM_AUDIO_VERSION 1u
 #define BA_SYSTEM_AUDIO_RATE 48000u
 #define BA_SYSTEM_AUDIO_FRAMES 65536u /* about 1.4 s; a power of two */
+#define BA_BROADCAST_ENGINE_KEY "BABroadcastEngine"
+#define BA_BROADCAST_ENGINE_ENDPOINT "Library/audio-engine.json"
 #define BA_SYSTEM_AUDIO_FILE "system-audio.ring"
 // Info.plist key, in the app and the extension, naming their shared app group.
 #define BA_SYSTEM_AUDIO_GROUP_KEY "BASystemAudioAppGroup"

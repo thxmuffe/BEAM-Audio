@@ -25,7 +25,7 @@ session_engine_still_publishes_its_statistics_test() ->
     try
         Port=make_ref(),S=#{port => Port,owner => undefined},
         E=#{event => <<"connection_snapshot">>,connections => [#{conn => 7}],audio => #{packets => 12}},
-        {noreply,S}=ba_audio_engine:handle_info({Port,{data,term_to_binary(E)}},S),
+        {noreply,#{port := Port,owner := undefined}}=ba_audio_engine:handle_info({Port,{data,term_to_binary(E)}},S),
         ?assertMatch({ok,#{value := #{engine := _,connections := [#{conn := 7}],audio := #{packets := 12}}}},
                      ba_published_state:read(Key))
     after gen_server:stop(Graph),gen_server:stop(PubSub) end.

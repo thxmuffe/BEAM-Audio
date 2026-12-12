@@ -1,5 +1,91 @@
 # Current implementation and validation
 
+## Confirmed iPhone PCM-copy failure and local fix — 2026-12-12
+
+The live investigation found a definite bug in the ReplayKit upload extension:
+`CMSampleBufferCopyPCMDataIntoAudioBufferList` ran before the destination
+`AVAudioPCMBuffer.frameLength` was set. Its AudioBuffer mDataByteSize was zero,
+so the copy failed and the extension silently returned before writing frames
+to the shared ring. No first capture anchor reached the app's engine; the
+provider then could not answer stream-description requests and both sides
+repeatedly timed out. The Mac had received the publication and had a pending
+subscription, but no speaker stream or output callbacks.
+
+Reproduced with real AVFAudio/CoreMedia buffers on this Mac, using generated
+constant sample values (no user audio): original ordering returned -12731 with
+0 destination bytes; setting frameLength first returned noErr with 1536 bytes
+and preserved sample value 0.125. Source and command output are retained in
+`/tmp/ba-pcm-copy-check.m` and `/tmp/ba-pcm-copy-check`. Corrected the order in
+`native/audio_engine/platforms/iOS/BroadcastExtension/BASystemAudioHandler.m`.
+Copy errors now log their OSStatus once per extension instance to the native
+console; no audio samples enter logs or Erlang. The iOS arm64 source passed
+`clang -fsyntax-only` with the current iphoneos SDK (one existing unused
+converter-block parameter warning). `git diff --check` passed.
+
+The user reports local Music playback becomes silent under active capture,
+returns while the Control Centre broadcast-options sheet is open, then becomes
+silent in normal views. The user confirmed that this is the broadcast-options
+sheet. A self-recorded Photos video remains audible on the iPhone; the user
+suspects Music may be routed to a different output. The observed PCM-copy
+bug is independent of whether Music is capturable; this investigation does not
+establish the separate cause of Music's local silence. Photos comparison
+snapshots are retained under `/tmp/ba-photos-*`.
+
+Fix is source-only: no app build, signing, install or deployment performed.
+Rebuild/deploy the iPhone app including its broadcast extension, restart the
+broadcast and compare with the Photos source; then use Inspector capture
+progress, provider-open and Mac packet/playback counters to verify live success.
+This check has not yet proved an end-to-end live audio connection. The earlier
+ring-file access restriction remains; no bypass or user audio download occurred.
+
+Timing and CLI discussion were recorded in PLAN, with no wire-timing or CLI
+syntax implementation in this investigation. Current capture publishes the
+sample-to-capture-time mapping; each playback engine applies the shared
+signed Session Response time. The proposed next design is an authoritative
+presentation mapping (plus revision/effective sample), preserving receiver
+clock conversion and hardware latency accounting rather than adding absolute
+timestamps to every packet or dropping capture provenance.
+
+## Live iPhone system-audio investigation — 2026-12-12
+
+Inspected the current PCS Session through `beamaudio monitor`, an audio-disabled
+observer visibly labelled Inspector, remote state reads and bounded runtime-log
+tails. The Mac and iPhone have connected control paths and share the fixed
+5000 ms Response time. The Mac has the iPhone's publication but its subscription
+remains opening, with no speakers or output callbacks. Both media workers
+repeatedly reach `engine_setup_timeout`. The iPhone's provider reports a direct
+media ICE connection but remains `open: false`.
+
+The iPhone's shared trace includes `capture_no_progress`; the capture never
+provides the first-frame anchor required by `ba_audio_capture` to answer a
+stream-description request. Thus the ON AIR/running label currently proves
+capture startup acceptance, not advancing captured audio. The connected app
+and broadcast-extension processes were observed through Xcode's devicectl.
+A diagnostic option enabled bounded iPhone analysis/meters, without changing
+capture or speaker consent. The Inspector remains available for follow-up.
+
+The user reports Music becomes inaudible while capture is active, returns
+while checking capture state, then disappears in normal views. This adds an
+audio-session/ReplayKit/source interaction question; it does not prove a DRM
+restriction or a specific engine defect. Pending comparison: a self-recorded
+video in Photos while broadcasting, and identifying which capture-status view
+restores Music. Apple documents that some apps disallow audio/video capture.
+
+The Xcode file service refuses the root-level `system-audio.ring` because its
+file-access domains allow only Library/Documents/tmp. No bypass attempted and
+no ring payload obtained. One earlier app-metadata query was blocked by the
+automatic approval review's usage-limit failure; after the user resumed, CLI
+and devicectl checks succeeded. No app pause/relaunch, source fix, build or
+deployment performed during this investigation. Native ReplayKit delivery,
+conversion success and ring-reader progress are not separately exposed by the
+current diagnostics, so the exact failing boundary remains unconfirmed.
+
+Evidence: `/tmp/ba-phone-state.json`, `/tmp/ba-mac-state.json`,
+`/tmp/ba-phone-runtime.log`, `/tmp/ba-mac-runtime.log`,
+`/tmp/ba-inspector-snapshot.json`, `/tmp/ba-resume-monitor.json` and the
+`/tmp/ba-ring-read.txt` file-access refusal. These are local diagnostic reads,
+not proof of physical playback or a successful capture.
+
 ## Configured one-fifth trigger and shared trace diagnostics — 2026-12-12
 
 Implemented the requested response-time-scaled trigger and shared diagnostics.
@@ -8,8 +94,8 @@ implemented; PLAN records battery optimisation as "to be considered".
 
 ### System-level trigger configuration
 
-`audio_recovery_fraction` is a runtime config entry in `device.config`, default
-0.2, validated as a number greater than zero and at most one. The Device sends
+`secondary-switch-fraction` is a runtime config entry in `device.config`, default
+0.2, validated as a number between zero and one, inclusive. The Device sends
 it to its native engine at startup. No UI settings or controls were added.
 Preferred gap threshold is `max(Response time * fraction, packet duration +
 4 * jitter)`. Native deadline/headroom and existing pending/history capacity
@@ -774,3 +860,111 @@ disk retention differs from the clarified design; no Ban or stored privilege
 conversion was changed during documentation cleanup or the engine fix.
 Hardware timing, uninterrupted playback across the whole test interval and
 cross-platform failure recovery are not proven by a graph snapshot or a compile.
+
+## iOS complete-engine extension prototype and setting name — 2026-12-12
+
+Implemented the owner's approved opt-in host experiment. The same complete
+native engine is linked into the app and broadcast extension; the iOS build
+produces two static libraries sharing the identical core objects and libraries.
+Only the platform shell differs. The extension feeds converted ReplayKit audio
+directly into the native engine, with no PCM crossing the app/control boundary.
+Default `BA_BROADCAST_ENGINE = 0` preserves the legacy ring path; setting 1 in
+OpenSound's shared iOS Xcode config selects the extension host while broadcasting
+and app host otherwise. Ordinary app playback does not request a broadcast.
+
+`ba_audio_engine_transport` separates framed control transport from engine
+commands, replies and events. Extension discovery uses an atomically replaced,
+short-lived App Group endpoint plus a random 256-bit capability in the initial
+hello. Native command history and Erlang crash-state formatting redact the
+capability. Authentication has a five-second read timeout and a bounded frame;
+a valid controller has no read timeout during suspension. Host identity is
+available through native hello/status (`ios-app` / `ios-broadcast`), including
+the existing `audio_streams` Device API.
+
+The native bridge waits for OTP's host-refresh acknowledgement before enabling
+capture. The audio worker serializes refresh with capture reconciliation, so
+queued input notifications cannot restart capture on the old host during the
+transition. Refresh stops captures and terminates the old supervised controller;
+receiver intents retry and the audio worker reconciles captures. Stopping an
+already failed capture now clears its error, allowing replacement-host startup.
+The app rechecks host state after foregrounding, and the extension withdraws its
+endpoint before posting the stopped notification. Broadcast status rejects stale
+heartbeats after an extension crash.
+
+This is a prototype with stream restarts and possible audible gaps, not seamless
+buffer/ICE migration. Control socket closure deliberately resets native streams
+and may finish the broadcast. Retaining/recovering a detached controller is not
+implemented. App suspension still pauses OTP negotiation, policy/clock refresh
+and commands. Long-lived control backpressure, extension memory headroom,
+hardware speaker output in the extension and physical capture continuity need
+on-device qualification. No iPhone install/launch or live Session alteration was
+performed for this change. The earlier PCM copy-order fix is preserved.
+
+The runtime setting is now exactly `'secondary-switch-fraction'`, default `0.2`,
+with inclusive range 0–1. Both Erlang and native command validation accept zero;
+existing packet-cadence/jitter, playback-budget and history guards remain in
+place. The integration fixture writes the renamed key. The diagnostic field
+`arrival.recovery_fraction` and native command protocol retain their names.
+Custom config files using the old `audio_recovery_fraction` key need updating;
+there is no UI control or compatibility alias.
+
+Validation: focused Erlang endpoint/ownership/capture/settings checks passed;
+native control component check passed authentication rejection, correct-token
+hello, reconnect, host identity, 0/0.2/1 acceptance and out-of-range rejection.
+Native SRTP/arrival checks passed, including zero/full-response fraction bounds.
+Both iOS arm64 libraries compiled and linked; an unsigned iPhone app with its
+embedded extension built successfully with the option enabled. Runtime preparation
+also passed its packaged-call/dependency checks (90 core modules, 0 unresolved
+imports; 18 applications, 0 missing dependencies). No broad/system regression or
+physical-device playback/capture test was run. Final checks: 21 focused EUnit tests passed; the enabled unsigned app bundle
+contains the newly packaged transport and host-transition code.
+
+## Ten-Device stream interruption sweep — 2026-12-12
+
+Added `beamaudio monitor --streams`: collect the existing Session graph and
+print flat JSON rows (`provider`, `receiver`, `ssrc`) for open links, including
+backups. Duplicate ICE attempts for the same pair/stream are collapsed. It can
+collect through an existing Device, so the ten-Device test needs no extra
+observer. The owner-local `interrupt_audio` API accepts a provider ID to select
+an input and optional `wait:true` to return native drop measurements after the
+window. Default primary-only behavior is unchanged. The engine executes the
+timed RTP drop; the waiting API job carries no audio and does not block the
+native control/audio threads.
+
+`python3 tests/control/audio-backup-integration.py --stream-sweep` starts one
+sender and nine listeners through the public CLI, fixes Response time at 200 ms,
+checks baseline arrival cadence, takes the monitor stream list and requests
+60 ms interruptions one at a time with no cooldown. The list is a snapshot;
+inputs already closed by routing are skipped. At least one real packet drop
+is required. Final assertions cover all nine listeners: unchanged stream ID,
+advancing packet/render-run counters, unchanged 200 ms budget and no additional
+missing frames, late packets or playback jumps. This is a registered runner
+variant; no route or provider choices are forced by the test.
+
+Initial runs exposed a real monitor bug: native `rate`, `frames`, `delay_ms` and
+incident fields had been copied into graph audio rows, while graph validation
+accepted only its declared bounded counters. Remote audio graph reports were
+therefore rejected and the collecting Device saw only its own endpoints. The
+outgoing projection now uses the same counter field lists as the validator;
+native diagnostics remain available through their existing APIs and trace.
+A focused test reproduces this with real published native-style counters and
+round-trips the resulting graph report. Stream projection and graph checks:
+19 EUnit tests passed. CLI/native macOS build and Python syntax checks passed.
+
+Final requested run passed. Artifacts:
+`builds/test-artifacts/audio-backup-0pomnrie/stream-sweep.json` plus the CLI
+responses in that folder. There were 18 listed links, 17 completed 60 ms native
+drop windows and one closed link skipped. Nine windows dropped traffic (195
+RTP packets including retransmissions); the other eight inputs were idle during
+their window. All nine listeners retained the same stream and 200 ms delay,
+advanced their native continuous-render runs by about 6.3 seconds and had zero
+additional missing frames, late packets or playback jumps. Test-owned Devices,
+Reception and SNTP server were shut down afterwards. Earlier failing artifacts
+remain under `audio-backup-m9na11ox`, `audio-backup-0lzazn_k` and
+`audio-backup-a62q24wn` for the monitor mismatch/closed-list-link findings.
+
+Limits: sequential CLI requests introduce overhead between the exact 60 ms
+native drop windows; this is not a gap-free native fault schedule. Native null
+output exercises decode/mix/render without physical speakers. No broad suite,
+remote-network or physical-device checks, app build/deployment or commits were
+performed for this change.

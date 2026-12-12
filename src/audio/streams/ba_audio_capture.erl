@@ -158,6 +158,9 @@ stop_capture_result(#{state := State,engine := Engine}=S) when State=:=running;S
         _ -> {error,<<"The audio engine did not confirm that capture stopped.">>}
     catch exit:_ -> {error,<<"The audio engine did not confirm that capture stopped.">>} end,
     unpublish(S),{Result,(clear(S))#{state := stopped}};
+%% A controller can disappear before a host refresh stops this capture. Clear
+%% the error as well, so the existing intent can start on the replacement host.
+stop_capture_result(#{state := error}=S) -> {ok,maps:remove(error,(clear(S))#{state := stopped})};
 stop_capture_result(S) -> {ok,S}.
 %% The publication can be waiting for this capture's stream metadata.
 %% Native capture already stopped, so do not wait for the publication to exit.

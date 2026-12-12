@@ -59,7 +59,7 @@ class Receiver {
     void receive_probe(Stamp t1, Stamp t2, Stamp t3, Stamp t4);
     ConnId source_conn() const { return source_; }
     bool stalled_input(uint64_t now);
-    json interrupt_audio(int duration_ms);  // owner-local diagnostic: primary RTP only
+    json interrupt_audio(int duration_ms, ConnId conn = 0);  // selected input, or current primary
     json stream_status();  // packet thread: arrival measurements and playback counters
     json status();
     json counters() const;

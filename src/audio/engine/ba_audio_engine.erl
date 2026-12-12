@@ -6,8 +6,8 @@
 %% 2026-11-20). See docs/AUDIO_ENGINE.md.
 -module(ba_audio_engine).
 -behaviour(gen_server).
--export([start_link/0,start_link/1,ensure/0,command/2,command/3,send_command/2,available/0,program/1]).
--export([init/1,handle_call/3,handle_cast/2,handle_info/2,terminate/2]).
+-export([start_link/0,start_link/1,ensure/0,command/2,command/3,send_command/2,available/0,program/1,refresh/0,refresh_host/0]).
+-export([init/1,handle_call/3,handle_cast/2,handle_info/2,terminate/2,format_status/1]).
 
 -define(MAX_PPM,500).
 %% A probe slower than this was delayed by a busy VM (on iPhone the VM shares the
@@ -67,16 +67,17 @@ init(Opts) ->
         undefined -> _=ba_published_state:open(ba_audio_connection_stats);
         _ -> ok
     end,
-    {Kind,Port,Crash}=connect(Opts),
-    S=#{port => Port,kind => Kind,owner => maps:get(owner,Opts),crash_file => Crash,next => 1,calls => #{},revision => 0,
+    Target=ba_audio_engine_transport:target(),
+    {Kind,Port,Crash}=ba_audio_engine_transport:connect(Target,Opts#{executable => maps:get(executable,Opts,executable())}),
+    S=#{port => Port,kind => Kind,target => Target,owner => maps:get(owner,Opts),crash_file => Crash,next => 1,calls => #{},revision => 0,
         clock => maps:get(clock,Opts,fun session_time/1)},
     %% An in-process engine (iOS) takes the app down when it crashes; its report
     %% waits in the crash file for the next launch.
-    case filelib:is_regular(Crash) of
+    case is_list(Crash) andalso filelib:is_regular(Crash) of
         true -> report(iolist_to_binary(["Audio engine crashed in the previous run.\n",crash_text(Crash)]));
         false -> ok
     end,
-    {ok,#{version := 1}=Hello}=sync(#{op => hello},S),
+    {ok,#{version := 1}=Hello}=sync(ba_audio_engine_transport:hello(Target),S),
     %% An old binary ignores unknown arguments: never let a null-output test
     %% silently use hardware. Confirm before creating any speakers/captures.
     case maps:get(output,Opts,ba_settings:app(audio_output,device)) of
@@ -87,10 +88,10 @@ init(Opts) ->
             end;
         device -> ok
     end,
-    Fraction=ba_settings:app(audio_recovery_fraction,0.2),
-    case is_number(Fraction) andalso Fraction>0 andalso Fraction=<1 of
+    Fraction=ba_settings:app('secondary-switch-fraction',0.2),
+    case is_number(Fraction) andalso Fraction>=0 andalso Fraction=<1 of
         true -> ok;
-        false -> error({invalid_audio_recovery_fraction,Fraction})
+        false -> error({invalid_secondary_switch_fraction,Fraction})
     end,
     {ok,_}=sync(#{op => recovery_config,fraction => Fraction},S),
     S1=map_clock(first,S#{listeners => #{}}),
@@ -101,6 +102,7 @@ init(Opts) ->
     erlang:send_after(1000,self(),trace_watchdog),
     {ok,S1#{trace_at => erlang:monotonic_time(millisecond),trace_counts => #{}}}.
 
+handle_call(target,_,S) -> {reply,maps:get(target,S),S};
 handle_call({command,C},{Caller,_}=From,#{next := Id}=S) ->
     send(C#{id => Id},S),
     case C of
@@ -142,34 +144,53 @@ handle_info({Port,{exit_status,Status}},#{port := Port,crash_file := Crash}=S) -
 handle_info({'EXIT',Port,Reason},#{port := Port}=S) -> {stop,{native_engine_port,Reason},maps:remove(port,S)};
 handle_info(_,S) -> {noreply,S}.
 
-terminate(_,#{kind := program,port := Port}) -> try port_close(Port) catch error:badarg -> ok end,ok;
-terminate(_,#{kind := loopback,port := Socket}) -> gen_tcp:close(Socket);
+terminate(_,#{kind := Kind,port := Port}) -> ba_audio_engine_transport:close(Kind,Port);
 terminate(_,_) -> ok.
 
-%% ---- Control connection ------------------------------------------------------
-%% A port program where the OS allows one; the in-process engine's loopback
-%% socket on iOS (BA_AUDIO_ENGINE_PORT). Same {packet,4} term frames either way.
-connect(Opts) ->
-    case ba_settings:env("BA_AUDIO_ENGINE_PORT") of
-        false ->
-            Crash=filename:join(filename:basedir(user_cache,"beam-audio"),
-                "engine-crash-"++os:getpid()++"-"++integer_to_list(erlang:unique_integer([positive]))++".txt"),
-            ok=filelib:ensure_dir(Crash),
-            Exe=maps:get(executable,Opts,executable()),
-            Output=maps:get(output,Opts,ba_settings:app(audio_output,device)),
-            true=lists:member(Output,[device,null]),
-            Args=["--crash-file",Crash,"--output",atom_to_list(Output)]++case os:type() of
-                {win32,_} -> ["--parent-pid",os:getpid()];
-                _ -> []
-            end,
-            {program,open_port({spawn_executable,Exe},[{packet,4},binary,exit_status,use_stdio,hide,{args,Args}]),Crash};
-        Text ->
-            {ok,Socket}=gen_tcp:connect({127,0,0,1},list_to_integer(Text),[binary,{packet,4},{active,true},{nodelay,true}],2000),
-            {loopback,Socket,ba_settings:env("BA_AUDIO_ENGINE_CRASH_FILE")}
+%% Endpoint capabilities and pending stream keys stay out of OTP crash reports.
+format_status(Status) -> maps:map(fun
+    (state,S) -> maps:without([target,calls],S);
+    (log,_) -> [];
+    (_,_) -> redacted
+end,Status).
+
+send(C,#{kind := Kind,port := Port}) -> ba_audio_engine_transport:send(Kind,Port,C).
+
+%% Native host notification, outside the audio supervisor: stop captures before
+%% replacing their controller. Existing receiver intents retry through OTP.
+%% This prototype restarts streams; it does not migrate native buffers/ICE.
+refresh() ->
+    %% Serialize with the worker that starts captures. Otherwise an input-change
+    %% notification could restart a capture before the old controller is closed.
+    Worker=case ba_session_scope:whereis(ba_session_device_handler) of
+        undefined -> undefined;
+        Handler -> gen_server:call(Handler,audio_worker,1000)
+    end,
+    case Worker of
+        undefined -> refresh_host();
+        _ -> ba_audio_worker:refresh_engine(Worker)
     end.
-%% A TCP socket is also an Erlang port: the kind, not is_port/1, tells them apart.
-send(C,#{kind := program,port := Port}) -> true=port_command(Port,term_to_binary(C)),ok;
-send(C,#{kind := loopback,port := Socket}) -> ok=gen_tcp:send(Socket,term_to_binary(C)).
+
+refresh_host() ->
+    Engine=ba_session_scope:whereis(?MODULE),
+    Current=case Engine of
+        undefined -> undefined;
+        _ -> try gen_server:call(Engine,target) catch exit:_ -> undefined end
+    end,
+    case Current=:=ba_audio_engine_transport:target() of
+        true -> ok;
+        false ->
+            [ba_audio_capture:stop(K) || K <- [microphone,broadcast]],
+            case ba_session_scope:whereis(?MODULE) of
+                undefined -> ok;
+                _ -> ok=supervisor:terminate_child(ba_session_scope:ref(ba_audio_sup),?MODULE)
+            end,
+            ba_audio_trace:emit(<<"engine_host_changed">>,#{stage => <<"control">>}),
+            case ba_session_scope:whereis(ba_session_device_handler) of
+                undefined -> ok;
+                _ -> ba_session_device_handler:audio_changed()
+            end
+    end.
 
 event(#{id := Id}=E,#{calls := Calls}=S) ->
     case E of

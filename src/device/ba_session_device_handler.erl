@@ -43,6 +43,7 @@ init([]) ->
 handle_continue(resolve_label,#{instance := Instance}=S) ->
     _=ba_device_label:local(Instance),{noreply,publish(playback_seen(S))}.
 
+handle_call(audio_worker,_,S) -> {reply,maps:get(audio_worker,S,undefined),S};
 handle_call(capability_metrics,_,S0) -> S=playback_seen(S0),{reply,capability_metrics(S),S};
 handle_call(capabilities,_,S0) -> S=playback_seen(S0),{reply,capability_snapshot(S),S};
 handle_call(status,_,S0) ->

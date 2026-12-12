@@ -1,6 +1,6 @@
 %% Console projection of ordinary Session-member observations. No PCM or audio I/O.
 -module(ba_cli_monitor).
--export([run/2,run_local/1,print_once/2,render/1,render/2]).
+-export([run/2,run_local/1,print_once/2,render/1,render/2,streams/1]).
 -ifdef(TEST).
 -export([refresh_rates/3]).
 -endif.
@@ -14,6 +14,13 @@ run_local(Options) ->
 monitor_request(Request,Command) when is_function(Request,1) -> Request(Command);
 monitor_request(Name,Command) -> ba_cli:request(Name,Command).
 run(#{createsession := true}=A,Root) -> ba_cli:emit(create(A,Root));
+run(#{streams := true}=A,Root) ->
+    Name=case maps:find(devicename,A) of {ok,N} -> N;error -> choose(A,Root) end,
+    Ms=ba_cli:timeout(#{timeout => maps:get(wait,A,"10s")}),
+    Ms=<ba_quiescence:max_ms() orelse fail(<<"Stream collection wait must be at most 120s.">>),
+    #{<<"result">> := Graph}=ba_cli:request(Name,
+        #{<<"method">> => <<"session_connection_graph">>,<<"t_max_ms">> => Ms}),
+    ba_cli:emit(streams(Graph));
 run(#{output := "graph"}=A,_) -> graph(ba_cli:session_source(A),A);
 run(A,Root) ->
     _=ba_cli:timeout(A),
@@ -28,6 +35,13 @@ run(A,Root) ->
     end,
     follow_chat(Name,filename:join([Root,"builds/live/chat.log"])),
     loop(Name,A#{snapshot_path => ba_cli_store:monitor_snapshot_path(Name)},maps:get(metrics,A,false),#{}).
+
+%% One row per open device pair and audio stream; replacement ICE attempts
+%% can temporarily produce duplicate graph edges for the same stream.
+streams(#{<<"stream_graph">> := #{<<"edges">> := Edges}}) ->
+    lists:usort([#{provider => Provider,receiver => Receiver,ssrc => Ssrc} ||
+        #{<<"provider">> := Provider,<<"listener">> := Receiver,<<"open">> := true,
+          <<"provider_endpoint">> := #{<<"ssrc">> := Ssrc}} <- Edges,is_integer(Ssrc),Ssrc>0]).
 %% A new Session for tests and labs: an audio-less Monitor Device creates it.
 %% Later commands find it as the one running ba-monitor-*.
 create(A,Root) ->

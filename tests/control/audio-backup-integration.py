@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Four real CLI Devices: one on air, three receivers, fixed 200 ms response.
+"""CLI audio recovery: four Devices, or a ten-Device 60 ms stream sweep.
 
 All Device lifecycle, commands and measurements go through beamaudio. Local
 Reception/SNTP are fixtures; no standalone engines or Erlang probe Devices.
@@ -28,11 +28,14 @@ def main():
     selection = parser.add_mutually_exclusive_group()
     selection.add_argument("--baseline-only", action="store_true", help="measure steady playback without interruptions")
     selection.add_argument("--primary-switch-only", action="store_true", help="run the sustained primary-switch case after the baseline")
+    selection.add_argument("--stream-sweep", action="store_true", help="ten Devices: interrupt each monitored stream for 60 ms at 200 ms response")
     parser.add_argument("--response-ms", type=int, default=200)
     parser.add_argument("--recovery-fraction", type=float, default=.2)
     args = parser.parse_args()
-    if not (20 <= args.response_ms <= 5000 and 0 < args.recovery_fraction <= 1):
-        parser.error("use 20–5000 ms response and 0 < recovery fraction <= 1")
+    if args.stream_sweep and args.response_ms != 200:
+        parser.error("the stream sweep uses a fixed 200 ms response")
+    if not (20 <= args.response_ms <= 5000 and 0 <= args.recovery_fraction <= 1):
+        parser.error("use 20–5000 ms response and 0 <= recovery fraction <= 1")
     artifacts = ROOT / "builds/test-artifacts"
     artifacts.mkdir(parents=True, exist_ok=True)
     output = Path(tempfile.mkdtemp(prefix="audio-backup-", dir=artifacts))
@@ -47,23 +50,27 @@ def main():
     settings.write_text((HERE / "session-load.config").read_text().replace(
         'broadcast_capture_source => <<"tone">>',
         'broadcast_capture_source => <<"tone">>,'
-        f'audio_recovery_fraction => {args.recovery_fraction},clock_reference => {{ntp,"127.0.0.1",{sntp.port}}}'))
+        f"'secondary-switch-fraction' => {args.recovery_fraction},clock_reference => {{ntp,\"127.0.0.1\",{sntp.port}}}"))
     env = dict(os.environ, BA_CLI_HOME=str(home), BA_DEFAULT_SETTINGS=str(settings))
     sequence = 0
 
-    def run(*command, scalar=False):
+    def run(*command, scalar=False, missing_ok=False):
         nonlocal sequence
         sequence += 1
         done = subprocess.run([str(CLI), *command], cwd=ROOT, env=env,
                               capture_output=True, text=True, timeout=90)
         (output / f"{sequence:03}.json").write_text(done.stdout + done.stderr)
+        if done.returncode and missing_ok:
+            error = json.loads(done.stderr)
+            if error.get("error") in ("No stream from that provider is connected.", "no such stream input"):
+                return None  # The graph is a snapshot; routing can close a listed link.
         assert done.returncode == 0, (command[:3], done.stderr, str(output))
         return done.stdout.strip() if scalar else json.loads(done.stdout)
 
-    def call(name, method, **kwargs):
+    def call(name, method, missing_ok=False, **kwargs):
         reply = run("call", "device", "--devicename", name,
-                    "--request", json.dumps(dict(method=method, **kwargs)))
-        return reply.get("result", reply)
+                    "--request", json.dumps(dict(method=method, **kwargs)), missing_ok=missing_ok)
+        return reply.get("result", reply) if isinstance(reply, dict) else reply
 
     def stream(name):
         rows = call(name, "audio_streams")["speakers"]
@@ -87,9 +94,11 @@ def main():
             for counter in ("missing_frames", "late", "jumps"):
                 assert after[name][counter] == before[name][counter], (phase, name, counter, before[name], after[name])
             assert after[name]["packets"] > before[name]["packets"], (name, after[name])
+            assert after[name]["ssrc"] == before[name]["ssrc"], (name, after[name])
+            assert after[name]["longest_run_ms"] > before[name]["longest_run_ms"], (name, after[name])
             assert after[name]["delay_ms"] == args.response_ms, after[name]
 
-    names = ["sender", "listener-1", "listener-2", "listener-3"]
+    names = ["sender"] + [f"listener-{i}" for i in range(1, 10 if args.stream_sweep else 4)]
     print(f"Measurements: {output}", flush=True)
     try:
         url = f"ws://127.0.0.1:{port}/reception"
@@ -104,7 +113,7 @@ def main():
         run("control", "--devicename", names[0], "--onair", "true", "--timeout", "60s")
         run("wait", "device", "--devicename", ",".join(names[1:]), "--until", "audio-flowing", "--timeout", "60s")
         time.sleep(2)
-        call_ids.update({name: call(name, "snapshot")["device"] for name in names[1:]})
+        call_ids.update({name: call(name, "snapshot")["device"] for name in names})
         baseline = {name: stream(name) for name in names[1:]}
         for name, row in baseline.items():
             independent_inputs(name, row)
@@ -118,7 +127,37 @@ def main():
             assert .75 <= ratio <= 1.25, (name, arrival)
             print(f"PASS: {name} average interval {arrival['mean_interval_ms']:.3f} ms "
                   f"(expected {arrival['expected_interval_ms']:.3f} ms)", flush=True)
-        if not args.baseline_only:
+        if args.stream_sweep:
+            links = run("monitor", "--devicename", names[0], "--streams", "--wait", "2s", "--no-user-state")
+            if not links:
+                graph = run("monitor", "--devicename", names[0], "--output", "graph", "--wait", "2s")
+                print(f"Empty stream list; graph coverage {graph.get('coverage')}; "
+                      f"{len(graph['stream_graph']['edges'])} reported links", flush=True)
+            assert links, "Monitor returned no open audio streams"
+            by_id = {device: name for name, device in call_ids.items()}
+            before = {name: stream(name) for name in names[1:]}
+            faults = []
+            for link in links:
+                receiver = by_id[link["receiver"]]
+                fault = call(receiver, "interrupt_audio", ssrc=link["ssrc"],
+                             provider=link["provider"], duration_ms=60, wait=True, missing_ok=True)
+                if fault is None:
+                    print(f"Skipped closed link {by_id[link['provider']]} -> {receiver}", flush=True)
+                    continue
+                assert not fault["active"] and fault["until_ns"] - fault["start_ns"] == 60_000_000, fault
+                faults.append(dict(link, **fault))
+                print(f"Interrupted {by_id[link['provider']]} -> {receiver}: 60 ms, "
+                      f"{fault['dropped_packets']} packets dropped", flush=True)
+            assert sum(fault["dropped_packets"] for fault in faults) > 0, faults
+            # Let the 200 ms playback budget pass before reading final counters.
+            time.sleep(.5)
+            after = {name: stream(name) for name in names[1:]}
+            (output / "stream-sweep.json").write_text(json.dumps(
+                dict(streams=links, interruptions=faults, before=before, after=after), indent=2) + "\n")
+            continuity(before, after, "60 ms stream sweep")
+            print(f"PASS: {len(faults)} streams interrupted one at a time; all nine listeners "
+                  "played continuously at 200 ms response", flush=True)
+        elif not args.baseline_only:
             # Keep one receiver under observation throughout. Production routing
             # supplies its primary and held backup; never set routes in the test.
             monitored = names[1]

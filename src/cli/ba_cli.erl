@@ -55,6 +55,8 @@ spec(Root) ->
           #{name => no_user_state,long => "-no-user-state",action => {store,true},default => false,
             help => "Ignore remembered monitor Session and automatic observer selection; do not save this selection."},
           #{name => once,long => "-once",action => {store,true},default => false},
+          #{name => streams,long => "-streams",action => {store,true},default => false,
+            help => "Print a flat JSON list of open audio streams and exit."},
           #{name => output,long => "-output",type => {string,["graph"]},
             help => "graph: collect the whole Session's graph, print it as JSON and exit."},
           #{name => until,long => "-until",type => {atom,[joined,settled,playing,silent]},

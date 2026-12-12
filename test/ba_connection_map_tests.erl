@@ -1,6 +1,24 @@
 -module(ba_connection_map_tests).
 -include_lib("eunit/include/eunit.hrl").
 
+native_diagnostic_fields_do_not_make_graph_reports_invalid_test() ->
+    {ok,PubSub}=pg:start_link(ba_published_state),
+    {ok,Graph}=ba_local_graph:start_link(),
+    true=register(ba_audio_engine,self()),
+    try
+        _=ba_published_state:open(ba_audio_connection_stats),
+        ok=ba_published_state:publish(ba_audio_connection_stats,#{engine => self(),connections => [],
+            audio => #{callbacks => 40,speakers => [#{ssrc => 7,packets => 90,rate => 48000,
+                delay_ms => 200,incidents => #{}}],captures => [#{ssrc => 8,sent => 12,
+                rate => 48000,frames => 1920,incidents => #{}}]}}),
+        #{<<"audio">> := Audio}=ba_connection_map:changed_fields(ba_audio_handler_state),
+        ?assertEqual([#{<<"ssrc">> => 7,<<"packets">> => 90}],maps:get(<<"speakers">>,Audio)),
+        ?assertEqual([#{<<"ssrc">> => 8,<<"sent">> => 12}],maps:get(<<"captures">>,Audio)),
+        Peer=binary:copy(<<"B">>,64),
+        Remote=(snapshot(Peer,[],[]))#{<<"relayed">> => [],<<"audio">> => Audio},
+        ?assertMatch({ok,_},ba_connection_map:decode_report(ba_connection_map:encode_report(Remote),Peer,<<"session">>))
+    after unregister(ba_audio_engine),gen_server:stop(Graph),gen_server:stop(PubSub) end.
+
 graph_carries_validated_gossip_transport_counts_test() ->
     Peer=binary:copy(<<"B">>,64),
     Counts=#{<<"sent">> => 10,<<"received">> => 12,<<"sent_bytes">> => 1000,

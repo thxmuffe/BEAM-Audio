@@ -2,7 +2,7 @@
 %% Consent/Contracts are local; publication and receiving never enable each other.
 -module(ba_audio_worker).
 -behaviour(gen_server).
--export([start_link/1,changed/1,input_changed/1,control/4]).
+-export([start_link/1,changed/1,input_changed/1,control/4,refresh_engine/1]).
 -export([init/1,handle_continue/2,handle_call/3,handle_cast/2,handle_info/2,terminate/2]).
 -ifdef(TEST).
 -export([start_job/1,capture_allowed/3]).
@@ -10,11 +10,15 @@
 start_link(Owner) -> gen_server:start_link(?MODULE,Owner,[]).
 changed(Pid) -> gen_server:cast(Pid,changed).
 input_changed(Pid) -> gen_server:cast(Pid,input_changed).
+refresh_engine(Pid) -> gen_server:call(Pid,refresh_engine,10000).
 control(Pid,Control,Desired,Id) -> gen_server:cast(Pid,{control,Control,Desired,Id}).
 init(Owner) ->
     process_flag(trap_exit,true),monitor(process,Owner),
     {ok,#{owner => Owner,contracts => [],errors => #{},retry => undefined,actions => #{},confirmations => #{},waiting => #{}},{continue,reconcile}}.
 handle_continue(reconcile,S) -> {noreply,reconcile(S)}.
+handle_call(refresh_engine,_,S) ->
+    Result=ba_audio_engine:refresh_host(),
+    {reply,Result,queue(S#{errors := #{}})};
 handle_call(_,_,S) -> {reply,{error,unsupported},S}.
 handle_cast(changed,S) -> {noreply,queue(S#{errors := #{}})};
 handle_cast(input_changed,S) -> {noreply,queue(S)};

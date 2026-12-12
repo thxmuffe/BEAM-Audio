@@ -61,7 +61,7 @@ request(JSON) -> request(iolist_to_binary(JSON)).
 
 dispatch(Request) ->
     Allowed=lists:member(maps:get(<<"method">>,Request,<<"snapshot">>),
-                         ba_device_api:client_methods()++[<<"network_changed">>,<<"audio_lifecycle">>]),
+                         ba_device_api:client_methods()++[<<"network_changed">>,<<"audio_lifecycle">>,<<"audio_engine_refresh">>]),
     Reply=try case Allowed of
               true -> ba_sessions:request(Request);
               false -> maps:merge(#{<<"error">> => <<"Unsupported command.">>},maps:with([<<"request_id">>],Request))

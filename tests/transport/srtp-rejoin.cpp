@@ -108,6 +108,15 @@ void check_arrival_recovery() {
     for (unsigned i = 0; i <= 32; ++i) configured.received(uint16_t(i), 1000000000ull + i * 4000000ull, 1);
     check(configured.overdue(1147000000, 200) == 0 && configured.overdue(1148000000, 200) == 1,
           "configured fraction not used");
+    ba::Arrival zero(48000, 0.0), one(48000, 1.0);
+    for (unsigned i = 0; i <= 32; ++i) {
+        zero.received(uint16_t(i), 1000000000ull + i * 4000000ull, 1);
+        one.received(uint16_t(i), 1000000000ull + i * 4000000ull, 1);
+    }
+    check(zero.overdue(1131000000, 200) == 0 && zero.overdue(1132000000, 200) == 1,
+          "zero fraction must still wait for an expected packet");
+    check(one.overdue(1327000000, 200) == 0 && one.overdue(1328000000, 200) == 1,
+          "one fraction must apply the whole response time");
     ba::LossTracker loss;
     check(loss.received(65535), "first packet");
     check(loss.expect(65535, 2) == 2, "missing tail was not registered across wrap");

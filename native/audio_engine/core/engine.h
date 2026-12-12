@@ -25,6 +25,7 @@ using json = nlohmann::json;
 uint64_t host_now_ns();
 struct Shell {
     virtual ~Shell() = default;
+    virtual const char *host() const { return "program"; }
     virtual const char *output_backend() const { return "device"; }
     // Starts the selected output adapter; returns its sample rate.
     virtual uint32_t start_output() = 0;
@@ -45,7 +46,7 @@ int run(Shell &shell, int argc, const char **argv);
 // owner at a time on a 127.0.0.1 TCP port, returned here; the same frames.
 // A closed connection releases every stream; the engine waits for the next.
 // Not built on Windows, where the engine is a port program.
-uint16_t serve_loopback(Shell &shell, const char *crash_file);
+uint16_t serve_loopback(Shell &shell, const char *crash_file, const std::string &token = {});
 
 // Crash reporting (crash.cpp): fatal signals, std::terminate.
 void install_crash_handlers(const char *crash_file);

@@ -4,6 +4,9 @@
 -module(ba_connection_map).
 -export([local/0,snapshot/0,changed_fields/1,merge/1,statistics/1,report/0,decode_report/3]).
 -export([session/0,session/1,start_collect/2,finish_collect/1,with_presence/3,encode_report/1,reported_levels/1]).
+-define(SPEAKER_COUNTERS,[<<"ssrc">>,<<"packets">>,<<"late">>,<<"missing_frames">>,<<"jumps">>,
+                          <<"longest_run_ms">>,<<"retry_requests">>,<<"recovered">>,<<"standby_recovered">>]).
+-define(CAPTURE_COUNTERS,[<<"ssrc">>,<<"sent">>,<<"send_errors">>,<<"overruns">>,<<"jumps">>,<<"retransmits">>]).
 
 local() ->
     case snapshot() of
@@ -187,9 +190,8 @@ valid_audio(A) when is_map(A) ->
     Levels=maps:get(<<"levels">>,A,#{}),
     maps:with([<<"callbacks">>,<<"speakers">>,<<"captures">>,<<"levels">>],A)=:=A andalso
     valid_counter(maps:get(<<"callbacks">>,A,0)) andalso
-    Rows(<<"speakers">>,8,[<<"ssrc">>,<<"packets">>,<<"late">>,<<"missing_frames">>,<<"jumps">>,
-                           <<"longest_run_ms">>,<<"retry_requests">>,<<"recovered">>,<<"standby_recovered">>]) andalso
-    Rows(<<"captures">>,4,[<<"ssrc">>,<<"sent">>,<<"send_errors">>,<<"overruns">>,<<"jumps">>,<<"retransmits">>]) andalso
+    Rows(<<"speakers">>,8,?SPEAKER_COUNTERS) andalso
+    Rows(<<"captures">>,4,?CAPTURE_COUNTERS) andalso
     is_map(Levels) andalso map_size(Levels)=<4 andalso lists:all(fun({K,L}) ->
         is_binary(K) andalso is_map(L) andalso maps:with([<<"peak_db">>,<<"rms_db">>,<<"meter_age_ms">>],L)=:=L andalso
         lists:all(fun is_number/1,maps:values(L))
@@ -245,8 +247,8 @@ measurements() ->
 audio() ->
     Counters=case engine_stats() of
         {ok,#{audio := #{callbacks := Callbacks,speakers := Speakers,captures := Captures}}} ->
-            #{<<"callbacks">> => Callbacks,<<"speakers">> => [wire(R) || R <- Speakers],
-              <<"captures">> => [wire(R) || R <- Captures]};
+            #{<<"callbacks">> => Callbacks,<<"speakers">> => [maps:with(?SPEAKER_COUNTERS,wire(R)) || R <- Speakers],
+              <<"captures">> => [maps:with(?CAPTURE_COUNTERS,wire(R)) || R <- Captures]};
         _ -> #{}
     end,
     Counters#{<<"levels">> => own_levels()}.

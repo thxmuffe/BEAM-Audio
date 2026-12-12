@@ -106,9 +106,11 @@ beamaudio call device --devicename listener --request '{"method":"audio_streams"
 beamaudio call device --devicename listener --request '{"method":"interrupt_audio","ssrc":12345,"duration_ms":500}'
 ```
 
-`interrupt_audio` drops RTP on that stream's current primary input only, for
-1–5000 ms, restoring automatically on the native clock. It requires a primary
-and an established backup. ICE, signalling, clock reports, all other streams
+`interrupt_audio` drops RTP for 1–5000 ms, restoring automatically on the native
+clock. By default it selects the current primary and requires an established
+backup. Add `"provider":"DEVICE_ID"` to select a particular connected input,
+and `"wait":true` to return its dropped-packet count after the interruption ends.
+ICE, signalling, clock reports, all other streams
 and Devices keep running. `audio_streams` includes the most recent interruption's
 start/end, first dropped packet and first recovery from a backup at/after that
 sequence, dropped packet count and active flag. These commands are owner-local;
@@ -120,6 +122,12 @@ or `--primary-switch-only` for the new sustained-primary case: a 5 s primary
 block, up to 4 s to observe a different Device becoming primary while blocked,
 then stable selection after the original path returns. Backup retransmissions
 alone do not count as primary promotion. The default runs all cases.
+
+Append `--stream-sweep` for ten Devices (one on air, nine listeners) at fixed
+200 ms Response time. It gets the list from `beamaudio monitor --streams`,
+interrupts each still-connected listed link for 60 ms one at a time without a
+cooldown, then checks all nine listeners for uninterrupted native playback. Results retain the
+stream list, actual drop counts and before/after playback counters.
 The script creates isolated local Reception/SNTP fixtures and retains CLI replies
 and Device logs under `builds/test-artifacts/audio-backup-*`; it kills only its
 own Devices and closes fixtures afterwards.
@@ -129,16 +137,19 @@ own Devices and closes fixtures afterwards.
 Edit the runtime map in the master or this Device's `device.config`:
 
 ```erlang
-{runtime,#{audio_recovery_fraction => 0.2}}.
+{runtime,#{'secondary-switch-fraction' => 0.2}}.
 ```
 
-The fraction must be greater than zero and at most one. Restart the Device's
+The fraction must be between zero and one, inclusive. Restart the Device's
 engine (normally stop/start the Device) to load edits. This is system-level
 configuration, with no Settings UI control. The default yields a preferred
 40 ms gap at 200 ms Response time and 1 s at 5 s Response time. Jitter, actual
 playback headroom and native history can constrain the effective threshold.
 `audio_streams.arrival.recovery_fraction` and `overdue_after_ms` show what the
-engine is using. Faster parallel recovery, packet-size changes and battery
+engine is using. A value of `0.0` still respects packet cadence/jitter; `1.0`
+uses the full Response time before deadline/history guards. The old
+`audio_recovery_fraction` config key is replaced; update custom config files.
+Faster parallel recovery, packet-size changes and battery
 optimisation remain deferred.
 
 Turn on **Show debug messages** in Session chat to see `Trace` entries from
@@ -299,10 +310,16 @@ Restart the launcher to reconnect the display, or stop the named Device explicit
 To collect the whole Session's graph once, as JSON, and exit:
 
 ```sh
+beamaudio monitor --streams                                  # flat JSON stream list, then exit
+beamaudio monitor --devicename sender --streams --wait 2s      # collect through an existing Device
 beamaudio monitor --output graph > graph.json                 # the running Monitor, or --devicename
 beamaudio monitor --output graph --wait 5 > graph.json         # collect for five seconds, return available reports
 beamaudio monitor --output graph --until playing --wait 60s --expect 17
 ```
+
+`--streams` projects the Session graph into rows containing `provider`,
+`receiver` (Device IDs) and `ssrc` (audio stream ID). Only open links are listed;
+backup links are included and duplicate connection attempts are collapsed.
 
 The Device gossips a collect request; every Device answers with its published
 state (its neighbours and direct paths, audio counters and clock) and the

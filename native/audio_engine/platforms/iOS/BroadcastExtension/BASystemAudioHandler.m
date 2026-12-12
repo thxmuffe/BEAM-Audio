@@ -1,20 +1,37 @@
 // Broadcast upload extension: iOS hands it the audio of other apps while the
 // person runs a system broadcast (started from ON AIR or Control Center). It
 // keeps only that audio, converts it with AVAudioConverter to the ring's fixed
-// format and writes it to the shared ring for the app's audio engine. Screen
-// video and the microphone track are dropped. Nothing leaves this process
-// except through the ring.
+// format. The opt-in engine host feeds the complete local engine directly;
+// the default build writes the shared ring for the app's engine. Screen video
+// and the microphone track are dropped.
 #import <AVFAudio/AVFAudio.h>
 #import <CoreMedia/CoreMedia.h>
 #import <ReplayKit/ReplayKit.h>
 #include <mach/mach_time.h>
 
 #include "../ba_system_audio_ring.h"
+#include "../ba_audio_engine_ios.h"
+#import <Security/Security.h>
 
 static uint64_t host_now_ns(void) {
     static mach_timebase_info_data_t base;
     if (!base.denom) mach_timebase_info(&base);
     return (uint64_t)((__uint128_t)mach_absolute_time() * base.numer / base.denom);
+}
+
+// The native engine has process lifetime. ReplayKit may create a new handler
+// in that same process, so its control capability must have the same lifetime.
+static NSString *control_token(void) {
+    static NSString *token;
+    static dispatch_once_t once;
+    dispatch_once(&once, ^{
+        uint8_t bytes[32];
+        if (SecRandomCopyBytes(kSecRandomDefault, sizeof(bytes), bytes) != errSecSuccess) return;
+        NSMutableString *text = [NSMutableString stringWithCapacity:64];
+        for (size_t i = 0; i < sizeof(bytes); ++i) [text appendFormat:@"%02x", bytes[i]];
+        token = text.copy;
+    });
+    return token;
 }
 
 static void post_changed(void) {
@@ -31,6 +48,12 @@ static void post_changed(void) {
     AVAudioConverter *_converter;
     AVAudioFormat *_input;
     AVAudioPCMBuffer *_converted;
+    BOOL _copyErrorReported;
+    BOOL _engineHosted;
+    NSURL *_endpoint;
+    NSDictionary *_engineEndpoint;
+    uint64_t _advertisedAt;
+
 }
 
 - (void)broadcastStartedWithSetupInfo:(NSDictionary<NSString *, NSObject *> *)setupInfo {
@@ -42,6 +65,26 @@ static void post_changed(void) {
             userInfo:@{NSLocalizedDescriptionKey: @"Could not reach OpenSound. Reinstall the app."}]];
         return;
     }
+    _engineHosted = [NSBundle.mainBundle.infoDictionary[@BA_BROADCAST_ENGINE_KEY] boolValue];
+    if (_engineHosted) {
+        NSString *token = control_token();
+        if (!token) {
+            [self finishBroadcastWithError:[NSError errorWithDomain:@"OpenSound" code:2
+                userInfo:@{NSLocalizedDescriptionKey: @"Could not create the audio engine control capability."}]];
+            return;
+        }
+        NSURL *library = [container URLByAppendingPathComponent:@"Library" isDirectory:YES];
+        [NSFileManager.defaultManager createDirectoryAtURL:library withIntermediateDirectories:YES attributes:nil error:nil];
+        NSString *crash = [library URLByAppendingPathComponent:@"broadcast-engine-crash.txt"].path;
+        uint16_t port = ba_audio_engine_start(crash.fileSystemRepresentation, token.UTF8String);
+        _endpoint = [container URLByAppendingPathComponent:@BA_BROADCAST_ENGINE_ENDPOINT];
+        _engineEndpoint = @{@"port": @(port), @"token": token, @"instance": NSUUID.UUID.UUIDString};
+        if (!port || ![self advertiseEngine]) {
+            [self finishBroadcastWithError:[NSError errorWithDomain:@"OpenSound" code:3
+                userInfo:@{NSLocalizedDescriptionKey: @"Could not start or advertise the broadcast audio engine."}]];
+            return;
+        }
+    }
     _output = [[AVAudioFormat alloc] initWithCommonFormat:AVAudioPCMFormatFloat32
                                                sampleRate:BA_SYSTEM_AUDIO_RATE channels:2 interleaved:YES];
     BA_RING_STORE(&_ring->stop, 0u);
@@ -50,22 +93,38 @@ static void post_changed(void) {
     post_changed();
 }
 
-- (void)broadcastFinished {
+- (BOOL)advertiseEngine {
+    NSMutableDictionary *endpoint = [_engineEndpoint mutableCopy];
+    endpoint[@"expires_ms"] = @((int64_t)(NSDate.date.timeIntervalSince1970 * 1000) + 5000);
+    NSData *json = [NSJSONSerialization dataWithJSONObject:endpoint options:0 error:nil];
+    _advertisedAt = host_now_ns();
+    return json && [json writeToURL:_endpoint options:NSDataWritingAtomic error:nil];
+}
+
+- (void)markStopped {
+    // Withdraw the endpoint before notifying the app, so a host refresh cannot
+    // reconnect to this engine while ReplayKit is finishing the broadcast.
+    if (_endpoint) [NSFileManager.defaultManager removeItemAtURL:_endpoint error:nil];
     if (_ring) BA_RING_STORE(&_ring->running, 0u);
     post_changed();
 }
+
+- (void)broadcastFinished { [self markStopped]; }
 
 - (void)processSampleBuffer:(CMSampleBufferRef)sampleBuffer withType:(RPSampleBufferType)type {
     if (!_ring) return;
     // OpenSound went off air: end the system broadcast too (iOS shows the reason).
     if (BA_RING_LOAD(&_ring->stop)) {
-        BA_RING_STORE(&_ring->running, 0u);
-        post_changed();
+        [self markStopped];
         [self finishBroadcastWithError:[NSError errorWithDomain:@"OpenSound" code:0
             userInfo:@{NSLocalizedDescriptionKey: @"OpenSound went off air."}]];
         return;
     }
-    BA_RING_STORE(&_ring->heartbeat_ns, host_now_ns());
+    const uint64_t now = host_now_ns();
+    BA_RING_STORE(&_ring->heartbeat_ns, now);
+    if (_engineHosted && now - _advertisedAt >= 1000000000ull && ![self advertiseEngine]) {
+        NSLog(@"OpenSound could not refresh the broadcast engine endpoint");
+    }
     if (type != RPSampleBufferTypeAudioApp) return;
     [self write:sampleBuffer];
 }
@@ -81,8 +140,17 @@ static void post_changed(void) {
     }
     if (!_converter) return;
     AVAudioPCMBuffer *in = [[AVAudioPCMBuffer alloc] initWithPCMFormat:_input frameCapacity:(AVAudioFrameCount)frames];
-    if (!in || CMSampleBufferCopyPCMDataIntoAudioBufferList(sample, 0, (int32_t)frames, in.mutableAudioBufferList) != noErr) return;
+    if (!in) return;
+    // frameLength sets each AudioBuffer's mDataByteSize. Copying first gives
+    // Core Media a zero-byte destination and fails with OSStatus -12731.
     in.frameLength = (AVAudioFrameCount)frames;
+    const OSStatus copied = CMSampleBufferCopyPCMDataIntoAudioBufferList(sample, 0, (int32_t)frames, in.mutableAudioBufferList);
+    if (copied != noErr) {
+        // Metadata only, once per extension instance: never log audio samples.
+        if (!_copyErrorReported) NSLog(@"OpenSound ReplayKit PCM copy failed (OSStatus %d)", (int)copied);
+        _copyErrorReported = YES;
+        return;
+    }
 
     const AVAudioFrameCount room = (AVAudioFrameCount)(frames * BA_SYSTEM_AUDIO_RATE / _input.sampleRate) + 64;
     if (!_converted || _converted.frameCapacity < room) _converted = [[AVAudioPCMBuffer alloc] initWithPCMFormat:_output frameCapacity:room];
@@ -101,6 +169,12 @@ static void post_changed(void) {
     const uint64_t end_ns = start_ns + (uint64_t)(frames * 1e9 / _input.sampleRate);
 
     const float *samples = _converted.floatChannelData[0];
+    if (_engineHosted) {
+        // ReplayKit and the entire native engine share this extension process.
+        // PCM never travels through the app or the control connection.
+        ba_system_audio_push(samples, out, start_ns);
+        return;
+    }
     uint64_t written = _ring->written;
     for (uint32_t done = 0; done < out;) {
         const uint32_t at = (uint32_t)(written % BA_SYSTEM_AUDIO_FRAMES);

@@ -333,11 +333,11 @@ struct Engine {
         const std::string op = c.at("op");
         if (op == "recovery_config") {
             const double fraction = c.at("fraction");
-            if (!std::isfinite(fraction) || fraction <= 0 || fraction > 1) fail("recovery fraction must be > 0 and <= 1");
+            if (!std::isfinite(fraction) || fraction < 0 || fraction > 1) fail("secondary-switch-fraction must be >= 0 and <= 1");
             recovery_fraction = fraction;
             return {{"fraction", fraction}};
         }
-        if (op == "hello") return {{"version", 1}, {"codec", "flac"}, {"block_frames", Block}, {"bits", Bits}, {"output_backend", shell.output_backend()}};
+        if (op == "hello") return {{"version", 1}, {"codec", "flac"}, {"block_frames", Block}, {"bits", Bits}, {"output_backend", shell.output_backend()}, {"engine_host", shell.host()}};
         if (op == "clock") {
             const uint64_t now = host_now_ns();
             int64_t session = 0;
@@ -387,7 +387,7 @@ struct Engine {
             on_packet_thread([&] {
                 for (auto &slot : receivers)
                     if (Receiver *s = slot.load(); s && s->ssrc() == c.at("ssrc").get<uint32_t>()) {
-                        result = s->interrupt_audio(c.at("duration_ms").get<int>());
+                        result = s->interrupt_audio(c.at("duration_ms").get<int>(), c.value("conn", ConnId(0)));
                         return;
                     }
                 fail("no such received stream");
@@ -395,7 +395,7 @@ struct Engine {
             return result;
         }
         if (op == "stream_stats") {
-            json out = {{"speakers", json::array()}};
+            json out = {{"engine_host", shell.host()}, {"speakers", json::array()}};
             on_packet_thread([&] {
                 for (auto &slot : receivers)
                     if (Receiver *s = slot.load()) out["speakers"].push_back(s->stream_status());
@@ -679,7 +679,7 @@ struct Engine {
     }
 
     json status() {
-        json out = {{"clock_ready", clock.ready()}, {"output_rate", out_rate.load()}, {"callbacks", callbacks.load()},
+        json out = {{"engine_host", shell.host()}, {"clock_ready", clock.ready()}, {"output_rate", out_rate.load()}, {"callbacks", callbacks.load()},
                     {"oversized_callbacks", oversized.load()}, {"speakers", json::array()}};
         for (auto &slot : receivers)
             if (Receiver *s = slot.load()) out["speakers"].push_back(s->status());
@@ -766,8 +766,25 @@ Engine &start_engine(Shell &shell, const char *crash_file, bool null_output = fa
 }
 
 // One owner's control connection, until it closes; then everything is released.
-void serve(Engine &instance, int in, int out, const std::function<void()> &disconnected = {}) {
+void serve(Engine &instance, int in, int out, const std::function<void()> &disconnected = {}, const std::string &token = {}) {
     audio_priority();
+    std::vector<uint8_t> body;
+    if (!token.empty()) {
+        // Authenticate before attaching reporters or accepting engine commands.
+        // The capability is exchanged only through the private App Group.
+        uint8_t header[4];
+        if (!read_exact(in, header, 4) || !read32(header) || read32(header) > 1024 * 1024) return;
+        body.resize(read32(header));
+        if (!read_exact(in, body.data(), body.size())) return;
+        try {
+            const json c = decode(body);
+            if (c.value("op", "") != "hello" || c.value("token", "") != token || !c.contains("id")) return;
+        } catch (...) { return; }
+#if !defined(_WIN32)
+        timeval timeout{};
+        setsockopt(in, SOL_SOCKET, SO_RCVTIMEO, &timeout, sizeof(timeout));
+#endif
+    }
     {
         std::lock_guard<std::mutex> lock(out_mutex);
         out_fd = out;
@@ -790,15 +807,19 @@ void serve(Engine &instance, int in, int out, const std::function<void()> &disco
             emit({{"event", "connection_snapshot"}, {"connections", std::move(rows)}, {"audio", std::move(audio)}});
         }
     });
-    std::vector<uint8_t> body;
+    bool first = !body.empty();
     for (;;) {
-        uint8_t header[4];
-        if (!read_exact(in, header, 4)) break;
-        body.resize(read32(header));
-        if (!read_exact(in, body.data(), body.size())) break;
+        if (!first) {
+            uint8_t header[4];
+            if (!read_exact(in, header, 4) || !read32(header) || read32(header) > 1024 * 1024) break;
+            body.resize(read32(header));
+            if (!read_exact(in, body.data(), body.size())) break;
+        }
+        first = false;
         const json c = decode(body);  // malformed control is a bug: crash
         json shown = c;
         if (shown.contains("key")) shown["key"] = "(redacted)";
+        if (shown.contains("token")) shown["token"] = "(redacted)";
         remember_command(shown.dump(-1, ' ', false, json::error_handler_t::replace));
         json reply;
         try {
@@ -856,7 +877,7 @@ int run(Shell &shell, int argc, const char **argv) {
 }
 
 #if !defined(_WIN32)
-uint16_t serve_loopback(Shell &shell, const char *crash_file) {
+uint16_t serve_loopback(Shell &shell, const char *crash_file, const std::string &token) {
     const int listener = ::socket(AF_INET, SOCK_STREAM, 0);
     sockaddr_in a{};
     a.sin_family = AF_INET, a.sin_addr.s_addr = htonl(INADDR_LOOPBACK), a.sin_port = 0;
@@ -865,7 +886,7 @@ uint16_t serve_loopback(Shell &shell, const char *crash_file) {
         getsockname(listener, reinterpret_cast<sockaddr *>(&a), &size))
         throw std::runtime_error("engine control listener failed");
     Engine &instance = start_engine(shell, crash_file);
-    std::thread([&instance, listener] {
+    std::thread([&instance, listener, token] {
         for (;;) {
             const int fd = accept(listener, nullptr, nullptr);
             if (fd < 0) continue;
@@ -873,7 +894,11 @@ uint16_t serve_loopback(Shell &shell, const char *crash_file) {
 #if defined(SO_NOSIGPIPE)  // Apple; Linux has no such option and uses no loopback engine
             setsockopt(fd, SOL_SOCKET, SO_NOSIGPIPE, &on, sizeof(on));
 #endif
-            serve(instance, fd, fd);
+            // Bound an unauthenticated client's wait; ordinary controller reads
+            // have no timeout, so a suspended app does not stop native media.
+            timeval timeout{5, 0};
+            if (!token.empty()) setsockopt(fd, SOL_SOCKET, SO_RCVTIMEO, &timeout, sizeof(timeout));
+            serve(instance, fd, fd, {}, token);
             close(fd);
         }
     }).detach();

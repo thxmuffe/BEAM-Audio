@@ -199,12 +199,17 @@ void Receiver::send_probe(Ice &ice) {
     ice.send(source_, packet, sizeof(packet));
 }
 
-json Receiver::interrupt_audio(int duration_ms) {
+json Receiver::interrupt_audio(int duration_ms, ConnId conn) {
     if (duration_ms < 1 || duration_ms > 5000) fail("use an interruption of 1–5000 ms");
-    if (!has_source_ || upstreams_.size() < 2) fail("primary and backup inputs required");
+    if (!conn) {
+        if (!has_source_ || upstreams_.size() < 2) fail("primary and backup inputs required");
+        conn = source_;
+    } else if (std::find(upstreams_.begin(), upstreams_.end(), conn) == upstreams_.end()) {
+        fail("no such stream input");
+    }
     if (host_now_ns() < interruption_.until) fail("audio interruption already active");
     const uint64_t now = host_now_ns();
-    interruption_ = {source_, now, now + uint64_t(duration_ms) * 1000000, 0, 0, 0, 0};
+    interruption_ = {conn, now, now + uint64_t(duration_ms) * 1000000, 0, 0, 0, 0};
     return interruption_status();
 }
 

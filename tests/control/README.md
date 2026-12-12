@@ -139,6 +139,25 @@ JSON lines on stdin and stdout.
 
 ## Public CLI checks
 
+### Audio stream interruption sweep
+
+Run `python3 tests/control/audio-backup-integration.py --stream-sweep` after
+building the CLI/native engine. It starts ten isolated CLI Devices, puts one
+on air and plays on the other nine at fixed 200 ms Response time. The test gets
+a flat link list from `beamaudio monitor --streams`, interrupts each link for
+60 ms, immediately issues the next CLI request after confirmation, and checks
+all nine listeners for no additional missing frames, late packets or playback
+jumps, with the same stream and continued native rendering. There is no cooldown
+between faults; CLI request overhead remains between native drop windows.
+The list is a snapshot: links which have already closed are skipped, and the
+test requires actual dropped packets before checking every listener.
+
+This is also the runner's `audio-backup-integration.py [stream-sweep]` case.
+Artifacts include each CLI response and `stream-sweep.json` with the list,
+interruptions/drop counts and playback counters. Playback uses the native null
+output with real decoding/mixing/rendering, not physical speakers. Test-owned
+Devices/services are cleaned up; live app Devices are untouched.
+
 These use only the `beamaudio` CLI, the same way an agent diagnoses a real
 Session ([CLI guide](../../src/cli/README.md)). The CLI keeps user settings
 and state like an app does. `cli-session-integration.py` therefore gives its test
@@ -159,8 +178,10 @@ Devices Inspect consent through their own settings files, as a user would.
 
 ## What these do not show
 
-They carry no audio. Audio engine timing is covered by
-`tests/macOS/audio-engine-sync.escript`, and SRTP by `tests/transport/`.
+Most control checks carry no audio. The audio recovery/sweep scenario carries
+real native media and renders through the null output. Audio engine timing is
+also covered by `tests/macOS/audio-engine-sync.escript`, and SRTP by
+`tests/transport/`.
 Clock checks use the system clock reference and fast sampling, which is software
 timing evidence, not speaker alignment. Same-host runs do not show Internet path
 asymmetry, NAT traversal beyond the local host, or behaviour under load.
