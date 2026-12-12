@@ -55,6 +55,21 @@ with tempfile.TemporaryDirectory(prefix="ba-measurements-") as directory:
                 break
             assert time.monotonic() < deadline, names
             time.sleep(.1)
+        # Gossip stays proportional to membership changes: three Devices that
+        # joined and then idle exchange tens of envelopes, not thousands.
+        def network():
+            total = measure("--read")["run"]["records"]
+            page = measure("--read", "--after", str(max(0, total - 20)), "--limit", "20")
+            return [r for r in page["records"] if r["name"] == "sample"][-1]["value"]["network"]
+        run("new", "device", "--devicename", "third", "--joinsession", invitation,
+            "--reception", url, "--timeout", "30s")
+        time.sleep(3)
+        joined = network()
+        assert joined["sent"] <= 60 and joined["received"] <= 60, ("gossip after three Devices joined", joined)
+        time.sleep(5)
+        idle = network()
+        assert idle["received"] - joined["received"] <= 15 and idle["sent"] - joined["sent"] <= 15, (
+            "gossip while idle for 5 s", joined, idle)
         stopped = measure("--stop")
         assert stopped["state"] == "stopped"
         count = stopped["runs"][0]["records"]
@@ -85,7 +100,7 @@ with tempfile.TemporaryDirectory(prefix="ba-measurements-") as directory:
         assert measure()["state"] == "not_started"
         assert "No measurements" in measure("--read", "--run", first["id"], code=1)["error"]
         print(f"PASS: approved opt-in sampling, send/receive metadata, {count} volatile records, "
-              "custom values, pagination, stop retention and Device-kill cleanup")
+              "custom values, pagination, stop retention, Device-kill cleanup and bounded gossip after three Devices join")
     finally:
         subprocess.run([str(CLI), "kill", "device", "--all"], env=env, cwd=ROOT,
                        capture_output=True, timeout=40)
