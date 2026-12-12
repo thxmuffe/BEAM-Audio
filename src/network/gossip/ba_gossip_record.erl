@@ -91,7 +91,8 @@ topic(<<"response">>) -> #{subject => session,lifetime => 160000,news => true,ch
 topic(<<"privileges">>) -> #{subject => self,lifetime => infinity,check => fun privileges/1};
 %% Session settings a grant holder sets: the newest revision from any author stands.
 topic(<<"session_name">>) -> #{subject => session,lifetime => infinity,check => fun session_name/1};
-topic(<<"response_setting">>) -> #{subject => session,lifetime => infinity,check => fun response_setting/1};
+%% Selecting Automatic again is a fresh calibration, even at the same budget.
+topic(<<"response_setting">>) -> #{subject => session,lifetime => infinity,news => true,check => fun response_setting/1};
 %% This Device would like a privilege, or a Session setting a grant holder
 %% writes. A grant holder answers; the wish stands until answered or asked again.
 topic(<<"wish:",What/binary>>) ->

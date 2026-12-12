@@ -29,6 +29,7 @@ def main():
     selection.add_argument("--baseline-only", action="store_true", help="measure steady playback without interruptions")
     selection.add_argument("--primary-switch-only", action="store_true", help="run the sustained primary-switch case after the baseline")
     selection.add_argument("--stream-sweep", action="store_true", help="ten Devices: interrupt each monitored stream for 60 ms at 200 ms response")
+    selection.add_argument("--automatic-calibration", action="store_true", help="capture-only controller: 350 ms then Automatic, including repeated selection")
     parser.add_argument("--response-ms", type=int, default=200)
     parser.add_argument("--recovery-fraction", type=float, default=.2)
     parser.add_argument("--packet-wait-experiment", action="store_true", help="enable interruptible waits up to half the recovery threshold")
@@ -176,7 +177,74 @@ def main():
             assert .75 <= ratio <= 1.25, (name, arrival)
             print(f"PASS: {name} average interval {arrival['mean_interval_ms']:.3f} ms "
                   f"(expected {arrival['expected_interval_ms']:.3f} ms)", flush=True)
-        if args.stream_sweep:
+        if args.automatic_calibration:
+            def policy():
+                return call(names[0], "snapshot")["clock"]["offset_policy"]
+
+            def select_automatic(requester=names[0]):
+                previous = policy()
+                call(requester, "offset", offset_ms="automatic")
+                deadline = time.monotonic() + 5
+                while True:
+                    value = policy()
+                    if value["automatic"] and value["offset_ms"] == 1500 and value["revision"] > previous["revision"]:
+                        return value
+                    assert time.monotonic() < deadline, ("Automatic did not start a fresh calibration", previous, value)
+                    time.sleep(.1)
+
+            def await_lowered():
+                deadline = time.monotonic() + 25
+                while True:
+                    value = policy()
+                    if value["automatic"] and value["offset_ms"] == 400:
+                        break
+                    assert time.monotonic() < deadline, ("Automatic did not recalibrate to 400 ms", value, str(output))
+                    time.sleep(.25)
+                # The writer is ON AIR but has no speaker or local delay samples.
+                assert call(names[0], "audio_streams")["speakers"] == []
+                assert value["measurement_count"] > 0, value
+                return value
+
+            call(names[0], "offset", offset_ms=350)
+            time.sleep(2)
+            manual = policy()
+            assert not manual["automatic"] and manual["offset_ms"] == 350, manual
+            first = select_automatic()
+            repeated = select_automatic()
+            assert repeated["revision"] > first["revision"], (first, repeated)
+            lowered = await_lowered()
+            print("PASS: 350 ms, wait 2 s, Automatic selected twice at 1500 ms; capture-only controller lowered to 400 ms", flush=True)
+            restarted = select_automatic()
+            assert restarted["revision"] > lowered["revision"], (lowered, restarted)
+            lowered_again = await_lowered()
+            # A listening Device with on_air asks the capture-only grant holder,
+            # exactly as the Mac UI asks the iPhone in the reported Session.
+            requester = names[1]
+            call(names[0], "grant_privilege", device=call_ids[requester], privilege="on_air")
+            deadline = time.monotonic() + 5
+            while True:
+                snap = call(requester, "snapshot")
+                if "on_air" in snap["session"]["privileges"]:
+                    break
+                assert time.monotonic() < deadline, snap["session"]["privileges"]
+                time.sleep(.1)
+            assert "grant" not in snap["session"]["privileges"], snap["session"]["privileges"]
+            remote_started = select_automatic(requester)
+            remote_lowered = await_lowered()
+            (output / "automatic-calibration.json").write_text(json.dumps(dict(
+                manual=manual, first=first, repeated=repeated, lowered=lowered,
+                restarted=restarted, lowered_again=lowered_again,
+                remote_started=remote_started, remote_lowered=remote_lowered), indent=2) + "\n")
+            deadline = time.monotonic() + 5
+            while True:
+                rows = {name: stream(name) for name in names[1:]}
+                if all(row["delay_ms"] == 400 for row in rows.values()):
+                    break
+                assert time.monotonic() < deadline, rows
+                time.sleep(.25)
+            print("PASS: Automatic selected again at 400 ms reset to 1500 ms, recalibrated to 400 ms, and all listeners followed", flush=True)
+            print("PASS: non-controller listener requested recalibration through the capture-only grant holder", flush=True)
+        elif args.stream_sweep:
             links = run("monitor", "--devicename", names[0], "--streams", "--wait", "2s", "--no-user-state")
             if not links:
                 graph = run("monitor", "--devicename", names[0], "--output", "graph", "--wait", "2s")

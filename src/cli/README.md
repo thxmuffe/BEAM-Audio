@@ -170,6 +170,14 @@ exits 0: per-Device and total
 accumulated since each stream began. Devices on older builds report 0 for
 `primary_changes`.
 
+Selecting Automatic always starts a fresh Response-time calibration at 1500 ms,
+even if it is already selected. Listening Devices briefly share fresh timing
+summaries so a controller that only captures audio can lower the setting. The
+normal Automatic floor is 400 ms; the initial analysis takes five seconds once
+fresh measurements arrive, and later decreases require ten seconds of stability.
+Healthy reporting returns to quiet after the bounded 16-second collection window.
+Manual settings stay pinned. Rebuild participating runtimes to use this behaviour.
+
 > Design note: commands act on the local Device by default; naming a Device
 > (`--devicename`, later `--deviceid`) is meant to target any other Device that
 > accepts the request, in the same Session. Today most commands only reach the

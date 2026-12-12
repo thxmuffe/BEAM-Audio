@@ -165,6 +165,7 @@ def catalog(product, load_sizes=LOAD_DEVICES):
             variants = [('default', [])]
             if p.name == 'audio-backup-integration.py':
                 variants.append(('stream-sweep', ['--stream-sweep']))
+                variants.append(('automatic-calibration', ['--automatic-calibration']))
             if relative == 'tests/macOS/audio-engine-sync.escript':
                 variants.append(('routing', ['--routing']))
                 variants.append(('recording', ['--recording']))

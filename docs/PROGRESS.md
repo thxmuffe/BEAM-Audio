@@ -1,5 +1,49 @@
 # Current implementation and validation
 
+## Automatic Response-time recalibration fix — 2026-12-12
+
+Read-only public CLI snapshots confirmed Automatic true, actual setting 1500 ms,
+Web measured 79 ms and native Mac measured 70 ms. Both Macs were playing; only
+the iPhone held grant, so it was the designated writer. The iPhone was not
+playing and retained a small decaying measurement aggregate. Source inspection
+confirmed that healthy receivers suppress response gossip, while lowering uses
+the writer's own fresh observations (12 s freshness plus analysis requiring a
+newer sample). This leaves a broadcasting/non-listening writer without fresh
+healthy-listener input and can hold the setting at its initial 1500 ms. Those
+Mac means would yield the existing 400 ms Automatic floor with fresh input.
+
+Implemented:
+
+- Every Automatic selection writes a fresh response-setting revision at 1500 ms,
+  including repeated selection. The existing two-field wire value is unchanged;
+  response-setting records now retain fresh revisions even for an equal value.
+- Automatic resets clear old observations/restart initial analysis. Listener
+  startup, automatic setting changes and post-network-settling recovery open a
+  bounded 16-second measurement window; healthy reports can refresh once per
+  second, using the existing Trickle schedule (at most three seconds apart).
+  This supplies fresh low-delay observations to a non-listening writer. Outside
+  that window healthy reports stay quiet; emergency increases remain available.
+- The shared UI accepts tapping the already-selected Automatic control and
+  waits for a changed setting revision before confirming it. Manual settings
+  remain pinned. No background periodic recalibration was introduced.
+
+Validation: all 19 focused policy EUnit tests passed; core compile, JavaScript
+and Python syntax and diff checks passed. Registered
+`audio-backup-integration.py --automatic-calibration` and ran it with four real
+CLI Devices, local Reception/SNTP, native tone/null output and 20 ms batching.
+It passed 350 ms / wait two seconds / select Automatic twice at 1500 ms / lower
+to 400 ms, reselect Automatic at 400 ms / reset to 1500 / lower to 400 again,
+then an on-air listener without grant requesting the same through the separate
+capture-only grant holder. The controller had no native speaker; its measurement
+count came from listeners. All three native listeners followed 400 ms. Evidence:
+`builds/test-artifacts/audio-backup-dbw31pxs/automatic-calibration.json`.
+
+No live Session settings, app restart, product build/deployment, commit or push.
+The iPhone controller and listening app runtimes need rebuilding. Physical
+speaker continuity across deliberate budget changes and touchscreen interaction
+remain manual checks; the test asserts policy/propagation rather than no jumps
+during a requested Response-time change.
+
 ## 20 ms native receive batching — 2026-12-12
 
 - Shared config now supplies `audio_packet_batch_ms => 20` (integer 0–1000,

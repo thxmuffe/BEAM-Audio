@@ -104,6 +104,57 @@ a_delay_below_the_setting_stays_quiet_test() ->
         receive {'$gen_cast',{make,session,<<"response">>,_}} -> ok after 100 -> error(cry_for_help_missing) end
     end) after unregister(ba_gossip) end.
 
+healthy_listener_reports_during_calibration_then_returns_to_quiet_test() ->
+    true=register(ba_gossip,self()),
+    try with_state(fun(S0) ->
+        S=S0#{writer := false,calibration_until => erlang:monotonic_time(millisecond)+16000},
+        A=ba_response_time:report({10,750000000},S),
+        receive {'$gen_cast',{make,session,<<"response">>,#{<<"count">> := 10,<<"sum_ns">> := 750000000}}} -> ok
+        after 100 -> error(calibration_sample_missing) end,
+        B=ba_response_time:report({10,750000000},A),
+        receive {'$gen_cast',{make,session,<<"response">>,_}} -> error(unbounded_calibration_report) after 0 -> ok end,
+        {Mean,_,N}=maps:get(last_sent,B),
+        C=ba_response_time:report({10,750000000},B#{last_sent := {Mean,erlang:monotonic_time(millisecond)-1000,N}}),
+        receive {'$gen_cast',{make,session,<<"response">>,_}} -> ok after 100 -> error(fresh_calibration_sample_missing) end,
+        _=ba_response_time:report({10,750000000},C#{calibration_until := erlang:monotonic_time(millisecond)-1,
+            last_sent := {Mean,erlang:monotonic_time(millisecond)-7000,N}}),
+        receive {'$gen_cast',{make,session,<<"response">>,_}} -> error(healthy_report_after_calibration) after 0 -> ok end
+    end) after unregister(ba_gossip) end.
+
+automatic_selection_always_writes_a_fresh_starting_budget_test() ->
+    true=register(ba_gossip,self()),
+    try
+        ?assertEqual(true,maps:get(news,ba_gossip_record:topic(<<"response_setting">>))),
+        [begin
+            S=#{state => authorized,id => <<"writer">>,session => binary:copy(<<"A">>,32),held => [<<"grant">>],
+                settings => #{<<"response_setting">> => {1,#{<<"response_ms">> => Ms,<<"automatic">> => Auto}}}},
+            {ok,Next}=ba_response_time:select(#{<<"selection">> => <<"automatic">>},S),
+            ?assertMatch({1500,true,_,true},ba_response_time:setting(Next)),
+            receive {'$gen_cast',{make,session,<<"response_setting">>,#{<<"response_ms">> := 1500,<<"automatic">> := true}}} -> ok
+            after 100 -> error(automatic_was_not_recalibrated) end
+        end || {Ms,Auto} <- [{350,false},{1500,true},{400,true}]]
+    after unregister(ba_gossip) end.
+
+capture_only_writer_recalibrates_after_manual_and_repeated_automatic_test() ->
+    with_membership(fun() -> with_state(fun(S0) ->
+        Manual=S0#{offset_ms := 350,automatic := false,warming := false},
+        {noreply,Auto}=ba_response_time:handle_cast({setting,{1500,true,1,true},true},Manual),
+        ?assertEqual([],maps:get(active,Auto)),
+        ?assertEqual(undefined,maps:get(receiver,Auto)),
+        {noreply,First}=report(<<"listener">>,10,750000000,now_ms(),Auto),
+        {warmup,OldTimer,_}=maps:get(analysis,First),
+        %% Selecting Automatic while it already shows 1500 restarts the round.
+        {noreply,Again}=ba_response_time:handle_cast({setting,{1500,true,2,true},true},First),
+        ?assertEqual(false,erlang:read_timer(OldTimer)),
+        ?assertEqual(undefined,maps:get(analysis,Again)),
+        ?assertEqual([],ba_observations:authors(maps:get(observations,Again))),
+        {noreply,Fresh}=report(<<"listener">>,10,750000000,now_ms(),Again),
+        {warmup,Timer,Started}=maps:get(analysis,Fresh),
+        {noreply,Latest}=report(<<"listener">>,10,800000000,Started+1,Fresh),
+        finish(Timer,Latest),
+        expect_response(400)
+    end) end).
+
 two_second_delay_settles_under_three_seconds_test() ->
     with_membership(fun() -> with_state(fun(S) ->
         {noreply,Up}=report(<<"listener">>,1,2000000000,now_ms(),S),

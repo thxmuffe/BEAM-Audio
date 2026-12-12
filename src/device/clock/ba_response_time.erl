@@ -24,6 +24,10 @@
 -define(FRESH_MS,12000).
 -define(REPORT_REFRESH_MS,6000).
 -define(REPORT_CHANGE_NS,25000000).
+%% Cover the 10 s decrease window plus fresh Trickle reports (at most 3 s apart).
+-define(CALIBRATION_MS,16000).
+%% Stable reports must also refresh inside the 5 s initial warmup.
+-define(CALIBRATION_REFRESH_MS,1000).
 -define(SETTLE_UP_MS,5000).
 -define(SETTLE_DOWN_MS,10000).
 %% How long timings stay out after this Device's network changes or its audio
@@ -88,12 +92,10 @@ setting(#{state := State}=S) ->
     end.
 %% The setting a request asks for: {Ms, Automatic}, or an error.
 response_change(#{<<"selection">> := Selection},S) ->
-    {Current,Auto,_,_} = setting(S),
     case ba_privileges:holds(grant,S) orelse ba_privileges:holds(on_air,S) of
         false -> {error,forbidden};
         true ->
             case valid_selection(Selection) of
-                ok when Selection=:= <<"automatic">>,Auto -> {Current,true};
                 ok when Selection=:= <<"automatic">> -> {default(),true};
                 ok -> {Selection,false};
                 Error -> Error
@@ -107,9 +109,10 @@ response_change(#{<<"response_ms">> := Ms},S) ->
     end.
 select(Request,#{state := authorized}=S) ->
     {Current,Auto,_,_} = setting(S),
+    Recalibrate=maps:get(<<"selection">>,Request,undefined)=:= <<"automatic">>,
     case response_change(Request,S) of
         {error,_}=Error -> {Error,S};
-        {Current,Auto} -> {ok,S};
+        {Current,Auto} when not Recalibrate -> {ok,S};
         {Ms,Automatic} ->
             case ba_privileges:holds(grant,S) of
                 true ->
@@ -155,28 +158,38 @@ init([]) ->
     {{Ms,Auto,Revision,Ready},Writer}=gen_server:call(ba_session_scope:ref(ba_session),response_control),
     S=save(#{self => binary:encode_hex(Pub),offset_ms => Ms,automatic => Auto,revision => Revision,ready => Ready,
                observations => ba_observations:new(infinity),writer => Writer,requested => undefined,
-               warming => true,analysis => undefined,
+               warming => true,analysis => undefined,calibration_until => undefined,
                playback_states => #{},active => [],started => [],failed => false,receiver => undefined,
                revision_playback => 0,report_revision => 0,settle_until => 0,trickle => undefined,timer => undefined}),
     [Pid ! response_time_ready || Pid <- [ba_session_scope:whereis(ba_audio_receiver)],is_pid(Pid)],
-    {ok,S}.
+    {ok,calibration_reports(S)}.
 
 handle_call(_,_,S) -> {reply,{error,unsupported},S}.
 
 handle_cast({setting,{Ms,Auto,Revision,Ready},Writer},S) ->
     Changed=Revision=/=maps:get(revision,S) orelse Ms=/=maps:get(offset_ms,S)
-        orelse Writer=/=maps:get(writer,S),
+        orelse Auto=/=maps:get(automatic,S) orelse Writer=/=maps:get(writer,S),
     Next=S#{offset_ms := Ms,automatic := Auto,revision := Revision,ready := Ready,writer := Writer},
     Updated=case Changed of true -> Next#{requested := undefined};false -> Next end,
-    Armed=case Auto andalso not maps:get(automatic,S) of
-        true -> cancel_analysis(Updated#{warming := true});
+    %% Automatic is selected by writing its starting budget again, even if it
+    %% was already selected. Re-evaluate from fresh observations every time.
+    Reset=Auto andalso (not maps:get(automatic,S) orelse (Changed andalso Ms=:=default())),
+    Armed=case Reset of
+        true -> cancel_analysis(Updated#{warming := true,observations := ba_observations:new(infinity)});
         false -> Updated
     end,
-    {noreply,save(adjust(Armed))};
+    Collect=case Changed of true -> calibration_reports(Armed);false -> Armed end,
+    Measured=case Changed andalso Auto andalso maps:get(active,Collect)=/=[] of
+        true -> request_measure(report,Collect);
+        false -> Collect
+    end,
+    {noreply,save(adjust(Measured))};
 handle_cast({reported,Author,#{<<"count">> := N,<<"sum_ns">> := Sum,<<"revision">> := Rev}},S) ->
     {noreply,save(adjust(observe(Author,{N,Sum},Rev,S)))};
 handle_cast(network_changed,S) ->
-    {noreply,request_measure(discard,S#{settle_until := now_utc()+?SETTLE_MS})};
+    Next=calibration_reports(S),
+    {noreply,request_measure(discard,Next#{settle_until := now_utc()+?SETTLE_MS,
+        calibration_until => now_ms()+?SETTLE_MS+?CALIBRATION_MS})};
 handle_cast({activity,Pid,Known,Active,Failed},#{receiver := Receiver}=S) ->
     Next=case Receiver of
         {Pid,_} -> S;
@@ -242,7 +255,10 @@ local_playback(Known,Active,Failed,#{active := Old,started := Previous,failed :=
 
 %% ---- Reporting (Trickle) -------------------------------------------------------
 %% One timer per listening Device, from its first playback to its last.
-start_reporting(S) -> schedule(S#{trickle := ba_trickle:new(?IMIN_MS,?IMAX_MS,1,now_ms())}).
+start_reporting(S) -> schedule((calibration_reports(S))#{trickle := ba_trickle:new(?IMIN_MS,?IMAX_MS,1,now_ms())}).
+calibration_reports(#{automatic := true}=S) ->
+    maps:remove(last_sent,S#{calibration_until => now_ms()+?CALIBRATION_MS});
+calibration_reports(S) -> S#{calibration_until => undefined}.
 stop(#{timer := Timer}=S) ->
     cancel_report_timer(Timer),
     maps:remove(last_sent,S#{trickle := undefined,timer := undefined}).
@@ -257,11 +273,10 @@ cancel_report_timer(undefined) -> ok;
 cancel_report_timer({_,Timer}) -> erlang:cancel_timer(Timer).
 
 %% This Device's newest batch, kept locally. While the network settles the
-%% batch is measured and discarded. The Session hears it only as a cry for
-%% help: when this delay with Automatic's margin is above the Response time in
-%% force, so the setting must rise. Otherwise the Device stays quiet, also
-%% while it plays; a cry repeats only if the delay changes or ?REPORT_REFRESH_MS
-%% passes. Lowering uses the writer's own measurements.
+%% batch is measured and discarded. During a bounded Automatic calibration
+%% window all listeners share fresh measurements, including healthy ones, so
+%% a capture-only writer can lower the budget. Afterwards only cries for a
+%% higher setting are sent. Equal samples are rate-limited in both cases.
 report(Measurement,S) ->
     case {Measurement,now_utc() < maps:get(settle_until,S)} of
         {{0,_},_} -> S;
@@ -274,9 +289,14 @@ report(Measurement,S) ->
                 Current when is_integer(Current) -> Target>Current+Threshold;
                 _ -> true
             end,
-            Send=Help andalso case maps:get(last_sent,S,undefined) of
+            Calibrating=maps:get(automatic,S) andalso case maps:get(calibration_until,S,undefined) of
+                Until when is_integer(Until) -> Now<Until;
+                _ -> false
+            end,
+            Refresh=case Calibrating of true -> ?CALIBRATION_REFRESH_MS;false -> ?REPORT_REFRESH_MS end,
+            Send=(Help orelse Calibrating) andalso case maps:get(last_sent,S,undefined) of
                 undefined -> true;
-                {Previous,At,_} -> abs(Mean-Previous)>=?REPORT_CHANGE_NS orelse Now-At>=?REPORT_REFRESH_MS
+                {Previous,At,_} -> abs(Mean-Previous)>=?REPORT_CHANGE_NS orelse Now-At>=Refresh
             end,
             Next=case Send of
                 true ->

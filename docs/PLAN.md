@@ -1,5 +1,30 @@
 # Current plan
 
+## Automatic Response-time recalibration — 2026-12-12
+
+Live diagnosis: Automatic is on, both Macs are playing with local measured
+means around 70–80 ms, and the iPhone is the only grant holder/writer. The
+iPhone is broadcasting but not playing. Healthy listeners only gossip a delay
+when they need an increase; lowering relies on the writer's own fresh samples.
+Consequently a non-listening writer cannot collect the fresh low-delay evidence
+needed to lower the current value. The iPhone's nonzero displayed average can
+still represent older, decaying observations rather than a fresh control input.
+
+Implemented: every Automatic selection resets to 1500 ms and publishes a fresh
+setting revision, even if it is already selected. The initial calibration is
+restarted with old observations cleared. Listeners share healthy measurements
+in a bounded 16-second window, rate-limited through the existing Trickle timer,
+so the writer does not need its own playback samples. Normal increases and the
+400 ms Automatic floor are retained. The UI also accepts tapping the already
+selected Automatic radio and waits for a new revision to confirm the request.
+
+All 19 policy tests pass. A four-Device CLI test passed the exact 350 ms / two
+seconds / Automatic sequence, repeated selections at 1500 and 400 ms, and a
+request from a non-grant on-air listener to the capture-only grant holder.
+All listeners followed the recalibrated 400 ms setting. Participating runtimes
+and the shared UI need rebuilding; no live settings or app deployment changed.
+Continuous recalibration during quiet periods is not added by this change.
+
 ## 20 ms receive batching — 2026-12-12
 
 Implemented `audio_packet_batch_ms => 20` in the shared runtime config, under

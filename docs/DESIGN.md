@@ -205,9 +205,13 @@ The engine follows it by changing rate, never by a step.
 plus the Response time.
 - It is a Session setting: `response_ms` from 0 to 5,000, plus whether it is Automatic.
 - New Sessions start Automatic at 1,500 ms. OpenSound offers Automatic, 350 ms and 5 s.
+- Every selection of Automatic starts a fresh calibration at 1,500 ms, including
+  selecting it again while it is already active. Old calibration samples are cleared.
 - Each playing Device measures, in its engine, how late audio arrives. It reports to the
-  Session only when its delay plus a margin is above the current setting, so a Device
-  whose audio arrives in time stays silent.
+  Session during a bounded 16 s calibration window, including low-delay samples,
+  so a broadcasting/non-listening grant holder can adjust the setting. Equal reports
+  are rate-limited to once per second and follow the existing Trickle schedule.
+  After calibration, it reports only when delay plus a margin exceeds the setting.
 - Automatic takes the slowest listener's recent average `d`, aims at `d + margin` with
   `margin = 300 × ln(1 + d/200)` ms, stays within 400 ms to 5 s, and rises at once but
   falls only after the lower value has held for 10 s.

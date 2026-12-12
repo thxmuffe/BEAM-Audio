@@ -33,6 +33,14 @@ this is not evidence about physical speakers or wide-area networks. Build the
 core, native engine and local Reception first. CLI replies/logs remain under
 `builds/test-artifacts/audio-backup-*`; all test Devices and fixtures stop on exit.
 
+`--automatic-calibration` reuses that CLI-only fixture to reproduce a capture-only
+controller with three listeners: set 350 ms, wait two seconds, select Automatic
+twice while it shows 1500 ms, and require a fresh calibration to 400 ms. It also
+reselects Automatic at 400 ms and requests a round from an on-air listener that
+does not hold grant, confirming the separate controller applies it and all
+listeners follow. Policy/propagation are asserted; changing the budget can
+intentionally reposition playback. The runner registers this variant separately.
+
 ## Run the registered tests
 
 Run `python3 scripts/run-tests.py` from this repository, or open the sibling
