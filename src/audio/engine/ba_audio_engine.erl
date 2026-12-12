@@ -67,6 +67,7 @@ init(Opts) ->
         undefined -> _=ba_published_state:open(ba_audio_connection_stats);
         _ -> ok
     end,
+    T0=erlang:monotonic_time(millisecond),
     Target=ba_audio_engine_transport:target(),
     {Kind,Port,Crash}=ba_audio_engine_transport:connect(Target,Opts#{executable => maps:get(executable,Opts,executable())}),
     S=#{port => Port,kind => Kind,target => Target,owner => maps:get(owner,Opts),crash_file => Crash,next => 1,calls => #{},revision => 0,
@@ -77,7 +78,9 @@ init(Opts) ->
         true -> report(iolist_to_binary(["Audio engine crashed in the previous run.\n",crash_text(Crash)]));
         false -> ok
     end,
+    T1=erlang:monotonic_time(millisecond),
     {ok,#{version := 1}=Hello}=sync(ba_audio_engine_transport:hello(Target),S),
+    T2=erlang:monotonic_time(millisecond),
     %% An old binary ignores unknown arguments: never let a null-output test
     %% silently use hardware. Confirm before creating any speakers/captures.
     case maps:get(output,Opts,ba_settings:app(audio_output,device)) of
@@ -95,6 +98,10 @@ init(Opts) ->
     end,
     {ok,_}=sync(#{op => recovery_config,fraction => Fraction},S),
     S1=map_clock(first,S#{listeners => #{}}),
+    %% Start-up runs inside the supervisor: report which phase kept the Device waiting.
+    T3=erlang:monotonic_time(millisecond),
+    ba_chat:notice(audio_engine,start,iolist_to_binary(io_lib:format(
+        "Audio engine started in ~b ms (connect ~b, hello ~b, setup+clock ~b).",[T3-T0,T1-T0,T2-T1,T3-T2])),debug),
     %% A new Session engine must receive the current output hold even if
     %% playback intent did not change.
     [Pid ! audio_engine_ready || maps:get(owner,Opts)=:=undefined,
