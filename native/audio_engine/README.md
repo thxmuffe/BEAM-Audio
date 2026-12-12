@@ -78,7 +78,9 @@ transport, decoded tone levels and output stop/restart without speaker hardware.
   primary-first with the existing RTT-timed retry rounds, 16-request limit and
   playback-deadline guard. The fallback packet-loop wait is 2 ms.
   `audio_packet_wait_experiment`, enabled in the shared master config, uses interruptible, deadline-limited waits up to
-  half the configured recovery threshold; see the [CLI guide](../../src/cli/README.md#system-level-recovery-configuration-and-trace-chat)
+  half the configured recovery threshold, with ordinary RTP receive batching
+  capped by `audio_packet_batch_ms` (default 20 ms). Control/timing and recovery
+  remain responsive; zero disables batching. See the [CLI guide](../../src/cli/README.md#system-level-recovery-configuration-and-trace-chat)
   for configuration and `packet_worker` debug counters. Normal gaps
   can track up to the existing 256 pending sequences, sending at most 64 per
   NACK, so long-threshold catch-up is not silently limited to 64 sequences.

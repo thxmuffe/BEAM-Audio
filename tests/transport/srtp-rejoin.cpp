@@ -105,12 +105,46 @@ void check_packet_wake() {
     check(signalled, "notification did not interrupt a sleeping worker");
 }
 
+void check_media_batching() {
+    using namespace std::chrono;
+    ba::Ice ice;
+    uint8_t packet[ba::SenderReport]{};
+    ba::write_rtp(packet, 1, 192, Ssrc);
+    ice.batch_media(true);
+    ice.push(3, reinterpret_cast<const char *>(packet), sizeof(packet));
+    check(!ice.wait(milliseconds(1)), "ordinary RTP interrupted a media batch");
+    ba::Ice::Inbound in;
+    check(ice.pop(in) && in.conn == 3 && in.host_ns == 0 && in.data[1] == 96,
+          "batching lost packet bytes, origin or arrival time");
+    ba::write_report(packet, {Ssrc, 192, 1000000000}, 1, 4);
+    ice.push(3, reinterpret_cast<const char *>(packet), sizeof(packet));
+    check(ice.wait(milliseconds(100)) && ice.pop(in), "timing report waited for a batch");
+    memcpy(packet, "BANK", 4);
+    ice.push(3, reinterpret_cast<const char *>(packet), sizeof(packet));
+    check(ice.wait(milliseconds(100)) && ice.pop(in), "recovery request waited for a batch");
+    ice.wake(ba::Ice::control);
+    check(ice.wait(milliseconds(100)), "control command waited for a batch");
+    ice.wake(ba::Ice::capture);
+    check(ice.wait(milliseconds(100)), "capture waited for a receive batch");
+    ba::write_rtp(packet, 2, 384, Ssrc);
+    ice.batch_media(false);  // pending recovery / a short Response time
+    ice.push(3, reinterpret_cast<const char *>(packet), sizeof(packet));
+    check(ice.wait(milliseconds(100)) && ice.pop(in), "urgent RTP repair did not wake immediately");
+    ice.batch_media(true);
+    for (int i = 0; i < 512; ++i) ice.push(3, reinterpret_cast<const char *>(packet), sizeof(packet));
+    check(ice.wait(milliseconds(100)), "queue pressure did not interrupt batching");
+    for (int i = 0; i < 512; ++i) check(ice.pop(in), "pressure wake lost queued media");
+    check(ice.queue_stats().at("deferred_media") > 0 && ice.queue_stats().at("pressure_wakes") > 0 &&
+          ice.queue_stats().at("dropped") == 0, "batching queue accounting");
+}
+
 void check_arrival_recovery() {
     ba::Arrival arrival(48000);
     for (unsigned i = 0; i <= 100; ++i) arrival.received(uint16_t(65500 + i), 1000000000ull + i * 4000000ull, 1);
     const auto stats = arrival.status(1400000000, 200);
     check(stats.at("samples") == 100 && stats.at("mean_interval_ms") == 4.0, "arrival cadence measurement");
     check(arrival.wait_ns(1400000000, 200, 1e30) == 20000000, "wait must be half the 40 ms threshold");
+    check(arrival.wait_ns(1400000000, 20, 1e30) == 2000000, "batching must not impose a 20 ms Response-time floor");
     check(arrival.wait_ns(1435000000, 200, 1e30) == 5000000, "wait crossed the recovery deadline");
     check(arrival.wait_ns(1440000000, 200, 1e30) == 2000000, "overdue stream lost its recovery polling");
     check(arrival.wait_ns(1400000000, 5000, 1e30) == 500000000, "long response did not permit a longer wait");
@@ -162,6 +196,7 @@ void check_arrival_recovery() {
 int main() {
     try {
         check_packet_wake();
+        check_media_batching();
         check_arrival_recovery();
         check(srtp_init() == srtp_err_status_ok, "SRTP init failed");
         auto sender = ba::make_srtp(Ssrc, Key);

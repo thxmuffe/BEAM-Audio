@@ -1,5 +1,41 @@
 # Current implementation and validation
 
+## 20 ms native receive batching — 2026-12-12
+
+- Shared config now supplies `audio_packet_batch_ms => 20` (integer 0–1000,
+  engine startup; zero restores immediate RTP wake-ups). It takes effect only
+  with `audio_packet_wait_experiment` enabled. The native queue preserves packet
+  bytes and original arrival times. No PCM/encoded media crosses Erlang.
+- The packet worker sleeps through ordinary RTP arrivals for at most the batch
+  window, half the configured secondary-switch threshold, and the next native
+  stream deadline. Pending recovery or a wait of 2 ms or less restores immediate
+  RTP wake-ups. Timing/recovery requests, capture, commands and half-full-queue
+  pressure wake immediately. Hardware callbacks and packet sizes are unchanged.
+  This batches media processing, not the connectivity thread or radio interrupts.
+- `packet_worker` adds configured batch time, media packets/batches, maximum
+  batch, cumulative/mean/maximum queue time and native queue deferral/pressure/drop
+  counts. Native component checks passed for coalescing, timestamps, timing/NACK/
+  capture/control bypass, urgent RTP and queue pressure. A 20 ms Response-time
+  case reduces the wait to 2 ms, so batching does not impose a 20 ms minimum.
+- Core Erlang compilation, macOS native build, config/syntax checks passed.
+  Built the engine separately at `builds/test-artifacts/packet-batch-engine/` to
+  avoid replacing the user's currently playing executable.
+- CLI-only four-Device test at 200 ms passed with 20 ms batching: baseline cadence,
+  50/500/5000 ms interruptions, first backup in 25.3–39.1 ms, primary promotion
+  within 4 s, retained primary after restoration, periodic debug chat and zero
+  additional missing frames/late packets/playback jumps at all three listeners.
+  No native queue drops. Artifacts: `builds/test-artifacts/audio-backup-mnr5o_m_/`.
+- A separate immediate-arrival baseline (`--packet-batch-ms 0 --baseline-only`)
+  passed using the same engine and 200 ms Response time. Receiver turns:
+  236–258/s without batching versus 54–56/s with 20 ms batching (about 78% fewer).
+  Media packets/batch: 1.11–1.35 versus 5.01–5.27. Mean queue time: 0.01–0.02 ms
+  versus 10.54–10.76 ms. Sender turns stayed about 112–113/s; capture is not batched.
+  Baseline artifacts: `builds/test-artifacts/audio-backup-p7og1qr7/`.
+
+Not deployed or enabled in the user's already-running engine; no Device/app
+restart, product build, commit or push. iPhone/Linux/Windows, 10-Device sweep,
+physical speaker timing and power savings are not validated in this change.
+
 ## Reception lookup excludes disconnected contacts — 2026-12-12
 
 - Live public CLI inspection confirmed Mac Web and Mac were working neighbours
@@ -84,6 +120,20 @@
   turns/s and about 3 timeouts/s. Sender turns fell from about 397 to 112/s.
   Baseline artifacts: `builds/test-artifacts/audio-backup-15p0ocjg/`. Measurements
   are short local runs, not battery or physical-speaker measurements.
+- Before receive batching, a read-only live Mac Web sample while the iPhone streamed audio: three public
+  CLI `audio_streams` snapshots across 20.203 s confirmed `experiment: true`,
+  Response time 1500 ms and preferred maximum wait 150 ms (deadlines can shorten
+  it). Wait-time delta 20,000.366 ms (98.995% of elapsed), work-time delta
+  199.964 ms, 5,407 turns, 5,347 signalled returns and 60 timeout returns
+  (2.97/s). Mean wait 3.699 ms. Notifications: 5,208 network, 189 control,
+  zero capture. Source notifications can coalesce; they are not wake counts.
+  Playback advanced 5,050 packets and 20,203 ms in its longest continuous run;
+  missing frames, late packets and jumps each increased by zero. Raw bounded
+  snapshots and derived intervals are in
+  `builds/test-artifacts/packet-wait-live-iha8r2n6/{samples,summary}.json`.
+  No configuration changes, engine restart or extra measurement process.
+  Wait/work are elapsed-time accounting, not OS CPU or battery measurements;
+  no other engine thread or iPhone thread was sampled.
 
 Not validated on iPhone, Linux or Windows; no product-app build/deployment or
 commit. Packet batching and radio power management are separate future work.

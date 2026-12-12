@@ -1,5 +1,23 @@
 # Current plan
 
+## 20 ms receive batching — 2026-12-12
+
+Implemented `audio_packet_batch_ms => 20` in the shared runtime config, under
+the existing wait experiment. Ordinary RTP can queue without waking the packet
+worker for each arrival. Recovery/playback/probe budgets shorten the window;
+pending repair, timing/recovery requests, capture and control remain responsive.
+It adds up to the configured window per receiving/forwarding hop, not a fixed
+minimum Response time. Native counters expose actual batch sizes, queue time,
+deferred notifications, pressure wakes and queue drops. Zero disables batching.
+
+An isolated native build and component checks passed. The four-Device 200 ms
+CLI recovery test passed with 20 ms batching and no additional playback errors,
+including 50/500/5000 ms faults and primary promotion/retention. A separate
+zero-batching baseline passed: receiver turns fell from 236–258/s to 54–56/s,
+with about five media packets/batch and 10.5–10.8 ms mean queue time. No running
+app/Device was restarted or updated; iPhone/Linux/Windows and battery validation
+remain open. The next product/native-engine build is needed to use batching.
+
 ## Reception discovery after shutdowns — 2026-12-12
 
 Fixed the service lookup to exclude disconnected/dead socket owners before
@@ -52,6 +70,13 @@ including 50/500/5000 ms outages and sustained primary promotion. Local polling
 timeouts fell substantially; physical-device battery savings and iOS, Linux and
 Windows validation remain open. Packet batching/battery optimisation remains
 to be considered separately; do not infer radio sleep from packet-thread waits.
+
+Before receive batching, a read-only 20.2-second live Mac Web sample during iPhone audio playback
+confirmed the experiment enabled at 1500 ms Response time: the packet worker
+spent 99.0% of the interval in its event wait, averaging 3.70 ms per wait, with
+about three timer expirations per second and no playback-error counter increases.
+See PROGRESS and the retained native counter samples. This does not measure
+battery use or the iPhone's own thread waiting.
 
 ## Opt-in Device runtime measurements — 2026-12-12
 

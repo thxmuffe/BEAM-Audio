@@ -211,6 +211,9 @@ struct Engine {
     uint64_t packet_turns = 0, packet_timeouts = 0, packet_signals = 0;
     uint64_t packet_wait_ns = 0, packet_work_ns = 0, packet_max_wait_ns = 0;
     uint64_t packet_max_overshoot_ns = 0, packet_wait_limit_ns = 2000000;
+    int packet_batch_ms = 20;  // packet thread only; zero restores arrival wake-ups
+    uint64_t media_packets = 0, media_batches = 0, media_max_batch = 0;
+    uint64_t media_queue_ns = 0, media_max_queue_ns = 0;
     std::thread packet_thread;
     explicit Engine(Shell &s) : shell(s) {}
 
@@ -239,7 +242,12 @@ struct Engine {
                 {"wait_ms", double(packet_wait_ns) / 1e6}, {"work_ms", double(packet_work_ns) / 1e6},
                 {"max_wait_ms", double(packet_max_wait_ns) / 1e6},
                 {"max_overshoot_ms", double(packet_max_overshoot_ns) / 1e6},
-                {"wait_limit_ms", double(packet_wait_limit_ns) / 1e6}, {"notifications", ice.wake_counts()}};
+                {"wait_limit_ms", double(packet_wait_limit_ns) / 1e6}, {"notifications", ice.wake_counts()},
+                {"batch_ms", packet_batch_ms}, {"media_packets", media_packets}, {"media_batches", media_batches},
+                {"max_batch_packets", media_max_batch},
+                {"media_queue_ms", double(media_queue_ns) / 1e6},
+                {"mean_media_queue_ms", media_packets ? double(media_queue_ns) / media_packets / 1e6 : 0},
+                {"max_media_queue_ms", double(media_max_queue_ns) / 1e6}, {"network_queue", ice.queue_stats()}};
     }
 
     void packet_loop() {
@@ -261,7 +269,16 @@ struct Engine {
             const auto now = std::chrono::steady_clock::now();
             while (!retired.empty() && retired.front().first <= now) retired.front().second(), retired.pop_front();
             if (stopping.load()) return;
-            for (Ice::Inbound in; ice.pop(in);) receive(in.data, in.size, in.conn, in.host_ns);
+            uint64_t batch = 0;
+            for (Ice::Inbound in; ice.pop(in);) {
+                if (is_rtp_media(in.data, in.size)) {
+                    const uint64_t queued = host_now_ns() - in.host_ns;
+                    ++batch, ++media_packets, media_queue_ns += queued;
+                    media_max_queue_ns = std::max(media_max_queue_ns, queued);
+                }
+                receive(in.data, in.size, in.conn, in.host_ns);
+            }
+            if (batch) ++media_batches, media_max_batch = std::max(media_max_batch, batch);
             for (auto &slot : receivers)
                 if (Receiver *s = slot.load()) {
                     s->send_nacks(ice), s->send_probe(ice);
@@ -276,11 +293,19 @@ struct Engine {
                 if (Sender *s = senders[i].load()) s->drain(capture_rings[i], clock);
             const uint64_t before_wait = host_now_ns();
             uint64_t limit = 2000000;
+            bool batching = false;
             if (packet_wait_experiment.load(std::memory_order_relaxed)) {
                 limit = 1000000000;  // no streams: the reporter/commands still wake us
                 for (auto &slot : receivers)
-                    if (Receiver *s = slot.load()) limit = std::min(limit, s->packet_wait_ns(before_wait));
+                    if (Receiver *s = slot.load()) {
+                        limit = std::min(limit, s->packet_wait_ns(before_wait));
+                        batching = packet_batch_ms > 0;
+                    }
+                if (batching) limit = std::min(limit, uint64_t(packet_batch_ms) * 1000000);
             }
+            // Pending repairs already cap the wait at 2 ms: RTP repairs then
+            // wake immediately, just like NACKs, clock probes and commands.
+            ice.batch_media(batching && limit > 2000000);
             if (!retired.empty()) {
                 const auto remaining = std::chrono::duration_cast<std::chrono::nanoseconds>(retired.front().first - std::chrono::steady_clock::now()).count();
                 limit = std::min(limit, uint64_t(std::max<int64_t>(0, remaining)));
@@ -377,8 +402,13 @@ struct Engine {
             const double fraction = c.at("fraction");
             if (!std::isfinite(fraction) || fraction < 0 || fraction > 1) fail("secondary-switch-fraction must be >= 0 and <= 1");
             recovery_fraction = fraction;
-            on_packet_thread([&] { packet_wait_experiment.store(c.value("packet_wait_experiment", false)); });
-            return {{"fraction", fraction}, {"packet_wait_experiment", packet_wait_experiment.load()}};
+            const int batch = c.value("packet_batch_ms", 20);
+            if (batch < 0 || batch > 1000) fail("audio_packet_batch_ms must be 0–1000");
+            on_packet_thread([&] {
+                packet_wait_experiment.store(c.value("packet_wait_experiment", false));
+                packet_batch_ms = batch;
+            });
+            return {{"fraction", fraction}, {"packet_wait_experiment", packet_wait_experiment.load()}, {"packet_batch_ms", batch}};
         }
         if (op == "hello") return {{"version", 1}, {"codec", "flac"}, {"block_frames", Block}, {"bits", Bits}, {"output_backend", shell.output_backend()}, {"engine_host", shell.host()}};
         if (op == "clock") {

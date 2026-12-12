@@ -247,10 +247,21 @@ to restore 2 ms polling. Without a configured value the engine still defaults to
 For received streams its maximum wait is half `Response time * secondary-switch-fraction`:
 normally 20 ms at 200 ms Response time. Recovery/probe deadlines shorten it;
 pending recovery retains the existing 2 ms checks. A zero fraction retains
-2 ms polling. Packets, capture callbacks and commands wake the thread immediately;
-hardware playback callbacks are unchanged. Without receivers it can wait up to
-one second, interrupted by capture, network traffic, control or the reporter.
-This changes idle polling, not audio packet sizes or radio power settings.
+2 ms polling. With the experiment enabled, `audio_packet_batch_ms => 20` also
+caps receive batching at 20 ms (integer 0–1000; loaded at engine start).
+Ordinary RTP packets accumulate in the native queue without waking the packet
+thread for each arrival. Their original arrival timestamps are preserved.
+Set `audio_packet_batch_ms => 0` to restore immediate arrival wake-ups while
+keeping the longer idle wait. Set it with `beamaudio config set audio_packet_batch_ms 20`.
+
+Timing reports, probes, recovery requests, capture callbacks and control wake
+immediately. Pending recovery or a wait budget of 2 ms or less disables RTP
+batching too; queue pressure also wakes early. Thus 20 ms is a maximum added
+processing delay per receiving/forwarding hop, not a minimum Response time.
+Delays through relays accumulate. Hardware playback callbacks and packet sizes
+are unchanged. Without receivers the thread can wait up to one second, interrupted
+by capture, network traffic, control or the reporter. This does not change radio
+power settings or coalesce network-driver wake-ups.
 
 `audio_streams.packet_worker` and the measurement process's `audio.packet_worker`
 contain cumulative `turns`, `timeouts`, `signalled`, `wait_ms`, `work_ms`, maximum
@@ -258,9 +269,16 @@ wait/timeout overshoot, current `wait_limit_ms`, host timestamp and notification
 counts by `network`, `capture` and `control`. Notification counts include coalesced
 signals; they are not wake-up counts. Compare snapshots to obtain rates. Intentional
 waiting is excluded from the engine's stall counter; timeout overshoot still counts.
+Batch diagnostics include `batch_ms`, wire `media_packets`, `media_batches`,
+`max_batch_packets`, total/mean/max media queue time and `network_queue` state
+(`batching`, `deferred_media`, pressure wakes and dropped packets). Counts include
+duplicate/rejected wire media; playback correctness remains separate. Queue
+times include scheduling/processing delays and can exceed the requested wait.
 Use `python3 tests/control/audio-backup-integration.py --packet-wait-experiment`
-to test recovery with it enabled (also supports `--stream-sweep`). Fewer idle
-wake-ups are measurable; battery savings require separate device measurements.
+to test recovery with 20 ms batching enabled (also supports `--stream-sweep`).
+`--packet-batch-ms 0 --baseline-only --packet-wait-experiment` measures the
+immediate-arrival baseline. Engine wake-ups are measurable; battery savings
+require separate device measurements.
 
 A Device gossips its 15-second audio report only while its `debug` setting is
 on (default off, so large Sessions carry no diagnostic traffic). The chat's

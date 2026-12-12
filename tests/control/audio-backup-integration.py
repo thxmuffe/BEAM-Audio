@@ -32,11 +32,14 @@ def main():
     parser.add_argument("--response-ms", type=int, default=200)
     parser.add_argument("--recovery-fraction", type=float, default=.2)
     parser.add_argument("--packet-wait-experiment", action="store_true", help="enable interruptible waits up to half the recovery threshold")
+    parser.add_argument("--packet-batch-ms", type=int, default=20, help="maximum receive batching window; 0 wakes for every arrival")
     args = parser.parse_args()
     if args.stream_sweep and args.response_ms != 200:
         parser.error("the stream sweep uses a fixed 200 ms response")
     if not (20 <= args.response_ms <= 5000 and 0 <= args.recovery_fraction <= 1):
         parser.error("use 20–5000 ms response and 0 <= recovery fraction <= 1")
+    if not 0 <= args.packet_batch_ms <= 1000:
+        parser.error("use 0–1000 ms receive batching")
     artifacts = ROOT / "builds/test-artifacts"
     artifacts.mkdir(parents=True, exist_ok=True)
     output = Path(tempfile.mkdtemp(prefix="audio-backup-", dir=artifacts))
@@ -53,6 +56,7 @@ def main():
         'broadcast_capture_source => <<"tone">>,'
         f"'secondary-switch-fraction' => {args.recovery_fraction},"
         f"audio_packet_wait_experiment => {str(args.packet_wait_experiment).lower()},"
+        f"audio_packet_batch_ms => {args.packet_batch_ms},"
         f"clock_reference => {{ntp,\"127.0.0.1\",{sntp.port}}}"))
     env = dict(os.environ, BA_CLI_HOME=str(home), BA_DEFAULT_SETTINGS=str(settings))
     sequence = 0
@@ -99,17 +103,28 @@ def main():
         for name in names:
             a, b = before[name], after[name]
             assert b["experiment"] == args.packet_wait_experiment, (name, b)
+            assert b["batch_ms"] == args.packet_batch_ms, (name, b)
+            assert b["network_queue"]["dropped"] == a["network_queue"]["dropped"], (name, a, b)
             assert b["wait_ms"] > a["wait_ms"] and b["turns"] > a["turns"], (name, a, b)
             if args.packet_wait_experiment:
                 source = "capture" if name == "sender" else "network"
                 assert b["notifications"][source] > a["notifications"][source], (name, b)
                 if name != "sender" and args.recovery_fraction > 0:
                     assert b["wait_limit_ms"] <= args.response_ms * args.recovery_fraction / 2 + .001, (name, b)
+                    if min(args.packet_batch_ms, args.response_ms * args.recovery_fraction / 2) > 2:
+                        assert b["network_queue"]["deferred_media"] > a["network_queue"]["deferred_media"], (name, a, b)
+                        assert b["wait_limit_ms"] <= args.packet_batch_ms + .001, (name, b)
             seconds = (b["host_ns"] - a["host_ns"]) / 1e9
             print(f"Worker {name}: {(b['turns']-a['turns'])/seconds:.0f} turns/s, "
                   f"{(b['timeouts']-a['timeouts'])/seconds:.0f} timeouts/s, "
                   f"wait limit {b['wait_limit_ms']:.2f} ms, "
                   f"max overshoot {b['max_overshoot_ms']:.2f} ms", flush=True)
+            if name != "sender":
+                packets = b["media_packets"] - a["media_packets"]
+                batches = b["media_batches"] - a["media_batches"]
+                queued = b["media_queue_ms"] - a["media_queue_ms"]
+                assert packets > 0 and batches > 0, (name, a, b)
+                print(f"  {packets/batches:.2f} media packets/batch, {queued/packets:.2f} ms mean queue time", flush=True)
 
     def continuity(before, after, phase):
         for name in names[1:]:

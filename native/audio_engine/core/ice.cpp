@@ -1,4 +1,5 @@
 #include "ice.h"
+#include "net.h"
 
 #include <cstdio>
 #include <cstdlib>
@@ -181,7 +182,16 @@ void Ice::push(ConnId id, const char *data, size_t size) {
     slot.conn = id, slot.size = uint16_t(size), slot.host_ns = arrived;
     memcpy(slot.data, data, size);
     written_.store(w + 1, std::memory_order_release);
-    wake(network);
+    wake_counts_[network].fetch_add(1, std::memory_order_relaxed);
+    if (batch_media_.load(std::memory_order_acquire) && is_rtp_media(slot.data, int(size))) {
+        // A busy receiver may shorten the window; never wait for a full queue.
+        if (w + 1 - read_.load(std::memory_order_acquire) < Slots / 2) {
+            deferred_media_.fetch_add(1, std::memory_order_relaxed);
+            return;
+        }
+        pressure_wakes_.fetch_add(1, std::memory_order_relaxed);
+    }
+    wake_.signal();
 }
 
 void Ice::wake(WakeReason reason) noexcept {
@@ -191,6 +201,11 @@ void Ice::wake(WakeReason reason) noexcept {
 
 json Ice::wake_counts() const {
     return {{"network", wake_counts_[network].load()}, {"capture", wake_counts_[capture].load()}, {"control", wake_counts_[control].load()}};
+}
+
+json Ice::queue_stats() const {
+    return {{"batching", batch_media_.load()}, {"deferred_media", deferred_media_.load()},
+            {"pressure_wakes", pressure_wakes_.load()}, {"dropped", dropped_.load()}};
 }
 
 void Ice::on_recv(juice_agent_t *, const char *data, size_t size, void *user) {

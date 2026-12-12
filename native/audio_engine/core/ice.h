@@ -49,6 +49,11 @@ class Ice {
         uint8_t data[1500];
     };
     bool pop(Inbound &out);
+    // Connectivity thread: queue bytes with their original arrival timestamp.
+    void push(ConnId id, const char *data, size_t size);
+    // Packet thread: ordinary RTP may accumulate until the next bounded turn.
+    void batch_media(bool enabled) { batch_media_.store(enabled, std::memory_order_release); }
+    json queue_stats() const;
     // Any producer can interrupt the packet thread's wait (including capture).
     enum WakeReason { network, capture, control, WakeReasons };
     void wake(WakeReason reason) noexcept;
@@ -71,13 +76,14 @@ class Ice {
     static void on_candidate(juice_agent_t *agent, const char *, void *user);
     static void describe(juice_agent_t *agent, Conn *conn);
     static void on_recv(juice_agent_t *agent, const char *data, size_t size, void *user);
-    void push(ConnId id, const char *data, size_t size);
 
     std::mutex mutex_;  // guards conns_ (create/destroy vs send)
     std::map<ConnId, std::unique_ptr<Conn>> conns_;
     static constexpr uint32_t Slots = 1024;
     std::unique_ptr<std::array<Inbound, Slots>> queue_{new std::array<Inbound, Slots>()};
     std::atomic<uint64_t> written_{0}, read_{0}, dropped_{0};
+    std::atomic<bool> batch_media_{false};
+    std::atomic<uint64_t> deferred_media_{0}, pressure_wakes_{0};
     PacketWake wake_;
     std::array<std::atomic<uint64_t>, WakeReasons> wake_counts_{};
 };

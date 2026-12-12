@@ -98,8 +98,13 @@ init(Opts) ->
         true -> ok;
         false -> error({invalid_audio_packet_wait_experiment,PacketWait})
     end,
+    BatchMs=ba_settings:app(audio_packet_batch_ms,20),
+    case is_integer(BatchMs) andalso BatchMs>=0 andalso BatchMs=<1000 of
+        true -> ok;
+        false -> error({invalid_audio_packet_batch_ms,BatchMs})
+    end,
     {ok,_}=sync(#{op => recovery_config,fraction => Fraction,
-                 packet_wait_experiment => PacketWait},S),
+                 packet_wait_experiment => PacketWait,packet_batch_ms => BatchMs},S),
     S1=map_clock(first,S#{listeners => #{}}),
     %% A new Session engine must receive the current output hold even if
     %% playback intent did not change.

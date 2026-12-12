@@ -46,6 +46,12 @@ struct Report {
 };
 // An RTCP packet on a muxed connection: version 2, packet type 192-223.
 inline bool is_rtcp(const uint8_t *packet, int size) { return size >= 8 && (packet[0] >> 6) == 2 && packet[1] >= 192 && packet[1] <= 223; }
+// Scheduling hint only. Authentication and complete parsing still happen on
+// the packet thread; control/timing packets must never wait for an audio batch.
+inline bool is_rtp_media(const uint8_t *packet, int size) {
+    uint32_t ssrc;
+    return rtp_ssrc(packet, size, ssrc) && !is_rtcp(packet, size);
+}
 void write_report(uint8_t *packet, const Report &report, uint32_t packets, uint32_t octets);
 // Parses a decrypted sender report.
 bool parse_report(const uint8_t *packet, int size, Report &out);
