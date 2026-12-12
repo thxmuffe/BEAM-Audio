@@ -275,3 +275,21 @@ carries them as `audio.measure`, so a `beamaudio measure` run with the `audio`
 source records them. The iOS broadcast extension feeds it what ReplayKit
 delivers, to tell "no audio buffers" from "buffers of silence". Audio payloads
 never leave native code.
+
+## iPhone: the Music app is silent in a system broadcast
+
+Measured 2026-12-12 with the feed counters in the iPhone's 15-second chat
+status (`Feed: app N buf, Z/S non-zero, ...`). With the Music app playing a
+local, synced, non-DRM file, ReplayKit delivered app-audio buffers at the normal
+rate (none dropped or failed to convert) but every sample was zero (`Z` stayed
+0). Playing a self-recorded video in Photos in the same build made `Z` rise and
+the Mac played it. The capture, ring, engine and stream paths are therefore
+working; iOS gives the broadcast extension silence for the Music app, and the
+app cannot change that.
+
+Options, none implemented: capture other apps' audio (only Photos is confirmed
+to work); capture the phone's speaker with the microphone (any app, but low
+quality and echo-prone, so not a real broadcast); play files inside OpenSound
+itself, which bypasses ReplayKit. To check any app, broadcast it for 30 seconds
+and read `Z` in the `Feed:` line: zero with growing `app` buffers means the
+source is silent to ReplayKit.

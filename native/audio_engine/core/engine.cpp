@@ -825,6 +825,7 @@ void serve(Engine &instance, int in, int out, const std::function<void()> &disco
         if (shown.contains("token")) shown["token"] = "(redacted)";
         remember_command(shown.dump(-1, ' ', false, json::error_handler_t::replace));
         json reply;
+        const uint64_t began = host_now_ns();
         try {
             reply = instance.command(c);
             reply["event"] = "ok";
@@ -834,6 +835,11 @@ void serve(Engine &instance, int in, int out, const std::function<void()> &disco
         reply["id"] = c.at("id");
         reply["op"] = c.at("op");
         emit(reply);
+        // A control command that holds the engine for long (an OS audio session
+        // change, a stream teardown) shows up as one slow_<op> incident.
+        const uint64_t took_ms = (host_now_ns() - began) / 1000000;
+        if (took_ms >= 250)
+            emit({{"event", "audio_notice"}, {"reason", ("slow_" + c.at("op").get<std::string>()).substr(0, 60)}, {"value", took_ms}});
     }
     if (disconnected) disconnected();
     reporting.store(false);
