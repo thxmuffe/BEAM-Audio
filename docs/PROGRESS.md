@@ -1,8 +1,23 @@
 # Current implementation and validation
 
+## Shared iPhone defaults and wait experiment enabled — 2026-12-12
+
+- Set `audio_packet_wait_experiment => true` in the shared master `device.config`.
+  The engine fallback remains false when no configuration supplies a value.
+- OpenSound's iOS Xcode resource phase now copies the current core master into
+  `runtime/device.config` in the app bundle, regardless of prepared-resource age.
+  The app checks it exists and sets `BA_DEFAULT_SETTINGS` before BEAM starts.
+  This uses the existing Device settings reader; saved settings retain precedence.
+  Linux lab deployment already distributes the same master configuration.
+- Verified Erlang config syntax/value, Swift parse and Xcode project plist syntax.
+  Executed the configuration-copy part of the actual Xcode phase against a stale
+  prepared config and paths containing spaces: packaged output matched the current
+  master. No full app build, phone/Linux deployment or live-device confirmation.
+
 ## Packet-thread wait experiment — 2026-12-12
 
-- Added system runtime setting `audio_packet_wait_experiment` (default false).
+- Added system runtime setting `audio_packet_wait_experiment` (initially false;
+  now enabled in the shared master config as described above).
   At 200 ms Response time and fraction 0.2, received streams can wait up to
   20 ms, interrupted by packets, captured audio or control. Recovery/probe
   deadlines shorten the wait; pending repairs retain 2 ms checks. Zero fraction

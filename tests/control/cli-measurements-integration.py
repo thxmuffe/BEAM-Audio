@@ -70,9 +70,14 @@ with tempfile.TemporaryDirectory(prefix="ba-measurements-") as directory:
         idle = network()
         assert idle["received"] - joined["received"] <= 15 and idle["sent"] - joined["sent"] <= 15, (
             "gossip while idle for 5 s", joined, idle)
+        status = run("status", "--json")
+        assert {row["name"] for row in status} >= {"measured", "peer", "third"} and all(r["running"] for r in status), status
+        assert next(r for r in status if r["name"] == "measured")["devices"] == 3, status
         # beamaudio config set: runtime key (restart needed), live debug, and the Mac file.
         changed = run("config", "set", "audio_packet_wait_experiment", "true", "--devicename", "measured")
         assert changed["device"]["scope"] == "runtime" and changed["device"]["restart_required"] is True, changed
+        got = run("config", "get", "audio_packet_wait_experiment", "--devicename", "measured")
+        assert got["value"] is True, got
         run("config", "set", "debug", "true", "--devicename", "measured")
         assert call("measured", "debug")["result"] is True
         fake = Path(tempfile.mkdtemp())

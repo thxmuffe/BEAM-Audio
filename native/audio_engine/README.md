@@ -76,8 +76,8 @@ transport, decoded tone levels and output stop/restart without speaker hardware.
   choose another input and `input_source` confirms original-packet delivery.
   Repairs do not refresh primary-original progress. Recovery requests remain
   primary-first with the existing RTT-timed retry rounds, 16-request limit and
-  playback-deadline guard. The default packet-loop wait is 2 ms. The opt-in
-  `audio_packet_wait_experiment` uses interruptible, deadline-limited waits up to
+  playback-deadline guard. The fallback packet-loop wait is 2 ms.
+  `audio_packet_wait_experiment`, enabled in the shared master config, uses interruptible, deadline-limited waits up to
   half the configured recovery threshold; see the [CLI guide](../../src/cli/README.md#system-level-recovery-configuration-and-trace-chat)
   for configuration and `packet_worker` debug counters. Normal gaps
   can track up to the existing 256 pending sequences, sending at most 64 per

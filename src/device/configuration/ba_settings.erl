@@ -14,7 +14,7 @@
 %% Secrets never pass through here.
 -module(ba_settings).
 -behaviour(gen_server).
--export([start_link/0,get/2,put/2,update/3,flush/0,configure/2,configured/3,rewrite/3]).
+-export([start_link/0,get/2,put/2,update/3,flush/0,configure/2,configured/3,rewrite/3,lookup/1,lookup_file/2]).
 -export([env/1,env/2,app/1,app/2]).
 -export([init/1,handle_call/3,handle_cast/2,handle_info/2,terminate/2]).
 -define(TABLE,?MODULE).
@@ -47,6 +47,29 @@ configure(Name,Value) ->
         {ok,Key,V} -> gen_server:call(?MODULE,{configure,Key,V});
         Error -> Error
     end.
+%% The value now in force ({ok,V}, or {ok,null} when nothing sets it), for `config get`.
+lookup(Name) ->
+    case checked_name(Name) of
+        {ok,debug} -> {ok,#{key => debug,value => get(debug,false)=:=true}};
+        {ok,Key} -> {ok,#{key => Key,value => case app(Key) of {ok,V} -> json_value(V);_ -> null end}};
+        Error -> Error
+    end.
+%% The value saved in a settings file of a Device that is not running.
+lookup_file(Path,Name) ->
+    case {checked_name(Name),read_all(Path)} of
+        {{ok,debug},{ok,Terms}} -> {ok,#{key => debug,value => proplists:get_value(debug,Terms,false)}};
+        {{ok,Key},{ok,Terms}} ->
+            Runtime=case lists:keyfind(runtime,1,Terms) of {_,M} when is_map(M) -> M;_ -> #{} end,
+            {ok,#{key => Key,value => json_value(maps:get(Key,Runtime,null))}};
+        {{error,_}=E,_} -> E;
+        {_,E} -> E
+    end.
+json_value(V) when is_boolean(V);is_number(V);V=:=null -> V;
+json_value(V) when is_atom(V) -> atom_to_binary(V);
+json_value(V) -> try unicode:characters_to_binary(V) catch _:_ -> iolist_to_binary(io_lib:format("~tp",[V])) end.
+checked_name(Name) when is_binary(Name),byte_size(Name)>0,byte_size(Name)=<64 ->
+    case re:run(Name,"^[a-z][a-z0-9_]*$",[{capture,none}]) of match -> {ok,binary_to_atom(Name)};_ -> {error,invalid_setting_name} end;
+checked_name(_) -> {error,invalid_setting_name}.
 %% The same change applied to a list of settings terms.
 configured(debug,V,Terms) -> lists:keystore(debug,1,Terms,{debug,V});
 configured(Key,V,Terms) ->

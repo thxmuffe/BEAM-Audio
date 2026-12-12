@@ -7,6 +7,7 @@
 -export([init/1,handle_call/3,handle_cast/2,handle_info/2]).
 -define(IDLE_MS,2000).
 -define(MAX_MS,10000).
+-define(FIRST_MS,4000).
 -define(LIMIT_MS,120000).
 -define(GRAPH_BLOCK,720).
 -define(GRAPH_BLOCKS,32).
@@ -84,7 +85,10 @@ handle_call({collect,Kind,Value,Idle,MaxMs,Limit},From,S)
     %% deadline instead of declaring the graph complete during a quiet gap,
     %% unless every Device named as a neighbour has reported (complete/2).
     Wait=case Kind of <<"monitor_graph">> -> MaxMs;_ -> min(Idle,MaxMs) end,
-    Timer=erlang:start_timer(Wait,self(),{idle,Id}),
+    %% In a large Session the first answers can take longer than a short idle
+    %% time (gossip hops); until one arrives, wait up to ?FIRST_MS, not Idle.
+    First=case Kind of <<"monitor_graph">> -> MaxMs;_ -> min(max(Idle,?FIRST_MS),MaxMs) end,
+    Timer=erlang:start_timer(First,self(),{idle,Id}),
     Max=erlang:start_timer(MaxMs,self(),{deadline,Id}),
     ba_gossip:observe(session,<<"collect_request:",Id/binary>>,#{<<"kind">> => Kind,<<"expires_ms">> => Expires}),
     {noreply,S#{Id => #{from => From,kind => Kind,limit => Limit,rows => #{Self => row(Self,Value)},blocks => #{},

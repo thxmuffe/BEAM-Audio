@@ -2,13 +2,20 @@
 
 ## Packet-thread wait experiment — 2026-12-12
 
-Implemented an opt-in `audio_packet_wait_experiment` runtime setting (default
-false). Received streams cap the interruptible packet-thread wait at half
+Implemented the `audio_packet_wait_experiment` runtime setting, now enabled
+in the shared master config. Received streams cap the interruptible packet-thread wait at half
 `Response time * secondary-switch-fraction`; recovery/probe deadlines and pending
 repairs shorten it. Incoming packets, captured audio and control commands wake
 it immediately. Native `packet_worker` summaries are available through
 `audio_streams` and requested Device audio measurements. Hardware render
 callbacks and packet sizes are unchanged.
+
+iOS Xcode builds now copy the current master config into the app's runtime
+bundle on every build, including when prepared OTP resources are reused. The
+app sets `BA_DEFAULT_SETTINGS` before starting BEAM. Saved Device settings still
+take precedence. Config syntax, Swift syntax, Xcode project syntax and the
+actual configuration-copy step passed focused checks; app build/deployment is
+left to the owner. Linux already receives the master through lab deployment.
 
 The focused four-Device recovery test passed at 200 ms with the experiment on,
 including 50/500/5000 ms outages and sustained primary promotion. Local polling

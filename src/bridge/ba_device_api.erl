@@ -255,6 +255,7 @@ command(#{<<"method">> := <<"microphone_live">>,<<"enabled">> := B}) when is_boo
     ok=ba_device_config:take_control(microphone,B),ba_settings:put(mic_live,B);
 %% Chat's debug switch: whether this Device gossips its audio report and shows debug lines.
 command(#{<<"method">> := <<"config">>,<<"key">> := K,<<"value">> := V}) -> ba_settings:configure(K,V);
+command(#{<<"method">> := <<"config">>,<<"key">> := K}) -> ba_settings:lookup(K);
 command(#{<<"method">> := <<"debug">>,<<"enabled">> := B}) when is_boolean(B) -> ba_settings:put(debug,B);
 command(#{<<"method">> := <<"debug">>}) -> {ok,ba_settings:get(debug,false)=:=true};
 command(#{<<"method">> := <<"speaker_mute">>,<<"muted">> := B}) when is_boolean(B) ->

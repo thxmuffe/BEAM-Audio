@@ -1,8 +1,8 @@
 %% CLI presentation/lifecycle only. Device behavior and readiness live in OTP APIs.
 -module(ba_cli).
--export([main/2,spec/1,new_device/2,request/2,timeout/1,emit/1,session_source/1]).
+-export([main/2,spec/1,new_device/2,request/2,timeout/1,emit/1,session_source/1,list_origin/1]).
 -ifdef(TEST).
--export([devices_plan/3,kill_process/1,kill_names/1,list_origin/1]).
+-export([devices_plan/3,kill_process/1,kill_names/1]).
 -endif.
 main(Args,Root) ->
     %% Compact invitations omit the default Reception; parsing needs app defaults
@@ -81,13 +81,19 @@ spec(Root) ->
           #{name => no_open,long => "-no-open",action => {store,true},default => false}],
           help => "Start the standard Device with the web service (if it is not running), print its URL and open it.",
           handler => fun(A) -> web(A,Root) end},
-      "config" => #{commands => #{"set" => #{help => "Change a Device setting: running Device (saved too) and, with --mac, the Mac app's saved file.",
+      "status" => #{help => "State of the Devices running on this machine: Session, peers, speaker, debug (JSON with --json).",
+          arguments => [],handler => fun status/1},
+      "config" => #{commands => #{"get" => #{help => "Show a Device setting: the running Device's, or with --mac the Mac app's saved file.",
+          arguments => [#{name => key,type => string},
+            #{name => mac,long => "-mac",action => {store,true},default => false}],
+          handler => fun config_get/1},
+        "set" => #{help => "Change a Device setting: running Device (saved too) and, with --mac, the Mac app's saved file.",
           arguments => [#{name => key,type => string},#{name => value,type => string},
             #{name => mac,long => "-mac",action => {store,true},default => false,
               help => "Also edit the Mac app's device.config (quit the app first; a running app rewrites its file)."}],
           handler => fun config_set/1}}},
       "statistics" => #{help => "Accumulated packet losses, retries, recoveries and secondary-stream switches of every Device in the Session (JSON).",
-          arguments => [#{name => wait,long => "-wait",type => string,help => "Collection time (default 10s, maximum 120s)."}],
+          arguments => [ListScope,#{name => wait,long => "-wait",type => string,help => "Collection time (default 10s, maximum 120s)."}],
           handler => fun ba_cli_statistics:run/1},
       "measure" => #{help => "Opt-in Device measurements in runtime memory. No switch prints status.",
           arguments => [#{name => start,long => "-start",action => {store,true},default => false},
@@ -505,6 +511,45 @@ forget_session(A) ->
         false -> fail(2,<<"Supply a Session ID of 32 hexadecimal characters.">>)
     end.
 
+%% One row per running local Device, or the named ones.
+status(A) ->
+    Names=case maps:is_key(devicename,A) of true -> names(A);false -> ba_cli_store:names() end,
+    Rows=[status_row(N) || N <- Names],
+    case maps:get(json,A,false) of
+        true -> emit(Rows);
+        false when Rows=:=[] -> io:put_chars("No local Devices are running.\n");
+        false -> [io:put_chars(status_line(R)) || R <- Rows],ok
+    end.
+status_row(N) ->
+    try request(N,#{<<"method">> => <<"snapshot">>}) of
+        S ->
+            Session=maps:get(<<"session">>,S,#{}),Live=maps:get(<<"live">>,S,#{}),
+            #{name => unicode:characters_to_binary(N),running => true,
+              id => maps:get(<<"device">>,S,null),session => maps:get(<<"state">>,Session,null),
+              devices => length(maps:get(<<"devices">>,S,[])),
+              muted => maps:get(<<"muted">>,Live,null),microphone => maps:get(<<"microphone">>,Live,null),
+              debug => maps:get(<<"debug">>,S,false)}
+    catch throw:{cli_error,_,_} -> #{name => unicode:characters_to_binary(N),running => false}
+    end.
+status_line(#{running := false,name := N}) -> io_lib:format("~ts  not running~n",[N]);
+status_line(#{name := N,session := Session,devices := D,muted := Muted,microphone := Mic,debug := Debug}) ->
+    io_lib:format("~ts  session ~ts  devices ~b  speaker ~ts  mic ~ts  debug ~ts~n",
+        [N,to_text(Session),D,case Muted of true -> "off";false -> "on";_ -> "-" end,
+         case Mic of true -> "on";false -> "off";_ -> "-" end,to_text(Debug)]).
+to_text(V) when is_binary(V) -> V;
+to_text(V) -> io_lib:format("~p",[V]).
+config_get(A) ->
+    Key=unicode:characters_to_binary(maps:get(key,A)),
+    case maps:get(mac,A) of
+        true ->
+            case ba_settings:lookup_file(mac_config_path(),Key) of
+                {ok,Result} -> emit(Result);
+                {error,Reason} -> fail(2,iolist_to_binary(io_lib:format("~p",[Reason])))
+            end;
+        false -> emit(maps:get(<<"result">>,request(one_name(A),#{<<"method">> => <<"config">>,<<"key">> => Key})))
+    end.
+mac_config_path() ->
+    filename:join([os:getenv("HOME"),"Library","Application Support","beam-audio","devices","OpenSound","device.config"]).
 config_set(A) ->
     Key=unicode:characters_to_binary(maps:get(key,A)),
     Value=try json:decode(unicode:characters_to_binary(maps:get(value,A))) catch _:_ -> unicode:characters_to_binary(maps:get(value,A)) end,
@@ -513,7 +558,7 @@ config_set(A) ->
             catch throw:{cli_error,_,_} when map_get(mac,A) -> null end,
     Mac=case maps:get(mac,A) of
         true ->
-            Path=filename:join([os:getenv("HOME"),"Library","Application Support","beam-audio","devices","OpenSound","device.config"]),
+            Path=mac_config_path(),
             case ba_settings:rewrite(Path,Key,Value) of
                 ok -> #{saved => unicode:characters_to_binary(Path),note => <<"Restart the Mac app to apply.">>};
                 {error,Reason} -> fail(2,iolist_to_binary(io_lib:format("Mac config not changed: ~p",[Reason])))

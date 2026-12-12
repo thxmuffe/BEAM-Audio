@@ -147,10 +147,12 @@ the average after the setting (`measured: 92 ms average of 2 Devices`).
 ```sh
 beamaudio config set audio_packet_wait_experiment true [--devicename NAME] [--mac]
 beamaudio config set debug true
-beamaudio statistics [--devicename NAME] [--wait 20s]
+beamaudio config get audio_packet_wait_experiment [--mac]
+beamaudio statistics [--devicename NAME] [--all] [--wait 20s]
 ```
 
-`config set KEY VALUE` changes one setting of the selected Device (default
+`config get KEY` prints the value in force on the Device (`null` when nothing
+sets it; with `--mac`, the value saved in the Mac app's file). `config set KEY VALUE` changes one setting of the selected Device (default
 `OpenSound`) and saves it to that Device's `device.config`. `debug` is a plain
 setting and applies at once. Every other KEY goes into the `{runtime,#{}}` map
 and applies when the Device next starts (the reply says `restart_required`).
@@ -160,7 +162,9 @@ a list, so a typo creates a harmless unused key. `--mac` also edits the Mac app'
 quit the app first, because a running app keeps its settings in memory and
 rewrites the file.
 
-`statistics` prints JSON for every Device of the Session: per-Device and total
+`statistics` prints JSON for every Device of the Session (`--all` is accepted
+as in `list`; it changes nothing). With no local Device running it says so and
+exits 0: per-Device and total
 `packets`, `late`, `missing_frames`, `jumps`, `retry_requests`, `recovered`,
 `standby_recovered` and `primary_changes` (secondary-stream switches),
 accumulated since each stream began. Devices on older builds report 0 for
@@ -237,8 +241,9 @@ uses the full Response time before deadline/history guards. The old
 `audio_recovery_fraction` config key is replaced; update custom config files.
 Faster parallel recovery and packet-size changes remain deferred.
 
-An opt-in packet-thread waiting experiment is available in the same runtime map:
-`audio_packet_wait_experiment => true` (default `false`, loaded at engine start).
+The packet-thread waiting experiment is enabled in the shared master runtime map:
+`audio_packet_wait_experiment => true` (loaded at engine start). Set it to `false`
+to restore 2 ms polling. Without a configured value the engine still defaults to false.
 For received streams its maximum wait is half `Response time * secondary-switch-fraction`:
 normally 20 ms at 200 ms Response time. Recovery/probe deadlines shorten it;
 pending recovery retains the existing 2 ms checks. A zero fraction retains
