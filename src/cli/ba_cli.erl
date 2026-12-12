@@ -81,6 +81,14 @@ spec(Root) ->
           #{name => no_open,long => "-no-open",action => {store,true},default => false}],
           help => "Start the standard Device with the web service (if it is not running), print its URL and open it.",
           handler => fun(A) -> web(A,Root) end},
+      "config" => #{commands => #{"set" => #{help => "Change a Device setting: running Device (saved too) and, with --mac, the Mac app's saved file.",
+          arguments => [#{name => key,type => string},#{name => value,type => string},
+            #{name => mac,long => "-mac",action => {store,true},default => false,
+              help => "Also edit the Mac app's device.config (quit the app first; a running app rewrites its file)."}],
+          handler => fun config_set/1}}},
+      "statistics" => #{help => "Accumulated packet losses, retries, recoveries and secondary-stream switches of every Device in the Session (JSON).",
+          arguments => [#{name => wait,long => "-wait",type => string,help => "Collection time (default 10s, maximum 120s)."}],
+          handler => fun ba_cli_statistics:run/1},
       "measure" => #{help => "Opt-in Device measurements in runtime memory. No switch prints status.",
           arguments => [#{name => start,long => "-start",action => {store,true},default => false},
             #{name => stop,long => "-stop",action => {store,true},default => false},
@@ -497,6 +505,22 @@ forget_session(A) ->
         false -> fail(2,<<"Supply a Session ID of 32 hexadecimal characters.">>)
     end.
 
+config_set(A) ->
+    Key=unicode:characters_to_binary(maps:get(key,A)),
+    Value=try json:decode(unicode:characters_to_binary(maps:get(value,A))) catch _:_ -> unicode:characters_to_binary(maps:get(value,A)) end,
+    %% With --mac a Device that is not running is fine: only the file changes.
+    Running=try maps:get(<<"result">>,request(one_name(A),#{<<"method">> => <<"config">>,<<"key">> => Key,<<"value">> => Value}))
+            catch throw:{cli_error,_,_} when map_get(mac,A) -> null end,
+    Mac=case maps:get(mac,A) of
+        true ->
+            Path=filename:join([os:getenv("HOME"),"Library","Application Support","beam-audio","devices","OpenSound","device.config"]),
+            case ba_settings:rewrite(Path,Key,Value) of
+                ok -> #{saved => unicode:characters_to_binary(Path),note => <<"Restart the Mac app to apply.">>};
+                {error,Reason} -> fail(2,iolist_to_binary(io_lib:format("Mac config not changed: ~p",[Reason])))
+            end;
+        false -> null
+    end,
+    emit(#{device => Running,mac => Mac}).
 call_device(A) ->
     Name=one_name(A),
     Data=case maps:get(request,A) of

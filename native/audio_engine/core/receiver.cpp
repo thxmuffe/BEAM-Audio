@@ -111,7 +111,10 @@ bool Receiver::receive(const uint8_t *wire, int size, ConnId from, uint64_t arri
     const uint64_t recovered = loss_.recovered();
     const bool newest = loss_.received(rtp.seq);
     if (newest && loss_.recovered() == recovered) {
-        if (has_source_ && source_ != from) diagnostics_.record(Incident::primary_changed, 1, rtp.timestamp, from);
+        if (has_source_ && source_ != from) {
+            ++primary_changes_;
+            diagnostics_.record(Incident::primary_changed, 1, rtp.timestamp, from);
+        }
         source_ = from, has_source_ = true;
     }
     if (newest && loss_.recovered() == recovered) arrival_.received(rtp.seq, arrived, from);
@@ -148,6 +151,13 @@ bool Receiver::stalled_input(uint64_t now) {
     diagnostics_.record(Incident::primary_stalled, 1, position_, source_);
     next_stall_report_ = now + 250000000;
     return true;
+}
+
+uint64_t Receiver::packet_wait_ns(uint64_t now) const {
+    uint64_t wait = arrival_.wait_ns(now, playback_.delay_ms(), has_source_ ? recovery_cap() : 1e30);
+    if (loss_.pending()) wait = std::min(wait, uint64_t(2000000));
+    if (has_source_ && next_probe_ns_ > now) wait = std::min(wait, next_probe_ns_ - now);
+    return wait;
 }
 
 // Ask the source, then other inputs, with bounded RTT-timed retry rounds.
@@ -251,6 +261,7 @@ json Receiver::counters() const {
     out["retry_requests"] = loss_.requested();
     out["recovered"] = loss_.recovered();
     out["standby_recovered"] = standby_recovered_.load();
+    out["primary_changes"] = primary_changes_.load();
     out["rate"] = rate_;
     out["delay_ms"] = playback_.delay_ms();
     auto incidents = diagnostics_.snapshot();

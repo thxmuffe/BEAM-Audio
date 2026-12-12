@@ -70,6 +70,21 @@ with tempfile.TemporaryDirectory(prefix="ba-measurements-") as directory:
         idle = network()
         assert idle["received"] - joined["received"] <= 15 and idle["sent"] - joined["sent"] <= 15, (
             "gossip while idle for 5 s", joined, idle)
+        # beamaudio config set: runtime key (restart needed), live debug, and the Mac file.
+        changed = run("config", "set", "audio_packet_wait_experiment", "true", "--devicename", "measured")
+        assert changed["device"]["scope"] == "runtime" and changed["device"]["restart_required"] is True, changed
+        run("config", "set", "debug", "true", "--devicename", "measured")
+        assert call("measured", "debug")["result"] is True
+        fake = Path(tempfile.mkdtemp())
+        mac_env = dict(env, HOME=str(fake))
+        done = subprocess.run([str(CLI), "config", "set", "debug", "true", "--mac", "--devicename", "no-such"],
+                              cwd=ROOT, env=mac_env, capture_output=True, text=True, timeout=60)
+        written = fake / "Library/Application Support/beam-audio/devices/OpenSound/device.config"
+        assert done.returncode == 0 and "{debug,true}." in written.read_text(), (done.stdout, done.stderr)
+        # beamaudio statistics reports every Device of the Session with its totals.
+        stats = run("statistics", "--devicename", "measured", "--wait", "5s")
+        assert stats["reporting"] == 3 and len(stats["devices"]) == 3, stats
+        assert set(stats["totals"]) >= {"packets", "missing_frames", "primary_changes"}, stats
         stopped = measure("--stop")
         assert stopped["state"] == "stopped"
         count = stopped["runs"][0]["records"]

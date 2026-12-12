@@ -5,7 +5,7 @@
 %% command arguments and their validation belong to the Device API below.
 methods() -> lists:usort(client_methods()++[
     <<"monitor">>,<<"session_devices">>,<<"readiness">>,<<"configuration">>,<<"capabilities">>,
-    <<"network_changed">>,<<"audio_lifecycle">>,<<"audio_engine_refresh">>,<<"record_speaker">>,<<"record_speaker_stop">>,<<"audio_streams">>,<<"interrupt_audio">>]).
+    <<"config">>,<<"network_changed">>,<<"audio_lifecycle">>,<<"audio_engine_refresh">>,<<"record_speaker">>,<<"record_speaker_stop">>,<<"audio_streams">>,<<"interrupt_audio">>]).
 %% The one list of commands an app window may send (web, Mac, iOS, Windows).
 client_methods() ->
     [<<"measurements">>,<<"audio_diagnostics">>,<<"answer_consent">>,<<"playback_step">>,<<"rename_session">>,<<"list_sessions">>,<<"new_session">>,<<"close_session">>,<<"snapshot">>,<<"create_session">>,<<"join_session">>,<<"leave_session">>,
@@ -254,6 +254,7 @@ command(#{<<"method">> := <<"join_session">>, <<"invitation">> := Link}=Command)
 command(#{<<"method">> := <<"microphone_live">>,<<"enabled">> := B}) when is_boolean(B) ->
     ok=ba_device_config:take_control(microphone,B),ba_settings:put(mic_live,B);
 %% Chat's debug switch: whether this Device gossips its audio report and shows debug lines.
+command(#{<<"method">> := <<"config">>,<<"key">> := K,<<"value">> := V}) -> ba_settings:configure(K,V);
 command(#{<<"method">> := <<"debug">>,<<"enabled">> := B}) when is_boolean(B) -> ba_settings:put(debug,B);
 command(#{<<"method">> := <<"debug">>}) -> {ok,ba_settings:get(debug,false)=:=true};
 command(#{<<"method">> := <<"speaker_mute">>,<<"muted">> := B}) when is_boolean(B) ->

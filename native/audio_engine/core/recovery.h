@@ -40,6 +40,7 @@ class LossTracker {
     // Packet re-requests, each try of each sequence number counted.
     uint64_t requested() const { return requested_.load(); }
     uint64_t recovered() const { return recovered_.load(); }
+    bool pending() const { return !lost_.empty(); }
 
    private:
     struct Missing {
@@ -63,6 +64,7 @@ class Arrival {
     unsigned overdue(uint64_t now, int64_t delay_ms, double cap_ns = 1e30) const;
     bool stalled(uint64_t now, int64_t delay_ms, double cap_ns = 1e30) const;
     json status(uint64_t now, int64_t delay_ms, double cap_ns = 1e30) const;
+    uint64_t wait_ns(uint64_t now, int64_t delay_ms, double cap_ns) const;
     double gap_ns(uint64_t now) const { return started_ && now >= at_ ? double(now - at_) : 0; }
     uint16_t sequence() const { return sequence_; }
    private:

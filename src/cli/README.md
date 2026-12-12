@@ -142,6 +142,35 @@ The Response time is a signed Session setting (0–5000 ms). Receiving Devices
 measure the Response time they actually needed and gossip it; the monitor shows
 the average after the setting (`measured: 92 ms average of 2 Devices`).
 
+## Settings and statistics
+
+```sh
+beamaudio config set audio_packet_wait_experiment true [--devicename NAME] [--mac]
+beamaudio config set debug true
+beamaudio statistics [--devicename NAME] [--wait 20s]
+```
+
+`config set KEY VALUE` changes one setting of the selected Device (default
+`OpenSound`) and saves it to that Device's `device.config`. `debug` is a plain
+setting and applies at once. Every other KEY goes into the `{runtime,#{}}` map
+and applies when the Device next starts (the reply says `restart_required`).
+VALUE is `true`/`false`, a number or a string. Key names are not checked against
+a list, so a typo creates a harmless unused key. `--mac` also edits the Mac app's
+`~/Library/Application Support/beam-audio/devices/OpenSound/device.config`;
+quit the app first, because a running app keeps its settings in memory and
+rewrites the file.
+
+`statistics` prints JSON for every Device of the Session: per-Device and total
+`packets`, `late`, `missing_frames`, `jumps`, `retry_requests`, `recovered`,
+`standby_recovered` and `primary_changes` (secondary-stream switches),
+accumulated since each stream began. Devices on older builds report 0 for
+`primary_changes`.
+
+> Design note: commands act on the local Device by default; naming a Device
+> (`--devicename`, later `--deviceid`) is meant to target any other Device that
+> accepts the request, in the same Session. Today most commands only reach the
+> Devices run from this machine's CLI; remote targeting is future work.
+
 ## Native stream measurements and interruption checks
 
 Owner-local commands use the generic CLI; no additional observer Device is
@@ -206,8 +235,27 @@ playback headroom and native history can constrain the effective threshold.
 engine is using. A value of `0.0` still respects packet cadence/jitter; `1.0`
 uses the full Response time before deadline/history guards. The old
 `audio_recovery_fraction` config key is replaced; update custom config files.
-Faster parallel recovery, packet-size changes and battery
-optimisation remain deferred.
+Faster parallel recovery and packet-size changes remain deferred.
+
+An opt-in packet-thread waiting experiment is available in the same runtime map:
+`audio_packet_wait_experiment => true` (default `false`, loaded at engine start).
+For received streams its maximum wait is half `Response time * secondary-switch-fraction`:
+normally 20 ms at 200 ms Response time. Recovery/probe deadlines shorten it;
+pending recovery retains the existing 2 ms checks. A zero fraction retains
+2 ms polling. Packets, capture callbacks and commands wake the thread immediately;
+hardware playback callbacks are unchanged. Without receivers it can wait up to
+one second, interrupted by capture, network traffic, control or the reporter.
+This changes idle polling, not audio packet sizes or radio power settings.
+
+`audio_streams.packet_worker` and the measurement process's `audio.packet_worker`
+contain cumulative `turns`, `timeouts`, `signalled`, `wait_ms`, `work_ms`, maximum
+wait/timeout overshoot, current `wait_limit_ms`, host timestamp and notification
+counts by `network`, `capture` and `control`. Notification counts include coalesced
+signals; they are not wake-up counts. Compare snapshots to obtain rates. Intentional
+waiting is excluded from the engine's stall counter; timeout overshoot still counts.
+Use `python3 tests/control/audio-backup-integration.py --packet-wait-experiment`
+to test recovery with it enabled (also supports `--stream-sweep`). Fewer idle
+wake-ups are measurable; battery savings require separate device measurements.
 
 A Device gossips its 15-second audio report only while its `debug` setting is
 on (default off, so large Sessions carry no diagnostic traffic). The chat's

@@ -1,5 +1,35 @@
 # Current implementation and validation
 
+## Packet-thread wait experiment — 2026-12-12
+
+- Added system runtime setting `audio_packet_wait_experiment` (default false).
+  At 200 ms Response time and fraction 0.2, received streams can wait up to
+  20 ms, interrupted by packets, captured audio or control. Recovery/probe
+  deadlines shorten the wait; pending repairs retain 2 ms checks. Zero fraction
+  retains 2 ms polling. No receivers permits a one-second idle wait; capture,
+  network, reporter and commands still wake it. Render callbacks are unchanged.
+- Native debug data now carries cumulative packet turns, signalled/time-out
+  returns, wait/work time, maximum wait and scheduling overshoot, current limit,
+  host timestamp and notification counts by source. `audio_streams.packet_worker`
+  and opt-in Device measurements expose it. Intentional waiting no longer
+  contributes to packet-thread stalls; scheduling overshoot still does.
+- macOS CLI/native build passed. Native component checks passed for pre-wait
+  signals, coalescing, cross-thread wake-up, half-threshold/deadline limits,
+  existing SRTP/recovery behavior. Four measurement EUnit tests passed.
+- CLI-only four-Device 200 ms recovery test passed with the experiment enabled:
+  50/500/5000 ms primary blocks, first backup in 35.3–35.6 ms, zero additional
+  missing frames/late packets/playback jumps at all three listeners. Sustained
+  primary promotion, retention after restoration and periodic debug chat passed.
+  Artifacts: `builds/test-artifacts/audio-backup-bfmsjocp/`.
+- Short local steady-state comparison: disabled baseline listeners had roughly
+  602–616 turns/s and 368–373 polling timeouts/s; enabled listeners 238–253
+  turns/s and about 3 timeouts/s. Sender turns fell from about 397 to 112/s.
+  Baseline artifacts: `builds/test-artifacts/audio-backup-15p0ocjg/`. Measurements
+  are short local runs, not battery or physical-speaker measurements.
+
+Not validated on iPhone, Linux or Windows; no product-app build/deployment or
+commit. Packet batching and radio power management are separate future work.
+
 ## Device measurements, debug setting and iPhone findings — 2026-12-12
 
 Implemented (unit tests pass; the one failing eunit test,

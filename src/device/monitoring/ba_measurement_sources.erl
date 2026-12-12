@@ -14,6 +14,7 @@ value(<<"audio">>) ->
             #{observed_at_monotonic_ms => At,age_ms => max(0,erlang:monotonic_time(millisecond)-At),
               send => maps:get(captures,Audio,[]),'receive' => maps:get(speakers,Audio,[]),
               callbacks => maps:get(callbacks,Audio,0),
+              packet_worker => maps:get(packet_worker,Audio,null),
               measure => maps:get(measure,Audio,null)};
         _ -> #{state => unavailable}
     end;

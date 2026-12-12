@@ -205,6 +205,12 @@ struct Engine {
     std::deque<std::function<void()>> tasks;
     std::deque<std::pair<std::chrono::steady_clock::time_point, std::function<void()>>> retired;
     std::atomic<bool> stopping{false};
+    std::atomic<bool> packet_wait_experiment{false};
+    // Packet-thread totals; snapshots do not reset them, so debug sampling can
+    // compare intervals without competing with the one-second reporter.
+    uint64_t packet_turns = 0, packet_timeouts = 0, packet_signals = 0;
+    uint64_t packet_wait_ns = 0, packet_work_ns = 0, packet_max_wait_ns = 0;
+    uint64_t packet_max_overshoot_ns = 0, packet_wait_limit_ns = 2000000;
     std::thread packet_thread;
     explicit Engine(Shell &s) : shell(s) {}
 
@@ -223,15 +229,29 @@ struct Engine {
                 }
             });
         }
+        ice.wake(Ice::control);
         result.get();
+    }
+
+    json packet_worker_stats() const {
+        return {{"experiment", packet_wait_experiment.load()}, {"host_ns", host_now_ns()}, {"turns", packet_turns},
+                {"timeouts", packet_timeouts}, {"signalled", packet_signals},
+                {"wait_ms", double(packet_wait_ns) / 1e6}, {"work_ms", double(packet_work_ns) / 1e6},
+                {"max_wait_ms", double(packet_max_wait_ns) / 1e6},
+                {"max_overshoot_ms", double(packet_max_overshoot_ns) / 1e6},
+                {"wait_limit_ms", double(packet_wait_limit_ns) / 1e6}, {"notifications", ice.wake_counts()}};
     }
 
     void packet_loop() {
         uint64_t turn_at = host_now_ns();
+        uint64_t intentional_wait = 0;
         for (;;) {
             const uint64_t turn = host_now_ns();
-            packet_gap_ns.store(std::max(packet_gap_ns.load(std::memory_order_relaxed), turn - turn_at), std::memory_order_relaxed);
+            // Expected idle time is not a stall; processing and timeout
+            // overshoot still count, including an OS/debugger suspension.
+            packet_gap_ns.store(std::max(packet_gap_ns.load(std::memory_order_relaxed), turn - turn_at - intentional_wait), std::memory_order_relaxed);
             turn_at = turn;
+            ++packet_turns;
             std::deque<std::function<void()>> run;
             {
                 std::lock_guard<std::mutex> lock(task_mutex);
@@ -241,7 +261,6 @@ struct Engine {
             const auto now = std::chrono::steady_clock::now();
             while (!retired.empty() && retired.front().first <= now) retired.front().second(), retired.pop_front();
             if (stopping.load()) return;
-            ice.wait(std::chrono::milliseconds(2));
             for (Ice::Inbound in; ice.pop(in);) receive(in.data, in.size, in.conn, in.host_ns);
             for (auto &slot : receivers)
                 if (Receiver *s = slot.load()) {
@@ -255,6 +274,27 @@ struct Engine {
                 }
             for (int i = 0; i < MaxCaptures; ++i)
                 if (Sender *s = senders[i].load()) s->drain(capture_rings[i], clock);
+            const uint64_t before_wait = host_now_ns();
+            uint64_t limit = 2000000;
+            if (packet_wait_experiment.load(std::memory_order_relaxed)) {
+                limit = 1000000000;  // no streams: the reporter/commands still wake us
+                for (auto &slot : receivers)
+                    if (Receiver *s = slot.load()) limit = std::min(limit, s->packet_wait_ns(before_wait));
+            }
+            if (!retired.empty()) {
+                const auto remaining = std::chrono::duration_cast<std::chrono::nanoseconds>(retired.front().first - std::chrono::steady_clock::now()).count();
+                limit = std::min(limit, uint64_t(std::max<int64_t>(0, remaining)));
+            }
+            packet_wait_limit_ns = limit;
+            packet_work_ns += before_wait - turn;
+            const bool signalled = ice.wait(std::chrono::nanoseconds(limit));
+            const uint64_t waited = host_now_ns() - before_wait;
+            intentional_wait = std::min(waited, limit);
+            packet_wait_ns += waited;
+            packet_max_wait_ns = std::max(packet_max_wait_ns, waited);
+            packet_max_overshoot_ns = std::max(packet_max_overshoot_ns, waited - intentional_wait);
+            if (signalled) ++packet_signals;
+            else ++packet_timeouts;
         }
     }
 
@@ -337,7 +377,8 @@ struct Engine {
             const double fraction = c.at("fraction");
             if (!std::isfinite(fraction) || fraction < 0 || fraction > 1) fail("secondary-switch-fraction must be >= 0 and <= 1");
             recovery_fraction = fraction;
-            return {{"fraction", fraction}};
+            on_packet_thread([&] { packet_wait_experiment.store(c.value("packet_wait_experiment", false)); });
+            return {{"fraction", fraction}, {"packet_wait_experiment", packet_wait_experiment.load()}};
         }
         if (op == "hello") return {{"version", 1}, {"codec", "flac"}, {"block_frames", Block}, {"bits", Bits}, {"output_backend", shell.output_backend()}, {"engine_host", shell.host()}};
         if (op == "clock") {
@@ -399,6 +440,7 @@ struct Engine {
         if (op == "stream_stats") {
             json out = {{"engine_host", shell.host()}, {"speakers", json::array()}};
             on_packet_thread([&] {
+                out["packet_worker"] = packet_worker_stats();
                 for (auto &slot : receivers)
                     if (Receiver *s = slot.load()) out["speakers"].push_back(s->stream_status());
             });
@@ -662,6 +704,7 @@ struct Engine {
         int64_t session = 0;
         out["host_ns"] = now;
         out["measure"] = measure().snapshot(now);
+        out["packet_worker"] = packet_worker_stats();
         out["session_us"] = clock.map(now, session) ? json(session / 1000) : json(nullptr);
         for (auto &slot : receivers)
             if (Receiver *s = slot.load()) out["speakers"].push_back(s->counters());
@@ -684,6 +727,7 @@ struct Engine {
     json status() {
         json out = {{"engine_host", shell.host()}, {"clock_ready", clock.ready()}, {"output_rate", out_rate.load()}, {"callbacks", callbacks.load()},
                     {"oversized_callbacks", oversized.load()}, {"speakers", json::array()}};
+        on_packet_thread([&] { out["packet_worker"] = packet_worker_stats(); });
         for (auto &slot : receivers)
             if (Receiver *s = slot.load()) out["speakers"].push_back(s->status());
         out["captures"] = json::array();
@@ -875,6 +919,7 @@ int run(Shell &shell, int argc, const char **argv) {
     serve(instance, 0, 1);  // until Erlang closes the port
 #endif
     instance.stopping.store(true);
+    instance.ice.wake(Ice::control);
     instance.packet_thread.join();
     return 0;
 }
@@ -956,6 +1001,8 @@ extern "C" void ba_engine_capture(int slot, const float *in, uint32_t frames, ui
     if (ring.meter_input.load(std::memory_order_relaxed))
         ring.input_level.sample(in, frames * ba::Channels, ba::host_now_ns());
     ring.push(in, frames, host_time_ns);
+    if (ba::engine && ba::engine->packet_wait_experiment.load(std::memory_order_relaxed))
+        ba::engine->ice.wake(ba::Ice::capture);
 }
 
 // Measurement cpp helper entry points for platform sources (see measure.h).

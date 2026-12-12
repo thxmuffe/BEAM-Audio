@@ -59,6 +59,7 @@ class Receiver {
     void receive_probe(Stamp t1, Stamp t2, Stamp t3, Stamp t4);
     ConnId source_conn() const { return source_; }
     bool stalled_input(uint64_t now);
+    uint64_t packet_wait_ns(uint64_t now) const;
     json interrupt_audio(int duration_ms, ConnId conn = 0);  // selected input, or current primary
     json stream_status();  // packet thread: arrival measurements and playback counters
     json status();
@@ -128,6 +129,7 @@ class Receiver {
     std::atomic<int64_t> offset_shown_ns_{0};
     std::atomic<uint64_t> offset_steps_{0};
     std::atomic<uint64_t> duplicates_{0}, rejected_{0};
+    std::atomic<uint64_t> primary_changes_{0};  // times the continuous source switched to another input
     std::atomic<uint64_t> standby_recovered_{0};  // lost packets recovered over another input than the source
 };
 }  // namespace ba

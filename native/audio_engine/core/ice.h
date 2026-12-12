@@ -13,7 +13,6 @@
 #include <array>
 #include <atomic>
 #include <chrono>
-#include <condition_variable>
 #include <cstdint>
 #include <map>
 #include <memory>
@@ -22,6 +21,7 @@
 #include <string>
 
 #include "common.h"
+#include "../platforms/packet_wake.h"
 
 namespace ba {
 using ConnId = uint32_t;
@@ -49,8 +49,11 @@ class Ice {
         uint8_t data[1500];
     };
     bool pop(Inbound &out);
-    // Packet thread: returns once a packet is queued or after at most `most`.
-    void wait(std::chrono::milliseconds most);
+    // Any producer can interrupt the packet thread's wait (including capture).
+    enum WakeReason { network, capture, control, WakeReasons };
+    void wake(WakeReason reason) noexcept;
+    bool wait(std::chrono::nanoseconds most) { return wake_.wait(most); }
+    json wake_counts() const;
 
    private:
     struct Conn {
@@ -75,8 +78,7 @@ class Ice {
     static constexpr uint32_t Slots = 1024;
     std::unique_ptr<std::array<Inbound, Slots>> queue_{new std::array<Inbound, Slots>()};
     std::atomic<uint64_t> written_{0}, read_{0}, dropped_{0};
-    std::mutex wake_mutex_;
-    std::condition_variable wake_;
-    bool queued_ = false;  // guarded by wake_mutex_
+    PacketWake wake_;
+    std::array<std::atomic<uint64_t>, WakeReasons> wake_counts_{};
 };
 }  // namespace ba

@@ -5,7 +5,8 @@
 -export([local/0,snapshot/0,changed_fields/1,merge/1,statistics/1,report/0,decode_report/3]).
 -export([session/0,session/1,start_collect/2,finish_collect/1,with_presence/3,encode_report/1,reported_levels/1]).
 -define(SPEAKER_COUNTERS,[<<"ssrc">>,<<"packets">>,<<"late">>,<<"missing_frames">>,<<"jumps">>,
-                          <<"longest_run_ms">>,<<"retry_requests">>,<<"recovered">>,<<"standby_recovered">>]).
+                          <<"longest_run_ms">>,<<"retry_requests">>,<<"recovered">>,<<"standby_recovered">>,
+                          <<"primary_changes">>]).
 -define(CAPTURE_COUNTERS,[<<"ssrc">>,<<"sent">>,<<"send_errors">>,<<"overruns">>,<<"jumps">>,<<"retransmits">>]).
 
 local() ->

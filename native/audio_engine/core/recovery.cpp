@@ -85,6 +85,18 @@ bool Arrival::stalled(uint64_t now, int64_t delay_ms, double cap_ns) const {
     return started_ && samples_ >= 16 && now >= at_ && double(now - at_) >= limit;
 }
 
+uint64_t Arrival::wait_ns(uint64_t now, int64_t delay_ms, double cap_ns) const {
+    // Zero disables the extra wait; retain the established recovery polling.
+    if (fraction_ == 0) return 2000000;
+    double wait = double(delay_ms) * 1e6 * fraction_ / 2;
+    if (started_ && samples_ >= 16) {
+        const double until = std::max(expected_ns_, allowance(delay_ms, cap_ns)) - gap_ns(now);
+        // Once overdue, keep the established 2 ms recovery checks.
+        wait = std::min(wait, until > 0 ? until : 2000000.0);
+    }
+    return uint64_t(std::max(1.0, std::ceil(wait)));
+}
+
 json Arrival::status(uint64_t now, int64_t delay_ms, double cap_ns) const {
     return {{"samples", samples_}, {"expected_interval_ms", expected_ns_ / 1e6},
             {"mean_interval_ms", mean_ns_ / 1e6}, {"jitter_ms", jitter_ns_ / 1e6},

@@ -93,7 +93,13 @@ init(Opts) ->
         true -> ok;
         false -> error({invalid_secondary_switch_fraction,Fraction})
     end,
-    {ok,_}=sync(#{op => recovery_config,fraction => Fraction},S),
+    PacketWait=ba_settings:app(audio_packet_wait_experiment,false),
+    case is_boolean(PacketWait) of
+        true -> ok;
+        false -> error({invalid_audio_packet_wait_experiment,PacketWait})
+    end,
+    {ok,_}=sync(#{op => recovery_config,fraction => Fraction,
+                 packet_wait_experiment => PacketWait},S),
     S1=map_clock(first,S#{listeners => #{}}),
     %% A new Session engine must receive the current output hold even if
     %% playback intent did not change.

@@ -31,6 +31,7 @@ def main():
     selection.add_argument("--stream-sweep", action="store_true", help="ten Devices: interrupt each monitored stream for 60 ms at 200 ms response")
     parser.add_argument("--response-ms", type=int, default=200)
     parser.add_argument("--recovery-fraction", type=float, default=.2)
+    parser.add_argument("--packet-wait-experiment", action="store_true", help="enable interruptible waits up to half the recovery threshold")
     args = parser.parse_args()
     if args.stream_sweep and args.response_ms != 200:
         parser.error("the stream sweep uses a fixed 200 ms response")
@@ -50,7 +51,9 @@ def main():
     settings.write_text((HERE / "session-load.config").read_text().replace(
         'broadcast_capture_source => <<"tone">>',
         'broadcast_capture_source => <<"tone">>,'
-        f"'secondary-switch-fraction' => {args.recovery_fraction},clock_reference => {{ntp,\"127.0.0.1\",{sntp.port}}}"))
+        f"'secondary-switch-fraction' => {args.recovery_fraction},"
+        f"audio_packet_wait_experiment => {str(args.packet_wait_experiment).lower()},"
+        f"clock_reference => {{ntp,\"127.0.0.1\",{sntp.port}}}"))
     env = dict(os.environ, BA_CLI_HOME=str(home), BA_DEFAULT_SETTINGS=str(settings))
     sequence = 0
 
@@ -89,6 +92,25 @@ def main():
 
     call_ids = {}
 
+    def workers():
+        return {name: call(name, "audio_streams")["packet_worker"] for name in names}
+
+    def worker_report(before, after):
+        for name in names:
+            a, b = before[name], after[name]
+            assert b["experiment"] == args.packet_wait_experiment, (name, b)
+            assert b["wait_ms"] > a["wait_ms"] and b["turns"] > a["turns"], (name, a, b)
+            if args.packet_wait_experiment:
+                source = "capture" if name == "sender" else "network"
+                assert b["notifications"][source] > a["notifications"][source], (name, b)
+                if name != "sender" and args.recovery_fraction > 0:
+                    assert b["wait_limit_ms"] <= args.response_ms * args.recovery_fraction / 2 + .001, (name, b)
+            seconds = (b["host_ns"] - a["host_ns"]) / 1e9
+            print(f"Worker {name}: {(b['turns']-a['turns'])/seconds:.0f} turns/s, "
+                  f"{(b['timeouts']-a['timeouts'])/seconds:.0f} timeouts/s, "
+                  f"wait limit {b['wait_limit_ms']:.2f} ms, "
+                  f"max overshoot {b['max_overshoot_ms']:.2f} ms", flush=True)
+
     def continuity(before, after, phase):
         for name in names[1:]:
             for counter in ("missing_frames", "late", "jumps"):
@@ -117,6 +139,15 @@ def main():
         run("wait", "device", "--devicename", ",".join(names[1:]), "--until", "audio-flowing", "--timeout", "60s")
         time.sleep(2)
         call_ids.update({name: call(name, "snapshot")["device"] for name in names})
+        worker_before = workers()
+        worker_at = time.monotonic()
+        time.sleep(2)
+        worker_after = workers()
+        worker_seconds = time.monotonic() - worker_at
+        worker_report(worker_before, worker_after)
+        (output / "packet-workers.json").write_text(json.dumps(dict(
+            experiment=args.packet_wait_experiment, seconds=worker_seconds,
+            before=worker_before, after=worker_after), indent=2) + "\n")
         baseline = {name: stream(name) for name in names[1:]}
         for name, row in baseline.items():
             independent_inputs(name, row)

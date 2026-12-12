@@ -181,17 +181,16 @@ void Ice::push(ConnId id, const char *data, size_t size) {
     slot.conn = id, slot.size = uint16_t(size), slot.host_ns = arrived;
     memcpy(slot.data, data, size);
     written_.store(w + 1, std::memory_order_release);
-    {
-        std::lock_guard<std::mutex> lock(wake_mutex_);
-        queued_ = true;
-    }
-    wake_.notify_one();
+    wake(network);
 }
 
-void Ice::wait(std::chrono::milliseconds most) {
-    std::unique_lock<std::mutex> lock(wake_mutex_);
-    wake_.wait_for(lock, most, [this] { return queued_; });
-    queued_ = false;
+void Ice::wake(WakeReason reason) noexcept {
+    wake_counts_[reason].fetch_add(1, std::memory_order_relaxed);
+    wake_.signal();
+}
+
+json Ice::wake_counts() const {
+    return {{"network", wake_counts_[network].load()}, {"capture", wake_counts_[capture].load()}, {"control", wake_counts_[control].load()}};
 }
 
 void Ice::on_recv(juice_agent_t *, const char *data, size_t size, void *user) {

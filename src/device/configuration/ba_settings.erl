@@ -14,7 +14,7 @@
 %% Secrets never pass through here.
 -module(ba_settings).
 -behaviour(gen_server).
--export([start_link/0,get/2,put/2,update/3,flush/0]).
+-export([start_link/0,get/2,put/2,update/3,flush/0,configure/2,configured/3,rewrite/3]).
 -export([env/1,env/2,app/1,app/2]).
 -export([init/1,handle_call/3,handle_cast/2,handle_info/2,terminate/2]).
 -define(TABLE,?MODULE).
@@ -38,6 +38,48 @@ put(Key,Value) -> case whereis(?MODULE) of undefined -> ok;_ -> gen_server:call(
 %% Atomic read-modify-write for values shared by several writers.
 update(Key,Fun,Default) ->
     case whereis(?MODULE) of undefined -> Fun(Default);_ -> gen_server:call(?MODULE,{update,Key,Fun,Default}) end.
+%% `beamaudio config set`: one named setting from outside the Device.
+%% `debug` is a plain setting; every other name goes into the {runtime,#{}} map.
+%% Values are booleans, numbers or strings. Runtime keys are read when the
+%% Device (or its engine) starts, so they need a restart; `debug` is live.
+configure(Name,Value) ->
+    case checked(Name,Value) of
+        {ok,Key,V} -> gen_server:call(?MODULE,{configure,Key,V});
+        Error -> Error
+    end.
+%% The same change applied to a list of settings terms.
+configured(debug,V,Terms) -> lists:keystore(debug,1,Terms,{debug,V});
+configured(Key,V,Terms) ->
+    Own=case lists:keyfind(runtime,1,Terms) of {_,M} when is_map(M) -> M;_ -> #{} end,
+    lists:keystore(runtime,1,Terms,{runtime,Own#{Key => V}}).
+%% Change a settings file of a Device that is not running (e.g. the Mac app's).
+rewrite(Path,Name,Value) ->
+    case checked(Name,Value) of
+        {ok,Key,V} ->
+            case read_all(Path) of
+                {ok,Terms} -> write(Path,configured(Key,V,Terms));
+                Error -> Error
+            end;
+        Error -> Error
+    end.
+read_all(Path) ->
+    case file:consult(Path) of
+        {ok,Terms} -> {ok,[T || {K,_}=T <- Terms,is_atom(K)]};
+        {error,enoent} -> {ok,[]};
+        {error,Reason} -> {error,{unreadable,Reason}}
+    end.
+checked(Name,Value) when is_binary(Name),byte_size(Name)>0,byte_size(Name)=<64 ->
+    Valid=re:run(Name,"^[a-z][a-z0-9_]*$",[{capture,none}])=:=match,
+    Key=case Valid of true -> binary_to_atom(Name);false -> invalid end,
+    case {Key,Value} of
+        {invalid,_} -> {error,invalid_setting_name};
+        {debug,B} when is_boolean(B) -> {ok,debug,B};
+        {debug,_} -> {error,debug_must_be_true_or_false};
+        {K,B} when is_boolean(B);is_number(B) -> {ok,K,B};
+        {K,S} when is_binary(S) -> {ok,K,unicode:characters_to_list(S)};
+        _ -> {error,value_must_be_boolean_number_or_string}
+    end;
+checked(_,_) -> {error,invalid_setting_name}.
 %% Write now (for tests and orderly shutdown).
 flush() -> gen_server:call(?MODULE,flush).
 
@@ -79,6 +121,13 @@ init([]) ->
 handle_call({put,Key,Value},_,S) -> {reply,ok,put_value(Key,Value,S)};
 handle_call({update,Key,Fun,Default},_,S) ->
     Value=Fun(get(Key,Default)),{reply,Value,put_value(Key,Value,S)};
+handle_call({configure,Key,V},_,S) ->
+    {Scope,New}=case Key of
+        debug -> {plain,V};
+        _ -> {runtime,case ets:lookup(?TABLE,runtime) of [{_,M}] when is_map(M) -> M#{Key => V};_ -> #{Key => V} end}
+    end,
+    Stored=case Scope of plain -> debug;runtime -> runtime end,
+    {reply,{ok,#{key => Key,value => V,scope => Scope,restart_required => Scope=:=runtime}},put_value(Stored,New,S)};
 handle_call(flush,From,#{revision := Revision,flush := Waiters}=S) ->
     {noreply,start_write(cancel_write(S#{flush := [{Revision,From}|Waiters]}))};
 handle_call(_,_,S) -> {reply,{error,unsupported},S}.

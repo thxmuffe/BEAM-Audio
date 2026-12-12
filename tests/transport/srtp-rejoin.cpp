@@ -7,6 +7,7 @@
 #include <cstring>
 #include <iostream>
 #include <stdexcept>
+#include <thread>
 #include <vector>
 
 // The receive path needs neither a running engine nor an ICE connection in this test.
@@ -91,11 +92,29 @@ void check_duplicate_observations(const Packet &recent, const Packet &old) {
 }
 }  // namespace
 
+void check_packet_wake() {
+    using namespace std::chrono;
+    ba::PacketWake wake;
+    check(!wake.wait(milliseconds(1)), "empty wait did not time out");
+    for (int i = 0; i < 1000; ++i) wake.signal();
+    check(wake.wait(milliseconds(100)), "notification before wait was lost");
+    check(!wake.wait(milliseconds(1)), "notifications did not coalesce");
+    std::thread producer([&] { std::this_thread::sleep_for(milliseconds(10)); wake.signal(); });
+    const bool signalled = wake.wait(milliseconds(500));
+    producer.join();
+    check(signalled, "notification did not interrupt a sleeping worker");
+}
+
 void check_arrival_recovery() {
     ba::Arrival arrival(48000);
     for (unsigned i = 0; i <= 100; ++i) arrival.received(uint16_t(65500 + i), 1000000000ull + i * 4000000ull, 1);
     const auto stats = arrival.status(1400000000, 200);
     check(stats.at("samples") == 100 && stats.at("mean_interval_ms") == 4.0, "arrival cadence measurement");
+    check(arrival.wait_ns(1400000000, 200, 1e30) == 20000000, "wait must be half the 40 ms threshold");
+    check(arrival.wait_ns(1435000000, 200, 1e30) == 5000000, "wait crossed the recovery deadline");
+    check(arrival.wait_ns(1440000000, 200, 1e30) == 2000000, "overdue stream lost its recovery polling");
+    check(arrival.wait_ns(1400000000, 5000, 1e30) == 500000000, "long response did not permit a longer wait");
+    check(arrival.wait_ns(1400000000, 200, 10000000) == 10000000, "playback budget did not shorten wait");
     check(arrival.overdue(1415000000, 200) == 0, "ordinary packet jitter triggered recovery");
     check(!arrival.stalled(1450000000, 200) && arrival.stalled(1480000000, 200), "primary stall threshold");
     check(arrival.overdue(1403000000, 200, 0) == 0 && arrival.overdue(1404000000, 200, 0) == 1,
@@ -115,6 +134,7 @@ void check_arrival_recovery() {
     }
     check(zero.overdue(1131000000, 200) == 0 && zero.overdue(1132000000, 200) == 1,
           "zero fraction must still wait for an expected packet");
+    check(zero.wait_ns(1128000000, 200, 1e30) == 2000000, "zero fraction must retain normal polling");
     check(one.overdue(1327000000, 200) == 0 && one.overdue(1328000000, 200) == 1,
           "one fraction must apply the whole response time");
     ba::LossTracker loss;
@@ -141,6 +161,7 @@ void check_arrival_recovery() {
 
 int main() {
     try {
+        check_packet_wake();
         check_arrival_recovery();
         check(srtp_init() == srtp_err_status_ok, "SRTP init failed");
         auto sender = ba::make_srtp(Ssrc, Key);
