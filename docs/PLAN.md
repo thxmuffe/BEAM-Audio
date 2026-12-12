@@ -1,5 +1,15 @@
 # Current plan
 
+## Full-screen connection graph — 2026-12-12
+
+OpenSound's shared UI now fills the viewport with the graph and overlays a
+wrapping legend/control bar at the upper left. Lines are 65% of their previous
+width. Audio labels name the actual sender and receiver once per direction,
+follow the line and remain upright. Fit keeps Devices below the toolbar; the
+Connections dropdown retains full endpoint/source details. Focused graph tests
+and JavaScript syntax checks passed. Visual/device validation remains manual;
+no app build, deployment or push in this change.
+
 ## Packet-thread wait experiment — 2026-12-12
 
 Implemented the `audio_packet_wait_experiment` runtime setting, now enabled

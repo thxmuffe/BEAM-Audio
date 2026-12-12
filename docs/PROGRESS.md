@@ -1,5 +1,21 @@
 # Current implementation and validation
 
+## Full-screen graph UI — 2026-12-12
+
+- Removed the graph dialog's outer margins, frame and plot border. The canvas
+  fills the viewport behind an upper-left legend/control overlay, which wraps
+  and respects safe-area insets. Moved zoom/Fit and Connections into that bar.
+- Reduced canvas line width from 3.2 to 2.08 CSS pixels. Audio routes now show
+  sender → receiver instead of repeating the capture source; parallel streams
+  share one label per direction. Rotated labels stay upright and arrows follow
+  the route. Short links reveal labels on zoom; full details remain in Connections.
+- Fit/zoom account for the wrapping toolbar. Original capture source remains in
+  the connection details, including for relays.
+- All 17 focused graph activity/layout/viewport tests passed, including relay
+  endpoint labels, repeated streams, reverse direction and toolbar-aware Fit/zoom.
+  JavaScript syntax and diff checks passed. No automated visual review, product
+  build, deployment, commit or push; visual/device acceptance remains manual.
+
 ## Shared iPhone defaults and wait experiment enabled — 2026-12-12
 
 - Set `audio_packet_wait_experiment => true` in the shared master `device.config`.
