@@ -65,3 +65,16 @@ sampling_validation_and_runtime_lifetime_test() -> fixture(fun() ->
     ?assertEqual(undefined,whereis(ba_measurements)),
     {ok,#{state := not_started,runs := []}}=request(<<"status">>,#{})
 end).
+
+audio_source_carries_the_native_measure_helper_test() ->
+    {ok,PubSub}=pg:start_link(ba_published_state),
+    {ok,Graph}=ba_local_graph:start_link(),
+    true=register(ba_audio_engine,self()),
+    try
+        _=ba_published_state:open(ba_audio_connection_stats),
+        Measure=#{audio_app => #{buffers => 3,frames => 1440,age_ms => 10},peak => 0.0,non_zero_samples => 0},
+        ok=ba_published_state:publish(ba_audio_connection_stats,
+            #{engine => self(),connections => [],audio => #{callbacks => 1,speakers => [],captures => [],measure => Measure}},self()),
+        #{<<"audio">> := Audio}=ba_measurement_sources:sample([<<"audio">>]),
+        ?assertEqual(Measure,maps:get(measure,Audio))
+    after unregister(ba_audio_engine),unlink(Graph),exit(Graph,shutdown),unlink(PubSub),exit(PubSub,shutdown) end.

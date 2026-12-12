@@ -50,6 +50,11 @@ device_status_summarizes_the_interval_without_packet_chat_lines_test() ->
     [?assertNotEqual(nomatch,binary:match(Text,S)) || S <-
         [<<"Last 15 s">>,<<"gaps 7">>,<<"requests 9">>,<<"recovered 7">>,<<"missing 0 frames">>,<<"clock step=1">>]],
     ?assertEqual(nomatch,binary:match(Text,<<"position -1">>)),
+    Silent=Audio#{measure => #{audio_app => #{buffers => 120},audio_mic => #{buffers => 0},video => #{buffers => 300},
+                               samples => 57600,non_zero_samples => 0,dropped_buffers => 0}},
+    FeedText=ba_audio_trace:text(ba_audio_trace:summary(15000,[],Silent,0)),
+    ?assertNotEqual(nomatch,binary:match(FeedText,<<"Feed: app 120 buf, 0/57600 non-zero, drops 0; mic 0, video 300.">>)),
+    ?assertEqual(nomatch,binary:match(Text,<<"Feed:">>)),
     Idle=ba_audio_trace:text(ba_audio_trace:summary(45000,[],#{},4)),
     ?assertNotEqual(nomatch,binary:match(Idle,<<"Last 45 s">>)),
     ?assertNotEqual(nomatch,binary:match(Idle,<<"unavailable">>)),

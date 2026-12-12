@@ -75,9 +75,13 @@ on_info(flush_trace,S0) ->
         {ok,#{value := #{audio := Rows}}} -> Rows;
         _ -> #{}
     end,
+    Feed=case ba_published_state:read(ba_audio_connection_stats) of
+        {ok,#{value := #{audio := #{measure := M}}}} -> #{measure => M};
+        _ -> #{}
+    end,
     Now=erlang:monotonic_time(millisecond),
     W=ba_audio_trace:summary(Now-maps:get(trace_at_ms,S,Now-?TRACE_INTERVAL_MS),
-        maps:values(maps:get(trace_pending,S,#{})),Audio,maps:get(trace_overflow,S,0)),
+        maps:values(maps:get(trace_pending,S,#{})),maps:merge(Audio,Feed),maps:get(trace_overflow,S,0)),
     Next=publish_trace(W,S#{trace_pending => #{},trace_overflow => 0,trace_at_ms => Now}),
     {noreply,trace_timer(Next)};
 on_info({trace_line,Author,Id,Text,At,W},S) ->

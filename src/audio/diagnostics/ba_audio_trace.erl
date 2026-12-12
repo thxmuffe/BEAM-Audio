@@ -72,8 +72,16 @@ summary(WindowMs,Events,Audio,Overflow) ->
     Main=io_lib:format("Audio: capture ~s, playback ~s. Last ~b s: gaps ~b, requests ~b, recovered ~b, missing ~b frames, late ~b.",
         [State(broadcast),State(speaker),max(1,WindowMs div 1000)]++[maps:get(R,Counts,0) || R <- Common]),
     Extra=case Details of [] -> [];_ -> [" Other: ",lists:join(", ",Details),"."] end,
+    %% Native capture feed (cumulative since the engine started): tells silence
+    %% from missing buffers. Omitted while nothing has been delivered.
+    Feed=case maps:get(measure,Audio,#{}) of
+        #{audio_app := #{buffers := B},audio_mic := #{buffers := Mic},video := #{buffers := V},
+          samples := N,non_zero_samples := Z,dropped_buffers := Drops} when B+Mic+V>0 ->
+            io_lib:format(" Feed: app ~b buf, ~b/~b non-zero, drops ~b; mic ~b, video ~b.",[B,Z,N,Drops,Mic,V]);
+        _ -> []
+    end,
     Dropped=case Overflow of 0 -> [];_ -> io_lib:format(" Unqueued: ~b.",[Overflow]) end,
-    Description=unicode:characters_to_binary([Main,Dropped,Extra]),
+    Description=unicode:characters_to_binary([Main,Feed,Dropped,Extra]),
     %% All generated names/counters are ASCII; wire descriptions have a 200 B cap.
     Bounded=case byte_size(Description)>200 of true -> <<(binary:part(Description,0,197))/binary,"...">>;false -> Description end,
     wire(#{reason => <<"audio_status">>,stage => <<"device">>,description => Bounded,count => 1}).

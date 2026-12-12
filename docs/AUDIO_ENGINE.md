@@ -264,3 +264,14 @@ including the iPhone, because they arrive through the shared chat.
 | Fast networks | one packet thread, batched receive, lock-free handoff to the callback; no Erlang in the packet path |
 | Our choice of parts | codec, encryption, recovery, resampler and DSP sit behind internal function boundaries; no plugin system until needed |
 | Visible failures | let it crash, full trace in chat and in `builds/live/chat.log` |
+
+## Measurement cpp helper
+
+`core/measure.h` is the engine's own debug probe, separate from the official
+Device measurements (`ba_measurements`, Erlang). Platform sources call
+`ba_measure_buffer/pcm/dropped`; the helper keeps counters only (buffers and
+frames per kind, peak, non-zero samples, dropped buffers). The engine report
+carries them as `audio.measure`, so a `beamaudio measure` run with the `audio`
+source records them. The iOS broadcast extension feeds it what ReplayKit
+delivers, to tell "no audio buffers" from "buffers of silence". Audio payloads
+never leave native code.

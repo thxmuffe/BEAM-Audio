@@ -125,6 +125,8 @@ static void post_changed(void) {
     if (_engineHosted && now - _advertisedAt >= 1000000000ull && ![self advertiseEngine]) {
         NSLog(@"OpenSound could not refresh the broadcast engine endpoint");
     }
+    ba_measure_buffer(type == RPSampleBufferTypeAudioApp ? 1 : type == RPSampleBufferTypeAudioMic ? 2 : 0,
+                      type == RPSampleBufferTypeVideo ? 1 : (uint32_t)MAX(0, CMSampleBufferGetNumSamples(sampleBuffer)));
     if (type != RPSampleBufferTypeAudioApp) return;
     [self write:sampleBuffer];
 }
@@ -138,9 +140,9 @@ static void post_changed(void) {
         _input = [[AVAudioFormat alloc] initWithCMAudioFormatDescription:description];
         _converter = _input ? [[AVAudioConverter alloc] initFromFormat:_input toFormat:_output] : nil;
     }
-    if (!_converter) return;
+    if (!_converter) { ba_measure_dropped(); return; }
     AVAudioPCMBuffer *in = [[AVAudioPCMBuffer alloc] initWithPCMFormat:_input frameCapacity:(AVAudioFrameCount)frames];
-    if (!in) return;
+    if (!in) { ba_measure_dropped(); return; }
     // frameLength sets each AudioBuffer's mDataByteSize. Copying first gives
     // Core Media a zero-byte destination and fails with OSStatus -12731.
     in.frameLength = (AVAudioFrameCount)frames;
@@ -149,6 +151,7 @@ static void post_changed(void) {
         // Metadata only, once per extension instance: never log audio samples.
         if (!_copyErrorReported) NSLog(@"OpenSound ReplayKit PCM copy failed (OSStatus %d)", (int)copied);
         _copyErrorReported = YES;
+        ba_measure_dropped();
         return;
     }
 
@@ -161,7 +164,7 @@ static void post_changed(void) {
         given = YES; *status = AVAudioConverterInputStatus_HaveData; return in;
     }];
     const uint32_t out = _converted.frameLength;
-    if (error || !out) return;
+    if (error || !out) { ba_measure_dropped(); return; }
 
     // Capture time: the buffer's presentation time is on the host clock.
     const CMTime pts = CMTimeConvertScale(CMSampleBufferGetPresentationTimeStamp(sample), 1000000000, kCMTimeRoundingMethod_Default);
@@ -169,6 +172,7 @@ static void post_changed(void) {
     const uint64_t end_ns = start_ns + (uint64_t)(frames * 1e9 / _input.sampleRate);
 
     const float *samples = _converted.floatChannelData[0];
+    ba_measure_pcm(samples, out * 2);
     if (_engineHosted) {
         // ReplayKit and the entire native engine share this extension process.
         // PCM never travels through the app or the control connection.

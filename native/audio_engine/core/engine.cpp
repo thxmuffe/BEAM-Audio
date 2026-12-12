@@ -47,6 +47,7 @@
 #include "net.h"
 #include "recovery.h"
 #include "receiver.h"
+#include "measure.h"
 #include "recorder.h"
 #include "term.h"
 #include "timing.h"
@@ -659,6 +660,7 @@ struct Engine {
         const uint64_t now = host_now_ns();
         int64_t session = 0;
         out["host_ns"] = now;
+        out["measure"] = measure().snapshot(now);
         out["session_us"] = clock.map(now, session) ? json(session / 1000) : json(nullptr);
         for (auto &slot : receivers)
             if (Receiver *s = slot.load()) out["speakers"].push_back(s->counters());
@@ -954,3 +956,10 @@ extern "C" void ba_engine_capture(int slot, const float *in, uint32_t frames, ui
         ring.input_level.sample(in, frames * ba::Channels, ba::host_now_ns());
     ring.push(in, frames, host_time_ns);
 }
+
+// Measurement cpp helper entry points for platform sources (see measure.h).
+extern "C" void ba_measure_buffer(int kind, uint32_t frames) {
+    if (kind >= 0 && kind < ba::Measure::Kinds) ba::measure().buffer(ba::Measure::Kind(kind), frames, ba::host_now_ns());
+}
+extern "C" void ba_measure_pcm(const float *samples, uint32_t count) { ba::measure().pcm(samples, count); }
+extern "C" void ba_measure_dropped(void) { ba::measure().dropped(); }
