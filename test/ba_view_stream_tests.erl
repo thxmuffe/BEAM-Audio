@@ -14,6 +14,19 @@ chat_goes_to_the_page_as_additions_test() ->
     ?assertMatch(#{<<"add">> := [#{<<"id">> := <<"c">>}],<<"remove">> := [<<"a">>]},event()).
 event() -> receive {event,Body} -> json:decode(Body) after 0 -> none end.
 
+%% Re-selecting Automatic can leave the value unchanged. The page needs the
+%% new setting revision to confirm it, while measurement-only updates stay quiet.
+response_time_revision_reaches_page_test() ->
+    Policy=#{<<"offset_ms">> => 1500,<<"automatic">> => true,<<"ready">> => true,
+             <<"revision">> => 100,<<"measured_ms">> => 70},
+    View=fun(P) -> ba_view_stream:view(#{<<"clock">> => #{<<"offset_policy">> => P}}) end,
+    First=View(Policy),
+    ?assertMatch(#{<<"clock">> := #{<<"offset_policy">> := #{<<"revision">> := 100}}},First),
+    ?assertEqual(First,View(Policy#{<<"measured_ms">> := 80})),
+    Next=View(Policy#{<<"revision">> := 101}),
+    ?assertNotEqual(First,Next),
+    ?assertMatch(#{<<"clock">> := #{<<"offset_policy">> := #{<<"revision">> := 101}}},Next).
+
 %% A stream starts and reacts to a new setting even if the command router
 %% and configuration owner cannot answer synchronous requests at all.
 view_stream_reads_published_state_test() ->

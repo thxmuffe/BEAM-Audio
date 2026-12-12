@@ -18,6 +18,12 @@ so the writer does not need its own playback samples. Normal increases and the
 400 ms Automatic floor are retained. The UI also accepts tapping the already
 selected Automatic radio and waits for a new revision to confirm the request.
 
+Follow-up: the shared UI view stream now includes that setting revision.
+Previously it was stripped from updates, so successful calibration could still
+show an unconfirmed-request error after 22 seconds. The focused regression
+reproduced the omission and passes with the fix; all three view-stream tests
+pass. Rebuild/restart the app hosting the UI's Device runtime to apply it.
+
 All 19 policy tests pass. A four-Device CLI test passed the exact 350 ms / two
 seconds / Automatic sequence, repeated selections at 1500 and 400 ms, and a
 request from a non-grant on-air listener to the capture-only grant holder.
@@ -59,6 +65,18 @@ the post-deployment check, so its reconnection is not yet validated. No further
 mass-shutdown join test has been run against the deployed service.
 
 ## Full-screen connection graph — 2026-12-12
+
+Compact toolbar follow-up: smaller controls everywhere, still smaller and
+collapsed behind a hamburger button at widths up to 600 px. Legend is hidden
+on opening and has a Show/Hide toggle. Close is independent in the upper-right
+safe area with a 44 px touch target. Existing toolbar ResizeObserver keeps Fit
+aware of menu/legend expansion. Syntax/diff checks passed; manual iPhone and
+desktop validation and the product rebuild remain with the owner.
+
+Follow-up: stream labels now match the Device name font size and scale with
+the cards. Parallel routes leave room for their labels. Cards have a subtle
+glow matching the outline colour, red for active sources. JavaScript syntax
+and diff checks passed; appearance remains for the owner's manual validation.
 
 OpenSound's shared UI now fills the viewport with the graph and overlays a
 wrapping legend/control bar at the upper left. Lines are 65% of their previous

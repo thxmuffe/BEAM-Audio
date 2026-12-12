@@ -1,5 +1,43 @@
 # Current implementation and validation
 
+## Compact graph controls — 2026-12-12
+
+Reduced graph control text, padding and button heights independently of the
+general app UI scale. At widths up to 600 px, a labelled hamburger button
+expands/collapses the smaller controls with aria-expanded/aria-controls. The
+legend is hidden on every opening and can be shown/hidden explicitly. Close
+is a separate upper-right button outside the toolbar with a 44 px touch target
+and safe-area spacing. Escape and dialog cleanup are unchanged. Existing
+toolbar resize observation accounts for expanded controls/legend in Fit.
+
+JavaScript syntax, HTML structure and diff checks passed. No app build,
+deployment or automated visual review; iPhone/desktop appearance and touch
+interaction remain for manual validation.
+
+## Graph label size and Device glow — 2026-12-12
+
+Stream labels now use the graph Device name font size and zoom scale instead
+of a fixed 12 px. Label backdrops and parallel-route spacing scale to fit.
+Graph Device names use a consistent size, including the local Device. Cards
+have a subtle diffuse glow in the outline colour, red for active sources and
+the graph's neutral outline colour otherwise. Usage docs describe the changes.
+JavaScript syntax and diff checks passed. No app build, deployment, automated
+visual review or additional test suite; visual validation remains manual.
+
+## Response-time confirmation in the UI — 2026-12-12
+
+The shared Device view stream omitted the response-setting revision while the
+UI required a changed revision to confirm Automatic. Calibration could reach
+400 ms successfully, then show "The Device has not confirmed the response time."
+after 22 seconds. The stream now preserves the revision for web and native hosts;
+measurement-only fields remain excluded. No calibration/audio behavior changed.
+
+The focused regression failed on the missing revision before the fix and now
+passes, including a revision-only change at an unchanged 1500 ms setting.
+`rebar3 eunit --module=ba_view_stream_tests` compiled and passed all three tests.
+No app build, live restart, deployment or visual validation was performed.
+The app hosting the UI's Device runtime needs rebuilding/restarting.
+
 ## Automatic Response-time recalibration fix — 2026-12-12
 
 Read-only public CLI snapshots confirmed Automatic true, actual setting 1500 ms,
