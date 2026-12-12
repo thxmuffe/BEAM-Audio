@@ -12,6 +12,7 @@ void CaptureRing::push(const float *in, uint32_t n, uint64_t host) {
     const uint64_t fw = frames_written.load(std::memory_order_relaxed), rw = records_written.load(std::memory_order_relaxed);
     if (fw + n - frames_read.load(std::memory_order_acquire) > Frames || rw - records_read.load(std::memory_order_acquire) >= Records) {
         overruns.fetch_add(1, std::memory_order_relaxed);
+        diagnostics.record(Incident::capture_overrun, n, -1);
         return;
     }
     for (uint32_t i = 0; i < n; ++i) {
@@ -32,24 +33,32 @@ FLAC__StreamEncoderWriteStatus sender_write(const FLAC__StreamEncoder *, const F
                                             uint32_t, void *data) {
     auto &s = *static_cast<Sender *>(data);
     if (!samples) return FLAC__STREAM_ENCODER_WRITE_STATUS_OK;  // stream header: receivers build their own
-    if (s.pending_.empty()) return ++s.send_errors_, FLAC__STREAM_ENCODER_WRITE_STATUS_OK;
+    if (s.pending_.empty()) { s.diagnostics.record(Incident::send_failed); return ++s.send_errors_, FLAC__STREAM_ENCODER_WRITE_STATUS_OK; }
     const uint32_t timestamp = uint32_t(s.pending_.front());
     s.pending_.pop_front();
     uint8_t packet[1500];
-    if (bytes + RtpHeader + SRTP_MAX_TRAILER_LEN > sizeof(packet)) return ++s.send_errors_, FLAC__STREAM_ENCODER_WRITE_STATUS_OK;
+    if (bytes + RtpHeader + SRTP_MAX_TRAILER_LEN > sizeof(packet)) {
+        s.diagnostics.record(Incident::packet_too_large, 1, timestamp, int64_t(bytes));
+        return ++s.send_errors_, FLAC__STREAM_ENCODER_WRITE_STATUS_OK;
+    }
     const uint16_t seq = uint16_t(s.next_index_.fetch_add(1, std::memory_order_relaxed));
     write_rtp(packet, seq, timestamp, s.ssrc_);
     memcpy(packet + RtpHeader, buffer, bytes);
     int size = int(RtpHeader + bytes);
-    if (srtp_protect(s.srtp_, packet, &size) != srtp_err_status_ok) return ++s.send_errors_, FLAC__STREAM_ENCODER_WRITE_STATUS_OK;
+    if (srtp_protect(s.srtp_, packet, &size) != srtp_err_status_ok) {
+        s.diagnostics.record(Incident::send_failed, 1, timestamp, -1);
+        return ++s.send_errors_, FLAC__STREAM_ENCODER_WRITE_STATUS_OK;
+    }
     s.history_.keep(seq, packet, size);
     s.octets_ += uint32_t(bytes);
     if (s.test_loss_.load() > 0 && std::rand() % 100 < s.test_loss_.load()) return ++s.test_dropped_, FLAC__STREAM_ENCODER_WRITE_STATUS_OK;
     for (ConnId route : s.routes_)
         if (s.ice_.send(route, packet, size_t(size), true))
             ++s.sent_;
-        else
+        else {
             ++s.send_errors_;
+            s.diagnostics.record(Incident::send_failed, 1, timestamp);
+        }
     return FLAC__STREAM_ENCODER_WRITE_STATUS_OK;
 }
 
@@ -58,9 +67,12 @@ void Sender::retransmit(const uint8_t *seqs, int count, ConnId from) {
     for (int i = 0; i < count; ++i) {
         const uint8_t *data = nullptr;
         int size = 0;
-        if (!history_.find(read16(seqs + 2 * i), data, size)) continue;
+        if (!history_.find(read16(seqs + 2 * i), data, size)) {
+            diagnostics.record(Incident::history_unavailable, 1, read16(seqs + 2 * i)); continue;
+        }
         if (test_loss_.load() > 0 && std::rand() % 100 < test_loss_.load()) ++test_dropped_;  // a lost resend: the next input is asked
         else if (ice_.send(from, data, size_t(size))) ++retransmits_;
+        else diagnostics.record(Incident::send_failed, 1, read16(seqs + 2 * i));
     }
 }
 
@@ -108,7 +120,7 @@ void Sender::drain(CaptureRing &ring, const Clock &clock) {
         } else if (const int64_t gap = int64_t(record.host - next_host_); std::llabs(gap) > GapNs) {
             // The device timeline has a hole or an overlap. A hole stays in the
             // stream as missing blocks; repeated time is dropped. The line goes on.
-            ++jumps_, report_due_ = true;
+            ++jumps_, report_due_ = true; diagnostics.record(Incident::capture_discontinuity, 1, pos_, gap);
             if (gap > 0) {
                 pos_ += std::llround(double(gap) / frame_ns);
                 pos_ = (pos_ + Block - 1) / Block * Block, filled_ = 0;
@@ -123,7 +135,7 @@ void Sender::drain(CaptureRing &ring, const Clock &clock) {
             const double captured = double(session) + skip * frame_ns;
             double error = (line_.at(pos_) - captured) / frame_ns;
             if (std::fabs(error) > JumpSeconds * rate) {
-                ++jumps_, report_due_ = true;
+                ++jumps_, report_due_ = true; diagnostics.record(Incident::source_clock_step, 1, pos_, int64_t(error * frame_ns));
                 servo_.reset();
                 line_ = {pos_, int64_t(std::llround(captured)), frame_ns};
                 error = 0;
@@ -178,7 +190,8 @@ void Sender::append(const float *data, uint32_t frames) {
 }
 
 json Sender::counters(const CaptureRing &ring) const {
-    return {{"ssrc", ssrc_}, {"sent", sent_.load()}, {"send_errors", send_errors_.load()},
+    auto incidents = diagnostics.snapshot(); incidents.update(ring.diagnostics.snapshot());
+    return {{"incidents", incidents}, {"rate", rate_.load()}, {"frames", frames_.load()}, {"ssrc", ssrc_}, {"sent", sent_.load()}, {"send_errors", send_errors_.load()},
             {"overruns", ring.overruns.load()}, {"jumps", jumps_.load()}, {"retransmits", retransmits_.load()}};
 }
 

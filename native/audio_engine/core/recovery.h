@@ -13,9 +13,11 @@
 #include <functional>
 
 #include "common.h"
+#include "diagnostics.h"
 
 namespace ba {
 constexpr int MaxNack = 64;
+constexpr int MaxPending = 256;
 constexpr size_t NackHeader = 10;
 
 // Receiver side (packet thread only).
@@ -25,6 +27,7 @@ class LossTracker {
     bool received(uint16_t seq);
     // Ask inputs round-robin, retrying at the measured timeout while a packet
     // can still meet playback. Both age and total attempts are bounded.
+    Diagnostics diagnostics;
     using Time = std::chrono::steady_clock::time_point;
     size_t due(uint32_t ssrc, uint8_t *packet, int attempt, int attempts,
                int retry_ms = 30, int budget_ms = 200,
@@ -55,15 +58,16 @@ class LossTracker {
 // changes the allowance, never the number of source packets produced.
 class Arrival {
    public:
-    explicit Arrival(uint32_t rate) : expected_ns_(double(Block) * 1e9 / rate) {}
+    explicit Arrival(uint32_t rate, double fraction = 0.2) : fraction_(fraction), expected_ns_(double(Block) * 1e9 / rate) {}
     void received(uint16_t seq, uint64_t at, uint32_t conn);
-    unsigned overdue(uint64_t now, int64_t delay_ms) const;
-    bool stalled(uint64_t now, int64_t delay_ms) const;
-    json status(uint64_t now, int64_t delay_ms) const;
+    unsigned overdue(uint64_t now, int64_t delay_ms, double cap_ns = 1e30) const;
+    bool stalled(uint64_t now, int64_t delay_ms, double cap_ns = 1e30) const;
+    json status(uint64_t now, int64_t delay_ms, double cap_ns = 1e30) const;
+    double gap_ns(uint64_t now) const { return started_ && now >= at_ ? double(now - at_) : 0; }
     uint16_t sequence() const { return sequence_; }
    private:
-    double allowance(int64_t delay_ms) const;
-    double expected_ns_, mean_ns_ = 0, jitter_ns_ = 0;
+    double allowance(int64_t delay_ms, double cap_ns = 1e30) const;
+    double fraction_, expected_ns_, mean_ns_ = 0, jitter_ns_ = 0;
     uint64_t at_ = 0, samples_ = 0;
     uint16_t sequence_ = 0;
     uint32_t conn_ = 0;

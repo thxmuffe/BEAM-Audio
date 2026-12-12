@@ -124,6 +124,57 @@ The script creates isolated local Reception/SNTP fixtures and retains CLI replie
 and Device logs under `builds/test-artifacts/audio-backup-*`; it kills only its
 own Devices and closes fixtures afterwards.
 
+## System-level recovery configuration and trace chat
+
+Edit the runtime map in the master or this Device's `device.config`:
+
+```erlang
+{runtime,#{audio_recovery_fraction => 0.2}}.
+```
+
+The fraction must be greater than zero and at most one. Restart the Device's
+engine (normally stop/start the Device) to load edits. This is system-level
+configuration, with no Settings UI control. The default yields a preferred
+40 ms gap at 200 ms Response time and 1 s at 5 s Response time. Jitter, actual
+playback headroom and native history can constrain the effective threshold.
+`audio_streams.arrival.recovery_fraction` and `overdue_after_ms` show what the
+engine is using. Faster parallel recovery, packet-size changes and battery
+optimisation remain deferred.
+
+Turn on **Show debug messages** in Session chat to see `Trace` entries from
+all updated Devices. No new UI setting is needed. The ordinary `snapshot`
+Device API includes these entries in `messages`; they have `level: "debug"`,
+`trace_level: "trace"` and structured `trace` fields. Existing CLI monitors can
+also display/log them. Structured fields include reason, stage, observed versus
+suspected confidence, count, Session microseconds (also formatted as UTC in the
+text), native host timestamp where available, stream ID, position and detail.
+Counts can cover a reporting interval; the timestamp/position identify the last
+recorded incident. Coalesced summaries retain a first-report timestamp too.
+
+This distinguishes clock corrections and response/lifecycle changes from
+missing playback, late packets, recovery expiry, decoder rejection, capture
+issues and execution stalls. A recovery receipt is not a guarantee of audible
+success; separate late/missing-frame events establish the playback outcome.
+Engine/callback/capture watchdogs report suspicions, not a proven hardware cause.
+Repeated incidents are coalesced, a bounded queue limits publication bursts,
+and overflow is reported. Old participants need updated runtimes to understand
+trace records. The system cannot identify an upstream-recording defect or every
+physical-speaker problem; a frozen Device can report only after it resumes,
+although responsive runtime/watchdog components can report their observations.
+
+For the targeted CLI checks:
+
+```sh
+python3 tests/control/audio-backup-integration.py
+python3 tests/control/audio-backup-integration.py --response-ms 5000 --primary-switch-only
+python3 tests/control/audio-backup-integration.py --baseline-only --recovery-fraction 0.3
+```
+
+The checks assert the configured fraction/effective threshold and verify that
+another real Device receives the monitored receiver's trace incidents in debug
+chat. Long-response checks wait past the delayed playback interval before
+asserting that no audio was missed.
+
 ## Two Devices, no UI
 
 ```sh

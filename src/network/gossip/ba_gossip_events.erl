@@ -42,6 +42,12 @@ deliver(#{topic := <<"privilege:",Wire/binary>>}) -> session({answered,Wire});
 deliver(#{topic := <<"ban">>}) -> ok;
 deliver(#{author := A,topic := <<"playback_",Kind/binary>>,value := V,revision := R}) ->
     ba_playback_control:execute(A,V#{<<"kind">> => <<"playback_",Kind/binary>>},R);
+deliver(#{author := A,topic := <<"chat:",Id/binary>>,
+          value := #{<<"text">> := Text,<<"level">> := <<"trace">>,<<"trace">> := Trace},revision := R}) ->
+    case ba_session_scope:whereis(ba_chat) of
+        undefined -> ok;
+        Chat -> Chat ! {trace_line,A,Id,Text,R div 1000,Trace},ok
+    end;
 deliver(#{author := A,topic := <<"chat:",Id/binary>>,value := #{<<"text">> := Text},revision := R}) ->
     case ba_session_scope:whereis(ba_chat) of
         undefined -> ok;

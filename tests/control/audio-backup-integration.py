@@ -28,7 +28,11 @@ def main():
     selection = parser.add_mutually_exclusive_group()
     selection.add_argument("--baseline-only", action="store_true", help="measure steady playback without interruptions")
     selection.add_argument("--primary-switch-only", action="store_true", help="run the sustained primary-switch case after the baseline")
+    parser.add_argument("--response-ms", type=int, default=200)
+    parser.add_argument("--recovery-fraction", type=float, default=.2)
     args = parser.parse_args()
+    if not (20 <= args.response_ms <= 5000 and 0 < args.recovery_fraction <= 1):
+        parser.error("use 20–5000 ms response and 0 < recovery fraction <= 1")
     artifacts = ROOT / "builds/test-artifacts"
     artifacts.mkdir(parents=True, exist_ok=True)
     output = Path(tempfile.mkdtemp(prefix="audio-backup-", dir=artifacts))
@@ -43,7 +47,7 @@ def main():
     settings.write_text((HERE / "session-load.config").read_text().replace(
         'broadcast_capture_source => <<"tone">>',
         'broadcast_capture_source => <<"tone">>,'
-        f'clock_reference => {{ntp,"127.0.0.1",{sntp.port}}}'))
+        f'audio_recovery_fraction => {args.recovery_fraction},clock_reference => {{ntp,"127.0.0.1",{sntp.port}}}'))
     env = dict(os.environ, BA_CLI_HOME=str(home), BA_DEFAULT_SETTINGS=str(settings))
     sequence = 0
 
@@ -83,7 +87,7 @@ def main():
             for counter in ("missing_frames", "late", "jumps"):
                 assert after[name][counter] == before[name][counter], (phase, name, counter, before[name], after[name])
             assert after[name]["packets"] > before[name]["packets"], (name, after[name])
-            assert after[name]["delay_ms"] == 200, after[name]
+            assert after[name]["delay_ms"] == args.response_ms, after[name]
 
     names = ["sender", "listener-1", "listener-2", "listener-3"]
     print(f"Measurements: {output}", flush=True)
@@ -92,7 +96,7 @@ def main():
         run("new", "device", "--devicename", names[0], "--createsession", "--reception", url,
             "--enable", "broadcast", "--timeout", "60s")
         invitation = run("get", "invitation", "--devicename", names[0], scalar=True)
-        call(names[0], "offset", offset_ms=200)
+        call(names[0], "offset", offset_ms=args.response_ms)
         for name in names[1:]:
             run("new", "device", "--devicename", name, "--joinsession", invitation,
                 "--reception", url, "--enable", "speaker", "--timeout", "60s")
@@ -105,7 +109,10 @@ def main():
         for name, row in baseline.items():
             independent_inputs(name, row)
             arrival = row["arrival"]
-            assert row["delay_ms"] == 200, (name, row)
+            assert arrival["recovery_fraction"] == args.recovery_fraction, arrival
+            target = args.response_ms * args.recovery_fraction
+            assert abs(arrival["overdue_after_ms"] - target) < 1, (name, arrival, target)
+            assert row["delay_ms"] == args.response_ms, (name, row)
             assert arrival["samples"] >= 100, (name, arrival)
             ratio = arrival["mean_interval_ms"] / arrival["expected_interval_ms"]
             assert .75 <= ratio <= 1.25, (name, arrival)
@@ -119,7 +126,7 @@ def main():
             for duration in (() if args.primary_switch_only else (50, 500, 5000)):
                 before = {name: stream(name) for name in names[1:]}
                 fault = call(monitored, "interrupt_audio", ssrc=before[monitored]["ssrc"], duration_ms=duration)
-                time.sleep(duration / 1000 + .5)
+                time.sleep(duration / 1000 + max(.5, args.response_ms / 1000 + .25))
                 after = {name: stream(name) for name in names[1:]}
                 row = after[monitored]
                 interruption = row["interruption"]
@@ -127,7 +134,7 @@ def main():
                 assert interruption["dropped_packets"] > 0, interruption
                 assert interruption["first_backup_ns"] > interruption["first_drop_ns"] > 0, interruption
                 elapsed = (interruption["first_backup_ns"] - interruption["first_drop_ns"]) / 1e6
-                assert elapsed < 200, (duration, elapsed)
+                assert elapsed < args.response_ms, (duration, elapsed)
                 assert row["overdue_packets"] > before[monitored]["overdue_packets"], row
                 recovered = row["standby_recovered"] - before[monitored]["standby_recovered"]
                 assert recovered > 0, row
@@ -159,7 +166,7 @@ def main():
                 time.sleep(.1)
             # Always record the full outage and the old path's restoration,
             # even if promotion failed. Packet counters alone cannot prove it.
-            time.sleep(max(0, started + 5.5 - time.monotonic()))
+            time.sleep(max(0, started + 5 + max(.5, args.response_ms / 1000 + .25) - time.monotonic()))
             after = {name: stream(name) for name in names[1:]}
             recovered = after[monitored]["standby_recovered"] - original["standby_recovered"]
             summary = {
@@ -191,6 +198,15 @@ def main():
             for name, row in stable.items():
                 independent_inputs(name, row)
             assert stable[monitored]["source_peer"] == promoted["source_peer"], stable[monitored]
+            remote = call(names[3], "snapshot")
+            traces = [m for m in remote["messages"] if m.get("trace_level") == "trace"
+                      and m["sender"] == call_ids[monitored]]
+            assert traces, ("No trace incidents received from the monitored Device", str(output))
+            reasons = {m["trace"]["reason"] for m in traces}
+            assert reasons & {"recovery_requested", "primary_stalled", "primary_changed"}, reasons
+            assert all(m["level"] == "debug" for m in traces), traces
+            (output / "remote-traces.json").write_text(json.dumps(traces, indent=2) + "\n")
+            print(f"PASS: {len(traces)} trace incidents from the monitored Device reached another Device's debug chat", flush=True)
             print("PASS: a different Device became primary within 4 s while the old path was blocked; "
                   "kept that primary on restoration, with uninterrupted playback", flush=True)
     finally:

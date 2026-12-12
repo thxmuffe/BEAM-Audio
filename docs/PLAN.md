@@ -1,5 +1,24 @@
 # Current plan
 
+## Configured recovery trigger and trace diagnostics — 2026-12-12
+
+Implemented the system-level `audio_recovery_fraction` runtime setting,
+default 0.2, with no UI config control. The preferred trigger scales with
+Response time (40 ms at 200 ms, 1 s at 5 s), subject to jitter, actual deadline
+and history limits. Faster recovery/parallel requests and packet-size changes
+remain deferred. Battery optimisation: to be considered (see Deferred).
+
+Native incident summaries and runtime/control/clock observations are now
+shared through signed Session trace records and shown with existing chat
+debug messages. Trace distinguishes observed outcomes from suspected stalls;
+it does not claim to identify every physical-speaker or upstream-source defect.
+See [implementation and validation](PROGRESS.md#configured-one-fifth-trigger-and-shared-trace-diagnostics--2026-12-12).
+
+Next: owner listening/manual correlation of trace times with audible glitches;
+qualify phone/Windows/Linux hardware, backgrounding and interruptions when those
+platforms are tested. iOS notification hooks are implemented but unbuilt here.
+No product app rebuild/deployment or broad regression in this change.
+
 ## Current audio recovery work — 2026-12-12
 
 Implemented native arrival measurement, deadline-bounded RTT-timed packet
@@ -33,6 +52,11 @@ system scenarios when working on them, using the public CLI.
 Current design: [design](DESIGN.md). Implemented work and validation
 limits: [PROGRESS](PROGRESS.md). Historical plans and unselected ideas are in
 [old stuff](old-stuff/2026-12-07/README.md); they are not current requirements.
+
+## Deferred
+
+- Battery optimisation: to be considered. Larger packets and fewer wake-ups
+  remain deferred; no packet-size or faster-recovery changes in this work.
 
 ## Now
 

@@ -14,18 +14,20 @@ bool LossTracker::received(uint16_t seq) {
     }
     const int64_t ext = highest_ + int16_t(uint16_t(seq - uint16_t(highest_)));
     if (ext > highest_) {
-        expect(uint16_t(std::max(highest_, ext - MaxNack - 1)), unsigned(std::min<int64_t>(ext - highest_ - 1, MaxNack)));
+        if (ext - highest_ - 1 > MaxPending)
+            diagnostics.record(Incident::recovery_queue_limit, uint64_t(ext - highest_ - 1 - MaxPending), highest_ + 1);
+        expect(uint16_t(std::max(highest_, ext - MaxPending - 1)), unsigned(std::min<int64_t>(ext - highest_ - 1, MaxPending)));
         // A predicted packet can arrive as the newest real packet.
         for (auto it = lost_.begin(); it != lost_.end(); ++it)
-            if (it->seq == ext) { lost_.erase(it); ++recovered_; break; }
+            if (it->seq == ext) { lost_.erase(it); ++recovered_; diagnostics.record(Incident::recovery_received, 1, ext); break; }
         highest_ = ext;
-        while (lost_.size() > 256) lost_.pop_front();
+        while (lost_.size() > MaxPending) { diagnostics.record(Incident::recovery_queue_limit, 1, lost_.front().seq); lost_.pop_front(); }
         return true;
     }
     for (auto it = lost_.begin(); it != lost_.end(); ++it)
         if (it->seq == ext) {
             lost_.erase(it);
-            ++recovered_;
+            ++recovered_; diagnostics.record(Incident::recovery_received, 1, ext);
             break;
         }
     return false;
@@ -35,7 +37,7 @@ unsigned LossTracker::expect(uint16_t last, unsigned count) {
     if (highest_ < 0) return 0;
     const int64_t start = highest_ + int16_t(uint16_t(last - uint16_t(highest_)));
     unsigned added = 0;
-    for (unsigned i = 1; i <= std::min<unsigned>(count, MaxNack); ++i) {
+    for (unsigned i = 1; i <= std::min<unsigned>(count, MaxPending); ++i) {
         const int64_t seq = start + i;
         if (seq <= highest_) continue;
         if (std::none_of(lost_.begin(), lost_.end(), [seq](const Missing &m) { return m.seq == seq; })) {
@@ -43,7 +45,8 @@ unsigned LossTracker::expect(uint16_t last, unsigned count) {
             ++added;
         }
     }
-    while (lost_.size() > 256) lost_.pop_front();
+    while (lost_.size() > MaxPending) { diagnostics.record(Incident::recovery_queue_limit, 1, lost_.front().seq); lost_.pop_front(); }
+    if (added) diagnostics.record(Incident::packet_gap, added, start + 1);
     return added;
 }
 
@@ -62,28 +65,31 @@ void Arrival::received(uint16_t seq, uint64_t at, uint32_t conn) {
     sequence_ = seq, at_ = at, conn_ = conn, started_ = true;
 }
 
-double Arrival::allowance(int64_t delay_ms) const {
-    // Leave most of the Session response budget for the existing NACK rounds.
-    const double budget = std::max(0.0, double(delay_ms) * 1e6 / 4);
-    return std::min(budget, std::max(3 * expected_ns_, mean_ns_ + 4 * jitter_ns_));
+double Arrival::allowance(int64_t delay_ms, double cap_ns) const {
+    // Preferred response-time fraction, allowing normal jitter. Keep enough
+    // history for the gap when a continuous backup is subsequently promoted.
+    const double target = std::max(double(delay_ms) * 1e6 * fraction_, expected_ns_ + 4 * jitter_ns_);
+    return std::max(0.0, std::min({target, cap_ns, (MaxPending - 4) * expected_ns_}));
 }
 
-unsigned Arrival::overdue(uint64_t now, int64_t delay_ms) const {
+unsigned Arrival::overdue(uint64_t now, int64_t delay_ms, double cap_ns) const {
     if (!started_ || samples_ < 16 || now < at_) return 0;
-    const double elapsed = double(now - at_) - allowance(delay_ms);
-    return elapsed >= expected_ns_ ? unsigned(uint64_t(elapsed / expected_ns_) & 0xffff) : 0;
+    const double gap = double(now - at_), elapsed = gap - allowance(delay_ms, cap_ns);
+    if (elapsed < 0 || gap < expected_ns_) return 0;
+    const uint64_t produced = uint64_t(gap / expected_ns_);
+    return unsigned(std::min(produced, uint64_t(elapsed / expected_ns_) + 1) & 0xffff);
 }
 
-bool Arrival::stalled(uint64_t now, int64_t delay_ms) const {
-    const double limit = std::max(4 * expected_ns_, std::min(double(delay_ms) * 5e5, 100000000.0));
+bool Arrival::stalled(uint64_t now, int64_t delay_ms, double cap_ns) const {
+    const double limit = std::max(2 * expected_ns_, 2 * allowance(delay_ms, cap_ns));
     return started_ && samples_ >= 16 && now >= at_ && double(now - at_) >= limit;
 }
 
-json Arrival::status(uint64_t now, int64_t delay_ms) const {
+json Arrival::status(uint64_t now, int64_t delay_ms, double cap_ns) const {
     return {{"samples", samples_}, {"expected_interval_ms", expected_ns_ / 1e6},
             {"mean_interval_ms", mean_ns_ / 1e6}, {"jitter_ms", jitter_ns_ / 1e6},
             {"gap_ms", started_ && now >= at_ ? double(now - at_) / 1e6 : 0},
-            {"overdue_after_ms", (expected_ns_ + allowance(delay_ms)) / 1e6}};
+            {"recovery_fraction", fraction_}, {"overdue_after_ms", allowance(delay_ms, cap_ns) / 1e6}};
 }
 
 size_t LossTracker::due(uint32_t ssrc, uint8_t *packet, int attempt, int attempts,
@@ -97,6 +103,7 @@ size_t LossTracker::due(uint32_t ssrc, uint8_t *packet, int attempt, int attempt
         const bool waited = now - it->asked >= std::chrono::milliseconds(retry_ms);
         if (it->tries >= 16 || now - it->created >= std::chrono::milliseconds(budget_ms) ||
             (remaining_ns && remaining_ns(uint16_t(it->seq)) <= int64_t(retry_ms) * 1000000)) {
+            diagnostics.record(it->tries >= 16 ? Incident::recovery_attempt_limit : Incident::recovery_deadline, 1, it->seq);
             it = lost_.erase(it);
             continue;
         }
@@ -110,6 +117,7 @@ size_t LossTracker::due(uint32_t ssrc, uint8_t *packet, int attempt, int attempt
     packet[8] = uint8_t(count >> 8), packet[9] = uint8_t(count);
     ++nacks_;
     requested_ += count;
+    diagnostics.record(Incident::recovery_requested, count);
     return NackHeader + 2 * size_t(count);
 }
 

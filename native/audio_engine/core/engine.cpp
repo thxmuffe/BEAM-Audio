@@ -196,6 +196,8 @@ struct Engine {
     // between speaker callbacks and between packet-loop turns since the last
     // report, and how long the report waited for the packet thread. Each has one
     // writer; the reporter reads and clears them.
+    Diagnostics diagnostics;
+    std::atomic<uint64_t> render_expected_ns{0};
     std::atomic<uint64_t> render_last_ns{0}, render_gap_ns{0}, packet_gap_ns{0}, report_wait_ns{0};
     std::mutex task_mutex;
     std::deque<std::function<void()>> tasks;
@@ -326,8 +328,15 @@ struct Engine {
     }
 
     // ---- Commands from Erlang --------------------------------------------------
+    double recovery_fraction = 0.2;  // configured once by the Device, before streams start
     json command(const json &c) {
         const std::string op = c.at("op");
+        if (op == "recovery_config") {
+            const double fraction = c.at("fraction");
+            if (!std::isfinite(fraction) || fraction <= 0 || fraction > 1) fail("recovery fraction must be > 0 and <= 1");
+            recovery_fraction = fraction;
+            return {{"fraction", fraction}};
+        }
         if (op == "hello") return {{"version", 1}, {"codec", "flac"}, {"block_frames", Block}, {"bits", Bits}, {"output_backend", shell.output_backend()}};
         if (op == "clock") {
             const uint64_t now = host_now_ns();
@@ -424,7 +433,9 @@ struct Engine {
         for (int i = 0; i < 60 && out_rate.load() && !p->playback().silent(); ++i) std::this_thread::sleep_for(std::chrono::milliseconds(5));
     }
 
-    json start_speaker(const json &c) {
+    json start_speaker(const json &command) {
+        json c = command;
+        c["recovery_fraction"] = recovery_fraction;
         const uint32_t ssrc = c.at("ssrc");
         const std::string owner = c.value("owner", std::string());
         for (auto &slot : receivers)
@@ -450,6 +461,7 @@ struct Engine {
             if (slot.load()) first = false;
         if (first && !out_rate.load()) {
             output_level.clear();
+            render_last_ns.store(0), render_expected_ns.store(0);
             output_gain.store(1.0f, std::memory_order_relaxed);
             out_rate.store(shell.start_output());
         }
@@ -641,13 +653,28 @@ struct Engine {
 
     // Packet thread (streams are freed there): bounded counters for the Device.
     json audio_counters() {
-        json out = {{"callbacks", callbacks.load()}, {"speakers", json::array()}, {"captures", json::array()},
+        json out = {{"callbacks", callbacks.load()}, {"incidents", diagnostics.snapshot()}, {"speakers", json::array()}, {"captures", json::array()},
                     {"render_gap_ms", render_gap_ns.exchange(0) / 1000000}, {"packet_gap_ms", packet_gap_ns.exchange(0) / 1000000},
                     {"report_wait_ms", report_wait_ns.exchange(0) / 1000000}};
+        const uint64_t now = host_now_ns();
+        int64_t session = 0;
+        out["host_ns"] = now;
+        out["session_us"] = clock.map(now, session) ? json(session / 1000) : json(nullptr);
         for (auto &slot : receivers)
             if (Receiver *s = slot.load()) out["speakers"].push_back(s->counters());
         for (int i = 0; i < MaxCaptures; ++i)
             if (Sender *s = senders[i].load()) out["captures"].push_back(s->counters(capture_rings[i]));
+        auto map_incidents = [&](json &incidents) {
+            for (auto &entry : incidents.items()) {
+                auto &event = entry.value();
+                const uint64_t at = event.at("host_ns");
+                event["session_us"] = clock.map(at, session) ? json(session / 1000) : json(nullptr);
+            }
+        };
+        for (const char *kind : {"speakers", "captures"})
+            for (auto &stream : out[kind]) map_incidents(stream["incidents"]);
+        out["engine_incidents"] = diagnostics.snapshot();
+        map_incidents(out["engine_incidents"]);
         return out;
     }
 
@@ -863,9 +890,15 @@ extern "C" void ba_engine_render(float *out, uint32_t frames, uint64_t host_time
     const uint64_t last = e->render_last_ns.exchange(host_time_ns, std::memory_order_relaxed);
     if (last && host_time_ns - last > e->render_gap_ns.load(std::memory_order_relaxed))
         e->render_gap_ns.store(host_time_ns - last, std::memory_order_relaxed);
-    if (frames > ba::MaxCallback) return void(e->oversized.fetch_add(1, std::memory_order_relaxed));
+    if (frames > ba::MaxCallback) {
+        e->diagnostics.record(ba::Incident::output_callback_gap, 1, -1, int64_t(frames));
+        return void(e->oversized.fetch_add(1, std::memory_order_relaxed));
+    }
     const uint32_t rate = e->out_rate.load(std::memory_order_relaxed);
     if (!rate) return;
+    const uint64_t expected = e->render_expected_ns.exchange(uint64_t(frames) * 1000000000 / rate);
+    if (last && host_time_ns > last && expected && host_time_ns - last > expected + 2000000)
+        e->diagnostics.record(ba::Incident::output_callback_gap, 1, -1, int64_t(host_time_ns - last - expected));
     int64_t present = 0;
     unsigned inputs = 0;
     const bool mapped = e->clock.map(host_time_ns, present);

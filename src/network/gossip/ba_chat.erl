@@ -7,7 +7,7 @@
 %% and shown only when the person turns on debug messages in chat.
 -module(ba_chat).
 -behaviour(gen_server).
--export([start_link/0,send/1,history/0,notice/4]).
+-export([start_link/0,send/1,history/0,notice/4,trace/1]).
 -export([init/1,handle_call/3,handle_cast/2,handle_info/2,terminate/2]).
 start_link() -> gen_server:start_link(ba_session_scope:registration(?MODULE),?MODULE,[],[]).
 send(Text) -> gen_server:call(ba_session_scope:ref(?MODULE),{send,Text}).
@@ -18,6 +18,8 @@ history() ->
     end.
 notice(Topic,Subject,Text,Level) when Level=:=info;Level=:=debug ->
     gen_server:cast(ba_session_scope:ref(?MODULE),{notice,Topic,Subject,Text,Level}).
+trace(Fields) ->
+    case ba_session_scope:whereis(?MODULE) of undefined -> ok;P -> gen_server:cast(P,{trace,Fields}) end.
 init([]) ->
     process_flag(trap_exit,true),
     _=ba_published_state:open(ba_chat_state),
@@ -46,7 +48,41 @@ on_cast({notice,Topic,Subject,Text,info},S) ->
     {noreply,info(Subject,Text,#{topic => Topic},S)};
 on_cast({notice,Topic,Subject,Text,debug},S) ->
     {noreply,debug(Subject,Text,#{topic => Topic},S)};
+on_cast({trace,Fields},S) ->
+    W=ba_audio_trace:wire(Fields),Reason=maps:get(<<"reason">>,W),
+    Identity=case Reason of
+        <<"runtime_notice">> -> maps:get(<<"description">>,W,<<>>);
+        <<"engine_command_failed">> -> maps:get(<<"description">>,W,<<>>);
+        <<"media_path_state">> -> maps:get(<<"value">>,W,0);
+        _ -> undefined
+    end,
+    Key={maps:get(<<"stage">>,W),maps:get(<<"ssrc">>,W,0),Reason,Identity},
+    Pending=maps:get(trace_pending,S,#{}),
+    case maps:find(Key,Pending) of
+        {ok,Old} ->
+            Combined=W#{<<"count">> := maps:get(<<"count">>,Old)+maps:get(<<"count">>,W),
+                <<"first_us">> => maps:get(<<"first_us">>,Old,maps:get(<<"session_us">>,Old))},
+            {noreply,trace_timer(S#{trace_pending => Pending#{Key => Combined}})};
+        error when map_size(Pending)<128 -> {noreply,trace_timer(S#{trace_pending => Pending#{Key => W}})};
+        error -> {noreply,S#{trace_overflow => maps:get(trace_overflow,S,0)+1}}
+    end;
 on_cast(_,S) -> {noreply,S}.
+on_info(flush_trace,S0) ->
+    S=maps:remove(trace_timer,S0),
+    Pending=lists:sort(maps:to_list(maps:get(trace_pending,S,#{}))),
+    {Batch,Rest}=lists:split(min(4,length(Pending)),Pending),
+    Next=lists:foldl(fun({_,W},Acc) -> publish_trace(W,Acc) end,S#{trace_pending => maps:from_list(Rest)},Batch),
+    Overflow=maps:get(trace_overflow,Next,0),
+    Noted=case Overflow of
+        0 -> Next;
+        _ -> publish_trace(ba_audio_trace:wire(#{reason => <<"trace_queue_overflow">>,count => Overflow}),maps:remove(trace_overflow,Next))
+    end,
+    {noreply,case Rest of [] -> Noted;_ -> trace_timer(Noted) end};
+on_info({trace_line,Author,Id,Text,At,W},S) ->
+    case ba_device_state:blocked(Author) of
+        true -> {noreply,S};
+        false -> {noreply,add_trace(Id,Author,Text,At,W,S)}
+    end;
 on_info(resync,S) ->
     case ba_session_scope:whereis(ba_session) of undefined -> ok;_ -> ba_session:resend_chat() end,
     {noreply,S};
@@ -57,8 +93,8 @@ on_info({ba_crash_notice,Text},S) ->
     {noreply,S#{messages := M}};
 %% A worker stopped itself for a reason of its own: by design, so debug only.
 on_info({ba_debug_notice,Text},S) ->
-    {Pub,_}=ba_authentication:identity(),
-    {noreply,debug(binary:encode_hex(Pub),Text,S)};
+    Description=unicode:characters_to_binary(lists:sublist(unicode:characters_to_list(Text),min(100,byte_size(Text)))),
+    on_cast({trace,#{reason => <<"runtime_notice">>,stage => <<"runtime">>,description => Description}},S);
 %% Another Device's line, from gossip; lines from Devices this one excluded are not shown.
 on_info({chat_line,Author,Id,Text,At},S) ->
     case ba_device_state:blocked(Author) of
@@ -124,3 +160,21 @@ add(Id,Peer,Text,At,S) ->
         true -> S;
         false -> lists:sublist([#{id => Id,sender => Peer,text => Text,time => At}|S],200)
     end.
+
+%% Trace entries retain the existing debug display level; trace_level and the
+%% structured fields distinguish them without adding UI settings or controls.
+trace_timer(#{trace_timer := true}=S) -> S;
+trace_timer(S) -> erlang:send_after(250,self(),flush_trace),S#{trace_timer => true}.
+publish_trace(W,S) ->
+    Text=ba_audio_trace:text(W),Id=binary:encode_hex(crypto:strong_rand_bytes(16)),
+    {Pub,_}=ba_authentication:identity(),Author=binary:encode_hex(Pub),
+    case ba_session:published_status() of
+        #{state := authorized} -> ba_gossip:observe(session,<<"chat:",Id/binary>>,
+            #{<<"text">> => Text,<<"level">> => <<"trace">>,<<"trace">> => W});
+        _ -> ok
+    end,
+    logger:debug(#{event => audio_trace,trace => W}),
+    add_trace(Id,Author,Text,erlang:system_time(second),W,S).
+add_trace(Id,Author,Text,At,W,#{debug := D}=S) ->
+    Entry=#{id => Id,sender => Author,text => Text,time => At,level => debug,trace_level => trace,trace => W},
+    S#{debug := lists:sublist([Entry|[E || E <- D,(maps:get(id,E)=/=Id orelse maps:get(sender,E)=/=Author)]],100)}.

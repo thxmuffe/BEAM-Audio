@@ -134,6 +134,9 @@ apply_reading(Source,{ok,#{offset_ns := Offset,sampled_at := At}=R},#{clock := D
                 _ -> {ba_clock_mapping:correct(M,At,Offset,PPM),slew}
             end
     end,
+    Before=case maps:get(mapping,D,undefined) of undefined -> Offset;Old -> ba_clock_mapping:offset(Old,At) end,
+    Reason=case {maps:is_key(mapping,D),Kind} of {false,_} -> <<"initial_clock_mapping">>;{_,step} -> <<"clock_step">>;_ -> <<"clock_slew">> end,
+    ba_audio_trace:emit(Reason,#{stage => <<"clock">>,value => Offset-Before}),
     Count=case Kind of step -> steps;slew -> corrections end,
     Readings=maps:get(ntp_readings,D)+case Source of ntp -> 1;system -> 0 end,
     engine_synced(save(S#{clock := D#{mapping => Mapping,synced_at => At,source => Source,last_error := null,

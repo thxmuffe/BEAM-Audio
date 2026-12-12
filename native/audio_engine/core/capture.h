@@ -34,6 +34,7 @@ struct CaptureRing {
     std::atomic<bool> active{false};
     std::atomic<bool> meter_input{false};
     LevelMeter input_level;
+    Diagnostics diagnostics;
 
     void push(const float *in, uint32_t frames, uint64_t host);  // real-time safe
     void discard();                                              // consumer: skip what is queued
@@ -47,6 +48,7 @@ class Sender {
     Sender(const Sender &) = delete;
     Sender &operator=(const Sender &) = delete;
 
+    Diagnostics diagnostics;
     uint32_t ssrc() const { return ssrc_; }
     bool microphone() const { return microphone_; }
     json capture_level(uint64_t now_ns) const { return capture_level_.read(now_ns); }

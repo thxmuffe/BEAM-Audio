@@ -19,6 +19,7 @@
 #include <vector>
 
 #include "../../core/engine.h"
+#include "../../core/common.h"
 #include "ba_audio_engine_ios.h"
 #include "ba_system_audio_ring.h"
 
@@ -174,6 +175,7 @@ class IOSShell final : public ba::Shell {
                                                                           object:nil
                                                                            queue:route_queue_
                                                                       usingBlock:^(NSNotification *) {
+                                                                          ba::emit({{"event", "audio_notice"}, {"reason", "hardware_route_changed"}});
                                                                           AVAudioSession *s = AVAudioSession.sharedInstance;
                                                                           output_latency_ns_ = uint64_t(s.outputLatency * 1e9);
                                                                           input_latency_ns_ = uint64_t(s.inputLatency * 1e9);
@@ -185,6 +187,8 @@ class IOSShell final : public ba::Shell {
                                                                                  object:nil
                                                                                   queue:route_queue_
                                                                              usingBlock:^(NSNotification *n) {
+                                                                                 const bool ended = [n.userInfo[AVAudioSessionInterruptionTypeKey] unsignedIntegerValue] == AVAudioSessionInterruptionTypeEnded;
+                                                                                 ba::emit({{"event", "audio_notice"}, {"reason", ended ? "hardware_interruption_ended" : "hardware_interruption_began"}});
                                                                                  if ([n.userInfo[AVAudioSessionInterruptionTypeKey] unsignedIntegerValue] ==
                                                                                      AVAudioSessionInterruptionTypeEnded)
                                                                                      resume_units();
@@ -197,9 +201,14 @@ class IOSShell final : public ba::Shell {
     void resume_units() {
         std::lock_guard<std::mutex> lock(units_);
         if (!output_ && !input_ && !pump_) return;
-        [AVAudioSession.sharedInstance setActive:YES error:nil];
+        NSError *activation_error = nil;
+        if (![AVAudioSession.sharedInstance setActive:YES error:&activation_error])
+            ba::emit({{"event", "audio_notice"}, {"reason", "hardware_activation_failed"}, {"value", int64_t(activation_error.code)}});
         for (AudioComponentInstance unit : {output_, input_, pump_})
-            if (unit) AudioOutputUnitStart(unit);
+            if (unit) {
+                const OSStatus status = AudioOutputUnitStart(unit);
+                if (status != noErr) ba::emit({{"event", "audio_notice"}, {"reason", "hardware_resume_failed"}, {"value", int64_t(status)}});
+            }
     }
 
    public:

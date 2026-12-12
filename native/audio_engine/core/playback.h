@@ -8,6 +8,7 @@
 #include <memory>
 
 #include "timing.h"
+#include "diagnostics.h"
 
 namespace ba {
 constexpr int64_t MaxResponseMs = 5000;
@@ -28,6 +29,7 @@ class Playback {
     void set_timeline(uint32_t timestamp, int64_t session_ns);
     // Audio thread: add this stream's frames for Session time `present` to mix.
     bool render(float *mix, uint32_t frames, int64_t present, uint32_t out_rate);
+    Diagnostics diagnostics;
     json status();
     // Cumulative atomics only, readable from any thread; published to the Device.
     json counters() const;
@@ -40,7 +42,10 @@ class Playback {
     int64_t delay_ms() const { return delay_.load(std::memory_order_relaxed) / 1000000; }
     // A new Response time: beyond JumpSeconds the next render re-positions
     // once, crossfading; devices stay open.
-    void set_delay(int64_t delay_ms) { delay_.store(delay_ms * 1000000, std::memory_order_relaxed); }
+    void set_delay(int64_t delay_ms) {
+        const auto old = delay_.exchange(delay_ms * 1000000);
+        if (old != delay_ms * 1000000) diagnostics.record(Incident::response_time_changed, 1, -1, delay_ms);
+    }
     // Control thread: fade this stream out before it is removed; silent()
     // tells when the fade has reached zero.
     void stop() { stopping_.store(true, std::memory_order_relaxed); }

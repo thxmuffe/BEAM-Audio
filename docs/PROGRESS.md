@@ -1,5 +1,100 @@
 # Current implementation and validation
 
+## Configured one-fifth trigger and shared trace diagnostics — 2026-12-12
+
+Implemented the requested response-time-scaled trigger and shared diagnostics.
+Faster/parallel recovery, packet-size changes and battery optimisation were not
+implemented; PLAN records battery optimisation as "to be considered".
+
+### System-level trigger configuration
+
+`audio_recovery_fraction` is a runtime config entry in `device.config`, default
+0.2, validated as a number greater than zero and at most one. The Device sends
+it to its native engine at startup. No UI settings or controls were added.
+Preferred gap threshold is `max(Response time * fraction, packet duration +
+4 * jitter)`. Native deadline/headroom and existing pending/history capacity
+can shorten the wait; the CLI exposes the configured fraction and effective
+`arrival.overdue_after_ms`. This normally yields 40 ms at 200 ms and 1 s at
+5 s, measured from the last original arrival. Inference never requests a packet
+before its expected production time, even with no remaining playback budget.
+
+Continuous-primary promotion follows persistent original silence (twice the
+preferred/history-bounded trigger, at least two packet durations). A short
+playback budget alone cannot falsely mark a healthy primary stalled. The
+existing 2 ms packet-loop wait, primary-first requests and RTT retry policy
+remain. Normal sequence gaps now register up to the existing 256 pending
+sequences, so delayed-trigger catch-up is not limited to 64 sequences per gap;
+the per-NACK limit remains 64.
+
+### Shared trace diagnostics
+
+Native incident counters use bounded atomic storage and record no payloads,
+format no text and send no messages from audio callbacks. The existing reporting
+thread carries cumulative counts, latest native timestamp/position/detail and
+mapped Session microseconds. The engine owner publishes deltas, avoiding
+repeated reports for unchanged counters. A report can summarise several
+incidents; its native timestamp/position identify the latest recorded one.
+
+Coverage includes suspected gaps, requests/receipts, unavailable history,
+retry/deadline/queue exhaustion, missing playback frames, late/early/unmapped
+packets, authentication/replay/format/decode failures, primary stalls/changes,
+source clock/timeline adjustments, playback repositioning and callback gaps,
+capture overruns/discontinuities, oversized encoded packets, send failures and
+resampler failures. A received recovery packet is deliberately labelled
+`recovery_received`; separate late/missing-frame events establish usefulness.
+Capture hardware timeline discontinuity and source clock adjustment are separate
+observations. Runtime hooks add clock steps/slews, explicit lifecycle/stop/hold
+changes, control/transport failures, engine exit, scheduler/GC notices, suspected
+missing engine reports/output callbacks/capture progress, and recovery notices.
+iOS route/interruption/activation/resume notifications are instrumented in source.
+
+`ba_chat` coalesces repeated trace reports in a bounded 128-key queue and flushes
+up to four summaries per 250 ms, with a separate overflow notice. Distinct
+runtime-stall causes and failed transport connections retain separate identities.
+Trace records use existing signed Session `chat:` gossip with an explicitly
+validated trace envelope. All updated participants receive them. Entries keep
+`level: debug` for existing UI filtering and carry `trace_level: trace` plus
+structured fields; ordinary chat display remains uncluttered. No UI setting was
+added. Erlang/engine suspected hangs are labelled suspected; measured outcomes
+and intentional adjustments are labelled observed. UTC timestamps in text and
+Session microseconds in metadata support correlation, without claiming causality.
+
+### Validation and limits
+
+- Erlang compilation, native engine compilation/linking and native SRTP/cadence/
+  recovery checks passed, including 40 ms/1 s scaling, a non-default fraction,
+  expired-deadline diagnostics and no premature prediction at a zero budget.
+- 57 focused EUnit checks passed across trace, chat, stall, feed and gossip
+  modules: `/tmp/ba-trace-final-unit.log`. These cover signed-envelope validation,
+  delta suppression, burst counts, distinct stall causes and safe handling of a
+  refused native command. No full regression was run.
+- The full four-Device CLI test passed at 200 ms/default fraction: no new missing
+  frames, late packets or playback jumps at any listener during 50/500/5000 ms
+  drops and sustained promotion/restoration; effective threshold 40 ms.
+  Another Device received 23 trace incidents from the monitored receiver.
+  Evidence: `builds/test-artifacts/audio-backup-ehc0ohwj/remote-traces.json` and
+  `/tmp/ba-fraction-trace-200.log`.
+- The five-second response/sustained CLI case passed with effective threshold
+  1000 ms, no new missing/late playback or jumps, 251 backup-recovered packets,
+  stable promotion/restoration, and 11 remotely received trace incidents.
+  It waits beyond delayed playback before asserting continuity. Evidence:
+  `builds/test-artifacts/audio-backup-tp17iq9x/` and
+  `/tmp/ba-fraction-trace-5000.log`.
+- A real CLI baseline with runtime fraction 0.3 passed; all receivers read back
+  0.3 and a 60 ms effective threshold at 200 ms. Evidence:
+  `builds/test-artifacts/audio-backup-3pee8rqy/` and `/tmp/ba-fraction-config.log`.
+  All test Devices and fixtures stopped. `git diff --check` passed.
+
+Validation was on this Mac with native null output and real local ICE/SRTP.
+Hardware faults, platform notification hooks and every rejection path were not
+fault-injected. iOS hooks have not been built or tested on a phone; Windows/Linux,
+remote networks, listening and physical speakers remain unqualified. No product
+app rebuild or deployment. Old runtimes reject the extended trace envelopes and
+need updating to receive them. A frozen whole Device cannot announce its own
+freeze until it resumes, and faults already in the source or outside observable
+hardware boundaries may have unknown causes. Queue overflow is visible, but
+trace summaries are not a lossless per-packet flight recorder.
+
 ## Backup retries, primary health and independent paths — 2026-12-12
 
 Implemented the three approved changes incrementally, preserving the existing

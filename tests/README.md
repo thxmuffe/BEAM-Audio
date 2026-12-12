@@ -13,7 +13,12 @@ arrival interval within 75–125% of the source packet duration, then interrupts
 one listener's primary RTP input for 50 ms, 500 ms and 5 s at a fixed 200 ms
 Response time. Each case must recover packets from backup history within 200 ms
 with no increase in missing playback frames, late packets or playback jumps
-at any listener. A separate sustained case blocks the primary for 5 s and
+at any listener. `--response-ms 5000 --primary-switch-only` checks the scaled
+one-second trigger and waits for delayed playback before asserting continuity.
+`--baseline-only --recovery-fraction 0.3` checks the system config override.
+Both fraction and effective threshold are read back from native measurements.
+The interrupted cases also require trace events to reach another Device's
+existing debug chat. A separate sustained case blocks the primary for 5 s and
 requires a different Device to become the continuous primary within a 4 s
 observation window while the old path is still blocked, retain that selection
 after restoration, and preserve playback. Recovery retransmissions alone do

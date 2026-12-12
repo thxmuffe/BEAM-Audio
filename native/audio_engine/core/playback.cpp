@@ -40,7 +40,7 @@ FLAC__StreamDecoderWriteStatus playback_write(const FLAC__StreamDecoder *, const
 
 // A gap in frame numbers is a lost packet, which recovery handles; not an error.
 void playback_error(const FLAC__StreamDecoder *, FLAC__StreamDecoderErrorStatus status, void *data) {
-    if (status != FLAC__STREAM_DECODER_ERROR_STATUS_MISSING_FRAME) ++static_cast<Playback *>(data)->rejected_;
+    if (status != FLAC__STREAM_DECODER_ERROR_STATUS_MISSING_FRAME) { auto *p = static_cast<Playback *>(data); ++p->rejected_; p->diagnostics.record(Incident::decode_rejected); }
 }
 
 namespace {
@@ -96,11 +96,11 @@ int64_t Playback::remaining_ns(uint32_t timestamp) const {
 
 bool Playback::buffer(uint32_t timestamp, const uint8_t *frame, size_t size) {
     Line line;
-    if (!map_.read(line)) { ++unmapped_; return false; }
+    if (!map_.read(line)) { ++unmapped_; diagnostics.record(Incident::unmapped_packet, 1, timestamp); return false; }
     // Extend the 32-bit timestamp to the stream position nearest the reader.
     const int64_t read = read_pos_.load(std::memory_order_acquire);
     const int64_t pos = read + int32_t(timestamp - uint32_t(read));
-    if (pos < 0 || pos % Block) { ++rejected_; return false; }
+    if (pos < 0 || pos % Block) { ++rejected_; diagnostics.record(Incident::format_rejected, 1, pos); return false; }
     // The Response time this packet needed, late or not: when its last sample
     // was captured, on the sender's line.
     if (int64_t now = 0; gain_.load(std::memory_order_relaxed) > 0 && clock_.map(host_now_ns(), now)) {
@@ -108,8 +108,8 @@ bool Playback::buffer(uint32_t timestamp, const uint8_t *frame, size_t size) {
         response_[std::clamp<int64_t>(need / 1000000, 0, ResponseBins - 1)].fetch_add(1, std::memory_order_relaxed);
         response_sum_ns_.fetch_add(std::max<int64_t>(need, 0), std::memory_order_relaxed);
     }
-    if (pos + Block <= read) { ++late_; return false; }
-    if (pos >= read + int64_t(blocks_ - 2) * Block) { ++early_; return false; }
+    if (pos + Block <= read) { ++late_; diagnostics.record(Incident::late_packet, 1, pos, remaining_ns(timestamp)); return false; }
+    if (pos >= read + int64_t(blocks_ - 2) * Block) { ++early_; diagnostics.record(Incident::early_packet, 1, pos); return false; }
     ++packets_;
     packet_ = frame, packet_size_ = size, packet_offset_ = 0;
     block_ = pos / Block, decoded_ = false;
@@ -122,6 +122,7 @@ bool Playback::buffer(uint32_t timestamp, const uint8_t *frame, size_t size) {
         timely = pos >= read_pos_.load(std::memory_order_acquire);
     } else {
         ++rejected_;
+        diagnostics.record(Incident::decode_rejected, 1, pos);
     }
     if (FLAC__stream_decoder_get_state(decoder_) != FLAC__STREAM_DECODER_SEARCH_FOR_FRAME_SYNC) FLAC__stream_decoder_flush(decoder_);
     return timely;
@@ -135,6 +136,8 @@ void Playback::set_timeline(uint32_t timestamp, int64_t session_ns) {
     if (mapped_ && pos <= reported_.pos) return;  // an older report, reordered on the way
     Line line{pos, session_ns, 1e9 / rate_};
     if (mapped_) {
+        const auto shift = int64_t(double(session_ns) - reported_.at(pos));
+        if (std::llabs(shift) > 2000000) diagnostics.record(Incident::source_timeline_step, 1, pos, shift);
         const double span = double(pos - reported_.pos);
         if (std::fabs(reported_.at(pos) - double(session_ns)) <= 2e6 && span > 0)
             line.ns = std::clamp(double(session_ns - reported_.session) / span, line.ns * 0.999, line.ns * 1.001);
@@ -163,7 +166,10 @@ void Playback::read_ring(int64_t pos, long n, float *dest) {
             if ((run_ += take) > longest_run_.load(std::memory_order_relaxed)) longest_run_.store(run_, std::memory_order_relaxed);
         } else {
             memset(dest + done * Channels, 0, size_t(take) * Channels * sizeof(float));
-            if (block >= first_block_.load(std::memory_order_relaxed)) missing_.fetch_add(uint64_t(take), std::memory_order_relaxed), run_ = 0;
+            if (block >= first_block_.load(std::memory_order_relaxed)) {
+                missing_.fetch_add(uint64_t(take), std::memory_order_relaxed), run_ = 0;
+                diagnostics.record(Incident::missing_frames, uint64_t(take), p);
+            }
         }
         done += take;
     }
@@ -203,6 +209,8 @@ bool Playback::render(float *mix, uint32_t frames, int64_t present, uint32_t out
         double resume = play_pos_;
         if (started_) {
             jumps_.fetch_add(1, std::memory_order_relaxed);
+            diagnostics.record(std::llabs(gap) > GapNs ? Incident::output_callback_gap : Incident::playback_reposition,
+                               1, int64_t(play_pos_), std::llabs(gap) > GapNs ? gap : int64_t(error * line.ns));
             // The old position plays on into the fade.
             const double old_ratio = last_ratio_ > 0 ? last_ratio_ : base;
             kept = produce(fade_.get(), fade_len_, old_ratio);
@@ -270,7 +278,11 @@ long Playback::produce(float *dest, long frames, double ratio) {
         d.data_out = dest + produced * Channels;
         d.output_frames = frames - produced;
         d.src_ratio = ratio;
-        if (src_process(src_, &d) || (!d.input_frames_used && !d.output_frames_gen)) break;
+        const int error = src_process(src_, &d);
+        if (error || (!d.input_frames_used && !d.output_frames_gen)) {
+            diagnostics.record(Incident::resample_failed, 1, chunk_start_, error);
+            break;
+        }
         chunk_used_ += d.input_frames_used;
         produced += d.output_frames_gen;
     }

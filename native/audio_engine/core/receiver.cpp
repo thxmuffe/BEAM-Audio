@@ -5,7 +5,7 @@
 #include <cstring>
 
 namespace ba {
-Receiver::Receiver(const json &c, const Clock &clock) : clock_(clock), ssrc_(c.at("ssrc")), key_(c.at("key").get<std::string>()), rate_(c.at("rate")), playback_(c, clock) {
+Receiver::Receiver(const json &c, const Clock &clock) : clock_(clock), ssrc_(c.at("ssrc")), key_(c.at("key").get<std::string>()), rate_(c.at("rate")), playback_(c, clock), arrival_(rate_, c.value("recovery_fraction", 0.2)) {
     initial_index_ = c.at("packet_index").get<uint64_t>();
     if (initial_index_ >= (uint64_t(1) << 48)) fail("invalid SRTP packet index");
     packet_index_ = initial_index_;
@@ -41,6 +41,7 @@ void Receiver::retransmit(Ice &ice, const uint8_t *seqs, int count, ConnId from)
         const uint8_t *packet = nullptr;
         int size = 0;
         if (history_.find(read16(seqs + 2 * i), packet, size)) ice.send(from, packet, size_t(size));
+        else diagnostics_.record(Incident::history_unavailable, 1, read16(seqs + 2 * i));
     }
 }
 
@@ -83,6 +84,7 @@ bool Receiver::receive(const uint8_t *wire, int size, ConnId from, uint64_t arri
     auto &first = recent_[seq % recent_.size()];
     if (status == srtp_err_status_replay_fail || status == srtp_err_status_replay_old) {
         ++duplicates_;
+        if (status == srtp_err_status_replay_old) diagnostics_.record(Incident::replay_too_old, 1, seq);
         const auto reason = status == srtp_err_status_replay_fail
             ? DuplicateObservation::Reason::replay : DuplicateObservation::Reason::too_old;
         const bool matched = reason == DuplicateObservation::Reason::replay &&
@@ -91,10 +93,10 @@ bool Receiver::receive(const uint8_t *wire, int size, ConnId from, uint64_t arri
                        matched ? first.conn : 0, arrived, matched ? first.arrived : 0, matched, matched && first.timely};
         return false;
     }
-    if (status != srtp_err_status_ok) { ++rejected_; return false; }
+    if (status != srtp_err_status_ok) { ++rejected_; diagnostics_.record(Incident::authentication_rejected, 1, seq, int(status)); return false; }
     authenticated_ = true;
     Rtp rtp;
-    if (!parse_rtp(packet, clear_size, rtp)) { ++rejected_; return false; }
+    if (!parse_rtp(packet, clear_size, rtp)) { ++rejected_; diagnostics_.record(Incident::format_rejected, 1, seq); return false; }
     last_received_ = arrived;
     const int64_t index = int64_t(packet_index_) + int16_t(uint16_t(rtp.seq - uint16_t(packet_index_)));
     if (index >= 0 && uint64_t(index) > packet_index_) packet_index_ = uint64_t(index);
@@ -108,7 +110,10 @@ bool Receiver::receive(const uint8_t *wire, int size, ConnId from, uint64_t arri
     // come from a held input, does not), and its sequence shows what is lost.
     const uint64_t recovered = loss_.recovered();
     const bool newest = loss_.received(rtp.seq);
-    if (newest && loss_.recovered() == recovered) source_ = from, has_source_ = true;
+    if (newest && loss_.recovered() == recovered) {
+        if (has_source_ && source_ != from) diagnostics_.record(Incident::primary_changed, 1, rtp.timestamp, from);
+        source_ = from, has_source_ = true;
+    }
     if (newest && loss_.recovered() == recovered) arrival_.received(rtp.seq, arrived, from);
     if (from != source_ && loss_.recovered() > recovered) {
         ++standby_recovered_;
@@ -131,8 +136,16 @@ bool Receiver::receive_report(const uint8_t *wire, int size) {
 }
 
 // Original packet progress drives promotion, independently of repaired packets.
+double Receiver::recovery_cap() const {
+    const int64_t delta = int16_t(uint16_t(arrival_.sequence() + 1 - uint16_t(packet_index_)));
+    const uint32_t timestamp = uint32_t(int64_t(position_) + delta * Block);
+    const double gap = arrival_.gap_ns(host_now_ns());
+    return gap + double(playback_.remaining_ns(timestamp)) - (retry_ms_ + 4) * 1e6;
+}
+
 bool Receiver::stalled_input(uint64_t now) {
     if (!has_source_ || now < next_stall_report_ || !arrival_.stalled(now, playback_.delay_ms())) return false;
+    diagnostics_.record(Incident::primary_stalled, 1, position_, source_);
     next_stall_report_ = now + 250000000;
     return true;
 }
@@ -140,7 +153,7 @@ bool Receiver::stalled_input(uint64_t now) {
 // Ask the source, then other inputs, with bounded RTT-timed retry rounds.
 void Receiver::send_nacks(Ice &ice) {
     if (!has_source_) return;
-    const uint16_t predicted = uint16_t(arrival_.sequence() + arrival_.overdue(host_now_ns(), playback_.delay_ms()));
+    const uint16_t predicted = uint16_t(arrival_.sequence() + arrival_.overdue(host_now_ns(), playback_.delay_ms(), recovery_cap()));
     const int ahead = int16_t(uint16_t(predicted - uint16_t(packet_index_)));
     if (ahead > 0) overdue_packets_ += loss_.expect(uint16_t(packet_index_), unsigned(ahead));
     std::vector<ConnId> asked{source_};
@@ -165,7 +178,10 @@ void Receiver::receive_probe(Stamp t1, Stamp t2, Stamp t3, Stamp t4) {
     const int64_t away = estimate - offset_ns_;
     far_probes_ = std::llabs(away) > StepNs ? far_probes_ + 1 : 0;
     if (!offset_known_ || far_probes_ >= StepProbes) {
-        if (offset_known_) offset_steps_.fetch_add(1, std::memory_order_relaxed);
+        if (offset_known_) {
+            offset_steps_.fetch_add(1, std::memory_order_relaxed);
+            diagnostics_.record(Incident::source_clock_step, 1, position_, away);
+        }
         offset_ns_ = estimate, far_probes_ = 0;
     } else {
         offset_ns_ += std::clamp(away, -MaxSlewNs, MaxSlewNs);
@@ -200,7 +216,7 @@ json Receiver::interruption_status() const {
 
 json Receiver::stream_status() {
     auto out = counters();
-    out["arrival"] = arrival_.status(host_now_ns(), playback_.delay_ms());
+    out["arrival"] = arrival_.status(host_now_ns(), playback_.delay_ms(), recovery_cap());
     out["source_conn"] = has_source_ ? json(source_) : json(nullptr);
     out["upstreams"] = upstreams_;
     out["rate"] = rate_;
@@ -230,6 +246,12 @@ json Receiver::counters() const {
     out["retry_requests"] = loss_.requested();
     out["recovered"] = loss_.recovered();
     out["standby_recovered"] = standby_recovered_.load();
+    out["rate"] = rate_;
+    out["delay_ms"] = playback_.delay_ms();
+    auto incidents = diagnostics_.snapshot();
+    incidents.update(playback_.diagnostics.snapshot());
+    incidents.update(loss_.diagnostics.snapshot());
+    out["incidents"] = std::move(incidents);
     return out;
 }
 

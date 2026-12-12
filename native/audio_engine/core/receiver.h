@@ -66,6 +66,7 @@ class Receiver {
     json take_response();
 
    private:
+    Diagnostics diagnostics_;
     const Clock &clock_;
     uint32_t ssrc_;
     const std::string key_;
@@ -99,7 +100,8 @@ class Receiver {
     LossTracker loss_;
     uint64_t next_stall_report_ = 0;
     int retry_ms_ = 30;  // updated from native clock-probe round trips
-    Arrival arrival_{rate_};
+    Arrival arrival_;
+    double recovery_cap() const;
     uint64_t overdue_packets_ = 0;
     struct Interruption {
         ConnId conn = 0;

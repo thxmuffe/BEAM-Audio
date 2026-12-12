@@ -54,31 +54,51 @@ transport, decoded tone levels and output stop/restart without speaker hardware.
   a different Device to become primary within 4 s of a 5 s block, remain
   primary after restoration, and preserve playback. `--primary-switch-only`
   selects that case after baseline; `--baseline-only` omits faults. The
-  promotion assertion exposes current routing behaviour without changing it.
+  test observes production routing rather than forcing route changes.
   The existing `audio-engine-sync.escript --forwarding` delegates to this test.
   Native timing measures software recovery; physical speaker continuity remains
   a listening/measurement question.
-- Arrival detection: new original packets train a 1/16 smoothed interval and
-  transit-time variation (RTP packet duration is `192 / sample_rate`). After
-  16 samples, an overdue tail is inferred without waiting for another packet.
-  The allowance is the greater of three packet durations and mean plus four
-  jitter estimates, capped at one quarter of the Response time; the next
-  packet's duration is added to that allowance. The native 2 ms packet loop
-  adds inferred sequences to the existing NACK/history recovery. Requests rotate
-  over the primary and backup inputs and retry unresolved gaps, even after newer
-  packets arrive. Retry spacing is twice the measured source-probe RTT, clamped
-  to 5–100 ms (30 ms before a measurement). Each packet has at most 16 requests,
-  a bounded age no greater than the Response time, and an estimated playback
-  deadline including output lead; requests stop when another round trip would
-  no longer fit. Pending sequence lists remain bounded. This follows the
-  [RTP retransmission timing guidance](https://www.rfc-editor.org/rfc/rfc4588.html#section-6.3).
-- Primary health: only advancing original packets refresh the primary's native
-  arrival estimator. After warm-up, no original progress for half the Response
-  time, capped at 100 ms and floored at four packet durations, emits a bounded
-  `input_stalled` notification. Erlang uses its existing resume/hold commands to
-  select another input. Native `input_source` confirms actual original-packet
-  delivery on that input; history packets alone do not claim a new primary.
-  Notifications use the existing bounded reporter queue, outside the packet loop.
+- Recovery trigger: `audio_recovery_fraction` in the Device's runtime config
+  defaults to `0.2`. It is read when the engine starts; no UI control is added.
+  After 16 original-packet intervals, the preferred gap threshold is the
+  greater of `Response time * fraction` and `packet duration + 4 * jitter`.
+  Thus 200 ms normally waits 40 ms, and 5000 ms waits 1000 ms. Native guards
+  shorten that wait when the earliest missing audio's playback deadline,
+  output lead, repair estimate or bounded history cannot accommodate it.
+  The threshold is measured from the last original arrival, so elapsed time
+  from the first dropped packet to recovery can be shorter than the threshold.
+  `audio_streams.arrival` exposes both `recovery_fraction` and the effective
+  `overdue_after_ms`. Packets not yet expected to exist are never inferred.
+- Primary health: continuous-primary promotion requires persistent original
+  silence (twice the preferred/history-bounded trigger, at least two packet
+  durations). A short playback budget alone does not declare a healthy input
+  stalled. The native engine notifies Erlang; existing resume/hold commands
+  choose another input and `input_source` confirms original-packet delivery.
+  Repairs do not refresh primary-original progress. Recovery requests remain
+  primary-first with the existing RTT-timed retry rounds, 16-request limit and
+  playback-deadline guard. The 2 ms packet-loop wait is unchanged. Normal gaps
+  can track up to the existing 256 pending sequences, sending at most 64 per
+  NACK, so long-threshold catch-up is not silently limited to 64 sequences.
+- Trace diagnostics: bounded atomic native counters capture missing frames,
+  late/unmapped/early/invalid packets, authentication and decode failures,
+  suspected gaps, recovery requests/receipts, expired budgets, attempt/queue
+  limits, unavailable history, source changes/stalls, timing steps,
+  playback repositioning, callback gaps, capture overruns/discontinuities,
+  oversized packets, send failures and resampler failures. Native reporting
+  maps incident timestamps to Session microseconds, with stream ID, position
+  (sample position or sequence depending on the reason), count and detail.
+  Receipt of a repaired packet is not proof that it was timely; late delivery
+  and missing playback remain separate events.
+  Erlang adds clock step/slew, control failures and expected lifecycle changes,
+  scheduler/GC stalls, suspected stalled engine reports/output/capture progress,
+  and resume notices. iOS route/interruption/activation/resume hooks are also
+  instrumented but have not been built or tested on a phone in this change.
+  Observations and suspicions are labelled; these are not automatic causal
+  diagnoses of everything audible. No audio callback formats text or sends
+  network messages. Chat coalesces repeated summaries with bounded queues;
+  queue overflow is itself reported. Native cumulative counts remain queryable.
+  Trace records are signed Session gossip and appear under the existing chat
+  debug toggle on updated participants. Details are in the CLI README.
 - Independent providers: `feed` signalling now carries an upstream Device path
   (origin first, provider last, at most eight unique IDs). Erlang advertises the
   native-confirmed source path, excludes providers whose path includes this

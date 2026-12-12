@@ -97,9 +97,17 @@ void check_arrival_recovery() {
     const auto stats = arrival.status(1400000000, 200);
     check(stats.at("samples") == 100 && stats.at("mean_interval_ms") == 4.0, "arrival cadence measurement");
     check(arrival.overdue(1415000000, 200) == 0, "ordinary packet jitter triggered recovery");
-    check(!arrival.stalled(1450000000, 200) && arrival.stalled(1500000000, 200), "primary stall threshold");
-    check(arrival.overdue(1420000000, 200) == 2, "silence did not predict missing tail");
+    check(!arrival.stalled(1450000000, 200) && arrival.stalled(1480000000, 200), "primary stall threshold");
+    check(arrival.overdue(1403000000, 200, 0) == 0 && arrival.overdue(1404000000, 200, 0) == 1,
+          "exhausted deadline caused requests for not-yet-produced packets");
+    check(arrival.overdue(1440000000, 200) == 1, "silence did not predict missing tail");
     check(arrival.overdue(6400000000ull, 200) > 1200, "prediction stopped during a five-second interruption");
+    check(arrival.overdue(2399000000ull, 5000) == 0 && arrival.overdue(2400000000ull, 5000) == 1,
+          "five-second response did not wait one second");
+    ba::Arrival configured(48000, 0.1);
+    for (unsigned i = 0; i <= 32; ++i) configured.received(uint16_t(i), 1000000000ull + i * 4000000ull, 1);
+    check(configured.overdue(1147000000, 200) == 0 && configured.overdue(1148000000, 200) == 1,
+          "configured fraction not used");
     ba::LossTracker loss;
     check(loss.received(65535), "first packet");
     check(loss.expect(65535, 2) == 2, "missing tail was not registered across wrap");
@@ -118,6 +126,8 @@ void check_arrival_recovery() {
     check(loss.due(Ssrc, nack, 0, 2, 30, 200, {}, later) > 0, "missing packet not retried on next round");
     check(loss.due(Ssrc, nack, 1, 2, 30, 200, [](uint16_t) { return 0; }, later) == 0,
           "expired playback packet requested");
+    check(loss.diagnostics.snapshot().at("recovery_deadline").at("count") > 0, "recovery expiry not diagnosed");
+    check(loss.diagnostics.snapshot().at("recovery_requested").at("count") > 0, "recovery requests not diagnosed");
 }
 
 int main() {
