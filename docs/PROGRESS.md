@@ -1,5 +1,51 @@
 # Current implementation and validation
 
+## Device measurements, debug setting and iPhone findings — 2026-12-12
+
+Implemented (unit tests pass; the one failing eunit test,
+`ba_audio_restore_events_tests:idle_receiver_has_no_periodic_wakeup_test`, fails
+the same way without these changes):
+
+- Opt-in volatile Device measurements (`beamaudio measure`), and a native
+  measurement cpp helper (`core/measure.h`) whose counters ride in
+  `audio.measure` and, on the iPhone, in the shared ring. See AUDIO_ENGINE.md.
+- The Device's audio report to chat is one status line every 15 s, not a line per
+  packet incident. It includes the capture feed (`Feed: app N buf, Z/S non-zero,
+  drops D; mic M, video V.`, `Feed: n/a.` when the engine reports none).
+- New Device setting `debug` (device.config, default false). A Device gossips its
+  audio report only while it is on; the chat's "Show debug messages" switch is
+  that setting; Device API method `debug` gets/sets it. Reason: a large Session
+  must not carry diagnostic traffic by default. Test Devices set it on (the
+  audio-backup integration check does).
+- `cli-measurements-integration.py` asserts bounded gossip after three Devices
+  join (at most 60 envelopes each way, at most 15 more in 5 s idle; measured
+  about 15 and 2).
+- Build scripts end with `BUILD SUCCEEDED: version 0.N (BEAM-Audio <commit>)`;
+  N is the OpenSound plus BEAM-Audio commit count, also shown on the web page.
+- `Runtime.xcconfig` links ScreenCaptureKit for devices only, so the iOS
+  Simulator build links (the simulator app starts its UI but its embedded Device
+  did not come up; not investigated further).
+
+Findings:
+
+- The Music app is silent in a system broadcast: app-audio buffers arrive but all
+  samples are zero (local, non-DRM file); Photos audio works and streams well to
+  the Mac. See AUDIO_ENGINE.md. Not fixable from OpenSound.
+- A fresh Session of three Devices exchanges about 15 gossip envelopes. A live
+  Session showed about 5,800 envelopes (3.6 MB) when a Device joined: stored
+  per-packet trace records (one-hour lifetime, `chat:<id>`) from before the 15 s
+  summaries. Steady state is about 1 envelope per second per neighbour. A
+  shorter trace lifetime (about 10 minutes) is proposed, not done.
+- iPhone UI freezes of 10 to 90 s after the first tap: the phone's log showed
+  "Erlang ran N ms late: every process waited" and the engine's packet thread
+  waiting the same time, so the whole process was paused. They disappeared when
+  the app ran without the Xcode debugger and hang detection. Treat as a debugger
+  effect, not an app bug; measure with the app launched from the home screen.
+
+Not done: committing, deploying the debug setting to the iPhone, confirming the
+Delay column's gaps in the monitor (it shows a Device's reading only while one
+was gossiped in the last 160 s; `~` marks one older than 7 s).
+
 ## Confirmed iPhone PCM-copy failure and local fix — 2026-12-12
 
 The live investigation found a definite bug in the ReplayKit upload extension:

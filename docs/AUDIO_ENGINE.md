@@ -276,6 +276,13 @@ source records them. The iOS broadcast extension feeds it what ReplayKit
 delivers, to tell "no audio buffers" from "buffers of silence". Audio payloads
 never leave native code.
 
+The counters are plain integers updated with atomic builtins so they can live in
+shared memory. The iPhone engine runs in the app while ReplayKit delivers to the
+extension (`BA_BROADCAST_ENGINE = 0`), so the counters sit in the `feed` block
+of the shared ring (`ba_system_audio_ring.h`, ring version 2): the extension
+writes and resets them at broadcast start, the app's engine reads and reports
+them. With the engine hosted in the extension they stay in its own process.
+
 ## iPhone: the Music app is silent in a system broadcast
 
 Measured 2026-12-12 with the feed counters in the iPhone's 15-second chat
