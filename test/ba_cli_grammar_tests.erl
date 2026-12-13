@@ -34,3 +34,9 @@ web_launcher_forms_test() ->
     ?assertEqual(["monitor","--all","--devicename","X"],n(["--all","--monitor","--devicename","X"])),
     ?assertEqual(["stop","device","--timeout","10s"],n(["stop","--timeout","10s"])),
     ?assertEqual(["get","web"],n(["--webserver"])).
+
+web_selector_test() ->
+    ?assertEqual(["web","--no-open"],n(["--web"])),
+    ?assertEqual(["web"],n(["--web","--ui"])),
+    ?assertEqual(["web","--devicename","x"],n(["--devicename","x","--web","--ui"])),
+    ?assertEqual(["status"],n(["--web","status"]) -- ["--web"]).

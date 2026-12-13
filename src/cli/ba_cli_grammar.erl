@@ -12,10 +12,24 @@
 
 normalize([]) -> ["status"];
 normalize(Args0) ->
-    Args1=drop(Args0,"--local"),
+    Args1=web(drop(Args0,"--local")),
     case lists:member("--help",Args1) of
         true -> Args1;
         false -> verb(Args1)
+    end.
+
+%% `--web` is the Device serving the web UI: with no other verb it ensures that
+%% Device is running and prints the URL; `--ui` also opens the browser.
+web(Args) ->
+    case lists:member("--web",Args) of
+        false -> Args;
+        true ->
+            Rest=drop(drop(Args,"--web"),"--ui"),
+            Ui=lists:member("--ui",Args),
+            case find_verb(Rest) of
+                none -> ["web"|Rest]++case Ui of true -> [];false -> ["--no-open"] end;
+                _ -> Rest
+            end
     end.
 
 verb(Args) ->
@@ -106,6 +120,7 @@ help() ->
     "  status | list | get | measure | inspect   read\n"
     "  monitor                        live table of the Session\n"
     "  set | config get/set | call | wait | history | undo | redo   control\n"
+    "  --web [--ui]                   start the web Device and print its URL; --ui opens the browser\n"
     "  --webserver                    print the Device's web URL\n\n"
     "Examples:\n"
     "  beamaudio                                  status of the default Device\n"
@@ -115,6 +130,7 @@ help() ->
     "  beamaudio join LINK                        the default Device joins\n"
     "  beamaudio leave                            ... and leaves\n"
     "  beamaudio get invitation                   print the Session's link\n"
+    "  beamaudio --web --ui                       start the web Device and open the UI\n"
     "  beamaudio --webserver                      print the web URL\n"
     "  beamaudio --all --monitor                  watch every Device in the Session\n"
     "  beamaudio --all measure --counters --json  packet counters of every Device\n"

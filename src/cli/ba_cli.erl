@@ -205,7 +205,7 @@ web(A,Root) ->
     Name=one_name(A),
     Assets=case {maps:find(assets,A),os:getenv("BA_WEB_ASSETS")} of
         {{ok,Dir},_} -> Dir;
-        {error,false} -> fail(2,<<"Supply --assets DIR or set BA_WEB_ASSETS.">>);
+        {error,false} -> default_assets(Root);
         {error,Dir} -> Dir
     end,
     case ba_cli_store:read(Name) of
@@ -221,6 +221,14 @@ web(A,Root) ->
                 false -> open_browser(binary_to_list(URL))
             end,
             scalar(URL,A)
+    end.
+%% The built web app next to the core, or in the product checkout beside it.
+default_assets(Root) ->
+    Found=[D || D <- [filename:join(Root,"builds/WebApp"),filename:join([Root,"..","OpenSound","builds","WebApp"])],
+               filelib:is_regular(filename:join(D,"index.html"))],
+    case Found of
+        [D|_] -> filename:absname(D);
+        [] -> fail(2,<<"No built web app found. Build it, or supply --assets DIR or set BA_WEB_ASSETS.">>)
     end.
 open_browser(URL) ->
     Command=case os:type() of {unix,darwin} -> "open"; {win32,_} -> "cmd /c start \"\""; _ -> "xdg-open" end,

@@ -148,7 +148,7 @@ Production Reception is built separately by its Docker build.
 Open the parent folder containing both checkouts in VS Code. Its
 `.vscode/settings.json` adds `${workspaceFolder}/BEAM-Audio/aliases` to new
 integrated terminals on Windows and macOS. Then `build`, `beamaudio`,
-`regress-test 16 5`, `bazure`, `test-all` and `start-web` work from any directory within those terminals.
+`regress-test 16 5`, `bazure`, `test-all` work from any directory within those terminals.
 `build` runs OpenSound's `build` and forwards its arguments (for example,
 `build --help` or `build web`). After changing
 the settings, close old terminals and create a new terminal. Builds do not
@@ -156,8 +156,7 @@ modify shell profiles or the user's or system's PATH. `bazure` runs the sibling
 OpenSound checkout's `azure-lab.py`; set `OPENSOUND_ROOT` to use a different checkout.
 
 `test-all --list` lists the test catalog; `test-all` runs automatic tests and
-`test-all --all` includes regressions. `start-web` runs the existing product Web
-development launcher (including its frontend build steps). Device operations
+`test-all --all` includes regressions. Device operations
 such as `beamaudio web`, `beamaudio monitor` and `beamaudio inspect` already use
 the `beamaudio` command and need no separate aliases.
 
