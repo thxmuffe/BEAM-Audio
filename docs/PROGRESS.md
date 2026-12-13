@@ -1,5 +1,84 @@
 # Current implementation and validation
 
+## Neighbourhood simulation — 2026-12-13
+
+Ran tests/control/neighbourhood.cpp for 10,000 Devices, three seeds per
+model and target. Every source reached every other Device on all 18 graphs.
+Mean hops averages all ordered pairs excluding self. Mean furthest averages
+each source's maximum. Max is the largest shortest path across all seeds.
+A direct connection takes one hop and zero intermediate relays.
+
+| Model | Target | Mean links | Mean hops | Mean furthest | Max hops |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| joining | 4 | 8.00 | 6.57 | 9.78 | 13 |
+| joining | 8 | 15.99 | 3.95 | 5.45 | 7 |
+| joining | 9 | 17.99 | 3.76 | 5.20 | 6 |
+| fixed | 4 | 4.00 | 7.73 | 10.07 | 11 |
+| fixed | 8 | 8.00 | 4.78 | 6.00 | 7 |
+| fixed | 9 | 9.00 | 4.53 | 6.00 | 6 |
+
+Sequential joins approximate bounded introductions and admission, with no
+churn or failed links. Fixed graphs control actual degree. Nine is hypothetical
+because ba_neighbours caps the configured target at eight. These are ideal
+shortest paths, not measured media routes or upper bounds on live paths.
+No runtime settings changed. Local CSV in builds/test-artifacts/neighbourhood.
+See tests/control/README.md for reproduction and assumptions.
+
+## Gossip delivery latency — 2026-12-13
+
+One local 50-Device beamaudio Session, target four, actual mean 6.70.
+All 50 published two equal-length chat probes per priority in interleaved
+order. All 14,700 remote first receipts were present. The temporary test
+CLI applied priority by probe tag. Times below are milliseconds from
+publication to first acceptance by 25, 47 and 49 remote Devices. The first
+three columns are means over 100 probes each.
+
+| Priority | Half | 95% | All | All p95 | All worst | Regular copies |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| 1 | 2.82 | 6.09 | 6.76 | 7.85 | 8.40 | 28,311 |
+| 2 | 2.78 | 27.00 | 32.11 | 38.70 | 42.82 | 17,270 |
+| 3 | 63.20 | 141.82 | 171.07 | 222.74 | 253.89 | 16,696 |
+
+Priority 3 saved 3.32% of regular copies relative to 2. Three signed
+repair replays were recorded across the whole run, unattributed to priority.
+Results measure loopback gossip delivery only. They exclude UI rendering,
+media and WAN delays. No shipping policy changed. Local evidence in
+builds/test-artifacts/gossip-load-fbwx4wnw/{latency,latency-summary}.json.
+The 45-second setting was the post-send grace period.
+
+## Selective forwarding — 2026-12-13
+
+Priority 1 keeps immediate full forwarding for control. Priority 2 chat
+relays immediately to two neighbours, priority 3 trace chat to one. The
+remaining sends wait 21–40 ms or 81–160 ms respectively. Only an exact
+duplicate from a waiting neighbour suppresses that copy on a stable link.
+Origins still publish immediately to all neighbours. Health stays local.
+
+Two isolated 50-Device CLI runs, target four, debug off, 70 normal chat
+publications in each 45-second window. Both recorded 3,430 first remote
+receipts and all 50 recorders counted 70 publications plus receipts each.
+
+| Metric | Full (b113639) | Selective |
+| --- | ---: | ---: |
+| Mean neighbours | 6.54 | 6.38 |
+| Outgoing envelopes | 19,849 | 12,702 |
+| Sealed bytes | 6,649,271 | 4,408,490 |
+| Chat copies published or forwarded | 19,438 | 11,711 |
+| Duplicate chat receipts | 15,405 | 8,248 |
+| Repair bytes included | 17,176 | 18,993 |
+
+Bytes fell 33.70% including one selective-run replay. The selective graph
+would require about 18,900 chat copies with full forwarding if stable,
+giving an estimated 38.04% fewer copies on that graph. Link counts can
+change during collection. Local evidence in builds/test-artifacts/gossip-load-le0ebyme.
+No claim about WAN latency, battery use, media traffic or trace savings.
+
+43 gossip EUnit tests passed. The 1,000-node simulation delivered a trace
+with one link cut using virtual timer rounds. A separate open-link test
+recovered 70 missing records while dropping every other digest. A check
+averaged 248 microseconds wall time over 100 iterations including sealing
+and fake transport. This does not isolate CPU use.
+
 ## Open-link gossip repair — 2026-12-13
 
 Each Device rotates through connected neighbours, sending one encrypted

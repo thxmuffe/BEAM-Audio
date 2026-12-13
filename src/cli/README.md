@@ -402,7 +402,7 @@ feedback. This has been compiled, not checked with actual sound. Microphone to
 speaker acoustic feedback still requires appropriate hardware setup/headphones.
 A different playback implementation/path is not automatically excluded.
 
-## Reproduce the quiet gossip comparison
+## Reproduce the gossip comparisons
 
 From the core checkout with the CLI and local Reception fixture built on macOS,
 run the following opt-in checks.
@@ -410,6 +410,8 @@ run the following opt-in checks.
 ```sh
 python3 tests/control/gossip-load.py --devices 50 --seconds 30
 python3 tests/control/gossip-load.py --devices 50 --seconds 30 --debug-off
+python3 tests/control/gossip-load.py --devices 50 --seconds 45 --forwarding
+python3 tests/control/gossip-load.py --devices 50 --seconds 45 --latency
 BA_GOSSIP_NODES=10000 rebar3 eunit --module=ba_gossip_tests
 ```
 
@@ -425,6 +427,38 @@ kills a highly connected test peer and joins a fresh replacement. It checks
 all final chat histories for three messages spanning that change. See
 `idle.json` in the printed artifact directory. The traffic window ends before
 the first test message.
+
+The forwarding comparison runs full forwarding from b113639 and the current
+build in separate debug-off Sessions. It sends 70 chat lines across the
+Devices and checks each recorder for 70 local publications plus first
+receipts combined. Compare total envelope bytes including repair traffic
+in `full.json` and `selective.json`. Actual neighbourhoods can differ.
+For a stable graph, expected full copies per message equal the sum of
+degrees minus one for every receiver.
+
+Priority 1 is the default for control and other river topics. Relays send
+immediately to all other neighbours. Priority 2 (chat) sends immediately to
+two and waits 21–40 ms for the rest. Priority 3 (diagnostic chat traces)
+sends immediately to one and waits 81–160 ms for the rest. A relay skips a
+waiting neighbour only when it receives that exact record from it. Publishers
+send immediately to all neighbours. Local health reports stay local.
+
+The latency comparison interleaves 100 equal-length chat probes per priority
+on one settled loopback graph. The temporary test CLI tags message IDs,
+selects the priority from the probe tag and records per-ID gossip events
+in place of individual transport rows. These tags have no special meaning
+in a regular build. Each Device sends twice per priority at size 50.
+Here `--seconds` is the grace period after the last publication.
+
+For each probe, subtract the publisher's recorder timestamp just before
+the first send from the timestamps of first accepted copies. All Devices
+use the same host clock. The 50%, 95% and 100% milestones exclude the
+publisher and round up to a whole receiver. Each milestone reports the
+mean, median, 95th percentile and maximum across probes in milliseconds.
+The check fails on missing deliveries. See `latency-summary.json`, or
+run `python3 tests/control/gossip_latency.py DIRECTORY` on a saved directory
+containing `latency.json`. Copies count regular sends including greetings.
+Repair traffic is counted separately across all priorities.
 
 The last command runs a lightweight single-VM simulation inside the gossip suite.
 It passes signed records through the gossip callbacks on a four-link ring

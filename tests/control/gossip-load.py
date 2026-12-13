@@ -1,4 +1,4 @@
-"""Opt-in headless comparison of quiet audio reports. Run after rebar3 compile."""
+"""Opt-in headless gossip traffic comparisons. Run after rebar3 compile."""
 import argparse
 from collections import Counter
 from concurrent.futures import ThreadPoolExecutor
@@ -19,8 +19,8 @@ sys.path.insert(0, str(ROOT / "tests/Reception"))
 import local_reception
 
 
-def baseline(directory):
-    # Same CLI, instrumentation and dependencies. Only the original chat publisher differs.
+def test_cli(directory, mode):
+    # Isolate test modules in a temporary copy of the CLI.
     launcher = directory / "scripts/cli/beamaudio"
     for relative in ("scripts/cli/beamaudio", "src/cli/beamaudio.escript"):
         (directory / relative).parent.mkdir(parents=True, exist_ok=True)
@@ -31,9 +31,40 @@ def baseline(directory):
     for dependency in (ROOT / lib).iterdir():
         if dependency.name != "ba_device":
             (directory / lib / dependency.name).symlink_to(dependency)
-    source = directory / "ba_chat.erl"
+    if mode == "latency":
+        # Only the test CLI recognises tagged chat. The real relay algorithm,
+        # record validation, repair and Device measurement clocks stay intact.
+        for module, changes in {
+            "ba_chat": [
+                ('publish(Text,S) ->\n    Id=binary:encode_hex(crypto:strong_rand_bytes(16)),',
+                 'publish(Text,S) ->\n    Id=case Text of <<"probe ",Tag:4/binary>> -> <<Tag/binary,(binary:encode_hex(crypto:strong_rand_bytes(14)))/binary>>; '
+                 '_ -> binary:encode_hex(crypto:strong_rand_bytes(16)) end,')],
+            "ba_gossip_record": [
+                ('priority(<<"chat:",_/binary>>,_) -> 2;',
+                 'priority(<<"chat:",P,_/binary>>,#{<<"text">> := <<"probe ",P,_/binary>>}) when P >= $1,P =< $3 -> P-$0;\n'
+                 'priority(<<"chat:",_/binary>>,_) -> 2;')],
+            "ba_gossip": [
+                ('measure_gossip(Action,Scope,Topic,Packet,Copies) ->',
+                 'measure_gossip(Action,_,<<"chat:",Id/binary>>,_,Copies) ->\n'
+                 '    ba_measurements:record(<<"probe">>,#{id => Id,action => Action,copies => Copies});\n'
+                 'measure_gossip(Action,Scope,Topic,Packet,Copies) ->'),
+                # Keep the CLI readback small. Transport counters and repair events remain active.
+                ('Name=case Direction of sent -> <<"network.send">>;received -> <<"network.receive">> end,\n'
+                 '    ba_measurements:record(Name,#{peer => Peer,bytes => byte_size(Packet)}),ok.',
+                 '_=Peer,ok.')],
+        }.items():
+            source = directory / (module + ".erl")
+            code = (ROOT / "src/network/gossip" / source.name).read_text()
+            for old, new in changes:
+                assert code.count(old) == 1, old
+                code = code.replace(old, new)
+            source.write_text(code)
+            subprocess.run(["erlc", "-o", target, source], check=True)
+        return launcher
+    revision, module = ("b113639", "ba_gossip.erl") if mode == "full" else ("a1104d6", "ba_chat.erl")
+    source = directory / module
     source.write_bytes(subprocess.check_output(
-        ["git", "show", "a1104d6:src/network/gossip/ba_chat.erl"], cwd=ROOT))
+        ["git", "show", f"{revision}:src/network/gossip/{module}"], cwd=ROOT))
     subprocess.run(["erlc", "-o", target, source], check=True)
     return launcher
 
@@ -76,9 +107,9 @@ def churn(run, status, graph, url):
 
 
 def trial(mode, count, seconds, home, port, clock):
-    cli = baseline(home) if mode == "river" else ROOT / "scripts/cli/beamaudio"
+    cli = test_cli(home, mode) if mode in ("full", "river", "latency") else ROOT / "scripts/cli/beamaudio"
     settings = home / "settings.config"
-    debug = mode != "idle"
+    debug = mode in ("river", "neighbour")
     settings.write_text('{debug,%s}.\n{automation,#{choices => #{inspect => always}}}.\n'
                         '{runtime,#{neighbour_target => 4,audio_output => null,'
                         'clock_reference => {ntp,"127.0.0.1",%d}}}.\n' % (str(debug).lower(), clock))
@@ -95,7 +126,15 @@ def trial(mode, count, seconds, home, port, clock):
     def measure(name, *args):
         return json.loads(run("measure", "--devicename", name, *args))
 
+    def send(name, text):
+        request = json.dumps(dict(method="send", text=text))
+        reply = json.loads(run("call", "device", "--devicename", name, "--request", request))
+        assert not reply.get("error"), reply
+
+    events = {}
+
     def read(name):
+        events[name] = []
         after = 0
         totals = Counter()
         while True:
@@ -106,6 +145,8 @@ def trial(mode, count, seconds, home, port, clock):
                 value = row["value"]
                 if row["name"] == "sample" and isinstance(value.get("network"), dict):
                     totals["samples"] += 1
+                if row["name"] == "probe":
+                    events[name].append((value["id"], value["action"], row["at_us"], value["copies"]))
                 if row["name"] == "network.send":
                     totals["envelopes"] += 1
                     totals["envelope_bytes"] += value["bytes"]
@@ -140,8 +181,19 @@ def trial(mode, count, seconds, home, port, clock):
             list(pool.map(lambda n: measure(n, "--start", "--sources", "network", "--interval", "1000"), names))
             start = time.time_ns() // 1000
             end = start + seconds * 1000000
+            if mode == "latency":
+                for i in range(100):
+                    for j in range(3):
+                        priority = 1 + (i + j) % 3
+                        send(names[i % count], f"probe {priority}{i:03}")
+                    if i % 20 == 19:
+                        print(i + 1, "messages per priority sent", flush=True)
+                end = time.time_ns() // 1000 + seconds * 1000000
             print(mode, "recording", seconds, "s", flush=True)
-            time.sleep(seconds)
+            if mode in ("full", "selective"):
+                list(pool.map(lambda i: send(names[i % count], f"sample {i:03}"), range(70)))
+                assert time.time_ns() // 1000 < end - 5000000, "increase --seconds for this machine"
+            time.sleep(max(0, end / 1000000 - time.time()))
             list(pool.map(lambda n: measure(n, "--stop"), names))
             print(mode, "reading recorders", flush=True)
             rows = list(pool.map(read, names))
@@ -150,6 +202,15 @@ def trial(mode, count, seconds, home, port, clock):
                       degree_histogram=dict(Counter(degrees)), mean_degree=sum(degrees)/count,
                       totals=dict(total), per_device=rows)
         print(mode, dict(total), flush=True)
+        if mode in ("full", "selective"):
+            assert total["chat.reports"] == 70
+            assert all(row["chat.reports"] + row["chat.received"] == 70 for row in rows)
+            # For a stable graph each receiver excludes its first sender.
+            result["estimated_full_copies"] = 70 * (sum(degrees) - count + 1)
+        if mode == "latency":
+            result["events"] = events
+            result["grace_seconds"] = seconds
+            result["seconds"] = (end - start) / 1000000
         if mode == "idle":
             assert all(row["samples"] for row in rows) and not total["health.reports"]
             result["churn"] = churn(run, status, graph, url)
@@ -181,7 +242,11 @@ def main():
     parser.add_argument("--devices", type=int, default=50)
     parser.add_argument("--seconds", type=int, default=30)
     parser.add_argument("--debug-off", action="store_true", help="Measure idle traffic, then test peer loss and a late join")
+    parser.add_argument("--forwarding", action="store_true", help="Compare 70 chat publications with full and selective forwarding")
+    parser.add_argument("--latency", action="store_true", help="Time 100 chat messages per priority, then allow --seconds for repair")
     args = parser.parse_args()
+    if sum([args.forwarding, args.debug_off, args.latency]) > 1:
+        parser.error("Choose only one experiment")
     if args.devices < 3 or args.seconds < 15:
         parser.error("Use at least three Devices and 15 seconds")
     artifacts = ROOT / "builds/test-artifacts"
@@ -194,11 +259,26 @@ def main():
     reception = local_reception.start_reception(port)
     clock = SntpServer()
     try:
-        for mode in (("idle",) if args.debug_off else ("neighbour", "river")):
+        modes = ("idle",) if args.debug_off else ("neighbour", "river")
+        if args.forwarding:
+            modes = ("full", "selective")
+        if args.latency:
+            modes = ("latency",)
+        for mode in modes:
             with tempfile.TemporaryDirectory(prefix="ba-gossip-") as directory:
                 result = trial(mode, args.devices, args.seconds, Path(directory), port, clock.port)
                 (output / (mode + ".json")).write_text(json.dumps(result, indent=2))
-        if args.debug_off:
+        if args.latency:
+            from gossip_latency import analyse
+            analyse(output)
+        elif args.forwarding:
+            full, selective = [json.loads((output / (mode + ".json")).read_text()) for mode in ("full", "selective")]
+            copies = selective["totals"]["chat.published"] + selective["totals"]["chat.forwarded"]
+            print("Estimated chat copies saved on selective graph (%)",
+                  round(100 * (1 - copies / selective["estimated_full_copies"]), 2))
+            for key in ("envelopes", "envelope_bytes"):
+                print(key, "reduction (%)", round(100 * (1 - selective["totals"][key] / full["totals"][key]), 2))
+        elif args.debug_off:
             assert not result["churn"]["failed"], result["churn"]
         else:
             compare(output)

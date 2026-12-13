@@ -10,7 +10,7 @@
 %% stay in force however old; observations live for their topic's lifetime.
 %%
 %% A river record goes once, over UDP, to each connected neighbour. A receiver
-%% keeps the newest revision and forwards it once, skipping that neighbour. Periodic
+%% keeps the newest revision and skips neighbours already heard from. Periodic
 %% digests repair missed durable records. When a new path connects, each side sends the
 %% live river records and its own neighbour records. Device facts, presence
 %% and playback status stay on that link and are discarded when it closes.
@@ -382,6 +382,17 @@ handle_cast(_,S) -> {noreply,S}.
 %% Reception may carry addressed setup/control, never river records.
 %% Transport counters are mirrored in bounded batches by their owner; the
 %% graph itself has no sampler and does no network work.
+handle_info({forward,Packet},#{deferred := Pending,river_packets := Index,records := R,banned := B}=S) ->
+    {Peers,Rest}=maps:take(Packet,Pending),
+    case maps:find(Packet,Index) of
+        {ok,Key={Author,_,Topic}} when not is_map_key(Author,B),Peers=/=[] ->
+            Record=maps:get(Key,R),
+            Connected=ba_direct_path:connected(),
+            [send_copies(<<"river">>,forwarded,Record,[P || P <- Peers,lists:member(P,Connected)],S)
+                || should_forward(Record,ba_gossip_record:topic(Topic))];
+        _ -> ok
+    end,
+    {noreply,S#{deferred := Rest}};
 handle_info(repair,S) ->
     erlang:send_after(10000,self(),repair),
     {noreply,check_neighbour(S)};
@@ -583,6 +594,9 @@ receive_local(Peer,Packet,Record,Definition,Via,S) ->
 keep(Peer,Packet,#{author := A,subject := Subj,topic := Topic,revision := Rev}=Record,Definition,Via,#{records := R}=S) ->
     Key={A,Subj,Topic},
     case maps:find(Key,R) of
+        {ok,#{packet := Packet}} when is_map_key(Packet,map_get(deferred,S)) ->
+            Pending=maps:get(deferred,S),
+            S#{deferred := Pending#{Packet := lists:delete(Peer,maps:get(Packet,Pending))}};
         {ok,#{revision := Old}} when Old>=Rev -> S;
         _ ->
             %% The first accepted request defines a loop-free reverse path.
@@ -600,7 +614,11 @@ applied(Peer,Key,Packet,#{author := Author,subject := Subj,revision := Rev}=Reco
             [ba_gossip_events:consider(Record,Peer) || should_forward(Record,Definition)],S;
         {_,_} ->
             Next=case Delivery of
-                river -> [broadcast(<<"river">>,Peer,Record#{packet => Packet},S) || should_forward(Record,Definition)],S;
+                river ->
+                    case should_forward(Record,Definition) of
+                        true -> forward_river(Peer,Record#{packet => Packet},S);
+                        false -> S
+                    end;
                 neighbour -> remember_neighbour(Peer,Key,S);
                 _ -> S
             end,
@@ -725,15 +743,36 @@ measure_gossip(Action,Scope,Topic,Packet,Copies) ->
                 topic => Family,copies => Copies,bytes => byte_size(Packet)*Copies})
     end.
 
-broadcast(Kind,From,#{topic := Topic,packet := Packet},S) ->
-    case ba_direct_path:connected()--[From] of
-        [] -> ok;
-        Others ->
-            Sealed=seal(frame(Kind,Packet),S),
-            Action=case From of undefined -> published;_ -> forwarded end,
-            measure_gossip(Action,Kind,Topic,Packet,length(Others)),
-            [_=send_datagram(Peer,Sealed) || Peer <- Others],ok
+%% Send the first copies immediately. A duplicate during the short delay
+%% proves that neighbour already has this exact signed record. Silent links
+%% still get a copy, including a sole bridge to another part of the Session.
+forward_river(From,#{topic := Topic,value := V,packet := Packet}=Record,S) ->
+    Peers=ba_direct_path:connected()--[From],
+    {Count,Delay}=case ba_gossip_record:priority(Topic,V) of
+        1 -> {length(Peers),0};
+        2 -> {2,20};
+        3 -> {1,80}
+    end,
+    case length(Peers)=<Count of
+        true -> send_copies(<<"river">>,forwarded,Record,Peers,S),S;
+        false ->
+            Shuffled=[P || {_,P} <- lists:sort([{rand:uniform(),P} || P <- Peers])],
+            {Now,Later}=lists:split(Count,Shuffled),
+            send_copies(<<"river">>,forwarded,Record,Now,S),
+            erlang:send_after(Delay+rand:uniform(Delay),self(),{forward,Packet}),
+            Pending=maps:get(deferred,S,#{}),
+            S#{deferred => Pending#{Packet => Later}}
     end.
+
+broadcast(Kind,From,Record,S) ->
+    Action=case From of undefined -> published;_ -> forwarded end,
+    send_copies(Kind,Action,Record,ba_direct_path:connected()--[From],S).
+
+send_copies(_,_,_,[],_) -> ok;
+send_copies(Kind,Action,#{topic := Topic,packet := Packet},Peers,S) ->
+    Sealed=seal(frame(Kind,Packet),S),
+    measure_gossip(Action,Kind,Topic,Packet,length(Peers)),
+    [send_datagram(Peer,Sealed) || Peer <- Peers],ok.
 
 %% Requests, media signalling and answers retain their addressed path.
 control(Packet) -> frame(<<"control">>,Packet).

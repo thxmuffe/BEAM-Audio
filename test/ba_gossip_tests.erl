@@ -528,6 +528,25 @@ an_introduction_path_does_not_receive_river_traffic_test() ->
         ?assertEqual(none,udp())
     end).
 
+selective_forwarding_test() ->
+    with_state([<<"B">>,<<"C">>,<<"D">>,<<"E">>,<<"F">>],fun(S,{Session,InvKey,Ctx}) ->
+        {Author,Key,C}=signer(Session,InvKey,Ctx),
+        Topic= <<"chat:",(binary:copy(<<"1">>,32))/binary>>,
+        Packet=ba_gossip_record:sign(C,Author,Key,{Session,Topic,#{<<"text">> => <<"hello">>}},now_ms()),
+        S1=river(<<"B">>,Packet,S),
+        #{deferred := #{Packet := [Heard,Silent]}}=S1,
+        {First,_}=udp(),{Second,_}=udp(),
+        ?assertEqual(lists:sort([<<"C">>,<<"D">>,<<"E">>,<<"F">>]),
+                     lists:sort([First,Second,Heard,Silent])),
+        S2=river(Heard,Packet,S1),
+        receive {forward,Packet}=Event ->
+            {noreply,#{deferred := Pending}}=ba_gossip:handle_info(Event,S2),
+            ?assertEqual(#{},Pending)
+        after 500 -> error(missing_forward) end,
+        ?assertMatch({Silent,#{<<"record">> := Packet}},udp()),
+        ?assertEqual(none,udp())
+    end).
+
 chat_is_forwarded_by_an_intermediate_device_test() ->
     with_state(fun(S,{Session,InvKey,Ctx}) ->
         {Author,Key,C}=signer(Session,InvKey,Ctx),
@@ -690,6 +709,48 @@ repair_wire(Kind) ->
 deliver_wire(Wire,S) ->
     {noreply,Next}=ba_gossip:handle_info({datagram,<<"B">>,Wire},S),Next.
 
+%% More than one offer fits. Lose every other digest on the open path.
+multi_page_repair_test() ->
+    with_state([<<"B">>],fun(Origin,_) ->
+        rand:seed(exsss,{17,18,19}),
+        Sender=lists:foldl(fun(I,S) ->
+            Id=binary:encode_hex(<<I:128>>),
+            Next=cast({make,session,<<"chat:",Id/binary>>,#{<<"text">> => Id}},S),
+            repair_wire(<<"river">>),Next
+        end,Origin,lists:seq(1,70)),
+        {Micros,_}=timer:tc(fun() ->
+            lists:foreach(fun(_) ->
+                {noreply,_}=ba_gossip:handle_info(repair,Sender),
+                repair_wire(<<"digest">>)
+            end,lists:seq(1,100))
+        end),
+        io:format(user,"70-record digest including sealed test handoff ~p us/check~n",[Micros/100]),
+        Receiver=Origin#{id := <<"receiver">>},
+        Fixed=lists:foldl(fun
+            (_,#{records := R}=S) when map_size(R)=:=70 -> S;
+            (I,S) ->
+                {noreply,Next}=ba_gossip:handle_info(repair,S),
+                Digest=repair_wire(<<"digest">>),
+                case I rem 2 of
+                    1 -> Next;
+                    0 ->
+                        deliver_wire(Digest,Sender),
+                        Offer=repair_wire(<<"offer">>),
+                        #{<<"record">> := Ids}=open(Offer),
+                        ?assertEqual(1024,byte_size(Ids)),
+                        deliver_wire(Offer,Next),
+                        receive {udp,<<"B">>,Want} ->
+                            #{<<"kind">> := <<"want">>,<<"record">> := Wanted}=open(Want),
+                            ?assert(byte_size(Wanted)=<128),
+                            deliver_wire(Want,Sender),
+                            lists:foldl(fun(_,Acc) -> deliver_wire(repair_wire(<<"river">>),Acc) end,
+                                        Next,lists:seq(1,byte_size(Wanted) div 16))
+                        after 10 -> Next end
+                end
+        end,Receiver,lists:seq(1,50)),
+        ?assertEqual(maps:get(records,Sender),maps:get(records,Fixed))
+    end).
+
 open_link_repairs_missed_setting_test() ->
     with_state([<<"B">>],fun(Origin,_) ->
         Change=fun(Ms,S) ->
@@ -754,9 +815,12 @@ gossip_scale_test_() ->
         Chat=#{<<"level">> => <<"trace">>,<<"text">> => ba_audio_trace:text(W),<<"trace">> => W},
         ?assertEqual({4,4},simulate(N,{make,self,<<"health:",Id/binary>>,W})),
         Message={make,session,<<"chat:",Id/binary>>,Chat},
-        ?assertEqual({N-1,4+3*(N-1)},simulate(N,Message)),
+        Control={make,session,<<"response_setting">>,#{<<"response_ms">> => 350,<<"automatic">> => false}},
+        ?assertEqual({N-1,4+3*(N-1)},simulate(N,Control)),
         %% Lose both directions of one edge at the publisher.
-        ?assertEqual({N-1,4+3*(N-1)-2},simulate(N,Message,[1,2]))
+        {Reached,Sent}=simulate(N,Message,[1,2]),
+        ?assertEqual(N-1,Reached),
+        ?assert(Sent=<4+3*(N-1)-2)
     end}.
 
 simulate(N,Message) -> simulate(N,Message,[]).
@@ -777,7 +841,14 @@ simulate(N,Message,Cut) ->
 
 simulate(Q,States,Nodes,Links,Agents,Empty,Origin,Sent) ->
     case queue:out(Q) of
-        {empty,_} -> {map_size(States)-1,Sent};
+        {empty,_} ->
+            %% Advance virtual time only after all immediate handoffs.
+            Timers=[{I,{forward,P}} || {I,#{deferred := Pending}} <- maps:to_list(States),
+                                       P <- maps:keys(Pending)],
+            case Timers of
+                [] -> {map_size(States)-1,Sent};
+                _ -> simulate(queue:from_list(Timers),States,Nodes,Links,Agents,Empty,Origin,Sent)
+            end;
         {{value,{I,Event}},Rest} ->
             Neighbours=Links(I),
             ets:delete_all_objects(ba_direct_path),
@@ -786,7 +857,7 @@ simulate(Q,States,Nodes,Links,Agents,Empty,Origin,Sent) ->
                        [{{neighbour,P},true} || P <- Peers]),
             State=case Event of
                 {make,_,_,_} -> cast(Event,Origin);
-                {datagram,_,_} ->
+                _ ->
                     S=maps:get(I,States,Empty#{id := element(I,Nodes)}),
                     {noreply,Next}=ba_gossip:handle_info(Event,S),
                     ?assertEqual(0,maps:get(rejected,Next)),Next

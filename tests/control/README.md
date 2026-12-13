@@ -1,6 +1,6 @@
 # Session checks
 
-Every check here runs disposable Devices: a temporary state directory, a fresh
+The integration checks here run disposable Devices: a temporary state directory, a fresh
 identity, no product app and no audio hardware. They exit when done. Run them
 from the BEAM-Audio root after `rebar3 compile` in the BEAM-Audio root, and after
 `bash src/cli/build.sh` for the CLI checks. Unless stated otherwise, they
@@ -11,6 +11,33 @@ itself) and observations (what it saw), signed records sent directly between
 Devices once an ICE path exists. Reception only lets a Device into the gossip:
 first contact and path setup. See [design and terminology](../../docs/DESIGN.md) and
 [PLAN 4b–4c](../../docs/PLAN.md).
+
+## Offline neighbourhood simulation
+
+Run from the core root with a C++17 compiler. This standalone graph check
+starts no Devices and requires no runtime build.
+
+```sh
+mkdir -p builds/test-artifacts/neighbourhood
+c++ -std=c++17 -O3 tests/control/neighbourhood.cpp -o builds/test-artifacts/neighbourhood/sim
+builds/test-artifacts/neighbourhood/sim > builds/test-artifacts/neighbourhood/results.csv
+```
+
+For each of three seeds and targets 4, 8 and 9, every one of 10,000
+vertices broadcasts once. Breadth-first search measures shortest paths
+to the other 9,999 vertices. A direct path counts as one hop. Subtract
+one for the number of intermediate relays. The furthest columns describe
+each source's longest shortest path. The maximum is the graph diameter.
+
+The joining model approximates ba_neighbours admission and ba_gossip
+introductions. New arrivals try random contacts, following two introductions
+per hop up to three hops, with closer callbacks first. They retry until
+satisfied. Previously joined Devices accept up to three times the target.
+This assumes sequential arrivals, working paths and no timing limits or
+departures. Nine assumes a higher candidate cap than today's eight.
+The fixed model instead gives every vertex exactly the requested degree via
+random perfect matchings. The graph at nine extends the one at eight.
+Neither model selects actual media streams or measures delay.
 
 ## Quick build verification vs. integration
 

@@ -1,6 +1,6 @@
 %% Signed record format and topic rules. No process or transport state.
 -module(ba_gossip_record).
--export([sign/5,check/3,topic/1,alive/3,alive/4,valid_time/2,delivery/1,forwarding/1,retained/1]).
+-export([sign/5,check/3,topic/1,priority/2,alive/3,alive/4,valid_time/2,delivery/1,forwarding/1,retained/1]).
 -define(SKEW_MS,300000).
 %% Every record fits one datagram (PLAN 4c step 2): a signed record of at most
 %% this many bytes, sealed alone in a records message, stays under the limit.
@@ -73,6 +73,11 @@ valid(Author,Subject,Topic,Value,Session) ->
 %% ---- Topics ----------------------------------------------------------------------
 %% Subject, lifetime, validation, delivery and retention live with each topic.
 %% Most topics flow through the river and retain their newest revision.
+%% Local forwarding policy. Never trust a priority supplied on the wire.
+priority(<<"chat:",_/binary>>,#{<<"level">> := <<"trace">>}) -> 3;
+priority(<<"chat:",_/binary>>,_) -> 2;
+priority(_,_) -> 1.
+
 delivery(Definition) -> maps:get(delivery,Definition,river).
 forwarding(#{forwarding := Rule}) -> Rule;
 forwarding(Definition) ->

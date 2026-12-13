@@ -7,10 +7,17 @@ Outgoing gossip bytes fell 98.06% with debug enabled. A single-VM forwarding
 test also passed at 10,000 simulated nodes with four links each. Debug-off
 idle traffic, abrupt loss of a 12-link peer, a replacement join and revision
 replay on reconnect are now covered. Open links now check retained river state every
-ten seconds with one rotating neighbour. Keep current forwarding. Before
-selective forwarding, measure convergence under sustained loss with more
-than 64 retained records and check the CPU cost of hashing larger histories.
-Then evaluate three priority levels in topic definitions.
+ten seconds with one rotating neighbour. Three priorities now control relay forwarding.
+Normal chat and trace traffic defer some copies and suppress confirmed
+duplicates. Control remains immediate. All 300 probes reached all 49
+receivers on loopback. Priority 3 saved only 3.32% more copies than 2
+and added 139 ms on average to full delivery. Discuss its delay before
+changing defaults. Next compare latency and copies with realistic link
+delay and loss before widening selective forwarding.
+
+The 10,000-Device simulations favour testing target eight against four.
+Nine gave only a small additional reduction in mean hops. Keep the default
+at four until actual media paths and link costs have been compared.
 
 Direct links are individual hops. Relays distribute each publication separately.
 Keep the iPhone's upload bounded as listeners join. Measure source upload,
