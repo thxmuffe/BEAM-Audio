@@ -26,7 +26,7 @@ collect_session(Idle,Max,Limit) ->
     case ba_join:published() of
         #{session := #{state := authorized}=Status} ->
             Ref=start_collect(Idle,Max,Limit),
-            {ok,Present}=ba_quiescence:collect(<<"devices">>,Idle,Max),
+            {ok,Present}=ba_quiescence:collect(<<"devices">>,Idle,Max,case Limit of N when is_integer(N) -> N;_ -> infinity end),
             case finish_collect(Ref) of
                 {ok,Graph} ->
                     Names=maps:from_list([{Id,Name} || #{id := Id,name := Name} <- Present]),
@@ -39,7 +39,10 @@ collect_session(Idle,Max,Limit) ->
 
 %% A caller can request a fixed collection window. Every call starts from
 %% empty collector state; no Session-wide reports are retained between calls.
-session({wait,Ms}) when is_integer(Ms),Ms>0,Ms=<120000 -> collect_session(Ms,Ms,infinity).
+session({wait,Ms}) when is_integer(Ms),Ms>0,Ms=<120000 -> collect_session(Ms,Ms,infinity);
+%% A caller with limited room (a UI) also bounds how many Devices may answer: the
+%% request finishes at that many reports and later ones are dropped.
+session({wait,Ms,Max}) when is_integer(Ms),Ms>0,Ms=<120000,is_integer(Max),Max>0 -> collect_session(Ms,Ms,Max).
 
 %% Meters come only with collected reports (each Device's own), never gossip.
 with_local_levels(#{neighbour_graph := #{nodes := Nodes},stream_graph := #{nodes := StreamNodes}}=Graph,Self) ->

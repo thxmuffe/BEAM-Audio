@@ -82,6 +82,10 @@ def main():
             assert other.get('error') is None, other
             assert other['result']['coverage']['reported'] == 3, other
             assert other['result']['stats']['gossip_reporting_devices'] == 3, other
+            # A caller with limited room bounds the reports: it gets two of the three.
+            capped = a.request('api', request={'method': 'session_connection_graph', 't_max_ms': 1000, 'max_devices': 2})
+            assert capped.get('error') is None, capped
+            assert capped['result']['coverage']['reported'] == 2, capped
             # No departure message: the next collection must not reuse C's
             # report or its capability row, even before neighbour ICE expires.
             dead = c.identity['id']
