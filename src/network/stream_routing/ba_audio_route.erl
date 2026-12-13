@@ -4,7 +4,7 @@
 %% Erlang decides when to connect and carries the descriptions in signed
 %% Session messages (ba_media_session).
 -module(ba_audio_route).
--export([ice_config/0,interfaces/0]).
+-export([ice_config/1,interfaces/0]).
 -ifdef(TEST).
 -export([addresses/1]).
 -endif.
@@ -16,13 +16,14 @@
 %% libjuice resolves them on its resolver thread and probes the STUN addresses
 %% returned by the system. Resolving here and taking only the first address
 %% discards other address families before ICE can check them.
-ice_config() ->
+%% TURN only for a Peer an earlier connection failed with (ba_reception_sup:relay_needed/1).
+ice_config(Peer) ->
     Stun=case ba_settings:app(direct_stun_urls,[]) of
         [First|_] -> {Host,Port}=stun(First),[list_to_binary(Host),Port];
         [] -> undefined
     end,
     Turn=[[unicode:characters_to_binary(H),P,U,W] || #{host := H,port := P,username := U,password := W}
-        <- ba_reception_sup:turn_servers()],
+        <- ba_reception_sup:turn_servers(Peer)],
     Config=#{stun => Stun,turn => Turn},
     case ba_local_ip:address() of
         undefined -> Config;

@@ -184,6 +184,7 @@ on_info({ba_audio_engine,_,#{event := <<"ice_description">>,conn := Conn,descrip
 %% that retry because it carries a fresh attempt ID.
 on_info({ba_audio_engine,_,#{event := <<"ice_state">>,conn := Conn,state := <<"failed">>}},#{conn := Conn}=S) ->
     logger:notice("Audio route: ICE failed; closing media attempt"),
+    relay_needed(S),
     {stop,{shutdown,ice_failed},count(ice_failures,S#{path := failed})};
 on_info({ba_audio_engine,_,#{event := <<"ice_state">>,conn := Conn,state := State}=E},#{conn := Conn}=S) ->
     {noreply,ice_state(State,E,S)};
@@ -200,7 +201,7 @@ on_info(retry_connect,#{conn := _}=S) -> {noreply,S};
 on_info(retry_connect,S) -> {noreply,remote(connect(S))};
 on_info(retry_speaker,#{open := false}=S) -> {noreply,start_speaker(S)};
 on_info(retry_provide,#{role := provider,ice_local := Description}=S) -> {noreply,describe(Description,S)};
-on_info(setup_timeout,#{open := false}=S) -> {stop,engine_setup_timeout,S};
+on_info(setup_timeout,#{open := false}=S) -> relay_needed(S),{stop,engine_setup_timeout,S};
 on_info({'DOWN',_,process,Pid,_},#{role := receiver,forward_peers := Peers}=S) when is_map_key(Pid,Peers) ->
     Next=S#{forward_peers := maps:remove(Pid,Peers)},
     _=forward_routes(Next),{noreply,Next};
@@ -227,6 +228,10 @@ terminate(_,_) -> ok.
 format_status(Status) ->
     maps:map(fun(state,S) -> maps:with([role,open,ssrc,path],S);(log,_) -> [];(_,_) -> redacted end,Status).
 
+%% A failed or timed-out attempt: the next one to this Peer may use TURN relays.
+relay_needed(#{peer := Peer}) -> ba_reception_sup:relay_needed(Peer);
+relay_needed(_) -> ok.
+
 %% ---- Connections ------------------------------------------------------------------
 %% New addresses mean a new network: a new ICE connection (ICE restart).
 check_network(S) ->
@@ -247,7 +252,7 @@ check_network(S) ->
 connect(S0) ->
     S=case maps:take(conn,S0) of {Old,S1} -> (retire(S1))#{old_conn => Old};error -> S0 end,
     Conn=erlang:unique_integer([positive]) band 16#7fffffff,
-    case command(S,(ba_audio_route:ice_config())#{op => connect,conn => Conn}) of
+    case command(S,(ba_audio_route:ice_config(maps:get(peer,S)))#{op => connect,conn => Conn}) of
         {ok,_} -> (maps:remove(ice_local,S))#{conn => Conn,path => none};
         _ ->
             logger:notice("Audio route: the engine did not open a connection; trying again"),

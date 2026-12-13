@@ -147,20 +147,25 @@ a_controlled_side_that_starts_over_gets_a_new_offer_test() ->
     ?assertEqual(ignore,ba_direct_path:answer(controlling,path(<<"mine">>,undefined),setup(<<"fresh">>,null))).
 
 %% Gossip paths use the same STUN and TURN servers as audio: a relay carries the
-%% path on networks that allow no direct one (isolated Wi-Fi, carrier NAT).
+%% path on networks that allow no direct one (isolated Wi-Fi, carrier NAT). It is
+%% offered only to a Peer an earlier try failed with: relay ports are scarce.
 turn_servers_reach_ice_test() ->
     Old=application:get_env(ba_device,direct_stun_urls),
     Owned=case ets:whereis(ba_turn) of undefined -> ets:new(ba_turn,[named_table,public,set]),true;_ -> false end,
+    OwnedNeed=case ets:whereis(ba_turn_need) of undefined -> ets:new(ba_turn_need,[named_table,public,set]),true;_ -> false end,
     try
         application:set_env(ba_device,direct_stun_urls,[<<"stun:stun.example.invalid:19302">>]),
         ok=ba_reception_sup:turn(<<"test">>,[#{host => <<"turn.example.invalid">>,port => 3478,
             username => <<"user">>,password => <<"secret">>,expires => erlang:system_time(second)+600}]),
+        ?assertEqual([#{urls => <<"stun:stun.example.invalid:19302">>}],ba_direct_path:ice_servers(<<"peer">>)),
+        ok=ba_reception_sup:relay_needed(<<"peer">>),
         ?assertEqual([#{urls => <<"stun:stun.example.invalid:19302">>},
                       #{urls => <<"turn:turn.example.invalid:3478?transport=udp">>,username => <<"user">>,credential => <<"secret">>}],
-                     ba_direct_path:ice_servers())
+                     ba_direct_path:ice_servers(<<"peer">>)),
+        ?assertEqual([#{urls => <<"stun:stun.example.invalid:19302">>}],ba_direct_path:ice_servers(<<"other">>))
     after
         ets:delete(ba_turn,<<"test">>),
-        [ets:delete(ba_turn) || Owned],
+        [ets:delete(ba_turn) || Owned],[ets:delete(ba_turn_need) || OwnedNeed],
         case Old of {ok,V} -> application:set_env(ba_device,direct_stun_urls,V);
             undefined -> application:unset_env(ba_device,direct_stun_urls) end
     end.

@@ -109,3 +109,13 @@ distinct_stall_causes_are_preserved_test() ->
     {noreply,A}=ba_chat:handle_cast({trace,#{reason => <<"runtime_notice">>,description => <<"packet thread waited">>}},S),
     {noreply,B}=ba_chat:handle_cast({trace,#{reason => <<"runtime_notice">>,description => <<"Erlang scheduler waited">>}},A),
     ?assertEqual(2,map_size(maps:get(trace_pending,B))).
+
+%% Two reports with the same states and feed differ only in counts, which a quiet
+%% interval has none of; any change in state or feed changes the signature.
+status_signature_ignores_counters_but_sees_states_and_feed_test() ->
+    Feed=#{audio_app => #{buffers => 0},audio_mic => #{buffers => 0},video => #{buffers => 0},samples => 0,
+           non_zero_samples => 0,dropped_buffers => 0},
+    Quiet=#{broadcast => #{state => running},speaker => #{state => ready},measure => Feed},
+    ?assertEqual(ba_audio_trace:signature(Quiet),ba_audio_trace:signature(Quiet#{speaker := #{state => ready,packets => 99}})),
+    ?assertNotEqual(ba_audio_trace:signature(Quiet),ba_audio_trace:signature(Quiet#{speaker := #{state => running}})),
+    ?assertNotEqual(ba_audio_trace:signature(Quiet),ba_audio_trace:signature(Quiet#{measure := Feed#{samples := 480}})).

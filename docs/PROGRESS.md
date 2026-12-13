@@ -1,5 +1,35 @@
 # Current implementation and validation
 
+## TURN only after a direct try fails — 2026-12-13
+
+Every ICE agent (neighbour paths, setup attempts, audio paths) allocated a TURN relay port as
+soon as it gathered, against a relay range of 41 ports (49160–49200) on `ba-turn`. In a
+69-Device Session almost every allocation was refused (`Failed to create allocation, reason: .`:
+the library drops a reason of 20+ bytes, as in "Allocation Quota Reached"/"Insufficient Capacity"),
+so Devices that need the relay would find it full. A connection to a Peer now starts with STUN
+only. A direct-path setup that times out or fails, an ICE failure, or an audio setup timeout calls
+`ba_reception_sup:relay_needed/1`; for the next 10 minutes connections to that Peer also offer the
+relays (`turn_servers/1`, used by `ba_direct_path` and `ba_audio_route:ice_config/1`). Cost: a
+Device that needs the relay connects one setup deadline (12 s direct paths, 15 s audio) later
+than before. Not exercised with a real coturn here; unit tests cover the choice. Widening the
+relay port range on the VM is still a separate step.
+
+## Quiet status reports and honest send errors — 2026-12-13
+
+Found on a live 69-Device Session. With debug on, every Device flooded an `audio_status`
+record every 15 s even when all its counts were zero. A report is now skipped when it has
+no events and the same capture/playback states and feed as the last one (the first report
+after debug turns on always goes).
+
+Eight Devices (an iPhone and the seven Linux Devices that are its only neighbours) kept
+counting about 0.7 gossip `send_errors` a second. Those were not failures. The iPhone's
+neighbour setups to Devices that are not its neighbours (23 timed out in 10 minutes, and
+78 TURN allocations failed) are relayed by all seven neighbours, and each tried one direct
+send to the target, counted it as an error and dropped it. The first direct try before a
+relay fallback, and a relay's forward to a non-neighbour, no longer count as errors;
+only a failed fallback does. The unanswered setups and the TURN allocation failures are
+still open (below).
+
 ## Two forwarding priorities — 2026-12-13
 
 Trace chat no longer has its own slow class: control stays priority 1 and all

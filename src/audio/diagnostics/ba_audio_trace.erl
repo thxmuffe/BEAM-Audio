@@ -1,7 +1,7 @@
 %% Payload-free incident summaries. The engine's existing report drives deltas;
 %% chat owns coalescing and signed Session distribution, never audio callbacks.
 -module(ba_audio_trace).
--export([sample/2,emit/2,sink/1,wire/1,validate/1,text/1,summary/4]).
+-export([sample/2,emit/2,sink/1,wire/1,validate/1,text/1,summary/4,signature/1]).
 
 %% Where incidents go (measurements and Session chat) is set by the application
 %% at start (ba_app), so this module, used from the lowest layers, calls nothing above it.
@@ -63,6 +63,12 @@ validate(W) when is_map(W),map_size(W)=<13 ->
     true=iolist_size(json:encode(W))=<450,ok.
 %% One bounded Device report per interval. Detailed incidents stay in native
 %% counters and the opt-in measurement recorder, rather than individual chats.
+%% What a status report says besides its counts: a report with no events, no
+%% overflow and the same signature as the last one carries nothing new.
+signature(Audio) ->
+    State=fun(Key) -> maps:get(state,maps:get(Key,Audio,#{}),unavailable) end,
+    {State(broadcast),State(speaker),maps:get(measure,Audio,none)}.
+
 summary(WindowMs,Events,Audio,Overflow) ->
     Counts=lists:foldl(fun(W,A) ->
         R=maps:get(<<"reason">>,W),N=maps:get(<<"count">>,W),

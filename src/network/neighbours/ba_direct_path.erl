@@ -31,7 +31,7 @@
 -export([diagnostic_status/0]).
 -export([init/1,handle_call/3,handle_cast/2,handle_info/2,terminate/2]).
 -ifdef(TEST).
--export([answer/3,ice_servers/0,candidates/1,selected_route/1]).
+-export([answer/3,ice_servers/1,candidates/1,selected_route/1]).
 -endif.
 %% A path promise fits one datagram: at most this many candidates, and at
 %% most ?CANDIDATE_BYTES of them in all (ba_gossip checks the same).
@@ -226,6 +226,7 @@ on_info({timeout,Ref,{path_expired,Peer,Agent}},#{paths := Paths}=S) ->
         {ok,#{agent := Agent,expiry := Ref}=Path} ->
             logger:notice("Direct path to ~ts did not become a working neighbour before its setup deadline",[binary:part(Peer,0,min(12,byte_size(Peer)))]),
             log_setup(Peer,Path),
+            ba_reception_sup:relay_needed(Peer),
             {noreply,close(Peer,S)};
         _ -> {noreply,S}
     end;
@@ -249,7 +250,7 @@ open(Peer,Via,#{paths := Paths,agents := Agents}=S) ->
     case maps:is_key(Peer,Paths) orelse map_size(Paths)>=?MAX_PATHS of
         true -> S;
         false ->
-            {ok,Agent}='Elixir.ExICE.ICEAgent':start_link([{role,role(Peer,S)},{ice_servers,ice_servers()}|ice_options()]),
+            {ok,Agent}='Elixir.ExICE.ICEAgent':start_link([{role,role(Peer,S)},{ice_servers,ice_servers(Peer)}|ice_options()]),
             'Elixir.ExICE.ICEAgent':gather_candidates(Agent),
             ets:insert(table(),{{setup,Peer},true}),
             Path=arm_expiry(Peer,#{agent => Agent,state => gathering,candidates => [],received => 0,
@@ -275,6 +276,7 @@ close(Peer,#{paths := Paths,agents := Agents}=S,Notify) ->
 failed(Peer,S) ->
     logger:notice("Direct path to ~ts failed; river records skip this path",[binary:part(Peer,0,12)]),
     case maps:find(Peer,maps:get(paths,S)) of {ok,Path} -> log_setup(Peer,Path);error -> ok end,
+    ba_reception_sup:relay_needed(Peer),
     close(Peer,S).
 
 %% Bounded setup facts survive in the ordinary CLI-readable log after close.
@@ -423,11 +425,12 @@ ice_options() ->
     end.
 
 %% The same STUN and TURN servers the audio engine uses (ba_audio_route). A
-%% relay carries the path when the network allows no direct one.
-ice_servers() ->
+%% relay carries the path when the network allows no direct one; it is offered
+%% only to a Peer an earlier try failed with (ba_reception_sup:relay_needed/1).
+ice_servers(Peer) ->
     [#{urls => U} || U <- ba_settings:app(direct_stun_urls,[])]++
     [#{urls => <<"turn:",(unicode:characters_to_binary(H))/binary,":",(integer_to_binary(P))/binary,"?transport=udp">>,
        username => U,credential => W}
-     || #{host := H,port := P,username := U,password := W} <- ba_reception_sup:turn_servers()].
+     || #{host := H,port := P,username := U,password := W} <- ba_reception_sup:turn_servers(Peer)].
 
 table() -> ba_session_scope:table(?MODULE).

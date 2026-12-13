@@ -83,8 +83,8 @@ on_info(flush_trace,S) ->
     case debug_on() of
         true -> on_info(send_report,S);
         false ->  %% turned off: drop anything pending and report nothing
-            {noreply,trace_timer(maps:remove(trace_timer,S#{trace_pending => #{},trace_overflow => 0,
-                trace_at_ms => erlang:monotonic_time(millisecond)}))}
+            {noreply,trace_timer(maps:remove(trace_timer,maps:remove(trace_signature,S#{trace_pending => #{},trace_overflow => 0,
+                trace_at_ms => erlang:monotonic_time(millisecond)})))}
     end;
 on_info(send_report,S0) ->
     S=maps:remove(trace_timer,S0),
@@ -97,9 +97,17 @@ on_info(send_report,S0) ->
         _ -> #{}
     end,
     Now=erlang:monotonic_time(millisecond),
-    W=ba_audio_trace:summary(Now-maps:get(trace_at_ms,S,Now-?TRACE_INTERVAL_MS),
-        maps:values(maps:get(trace_pending,S,#{})),maps:merge(Audio,Feed),maps:get(trace_overflow,S,0)),
-    Next=publish_trace(W,S),
+    Events=maps:values(maps:get(trace_pending,S,#{})),Overflow=maps:get(trace_overflow,S,0),
+    Both=maps:merge(Audio,Feed),Signature=ba_audio_trace:signature(Both),
+    %% A quiet interval (nothing happened, nothing changed) is not worth a record
+    %% flooded to every Device; the first report after debug is on always goes.
+    Quiet=Events=:=[] andalso Overflow=:=0 andalso maps:get(trace_signature,S,undefined)=:=Signature,
+    Next=case Quiet of
+        true -> S;
+        false ->
+            W=ba_audio_trace:summary(Now-maps:get(trace_at_ms,S,Now-?TRACE_INTERVAL_MS),Events,Both,Overflow),
+            (publish_trace(W,S))#{trace_signature => Signature}
+    end,
     {noreply,trace_timer(Next#{trace_pending => #{},trace_overflow => 0,trace_at_ms => Now})};
 on_info({trace_line,Author,Id,Text,At,W},S) ->
     case ba_device_state:blocked(Author) of

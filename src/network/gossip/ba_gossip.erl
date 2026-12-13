@@ -572,7 +572,7 @@ receive_record({relay,Id},addressed,Peer,Packet,#{subject := Id}=Record,Definiti
 receive_record({relay,To},addressed,_,Packet,#{subject := To,topic := Topic,value := Value},_,S) ->
     _=case Topic of
         <<"collect_answer:",_/binary>> -> send_addressed(To,Topic,Value,Packet,S);
-        _ -> send_record(To,control(Packet),S)
+        _ -> try_direct(To,seal(control(Packet),S))
     end,S;
 receive_record(neighbour,neighbour,Peer,Packet,#{author := Peer,subject := Id}=Record,Definition,#{id := Id}=S) ->
     receive_local(Peer,Packet,Record,Definition,undefined,S);
@@ -701,6 +701,13 @@ transport_count(Direction,Packet,Peer) ->
     ba_measurements:record(Name,#{peer => Peer,bytes => byte_size(Packet)}),ok.
 send_datagram(Peer,Packet) ->
     counted_send(ba_direct_path:send(Peer,Packet),Packet,Peer).
+%% A direct attempt whose failure is expected, because a fallback follows (a relay
+%% asked for a Device that is not this one's neighbour): only success is counted.
+try_direct(Peer,Packet) ->
+    case ba_direct_path:send(Peer,Packet) of
+        ok -> transport_count(sent,Packet,Peer),ok;
+        {error,_}=Error -> Error
+    end.
 counted_send(ok,Packet,Peer) -> transport_count(sent,Packet,Peer),ok;
 counted_send({error,_}=Error,_,_) ->
     Table=ba_session_scope:table(?MODULE),
@@ -832,7 +839,7 @@ send_setup(To,Packet,S) ->
     S#{setup_pending => Next}.
 send_target(To,Payload,#{peers := Peers}=S) ->
     Sealed=seal(Payload,S),
-    case send_datagram(To,Sealed) of
+    case try_direct(To,Sealed) of
         ok -> ok;
         {error,_} ->
             Relays=[P || P <- Peers,P=/=To,ba_direct_path:connected(P)],
