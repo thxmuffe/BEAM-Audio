@@ -19,14 +19,17 @@ A message between neighbours is built in layers.
 
 | `kind` | Extra fields | Use |
 | --- | --- | --- |
-| `river` | | A gossip record to forward (the wire name; "river" is an old term awaiting rename) |
-| `neighbour` | | Neighbour request or answer, between two directly linked Devices |
+| `river` | | A signed record for Session-wide forwarding |
+| `neighbour` | | Direct admission, playback state or one-shot departure (`here=false`) |
+| `digest` | | 16-byte digest of retained records eligible for repair |
+| `offer` | | Up to 64 record fingerprints after a digest mismatch |
+| `want` | | Up to eight missing fingerprints to replay as `river` records |
 | `introduce` | `hops` | A neighbour search spread to others: at most 3 hops, 2 neighbours each time, within 250 ms of the record's time; a Device remembers up to 64 |
 | `control` | | An addressed record: reads, answers, stream setup |
 | `relay` | `to` (Device key), `message` (an inner `control` frame) | A neighbour carries an addressed record onward to a Device it is not linked to |
 
-4. **Record.** The `record` is a byte string holding one signed record (DESIGN section 7.2): a COSE_Sign1
-   object (EdDSA, protected header algorithm -8). Its external AAD is `beamaudio-gossip-record/v4:`
+4. **Record.** Repair frames carry the binary data above in `record`. For other frames,
+   the signed record is a COSE_Sign1 object (EdDSA, protected header algorithm -8). Its external AAD is `beamaudio-gossip-record/v4:`
    plus the Session ID. Its payload is a CBOR map with `author` (the 32-byte Ed25519 key), `join`
    (the 64-byte join certificate), `topic` (text, at most 160 bytes), `value`, `revision` and,
    for topics addressed to a Device, `subject` (32 bytes). IDs travel as raw bytes and are shown
@@ -166,7 +169,10 @@ not explained in the code or design are marked **rationale unrecorded**.
 | Timing | Current value | Purpose and evidence |
 | --- | --- | --- |
 | Search duration | 20 s | A search collects neighbours until the target is met or its deadline expires. The first accepted neighbour can be used immediately. The exact value's rationale is unrecorded. |
-| Contact window | 2 s | A Reception contact gets a chance to connect or collect callbacks before another is tried; successful progress extends the window. Exact value's rationale is unrecorded. |
+| Initial join | 1 s | At target seven with at least three candidates, probe three random contacts together. Separate introduction IDs limit their additional callbacks to 2, 1 and 1. All admission requests use the same search ID. The split expires even if a branch is slow. |
+| Sequential contact window | 1 s | Spare contacts and repairs use individual probes. Progress while collecting extends the window. If the split exhausts the contact list, a connected root can introduce more candidates without quotas. |
+| Failed contact memory | 10 min | Try up to 256 recently failed contacts last. Reconnecting to Reception clears this list. |
+| Gossip repair | 10 s | Rotate through connected neighbours, comparing one inventory per tick after a randomized initial delay. Exclude expired and transient records. |
 | Request repeat | 1 s | Repeat pending neighbour requests while the search is active. Exact value's rationale is unrecorded. |
 | New search backoff | 5 s initially, doubling to 60 s | Avoid continuous searching below target; accepting a neighbour resets the backoff. Exact bounds' rationale is unrecorded. |
 | Pending direct path | 12 s | Bounds a pending path attempt. Exact value's rationale is unrecorded. |

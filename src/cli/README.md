@@ -74,7 +74,7 @@ or invalid envelopes. Native media is represented by the sampled audio summaries
 not per-RTP-packet hooks. Existing audio trace incidents add `audio.incident`.
 
 While recording, `gossip.record` rows break down river and neighbour traffic
-by `scope` and `topic` family (for example `health` or `chat`). Each outgoing
+by `scope` and `topic` family (for example `playback` or `chat`). Each outgoing
 row counts intended copies for one publication, forward or new-link greeting
 (`published`, `forwarded`, `greeting`). Sum `bytes` directly. It already includes
 all copies of the signed record and excludes envelope overhead. Incoming rows
@@ -821,10 +821,17 @@ Inspect policy applies. The allowlisted reply is limited to 32 KiB and 128 Devic
 rows; an oversized view returns unavailable rather than a partial Device list.
 Without `--deviceid`, `--state` inspects the selected local Device.
 
-`session.neighbour_search` separates the connection count from the current
-search: `searching`, `backoff`, `waiting` or `idle`, with target/count and pending
-contacts. Below-target searches retry with the existing 5–60 second backoff;
-the older `neighbour_discovery: connected` does not mean searching stopped.
+`session.neighbour_search` shows the target, accepted count, contacts tried,
+pending requests and phase (`searching`, `backoff`, `waiting` or `idle`).
+At the default target of seven, a new Device with three or more contacts
+probes three together. The first second allows 3, 2 and 2 candidates from
+those branches, including the contacts themselves. After that any branch
+can fill vacancies. Four-neighbour load fixtures use sequential probes.
+
+A Device can be connected while still searching. Below target, searches
+back off from 5 to 60 seconds. An isolated Device that tried contacts
+retries immediately.
+
 Updated targets also include per-path `ice` summaries: STUN check/response
 counts versus actual data packets, candidate types/families and working pairs.
 These are on-demand reads of the current ICE agents, not cumulative Session

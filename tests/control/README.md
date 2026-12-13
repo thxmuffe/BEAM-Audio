@@ -146,10 +146,8 @@ local fixtures. The next test performs both automatically.
 
 The regression tone is not sent to hardware. Rebuild the native engine once
 for null-output support; an older binary fails rather than falling back to
-speakers. Deeper diagnostics
-(why a Device is missing, VM statistics, packet loss) are planned as
-`beamaudio` features, usable outside the test too; see
-[PLAN](../../docs/PLAN.md#now).
+speakers. For playback failures compare the saved playing graph, resource log and
+[CLI measurements](../../src/cli/README.md). See the [current plan](../../docs/PLAN.md#now).
 
 The repository runner registers this test at 16, 100 and 1000 Devices as the
 regression level: `python3 scripts/run-tests.py --all`. A size whose Devices

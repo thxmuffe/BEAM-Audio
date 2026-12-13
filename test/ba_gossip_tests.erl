@@ -391,22 +391,22 @@ forward_once_to_the_other_neighbours_test() ->
         ?assertEqual(none,sent())
     end).
 
-quiet_health_stops_at_neighbour_test() ->
+departure_stops_at_neighbour_test() ->
     with_state(fun(S,{Session,InvKey,Ctx}) ->
         {Peer,Key,C}=signer(Session,InvKey,Ctx),
-        Id=binary:copy(<<"A">>,32),Topic= <<"health:",Id/binary>>,
-        W=ba_audio_trace:summary(15000,[],#{},0),
-        Packet=ba_gossip_record:sign(C,Peer,Key,{Peer,Topic,W},now_ms()),
+        Sign=fun(V) -> ba_gossip_record:sign(C,Peer,Key,{Peer,<<"here">>,V},now_ms()) end,
+        ?assertError(function_clause,Sign(true)),
+        Packet=Sign(false),
         ets:insert(ba_direct_path,{Peer,self()}),
-        true=register(ba_chat,self()),
+        true=register(ba_session,self()),
         try
             Direct=input(udp,Peer,<<"neighbour">>,Packet,S),
-            receive {trace_line,Peer,Id,_,_,W} -> ?assert(false) after 50 -> ok end,
+            receive {departed,Peer} -> ok after 200 -> error(no_departure) end,
             ?assertEqual(#{},maps:get(records,Direct)),
             ?assertEqual(1,maps:get(rejected,river(Peer,Packet,Direct))),
             ?assertEqual({noreply,Direct},ba_gossip:handle_info({path_connected,<<"C">>},Direct)),
             ?assertEqual(none,udp())
-        after unregister(ba_chat) end
+        after unregister(ba_session) end
     end).
 
 gossip_measurement_counts_duplicate_without_forwarding_again_test() ->
@@ -494,7 +494,7 @@ monitor_trace_keeps_new_incoming_gossip_in_arrival_order_test() ->
         S1=river(<<"B">>,First,S),
         S2=river(<<"C">>,First,S1),
         S3=river(<<"B">>,Sign(Now-5,<<"stale">>),S2),
-        S4=cast({make,self,<<"here">>,true},S3),
+        S4=cast({make,self,<<"here">>,false},S3),
         ?assertEqual([<<"one">>],ba_gossip:recent_trace()),
         S5=lists:foldl(fun({Rev,Text},Acc) -> river(<<"B">>,Sign(Rev,Text),Acc) end,S4,
                      lists:zip(lists:seq(Now-3,Now),[<<"two">>,<<"three">>,<<"four">>,<<"five">>])),
@@ -813,7 +813,7 @@ gossip_scale_test_() ->
         W=ba_audio_trace:summary(15000,[],#{},0),
         Id=binary:copy(<<"1">>,32),
         Chat=#{<<"level">> => <<"trace">>,<<"text">> => ba_audio_trace:text(W),<<"trace">> => W},
-        ?assertEqual({4,4},simulate(N,{make,self,<<"health:",Id/binary>>,W})),
+        ?assertEqual({4,4},simulate(N,{make,self,<<"here">>,false})),
         Message={make,session,<<"chat:",Id/binary>>,Chat},
         Control={make,session,<<"response_setting">>,#{<<"response_ms">> => 350,<<"automatic">> => false}},
         ?assertEqual({N-1,4+3*(N-1)},simulate(N,Control)),

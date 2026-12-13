@@ -9,8 +9,7 @@
 -endif.
 
 -define(SEARCH_MS,20000).
-%% Each contact gets a second to connect before the next is tried; a slower
-%% one may still connect and is taken while the search lasts.
+%% Initial branch quotas and subsequent individual probes share this window.
 -define(CONTACT_MS,1000).
 -define(RETRY_REQUEST_MS,1000).
 -define(CONTACTS,8).
@@ -97,7 +96,7 @@ info({path_down,Peer},#{active := Active}=S) ->
 info(_,S) -> {noreply,S}.
 
 %% One admission ID per search. Initial introductions can have separate IDs.
-%% Only successful progress extends the current contact's wait.
+%% Progress extends sequential probes only. The initial split has a fixed deadline.
 search(S) ->
     Join=fresh(16),Now=now_ms(),
     Start=#{join => Join,until => Now+?SEARCH_MS,contact => undefined,queue => [],
@@ -370,8 +369,8 @@ encounter(Peer,#{encountered := Seen}=S) ->
     S#{encountered := lists:sublist([Peer|lists:delete(Peer,Seen)],?ENCOUNTERED)}.
 
 refresh(#{state := authorized,active := Active,present := Previous}=S) ->
-    Here = ba_gossip:values(<<"here">>),
-    Present = lists:sort([Peer || Peer <- maps:keys(Active),ba_direct_path:connected(Peer),maps:get(Peer,Here,true)=/=false]),
+    %% Departure closes the path. No presence record is retained.
+    Present = lists:sort([Peer || Peer <- maps:keys(Active),ba_direct_path:connected(Peer)]),
     case Present=:=Previous of true -> S;false -> ba_session:publish(S#{present := Present}) end;
 refresh(S) -> S.
 

@@ -12,8 +12,8 @@
 %% A river record goes once, over UDP, to each connected neighbour. A receiver
 %% keeps the newest revision and skips neighbours already heard from. Periodic
 %% digests repair missed durable records. When a new path connects, each side sends the
-%% live river records and its own neighbour records. Device facts, presence
-%% and playback status stay on that link and are discarded when it closes.
+%% live river records and its own retained neighbour records. Device facts
+%% and playback status stay on that link. Departure is a one-shot notice.
 %%
 %% Requests and answers are records too: a Device wishes for a privilege or a
 %% Session setting, a grant holder answers about that Device, a ban names the

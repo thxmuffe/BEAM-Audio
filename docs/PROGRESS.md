@@ -1,5 +1,120 @@
 # Current implementation and validation
 
+## Playback under load — 2026-12-14
+
+The original four-neighbour fixture (`session-load-6l2o2up3`) had 50 listeners
+whose primary and standby providers had no common relay in the final graph.
+32 recorded missing frames and 30 of those also recorded standby recoveries.
+Of 39 with a shared relay but no apparent dependency on the listener, 33
+recorded missing frames. Every listener had at least 177 seconds of continuous
+playback. The final paths may differ from those in use at the time of loss.
+
+Two diagnostic runs used the public CLI, local Reception and SNTP, 100 Devices
+plus Monitor, target four, tone and null output. Eight listeners and the
+publisher recorded measurements at 500 ms. The regression fixture leaves
+the packet wait experiment disabled. Both runs started at 1500 ms. One
+used Automatic, the other fixed the offset before joining. The graphs and
+host load differed. This comparison does not isolate a single causal variable.
+
+| Last graph, about 48 s after going on air | Automatic | Fixed 1500 ms |
+| --- | ---: | ---: |
+| Devices reporting, including publisher and Monitor | 101 | 101 |
+| Listeners with tone above −90 dB | 86 | 99 |
+| Listeners reporting missing frames | 58 | 0 |
+| Late packets | 15,033 | 0 |
+| Packet re-requests | 409,650 | 0 |
+| Gossip envelopes sent since launch | 782,853 | 80,430 |
+| Largest media queue delay among sampled listeners | 1,068 ms | 15 ms |
+
+Automatic reached 100% CPU on 17 of 19 available host samples in the first
+30 seconds, with memory pressure warnings. Fixed reached 100% on one of
+30 samples. The Automatic graph at 37 s and the one at 48 s had the same
+91 speaker rows and no additional missing frames or late packets. Six
+receivers still added 18,937 re-requests. Eight listeners had no speaker row
+and five had zero accepted packets. An empty buffer before the first decoded
+block does not increment the missing-frame counter.
+
+- **Calibration traffic.** During the first three seconds the nine recorders
+  saw 2,535 response gossip events including duplicates on Automatic and
+  none on fixed. Both saw publication confirmations. Automatic starts
+  reporting on first playback. Setting revisions restart the 16 s collection
+  window and clear the last report in `ba_response_time`. These records
+  flood at control priority. The first 2,500 records per Device were read,
+  so this breakdown covers startup only. The Automatic budget had changed to
+  1042 ms by the individual stream reads. The comparison implicates CPU
+  contention and calibration traffic, but does not isolate budget changes.
+- **Deadlines.** Device 57 advertised two routes sharing only the origin.
+  Its worker saw a 1,068 ms queue delay, 964 standby recoveries, 1,100
+  recovery deadline expirations and 68,784 missing frames. Device 88
+  dropped 308 queued items. Both inputs depend on the same local worker,
+  and held providers only resend packets present in their history.
+  Cumulative maxima do not identify the cause of each missed frame.
+- **False stall reproduced.** In a network-free native component check at
+  200 ms, one primary delivered all 1,050 authenticated packets in order at
+  4 ms intervals with a single additional 60 ms delay after packet 50.
+  After four more seconds, the reported gap was 4,060 ms, with 1,006
+  requests counted and 1,000 packets classified as recovered. Zero and
+  20 ms delay controls had neither symptom. The check exercises tracking,
+  without a connected transport or audio rendering. In `Receiver::receive`
+  a predicted packet increments the recovery counter, suppressing the
+  arrival update even when the newest packet came from the primary.
+  Predictions can then stay ahead indefinitely. Device 88 reported a
+  24 s gap and later added 3,056 requests while accepting 3,007 packets
+  with no new late or missing frames.
+- **Route divergence.** At 37 and 48 s the Automatic graph showed reciprocal
+  primary links 68–88 and 66–70. Following active links from 19 listeners
+  led into those cycles, including all five with zero accepted packets.
+  Device 88 still named 51 as its source while 51 held the link. Device
+  41 saw 2,440 unmapped packets. Retransmission supplies RTP payloads,
+  while sender clock reports follow the active route. The snapshots support
+  investigating stale provider paths and missing clock mappings together.
+
+Local artifacts under `builds/test-artifacts/` are `playback100-k6pcqd3k`,
+`fixed100-9ahi13fj` and the diagnostic scripts and `arrival-check.cpp` in
+`neighbourhood/`. All test Devices stopped. No production code, defaults
+or regression limits changed during this investigation.
+
+## Playback and backup coverage — 2026-12-14
+
+Read the saved playing graph from `session-load-6l2o2up3`. All 99 listeners
+had one open primary. Following each backup provider's open primary chain
+towards the publisher gave these groups.
+
+| Backup in the snapshot | Listeners | Above 1% re-requests | Missing frames |
+| --- | ---: | ---: | ---: |
+| None | 4 | 4 | 4 |
+| Primary chain included the listener | 6 | 6 | 6 |
+| Primary chain excluded the listener | 89 | 63 | 65 |
+
+Reports span about 251 ms. Counters cover the run while routes describe
+one collection. These observations cannot establish a persistent dependency
+or attribute a lost frame to a particular route. No new load run.
+
+## Scope decisions — 2026-12-14
+
+The owner confirmed CLI consistency work is complete and attributed the
+iPhone 12 mini incident to the expired signing certificate. Both items
+are closed. Larger audio packets were declined. Receive batching remains
+separate from packet size.
+
+[Capture](../native/audio_engine/core/capture.cpp) anchors samples to the
+Session clock. [Playback](../native/audio_engine/core/playback.cpp) still
+uses the receiver's shared delay in both `remaining_ns` and the render
+position calculation. The sender does not fix a final playback deadline.
+
+## Neighbour and diagnostic cleanup — 2026-12-14
+
+Removed the presence lookup on every neighbour refresh. A Device becomes
+present through an accepted, connected path. The one-shot `here=false`
+departure closes that path and is never retained or replayed. Older builds
+sending `here=true` or `health:…` now get those records rejected by validation.
+Current diagnostic chat still reports incidents. No join fallback, repair
+traffic or audio thresholds changed.
+
+All 61 focused EUnit tests passed across gossip, neighbours and audio traces.
+The departure check covers direct delivery, no replay and rejection of
+Session-wide forwarding. The full runner results below predate this cleanup.
+
 ## Initial neighbourhood selection — 2026-12-14
 
 New Devices at target seven use three distinct random Reception contacts
@@ -58,8 +173,8 @@ successful Xcode run on the mini. No signing or deployment changes.
 Debug audio summaries now require a problem. Routine clock slews, successful
 transitions and recovery confirmations alone stay local. A new component
 error, an increased feed drop count, an incident or trace overflow can
-trigger a report. Failure details precede feed statistics. Legacy neighbour
-health messages are ignored. All 53 focused audio trace and gossip tests
+trigger a report. Failure details precede feed statistics. At this stage the receiver still accepted and ignored
+legacy neighbour health messages. All 53 focused audio trace and gossip tests
 passed. In a three-Device debug-on loopback check, the 20-second quiet
 window produced six repair digests and no audio reports.
 

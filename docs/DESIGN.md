@@ -101,6 +101,13 @@ Session). The topic of a record fixes its scope, route and lifetime. Routine sta
 follows changes; nothing polls the whole Session. Silence alone never means a Device
 left.
 
+Publishers send to every neighbour. Control relays forward immediately.
+Chat relays send to two neighbours first, then wait 21–40 ms before sending
+the remaining copies. A duplicate cancels only the copy to the neighbour
+that sent it. Every ten seconds a Device checks one neighbour for missed
+retained records. Departure is a direct one-shot notice. Healthy audio
+intervals generate no diagnostic gossip. See [link messages](PROTOCOLS.md#1-neighbour-link-messages).
+
 **Audio.** A publisher announces a Source with a promise. Listeners find a feed through their
 neighbours, then set up a media path with the provider. The native engine does everything
 with the sound; Erlang only controls it. See section 6.
