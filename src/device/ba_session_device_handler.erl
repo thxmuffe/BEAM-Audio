@@ -2,7 +2,7 @@
 %% arbitrary modules or hardware.
 -module(ba_session_device_handler).
 -behaviour(gen_server).
--export([start_link/0,capabilities/1,published_status/0,audio_changed/0,audio_input_changed/0]).
+-export([start_link/0,capabilities/1,published_status/0,audio_changed/0,audio_input_changed/0,refresh/0]).
 -export([init/1,handle_continue/2,handle_call/3,handle_cast/2,handle_info/2]).
 -ifdef(TEST).
 -export([no_worker_speaker/0]).
@@ -10,6 +10,23 @@
 
 start_link() -> gen_server:start_link(ba_session_scope:registration(?MODULE),?MODULE,[],[]).
 audio_changed() -> gen_server:cast(ba_session_scope:ref(?MODULE),audio_changed),ok.
+%% The native host changed (an audio route, an extension): captures stop and the
+%% engine restarts, then this Device reconciles its audio again.
+refresh() ->
+    %% Serialize with the worker that starts captures. Otherwise an input-change
+    %% notification could restart a capture before the old controller is closed.
+    Worker=case ba_session_scope:whereis(?MODULE) of
+        undefined -> undefined;
+        Handler -> gen_server:call(Handler,audio_worker,1000)
+    end,
+    Result=case Worker of
+        undefined -> ba_audio_worker:restart_host();
+        _ -> ba_audio_worker:refresh_engine(Worker)
+    end,
+    case Result of
+        changed -> case ba_session_scope:whereis(?MODULE) of undefined -> ok;_ -> audio_changed() end;
+        Other -> Other
+    end.
 %% The worker's runtime inputs changed, not the user's settings.
 audio_input_changed() -> gen_server:cast(ba_session_scope:ref(?MODULE),audio_input_changed).
 %% Bounded, so a read cannot wait on a stuck handler; long enough that

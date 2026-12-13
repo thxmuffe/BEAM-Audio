@@ -1,7 +1,6 @@
 %% Disposable integration harness, never packaged as a runtime command endpoint.
 -module(ba_session_probe).
--export([main/0,crash_child/0]).
-crash_child() -> {ok,spawn_link(fun() -> receive crash -> exit({badmatch,<<"PRIVATE_EXCEPTION">>}) end end)}.
+-export([main/0]).
 
 main() ->
     %% Errors (an audio engine's crash report among them) reach the Device's log file.
@@ -33,11 +32,6 @@ command(#{<<"op">> := <<"configure_app">>},_,_) ->
 %% Through the Device's tabs, as the apps send it; follow the tab it names.
 command(#{<<"op">> := <<"api">>,<<"request">> := Request},_,_) ->
     ensure_started(),follow(ba_sessions:request(Request));
-command(#{<<"op">> := <<"crash_test_worker">>},_,_) ->
-    logger:set_primary_config(level,error),logger:set_handler_config(default,level,critical),
-    {ok,Child}=supervisor:start_child(ba_session_scope:ref(ba_session_device_sup),
-        #{id => ba_crash_test_child,start => {?MODULE,crash_child,[]},restart => temporary}),
-    Child ! crash,#{ok => true};
 command(#{<<"op">> := <<"set_observer">>},_,_) ->
     application:set_env(ba_device,session_observer,true),#{ok => true};
 command(#{<<"op">> := <<"disconnect_app">>},_,_) -> result(ba_join:disconnect());

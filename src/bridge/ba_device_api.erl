@@ -163,7 +163,7 @@ command(#{<<"method">> := <<"audio_engine_refresh">>}=R) ->
         false -> ok=ba_device_state:capability(broadcast,false);
         true -> ok
     end,
-    ba_audio_engine:refresh();
+    ba_session_device_handler:refresh();
 command(#{<<"method">> := <<"audio_lifecycle">>,<<"active">> := Active}) when is_boolean(Active) ->
     ba_audio_trace:emit(<<"audio_lifecycle_changed">>,#{stage => <<"control">>,value => case Active of true -> 1;false -> 0 end}),
     application:set_env(ba_device,audio_suspended,not Active),

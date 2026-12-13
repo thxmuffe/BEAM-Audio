@@ -7,7 +7,7 @@
 %% and shown only when the person turns on debug messages in chat.
 -module(ba_chat).
 -behaviour(gen_server).
--export([start_link/0,send/1,history/0,notice/4,trace/1]).
+-export([start_link/0,send/1,history/0,notice/4,trace/1,incident/2]).
 -export([init/1,handle_call/3,handle_cast/2,handle_info/2,terminate/2]).
 -define(TRACE_INTERVAL_MS,15000).
 start_link() -> gen_server:start_link(ba_session_scope:registration(?MODULE),?MODULE,[],[]).
@@ -21,6 +21,11 @@ notice(Topic,Subject,Text,Level) when Level=:=info;Level=:=debug ->
     gen_server:cast(ba_session_scope:ref(?MODULE),{notice,Topic,Subject,Text,Level}).
 %% Debug is opt-in. Quiet reports travel one hop, incident reports go to chat.
 debug_on() -> ba_settings:get(debug,false)=:=true.
+%% An audio incident (ba_audio_trace:emit/2): a measurement and a chat trace.
+incident(Reason,Fields) ->
+    ba_measurements:record(<<"audio.incident">>,Fields#{reason => Reason}),
+    trace(Fields#{reason => Reason,confidence => maps:get(confidence,Fields,<<"observed">>),
+        session_us => maps:get(session_us,Fields,erlang:system_time(microsecond))}).
 trace(Fields) ->
     case debug_on() andalso ba_session_scope:whereis(?MODULE) of
         P when is_pid(P) -> gen_server:cast(P,{trace,Fields});

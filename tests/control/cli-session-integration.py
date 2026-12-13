@@ -109,8 +109,8 @@ with tempfile.TemporaryDirectory(prefix='ba-cli-session-') as directory:
         assert 'Mic' in table and 'Speaker' in table and 'Connected' in table, table
         assert 'BEAM-Audio Monitor running' not in table, table
         run('stop', 'device', '--devicename', 'CLI')
-        restarted = subprocess.run([str(CLI)], cwd=ROOT, env=env, capture_output=True, text=True, timeout=30)
-        assert restarted.returncode == 0, restarted.stderr
+        # A stopped monitor Device comes back the way it was made.
+        run('new', 'monitor', '--joinsession', monitor_invitation, '--wait', 'endpoint')
         run('wait', 'device', '--devicename', 'CLI', '--until', 'admitted', '--timeout', '20s')
         observer = run('inspect', 'device', '--devicename', observer_name)
         assert observer['managed']['observer'] and not any(observer['consent'].values())

@@ -34,6 +34,7 @@ debug_setting_gates_reports_test() ->
 native_deltas_do_not_repeat_test() ->
     with_debug(true,fun native_deltas/0).
 native_deltas() ->
+    ok=ba_audio_trace:sink(fun ba_chat:incident/2),
     true=register(ba_chat,self()),
     try
         Incident=#{count => 48,host_ns => 1,position => 192,value => 0,session_us => 1234},

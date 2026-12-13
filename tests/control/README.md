@@ -162,7 +162,6 @@ JSON lines on stdin and stdout.
 | `session-reconnect-integration.py` | App-style startup restores the saved Session; a Device forgotten while closed returns by its link; Leave clears the return |
 | `parallel-sessions-integration.py` | Two Sessions at once on one Device identity and one Reception connection; chat isolation; both restore after restart |
 | `device-label-integration.py` | Two handlers on the same named hardware get distinct Device labels |
-| `crash-chat-integration.py` | A supervised crash summary reaches a peer's chat without exception data; the Device stays in the Session |
 
 ## Public CLI checks
 

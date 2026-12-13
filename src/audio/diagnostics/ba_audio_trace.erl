@@ -1,12 +1,16 @@
 %% Payload-free incident summaries. The engine's existing report drives deltas;
 %% chat owns coalescing and signed Session distribution, never audio callbacks.
 -module(ba_audio_trace).
--export([sample/2,emit/2,wire/1,validate/1,text/1,summary/4]).
+-export([sample/2,emit/2,sink/1,wire/1,validate/1,text/1,summary/4]).
 
+%% Where incidents go (measurements and Session chat) is set by the application
+%% at start (ba_app), so this module, used from the lowest layers, calls nothing above it.
+sink(Fun) when is_function(Fun,2) -> persistent_term:put({?MODULE,sink},Fun),ok.
 emit(Reason,Fields) ->
-    ba_measurements:record(<<"audio.incident">>,Fields#{reason => Reason}),
-    ba_chat:trace(Fields#{reason => Reason,confidence => maps:get(confidence,Fields,<<"observed">>),
-        session_us => maps:get(session_us,Fields,erlang:system_time(microsecond))}).
+    case persistent_term:get({?MODULE,sink},undefined) of
+        undefined -> ok;
+        Sink -> Sink(Reason,Fields)
+    end.
 
 sample(Audio,Previous) ->
     Rows=[{engine,#{ssrc => 0,incidents => maps:get(engine_incidents,Audio,#{})}}]++[{speaker,R} || R <- maps:get(speakers,Audio,[])]++[{capture,R} || R <- maps:get(captures,Audio,[])],

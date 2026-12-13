@@ -19,5 +19,7 @@ start_device() ->
     ok=logger:set_primary_config(level,info),
     %% Configure the platform before starting any restore/audio owners.
     ba_device_state:configure(),
+    %% Audio incidents go to the measurements and the Session chat.
+    ok=ba_audio_trace:sink(fun ba_chat:incident/2),
     ba_device_sup:start_link().
 stop(_State) -> ok.

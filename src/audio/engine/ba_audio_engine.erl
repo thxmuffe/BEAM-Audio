@@ -6,7 +6,7 @@
 %% 2026-11-20). See docs/AUDIO_ENGINE.md.
 -module(ba_audio_engine).
 -behaviour(gen_server).
--export([start_link/0,start_link/1,ensure/0,command/2,command/3,send_command/2,available/0,program/1,refresh/0,refresh_host/0]).
+-export([start_link/0,start_link/1,ensure/0,command/2,command/3,send_command/2,available/0,program/1]).
 -export([init/1,handle_call/3,handle_cast/2,handle_info/2,terminate/2,format_status/1]).
 
 -define(MAX_PPM,500).
@@ -175,42 +175,6 @@ format_status(Status) -> maps:map(fun
 end,Status).
 
 send(C,#{kind := Kind,port := Port}) -> ba_audio_engine_transport:send(Kind,Port,C).
-
-%% Native host notification, outside the audio supervisor: stop captures before
-%% replacing their controller. Existing receiver intents retry through OTP.
-%% This prototype restarts streams; it does not migrate native buffers/ICE.
-refresh() ->
-    %% Serialize with the worker that starts captures. Otherwise an input-change
-    %% notification could restart a capture before the old controller is closed.
-    Worker=case ba_session_scope:whereis(ba_session_device_handler) of
-        undefined -> undefined;
-        Handler -> gen_server:call(Handler,audio_worker,1000)
-    end,
-    case Worker of
-        undefined -> refresh_host();
-        _ -> ba_audio_worker:refresh_engine(Worker)
-    end.
-
-refresh_host() ->
-    Engine=ba_session_scope:whereis(?MODULE),
-    Current=case Engine of
-        undefined -> undefined;
-        _ -> try gen_server:call(Engine,target) catch exit:_ -> undefined end
-    end,
-    case Current=:=ba_audio_engine_transport:target() of
-        true -> ok;
-        false ->
-            [ba_audio_capture:stop(K) || K <- [microphone,broadcast]],
-            case ba_session_scope:whereis(?MODULE) of
-                undefined -> ok;
-                _ -> ok=supervisor:terminate_child(ba_session_scope:ref(ba_audio_sup),?MODULE)
-            end,
-            ba_audio_trace:emit(<<"engine_host_changed">>,#{stage => <<"control">>}),
-            case ba_session_scope:whereis(ba_session_device_handler) of
-                undefined -> ok;
-                _ -> ba_session_device_handler:audio_changed()
-            end
-    end.
 
 event(#{id := Id}=E,#{calls := Calls}=S) ->
     case E of
