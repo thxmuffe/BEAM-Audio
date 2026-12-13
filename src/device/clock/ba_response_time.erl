@@ -403,11 +403,16 @@ estimate(#{observations := Observations}=S) ->
     end.
 
 %% The Response time a mean delay (ns) needs, and the change worth making.
-%% Percent scales the safety margin and the lowest Automatic setting with it.
+%% Percent scales the safety margin; each mode has its own lowest setting.
 target(Mean,Percent) ->
     Delay=Mean/1000000,
     Margin=300*math:log(1+Delay/200)*Percent/100,
-    {min(?MAX_MS,max(?MIN_AUTOMATIC_MS*Percent div 100,round(Delay+Margin))),max(25,round(Margin/4))}.
+    {min(?MAX_MS,max(floor_ms(Percent),round(Delay+Margin))),max(25,round(Margin/4))}.
+
+%% Fast may go down to 50 ms and Safe not below 200 ms; plain Automatic keeps 400 ms.
+floor_ms(50) -> 50;
+floor_ms(200) -> 200;
+floor_ms(_) -> ?MIN_AUTOMATIC_MS.
 
 effective_offset(#{requested := undefined,offset_ms := Offset}) -> Offset;
 effective_offset(#{requested := Offset}) -> Offset.

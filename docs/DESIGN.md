@@ -217,7 +217,7 @@ plus the Response time.
   After calibration, it reports only when delay plus a margin exceeds the setting.
 - Automatic takes the slowest listener's recent average `d`, aims at `d + margin` with
   `margin = 300 × ln(1 + d/200) × P/100` ms (P is the safety margin above), stays within
-  `4 × P` ms (200 Fast, 400 Automatic, 800 Safe) to 10 s, and rises at once but
+  50 ms (Fast), 200 ms (Safe) or 400 ms (plain Automatic) and 10 s, and rises at once but
   falls only after the lower value has held for 10 s.
 - The grant holder with the lowest Device ID writes automatic changes. If it is offline,
   Automatic holds its last value.

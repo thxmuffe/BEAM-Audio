@@ -244,8 +244,8 @@ def main():
                 time.sleep(.25)
             print("PASS: Automatic selected again at 400 ms reset to 1500 ms, recalibrated to 400 ms, and all listeners followed", flush=True)
             print("PASS: non-controller listener requested recalibration through the capture-only grant holder", flush=True)
-            # Fast and Safe are Automatic with half and double the safety margin and floor.
-            for mode, margin, floor in (("fast", 50, 200), ("safe", 200, 800)):
+            # Fast and Safe are Automatic with half and double the safety margin; they settle at their floors.
+            for mode, margin, floor in (("fast", 50, 50), ("safe", 200, 200)):
                 started = select_automatic(requester, mode)
                 assert started["margin"] == margin, started
                 settled = await_lowered(floor)

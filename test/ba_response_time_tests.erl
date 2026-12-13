@@ -8,7 +8,8 @@ response_time_limit_test() ->
     ?assertEqual({error,invalid_response_time},ba_response_time:valid_selection(<<"slow">>)),
     ?assertEqual({error,invalid_response_time},ba_response_time:valid_margin(75)).
 
-%% Fast halves Automatic's margin and its floor, Safe doubles both; no mode exceeds the limit.
+%% Fast halves Automatic's margin and may fall to 50 ms, Safe doubles it and stays at 200 ms or more;
+%% no mode exceeds the limit.
 fast_and_safe_scale_automatics_margin_and_floor_test() ->
     Ns=fun(Ms) -> Ms*1000000 end,
     {Fast,_}=ba_response_time:target(Ns(300),50),
@@ -17,9 +18,9 @@ fast_and_safe_scale_automatics_margin_and_floor_test() ->
     ?assert(Fast<Normal),
     ?assert(Normal<Safe),
     ?assertEqual(Normal-300,round((Safe-300)/2)),
-    ?assertEqual({200,25},ba_response_time:target(Ns(1),50)),
+    ?assertEqual({50,25},ba_response_time:target(Ns(1),50)),
     ?assertMatch({400,_},ba_response_time:target(Ns(1),100)),
-    ?assertMatch({800,_},ba_response_time:target(Ns(1),200)),
+    ?assertMatch({200,_},ba_response_time:target(Ns(1),200)),
     [?assertMatch({10000,_},ba_response_time:target(Ns(60000),Percent)) || Percent <- [50,100,200]].
 
 %% Choosing Fast or Safe writes the starting budget with its margin; Automatic writes none.

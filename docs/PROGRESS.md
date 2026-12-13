@@ -1548,12 +1548,12 @@ are gone from the UI; the API and CLI still take `automatic`). The owner settled
 
 - `response_setting` carries a `margin` (50 or 200 per cent for Fast and Safe; absent means 100,
   so Automatic and fixed records keep the older shape that earlier builds accept).
-  Fast and Safe are Automatic with half and double its safety margin; the lowest
-  Automatic setting scales with it (200, 400, 800 ms). Selecting any of them starts the usual
+  Fast and Safe are Automatic with half and double its safety margin; Fast may go down to
+  50 ms and Safe not below 200 ms (plain Automatic keeps 400 ms). Selecting any of them starts the usual
   fresh calibration at 1,500 ms. The `offset` request takes `fast`, `automatic`, `safe` or ms.
 - The native engine's `MaxResponseMs` is now 10,000 (ring buffer and delay histogram follow).
   An engine built before this change refuses more than 5 s, and its speaker stops, so
   Devices must be rebuilt together before anyone selects 10 s.
 - Checks: 381 EUnit tests, dependency check, 67 web tests and the Chromium test pass. The
-  automatic-calibration integration test now also checks Fast settling at 200 ms, Safe at 800 ms
+  automatic-calibration integration test now also checks Fast settling at 50 ms, Safe at 200 ms
   and a fixed 10 s reaching every listener's native engine (run with an engine rebuilt from source).
