@@ -35,8 +35,9 @@ web_launcher_forms_test() ->
     ?assertEqual(["stop","device","--timeout","10s"],n(["stop","--timeout","10s"])),
     ?assertEqual(["get","web"],n(["--webserver"])).
 
-web_selector_test() ->
-    ?assertEqual(["web","--no-open"],n(["--web"])),
-    ?assertEqual(["web"],n(["--web","--ui"])),
-    ?assertEqual(["web","--devicename","x"],n(["--devicename","x","--web","--ui"])),
-    ?assertEqual(["status"],n(["--web","status"]) -- ["--web"]).
+ui_test() ->
+   
+    ?assertEqual(["web"],n(["--ui"])),
+    ?assertEqual(["status","--web"],n(["--web"])),
+    ?assertEqual(["web","--devicename","x"],n(["--devicename","x","--ui"])),
+    ?assertEqual(["web","--web-port","8799"],n(["--ui","--web-port","8799"])).

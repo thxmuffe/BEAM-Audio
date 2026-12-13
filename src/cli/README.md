@@ -1003,12 +1003,13 @@ remains user-led.
   (the reusable "CLI" Device), `new session` a Session on the selected Device
   (prints its link; a Device already in a Session refuses).
 - `join LINK` and `leave` change the selected Device's Session.
-- `--webserver` prints the Device's web URL (`get web`).
+- `--ui` starts the default Device with its web UI and opens the browser (`web`);
+  `--webserver` prints the Device's web URL (`get web`).
 - The older forms (`stop device`, `monitor`, `statistics`, ...) still work.
 
 - `measure --counters [--all]` is `statistics` (the packet counters); the other
   `measure` switches are the opt-in sampling. `statistics` remains an alias.
 
-Not built yet: `--web`, wildcards in `--devicename`, `--yes` for many-Device
+Not built yet: wildcards in `--devicename`, `--yes` for many-Device
 destructive verbs, `start`, `sleep`, `new invitation`.
 `beamaudio --help` prints the grammar and examples.

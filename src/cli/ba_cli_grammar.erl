@@ -18,16 +18,14 @@ normalize(Args0) ->
         false -> verb(Args1)
     end.
 
-%% `--web` is the Device serving the web UI: with no other verb it ensures that
-%% Device is running and prints the URL; `--ui` also opens the browser.
+%% `--ui` alone starts the default Device with its web UI and opens the browser.
 web(Args) ->
-    case lists:member("--web",Args) of
+    case lists:member("--ui",Args) of
         false -> Args;
         true ->
-            Rest=drop(drop(Args,"--web"),"--ui"),
-            Ui=lists:member("--ui",Args),
+            Rest=drop(Args,"--ui"),
             case find_verb(Rest) of
-                none -> ["web"|Rest]++case Ui of true -> [];false -> ["--no-open"] end;
+                none -> ["web"|Rest];
                 _ -> Rest
             end
     end.
@@ -66,7 +64,8 @@ first_word([A|Rest],Seen) ->
     end.
 flag_verb([],_) -> none;
 flag_verb(["--"++Name=Flag|Rest],Seen) ->
-    case lists:member(Name,?VERBS) of
+    %% `web` is only a word: the switch for it is --ui.
+    case lists:member(Name,?VERBS) andalso Name=/="web" of
         true -> {flag,Name,lists:reverse(Seen),Rest};
         false -> flag_verb(Rest,[Flag|Seen])
     end;
@@ -120,7 +119,7 @@ help() ->
     "  status | list | get | measure | inspect   read\n"
     "  monitor                        live table of the Session\n"
     "  set | config get/set | call | wait | history | undo | redo   control\n"
-    "  --web [--ui]                   start the web Device and print its URL; --ui opens the browser\n"
+    "  --ui                           start the Device with its web UI and open the browser\n"
     "  --webserver                    print the Device's web URL\n\n"
     "Examples:\n"
     "  beamaudio                                  status of the default Device\n"
@@ -130,7 +129,7 @@ help() ->
     "  beamaudio join LINK                        the default Device joins\n"
     "  beamaudio leave                            ... and leaves\n"
     "  beamaudio get invitation                   print the Session's link\n"
-    "  beamaudio --web --ui                       start the web Device and open the UI\n"
+    "  beamaudio --ui                             start the Device with its web UI and open it\n"
     "  beamaudio --webserver                      print the web URL\n"
     "  beamaudio --all --monitor                  watch every Device in the Session\n"
     "  beamaudio --all measure --counters --json  packet counters of every Device\n"
