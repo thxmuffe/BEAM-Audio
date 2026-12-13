@@ -42,7 +42,8 @@ provider_does_not_wait_for_source_description_test() ->
         ?assertEqual(maps:get(description_request,S1),maps:get(description_request,S2)),
         ?assertEqual(<<"newest">>,maps:get(ice_local,S2)),
         Source ! release,
-        receive Reply ->
+        %% Only the describe reply: a stray message from another test is not it.
+        receive {[alias|_],_}=Reply ->
             {noreply,S3}=ba_media_session:handle_info(Reply,S2),
             ?assertNot(maps:is_key(description_request,S3)),
             ?assertEqual(<<"newest">>,maps:get(ice_local,S3))

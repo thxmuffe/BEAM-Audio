@@ -12,15 +12,16 @@
 layers() -> [
     {base,       [ba_cose,ba_hex,ba_json,ba_local_ip,ba_authentication,ba_clock_mapping,ba_native_env,
                   ba_session_scope,ba_settings,ba_published_state,ba_stall,
-                  ba_device_store,ba_device_config,ba_device_permission,ba_diagnostics]},
+                  ba_device_store,ba_device_config,ba_device_permission,ba_diagnostics,ba_audio_trace]},
     {time,       [ba_sntp,ba_clock,ba_clock_sup]},
-    {engine,     [ba_audio_engine]},
+    {engine,     [ba_audio_engine,ba_audio_engine_transport]},
     {transport,  [ba_reception,ba_reception_connection,ba_reception_sup,ba_direct_path,ba_neighbours,
                   ba_ice_diagnostics,ba_network_change]},
     {session,    [ba_gossip,ba_gossip_events,ba_gossip_record,ba_gossip_store,ba_join,ba_observations,ba_trickle,
                   ba_chat,ba_invitation,ba_session,ba_session_records,ba_session_runtime_sup,ba_session_sup,
                   ba_session_trees_sup,ba_sessions,ba_sessions_sup,ba_registry_watch,ba_privileges,ba_requests,
-                  ba_reads,ba_quiescence,ba_response_time,ba_connection_map,ba_saved_sessions]},
+                  ba_reads,ba_quiescence,ba_response_time,ba_connection_map,ba_saved_sessions,
+                  ba_measurements,ba_measurement_sources]},
     {streams,    [ba_audio,ba_audio_capture,ba_audio_controls,ba_audio_receiver,ba_audio_source,ba_audio_sup,
                   ba_audio_worker,ba_media_session,ba_stream_format,ba_subscription,ba_audio_feed,ba_audio_route,
                   ba_stream_routing,ba_audio_diagnostics,ba_audio_observer]},
@@ -28,7 +29,7 @@ layers() -> [
                   ba_session_device_handler,ba_session_device_sup,ba_session_device_worker_sup,
                   ba_crash_notices,ba_inspection,ba_monitor]},
     {edge,       [ba_bridge,ba_device_api,ba_ios,ba_view_stream,ba_cli,ba_cli_device,ba_cli_graph,ba_cli_monitor,
-                  ba_cli_store,ba_device_web_app,ba_device_web_cli,ba_device_web_handler,ba_device_web_sup,
+                  ba_cli_store,ba_cli_measurements,ba_cli_statistics,ba_cli_grammar,ba_device_web_app,ba_device_web_cli,ba_device_web_handler,ba_device_web_sup,
                   ba_app,ba_device_sup,beamaudio]}].
 
 main(Args) ->

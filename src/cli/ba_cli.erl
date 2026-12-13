@@ -12,14 +12,17 @@ main(Args,Root) ->
     %% print other characters as \x{2026}, which is not JSON.
     _=[io:setopts(D,[{encoding,unicode}]) || D <- [standard_io,standard_error]],
     try case Args of
-        [] -> start_inspector(Root);
-        _ -> case lists:member("--help",Args) of
-        true -> io:put_chars(argparse:help(spec(Root),#{progname => "beamaudio",command => [A || A <- Args,A=/="--help"]}));
-        false -> case argparse:parse(Args,spec(Root),#{progname => "beamaudio"}) of
+        _ -> case ba_cli_grammar:normalize(Args) of
+        Words -> case lists:member("--help",Words) of
+        true -> case [A || A <- Words,A=/="--help"] of
+            [] -> io:put_chars([argparse:help(spec(Root),#{progname => "beamaudio"}),ba_cli_grammar:help()]);
+            Command -> io:put_chars(argparse:help(spec(Root),#{progname => "beamaudio",command => Command}))
+        end;
+        false -> case argparse:parse(Words,spec(Root),#{progname => "beamaudio"}) of
             {ok,A,_,#{handler := F}} -> F(A);
             {error,R} -> io:format(standard_error,"~ts~n",[argparse:format_error(R)]),halt(2)
         end
-    end
+    end end
     end
     catch
         throw:{cli_error,Code,Detail} -> io:put_chars(standard_error,[json:encode(Detail),$\n]),halt(Code);
@@ -92,11 +95,14 @@ spec(Root) ->
             #{name => mac,long => "-mac",action => {store,true},default => false,
               help => "Also edit the Mac app's device.config (quit the app first; a running app rewrites its file)."}],
           handler => fun config_set/1}}},
-      "statistics" => #{help => "Accumulated packet losses, retries, recoveries and secondary-stream switches of every Device in the Session (JSON).",
+      "statistics" => #{help => "Same as measure --counters. Accumulated packet losses, retries, recoveries and secondary-stream switches of every Device in the Session (JSON).",
           arguments => [ListScope,#{name => wait,long => "-wait",type => string,help => "Collection time (default 10s, maximum 120s)."}],
           handler => fun ba_cli_statistics:run/1},
-      "measure" => #{help => "Opt-in Device measurements in runtime memory. No switch prints status.",
-          arguments => [#{name => start,long => "-start",action => {store,true},default => false},
+      "measure" => #{help => "Measurements. --counters: accumulated packet losses, retries, recoveries and stream switches "
+                   "(the local Device; --all: every Device in the Session). Otherwise opt-in sampling in runtime memory; no switch prints its status.",
+          arguments => [#{name => counters,long => "-counters",action => {store,true},default => false},
+            ListScope,#{name => wait,long => "-wait",type => string,help => "Collection time for --counters (default 10s, maximum 120s)."},
+            #{name => start,long => "-start",action => {store,true},default => false},
             #{name => stop,long => "-stop",action => {store,true},default => false},
             #{name => read,long => "-read",action => {store,true},default => false},
             #{name => record,long => "-record",action => {store,true},default => false},
@@ -107,9 +113,15 @@ spec(Root) ->
             #{name => 'after',long => "-after",type => {integer,[{min,0}]},default => 0},
             #{name => limit,long => "-limit",type => {integer,[{min,1},{max,250}]},default => 100},
             #{name => name,long => "-name",type => string},
-            #{name => value,long => "-value",type => string}],handler => fun ba_cli_measurements:run/1},
-      "new" => #{commands => #{"device" => Device(fun(A) -> emit(new_device(A,Root)) end,
-          [#{name => next_instance,long => "-next-instance",action => {store,true},default => false},
+            #{name => value,long => "-value",type => string}],
+          handler => fun(A) -> case maps:get(counters,A) of true -> ba_cli_statistics:run(A);false -> ba_cli_measurements:run(A) end end},
+      "join" => Device(fun join/1,[#{name => link,long => "-link",type => string,required => true}]),
+      "leave" => Device(fun(A) -> emit(request(one_name(A),#{<<"method">> => <<"leave_session">>})) end,[]),
+      "new" => #{commands => #{
+          "session" => Device(fun new_session/1,[#{name => sessionname,long => "-name",type => string,default => "Session"}]),
+          "device" => Device(fun(A) -> emit(new_device(A,Root)) end,
+          [#{name => observer,long => "-monitor-only",action => {store,true},default => false},
+           #{name => next_instance,long => "-next-instance",action => {store,true},default => false},
            #{name => createsession,long => "-createsession",action => {store,true},default => false},
            #{name => joinsession,long => "-joinsession",type => string},
            #{name => enable,long => "-enable",type => string},
@@ -165,23 +177,6 @@ spec(Root) ->
       "kill" => Kill#{help => "Kill all local CLI Devices by default; --devicename selects specific Devices.",
           commands => #{"device" => Device(fun kill/1,[])}}
     }}.
-%% A reusable, audio-disabled CLI Device. Its own saved Sessions return at
-%% startup. On first use, the monitor's selected invitation is also useful.
-start_inspector(Root) ->
-    Name="CLI",
-    case ba_cli_store:read(Name) of
-        {error,not_running} ->
-            A=#{devicename => Name,createsession => false,observer => true,enable => "",until => "endpoint"},
-            First=not ba_cli_store:has_state(Name),
-            Args=case {First,ba_cli_store:last_session()} of
-                {true,{ok,Link}} -> A#{joinsession => binary_to_list(Link)};
-                _ -> A
-            end,
-            _=new_device(Args,Root),
-            io:put_chars("CLI Device started.\n");
-        {ok,_} -> _=request(Name,#{<<"method">> => <<"snapshot">>}),io:put_chars("CLI Device is already running.\n");
-        {error,R} -> fail(1,R)
-    end.
 list_devices(A) ->
     case list_origin(A) of
         none -> case maps:get(json,A,false) of true -> emit([]);false -> io:put_chars("No local Devices are running.\n") end;
@@ -490,6 +485,16 @@ copy_log(Name,Query,Chunk,F,Size,Version) ->
 get_session(A) ->
     R=request(one_name(A),#{<<"method">> => <<"snapshot">>}),
     case maps:get(<<"session">>,maps:get(<<"session">>,R),null) of null -> fail(1,<<"Device has no active Session.">>);Id -> Id end.
+%% The selected Device joins a Session by its link.
+join(A) ->
+    emit(request(one_name(A),#{<<"method">> => <<"join_session">>,<<"invitation">> => list_to_binary(maps:get(link,A))})).
+%% A new Session on the selected Device; its link is printed. Nothing else changes.
+new_session(A) ->
+    N=one_name(A),
+    request(N,#{<<"method">> => <<"create_session">>,<<"name">> => list_to_binary(maps:get(sessionname,A)),
+                <<"receptions">> => [ba_invitation:default_reception()]}),
+    R=request(N,#{<<"method">> => <<"invitation">>}),
+    scalar(maps:get(<<"result">>,R),A).
 set_device(A) ->
     N=one_name(A),On=capabilities(maps:get(enable,A)),Off=capabilities(maps:get(disable,A)),
     case [K || K <- On,lists:member(K,Off)] of [] -> ok;_ -> fail(2,<<"A capability cannot be both enabled and disabled.">>) end,

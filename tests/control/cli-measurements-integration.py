@@ -86,8 +86,8 @@ with tempfile.TemporaryDirectory(prefix="ba-measurements-") as directory:
                               cwd=ROOT, env=mac_env, capture_output=True, text=True, timeout=60)
         written = fake / "Library/Application Support/beam-audio/devices/OpenSound/device.config"
         assert done.returncode == 0 and "{debug,true}." in written.read_text(), (done.stdout, done.stderr)
-        # beamaudio statistics reports every Device of the Session with its totals.
-        stats = run("statistics", "--devicename", "measured", "--wait", "5s")
+        # beamaudio measure --counters (alias: statistics) reports every Device of the Session with its totals.
+        stats = run("measure", "--counters", "--devicename", "measured", "--wait", "5s")
         assert stats["reporting"] == 3 and len(stats["devices"]) == 3, stats
         assert set(stats["totals"]) >= {"packets", "missing_frames", "primary_changes"}, stats
         stopped = measure("--stop")

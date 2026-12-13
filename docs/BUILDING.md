@@ -121,9 +121,9 @@ Device Web and stages the Elixir runtime. OpenSound runs the sibling build first
 and then assembles its web UI in `OpenSound/builds/WebApp/`. Neither build starts
 services or produces a native Linux audio app.
 
-From OpenSound, run `bash src/Apps/WebApp/run.sh --preview` to serve the UI.
-Open the loopback URL printed by the service. Preview does not create a Device
-or use audio hardware.
+From OpenSound, run `../BEAM-Audio/scripts/cli/beamaudio web --assets builds/WebApp`
+to serve the UI from a local Device; it prints the URL (`--no-open` skips the browser).
+No audio hardware is used unless you enable it.
 
 ## BEAM Audio
 

@@ -171,6 +171,7 @@ Devices Inspect consent through their own settings files, as a user would.
 | `cli-defaults-integration.py` | A new CLI Device takes its defaults from the master `device.config` (fails if it is faulty) |
 | `cli-config-integration.py` | Settings survive restarts in the shared settings file; undo history lasts only while the Device runs |
 | `cli-inspect-policy-integration.py` | The target Device alone decides `beamaudio inspect logs`: Inspect Don't refuses, Always allows, Don't refuses again (auto accept off) |
+| `cli-clock-recovery-integration.py` | A sender whose engine clock is shifted 6 h 48 min (test hook `BA_ENGINE_TEST_HOOKS`) steps back to Session time at the next UTC reading and the listener plays again |
 | `cli-session-integration.py` | Create, invite and join; shared readiness; scoped Inspect with consent from user settings; the CLI sees both Devices |
 | `cli-session-memory-integration.py` | Restart returns to the Session; Forget and explicit Join; the monitor's remembered Session |
 | `session-ban-integration.py` | A `ban` holder bans Devices, including the `grant` holder, but cannot change privileges; Forget is local; a banned Device that rejoins is not taken back; Unban; a Device without `ban` is refused |

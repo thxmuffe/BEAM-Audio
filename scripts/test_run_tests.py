@@ -16,6 +16,17 @@ spec.loader.exec_module(runner)
 
 
 class RunnerTests(unittest.TestCase):
+    def test_failure_excerpt_names_the_exception_and_the_line(self):
+        python = ('[resources 1] noise\nTraceback (most recent call last):\n  File "/x/t.py", line 118, in <module>\n'
+                  '    main()\n  File "/x/t.py", line 84, in main\n    connect(a, x)\nAssertionError: State did not converge: {}\n')
+        self.assertEqual(runner.failure_excerpt(python),
+                         ['AssertionError: State did not converge: {}', '  at /x/t.py:84   connect(a, x)', '  at /x/t.py:118   main()'])
+        node = 'file:///x/b.mjs:95\n const until=1;\n\nError: Browser condition timed out: ok\n    at until (file:///x/b.mjs:95:139)\n'
+        self.assertEqual(runner.failure_excerpt(node), ['Error: Browser condition timed out: ok', '  at until (file:///x/b.mjs:95:139)'])
+        swift = "/x/T.swift:113: error: -[T testA] : XCTAssertTrue failed - Opens on the page\nTest Case failed\n"
+        self.assertEqual(runner.failure_excerpt(swift), ["/x/T.swift:113: error: -[T testA] : XCTAssertTrue failed - Opens on the page"])
+        self.assertEqual(runner.failure_excerpt('FAIL module not in a layer: ba_x\n'), ['FAIL module not in a layer: ba_x'])
+
     def test_background_samples_share_test_log_without_changing_test_exit(self):
         with tempfile.TemporaryDirectory() as folder:
             log = Path(folder)/'slow.log'

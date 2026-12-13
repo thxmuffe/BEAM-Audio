@@ -990,3 +990,25 @@ Compare fresh counter samples and meter age/stage; moving meters or counters
 alone do not prove audible playback or physical speaker timing. Keep invitations
 and identity seeds out of logs, reports and commits. Visual/listening acceptance
 remains user-led.
+
+## Command grammar
+
+`beamaudio [SELECTOR..] [VERB [NOUN] [ARGUMENT]] [SWITCHES]` (`ba_cli_grammar`).
+
+- A verb is a word or a switch: `beamaudio stop` = `beamaudio --stop`. A verb
+  without its noun acts on a Device (`stop` = `stop device`). No verb is `status`.
+- No selector means the default local Device. `--local` says so explicitly;
+  `--devicename NAME`, `--deviceid ID` and `--all` choose others.
+- `new` makes a Device, `new monitor` a monitoring Device that plays no audio
+  (the reusable "CLI" Device), `new session` a Session on the selected Device
+  (prints its link; a Device already in a Session refuses).
+- `join LINK` and `leave` change the selected Device's Session.
+- `--webserver` prints the Device's web URL (`get web`).
+- The older forms (`stop device`, `monitor`, `statistics`, ...) still work.
+
+- `measure --counters [--all]` is `statistics` (the packet counters); the other
+  `measure` switches are the opt-in sampling. `statistics` remains an alias.
+
+Not built yet: `--web`, wildcards in `--devicename`, `--yes` for many-Device
+destructive verbs, `start`, `sleep`, `new invitation`.
+`beamaudio --help` prints the grammar and examples.

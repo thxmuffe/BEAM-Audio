@@ -10,6 +10,7 @@ from dataclasses import dataclass
 import importlib.util
 import json
 import os
+import re
 from pathlib import Path
 import shutil
 import subprocess
@@ -212,6 +213,32 @@ def run(test, env, log):
     return process.returncode
 
 
+def failure_excerpt(text, limit=6, width=300):
+    """What failed, from a test's log: the exception and its message, and the
+    file:line it came from. Python tracebacks, Node errors, Swift/XCTest
+    `file:line: error:` lines and `FAIL` lines are recognised; otherwise the last lines."""
+    lines = [l.rstrip() for l in text.splitlines() if l.strip() and not l.startswith('[resources')]
+    cut = lambda l: l if len(l) <= width else l[:width] + ' …'
+    found = []
+    trace = max((i for i, l in enumerate(lines) if l.startswith('Traceback (most recent call last)')), default=None)
+    if trace is not None:
+        rest = lines[trace+1:]
+        frames = [(m.group(1), m.group(2), rest[i+1].strip() if i+1 < len(rest) and not rest[i+1].lstrip().startswith('File ') else '')
+                  for i, l in enumerate(rest) if (m := re.match(r'\s*File "(.+)", line (\d+)', l))]
+        error = next((l for l in rest if re.match(r'[A-Za-z_.]*(Error|Exception|Exit)\b', l)), rest[-1] if rest else '')
+        found.append(cut(error))
+        for path, number, code in frames[-3:][::-1]:
+            found.append(cut(f'  at {path}:{number}' + (f'   {code}' if code else '')))
+    else:
+        node = next((i for i, l in enumerate(lines) if l.startswith('Error:') or re.match(r'\w*Error: ', l)), None)
+        if node is not None:
+            found.append(cut(lines[node]))
+            found += [cut('  ' + l.strip()) for l in lines[node+1:node+3] if l.strip().startswith('at ')]
+        found += [cut(l) for l in lines if re.search(r'\.\w+:\d+: error: ', l)][:limit]
+        found += [cut(l) for l in lines if l.startswith('FAIL')][:limit]
+    return (found or [cut(l) for l in lines[-3:]])[:limit]
+
+
 def execute(tests, env, folder=None):
     """Run tests in order. A failed test's output stays in folder/logs."""
     logs = Path(folder or tempfile.mkdtemp(prefix='ba-test-logs-'))/'logs'
@@ -231,7 +258,8 @@ def execute(tests, env, folder=None):
             log.unlink(missing_ok=True)
         results.append(dict(name=test.name, status=status, exit_code=code, reason=reason,
                             seconds=round(time.monotonic()-started, 3), command=test.command,
-                            log=str(log) if status == 'FAILED' else None))
+                            log=str(log) if status == 'FAILED' else None,
+                            failure=failure_excerpt(log.read_text(errors='replace')) if status == 'FAILED' else None))
         print(f'== {test.name}: {status}' + (f' — {reason}' if reason else ''), flush=True)
     return results
 
@@ -286,6 +314,8 @@ def main():
     for status in ('UNAVAILABLE', 'FAILED'):
         for r in (r for r in results if r['status'] == status):
             print(f'{status}: {r["name"]}' + (f' — {r["reason"]}' if r['reason'] else ''))
+            for line in r.get('failure') or []:
+                print(f'    {line}')
             if r.get('log'):
                 print(f'    log: {r["log"]}')
     counts = Counter(r['status'] for r in results)
