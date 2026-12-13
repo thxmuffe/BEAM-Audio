@@ -19,7 +19,7 @@ history() ->
     end.
 notice(Topic,Subject,Text,Level) when Level=:=info;Level=:=debug ->
     gen_server:cast(ba_session_scope:ref(?MODULE),{notice,Topic,Subject,Text,Level}).
-%% Debug is opt-in. Quiet reports travel one hop, incident reports go to chat.
+%% Debug is opt-in. Only problems go to trace chat.
 debug_on() -> ba_settings:get(debug,false)=:=true.
 %% An audio incident (ba_audio_trace:emit/2): a measurement and a chat trace.
 incident(Reason,Fields) ->
@@ -83,7 +83,7 @@ on_info(flush_trace,S) ->
     case debug_on() of
         true -> on_info(send_report,S);
         false ->  %% turned off: drop anything pending and report nothing
-            {noreply,trace_timer(maps:remove(trace_timer,maps:remove(trace_signature,S#{trace_pending => #{},trace_overflow => 0,
+            {noreply,trace_timer(maps:remove(trace_timer,maps:remove(trace_faults,S#{trace_pending => #{},trace_overflow => 0,
                 trace_at_ms => erlang:monotonic_time(millisecond)})))}
     end;
 on_info(send_report,S0) ->
@@ -98,17 +98,11 @@ on_info(send_report,S0) ->
     end,
     Now=erlang:monotonic_time(millisecond),
     Events=maps:values(maps:get(trace_pending,S,#{})),Overflow=maps:get(trace_overflow,S,0),
-    Both=maps:merge(Audio,Feed),Signature=ba_audio_trace:signature(Both),
-    %% A quiet interval (nothing happened, nothing changed) is not worth a record
-    %% flooded to every Device; the first report after debug is on always goes.
-    Quiet=Events=:=[] andalso Overflow=:=0 andalso maps:get(trace_signature,S,undefined)=:=Signature,
-    Next=case Quiet of
-        true -> S;
-        false ->
-            W=ba_audio_trace:summary(Now-maps:get(trace_at_ms,S,Now-?TRACE_INTERVAL_MS),Events,Both,Overflow),
-            (publish_trace(W,S))#{trace_signature => Signature}
-    end,
-    {noreply,trace_timer(Next#{trace_pending => #{},trace_overflow => 0,trace_at_ms => Now})};
+    Window=Now-maps:get(trace_at_ms,S,Now-?TRACE_INTERVAL_MS),
+    {Report,Faults}=ba_audio_trace:report(Window,Events,maps:merge(Audio,Feed),Overflow,
+                                          maps:get(trace_faults,S,{[],0})),
+    Next=case Report of none -> S;W -> publish_trace(W,S) end,
+    {noreply,trace_timer(Next#{trace_faults => Faults,trace_pending => #{},trace_overflow => 0,trace_at_ms => Now})};
 on_info({trace_line,Author,Id,Text,At,W},S) ->
     case ba_device_state:blocked(Author) of
         true -> {noreply,S};
@@ -201,9 +195,7 @@ trace_timer(S) ->
 publish_trace(W,S) ->
     Text=ba_audio_trace:text(W),Id=binary:encode_hex(crypto:strong_rand_bytes(16)),
     {Pub,_}=ba_authentication:identity(),Author=binary:encode_hex(Pub),
-    Quiet=map_size(maps:get(trace_pending,S,#{}))=:=0 andalso maps:get(trace_overflow,S,0)=:=0,
     case ba_session:published_status() of
-        #{state := authorized} when Quiet -> ba_gossip:promise(<<"health:",Id/binary>>,W);
         #{state := authorized} -> ba_gossip:observe(session,<<"chat:",Id/binary>>,
             #{<<"text">> => Text,<<"level">> => <<"trace">>,<<"trace">> => W});
         _ -> ok

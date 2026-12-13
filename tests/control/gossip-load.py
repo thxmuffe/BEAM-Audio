@@ -63,8 +63,15 @@ def test_cli(directory, mode):
         return launcher
     revision, module = ("b113639", "ba_gossip.erl") if mode == "full" else ("a1104d6", "ba_chat.erl")
     source = directory / module
-    source.write_bytes(subprocess.check_output(
-        ["git", "show", f"{revision}:src/network/gossip/{module}"], cwd=ROOT))
+    code = subprocess.check_output(
+        ["git", "show", f"{revision}:src/network/gossip/{module}"], cwd=ROOT, text=True)
+    if mode == "river":
+        # The old chat predates the incident/2 sink required by today's runtime.
+        # Keep the current input API and the original report publisher.
+        boundary = "on_info(send_report,S0) ->"
+        current = (ROOT / "src/network/gossip" / module).read_text()
+        code = current.split(boundary, 1)[0] + boundary + code.split(boundary, 1)[1]
+    source.write_text(code)
     subprocess.run(["erlc", "-o", target, source], check=True)
     return launcher
 
@@ -224,20 +231,21 @@ def trial(mode, count, seconds, home, port, clock):
 
 def compare(output):
     results = {}
-    for mode, topic in [("neighbour", "health"), ("river", "chat")]:
+    for mode in ("neighbour", "river"):
         data = json.loads((output / (mode + ".json")).read_text())
         totals = data["totals"]
-        reports = totals[topic + ".reports"]
-        assert all(row.get(topic + ".reports", 0) for row in data["per_device"]), "missing publisher"
-        assert all(row.get(topic + ".received", 0) for row in data["per_device"]), "silent receiver"
+        assert all(row.get("samples", 0) for row in data["per_device"])
         if mode == "neighbour":
-            assert not totals.get("health.forwarded") and not totals.get("health.greeting")
-        results[mode] = {key: totals[key] / reports for key in ("envelopes", "envelope_bytes")}
+            assert not totals.get("health.reports") and not totals.get("chat.reports"), totals
+        else:
+            assert all(row.get("chat.reports", 0) for row in data["per_device"]), "missing publisher"
+            assert all(row.get("chat.received", 0) for row in data["per_device"]), "silent receiver"
+        results[mode] = {key: totals.get(key, 0) / data["devices"] for key in ("envelopes", "envelope_bytes")}
     savings = {key: round(100 * (1 - results["neighbour"][key] / old), 2)
                for key, old in results["river"].items()}
-    print("Reduction per report (%)", savings)
+    print("Reduction per Device (%)", savings)
     (output / "comparison.json").write_text(json.dumps(
-        dict(per_report=results, reduction_percent=savings), indent=2))
+        dict(per_device=results, reduction_percent=savings), indent=2))
 
 
 def main():

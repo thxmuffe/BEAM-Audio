@@ -308,15 +308,16 @@ to test recovery with 20 ms batching enabled (also supports `--stream-sweep`).
 immediate-arrival baseline. Engine wake-ups are measurable; battery savings
 require separate device measurements.
 
-A Device sends its 15-second audio report only while its `debug` setting is
+A Device checks for audio problems every 15 seconds while its `debug` setting is
 on (default off, so large Sessions carry no diagnostic traffic). The chat's
 **Show debug messages** switch is that setting, saved in the Device's
 `device.config`; CLI Devices use `beamaudio call device --request
 '{"method":"debug","enabled":true}'` (without `enabled` it reports the value).
-Quiet intervals appear locally and at direct neighbours only. Neighbours need
-the updated runtime to read them. They expire after 15 seconds on the wire and
-are never replayed to new neighbours. Intervals with any recorded incident
-or queue overflow still use Session-wide trace chat. The ordinary `snapshot`
+Healthy intervals produce no chat or neighbour report. Normal clock slews,
+successful starts and recovery confirmations alone stay local. New audio
+errors, feed drops, suspected stalls, packet gaps and trace overflow trigger
+a Session-wide summary. The opt-in recorder retains detailed events.
+The ordinary `snapshot`
 Device API includes these entries in `messages`; they have `level: "debug"`,
 `trace_level: "trace"` and structured `trace` fields. Existing CLI monitors can
 also display/log them. Structured fields include reason, stage, observed versus
@@ -421,7 +422,8 @@ one Monitor in the count. It needs Git history for a1104d6 and erlc to build
 the old chat publisher in a temporary CLI copy. Both runs use debug on,
 neighbour target four and a common time window across all Device recorders.
 Use multiples of 15 seconds. The script stops its Devices and writes totals,
-per-Device counts and reductions per report under builds/test-artifacts.
+per-Device counts and reductions per Device under builds/test-artifacts.
+The current quiet run must produce zero health and trace publications.
 
 The debug-off variant records one quiet window on the current build, then
 kills a highly connected test peer and joins a fresh replacement. It checks
@@ -443,7 +445,7 @@ two and waits 21–40 ms for the rest, diagnostic chat traces included. There
 is no slower third class: in a 50-Device loopback test it saved 3.3% more
 copies and added 139 ms to full delivery. A relay skips a waiting neighbour
 only when it receives that exact record from it. Publishers
-send immediately to all neighbours. Local health reports stay local.
+send immediately to all neighbours. Healthy intervals produce no report.
 
 The latency comparison interleaves 100 equal-length chat probes per priority
 on one settled loopback graph. The temporary test CLI tags message IDs,

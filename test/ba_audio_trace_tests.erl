@@ -70,7 +70,7 @@ device_status_summarizes_the_interval_without_packet_chat_lines_test() ->
     ?assertEqual(<<"audio_status">>,maps:get(<<"reason">>,W)),
     Text=ba_audio_trace:text(W),
     [?assertNotEqual(nomatch,binary:match(Text,S)) || S <-
-        [<<"Last 15 s">>,<<"gaps 7">>,<<"requests 9">>,<<"recovered 7">>,<<"missing 0 frames">>,<<"clock step=1">>]],
+        [<<"Last 15 s">>,<<"Gaps 7">>,<<"requests 9">>,<<"recovered 7">>,<<"missing 0 frames">>,<<"clock step=1">>]],
     ?assertEqual(nomatch,binary:match(Text,<<"position -1">>)),
     Silent=Audio#{measure => #{audio_app => #{buffers => 120},audio_mic => #{buffers => 0},video => #{buffers => 300},
                                samples => 57600,non_zero_samples => 0,dropped_buffers => 0}},
@@ -110,12 +110,36 @@ distinct_stall_causes_are_preserved_test() ->
     {noreply,B}=ba_chat:handle_cast({trace,#{reason => <<"runtime_notice">>,description => <<"Erlang scheduler waited">>}},A),
     ?assertEqual(2,map_size(maps:get(trace_pending,B))).
 
-%% Two reports with the same states and feed differ only in counts, which a quiet
-%% interval has none of; any change in state or feed changes the signature.
-status_signature_ignores_counters_but_sees_states_and_feed_test() ->
-    Feed=#{audio_app => #{buffers => 0},audio_mic => #{buffers => 0},video => #{buffers => 0},samples => 0,
-           non_zero_samples => 0,dropped_buffers => 0},
-    Quiet=#{broadcast => #{state => running},speaker => #{state => ready},measure => Feed},
-    ?assertEqual(ba_audio_trace:signature(Quiet),ba_audio_trace:signature(Quiet#{speaker := #{state => ready,packets => 99}})),
-    ?assertNotEqual(ba_audio_trace:signature(Quiet),ba_audio_trace:signature(Quiet#{speaker := #{state => running}})),
-    ?assertNotEqual(ba_audio_trace:signature(Quiet),ba_audio_trace:signature(Quiet#{measure := Feed#{samples := 480}})).
+healthy_intervals_never_publish_test() ->
+    with_debug(true,fun() ->
+        Base=#{messages => [],debug => []},
+        {noreply,A}=ba_chat:handle_info(flush_trace,Base),
+        erlang:cancel_timer(maps:get(trace_timer,A)),
+        B=lists:foldl(fun(R,S) ->
+            {noreply,Next}=ba_chat:handle_cast({trace,#{reason => R}},S),Next
+        end,A,[<<"clock_slew">>,<<"capture_started">>,<<"engine_report_resumed">>,<<"recovery_received">>]),
+        {noreply,C}=ba_chat:handle_info(flush_trace,B),
+        erlang:cancel_timer(maps:get(trace_timer,C)),
+        ?assertEqual([],maps:get(debug,C))
+    end).
+
+problem_reports_test() ->
+    Audio=#{broadcast => #{state => running},speaker => #{state => ready}},
+    {none,A}=ba_audio_trace:report(15000,[],Audio,0,{[],0}),
+    Running=Audio#{speaker := #{state => running},measure => #{samples => 480}},
+    {none,B}=ba_audio_trace:report(15000,[],Running,0,A),
+    Events=[ba_audio_trace:wire(#{reason => R}) || R <-
+        [<<"clock_slew">>,<<"hardware_activation_failed">>,<<"engine_report_stalled">>,<<"audio_engine_down">>]],
+    {W,_}=ba_audio_trace:report(15000,Events,Running,0,B),
+    Text=ba_audio_trace:text(W),
+    [?assertNotEqual(nomatch,binary:match(Text,T)) || T <-
+        [<<"hardware activation failed">>,<<"engine report stalled">>,<<"audio engine down">>]],
+    ?assertEqual(nomatch,binary:match(Text,<<"clock slew">>)),
+    Failed=Running#{speaker := #{state => error}},
+    {#{},C}=ba_audio_trace:report(15000,[],Failed,0,B),
+    {none,C}=ba_audio_trace:report(15000,[],Failed,0,C),
+    {none,B}=ba_audio_trace:report(15000,[],Running,0,C),
+    Dropped=Running#{measure := #{dropped_buffers => 2}},
+    {#{},D}=ba_audio_trace:report(15000,[],Dropped,0,B),
+    {none,D}=ba_audio_trace:report(15000,[],Dropped,0,D),
+    {#{},D}=ba_audio_trace:report(15000,[],Dropped,1,D).

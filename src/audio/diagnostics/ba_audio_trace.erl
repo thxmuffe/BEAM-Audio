@@ -1,7 +1,7 @@
 %% Payload-free incident summaries. The engine's existing report drives deltas;
 %% chat owns coalescing and signed Session distribution, never audio callbacks.
 -module(ba_audio_trace).
--export([sample/2,emit/2,sink/1,wire/1,validate/1,text/1,summary/4,signature/1]).
+-export([sample/2,emit/2,sink/1,wire/1,validate/1,text/1,summary/4,report/5]).
 
 %% Where incidents go (measurements and Session chat) is set by the application
 %% at start (ba_app), so this module, used from the lowest layers, calls nothing above it.
@@ -63,11 +63,34 @@ validate(W) when is_map(W),map_size(W)=<13 ->
     true=iolist_size(json:encode(W))=<450,ok.
 %% One bounded Device report per interval. Detailed incidents stay in native
 %% counters and the opt-in measurement recorder, rather than individual chats.
-%% What a status report says besides its counts: a report with no events, no
-%% overflow and the same signature as the last one carries nothing new.
-signature(Audio) ->
-    State=fun(Key) -> maps:get(state,maps:get(Key,Audio,#{}),unavailable) end,
-    {State(broadcast),State(speaker),maps:get(measure,Audio,none)}.
+%% Send faults once on entry, and report new incidents even during an
+%% existing fault. Successful state changes and feed progress stay local.
+report(Window,Events,Audio,Overflow,Previous) ->
+    Errors=[K || K <- [speaker,broadcast,microphone],
+                 #{state := error} <- [maps:get(K,Audio,#{})]],
+    Drops=maps:get(dropped_buffers,maps:get(measure,Audio,#{}),0),
+    {OldErrors,OldDrops}=Previous,
+    New=[wire(#{reason => <<(atom_to_binary(K))/binary,"_error">>}) || K <- Errors--OldErrors],
+    Lost=[wire(#{reason => <<"feed_drops">>,count => Drops-OldDrops}) || Drops>OldDrops],
+    Problems=New++Lost++[E || #{<<"reason">> := R}=E <- Events,problem(R)],
+    Result=case Problems=:=[] andalso Overflow=:=0 of
+        true -> none;
+        false ->
+            Recovery=[E || #{<<"reason">> := R}=E <- Events,
+                          R=:= <<"recovery_requested">> orelse R=:= <<"recovery_received">>],
+            summary(Window,Problems++Recovery,Audio,Overflow)
+    end,
+    {Result,{Errors,Drops}}.
+
+%% New failure reasons default to visible. Preserve all events in measurements.
+problem(Reason) ->
+    not lists:member(Reason,[
+        <<"initial_clock_mapping">>,<<"clock_slew">>,<<"response_time_changed">>,
+        <<"capture_started">>,<<"capture_resumed">>,<<"engine_report_resumed">>,
+        <<"hardware_route_changed">>,<<"hardware_interruption_ended">>,
+        <<"stream_stop_requested">>,<<"output_hold_changed">>,<<"engine_host_changed">>,
+        <<"audio_lifecycle_changed">>,<<"primary_changed">>,
+        <<"recovery_requested">>,<<"recovery_received">>]).
 
 summary(WindowMs,Events,Audio,Overflow) ->
     Counts=lists:foldl(fun(W,A) ->
@@ -79,8 +102,12 @@ summary(WindowMs,Events,Audio,Overflow) ->
     Details=[io_lib:format("~ts=~b",[binary:replace(R,<<"_">>,<<" ">>,[global]),N]) ||
         {R,N} <- lists:sublist(lists:sort(maps:to_list(Other)),3)],
     State=fun(Key) -> maps:get(state,maps:get(Key,Audio,#{}),unavailable) end,
-    Main=io_lib:format("Audio: capture ~s, playback ~s. Last ~b s: gaps ~b, requests ~b, recovered ~b, missing ~b frames, late ~b.",
-        [State(broadcast),State(speaker),max(1,WindowMs div 1000)]++[maps:get(R,Counts,0) || R <- Common]),
+    Main=io_lib:format("Audio: capture ~s, playback ~s. Last ~b s.",[State(broadcast),State(speaker),max(1,WindowMs div 1000)]),
+    Packets=case maps:with(Common,Counts) of
+        Empty when map_size(Empty)=:=0 -> [];
+        _ -> io_lib:format(" Gaps ~b, requests ~b, recovered ~b, missing ~b frames, late ~b.",
+                           [maps:get(R,Counts,0) || R <- Common])
+    end,
     Extra=case Details of [] -> [];_ -> [" Other: ",lists:join(", ",Details),"."] end,
     %% Native capture feed (cumulative since the engine started): tells silence
     %% from missing buffers. "n/a": the engine reported no feed counters.
@@ -91,7 +118,7 @@ summary(WindowMs,Events,Audio,Overflow) ->
         _ -> " Feed: n/a."
     end,
     Dropped=case Overflow of 0 -> [];_ -> io_lib:format(" Unqueued: ~b.",[Overflow]) end,
-    Description=unicode:characters_to_binary([Main,Feed,Dropped,Extra]),
+    Description=unicode:characters_to_binary([Main,Extra,Packets,Dropped,Feed]),
     %% All generated names/counters are ASCII; wire descriptions have a 200 B cap.
     Bounded=case byte_size(Description)>200 of true -> <<(binary:part(Description,0,197))/binary,"...">>;false -> Description end,
     wire(#{reason => <<"audio_status">>,stage => <<"device">>,description => Bounded,count => 1}).

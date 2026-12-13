@@ -42,8 +42,7 @@ deliver(#{topic := <<"privilege:",Wire/binary>>}) -> session({answered,Wire});
 deliver(#{topic := <<"ban">>}) -> ok;
 deliver(#{author := A,topic := <<"playback_",Kind/binary>>,value := V,revision := R}) ->
     ba_playback_control:execute(A,V#{<<"kind">> => <<"playback_",Kind/binary>>},R);
-deliver(#{author := A,topic := <<"health:",Id/binary>>,value := Trace,revision := R}) ->
-    trace_line(A,Id,ba_audio_trace:text(Trace),R,Trace);
+deliver(#{topic := <<"health:",_/binary>>}) -> ok; % quiet reports from older builds
 deliver(#{author := A,topic := <<"chat:",Id/binary>>,
           value := #{<<"text">> := Text,<<"level">> := <<"trace">>,<<"trace">> := Trace},revision := R}) ->
     trace_line(A,Id,Text,R,Trace);

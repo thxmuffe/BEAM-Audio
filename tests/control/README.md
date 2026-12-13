@@ -21,6 +21,7 @@ starts no Devices and requires no runtime build.
 mkdir -p builds/test-artifacts/neighbourhood
 c++ -std=c++17 -O3 tests/control/neighbourhood.cpp -o builds/test-artifacts/neighbourhood/sim
 builds/test-artifacts/neighbourhood/sim > builds/test-artifacts/neighbourhood/results.csv
+builds/test-artifacts/neighbourhood/sim --contacts > builds/test-artifacts/neighbourhood/contacts.csv
 ```
 
 For each of three seeds and targets 4, 6, 7, 8 and 9, every one of 10,000
@@ -31,10 +32,17 @@ each source's longest shortest path. The maximum is the graph diameter.
 
 The joining model approximates ba_neighbours admission and ba_gossip
 introductions. New arrivals try random contacts, following two introductions
-per hop up to three hops, with closer callbacks first. They retry until
-satisfied. Previously joined Devices accept up to three times the target.
+per hop up to three hops, with closer callbacks first. Each join tries up to
+eight contacts and retries only if still isolated. Previously joined Devices
+accept up to twice the target. The model omits later repair searches.
 This assumes sequential arrivals, working paths and no timing limits or
 departures. Nine assumes a higher candidate cap than today's eight.
+With `--contacts`, compare one branch, 4+3, 3+2+2 and independent random
+contacts at target seven. The model processes branches in sequence and counts
+successful admissions. Real probes can overlap, time out or be refused.
+The last column counts other Devices unreachable from one surviving Device
+after removing the first maximum-degree vertex, before any repair.
+
 The fixed model instead gives every vertex exactly the requested degree via
 random perfect matchings. The graph at nine extends the one at eight.
 Neither model selects actual media streams or measures delay.

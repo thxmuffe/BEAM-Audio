@@ -56,8 +56,12 @@ the group calibrates itself.
    the name under which Devices meet at Reception.
 3. **Connect to Reception.** The Device opens an authenticated WebSocket and registers its
    mailbox. Reception lists the Devices connected under that mailbox right now.
-4. **Search for neighbours.** One Reception call names up to eight contacts. The Device tries
-   them one at a time, about a second each, and may take a slower one that answers later.
+4. **Search for neighbours.** One Reception call names up to eight contacts. At the default
+   target of seven, a new Device with at least three contacts probes three in parallel.
+   Each root gets its own introduction ID. During the first second, each root and
+   the first distinct callbacks from its branch can contribute 3, 2 and 2 candidates
+   respectively. Then any branch may fill gaps. Spare contacts, repairs and smaller
+   contact lists use sequential probes, about a second each.
    Each attempt is a setup exchange through Reception (introduction, then a callback with ICE
    details) that opens a direct path. A search lasts at most 20 s.
 5. **Accept.** Over the new path the two Devices exchange a `neighbour` request and answer
@@ -65,7 +69,7 @@ the group calibrates itself.
 6. **Learn the Session.** The new neighbours send the records still alive: the Session name,
    rights, publications and chat from the last hour. From then on the Device takes part in
    gossip. Reception carries no Session state.
-7. **Keep going until there are 4 neighbours** (at most 8). Below target it searches again,
+7. **Keep going until there are 7 neighbours** (at most 14 by default). Below target it searches again,
    waiting 5 s, doubling to 60 s. A Device with no neighbour searches again at once.
    Settled Devices that lose a neighbour repair the same way.
 

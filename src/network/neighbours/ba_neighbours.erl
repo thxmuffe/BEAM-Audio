@@ -5,7 +5,7 @@
          discovery_status/1,search_status/1,known/1,contacts/1]).
 
 -ifdef(TEST).
--export([queue_order/3]).
+-export([queue_order/3,initial_groups/1,allows_callback/4]).
 -endif.
 
 -define(SEARCH_MS,20000).
@@ -40,12 +40,13 @@ introduction(Peer,Search,#{active := Active}=S) ->
     [ba_direct_path:callback(Peer,Search) || not is_map_key(Peer,Active),available(Peer,S)],
     S.
 
-callback(Peer,Search,Value,#{startup := #{join := Search,until := Until,peers := Peers}=Start,active := Active}=S) ->
-    case now_ms()<Until andalso not is_map_key(Peer,Active) andalso
-            not ba_device_state:blocked(Peer) andalso (is_map_key(Peer,Peers) orelse map_size(Peers)<?CONTACTS) of
+callback(Peer,Search,Value,#{startup := #{until := Until}=Start,active := Active}=S) ->
+    Now=now_ms(),
+    case Now<Until andalso not is_map_key(Peer,Active) andalso
+            allows_callback(Peer,Search,Start,Now) andalso not ba_device_state:blocked(Peer) of
         true ->
             ba_direct_path:setup(Peer,Value,reception),
-            Next=add_candidate(Peer,S,Start),
+            Next=add_candidate(Peer,S,Start,Search),
             case ba_direct_path:connected(Peer) of true -> ready(Peer,Next); false -> Next end;
         false -> S
     end;
@@ -95,7 +96,7 @@ info({path_down,Peer},#{active := Active}=S) ->
     end};
 info(_,S) -> {noreply,S}.
 
-%% One search ID, one contact at a time. Reception supplies spare contacts.
+%% One admission ID per search. Initial introductions can have separate IDs.
 %% Only successful progress extends the current contact's wait.
 search(S) ->
     Join=fresh(16),Now=now_ms(),
@@ -115,6 +116,13 @@ advance(#{startup := #{until := Until}=Start,active := Active,target := Target}=
 advance(S) -> S.
 
 next_contact({_,Until,_},Now,S) when Now<Until -> S;
+next_contact({_,_,split},Now,#{startup := #{join := Join,queue := [],tried := Roots}=Start}=S) ->
+    %% No spare Reception contact. Ask one live root again without quotas.
+    case [P || P <- Roots,ba_direct_path:connected(P)] of
+        [Peer|_] -> ba_gossip:introduce(Peer,Join),
+                    S#{startup := Start#{contact := {Peer,Now+?CONTACT_MS,collecting}}};
+        [] -> select_contact(Now,S#{startup := Start#{contact := undefined}})
+    end;
 next_contact(_,Now,#{startup := Start}=S) ->
     select_contact(Now,S#{startup := Start#{contact := undefined}}).
 
@@ -131,13 +139,7 @@ select_contact(Now,#{startup := #{queue := [Peer|Rest],tried := Tried}=Start,act
         true -> select_contact(Now,Next);
         false ->
             Probing=Next#{startup := Start#{queue := Rest,tried := add_once(Peer,Tried),contact := {Peer,Now+?CONTACT_MS,probing}}},
-            case ba_direct_path:connected(Peer) of
-                true -> path_up(Peer,Probing);
-                false ->
-                    %% A contact tried again may still be setting up from before.
-                    [ba_direct_path:probe(Peer,reception) || not ba_direct_path:setting_up(Peer)],
-                    Probing
-            end
+            probe(Peer,Probing)
     end;
 %% One Reception call per search names up to eight contacts; the joining
 %% load is then carried by Devices, not Reception. Out of contacts, try the
@@ -165,11 +167,52 @@ contact_list({ok,Owners},#{id := Id,contacts := Contacts,active := Active,startu
     Candidates=[P || P <- Owners,P=/=Id,ba_hex:valid(P,64),not ba_device_state:blocked(P)],
     Failed=maps:get(failed,S,#{}),Now=now_ms(),
     Fresh=[P || P <- Candidates,not is_map_key(P,Active),not lists:member(P,Tried)],
-    Queue=queue_order(Fresh,Failed,Now),
+    Queue=queue_order(lists:uniq(Fresh),Failed,Now),
     Next=S#{contacts := lists:sublist(Candidates++(Contacts--Candidates),?CONTACTS),
             startup := Start#{queue := Queue,named => lists:sublist(Candidates,?CONTACTS)}},
-    advance(ba_session:publish(Next));
+    start_contacts(ba_session:publish(Next),Now);
 contact_list(_,S) -> advance(S).
+
+%% Only diversify the first join at the default target. Reserve one place
+%% per root and take the first 2, 1 and 1 distinct callbacks respectively.
+initial_groups(#{searched := false,target := 7,active := Active,
+                 startup := #{tried := [],queue := [A,B,C|Rest]}}) when map_size(Active)=:=0 ->
+    {[A,B,C],Rest,#{A => {fresh(16),2},B => {fresh(16),1},C => {fresh(16),1}}};
+initial_groups(_) -> none.
+
+start_contacts(#{startup := #{until := Until}=Start}=S,Now) when Now<Until ->
+    case initial_groups(S) of
+        none -> advance(S);
+        {Roots,Rest,Groups} ->
+            Deadline=Now+?CONTACT_MS,
+            Split=Start#{queue := Rest,tried := Roots,groups => Groups,
+                         contact := {undefined,Deadline,split}},
+            lists:foldl(fun probe/2,S#{startup := Split},Roots)
+    end;
+start_contacts(S,_) -> advance(S).
+
+probe(Peer,S) ->
+    case ba_direct_path:connected(Peer) of
+        true -> path_up(Peer,S);
+        false ->
+            [ba_direct_path:probe(Peer,reception) || not ba_direct_path:setting_up(Peer)],
+            S
+    end.
+
+%% After one ordinary contact interval any branch can fill vacancies.
+allows_callback(Peer,Search,#{join := Join,peers := Peers}=Start,Now) ->
+    Groups=maps:get(groups,Start,#{}),
+    case maps:get(contact,Start,undefined) of
+        {_,Deadline,split} when Now<Deadline ->
+            not is_map_key(Peer,Groups) andalso
+            lists:any(fun({Id,Limit}) ->
+                Id=:=Search andalso (is_map_key(Peer,Peers) orelse
+                    length([ok || Branch <- maps:values(Peers),Branch=:=Id])<Limit)
+            end,maps:values(Groups));
+        _ ->
+            (Search=:=Join orelse lists:keymember(Search,1,maps:values(Groups))) andalso
+                (is_map_key(Peer,Peers) orelse map_size(Peers)<?CONTACTS)
+    end.
 
 path_up(Peer,#{startup := #{join := Join,until := Until,contact := {Peer,_,probing}}=Start}=S) ->
     Now=now_ms(),
@@ -183,15 +226,19 @@ path_up(Peer,#{startup := #{peers := Peers}}=S) when is_map_key(Peer,Peers) ->
     ready(Peer,S);
 path_up(Peer,#{startup := #{join := Join,until := Until,tried := Tried}=Start}=S) ->
     case now_ms()<Until andalso lists:member(Peer,Tried) of
-        true -> ba_gossip:introduce(Peer,Join),ready(Peer,add_candidate(Peer,S,Start));
+        true ->
+            {Id,_}=maps:get(Peer,maps:get(groups,Start,#{}),{Join,0}),
+            ba_gossip:introduce(Peer,Id),
+            ready(Peer,add_candidate(Peer,S,Start));
         false -> S
     end;
 path_up(_,S) -> S.
 
-add_candidate(Peer,S,#{peers := Peers}=Start) when is_map_key(Peer,Peers) ->
+add_candidate(Peer,S,Start) -> add_candidate(Peer,S,Start,true).
+add_candidate(Peer,S,#{peers := Peers}=Start,_) when is_map_key(Peer,Peers) ->
     S#{startup := Start};
-add_candidate(Peer,S,#{peers := Peers}=Start) ->
-    S#{startup := extend_contact(Start#{peers := Peers#{Peer => true}})}.
+add_candidate(Peer,S,#{peers := Peers}=Start,Branch) ->
+    S#{startup := extend_contact(Start#{peers := Peers#{Peer => Branch}})}.
 
 extend_contact(#{contact := {Peer,_,collecting}}=Start) -> Start#{contact := {Peer,now_ms()+?CONTACT_MS,collecting}};
 extend_contact(Start) -> Start.

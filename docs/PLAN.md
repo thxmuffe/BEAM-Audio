@@ -1,32 +1,19 @@
 # Current plan
 
-## Neighbourhood and gossip experiments — 2026-12-13
+## iPhone playback and audio diagnostics — 2026-12-14
 
-Measured quiet reports on 50 headless CLI Devices at neighbour target four.
-Outgoing gossip bytes fell 98.06% with debug enabled. A single-VM forwarding
-test also passed at 10,000 simulated nodes with four links each. Debug-off
-idle traffic, abrupt loss of a 12-link peer, a replacement join and revision
-replay on reconnect are now covered. Open links now check retained river state every
-ten seconds with one rotating neighbour. Two priorities control relay forwarding.
-Normal chat and trace traffic defer some copies and suppress confirmed
-duplicates. Control remains immediate. All 300 probes reached all 49
-receivers on loopback. Priority 3 saved only 3.32% more copies than 2
-and added 139 ms on average to full delivery, so it was removed (owner
-decision, 2026-12-13): control is priority 1, all chat including traces is 2.
-Next compare latency and copies with realistic link
-delay and loss before widening selective forwarding.
+After renewing the expired app and extension profiles, reproduce background
+resume on the 12 mini. Investigate restoring the native control listener on
+resume when its old port refuses connections. Verify that playback and the
+existing engine state recover without duplicate audio units. No engine
+restart change has been made.
 
-The 10,000-Device simulations favour testing target eight against four.
-Nine gave only a small additional reduction in mean hops. The default is
-seven (owner decision, 2026-12-13): 3.24 mean relays against 5.57 at four,
-with about a quarter fewer connections than eight. Regression fixtures
-that need sparse relay paths pin `neighbour_target => 4`.
+## Neighbourhood and gossip optimization — validation pending, 2026-12-14
 
-Direct links are individual hops. Relays distribute each publication separately.
-Keep the iPhone's upload bounded as listeners join. Measure source upload,
-relay load, arrival delay and playback loss with multiple independent sources
-before experimenting with route selection, upstream summaries or changing
-neighbour targets. Compare actual degree as well as configured targets.
+Implementation complete. The initial 3+2+2 join and two-broadcaster check
+passed. Only test sign-off remains. The four-neighbour 100-Device regression
+failed its playback check. Three Windows suites and the 1,000-Device
+regression could not run here. Close when all pass. See [progress](PROGRESS.md).
 
 ## Automatic Response-time recalibration — 2026-12-12
 
@@ -364,21 +351,6 @@ crypto. Bans remain deferred by the owner.
 
 ## Large Session problems
 
-- **Mass leave (open, not critical).** When most of a large Session leaves at once, the Devices
-  that stay can lose every provider and every neighbour together. 2026-12-13: about 95 of 100
-  Devices (the Azure lab) were shut down and the iPhone XR was without a source for 20–40 s.
-  Its log showed six bursts of 8 neighbour attempts, one a second, every one to a dead Device,
-  growing apart from about 24 s to 60 s, and the same dead Devices tried again. Failures arrived
-  one at a time over two minutes (ICE consent, 4–6 s each). Reception already skips disconnected
-  owners (see 2026-12-12 above), yet dead Devices were still being introduced for over four
-  minutes; whether abrupt power-off is not covered is not checked.
-  Ideas, cheapest first: remember failed contacts for a few minutes so a search tries fresh ones;
-  a Session-wide `leaving` farewell (the Device's ID only) so survivors know the dead set by
-  elimination from the roster; leave only after the downstream listeners have reattached
-  (make before break, also on SIGTERM); neighbours spread over join batches and networks;
-  a last-resort direct attempt to the publisher, jittered and bounded by `capacity`, only when
-  every provider and neighbour is gone. Non-interference principle: a Device leaving must never
-  force the ones who stay to find something new at that moment.
 - **Two broadcasters with the same source key through one relay** was fixed by naming streams
   `<source>@<incarnation>`; `audio-backup-integration [default]` still has a rare race where listeners 2 and 3 both relay
   through listener 1 and listener 1 gets no backup.

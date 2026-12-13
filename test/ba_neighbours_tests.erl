@@ -66,3 +66,22 @@ search_remembers_contacts_that_never_connected_test() ->
     %% Reception coming back after an outage clears what was learnt.
     {noreply,Back}=ba_neighbours:info({reception_event,<<"url">>,connected},Next),
     ?assertEqual(#{},maps:get(failed,Back)).
+
+initial_join_spreads_callbacks_test() ->
+    Start=#{queue => [a,b,c,d],tried => [],join => join,peers => #{}},
+    S=#{searched => false,target => 7,active => #{},startup => Start},
+    {[a,b,c],[d],Groups}=ba_neighbours:initial_groups(S),
+    #{a := {A,2},b := {B,1},c := {C,1}}=Groups,
+    ?assertEqual(3,length(lists:usort([A,B,C]))),
+    Split=Start#{groups => Groups,contact => {undefined,1000,split},
+                 peers := #{a => true,b => true,c => true,x => A,y => B}},
+    ?assert(ba_neighbours:allows_callback(z,A,Split,999)),
+    ?assertNot(ba_neighbours:allows_callback(z,B,Split,999)),
+    ?assert(ba_neighbours:allows_callback(y,B,Split,999)),
+    ?assertNot(ba_neighbours:allows_callback(c,A,Split,999)),
+    ?assertNot(ba_neighbours:allows_callback(z,A,Split#{peers := #{x => A,y => A}},999)),
+    ?assert(ba_neighbours:allows_callback(z,B,Split,1000)),
+    ?assertNot(ba_neighbours:allows_callback(z,stale,Split,1000)),
+    ?assertEqual(none,ba_neighbours:initial_groups(S#{searched := true})),
+    ?assertEqual(none,ba_neighbours:initial_groups(S#{target := 4})),
+    ?assertEqual(none,ba_neighbours:initial_groups(S#{startup := Start#{queue := [a,b]}})).

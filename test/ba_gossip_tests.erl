@@ -401,7 +401,7 @@ quiet_health_stops_at_neighbour_test() ->
         true=register(ba_chat,self()),
         try
             Direct=input(udp,Peer,<<"neighbour">>,Packet,S),
-            receive {trace_line,Peer,Id,_,_,W} -> ok after 100 -> ?assert(false) end,
+            receive {trace_line,Peer,Id,_,_,W} -> ?assert(false) after 50 -> ok end,
             ?assertEqual(#{},maps:get(records,Direct)),
             ?assertEqual(1,maps:get(rejected,river(Peer,Packet,Direct))),
             ?assertEqual({noreply,Direct},ba_gossip:handle_info({path_connected,<<"C">>},Direct)),

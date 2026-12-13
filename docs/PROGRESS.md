@@ -1,5 +1,68 @@
 # Current implementation and validation
 
+## Initial neighbourhood selection — 2026-12-14
+
+New Devices at target seven use three distinct random Reception contacts
+when available. Each introduction has its own ID for the first second's
+3+2+2 candidate allocation, including the contacts themselves. After that
+any branch can supply missing candidates. Admission still uses a single
+search ID. No periodic reshuffling, change to repairs or media routing.
+
+Offline `neighbourhood.cpp --contacts`, 10,000 Devices, three seeds, all
+ordered pairs. The model now caps degree at twice the target (previously
+three times) and limits each initial search to eight contacts, retrying
+isolated joins. This changes the baseline from the December 13 simulation.
+
+| Initial contacts | Mean links | Mean hops | Worst hops |
+| --- | ---: | ---: | ---: |
+| 1 | 13.16 | 5.85 | 24 |
+| 2 (4+3) | 13.11 | 5.77 | 24 |
+| 3 (3+2+2) | 13.03 | 5.56 | 23 |
+| Independent random | 10.29 | 4.32 | 9 |
+
+All 12 graphs remained connected after removal of one maximum-degree
+vertex. Maximum degree was 14 throughout. Independent random selection
+made fewer links on average because it could not fill vacancies through
+introductions. The three-contact model cut mean shortest-path hops by
+4.9% compared with one. These are topology estimates, not measurements
+of media delay, source upload or actual relay selection.
+
+The CLI two-broadcaster check (16 Devices plus Monitor, loopback) passed
+at targets four and seven. Across 28 listener streams per target, the
+measurement window recorded zero late packets, missing frames, jumps or
+primary changes. Mean intermediate relays were 1.14 and 0.57 respectively,
+maxima 4 and 2. At seven, actual degree ranged from 7 to 12. This compares
+targets and does not isolate the effect of the new join policy.
+
+Full runner on macOS, 20261214-004026, 48 passed, one failed and four
+unavailable. The 385 core EUnit tests, neighbour integration and 16-Device
+load regression passed. The 100-Device regression reached all 99 listeners
+with the four-neighbour fixture, which bypasses the new join policy.
+73 exceeded the 1% packet re-request limit (median 2.51% across all 99)
+and 75 recorded missing frames. CPU reached 100% and memory pressure rose
+during playback. Cause unconfirmed. Three suites require Windows and the
+1,000-Device regression requires 68 GB (24 GB available on this host).
+No thresholds changed. Full validation remains incomplete.
+
+## iPhone resume and quiet audio diagnostics — 2026-12-14
+
+The mini's runtime recorded a 303,883 ms scheduling delay at 00:13:23
+Helsinki time, a closed native engine control socket and two media sessions
+ending with audio_engine_down. From 00:13:30 to 00:13:46 the control
+connection was refused 32 times. The Swift host sets the engine port
+at startup and the Erlang owner retries that port. The cause of the
+pause and loss of the listener is unconfirmed. Both local seven-day
+development profiles expired around 23:56 on December 13, after the last
+successful Xcode run on the mini. No signing or deployment changes.
+
+Debug audio summaries now require a problem. Routine clock slews, successful
+transitions and recovery confirmations alone stay local. A new component
+error, an increased feed drop count, an incident or trace overflow can
+trigger a report. Failure details precede feed statistics. Legacy neighbour
+health messages are ignored. All 53 focused audio trace and gossip tests
+passed. In a three-Device debug-on loopback check, the 20-second quiet
+window produced six repair digests and no audio reports.
+
 ## Searches try fresh contacts before failed ones — 2026-12-13
 
 After about 220 Devices left at once, the Mac (4 Devices left, target 7) kept searching for the
@@ -12,6 +75,25 @@ contacts are still tried within the search, so nothing is starved; Reception con
 clears the memory. Not verified on a live Session: the cause of the XR's failure to rejoin was
 not found (its log could not be read while it was out of the Session), so this may not fix it.
 Unit tests cover the order and the memory.
+
+## Deferred follow-up — mass departures — 2026-12-14
+
+When most of a large Session leaves at once, the Devices
+that stay can lose every provider and every neighbour together. 2026-12-13: about 95 of 100
+Devices (the Azure lab) were shut down and the iPhone XR was without a source for 20–40 s.
+Its log showed six bursts of 8 neighbour attempts, one a second, every one to a dead Device,
+growing apart from about 24 s to 60 s, and the same dead Devices tried again. Failures arrived
+one at a time over two minutes (ICE consent, 4–6 s each). Reception already skips disconnected
+owners (see 2026-12-12 above), yet dead Devices were still being introduced for over four
+minutes; whether abrupt power-off is not covered is not checked.
+
+Trying fresh contacts first is implemented but awaits live verification. Other ideas for later include
+a Session-wide `leaving` farewell (the Device's ID only) so survivors know the dead set by
+elimination from the roster; leave only after the downstream listeners have reattached
+(make before break, also on SIGTERM); neighbours spread over join batches and networks;
+a last-resort direct attempt to the publisher, jittered and bounded by `capacity`, only when
+every provider and neighbour is gone. Non-interference principle: a Device leaving must never
+force the ones who stay to find something new at that moment.
 
 ## TURN only after a direct try fails — 2026-12-13
 
