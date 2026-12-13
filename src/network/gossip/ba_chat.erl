@@ -19,9 +19,7 @@ history() ->
     end.
 notice(Topic,Subject,Text,Level) when Level=:=info;Level=:=debug ->
     gen_server:cast(ba_session_scope:ref(?MODULE),{notice,Topic,Subject,Text,Level}).
-%% Audio reports are gossiped to the whole Session only while this Device's
-%% `debug` setting is on (device.config, default off): large Sessions must not
-%% carry them by default.
+%% Debug is opt-in. Quiet reports travel one hop, incident reports go to chat.
 debug_on() -> ba_settings:get(debug,false)=:=true.
 trace(Fields) ->
     case debug_on() andalso ba_session_scope:whereis(?MODULE) of
@@ -96,8 +94,8 @@ on_info(send_report,S0) ->
     Now=erlang:monotonic_time(millisecond),
     W=ba_audio_trace:summary(Now-maps:get(trace_at_ms,S,Now-?TRACE_INTERVAL_MS),
         maps:values(maps:get(trace_pending,S,#{})),maps:merge(Audio,Feed),maps:get(trace_overflow,S,0)),
-    Next=publish_trace(W,S#{trace_pending => #{},trace_overflow => 0,trace_at_ms => Now}),
-    {noreply,trace_timer(Next)};
+    Next=publish_trace(W,S),
+    {noreply,trace_timer(Next#{trace_pending => #{},trace_overflow => 0,trace_at_ms => Now})};
 on_info({trace_line,Author,Id,Text,At,W},S) ->
     case ba_device_state:blocked(Author) of
         true -> {noreply,S};
@@ -190,7 +188,9 @@ trace_timer(S) ->
 publish_trace(W,S) ->
     Text=ba_audio_trace:text(W),Id=binary:encode_hex(crypto:strong_rand_bytes(16)),
     {Pub,_}=ba_authentication:identity(),Author=binary:encode_hex(Pub),
+    Quiet=map_size(maps:get(trace_pending,S,#{}))=:=0 andalso maps:get(trace_overflow,S,0)=:=0,
     case ba_session:published_status() of
+        #{state := authorized} when Quiet -> ba_gossip:promise(<<"health:",Id/binary>>,W);
         #{state := authorized} -> ba_gossip:observe(session,<<"chat:",Id/binary>>,
             #{<<"text">> => Text,<<"level">> => <<"trace">>,<<"trace">> => W});
         _ -> ok

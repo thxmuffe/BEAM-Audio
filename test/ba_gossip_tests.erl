@@ -391,6 +391,41 @@ forward_once_to_the_other_neighbours_test() ->
         ?assertEqual(none,sent())
     end).
 
+quiet_health_stops_at_neighbour_test() ->
+    with_state(fun(S,{Session,InvKey,Ctx}) ->
+        {Peer,Key,C}=signer(Session,InvKey,Ctx),
+        Id=binary:copy(<<"A">>,32),Topic= <<"health:",Id/binary>>,
+        W=ba_audio_trace:summary(15000,[],#{},0),
+        Packet=ba_gossip_record:sign(C,Peer,Key,{Peer,Topic,W},now_ms()),
+        ets:insert(ba_direct_path,{Peer,self()}),
+        true=register(ba_chat,self()),
+        try
+            Direct=input(udp,Peer,<<"neighbour">>,Packet,S),
+            receive {trace_line,Peer,Id,_,_,W} -> ok after 100 -> ?assert(false) end,
+            ?assertEqual(#{},maps:get(records,Direct)),
+            ?assertEqual(1,maps:get(rejected,river(Peer,Packet,Direct))),
+            ?assertEqual({noreply,Direct},ba_gossip:handle_info({path_connected,<<"C">>},Direct)),
+            ?assertEqual(none,udp())
+        after unregister(ba_chat) end
+    end).
+
+gossip_measurement_counts_duplicate_without_forwarding_again_test() ->
+    with_state(fun(S,{Session,InvKey,Ctx}) ->
+        {Peer,Key,C}=signer(Session,InvKey,Ctx),
+        Topic= <<"chat:",(binary:copy(<<"A">>,32))/binary>>,
+        Packet=ba_gossip_record:sign(C,Peer,Key,{Session,Topic,#{<<"text">> => <<"private">>}},now_ms()),
+        true=register(ba_measurements,self()),
+        Table=ets:new(ba_measurements,[named_table,protected]),
+        ets:insert(Table,{active,self(),1}),
+        try
+            S1=river(<<"B">>,Packet,S),
+            _=river(<<"C">>,Packet,S1),
+            Rows=[V || {'$gen_cast',{record,1,<<"gossip.record">>,V,_}} <- element(2,process_info(self(),messages))],
+            Expected=#{topic => <<"chat">>,scope => <<"river">>,copies => 1,bytes => byte_size(Packet)},
+            ?assertEqual([Expected#{action => A} || A <- [forwarded,received,duplicate]],Rows)
+        after ets:delete(Table),unregister(ba_measurements),flush() end
+    end).
+
 neighbour_records_are_kept_only_on_the_authors_direct_link_test() ->
     with_state(fun(S,{Session,InvKey,Ctx}) ->
         {Peer,Key,C}=signer(Session,InvKey,Ctx), Facts=facts(<<"Direct neighbour">>),

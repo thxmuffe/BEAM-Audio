@@ -42,12 +42,11 @@ deliver(#{topic := <<"privilege:",Wire/binary>>}) -> session({answered,Wire});
 deliver(#{topic := <<"ban">>}) -> ok;
 deliver(#{author := A,topic := <<"playback_",Kind/binary>>,value := V,revision := R}) ->
     ba_playback_control:execute(A,V#{<<"kind">> => <<"playback_",Kind/binary>>},R);
+deliver(#{author := A,topic := <<"health:",Id/binary>>,value := Trace,revision := R}) ->
+    trace_line(A,Id,ba_audio_trace:text(Trace),R,Trace);
 deliver(#{author := A,topic := <<"chat:",Id/binary>>,
           value := #{<<"text">> := Text,<<"level">> := <<"trace">>,<<"trace">> := Trace},revision := R}) ->
-    case ba_session_scope:whereis(ba_chat) of
-        undefined -> ok;
-        Chat -> Chat ! {trace_line,A,Id,Text,R div 1000,Trace},ok
-    end;
+    trace_line(A,Id,Text,R,Trace);
 deliver(#{author := A,topic := <<"chat:",Id/binary>>,value := #{<<"text">> := Text},revision := R}) ->
     case ba_session_scope:whereis(ba_chat) of
         undefined -> ok;
@@ -75,6 +74,12 @@ deliver(#{author := A,topic := <<"flow:",Source/binary>>,value := V,revision := 
 deliver(#{author := A,topic := <<"observation:",Source/binary>>,value := V,revision := R}) -> stream_setup(A,R,{observation,Source,V});
 deliver(#{author := A,topic := <<"seek:",Source/binary>>,value := V,revision := R}) -> stream_setup(A,R,{seek,Source,V});
 deliver(#{author := A,topic := <<"feed:",Source/binary>>,value := V,revision := R}) -> stream_setup(A,R,{feed,Source,V}).
+trace_line(A,Id,Text,R,Trace) ->
+    case ba_session_scope:whereis(ba_chat) of
+        undefined -> ok;
+        Chat -> Chat ! {trace_line,A,Id,Text,R div 1000,Trace},ok
+    end.
+
 stream_setup(Author,Revision,Setup) -> audio_event({stream_setup,Author,Revision,Setup}).
 
 publication_event(#{author := A,topic := <<"publication:",Source/binary>>,value := V,revision := R}) ->

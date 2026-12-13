@@ -309,8 +309,8 @@ sign_own(Subject,Topic,Value,Via,#{id := Id,context := C,records := R}=S) ->
                 false -> S
             end,
             case ba_gossip_record:delivery(Definition) of
-                river -> [broadcast(<<"river">>,undefined,Packet,Ready) || should_forward(Record,Definition)],Ready;
-                neighbour -> broadcast(<<"neighbour">>,undefined,Packet,Ready),Ready;
+                river -> [broadcast(<<"river">>,undefined,Record,Ready) || should_forward(Record,Definition)],Ready;
+                neighbour -> broadcast(<<"neighbour">>,undefined,Record,Ready),Ready;
                 setup -> send_path(Via,Subject,Packet,Ready);
                 addressed -> send_addressed(Subject,Topic,Value,Packet,Ready),Ready
             end
@@ -365,8 +365,8 @@ handle_cast({introduce,Peer,Search},#{id := Id}=S) ->
 handle_cast({continue_wish,From,Device,Wire,Rev},#{records := Records}=S) ->
     Topic= <<"wish:",Wire/binary>>,
     case maps:find({Device,Device,Topic},Records) of
-        {ok,#{revision := Rev,packet := Packet}=Record} ->
-            [broadcast(<<"river">>,From,Packet,S) || should_forward(Record,ba_gossip_record:topic(Topic))];
+        {ok,#{revision := Rev}=Record} ->
+            [broadcast(<<"river">>,From,Record,S) || should_forward(Record,ba_gossip_record:topic(Topic))];
         _ -> ok
     end,
     {noreply,S};
@@ -391,7 +391,10 @@ handle_info({datagram,Peer,Sealed},S) -> datagram(udp,Peer,Sealed,S);
 %% A new path: greet the neighbour once with what this Device keeps.
 handle_info({path_connected,Peer},#{id := Id,context := C,records := R}=S) when C=/=undefined ->
     Now=utc(),
-    [send_record(Peer,frame(Kind,P),S)
+    [begin
+        measure_gossip(greeting,Kind,T,P,1),
+        send_record(Peer,frame(Kind,P),S)
+     end
         || #{author := A,packet := P,topic := T,revision := Rev}=Record <- maps:values(R),
            ba_gossip_record:alive(T,maps:get(value,Record),Rev,Now), Definition <- [ba_gossip_record:topic(T)],
            Kind <- greeting(ba_gossip_record:delivery(Definition),A=:=Id),should_forward(Record,Definition)],
@@ -459,7 +462,9 @@ accept(Channel,Peer,Packet,#{context := C}=S) ->
             Definition=ba_gossip_record:topic(Topic),
             Next=receive_record(Channel,ba_gossip_record:delivery(Definition),Peer,Packet,Record,Definition,S),
             case maps:get(rejected,Next)=:=maps:get(rejected,S) of
-                true -> trace_received(Record,S);
+                true ->
+                    measure_received(Channel,Record,Packet,S),
+                    trace_received(Record,S);
                 false -> ok
             end,
             Next;
@@ -527,7 +532,7 @@ applied(Peer,Key,Packet,#{author := Author,subject := Subj,revision := Rev}=Reco
             [ba_gossip_events:consider(Record,Peer) || should_forward(Record,Definition)],S;
         {_,_} ->
             Next=case Delivery of
-                river -> [broadcast(<<"river">>,Peer,Packet,S) || should_forward(Record,Definition)],S;
+                river -> [broadcast(<<"river">>,Peer,Record#{packet => Packet},S) || should_forward(Record,Definition)],S;
                 neighbour -> remember_neighbour(Peer,Key,S);
                 _ -> S
             end,
@@ -632,11 +637,33 @@ send_addressed(To,<<"collect_answer:",Id:32/binary,_/binary>>,#{<<"expires_ms">>
     end;
 send_addressed(To,_,_,Packet,S) -> send_target(To,control(Packet),S).
 
-broadcast(Kind,From,Packet,S) ->
+%% The recorder counts signed records separately from network envelope bytes.
+measure_received(Channel,#{author := A,subject := B,topic := T,revision := Rev},Packet,#{records := Records})
+        when Channel=:=river;Channel=:=neighbour ->
+    Action=case maps:find({A,B,T},Records) of
+        {ok,#{revision := Rev}} -> duplicate;
+        {ok,#{revision := Old}} when Old>Rev -> stale;
+        _ -> received
+    end,
+    measure_gossip(Action,atom_to_binary(Channel),T,Packet,1);
+measure_received(_,_,_,_) -> ok.
+
+measure_gossip(Action,Scope,Topic,Packet,Copies) ->
+    case ba_measurements:enabled() of
+        false -> ok;
+        true ->
+            [Family|_]=binary:split(Topic,<<":">>),
+            ba_measurements:record(<<"gossip.record">>,#{action => Action,scope => Scope,
+                topic => Family,copies => Copies,bytes => byte_size(Packet)*Copies})
+    end.
+
+broadcast(Kind,From,#{topic := Topic,packet := Packet},S) ->
     case ba_direct_path:connected()--[From] of
         [] -> ok;
         Others ->
             Sealed=seal(frame(Kind,Packet),S),
+            Action=case From of undefined -> published;_ -> forwarded end,
+            measure_gossip(Action,Kind,Topic,Packet,length(Others)),
             [_=send_datagram(Peer,Sealed) || Peer <- Others],ok
     end.
 

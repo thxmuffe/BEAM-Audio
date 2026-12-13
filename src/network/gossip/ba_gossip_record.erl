@@ -82,6 +82,10 @@ retained(Definition) -> maps:get(retain,Definition,true).
 %% One-shot orderly departure. Accept old builds' true but do not use it.
 topic(<<"here">>) -> #{subject => self,lifetime => 10000,delivery => neighbour,retain => false,now_only => true,
     check => fun(B) when is_boolean(B) -> ok end};
+topic(<<"health:",Id/binary>>) when byte_size(Id)=:=32 ->
+    true=ba_hex:valid(Id,32),
+    #{subject => self,lifetime => 15000,delivery => neighbour,retain => false,
+      check => fun(#{<<"reason">> := <<"audio_status">>}=W) -> ba_audio_trace:validate(W) end};
 topic(<<"playback">>) -> #{subject => self,lifetime => infinity,delivery => neighbour,check => fun playback/1};
 topic(<<"publication:",Source/binary>>) when byte_size(Source)>0,byte_size(Source)=<128 ->
     #{subject => self,lifetime => infinity,check => fun(V) -> publication(Source,V) end};

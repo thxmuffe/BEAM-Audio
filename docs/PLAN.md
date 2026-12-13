@@ -1,5 +1,19 @@
 # Current plan
 
+## Neighbourhood and gossip experiments — 2026-12-13
+
+Start with opt-in traffic measurements and one-hop quiet reports. Next compare
+copies, signed bytes, envelope bytes, duplicates and delivery across a sparse
+four-neighbour CLI Session, including joins and broken paths. Keep current
+forwarding until missed revisions can be detected and repaired. Then evaluate
+three priority levels in topic definitions and selective forwarding.
+
+Direct links are individual hops. Relays distribute each publication separately.
+Keep the iPhone's upload bounded as listeners join. Measure source upload,
+relay load, arrival delay and playback loss with multiple independent sources
+before experimenting with route selection, upstream summaries or changing
+neighbour targets. Compare actual degree as well as configured targets.
+
 ## Automatic Response-time recalibration — 2026-12-12
 
 Live diagnosis: Automatic is on, both Macs are playing with local measured

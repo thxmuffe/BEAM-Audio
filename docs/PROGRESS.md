@@ -1,5 +1,19 @@
 # Current implementation and validation
 
+## Gossip measurements and quiet reports — 2026-12-13
+
+The opt-in recorder now breaks down signed river and neighbour traffic by
+topic family, direction, copies and bytes, including replay on new connections.
+Duplicate and stale classifications use the retained revision. Existing
+envelope counters still measure transport handoffs. With debug enabled, a
+15-second interval with no queued events or overflow now sends a transient
+signed health record to direct neighbours only. Incident summaries keep the
+existing Session chat path. Older peers cannot display the new health topic.
+
+All 46 gossip and audio trace EUnit tests passed, including one-hop delivery,
+no greeting replay and duplicate measurement. No live traffic benchmark,
+app rebuild or deployment. Audio forwarding and neighbour targets are unchanged.
+
 ## Graph stream sources and stacked levels — 2026-12-12
 
 Each graph stream now names its source alongside its sender/receiver, including
