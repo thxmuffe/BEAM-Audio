@@ -4,6 +4,10 @@
 -export([default_target/0,initial/0,info/2,introduction/3,callback/4,neighbour/4,refresh/1,encounter/2,forget/2,
          discovery_status/1,search_status/1,known/1,contacts/1]).
 
+-ifdef(TEST).
+-export([queue_order/3]).
+-endif.
+
 -define(SEARCH_MS,20000).
 %% Each contact gets a second to connect before the next is tried; a slower
 %% one may still connect and is taken while the search lasts.
@@ -17,11 +21,16 @@
 -define(RETRY_MAX_MS,60000).
 %% Devices this one has dealt with, most recent first.
 -define(ENCOUNTERED,64).
+%% A contact that did not connect during a search is tried last by the next
+%% searches for ten minutes, so that live contacts are not kept waiting behind
+%% Devices that have left. Reception can still name departed Devices.
+-define(FAILED_MS,600000).
+-define(FAILED_MAX,256).
 
 default_target() -> 7.
 
 initial() ->
-    #{encountered => [],contacts => [],active => #{},present => [],receptions => #{},
+    #{encountered => [],contacts => [],failed => #{},active => #{},present => [],receptions => #{},
       startup => waiting,searched => false,retry_ms => ?RETRY_MIN_MS,retry => undefined,
       target => min(?CONTACTS,max(1,ba_settings:app(neighbour_target,default_target())))}.
 
@@ -47,7 +56,8 @@ info(path_ready,S) ->
     %% A transport worker restart lost every path and invalidated the search.
     {noreply,search(refresh(S#{active := #{}}))};
 info({reception_event,URL,connected},#{receptions := Receptions}=S) ->
-    Next=S#{receptions := Receptions#{URL => true}},
+    %% After an outage nothing is known to have failed.
+    Next=S#{receptions := Receptions#{URL => true},failed => #{}},
     {noreply,case Next of
         #{startup := done,active := Active,target := Target} when map_size(Active)<Target -> search(Next);
         _ -> advance(Next)
@@ -153,7 +163,9 @@ lookup_contacts(#{startup := #{join := Join,asked := Asked}=Start,cap := Cap,
 
 contact_list({ok,Owners},#{id := Id,contacts := Contacts,active := Active,startup := #{tried := Tried}=Start}=S) ->
     Candidates=[P || P <- Owners,P=/=Id,ba_hex:valid(P,64),not ba_device_state:blocked(P)],
-    Queue=[P || P <- Candidates,not is_map_key(P,Active),not lists:member(P,Tried)],
+    Failed=maps:get(failed,S,#{}),Now=now_ms(),
+    Fresh=[P || P <- Candidates,not is_map_key(P,Active),not lists:member(P,Tried)],
+    Queue=queue_order(Fresh,Failed,Now),
     Next=S#{contacts := lists:sublist(Candidates++(Contacts--Candidates),?CONTACTS),
             startup := Start#{queue := Queue,named => lists:sublist(Candidates,?CONTACTS)}},
     advance(ba_session:publish(Next));
@@ -248,8 +260,9 @@ release_request(Peer,#{startup := #{requested := Requested,ready := Ready}=Start
     S#{startup := Start#{requested := maps:remove(Peer,Requested),ready := lists:delete(Peer,Ready)}};
 release_request(_,S) -> S.
 
-finish_startup(#{startup := #{tried := Tried},active := Active,contacts := Contacts,target := Target,retry_ms := Delay}=S) ->
-    close_unused_probes(S),
+finish_startup(#{startup := #{tried := Tried},active := Active,contacts := Contacts,target := Target,retry_ms := Delay}=S0) ->
+    close_unused_probes(S0),
+    S=remember_failed(S0),
     Summary=#{contacts => length(Contacts),attempts => length(Tried),
               connected_contacts => length([P || P <- Tried,ba_direct_path:connected(P)]),
               accepted => map_size(Active)},
@@ -286,6 +299,23 @@ search_status(#{active := Active,target := Target,startup := Startup}=S) ->
         done -> Base#{phase => case is_reference(maps:get(retry,S,undefined)) of
             true -> backoff;false -> idle end}
     end.
+
+%% The contacts of this search that never became a neighbour or candidate.
+remember_failed(#{startup := #{tried := Tried,peers := Peers},active := Active}=S) ->
+    Now=now_ms(),
+    Old=maps:filter(fun(_,Until) -> Until>Now end,maps:get(failed,S,#{})),
+    New=lists:foldl(fun(Peer,Acc) -> Acc#{Peer => Now+?FAILED_MS} end,Old,
+        [Peer || Peer <- Tried,not is_map_key(Peer,Active),not is_map_key(Peer,Peers),not ba_direct_path:connected(Peer)]),
+    S#{failed => case map_size(New)>?FAILED_MAX of
+        true -> maps:from_list(lists:sublist(lists:reverse(lists:keysort(2,maps:to_list(New))),?FAILED_MAX));
+        false -> New
+    end};
+remember_failed(S) -> S.
+
+%% Contacts that failed recently go last, in the order Reception named them.
+queue_order(Peers,Failed,Now) ->
+    {Bad,Good}=lists:partition(fun(P) -> maps:get(P,Failed,0)>Now end,Peers),
+    Good++Bad.
 
 add_once(Peer,Peers) ->
     case lists:member(Peer,Peers) of true -> Peers;false -> Peers++[Peer] end.

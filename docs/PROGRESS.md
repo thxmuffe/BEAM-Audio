@@ -1,5 +1,18 @@
 # Current implementation and validation
 
+## Searches try fresh contacts before failed ones — 2026-12-13
+
+After about 220 Devices left at once, the Mac (4 Devices left, target 7) kept searching for the
+whole time: about 136 failed attempts to 59 departed Devices in 6 minutes, each with 4 ICE
+requests and no answer, and no new neighbour. Reception can still name Devices that have left.
+`ba_neighbours` now remembers the contacts of a finished search that never became a neighbour or
+candidate (`failed`, at most 256, for 10 minutes), and the next searches try those last
+(`queue_order/3`), so a live contact named by Reception is not kept waiting behind dead ones. All
+contacts are still tried within the search, so nothing is starved; Reception connecting again
+clears the memory. Not verified on a live Session: the cause of the XR's failure to rejoin was
+not found (its log could not be read while it was out of the Session), so this may not fix it.
+Unit tests cover the order and the memory.
+
 ## TURN only after a direct try fails — 2026-12-13
 
 Every ICE agent (neighbour paths, setup attempts, audio paths) allocated a TURN relay port as

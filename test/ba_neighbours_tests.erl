@@ -48,3 +48,21 @@ fixture(Peer) ->
     (ba_neighbours:initial())#{id => <<"self">>,session => <<"test">>,state => test,
         primary => <<"unused">>,cap => <<"unused">>,target := 1,startup := done,
         active := #{Peer => true},encountered := [Peer],held => [<<"grant">>,<<"on_air">>]}.
+
+failed_contacts_are_tried_last_and_expire_test() ->
+    Now=1000,Failed=#{<<"A">> => Now+5,<<"C">> => Now},
+    ?assertEqual([<<"B">>,<<"C">>,<<"D">>,<<"A">>],
+        ba_neighbours:queue_order([<<"A">>,<<"B">>,<<"C">>,<<"D">>],Failed,Now)),
+    ?assertEqual([<<"A">>,<<"B">>],ba_neighbours:queue_order([<<"A">>,<<"B">>],#{},Now)).
+
+search_remembers_contacts_that_never_connected_test() ->
+    Join= <<"search">>,Gone= <<"G">>,
+    S=(fixture(<<"A">>))#{target := 4,startup := #{join => Join,tried => [Gone],peers => #{},
+        ready => [],requested => #{},until => erlang:monotonic_time(millisecond)-1}},
+    {noreply,Next}=ba_neighbours:info({search_tick,Join},S),
+    #{failed := Failed}=Next,
+    ?assert(maps:get(Gone,Failed)>erlang:monotonic_time(millisecond)),
+    ?assertNot(is_map_key(<<"A">>,Failed)),
+    %% Reception coming back after an outage clears what was learnt.
+    {noreply,Back}=ba_neighbours:info({reception_event,<<"url">>,connected},Next),
+    ?assertEqual(#{},maps:get(failed,Back)).
