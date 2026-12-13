@@ -10,8 +10,8 @@
 %% stay in force however old; observations live for their topic's lifetime.
 %%
 %% A river record goes once, over UDP, to each connected neighbour. A receiver
-%% keeps the newest revision and forwards it once, skipping that neighbour. No
-%% digests, replies or repair. When a new path connects, each side sends the
+%% keeps the newest revision and forwards it once, skipping that neighbour. Periodic
+%% digests repair missed durable records. When a new path connects, each side sends the
 %% live river records and its own neighbour records. Device facts, presence
 %% and playback status stay on that link and are discarded when it closes.
 %%
@@ -260,6 +260,7 @@ init([]) ->
     %% off air: they are signed and sent before this process stops.
     process_flag(trap_exit,true),
     ba_published_state:open(ba_gossip_graph_state),
+    erlang:send_after(rand:uniform(10000),self(),repair),
     erlang:send_after(1000,self(),publish_counters),
     Table=ba_session_scope:new_table(?MODULE,[named_table,protected,set,{read_concurrency,true}]),
     ets:insert(Table,{transport_started_ms,utc()}),
@@ -381,6 +382,9 @@ handle_cast(_,S) -> {noreply,S}.
 %% Reception may carry addressed setup/control, never river records.
 %% Transport counters are mirrored in bounded batches by their owner; the
 %% graph itself has no sampler and does no network work.
+handle_info(repair,S) ->
+    erlang:send_after(10000,self(),repair),
+    {noreply,check_neighbour(S)};
 handle_info(publish_counters,S) ->
     ba_published_state:publish(ba_gossip_graph_state,graph_state()),
     erlang:send_after(1000,self(),publish_counters),{noreply,S};
@@ -436,7 +440,71 @@ decode_datagram(Via,Peer,Sealed,#{context := #{session := Session},envelope := K
     catch _:_ -> {noreply,rejected(S)} end;
 decode_datagram(_,_,_,S) -> {noreply,rejected(S)}.
 
-%% The envelope selects delivery. Every kind carries the same signed record.
+%% Compare one neighbour per tick. The Device missing a record can discover
+%% it even with an empty inventory. Loss of any round needs no pending state.
+check_neighbour(#{context := undefined}=S) -> S;
+check_neighbour(#{banned := Banned}=S) ->
+    Peers=lists:sort(ba_direct_path:connected()--maps:keys(Banned)),
+    Last=maps:get(last_checked,S,undefined),
+    case lists:dropwhile(fun(P) -> P=<Last end,Peers) ++ Peers of
+        [] -> S;
+        [Peer|_] ->
+            repair_send(Peer,<<"digest">>,digest(inventory(S)),S),
+            S#{last_checked => Peer}
+    end.
+
+%% Only retained river state. Never revive commands or transient requests.
+inventory(#{records := R,river_packets := Packets,banned := Banned}) ->
+    Now=utc(),
+    maps:from_list([{fingerprint(Packet),Packet} ||
+        {Packet,Key={Author,_,Topic}} <- maps:to_list(Packets),
+        not is_map_key(Author,Banned),
+        D <- [ba_gossip_record:topic(Topic)],
+        not maps:get(now_only,D,false),ba_gossip_record:forwarding(D)=:=always,
+        #{value := V,revision := Rev} <- [maps:get(Key,R)],
+        ba_gossip_record:alive(Topic,V,Rev,Now)]).
+
+fingerprint(Data) -> binary:part(crypto:hash(sha256,Data),0,16).
+digest(Index) -> fingerprint(lists:sort(maps:keys(Index))).
+
+%% A random window avoids starving older records when the inventory exceeds
+%% one datagram. Bound each exchange to 64 fingerprints and eight replays.
+repair(<<"digest">>,Hash,Peer,Index,S) when byte_size(Hash)=:=16 ->
+    case map_size(Index)>0 andalso digest(Index)=/=Hash of
+        true ->
+            Keys=maps:keys(Index),
+            Start=rand:uniform(length(Keys)),
+            Offer=lists:sublist(Keys++Keys,Start,min(64,length(Keys))),
+            repair_send(Peer,<<"offer">>,iolist_to_binary(Offer),S);
+        false -> ok
+    end;
+repair(<<"offer">>,Ids,Peer,Index,S) when byte_size(Ids)=<1024 ->
+    Missing=[Id || <<Id:16/binary>> <= Ids,not is_map_key(Id,Index)],
+    case lists:sublist(Missing,8) of
+        [] -> ok;
+        Want -> repair_send(Peer,<<"want">>,iolist_to_binary(Want),S)
+    end;
+repair(<<"want">>,Ids,Peer,Index,S) when byte_size(Ids)=<128 ->
+    [repair_send(Peer,<<"river">>,maps:get(Id,Index),S) ||
+        Id <- lists:usort([I || <<I:16/binary>> <= Ids]),is_map_key(Id,Index)].
+
+repair_send(Peer,Kind,Data,S) ->
+    Sealed=seal(frame(Kind,Data),S),
+    case send_datagram(Peer,Sealed) of
+        ok -> ba_measurements:record(<<"gossip.repair">>,#{kind => Kind,bytes => byte_size(Sealed)});
+        {error,_} -> ok
+    end.
+
+receive_packet(udp,Peer,#{<<"kind">> := Kind,<<"record">> := Data}=M,#{banned := B}=S)
+        when map_size(M)=:=2,is_binary(Data),byte_size(Data)>0,byte_size(Data) rem 16=:=0,
+             not is_map_key(Peer,B),
+             ((Kind=:= <<"digest">> andalso byte_size(Data)=:=16) orelse
+              (Kind=:= <<"offer">> andalso byte_size(Data)=<1024) orelse
+              (Kind=:= <<"want">> andalso byte_size(Data)=<128)) ->
+    case lists:member(Peer,ba_direct_path:connected()) of
+        true -> repair(Kind,Data,Peer,inventory(S),S),S;
+        false -> rejected(S)
+    end;
 receive_packet(udp,Peer,#{<<"kind">> := <<"river">>,<<"record">> := Packet}=M,S) when map_size(M)=:=2 ->
     accept(river,Peer,Packet,S);
 receive_packet(udp,Peer,#{<<"kind">> := <<"introduce">>,<<"record">> := Packet,<<"hops">> := Hops}=M,S)

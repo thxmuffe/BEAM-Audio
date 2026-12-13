@@ -109,6 +109,9 @@ def trial(mode, count, seconds, home, port, clock):
                 if row["name"] == "network.send":
                     totals["envelopes"] += 1
                     totals["envelope_bytes"] += value["bytes"]
+                if row["name"] == "gossip.repair":
+                    totals["repair." + value["kind"]] += 1
+                    totals["repair.bytes"] += value["bytes"]
                 if row["name"] != "gossip.record":
                     continue
                 topic = value["topic"]

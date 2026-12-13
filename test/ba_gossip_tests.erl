@@ -680,6 +680,46 @@ a_wish_is_open_until_answered_test() ->
 
 %% A peer misses two changes while disconnected. A new path should replay
 %% only the latest signed revision, even if an old packet arrives afterwards.
+repair_wire(Kind) ->
+    receive {udp,<<"B">>,Wire} ->
+        #{<<"kind">> := Kind}=open(Wire),
+        ?assert(byte_size(Wire)=<1200),
+        Wire
+    after 500 -> error({missing,Kind}) end.
+
+deliver_wire(Wire,S) ->
+    {noreply,Next}=ba_gossip:handle_info({datagram,<<"B">>,Wire},S),Next.
+
+open_link_repairs_missed_setting_test() ->
+    with_state([<<"B">>],fun(Origin,_) ->
+        Change=fun(Ms,S) ->
+            cast({make,session,<<"response_setting">>,#{<<"response_ms">> => Ms,<<"automatic">> => false}},S)
+        end,
+        First=Change(350,Origin),
+        Receiver=deliver_wire(repair_wire(<<"river">>),Origin#{id := <<"receiver">>}),
+        Latest=Change(400,First),
+        Lost=repair_wire(<<"river">>),
+        %% Drop the first offer too. No path events or explicit retry.
+        {noreply,R1}=ba_gossip:handle_info(repair,Receiver),
+        deliver_wire(repair_wire(<<"digest">>),Latest),
+        repair_wire(<<"offer">>),
+        {noreply,R2}=ba_gossip:handle_info(repair,R1),
+        Digest=repair_wire(<<"digest">>),
+        deliver_wire(Digest,Latest),
+        Offer=repair_wire(<<"offer">>),
+        deliver_wire(Offer,R2),
+        Want=repair_wire(<<"want">>),
+        deliver_wire(Want,Latest),
+        Replay=repair_wire(<<"river">>),
+        ?assertEqual(open(Lost),open(Replay)),
+        io:format(user,"Repair envelope bytes ~p~n",[[byte_size(W) || W <- [Digest,Offer,Want,Replay]]]),
+        Fixed=deliver_wire(Replay,R2),
+        ?assertEqual(maps:get(records,Latest),maps:get(records,Fixed)),
+        {noreply,_}=ba_gossip:handle_info(repair,Fixed),
+        deliver_wire(repair_wire(<<"digest">>),Latest),
+        ?assertEqual(none,udp())
+    end).
+
 reconnect_repairs_missed_setting_test() ->
     with_state([<<"B">>],fun(Origin,_) ->
         #{id := Author,context := #{session := Session}}=Origin,

@@ -1,5 +1,30 @@
 # Current implementation and validation
 
+## Open-link gossip repair — 2026-12-13
+
+Each Device rotates through connected neighbours, sending one encrypted
+digest every ten seconds after a staggered start. A mismatch can return up
+to 64 fingerprints from a random window. The checker requests up to eight
+missing records. Replays use ordinary signed river delivery and revision
+checks. Only live retained river records with unconditional forwarding
+participate. Neighbour health, addressed traffic, now-only operations and
+requests that stop once handled stay out. Loss waits for another round.
+Larger inventories can take many rounds. Older builds cannot answer checks.
+
+All 41 gossip EUnit tests passed. With a missed response setting and a
+dropped first offer on a continuously open fake link, the next check repaired
+the setting. Sealed bytes were 76 digest, 75 offer, 74 request and 323 replay
+(548 total, plus 151 for the dropped round). The next check got no reply.
+
+The 50-Device headless CLI run at target four (mean degree 6.66) recorded
+3,000 samples in 60 idle seconds with debug off. All 300 sends were digests,
+22,800 bytes total or 7.6 outgoing bytes/s per Device. No offers, requests
+or replays. The prior baseline had unrelated traffic, so this cost uses
+direct attribution. Counts exclude ICE, IP/UDP and media. After loss of a
+12-link peer and a replacement join all 50 histories passed. Evidence in
+builds/test-artifacts/gossip-load-lif_kyhp/idle.json. Deliberate loss was
+tested in EUnit only. CPU and battery use were not measured.
+
 ## Debug-off traffic and peer loss — 2026-12-13
 
 The headless 50-Device CLI run (including Monitor, target four, actual mean

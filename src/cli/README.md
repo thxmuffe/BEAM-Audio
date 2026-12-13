@@ -83,6 +83,14 @@ the retained revision. Unretained records always count as received. Use the
 network rows above for actual handoffs, rejected input and addressed traffic.
 These are two views of the same traffic and should be analysed separately.
 
+Each successful open-link repair handoff also writes a `gossip.repair` row.
+Its `kind` is `digest` (periodic check), `offer` (record fingerprints),
+`want` (missing fingerprints) or `river` (signed replay). Sum `bytes` for the
+sealed envelope cost. These bytes are already in `network.send`. Further
+ordinary forwarding by the receiver is counted separately as gossip traffic.
+Run `python3 tests/control/gossip-load.py --devices 50 --seconds 60 --debug-off`
+to measure idle overhead before the peer loss and replacement checks.
+
 New Device measurements can write JSON-compatible metadata/results through
 `ba_measurements:record(Name,Value)`; while stopped/disabled it is a no-op.
 Native audio recording references/results can use the same format. PCM and
