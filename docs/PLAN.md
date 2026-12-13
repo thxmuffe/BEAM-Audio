@@ -2,9 +2,10 @@
 
 ## Neighbourhood and gossip experiments — 2026-12-13
 
-Start with opt-in traffic measurements and one-hop quiet reports. Next compare
-copies, signed bytes, envelope bytes, duplicates and delivery across a sparse
-four-neighbour CLI Session, including joins and broken paths. Keep current
+Measured quiet reports on 50 headless CLI Devices at neighbour target four.
+Outgoing gossip bytes fell 98.06% with debug enabled. A single-VM forwarding
+test also passed at 10,000 simulated nodes with four links each. Next exercise
+joins and broken paths, and measure traffic with debug off. Keep current
 forwarding until missed revisions can be detected and repaired. Then evaluate
 three priority levels in topic definitions and selective forwarding.
 

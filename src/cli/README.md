@@ -394,6 +394,28 @@ feedback. This has been compiled, not checked with actual sound. Microphone to
 speaker acoustic feedback still requires appropriate hardware setup/headphones.
 A different playback implementation/path is not automatically excluded.
 
+## Reproduce the quiet gossip comparison
+
+From the core checkout with the CLI and local Reception fixture built on macOS,
+run the following opt-in checks.
+
+```sh
+python3 tests/control/gossip-load.py --devices 50 --seconds 30
+BA_GOSSIP_NODES=10000 rebar3 eunit --module=ba_gossip_tests
+```
+
+The first runs two isolated headless Sessions through beamaudio, including
+one Monitor in the count. It needs Git history for a1104d6 and erlc to build
+the old chat publisher in a temporary CLI copy. Both runs use debug on,
+neighbour target four and a common time window across all Device recorders.
+Use multiples of 15 seconds. The script stops its Devices and writes totals,
+per-Device counts and reductions per report under builds/test-artifacts.
+
+The second runs a lightweight single-VM simulation inside the gossip suite.
+It passes signed records through the gossip callbacks on a four-link ring
+with shortcuts. BA_GOSSIP_NODES controls the simulated size (default 1,000).
+This measures forwarding and coverage without running a VM per Device.
+
 ## Many Devices: `beamaudio devices COUNT`
 
 ```sh

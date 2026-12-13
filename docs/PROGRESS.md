@@ -1,5 +1,33 @@
 # Current implementation and validation
 
+## Quiet report comparison — 2026-12-13
+
+Two independent 50-Device CLI Sessions including the Monitor used local
+Reception and SNTP, debug on, no audio capabilities and neighbour target four.
+Every Device published twice during each 30-second recording. The baseline
+used the chat publisher from a1104d6 with the same current instrumentation.
+
+| Metric | Session-wide | Neighbour only |
+|---|---:|---:|
+| Mean neighbours at settled check | 6.40 | 6.66 |
+| Outgoing envelopes | 26,234 | 656 |
+| Outgoing envelope bytes | 18,373,060 | 356,864 |
+| Signed report copies forwarded | 25,610 | 0 |
+| Received reports excluding retained duplicates | 4,900 | 656 |
+
+This saved 97.50% of sends and 98.06% of outgoing envelope bytes in the quiet
+debug workload. The old run recorded 21,200 duplicate chat arrivals. The new
+scope deliberately excludes distant listeners. Envelope counts include other
+background traffic and exclude native audio and ICE. Each run formed its own
+topology. No bandwidth claim for debug off or active playback. Devices and
+fixtures were stopped. Local evidence is in builds/test-artifacts/gossip-load-_552s7cv.
+
+All 39 gossip EUnit tests passed with BA_GOSSIP_NODES=10000. One report sent
+to four neighbours took four handoffs versus 30,001 for Session-wide chat
+reaching 9,999 other nodes. This uses separate forwarding states in one VM
+with shared diagnostic tables and simulated lossless links. It exercises one
+publisher at a time without testing discovery, congestion, timing or audio.
+
 ## Gossip measurements and quiet reports — 2026-12-13
 
 The opt-in recorder now breaks down signed river and neighbour traffic by
