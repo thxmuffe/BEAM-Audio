@@ -2,8 +2,42 @@
 -include_lib("eunit/include/eunit.hrl").
 
 response_time_limit_test() ->
-    ?assertEqual(ok,ba_response_time:valid(5000)),
-    ?assertEqual({error,invalid_response_time},ba_response_time:valid(5001)).
+    ?assertEqual(ok,ba_response_time:valid(10000)),
+    ?assertEqual({error,invalid_response_time},ba_response_time:valid(10001)),
+    [?assertEqual(ok,ba_response_time:valid_selection(Mode)) || Mode <- [<<"fast">>,<<"automatic">>,<<"safe">>,150,3000,10000]],
+    ?assertEqual({error,invalid_response_time},ba_response_time:valid_selection(<<"slow">>)),
+    ?assertEqual({error,invalid_response_time},ba_response_time:valid_margin(75)).
+
+%% Fast halves Automatic's margin and its floor, Safe doubles both; no mode exceeds the limit.
+fast_and_safe_scale_automatics_margin_and_floor_test() ->
+    Ns=fun(Ms) -> Ms*1000000 end,
+    {Fast,_}=ba_response_time:target(Ns(300),50),
+    {Normal,_}=ba_response_time:target(Ns(300),100),
+    {Safe,_}=ba_response_time:target(Ns(300),200),
+    ?assert(Fast<Normal),
+    ?assert(Normal<Safe),
+    ?assertEqual(Normal-300,round((Safe-300)/2)),
+    ?assertEqual({200,25},ba_response_time:target(Ns(1),50)),
+    ?assertMatch({400,_},ba_response_time:target(Ns(1),100)),
+    ?assertMatch({800,_},ba_response_time:target(Ns(1),200)),
+    [?assertMatch({10000,_},ba_response_time:target(Ns(60000),Percent)) || Percent <- [50,100,200]].
+
+%% Choosing Fast or Safe writes the starting budget with its margin; Automatic writes none.
+fast_and_safe_selections_write_the_margin_test() ->
+    true=register(ba_gossip,self()),
+    try
+        [begin
+            S=#{state => authorized,id => <<"writer">>,session => binary:copy(<<"A">>,32),held => [<<"grant">>],
+                settings => #{<<"response_setting">> => {1,#{<<"response_ms">> => 350,<<"automatic">> => false}}}},
+            {ok,Next}=ba_response_time:select(#{<<"selection">> => Mode},S),
+            ?assertMatch({1500,true,_,true},ba_response_time:setting(Next)),
+            ?assertMatch({_,_,Percent},ba_response_time:control(Next)),
+            receive {'$gen_cast',{make,session,<<"response_setting">>,#{<<"response_ms">> := 1500,<<"automatic">> := true}=Body}} ->
+                ?assertEqual(Percent=/=100,is_map_key(<<"margin">>,Body)),
+                ?assertEqual(Percent,maps:get(<<"margin">>,Body,100))
+            after 100 -> error({setting_not_written,Mode}) end
+        end || {Mode,Percent} <- [{<<"fast">>,50},{<<"safe">>,200},{<<"automatic">>,100}]]
+    after unregister(ba_gossip) end.
 
 %% Each Device counts once, with its newest batch; batches weigh by their size.
 each_device_counts_once_with_its_newest_batch_test() ->
@@ -261,7 +295,7 @@ with_state(F) ->
     try F(#{observations => ba_observations:new(infinity),writer => true,requested => undefined,
         warming => true,analysis => undefined,revision => 0,
         playback_states => #{<<"peer">> => #{playing => true,failed => false,revision => 0}},settle_until => 0,
-        offset_ms => 1500,automatic => true,ready => true,trickle => undefined,timer => undefined,
+        offset_ms => 1500,automatic => true,margin => 100,ready => true,trickle => undefined,timer => undefined,
         receiver => undefined,active => [],started => [],failed => false,self => <<"local">>,
         revision_playback => 0,report_revision => 0})
     after ets:delete(Table) end.

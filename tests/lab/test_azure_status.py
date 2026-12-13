@@ -138,3 +138,18 @@ class ProbeTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class VerbsTest(unittest.TestCase):
+    def test_verb_words_are_their_switches_but_not_a_switchs_value(self):
+        self.assertEqual(lab.verbs(["status"]), ["--status"])
+        self.assertEqual(lab.verbs(["status", "--all"]), ["--status", "--all"])
+        self.assertEqual(lab.verbs(["--region", "northeurope", "devices", "50", "--what-if"]),
+                         ["--region", "northeurope", "--devices", "50", "--what-if"])
+        self.assertEqual(lab.verbs(["list"]), ["--list"])
+        self.assertEqual(lab.verbs(["--resource-group", "list", "status"]), ["--resource-group", "list", "--status"])
+
+    def test_help_lists_ten_recommended_regions(self):
+        text = lab.regions_help()
+        self.assertEqual(len(lab.REGIONS), 10)
+        self.assertTrue(all(name in text for name in lab.REGIONS))

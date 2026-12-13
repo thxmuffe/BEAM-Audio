@@ -203,7 +203,10 @@ privilege_answer(#{<<"held">> := Held,<<"wish_revision">> := Rev}=V)
 session_name(#{<<"name">> := Name}=V) when map_size(V)=:=1,is_binary(Name),byte_size(Name)>0,byte_size(Name)=<128 ->
     true=is_list(unicode:characters_to_list(Name)),ok.
 response_setting(#{<<"response_ms">> := Ms,<<"automatic">> := Auto}=V) when map_size(V)=:=2,is_boolean(Auto) ->
-    ok=ba_response_time:valid(Ms).
+    ok=ba_response_time:valid(Ms);
+response_setting(#{<<"response_ms">> := Ms,<<"automatic">> := Auto,<<"margin">> := Margin}=V) when map_size(V)=:=3,is_boolean(Auto) ->
+    ok=ba_response_time:valid(Ms),
+    ok=ba_response_time:valid_margin(Margin).
 empty(V) when V=:=#{} -> ok.
 response_wish(#{<<"selection">> := Choice}=V) when map_size(V)=:=1 -> ok=ba_response_time:valid_selection(Choice);
 response_wish(#{<<"response_ms">> := Ms}=V) when map_size(V)=:=1 -> ok=ba_response_time:valid(Ms).

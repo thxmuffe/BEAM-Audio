@@ -203,17 +203,21 @@ The engine follows it by changing rate, never by a step.
 
 **Response time.** Every speaker plays a sample at its capture time on its sender's line
 plus the Response time.
-- It is a Session setting: `response_ms` from 0 to 5,000, plus whether it is Automatic.
-- New Sessions start Automatic at 1,500 ms. OpenSound offers Automatic, 350 ms and 5 s.
-- Every selection of Automatic starts a fresh calibration at 1,500 ms, including
-  selecting it again while it is already active. Old calibration samples are cleared.
+- It is a Session setting: `response_ms` from 0 to 10,000, whether it is Automatic, and
+  Automatic's safety `margin` in per cent: Fast 50, Automatic 100, Safe 200.
+- New Sessions start Automatic at 1,500 ms. OpenSound offers Fast, Safe, 150 ms, 3 s
+  and 10 s; plain Automatic (margin 100) stays in the API and CLI, and a Session nobody has set
+  yet shows no choice.
+- Every selection of Fast, Automatic or Safe starts a fresh calibration at 1,500 ms,
+  including selecting it again while it is already active. Old calibration samples are cleared.
 - Each playing Device measures, in its engine, how late audio arrives. It reports to the
   Session during a bounded 16 s calibration window, including low-delay samples,
   so a broadcasting/non-listening grant holder can adjust the setting. Equal reports
   are rate-limited to once per second and follow the existing Trickle schedule.
   After calibration, it reports only when delay plus a margin exceeds the setting.
 - Automatic takes the slowest listener's recent average `d`, aims at `d + margin` with
-  `margin = 300 × ln(1 + d/200)` ms, stays within 400 ms to 5 s, and rises at once but
+  `margin = 300 × ln(1 + d/200) × P/100` ms (P is the safety margin above), stays within
+  `4 × P` ms (200 Fast, 400 Automatic, 800 Safe) to 10 s, and rises at once but
   falls only after the lower value has held for 10 s.
 - The grant holder with the lowest Device ID writes automatic changes. If it is offline,
   Automatic holds its last value.

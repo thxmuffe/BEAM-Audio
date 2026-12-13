@@ -179,7 +179,7 @@ public(Result) -> json:decode(iolist_to_binary(json:encode(Result))).
 view(Snap) ->
     Clock0=maps:get(<<"clock">>,Snap,#{}),
     Clock=(maps:with([<<"state">>],Clock0))#{<<"offset_policy">> =>
-        maps:with([<<"offset_ms">>,<<"ready">>,<<"automatic">>,<<"revision">>],maps:get(<<"offset_policy">>,Clock0,#{}))},
+        maps:with([<<"offset_ms">>,<<"ready">>,<<"automatic">>,<<"margin">>,<<"revision">>],maps:get(<<"offset_policy">>,Clock0,#{}))},
     Handler0=maps:get(<<"handler">>,Snap,#{}),
     Handler = (maps:with([<<"audio_controls">>],Handler0))#{
         <<"audio">> => maps:map(fun(_, R) when is_map(R) -> maps:with([<<"state">>, <<"error">>], R); (_, R) -> R end,

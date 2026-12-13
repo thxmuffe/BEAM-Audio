@@ -96,6 +96,22 @@ REGIONS = {
 }
 
 
+# A verb word is its switch, as in beamaudio: `bazure status` = `bazure --status`.
+VERBS = {"status": "--status", "list": "--list", "update": "--update", "tear": "--tear", "devices": "--devices"}
+VALUE_SWITCHES = {"--subscription", "--resource-group", "--web-assets", "--ssh-from"}
+
+
+def verbs(argv):
+    """The arguments with verb words turned into their switches (not a word that is a switch's value)."""
+    return [VERBS.get(arg, arg) if i == 0 or argv[i - 1] not in VALUE_SWITCHES else arg
+            for i, arg in enumerate(argv)]
+
+
+def regions_help():
+    return "Recommended regions (--region NAME; any other Azure region name works too):\n" + "".join(
+        f"  {name:20} {place}\n" for name, place in REGIONS.items())
+
+
 def release_url(name):
     """A public asset of the rolling lab-device prerelease in this repository's GitHub origin."""
     origin = command(["git", "-C", ROOT, "remote", "get-url", "origin"], True).stdout.strip()
@@ -542,7 +558,9 @@ def tear(az, scope, resource_group, yes):
 
 
 def main():
-    parser = argparse.ArgumentParser(description=__doc__)
+    parser = argparse.ArgumentParser(
+        description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter,
+        epilog="Verbs work as words too: bazure status, list, update, tear, devices N.\n\n" + regions_help())
     parser.add_argument("--subscription", help="default: AZURE_SUBSCRIPTION from .env")
     parser.add_argument("--resource-group", help="work in this existing resource group instead of a region's ba_<region> (its Devices are named Azure-N)")
     parser.add_argument("--region", nargs="?", const="", metavar="NAME",
@@ -565,10 +583,14 @@ def main():
                              "Does not migrate existing Devices between VMs.")
     parser.add_argument("--web-assets", type=Path, metavar="DIR",
                         help="with --devices or --update: the built front end (index.html …) to copy to every Device")
+    parser.add_argument("--all", action="store_true",
+                        help="with status, list or update: every region's lab (what they do without --region)")
     parser.add_argument("--yes", action="store_true", help="with --tear: do not ask for confirmation")
     parser.add_argument("--what-if", action="store_true", help="preview only; change nothing")
     parser.add_argument("--ssh-from", help="controller public IPv4 /32; detected if omitted")
-    args = parser.parse_args()
+    args = parser.parse_args(verbs(sys.argv[1:]))
+    if args.all and (args.region or args.resource_group or not (args.status or args.list or args.update)):
+        parser.error("--all goes with status, list or update alone, not with --region, --resource-group, devices or tear")
     if args.region == "":
         for name, place in REGIONS.items():
             print(f"  {name:20} {place}")

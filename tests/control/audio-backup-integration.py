@@ -181,9 +181,9 @@ def main():
             def policy():
                 return call(names[0], "snapshot")["clock"]["offset_policy"]
 
-            def select_automatic(requester=names[0]):
+            def select_automatic(requester=names[0], mode="automatic"):
                 previous = policy()
-                call(requester, "offset", offset_ms="automatic")
+                call(requester, "offset", offset_ms=mode)
                 deadline = time.monotonic() + 5
                 while True:
                     value = policy()
@@ -192,13 +192,13 @@ def main():
                     assert time.monotonic() < deadline, ("Automatic did not start a fresh calibration", previous, value)
                     time.sleep(.1)
 
-            def await_lowered():
+            def await_lowered(expected=400):
                 deadline = time.monotonic() + 25
                 while True:
                     value = policy()
-                    if value["automatic"] and value["offset_ms"] == 400:
+                    if value["automatic"] and value["offset_ms"] == expected:
                         break
-                    assert time.monotonic() < deadline, ("Automatic did not recalibrate to 400 ms", value, str(output))
+                    assert time.monotonic() < deadline, (f"Automatic did not recalibrate to {expected} ms", value, str(output))
                     time.sleep(.25)
                 # The writer is ON AIR but has no speaker or local delay samples.
                 assert call(names[0], "audio_streams")["speakers"] == []
@@ -244,6 +244,30 @@ def main():
                 time.sleep(.25)
             print("PASS: Automatic selected again at 400 ms reset to 1500 ms, recalibrated to 400 ms, and all listeners followed", flush=True)
             print("PASS: non-controller listener requested recalibration through the capture-only grant holder", flush=True)
+            # Fast and Safe are Automatic with half and double the safety margin and floor.
+            for mode, margin, floor in (("fast", 50, 200), ("safe", 200, 800)):
+                started = select_automatic(requester, mode)
+                assert started["margin"] == margin, started
+                settled = await_lowered(floor)
+                assert settled["margin"] == margin, settled
+                deadline = time.monotonic() + 5
+                while True:
+                    rows = {name: stream(name) for name in names[1:]}
+                    if all(row["delay_ms"] == floor for row in rows.values()):
+                        break
+                    assert time.monotonic() < deadline, rows
+                    time.sleep(.25)
+                print(f"PASS: {mode} settled at {floor} ms (margin {margin} %) and all listeners followed", flush=True)
+            # The Response time may grow to 10 s; the native engine accepts it.
+            call(requester, "offset", offset_ms=10000)
+            deadline = time.monotonic() + 5
+            while True:
+                rows = {name: stream(name) for name in names[1:]}
+                if all(row["delay_ms"] == 10000 for row in rows.values()):
+                    break
+                assert time.monotonic() < deadline, rows
+                time.sleep(.25)
+            print("PASS: a fixed 10 s Response time reaches every listener's native engine", flush=True)
         elif args.stream_sweep:
             links = run("monitor", "--devicename", names[0], "--streams", "--wait", "2s", "--no-user-state")
             if not links:

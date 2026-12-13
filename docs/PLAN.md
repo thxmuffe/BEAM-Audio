@@ -362,6 +362,27 @@ crypto. Bans remain deferred by the owner.
    qualify failure recovery on target platforms when those builds are tested.
 3. Reuse, module boundaries and dependency restructuring remain deferred.
 
+## Large Session problems
+
+- **Mass leave (open, not critical).** When most of a large Session leaves at once, the Devices
+  that stay can lose every provider and every neighbour together. 2026-12-13: about 95 of 100
+  Devices (the Azure lab) were shut down and the iPhone XR was without a source for 20–40 s.
+  Its log showed six bursts of 8 neighbour attempts, one a second, every one to a dead Device,
+  growing apart from about 24 s to 60 s, and the same dead Devices tried again. Failures arrived
+  one at a time over two minutes (ICE consent, 4–6 s each). Reception already skips disconnected
+  owners (see 2026-12-12 above), yet dead Devices were still being introduced for over four
+  minutes; whether abrupt power-off is not covered is not checked.
+  Ideas, cheapest first: remember failed contacts for a few minutes so a search tries fresh ones;
+  a Session-wide `leaving` farewell (the Device's ID only) so survivors know the dead set by
+  elimination from the roster; leave only after the downstream listeners have reattached
+  (make before break, also on SIGTERM); neighbours spread over join batches and networks;
+  a last-resort direct attempt to the publisher, jittered and bounded by `capacity`, only when
+  every provider and neighbour is gone. Non-interference principle: a Device leaving must never
+  force the ones who stay to find something new at that moment.
+- **Two broadcasters with the same source key through one relay** was fixed by naming streams
+  `<source>@<incarnation>`; `audio-backup-integration [default]` still has a rare race where listeners 2 and 3 both relay
+  through listener 1 and listener 1 gets no backup.
+
 ## Current gaps
 
 - **Ban retention:** Ban in live gossip is valid design; Kick is requested Leave,

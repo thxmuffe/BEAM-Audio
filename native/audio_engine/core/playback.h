@@ -11,7 +11,7 @@
 #include "diagnostics.h"
 
 namespace ba {
-constexpr int64_t MaxResponseMs = 5000;
+constexpr int64_t MaxResponseMs = 10000;
 constexpr double RingSeconds = MaxResponseMs / 1000.0 + 0.25;  // headroom beyond the delay limit
 constexpr uint32_t MaxCallback = 8192;           // largest device callback served
 constexpr uint32_t Chunk = 32;                   // frames handed to the resampler at a time

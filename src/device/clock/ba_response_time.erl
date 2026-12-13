@@ -9,13 +9,13 @@
 %% Each Device keeps the measurements. The designated grant holder writes.
 -module(ba_response_time).
 -behaviour(gen_server).
--export([start_link/0,default/0,valid/1,valid_selection/1,current/0,view/0,delay_reports/0,playback_states/0,set/1,setting/0,adjust_response_time/2,activity/3,remote_playback/2,forget_playback/1,reported/2,network_changed/0]).
+-export([start_link/0,default/0,valid/1,valid_selection/1,valid_margin/1,current/0,view/0,delay_reports/0,playback_states/0,set/1,setting/0,adjust_response_time/2,activity/3,remote_playback/2,forget_playback/1,reported/2,network_changed/0]).
 -export([setting/1,control/1,select/2,apply_adjustment/3,session_changed/1]).
 -ifdef(TEST).
--export([report/2]).
+-export([report/2,target/2]).
 -endif.
 -export([init/1,handle_call/3,handle_cast/2,handle_info/2]).
--define(MAX_MS,5000).
+-define(MAX_MS,10000).
 -define(MIN_AUTOMATIC_MS,400).
 -define(IMIN_MS,250).
 -define(IMAX_MS,3000).
@@ -39,8 +39,14 @@ start_link() -> gen_server:start_link(ba_session_scope:registration(?MODULE),?MO
 default() -> 1500.
 valid(Ms) when is_integer(Ms),Ms>=0,Ms=<?MAX_MS -> ok;
 valid(_) -> {error,invalid_response_time}.
-valid_selection(<<"automatic">>) -> ok;
+valid_selection(Mode) when Mode=:= <<"fast">>;Mode=:= <<"automatic">>;Mode=:= <<"safe">> -> ok;
 valid_selection(Ms) -> valid(Ms).
+%% Automatic's safety margin in percent: Fast halves it, Safe doubles it.
+margin_percent(<<"fast">>) -> 50;
+margin_percent(<<"safe">>) -> 200;
+margin_percent(<<"automatic">>) -> 100.
+valid_margin(Percent) when Percent=:=50;Percent=:=100;Percent=:=200 -> ok;
+valid_margin(_) -> {error,invalid_response_time}.
 
 %% The Response time in force, for starting and moving speakers.
 current() ->
@@ -52,7 +58,7 @@ current() ->
 view() ->
     D=snapshot(),
     #{count := Count,sum := Sum,mean := Mean}=measured(D),
-    #{offset_ms => maps:get(offset_ms,D,null),automatic => maps:get(automatic,D,true),
+    #{offset_ms => maps:get(offset_ms,D,null),automatic => maps:get(automatic,D,true),margin => maps:get(margin,D,100),
       revision => maps:get(revision,D,null),ready => maps:get(ready,D,false),
       measured_ms => case Mean of undefined -> null;_ -> round(Mean/1000000) end,
       measurement_count => round(Count),measurement_sum_ns => round(Sum)}.
@@ -78,11 +84,18 @@ adjust_response_time(Ms,Revision) ->
     gen_server:cast(ba_session_scope:ref(ba_session),{automatic_response_time,Ms,Revision}).
 
 %% These functions run in the Session process, which owns signed settings.
-control(S) -> {setting(S),automatic_writer(S)}.
+control(S) -> {setting(S),automatic_writer(S),margin(S)}.
 
 session_changed(S) ->
-    {Setting,Writer}=control(S),
-    cast({setting,Setting,Writer}).
+    {Setting,Writer,Margin}=control(S),
+    cast({setting,Setting,Writer,Margin}).
+
+%% Automatic's safety margin in percent, from the newest record.
+margin(S) ->
+    case ba_session_records:setting(<<"response_setting">>,S) of
+        {_,#{<<"margin">> := Percent}} -> Percent;
+        _ -> 100
+    end.
 
 %% {Ms, Automatic, Revision, Ready}, from the newest record.
 setting(#{state := State}=S) ->
@@ -96,27 +109,31 @@ response_change(#{<<"selection">> := Selection},S) ->
         false -> {error,forbidden};
         true ->
             case valid_selection(Selection) of
-                ok when Selection=:= <<"automatic">> -> {default(),true};
-                ok -> {Selection,false};
+                ok when is_binary(Selection) -> {default(),true,margin_percent(Selection)};
+                ok -> {Selection,false,100};
                 Error -> Error
             end
     end;
 %% Recheck the mode here so an in-flight adjustment cannot unpin it.
 response_change(#{<<"response_ms">> := Ms},S) ->
     case setting(S) of
-        {Current,false,_,_} -> {Current,false};
-        _ -> case valid(Ms) of ok -> {Ms,true};Error -> Error end
+        {Current,false,_,_} -> {Current,false,100};
+        _ -> case valid(Ms) of ok -> {Ms,true,margin(S)};Error -> Error end
     end.
 select(Request,#{state := authorized}=S) ->
     {Current,Auto,_,_} = setting(S),
-    Recalibrate=maps:get(<<"selection">>,Request,undefined)=:= <<"automatic">>,
+    Margin=margin(S),
+    %% Choosing Fast, Automatic or Safe again recalibrates, even if unchanged.
+    Recalibrate=is_binary(maps:get(<<"selection">>,Request,undefined)),
     case response_change(Request,S) of
         {error,_}=Error -> {Error,S};
-        {Current,Auto} when not Recalibrate -> {ok,S};
-        {Ms,Automatic} ->
+        {Current,Auto,Margin} when not Recalibrate -> {ok,S};
+        {Ms,Automatic,Percent} ->
             case ba_privileges:holds(grant,S) of
                 true ->
-                    Next=ba_session_records:write(<<"response_setting">>,#{<<"response_ms">> => Ms,<<"automatic">> => Automatic},S),
+                    %% Only Fast and Safe carry a margin, so other records keep the older two-key shape.
+                    Body=#{<<"response_ms">> => Ms,<<"automatic">> => Automatic},
+                    Next=ba_session_records:write(<<"response_setting">>,case Percent of 100 -> Body;_ -> Body#{<<"margin">> => Percent} end,S),
                     session_changed(Next),
                     {ok,Next};
                 false -> {ba_gossip:promise(<<"wish:response_setting">>,Request),S}
@@ -155,8 +172,8 @@ init([]) ->
     ba_session_scope:new_table(?MODULE,[named_table,protected,{read_concurrency,true}]),
     {Pub,_}=ba_authentication:identity(),
     %% Membership starts first and may have published the setting already.
-    {{Ms,Auto,Revision,Ready},Writer}=gen_server:call(ba_session_scope:ref(ba_session),response_control),
-    S=save(#{self => binary:encode_hex(Pub),offset_ms => Ms,automatic => Auto,revision => Revision,ready => Ready,
+    {{Ms,Auto,Revision,Ready},Writer,Margin}=gen_server:call(ba_session_scope:ref(ba_session),response_control),
+    S=save(#{self => binary:encode_hex(Pub),offset_ms => Ms,automatic => Auto,margin => Margin,revision => Revision,ready => Ready,
                observations => ba_observations:new(infinity),writer => Writer,requested => undefined,
                warming => true,analysis => undefined,calibration_until => undefined,
                playback_states => #{},active => [],started => [],failed => false,receiver => undefined,
@@ -166,10 +183,13 @@ init([]) ->
 
 handle_call(_,_,S) -> {reply,{error,unsupported},S}.
 
-handle_cast({setting,{Ms,Auto,Revision,Ready},Writer},S) ->
+handle_cast({setting,Setting,Writer},S) ->
+    handle_cast({setting,Setting,Writer,maps:get(margin,S,100)},S);
+handle_cast({setting,{Ms,Auto,Revision,Ready},Writer,Margin},S) ->
     Changed=Revision=/=maps:get(revision,S) orelse Ms=/=maps:get(offset_ms,S)
-        orelse Auto=/=maps:get(automatic,S) orelse Writer=/=maps:get(writer,S),
-    Next=S#{offset_ms := Ms,automatic := Auto,revision := Revision,ready := Ready,writer := Writer},
+        orelse Auto=/=maps:get(automatic,S) orelse Writer=/=maps:get(writer,S)
+        orelse Margin=/=maps:get(margin,S,100),
+    Next=S#{offset_ms := Ms,automatic := Auto,margin => Margin,revision := Revision,ready := Ready,writer := Writer},
     Updated=case Changed of true -> Next#{requested := undefined};false -> Next end,
     %% Automatic is selected by writing its starting budget again, even if it
     %% was already selected. Re-evaluate from fresh observations every time.
@@ -284,7 +304,7 @@ report(Measurement,S) ->
         {{Count,Sum},false} ->
             Rev=max(now_utc(),maps:get(report_revision,S)+1),
             Mean=Sum/Count,Now=now_ms(),
-            {Target,Threshold}=target(Mean),
+            {Target,Threshold}=target(Mean,maps:get(margin,S,100)),
             Help=case effective_offset(S) of
                 Current when is_integer(Current) -> Target>Current+Threshold;
                 _ -> true
@@ -376,17 +396,18 @@ finish_analysis(Phase,Started,#{writer := true,automatic := true,ready := true}=
     end;
 finish_analysis(_,_,S) -> S.
 
-estimate(#{observations := Observations}) ->
+estimate(#{observations := Observations}=S) ->
     case ba_observations:slowest(Observations,now_utc()-?FRESH_MS) of
         undefined -> undefined;
-        {Mean,Latest} -> {Target,Threshold}=target(Mean),{Target,Threshold,Latest}
+        {Mean,Latest} -> {Target,Threshold}=target(Mean,maps:get(margin,S,100)),{Target,Threshold,Latest}
     end.
 
 %% The Response time a mean delay (ns) needs, and the change worth making.
-target(Mean) ->
+%% Percent scales the safety margin and the lowest Automatic setting with it.
+target(Mean,Percent) ->
     Delay=Mean/1000000,
-    Margin=300*math:log(1+Delay/200),
-    {min(?MAX_MS,max(?MIN_AUTOMATIC_MS,round(Delay+Margin))),max(25,round(Margin/4))}.
+    Margin=300*math:log(1+Delay/200)*Percent/100,
+    {min(?MAX_MS,max(?MIN_AUTOMATIC_MS*Percent div 100,round(Delay+Margin))),max(25,round(Margin/4))}.
 
 effective_offset(#{requested := undefined,offset_ms := Offset}) -> Offset;
 effective_offset(#{requested := Offset}) -> Offset.
@@ -421,7 +442,7 @@ now_ms() -> erlang:monotonic_time(millisecond).
 %% Observations carry Session time (UTC) so their ages agree across Devices.
 now_utc() -> erlang:system_time(millisecond).
 save(S) ->
-    Keys=[offset_ms,automatic,revision,ready,playback_states],
+    Keys=[offset_ms,automatic,margin,revision,ready,playback_states],
     Previous=maps:with(Keys,snapshot()),
     ets:insert(ba_session_scope:table(?MODULE),{state,maps:with([observations|Keys],S)}),
     [ba_published_state:notify(ba_clock_view) || Previous=/=maps:with(Keys,S)],S.
