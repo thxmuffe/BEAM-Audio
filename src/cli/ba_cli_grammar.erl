@@ -74,7 +74,7 @@ flag_verb([A|Rest],Seen) -> flag_verb(Rest,[A|Seen]).
 %% Verb, then its noun, then everything else.
 noun("new",Before,After) ->
     case After of
-        ["monitor"|Rest] -> ["new","device","--monitor-only"|named(Before++Rest)];
+        ["monitor"|Rest] -> ["new","device","--monitor-only"|silent(named(Before++Rest))];
         ["device"|Rest] -> ["new","device"|Before++Rest];
         ["session"|Rest] -> ["new","session"|Before++Rest];
         _ -> ["new","device"|Before++join_switch(After)]
@@ -96,6 +96,9 @@ noun(Verb,Before,After) ->
 
 %% `new --join LINK` is the existing --joinsession.
 join_switch(After) -> [case A of "--join" -> "--joinsession";_ -> A end || A <- After].
+
+%% A monitoring Device plays and captures nothing unless told to.
+silent(Args) -> case lists:member("--enable",Args) of true -> Args;false -> ["--enable",""|Args] end.
 
 %% A monitoring Device is the reusable "CLI" Device unless named otherwise.
 named(Args) -> case lists:member("--devicename",Args) of true -> Args;false -> ["--devicename","CLI"|Args] end.

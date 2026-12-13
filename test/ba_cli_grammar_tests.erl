@@ -17,8 +17,8 @@ local_is_the_default_test() -> ?assertEqual(["stop","device"],n(["--local","stop
 new_nouns_test() ->
     ?assertEqual(["new","device"],n(["new"])),
     ?assertEqual(["new","device","--joinsession","L"],n(["new","--join","L"])),
-    ?assertEqual(["new","device","--monitor-only","--devicename","CLI"],n(["new","monitor"])),
-    ?assertEqual(["new","device","--monitor-only","--devicename","m","--joinsession","L"],
+    ?assertEqual(["new","device","--monitor-only","--enable","","--devicename","CLI"],n(["new","monitor"])),
+    ?assertEqual(["new","device","--monitor-only","--enable","","--devicename","m","--joinsession","L"],
         n(["--new","monitor","--devicename","m","--joinsession","L"])),
     ?assertEqual(["new","session"],n(["new","session"])).
 join_and_leave_test() ->

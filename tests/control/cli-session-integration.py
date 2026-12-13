@@ -97,10 +97,8 @@ with tempfile.TemporaryDirectory(prefix='ba-cli-session-') as directory:
         assert len(discovered) == 3, discovered
         assert any(' | test1 | ' in row['name'] for row in discovered), discovered
         assert any(' | test2 | ' in row['name'] for row in discovered), discovered
-        # The short command starts an independent audio-disabled CLI and uses
-        # the monitor's saved invitation on its first start.
-        started = subprocess.run([str(CLI)], cwd=ROOT, env=env, capture_output=True, text=True, timeout=30)
-        assert started.returncode == 0, started.stderr
+        # `new monitor` starts an independent audio-disabled CLI Device (named CLI).
+        run('new', 'monitor', '--joinsession', monitor_invitation, '--wait', 'endpoint')
         run('wait', 'device', '--devicename', 'CLI', '--until', 'admitted', '--timeout', '20s')
         listing = run('list', '--all', '--json')
         assert len(listing) == 4, listing
