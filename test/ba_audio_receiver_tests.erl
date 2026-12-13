@@ -31,42 +31,43 @@ published_connections_do_not_wait_for_media_workers_test() ->
 waiting_neighbours_cannot_confirm_without_fresh_audio_test() ->
     A=binary:copy(<<"A">>,64),B=binary:copy(<<"B">>,64),C=binary:copy(<<"C">>,64),
     Key= <<"music">>,Inc=binary:copy(<<"1">>,32),Search=binary:copy(<<"2">>,32),
+    Wire=ba_stream_routing:wire(Key,Inc),FeedTopic= <<"feed:",Wire/binary>>,
     Worker=spawn(fun() -> receive stop -> ok end end),
     Intent=#{device => A,source_key => Key,playing => false},
     Sub=#{intent => Intent,upstream => B,incarnation => Inc,descriptor => #{},
           state => active,fresh => false,media => Worker},
     Self=binary:copy(<<"D">>,64),
     S=#{self_id => Self,offers => #{},sources => #{},subscriptions => #{sub => Sub},providers => #{},
-        route_inputs => #{Worker => {1,1,{B,Key,Search},false}},active_inputs => #{1 => 1},
+        route_inputs => #{Worker => {1,1,{B,Wire,Search},false}},active_inputs => #{1 => 1},
         feeds => #{{stream,1} => ba_audio_feed:new(1)},
         peer_paths => #{{A,Key,Inc} => #{B => [A,B]}},
         contracts => #{{publish,C,Key} => #{id => Search,revision => 1}}},
     true=register(ba_gossip,self()),
     try
         Seek=ba_stream_format:seek(A,Inc,Search,0),
-        {noreply,S1}=ba_audio_receiver:handle_info({stream_setup,C,1,{seek,Key,Seek}},S),
+        {noreply,S1}=ba_audio_receiver:handle_info({stream_setup,C,1,{seek,Wire,Seek}},S),
         receive
-            {'$gen_cast',{direct,C,<<"feed:music">>,#{<<"status">> := <<"capacity">>}}} -> ok
+            {'$gen_cast',{direct,C,FeedTopic,#{<<"status">> := <<"capacity">>}}} -> ok
         after 200 -> ?assert(false)
         end,
         receive
-            {'$gen_cast',{direct,C,<<"feed:music">>,#{<<"status">> := <<"confirmed">>}}} -> ?assert(false)
+            {'$gen_cast',{direct,C,FeedTopic,#{<<"status">> := <<"confirmed">>}}} -> ?assert(false)
         after 20 -> ok
         end,
         {noreply,S2}=ba_audio_receiver:handle_info({audio_fresh,Worker,true},S1),
         receive
-            {'$gen_cast',{direct,C,<<"feed:music">>,#{<<"status">> := <<"confirmed">>}}} -> ok
+            {'$gen_cast',{direct,C,FeedTopic,#{<<"status">> := <<"confirmed">>}}} -> ok
         after 200 -> ?assert(false)
         end,
         {noreply,S3}=ba_audio_receiver:handle_info({audio_fresh,Worker,false},S2),
         Search2=binary:copy(<<"3">>,32),
-        {noreply,_}=ba_audio_receiver:handle_info({stream_setup,C,2,{seek,Key,ba_stream_format:seek(A,Inc,Search2,0)}},S3),
+        {noreply,_}=ba_audio_receiver:handle_info({stream_setup,C,2,{seek,Wire,ba_stream_format:seek(A,Inc,Search2,0)}},S3),
         receive
-            {'$gen_cast',{direct,C,<<"feed:music">>,#{<<"status">> := <<"capacity">>}}} -> ok
+            {'$gen_cast',{direct,C,FeedTopic,#{<<"status">> := <<"capacity">>}}} -> ok
         after 200 -> ?assert(false)
         end,
         receive
-            {'$gen_cast',{direct,C,<<"feed:music">>,#{<<"status">> := <<"confirmed">>}}} -> ?assert(false)
+            {'$gen_cast',{direct,C,FeedTopic,#{<<"status">> := <<"confirmed">>}}} -> ?assert(false)
         after 20 -> ok
         end
     after
@@ -106,6 +107,44 @@ listener_waits_for_a_source_and_can_withdraw_test() ->
     {noreply,S3}=ba_audio_receiver:handle_info({stream_setup,Peer,3,{listen,Key,Request}},S2),
     {reply,ok,S4}=ba_audio_receiver:handle_call({clear_contract,publish,Peer,Key},undefined,S3),
     ?assertEqual(#{},maps:get(pending_listeners,S4)).
+
+%% Every Device's system audio shares the source key "default-output": one
+%% listener can ask a relay for two such publications, told apart by incarnation.
+listener_can_ask_one_peer_for_two_publications_with_the_same_source_key_test() ->
+    Peer=binary:copy(<<"A">>,64),Key= <<"default-output">>,
+    Inc1=binary:copy(<<"1">>,32),Inc2=binary:copy(<<"2">>,32),
+    W1=ba_stream_routing:wire(Key,Inc1),W2=ba_stream_routing:wire(Key,Inc2),
+    ?assertEqual({Key,Inc1},ba_stream_routing:unwire(W1)),
+    S=#{offers => #{},sources => #{},subscriptions => #{},providers => #{},
+        contracts => #{{publish,Peer,Key} => #{id => Inc1,revision => 1}}},
+    Ask=fun(Inc,Attempt) -> #{<<"incarnation">> => Inc,<<"attempt">> => binary:copy(Attempt,32)} end,
+    {noreply,S1}=ba_audio_receiver:handle_info({stream_setup,Peer,1,{listen,W1,Ask(Inc1,<<"C">>)}},S),
+    {noreply,S2}=ba_audio_receiver:handle_info({stream_setup,Peer,1,{listen,W2,Ask(Inc2,<<"D">>)}},S1),
+    ?assertEqual(2,map_size(maps:get(pending_listeners,S2))),
+    {noreply,S3}=ba_audio_receiver:handle_info({stream_setup,Peer,2,{listen,W1,null}},S2),
+    ?assertEqual([{Peer,W2}],maps:keys(maps:get(pending_listeners,S3))),
+    {reply,ok,S4}=ba_audio_receiver:handle_call({clear_contract,publish,Peer,Key},undefined,S3),
+    ?assertEqual(#{},maps:get(pending_listeners,S4)).
+
+%% A relay at capacity refuses; the listener asks another confirmed neighbour next
+%% instead of the same one every second.
+capacity_refusal_sends_the_listener_to_another_neighbour_test() ->
+    A=binary:copy(<<"A">>,64),B=binary:copy(<<"B">>,64),
+    Key= <<"music">>,Inc=binary:copy(<<"1">>,32),Attempt=binary:copy(<<"2">>,32),
+    Worker=spawn(fun() -> receive stop -> ok end end),
+    Sub=#{intent => #{device => A,source_key => Key,playing => false},upstream => B,incarnation => Inc,
+          attempt => Attempt,descriptor => #{},state => opening,media => Worker,retry_at => 0},
+    S=#{offers => #{},sources => #{},subscriptions => #{sub => Sub},providers => #{},self_id => binary:copy(<<"D">>,64)},
+    true=register(ba_gossip,self()),
+    try
+        Refusal=ba_stream_format:refused(Attempt,<<"capacity">>),
+        {noreply,S1}=ba_audio_receiver:handle_info({stream_setup,B,1,{stream,ba_stream_routing:wire(Key,Inc),Refusal}},S),
+        ?assertMatch(#{refused := #{{sub,B} := _}},S1),
+        Until=maps:get({sub,B},maps:get(refused,S1)),
+        ?assert(Until>erlang:monotonic_time(millisecond))
+    after
+        unregister(ba_gossip),Worker ! stop
+    end.
 
 first_connected_neighbour_becomes_the_subscription_and_survives_failure_test() ->
     A=binary:copy(<<"A">>,64),B=binary:copy(<<"B">>,64),C=binary:copy(<<"C">>,64),Key= <<"music">>,

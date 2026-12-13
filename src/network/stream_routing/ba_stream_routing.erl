@@ -1,7 +1,19 @@
 %% Route selection and addressed stream control. The subscription owner
 %% executes these transitions so there is one decision at a time for a feed.
 -module(ba_stream_routing).
--export([inputs/4,track/5,track/6,remove/2,stalled/2,observe/2,probe/1,reset/1,received_flow/4,received_observation/4,send/3]).
+-export([wire/2,unwire/1,inputs/4,track/5,track/6,remove/2,stalled/2,observe/2,probe/1,reset/1,received_flow/4,received_observation/4,send/3]).
+
+%% Stream setup between two Devices names a stream by its source key and the
+%% publication's incarnation: several publications can share one source key
+%% (every Device's system audio is "default-output"), and one relay can serve
+%% a listener more than one of them.
+wire(Key,Inc) when is_binary(Key),is_binary(Inc) -> <<Key/binary,$@,Inc/binary>>.
+unwire(Wire) ->
+    Size=byte_size(Wire)-33,
+    case Wire of
+        <<Key:Size/binary,$@,Inc:32/binary>> when Size>0 -> {Key,Inc};
+        _ -> {Wire,<<>>}
+    end.
 
 observe(Rows,S) -> update_feeds(fun(F,At) -> ba_audio_feed:observe(Rows,At,F) end,S).
 probe(S) -> schedule_feed_probe(update_feeds(fun ba_audio_feed:probe/2,maps:remove(feed_probe,S))).
@@ -98,7 +110,7 @@ inputs(_,_,_,_) -> error.
 valid_input({Conn,{Peer,Key,Attempt}}) when is_integer(Conn),Conn>0,Conn=<16#ffffffff ->
     ba_hex:valid(Peer,64) andalso valid_source_key(Key) andalso ba_hex:valid(Attempt,32);
 valid_input(_) -> false.
-valid_source_key(Key) -> is_binary(Key) andalso byte_size(Key)>0 andalso byte_size(Key)=<128.
+valid_source_key(Key) -> is_binary(Key) andalso byte_size(Key)>0 andalso byte_size(Key)=<161.
 
 schedule_feed_probe(#{feeds := Feeds}=S) when map_size(Feeds)>0,not is_map_key(feed_probe,S) ->
     erlang:send_after(1000,self(),probe_feeds),S#{feed_probe => true};

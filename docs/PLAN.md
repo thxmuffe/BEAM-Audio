@@ -16,8 +16,10 @@ changing defaults. Next compare latency and copies with realistic link
 delay and loss before widening selective forwarding.
 
 The 10,000-Device simulations favour testing target eight against four.
-Nine gave only a small additional reduction in mean hops. Keep the default
-at four until actual media paths and link costs have been compared.
+Nine gave only a small additional reduction in mean hops. The default is
+seven (owner decision, 2026-12-13): 3.24 mean relays against 5.57 at four,
+with about a quarter fewer connections than eight. Regression fixtures
+that need sparse relay paths pin `neighbour_target => 4`.
 
 Direct links are individual hops. Relays distribute each publication separately.
 Keep the iPhone's upload bounded as listeners join. Measure source upload,

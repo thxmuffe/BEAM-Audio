@@ -69,22 +69,23 @@ receiver_sends_hold_only_to_the_redundant_attempt_test() ->
 
 connected_workers_register_by_stream_and_resume_after_failure_test() ->
     A=binary:copy(<<"A">>,64),B=binary:copy(<<"B">>,64),Key= <<"music">>,
-    Attempt1=binary:copy(<<"C">>,32),Attempt2=binary:copy(<<"D">>,32),
+    Attempt1=binary:copy(<<"C">>,32),Attempt2=binary:copy(<<"D">>,32),Inc=binary:copy(<<"I">>,32),
+    Topic= <<"observation:music@",Inc/binary>>,
     Worker1=spawn(fun() -> receive stop -> ok end end),
     Worker2=spawn(fun() -> receive stop -> ok end end),
     Engine=spawn(fun() -> receive stop -> ok end end),
     true=register(ba_audio_engine,Engine),true=register(ba_gossip,self()),
     try
-        Subs=#{one => #{intent => #{device => A,source_key => Key},attempt => Attempt1,media => Worker1},
-               two => #{intent => #{device => B,source_key => Key},attempt => Attempt2,media => Worker2}},
+        Subs=#{one => #{intent => #{device => A,source_key => Key},incarnation => Inc,attempt => Attempt1,media => Worker1},
+               two => #{intent => #{device => B,source_key => Key},incarnation => Inc,attempt => Attempt2,media => Worker2}},
         S=#{offers => #{},sources => #{},subscriptions => Subs,providers => #{}},
         {noreply,S1}=ba_audio_receiver:handle_info({audio_input,Worker1,1,1,A},S),
         {noreply,S2}=ba_audio_receiver:handle_info({audio_input,Worker2,1,2,B},S1),
         {noreply,S3}=ba_audio_receiver:handle_info({ba_audio_engine,Engine,#{event => <<"duplicate_observations">>,observations => run(2,1)}},S2),
-        receive {'$gen_cast',{direct,B,<<"observation:music">>,#{<<"attempt">> := Attempt2,<<"observation">> := <<"duplicate">>}}} -> ok
+        receive {'$gen_cast',{direct,B,Topic,#{<<"attempt">> := Attempt2,<<"observation">> := <<"duplicate">>}}} -> ok
         after 0 -> error(hold_not_sent) end,
         {noreply,_}=ba_audio_receiver:handle_info({audio_input_closed,Worker1},S3),
-        receive {'$gen_cast',{direct,B,<<"observation:music">>,#{<<"attempt">> := Attempt2,<<"observation">> := <<"needed">>}}} -> ok
+        receive {'$gen_cast',{direct,B,Topic,#{<<"attempt">> := Attempt2,<<"observation">> := <<"needed">>}}} -> ok
         after 0 -> error(resume_not_sent) end
     after
         unregister(ba_gossip),unregister(ba_audio_engine),
@@ -94,9 +95,10 @@ connected_workers_register_by_stream_and_resume_after_failure_test() ->
 flow_control_keeps_the_media_connection_and_checks_the_attempt_test() ->
     Peer=binary:copy(<<"A">>,64), Key= <<"music">>, Attempt=binary:copy(<<"B">>,32),
     Other=binary:copy(<<"C">>,32),
+    Wire=ba_stream_routing:wire(Key,binary:copy(<<"I">>,32)),
     S=#{offers => #{},sources => #{},subscriptions => #{},
-        providers => #{{Peer,Key} => #{attempt => Attempt,media => self()}}},
-    Flow=fun(A,Held,Rev) -> {stream_setup,Peer,Rev,{flow,Key,ba_stream_format:flow(A,Held)}} end,
+        providers => #{{Peer,Wire} => #{attempt => Attempt,media => self()}}},
+    Flow=fun(A,Held,Rev) -> {stream_setup,Peer,Rev,{flow,Wire,ba_stream_format:flow(A,Held)}} end,
     {noreply,S1}=ba_audio_receiver:handle_info(Flow(Other,true,1),S),
     receive {'$gen_cast',_} -> error(stale_attempt) after 0 -> ok end,
     {noreply,S2}=ba_audio_receiver:handle_info(Flow(Attempt,true,2),S1),

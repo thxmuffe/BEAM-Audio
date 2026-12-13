@@ -1,5 +1,25 @@
 # Current implementation and validation
 
+## Stream setup names the publication — 2026-12-13
+
+`tests/control/audio-relays.py` (16 audio Devices, two independent broadcasters,
+target four) showed a listener losing one broadcast: its relay served the other
+and never opened the second. Every Device publishes system audio as
+`default-output`, and stream setup (`listen:`, `stream:`, `flow:`,
+`observation:`, `seek:`, `feed:`) identified a stream by source key alone, so
+a relay's two streams to one listener shared a topic, a `seen` revision
+and a provider entry; the second replaced the first. Those topics now carry
+`<source key>@<incarnation>` (`ba_stream_routing:wire/2`, `unwire/1`), and
+providers are keyed by it. Topic limit 128 to 161 bytes. Old and new builds
+cannot set up streams with each other.
+
+Four full runs of the script, targets four and seven: three passed both with
+no late, missing or jumping frames (mean relays 0.96-1.5 at four, 0.54-0.86 at
+seven); one run had a listener at seven with no connection attempt at all
+for one stream. That one is unexplained. 374 EUnit tests pass except the two
+`ba_reception_connection_tests` failures that predate this change. New test:
+one peer asking for two publications with the same source key.
+
 ## Neighbourhood simulation — 2026-12-13
 
 Ran tests/control/neighbourhood.cpp for 10,000 Devices, three seeds per

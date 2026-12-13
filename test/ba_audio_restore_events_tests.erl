@@ -45,15 +45,15 @@ listener_sends_its_endpoint_until_answered_test() ->
         Public=binary:encode_hex(crypto:strong_rand_bytes(32)),
         {noreply,Sent}=ba_audio_receiver:handle_info({audio_signal,Media,#{<<"kind">> => <<"signal.endpoint">>,
             <<"public">> => Public,<<"ice">> => ?ICE}},Open),
-        {Peer,<<"listen:music">>,#{<<"attempt">> := Attempt,<<"incarnation">> := Inc,<<"public">> := Public}=Listen}=sent(),
+        {Peer,<<"listen:music@",Inc/binary>>,#{<<"attempt">> := Attempt,<<"incarnation">> := Inc,<<"public">> := Public}=Listen}=sent(),
         %% Unanswered after a second: the same endpoint again.
         Due=Sent#{subscriptions := maps:map(fun(_,X) -> X#{resend_at := erlang:monotonic_time(millisecond)-1} end,maps:get(subscriptions,Sent))},
         {noreply,Armed}=ba_audio_receiver:handle_info(reconcile,Sent),
         {DueRef,_}=maps:get(timer,Armed),
         {noreply,Repeated}=ba_audio_receiver:handle_info({timeout,DueRef,work},Due#{timer => maps:get(timer,Armed)}),
-        ?assertEqual({Peer,<<"listen:music">>,Listen},sent()),
+        ?assertEqual({Peer,<<"listen:music@",Inc/binary>>,Listen},sent()),
         Answer=ba_stream_format:answer(Attempt,stream_message()),
-        {noreply,Answered}=ba_audio_receiver:handle_info({stream_setup,Peer,1,{stream,<<"music">>,Answer}},Repeated),
+        {noreply,Answered}=ba_audio_receiver:handle_info({stream_setup,Peer,1,{stream,<<"music@",Inc/binary>>,Answer}},Repeated),
         receive {media,{signal,#{<<"kind">> := <<"signal.stream">>,<<"ice">> := Sdp}}} ->
             ?assertNotEqual(nomatch,binary:match(Sdp,<<"192.168.1.5 40000 typ host">>))
         after 1000 -> error(no_signal) end,
@@ -63,12 +63,12 @@ listener_sends_its_endpoint_until_answered_test() ->
         ?assertEqual(undefined,maps:get(timer,Settled)),
         ?assertEqual({noreply,Settled},ba_audio_receiver:handle_info({timeout,RetryRef,work},Settled)),
         ?assertEqual(none,sent()),
-        {noreply,_}=ba_audio_receiver:handle_info({stream_setup,Peer,2,{stream,<<"music">>,Answer}},Answered),
+        {noreply,_}=ba_audio_receiver:handle_info({stream_setup,Peer,2,{stream,<<"music@",Inc/binary>>,Answer}},Answered),
         receive {media,_} -> error(repeat_forwarded) after 50 -> ok end,
         %% An older message, or an answer to another attempt, is not taken.
-        {noreply,_}=ba_audio_receiver:handle_info({stream_setup,Peer,1,{stream,<<"music">>,Answer}},Answered),
+        {noreply,_}=ba_audio_receiver:handle_info({stream_setup,Peer,1,{stream,<<"music@",Inc/binary>>,Answer}},Answered),
         Old=ba_stream_format:answer(binary:copy(<<"B">>,32),stream_message()),
-        {noreply,Stale}=ba_audio_receiver:handle_info({stream_setup,Peer,3,{stream,<<"music">>,Old}},Answered),
+        {noreply,Stale}=ba_audio_receiver:handle_info({stream_setup,Peer,3,{stream,<<"music@",Inc/binary>>,Old}},Answered),
         receive {media,_} -> error(stale_answer_forwarded) after 50 -> ok end,
         ?assertMatch(#{counts := #{stale_media_signal := 1}},ba_diagnostics:view(Stale)),
         unlink(Media),Media ! stop

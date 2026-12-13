@@ -27,6 +27,7 @@
 -define(SEARCH_RETRY_MS,2000).
 -define(SEEK_INTERVAL_MS,500).
 -define(UPSTREAM_LIMIT,2).
+-define(REFUSED_MS,10000).  % a Device that refused for capacity is asked last for this long
 -define(MEASUREMENT_HISTORY,16).
 start_link() -> gen_server:start_link(ba_session_scope:registration(?MODULE),?MODULE,[],[]).
 published_snapshot() ->
@@ -244,7 +245,7 @@ on_info(audio_engine_ready,S) -> {noreply,queue(ba_stream_routing:reset(S))};
 on_info({audio_input,Pid,Ssrc,Conn,Peer},S) ->
     case transport(Pid,S) of
         {receiver,_,#{intent := #{source_key := Key},attempt := Attempt}=R} ->
-            Target={Peer,Key,Attempt},
+            Target={Peer,ba_stream_routing:wire(Key,maps:get(incarnation,R,<<>>)),Attempt},
             case maps:find(initially_held,R) of
                 {ok,Held} -> {noreply,ba_stream_routing:track(Pid,Ssrc,Conn,Target,Held,S)};
                 error -> {noreply,ba_stream_routing:track(Pid,Ssrc,Conn,Target,S)}
@@ -349,7 +350,7 @@ on_info({publication_rebound,Pid,Offer},#{sources := Sources}=S) ->
     case [{K,E} || {K,#{pid := P}=E} <- maps:to_list(Sources),P=:=Pid] of
         [{Key,E}] ->
             Next = lists:foldl(fun({{_,Source}=K,R},Acc) ->
-                case Source=:=Key of
+                case element(1,ba_stream_routing:unwire(Source))=:=Key of
                     true -> close_provider(K,R,publication_rebound,Acc);
                     false -> Acc
                 end
@@ -454,7 +455,10 @@ fill_paths(Id,R,Pub,Peers,S) ->
     Connected=case HasPrimary of true -> [upstream(R)|Standbys];false -> Standbys end,
     Confirmed=confirmed_for(Pub,Peers,S),
     Retry=maps:get(path_retry,S,#{}),
-    Candidates=[Peer || Peer <- Confirmed--Connected,not maps:is_key({Id,Peer},Retry)],
+    Available=[Peer || Peer <- Confirmed--Connected,not maps:is_key({Id,Peer},Retry)],
+    %% A Device that just refused for capacity goes last: ask another neighbour first.
+    Refused=fun(Peer) -> maps:get({Id,Peer},maps:get(refused,S,#{}),0)>now_ms() end,
+    Candidates=[P || P <- Available,not Refused(P)]++[P || P <- Available,Refused(P)],
     Missing=?UPSTREAM_LIMIT-length(Connected),
     ToSeek=case length(Candidates)<Missing of true -> Peers--Confirmed--Connected;false -> [] end,
     Next=ensure_search(Pub,ToSeek,S),
@@ -528,7 +532,8 @@ listened(Peer,Key,#{<<"attempt">> := Attempt}=V,#{providers := Providers}=S) ->
     end.
 
 admit(Peer,Key,#{<<"incarnation">> := Inc,<<"attempt">> := Attempt}=V,#{providers := Providers}=S) ->
-    case {provider_source(Key,Inc,S),maps:is_key({publish,Peer,Key},maps:get(contracts,S))} of
+    {Source0,_}=ba_stream_routing:unwire(Key),
+    case {provider_source(Source0,Inc,S),maps:is_key({publish,Peer,Source0},maps:get(contracts,S))} of
         {{ok,#{offer := #{incarnation := Inc}}=Source},true} when map_size(Providers)<16 ->
             Pending=maps:remove({Peer,Key},maps:get(pending_listeners,S,#{})),
             start_provider({Peer,Key},Attempt,V,Source,S#{pending_listeners => Pending});
@@ -564,7 +569,8 @@ provider_source(Key,Inc,#{sources := Sources,subscriptions := Subs}=S) ->
             end
     end.
 
-start_provider({Peer,Key}=ProviderKey,Attempt,V,#{pid := Source,offer := #{profiles := #{channel := D}}},#{providers := Providers}=S) ->
+start_provider({Peer,Wire}=ProviderKey,Attempt,V,#{pid := Source,offer := #{profiles := #{channel := D}}},#{providers := Providers}=S) ->
+    {Key,_}=ba_stream_routing:unwire(Wire),
     R = #{source => Key,attempt => Attempt,descriptor => D,listen => V},
     case media((worker(provider,Peer,Key,R))#{source_pid => Source,held => maps:get(<<"held">>,V,false)}) of
         {ok,Pid} ->
@@ -597,7 +603,7 @@ listen(#{intent := #{source_key := Key},incarnation := Inc,attempt := Attempt}=R
        #{<<"public">> := Public,<<"ice">> := Sdp}) ->
     Peer=upstream(R),
     Held=maps:get(initially_held,R,false),
-    case ba_stream_routing:send(Peer,<<"listen:",Key/binary>>,
+    case ba_stream_routing:send(Peer,<<"listen:",(ba_stream_routing:wire(Key,Inc))/binary>>,
             fun() -> ba_stream_format:listen(Inc,Attempt,Public,Sdp,Held) end) of
         undefined -> R;
         V -> (maps:without([answer],R))#{listen => V,resend_at => now_ms()+?RESEND_MS}
@@ -608,13 +614,13 @@ resend(#{subscriptions := Subs}=S) ->
     Resend=fun
         (_,#{intent := #{source_key := Key},listen := V,resend_at := At,media := M}=R)
                 when is_pid(M),At=<Now,not is_map_key(answer,R) ->
-            ba_stream_routing:send(upstream(R),<<"listen:",Key/binary>>,fun() -> V end),R#{resend_at := Now+?RESEND_MS};
+            ba_stream_routing:send(upstream(R),<<"listen:",(ba_stream_routing:wire(Key,maps:get(incarnation,R,<<>>)))/binary>>,fun() -> V end),R#{resend_at := Now+?RESEND_MS};
         (_,R) -> R
     end,
     S#{subscriptions := maps:map(Resend,Subs),audio_paths => maps:map(Resend,maps:get(audio_paths,S,#{}))}.
 %% No longer listening to Peer's Key: the publisher closes its side.
 withdraw(#{intent := #{source_key := Key}}=R) ->
-    ba_stream_routing:send(upstream(R),<<"listen:",Key/binary>>,fun() -> null end).
+    ba_stream_routing:send(upstream(R),<<"listen:",(ba_stream_routing:wire(Key,maps:get(incarnation,R,<<>>)))/binary>>,fun() -> null end).
 
 upstream(#{upstream := Peer}) -> Peer;
 upstream(#{intent := #{device := Peer}}) -> Peer.
@@ -625,15 +631,16 @@ answered(Peer,Key,V,#{subscriptions := Subs}=S) ->
     Attempt=maps:get(<<"attempt">>,V),
     Paths=[{{path,Id,P},R} || {{Id,P},R} <- maps:to_list(maps:get(audio_paths,S,#{}))],
     case [{Id,R} || {Id,#{intent := #{source_key := K},attempt := A}=R} <- maps:to_list(Subs)++Paths,
-            upstream(R)=:=Peer,K=:=Key,A=:=Attempt,is_pid(maps:get(media,R))] of
+            upstream(R)=:=Peer,ba_stream_routing:wire(K,maps:get(incarnation,R,<<>>))=:=Key,A=:=Attempt,is_pid(maps:get(media,R))] of
         [{Id,R}] ->
             case V of
-                #{<<"refused">> := _} when is_tuple(Id) ->
+                #{<<"refused">> := Reason0} when is_tuple(Id) ->
                     {path,Parent,RoutePeer}=Id,
                     _=close_receiver(Id,R),
-                    retry_path(Parent,RoutePeer,S#{audio_paths => maps:remove({Parent,RoutePeer},maps:get(audio_paths,S,#{}))});
+                    retry_path(Parent,RoutePeer,refused_by(Parent,RoutePeer,Reason0,
+                        S#{audio_paths => maps:remove({Parent,RoutePeer},maps:get(audio_paths,S,#{}))}));
                 #{<<"refused">> := Reason} ->
-                    Next=retry_path(Id,Peer,put_sub(Id,(close_receiver(Id,R))#{error => Reason},S)),
+                    Next=retry_path(Id,Peer,refused_by(Id,Peer,Reason,put_sub(Id,(close_receiver(Id,R))#{error => Reason},S))),
                     case alternate_path(Id,Next) of
                         {Other,Path} -> promote_path(Id,Other,Path,Next);
                         none -> Next
@@ -702,6 +709,13 @@ open_path(Id,Peer,R,S) ->
             put_sub({path,Id,Peer},Path#{state := opening,media := Pid,monitor => Ref},S);
         _ -> retry_path(Id,Peer,S)
     end.
+
+%% A full Device cannot take this stream for a while; the listener asks others first.
+refused_by(Id,Peer,<<"capacity">>,S) ->
+    Now=now_ms(),
+    Live=maps:filter(fun(_,Until) -> Until>Now end,maps:get(refused,S,#{})),
+    S#{refused => Live#{{Id,Peer} => Now+?REFUSED_MS}};
+refused_by(_,_,_,S) -> S.
 
 retry_path(Id,Peer,S) ->
     Retry=maps:get(path_retry,S,#{}),
@@ -914,11 +928,11 @@ stop_contract({Direction,Peer,Key},S) ->
                 end
             end,maps:get(subscriptions,Next)),Next#{subscriptions := Subs};
         publish ->
-            Next=S#{pending_listeners => maps:remove({Peer,Key},maps:get(pending_listeners,S,#{}))},
-            case maps:find({Peer,Key},maps:get(providers,Next)) of
-                {ok,R} -> close_provider({Peer,Key},R,contract_changed,Next);
-                error -> Next
-            end
+            Match=fun({P,Wire}) -> P=:=Peer andalso element(1,ba_stream_routing:unwire(Wire))=:=Key end,
+            Next=S#{pending_listeners => maps:filter(fun(K,_) -> not Match(K) end,maps:get(pending_listeners,S,#{}))},
+            lists:foldl(fun({PK,R},Acc) ->
+                case Match(PK) of true -> close_provider(PK,R,contract_changed,Acc);false -> Acc end
+            end,Next,maps:to_list(maps:get(providers,Next)))
     end.
 disconnect_all(S) -> stop_matching(fun(_) -> true end,S).
 persist(S) ->
@@ -964,14 +978,15 @@ snapshot_view(S) ->
     Offers=[O#{device => Peer,source_key => Key} || {{Peer,Key},O} <- maps:to_list(maps:get(offers,S))],
     Providers=maps:get(providers,S),
     #{subscriptions => Subs,offers => Offers,publications => map_size(maps:get(sources,S)),
-      providers => map_size(Providers),provider_status => [#{peer => P,source => K} || {P,K} <- maps:keys(Providers)],
+      providers => map_size(Providers),provider_status => [#{peer => P,source => element(1,ba_stream_routing:unwire(K))} || {P,K} <- maps:keys(Providers)],
       rejected => maps:get(rejected,S),suspended => maps:get(suspended,S),diagnostics => ba_diagnostics:view(S),
       input_paths => input_paths(S)}.
 
 input_paths(S) ->
     [#{ssrc => Ssrc,conn => Conn,peer => Peer,path => Path} ||
-        {Pid,{Ssrc,Conn,{Peer,Key,_},_}} <- maps:to_list(maps:get(route_inputs,S,#{})),
+        {Pid,{Ssrc,Conn,{Peer,Wire,_},_}} <- maps:to_list(maps:get(route_inputs,S,#{})),
         {receiver,_,#{intent := #{device := Origin},incarnation := Inc}} <- [transport(Pid,S)],
+        {Key,_} <- [ba_stream_routing:unwire(Wire)],
         Known <- [maps:get({Origin,Key,Inc},maps:get(peer_paths,S,#{}),#{})],
         Path <- [maps:get(Peer,Known,case Peer=:=Origin of true -> [Origin];false -> [] end)]].
 
@@ -1021,7 +1036,8 @@ mark_fresh(Pid,Fresh,Map) ->
         (K,R,{Acc,Hits}) -> {Acc#{K => R},Hits}
     end,{#{},[]},Map).
 
-sought(Peer,Key,#{<<"origin">> := Origin,<<"incarnation">> := Inc,<<"search">> := Search,<<"depth">> := Depth},S) ->
+sought(Peer,Wire,#{<<"origin">> := Origin,<<"incarnation">> := Inc,<<"search">> := Search,<<"depth">> := Depth},S) ->
+    {Key,_}=ba_stream_routing:unwire(Wire),
     Pub={Origin,Key,Inc},
     HasContract=maps:is_key({publish,Peer,Key},maps:get(contracts,S,#{})),
     HasCap=map_size(maps:get(providers,S,#{}))<16,
@@ -1029,7 +1045,7 @@ sought(Peer,Key,#{<<"origin">> := Origin,<<"incarnation">> := Inc,<<"search">> :
         {{ok,_},true,true} ->
             notify_seekers(Pub,Key,add_seeker(Pub,Peer,Search,S));
         {_,true,true} ->
-            _=ba_stream_routing:send(Peer,<<"feed:",Key/binary>>,fun() -> ba_stream_format:feed(Origin,Inc,Search,<<"capacity">>,[]) end),
+            _=ba_stream_routing:send(Peer,<<"feed:",(ba_stream_routing:wire(Key,Inc))/binary>>,fun() -> ba_stream_format:feed(Origin,Inc,Search,<<"capacity">>,[]) end),
             S1=add_seeker(Pub,Peer,Search,S),
             forward_seek(Peer,Pub,Key,Search,Depth,S1);
         _ ->
@@ -1056,7 +1072,8 @@ forward_seek(From,Pub,_Key,Search,Depth,S) when Depth<?MAX_SEARCH_DEPTH ->
     end;
 forward_seek(_,_,_,_,_,S) -> S.
 
-fed(Peer,Key,#{<<"origin">> := Origin,<<"incarnation">> := Inc,<<"status">> := Status}=V,S) ->
+fed(Peer,Wire,#{<<"origin">> := Origin,<<"incarnation">> := Inc,<<"status">> := Status}=V,S) ->
+    {Key,_}=ba_stream_routing:unwire(Wire),
     Pub={Origin,Key,Inc},
     Path=maps:get(<<"path">>,V,case Peer=:=Origin of true -> [Origin];false -> [] end),
     Paths=maps:get(peer_paths,S,#{}),
@@ -1090,7 +1107,7 @@ source_path({Origin,Key,Inc}=Pub,S) ->
                 intent := #{device := O,source_key := K}} <- maps:values(maps:get(subscriptions,S,#{}))++
                     maps:values(maps:get(audio_paths,S,#{})),I=:=Inc,O=:=Origin,K=:=Key],
             Candidates=[Path++[Self] || {Worker,{Ssrc,Conn,{Peer,K,_},_}} <- maps:to_list(maps:get(route_inputs,S,#{})),
-                K=:=Key,lists:member(Worker,Fresh),maps:get(Ssrc,Active,undefined)=:=Conn,
+                K=:=ba_stream_routing:wire(Key,Inc),lists:member(Worker,Fresh),maps:get(Ssrc,Active,undefined)=:=Conn,
                 Path <- [maps:get(Peer,Paths,[])],valid_path(Origin,Peer,Path,Self),length(Path)<8],
             case Candidates of [First|_] -> First;[] -> [] end
     end.
@@ -1103,14 +1120,14 @@ refresh_feed_paths(#{self_id := Self,subscriptions := Subs,sources := Sources}=S
     Changed=[{Pub,Path} || {Pub,Path} <- maps:to_list(Current),maps:get(Pub,Old,[]) =/= Path],
     lists:foldl(fun({{Origin,Key,Inc}=Pub,Path},Acc) ->
         [send_feed(Peer,Pub,fresh(),Path) || {{Peer,K},#{listen := #{<<"incarnation">> := I}}} <-
-            maps:to_list(maps:get(providers,Acc,#{})),K=:=Key,I=:=Inc],
+            maps:to_list(maps:get(providers,Acc,#{})),K=:=ba_stream_routing:wire(Key,Inc),I=:=Inc],
         notify_seekers({Origin,Key,Inc},Key,Acc)
     end,S#{local_paths => Current},Changed);
 refresh_feed_paths(S) -> S.
 
 send_feed(Peer,{Origin,Key,Inc},Search,Path) ->
     Status=case Path=/=[] andalso not lists:member(Peer,Path) of true -> <<"confirmed">>;false -> <<"capacity">> end,
-    ba_stream_routing:send(Peer,<<"feed:",Key/binary>>,
+    ba_stream_routing:send(Peer,<<"feed:",(ba_stream_routing:wire(Key,Inc))/binary>>,
         fun() -> ba_stream_format:feed(Origin,Inc,Search,Status,Path) end).
 
 ensure_search({Origin,_,_}=Pub,Neighbours,S) ->
@@ -1154,7 +1171,7 @@ send_due_seeks(#{searches := Searches,subscriptions := Subs}=S,Now) ->
                 case [P || P <- Pending,lists:member(P,Peers)] of
                     [Peer|Rest] ->
                         Ref=make_ref(),
-                        ba_gossip:direct(Peer,<<"seek:",Key/binary>>,ba_stream_format:seek(Origin,Inc,Search,Depth),
+                        ba_gossip:direct(Peer,<<"seek:",(ba_stream_routing:wire(Key,Inc))/binary>>,ba_stream_format:seek(Origin,Inc,Search,Depth),
                             {{Origin,Key,Inc},Ref}),
                         %% Pace from processing, so a busy gossip mailbox cannot release a burst.
                         maps:remove(retry,R#{pending := Rest,sent := [Peer|Sent],next := {awaiting,Ref}});
