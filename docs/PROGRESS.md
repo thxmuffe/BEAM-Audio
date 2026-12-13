@@ -1,5 +1,26 @@
 # Current implementation and validation
 
+## Debug-off traffic and peer loss — 2026-12-13
+
+The headless 50-Device CLI run (including Monitor, target four, actual mean
+6.28 neighbours) recorded 1,500 samples in 30 seconds. With debug off and no
+audio there were 132 outgoing envelopes totalling 82,912 bytes, no periodic
+health publications and no recorded river or neighbour broadcasts. This is
+an idle baseline. Transport counts exclude ICE overhead and native audio.
+
+After measurement the test killed a Device with 12 neighbours, then joined
+a new identity. All 50 final chat histories contained exactly one copy of
+each message sent before loss, after loss and by the newcomer. The test
+checks eventual history, not time to delivery or uninterrupted connectivity.
+The run cleaned up its own Devices and fixtures. Evidence is in
+builds/test-artifacts/gossip-load-yn0feig8/idle.json.
+
+All 40 gossip EUnit checks passed. The 10,000-node simulation reached all
+9,999 receivers with one publisher link cut (29,999 handoffs). A separate
+test confirmed that a reconnect replays the latest response setting and a
+delayed older revision cannot undo it. Loss without a reconnect remains open.
+No production forwarding or neighbour settings changed.
+
 ## Quiet report comparison — 2026-12-13
 
 Two independent 50-Device CLI Sessions including the Monitor used local

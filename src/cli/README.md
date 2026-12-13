@@ -401,6 +401,7 @@ run the following opt-in checks.
 
 ```sh
 python3 tests/control/gossip-load.py --devices 50 --seconds 30
+python3 tests/control/gossip-load.py --devices 50 --seconds 30 --debug-off
 BA_GOSSIP_NODES=10000 rebar3 eunit --module=ba_gossip_tests
 ```
 
@@ -411,10 +412,17 @@ neighbour target four and a common time window across all Device recorders.
 Use multiples of 15 seconds. The script stops its Devices and writes totals,
 per-Device counts and reductions per report under builds/test-artifacts.
 
-The second runs a lightweight single-VM simulation inside the gossip suite.
+The debug-off variant records one quiet window on the current build, then
+kills a highly connected test peer and joins a fresh replacement. It checks
+all final chat histories for three messages spanning that change. See
+`idle.json` in the printed artifact directory. The traffic window ends before
+the first test message.
+
+The last command runs a lightweight single-VM simulation inside the gossip suite.
 It passes signed records through the gossip callbacks on a four-link ring
 with shortcuts. BA_GOSSIP_NODES controls the simulated size (default 1,000).
-This measures forwarding and coverage without running a VM per Device.
+It checks forwarding and coverage with all links up and with one link removed
+at the publisher, without running a VM per Device.
 
 ## Many Devices: `beamaudio devices COUNT`
 

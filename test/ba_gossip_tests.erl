@@ -678,6 +678,30 @@ a_wish_is_open_until_answered_test() ->
         flush()
     end).
 
+%% A peer misses two changes while disconnected. A new path should replay
+%% only the latest signed revision, even if an old packet arrives afterwards.
+reconnect_repairs_missed_setting_test() ->
+    with_state([<<"B">>],fun(Origin,_) ->
+        #{id := Author,context := #{session := Session}}=Origin,
+        Topic= <<"response_setting">>,
+        Change=fun(Ms,S) ->
+            cast({make,session,Topic,#{<<"response_ms">> => Ms,<<"automatic">> => false}},S)
+        end,
+        First=Change(350,Origin),
+        {<<"B">>,#{<<"record">> := Old}}=udp(),
+        Receiver=river(<<"B">>,Old,Origin#{id := <<"receiver">>}),
+        ets:delete(ba_direct_path,{neighbour,<<"B">>}),
+        Latest=Change(400,Change(5000,First)),
+        ?assertEqual(none,udp()),
+        Key={Author,Session,Topic},
+        ?assertMatch(#{value := #{<<"response_ms">> := 350}},maps:get(Key,maps:get(records,Receiver))),
+        ets:insert(ba_direct_path,{{neighbour,<<"B">>},true}),
+        {noreply,_}=ba_gossip:handle_info({path_connected,<<"B">>},Latest),
+        [{_,#{<<"kind">> := <<"river">>,<<"record">> := New}}]=pushed(),
+        Repaired=river(<<"B">>,Old,river(<<"B">>,New,Receiver)),
+        ?assertEqual(maps:get(Key,maps:get(records,Latest)),maps:get(Key,maps:get(records,Repaired)))
+    end).
+
 %% One publication, many independent gossip states in one VM. Real signing,
 %% verification, duplicate suppression and forwarding. Four fake ICE agents
 %% connect a ring with two shortcuts per node, without sockets or media.
@@ -689,17 +713,24 @@ gossip_scale_test_() ->
         Id=binary:copy(<<"1">>,32),
         Chat=#{<<"level">> => <<"trace">>,<<"text">> => ba_audio_trace:text(W),<<"trace">> => W},
         ?assertEqual({4,4},simulate(N,{make,self,<<"health:",Id/binary>>,W})),
-        ?assertEqual({N-1,4+3*(N-1)},simulate(N,{make,session,<<"chat:",Id/binary>>,Chat}))
+        Message={make,session,<<"chat:",Id/binary>>,Chat},
+        ?assertEqual({N-1,4+3*(N-1)},simulate(N,Message)),
+        %% Lose both directions of one edge at the publisher.
+        ?assertEqual({N-1,4+3*(N-1)-2},simulate(N,Message,[1,2]))
     end}.
 
-simulate(N,Message) ->
+simulate(N,Message) -> simulate(N,Message,[]).
+simulate(N,Message,Cut) ->
     with_state([<<"1">>,<<"2">>,<<"3">>,<<"4">>],fun(Origin,_) ->
         %% Swap the four transport destinations for each simulated sender.
         Agents=[ets:lookup_element(ba_direct_path,integer_to_binary(I),2) || I <- lists:seq(1,4)],
         Start=maps:get(id,Origin),
         Nodes=list_to_tuple([Start|[integer_to_binary(I) || I <- lists:seq(2,N)]]),
         Step=trunc(math:sqrt(N)),
-        Links=fun(I) -> [1+((I-1+N+D) rem N) || D <- [-1,1,-Step,Step]] end,
+        Links=fun(I) ->
+            Ns=[1+((I-1+N+D) rem N) || D <- [-1,1,-Step,Step]],
+            case lists:member(I,Cut) of true -> Ns--Cut;false -> Ns end
+        end,
         Empty=Origin#{private := undefined},
         simulate(queue:in({1,Message},queue:new()),#{},Nodes,Links,Agents,Empty,Origin,0)
     end).
@@ -711,7 +742,8 @@ simulate(Q,States,Nodes,Links,Agents,Empty,Origin,Sent) ->
             Neighbours=Links(I),
             ets:delete_all_objects(ba_direct_path),
             Peers=[element(J,Nodes) || J <- Neighbours],
-            ets:insert(ba_direct_path,lists:zip(Peers,Agents)++[{{neighbour,P},true} || P <- Peers]),
+            ets:insert(ba_direct_path,lists:zip(Peers,lists:sublist(Agents,length(Peers)))++
+                       [{{neighbour,P},true} || P <- Peers]),
             State=case Event of
                 {make,_,_,_} -> cast(Event,Origin);
                 {datagram,_,_} ->

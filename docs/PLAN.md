@@ -4,9 +4,11 @@
 
 Measured quiet reports on 50 headless CLI Devices at neighbour target four.
 Outgoing gossip bytes fell 98.06% with debug enabled. A single-VM forwarding
-test also passed at 10,000 simulated nodes with four links each. Next exercise
-joins and broken paths, and measure traffic with debug off. Keep current
-forwarding until missed revisions can be detected and repaired. Then evaluate
+test also passed at 10,000 simulated nodes with four links each. Debug-off
+idle traffic, abrupt loss of a 12-link peer, a replacement join and revision
+replay on reconnect are now covered. Next simulate a missed revision while
+links stay connected. Keep current forwarding until that gap can be detected
+and repaired within a measured traffic budget. Then evaluate
 three priority levels in topic definitions and selective forwarding.
 
 Direct links are individual hops. Relays distribute each publication separately.
