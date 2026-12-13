@@ -176,7 +176,9 @@ def trial(mode, count, seconds, home, port, clock):
         status = json.loads(run("status", "--json"))
         assert len(status) == count and all(d["running"] and d["debug"] == debug for d in status)
         names = [d["name"] for d in status]
-        print(mode, "settled, mean degree", sum(degrees)/count, flush=True)
+        print(mode, "settled, degree mean", sum(degrees)/count, "min", min(degrees), "max", max(degrees), flush=True)
+        # The target is 4; no Device may hold more than twice that many neighbours.
+        assert max(degrees) <= 8, Counter(degrees)
         with ThreadPoolExecutor(5) as pool:
             list(pool.map(lambda n: measure(n, "--start", "--sources", "network", "--interval", "1000"), names))
             start = time.time_ns() // 1000
@@ -200,6 +202,7 @@ def trial(mode, count, seconds, home, port, clock):
         total = sum(rows, Counter())
         result = dict(mode=mode, devices=count, seconds=seconds, target=4,
                       degree_histogram=dict(Counter(degrees)), mean_degree=sum(degrees)/count,
+                      min_degree=min(degrees), max_degree=max(degrees),
                       totals=dict(total), per_device=rows)
         print(mode, dict(total), flush=True)
         if mode in ("full", "selective"):

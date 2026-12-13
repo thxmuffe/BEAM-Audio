@@ -221,11 +221,11 @@ neighbour(_,_,_,S) -> S.
 
 available(Peer,#{active := Active,target := Target,startup := Start}) ->
     Requested = case Start of #{requested := R} -> R;_ -> #{} end,
-    %% Both ends count an edge. Leave room for arrivals after this Device
+    %% Both ends count an edge. Never more than twice the target; leave room for arrivals after this Device
     %% finishes its own search, or a full small mesh cannot grow.
     not ba_device_state:blocked(Peer) andalso
         (maps:is_key(Peer,Active) orelse maps:is_key(Peer,Requested) orelse
-         map_size(Active)+map_size(Requested)<3*Target).
+         map_size(Active)+map_size(Requested)<2*Target).
 
 accept_neighbour(Peer,#{active := Active,target := Target,session := Session}=S) ->
     case maps:is_key(Peer,Active) of

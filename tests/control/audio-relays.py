@@ -69,7 +69,10 @@ def trial(home, output, target, url, clock):
         (output / f"{target}-paths.json").write_text(json.dumps(rows, indent=2))
         time.sleep(5)
         after = graph("after")
-        return summarise(before, after, rows)
+        summary = summarise(before, after, rows)
+        # No Device may carry more than twice the target in neighbours.
+        assert summary["max_degree"] <= 2 * target, summary
+        return summary
     finally:
         run("kill", "device", "--all", "--yes")
 
@@ -137,7 +140,8 @@ def summarise(before, after, rows):
         rates[provider, src] += (end[key] - start[key]) / seconds
     uploads = [round(rates[src, src]) for src in sorted(sources)]
     assert all(uploads) and len(relays) == 2 * (COUNT - 2)
-    return dict(mean_degree=round(mean(len(d["neighbours"]) for d in nodes.values()), 2),
+    degrees = [len(d["neighbours"]) for d in nodes.values()]
+    return dict(mean_degree=round(mean(degrees), 2), min_degree=min(degrees), max_degree=max(degrees),
                 streams=len(relays), mean_relays=round(mean(relays), 2), max_relays=max(relays),
                 source_packets_per_second=uploads,
                 relay_packets_per_second=round(sum(v for (p,s),v in rates.items() if p != s)),
