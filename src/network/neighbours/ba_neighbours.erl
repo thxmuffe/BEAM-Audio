@@ -1,7 +1,7 @@
 %% Neighbour discovery, admission, presence and repair. These transitions
 %% run in the Session owner, which saves and publishes the resulting view.
 -module(ba_neighbours).
--export([initial/0,info/2,introduction/3,callback/4,neighbour/4,refresh/1,encounter/2,forget/2,
+-export([default_target/0,initial/0,info/2,introduction/3,callback/4,neighbour/4,refresh/1,encounter/2,forget/2,
          discovery_status/1,search_status/1,known/1,contacts/1]).
 
 -define(SEARCH_MS,20000).
@@ -18,10 +18,12 @@
 %% Devices this one has dealt with, most recent first.
 -define(ENCOUNTERED,64).
 
+default_target() -> 7.
+
 initial() ->
     #{encountered => [],contacts => [],active => #{},present => [],receptions => #{},
       startup => waiting,searched => false,retry_ms => ?RETRY_MIN_MS,retry => undefined,
-      target => min(?CONTACTS,max(1,ba_settings:app(neighbour_target,4)))}.
+      target => min(?CONTACTS,max(1,ba_settings:app(neighbour_target,default_target())))}.
 
 %% The signed author is a Reception address in this Session. The response
 %% goes to that Device, independently of the gossip hops that found us.

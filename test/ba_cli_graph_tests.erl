@@ -25,6 +25,11 @@ joined_needs_presence_reports_and_a_neighbour_test() ->
     Missing=G#{<<"coverage">> := #{<<"missing">> => [<<"c">>]}},
     ?assertMatch(#{<<"Devices reported to the Monitor">> := [_,<<"no report from C">>]},failed(ba_cli_graph:checks(joined,Missing,#{}))).
 
+settled_uses_monitor_target_test() ->
+    G=graph([{<<"a">>,D,<<"direct">>} || D <- [<<"b">>,<<"c">>,<<"d">>,<<"e">>,<<"f">>,<<"g">>,<<"h">>]]),
+    ?assertMatch(#{<<"Neighbour search converged (7 each)">> := _},failed(ba_cli_graph:checks(settled,G,#{}))),
+    ?assertEqual(#{},failed(ba_cli_graph:checks(settled,G,#{target => 4}))).
+
 settled_needs_the_neighbour_target_direct_links_and_clocks_test() ->
     Ring=[{<<"a">>,<<"b">>,<<"direct">>},{<<"b">>,<<"c">>,<<"direct">>},{<<"c">>,<<"d">>,<<"direct">>},{<<"d">>,<<"e">>,<<"server">>}],
     Problems=failed(ba_cli_graph:checks(playing,device(graph(Ring),<<"c">>,fun(R) ->

@@ -3,7 +3,6 @@
 %% returns (published state only); each check names the Devices that fail it.
 -module(ba_cli_graph).
 -export([checks/3]).
--define(NEIGHBOUR_TARGET,4).  % ba_neighbours searches until a Device has this many.
 -define(LISTENED_MS,1000).    % consecutive audio that counts as having listened
 -define(RETRY_SHARE,0.01).    % packet re-requests per received packet
 
@@ -30,7 +29,7 @@ joined(G,C) ->
 %% converged and stopped), one group over direct links, every clock synchronized.
 settled(G,C) ->
     {_,Devices,Expected}=parts(G,C),
-    Target=min(?NEIGHBOUR_TARGET,Expected-1),
+    Target=min(maps:get(target,C,ba_neighbours:default_target()),Expected-1),
     Short=[fmt("~ts: ~b",[label(G,D),length(N)]) || {D,R} <- maps:to_list(Devices),
            N <- [maps:get(<<"neighbours">>,R,[])],length(N)<Target],
     Direct=[{A,B} || #{<<"a">> := A,<<"b">> := B,<<"route">> := <<"direct">>} <- edges(<<"neighbour_graph">>,G)],

@@ -66,8 +66,10 @@ graph(Name,A) ->
             ba_cli:emit(maps:get(<<"result">>,ba_cli:request(Name,
                 #{<<"method">> => <<"session_connection_graph">>,<<"t_max_ms">> => Ms})));
         {ok,Until} ->
-            Monitor=maps:get(<<"device">>,ba_cli:request(Name,#{<<"method">> => <<"snapshot">>})),
-            Context=#{monitor => Monitor,expect => maps:get(expect,A,undefined)},
+            Snapshot=ba_cli:request(Name,#{<<"method">> => <<"snapshot">>}),
+            Search=maps:get(<<"neighbour_search">>,maps:get(<<"session">>,Snapshot),#{}),
+            Context=#{monitor => maps:get(<<"device">>,Snapshot),expect => maps:get(expect,A,undefined),
+                      target => maps:get(<<"target">>,Search,ba_neighbours:default_target())},
             Started=erlang:monotonic_time(millisecond),
             graph_until(Collect,Until,Context,Started,Started+ba_cli:timeout(#{timeout => maps:get(wait,A,"120s")}),1)
     end.

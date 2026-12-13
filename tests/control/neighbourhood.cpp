@@ -111,7 +111,7 @@ int main() {
     cout << fixed << setprecision(5)
          << "model,target,seed,mean_degree,max_degree,mean_hops,mean_furthest,p95_furthest,max_hops" << endl;
     for (int seed : {1,2,3}) {
-        for (int target : {4,8,9}) {
+        for (int target : {4,6,7,8,9}) {
             measure(joining(target, mt19937(seed)), "joining", target, seed);
             measure(fixedDegree(target, mt19937(seed)), "fixed", target, seed);
         }

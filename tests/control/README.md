@@ -23,7 +23,7 @@ c++ -std=c++17 -O3 tests/control/neighbourhood.cpp -o builds/test-artifacts/neig
 builds/test-artifacts/neighbourhood/sim > builds/test-artifacts/neighbourhood/results.csv
 ```
 
-For each of three seeds and targets 4, 8 and 9, every one of 10,000
+For each of three seeds and targets 4, 6, 7, 8 and 9, every one of 10,000
 vertices broadcasts once. Breadth-first search measures shortest paths
 to the other 9,999 vertices. A direct path counts as one hop. Subtract
 one for the number of intermediate relays. The furthest columns describe
