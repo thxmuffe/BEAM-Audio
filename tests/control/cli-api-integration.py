@@ -66,5 +66,5 @@ with tempfile.TemporaryDirectory(prefix='ba-cli-api-') as directory:
         assert run('inspect', 'device', '--devicename', 'api')['managed']['instance'] == original['managed']['instance']
         print('PASS: malformed calls, non-public methods and credentials are rejected; Device API errors reach the CLI', flush=True)
     finally:
-        subprocess.run([str(CLI), 'stop', 'device', '--all', '--timeout', '5s'],
+        subprocess.run([str(CLI), 'stop', 'device', '--all', '--yes', '--timeout', '5s'],
                        env=env, capture_output=True, timeout=30)

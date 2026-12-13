@@ -513,7 +513,8 @@ receive_packet(udp,Peer,#{<<"kind">> := Kind,<<"record">> := Data}=M,#{banned :=
               (Kind=:= <<"offer">> andalso byte_size(Data)=<1024) orelse
               (Kind=:= <<"want">> andalso byte_size(Data)=<128)) ->
     case lists:member(Peer,ba_direct_path:connected()) of
-        true -> repair(Kind,Data,Peer,inventory(S),S),S;
+        %% A sealed check from a connected Device is hearing it, even when nothing else is published.
+        true -> repair(Kind,Data,Peer,inventory(S),S),heard_from(Peer,S);
         false -> rejected(S)
     end;
 receive_packet(udp,Peer,#{<<"kind">> := <<"river">>,<<"record">> := Packet}=M,S) when map_size(M)=:=2 ->
@@ -750,8 +751,7 @@ forward_river(From,#{topic := Topic,value := V,packet := Packet}=Record,S) ->
     Peers=ba_direct_path:connected()--[From],
     {Count,Delay}=case ba_gossip_record:priority(Topic,V) of
         1 -> {length(Peers),0};
-        2 -> {2,20};
-        3 -> {1,80}
+        2 -> {2,20}
     end,
     case length(Peers)=<Count of
         true -> send_copies(<<"river">>,forwarded,Record,Peers,S),S;

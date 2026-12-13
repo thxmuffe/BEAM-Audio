@@ -28,9 +28,9 @@ def analyse(directory):
             if action == "duplicate":
                 duplicates[key[0]] += 1
 
-    assert sorted(k[:4] for k in senders) == [f"{p}{i:03}" for p in "123" for i in range(100)]
+    assert sorted(k[:4] for k in senders) == [f"{p}{i:03}" for p in "12" for i in range(100)]
     summary = {}
-    for p in "123":
+    for p in "12":
         times = defaultdict(list)
         missing = {}
         for key, (sender, start) in senders.items():

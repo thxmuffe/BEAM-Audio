@@ -1,6 +1,6 @@
 %% CLI presentation/lifecycle only. Device behavior and readiness live in OTP APIs.
 -module(ba_cli).
--export([main/2,spec/1,new_device/2,request/2,timeout/1,emit/1,session_source/1,list_origin/1]).
+-export([main/2,spec/1,new_device/2,request/2,timeout/1,emit/1,session_source/1,list_origin/1,selected/2]).
 -ifdef(TEST).
 -export([devices_plan/3,kill_process/1,kill_names/1]).
 -endif.
@@ -39,6 +39,10 @@ main(Args,Root) ->
 spec(Root) ->
     Common=[#{name => devicename,long => "-devicename",type => string},
             #{name => json,long => "-json",action => {store,true},default => false},
+            #{name => select,long => "-select",type => string,
+              help => "Devices whose name matches this regular expression (written /re/ or re), instead of --devicename."},
+            #{name => yes,long => "-yes",action => {store,true},default => false,
+              help => "Confirm a destructive command (stop, kill) that applies to more than one Device."},
             #{name => timeout,long => "-timeout",type => string,default => "120s"}],
     Device=fun(F,Extra) -> #{arguments => Extra,handler => fun(A) -> F(A) end} end,
     Kill=Device(fun kill/1,[#{name => all,long => "-all",action => {store,true},default => false}]),
@@ -196,8 +200,25 @@ list_devices(Name,A) ->
     case maps:get(json,A,false) of
         true ->
             R=request(Name,Timing#{<<"method">> => <<"session_devices">>}),
-            emit(maps:get(<<"result">>,R));
-        false -> ba_cli_monitor:print_once(Name,Timing)
+            Rows=maps:get(<<"result">>,R),
+            emit(case maps:find(select,A) of
+                {ok,Re} when is_list(Rows) -> [Row || Row <- Rows,selected(Re,maps:get(<<"name">>,Row,<<>>))];
+                _ -> Rows
+            end);
+        false -> ba_cli_monitor:print_once(Name,maps:merge(Timing,maps:with([select],A)))
+    end.
+%% --select: the Session answers a "devices" request with every Device's name
+%% (ba_quiescence); a Device is selected when its name matches the expression.
+selected(Re,Name) ->
+    Text=unicode:characters_to_list(Name),
+    try re:run(Text,pattern(Re),[unicode,{capture,none}])=:=match
+    catch error:_ -> fail(2,<<"--select is not a valid regular expression.">>) end.
+pattern([$/|Rest]=Re) -> case lists:last(Rest) of $/ -> lists:droplast(Rest);_ -> Re end;
+pattern(Re) -> Re.
+select_local(Re) ->
+    case [N || N <- ba_cli_store:names(),selected(Re,list_to_binary(N))] of
+        [] -> fail(1,#{error => no_matching_device,select => list_to_binary(Re)});
+        Ns -> Ns
     end.
 %% The standard Device with its web service; the front end is the product's, so
 %% --assets (or BA_WEB_ASSETS) names it. A running Device is used as it is.
@@ -425,6 +446,7 @@ inspect_device(A) ->
             end
     end.
 inspect_origin(#{devicename := _}=A) -> one_name(A);
+inspect_origin(#{select := _}=A) -> one_name(A);
 inspect_origin(_) ->
     case ba_cli_store:names() of
         [Name] -> Name;
@@ -603,14 +625,25 @@ call_device(A) ->
 
 stop(A,Method) ->
     Ns=case maps:get(all,A,false) of true -> ba_cli_store:names();false -> names(A) end,
+    confirmed(stop,Ns,A),
     emit(stop_names(Ns,Method,timeout(A))).
+%% A destructive command that reaches more than one Device needs --yes.
+confirmed(Verb,[_,_|_]=Ns,A) ->
+    case maps:get(yes,A,false) of
+        true -> ok;
+        false -> fail(2,#{error => confirmation_required,command => Verb,
+            devices => [list_to_binary(N) || N <- Ns],hint => <<"Add --yes to apply it to all of them.">>})
+    end;
+confirmed(_,_,_) -> ok.
 %% The OS processes themselves and everything they started, found by the random
 %% instance on their command line (so also one that is still starting or no
 %% longer answers), and their records, so nothing stale is left.
 kill(A) ->
-    emit([#{device => list_to_binary(N),state => kill_process(N)} || N <- kill_names(A)]).
+    Ns=kill_names(A),
+    confirmed(kill,Ns,A),
+    emit([#{device => list_to_binary(N),state => kill_process(N)} || N <- Ns]).
 kill_names(A) ->
-    case maps:get(all,A,false) orelse not maps:is_key(devicename,A) of
+    case maps:get(all,A,false) orelse not (maps:is_key(devicename,A) orelse maps:is_key(select,A)) of
         true -> ba_cli_store:names();false -> names(A)
     end.
 kill_process(N) ->
@@ -664,6 +697,8 @@ await_stopped(N,Until) ->
             false -> receive after 50 -> ok end,await_stopped(N,Until)
         end
     end.
+names(#{select := _,devicename := _}) -> fail(2,<<"Use --devicename or --select, not both.">>);
+names(#{select := Re}) -> select_local(Re);
 names(A) ->
     case maps:find(devicename,A) of
         {ok,N} -> Ns=string:split(N,",",all),case Ns=/=[] andalso lists:all(fun ba_cli_store:valid_name/1,Ns) of true -> lists:usort(Ns);false -> fail(2,<<"Use Device names of 1–48 letters/digits, underscore or dash."/utf8>>) end;

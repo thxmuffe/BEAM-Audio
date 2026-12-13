@@ -234,9 +234,15 @@ refresh_rates(Frames,Previous,Now) ->
         end
     end,#{},Frames).
 
-print_once(Name,Timing) ->
-    Frames=session_frames(Name,Timing,false,#{}),
+print_once(Name,Timing0) ->
+    {Select,Timing}=case maps:take(select,Timing0) of {Re,T} -> {Re,T};error -> {undefined,Timing0} end,
+    Frames=[selected_frame(Select,F) || F <- session_frames(Name,Timing,false,#{})],
     io:put_chars(render_frames(Frames,terminal_color(),false)).
+
+selected_frame(undefined,Frame) -> Frame;
+selected_frame(Re,#{<<"devices">> := Rows}=Frame) ->
+    Frame#{<<"devices">> := [R || R <- Rows,ba_cli:selected(Re,maps:get(<<"name">>,R,<<>>))]};
+selected_frame(_,Frame) -> Frame.
 
 session_frames(Name,Timing,Metrics,Names) ->
     Reply=monitor_request(Name,#{<<"method">> => <<"list_sessions">>}),

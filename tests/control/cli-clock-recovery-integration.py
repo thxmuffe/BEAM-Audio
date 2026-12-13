@@ -90,7 +90,7 @@ def main():
         print("PASS: a sender clock 6 h 48 min off Session time was re-anchored at the next UTC reading; "
               f"the listener played again ({after['packets'] - before['packets']} packets since the shift)")
     finally:
-        subprocess.run([str(CLI), "kill", "device", "--all"], cwd=ROOT, env=env, capture_output=True, timeout=60)
+        subprocess.run([str(CLI), "kill", "device", "--all", "--yes"], cwd=ROOT, env=env, capture_output=True, timeout=60)
         reception.terminate()
         sntp.close() if hasattr(sntp, "close") else None
         shutil.rmtree(home, ignore_errors=True)

@@ -132,7 +132,7 @@ Devices and services running instead. Runtime logs
 are also copied
 into each result's `runtime-logs/` directory, without identities/settings.
 Use `BA_CLI_HOME="$PWD/builds/intermediates/session-load-runtime"` with the CLI
-to inspect these test Devices. `beamaudio kill device --all` with that environment
+to inspect these test Devices. `beamaudio kill device --all --yes` with that environment
 stops just these Devices; touching `stop-services` in that directory stops the
 local fixtures. The next test performs both automatically.
 

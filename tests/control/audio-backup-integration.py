@@ -372,7 +372,7 @@ def main():
                   "kept that primary on restoration, with uninterrupted playback", flush=True)
     finally:
         try:
-            subprocess.run([str(CLI), "kill", "device", "--all"], cwd=ROOT, env=env,
+            subprocess.run([str(CLI), "kill", "device", "--all", "--yes"], cwd=ROOT, env=env,
                            capture_output=True, timeout=60, check=True)
         finally:
             sntp.close()

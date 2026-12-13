@@ -141,7 +141,7 @@ with tempfile.TemporaryDirectory(prefix='ba-cli-session-memory-') as directory:
         assert returned['device'] == identity and session_id in returned['contacts']['sessions']
         print('PASS: explicit CLI Join remembers the same Session without changing Device identity', flush=True)
     finally:
-        subprocess.run([str(CLI), 'stop', 'device', '--all', '--timeout', '5s'],
+        subprocess.run([str(CLI), 'stop', 'device', '--all', '--yes', '--timeout', '5s'],
                        env=env, capture_output=True, timeout=30)
         reception.terminate()
         reception.wait(timeout=10)

@@ -41,3 +41,7 @@ ui_test() ->
     ?assertEqual(["status","--web"],n(["--web"])),
     ?assertEqual(["web","--devicename","x"],n(["--devicename","x","--ui"])),
     ?assertEqual(["web","--web-port","8799"],n(["--ui","--web-port","8799"])).
+
+yes_is_a_switch_not_a_value_test() ->
+    ?assertEqual(["stop","device","--all","--yes"],n(["--all","--yes","stop"])),
+    ?assertEqual(["kill","--yes","--all"],n(["--yes","--all","kill"])).

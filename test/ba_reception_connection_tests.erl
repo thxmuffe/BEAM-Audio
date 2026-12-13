@@ -1,7 +1,9 @@
 -module(ba_reception_connection_tests).
 -include_lib("eunit/include/eunit.hrl").
 
-bounded_delivery_test() ->
+%% Own process: these use it as the owner, and its mailbox must be empty.
+bounded_delivery_test_() -> {spawn,fun bounded_delivery/0}.
+bounded_delivery() ->
     URL = <<"wss://reception.example/reception">>,
     Frame = iolist_to_binary(json:encode(#{op => <<"delivery">>,from => <<"peer">>,
         mailbox => <<"cap">>,payload => #{session => <<"session">>}})),
@@ -24,7 +26,9 @@ reception_url_validation_test() ->
         <<"wss://user:secret@reception.example/reception">>, <<"wss://reception.example/reception#secret">>,
         <<"wss://reception.example/reception?x=y">>, <<"wss://reception.example/other">>, <<"not a URL">>]].
 
-registration_refresh_reopens_mailboxes_and_recovers_on_timeout_test() ->
+%% Own process: these use it as the owner, and its mailbox must be empty.
+registration_refresh_reopens_mailboxes_and_recovers_on_timeout_test_() -> {spawn,fun registration_refresh_reopens_mailboxes_and_recovers_on_timeout/0}.
+registration_refresh_reopens_mailboxes_and_recovers_on_timeout() ->
     URL= <<"wss://reception.example/reception">>, Ref=make_ref(),
     S=#{owner => self(),url => URL,conn => self(),stream => stream,ready => true,
         boxes => #{<<"cap">> => <<"session">>},watch => [],online => [],lookups => #{},

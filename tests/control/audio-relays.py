@@ -71,7 +71,7 @@ def trial(home, output, target, url, clock):
         after = graph("after")
         return summarise(before, after, rows)
     finally:
-        run("kill", "device", "--all")
+        run("kill", "device", "--all", "--yes")
 
 
 def main():

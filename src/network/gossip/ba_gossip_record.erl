@@ -74,7 +74,6 @@ valid(Author,Subject,Topic,Value,Session) ->
 %% Subject, lifetime, validation, delivery and retention live with each topic.
 %% Most topics flow through the river and retain their newest revision.
 %% Local forwarding policy. Never trust a priority supplied on the wire.
-priority(<<"chat:",_/binary>>,#{<<"level">> := <<"trace">>}) -> 3;
 priority(<<"chat:",_/binary>>,_) -> 2;
 priority(_,_) -> 1.
 

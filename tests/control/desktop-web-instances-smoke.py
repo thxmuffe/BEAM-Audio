@@ -31,5 +31,5 @@ with tempfile.TemporaryDirectory() as directory:
             assert response.status == 200
         print('PASS: two actual web Devices have distinct identities and ports; stopping one leaves the other serving; no Session or audio hardware.')
     finally:
-        subprocess.run([str(root/'scripts/cli/beamaudio'), 'stop', 'device', '--all', '--timeout', '10s'],
+        subprocess.run([str(root/'scripts/cli/beamaudio'), 'stop', 'device', '--all', '--yes', '--timeout', '10s'],
             env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)

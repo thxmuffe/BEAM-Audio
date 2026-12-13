@@ -70,5 +70,5 @@ with tempfile.TemporaryDirectory(prefix='ba-inspect-policy-') as directory:
             'Don\'t must refuse again', refused_again.stdout, refused_again.stderr)
         print('PASS: Inspect Don\'t refused the log, Always allowed it, Don\'t refused it again.')
     finally:
-        subprocess.run([str(CLI), 'kill', 'device', '--all'], cwd=ROOT, env=env, capture_output=True, timeout=60)
+        subprocess.run([str(CLI), 'kill', 'device', '--all', '--yes'], cwd=ROOT, env=env, capture_output=True, timeout=60)
         reception.terminate()

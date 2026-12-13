@@ -104,6 +104,9 @@ with tempfile.TemporaryDirectory(prefix='ba-cli-session-') as directory:
         assert len(listing) == 4, listing
         assert any(' | test1 | ' in row['name'] for row in listing), listing
         assert any(' | test2 | ' in row['name'] for row in listing), listing
+        # --select asks the Session and keeps the Devices whose name matches.
+        picked = run('list', '--all', '--json', '--select', '/ test1 /')
+        assert len(picked) == 1 and ' | test1 | ' in picked[0]['name'], picked
         table = run('list', '--die-off', '2000', '--t-max', '12000', scalar=True)
         assert 'Renamed by admin' in table and 'Response time:' in table, table
         assert 'Mic' in table and 'Speaker' in table and 'Connected' in table, table
@@ -139,7 +142,7 @@ with tempfile.TemporaryDirectory(prefix='ba-cli-session-') as directory:
         assert run('inspect', 'device', '--devicename', observer_name)['session']['state'] == 'authorized'
         invitation_file.unlink()
         assert monitor()['state'] == 'authorized', 'active membership required another invitation'
-        run('stop', 'device', '--all')
+        run('stop', 'device', '--all', '--yes')
         assert not list(Path(directory).glob('*/running.json'))
         print('CLI Session smoke passed: loopback admission, invitation, shared readiness, scoped inspection, teardown; no audio.')
     finally:

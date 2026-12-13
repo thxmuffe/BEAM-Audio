@@ -358,7 +358,7 @@ beamaudio new device --devicename test2 --joinsession "$invitation" --enable bro
 beamaudio wait device --devicename test1,test2 --until audio-flowing --timeout 120s
 beamaudio inspect device --devicename test1
 beamaudio inspect session --sessionid "$session"
-beamaudio stop device --all
+beamaudio stop device --all --yes
 ```
 
 Play some ordinary system audio while checking broadcast. `speaker` receives
@@ -438,9 +438,10 @@ degrees minus one for every receiver.
 
 Priority 1 is the default for control and other river topics. Relays send
 immediately to all other neighbours. Priority 2 (chat) sends immediately to
-two and waits 21–40 ms for the rest. Priority 3 (diagnostic chat traces)
-sends immediately to one and waits 81–160 ms for the rest. A relay skips a
-waiting neighbour only when it receives that exact record from it. Publishers
+two and waits 21–40 ms for the rest, diagnostic chat traces included. There
+is no slower third class: in a 50-Device loopback test it saved 3.3% more
+copies and added 139 ms to full delivery. A relay skips a waiting neighbour
+only when it receives that exact record from it. Publishers
 send immediately to all neighbours. Local health reports stay local.
 
 The latency comparison interleaves 100 equal-length chat probes per priority
@@ -745,7 +746,7 @@ under `clock.offset_policy.ready` and the measured average under
 `clock.offset_policy.measurement_count`. New Sessions default to 1,500 ms; existing
 Session values are retained. This display does not require `--metrics`.
 `stop device --devicename ba-monitor-SESSION_ID`
-leaves the gathering; `stop device --all` includes managed observers.
+leaves the gathering; `stop device --all --yes` includes managed observers.
 
 Meters describe samples at a stage of the audio path. Use `meter_age_ms` and
 `meter_stage` with `peak_db` and `rms_db` to judge freshness and where the level
@@ -901,7 +902,7 @@ teardown. `kill device ...` ends the runtime processes and their children at onc
 command line, so also one that is frozen or still starting, and removes their
 process records. Bare `kill` and
 `kill device` both select all local CLI Devices; `--devicename NAME` narrows the
-selection, while `--all` explicitly selects all. The older `kill device --all`
+selection, while `--all` explicitly selects all. The older `kill device --all --yes`
 form still works. On Windows it asks the Device to end itself.
 `--all` affects only this CLI's managed names. Stopping a Device preserves its Session return intent and privileges.
 Names, identity and Device audio settings/history remain. Run `new device`
@@ -1096,6 +1097,15 @@ remains user-led.
 - `measure --counters [--all]` is `statistics` (the packet counters); the other
   `measure` switches are the opt-in sampling. `statistics` remains an alias.
 
-Not built yet: wildcards in `--devicename`, `--yes` for many-Device
-destructive verbs, `start`, `sleep`, `new invitation`.
+`stop` and `kill` that reach more than one Device (`--all`, a name list, or
+`kill` with several local Devices running) refuse with `confirmation_required`
+and list the Devices; add `--yes` to apply them.
+
+`--select /REGEX/` selects Devices by a regular expression on their names, in
+place of `--devicename`. For local verbs it matches the local Devices; for
+`list` it filters the Session's own answers (every Device reports its name to
+the `devices` request), so a remote Device is found by name without a new
+protocol. `--select` with `--devicename` is refused; no match is `no_matching_device`.
+
+Not built yet: `start`, `sleep`, `new invitation`.
 `beamaudio --help` prints the grammar and examples.

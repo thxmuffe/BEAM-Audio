@@ -65,6 +65,17 @@ with tempfile.TemporaryDirectory(prefix='ba-cli-check-') as directory:
         run('wait', 'device', '--devicename', 'test1,test2', '--until', 'endpoint', '--timeout', '1s')
         failure = run('wait', 'device', '--devicename', 'test1,test2', '--until', 'ready', '--timeout', '100ms', ok=False)
         assert json.loads(failure.stderr)['error'] == 'readiness_timeout'
+        # Stopping more than one Device needs --yes; nothing stops without it.
+        refused = run('stop', 'device', '--all', ok=False)
+        assert json.loads(refused.stderr)['error'] == 'confirmation_required', refused.stderr
+        assert run('inspect', 'device', '--devicename', 'test2')['device'] == two['device']
+        # --select picks Devices by a regular expression on their names.
+        assert run('inspect', 'device', '--select', '/^test2$/')['device'] == two['device']
+        both = run('stop', 'device', '--select', '^test', ok=False)
+        assert json.loads(both.stderr)['error'] == 'confirmation_required', both.stderr
+        none = run('inspect', 'device', '--select', '^nothing', ok=False)
+        assert json.loads(none.stderr)['error'] == 'no_matching_device', none.stderr
+        run('inspect', 'device', '--select', '^test', '--devicename', 'test1', ok=False)
         run('get', 'session', '--devicename', 'test1', ok=False)
         run('get', 'invitation', '--devicename', 'test1', ok=False)
         run('stop', 'device', '--devicename', 'test1')
@@ -76,10 +87,10 @@ with tempfile.TemporaryDirectory(prefix='ba-cli-check-') as directory:
         assert again['managed']['instance'] != one['managed']['instance']
         assert again['session']['state'] == 'idle' and not any(again['consent'].values())
         run('kill', 'device', '--devicename', 'test1')
-        run('stop', 'device', '--all')
+        run('stop', 'device', '--all', '--yes')
         assert not list(Path(directory).glob('*/running.json'))
         assert not list(Path(directory).glob('*/launch.json'))
         print('CLI smoke passed: independent VMs, protected local API, identity isolation, readiness, stop/kill; no audio/Session.')
     finally:
         # Every Device this check may have started, including ones a failed step launched.
-        subprocess.run([str(CLI), 'kill', 'device', '--all'], env=env, capture_output=True, timeout=25)
+        subprocess.run([str(CLI), 'kill', 'device', '--all', '--yes'], env=env, capture_output=True, timeout=25)

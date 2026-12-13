@@ -7,12 +7,13 @@ Outgoing gossip bytes fell 98.06% with debug enabled. A single-VM forwarding
 test also passed at 10,000 simulated nodes with four links each. Debug-off
 idle traffic, abrupt loss of a 12-link peer, a replacement join and revision
 replay on reconnect are now covered. Open links now check retained river state every
-ten seconds with one rotating neighbour. Three priorities now control relay forwarding.
+ten seconds with one rotating neighbour. Two priorities control relay forwarding.
 Normal chat and trace traffic defer some copies and suppress confirmed
 duplicates. Control remains immediate. All 300 probes reached all 49
 receivers on loopback. Priority 3 saved only 3.32% more copies than 2
-and added 139 ms on average to full delivery. Discuss its delay before
-changing defaults. Next compare latency and copies with realistic link
+and added 139 ms on average to full delivery, so it was removed (owner
+decision, 2026-12-13): control is priority 1, all chat including traces is 2.
+Next compare latency and copies with realistic link
 delay and loss before widening selective forwarding.
 
 The 10,000-Device simulations favour testing target eight against four.

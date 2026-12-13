@@ -9,6 +9,10 @@ command_parser_and_no_restore_command_test() ->
     [?assertMatch({ok,_,_,#{handler := _}},argparse:parse(Args,Spec,#{progname => "beamaudio"}))
         || Args <- [["kill"],["kill","--all"],["kill","--devicename","one"],
                     ["kill","device"],["kill","device","--all"],["list"]]],
+    ?assertMatch({ok,#{yes := true,all := true},_,_},
+        argparse:parse(["stop","device","--all","--yes"],Spec,#{progname => "beamaudio"})),
+    ?assertMatch({ok,#{yes := false},_,_},
+        argparse:parse(["stop","device","--all"],Spec,#{progname => "beamaudio"})),
     ?assertMatch({ok,#{state := true,deviceid := "1234"},_,_},
         argparse:parse(["inspect","device","--deviceid","1234","--state"],Spec,#{progname => "beamaudio"})),
     ?assertMatch({ok,#{tail := 32000},_,_},
@@ -109,3 +113,9 @@ kill_clears_stale_record_test() ->
         case Old of false -> os:unsetenv("BA_CLI_HOME");_ -> os:putenv("BA_CLI_HOME",Old) end,
         file:del_dir_r(Home)
     end.
+
+select_matches_names_by_regular_expression_test() ->
+    ?assert(ba_cli:selected("^test",<<"test1">>)),
+    ?assert(ba_cli:selected("/^test[12]$/",<<"test2">>)),
+    ?assertNot(ba_cli:selected("^test1$",<<"test2">>)),
+    ?assertThrow({cli_error,2,_},ba_cli:selected("(",<<"x">>)).

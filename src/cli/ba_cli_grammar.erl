@@ -52,7 +52,7 @@ find_verb(Args) ->
         none -> flag_verb(Args,[])
     end.
 first_word([],_) -> none;
-first_word(["--"++_=Switch,Value|Rest],Seen) when Value=/=[],hd(Value)=/=$-,Switch=/="--all" ->
+first_word(["--"++_=Switch,Value|Rest],Seen) when Value=/=[],hd(Value)=/=$-,Switch=/="--all",Switch=/="--yes",Switch=/="--json" ->
     first_word(Rest,[Value,Switch|Seen]);
 first_word([A|Rest],Seen) ->
     case lists:member(A,?VERBS) of
@@ -114,10 +114,11 @@ help() ->
     "  (none), --local        the default local Device\n"
     "  --devicename NAME      Devices by name (comma separated)\n"
     "  --deviceid ID          one Device by ID\n"
+    "  --select /REGEX/       Devices whose name matches (local Devices, or the Session's with list)\n"
     "  --all                  every Device in scope\n\n"
     "Verbs:\n"
     "  new [device|monitor|session]   a Device; a monitoring Device that plays no audio; a Session\n"
-    "  stop | kill                    end a Device cleanly | force-kill it\n"
+    "  stop | kill                    end a Device cleanly | force-kill it (more than one Device needs --yes)\n"
     "  join LINK | leave              join a Session | leave it\n"
     "  status | list | get | measure | inspect   read\n"
     "  monitor                        live table of the Session\n"

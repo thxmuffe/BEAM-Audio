@@ -259,7 +259,7 @@ def main():
         return data.get("result", data)
 
     if home.exists():
-        subprocess.run([BEAMAUDIO, "kill", "device", "--all"], env=env, capture_output=True)
+        subprocess.run([BEAMAUDIO, "kill", "device", "--all", "--yes"], env=env, capture_output=True)
         load.stop_previous_services(home)
         shutil.rmtree(home)
     home.mkdir(parents=True, mode=0o700)
@@ -352,9 +352,9 @@ def main():
         return status
     finally:
         if args.keep_running:
-            print(f"Devices still running: BA_CLI_HOME={home} beamaudio kill device --all")
+            print(f"Devices still running: BA_CLI_HOME={home} beamaudio kill device --all --yes")
         else:
-            subprocess.run([BEAMAUDIO, "kill", "device", "--all"], env=env, capture_output=True, timeout=300)
+            subprocess.run([BEAMAUDIO, "kill", "device", "--all", "--yes"], env=env, capture_output=True, timeout=300)
             load.stop_previous_services(home)
         services_log.close()
 

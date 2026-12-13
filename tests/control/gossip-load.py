@@ -41,7 +41,7 @@ def test_cli(directory, mode):
                  '_ -> binary:encode_hex(crypto:strong_rand_bytes(16)) end,')],
             "ba_gossip_record": [
                 ('priority(<<"chat:",_/binary>>,_) -> 2;',
-                 'priority(<<"chat:",P,_/binary>>,#{<<"text">> := <<"probe ",P,_/binary>>}) when P >= $1,P =< $3 -> P-$0;\n'
+                 'priority(<<"chat:",P,_/binary>>,#{<<"text">> := <<"probe ",P,_/binary>>}) when P >= $1,P =< $2 -> P-$0;\n'
                  'priority(<<"chat:",_/binary>>,_) -> 2;')],
             "ba_gossip": [
                 ('measure_gossip(Action,Scope,Topic,Packet,Copies) ->',
@@ -183,8 +183,8 @@ def trial(mode, count, seconds, home, port, clock):
             end = start + seconds * 1000000
             if mode == "latency":
                 for i in range(100):
-                    for j in range(3):
-                        priority = 1 + (i + j) % 3
+                    for j in range(2):
+                        priority = 1 + (i + j) % 2
                         send(names[i % count], f"probe {priority}{i:03}")
                     if i % 20 == 19:
                         print(i + 1, "messages per priority sent", flush=True)
@@ -216,7 +216,7 @@ def trial(mode, count, seconds, home, port, clock):
             result["churn"] = churn(run, status, graph, url)
         return result
     finally:
-        run("kill", "device", "--all")
+        run("kill", "device", "--all", "--yes")
 
 
 def compare(output):

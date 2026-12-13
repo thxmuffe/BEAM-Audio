@@ -12,7 +12,7 @@ settings (session-load.config: the broadcast is the engine's own tone), then:
                                                           each, one direct group, clocks synced
     beamaudio control --devicename device-N --onair false
     beamaudio monitor --output graph --until silent       no streams left
-    beamaudio kill device --all                           before the next run
+    beamaudio kill device --all --yes                           before the next run
 
 Without audio (above 100 Devices) the graph step is --until settled. Each
 step's output is saved; shared background resource sampling runs throughout.
@@ -156,7 +156,7 @@ def main():
     env = dict(os.environ, BA_CLI_HOME=str(home), BA_DEFAULT_SETTINGS=str(HERE / "session-load.config"))
     # Stop only this test's previous runtimes, before removing their state.
     if home.exists():
-        subprocess.run([BEAMAUDIO, "kill", "device", "--all"], env=env, capture_output=True, check=True)
+        subprocess.run([BEAMAUDIO, "kill", "device", "--all", "--yes"], env=env, capture_output=True, check=True)
         stop_previous_services(home)
         shutil.rmtree(home)
     home.mkdir(parents=True, mode=0o700)
@@ -239,9 +239,9 @@ def main():
                     shutil.copy2(log, target)
             # Also on failure or Ctrl-C: hundreds of runtimes must not outlive the run.
             if args.keep_running:
-                print(f"Devices still running; stop them with BA_CLI_HOME={home} beamaudio kill device --all", flush=True)
+                print(f"Devices still running; stop them with BA_CLI_HOME={home} beamaudio kill device --all --yes", flush=True)
             else:
-                subprocess.run([BEAMAUDIO, "kill", "device", "--all"], env=env, capture_output=True, timeout=600)
+                subprocess.run([BEAMAUDIO, "kill", "device", "--all", "--yes"], env=env, capture_output=True, timeout=600)
                 stop_previous_services(home)
 
 

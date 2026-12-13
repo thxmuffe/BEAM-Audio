@@ -1,5 +1,15 @@
 # Current implementation and validation
 
+## Two forwarding priorities — 2026-12-13
+
+Trace chat no longer has its own slow class: control stays priority 1 and all
+chat, traces included, is priority 2. The measurements below that mention
+priority 3 are history. A repair digest from a connected Device now counts as
+hearing it, so a quiet Session (debug off) still meets; `session-membership`
+passes 5 of 5 runs (it passed 1 of 4). `ba_reception_connection_tests` run in
+their own process, since they use the eunit process as owner and its mailbox is
+not empty after other tests.
+
 ## Stream setup names the publication — 2026-12-13
 
 `tests/control/audio-relays.py` (16 audio Devices, two independent broadcasters,

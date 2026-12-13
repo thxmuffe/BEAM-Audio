@@ -122,7 +122,7 @@ with tempfile.TemporaryDirectory(prefix="ba-measurements-") as directory:
         print(f"PASS: approved opt-in sampling, send/receive metadata, {count} volatile records, "
               "custom values, pagination, stop retention, Device-kill cleanup and bounded gossip after three Devices join")
     finally:
-        subprocess.run([str(CLI), "kill", "device", "--all"], env=env, cwd=ROOT,
+        subprocess.run([str(CLI), "kill", "device", "--all", "--yes"], env=env, cwd=ROOT,
                        capture_output=True, timeout=40)
         reception.terminate()
         reception.wait(timeout=10)
