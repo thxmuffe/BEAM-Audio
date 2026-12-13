@@ -10,6 +10,10 @@
 -export([init/1,handle_call/3,handle_cast/2,handle_info/2,terminate/2,format_status/1]).
 
 -define(MAX_PPM,500).
+%% A sending Device whose engine clock disagrees with Session time by more than
+%% this re-anchors it at the next reading (a host clock that stopped or jumped,
+%% e.g. in sleep, would otherwise stamp every packet hours in the past).
+-define(STEP_NS,250000000).
 %% A probe slower than this was delayed by a busy VM (on iPhone the VM shares the
 %% app's CPU with the UI): its midpoint is not the engine's time; skip it.
 -define(MAX_PROBE_NS,5000000).
@@ -124,12 +128,17 @@ handle_call({command,C},{Caller,_}=From,#{next := Id}=S) ->
         _ -> ok
     end,
     %% Events about a stream or connection go to whoever started it.
+    Captures=case C of
+        #{op := start_capture,ssrc := Started} -> (maps:get(captures,S,#{}))#{Started => true};
+        #{op := stop_capture,ssrc := Stopped} -> maps:remove(Stopped,maps:get(captures,S,#{}));
+        _ -> maps:get(captures,S,#{})
+    end,
     Listeners=case C of
         #{op := Op,ssrc := Ssrc} when Op=:=start_capture;Op=:=start_speaker -> (maps:get(listeners,S))#{{ssrc,Ssrc} => Caller};
         #{op := connect,conn := Conn} -> (maps:get(listeners,S))#{{conn,Conn} => Caller};
         _ -> maps:get(listeners,S)
     end,
-    {noreply,S#{next := Id+1,calls := (maps:get(calls,S))#{Id => {caller,From}},listeners := Listeners}}.
+    {noreply,S#{next := Id+1,calls := (maps:get(calls,S))#{Id => {caller,From}},listeners := Listeners,captures => Captures}}.
 %% The Device's clock read UTC (ba_clock, every few minutes or after a resume
 %% or network change): map the engine's clock to it once. Nothing polls between.
 handle_cast({clock_synced,IntervalMs},S) -> {noreply,clock_probe(1,[],IntervalMs,S)};
@@ -266,7 +275,11 @@ replied({clock_probe,Sent,N,IntervalMs,Samples0},{ok,#{internal_ns := Internal,s
     case {N<?PROBES,lists:sort(Samples)} of
         {true,_} -> clock_probe(N+1,Samples,IntervalMs,S);
         {false,[]} -> S;
-        {false,[{_,I,G,Nat}|_]} -> async(clock_map(I,G,Nat,IntervalMs,S),clock_mapped,S#{revision := maps:get(revision,S)+1})
+        {false,[{_,I,G,Nat}|_]} ->
+            Step=maps:size(maps:get(captures,S,#{}))>0 andalso is_integer(Nat) andalso abs(G-Nat)>?STEP_NS,
+            [logger:notice("Audio clock stepped by ~b ms: this Device's engine stamped audio ~b ms off Session time",
+                 [(G-Nat) div 1000000,abs(G-Nat) div 1000000]) || Step],
+            async(clock_map(I,G,Nat,IntervalMs,Step,S),clock_mapped,S#{revision := maps:get(revision,S)+1})
     end;
 replied(clock_mapped,{ok,_},S) -> S.
 
@@ -312,12 +325,14 @@ map_clock(first,S) ->
 clock_probe(N,Samples,IntervalMs,S) -> async(#{op => clock},{clock_probe,erlang:monotonic_time(nanosecond),N,IntervalMs,Samples},S).
 %% The engine keeps Session time continuous and takes up the difference
 %% evenly until the next reading (IntervalMs).
-clock_map(Internal,Global,Native,IntervalMs,S) ->
+clock_map(Internal,Global,Native,IntervalMs,S) -> clock_map(Internal,Global,Native,IntervalMs,false,S).
+clock_map(Internal,Global,Native,IntervalMs,Step,S) ->
     PPM=case Native of
+        _ when Step -> 0.0;
         undefined -> 0.0;
         _ -> float(max(-?MAX_PPM,min(?MAX_PPM,(Global-Native)/IntervalMs)))
     end,
-    #{op => clock_map,internal_ns => Internal,session_ns => Global,correction_ppm => PPM,revision => maps:get(revision,S)}.
+    #{op => clock_map,internal_ns => Internal,session_ns => Global,correction_ppm => PPM,step => Step,revision => maps:get(revision,S)}.
 probe(S) ->
     Sent=erlang:monotonic_time(nanosecond),
     {ok,#{internal_ns := Internal,session_ns := Native}}=sync(#{op => clock},S),

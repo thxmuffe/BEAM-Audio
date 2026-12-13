@@ -5,7 +5,7 @@
 %% command arguments and their validation belong to the Device API below.
 methods() -> lists:usort(client_methods()++[
     <<"monitor">>,<<"session_devices">>,<<"readiness">>,<<"configuration">>,<<"capabilities">>,
-    <<"config">>,<<"network_changed">>,<<"audio_lifecycle">>,<<"audio_engine_refresh">>,<<"record_speaker">>,<<"record_speaker_stop">>,<<"audio_streams">>,<<"interrupt_audio">>]).
+    <<"config">>,<<"test_clock_shift">>,<<"network_changed">>,<<"audio_lifecycle">>,<<"audio_engine_refresh">>,<<"record_speaker">>,<<"record_speaker_stop">>,<<"audio_streams">>,<<"interrupt_audio">>]).
 %% The one list of commands an app window may send (web, Mac, iOS, Windows).
 client_methods() ->
     [<<"measurements">>,<<"audio_diagnostics">>,<<"answer_consent">>,<<"playback_step">>,<<"rename_session">>,<<"list_sessions">>,<<"new_session">>,<<"close_session">>,<<"snapshot">>,<<"create_session">>,<<"join_session">>,<<"leave_session">>,
@@ -123,6 +123,13 @@ command(#{<<"method">> := <<"audio_streams">>}) ->
     end;
 %% Owner-local fault injection, timed entirely in native code. Signalling,
 %% clocks, other Devices and the backup connections keep running.
+%% Test fault injection (owner-local; the engine refuses it unless started with
+%% BA_ENGINE_TEST_HOOKS): move the engine's clock map by `ms`, then read UTC again.
+command(#{<<"method">> := <<"test_clock_shift">>,<<"ms">> := Ms}) when is_integer(Ms) ->
+    case record(#{op => test_clock_shift,ns => Ms*1000000}) of
+        {ok,_} -> ba_clock:resync(explicit),ok;
+        Error -> Error
+    end;
 command(#{<<"method">> := <<"interrupt_audio">>,<<"ssrc">> := Ssrc,<<"duration_ms">> := Ms}=R)
         when is_integer(Ssrc),Ssrc>=0,Ssrc=<16#ffffffff,is_integer(Ms),Ms>=1,Ms=<5000 ->
     interrupt_audio(R,Ssrc,Ms);

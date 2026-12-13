@@ -49,9 +49,11 @@ class Clock {
     }
     // The first mapping sets the offset; later ones keep Session time continuous
     // at "now" and change only the rate (Erlang's correction converges slowly).
-    void update(int64_t internal, int64_t session, double ppm) {
+    // `step` re-anchors at once (the first-mapping case): used when the map has
+    // drifted far from UTC (a host clock that stopped or jumped).
+    void update(int64_t internal, int64_t session, double ppm, bool step = false) {
         int64_t h0 = internal, s0 = session;
-        if (ready_.load()) {
+        if (ready_.load() && !step) {
             h0 = int64_t(host_now_ns());
             map(uint64_t(h0), s0);
         }
@@ -63,6 +65,12 @@ class Clock {
         seq_.fetch_add(1, std::memory_order_release);
     }
     bool ready() const { return ready_.load(); }
+    // Tests only: move the map as if the host clock had stalled or jumped.
+    void shift(int64_t ns) {
+        seq_.fetch_add(1, std::memory_order_acq_rel);
+        session0_.store(session0_.load(std::memory_order_relaxed) + ns, std::memory_order_relaxed);
+        seq_.fetch_add(1, std::memory_order_release);
+    }
 };
 
 // A straight line from stream position to Session time: frame `pos` plays (or

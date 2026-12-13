@@ -417,8 +417,15 @@ struct Engine {
             const bool mapped = clock.map(now, session);
             return {{"internal_ns", now}, {"session_ns", mapped ? json(session) : json(nullptr)}};
         }
+        if (op == "test_clock_shift") {
+            // Fault injection for tests; refused unless the engine was started with it.
+            if (!std::getenv("BA_ENGINE_TEST_HOOKS")) fail("test hooks are not enabled");
+            clock.shift(c.at("ns").get<int64_t>());
+            return json::object();
+        }
         if (op == "clock_map") {
-            clock.update(c.at("internal_ns").get<int64_t>(), c.at("session_ns").get<int64_t>(), c.at("correction_ppm").get<double>());
+            clock.update(c.at("internal_ns").get<int64_t>(), c.at("session_ns").get<int64_t>(), c.at("correction_ppm").get<double>(),
+                         c.value("step", false));
             return {{"revision", c.at("revision")}};
         }
         if (op == "connect") return connect(c);

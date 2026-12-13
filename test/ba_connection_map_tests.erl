@@ -245,3 +245,13 @@ endpoint(Role,Peer,Attempt,Held,Sent) ->
     #{<<"role">> => Role,<<"peer">> => Peer,<<"attempt">> => Attempt,<<"ssrc">> => 1,
       <<"open">> => true,<<"connected">> => true,<<"held">> => Held,
       <<"native">> => [#{<<"audio_sent">> => Sent,<<"audio_send_errors">> => 0}]}.
+
+late_speaker_is_flagged_in_the_reported_levels_test() ->
+    Level=#{<<"peak_db">> => -96.0,<<"rms_db">> => -96.0,<<"meter_age_ms">> => 200},
+    Device=fun(Late,Packets) -> #{<<"audio">> => #{<<"levels">> => #{<<"speaker">> => Level},
+        <<"speakers">> => [#{<<"late">> => Late,<<"packets">> => Packets}]}} end,
+    Levels=ba_connection_map:reported_levels(#{devices => #{<<"phone">> => Device(49408,0),<<"mac">> => Device(0,8000),
+                                                           <<"mostly_played">> => Device(30,8000)}}),
+    ?assertMatch(#{<<"speaker">> := #{<<"late">> := true,<<"peak_db">> := -96.0}},maps:get(<<"phone">>,Levels)),
+    ?assertEqual(false,maps:is_key(<<"late">>,maps:get(<<"speaker">>,maps:get(<<"mac">>,Levels)))),
+    ?assertEqual(false,maps:is_key(<<"late">>,maps:get(<<"speaker">>,maps:get(<<"mostly_played">>,Levels)))).

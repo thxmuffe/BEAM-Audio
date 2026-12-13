@@ -51,8 +51,20 @@ with_local_levels(#{neighbour_graph := #{nodes := Nodes},stream_graph := #{nodes
 %% Each reporting Device's meters, as sampled when it answered.
 reported_levels(Graph) ->
     maps:filter(fun(_,Levels) -> map_size(Levels)>0 end,
-        maps:map(fun(_,Device) -> maps:get(<<"levels">>,maps:get(<<"audio">>,Device,#{}),#{}) end,
-            maps:get(devices,Graph,#{}))).
+        maps:map(fun(_,Device) ->
+            Audio=maps:get(<<"audio">>,Device,#{}),
+            mark_late(maps:get(<<"levels">>,Audio,#{}),maps:get(<<"speakers">>,Audio,[]))
+        end,maps:get(devices,Graph,#{}))).
+
+%% A speaker that gets more late packets than it plays is silent for that
+%% reason: flag it so the monitor and UI say so instead of showing -96 dB.
+mark_late(Levels,Speakers) ->
+    Late=lists:sum([L || #{<<"late">> := L} <- Speakers,is_integer(L)]),
+    Played=lists:sum([P || #{<<"packets">> := P} <- Speakers,is_integer(P)]),
+    case Late>0 andalso Late>Played of
+        true -> Levels#{<<"speaker">> => (maps:get(<<"speaker">>,Levels,#{}))#{<<"late">> => true}};
+        false -> Levels
+    end.
 
 %% This Device's fresh meters (at most a second old), from its local graph section.
 own_levels() ->

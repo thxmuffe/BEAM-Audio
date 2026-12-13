@@ -514,6 +514,8 @@ device_status(<<"reported">>) -> "Reported";
 device_status(<<"idle">>) -> "Not connected";
 device_status(State) -> safe(State).
 
+%% More packets arriving late than played: say so, not just a silent meter.
+channel(#{<<"late">> := true},_,_) -> {"LATE",<<"error">>};
 channel(Entry,Running,Width) ->
     State=maps:get(<<"state">>,Entry,<<"unknown">>),
     Status=case State of

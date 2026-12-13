@@ -116,8 +116,14 @@ network_hints_preserve_clock_acquisition_and_live_media_test() ->
 %% A real process with no subscriptions or sources reports initial activity
 %% once and doesn't wake every 250 ms.
 idle_receiver_has_no_periodic_wakeup_test() ->
+    %% The receiver reads this Device's identity: give the test its own seed.
+    OldSeed=os:getenv("BA_IDENTITY_SEED"),os:putenv("BA_IDENTITY_SEED",lists:duplicate(64,$A)),
     {ok,Graph}=ba_local_graph:start_link(),
-    try idle_receiver_wakeups() after unlink(Graph),exit(Graph,shutdown) end.
+    try idle_receiver_wakeups()
+    after
+        unlink(Graph),exit(Graph,shutdown),
+        case OldSeed of false -> os:unsetenv("BA_IDENTITY_SEED");_ -> os:putenv("BA_IDENTITY_SEED",OldSeed) end
+    end.
 idle_receiver_wakeups() ->
     Parent=self(),
     Response=spawn(fun Loop() -> receive {'$gen_cast',{activity,_,_,_,_}=Msg} -> Parent ! Msg,Loop() end end),
