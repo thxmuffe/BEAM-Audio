@@ -72,6 +72,21 @@ class AudioCleanupTest(unittest.TestCase):
         self.assertTrue(run())
         self.assertEqual(calls[-2:], ["device-16 off air", "silent"])
 
+    def test_change_publisher_checks_playing_after_each_change(self):
+        calls = []
+        step = lambda name, *args: calls.append(name) or True
+        graph = lambda kind: calls.append(kind) or True
+        self.assertTrue(load.audio_phase(step, graph, "device-16", "5s", 0, "device-15"))
+        self.assertEqual(calls, ["device-16 on air", "playing", "device-15 on air", "playing",
+                                 "device-16 off air", "playing", "device-15 off air", "silent"])
+
+    def test_change_publisher_failure_still_stops_both(self):
+        calls = []
+        step = lambda name, *args: calls.append(name) or True
+        graph = lambda kind: calls.append(kind) or kind != "playing" or calls.count("playing") < 2
+        self.assertFalse(load.audio_phase(step, graph, "device-16", "5s", 0, "device-15"))
+        self.assertEqual(calls[-3:], ["device-16 off air", "device-15 off air", "silent"])
+
     def test_generated_settings_use_local_time_server_and_native_tone(self):
         with tempfile.TemporaryDirectory() as tmp:
             path = Path(tmp) / "session-load.config"

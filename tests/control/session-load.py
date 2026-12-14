@@ -12,6 +12,7 @@ settings (session-load.config: the broadcast is the engine's own tone), then:
                                                           each, one direct group, clocks synced
     beamaudio control --devicename device-N --onair false
     beamaudio monitor --output graph --until silent       no streams left
+    (--change-publisher: device-N-1 goes on air too, then device-N off air, each followed by the playing graph)
     beamaudio kill device --all --yes                           before the next run
 
 Without audio (above 100 Devices) the graph step is --until settled. Each
@@ -74,26 +75,42 @@ def step_object(out):
         return {}
 
 
-def audio_phase(step, graph, publisher, wait, play):
+def audio_phase(step, graph, publisher, wait, play, change=None):
+    """One Device on air; with change, a second joins it and the first then leaves,
+    each transition followed by the playing check (every listener, new publisher included)."""
+    def off(device):
+        stopped = step(f"{device} off air", "control", "--devicename", device,
+                       "--onair", "false", "--timeout", wait)
+        if not stopped:
+            # An unresponsive publisher cannot confirm stop; tear down
+            # that Device and its children, retaining its diagnostic files.
+            step(f"{device} kill after failed off air", "kill", "device",
+                 "--devicename", device, "--timeout", wait)
+        return stopped
+
+    on_air = [publisher] + ([change] if change else [])
+    stopped = True
     # Attempt off-air even when enabling/graph collection fails or raises.
     # Device homes and listeners remain available for diagnosis afterwards.
     try:
-        ok = step(f"{publisher} on air", "control", "--devicename", publisher,
-                  "--onair", "true", "--timeout", wait)
-        if ok:
-            time.sleep(play)
-            ok = graph("playing")
+        ok = True
+        for device in list(on_air):
+            ok = step(f"{device} on air", "control", "--devicename", device,
+                      "--onair", "true", "--timeout", wait)
+            if ok:
+                time.sleep(play)
+                ok = graph("playing")
+            if not ok:
+                break
+        if ok and change:
+            on_air.remove(publisher)
+            ok = off(publisher)
+            if ok:
+                time.sleep(play)  # the on-air flag reaches the report within about a second
+                ok = graph("playing")
     finally:
-        stopped = False
-        try:
-            stopped = step(f"{publisher} off air", "control", "--devicename", publisher,
-                           "--onair", "false", "--timeout", wait)
-        finally:
-            if not stopped:
-                # An unresponsive publisher cannot confirm stop; tear down
-                # that Device and its children, retaining its diagnostic files.
-                step(f"{publisher} kill after failed off air", "kill", "device",
-                     "--devicename", publisher, "--timeout", wait)
+        for device in on_air:
+            stopped = off(device) and stopped
     silent = graph("silent")
     return ok and stopped and silent
 
@@ -133,6 +150,8 @@ def main():
     parser.add_argument("--wait", type=int, default=180, help="seconds each step may take (default: 180)")
     parser.add_argument("--play", type=float, default=5, help="seconds of tone before the playing graph (default: 5)")
     parser.add_argument("--audio", action=argparse.BooleanOptionalAction, help="on-air steps (default: up to 100 Devices)")
+    parser.add_argument("--change-publisher", action="store_true",
+                        help="a second Device goes on air, then the first goes off air; the playing check follows each change")
     parser.add_argument("--loopback-ice", action="store_true", help="use real UDP on loopback; bypass interface discovery and public STUN")
     parser.add_argument("--max-gossip-sent", type=int, help="cap total sent gossip envelopes across all Devices, since startup")
     parser.add_argument("--max-gossip-received", type=int, help="cap total received gossip envelopes across all Devices, since startup")
@@ -141,6 +160,8 @@ def main():
     if any(n is not None and n < 0 for n in (args.max_gossip_sent, args.max_gossip_received)):
         parser.error("gossip caps must be non-negative")
     audio = args.devices <= 100 if args.audio is None else args.audio
+    if args.change_publisher and not (audio and args.devices >= 3):
+        parser.error("--change-publisher needs audio and at least 3 Devices")
     if not (2 <= args.devices <= 4096 and 1 <= args.wait <= 600):
         parser.error("use 2–4096 Devices and 1–600 seconds a step")
     if not (ROOT / "builds/intermediates/control/default/lib/ba_device/ebin/ba_session.beam").is_file():
@@ -224,7 +245,8 @@ def main():
                            *(["--enable", "speaker"] if audio else []), "--timeout", wait)
                   and graph("joined"))
             if ok and audio:
-                ok = audio_phase(step, graph, publisher, wait, args.play)
+                ok = audio_phase(step, graph, publisher, wait, args.play,
+                                 f"device-{args.devices - 1}" if args.change_publisher else None)
             elif ok:
                 ok = graph("settled")
             print(f"Step outputs: {output}", flush=True)

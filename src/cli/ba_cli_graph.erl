@@ -5,6 +5,7 @@
 -export([checks/3]).
 -define(LISTENED_MS,1000).    % consecutive audio that counts as having listened
 -define(RETRY_SHARE,0.01).    % packet re-requests per received packet
+-define(LOSS_SHARE,0.01).     % late packets, and missing frames, per received packet
 
 %% Context: monitor, the collecting Device (it plays nothing); expect, the
 %% number of Devices, or undefined for those present.
@@ -46,7 +47,7 @@ settled(G,C) ->
 %% listener's own counters and meter show it played the tone.
 playing(G,C) ->
     Devices=maps:get(<<"devices">>,G,#{}),
-    Publishers=[D || {D,R} <- maps:to_list(Devices),sent(R)>0],
+    Publishers=[D || {D,R} <- maps:to_list(Devices),maps:get(<<"on_air">>,maps:get(<<"audio">>,R,#{}),false)],
     Listeners=maps:keys(Devices)--[maps:get(monitor,C,none)|Publishers],
     Active=[{P,L} || #{<<"provider">> := P,<<"listener">> := L,<<"open">> := true,<<"held">> := false} <- edges(<<"stream_graph">>,G)],
     Reached=reach(Publishers,Active),
@@ -72,13 +73,15 @@ listened(R) ->
         Peak=<-90 -> <<"no tone measured at the native output">>;
         Longest<?LISTENED_MS -> fmt("no ~b ms of consecutive audio",[?LISTENED_MS]);
         true ->
-            case Sum(<<"retry_requests">>)>?RETRY_SHARE*Sum(<<"packets">>) of
-                true -> fmt("packet re-requests above ~b% of received packets",[round(100*?RETRY_SHARE)]);
-                false -> ok
+            Packets=Sum(<<"packets">>),
+            Over=fun(K) -> Sum(K)>?LOSS_SHARE*Packets end,
+            case {Over(<<"retry_requests">>),Over(<<"late">>),Over(<<"missing_frames">>)} of
+                {true,_,_} -> fmt("packet re-requests above ~b% of received packets",[round(100*?RETRY_SHARE)]);
+                {_,true,_} -> fmt("late packets above ~b% of received packets (~b late of ~b)",[round(100*?LOSS_SHARE),Sum(<<"late">>),Packets]);
+                {_,_,true} -> fmt("missing frames above ~b% of received packets (~b missing of ~b)",[round(100*?LOSS_SHARE),Sum(<<"missing_frames">>),Packets]);
+                _ -> ok
             end
     end.
-
-sent(R) -> lists:sum([maps:get(<<"sent">>,C,0) || C <- maps:get(<<"captures">>,maps:get(<<"audio">>,R,#{}),[])]).
 
 clock(none) -> <<"no clock in its report">>;
 clock(#{<<"error">> := E}) -> fmt("last time-server read failed: ~ts",[E]);

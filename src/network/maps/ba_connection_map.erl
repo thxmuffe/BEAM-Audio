@@ -213,7 +213,8 @@ valid_audio(A) when is_map(A) ->
         end,L)
     end,
     Levels=maps:get(<<"levels">>,A,#{}),
-    maps:with([<<"callbacks">>,<<"speakers">>,<<"captures">>,<<"levels">>],A)=:=A andalso
+    maps:with([<<"on_air">>,<<"callbacks">>,<<"speakers">>,<<"captures">>,<<"levels">>],A)=:=A andalso
+    is_boolean(maps:get(<<"on_air">>,A,false)) andalso
     valid_counter(maps:get(<<"callbacks">>,A,0)) andalso
     Rows(<<"speakers">>,8,?SPEAKER_COUNTERS) andalso
     Rows(<<"captures">>,4,?CAPTURE_COUNTERS) andalso
@@ -271,8 +272,9 @@ measurements() ->
 %% engine pushes the counters every second; nothing here asks the engine.
 audio() ->
     Counters=case engine_stats() of
-        {ok,#{audio := #{callbacks := Callbacks,speakers := Speakers,captures := Captures}}} ->
-            #{<<"callbacks">> => Callbacks,<<"speakers">> => [maps:with(?SPEAKER_COUNTERS,wire(R)) || R <- Speakers],
+        {ok,#{audio := #{callbacks := Callbacks,speakers := Speakers,captures := Captures}}=Stats} ->
+            %% Sent counters outlive a capture, so on air is the engine's own record of it.
+            #{<<"on_air">> => maps:get(on_air,Stats,false),<<"callbacks">> => Callbacks,<<"speakers">> => [maps:with(?SPEAKER_COUNTERS,wire(R)) || R <- Speakers],
               <<"captures">> => [maps:with(?CAPTURE_COUNTERS,wire(R)) || R <- Captures]};
         _ -> #{}
     end,

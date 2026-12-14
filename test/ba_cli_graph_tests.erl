@@ -48,7 +48,7 @@ playing_needs_open_paths_and_each_listener_playing_test() ->
             <<"levels">> => #{<<"speaker">> => #{<<"peak_db">> => -12.0}}},
             <<"audio_measurements">> => #{<<"speaker_start_ms">> => [#{<<"value">> => 600}]}} end) end,
         graph(Links),#{<<"b">> => 1,<<"c">> => 1}),
-    G1=device(device(G0,<<"a">>,fun(R) -> R#{<<"audio">> => #{<<"captures">> => [#{<<"sent">> => 90}]}} end),
+    G1=device(device(G0,<<"a">>,fun(R) -> R#{<<"audio">> => #{<<"on_air">> => true}} end),
               <<"m">>,fun(R) -> R#{<<"audio">> => #{}} end),
     Stream=fun(P,L,Open,Held) -> #{<<"provider">> => P,<<"listener">> => L,<<"open">> => Open,<<"held">> => Held} end,
     Playing=G1#{<<"stream_graph">> := #{<<"edges">> => [Stream(<<"a">>,<<"b">>,true,false),Stream(<<"b">>,<<"c">>,true,false)]}},
@@ -60,6 +60,14 @@ playing_needs_open_paths_and_each_listener_playing_test() ->
         <<"levels">> => #{<<"speaker">> => #{<<"peak_db">> => -12.0}}}} end),
     ?assertEqual(#{<<"Listeners playing">> => [<<"C: no 1000 ms of consecutive audio">>]},
                  failed(ba_cli_graph:checks(playing,Quiet,#{monitor => <<"m">>}))),
+    Lossy=fun(Field,Value) -> device(Playing,<<"c">>,fun(R) -> R#{<<"audio">> := #{<<"speakers">> => [maps:put(Field,Value,?SPEAKER)],
+        <<"levels">> => #{<<"speaker">> => #{<<"peak_db">> => -12.0}}}} end) end,
+    Context=#{monitor => <<"m">>},
+    ?assertEqual(#{},failed(ba_cli_graph:checks(playing,Lossy(<<"late">>,0),Context))),
+    ?assertEqual(#{<<"Listeners playing">> => [<<"C: late packets above 1% of received packets (5 late of 90)">>]},
+                 failed(ba_cli_graph:checks(playing,Lossy(<<"late">>,5),Context))),
+    ?assertEqual(#{<<"Listeners playing">> => [<<"C: missing frames above 1% of received packets (2 missing of 90)">>]},
+                 failed(ba_cli_graph:checks(playing,Lossy(<<"missing_frames">>,2),Context))),
     ?assertMatch(#{<<"No audio streams">> := [<<"2 stream links">>]},failed(ba_cli_graph:checks(silent,Playing,#{}))),
     ?assertEqual(#{},failed(ba_cli_graph:checks(silent,G1,#{}))).
 

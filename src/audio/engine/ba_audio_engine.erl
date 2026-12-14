@@ -200,7 +200,8 @@ event(#{event := <<"connection_snapshot">>,connections := Rows}=E,#{owner := und
     end,
     ok=ba_stall:engine(Audio),
     ok=ba_published_state:publish(ba_audio_connection_stats,
-        #{engine => self(),connections => Rows,audio => maps:get(audio,E,#{})},self()),
+        #{engine => self(),connections => Rows,audio => maps:get(audio,E,#{}),
+          on_air => maps:size(maps:get(captures,S,#{}))>0},self()),
     S#{trace_at => Now,trace_counts => Counts,trace_stalled => false,trace_callbacks => Progress,
        trace_output_wait => Waiting,trace_output_stalled => Now-Waiting>=2000};
 event(#{event := <<"audio_notice">>,reason := Reason}=E,S) ->
