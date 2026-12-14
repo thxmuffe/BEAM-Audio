@@ -349,7 +349,7 @@ graph_lines(#{<<"graph_scope">> := <<"session">>,<<"graph_stats">> := #{<<"neigh
     ["Session graph  Links ",integer_to_list(Links)," | Streams ",integer_to_list(Streams),
      " | Open ",integer_to_list(Open)," | Held ",integer_to_list(Held),"\n",
      "Graph readings ",integer_to_list(Reported)," | Missing ",integer_to_list(length(Missing)),"\n",
-     path_lines(Stats)];
+     path_lines(Stats),kind_lines(Stats)];
 graph_lines(#{<<"graph_scope">> := <<"session">>,<<"graph_stats">> := null}) -> "Session graph unavailable\n";
 graph_lines(#{<<"graph_stats">> := #{<<"neighbour_connections">> := Links,<<"observed_open_streams">> := Streams,
         <<"observed_held_streams">> := Held}=Stats}) ->
@@ -357,6 +357,15 @@ graph_lines(#{<<"graph_stats">> := #{<<"neighbour_connections">> := Links,<<"obs
      " | Held ",integer_to_list(Held),"\n",path_lines(Stats)];
 graph_lines(#{<<"state">> := <<"authorized">>,<<"graph_stats">> := null}) -> "Local graph unavailable\n";
 graph_lines(_) -> [].
+
+%% The five topic families with the most gossip bytes, with what happened to them.
+kind_lines(#{<<"gossip_kinds">> := Kinds}) ->
+    Size=fun(Actions) -> lists:sum([B || [_,B] <- maps:values(Actions)]) end,
+    Top=lists:sublist(lists:reverse(lists:sort([{Size(A),F,A} || {F,A} <- maps:to_list(Kinds)])),5),
+    [["Gossip ",F," ",integer_to_list(Bytes)," B  ",
+      lists:join(" · ",[[Action," ",integer_to_list(N)] || {Action,[N,_]} <- lists:sort(maps:to_list(A))]),"\n"]
+     || {Bytes,F,A} <- Top];
+kind_lines(_) -> [].
 
 path_lines(Stats) ->
     ["Path nodes   Neighbours ",path_range(maps:get(<<"neighbour_path_nodes">>,Stats,null)),

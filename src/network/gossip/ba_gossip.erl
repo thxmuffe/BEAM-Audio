@@ -253,7 +253,7 @@ path_closed(Peer) -> cast({path_closed,Peer}).
 
 graph_state() ->
     #{relayed => lists:sort([P || {P,#{state := connected,route := server}} <- maps:to_list(connections())]),
-      transport => transport_stats()}.
+      transport => transport_stats(),kinds => kind_stats()}.
 
 init([]) ->
     %% At a Session's orderly end (End, Leave, quit) the supervisor's stop
@@ -508,7 +508,8 @@ repair(<<"want">>,Ids,Peer,Index,S) when byte_size(Ids)=<128 ->
 repair_send(Peer,Kind,Data,S) ->
     Sealed=seal(frame(Kind,Data),S),
     case send_datagram(Peer,Sealed) of
-        ok -> ba_measurements:record(<<"gossip.repair">>,#{kind => Kind,bytes => byte_size(Sealed)});
+        ok -> kind_count(<<"repair">>,Kind,1,byte_size(Sealed)),
+              ba_measurements:record(<<"gossip.repair">>,#{kind => Kind,bytes => byte_size(Sealed)});
         {error,_} -> ok
     end.
 
@@ -749,13 +750,27 @@ measure_received(Channel,#{author := A,subject := B,topic := T,revision := Rev},
 measure_received(_,_,_,_) -> ok.
 
 measure_gossip(Action,Scope,Topic,Packet,Copies) ->
+    [Family|_]=binary:split(Topic,<<":">>),
+    kind_count(Family,atom_to_binary(Action),Copies,byte_size(Packet)*Copies),
     case ba_measurements:enabled() of
         false -> ok;
-        true ->
-            [Family|_]=binary:split(Topic,<<":">>),
-            ba_measurements:record(<<"gossip.record">>,#{action => Action,scope => Scope,
-                topic => Family,copies => Copies,bytes => byte_size(Packet)*Copies})
+        true -> ba_measurements:record(<<"gossip.record">>,#{action => Action,scope => Scope,
+                    topic => Family,copies => Copies,bytes => byte_size(Packet)*Copies})
     end.
+
+%% Always on, like the transport counters: per topic family and action, how
+%% many records and bytes. Repair messages are the family <<"repair">>.
+kind_count(Family,Action,Count,Bytes) ->
+    Key={kind,Family,Action},
+    ets:update_counter(ba_session_scope:table(?MODULE),Key,[{2,Count},{3,Bytes}],{Key,0,0}),ok.
+%% The 16 families with the most bytes: #{Family => #{Action => [Count,Bytes]}}.
+kind_stats() ->
+    try ets:match(ba_session_scope:table(?MODULE),{{kind,'$1','$2'},'$3','$4'}) of
+        Rows ->
+            By=lists:foldl(fun([F,A,N,B],Acc) -> maps:update_with(F,fun(M) -> M#{A => [N,B]} end,#{A => [N,B]},Acc) end,#{},Rows),
+            Size=fun({_,M}) -> lists:sum([B || [_,B] <- maps:values(M)]) end,
+            maps:from_list(lists:sublist(lists:reverse(lists:sort(fun(X,Y) -> Size(X)=<Size(Y) end,maps:to_list(By))),16))
+    catch error:badarg -> #{} end.
 
 %% Send the first copies immediately. A duplicate during the short delay
 %% proves that neighbour already has this exact signed record. Silent links

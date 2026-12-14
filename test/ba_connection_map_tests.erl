@@ -45,6 +45,19 @@ graph_carries_validated_gossip_transport_counts_test() ->
     Invalid=Snap#{<<"gossip_transport">> := Counts#{<<"sent">> := -1}},
     ?assertEqual(error,ba_connection_map:decode_report(ba_connection_map:encode_report(Invalid),Peer,<<"session">>)).
 
+graph_sums_gossip_kinds_across_devices_test() ->
+    One=binary:copy(<<"B">>,64),Two=binary:copy(<<"C">>,64),
+    Report=fun(Peer,Kinds) ->
+        {ok,D}=ba_connection_map:decode_report(ba_connection_map:encode_report(
+            (snapshot(Peer,[],[]))#{<<"relayed">> => [],<<"gossip_kinds">> => Kinds}),Peer,<<"session">>),D end,
+    A=#{<<"playback">> => #{<<"published">> => [2,200],<<"duplicate">> => [5,500]},<<"repair">> => #{<<"want">> => [1,60]}},
+    B=#{<<"playback">> => #{<<"published">> => [3,300],<<"received">> => [7,700]}},
+    {ok,#{stats := #{gossip_kinds := Sum}}}=ba_connection_map:merge([Report(One,A),Report(Two,B)]),
+    ?assertEqual(#{<<"playback">> => #{<<"published">> => [5,500],<<"duplicate">> => [5,500],<<"received">> => [7,700]},
+                  <<"repair">> => #{<<"want">> => [1,60]}},Sum),
+    Bad=(snapshot(One,[],[]))#{<<"relayed">> => [],<<"gossip_kinds">> => #{<<"playback">> => #{<<"published">> => [-1,0]}}},
+    ?assertEqual(error,ba_connection_map:decode_report(ba_connection_map:encode_report(Bad),One,<<"session">>)).
+
 compressed_graph_report_roundtrip_and_limit_test() ->
     Device=binary:copy(<<"A">>,64),Peer=binary:copy(<<"B">>,64),Attempt=binary:copy(<<"C">>,32),
     Remote=(snapshot(Peer,[Device],[endpoint(<<"provider">>,Device,Attempt,false,1)]))#{<<"relayed">> => []},

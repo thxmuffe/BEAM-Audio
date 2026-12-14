@@ -29,7 +29,7 @@ from `beamaudio monitor --output graph`; nothing here is a measurement of the VM
    listener that sets the Response time target.
 3. Loss over time: time of the last loss, number of episodes, longest gap, size and cause of each
    jump. The counters are cumulative and cannot say when 56 s went missing.
-4. Gossip: a `log gossip` switch that writes every message to a file during a Session, so kinds can be counted afterwards. Per Device, counts of full data sent, sent on a promise, duplicate sends, duplicate receptions and asks to the sender for the content; send errors by reason.
+4. Gossip by kind: built. Each Device counts, per topic family, published, forwarded, greeting, received, duplicate and stale records (count and bytes) and its repair messages (digest, offer, want, river), always on. The counts travel in the report as `gossip_kinds`; the Monitor sums them in `stats.gossip_kinds` and prints the five families with the most bytes. For per-message detail on one machine, `beamaudio measure --start --sources network` still records every row.
 5. Phones: thermal state, battery, CPU and memory in the report.
 6. Lab: per-VM CPU, recorded by the tests, not `bazure` (15 Devices share 2 vCPUs, never read).
 7. A short ring of timestamped stream and path events per Device.

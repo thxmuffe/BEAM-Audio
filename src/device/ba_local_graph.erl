@@ -19,20 +19,18 @@ read(Key) ->
             end;
         [] -> unknown
     catch error:badarg -> unknown end.
-snapshot() -> gen_server:call(?MODULE,{snapshot,ba_session_scope:current()}).
+%% Read in the caller, like read/1: the owner only writes. No stored copy yet or
+%% a Session not authorized means there is nothing to show.
+snapshot() ->
+    try
+        authorized=ba_published_state:get(ba_membership_state,[status,state],none),
+        [{_,Snapshot}]=ets:lookup(?MODULE,{snapshot,ba_session_scope:current()}),
+        {ok,Snapshot}
+    catch error:_ -> {error,no_authorized_membership} end.
 
 init([]) ->
     ets:new(?MODULE,[named_table,protected,set,{read_concurrency,true}]),
     {ok,#{}}.
-handle_call({snapshot,Scope},_,S) ->
-    Copy=ba_session_scope:run(Scope,fun() ->
-        case ba_published_state:read(ba_membership_state) of
-            {ok,#{value := #{status := #{state := authorized}}}} ->
-                [{_,Snapshot}]=ets:lookup(?MODULE,{snapshot,Scope}),{ok,Snapshot};
-            _ -> {error,no_authorized_membership}
-        end
-    end),
-    {reply,Copy,S};
 handle_call({open,Key},{Owner,_},Owners) ->
     Next=claim(Owner,Key,Owners),
     ets:delete(?MODULE,Key),

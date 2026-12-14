@@ -33,6 +33,16 @@ render_distinguishes_unavailable_gossip_from_empty_feed_test() ->
     ?assertNotEqual(nomatch,binary:match(Old,<<"Gossip unavailable. Restart this Device">>)),
     ?assertMatch({match,_},re:run(Quiet,<<"-+\n\n\n\n\n\n$">>)).
 
+session_graph_lists_the_busiest_gossip_kinds_test() ->
+    Stats=#{<<"neighbour_connections">> => 4,<<"stream_connections">> => 0,<<"open_streams">> => 0,<<"held_streams">> => 0,
+            <<"gossip_kinds">> => #{<<"response">> => #{<<"published">> => [2,200],<<"duplicate">> => [9,900]},
+                                    <<"kept">> => #{<<"received">> => [3,300]}}},
+    View=#{<<"session">> => #{},<<"state">> => <<"authorized">>,<<"devices">> => [],<<"graph_scope">> => <<"session">>,
+           <<"graph_stats">> => Stats,<<"graph_coverage">> => #{<<"reported">> => 3,<<"missing">> => []}},
+    Out=iolist_to_binary(ba_cli_monitor:render(View#{<<"recent_gossip">> => []})),
+    ?assertMatch({match,_},re:run(Out,<<"Gossip response 1100 B  duplicate 9 · published 2\n">>)),
+    ?assertMatch({match,_},re:run(Out,<<"Gossip kept 300 B  received 3\n">>)).
+
 device_session_activity_test() ->
     Running=#{audio => #{broadcast => #{state => running}}},
     Offer=#{source_key => <<"default-output">>,paused => false,device => <<"peer">>},

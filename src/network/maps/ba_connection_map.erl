@@ -146,9 +146,10 @@ decode_report(Data,Device,Session) ->
     try
         #{<<"at_us">> := At,<<"direct">> := Direct,<<"neighbours">> := Neighbours,<<"relayed">> := Relayed,
           <<"media">> := Media,<<"errors">> := Errors}=Report=ba_cose:decode(report_data(Data)),
-        true=is_integer(At) andalso At>0 andalso map_size(Report)=:=6+map_size(maps:with([<<"audio_measurements">>,<<"audio">>,<<"clock">>,<<"gossip_transport">>,<<"addresses">>],Report)),
+        true=is_integer(At) andalso At>0 andalso map_size(Report)=:=6+map_size(maps:with([<<"audio_measurements">>,<<"audio">>,<<"clock">>,<<"gossip_transport">>,<<"gossip_kinds">>,<<"addresses">>],Report)),
         true=valid_addresses(maps:get(<<"addresses">>,Report,[])),
         true=valid_traffic(maps:get(<<"gossip_transport">>,Report,undefined)),
+        true=valid_kinds(maps:get(<<"gossip_kinds">>,Report,#{})),
         true=valid_clock(maps:get(<<"clock">>,Report,#{<<"synchronized">> => false,<<"ntp_readings">> => 0})),
         true=valid_measurements(maps:get(<<"audio_measurements">>,Report,#{})),
         true=valid_audio(maps:get(<<"audio">>,Report,#{})),
@@ -203,6 +204,14 @@ valid_traffic(T) when is_map(T),map_size(T)=:=6 ->
     lists:all(fun(K) -> valid_counter(maps:get(K,T,-1)) end,
               [<<"sent">>,<<"received">>,<<"sent_bytes">>,<<"received_bytes">>,<<"send_errors">>,<<"started_at_ms">>]);
 valid_traffic(_) -> false.
+
+%% Per topic family, per action: [count, bytes]; names are short binaries.
+valid_kinds(Kinds) when is_map(Kinds),map_size(Kinds)=<16 ->
+    Name=fun(N) -> is_binary(N) andalso byte_size(N)=<32 end,
+    lists:all(fun({F,Actions}) -> Name(F) andalso is_map(Actions) andalso map_size(Actions)=<12 andalso
+        lists:all(fun({A,V}) -> Name(A) andalso case V of [N,B] -> valid_counter(N) andalso valid_counter(B);_ -> false end end,
+                  maps:to_list(Actions)) end,maps:to_list(Kinds));
+valid_kinds(_) -> false.
 
 valid_clock(#{<<"synchronized">> := Synced,<<"ntp_readings">> := N}=C) ->
     is_boolean(Synced) andalso valid_counter(N) andalso
@@ -264,7 +273,8 @@ changed_fields(ba_direct_path_state) ->
 changed_fields(ba_gossip_graph_state) ->
     G=section(ba_gossip_graph_state),
     Traffic=case maps:find(transport,G) of {ok,T} -> wire(T);error -> remove end,
-    #{<<"relayed">> => maps:get(relayed,G,[]),<<"gossip_transport">> => Traffic};
+    #{<<"relayed">> => maps:get(relayed,G,[]),<<"gossip_transport">> => Traffic,
+      <<"gossip_kinds">> => maps:get(kinds,G,remove)};
 changed_fields(ba_clock_graph_state) ->
     #{<<"clock">> => maps:get(clock,section(ba_clock_graph_state),#{<<"synchronized">> => false,<<"ntp_readings">> => 0})};
 changed_fields(ba_audio_receiver_state) ->
@@ -353,7 +363,14 @@ graph(Session,Snapshots) ->
 traffic_totals(Devices) ->
     Rows=[T || #{<<"gossip_transport">> := T} <- maps:values(Devices)],
     Sum=fun(Key) -> lists:sum([maps:get(Key,T) || T <- Rows]) end,
-    #{gossip_reporting_devices => length(Rows),gossip_sent => Sum(<<"sent">>),gossip_received => Sum(<<"received">>)}.
+    #{gossip_reporting_devices => length(Rows),gossip_sent => Sum(<<"sent">>),gossip_received => Sum(<<"received">>),
+      gossip_kinds => kind_totals(Devices)}.
+
+%% Sum every Device's [count, bytes] per topic family and action.
+kind_totals(Devices) ->
+    Add=fun(_,[N1,B1],[N2,B2]) -> [N1+N2,B1+B2] end,
+    lists:foldl(fun(Kinds,Sum) -> maps:merge_with(fun(_,A,B) -> maps:merge_with(Add,A,B) end,Sum,Kinds) end,
+                #{},[K || #{<<"gossip_kinds">> := K} <- maps:values(Devices)]).
 
 %% The console can also summarize a graph from a running Device whose
 %% version predates the statistics field in the JSON reply.
@@ -419,7 +436,7 @@ add_snapshot(#{<<"device">> := Device,<<"direct">> := Direct,<<"media">> := Work
     end,Neighbours,[{P,direct} || P <- Direct]++[{P,server} || P <- Relayed--Direct]++
         [{P,missing} || P <- Missing]),
     NextMedia=lists:foldl(fun(Worker,Acc) -> add_endpoint(Device,Worker,Acc) end,Media,Workers),
-    {Devices#{Device => maps:with([<<"at_us">>,<<"neighbours">>,<<"errors">>,<<"audio_measurements">>,<<"audio">>,<<"clock">>,<<"gossip_transport">>,<<"addresses">>],Snapshot)},
+    {Devices#{Device => maps:with([<<"at_us">>,<<"neighbours">>,<<"errors">>,<<"audio_measurements">>,<<"audio">>,<<"clock">>,<<"gossip_transport">>,<<"gossip_kinds">>,<<"addresses">>],Snapshot)},
      NextNeighbours,NextMedia}.
 
 neighbour_route(Reports) ->
