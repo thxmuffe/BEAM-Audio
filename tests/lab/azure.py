@@ -97,7 +97,7 @@ REGIONS = {
 
 
 # A verb word is its switch, as in beamaudio: `bazure status` = `bazure --status`.
-VERBS = {"status": "--status", "list": "--list", "update": "--update", "tear": "--tear", "devices": "--devices"}
+VERBS = {"status": "--status", "list": "--list", "update": "--update", "tear": "--tear", "devices": "--devices", "add": "--add"}
 VALUE_SWITCHES = {"--subscription", "--resource-group", "--web-assets", "--ssh-from"}
 
 
@@ -208,14 +208,20 @@ def host_vms(az, scope):
     return sorted(found, key=lambda vm: device_number(vm["name"]))
 
 
-def list_entry_points(az, scope):
-    """Print each Device's web app address, and which VM runs it."""
+def entry_points(az, scope):
+    """Each Device's web app address line, by Device number."""
     lines = {}
     for vm in lab_vms(az, scope):
         lines[device_number(vm["name"])] = f"{NAME}-{device_number(vm['name'])}: http://{vm['ip']}/  ({vm['name']})"
     for vm in host_vms(az, scope):
         for n in lab_placement.parse_numbers(vm["numbers"] or ""):
             lines[n] = f"{NAME}-{n}: http://{vm['ip']}:{8765 + n}/  ({vm['name']})"
+    return lines
+
+
+def list_entry_points(az, scope):
+    """Print each Device's web app address, and which VM runs it."""
+    lines = entry_points(az, scope)
     if not lines:
         print("No Device VMs remain.", flush=True)
         return
@@ -560,7 +566,7 @@ def tear(az, scope, resource_group, yes):
 def main():
     parser = argparse.ArgumentParser(
         description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter,
-        epilog="Verbs work as words too: bazure status, list, update, tear, devices N.\n\n" + regions_help())
+        epilog="Verbs work as words too: bazure status, list, update, tear, devices N, add N.\n\n" + regions_help())
     parser.add_argument("--subscription", help="default: AZURE_SUBSCRIPTION from .env")
     parser.add_argument("--resource-group", help="work in this existing resource group instead of a region's ba_<region> (its Devices are named Azure-N)")
     parser.add_argument("--region", nargs="?", const="", metavar="NAME",
@@ -572,6 +578,8 @@ def main():
                       help="set the number of Devices to N (Azure-1 … Azure-N), several to a VM: a VM runs Devices until "
                            "its memory use reaches 65 %%, then the next VM takes over; they join the invitation in "
                            "device.config. Extra Devices are removed, highest first (0 removes all)")
+    mode.add_argument("--add", type=int, metavar="N",
+                      help="add N Devices to the ones already there (--devices with the current count plus N)")
     mode.add_argument("--status", action="store_true", help="what each VM that runs several Devices reports via Azure Run Command")
     mode.add_argument("--tear", action="store_true", help="delete everything in the lab resource group")
     mode.add_argument("--list", action="store_true", help="list every Device's web app address (the entry points)")
@@ -597,10 +605,12 @@ def main():
         print("Use: --region NAME with --devices N, --status, --list, --update or --tear. "
               "Any other Azure region name works too.")
         return
-    if not (args.devices is not None or args.status or args.tear or args.list or args.update):
-        parser.error("choose one of --devices, --status, --tear, --list, --update (or --region alone to list regions)")
+    if not (args.devices is not None or args.add or args.status or args.tear or args.list or args.update):
+        parser.error("choose one of --devices, --add, --status, --tear, --list, --update (or --region alone to list regions)")
     if args.devices is not None and args.devices < 0:
         parser.error("--devices takes 0 or more")
+    if args.add is not None and args.add < 1:
+        parser.error("--add takes 1 or more")
     if args.max_per_vm is not None:
         if args.max_per_vm < 1:
             parser.error("--max-per-vm must be at least 1")
@@ -617,7 +627,7 @@ def main():
         parser.error("--region takes an Azure region name such as australiaeast (see --region alone)")
     if not subscription:
         parser.error("set AZURE_SUBSCRIPTION in .env (see .env.example)")
-    if args.devices:
+    if args.devices or args.add:
         try:
             device_settings()
         except ValueError as error:
@@ -627,7 +637,7 @@ def main():
         parser.error("Install Azure CLI and sign in with az login")
     if args.resource_group:
         targets = [(args.resource_group, None)]
-    elif args.region or args.tear or args.devices:
+    elif args.region or args.tear or args.devices or args.add:
         region = args.region or DEFAULT_REGION
         targets = [(f"ba_{region}", region)]
     else:
@@ -654,9 +664,12 @@ def main():
 
 def work(args, az, subscription, resource_group, region):
     """Every Device-count operation ends with the list, then status."""
+    scope = ["--subscription", subscription, "--resource-group", resource_group]
+    if args.add:
+        exists = command([az, "group", "exists", *scope], True).stdout.strip() == "true"
+        args.devices = args.add + (len(entry_points(az, scope)) if exists else 0)
     if args.devices is None:
         return work_group(args, az, subscription, resource_group, region)
-    scope = ["--subscription", subscription, "--resource-group", resource_group]
     try:
         empty_group = work_group(args, az, subscription, resource_group, region) is False
     except Exception:

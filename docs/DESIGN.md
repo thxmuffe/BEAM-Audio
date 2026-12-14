@@ -727,3 +727,14 @@ Folders: [where things live](BUILDING.md#where-things-live). Current commands: [
 3. **Backup path behaviour** in section 6.5 comes from reading `ba_audio_feed`,
    `ba_stream_routing` and the engine's receiver, not from running them. The 16 packets,
    250 ms and 5 s values are constants in that code. Test it before trusting it?
+4. **Graph subscription (proposed).** Today a Monitor asks once and every Device answers once;
+   a UI that wants a live picture repeats the whole request. Instead the requester gossips one
+   `watch_request` carrying an interval (say 10 s) and a short lease (say 60 s). Every Device
+   that holds it sends its local graph to the requester when the graph has changed, at most once
+   per interval, and once per lease as a heartbeat. The requester keeps the newest report per
+   Device and draws as they arrive; a Device keeps only a timer per requester. The requester
+   renews the lease while it is watching, so if it disappears every Device stops by itself within
+   a lease, not an hour later. Reports reuse the signed, split `monitor_graph` answer. Nothing
+   is kept after the lease, and silence still means unknown. It replaces the UI's repeated
+   request and `session_connection_graph_so_far`. To decide: the interval, the lease, whether
+   a quiet Device needs the heartbeat, and who may ask (any Device, as now).

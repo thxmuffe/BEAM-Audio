@@ -45,10 +45,11 @@ settled_needs_the_neighbour_target_direct_links_and_clocks_test() ->
 playing_needs_open_paths_and_each_listener_playing_test() ->
     Links=[{<<"m">>,<<"a">>,<<"direct">>},{<<"a">>,<<"b">>,<<"direct">>},{<<"b">>,<<"c">>,<<"direct">>}],
     G0=maps:fold(fun(D,_,G) -> device(G,D,fun(R) -> R#{<<"audio">> => #{<<"speakers">> => [?SPEAKER],
+            <<"heard_on_air">> => [<<"a">>],
             <<"levels">> => #{<<"speaker">> => #{<<"peak_db">> => -12.0}}},
             <<"audio_measurements">> => #{<<"speaker_start_ms">> => [#{<<"value">> => 600}]}} end) end,
         graph(Links),#{<<"b">> => 1,<<"c">> => 1}),
-    G1=device(device(G0,<<"a">>,fun(R) -> R#{<<"audio">> => #{<<"on_air">> => true}} end),
+    G1=device(device(G0,<<"a">>,fun(R) -> R#{<<"audio">> => #{<<"on_air">> => true,<<"heard_on_air">> => []}} end),
               <<"m">>,fun(R) -> R#{<<"audio">> => #{}} end),
     Stream=fun(P,L,Open,Held) -> #{<<"provider">> => P,<<"listener">> => L,<<"open">> => Open,<<"held">> => Held} end,
     Playing=G1#{<<"stream_graph">> := #{<<"edges">> => [Stream(<<"a">>,<<"b">>,true,false),Stream(<<"b">>,<<"c">>,true,false)]}},
@@ -57,19 +58,29 @@ playing_needs_open_paths_and_each_listener_playing_test() ->
     ?assertEqual(#{<<"Open audio path to every listener">> => [<<"1 on air; 1/2 listeners reached">>,<<"not reached: C">>]},
                  failed(ba_cli_graph:checks(playing,Held,#{monitor => <<"m">>}))),
     Quiet=device(Playing,<<"c">>,fun(R) -> R#{<<"audio">> := #{<<"speakers">> => [maps:put(<<"longest_run_ms">>,200,?SPEAKER)],
-        <<"levels">> => #{<<"speaker">> => #{<<"peak_db">> => -12.0}}}} end),
+        <<"heard_on_air">> => [<<"a">>],<<"levels">> => #{<<"speaker">> => #{<<"peak_db">> => -12.0}}}} end),
     ?assertEqual(#{<<"Listeners playing">> => [<<"C: no 1000 ms of consecutive audio">>]},
                  failed(ba_cli_graph:checks(playing,Quiet,#{monitor => <<"m">>}))),
     Lossy=fun(Field,Value) -> device(Playing,<<"c">>,fun(R) -> R#{<<"audio">> := #{<<"speakers">> => [maps:put(Field,Value,?SPEAKER)],
-        <<"levels">> => #{<<"speaker">> => #{<<"peak_db">> => -12.0}}}} end) end,
+        <<"heard_on_air">> => [<<"a">>],<<"levels">> => #{<<"speaker">> => #{<<"peak_db">> => -12.0}}}} end) end,
     Context=#{monitor => <<"m">>},
     ?assertEqual(#{},failed(ba_cli_graph:checks(playing,Lossy(<<"late">>,0),Context))),
     ?assertEqual(#{<<"Listeners playing">> => [<<"C: late packets above 1% of received packets (5 late of 90)">>]},
                  failed(ba_cli_graph:checks(playing,Lossy(<<"late">>,5),Context))),
     ?assertEqual(#{<<"Listeners playing">> => [<<"C: missing frames above 1% of received packets (2 missing of 90)">>]},
                  failed(ba_cli_graph:checks(playing,Lossy(<<"missing_frames">>,2),Context))),
+    %% A Device that still lists a Device that stopped sending, or never heard it, disagrees.
+    Stale=device(Playing,<<"a">>,fun(R) -> R#{<<"audio">> := #{<<"on_air">> => false,<<"heard_on_air">> => []}} end),
+    ?assertMatch(#{<<"Every Device agrees who is on air">> :=
+        [<<"0 on air">>,<<"B: still lists 1 Device(s) that are not on air">>,<<"C: still lists 1 Device(s) that are not on air">>]},
+        failed(ba_cli_graph:checks(silent,Stale,Context))),
+    Deaf=device(Playing,<<"c">>,fun(R) -> R#{<<"audio">> := maps:put(<<"heard_on_air">>,[],maps:get(<<"audio">>,R))} end),
+    ?assertEqual(#{<<"Every Device agrees who is on air">> => [<<"1 on air">>,<<"C: does not list 1 on air">>]},
+        failed(ba_cli_graph:checks(playing,Deaf,Context))),
+    Silent=device(Playing,<<"c">>,fun(R) -> R#{<<"audio">> := maps:remove(<<"heard_on_air">>,maps:get(<<"audio">>,R))} end),
+    ?assertEqual(#{},failed(ba_cli_graph:checks(playing,Silent,Context))),
     ?assertMatch(#{<<"No audio streams">> := [<<"2 stream links">>]},failed(ba_cli_graph:checks(silent,Playing,#{}))),
-    ?assertEqual(#{},failed(ba_cli_graph:checks(silent,G1,#{}))).
+    ?assertEqual(#{},failed(ba_cli_graph:checks(silent,G1,Context))).
 
 parser_test() ->
     Spec=ba_cli:spec("/tmp"),

@@ -18,3 +18,12 @@ session_wide_requests_keep_only_the_first_500_answers_test() ->
     Final=lists:foldl(Answer,#{Id => C},lists:seq(1,2000)),
     receive {Tag,{ok,Rows}} -> ?assertEqual(500,length(Rows)) after 1000 -> error(no_reply) end,
     ?assertNot(maps:is_key(Id,Final)).
+
+partial_reads_the_newest_running_collection_of_a_kind_test() ->
+    Row=fun(Id) -> #{id => Id} end,
+    Running=#{<<"a">> => #{kind => <<"monitor_graph">>,deadline => 10,rows => #{<<"x">> => Row(<<"x">>)}},
+              <<"b">> => #{kind => <<"monitor_graph">>,deadline => 20,rows => #{<<"x">> => Row(<<"x">>),<<"y">> => Row(<<"y">>)}},
+              <<"c">> => #{kind => <<"devices">>,deadline => 5,rows => #{<<"z">> => Row(<<"z">>)}}},
+    ?assertEqual([Row(<<"x">>),Row(<<"y">>)],ba_quiescence:newest(<<"monitor_graph">>,Running)),
+    ?assertEqual([Row(<<"z">>)],ba_quiescence:newest(<<"devices">>,Running)),
+    ?assertEqual([],ba_quiescence:newest(<<"monitor_graph">>,#{})).

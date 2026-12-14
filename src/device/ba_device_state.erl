@@ -1,7 +1,7 @@
 %% Local app boundary. Consent is device-local; no remote caller can enable it.
 -module(ba_device_state).
 -export([configure/0,configure/1,consent/0,capability/2,snapshot/0,exclude/2,excluded/1,blocked/1,contract/3,
-         device_privileges/0]).
+         device_privileges/0,on_air_offers/1]).
 %% Also read by ba_session_device_handler: what this Device takes requests for.
 -export([unavailable_capabilities/0]).
 -ifdef(TEST).
@@ -118,15 +118,15 @@ session_activity(Peers,Handler,Audio) ->
         #{audio := #{broadcast := #{state := running}}} -> true;
         _ -> false
     end,
-    RemoteBroadcast=lists:any(fun
-        (#{source_key := <<"default-output">>,paused := false}) -> true;
-        (_) -> false
-    end,maps:get(offers,Audio,[])),
-    case {LocalBroadcast orelse RemoteBroadcast,Peers} of
+    case {LocalBroadcast orelse on_air_offers(Audio)=/=[],Peers} of
         {true,_} -> on_air;
         {false,[]} -> empty;
         {false,_} -> quiet
     end.
+
+%% The Devices this one hears on air: unpaused offers of the Session's broadcast.
+on_air_offers(Audio) ->
+    lists:usort([D || #{source_key := <<"default-output">>,paused := false,device := D} <- maps:get(offers,Audio,[])]).
 
 %% Capabilities this platform's engine shell cannot provide, with the reason
 %% shown to the user (#{<<"microphone">> | <<"broadcast">> => Text}).

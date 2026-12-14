@@ -3,7 +3,7 @@
 %% cross a JSON boundary without carrying worker state or credentials.
 -module(ba_connection_map).
 -export([local/0,snapshot/0,changed_fields/1,merge/1,statistics/1,report/0,decode_report/3]).
--export([session/0,session/1,start_collect/2,finish_collect/1,with_presence/3,encode_report/1,reported_levels/1]).
+-export([session/0,session/1,partial/0,start_collect/2,finish_collect/1,with_presence/3,encode_report/1,reported_levels/1]).
 -ifdef(TEST).
 -export([report/1]).
 -endif.
@@ -28,14 +28,29 @@ collect_session(Idle,Max,Limit) ->
             Ref=start_collect(Idle,Max,Limit),
             {ok,Present}=ba_quiescence:collect(<<"devices">>,Idle,Max,case Limit of N when is_integer(N) -> N;_ -> infinity end),
             case finish_collect(Ref) of
-                {ok,Graph} ->
-                    Names=maps:from_list([{Id,Name} || #{id := Id,name := Name} <- Present]),
-                    {Public,_}=ba_authentication:identity(),
-                    {ok,with_local_levels(with_presence(Graph,Names,maps:get(participants,Status,[])),binary:encode_hex(Public))};
+                {ok,Graph} -> {ok,assemble(Graph,Present,Status)};
                 Error -> Error
             end;
         _ -> {error,no_authorized_membership}
     end.
+
+%% The graph of the collection now running, from the reports that have arrived;
+%% asking changes nothing in the collection or on the network.
+partial() ->
+    case ba_join:published() of
+        #{session := #{state := authorized}=Status} ->
+            #{graph := Rows,devices := Present}=ba_quiescence:partial(),
+            case merge([Snap || #{snapshot := Snap} <- Rows]) of
+                {ok,Graph} -> {ok,assemble(Graph,Present,Status)};
+                Error -> Error
+            end;
+        _ -> {error,no_authorized_membership}
+    end.
+
+assemble(Graph,Present,Status) ->
+    Names=maps:from_list([{Id,Name} || #{id := Id,name := Name} <- Present]),
+    {Public,_}=ba_authentication:identity(),
+    with_local_levels(with_presence(Graph,Names,maps:get(participants,Status,[])),binary:encode_hex(Public)).
 
 %% A caller can request a fixed collection window. Every call starts from
 %% empty collector state; no Session-wide reports are retained between calls.
@@ -213,8 +228,10 @@ valid_audio(A) when is_map(A) ->
         end,L)
     end,
     Levels=maps:get(<<"levels">>,A,#{}),
-    maps:with([<<"on_air">>,<<"callbacks">>,<<"speakers">>,<<"captures">>,<<"levels">>],A)=:=A andalso
+    Heard=maps:get(<<"heard_on_air">>,A,[]),
+    maps:with([<<"on_air">>,<<"heard_on_air">>,<<"callbacks">>,<<"speakers">>,<<"captures">>,<<"levels">>],A)=:=A andalso
     is_boolean(maps:get(<<"on_air">>,A,false)) andalso
+    is_list(Heard) andalso length(Heard)=<16 andalso lists:all(fun(Id) -> ba_hex:valid(Id,64) end,Heard) andalso
     valid_counter(maps:get(<<"callbacks">>,A,0)) andalso
     Rows(<<"speakers">>,8,?SPEAKER_COUNTERS) andalso
     Rows(<<"captures">>,4,?CAPTURE_COUNTERS) andalso
@@ -278,7 +295,7 @@ audio() ->
               <<"captures">> => [maps:with(?CAPTURE_COUNTERS,wire(R)) || R <- Captures]};
         _ -> #{}
     end,
-    Counters#{<<"levels">> => own_levels()}.
+    Counters#{<<"levels">> => own_levels(),<<"heard_on_air">> => ba_device_state:on_air_offers(ba_audio_receiver:published_snapshot())}.
 
 read_native() ->
     case engine_stats() of

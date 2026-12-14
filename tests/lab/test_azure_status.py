@@ -21,7 +21,7 @@ spec.loader.exec_module(probe)
 
 class DiagnosticsTest(unittest.TestCase):
     def run_work(self, count):
-        lab.work(SimpleNamespace(devices=count, what_if=False), "az", "sub", "group", "region")
+        lab.work(SimpleNamespace(devices=count, add=None, what_if=False), "az", "sub", "group", "region")
 
     def test_device_changes_and_zero_end_with_list_then_status(self):
         for count in (12, 0):
@@ -56,6 +56,17 @@ class DiagnosticsTest(unittest.TestCase):
         with patch.object(lab, "work_group"), patch.object(lab, "device_diagnostics") as diagnostics:
             self.run_work(None)
             diagnostics.assert_not_called()
+
+    def test_add_sets_the_total_to_the_current_count_plus_n(self):
+        for exists, current, total in (("true", 3, 8), ("false", 0, 5)):
+            args = SimpleNamespace(devices=None, add=5, what_if=False)
+            with patch.object(lab, "command", return_value=SimpleNamespace(stdout=exists)), \
+                 patch.object(lab, "entry_points", return_value={n: "" for n in range(current)}), \
+                 patch.object(lab, "work_group") as change, patch.object(lab, "device_diagnostics", return_value=[]), \
+                 redirect_stdout(io.StringIO()):
+                lab.work(args, "az", "sub", "group", "region")
+            self.assertEqual(args.devices, total)
+            change.assert_called_once()
 
     def test_status_reports_cpu_load_and_cores_for_both_vm_modes(self):
         packed = {"name": "ba-dev-1", "ip": "10.0.0.1"}

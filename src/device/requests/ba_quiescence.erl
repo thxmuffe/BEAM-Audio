@@ -2,9 +2,12 @@
 %% answers once; an idle timeout or the deadline ends collection, never membership.
 -module(ba_quiescence).
 -behaviour(gen_server).
--export([start_link/0,collect/1,collect/3,collect/4,max_ms/0,request/3,answer/3,valid_request/1,valid_answer/1]).
+-export([start_link/0,collect/1,collect/3,collect/4,partial/0,max_ms/0,request/3,answer/3,valid_request/1,valid_answer/1]).
 -export([graph_block/4,valid_graph_block/1,complete/2]).
 -export([init/1,handle_call/3,handle_cast/2,handle_info/2]).
+-ifdef(TEST).
+-export([newest/2]).
+-endif.
 -define(IDLE_MS,2000).
 -define(MAX_MS,10000).
 -define(FIRST_MS,4000).
@@ -20,6 +23,9 @@ collect(Kind,Idle,Max) -> collect(Kind,Idle,Max,infinity).
 collect(Kind,Idle,Max,Limit) when is_integer(Idle),Idle>0,is_integer(Max),Max>0,Max=< ?LIMIT_MS ->
     Value=local_value(Kind),
     gen_server:call(ba_session_scope:ref(?MODULE),{collect,Kind,Value,Idle,Max,Limit},Max+2000).
+%% What the newest running graph and device collections have heard so far; a
+%% collection keeps no state once it has finished.
+partial() -> gen_server:call(ba_session_scope:ref(?MODULE),partial).
 request(Author,Id,#{<<"kind">> := Kind,<<"expires_ms">> := Expires}) ->
     _=ba_session_scope:spawn(fun() ->
         try
@@ -93,6 +99,8 @@ handle_call({collect,Kind,Value,Idle,MaxMs,Limit},From,S)
     ba_gossip:observe(session,<<"collect_request:",Id/binary>>,#{<<"kind">> => Kind,<<"expires_ms">> => Expires}),
     {noreply,S#{Id => #{from => From,kind => Kind,limit => Limit,rows => #{Self => row(Self,Value)},blocks => #{},
                          timer => Timer,max => Max,idle => Wait,deadline => Now+MaxMs,expires => Expires}}};
+handle_call(partial,_,S) ->
+    {reply,#{graph => newest(<<"monitor_graph">>,S),devices => newest(<<"devices">>,S)},S};
 handle_call(_,_,S) -> {reply,{error,unsupported},S}.
 
 handle_cast({answer,Author,Id,#{<<"expires_ms">> := Expires}=Value},S) ->
@@ -120,6 +128,12 @@ handle_cast({graph_block,Author,Id,N,#{<<"expires_ms">> := Expires,<<"data">> :=
         _ -> {noreply,S}
     end;
 handle_cast(_,S) -> {noreply,S}.
+
+newest(Kind,S) ->
+    case [{Deadline,Rows} || #{kind := K,deadline := Deadline,rows := Rows} <- maps:values(S),K=:=Kind] of
+        [] -> [];
+        Running -> {_,Rows}=lists:max(Running),lists:sort(maps:values(Rows))
+    end.
 
 complete_report(Blocks,Author,Rows) ->
     case [N || {N,{_,false}} <- maps:to_list(Blocks)] of

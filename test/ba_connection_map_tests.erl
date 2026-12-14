@@ -25,6 +25,7 @@ native_diagnostic_fields_do_not_make_graph_reports_invalid_test() ->
                 rate => 48000,frames => 1920,incidents => #{}}]},on_air => true}),
         #{<<"audio">> := Audio}=ba_connection_map:changed_fields(ba_audio_handler_state),
         ?assertEqual(true,maps:get(<<"on_air">>,Audio)),
+        ?assertEqual([],maps:get(<<"heard_on_air">>,Audio)),
         ?assertEqual([#{<<"ssrc">> => 7,<<"packets">> => 90}],maps:get(<<"speakers">>,Audio)),
         ?assertEqual([#{<<"ssrc">> => 8,<<"sent">> => 12}],maps:get(<<"captures">>,Audio)),
         Peer=binary:copy(<<"B">>,64),

@@ -11,10 +11,10 @@
 %% number of Devices, or undefined for those present.
 checks(joined,G,C) -> joined(G,C);
 checks(settled,G,C) -> joined(G,C)++settled(G,C);
-checks(playing,G,C) -> joined(G,C)++settled(G,C)++playing(G,C);
-checks(silent,G,_) ->
+checks(playing,G,C) -> joined(G,C)++settled(G,C)++playing(G,C)++agreed(G,C);
+checks(silent,G,C) ->
     Edges=edges(<<"stream_graph">>,G),
-    [check("No audio streams",Edges=:=[],[fmt("~b stream links",[length(Edges)])])].
+    [check("No audio streams",Edges=:=[],[fmt("~b stream links",[length(Edges)])])|agreed(G,C)].
 
 joined(G,C) ->
     {Names,Devices,Expected}=parts(G,C),
@@ -60,6 +60,22 @@ playing(G,C) ->
             [fmt("not reached: ~ts",[D]) || D <- lists:sort(Unreached)]]),
      check("Listeners playing",Silent=:=[],lists:sort(Silent)),
      check("Speaker startup measured",Unmeasured=:=[],[fmt("no measurement: ~ts",[D]) || D <- lists:sort(Unmeasured)])].
+
+%% Every Device's belief about who is on air matches who is sending: a stale
+%% offer, or a missed one, shows as a Device that disagrees. The Monitor plays
+%% nothing and is not asked; a Device that does not report it is unknown, not wrong.
+agreed(G,C) ->
+    Devices=maps:without([maps:get(monitor,C,none)],maps:get(<<"devices">>,G,#{})),
+    Sending=[D || {D,R} <- maps:to_list(maps:get(<<"devices">>,G,#{})),maps:get(<<"on_air">>,maps:get(<<"audio">>,R,#{}),false)],
+    Wrong=[fmt("~ts: ~ts",[label(G,D),describe(Sending--[D],Heard)]) ||
+           {D,#{<<"audio">> := #{<<"heard_on_air">> := Heard}}} <- maps:to_list(Devices),
+           lists:usort(Heard)=/=lists:usort(Sending--[D])],
+    [check("Every Device agrees who is on air",Wrong=:=[],[fmt("~b on air",[length(Sending)])|lists:sort(Wrong)])].
+
+describe(Expected,Heard) ->
+    Extra=Heard--Expected,Missing=Expected--Heard,
+    lists:join("; ",[fmt("still lists ~b Device(s) that are not on air",[length(Extra)]) || Extra=/=[]]++
+                    [fmt("does not list ~b on air",[length(Missing)]) || Missing=/=[]]).
 
 listened(R) ->
     A=maps:get(<<"audio">>,R,#{}),

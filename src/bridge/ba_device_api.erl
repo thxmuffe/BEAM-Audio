@@ -12,7 +12,7 @@ client_methods() ->
      <<"capability">>,<<"policy">>,<<"auto_accept">>,<<"auto_grant">>,<<"preset">>,<<"decline_privilege">>,<<"forget_saved_session">>,
      <<"ui_get">>,<<"ui_set">>,<<"microphone_live">>,<<"speaker_mute">>,<<"debug">>,<<"undo">>,<<"redo">>,<<"send">>,<<"offset">>,<<"inspect">>,<<"invitation">>,
      <<"request_privilege">>,<<"grant_privilege">>,<<"take_privilege">>,<<"ban_device">>,<<"forget_device">>,<<"exclude">>,
-     <<"connection_graph">>,<<"session_connection_graph">>,<<"audio_control">>].
+     <<"connection_graph">>,<<"session_connection_graph">>,<<"session_connection_graph_so_far">>,<<"audio_control">>].
 request(#{<<"method">> := <<"audio_control">>}=Request) ->
     Id=maps:get(<<"request_id">>,Request,null),
     Reply=try submit_audio_control(Request,Id) of
@@ -156,6 +156,7 @@ command(#{<<"method">> := <<"session_connection_graph">>,<<"t_max_ms">> := Ms,<<
 command(#{<<"method">> := <<"session_connection_graph">>,<<"t_max_ms">> := Ms})
         when is_integer(Ms),Ms>0,Ms=<120000 -> ba_connection_map:session({wait,Ms});
 command(#{<<"method">> := <<"session_connection_graph">>}) -> ba_connection_map:session();
+command(#{<<"method">> := <<"session_connection_graph_so_far">>}) -> ba_connection_map:partial();
 command(#{<<"method">> := <<"monitor">>}=R) -> {ok,ba_monitor:snapshot((maps:with([<<"die_off_ms">>,<<"t_max_ms">>,<<"levels">>,<<"peer_limit">>,<<"full_graph">>],R))#{metrics => maps:get(<<"metrics">>,R,false)})};
 command(#{<<"method">> := <<"readiness">>}=R) ->
     Snapshot=ba_device_state:snapshot(),
