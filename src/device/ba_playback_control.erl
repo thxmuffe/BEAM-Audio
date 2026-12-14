@@ -11,7 +11,25 @@ start_link() -> gen_server:start_link(ba_session_scope:registration(?MODULE),?MO
 request(Peer,Direction,Incarnation) ->
     Payload=#{<<"kind">> => <<"playback_step">>,<<"direction">> => Direction,<<"incarnation">> => Incarnation},
     ok=validate(Payload),true=ba_hex:valid(Peer,64),
-    send(Peer,Payload).
+    {Public,_}=ba_authentication:identity(),
+    case Peer=:=binary:encode_hex(Public) of
+        true -> local_step(Direction,Incarnation);
+        false -> send(Peer,Payload)
+    end.
+
+%% The owner's buttons act locally. Remote requests still require consent.
+local_step(Direction,Incarnation) ->
+    case {maps:is_key(<<"playback_control">>,ba_device_state:unavailable_capabilities()),
+          ba_audio_receiver:broadcast_incarnation(),ba_session_scope:whereis(ba_audio_engine)} of
+        {false,Incarnation,Engine} when is_pid(Engine) ->
+            case ba_audio_engine:command(Engine,#{op => playback_step,direction => Direction}) of
+                {ok,#{status := <<"done">>}} -> ok;
+                {ok,#{status := Status}} -> {error,message(Status,undefined)};
+                _ -> {error,unavailable}
+            end;
+        _ -> {error,unavailable}
+    end.
+
 send(Peer,#{<<"kind">> := Kind}=Payload) -> ba_gossip:observe(Peer,Kind,maps:remove(<<"kind">>,Payload)).
 
 %% From gossip (ba_gossip deliver/1): a step for this Device or the result of

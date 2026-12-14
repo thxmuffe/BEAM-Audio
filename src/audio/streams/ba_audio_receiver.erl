@@ -141,12 +141,8 @@ automation_view(#{offers := Offers,sources := Sources,subscriptions := Subs}) ->
     {maps:keys(Sources),maps:keys(Offers),
      maps:map(fun(_,R) -> maps:with([intent,state,error,mix_ready],R) end,Subs)}.
 
-on_call(broadcast_incarnation,_,#{sources := Sources,suspended := Suspended}=S) ->
-    Inc=case {Suspended,maps:get(<<"default-output">>,Sources,#{})} of
-        {false,#{offer := #{paused := false,incarnation := Active}}} -> Active;
-        _ -> undefined
-    end,
-    {reply,Inc,S};
+on_call(broadcast_incarnation,_,S) ->
+    {reply,active_broadcast(S),S};
 on_call({input_routes,Publication,Ssrc,Inputs},_,S) ->
     case ba_stream_routing:inputs(Publication,Ssrc,Inputs,S) of
         {ok,Next} -> {reply,ok,Next};
@@ -1006,12 +1002,16 @@ publish(#{publishing := true,subscriptions := Subs,providers := Providers}=S) ->
     S;
 publish(S) -> S.
 
+active_broadcast(#{suspended := false,sources := #{<<"default-output">> := #{offer := #{paused := false,incarnation := Inc}}}}) -> Inc;
+active_broadcast(_) -> undefined.
+
 snapshot_view(S) ->
     Subs=maps:map(fun(_,R) -> maps:merge(maps:get(intent,R),maps:with([state,source_paused,error,mix_ready],R)) end,
                   maps:get(subscriptions,S)),
     Offers=[O#{device => Peer,source_key => Key} || {{Peer,Key},O} <- maps:to_list(maps:get(offers,S))],
     Providers=maps:get(providers,S),
-    #{subscriptions => Subs,offers => Offers,publications => map_size(maps:get(sources,S)),
+    Inc=case active_broadcast(S) of undefined -> null;Active -> Active end,
+    #{broadcast_incarnation => Inc,subscriptions => Subs,offers => Offers,publications => map_size(maps:get(sources,S)),
       providers => map_size(Providers),provider_status => [#{peer => P,source => element(1,ba_stream_routing:unwire(K))} || {P,K} <- maps:keys(Providers)],
       rejected => maps:get(rejected,S),suspended => maps:get(suspended,S),diagnostics => ba_diagnostics:view(S),
       input_paths => input_paths(S)}.

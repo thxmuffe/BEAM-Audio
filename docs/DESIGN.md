@@ -847,9 +847,11 @@ Folders: [where things live](BUILDING.md#where-things-live). Current commands: [
     **Older Devices (point 8).** One that does not know `watch:delay` goes on flooding `response`, and the
     writer keeps reading those records into the same table, so both work together. A Device sends `fold`
     only to a parent that has said it reads it. Nothing is removed.
-    **Built.** In a 12-Device local run `response` fell from 30% to 17.7% of gossip bytes, and its sends
-    stopped growing after the first Watch while `fold` frames took over. The rest is the first seconds,
-    before a Watch arrives and while the writer's grant has not yet reached everyone. Not run on Azure.
+    **Built.** In a 12-Device local run `response` went from 30% of gossip bytes to none: no listener floods
+    once it has a Watch parent, and about 110 `fold` frames (counted under `repair`) carried the delays. A
+    Device records a Watch even before its author's grant has reached it, rechecks the grant every second
+    and answers only while the author holds it. A receiver must accept `fold` frames of any length; they
+    are a small map, not a run of 16-byte fingerprints. Not run on Azure.
     **Effect.** In the 12-Device run before it, `response` was 30% of gossip bytes. At 360 Devices every Device now
     receives every listener's report each interval, about 360 records of 500 bytes. Under the fold it
     receives one small frame per child (about 9 at most). That is an estimate, not a measurement.
@@ -860,3 +862,49 @@ Folders: [where things live](BUILDING.md#where-things-live). Current commands: [
     only their neighbours would need it. Not designed yet: who else needs a lapse (a Device that only lists
     the source), which would be read from `publication_observed` first. `kept` is 27% of gossip bytes in
     the same run, so it comes second.
+11. **The Watch belongs in the network layer, not in the Response time (designed, not built).** Point 10
+    put the Watch, the parent, the lease, the `fold` frames and the `delays` throttle into
+    `ba_response_time`: about 44 of its 585 lines. That is protocol, and the Response time should only
+    decide what a delay means (target, raise, lower, what is fresh enough to lower). The same
+    ask, hold, report, renew, lapse shape (section 4) already exists twice more, so it is named once.
+    **What was found when the other users were read**
+    - **Parent.** `ba_gossip` already remembers the neighbour a request first came through for
+      `collect_request:` (`reply_via`, set in `keep/6`), and point 10 added a second way to learn it
+      (`from` on a delivered record). One place should do it: a topic flag says "remember who sent
+      me this", and everything that answers up the tree reads that.
+    - **`collect_answer:` (`ba_quiescence`).** Already ask, parent, report. It does not fold, because
+      graphs cannot be merged. It would only share the parent and the lease, not the merge.
+    - **`kept:` (`ba_audio_receiver`).** A publication already is the ask, its lifetime is the lease and
+      `renew` is the renewal; only the parent differs, because it is the upstream neighbour on the
+      stream, not whoever sent the record first. Its merge is small: per revision, the newest time of
+      "kept" and of "not kept". It would use the same module with another parent rule, which is the
+      test that the interface below is the right size.
+    **Shape**
+    - **`ba_watch`**, a process under the Session next to `ba_gossip`. It owns the lease, the parent and
+      the check that the asker may ask (the grant), the cadence of sending up (once a second, only
+      when something changed), forgetting parts that went stale, and forgetting a neighbour whose
+      path closed. It does not know what the parts mean. It is a process of its own so that the
+      once-a-second work never queues behind the Response time's decisions, and the reverse.
+    - **What a user gives it:** the topic, how to merge two parts (`ba_fold` for delays, which moves
+      next to the other wire modules and stays pure), when a part is stale, and how far a Device
+      may be from the asker (the lateness allowed per hop).
+    - **What a user calls:** `ask(Topic)` while it wants answers, `report(Topic,Part)` for its own
+      part, `summary(Topic)` for what is merged below it (read directly from a table, like the
+      graph), and it is told when a summary changes. The writer reads `summary` as one more
+      observation instead of a special kind of entry, which removes `fold`, `listeners`, the slack
+      and the freshness special cases from `ba_observations`.
+    - **Throttled promises.** "Say it when it changed, at most every N s" (`delays`, `rating`) is
+      one function of `ba_gossip`, not a timer in each user.
+    - **Reading the group.** `ba_rating` should ask one function for what the group's delay is. The
+      topic that carries it stays in one module.
+    **After it,** `ba_response_time` asks, reports its batch, reads the summary and decides. The `watch`,
+    `children`, `share` and `dirty` state and the fold and Watch timers leave it.
+    **Nothing on the wire changes** (point 8): the topics `watch_delay` and `delays`, the `fold` frame
+    and its fields stay as they are, so a Device before and after this change work together. It is
+    a move, and its safety net is what exists: the unit tests, the Automatic calibration test that
+    caught the rejected frames, the 12-Device counters (`response` sends must stay at zero) and the
+    receive test for `fold`.
+    **Open.** Whether one parent rule setting in the topic is enough for both the tree and the stream
+    path; the saving in code is mostly in `ba_observations`, not in the move, and is to be measured
+    after it, not promised; `collect_answer:` should adopt it only if that makes `ba_quiescence`
+    shorter.

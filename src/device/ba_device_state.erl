@@ -106,7 +106,11 @@ snapshot() ->
                 #{state := authorized} -> Session#{activity => session_activity(Peers,Handler,Audio)};
                 _ -> Session
             end,
-            Base#{device_name := LocalName,session := SessionView,handler => Handler,devices := Devices,audio := Audio,clock := Clock,
+            LocalPlayback=case maps:get(unavailable_capabilities,Base) of
+                #{<<"playback_control">> := _} -> null;
+                _ -> maps:get(broadcast_incarnation,Audio,null)
+            end,
+            Base#{local_playback => LocalPlayback,device_name := LocalName,session := SessionView,handler => Handler,devices := Devices,audio := Audio,clock := Clock,
                 connected_this_run => Connected--Banned,
                 %% Banned for this Session (Unban lifts it); not in the Devices list.
                 banned => Banned,

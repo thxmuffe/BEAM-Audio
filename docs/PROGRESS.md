@@ -1,5 +1,15 @@
 # Current implementation and validation
 
+## Playback control visibility — 2026-12-14
+
+Device snapshots expose the active local system-audio incarnation in
+`local_playback` on supported platforms. The UI shows track controls left
+of the microphone while broadcasting. Local steps check the current
+incarnation and use the local Music engine. Remote steps still require
+a live offer and follow the existing approval path. 33 UI state checks
+and 26 Device state and receiver checks passed. Live Music control and
+touch layout remain unverified.
+
 ## Azure lab region discovery — 2026-12-14
 
 Removed unconditional region recommendations from bazure help. The
@@ -68,7 +78,9 @@ slow Devices staying out of Automatic Response time, and asking them to identify
 it with one `fold` frame (`ba_fold`) to the neighbour the Watch first came through, and each Device merges what it hears from below, so the writer
 reads the listeners' slowest delay, count and age from a few small frames. Devices without a Watch parent still flood `response`, and the writer reads both.
 The writer publishes `delays` (listeners, mean, slowest, at most every 10 s); `ba_rating` compares a Device's own delay with that mean (it used the Session
-mean as its own delay before, so it always rated quick). 12 local Devices: `response` fell from 30% to 17.7% of gossip bytes. Not run on Azure; the Monitor's Device
+mean as its own delay before, so it always rated quick). 12 local Devices: `response` went from 30% of gossip bytes to none, with about 110 `fold` frames instead. A first run
+appeared to save more than it did, because the receiver rejected every `fold` frame (its length was not a multiple of 16) and the sender still counted it; the
+Automatic calibration integration test caught it. Not run on Azure; the Monitor's Device
 rows show the delay only for Devices that flooded it themselves.
 
 **To design**
