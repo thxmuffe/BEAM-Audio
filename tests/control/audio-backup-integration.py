@@ -251,7 +251,10 @@ def main():
                     assert time.monotonic() < deadline, ("Automatic did not start a fresh calibration", previous, value)
                     time.sleep(.1)
 
-            def await_lowered(expected=400):
+            # Calibration ends at the mode's floor plus 20% headroom (DESIGN: Response time); Automatic's floor is 400 ms.
+            automatic_ms = 480
+
+            def await_lowered(expected=automatic_ms):
                 deadline = time.monotonic() + 25
                 while True:
                     value = policy()
@@ -272,7 +275,7 @@ def main():
             repeated = select_automatic()
             assert repeated["revision"] > first["revision"], (first, repeated)
             lowered = await_lowered()
-            print("PASS: 350 ms, wait 2 s, Automatic selected twice at 1500 ms; capture-only controller lowered to 400 ms", flush=True)
+            print("PASS: 350 ms, wait 2 s, Automatic selected twice at 1500 ms; capture-only controller lowered to 480 ms", flush=True)
             restarted = select_automatic()
             assert restarted["revision"] > lowered["revision"], (lowered, restarted)
             lowered_again = await_lowered()
@@ -297,14 +300,14 @@ def main():
             deadline = time.monotonic() + 5
             while True:
                 rows = {name: stream(name) for name in names[1:]}
-                if all(row["delay_ms"] == 400 for row in rows.values()):
+                if all(row["delay_ms"] == automatic_ms for row in rows.values()):
                     break
                 assert time.monotonic() < deadline, rows
                 time.sleep(.25)
-            print("PASS: Automatic selected again at 400 ms reset to 1500 ms, recalibrated to 400 ms, and all listeners followed", flush=True)
+            print("PASS: Automatic selected again at 480 ms reset to 1500 ms, recalibrated to 480 ms, and all listeners followed", flush=True)
             print("PASS: non-controller listener requested recalibration through the capture-only grant holder", flush=True)
-            # Fast and Safe are Automatic with half and double the safety margin; they settle at their floors.
-            for mode, margin, floor in (("fast", 50, 50), ("safe", 200, 200)):
+            # Fast and Safe are Automatic with half and double the safety margin; they settle at their floors plus 20%.
+            for mode, margin, floor in (("fast", 50, 60), ("safe", 200, 240)):
                 started = select_automatic(requester, mode)
                 assert started["margin"] == margin, started
                 settled = await_lowered(floor)
