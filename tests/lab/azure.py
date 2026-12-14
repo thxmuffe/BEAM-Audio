@@ -493,7 +493,7 @@ def run_host_status(az, scope, name, single_device=0):
 
 
 def lab_status(az, scope):
-    """Read Device state, memory, CPU usage and load from every lab VM."""
+    """Read Device state and memory from every lab VM."""
     vms = host_vms(az, scope) + [dict(vm, single_device=device_number(vm["name"])) for vm in lab_vms(az, scope)]
     vms.sort(key=lambda vm: device_number(vm["name"]))
     if not vms:
@@ -507,33 +507,16 @@ def lab_status(az, scope):
             print(f"{vm['name']} ({vm['ip']}): status unavailable: {exc}", file=sys.stderr, flush=True)
             failed.append(vm["name"])
             continue
-        load = "/".join(f"{value:.2f}" for value in status["load_average"])
         limit = f" (limit {status['limit_percent']} %)" if "limit_percent" in status else ""
         print(f"{vm['name']} ({vm['ip']}): Devices {status.get('up') or 'none'} up, "
               f"{status.get('waiting') or 'none'} waiting, memory {status.get('memory_percent')} %"
-              f"{limit}, CPU {status['cpu_percent']:.1f} %, "
-              f"load 1/5/15m {load} ({status['cpu_count']} CPUs)"
+              f"{limit}"
               + (f", error: {status['error']}" if status.get("error") else ""), flush=True)
-        print_resource_history(status.get("resource_samples", []))
-        if status.get("resource_samples_omitted"):
-            print(f"  {status['resource_samples_omitted']} older samples omitted to fit Azure's output limit.")
         for n, view in sorted(status.get("devices", {}).items(), key=lambda item: int(item[0])):
             if view.get("state") != "authorized" or not view.get("connected"):
                 print(f"  {NAME}-{n}: state {view.get('state')}, {view.get('connected', 0)} direct paths")
     if failed:
         raise RuntimeError(f"could not read status from {', '.join(failed)}")
-
-
-def print_resource_history(samples):
-    if not samples:
-        print("  No background samples yet (requires the lab resource sampler service).", flush=True)
-        return
-    duration = sum(row[1] for row in samples)
-    average = sum(row[1] * row[2] for row in samples) / duration
-    print(f"  Recent CPU: average {average:.1f} %, peak {max(row[2] for row in samples):.1f} % "
-          f"over {duration:.1f}s; peak memory {max(row[3] for row in samples):.1f} %", flush=True)
-    for stamp, interval, cpu, memory in samples:
-        print(f"  {stamp} CPU {cpu:.1f} %, memory {memory:.1f} %, interval {interval:.3f}s", flush=True)
 
 
 def tear(az, scope, resource_group, yes):

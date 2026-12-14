@@ -48,7 +48,7 @@ Which Devices a VM runs is its tag `ba-lab-devices` (for example `1-25`; the VM'
 python3 ./azure-lab.py --devices 60    # fills VMs, copies the front end, prints every address
 python3 ./azure-lab.py --devices 50 --max-per-vm 25  # at most 25 Devices a VM (default 20)
 python3 ./azure-lab.py --list          # Azure-N: http://IP:PORT/  (the VM)
-python3 ./azure-lab.py --status        # per VM: up, waiting, memory, CPU and load
+python3 ./azure-lab.py --status        # per VM: up, waiting, memory
 ```
 
 `--max-per-vm N` caps assignments to each host VM for that command; the
@@ -73,32 +73,11 @@ not the proposed placement.
 
 `--status` uses your existing `az login` session and reads the VM's status
 through Azure Run Command. It needs no local SSH key or SSH firewall rule
-change. Both VM modes report CPU busy percentage sampled over one second,
-1/5/15-minute load averages and logical CPU count, alongside Device and memory
-state. The probe is sent with each request, so existing VMs need no new release.
-A resource group with no Device VMs is reported as empty.
-
-New lab releases also install `ba-lab-resources.service` on each VM (both VM
-modes). This independent process samples host CPU and memory every second,
-including while Devices start, stop or wait. Each CPU value uses the change in
-Linux CPU counters over that interval; memory uses `MemAvailable`. Actual
-interval lengths are printed so scheduling delays on an overloaded VM remain
-visible. Samples have UTC timestamps; controller commands and multi-Device
-host start/stop actions also log their start and finish times in UTC.
-
-`--status` and the automatic final status print up to the latest 60 samples,
-duration-weighted average CPU, peak CPU and peak memory. Azure's 4 KiB Run
-Command output limit may reduce the number returned; omitted samples are
-reported. The sampler writes every sample to the systemd journal independently
-of status requests. On the VM, use `sudo journalctl -u ba-lab-resources.service
---since '2026-12-07 00:00:00 UTC'` for a longer timeline, and
-`sudo journalctl -u ba-lab-host.service` for Device start/stop events (subject
-to the VM's journal retention).
-
-This needs a newly published lab release on the VM. Create new VMs from that
-release, or use `--update` for existing one-Device VMs; the existing updater
-does not support multi-Device VMs. Older releases still provide the one-second
-on-demand CPU reading and explicitly report that background samples are absent.
+change. Both VM modes report Device and memory state. The probe is sent with
+each request, so existing VMs need no new release. A resource group with no
+Device VMs is reported as empty. On the VM, `sudo journalctl -u
+ba-lab-host.service` shows Device start/stop events (subject to the VM's
+journal retention).
 
 `--devices` ends only when every Device is in the Session with direct paths to two others
 (a Device keeps only a few neighbours, never all N), and says which are not.
