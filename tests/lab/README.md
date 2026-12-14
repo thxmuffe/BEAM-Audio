@@ -1,5 +1,11 @@
 # Azure Session lab
 
+With the OpenSound checkout, `test-azure up` runs
+`deploy --add 5 --add-limit 10` in each of ten configured regions in parallel.
+The limit caps additions and leaves larger labs untouched.
+`test-azure kill` runs `deploy --devices 0` across **all** lab regions,
+including those outside the configured list. Resource groups remain.
+
 Copy `.env.example` to `.env` in the sibling OpenSound checkout and fill in
 `AZURE_SUBSCRIPTION`. Git ignores `.env`; keep it
 private. The Session the Devices join is the saved Session in the master

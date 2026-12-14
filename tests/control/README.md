@@ -161,7 +161,7 @@ JSON lines on stdin and stdout.
 | Check | What it proves |
 | --- | --- |
 | `session-gossip-integration.py` | Over the public Reception (`--url` for another): Device promises are gossiped on a direct ICE path, signed requests are verified, links are authorized, forged, replayed and malformed packets are refused |
-| `session-membership-integration.py` | A shared invitation admits several Devices across two Receptions; Leave and rejoin; explicit grants; a Reception failure does not reach Devices; Forget is local; a banned Device leaves and returns after Unban; Leave tears down each Session runtime |
+| `session-membership-integration.py` | A shared invitation admits several Devices across two Receptions; Leave and rejoin; explicit grants; a Reception failure does not reach Devices; Forget is local; Leave tears down each Session runtime |
 | `session-peer-admission-integration.py` | Admission without a hub: the creator delegates `grant` and goes offline, and a newcomer accepts the delegated policy through its certificate chain |
 | `session-privileges-integration.py` | Requested and granted privileges, a shared `grant`, the creator's return, giving up `grant`, Ban needs `ban` and sends the banned Device away; an acquired clock continues with no `grant` holder online |
 | `session-restart-integration.py` | Restart keeps the Device identity and returns to the Session; Forget stays forgotten; an explicit Join restores it |
@@ -220,7 +220,7 @@ Devices Inspect consent through their own settings files, as a user would.
 | `cli-clock-recovery-integration.py` | A sender whose engine clock is shifted 6 h 48 min (test hook `BA_ENGINE_TEST_HOOKS`) steps back to Session time at the next UTC reading and the listener plays again |
 | `cli-session-integration.py` | Create, invite and join; shared readiness; scoped Inspect with consent from user settings; the CLI sees both Devices |
 | `cli-session-memory-integration.py` | Restart returns to the Session; Forget and explicit Join; the monitor's remembered Session |
-| `session-ban-integration.py` | A `ban` holder bans Devices, including the `grant` holder, but cannot change privileges; Forget is local; a banned Device that rejoins is not taken back; Unban; a Device without `ban` is refused |
+| `session-ban-integration.py` | A `ban` holder bans Devices, including the `grant` holder, but cannot change privileges; Forget is local; a banned Device that rejoins is not taken back; return after Unban; a Device without `ban` is refused |
 | `desktop-web-instances-smoke.py` | Two web Devices get distinct identities and ports and stop independently |
 
 `naming-check.py` checks that project-owned text uses current names.

@@ -86,15 +86,7 @@ def main():
             assert a.request('forget',peer=old_id)['ok']
             assert a.request('forget',peer=a.identity['id'])=={'error':'unknown_device'}
             assert x.request('session_status').get('state')=='authorized'
-            # A ban sends the Device away (its Session runtime stops); Unban lets it return.
-            assert a.request('ban',peer=old_id,banned=True)['ok']
-            end=time.monotonic()+25
-            while x.request('session_status').get('state')!='idle':
-                assert time.monotonic()<end,'banned Device kept its Session'
-                time.sleep(.1)
-            assert a.request('ban',peer=old_id,banned=False)['ok']
-            assert x.request('join_session',invitation=invitation)['ok']
-            control.wait(x,lambda s:s['membership']['state']=='authorized')
+            # Ban and return after Unban are covered by session-ban-integration.py.
             # Leaving tears down each Device's Session runtime.
             x.close()
             for r in (a,y):assert r.request('leave_session')['ok']
@@ -108,7 +100,7 @@ def main():
                         break
                     assert time.monotonic()<end,lifecycle
                     time.sleep(.1)
-            print('PASS: shared invitation admits distinct Devices; leave/rejoin; Forget is local; a banned Device leaves and returns after Unban; two independent Receptions; signed reads; Reception failure isolation; ephemeral teardown; no OTP distribution or apps')
+            print('PASS: shared invitation admits distinct Devices; leave/rejoin; Forget is local; two independent Receptions; signed reads; Reception failure isolation; ephemeral teardown; no OTP distribution or apps')
         finally:
             for r in runtimes:r.close()
             for d in receptions:

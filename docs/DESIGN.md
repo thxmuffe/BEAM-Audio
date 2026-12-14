@@ -908,3 +908,39 @@ Folders: [where things live](BUILDING.md#where-things-live). Current commands: [
     path; the saving in code is mostly in `ba_observations`, not in the move, and is to be measured
     after it, not promised; `collect_answer:` should adopt it only if that makes `ba_quiescence`
     shorter.
+12. **Cheaper greetings and collections (designed, not built).** In a 24-Device Azure Session (134 links,
+    11 neighbours each; two runs 13 minutes apart, counters since each Device started) 86% of the bytes
+    received were duplicates. Two causes, in this order:
+    1. **Collection requests flood.** `collect_request` is `now_only`, so it never uses the tree: about
+       9 duplicates per first arrival, 63% of forwarded bytes in the first run, and it grew from 11.9 to
+       30.7 MB between the runs (84% forwarded, none greeting). Each Device has seen about 230 requests,
+       the cost of whoever polls the graph. The answer is point 4 (subscribe once, then updates), not
+       a cheaper request.
+    2. **A greeting sends everything to a neighbour that has it.** On a new path each side sends every
+       record it still holds that is alive (`path_connected` in `ba_gossip`), which is step 6 of joining.
+       In an established Session the two sides nearly always hold the same records, so each discards the
+       other's. In the same run 96 to 98% of the bytes of `publication`, `privileges` and `wish` were
+       greetings, 47% of `kept` and 40% of `chat`, 5.8 MB of 24.3 MB sent. The tree cannot help: these
+       records are rare per author, so it never settles, and a greeting is not forwarding anyway.
+    **Greeting by header.** The matching header already exists: `digest` is one 16-byte hash of what a
+    Device holds, `offer` lists 16-byte fingerprints and `want` asks for the missing records, against
+    250 to 700 bytes for a record. On a new path each side sends its digest and nothing else. Equal
+    means nothing more is sent, the usual case. Different means the side holding more offers its
+    fingerprints and the other asks for what it lacks. A joiner with nothing gets the same records as
+    today after one extra round trip (about 150 ms between distant regions). The full greeting stays only
+    for a neighbour that says it holds nothing.
+    **What it needs.** Today's `offer` is a random window of 64 fingerprints and a `want` takes at most 8
+    records, because the exchange is for repairing a gap now and then. A joiner needs all of it, so
+    the exchange must continue until the two inventories match, in pieces that fit a datagram, and the
+    asker must go on asking while the digest still differs. Only what the inventory covers (`river`,
+    retained, always forwarded, not `now_only`) can be fetched this way; the `neighbour` records a
+    greeting also sends stay as they are.
+    **Older Devices (point 8).** The frames `digest`, `offer` and `want` already exist, so an older
+    Device understands them. One that still greets in full sends records the new side already holds,
+    which are dropped as before. Nothing is removed.
+    **Measure first, not promise.** Expected: greeting bytes fall by the share of records the
+    neighbour already held. Check with the greeting counters on a Session where links form and break
+    (the counters show `greeting` per family), and check the time a joiner takes to hold the Session.
+    **Open.** Whether the digest should also run after a path has been up for a while (the periodic
+    one does), and whether a joiner should take the digest and the first offer from one neighbour
+    only, so eleven neighbours do not each send it the whole set.

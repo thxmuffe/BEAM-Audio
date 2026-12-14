@@ -75,7 +75,12 @@ def main():
                 wait('banner',lambda s:'ban' in s['session']['privileges'])
                 assert 'grant' not in api('banner','snapshot')['session']['privileges']
                 assert api('banner','grant_privilege',device=ids['target'],privilege='grant')['error']=='Only a Device with the grant privilege can change privileges.'
+                def connected(local, peer):
+                    wait(local,lambda s:s.get('direct',{}).get(ids[peer],{}).get('state')=='connected')
                 for target in ('target','creator'):
+                    # Forget closes a path. Authorization alone does not prove it has reopened.
+                    connected('banner',target)
+                    connected(target,'banner')
                     assert not api('banner','ban_device',device=ids[target],banned=True)['error']
                     wait(target,lambda s:s['session']['state']=='idle')
                     assert api('banner','snapshot')['session']['state']=='authorized'
@@ -90,7 +95,10 @@ def main():
                 # Unban: the Device may come back.
                 assert not api('banner','ban_device',device=ids['creator'],banned=False)['error']
                 wait('independent',lambda s:ids['creator'] not in s.get('banned',[]))
-                print('PASS: public CLI ban holder bans Devices and the grant holder, stays in the Session, cannot change privileges; Forget is local; a banned Device is not taken back; Unban; a Device without ban is refused')
+                assert not api('creator','join_session',invitation=invitation)['error']
+                wait('creator',lambda s:s['session']['state']=='authorized')
+                connected('independent','creator')
+                print('PASS: public CLI ban holder bans Devices and the grant holder, stays in the Session, cannot change privileges; Forget is local; a banned Device is not taken back; return after Unban; a Device without ban is refused')
             finally:
                 for name in reversed(names):
                     stopped=cli('stop','device','--devicename',name,'--timeout','5s',check=False)

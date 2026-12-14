@@ -1,5 +1,25 @@
 # Current implementation and validation
 
+## Audio relay graph — 2026-12-14
+
+Active audio uses hop levels and selectable upstream paths. Idle graphs
+retain the mesh layout. All 27 graph tests passed, including a synthetic
+60-Device layout. Live visual verification remains open.
+
+## Azure lab commands — 2026-12-14
+
+Combined the regional scripts into `test-azure up` and `test-azure kill`.
+Eight additional regions passed Azure template validation for Standard_B2ats_v2.
+Checked command dispatch and regional limits with mocks. No live scaling or
+teardown was performed.
+
+## Membership and ban checks — 2026-12-14
+
+The CLI ban test now waits for both ends of the direct path before banning
+and verifies that a peer reconnects after Unban. The two-Reception test
+still checks local Forget without immediately banning the disconnected peer.
+Both focused checks passed once. Full-suite timing remains unverified.
+
 ## Playback control visibility — 2026-12-14
 
 Device snapshots expose the active local system-audio incarnation in

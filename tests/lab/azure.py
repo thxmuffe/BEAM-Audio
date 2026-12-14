@@ -570,6 +570,8 @@ def main():
                            "device.config. Extra Devices are removed, highest first (0 removes all)")
     mode.add_argument("--add", type=int, metavar="N",
                       help="add N Devices to the ones already there (--devices with the current count plus N)")
+    parser.add_argument("--add-limit", type=int, metavar="N",
+                        help="with --add: stop at N Devices in this region, leaving larger labs unchanged")
     mode.add_argument("--status", action="store_true", help="what each VM that runs several Devices reports via Azure Run Command")
     mode.add_argument("--tear", action="store_true", help="delete everything in the lab resource group")
     mode.add_argument("--list", action="store_true", help="list every Device's web app address (the entry points)")
@@ -596,6 +598,8 @@ def main():
         parser.error("--devices takes 0 or more")
     if args.add is not None and args.add < 1:
         parser.error("--add takes 1 or more")
+    if args.add_limit is not None and (not args.add or args.add_limit < 1):
+        parser.error("--add-limit requires --add and a positive limit")
     if args.max_per_vm is not None:
         if args.max_per_vm < 1:
             parser.error("--max-per-vm must be at least 1")
@@ -655,7 +659,13 @@ def work(args, az, subscription, resource_group, region):
     scope = ["--subscription", subscription, "--resource-group", resource_group]
     if args.add:
         exists = command([az, "group", "exists", *scope], True).stdout.strip() == "true"
-        args.devices = args.add + (len(entry_points(az, scope)) if exists else 0)
+        current = len(entry_points(az, scope)) if exists else 0
+        args.devices = current + args.add
+        if args.add_limit is not None:
+            if current >= args.add_limit:
+                print(f"{resource_group}: already at {current} Devices, skipping.")
+                return
+            args.devices = min(args.devices, args.add_limit)
     if args.devices is None:
         return work_group(args, az, subscription, resource_group, region)
     try:
