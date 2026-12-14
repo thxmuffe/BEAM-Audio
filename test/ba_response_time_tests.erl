@@ -22,7 +22,7 @@ fast_and_safe_scale_automatics_margin_and_floor_test() ->
     ?assertEqual(200,ba_response_time:target(ns(1),200)),
     [?assertEqual(10000,ba_response_time:target(ns(60000),Percent)) || Percent <- [50,100,200]].
 
-%% Choosing Fast or Safe writes the starting budget with its margin; Automatic writes none.
+%% Choosing Fast or Safe keeps the Response time in force and writes its margin; Automatic writes none.
 fast_and_safe_selections_write_the_margin_test() ->
     true=register(ba_gossip,self()),
     try
@@ -30,9 +30,9 @@ fast_and_safe_selections_write_the_margin_test() ->
             S=#{state => authorized,id => <<"writer">>,session => binary:copy(<<"A">>,32),held => [<<"grant">>],
                 settings => #{<<"response_setting">> => {1,#{<<"response_ms">> => 350,<<"automatic">> => false}}}},
             {ok,Next}=ba_response_time:select(#{<<"selection">> => Mode},S),
-            {1500,true,Revision,true}=ba_response_time:setting(Next),
+            {350,true,Revision,true}=ba_response_time:setting(Next),
             ?assertMatch({_,_,Percent},ba_response_time:control(Next)),
-            receive {'$gen_cast',{response_setting,#{<<"response_ms">> := 1500,<<"automatic">> := true}=Body,Revision}} ->
+            receive {'$gen_cast',{response_setting,#{<<"response_ms">> := 350,<<"automatic">> := true}=Body,Revision}} ->
                 ?assertEqual(Percent=/=100,is_map_key(<<"margin">>,Body)),
                 ?assertEqual(Percent,maps:get(<<"margin">>,Body,100))
             after 100 -> error({setting_not_written,Mode}) end
@@ -252,7 +252,8 @@ healthy_listener_reports_during_calibration_then_returns_to_quiet_test() ->
         receive {'$gen_cast',{make,session,<<"response">>,_}} -> error(healthy_report_after_calibration) after 0 -> ok end
     end) after unregister(ba_gossip) end.
 
-automatic_selection_always_writes_a_fresh_starting_budget_test() ->
+%% It calibrates from the Response time in force and moves once, to the calibrated value.
+automatic_selection_always_writes_a_fresh_revision_at_the_response_time_in_force_test() ->
     true=register(ba_gossip,self()),
     try
         ?assertEqual(true,maps:get(news,ba_gossip_record:topic(<<"response_setting">>))),
@@ -260,8 +261,8 @@ automatic_selection_always_writes_a_fresh_starting_budget_test() ->
             S=#{state => authorized,id => <<"writer">>,session => binary:copy(<<"A">>,32),held => [<<"grant">>],
                 settings => #{<<"response_setting">> => {1,#{<<"response_ms">> => Ms,<<"automatic">> => Auto}}}},
             {ok,Next}=ba_response_time:select(#{<<"selection">> => <<"automatic">>},S),
-            ?assertMatch({1500,true,_,true},ba_response_time:setting(Next)),
-            receive {'$gen_cast',{response_setting,#{<<"response_ms">> := 1500,<<"automatic">> := true},_}} -> ok
+            ?assertMatch({Ms,true,_,true},ba_response_time:setting(Next)),
+            receive {'$gen_cast',{response_setting,#{<<"response_ms">> := Ms,<<"automatic">> := true},_}} -> ok
             after 100 -> error(automatic_was_not_recalibrated) end
         end || {Ms,Auto} <- [{350,false},{1500,true},{400,true}]]
     after unregister(ba_gossip) end.
@@ -269,13 +270,13 @@ automatic_selection_always_writes_a_fresh_starting_budget_test() ->
 capture_only_writer_recalibrates_after_manual_and_repeated_automatic_test() ->
     with_membership(fun() -> with_state(fun(S0) ->
         Manual=S0#{offset_ms := 350,automatic := false,warming := false},
-        {noreply,Auto}=ba_response_time:handle_cast({setting,{1500,true,1,true},true},Manual),
+        {noreply,Auto}=ba_response_time:handle_cast({setting,{350,true,1,true},true},Manual),
         ?assertEqual([],maps:get(active,Auto)),
         ?assertEqual(undefined,maps:get(receiver,Auto)),
         {noreply,First}=report_ms(<<"listener">>,10,75,now_ms(),Auto),
         {{warmup,_,_,_},OldTimer,_}=maps:get(analysis,First),
-        %% Selecting Automatic while it already shows 1500 restarts the round.
-        {noreply,Again}=ba_response_time:handle_cast({setting,{1500,true,2,true},true},First),
+        %% Selecting Automatic again, a new revision at the same Response time, restarts the round.
+        {noreply,Again}=ba_response_time:handle_cast({setting,{350,true,2,true},true},First),
         ?assertEqual(false,erlang:read_timer(OldTimer)),
         ?assertEqual(undefined,maps:get(analysis,Again)),
         ?assertEqual([],ba_observations:authors(maps:get(observations,Again))),
@@ -284,6 +285,22 @@ capture_only_writer_recalibrates_after_manual_and_repeated_automatic_test() ->
         {noreply,Latest}=report_ms(<<"listener">>,10,80,Started+1,Fresh),
         finish(Timer,Latest),
         expect_response(480)
+    end) end).
+
+%% Only a new revision at the same Response time is a selection; an adjustment or a new writer keeps the round.
+only_a_selection_restarts_the_round_test() ->
+    with_membership(fun() -> with_state(fun(S0) ->
+        Manual=S0#{offset_ms := 350,automatic := false,warming := false},
+        {noreply,Auto}=ba_response_time:handle_cast({setting,{350,true,1,true},true},Manual),
+        {noreply,First}=report_ms(<<"listener">>,10,75,now_ms(),Auto),
+        Heard=fun(State) -> ba_observations:authors(maps:get(observations,State)) end,
+        ?assertEqual([<<"listener">>],Heard(First)),
+        {noreply,Adjusted}=ba_response_time:handle_cast({setting,{480,true,2,true},true},First),
+        ?assertEqual([<<"listener">>],Heard(Adjusted)),
+        {noreply,Same}=ba_response_time:handle_cast({setting,{480,true,2,true},true},Adjusted),
+        ?assertEqual([<<"listener">>],Heard(Same)),
+        {noreply,Selected}=ba_response_time:handle_cast({setting,{480,true,3,true},true},Same),
+        ?assertEqual([],Heard(Selected))
     end) end).
 
 excess_is_strict_and_fixed_is_silent_test() ->

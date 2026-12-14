@@ -118,7 +118,8 @@ response_change(#{<<"selection">> := Selection},S) ->
         false -> {error,forbidden};
         true ->
             case valid_selection(Selection) of
-                ok when is_binary(Selection) -> {default(),true,margin_percent(Selection)};
+                %% Automatic calibrates from the Response time in force and moves once, to the calibrated value.
+                ok when is_binary(Selection) -> {Current,_,_,_}=setting(S),{Current,true,margin_percent(Selection)};
                 ok -> {Selection,false,100};
                 Error -> Error
             end
@@ -208,9 +209,9 @@ handle_cast({setting,{Ms,Auto,Revision,Ready},Writer,Margin},S) ->
         orelse Margin=/=maps:get(margin,S,100),
     Next=S#{offset_ms := Ms,automatic := Auto,margin => Margin,revision := Revision,ready := Ready,writer := Writer},
     Updated=case Changed of true -> Next#{requested := undefined};false -> Next end,
-    %% Automatic is selected by writing its starting budget again, even if it
-    %% was already selected. Re-evaluate from fresh observations every time.
-    Reset=Auto andalso (not maps:get(automatic,S) orelse (Changed andalso Ms=:=default())),
+    %% Automatic is selected by writing the Response time in force again, even if it
+    %% was already selected: a new revision that leaves it unchanged. Re-evaluate from fresh observations every time.
+    Reset=Auto andalso (not maps:get(automatic,S) orelse (Revision=/=maps:get(revision,S) andalso Ms=:=maps:get(offset_ms,S))),
     Armed=case Reset of
         true -> cancel_analysis(Updated#{warming := true,observations := ba_observations:new(infinity)});
         false -> Updated

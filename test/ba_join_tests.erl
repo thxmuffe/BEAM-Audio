@@ -124,9 +124,10 @@ response_time_selection_survives_rejoin_and_ignores_adjustments_when_fixed() ->
         ?assertMatch({5000,false,_,true},ba_response_time:setting()),
         ?assertMatch(#{offset_ms := 5000,automatic := false},ba_response_time:view()),
         ok=ba_response_time:set(<<"automatic">>),
-        ?assertMatch({1500,true,_,true},ba_response_time:setting()),
+        %% Automatic calibrates from the Response time in force, so it keeps 5000 until an adjustment.
+        ?assertMatch({5000,true,_,true},ba_response_time:setting()),
         ok=ba_response_time:adjust_response_time(113,Revision),
-        {1500,true,AutomaticRevision,true}=ba_response_time:setting(),
+        {5000,true,AutomaticRevision,true}=ba_response_time:setting(),
         ok=ba_response_time:adjust_response_time(113,AutomaticRevision),
         ?assertMatch({113,true,_,true},ba_response_time:setting())
     after

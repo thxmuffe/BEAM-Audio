@@ -103,6 +103,17 @@ appeared to save more than it did, because the receiver rejected every `fold` fr
 Automatic calibration integration test caught it. Not run on Azure; the Monitor's Device
 rows show the delay only for Devices that flooded it themselves.
 
+**Greeting by digest, 2026-12-14.** A new path sends only a `digest`; equal digests end it. A differing one is answered with up to
+four pages of 64 fingerprints (`offer`), the other side sends `want` frames of 8 for everything it lacks and compares again 1 s
+later. A neighbour that sends no digest within 2 s gets the full greeting as before. No wire change. 12 local Devices:
+0.06 MB of greetings in 0.55 MB sent (was 1.4 to 1.9 MB in total). DESIGN.md open point 12 has the rest.
+
+**Automatic keeps the Response time while it calibrates, 2026-12-14.** Choosing Automatic, Fast or Safe no longer writes 1500 ms first. It
+writes a new revision at the Response time in force and calibrates from there, so the speakers move once, to the calibrated value.
+Devices tell a selection from other records by a new revision at an unchanged Response time (the old marker was the value
+1500). This supersedes the 1500 ms start of 2026-12-12 above. A start below what the listeners need is raised by the existing
+emergency rule, so a low Manual value can still show a raise during calibration. The web preview does the same.
+
 **To design**
 - The graph subscription (DESIGN.md open point 4): one-shot collection of 360 reports does not
   finish in 120 s.

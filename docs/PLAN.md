@@ -20,6 +20,13 @@ ended with all 99 listeners playing and no primary cycles. Loss remains.
 2. Check the ten dependent standby paths seen in the last graph. Correlate
    route changes, clock mappings and worker queue delays with loss at the
    time it occurs. Repeat the original regression before sign-off.
+3. Prevent relay loops during route changes. Verify that a stream cannot
+   return to a Device already on its upstream path, including when a backup
+   becomes primary. The suspected loop during Azure shutdown remains unconfirmed.
+
+Separate routing observation: Mac Web switched its primary from iPhone XR
+to iPhone 12 mini and kept using the relay after Mac became a direct neighbour.
+This extra hop alone does not establish a loop.
 
 ## Neighbourhood and gossip optimization
 

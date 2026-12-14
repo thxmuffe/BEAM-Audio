@@ -246,7 +246,9 @@ def main():
                 deadline = time.monotonic() + 5
                 while True:
                     value = policy()
-                    if value["automatic"] and value["offset_ms"] == 1500 and value["revision"] > previous["revision"]:
+                    if value["automatic"] and value["revision"] > previous["revision"]:
+                        # It calibrates from the Response time in force, with no jump to a starting value first.
+                        assert value["offset_ms"] == previous["offset_ms"], (previous, value)
                         return value
                     assert time.monotonic() < deadline, ("Automatic did not start a fresh calibration", previous, value)
                     time.sleep(.1)
@@ -254,7 +256,7 @@ def main():
             # Calibration ends at the mode's floor plus 20% headroom (DESIGN: Response time); Automatic's floor is 400 ms.
             automatic_ms = 480
 
-            def await_lowered(expected=automatic_ms):
+            def await_calibrated(expected=automatic_ms):
                 deadline = time.monotonic() + 25
                 while True:
                     value = policy()
@@ -274,11 +276,11 @@ def main():
             first = select_automatic()
             repeated = select_automatic()
             assert repeated["revision"] > first["revision"], (first, repeated)
-            lowered = await_lowered()
-            print("PASS: 350 ms, wait 2 s, Automatic selected twice at 1500 ms; capture-only controller lowered to 480 ms", flush=True)
+            lowered = await_calibrated()
+            print("PASS: 350 ms, wait 2 s, Automatic selected twice at 350 ms; capture-only controller moved once to 480 ms", flush=True)
             restarted = select_automatic()
             assert restarted["revision"] > lowered["revision"], (lowered, restarted)
-            lowered_again = await_lowered()
+            lowered_again = await_calibrated()
             # A listening Device with on_air asks the capture-only grant holder,
             # exactly as the Mac UI asks the iPhone in the reported Session.
             requester = names[1]
@@ -292,7 +294,7 @@ def main():
                 time.sleep(.1)
             assert "grant" not in snap["session"]["privileges"], snap["session"]["privileges"]
             remote_started = select_automatic(requester)
-            remote_lowered = await_lowered()
+            remote_lowered = await_calibrated()
             (output / "automatic-calibration.json").write_text(json.dumps(dict(
                 manual=manual, first=first, repeated=repeated, lowered=lowered,
                 restarted=restarted, lowered_again=lowered_again,
@@ -304,13 +306,13 @@ def main():
                     break
                 assert time.monotonic() < deadline, rows
                 time.sleep(.25)
-            print("PASS: Automatic selected again at 480 ms reset to 1500 ms, recalibrated to 480 ms, and all listeners followed", flush=True)
+            print("PASS: Automatic selected again at 480 ms stayed at 480 ms, recalibrated to 480 ms, and all listeners followed", flush=True)
             print("PASS: non-controller listener requested recalibration through the capture-only grant holder", flush=True)
             # Fast and Safe are Automatic with half and double the safety margin; they settle at their floors plus 20%.
             for mode, margin, floor in (("fast", 50, 60), ("safe", 200, 240)):
                 started = select_automatic(requester, mode)
                 assert started["margin"] == margin, started
-                settled = await_lowered(floor)
+                settled = await_calibrated(floor)
                 assert settled["margin"] == margin, settled
                 deadline = time.monotonic() + 5
                 while True:

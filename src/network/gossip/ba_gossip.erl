@@ -53,6 +53,8 @@
 %% a Device that has not received an announced record by then asks for it.
 -define(ANNOUNCE_MS,250).
 -define(GRAFT_MS,750).
+-define(GREET_MS,2000).
+-define(RESYNC_MS,1000).
 -define(MAX_WAITING,256).
 %% Sessions whose own records a Device keeps (remember/3).
 start_link() -> gen_server:start_link(ba_session_scope:registration(?MODULE),?MODULE,[],[]).
@@ -277,7 +279,7 @@ init([]) ->
     ba_published_state:publish(ba_gossip_graph_state,graph_state()),
     {Pub,Private}=ba_authentication:identity(),
     S=#{id => binary:encode_hex(Pub),private => Private,context => undefined,peers => [],records => #{},
-        pending => #{},heard => #{},introductions => #{},neighbour_records => #{},banned => #{},river_packets => #{},river_fp => #{},tree => ba_gossip_tree:new(),outbox => #{},waiting => #{},
+        pending => #{},heard => #{},introductions => #{},neighbour_records => #{},banned => #{},river_packets => #{},river_fp => #{},greeting => #{},tree => ba_gossip_tree:new(),outbox => #{},waiting => #{},
         started => utc(),rejected => 0},
     %% Started after membership: an authorized Session gives its view now, so
     %% this Device's own records are back before the Session start returns.
@@ -434,8 +436,25 @@ handle_info({reception_delivery,_,Peer,Delivered},S) ->
     try datagram(reception,Peer,base64:decode(Delivered),S)
     catch _:_ -> {noreply,rejected(S)} end;
 handle_info({datagram,Peer,Sealed},S) -> datagram(udp,Peer,Sealed,S);
-%% A new path: greet the neighbour once with what this Device keeps.
-handle_info({path_connected,Peer},#{id := Id,context := C,records := R}=S) when C=/=undefined ->
+%% A new path: each side sends its digest and the one holding more offers it (repair below). A neighbour
+%% that sends none within GREET_MS may be older and still needs the full greeting.
+handle_info({path_connected,Peer},#{context := C,greeting := G}=S) when C=/=undefined ->
+    erlang:send_after(?GREET_MS,self(),{greet,Peer}),
+    repair_send(Peer,<<"digest">>,digest(inventory(S)),S),
+    {noreply,S#{greeting := G#{Peer => true}}};
+handle_info({greet,Peer},#{greeting := G}=S) when is_map_key(Peer,G) ->
+    {noreply,greet(Peer,S#{greeting := maps:remove(Peer,G)})};
+handle_info({greet,_},S) -> {noreply,S};
+%% Still missing records after asking: compare again.
+handle_info({resync,Peer},S) -> repair_send(Peer,<<"digest">>,digest(inventory(S)),S),{noreply,S};
+handle_info({reception_event,_,connected},#{setup_pending := Pending}=S) ->
+    {noreply,maps:fold(fun send_setup/3,S,Pending)};
+handle_info({expire_introduction,Attempt},#{introductions := Routes}=S) ->
+    {noreply,S#{introductions := maps:remove(Attempt,Routes)}};
+handle_info(_,S) -> {noreply,S}.
+
+%% What this Device keeps, sent whole.
+greet(Peer,#{id := Id,records := R}=S) ->
     Now=utc(),
     [begin
         measure_gossip(greeting,Kind,T,P,1),
@@ -444,13 +463,7 @@ handle_info({path_connected,Peer},#{id := Id,context := C,records := R}=S) when 
         || #{author := A,packet := P,topic := T,revision := Rev}=Record <- maps:values(R),
            ba_gossip_record:alive(T,maps:get(value,Record),Rev,Now), Definition <- [ba_gossip_record:topic(T)],
            Kind <- greeting(ba_gossip_record:delivery(Definition),A=:=Id),should_forward(Record,Definition)],
-    {noreply,S};
-handle_info({reception_event,_,connected},#{setup_pending := Pending}=S) ->
-    {noreply,maps:fold(fun send_setup/3,S,Pending)};
-handle_info({expire_introduction,Attempt},#{introductions := Routes}=S) ->
-    {noreply,S#{introductions := maps:remove(Attempt,Routes)}};
-handle_info(_,S) -> {noreply,S}.
-
+    S.
 greeting(river,_) -> [<<"river">>];
 greeting(neighbour,true) -> [<<"neighbour">>];
 greeting(_,_) -> [].
@@ -517,17 +530,19 @@ repair(<<"digest">>,Hash,Peer,S) when byte_size(Hash)=:=16 ->
         true ->
             Keys=maps:keys(Index),
             Start=rand:uniform(length(Keys)),
-            Offer=lists:sublist(Keys++Keys,Start,min(64,length(Keys))),
-            repair_send(Peer,<<"offer">>,iolist_to_binary(Offer),S);
+            %% All of it when it fits four datagrams (256 records), a random stretch of that size beyond.
+            Offer=lists:sublist(Keys++Keys,Start,min(256,length(Keys))),
+            [repair_send(Peer,<<"offer">>,iolist_to_binary(Page),S) || Page <- chunks(Offer,64)];
         false -> ok
-    end,S;
+    end,
+    S#{greeting := maps:remove(Peer,maps:get(greeting,S))};
 repair(<<"offer">>,Ids,Peer,S) when byte_size(Ids)=<1024 ->
     Index=inventory(S),
     Missing=[Id || <<Id:16/binary>> <= Ids,not is_map_key(Id,Index)],
-    case lists:sublist(Missing,8) of
-        [] -> ok;
-        Want -> repair_send(Peer,<<"want">>,iolist_to_binary(Want),S)
-    end,S;
+    %% Ask for all of it, eight to a frame (the size every version takes), and compare again.
+    [repair_send(Peer,<<"want">>,iolist_to_binary(Want),S) || Want <- chunks(Missing,8)],
+    [erlang:send_after(?RESYNC_MS,self(),{resync,Peer}) || Missing=/=[]],
+    S;
 %% A neighbour's delay summary (ba_fold), for the Watch this Device answered through it.
 repair(<<"fold">>,Data,Peer,S) when byte_size(Data)=<256 ->
     try ba_response_time:folded(Peer,ba_fold:from_wire(ba_cose:decode(Data))) catch _:_ -> ok end,S;
