@@ -13,10 +13,7 @@
 start_link() -> gen_server:start_link(ba_session_scope:registration(?MODULE),?MODULE,[],[]).
 send(Text) -> gen_server:call(ba_session_scope:ref(?MODULE),{send,Text}).
 history() ->
-    case ba_published_state:read(ba_chat_state) of
-        {ok,#{value := Messages}} -> Messages;
-        unknown -> []
-    end.
+    ba_published_state:get(ba_chat_state,[],[]).
 notice(Topic,Subject,Text,Level) when Level=:=info;Level=:=debug ->
     gen_server:cast(ba_session_scope:ref(?MODULE),{notice,Topic,Subject,Text,Level}).
 %% Debug is opt-in. Only problems go to trace chat.
@@ -88,10 +85,7 @@ on_info(flush_trace,S) ->
     end;
 on_info(send_report,S0) ->
     S=maps:remove(trace_timer,S0),
-    Audio=case ba_published_state:read(ba_audio_handler_state) of
-        {ok,#{value := #{audio := Rows}}} -> Rows;
-        _ -> #{}
-    end,
+    Audio=ba_published_state:get(ba_audio_handler_state,[audio],#{}),
     Feed=case ba_published_state:read(ba_audio_connection_stats) of
         {ok,#{value := #{audio := #{measure := M}}}} -> #{measure => M};
         _ -> #{}

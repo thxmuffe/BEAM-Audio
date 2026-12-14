@@ -274,7 +274,7 @@ changed_fields(ba_audio_handler_state) -> #{<<"audio">> => audio()};
 changed_fields(_) -> unchanged.
 
 section(Key) ->
-    case ba_published_state:read(Key) of {ok,#{value := Value}} -> Value;_ -> #{} end.
+    ba_published_state:get(Key,[],#{}).
 media_fields() ->
     Readings=ba_audio_receiver:published_connections(),
     {Native,Errors}=read_native(),

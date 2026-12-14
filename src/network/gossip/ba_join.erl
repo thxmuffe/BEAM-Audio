@@ -63,10 +63,7 @@ connection_details(#{remembered := Saved}) when is_map(Saved) ->
 connection_details(_) -> #{}.
 
 published() ->
-    Join=case ba_published_state:read(ba_join_state) of
-        {ok,#{value := View}} -> View;
-        unknown -> #{state => idle}
-    end,
+    Join=ba_published_state:get(ba_join_state,[],#{state => idle}),
     Session=case maps:get(state,Join) of
         active -> ba_session:published_status();
         starting -> (maps:with([session,name],Join))#{state => joining};

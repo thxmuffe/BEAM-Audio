@@ -34,10 +34,7 @@ status() ->
         _ -> #{}
     end.
 published() ->
-    case ba_published_state:read(ba_reception_state) of
-        {ok,#{value := Published}} -> Published;
-        unknown -> #{}
-    end.
+    ba_published_state:get(ba_reception_state,[],#{}).
 init([]) ->
     true = ba_settings:env("BA_IDENTITY_SEED") =/= false,
     true = ba_settings:env("BA_STATE_DIR") =/= false,

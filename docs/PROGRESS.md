@@ -1,5 +1,47 @@
 # Current implementation and validation
 
+## Large test, 360 Azure Devices — 2026-12-14
+
+Lab: 14 regions of 25 Devices plus 10 in northeurope (15 on each region's first VM, 10 on its
+second), the Mac app, Mac Web, an iPhone XR and an iPhone 12 mini: 364 known. All readings come
+from `beamaudio monitor --output graph`; nothing here is a measurement of the VMs or phones.
+
+**Found**
+- Graphs received: 160 of 362 in a 120 s window (15:51), 158 of 359 in 60 s (15:57), 189 (16:00),
+  257 of 364 in 20 s (16:07). Coverage rose with the Session's age, not with the window, so the
+  windows are not comparable. At 153 Devices earlier: 31, 60, 68, 86, 96 graphs at 5, 10, 20, 40, 80 s.
+- Gossip per Device: median 82 messages/s (32 KiB/s), maximum 219, no higher than at 153 Devices.
+  Send errors up to 2.8% on the worst Device.
+- Playback: 0 late packets, retries 0.4-0.6% of packets, about one jump per listener. One
+  listener (southeastasia-19) had 2.68M missing frames (56 s) and 24% retries; the next worst had
+  under 73k. Both iPhones had 0 missing frames throughout, including while the Session came down
+  from 364 to about 20 Devices in 16 minutes.
+- Stream paths reached 14 nodes (neighbour paths 2-8). Response time grew to 7,956 ms.
+- Two on-air Devices on one Mac gave the XR a flanger (open point 5 in DESIGN.md).
+- Only 2 of 160 reports carried `heard_on_air`: the Azure Devices ran a release without it, so the
+  on-air agreement check was not exercised at scale.
+- The 12 mini overheated while charging after 2.5 h of playing. No phone readings exist.
+
+**Instrument before the next test**
+1. Collector: per Device, the arrival time after the request, blocks received of expected, and
+   report size; count of incomplete reports. Separates slow gossip from lost blocks from size.
+2. Per stream: mean delay, hop count, clock offset and probe round trip. Per Session: the
+   listener that sets the Response time target.
+3. Loss over time: time of the last loss, number of episodes, longest gap, size and cause of each
+   jump. The counters are cumulative and cannot say when 56 s went missing.
+4. Gossip: a `log gossip` switch that writes every message to a file during a Session, so kinds can be counted afterwards. Per Device, counts of full data sent, sent on a promise, duplicate sends, duplicate receptions and asks to the sender for the content; send errors by reason.
+5. Phones: thermal state, battery, CPU and memory in the report.
+6. Lab: per-VM CPU, recorded by the tests, not `bazure` (15 Devices share 2 vCPUs, never read).
+7. A short ring of timestamped stream and path events per Device.
+8. How long the collector keeps a Device after it leaves.
+
+**To design**
+- The graph subscription (DESIGN.md open point 4): one-shot collection of 360 reports does not
+  finish in 120 s.
+- A bound on relay depth. A 14-node chain is the likeliest reason the Response time reached 8 s.
+- Whether one far listener should set the Response time for everyone.
+- Whether two on-air Devices on one machine are allowed.
+
 ## Safe departures diagnostic — 2026-12-14
 
 The opt-in CLI test `audio-backup-integration.py --safe-decrease`

@@ -13,6 +13,7 @@ import concurrent.futures
 from datetime import datetime, timezone
 import gzip
 import ipaddress
+import itertools
 import json
 import os
 import re
@@ -34,12 +35,15 @@ ROOT = HERE.parents[1]
 
 
 def command(argv, capture=False, **kwargs):
-    stamp = datetime.now(timezone.utc).isoformat(timespec="seconds")
-    print(stamp + " Running: " + " ".join(map(str, argv[:4])), flush=True)
-    result = subprocess.run(list(map(str, argv)), text=True,
-                            stdout=subprocess.PIPE if capture else None, **kwargs)
-    print(datetime.now(timezone.utc).isoformat(timespec="seconds") + " Finished: "
-          + " ".join(map(str, argv[:4])) + f" (exit {result.returncode})", flush=True)
+    """Run argv, logging its words and resource group: parallel regions share one terminal."""
+    words = list(map(str, argv))
+    group = next(filter(None, (m and m.group(1) for a in words for m in [re.search(r"resourceGroups/([^/]+)", a, re.I)])),
+                 next((b for a, b in zip(words, words[1:]) if a in ("--resource-group", "-g")), ""))
+    label = " ".join(itertools.takewhile(lambda a: not a.startswith("-"), words[:4])) + (f" [{group}]" if group else "")
+    stamp = lambda: datetime.now(timezone.utc).isoformat(timespec="seconds")
+    print(f"{stamp()} Running: {label}", flush=True)
+    result = subprocess.run(words, text=True, stdout=subprocess.PIPE if capture else None, **kwargs)
+    print(f"{stamp()} Finished: {label} (exit {result.returncode})", flush=True)
     result.check_returncode()
     return result
 

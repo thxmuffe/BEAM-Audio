@@ -35,7 +35,7 @@ render_distinguishes_unavailable_gossip_from_empty_feed_test() ->
 
 device_session_activity_test() ->
     Running=#{audio => #{broadcast => #{state => running}}},
-    Offer=#{source_key => <<"default-output">>,paused => false},
+    Offer=#{source_key => <<"default-output">>,paused => false,device => <<"peer">>},
     ?assertEqual(empty,ba_device_state:session_activity([],#{},#{})),
     ?assertEqual(quiet,ba_device_state:session_activity([<<"peer">>],#{},#{offers => [Offer#{paused := true}]})),
     ?assertEqual(on_air,ba_device_state:session_activity([],Running,#{})),

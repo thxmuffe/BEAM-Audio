@@ -12,10 +12,7 @@ submit(Control,Desired,Id) ->
     end.
 
 published() ->
-    case ba_published_state:read(ba_audio_control_state) of
-        {ok,#{value := View}} -> View;
-        unknown -> #{}
-    end.
+    ba_published_state:get(ba_audio_control_state,[],#{}).
 
 current(Control,Id) ->
     case maps:get(Control,maps:get(current,published(),#{}),undefined) of

@@ -15,10 +15,7 @@
 start_link() -> gen_server:start_link(ba_session_scope:registration(?MODULE),?MODULE,[],[]).
 status() -> gen_server:call(ba_session_scope:ref(?MODULE),status).
 audio_view() ->
-    case ba_published_state:read(ba_membership_state) of
-        {ok,#{value := #{audio := Audio}}} -> Audio;
-        unknown -> {false,unavailable}
-    end.
+    ba_published_state:get(ba_membership_state,[audio],{false,unavailable}).
 current() -> gen_server:call(ba_session_scope:ref(?MODULE),current).
 invite(TTL) -> gen_server:call(ba_session_scope:ref(?MODULE),{invite,TTL}).
 %% Ban (true) or Unban (false) a Device for this Session; needs the ban privilege.
@@ -83,10 +80,7 @@ publish_status(S) ->
     S.
 
 published_status() ->
-    case ba_published_state:read(ba_membership_state) of
-        {ok,#{value := #{status := Status}}} -> Status;
-        unknown -> #{state => ending}
-    end.
+    ba_published_state:get(ba_membership_state,[status],#{state => ending}).
 
 published_privileges() ->
     case ba_published_state:read(ba_membership_state) of

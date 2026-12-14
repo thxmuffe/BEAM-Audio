@@ -738,3 +738,20 @@ Folders: [where things live](BUILDING.md#where-things-live). Current commands: [
    is kept after the lease, and silence still means unknown. It replaces the UI's repeated
    request and `session_connection_graph_so_far`. To decide: the interval, the lease, whether
    a quiet Device needs the heartbeat, and who may ask (any Device, as now).
+5. **Per-stream timing readings (not built).** Two on-air Devices on one Mac gave a flanger on
+   the iPhone XR: each stream is aligned by its own sender's Session clock and its own clock
+   probe, so two senders on one clock can still sit a few ms apart. No reading shows each
+   stream's clock offset or probe round trip, so the gap cannot be measured. Adding both to the
+   speaker stats would show it. Owner: maybe, after the 300-Device test.
+6. **Scale by relays, not by knowing the Session (idea).** A home cinema reaches about 20 ms
+   over cable; a large event can pay for about 1000 strong relay VMs that also do DSP, so most
+   Devices prefer them and the Response time could fall toward 1 s even at a million Devices.
+   That only works if nobody reaches beyond their neighbours: no Session-wide gossip, no
+   Session-wide collection. Keep every new feature compatible with that. Also an idea: the
+   broadcasting Device sends to at most 2 neighbours, which form the core relay layer; a
+   helper neighbour (not the on-air Device) finds fast Devices and attracts them to the front.
+   Not designed: the shared vocabulary for lease and delegation (see 4).
+7. **Own capture, played at its timecode (idea).** Capture the Mac's audio so it no longer
+   plays locally, and play it from the audio engine at the time its timecode says, like any
+   other listener. Longer term, one process near the hardware owns timing, one input and one
+   output per machine, which also removes two engines running off sync.

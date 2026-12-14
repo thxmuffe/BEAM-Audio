@@ -13,10 +13,7 @@ request_timeout(#{<<"method">> := Method,<<"t_max_ms">> := Ms})
 request_timeout(_) -> 30000.
 
 tabs() ->
-    case ba_published_state:read(ba_session_tabs) of
-        {ok,#{value := Tabs}} -> Tabs;
-        unknown -> []
-    end.
+    ba_published_state:get(ba_session_tabs,[],[]).
 
 %% Connections made by this Device during this run, across Session tab restarts.
 ended(Scope) -> gen_server:cast(?MODULE,{ended,Scope}).

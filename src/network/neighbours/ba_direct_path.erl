@@ -74,10 +74,7 @@ diagnostic_status() ->
             end,View,Agents)
     end.
 published_status() ->
-    case ba_published_state:read(ba_direct_path_state) of
-        {ok,#{value := View}} -> View;
-        unknown -> #{}
-    end.
+    ba_published_state:get(ba_direct_path_state,[],#{}).
 %% Gossip reads the last route classification without waiting for ICE.
 route(Peer) ->
     try ets:lookup_element(table(),{route,Peer},2,unknown)

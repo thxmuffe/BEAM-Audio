@@ -34,25 +34,16 @@
 -define(MEASUREMENT_HISTORY,16).
 start_link() -> gen_server:start_link(ba_session_scope:registration(?MODULE),?MODULE,[],[]).
 published_snapshot() ->
-    case ba_published_state:read(ba_audio_receiver_state) of
-        {ok,#{value := #{view := View}}} -> View;
-        unknown -> #{}
-    end.
+    ba_published_state:get(ba_audio_receiver_state,[view],#{}).
 
 %% Topology reads never wait behind a worker's native engine commands.
 published_connections() ->
-    case ba_published_state:read(ba_audio_receiver_state) of
-        {ok,#{value := #{connections := Connections}}} -> maps:values(Connections);
-        _ -> []
-    end.
+    maps:values(ba_published_state:get(ba_audio_receiver_state,[connections],#{})).
 
 %% Recent measurements, newest first, e.g. speaker_start_ms: time from the
 %% first start_speaker attempt to an open speaker. Graph nodes carry these.
 published_measurements() ->
-    case ba_published_state:read(ba_audio_receiver_state) of
-        {ok,#{value := #{measurements := Measurements}}} -> Measurements;
-        _ -> #{}
-    end.
+    ba_published_state:get(ba_audio_receiver_state,[measurements],#{}).
 
 %% Explicit diagnostics sample workers from the requesting process. The
 %% receiver remains free to handle negotiation and hardware control.
