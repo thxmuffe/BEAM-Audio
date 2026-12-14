@@ -47,3 +47,20 @@ prune_forgets_what_no_longer_weighs_test() ->
     O=ba_observations:put(new,1,1,10000,ba_observations:put(old,1,1,0,ba_observations:new(16))),
     ?assertEqual([new],ba_observations:authors(ba_observations:prune(O,1000,10000,0.01))),
     ?assertEqual(undefined,maps:get(mean,ba_observations:aggregate(ba_observations:new(4),1000,0))).
+
+a_summary_stands_for_its_listeners_and_keeps_the_slowest_and_oldest_test() ->
+    O0=ba_observations:put(<<"a">>,{2,1000},100,100,ba_observations:new(infinity)),
+    Summary=ba_fold:merge([ba_fold:batch(1,300,90),ba_fold:batch(1,900,95),ba_fold:batch(2,600,98)]),
+    O1=ba_observations:fold({fold,<<"child">>},Summary,2000,O0),
+    ?assertEqual(4,ba_observations:listeners(O1)),
+    %% The slowest listener below the neighbour counts, not the average of them.
+    ?assertEqual({900,100},ba_observations:slowest(O1,0)),
+    %% An older summary does not replace a newer one.
+    ?assertEqual(O1,ba_observations:fold({fold,<<"child">>},ba_fold:batch(1,50,10),0,O1)),
+    %% Slack lets a summary that travelled count as fresh a little longer, and no longer.
+    ?assertMatch({900,98},ba_observations:slowest(O1,98+2000)),
+    ?assertEqual(undefined,ba_observations:slowest(O1,98+2001)),
+    Only=ba_observations:fold({fold,<<"child">>},Summary,2000,ba_observations:new(infinity)),
+    ?assert(ba_observations:all_fresh(Only,90+2000)),
+    ?assertNot(ba_observations:all_fresh(Only,90+2001)),
+    ?assertNot(ba_observations:all_fresh(O1,101)).

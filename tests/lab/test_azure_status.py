@@ -21,6 +21,18 @@ class DiagnosticsTest(unittest.TestCase):
     def run_work(self, count):
         lab.work(SimpleNamespace(devices=count, add=None, what_if=False), "az", "sub", "group", "region")
 
+    def test_empty_diagnostics_print_once(self):
+        out = io.StringIO()
+        with patch.object(lab, "host_vms", return_value=[]), patch.object(lab, "lab_vms", return_value=[]), redirect_stdout(out):
+            self.assertEqual(lab.device_diagnostics("az", []), [])
+        self.assertEqual(out.getvalue().strip(), "No Device VMs remain.")
+
+    def test_capacity_error_names_size_and_region(self):
+        error = "SkuNotAvailable: 'Capacity Restrictions: Standard_D2_v3' is currently not available in location 'SwedenCentral'."
+        with patch.object(lab.subprocess, "run", return_value=SimpleNamespace(returncode=1, stderr=error)):
+            with self.assertRaisesRegex(RuntimeError, "^Standard_D2_v3 is unavailable in SwedenCentral"):
+                lab.command(["az", "deployment", "group", "create"])
+
     def test_device_changes_and_zero_end_with_list_then_status(self):
         for count in (12, 0):
             calls = []
@@ -103,7 +115,11 @@ class VerbsTest(unittest.TestCase):
         self.assertEqual(lab.verbs(["list"]), ["--list"])
         self.assertEqual(lab.verbs(["--resource-group", "list", "status"]), ["--resource-group", "list", "--status"])
 
-    def test_help_lists_ten_recommended_regions(self):
-        text = lab.regions_help()
-        self.assertEqual(len(lab.REGIONS), 10)
-        self.assertTrue(all(name in text for name in lab.REGIONS))
+    def test_regions_query_selected_subscription_and_size(self):
+        output = io.StringIO()
+        with patch.object(lab, "command", return_value=SimpleNamespace(stdout='["WestUS","westus"]')) as run, redirect_stdout(output):
+            lab.list_regions("az", "trial", False)
+        args = run.call_args.args[0]
+        self.assertEqual(args[args.index("--subscription")+1], "trial")
+        self.assertIn("--size", args)
+        self.assertEqual(output.getvalue().splitlines()[1:], ["westus"])

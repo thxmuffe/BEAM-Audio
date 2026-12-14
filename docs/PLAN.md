@@ -15,9 +15,8 @@ Primary stall tracking and route validation are implemented. The earlier
 [diagnostic](PROGRESS.md#primary-tracking-and-route-repair--2026-12-14)
 ended with all 99 listeners playing and no primary cycles. Loss remains.
 
-1. Verify sustained decreases with a controlled starting budget above
-   285 ms. The [30-to-10 run](PROGRESS.md#safe-departures-diagnostic--2026-12-14)
-   calibrated too low to exercise the decrease timer.
+1. Investigate listener 9's lost frames during the [30-to-10 run](PROGRESS.md#safe-departures-diagnostic--2026-12-14).
+   Safe decreased successfully with the elevated starting budget.
 2. Check the ten dependent standby paths seen in the last graph. Correlate
    route changes, clock mappings and worker queue delays with loss at the
    time it occurs. Repeat the original regression before sign-off.

@@ -10,10 +10,8 @@ Python standard library only."""
 import argparse
 import base64
 import concurrent.futures
-from datetime import datetime, timezone
 import gzip
 import ipaddress
-import itertools
 import json
 import os
 import re
@@ -34,17 +32,29 @@ HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[1]
 
 
+VERBOSE = False
+
+
 def command(argv, capture=False, **kwargs):
-    """Run argv, logging its words and resource group: parallel regions share one terminal."""
+    """Show lab progress by default and subprocess names only on request."""
     words = list(map(str, argv))
-    group = next(filter(None, (m and m.group(1) for a in words for m in [re.search(r"resourceGroups/([^/]+)", a, re.I)])),
-                 next((b for a, b in zip(words, words[1:]) if a in ("--resource-group", "-g")), ""))
-    label = " ".join(itertools.takewhile(lambda a: not a.startswith("-"), words[:4])) + (f" [{group}]" if group else "")
-    stamp = lambda: datetime.now(timezone.utc).isoformat(timespec="seconds")
-    print(f"{stamp()} Running: {label}", flush=True)
-    result = subprocess.run(words, text=True, stdout=subprocess.PIPE if capture else None, **kwargs)
-    print(f"{stamp()} Finished: {label} (exit {result.returncode})", flush=True)
-    result.check_returncode()
+    label = Path(words[0]).name
+    if label in ("az", "az.cmd", "az.exe"):
+        label = " ".join([label] + [arg for arg in words[1:4] if not arg.startswith("-") and arg.isalpha()])
+    if VERBOSE:
+        print(f"  {label}", file=sys.stderr, flush=True)
+    result = subprocess.run(words, text=True, stdout=subprocess.PIPE if capture else None,
+                            stderr=None if VERBOSE else subprocess.PIPE, **kwargs)
+    if result.returncode:
+        detail = (result.stderr or "").strip()
+        if "SkuNotAvailable" in detail:
+            match = re.search(r"Capacity Restrictions: ([^']+)' .*?location '([^']+)'", detail)
+            if match:
+                size, location = match.groups()
+                raise RuntimeError(f"{size} is unavailable in {location}. Try another VM size or region.")
+        raise RuntimeError(detail or f"{label} exited with code {result.returncode}")
+    if result.stderr:
+        print(result.stderr.rstrip(), file=sys.stderr)
     return result
 
 
@@ -84,23 +94,7 @@ NAME = "Azure"  # the Devices are NAME-1 … NAME-N: the region (Azure for --res
 DEFAULT_REGION = "swedencentral"
 MAX_PER_VM = 15  # Devices per host VM unless --max-per-vm says otherwise
 
-# --region choices: Azure's region names. Each region gets its own resource group,
-# ba_<region>, created on first use. (Not every subscription may use every region.)
-REGIONS = {
-    "swedencentral": "Sweden (Gävle)",
-    "northeurope": "Ireland",
-    "polandcentral": "Warsaw",
-    "uksouth": "London",
-    "francecentral": "Paris",
-    "germanywestcentral": "Frankfurt",
-    "italynorth": "Milan",
-    "eastus": "Virginia, US",
-    "japaneast": "Tokyo",
-    "australiaeast": "Sydney, Australia",
-}
-
-
-# A verb word is its switch, as in beamaudio: `bazure status` = `bazure --status`.
+# A verb word is its switch, as in beamaudio: `deploy status` = `deploy --status`.
 VERBS = {"status": "--status", "list": "--list", "update": "--update", "tear": "--tear", "devices": "--devices", "add": "--add"}
 VALUE_SWITCHES = {"--subscription", "--resource-group", "--web-assets", "--ssh-from"}
 
@@ -111,9 +105,15 @@ def verbs(argv):
             for i, arg in enumerate(argv)]
 
 
-def regions_help():
-    return "Recommended regions (--region NAME; any other Azure region name works too):\n" + "".join(
-        f"  {name:20} {place}\n" for name, place in REGIONS.items())
+def list_regions(az, subscription, one_per_vm):
+    config = json.loads((HERE / "lab.json").read_text(encoding="utf-8"))
+    size = config["devices_vm_size" if one_per_vm else "host_vm_size"]
+    result = command([az, "vm", "list-skus", "--subscription", subscription,
+                      "--resource-type", "virtualMachines", "--size", size,
+                      "--query", f"[?name=='{size}'].locations[]", "-o", "json"], True)
+    print(f"Azure SKU listings for {size} on {subscription}. Policy, quota and capacity may still prevent deployment.")
+    for region in sorted({name.lower() for name in json.loads(result.stdout)}):
+        print(region)
 
 
 def release_url(name):
@@ -223,12 +223,13 @@ def entry_points(az, scope):
     return lines
 
 
-def list_entry_points(az, scope):
+def list_entry_points(az, scope, diagnostic=False):
     """Print each Device's web app address, and which VM runs it."""
     lines = entry_points(az, scope)
     if not lines:
-        print("No Device VMs remain.", flush=True)
-        return
+        if not diagnostic:
+            print("No Device VMs remain.")
+        return False
     for n in sorted(lines):
         print(lines[n], flush=True)
 
@@ -292,10 +293,8 @@ def deploy_vms(az, scope, data, key, state, vm_numbers, count, devices, role, si
         print(f"Preview without a release ({error}).", flush=True)
         built, digest = "none", "0" * 64
     head = command(["git", "-C", ROOT, "rev-parse", "HEAD"], True).stdout.strip()
-    print(f"Release built from commit {built[:12]}.", flush=True)
     if built != head:
-        print(f"Your checkout is at {head[:12]}: to run newer code, push it and run the Lab Device "
-              "release workflow (gh workflow run lab-device.yml).", flush=True)
+        print(f"Using published release {built[:12]} (local checkout {head[:12]}).", flush=True)
     # Always: every Device takes its defaults from the repository's master settings.
     settings = base64.b64encode(device_settings().encode()).decode()
     script = (HERE / "azure" / "device-init.sh").read_text(encoding="utf-8")
@@ -475,8 +474,8 @@ def packed_devices(az, scope, count, data, key, state, what_if, assets=None, max
     problems = lab_placement.check_connected(ops, hosts, count) if count else {}
     if assets and hosts:
         upload_web(az, scope, [ops.vms[h.name] for h in hosts], key, state, assets)
-    print(f"{count} Devices on {len(hosts)} VMs: " + ", ".join(repr(h) for h in hosts) if count
-          else "No Device VMs remain.", flush=True)
+    if count:
+        print(f"{count} Devices on {len(hosts)} VMs", flush=True)
     if problems:
         first = "; ".join(f"{NAME}-{n}: {text}" for n, text in list(problems.items())[:8])
         raise RuntimeError(f"{len(problems)} Devices are not connected yet: {first}")
@@ -496,13 +495,14 @@ def run_host_status(az, scope, name, single_device=0):
     return json.loads(gzip.decompress(base64.b64decode(match.group(1), validate=True)))
 
 
-def lab_status(az, scope):
+def lab_status(az, scope, diagnostic=False):
     """Read Device state and memory from every lab VM."""
     vms = host_vms(az, scope) + [dict(vm, single_device=device_number(vm["name"])) for vm in lab_vms(az, scope)]
     vms.sort(key=lambda vm: device_number(vm["name"]))
     if not vms:
-        print("No Device VMs remain.")
-        return
+        if not diagnostic:
+            print("No Device VMs remain.")
+        return False
     failed = []
     for vm in vms:
         try:
@@ -551,15 +551,18 @@ def tear(az, scope, resource_group, yes):
 
 
 def main():
+    global VERBOSE
     parser = argparse.ArgumentParser(
+        prog="deploy",
         description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter,
-        epilog="Verbs work as words too: bazure status, list, update, tear, devices N, add N.\n\n" + regions_help())
+        epilog="Verbs work as words too: deploy status, list, update, tear, devices N, add N.")
+    parser.add_argument("--verbose", action="store_true", help="show subprocess names and original command errors")
     parser.add_argument("--subscription", help="default: AZURE_SUBSCRIPTION from .env")
     parser.add_argument("--resource-group", help="work in this existing resource group instead of a region's ba_<region> (its Devices are named Azure-N)")
     parser.add_argument("--region", nargs="?", const="", metavar="NAME",
                         help="work in this Azure region, in its own resource group ba_<region> (created if missing; "
-                             "its Devices are named <region>-1 …); without a name: list some regions. "
-                             "Default: swedencentral. --devices 0, --list, --status and --update without --region cover every region")
+                             "its Devices are named <region>-1 …); without a name: query VM regions for the selected subscription. "
+                             "--devices 0, --list, --status and --update without --region cover every region")
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--devices", type=int, metavar="N",
                       help="set the number of Devices to N (Azure-1 … Azure-N), several to a VM: a VM runs Devices until "
@@ -584,15 +587,10 @@ def main():
     parser.add_argument("--what-if", action="store_true", help="preview only; change nothing")
     parser.add_argument("--ssh-from", help="controller public IPv4 /32; detected if omitted")
     args = parser.parse_args(verbs(sys.argv[1:]))
+    VERBOSE = args.verbose
     if args.all and (args.region or args.resource_group or not (args.status or args.list or args.update)):
         parser.error("--all goes with status, list or update alone, not with --region, --resource-group, devices or tear")
-    if args.region == "":
-        for name, place in REGIONS.items():
-            print(f"  {name:20} {place}")
-        print("Use: --region NAME with --devices N, --status, --list, --update or --tear. "
-              "Any other Azure region name works too.")
-        return
-    if not (args.devices is not None or args.add or args.status or args.tear or args.list or args.update):
+    if args.region != "" and not (args.devices is not None or args.add or args.status or args.tear or args.list or args.update):
         parser.error("choose one of --devices, --add, --status, --tear, --list, --update (or --region alone to list regions)")
     if args.devices is not None and args.devices < 0:
         parser.error("--devices takes 0 or more")
@@ -611,7 +609,7 @@ def main():
     if args.region and args.resource_group:
         parser.error("--region chooses the resource group: use one of --region and --resource-group")
     if args.region and not re.fullmatch(r"[a-z0-9]+", args.region):
-        parser.error("--region takes an Azure region name such as australiaeast (see --region alone)")
+        parser.error("--region takes an Azure region name (see --region alone)")
     if not subscription:
         parser.error("set AZURE_SUBSCRIPTION in .env (see .env.example)")
     if args.devices or args.add:
@@ -622,6 +620,9 @@ def main():
     az = shutil.which("az")
     if not az:
         parser.error("Install Azure CLI and sign in with az login")
+    if args.region == "":
+        list_regions(az, subscription, args.one_per_vm)
+        return
     if args.resource_group:
         targets = [(args.resource_group, None)]
     elif args.region or args.tear or args.devices or args.add:
@@ -670,17 +671,19 @@ def work(args, az, subscription, resource_group, region):
 
 
 def device_diagnostics(az, scope, empty_group=False, preview=False):
+    if preview:
+        print("Preview only. Showing current state.")
     failed = []
+    empty = 0
     for label, read in (("Device list", list_entry_points), ("Status", lab_status)):
-        print(f"\n== {label}" + (" (current state; preview only)" if preview else ""), flush=True)
-        if empty_group:
-            print("No Device VMs remain.", flush=True)
-            continue
         try:
-            read(az, scope)
+            if empty_group or read(az, scope, True) is False:
+                empty += 1
         except Exception as exc:
             print(f"{label} unavailable: {exc}", file=sys.stderr, flush=True)
             failed.append(label.lower())
+    if empty == 2:
+        print("No Device VMs remain.", flush=True)
     return failed
 
 

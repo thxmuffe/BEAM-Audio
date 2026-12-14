@@ -819,31 +819,38 @@ Folders: [where things live](BUILDING.md#where-things-live). Current commands: [
    flood the Session. Older Devices require both fields in every record, so nothing is dropped from
    existing topics (point 8); a cheaper shape is only for new data. Not decided.
 
-10. **Delay reports and `kept` without flooding (designed, not built).** Only one Device uses the
+10. **Delay reports (built) and `kept` (designed) without flooding.** Only one Device uses the
     listeners' delay reports to choose the Response time: the Automatic writer, the first grant holder.
     It needs the slowest fresh mean, the latest report time, how many listeners reported and whether
     all are fresh (`estimate`, `can_lower`, `all_fresh` in `ba_response_time`), and a slowest value is
     a maximum, so it can be folded on the way. Every other Device only displays a delay or rates itself.
     So `response` becomes a Watch (section 4), folded along the tree the Watch itself draws:
-    1. **Ask.** While the setting is Automatic and listeners exist, the writer gossips a `watch:delay`
-       record (lease 60 s, renewed every 20 s). It is the one Session-wide record, once per lease.
+    1. **Ask.** While the setting is Automatic and ready, the writer gossips a `watch_delay` record
+       (lease 60 s, renewed every 20 s). It is the one Session-wide record, once per lease. A Device
+       answers only a Watch whose author holds the grant.
     2. **Hold.** A Device remembers the neighbour it first heard the Watch from, its parent, as
        `collect_request` replies already do. It keeps nothing else.
-    3. **Report.** When its own batch or a child's summary changes, and at most every 10 s (3 s while
-       calibrating), it sends its parent one `fold` frame: listeners, stale listeners, slowest mean,
-       latest report time and the sum and count of means. The frame is sealed and unsigned; the link
-       names the sender. Its size does not depend on the Session's size.
+    3. **Report.** When its own batch or a child's summary changes, and at most once a second, it sends
+       its parent one `fold` frame (`ba_fold`): listeners, slowest mean, oldest and newest report time,
+       the sum and count of means and how many hops it has travelled. The frame is sealed and unsigned;
+       the link names the sender. Its size does not depend on the Session's size. The writer allows
+       a second of lateness for each hop when it decides what is fresh. Summaries that go stale leave
+       the next one.
     4. **Lapse.** Without a renewed Watch every Device stops within one lease. A Device that leaves is
        replaced at the next renewal, when its children choose a new parent.
     5. **Result.** The root summary gives the writer exactly what it uses today. The writer also
-       publishes it, signed, as a `delays` record at most every 10 s (listeners, mean, slowest). The
-       Devices' own rating and the Device rows read that one record instead of everyone's report.
+       publishes it, signed, as a `delays` record when it changes, at most every 10 s (listeners, mean,
+       slowest in ms). A Device's rating compares its own delay with that mean. The Monitor's Device
+       rows still show the delay each Device flooded itself, so a Device that answers a Watch shows none.
     A forged summary from a parent can mislead the Response time, as a member's own report already can;
     a grant holder can override it, and the setting stays signed by the writer.
     **Older Devices (point 8).** One that does not know `watch:delay` goes on flooding `response`, and the
     writer keeps reading those records into the same table, so both work together. A Device sends `fold`
     only to a parent that has said it reads it. Nothing is removed.
-    **Effect.** In the 12-Device run `response` was 30% of gossip bytes. At 360 Devices every Device now
+    **Built.** In a 12-Device local run `response` fell from 30% to 17.7% of gossip bytes, and its sends
+    stopped growing after the first Watch while `fold` frames took over. The rest is the first seconds,
+    before a Watch arrives and while the writer's grant has not yet reached everyone. Not run on Azure.
+    **Effect.** In the 12-Device run before it, `response` was 30% of gossip bytes. At 360 Devices every Device now
     receives every listener's report each interval, about 360 records of 500 bytes. Under the fold it
     receives one small frame per child (about 9 at most). That is an estimate, not a measurement.
     **`kept`.** Its only producer is a listener's observation of a publication (`ba_audio_receiver`), and

@@ -90,6 +90,10 @@ topic(<<"playback">>) -> #{subject => self,lifetime => infinity,delivery => neig
 topic(<<"publication:",Source/binary>>) when byte_size(Source)>0,byte_size(Source)=<128 ->
     #{subject => self,lifetime => infinity,check => fun(V) -> publication(Source,V) end};
 %% Each request for fresh meters names when it was made, so each is news.
+%% The Automatic writer asks for delay summaries (ba_response_time): each renewal is news.
+topic(<<"watch_delay">>) -> #{subject => self,lifetime => 60000,news => true,check => fun(true) -> ok end};
+%% What the listeners add up to, as the Automatic writer sees them: a figure for the screen and the ratings.
+topic(<<"delays">>) -> #{subject => session,lifetime => 60000,news => true,check => fun delays/1};
 topic(<<"response">>) -> #{subject => session,lifetime => 160000,news => true,check => fun response/1};
 %% The privileges this Device holds (PLAN 4d): a promise nobody checks.
 topic(<<"privileges">>) -> #{subject => self,lifetime => infinity,check => fun privileges/1};
@@ -188,6 +192,8 @@ path(#{<<"ufrag">> := U,<<"pwd">> := P,<<"candidates">> := Cs,<<"to">> := To}=V)
 kept(#{<<"kept">> := Kept,<<"revision">> := Rev}=V)
         when map_size(V)=:=2,is_boolean(Kept),is_integer(Rev),Rev>0,Rev=<9007199254740991 -> ok.
 rating(V) -> true=ba_rating:valid(V),ok.
+delays(#{<<"listeners">> := N,<<"mean">> := Mean,<<"slowest">> := Slowest}=V) when map_size(V)=:=3,
+    is_integer(N),N>0,N=<1000000,is_integer(Mean),Mean>=0,Mean=<3600000,is_integer(Slowest),Slowest>=0,Slowest=<3600000 -> ok.
 playback(#{<<"playing">> := Playing,<<"failed">> := Failed,<<"started">> := Started}=V)
         when map_size(V)=:=3,is_boolean(Playing),is_boolean(Failed),is_boolean(Started),(not Started orelse Playing) -> ok.
 publication(Source,#{<<"offer">> := Offer,<<"refresh_levels">> := Refresh}=V) when map_size(V)=:=2,is_boolean(Refresh) ->

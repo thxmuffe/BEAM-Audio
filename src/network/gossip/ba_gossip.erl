@@ -28,7 +28,7 @@
 %% accepted record to the process that owns its meaning.
 -module(ba_gossip).
 -behaviour(gen_server).
--export([start_link/0,promise/2,observe/3,response_setting/2,observe_now/3,kept/3,renew/2,lapsed/2,lapse_delay/3,request/2,direct/3,answer/4,view/1,values/1,records/1,about/2,newest/2,heard/0,connections/0]).
+-export([start_link/0,promise/2,fold/2,observe/3,response_setting/2,observe_now/3,kept/3,renew/2,lapsed/2,lapse_delay/3,request/2,direct/3,answer/4,view/1,values/1,records/1,about/2,newest/2,heard/0,connections/0]).
 -export([init/1,handle_call/3,handle_cast/2,handle_info/2,format_status/1]).
 -export([introduce/2,continue_wish/4,neighbour/3,path/3,path_closed/1]).
 -export([lapsed/3,banned/0,banned/1]).
@@ -59,6 +59,8 @@ start_link() -> gen_server:start_link(ba_session_scope:registration(?MODULE),?MO
 
 %% This Device's promise about itself, for the whole Session.
 promise(Topic,Value) -> cast({make,self,Topic,Value}).
+%% A delay summary for the neighbour this Device answers a Watch through.
+fold(Peer,Summary) -> cast({fold,Peer,Summary}).
 %% This Device's observation of a Device (its ID) or of the Session (session).
 observe(Subject,Topic,Value) -> cast({make,Subject,Topic,Value}).
 response_setting(Value,Rev) -> cast({response_setting,Value,Rev}).
@@ -368,6 +370,9 @@ handle_cast(_,#{context := undefined}=S) -> {noreply,S};
 handle_cast({response_setting,Value,Rev},#{context := #{session := Session}}=S) ->
     {noreply,sign_revision(Session,<<"response_setting">>,Value,reception,Rev,S)};
 handle_cast({make,Subject,Topic,Value},S) -> {noreply,make(Subject,Topic,Value,S)};
+handle_cast({fold,Peer,Summary},S) ->
+    repair_send(Peer,<<"fold">>,ba_cose:encode(ba_fold:to_wire(Summary)),S),
+    {noreply,S};
 handle_cast({renew,Topic,Seen},S) -> {noreply,renew_own(Topic,Seen,S)};
 handle_cast({path,Peer,Value,{callback,Search}},S) ->
     {noreply,sign_own(Peer,<<"neighbour_callback:",Search/binary>>,Value,callback,S)};
@@ -523,6 +528,9 @@ repair(<<"offer">>,Ids,Peer,S) when byte_size(Ids)=<1024 ->
         [] -> ok;
         Want -> repair_send(Peer,<<"want">>,iolist_to_binary(Want),S)
     end,S;
+%% A neighbour's delay summary (ba_fold), for the Watch this Device answered through it.
+repair(<<"fold">>,Data,Peer,S) when byte_size(Data)=<256 ->
+    try ba_response_time:folded(Peer,ba_fold:from_wire(ba_cose:decode(Data))) catch _:_ -> ok end,S;
 %% Whoever asks for a record is a neighbour its author's records must reach in full.
 repair(<<"want">>,Ids,Peer,#{tree := Tree,river_packets := Packets}=S) when byte_size(Ids)=<128 ->
     Index=inventory(S),
@@ -550,11 +558,12 @@ repair_send(Peer,Kind,Data,S) ->
     end.
 
 receive_packet(udp,Peer,#{<<"kind">> := Kind,<<"record">> := Data}=M,#{banned := B}=S)
-        when map_size(M)=:=2,is_binary(Data),byte_size(Data)>0,byte_size(Data) rem 16=:=0,
+        when map_size(M)=:=2,is_binary(Data),byte_size(Data)>0,(byte_size(Data) rem 16=:=0 orelse Kind=:= <<"fold">>),
              not is_map_key(Peer,B),
              ((Kind=:= <<"digest">> andalso byte_size(Data)=:=16) orelse
               (Kind=:= <<"offer">> andalso byte_size(Data)=<1024) orelse
               (Kind=:= <<"want">> andalso byte_size(Data)=<128) orelse
+              (Kind=:= <<"fold">> andalso byte_size(Data)=<256) orelse
               (Kind=:= <<"announce">> andalso byte_size(Data)=<1024) orelse
               (Kind=:= <<"prune">> andalso byte_size(Data) rem 32=:=0 andalso byte_size(Data)=<1024)) ->
     case lists:member(Peer,ba_direct_path:connected()) of
@@ -669,7 +678,7 @@ applied(Peer,Key,Packet,#{author := Author,subject := Subj,revision := Rev}=Reco
                 neighbour -> remember_neighbour(Peer,Key,S);
                 _ -> S
             end,
-            [ba_gossip_events:deliver(Record,Via) ||
+            [ba_gossip_events:deliver(Record#{from => Peer},Via) ||
                 (maps:get(subject,Definition)=/=device orelse Subj=:=Id),for_now(Definition,Rev,S)],
             Next
     end.

@@ -1,5 +1,15 @@
 # Current implementation and validation
 
+## Azure lab region discovery — 2026-12-14
+
+Removed unconditional region recommendations from bazure help. The
+region listing now queries the selected subscription and configured SKU.
+The CLI hides routine subprocess logs, summarizes capacity failures and
+combines empty diagnostics. Read-only Sweden Central status printed one
+empty result. Eleven CLI tests passed. The trial listed Standard_B2ats_v2 in Sweden Central.
+No VM was provisioned. The previous subscription was unavailable to verify
+shared regions, and the trial returned no quota rows.
+
 ## Large test, 360 Azure Devices — 2026-12-14
 
 Lab: 14 regions of 25 Devices plus 10 in northeurope (15 on each region's first VM, 10 on its
@@ -54,6 +64,13 @@ sent when it changes. A neighbour's Device row shows "Free, average - Direct" in
 to "Connected" until a rating arrives. The Monitor shows `Ratings  Delay slow n/N | Availability busy n/N`. Not built: busy or
 slow Devices staying out of Automatic Response time, and asking them to identify themselves.
 
+**Delay summaries, 2026-12-14.** The Automatic writer gossips a `watch_delay` record (lease 60 s, renewed every 20 s). A listener answers
+it with one `fold` frame (`ba_fold`) to the neighbour the Watch first came through, and each Device merges what it hears from below, so the writer
+reads the listeners' slowest delay, count and age from a few small frames. Devices without a Watch parent still flood `response`, and the writer reads both.
+The writer publishes `delays` (listeners, mean, slowest, at most every 10 s); `ba_rating` compares a Device's own delay with that mean (it used the Session
+mean as its own delay before, so it always rated quick). 12 local Devices: `response` fell from 30% to 17.7% of gossip bytes. Not run on Azure; the Monitor's Device
+rows show the delay only for Devices that flooded it themselves.
+
 **To design**
 - The graph subscription (DESIGN.md open point 4): one-shot collection of 360 reports does not
   finish in 120 s.
@@ -62,6 +79,12 @@ slow Devices staying out of Automatic Response time, and asking them to identify
 - Whether two on-air Devices on one machine are allowed.
 
 ## Safe departures diagnostic — 2026-12-14
+
+Repeat `audio-backup-5l085zrz` used an initial calibration floor of
+3,000 ms and a 15 s decrease timer in the test fixture. Safe dropped
+to 200 ms after 144.5 s from the start of departures. The continuity
+assertion failed. Listener 9 added 438,528 missing frames and the other
+eight added zero. The snapshots do not establish when the loss occurred.
 
 The opt-in CLI test `audio-backup-integration.py --safe-decrease`
 (`audio-backup-z8b3imgt`) calibrated 30 Devices at 240 ms. After 20

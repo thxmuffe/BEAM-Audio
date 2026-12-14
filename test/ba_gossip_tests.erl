@@ -445,6 +445,17 @@ an_announced_record_is_asked_for_only_if_it_has_not_arrived_test() ->
         ?assertEqual(#{},maps:get(waiting,input(udp,<<"B">>,<<"announce">>,Fp,Arrived)))
     end).
 
+%% A delay summary is a small map, not a run of 16-byte fingerprints: the receiver must still hear it.
+a_delay_summary_is_heard_from_a_neighbour_whatever_its_length_test() ->
+    with_state(fun(S,_) ->
+        Summary=ba_cose:encode(ba_fold:to_wire(ba_fold:batch(4,1000,9))),
+        ?assertNotEqual(0,byte_size(Summary) rem 16),
+        ?assertEqual(maps:get(rejected,S),maps:get(rejected,input(udp,<<"B">>,<<"fold">>,Summary,S))),
+        %% Too large, or from nobody connected, is not heard.
+        ?assertEqual(maps:get(rejected,S)+1,maps:get(rejected,input(udp,<<"B">>,<<"fold">>,binary:copy(<<0>>,272),S))),
+        ?assertEqual(maps:get(rejected,S)+1,maps:get(rejected,input(udp,<<"Stranger">>,<<"fold">>,Summary,S)))
+    end).
+
 a_rating_reaches_only_a_direct_neighbour_and_only_when_valid_test() ->
     with_state(fun(S,{Session,InvKey,Ctx}) ->
         {Peer,Key,C}=signer(Session,InvKey,Ctx),

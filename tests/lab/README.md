@@ -28,7 +28,7 @@ NAT; it does not restrict Device connectivity to the private Azure subnet.
 ## New Devices: `--devices N`
 
 `--devices N` sets the number of Devices to N, Azure-1 … Azure-N, **several to a VM**.
-Each host VM (`ba-dev-1` …, size `host_vm_size` in `lab.json`: `Standard_D2_v3`, 2 vCPU and 8 GB) runs
+Each host VM (`ba-dev-1` …, size `host_vm_size` in `lab.json`: `Standard_B2ats_v2`) runs
 `lab-host` (`azure/lab-host`), which starts the Devices it was given one at a time as
 long as the VM's memory use is under 65 %, and reports the rest as waiting. The script
 gives a VM every missing number; what it cannot run goes to the next VM, a new one when
@@ -65,6 +65,9 @@ changes. Reduce the Device count to fit first, then grow with the cap. This
 preserves identities of Devices that stay; removed Devices are not promised
 the same identity if created again elsewhere. Use `--what-if` to preview.
 `--max-per-vm` requires `--devices` and cannot accompany `--one-per-vm`.
+
+Use `--verbose` to see subprocess names and original Azure errors. By default
+the lab summarizes VM capacity errors and reports an empty lab once.
 
 Every `--devices N` operation finishes with the Device list first and status
 last, including unchanged counts and zero. Failed operations also attempt both
@@ -106,21 +109,21 @@ denies scale sets. The region's quota is 50 vCPUs, so at most 50 Devices.
 ## Regions: `--region`
 
 ```bash
-python3 ./azure-lab.py --region                          # lists ten regions (Europe, US, Japan, Australia)
+python3 ./azure-lab.py --region                          # queries the selected subscription for the configured VM size
 python3 ./azure-lab.py --region australiaeast --devices 5
 python3 ./azure-lab.py --region australiaeast --status    # also --list, --update, --tear
 ```
 
 With `--region NAME` the lab lives in its own resource group `ba_NAME`, created on
 first use in that region. The default region is `swedencentral` (group
-`ba_swedencentral`), so `--devices N` alone works there. Devices are named
+`ba_swedencentral`). SKU listings do not guarantee quota or capacity. Devices are named
 `NAME-1 … NAME-N` and `--devices N` counts only that region's Devices. Each region has its
 own network, SSH key and state folder; the Devices of all regions join the same Session
 over the Internet. **`--devices 0`, `--list`, `--status` and `--update` without `--region` cover every `ba_*`
 resource group** (`--devices 0` removes all Devices); with `--region` only that region's.
 `--tear` and `--devices N` act on `--region`, or the default region. `--resource-group NAME` still
 works for an older, existing group (its Devices are named `Azure-N`). A region can be
-refused by the subscription's policy or lack quota or the VM size (Standard_D2_v3): Azure
+refused by the subscription's policy or lack quota or the configured VM size: Azure
 then says so and `--devices` stops.
 
 ## Web app on every Device
@@ -185,7 +188,7 @@ or deletion is configured.
 
 ## VM sizes
 
-A policy on the subscription's root management group allows only `Standard_D1_v2`,
+On the original education subscription, a policy on the root management group allows only `Standard_D1_v2`,
 `D2_v2`, `D2_v3`, `D2_v4`, `D5_v2` and `D2_v5`; any other size is refused at deployment
 (`RequestDisallowedByPolicy`). Each size has its own 50 vCPU quota here, and the region
 allows 50 vCPUs in all. `D5_v2` (16 vCPU, 56 GB) is the largest. All of these boot

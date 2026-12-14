@@ -14,7 +14,7 @@
 %%
 %% Times are in milliseconds on any clock the authors share (Session UTC).
 -module(ba_observations).
--export([new/1,put/5,aggregate/3,prune/4,authors/1,slowest/2]).
+-export([new/1,put/5,fold/4,aggregate/3,prune/4,authors/1,listeners/1,slowest/2,all_fresh/2]).
 
 new(infinity) -> #{limit => infinity,entries => #{}};
 new(Limit) when is_integer(Limit),Limit>0 -> #{limit => Limit,entries => #{}}.
@@ -25,6 +25,22 @@ put(Author,Value,Revision,At,#{limit := Limit,entries := Entries}=O) ->
         {ok,#{revision := Old}} when Old>=Revision -> O;
         _ -> O#{entries := newest(Limit,Entries#{Author => #{count => Count,sum => Sum,revision => Revision,at => At}})}
     end.
+
+%% One entry that stands for the listeners below a neighbour (ba_fold). Its
+%% key is not a Device. It counts their number, stays as slow as the slowest of
+%% them and is as old as the oldest, so what the Session needs from many
+%% listeners is not lost by merging them. Its times may be Slack ms late, one
+%% hop's delay for each hop it travelled. A newer summary replaces it.
+fold(Key,#{listeners := N,slowest := Max,oldest := Oldest,newest := Newest,count := Count,sum := Sum},Slack,
+     #{limit := Limit,entries := Entries}=O) ->
+    case maps:find(Key,Entries) of
+        {ok,#{revision := Old}} when Old>=Newest -> O;
+        _ -> O#{entries := newest(Limit,Entries#{Key => #{count => Count,sum => Sum,revision => Newest,at => Newest,
+                                                           max => Max,oldest => Oldest,listeners => N,slack => Slack}})}
+    end.
+
+%% How many listeners the entries stand for.
+listeners(#{entries := Entries}) -> lists:sum([maps:get(listeners,E,1) || E <- maps:values(Entries)]).
 
 %% #{weight, count, sum, mean, authors}: weight sums each author's decay
 %% factor, count and sum add each batch scaled by it; mean is undefined
@@ -45,11 +61,22 @@ authors(#{entries := Entries}) -> maps:keys(Entries).
 
 %% Highest fresh batch mean and the time of the latest fresh report.
 slowest(#{entries := Entries},Since) ->
-    maps:fold(fun
-        (_,#{at := At},Acc) when At<Since -> Acc;
-        (_,#{count := N,sum := Sum,at := At},undefined) -> {Sum/N,At};
-        (_,#{count := N,sum := Sum,at := At},{Mean,Latest}) -> {max(Mean,Sum/N),max(Latest,At)}
+    maps:fold(fun(_,#{at := At}=E,Acc) ->
+        case fresh(E,Since) of
+            false -> Acc;
+            true when Acc=:=undefined -> {slowness(E),At};
+            true -> {Mean,Latest}=Acc,{max(Mean,slowness(E)),max(Latest,At)}
+        end
     end,undefined,Entries).
+
+%% Whether the entry's newest report is not before Since, allowing for the lateness of a summary.
+fresh(#{at := At}=E,Since) -> At+maps:get(slack,E,0)>=Since.
+%% The same for its oldest.
+all_fresh(#{entries := Entries},Since) ->
+    lists:all(fun(#{at := At}=E) -> maps:get(oldest,E,At)+maps:get(slack,E,0)>=Since end,maps:values(Entries)).
+
+slowness(#{max := Max}) -> Max;
+slowness(#{count := N,sum := Sum}) -> Sum/N.
 
 value({Count,Sum}) when is_number(Count),Count>0,is_number(Sum) -> {Count,Sum};
 value(true) -> {1,1};

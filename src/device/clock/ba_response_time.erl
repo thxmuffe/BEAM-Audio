@@ -10,9 +10,15 @@
 -module(ba_response_time).
 -behaviour(gen_server).
 -export([start_link/0,default/0,valid/1,valid_selection/1,valid_margin/1,current/0,view/0,delay_reports/0,playback_states/0,set/1,setting/0,adjust_response_time/2,activity/3,remote_playback/2,forget_playback/1,reported/2,network_changed/0]).
--export([setting/1,control/1,select/2,apply_adjustment/3,session_changed/1]).
+-export([setting/1,control/1,select/2,apply_adjustment/3,session_changed/1,watched/2,folded/2,forget_peer/1]).
+%% Delay summaries (DESIGN open point 10): the Automatic writer asks, each Device answers up the
+%% neighbour the request came through, and one small summary replaces every listener's flooded report.
+-define(LEASE_MS,60000).
+-define(WATCH_MS,20000).
+-define(FOLD_MS,1000).
+-define(DELAYS_MS,10000).
 -ifdef(TEST).
--export([report/2,target/2]).
+-export([report/2,target/2,send_up/1,drop_stale/1,publish_delays/1]).
 -endif.
 -export([init/1,handle_call/3,handle_cast/2,handle_info/2]).
 -define(MAX_MS,10000).
@@ -74,7 +80,7 @@ delay_reports() ->
             maps:map(fun(_,#{count := Count,sum := Sum,at := At}) ->
                 #{reported_delay_ms => round(Sum/(Count*1000000)),
                   reported_delay_age_ms => max(0,Now-At)}
-            end,maps:filter(fun(_,#{at := At}) -> Now-At=<160000 end,Entries));
+            end,maps:filter(fun(Device,#{at := At}) -> is_binary(Device) andalso Now-At=<160000 end,Entries));
         _ -> #{}
     end.
 playback_states() ->
@@ -164,6 +170,12 @@ automatic_writer(#{id := Self}=S) ->
 
 %% From gossip: another Device's observed delay.
 reported(Author,Body) -> cast({reported,Author,Body}).
+%% The Automatic writer asks for summaries; Parent is the neighbour its request first came through.
+watched(Writer,Parent) -> cast({watched,Writer,Parent}).
+%% A neighbour's summary of the listeners below it.
+folded(Child,Summary) -> cast({folded,Child,Summary}).
+%% A neighbour's path closed.
+forget_peer(Peer) -> cast({forget_peer,Peer}).
 activity(Known,Playing,Failed) -> cast({activity,self(),Known,Playing,Failed}).
 remote_playback(Device,Body) -> cast({remote_playback,Device,Body}).
 forget_playback(Device) -> cast({forget_playback,Device}).
@@ -180,7 +192,9 @@ init([]) ->
                observations => ba_observations:new(infinity),writer => Writer,requested => undefined,
                warming => true,analysis => undefined,calibration_until => undefined,
                playback_states => #{},active => [],started => [],failed => false,receiver => undefined,
-               revision_playback => 0,report_revision => 0,settle_until => 0,trickle => undefined,timer => undefined}),
+               revision_playback => 0,report_revision => 0,settle_until => 0,trickle => undefined,timer => undefined,
+               watch => undefined,children => #{},share => undefined,dirty => false}),
+    erlang:send_after(1000,self(),watch_tick),erlang:send_after(?FOLD_MS,self(),fold_tick),
     [Pid ! response_time_ready || Pid <- [ba_session_scope:whereis(ba_audio_receiver)],is_pid(Pid)],
     {ok,calibration_reports(S)}.
 
@@ -213,6 +227,20 @@ handle_cast({setting,{Ms,Auto,Revision,Ready},Writer,Margin},S) ->
     {noreply,save(adjust(Measured))};
 handle_cast({reported,Author,#{<<"count">> := N,<<"sum_ns">> := Sum,<<"revision">> := Rev}},S) ->
     {noreply,save(adjust(observe(Author,{N,Sum},Rev,S)))};
+handle_cast({watched,Writer,Parent},#{self := Self}=S) when Writer=/=Self ->
+    {noreply,S#{watch := #{writer => Writer,parent => Parent,until => now_ms()+?LEASE_MS,granted => holds_grant(Writer)}}};
+handle_cast({watched,_,_},S) -> {noreply,S};
+handle_cast({folded,Child,Summary},#{children := Children,observations := Observations}=S) ->
+    %% The writer reads it as it reads listeners; any other Device only passes it on.
+    Read=case maps:get(writer,S) of
+        true -> S#{observations := ba_observations:fold({fold,Child},Summary,maps:get(depth,Summary)*?FOLD_MS,Observations)};
+        false -> S
+    end,
+    {noreply,save(adjust(Read#{children := Children#{Child => Summary},dirty := true}))};
+handle_cast({forget_peer,Peer},#{children := Children,observations := Observations}=S) ->
+    Watch=case maps:get(watch,S) of #{parent := Peer} -> undefined;Other -> Other end,
+    Gone=Observations#{entries := maps:remove({fold,Peer},maps:get(entries,Observations))},
+    {noreply,S#{watch := Watch,children := maps:remove(Peer,Children),observations := Gone}};
 handle_cast(network_changed,S) ->
     {noreply,request_measure(discard,S#{settle_until := now_utc()+?SETTLE_MS})};
 handle_cast({activity,Pid,Known,Active,Failed},#{receiver := Receiver}=S) ->
@@ -236,6 +264,13 @@ handle_cast(_,S) -> {noreply,S}.
 
 handle_info({timeout,Timer,response_analysis},#{analysis := {Phase,Timer,Started}}=S) ->
     {noreply,save(finish_analysis(Phase,Started,S#{analysis := undefined}))};
+handle_info(watch_tick,S) ->
+    erlang:send_after(?WATCH_MS,self(),watch_tick),
+    [ba_gossip:promise(<<"watch_delay">>,true) || maps:get(writer,S),maps:get(automatic,S),maps:get(ready,S)],
+    {noreply,S};
+handle_info(fold_tick,S) ->
+    erlang:send_after(?FOLD_MS,self(),fold_tick),
+    {noreply,send_up(drop_stale(publish_delays(confirm(S))))};
 handle_info({trickle,Ref},#{timer := {Ref,_},trickle := T}=S) ->
     {Action,Next}=ba_trickle:fire(T,now_ms()),
     Sent=case Action of send -> request_measure(report,S);quiet -> S end,
@@ -326,13 +361,60 @@ report(Measurement,S) ->
             end,
             Next=case Send of
                 true ->
-                    ba_gossip:observe(session,<<"response">>,#{<<"count">> => Count,<<"sum_ns">> => Sum}),
                     Sent=case maps:get(last_sent,S,undefined) of undefined -> 1;{_,_,N0} -> N0+1 end,
-                    S#{last_sent => {Mean,Now,Sent}};
+                    (share(Count,Sum,S))#{last_sent => {Mean,Now,Sent}};
                 false -> S
             end,
             observe(maps:get(self,S),{Count,Sum},Rev,Next#{report_revision := Rev})
     end.
+
+%% This Device's batch goes up the Watch's neighbour when it has one, and is flooded when it has not.
+share(Count,Sum,S) ->
+    case parent(S) of
+        undefined ->
+            ba_gossip:observe(session,<<"response">>,#{<<"count">> => Count,<<"sum_ns">> => Sum}),S;
+        _ -> S#{share := ba_fold:batch(Count,Sum,now_utc()),dirty := true}
+    end.
+
+%% The writer tells the Session in one record what the listeners add up to, when it changes, at most every 10 s.
+publish_delays(#{writer := true,automatic := true,observations := O}=S) ->
+    case {ba_observations:listeners(O),ba_observations:slowest(O,now_utc()-?FRESH_MS),measured(S)} of
+        {N,{Slowest,_},#{mean := Mean}} when N>0,Mean=/=undefined ->
+            Value=#{<<"listeners">> => N,<<"mean">> => round(Mean/1000000),<<"slowest">> => round(Slowest/1000000)},
+            Now=now_ms(),
+            case maps:get(delays_sent,S,undefined) of
+                {Value,_} -> S;
+                {_,At} when Now-At<?DELAYS_MS -> S;
+                _ -> ba_gossip:observe(session,<<"delays">>,Value),S#{delays_sent => {Value,Now}}
+            end;
+        _ -> S
+    end;
+publish_delays(S) -> S.
+
+%% A Watch is answered only while its author holds the grant. The grant may reach this Device after the Watch does.
+confirm(#{watch := #{writer := Writer}=Watch}=S) -> S#{watch := Watch#{granted := holds_grant(Writer)}};
+confirm(S) -> S.
+holds_grant(Device) -> ba_privileges:has(grant,maps:get(Device,ba_session:published_privileges(),[])).
+
+parent(#{watch := #{parent := Parent,until := Until,granted := true}}) -> case Until>now_ms() of true -> Parent;false -> undefined end;
+parent(_) -> undefined.
+
+%% A part is fresh by the legacy rule, with a second of lateness for each hop it travelled.
+fresh(Now,#{newest := Newest,depth := Depth}) -> Newest+Depth*?FOLD_MS>=Now-?FRESH_MS.
+
+drop_stale(#{children := Children,share := Share}=S) ->
+    Now=now_utc(),
+    Kept=maps:filter(fun(_,Part) -> fresh(Now,Part) end,Children),
+    Own=case Share=/=undefined andalso fresh(Now,Share) of true -> Share;false -> undefined end,
+    S#{children := Kept,share := Own,dirty := maps:get(dirty,S) orelse map_size(Kept)=/=map_size(Children) orelse Own=/=Share}.
+
+send_up(#{dirty := true,share := Share,children := Children}=S) ->
+    case {parent(S),[Part || Part <- [Share|maps:values(Children)],Part=/=undefined]} of
+        {undefined,_} -> S;
+        {_,[]} -> S#{dirty := false};
+        {Parent,Parts} -> ba_gossip:fold(Parent,ba_fold:up(ba_fold:merge(Parts))),S#{dirty := false}
+    end;
+send_up(S) -> S.
 
 %% Independent listeners must report even when another listener saw a
 %% similar delay. Keep just the newest batch per listener.
@@ -404,11 +486,10 @@ consider_decrease(Target,Current,S) ->
         true -> S
     end.
 
-all_fresh(#{entries := Entries},Now) ->
-    maps:fold(fun(_,#{at := At},Ok) -> Ok andalso At>=Now-?FRESH_MS end,true,Entries).
+all_fresh(Observations,Now) -> ba_observations:all_fresh(Observations,Now-?FRESH_MS).
 
 can_lower(Target,Current,#{observations := Obs}=S) ->
-    map_size(maps:get(entries,Obs))>=2 andalso
+    ba_observations:listeners(Obs)>=2 andalso
     Target<Current*?DECREASE_LIMIT andalso all_fresh(Obs,now_utc()) andalso
     case ba_observations:slowest(Obs,now_utc()-?FRESH_MS) of
         {Mean,_} -> Mean/1000000 < Current*?EXCESS andalso maps:get(requested,S)=:=undefined;

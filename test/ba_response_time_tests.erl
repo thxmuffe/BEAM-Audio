@@ -158,6 +158,71 @@ a_cry_for_help_is_sent_once_and_repeated_only_on_change_or_refresh_test() ->
         receive {'$gen_cast',{make,session,<<"response">>,_}} -> ok after 100 -> error(refresh_not_sent) end
     end) after unregister(ba_gossip) end.
 
+%% With a Watch the cry goes up the neighbour it came through, once, merged with what is below it.
+a_listener_answers_a_watch_through_its_parent_and_floods_nothing_test() ->
+    true=register(ba_gossip,self()),
+    try with_state(fun(S0) ->
+        Watched=S0#{offset_ms := 150,watch := #{writer => <<"w">>,parent => <<"parent">>,until => erlang:monotonic_time(millisecond)+60000,granted => true}},
+        A=local_report_ms(10,100,Watched),
+        receive {'$gen_cast',{make,session,<<"response">>,_}} -> error(flooded) after 0 -> ok end,
+        ?assertMatch(#{listeners := 1,slowest := _},maps:get(share,A)),
+        Child=ba_fold:batch(2,ns(2*300),erlang:system_time(millisecond)),
+        {noreply,B}=ba_response_time:handle_cast({folded,<<"child">>,Child},A#{writer := false}),
+        C=ba_response_time:send_up(B),
+        receive {'$gen_cast',{fold,<<"parent">>,Summary}} ->
+            ?assertMatch(#{listeners := 2,depth := 1},Summary),
+            ?assert(maps:get(slowest,Summary)>=ns(300))
+        after 100 -> error(no_summary) end,
+        %% Nothing changed since: nothing more is sent.
+        _=ba_response_time:send_up(C),
+        receive {'$gen_cast',{fold,_,_}} -> error(repeated) after 0 -> ok end
+    end) after unregister(ba_gossip) end.
+
+a_summary_that_has_gone_stale_leaves_the_next_summary_test() ->
+    true=register(ba_gossip,self()),
+    try with_state(fun(S0) ->
+        Now=erlang:system_time(millisecond),
+        S=S0#{writer := false,watch := #{writer => <<"w">>,parent => <<"parent">>,until => erlang:monotonic_time(millisecond)+60000,granted => true},
+              children := #{<<"old">> => ba_fold:batch(1,ns(900),Now-30000),<<"new">> => ba_fold:batch(1,ns(200),Now)}},
+        Next=ba_response_time:send_up(ba_response_time:drop_stale(S)),
+        ?assertEqual([<<"new">>],maps:keys(maps:get(children,Next))),
+        receive {'$gen_cast',{fold,<<"parent">>,#{listeners := 1,slowest := Slowest}}} -> ?assert(Slowest<ns(300))
+        after 100 -> error(no_summary) end
+    end) after unregister(ba_gossip) end.
+
+%% The writer reads summaries as it reads listeners: the slowest below a neighbour counts, and the
+%% neighbour's listeners count for the two it needs before lowering.
+the_writer_counts_the_listeners_below_a_neighbour_test() ->
+    with_state(fun(S) ->
+        Now=erlang:system_time(millisecond),
+        {noreply,Next}=ba_response_time:handle_cast({folded,<<"child">>,ba_fold:merge([ba_fold:batch(1,ns(800),Now),ba_fold:batch(1,ns(300),Now)])},S),
+        Obs=maps:get(observations,Next),
+        ?assertEqual(2,ba_observations:listeners(Obs)),
+        {Slowest,_}=ba_observations:slowest(Obs,Now-1000),
+        ?assert(Slowest>=ns(800)),
+        %% Its path closing removes it.
+        {noreply,Gone}=ba_response_time:handle_cast({forget_peer,<<"child">>},Next),
+        ?assertEqual(0,ba_observations:listeners(maps:get(observations,Gone))),
+        ?assertEqual(#{},maps:get(children,Gone))
+    end).
+
+%% The writer says in one record what the listeners add up to, once, and again only when it changes.
+the_writer_publishes_what_the_listeners_add_up_to_test() ->
+    true=register(ba_gossip,self()),
+    try with_state(fun(S0) ->
+        Now=erlang:system_time(millisecond),
+        {noreply,S}=ba_response_time:handle_cast({folded,<<"child">>,ba_fold:merge([ba_fold:batch(1,ns(800),Now),ba_fold:batch(1,ns(300),Now)])},S0),
+        A=ba_response_time:publish_delays(S),
+        receive {'$gen_cast',{make,session,<<"delays">>,#{<<"listeners">> := 2,<<"slowest">> := Slowest}}} -> ?assert(Slowest>=800)
+        after 100 -> error(no_delays) end,
+        %% Unchanged, and too soon: nothing more.
+        _=ba_response_time:publish_delays(A),
+        receive {'$gen_cast',{make,session,<<"delays">>,_}} -> error(repeated) after 0 -> ok end,
+        %% Only the writer says it.
+        _=ba_response_time:publish_delays(S#{writer := false}),
+        receive {'$gen_cast',{make,session,<<"delays">>,_}} -> error(not_the_writer) after 0 -> ok end
+    end) after unregister(ba_gossip) end.
+
 a_delay_below_the_setting_stays_quiet_test() ->
     true=register(ba_gossip,self()),
     try with_state(fun(S0) ->
@@ -337,5 +402,5 @@ with_state(F) ->
         playback_states => #{<<"peer">> => #{playing => true,failed => false,revision => 0}},settle_until => 0,
         offset_ms => 1500,automatic => true,margin => 100,ready => true,trickle => undefined,timer => undefined,
         receiver => undefined,active => [],started => [],failed => false,self => <<"local">>,
-        revision_playback => 0,report_revision => 0})
+        revision_playback => 0,report_revision => 0,watch => undefined,children => #{},share => undefined,dirty => false})
     after ets:delete(Table) end.

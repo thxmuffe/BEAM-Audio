@@ -78,9 +78,16 @@ tick(S) ->
 
 inputs(Lags) ->
     View=ba_response_time:view(),
-    Own=case maps:get(measured_ms,View,null) of null -> none;Ms -> Ms end,
-    #{delay => Own,
-      others => [D || #{reported_delay_ms := D} <- maps:values(ba_response_time:delay_reports())],
+    {Pub,_}=ba_authentication:identity(),
+    Self=binary:encode_hex(Pub),
+    Reports=ba_response_time:delay_reports(),
+    Own=case maps:find(Self,Reports) of {ok,#{reported_delay_ms := Ms}} -> Ms;error -> none end,
+    %% The group is what the writer says the listeners add up to, else what other Devices flooded.
+    Group=case maps:values(ba_gossip:values(<<"delays">>)) of
+        [#{<<"mean">> := Mean}|_] -> [Mean];
+        [] -> [D || {Device,#{reported_delay_ms := D}} <- maps:to_list(Reports),Device=/=Self]
+    end,
+    #{delay => Own,others => Group,
       response => case maps:get(ready,View,false) of true -> maps:get(offset_ms,View);false -> none end,
       lag => lists:max(Lags),
       queue => case ba_session_scope:whereis(ba_gossip) of

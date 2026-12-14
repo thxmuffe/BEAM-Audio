@@ -17,7 +17,7 @@ layers() -> [
     {engine,     [ba_audio_engine,ba_audio_engine_transport]},
     {transport,  [ba_reception,ba_reception_connection,ba_reception_sup,ba_direct_path,ba_neighbours,
                   ba_ice_diagnostics,ba_network_change]},
-    {session,    [ba_gossip,ba_gossip_events,ba_gossip_record,ba_gossip_store,ba_join,ba_observations,ba_trickle,ba_gossip_tree,ba_rating,
+    {session,    [ba_gossip,ba_gossip_events,ba_gossip_record,ba_gossip_store,ba_join,ba_observations,ba_trickle,ba_gossip_tree,ba_rating,ba_fold,
                   ba_chat,ba_invitation,ba_session,ba_session_records,ba_session_runtime_sup,ba_session_sup,
                   ba_session_trees_sup,ba_sessions,ba_sessions_sup,ba_registry_watch,ba_privileges,ba_requests,
                   ba_reads,ba_quiescence,ba_response_time,ba_connection_map,ba_saved_sessions,
