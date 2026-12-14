@@ -36,7 +36,7 @@ with_state(Peers,F) ->
     flush(),
     put(envelope,crypto:strong_rand_bytes(32)),put(session,Session),
     try F(#{id => Id,private => Key,context => C,peers => Peers,records => #{},
-            pending => #{},heard => #{},introductions => #{},neighbour_records => #{},banned => #{},river_packets => #{},
+            pending => #{},heard => #{},introductions => #{},neighbour_records => #{},banned => #{},river_packets => #{},river_fp => #{},tree => ba_gossip_tree:new(),outbox => #{},waiting => #{},
             envelope => get(envelope),rejected => 0},
           {Session,InvKey,Ctx})
     after
@@ -389,6 +389,60 @@ forward_once_to_the_other_neighbours_test() ->
         ?assertEqual(maps:get(records,S1),maps:get(records,S3)),
         ?assertEqual(none,udp()),
         ?assertEqual(none,sent())
+    end).
+
+fingerprint(Packet) -> binary:part(crypto:hash(sha256,Packet),0,16).
+
+a_duplicate_prunes_its_sender_and_that_neighbour_then_hears_fingerprints_test() ->
+    with_state(fun(S,{Session,InvKey,Ctx}) ->
+        {Other,OKey,OC}=signer(Session,InvKey,Ctx),Now=now_ms(),
+        Sign=fun(Name,At) -> ba_gossip_record:sign(OC,Other,OKey,{Session,<<"session_name">>,#{<<"name">> => Name}},At) end,
+        First=Sign(<<"One">>,Now-10),Second=Sign(<<"Two">>,Now),
+        S1=river(<<"B">>,First,S),
+        ?assertEqual([{[<<"C">>],#{<<"kind">> => <<"river">>,<<"record">> => First}}],pushed()),
+        %% The same record again, from C: C is told to send this author's records as fingerprints.
+        S2=river(<<"C">>,First,S1),
+        ?assertEqual(none,udp()),
+        {noreply,S3}=ba_gossip:handle_info(flush_outbox,S2),
+        Author=binary:decode_hex(Other),
+        ?assertEqual([{[<<"C">>],#{<<"kind">> => <<"prune">>,<<"record">> => Author}}],pushed()),
+        %% B now prunes this Device the same way: a newer record from B reaches C only as a fingerprint.
+        S4=input(udp,<<"B">>,<<"prune">>,Author,S3),
+        ?assertEqual([<<"B">>],ba_gossip_tree:lazy(Other,maps:get(tree,S4))),
+        S5=input(udp,<<"C">>,<<"prune">>,Author,S4),
+        S6=river(<<"B">>,Second,S5),
+        ?assertEqual(none,udp()),
+        {noreply,_}=ba_gossip:handle_info(flush_outbox,S6),
+        ?assertEqual([{[<<"C">>],#{<<"kind">> => <<"announce">>,<<"record">> => fingerprint(Second)}}],pushed())
+    end).
+
+asking_for_a_record_makes_its_authors_records_full_again_test() ->
+    with_state(fun(S,{Session,InvKey,Ctx}) ->
+        {Other,OKey,OC}=signer(Session,InvKey,Ctx),
+        New=ba_gossip_record:sign(OC,Other,OKey,{Session,<<"session_name">>,#{<<"name">> => <<"New">>}},now_ms()),
+        Author=binary:decode_hex(Other),
+        S1=input(udp,<<"C">>,<<"prune">>,Author,river(<<"B">>,New,S)),
+        _=pushed(),
+        ?assertEqual([<<"C">>],ba_gossip_tree:lazy(Other,maps:get(tree,S1))),
+        S2=input(udp,<<"C">>,<<"want">>,fingerprint(New),S1),
+        ?assertEqual([{[<<"C">>],#{<<"kind">> => <<"river">>,<<"record">> => New}}],pushed()),
+        ?assertEqual([],ba_gossip_tree:lazy(Other,maps:get(tree,S2)))
+    end).
+
+an_announced_record_is_asked_for_only_if_it_has_not_arrived_test() ->
+    with_state(fun(S,{Session,InvKey,Ctx}) ->
+        {Other,OKey,OC}=signer(Session,InvKey,Ctx),
+        New=ba_gossip_record:sign(OC,Other,OKey,{Session,<<"session_name">>,#{<<"name">> => <<"New">>}},now_ms()),
+        Fp=fingerprint(New),
+        Announced=input(udp,<<"B">>,<<"announce">>,Fp,S),
+        ?assertEqual(#{Fp => <<"B">>},maps:get(waiting,Announced)),
+        {noreply,Asked}=ba_gossip:handle_info({graft,Fp},Announced),
+        ?assertEqual({<<"B">>,#{<<"kind">> => <<"want">>,<<"record">> => Fp}},udp()),
+        ?assertEqual(#{},maps:get(waiting,Asked)),
+        %% Arrived first: nothing to ask, nothing waiting.
+        Arrived=river(<<"C">>,New,S),
+        _=pushed(),
+        ?assertEqual(#{},maps:get(waiting,input(udp,<<"B">>,<<"announce">>,Fp,Arrived)))
     end).
 
 departure_stops_at_neighbour_test() ->

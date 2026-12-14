@@ -17,4 +17,5 @@ init([]) ->
           #{id => ba_playback_control,start => {ba_playback_control,start_link,[]}},
           #{id => ba_chat,start => {ba_chat,start_link,[]}},
           #{id => ba_response_time,start => {ba_response_time,start_link,[]}},
+          #{id => ba_rating,start => {ba_rating,start_link,[]}},
           #{id => ba_clock_sup,start => {ba_clock_sup,start_link,[]},type => supervisor,shutdown => infinity}]}}.

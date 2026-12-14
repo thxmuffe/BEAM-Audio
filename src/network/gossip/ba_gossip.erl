@@ -9,9 +9,11 @@
 %% author's Session time in milliseconds (UTC), strictly increasing. Promises
 %% stay in force however old; observations live for their topic's lifetime.
 %%
-%% A river record goes once, over UDP, to each connected neighbour. A receiver
-%% keeps the newest revision and skips neighbours already heard from. Periodic
-%% digests repair missed durable records. When a new path connects, each side sends the
+%% A river record goes over UDP to each connected neighbour; a receiver keeps
+%% the newest revision. A neighbour that sends a record already held is pruned
+%% (ba_gossip_tree): that author's later records reach it as a fingerprint,
+%% and it asks for the record if none arrives in time. What stays eager is each
+%% author's first-arrival tree. Periodic digests repair missed durable records. When a new path connects, each side sends the
 %% live river records and its own retained neighbour records. Device facts
 %% and playback status stay on that link. Departure is a one-shot notice.
 %%
@@ -47,6 +49,11 @@
 %% the earliest that distributed Erlang declares a silent node down
 %% (net_ticktime 60 s, checked every 15 s: down after 45-75 s).
 -define(LAPSE_MS,45000).
+%% Records sent to a lazy neighbour as fingerprints are batched this long, and
+%% a Device that has not received an announced record by then asks for it.
+-define(ANNOUNCE_MS,250).
+-define(GRAFT_MS,750).
+-define(MAX_WAITING,256).
 %% Sessions whose own records a Device keeps (remember/3).
 start_link() -> gen_server:start_link(ba_session_scope:registration(?MODULE),?MODULE,[],[]).
 
@@ -268,7 +275,7 @@ init([]) ->
     ba_published_state:publish(ba_gossip_graph_state,graph_state()),
     {Pub,Private}=ba_authentication:identity(),
     S=#{id => binary:encode_hex(Pub),private => Private,context => undefined,peers => [],records => #{},
-        pending => #{},heard => #{},introductions => #{},neighbour_records => #{},banned => #{},river_packets => #{},
+        pending => #{},heard => #{},introductions => #{},neighbour_records => #{},banned => #{},river_packets => #{},river_fp => #{},tree => ba_gossip_tree:new(),outbox => #{},waiting => #{},
         started => utc(),rejected => 0},
     %% Started after membership: an authorized Session gives its view now, so
     %% this Device's own records are back before the Session start returns.
@@ -314,7 +321,10 @@ sign_revision(Subject,Topic,Value,Via,Rev,#{id := Id,context := C}=S) ->
                 false -> S
             end,
             case ba_gossip_record:delivery(Definition) of
-                river -> [broadcast(<<"river">>,undefined,Record,Ready) || should_forward(Record,Definition)],Ready;
+                river -> case should_forward(Record,Definition) of
+                    true -> push(<<"river">>,published,Record,ba_direct_path:connected(),Ready);
+                    false -> Ready
+                end;
                 neighbour -> broadcast(<<"neighbour">>,undefined,Record,Ready),Ready;
                 setup -> send_path(Via,Subject,Packet,Ready);
                 addressed -> send_addressed(Subject,Topic,Value,Packet,Ready),Ready
@@ -363,8 +373,9 @@ handle_cast({path,Peer,Value,{callback,Search}},S) ->
     {noreply,sign_own(Peer,<<"neighbour_callback:",Search/binary>>,Value,callback,S)};
 handle_cast({path,Peer,Value,reception},S) ->
     {noreply,sign_own(Peer,<<"path">>,Value,S)};
-handle_cast({path_closed,Peer},S) ->
-    {noreply,forget_neighbour(Peer,S#{setup_pending => maps:remove(Peer,maps:get(setup_pending,S,#{}))})};
+handle_cast({path_closed,Peer},#{tree := Tree,outbox := Box}=S) ->
+    {noreply,forget_neighbour(Peer,S#{setup_pending => maps:remove(Peer,maps:get(setup_pending,S,#{})),
+        tree := ba_gossip_tree:drop(Peer,Tree),outbox := maps:filter(fun({_,P},_) -> P=/=Peer end,Box)})};
 handle_cast({introduce,Peer,Search},#{id := Id}=S) ->
     Packet=ephemeral(Id,<<"neighbour_search:",Search/binary>>,true,S),
     forward_introduction([Peer],?INTRODUCTION_HOPS,Packet,S),
@@ -388,6 +399,15 @@ handle_cast(_,S) -> {noreply,S}.
 %% Reception may carry addressed setup/control, never river records.
 %% Transport counters are mirrored in bounded batches by their owner; the
 %% graph itself has no sampler and does no network work.
+handle_info(flush_outbox,#{outbox := Box}=S) ->
+    [[repair_send(Peer,Kind,iolist_to_binary(Chunk),S) || Chunk <- chunks(Items,case Kind of <<"prune">> -> 32;_ -> 64 end)]
+        || {{Kind,Peer},Items} <- maps:to_list(Box)],
+    {noreply,S#{outbox := #{}}};
+handle_info({graft,Fp},#{waiting := Waiting,river_fp := Known}=S) ->
+    case maps:take(Fp,Waiting) of
+        {Peer,Rest} -> [repair_send(Peer,<<"want">>,Fp,S) || not is_map_key(Fp,Known)],{noreply,S#{waiting := Rest}};
+        error -> {noreply,S}
+    end;
 handle_info({forward,Packet},#{deferred := Pending,river_packets := Index,records := R,banned := B}=S) ->
     {Peers,Rest}=maps:take(Packet,Pending),
     case maps:find(Packet,Index) of
@@ -486,7 +506,8 @@ digest(Index) -> fingerprint(lists:sort(maps:keys(Index))).
 
 %% A random window avoids starving older records when the inventory exceeds
 %% one datagram. Bound each exchange to 64 fingerprints and eight replays.
-repair(<<"digest">>,Hash,Peer,Index,S) when byte_size(Hash)=:=16 ->
+repair(<<"digest">>,Hash,Peer,S) when byte_size(Hash)=:=16 ->
+    Index=inventory(S),
     case map_size(Index)>0 andalso digest(Index)=/=Hash of
         true ->
             Keys=maps:keys(Index),
@@ -494,16 +515,31 @@ repair(<<"digest">>,Hash,Peer,Index,S) when byte_size(Hash)=:=16 ->
             Offer=lists:sublist(Keys++Keys,Start,min(64,length(Keys))),
             repair_send(Peer,<<"offer">>,iolist_to_binary(Offer),S);
         false -> ok
-    end;
-repair(<<"offer">>,Ids,Peer,Index,S) when byte_size(Ids)=<1024 ->
+    end,S;
+repair(<<"offer">>,Ids,Peer,S) when byte_size(Ids)=<1024 ->
+    Index=inventory(S),
     Missing=[Id || <<Id:16/binary>> <= Ids,not is_map_key(Id,Index)],
     case lists:sublist(Missing,8) of
         [] -> ok;
         Want -> repair_send(Peer,<<"want">>,iolist_to_binary(Want),S)
-    end;
-repair(<<"want">>,Ids,Peer,Index,S) when byte_size(Ids)=<128 ->
-    [repair_send(Peer,<<"river">>,maps:get(Id,Index),S) ||
-        Id <- lists:usort([I || <<I:16/binary>> <= Ids]),is_map_key(Id,Index)].
+    end,S;
+%% Whoever asks for a record is a neighbour its author's records must reach in full.
+repair(<<"want">>,Ids,Peer,#{tree := Tree,river_packets := Packets}=S) when byte_size(Ids)=<128 ->
+    Index=inventory(S),
+    Served=[maps:get(Id,Index) || Id <- lists:usort([I || <<I:16/binary>> <= Ids]),is_map_key(Id,Index)],
+    [repair_send(Peer,<<"river">>,Packet,S) || Packet <- Served],
+    S#{tree := lists:foldl(fun(Packet,Acc) ->
+        {Author,_,_}=maps:get(Packet,Packets),ba_gossip_tree:graft(Author,Peer,Acc) end,Tree,Served)};
+%% Fingerprints of records Peer has; those not here by the time the timer fires are asked for.
+repair(<<"announce">>,Ids,Peer,#{waiting := Waiting,river_fp := Known}=S) when byte_size(Ids)=<1024 ->
+    Fresh=[Id || <<Id:16/binary>> <= Ids,not is_map_key(Id,Known),not is_map_key(Id,Waiting)],
+    Room=lists:sublist(Fresh,max(0,?MAX_WAITING-map_size(Waiting))),
+    [erlang:send_after(?GRAFT_MS,self(),{graft,Id}) || Id <- Room],
+    S#{waiting := lists:foldl(fun(Id,Acc) -> Acc#{Id => Peer} end,Waiting,Room)};
+%% Peer already has these authors' records another way: send it fingerprints only.
+repair(<<"prune">>,Authors,Peer,#{tree := Tree}=S) when byte_size(Authors) rem 32=:=0,byte_size(Authors)=<1024 ->
+    S#{tree := lists:foldl(fun(Author,Acc) -> ba_gossip_tree:prune(binary:encode_hex(Author),Peer,Acc) end,
+                           Tree,[Author || <<Author:32/binary>> <= Authors])}.
 
 repair_send(Peer,Kind,Data,S) ->
     Sealed=seal(frame(Kind,Data),S),
@@ -518,10 +554,12 @@ receive_packet(udp,Peer,#{<<"kind">> := Kind,<<"record">> := Data}=M,#{banned :=
              not is_map_key(Peer,B),
              ((Kind=:= <<"digest">> andalso byte_size(Data)=:=16) orelse
               (Kind=:= <<"offer">> andalso byte_size(Data)=<1024) orelse
-              (Kind=:= <<"want">> andalso byte_size(Data)=<128)) ->
+              (Kind=:= <<"want">> andalso byte_size(Data)=<128) orelse
+              (Kind=:= <<"announce">> andalso byte_size(Data)=<1024) orelse
+              (Kind=:= <<"prune">> andalso byte_size(Data) rem 32=:=0 andalso byte_size(Data)=<1024)) ->
     case lists:member(Peer,ba_direct_path:connected()) of
         %% A sealed check from a connected Device is hearing it, even when nothing else is published.
-        true -> repair(Kind,Data,Peer,inventory(S),S),heard_from(Peer,S);
+        true -> heard_from(Peer,repair(Kind,Data,Peer,S));
         false -> rejected(S)
     end;
 receive_packet(udp,Peer,#{<<"kind">> := <<"river">>,<<"record">> := Packet}=M,S) when map_size(M)=:=2 ->
@@ -605,7 +643,8 @@ keep(Peer,Packet,#{author := A,subject := Subj,topic := Topic,revision := Rev}=R
         {ok,#{packet := Packet}} when is_map_key(Packet,map_get(deferred,S)) ->
             Pending=maps:get(deferred,S),
             S#{deferred := Pending#{Packet := lists:delete(Peer,maps:get(Packet,Pending))}};
-        {ok,#{revision := Old}} when Old>=Rev -> S;
+        {ok,#{revision := Rev}} -> prune_duplicate(Peer,Record,Definition,S);
+        {ok,#{revision := Old}} when Old>Rev -> S;
         _ ->
             %% The first accepted request defines a loop-free reverse path.
             Routed=case Topic of <<"collect_request:",_/binary>> -> Record#{reply_via => Peer};_ -> Record end,
@@ -782,7 +821,7 @@ forward_river(From,#{topic := Topic,value := V,packet := Packet}=Record,S) ->
         2 -> {2,20}
     end,
     case length(Peers)=<Count of
-        true -> send_copies(<<"river">>,forwarded,Record,Peers,S),S;
+        true -> push(<<"river">>,forwarded,Record,Peers,S);
         false ->
             Shuffled=[P || {_,P} <- lists:sort([{rand:uniform(),P} || P <- Peers])],
             {Now,Later}=lists:split(Count,Shuffled),
@@ -791,6 +830,37 @@ forward_river(From,#{topic := Topic,value := V,packet := Packet}=Record,S) ->
             Pending=maps:get(deferred,S,#{}),
             S#{deferred => Pending#{Packet => Later}}
     end.
+
+%% The full record to the neighbours that need it; the others, which hear it from
+%% elsewhere, get its fingerprint (ba_gossip_tree).
+push(Kind,Action,#{author := Author,topic := Topic,packet := Packet}=Record,Peers,#{tree := Tree}=S) ->
+    Lazy=case lazy_ok(ba_gossip_record:topic(Topic)) of
+        true -> [P || P <- Peers,lists:member(P,ba_gossip_tree:lazy(Author,Tree))];
+        false -> []
+    end,
+    send_copies(Kind,Action,Record,Peers--Lazy,S),
+    lists:foldl(fun(Peer,Acc) -> queue(<<"announce">>,Peer,fingerprint(Packet),Acc) end,S,Lazy).
+
+%% Only what a neighbour can ask for again (inventory/1).
+lazy_ok(Definition) ->
+    ba_gossip_record:delivery(Definition)=:=river andalso ba_gossip_record:retained(Definition) andalso
+    ba_gossip_record:forwarding(Definition)=:=always andalso not maps:get(now_only,Definition,false).
+
+%% Peer sent a record this Device already has: its author's records need not come in full.
+prune_duplicate(Peer,#{author := Author},Definition,S) ->
+    case lazy_ok(Definition) of
+        true -> queue(<<"prune">>,Peer,binary:decode_hex(Author),S);
+        false -> S
+    end.
+
+%% Small messages to one neighbour wait a moment and go out together.
+queue(Kind,Peer,Item,#{outbox := Box}=S) ->
+    [erlang:send_after(?ANNOUNCE_MS,self(),flush_outbox) || map_size(Box)=:=0],
+    S#{outbox := maps:update_with({Kind,Peer},fun(Items) -> lists:usort([Item|Items]) end,[Item],Box)}.
+
+chunks([],_) -> [];
+chunks(List,N) when length(List)=<N -> [List];
+chunks(List,N) -> {Chunk,Rest}=lists:split(N,List),[Chunk|chunks(Rest,N)].
 
 broadcast(Kind,From,Record,S) ->
     Action=case From of undefined -> published;_ -> forwarded end,
@@ -901,15 +971,16 @@ restore(#{id := Id,context := #{session := Session}=C}=S) ->
 
 %% ---- Store -----------------------------------------------------------------------
 store(Key,Record,S0) ->
-    #{records := R,river_packets := Packets}=S=expire(S0,utc()),
+    #{records := R,river_packets := Packets,river_fp := Fps}=S=expire(S0,utc()),
     ets:insert(ba_session_scope:table(?MODULE),{Key,Record}),
     Rest=remove_river_packet(Key,R,Packets),
+    RestFps=remove_fingerprint(Key,R,Fps),
     #{topic := Topic,packet := Packet}=Record,
-    Index=case ba_gossip_record:delivery(ba_gossip_record:topic(Topic)) of
-        river -> Rest#{Packet => Key};
-        _ -> Rest
+    {Index,Known}=case ba_gossip_record:delivery(ba_gossip_record:topic(Topic)) of
+        river -> {Rest#{Packet => Key},RestFps#{fingerprint(Packet) => Packet}};
+        _ -> {Rest,RestFps}
     end,
-    Next=ban_changed(Record,S#{records := R#{Key => Record},river_packets := Index}),
+    Next=ban_changed(Record,S#{records := R#{Key => Record},river_packets := Index,river_fp := Known}),
     [ba_published_state:notify(ba_gossip_view) || Topic=:= <<"ban">>],
     ba_gossip_events:stored(Record),
     Next.
@@ -931,16 +1002,22 @@ banned() ->
     try ets:select(ba_session_scope:table(?MODULE),[{{{banned,'$1'},'_'},[],['$1']}]) catch error:badarg -> [] end.
 %% Observations past their topic's lifetime are gone, on every Device alike.
 expire(#{next_expiry := Next}=S,Now) when Now<Next -> S;
-expire(#{records := R,river_packets := Packets}=S,Now) ->
+expire(#{records := R,river_packets := Packets,river_fp := Fps}=S,Now) ->
     Gone=[K || {K,#{topic := Topic,value := Value,revision := Rev}} <- maps:to_list(R),not ba_gossip_record:alive(Topic,Value,Rev,Now)],
     [ets:delete(ba_session_scope:table(?MODULE),K) || K <- Gone],
     Index=lists:foldl(fun(Key,Acc) -> remove_river_packet(Key,R,Acc) end,Packets,Gone),
-    S#{records := maps:without(Gone,R),river_packets := Index,next_expiry => Now+60000}.
+    Known=lists:foldl(fun(Key,Acc) -> remove_fingerprint(Key,R,Acc) end,Fps,Gone),
+    S#{records := maps:without(Gone,R),river_packets := Index,river_fp := Known,next_expiry => Now+60000}.
 
 remove_river_packet(Key,Records,Packets) ->
     case maps:find(Key,Records) of
         {ok,#{packet := Packet}} -> maps:remove(Packet,Packets);
         error -> Packets
+    end.
+remove_fingerprint(Key,Records,Fps) ->
+    case maps:find(Key,Records) of
+        {ok,#{packet := Packet}} -> maps:remove(fingerprint(Packet),Fps);
+        error -> Fps
     end.
 %% A news topic's every record is new, even with the same value as before:
 %% asking again after a decline, a second "next track".

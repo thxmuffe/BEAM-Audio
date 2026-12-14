@@ -349,7 +349,7 @@ graph_lines(#{<<"graph_scope">> := <<"session">>,<<"graph_stats">> := #{<<"neigh
     ["Session graph  Links ",integer_to_list(Links)," | Streams ",integer_to_list(Streams),
      " | Open ",integer_to_list(Open)," | Held ",integer_to_list(Held),"\n",
      "Graph readings ",integer_to_list(Reported)," | Missing ",integer_to_list(length(Missing)),"\n",
-     path_lines(Stats),kind_lines(Stats)];
+     path_lines(Stats),rating_lines(Stats),kind_lines(Stats)];
 graph_lines(#{<<"graph_scope">> := <<"session">>,<<"graph_stats">> := null}) -> "Session graph unavailable\n";
 graph_lines(#{<<"graph_stats">> := #{<<"neighbour_connections">> := Links,<<"observed_open_streams">> := Streams,
         <<"observed_held_streams">> := Held}=Stats}) ->
@@ -357,6 +357,14 @@ graph_lines(#{<<"graph_stats">> := #{<<"neighbour_connections">> := Links,<<"obs
      " | Held ",integer_to_list(Held),"\n",path_lines(Stats)];
 graph_lines(#{<<"state">> := <<"authorized">>,<<"graph_stats">> := null}) -> "Local graph unavailable\n";
 graph_lines(_) -> [].
+
+%% How many Devices rate poor, and how many were rated at all.
+rating_lines(#{<<"ratings">> := Ratings}) when map_size(Ratings)>0 ->
+    Line=fun(Name,Kind) ->
+        Counts=maps:get(Kind,Ratings,#{}),
+        [Name," poor ",integer_to_list(maps:get(<<"poor">>,Counts,0)),"/",integer_to_list(lists:sum(maps:values(Counts)))] end,
+    ["Ratings      ",Line("Speed",<<"speed">>)," | ",Line("Availability",<<"availability">>),"\n"];
+rating_lines(_) -> [].
 
 %% The five topic families with the most gossip bytes, with what happened to them.
 kind_lines(#{<<"gossip_kinds">> := Kinds}) ->

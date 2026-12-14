@@ -43,6 +43,14 @@ session_graph_lists_the_busiest_gossip_kinds_test() ->
     ?assertMatch({match,_},re:run(Out,<<"Gossip response 1100 B  duplicate 9 · published 2\n">>)),
     ?assertMatch({match,_},re:run(Out,<<"Gossip kept 300 B  received 3\n">>)).
 
+session_graph_says_how_many_devices_rate_poor_test() ->
+    Stats=#{<<"neighbour_connections">> => 4,<<"stream_connections">> => 0,<<"open_streams">> => 0,<<"held_streams">> => 0,
+            <<"ratings">> => #{<<"speed">> => #{<<"poor">> => 2,<<"good">> => 5},<<"availability">> => #{<<"good">> => 7}}},
+    View=#{<<"session">> => #{},<<"state">> => <<"authorized">>,<<"devices">> => [],<<"graph_scope">> => <<"session">>,
+           <<"graph_stats">> => Stats,<<"graph_coverage">> => #{<<"reported">> => 7,<<"missing">> => []}},
+    Out=iolist_to_binary(ba_cli_monitor:render(View#{<<"recent_gossip">> => []})),
+    ?assertMatch({match,_},re:run(Out,<<"Ratings      Speed poor 2/7 \\| Availability poor 0/7\n">>)).
+
 device_session_activity_test() ->
     Running=#{audio => #{broadcast => #{state => running}}},
     Offer=#{source_key => <<"default-output">>,paused => false,device => <<"peer">>},

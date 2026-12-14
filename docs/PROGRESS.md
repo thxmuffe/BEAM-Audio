@@ -35,6 +35,22 @@ from `beamaudio monitor --output graph`; nothing here is a measurement of the VM
 7. A short ring of timestamped stream and path events per Device.
 8. How long the collector keeps a Device after it leaves.
 
+**Gossip flooding, 2026-12-14.** Every Device received each river record about as many times as it has
+neighbours (3.3 duplicates per first copy on a 12-Device Session; about 8 predicted at 360). Built an
+eager/lazy tree per author (`ba_gossip_tree`, DESIGN.md §gossip). On the same 12-Device Session
+(`session-load.py --devices 12 --change-publisher --loopback-ice`, three or four runs each, counted by the new
+gossip kinds): duplicates per first copy 0.9–1.1 against 3.1–3.3, gossip bytes 1.7–2.0 MB against
+3.3–7.6 MB. Not yet seen at 360 Devices; the run-to-run spread is wide because the mesh differs each time.
+Mixed versions: an older Device rejects `announce` and `prune`, so the whole Session must run one release.
+
+**Self-rating, 2026-12-14.** `ba_rating` (low priority, every 3 s) publishes `speed` and `availability`, each
+good, medium, poor (speed also unknown for a Device that is not listening). Speed: own listening delay against the
+mean of the others' reported delays (good up to 1.5× + 100 ms, medium up to 3× + 300 ms) and poor above the Response time.
+Availability: the worst lateness of its own timer in the last five ticks and its gossip queue (good under 100 ms and 100
+messages, medium under 500 ms and 1000). The thresholds are first guesses to be corrected from a large test. Ratings travel in
+the report; the Monitor shows `Ratings  Speed poor n/N | Availability poor n/N`. Not built: poor Devices staying out of
+Automatic Response time, and asking poor Devices to identify themselves.
+
 **To design**
 - The graph subscription (DESIGN.md open point 4): one-shot collection of 360 reports does not
   finish in 120 s.

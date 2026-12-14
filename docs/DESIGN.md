@@ -104,7 +104,13 @@ left.
 Publishers send to every neighbour. Control relays forward immediately.
 Chat relays send to two neighbours first, then wait 21–40 ms before sending
 the remaining copies. A duplicate cancels only the copy to the neighbour
-that sent it. Every ten seconds a Device checks one neighbour for missed
+that sent it. A neighbour that sends a retained record this Device already
+holds is pruned for that author (`ba_gossip_tree`): its later records reach
+it as batched fingerprints (`announce`, every 250 ms), and it asks for any
+that have not arrived within 750 ms (`want`, which also grafts the asker back
+to full copies). A record that is not retained, or that is not always
+forwarded, is never announced instead of sent. Each author's first record
+floods, so what stays eager is that author's first-arrival tree. Every ten seconds a Device checks one neighbour for missed
 retained records. Departure is a direct one-shot notice. Healthy audio
 intervals generate no diagnostic gossip. See [link messages](PROTOCOLS.md#1-neighbour-link-messages).
 
@@ -187,7 +193,35 @@ command anyone, and what it gathers is not stored as Session history.
 | Device graph | A Device's structured mirror of its own state |
 | Network graph | Device graphs collected from whoever answers |
 | Consent | The user's local permission for microphone or system audio |
+| Lease | A standing request that ends by itself unless its asker renews it |
+| Watch | A lease for reports: "send me yours while I am watching" |
+| Delegation | A Device on air asks a neighbour to do work it should not do itself |
+| Rating | A Device's own word for how it is doing: speed and availability, each good, medium or poor |
 | Reception | Introduction and routing service |
+
+### Leases and delegation
+
+One pattern covers every standing request, so a Device never has to be told to stop.
+
+1. **Ask.** The asker sends one signed request: what, how often (the interval) and how long (the lease). It goes to neighbours, or by gossip where the whole Session must hear it.
+2. **Hold.** Each Device that accepts keeps one timer per asker and nothing else.
+3. **Report.** When its answer has changed, and at most once per interval, the Device sends it straight to the asker. A quiet Device sends one heartbeat per lease.
+4. **Renew.** The asker repeats the request before the lease ends, for as long as it still wants it.
+5. **Lapse.** When the lease ends without renewal, the Device stops. Nothing is cancelled, and nothing is kept after.
+
+A **Watch** is this pattern for reports. The graph subscription (open point 4) is a Watch. A
+**Delegation** is the same pattern for work. The Delegator is a Device that should not do the
+work itself, such as an on-air Device; its Delegate is a neighbour that does it under a lease and
+reports back. The first Delegation is **Attract**: the Delegate asks its free neighbours to
+nominate their best-rated Device as a neighbour of the Delegator, and the Delegator drops its
+worst-rated one. Repeated every 5 to 10 s, good Devices collect at the front of a stream. Rating
+(`ba_rating`) is what makes "best" comparable.
+
+Rules: a lease asks only neighbours unless the Session must hear it; a Device accepts a bounded
+number of leases and refuses the rest; a lease never outlives its asker by more than one lease;
+and an answer is never required, since silence means unknown. A Watch that gossips to the whole
+Session is allowed only for a Monitor in a small Session; at scale it must travel by neighbours
+(open point 6).
 
 ## 5. Time
 
@@ -750,7 +784,7 @@ Folders: [where things live](BUILDING.md#where-things-live). Current commands: [
    Session-wide collection. Keep every new feature compatible with that. Also an idea: the
    broadcasting Device sends to at most 2 neighbours, which form the core relay layer; a
    helper neighbour (not the on-air Device) finds fast Devices and attracts them to the front.
-   Not designed: the shared vocabulary for lease and delegation (see 4).
+   The vocabulary for lease, watch and delegation is in section 4. Attract is not built.
 7. **Own capture, played at its timecode (idea).** Capture the Mac's audio so it no longer
    plays locally, and play it from the audio engine at the time its timecode says, like any
    other listener. Longer term, one process near the hardware owns timing, one input and one

@@ -146,7 +146,8 @@ decode_report(Data,Device,Session) ->
     try
         #{<<"at_us">> := At,<<"direct">> := Direct,<<"neighbours">> := Neighbours,<<"relayed">> := Relayed,
           <<"media">> := Media,<<"errors">> := Errors}=Report=ba_cose:decode(report_data(Data)),
-        true=is_integer(At) andalso At>0 andalso map_size(Report)=:=6+map_size(maps:with([<<"audio_measurements">>,<<"audio">>,<<"clock">>,<<"gossip_transport">>,<<"gossip_kinds">>,<<"addresses">>],Report)),
+        true=is_integer(At) andalso At>0 andalso map_size(Report)=:=6+map_size(maps:with([<<"audio_measurements">>,<<"audio">>,<<"clock">>,<<"gossip_transport">>,<<"gossip_kinds">>,<<"rating">>,<<"addresses">>],Report)),
+        true=valid_rating(maps:get(<<"rating">>,Report,#{})),
         true=valid_addresses(maps:get(<<"addresses">>,Report,[])),
         true=valid_traffic(maps:get(<<"gossip_transport">>,Report,undefined)),
         true=valid_kinds(maps:get(<<"gossip_kinds">>,Report,#{})),
@@ -275,6 +276,8 @@ changed_fields(ba_gossip_graph_state) ->
     Traffic=case maps:find(transport,G) of {ok,T} -> wire(T);error -> remove end,
     #{<<"relayed">> => maps:get(relayed,G,[]),<<"gossip_transport">> => Traffic,
       <<"gossip_kinds">> => maps:get(kinds,G,remove)};
+changed_fields(ba_rating_state) ->
+    #{<<"rating">> => case section(ba_rating_state) of R when map_size(R)>0 -> #{atom_to_binary(K) => atom_to_binary(V) || K := V <- R};_ -> remove end};
 changed_fields(ba_clock_graph_state) ->
     #{<<"clock">> => maps:get(clock,section(ba_clock_graph_state),#{<<"synchronized">> => false,<<"ntp_readings">> => 0})};
 changed_fields(ba_audio_receiver_state) ->
@@ -364,7 +367,18 @@ traffic_totals(Devices) ->
     Rows=[T || #{<<"gossip_transport">> := T} <- maps:values(Devices)],
     Sum=fun(Key) -> lists:sum([maps:get(Key,T) || T <- Rows]) end,
     #{gossip_reporting_devices => length(Rows),gossip_sent => Sum(<<"sent">>),gossip_received => Sum(<<"received">>),
-      gossip_kinds => kind_totals(Devices)}.
+      gossip_kinds => kind_totals(Devices),ratings => rating_totals(Devices)}.
+
+%% How many Devices rate each way: #{<<"speed">> => #{<<"poor">> => 3, ...}, <<"availability">> => ...}.
+rating_totals(Devices) ->
+    Count=fun(Kind) -> lists:foldl(fun(Word,Acc) -> maps:update_with(Word,fun(N) -> N+1 end,1,Acc) end,#{},
+                                   [Word || #{<<"rating">> := #{Kind := Word}} <- maps:values(Devices)]) end,
+    #{<<"speed">> => Count(<<"speed">>),<<"availability">> => Count(<<"availability">>)}.
+
+valid_rating(Rating) ->
+    Words=[<<"good">>,<<"medium">>,<<"poor">>,<<"unknown">>],
+    is_map(Rating) andalso map_size(Rating)=<2 andalso
+    lists:all(fun({K,V}) -> lists:member(K,[<<"speed">>,<<"availability">>]) andalso lists:member(V,Words) end,maps:to_list(Rating)).
 
 %% Sum every Device's [count, bytes] per topic family and action.
 kind_totals(Devices) ->
@@ -436,7 +450,7 @@ add_snapshot(#{<<"device">> := Device,<<"direct">> := Direct,<<"media">> := Work
     end,Neighbours,[{P,direct} || P <- Direct]++[{P,server} || P <- Relayed--Direct]++
         [{P,missing} || P <- Missing]),
     NextMedia=lists:foldl(fun(Worker,Acc) -> add_endpoint(Device,Worker,Acc) end,Media,Workers),
-    {Devices#{Device => maps:with([<<"at_us">>,<<"neighbours">>,<<"errors">>,<<"audio_measurements">>,<<"audio">>,<<"clock">>,<<"gossip_transport">>,<<"gossip_kinds">>,<<"addresses">>],Snapshot)},
+    {Devices#{Device => maps:with([<<"at_us">>,<<"neighbours">>,<<"errors">>,<<"audio_measurements">>,<<"audio">>,<<"clock">>,<<"gossip_transport">>,<<"gossip_kinds">>,<<"rating">>,<<"addresses">>],Snapshot)},
      NextNeighbours,NextMedia}.
 
 neighbour_route(Reports) ->
