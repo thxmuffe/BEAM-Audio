@@ -57,6 +57,10 @@ one failure and four unavailable scenarios. See [results](PROGRESS.md#initial-ne
 
 ## Tooling and deferred decisions
 
+- Remote microphone and speaker controls are deferred. The buttons are
+  disabled placeholders. No remote open, close, mute or unmute requests
+  are implemented, even with automatic approval enabled.
+
 - Check the sender counter used by `audio-flowing`. Migrate remaining
   probe-based system checks to `beamaudio` as those checks are touched.
 - Capture already anchors sample positions to Session time. Receivers
