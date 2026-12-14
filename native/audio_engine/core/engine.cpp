@@ -452,7 +452,7 @@ struct Engine {
         if (op == "route") return route(c.at("ssrc"), c.at("conns").get<std::vector<ConnId>>(), standby(c));
         if (op == "forward_route")
             return forward_route(c.at("ssrc"), c.value("owner", std::string()), c.at("conns").get<std::vector<ConnId>>(), standby(c));
-        if (op == "upstreams") return upstreams(c.at("ssrc"), c.at("conns").get<std::vector<ConnId>>());
+        if (op == "upstreams") return upstreams(c.at("ssrc"), c.at("conns").get<std::vector<ConnId>>(), c.value("primary", ConnId{}));
         if (op == "volume") return volume(c.at("ssrc"), c.at("gain"));
         if (op == "delay") return delay(c.at("ssrc"), c.at("delay_ms"));
         if (op == "test_loss") {
@@ -659,12 +659,11 @@ struct Engine {
         return json::object();
     }
 
-    // Every connection a received stream comes in on, held ones too: a lost
-    // packet is asked for once on each.
-    json upstreams(uint32_t ssrc, std::vector<ConnId> conns) {
+    // All recovery inputs, including held connections, and the selected primary.
+    json upstreams(uint32_t ssrc, std::vector<ConnId> conns, ConnId primary) {
         on_packet_thread([&] {
             for (auto &slot : receivers)
-                if (Receiver *s = slot.load(); s && s->ssrc() == ssrc) return s->set_upstreams(std::move(conns));
+                if (Receiver *s = slot.load(); s && s->ssrc() == ssrc) return s->set_upstreams(std::move(conns), primary);
             fail("no such receiver stream");
         });
         return json::object();

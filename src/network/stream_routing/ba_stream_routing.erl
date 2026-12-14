@@ -39,6 +39,7 @@ stalled(Worker,S) ->
         {ok,{Ssrc,Conn,_,_}} ->
             Key={stream,Ssrc},Feeds=maps:get(feeds,S,#{}),
             {Next,Actions}=ba_audio_feed:stalled(Conn,erlang:monotonic_time(millisecond),maps:get(Key,Feeds)),
+            [upstreams(Ssrc,Next) || Actions=/=[]],
             send_feed_actions(Actions,Next),S#{feeds := Feeds#{Key := Next}};
         error -> S
     end.
@@ -48,7 +49,6 @@ refresh_tracks(Ssrcs,S) ->
         Tracks=[{Conn,Target,Held} || {Stream,Conn,Target,Held} <-
             maps:values(maps:get(route_inputs,Acc)),Stream=:=Ssrc],
         Inputs=maps:from_list([{Conn,Target} || {Conn,Target,_} <- Tracks]),
-        upstreams(Ssrc,maps:keys(Inputs)),
         Feeds=maps:get(feeds,Acc,#{}), Key={stream,Ssrc},
         Feed=maps:get(Key,Feeds,ba_audio_feed:new(Ssrc)),
         Now=erlang:monotonic_time(millisecond),
@@ -59,16 +59,23 @@ refresh_tracks(Ssrcs,S) ->
                 ba_audio_feed:standby_inputs(Inputs,Held,Now,Feed);
             false -> ba_audio_feed:inputs(Inputs,Now,Feed)
         end,
+        upstreams(Ssrc,Next),
         send_feed_actions(Actions,Next),
         Updated=case map_size(Inputs) of 0 -> maps:remove(Key,Feeds);_ -> Feeds#{Key => Next} end,
         schedule_feed_probe(Acc#{feeds => Updated})
     end,S,Ssrcs).
 
-%% Every open input of a stream, held ones too: the engine asks each once for a lost packet.
-upstreams(_,[]) -> ok;
-upstreams(Ssrc,Conns) ->
+%% Native recovery needs all inputs, but only the selected continuous
+%% input can advance the stall clock during managed failover.
+upstreams(_,#{inputs := Inputs}) when map_size(Inputs)=:=0 -> ok;
+upstreams(Ssrc,#{inputs := Inputs}=Feed) ->
+    Command=#{op => upstreams,ssrc => Ssrc,conns => maps:keys(Inputs)},
+    Request=case Feed of
+        #{mode := standby,primary := Conn} when is_integer(Conn) -> Command#{primary => Conn};
+        _ -> Command
+    end,
     case ba_session_scope:whereis(ba_audio_engine) of
-        Engine when is_pid(Engine) -> _=ba_audio_engine:send_command(Engine,#{op => upstreams,ssrc => Ssrc,conns => Conns}),ok;
+        Engine when is_pid(Engine) -> _=ba_audio_engine:send_command(Engine,Request),ok;
         _ -> ok
     end.
 

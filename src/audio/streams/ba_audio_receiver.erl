@@ -19,6 +19,9 @@
          playback/2,set_contract/5,clear_contract/3,register_source/1,
          suspend/0,resume/0,broadcast_incarnation/0]).
 -export([init/1,handle_call/3,handle_cast/2,handle_info/2,terminate/2,format_status/1]).
+-ifdef(TEST).
+-export([prune_inputs/5,source_path/2,prioritize/3,after_exit/4]).
+-endif.
 -define(RESEND_MS,1000).
 -define(BLOCKED_RETRY_MS,250).
 -define(SEARCH_FANOUT,4).
@@ -27,7 +30,7 @@
 -define(SEARCH_RETRY_MS,2000).
 -define(SEEK_INTERVAL_MS,500).
 -define(UPSTREAM_LIMIT,2).
--define(REFUSED_MS,10000).  % a Device that refused for capacity is asked last for this long
+-define(REFUSED_MS,10000).  % ask full or timed-out providers last for this long
 -define(MEASUREMENT_HISTORY,16).
 start_link() -> gen_server:start_link(ba_session_scope:registration(?MODULE),?MODULE,[],[]).
 published_snapshot() ->
@@ -371,16 +374,18 @@ on_info({retry_audio_path,Id,Peer},S) ->
 on_info({'DOWN',Ref,process,Pid,Reason},S) ->
     Next = case transport(Pid,S) of
         {receiver,{path,Id,Peer},_} ->
-            retry_path(Id,Peer,S#{audio_paths => maps:remove({Id,Peer},maps:get(audio_paths,S,#{}))});
+            Remaining=maps:remove({Id,Peer},maps:get(audio_paths,S,#{})),
+            retry_path(Id,Peer,after_exit(Id,Peer,Reason,S#{audio_paths => Remaining}));
         {receiver,Id,R} ->
             Failure = ba_diagnostics:reason(Reason),
+            Available=after_exit(Id,upstream(R),Reason,S),
             case {Failure,alternate_path(Id,S)} of
                 {_,{Peer,Path}} ->
-                    Retrying=retry_path(Id,upstream(R),S),
+                    Retrying=retry_path(Id,upstream(R),Available),
                     promote_path(Id,Peer,Path,put_sub(Id,closed(Id,R),Retrying));
                 {normal,_} -> put_sub(Id,closed(Id,R),S);
                 %% The stream stopped without the publisher closing it.
-                _ -> kept(R,false),put_sub(Id,(closed(Id,R))#{error => Failure},ba_diagnostics:count(Failure,S))
+                _ -> kept(R,false),put_sub(Id,(closed(Id,R))#{error => Failure},ba_diagnostics:count(Failure,Available))
             end;
         {provider,Key,R} ->
             logger:notice("Native provider exited: ~p",[ba_diagnostics:reason(Reason)]),
@@ -436,16 +441,41 @@ sync_neighbours(#{subscriptions := Subs}=S) ->
             Pruned=prune_confirmed(Peers,S),
             lists:foldl(fun({Id,#{state := State,incarnation := Inc,descriptor := _,intent := #{device := Origin,source_key := Key}}=R},Acc)
                     when State=:=active;State=:=opening;State=:=searching ->
-                Paths=maps:get(audio_paths,Acc,#{}),
-                Removed=[{P,Path} || {{Sub,P},Path} <- maps:to_list(Paths),Sub=:=Id,
-                    not lists:member(P,Peers) orelse not path_usable({Origin,Key,Inc},P,S)],
-                [begin withdraw(Path),close_receiver({path,Id,P},Path) end || {P,Path} <- Removed],
-                Kept=lists:foldl(fun({P,_},M) -> maps:remove({Id,P},M) end,Paths,Removed),
-                Next0=Acc#{audio_paths => Kept},
-                fill_paths(Id,R,{Origin,Key,Inc},Peers,Next0);
+                Pub={Origin,Key,Inc},
+                Next=prune_inputs(Id,R,Pub,Peers,Acc),
+                Current=maps:get(Id,maps:get(subscriptions,Next)),
+                case maps:is_key(incarnation,Current) of
+                    true -> fill_paths(Id,Current,Pub,Peers,Next);
+                    false -> Next
+                end;
                (_,Acc) -> Acc
             end,Pruned,maps:to_list(Subs));
         _ -> S
+    end.
+
+%% Promotion changes which connection carries audio, not which worker
+%% owns the subscription. Validate both slots, removing invalid alternates
+%% first so a replacement cannot route the stream back through this Device.
+prune_inputs(Id,R,Pub,Peers,S) ->
+    Usable=fun(P) -> lists:member(P,Peers) andalso path_usable(Pub,P,S) end,
+    Paths=maps:filter(fun
+        ({Sub,P},Path) when Sub=:=Id ->
+            case Usable(P) of
+                true -> true;
+                false -> withdraw(Path),close_receiver({path,Id,P},Path),false
+            end;
+        (_,_) -> true
+    end,maps:get(audio_paths,S,#{})),
+    Next=S#{audio_paths => Paths},
+    case is_pid(maps:get(media,R,undefined)) andalso not Usable(upstream(R)) of
+        false -> Next;
+        true ->
+            withdraw(R),
+            Closed=put_sub(Id,close_receiver(Id,R),Next),
+            case alternate_path(Id,Closed) of
+                {Peer,Path} -> promote_path(Id,Peer,Path,Closed);
+                none -> Closed
+            end
     end.
 
 fill_paths(Id,R,Pub,Peers,S) ->
@@ -456,9 +486,7 @@ fill_paths(Id,R,Pub,Peers,S) ->
     Confirmed=confirmed_for(Pub,Peers,S),
     Retry=maps:get(path_retry,S,#{}),
     Available=[Peer || Peer <- Confirmed--Connected,not maps:is_key({Id,Peer},Retry)],
-    %% A Device that just refused for capacity goes last: ask another neighbour first.
-    Refused=fun(Peer) -> maps:get({Id,Peer},maps:get(refused,S,#{}),0)>now_ms() end,
-    Candidates=[P || P <- Available,not Refused(P)]++[P || P <- Available,Refused(P)],
+    Candidates=prioritize(Id,Available,S),
     Missing=?UPSTREAM_LIMIT-length(Connected),
     ToSeek=case length(Candidates)<Missing of true -> Peers--Confirmed--Connected;false -> [] end,
     Next=ensure_search(Pub,ToSeek,S),
@@ -710,12 +738,23 @@ open_path(Id,Peer,R,S) ->
         _ -> retry_path(Id,Peer,S)
     end.
 
-%% A full Device cannot take this stream for a while; the listener asks others first.
-refused_by(Id,Peer,<<"capacity">>,S) ->
+%% Prefer another confirmed route after a refusal or setup timeout.
+%% Keep the failed peer eligible when it is the only choice.
+prioritize(Id,Peers,S) ->
+    Now=now_ms(),Deferred=maps:get(refused,S,#{}),
+    {Later,First}=lists:partition(fun(P) -> maps:get({Id,P},Deferred,Now)>Now end,Peers),
+    First++Later.
+
+after_exit(Id,Peer,engine_setup_timeout,S) -> defer_peer(Id,Peer,S);
+after_exit(_,_,_,S) -> S.
+
+refused_by(Id,Peer,<<"capacity">>,S) -> defer_peer(Id,Peer,S);
+refused_by(_,_,_,S) -> S.
+
+defer_peer(Id,Peer,S) ->
     Now=now_ms(),
     Live=maps:filter(fun(_,Until) -> Until>Now end,maps:get(refused,S,#{})),
-    S#{refused => Live#{{Id,Peer} => Now+?REFUSED_MS}};
-refused_by(_,_,_,S) -> S.
+    S#{refused => Live#{{Id,Peer} => Now+?REFUSED_MS}}.
 
 retry_path(Id,Peer,S) ->
     Retry=maps:get(path_retry,S,#{}),
@@ -1102,12 +1141,19 @@ source_path({Origin,Key,Inc}=Pub,S) ->
         #{offer := #{incarnation := Inc}} when Self=:=Origin -> [Origin];
         _ ->
             Paths=maps:get(Pub,maps:get(peer_paths,S,#{}),#{}),
-            Active=maps:get(active_inputs,S,#{}),
+            %% Advertise the selected route immediately on promotion. A
+            %% delayed native source event must not restore the old path.
+            Primary=fun(Ssrc) ->
+                case maps:get({stream,Ssrc},maps:get(feeds,S,#{}),undefined) of
+                    #{mode := standby,primary := Selected} -> Selected;
+                    _ -> maps:get(Ssrc,maps:get(active_inputs,S,#{}),undefined)
+                end
+            end,
             Fresh=[P || #{media := P,fresh := true,state := active,incarnation := I,
                 intent := #{device := O,source_key := K}} <- maps:values(maps:get(subscriptions,S,#{}))++
                     maps:values(maps:get(audio_paths,S,#{})),I=:=Inc,O=:=Origin,K=:=Key],
             Candidates=[Path++[Self] || {Worker,{Ssrc,Conn,{Peer,K,_},_}} <- maps:to_list(maps:get(route_inputs,S,#{})),
-                K=:=ba_stream_routing:wire(Key,Inc),lists:member(Worker,Fresh),maps:get(Ssrc,Active,undefined)=:=Conn,
+                K=:=ba_stream_routing:wire(Key,Inc),lists:member(Worker,Fresh),Primary(Ssrc)=:=Conn,
                 Path <- [maps:get(Peer,Paths,[])],valid_path(Origin,Peer,Path,Self),length(Path)<8],
             case Candidates of [First|_] -> First;[] -> [] end
     end.

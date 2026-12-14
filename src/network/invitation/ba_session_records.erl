@@ -12,6 +12,13 @@ rename(Name) -> gen_server:call(ba_session_scope:ref(ba_session),{rename,Name}).
 %% A grant holder writes a setting as a Session record. Gossip stores it a
 %% moment later, so this Device reads its own latest write until gossip holds
 %% that revision or a newer one from anyone.
+%% The adjustment guard compares exact revisions. Allocate once, including
+%% when two selections occur before gossip has processed the first one.
+write(<<"response_setting">>=Topic,Value,#{settings := Settings}=S) ->
+    Previous=case setting(Topic,S) of undefined -> 0;{At,_} -> At end,
+    Rev=max(erlang:system_time(millisecond),Previous+1),
+    ba_gossip:response_setting(Value,Rev),
+    S#{settings := Settings#{Topic => {Rev,Value}}};
 write(Topic,Value,#{settings := Settings}=S) ->
     ba_gossip:observe(session,Topic,Value),
     S#{settings := Settings#{Topic => {erlang:system_time(millisecond),Value}}}.

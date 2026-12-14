@@ -287,3 +287,35 @@ backup_path_must_not_depend_on_receiver_test() ->
     ?assertEqual(#{},maps:get(confirmed_feeds,Withdrawn)),
     ?assertError({badmatch,false},Feed([Origin,Peer,Peer])),
     ?assertError({badmatch,false},Feed([Peer,Origin])).
+
+promotion_replaces_stale_source_and_prunes_circular_input_test() ->
+    [Origin,B,C,Self]=[binary:copy(<<X>>,64) || X <- "ABCD"],
+    Inc=binary:copy(<<"1">>,32),Key= <<"music">>,Pub={Origin,Key,Inc},
+    Wire=ba_stream_routing:wire(Key,Inc),
+    Worker=spawn(fun() -> receive stop -> ok end end),
+    Intent=#{device => Origin,source_key => Key,playing => false},
+    First=#{intent => Intent,incarnation => Inc,upstream => B,state => active,
+            media => self(),fresh => true,attempt => Inc,retry_at => 0},
+    Other=First#{upstream := C,media := Worker},
+    S=#{self_id => Self,sources => #{},subscriptions => #{sub => First},
+        audio_paths => #{{sub,C} => Other},active_inputs => #{1 => 1},
+        feeds => #{{stream,1} => #{mode => standby,primary => 2}},
+        route_inputs => #{self() => {1,1,{B,Wire,Inc},false},Worker => {1,2,{C,Wire,Inc},true}},
+        peer_paths => #{Pub => #{B => [Origin,B],C => [Origin,C]}}},
+    true=register(ba_gossip,self()),
+    try
+        ?assertEqual([Origin,C,Self],ba_audio_receiver:source_path(Pub,S)),
+        Loop=S#{peer_paths := #{Pub => #{B => [Origin,Self,B],C => [Origin,C]}}},
+        Next=ba_audio_receiver:prune_inputs(sub,First,Pub,[B,C],Loop),
+        ?assertMatch(#{subscriptions := #{sub := #{media := Worker,upstream := C}}},Next),
+        ?assertEqual(#{},maps:get(audio_paths,Next)),
+        ?assertEqual([Origin,C,Self],ba_audio_receiver:source_path(Pub,Next)),
+        receive {'$gen_cast',{direct,B,_,null}} -> ok after 100 -> error(loop_not_withdrawn) end,
+        receive {'$gen_cast',close} -> ok after 100 -> error(loop_not_closed) end
+    after unregister(ba_gossip),Worker ! stop end.
+
+prefer_another_provider_after_setup_timeout_test() ->
+    S=ba_audio_receiver:after_exit(sub,b,engine_setup_timeout,#{}),
+    ?assertEqual([c,d,b],ba_audio_receiver:prioritize(sub,[b,c,d],S)),
+    ?assertEqual([b],ba_audio_receiver:prioritize(sub,[b],S)),
+    ?assertEqual([b,c],ba_audio_receiver:prioritize(other,[b,c],S)).

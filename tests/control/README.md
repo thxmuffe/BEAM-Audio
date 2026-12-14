@@ -171,6 +171,20 @@ JSON lines on stdin and stdout.
 
 ## Public CLI checks
 
+### Safe decrease after departures
+
+Run `python3 tests/control/audio-backup-integration.py --safe-decrease`
+as a standalone diagnostic. It starts one broadcaster and 29 listeners.
+The fixture sets `test_calibration_floor_ms` to 3,000 for the initial Safe
+decision only. A fixed numeric selection would disable automation. After
+verifying the elevated setting on the nine listeners that will remain,
+the test removes 20 listeners. It checks for a lower setting within 180 s,
+packet progress and zero new missing frames on the same nine streams.
+
+The fixture uses `response_decrease_ms` of 15,000 to allow time for baseline
+reads and departures. The default remains 120,000. Reports from departed
+listeners may take about 133 s to expire before the timer can run.
+
 ### Audio stream interruption sweep
 
 Run `python3 tests/control/audio-backup-integration.py --stream-sweep` after

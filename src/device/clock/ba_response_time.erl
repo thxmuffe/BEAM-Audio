@@ -24,12 +24,15 @@
 -define(FRESH_MS,12000).
 -define(REPORT_REFRESH_MS,6000).
 -define(REPORT_CHANGE_NS,25000000).
-%% Cover the 10 s decrease window plus fresh Trickle reports (at most 3 s apart).
--define(CALIBRATION_MS,16000).
-%% Stable reports must also refresh inside the 5 s initial warmup.
+-define(CALIBRATION_MS,20000).
+-define(STABLE_MS,3000).
+-define(EMERGENCY_RATIO,0.90).
 -define(CALIBRATION_REFRESH_MS,1000).
--define(SETTLE_UP_MS,5000).
--define(SETTLE_DOWN_MS,10000).
+-define(WARMUP_MS,5000).
+-define(DECREASE_MS,120000).
+-define(EXCESS,0.15).
+-define(DECREASE_LIMIT,0.70).
+-define(HEADROOM,1.20).
 %% How long timings stay out after this Device's network changes or its audio
 %% reconnects; late packets from the switch would otherwise raise the setting.
 -define(SETTLE_MS,10000).
@@ -198,7 +201,11 @@ handle_cast({setting,{Ms,Auto,Revision,Ready},Writer,Margin},S) ->
         true -> cancel_analysis(Updated#{warming := true,observations := ba_observations:new(infinity)});
         false -> Updated
     end,
-    Collect=case Changed of true -> calibration_reports(Armed);false -> Armed end,
+    Collect=case {Reset,Changed} of
+        {true,_} -> calibration_reports(Armed);
+        {false,true} -> maps:remove(last_sent,cancel_analysis(Armed#{calibration_until => undefined}));
+        _ -> Armed
+    end,
     Measured=case Changed andalso Auto andalso maps:get(active,Collect)=/=[] of
         true -> request_measure(report,Collect);
         false -> Collect
@@ -207,9 +214,7 @@ handle_cast({setting,{Ms,Auto,Revision,Ready},Writer,Margin},S) ->
 handle_cast({reported,Author,#{<<"count">> := N,<<"sum_ns">> := Sum,<<"revision">> := Rev}},S) ->
     {noreply,save(adjust(observe(Author,{N,Sum},Rev,S)))};
 handle_cast(network_changed,S) ->
-    Next=calibration_reports(S),
-    {noreply,request_measure(discard,Next#{settle_until := now_utc()+?SETTLE_MS,
-        calibration_until => now_ms()+?SETTLE_MS+?CALIBRATION_MS})};
+    {noreply,request_measure(discard,S#{settle_until := now_utc()+?SETTLE_MS})};
 handle_cast({activity,Pid,Known,Active,Failed},#{receiver := Receiver}=S) ->
     Next=case Receiver of
         {Pid,_} -> S;
@@ -275,7 +280,9 @@ local_playback(Known,Active,Failed,#{active := Old,started := Previous,failed :=
 
 %% ---- Reporting (Trickle) -------------------------------------------------------
 %% One timer per listening Device, from its first playback to its last.
-start_reporting(S) -> schedule((calibration_reports(S))#{trickle := ba_trickle:new(?IMIN_MS,?IMAX_MS,1,now_ms())}).
+start_reporting(S) ->
+    Initial=case maps:get(offset_ms,S)=:=default() of true -> calibration_reports(S);false -> S end,
+    schedule(Initial#{trickle := ba_trickle:new(?IMIN_MS,?IMAX_MS,1,now_ms())}).
 calibration_reports(#{automatic := true}=S) ->
     maps:remove(last_sent,S#{calibration_until => now_ms()+?CALIBRATION_MS});
 calibration_reports(S) -> S#{calibration_until => undefined}.
@@ -295,8 +302,8 @@ cancel_report_timer({_,Timer}) -> erlang:cancel_timer(Timer).
 %% This Device's newest batch, kept locally. While the network settles the
 %% batch is measured and discarded. During a bounded Automatic calibration
 %% window all listeners share fresh measurements, including healthy ones, so
-%% a capture-only writer can lower the budget. Afterwards only cries for a
-%% higher setting are sent. Equal samples are rate-limited in both cases.
+%% a capture-only writer can choose the initial budget. Afterwards only
+%% overages and excess headroom are shared.
 report(Measurement,S) ->
     case {Measurement,now_utc() < maps:get(settle_until,S)} of
         {{0,_},_} -> S;
@@ -304,17 +311,16 @@ report(Measurement,S) ->
         {{Count,Sum},false} ->
             Rev=max(now_utc(),maps:get(report_revision,S)+1),
             Mean=Sum/Count,Now=now_ms(),
-            {Target,Threshold}=target(Mean,maps:get(margin,S,100)),
-            Help=case effective_offset(S) of
-                Current when is_integer(Current) -> Target>Current+Threshold;
-                _ -> true
-            end,
-            Calibrating=maps:get(automatic,S) andalso case maps:get(calibration_until,S,undefined) of
+            Target=target(Mean,maps:get(margin,S,100)),
+            Current=effective_offset(S),
+            Help=Target>Current,
+            Excess=Mean/1000000 < Current*?EXCESS,
+            Calibrating=case maps:get(calibration_until,S,undefined) of
                 Until when is_integer(Until) -> Now<Until;
                 _ -> false
             end,
             Refresh=case Calibrating of true -> ?CALIBRATION_REFRESH_MS;false -> ?REPORT_REFRESH_MS end,
-            Send=(Help orelse Calibrating) andalso case maps:get(last_sent,S,undefined) of
+            Send=maps:get(automatic,S) andalso (Help orelse Excess orelse Calibrating) andalso case maps:get(last_sent,S,undefined) of
                 undefined -> true;
                 {Previous,At,_} -> abs(Mean-Previous)>=?REPORT_CHANGE_NS orelse Now-At>=Refresh
             end,
@@ -333,13 +339,10 @@ report(Measurement,S) ->
 observe(Author,Value,Rev,#{observations := Old}=S) ->
     New=ba_observations:put(Author,Value,Rev,Rev,Old),
     Now=now_utc(),
+    %% A gap in evidence from any known listener breaks continuity.
     Next=case maps:get(analysis,S) of
-        undefined -> S;
-        _ ->
-            case ba_observations:slowest(Old,Now-?FRESH_MS) of
-                undefined -> cancel_analysis(S);
-                _ -> S
-            end
+        {down,_,_} -> case all_fresh(Old,Now) of true -> S;false -> cancel_analysis(S) end;
+        _ -> S
     end,
     Next#{observations := ba_observations:prune(New,?HALF_LIFE_MS,Now,?PRUNE_BELOW)}.
 
@@ -350,28 +353,67 @@ measured(_) -> #{count => 0,sum => 0,mean => undefined}.
 adjust(#{writer := true,automatic := true,ready := true}=S) ->
     case estimate(S) of
         undefined -> cancel_analysis(S);
-        {Target,Threshold,_} -> adjust(Target,Threshold,S)
+        {Target,_,Delay} when map_get(warming,S) -> calibrate(Target,Delay,S);
+        {Target,_,_} -> adjust(Target,S)
     end;
 adjust(S) -> cancel_analysis(S).
 
-adjust(Target,Threshold,S) ->
-    Current=effective_offset(S),
-    case {Target>Current+Threshold,Target<Current-Threshold,maps:get(analysis,S)} of
-        {true,_,{{up,Previous},Timer,Started}} when Target>Previous+Threshold ->
-            raise(Threshold,S#{analysis := {{up,Target},Timer,Started}});
-        {_,_,{{up,_},_,_}} -> S;
-        {true,_,_} -> start_analysis({up,Target},?SETTLE_UP_MS,raise(Threshold,S));
-        {_,_,{warmup,_,_}} -> S;
-        {_,_,undefined} when map_get(warming,S) -> start_analysis(warmup,?SETTLE_UP_MS,S);
-        {_,true,undefined} -> start_analysis(down,?SETTLE_DOWN_MS,S);
-        {_,true,{down,_,_}} -> S;
-        _ -> cancel_analysis(S)
+%% Keep the initial budget while listeners join. A new peak matters
+%% when it exceeds the last significant peak by the reporting resolution.
+calibrate(Target,Delay,S) ->
+    case Delay>=effective_offset(S)*?EMERGENCY_RATIO of
+        true -> raise_budget(Target,cancel_analysis(S#{warming := false}));
+        false -> track_peak(Target,S)
     end.
 
-%% An emergency increase is immediate. Further increases during the window
-%% can raise it again without postponing the decision.
-raise(Threshold,S) ->
-    request(min(?MAX_MS,effective_offset(S)+2*Threshold),S).
+track_peak(Target,#{analysis := undefined}=S) ->
+    Phase={warmup,Target,Target,now_ms()+?CALIBRATION_MS},
+    start_analysis(Phase,?WARMUP_MS,S);
+track_peak(Target,#{analysis := {{warmup,Peak,Anchor,Limit},Timer,Started}}=S) ->
+    Significant=Target>=Anchor+?REPORT_CHANGE_NS div 1000000,
+    case Significant of
+        true ->
+            Remaining=min(?STABLE_MS,max(0,Limit-now_ms())),
+            NextTimer=case erlang:read_timer(Timer) of
+                Left when is_integer(Left),Left<Remaining ->
+                    erlang:cancel_timer(Timer),
+                    erlang:start_timer(Remaining,self(),response_analysis);
+                _ -> Timer
+            end,
+            S#{analysis := {{warmup,Target,Target,Limit},NextTimer,Started}};
+        false ->
+            S#{analysis := {{warmup,max(Peak,Target),Anchor,Limit},Timer,Started}}
+    end.
+
+raise_budget(Target,S) ->
+    request(min(?MAX_MS,round(Target*?HEADROOM)),S).
+
+adjust(Target,S) ->
+    Current=effective_offset(S),
+    case Target>Current of
+        true -> raise_budget(Target,cancel_analysis(S));
+        false -> consider_decrease(Target,Current,S)
+    end.
+
+consider_decrease(Target,Current,S) ->
+    case can_lower(Target,Current,S) of
+        false -> cancel_analysis(S);
+        true when map_get(analysis,S)=:=undefined ->
+            Delay=ba_settings:app(response_decrease_ms,?DECREASE_MS),
+            start_analysis(down,Delay,S);
+        true -> S
+    end.
+
+all_fresh(#{entries := Entries},Now) ->
+    maps:fold(fun(_,#{at := At},Ok) -> Ok andalso At>=Now-?FRESH_MS end,true,Entries).
+
+can_lower(Target,Current,#{observations := Obs}=S) ->
+    map_size(maps:get(entries,Obs))>=2 andalso
+    Target<Current*?DECREASE_LIMIT andalso all_fresh(Obs,now_utc()) andalso
+    case ba_observations:slowest(Obs,now_utc()-?FRESH_MS) of
+        {Mean,_} -> Mean/1000000 < Current*?EXCESS andalso maps:get(requested,S)=:=undefined;
+        _ -> false
+    end.
 
 start_analysis(Phase,Delay,S) ->
     Next=cancel_analysis(S),
@@ -386,11 +428,17 @@ cancel_analysis(#{analysis := {_,Timer,_}}=S) ->
 finish_analysis(Phase,Started,#{writer := true,automatic := true,ready := true}=S) ->
     Current=effective_offset(S),
     case estimate(S) of
-        {Target,Threshold,Latest} when Latest>Started ->
+        {Target,Latest,_} when Latest>Started ->
             Next=S#{warming := false},
-            case is_tuple(Phase) orelse Target<Current-Threshold of
-                true -> request(Target,Next);
-                false -> Next
+            case Phase of
+                {warmup,Peak,_,_} ->
+                    %% The departure test needs headroom even on a fast local network.
+                    Floor=ba_settings:app(test_calibration_floor_ms,0),
+                    request(min(?MAX_MS,max(Floor,round(Peak*?HEADROOM))),Next);
+                down -> case can_lower(Target,Current,S) of
+                    true -> request(Target,Next);
+                    false -> Next
+                end
             end;
         _ -> S
     end;
@@ -399,15 +447,15 @@ finish_analysis(_,_,S) -> S.
 estimate(#{observations := Observations}=S) ->
     case ba_observations:slowest(Observations,now_utc()-?FRESH_MS) of
         undefined -> undefined;
-        {Mean,Latest} -> {Target,Threshold}=target(Mean,maps:get(margin,S,100)),{Target,Threshold,Latest}
+        {Mean,Latest} -> {target(Mean,maps:get(margin,S,100)),Latest,Mean/1000000}
     end.
 
-%% The Response time a mean delay (ns) needs, and the change worth making.
+%% The Response time a mean delay (ns) needs.
 %% Percent scales the safety margin; each mode has its own lowest setting.
 target(Mean,Percent) ->
     Delay=Mean/1000000,
     Margin=300*math:log(1+Delay/200)*Percent/100,
-    {min(?MAX_MS,max(floor_ms(Percent),round(Delay+Margin))),max(25,round(Margin/4))}.
+    min(?MAX_MS,max(floor_ms(Percent),round(Delay+Margin))).
 
 %% Fast may go down to 50 ms and Safe not below 200 ms; plain Automatic keeps 400 ms.
 floor_ms(50) -> 50;

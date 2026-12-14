@@ -110,15 +110,20 @@ bool Receiver::receive(const uint8_t *wire, int size, ConnId from, uint64_t arri
     // come from a held input, does not), and its sequence shows what is lost.
     const uint64_t recovered = loss_.recovered();
     const bool newest = loss_.received(rtp.seq);
-    if (newest && loss_.recovered() == recovered) {
+    // A predicted gap can be filled by the next ordinary primary packet.
+    // Count its progress even if it matched a request. Held copies must
+    // neither mask a stalled primary nor take over before promotion.
+    const bool repaired = loss_.recovered() != recovered;
+    const bool primary = selected_ ? from == selected_ : from == source_ || !repaired;
+    if (newest && primary) {
         if (has_source_ && source_ != from) {
             ++primary_changes_;
             diagnostics_.record(Incident::primary_changed, 1, rtp.timestamp, from);
         }
         source_ = from, has_source_ = true;
+        arrival_.received(rtp.seq, arrived, from);
     }
-    if (newest && loss_.recovered() == recovered) arrival_.received(rtp.seq, arrived, from);
-    if (from != source_ && loss_.recovered() > recovered) {
+    if (from != source_ && repaired) {
         ++standby_recovered_;
         if (interruption_.first_drop && !interruption_.first_backup && from != interruption_.conn &&
             int16_t(uint16_t(rtp.seq - interruption_.first_sequence)) >= 0)

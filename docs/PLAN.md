@@ -11,17 +11,16 @@ for reproducible checks.
 The original four-neighbour regression remains open. Keep its thresholds
 and the 200 ms interruption and primary promotion checks unchanged.
 
-1. Reproduce the false stall in the native regression suite. Track forward
-   progress on the continuous primary even when a packet was predicted
-   missing. Preserve promotion during genuine outages with standby repairs.
-2. Check that promotions refresh provider paths, break reciprocal primary
-   routes and restore sender clock reports. Include the intermittent case
-   where a relay has only dependent neighbours. Check tone and packet
-   progress as well as missing frames.
-3. Isolate Automatic calibration traffic from budget changes. Test limiting
-   healthy reports and avoid starting a new collection on every automatic
-   adjustment. Preserve explicit recalibration and urgent increases.
-   Compare startup and steady intervals with the same four-neighbour fixture.
+Primary stall tracking and route validation are implemented. The earlier
+[diagnostic](PROGRESS.md#primary-tracking-and-route-repair--2026-12-14)
+ended with all 99 listeners playing and no primary cycles. Loss remains.
+
+1. Verify sustained decreases with a controlled starting budget above
+   285 ms. The [30-to-10 run](PROGRESS.md#safe-departures-diagnostic--2026-12-14)
+   calibrated too low to exercise the decrease timer.
+2. Check the ten dependent standby paths seen in the last graph. Correlate
+   route changes, clock mappings and worker queue delays with loss at the
+   time it occurs. Repeat the original regression before sign-off.
 
 ## Neighbourhood and gossip optimization
 

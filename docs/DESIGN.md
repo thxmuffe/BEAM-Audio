@@ -221,15 +221,26 @@ plus the Response time.
   yet shows no choice.
 - Every selection of Fast, Automatic or Safe starts a fresh calibration at 1,500 ms,
   including selecting it again while it is already active. Old calibration samples are cleared.
-- Each playing Device measures, in its engine, how late audio arrives. It reports to the
-  Session during a bounded 16 s calibration window, including low-delay samples,
-  so a broadcasting/non-listening grant holder can adjust the setting. Equal reports
-  are rate-limited to once per second and follow the existing Trickle schedule.
-  After calibration, it reports only when delay plus a margin exceeds the setting.
-- Automatic takes the slowest listener's recent average `d`, aims at `d + margin` with
-  `margin = 300 × ln(1 + d/200) × P/100` ms (P is the safety margin above), stays within
-  50 ms (Fast), 200 ms (Safe) or 400 ms (plain Automatic) and 10 s, and rises at once but
-  falls only after the lower value has held for 10 s.
+- Fixed settings keep delay measurements local. Adaptive modes collect
+  initial samples for up to 20 seconds. The writer waits at least five
+  seconds from the first report and three seconds after the last increase
+  of 25 ms or more in the peak target. Smaller rises accumulate toward
+  that threshold. At 20 seconds the timer stops extending. A decision needs
+  fresh evidence. Use the highest target seen plus 20% within the ceiling.
+  If measured delay reaches 90% of the current budget during warmup,
+  increase immediately and end calibration.
+  After calibration listeners report only a target above the current budget
+  or a mean delay strictly below 15% of it. Similar reports refresh after
+  six seconds. The existing packet count and summed delay carry both cases.
+- The slowest fresh listener mean `d` gives a target of `d + margin`, with
+  `margin = 300 × ln(1 + d/200) × P/100` ms. Floors are 50 ms for Fast,
+  200 ms for Safe and 400 ms for plain Automatic. The ceiling is 10 s.
+- Raise immediately to 120% of the target within the ceiling. After warmup,
+  lower only after two continuous minutes with a target below 70% of the
+  setting and excess reports from at least two listeners. All tracked
+  listeners must qualify with samples at most 12 seconds old. Missing
+  evidence resets the timer. Single-listener sessions retain the calibrated
+  setting unless an increase or explicit recalibration is needed.
 - The grant holder with the lowest Device ID writes automatic changes. If it is offline,
   Automatic holds its last value.
 
@@ -382,9 +393,19 @@ connection open and only stops sending audio.
 **Ordinary subscription: one active path, one held standby.**
 - The listener opens the first confirmed provider for playback and opens a second one in a
   held state if another provider is available.
+- After a capacity refusal or setup timeout the listener puts that provider
+  last for 10 seconds. It can still retry if no other provider
+  is available.
 - If the active path closes or stops delivering, the listener resumes the standby at once.
   It does not wait for ICE to declare the path dead.
-- A held path is not tested; the switch happens only when the active path fails.
+- On promotion, the subscription owner tells the engine which input is primary
+  and updates the path it advertises to downstream listeners. A delayed packet
+  from the previous primary cannot reverse that choice.
+- Each provider advertises its chain from the origin. Both the original
+  subscription and its alternate are checked when the chain changes. A
+  path through the listener itself is invalid. The listener drops invalid
+  alternates before choosing a replacement for an invalid subscription.
+  Two eligible paths can still share an upstream relay.
 
 **Several providers feeding one receiver: hold what adds nothing.**
 - The engine reports each duplicate packet with its reason (`replay` or `too_old`), which
@@ -399,17 +420,22 @@ connection open and only stops sending audio.
   addressed record was lost, and a later hold cancels the repeats. If the path is still only
   adding duplicates it is held again; if it now supplies packets in time, it stays.
 
-**Relaying.** A listener can also relay. A receiver forwards authenticated packets, without
-decoding them, to the downstream connections configured for the stream (and its standby
-ones). Streams therefore spread as a tree and the publisher need not send to every
-listener. Relays answer retransmission requests from their own history.
+**Relaying.** The receiver forwards authenticated packets to active downstream
+connections without re-encoding them. Held connections can request individual
+packets from history. The publisher only needs to serve its immediate listeners.
 
 ### 6.6 Packet recovery
 
-Lost packets are recovered by asking for them again.
-- A receiver notices gaps in the 16-bit RTP sequence numbers and sends a NACK (`BANK`, SSRC,
-  count, up to 64 sequence numbers). It asks once per connection the stream arrives on,
-  30 ms apart.
+- A receiver detects gaps in the RTP sequence or predicts missing packets
+  when arrivals pause. The preferred wait is Response time multiplied by
+  `secondary-switch-fraction` (default 0.2), bounded by jitter, playback
+  deadlines and tracking capacity.
+- A new highest sequence on the selected primary advances its arrival clock
+  even if the receiver had already requested that packet. A standby repair
+  can fill the gap while the primary remains stalled.
+- A NACK (`BANK`, SSRC, count, up to 64 sequence numbers) requests missing
+  packets across inputs in turn. Retry spacing follows measured round trips.
+  Requests stop at the playback deadline or after 16 attempts per packet.
 - The sender, or a relay, resends from its history of the last 512 packets, about 2 s at
   250 packets per second, exactly as first sent.
 - Recovery works within the Response time. A packet that does not arrive in time plays as

@@ -12,7 +12,8 @@
 
 // The receive path needs neither a running engine nor an ICE connection in this test.
 namespace ba {
-uint64_t host_now_ns() { return 0; }
+uint64_t test_now = 0;
+uint64_t host_now_ns() { return test_now; }
 void emit(const json &) {}
 }
 
@@ -193,12 +194,50 @@ void check_arrival_recovery() {
     check(loss.diagnostics.snapshot().at("recovery_requested").at("count") > 0, "recovery requests not diagnosed");
 }
 
+// A single delay step, followed by uninterrupted 4 ms packets. Before
+// the fix every later primary packet was misclassified as a repair.
+void check_primary_progress() {
+    ba::Clock clock;
+    clock.update(0, 0, 0);
+    ba::Ice ice;
+    ba::Receiver r({{"ssrc", Ssrc}, {"key", Key}, {"packet_index", 0},
+                    {"rate", 48000}, {"position", 0}, {"delay_ms", 200}}, clock);
+    r.set_upstreams({1, 2}, 1);
+    auto sender = ba::make_srtp(Ssrc, Key);
+    unsigned i = 0;
+    auto deliver = [&](ba::ConnId conn) {
+        ba::test_now += 4000000;
+        r.send_nacks(ice);
+        Packet p{i, {}, 16};
+        ba::write_rtp(p.bytes.data(), uint16_t(i), i * 192, Ssrc);
+        check(srtp_protect(sender, p.bytes.data(), &p.size) == srtp_err_status_ok, "protect failed");
+        ba::DuplicateObservation observation;
+        check(r.receive(p.bytes.data(), p.size, conn, ba::test_now, observation), "packet rejected");
+        ++i;
+    };
+    for (int j = 0; j < 50; ++j) deliver(1);
+    ba::test_now += 60000000;
+    for (int j = 0; j < 1000; ++j) deliver(1);
+    auto status = r.stream_status();
+    check(status["arrival"]["gap_ms"] == 0 && !r.stalled_input(ba::test_now), "false primary stall");
+    check(status["retry_requests"] > 0 && status["retry_requests"] < 20, "repeated tail requests");
+    ba::test_now += 100000000;
+    deliver(2);
+    check(r.source_conn() == 1 && r.stalled_input(ba::test_now), "standby masked a real stall");
+    r.set_upstreams({1, 2}, 2);
+    deliver(2);
+    check(r.source_conn() == 2 && r.stream_status()["arrival"]["gap_ms"] == 0, "promotion lost progress");
+    srtp_dealloc(sender);
+    ba::test_now = 0;
+}
+
 int main() {
     try {
         check_packet_wake();
         check_media_batching();
         check_arrival_recovery();
         check(srtp_init() == srtp_err_status_ok, "SRTP init failed");
+        check_primary_progress();
         auto sender = ba::make_srtp(Ssrc, Key);
         std::vector<Packet> saved;
         for (uint32_t i = 0; i <= 196615; ++i) {

@@ -43,7 +43,10 @@ class Receiver {
     // Packet thread: outputs explicitly configured for this received stream.
     void set_routes(const std::string &owner, std::vector<ConnId> routes, std::vector<ConnId> standby);
     // Packet thread: every connection this stream arrives on, held ones too.
-    void set_upstreams(std::vector<ConnId> conns) { upstreams_ = std::move(conns); }
+    void set_upstreams(std::vector<ConnId> conns, ConnId primary = 0) {
+        upstreams_ = std::move(conns);
+        selected_ = primary;
+    }
     void forward(Ice &ice, const uint8_t *wire, int size, ConnId from, bool audio);
     bool forward_probe_query(Ice &ice, const uint8_t *packet, int size, ConnId from, Stamp t1);
     bool forward_probe_reply(Ice &ice, const uint8_t *packet, int size, ConnId from, Stamp t1);
@@ -95,7 +98,7 @@ class Receiver {
     };
     std::array<RecentPacket, 128> recent_{};  // packet thread, indexed by RTP sequence
     // Recovery (packet thread only): where the stream arrives from, and what is lost.
-    ConnId source_ = 0;
+    ConnId source_ = 0, selected_ = 0;
     bool has_source_ = false;
     std::vector<ConnId> upstreams_;
     LossTracker loss_;

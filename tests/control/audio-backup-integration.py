@@ -1,10 +1,12 @@
 #!/usr/bin/env python3
-"""CLI audio recovery: four Devices, or a ten-Device 60 ms stream sweep.
+"""CLI audio recovery, stream interruption and adaptive response tests.
 
 All Device lifecycle, commands and measurements go through beamaudio. Local
 Reception/SNTP are fixtures; no standalone engines or Erlang probe Devices.
 """
 import argparse
+from concurrent.futures import ThreadPoolExecutor
+import itertools
 import json
 import os
 from pathlib import Path
@@ -29,6 +31,7 @@ def main():
     selection.add_argument("--baseline-only", action="store_true", help="measure steady playback without interruptions")
     selection.add_argument("--primary-switch-only", action="store_true", help="run the sustained primary-switch case after the baseline")
     selection.add_argument("--stream-sweep", action="store_true", help="ten Devices: interrupt each monitored stream for 60 ms at 200 ms response")
+    selection.add_argument("--safe-decrease", action="store_true", help="Safe calibration followed by 30 to 10 Devices")
     selection.add_argument("--automatic-calibration", action="store_true", help="capture-only controller: 350 ms then Automatic, including repeated selection")
     parser.add_argument("--response-ms", type=int, default=200)
     parser.add_argument("--recovery-fraction", type=float, default=.2)
@@ -52,22 +55,24 @@ def main():
     sntp = SntpServer()
     reception = local_reception.start_reception(port)
     settings = output / "device.config"
+    floor_ms, decrease_ms = 3000, 15000
+    decrease = (f"test_calibration_floor_ms => {floor_ms},response_decrease_ms => {decrease_ms},"
+                if args.safe_decrease else "")
     settings.write_text((HERE / "session-load.config").read_text().replace(
         'broadcast_capture_source => <<"tone">>',
         'broadcast_capture_source => <<"tone">>,'
         f"'secondary-switch-fraction' => {args.recovery_fraction},"
         f"audio_packet_wait_experiment => {str(args.packet_wait_experiment).lower()},"
-        f"audio_packet_batch_ms => {args.packet_batch_ms},"
+        f"{decrease}audio_packet_batch_ms => {args.packet_batch_ms},"
         f"clock_reference => {{ntp,\"127.0.0.1\",{sntp.port}}}"))
     env = dict(os.environ, BA_CLI_HOME=str(home), BA_DEFAULT_SETTINGS=str(settings))
-    sequence = 0
+    sequence = itertools.count(1)
 
     def run(*command, scalar=False, missing_ok=False):
-        nonlocal sequence
-        sequence += 1
+        number = next(sequence)
         done = subprocess.run([str(CLI), *command], cwd=ROOT, env=env,
                               capture_output=True, text=True, timeout=90)
-        (output / f"{sequence:03}.json").write_text(done.stdout + done.stderr)
+        (output / f"{number:03}.json").write_text(done.stdout + done.stderr)
         if done.returncode and missing_ok:
             error = json.loads(done.stderr)
             if error.get("error") in ("No stream from that provider is connected.", "no such stream input"):
@@ -136,23 +141,77 @@ def main():
             assert after[name]["longest_run_ms"] > before[name]["longest_run_ms"], (name, after[name])
             assert after[name]["delay_ms"] == args.response_ms, after[name]
 
-    names = ["sender"] + [f"listener-{i}" for i in range(1, 10 if args.stream_sweep else 4)]
+    def safe_decrease():
+        def policy():
+            value = call("sender", "snapshot")["clock"]["offset_policy"]
+            assert value["automatic"] and value["margin"] == 200, value
+            return value["offset_ms"], value["revision"]
+
+        # A numeric CLI selection would disable automation. Wait for Safe
+        # itself to publish the elevated calibration result.
+        deadline = time.monotonic() + 30
+        initial, revision = policy()
+        while initial < floor_ms:
+            assert time.monotonic() < deadline, ("Safe calibration did not finish", initial)
+            time.sleep(.25)
+            initial, revision = policy()
+        survivors = names[1:10]
+        time.sleep(initial / 1000)
+        before = {name: stream(name) for name in survivors}
+        assert all(row["delay_ms"] == initial for row in before.values())
+        print(f"30 Devices calibrated at {initial} ms, removing 20 listeners", flush=True)
+
+        def leave(name):
+            result = run("kill", "device", "--devicename", name, "--yes")
+            assert any(r["device"] == name and r["state"] == "killed" for r in result), result
+
+        started = time.monotonic()
+        with ThreadPoolExecutor(4) as pool:
+            list(pool.map(leave, names[10:]))
+        deadline = time.monotonic() + 180
+        # Departed listeners' observations may take about 133 s to expire.
+        while True:
+            current, changed_at = policy()
+            if current < initial or time.monotonic() >= deadline:
+                break
+            time.sleep(1)
+        elapsed = time.monotonic() - started
+        print(f"10 Devices after {elapsed:.1f} s: {current} ms", flush=True)
+        run("wait", "device", "--devicename", ",".join(survivors),
+            "--until", "audio-flowing", "--timeout", "30s")
+        after = {name: stream(name) for name in survivors}
+        losses = {name: row["missing_frames"] - before[name]["missing_frames"]
+                  for name, row in after.items()}
+        print("Missing frame deltas:", losses, flush=True)
+        assert current < initial, ("No post-calibration decrease within 180 s", initial, current)
+        assert changed_at - revision >= decrease_ms, "Premature decrease"
+        for name, row in after.items():
+            assert row["delay_ms"] == current and row["packets"] > before[name]["packets"], name
+            assert row["ssrc"] == before[name]["ssrc"] and losses[name] == 0, name
+        print("PASS: Safe decreased and nine listeners continued playing", flush=True)
+
+    count = 30 if args.safe_decrease else 10 if args.stream_sweep else 4
+    names = ["sender"] + [f"listener-{i}" for i in range(1, count)]
     print(f"Measurements: {output}", flush=True)
     try:
         url = f"ws://127.0.0.1:{port}/reception"
         run("new", "device", "--devicename", names[0], "--createsession", "--reception", url,
             "--enable", "broadcast", "--timeout", "60s")
         invitation = run("get", "invitation", "--devicename", names[0], scalar=True)
-        call(names[0], "offset", offset_ms=args.response_ms)
+        call(names[0], "offset", offset_ms="safe" if args.safe_decrease else args.response_ms)
         for name in names[1:]:
             run("new", "device", "--devicename", name, "--joinsession", invitation,
                 "--reception", url, "--enable", "speaker", "--timeout", "60s")
-        # Devices gossip their audio reports only with debug on (the default is off).
-        for name in names:
-            call(name, "debug", enabled=True)
+        if not args.safe_decrease:
+            # Debug chat is needed for the incident checks.
+            for name in names:
+                call(name, "debug", enabled=True)
         run("wait", "device", "--devicename", ",".join(names), "--until", "ready", "--timeout", "60s")
         run("control", "--devicename", names[0], "--onair", "true", "--timeout", "60s")
         run("wait", "device", "--devicename", ",".join(names[1:]), "--until", "audio-flowing", "--timeout", "60s")
+        if args.safe_decrease:
+            safe_decrease()
+            return
         time.sleep(2)
         call_ids.update({name: call(name, "snapshot")["device"] for name in names})
         worker_before = workers()

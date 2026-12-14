@@ -788,14 +788,16 @@ reconnect_repairs_missed_setting_test() ->
         Change=fun(Ms,S) ->
             cast({make,session,Topic,#{<<"response_ms">> => Ms,<<"automatic">> => false}},S)
         end,
-        First=Change(350,Origin),
+        %% A delayed gossip mailbox must sign the revision the session cached.
+        Rev=erlang:system_time(millisecond)-50,
+        First=cast({response_setting,#{<<"response_ms">> => 350,<<"automatic">> => false},Rev},Origin),
         {<<"B">>,#{<<"record">> := Old}}=udp(),
         Receiver=river(<<"B">>,Old,Origin#{id := <<"receiver">>}),
         ets:delete(ba_direct_path,{neighbour,<<"B">>}),
         Latest=Change(400,Change(5000,First)),
         ?assertEqual(none,udp()),
         Key={Author,Session,Topic},
-        ?assertMatch(#{value := #{<<"response_ms">> := 350}},maps:get(Key,maps:get(records,Receiver))),
+        ?assertMatch(#{revision := Rev,value := #{<<"response_ms">> := 350}},maps:get(Key,maps:get(records,Receiver))),
         ets:insert(ba_direct_path,{{neighbour,<<"B">>},true}),
         {noreply,_}=ba_gossip:handle_info({path_connected,<<"B">>},Latest),
         [{_,#{<<"kind">> := <<"river">>,<<"record">> := New}}]=pushed(),

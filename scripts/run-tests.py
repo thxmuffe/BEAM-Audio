@@ -287,6 +287,21 @@ def main():
     load_sizes = LOAD_DEVICES if args.all else (args.regression_size,) if args.regression_size else ()
     tests = catalog(product, load_sizes)
     selected = [t for t in tests if not args.match or args.match in t.name]
+    if args.match:
+        # Also match individual EUnit modules and Node test files by name, unless their whole suite already ran.
+        for t in tests:
+            if t in selected:
+                continue
+            if t.name.endswith('(EUnit)'):
+                modules = sorted(m.stem for m in (t.cwd/'test').glob('*.erl') if args.match in m.stem)
+                if modules:
+                    selected.append(Test(f'{t.cwd.name}/test/{",".join(modules)} (EUnit modules)',
+                                         t.command[:-1] + ['eunit', '--module=' + ','.join(modules)], t.cwd))
+            elif t.name.endswith('(Node)'):
+                found = [f for f in t.command[2:] if args.match in Path(f).name]
+                if found:
+                    selected.append(Test(f'{t.name[:-7]}/{",".join(Path(f).name for f in found)} (Node)',
+                                         t.command[:2] + found, t.cwd))
     if not selected:
         parser.error('no matching tests')
     if args.list:

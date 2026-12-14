@@ -1,5 +1,149 @@
 # Current implementation and validation
 
+## Safe departures diagnostic — 2026-12-14
+
+The opt-in CLI test `audio-backup-integration.py --safe-decrease`
+(`audio-backup-z8b3imgt`) calibrated 30 Devices at 240 ms. After 20
+departures and the full 180 s wait the budget remained 240 ms. The
+decrease assertion failed. The 200 ms Safe floor precludes a target
+below 168 ms even with the two-second timer override. All nine remaining
+listeners advanced by over 46,000 packets each on their original SSRCs
+with zero new missing frames. All 24 focused response tests passed.
+The diagnostic now identifies the floor condition in its failure message.
+
+## Stable startup calibration — 2026-12-14
+
+The writer now tracks the peak target and waits for three stable seconds
+within a 5–20 s initial window. A 25 ms cumulative peak increase extends
+the wait. At 90% measured budget use it raises immediately. The selected
+target includes 20% headroom. See DESIGN for the steady-state rules.
+
+Two short local CLI runs used 100 Devices plus Monitor, four-neighbour
+target, tone and null output. Fixed 1,500 ms (`fixedstartup-1t8f68gv`)
+saw a maximum batch mean of 75.8 ms and zero reported missing frames.
+Safe (`safe100-l39iuhmw/safe-delay-reports.json`) delivered all 1,088
+reports. The highest batch mean of 463.5 ms gave a target of 1,183 ms.
+All 100 Devices observed the single change to 1,420 ms at the writer's
+10.81 s mark. All four snapshots showed 99 listeners with tone, no late
+packets and no missing frames. No missing-frame incidents were recorded
+through 54.96 s. Topology and load differed. This does not isolate a cause
+or verify physical playback, longer-term decreases or the full regression.
+Temporary hooks removed. Compilation and 24 response-time tests passed.
+
+## Adaptive reporting and sustained decreases — 2026-12-14
+
+Fixed mode suppresses delay gossip. Adaptive modes report overages and
+excess after initial calibration. See DESIGN for the policy.
+The 100-Device Safe CLI repeat (`safe100-4n1c6drk/safe-delay-reports.json`)
+confirmed margin 200 on all Devices. All 1,312 reports reached the writer,
+including 195 overages. The seven settings after startup were 461, 556,
+736, 1,120, 1,405, 2,408 and 3,058 ms. No change after 12.51 s.
+
+74 listeners recorded 2,909,797 missing frames across the run. The last
+incident was at 15.92 s. Both final snapshots showed tone on all 99
+listeners. Reopened streams account for differences between cumulative
+incident deltas and surviving speaker counters. Run duration (54.7 s)
+and load differed from the previous repeat. Temporary tracing removed,
+obsolete threshold calculation removed, compiled and 21 focused tests
+passed. Timer tests simulate expiry. A full two-minute live decrease
+remains unverified.
+
+## Safe revision fix — 2026-12-14
+
+The session allocates the response setting revision once, advancing past
+the previous setting even for same-millisecond writes. Gossip signs that
+revision. The exact stale-write guard remains. Compilation and 64 focused
+response and gossip tests passed after removing temporary tracing.
+
+The repeat CLI run `safe100-d3t8ie8o` confirmed margin 200 on all 100
+Devices. All 3,264 reports matched writer receipts, including 287 over
+threshold. All 29 writer requests applied (23 increases, six decreases,
+one decrease after the final snapshot). All recorded peer revisions matched
+the writer. See `safe-delay-reports.json` in the run directory.
+
+Playback remains unstable. Safe dropped from 1,500 to 200 ms, rose to
+1,748 ms and repeatedly swung as high as 4,224 ms. The host reached 100%
+CPU and reported memory pressure. All 99 listeners showed tone at 40.7 s.
+At 74.4 s only 77 nodes reported and 16 showed tone. All 99 listeners
+logged losses during the run. This diagnostic does not establish causality.
+
+## Safe response time — 2026-12-14
+
+In `safe100-dgf6w_cz`, the monitor selected Safe via the CLI before join.
+All 100 Devices confirmed margin 200. All 1,019 outgoing batches matched
+writer receipts by unique author, count and sum, including all 90 above
+threshold from 73 listeners. See `safe-delay-reports.json` in the local
+artifact directory. Temporary measurement hooks were removed after the run.
+
+At 5.95 s the setting fell from 1,500 to 284 ms. The writer kept revision
+1797238391605. All 100 peers received 1797238391606. The session caches
+a local timestamp before gossip publishes its own revision. The writer
+attempted 458, 678, 980, 949 and 200 ms using the earlier revision.
+The exact revision guard in `apply_adjustment/3` excludes stale requests.
+No further change applied. The earlier run lacks writer traces.
+
+93 listeners reported missing frames across the run. About 99.94% of
+reported missing frames were in batches timestamped within five seconds
+of each listener's setting change. The final two graphs showed tone on all
+99 listeners and unchanged total missing frames. Reopening a stream can
+reset its counters. This was a short diagnostic, not a regression pass.
+
+## Response time and frame loss — 2026-12-14
+
+The 100-Device load test defaults to Automatic. The 200 ms interruption
+test and the fixed 1,500 ms comparison below are separate. Earlier recordings
+were truncated and did not tag requests for increases. A fresh CLI run
+(`timing100-qqb3meut`, 54.55 s, target four) used temporary measurement hooks
+on all 100 Devices, removed after the run. The counters exclude Monitor.
+
+- One distinct setting revision, 1,500 to 451 ms, observed 6.11–7.57 s
+  after the on-air command. No subsequent increase. Of 1,518 outgoing
+  delay reports, 125 from 77 listeners met the sender's increase threshold.
+  This counts sends before forwarding, without proof of writer receipt.
+- Of 14,044,804 missing frames reported across 99 listeners, 80,471 were
+  in batches timestamped within one second of the local setting change.
+  Batches use the latest native incident time. Loss recurred at 21–26,
+  31–34 and 39–43 s on 85 distinct listeners in total across these later
+  periods. All 620 batches reported 451 ms. The host repeatedly reached
+  100% CPU. The final graph contained only 40 speaker rows. This run cannot
+  separate CPU contention from the effect of a smaller playback budget.
+
+## Primary tracking and route repair — 2026-12-14
+
+- The engine now advances arrival time on a new highest sequence from the
+  selected primary even when recovery predicted that packet. Held repairs
+  do not reset the primary stall timer. The native SRTP regression reproduced
+  below now ends with zero residual gap and fewer than 20 requests.
+- OTP reports the selected primary to the engine, advertises its provider
+  chain on promotion and checks both input slots for circular paths.
+  The four-Device CLI test at 200 ms recovered within 37.5, 37.7 and 35.2 ms
+  for 50, 500 and 5,000 ms interruptions respectively. No new missing frames,
+  late packets or playback jumps. Promotion within four seconds passed and
+  the new primary stayed selected after restoration.
+- In the first Automatic rerun (`playback100-fulbxol2`), all 80 listeners
+  with tone progressed over the final 20 s without additional missing frames
+  or late packets. They added 26 retries. Seventeen had recorded losses.
+  All 19 silent listeners logged three engine setup timeouts apiece.
+  A timeout now gives other confirmed providers preference, reusing the
+  capacity refusal delay. Unlisted peers use the current monotonic time as
+  their default deadline because that clock can be negative. All 28 focused
+  receiver and feed tests passed.
+
+The follow-up Automatic run (`playback100-o_up6c42`, same four-neighbour
+target) ended with tone and one primary on all 99 listeners. All primary
+chains reached the publisher. Of 97 listeners with held inputs, 36 had no
+shared relay, 51 shared a relay and 10 had a standby chain through the
+listener itself. Thirteen of the 36 with independent paths reported missing
+frames. The graph at loss time may differ from the final snapshot.
+
+The final rows reported 28 listeners with missing frames, 3,058 late packets
+and 36,646 retry requests. Ten of 88 listeners present in both final samples
+showed increased missing-frame counters. Some counters reset on reconnection.
+Device 57 reported maximum media queue delay of 790 ms and a current budget
+of 400 ms. These measurements do not establish the budget at the time of the
+delay. Host load, startup and topology varied between runs. This was a short
+CLI diagnostic, not a passing 100-Device regression. Calibration was unchanged.
+
 ## Playback under load — 2026-12-14
 
 The original four-neighbour fixture (`session-load-6l2o2up3`) had 50 listeners

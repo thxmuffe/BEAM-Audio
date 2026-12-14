@@ -26,7 +26,7 @@
 %% accepted record to the process that owns its meaning.
 -module(ba_gossip).
 -behaviour(gen_server).
--export([start_link/0,promise/2,observe/3,observe_now/3,kept/3,renew/2,lapsed/2,lapse_delay/3,request/2,direct/3,answer/4,view/1,values/1,records/1,about/2,newest/2,heard/0,connections/0]).
+-export([start_link/0,promise/2,observe/3,response_setting/2,observe_now/3,kept/3,renew/2,lapsed/2,lapse_delay/3,request/2,direct/3,answer/4,view/1,values/1,records/1,about/2,newest/2,heard/0,connections/0]).
 -export([init/1,handle_call/3,handle_cast/2,handle_info/2,format_status/1]).
 -export([introduce/2,continue_wish/4,neighbour/3,path/3,path_closed/1]).
 -export([lapsed/3,banned/0,banned/1]).
@@ -54,6 +54,7 @@ start_link() -> gen_server:start_link(ba_session_scope:registration(?MODULE),?MO
 promise(Topic,Value) -> cast({make,self,Topic,Value}).
 %% This Device's observation of a Device (its ID) or of the Session (session).
 observe(Subject,Topic,Value) -> cast({make,Subject,Topic,Value}).
+response_setting(Value,Rev) -> cast({response_setting,Value,Rev}).
 %% ---- Kept promises -------------------------------------------------------------------
 %% One rule for every promise others act on (DESIGN "kept promises"):
 %%   - A Device that depends on another's promise and finds it not kept (it
@@ -295,9 +296,12 @@ make(Subject0,Topic,Value,#{id := Id,context := #{session := Session},records :=
         _ -> sign_own(Subject,Topic,Value,S)
     end.
 sign_own(Subject,Topic,Value,S) -> sign_own(Subject,Topic,Value,reception,S).
-sign_own(Subject,Topic,Value,Via,#{id := Id,context := C,records := R}=S) ->
+sign_own(Subject,Topic,Value,Via,#{id := Id,records := R}=S) ->
     Key={Id,Subject,Topic},
     Rev=max(utc(),case maps:find(Key,R) of {ok,#{revision := Old}} -> Old+1;error -> 1 end),
+    sign_revision(Subject,Topic,Value,Via,Rev,S).
+sign_revision(Subject,Topic,Value,Via,Rev,#{id := Id,context := C}=S) ->
+    Key={Id,Subject,Topic},
     try ba_gossip_record:sign(C,Id,maps:get(private,S),{Subject,Topic,Value},Rev) of
         Packet ->
             Record=#{author => Id,subject => Subject,topic => Topic,value => Value,revision => Rev,packet => Packet},
@@ -351,6 +355,8 @@ handle_cast({direct,Device,Topic,Value,{Caller,Tag}},#{context := Context}=S) ->
     Caller ! {gossip_processed,Tag,erlang:monotonic_time(millisecond)},
     {noreply,Next};
 handle_cast(_,#{context := undefined}=S) -> {noreply,S};
+handle_cast({response_setting,Value,Rev},#{context := #{session := Session}}=S) ->
+    {noreply,sign_revision(Session,<<"response_setting">>,Value,reception,Rev,S)};
 handle_cast({make,Subject,Topic,Value},S) -> {noreply,make(Subject,Topic,Value,S)};
 handle_cast({renew,Topic,Seen},S) -> {noreply,renew_own(Topic,Seen,S)};
 handle_cast({path,Peer,Value,{callback,Search}},S) ->
