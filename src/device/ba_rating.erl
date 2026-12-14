@@ -1,47 +1,75 @@
-%% How this Device is doing, in words every Device can compare. Speed: its own
-%% listening delay against the others' and the Response time. Availability: how
-%% late its own timer fires and how long its gossip queue is. Worked out every
-%% 3 s at low priority from what is already measured, then published like any
-%% other state. A poor Device stays in the Session; the others only stop
-%% letting it steer Automatic Response time and may ask it for more detail.
+%% How this Device is doing, in words every Device can compare. Delay: its own
+%% listening delay against the others' and the Response time (quick, average,
+%% slow). Availability: how late its own timer fires and how long its gossip
+%% queue is (free, working, busy). Worked out every 3 s at low priority from
+%% what is already measured. A rating travels as the position of its word in
+%% these lists (an enum), and only the screen needs the word. A slow or busy
+%% Device stays in the Session; the others only stop letting it steer
+%% Automatic Response time and may ask it for more detail.
 -module(ba_rating).
 -behaviour(gen_server).
--export([start_link/0,rate/1]).
+-export([start_link/0,rate/1,wire/1,valid/1,words/1]).
 -export([init/1,handle_call/3,handle_cast/2,handle_info/2]).
 -define(TICK_MS,3000).
 -define(HISTORY,5).
+-define(DELAY,[quick,average,slow]).
+-define(AVAILABILITY,[free,working,busy]).
 
 start_link() -> gen_server:start_link(ba_session_scope:registration(?MODULE),?MODULE,[],[]).
 
 %% Inputs: own delay (ms or none), the others' delays, the Response time (ms or none),
 %% the worst timer lateness lately (ms), the gossip queue length.
 rate(#{delay := Own,others := Others,response := Response,lag := Lag,queue := Queue}) ->
-    #{speed => speed(Own,Others,Response),availability => availability(Lag,Queue)}.
+    #{delay => delay(Own,Others,Response),availability => availability(Lag,Queue)}.
 
-speed(none,_,_) -> unknown;
-speed(Own,_,Response) when is_number(Response),Own>Response -> poor;
-speed(_,[],_) -> good;
-speed(Own,Others,_) ->
+delay(none,_,_) -> unknown;
+delay(Own,_,Response) when is_number(Response),Own>Response -> slow;
+delay(_,[],_) -> quick;
+delay(Own,Others,_) ->
     Mean=lists:sum(Others)/length(Others),
-    if Own=<1.5*Mean+100 -> good;Own=<3*Mean+300 -> medium;true -> poor end.
+    if Own=<1.5*Mean+100 -> quick;Own=<3*Mean+300 -> average;true -> slow end.
 
 availability(Lag,Queue) ->
-    if Lag<100,Queue<100 -> good;Lag<500,Queue<1000 -> medium;true -> poor end.
+    if Lag<100,Queue<100 -> free;Lag<500,Queue<1000 -> working;true -> busy end.
+
+%% The enums as sent: the position of each word. A Device that is not listening has no delay.
+wire(#{delay := Delay,availability := Availability}) ->
+    Known=#{<<"availability">> => code(?AVAILABILITY,Availability)},
+    case Delay of unknown -> Known;_ -> Known#{<<"delay">> => code(?DELAY,Delay)} end.
+
+valid(#{<<"availability">> := A}=Wire) ->
+    lists:all(fun(K) -> lists:member(K,[<<"availability">>,<<"delay">>]) end,maps:keys(Wire)) andalso
+    is_integer(A) andalso A>=0 andalso A<length(?AVAILABILITY) andalso
+    case maps:find(<<"delay">>,Wire) of
+        {ok,D} -> is_integer(D) andalso D>=0 andalso D<length(?DELAY);
+        error -> true
+    end;
+valid(_) -> false.
+
+%% What the screen shows: each code as its word.
+words(Wire) ->
+    maps:from_list([{binary_to_atom(K),lists:nth(V+1,case K of <<"delay">> -> ?DELAY;<<"availability">> -> ?AVAILABILITY end)}
+                    || K := V <- Wire]).
+
+code(List,Word) -> length(lists:takewhile(fun(W) -> W=/=Word end,List)).
 
 %% ---- The process -----------------------------------------------------------------
 init([]) ->
     process_flag(priority,low),
     ba_published_state:open(ba_rating_state),
-    {ok,tick(#{lags => [],due => undefined})}.
+    {ok,tick(#{lags => [],due => undefined,sent => undefined})}.
 
 handle_call(_,_,S) -> {reply,{error,unsupported},S}.
 handle_cast(_,S) -> {noreply,S}.
 
-handle_info(tick,#{lags := Lags,due := Due}=S) ->
+handle_info(tick,#{lags := Lags,due := Due,sent := Sent}=S) ->
     Late=max(0,erlang:monotonic_time(millisecond)-Due),
     Recent=lists:sublist([Late|Lags],?HISTORY),
-    ba_published_state:publish(ba_rating_state,rate(inputs(Recent))),
-    {noreply,tick(S#{lags := Recent})};
+    Wire=wire(rate(inputs(Recent))),
+    ba_published_state:publish(ba_rating_state,Wire),
+    %% Neighbours hear it only when it changes.
+    [ba_gossip:promise(<<"rating">>,Wire) || Wire=/=Sent],
+    {noreply,tick(S#{lags := Recent,sent := Wire})};
 handle_info(_,S) -> {noreply,S}.
 
 tick(S) ->

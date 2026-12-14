@@ -39,6 +39,8 @@ deliver(#{topic := T}) when T=:= <<"privileges">>;T=:= <<"session_name">>;T=:= <
 deliver(#{author := A,topic := <<"wish:",What/binary>>,value := V}) -> session({wish,A,What,V});
 deliver(#{topic := <<"privilege:",Wire/binary>>}) -> session({answered,Wire});
 deliver(#{topic := <<"ban">>}) -> ok;
+%% Read on demand (ba_gossip:values/1); nothing reacts to a rating.
+deliver(#{topic := <<"rating">>}) -> ok;
 deliver(#{author := A,topic := <<"playback_",Kind/binary>>,value := V,revision := R}) ->
     ba_playback_control:execute(A,V#{<<"kind">> => <<"playback_",Kind/binary>>},R);
 deliver(#{author := A,topic := <<"chat:",Id/binary>>,

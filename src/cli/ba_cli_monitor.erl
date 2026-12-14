@@ -360,10 +360,10 @@ graph_lines(_) -> [].
 
 %% How many Devices rate poor, and how many were rated at all.
 rating_lines(#{<<"ratings">> := Ratings}) when map_size(Ratings)>0 ->
-    Line=fun(Name,Kind) ->
+    Line=fun(Name,Kind,Bad,Worst) ->
         Counts=maps:get(Kind,Ratings,#{}),
-        [Name," poor ",integer_to_list(maps:get(<<"poor">>,Counts,0)),"/",integer_to_list(lists:sum(maps:values(Counts)))] end,
-    ["Ratings      ",Line("Speed",<<"speed">>)," | ",Line("Availability",<<"availability">>),"\n"];
+        [Name,Bad,integer_to_list(maps:get(Worst,Counts,0)),"/",integer_to_list(lists:sum(maps:values(Counts)))] end,
+    ["Ratings      ",Line("Delay",<<"delay">>," slow ",<<"slow">>)," | ",Line("Availability",<<"availability">>," busy ",<<"busy">>),"\n"];
 rating_lines(_) -> [].
 
 %% The five topic families with the most gossip bytes, with what happened to them.

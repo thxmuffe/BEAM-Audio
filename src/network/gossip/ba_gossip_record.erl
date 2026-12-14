@@ -111,6 +111,8 @@ topic(<<"privilege:",Wire/binary>>) ->
 %% records. Its author keeps it across restarts (remember).
 topic(<<"ban">>) -> #{subject => device,lifetime => infinity,remember => true,check => fun ban/1};
 %% Playback control of a Device's own system-audio publication, and its result.
+%% How a Device is doing (ba_rating), told to its neighbours only.
+topic(<<"rating">>) -> #{subject => self,lifetime => infinity,delivery => neighbour,check => fun rating/1};
 topic(<<"playback_step">>) ->
     #{subject => device,lifetime => 30000,news => true,now_only => true,check => fun(V) -> ba_playback_control:validate(V#{<<"kind">> => <<"playback_step">>}) end};
 topic(<<"playback_result">>) ->
@@ -185,6 +187,7 @@ path(#{<<"ufrag">> := U,<<"pwd">> := P,<<"candidates">> := Cs,<<"to">> := To}=V)
 
 kept(#{<<"kept">> := Kept,<<"revision">> := Rev}=V)
         when map_size(V)=:=2,is_boolean(Kept),is_integer(Rev),Rev>0,Rev=<9007199254740991 -> ok.
+rating(V) -> true=ba_rating:valid(V),ok.
 playback(#{<<"playing">> := Playing,<<"failed">> := Failed,<<"started">> := Started}=V)
         when map_size(V)=:=3,is_boolean(Playing),is_boolean(Failed),is_boolean(Started),(not Started orelse Playing) -> ok.
 publication(Source,#{<<"offer">> := Offer,<<"refresh_levels">> := Refresh}=V) when map_size(V)=:=2,is_boolean(Refresh) ->

@@ -64,12 +64,12 @@ graph_counts_how_many_devices_rate_each_way_test() ->
         {ok,D}=ba_connection_map:decode_report(ba_connection_map:encode_report(
             (snapshot(Peer,[],[]))#{<<"relayed">> => [],<<"rating">> => Rating}),Peer,<<"session">>),D end,
     {ok,#{stats := #{ratings := Sum}}}=ba_connection_map:merge([
-        Report(One,#{<<"speed">> => <<"poor">>,<<"availability">> => <<"good">>}),
-        Report(Two,#{<<"speed">> => <<"good">>,<<"availability">> => <<"good">>}),
-        Report(Three,#{<<"availability">> => <<"medium">>})]),
-    ?assertEqual(#{<<"speed">> => #{<<"poor">> => 1,<<"good">> => 1},
-                   <<"availability">> => #{<<"good">> => 2,<<"medium">> => 1}},Sum),
-    Bad=(snapshot(One,[],[]))#{<<"relayed">> => [],<<"rating">> => #{<<"speed">> => <<"excellent">>}},
+        Report(One,#{<<"delay">> => 2,<<"availability">> => 0}),
+        Report(Two,#{<<"delay">> => 0,<<"availability">> => 0}),
+        Report(Three,#{<<"availability">> => 1})]),
+    ?assertEqual(#{<<"delay">> => #{<<"slow">> => 1,<<"quick">> => 1},
+                   <<"availability">> => #{<<"free">> => 2,<<"working">> => 1}},Sum),
+    Bad=(snapshot(One,[],[]))#{<<"relayed">> => [],<<"rating">> => #{<<"delay">> => 9,<<"availability">> => 0}},
     ?assertEqual(error,ba_connection_map:decode_report(ba_connection_map:encode_report(Bad),One,<<"session">>)).
 
 compressed_graph_report_roundtrip_and_limit_test() ->

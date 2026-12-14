@@ -1,7 +1,8 @@
 %% Local app boundary. Consent is device-local; no remote caller can enable it.
 -module(ba_device_state).
 -export([configure/0,configure/1,consent/0,capability/2,snapshot/0,exclude/2,excluded/1,blocked/1,contract/3,
-         device_privileges/0,on_air_offers/1]).
+         device_privileges/0]).
+
 %% Also read by ba_session_device_handler: what this Device takes requests for.
 -export([unavailable_capabilities/0]).
 -ifdef(TEST).
@@ -73,6 +74,7 @@ snapshot() ->
             LocalName=maps:get(<<"device_name">>,maps:get(capabilities,Handler,#{}),ba_device_label:local(Id)),
             Privileges=device_privileges(),Playback=ba_response_time:playback_states(),
             Paths=ba_direct_path:published_status(),Heard=ba_gossip:heard(),Gossip=ba_gossip:connections(),
+            Ratings=ba_gossip:values(<<"rating">>),
             Activity=ba_gossip:device_activity(),
             Peers=[P || P <- ba_direct_path:connected(),lists:member(P,maps:get(participants,Session,[]))],
             Live=maps:from_keys(Peers,true),
@@ -86,6 +88,8 @@ snapshot() ->
                 local => D=:=Id,excluded => excluded(D),
                 gossip => maps:get(D,Gossip,#{state => not_yet_connected}),
                 gossip_activity => maps:get(D,Activity,unknown),
+                %% How that Device says it is doing (ba_rating), as words; empty before it has said.
+                rating => ba_rating:words(maps:get(D,Ratings,#{})),
                 playback => maps:get(D,Playback,#{playing => false,failed => false}),
                 has_error => maps:get(<<"audio_error">>,maps:get(D,Facts,#{}),false),
                 %% always or ask when that Device takes playback requests, else null.
@@ -118,15 +122,11 @@ session_activity(Peers,Handler,Audio) ->
         #{audio := #{broadcast := #{state := running}}} -> true;
         _ -> false
     end,
-    case {LocalBroadcast orelse on_air_offers(Audio)=/=[],Peers} of
+    case {LocalBroadcast orelse ba_audio_receiver:on_air_offers(Audio)=/=[],Peers} of
         {true,_} -> on_air;
         {false,[]} -> empty;
         {false,_} -> quiet
     end.
-
-%% The Devices this one hears on air: unpaused offers of the Session's broadcast.
-on_air_offers(Audio) ->
-    lists:usort([D || #{source_key := <<"default-output">>,paused := false,device := D} <- maps:get(offers,Audio,[])]).
 
 %% Capabilities this platform's engine shell cannot provide, with the reason
 %% shown to the user (#{<<"microphone">> | <<"broadcast">> => Text}).

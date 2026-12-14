@@ -277,7 +277,7 @@ changed_fields(ba_gossip_graph_state) ->
     #{<<"relayed">> => maps:get(relayed,G,[]),<<"gossip_transport">> => Traffic,
       <<"gossip_kinds">> => maps:get(kinds,G,remove)};
 changed_fields(ba_rating_state) ->
-    #{<<"rating">> => case section(ba_rating_state) of R when map_size(R)>0 -> #{atom_to_binary(K) => atom_to_binary(V) || K := V <- R};_ -> remove end};
+    #{<<"rating">> => case section(ba_rating_state) of R when map_size(R)>0 -> R;_ -> remove end};
 changed_fields(ba_clock_graph_state) ->
     #{<<"clock">> => maps:get(clock,section(ba_clock_graph_state),#{<<"synchronized">> => false,<<"ntp_readings">> => 0})};
 changed_fields(ba_audio_receiver_state) ->
@@ -308,7 +308,7 @@ audio() ->
               <<"captures">> => [maps:with(?CAPTURE_COUNTERS,wire(R)) || R <- Captures]};
         _ -> #{}
     end,
-    Counters#{<<"levels">> => own_levels(),<<"heard_on_air">> => ba_device_state:on_air_offers(ba_audio_receiver:published_snapshot())}.
+    Counters#{<<"levels">> => own_levels(),<<"heard_on_air">> => ba_audio_receiver:on_air_offers(ba_audio_receiver:published_snapshot())}.
 
 read_native() ->
     case engine_stats() of
@@ -369,16 +369,14 @@ traffic_totals(Devices) ->
     #{gossip_reporting_devices => length(Rows),gossip_sent => Sum(<<"sent">>),gossip_received => Sum(<<"received">>),
       gossip_kinds => kind_totals(Devices),ratings => rating_totals(Devices)}.
 
-%% How many Devices rate each way: #{<<"speed">> => #{<<"poor">> => 3, ...}, <<"availability">> => ...}.
+%% How many Devices rate each way: #{<<"delay">> => #{<<"slow">> => 3, ...}, <<"availability">> => ...}.
 rating_totals(Devices) ->
-    Count=fun(Kind) -> lists:foldl(fun(Word,Acc) -> maps:update_with(Word,fun(N) -> N+1 end,1,Acc) end,#{},
-                                   [Word || #{<<"rating">> := #{Kind := Word}} <- maps:values(Devices)]) end,
-    #{<<"speed">> => Count(<<"speed">>),<<"availability">> => Count(<<"availability">>)}.
+    Wires=[W || #{<<"rating">> := W} <- maps:values(Devices)],
+    Count=fun(Kind) -> lists:foldl(fun(Word,Acc) -> maps:update_with(atom_to_binary(Word),fun(N) -> N+1 end,1,Acc) end,#{},
+                                   [Word || W <- Wires,#{Kind := Word} <- [ba_rating:words(W)]]) end,
+    #{<<"delay">> => Count(delay),<<"availability">> => Count(availability)}.
 
-valid_rating(Rating) ->
-    Words=[<<"good">>,<<"medium">>,<<"poor">>,<<"unknown">>],
-    is_map(Rating) andalso map_size(Rating)=<2 andalso
-    lists:all(fun({K,V}) -> lists:member(K,[<<"speed">>,<<"availability">>]) andalso lists:member(V,Words) end,maps:to_list(Rating)).
+valid_rating(Rating) -> Rating=:=#{} orelse ba_rating:valid(Rating).
 
 %% Sum every Device's [count, bytes] per topic family and action.
 kind_totals(Devices) ->

@@ -43,13 +43,16 @@ gossip kinds): duplicates per first copy 0.9–1.1 against 3.1–3.3, gossip byt
 3.3–7.6 MB. Not yet seen at 360 Devices; the run-to-run spread is wide because the mesh differs each time.
 Mixed versions: an older Device rejects `announce` and `prune`, so the whole Session must run one release.
 
-**Self-rating, 2026-12-14.** `ba_rating` (low priority, every 3 s) publishes `speed` and `availability`, each
-good, medium, poor (speed also unknown for a Device that is not listening). Speed: own listening delay against the
-mean of the others' reported delays (good up to 1.5× + 100 ms, medium up to 3× + 300 ms) and poor above the Response time.
-Availability: the worst lateness of its own timer in the last five ticks and its gossip queue (good under 100 ms and 100
-messages, medium under 500 ms and 1000). The thresholds are first guesses to be corrected from a large test. Ratings travel in
-the report; the Monitor shows `Ratings  Speed poor n/N | Availability poor n/N`. Not built: poor Devices staying out of
-Automatic Response time, and asking poor Devices to identify themselves.
+**Self-rating, 2026-12-14.** `ba_rating` (low priority, every 3 s) publishes two enums: `delay` (quick, average, slow;
+absent for a Device that is not listening) and `availability` (free, working, busy). Delay: own listening delay against
+the mean of the others' reported delays (quick up to 1.5× + 100 ms, average up to 3× + 300 ms) and slow above the Response
+time. Availability: the worst lateness of its own timer in the last five ticks and its gossip queue (free under 100 ms and
+100 messages, working under 500 ms and 1000). The thresholds are first guesses to be corrected from a large test. On the
+wire a rating is the position of its word (`{availability: 0, delay: 1}`); only the screen and the Monitor turn it back into
+words. It travels in the graph report, and each Device tells its direct neighbours with a neighbours-only `rating` promise,
+sent when it changes. A neighbour's Device row shows "Free, average - Direct" in place of "Connected - Direct", and falls back
+to "Connected" until a rating arrives. The Monitor shows `Ratings  Delay slow n/N | Availability busy n/N`. Not built: busy or
+slow Devices staying out of Automatic Response time, and asking them to identify themselves.
 
 **To design**
 - The graph subscription (DESIGN.md open point 4): one-shot collection of 360 reports does not

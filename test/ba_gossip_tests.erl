@@ -445,6 +445,19 @@ an_announced_record_is_asked_for_only_if_it_has_not_arrived_test() ->
         ?assertEqual(#{},maps:get(waiting,input(udp,<<"B">>,<<"announce">>,Fp,Arrived)))
     end).
 
+a_rating_reaches_only_a_direct_neighbour_and_only_when_valid_test() ->
+    with_state(fun(S,{Session,InvKey,Ctx}) ->
+        {Peer,Key,C}=signer(Session,InvKey,Ctx),
+        Rating=#{<<"availability">> => 0,<<"delay">> => 1},
+        Packet=ba_gossip_record:sign(C,Peer,Key,{Peer,<<"rating">>,Rating},now_ms()),
+        ?assertError(_,ba_gossip_record:sign(C,Peer,Key,{Peer,<<"rating">>,#{<<"availability">> => 7}},now_ms())),
+        ets:insert(ba_direct_path,{Peer,self()}),
+        Relayed=input(udp,<<"B">>,<<"neighbour">>,Packet,S),
+        ?assertEqual(#{},ba_gossip:values(<<"rating">>)),
+        _=input(udp,Peer,<<"neighbour">>,Packet,Relayed),
+        ?assertEqual(#{Peer => Rating},ba_gossip:values(<<"rating">>))
+    end).
+
 departure_stops_at_neighbour_test() ->
     with_state(fun(S,{Session,InvKey,Ctx}) ->
         {Peer,Key,C}=signer(Session,InvKey,Ctx),

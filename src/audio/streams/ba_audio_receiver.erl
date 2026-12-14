@@ -15,7 +15,7 @@
 %% that is not kept lapses (ba_gossip).
 -module(ba_audio_receiver).
 -behaviour(gen_server).
--export([start_link/0,published_snapshot/0,published_connections/0,published_measurements/0,diagnostic_snapshot/0,subscribe/3,stop/0,stop/1,
+-export([start_link/0,on_air_offers/1,published_snapshot/0,published_connections/0,published_measurements/0,diagnostic_snapshot/0,subscribe/3,stop/0,stop/1,
          playback/2,set_contract/5,clear_contract/3,register_source/1,
          suspend/0,resume/0,broadcast_incarnation/0]).
 -export([init/1,handle_call/3,handle_cast/2,handle_info/2,terminate/2,format_status/1]).
@@ -33,6 +33,10 @@
 -define(REFUSED_MS,10000).  % ask full or timed-out providers last for this long
 -define(MEASUREMENT_HISTORY,16).
 start_link() -> gen_server:start_link(ba_session_scope:registration(?MODULE),?MODULE,[],[]).
+%% The Devices this one hears on air: unpaused offers of the Session's broadcast.
+on_air_offers(Audio) ->
+    lists:usort([D || #{source_key := <<"default-output">>,paused := false,device := D} <- maps:get(offers,Audio,[])]).
+
 published_snapshot() ->
     ba_published_state:get(ba_audio_receiver_state,[view],#{}).
 

@@ -196,7 +196,7 @@ command anyone, and what it gathers is not stored as Session history.
 | Lease | A standing request that ends by itself unless its asker renews it |
 | Watch | A lease for reports: "send me yours while I am watching" |
 | Delegation | A Device on air asks a neighbour to do work it should not do itself |
-| Rating | A Device's own word for how it is doing: speed and availability, each good, medium or poor |
+| Rating | A Device's own word for how it is doing: delay (quick, average, slow) and availability (free, working, busy); sent as the position of the word, shown as the word |
 | Reception | Introduction and routing service |
 
 ### Leases and delegation
@@ -789,3 +789,67 @@ Folders: [where things live](BUILDING.md#where-things-live). Current commands: [
    plays locally, and play it from the audio engine at the time its timecode says, like any
    other listener. Longer term, one process near the hardware owns timing, one input and one
    output per machine, which also removes two engines running off sync.
+
+8. **Wire changes only add (decided).** Names stay as they are on the wire; numbers for field names
+   are dropped. A name, topic, frame kind or field is never reused for something else, never
+   changes meaning and is never removed while any Device could still send it; a change is a new
+   name beside the old one (the way Datomic never changes a fact, only adds one). A Device with
+   software a year old keeps working at its own level: it does not understand the new name, rejects
+   it and counts it as rejected, and goes on with the rest. No update is forced. Consequences:
+   - A new field in an existing record or report is not an addition for an older reader, because
+     today's readers reject any extra field (`ba_json:exact`, the `map_size` check of a graph
+     report). Readers must tolerate unknown fields. Until every Device does, a new datum travels in
+     its own new topic or frame kind, which older Devices drop without harm. The graph report's
+     `gossip_kinds` and `rating` fields break this rule today, and the `announce` and `prune` frames
+     are counted as rejected by an older neighbour. They need the tolerant reader, or their own
+     report kind.
+   - An old neighbour never prunes, so it always receives full copies, and a Device should stop
+     sending `prune` to a neighbour that has never understood one.
+
+9. **What a record's signature and join certificate are for (analysis).** A frame is sealed with the
+   Session's envelope key, so outsiders and Reception can neither read nor inject. The author's signature
+   lets only the holder of a Device's key write as that Device; it matters where a record decides
+   rights, settings or audio (`privileges`, `privilege:`, `ban`, `session_name`, `response_setting`,
+   `wish:`, `publication:`, stream setup), and where others forward it. The join certificate is signed by
+   the invitation key, which every member derives from the secret, so any member can issue one for any Device ID: it
+   proves only that the author holds the link, which the seal already proves. It is 66 of a small
+   record's 246 bytes. Neighbour-only topics (`playback`, `rating`, `here`, `neighbour`) are never
+   forwarded, so the link already names the author, and they are 3.6% of gossip bytes. In a
+   12-Device run `response` was 30%, `kept` 27% and `collect_request` 16% of gossip bytes, because they
+   flood the Session. Older Devices require both fields in every record, so nothing is dropped from
+   existing topics (point 8); a cheaper shape is only for new data. Not decided.
+
+10. **Delay reports and `kept` without flooding (designed, not built).** Only one Device uses the
+    listeners' delay reports to choose the Response time: the Automatic writer, the first grant holder.
+    It needs the slowest fresh mean, the latest report time, how many listeners reported and whether
+    all are fresh (`estimate`, `can_lower`, `all_fresh` in `ba_response_time`), and a slowest value is
+    a maximum, so it can be folded on the way. Every other Device only displays a delay or rates itself.
+    So `response` becomes a Watch (section 4), folded along the tree the Watch itself draws:
+    1. **Ask.** While the setting is Automatic and listeners exist, the writer gossips a `watch:delay`
+       record (lease 60 s, renewed every 20 s). It is the one Session-wide record, once per lease.
+    2. **Hold.** A Device remembers the neighbour it first heard the Watch from, its parent, as
+       `collect_request` replies already do. It keeps nothing else.
+    3. **Report.** When its own batch or a child's summary changes, and at most every 10 s (3 s while
+       calibrating), it sends its parent one `fold` frame: listeners, stale listeners, slowest mean,
+       latest report time and the sum and count of means. The frame is sealed and unsigned; the link
+       names the sender. Its size does not depend on the Session's size.
+    4. **Lapse.** Without a renewed Watch every Device stops within one lease. A Device that leaves is
+       replaced at the next renewal, when its children choose a new parent.
+    5. **Result.** The root summary gives the writer exactly what it uses today. The writer also
+       publishes it, signed, as a `delays` record at most every 10 s (listeners, mean, slowest). The
+       Devices' own rating and the Device rows read that one record instead of everyone's report.
+    A forged summary from a parent can mislead the Response time, as a member's own report already can;
+    a grant holder can override it, and the setting stays signed by the writer.
+    **Older Devices (point 8).** One that does not know `watch:delay` goes on flooding `response`, and the
+    writer keeps reading those records into the same table, so both work together. A Device sends `fold`
+    only to a parent that has said it reads it. Nothing is removed.
+    **Effect.** In the 12-Device run `response` was 30% of gossip bytes. At 360 Devices every Device now
+    receives every listener's report each interval, about 360 records of 500 bytes. Under the fold it
+    receives one small frame per child (about 9 at most). That is an estimate, not a measurement.
+    **`kept`.** Its only producer is a listener's observation of a publication (`ba_audio_receiver`), and
+    every Device reads it, because each decides for itself when a promise has lapsed
+    (`publication_observed`) and its author renews. The people who depend on a publication are the ones
+    that receive its stream, so the observation could travel the stream path to its publisher, and
+    only their neighbours would need it. Not designed yet: who else needs a lapse (a Device that only lists
+    the source), which would be read from `publication_observed` first. `kept` is 27% of gossip bytes in
+    the same run, so it comes second.
