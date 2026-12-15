@@ -758,12 +758,14 @@ Folders: [where things live](BUILDING.md#where-things-live). Current commands: [
 2. **Update PRIVACY.md.** The code seals Session messages with a key Reception does not have
    (`ba_authentication`). PRIVACY.md says control messages are not necessarily hidden from the
    Reception operator, which is more cautious than the code.
-3. **Backup path behaviour** in section 6.5 comes from reading `ba_audio_feed`,
-   `ba_stream_routing` and the engine's receiver, not from running them. The 16 packets,
-   250 ms and 5 s values are constants in that code. Test it before trusting it?
-4. **Graph subscription (built: Monitor, CLI and the web UI).** Today a Monitor sends one `collect_request`, every Device
-   answers once, and a UI that wants a live picture repeats the whole request. That request is `now_only`,
-   so it floods without the tree: in the 24-Device run it cost about 0.8 MB per Device in 13 minutes,
+3. **Backup path behaviour.** The [four-Device check](../tests/control/README.md#audio-failover)
+   exercised interruptions and primary promotion with a backed listener.
+   Section 6.5 describes path validation. Whether the alternate survives a
+   particular upstream failure depends on which relays the two paths share.
+   Coverage during departures remains open.
+4. **Graph subscription (built for CLI and web UI).** The earlier UI repeated a one-shot
+   `collect_request` for every update. That request uses `now_only` and brute gossip.
+   In the 24-Device run it cost about 0.8 MB per Device in 13 minutes,
    roughly 1 KB/s each, before a single report travelled. A report is small: in the 59-Device run the
    median was 3.2 KB, 1.6 KB compressed (largest 1.7 KB), 89 KB for the whole Session. So the cost is the
    asking, not the answers, and a Watch (section 4) removes it:
@@ -840,8 +842,9 @@ Folders: [where things live](BUILDING.md#where-things-live). Current commands: [
    **The UI.** The connection graph dialog calls `session_graph_watch` (5 s interval, 30 s lease) instead of
    a blocking `session_connection_graph` plus `so_far` polling. A call is local and returns at once, so the
    page reads again after 300 ms while more Devices keep reporting for the first time and every 2 s after
-   that (`readDelay`), and the pieces of a large Session appear as their reports arrive. Closing the dialog
-   stops the asking, and every Device stops within the lease. The local graph is read every 10 s as before.
+   that (`readDelay`), and the pieces of a large Session appear as their reports arrive. Stopping Live or closing the dialog
+   stops automatic renewal. Reporting ends when the lease expires unless a reader renews it.
+   Local and Global each keep card positions until the displayed Device IDs change. The local graph is read every 10 s as before.
    **Not built.** `collect_request` stays for the one-shot and for older Devices; `session_connection_graph_so_far`
    has no caller left in the page. A `hops` or sample bound and the busy interval are still open.
 5. **Per-stream timing readings (not built).** Two on-air Devices on one Mac gave a flanger on

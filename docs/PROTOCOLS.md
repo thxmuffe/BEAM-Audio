@@ -1,14 +1,10 @@
 # BEAM Audio protocols
 
 See the [communication draft](COMMUNICATION.md) for the current topic map,
-revision rules and proposed Device interface. The frame table below predates
-`announce`, `prune` and `fold`.
-
-Companion to [DESIGN.md](DESIGN.md). Draft for review; derived from the source of
-2026-12-09. It holds every protocol in one place: the Device protocol (1–3: byte-level formats, key
-derivations, rights rules), the Reception boundary (4) and the timers and deadlines (5) that the design
-document only summarises. Where the two differ, check the source.
-
+revision rules and proposed Device interface. This companion to
+[DESIGN.md](DESIGN.md) describes the implementation. The frame and graph
+collection sections were reviewed on 2026-12-16. Other sections retain the
+2026-12-09 baseline. Check the source before treating this as a specification.
 
 ## 1. Neighbour link messages
 
@@ -19,7 +15,7 @@ A message between neighbours is built in layers.
 2. **Seal.** The datagram is a COSE_Encrypt0 object (ChaCha20/Poly1305) under the Session's
    envelope key. Its external AAD is `beamaudio-gossip/v1:` plus the Session ID, which binds it
    to the Session. Everything below is hidden from Reception and from anyone without the link.
-3. **Frame.** The sealed content is a CBOR map with a `kind` and a `record`:
+3. **Frame.** The sealed content is a CBOR map with a `kind` and a `record` (the `relay` wrapper uses `message` instead).
 
 | `kind` | Extra fields | Use |
 | --- | --- | --- |
@@ -28,11 +24,17 @@ A message between neighbours is built in layers.
 | `digest` | | 16-byte digest of retained records eligible for repair |
 | `offer` | | Up to 64 record fingerprints after a digest mismatch |
 | `want` | | Up to eight missing fingerprints to replay as `river` records |
+| `announce` | | Up to 64 fingerprints in place of full records. A receiver can request a missing record with `want`. |
+| `prune` | | Up to 32 author keys. Ask this neighbour to send announcements for eligible records from these authors. |
+| `fold` | | A CBOR delay summary of at most 256 bytes sent towards the delay Watch requester. |
 | `introduce` | `hops` | A neighbour search spread to others: at most 3 hops, 2 neighbours each time, within 250 ms of the record's time; a Device remembers up to 64 |
 | `control` | | An addressed record: reads, answers, stream setup |
 | `relay` | `to` (Device key), `message` (an inner `control` frame) | A neighbour carries an addressed record onward to a Device it is not linked to |
 
-4. **Record.** Repair frames carry the binary data above in `record`. For other frames,
+4. **Record.** The [gossip receiver](../src/network/gossip/ba_gossip.erl) accepts
+   `digest`, `offer`, `want`, `announce`, `prune` and `fold` only from connected,
+   unbanned direct peers. These sealed frames carry binary data in `record`
+   without a separate record signature. For the other frames,
    the signed record is a COSE_Sign1 object (EdDSA, protected header algorithm -8). Its external AAD is `beamaudio-gossip-record/v4:`
    plus the Session ID. Its payload is a CBOR map with `author` (the 32-byte Ed25519 key), `join`
    (the 64-byte join certificate), `topic` (text, at most 160 bytes), `value`, `revision` and,
@@ -195,10 +197,15 @@ Source: [neighbour discovery](../src/network/neighbours/ba_neighbours.erl),
 | --- | --- | --- |
 | Signed Device read | Retry once after 2.5 s; maximum 7 s | Bounds waiting for a signed capabilities or diagnostic answer. Exact values' rationale is unrecorded. A caller may use a shorter deadline. |
 | One-shot collection | 2 s idle, 10 s maximum by default | Collect Session answers within a bounded window. Caller can set the maximum up to 120 s. Exact defaults' rationale is unrecorded. |
-| One-shot graph reports | Fresh request; configured collection maximum | Graph replies may arrive in bursts and span blocks, so an idle gap does not end the collection. No Device knows the whole Session, so it ends as soon as every Device named as a neighbour in the reports so far has reported too (in a connected Session, that is every Device); one that never reports keeps it open to the deadline. |
+| One-shot graph | CLI default 10 s, maximum 120 s | A plain CLI read uses the full window. Incomplete results are allowed. An idle gap between blocks does not end a graph collection. |
+| Graph with `--until` | Up to 10 s per graph collection | A round can finish early when all neighbours named in the reports have reported. The CLI repeats rounds until the requested condition holds or the wait expires. |
+| Graph Watch | CLI and web UI request 5 s reports with leases of 10 s and 30 s respectively | The asker keeps the latest report per Device and renews while readers keep asking. Reading more often does not trigger a new report each time. |
 
-Source: [Device reads](../src/device/requests/ba_reads.erl) and
-[collection](../src/device/requests/ba_quiescence.erl).
+Coverage describes known Devices. A complete view of a connected component
+can miss a separate component. See [Device reads](../src/device/requests/ba_reads.erl),
+[collection](../src/device/requests/ba_quiescence.erl),
+[graph assembly](../src/network/maps/ba_connection_map.erl) and
+[Watches](../src/device/requests/ba_watch.erl).
 
 ### Audio setup and teardown
 
@@ -248,9 +255,8 @@ report; [engine.cpp](../native/audio_engine/core/engine.cpp) holds the counters.
 
 ### Candidates for measurement
 
-Graph collection can only finish early on complete coverage when the caller
-knows the expected Device IDs and every block of every expected report has
-arrived. The general Monitor does not have an authoritative full membership
+To prove coverage of a specific test population, compare completed reports
+with the expected Device IDs. The general Monitor does not have an authoritative full membership
 list; count alone can falsely declare completion. A bounded collection with an
 explicit expected set is a candidate for the regression and other callers that
 have that information. Measure signed read attempts, contact progress, off-air

@@ -1,43 +1,59 @@
 # Current plan
 
-Updated 2026-12-15. See [progress and validation](PROGRESS.md) for completed
+Updated 2026-12-16. See [progress and validation](PROGRESS.md) for completed
 work, [design](DESIGN.md) for the architecture and [CLI usage](../src/cli/README.md)
 for reproducible checks.
 
 ## Now
 
-Communication design is [under review](COMMUNICATION.md). Before extracting
-code, agree on the observable results of publication and requests, starting
-with revision conflicts and partial answers.
-Keep new protocol choices typed internally and convert at the wire boundary.
-The focused Dialyzer check passes. Full runtime coverage remains open.
+All 47 available suites [passed on macOS](PROGRESS.md#test-scope--2026-12-16).
+Three Windows suites and the separate load regressions remain outside that result.
 
-**100-Device playback and backup coverage.** See the
-[diagnostic comparison](PROGRESS.md#playback-under-load--2026-12-14).
-The original four-neighbour regression remains open. Keep its thresholds
-and the 200 ms interruption and primary promotion checks unchanged.
+**Proposed next step — locate the first playback loss during departures.**
+In the [30-to-10 diagnostic](PROGRESS.md#safe-departures-diagnostic--2026-12-14),
+Safe decreased as expected with an elevated starting budget. Listener 9
+added 438,528 missing frames. The final snapshot cannot say when that
+happened. Start here because the smaller case isolates one affected listener.
 
-Primary stall tracking and route validation are implemented. The earlier
-[diagnostic](PROGRESS.md#primary-tracking-and-route-repair--2026-12-14)
-ended with all 99 listeners playing and no primary cycles. Loss remains.
-
-1. Investigate listener 9's lost frames during the [30-to-10 run](PROGRESS.md#safe-departures-diagnostic--2026-12-14).
-   Safe decreased successfully with the elevated starting budget.
-2. Check the ten dependent standby paths seen in the last graph. Correlate
-   route changes, clock mappings and worker queue delays with loss at the
-   time it occurs. Repeat the original regression before sign-off.
-3. Prevent relay loops during route changes. Verify that a stream cannot
-   return to a Device already on its upstream path, including when a backup
-   becomes primary. The suspected loop during Azure shutdown remains unconfirmed.
+1. Repeat the [departure check](../tests/control/README.md#safe-decrease-after-departures)
+   with timestamped CLI measurements around departures and Response time
+   changes. Find the first increase in missing frames and compare it with
+   primary changes, standby availability, clock mappings and queue delays.
+   Record any measurements the CLI cannot provide. Keep thresholds unchanged.
+2. Investigate the ten standby paths that passed through their own listener from the [earlier diagnostic](PROGRESS.md#primary-tracking-and-route-repair--2026-12-14).
+   Distinguish no standby, a shared upstream relay and a cycle. Verify that
+   route changes and promotion never return a stream to its own listener.
+   The suspected loop during Azure shutdown remains unconfirmed.
+3. Repeat the [100-Device regression](PROGRESS.md#playback-under-load--2026-12-14)
+   with the original four-neighbour fixture. Report playback and standby
+   independence separately. The [playing check](../src/cli/ba_cli_graph.erl)
+   checks active paths and listener measurements. It does not require an
+   independent backup at every listener. Keep the separate 200 ms interruption
+   and primary promotion checks unchanged.
 
 Separate routing observation: Mac Web switched its primary from iPhone XR
 to iPhone 12 mini and kept using the relay after Mac became a direct neighbour.
 This extra hop alone does not establish a loop.
 
+## Communication design for discussion
+
+Before extracting a library, agree on two observable outcomes in the
+[communication draft](COMMUNICATION.md#what-newest-means-today).
+
+- What should two receivers return when the same author sends different
+  values at the same revision in opposite orders?
+- What should a caller receive when some replies arrive and a return path
+  breaks? Specify the partial result and stopping reason.
+
+Compare brute and optimized gossip for eligible records under the same
+delivery assumptions. Test request completion separately. Keep repository extraction
+and changes to authentication pending that review.
+
 ## Erlang coding and efficiency
 
 Apply these incrementally when touching code. The first pass covers
-items 1–6 in gossip processing. Step 7 is deferred by the owner. See [progress](PROGRESS.md).
+items 1–6 in gossip processing. Focused Dialyzer checks passed. Full runtime
+coverage remains open. Step 7 stays deferred. See [progress](PROGRESS.md).
 
 1. Use typed atoms for finite choices. Encode and decode explicitly at
    protocol boundaries. Keep arbitrary identifiers binary.
@@ -56,8 +72,7 @@ items 1–6 in gossip processing. Step 7 is deferred by the owner. See [progress
 Implementation complete. The initial 3+2+2 join and two-broadcaster check
 passed. No further optimization is scheduled. Final sign-off requires the
 100-Device playback check above, three Windows suites and the 1,000-Device
-regression on a host with at least 68 GB. The last full run had 48 passes,
-one failure and four unavailable scenarios. See [results](PROGRESS.md#initial-neighbourhood-selection--2026-12-14).
+regression on a host with at least 68 GB. See the [last full run](PROGRESS.md#initial-neighbourhood-selection--2026-12-14).
 
 ## Network and transport
 
@@ -81,7 +96,9 @@ one failure and four unavailable scenarios. See [results](PROGRESS.md#initial-ne
   and controller recovery. The Xcode switch remains off by default.
 - Check remote and mixed-version relay behaviour, Windows and Linux null
   output, iOS and Windows runtime recovery, and minimum OS compatibility.
-  Verify the graph controls and stream labels on touch and desktop.
+  Check [graph stability](PROGRESS.md#graph-positions--2026-12-16) on touch and
+  desktop. Start and stop audio with the same Devices, then join or leave.
+  Check both scopes, dragged cards, zoom, labels and Fit.
 - Measure packet waiting and 20 ms batching on phones, Linux and Windows.
   Measure battery use directly before claiming savings.
 

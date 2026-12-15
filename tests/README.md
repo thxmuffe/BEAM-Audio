@@ -10,7 +10,7 @@ OpenSound's OpenSoundKit.
 `python3 tests/control/audio-backup-integration.py` uses only `beamaudio` to
 start/control/read one ON AIR Device and three listeners. It asserts average
 arrival interval within 75–125% of the source packet duration, then interrupts
-one listener's primary RTP input for 50 ms, 500 ms and 5 s at a fixed 200 ms
+the [first listener with two validated inputs](control/README.md#audio-failover) on its primary RTP path for 50 ms, 500 ms and 5 s at a fixed 200 ms
 Response time. Each case must recover packets from backup history within 200 ms
 with no increase in missing playback frames, late packets or playback jumps
 at any listener. `--response-ms 5000 --primary-switch-only` checks the scaled
@@ -26,8 +26,8 @@ not satisfy promotion. `--primary-switch-only` runs the baseline plus this
 case; `--baseline-only` measures steady playback without faults. The test also
 checks that each registered provider advertises an upstream path excluding
 its receiver. `primary-switch.json` records Device identities and playback
-deltas. All cases passed locally after the retry, primary-health and path
-independence fixes; see the current [validation record](../docs/PROGRESS.md).
+deltas. All three listeners must maintain continuity. Only the interrupted
+listener needs a standby. See the [validation record](../docs/PROGRESS.md#graph-and-failover-tests--2026-12-15).
 All Devices run on this host with real ICE/SRTP and native null output;
 this is not evidence about physical speakers or wide-area networks. Build the
 core, native engine and local Reception first. CLI replies/logs remain under

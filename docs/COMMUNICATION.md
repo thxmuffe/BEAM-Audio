@@ -1,6 +1,6 @@
 # Session communication
 
-Draft for review, 2026-12-15. The first section proposes a boundary for
+Draft for review, 2026-12-16. The first section proposes a boundary for
 eventual extraction into a separate library. The inventory describes today's code.
 
 ## What a Device asks for
@@ -98,3 +98,21 @@ First conformance cases to specify are opposite arrival orders, equal
 revisions, expiry during repair, and a request whose return path breaks.
 Compare observable results under the same delivery assumptions. A request
 ID correlates replies. It provides neither anonymity nor authority.
+
+
+## Proposed conformance cases
+
+These are examples for discussion. They do not change the wire format.
+
+| Input | Observable result to check |
+| --- | --- |
+| The same author publishes revisions 7 and 8 in either order. Both arrive while live. | Readers return 8. Replaying 7 cannot undo it. |
+| Two authors publish the same revision for the same shared value. | Readers choose the greater author ID regardless of arrival order. |
+| One author signs two contents for the same key and revision. | Today the first arrival wins locally. Decide whether readers must converge or report a conflict. |
+| A fingerprint arrives before its record and the signed deadline passes during repair. | A late copy cannot make the expired value visible again. |
+| A request for three distinct answers gets two and the return route breaks. | Proposed result at the deadline is two distinct answers and a deadline reason. A late reply cannot reopen the request. |
+
+For eligible records, run the publication cases with brute and optimized
+gossip. Compare visible values after delivery and before expiry. The last
+case tests request completion independently of how the question travelled.
+See [frames and timers](PROTOCOLS.md) for the current transport.

@@ -77,19 +77,23 @@ no public time-server queries are needed. Then
 collects the Session graph until a condition holds or `--wait` passes:
 
 - `joined`: every Device present and reported, each with a neighbour.
-- `settled`: also every Device at the neighbour target of 4 (fewer in a
+- `settled`: also every Device at the neighbour target of 4 in this fixture (the runtime default is 7, fewer in a
   smaller Session: the search converged and stopped), all in one group over
   direct (UDP) links, every clock synchronized from the time server.
 - `playing`: `settled`, and an open audio path from the Device on air to every
   listener; each listener's own published counters and meter show it received
-  and played the tone for at least a second (re-requests within 1%) and
-  measured its speaker startup.
+  and played the tone for at least a second and measured its speaker startup.
+  The [CLI checks](../../src/cli/ba_cli_graph.erl) compare each of three
+  counts against 1% of received packets. These are retry requests, late
+  packets and missing frames. The last comparison uses frames over packets. Devices
+  reporting who is on air must agree with the active publishers.
 - `silent`: no audio streams.
 
-With audio (up to 100 Devices; `--audio`/`--no-audio`): `joined`, then
+After `joined`, every run checks `monitor --output graph --watch` for
+missing reports. With audio (default up to 100 Devices), it then runs
 `control --devicename device-N --onair true` (the Monitor grants `on_air`; it
 returns once a stream to a neighbour is open), `--play` seconds of tone,
-`playing`, off air, `silent`. Without: `joined`, then `settled`.
+`playing`, off air, `silent`. Without audio, the Watch check leads straight to `settled`.
 Graph steps also print cumulative gossip sent/received totals and counter
 coverage. Optional `--max-gossip-sent N --max-gossip-received N` flags assert
 chosen bounds after each completed graph step; `scripts/regress-test` forwards
@@ -177,8 +181,9 @@ JSON lines on stdin and stdout.
 upstream count and selects the first listener with two validated inputs.
 It fails if none qualifies. The same listener receives every interruption,
 and continuity is checked on all three. This exercises failover without
-requiring universal standby coverage, which is tracked separately in the
-100-Device regression.
+requiring universal standby coverage. The 100-Device playback check
+also permits a listener with just one input. Inspect standby paths separately
+for shared dependencies and cycles.
 
 ### Safe decrease after departures
 

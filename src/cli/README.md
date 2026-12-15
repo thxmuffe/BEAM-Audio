@@ -237,7 +237,9 @@ sequence, dropped packet count and active flag. These commands are owner-local;
 app/web clients cannot invoke them. They do not expose audio payloads or keys.
 
 Run `python3 tests/control/audio-backup-integration.py` for four CLI Devices at
-200 ms. Append `--baseline-only` for cadence assertions without interruptions,
+200 ms. The [failover check](../../tests/control/README.md#audio-failover)
+targets the first listener with two validated inputs and checks continuity
+on all three. Append `--baseline-only` for cadence assertions without interruptions,
 or `--primary-switch-only` for the new sustained-primary case: a 5 s primary
 block, up to 4 s to observe a different Device becoming primary while blocked,
 then stable selection after the original path returns. Backup retransmissions
@@ -566,13 +568,20 @@ A publication updates its own fields; unrelated sections are untouched. The
 graph has no rebuild or sampling timer. Clock changes and bounded native pushes
 update it directly; the gossip owner pushes transport counters once a second.
 Collection receives a stored copy without asking operational owners to sample.
-Remote copies are collected fresh each time, with no retained network-wide graph.
+Each one-shot collection starts with empty remote report state.
 `at_us` marks the latest update to the local connection fields.
 
 Only the request floods. Replies travel back to the requesting Device along the
 request's first-arrival route; they are neither broadcast nor retained. A broken
 return route leaves a missing report until a fresh request. This collection
 schema requires updated runtimes on all participating Devices.
+
+For a renewable Watch, run `beamaudio monitor --output graph --watch --wait 30s`.
+The CLI reads the latest report per Device once a second, requesting a
+5-second reporting interval and a 10-second lease. It prints one graph and
+exits when `coverage.missing` is empty (0) or the wait expires with missing
+reports (1). The default wait is 30 seconds. Coverage reflects known Devices.
+A Watch cannot establish that an unknown or disconnected group is absent.
 
 Each `graph.devices[ID].gossip_transport` contains cumulative `sent`, `received`,
 `sent_bytes`, `received_bytes`, `send_errors` and `started_at_ms` (reset on gossip

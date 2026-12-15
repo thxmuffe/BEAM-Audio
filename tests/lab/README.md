@@ -1,5 +1,9 @@
 # Azure Session lab
 
+For offline status tests run `python3 tests/lab/test_azure_status.py` from
+BEAM-Audio. The tests mock Azure operations and block subprocess launches
+and URL opens. The lab commands below operate on real Azure resources.
+
 With the OpenSound checkout, `test-azure up` runs
 `deploy --add 5 --add-limit 10` in each of ten configured regions in parallel.
 The limit caps additions and leaves larger labs untouched.

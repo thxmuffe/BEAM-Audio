@@ -12,7 +12,7 @@ The Erlang core is portable, but **native audio support and application integrat
 
 - **macOS:** BEAM runtime, Device CLI, and native Core Audio playback, microphone and system audio capture. The OpenSound Mac app bundles the engine.
 - **Windows:** BEAM runtime and local web control. The OpenSound Windows build packages a WASAPI audio engine for capture and playback. See [validation and limits](docs/PROGRESS.md).
-- **iOS:** OpenSound embeds BEAM and the audio engine. The native adapter provides playback and microphone capture. System audio capture is unavailable. iPadOS has no separate validation.
+- **iOS:** OpenSound embeds BEAM and the audio engine. The native adapter provides playback and microphone capture. A user-started ReplayKit broadcast can share app audio. [Some sources deliver silence](docs/AUDIO_ENGINE.md). iPadOS has no separate validation.
 - **Linux — core and services:** Erlang/OTP runtime and the Elixir/Phoenix Reception can run on Linux. A maintained Linux capture/playback adapter and complete Device packaging are not yet provided.
 - **Raspberry Pi / ARM Linux — intended target:** Suitable for standalone speakers and processors once Linux audio adapters and deployment packaging are available.
 - **Android — planned:** No Android Device app or native audio adapter yet.

@@ -1,5 +1,29 @@
 # Current implementation and validation
 
+## Test scope — 2026-12-16
+
+All available default suites passed on macOS (`20261216-001501`).
+Of 50 selected, 47 passed, zero failed and three required Windows
+(Reception release smoke, shared web integration and web Session rejoin).
+EUnit and default audio backup both passed after the
+[December 15 fixes](#graph-and-failover-tests--2026-12-15). Stream sweep,
+automatic calibration and offline Azure status tests also passed.
+
+The default run excludes the 16-, 100- and 1,000-Device load regressions.
+The [December 14 full run](#initial-neighbourhood-selection--2026-12-14)
+remains the reference for the 100-Device failure.
+
+Documentation review confirmed that the load test checks Watch coverage after
+join and checks playback over active paths. Neither it nor the four-Device
+failover test establishes independent backup coverage for every listener.
+This review used the saved runner summary. No additional builds or tests.
+
+## Graph positions — 2026-12-16
+
+Local and Global each reuse their layout until the set of displayed Device IDs
+changes. Starting, rerouting or stopping streams updates the connections in
+place. All 11 layout tests passed. No UI build or visual check.
+
 ## Graph toolbar — 2026-12-16
 
 OpenSound uses a Local/Global switch, a green Live toggle and icons for Fit,

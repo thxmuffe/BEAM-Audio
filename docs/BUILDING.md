@@ -41,8 +41,13 @@ The root entry points are `OpenSound/build` and `BEAM-Audio/build.sh` for
 Linux, macOS and Windows (Git Bash). The workspace command `build` selects OpenSound.
 There are no PowerShell scripts or `.cmd` build wrappers.
 They work from any current directory; run the script belonging to the repository
-you want to build. **OpenSound always invokes the matching BEAM-Audio root build
-first and stops if it fails.** Core builders never require product sources.
+you want to build. Full product builds invoke the matching BEAM-Audio build
+first. Core builders never require product sources.
+
+For frontend edits, run `build --ui` in the workspace or `./build --ui` from
+OpenSound. This refreshes `OpenSound/builds/WebApp/` using the shared core
+artwork and skips compilation. Reload a browser serving those assets.
+Bundled apps need a separate rebuild. Use the flag on its own.
 
 From OpenSound on macOS (use `./build.sh` instead for the core from BEAM-Audio):
 
