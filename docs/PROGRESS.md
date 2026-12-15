@@ -1,5 +1,11 @@
 # Current implementation and validation
 
+## Graph toolbar — 2026-12-16
+
+OpenSound uses a Local/Global switch, a green Live toggle and icons for Fit,
+Connections and Legend. Removed manual refresh and zoom buttons. Gesture
+and keyboard zoom remain. All 28 graph tests passed. No visual review.
+
 ## Graph and failover tests — 2026-12-15
 
 Updated four collection fixtures to use the internal monitor_graph atom.
