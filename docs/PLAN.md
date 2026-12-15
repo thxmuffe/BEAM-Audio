@@ -6,36 +6,81 @@ for reproducible checks.
 
 ## Now
 
-All 47 available suites [passed on macOS](PROGRESS.md#test-scope--2026-12-16).
-Three Windows suites and the separate load regressions remain outside that result.
+**Prevent relay loops during route changes and standby promotion.** In the
+[100-Device diagnostic](PROGRESS.md#primary-tracking-and-route-repair--2026-12-14)
+all 99 primary chains reached the source. Of 97 listeners with held inputs,
+10 had a standby chain through the listener itself. That snapshot does not
+prove that packets circulated. The suspected loop during Azure shutdown
+also remains unconfirmed.
 
-**Proposed next step — locate the first playback loss during departures.**
-In the [30-to-10 diagnostic](PROGRESS.md#safe-departures-diagnostic--2026-12-14),
-Safe decreased as expected with an elevated starting budget. Listener 9
-added 438,528 missing frames. The final snapshot cannot say when that
-happened. Start here because the smaller case isolates one affected listener.
+1. Trace how a provider updates its advertised path when its primary changes.
+   Check what the listener knows before accepting or promoting a standby.
+2. Reproduce the smallest case where a downstream relay becomes an upstream
+   candidate. Account for delayed path updates and simultaneous promotions.
+3. Enforce the invariant that a stream cannot return to a Device already on
+   its upstream path. Establish whether the existing [path checks](DESIGN.md#65-backup-paths-and-relaying)
+   cover the transition as well as the settled route.
 
-1. Repeat the [departure check](../tests/control/README.md#safe-decrease-after-departures)
-   with timestamped CLI measurements around departures and Response time
-   changes. Find the first increase in missing frames and compare it with
-   primary changes, standby availability, clock mappings and queue delays.
-   Record any measurements the CLI cannot provide. Keep thresholds unchanged.
-2. Investigate the ten standby paths that passed through their own listener from the [earlier diagnostic](PROGRESS.md#primary-tracking-and-route-repair--2026-12-14).
-   Distinguish no standby, a shared upstream relay and a cycle. Verify that
-   route changes and promotion never return a stream to its own listener.
-   The suspected loop during Azure shutdown remains unconfirmed.
-3. Repeat the [100-Device regression](PROGRESS.md#playback-under-load--2026-12-14)
-   with the original four-neighbour fixture. Report playback and standby
-   independence separately. The [playing check](../src/cli/ba_cli_graph.erl)
-   checks active paths and listener measurements. It does not require an
-   independent backup at every listener. Keep the separate 200 ms interruption
-   and primary promotion checks unchanged.
+A shared upstream relay reduces redundancy. An extra hop may increase delay.
+Neither alone is a loop.
 
-Separate routing observation: Mac Web switched its primary from iPhone XR
-to iPhone 12 mini and kept using the relay after Mac became a direct neighbour.
-This extra hop alone does not establish a loop.
+## Next product direction for discussion
 
-## Communication design for discussion
+### Distributed DSP and automatic acoustic calibration
+
+The [November plan](old-stuff/2026-12-07/PLAN.md) put calibration on the same
+distributed processing platform intended for later DSP. The proposal is to
+build the smallest useful part of that platform through calibration. Review
+existing DSP libraries and the owner's calibration approach before choosing
+an algorithm or plug-in interface.
+
+- **First audible experiment.** With Calibration consent, schedule a known
+  signal on two speakers in turn. Use one stationary microphone to estimate
+  relative arrival time and level at the listening position. Repeat to see
+  how much the result varies. This measures the whole acoustic path,
+  including distance. It cannot isolate hardware latency by itself.
+- **Correction.** Apply per-output timing and gain corrections, then measure
+  again. Compare the residual timing and level differences with the original
+  spread. Separate repeatable offsets from clock drift and jitter.
+- **Distributed work.** Let a Device request analysis from a capable,
+  consenting provider. Start with analysis near the microphone. Demonstrate
+  the same task on another Device using a native media path and explicit
+  permission for any audio sent off the recording Device. Erlang coordinates
+  work and receives bounded results. Samples stay native.
+- **Scalable processing.** Extend to continuous processing only after deciding
+  how to express latency, capacity and what happens when a worker leaves.
+  Support existing DSP plug-ins, multichannel routing and eventually rendering
+  objects or channels over calibrated speakers. Format choice remains open.
+
+Today's Automatic Response time adjusts the shared playback budget from
+listener measurements. It does not listen to speakers. Calibration consent
+alone does not run an acoustic measurement.
+
+### Synchronized playback on the source Mac
+
+The [Mac tap](../native/audio_engine/platforms/macOS/engine_shell.mm) uses
+`CATapUnmuted`. The original app plays immediately while remote listeners
+follow Session time. The source Mac should play the same material exactly
+once, through its native engine at the same target time as other listeners.
+
+Investigate suppressing the original output during capture and feeding the
+local player directly from the timestamped capture. Exclude engine playback
+from recapture. Check normal output returns on stop, permission loss and
+failure. Use acoustic measurements to compare the Mac and a remote speaker.
+This supplies a useful source for calibration but a generated test signal
+can exercise calibration independently.
+
+### OS audio driver and shared engine
+
+Explore a virtual audio output that other apps can select. Decide which
+parts of the native engine belong in the OS audio component and which
+belong in a shared process owning hardware I/O and timing for multiple local
+Devices. Compare this with the app-only capture path for latency, failure
+recovery, installation, signing, updates and redistribution. Start with macOS.
+The driver and shared process remain design options. Neither is installed
+by the current Mac build.
+
+## Long term — formalize the communication protocols
 
 Before extracting a library, agree on two observable outcomes in the
 [communication draft](COMMUNICATION.md#what-newest-means-today).
@@ -49,32 +94,15 @@ Compare brute and optimized gossip for eligible records under the same
 delivery assumptions. Test request completion separately. Keep repository extraction
 and changes to authentication pending that review.
 
-## Erlang coding and efficiency
+## Later — nonblocking work
 
-Apply these incrementally when touching code. The first pass covers
-items 1–6 in gossip processing. Focused Dialyzer checks passed. Full runtime
-coverage remains open. Step 7 stays deferred. See [progress](PROGRESS.md).
+- Revisit [playback loss during departures](PROGRESS.md#safe-departures-diagnostic--2026-12-14)
+  when useful. Listener 9 added 438,528 missing frames. Correlate the first
+  increase with route, clock, queue and Response time changes.
+- Keep the [Erlang conventions](DESIGN.md#erlang-coding-conventions).
+  Full Dialyzer coverage remains open. Profiling (step 7) stays deferred.
 
-1. Use typed atoms for finite choices. Encode and decode explicitly at
-   protocol boundaries. Keep arbitrary identifiers binary.
-2. Give fixed-shape maps a common constructor. Update existing keys with
-   `:=` and use `=>` for new entries.
-3. Match related fields together and use function clauses for distinct cases.
-4. Keep process messages small and avoid capturing unrelated state in workers.
-5. Reuse computed values and indexes. Avoid unnecessary intermediate lists,
-   repeated appends and sorting to select a single result.
-6. Specify module interfaces with types and specs. Check them with Dialyzer.
-7. Profile representative workloads before substantial optimization.
-   Measure gossip repair cost and allocations as retained state grows.
-
-## Neighbourhood and gossip optimization
-
-Implementation complete. The initial 3+2+2 join and two-broadcaster check
-passed. No further optimization is scheduled. Final sign-off requires the
-100-Device playback check above, three Windows suites and the 1,000-Device
-regression on a host with at least 68 GB. See the [last full run](PROGRESS.md#initial-neighbourhood-selection--2026-12-14).
-
-## Network and transport
+### Network and transport
 
 - Compare failed phone-to-ThinkPad ICE checks with the working Mac route.
   Collect Windows logs and CLI state, then compare school Wi-Fi and a
@@ -86,7 +114,7 @@ regression on a host with at least 68 GB. See the [last full run](PROGRESS.md#in
 - Use the next large-session profiling run to compare monitor traffic and CPU
   at 128 Devices before considering changes to cryptography.
 
-## Platform and audio checks
+### Platform and audio
 
 - Validate locked-phone broadcast recovery, hardware interruptions, speaker
   timing and failure traces against audible glitches. Photos playback worked
@@ -96,18 +124,14 @@ regression on a host with at least 68 GB. See the [last full run](PROGRESS.md#in
   and controller recovery. The Xcode switch remains off by default.
 - Check remote and mixed-version relay behaviour, Windows and Linux null
   output, iOS and Windows runtime recovery, and minimum OS compatibility.
-  Check [graph stability](PROGRESS.md#graph-positions--2026-12-16) on touch and
-  desktop. Start and stop audio with the same Devices, then join or leave.
-  Check both scopes, dragged cards, zoom, labels and Fit.
 - Measure packet waiting and 20 ms batching on phones, Linux and Windows.
   Measure battery use directly before claiming savings.
 
-## Tooling and deferred decisions
+### Tooling and deferred decisions
 
 - Remote microphone and speaker controls are deferred. The buttons are
   disabled placeholders. No remote open, close, mute or unmute requests
   are implemented, even with automatic approval enabled.
-
 - Check the sender counter used by `audio-flowing`. Migrate remaining
   probe-based system checks to `beamaudio` as those checks are touched.
 - Capture already anchors sample positions to Session time. Receivers

@@ -1,5 +1,13 @@
 # Current implementation and validation
 
+## Roadmap review — 2026-12-16
+
+Relay loop prevention comes first. Restored acoustic calibration, distributed
+DSP, synchronized Mac source playback and OS audio integration from the
+[November decisions](old-stuff/2026-12-07/PLAN.md) to the [active plan](PLAN.md).
+These are design goals. No runtime changes or new measurements in this review.
+Regression results stay here and in the test guides.
+
 ## Test scope — 2026-12-16
 
 All available default suites passed on macOS (`20261216-001501`).

@@ -686,6 +686,18 @@ organiser that tells them which Session to join. An audio service then needs onl
 the engine control protocol (27 operations) and the stream contract (the `listen:` and `stream:`
 records of section 6.3). It receives its Session as an order and does not take part in gossip.
 
+#### Erlang coding conventions
+
+1. Use typed atoms for finite choices. Encode and decode explicitly at
+   protocol boundaries. Keep arbitrary identifiers binary.
+2. Give fixed-shape maps a common constructor. Update existing keys with
+   `:=` and use `=>` for new entries.
+3. Match related fields together and use function clauses for distinct cases.
+4. Keep process messages small and avoid capturing unrelated state in workers.
+5. Reuse computed values and indexes. Avoid unnecessary intermediate lists,
+   repeated appends and sorting to select a single result.
+6. Specify module interfaces with types and specs. Check them with Dialyzer.
+
 ### 7.7 Device consent
 
 Consent is Device-local and shared across Sessions. Session admission and
@@ -751,6 +763,16 @@ Folders: [where things live](BUILDING.md#where-things-live). Current commands: [
   admitted, not that the claimed right was truly granted.
 - **Removing Devices:** Kick and Ban are to be designed.
 - **Peak levels:** under investigation; see the planned unit test.
+
+### Acoustic calibration and distributed DSP (planned)
+
+Automatic Response time estimates a Session playback budget. Physical
+alignment requires measuring the sound that reaches a microphone. The
+[proposed first DSP task](PLAN.md#distributed-dsp-and-automatic-acoustic-calibration)
+measures relative arrival times and levels, then verifies corrections at
+the listening position. The Device owns consent and Session scheduling.
+Native components generate, capture and analyse signals. Only control,
+timing metadata and bounded results cross into Erlang.
 
 ## 9. Open points for the owner
 
@@ -860,10 +882,11 @@ Folders: [where things live](BUILDING.md#where-things-live). Current commands: [
    broadcasting Device sends to at most 2 neighbours, which form the core relay layer; a
    helper neighbour (not the on-air Device) finds fast Devices and attracts them to the front.
    The vocabulary for lease, watch and delegation is in section 4. Attract is not built.
-7. **Own capture, played at its timecode (idea).** Capture the Mac's audio so it no longer
-   plays locally, and play it from the audio engine at the time its timecode says, like any
-   other listener. Longer term, one process near the hardware owns timing, one input and one
-   output per machine, which also removes two engines running off sync.
+7. **Synchronized source playback (planned).** The Mac tap currently leaves
+   the source app audible. The [goal](PLAN.md#synchronized-playback-on-the-source-mac)
+   is to suppress that immediate copy and schedule the captured audio locally
+   on the Session timeline. A [virtual output and shared native engine](PLAN.md#os-audio-driver-and-shared-engine)
+   are options for integrating other applications and sharing hardware timing.
 
 8. **Wire changes only add (decided).** Names stay as they are on the wire; numbers for field names
    are dropped. A name, topic, frame kind or field is never reused for something else, never
