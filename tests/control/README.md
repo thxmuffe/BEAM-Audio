@@ -171,6 +171,15 @@ JSON lines on stdin and stdout.
 
 ## Public CLI checks
 
+### Audio failover
+
+`python3 tests/control/audio-backup-integration.py` prints each listener's
+upstream count and selects the first listener with two validated inputs.
+It fails if none qualifies. The same listener receives every interruption,
+and continuity is checked on all three. This exercises failover without
+requiring universal standby coverage, which is tracked separately in the
+100-Device regression.
+
 ### Safe decrease after departures
 
 Run `python3 tests/control/audio-backup-integration.py --safe-decrease`

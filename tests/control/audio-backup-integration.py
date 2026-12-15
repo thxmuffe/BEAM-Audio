@@ -365,8 +365,13 @@ def main():
         elif not args.baseline_only:
             # Keep one receiver under observation throughout. Production routing
             # supplies its primary and held backup; never set routes in the test.
-            monitored = names[1]
-            assert len(baseline[monitored]["upstreams"]) >= 2, baseline[monitored]
+            # A relay cannot use its own downstream listeners as backups.
+            # Select once from the validated routes, independently of join order.
+            coverage = {name: len(row["upstreams"]) for name, row in baseline.items()}
+            monitored = next((name for name, count in coverage.items() if count >= 2), None)
+            print(f"Upstreams: {coverage}. Failover target: {monitored}", flush=True)
+            assert monitored is not None, ("No listener has a standby", coverage, str(output))
+            observer = next(name for name in reversed(names[1:]) if name != monitored)
             for duration in (() if args.primary_switch_only else (50, 500, 5000)):
                 before = {name: stream(name) for name in names[1:]}
                 fault = call(monitored, "interrupt_audio", ssrc=before[monitored]["ssrc"], duration_ms=duration)
@@ -447,7 +452,7 @@ def main():
             assert stable[monitored]["source_peer"] == promoted["source_peer"], stable[monitored]
             deadline = time.monotonic() + 16
             while True:
-                remote = call(names[3], "snapshot")
+                remote = call(observer, "snapshot")
                 traces = [m for m in remote["messages"] if m.get("trace_level") == "trace"
                           and m["sender"] == call_ids[monitored]]
                 if traces:

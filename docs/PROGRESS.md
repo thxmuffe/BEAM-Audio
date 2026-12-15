@@ -1,5 +1,16 @@
 # Current implementation and validation
 
+## Graph and failover tests — 2026-12-15
+
+Updated four collection fixtures to use the internal monitor_graph atom.
+All 22 connection map tests passed. In audio-backup-m6kc92cn both other
+listeners depended on listener 1, leaving it without a safe standby.
+The default test now selects a backed listener once and logs coverage.
+Replaying selection on those snapshots chose listener 2. In the local
+rerun audio-backup-lg14m66a all three had backups and listener 1 passed
+all interruption and promotion checks. Routing is unchanged. The full
+suite and the separate coverage regression were not rerun.
+
 ## Gossip messages and reads — 2026-12-15
 
 The Session sends gossip only the five fields it uses. ETS reads omit
