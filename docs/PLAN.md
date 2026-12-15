@@ -56,6 +56,40 @@ Today's Automatic Response time adjusts the shared playback budget from
 listener measurements. It does not listen to speakers. Calibration consent
 alone does not run an acoustic measurement.
 
+### Progressive spatial rendering — research idea, 2026-12-16
+
+Imagine one sound object moving through a room of 100 automatically
+calibrated speakers. Can the streams gradually diverge by destination
+without sending every object to every speaker or making the source render
+100 separate outputs? This is a research question. No format, algorithm
+or implementation sequence has been chosen.
+
+- **Describe the scene.** An application supplies audio objects and timed
+  trajectories. Keep the logical processing graph independent of where its
+  processors run. Allow existing plug-ins, processors written for BEAM Audio
+  and conventional audio applications connected through standard interfaces.
+- **Send requirements upstream.** Explore whether a branch can summarize
+  its speakers' spatial coverage, frequency range, timing and available
+  processing using the Watch and fold pattern. What must a parent know to
+  serve the branch without tracking every speaker?
+- **Specialize audio downstream.** A native processor at a branch could
+  forward objects unchanged, omit irrelevant ones or mix shared contributions
+  into regional channels. Preserve separate signals wherever later rendering
+  still needs them. Apply final timing and gain corrections at each output.
+  How early must a new region receive an approaching object for a smooth handoff?
+- **Choose where to process.** Network neighbours, acoustic regions and
+  processing assignments can differ. A workstation could render for distant
+  speakers. How should the Session adapt when a processor or relay leaves
+  while preserving presentation deadlines?
+
+For a fixed linear renderer, examine the matrix mapping input signals to
+each region's speaker outputs. Its rank gives the minimum number of independent
+intermediate channels for an exact linear factorization at that branch.
+Compare central, per-speaker and progressive rendering for the same scene.
+Measure traffic per link, processing cost, latency and acoustic error. Include
+moving objects and the cost of changing the mix. A single moving object can
+demonstrate routing, but testing mix reduction needs multiple independent sources.
+
 ### Synchronized playback on the source Mac
 
 The [Mac tap](../native/audio_engine/platforms/macOS/engine_shell.mm) uses
