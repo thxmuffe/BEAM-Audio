@@ -2,7 +2,9 @@
 -module(ba_gossip_record).
 -export([sign/5,check/3,topic/1,priority/1,alive/3,alive/4,valid_time/2,delivery/1,forwarding/1,retained/1]).
 -export([decision/1,new/5,live/4]).
--export_type([decision/0,kind/0,subject/0,delivery/0,forwarding/0,definition/0]).
+-export_type([decision/0,kind/0,subject/0,delivery/0,forwarding/0,definition/0,gossip_record/0]).
+-type gossip_record() :: #{author := binary(),subject := binary(),topic := binary(),
+                    value := term(),revision := integer()}.
 
 %% Only literal wire patterns select atoms. IDs stay binary.
 -type kind() :: here | playback | publication | watch_delay | delays
@@ -36,11 +38,13 @@
 -define(DOMAIN,<<"beamaudio-gossip-record/v4:">>).
 -define(WIRE_HEX,[{<<"author">>,64},{<<"join">>,128}]).
 
+-spec alive(binary(),integer(),integer()) -> boolean().
 alive(Topic,Rev,Now) ->
     live(topic(Topic),Rev,Now).
 live(#{lifetime := Lifetime},Rev,Now) ->
     case Lifetime of infinity -> true;Life -> Rev+Life>Now end.
 %% Session-wide requests and answers carry their signed absolute deadline.
+-spec alive(binary(),term(),integer(),integer()) -> boolean().
 alive(Topic,Value,Rev,Now) -> live(topic(Topic),Value,Rev,Now).
 -spec live(definition(),term(),integer(),integer()) -> boolean().
 live(#{kind := Kind}=Definition,#{<<"expires_ms">> := End},Rev,Now) ->
@@ -53,12 +57,15 @@ deadline(watch_graph) -> true;
 deadline(_) -> false.
 %% ---- Records (pure) ----------------------------------------------------------------
 %% Locally signed and verified records have the same internal fields.
+-spec new(binary(),binary(),binary(),term(),integer()) -> gossip_record().
 new(Author,Subject,Topic,Value,Rev) ->
     #{author => Author,subject => Subject,topic => Topic,value => Value,revision => Rev}.
 
 %% A COSE_Sign1 (ba_cose) in CBOR. The subject is sent only for records
 %% addressed to one Device; otherwise the topic says whose it is (the
 %% author's own, or the Session's).
+-spec sign(#{session := binary(),join := binary()},binary(),binary(),
+           {binary(),binary(),term()},integer()) -> binary().
 sign(#{session := Session,join := Join},Author,Private,{Subject,Topic,Value},Rev) ->
     #{subject := Kind}=Definition=definition(Topic),
     ok=valid(Author,Subject,Definition,Value,Session),
@@ -68,6 +75,7 @@ sign(#{session := Session,join := Join},Author,Private,{Subject,Topic,Value},Rev
     true=byte_size(Packet)=<?RECORD_MAX,Packet.
 
 %% {ok, Record} for a valid, signed, live record of this Session; else error.
+-spec check(binary(),#{session := binary(),invitation := binary()},integer()) -> {ok,gossip_record()} | error.
 check(Packet,#{session := Session,invitation := Invitation},Now) ->
     try
         true=is_binary(Packet) andalso byte_size(Packet)=<?RECORD_MAX,
@@ -87,6 +95,7 @@ check(Packet,#{session := Session,invitation := Invitation},Now) ->
         {ok,new(Author,Subject,Topic,Value,Rev)}
     catch _:_ -> error end.
 
+-spec valid_time(#{topic := binary(),value := term(),revision := integer()},integer()) -> boolean().
 valid_time(#{topic := Topic,value := Value,revision := Rev},Now) ->
     valid_time(topic(Topic),Value,Rev,Now).
 valid_time(Definition,Value,Rev,Now) ->

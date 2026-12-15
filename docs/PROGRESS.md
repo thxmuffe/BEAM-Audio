@@ -1,5 +1,17 @@
 # Current implementation and validation
 
+## Gossip messages and reads — 2026-12-15
+
+The Session sends gossip only the five fields it uses. ETS reads omit
+signed packets and routes, reuse one topic definition per query and
+respect signed deadlines. Shared values use the same winner as newest.
+Promise lapse checks use one pass and preserve the previous tie rule.
+Added specs for record validation, publication, messaging and reads.
+
+Compilation with warnings as errors, 59 gossip and privilege tests and
+the 14-module Dialyzer check passed. Unknown external calls were excluded.
+No live Session or performance measurements.
+
 ## Gossip coding conventions — 2026-12-15
 
 Typed outbound frame kinds now become binary names at encoding. Local and

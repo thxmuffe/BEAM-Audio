@@ -59,12 +59,20 @@
 %% Sessions whose own records a Device keeps (remember/3).
 start_link() -> gen_server:start_link(ba_session_scope:registration(?MODULE),?MODULE,[],[]).
 
+-type target() :: self | session | binary().
+-type observation() :: #{author := binary(),revision := integer(),value := term()}.
+-type session_view() :: #{session := binary(),invitation := binary(),join := binary(),
+                          neighbours := [binary()],envelope := binary()}.
+
 %% This Device's promise about itself, for the whole Session.
+-spec promise(binary(),term()) -> ok.
 promise(Topic,Value) -> cast({make,self,Topic,Value}).
 %% A delay summary for the neighbour this Device answers a Watch through.
 fold(Peer,Summary) -> cast({fold,Peer,Summary}).
 %% This Device's observation of a Device (its ID) or of the Session (session).
+-spec observe(target(),binary(),term()) -> ok.
 observe(Subject,Topic,Value) -> cast({make,Subject,Topic,Value}).
+-spec response_setting(map(),integer()) -> ok.
 response_setting(Value,Rev) -> cast({response_setting,Value,Rev}).
 %% ---- Kept promises -------------------------------------------------------------------
 %% One rule for every promise others act on (DESIGN "kept promises"):
@@ -80,6 +88,7 @@ response_setting(Value,Rev) -> cast({response_setting,Value,Rev}).
 %%     speaks for its author; the author's next revision revives it.
 
 %% This Device's observation that Author's current promise on Topic was kept or not.
+-spec kept(binary(),binary(),boolean()) -> ok.
 kept(Author,Topic,Kept) ->
     case promise_revision(Author,Topic) of
         undefined -> ok;
@@ -94,14 +103,20 @@ lapsed(Author,Topic) ->
         undefined -> false;
         Rev -> lapse_delay(Author,Topic,Rev)=:=0
     end.
+-spec lapse_delay(binary(),binary(),integer()) -> non_neg_integer() | undefined.
 lapse_delay(Author,Topic,Rev) -> lapse_wait(Rev,about(Author,<<"kept:",Topic/binary>>),utc()).
 lapsed(Rev,Observations,Now) -> lapse_wait(Rev,Observations,Now)=:=0.
 %% The newest observation for this revision decides, by time. A newer
 %% "kept" cancels "not kept"; a different revision has its own observations.
 lapse_wait(Rev,Observations,Now) ->
-    About=lists:reverse(lists:keysort(1,[{R,K} || #{revision := R,value := #{<<"revision">> := P,<<"kept">> := K}} <- Observations,P=:=Rev])),
-    case About of
-        [{At,false}|_] -> max(0,At+?LAPSE_MS-Now);
+    %% Equal timestamps keep the last matching observation, as in the stable sort.
+    Latest=lists:foldl(fun
+        (#{revision := At,value := #{<<"revision">> := P,<<"kept">> := Kept}},Best)
+                when P=:=Rev, Best=:=undefined orelse At>=element(1,Best) -> {At,Kept};
+        (_,Best) -> Best
+    end,undefined,Observations),
+    case Latest of
+        {At,false} -> max(0,At+?LAPSE_MS-Now);
         _ -> undefined
     end.
 promise_revision(Author,Topic) ->
@@ -110,17 +125,23 @@ promise_revision(Author,Topic) ->
         [] -> undefined
     catch error:badarg -> undefined end.
 %% A read of one Device's private state (ba_reads), addressed to it.
+-spec request(binary(),map()) -> ok.
 request(Device,Payload) -> cast({make,Device,new_request(),Payload}).
 %% An observation signed and sent before returning: for a Device about to stop.
+-spec observe_now(target(),binary(),term()) -> ok | {error,no_session}.
 observe_now(Subject,Topic,Value) -> gen_server:call(ba_session_scope:ref(?MODULE),{make,Subject,Topic,Value},5000).
 %% Stream setup and read answers use addressed delivery. Their topic
 %% definitions make them transient so a sender can repeat the same value.
+-spec direct(binary(),binary(),term()) -> ok.
 direct(Device,Topic,Value) -> cast({direct,Device,Topic,Value}).
+-spec direct(binary(),binary(),term(),term()) -> ok.
 direct(Device,Topic,Value,Tag) -> cast({direct,Device,Topic,Value,{self(),Tag}}).
 %% One block of an answer to Device's read (ba_reads).
+-spec answer(binary(),binary(),non_neg_integer(),map()) -> ok.
 answer(Device,Id,N,Value) -> direct(Device,<<"answer:",Id/binary,":",(integer_to_binary(N))/binary>>,Value).
-%% From membership: the Session context (join, neighbours, removed Devices).
-view(View) -> cast({view,View}).
+%% Leave the Session-wide privilege and contact maps with membership.
+-spec view(session_view()) -> ok.
+view(View) -> cast({view,maps:with([session,invitation,join,neighbours,envelope],View)}).
 %% When gossip last came from each neighbour: #{Peer => age in ms}.
 heard() ->
     Now=mono(),
@@ -233,29 +254,52 @@ append_trace(Table,Topic,Value) ->
     Previous=case ets:lookup(Table,recent_trace) of [{_,Lines}] -> Lines;[] -> [] end,
     ets:insert(Table,{recent_trace,lists:sublist([Text|Previous],4)}).
 
-%% Every live record on a topic: [#{author, subject, value, revision}].
-records(Topic) ->
-    try ets:select(ba_session_scope:table(?MODULE),[{{{'_','_',Topic},'$1'},[],['$1']}]) of
-        Rows -> Now=utc(),[maps:with([author,subject,value,revision],R) || #{revision := Rev}=R <- Rows,ba_gossip_record:alive(Topic,Rev,Now)]
+%% Project only the fields callers use. Signed packets and return routes
+%% stay in ETS. Resolve the common topic once for the whole result.
+-type row() :: {binary(),integer(),binary(),term()}.
+-spec rows(binary() | '_',binary()) -> [row()].
+rows(Subject,Topic) ->
+    Match={{{'$1',Subject,Topic},#{revision => '$2',value => '$3',subject => '$4'}},
+           [],[{{'$4','$2','$1','$3'}}]},
+    try ets:select(ba_session_scope:table(?MODULE),[Match]) of
+        [] -> [];
+        Rows ->
+            Definition=ba_gossip_record:topic(Topic),
+            Now=utc(),
+            [Row || {_,Rev,_,Value}=Row <- Rows,ba_gossip_record:live(Definition,Value,Rev,Now)]
     catch error:badarg -> [] end.
-%% The newest value per subject for a topic, #{Subject => Value}, read without the process.
+
+-spec records(binary()) -> [#{author := binary(),subject := binary(),revision := integer(),value := term()}].
+records(Topic) ->
+    [#{subject => Subject,author => Author,revision => Rev,value => Value}
+     || {Subject,Rev,Author,Value} <- rows('_',Topic)].
+
+%% Both reads compare revision first and author second.
+-spec values(binary()) -> #{binary() => term()}.
 values(Topic) ->
-    try ets:select(ba_session_scope:table(?MODULE),[{{{'_','$1',Topic},'$2'},[],[{{'$1','$2'}}]}]) of
-        Rows -> Now=utc(),maps:from_list([{Subject,V} || {Subject,#{value := V,revision := Rev}} <- Rows,ba_gossip_record:alive(Topic,Rev,Now)])
-    catch error:badarg -> #{} end.
-%% The newest record about Subject on Topic from any author, or undefined.
+    Latest=lists:foldl(fun({Subject,Rev,Author,Value},Acc) ->
+        Candidate={Rev,Author,Value},
+        case Acc of
+            #{Subject := Current} when Current>=Candidate -> Acc;
+            _ -> Acc#{Subject => Candidate}
+        end
+    end,#{},rows('_',Topic)),
+    maps:map(fun(_,{_,_,Value}) -> Value end,Latest).
+
+-spec newest(binary(),binary()) -> observation() | undefined.
 newest(Subject,Topic) ->
-    case [{R,A,V} || #{revision := R,author := A,value := V} <- about(Subject,Topic)] of
+    case rows(Subject,Topic) of
         [] -> undefined;
         Candidates ->
-            {Rev,Author,Value}=lists:max(Candidates),
+            {_,Rev,Author,Value}=lists:max(Candidates),
             #{revision => Rev,author => Author,value => Value}
     end.
-%% Every author's newest record about Subject on Topic: [#{author, value, revision}].
+
+-spec about(binary(),binary()) -> [observation()].
 about(Subject,Topic) ->
-    try ets:select(ba_session_scope:table(?MODULE),[{{{'_',Subject,Topic},'$1'},[],['$1']}]) of
-        Rows -> Now=utc(),[maps:with([author,value,revision],R) || #{revision := Rev}=R <- Rows,ba_gossip_record:alive(Topic,Rev,Now)]
-    catch error:badarg -> [] end.
+    [#{author => Author,revision => Rev,value => Value}
+     || {_,Rev,Author,Value} <- rows(Subject,Topic)].
+
 cast(Message) -> gen_server:cast(ba_session_scope:ref(?MODULE),Message).
 
 introduce(Peer,Search) -> cast({introduce,Peer,Search}).

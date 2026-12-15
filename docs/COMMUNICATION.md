@@ -90,10 +90,9 @@ updates arrive. Equivalence under failures remains unverified.
 2. A higher revision replaces a lower one. Equal revisions are treated as
    duplicates. Different contents under the same key and revision could
    therefore leave two receivers with different first arrivals.
-3. Across authors, `newest/2` selects the greatest live revision and then
-   the greatest author ID. `values/1` builds a map in table traversal order.
-   Its comment promises newest, but it does not compare competing authors.
-   Check callers before relying on it for shared subjects.
+3. Across authors, `newest/2` and `values/1` both select the greatest live
+   revision per subject and break ties with the greatest author ID. Reads
+   respect signed deadlines as well as topic lifetimes.
 
 First conformance cases to specify are opposite arrival orders, equal
 revisions, expiry during repair, and a request whose return path breaks.

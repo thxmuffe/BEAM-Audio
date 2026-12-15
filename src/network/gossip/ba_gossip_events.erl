@@ -55,14 +55,16 @@ deliver(#{author := A,topic := <<"chat:",Id/binary>>,value := #{<<"text">> := Te
         undefined -> ok;
         Chat -> Chat ! {chat_line,A,Id,Text,R div 1000},ok
     end;
-deliver(#{author := A,topic := <<"collect_request:",Id/binary>>,value := V}) ->
-    ba_quiescence:request(A,Id,ba_quiescence:decode_kind(maps:get(<<"kind">>,V)),maps:get(<<"expires_ms">>,V));
+deliver(#{author := A,topic := <<"collect_request:",Id/binary>>,
+          value := #{<<"kind">> := Kind,<<"expires_ms">> := Until}}) ->
+    ba_quiescence:request(A,Id,ba_quiescence:decode_kind(Kind),Until);
 deliver(#{author := A,topic := <<"collect_answer:",Id/binary>>,value := #{<<"name">> := _}=V}) ->
     ba_quiescence:answer(A,Id,V);
 %% Whichever asked for the graph takes its blocks; the other ignores them.
 deliver(#{author := A,topic := <<"collect_answer:",Id:32/binary,":",N/binary>>,value := V}) ->
-    ba_watch:answer(A,Id,binary_to_integer(N),V),
-    ba_quiescence:graph_block(A,Id,binary_to_integer(N),V);
+    Block=binary_to_integer(N),
+    ba_watch:answer(A,Id,Block,V),
+    ba_quiescence:graph_block(A,Id,Block,V);
 deliver(#{author := A,topic := <<"watch_graph:",Id/binary>>,value := V}) -> ba_watch:watched(A,Id,V);
 deliver(#{author := A,topic := <<"request:",_/binary>>,value := V,revision := R}) ->
     ba_requests:deliver(A,V,R);

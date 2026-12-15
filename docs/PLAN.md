@@ -37,7 +37,7 @@ This extra hop alone does not establish a loop.
 ## Erlang coding and efficiency
 
 Apply these incrementally when touching code. The first pass covers
-items 1–3 in gossip processing. See [progress](PROGRESS.md).
+items 1–6 in gossip processing. Profiling remains open. See [progress](PROGRESS.md).
 
 1. Use typed atoms for finite choices. Encode and decode explicitly at
    protocol boundaries. Keep arbitrary identifiers binary.

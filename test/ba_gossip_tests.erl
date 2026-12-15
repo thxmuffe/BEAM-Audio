@@ -327,6 +327,21 @@ callbacks_send_ice_setup_directly_to_the_searching_device_test() ->
         ?assertEqual(none,udp())
     end).
 
+shared_setting_reads_agree_on_revision_and_author_test() ->
+    with_state(fun(_,{Session,_,_}) ->
+        Topic= <<"session_name">>,
+        Put=fun(Author,Rev,Name) ->
+            R=ba_gossip_record:new(Author,Session,Topic,#{<<"name">> => Name},Rev),
+            ets:insert(ba_gossip,{{Author,Session,Topic},R#{packet => <<"private">>}})
+        end,
+        Put(<<"A">>,2,<<"new">>),Put(<<"B">>,1,<<"old">>),
+        ?assertEqual(#{Session => #{<<"name">> => <<"new">>}},ba_gossip:values(Topic)),
+        Put(<<"B">>,2,<<"tie">>),
+        #{author := <<"B">>,value := Winner}=ba_gossip:newest(Session,Topic),
+        ?assertEqual(#{Session => Winner},ba_gossip:values(Topic)),
+        ?assertEqual([4,4],[map_size(R) || R <- ba_gossip:records(Topic)])
+    end).
+
 not_kept_decides_with_time_about_the_current_revision_test() ->
     Now=1000000,Old=Now-45000,
     Kept=fun(K,Rev,At) -> #{author => <<"x">>,revision => At,value => #{<<"kept">> => K,<<"revision">> => Rev}} end,
@@ -337,6 +352,8 @@ not_kept_decides_with_time_about_the_current_revision_test() ->
     %% A newer "kept" cancels it; an older one does not.
     ?assertNot(ba_gossip:lapsed(5,[Kept(false,5,Old),Kept(true,5,Old+1)],Now)),
     ?assert(ba_gossip:lapsed(5,[Kept(true,5,Old-1),Kept(false,5,Old)],Now)),
+    ?assertNot(ba_gossip:lapsed(5,[Kept(false,5,Old),Kept(true,5,Old)],Now)),
+    ?assert(ba_gossip:lapsed(5,[Kept(true,5,Old),Kept(false,5,Old)],Now)),
     ?assertNot(ba_gossip:lapsed(5,[],Now)).
 
 only_promises_can_be_observed_as_kept_test() ->
