@@ -17,6 +17,14 @@ probe = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(probe)
 
 
+def setUpModule():
+    # A missing mock must fail locally, even on a machine signed in to Azure.
+    for target in ("subprocess.Popen", "urllib.request.urlopen"):
+        guard = patch(target, side_effect=AssertionError(f"Unexpected external call to {target}"))
+        guard.start()
+        unittest.addModuleCleanup(guard.stop)
+
+
 class DiagnosticsTest(unittest.TestCase):
     def run_work(self, count):
         lab.work(SimpleNamespace(devices=count, add=None, what_if=False), "az", "sub", "group", "region")
@@ -69,7 +77,7 @@ class DiagnosticsTest(unittest.TestCase):
 
     def test_add_sets_the_total_to_the_current_count_plus_n(self):
         for exists, current, total in (("true", 3, 8), ("false", 0, 5)):
-            args = SimpleNamespace(devices=None, add=5, what_if=False)
+            args = SimpleNamespace(devices=None, add=5, add_limit=None, what_if=False)
             with patch.object(lab, "command", return_value=SimpleNamespace(stdout=exists)), \
                  patch.object(lab, "entry_points", return_value={n: "" for n in range(current)}), \
                  patch.object(lab, "work_group") as change, patch.object(lab, "device_diagnostics", return_value=[]), \
@@ -102,10 +110,6 @@ class ProbeTest(unittest.TestCase):
         self.assertEqual(json.loads(gzip.decompress(base64.b64decode(encoded))), dict(up="1-12"))
 
 
-if __name__ == "__main__":
-    unittest.main()
-
-
 class VerbsTest(unittest.TestCase):
     def test_verb_words_are_their_switches_but_not_a_switchs_value(self):
         self.assertEqual(lab.verbs(["status"]), ["--status"])
@@ -123,3 +127,7 @@ class VerbsTest(unittest.TestCase):
         self.assertEqual(args[args.index("--subscription")+1], "trial")
         self.assertIn("--size", args)
         self.assertEqual(output.getvalue().splitlines()[1:], ["westus"])
+
+
+if __name__ == "__main__":
+    unittest.main()

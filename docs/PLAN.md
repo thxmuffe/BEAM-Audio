@@ -1,6 +1,6 @@
 # Current plan
 
-Updated 2026-12-14. See [progress and validation](PROGRESS.md) for completed
+Updated 2026-12-15. See [progress and validation](PROGRESS.md) for completed
 work, [design](DESIGN.md) for the architecture and [CLI usage](../src/cli/README.md)
 for reproducible checks.
 
@@ -33,6 +33,23 @@ ended with all 99 listeners playing and no primary cycles. Loss remains.
 Separate routing observation: Mac Web switched its primary from iPhone XR
 to iPhone 12 mini and kept using the relay after Mac became a direct neighbour.
 This extra hop alone does not establish a loop.
+
+## Erlang coding and efficiency
+
+Apply these incrementally when touching code. The first pass covers
+items 1–3 in gossip processing. See [progress](PROGRESS.md).
+
+1. Use typed atoms for finite choices. Encode and decode explicitly at
+   protocol boundaries. Keep arbitrary identifiers binary.
+2. Give fixed-shape maps a common constructor. Update existing keys with
+   `:=` and use `=>` for new entries.
+3. Match related fields together and use function clauses for distinct cases.
+4. Keep process messages small and avoid capturing unrelated state in workers.
+5. Reuse computed values and indexes. Avoid unnecessary intermediate lists,
+   repeated appends and sorting to select a single result.
+6. Specify module interfaces with types and specs. Check them with Dialyzer.
+7. Profile representative workloads before substantial optimization.
+   Measure gossip repair cost and allocations as retained state grows.
 
 ## Neighbourhood and gossip optimization
 

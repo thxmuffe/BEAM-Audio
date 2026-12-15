@@ -1,5 +1,23 @@
 # Current implementation and validation
 
+## Gossip coding conventions — 2026-12-15
+
+Typed outbound frame kinds now become binary names at encoding. Local and
+received records share a constructor. Signing and verification each match
+the topic definition once. Repair uses the existing fingerprint index and
+checks eligibility at lookup time. Newest selection uses the maximum tuple
+with the same revision and author ordering. No wire changes.
+
+Both modules compiled with warnings as errors. All 52 gossip tests passed
+and the focused 14-module Dialyzer check passed with unknown external calls
+excluded. No large Session measurements or live interoperability check.
+
+## Offline Azure status tests — 2026-12-15
+
+Updated the mock arguments for `add_limit` and blocked subprocess launches
+and URL opens in the status tests. Direct execution now includes the verb
+tests. All 11 passed locally without Azure access.
+
 ## Receiver cleanup — 2026-12-15
 
 Removed five unreachable branches. Playback sends an asynchronous cast

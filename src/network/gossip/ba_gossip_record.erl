@@ -1,7 +1,7 @@
 %% Signed record format and topic rules. No process or transport state.
 -module(ba_gossip_record).
 -export([sign/5,check/3,topic/1,priority/1,alive/3,alive/4,valid_time/2,delivery/1,forwarding/1,retained/1]).
--export([decision/1]).
+-export([decision/1,new/5,live/4]).
 -export_type([decision/0,kind/0,subject/0,delivery/0,forwarding/0,definition/0]).
 
 %% Only literal wire patterns select atoms. IDs stay binary.
@@ -41,24 +41,30 @@ alive(Topic,Rev,Now) ->
 live(#{lifetime := Lifetime},Rev,Now) ->
     case Lifetime of infinity -> true;Life -> Rev+Life>Now end.
 %% Session-wide requests and answers carry their signed absolute deadline.
-alive(Topic,#{<<"expires_ms">> := End},Rev,Now) ->
-    #{kind := Kind}=Definition=topic(Topic),
+alive(Topic,Value,Rev,Now) -> live(topic(Topic),Value,Rev,Now).
+-spec live(definition(),term(),integer(),integer()) -> boolean().
+live(#{kind := Kind}=Definition,#{<<"expires_ms">> := End},Rev,Now) ->
     live(Definition,Rev,Now) andalso (not deadline(Kind) orelse End>Now andalso End>=Rev andalso End-Rev=<ba_quiescence:max_ms());
-alive(Topic,_,Rev,Now) -> alive(Topic,Rev,Now).
+live(Definition,_,Rev,Now) -> live(Definition,Rev,Now).
 -spec deadline(kind()) -> boolean().
 deadline(collect_request) -> true;
 deadline(collect_answer) -> true;
 deadline(watch_graph) -> true;
 deadline(_) -> false.
 %% ---- Records (pure) ----------------------------------------------------------------
+%% Locally signed and verified records have the same internal fields.
+new(Author,Subject,Topic,Value,Rev) ->
+    #{author => Author,subject => Subject,topic => Topic,value => Value,revision => Rev}.
+
 %% A COSE_Sign1 (ba_cose) in CBOR. The subject is sent only for records
 %% addressed to one Device; otherwise the topic says whose it is (the
 %% author's own, or the Session's).
 sign(#{session := Session,join := Join},Author,Private,{Subject,Topic,Value},Rev) ->
-    ok=valid(Author,Subject,Topic,Value,Session),
+    #{subject := Kind}=Definition=definition(Topic),
+    ok=valid(Author,Subject,Definition,Value,Session),
     Base=#{<<"author">> => Author,<<"join">> => Join,<<"topic">> => Topic,<<"value">> => Value,<<"revision">> => Rev},
-    Body=case subject_kind(Topic) of device -> Base#{<<"subject">> => Subject};_ -> Base end,
-    Packet=ba_cose:sign1(<<?DOMAIN/binary,Session/binary>>,ba_cose:fields(to_wire,Body,wire_hex(Topic)),Private),
+    Body=case Kind of device -> Base#{<<"subject">> => Subject};_ -> Base end,
+    Packet=ba_cose:sign1(<<?DOMAIN/binary,Session/binary>>,ba_cose:fields(to_wire,Body,wire_hex(Kind)),Private),
     true=byte_size(Packet)=<?RECORD_MAX,Packet.
 
 %% {ok, Record} for a valid, signed, live record of this Session; else error.
@@ -69,31 +75,34 @@ check(Packet,#{session := Session,invitation := Invitation},Now) ->
         true=is_binary(Claimed) andalso byte_size(Claimed)=:=32,
         Wire=ba_cose:verify1(<<?DOMAIN/binary,Session/binary>>,Packet,Claimed),
         #{<<"topic">> := Topic}=Wire,
-        Addressed=[<<"subject">> || subject_kind(Topic)=:=device],
+        #{subject := Kind}=Definition=definition(Topic),
+        Addressed=[<<"subject">> || Kind=:=device],
         ba_json:exact(Wire,[<<"author">>,<<"join">>,<<"topic">>,<<"value">>,<<"revision">>|Addressed]),
         #{<<"author">> := Author,<<"join">> := Join,
-          <<"value">> := Value,<<"revision">> := Rev}=Body=ba_cose:fields(from_wire,Wire,wire_hex(Topic)),
-        Subject=case Addressed of [] -> subject(Topic,Author,Session);_ -> maps:get(<<"subject">>,Body) end,
+          <<"value">> := Value,<<"revision">> := Rev}=Body=ba_cose:fields(from_wire,Wire,wire_hex(Kind)),
+        Subject=subject(Kind,Author,Session,Body),
         true=ba_authentication:joined(Session,Author,Join,Invitation),
-        ok=valid(Author,Subject,Topic,Value,Session),
-        Record=#{author => Author,subject => Subject,topic => Topic,value => Value,revision => Rev},
-        true=valid_time(Record,Now),
-        {ok,Record}
+        ok=valid(Author,Subject,Definition,Value,Session),
+        true=valid_time(Definition,Value,Rev,Now),
+        {ok,new(Author,Subject,Topic,Value,Rev)}
     catch _:_ -> error end.
 
 valid_time(#{topic := Topic,value := Value,revision := Rev},Now) ->
-    is_integer(Rev) andalso Rev>0 andalso Rev=<Now+?SKEW_MS andalso alive(Topic,Value,Rev,Now).
+    valid_time(topic(Topic),Value,Rev,Now).
+valid_time(Definition,Value,Rev,Now) ->
+    is_integer(Rev) andalso Rev>0 andalso Rev=<Now+?SKEW_MS andalso live(Definition,Value,Rev,Now).
 
-subject(Topic,Author,Session) ->
-    case subject_kind(Topic) of self -> Author;session -> Session end.
--spec subject_kind(binary()) -> subject().
-subject_kind(Topic) -> maps:get(subject,topic(Topic)).
-wire_hex(Topic) ->
-    case subject_kind(Topic) of device -> [{<<"subject">>,64}|?WIRE_HEX];_ -> ?WIRE_HEX end.
+-spec definition(binary()) -> definition().
+definition(Topic) when is_binary(Topic),byte_size(Topic)=<160 -> topic(Topic).
 
-valid(Author,Subject,Topic,Value,Session) ->
-    true=is_binary(Topic) andalso byte_size(Topic)=<160,
-    #{subject := Kind,check := Check}=topic(Topic),
+subject(self,Author,_,_) -> Author;
+subject(session,_,Session,_) -> Session;
+subject(device,_,_,#{<<"subject">> := Subject}) -> Subject.
+
+wire_hex(device) -> [{<<"subject">>,64}|?WIRE_HEX];
+wire_hex(_) -> ?WIRE_HEX.
+
+valid(Author,Subject,#{subject := Kind,check := Check},Value,Session) ->
     true=case Kind of self -> Subject=:=Author;session -> Subject=:=Session;
                       device -> ba_hex:valid(Subject,64) andalso Subject=/=Author end,
     ok=Check(Value).
