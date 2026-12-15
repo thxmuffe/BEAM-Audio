@@ -156,7 +156,7 @@ command(#{<<"method">> := <<"inspect">>,<<"device">> := Device}=R) ->
         end
     end;
 command(#{<<"method">> := <<"session_devices">>}=R) ->
-    ba_quiescence:collect(<<"devices">>,maps:get(<<"die_off_ms">>,R,2000),maps:get(<<"t_max_ms">>,R,10000));
+    ba_quiescence:collect(devices,maps:get(<<"die_off_ms">>,R,2000),maps:get(<<"t_max_ms">>,R,10000));
 command(#{<<"method">> := <<"connection_graph">>}) -> ba_connection_map:local();
 command(#{<<"method">> := <<"session_connection_graph">>,<<"t_max_ms">> := Ms,<<"max_devices">> := Max})
         when is_integer(Ms),Ms>0,Ms=<120000,is_integer(Max),Max>0 -> ba_connection_map:session({wait,Ms,Max});

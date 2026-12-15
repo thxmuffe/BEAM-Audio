@@ -70,7 +70,7 @@ info({search_again,Ref},#{retry := Ref,startup := done,active := Active,target :
 info({search_contacts,Search,URL,Result},#{startup := #{join := Search,lookup := URL}=Start}=S) ->
     {noreply,contact_list(Result,S#{startup := Start#{lookup := undefined}})};
 info({search_tick,Search},#{startup := #{join := Search,requested := Requested,until := Until}}=S) ->
-    [ba_gossip:neighbour(Peer,Search,<<"request">>) || now_ms()<Until,
+    [ba_gossip:neighbour(Peer,Search,request) || now_ms()<Until,
         Peer <- maps:keys(Requested),ba_direct_path:connected(Peer)],
     Next=advance(offer_neighbours(S)),
     [schedule_tick(Search) || is_map(maps:get(startup,Next))],
@@ -252,7 +252,7 @@ offer_neighbours(#{startup := #{join := Join,ready := Ready,requested := Request
         true ->
             Peers = lists:sublist([P || P <- Ready,not maps:is_key(P,Active),not maps:is_key(P,Requested),
                                        ba_direct_path:connected(P)],Slots),
-            [ba_gossip:neighbour(P,Join,<<"request">>) || P <- Peers],
+            [ba_gossip:neighbour(P,Join,request) || P <- Peers],
             S#{startup := Start#{ready := Ready--Peers,requested := maps:merge(Requested,maps:from_keys(Peers,true))}};
         false -> S
     end;
@@ -260,18 +260,19 @@ offer_neighbours(S) -> S.
 
 %% An outbound request reserves a slot until it is answered or the startup
 %% expires. A simultaneous request from the same Device shares that slot.
-neighbour(Peer,Join,<<"request">>,S) ->
+-spec neighbour(binary(),binary(),ba_gossip_record:decision(),map()) -> map().
+neighbour(Peer,Join,request,S) ->
     case ba_direct_path:connected(Peer) of
         true ->
             case available(Peer,S) of
-                true -> ba_gossip:neighbour(Peer,Join,<<"accepted">>),accept_neighbour(Peer,S);
-                false -> ba_gossip:neighbour(Peer,Join,<<"full">>),S
+                true -> ba_gossip:neighbour(Peer,Join,accepted),accept_neighbour(Peer,S);
+                false -> ba_gossip:neighbour(Peer,Join,full),S
             end;
         false -> S
     end;
 neighbour(Peer,Join,Decision,#{startup := #{join := Join,requested := Requested,until := Until}}=S)
         when is_map_key(Peer,Requested) ->
-    case now_ms()<Until andalso Decision=:= <<"accepted">> andalso ba_direct_path:connected(Peer) of
+    case now_ms()<Until andalso Decision=:= accepted andalso ba_direct_path:connected(Peer) of
         true -> accept_neighbour(Peer,S);
         false -> offer_neighbours(release_request(Peer,S))
     end;

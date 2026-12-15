@@ -177,7 +177,9 @@ sets it; with `--mac`, the value saved in the Mac app's file). `config set KEY V
 setting and applies at once. Every other KEY goes into the `{runtime,#{}}` map
 and applies when the Device next starts (the reply says `restart_required`).
 VALUE is `true`/`false`, a number or a string. Key names are not checked against
-a list, so a typo creates a harmless unused key. `--mac` also edits the Mac app's
+a list, so a typo creates an unused key. Names without an existing Erlang
+atom are stored as binaries. Existing atom keys still work.
+`--mac` also edits the Mac app's
 `~/Library/Application Support/beam-audio/devices/OpenSound/device.config`;
 quit the app first, because a running app keeps its settings in memory and
 rewrites the file.

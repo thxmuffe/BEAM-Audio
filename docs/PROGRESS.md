@@ -1,5 +1,29 @@
 # Current implementation and validation
 
+## Communication types and configuration keys — 2026-12-15
+
+Neighbour decisions, collection kinds and gossip repair operations use
+atoms internally. Privilege checks and ratings have type declarations.
+Wire and saved privilege values remain unchanged. Configuration commands
+reuse existing atoms or store binary keys. Rating keys use literal matches.
+
+Changed modules compiled with warnings as errors. 99 focused tests passed
+initially. After correcting the new test's file path type, all three CLI
+statistics tests passed, covering the remaining failure. No Dialyzer or
+live Session run.
+
+## Typed gossip records — 2026-12-15
+
+Added typed record kinds and policy definitions. Deadline and forwarding
+priority use the parsed kind. Wire identifiers are unchanged. Compiled
+the changed modules with warnings as errors and passed 52 gossip EUnit
+tests. Dialyzer and live interoperability were not run.
+
+## Communication draft — 2026-12-15
+
+Mapped the signed topics and revision rules in [Communication](COMMUNICATION.md).
+Source review only. The proposed interface has no runtime or wire changes.
+
 ## Audio relay graph — 2026-12-14
 
 Active audio uses hop levels and selectable upstream paths. Idle graphs

@@ -18,6 +18,8 @@
 -export([holds/2,grant_holders/1,request_in/2,decline_in/3,change_in/4,set_in/3,
          promise_held/1,open_requests/1,wished/4,answered/2,wish_answered/3]).
 
+-type privilege() :: grant | on_air | ban.
+-spec wire(privilege()) -> binary().
 %% On the wire a privilege is its name: grant, on_air, ban.
 wire(Privilege) when Privilege=:=grant;Privilege=:=on_air;Privilege=:=ban -> atom_to_binary(Privilege).
 %% A name from the Device API, checked.
@@ -30,11 +32,13 @@ names(Wires) -> lists:sort(Wires).
 valid(Wires) ->
     is_list(Wires) andalso lists:usort(Wires)=:=Wires andalso
         lists:all(fun(W) -> lists:member(W,creator()) end,Wires).
+-spec has(privilege(),[binary()]) -> boolean().
 has(Privilege,Wires) -> lists:member(wire(Privilege),Wires).
 
 %% What every Device promises it holds: #{Device => Wires}, from gossip.
 promised() -> maps:map(fun(_,#{<<"held">> := Held}) -> Held end,ba_gossip:values(<<"privileges">>)).
 promised(Device) -> maps:get(Device,promised(),[]).
+-spec holders(privilege()) -> [binary()].
 holders(Privilege) -> [D || {D,Held} <- maps:to_list(promised()),has(Privilege,Held)].
 
 %% Creating a Session is the one grant nobody gives.
@@ -54,6 +58,7 @@ set(Device,Wires) -> call({grant,Device,Wires}).
 call(Request) -> gen_server:call(ba_session_scope:ref(ba_session),Request).
 
 %% ---- Inside the Session process -----------------------------------------------------------
+-spec holds(privilege(),map()) -> boolean().
 holds(Privilege,#{state := authorized,held := Held}) -> has(Privilege,Held);
 holds(_,_) -> false.
 %% Grant holders: those that promise grant, and this Device by what it holds.

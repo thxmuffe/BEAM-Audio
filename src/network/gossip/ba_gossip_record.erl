@@ -1,6 +1,27 @@
 %% Signed record format and topic rules. No process or transport state.
 -module(ba_gossip_record).
--export([sign/5,check/3,topic/1,priority/2,alive/3,alive/4,valid_time/2,delivery/1,forwarding/1,retained/1]).
+-export([sign/5,check/3,topic/1,priority/1,alive/3,alive/4,valid_time/2,delivery/1,forwarding/1,retained/1]).
+-export([decision/1]).
+-export_type([decision/0,kind/0,subject/0,delivery/0,forwarding/0,definition/0]).
+
+%% Only literal wire patterns select atoms. IDs stay binary.
+-type kind() :: here | playback | publication | watch_delay | delays
+              | response | privileges | session_name | response_setting | wish
+              | privilege | ban | rating | playback_step | playback_result
+              | chat | path | neighbour_search | neighbour_callback | neighbour
+              | listen | stream | flow | observation | seek
+              | feed | kept | collect_request | watch_graph | collect_answer
+              | request | answer.
+-type decision() :: request | accepted | full.
+-type subject() :: self | session | device.
+-type delivery() :: gossip | neighbour | setup | introduction | addressed.
+-type forwarding() :: always | until_handled.
+-type definition() :: #{kind := kind(), subject := subject(),
+                        lifetime := pos_integer() | infinity, check := fun((term()) -> ok),
+                        delivery => delivery(), forwarding => forwarding(),
+                        retain => boolean(), remember => boolean(), news => boolean(),
+                        now_only => boolean(), route => true}.
+
 -define(SKEW_MS,300000).
 %% Every record fits one datagram (PLAN 4c step 2): a signed record of at most
 %% this many bytes, sealed alone in a records message, stays under the limit.
@@ -16,14 +37,18 @@
 -define(WIRE_HEX,[{<<"author">>,64},{<<"join">>,128}]).
 
 alive(Topic,Rev,Now) ->
-    case maps:get(lifetime,topic(Topic)) of infinity -> true;Life -> Rev+Life>Now end.
+    live(topic(Topic),Rev,Now).
+live(#{lifetime := Lifetime},Rev,Now) ->
+    case Lifetime of infinity -> true;Life -> Rev+Life>Now end.
 %% Session-wide requests and answers carry their signed absolute deadline.
 alive(Topic,#{<<"expires_ms">> := End},Rev,Now) ->
-    alive(Topic,Rev,Now) andalso (not deadline(Topic) orelse End>Now andalso End>=Rev andalso End-Rev=<ba_quiescence:max_ms());
+    #{kind := Kind}=Definition=topic(Topic),
+    live(Definition,Rev,Now) andalso (not deadline(Kind) orelse End>Now andalso End>=Rev andalso End-Rev=<ba_quiescence:max_ms());
 alive(Topic,_,Rev,Now) -> alive(Topic,Rev,Now).
-deadline(<<"collect_request:",_/binary>>) -> true;
-deadline(<<"collect_answer:",_/binary>>) -> true;
-deadline(<<"watch_graph:",_/binary>>) -> true;
+-spec deadline(kind()) -> boolean().
+deadline(collect_request) -> true;
+deadline(collect_answer) -> true;
+deadline(watch_graph) -> true;
 deadline(_) -> false.
 %% ---- Records (pure) ----------------------------------------------------------------
 %% A COSE_Sign1 (ba_cose) in CBOR. The subject is sent only for records
@@ -32,7 +57,7 @@ deadline(_) -> false.
 sign(#{session := Session,join := Join},Author,Private,{Subject,Topic,Value},Rev) ->
     ok=valid(Author,Subject,Topic,Value,Session),
     Base=#{<<"author">> => Author,<<"join">> => Join,<<"topic">> => Topic,<<"value">> => Value,<<"revision">> => Rev},
-    Body=case kind(Topic) of device -> Base#{<<"subject">> => Subject};_ -> Base end,
+    Body=case subject_kind(Topic) of device -> Base#{<<"subject">> => Subject};_ -> Base end,
     Packet=ba_cose:sign1(<<?DOMAIN/binary,Session/binary>>,ba_cose:fields(to_wire,Body,wire_hex(Topic)),Private),
     true=byte_size(Packet)=<?RECORD_MAX,Packet.
 
@@ -44,7 +69,7 @@ check(Packet,#{session := Session,invitation := Invitation},Now) ->
         true=is_binary(Claimed) andalso byte_size(Claimed)=:=32,
         Wire=ba_cose:verify1(<<?DOMAIN/binary,Session/binary>>,Packet,Claimed),
         #{<<"topic">> := Topic}=Wire,
-        Addressed=[<<"subject">> || kind(Topic)=:=device],
+        Addressed=[<<"subject">> || subject_kind(Topic)=:=device],
         ba_json:exact(Wire,[<<"author">>,<<"join">>,<<"topic">>,<<"value">>,<<"revision">>|Addressed]),
         #{<<"author">> := Author,<<"join">> := Join,
           <<"value">> := Value,<<"revision">> := Rev}=Body=ba_cose:fields(from_wire,Wire,wire_hex(Topic)),
@@ -60,10 +85,11 @@ valid_time(#{topic := Topic,value := Value,revision := Rev},Now) ->
     is_integer(Rev) andalso Rev>0 andalso Rev=<Now+?SKEW_MS andalso alive(Topic,Value,Rev,Now).
 
 subject(Topic,Author,Session) ->
-    case kind(Topic) of self -> Author;session -> Session end.
-kind(Topic) -> maps:get(subject,topic(Topic)).
+    case subject_kind(Topic) of self -> Author;session -> Session end.
+-spec subject_kind(binary()) -> subject().
+subject_kind(Topic) -> maps:get(subject,topic(Topic)).
 wire_hex(Topic) ->
-    case kind(Topic) of device -> [{<<"subject">>,64}|?WIRE_HEX];_ -> ?WIRE_HEX end.
+    case subject_kind(Topic) of device -> [{<<"subject">>,64}|?WIRE_HEX];_ -> ?WIRE_HEX end.
 
 valid(Author,Subject,Topic,Value,Session) ->
     true=is_binary(Topic) andalso byte_size(Topic)=<160,
@@ -76,116 +102,126 @@ valid(Author,Subject,Topic,Value,Session) ->
 %% Subject, lifetime, validation, delivery and retention live with each topic.
 %% Most topics flow through the river and retain their newest revision.
 %% Local forwarding policy. Never trust a priority supplied on the wire.
-priority(<<"chat:",_/binary>>,_) -> 2;
-priority(_,_) -> 1.
+-spec priority(definition()) -> immediate | staggered.
+priority(#{kind := chat}) -> staggered;
+priority(_) -> immediate.
 
-delivery(Definition) -> maps:get(delivery,Definition,river).
+-spec delivery(definition()) -> delivery().
+delivery(Definition) -> maps:get(delivery,Definition,gossip).
+-spec forwarding(definition()) -> forwarding().
 forwarding(#{forwarding := Rule}) -> Rule;
 forwarding(Definition) ->
-    case delivery(Definition) of river -> always;_ -> until_handled end.
+    case delivery(Definition) of gossip -> always;_ -> until_handled end.
+-spec retained(definition()) -> boolean().
 retained(Definition) -> maps:get(retain,Definition,true).
 
+-spec topic(binary()) -> definition().
 %% One-shot orderly departure. Connected paths establish presence.
-topic(<<"here">>) -> #{subject => self,lifetime => 10000,delivery => neighbour,retain => false,now_only => true,
+topic(<<"here">>) -> #{kind => here,subject => self,lifetime => 10000,delivery => neighbour,retain => false,now_only => true,
     check => fun(false) -> ok end};
-topic(<<"playback">>) -> #{subject => self,lifetime => infinity,delivery => neighbour,check => fun playback/1};
+topic(<<"playback">>) -> #{kind => playback,subject => self,lifetime => infinity,delivery => neighbour,check => fun playback/1};
 topic(<<"publication:",Source/binary>>) when byte_size(Source)>0,byte_size(Source)=<128 ->
-    #{subject => self,lifetime => infinity,check => fun(V) -> publication(Source,V) end};
+    #{kind => publication,subject => self,lifetime => infinity,check => fun(V) -> publication(Source,V) end};
 %% Each request for fresh meters names when it was made, so each is news.
 %% The Automatic writer asks for delay summaries (ba_response_time): each renewal is news.
-topic(<<"watch_delay">>) -> #{subject => self,lifetime => 60000,news => true,check => fun(true) -> ok end};
+topic(<<"watch_delay">>) -> #{kind => watch_delay,subject => self,lifetime => 60000,news => true,check => fun(true) -> ok end};
 %% What the listeners add up to, as the Automatic writer sees them: a figure for the screen and the ratings.
-topic(<<"delays">>) -> #{subject => session,lifetime => 60000,news => true,check => fun delays/1};
-topic(<<"response">>) -> #{subject => session,lifetime => 160000,news => true,check => fun response/1};
+topic(<<"delays">>) -> #{kind => delays,subject => session,lifetime => 60000,news => true,check => fun delays/1};
+topic(<<"response">>) -> #{kind => response,subject => session,lifetime => 160000,news => true,check => fun response/1};
 %% The privileges this Device holds (PLAN 4d): a promise nobody checks.
-topic(<<"privileges">>) -> #{subject => self,lifetime => infinity,check => fun privileges/1};
+topic(<<"privileges">>) -> #{kind => privileges,subject => self,lifetime => infinity,check => fun privileges/1};
 %% Session settings a grant holder sets: the newest revision from any author stands.
-topic(<<"session_name">>) -> #{subject => session,lifetime => infinity,check => fun session_name/1};
+topic(<<"session_name">>) -> #{kind => session_name,subject => session,lifetime => infinity,check => fun session_name/1};
 %% Selecting Automatic again is a fresh calibration, even at the same budget.
-topic(<<"response_setting">>) -> #{subject => session,lifetime => infinity,news => true,check => fun response_setting/1};
+topic(<<"response_setting">>) -> #{kind => response_setting,subject => session,lifetime => infinity,news => true,check => fun response_setting/1};
 %% This Device would like a privilege, or a Session setting a grant holder
 %% writes. A grant holder answers; the wish stands until answered or asked again.
 topic(<<"wish:",What/binary>>) ->
-    #{subject => self,lifetime => infinity,news => true,forwarding => wish_forwarding(What),check => wish(What)};
+    #{kind => wish,subject => self,lifetime => infinity,news => true,forwarding => wish_forwarding(What),check => wish(What)};
 %% A grant holder's answer about one Device: held (given) or not (declined or
 %% taken back). The Device follows the newest answer from any author.
 topic(<<"privilege:",Wire/binary>>) ->
     true=ba_privileges:valid([Wire]),
-    #{subject => device,lifetime => infinity,news => true,check => fun privilege_answer/1};
+    #{kind => privilege,subject => device,lifetime => infinity,news => true,check => fun privilege_answer/1};
 %% A ban holder's word about one Device: banned or not. The newest record from
 %% any author stands for the Session; every Device refuses a banned Device's
 %% records. Its author keeps it across restarts (remember).
-topic(<<"ban">>) -> #{subject => device,lifetime => infinity,remember => true,check => fun ban/1};
+topic(<<"ban">>) -> #{kind => ban,subject => device,lifetime => infinity,remember => true,check => fun ban/1};
 %% Playback control of a Device's own system-audio publication, and its result.
 %% How a Device is doing (ba_rating), told to its neighbours only.
-topic(<<"rating">>) -> #{subject => self,lifetime => infinity,delivery => neighbour,check => fun rating/1};
+topic(<<"rating">>) -> #{kind => rating,subject => self,lifetime => infinity,delivery => neighbour,check => fun rating/1};
 topic(<<"playback_step">>) ->
-    #{subject => device,lifetime => 30000,news => true,now_only => true,check => fun(V) -> ba_playback_control:validate(V#{<<"kind">> => <<"playback_step">>}) end};
+    #{kind => playback_step,subject => device,lifetime => 30000,news => true,now_only => true,check => fun(V) -> ba_playback_control:validate(V#{<<"kind">> => <<"playback_step">>}) end};
 topic(<<"playback_result">>) ->
-    #{subject => device,lifetime => 60000,news => true,check => fun(V) -> ba_playback_control:validate(V#{<<"kind">> => <<"playback_result">>}) end};
+    #{kind => playback_result,subject => device,lifetime => 60000,news => true,check => fun(V) -> ba_playback_control:validate(V#{<<"kind">> => <<"playback_result">>}) end};
 %% A chat line, for an hour: a Device that joins later sees the last hour.
 topic(<<"chat:",Id/binary>>) when byte_size(Id)=:=32 ->
     true=ba_hex:valid(Id,32),
-    #{subject => session,lifetime => 3600000,check => fun chat/1};
+    #{kind => chat,subject => session,lifetime => 3600000,check => fun chat/1};
 %% A Device's direct path to one neighbour: its ICE credentials and candidates,
 %% and the neighbour's agent they answer (ba_direct_path). The newest one stands.
-topic(<<"path">>) -> #{subject => device,lifetime => 60000,delivery => setup,check => fun path/1};
+topic(<<"path">>) -> #{kind => path,subject => device,lifetime => 60000,delivery => setup,check => fun path/1};
 topic(<<"neighbour_search:",Search:32/binary>>) ->
     true=ba_hex:valid(Search,32),
-    #{subject => self,lifetime => ?SEARCH_MS,delivery => introduction,retain => false,check => fun(true) -> ok end};
+    #{kind => neighbour_search,subject => self,lifetime => ?SEARCH_MS,delivery => introduction,retain => false,check => fun(true) -> ok end};
 topic(<<"neighbour_callback:",Search:32/binary>>) ->
     true=ba_hex:valid(Search,32),
-    #{subject => device,lifetime => ?SEARCH_MS,delivery => setup,retain => false,check => fun path/1};
-topic(<<"neighbour">>) -> #{subject => device,lifetime => ?NEIGHBOUR_REQUEST_MS,delivery => neighbour,retain => false,check => fun neighbour_value/1};
+    #{kind => neighbour_callback,subject => device,lifetime => ?SEARCH_MS,delivery => setup,retain => false,check => fun path/1};
+topic(<<"neighbour">>) -> #{kind => neighbour,subject => device,lifetime => ?NEIGHBOUR_REQUEST_MS,delivery => neighbour,retain => false,check => fun neighbour_value/1};
 %% Stream setup, direct between the two Devices (ba_stream_format): a
 %% listener's endpoint for one attempt at a publisher's source, and the
 %% publisher's answer; null means the listener stopped.
 topic(<<"listen:",Source/binary>>) when byte_size(Source)>0,byte_size(Source)=<161 ->
-    #{subject => device,lifetime => infinity,delivery => addressed,retain => false,check => fun ba_stream_format:check_listen/1};
+    #{kind => listen,subject => device,lifetime => infinity,delivery => addressed,retain => false,check => fun ba_stream_format:check_listen/1};
 topic(<<"stream:",Source/binary>>) when byte_size(Source)>0,byte_size(Source)=<161 ->
-    #{subject => device,lifetime => infinity,delivery => addressed,retain => false,check => fun ba_stream_format:check_stream/1};
+    #{kind => stream,subject => device,lifetime => infinity,delivery => addressed,retain => false,check => fun ba_stream_format:check_stream/1};
 topic(<<"flow:",Source/binary>>) when byte_size(Source)>0,byte_size(Source)=<161 ->
-    #{subject => device,lifetime => 60000,delivery => addressed,retain => false,check => fun ba_stream_format:check_flow/1};
+    #{kind => flow,subject => device,lifetime => 60000,delivery => addressed,retain => false,check => fun ba_stream_format:check_flow/1};
 topic(<<"observation:",Source/binary>>) when byte_size(Source)>0,byte_size(Source)=<161 ->
-    #{subject => device,lifetime => 60000,delivery => addressed,retain => false,check => fun ba_stream_format:check_observation/1};
+    #{kind => observation,subject => device,lifetime => 60000,delivery => addressed,retain => false,check => fun ba_stream_format:check_observation/1};
 topic(<<"seek:",Source/binary>>) when byte_size(Source)>0,byte_size(Source)=<161 ->
-    #{subject => device,lifetime => 60000,delivery => addressed,retain => false,check => fun ba_stream_format:check_seek/1};
+    #{kind => seek,subject => device,lifetime => 60000,delivery => addressed,retain => false,check => fun ba_stream_format:check_seek/1};
 topic(<<"feed:",Source/binary>>) when byte_size(Source)>0,byte_size(Source)=<161 ->
-    #{subject => device,lifetime => 60000,delivery => addressed,retain => false,check => fun ba_stream_format:check_feed/1};
+    #{kind => feed,subject => device,lifetime => 60000,delivery => addressed,retain => false,check => fun ba_stream_format:check_feed/1};
 %% Whether a Device's promise on Promise, at the revision named, was kept,
 %% addressed to that Device. Bound to a revision, it never misleads later.
 topic(<<"kept:",Promise/binary>>) ->
     #{subject := self,lifetime := infinity}=topic(Promise),
-    #{subject => device,lifetime => infinity,check => fun kept/1};
+    #{kind => kept,subject => device,lifetime => infinity,check => fun kept/1};
 %% Bounded session-wide requests and their signed, per-author answers.
 topic(<<"collect_request:",Id/binary>>) when byte_size(Id)=:=32 ->
     true=ba_hex:valid(Id,32),
-    #{subject => session,lifetime => ba_quiescence:max_ms(),now_only => true,route => true,check => fun ba_quiescence:valid_request/1};
+    #{kind => collect_request,subject => session,lifetime => ba_quiescence:max_ms(),now_only => true,route => true,check => fun ba_quiescence:valid_request/1};
 %% A standing request for graph reports (ba_watch); each renewal is a new revision, so it picks the route again.
 topic(<<"watch_graph:",Id/binary>>) when byte_size(Id)=:=32 ->
     true=ba_hex:valid(Id,32),
-    #{subject => self,lifetime => ba_quiescence:max_ms(),news => true,route => true,check => fun ba_watch:valid/1};
+    #{kind => watch_graph,subject => self,lifetime => ba_quiescence:max_ms(),news => true,route => true,check => fun ba_watch:valid/1};
 topic(<<"collect_answer:",Id/binary>>) when byte_size(Id)=:=32 ->
     true=ba_hex:valid(Id,32),
-    #{subject => device,lifetime => ba_quiescence:max_ms(),delivery => addressed,retain => false,now_only => true,check => fun ba_quiescence:valid_answer/1};
+    #{kind => collect_answer,subject => device,lifetime => ba_quiescence:max_ms(),delivery => addressed,retain => false,now_only => true,check => fun ba_quiescence:valid_answer/1};
 topic(<<"collect_answer:",Id:32/binary,":",N/binary>>) when byte_size(N)>0,byte_size(N)=<2 ->
     true=ba_hex:valid(Id,32),Block=binary_to_integer(N),
     true=Block>=0 andalso Block<32 andalso N=:=integer_to_binary(Block),
-    #{subject => device,lifetime => ba_quiescence:max_ms(),delivery => addressed,retain => false,now_only => true,check => fun ba_quiescence:valid_graph_block/1};
+    #{kind => collect_answer,subject => device,lifetime => ba_quiescence:max_ms(),delivery => addressed,retain => false,now_only => true,check => fun ba_quiescence:valid_graph_block/1};
 %% A read of one Device's private state (ba_reads), addressed to it.
 topic(<<"request:",Id/binary>>) when byte_size(Id)=:=32 ->
     true=ba_hex:valid(Id,32),
-    #{subject => device,lifetime => 60000,delivery => addressed,now_only => true,check => fun ba_requests:valid/1};
+    #{kind => request,subject => device,lifetime => 60000,delivery => addressed,now_only => true,check => fun ba_requests:valid/1};
 %% One block of an answer to a read (ba_reads): never kept, so its lifetime
 %% only bounds how late it may arrive.
 topic(<<"answer:",Id:32/binary,":",N/binary>>) when byte_size(N)>0,byte_size(N)=<2 ->
     true=ba_hex:valid(Id,32),true=binary_to_integer(N)<32,
-    #{subject => device,lifetime => 60000,delivery => addressed,retain => false,check => fun answer/1}.
+    #{kind => answer,subject => device,lifetime => 60000,delivery => addressed,retain => false,check => fun answer/1}.
 
 ban(#{<<"banned">> := Banned}=V) when map_size(V)=:=1,is_boolean(Banned) -> ok.
 neighbour_value(#{<<"join">> := Join,<<"decision">> := Decision}=V) when map_size(V)=:=2 ->
     true=ba_hex:valid(Join,32),
-    true=lists:member(Decision,[<<"request">>,<<"accepted">>,<<"full">>]),ok.
+    _=decision(Decision),ok.
+
+-spec decision(binary()) -> decision().
+decision(<<"request">>) -> request;
+decision(<<"accepted">>) -> accepted;
+decision(<<"full">>) -> full.
 
 answer(#{<<"data">> := Data,<<"more">> := More}=V) when map_size(V)=:=2,is_binary(Data),byte_size(Data)=<760,is_boolean(More) -> ok.
 path(#{<<"ufrag">> := U,<<"pwd">> := P,<<"candidates">> := Cs,<<"to">> := To}=V) when map_size(V)=:=4 ->

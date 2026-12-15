@@ -10,6 +10,8 @@
 -behaviour(gen_server).
 -export([start_link/0,rate/1,wire/1,valid/1,words/1]).
 -export([init/1,handle_call/3,handle_cast/2,handle_info/2]).
+-type rating() :: #{delay := quick | average | slow | unknown,
+                    availability := free | working | busy}.
 -define(TICK_MS,3000).
 -define(HISTORY,5).
 -define(DELAY,[quick,average,slow]).
@@ -33,6 +35,7 @@ availability(Lag,Queue) ->
     if Lag<100,Queue<100 -> free;Lag<500,Queue<1000 -> working;true -> busy end.
 
 %% The enums as sent: the position of each word. A Device that is not listening has no delay.
+-spec wire(rating()) -> map().
 wire(#{delay := Delay,availability := Availability}) ->
     Known=#{<<"availability">> => code(?AVAILABILITY,Availability)},
     case Delay of unknown -> Known;_ -> Known#{<<"delay">> => code(?DELAY,Delay)} end.
@@ -48,8 +51,9 @@ valid(_) -> false.
 
 %% What the screen shows: each code as its word.
 words(Wire) ->
-    maps:from_list([{binary_to_atom(K),lists:nth(V+1,case K of <<"delay">> -> ?DELAY;<<"availability">> -> ?AVAILABILITY end)}
-                    || K := V <- Wire]).
+    maps:from_list([word(K,V) || K := V <- Wire]).
+word(<<"delay">>,V) -> {delay,lists:nth(V+1,?DELAY)};
+word(<<"availability">>,V) -> {availability,lists:nth(V+1,?AVAILABILITY)}.
 
 code(List,Word) -> length(lists:takewhile(fun(W) -> W=/=Word end,List)).
 

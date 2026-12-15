@@ -1,0 +1,101 @@
+# Session communication
+
+Draft for review, 2026-12-15. The first section proposes a boundary for
+eventual extraction into a separate library. The inventory describes today's code.
+
+## What a Device asks for
+
+* **Publish** information to neighbours or the Session.
+* **Request** work or information from neighbours or any suitable provider
+  in the Session. A request can name a subject without choosing a provider.
+* **Answer** using the opaque handle supplied with the request.
+
+For example, “find one provider of this service within five seconds” lets
+the communication layer choose where to search and how far to spread the
+question. “Ask my neighbours to perform this work” explicitly limits who
+may act. Forwarding a question never grants permission to do the work.
+
+Zero answers are possible. The caller chooses when to finish, such as the
+first acceptable answer, a number of distinct responders, a quiet interval
+or a deadline. The library owns timers, cancellation, duplicate suppression
+and late replies. Return the answers so far and the reason for stopping.
+Silence proves neither absence nor completeness. A renewable lease allows
+repeated answers. Define whether a count means responders or individual
+updates before supporting both.
+
+**Session** supplies admission, identity and authentication. **Discovery**
+finds peers and providers. **Gossip** distributes shared records. Requests
+use these services and can also travel directly. The Device owns the meaning
+of a message, consent, and what constitutes an acceptable result. After
+validation, equivalent messages have the same application behaviour on
+every permitted route. The library may hide routes and peer addresses.
+It must expose verified authorship when the application decision requires it.
+
+Only combine answers when the caller specifies a merge rule. A maximum
+tolerates repeated identical inputs. A sum needs disjoint contributions or
+deduplication. Losing the individual identities limits what can be verified.
+
+## Current signed records
+
+The [topic definitions](../src/network/gossip/ba_gossip_record.erl) map binary
+wire topics to 32 typed atom kinds. Only fixed patterns select atoms. Dynamic
+IDs remain binary. Both forms of collect_answer share one kind and have
+separate validators. [Delivery](../src/network/gossip/ba_gossip.erl) uses
+`gossip` internally and keeps the existing `river` frame on the wire.
+Suffixes are omitted.
+The table groups topics by behaviour. Retention here means in memory while
+live, independent of saving across restarts.
+
+| Topics | Delivery | Behaviour |
+|---|---|---|
+| publication, privileges | Gossip | Author's latest declaration |
+| session_name, response_setting, ban | Gossip | Decisions about a Session or Device |
+| response, delays, kept | Gossip | Measurements, summary, evidence about a specific revision |
+| chat | Gossip | One record per message ID for an hour |
+| wish | Gossip | Privilege requests propagate until handled. Setting requests propagate normally |
+| privilege | Gossip | Decision about a named Device |
+| playback_step, playback_result | Gossip | Targeted action and result, retained for 30 and 60 seconds respectively |
+| collect_request | Gossip | One collection with a deadline |
+| watch_graph, watch_delay | Gossip | Renewable requests for individual reports or merged measurements |
+| collect_answer | Addressed | Individual answer or graph block via the request's return path |
+| request, answer | Addressed | Retained read request and transient answer blocks |
+| rating, playback | Neighbour | Latest state until path closure |
+| here, neighbour | Neighbour | Transient departure or admission exchange |
+| neighbour_search | Introduction | Bounded forwarding of the original signed search |
+| path, neighbour_callback | Setup | Retained connection offer or transient callback |
+| seek, feed, listen, stream, flow, observation | Addressed | Transient stream signalling |
+
+Promises and observations describe intent. The code also carries actions,
+questions and replies. The wire has no exhaustive promise/observation tag.
+Topic definitions already enumerate subject, delivery, forwarding, retention,
+lifetime and validation. Keep those independent. A Device subject alone
+does not imply private delivery.
+
+**Brute gossip** forwards full records with duplicate suppression.
+**Optimized gossip** may substitute fingerprints on selected links per
+author. Both aim to distribute the same live state. Only retained,
+always-forwarded gossip without the current-runtime restriction qualifies.
+For example, playback_step and collect_request use brute gossip.
+Chat has a separate staggered forwarding path. New links and periodic
+repair use digest, offer and want for eligible state. Announce and prune
+adjust transmission. These frames and the neighbour delay summary (fold)
+are outside the signed topic list. Timing, expiry and loss can affect which
+updates arrive. Equivalence under failures remains unverified.
+
+## What newest means today
+
+1. Retained records compete by (author, subject, topic). Ordinary local
+   revisions use the greater of UTC milliseconds and the previous revision
+   plus one. Response time can supply its own revision.
+2. A higher revision replaces a lower one. Equal revisions are treated as
+   duplicates. Different contents under the same key and revision could
+   therefore leave two receivers with different first arrivals.
+3. Across authors, `newest/2` selects the greatest live revision and then
+   the greatest author ID. `values/1` builds a map in table traversal order.
+   Its comment promises newest, but it does not compare competing authors.
+   Check callers before relying on it for shared subjects.
+
+First conformance cases to specify are opposite arrival orders, equal
+revisions, expiry during repair, and a request whose return path breaks.
+Compare observable results under the same delivery assumptions. A request
+ID correlates replies. It provides neither anonymity nor authority.

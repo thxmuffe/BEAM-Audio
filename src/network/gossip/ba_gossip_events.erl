@@ -56,7 +56,7 @@ deliver(#{author := A,topic := <<"chat:",Id/binary>>,value := #{<<"text">> := Te
         Chat -> Chat ! {chat_line,A,Id,Text,R div 1000},ok
     end;
 deliver(#{author := A,topic := <<"collect_request:",Id/binary>>,value := V}) ->
-    ba_quiescence:request(A,Id,V);
+    ba_quiescence:request(A,Id,ba_quiescence:decode_kind(maps:get(<<"kind">>,V)),maps:get(<<"expires_ms">>,V));
 deliver(#{author := A,topic := <<"collect_answer:",Id/binary>>,value := #{<<"name">> := _}=V}) ->
     ba_quiescence:answer(A,Id,V);
 %% Whichever asked for the graph takes its blocks; the other ignores them.
@@ -67,7 +67,7 @@ deliver(#{author := A,topic := <<"watch_graph:",Id/binary>>,value := V}) -> ba_w
 deliver(#{author := A,topic := <<"request:",_/binary>>,value := V,revision := R}) ->
     ba_requests:deliver(A,V,R);
 deliver(#{author := A,topic := <<"neighbour">>,value := #{<<"join">> := Join,<<"decision">> := Decision}}) ->
-    session({neighbour,A,Join,Decision});
+    session({neighbour,A,Join,ba_gossip_record:decision(Decision)});
 deliver(#{topic := <<"kept:",Promise/binary>>,value := #{<<"kept">> := false,<<"revision">> := Seen}}) ->
     keeper(Promise,Seen);
 deliver(#{topic := <<"kept:",_/binary>>}) -> ok;

@@ -120,7 +120,7 @@ handle_info({report,{Asker,Id}=Key},#{held := Held}=S) ->
         {ok,#{until := Until,interval := Interval}} ->
             case erlang:system_time(millisecond)<Until of
                 true ->
-                    ba_quiescence:request(Asker,Id,#{<<"kind">> => <<"monitor_graph">>,<<"expires_ms">> => Until}),
+                    ba_quiescence:request(Asker,Id,monitor_graph,Until),
                     erlang:send_after(Interval,self(),{report,Key}),{noreply,S};
                 false -> {noreply,S#{held := maps:remove(Key,Held)}}
             end;

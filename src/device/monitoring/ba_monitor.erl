@@ -23,7 +23,7 @@ snapshot(#{metrics := Metrics}=Options) when is_boolean(Metrics) ->
     end,
     {ReadRows,Present}=case maps:get(state,Session) of
         authorized ->
-            {ok,Replies}=ba_quiescence:collect(<<"monitor">>,Idle,Max,
+            {ok,Replies}=ba_quiescence:collect(monitor,Idle,Max,
                 case GraphRead of undefined -> reply_limit(Limit);_ -> infinity end),
             Heard=maps:from_list([{maps:get(id,Row),Row#{state => ok}} || Row <- Replies]),
             Peers=lists:sort(maps:keys(Heard))--[Self],

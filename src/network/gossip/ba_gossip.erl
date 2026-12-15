@@ -258,6 +258,7 @@ cast(Message) -> gen_server:cast(ba_session_scope:ref(?MODULE),Message).
 
 introduce(Peer,Search) -> cast({introduce,Peer,Search}).
 continue_wish(From,Device,Wire,Rev) -> cast({continue_wish,From,Device,Wire,Rev}).
+-spec neighbour(binary(),binary(),ba_gossip_record:decision()) -> ok.
 neighbour(Peer,Join,Decision) -> cast({neighbour,Peer,Join,Decision}).
 path(Peer,Value,Via) -> cast({path,Peer,Value,Via}).
 path_closed(Peer) -> cast({path_closed,Peer}).
@@ -325,7 +326,7 @@ sign_revision(Subject,Topic,Value,Via,Rev,#{id := Id,context := C}=S) ->
                 false -> S
             end,
             case ba_gossip_record:delivery(Definition) of
-                river -> case should_forward(Record,Definition) of
+                gossip -> case should_forward(Record,Definition) of
                     true -> push(<<"river">>,published,Record,ba_direct_path:connected(),Ready);
                     false -> Ready
                 end;
@@ -373,7 +374,7 @@ handle_cast({response_setting,Value,Rev},#{context := #{session := Session}}=S) 
     {noreply,sign_revision(Session,<<"response_setting">>,Value,reception,Rev,S)};
 handle_cast({make,Subject,Topic,Value},S) -> {noreply,make(Subject,Topic,Value,S)};
 handle_cast({fold,Peer,Summary},S) ->
-    repair_send(Peer,<<"fold">>,ba_cose:encode(ba_fold:to_wire(Summary)),S),
+    repair_send(Peer,fold,ba_cose:encode(ba_fold:to_wire(Summary)),S),
     {noreply,S};
 handle_cast({renew,Topic,Seen},S) -> {noreply,renew_own(Topic,Seen,S)};
 handle_cast({path,Peer,Value,{callback,Search}},S) ->
@@ -396,7 +397,7 @@ handle_cast({continue_wish,From,Device,Wire,Rev},#{records := Records}=S) ->
     end,
     {noreply,S};
 handle_cast({neighbour,Peer,Join,Decision},S) ->
-    Packet=ephemeral(Peer,<<"neighbour">>,#{<<"join">> => Join,<<"decision">> => Decision},S),
+    Packet=ephemeral(Peer,<<"neighbour">>,#{<<"join">> => Join,<<"decision">> => atom_to_binary(Decision)},S),
     _=send_record(Peer,frame(<<"neighbour">>,Packet),S),
     {noreply,S};
 handle_cast({direct,Device,Topic,Value},S) ->
@@ -407,12 +408,12 @@ handle_cast(_,S) -> {noreply,S}.
 %% Transport counters are mirrored in bounded batches by their owner; the
 %% graph itself has no sampler and does no network work.
 handle_info(flush_outbox,#{outbox := Box}=S) ->
-    [[repair_send(Peer,Kind,iolist_to_binary(Chunk),S) || Chunk <- chunks(Items,case Kind of <<"prune">> -> 32;_ -> 64 end)]
+    [[repair_send(Peer,Kind,iolist_to_binary(Chunk),S) || Chunk <- chunks(Items,case Kind of prune -> 32;_ -> 64 end)]
         || {{Kind,Peer},Items} <- maps:to_list(Box)],
     {noreply,S#{outbox := #{}}};
 handle_info({graft,Fp},#{waiting := Waiting,river_fp := Known}=S) ->
     case maps:take(Fp,Waiting) of
-        {Peer,Rest} -> [repair_send(Peer,<<"want">>,Fp,S) || not is_map_key(Fp,Known)],{noreply,S#{waiting := Rest}};
+        {Peer,Rest} -> [repair_send(Peer,want,Fp,S) || not is_map_key(Fp,Known)],{noreply,S#{waiting := Rest}};
         error -> {noreply,S}
     end;
 handle_info({forward,Packet},#{deferred := Pending,river_packets := Index,records := R,banned := B}=S) ->
@@ -440,13 +441,13 @@ handle_info({datagram,Peer,Sealed},S) -> datagram(udp,Peer,Sealed,S);
 %% that sends none within GREET_MS may be older and still needs the full greeting.
 handle_info({path_connected,Peer},#{context := C,greeting := G}=S) when C=/=undefined ->
     erlang:send_after(?GREET_MS,self(),{greet,Peer}),
-    repair_send(Peer,<<"digest">>,digest(inventory(S)),S),
+    repair_send(Peer,digest,digest(inventory(S)),S),
     {noreply,S#{greeting := G#{Peer => true}}};
 handle_info({greet,Peer},#{greeting := G}=S) when is_map_key(Peer,G) ->
     {noreply,greet(Peer,S#{greeting := maps:remove(Peer,G)})};
 handle_info({greet,_},S) -> {noreply,S};
 %% Still missing records after asking: compare again.
-handle_info({resync,Peer},S) -> repair_send(Peer,<<"digest">>,digest(inventory(S)),S),{noreply,S};
+handle_info({resync,Peer},S) -> repair_send(Peer,digest,digest(inventory(S)),S),{noreply,S};
 handle_info({reception_event,_,connected},#{setup_pending := Pending}=S) ->
     {noreply,maps:fold(fun send_setup/3,S,Pending)};
 handle_info({expire_introduction,Attempt},#{introductions := Routes}=S) ->
@@ -464,7 +465,7 @@ greet(Peer,#{id := Id,records := R}=S) ->
            ba_gossip_record:alive(T,maps:get(value,Record),Rev,Now), Definition <- [ba_gossip_record:topic(T)],
            Kind <- greeting(ba_gossip_record:delivery(Definition),A=:=Id),should_forward(Record,Definition)],
     S.
-greeting(river,_) -> [<<"river">>];
+greeting(gossip,_) -> [<<"river">>];
 greeting(neighbour,true) -> [<<"neighbour">>];
 greeting(_,_) -> [].
 
@@ -504,7 +505,7 @@ check_neighbour(#{banned := Banned}=S) ->
     case lists:dropwhile(fun(P) -> P=<Last end,Peers) ++ Peers of
         [] -> S;
         [Peer|_] ->
-            repair_send(Peer,<<"digest">>,digest(inventory(S)),S),
+            repair_send(Peer,digest,digest(inventory(S)),S),
             S#{last_checked => Peer}
     end.
 
@@ -524,7 +525,9 @@ digest(Index) -> fingerprint(lists:sort(maps:keys(Index))).
 
 %% A random window avoids starving older records when the inventory exceeds
 %% one datagram. Bound each exchange to 64 fingerprints and eight replays.
-repair(<<"digest">>,Hash,Peer,S) when byte_size(Hash)=:=16 ->
+-type repair_kind() :: digest | offer | want | fold | announce | prune.
+-spec repair(repair_kind(),binary(),binary(),map()) -> map().
+repair(digest,Hash,Peer,S) when byte_size(Hash)=:=16 ->
     Index=inventory(S),
     case map_size(Index)>0 andalso digest(Index)=/=Hash of
         true ->
@@ -532,39 +535,41 @@ repair(<<"digest">>,Hash,Peer,S) when byte_size(Hash)=:=16 ->
             Start=rand:uniform(length(Keys)),
             %% All of it when it fits four datagrams (256 records), a random stretch of that size beyond.
             Offer=lists:sublist(Keys++Keys,Start,min(256,length(Keys))),
-            [repair_send(Peer,<<"offer">>,iolist_to_binary(Page),S) || Page <- chunks(Offer,64)];
+            [repair_send(Peer,offer,iolist_to_binary(Page),S) || Page <- chunks(Offer,64)];
         false -> ok
     end,
     S#{greeting := maps:remove(Peer,maps:get(greeting,S))};
-repair(<<"offer">>,Ids,Peer,S) when byte_size(Ids)=<1024 ->
+repair(offer,Ids,Peer,S) when byte_size(Ids)=<1024 ->
     Index=inventory(S),
     Missing=[Id || <<Id:16/binary>> <= Ids,not is_map_key(Id,Index)],
     %% Ask for all of it, eight to a frame (the size every version takes), and compare again.
-    [repair_send(Peer,<<"want">>,iolist_to_binary(Want),S) || Want <- chunks(Missing,8)],
+    [repair_send(Peer,want,iolist_to_binary(Want),S) || Want <- chunks(Missing,8)],
     [erlang:send_after(?RESYNC_MS,self(),{resync,Peer}) || Missing=/=[]],
     S;
 %% A neighbour's delay summary (ba_fold), for the Watch this Device answered through it.
-repair(<<"fold">>,Data,Peer,S) when byte_size(Data)=<256 ->
+repair(fold,Data,Peer,S) when byte_size(Data)=<256 ->
     try ba_watch:folded(Peer,ba_fold:from_wire(ba_cose:decode(Data))) catch _:_ -> ok end,S;
 %% Whoever asks for a record is a neighbour its author's records must reach in full.
-repair(<<"want">>,Ids,Peer,#{tree := Tree,river_packets := Packets}=S) when byte_size(Ids)=<128 ->
+repair(want,Ids,Peer,#{tree := Tree,river_packets := Packets}=S) when byte_size(Ids)=<128 ->
     Index=inventory(S),
     Served=[maps:get(Id,Index) || Id <- lists:usort([I || <<I:16/binary>> <= Ids]),is_map_key(Id,Index)],
-    [repair_send(Peer,<<"river">>,Packet,S) || Packet <- Served],
+    [repair_send(Peer,river,Packet,S) || Packet <- Served],
     S#{tree := lists:foldl(fun(Packet,Acc) ->
         {Author,_,_}=maps:get(Packet,Packets),ba_gossip_tree:graft(Author,Peer,Acc) end,Tree,Served)};
 %% Fingerprints of records Peer has; those not here by the time the timer fires are asked for.
-repair(<<"announce">>,Ids,Peer,#{waiting := Waiting,river_fp := Known}=S) when byte_size(Ids)=<1024 ->
+repair(announce,Ids,Peer,#{waiting := Waiting,river_fp := Known}=S) when byte_size(Ids)=<1024 ->
     Fresh=[Id || <<Id:16/binary>> <= Ids,not is_map_key(Id,Known),not is_map_key(Id,Waiting)],
     Room=lists:sublist(Fresh,max(0,?MAX_WAITING-map_size(Waiting))),
     [erlang:send_after(?GRAFT_MS,self(),{graft,Id}) || Id <- Room],
     S#{waiting := lists:foldl(fun(Id,Acc) -> Acc#{Id => Peer} end,Waiting,Room)};
 %% Peer already has these authors' records another way: send it fingerprints only.
-repair(<<"prune">>,Authors,Peer,#{tree := Tree}=S) when byte_size(Authors) rem 32=:=0,byte_size(Authors)=<1024 ->
+repair(prune,Authors,Peer,#{tree := Tree}=S) when byte_size(Authors) rem 32=:=0,byte_size(Authors)=<1024 ->
     S#{tree := lists:foldl(fun(Author,Acc) -> ba_gossip_tree:prune(binary:encode_hex(Author),Peer,Acc) end,
                            Tree,[Author || <<Author:32/binary>> <= Authors])}.
 
-repair_send(Peer,Kind,Data,S) ->
+-spec repair_send(binary(),repair_kind() | river,binary(),map()) -> ok.
+repair_send(Peer,Action,Data,S) ->
+    Kind=atom_to_binary(Action),
     Sealed=seal(frame(Kind,Data),S),
     case send_datagram(Peer,Sealed) of
         ok -> kind_count(<<"repair">>,Kind,1,byte_size(Sealed)),
@@ -583,7 +588,8 @@ receive_packet(udp,Peer,#{<<"kind">> := Kind,<<"record">> := Data}=M,#{banned :=
               (Kind=:= <<"prune">> andalso byte_size(Data) rem 32=:=0 andalso byte_size(Data)=<1024)) ->
     case lists:member(Peer,ba_direct_path:connected()) of
         %% A sealed check from a connected Device is hearing it, even when nothing else is published.
-        true -> heard_from(Peer,repair(Kind,Data,Peer,S));
+        %% The guard above admits only the six literal repair names.
+        true -> heard_from(Peer,repair(binary_to_existing_atom(Kind),Data,Peer,S));
         false -> rejected(S)
     end;
 receive_packet(udp,Peer,#{<<"kind">> := <<"river">>,<<"record">> := Packet}=M,S) when map_size(M)=:=2 ->
@@ -630,7 +636,7 @@ checked_record(river,Packet,_,Now,#{river_packets := Packets,records := Records}
     end;
 checked_record(_,Packet,C,Now,_) -> ba_gossip_record:check(Packet,C,Now).
 
-receive_record(river,river,Peer,Packet,Record,Definition,S) ->
+receive_record(river,gossip,Peer,Packet,Record,Definition,S) ->
     receive_local(Peer,Packet,Record,Definition,undefined,heard_from(Peer,S));
 receive_record(control,setup,Peer,Packet,#{subject := Id,author := Peer}=Record,Definition,#{id := Id}=S) ->
     receive_local(Peer,Packet,Record,Definition,reception,S);
@@ -679,15 +685,15 @@ keep(Peer,Packet,#{author := A,subject := Subj,topic := Topic,revision := Rev}=R
 applied(_,_,_,#{author := Id},_,_,#{id := Id}=S) -> S;
 applied(Peer,Key,Packet,#{author := Author,subject := Subj,revision := Rev}=Record,Definition,Via,#{id := Id}=S) ->
     Delivery=ba_gossip_record:delivery(Definition),
-    [remember_river_activity(Author,Rev) || Delivery=:=river],
+    [remember_river_activity(Author,Rev) || Delivery=:=gossip],
     case {Delivery,ba_gossip_record:forwarding(Definition)} of
-        {river,until_handled} ->
+        {gossip,until_handled} ->
             [ba_gossip_events:consider(Record,Peer) || should_forward(Record,Definition)],S;
         {_,_} ->
             Next=case Delivery of
-                river ->
+                gossip ->
                     case should_forward(Record,Definition) of
-                        true -> forward_river(Peer,Record#{packet => Packet},S);
+                        true -> forward_river(Peer,Record#{packet => Packet},Definition,S);
                         false -> S
                     end;
                 neighbour -> remember_neighbour(Peer,Key,S);
@@ -848,11 +854,11 @@ kind_stats() ->
 %% Send the first copies immediately. A duplicate during the short delay
 %% proves that neighbour already has this exact signed record. Silent links
 %% still get a copy, including a sole bridge to another part of the Session.
-forward_river(From,#{topic := Topic,value := V,packet := Packet}=Record,S) ->
+forward_river(From,#{packet := Packet}=Record,Definition,S) ->
     Peers=ba_direct_path:connected()--[From],
-    {Count,Delay}=case ba_gossip_record:priority(Topic,V) of
-        1 -> {length(Peers),0};
-        2 -> {2,20}
+    {Count,Delay}=case ba_gossip_record:priority(Definition) of
+        immediate -> {length(Peers),0};
+        staggered -> {2,20}
     end,
     case length(Peers)=<Count of
         true -> push(<<"river">>,forwarded,Record,Peers,S);
@@ -873,21 +879,22 @@ push(Kind,Action,#{author := Author,topic := Topic,packet := Packet}=Record,Peer
         false -> []
     end,
     send_copies(Kind,Action,Record,Peers--Lazy,S),
-    lists:foldl(fun(Peer,Acc) -> queue(<<"announce">>,Peer,fingerprint(Packet),Acc) end,S,Lazy).
+    lists:foldl(fun(Peer,Acc) -> queue(announce,Peer,fingerprint(Packet),Acc) end,S,Lazy).
 
 %% Only what a neighbour can ask for again (inventory/1).
 lazy_ok(Definition) ->
-    ba_gossip_record:delivery(Definition)=:=river andalso ba_gossip_record:retained(Definition) andalso
+    ba_gossip_record:delivery(Definition)=:=gossip andalso ba_gossip_record:retained(Definition) andalso
     ba_gossip_record:forwarding(Definition)=:=always andalso not maps:get(now_only,Definition,false).
 
 %% Peer sent a record this Device already has: its author's records need not come in full.
 prune_duplicate(Peer,#{author := Author},Definition,S) ->
     case lazy_ok(Definition) of
-        true -> queue(<<"prune">>,Peer,binary:decode_hex(Author),S);
+        true -> queue(prune,Peer,binary:decode_hex(Author),S);
         false -> S
     end.
 
 %% Small messages to one neighbour wait a moment and go out together.
+-spec queue(announce | prune,binary(),binary(),map()) -> map().
 queue(Kind,Peer,Item,#{outbox := Box}=S) ->
     [erlang:send_after(?ANNOUNCE_MS,self(),flush_outbox) || map_size(Box)=:=0],
     S#{outbox := maps:update_with({Kind,Peer},fun(Items) -> lists:usort([Item|Items]) end,[Item],Box)}.
@@ -1011,7 +1018,7 @@ store(Key,Record,S0) ->
     RestFps=remove_fingerprint(Key,R,Fps),
     #{topic := Topic,packet := Packet}=Record,
     {Index,Known}=case ba_gossip_record:delivery(ba_gossip_record:topic(Topic)) of
-        river -> {Rest#{Packet => Key},RestFps#{fingerprint(Packet) => Packet}};
+        gossip -> {Rest#{Packet => Key},RestFps#{fingerprint(Packet) => Packet}};
         _ -> {Rest,RestFps}
     end,
     Next=ban_changed(Record,S#{records := R#{Key => Record},river_packets := Index,river_fp := Known}),

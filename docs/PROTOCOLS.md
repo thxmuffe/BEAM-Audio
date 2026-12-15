@@ -1,5 +1,9 @@
 # BEAM Audio protocols
 
+See the [communication draft](COMMUNICATION.md) for the current topic map,
+revision rules and proposed Device interface. The frame table below predates
+`announce`, `prune` and `fold`.
+
 Companion to [DESIGN.md](DESIGN.md). Draft for review; derived from the source of
 2026-12-09. It holds every protocol in one place: the Device protocol (1–3: byte-level formats, key
 derivations, rights rules), the Reception boundary (4) and the timers and deadlines (5) that the design

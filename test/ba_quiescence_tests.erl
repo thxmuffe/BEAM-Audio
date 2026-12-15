@@ -7,7 +7,7 @@ session_wide_requests_keep_only_the_first_500_answers_test() ->
     Id= <<"REQUEST">>,Expires=erlang:system_time(millisecond)+60000,
     Self=binary:copy(<<"0">>,64),Tag=make_ref(),
     Timer=erlang:start_timer(60000,self(),idle),Max=erlang:start_timer(60000,self(),deadline),
-    C=#{from => {self(),Tag},kind => <<"devices">>,limit => 500,rows => #{Self => #{id => Self,name => <<"self">>}},
+    C=#{from => {self(),Tag},kind => devices,limit => 500,rows => #{Self => #{id => Self,name => <<"self">>}},
         blocks => #{},timer => Timer,max => Max,idle => 2000,
         deadline => erlang:monotonic_time(millisecond)+60000,expires => Expires},
     Answer=fun(N,State) ->
@@ -21,9 +21,9 @@ session_wide_requests_keep_only_the_first_500_answers_test() ->
 
 partial_reads_the_newest_running_collection_of_a_kind_test() ->
     Row=fun(Id) -> #{id => Id} end,
-    Running=#{<<"a">> => #{kind => <<"monitor_graph">>,deadline => 10,rows => #{<<"x">> => Row(<<"x">>)}},
-              <<"b">> => #{kind => <<"monitor_graph">>,deadline => 20,rows => #{<<"x">> => Row(<<"x">>),<<"y">> => Row(<<"y">>)}},
-              <<"c">> => #{kind => <<"devices">>,deadline => 5,rows => #{<<"z">> => Row(<<"z">>)}}},
-    ?assertEqual([Row(<<"x">>),Row(<<"y">>)],ba_quiescence:newest(<<"monitor_graph">>,Running)),
-    ?assertEqual([Row(<<"z">>)],ba_quiescence:newest(<<"devices">>,Running)),
-    ?assertEqual([],ba_quiescence:newest(<<"monitor_graph">>,#{})).
+    Running=#{<<"a">> => #{kind => monitor_graph,deadline => 10,rows => #{<<"x">> => Row(<<"x">>)}},
+              <<"b">> => #{kind => monitor_graph,deadline => 20,rows => #{<<"x">> => Row(<<"x">>),<<"y">> => Row(<<"y">>)}},
+              <<"c">> => #{kind => devices,deadline => 5,rows => #{<<"z">> => Row(<<"z">>)}}},
+    ?assertEqual([Row(<<"x">>),Row(<<"y">>)],ba_quiescence:newest(monitor_graph,Running)),
+    ?assertEqual([Row(<<"z">>)],ba_quiescence:newest(devices,Running)),
+    ?assertEqual([],ba_quiescence:newest(monitor_graph,#{})).

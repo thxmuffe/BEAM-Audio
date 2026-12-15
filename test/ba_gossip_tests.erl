@@ -1,6 +1,20 @@
 -module(ba_gossip_tests).
 -include_lib("eunit/include/eunit.hrl").
 
+topic_policy_test() ->
+    Id=binary:copy(<<"A">>,32),
+    Chat=ba_gossip_record:topic(<<"chat:",Id/binary>>),
+    ?assertMatch(#{kind := chat,subject := session},Chat),
+    ?assertEqual(gossip,ba_gossip_record:delivery(Chat)),
+    ?assertEqual(always,ba_gossip_record:forwarding(Chat)),
+    ?assertEqual(staggered,ba_gossip_record:priority(Chat)),
+    ?assert(ba_gossip_record:retained(Chat)),
+    Here=ba_gossip_record:topic(<<"here">>),
+    ?assertEqual(neighbour,ba_gossip_record:delivery(Here)),
+    ?assertNot(ba_gossip_record:retained(Here)),
+    ?assertMatch(#{kind := collect_answer},ba_gossip_record:topic(<<"collect_answer:",Id/binary,":0">>)),
+    ?assertError(function_clause,ba_gossip_record:topic(<<"unknown:",Id/binary>>)).
+
 device() -> {P,K}=crypto:generate_key(eddsa,ed25519),{binary:encode_hex(P),K}.
 context() ->
     Session=binary:copy(<<"A">>,32),{Inv,InvKey}=ba_authentication:invitation_key(binary:copy(<<"5">>,32)),

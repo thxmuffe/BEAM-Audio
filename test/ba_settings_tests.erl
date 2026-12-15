@@ -83,3 +83,12 @@ fixture(F) ->
         try gen_server:stop(ba_settings) catch exit:_ -> ok end,file:del_dir_r(Dir),
         case Old of false -> os:unsetenv("BA_STATE_DIR");_ -> os:putenv("BA_STATE_DIR",Old) end
     end.
+
+binary_runtime_key_survives_restart_test() -> fixture(fun(_) ->
+    ok=ba_settings:put(runtime,#{<<"neighbour_target">> => 5}),
+    ?assertEqual({ok,5},ba_settings:app(neighbour_target)),
+    {ok,_}=ba_settings:configure(<<"neighbour_target">>,7),
+    restart(),
+    ?assertEqual(#{<<"neighbour_target">> => 7},ba_settings:get(runtime,#{})),
+    ?assertMatch({ok,#{value := 7}},ba_settings:lookup(<<"neighbour_target">>))
+end).

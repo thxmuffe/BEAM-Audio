@@ -26,7 +26,7 @@ collect_session(Idle,Max,Limit) ->
     case ba_join:published() of
         #{session := #{state := authorized}=Status} ->
             Ref=start_collect(Idle,Max,Limit),
-            {ok,Present}=ba_quiescence:collect(<<"devices">>,Idle,Max,case Limit of N when is_integer(N) -> N;_ -> infinity end),
+            {ok,Present}=ba_quiescence:collect(devices,Idle,Max,case Limit of N when is_integer(N) -> N;_ -> infinity end),
             case finish_collect(Ref) of
                 {ok,Graph} -> {ok,assemble(Graph,Present,Status)};
                 Error -> Error
@@ -114,7 +114,7 @@ own_levels() ->
 start_collect(Idle,Max) -> start_collect(Idle,Max,neighbours).
 start_collect(Idle,Max,Limit) ->
     {Pid,Ref}=ba_session_scope:spawn_monitor(fun() ->
-        exit({connection_snapshots,ba_quiescence:collect(<<"monitor_graph">>,Idle,Max,Limit)})
+        exit({connection_snapshots,ba_quiescence:collect(monitor_graph,Idle,Max,Limit)})
     end),
     {Pid,Ref,erlang:monotonic_time(millisecond)+Max+2000}.
 

@@ -2,7 +2,7 @@
 %% answers once; an idle timeout or the deadline ends collection, never membership.
 -module(ba_quiescence).
 -behaviour(gen_server).
--export([start_link/0,collect/1,collect/3,collect/4,partial/0,max_ms/0,request/3,answer/3,valid_request/1,valid_answer/1]).
+-export([start_link/0,collect/1,collect/3,collect/4,partial/0,max_ms/0,request/4,decode_kind/1,answer/3,valid_request/1,valid_answer/1]).
 -export([graph_block/4,valid_graph_block/1,complete/2,complete_report/3]).
 -export([init/1,handle_call/3,handle_cast/2,handle_info/2]).
 -ifdef(TEST).
@@ -18,15 +18,25 @@
 max_ms() -> ?LIMIT_MS.
 
 start_link() -> gen_server:start_link(ba_session_scope:registration(?MODULE),?MODULE,[],[]).
+-type kind() :: devices | monitor | monitor_graph.
+-spec decode_kind(binary()) -> kind().
+decode_kind(<<"devices">>) -> devices;
+decode_kind(<<"monitor">>) -> monitor;
+decode_kind(<<"monitor_graph">>) -> monitor_graph.
+
+-spec collect(kind()) -> {ok,list()}.
 collect(Kind) -> collect(Kind,?IDLE_MS,?MAX_MS).
+-spec collect(kind(),pos_integer(),pos_integer()) -> {ok,list()}.
 collect(Kind,Idle,Max) -> collect(Kind,Idle,Max,infinity).
+-spec collect(kind(),pos_integer(),pos_integer(),pos_integer() | infinity) -> {ok,list()}.
 collect(Kind,Idle,Max,Limit) when is_integer(Idle),Idle>0,is_integer(Max),Max>0,Max=< ?LIMIT_MS ->
     Value=local_value(Kind),
     gen_server:call(ba_session_scope:ref(?MODULE),{collect,Kind,Value,Idle,Max,Limit},Max+2000).
 %% What the newest running graph and device collections have heard so far; a
 %% collection keeps no state once it has finished.
 partial() -> gen_server:call(ba_session_scope:ref(?MODULE),partial).
-request(Author,Id,#{<<"kind">> := Kind,<<"expires_ms">> := Expires}) ->
+-spec request(binary(),binary(),kind(),integer()) -> ok.
+request(Author,Id,Kind,Expires) ->
     _=ba_session_scope:spawn(fun() ->
         try
             Value=local_value(Kind),
@@ -37,7 +47,7 @@ request(Author,Id,#{<<"kind">> := Kind,<<"expires_ms">> := Expires}) ->
         catch exit:_ -> ok end
     end),ok.
 
-send_answer(To,<<"monitor_graph">>,Id,Snapshot,Expires) ->
+send_answer(To,monitor_graph,Id,Snapshot,Expires) ->
     Blocks=split(ba_connection_map:encode_report(Snapshot)),
     case length(Blocks)=< ?GRAPH_BLOCKS of
         true ->
@@ -53,20 +63,20 @@ send_answer(To,_,Id,Value,Expires) ->
 split(Bin) when byte_size(Bin)=< ?GRAPH_BLOCK -> [Bin];
 split(<<Block:?GRAPH_BLOCK/binary,Rest/binary>>) -> [Block|split(Rest)].
 
-local_value(<<"monitor_graph">>) -> ba_connection_map:report();
+local_value(monitor_graph) -> ba_connection_map:report();
 local_value(Kind) ->
     Caps=ba_session_device_handler:capabilities(false),
     Name=maps:get(<<"device_name">>,Caps),
     case Kind of
-        <<"devices">> -> #{<<"name">> => Name};
-        <<"monitor">> -> #{<<"name">> => Name,<<"capabilities">> => Caps}
+        devices -> #{<<"name">> => Name};
+        monitor -> #{<<"name">> => Name,<<"capabilities">> => Caps}
     end.
 
 answer(Author,Id,Value) -> gen_server:cast(ba_session_scope:ref(?MODULE),{answer,Author,Id,Value}).
 graph_block(Author,Id,N,Value) -> gen_server:cast(ba_session_scope:ref(?MODULE),{graph_block,Author,Id,N,Value}).
 valid_request(#{<<"kind">> := Kind,<<"expires_ms">> := End}=V)
-        when map_size(V)=:=2,is_integer(End),End>0,
-             (Kind=:= <<"devices">> orelse Kind=:= <<"monitor">> orelse Kind=:= <<"monitor_graph">>) -> ok.
+        when map_size(V)=:=2,is_integer(End),End>0 ->
+    _=decode_kind(Kind),ok.
 valid_graph_block(#{<<"expires_ms">> := End,<<"data">> := Data,<<"more">> := More}=V)
         when map_size(V)=:=3,is_integer(End),End>0,is_binary(Data),byte_size(Data)=< ?GRAPH_BLOCK,
              is_boolean(More) -> ok.
@@ -81,7 +91,7 @@ valid_answer(#{<<"name">> := Name,<<"expires_ms">> := End}=V)
 
 init([]) -> {ok,#{}}.
 handle_call({collect,Kind,Value,Idle,MaxMs,Limit},From,S)
-        when Kind=:= <<"devices">>; Kind=:= <<"monitor">>; Kind=:= <<"monitor_graph">> ->
+        when Kind=:= devices; Kind=:= monitor; Kind=:= monitor_graph ->
     Id=binary:encode_hex(crypto:strong_rand_bytes(16)),
     {Public,_}=ba_authentication:identity(),
     Self=binary:encode_hex(Public),
@@ -90,25 +100,25 @@ handle_call({collect,Kind,Value,Idle,MaxMs,Limit},From,S)
     %% Graph blocks can arrive in bursts under load; use the full existing
     %% deadline instead of declaring the graph complete during a quiet gap,
     %% unless every Device named as a neighbour has reported (complete/2).
-    Wait=case Kind of <<"monitor_graph">> -> MaxMs;_ -> min(Idle,MaxMs) end,
+    Wait=case Kind of monitor_graph -> MaxMs;_ -> min(Idle,MaxMs) end,
     %% In a large Session the first answers can take longer than a short idle
     %% time (gossip hops); until one arrives, wait up to ?FIRST_MS, not Idle.
-    First=case Kind of <<"monitor_graph">> -> MaxMs;_ -> min(max(Idle,?FIRST_MS),MaxMs) end,
+    First=case Kind of monitor_graph -> MaxMs;_ -> min(max(Idle,?FIRST_MS),MaxMs) end,
     Timer=erlang:start_timer(First,self(),{idle,Id}),
     Max=erlang:start_timer(MaxMs,self(),{deadline,Id}),
-    ba_gossip:observe(session,<<"collect_request:",Id/binary>>,#{<<"kind">> => Kind,<<"expires_ms">> => Expires}),
+    ba_gossip:observe(session,<<"collect_request:",Id/binary>>,#{<<"kind">> => atom_to_binary(Kind),<<"expires_ms">> => Expires}),
     {noreply,S#{Id => #{from => From,kind => Kind,limit => Limit,rows => #{Self => row(Self,Value)},blocks => #{},
                          timer => Timer,max => Max,idle => Wait,deadline => Now+MaxMs,expires => Expires}}};
 handle_call(partial,_,S) ->
-    {reply,#{graph => newest(<<"monitor_graph">>,S),devices => newest(<<"devices">>,S)},S};
+    {reply,#{graph => newest(monitor_graph,S),devices => newest(devices,S)},S};
 handle_call(_,_,S) -> {reply,{error,unsupported},S}.
 
 handle_cast({answer,Author,Id,#{<<"expires_ms">> := Expires}=Value},S) ->
     Now=erlang:monotonic_time(millisecond),
     case maps:find(Id,S) of
         {ok,#{rows := Rows,deadline := Deadline,expires := Expires,kind := Kind}=C}
-                when Now<Deadline,Kind=/= <<"monitor_graph">>,not is_map_key(Author,Rows) ->
-            case (Kind=:= <<"monitor">>) =:= maps:is_key(<<"capabilities">>,Value) of
+                when Now<Deadline,Kind=/= monitor_graph,not is_map_key(Author,Rows) ->
+            case (Kind=:= monitor) =:= maps:is_key(<<"capabilities">>,Value) of
                 true -> add_row(Id,Author,row(Author,Value),C,S,Now);
                 false -> {noreply,S}
             end;
@@ -117,7 +127,7 @@ handle_cast({answer,Author,Id,#{<<"expires_ms">> := Expires}=Value},S) ->
 handle_cast({graph_block,Author,Id,N,#{<<"expires_ms">> := Expires,<<"data">> := Data,<<"more">> := More}},S) ->
     Now=erlang:monotonic_time(millisecond),
     case maps:find(Id,S) of
-        {ok,#{kind := <<"monitor_graph">>,deadline := Deadline,expires := Expires,rows := Rows,blocks := Pending}=C}
+        {ok,#{kind := monitor_graph,deadline := Deadline,expires := Expires,rows := Rows,blocks := Pending}=C}
                 when Now<Deadline,not is_map_key(Author,Rows) ->
             Blocks=(maps:get(Author,Pending,#{}))#{N => {Data,More}},
             [#{snapshot := #{<<"session">> := Session}}|_]=maps:values(Rows),

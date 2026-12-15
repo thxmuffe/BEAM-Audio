@@ -60,7 +60,7 @@ lookup_file(Path,Name) ->
         {{ok,debug},{ok,Terms}} -> {ok,#{key => debug,value => proplists:get_value(debug,Terms,false)}};
         {{ok,Key},{ok,Terms}} ->
             Runtime=case lists:keyfind(runtime,1,Terms) of {_,M} when is_map(M) -> M;_ -> #{} end,
-            {ok,#{key => Key,value => json_value(maps:get(Key,Runtime,null))}};
+            {ok,#{key => Key,value => json_value(maps:get(runtime_key(Key,Runtime),Runtime,null))}};
         {{error,_}=E,_} -> E;
         {_,E} -> E
     end.
@@ -68,13 +68,13 @@ json_value(V) when is_boolean(V);is_number(V);V=:=null -> V;
 json_value(V) when is_atom(V) -> atom_to_binary(V);
 json_value(V) -> try unicode:characters_to_binary(V) catch _:_ -> iolist_to_binary(io_lib:format("~tp",[V])) end.
 checked_name(Name) when is_binary(Name),byte_size(Name)>0,byte_size(Name)=<64 ->
-    case re:run(Name,"^[a-z][a-z0-9_]*$",[{capture,none}]) of match -> {ok,binary_to_atom(Name)};_ -> {error,invalid_setting_name} end;
+    case re:run(Name,"^[a-z][a-z0-9_]*$",[{capture,none}]) of match -> {ok,setting_key(Name)};_ -> {error,invalid_setting_name} end;
 checked_name(_) -> {error,invalid_setting_name}.
 %% The same change applied to a list of settings terms.
 configured(debug,V,Terms) -> lists:keystore(debug,1,Terms,{debug,V});
 configured(Key,V,Terms) ->
     Own=case lists:keyfind(runtime,1,Terms) of {_,M} when is_map(M) -> M;_ -> #{} end,
-    lists:keystore(runtime,1,Terms,{runtime,Own#{Key => V}}).
+    lists:keystore(runtime,1,Terms,{runtime,Own#{(runtime_key(Key,Own)) => V}}).
 %% Change a settings file of a Device that is not running (e.g. the Mac app's).
 rewrite(Path,Name,Value) ->
     case checked(Name,Value) of
@@ -91,18 +91,26 @@ read_all(Path) ->
         {error,enoent} -> {ok,[]};
         {error,Reason} -> {error,{unreadable,Reason}}
     end.
-checked(Name,Value) when is_binary(Name),byte_size(Name)>0,byte_size(Name)=<64 ->
-    Valid=re:run(Name,"^[a-z][a-z0-9_]*$",[{capture,none}])=:=match,
-    Key=case Valid of true -> binary_to_atom(Name);false -> invalid end,
-    case {Key,Value} of
-        {invalid,_} -> {error,invalid_setting_name};
-        {debug,B} when is_boolean(B) -> {ok,debug,B};
-        {debug,_} -> {error,debug_must_be_true_or_false};
-        {K,B} when is_boolean(B);is_number(B) -> {ok,K,B};
-        {K,S} when is_binary(S) -> {ok,K,unicode:characters_to_list(S)};
-        _ -> {error,value_must_be_boolean_number_or_string}
-    end;
-checked(_,_) -> {error,invalid_setting_name}.
+%% A configuration name must never allocate an atom. Preserve legacy atom
+%% keys and keep new names readable even after their module is loaded.
+setting_key(Name) ->
+    try binary_to_existing_atom(Name) catch error:badarg -> Name end.
+
+runtime_key(Key,Map) when is_atom(Key) ->
+    Name=atom_to_binary(Key),
+    case is_map_key(Name,Map) of true -> Name;false -> Key end;
+runtime_key(Name,Map) ->
+    case is_map_key(Name,Map) of true -> Name;false -> setting_key(Name) end.
+
+checked(Name,Value) ->
+    case checked_name(Name) of
+        {ok,debug} when is_boolean(Value) -> {ok,debug,Value};
+        {ok,debug} -> {error,debug_must_be_true_or_false};
+        {ok,K} when is_boolean(Value);is_number(Value) -> {ok,K,Value};
+        {ok,K} when is_binary(Value) -> {ok,K,unicode:characters_to_list(Value)};
+        {ok,_} -> {error,value_must_be_boolean_number_or_string};
+        Error -> Error
+    end.
 %% Write now (for tests and orderly shutdown).
 flush() -> gen_server:call(?MODULE,flush).
 
@@ -119,9 +127,11 @@ env(Name,Default) ->
     end.
 %% A ba_device application setting, unless the file overrides it.
 app(Key) ->
-    case maps:find(Key,get(runtime,#{})) of
+    Runtime=get(runtime,#{}),
+    case maps:find(runtime_key(Key,Runtime),Runtime) of
         {ok,V} -> {ok,V};
-        error -> application:get_env(ba_device,Key)
+        error when is_atom(Key) -> application:get_env(ba_device,Key);
+        error -> undefined
     end.
 app(Key,Default) -> case app(Key) of {ok,V} -> V;undefined -> Default end.
 
@@ -147,7 +157,7 @@ handle_call({update,Key,Fun,Default},_,S) ->
 handle_call({configure,Key,V},_,S) ->
     {Scope,New}=case Key of
         debug -> {plain,V};
-        _ -> {runtime,case ets:lookup(?TABLE,runtime) of [{_,M}] when is_map(M) -> M#{Key => V};_ -> #{Key => V} end}
+        _ -> {runtime,case ets:lookup(?TABLE,runtime) of [{_,M}] when is_map(M) -> M#{(runtime_key(Key,M)) => V};_ -> #{Key => V} end}
     end,
     Stored=case Scope of plain -> debug;runtime -> runtime end,
     {reply,{ok,#{key => Key,value => V,scope => Scope,restart_required => Scope=:=runtime}},put_value(Stored,New,S)};
