@@ -12,6 +12,9 @@
 #include <cmath>
 #include <cstdint>
 #include <cstring>
+#if defined(_MSC_VER) && !defined(__clang__)
+#include <intrin.h>
+#endif
 
 #include "engine.h"
 
@@ -35,7 +38,7 @@ class Measure {
     // Producer: one buffer of this kind arrived (video counts as one frame).
     void buffer(Kind kind, uint32_t frames, uint64_t now_ns) {
         add(c_->buffers[kind], 1), add(c_->frames[kind], frames);
-        __atomic_store_n(&c_->last_ns[kind], now_ns, __ATOMIC_RELAXED);
+        store(c_->last_ns[kind], now_ns);
     }
 
     // Producer: the converted samples handed to the engine.
@@ -49,9 +52,8 @@ class Measure {
             loud += a > 1e-6f;
         }
         add(c_->samples, count), add(c_->non_zero, loud);
-        uint32_t seen = __atomic_load_n(&c_->peak_bits, __ATOMIC_RELAXED), bits;
-        do { std::memcpy(&bits, &peak, 4); } while (as_float(seen) < peak &&
-            !__atomic_compare_exchange_n(&c_->peak_bits, &seen, bits, true, __ATOMIC_RELAXED, __ATOMIC_RELAXED));
+        uint32_t seen = load(c_->peak_bits), bits;
+        do { std::memcpy(&bits, &peak, 4); } while (as_float(seen) < peak && !swap_if(c_->peak_bits, seen, bits));
     }
 
     // Producer: a buffer could not be converted or copied.
@@ -62,7 +64,7 @@ class Measure {
         static const char *names[Kinds] = {"video", "audio_app", "audio_mic"};
         json out = {{"samples", load(c_->samples)}, {"non_zero_samples", load(c_->non_zero)},
                     {"dropped_buffers", load(c_->dropped)},
-                    {"peak", as_float(__atomic_exchange_n(&c_->peak_bits, 0u, __ATOMIC_RELAXED))}};
+                    {"peak", as_float(exchange(c_->peak_bits, 0))}};
         for (int k = 0; k < Kinds; ++k) {
             const uint64_t last = load(c_->last_ns[k]);
             out[names[k]] = {{"buffers", load(c_->buffers[k])}, {"frames", load(c_->frames[k])},
@@ -72,8 +74,29 @@ class Measure {
     }
 
    private:
+    // Relaxed atomics on plain integers (shared memory needs plain layout).
+#if defined(_MSC_VER) && !defined(__clang__)
+    static volatile long long *p(uint64_t &v) { return reinterpret_cast<volatile long long *>(&v); }
+    static volatile long *p(uint32_t &v) { return reinterpret_cast<volatile long *>(&v); }
+    static void add(uint64_t &v, uint64_t n) { _InterlockedExchangeAdd64(p(v), (long long)n); }
+    static void store(uint64_t &v, uint64_t n) { _InterlockedExchange64(p(v), (long long)n); }
+    static uint64_t load(uint64_t &v) { return (uint64_t)_InterlockedOr64(p(v), 0); }
+    static uint32_t load(uint32_t &v) { return (uint32_t)_InterlockedOr(p(v), 0); }
+    static uint32_t exchange(uint32_t &v, uint32_t n) { return (uint32_t)_InterlockedExchange(p(v), (long)n); }
+    static bool swap_if(uint32_t &v, uint32_t &seen, uint32_t n) {
+        const uint32_t old = (uint32_t)_InterlockedCompareExchange(p(v), (long)n, (long)seen);
+        return old == seen || (seen = old, false);
+    }
+#else
     static void add(uint64_t &v, uint64_t n) { __atomic_fetch_add(&v, n, __ATOMIC_RELAXED); }
+    static void store(uint64_t &v, uint64_t n) { __atomic_store_n(&v, n, __ATOMIC_RELAXED); }
     static uint64_t load(uint64_t &v) { return __atomic_load_n(&v, __ATOMIC_RELAXED); }
+    static uint32_t load(uint32_t &v) { return __atomic_load_n(&v, __ATOMIC_RELAXED); }
+    static uint32_t exchange(uint32_t &v, uint32_t n) { return __atomic_exchange_n(&v, n, __ATOMIC_RELAXED); }
+    static bool swap_if(uint32_t &v, uint32_t &seen, uint32_t n) {
+        return __atomic_compare_exchange_n(&v, &seen, n, true, __ATOMIC_RELAXED, __ATOMIC_RELAXED);
+    }
+#endif
     static float as_float(uint32_t bits) { float f; std::memcpy(&f, &bits, 4); return f; }
     MeasureCounts own_{};
     MeasureCounts *c_ = &own_;
