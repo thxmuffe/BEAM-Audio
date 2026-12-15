@@ -29,7 +29,7 @@ def main():
     output=control.ROOT/'builds/intermediates/session-control-check';output.mkdir(parents=True,exist_ok=True)
     subprocess.run([shutil.which('erlc'),'-Werror','-o',str(output),str(HERE/'ba_session_probe.erl')],check=True)
     paths=[output,*paths];runtimes=[];reception=None
-    with tempfile.TemporaryDirectory() as state:
+    with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as state:
         def runtime(name,seed=None):
             r=control.Runtime(paths,seed=seed,state=str(Path(state)/name));runtimes.append(r);return r
         def member(r):return r.request('snapshot')['membership']

@@ -89,7 +89,7 @@ def main():
     clock = SntpServer()
     try:
         for target in (4, 7):
-            with tempfile.TemporaryDirectory() as home:
+            with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as home:
                 summary = trial(Path(home), output, target, f"ws://127.0.0.1:{port}/reception", clock.port)
                 print(target, summary, flush=True)
                 (output / f"{target}-summary.json").write_text(json.dumps(summary, indent=2))

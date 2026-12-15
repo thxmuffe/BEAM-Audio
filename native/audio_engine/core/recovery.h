@@ -69,9 +69,9 @@ class Arrival {
     uint16_t sequence() const { return sequence_; }
    private:
     double allowance(int64_t delay_ms, double cap_ns = 1e30) const;
-    double fraction_, expected_ns_, mean_ns_ = 0, jitter_ns_ = 0;
-    uint64_t at_ = 0, samples_ = 0;
-    uint16_t sequence_ = 0;
+    double fraction_, expected_ns_, jitter_ns_ = 0;
+    uint64_t at_ = 0, samples_ = 0, first_at_ = 0, newest_at_ = 0, span_ = 0;
+    uint16_t sequence_ = 0, newest_ = 0;
     uint32_t conn_ = 0;
     bool started_ = false;
 };

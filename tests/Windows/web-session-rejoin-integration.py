@@ -14,7 +14,7 @@ spec = importlib.util.spec_from_file_location("shared_web", HERE / "shared-web-i
 web = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(web)
 
-with tempfile.TemporaryDirectory(prefix="ba-web-rejoin-") as temporary:
+with tempfile.TemporaryDirectory(ignore_cleanup_errors=True, prefix="ba-web-rejoin-") as temporary:
     directory = Path(temporary)
     seed = secrets.token_hex(32)
     device = web.Device(directory, seed, core_ebin=web.CORE / "builds/intermediates/control/default/lib/ba_device/ebin",

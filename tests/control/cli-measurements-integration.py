@@ -14,7 +14,7 @@ sys.path.insert(0, str(ROOT / "tests/Reception"))
 import local_reception
 
 CLI = ROOT / "scripts/cli" / ("beamaudio.cmd" if os.name == "nt" else "beamaudio")
-with tempfile.TemporaryDirectory(prefix="ba-measurements-") as directory:
+with tempfile.TemporaryDirectory(ignore_cleanup_errors=True, prefix="ba-measurements-") as directory:
     env = dict(os.environ, BA_CLI_HOME=directory, BA_DEFAULT_SETTINGS="")
     with socket.socket() as sock:
         sock.bind(("127.0.0.1", 0))

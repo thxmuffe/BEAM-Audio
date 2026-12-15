@@ -30,7 +30,7 @@ def main():
     devices = []
     reception = local_reception.start_reception(port)
     try:
-        with tempfile.TemporaryDirectory() as state:
+        with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as state:
             def device(name, seed=None):
                 d = control.Runtime(paths, seed=seed, state=str(Path(state) / name))
                 devices.append(d)

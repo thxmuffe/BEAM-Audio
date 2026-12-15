@@ -99,6 +99,7 @@ class Receiver {
     std::array<RecentPacket, 128> recent_{};  // packet thread, indexed by RTP sequence
     // Recovery (packet thread only): where the stream arrives from, and what is lost.
     ConnId source_ = 0, selected_ = 0;
+    uint64_t source_since_ = 0;  // when source_ became the source (host clock)
     bool has_source_ = false;
     std::vector<ConnId> upstreams_;
     LossTracker loss_;

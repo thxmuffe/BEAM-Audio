@@ -23,7 +23,7 @@ with socket.socket() as sock:
     sock.bind(('127.0.0.1', 0))
     port = sock.getsockname()[1]
 
-with tempfile.TemporaryDirectory(prefix='ba-cli-session-memory-') as directory:
+with tempfile.TemporaryDirectory(ignore_cleanup_errors=True, prefix='ba-cli-session-memory-') as directory:
     env = dict(os.environ, BA_CLI_HOME=directory, BA_DEFAULT_SETTINGS='')
     reception = local_reception.start_reception(port)
 

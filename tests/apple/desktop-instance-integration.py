@@ -10,7 +10,7 @@ env = dict(os.environ, DEVELOPER_DIR='/Applications/Xcode.app/Contents/Developer
 subprocess.run(['xcrun', 'swiftc', '-parse-as-library', '-module-cache-path', str(output/'ModuleCache'),
     str(root/'src/bridge/platforms/Apple/NativeIdentity.swift'), str(Path(__file__).with_name('desktop-instance-probe.swift')),
     '-o', str(output/'probe')], check=True, env=env)
-with tempfile.TemporaryDirectory() as directory:
+with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as directory:
     processes = []
     def start():
         p = subprocess.Popen([str(output/'probe'), directory], stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True)

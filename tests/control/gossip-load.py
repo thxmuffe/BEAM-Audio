@@ -276,7 +276,7 @@ def main():
         if args.latency:
             modes = ("latency",)
         for mode in modes:
-            with tempfile.TemporaryDirectory(prefix="ba-gossip-") as directory:
+            with tempfile.TemporaryDirectory(ignore_cleanup_errors=True, prefix="ba-gossip-") as directory:
                 result = trial(mode, args.devices, args.seconds, Path(directory), port, clock.port)
                 (output / (mode + ".json")).write_text(json.dumps(result, indent=2))
         if args.latency:

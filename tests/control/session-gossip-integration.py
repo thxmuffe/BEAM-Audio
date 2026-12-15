@@ -22,7 +22,7 @@ class Runtime:
         # Never load app identities or remembered memberships/subscriptions.
         for key in ("BA_STATE_DIR",):
             env.pop(key, None)
-        self.state = tempfile.TemporaryDirectory() if state is None else None
+        self.state = tempfile.TemporaryDirectory(ignore_cleanup_errors=True) if state is None else None
         env["BA_STATE_DIR"] = state or self.state.name
         self.seed = seed or secrets.token_hex(32).upper()
         env["BA_IDENTITY_SEED"] = self.seed
@@ -74,8 +74,8 @@ class Runtime:
             self.process.wait()
 
 
-def wait(runtime, predicate):
-    deadline = time.monotonic() + 25
+def wait(runtime, predicate, seconds=25):
+    deadline = time.monotonic() + seconds
     while time.monotonic() < deadline:
         snapshot = runtime.request("snapshot")
         if predicate(snapshot):
@@ -101,7 +101,8 @@ def main():
             runtimes.append(Runtime([output, *paths]))
         a, b = runtimes
         assert a.request("create", receptions=[args.url])["ok"]
-        wait(a, lambda s: all(d["connected"] for d in s["reception"]["connections"].values()))
+        # A sleeping Render instance takes up to about a minute to wake.
+        wait(a, lambda s: all(d["connected"] for d in s["reception"]["connections"].values()), 90)
         invitation = a.request("invite")["value"]
         assert b.request("join", invitation=invitation, reception=args.url)["ok"]
         wait(b, lambda s: s["membership"]["state"] == "authorized")

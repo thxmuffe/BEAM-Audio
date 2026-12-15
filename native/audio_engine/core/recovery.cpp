@@ -52,16 +52,16 @@ unsigned LossTracker::expect(uint16_t last, unsigned count) {
 
 void Arrival::received(uint16_t seq, uint64_t at, uint32_t conn) {
     if (started_ && conn == conn_ && uint16_t(seq - sequence_) == 1 && at >= at_) {
-        const double interval = double(at - at_);
-        mean_ns_ += (interval - mean_ns_) / 16;
         // RFC 3550's 1/16 smoothing of variation in transit time.
-        jitter_ns_ += (std::abs(interval - expected_ns_) - jitter_ns_) / 16;
+        jitter_ns_ += (std::abs(double(at - at_) - expected_ns_) - jitter_ns_) / 16;
         ++samples_;
     } else if (!started_ || conn != conn_) {
-        mean_ns_ = expected_ns_;
         jitter_ns_ = 0;
         samples_ = 0;
+        first_at_ = newest_at_ = at, newest_ = seq, span_ = 0;
     }
+    // Average cadence since this source began: bursts and reordering cancel out.
+    if (int16_t(seq - newest_) > 0 && at >= newest_at_) span_ += uint16_t(seq - newest_), newest_ = seq, newest_at_ = at;
     sequence_ = seq, at_ = at, conn_ = conn, started_ = true;
 }
 
@@ -99,7 +99,7 @@ uint64_t Arrival::wait_ns(uint64_t now, int64_t delay_ms, double cap_ns) const {
 
 json Arrival::status(uint64_t now, int64_t delay_ms, double cap_ns) const {
     return {{"samples", samples_}, {"expected_interval_ms", expected_ns_ / 1e6},
-            {"mean_interval_ms", mean_ns_ / 1e6}, {"jitter_ms", jitter_ns_ / 1e6},
+            {"mean_interval_ms", (span_ ? double(newest_at_ - first_at_) / span_ : expected_ns_) / 1e6}, {"jitter_ms", jitter_ns_ / 1e6},
             {"gap_ms", started_ && now >= at_ ? double(now - at_) / 1e6 : 0},
             {"recovery_fraction", fraction_}, {"overdue_after_ms", allowance(delay_ms, cap_ns) / 1e6}};
 }

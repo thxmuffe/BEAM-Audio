@@ -13,7 +13,7 @@ ROOT = Path(__file__).resolve().parents[2]
 # The same escript on every platform; Windows starts it through the .cmd launcher.
 CLI = ROOT / ('scripts/cli/beamaudio.cmd' if os.name == 'nt' else 'scripts/cli/beamaudio')
 
-with tempfile.TemporaryDirectory(prefix='ba-cli-api-') as directory:
+with tempfile.TemporaryDirectory(ignore_cleanup_errors=True, prefix='ba-cli-api-') as directory:
     env = dict(os.environ, BA_CLI_HOME=directory, BA_DEFAULT_SETTINGS='')
 
     def run(*args, stdin=None, code=0):

@@ -21,7 +21,7 @@ build.mkdir(parents=True, exist_ok=True)
 shutil.copyfile(MASTER, build / 'device.config')
 master = MASTER.read_text()
 session = re.search(r'sessions\s*=>\s*#\{<<"([0-9A-F]+)">>', master).group(1)
-with tempfile.TemporaryDirectory(prefix='ba-cli-defaults-') as directory:
+with tempfile.TemporaryDirectory(ignore_cleanup_errors=True, prefix='ba-cli-defaults-') as directory:
     env = {k: v for k, v in os.environ.items() if k != 'BA_DEFAULT_SETTINGS'}
     env['BA_CLI_HOME'] = directory
     def run(*args):

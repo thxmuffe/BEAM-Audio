@@ -31,7 +31,7 @@ def main():
     reception = local.start_reception(port)
     devices = []
     try:
-        with tempfile.TemporaryDirectory() as state:
+        with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as state:
             def device(name):
                 d = control.Runtime(paths, state=str(Path(state) / name),
                                     extra_env={'BA_TEST_LOOPBACK_ICE': '1', 'BA_TEST_NEIGHBOUR_TARGET': '1'})

@@ -27,7 +27,7 @@ def main():
     reception = local_reception.start_reception(port)
     names = []
     try:
-        with tempfile.TemporaryDirectory(prefix='session-ban-cli-') as home:
+        with tempfile.TemporaryDirectory(ignore_cleanup_errors=True, prefix='session-ban-cli-') as home:
             env = dict(os.environ, BA_CLI_HOME=home, BA_DEFAULT_SETTINGS='')
             if os.name=='nt':
                 env['PATH'] = str(otp)+os.pathsep+env.get('PATH','')

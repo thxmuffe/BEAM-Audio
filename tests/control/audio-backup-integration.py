@@ -396,16 +396,19 @@ def main():
             assert original["source_peer"] is not None, original
             started = time.monotonic()
             fault = call(monitored, "interrupt_audio", ssrc=original["ssrc"], duration_ms=5000)
-            deadline = started + 4
+            # Judged on the engine's clock: when the new source was chosen,
+            # however long each CLI call takes (about 2 s on Windows).
+            deadline_ns = fault["start_ns"] + 4_000_000_000
             promoted = None
             observed = original
-            while time.monotonic() < deadline:
+            while True:
                 observed = stream(monitored)
                 assert observed["interruption"]["start_ns"] == fault["start_ns"], observed
-                if (time.monotonic() <= deadline and observed["interruption"]["active"]
-                        and observed["source_peer"] is not None
-                        and observed["source_peer"] != original["source_peer"]):
-                    promoted = observed
+                if observed["source_peer"] not in (None, original["source_peer"]):
+                    if fault["start_ns"] <= observed["source_since_ns"] <= deadline_ns:
+                        promoted = observed
+                    break
+                if not observed["interruption"]["active"]:
                     break
                 time.sleep(.1)
             # Always record the full outage and the old path's restoration,

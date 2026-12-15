@@ -10,7 +10,7 @@ import subprocess
 import tempfile
 ROOT = Path(__file__).resolve().parents[2]
 CLI = ROOT / 'scripts/cli/beamaudio'
-with tempfile.TemporaryDirectory(prefix='ba-cli-config-') as directory:
+with tempfile.TemporaryDirectory(ignore_cleanup_errors=True, prefix='ba-cli-config-') as directory:
     env = dict(os.environ, BA_CLI_HOME=directory, BA_DEFAULT_SETTINGS='')
     settings = Path(directory) / 'saved' / 'device.config'
     def run(*args):

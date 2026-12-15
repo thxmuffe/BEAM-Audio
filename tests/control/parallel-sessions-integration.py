@@ -29,7 +29,7 @@ class Device:
 with socket.socket() as sock:sock.bind(('127.0.0.1',0));port=sock.getsockname()[1]
 reception=local_reception.start_reception(port);devices=[]
 try:
- with tempfile.TemporaryDirectory() as state:
+ with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as state:
   a=Device(str(Path(state)/'a'),'14'*32);b=Device(str(Path(state)/'b'),'15'*32);devices=[a,b]
   url=f'ws://127.0.0.1:{port}/reception';aslots=[];bslots=[];links=[]
   for name in ['One','Two']:

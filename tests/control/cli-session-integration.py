@@ -22,7 +22,7 @@ local_reception.ERL = Path(shutil.which('erl'))
 with socket.socket() as sock:
     sock.bind(('127.0.0.1', 0))
     port = sock.getsockname()[1]
-with tempfile.TemporaryDirectory(prefix='ba-cli-session-') as directory:
+with tempfile.TemporaryDirectory(ignore_cleanup_errors=True, prefix='ba-cli-session-') as directory:
     # Normal production algorithm with an explicit system reference and short
     # sampling window for this no-audio fixture. CLI defaults remain unchanged.
     flags = '-ba_device clock_reference system'

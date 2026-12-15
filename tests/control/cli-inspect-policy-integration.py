@@ -23,7 +23,7 @@ local_reception.ERL = Path(shutil.which('erl'))
 with socket.socket() as sock:
     sock.bind(('127.0.0.1', 0))
     port = sock.getsockname()[1]
-with tempfile.TemporaryDirectory(prefix='ba-inspect-policy-') as directory:
+with tempfile.TemporaryDirectory(ignore_cleanup_errors=True, prefix='ba-inspect-policy-') as directory:
     env = dict(os.environ, BA_CLI_HOME=directory, BA_DEFAULT_SETTINGS='', ERL_AFLAGS='-ba_device clock_reference system')
     reception = local_reception.start_reception(port)
     try:

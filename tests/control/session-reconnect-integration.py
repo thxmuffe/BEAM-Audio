@@ -32,7 +32,7 @@ paths = [output, *paths]
 runtimes = []
 reception = local_reception.start_reception(port)
 try:
-    with tempfile.TemporaryDirectory() as state:
+    with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as state:
         def runtime(name, seed=None, platform=None):
             r = control.Runtime(paths, seed=seed, state=str(Path(state) / name),
                                 extra_env={'BA_PLATFORM': platform} if platform else {})

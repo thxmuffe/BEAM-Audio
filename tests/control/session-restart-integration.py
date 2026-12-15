@@ -38,7 +38,7 @@ def main():
     paths = [output, *(control.ROOT / 'builds/intermediates/control/default/lib').glob('*/ebin')]
     devices = []; reception = None if args.url else local_reception.start_reception(port)
     try:
-        with tempfile.TemporaryDirectory() as state:
+        with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as state:
             def device(name, seed=None):
                 d = control.Runtime(paths, seed=seed, state=str(Path(state) / name)); devices.append(d)
                 d.request('configure_app'); d.request('start_app'); return d

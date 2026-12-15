@@ -210,7 +210,7 @@ needed. `audio_streams` returns bounded native receiver counters, current
 primary/backup connection IDs, `source_peer` (the Device serving the current
 continuous primary, or null until its connection is known), fixed Response
 time, and `arrival` measurements:
-`expected_interval_ms`, smoothed `mean_interval_ms`, `jitter_ms`, sample count,
+`expected_interval_ms`, `mean_interval_ms` (average since the current source began), `jitter_ms`, sample count,
 current gap and `overdue_after_ms`. `inputs` lists each provider's connection,
 Device ID and advertised upstream path, excluding this receiver. Paths begin
 at the origin and end at the provider; they contain at most eight unique IDs.

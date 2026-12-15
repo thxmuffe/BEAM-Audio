@@ -120,6 +120,7 @@ bool Receiver::receive(const uint8_t *wire, int size, ConnId from, uint64_t arri
             ++primary_changes_;
             diagnostics_.record(Incident::primary_changed, 1, rtp.timestamp, from);
         }
+        if (!has_source_ || source_ != from) source_since_ = arrived;
         source_ = from, has_source_ = true;
         arrival_.received(rtp.seq, arrived, from);
     }
@@ -238,6 +239,7 @@ json Receiver::stream_status() {
     auto out = counters();
     out["arrival"] = arrival_.status(host_now_ns(), playback_.delay_ms(), recovery_cap());
     out["source_conn"] = has_source_ ? json(source_) : json(nullptr);
+    out["source_since_ns"] = has_source_ ? json(source_since_) : json(nullptr);
     out["upstreams"] = upstreams_;
     out["rate"] = rate_;
     out["overdue_packets"] = overdue_packets_;

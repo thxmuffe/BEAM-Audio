@@ -32,7 +32,7 @@ def main():
     reception = local.start_reception(port)
     runtimes = []
     try:
-        with tempfile.TemporaryDirectory() as state:
+        with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as state:
             def runtime(name, seed=None, **options):
                 result = control.Runtime([output, *paths], seed=seed, state=str(Path(state) / name),
                                          extra_env={'BA_TEST_LOOPBACK_ICE': '1', **options})

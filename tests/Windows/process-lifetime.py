@@ -156,7 +156,7 @@ def main():
     cl = shutil.which("cl", path=search)
     work = CORE / "builds/intermediates/lifetime-check"
     work.mkdir(parents=True, exist_ok=True)
-    with tempfile.TemporaryDirectory(dir=work) as temporary:
+    with tempfile.TemporaryDirectory(ignore_cleanup_errors=True, dir=work) as temporary:
         folder = Path(temporary)
         for source, output, flags in [
             (Path(__file__).with_suffix(".cpp"), folder / "guard.exe", ["/std:c++17", "/EHsc"]),

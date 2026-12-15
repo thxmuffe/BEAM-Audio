@@ -110,7 +110,7 @@ def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--invitation-file", type=Path)
     args = parser.parse_args()
-    with tempfile.TemporaryDirectory(prefix="ba-windows-web-") as temporary:
+    with tempfile.TemporaryDirectory(ignore_cleanup_errors=True, prefix="ba-windows-web-") as temporary:
         devices = []
         reception = None
         try:
