@@ -122,6 +122,11 @@ report per Device in a table anybody reads; `session_graph_watch` renews and rea
 12-Device Session all 13 reported within 5 s. Not on Azure yet; the UI and the delays are still on
 the old paths. See DESIGN.md open point 4.
 
+**Delay Watch moved onto `ba_watch`, 2026-12-15.** The lease, the parent, the grant check, the parts from below, the
+once-a-second send-up and the writer's renewal left `ba_response_time` for `ba_watch`; the Response time reports its
+batch, is told a summary and decides. `ba_fold` gained `slack/1`, `fresh/2` and `window/0`. No wire change.
+See DESIGN.md open point 11.
+
 **To design**
 - The graph subscription (DESIGN.md open point 4): one-shot collection of 360 reports does not
   finish in 120 s.

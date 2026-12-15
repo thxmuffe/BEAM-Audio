@@ -260,13 +260,13 @@ def main():
                 deadline = time.monotonic() + 25
                 while True:
                     value = policy()
-                    if value["automatic"] and value["offset_ms"] == expected:
+                    # Selecting again at the same value starts a fresh calibration: wait for its first measurement.
+                    if value["automatic"] and value["offset_ms"] == expected and value["measurement_count"] > 0:
                         break
                     assert time.monotonic() < deadline, (f"Automatic did not recalibrate to {expected} ms", value, str(output))
                     time.sleep(.25)
                 # The writer is ON AIR but has no speaker or local delay samples.
                 assert call(names[0], "audio_streams")["speakers"] == []
-                assert value["measurement_count"] > 0, value
                 return value
 
             call(names[0], "offset", offset_ms=350)

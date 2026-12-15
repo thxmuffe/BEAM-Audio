@@ -4,7 +4,7 @@
 %% receives them (ba_response_time) keeps and forwards them. Times are
 %% Session UTC in ms; delays are in ns, as the batches are.
 -module(ba_fold).
--export([batch/3,merge/1,up/1,to_wire/1,from_wire/1]).
+-export([batch/3,merge/1,up/1,slack/1,fresh/2,window/0,to_wire/1,from_wire/1]).
 
 batch(Count,Sum,At) when Count>0,Sum>=0 ->
     #{listeners => 1,slowest => round(Sum/Count),oldest => At,newest => At,count => Count,sum => round(Sum),depth => 0}.
@@ -15,8 +15,15 @@ merge(#{listeners := N1,slowest := S1,oldest := O1,newest := W1,count := C1,sum 
     #{listeners => N1+N2,slowest => max(S1,S2),oldest => min(O1,O2),newest => max(W1,W2),count => C1+C2,sum => M1+M2,
       depth => max(D1,D2)}.
 
-%% One more hop from the listeners it summarizes: how late its times may be.
+%% One more hop from the listeners it summarizes.
 up(#{depth := Depth}=Summary) -> Summary#{depth := Depth+1}.
+
+%% A Device sends up once a second, so a summary may be a second late for each hop it travelled.
+slack(#{depth := Depth}) -> Depth*1000.
+
+%% How recent a delay report must be to count, and whether a summary is (with its lateness allowed).
+window() -> 12000.
+fresh(Now,#{newest := Newest}=Summary) -> Newest+slack(Summary)>=Now-window().
 
 to_wire(#{listeners := N,slowest := S,oldest := O,newest := W,count := C,sum := M,depth := D}) ->
     #{<<"listeners">> => N,<<"slowest">> => S,<<"oldest">> => O,<<"newest">> => W,<<"count">> => C,<<"sum">> => M,

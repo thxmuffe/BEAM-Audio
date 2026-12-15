@@ -1,17 +1,22 @@
-%% Standing requests for graph reports (DESIGN section 4, open point 4). A Device answers a Watch
-%% every interval until its lease ends and keeps nothing else. An asker renews its Watch while
-%% somebody keeps asking, and keeps the newest report of every Device where anybody can read it.
+%% Standing requests (DESIGN section 4, open points 4, 10 and 11). A Device answers a Watch until its
+%% lease ends and keeps nothing else; an asker renews its Watch while somebody keeps asking.
+%% The graph Watch: every Device reports its graph each interval, and the asker keeps the newest
+%% report of each where anybody can read it. The delay Watch: the Automatic writer asks, each
+%% listener's delay goes up the neighbour the request came through, merged with what is below it
+%% (ba_fold), and the writer is told what arrives. This module does not know what a delay means.
 -module(ba_watch).
 -behaviour(gen_server).
 -export([start_link/0,valid/1,watched/3,answer/4,ask/3,rows/1]).
+-export([watched_delays/2,want_delays/0,report/2,folded/2,forget_peer/1]).
 -export([init/1,handle_call/3,handle_cast/2,handle_info/2]).
 -ifdef(TEST).
--export([offset/3]).
+-export([offset/3,send_up/1,drop_stale/1]).
 -endif.
 -define(MIN_MS,5000).
 -define(MAX_MS,60000).
 -define(LEASE_MS,60000).
--define(SWEEP_MS,20000).
+-define(TICK_MS,1000).
+-define(DELAY_LEASE_MS,60000).
 -define(ASKERS,4).
 -define(WITHIN_MS,2000).
 
@@ -27,6 +32,16 @@ cast(Message) -> gen_server:cast(ba_session_scope:ref(?MODULE),Message).
 %% Ask for reports for Lease ms more. The same Id comes back while a Watch of that interval runs.
 ask(Interval,Lease,Session) -> gen_server:call(ba_session_scope:ref(?MODULE),{ask,Interval,Lease,Session}).
 
+%% The Automatic writer wants delay summaries: asking goes on while this is called.
+want_delays() -> cast(want_delays).
+%% A neighbour's request for them arrived; Parent is the neighbour it first came through.
+watched_delays(Writer,Parent) -> cast({watched_delays,Writer,Parent}).
+%% This Device's own batch of delays: up the Watch's neighbour when there is one, flooded when not.
+report(Count,Sum) -> cast({report,Count,Sum}).
+%% A neighbour's summary of the listeners below it; a neighbour's path closed.
+folded(Child,Summary) -> cast({folded,Child,Summary}).
+forget_peer(Peer) -> cast({forget_peer,Peer}).
+
 %% What the Devices have reported for Id so far, [{Device,Report,AgeMs}]; the owner is not called.
 rows(Id) ->
     case ba_session_scope:table(?MODULE) of
@@ -38,8 +53,9 @@ rows(Id) ->
 init([]) ->
     Table=ba_session_scope:new_table(?MODULE,[named_table,protected,set,{read_concurrency,true}]),
     {Public,_}=ba_authentication:identity(),
-    erlang:send_after(?SWEEP_MS,self(),sweep),
-    {ok,#{table => Table,self => binary:encode_hex(Public),held => #{},asking => #{},blocks => #{}}}.
+    erlang:send_after(?TICK_MS,self(),tick),
+    {ok,#{table => Table,self => binary:encode_hex(Public),held => #{},asking => #{},blocks => #{},
+          watch => undefined,children => #{},share => undefined,dirty => false,wanted => undefined}}.
 
 %% ---- A Device holding a Watch ----
 handle_cast({watched,Asker,Id,#{<<"interval_ms">> := Interval,<<"expires_ms">> := Until}},
@@ -67,6 +83,23 @@ handle_cast({answer,Author,Id,N,#{<<"data">> := Data,<<"more">> := More}},
         {ok,Report} -> ets:insert(Table,{Key,Report,Now}),{noreply,S#{blocks := maps:remove(Key,Blocks)}};
         _ -> {noreply,S#{blocks := Blocks#{Key => {First,Block}}}}
     end;
+%% ---- The delay Watch ----
+handle_cast(want_delays,#{wanted := Wanted}=S) ->
+    {noreply,S#{wanted := renew(<<"watch_delay">>,true,Wanted,mono(),?DELAY_LEASE_MS)}};
+handle_cast({watched_delays,Writer,Parent},#{self := Self}=S) when Writer=/=Self ->
+    {noreply,S#{watch := #{writer => Writer,parent => Parent,until => mono()+?DELAY_LEASE_MS,granted => holds_grant(Writer)}}};
+handle_cast({watched_delays,_,_},S) -> {noreply,S};
+handle_cast({report,Count,Sum},S) ->
+    case parent(S) of
+        undefined -> ba_gossip:observe(session,<<"response">>,#{<<"count">> => Count,<<"sum_ns">> => Sum}),{noreply,S};
+        _ -> {noreply,S#{share := ba_fold:batch(Count,Sum,erlang:system_time(millisecond)),dirty := true}}
+    end;
+%% The writer reads it as it reads listeners; any other Device only passes it on.
+handle_cast({folded,Child,Summary},#{children := Children}=S) ->
+    ba_response_time:folded(Child,Summary),
+    {noreply,S#{children := Children#{Child => Summary},dirty := true}};
+handle_cast({forget_peer,Peer},#{watch := Watch,children := Children}=S) ->
+    {noreply,S#{watch := case Watch of #{parent := Peer} -> undefined;_ -> Watch end,children := maps:remove(Peer,Children)}};
 handle_cast(_,S) -> {noreply,S}.
 
 handle_call({ask,Interval,Lease,Session},_,#{asking := Asking}=S) ->
@@ -76,13 +109,9 @@ handle_call({ask,Interval,Lease,Session},_,#{asking := Asking}=S) ->
         [Same|_] -> Same;
         [] -> binary:encode_hex(crypto:strong_rand_bytes(16))
     end,
-    #{published := Published}=Entry=maps:get(Id,Asking,#{interval => Every,session => Session,published => 0}),
-    Granted=min(?LEASE_MS,Lease),Target=Now+Granted,
-    %% Renewed only when half the lease is gone and asking goes on: nothing ticks while nobody asks.
-    Next=case Published-Now<Granted div 2 of
-        true -> ba_gossip:promise(<<"watch_graph:",Id/binary>>,#{<<"interval_ms">> => Every,<<"expires_ms">> => Target}),Target;
-        false -> Published
-    end,
+    #{published := Published}=Entry=maps:get(Id,Asking,#{interval => Every,session => Session,published => undefined}),
+    Granted=min(?LEASE_MS,Lease),
+    Next=renew(<<"watch_graph:",Id/binary>>,#{<<"interval_ms">> => Every,<<"expires_ms">> => Now+Granted},Published,Now,Granted),
     {reply,Id,S#{asking := Asking#{Id => Entry#{published := Next}}}};
 handle_call(_,_,S) -> {reply,{error,unsupported},S}.
 
@@ -97,15 +126,50 @@ handle_info({report,{Asker,Id}=Key},#{held := Held}=S) ->
             end;
         error -> {noreply,S}
     end;
-%% Nothing is kept after the lease: Watches that lapsed lose their rows, and blocks that never completed go.
-handle_info(sweep,#{table := Table,asking := Asking,blocks := Blocks}=S) ->
-    erlang:send_after(?SWEEP_MS,self(),sweep),
-    Now=erlang:system_time(millisecond),Mono=erlang:monotonic_time(millisecond),
-    Lapsed=[Id || {Id,#{published := P}} <- maps:to_list(Asking),P<Now],
-    [ets:match_delete(Table,{{Id,'_'},'_','_'}) || Id <- Lapsed],
-    {noreply,S#{asking := maps:without(Lapsed,Asking),
-                blocks := maps:filter(fun({Id,_},{First,_}) -> Mono-First=<?WITHIN_MS andalso not lists:member(Id,Lapsed) end,Blocks)}};
+%% Once a second: nothing is kept after a lease, and what changed goes up.
+handle_info(tick,S) ->
+    erlang:send_after(?TICK_MS,self(),tick),
+    {noreply,send_up(drop_stale(confirm(sweep(S))))};
 handle_info(_,S) -> {noreply,S}.
 
 %% Each Device reports at its own point of the interval, so the asker gets a steady stream, not a burst.
 offset(Self,Interval,Now) -> (erlang:phash2(Self,Interval)-(Now rem Interval)+Interval) rem Interval.
+
+%% A Watch is renewed when half the lease granted is gone, and only while asking goes on.
+renew(Topic,Value,Published,Now,Granted) ->
+    case Published=:=undefined orelse Published-Now<Granted div 2 of
+        true -> ba_gossip:promise(Topic,Value),Now+Granted;
+        false -> Published
+    end.
+
+%% Watches that lapsed lose their rows, and blocks that never completed go.
+sweep(#{table := Table,asking := Asking,blocks := Blocks}=S) ->
+    Now=erlang:system_time(millisecond),Mono=erlang:monotonic_time(millisecond),
+    Lapsed=[Id || {Id,#{published := P}} <- maps:to_list(Asking),P<Now],
+    [ets:match_delete(Table,{{Id,'_'},'_','_'}) || Id <- Lapsed],
+    S#{asking := maps:without(Lapsed,Asking),
+       blocks := maps:filter(fun({Id,_},{First,_}) -> Mono-First=<?WITHIN_MS andalso not lists:member(Id,Lapsed) end,Blocks)}.
+
+%% A delay Watch is answered only while its author holds the grant, which may reach this Device after it.
+confirm(#{watch := #{writer := Writer}=Watch}=S) -> S#{watch := Watch#{granted := holds_grant(Writer)}};
+confirm(S) -> S.
+holds_grant(Device) -> ba_privileges:has(grant,maps:get(Device,ba_session:published_privileges(),[])).
+
+parent(#{watch := #{parent := Parent,until := Until,granted := true}}) -> case Until>mono() of true -> Parent;false -> undefined end;
+parent(_) -> undefined.
+
+drop_stale(#{children := Children,share := Share}=S) ->
+    Now=erlang:system_time(millisecond),
+    Kept=maps:filter(fun(_,Part) -> ba_fold:fresh(Now,Part) end,Children),
+    Own=case Share=/=undefined andalso ba_fold:fresh(Now,Share) of true -> Share;false -> undefined end,
+    S#{children := Kept,share := Own,dirty := maps:get(dirty,S) orelse map_size(Kept)=/=map_size(Children) orelse Own=/=Share}.
+
+send_up(#{dirty := true,share := Share,children := Children}=S) ->
+    case {parent(S),[Part || Part <- [Share|maps:values(Children)],Part=/=undefined]} of
+        {undefined,_} -> S;
+        {_,[]} -> S#{dirty := false};
+        {Parent,Parts} -> ba_gossip:fold(Parent,ba_fold:up(ba_fold:merge(Parts))),S#{dirty := false}
+    end;
+send_up(S) -> S.
+
+mono() -> erlang:monotonic_time(millisecond).

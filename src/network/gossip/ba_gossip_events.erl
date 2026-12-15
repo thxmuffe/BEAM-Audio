@@ -15,7 +15,7 @@ stored(#{subject := Peer,topic := <<"kept:publication:",Source/binary>>}) ->
 stored(#{subject := Device,topic := <<"ban">>}) -> session({ban_changed,Device});
 stored(_) -> ok.
 
-path_closed(Peer) -> ba_response_time:forget_playback(Peer),ba_response_time:forget_peer(Peer).
+path_closed(Peer) -> ba_response_time:forget_playback(Peer),ba_response_time:forget_peer(Peer),ba_watch:forget_peer(Peer).
 
 %% Only a current neighbour search can accept an addressed callback.
 deliver(#{author := A,topic := <<"path">>,value := V},Via) -> ba_direct_path:setup(A,V,Via);
@@ -29,9 +29,9 @@ deliver(#{author := A,topic := <<"device">>,value := #{<<"name">> := Name}}) ->
 deliver(#{author := A,topic := <<"playback">>,value := V,revision := R}) ->
     ba_response_time:remote_playback(A,V#{<<"revision">> => R});
 deliver(#{topic := <<"publication:",_/binary>>}=R) -> audio_event(publication_event(R));
-%% A Watch is answered up the neighbour it first came from (ba_response_time).
+%% A Watch is answered up the neighbour it first came from (ba_watch).
 deliver(#{author := A,topic := <<"watch_delay">>,from := Parent}) ->
-    ba_response_time:watched(A,Parent);
+    ba_watch:watched_delays(A,Parent);
 deliver(#{author := A,topic := <<"response">>,value := V,revision := R}) ->
     ba_response_time:reported(A,V#{<<"revision">> => R});
 %% An orderly departure ends the neighbour relationship; no online heartbeat.

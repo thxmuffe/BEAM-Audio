@@ -932,7 +932,7 @@ Folders: [where things live](BUILDING.md#where-things-live). Current commands: [
     only their neighbours would need it. Not designed yet: who else needs a lapse (a Device that only lists
     the source), which would be read from `publication_observed` first. `kept` is 27% of gossip bytes in
     the same run, so it comes second.
-11. **The Watch belongs in the network layer, not in the Response time (designed, not built).** Point 10
+11. **The Watch belongs in the network layer, not in the Response time (built for the graph and the delays).** Point 10
     put the Watch, the parent, the lease, the `fold` frames and the `delays` throttle into
     `ba_response_time`: about 44 of its 585 lines. That is protocol, and the Response time should only
     decide what a delay means (target, raise, lower, what is fresh enough to lower). The same
@@ -978,6 +978,19 @@ Folders: [where things live](BUILDING.md#where-things-live). Current commands: [
     path; the saving in code is mostly in `ba_observations`, not in the move, and is to be measured
     after it, not promised; `collect_answer:` should adopt it only if that makes `ba_quiescence`
     shorter.
+    **As built.** `ba_watch` holds the delay Watch next to the graph Watch (open point 4), in one process with one
+    tick a second. It owns the lease and the parent (`watch`), the grant check, the Device's own part (`share`),
+    the parts from below (`children`), forgetting stale ones, forgetting a neighbour whose path closed, sending
+    up once a second only when something changed, and the writer's renewal (`want_delays/0`, renewed when half
+    the lease is gone, as the graph's). `ba_response_time` now calls `ba_watch:report/2` with its batch (up the
+    parent, or flooded as `response` when there is none) and `want_delays/0` from its own tick, and is told a
+    summary (`folded/2`, the writer only reads it) or a closed path (`forget_peer/1`); it no longer holds a
+    Watch, a parent, children, a share or a fold timer, and has two timers fewer. `ba_fold` owns what a delay
+    summary needs to be judged: `slack/1` (a second a hop), `fresh/2` and `window/0` (12 s), which the Response
+    time uses too. The wire is unchanged (`watch_delay`, `fold`, `response`, `delays`). A graph Watch's
+    `reply_via` is the topic flag; the delay Watch still takes its parent from the `from` of the delivered
+    record, which `ba_watch` keeps; one place for both is open. Not moved: the `delays` throttle, `kept:` and
+    `collect_answer:`.
 12. **Cheaper greetings and collections (greeting built, collections not).** In a 24-Device Azure Session (134 links,
     11 neighbours each; two runs 13 minutes apart, counters since each Device started) 86% of the bytes
     received were duplicates. Two causes, in this order:
