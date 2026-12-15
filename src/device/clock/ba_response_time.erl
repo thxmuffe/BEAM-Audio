@@ -45,12 +45,21 @@ start_link() -> gen_server:start_link(ba_session_scope:registration(?MODULE),?MO
 default() -> 1500.
 valid(Ms) when is_integer(Ms),Ms>=0,Ms=<?MAX_MS -> ok;
 valid(_) -> {error,invalid_response_time}.
-valid_selection(Mode) when Mode=:= <<"fast">>;Mode=:= <<"automatic">>;Mode=:= <<"safe">> -> ok;
-valid_selection(Ms) -> valid(Ms).
+-type mode() :: fast | safe | automatic.
+-spec selection(term()) -> mode() | non_neg_integer() | {error,invalid_response_time}.
+selection(<<"fast">>) -> fast;
+selection(<<"safe">>) -> safe;
+selection(<<"automatic">>) -> automatic;
+selection(Ms) -> case valid(Ms) of ok -> Ms;Error -> Error end.
+
+valid_selection(Value) ->
+    case selection(Value) of {error,_}=Error -> Error;_ -> ok end.
+
 %% Automatic's safety margin in percent: Fast halves it, Safe doubles it.
-margin_percent(<<"fast">>) -> 50;
-margin_percent(<<"safe">>) -> 200;
-margin_percent(<<"automatic">>) -> 100.
+-spec margin_percent(mode()) -> 50 | 100 | 200.
+margin_percent(fast) -> 50;
+margin_percent(safe) -> 200;
+margin_percent(automatic) -> 100.
 valid_margin(Percent) when Percent=:=50;Percent=:=100;Percent=:=200 -> ok;
 valid_margin(_) -> {error,invalid_response_time}.
 
@@ -114,10 +123,10 @@ response_change(#{<<"selection">> := Selection},S) ->
     case ba_privileges:holds(grant,S) orelse ba_privileges:holds(on_air,S) of
         false -> {error,forbidden};
         true ->
-            case valid_selection(Selection) of
+            case selection(Selection) of
                 %% Automatic calibrates from the Response time in force and moves once, to the calibrated value.
-                ok when is_binary(Selection) -> {Current,_,_,_}=setting(S),{Current,true,margin_percent(Selection)};
-                ok -> {Selection,false,100};
+                Mode when is_atom(Mode) -> {Current,_,_,_}=setting(S),{Current,true,margin_percent(Mode)};
+                Ms when is_integer(Ms) -> {Ms,false,100};
                 Error -> Error
             end
     end;

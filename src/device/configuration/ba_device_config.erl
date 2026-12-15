@@ -140,7 +140,12 @@ public(#{states := States,cursor := C,revision := R}=S) ->
       redo_label => case C+1<length(States) of true -> maps:get(label,lists:nth(C+2,States));false -> null end,
       cursor => C,entries => [E#{selected => I=:=C} || {I,E} <- lists:zip(lists:seq(0,length(States)-1),States)],
       requests => [#{key => K,from => F} || {K,Fs} <- lists:sort(maps:to_list(maps:get(requests,S,#{}))),not maps:get(K,current(S),false),F <- Fs]
-        ++ [maps:with([key,id,from,direction],Action) || Action <- maps:values(live_actions(S))]}.
+        ++ [public_action(Action) || Action <- maps:values(live_actions(S))]}.
+
+public_action(#{direction := Direction}=Action) when is_atom(Direction) ->
+    (maps:with([key,id,from],Action))#{direction => atom_to_binary(Direction)};
+public_action(Action) -> maps:with([key,id,from,direction],Action).
+
 handle_call(Request,From,S) ->
     {reply,_,Next}=Result=on_call(Request,From,S),
     [publish_view(Next) || Next=/=S],

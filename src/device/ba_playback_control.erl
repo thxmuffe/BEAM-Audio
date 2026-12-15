@@ -6,25 +6,31 @@
 -export([start_link/0,request/3,execute/3,answer/2,validate/1]).
 -export([init/1,handle_call/3,handle_cast/2,handle_info/2]).
 
+-type direction() :: previous | next | playpause.
+-type status() :: done | waiting_for_approval | declined | refused | busy
+                | unavailable | unsupported | no_playable_track | automation_denied.
+-type event() :: {playback_step,direction(),binary()} | {playback_result,status(),binary() | undefined}.
+
 start_link() -> gen_server:start_link(ba_session_scope:registration(?MODULE),?MODULE,[],[]).
 
 request(Peer,Direction,Incarnation) ->
     Payload=#{<<"kind">> => <<"playback_step">>,<<"direction">> => Direction,<<"incarnation">> => Incarnation},
-    ok=validate(Payload),true=ba_hex:valid(Peer,64),
+    {playback_step,Step,_}=decode(Payload),true=ba_hex:valid(Peer,64),
     {Public,_}=ba_authentication:identity(),
     case Peer=:=binary:encode_hex(Public) of
-        true -> local_step(Direction,Incarnation);
+        true -> local_step(Step,Incarnation);
         false -> send(Peer,Payload)
     end.
 
 %% The owner's buttons act locally. Remote requests still require consent.
+-spec local_step(direction(),binary()) -> ok | {error,atom() | binary()}.
 local_step(Direction,Incarnation) ->
     case {maps:is_key(<<"playback_control">>,ba_device_state:unavailable_capabilities()),
           ba_audio_receiver:broadcast_incarnation(),ba_session_scope:whereis(ba_audio_engine)} of
         {false,Incarnation,Engine} when is_pid(Engine) ->
-            case ba_audio_engine:command(Engine,#{op => playback_step,direction => Direction}) of
+            case ba_audio_engine:command(Engine,#{op => playback_step,direction => atom_to_binary(Direction)}) of
                 {ok,#{status := <<"done">>}} -> ok;
-                {ok,#{status := Status}} -> {error,message(Status,undefined)};
+                {ok,#{status := Status}} -> {error,message(status(Status),undefined)};
                 _ -> {error,unavailable}
             end;
         _ -> {error,unavailable}
@@ -41,7 +47,7 @@ execute(Peer,Payload,Revision) ->
         undefined -> ok;
         Pid ->
             case process_info(Pid,message_queue_len) of
-                {message_queue_len,N} when N<16 -> gen_server:cast(Pid,{remote,Payload,Context});
+                {message_queue_len,N} when N<16 -> gen_server:cast(Pid,{remote,decode(Payload),Context});
                 _ -> ok
             end
     end.
@@ -58,24 +64,44 @@ answer(Id,Allow) ->
         Error -> Error
     end.
 
-validate(#{<<"kind">> := <<"playback_step">>,<<"direction">> := Direction,<<"incarnation">> := Inc}=P) ->
+validate(Payload) -> _=decode(Payload),ok.
+
+-spec decode(map()) -> event().
+decode(#{<<"kind">> := <<"playback_step">>,<<"direction">> := Direction,<<"incarnation">> := Inc}=P) ->
     ba_json:exact(P,[<<"kind">>,<<"direction">>,<<"incarnation">>]),
-    true=lists:member(Direction,[<<"previous">>,<<"next">>,<<"playpause">>]),
-    true=ba_hex:valid(Inc,32),ok;
-validate(#{<<"kind">> := <<"playback_result">>,<<"status">> := Status}=P) ->
-    true=lists:member(Status,[<<"done">>,<<"waiting_for_approval">>,<<"declined">>,<<"refused">>,
-        <<"busy">>,<<"unavailable">>,<<"unsupported">>,<<"no_playable_track">>,<<"automation_denied">>]),
+    true=ba_hex:valid(Inc,32),
+    {playback_step,direction(Direction),Inc};
+decode(#{<<"kind">> := <<"playback_result">>,<<"status">> := Wire}=P) ->
+    Status=status(Wire),
     case maps:find(<<"track">>,P) of
         {ok,Track} ->
-            <<"done">>=Status,true=track_text(Track),
-            ba_json:exact(P,[<<"kind">>,<<"status">>,<<"track">>]);
-        error -> ba_json:exact(P,[<<"kind">>,<<"status">>])
-    end,ok.
+            done=Status,true=track_text(Track),
+            ba_json:exact(P,[<<"kind">>,<<"status">>,<<"track">>]),
+            {playback_result,done,Track};
+        error ->
+            ba_json:exact(P,[<<"kind">>,<<"status">>]),
+            {playback_result,Status,undefined}
+    end.
+
+-spec direction(binary()) -> direction().
+direction(<<"previous">>) -> previous;
+direction(<<"next">>) -> next;
+direction(<<"playpause">>) -> playpause.
+
+-spec status(binary()) -> status().
+status(<<"done">>) -> done;
+status(<<"waiting_for_approval">>) -> waiting_for_approval;
+status(<<"declined">>) -> declined;
+status(<<"refused">>) -> refused;
+status(<<"busy">>) -> busy;
+status(<<"unavailable">>) -> unavailable;
+status(<<"unsupported">>) -> unsupported;
+status(<<"no_playable_track">>) -> no_playable_track;
+status(<<"automation_denied">>) -> automation_denied.
 
 init([]) -> {ok,#{}}.
 handle_call(_,_,S) -> {reply,{error,unsupported},S}.
-handle_cast({remote,#{<<"kind">> := <<"playback_step">>,<<"direction">> := Direction,
-        <<"incarnation">> := Inc},#{peer := Peer,deadline := Until}=Context},S) ->
+handle_cast({remote,{playback_step,Direction,Inc},#{peer := Peer,deadline := Until}=Context},S) ->
     Id=binary:encode_hex(crypto:strong_rand_bytes(16)),
     Action=#{id => Id,from => Peer,scope => ba_session_scope:current(),direction => Direction,incarnation => Inc,
              context => Context,deadline => min(Until,now_ms()+30000)},
@@ -89,10 +115,10 @@ handle_cast({remote,#{<<"kind">> := <<"playback_step">>,<<"direction">> := Direc
         _ -> reply(Peer,unsupported),S
     end,
     {noreply,Next};
-handle_cast({remote,#{<<"kind">> := <<"playback_result">>,<<"status">> := Status}=Payload,#{peer := Peer}},S) ->
+handle_cast({remote,{playback_result,Status,Track},#{peer := Peer}},S) ->
     %% A track change that worked is routine (debug); a refusal or failure is shown.
-    ba_chat:notice(playback_control,Peer,message(Status,maps:get(<<"track">>,Payload,undefined)),
-                           case Status of <<"done">> -> debug;_ -> info end),
+    ba_chat:notice(playback_control,Peer,message(Status,Track),
+                           case Status of done -> debug;_ -> info end),
     {noreply,S};
 handle_cast({answer,true,Action},S) -> {noreply,execute(Action,S)};
 handle_cast({answer,false,#{from := Peer}},S) -> reply(Peer,declined),{noreply,S};
@@ -112,7 +138,7 @@ execute(#{from := Peer,direction := Direction}=Action,S) ->
     case {ba_device_config:policy(playback_control),eligible(Action),ba_session_scope:whereis(ba_audio_engine)} of
         {no,_,_} -> reply(Peer,refused),S;
         {_,true,Engine} when is_pid(Engine) ->
-            Request=ba_audio_engine:send_command(Engine,#{op => playback_step,direction => Direction}),
+            Request=ba_audio_engine:send_command(Engine,#{op => playback_step,direction => atom_to_binary(Direction)}),
             S#{engine_request => {Request,Peer}};
         _ -> reply(Peer,unavailable),S
     end.
@@ -146,15 +172,16 @@ track_text(Track) ->
     is_binary(Track) andalso byte_size(Track)>0 andalso byte_size(Track)=<512
         andalso is_list(unicode:characters_to_list(Track)).
 
-message(<<"done">>,Track) when is_binary(Track) -> <<"reports now playing: ",Track/binary>>;
-message(<<"done">>,_) -> <<"sent the playback command to Music">>;
-message(<<"waiting_for_approval">>,_) -> <<"is waiting for approval to control playback">>;
-message(<<"declined">>,_) -> <<"declined the playback request">>;
-message(<<"refused">>,_) -> <<"does not allow playback requests">>;
-message(<<"busy">>,_) -> <<"already has a playback request in progress">>;
-message(<<"unsupported">>,_) -> <<"does not support playback control on this platform">>;
-message(<<"no_playable_track">>,_) -> <<"has no supported Music track playing on the captured output">>;
-message(<<"automation_denied">>,_) -> <<"needs macOS Automation permission to control Music">>;
-message(<<"unavailable">>,_) -> <<"could not control playback. Check that it is still broadcasting">>.
+-spec message(status(),binary() | undefined) -> binary().
+message(done,Track) when is_binary(Track) -> <<"reports now playing: ",Track/binary>>;
+message(done,_) -> <<"sent the playback command to Music">>;
+message(waiting_for_approval,_) -> <<"is waiting for approval to control playback">>;
+message(declined,_) -> <<"declined the playback request">>;
+message(refused,_) -> <<"does not allow playback requests">>;
+message(busy,_) -> <<"already has a playback request in progress">>;
+message(unsupported,_) -> <<"does not support playback control on this platform">>;
+message(no_playable_track,_) -> <<"has no supported Music track playing on the captured output">>;
+message(automation_denied,_) -> <<"needs macOS Automation permission to control Music">>;
+message(unavailable,_) -> <<"could not control playback. Check that it is still broadcasting">>.
 
 now_ms() -> erlang:monotonic_time(millisecond).

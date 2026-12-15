@@ -3,7 +3,7 @@
 -module(ba_stream_format).
 -export([validate/1,offer/3,descriptor/1,valid_descriptor/1,wire_profile/0,
          listen/4,listen/5,answer/2,refused/2,flow/2,check_flow/1,observation/2,check_observation/1,
-         seek/4,check_seek/1,feed/4,feed/5,check_feed/1,check_listen/1,check_stream/1,
+         seek/4,check_seek/1,feed/4,feed/5,feed_status/1,check_feed/1,check_listen/1,check_stream/1,
          endpoint/1,stream/1,compact_ice/1,expand_ice/1]).
 %% The one audio format: stereo FLAC over SRTP, carried by the native engine.
 -define(WIRE_PROFILE,<<"engine_flac_srtp_v3">>).
@@ -60,9 +60,16 @@ check_seek(#{<<"origin">> := Origin,<<"incarnation">> := Inc,<<"search">> := Sea
     true=ba_hex:valid(Inc,32),
     true=ba_hex:valid(Search,32),ok.
 
+-type feed_status() :: confirmed | capacity.
+-spec feed_status(binary()) -> feed_status().
+feed_status(<<"confirmed">>) -> confirmed;
+feed_status(<<"capacity">>) -> capacity.
+
+-spec feed(binary(),binary(),binary(),feed_status()) -> map().
 feed(Origin,Inc,Search,Status) ->
-    V=#{<<"origin">> => Origin,<<"incarnation">> => Inc,<<"search">> => Search,<<"status">> => Status},
+    V=#{<<"origin">> => Origin,<<"incarnation">> => Inc,<<"search">> => Search,<<"status">> => atom_to_binary(Status)},
     ok=check_feed(V),V.
+-spec feed(binary(),binary(),binary(),feed_status(),[binary()]) -> map().
 feed(Origin,Inc,Search,Status,Path) ->
     V=(feed(Origin,Inc,Search,Status))#{<<"path">> => Path},ok=check_feed(V),V.
 check_feed(#{<<"path">> := Path,<<"origin">> := Origin}=V) ->
@@ -76,7 +83,7 @@ check_feed(#{<<"origin">> := Origin,<<"incarnation">> := Inc,<<"search">> := Sea
     true=ba_hex:valid(Origin,64),
     true=ba_hex:valid(Inc,32),
     true=ba_hex:valid(Search,32),
-    true=lists:member(Status,[<<"capacity">>,<<"confirmed">>]),ok.
+    _=feed_status(Status),ok.
 
 check_listen(null) -> ok;
 check_listen(#{<<"held">> := true}=V) -> check_listen(maps:remove(<<"held">>,V));

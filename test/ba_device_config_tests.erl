@@ -48,7 +48,7 @@ end).
 
 playback_approval_asks_once_per_device_test() -> fixture(fun(_) ->
     Key=playback_control,Peer= <<"PEER">>,Other= <<"OTHER">>,Id= <<"ACTION">>,
-    Pending=#{id => Id,direction => <<"next">>,deadline => erlang:monotonic_time(millisecond)+30000},
+    Pending=#{id => Id,direction => next,deadline => erlang:monotonic_time(millisecond)+30000},
     %% Approve for me covers playback requests too.
     ok=ba_device_config:auto_accept(true,#{}),
     ?assertEqual(ok,ba_requests:approve(Key,Peer,Pending)),
@@ -182,3 +182,12 @@ fixture(F) ->
         [case V of false -> os:unsetenv(K);_ -> os:putenv(K,V) end || {K,V} <- Env],
         [case V of undefined -> application:unset_env(ba_device,K);{ok,X} -> application:set_env(ba_device,K,X) end || {K,V} <- Old]
     end.
+
+playback_wire_choices_test() ->
+    Step=#{<<"kind">> => <<"playback_step">>,<<"incarnation">> => binary:copy(<<"A">>,32)},
+    [ok=ba_playback_control:validate(Step#{<<"direction">> => D})
+        || D <- [<<"previous">>,<<"next">>,<<"playpause">>]],
+    ?assertError(function_clause,ba_playback_control:validate(Step#{<<"direction">> => <<"other">>})),
+    Result=#{<<"kind">> => <<"playback_result">>,<<"status">> => <<"done">>,<<"track">> => <<"Track">>},
+    ok=ba_playback_control:validate(Result),
+    ?assertError({badmatch,busy},ba_playback_control:validate(Result#{<<"status">> => <<"busy">>})).

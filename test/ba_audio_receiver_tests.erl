@@ -88,10 +88,10 @@ confirmed_feed_records_only_confirmed_status_test() ->
     A=binary:copy(<<"A">>,64),B=binary:copy(<<"B">>,64),C=binary:copy(<<"C">>,64),
     Key= <<"music">>,Inc=binary:copy(<<"1">>,32),Search=binary:copy(<<"6">>,32),
     S=#{offers => #{},sources => #{},subscriptions => #{},providers => #{},contracts => #{}},
-    {noreply,S1}=ba_audio_receiver:handle_info({stream_setup,B,1,{feed,Key,ba_stream_format:feed(A,Inc,Search,<<"capacity">>)}},S),
+    {noreply,S1}=ba_audio_receiver:handle_info({stream_setup,B,1,{feed,Key,ba_stream_format:feed(A,Inc,Search,capacity)}},S),
     ?assertEqual(#{},maps:get(confirmed_feeds,S1,#{})),
-    {noreply,S2}=ba_audio_receiver:handle_info({stream_setup,B,2,{feed,Key,ba_stream_format:feed(A,Inc,Search,<<"confirmed">>,[A,B])}},S1),
-    {noreply,S3}=ba_audio_receiver:handle_info({stream_setup,C,1,{feed,Key,ba_stream_format:feed(A,Inc,Search,<<"confirmed">>,[A,C])}},S2),
+    {noreply,S2}=ba_audio_receiver:handle_info({stream_setup,B,2,{feed,Key,ba_stream_format:feed(A,Inc,Search,confirmed,[A,B])}},S1),
+    {noreply,S3}=ba_audio_receiver:handle_info({stream_setup,C,1,{feed,Key,ba_stream_format:feed(A,Inc,Search,confirmed,[A,C])}},S2),
     ?assertEqual([B,C],maps:get({A,Key,Inc},maps:get(confirmed_feeds,S3))).
 
 listener_waits_for_a_source_and_can_withdraw_test() ->
@@ -278,7 +278,7 @@ backup_path_must_not_depend_on_receiver_test() ->
     Origin=binary:copy(<<"A">>,64),Peer=binary:copy(<<"B">>,64),Self=binary:copy(<<"C">>,64),
     Key= <<"music">>,Inc=binary:copy(<<"1">>,32),Search=binary:copy(<<"2">>,32),
     S=#{self_id => Self,offers => #{},sources => #{},subscriptions => #{},providers => #{},contracts => #{}},
-    Feed=fun(Path) -> ba_stream_format:feed(Origin,Inc,Search,<<"confirmed">>,Path) end,
+    Feed=fun(Path) -> ba_stream_format:feed(Origin,Inc,Search,confirmed,Path) end,
     {noreply,Dependent}=ba_audio_receiver:handle_info({stream_setup,Peer,1,{feed,Key,Feed([Origin,Self,Peer])}},S),
     ?assertEqual(#{},maps:get(confirmed_feeds,Dependent)),
     {noreply,Independent}=ba_audio_receiver:handle_info({stream_setup,Peer,2,{feed,Key,Feed([Origin,Peer])}},Dependent),

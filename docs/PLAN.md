@@ -10,7 +10,7 @@ Communication design is [under review](COMMUNICATION.md). Before extracting
 code, agree on the observable results of publication and requests, starting
 with revision conflicts and partial answers.
 Keep new protocol choices typed internally and convert at the wire boundary.
-Check the communication types with Dialyzer before library extraction.
+The focused Dialyzer check passes. Full runtime coverage remains open.
 
 **100-Device playback and backup coverage.** See the
 [diagnostic comparison](PROGRESS.md#playback-under-load--2026-12-14).

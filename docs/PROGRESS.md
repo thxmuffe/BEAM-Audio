@@ -1,5 +1,23 @@
 # Current implementation and validation
 
+## Receiver cleanup — 2026-12-15
+
+Removed five unreachable branches. Playback sends an asynchronous cast
+and cannot receive an immediate engine error. Disconnecting all streams
+always selected every entry, so it now closes them directly in the same
+order by group. The receiver compiled with warnings as errors, all 18
+receiver tests passed and the 14-module Dialyzer check passed with unknown
+external calls excluded. No live playback or suspend/resume check.
+
+## Playback and stream control types — 2026-12-15
+
+Playback directions and results, Response time modes and feed statuses
+use typed atoms internally. The API, gossip and engine retain their wire
+values. Compiled with warnings as errors and passed 57 focused EUnit tests.
+Dialyzer checked 14 modules with unknown external calls excluded. The five
+unreachable branches in ba_audio_receiver (777, 782, 941, 943, 944) also
+appeared on the unchanged 716ede7 sources. No live playback check.
+
 ## Communication types and configuration keys — 2026-12-15
 
 Neighbour decisions, collection kinds and gossip repair operations use

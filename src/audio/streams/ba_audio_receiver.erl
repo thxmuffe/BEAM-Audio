@@ -198,8 +198,8 @@ on_call({playback,Id,Action},_,#{subscriptions := Items} = S) when Action=:=star
         {ok,#{intent := I} = R} ->
             Playing = Action=:=start,
             Result = case {Playing,maps:get(state,R),maps:get(source_paused,R,false)} of
-                {false,_,_} -> disable_output(Id,R),{ok,R#{mix_ready => false}};
-                {true,active,false} -> enable_output(Id,R);
+                {false,_,_} -> disable_output(R),{ok,R#{mix_ready => false}};
+                {true,active,false} -> {ok,enable_output(R)};
                 {true,active,true} -> {ok,R#{mix_ready => false}};
                 _ -> {error,subscription_not_active}
             end,
@@ -331,11 +331,11 @@ on_info({audio_transport,Pid,open},S) ->
     case transport(Pid,S) of
         {receiver,{path,Id,Peer},R} ->
             kept(R,true),
-            Open=start_playback(Id,R#{state := active,fresh => false}),
+            Open=start_playback(R#{state := active,fresh => false}),
             {noreply,promote_path(Id,Peer,Open,S)};
         {receiver,Id,R} ->
             kept(R,true),
-            {noreply,put_sub(Id,start_playback(Id,R#{state := active,fresh => false}),S)};
+            {noreply,put_sub(Id,start_playback(R#{state := active,fresh => false}),S)};
         {provider,_,_} -> {noreply,S};
         none -> {noreply,reject(S)}
     end;
@@ -773,14 +773,12 @@ hold_output(#{suspended := Suspended,offers := Offers,subscriptions := Subs}=S) 
 clock_ready(S) ->
     Module = ba_settings:app(audio_clock_adapter,ba_clock),
     try ba_subscription:clock_ready(Module:status(),maps:get(resume_after,S)) catch _:_ -> false end.
-start_playback(Id,#{intent := #{playing := true},source_paused := false} = R) ->
-    case enable_output(Id,R) of {ok,Next} -> Next;{error,E} -> R#{error => E,mix_ready => false} end;
-start_playback(_,R) -> R.
-enable_output(_,#{media := P}=R) ->
-    case native_output(P,{output,play}) of
-        ok -> {ok,maps:remove(error,R#{mix_ready => true})};
-        E -> E
-    end.
+start_playback(#{intent := #{playing := true},source_paused := false} = R) ->
+    enable_output(R);
+start_playback(R) -> R.
+enable_output(#{media := P}=R) ->
+    native_output(P,{output,play}),
+    maps:remove(error,R#{mix_ready => true}).
 %% A publisher's promise about one of its sources: on air with an offer, or
 %% off air (null). It stays in force until the publisher promises otherwise;
 %% gossip hands over only newer revisions, so the newest one wins here too.
@@ -812,9 +810,9 @@ offer({_,Key}=Ref,S) ->
 follow_pause({Peer,Key}=Ref,#{offers := Offers,subscriptions := Subs}=S) ->
     case maps:find(Ref,Offers) of
         {ok,#{paused := B}} ->
-            S#{subscriptions := maps:map(fun(Id,#{intent := #{device := P,source_key := K}}=R) ->
+            S#{subscriptions := maps:map(fun(_,#{intent := #{device := P,source_key := K}}=R) ->
                 case P=:=Peer andalso K=:=Key andalso is_pid(maps:get(media,R)) andalso maps:get(source_paused,R,B)=/=B of
-                    true -> _ = disable_output(Id,R),start_playback(Id,R#{source_paused => B,mix_ready => false});
+                    true -> _ = disable_output(R),start_playback(R#{source_paused => B,mix_ready => false});
                     false -> R
                 end
             end,Subs)};
@@ -901,7 +899,7 @@ promote_path(Id,Peer,R,#{subscriptions := Subs}=S) ->
                 _ -> Paths0
             end,
             Current=R#{intent := maps:get(intent,Primary)},
-            Selected=case maps:get(state,Current) of active -> start_playback(Id,Current);_ -> Current end,
+            Selected=case maps:get(state,Current) of active -> start_playback(Current);_ -> Current end,
             put_sub(Id,Selected,S#{audio_paths => Paths})
     end.
 put_sub({path,Id,Peer},R,S) -> S#{audio_paths => (maps:get(audio_paths,S,#{}))#{{Id,Peer} => R}};
@@ -937,11 +935,10 @@ close_paths(Id,S) ->
     Paths=maps:get(audio_paths,S,#{}),
     [begin withdraw(R),close_receiver({path,Id,Peer},R) end || {{Sub,Peer},R} <- maps:to_list(Paths),Sub=:=Id],
     S#{audio_paths => maps:filter(fun({Sub,_},_) -> Sub=/=Id end,Paths)}.
-stop_matching(Predicate,S) ->
-    Next=lists:foldl(fun({Id,R},Acc) -> case Predicate(R) of true -> close_paths(Id,Acc);false -> Acc end end,
-        S,maps:to_list(maps:get(subscriptions,S))),
-    Subs = maps:map(fun(Id,R) -> case Predicate(R) of true -> close_receiver(Id,R);false -> R end end,maps:get(subscriptions,Next)),
-    lists:foldl(fun({K,R},Acc) -> case Predicate(R) of true -> close_provider(K,R,link_closed,Acc);false -> Acc end end,
+disconnect_all(#{subscriptions := Items}=S) ->
+    Next=lists:foldl(fun close_paths/2,S,maps:keys(Items)),
+    Subs=maps:map(fun close_receiver/2,Items),
+    lists:foldl(fun({K,R},Acc) -> close_provider(K,R,link_closed,Acc) end,
         Next#{subscriptions := Subs},maps:to_list(maps:get(providers,Next))).
 stop_contract({Direction,Peer,Key},S) ->
     case Direction of
@@ -964,7 +961,6 @@ stop_contract({Direction,Peer,Key},S) ->
                 case Match(PK) of true -> close_provider(PK,R,contract_changed,Acc);false -> Acc end
             end,Next,maps:to_list(maps:get(providers,Next)))
     end.
-disconnect_all(S) -> stop_matching(fun(_) -> true end,S).
 persist(S) ->
     ok = ba_subscription:save(maps:map(fun(_,R) -> maps:get(intent,R) end,maps:get(subscriptions,S))),S.
 reject(S) -> ba_diagnostics:count(invalid_control_or_attempt,S#{rejected := maps:get(rejected,S)+1}).
@@ -1034,8 +1030,8 @@ publication_allowed(Key) ->
 
 %% The native engine is the only output: this Device needs its executable.
 backend_missing(_) -> not ba_audio_engine:available().
-disable_output(_,#{media := P}) when is_pid(P) -> native_output(P,{output,pause});
-disable_output(_,_) -> ok.
+disable_output(#{media := P}) when is_pid(P) -> native_output(P,{output,pause});
+disable_output(_) -> ok.
 
 %% Sent, not awaited: the worker passes it to the engine in its own time.
 native_output(P,Command) -> gen_server:cast(P,Command),ok.
@@ -1079,7 +1075,7 @@ sought(Peer,Wire,#{<<"origin">> := Origin,<<"incarnation">> := Inc,<<"search">> 
         {{ok,_},true,true} ->
             notify_seekers(Pub,Key,add_seeker(Pub,Peer,Search,S));
         {_,true,true} ->
-            _=ba_stream_routing:send(Peer,<<"feed:",(ba_stream_routing:wire(Key,Inc))/binary>>,fun() -> ba_stream_format:feed(Origin,Inc,Search,<<"capacity">>,[]) end),
+            _=ba_stream_routing:send(Peer,<<"feed:",(ba_stream_routing:wire(Key,Inc))/binary>>,fun() -> ba_stream_format:feed(Origin,Inc,Search,capacity,[]) end),
             S1=add_seeker(Pub,Peer,Search,S),
             forward_seek(Peer,Pub,Key,Search,Depth,S1);
         _ ->
@@ -1113,7 +1109,7 @@ fed(Peer,Wire,#{<<"origin">> := Origin,<<"incarnation">> := Inc,<<"status">> := 
     Paths=maps:get(peer_paths,S,#{}),
     Known=maps:get(Pub,Paths,#{}),
     Confirmed=maps:get(confirmed_feeds,S,#{}),List=maps:get(Pub,Confirmed,[]),
-    Usable=Status=:=<<"confirmed">> andalso valid_path(Origin,Peer,Path,maps:get(self_id,S,undefined)),
+    Usable=ba_stream_format:feed_status(Status)=:=confirmed andalso valid_path(Origin,Peer,Path,maps:get(self_id,S,undefined)),
     Peers=case Usable of true -> List++[Peer || not lists:member(Peer,List)];false -> lists:delete(Peer,List) end,
     Updated=case Peers of [] -> maps:remove(Pub,Confirmed);_ -> Confirmed#{Pub => Peers} end,
     S#{peer_paths => Paths#{Pub => Known#{Peer => Path}},confirmed_feeds => Updated}.
@@ -1167,7 +1163,7 @@ refresh_feed_paths(#{self_id := Self,subscriptions := Subs,sources := Sources}=S
 refresh_feed_paths(S) -> S.
 
 send_feed(Peer,{Origin,Key,Inc},Search,Path) ->
-    Status=case Path=/=[] andalso not lists:member(Peer,Path) of true -> <<"confirmed">>;false -> <<"capacity">> end,
+    Status=case Path=/=[] andalso not lists:member(Peer,Path) of true -> confirmed;false -> capacity end,
     ba_stream_routing:send(Peer,<<"feed:",(ba_stream_routing:wire(Key,Inc))/binary>>,
         fun() -> ba_stream_format:feed(Origin,Inc,Search,Status,Path) end).
 
