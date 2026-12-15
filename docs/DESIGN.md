@@ -761,7 +761,7 @@ Folders: [where things live](BUILDING.md#where-things-live). Current commands: [
 3. **Backup path behaviour** in section 6.5 comes from reading `ba_audio_feed`,
    `ba_stream_routing` and the engine's receiver, not from running them. The 16 packets,
    250 ms and 5 s values are constants in that code. Test it before trusting it?
-4. **Graph subscription (built, Monitor and CLI; the UI not yet).** Today a Monitor sends one `collect_request`, every Device
+4. **Graph subscription (built: Monitor, CLI and the web UI).** Today a Monitor sends one `collect_request`, every Device
    answers once, and a UI that wants a live picture repeats the whole request. That request is `now_only`,
    so it floods without the tree: in the 24-Device run it cost about 0.8 MB per Device in 13 minutes,
    roughly 1 KB/s each, before a single report travelled. A report is small: in the 59-Device run the
@@ -838,10 +838,14 @@ Folders: [where things live](BUILDING.md#where-things-live). Current commands: [
      stale-block rule and the sweep; the gossip tests for the topic's deadline and the route; a local
      12-Device Session: 13 of 13 reported in 5 s. In that run the first two revisions of a new author's
      Watch cost 32 KB over 13 Devices before the tree settled.
-   **Not built.** The UI still polls `session_connection_graph_so_far`; moving it to `session_graph_watch`
-   retires the repeated request. `collect_request` stays for the one-shot and for older Devices. The
-   delays on `ba_watch` (point 11), a `hops` or sample bound, the busy interval, and the Azure
-   comparison against the 1 KB/s above are still open.
+   **The UI.** The connection graph dialog calls `session_graph_watch` (5 s interval, 30 s lease) instead of
+   a blocking `session_connection_graph` plus `so_far` polling. A call is local and returns at once, so the
+   page reads again after 300 ms while more Devices keep reporting for the first time and every 2 s after
+   that (`readDelay`), and the pieces of a large Session appear as their reports arrive. Closing the dialog
+   stops the asking, and every Device stops within the lease. The local graph is read every 10 s as before.
+   **Not built.** `collect_request` stays for the one-shot and for older Devices; `session_connection_graph_so_far`
+   has no caller left in the page. A `hops` or sample bound, the busy interval, and the Azure comparison
+   against the 1 KB/s above are still open. The UI is not checked in a browser against a live Session.
 5. **Per-stream timing readings (not built).** Two on-air Devices on one Mac gave a flanger on
    the iPhone XR: each stream is aligned by its own sender's Session clock and its own clock
    probe, so two senders on one clock can still sit a few ms apart. No reading shows each

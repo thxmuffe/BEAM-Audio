@@ -127,6 +127,10 @@ once-a-second send-up and the writer's renewal left `ba_response_time` for `ba_w
 batch, is told a summary and decides. `ba_fold` gained `slack/1`, `fresh/2` and `window/0`. No wire change.
 See DESIGN.md open point 11.
 
+**Web UI on the graph Watch, 2026-12-15.** The connection graph dialog reads `session_graph_watch` (a local call that also
+renews the Watch) at 300 ms while Devices keep reporting for the first time and every 2 s after, instead of a
+blocking collection plus polling. Not tried in a browser against a live Session yet.
+
 **To design**
 - The graph subscription (DESIGN.md open point 4): one-shot collection of 360 reports does not
   finish in 120 s.
