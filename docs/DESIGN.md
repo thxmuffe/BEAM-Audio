@@ -805,8 +805,7 @@ Folders: [where things live](BUILDING.md#where-things-live). Current commands: [
    a fifth asker; a renewal changes the route; the offset is the same for the same id and inside the
    interval; the asker replaces a row and marks it stale after three intervals. Local 12-Device Session:
    one ask, no `collect_request` sent during it, a complete graph within an interval plus its offset,
-   a stopped Device goes stale, and with the asker gone the answers stop within a lease. Azure: bytes of
-   `watch_graph` and answers per Device against the 1 KB/s above.
+   a stopped Device goes stale, and with the asker gone the answers stop within a lease.
    **Not in the first version.** A bound for large Sessions, as one more field of the same record: a
    `hops` radius, or a sample (only Devices whose id hash mod k is 0 report), which fits the plan to read
    the Session as statistics first and costs one comparison on the Device. Whether a Device rated busy
@@ -844,8 +843,7 @@ Folders: [where things live](BUILDING.md#where-things-live). Current commands: [
    that (`readDelay`), and the pieces of a large Session appear as their reports arrive. Closing the dialog
    stops the asking, and every Device stops within the lease. The local graph is read every 10 s as before.
    **Not built.** `collect_request` stays for the one-shot and for older Devices; `session_connection_graph_so_far`
-   has no caller left in the page. A `hops` or sample bound, the busy interval, and the Azure comparison
-   against the 1 KB/s above are still open. The UI is not checked in a browser against a live Session.
+   has no caller left in the page. A `hops` or sample bound and the busy interval are still open.
 5. **Per-stream timing readings (not built).** Two on-air Devices on one Mac gave a flanger on
    the iPhone XR: each stream is aligned by its own sender's Session clock and its own clock
    probe, so two senders on one clock can still sit a few ms apart. No reading shows each
@@ -1027,11 +1025,7 @@ Folders: [where things live](BUILDING.md#where-things-live). Current commands: [
        of that size beyond), the asker sends `want` frames of 8 ids (the size old Devices accept) for
        every missing id, and sends its digest again 1 s later while anything was missing. 200 records
        then take one round, 400 about three.
-    4. **Ask once (not built).** Remembering an asked id for 2 s was left out for simplicity: offers
-       from several neighbours at once can fetch a record more than once, which links forming seconds
-       apart make rare, since by the second neighbour the joiner already holds the Session and its
-       digest matches. Add it if the counters show duplicate `river` replays.
-    5. **Older neighbour.** One that does not send a digest within 2 s of the path coming up (an older
+    4. **Older neighbour.** One that does not send a digest within 2 s of the path coming up (an older
        Device sends it only on its 10 s tick) still gets the full greeting, as today, 2 s late. An
        older Device that happens to send its tick digest in that window loses the full greeting and
        catches up through the slower repair loop; that is the one case that is worse than today.
