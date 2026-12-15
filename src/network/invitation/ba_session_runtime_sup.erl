@@ -13,6 +13,7 @@ init([]) ->
           #{id => ba_reads,start => {ba_reads,start_link,[]}},
           #{id => ba_device_facts,start => {ba_device_facts,start_link,[]}},
           #{id => ba_quiescence,start => {ba_quiescence,start_link,[]}},
+          #{id => ba_watch,start => {ba_watch,start_link,[]}},
           #{id => ba_direct_path,start => {ba_direct_path,start_link,[]}},
           #{id => ba_playback_control,start => {ba_playback_control,start_link,[]}},
           #{id => ba_chat,start => {ba_chat,start_link,[]}},

@@ -6,6 +6,7 @@ settings (session-load.config: the broadcast is the engine's own tone), then:
     beamaudio monitor --createsession                     an audio-less Monitor in a new Session
     beamaudio devices N --enable speaker                  N Devices join it
     beamaudio monitor --output graph --until joined       all in, each with a neighbour
+    beamaudio monitor --output graph --watch              every Device reports to a Watch (ba_watch)
     beamaudio control --devicename device-N --onair true  on air, streaming to a neighbour
     (play)
     beamaudio monitor --output graph --until playing      every listener playing; 4 neighbours
@@ -243,7 +244,8 @@ def main():
             ok = (step("Monitor creates the Session", "monitor", "--createsession", "--reception", url, "--timeout", wait)
                   and step(f"{args.devices} Devices join", "devices", str(args.devices), "--reception", url,
                            *(["--enable", "speaker"] if audio else []), "--timeout", wait)
-                  and graph("joined"))
+                  and graph("joined")
+                  and step("watch graph", "monitor", "--output", "graph", "--watch", "--wait", wait))
             if ok and audio:
                 ok = audio_phase(step, graph, publisher, wait, args.play,
                                  f"device-{args.devices - 1}" if args.change_publisher else None)

@@ -12,7 +12,7 @@ client_methods() ->
      <<"capability">>,<<"policy">>,<<"auto_accept">>,<<"auto_grant">>,<<"preset">>,<<"decline_privilege">>,<<"forget_saved_session">>,
      <<"ui_get">>,<<"ui_set">>,<<"microphone_live">>,<<"speaker_mute">>,<<"debug">>,<<"undo">>,<<"redo">>,<<"send">>,<<"offset">>,<<"inspect">>,<<"invitation">>,
      <<"request_privilege">>,<<"grant_privilege">>,<<"take_privilege">>,<<"ban_device">>,<<"forget_device">>,<<"exclude">>,
-     <<"connection_graph">>,<<"session_connection_graph">>,<<"session_connection_graph_so_far">>,<<"audio_control">>].
+     <<"connection_graph">>,<<"session_connection_graph">>,<<"session_connection_graph_so_far">>,<<"session_graph_watch">>,<<"audio_control">>].
 request(#{<<"method">> := <<"audio_control">>}=Request) ->
     Id=maps:get(<<"request_id">>,Request,null),
     Reply=try submit_audio_control(Request,Id) of
@@ -68,6 +68,13 @@ interrupt_audio(R,Ssrc,Ms) ->
             end;
         _ -> Result
     end.
+
+%% Device names for a graph: this Device's own, and what it already knows of the others.
+named(Devices) ->
+    {Public,_}=ba_authentication:identity(),Self=binary:encode_hex(Public),
+    Own=maps:get(<<"device_name">>,ba_session_device_handler:capabilities(false)),
+    Facts=ba_device_facts:get(Devices--[Self]),
+    maps:merge(#{Self => Own},maps:map(fun(_,#{<<"name">> := Name}) -> Name end,Facts)).
 
 submit_audio_control(#{<<"control">> := Control,<<"enabled">> := Desired},Id)
         when is_boolean(Desired),is_binary(Id),byte_size(Id)>0,byte_size(Id)=<128 ->
@@ -157,6 +164,13 @@ command(#{<<"method">> := <<"session_connection_graph">>,<<"t_max_ms">> := Ms})
         when is_integer(Ms),Ms>0,Ms=<120000 -> ba_connection_map:session({wait,Ms});
 command(#{<<"method">> := <<"session_connection_graph">>}) -> ba_connection_map:session();
 command(#{<<"method">> := <<"session_connection_graph_so_far">>}) -> ba_connection_map:partial();
+%% Each call is both a read of what has arrived and a renewal of the Watch for Lease more ms.
+command(#{<<"method">> := <<"session_graph_watch">>,<<"interval_ms">> := Interval,<<"lease_ms">> := Lease})
+        when is_integer(Interval),Interval>0,is_integer(Lease),Lease>0,Lease=<120000 ->
+    case ba_connection_map:watched(Interval,Lease) of
+        {ok,#{devices := Devices}=Graph} -> {ok,Graph#{names := named(maps:keys(Devices))}};
+        Error -> Error
+    end;
 command(#{<<"method">> := <<"monitor">>}=R) -> {ok,ba_monitor:snapshot((maps:with([<<"die_off_ms">>,<<"t_max_ms">>,<<"levels">>,<<"peer_limit">>,<<"full_graph">>],R))#{metrics => maps:get(<<"metrics">>,R,false)})};
 command(#{<<"method">> := <<"readiness">>}=R) ->
     Snapshot=ba_device_state:snapshot(),

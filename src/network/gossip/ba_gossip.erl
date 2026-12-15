@@ -671,7 +671,7 @@ keep(Peer,Packet,#{author := A,subject := Subj,topic := Topic,revision := Rev}=R
         {ok,#{revision := Old}} when Old>Rev -> S;
         _ ->
             %% The first accepted request defines a loop-free reverse path.
-            Routed=case Topic of <<"collect_request:",_/binary>> -> Record#{reply_via => Peer};_ -> Record end,
+            Routed=case maps:is_key(route,Definition) of true -> Record#{reply_via => Peer};false -> Record end,
             Stored=store(Key,Routed#{packet => Packet},S),
             applied(Peer,Key,Packet,Record,Definition,Via,Stored)
     end.
@@ -788,18 +788,28 @@ counted_send({error,_}=Error,_,_) ->
 %% fallback for bulk diagnostics. A lost route is a missing report this round.
 send_addressed(To,<<"collect_answer:",Id:32/binary,_/binary>>,#{<<"expires_ms">> := Expires},Packet,
                #{context := #{session := Session},records := Records}=S) ->
-    Key={To,Session,<<"collect_request:",Id/binary>>},
-    case maps:find(Key,Records) of
-        {ok,#{reply_via := Via,value := #{<<"expires_ms">> := Expires}}} when is_binary(Via) ->
+    case route(To,Session,Id,Expires,Records) of
+        {ok,Via} ->
             case utc()<Expires of
                 false -> {error,expired_collection};
                 true when Via=:=To -> send_record(To,control(Packet),S);
                 true -> send_record(Via,#{<<"kind">> => <<"relay">>,<<"to">> => {bytes,binary:decode_hex(To)},
                                          <<"message">> => control(Packet)},S)
             end;
-        _ -> {error,no_collection_route}
+        error -> {error,no_collection_route}
     end;
 send_addressed(To,_,_,Packet,S) -> send_target(To,control(Packet),S).
+
+%% A request is answered up the neighbour it came through; a Watch is renewed, so its answers
+%% need not name the revision this Device holds.
+route(To,Session,Id,Expires,Records) ->
+    case maps:find({To,Session,<<"collect_request:",Id/binary>>},Records) of
+        {ok,#{reply_via := Via,value := #{<<"expires_ms">> := Expires}}} when is_binary(Via) -> {ok,Via};
+        _ -> case maps:find({To,To,<<"watch_graph:",Id/binary>>},Records) of
+                 {ok,#{reply_via := Via}} when is_binary(Via) -> {ok,Via};
+                 _ -> error
+             end
+    end.
 
 %% The recorder counts signed records separately from network envelope bytes.
 measure_received(Channel,#{author := A,subject := B,topic := T,revision := Rev},Packet,#{records := Records})

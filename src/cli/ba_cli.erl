@@ -66,6 +66,8 @@ spec(Root) ->
             help => "Print a flat JSON list of open audio streams and exit."},
           #{name => output,long => "-output",type => {string,["graph"]},
             help => "graph: collect the whole Session's graph, print it as JSON and exit."},
+          #{name => watch,long => "-watch",action => {store,true},default => false,
+            help => "With --output graph: ask every Device to report on an interval and read what has arrived, instead of one collection. Waits for every Device the Session knows, or --wait (default 30s)."},
           #{name => until,long => "-until",type => {atom,[joined,settled,playing,silent]},
             help => "With --output graph: collect again until this holds (exit 0) or --wait passes (exit 1)."},
           #{name => wait,long => "-wait",type => string,

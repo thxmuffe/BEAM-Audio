@@ -761,17 +761,87 @@ Folders: [where things live](BUILDING.md#where-things-live). Current commands: [
 3. **Backup path behaviour** in section 6.5 comes from reading `ba_audio_feed`,
    `ba_stream_routing` and the engine's receiver, not from running them. The 16 packets,
    250 ms and 5 s values are constants in that code. Test it before trusting it?
-4. **Graph subscription (proposed).** Today a Monitor asks once and every Device answers once;
-   a UI that wants a live picture repeats the whole request. Instead the requester gossips one
-   `watch_request` carrying an interval (say 10 s) and a short lease (say 60 s). Every Device
-   that holds it sends its local graph to the requester when the graph has changed, at most once
-   per interval, and once per lease as a heartbeat. The requester keeps the newest report per
-   Device and draws as they arrive; a Device keeps only a timer per requester. The requester
-   renews the lease while it is watching, so if it disappears every Device stops by itself within
-   a lease, not an hour later. Reports reuse the signed, split `monitor_graph` answer. Nothing
-   is kept after the lease, and silence still means unknown. It replaces the UI's repeated
-   request and `session_connection_graph_so_far`. To decide: the interval, the lease, whether
-   a quiet Device needs the heartbeat, and who may ask (any Device, as now).
+4. **Graph subscription (built, Monitor and CLI; the UI not yet).** Today a Monitor sends one `collect_request`, every Device
+   answers once, and a UI that wants a live picture repeats the whole request. That request is `now_only`,
+   so it floods without the tree: in the 24-Device run it cost about 0.8 MB per Device in 13 minutes,
+   roughly 1 KB/s each, before a single report travelled. A report is small: in the 59-Device run the
+   median was 3.2 KB, 1.6 KB compressed (largest 1.7 KB), 89 KB for the whole Session. So the cost is the
+   asking, not the answers, and a Watch (section 4) removes it:
+   1. **Ask.** The asker signs one `watch_graph:<id>` record (`id` random, kept for the Watch's life) with
+      `interval_ms` (a Device clamps it to 5 to 60 s; 10 s by default) and the lease as `expires_ms`. It is
+      a retained river record, not `now_only`, so it uses the tree (point 12.1: about 300 bytes once per
+      Device instead of about 10 copies), and a Device that joins during the lease gets it in its
+      greeting and starts by itself.
+   2. **Hold.** The Device keeps the record, which it does anyway, and the neighbour it arrived through
+      (`reply_via`, today chosen by the name `collect_request:`; by a topic flag as point 11 says). A
+      renewal is a new revision, so the route is chosen again each time and a Device whose parent left
+      is without one for at most a renewal; its report is dropped, never queued. A Device holds at most
+      four graph Watches and ignores the rest.
+   3. **Report.** Every interval, at an offset taken from a hash of its id so that the asker sees a steady
+      stream and not a burst, a process of its own (never the Device's) builds today's report
+      (`ba_connection_map:report`) and sends it as today's `collect_answer:<id>:<n>` blocks, relayed up
+      the reverse route (`send_addressed`). Always, not "when changed": counters change every second, so
+      the report is its own heartbeat. Answers keep today's format, so reassembly and its 32 x 720 byte
+      limit are unchanged.
+   4. **Renew.** While something is watching, every 20 s with a 60 s lease, as the delay Watch (point 10).
+      A one-shot, such as `monitor --output graph --wait N`, asks with a lease of N and never renews.
+   5. **Lapse.** Without renewal every Device stops within a lease; nothing is cancelled.
+   **The asker keeps one row per Device in a table**, the newest report with its arrival time, which
+   anybody reads like the graph (`get/3`), so reading never causes traffic and a UI can read as often as
+   it draws. A Device unheard for three intervals shows as stale, not gone; when the Watch lapses the
+   table is cleared. A one-shot waits until every Device a report names as a neighbour has reported, or
+   N (today's `complete/2`), then reads the table. This replaces the graph part of `ba_quiescence`
+   (`monitor_graph`, `partial`, graph blocks), `session_connection_graph_so_far` and the UI's repeated
+   request. `devices` and `monitor` stay as they are: small, rare, one-shot.
+   **Cost (estimates from the sizes above, not measured).** Asking: one record per Device per renewal,
+   about 25 bytes a second, against about 1 KB/s. Reporting: each report travels its hop distance to the
+   asker. At 300 Devices and 10 s the asker receives about 480 KB per interval, 48 KB/s, so each of its
+   13 neighbours carries about 3.7 KB/s; at 3000 Devices ten times that, which is where the first
+   version stops (below).
+   **Older Devices (point 8).** The topic is new, so an older Device rejects it, does not forward it and
+   never answers: it shows as silent, as a Device that fails to answer does today. The one-shot keeps
+   `collect_request` for `monitor_graph` until we decide to retire it; nothing forces an update.
+   **Checks.** Unit: a Device answers every interval inside the clamp and stops at the lease; it refuses
+   a fifth asker; a renewal changes the route; the offset is the same for the same id and inside the
+   interval; the asker replaces a row and marks it stale after three intervals. Local 12-Device Session:
+   one ask, no `collect_request` sent during it, a complete graph within an interval plus its offset,
+   a stopped Device goes stale, and with the asker gone the answers stop within a lease. Azure: bytes of
+   `watch_graph` and answers per Device against the 1 KB/s above.
+   **Not in the first version.** A bound for large Sessions, as one more field of the same record: a
+   `hops` radius, or a sample (only Devices whose id hash mod k is 0 report), which fits the plan to read
+   the Session as statistics first and costs one comparison on the Device. Whether a Device rated busy
+   should lengthen its own interval (a Watch should never load a struggling Device, but then the
+   reports that matter most come least); needs measuring. Delta reports (the counters differ every
+   time, so little is saved). Who may ask: any member, as today, because the report is already public
+   to members.
+   **As built (`ba_watch`).** One process under the Session holds both ends; it is the first user of
+   the pattern in section 4, and the delays (point 10) are to be its second.
+   - **Route.** `reply_via` is now chosen by a topic flag (`route`) in `ba_gossip_record`, not by the
+     name `collect_request:`; `watch_graph:` and `collect_request:` carry it. A Watch's answers need
+     not name the revision a relay holds, since a renewal may not have reached it yet. The Watch is
+     keyed by its author (`subject => self`), one record per asker and id.
+   - **Device.** `watched/3` keeps at most four live askers (`?ASKERS`), clamps the interval to 5 to 60 s
+     and reports every interval at `phash2(Self,Interval)` into it (`offset/3`), through
+     `ba_quiescence:request/3`, which already builds the report in a process of its own and splits it
+     into blocks. A Watch whose deadline passed is dropped at its next timer. Nothing else is kept.
+   - **Asker.** `ask(Interval,Lease,Session)` returns the id of the Watch of that interval and publishes
+     a new revision only when half the granted lease (at most a minute) is gone, so renewal needs no
+     timer: it rides on the asking. Blocks of one report must arrive within 2 s of each other; the
+     newest report per Device is a row in a table the owner alone writes (`rows/1` reads it without a
+     call), and a sweep every 20 s drops the rows of a Watch whose lease lapsed.
+   - **Reading.** `session_graph_watch` (`interval_ms`, `lease_ms` up to 120 s) is one call that renews
+     the Watch and returns the graph so far, own report included, names from `ba_device_facts`, so
+     asking and reading are the same cheap call. `beamaudio monitor --output graph --watch` repeats it
+     each second with a 10 s lease until every Device the Session knows has reported (exit 1 at
+     `--wait`, default 30 s); `session-load.py` runs it after the join check.
+   - **Checked.** Unit tests for the offset, the cap, the clamp, lapse, renewal, block assembly, the
+     stale-block rule and the sweep; the gossip tests for the topic's deadline and the route; a local
+     12-Device Session: 13 of 13 reported in 5 s. In that run the first two revisions of a new author's
+     Watch cost 32 KB over 13 Devices before the tree settled.
+   **Not built.** The UI still polls `session_connection_graph_so_far`; moving it to `session_graph_watch`
+   retires the repeated request. `collect_request` stays for the one-shot and for older Devices. The
+   delays on `ba_watch` (point 11), a `hops` or sample bound, the busy interval, and the Azure
+   comparison against the 1 KB/s above are still open.
 5. **Per-stream timing readings (not built).** Two on-air Devices on one Mac gave a flanger on
    the iPhone XR: each stream is aligned by its own sender's Session clock and its own clock
    probe, so two senders on one clock can still sit a few ms apart. No reading shows each

@@ -121,11 +121,12 @@ quiescence_records_live_until_the_two_minute_deadline_test() ->
     {Id,Key,C}=signer(Session,InvKey,Ctx),
     Now=now_ms(),Expires=Now+120000,
     Prefixes=[{<<"collect_request:">>,#{<<"kind">> => <<"devices">>}},
-              {<<"collect_answer:">>,#{<<"name">> => <<"Phone">>}}],
+              {<<"collect_answer:">>,#{<<"name">> => <<"Phone">>}},
+              {<<"watch_graph:">>,#{<<"interval_ms">> => 10000}}],
     lists:foreach(fun({Prefix,Fields}) ->
         Topic= <<Prefix/binary,(binary:copy(<<"A">>,32))/binary>>,
         Value=Fields#{<<"expires_ms">> => Expires},
-        Subject=case Prefix of <<"collect_answer:">> -> binary:copy(<<"B">>,64);_ -> Session end,
+        Subject=case Prefix of <<"collect_answer:">> -> binary:copy(<<"B">>,64);<<"watch_graph:">> -> Id;_ -> Session end,
         Packet=ba_gossip_record:sign(C,Id,Key,{Subject,Topic,Value},Now),
         ?assertMatch({ok,_},ba_gossip_record:check(Packet,Ctx,Expires-1)),
         ?assertEqual(error,ba_gossip_record:check(Packet,Ctx,Expires))
@@ -179,6 +180,23 @@ collection_route(Adjacent) ->
         ?assertMatch(#{received := 3},ba_gossip:transport_stats()),
         _=cast({make,Monitor,<<"collect_answer:",(binary:copy(<<"D">>,32))/binary>>,Value},Ready),
         ?assertEqual([],pushed()),?assertEqual(none,sent())
+    end).
+
+watch_replies_follow_the_watch_route_whatever_its_revision_test() ->
+    {Monitor,MonitorKey}=device(),
+    Previous=binary:copy(<<"C">>,64),
+    with_state([Previous],fun(S,{Session,InvKey,Ctx}) ->
+        Id=binary:copy(<<"A">>,32),Expires=now_ms()+10000,
+        MC=Ctx#{join => ba_authentication:join(Session,Monitor,InvKey)},
+        Request=ba_gossip_record:sign(MC,Monitor,MonitorKey,{Monitor,<<"watch_graph:",Id/binary>>,
+            #{<<"interval_ms">> => 5000,<<"expires_ms">> => Expires}},now_ms()),
+        Ready=river(Previous,Request,S),
+        _=pushed(),
+        %% A renewal this Device has not heard yet carries a later deadline.
+        Value=#{<<"name">> => <<"Device">>,<<"expires_ms">> => Expires+5000},
+        Replied=cast({make,Monitor,<<"collect_answer:",Id/binary>>,Value},Ready),
+        ?assertMatch([{[Previous],#{<<"kind">> := <<"relay">>}}],pushed()),
+        ?assertEqual(maps:get(records,Ready),maps:get(records,Replied))
     end).
 
 a_promise_is_signed_once_per_change_and_pushed_once_to_each_neighbour_test() ->

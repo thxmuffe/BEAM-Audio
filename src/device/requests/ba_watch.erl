@@ -1,0 +1,111 @@
+%% Standing requests for graph reports (DESIGN section 4, open point 4). A Device answers a Watch
+%% every interval until its lease ends and keeps nothing else. An asker renews its Watch while
+%% somebody keeps asking, and keeps the newest report of every Device where anybody can read it.
+-module(ba_watch).
+-behaviour(gen_server).
+-export([start_link/0,valid/1,watched/3,answer/4,ask/3,rows/1]).
+-export([init/1,handle_call/3,handle_cast/2,handle_info/2]).
+-ifdef(TEST).
+-export([offset/3]).
+-endif.
+-define(MIN_MS,5000).
+-define(MAX_MS,60000).
+-define(LEASE_MS,60000).
+-define(SWEEP_MS,20000).
+-define(ASKERS,4).
+-define(WITHIN_MS,2000).
+
+start_link() -> gen_server:start_link(ba_session_scope:registration(?MODULE),?MODULE,[],[]).
+
+valid(#{<<"interval_ms">> := I,<<"expires_ms">> := End}=V)
+        when map_size(V)=:=2,is_integer(I),I>0,is_integer(End),End>0 -> ok.
+
+watched(Asker,Id,Value) -> cast({watched,Asker,Id,Value}).
+answer(Author,Id,N,Value) -> cast({answer,Author,Id,N,Value}).
+cast(Message) -> gen_server:cast(ba_session_scope:ref(?MODULE),Message).
+
+%% Ask for reports for Lease ms more. The same Id comes back while a Watch of that interval runs.
+ask(Interval,Lease,Session) -> gen_server:call(ba_session_scope:ref(?MODULE),{ask,Interval,Lease,Session}).
+
+%% What the Devices have reported for Id so far, [{Device,Report,AgeMs}]; the owner is not called.
+rows(Id) ->
+    case ba_session_scope:table(?MODULE) of
+        undefined -> [];
+        Table -> Now=erlang:monotonic_time(millisecond),
+                 [{Device,Report,Now-At} || [Device,Report,At] <- ets:match(Table,{{Id,'$1'},'$2','$3'})]
+    end.
+
+init([]) ->
+    Table=ba_session_scope:new_table(?MODULE,[named_table,protected,set,{read_concurrency,true}]),
+    {Public,_}=ba_authentication:identity(),
+    erlang:send_after(?SWEEP_MS,self(),sweep),
+    {ok,#{table => Table,self => binary:encode_hex(Public),held => #{},asking => #{},blocks => #{}}}.
+
+%% ---- A Device holding a Watch ----
+handle_cast({watched,Asker,Id,#{<<"interval_ms">> := Interval,<<"expires_ms">> := Until}},
+            #{self := Self,held := Held}=S) ->
+    Key={Asker,Id},Now=erlang:system_time(millisecond),
+    Open=[K || {K,#{until := U}} <- maps:to_list(Held),U>Now],
+    case lists:member(Key,Open) orelse length(Open)<?ASKERS of
+        true ->
+            Every=min(max(Interval,?MIN_MS),?MAX_MS),
+            %% A Watch still in Held has its timer running; its answers carry the new lease.
+            [erlang:send_after(offset(Self,Every,Now),self(),{report,Key}) || not is_map_key(Key,Held)],
+            {noreply,S#{held := Held#{Key => #{until => Until,interval => Every}}}};
+        false -> {noreply,S}
+    end;
+%% ---- An asker receiving the blocks of a report ----
+handle_cast({answer,Author,Id,N,#{<<"data">> := Data,<<"more">> := More}},
+            #{table := Table,asking := Asking,blocks := Blocks}=S) when is_map_key(Id,Asking) ->
+    Now=erlang:monotonic_time(millisecond),Key={Id,Author},
+    {First,Seen}=case maps:find(Key,Blocks) of
+        {ok,{F,Held}} when Now-F=<?WITHIN_MS -> {F,Held};
+        _ -> {Now,#{}}
+    end,
+    Block=Seen#{N => {Data,More}},
+    case ba_quiescence:complete_report(Block,Author,maps:get(session,maps:get(Id,Asking))) of
+        {ok,Report} -> ets:insert(Table,{Key,Report,Now}),{noreply,S#{blocks := maps:remove(Key,Blocks)}};
+        _ -> {noreply,S#{blocks := Blocks#{Key => {First,Block}}}}
+    end;
+handle_cast(_,S) -> {noreply,S}.
+
+handle_call({ask,Interval,Lease,Session},_,#{asking := Asking}=S) ->
+    Now=erlang:system_time(millisecond),
+    Every=min(max(Interval,?MIN_MS),?MAX_MS),
+    Id=case [K || {K,#{interval := I}} <- maps:to_list(Asking),I=:=Every] of
+        [Same|_] -> Same;
+        [] -> binary:encode_hex(crypto:strong_rand_bytes(16))
+    end,
+    #{published := Published}=Entry=maps:get(Id,Asking,#{interval => Every,session => Session,published => 0}),
+    Granted=min(?LEASE_MS,Lease),Target=Now+Granted,
+    %% Renewed only when half the lease is gone and asking goes on: nothing ticks while nobody asks.
+    Next=case Published-Now<Granted div 2 of
+        true -> ba_gossip:promise(<<"watch_graph:",Id/binary>>,#{<<"interval_ms">> => Every,<<"expires_ms">> => Target}),Target;
+        false -> Published
+    end,
+    {reply,Id,S#{asking := Asking#{Id => Entry#{published := Next}}}};
+handle_call(_,_,S) -> {reply,{error,unsupported},S}.
+
+handle_info({report,{Asker,Id}=Key},#{held := Held}=S) ->
+    case maps:find(Key,Held) of
+        {ok,#{until := Until,interval := Interval}} ->
+            case erlang:system_time(millisecond)<Until of
+                true ->
+                    ba_quiescence:request(Asker,Id,#{<<"kind">> => <<"monitor_graph">>,<<"expires_ms">> => Until}),
+                    erlang:send_after(Interval,self(),{report,Key}),{noreply,S};
+                false -> {noreply,S#{held := maps:remove(Key,Held)}}
+            end;
+        error -> {noreply,S}
+    end;
+%% Nothing is kept after the lease: Watches that lapsed lose their rows, and blocks that never completed go.
+handle_info(sweep,#{table := Table,asking := Asking,blocks := Blocks}=S) ->
+    erlang:send_after(?SWEEP_MS,self(),sweep),
+    Now=erlang:system_time(millisecond),Mono=erlang:monotonic_time(millisecond),
+    Lapsed=[Id || {Id,#{published := P}} <- maps:to_list(Asking),P<Now],
+    [ets:match_delete(Table,{{Id,'_'},'_','_'}) || Id <- Lapsed],
+    {noreply,S#{asking := maps:without(Lapsed,Asking),
+                blocks := maps:filter(fun({Id,_},{First,_}) -> Mono-First=<?WITHIN_MS andalso not lists:member(Id,Lapsed) end,Blocks)}};
+handle_info(_,S) -> {noreply,S}.
+
+%% Each Device reports at its own point of the interval, so the asker gets a steady stream, not a burst.
+offset(Self,Interval,Now) -> (erlang:phash2(Self,Interval)-(Now rem Interval)+Interval) rem Interval.

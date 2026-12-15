@@ -3,7 +3,7 @@
 -module(ba_quiescence).
 -behaviour(gen_server).
 -export([start_link/0,collect/1,collect/3,collect/4,partial/0,max_ms/0,request/3,answer/3,valid_request/1,valid_answer/1]).
--export([graph_block/4,valid_graph_block/1,complete/2]).
+-export([graph_block/4,valid_graph_block/1,complete/2,complete_report/3]).
 -export([init/1,handle_call/3,handle_cast/2,handle_info/2]).
 -ifdef(TEST).
 -export([newest/2]).
@@ -120,7 +120,8 @@ handle_cast({graph_block,Author,Id,N,#{<<"expires_ms">> := Expires,<<"data">> :=
         {ok,#{kind := <<"monitor_graph">>,deadline := Deadline,expires := Expires,rows := Rows,blocks := Pending}=C}
                 when Now<Deadline,not is_map_key(Author,Rows) ->
             Blocks=(maps:get(Author,Pending,#{}))#{N => {Data,More}},
-            case complete_report(Blocks,Author,Rows) of
+            [#{snapshot := #{<<"session">> := Session}}|_]=maps:values(Rows),
+            case complete_report(Blocks,Author,Session) of
                 {ok,Report} -> add_row(Id,Author,row(Author,Report),C#{blocks := maps:remove(Author,Pending)},S,Now);
                 error -> {noreply,S};
                 incomplete -> wait_more(Id,C#{blocks := Pending#{Author => Blocks}},S,Now)
@@ -135,12 +136,12 @@ newest(Kind,S) ->
         Running -> {_,Rows}=lists:max(Running),lists:sort(maps:values(Rows))
     end.
 
-complete_report(Blocks,Author,Rows) ->
+%% The report of Author once every block of it has arrived: {ok,Report}, incomplete or error.
+complete_report(Blocks,Author,Session) ->
     case [N || {N,{_,false}} <- maps:to_list(Blocks)] of
         [Last] when map_size(Blocks)=:=Last+1 ->
             case lists:all(fun(N) -> maps:is_key(N,Blocks) end,lists:seq(0,Last)) of
                 true ->
-                    [#{snapshot := #{<<"session">> := Session}}|_]=maps:values(Rows),
                     ba_connection_map:decode_report(iolist_to_binary([element(1,maps:get(N,Blocks)) || N <- lists:seq(0,Last)]),
                         Author,Session);
                 false -> error

@@ -114,6 +114,14 @@ Devices tell a selection from other records by a new revision at an unchanged Re
 1500). This supersedes the 1500 ms start of 2026-12-12 above. A start below what the listeners need is raised by the existing
 emergency rule, so a low Manual value can still show a raise during calibration. The web preview does the same.
 
+**Graph Watch (`ba_watch`), 2026-12-15.** A Monitor asks once with a signed `watch_graph:<id>`
+record (interval 5 to 60 s, lease up to a minute) and every Device reports to it each interval at its
+own offset, instead of the Monitor flooding a `collect_request` per poll. The asker keeps the newest
+report per Device in a table anybody reads; `session_graph_watch` renews and reads in one call, and
+`beamaudio monitor --output graph --watch` uses it. `reply_via` is now a topic flag. In a local
+12-Device Session all 13 reported within 5 s. Not on Azure yet; the UI and the delays are still on
+the old paths. See DESIGN.md open point 4.
+
 **To design**
 - The graph subscription (DESIGN.md open point 4): one-shot collection of 360 reports does not
   finish in 120 s.

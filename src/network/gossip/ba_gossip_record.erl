@@ -18,11 +18,13 @@
 alive(Topic,Rev,Now) ->
     case maps:get(lifetime,topic(Topic)) of infinity -> true;Life -> Rev+Life>Now end.
 %% Session-wide requests and answers carry their signed absolute deadline.
-alive(<<"collect_request:",_/binary>>=Topic,#{<<"expires_ms">> := End},Rev,Now) ->
-    alive(Topic,Rev,Now) andalso End>Now andalso End>=Rev andalso End-Rev=<ba_quiescence:max_ms();
-alive(<<"collect_answer:",_/binary>>=Topic,#{<<"expires_ms">> := End},Rev,Now) ->
-    alive(Topic,Rev,Now) andalso End>Now andalso End>=Rev andalso End-Rev=<ba_quiescence:max_ms();
+alive(Topic,#{<<"expires_ms">> := End},Rev,Now) ->
+    alive(Topic,Rev,Now) andalso (not deadline(Topic) orelse End>Now andalso End>=Rev andalso End-Rev=<ba_quiescence:max_ms());
 alive(Topic,_,Rev,Now) -> alive(Topic,Rev,Now).
+deadline(<<"collect_request:",_/binary>>) -> true;
+deadline(<<"collect_answer:",_/binary>>) -> true;
+deadline(<<"watch_graph:",_/binary>>) -> true;
+deadline(_) -> false.
 %% ---- Records (pure) ----------------------------------------------------------------
 %% A COSE_Sign1 (ba_cose) in CBOR. The subject is sent only for records
 %% addressed to one Device; otherwise the topic says whose it is (the
@@ -158,7 +160,11 @@ topic(<<"kept:",Promise/binary>>) ->
 %% Bounded session-wide requests and their signed, per-author answers.
 topic(<<"collect_request:",Id/binary>>) when byte_size(Id)=:=32 ->
     true=ba_hex:valid(Id,32),
-    #{subject => session,lifetime => ba_quiescence:max_ms(),now_only => true,check => fun ba_quiescence:valid_request/1};
+    #{subject => session,lifetime => ba_quiescence:max_ms(),now_only => true,route => true,check => fun ba_quiescence:valid_request/1};
+%% A standing request for graph reports (ba_watch); each renewal is a new revision, so it picks the route again.
+topic(<<"watch_graph:",Id/binary>>) when byte_size(Id)=:=32 ->
+    true=ba_hex:valid(Id,32),
+    #{subject => self,lifetime => ba_quiescence:max_ms(),news => true,route => true,check => fun ba_watch:valid/1};
 topic(<<"collect_answer:",Id/binary>>) when byte_size(Id)=:=32 ->
     true=ba_hex:valid(Id,32),
     #{subject => device,lifetime => ba_quiescence:max_ms(),delivery => addressed,retain => false,now_only => true,check => fun ba_quiescence:valid_answer/1};

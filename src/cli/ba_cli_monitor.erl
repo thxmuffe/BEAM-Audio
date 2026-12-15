@@ -57,6 +57,8 @@ create(A,Root) ->
 %% Every Device's published state, gathered by gossip and merged; one
 %% A plain collection waits its full duration and returns available reports.
 %% With --until, collect again until the condition holds or --wait passes.
+graph(Name,#{watch := true}=A) ->
+    watch(Name,erlang:monotonic_time(millisecond)+ba_cli:timeout(#{timeout => maps:get(wait,A,"30s")}));
 graph(Name,A) ->
     Collect=fun() -> maps:get(<<"result">>,ba_cli:request(Name,#{<<"method">> => <<"session_connection_graph">>})) end,
     case maps:find(until,A) of
@@ -72,6 +74,15 @@ graph(Name,A) ->
                       target => maps:get(<<"target">>,Search,ba_neighbours:default_target())},
             Started=erlang:monotonic_time(millisecond),
             graph_until(Collect,Until,Context,Started,Started+ba_cli:timeout(#{timeout => maps:get(wait,A,"120s")}),1)
+    end.
+%% A short lease, asked again each second, so the Devices stop soon after this ends.
+watch(Name,Deadline) ->
+    Graph=maps:get(<<"result">>,ba_cli:request(Name,
+        #{<<"method">> => <<"session_graph_watch">>,<<"interval_ms">> => 5000,<<"lease_ms">> => 10000})),
+    Whole=maps:get(<<"missing">>,maps:get(<<"coverage">>,Graph)) =:= [],
+    case Whole orelse erlang:monotonic_time(millisecond)>=Deadline of
+        true -> ba_cli:emit(Graph),Whole orelse halt(1),ok;
+        false -> receive after 1000 -> watch(Name,Deadline) end
     end.
 graph_until(Collect,Until,Context,Started,Deadline,Round) ->
     Graph=Collect(),Checks=ba_cli_graph:checks(Until,Graph,Context),

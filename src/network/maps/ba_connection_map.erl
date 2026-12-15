@@ -3,7 +3,7 @@
 %% cross a JSON boundary without carrying worker state or credentials.
 -module(ba_connection_map).
 -export([local/0,snapshot/0,changed_fields/1,merge/1,statistics/1,report/0,decode_report/3]).
--export([session/0,session/1,partial/0,start_collect/2,finish_collect/1,with_presence/3,encode_report/1,reported_levels/1]).
+-export([session/0,session/1,partial/0,watched/2,start_collect/2,finish_collect/1,with_presence/3,encode_report/1,reported_levels/1]).
 -ifdef(TEST).
 -export([report/1]).
 -endif.
@@ -42,6 +42,19 @@ partial() ->
             #{graph := Rows,devices := Present}=ba_quiescence:partial(),
             case merge([Snap || #{snapshot := Snap} <- Rows]) of
                 {ok,Graph} -> {ok,assemble(Graph,Present,Status)};
+                Error -> Error
+            end;
+        _ -> {error,no_authorized_membership}
+    end.
+
+%% The graph the Devices of a Watch (ba_watch) have reported so far, with this Device's own report;
+%% asking again keeps the Watch going. Names are the caller's to add.
+watched(Interval,Lease) ->
+    case {ba_join:published(),snapshot()} of
+        {#{session := #{state := authorized}=Status},{ok,#{<<"session">> := Session}=Own}} ->
+            Reports=ba_watch:rows(ba_watch:ask(Interval,Lease,Session)),
+            case merge([Own|[Report || {_,Report,_} <- Reports]]) of
+                {ok,Graph} -> {ok,assemble(Graph,[],Status)};
                 Error -> Error
             end;
         _ -> {error,no_authorized_membership}

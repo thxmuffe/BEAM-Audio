@@ -20,7 +20,7 @@ layers() -> [
     {session,    [ba_gossip,ba_gossip_events,ba_gossip_record,ba_gossip_store,ba_join,ba_observations,ba_trickle,ba_gossip_tree,ba_rating,ba_fold,
                   ba_chat,ba_invitation,ba_session,ba_session_records,ba_session_runtime_sup,ba_session_sup,
                   ba_session_trees_sup,ba_sessions,ba_sessions_sup,ba_registry_watch,ba_privileges,ba_requests,
-                  ba_reads,ba_quiescence,ba_response_time,ba_connection_map,ba_saved_sessions,
+                  ba_reads,ba_quiescence,ba_watch,ba_response_time,ba_connection_map,ba_saved_sessions,
                   ba_measurements,ba_measurement_sources]},
     {streams,    [ba_audio,ba_audio_capture,ba_audio_controls,ba_audio_receiver,ba_audio_source,ba_audio_sup,
                   ba_audio_worker,ba_media_session,ba_stream_format,ba_subscription,ba_audio_feed,ba_audio_route,
