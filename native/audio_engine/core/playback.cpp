@@ -163,11 +163,12 @@ void Playback::read_ring(int64_t pos, long n, float *dest) {
         if (block >= 0 && marks_[block % blocks_].load(std::memory_order_acquire) == block + 1) {
             memcpy(dest + done * Channels, ring_.get() + (size_t(block % blocks_) * Block + offset) * Channels,
                    size_t(take) * Channels * sizeof(float));
-            if ((run_ += take) > longest_run_.load(std::memory_order_relaxed)) longest_run_.store(run_, std::memory_order_relaxed);
+            const int64_t run = run_.fetch_add(take, std::memory_order_relaxed) + take;
+            if (run > longest_run_.load(std::memory_order_relaxed)) longest_run_.store(run, std::memory_order_relaxed);
         } else {
             memset(dest + done * Channels, 0, size_t(take) * Channels * sizeof(float));
             if (block >= first_block_.load(std::memory_order_relaxed)) {
-                missing_.fetch_add(uint64_t(take), std::memory_order_relaxed), run_ = 0;
+                missing_.fetch_add(uint64_t(take), std::memory_order_relaxed), run_.store(0, std::memory_order_relaxed);
                 diagnostics.record(Incident::missing_frames, uint64_t(take), p);
             }
         }
@@ -312,7 +313,7 @@ json Playback::take_response() {
 
 json Playback::counters() const {
     return {{"packets", packets_.load()}, {"late", late_.load()}, {"missing_frames", missing_.load()}, {"jumps", jumps_.load()},
-            {"longest_run_ms", longest_run_.load() * 1000 / rate_}};
+            {"longest_run_ms", longest_run_.load() * 1000 / rate_}, {"current_run_ms", run_.load() * 1000 / rate_}};
 }
 
 json Playback::status() {
