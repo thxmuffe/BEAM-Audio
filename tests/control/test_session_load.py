@@ -93,7 +93,7 @@ class AudioCleanupTest(unittest.TestCase):
             load.write_local_settings(path, 12345)
             settings = path.read_text()
             self.assertIn('clock_reference => {ntp,"127.0.0.1",12345}', settings)
-            self.assertIn('broadcast_capture_source => <<"tone">>', settings)
+            self.assertIn('broadcast_capture_source => <<"synth">>', settings)
             self.assertIn('audio_output => null', settings)
 
 

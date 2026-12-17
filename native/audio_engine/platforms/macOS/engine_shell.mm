@@ -1,5 +1,6 @@
 // macOS shell for the audio engine: the default output device, the system
-// audio tap, the default microphone and a test tone. Owns OS audio only; the engine owns the samples.
+// audio tap and the default microphone. Owns OS audio only; the engine owns the samples.
+// Test signals come from the synth (native/synth), not from here.
 // Real-time callbacks hand interleaved stereo float32 and the host time of the
 // first frame at the speaker (output) or at capture (input) to the engine.
 #import <AVFoundation/AVFoundation.h>
@@ -13,12 +14,10 @@
 #include <unistd.h>
 
 #include <atomic>
-#include <cmath>
 #include <map>
 #include <memory>
 #include <stdexcept>
 #include <string>
-#include <thread>
 #include <vector>
 
 #include "../../core/engine.h"
@@ -57,7 +56,7 @@ std::vector<AudioObjectID> object_list(AudioObjectID object, AudioObjectProperty
     return ids;
 }
 
-// One running capture: a system tap, the microphone or the test tone. Several
+// One running capture: a system tap or the microphone. Several
 // run at once, each feeding its own engine slot.
 struct Capture {
     int slot = -1;
@@ -66,8 +65,6 @@ struct Capture {
     AudioDeviceIOProcID io = nullptr;
     uint64_t latency_ns = 0;  // input path before the callback sees a frame
     std::vector<float> interleaved = std::vector<float>(8192 * 2);
-    std::atomic<bool> tone_running{false};
-    std::thread tone;
 };
 
 // Frames between the hardware and the callback in one scope of a device.
@@ -224,27 +221,7 @@ class MacShell final : public ba::Shell {
         return uint32_t(format.mSampleRate);
     }
 
-    // 440 Hz at -12 dBFS in 10 ms blocks stamped on an ideal host clock: a
-    // capture source with no device drift, for measurements.
-    static uint32_t start_tone(Capture &c) {
-        constexpr uint32_t rate = 48000, frames = 480;
-        c.tone_running = true;
-        c.tone = std::thread([&c] {
-            const uint64_t start = ba::host_now_ns();
-            std::vector<float> block(frames * 2);
-            for (uint64_t n = 0; c.tone_running; n += frames) {
-                for (uint32_t i = 0; i < frames; ++i)
-                    block[i * 2] = block[i * 2 + 1] = 0.25f * float(std::sin(2 * M_PI * 440.0 * double(n + i) / rate));
-                ba_engine_capture(c.slot, block.data(), frames, start + n * 1000000000ull / rate);
-                const uint64_t next = start + (n + frames) * 1000000000ull / rate, now = ba::host_now_ns();
-                if (next > now) std::this_thread::sleep_for(std::chrono::nanoseconds(next - now));
-            }
-        });
-        return rate;
-    }
-
     static void release(Capture &c) {
-        if (c.tone_running.exchange(false)) c.tone.join();
         if (c.tap != kAudioObjectUnknown) {
             auto processes = address(kAudioHardwarePropertyProcessObjectList);
             AudioObjectRemovePropertyListener(kAudioObjectSystemObject, &processes, processes_changed, &c);
@@ -293,7 +270,6 @@ class MacShell final : public ba::Shell {
         try {
             if (source == "system") rate = start_system(*c);
             else if (source == "mic") rate = start_microphone(*c);
-            else if (source == "tone") rate = start_tone(*c);
             else throw std::runtime_error("unsupported capture source " + source);
         } catch (...) {
             release(*c);

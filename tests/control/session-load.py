@@ -1,7 +1,7 @@
 """The Session load regression, run through beamaudio only. Regression level (run-tests.py --all).
 
 A local Reception and time server, a fresh BA_CLI_HOME and this test's
-settings (session-load.config: the broadcast is the engine's own tone), then:
+settings (session-load.config: the broadcast is the synth's tone), then:
 
     beamaudio monitor --createsession                     an audio-less Monitor in a new Session
     beamaudio devices N --enable speaker                  N Devices join it
@@ -62,7 +62,7 @@ def write_local_settings(path, sntp_port):
     # Use the normal settings path; BA_TEST_SNTP_PORT is understood by the
     # integration probe, not the public CLI's Device launcher.
     settings = (HERE / "session-load.config").read_text()
-    runtime = 'broadcast_capture_source => <<"tone">>'
+    runtime = 'broadcast_capture_source => <<"synth">>'
     assert settings.count(runtime) == 1
     path.write_text(settings.replace(runtime, runtime +
                     f',clock_reference => {{ntp,"127.0.0.1",{sntp_port}}}'))

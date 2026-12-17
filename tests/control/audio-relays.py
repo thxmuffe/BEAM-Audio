@@ -26,7 +26,7 @@ def trial(home, output, target, url, clock):
     config = home / "device.config"
     # Omit the target for the product run so this checks the actual default.
     override = "neighbour_target => 4," if target == 4 else ""
-    config.write_text('{runtime,#{' + override + 'broadcast_capture_source => <<"tone">>,audio_output => null,'
+    config.write_text('{runtime,#{' + override + 'broadcast_capture_source => <<"synth">>,audio_output => null,'
                       f'clock_reference => {{ntp,"127.0.0.1",{clock}}}}}}}.\n')
     env = dict(os.environ, BA_CLI_HOME=str(home / "devices"), BA_DEFAULT_SETTINGS=str(config),
                BA_TEST_LOOPBACK_ICE="1")

@@ -676,7 +676,7 @@ is cut. They are agreed; the code does not follow them everywhere yet.
 5. **Ids are bytes.** A Device or Session id is a raw binary everywhere inside, as on the wire.
    Hex appears only at the edge: JSON, the CLI and logs.
 6. **One lab surface.** Everything that exists only for tests and labs sits behind one
-   explicit setting and is listed in one place: the engine's loss injection, crash op, test tone,
+   explicit setting and is listed in one place: the engine's loss injection, crash op,
    null output and recorder, and the Monitor's chat file. Production paths do not mention tests.
 
 **Direction: separate services.** The audio side should not have to live in the same process as the

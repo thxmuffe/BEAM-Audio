@@ -11,10 +11,10 @@ Erlang decides (`src/audio/streams/`, `audio_engine/` and `monitoring/`),
 | Where | What |
 | --- | --- |
 | `core/` | the C++ engine: speaker, capture, ICE, recovery, timing, control terms, crash reports |
-| `platforms/macOS/` | `engine_shell.mm` (Core Audio output, system tap, microphone, test tone) |
+| `platforms/macOS/` | `engine_shell.mm` (Core Audio output, system tap, microphone) |
 | `platforms/iOS/` | `engine_shell.mm` (RemoteIO output and microphone, in-process engine); `IOSAudioSession.swift` (shared audio session) |
-| `platforms/Linux/` | null output, native tone capture and monotonic host clock for lab VMs |
-| `platforms/Windows/` | `engine_shell.cpp` (WASAPI output and microphone, process-loopback system audio, test tone) |
+| `platforms/Linux/` | null output and monotonic host clock for lab VMs; no capture of its own |
+| `platforms/Windows/` | `engine_shell.cpp` (WASAPI output and microphone, process-loopback system audio) |
 
 Platforms today: Mac, iPhone and Windows each send system audio and microphone
 and play. iPhone system audio comes from a system broadcast the person starts;
@@ -30,10 +30,10 @@ resampling, mixing and meters remain active. `hello.output_backend` confirms
 
 Erlang selects it with runtime setting `audio_output => null`, or standalone
 `ba_audio_engine:start_link(#{output => null})`. Session-load regressions use
-this with native tone capture by default. If an old binary cannot confirm null
+this with the synth as capture by default. If an old binary cannot confirm null
 output, startup fails before opening speakers; rebuild the native engine.
 `escript tests/macOS/audio-engine-sync.escript --null-output-check` checks
-transport, decoded tone levels and output stop/restart without speaker hardware.
+transport, decoded synth tone levels and output stop/restart without speaker hardware.
 
 - Build: `scripts/platforms/macOS/build-engine.sh` (also run by `./build.sh`);
   iOS: `scripts/platforms/iOS/build-engine.sh device`, run by the app's

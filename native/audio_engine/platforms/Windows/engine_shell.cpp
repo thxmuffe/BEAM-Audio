@@ -1,6 +1,7 @@
 // Windows shell for the audio engine: WASAPI shared mode on the default output
-// device, the default microphone, system audio through process loopback and a
-// test tone. Owns OS audio only; the engine owns the samples.
+// device, the default microphone and system audio through process loopback.
+// Owns OS audio only; the engine owns the samples. Test signals come from the
+// synth (native/synth), not from here.
 //
 // Every stream is opened as interleaved stereo float32 at the device's own rate
 // (system audio: 48 kHz); WASAPI converts the channel layout. Callbacks hand the
@@ -22,8 +23,6 @@
 
 #include <algorithm>
 #include <atomic>
-#include <chrono>
-#include <cmath>
 #include <map>
 #include <memory>
 #include <stdexcept>
@@ -137,7 +136,7 @@ struct Activation final : IActivateAudioInterfaceCompletionHandler, IAgileObject
     }
 };
 
-// One running capture: microphone, system audio or the test tone. Several run
+// One running capture: microphone or system audio. Several run
 // at once, each feeding its own engine slot from its own thread.
 struct Capture {
     int slot = -1;
@@ -275,25 +274,6 @@ class WindowsShell final : public ba::Shell {
         c.start_client();
     }
 
-    // 440 Hz at -12 dBFS in 10 ms blocks stamped on an ideal host clock: a
-    // capture source with no device drift, for measurements.
-    static void start_tone(Capture &c) {
-        static constexpr uint32_t rate = 48000, frames = 480;
-        c.rate = rate;
-        c.running = true;
-        c.thread = std::thread([&c] {
-            const uint64_t start = ba::host_now_ns();
-            std::vector<float> block(frames * 2);
-            for (uint64_t n = 0; c.running; n += frames) {
-                for (uint32_t i = 0; i < frames; ++i)
-                    block[i * 2] = block[i * 2 + 1] = 0.25f * float(std::sin(2 * 3.14159265358979323846 * 440.0 * double(n + i) / rate));
-                ba_engine_capture(c.slot, block.data(), frames, start + n * 1000000000ull / rate);
-                const uint64_t next = start + (n + frames) * 1000000000ull / rate, now = ba::host_now_ns();
-                if (next > now) std::this_thread::sleep_for(std::chrono::nanoseconds(next - now));
-            }
-        });
-    }
-
    public:
     WindowsShell() { check(CoInitializeEx(nullptr, COINIT_MULTITHREADED), "initialize COM"); }
     ~WindowsShell() override {
@@ -339,7 +319,6 @@ class WindowsShell final : public ba::Shell {
         c->slot = slot;
         if (source == "system") start_system(*c);
         else if (source == "mic") start_microphone(*c);
-        else if (source == "tone") start_tone(*c);
         else throw std::runtime_error("unsupported capture source " + source);
         const uint32_t rate = c->rate;
         captures_[slot] = std::move(c);

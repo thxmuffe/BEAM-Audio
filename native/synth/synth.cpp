@@ -1,7 +1,9 @@
 // Synth: makes sound outside the audio engine and sends it to the engine's
 // local input (native/audio_engine/core/local_input.h) as timestamped frames.
 // ba_synth starts it with --port <the engine's loopback port>; it stops when
-// ba_synth closes its stdin. Today it plays the 440 Hz test tone at -12 dBFS.
+// ba_synth closes its stdin. It plays the 440 Hz test tone at -12 dBFS until
+// a line on stdin, "tones HZ:MS HZ:MS ...", replaces it with that sequence at
+// the same level, played once, then silence.
 #if defined(_WIN32)
 #define NOMINMAX
 #define WIN32_LEAN_AND_MEAN
@@ -23,6 +25,9 @@
 #include <cstdint>
 #include <cstdio>
 #include <cstring>
+#include <iostream>
+#include <mutex>
+#include <sstream>
 #include <string>
 #include <thread>
 #include <vector>
@@ -65,22 +70,48 @@ int main(int argc, const char **argv) {
     engine.sin_family = AF_INET, engine.sin_addr.s_addr = htonl(INADDR_LOOPBACK), engine.sin_port = htons(uint16_t(port));
     if (connect(out, reinterpret_cast<sockaddr *>(&engine), sizeof(engine))) return fprintf(stderr, "ba_synth: no engine port\n"), 1;
 
+    constexpr uint32_t Rate = 48000, Frames = 480;  // 10 ms blocks
+    struct Tone {
+        double hz;
+        uint64_t frames;
+    };
+    std::mutex lock;
+    std::vector<Tone> queued;  // a new sequence, taken at the next block
+    bool fresh = false;
     std::atomic<bool> running{true};
     std::thread tone([&] {
-        constexpr uint32_t Rate = 48000, Frames = 480;  // 10 ms blocks
-        std::vector<uint64_t> packet(1 + Frames);          // the stamp, then stereo float32
+        std::vector<uint64_t> packet(1 + Frames);  // the stamp, then stereo float32
         float *block = reinterpret_cast<float *>(packet.data() + 1);
+        std::vector<Tone> sequence{{440.0, UINT64_MAX}};
+        size_t at = 0;
+        uint64_t played = 0;  // frames of sequence[at]
+        double phase = 0;
         const uint64_t start = host_now_ns();
         for (uint64_t n = 0; running; n += Frames) {
-            for (uint32_t i = 0; i < Frames; ++i)
-                block[i * 2] = block[i * 2 + 1] = 0.25f * float(std::sin(2 * 3.14159265358979323846 * 440.0 * double(n + i) / Rate));
+            {
+                std::lock_guard<std::mutex> guard(lock);
+                if (fresh) sequence.swap(queued), fresh = false, at = 0, played = 0;
+            }
+            for (uint32_t i = 0; i < Frames; ++i) {
+                const double hz = at < sequence.size() ? sequence[at].hz : 0;
+                if (at < sequence.size() && ++played >= sequence[at].frames) ++at, played = 0;
+                phase = std::fmod(phase + 2 * 3.14159265358979323846 * hz / Rate, 2 * 3.14159265358979323846);
+                block[i * 2] = block[i * 2 + 1] = hz ? 0.25f * float(std::sin(phase)) : 0.0f;
+            }
             packet[0] = start + n * 1000000000ull / Rate;
             send(out, reinterpret_cast<const char *>(packet.data()), int(packet.size() * 8), 0);
             const uint64_t next = start + (n + Frames) * 1000000000ull / Rate, now = host_now_ns();
             if (next > now) std::this_thread::sleep_for(std::chrono::nanoseconds(next - now));
         }
     });
-    while (std::getchar() != EOF) {
+    for (std::string line; std::getline(std::cin, line);) {
+        std::istringstream words(line);
+        std::string word;
+        if (!(words >> word) || word != "tones") continue;
+        std::vector<Tone> tones;
+        for (double hz, ms; words >> hz && words.get() == ':' && words >> ms;) tones.push_back({hz, uint64_t(ms * Rate / 1000)});
+        std::lock_guard<std::mutex> guard(lock);
+        queued = std::move(tones), fresh = true;
     }
     running = false;
     tone.join();

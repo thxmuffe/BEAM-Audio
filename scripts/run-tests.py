@@ -162,6 +162,7 @@ def catalog(product, load_sizes=LOAD_DEVICES):
                 required.append(product/'builds/WebApp')
             if p.name == 'audio-backup-integration.py':
                 required.extend((CORE/'builds/CLI'/('ba_audio_engine.exe' if os.name == 'nt' else 'ba_audio_engine'),
+                                 CORE/'builds/CLI'/('ba_synth.exe' if os.name == 'nt' else 'ba_synth'),
                                  CORE/'builds/Reception/mix/dev/lib/reception/ebin'))
             variants = [('default', [])]
             if p.name == 'audio-backup-integration.py':
@@ -178,7 +179,8 @@ def catalog(product, load_sizes=LOAD_DEVICES):
         required = (CORE/'builds/intermediates/control/default/lib/ba_device/ebin',)
         if devices in (16, 100):
             filename = 'ba_audio_engine.exe' if os.name == 'nt' else 'ba_audio_engine'
-            required += (Path(os.environ.get('BA_AUDIO_ENGINE', CORE/'builds/CLI'/filename)),)
+            engine = Path(os.environ.get('BA_AUDIO_ENGINE', CORE/'builds/CLI'/filename))
+            required += (engine, engine.with_name(filename.replace('ba_audio_engine', 'ba_synth')))
         result.append(Test(f'{CORE.name}/tests/control/session-load.py [{devices} Devices]',
             [sys.executable, str(load), '--devices', str(devices)], CORE,
             required=required, level='regression', memory=devices*DEVICE_MEMORY))

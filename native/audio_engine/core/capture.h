@@ -1,4 +1,4 @@
-// Capture: one local source (system audio, microphone, test tone) sent as one
+// Capture: one local source (system audio, microphone, the synth) sent as one
 // stream at the capture device's own rate. The shell's callback fills a
 // lock-free ring; the packet thread encodes FLAC blocks and sends SRTP packets
 // on the ICE connections Erlang routes it to. Samples are never converted

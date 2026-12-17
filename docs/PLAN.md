@@ -62,17 +62,26 @@ distributed rendering come later.
   near their Device, with the streams between them visible.
 
 **Steps.**
-1. The engine's local input (`start_capture` with source `local` answers
+1. *Done 2026-12-17.* The engine's local input (`start_capture` with source `local` answers
    with a loopback port); `ba_synth` and the native `ba_synth` program,
    which sends the same 440 Hz tone; published through `ba_audio_capture`
    when `broadcast_capture_source` is `synth`. Frames carry the machine's
    host clock; Session time comes with step 4.
-2. Regression tests use the synth instead of `tone`; once it has proved as
-   reliable, the tone is removed from the three shells.
-3. Synth commands over the port (the engine's `{packet,4}` term protocol).
-4. A sweep, and signals scheduled at a Session time, for calibration: the
-   synth gets the engine's clock map.
-5. MIDI and OSC input.
+2. *Done 2026-12-17.* Regression tests use the synth instead of `tone`, and
+   the tone is removed from the three shells.
+3. *Done 2026-12-17.* Synth commands over the port: text lines on stdin.
+   `tones HZ:MS ...` plays a sequence once; `synth_tones` (owner-local Device
+   API) sends a random 3 s one. Calibration signals come from our own
+   generator, not SuperCollider: exact, deterministic and on every platform.
+   `cli-synth-tones-integration.py` checks the sequence arrives intact.
+4. A speaker and a microphone: play the sequence through a real speaker,
+   record it with a microphone and analyse the recording against it
+   (`tests/macOS/acoustic-tones.py`, run by hand: audible, needs microphone
+   permission). Then a
+   sweep, and signals scheduled at a Session time: the synth gets the
+   engine's clock map.
+5. MIDI and OSC input. Music may later come from an embedded engine
+   (Csound, Pure Data) or SuperCollider for Sonic Pi.
 6. The DSP process: the engine's local output, then LV2 first (most Devices
    are likely Linux or Android).
 7. The graph companions.

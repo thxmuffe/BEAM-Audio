@@ -67,7 +67,7 @@ One real Session through `beamaudio` only; the test is the list of commands in
 `session-load.py`'s docstring. A local Reception and time server
 (`local_sntp.py`), a fresh test-owned `BA_CLI_HOME` (new identities and a new
 Session after cleaning the previous run) and the test's settings, `session-load.config` (`BA_DEFAULT_SETTINGS`:
-the broadcast is the audio engine's own tone, so no capture permission;
+the broadcast is the synth's tone, so no capture permission;
 `audio_output => null` renders and meters the decoded/mixed audio without
 opening OS speakers). A
 per-run copy sets `clock_reference` to the loopback SNTP server's actual port;
@@ -148,8 +148,8 @@ to inspect these test Devices. `beamaudio kill device --all --yes` with that env
 stops just these Devices; touching `stop-services` in that directory stops the
 local fixtures. The next test performs both automatically.
 
-The regression tone is not sent to hardware. Rebuild the native engine once
-for null-output support; an older binary fails rather than falling back to
+The regression tone is not sent to hardware. Rebuild the native engine and
+synth (`build-engine.sh`) once for null-output support; an older binary fails rather than falling back to
 speakers. For playback failures compare the saved playing graph, resource log and
 [CLI measurements](../../src/cli/README.md). See the [current plan](../../docs/PLAN.md#now).
 
@@ -231,6 +231,7 @@ Devices Inspect consent through their own settings files, as a user would.
 | `cli-defaults-integration.py` | A new CLI Device takes its defaults from the master `device.config` (fails if it is faulty) |
 | `cli-config-integration.py` | Settings survive restarts in the shared settings file; undo history lasts only while the Device runs |
 | `cli-inspect-policy-integration.py` | The target Device alone decides `beamaudio inspect logs`: Inspect Don't refuses, Always allows, Don't refuses again (auto accept off) |
+| `cli-synth-tones-integration.py` | The sender's synth plays a random 3 s tone sequence (`synth_tones`); a null-output listener's recording (`record_speaker`) holds the same tones in order, each within 20 ms of its length, with no missing frames or late packets. Fixed 200 ms Response time: Automatic settling mid-recording skips audio by design |
 | `cli-clock-recovery-integration.py` | A sender whose engine clock is shifted 6 h 48 min (test hook `BA_ENGINE_TEST_HOOKS`) steps back to Session time at the next UTC reading and the listener plays again |
 | `cli-session-integration.py` | Create, invite and join; shared readiness; scoped Inspect with consent from user settings; the CLI sees both Devices |
 | `cli-session-memory-integration.py` | Restart returns to the Session; Forget and explicit Join; the monitor's remembered Session |

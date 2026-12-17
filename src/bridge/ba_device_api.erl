@@ -5,7 +5,7 @@
 %% command arguments and their validation belong to the Device API below.
 methods() -> lists:usort(client_methods()++[
     <<"monitor">>,<<"session_devices">>,<<"readiness">>,<<"configuration">>,<<"capabilities">>,
-    <<"config">>,<<"test_clock_shift">>,<<"network_changed">>,<<"audio_lifecycle">>,<<"audio_engine_refresh">>,<<"record_speaker">>,<<"record_speaker_stop">>,<<"audio_streams">>,<<"interrupt_audio">>]).
+    <<"config">>,<<"test_clock_shift">>,<<"network_changed">>,<<"audio_lifecycle">>,<<"audio_engine_refresh">>,<<"record_speaker">>,<<"record_speaker_stop">>,<<"audio_streams">>,<<"interrupt_audio">>,<<"synth_tones">>]).
 %% The one list of commands an app window may send (web, Mac, iOS, Windows).
 client_methods() ->
     [<<"measurements">>,<<"audio_diagnostics">>,<<"answer_consent">>,<<"playback_step">>,<<"rename_session">>,<<"list_sessions">>,<<"new_session">>,<<"close_session">>,<<"snapshot">>,<<"create_session">>,<<"join_session">>,<<"leave_session">>,
@@ -117,6 +117,13 @@ command(#{<<"method">> := <<"record_speaker">>,<<"path">> := Path}) when is_bina
         _ -> {error,<<"Use an absolute path.">>}
     end;
 command(#{<<"method">> := <<"record_speaker_stop">>}) -> record(#{op => record_stop});
+%% Tests: the broadcast's synth plays a random 3 s tone sequence, returned here.
+command(#{<<"method">> := <<"synth_tones">>}) ->
+    Tones=ba_synth:random_tones(),
+    case ba_audio_capture:synth_play(broadcast,Tones) of
+        ok -> {ok,#{tones => [#{hz => Hz,ms => Ms} || {Hz,Ms} <- Tones]}};
+        Error -> Error
+    end;
 %% Bounded native measurements through the same owner-local CLI API.
 command(#{<<"method">> := <<"audio_streams">>}) ->
     case record(#{op => stream_stats}) of

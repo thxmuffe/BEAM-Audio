@@ -59,8 +59,8 @@ def main():
     decrease = (f"test_calibration_floor_ms => {floor_ms},response_decrease_ms => {decrease_ms},"
                 if args.safe_decrease else "")
     settings.write_text((HERE / "session-load.config").read_text().replace(
-        'broadcast_capture_source => <<"tone">>',
-        'broadcast_capture_source => <<"tone">>,'
+        'broadcast_capture_source => <<"synth">>',
+        'broadcast_capture_source => <<"synth">>,'
         f"'secondary-switch-fraction' => {args.recovery_fraction},"
         f"audio_packet_wait_experiment => {str(args.packet_wait_experiment).lower()},"
         f"{decrease}audio_packet_batch_ms => {args.packet_batch_ms},"

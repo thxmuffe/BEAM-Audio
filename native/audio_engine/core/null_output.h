@@ -36,7 +36,7 @@ class NullOutput {
 };
 
 // Only the output changes. Capture and other platform operations keep their
-// usual adapters; tests select the platform's native tone as the input.
+// usual adapters; tests use the synth (the engine's local input) as the input.
 class NullOutputShell : public Shell {
     Shell &platform_;
     NullOutput output_;

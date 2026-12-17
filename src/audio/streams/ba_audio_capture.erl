@@ -6,7 +6,7 @@
 %% ba_device_state:configure/1 (audio_capture_sources).
 -module(ba_audio_capture).
 -behaviour(gen_server).
--export([start/1,stop/1,stop_confirmed/1,status/1,start_link/1,unavailable/0]).
+-export([start/1,stop/1,stop_confirmed/1,status/1,start_link/1,unavailable/0,synth_play/2]).
 -export([init/1,handle_call/3,handle_cast/2,handle_info/2,terminate/2,format_status/1]).
 
 
@@ -31,6 +31,9 @@ status(Kind) ->
         {true,undefined} -> #{state => stopped};
         {true,P} -> gen_server:call(P,status)
     end.
+%% Tests: the broadcast's synth plays [{Hz,Ms}] once.
+synth_play(Kind,Tones) ->
+    case ba_session_scope:whereis(name(Kind)) of undefined -> {error,<<"Not on air.">>};P -> gen_server:call(P,{synth_play,Tones}) end.
 %% What this platform cannot send, with the reason shown to the user.
 unavailable() -> maps:from_list([{atom_to_binary(K),reason(K)} || K <- [microphone,broadcast],not supported(K)]).
 
@@ -40,9 +43,8 @@ reason(broadcast) -> <<"This Device cannot share its system audio.">>.
 name(broadcast) -> ba_audio_capture_broadcast;
 name(microphone) -> ba_audio_capture_microphone.
 source(broadcast) ->
-    %% A headless regression can use the engine's native tone, or the synth
-    %% (the engine's local input), through the same on-air, permission and
-    %% publication path.
+    %% A headless regression uses the synth (the engine's local input) through
+    %% the same on-air, permission and publication path.
     {case ba_settings:app(broadcast_capture_source,<<"system">>) of <<"synth">> -> <<"local">>;Source -> Source end,
      <<"default-output">>,<<"System audio — FLAC"/utf8>>};
 source(microphone) -> {<<"mic">>,<<"microphone">>,<<"Microphone — FLAC"/utf8>>}.
@@ -93,6 +95,8 @@ on_call(stop_confirmed,_,S) ->
     {Result,Next}=stop_capture_result(S),
     {reply,Result,Next};
 on_call({revoke_permissions,_},_,S) -> {reply,ok,stop_capture(S)};
+on_call({synth_play,Tones},_,#{synth := Synth}=S) -> {reply,ba_synth:play(Synth,Tones),S};
+on_call({synth_play,_},_,S) -> {reply,{error,<<"This broadcast has no synth.">>},S};
 on_call(_,_,S) -> {reply,{error,capture_not_running},S}.
 handle_cast(_,S) -> {noreply,S}.
 

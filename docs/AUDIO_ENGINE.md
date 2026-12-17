@@ -183,7 +183,7 @@ is `src/audio/engine/ba_audio_engine.erl`. Build with
 `prepare-engine-deps.py`).
 
 With the core and engine built, `escript tests/macOS/audio-engine-sync.escript --routing`
-runs a tone through two local ICE connections between two engine processes.
+runs the synth's tone through two local ICE connections between two engine processes.
 It checks that real duplicate observations lead Erlang to hold a route, that
 packets continue on one route, and that the held connection can resume without
 reconnecting. The test drives the sender's routes locally; neighbour forwarding
@@ -194,8 +194,8 @@ The macOS, iOS and Windows shells are implemented
 float32 at the device rate with WASAPI converting the channel layout; output
 time from `IAudioClock`, capture time from each packet's QPC position; system
 audio by process loopback excluding the engine's own process tree). Android and a Linux hardware-audio backend are not implemented. `platforms/Linux/engine_shell.cpp` is a
-no-sound-device shell for lab VMs: output is rendered on a timer and discarded, the only
-capture is the test tone, and ICE, SRTP, clock and meters run as everywhere else. Build it with
+no-sound-device shell for lab VMs: output is rendered on a timer and discarded, it has no
+capture of its own (the synth feeds the engine's local input), and ICE, SRTP, clock and meters run as everywhere else. Build it with
 `scripts/platforms/Linux/build-engine.sh` (used by the Azure lab; no new Linux build was run during cleanup).
 
 ## Hosting and the control protocol

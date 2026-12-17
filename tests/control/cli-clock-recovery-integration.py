@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """A sender whose engine clock is hours off Session time recovers by itself.
 
-Two real CLI Devices: a sender (tone broadcast) and a listener. Once audio plays,
+Two real CLI Devices: a sender (the synth's tone as broadcast) and a listener. Once audio plays,
 the sender engine's clock map is moved 6 h 48 min into the past, as a host clock
 that stopped during sleep leaves it. Every packet is then stamped hours old. At
 its next UTC reading the sender must notice, re-anchor, and the listener must
@@ -36,7 +36,7 @@ def main():
     reception = local_reception.start_reception(port)
     settings = home / "master.config"
     settings.write_text(
-        "{runtime,#{broadcast_capture_source => <<\"tone\">>,audio_output => null,"
+        "{runtime,#{broadcast_capture_source => <<\"synth\">>,audio_output => null,"
         f"clock_reference => {{ntp,\"127.0.0.1\",{sntp.port}}}}}}}.\n")
     env = dict(os.environ, BA_CLI_HOME=str(home / "devices"), BA_DEFAULT_SETTINGS=str(settings),
                BA_ENGINE_TEST_HOOKS="1")

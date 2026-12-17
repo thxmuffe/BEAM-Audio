@@ -1,6 +1,6 @@
 #!/usr/bin/env escript
 %%! -noshell
-%% Audio engine measurement (macOS, Windows): one sender capturing a test tone and two
+%% Audio engine measurement (macOS, Windows): one sender capturing the synth's test tone and two
 %% receivers rendering through null output (--audible selects hardware), over ICE connections
 %% (libjuice, local candidates) with SRTP and FLAC, all on one Session clock
 %% (this host's Erlang clock).
@@ -46,7 +46,7 @@ measure(Args,Engine) ->
     Output=case lists:member("--audible",Args) of true -> device;false -> null end,
     Gain=0.1,
     Seconds=option("--seconds",Args,20),
-    Source=list_to_binary(option("--source",Args,"tone")),
+    Source=list_to_binary(option("--source",Args,"synth")),
     Loss=option("--loss",Args,0),
     Skew=option("--skew-ms",Args,0),
     %% Every engine maps its host clock to this Erlang node's system time;
@@ -54,7 +54,7 @@ measure(Args,Engine) ->
     [Sender,R1,R2]=[start(Engine,A,Output) || A <- [0,0,Skew]],
     Key=crypto:strong_rand_bytes(30),Ssrc=rand:uniform(16#7fffffff),Delay=option("--delay-ms",Args,200),
     %% The stream keeps the capture device's rate; each receiver resamples once.
-    {ok,#{input_rate := Rate}}=ba_audio_engine:command(Sender,#{op => start_capture,source => Source,ssrc => Ssrc,key => Key}),
+    #{input_rate := Rate}=capture(Sender,Source,Ssrc,Key),
     Conns=[link(Sender,R,N) || {R,N} <- [{R1,1},{R2,2}]],
     {ok,_}=ba_audio_engine:command(Sender,#{op => route,ssrc => Ssrc,conns => Conns}),
     {ok,_}=ba_audio_engine:command(Sender,#{op => test_loss,percent => Loss}),
@@ -111,6 +111,14 @@ measure(Args,Engine) ->
                            [WorstMean,Faults,Overflows,Missing,Probed,SameNeed]),halt(1)
     end.
 
+%% Starts a capture; synth is the engine's local input, fed by ba_synth
+%% (linked here, so it stops with this script).
+capture(Sender,Source,Ssrc,Key) ->
+    Native=case Source of <<"synth">> -> <<"local">>;_ -> Source end,
+    {ok,Reply}=ba_audio_engine:command(Sender,#{op => start_capture,source => Native,ssrc => Ssrc,key => Key}),
+    [{ok,_}=ba_synth:start_link(Port) || #{port := Port} <- [Reply]],
+    Reply.
+
 start(Engine,OffsetMs) -> start(Engine,OffsetMs,null).
 start(Engine,OffsetMs,Output) ->
     Clock=fun(Monotonic) -> Monotonic+erlang:time_offset(nanosecond)+OffsetMs*1000000 end,
@@ -125,7 +133,7 @@ null_output_check(Engine) ->
         [{ok,#{output_backend := <<"null">>}}=ba_audio_engine:command(P,#{op => hello}) || P <- Devices],
         Key=crypto:strong_rand_bytes(30),Ssrc=rand:uniform(16#7fffffff),
         Conn=link(Sender,Receiver,1),
-        {ok,#{input_rate := Rate}}=ba_audio_engine:command(Sender,#{op => start_capture,source => <<"tone">>,ssrc => Ssrc,key => Key}),
+        #{input_rate := Rate}=capture(Sender,<<"synth">>,Ssrc,Key),
         receive {ba_audio_engine,Sender,#{event := <<"capture_started">>}} -> ok after 3000 -> error(no_capture) end,
         %% Exercise stop/restart too, so no sink thread survives its output.
         [begin
@@ -156,7 +164,7 @@ recording_check(Engine) ->
         {error,_}=ba_audio_engine:command(Receiver,#{op => record_start,path => Path}),
         Key=crypto:strong_rand_bytes(30),Ssrc=rand:uniform(16#7fffffff),
         Conn=link(Sender,Receiver,1),
-        {ok,#{input_rate := Rate}}=ba_audio_engine:command(Sender,#{op => start_capture,source => <<"tone">>,ssrc => Ssrc,key => Key}),
+        #{input_rate := Rate}=capture(Sender,<<"synth">>,Ssrc,Key),
         receive {ba_audio_engine,Sender,#{event := <<"capture_started">>}} -> ok after 3000 -> error(no_capture) end,
         {ok,#{packet_index := Index,position := Position}}=ba_audio_engine:command(Sender,#{op => capture_index,ssrc => Ssrc}),
         {ok,#{output_rate := 48000}}=ba_audio_engine:command(Receiver,#{op => start_speaker,ssrc => Ssrc,rate => Rate,
@@ -206,7 +214,7 @@ routing(Engine) ->
     try
         Key=crypto:strong_rand_bytes(30),Ssrc=rand:uniform(16#7fffffff),
         Tx1=link(Sender,Receiver,1),Tx2=link(Sender,Receiver,2),
-        {ok,#{input_rate := Rate}}=ba_audio_engine:command(Sender,#{op => start_capture,source => <<"tone">>,ssrc => Ssrc,key => Key}),
+        #{input_rate := Rate}=capture(Sender,<<"synth">>,Ssrc,Key),
         receive {ba_audio_engine,Sender,#{event := <<"capture_started">>}} -> ok
         after 3000 -> error(capture_not_started) end,
         {ok,#{packet_index := Index,position := Position}}=ba_audio_engine:command(Sender,#{op => capture_index,ssrc => Ssrc}),
