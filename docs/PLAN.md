@@ -1,6 +1,6 @@
 # Current plan
 
-Updated 2026-12-16. See [progress and validation](PROGRESS.md) for completed
+Updated 2026-12-17. See [progress and validation](PROGRESS.md) for completed
 work, [design](DESIGN.md) for the architecture and [CLI usage](../src/cli/README.md)
 for reproducible checks.
 
@@ -25,6 +25,52 @@ A shared upstream relay reduces redundancy. An extra hop may increase delay.
 Neither alone is a loop.
 
 ## Next product direction for discussion
+
+### Synth and DSP processes — agreed direction, 2026-12-17
+
+Every Device keeps receiving the same input as today. Object audio and
+distributed rendering come later.
+
+**Agreed.**
+- All sound generation moves out of the audio engine into a **synth**
+  process. Today the 440 Hz test tone is written three times, once per
+  platform shell (macOS, Windows, Linux); it becomes one generator.
+- A **DSP** process is the interface to existing plug-ins: it receives a
+  stream, runs a plug-in with parameters for this speaker and returns the
+  result. Each Device later makes its own 3D from the original stereo.
+- Synth and DSP each run **their own audio engine process** and send and
+  receive ordinary streams. They can then move to another machine without
+  code changes.
+- They are children of the **main process**, not of a Device or Session.
+  Today the application root is `ba_device_sup`, so a new root supervisor
+  goes above it.
+- OSC and MIDI input to the synth falls under the capture right.
+- UI idea: synth, DSP and the Monitor appear in the graph as companions
+  near their Device, with the streams between them visible.
+
+**Open: how a synth stream enters a Session.**
+- *A. Own participant.* The synth joins the Session with its own identity,
+  using the same protocol as a Device. Its join differs: on the same machine
+  it enters through its Device, keeps that one neighbour and publishes its
+  Source. The Device relays it onward. Moved to another machine, it joins
+  through Reception like anyone. The graph shows it as a node without extra
+  work.
+- *B. Local service.* The synth has no Session identity. The Device receives
+  its stream over a direct path and publishes it as the Device's own Source,
+  relaying it. Moving to another machine needs an address and key outside
+  gossip.
+
+**Steps once the open point is decided.**
+1. Root supervisor above `ba_device_sup`; a synth child that owns its own
+   engine (`ba_audio_engine:start_link/1` already starts a standalone engine)
+   and a generator capture source in the engine core, the same tone.
+2. The synth's stream reaches the Session (A or B).
+3. Regression tests use the synth instead of `tone`; once it has proved as
+   reliable, the tone is removed from the three shells.
+4. A sweep, and signals scheduled at a Session time, for calibration.
+5. OSC and MIDI input.
+6. The DSP process, with LV2 first (most Devices are likely Linux or Android).
+7. The graph companions.
 
 ### Distributed DSP and automatic acoustic calibration
 
