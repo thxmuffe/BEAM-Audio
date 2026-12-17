@@ -71,7 +71,7 @@ class Playback {
     std::atomic<int64_t> first_block_{INT64_MAX};
     // Consecutive frames played from received audio: the current run (audio
     // thread) and the longest so far.
-    int64_t run_ = 0;
+    std::atomic<int64_t> run_{0};  // frames played since the last gap
     std::atomic<int64_t> longest_run_{0};
     Line reported_;         // the newest report (packet thread)
     bool mapped_ = false;   // packet thread

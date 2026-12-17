@@ -138,7 +138,8 @@ def main():
                 assert after[name][counter] == before[name][counter], (phase, name, counter, before[name], after[name])
             assert after[name]["packets"] > before[name]["packets"], (name, after[name])
             assert after[name]["ssrc"] == before[name]["ssrc"], (name, after[name])
-            assert after[name]["longest_run_ms"] > before[name]["longest_run_ms"], (name, after[name])
+            # Still the same run: no gap since before (an earlier gap may have ended a longer one).
+            assert after[name]["current_run_ms"] > before[name]["current_run_ms"], (name, after[name])
             assert after[name]["delay_ms"] == args.response_ms, after[name]
 
     def safe_decrease():
