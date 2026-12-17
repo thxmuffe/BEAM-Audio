@@ -44,6 +44,7 @@
 #include "capture.h"
 #include "common.h"
 #include "ice.h"
+#include "local_input.h"
 #include "net.h"
 #include "recovery.h"
 #include "receiver.h"
@@ -185,6 +186,7 @@ struct Engine {
     std::array<std::atomic<Receiver *>, MaxReceivers> receivers{};
     std::map<uint32_t, std::set<std::string>> speaker_owners;  // control thread
     std::array<std::atomic<Sender *>, MaxCaptures> senders{};  // slot i drains capture_rings[i]
+    std::array<std::unique_ptr<LocalInput>, MaxCaptures> local_inputs;  // control thread: slots fed by a local program
     std::atomic<uint32_t> out_rate{0};
     // Control thread only: Erlang holds the output open between attempts.
     bool output_held = false;
@@ -619,8 +621,10 @@ struct Engine {
         capture_rings[slot].input_level.clear();
         capture_rings[slot].meter_input.store(raw->microphone(), std::memory_order_relaxed);
         capture_rings[slot].active.store(true);
+        const std::string source = c.value("source", "system");
         try {
-            raw->set_input_rate(shell.start_capture(slot, c.value("source", "system")));
+            if (source != "local") raw->set_input_rate(shell.start_capture(slot, source));
+            else raw->set_input_rate(c.value("rate", 48000u)), local_inputs[slot] = std::make_unique<LocalInput>(slot);
         } catch (...) {
             capture_rings[slot].active.store(false);
             on_packet_thread([this, slot, raw] {
@@ -629,14 +633,17 @@ struct Engine {
             });
             throw;
         }
-        return {{"input_rate", raw->input_rate()}};
+        json reply{{"input_rate", raw->input_rate()}};
+        if (local_inputs[slot]) reply["port"] = local_inputs[slot]->port();
+        return reply;
     }
 
     json stop_capture(uint32_t ssrc) {
         for (int i = 0; i < MaxCaptures; ++i)
             if (Sender *s = senders[i].load(); s && s->ssrc() == ssrc) {
                 capture_rings[i].active.store(false);
-                shell.stop_capture(i);
+                if (local_inputs[i]) local_inputs[i].reset();
+                else shell.stop_capture(i);
                 on_packet_thread([this, i, s] {
                     senders[i].store(nullptr);
                     delete s;

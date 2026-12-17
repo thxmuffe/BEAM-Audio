@@ -21,3 +21,6 @@ g++ "${OBJECTS[@]}" \
   -L "$DEPS/lib" -L "$DEPS/lib64" -L "$EI/lib" -lFLAC -lsrtp2 -lsamplerate -ljuice -lcpptrace -ldwarf -lzstd -lz -lei -lpthread \
   -o "$OUTPUT"
 printf 'Built audio engine: %s\n' "$OUTPUT"
+# The synth: its own program beside the engine (docs/PLAN.md, Synth and DSP processes).
+g++ -std=c++17 -O2 -Wall -Wextra "$ROOT/native/synth/synth.cpp" -lpthread -o "$ROOT/builds/CLI/ba_synth"
+printf 'Built synth: %s\n' "$ROOT/builds/CLI/ba_synth"

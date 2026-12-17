@@ -40,9 +40,10 @@ reason(broadcast) -> <<"This Device cannot share its system audio.">>.
 name(broadcast) -> ba_audio_capture_broadcast;
 name(microphone) -> ba_audio_capture_microphone.
 source(broadcast) ->
-    %% A headless regression can use the engine's native tone through the same
-    %% on-air, permission and publication path.
-    {ba_settings:app(broadcast_capture_source,<<"system">>),
+    %% A headless regression can use the engine's native tone, or the synth
+    %% (the engine's local input), through the same on-air, permission and
+    %% publication path.
+    {case ba_settings:app(broadcast_capture_source,<<"system">>) of <<"synth">> -> <<"local">>;Source -> Source end,
      <<"default-output">>,<<"System audio — FLAC"/utf8>>};
 source(microphone) -> {<<"mic">>,<<"microphone">>,<<"Microphone — FLAC"/utf8>>}.
 
@@ -98,17 +99,25 @@ handle_cast(_,S) -> {noreply,S}.
 on_info(Message,#{request := Request,kind := Kind}=S) ->
     case gen_server:check_response(Message,Request) of
         no_reply -> info(Message,S);
-        {reply,{ok,#{input_rate := Rate}}} ->
-            D=#{sample_rate => Rate,channel_count => 2,clock => ba_clock:id()},
-            {_,Key,Name}=source(Kind),
-            {ok,Source}=ba_audio:publish(#{source_key => Key,name => Name,profiles => #{channel => D}},self()),
-            Ref=monitor(process,Source),
-            {noreply,(maps:remove(request,S))#{state := running,source => Source,source_monitor => Ref,
-                source_clock => maps:get(clock,D),rate => Rate}};
+        {reply,{ok,#{input_rate := Rate}=Reply}} ->
+            case synth(Reply) of
+                error -> {noreply,(stop_capture(maps:remove(request,S)))#{state := error,error => <<"The synth could not start.">>}};
+                Synth ->
+                    D=#{sample_rate => Rate,channel_count => 2,clock => ba_clock:id()},
+                    {_,Key,Name}=source(Kind),
+                    {ok,Source}=ba_audio:publish(#{source_key => Key,name => Name,profiles => #{channel => D}},self()),
+                    Ref=monitor(process,Source),
+                    {noreply,maps:merge((maps:remove(request,S))#{state := running,source => Source,source_monitor => Ref,
+                        source_clock => maps:get(clock,D),rate => Rate},Synth)}
+            end;
         {reply,{error,Text}} -> {noreply,(clear(maps:remove(request,S)))#{state := error,error => Text}};
         {error,{Reason,_}} -> {stop,{audio_engine,Reason},maps:remove(request,S)}
     end;
 on_info(Message,S) -> info(Message,S).
+
+%% A local input is fed by the synth, linked to this capture.
+synth(#{port := Port}) -> case ba_synth:start_link(Port) of {ok,Synth} -> #{synth => Synth};_ -> error end;
+synth(_) -> #{}.
 
 %% The first frames are on the Session timeline: receivers can be told where.
 info({ba_audio_engine,Engine,#{event := <<"capture_started">>}},#{engine := Engine}=S) ->
@@ -131,6 +140,8 @@ info({'DOWN',Ref,process,Pid,_},#{peers := Peers,peer_monitors := Monitors}=S) w
             route(Next),{noreply,Next};
         _ -> {noreply,S}
     end;
+info({'EXIT',Synth,_},#{synth := Synth}=S) ->
+    {noreply,(stop_capture(maps:remove(synth,S)))#{state := error,error => <<"The synth stopped.">>}};
 info({'DOWN',Ref,process,Engine,_},#{engine := Engine,engine_monitor := Ref}=S) ->
     unpublish(S),{noreply,(clear(S))#{state := error,error => <<"The audio engine stopped; see chat for its report.">>}};
 %% Its owner stopped (a Session ending, a stream closing): an orderly stop, not
@@ -172,5 +183,6 @@ clear(S) ->
          [Ref || Key <- [engine_monitor,source_monitor],{ok,Ref} <- [maps:find(Key,S)]],
     [demonitor(Ref,[flush]) || Ref <- Refs],
     case maps:find(request,S) of {ok,Request} -> _=gen_server:receive_response(Request,0);error -> ok end,
-    (maps:without([engine,engine_monitor,ssrc,key,started,rate,source,source_monitor,source_clock,token,
+    case maps:find(synth,S) of {ok,Synth} -> unlink(Synth),exit(Synth,shutdown);error -> ok end,
+    (maps:without([engine,engine_monitor,ssrc,key,started,rate,source,source_monitor,source_clock,token,synth,
                    owners,owner_monitors,peer_monitors,request],S))#{peers := #{}}.

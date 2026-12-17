@@ -27,3 +27,7 @@ xcrun clang++ -mmacosx-version-min=14.2 "${OBJECTS[@]}" \
 dsymutil "$OUTPUT" -o "$OUTPUT.dSYM"
 codesign --force --sign - "$OUTPUT"
 printf 'Built audio engine: %s\n' "$OUTPUT"
+# The synth: its own program beside the engine (docs/PLAN.md, Synth and DSP processes).
+xcrun clang++ -std=c++17 -O2 -Wall -Wextra -mmacosx-version-min=14.2 "$ROOT/native/synth/synth.cpp" -o "$ROOT/builds/CLI/ba_synth"
+codesign --force --sign - "$ROOT/builds/CLI/ba_synth"
+printf 'Built synth: %s\n' "$ROOT/builds/CLI/ba_synth"

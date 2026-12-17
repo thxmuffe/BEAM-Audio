@@ -30,7 +30,8 @@ struct Shell {
     // Starts the selected output adapter; returns its sample rate.
     virtual uint32_t start_output() = 0;
     virtual void stop_output() = 0;
-    // source: "system" (OS output tap), "mic", "tone" (test signal). Several
+    // source: "system" (OS output tap), "mic", "tone" (test signal). The engine
+    // itself serves "local" (local_input.h) without the shell. Several
     // captures run at once, each in its own slot. Returns the capture sample
     // rate; frames arrive through ba_engine_capture(slot, ...).
     virtual uint32_t start_capture(int slot, const std::string &source) = 0;

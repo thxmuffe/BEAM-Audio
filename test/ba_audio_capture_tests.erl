@@ -36,3 +36,33 @@ stop_after_engine_failure_can_start_on_a_replacement_host_test() ->
     {reply,ok,Stopped}=ba_audio_capture:handle_call(stop,undefined,S),
     ?assertMatch(#{state := stopped,peers := #{}},Stopped),
     ?assertNot(maps:is_key(error,Stopped)).
+
+%% A synth that exits ends its capture: the engine slot stops and the error shows.
+synth_exit_stops_capture_test() ->
+    Engine=spawn(fun Loop() -> receive {'$gen_call',From,{command,_}} -> gen_server:reply(From,{ok,#{}}),Loop() end end),
+    Source=spawn(fun() -> receive {'$gen_cast',{withdraw,_}} -> ok end end),
+    Synth=spawn(fun() -> receive stop -> ok end end),
+    SourceRef=monitor(process,Source),
+    S=#{kind => broadcast,state => running,engine => Engine,ssrc => 123,synth => Synth,
+        source => Source,source_monitor => SourceRef,peers => #{}},
+    try
+        {noreply,Stopped}=ba_audio_capture:handle_info({'EXIT',Synth,{synth_exited,1}},S),
+        ?assertMatch(#{state := error,error := <<"The synth stopped.">>},Stopped),
+        ?assertNot(maps:is_key(synth,Stopped))
+    after
+        [exit(P,kill) || P <- [Engine,Source,Synth]]
+    end.
+
+%% Stopping the capture stops its synth.
+stop_ends_synth_test() ->
+    Engine=spawn(fun Loop() -> receive {'$gen_call',From,{command,_}} -> gen_server:reply(From,{ok,#{}}),Loop() end end),
+    Synth=spawn(fun() -> receive stop -> ok end end),
+    Ref=monitor(process,Synth),
+    S=#{kind => broadcast,state => running,engine => Engine,ssrc => 123,synth => Synth,peers => #{}},
+    try
+        {reply,ok,Stopped}=ba_audio_capture:handle_call(stop,undefined,S),
+        ?assertMatch(#{state := stopped},Stopped),
+        receive {'DOWN',Ref,process,Synth,Reason} -> ?assertEqual(shutdown,Reason) after 1000 -> ?assert(false) end
+    after
+        exit(Engine,kill)
+    end.

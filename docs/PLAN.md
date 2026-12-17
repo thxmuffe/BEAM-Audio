@@ -38,38 +38,43 @@ distributed rendering come later.
 - A **DSP** process is the interface to existing plug-ins: it receives a
   stream, runs a plug-in with parameters for this speaker and returns the
   result. Each Device later makes its own 3D from the original stereo.
-- Synth and DSP each run **their own audio engine process** and send and
-  receive ordinary streams. They can then move to another machine without
-  code changes.
-- They are children of the **main process**, not of a Device or Session.
-  Today the application root is `ba_device_sup`, so a new root supervisor
-  goes above it.
-- OSC and MIDI input to the synth falls under the capture right.
+- Synth, DSP and Monitor are **internal processes of the Device**, like the
+  audio engine. The Device is in the Session and talks to them; they do not
+  appear as Devices and take no part in gossip.
+- The Device keeps **one audio engine**, the only part that touches the
+  sound device.
+- **Started only when needed**, never at startup: the synth when a capture
+  uses it, the DSP when a stream needs processing. Each stops with the work
+  that needed it.
+- Synth and DSP each have **their own native program**, owned by an Erlang
+  process the way `ba_audio_engine` owns the engine: it starts it as a port,
+  configures it (MIDI driver, plug-in, parameters) and stops with it. A
+  crashing synth or plug-in never stops playback.
+- **Audio goes native to native**, never through Erlang. The engine gains one
+  generic feature, not one per service: a local input of timestamped frames
+  over loopback UDP (synth, and DSP results), and later a local output of
+  decoded frames (DSP input). Erlang only connects the two ends.
+- MIDI goes straight to the synth's native part; Erlang chooses the driver.
+  OSC and MIDI fall under the capture right.
+- On iOS, which cannot start programs, these would be threads in the app,
+  as the engine is.
 - UI idea: synth, DSP and the Monitor appear in the graph as companions
   near their Device, with the streams between them visible.
 
-**Open: how a synth stream enters a Session.**
-- *A. Own participant.* The synth joins the Session with its own identity,
-  using the same protocol as a Device. Its join differs: on the same machine
-  it enters through its Device, keeps that one neighbour and publishes its
-  Source. The Device relays it onward. Moved to another machine, it joins
-  through Reception like anyone. The graph shows it as a node without extra
-  work.
-- *B. Local service.* The synth has no Session identity. The Device receives
-  its stream over a direct path and publishes it as the Device's own Source,
-  relaying it. Moving to another machine needs an address and key outside
-  gossip.
-
-**Steps once the open point is decided.**
-1. Root supervisor above `ba_device_sup`; a synth child that owns its own
-   engine (`ba_audio_engine:start_link/1` already starts a standalone engine)
-   and a generator capture source in the engine core, the same tone.
-2. The synth's stream reaches the Session (A or B).
-3. Regression tests use the synth instead of `tone`; once it has proved as
+**Steps.**
+1. The engine's local input (`start_capture` with source `local` answers
+   with a loopback port); `ba_synth` and the native `ba_synth` program,
+   which sends the same 440 Hz tone; published through `ba_audio_capture`
+   when `broadcast_capture_source` is `synth`. Frames carry the machine's
+   host clock; Session time comes with step 4.
+2. Regression tests use the synth instead of `tone`; once it has proved as
    reliable, the tone is removed from the three shells.
-4. A sweep, and signals scheduled at a Session time, for calibration.
-5. OSC and MIDI input.
-6. The DSP process, with LV2 first (most Devices are likely Linux or Android).
+3. Synth commands over the port (the engine's `{packet,4}` term protocol).
+4. A sweep, and signals scheduled at a Session time, for calibration: the
+   synth gets the engine's clock map.
+5. MIDI and OSC input.
+6. The DSP process: the engine's local output, then LV2 first (most Devices
+   are likely Linux or Android).
 7. The graph companions.
 
 ### Distributed DSP and automatic acoustic calibration
