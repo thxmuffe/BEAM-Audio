@@ -9,10 +9,17 @@ Keep the room fairly quiet and the volume moderate.
     speaker     plays the sender through the Mac's speakers; excludes the microphone Device
     microphone  publishes this Mac's microphone
     recorder    null output, records what it hears; excludes the sender, so only the microphone
-    synth_tones the sender's synth plays a random 3 s sequence (200-800 ms tones, 500-3000 Hz)
+    synth_tones the sender's synth plays a random 4 s sequence (30-80 ms tones, 100-10000 Hz)
 
-The recording must hold the same tones in the same order. Each tone's length
-and level through the air are reported; lengths must be within 40 ms.
+Each round plays 3 sequences; each recording is analysed by the recorder Device
+(analyse_tones, native/analysis) while the next one plays, then the test waits
+for all three. A sequence is scheduled at a Session time and found by
+cross-correlation with the synth's own samples: its arrival, minus two Response
+times, is the air plus the latency the Devices do not compensate. Each tone's
+level at its own frequency is printed (the speaker, room and microphone's
+frequency response); at least 80% must be 10 dB above the room. The round's
+mean error is charged to the speaker (output_correction) and the next round
+measures again, until the mean is within 1 ms (at most 3 rounds).
 Exit 0 passed, 1 failed, 2 unavailable (no microphone audio: permission or device).
 
 Usage: python3 tests/macOS/acoustic-tones.py
@@ -32,10 +39,12 @@ ROOT = HERE.parents[1]
 sys.path.insert(0, str(ROOT / "tests/control")), sys.path.insert(0, str(ROOT / "tests/Reception"))
 import local_reception
 from local_sntp import SntpServer
-from tone_analysis import read_wav, tones_in
 
 CLI = ROOT / "scripts/cli/beamaudio"
 RESPONSE_MS = 200
+SEQUENCE_MS = 4000
+PLAYS = 3    # per round, averaged
+ROUNDS = 3
 
 
 def main():
@@ -74,38 +83,83 @@ def main():
             run("new", "device", "--devicename", name, "--joinsession", invitation, "--reception", url,
                 "--enable", capability, "--timeout", "60s", env=device_env)
         names = "sender,speaker,microphone,recorder"
-        run("wait", "device", "--devicename", names, "--until", "ready", "--timeout", "60s")
+        run("wait", "device", "--devicename", "sender,speaker,recorder", "--until", "ready", "--timeout", "60s")
+        # The microphone Device is ready only once its capture runs, which needs it live (and permission).
+        call("microphone", "microphone_live", enabled=True)
+        try:
+            run("wait", "device", "--devicename", "microphone", "--until", "ready", "--timeout", "30s")
+        except AssertionError as error:
+            print("UNAVAILABLE: the microphone did not start (permission or device?)", error)
+            sys.exit(2)
         ids = {name: call(name, "snapshot")["device"] for name in names.split(",")}
         # No feedback: the speaker never plays the microphone; the recorder hears only the microphone.
         call("speaker", "exclude", device=ids["microphone"], excluded=True)
         call("recorder", "exclude", device=ids["sender"], excluded=True)
         run("control", "--devicename", "sender", "--onair", "true", "--timeout", "60s")
-        call("microphone", "microphone_live", enabled=True)
         run("wait", "device", "--devicename", "speaker", "--until", "audio-flowing", "--timeout", "60s")
-        try:
-            run("wait", "device", "--devicename", "recorder", "--until", "audio-flowing", "--timeout", "60s")
-        except AssertionError as error:
-            print("UNAVAILABLE: no microphone audio reached the recorder (microphone permission?)", error)
+        # A listen that reaches the microphone Device before it is ready to provide is
+        # refused and retried a second later; the CLI wait stops at that refusal.
+        for attempt in range(3):
+            try:
+                run("wait", "device", "--devicename", "recorder", "--until", "audio-flowing", "--timeout", "60s")
+                break
+            except AssertionError as error:
+                print(f"The recorder's wait stopped (attempt {attempt + 1}):", error.args[0][1].strip())
+                time.sleep(2)
+        else:
+            print("UNAVAILABLE: the microphone's stream never reached the recorder")
             sys.exit(2)
-        time.sleep(2)
-        recording = home / "recorder.wav"
-        call("recorder", "record_speaker", path=str(recording))
-        sequence = [(t["hz"], t["ms"]) for t in call("sender", "synth_tones")["tones"]]
-        time.sleep(3 + 2 * RESPONSE_MS / 1000 + 2)  # the sequence, two Response times (speaker, microphone), a margin
-        call("recorder", "record_speaker_stop")
-        heard = tones_in(*read_wav(recording))
-        print("Played:", sequence)
-        print("Heard (hz, ms, dBFS):", heard)
-        if [h[0] for h in heard] != [hz for hz, _ in sequence]:
-            print("FAIL: the tones differ")
+        # The synth's 440 Hz tone plays from on air until its first command: keep that short.
+        time.sleep(.5)
+
+        def play(name):
+            """Records one sequence and starts its analysis at once; returns the analysis id."""
+            recording = home / f"recorder-{name}.wav"
+            call("recorder", "record_speaker", path=str(recording))
+            played = call("sender", "synth_tones", ms=SEQUENCE_MS)
+            time.sleep(.5 + SEQUENCE_MS / 1000 + 2 * RESPONSE_MS / 1000 + 1)  # lead, sequence, two Response times, margin
+            call("recorder", "record_speaker_stop")
+            return call("recorder", "analyse_tones", path=str(recording), tones=played["tones"],
+                        session_ns=played["session_ns"])["id"]
+
+        def measure(round_):
+            """PLAYS sequences, each analysed while the next one plays; the mean error."""
+            ids = [play(f"{round_}-{n}") for n in range(1, PLAYS + 1)]
+            errors = []
+            for n, id_ in enumerate(ids, 1):
+                found = call("recorder", "analysis_result", id=id_)
+                # Scheduled at T: the speaker plays it at T + Response time, the microphone's
+                # stream is played at the recorder one more Response time later. The rest is
+                # the air and what the Devices do not compensate (output and input latency).
+                errors.append(round(found["arrival_ms"] - 2 * RESPONSE_MS, 2))
+                tones = found["tones"]
+                heard = [t for t in tones if t["snr_db"] >= 10]
+                levels = sorted(tones, key=lambda t: t["hz"])
+                print(f"[{round_}.{n}] {len(heard)}/{len(tones)} tones 10 dB above the room; dBFS by frequency: "
+                      + " ".join(f"{t['hz']}:{t['dbfs']}" for t in levels))
+                if len(heard) < .8 * len(tones):
+                    print("FAIL: fewer than 80% of the tones were heard")
+                    sys.exit(1)
+            mean = sum(errors) / len(errors)
+            print(f"[{round_}] arrival minus two Response times: {errors} ms; mean {mean:+.2f}, "
+                  f"spread {max(errors) - min(errors):.2f} ms")
+            return mean
+
+        # Calibration: charge the mean error to the speaker and measure again, until
+        # the mean arrival is within 1 ms of the scheduled time (at most ROUNDS rounds).
+        correction = 0.0
+        for round_ in range(1, ROUNDS + 1):
+            mean = measure(round_)
+            if abs(mean) <= 1:
+                print(f"PASS: correction {correction:+.2f} ms; the mean arrival is {mean:+.2f} ms from the "
+                      f"scheduled time after {round_} rounds")
+                break
+            correction = round(correction + mean, 2)
+            call("speaker", "output_correction", ms=correction)
+            print(f"Speaker output correction set to {correction:+.2f} ms")
+        else:
+            print(f"FAIL: the mean arrival is still more than 1 ms off after {ROUNDS} rounds")
             sys.exit(1)
-        lengths = [h[1] - ms for h, (_, ms) in zip(heard, sequence)]
-        print("Length through the air minus played, ms:", lengths)
-        if any(abs(d) > 40 for d in lengths):
-            print("FAIL: a tone's length differs by more than 40 ms")
-            sys.exit(1)
-        print(f"PASS: {len(sequence)} tones heard through the speaker and microphone in order, "
-              f"lengths within {max(abs(d) for d in lengths)} ms; levels {[h[2] for h in heard]} dBFS")
     finally:
         subprocess.run([str(CLI), "kill", "device", "--all", "--yes"], cwd=ROOT, env=env, capture_output=True, timeout=60)
         reception.terminate()

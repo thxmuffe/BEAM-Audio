@@ -1,7 +1,7 @@
 """Build the audio engine executable for Windows from the pinned libraries.
 
 Output: builds/CLI/ba_audio_engine.exe with its .pdb beside it (crash traces
-need the PDB for file:line), and ba_synth.exe. Requires Visual Studio's C++ tools; CMake and
+need the PDB for file:line), ba_synth.exe and ba_analysis.exe. Requires Visual Studio's C++ tools; CMake and
 Ninja come with them. OTP's ei.lib comes from the pinned OTP that setup.py fetches.
 """
 import os
@@ -69,6 +69,11 @@ def main():
     subprocess.run([cl, "/nologo", "/std:c++17", "/O2", "/EHsc", "/MT", "/W3", str(ROOT / "native/synth/synth.cpp"),
                     f"/Fo{WORK / 'synth.obj'}", f"/Fe{synth}", "/link", "ws2_32.lib"], check=True, env=env)
     print(f"Built synth: {synth}", flush=True)
+    # The analysis: measurements on recordings, its own program too.
+    analysis = OUTPUT.with_name("ba_analysis.exe")
+    subprocess.run([cl, "/nologo", "/std:c++17", "/O2", "/EHsc", "/MT", "/W3", str(ROOT / "native/analysis/analysis.cpp"),
+                    f"/Fo{WORK / 'analysis.obj'}", f"/Fe{analysis}"], check=True, env=env)
+    print(f"Built analysis: {analysis}", flush=True)
 
 
 if __name__ == "__main__":

@@ -5,7 +5,7 @@
 %% command arguments and their validation belong to the Device API below.
 methods() -> lists:usort(client_methods()++[
     <<"monitor">>,<<"session_devices">>,<<"readiness">>,<<"configuration">>,<<"capabilities">>,
-    <<"config">>,<<"test_clock_shift">>,<<"network_changed">>,<<"audio_lifecycle">>,<<"audio_engine_refresh">>,<<"record_speaker">>,<<"record_speaker_stop">>,<<"audio_streams">>,<<"interrupt_audio">>,<<"synth_tones">>]).
+    <<"config">>,<<"test_clock_shift">>,<<"network_changed">>,<<"audio_lifecycle">>,<<"audio_engine_refresh">>,<<"record_speaker">>,<<"record_speaker_stop">>,<<"audio_streams">>,<<"interrupt_audio">>,<<"synth_tones">>,<<"analyse_tones">>,<<"analysis_result">>,<<"output_correction">>]).
 %% The one list of commands an app window may send (web, Mac, iOS, Windows).
 client_methods() ->
     [<<"measurements">>,<<"audio_diagnostics">>,<<"answer_consent">>,<<"playback_step">>,<<"rename_session">>,<<"list_sessions">>,<<"new_session">>,<<"close_session">>,<<"snapshot">>,<<"create_session">>,<<"join_session">>,<<"leave_session">>,
@@ -118,12 +118,31 @@ command(#{<<"method">> := <<"record_speaker">>,<<"path">> := Path}) when is_bina
     end;
 command(#{<<"method">> := <<"record_speaker_stop">>}) -> record(#{op => record_stop});
 %% Tests: the broadcast's synth plays a random 3 s tone sequence, returned here.
-command(#{<<"method">> := <<"synth_tones">>}) ->
-    Tones=ba_synth:random_tones(),
-    case ba_audio_capture:synth_play(broadcast,Tones) of
-        ok -> {ok,#{tones => [#{hz => Hz,ms => Ms} || {Hz,Ms} <- Tones]}};
+%% A random sequence (ms long, default 4 s) from the broadcast's synth, starting
+%% at Session time session_ns, or 500 ms from now. Replies the start and the tones.
+command(#{<<"method">> := <<"synth_tones">>}=R) ->
+    Tones=ba_synth:random_tones(case R of #{<<"ms">> := Total} when is_integer(Total),Total>=100,Total=<60000 -> Total;_ -> 4000 end),
+    Start=case R of #{<<"session_ns">> := N} when is_integer(N) -> {session_ns,N};_ -> {in_ms,500} end,
+    case ba_audio_capture:synth_play(broadcast,Start,Tones) of
+        {ok,At} -> {ok,#{session_ns => At,tones => [#{hz => Hz,ms => Ms} || {Hz,Ms} <- Tones]}};
         Error -> Error
     end;
+%% Calibration's output correction (ms, may be fractional): this Device's speaker
+%% plays that much later (negative: earlier) than its platform says. Without ms it reads it.
+command(#{<<"method">> := <<"output_correction">>,<<"ms">> := Ms}) ->
+    case ba_audio_engine:set_output_correction(Ms) of ok -> {ok,#{ms => Ms}};Error -> Error end;
+command(#{<<"method">> := <<"output_correction">>}) -> {ok,#{ms => ba_audio_engine:output_correction_ms()}};
+%% Starts finding the synth's sequence (as synth_tones replied) in a
+%% record_speaker recording; replies at once with the analysis id.
+command(#{<<"method">> := <<"analyse_tones">>,<<"path">> := Path,<<"tones">> := Tones,<<"session_ns">> := Start})
+  when is_binary(Path),is_list(Tones),is_integer(Start) ->
+    case ba_analysis:start(binary_to_list(Path),[{Hz,Ms} || #{<<"hz">> := Hz,<<"ms">> := Ms} <- Tones],Start) of
+        {ok,Id} -> {ok,#{id => Id}};
+        Error -> Error
+    end;
+%% Waits for an analysis to finish (timeout_ms, default 30 s) and replies its result.
+command(#{<<"method">> := <<"analysis_result">>,<<"id">> := Id}=R) when is_binary(Id) ->
+    ba_analysis:result(Id,maps:get(<<"timeout_ms">>,R,30000));
 %% Bounded native measurements through the same owner-local CLI API.
 command(#{<<"method">> := <<"audio_streams">>}) ->
     case record(#{op => stream_stats}) of

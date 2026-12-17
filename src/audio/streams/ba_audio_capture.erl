@@ -6,7 +6,7 @@
 %% ba_device_state:configure/1 (audio_capture_sources).
 -module(ba_audio_capture).
 -behaviour(gen_server).
--export([start/1,stop/1,stop_confirmed/1,status/1,start_link/1,unavailable/0,synth_play/2]).
+-export([start/1,stop/1,stop_confirmed/1,status/1,start_link/1,unavailable/0,synth_play/3]).
 -export([init/1,handle_call/3,handle_cast/2,handle_info/2,terminate/2,format_status/1]).
 
 
@@ -32,8 +32,9 @@ status(Kind) ->
         {true,P} -> gen_server:call(P,status)
     end.
 %% Tests: the broadcast's synth plays [{Hz,Ms}] once.
-synth_play(Kind,Tones) ->
-    case ba_session_scope:whereis(name(Kind)) of undefined -> {error,<<"Not on air.">>};P -> gen_server:call(P,{synth_play,Tones}) end.
+%% Start: {session_ns,N} or {in_ms,Ms} from now. Replies {ok,StartSessionNs}.
+synth_play(Kind,Start,Tones) ->
+    case ba_session_scope:whereis(name(Kind)) of undefined -> {error,<<"Not on air.">>};P -> gen_server:call(P,{synth_play,Start,Tones}) end.
 %% What this platform cannot send, with the reason shown to the user.
 unavailable() -> maps:from_list([{atom_to_binary(K),reason(K)} || K <- [microphone,broadcast],not supported(K)]).
 
@@ -95,8 +96,20 @@ on_call(stop_confirmed,_,S) ->
     {Result,Next}=stop_capture_result(S),
     {reply,Result,Next};
 on_call({revoke_permissions,_},_,S) -> {reply,ok,stop_capture(S)};
-on_call({synth_play,Tones},_,#{synth := Synth}=S) -> {reply,ba_synth:play(Synth,Tones),S};
-on_call({synth_play,_},_,S) -> {reply,{error,<<"This broadcast has no synth.">>},S};
+%% The synth shares the engine's host clock: the engine's reading of both
+%% clocks at one instant turns Session time into host time.
+on_call({synth_play,Start,Tones},_,#{synth := Synth,engine := Engine}=S) ->
+    Reply=case ba_audio_engine:command(Engine,#{op => clock}) of
+        {ok,#{internal_ns := Host,session_ns := Now}} when is_integer(Now) ->
+            At=case Start of {session_ns,N} -> N;{in_ms,Ms} -> Now+Ms*1000000 end,
+            case At-Now >= 50000000 of
+                true -> ok=ba_synth:play(Synth,Host+(At-Now),Tones),{ok,At};
+                false -> {error,<<"The start is less than 50 ms away.">>}
+            end;
+        _ -> {error,<<"The clock is not ready.">>}
+    end,
+    {reply,Reply,S};
+on_call({synth_play,_,_},_,S) -> {reply,{error,<<"This broadcast has no synth.">>},S};
 on_call(_,_,S) -> {reply,{error,capture_not_running},S}.
 handle_cast(_,S) -> {noreply,S}.
 

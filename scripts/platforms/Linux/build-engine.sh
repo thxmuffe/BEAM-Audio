@@ -24,3 +24,6 @@ printf 'Built audio engine: %s\n' "$OUTPUT"
 # The synth: its own program beside the engine (docs/PLAN.md, Synth and DSP processes).
 g++ -std=c++17 -O2 -Wall -Wextra "$ROOT/native/synth/synth.cpp" -lpthread -o "$ROOT/builds/CLI/ba_synth"
 printf 'Built synth: %s\n' "$ROOT/builds/CLI/ba_synth"
+# The analysis: measurements on recordings, its own program too.
+g++ -std=c++17 -O2 -Wall -Wextra "$ROOT/native/analysis/analysis.cpp" -o "$ROOT/builds/CLI/ba_analysis"
+printf 'Built analysis: %s\n' "$ROOT/builds/CLI/ba_analysis"

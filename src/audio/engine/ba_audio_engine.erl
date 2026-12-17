@@ -7,6 +7,7 @@
 -module(ba_audio_engine).
 -behaviour(gen_server).
 -export([start_link/0,start_link/1,ensure/0,command/2,command/3,send_command/2,available/0,executable/0,program/1]).
+-export([output_correction_ms/0,set_output_correction/1]).
 -export([init/1,handle_call/3,handle_cast/2,handle_info/2,terminate/2,format_status/1]).
 
 -define(MAX_PPM,500).
@@ -26,6 +27,17 @@
 %% One engine per Device, in its Session runtime: it serves every speaker,
 %% capture and ICE connection. ensure/0 starts it on first use; it is
 %% not restarted automatically, so a crash stays visible until audio is needed again.
+%% Calibration's output correction, in ms (engine.cpp, output_correction): saved
+%% on this Device and given to every engine it starts. It belongs to the output
+%% device it was measured on; one value per Device for now.
+output_correction_ms() -> ba_settings:get(output_correction_ms,0).
+set_output_correction(Ms) when is_number(Ms),Ms >= -1000,Ms =< 1000 ->
+    ok=ba_settings:put(output_correction_ms,Ms),
+    case ba_session_scope:whereis(?MODULE) of
+        undefined -> ok;
+        Engine -> {ok,_}=command(Engine,#{op => output_correction,ns => round(Ms*1.0e6)}),ok
+    end;
+set_output_correction(_) -> {error,<<"The correction must be a number of ms within 1 s.">>}.
 start_link() -> gen_server:start_link(ba_session_scope:registration(?MODULE),?MODULE,#{owner => undefined},[]).
 ensure() ->
     ok=ba_audio_sup:ensure_started(),
@@ -109,6 +121,7 @@ init(Opts) ->
     end,
     {ok,_}=sync(#{op => recovery_config,fraction => Fraction,
                  packet_wait_experiment => PacketWait,packet_batch_ms => BatchMs},S),
+    {ok,_}=sync(#{op => output_correction,ns => round(output_correction_ms()*1.0e6)},S),
     S1=map_clock(first,S#{listeners => #{}}),
     %% A new Session engine must receive the current output hold even if
     %% playback intent did not change.

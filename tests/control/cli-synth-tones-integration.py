@@ -2,10 +2,13 @@
 """The synth's random tone sequence reaches a listener intact.
 
 Two real CLI Devices: a sender whose broadcast is the synth and a listener with
-null output that records its speaker mix. The sender's synth plays a random 3 s
-sequence (tones of 200-800 ms, 500-3000 Hz in 100 Hz steps). The recording must
-hold the same tones in the same order, each within 20 ms of its length, with no
-missing frames or late packets. No acoustics: speakers and a microphone come next.
+null output that records its speaker mix. The sender's synth plays a random 4 s
+sequence (tones of 30-80 ms, 100-10000 Hz in 100 Hz steps) scheduled 500 ms
+ahead. The recording must play it one Response time after that start (within
+1 ms) and hold each tone in its own slot at the synth's -12 dBFS (within 1 dB),
+with no missing frames or late packets. The Device's analysis (analyse_tones,
+native/analysis) measures it. No acoustics: see
+tests/macOS/acoustic-tones.py for a speaker and a microphone.
 """
 import json
 import os
@@ -22,7 +25,6 @@ ROOT = HERE.parents[1]
 sys.path.insert(0, str(HERE.parent / "Reception"))
 import local_reception
 from local_sntp import SntpServer
-from tone_analysis import read_wav, tones_in
 
 CLI = ROOT / "scripts/cli/beamaudio"
 RESPONSE_MS = 200
@@ -76,22 +78,29 @@ def main():
         recording = home / "listener.wav"
         call("listener", "record_speaker", path=str(recording))
         before = stream()
-        sequence = [(t["hz"], t["ms"]) for t in call("sender", "synth_tones")["tones"]]
-        time.sleep(3 + RESPONSE_MS / 1000 + 2)  # the sequence, the Response time and a margin
+        played = call("sender", "synth_tones")
+        sequence = [(t["hz"], t["ms"]) for t in played["tones"]]
+        time.sleep(.5 + 4 + RESPONSE_MS / 1000 + 2)  # the lead, the sequence, the Response time and a margin
         recorded = call("listener", "record_speaker_stop")
         after = stream()
-        heard = tones_in(*read_wav(recording))
+        # Scheduled at Session time T, the listener plays it at T + Response time.
+        job = call("listener", "analyse_tones", path=str(recording), tones=played["tones"],
+                   session_ns=played["session_ns"])
+        found = call("listener", "analysis_result", id=job["id"])
+        arrival_ms = found["arrival_ms"]
         print("Played:", sequence)
-        print("Heard: ", heard)
+        print("Heard (hz, dBFS, dB above the silence before):", [(t["hz"], t["dbfs"], t["snr_db"]) for t in found["tones"]])
         changes = {k: after[k] - before[k] for k in after if isinstance(after[k], int) and k in before and after[k] != before[k]}
         print("Recorder:", recorded)
         print("Listener counters during the recording:", changes)
-        assert [h[0] for h in heard] == [hz for hz, _ in sequence], "the tones differ"
-        assert all(abs(h[1] - ms) <= 20 for h, (_, ms) in zip(heard, sequence)), "a tone's length differs by more than 20 ms"
+        # Each tone at the synth's -12 dBFS in its own slot: none missing, cut short or out of order.
+        assert all(abs(t["dbfs"] + 12) <= 1 and t["snr_db"] >= 40 for t in found["tones"]), "a tone is missing or weak"
+        print(f"Arrival after the scheduled start: {arrival_ms:.2f} ms (Response time {RESPONSE_MS} ms)")
+        assert abs(arrival_ms - RESPONSE_MS) < 1, "the sequence did not play one Response time after its start"
         for key in ("missing_frames", "late"):
             assert after[key] == before[key], (key, before, after)
-        print(f"PASS: {len(sequence)} tones arrived in order, each within 20 ms of its length; "
-              "no missing frames or late packets")
+        print(f"PASS: {len(sequence)} tones arrived in their slots at -12 dBFS (within 1 dB), "
+              f"{arrival_ms - RESPONSE_MS:+.2f} ms from the scheduled time; no missing frames or late packets")
     finally:
         subprocess.run([str(CLI), "kill", "device", "--all", "--yes"], cwd=ROOT, env=env, capture_output=True, timeout=60)
         reception.terminate()

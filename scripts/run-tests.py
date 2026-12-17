@@ -164,6 +164,9 @@ def catalog(product, load_sizes=LOAD_DEVICES):
                 required.extend((CORE/'builds/CLI'/('ba_audio_engine.exe' if os.name == 'nt' else 'ba_audio_engine'),
                                  CORE/'builds/CLI'/('ba_synth.exe' if os.name == 'nt' else 'ba_synth'),
                                  CORE/'builds/Reception/mix/dev/lib/reception/ebin'))
+            if p.name == 'cli-synth-tones-integration.py':
+                exe = '.exe' if os.name == 'nt' else ''
+                required.extend(CORE/'builds/CLI'/f'{name}{exe}' for name in ('ba_audio_engine', 'ba_synth', 'ba_analysis'))
             variants = [('default', [])]
             if p.name == 'audio-backup-integration.py':
                 variants.append(('stream-sweep', ['--stream-sweep']))

@@ -44,7 +44,8 @@ distributed rendering come later.
 - The Device keeps **one audio engine**, the only part that touches the
   sound device.
 - **Started only when needed**, never at startup: the synth when a capture
-  uses it, the DSP when a stream needs processing. Each stops with the work
+  uses it, the DSP when a stream needs processing, the analysis for one
+  request. Each stops with the work
   that needed it.
 - Synth and DSP each have **their own native program**, owned by an Erlang
   process the way `ba_audio_engine` owns the engine: it starts it as a port,
@@ -77,9 +78,39 @@ distributed rendering come later.
 4. A speaker and a microphone: play the sequence through a real speaker,
    record it with a microphone and analyse the recording against it
    (`tests/macOS/acoustic-tones.py`, run by hand: audible, needs microphone
-   permission). Then a
-   sweep, and signals scheduled at a Session time: the synth gets the
-   engine's clock map.
+   permission). *Passed 2026-12-17 on a MacBook:* all tones in order, lengths
+   within 10 ms, levels -30 to -44 dBFS (the speaker, room and microphone's
+   frequency response).
+   *Scheduling done 2026-12-17:* `synth_tones` takes a Session time
+   (`session_ns`, default 500 ms ahead). `ba_audio_capture` turns it into host
+   time with one engine `clock` reading (the synth shares the engine's host
+   clock, so it needs no clock map of its own); the synth goes silent and
+   starts the sequence on the first frame at that time. A listener plays it
+   one Response time later, measured within 0.05 ms by cross-correlating the
+   recording with the synth's own samples. The acoustic test reports the
+   arrival through the air.
+   *Analysis done 2026-12-17:* measuring is the system's job, not the
+   tests'. The native `ba_analysis` (native/analysis), owned by Erlang
+   `ba_analysis` like the synth, runs once per request beside the engine and
+   reads the recorder's WAV. The synth's samples come from one shared
+   header (native/synth/tones.h), so the reference is the code that played.
+   `analyse_tones` (owner-local Device API) replies the arrival and each
+   tone's level and margin above the room. Each analysis is its own process
+   under `ba_audio_sup`: `analyse_tones` replies an id at once and
+   `analysis_result` waits, so a recording is analysed while the next one
+   plays. Sequences are 4 s of 30-80 ms tones at 100-10000 Hz (about 70
+   frequencies).
+   *Output correction 2026-12-17:* the first acoustic run arrived 18 ms
+   early: macOS's reported output plus input latency (device latency, safety
+   offset, stream latency) is that much too large on a MacBook. One speaker
+   and one microphone measure only their sum; charging it all to the speaker
+   gives the right differences between speakers measured with the same
+   microphone, which is what sync needs. `output_correction` (owner-local
+   Device API, saved as `output_correction_ms`) is added to the time the
+   shell says a frame reaches the speaker; every engine the Device starts
+   gets it. One value per Device for now, though it belongs to the output
+   device it was measured on. The acoustic test measures, sets it, and
+   measures again (within 1 ms). Next: a sweep, for the impulse response.
 5. MIDI and OSC input. Music may later come from an embedded engine
    (Csound, Pure Data) or SuperCollider for Sonic Pi.
 6. The DSP process: the engine's local output, then LV2 first (most Devices

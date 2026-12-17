@@ -4,21 +4,29 @@
 %% publishes it starts it linked, and it stops with that capture.
 -module(ba_synth).
 -behaviour(gen_server).
--export([start_link/1,executable/0,play/2,random_tones/0]).
+-export([start_link/1,executable/0,play/3,random_tones/1]).
 -export([init/1,handle_call/3,handle_cast/2,handle_info/2]).
 
 %% EnginePort: the engine's local input (start_capture with source local).
 start_link(EnginePort) -> gen_server:start_link(?MODULE,EnginePort,[]).
 
-%% Plays [{Hz,Ms}] once in place of what it plays now, then silence.
-play(Synth,Tones) -> gen_server:call(Synth,{play,Tones}).
+%% Silences what it plays now; plays [{Hz,Ms}] once from HostNs (the engine's
+%% host clock: ba_audio_capture converts Session time), then silence.
+play(Synth,HostNs,Tones) -> gen_server:call(Synth,{play,HostNs,Tones}).
 
-%% A 3 s test sequence: tones of 200-800 ms in 10 ms steps, 500-3000 Hz in
-%% 100 Hz steps, no two neighbours alike.
-random_tones() -> random_tones(3000,0).
+%% A test sequence TotalMs long (at least the shortest tone): tones of 30-80 ms
+%% in 10 ms steps, 100-10000 Hz in 100 Hz steps, no two neighbours alike;
+%% about 70 frequencies in 4 s.
+-define(SHORTEST,30).
+-define(LONGEST,80).
+random_tones(TotalMs) -> random_tones(TotalMs,0).
 random_tones(Left,Previous) ->
-    Ms=case Left>800 of true -> 10*rand:uniform(min(80,(Left-200) div 10)-20+1)+190;false -> Left end,
-    Choices=[F || F <- lists:seq(500,3000,100),F=/=Previous],
+    %% The last tone takes what is left; no remainder is ever shorter than the shortest.
+    Ms=case Left>?LONGEST of
+        true -> Hi=min(?LONGEST,Left-?SHORTEST),?SHORTEST+10*(rand:uniform((Hi-?SHORTEST) div 10+1)-1);
+        false -> Left
+    end,
+    Choices=[F || F <- lists:seq(100,10000,100),F=/=Previous],
     Hz=lists:nth(rand:uniform(length(Choices)),Choices),
     [{Hz,Ms}|case Left-Ms of 0 -> [];Rest -> random_tones(Rest,Hz) end].
 
@@ -32,8 +40,8 @@ init(EnginePort) ->
     {ok,#{port => open_port({spawn_executable,executable()},
         [{args,["--port",integer_to_list(EnginePort)]},exit_status,binary,hide])}}.
 
-handle_call({play,Tones},_,#{port := Port}=S) ->
-    true=port_command(Port,["tones",[io_lib:format(" ~b:~b",[Hz,Ms]) || {Hz,Ms} <- Tones],"\n"]),
+handle_call({play,HostNs,Tones},_,#{port := Port}=S) ->
+    true=port_command(Port,["tones ",integer_to_list(HostNs),[io_lib:format(" ~b:~b",[Hz,Ms]) || {Hz,Ms} <- Tones],"\n"]),
     {reply,ok,S};
 handle_call(_,_,S) -> {reply,{error,unknown_call},S}.
 handle_cast(_,S) -> {noreply,S}.

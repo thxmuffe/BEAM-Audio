@@ -2,6 +2,7 @@
 -module(ba_audio_sup).
 -behaviour(supervisor).
 -export([start_link/0, ensure_started/0, start_source/1, start_media/1, media/0, init/1]).
+-export([start_analysis/2, analysis/1]).
 
 start_link() -> supervisor:start_link(ba_session_scope:registration(?MODULE), ?MODULE, []).
 
@@ -26,6 +27,22 @@ start_media(Args) ->
     case ba_audio_engine:ensure() of
         {ok,_} -> start_child(subscription,ba_media_session,[Args]);
         Error -> Error
+    end.
+
+%% An analysis job (ba_analysis), found again by its Id.
+start_analysis(Id, Args) ->
+    case ensure_started() of
+        ok -> supervisor:start_child(ba_session_scope:ref(?MODULE), #{id => {analysis, Id},
+                  start => {ba_analysis, start_link, Args}, restart => temporary});
+        Error -> Error
+    end.
+analysis(Id) ->
+    case ba_session_scope:whereis(?MODULE) of
+        undefined -> undefined;
+        _ -> case [Pid || {{analysis, I}, Pid, _, _} <- supervisor:which_children(ba_session_scope:ref(?MODULE)), I =:= Id, is_pid(Pid)] of
+                 [Pid] -> Pid;
+                 [] -> undefined
+             end
     end.
 
 start_child(Kind, Module, Args) ->

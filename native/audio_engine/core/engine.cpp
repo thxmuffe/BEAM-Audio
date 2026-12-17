@@ -208,6 +208,10 @@ struct Engine {
     std::deque<std::pair<std::chrono::steady_clock::time_point, std::function<void()>>> retired;
     std::atomic<bool> stopping{false};
     std::atomic<bool> packet_wait_experiment{false};
+    // Calibration's output correction: added to the time the shell says a frame
+    // reaches the speaker. Negative when the platform's reported output latency
+    // is too large (the speaker played early). Set by the Device (output_correction).
+    std::atomic<int64_t> output_correction_ns{0};
     // Packet-thread totals; snapshots do not reset them, so debug sampling can
     // compare intervals without competing with the one-second reporter.
     uint64_t packet_turns = 0, packet_timeouts = 0, packet_signals = 0;
@@ -424,6 +428,12 @@ struct Engine {
             if (!std::getenv("BA_ENGINE_TEST_HOOKS")) fail("test hooks are not enabled");
             clock.shift(c.at("ns").get<int64_t>());
             return json::object();
+        }
+        if (op == "output_correction") {
+            const int64_t ns = c.at("ns").get<int64_t>();
+            if (ns < -1000000000 || ns > 1000000000) fail("output correction must be within 1 s");
+            output_correction_ns.store(ns, std::memory_order_relaxed);
+            return {{"ns", ns}};
         }
         if (op == "clock_map") {
             clock.update(c.at("internal_ns").get<int64_t>(), c.at("session_ns").get<int64_t>(), c.at("correction_ppm").get<double>(),
@@ -1017,7 +1027,7 @@ extern "C" void ba_engine_render(float *out, uint32_t frames, uint64_t host_time
         e->diagnostics.record(ba::Incident::output_callback_gap, 1, -1, int64_t(host_time_ns - last - expected));
     int64_t present = 0;
     unsigned inputs = 0;
-    const bool mapped = e->clock.map(host_time_ns, present);
+    const bool mapped = e->clock.map(uint64_t(int64_t(host_time_ns) + e->output_correction_ns.load(std::memory_order_relaxed)), present);
     if (mapped) {
         for (auto &slot : e->receivers)
             if (ba::Receiver *s = slot.load(std::memory_order_acquire)) inputs += s->playback().render(out, frames, present, rate);
