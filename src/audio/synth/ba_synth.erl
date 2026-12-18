@@ -10,9 +10,10 @@
 %% EnginePort: the engine's local input (start_capture with source local).
 start_link(EnginePort) -> gen_server:start_link(?MODULE,EnginePort,[]).
 
-%% Silences what it plays now; plays [{Hz,Ms}] once from HostNs (the engine's
-%% host clock: ba_audio_capture converts Session time), then silence.
-play(Synth,HostNs,Tones) -> gen_server:call(Synth,{play,HostNs,Tones}).
+%% Silences what it plays now; plays Signal once from HostNs (the engine's host
+%% clock: ba_audio_capture converts Session time), then silence. Signal:
+%% {tones,[{Hz,Ms}]} or {sweep,F1,F2,Ms} (an exponential sine sweep).
+play(Synth,HostNs,Signal) -> gen_server:call(Synth,{play,HostNs,Signal}).
 
 %% A test sequence TotalMs long (at least the shortest tone): tones of 30-80 ms
 %% in 10 ms steps, 100-10000 Hz in 100 Hz steps, no two neighbours alike;
@@ -40,8 +41,12 @@ init(EnginePort) ->
     {ok,#{port => open_port({spawn_executable,executable()},
         [{args,["--port",integer_to_list(EnginePort)]},exit_status,binary,hide])}}.
 
-handle_call({play,HostNs,Tones},_,#{port := Port}=S) ->
-    true=port_command(Port,["tones ",integer_to_list(HostNs),[io_lib:format(" ~b:~b",[Hz,Ms]) || {Hz,Ms} <- Tones],"\n"]),
+handle_call({play,HostNs,Signal},_,#{port := Port}=S) ->
+    Line=case Signal of
+        {tones,Tones} -> ["tones ",integer_to_list(HostNs),[io_lib:format(" ~b:~b",[Hz,Ms]) || {Hz,Ms} <- Tones]];
+        {sweep,F1,F2,Ms} -> io_lib:format("sweep ~b ~b ~b ~b",[HostNs,F1,F2,Ms])
+    end,
+    true=port_command(Port,[Line,"\n"]),
     {reply,ok,S};
 handle_call(_,_,S) -> {reply,{error,unknown_call},S}.
 handle_cast(_,S) -> {noreply,S}.

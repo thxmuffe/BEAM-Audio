@@ -5,7 +5,7 @@
 %% command arguments and their validation belong to the Device API below.
 methods() -> lists:usort(client_methods()++[
     <<"monitor">>,<<"session_devices">>,<<"readiness">>,<<"configuration">>,<<"capabilities">>,
-    <<"config">>,<<"test_clock_shift">>,<<"network_changed">>,<<"audio_lifecycle">>,<<"audio_engine_refresh">>,<<"record_speaker">>,<<"record_speaker_stop">>,<<"audio_streams">>,<<"interrupt_audio">>,<<"synth_tones">>,<<"analyse_tones">>,<<"analysis_result">>,<<"output_correction">>]).
+    <<"config">>,<<"test_clock_shift">>,<<"network_changed">>,<<"audio_lifecycle">>,<<"audio_engine_refresh">>,<<"record_speaker">>,<<"record_speaker_stop">>,<<"audio_streams">>,<<"interrupt_audio">>,<<"synth_tones">>,<<"synth_sweep">>,<<"analyse_tones">>,<<"analyse_sweep">>,<<"analysis_result">>,<<"output_correction">>]).
 %% The one list of commands an app window may send (web, Mac, iOS, Windows).
 client_methods() ->
     [<<"measurements">>,<<"audio_diagnostics">>,<<"answer_consent">>,<<"playback_step">>,<<"rename_session">>,<<"list_sessions">>,<<"new_session">>,<<"close_session">>,<<"snapshot">>,<<"create_session">>,<<"join_session">>,<<"leave_session">>,
@@ -40,6 +40,20 @@ request(Request) when is_map(Request) ->
     catch _:_ -> (ba_device_state:snapshot())#{<<"error">> => <<"Invalid request or unavailable worker.">>} end,
     maps:merge(Reply,maps:with([<<"request_id">>],Request));
 request(_) -> request(#{}).
+
+synth_start(#{<<"session_ns">> := N}) when is_integer(N) -> {session_ns,N};
+synth_start(_) -> {in_ms,500}.
+sweep(R) ->
+    F1=maps:get(<<"f1">>,R,20),F2=maps:get(<<"f2">>,R,20000),Ms=maps:get(<<"ms">>,R,4000),
+    case lists:all(fun is_integer/1,[F1,F2,Ms]) andalso F1>0 andalso F2>F1 andalso F2=<24000 andalso Ms>0 andalso Ms=<60000 of
+        true -> {ok,{sweep,F1,F2,Ms}};
+        false -> {error,<<"A sweep needs whole numbers 0 < f1 < f2 =< 24000 Hz and 0 < ms =< 60000.">>}
+    end.
+analyse(Path,Signal,Start) ->
+    case ba_analysis:start(binary_to_list(Path),Signal,Start) of
+        {ok,Id} -> {ok,#{id => Id}};
+        Error -> Error
+    end.
 
 record(Command) ->
     {ok,Engine}=ba_audio_engine:ensure(),
@@ -117,13 +131,11 @@ command(#{<<"method">> := <<"record_speaker">>,<<"path">> := Path}) when is_bina
         _ -> {error,<<"Use an absolute path.">>}
     end;
 command(#{<<"method">> := <<"record_speaker_stop">>}) -> record(#{op => record_stop});
-%% Tests: the broadcast's synth plays a random 3 s tone sequence, returned here.
 %% A random sequence (ms long, default 4 s) from the broadcast's synth, starting
 %% at Session time session_ns, or 500 ms from now. Replies the start and the tones.
 command(#{<<"method">> := <<"synth_tones">>}=R) ->
     Tones=ba_synth:random_tones(case R of #{<<"ms">> := Total} when is_integer(Total),Total>=100,Total=<60000 -> Total;_ -> 4000 end),
-    Start=case R of #{<<"session_ns">> := N} when is_integer(N) -> {session_ns,N};_ -> {in_ms,500} end,
-    case ba_audio_capture:synth_play(broadcast,Start,Tones) of
+    case ba_audio_capture:synth_play(broadcast,synth_start(R),{tones,Tones}) of
         {ok,At} -> {ok,#{session_ns => At,tones => [#{hz => Hz,ms => Ms} || {Hz,Ms} <- Tones]}};
         Error -> Error
     end;
@@ -132,14 +144,27 @@ command(#{<<"method">> := <<"synth_tones">>}=R) ->
 command(#{<<"method">> := <<"output_correction">>,<<"ms">> := Ms}) ->
     case ba_audio_engine:set_output_correction(Ms) of ok -> {ok,#{ms => Ms}};Error -> Error end;
 command(#{<<"method">> := <<"output_correction">>}) -> {ok,#{ms => ba_audio_engine:output_correction_ms()}};
+%% An exponential sine sweep (f1 to f2 Hz, default 20-20000, over ms, default
+%% 4 s) from the broadcast's synth, starting at Session time session_ns, or
+%% 500 ms from now. Replies the start and the sweep.
+command(#{<<"method">> := <<"synth_sweep">>}=R) ->
+    case sweep(R) of
+        {ok,{sweep,F1,F2,Ms}=Sweep} ->
+            case ba_audio_capture:synth_play(broadcast,synth_start(R),Sweep) of
+                {ok,At} -> {ok,#{session_ns => At,f1 => F1,f2 => F2,ms => Ms}};
+                Error -> Error
+            end;
+        Error -> Error
+    end;
 %% Starts finding the synth's sequence (as synth_tones replied) in a
 %% record_speaker recording; replies at once with the analysis id.
 command(#{<<"method">> := <<"analyse_tones">>,<<"path">> := Path,<<"tones">> := Tones,<<"session_ns">> := Start})
   when is_binary(Path),is_list(Tones),is_integer(Start) ->
-    case ba_analysis:start(binary_to_list(Path),[{Hz,Ms} || #{<<"hz">> := Hz,<<"ms">> := Ms} <- Tones],Start) of
-        {ok,Id} -> {ok,#{id => Id}};
-        Error -> Error
-    end;
+    analyse(Path,{tones,[{Hz,Ms} || #{<<"hz">> := Hz,<<"ms">> := Ms} <- Tones]},Start);
+%% The same for a sweep (f1, f2, ms as synth_sweep replied): its impulse response.
+command(#{<<"method">> := <<"analyse_sweep">>,<<"path">> := Path,<<"session_ns">> := Start}=R)
+  when is_binary(Path),is_integer(Start) ->
+    case sweep(R) of {ok,Sweep} -> analyse(Path,Sweep,Start);Error -> Error end;
 %% Waits for an analysis to finish (timeout_ms, default 30 s) and replies its result.
 command(#{<<"method">> := <<"analysis_result">>,<<"id">> := Id}=R) when is_binary(Id) ->
     ba_analysis:result(Id,maps:get(<<"timeout_ms">>,R,30000));

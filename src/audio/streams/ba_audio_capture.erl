@@ -33,8 +33,8 @@ status(Kind) ->
     end.
 %% Tests: the broadcast's synth plays [{Hz,Ms}] once.
 %% Start: {session_ns,N} or {in_ms,Ms} from now. Replies {ok,StartSessionNs}.
-synth_play(Kind,Start,Tones) ->
-    case ba_session_scope:whereis(name(Kind)) of undefined -> {error,<<"Not on air.">>};P -> gen_server:call(P,{synth_play,Start,Tones}) end.
+synth_play(Kind,Start,Signal) ->
+    case ba_session_scope:whereis(name(Kind)) of undefined -> {error,<<"Not on air.">>};P -> gen_server:call(P,{synth_play,Start,Signal}) end.
 %% What this platform cannot send, with the reason shown to the user.
 unavailable() -> maps:from_list([{atom_to_binary(K),reason(K)} || K <- [microphone,broadcast],not supported(K)]).
 
@@ -98,12 +98,12 @@ on_call(stop_confirmed,_,S) ->
 on_call({revoke_permissions,_},_,S) -> {reply,ok,stop_capture(S)};
 %% The synth shares the engine's host clock: the engine's reading of both
 %% clocks at one instant turns Session time into host time.
-on_call({synth_play,Start,Tones},_,#{synth := Synth,engine := Engine}=S) ->
+on_call({synth_play,Start,Signal},_,#{synth := Synth,engine := Engine}=S) ->
     Reply=case ba_audio_engine:command(Engine,#{op => clock}) of
         {ok,#{internal_ns := Host,session_ns := Now}} when is_integer(Now) ->
             At=case Start of {session_ns,N} -> N;{in_ms,Ms} -> Now+Ms*1000000 end,
             case At-Now >= 50000000 of
-                true -> ok=ba_synth:play(Synth,Host+(At-Now),Tones),{ok,At};
+                true -> ok=ba_synth:play(Synth,Host+(At-Now),Signal),{ok,At};
                 false -> {error,<<"The start is less than 50 ms away.">>}
             end;
         _ -> {error,<<"The clock is not ready.">>}

@@ -487,11 +487,15 @@ struct Engine {
             return result;
         }
         if (op == "stream_stats") {
-            json out = {{"engine_host", shell.host()}, {"speakers", json::array()}};
+            json out = {{"engine_host", shell.host()}, {"speakers", json::array()}, {"captures", json::array()}};
             on_packet_thread([&] {
                 out["packet_worker"] = packet_worker_stats();
                 for (auto &slot : receivers)
                     if (Receiver *s = slot.load()) out["speakers"].push_back(s->stream_status());
+                for (int i = 0; i < MaxCaptures; ++i)
+                    if (Sender *s = senders[i].load()) out["captures"].push_back(s->counters(capture_rings[i]));
+                // Output-callback gaps and other incidents that belong to no one stream.
+                out["engine_incidents"] = diagnostics.snapshot();
             });
             return out;
         }

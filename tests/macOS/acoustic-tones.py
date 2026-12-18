@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
-"""The synth's random tone sequence through a real speaker and microphone.
+"""The synth's sweep (or random tones) through a real speaker and microphone.
 
-Manual test (macOS, run by hand): it PLAYS TONES ALOUD through this Mac's speakers
+Manual test (macOS, run by hand): it PLAYS SWEEPS ALOUD through this Mac's speakers
 and records them with its microphone (the engine needs microphone permission).
 Keep the room fairly quiet and the volume moderate.
 
@@ -9,22 +9,30 @@ Keep the room fairly quiet and the volume moderate.
     speaker     plays the sender through the Mac's speakers; excludes the microphone Device
     microphone  publishes this Mac's microphone
     recorder    null output, records what it hears; excludes the sender, so only the microphone
-    synth_tones the sender's synth plays a random 4 s sequence (30-80 ms tones, 100-10000 Hz)
+    synth_sweep the sender's synth plays a 4 s 20-20000 Hz exponential sine sweep;
+                with --tones, a random 4 s sequence (30-80 ms tones, 100-10000 Hz)
 
-Each round plays 3 sequences; each recording is analysed by the recorder Device
-(analyse_tones, native/analysis) while the next one plays, then the test waits
-for all three. A sequence is scheduled at a Session time and found by
-cross-correlation with the synth's own samples: its arrival, minus two Response
-times, is the air plus the latency the Devices do not compensate. Each tone's
-level at its own frequency is printed (the speaker, room and microphone's
-frequency response); at least 80% must be 10 dB above the room. The round's
-mean error is charged to the speaker (output_correction) and the next round
-measures again, until the mean is within 1 ms (at most 3 rounds).
+Each round plays 3 signals; each recording is analysed by the recorder Device
+(analyse_sweep or analyse_tones, native/analysis) while the next one plays,
+then the test waits for all three. A signal is scheduled at a Session time.
+The sweep's recording deconvolved gives the impulse response: its direct sound
+(the earliest strong peak, not a stronger reflection) is the arrival, and its
+first 100 ms give the gain by 1/3 octave; the response must stand 20 dB above
+its noise. Tones are found by cross-correlation, each one's level printed; 80%
+must be 10 dB above the room. The arrival, minus two Response times, is the
+air plus the latency the Devices do not compensate (the speaker, room and
+microphone's frequency response shows in the levels). Each play
+also prints what the Devices' counters did meanwhile (jumps, missing frames,
+late packets, overruns, incidents such as output-callback gaps), to explain an
+odd play. The round's median error is charged to the speaker
+(output_correction) and the next round measures again, until the median is
+within 1 ms (at most 3 rounds).
 Exit 0 passed, 1 failed, 2 unavailable (no microphone audio: permission or device).
 
-Usage: python3 tests/macOS/acoustic-tones.py
+Usage: python3 tests/macOS/acoustic-tones.py [--tones]
 """
 import json
+import statistics
 import os
 from pathlib import Path
 import shutil
@@ -43,8 +51,9 @@ from local_sntp import SntpServer
 CLI = ROOT / "scripts/cli/beamaudio"
 RESPONSE_MS = 200
 SEQUENCE_MS = 4000
-PLAYS = 3    # per round, averaged
+PLAYS = 3    # per round; the median counts
 ROUNDS = 3
+SWEEP = "--tones" not in sys.argv  # a sweep unless --tones
 
 
 def main():
@@ -112,53 +121,90 @@ def main():
         # The synth's 440 Hz tone plays from on air until its first command: keep that short.
         time.sleep(.5)
 
+        def counters():
+            """Counts that could move a play in time: per Device, its streams' jumps, missing
+            frames, late packets and capture overruns, and every incident's count."""
+            out = {}
+            for name in ("speaker", "microphone", "recorder"):
+                stats = call(name, "audio_streams")
+                for kind in ("speakers", "captures"):
+                    for row in stats.get(kind, []):
+                        tag = f"{name}.{kind[:-1]}"
+                        for key in ("jumps", "missing_frames", "late", "overruns"):
+                            if isinstance(row.get(key), int):
+                                out[f"{tag}.{key}"] = out.get(f"{tag}.{key}", 0) + row[key]
+                        for incident, entry in (row.get("incidents") or {}).items():
+                            out[f"{tag}.{incident}"] = out.get(f"{tag}.{incident}", 0) + entry["count"]
+                for incident, entry in (stats.get("engine_incidents") or {}).items():
+                    out[f"{name}.engine.{incident}"] = entry["count"]
+            return out
+
         def play(name):
-            """Records one sequence and starts its analysis at once; returns the analysis id."""
+            """Records one sequence and starts its analysis at once; returns the analysis id
+            and what the counters did during the play."""
             recording = home / f"recorder-{name}.wav"
+            before = counters()
             call("recorder", "record_speaker", path=str(recording))
-            played = call("sender", "synth_tones", ms=SEQUENCE_MS)
-            time.sleep(.5 + SEQUENCE_MS / 1000 + 2 * RESPONSE_MS / 1000 + 1)  # lead, sequence, two Response times, margin
+            if SWEEP:
+                played = call("sender", "synth_sweep", ms=SEQUENCE_MS)
+            else:
+                played = call("sender", "synth_tones", ms=SEQUENCE_MS)
+            time.sleep(.5 + SEQUENCE_MS / 1000 + 2 * RESPONSE_MS / 1000 + 1)  # lead, signal, two Response times, margin
             call("recorder", "record_speaker_stop")
-            return call("recorder", "analyse_tones", path=str(recording), tones=played["tones"],
-                        session_ns=played["session_ns"])["id"]
+            if SWEEP:
+                id_ = call("recorder", "analyse_sweep", path=str(recording), f1=played["f1"], f2=played["f2"],
+                           ms=played["ms"], session_ns=played["session_ns"])["id"]
+            else:
+                id_ = call("recorder", "analyse_tones", path=str(recording), tones=played["tones"],
+                           session_ns=played["session_ns"])["id"]
+            after = counters()
+            return id_, {k: v - before.get(k, 0) for k, v in after.items() if v != before.get(k, 0)}
 
         def measure(round_):
-            """PLAYS sequences, each analysed while the next one plays; the mean error."""
-            ids = [play(f"{round_}-{n}") for n in range(1, PLAYS + 1)]
+            """PLAYS sequences, each analysed while the next one plays; the median error."""
+            plays = [play(f"{round_}-{n}") for n in range(1, PLAYS + 1)]
             errors = []
-            for n, id_ in enumerate(ids, 1):
+            for n, (id_, changed) in enumerate(plays, 1):
                 found = call("recorder", "analysis_result", id=id_)
                 # Scheduled at T: the speaker plays it at T + Response time, the microphone's
                 # stream is played at the recorder one more Response time later. The rest is
                 # the air and what the Devices do not compensate (output and input latency).
                 errors.append(round(found["arrival_ms"] - 2 * RESPONSE_MS, 2))
-                tones = found["tones"]
-                heard = [t for t in tones if t["snr_db"] >= 10]
-                levels = sorted(tones, key=lambda t: t["hz"])
-                print(f"[{round_}.{n}] {len(heard)}/{len(tones)} tones 10 dB above the room; dBFS by frequency: "
-                      + " ".join(f"{t['hz']}:{t['dbfs']}" for t in levels))
-                if len(heard) < .8 * len(tones):
-                    print("FAIL: fewer than 80% of the tones were heard")
+                if SWEEP:
+                    print(f"[{round_}.{n}] impulse response {found['ir_snr_db']} dB above its noise; strongest peak "
+                          f"{found['strongest_after_ms']} ms after the direct sound; gain by 1/3 octave (Hz:dB): "
+                          + " ".join(f"{b['hz']}:{b['db']}" for b in found["bands"]))
+                    weak = found["ir_snr_db"] < 20
+                else:
+                    tones = found["tones"]
+                    heard = [t for t in tones if t["snr_db"] >= 10]
+                    print(f"[{round_}.{n}] {len(heard)}/{len(tones)} tones 10 dB above the room; dBFS by frequency: "
+                          + " ".join(f"{t['hz']}:{t['dbfs']}" for t in sorted(tones, key=lambda t: t["hz"])))
+                    weak = len(heard) < .8 * len(tones)
+                print(f"[{round_}.{n}] arrival minus two Response times {errors[-1]:+.2f} ms; counters during "
+                      f"the play: {changed or 'no change'}")
+                if weak:
+                    print("FAIL: the signal was not heard clearly above the room")
                     sys.exit(1)
-            mean = sum(errors) / len(errors)
-            print(f"[{round_}] arrival minus two Response times: {errors} ms; mean {mean:+.2f}, "
+            median = statistics.median(errors)
+            print(f"[{round_}] arrival minus two Response times: {errors} ms; median {median:+.2f}, "
                   f"spread {max(errors) - min(errors):.2f} ms")
-            return mean
+            return median
 
-        # Calibration: charge the mean error to the speaker and measure again, until
-        # the mean arrival is within 1 ms of the scheduled time (at most ROUNDS rounds).
+        # Calibration: charge the median error to the speaker (one odd play cannot move
+        # it) and measure again, until the median is within 1 ms (at most ROUNDS rounds).
         correction = 0.0
         for round_ in range(1, ROUNDS + 1):
-            mean = measure(round_)
-            if abs(mean) <= 1:
-                print(f"PASS: correction {correction:+.2f} ms; the mean arrival is {mean:+.2f} ms from the "
+            median = measure(round_)
+            if abs(median) <= 1:
+                print(f"PASS: correction {correction:+.2f} ms; the median arrival is {median:+.2f} ms from the "
                       f"scheduled time after {round_} rounds")
                 break
-            correction = round(correction + mean, 2)
+            correction = round(correction + median, 2)
             call("speaker", "output_correction", ms=correction)
             print(f"Speaker output correction set to {correction:+.2f} ms")
         else:
-            print(f"FAIL: the mean arrival is still more than 1 ms off after {ROUNDS} rounds")
+            print(f"FAIL: the median arrival is still more than 1 ms off after {ROUNDS} rounds")
             sys.exit(1)
     finally:
         subprocess.run([str(CLI), "kill", "device", "--all", "--yes"], cwd=ROOT, env=env, capture_output=True, timeout=60)

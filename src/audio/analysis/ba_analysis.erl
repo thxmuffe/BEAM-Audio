@@ -11,14 +11,14 @@
 -define(RUN_MS,30000).        %% the native analysis may take this long
 -define(UNCLAIMED_MS,300000). %% a result nobody asks for is dropped after this
 
-%% Finds the synth's sequence [{Hz,Ms}], scheduled at Session time StartNs, in
-%% a recording the engine's recorder wrote (Path, and its Path.json). The
-%% result (result/2): where it starts (arrival_ms: after StartNs, by the
-%% recording's Session time) and each tone's level at its own frequency and
-%% above the room.
-start(Path,Tones,StartNs) ->
+%% Finds a synth Signal ({tones,[{Hz,Ms}]} or {sweep,F1,F2,Ms}), scheduled at
+%% Session time StartNs, in a recording the engine's recorder wrote (Path, and
+%% its Path.json). The result (result/2) is the native analysis's (see
+%% analysis.cpp) plus arrival_ms: where the signal (for a sweep, its direct
+%% sound) starts after StartNs, by the recording's Session time.
+start(Path,Signal,StartNs) ->
     Id=binary:encode_hex(crypto:strong_rand_bytes(8)),
-    case ba_audio_sup:start_analysis(Id,[Path,Tones,StartNs]) of
+    case ba_audio_sup:start_analysis(Id,[Path,Signal,StartNs]) of
         {ok,_} -> {ok,Id};
         Error -> Error
     end.
@@ -35,14 +35,17 @@ executable() ->
     Engine=ba_audio_engine:executable(),
     filename:join(filename:dirname(Engine),"ba_analysis"++filename:extension(Engine)).
 
-start_link(Path,Tones,StartNs) -> gen_server:start_link(?MODULE,{Path,Tones,StartNs},[]).
+start_link(Path,Signal,StartNs) -> gen_server:start_link(?MODULE,{Path,Signal,StartNs},[]).
 
-init({Path,Tones,StartNs}) ->
+init({Path,Signal,StartNs}) ->
     case recording_start(Path) of
         {ok,First} ->
-            List=lists:flatten(lists:join(" ",[io_lib:format("~b:~b",[Hz,Ms]) || {Hz,Ms} <- Tones])),
+            Args=case Signal of
+                {tones,Tones} -> ["--tones",lists:flatten(lists:join(" ",[io_lib:format("~b:~b",[Hz,Ms]) || {Hz,Ms} <- Tones]))];
+                {sweep,F1,F2,Ms} -> ["--sweep",lists:flatten(io_lib:format("~b:~b:~b",[F1,F2,Ms]))]
+            end,
             Port=open_port({spawn_executable,executable()},
-                [{args,["--wav",Path,"--tones",List]},exit_status,binary,stderr_to_stdout,hide]),
+                [{args,["--wav",Path|Args]},exit_status,binary,stderr_to_stdout,hide]),
             erlang:send_after(?RUN_MS,self(),too_long),
             {ok,#{port => Port,out => [],first => First,start => StartNs,waiting => []}};
         Error -> {ok,done(Error,#{waiting => []})}
@@ -56,8 +59,8 @@ handle_cast(_,S) -> {noreply,S}.
 handle_info({Port,{data,Data}},#{port := Port,out := Out}=S) -> {noreply,S#{out := [Out,Data]}};
 handle_info({Port,{exit_status,0}},#{port := Port,out := Out,first := First,start := StartNs}=S) ->
     Result=case json:decode(iolist_to_binary(Out)) of
-        #{<<"rate">> := Rate,<<"onset_frame">> := Onset,<<"tones">> := Levels} ->
-            {ok,#{arrival_ms => (First+Onset*1.0e9/Rate-StartNs)/1.0e6,onset_frame => Onset,tones => Levels}};
+        #{<<"rate">> := Rate,<<"onset_frame">> := Onset}=Found ->
+            {ok,Found#{<<"arrival_ms">> => (First+Onset*1.0e9/Rate-StartNs)/1.0e6}};
         _ -> {error,<<"The analysis gave no result.">>}
     end,
     finish(Result,S);

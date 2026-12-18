@@ -93,7 +93,7 @@ distributed rendering come later.
    tests'. The native `ba_analysis` (native/analysis), owned by Erlang
    `ba_analysis` like the synth, runs once per request beside the engine and
    reads the recorder's WAV. The synth's samples come from one shared
-   header (native/synth/tones.h), so the reference is the code that played.
+   header (native/synth/signals.h), so the reference is the code that played.
    `analyse_tones` (owner-local Device API) replies the arrival and each
    tone's level and margin above the room. Each analysis is its own process
    under `ba_audio_sup`: `analyse_tones` replies an id at once and
@@ -110,7 +110,30 @@ distributed rendering come later.
    shell says a frame reaches the speaker; every engine the Device starts
    gets it. One value per Device for now, though it belongs to the output
    device it was measured on. The acoustic test measures, sets it, and
-   measures again (within 1 ms). Next: a sweep, for the impulse response.
+   measures again (within 1 ms). Each round is 3 plays, corrected by their
+   median; each play prints the Devices' counters.
+   *Passed 2026-12-18 on a MacBook:* -21.01, -21.00, -21.30 ms before; a
+   -21.01 ms correction; then +0.03, -0.30, -0.28 ms (spread 0.3 ms both
+   rounds), no counter changes. An earlier run had two plays 4-6 ms late with
+   a level 5 dB lower; not seen again, cause unknown (a reflection taken for
+   the direct sound is one candidate).
+   *Sweep 2026-12-18:* `synth_sweep` plays an exponential sine sweep (default
+   20-20000 Hz, 4 s, 10 ms fades; native/synth/signals.h is now the shared
+   signal code). `analyse_sweep` deconvolves the recording into the impulse
+   response: the direct sound is the earliest peak within 10 dB of the
+   strongest, at most 30 ms before it (so a stronger reflection is not taken
+   for it), to a fraction of a frame; it also replies how much later the
+   strongest peak is, the response's margin over its noise, and the gain by
+   1/3 octave from the first 100 ms. Over the network alone the bands are
+   flat to -0.7 dB at 16 kHz (the playback's resampling). The acoustic test
+   uses the sweep by default (--tones for the tone sequences).
+   *Passed 2026-12-18 on a MacBook:* -21.52, -21.55, -21.54 ms before
+   (spread 0.03 ms, ten times tighter than the tones); a -21.54 ms
+   correction; then +0.01, +0.16, +0.03 ms. The direct sound was the
+   strongest peak in every play, 60-72 dB above the response's noise. The
+   bands repeat within about 0.5 dB from 100 Hz up: falling below 250 Hz
+   (-30 dB at 100 Hz), dips at 500-630 Hz and 2.5 kHz, strongest at 4 kHz
+   (-7 dB), -21 dB at 16 kHz.
 5. MIDI and OSC input. Music may later come from an embedded engine
    (Csound, Pure Data) or SuperCollider for Sonic Pi.
 6. The DSP process: the engine's local output, then LV2 first (most Devices
