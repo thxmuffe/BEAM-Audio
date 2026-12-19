@@ -297,6 +297,7 @@ response(#{<<"count">> := N,<<"sum_ns">> := Sum}=V) when map_size(V)=:=2,
 calibration(#{<<"detected">> := Good,<<"total">> := Total,<<"clipped">> := Clips}=V)
         when map_size(V)=:=3,is_integer(Good),Good>=0,is_integer(Total),Total>=Good,Total=<32,
              is_integer(Clips),Clips>=0,Clips=<10000000 -> ok;
+calibration(#{<<"failed">> := Text}=V) when map_size(V)=:=1,is_binary(Text),byte_size(Text)=<640 -> ok;
 calibration(#{<<"members">> := Members}=V) when map_size(V)=:=1,is_list(Members),Members=/=[],length(Members)=<8 ->
     true=lists:all(fun(Id) -> ba_hex:valid(Id,64) end,Members),ok;
 calibration(#{<<"ready_ms">> := T,<<"outputs">> := N}=V) when map_size(V)=:=2,is_integer(T),T>0,is_integer(N),N>=0,N=<2 -> ok;

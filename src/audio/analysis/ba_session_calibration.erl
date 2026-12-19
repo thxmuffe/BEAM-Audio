@@ -28,6 +28,7 @@ start(Self) ->
 
 receive_record(Author,_,#{<<"detected">> := Good,<<"total">> := Total,<<"clipped">> := Clips}) ->
     report(Author,Good,Total,Clips);
+receive_record(Author,_,#{<<"failed">> := Text}) -> notice(Author,["Calibration failed. ",Text]);
 receive_record(Author,Id,#{<<"members">> := Members}) ->
     case ba_session:published_status() of
         #{state := authorized,id := Self} when Author=/=Self ->
@@ -196,9 +197,11 @@ terminate(_,S) ->
         error -> ok
     end.
 
-fail(#{self := Self}=S,Reason) ->
+%% Neighbours see the reason too, as they see results.
+fail(#{id := Id,self := Self}=S,Reason) ->
     Text=case is_binary(Reason) of true -> Reason;false -> <<"Audio unavailable.">> end,
     notice(Self,["Calibration failed. ",Text]),
+    publish(Id,#{<<"failed">> => unicode:characters_to_binary(string:slice(Text,0,160))}),
     {stop,normal,S}.
 notice(Self,Text) -> ba_chat:notice(calibration,Self,iolist_to_binary(Text),info).
 

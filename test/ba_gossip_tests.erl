@@ -1041,3 +1041,8 @@ simulate(Q,States,Nodes,Links,Agents,Empty,Origin,Sent) ->
             end,Rest,lists:seq(1,Total-Sent)),
             simulate(More,States#{I => State},Nodes,Links,Agents,Empty,Origin,Total)
     end.
+
+calibration_failure_record_test() ->
+    #{check := Check}=ba_gossip_record:topic(<<"calibrate:",(binary:copy(<<"A">>,32))/binary>>),
+    ?assertEqual(ok,Check(#{<<"failed">> => <<"Analysis timed out.">>})),
+    ?assertError(_,Check(#{<<"failed">> => binary:copy(<<"x">>,641)})).
