@@ -1,5 +1,21 @@
 # Current implementation and validation
 
+## Latest calibration in BEAM Space — 2026-12-19
+
+CLI and Chat share one local JSON snapshot. The viewer reads it on launch,
+shows speaker and microphone measurements and labels assumed geometry.
+Compiled Erlang and checked automatic saving through a simulated CLI Device
+in an isolated home. The saved pairs matched CLI output. Verified both
+imported 48 kHz paths and 29 bands each in the bundled page. No browser
+visual review, new physical measurement or app rebuild.
+
+## BEAM Space layout study — 2026-12-19
+
+[beamspace --ui](../experiments/beamspace/README.md) opens a local Three.js
+viewer with synthetic positions, height edits and glTF 2.0 binary export.
+Checked the bundle and layout geometry for 1–24 channels. No visual review,
+GLB round trip, live Session connection or acoustic fit.
+
 ## Local calibration from Chat — 2026-12-19
 
 The local Device API decodes `/calibrate` and `/calbirate` to the atom

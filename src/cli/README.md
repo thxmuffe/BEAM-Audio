@@ -79,6 +79,12 @@ The native engine and analysis program share a temporary local WAV, removed
 after analysis. The microphone stays off the network. The command leaves
 playback corrections unchanged. It measures no inter-Device distances yet.
 
+A completed round with no clipping and at least one detected path replaces
+`~/.beamaudio/calibration.json` atomically. Both CLI and Chat use this one
+file per OS user. It includes the Device ID, name, measurement timestamp,
+rates and channel pairs. Other rounds preserve the previous file.
+Run `beamspace --ui` again to view it. Positions are assumed.
+
 ## Runtime measurements
 
 Measurements are opt-in and stay in Device memory. Existing Inspect approval

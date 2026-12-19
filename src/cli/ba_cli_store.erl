@@ -44,20 +44,8 @@ read(N) ->
         {error,enoent} -> {error,not_running};
         {error,R} -> {error,R}
     end.
-write(Path,Map) ->
-    case file:open(Path,[write,binary,exclusive]) of
-        {ok,F} -> ok=file:change_mode(Path,8#600),
-            try file:write(F,json:encode(Map)) after file:close(F) end;
-        Error -> Error
-    end.
-%% Atomic update of a record this runtime already owns (temporary file + rename).
-replace(Path,Map) ->
-    Suffix=binary_to_list(binary:encode_hex(crypto:strong_rand_bytes(8))),
-    Tmp=Path++"."++Suffix++".tmp",
-    case write(Tmp,Map) of
-        ok -> case file:rename(Tmp,Path) of ok -> ok;E -> _=remove(Tmp),E end;
-        E -> _=remove(Tmp),E
-    end.
+write(Path,Map) -> ba_device_store:write_json(Path,Map).
+replace(Path,Map) -> ba_device_store:replace_json(Path,Map).
 remove(Path) -> case file:delete(Path) of ok -> ok;{error,enoent} -> ok;E -> E end.
 %% A killed runtime's process and launch records; its identity and settings stay.
 remove_records(N) -> lists:foldl(fun(F,ok) -> remove(filename:join(dir(N),F));(_,E) -> E end,ok,["running.json","launch.json"]).

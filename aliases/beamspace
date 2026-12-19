@@ -1,0 +1,34 @@
+#!/bin/sh
+set -eu
+if [ "$#" != 1 ] || [ "$1" != --ui ]; then
+  echo 'Usage: beamspace --ui'
+  exit 2
+fi
+root=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
+src="$root/experiments/beamspace"
+out="$root/builds/beamspace"
+if [ ! -x "$out/node_modules/.bin/esbuild" ] || [ ! -d "$out/node_modules/three" ]; then
+  npm install --prefix "$out" --no-audit --no-fund --no-save three@0.177.0 esbuild@0.27.7
+fi
+NODE_PATH="$out/node_modules" "$out/node_modules/.bin/esbuild" "$src/view.js" --bundle --minify --log-level=warning --outfile="$out/view.js"
+umask 077
+python3 - "$src/index.html" "$out/index.html" <<'PYTHON'
+import json, pathlib, sys
+source, target = map(pathlib.Path, sys.argv[1:])
+path = pathlib.Path.home() / ".beamaudio" / "calibration.json"
+try:
+    snapshot = json.loads(path.read_text())
+except FileNotFoundError:
+    snapshot = None
+except (ValueError, OSError):
+    snapshot = {}
+# Embed data as inert JSON. Never interpret a device name as markup.
+payload = json.dumps(snapshot).replace("<", r"\u003c")
+target.write_text(source.read_text().replace("CALIBRATION_JSON", payload))
+target.chmod(0o600)
+PYTHON
+cp "$out/node_modules/three/LICENSE" "$out/THREE-LICENSE.txt"
+python3 -c 'import pathlib,sys,webbrowser
+url = pathlib.Path(sys.argv[1]).as_uri()
+print(url)
+webbrowser.open(url)' "$out/index.html"

@@ -1,7 +1,7 @@
 %% Small local checkpoints, owned by the worker writing each record.
 %% The identity key pair is in ba_authentication; nothing secret is stored here.
 -module(ba_device_store).
--export([load/2, save/2,forget_session/1]).
+-export([load/2, save/2,forget_session/1,write_json/2,replace_json/2]).
 
 load(Name, Default) ->
     case transient(Name) of
@@ -85,3 +85,18 @@ path(Name) ->
 transient(Name) ->
     lists:member(Name,[session_authority,session_member,receptions,session_time_policy,
                       session_time_cache,audio_subscriptions,session_exclusions]).
+
+write_json(Path,Map) ->
+    case file:open(Path,[write,binary,exclusive]) of
+        {ok,F} -> ok=file:change_mode(Path,8#600),
+            try file:write(F,json:encode(Map)) after file:close(F) end;
+        Error -> Error
+    end.
+%% Atomic update of a record this runtime already owns (temporary file + rename).
+replace_json(Path,Map) ->
+    Suffix=binary_to_list(binary:encode_hex(crypto:strong_rand_bytes(8))),
+    Tmp=Path++"."++Suffix++".tmp",
+    case write_json(Tmp,Map) of
+        ok -> case file:rename(Tmp,Path) of ok -> ok;E -> _=file:delete(Tmp),E end;
+        E -> _=file:delete(Tmp),E
+    end.

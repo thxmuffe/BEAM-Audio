@@ -130,8 +130,28 @@ analyse(Path,#{input_channels := Inputs,input_rate := Rate}=Format,
     try
         Pairs=[pair(Path,Rate,First,Start,Output,Input) || {Output,Start} <- lists:enumerate(Starts),
                                                          Input <- lists:seq(1,Inputs)],
-        {ok,Format#{pairs => Pairs,clipped => Clipped}}
+        save(Format#{pairs => Pairs,clipped => Clipped})
     catch throw:Error -> Error end.
+
+%% Preserve the last usable round if no path could be measured.
+save(#{pairs := Pairs,clipped := Clipped}=Result) ->
+    case Clipped=:=0 andalso lists:any(fun(#{detected := D}) -> D end,Pairs) of
+        false -> {ok,Result#{saved => false}};
+        true ->
+            {Public,_}=ba_authentication:identity(),
+            Id=binary:encode_hex(Public),
+            Now=calendar:system_time_to_rfc3339(erlang:system_time(millisecond),[{unit,millisecond},{offset,"Z"}]),
+            Snapshot=Result#{version => 1,device => Id,device_name => ba_device_label:local(Id),
+                              measured_at => list_to_binary(Now)},
+            Path=filename:join([os:getenv("HOME"),".beamaudio","calibration.json"]),
+            maybe
+                ok ?= filelib:ensure_dir(Path),
+                ok ?= ba_device_store:replace_json(Path,Snapshot),
+                {ok,Snapshot#{saved => true}}
+            else
+                {error,Reason} -> {error,iolist_to_binary(["Cannot save calibration. ",file:format_error(Reason)])}
+            end
+    end.
 
 pair(Path,Rate,First,Start,Output,Input) ->
     %% Keep 300 ms either side, leaving the neighbouring sweep outside this window.

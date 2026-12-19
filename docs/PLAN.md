@@ -32,8 +32,8 @@ for reproducible checks.
 4. **Physical model.** Fit a relative 3D model from reliable distances,
    retaining uncertainty and missing links. Test with points at different
    heights. Evaluate GPS and known anchors for alignment. Then decide how
-   to expose the graph and bind logical positions to Devices. Build a small
-   3D viewer and try it in a real room.
+   to expose the graph and bind logical positions to Devices. Try the [standalone viewer](../experiments/beamspace/README.md)
+   with saved channel measurements. Keep positions illustrative until ranging is verified.
 
 The [BEAM Space direction](../../OpenSound/docs/BEAM%20SPACE.md) is context.
 The physical model can seed an independently editable, saved logical model.
