@@ -7,6 +7,10 @@ A neighbour target of 1 keeps the neighbour graph sparse (a chain or a tree).
 The test reads the graph and picks a first starter, one of its neighbours with
 calibration turned off, a shared neighbour, and a second starter two hops away.
 
+One Device starts with its microphone and speaker off (the CLI default), the
+others with the speaker on. The quiet Device never refuses, so it takes part in
+one of the rounds.
+
 Round 1: the first starter alone. Exactly its consenting neighbours and itself
 calibrate. Each measures every member's two outputs, all detected at the
 simulated 53 ms. No other Device saves anything.
@@ -14,6 +18,8 @@ Overlapping rounds: the first starter again, and a second later from the
 starter two hops away. The shared neighbour is busy in the first round and
 counts itself out of the second. Both rounds complete with their own members.
 Their sweeps overlap in the one room, so only membership is checked there.
+Afterwards the quiet Device has calibrated, and its microphone and speaker are
+still off.
 """
 import json
 import os
@@ -33,6 +39,7 @@ from local_sntp import SntpServer
 
 CLI = ROOT / "scripts/cli/beamaudio"
 NAMES = ("d0", "d1", "d2", "d3")
+QUIET = "d3"  # microphone and speaker off
 SIMULATED_MS = 53
 
 
@@ -50,12 +57,15 @@ def build_room_engine(out):
 
 
 def roles(neighbours):
-    """A starter, a refusing neighbour of it, a shared neighbour and a starter two hops away."""
+    """A starter, a refusing neighbour of it, a shared neighbour and a starter two hops away,
+    with the quiet Device in one of the two starters' rounds."""
     for first, near in neighbours.items():
         for shared in near:
             for second in neighbours[shared] - near - {first}:
                 for refuser in near - {shared}:
-                    if refuser != second:
+                    round1 = {first} | near - {refuser}
+                    round2 = {second} | neighbours[second] - round1 - {refuser}
+                    if refuser not in (second, QUIET) and QUIET in round1 | round2:
                         return first, refuser, shared, second
     raise AssertionError(("no chain of three with a fourth neighbour in this graph", neighbours))
 
@@ -115,8 +125,9 @@ def main():
             "--enable", "speaker", "--timeout", "60s", seat=0)
         invitation = run("get", "invitation", "--devicename", NAMES[0], scalar=True)
         for seat, name in enumerate(NAMES[1:], 1):
+            enable = [] if name == QUIET else ["--enable", "speaker"]
             run("new", "device", "--devicename", name, "--joinsession", invitation, "--reception", url,
-                "--enable", "speaker", "--timeout", "60s", seat=seat)
+                *enable, "--timeout", "60s", seat=seat)
         run("wait", "device", "--devicename", ",".join(NAMES), "--until", "ready", "--timeout", "60s")
         time.sleep(5)  # neighbour paths settle
         snapshots = {name: call(name, "snapshot") for name in NAMES}
@@ -130,6 +141,11 @@ def main():
         for name in NAMES:
             call(name, "auto_accept", enabled=False)
             call(name, "policy", key="calibration", value="no" if name == refuser else "always")
+
+        def quiet_audio():
+            consent = call(QUIET, "snapshot")["consent"]
+            return consent["microphone"], consent["speaker"]
+        assert quiet_audio() == (False, False), ("the quiet Device started with audio on", quiet_audio())
 
         call(first, "send", text="/calibrate")
         expected = {first} | neighbours[first] - {refuser}
@@ -154,7 +170,10 @@ def main():
         assert members3 == {second} | neighbours[second] - members2 - {refuser}, ("round 2 members", members3)
         assert shared in members2 and shared not in members3
         print(f"PASS: overlapping rounds completed side by side: {sorted(members2)} and {sorted(members3)}; "
-              f"{shared} counted itself out of the second")
+              f"{shared} counted itself out of the second", flush=True)
+        assert QUIET in members | members3, ("the quiet Device did not calibrate", members, members3)
+        assert quiet_audio() == (False, False), ("calibration left the quiet Device's audio on", quiet_audio())
+        print(f"PASS: {QUIET} calibrated with its microphone and speaker off, and they are still off")
         assert not list(home.glob(".beamaudio/session-*")), "a Session round was saved to a file"
     finally:
         subprocess.run([str(CLI), "kill", "device", "--all", "--yes"], cwd=ROOT, env=env, capture_output=True, timeout=60)

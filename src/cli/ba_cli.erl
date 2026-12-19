@@ -104,7 +104,9 @@ spec(Root) ->
       "statistics" => #{help => "Same as measure --counters. Accumulated packet losses, retries, recoveries and secondary-stream switches of every Device in the Session (JSON).",
           arguments => [ListScope,#{name => wait,long => "-wait",type => string,help => "Collection time (default 10s, maximum 120s)."}],
           handler => fun ba_cli_statistics:run/1},
-      "calibrate" => #{help => "Play audible sweeps on this Device and measure each local speaker/microphone pair (macOS).",
+      "calibrate" => #{help => "Play audible sweeps on this Device and measure each local speaker/microphone pair (macOS). "
+                       "--all: a Session round, as Chat /calibrate: this Device and its neighbours (up to 8) play and record; prints this Device's result.",
+                       arguments => [#{name => all,long => "-all",action => {store,true},default => false}],
                        handler => fun calibrate/1},
       "measure" => #{help => "Measurements. --counters: accumulated packet losses, retries, recoveries and stream switches "
                    "(the local Device; --all: every Device in the Session). Otherwise opt-in sampling in runtime memory; no switch prints its status.",
@@ -608,11 +610,37 @@ config_set(A) ->
         false -> null
     end,
     emit(#{device => Running,mac => Mac}).
+%% A Session round: start it as Chat /calibrate does, then wait for this
+%% Device's result (kept in memory) or its failure notice in Chat.
+calibrate(#{all := true}=A) ->
+    Name=one_name(A),
+    Previous=round_id(Name),
+    Since=erlang:system_time(second),
+    request(Name,#{<<"method">> => <<"send">>,<<"text">> => <<"/calibrate">>}),
+    emit(session_round(Name,Previous,Since,erlang:monotonic_time(millisecond)+120000));
 calibrate(A) ->
     Name=one_name(A),
     #{<<"result">> := #{<<"id">> := Id}}=request(Name,#{<<"method">> => <<"calibrate_local">>}),
     Reply=request(Name,#{<<"method">> => <<"analysis_result">>,<<"id">> => Id,<<"timeout_ms">> => 120000}),
     emit(maps:get(<<"result">>,Reply)).
+
+round_id(Name) ->
+    case request(Name,#{<<"method">> => <<"calibration_results">>}) of
+        #{<<"result">> := #{<<"session">> := #{<<"round">> := Id}}} -> Id;
+        _ -> null
+    end.
+session_round(Name,Previous,Since,Until) ->
+    #{<<"result">> := #{<<"session">> := Round}}=request(Name,#{<<"method">> => <<"calibration_results">>}),
+    #{<<"result">> := #{<<"device">> := Self,<<"messages">> := Messages}}=request(Name,#{<<"method">> => <<"snapshot">>}),
+    Failed=[T || #{<<"sender">> := S,<<"time">> := At,<<"text">> := <<"Calibration failed. ",T/binary>>} <- Messages,
+                 S=:=Self,At>=Since],
+    Now=erlang:monotonic_time(millisecond),
+    if
+        is_map(Round),map_get(<<"round">>,Round)=/=Previous -> Round;
+        Failed=/=[] -> fail(1,#{device => list_to_binary(Name),error => lists:last(Failed)});
+        Now>=Until -> fail(1,#{device => list_to_binary(Name),error => <<"No calibration result within 120 s; see the Device's Chat.">>});
+        true -> timer:sleep(1000),session_round(Name,Previous,Since,Until)
+    end.
 
 call_device(A) ->
     Name=one_name(A),

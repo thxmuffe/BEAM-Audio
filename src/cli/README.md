@@ -88,6 +88,8 @@ Chat `/calibrate` starts a separate neighbour round: the typing Device and
 its connected neighbours. Busy, observing or non-consenting neighbours count
 themselves out. Each ready Device records the full schedule and keeps its
 latest round in memory for this run only; nothing is written to disk.
+`beamaudio --calibrate --all` starts the same round from the command line,
+waits up to 120 s and prints this Device's result, or its failure from Chat.
 `calibration_results` returns it, with the saved local measurement:
 
 ```sh
