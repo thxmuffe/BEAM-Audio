@@ -1,5 +1,26 @@
 # Current implementation and validation
 
+## Neighbour calibration — 2026-12-19
+
+`/calibrate` no longer has a leader. The typing Device names its group, itself
+and up to seven connected neighbours. Each member promises one stack entry: its
+Session time when ready and its output count, or 0 outputs when calibration is
+off, it is busy in another round or it observes. The records go one hop, to
+neighbours only. Whoever holds the complete stack derives the plan and tells
+its neighbours, and every Device repeats it as it arms. The plan follows from
+the stack alone: start 3 s after the last entry, slots in entry order. A
+silent member fails the round after 20 s.
+
+[cli-session-calibration-integration.py](../tests/control/README.md) runs four
+CLI Devices with a neighbour target of 1 in a simulated room
+(`room_engine.cpp`, the engine core with a fake sound card, 50 ms of air).
+On the chain d1–d0–d2–d3, d0's round calibrated d0 and d2, with all 4 paths
+at 53 ms; d1 refused. Then d0's round and d3's round overlapped: d2 joined
+d0's and counted itself out of d3's, and both completed. The test builds the
+engine core from source, because the prebuilt engine predates scheduled
+sweeps. No physical round, app build or old-version Devices tested. A Device
+running the previous version never answers, so its neighbours' rounds time out.
+
 ## Session calibration — 2026-12-19
 
 Chat `/calibrate` now sends a signed, short-lived gossip invitation. The

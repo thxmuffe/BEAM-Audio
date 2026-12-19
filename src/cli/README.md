@@ -84,8 +84,10 @@ A completed round with no clipping and at least one detected path replaces
 rates and channel pairs. Other rounds preserve the previous file.
 Run `beamspace --ui` again to view it. Positions are assumed.
 
-Chat `/calibrate` starts a separate Session round. Each ready Device records
-the full schedule and saves its own latest results to
+Chat `/calibrate` starts a separate neighbour round: the typing Device and
+its connected neighbours. Busy, observing or non-consenting neighbours count
+themselves out. Each ready Device records the full schedule and saves its own
+latest results to
 `~/.beamaudio/session-<Device ID>.json`. Match the round ID across files.
 Session arrivals are relative to the scheduled output time and include
 clock and hardware offsets. These files are not yet used by the viewer.

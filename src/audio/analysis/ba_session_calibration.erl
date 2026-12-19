@@ -1,5 +1,14 @@
-%% One temporary worker per participant. The signed invitation's author alone
-%% assigns output slots. Every participant keeps its own continuous recording.
+%% Neighbour calibration, without a leader. The Device that types /calibrate
+%% only names the group: itself and its connected neighbours. Each member adds
+%% one entry to the round's stack, the Session time it is ready and its output
+%% count; 0 outputs means no (calibration off, busy in another round, observer).
+%% Records go one hop, to neighbours only, so the rounds of other neighbour
+%% groups never meet. A Device holding the complete stack derives the plan and
+%% tells its neighbours; every Device repeats the plan as it arms, so members
+%% that are not each other's neighbours still hear it. The plan follows from
+%% the stack alone and is the same whoever sends it: sweeps start ?LEAD ms
+%% after the last entry, one mono output per slot, in stack order (entry time,
+%% then Device ID). Every member records the whole plan on its own.
 -module(ba_session_calibration).
 -behaviour(gen_server).
 -export([start/1,receive_record/3,start_link/1]).
@@ -7,17 +16,26 @@
 -define(STRIDE,3500).
 -define(SWEEP,4000).
 -define(LEAD,3000).
+-define(MEMBERS,8).
 
 start(Self) ->
-    join(Self,Self,binary:encode_hex(crypto:strong_rand_bytes(16))).
+    Id=binary:encode_hex(crypto:strong_rand_bytes(16)),
+    Members=lists:sublist([Self|lists:sort(ba_direct_path:connected()--[Self])],?MEMBERS),
+    case join(Self,Id,Members) of
+        ok -> publish(Id,#{<<"members">> => Members});
+        Error -> Error
+    end.
 
 receive_record(Author,_,#{<<"detected">> := Good,<<"total">> := Total,<<"clipped">> := Clips}) ->
     report(Author,Good,Total,Clips);
-receive_record(Author,Id,<<"invite">>) ->
+receive_record(Author,Id,#{<<"members">> := Members}) ->
     case ba_session:published_status() of
         #{state := authorized,id := Self} when Author=/=Self ->
-            case join(Self,Author,Id) of
-                {error,Reason} when is_binary(Reason) -> notice(Self,Reason);
+            case lists:member(Self,Members) andalso join(Self,Id,Members) of
+                {error,Reason} ->
+                    entry(Id,0),
+                    [notice(Self,["is not taking part in a neighbour's calibration. ",Reason]) || is_binary(Reason)],
+                    ok;
                 _ -> ok
             end;
         _ -> ok
@@ -28,19 +46,19 @@ receive_record(Author,Id,Value) ->
         Pid -> Pid ! {round,Id,Author,Value}
     end.
 
-join(Self,Leader,Id) ->
+join(Self,Id,Members) ->
     case {application:get_env(ba_device,session_observer,false),os:type(),ba_session_scope:whereis(ba_local_calibration)} of
         {true,_,_} -> {error,observer};
         {_,_,P} when is_pid(P) -> {error,<<"Calibration is already running.">>};
-        {_,{unix,darwin},_} -> approve(Self,Leader,Id);
+        {_,{unix,darwin},_} -> approve(Self,Id,Members);
         _ -> {error,unsupported}
     end.
 
-approve(Self,Leader,Id) ->
-    From=case Leader of Self -> <<"local">>;_ -> Leader end,
+approve(Self,Id,[Starter|_]=Members) ->
+    From=case Starter of Self -> <<"local">>;_ -> Starter end,
     case [R || K <- [calibrate_microphone,calibrate_speaker],{error,R} <- [ba_requests:approve(K,From)]] of
         [] ->
-            case ba_audio_sup:start_analysis(Id,?MODULE,[#{id => Id,self => Self,leader => Leader}]) of
+            case ba_audio_sup:start_analysis(Id,?MODULE,[#{id => Id,self => Self,members => Members,stack => #{}}]) of
                 {ok,_} -> ok;
                 _ -> {error,<<"Cannot start calibration.">>}
             end;
@@ -68,8 +86,16 @@ handle_continue(open,#{self := Self}=S) ->
     end.
 
 handle_info(timeout,#{path := _}=S) -> {noreply,S};
-handle_info(timeout,S) -> fail(S,<<"Timed out waiting for calibration.">>);
+handle_info(timeout,#{members := Members,stack := Stack}=S) ->
+    fail(S,iolist_to_binary(io_lib:format("~B of ~B neighbours answered in time.",[map_size(Stack),length(Members)])));
 handle_info({'DOWN',_,process,_,_},S) -> fail(maps:remove(engine,S),<<"Audio engine stopped.">>);
+handle_info({round,Id,_,#{<<"start_ms">> := _}=Plan},#{id := Id,format := _}=S) when not is_map_key(path,S) ->
+    arm(Plan,S);
+handle_info({round,Id,A,#{<<"ready_ms">> := _}=Entry},#{id := Id,members := Members}=S) when not is_map_key(path,S) ->
+    case lists:member(A,Members) of
+        true -> add(A,Entry,S);
+        false -> {noreply,S}
+    end;
 handle_info(Msg,#{opening := Ref}=S) ->
     case gen_server:check_response(Msg,Ref) of
         {reply,{ok,#{output_channels := N}=Format}} ->
@@ -78,15 +104,6 @@ handle_info(Msg,#{opening := Ref}=S) ->
         {error,_} -> fail(maps:remove(engine,S),<<"Audio engine stopped.">>);
         no_reply -> {noreply,S}
     end;
-handle_info({round,Id,A,N},#{id := Id,ready := Ready}=S) when is_integer(N),map_size(Ready)<8 ->
-    {noreply,S#{ready := Ready#{A => N}}};
-handle_info(schedule,#{ready := Outputs}=S) ->
-    {ok,Now}=ba_clock:session_time(erlang:monotonic_time(nanosecond)),
-    Plan=#{<<"start_ms">> => Now div 1000000+?LEAD,<<"outputs">> => Outputs},
-    publish(S,Plan),
-    arm(Plan,maps:remove(ready,S));
-handle_info({round,Id,A,Plan},#{id := Id,leader := A,waiting := true}=S) when is_map(Plan) ->
-    arm(Plan,maps:remove(waiting,S));
 handle_info(stop,#{engine := E}=S) ->
     Result=ba_audio_engine:command(E,#{op => local_stop}),
     Closed=maps:remove(engine,S),
@@ -106,20 +123,36 @@ handle_info(analyse,#{analyser := E}=S) ->
     end;
 handle_info(_,S) -> {noreply,S}.
 
-ready(N,#{self := Self,leader := Self}=S) ->
-    publish(S,<<"invite">>),
-    erlang:send_after(5000,self(),schedule),
-    {noreply,S#{ready => #{Self => N}}};
-ready(N,S) ->
-    publish(S,N),
-    {noreply,S#{waiting => true}}.
+ready(N,#{id := Id,self := Self}=S) ->
+    Entry=entry(Id,N),
+    add(Self,Entry,S).
 
-publish(#{id := Id},Value) -> ba_gossip:observe(session,<<"calibrate:",Id/binary>>,Value).
+%% The stack is complete once every member has answered.
+add(A,Entry,#{members := Members,stack := Stack}=S) ->
+    Next=Stack#{A => Entry},
+    case lists:all(fun(M) -> maps:is_key(M,Next) end,Members) of
+        true -> arm(plan(Next),S#{stack := Next});
+        false -> {noreply,S#{stack := Next}}
+    end.
 
-arm(#{<<"start_ms">> := Start,<<"outputs">> := Outputs},#{self := Self,engine := E,format := #{output_channels := N}}=S) ->
-    Slots=[{Device,Channel} || {Device,Count} <- lists:sort(maps:to_list(Outputs)),Channel <- lists:seq(1,Count)],
+plan(Stack) ->
+    Entries=lists:sort([{T,D,N} || {D,#{<<"ready_ms">> := T,<<"outputs">> := N}} <- maps:to_list(Stack)]),
+    #{<<"start_ms">> => lists:max([T || {T,_,_} <- Entries])+?LEAD,
+      <<"stack">> => [[D,N] || {_,D,N} <- Entries,N>0]}.
+
+entry(Id,N) ->
+    {ok,Now}=ba_clock:session_time(erlang:monotonic_time(nanosecond)),
+    Entry=#{<<"ready_ms">> => Now div 1000000,<<"outputs">> => N},
+    publish(Id,Entry),
+    Entry.
+
+publish(Id,Value) -> ba_gossip:promise(<<"calibrate:",Id/binary>>,Value).
+
+arm(#{<<"start_ms">> := Start,<<"stack">> := Stack}=Plan,#{id := Id,self := Self,engine := E,format := #{output_channels := N}}=S) ->
+    publish(Id,Plan),
+    Slots=[{Device,Channel} || [Device,Count] <- Stack,Channel <- lists:seq(1,Count)],
     maybe
-        {ok,N} ?= maps:find(Self,Outputs),
+        [N] ?= [C || [D,C] <- Stack,D=:=Self],
         {ok,#{internal_ns := Host,session_ns := Now}} ?= ba_audio_engine:command(E,#{op => clock}),
         true ?= is_integer(Now),
         Remaining=Start-Now div 1000000,
@@ -137,12 +170,12 @@ arm(#{<<"start_ms">> := Start,<<"outputs">> := Outputs},#{self := Self,engine :=
             {ok,_} ->
                 Duration=Remaining+(length(Slots)-1)*?STRIDE+?SWEEP+750,
                 erlang:send_after(Duration,self(),stop),
-                notice(Self,io_lib:format("is recording ~B Devices, ~B mono outputs.",[map_size(Outputs),length(Slots)])),
+                notice(Self,io_lib:format("is recording ~B Devices, ~B mono outputs.",[length(Stack),length(Slots)])),
                 {noreply,S#{path => Path,slots => Slots,start => Start}};
             {error,Why} -> fail(S#{path => Path},Why)
         end
     else
-        error -> fail(S,<<"No slot assigned.">>);
+        [] -> fail(S,<<"No slot assigned.">>);
         false -> fail(S,<<"Clock unavailable or schedule outside the start window.">>);
         {error,Reason} when is_atom(Reason) -> fail(S,list_to_binary(file:format_error(Reason)));
         {error,Reason} -> fail(S,Reason);
@@ -182,7 +215,7 @@ complete(Pairs,#{self := Self,slots := Slots,format := Format,recording := Recor
         ok ?= ba_device_store:replace_json(File,Snapshot),
         Good=length([ok || #{detected := true} <- Results]),
         Clips=maps:get(clipped,Recording),
-        publish(S,#{<<"detected">> => Good,<<"total">> => length(Results),<<"clipped">> => Clips}),
+        publish(Id,#{<<"detected">> => Good,<<"total">> => length(Results),<<"clipped">> => Clips}),
         report(Self,Good,length(Results),Clips),
         {stop,normal,S}
     else

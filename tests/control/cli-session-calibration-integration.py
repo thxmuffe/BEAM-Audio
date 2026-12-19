@@ -1,12 +1,19 @@
 #!/usr/bin/env python3
-"""Chat /calibrate runs one Session round on every consenting Device.
+"""Chat /calibrate runs one round per neighbour group, without a leader.
 
-Three CLI Devices share a simulated room (room_engine.cpp: the real engine
-core with a fake sound card, two outputs and one microphone each, 50 ms of
-air). Calibration is turned off on the third. The first sends /calibrate.
-Exactly the two consenting Devices must calibrate: each saves its own result
-with 4 paths (2 Devices x 2 outputs), every path detected at the simulated
-53 ms, and none from the refusing Device. The refusing Device saves nothing.
+Four CLI Devices share a simulated room (room_engine.cpp: the real engine core
+with a fake sound card, two outputs and one microphone each, 50 ms of air).
+A neighbour target of 1 keeps the neighbour graph sparse (a chain or a tree).
+The test reads the graph and picks a first starter, one of its neighbours with
+calibration turned off, a shared neighbour, and a second starter two hops away.
+
+Round 1: the first starter alone. Exactly its consenting neighbours and itself
+calibrate. Each measures every member's two outputs, all detected at the
+simulated 53 ms. No other Device saves anything.
+Overlapping rounds: the first starter again, and a second later from the
+starter two hops away. The shared neighbour is busy in the first round and
+counts itself out of the second. Both rounds complete with their own members.
+Their sweeps overlap in the one room, so only membership is checked there.
 """
 import json
 import os
@@ -25,7 +32,7 @@ import local_reception
 from local_sntp import SntpServer
 
 CLI = ROOT / "scripts/cli/beamaudio"
-NAMES = ("first", "second", "refuser")
+NAMES = ("d0", "d1", "d2", "d3")
 SIMULATED_MS = 53
 
 
@@ -42,6 +49,17 @@ def build_room_engine(out):
                     "-o", out], check=True, capture_output=True)
 
 
+def roles(neighbours):
+    """A starter, a refusing neighbour of it, a shared neighbour and a starter two hops away."""
+    for first, near in neighbours.items():
+        for shared in near:
+            for second in neighbours[shared] - near - {first}:
+                for refuser in near - {shared}:
+                    if refuser != second:
+                        return first, refuser, shared, second
+    raise AssertionError(("no chain of three with a fourth neighbour in this graph", neighbours))
+
+
 def main():
     with socket.socket() as sock:
         sock.bind(("127.0.0.1", 0))
@@ -51,7 +69,7 @@ def main():
     sntp = SntpServer()
     reception = local_reception.start_reception(port)
     settings = home / "master.config"
-    settings.write_text(f"{{runtime,#{{clock_reference => {{ntp,\"127.0.0.1\",{sntp.port}}}}}}}.\n")
+    settings.write_text(f"{{runtime,#{{neighbour_target => 1,clock_reference => {{ntp,\"127.0.0.1\",{sntp.port}}}}}}}.\n")
     env = dict(os.environ, HOME=str(home), BA_CLI_HOME=str(home / "devices"), BA_DEFAULT_SETTINGS=str(settings),
                BA_AUDIO_ENGINE=str(home / "room_engine"), BA_TEST_ROOM=str(home / "room"))
     (home / "devices").mkdir(mode=0o700)
@@ -66,6 +84,31 @@ def main():
         reply = run("call", "device", "--devicename", name, "--request", json.dumps(dict(method=method, **kwargs)))
         return reply.get("result", reply) if isinstance(reply, dict) else reply
 
+    def saved(name):
+        path = home / ".beamaudio" / f"session-{ids[name]}.json"
+        return json.loads(path.read_text()) if path.exists() else None
+
+    def chat():
+        """Every Device's calibration lines, to explain a failed round."""
+        return {name: [m.get("text") for m in call(name, "snapshot").get("messages", []) if "alibrat" in str(m.get("text"))]
+                for name in NAMES}
+
+    def round_of(starter, previous, timeout=60):
+        """The members of the starter's next round, once every member has saved it."""
+        deadline = time.monotonic() + timeout
+        while not (saved(starter) and saved(starter)["round"] != previous):
+            assert time.monotonic() < deadline, (starter, "saved no new round", chat())
+            time.sleep(1)
+        result = saved(starter)
+        members = {name for name in NAMES if ids[name] in {p["output_device"] for p in result["pairs"]}}
+        while not all((saved(m) or {}).get("round") == result["round"] for m in members):
+            assert time.monotonic() < deadline, (starter, "members did not all save the round", members, chat())
+            time.sleep(1)
+        for m in members:
+            outputs = sorted((p["output_device"], p["output_channel"]) for p in saved(m)["pairs"])
+            assert outputs == sorted((ids[d], ch) for d in members for ch in (1, 2)), (m, "measured other outputs")
+        return result["round"], members
+
     try:
         url = f"ws://127.0.0.1:{port}/reception"
         run("new", "device", "--devicename", NAMES[0], "--createsession", "--reception", url,
@@ -75,34 +118,43 @@ def main():
             run("new", "device", "--devicename", name, "--joinsession", invitation, "--reception", url,
                 "--enable", "speaker", "--timeout", "60s", seat=seat)
         run("wait", "device", "--devicename", ",".join(NAMES), "--until", "ready", "--timeout", "60s")
-        ids = {name: call(name, "snapshot")["device"] for name in NAMES}
-        # Auto accept grants every use regardless of the choices, so all turn it off first.
+        time.sleep(5)  # neighbour paths settle
+        snapshots = {name: call(name, "snapshot") for name in NAMES}
+        ids = {name: s["device"] for name, s in snapshots.items()}
+        names = {i: name for name, i in ids.items()}
+        neighbours = {name: {names[i] for i in s["session"]["neighbours"]} for name, s in snapshots.items()}
+        first, refuser, shared, second = roles(neighbours)
+        print("neighbours:", {n: sorted(v) for n, v in neighbours.items()},
+              f"| starters {first}, {second}; {refuser} refuses; {shared} is shared", flush=True)
+        # Auto accept would grant every use regardless of the choices.
         for name in NAMES:
             call(name, "auto_accept", enabled=False)
-            call(name, "policy", key="calibration", value="no" if name == "refuser" else "always")
-        call("first", "send", text="/calibrate")
+            call(name, "policy", key="calibration", value="no" if name == refuser else "always")
 
-        # Invitation 5 s, start 3 s later, 4 sweeps 3.5 s apart, analysis: under 40 s.
-        results = {name: home / ".beamaudio" / f"session-{ids[name]}.json" for name in NAMES}
-        deadline = time.monotonic() + 60
-        while not (results["first"].exists() and results["second"].exists()):
-            assert time.monotonic() < deadline, ("the consenting Devices did not both calibrate",
-                                                 sorted(p.name for p in (home / ".beamaudio").glob("*")))
-            time.sleep(1)
-        time.sleep(3)  # the refuser has had every chance to join
-        assert not results["refuser"].exists(), "the Device with calibration turned off calibrated"
-        saved = {name: json.loads(results[name].read_text()) for name in ("first", "second")}
-        assert saved["first"]["round"] == saved["second"]["round"], "the Devices ran different rounds"
-        for name, result in saved.items():
-            pairs = result["pairs"]
-            outputs = sorted((p["output_device"], p["output_channel"]) for p in pairs)
-            expected = sorted((ids[d], ch) for d in ("first", "second") for ch in (1, 2))
-            assert outputs == expected, (name, "measured the wrong outputs", outputs)
-            for p in pairs:
-                assert p["detected"] and abs(p["arrival_ms"] - SIMULATED_MS) < 1, (name, p)
-            print(f"{name}: {len(pairs)} paths, arrivals "
-                  f"{min(p['arrival_ms'] for p in pairs):.2f}-{max(p['arrival_ms'] for p in pairs):.2f} ms")
-        print("PASS: 2 of 3 Devices calibrated; the Device with calibration turned off took no part")
+        call(first, "send", text="/calibrate")
+        expected = {first} | neighbours[first] - {refuser}
+        round1, members = round_of(first, None)
+        assert members == expected, ("round 1 members", members, expected)
+        for name in NAMES:
+            result = saved(name)
+            if name in members:
+                for p in result["pairs"]:
+                    assert p["detected"] and abs(p["arrival_ms"] - SIMULATED_MS) < 1, (name, p)
+            else:
+                assert result is None, (name, "calibrated outside its neighbour group")
+        print(f"PASS: round 1 calibrated {sorted(members)} with every path at {SIMULATED_MS} ms; "
+              f"{refuser} refused and the rest of the Session took no part", flush=True)
+
+        call(first, "send", text="/calibrate")
+        time.sleep(1)  # the shared neighbour has joined the first round
+        call(second, "send", text="/calibrate")
+        round2, members2 = round_of(first, round1)
+        round3, members3 = round_of(second, None)
+        assert members2 == expected, ("overlapping round 1 members", members2, expected)
+        assert members3 == {second} | neighbours[second] - members2 - {refuser}, ("round 2 members", members3)
+        assert shared in members2 and shared not in members3
+        print(f"PASS: overlapping rounds completed side by side: {sorted(members2)} and {sorted(members3)}; "
+              f"{shared} counted itself out of the second")
     finally:
         subprocess.run([str(CLI), "kill", "device", "--all", "--yes"], cwd=ROOT, env=env, capture_output=True, timeout=60)
         reception.terminate()

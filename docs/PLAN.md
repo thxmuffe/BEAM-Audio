@@ -15,10 +15,13 @@ updated CLI Device and confirm closing Monitor leaves playback uninterrupted.
 
 1. **Local measurement.** Keep `beamaudio --calibrate` as a standalone
    diagnostic. A Mac stereo sweep with one microphone was heard and detected.
-2. **Manual Session round.** Chat `/calibrate` invites Devices by signed gossip.
-   Every consenting participant records the entire shared schedule, including
-   its own sweeps. Give each mono output an individual start time. Allow
-   adjacent sweeps to overlap. A join alone never starts a measurement.
+2. **Neighbour round.** Chat `/calibrate` calibrates the typing Device's
+   neighbour group, with no leader. Every member adds its ready time to the
+   round's stack, or 0 outputs to count itself out; the first Device holding
+   the complete stack tells its neighbours the start. Records go one hop, so
+   overlapping neighbour groups never block each other. Every member records
+   the entire schedule, including its own sweeps. A join alone never starts
+   a measurement. Expanding a round beyond one neighbour group is open.
    Next test Mac, Mac Web and both iPhones with ordinary audio already active.
    Check that the normal audio resumes and compare detections with known paths.
 3. **Two physical Devices.** Combine per-Device timing summaries by round ID.
@@ -32,6 +35,14 @@ updated CLI Device and confirm closing Monitor leaves playback uninterrupted.
    heights. Evaluate GPS and known anchors for alignment. Then decide how
    to expose the graph and bind logical positions to Devices. Try the [standalone viewer](../experiments/beamspace/README.md)
    with saved channel measurements. Keep positions illustrative until ranging is verified.
+   A Device nobody heard goes in an "unlocated" tray beside the 3D view with
+   its own measurements; never guess its position. Devices that hear only each
+   other form a separate island, like another room. One heard by a single
+   Device is drawn as an uncertainty ring at the measured distance.
+5. **Live BEAM Space.** Keep loading the JSON results and add a live layer
+   from the viewer's Device: highlight each output as it plays, from the
+   round's plan alone, then plot each Device's results as its analysis ends.
+   Replace the JSON with live readings later. Needs a live connection first.
 
 The [BEAM Space direction](../../OpenSound/docs/BEAM%20SPACE.md) is context.
 The physical model can seed an independently editable, saved logical model.
