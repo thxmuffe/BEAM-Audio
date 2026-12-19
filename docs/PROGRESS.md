@@ -1,5 +1,18 @@
 # Current implementation and validation
 
+## Local calibration from Chat — 2026-12-19
+
+The local Device API decodes `/calibrate` and `/calbirate` to the atom
+`calibrate`. Other text keeps its original bytes. Incoming chat history
+never executes commands. The existing calibration worker reports progress,
+failures, clipping and per-channel timing and signal quality through local
+info notices. The CLI continues to collect the full result by job ID.
+The Mac packaging script now includes the synth and analysis executables.
+
+Static Erlang lint and syntax checks for the changed UI module, build script
+and plists only. Added a command decoding test. The app build, EUnit,
+audible CLI measurement and Chat test remain to be run.
+
 ## Local acoustic calibration — 2026-12-19
 
 [CLI usage](../src/cli/README.md#local-acoustic-calibration-on-macos).

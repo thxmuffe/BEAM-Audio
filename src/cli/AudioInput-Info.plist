@@ -3,7 +3,7 @@
 <plist version="1.0"><dict>
 <key>CFBundleIdentifier</key><string>org.beam-audio.cli.audio-input</string>
 <key>CFBundleName</key><string>BEAM Audio CLI Capture</string>
-<key>NSMicrophoneUsageDescription</key><string>Publish microphone audio when you explicitly enable mic for a CLI Device.</string>
+<key>NSMicrophoneUsageDescription</key><string>Use the microphone for local acoustic calibration or share microphone audio when you enable it.</string>
 <key>NSAudioCaptureUsageDescription</key><string>Publish system output when you explicitly enable broadcast for a CLI Device.</string>
 <key>NSAppleEventsUsageDescription</key><string>Change tracks in Music when you approve playback requests while broadcasting.</string>
 </dict></plist>

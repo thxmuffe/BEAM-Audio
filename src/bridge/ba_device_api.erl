@@ -309,7 +309,7 @@ command(#{<<"method">> := <<"grant_privilege">>,<<"device">> := Device,<<"privil
     ba_privileges:give(Device,ba_privileges:parse(Name));
 command(#{<<"method">> := <<"take_privilege">>,<<"device">> := Device,<<"privilege">> := Name}) ->
     ba_privileges:take(Device,ba_privileges:parse(Name));
-command(#{<<"method">> := <<"send">>,<<"text">> := Text}) -> ba_chat:send(Text);
+command(#{<<"method">> := <<"send">>,<<"text">> := Text}) when is_binary(Text) -> ba_chat_command:submit(Text);
 command(#{<<"method">> := <<"playback_step">>,<<"device">> := Peer,<<"direction">> := Direction,<<"incarnation">> := Inc}) ->
     ba_playback_control:request(Peer,Direction,Inc);
 command(#{<<"method">> := <<"offset">>,<<"offset_ms">> := Offset}) -> ba_response_time:set(Offset);

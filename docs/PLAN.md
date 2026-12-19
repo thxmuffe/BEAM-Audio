@@ -11,8 +11,10 @@ for reproducible checks.
 1. **One Device, local playback and recording.** Implemented for macOS,
    [simulated I/O checked](PROGRESS.md#local-acoustic-calibration--2026-12-19).
    **Next** run [the audible test](../src/cli/README.md#local-acoustic-calibration-on-macos)
-   on a real Mac and repeat it to check each path's stability. Start through the
-   owner CLI on macOS. Treat every exposed speaker and microphone channel as
+   on a real Mac and repeat it to check each path's stability. Then rebuild
+   OpenSound for Mac and try `/calibrate` in Chat with Session audio idle.
+   Check that only the submitting Device plays and sees the results.
+   Treat every exposed speaker and microphone channel as
    a separate mono endpoint. Play one output at a time, keeping all inputs
    recording continuously, including the playing Device's own microphones.
    Measure each output/input pair independently. Keep the samples local.
@@ -22,7 +24,7 @@ for reproducible checks.
    Account for speaker/mic separation and sample clock drift. Check several
    known distances against a tape measure. Keep path delay separate from
    distance and from synchronization at a listening position.
-3. **Manual Session round.** A Calibrate button and CLI command initiate
+3. **Manual Session round.** Extend the chat and CLI commands to initiate
    the same round. Gossip invites participants. The initiator collects
    consent and readiness, then assigns non-overlapping Session time slots
    per output. Return only timing and quality summaries. Joining never

@@ -8,6 +8,12 @@ texts(#{messages := M}) -> [{maps:get(sender,E),maps:get(text,E)} || E <- lists:
 debug_texts(#{debug := D}) -> [{maps:get(sender,E),maps:get(text,E)} || E <- lists:reverse(D)].
 step(Message,S) -> {noreply,Next}=ba_chat:handle_info(Message,S),Next.
 
+local_commands_test() ->
+    ?assertEqual(calibrate,ba_chat_command:decode(<<"/calibrate">>)),
+    ?assertEqual(calibrate,ba_chat_command:decode(<<" /calbirate\n">>)),
+    lists:foreach(fun(Text) -> ?assertEqual({message,Text},ba_chat_command:decode(Text)) end,
+                  [<<" /unknown ">>,<<"/calibrate all">>,<<"Try /calibrate">>]).
+
 visible_notices_test() ->
     {ok,Graph}=ba_local_graph:start_link(),
     try visible_notices()

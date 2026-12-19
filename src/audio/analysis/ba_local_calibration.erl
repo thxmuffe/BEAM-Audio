@@ -2,41 +2,79 @@
 %% The only audio crossing a device boundary is the sound in the room.
 -module(ba_local_calibration).
 -behaviour(gen_server).
--export([start/0,start_link/2]).
+-export([start/0,start/1,start_link/3]).
+-export_type([event/0]).
 -export([init/1,handle_continue/2,handle_call/3,handle_cast/2,handle_info/2,terminate/2]).
+
+-type event() :: opening | {playing,pos_integer(),pos_integer()} | {ok,map()} | {error,term()}.
+-type delivery() :: collect | fun((event()) -> ok).
+-type started() :: {ok,#{id := binary()}} | {error,term()}.
 
 -define(SWEEP,{sweep,20,20000,4000}).
 -define(PERMISSIONS,[calibrate_speaker,calibrate_microphone]).
 
-start() ->
-    case lists:all(fun ba_device_permission:allowed/1,?PERMISSIONS) of
-        false -> {error,<<"Allow both speaker and microphone calibration on this Device.">>};
-        true ->
-            {ok,Engine}=ba_audio_engine:ensure(),
-            Id=binary:encode_hex(crypto:strong_rand_bytes(8)),
-            case ba_audio_sup:start_analysis(Id,?MODULE,[Engine,Id]) of
-                {ok,_} -> {ok,#{id => Id}};
-                {error,{already_started,_}} -> {error,<<"Local calibration is already running.">>};
-                Error -> Error
-            end
+%% The CLI collects the result by id. An interactive caller can instead
+%% receive progress and the final result without holding its request open.
+-spec start() -> started().
+start() -> start(collect).
+
+-spec start(delivery()) -> started().
+start(Delivery) ->
+    maybe
+        ok ?= available(),
+        ok ?= permissions(Delivery),
+        {ok,Engine} ?= ba_audio_engine:ensure(),
+        Id=binary:encode_hex(crypto:strong_rand_bytes(8)),
+        case ba_audio_sup:start_analysis(Id,?MODULE,[Engine,Id,Delivery]) of
+            {ok,_} -> {ok,#{id => Id}};
+            {error,{already_started,_}} -> {error,<<"Local calibration is already running.">>};
+            {error,{{already_started,_},_}} -> {error,<<"Local calibration is already running.">>};
+            Error -> Error
+        end
     end.
 
-start_link(Engine,Id) ->
-    gen_server:start_link(ba_session_scope:registration(?MODULE),?MODULE,{Engine,Id},[]).
+available() ->
+    case {os:type(),ba_settings:env("BA_PLATFORM")} of
+        {{unix,darwin},Platform} when Platform=/="ios" ->
+            case filelib:is_regular(ba_synth:executable()) andalso filelib:is_regular(ba_analysis:executable()) of
+                true -> ok;
+                false -> {error,<<"Rebuild with the calibration helpers ba_synth and ba_analysis.">>}
+            end;
+        _ -> {error,<<"Local acoustic calibration is available on macOS only.">>}
+    end.
 
-init({Engine,Id}) ->
+permissions(collect) ->
+    case lists:all(fun ba_device_permission:allowed/1,?PERMISSIONS) of
+        true -> ok;
+        false -> {error,<<"Allow both speaker and microphone calibration on this Device.">>}
+    end;
+permissions(_) ->
+    %% Ask for both resources together. Approval never starts sound by itself.
+    case [Reason || Key <- ?PERMISSIONS, {error,Reason} <- [ba_requests:approve(Key,<<"local">>)]] of
+        [] -> ok;
+        [waiting_for_approval] -> {error,waiting_for_approval};
+        [waiting_for_approval,waiting_for_approval] -> {error,waiting_for_approval};
+        _ -> {error,<<"Check Calibration under Settings before trying again.">>}
+    end.
+
+-spec start_link(pid(),binary(),delivery()) -> gen_server:start_ret().
+start_link(Engine,Id,Notify) ->
+    gen_server:start_link(ba_session_scope:registration(?MODULE),?MODULE,{Engine,Id,Notify},[]).
+
+init({Engine,Id,Notify}) ->
     process_flag(trap_exit,true),
     monitor(process,Engine),
     Dir=filename:join(filename:basedir(user_cache,"beam-audio"),"measurement-"++binary_to_list(Id)),
     ok=filelib:ensure_dir(Dir),
     ok=file:make_dir(Dir),
     ok=file:change_mode(Dir,8#700),
-    {ok,#{engine => Engine,dir => Dir,waiting => []},{continue,open}}.
+    {ok,#{engine => Engine,dir => Dir,notify => Notify,waiting => []},{continue,open}}.
 
 handle_continue(open,#{engine := Engine}=S) ->
     case [ba_device_permission:enter(K) || K <- ?PERMISSIONS] of
         [{ok,_},{ok,_}] ->
             %% macOS may still be asking for permission. Never block the supervisor.
+            notify(S,opening),
             Request=ba_audio_engine:send_command(Engine,#{op => local_open}),
             erlang:send_after(100000,self(),timeout),
             {noreply,S#{opening => Request}};
@@ -45,7 +83,9 @@ handle_continue(open,#{engine := Engine}=S) ->
 
 handle_call(result,_,#{result := Result}=S) -> {stop,normal,Result,S};
 handle_call(result,From,#{waiting := Waiting}=S) -> {noreply,S#{waiting := [From|Waiting]}};
-handle_call({revoke_permissions,_},_,S) -> {stop,normal,ok,S};
+handle_call({revoke_permissions,_},_,S) ->
+    notify(S,{error,<<"Calibration permission was revoked.">>}),
+    {stop,normal,ok,S};
 handle_call(_,_,S) -> {reply,{error,unknown_call},S}.
 handle_cast(_,S) -> {noreply,S}.
 
@@ -64,12 +104,14 @@ handle_info(Msg,#{opening := Request,dir := Dir}=S) ->
         {error,_} -> finish({error,<<"Audio engine stopped.">>},maps:remove(engine,S));
         no_reply -> {noreply,S}
     end;
-handle_info({Port,{exit_status,0}},#{synth := Port,engine := Engine,dir := Dir}=S) ->
+handle_info({Port,{exit_status,0}},#{synth := Port,engine := Engine,dir := Dir,
+                                    format := #{input_channels := Inputs,output_channels := Outputs}}=S) ->
     {sweep,_,_,Ms}=?SWEEP,
     Path=filename:join(Dir,"mic.wav"),
     case ba_audio_engine:command(Engine,#{op => local_play,ms => Ms,path => unicode:characters_to_binary(Path),
                                          clip => unicode:characters_to_binary(filename:join(Dir,"clip"))}) of
         {ok,#{duration_ms := Duration}} ->
+            notify(S,{playing,Outputs,Inputs}),
             erlang:send_after(Duration+500,self(),stop),
             {noreply,S#{path => Path}};
         Error -> finish(Error,S)
@@ -98,17 +140,24 @@ pair(Path,Rate,First,Start,Output,Input) ->
     Signal={window,?SWEEP,Input,max(0,From),Rate*(Ms+600) div 1000},
     {ok,Id}=ba_analysis:start(Path,Signal,{host,First,Start}),
     case ba_analysis:result(Id,30000) of
-        {ok,Found} ->
-            Found#{output_channel => Output,input_channel => Input,
-                   detected => maps:get(<<"ir_snr_db">>,Found)>=20 andalso abs(maps:get(<<"arrival_ms">>,Found))<200};
+        {ok,#{<<"arrival_ms">> := Delay,<<"ir_snr_db">> := SNR,<<"onset_frame">> := Onset,
+              <<"strongest_after_ms">> := Echo,<<"bands">> := Bands}} ->
+            #{output_channel => Output,input_channel => Input,rate => Rate,onset_frame => Onset,
+              arrival_ms => Delay,ir_snr_db => SNR,strongest_after_ms => Echo,bands => Bands,
+              detected => SNR>=20 andalso abs(Delay)<200};
         Error -> throw(Error)
     end.
 
-finish(Result,#{waiting := Waiting}=S) ->
+-spec notify(map(),event()) -> ok.
+notify(#{notify := Fun},Event) when is_function(Fun,1) -> Fun(Event);
+notify(_,_) -> ok.
+
+finish(Result,#{waiting := Waiting,notify := Notify}=S) ->
     cleanup(S),
-    case Waiting of
-        [] -> erlang:send_after(300000,self(),unclaimed),{noreply,#{result => Result}};
-        _ -> [gen_server:reply(From,Result) || From <- Waiting],{stop,normal,#{}}
+    notify(S,Result),
+    case {Notify,Waiting} of
+        {collect,[]} -> erlang:send_after(300000,self(),unclaimed),{noreply,#{result => Result}};
+        _ -> lists:foreach(fun(From) -> gen_server:reply(From,Result) end,Waiting),{stop,normal,#{}}
     end.
 
 terminate(_,S) -> cleanup(S).
