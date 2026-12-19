@@ -85,8 +85,8 @@ def main():
         return reply.get("result", reply) if isinstance(reply, dict) else reply
 
     def saved(name):
-        path = home / ".beamaudio" / f"session-{ids[name]}.json"
-        return json.loads(path.read_text()) if path.exists() else None
+        """The Device's latest Session round, held in memory only."""
+        return call(name, "calibration_results")["session"]
 
     def chat():
         """Every Device's calibration lines, to explain a failed round."""
@@ -155,6 +155,7 @@ def main():
         assert shared in members2 and shared not in members3
         print(f"PASS: overlapping rounds completed side by side: {sorted(members2)} and {sorted(members3)}; "
               f"{shared} counted itself out of the second")
+        assert not list(home.glob(".beamaudio/session-*")), "a Session round was saved to a file"
     finally:
         subprocess.run([str(CLI), "kill", "device", "--all", "--yes"], cwd=ROOT, env=env, capture_output=True, timeout=60)
         reception.terminate()

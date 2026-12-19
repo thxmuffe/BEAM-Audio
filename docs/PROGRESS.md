@@ -66,9 +66,24 @@ in an isolated home. The saved pairs matched CLI output. Verified both
 imported 48 kHz paths and 29 bands each in the bundled page. No browser
 visual review, new physical measurement or app rebuild.
 
+## BEAM Space in OpenSound — 2026-12-19
+
+The layout study moved into the OpenSound web app as a full-window Space
+view, opened by the ◈ button beside the graph button. It reads the Device's
+`calibration_results`: the latest Session round, held in memory only, and
+the CLI's saved local measurement. Session rounds no longer write files.
+Calibrate sends `/calibrate`; a finished or failed round in Chat reloads
+the view. Three.js 0.177.0 is copied in with its license. `beamspace --ui`
+now starts the web service like `beamaudio --ui` and opens the view.
+The experiment's simulation sliders and its folder were removed.
+Checked: layout unit tests, the neighbour calibration test reading results
+through the CLI with no Session file written, and the view in a browser with
+the local measurement. Not checked: a Session round drawn in a browser,
+GLB export, phones and dark/light themes.
+
 ## BEAM Space layout study — 2026-12-19
 
-[beamspace --ui](../experiments/beamspace/README.md) opens a local Three.js
+`beamspace --ui` opened a local Three.js
 viewer with synthetic positions, height edits and glTF 2.0 binary export.
 Checked the bundle and layout geometry for 1–24 channels. No visual review,
 GLB round trip, live Session connection or acoustic fit.

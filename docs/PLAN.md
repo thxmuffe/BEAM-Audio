@@ -22,31 +22,64 @@ updated CLI Device and confirm closing Monitor leaves playback uninterrupted.
    overlapping neighbour groups never block each other. Every member records
    the entire schedule, including its own sweeps. A join alone never starts
    a measurement. Expanding a round beyond one neighbour group is open.
-   Next test Mac, Mac Web and both iPhones with ordinary audio already active.
-   Check that the normal audio resumes and compare detections with known paths.
-3. **Two physical Devices.** Combine per-Device timing summaries by round ID.
-   Compare the interval between arrivals on each microphone's sample clock
+   Rounds with Mac, Mac Web and both iPhones played all 8 outputs and both
+   Mac identities detected them, but neither iPhone reported its own result.
+   Failures now reach neighbours' Chat; read the iPhones' reasons after the
+   next deployment. Session results now stay in memory, which removes one
+   suspected cause, the iOS save path `$HOME/.beamaudio`.
+   Check that normal audio resumes and compare detections with known paths.
+3. **Two-way pairs.** Combine per-Device results by round ID. With every
+   Device both playing and recording, d = c/2 · (t_AB + t_BA − t_AA − t_BB)
+   cancels clock offsets and latencies
    ([BeepBeep](https://www.microsoft.com/en-us/research/publication/beepbeep-a-high-accuracy-acoustic-ranging-system-using-cots-mobile-devices/)).
-   Account for speaker/mic separation and sample clock drift. Check several
-   known distances against a tape measure. Keep path delay separate from
-   distance and from synchronization at a listening position.
-4. **Physical model.** Fit a relative 3D model from reliable distances,
-   retaining uncertainty and missing links. Test with points at different
-   heights. Evaluate GPS and known anchors for alignment. Then decide how
-   to expose the graph and bind logical positions to Devices. Try the [standalone viewer](../experiments/beamspace/README.md)
-   with saved channel measurements. Keep positions illustrative until ranging is verified.
-   A Device nobody heard goes in an "unlocated" tray beside the 3D view with
-   its own measurements; never guess its position. Devices that hear only each
-   other form a separate island, like another room. One heard by a single
-   Device is drawn as an uncertainty ring at the measured distance.
-5. **Live BEAM Space.** Keep loading the JSON results and add a live layer
-   from the viewer's Device: highlight each output as it plays, from the
-   round's plan alone, then plot each Device's results as its analysis ends.
-   Replace the JSON with live readings later. Needs a live connection first.
+   Speakers without a microphone and microphones without a speaker each add
+   an unknown latency. Account for speaker/mic separation and sample clock
+   drift. Mac and Mac Web share one microphone and one pair of speakers:
+   treat them as one position. Check several distances against a tape measure.
 
-The [BEAM Space direction](../../OpenSound/docs/BEAM%20SPACE.md) is context.
-The physical model can seed an independently editable, saved logical model.
-Recalibration must preserve user edits. Defer interface and repository splits.
+### BEAM Space in the Device and OpenSound
+
+The [BEAM Space direction](../../OpenSound/docs/BEAM%20SPACE.md) applies.
+For now Space runs inside the Device. Defer the repository split.
+
+- **BEAM Audio** owns measurement: the neighbour round, sweeps, recordings
+  and per-path results. It never depends on Space and keeps working without it.
+- **Space module** is an optional supervised process in the Device. It reads
+  the Session's neighbours and calibration results, solves positions and
+  keeps the model. It does not subscribe to streams or relay audio. Later it
+  examines neighbourhoods at larger scales and manages logical regions.
+- **OpenSound** shows a full-window 3D view beside the graph view, with a
+  Calibrate button. It receives the model over the Device's existing web
+  connection. It owns no spatial logic.
+- **`beamspace`** remains as a launcher for the same page.
+
+Steps, one at a time:
+
+1. **Viewer in the web app.** Move the experiment
+   into the OpenSound web app as a popup opened like the graph view.
+   Copy Three.js and its license in, as with the QR code library: the web
+   app has no package install. Read the latest round from the Device. Keep
+   loading `calibration.json` for the local measurement, then replace it
+   with live readings. Session rounds are never saved to disk; only the CLI's
+   `--calibrate` writes a file. First version done (see progress). Next:
+   highlight each output as it plays, from the round's plan alone, and plot
+   each Device's results as its analysis ends.
+2. **Space module.** Move model ownership into the Device. The view only
+   draws what the module publishes.
+3. **Frequency response in Session rounds.** Add the per-band analysis the
+   local measurement already has, so the view can show each output's EQ.
+   Measurements only; applying corrections is a separate decision.
+4. **Physical model.** Fit a relative 3D model from reliable two-way
+   distances, retaining uncertainty and missing links. Real 3D needs at
+   least four positions not in one plane; expect a mirror ambiguity. Test
+   with points at different heights. Evaluate GPS and known anchors for
+   alignment. Mark positions as assumed until ranging is verified.
+   A Device nobody heard goes in an "unlocated" tray beside the 3D view with
+   its own measurements; never guess its position. Devices that hear only
+   each other form a separate island, like another room. One heard by a
+   single Device is drawn as an uncertainty ring at the measured distance.
+   The physical model seeds an independently editable, saved logical model.
+   Recalibration must preserve user edits.
 
 ## Pending network work
 

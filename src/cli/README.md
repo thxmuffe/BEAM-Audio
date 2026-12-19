@@ -82,15 +82,20 @@ playback corrections unchanged. It measures no inter-Device distances yet.
 A completed round with no clipping and at least one detected path replaces
 `~/.beamaudio/calibration.json` atomically. This local CLI file is per OS user. It includes the Device ID, name, measurement timestamp,
 rates and channel pairs. Other rounds preserve the previous file.
-Run `beamspace --ui` again to view it. Positions are assumed.
+View it with `beamspace --ui` or OpenSound's Space view. Positions are assumed.
 
 Chat `/calibrate` starts a separate neighbour round: the typing Device and
 its connected neighbours. Busy, observing or non-consenting neighbours count
-themselves out. Each ready Device records the full schedule and saves its own
-latest results to
-`~/.beamaudio/session-<Device ID>.json`. Match the round ID across files.
+themselves out. Each ready Device records the full schedule and keeps its
+latest round in memory for this run only; nothing is written to disk.
+`calibration_results` returns it, with the saved local measurement:
+
+```sh
+scripts/cli/beamaudio call device --devicename Room --request '{"method":"calibration_results"}'
+```
+
 Session arrivals are relative to the scheduled output time and include
-clock and hardware offsets. These files are not yet used by the viewer.
+clock and hardware offsets. OpenSound's Space view shows the same results.
 
 
 ## Runtime measurements

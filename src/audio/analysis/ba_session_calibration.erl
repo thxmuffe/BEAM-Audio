@@ -11,7 +11,7 @@
 %% then Device ID). Every member records the whole plan on its own.
 -module(ba_session_calibration).
 -behaviour(gen_server).
--export([start/1,receive_record/3,start_link/1]).
+-export([start/1,receive_record/3,start_link/1,results/0]).
 -export([init/1,handle_continue/2,handle_info/2,handle_call/3,handle_cast/2,terminate/2]).
 -define(STRIDE,3500).
 -define(SWEEP,4000).
@@ -212,19 +212,26 @@ complete(Pairs,#{self := Self,slots := Slots,format := Format,recording := Recor
     end || #{slot := Index,arrival_ms := Delay,ir_snr_db := SNR}=P <- Pairs],
     Snapshot=Format#{round => Id,device => Self,start_ms => Start,stride_ms => ?STRIDE,
                      recording => Recording,pairs => Results},
-    File=filename:join([os:getenv("HOME"),".beamaudio","session-"++binary_to_list(Self)++".json"]),
-    maybe
-        ok ?= filelib:ensure_dir(File),
-        ok ?= ba_device_store:replace_json(File,Snapshot),
-        Good=length([ok || #{detected := true} <- Results]),
-        Clips=maps:get(clipped,Recording),
-        publish(Id,#{<<"detected">> => Good,<<"total">> => length(Results),<<"clipped">> => Clips}),
-        report(Self,Good,length(Results),Clips),
-        {stop,normal,S}
-    else
-        _ -> fail(S,<<"Cannot save the Session measurement.">>)
-    end.
+    %% Runtime only: the Session's Device handler keeps the latest round.
+    gen_server:cast(ba_session_scope:ref(ba_session_device_handler),{calibration_result,Snapshot}),
+    Good=length([ok || #{detected := true} <- Results]),
+    Clips=maps:get(clipped,Recording),
+    publish(Id,#{<<"detected">> => Good,<<"total">> => length(Results),<<"clipped">> => Clips}),
+    report(Self,Good,length(Results),Clips),
+    {stop,normal,S}.
 
 report(Device,Good,Total,Clips) ->
     notice(Device,io_lib:format("finished Session calibration. ~B/~B paths detected, ~B clipped samples.",
                                 [Good,Total,Clips])).
+
+%% This Device's latest results, for its own views (OpenSound's Space view):
+%% the CLI's saved local measurement and this run's last Session round, or null.
+results() ->
+    Session=try gen_server:call(ba_session_scope:ref(ba_session_device_handler),calibration_result,2000)
+            catch exit:_ -> null end,
+    #{local => read_local(),session => Session}.
+read_local() ->
+    case file:read_file(filename:join([os:getenv("HOME"),".beamaudio","calibration.json"])) of
+        {ok,B} -> try json:decode(B) catch _:_ -> null end;
+        _ -> null
+    end.
