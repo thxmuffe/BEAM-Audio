@@ -144,6 +144,8 @@ def catalog(product, load_sizes=LOAD_DEVICES):
             if p.name == 'srtp-rejoin.py':
                 platform = 'darwin'
                 required.append(CORE/'builds/intermediates/engine-deps/macOS/lib/libsrtp2.a')
+            if p.name == 'cli-session-calibration-integration.py':
+                required.append(CORE/'builds/intermediates/engine-deps/macOS/lib/libsrtp2.a')
             if p.name == 'clock-filter.py':
                 platform = 'darwin'
                 required.append(CORE/'builds/intermediates/engine-deps/macOS/include/nlohmann')

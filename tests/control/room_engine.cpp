@@ -1,0 +1,81 @@
+// A simulated room for Session calibration tests: the real engine core with a
+// fake sound card. Every Device in the test runs this program with its own
+// BA_TEST_ROOM_SEAT. Each seat has two outputs and one microphone (delivered,
+// like every engine capture, as interleaved stereo). All seats
+// share one memory-mapped file (BA_TEST_ROOM): each writes its mono output
+// mix there, and every microphone hears all seats 50 ms later, plus a 3 ms
+// capture timestamp offset. Built by cli-session-calibration-integration.py.
+#include "engine.h"
+#include <algorithm>
+#include <atomic>
+#include <chrono>
+#include <cstdlib>
+#include <fcntl.h>
+#include <string>
+#include <sys/mman.h>
+#include <thread>
+#include <unistd.h>
+
+namespace ba {
+uint64_t host_now_ns() {
+    return std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::steady_clock::now().time_since_epoch()).count();
+}
+}  // namespace ba
+
+namespace {
+constexpr int Rate = 48000, Block = 480, Seats = 8, Delay = Rate / 20;
+
+struct Room : ba::Shell {
+    std::thread thread;
+    std::atomic<bool> running{false}, measuring{false};
+    std::atomic<int> slot{-1};
+    float *room = nullptr;
+    int seat = std::atoi(std::getenv("BA_TEST_ROOM_SEAT"));
+
+    Room() {
+        const int fd = open(std::getenv("BA_TEST_ROOM"), O_RDWR | O_CREAT, 0600);
+        if (fd < 0 || ftruncate(fd, Seats * Rate * sizeof(float))) std::abort();
+        room = static_cast<float *>(mmap(nullptr, Seats * Rate * sizeof(float), PROT_READ | PROT_WRITE, MAP_SHARED, fd, 0));
+        if (room == MAP_FAILED || seat < 0 || seat >= Seats) std::abort();
+    }
+    uint32_t device_channels(bool input) const override { return input ? 1 : 2; }
+    uint32_t start_capture(int n, const std::string &) override {
+        (n == ba::MeasurementSlot ? measuring.store(true) : slot.store(n));
+        return Rate;
+    }
+    void stop_capture(int n) override { n == ba::MeasurementSlot ? measuring.store(false) : slot.store(-1); }
+    uint32_t start_output() override {
+        running = true;
+        thread = std::thread([this] {
+            float out[Block * 2] = {}, mic[Block * 2];  // capture frames are interleaved stereo too
+            uint64_t now = ba::host_now_ns();
+            auto next = std::chrono::steady_clock::now();
+            while (running) {
+                ba_engine_render(out, Block, now);
+                const int at = int(now % 1000000000 * Rate / 1000000000);
+                for (int i = 0; i < Block; ++i) {
+                    room[seat * Rate + (at + i) % Rate] = out[2 * i] + out[2 * i + 1];
+                    float heard = 0;
+                    for (int s = 0; s < Seats; ++s) heard += room[s * Rate + (at + i + Rate - Delay) % Rate];
+                    mic[2 * i] = mic[2 * i + 1] = heard;
+                }
+                if (measuring) ba_engine_capture(ba::MeasurementSlot, mic, Block, now + 3000000);
+                if (slot >= 0) ba_engine_capture(slot, mic, Block, now + 3000000);
+                now += 10000000;
+                std::this_thread::sleep_until(next += std::chrono::milliseconds(10));
+            }
+        });
+        return Rate;
+    }
+    void stop_output() override {
+        running = false;
+        if (thread.joinable()) thread.join();
+        std::fill(room + seat * Rate, room + (seat + 1) * Rate, 0.f);  // a stopped speaker is silent
+    }
+};
+}  // namespace
+
+int main(int argc, char **argv) {
+    Room room;
+    return ba::run(room, argc, const_cast<const char **>(argv));
+}
