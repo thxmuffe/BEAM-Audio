@@ -45,6 +45,7 @@
 #include "common.h"
 #include "ice.h"
 #include "local_input.h"
+#include "local_measurement.h"
 #include "net.h"
 #include "recovery.h"
 #include "receiver.h"
@@ -191,6 +192,7 @@ struct Engine {
     // Control thread only: Erlang holds the output open between attempts.
     bool output_held = false;
     LevelMeter output_level;
+    LocalMeasurement measurement;
     Recorder recorder;  // tests: the mix as the speaker gets it
     static_assert(std::atomic<float>::is_always_lock_free);
     std::atomic<float> output_gain{1.0f};
@@ -443,6 +445,16 @@ struct Engine {
         if (op == "connect") return connect(c);
         if (op == "remote") return ice.set_remote(c.at("conn"), c.at("description")), json::object();
         if (op == "disconnect") return {{"connection", ice.close(c.at("conn"))}};
+        if (op == "local_open") {
+            if (measurement.open || out_rate.load() || recorder.recording()) fail("audio output is busy");
+            for (auto &slot : senders)
+                if (slot.load()) fail("audio capture is busy");
+            return measurement.start(shell);
+        }
+        if (op == "local_play") return measurement.play(c);
+        if (op == "local_stop") return measurement.stop(shell);
+        if (measurement.open && (op == "start_speaker" || op == "start_capture" || op == "record_start"))
+            fail("local measurement in progress");
         if (op == "start_speaker") return start_speaker(c);
         if (op == "stop_speaker") return stop_speaker(c.at("ssrc"), c.value("owner", std::string()));
         if (op == "hold_output") return hold_output(c.at("hold"));
@@ -818,6 +830,9 @@ struct Engine {
 
     // The owner is gone: release devices and streams; the next owner starts clean.
     void reset() {
+        if (measurement.open) {
+            try { measurement.stop(shell); } catch (const CommandError &) {}  // no owner for an incomplete result
+        }
         if (recorder.recording()) record_stop();
         output_held = false;
         for (auto &slot : senders)
@@ -1016,6 +1031,7 @@ extern "C" void ba_engine_render(float *out, uint32_t frames, uint64_t host_time
     memset(out, 0, size_t(frames) * ba::Channels * sizeof(float));
     ba::Engine *e = ba::engine;
     if (!e) return;
+    if (e->measurement.render(out, frames, host_time_ns)) return;
     e->callbacks.fetch_add(1, std::memory_order_relaxed);
     const uint64_t last = e->render_last_ns.exchange(host_time_ns, std::memory_order_relaxed);
     if (last && host_time_ns - last > e->render_gap_ns.load(std::memory_order_relaxed))
@@ -1052,6 +1068,8 @@ extern "C" void ba_engine_render(float *out, uint32_t frames, uint64_t host_time
 }
 
 extern "C" void ba_engine_capture(int slot, const float *in, uint32_t frames, uint64_t host_time_ns) {
+    if (slot == ba::LocalMeasurement::Slot && ba::engine)
+        return ba::engine->measurement.capture(in, frames, host_time_ns);
     if (slot < 0 || slot >= ba::MaxCaptures) return;
     auto &ring = ba::capture_rings[size_t(slot)];
     if (!ring.active.load(std::memory_order_acquire)) return;

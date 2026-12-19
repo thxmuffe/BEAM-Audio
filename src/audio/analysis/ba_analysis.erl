@@ -18,7 +18,7 @@
 %% sound) starts after StartNs, by the recording's Session time.
 start(Path,Signal,StartNs) ->
     Id=binary:encode_hex(crypto:strong_rand_bytes(8)),
-    case ba_audio_sup:start_analysis(Id,[Path,Signal,StartNs]) of
+    case ba_audio_sup:start_analysis(Id,?MODULE,[Path,Signal,StartNs]) of
         {ok,_} -> {ok,Id};
         Error -> Error
     end.
@@ -38,16 +38,19 @@ executable() ->
 start_link(Path,Signal,StartNs) -> gen_server:start_link(?MODULE,{Path,Signal,StartNs},[]).
 
 init({Path,Signal,StartNs}) ->
-    case recording_start(Path) of
-        {ok,First} ->
+    case recording_start(Path,StartNs) of
+        {ok,First,Start} ->
             Args=case Signal of
                 {tones,Tones} -> ["--tones",lists:flatten(lists:join(" ",[io_lib:format("~b:~b",[Hz,Ms]) || {Hz,Ms} <- Tones]))];
-                {sweep,F1,F2,Ms} -> ["--sweep",lists:flatten(io_lib:format("~b:~b:~b",[F1,F2,Ms]))]
+                {sweep,_,_,_} -> sweep_args(Signal);
+                {window,Sweep,Channel,From,Frames} ->
+                    sweep_args(Sweep)++["--channel",integer_to_list(Channel),"--from-frame",integer_to_list(From),
+                                        "--frames",integer_to_list(Frames)]
             end,
             Port=open_port({spawn_executable,executable()},
                 [{args,["--wav",Path|Args]},exit_status,binary,stderr_to_stdout,hide]),
             erlang:send_after(?RUN_MS,self(),too_long),
-            {ok,#{port => Port,out => [],first => First,start => StartNs,waiting => []}};
+            {ok,#{port => Port,out => [],first => First,start => Start,waiting => []}};
         Error -> {ok,done(Error,#{waiting => []})}
     end.
 
@@ -76,11 +79,15 @@ done(Result,S) ->
     erlang:send_after(?UNCLAIMED_MS,self(),unclaimed),
     (maps:without([port],S))#{result => Result}.
 
-recording_start(Path) ->
+sweep_args({sweep,F1,F2,Ms}) -> ["--sweep",lists:flatten(io_lib:format("~b:~b:~b",[F1,F2,Ms]))].
+
+%% Local input and output already share one host clock.
+recording_start(_Path,{host,First,Start}) -> {ok,First,Start};
+recording_start(Path,Start) ->
     case file:read_file(Path++".json") of
         {ok,Json} ->
             case json:decode(Json) of
-                #{<<"first_session_ns">> := First} when is_integer(First) -> {ok,First};
+                #{<<"first_session_ns">> := First} when is_integer(First) -> {ok,First,Start};
                 _ -> {error,<<"The recording has no Session time.">>}
             end;
         _ -> {error,<<"No recording at that path.">>}

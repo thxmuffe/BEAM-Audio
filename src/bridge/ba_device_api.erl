@@ -5,7 +5,7 @@
 %% command arguments and their validation belong to the Device API below.
 methods() -> lists:usort(client_methods()++[
     <<"monitor">>,<<"session_devices">>,<<"readiness">>,<<"configuration">>,<<"capabilities">>,
-    <<"config">>,<<"test_clock_shift">>,<<"network_changed">>,<<"audio_lifecycle">>,<<"audio_engine_refresh">>,<<"record_speaker">>,<<"record_speaker_stop">>,<<"audio_streams">>,<<"interrupt_audio">>,<<"synth_tones">>,<<"synth_sweep">>,<<"analyse_tones">>,<<"analyse_sweep">>,<<"analysis_result">>,<<"output_correction">>]).
+    <<"config">>,<<"test_clock_shift">>,<<"network_changed">>,<<"audio_lifecycle">>,<<"audio_engine_refresh">>,<<"record_speaker">>,<<"record_speaker_stop">>,<<"audio_streams">>,<<"interrupt_audio">>,<<"calibrate_local">>,<<"synth_tones">>,<<"synth_sweep">>,<<"analyse_tones">>,<<"analyse_sweep">>,<<"analysis_result">>,<<"output_correction">>]).
 %% The one list of commands an app window may send (web, Mac, iOS, Windows).
 client_methods() ->
     [<<"measurements">>,<<"audio_diagnostics">>,<<"answer_consent">>,<<"playback_step">>,<<"rename_session">>,<<"list_sessions">>,<<"new_session">>,<<"close_session">>,<<"snapshot">>,<<"create_session">>,<<"join_session">>,<<"leave_session">>,
@@ -131,6 +131,8 @@ command(#{<<"method">> := <<"record_speaker">>,<<"path">> := Path}) when is_bina
         _ -> {error,<<"Use an absolute path.">>}
     end;
 command(#{<<"method">> := <<"record_speaker_stop">>}) -> record(#{op => record_stop});
+%% One local round. Retrieve the channel pairs through analysis_result.
+command(#{<<"method">> := <<"calibrate_local">>}) -> ba_local_calibration:start();
 %% A random sequence (ms long, default 4 s) from the broadcast's synth, starting
 %% at Session time session_ns, or 500 ms from now. Replies the start and the tones.
 command(#{<<"method">> := <<"synth_tones">>}=R) ->

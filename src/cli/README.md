@@ -41,6 +41,44 @@ Windows OTP has no Unix-domain sockets in `gen_tcp`, so each Device listens on a
 carry the random instance secret from that per-user record. Files rely on the
 user profile's ACL rather than POSIX modes.
 
+## Local acoustic calibration on macOS
+
+Use an idle CLI Device with both calibration permissions enabled. No invitation
+or other Device is needed. From the core root after building the CLI, start a
+fresh Device or use the name of an existing idle one.
+
+```sh
+scripts/cli/beamaudio new device --devicename Room
+scripts/cli/beamaudio --calibrate --devicename Room
+scripts/cli/beamaudio stop device --devicename Room
+```
+
+**The second command plays audible sweeps and records the default microphone.**
+Use speakers at moderate volume in a quiet room. Grant macOS microphone access
+when prompted. Each output plays a four-second 20 Hz to 20 kHz sweep in its
+own five-second time slot. All inputs record continuously. The Device refuses
+the measurement if its engine is already playing or publishing audio.
+
+The command calls the owner-only `calibrate_local` Device method, then
+`analysis_result` with the returned `id`. It prints JSON with channel counts,
+sample rates, the total number of clipped input samples and a `pairs` array.
+Each pair names one `output_channel` and one `input_channel` (numbered from 1,
+left then right for stereo). Mono and stereo are supported at 44.1 or 48 kHz.
+Channels are the ones Core Audio exposes. Built-in microphone arrays may
+appear as a single input.
+
+- `onset_frame` locates the arrival in the continuous recording. `arrival_ms`
+  measures it relative to the output callback's predicted speaker time on
+  the same host clock. It includes residual hardware delays and can be negative.
+- `ir_snr_db`, `strongest_after_ms` and `bands` describe the impulse response.
+  Treat `detected: false` as missing data. Detection requires at least 20 dB
+  above the noise and an arrival within 200 ms of the predicted time.
+  If `clipped` is nonzero, reduce the volume and repeat.
+
+The native engine and analysis program share a temporary local WAV, removed
+after analysis. The microphone stays off the network. The command leaves
+playback corrections unchanged. It measures no inter-Device distances yet.
+
 ## Runtime measurements
 
 Measurements are opt-in and stay in Device memory. Existing Inspect approval

@@ -5,7 +5,7 @@
 //   ba_analysis --wav PATH --tones "HZ:MS HZ:MS ..."
 //   ba_analysis --wav PATH --sweep F1:F2:MS
 //
-// PATH is the engine recorder's float32 WAV (its left channel is read). The
+// PATH is the engine recorder's float32 WAV (default channel 1). The
 // signal is one the synth played; its samples come from the synth's own code
 // (native/synth/signals.h). Prints one JSON line with the recording's rate and:
 // For tones:
@@ -47,8 +47,8 @@ using Complex = std::complex<double>;
 
 uint32_t le32(const unsigned char *p) { return p[0] | p[1] << 8 | p[2] << 16 | uint32_t(p[3]) << 24; }
 
-// The left channel of a float32 WAV, and its rate.
-std::vector<float> read_wav(const std::string &path, uint32_t &rate) {
+// One mono channel of a float32 WAV, and its rate.
+std::vector<float> read_wav(const std::string &path, uint32_t &rate, uint32_t channel) {
     std::ifstream in(path, std::ios::binary);
     const std::vector<unsigned char> data((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
     if (data.size() < 12 || memcmp(data.data(), "RIFF", 4) || memcmp(data.data() + 8, "WAVE", 4)) fail("not a WAV: " + path);
@@ -56,14 +56,16 @@ std::vector<float> read_wav(const std::string &path, uint32_t &rate) {
     for (size_t at = 12; at + 8 <= data.size();) {
         const unsigned char *chunk = data.data() + at;
         const uint32_t size = le32(chunk + 4);
+        if (size > data.size() - at - 8) fail("truncated WAV");
         if (!memcmp(chunk, "fmt ", 4) && size >= 16) {
             channels = chunk[10] | chunk[11] << 8, rate = le32(chunk + 12), bits = chunk[22] | chunk[23] << 8;
         } else if (!memcmp(chunk, "data", 4)) {
             if (bits != 32 || channels == 0) fail("not a float32 WAV: " + path);
-            const size_t frames = std::min<size_t>(size, data.size() - at - 8) / (4 * channels);
-            std::vector<float> left(frames);
-            for (size_t i = 0; i < frames; ++i) memcpy(&left[i], chunk + 8 + i * 4 * channels, 4);
-            return left;
+            if (channel < 1 || channel > channels) fail("no such input channel");
+            const size_t frames = size / (4 * channels);
+            std::vector<float> mono(frames);
+            for (size_t i = 0; i < frames; ++i) memcpy(&mono[i], chunk + 8 + (i * channels + channel - 1) * 4, 4);
+            return mono;
         }
         at += 8 + size + (size & 1);
     }
@@ -134,8 +136,8 @@ void tones_report(const std::vector<float> &x, uint32_t rate, const std::vector<
     printf("]}\n");
 }
 
-void sweep_report(const std::vector<float> &y, uint32_t rate, double f1, double f2, double ms) {
-    const std::vector<float> x = signals::sweep(f1, f2, ms);
+void sweep_report(const std::vector<float> &y, uint32_t rate, double f1, double f2, double ms, size_t offset) {
+    const std::vector<float> x = signals::sweep(f1, f2, ms, rate);
     size_t n = 1;
     while (n < y.size() + x.size()) n <<= 1;
     std::vector<Complex> a(n), b(n);
@@ -186,8 +188,8 @@ void sweep_report(const std::vector<float> &y, uint32_t rate, double f1, double 
     }
     fft(w, false);
     printf("{\"rate\":%u,\"onset_frame\":%.3f,\"strongest_after_ms\":%.2f,\"ir_snr_db\":%.1f,\"bands\":[", rate,
-           double(direct) + fraction, double(strongest > direct ? strongest - direct : 0) * 1000 / rate,
-           20 * std::log10(std::abs(h[direct]) / std::max(noise, 1e-12)));
+           double(offset + direct) + fraction, double(strongest > direct ? strongest - direct : 0) * 1000 / rate,
+           20 * std::log10(std::max(std::abs(h[direct]), 1e-12) / std::max(noise, 1e-12)));
     bool first = true;
     for (int k = -20; k <= 13; ++k) {  // centres 10 Hz .. 20 kHz
         const double centre = 1000 * std::pow(10.0, k / 10.0), lo = centre / std::pow(2.0, 1.0 / 6), hi = centre * std::pow(2.0, 1.0 / 6);
@@ -205,7 +207,12 @@ void sweep_report(const std::vector<float> &y, uint32_t rate, double f1, double 
 
 int main(int argc, const char **argv) {
     std::string wav, list, sweep;
+    uint32_t channel = 1;
+    size_t from = 0, frames = 0;
     for (int i = 1; i + 1 < argc; i += 2) {
+        if (!strcmp(argv[i], "--channel")) channel = std::strtoul(argv[i + 1], nullptr, 10);
+        if (!strcmp(argv[i], "--from-frame")) from = std::strtoull(argv[i + 1], nullptr, 10);
+        if (!strcmp(argv[i], "--frames")) frames = std::strtoull(argv[i + 1], nullptr, 10);
         if (!strcmp(argv[i], "--wav")) wav = argv[i + 1];
         if (!strcmp(argv[i], "--tones")) list = argv[i + 1];
         if (!strcmp(argv[i], "--sweep")) sweep = argv[i + 1];
@@ -217,8 +224,17 @@ int main(int argc, const char **argv) {
     if (wav.empty() || (sequence.empty() && !swept))
         return fprintf(stderr, "usage: ba_analysis --wav PATH (--tones \"HZ:MS ...\" | --sweep F1:F2:MS)\n"), 2;
     uint32_t rate = 0;
-    const std::vector<float> x = read_wav(wav, rate);
-    if (rate != signals::Rate) fail("the recording is not " + std::to_string(signals::Rate) + " Hz");
-    swept ? sweep_report(x, rate, f1, f2, ms) : tones_report(x, rate, sequence);
+    const auto x = read_wav(wav, rate, channel);
+    if (x.empty()) fail("empty recording");
+    if (swept) {
+        if ((rate != 44100 && rate != 48000) || f2 > rate / 2) fail("unsupported sweep rate");
+        // Isolate this speaker's slot but report positions in the continuous recording.
+        if (from >= x.size() || frames > x.size() - from) fail("incomplete sweep window");
+        const size_t end = frames ? from + frames : x.size();
+        sweep_report({x.begin() + from, x.begin() + end}, rate, f1, f2, ms, from);
+    } else {
+        if (rate != signals::Rate) fail("the recording is not " + std::to_string(signals::Rate) + " Hz");
+        tones_report(x, rate, sequence);
+    }
     return 0;
 }

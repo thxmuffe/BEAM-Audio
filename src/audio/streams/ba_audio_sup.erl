@@ -2,7 +2,7 @@
 -module(ba_audio_sup).
 -behaviour(supervisor).
 -export([start_link/0, ensure_started/0, start_source/1, start_media/1, media/0, init/1]).
--export([start_analysis/2, analysis/1]).
+-export([start_analysis/3, analysis/1]).
 
 start_link() -> supervisor:start_link(ba_session_scope:registration(?MODULE), ?MODULE, []).
 
@@ -30,10 +30,10 @@ start_media(Args) ->
     end.
 
 %% An analysis job (ba_analysis), found again by its Id.
-start_analysis(Id, Args) ->
+start_analysis(Id, Module, Args) ->
     case ensure_started() of
         ok -> supervisor:start_child(ba_session_scope:ref(?MODULE), #{id => {analysis, Id},
-                  start => {ba_analysis, start_link, Args}, restart => temporary});
+                  start => {Module, start_link, Args}, restart => temporary});
         Error -> Error
     end.
 analysis(Id) ->

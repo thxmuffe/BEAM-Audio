@@ -29,6 +29,7 @@
 #include <cstdint>
 #include <cstdio>
 #include <cstring>
+#include <fstream>
 #include <iostream>
 #include <mutex>
 #include <sstream>
@@ -63,6 +64,17 @@ uint64_t host_now_ns() {
 }  // namespace
 
 int main(int argc, const char **argv) {
+    // A finite local measurement can pre-load the entire mono clip before
+    // opening the recorder. No network jitter or startup test tone.
+    if (argc == 7 && !strcmp(argv[1], "--render-sweep")) {
+        const int rate = std::atoi(argv[3]), f1 = std::atoi(argv[4]), f2 = std::atoi(argv[5]), ms = std::atoi(argv[6]);
+        if (rate < 40000 || rate > 192000 || f1 <= 0 || f1 >= f2 || f2 > rate / 2 || ms < 1 || ms > 60000) return 2;
+        const auto clip = signals::sweep(f1, f2, ms, rate);
+        std::ofstream file(argv[2], std::ios::binary);
+        file.write(reinterpret_cast<const char *>(clip.data()), clip.size() * sizeof(float));
+        file.close();
+        return file ? 0 : 1;
+    }
     int port = 0;
     for (int i = 1; i + 1 < argc; ++i)
         if (!strcmp(argv[i], "--port")) port = std::stoi(argv[i + 1]);

@@ -1,10 +1,43 @@
 # Current plan
 
-Updated 2026-12-17. See [progress and validation](PROGRESS.md) for completed
+Updated 2026-12-19. See [progress and validation](PROGRESS.md) for completed
 work, [design](DESIGN.md) for the architecture and [CLI usage](../src/cli/README.md)
 for reproducible checks.
 
 ## Now
+
+### Acoustic calibration and physical positions
+
+1. **One Device, local playback and recording.** Implemented for macOS,
+   [simulated I/O checked](PROGRESS.md#local-acoustic-calibration--2026-12-19).
+   **Next** run [the audible test](../src/cli/README.md#local-acoustic-calibration-on-macos)
+   on a real Mac and repeat it to check each path's stability. Start through the
+   owner CLI on macOS. Treat every exposed speaker and microphone channel as
+   a separate mono endpoint. Play one output at a time, keeping all inputs
+   recording continuously, including the playing Device's own microphones.
+   Measure each output/input pair independently. Keep the samples local.
+2. **Two physical Devices.** Measure both directions and both self paths.
+   Compare the interval between arrivals on each microphone's sample clock
+   ([BeepBeep](https://www.microsoft.com/en-us/research/publication/beepbeep-a-high-accuracy-acoustic-ranging-system-using-cots-mobile-devices/)).
+   Account for speaker/mic separation and sample clock drift. Check several
+   known distances against a tape measure. Keep path delay separate from
+   distance and from synchronization at a listening position.
+3. **Manual Session round.** A Calibrate button and CLI command initiate
+   the same round. Gossip invites participants. The initiator collects
+   consent and readiness, then assigns non-overlapping Session time slots
+   per output. Return only timing and quality summaries. Joining never
+   triggers audible calibration. Mark new Devices unlocated.
+4. **Physical model.** Fit a relative 3D model from reliable distances,
+   retaining uncertainty and missing links. Test with points at different
+   heights. Evaluate GPS and known anchors for alignment. Then decide how
+   to expose the graph and bind logical positions to Devices. Build a small
+   3D viewer and try it in a real room.
+
+The [BEAM Space direction](../../OpenSound/docs/BEAM%20SPACE.md) is context.
+The physical model can seed an independently editable, saved logical model.
+Recalibration must preserve user edits. Defer interface and repository splits.
+
+## Pending network work
 
 **Prevent relay loops during route changes and standby promotion.** In the
 [100-Device diagnostic](PROGRESS.md#primary-tracking-and-route-repair--2026-12-14)
@@ -148,7 +181,7 @@ build the smallest useful part of that platform through calibration. Review
 existing DSP libraries and the owner's calibration approach before choosing
 an algorithm or plug-in interface.
 
-- **First audible experiment.** With Calibration consent, schedule a known
+- **Listening-position experiment, later.** With Calibration consent, schedule a known
   signal on two speakers in turn. Use one stationary microphone to estimate
   relative arrival time and level at the listening position. Repeat to see
   how much the result varies. This measures the whole acoustic path,

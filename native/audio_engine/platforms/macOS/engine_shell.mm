@@ -232,6 +232,21 @@ class MacShell final : public ba::Shell {
     }
 
    public:
+    uint32_t device_channels(bool input) const override {
+        const auto device = property<AudioObjectID>(kAudioObjectSystemObject,
+            input ? kAudioHardwarePropertyDefaultInputDevice : kAudioHardwarePropertyDefaultOutputDevice);
+        auto a = address(kAudioDevicePropertyStreamConfiguration,
+                         input ? kAudioObjectPropertyScopeInput : kAudioObjectPropertyScopeOutput);
+        UInt32 bytes = 0;
+        check(AudioObjectGetPropertyDataSize(device, &a, 0, nullptr, &bytes), "size audio channel list");
+        std::vector<uint8_t> storage(bytes);
+        auto *list = reinterpret_cast<AudioBufferList *>(storage.data());
+        check(AudioObjectGetPropertyData(device, &a, 0, nullptr, &bytes, list), "read audio channel list");
+        uint32_t channels = 0;
+        for (UInt32 i = 0; i < list->mNumberBuffers; ++i) channels += list->mBuffers[i].mNumberChannels;
+        return channels;
+    }
+
     uint32_t start_output() override {
         const AudioObjectID device = property<AudioObjectID>(kAudioObjectSystemObject, kAudioHardwarePropertyDefaultOutputDevice);
         if (device == kAudioObjectUnknown) throw std::runtime_error("no default output device");

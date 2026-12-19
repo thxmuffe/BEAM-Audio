@@ -27,6 +27,8 @@ struct Shell {
     virtual ~Shell() = default;
     virtual const char *host() const { return "program"; }
     virtual const char *output_backend() const { return "device"; }
+    // Number of independently addressable inputs and outputs for local measurement.
+    virtual uint32_t device_channels(bool /*input*/) const { return 0; }
     // Starts the selected output adapter; returns its sample rate.
     virtual uint32_t start_output() = 0;
     virtual void stop_output() = 0;

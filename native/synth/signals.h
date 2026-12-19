@@ -59,13 +59,13 @@ inline std::vector<float> tones(const std::vector<Tone> &sequence) {
 // An exponential sine sweep from f1 to f2 Hz over ms (Farina): each octave takes
 // the same time, so deconvolving a recording of it gives the impulse response.
 // Raised-cosine fades of 10 ms at both ends keep its edges from clicking.
-inline std::vector<float> sweep(double f1, double f2, double ms) {
-    const size_t frames = size_t(ms * Rate / 1000);
-    const double seconds = double(frames) / Rate, rate = std::log(f2 / f1) / seconds;  // ln(f2/f1) per second
-    const size_t fade = std::min<size_t>(Rate / 100, frames / 2);
+inline std::vector<float> sweep(double f1, double f2, double ms, uint32_t sample_rate = Rate) {
+    const size_t frames = size_t(ms * sample_rate / 1000);
+    const double seconds = double(frames) / sample_rate, rate = std::log(f2 / f1) / seconds;  // ln(f2/f1) per second
+    const size_t fade = std::min<size_t>(sample_rate / 100, frames / 2);
     std::vector<float> out(frames);
     for (size_t i = 0; i < frames; ++i) {
-        const double t = double(i) / Rate;
+        const double t = double(i) / sample_rate;
         double gain = 1;
         if (i < fade) gain = 0.5 - 0.5 * std::cos(3.14159265358979323846 * double(i) / double(fade));
         if (frames - i <= fade) gain = 0.5 - 0.5 * std::cos(3.14159265358979323846 * double(frames - i) / double(fade));

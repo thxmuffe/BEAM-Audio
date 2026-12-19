@@ -21,7 +21,7 @@
 
 namespace ba {
 class Recorder {
-    static constexpr uint32_t Channels = 2;
+    uint32_t channels_ = 2;  // mono inputs use only the first sample of each stereo frame
     static constexpr uint64_t RingFrames = 1u << 18;  // 5.5 s at 48 kHz
     static constexpr int64_t DiscontinuityNs = 2000000;
     // RIFF header: 12 + fmt (8 + 18) + fact (8 + 4) + data (8).
@@ -46,13 +46,14 @@ class Recorder {
     bool recording() const { return active_.load(); }
 
     // Control thread. False if already recording or the file cannot be created.
-    bool start(const std::string &path) {
-        if (active_.load()) return false;
+    bool start(const std::string &path, uint32_t channels = 2) {
+        if (active_.load() || channels < 1 || channels > 2) return false;
+        channels_ = channels;
         file_ = std::fopen(path.c_str(), "wb");
         if (!file_) return false;
         path_ = path;
-        ring_.reset(new float[RingFrames * Channels]());
-        written_.store(0), read_ = 0;
+        ring_.reset(new float[RingFrames * channels_]());
+        written_.store(0), read_atomic_.store(0), read_ = 0;
         first_ = true, rate_ = 0, frames_ = 0, dropped_ = 0, discontinuities_ = 0;
         rate_changed_ = false, peak_ = 0, clipped_ = 0, first_host_ = 0, first_session_ = -1, expected_ = 0;
         write_header(0, 0);
@@ -99,8 +100,8 @@ class Recorder {
                 if (off > DiscontinuityNs || off < -DiscontinuityNs) ++discontinuities_;
             }
             expected_ = host_ns + uint64_t(frames) * 1000000000ull / std::max<uint32_t>(rate, 1);
-            for (uint32_t i = 0; i < frames * Channels; ++i) {
-                const float a = std::abs(in[i]);
+            for (uint32_t i = 0; i < frames * channels_; ++i) {
+                const float a = std::abs(in[channels_ == 1 ? i * 2 : i]);
                 if (a > peak_) peak_ = a;
                 if (a >= 1.0f) ++clipped_;
             }
@@ -109,8 +110,9 @@ class Recorder {
                 dropped_ += frames;
             } else {
                 for (uint32_t i = 0; i < frames; ++i) {
-                    const uint64_t at = ((w + i) & (RingFrames - 1)) * Channels;
-                    ring_[at] = in[i * Channels], ring_[at + 1] = in[i * Channels + 1];
+                    const uint64_t at = ((w + i) & (RingFrames - 1)) * channels_;
+                    ring_[at] = in[i * 2];
+                    if (channels_ == 2) ring_[at + 1] = in[i * 2 + 1];
                 }
                 frames_ += frames;
                 written_.store(w + frames, std::memory_order_release);
@@ -125,7 +127,7 @@ class Recorder {
         const uint64_t w = written_.load(std::memory_order_acquire);
         while (read_ < w) {
             const uint64_t n = std::min<uint64_t>(w - read_, RingFrames - (read_ & (RingFrames - 1)));
-            std::fwrite(&ring_[(read_ & (RingFrames - 1)) * Channels], sizeof(float) * Channels, size_t(n), file_);
+            std::fwrite(&ring_[(read_ & (RingFrames - 1)) * channels_], sizeof(float) * channels_, size_t(n), file_);
             read_ += n;
             read_atomic_.store(read_, std::memory_order_release);
         }
@@ -135,14 +137,14 @@ class Recorder {
     // with zero sizes at the start and patched at the end; a crashed engine
     // leaves zero sizes, which readers can recover from the file length.
     void write_header(uint32_t rate, uint32_t frames) {
-        const uint32_t data = frames * Channels * 4;
+        const uint32_t data = frames * channels_ * 4;
         uint8_t h[HeaderBytes];
         uint8_t *p = h;
         auto tag = [&](const char *s) { std::memcpy(p, s, 4), p += 4; };
         auto u32 = [&](uint32_t v) { for (int i = 0; i < 4; ++i) *p++ = uint8_t(v >> (8 * i)); };
         auto u16 = [&](uint16_t v) { *p++ = uint8_t(v), *p++ = uint8_t(v >> 8); };
         tag("RIFF"), u32(uint32_t(HeaderBytes - 8) + data), tag("WAVE");
-        tag("fmt "), u32(18), u16(3), u16(Channels), u32(rate), u32(rate * Channels * 4), u16(Channels * 4), u16(32), u16(0);
+        tag("fmt "), u32(18), u16(3), u16(channels_), u32(rate), u32(rate * channels_ * 4), u16(channels_ * 4), u16(32), u16(0);
         tag("fact"), u32(4), u32(frames);
         tag("data"), u32(data);
         std::fseek(file_, 0, SEEK_SET);

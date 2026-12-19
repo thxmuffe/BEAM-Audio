@@ -8,7 +8,7 @@
 %% Verbs that take the noun `device` when none is given.
 -define(DEVICE_VERBS,["stop","set","call","wait","history","undo","redo"]).
 -define(VERBS,["new","stop","kill","join","leave","forget","set","call","wait","history","undo","redo",
-               "status","get","list","statistics","measure","inspect","monitor","config","devices","control","web"]).
+               "status","get","list","statistics","measure","calibrate","inspect","monitor","config","devices","control","web"]).
 
 normalize([]) -> ["status"];
 normalize(Args0) ->

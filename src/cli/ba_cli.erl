@@ -104,6 +104,8 @@ spec(Root) ->
       "statistics" => #{help => "Same as measure --counters. Accumulated packet losses, retries, recoveries and secondary-stream switches of every Device in the Session (JSON).",
           arguments => [ListScope,#{name => wait,long => "-wait",type => string,help => "Collection time (default 10s, maximum 120s)."}],
           handler => fun ba_cli_statistics:run/1},
+      "calibrate" => #{help => "Play audible sweeps on this Device and measure each local speaker/microphone pair (macOS).",
+                       handler => fun calibrate/1},
       "measure" => #{help => "Measurements. --counters: accumulated packet losses, retries, recoveries and stream switches "
                    "(the local Device; --all: every Device in the Session). Otherwise opt-in sampling in runtime memory; no switch prints its status.",
           arguments => [#{name => counters,long => "-counters",action => {store,true},default => false},
@@ -603,6 +605,12 @@ config_set(A) ->
         false -> null
     end,
     emit(#{device => Running,mac => Mac}).
+calibrate(A) ->
+    Name=one_name(A),
+    #{<<"result">> := #{<<"id">> := Id}}=request(Name,#{<<"method">> => <<"calibrate_local">>}),
+    Reply=request(Name,#{<<"method">> => <<"analysis_result">>,<<"id">> => Id,<<"timeout_ms">> => 120000}),
+    emit(maps:get(<<"result">>,Reply)).
+
 call_device(A) ->
     Name=one_name(A),
     Data=case maps:get(request,A) of

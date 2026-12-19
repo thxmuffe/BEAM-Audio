@@ -1,5 +1,30 @@
 # Current implementation and validation
 
+## Local acoustic calibration — 2026-12-19
+
+[CLI usage](../src/cli/README.md#local-acoustic-calibration-on-macos).
+One idle Device can measure its own outputs and inputs. A temporary OTP
+worker checks calibration consent, opens the Device's engine, asks the native
+synth for a mono sweep, records each input through both output slots and
+runs native analysis on each channel pair. Only one output plays at a time.
+The host clock and sample positions provide timing. No stream publication,
+Response time subtraction or saved output correction enters this measurement.
+
+Compiled the Erlang runtime, macOS engine, synth and analysis. Two checks used
+the public CLI with a temporary simulated hardware adapter linked to the
+native engine. Both injected a 3 ms delay and distinct gains on each path.
+
+| Output × input | Rate | Observed delay | Measured gain at 1 kHz, output first |
+|---|---|---|---|
+| 2 × 2 | 48 kHz | 3.00 ms on all four paths | 1→1 −0.1, 1→2 −12.1, 2→1 −6.1, 2→2 −18.1 dB |
+| 2 × 1 | 44.1 kHz | 3.00 ms on both paths | 1→1 −0.1, 2→1 −6.1 dB |
+
+The stereo check used `calibrate_local` and `analysis_result` directly through
+`call device`. The mono-input check used the new `--calibrate` command.
+Real simultaneous Core Audio I/O, OS permission prompts, physical routing
+and acoustic repeatability remain unverified. No multi-Device round, ranging,
+3D fit, UI or deployment in this step.
+
 ## Roadmap review — 2026-12-16
 
 Relay loop prevention comes first. Restored acoustic calibration, distributed
