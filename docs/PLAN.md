@@ -66,9 +66,11 @@ Steps, one at a time:
    each Device's results as its analysis ends.
 2. **Space module.** Move model ownership into the Device. The view only
    draws what the module publishes.
-3. **Frequency response in Session rounds.** Add the per-band analysis the
-   local measurement already has, so the view can show each output's EQ.
-   Measurements only; applying corrections is a separate decision.
+3. **Frequency response in Session rounds.** Done: the engine's Session
+   analysis reports the same 1/3-octave bands and strongest reflection as the
+   local measurement (shared in `native/analysis/response.h`), and the Space
+   view draws them for every Device. Measurements only; applying corrections
+   is a separate decision.
 4. **Physical model.** Fit a relative 3D model from reliable two-way
    distances, retaining uncertainty and missing links. Real 3D needs at
    least four positions not in one plane; expect a mirror ambiguity. Test

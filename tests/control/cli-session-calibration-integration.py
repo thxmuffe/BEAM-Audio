@@ -11,9 +11,10 @@ One Device starts with its microphone and speaker off (the CLI default), the
 others with the speaker on. The quiet Device never refuses, so it takes part in
 one of the rounds.
 
-Round 1: the first starter alone. Exactly its consenting neighbours and itself
+Round 1: the first starter alone, started with `beamaudio --calibrate --all`,
+which prints the starter's result. Exactly its consenting neighbours and itself
 calibrate. Each measures every member's two outputs, all detected at the
-simulated 53 ms. No other Device saves anything.
+simulated 53 ms, with a frequency response. No other Device saves anything.
 Overlapping rounds: the first starter again, and a second later from the
 starter two hops away. The shared neighbour is busy in the first round and
 counts itself out of the second. Both rounds complete with their own members.
@@ -147,15 +148,17 @@ def main():
             return consent["microphone"], consent["speaker"]
         assert quiet_audio() == (False, False), ("the quiet Device started with audio on", quiet_audio())
 
-        call(first, "send", text="/calibrate")
+        printed = run("--calibrate", "--all", "--devicename", first)
         expected = {first} | neighbours[first] - {refuser}
         round1, members = round_of(first, None)
+        assert printed == saved(first), ("--calibrate --all printed another result", printed["round"], round1)
         assert members == expected, ("round 1 members", members, expected)
         for name in NAMES:
             result = saved(name)
             if name in members:
                 for p in result["pairs"]:
                     assert p["detected"] and abs(p["arrival_ms"] - SIMULATED_MS) < 1, (name, p)
+                    assert len(p["bands"]) > 20 and "strongest_after_ms" in p, (name, "no frequency response", p)
             else:
                 assert result is None, (name, "calibrated outside its neighbour group")
         print(f"PASS: round 1 calibrated {sorted(members)} with every path at {SIMULATED_MS} ms; "

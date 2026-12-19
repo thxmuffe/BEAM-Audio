@@ -630,8 +630,9 @@ round_id(Name) ->
         _ -> null
     end.
 session_round(Name,Previous,Since,Until) ->
-    #{<<"result">> := #{<<"session">> := Round}}=request(Name,#{<<"method">> => <<"calibration_results">>}),
-    #{<<"result">> := #{<<"device">> := Self,<<"messages">> := Messages}}=request(Name,#{<<"method">> => <<"snapshot">>}),
+    %% Every reply also carries the Device's snapshot, Chat included.
+    #{<<"result">> := #{<<"session">> := Round},<<"device">> := Self,<<"messages">> := Messages}=
+        request(Name,#{<<"method">> => <<"calibration_results">>}),
     Failed=[T || #{<<"sender">> := S,<<"time">> := At,<<"text">> := <<"Calibration failed. ",T/binary>>} <- Messages,
                  S=:=Self,At>=Since],
     Now=erlang:monotonic_time(millisecond),

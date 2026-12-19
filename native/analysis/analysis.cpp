@@ -118,30 +118,12 @@ void tones_report(const std::vector<float> &x, uint32_t rate, const std::vector<
 
 void sweep_report(const std::vector<float> &y, uint32_t rate, double f1, double f2, double ms, size_t offset) {
     auto [h, strongest, direct, fraction, snr] = acoustic::response(y, rate, f1, f2, ms);
-
-    // Gain by 1/3 octave from the first 100 ms (from 2 ms before the direct sound),
-    // the last 20 ms faded out.
-    const size_t from = direct > rate / 500 ? direct - rate / 500 : 0, length = rate / 10, taper = rate / 50, size = 8192;
-    std::vector<Complex> w(size);
-    for (size_t i = 0; i < length && from + i < h.size(); ++i) {
-        const double gain = i + taper < length ? 1 : 0.5 + 0.5 * std::cos(3.14159265358979323846 * double(i + taper - length) / double(taper));
-        w[i] = h[from + i] * gain;
-    }
-    fft(w, false);
     printf("{\"rate\":%u,\"onset_frame\":%.3f,\"strongest_after_ms\":%.2f,\"ir_snr_db\":%.1f,\"bands\":[", rate,
            double(offset + direct) + fraction, double(strongest > direct ? strongest - direct : 0) * 1000 / rate,
            snr);
     bool first = true;
-    for (int k = -20; k <= 13; ++k) {  // centres 10 Hz .. 20 kHz
-        const double centre = 1000 * std::pow(10.0, k / 10.0), lo = centre / std::pow(2.0, 1.0 / 6), hi = centre * std::pow(2.0, 1.0 / 6);
-        if (lo < f1 || hi > f2) continue;
-        double power = 0;
-        size_t bins = 0;
-        for (size_t i = size_t(std::ceil(lo * size / rate)); i <= size_t(hi * size / rate) && i < size / 2; ++i) power += std::norm(w[i]), ++bins;
-        if (!bins) continue;
-        printf("%s{\"hz\":%.0f,\"db\":%.1f}", first ? "" : ",", centre, 10 * std::log10(std::max(power / double(bins), 1e-12)));
-        first = false;
-    }
+    for (const auto &b : acoustic::bands(h, direct, rate, f1, f2))
+        printf("%s{\"hz\":%.0f,\"db\":%.1f}", first ? "" : ",", b.hz, b.db), first = false;
     printf("]}\n");
 }
 }  // namespace

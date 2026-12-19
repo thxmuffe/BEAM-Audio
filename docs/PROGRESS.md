@@ -66,6 +66,19 @@ in an isolated home. The saved pairs matched CLI output. Verified both
 imported 48 kHz paths and 29 bands each in the bundled page. No browser
 visual review, new physical measurement or app rebuild.
 
+## Session frequency response and `--calibrate --all` — 2026-12-20
+
+Session rounds now report each path's 1/3-octave bands and strongest
+reflection, computed in the engine with the analysis program's code (moved to
+`native/analysis/response.h`). The Space view shows them for every Device,
+with each path's slot, onset and the recording's length, rates and stride;
+tags drop the ID part. Scroll, touch and trackpad pinch zoom toward the
+pointer. `beamaudio --calibrate --all` starts a round and prints the
+starter's result. Checked: the neighbour calibration test (bands on every
+path, the command's printout, a member with mic and speaker off), web unit
+tests, and the analysis program builds. Not checked: physical Devices, iPhone
+engine build, pinch in the Mac app.
+
 ## BEAM Space in OpenSound — 2026-12-19
 
 The layout study moved into the OpenSound web app as a full-window Space

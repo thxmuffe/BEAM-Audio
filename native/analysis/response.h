@@ -1,8 +1,11 @@
 // Shared by the offline analyzer and the in-process Session measurement worker.
 #pragma once
 #include "../synth/signals.h"
+#include <algorithm>
+#include <cmath>
 #include <complex>
 #include <utility>
+#include <vector>
 namespace acoustic {
 using Complex = std::complex<double>;
 // In-place radix-2 FFT; inverse without the 1/n scale.
@@ -76,5 +79,31 @@ inline Response response(const std::vector<float> &y, uint32_t rate, double f1, 
 
     const double snr = 20 * std::log10(std::max(std::abs(h[direct]), 1e-12) / std::max(noise, 1e-12));
     return {std::move(h), strongest, direct, fraction, snr};
+}
+
+// Gain by 1/3 octave from the first 100 ms of the response (from 2 ms before
+// the direct sound, the last 20 ms faded out): 0 dB is the level played.
+// Centres from 10 Hz to 20 kHz, those wholly inside f1..f2.
+struct Band {
+    double hz, db;
+};
+inline std::vector<Band> bands(const std::vector<double> &h, size_t direct, uint32_t rate, double f1, double f2) {
+    const size_t from = direct > rate / 500 ? direct - rate / 500 : 0, length = rate / 10, taper = rate / 50, size = 8192;
+    std::vector<Complex> w(size);
+    for (size_t i = 0; i < length && from + i < h.size(); ++i) {
+        const double gain = i + taper < length ? 1 : 0.5 + 0.5 * std::cos(3.14159265358979323846 * double(i + taper - length) / double(taper));
+        w[i] = h[from + i] * gain;
+    }
+    fft(w, false);
+    std::vector<Band> out;
+    for (int k = -20; k <= 13; ++k) {
+        const double centre = 1000 * std::pow(10.0, k / 10.0), lo = centre / std::pow(2.0, 1.0 / 6), hi = centre * std::pow(2.0, 1.0 / 6);
+        if (lo < f1 || hi > f2) continue;
+        double power = 0;
+        size_t bins = 0;
+        for (size_t i = size_t(std::ceil(lo * size / rate)); i <= size_t(hi * size / rate) && i < size / 2; ++i) power += std::norm(w[i]), ++bins;
+        if (bins) out.push_back({std::round(centre), std::round(100 * std::log10(std::max(power / double(bins), 1e-12))) / 10});
+    }
+    return out;
 }
 }  // namespace acoustic

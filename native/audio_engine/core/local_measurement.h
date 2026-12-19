@@ -34,8 +34,13 @@ class LocalMeasurement {
                 for (size_t j = 0; j < frames; ++j) mono[j] = block[j * inputs + ch];
                 auto response = acoustic::response(mono, r.rate, 20, 20000, 4000);
                 const double onset = from + response.direct + response.fraction;
+                const size_t echo = response.strongest > response.direct ? response.strongest - response.direct : 0;
+                json bands = json::array();
+                for (const auto &b : acoustic::bands(response.impulse, response.direct, r.rate, 20, 20000))
+                    bands.push_back({{"hz", b.hz}, {"db", b.db}});
                 pairs.push_back({{"slot", i + 1}, {"input_channel", ch + 1}, {"onset_frame", onset},
-                                 {"arrival_ms", (onset / r.rate - expected) * 1000}, {"ir_snr_db", response.snr}});
+                                 {"arrival_ms", (onset / r.rate - expected) * 1000}, {"ir_snr_db", response.snr},
+                                 {"strongest_after_ms", echo * 1000.0 / r.rate}, {"bands", bands}});
             }
         }
         return {{"pairs", pairs}};
