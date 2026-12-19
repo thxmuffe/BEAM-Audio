@@ -24,10 +24,10 @@ class Recorder {
     uint32_t channels_ = 2;  // mono inputs use only the first sample of each stereo frame
     static constexpr uint64_t RingFrames = 1u << 18;  // 5.5 s at 48 kHz
     static constexpr int64_t DiscontinuityNs = 2000000;
+   public:
     // RIFF header: 12 + fmt (8 + 18) + fact (8 + 4) + data (8).
     static constexpr long HeaderBytes = 58;
 
-   public:
     struct Result {
         std::string path;
         uint64_t frames = 0;

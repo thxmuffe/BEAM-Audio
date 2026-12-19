@@ -83,6 +83,9 @@ accept_audio_control(Control,Desired,Id,Worker,S) ->
         {known,Request} -> {reply,{ok,Request},S};
         Error -> {reply,Error,S}
     end.
+handle_cast({calibration,Author,Id,Value},S) ->
+    ba_session_calibration:receive_record(Author,Id,Value),
+    {noreply,S};
 handle_cast(audio_changed,#{audio_worker := P}=S) -> ba_audio_worker:changed(P),{noreply,changed(S)};
 handle_cast(audio_input_changed,#{audio_worker := P}=S) -> ba_audio_worker:input_changed(P),{noreply,S};
 handle_cast(_,S) -> {noreply,S}.

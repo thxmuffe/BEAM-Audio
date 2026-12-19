@@ -4,31 +4,29 @@ Updated 2026-12-19. See [progress and validation](PROGRESS.md) for completed
 work, [design](DESIGN.md) for the architecture and [CLI usage](../src/cli/README.md)
 for reproducible checks.
 
+## Web UI and Monitor
+
+Next manual check — open Start Web UI.command during audio playback on an
+updated CLI Device and confirm closing Monitor leaves playback uninterrupted.
+
 ## Now
 
 ### Acoustic calibration and physical positions
 
-1. **One Device, local playback and recording.** Implemented for macOS,
-   [simulated I/O checked](PROGRESS.md#local-acoustic-calibration--2026-12-19).
-   **Next** run [the audible test](../src/cli/README.md#local-acoustic-calibration-on-macos)
-   on a real Mac and repeat it to check each path's stability. Then rebuild
-   OpenSound for Mac and try `/calibrate` in Chat with Session audio idle.
-   Check that only the submitting Device plays and sees the results.
-   Treat every exposed speaker and microphone channel as
-   a separate mono endpoint. Play one output at a time, keeping all inputs
-   recording continuously, including the playing Device's own microphones.
-   Measure each output/input pair independently. Keep the samples local.
-2. **Two physical Devices.** Measure both directions and both self paths.
+1. **Local measurement.** Keep `beamaudio --calibrate` as a standalone
+   diagnostic. A Mac stereo sweep with one microphone was heard and detected.
+2. **Manual Session round.** Chat `/calibrate` invites Devices by signed gossip.
+   Every consenting participant records the entire shared schedule, including
+   its own sweeps. Give each mono output an individual start time. Allow
+   adjacent sweeps to overlap. A join alone never starts a measurement.
+   Next test Mac, Mac Web and both iPhones with ordinary audio already active.
+   Check that the normal audio resumes and compare detections with known paths.
+3. **Two physical Devices.** Combine per-Device timing summaries by round ID.
    Compare the interval between arrivals on each microphone's sample clock
    ([BeepBeep](https://www.microsoft.com/en-us/research/publication/beepbeep-a-high-accuracy-acoustic-ranging-system-using-cots-mobile-devices/)).
    Account for speaker/mic separation and sample clock drift. Check several
    known distances against a tape measure. Keep path delay separate from
    distance and from synchronization at a listening position.
-3. **Manual Session round.** Extend the chat and CLI commands to initiate
-   the same round. Gossip invites participants. The initiator collects
-   consent and readiness, then assigns non-overlapping Session time slots
-   per output. Return only timing and quality summaries. Joining never
-   triggers audible calibration. Mark new Devices unlocated.
 4. **Physical model.** Fit a relative 3D model from reliable distances,
    retaining uncertainty and missing links. Test with points at different
    heights. Evaluate GPS and known anchors for alignment. Then decide how

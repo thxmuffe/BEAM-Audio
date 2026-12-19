@@ -43,9 +43,9 @@ user profile's ACL rather than POSIX modes.
 
 ## Local acoustic calibration on macOS
 
-Use an idle CLI Device with both calibration permissions enabled. No invitation
+Use a CLI Device with both calibration permissions enabled. No invitation
 or other Device is needed. From the core root after building the CLI, start a
-fresh Device or use the name of an existing idle one.
+fresh Device or use the name of an existing one.
 
 ```sh
 scripts/cli/beamaudio new device --devicename Room
@@ -56,8 +56,8 @@ scripts/cli/beamaudio stop device --devicename Room
 **The second command plays audible sweeps and records the default microphone.**
 Use speakers at moderate volume in a quiet room. Grant macOS microphone access
 when prompted. Each output plays a four-second 20 Hz to 20 kHz sweep in its
-own five-second time slot. All inputs record continuously. The Device refuses
-the measurement if its engine is already playing or publishing audio.
+own five-second time slot. All inputs record continuously. Normal playback and outgoing audio are muted temporarily. An active
+mix recording or another calibration prevents the measurement.
 
 The command calls the owner-only `calibrate_local` Device method, then
 `analysis_result` with the returned `id`. It prints JSON with channel counts,
@@ -80,10 +80,16 @@ after analysis. The microphone stays off the network. The command leaves
 playback corrections unchanged. It measures no inter-Device distances yet.
 
 A completed round with no clipping and at least one detected path replaces
-`~/.beamaudio/calibration.json` atomically. Both CLI and Chat use this one
-file per OS user. It includes the Device ID, name, measurement timestamp,
+`~/.beamaudio/calibration.json` atomically. This local CLI file is per OS user. It includes the Device ID, name, measurement timestamp,
 rates and channel pairs. Other rounds preserve the previous file.
 Run `beamspace --ui` again to view it. Positions are assumed.
+
+Chat `/calibrate` starts a separate Session round. Each ready Device records
+the full schedule and saves its own latest results to
+`~/.beamaudio/session-<Device ID>.json`. Match the round ID across files.
+Session arrivals are relative to the scheduled output time and include
+clock and hardware offsets. These files are not yet used by the viewer.
+
 
 ## Runtime measurements
 
@@ -1088,9 +1094,9 @@ beamaudio web --assets DIR      # or export BA_WEB_ASSETS=DIR
 Starts the standard Device (`OpenSound`, the one used when `--devicename` is omitted) with
 its web service on port 8766 if it is not running, prints the URL and opens it in the
 browser (`--no-open` skips that; `--web-port N` picks another port). The front end is the
-product's (OpenSound `builds/WebApp`), so `--assets` or `BA_WEB_ASSETS` names it. A running
-Device is used as it is; stop it first (`beamaudio stop device`) to restart it with the web
-service. `beamaudio monitor` shows what it is doing.
+product's (OpenSound `builds/WebApp`), so `--assets` or `BA_WEB_ASSETS` names it. On a running
+Device, `beamaudio --ui` starts the web application in place or reopens its existing
+URL. Port and asset options apply only when starting the service. `beamaudio monitor` shows what it is doing.
 
 ## Session diagnostics
 

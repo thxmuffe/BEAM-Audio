@@ -25,7 +25,7 @@ layers() -> [
     {streams,    [ba_analysis,ba_audio,ba_audio_capture,ba_audio_controls,ba_audio_receiver,ba_audio_source,ba_audio_sup,
                   ba_audio_worker,ba_media_session,ba_stream_format,ba_subscription,ba_audio_feed,ba_audio_route,
                   ba_stream_routing,ba_audio_diagnostics,ba_audio_observer]},
-    {device,     [ba_local_calibration,ba_device_facts,ba_device_label,ba_device_state,ba_local_graph,ba_playback_control,
+    {device,     [ba_session_calibration,ba_local_calibration,ba_device_facts,ba_device_label,ba_device_state,ba_local_graph,ba_playback_control,
                   ba_session_device_handler,ba_session_device_sup,ba_session_device_worker_sup,
                   ba_crash_notices,ba_inspection,ba_monitor]},
     {edge,       [ba_bridge,ba_chat_command,ba_device_api,ba_ios,ba_view_stream,ba_cli,ba_cli_device,ba_cli_graph,ba_cli_monitor,

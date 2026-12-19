@@ -10,7 +10,7 @@
 -type kind() :: here | playback | publication | watch_delay | delays
               | response | privileges | session_name | response_setting | wish
               | privilege | ban | rating | playback_step | playback_result
-              | chat | path | neighbour_search | neighbour_callback | neighbour
+              | calibration | chat | path | neighbour_search | neighbour_callback | neighbour
               | listen | stream | flow | observation | seek
               | feed | kept | collect_request | watch_graph | collect_answer
               | request | answer.
@@ -172,6 +172,10 @@ topic(<<"playback_step">>) ->
     #{kind => playback_step,subject => device,lifetime => 30000,news => true,now_only => true,check => fun(V) -> ba_playback_control:validate(V#{<<"kind">> => <<"playback_step">>}) end};
 topic(<<"playback_result">>) ->
     #{kind => playback_result,subject => device,lifetime => 60000,news => true,check => fun(V) -> ba_playback_control:validate(V#{<<"kind">> => <<"playback_result">>}) end};
+%% Short-lived control records, independent of replayable Chat history.
+topic(<<"calibrate:",Id/binary>>) ->
+    true=ba_hex:valid(Id,32),
+    #{kind => calibration,subject => session,lifetime => 6000,now_only => true,check => fun calibration/1};
 %% A chat line, for an hour: a Device that joins later sees the last hour.
 topic(<<"chat:",Id/binary>>) when byte_size(Id)=:=32 ->
     true=ba_hex:valid(Id,32),
@@ -288,3 +292,12 @@ chat(#{<<"text">> := Text}=V) when map_size(V)=:=1,is_binary(Text),byte_size(Tex
     true=is_list(unicode:characters_to_list(Text)),ok.
 response(#{<<"count">> := N,<<"sum_ns">> := Sum}=V) when map_size(V)=:=2,
     is_integer(N),N>0,N=<1000000,is_integer(Sum),Sum>=0,Sum=<9007199254740991 -> ok.
+
+calibration(#{<<"detected">> := Good,<<"total">> := Total,<<"clipped">> := Clips}=V)
+        when map_size(V)=:=3,is_integer(Good),Good>=0,is_integer(Total),Total>=Good,Total=<32,
+             is_integer(Clips),Clips>=0,Clips=<10000000 -> ok;
+calibration(<<"invite">>) -> ok;
+calibration(N) when N=:=1;N=:=2 -> ok;
+calibration(#{<<"start_ms">> := Start,<<"outputs">> := Outputs}=Plan)
+        when map_size(Plan)=:=2,is_integer(Start),Start>0,is_map(Outputs),map_size(Outputs)>0,map_size(Outputs)=<8 ->
+    maps:foreach(fun(Id,N) -> true=ba_hex:valid(Id,64),true=(N=:=1 orelse N=:=2) end,Outputs).

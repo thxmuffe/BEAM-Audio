@@ -53,13 +53,11 @@ boot() ->
         end,
         {ok,Startup}=beamaudio:start(#{consent => startup_consent(C),session => startup_session(C)}),
         case maps:find(<<"web">>,C) of
-            {ok,#{<<"assets">> := Assets,<<"port">> := WebPort}} ->
-                application:set_env(ba_device_web,options,#{assets => binary_to_list(Assets),port => WebPort}),
-                {ok,_}=application:ensure_all_started(ba_device_web);
+            {ok,Web} -> #{error := null}=start_web(Root,Web);
             error -> ok
         end,
         Public=maps:without([<<"invitation">>],C),
-        Config=Public#{dir => Dir,startup_error => maps:get(<<"error">>,Startup,null)},
+        Config=Public#{root => Root,dir => Dir,startup_error => maps:get(<<"error">>,Startup,null)},
         {ok,_}=supervisor:start_child(ba_device_sup,child_spec(Config)),
         receive shutdown -> ok end
     catch Class:Reason:Stack ->
@@ -128,6 +126,7 @@ handle_call({request,#{<<"instance">> := I}=R},_,#{<<"instance">> := I}=S) ->
     Method=maps:get(<<"method">>,R,<<"snapshot">>),
     Reply=case Method of
         <<"stop">> -> #{error => null};
+        <<"start_web">> -> start_web(maps:get(root,S),R);
         _ -> ba_sessions:request(maps:remove(<<"instance">>,R))
     end,
     %% The optional service publishes its endpoint; native core releases must
@@ -136,7 +135,7 @@ handle_call({request,#{<<"instance">> := I}=R},_,#{<<"instance">> := I}=S) ->
         undefined -> null;
         _ -> persistent_term:get({ba_device_web,origin},null)
     end,
-    Meta=#{observer => maps:get(<<"observer">>,S,false),name => maps:get(<<"name">>,S),instance => I,os_pid => list_to_binary(os:getpid()),node => atom_to_binary(node()),startup_error => maps:get(startup_error,S),web_url => WebURL},
+    Meta=#{observer => maps:get(<<"observer">>,S,false),name => maps:get(<<"name">>,S),instance => I,os_pid => list_to_binary(os:getpid()),node => atom_to_binary(node()),startup_error => maps:get(startup_error,S),can_start_web => true,web_url => WebURL},
     {reply,Reply#{managed => Meta},S};
 handle_call(_,_,S) -> {reply,#{error => <<"Device instance mismatch.">>},S}.
 handle_cast(stop,S) ->
@@ -185,3 +184,26 @@ request_timeout(#{<<"method">> := <<"analysis_result">>,<<"timeout_ms">> := Ms})
 request_timeout(#{<<"method">> := Method,<<"t_max_ms">> := Ms})
         when (Method=:=<<"session_devices">> orelse Method=:=<<"monitor">> orelse Method=:=<<"session_connection_graph">>),is_integer(Ms),Ms>0,Ms=<120000 -> max(20000,Ms+10000);
 request_timeout(_) -> 20000.
+
+%% Only the local Device owner can start the optional application. Resolve
+%% executable code from the Device's own installation, never from the request.
+start_web(Root,Options) ->
+    case whereis(ba_device_web_sup) of
+        undefined -> launch_web(Root,Options);
+        _ -> #{error => null}
+    end.
+
+launch_web(Root,#{<<"assets">> := Assets,<<"port">> := Port})
+        when is_binary(Assets),is_integer(Port),Port>=0,Port=<65535 ->
+    Dir=binary_to_list(Assets),
+    case filelib:is_regular(filename:join(Dir,"index.html")) of
+        false -> #{error => <<"Missing web assets. Build the web UI or supply --assets DIR.">>};
+        true ->
+            code:add_pathsz(filelib:wildcard(filename:join([Root,"builds/webapp/default/lib","*","ebin"]))),
+            application:set_env(ba_device_web,options,#{assets => Dir,port => Port}),
+            case application:ensure_all_started(ba_device_web) of
+                {ok,_} -> #{error => null};
+                {error,_} -> #{error => <<"Cannot start web service. Check the web build, port and runtime.log.">>}
+            end
+    end;
+launch_web(_,_) -> #{error => <<"Invalid web options.">>}.

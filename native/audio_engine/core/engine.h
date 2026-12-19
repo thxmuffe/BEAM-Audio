@@ -20,6 +20,7 @@ void ba_engine_capture(int slot, const float *in, uint32_t frames, uint64_t host
 
 namespace ba {
 using json = nlohmann::json;
+constexpr int MeasurementSlot = -2;  // private calibration input, never a Sender
 
 // Implemented by each platform shell.
 uint64_t host_now_ns();

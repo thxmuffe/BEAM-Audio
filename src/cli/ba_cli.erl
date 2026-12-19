@@ -225,27 +225,34 @@ select_local(Re) ->
         Ns -> Ns
     end.
 %% The standard Device with its web service; the front end is the product's, so
-%% --assets (or BA_WEB_ASSETS) names it. A running Device is used as it is.
+%% --assets (or BA_WEB_ASSETS) names it. Reuse the running Device and its Session.
 web(A,Root) ->
     Name=one_name(A),
-    Assets=case {maps:find(assets,A),os:getenv("BA_WEB_ASSETS")} of
+    case ba_cli_store:read(Name) of
+        {error,not_running} -> new_device(A#{web_assets => web_assets(A,Root),createsession => false,until => "endpoint"},Root);
+        _ -> ok
+    end,
+    #{<<"managed">> := Managed}=request(Name,#{<<"method">> => <<"snapshot">>}),
+    URL=case Managed of
+        #{<<"web_url">> := Existing} when is_binary(Existing) -> Existing;
+        #{<<"can_start_web">> := true} ->
+            Dir=filename:absname(web_assets(A,Root)),
+            Reply=request(Name,#{<<"method">> => <<"start_web">>,<<"assets">> => list_to_binary(Dir),
+                                 <<"port">> => maps:get(web_port,A,8766)}),
+            maps:get(<<"web_url">>,maps:get(<<"managed">>,Reply));
+        _ -> fail(1,<<"This older Device needs a one-time restart to support starting the web service.">>)
+    end,
+    case maps:get(no_open,A,false) of
+        true -> ok;
+        false -> open_browser(binary_to_list(URL))
+    end,
+    scalar(URL,A).
+
+web_assets(A,Root) ->
+    case {maps:find(assets,A),os:getenv("BA_WEB_ASSETS")} of
         {{ok,Dir},_} -> Dir;
         {error,false} -> default_assets(Root);
         {error,Dir} -> Dir
-    end,
-    case ba_cli_store:read(Name) of
-        {error,not_running} -> new_device(A#{web_assets => Assets,createsession => false,until => "endpoint"},Root);
-        _ -> ok
-    end,
-    R=request(Name,#{<<"method">> => <<"snapshot">>}),
-    case maps:get(<<"web_url">>,maps:get(<<"managed">>,R),null) of
-        null -> fail(1,<<"This Device is running without the web service. Stop it first: beamaudio stop device.">>);
-        URL ->
-            case maps:get(no_open,A,false) of
-                true -> ok;
-                false -> open_browser(binary_to_list(URL))
-            end,
-            scalar(URL,A)
     end.
 %% The built web app next to the core, or in the product checkout beside it.
 default_assets(Root) ->
@@ -303,11 +310,7 @@ launch(A,Root) ->
     try
         ok=ba_cli_store:write(filename:join(D,"launch.json"),C),
         Erl=os:find_executable("erl"),
-        Paths=filelib:wildcard(filename:join([Root,"builds/intermediates/control/default/lib","*","ebin"]))++
-              case maps:is_key(web,C) of
-                  true -> filelib:wildcard(filename:join([Root,"builds/webapp/default/lib","*","ebin"]));
-                  false -> []
-              end,
+        Paths=filelib:wildcard(filename:join([Root,"builds/intermediates/control/default/lib","*","ebin"])),
         Args=["+S","2:2","+SDcpu","1","+SDio","1","-detached","-noshell","-noinput","-start_epmd","false","-pa"]++Paths++
              ["-s","ba_cli_device","boot","-extra",D,Instance,Root],
         Port=open_port({spawn_executable,Erl},[binary,exit_status,{env,[{"BA_IDENTITY_SEED",false},{"ERL_CRASH_DUMP",filename:join(D,"erl_crash.dump")} ]},{args,Args}]),

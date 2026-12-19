@@ -25,33 +25,6 @@ decode(Text) ->
 execute({message,Text}) -> ba_chat:send(Text);
 execute(calibrate) ->
     case ba_session:published_status() of
-        #{state := authorized,id := Self} -> calibrate(Self);
+        #{state := authorized,id := Self} -> ba_session_calibration:start(Self);
         _ -> {error,<<"Join a Session before using Chat.">>}
     end.
-
--spec calibrate(binary()) -> reply().
-calibrate(Self) ->
-    Notify=fun(Event) -> ba_chat:notice(calibration,Self,message(Event),info) end,
-    case ba_local_calibration:start(Notify) of
-        {ok,_} -> ok;
-        {error,waiting_for_approval} ->
-            {error,<<"Approve calibration in Requests, then send /calibrate again.">>};
-        Error -> Error
-    end.
-
--spec message(ba_local_calibration:event()) -> binary().
-message(opening) -> <<"is opening the microphone and speakers for local calibration.">>;
-message({playing,Outputs,Inputs}) ->
-    iolist_to_binary(io_lib:format("is playing one sweep per output (~B out, ~B in).",[Outputs,Inputs]));
-message({error,Reason}) when is_binary(Reason) -> <<"could not finish local calibration. ",Reason/binary>>;
-message({error,_}) -> <<"could not finish local calibration.">>;
-message({ok,#{pairs := Pairs,clipped := Clipped}}) ->
-    Warning=case Clipped of 0 -> [];_ -> " Clipping detected. Lower the volume and repeat." end,
-    iolist_to_binary(["finished local calibration. ",lists:join(" | ",[pair(P) || P <- Pairs]),Warning]).
-
-pair(#{output_channel := Out,input_channel := In}=Pair) ->
-    [io_lib:format("Output ~B to mic ~B ",[Out,In]),reading(Pair)].
-
-reading(#{detected := false}) -> "no reliable signal";
-reading(#{arrival_ms := Delay,ir_snr_db := SNR}) ->
-    io_lib:format("~.2f ms (~.1f dB SNR)",[Delay,SNR]).

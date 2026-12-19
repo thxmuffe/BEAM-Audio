@@ -1,5 +1,41 @@
 # Current implementation and validation
 
+## Session calibration — 2026-12-19
+
+Chat `/calibrate` now sends a signed, short-lived gossip invitation. The
+initiator collects ready output counts for five seconds and publishes one
+Session schedule for up to eight Devices. Every participant records locally
+from before the first sweep through the last. Four-second sweeps start
+3.5 seconds apart, one per mono output. The engine mutes normal playback
+and feeds silence to existing senders. A native worker analyzes each path
+using the offline analyzer's impulse response code. Each Device saves a
+separate summary and gossips detection and clipping counts. Temporary
+recordings are removed on worker exit. The CLI local test remains separate.
+
+Compiled Erlang, passed the dependency check and syntax-checked the iOS
+shell. Two temporary CLI Devices on a local Reception with simulated audio
+shared one round. Both microphones were running before calibration and both
+microphones and speakers were running afterward. Both listeners detected
+all four paths at 52.97–53.02 ms for a simulated 53 ms delay. A separate
+native check verified cancellation leaves a borrowed output open. The
+initial simulator inherited the saved Session settings and was stopped
+before sending any calibration command. Subsequent runs used empty defaults.
+
+No physical Session round or app deployment yet. Device clocks and hardware
+offsets still affect arrivals. The viewer does not combine these summaries.
+The Mac and Web identities can represent the same physical transducers.
+
+## Web UI and Monitor — 2026-12-19
+
+The local CLI Device can start the optional OTP web application on demand.
+The Mac launcher leaves the Device running when Monitor closes. Older running
+Devices without the service need one restart to load this change.
+
+Compiled the core and checked both fresh and running Devices with temporary
+CLI profiles. HTTP returned 200, repeat opens reused the URL, the running PID
+was unchanged and Monitor rendered one frame. Browser launch and continuous
+audio were not tested.
+
 ## Latest calibration in BEAM Space — 2026-12-19
 
 CLI and Chat share one local JSON snapshot. The viewer reads it on launch,

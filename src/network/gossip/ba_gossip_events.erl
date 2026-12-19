@@ -47,6 +47,8 @@ deliver(#{topic := <<"rating">>}) -> ok;
 deliver(#{topic := <<"delays">>}) -> ok;
 deliver(#{author := A,topic := <<"playback_",Kind/binary>>,value := V,revision := R}) ->
     ba_playback_control:execute(A,V#{<<"kind">> => <<"playback_",Kind/binary>>},R);
+deliver(#{author := A,topic := <<"calibrate:",Id/binary>>,value := V}) ->
+    gen_server:cast(ba_session_scope:ref(ba_session_device_handler),{calibration,A,Id,V});
 deliver(#{author := A,topic := <<"chat:",Id/binary>>,
           value := #{<<"text">> := Text,<<"level">> := <<"trace">>,<<"trace">> := Trace},revision := R}) ->
     trace_line(A,Id,Text,R,Trace);

@@ -83,7 +83,10 @@ class IOSShell final : public ba::Shell {
     // Microphone: its own RemoteIO unit, input only.
     AudioComponentInstance input_ = nullptr;
     void *input_session_ = nullptr;
-    int input_slot_ = -1;
+    std::atomic<int> input_slot_{-1};
+    // RemoteIO has one microphone. Keep its original owner while calibration
+    // uses the same callback, even if the publication ends during the round.
+    std::atomic<bool> measuring_{false};
     std::vector<float> mono_ = std::vector<float>(4096), stereo_ = std::vector<float>(8192);
     // System audio: a silent output unit whose callback pulls the ring.
     AudioComponentInstance pump_ = nullptr;
@@ -182,7 +185,9 @@ class IOSShell final : public ba::Shell {
         for (UInt32 i = 0; i < frames; ++i) shell->stereo_[i * 2] = shell->stereo_[i * 2 + 1] = shell->mono_[i];
         // The time stamp is when the buffer reached the unit; the session's
         // input latency puts it back at the microphone.
-        ba_engine_capture(shell->input_slot_, shell->stereo_.data(), frames, host_ns(time->mHostTime) - shell->input_latency_ns_);
+        const auto host = host_ns(time->mHostTime) - shell->input_latency_ns_;
+        if (shell->measuring_.load()) ba_engine_capture(ba::MeasurementSlot, shell->stereo_.data(), frames, host);
+        if (shell->input_slot_ >= 0) ba_engine_capture(shell->input_slot_, shell->stereo_.data(), frames, host);
         return noErr;
     }
 
@@ -252,6 +257,10 @@ class IOSShell final : public ba::Shell {
         return "ios-app";
 #endif
     }
+    uint32_t device_channels(bool input) const override {
+        return input ? 1 : uint32_t(AVAudioSession.sharedInstance.outputNumberOfChannels);
+    }
+
     uint32_t start_output() override {
         session_ = ba_engine_audio_acquire(false, BA_BROADCAST_ENGINE_HOST);
         if (!session_) throw std::runtime_error("audio session could not be activated");
@@ -292,6 +301,10 @@ class IOSShell final : public ba::Shell {
     uint32_t start_capture(int slot, const std::string &source) override {
         if (source == "system") return start_system(slot);
         if (source != "mic") throw std::runtime_error("only the microphone and system audio can be captured on iPhone");
+        if (slot == ba::MeasurementSlot) {
+            measuring_ = true;
+            if (input_) return uint32_t(AVAudioSession.sharedInstance.sampleRate);
+        }
         if (input_) throw std::runtime_error("the microphone is already captured");
         input_slot_ = slot;
         input_session_ = ba_engine_audio_acquire(true, false);
@@ -323,6 +336,13 @@ class IOSShell final : public ba::Shell {
 
     void stop_capture(int slot) override {
         if (slot == system_slot_) return stop_system();
+        if (slot == ba::MeasurementSlot) {
+            measuring_ = false;
+            if (input_slot_ >= 0) return;
+        } else if (measuring_.load()) {
+            input_slot_ = -1;
+            return;
+        }
         std::lock_guard<std::mutex> lock(units_);
         if (input_) {
             AudioOutputUnitStop(input_);

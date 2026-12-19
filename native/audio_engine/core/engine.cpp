@@ -446,13 +446,22 @@ struct Engine {
         if (op == "remote") return ice.set_remote(c.at("conn"), c.at("description")), json::object();
         if (op == "disconnect") return {{"connection", ice.close(c.at("conn"))}};
         if (op == "local_open") {
-            if (measurement.open || out_rate.load() || recorder.recording()) fail("audio output is busy");
-            for (auto &slot : senders)
-                if (slot.load()) fail("audio capture is busy");
-            return measurement.start(shell);
+            if (measurement.open || recorder.recording()) fail("another measurement or recording is active");
+            return measurement.start(shell, out_rate.load());
         }
+        if (op == "local_result") return measurement.result();
         if (op == "local_play") return measurement.play(c);
-        if (op == "local_stop") return measurement.stop(shell);
+        if (op == "local_stop") {
+            // A listener may have left while the sweep owned the output.
+            try {
+                auto result = measurement.stop(shell);
+                hold_output(output_held);
+                return result;
+            } catch (...) {
+                hold_output(output_held);
+                throw;
+            }
+        }
         if (measurement.open && (op == "start_speaker" || op == "start_capture" || op == "record_start"))
             fail("local measurement in progress");
         if (op == "start_speaker") return start_speaker(c);
@@ -606,7 +615,7 @@ struct Engine {
             }
         }
         if (!found) fail("no such speaker");
-        if (!any && !output_held && out_rate.load()) shell.stop_output(), out_rate.store(0);
+        if (!measurement.open && !any && !output_held && out_rate.load()) shell.stop_output(), out_rate.store(0);
         return json::object();
     }
 
@@ -619,7 +628,7 @@ struct Engine {
         bool any = false;
         for (auto &slot : receivers)
             if (slot.load()) any = true;
-        if (!hold && !any && out_rate.load()) shell.stop_output(), out_rate.store(0);
+        if (!measurement.open && !hold && !any && out_rate.load()) shell.stop_output(), out_rate.store(0);
         return json::object();
     }
 
@@ -1073,6 +1082,12 @@ extern "C" void ba_engine_capture(int slot, const float *in, uint32_t frames, ui
     if (slot < 0 || slot >= ba::MaxCaptures) return;
     auto &ring = ba::capture_rings[size_t(slot)];
     if (!ring.active.load(std::memory_order_acquire)) return;
+    // Preserve stream clocks without publishing the local sweeps.
+    if (ba::engine && ba::engine->measurement.open.load()) {
+        static constexpr float silence[ba::MaxCallback * ba::Channels] = {};
+        if (frames > ba::MaxCallback) return;
+        in = silence;
+    }
     if (ring.meter_input.load(std::memory_order_relaxed))
         ring.input_level.sample(in, frames * ba::Channels, ba::host_now_ns());
     ring.push(in, frames, host_time_ns);
