@@ -60,4 +60,11 @@ separate_speaker_test() ->
     R5=ba_session_calibration:offsets(round_of(Five,[Bt()|Play(Five)])),
     %% A's speaker plays 200 ms late, every other Device 10 ms: median 10.
     ?assert(abs(maps:get(A,R5)-190.0) =< 1.0),
-    [?assert(abs(maps:get(M,R5)) =< 0.2) || M <- [B,C,D,E]].
+    [?assert(abs(maps:get(M,R5)) =< 0.2) || M <- [B,C,D,E]],
+    %% One microphone detects a reflection 60 ms late instead of the direct
+    %% sound: it is left out, with 3 microphones as with 5.
+    Reflect=fun(Round,M) -> Round#{peers := [case P of #{device := M} -> P#{pairs := [case Q of #{slot := 1,arrival_ms := X} -> Q#{arrival_ms := X+60}; _ -> Q end
+                                                                                       || Q <- maps:get(pairs,P)]}; _ -> P end || P <- maps:get(peers,Round)]} end,
+    #{min := Lo2,max := Hi2}=maps:get(A,ba_session_calibration:offsets(Reflect(round_of(Three,[Bt()|Play(Three)]),C))),
+    ?assert(Lo2 < 190.0 andalso Hi2 > 190.0 andalso Lo2 < Hi2),
+    ?assert(abs(maps:get(A,ba_session_calibration:offsets(Reflect(round_of(Five,[Bt()|Play(Five)]),C)))-190.0) =< 1.0).

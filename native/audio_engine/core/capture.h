@@ -11,6 +11,7 @@
 #include <algorithm>
 #include <array>
 #include <atomic>
+#include <random>
 #include <deque>
 #include <memory>
 #include <vector>
@@ -93,7 +94,8 @@ class Sender {
     Servo servo_;
     std::vector<ConnId> routes_;  // one ICE connection per receiver
     std::vector<ConnId> standby_;  // held receivers: resends only
-    bool anchored_ = false, report_due_ = false;
+    bool anchored_ = false;
+    std::atomic<bool> report_due_{false};  // also set by loop() and routes from the control thread
     // Where the stream's frames sit on the Session timeline (packet thread).
     Line line_;
     int64_t pos_ = 0;  // stream position of the next captured frame
@@ -110,6 +112,7 @@ class Sender {
     uint32_t octets_ = 0;
     History history_;
     std::atomic<int> test_loss_{0};
+    std::minstd_rand loss_rng_{1};  // test loss only, packet thread
     std::atomic<uint64_t> sent_{0}, send_errors_{0}, frames_{0}, jumps_{0}, retransmits_{0}, test_dropped_{0}, reports_{0};
     ErrorWindow error_;
 };

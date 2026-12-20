@@ -46,6 +46,8 @@ receive_record(Author,Id,#{<<"detected">> := Good,<<"total">> := Total,<<"clippe
     report(Author,Good,Total,Clips);
 receive_record(Author,Id,#{<<"failed">> := Text}) ->
     gen_server:cast(ba_session_scope:ref(ba_session_device_handler),{calibration_peer,Id,Author,failed}),
+    %% A member that fails before the round starts counts itself out.
+    [Pid ! {round,Id,Author,failed} || Pid <- [ba_session_scope:whereis(ba_local_calibration)],is_pid(Pid)],
     notice(Author,["Calibration failed. ",Text]);
 receive_record(Author,Id,#{<<"members">> := Members}) ->
     case ba_session:published_status() of
@@ -108,6 +110,12 @@ handle_info(timeout,#{members := Members,stack := Stack}=S) -> fail(S,unanswered
 handle_info({'DOWN',_,process,_,_},S) -> fail(maps:remove(engine,S),<<"Audio engine stopped.">>);
 handle_info({round,Id,_,#{<<"start_ms">> := _}=Plan},#{id := Id,format := _}=S) when not is_map_key(path,S) ->
     arm(Plan,S);
+handle_info({round,Id,A,failed},#{id := Id,members := Members,stack := Stack}=S)
+        when not is_map_key(path,S),not is_map_key(A,Stack) ->
+    case lists:member(A,Members) of
+        true -> add(A,#{<<"ready_ms">> => 0,<<"outputs">> => 0,<<"onboard">> => 0,<<"switch">> => 0,<<"reach_mm">> => 150},S);
+        false -> {noreply,S}
+    end;
 handle_info({round,Id,A,#{<<"ready_ms">> := _}=Entry},#{id := Id,members := Members}=S) when not is_map_key(path,S) ->
     case lists:member(A,Members) of
         true -> add(A,Entry,S);
@@ -454,18 +462,29 @@ unit(V) -> case math:sqrt(dot(V,V)) of N when N > 1.0e-12 -> [X/N || X <- V]; _ 
 %% out + |p - m|/c, fitted for p and out (damped Gauss-Newton from several
 %% starts, p within ?SPEAKER_M of the microphones). It needs 4 microphones at
 %% least 0.3 m apart; otherwise only d >= 0 and d =< ?SPEAKER_M bound it.
+%% A reading that does not fit the others (a reflection, detected instead of
+%% the direct sound, arrives late) is left out: in a fit, one more than 3 ms
+%% off; in a range, the latest while the readings span more than ?SPEAKER_M.
 speaker(Rows) when Rows=:=[] -> error;
 speaker(Rows) ->
     Ps=distinct([P || {P,_} <- Rows]),
     case length(Ps) >= 4 of
-        false ->
-            {range,lists:max([R || {_,R} <- Rows])-?SPEAKER_M*?MS_PER_M,lists:min([R || {_,R} <- Rows])};
+        false -> range(Rows);
         true ->
             C=[lists:sum([lists:nth(K,P) || P <- Ps])/length(Ps) || K <- [1,2,3]],
             Starts=[add(C,Off) || Off <- [[0,0,0],[4,0,0],[-4,0,0],[0,4,0],[0,-4,0],[0,0,3],[0,0,-3]]],
             {_,P,O}=lists:min([fit_speaker(Rows,S0) || S0 <- Starts]),
-            case math:sqrt(dot(sub(P,C),sub(P,C))) =< ?SPEAKER_M of true -> {ok,O}; false -> {range,
-                lists:max([R || {_,R} <- Rows])-?SPEAKER_M*?MS_PER_M,lists:min([R || {_,R} <- Rows])} end
+            {Worst,Row}=lists:max([{abs(R-O-math:sqrt(dot(sub(P,M),sub(P,M)))*?MS_PER_M),Row} || {M,R}=Row <- Rows]),
+            if
+                Worst > 3.0 -> speaker(Rows--[Row]);
+                true -> case math:sqrt(dot(sub(P,C),sub(P,C))) =< ?SPEAKER_M of true -> {ok,O}; false -> range(Rows) end
+            end
+    end.
+range(Rows) ->
+    {Lo,Hi}={lists:max([R || {_,R} <- Rows])-?SPEAKER_M*?MS_PER_M,lists:min([R || {_,R} <- Rows])},
+    case Lo > Hi of
+        true -> {_,Late}=lists:max([{R,Row} || {_,R}=Row <- Rows]),range(Rows--[Late]);
+        false -> {range,Lo,Hi}
     end.
 distinct(Ps) -> lists:foldl(fun(P,Acc) -> case lists:any(fun(Q) -> dot(sub(P,Q),sub(P,Q)) < 0.09 end,Acc) of true -> Acc; false -> [P|Acc] end end,[],Ps).
 add(A,B) -> [X+Y || {X,Y} <- lists:zip(A,B)].

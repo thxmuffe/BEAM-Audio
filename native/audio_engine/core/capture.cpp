@@ -51,7 +51,7 @@ FLAC__StreamEncoderWriteStatus sender_write(const FLAC__StreamEncoder *, const F
     }
     s.history_.keep(seq, packet, size);
     s.octets_ += uint32_t(bytes);
-    if (s.test_loss_.load() > 0 && std::rand() % 100 < s.test_loss_.load()) return ++s.test_dropped_, FLAC__STREAM_ENCODER_WRITE_STATUS_OK;
+    if (s.test_loss_.load() > 0 && s.loss_rng_() % 100 < unsigned(s.test_loss_.load())) return ++s.test_dropped_, FLAC__STREAM_ENCODER_WRITE_STATUS_OK;
     if (s.loop_.load(std::memory_order_acquire)) s.ice_.send(LocalConn, packet, size_t(size));
     for (ConnId route : s.routes_)
         if (s.ice_.send(route, packet, size_t(size), true))
@@ -71,7 +71,7 @@ void Sender::retransmit(const uint8_t *seqs, int count, ConnId from) {
         if (!history_.find(read16(seqs + 2 * i), data, size)) {
             diagnostics.record(Incident::history_unavailable, 1, read16(seqs + 2 * i)); continue;
         }
-        if (test_loss_.load() > 0 && std::rand() % 100 < test_loss_.load()) ++test_dropped_;  // a lost resend: the next input is asked
+        if (test_loss_.load() > 0 && loss_rng_() % 100 < unsigned(test_loss_.load())) ++test_dropped_;  // a lost resend: the next input is asked
         else if (ice_.send(from, data, size_t(size))) ++retransmits_;
         else diagnostics.record(Incident::send_failed, 1, read16(seqs + 2 * i));
     }

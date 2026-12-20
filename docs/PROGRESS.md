@@ -6,6 +6,27 @@ the [five-Device hardware check](PLAN.md#five-simultaneous-broadcasts--2026-12-2
 remain pending. No new per-channel compensation or live `/sync` command
 was implemented in this work.
 
+## Readings that do not fit, and engine review fixes — 2026-12-21
+
+A separate speaker's readings that do not fit the others are now left out:
+in a fit, one more than 3 ms off; in a range, the latest reading while the
+readings span more than 15 m allows (a reflection detected instead of the
+direct sound arrives late). Round DECE2417 had reversed ranges for both Mac
+Bluetooth outputs (the 12 mini heard the left channel 80 ms late, the right
+14 ms); with this its estimates are +257 ms (Mac Web, was +287) and +294 ms
+(Mac CLI Device, was +324). Unit tests add a 60 ms reflection with 3 and 5
+microphones.
+
+Engine: `LocalConn` packets use a packet-thread queue and `Ice::push` is
+lock-free again; `report_due_` is atomic; test loss has its own generator.
+Compile checks only.
+
+An on-air iPhone no longer plays its own broadcast: the original keeps
+playing and the copy was heard as an echo. A member that fails before a
+round starts is counted out instead of stopping it. An on-air iPhone's
+calibration error now says the broadcast extension cannot use the
+microphone, not that permission is missing.
+
 ## iPhone built-in speaker sweeps at the wrong rate — 2026-12-21
 
 In the first round with Bluetooth, the 12 mini's built-in speaker (played

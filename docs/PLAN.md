@@ -108,6 +108,21 @@ only. Hardware may need a larger budget.
    noise codes) that are detectable under music; repeat slowly so the
    offsets stay current, and apply them per mono output only after measuring
    residual errors. This replaces the earlier `/sync` idea.
+   *Status 2026-12-21:* a calibration round now corrects each Device's
+   playback output (applied, or estimated within 22 ms for a Bluetooth
+   speaker that cannot be placed); by ear the Session plays in good sync.
+   Bursts come next, to keep it so as delays drift. Signal choices:
+   [TIMING-SIGNALS.md](TIMING-SIGNALS.md).
+7. **Proposed: calibrating to broadcast.** Use what is on air as the test
+   signal: every Device already has the stream it plays, so its microphone
+   can correlate what it hears against it and report arrival offsets, with
+   no added sound. All speakers play the same signal, so the correlation
+   shows one peak per speaker but not whose peak it is: it measures the
+   spread (how far apart the speakers are, as heard there), not which Device
+   is late. Attributing peaks needs each Device's output to differ slightly
+   (a quiet per-Device code mixed in, which is what the bursts are) or one
+   Device at a time briefly changed. First step: report the spread as a
+   live sync-quality reading, and use bursts to say which Device to correct.
 
 ### Acoustic calibration and physical positions
 
@@ -401,17 +416,17 @@ buffer at Session time (`cli-self-listen-integration.py`).
    calibration recording). Normal output returns on stop, permission loss,
    engine crash and leaving the Session. Mac and Mac Web on air together on
    one Mac: both taps mute the same original; check each plays once.
-2. **Engine fixes from review.**
-   - `Sender::report_due_` is a plain `bool` written by `loop()` on the
-     control thread while the packet thread reads it: make it atomic.
-   - `LocalConn` goes through `Ice::push`, which added `push_mutex_` to every
-     network packet. The Sender runs on the packet thread, so hand local
-     packets to a packet-thread-only queue instead and restore the lock-free
-     ring. Measure before and after.
-   - `std::rand()` in test loss only: low priority.
+2. **Engine fixes from review: done 2026-12-21, compile-checked; run
+   `cli-self-listen-integration.py` with the next build.** `report_due_` is
+   atomic; `LocalConn` packets go to a packet-thread-only queue read after
+   the senders drain in the same turn, and `Ice::push` is a lock-free ring
+   again (libjuice's one poll thread is its only producer); test loss uses
+   its own generator, not `std::rand()`. Not measured before and after.
 3. **Windows and iPhone.** Process loopback and the broadcast extension
-   cannot silence what they record. Investigate per-platform options before
-   promising synchronized local playback there.
+   cannot silence what they record. On an iPhone the original keeps playing,
+   so playing its own broadcast too was heard as an echo (2026-12-21); an
+   iPhone no longer plays its own broadcast. Windows: ChatGPT's virtual
+   audio driver route.
 4. The original physical observation, two on-air Devices broadcasting at
    −96 dB, is not explained yet. Check what each was meant to capture.
 

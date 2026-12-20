@@ -14,6 +14,7 @@
 #include <atomic>
 #include <chrono>
 #include <cstdint>
+#include <deque>
 #include <map>
 #include <memory>
 #include <mutex>
@@ -52,6 +53,9 @@ class Ice {
         uint8_t data[1500];
     };
     bool pop(Inbound &out);
+    // Packet thread only: what this Device sends to itself (LocalConn), its
+    // own broadcast, read after the senders drain in the same turn.
+    bool pop_local(Inbound &out);
     // Connectivity thread: queue bytes with their original arrival timestamp.
     void push(ConnId id, const char *data, size_t size);
     // Packet thread: ordinary RTP may accumulate until the next bounded turn.
@@ -81,7 +85,7 @@ class Ice {
     static void on_recv(juice_agent_t *agent, const char *data, size_t size, void *user);
 
     std::mutex mutex_;  // guards conns_ (create/destroy vs send)
-    std::mutex push_mutex_;  // the connectivity thread and LocalConn senders both push
+    std::deque<Inbound> local_;  // packet thread only
     std::map<ConnId, std::unique_ptr<Conn>> conns_;
     static constexpr uint32_t Slots = 1024;
     std::unique_ptr<std::array<Inbound, Slots>> queue_{new std::array<Inbound, Slots>()};

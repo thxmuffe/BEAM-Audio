@@ -357,7 +357,15 @@ class IOSShell final : public ba::Shell {
         if (input_) throw std::runtime_error("the microphone is already captured");
         input_slot_ = slot;
         input_session_ = ba_engine_audio_acquire(true, false);
-        if (!input_session_) throw std::runtime_error("microphone unavailable; allow OpenSound in Settings > Privacy & Security > Microphone");
+        if (!input_session_) {
+#if BA_BROADCAST_ENGINE_HOST
+            throw std::runtime_error("the microphone cannot be used while ON AIR: the broadcast extension runs this iPhone's audio engine. Stop ON AIR to use it");
+#else
+            if (AVAudioApplication.sharedInstance.recordPermission != AVAudioApplicationRecordPermissionGranted)
+                throw std::runtime_error("microphone unavailable; allow OpenSound in Settings > Privacy & Security > Microphone");
+            throw std::runtime_error("iOS would not open the microphone; another app may be using it");
+#endif
+        }
         follow_route();
         std::lock_guard<std::mutex> lock(units_);
         AVAudioSession *session = AVAudioSession.sharedInstance;

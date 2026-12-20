@@ -95,8 +95,13 @@ on_call(start,_,S) -> {reply,ok,S};
 on_call(status,_,S) ->
     Status=maps:with([state,error],S),
     {reply,case maps:get(speaker_open,S,false) of true -> Status#{speaker => true};false -> Status end,S};
+%% Not on an iPhone: ReplayKit does not silence the app it captures, so the
+%% phone already plays the original and its own broadcast would echo it.
 on_call({speaker,true},_,#{kind := broadcast}=S) ->
-    {reply,ok,maybe_start_speaker(S#{speaker_wanted => true})};
+    case ba_settings:env("BA_PLATFORM") of
+        "ios" -> {reply,ok,S};
+        _ -> {reply,ok,maybe_start_speaker(S#{speaker_wanted => true})}
+    end;
 on_call({speaker,false},_,#{kind := broadcast}=S) ->
     {reply,ok,stop_local_speaker(S#{speaker_wanted => false})};
 on_call({speaker,_},_,S) -> {reply,ok,S};

@@ -303,6 +303,7 @@ struct Engine {
                 }
             for (int i = 0; i < MaxCaptures; ++i)
                 if (Sender *s = senders[i].load()) s->drain(capture_rings[i], clock);
+            for (Ice::Inbound in; ice.pop_local(in);) receive(in.data, in.size, in.conn, in.host_ns);
             const uint64_t before_wait = host_now_ns();
             uint64_t limit = 2000000;
             bool batching = false;
