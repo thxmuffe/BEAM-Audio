@@ -100,7 +100,9 @@ Bluetooth speaker it plays those outputs, switches to its own speaker during
 one silent slot, then plays that; the silent slot has no result. The
 result's `outputs` lists this Device's output devices in channel order
 (name, channels, onboard), and each pair has `onboard`: whether that output
-is the Device's own speaker, next to its microphone. Two-way distances use
+is the Device's own speaker, next to its microphone. `reach_mm` gives, per
+Device, how far its own speakers are from its microphone at most, as it
+reported: 80 for a phone, 150 for a tablet, 200 for a MacBook, 350 for an iMac. Two-way distances use
 onboard outputs only; separate speakers are placed from what every
 microphone heard.
 `beamaudio --calibrate --all` starts the same round from the command line,
