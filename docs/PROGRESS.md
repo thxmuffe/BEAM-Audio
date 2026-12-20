@@ -6,6 +6,32 @@ the [five-Device hardware check](PLAN.md#five-simultaneous-broadcasts--2026-12-2
 remain pending. No new per-channel compensation or live `/sync` command
 was implemented in this work.
 
+## Timing on 5 GHz with five broadcasts — 2026-12-20
+
+All Devices on air on 5 GHz. Router ping 5.5 ms; ThinkPad 10.2 ms, iPhone
+12 mini 11.1 ms, iPhone XR 11.4 ms (40 pings each, no loss, worst 22 ms).
+The Session's Response time was 695 ms. Mac Web's four incoming streams all
+played at 695 ms delay with 4–5 ms arrival jitter, 9–32 ms worst gaps, no
+missing or late frames and no capture overruns; two of the streams
+recovered 16 and 22 packets after one primary change each. By ear the
+speakers were 20–50 ms apart, so the spread comes from output latency, not
+the network. Read with `nettop`, `ping` and `audio_streams`.
+
+## Wi-Fi band and Bluetooth — 2026-12-20
+
+Measured with `nettop`, `ping` and the Wi-Fi report during the physical
+Session (no packet capture: `tcpdump` needs root, Wireshark is not
+installed). The Mac was on 2.4 GHz channel 5 while streaming Bluetooth A2DP.
+Router ping: 2540 ms average with 10% loss; ThinkPad 2503 ms; iPhone XR
+2130 ms. With the Klipsch disconnected: 121 ms, bursts to 383 ms. On 5 GHz
+(channel 100, 80 MHz) with the Klipsch connected: 4.5 ms, no loss.
+
+Our traffic was light: about 3.4 Mbps in and 3.1 Mbps out on Wi-Fi in total.
+One remote Device sent audio at about 1.2 Mbps to Mac Web, which relayed it
+to the Mac app over the Mac's four local links. The Mac app and Mac Web sent
+about 10 KB/s per link, the rate of a silent FLAC stream. UDP drops for full
+socket buffers stayed at 0.
+
 ## Fast response time — 2026-12-20
 
 The saved Session readings reached 5063 ms and stayed there while the

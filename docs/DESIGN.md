@@ -134,6 +134,17 @@ or none of them. It can hold several Sessions at once, each isolated, so leaving
 never stops another's audio. A Device is a speaker, a source, a microphone or any mix,
 as its user allows.
 
+**Several Devices on one desktop machine are intended (design choice,
+2026-12-20).** A computer may run more than one Device at once, for example
+the OpenSound app and a command-line Device with the web UI. One can be
+stopped, updated and restarted while the other keeps the Session playing, so
+a DJ or technician can update a running system. This needs: separate
+identities, settings folders, control sockets and engines per Device; each
+Device's capture excluding every BEAM Audio engine's output; and, when both
+capture system audio, both taps muting the same original so the material
+plays once per Device. Neighbours treat them as separate Devices; for
+calibration they share one microphone and speakers and count as one position.
+
 ### App structure
 
 - **Control layer (Erlang/OTP).** One BEAM VM per Device. It owns trust, keys,

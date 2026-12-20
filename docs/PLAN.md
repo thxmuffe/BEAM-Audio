@@ -32,6 +32,16 @@ updated CLI Device and confirm closing Monitor leaves playback uninterrupted.
 
 ### Five simultaneous broadcasts — 2026-12-20
 
+**Earlier hardware readings were taken on a congested network.** On
+2026-12-20 the owner's Mac was on 2.4 GHz Wi-Fi while streaming Bluetooth to
+the Klipsch speakers; one radio serves both. Pings to the router averaged
+2540 ms with 10% loss, 121 ms with the Klipsch disconnected, and 4.5 ms on
+5 GHz with the Klipsch connected. The Response time near 4.7 s and the
+unexplained Fast peaks of the physical Session likely came from this. Run
+every hardware check below on 5 GHz, and record each Device's Wi-Fi band and
+router ping with the result. Devices that stream Bluetooth (the Mac, the
+iPhone 12 mini) must use 5 GHz.
+
 **Resume with the physical Session.** Rebuild the native engine and Erlang
 runtime together on all participating Devices. Start four broadcasts, add
 the fifth, then switch from a fixed 150 ms to Fast. Compare readings
@@ -56,16 +66,27 @@ only. Hardware may need a larger budget.
    hardware with updated listeners and writer. If Fast climbs again, compare
    the writer's slowest fresh mean with each listener's raw stream windows,
    output lead and capture timestamps. Check audibility of the reposition
-   when lowering the budget. The original source of the peaks remains unknown.
+   when lowering the budget. The original peaks were most likely the 2.4 GHz
+   congestion above; check whether any remain on 5 GHz.
 4. If the earlier apparent receiver restart recurs, compare connection
    attempt IDs and stream incarnations. Keep acoustic output correction
    separate from the Session presentation budget.
 5. **Pending after hardware verification.** Trace microphone capture and
    speaker output latency compensation per mono channel. Check for missing
    or double corrections before changing scheduling.
-6. **Proposed experiment.** Try `/sync` with scheduled chirps and recording
-   windows during playback. Measure residual speaker timing errors before
-   enabling automatic corrections.
+6. **Proposed: timing bursts while on air.** Measured on 5 GHz with all five
+   Devices on air (2026-12-20): Response time 695 ms, streams arriving with
+   about 5 ms jitter and no missing or late frames, yet the speakers heard
+   20–50 ms apart. The network is not the cause: each output's own latency
+   (Bluetooth, device buffers) is not yet compensated. While Devices are on
+   air, mix short, quiet bursts into each speaker's output at scheduled
+   Session times, one output at a time, and have every microphone record
+   around them. Each burst's arrival gives that output's actual playout
+   offset during real playback, which the silent calibration round cannot
+   (it pauses normal audio and other routes). Use known bursts (chirps or
+   noise codes) that are detectable under music; repeat slowly so the
+   offsets stay current, and apply them per mono output only after measuring
+   residual errors. This replaces the earlier `/sync` idea.
 
 ### Acoustic calibration and physical positions
 
@@ -347,17 +368,31 @@ demonstrate routing, but testing mix reduction needs multiple independent source
 
 ### Synchronized playback on the source Mac
 
-The [Mac tap](../native/audio_engine/platforms/macOS/engine_shell.mm) uses
-`CATapUnmuted`. The original app plays immediately while remote listeners
-follow Session time. The source Mac should play the same material exactly
-once, through its native engine at the same target time as other listeners.
+**Implemented on macOS, tested by CLI only.** The
+[Mac tap](../native/audio_engine/platforms/macOS/engine_shell.mm) uses
+`CATapMutedWhenTapped` and excludes engine processes. With its speaker on,
+an on-air Device opens a speaker for its own stream. Its Sender loops each
+packet and report to `LocalConn`, so the stream plays from the normal receive
+buffer at Session time (`cli-self-listen-integration.py`).
 
-Investigate suppressing the original output during capture and feeding the
-local player directly from the timestamped capture. Exclude engine playback
-from recapture. Check normal output returns on stop, permission loss and
-failure. Use acoustic measurements to compare the Mac and a remote speaker.
-This supplies a useful source for calibration but a generated test signal
-can exercise calibration independently.
+1. **Hardware check.** On 5 GHz, a Mac playing music on air: no early
+   original, its own speaker in time with a remote one (compare with a
+   calibration recording). Normal output returns on stop, permission loss,
+   engine crash and leaving the Session. Mac and Mac Web on air together on
+   one Mac: both taps mute the same original; check each plays once.
+2. **Engine fixes from review.**
+   - `Sender::report_due_` is a plain `bool` written by `loop()` on the
+     control thread while the packet thread reads it: make it atomic.
+   - `LocalConn` goes through `Ice::push`, which added `push_mutex_` to every
+     network packet. The Sender runs on the packet thread, so hand local
+     packets to a packet-thread-only queue instead and restore the lock-free
+     ring. Measure before and after.
+   - `std::rand()` in test loss only: low priority.
+3. **Windows and iPhone.** Process loopback and the broadcast extension
+   cannot silence what they record. Investigate per-platform options before
+   promising synchronized local playback there.
+4. The original physical observation, two on-air Devices broadcasting at
+   −96 dB, is not explained yet. Check what each was meant to capture.
 
 ### OS audio driver and shared engine
 
@@ -390,6 +425,13 @@ and changes to authentication pending that review.
   increase with route, clock, queue and Response time changes.
 - Keep the [Erlang conventions](DESIGN.md#erlang-coding-conventions).
   Full Dialyzer coverage remains open. Profiling (step 7) stays deferred.
+- **Review notes (Gemini, 2026-12-20), not started.** Worth doing when the
+  modules are next touched: one shared speaker start/stop helper for
+  `ba_audio_capture` and `ba_media_session`, which now both implement it;
+  presentation and clock changes pushed to subscribers (`pg`) instead of the
+  250 ms heartbeat poll, measured first. Lower value: `gen_statem` for
+  `ba_audio_capture`, tagged monitors instead of the monitor maps, and a
+  semaphore instead of a promise in `on_packet_thread` (control commands only).
 
 ### Network and transport
 
