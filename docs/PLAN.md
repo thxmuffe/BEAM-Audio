@@ -112,7 +112,18 @@ only. Hardware may need a larger budget.
    playback output (applied, or estimated within 22 ms for a Bluetooth
    speaker that cannot be placed); by ear the Session plays in good sync.
    Bursts come next, to keep it so as delays drift. Signal choices:
-   [TIMING-SIGNALS.md](TIMING-SIGNALS.md).
+   [TIMING-SIGNALS.md](TIMING-SIGNALS.md). Order:
+   1. **River.** A seeded river (band-limited noise, slow swells, rising
+      bubble chirps) in `signals.h`, one seed per Device. All Devices flow
+      at once and quietly; every microphone separates them by
+      cross-correlation (PHAT-weighted, about 1 s windows), so no slots.
+      First as a standalone test: measure arrival accuracy against a sweep
+      round, then as an ambient or idle "listening" sound.
+   2. **Short chirp fallback.** A 20-50 ms sweep in 1-10 kHz, a distinct
+      shape per Device ("sonar ping"; later "birdsong"), mixed quietly into
+      playback at scheduled Session times.
+   3. Later: a spread-spectrum watermark under the music, if it survives
+      Bluetooth codecs.
 7. **Proposed: calibrating to broadcast.** Use what is on air as the test
    signal: every Device already has the stream it plays, so its microphone
    can correlate what it hears against it and report arrival offsets, with
