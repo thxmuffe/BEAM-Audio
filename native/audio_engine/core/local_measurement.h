@@ -69,6 +69,7 @@ class LocalMeasurement {
     bool switches_ = false;
     unsigned switch_after_ = 0;
     std::atomic<unsigned> active_{0};  // the group the running output plays
+    uint64_t next_host_ = 0, quiet_from_ = 0, quiet_to_ = 0;  // capture; the silent slot
     unsigned slot_of(unsigned channel) const { return channel + (switch_after_ && channel >= switch_after_ ? 1 : 0); }
     uint32_t onboard_ = 0;  // bit per output: next to this Device's microphone
     json outputs_info_ = json::array();
@@ -146,7 +147,14 @@ class LocalMeasurement {
         playing_ = std::min<unsigned>(c.value("channels", outputs_), outputs_);
         switch_after_ = c.value("switch_after", 0u);
         if (switch_after_ && (!switches_ || switch_after_ != groups_[0].channels)) fail("invalid output switch");
-        active_ = 0;
+        active_ = 0, next_host_ = quiet_from_ = quiet_to_ = 0;
+        if (switch_after_) {
+            // From just before the switch (1.5 s into the silent slot) to the
+            // next slot's analysis window, 0.3 s before its sweep.
+            const uint64_t stride = uint64_t(c.at("stride_ms").get<unsigned>()) * 1000000ull;
+            const uint64_t slot = c.at("start_host_ns").get<uint64_t>() + switch_after_ * stride;
+            quiet_from_ = slot + 1000000000ull, quiet_to_ = slot + stride - 300000000ull;
+        }
         if (scheduled_) {
             first_ = c.at("first_host_ns");
             count_ = c.at("count");
@@ -173,10 +181,24 @@ class LocalMeasurement {
         return {{"duration_ms", outputs_ * (ms + 1000)}};
     }
 
+    // A switching shell's microphone may stop while the route changes. Inside
+    // the silent slot, where nothing plays, the break becomes silence so the
+    // recording keeps its time line; anywhere else it is a discontinuity.
     void capture(const float *in, uint32_t frames, uint64_t host) {
         capturing_ = true;
         if (armed_.load() && frames) {
+            const uint64_t rate = std::max<uint32_t>(input_rate_, 1);
+            if (next_host_ && host > next_host_ + 2000000 && host < quiet_to_ && next_host_ >= quiet_from_) {
+                static const std::array<float, 2 * 256> zeros{};
+                uint64_t missing = (host - next_host_) * rate / 1000000000ull, at = next_host_;
+                while (missing) {
+                    const uint32_t n = uint32_t(std::min<uint64_t>(missing, 256));
+                    mic_.push(zeros.data(), n, at, -1, input_rate_);
+                    at += n * 1000000000ull / rate, missing -= n;
+                }
+            }
             mic_.push(in, frames, host, -1, input_rate_);
+            next_host_ = host + frames * 1000000000ull / rate;
             hearing_.store(true);
         }
         capturing_ = false;
@@ -208,8 +230,10 @@ class LocalMeasurement {
         const unsigned played = scheduled_ ? playing_ : outputs_;
         if (!complete || std::find(starts_.begin(), starts_.begin() + played, 0) != starts_.begin() + played)
             fail("missing microphone or speaker callbacks");
-        if (gap || r.dropped_frames || r.discontinuities || r.rate_changed)
-            fail("interrupted local measurement");
+        if (gap) fail("interrupted local measurement: the speaker's timing jumped");
+        if (r.dropped_frames) fail("interrupted local measurement: the microphone dropped frames");
+        if (r.rate_changed) fail("interrupted local measurement: the microphone's sample rate changed");
+        if (r.discontinuities) fail("interrupted local measurement: the microphone stopped outside the silent slot");
         if (scheduled_) analysis_ = std::async(std::launch::async, analyse, r, inputs_, first_, count_, stride_ms_);
         return {{"first_host_ns", r.first_host_ns}, {"frames", r.frames}, {"clipped", r.clipped},
                 {"output_host_ns", std::vector<uint64_t>(starts_.begin(), starts_.begin() + played)}};

@@ -38,7 +38,9 @@ receive_record(Author,Id,#{<<"detected">> := Good,<<"total">> := Total,<<"clippe
     [gen_server:cast(ba_session_scope:ref(ba_session_device_handler),{calibration_peer,Id,Author,A})
      || {ok,A} <- [maps:find(<<"arrivals">>,V)]],
     report(Author,Good,Total,Clips);
-receive_record(Author,_,#{<<"failed">> := Text}) -> notice(Author,["Calibration failed. ",Text]);
+receive_record(Author,Id,#{<<"failed">> := Text}) ->
+    gen_server:cast(ba_session_scope:ref(ba_session_device_handler),{calibration_peer,Id,Author,failed}),
+    notice(Author,["Calibration failed. ",Text]);
 receive_record(Author,Id,#{<<"members">> := Members}) ->
     case ba_session:published_status() of
         #{state := authorized,id := Self} when Author=/=Self ->
@@ -182,11 +184,12 @@ arm(#{<<"start_ms">> := Start,<<"stack">> := Stack}=Plan,#{id := Id,self := Self
     Onboard=#{Device => M || [Device,_,M,_] <- Stack},
     maybe
         [{K,W}] ?= [{C,X} || [D,C,_,X] <- Stack,D=:=Self],
-        true ?= K=<N,
+        ok ?= check(K=<N,io_lib:format("The plan has ~B outputs for this Device, but its audio device now has ~B.",[K,N])),
         {ok,#{internal_ns := Host,session_ns := Now}} ?= ba_audio_engine:command(E,#{op => clock}),
-        true ?= is_integer(Now),
+        ok ?= check(is_integer(Now),"The audio clock has no Session time yet."),
         Remaining=Start-Now div 1000000,
-        true ?= (Remaining>300 andalso Remaining=<5000),
+        ok ?= check(Remaining>300 andalso Remaining=<5000,
+                    io_lib:format("The round starts in ~B ms by this Device's clock; it must be 300 to 5000 ms away.",[Remaining])),
         First=Host+Start*1000000-Now,
         Offset=length(lists:takewhile(fun({D,_}) -> D=/=Self end,Slots)),
         Dir=filename:join(filename:basedir(user_cache,"beam-audio"),"round-"++binary_to_list(maps:get(id,S))++"-"++binary_to_list(Self)),
@@ -211,7 +214,7 @@ arm(#{<<"start_ms">> := Start,<<"stack">> := Stack}=Plan,#{id := Id,self := Self
         end
     else
         [] -> fail(S,<<"No slot assigned.">>);
-        false -> fail(S,<<"Clock unavailable, schedule outside the start window, or outputs changed.">>);
+        {ok,_} -> fail(S,<<"The audio clock gave no reading.">>);
         {error,Reason} when is_atom(Reason) -> fail(S,list_to_binary(file:format_error(Reason)));
         {error,Reason} -> fail(S,Reason);
         _ -> fail(S,<<"Output count changed.">>)
@@ -256,6 +259,9 @@ complete(Pairs,#{self := Self,slots := Slots,onboard := Onboard,format := Format
     report(Self,Good,length(Results),Clips),
     {stop,normal,S}.
 
+check(true,_) -> ok;
+check(false,Why) -> {error,iolist_to_binary(Why)}.
+
 report(Device,Good,Total,Clips) ->
     notice(Device,io_lib:format("finished Session calibration. ~B/~B paths detected, ~B clipped samples.",
                                 [Good,Total,Clips])).
@@ -270,13 +276,20 @@ results() ->
             catch exit:_ -> null end,
     #{local => read_local(),session => with_peers(Session)}.
 
+%% A member that failed the round played nothing: its slots are silence,
+%% so none of them counts as heard, here or in what other members heard.
 with_peers({#{round := Id,pairs := Pairs}=Result,Peers}) ->
+    Round=maps:get(Id,Peers,#{}),
+    Failed=[D || D := failed <- Round],
     Outputs=#{Slot => {D,Ch,maps:get(onboard,P,true)} || #{slot := Slot,output_device := D,output_channel := Ch}=P <- Pairs},
     Heard=fun(Arrivals) ->
         [#{slot => Slot,output_device => D,output_channel => Ch,onboard => On,arrival_ms => Us/1000,ir_snr_db => SNR}
-         || [Slot,Us,SNR] <- Arrivals,{D,Ch,On} <- [maps:get(Slot,Outputs,none)]]
+         || [Slot,Us,SNR] <- Arrivals,{D,Ch,On} <- [maps:get(Slot,Outputs,none)],not lists:member(D,Failed)]
     end,
-    Result#{peers => [#{device => Device,pairs => Heard(A)} || {Device,A} <- lists:sort(maps:to_list(maps:get(Id,Peers,#{})))]};
+    Own=[case lists:member(D,Failed) of true -> P#{detected => false,failed => true}; false -> P end
+         || #{output_device := D}=P <- Pairs],
+    Result#{pairs => Own,failed => Failed,
+            peers => [#{device => Device,pairs => Heard(A)} || {Device,A} <- lists:sort(maps:to_list(Round)),A=/=failed]};
 with_peers(_) -> null.
 read_local() ->
     case file:read_file(filename:join([os:getenv("HOME"),".beamaudio","calibration.json"])) of

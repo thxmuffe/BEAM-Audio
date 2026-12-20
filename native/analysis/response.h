@@ -77,7 +77,10 @@ inline Response response(const std::vector<float> &y, uint32_t rate, double f1, 
     double noise = 0;
     size_t count = 0;
     for (size_t k = direct > rate / 5 ? direct - rate / 5 : 0; k + rate / 50 < direct; ++k) noise += h[k] * h[k], ++count;
-    noise = count ? std::sqrt(noise / double(count)) : 0;
+    // A peak at the window's start (a silent slot, or a stray click) has no
+    // noise to compare with: under 10 ms of it gives no reading.
+    if (count < rate / 100) return {std::move(h), strongest, direct, fraction, 0};
+    noise = std::sqrt(noise / double(count));
 
     const double snr = 20 * std::log10(std::max(std::abs(h[direct]), 1e-12) / std::max(noise, 1e-12));
     return {std::move(h), strongest, direct, fraction, snr};
