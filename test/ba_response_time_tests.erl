@@ -103,6 +103,41 @@ warmup_extension_is_bounded_test() ->
         expect_response(784)
     end) end).
 
+fast_filters_a_single_slow_batch_before_gossip_test() ->
+    true=register(ba_watch,self()),
+    try with_state(fun(S) ->
+        Fast=S#{margin := 50,offset_ms := 60},
+        A=local_report_ms(250,10,Fast),
+        B=local_report_ms(250,3800,A),
+        C=local_report_ms(250,10,B),
+        receive {'$gen_cast',{report,_,_}} -> error(spike_published) after 0 -> ok end,
+        D=local_report_ms(250,300,C),
+        _=local_report_ms(250,300,D),
+        receive {'$gen_cast',{report,250,Sum}} -> ?assertEqual(ns(250*300),Sum)
+        after 0 -> error(sustained_delay_ignored) end
+    end) after unregister(ba_watch) end.
+
+fast_rejects_cached_reports_from_before_selection_test() ->
+    with_membership(fun() -> with_state(fun(S) ->
+        Now=now_ms(),
+        {noreply,Fast}=ba_response_time:handle_cast({setting,{1500,true,Now,true},true,50},S),
+        ?assertEqual({noreply,Fast},report_ms(<<"one">>,250,3800,Now-1,Fast)),
+        Cached=ba_fold:merge([ba_fold:batch(1,ns(3800),Now-1),ba_fold:batch(1,ns(50),Now+1)]),
+        ?assertEqual({noreply,Fast},ba_response_time:handle_cast({folded,<<"peer">>,Cached},Fast)),
+        expect_no_response()
+    end) end).
+
+fast_recovers_from_an_inflated_budget_test() ->
+    with_membership(fun() -> with_state(fun(S) ->
+        Fast=S#{margin := 50,offset_ms := 5063,warming := false},
+        {noreply,A}=report_ms(<<"one">>,250,243,now_ms(),Fast),
+        {down,Timer,Started}=maps:get(analysis,A),
+        ?assert(erlang:read_timer(Timer)=<10000),
+        {noreply,B}=report_ms(<<"one">>,250,243,Started+6000,A),
+        finish(Timer,B),
+        expect_response(round(1.2*ba_response_time:target(ns(243),50)))
+    end) end).
+
 emergency_bypasses_warmup_test() ->
     with_membership(fun() -> with_state(fun(S) ->
         {noreply,A}=report_ms(<<"one">>,1,2000,now_ms(),S),

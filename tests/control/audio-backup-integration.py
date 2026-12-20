@@ -36,10 +36,13 @@ def main():
     selection.add_argument("--automatic-calibration", action="store_true", help="capture-only controller: 350 ms then Automatic, including repeated selection")
     parser.add_argument("--response-ms", type=int, default=200)
     parser.add_argument("--shared-gap", action="store_true", help="interrupt two primaries together after the 150 ms all-on-air check")
+    parser.add_argument("--fast", action="store_true", help="switch all five broadcasters from a fixed response to Fast")
     parser.add_argument("--recovery-fraction", type=float, default=.2)
     parser.add_argument("--packet-wait-experiment", action="store_true", help="enable interruptible waits up to half the recovery threshold")
     parser.add_argument("--packet-batch-ms", type=int, default=20, help="maximum receive batching window; 0 wakes for every arrival")
     args = parser.parse_args()
+    if args.fast and not args.all_on_air:
+        parser.error("--fast requires --all-on-air")
     if args.shared_gap and not (args.all_on_air and args.response_ms == 150 and args.recovery_fraction == .2):
         parser.error("--shared-gap requires --all-on-air --response-ms 150 and the default recovery fraction")
     if args.stream_sweep and args.response_ms != 200:
@@ -273,6 +276,24 @@ def main():
             print(f"PASS: {name} received all {count} sources including itself at {args.response_ms} ms", flush=True)
         if args.shared_gap:
             shared_gap(after)
+        if args.fast:
+            call(names[0], "offset", offset_ms="fast")
+            readings = []
+            deadline = time.monotonic() + 25
+            while time.monotonic() < deadline:
+                policy = call(names[0], "snapshot")["clock"]["offset_policy"]
+                assert policy["automatic"] and policy["margin"] == 50, policy
+                readings.append(policy["offset_ms"])
+                time.sleep(1)
+            print(f"Fast response times (ms): {readings}", flush=True)
+            assert max(readings) <= args.response_ms and readings[-1] < args.response_ms, readings
+            for name, device in sample().items():
+                initial = {s["ssrc"]: s["packets"] for s in after[name]["speakers"]}
+                assert len(device["speakers"]) == count, name
+                for s in device["speakers"]:
+                    assert s["fresh"] and s["packets"] > initial[s["ssrc"]], (name, s["ssrc"])
+                    assert s["delay_ms"] == readings[-1], (name, s["delay_ms"], readings)
+            print(f"PASS: all {count**2} paths followed Fast at {readings[-1]} ms", flush=True)
 
     count = 30 if args.safe_decrease else 10 if args.stream_sweep else 5 if args.all_on_air else 4
     names = ["sender"] + [f"listener-{i}" for i in range(1, count)]

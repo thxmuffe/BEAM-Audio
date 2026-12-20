@@ -1,5 +1,32 @@
 # Current implementation and validation
 
+**Handoff, 2026-12-20.** Route stability and Fast passed local checks.
+The staged builds were isolated from the running Session. Deployment and
+the [five-Device hardware check](PLAN.md#five-simultaneous-broadcasts--2026-12-20)
+remain pending. No new per-channel compensation or live `/sync` command
+was implemented in this work.
+
+## Fast response time — 2026-12-20
+
+The saved Session readings reached 5063 ms and stayed there while the
+displayed average fell to 243 ms. The writer followed the highest fresh
+listener mean. One bad batch could trigger an increase, while a decrease
+needed two minutes of very low readings from at least two listeners.
+The historical data cannot identify which listener triggered each rise.
+
+Fast now filters each listener's latest three batches before gossip, ignores
+cached reports older than selection and allows a decrease after ten seconds
+of confirmed headroom. It keeps the existing margin and 20% headroom.
+Update every participating Erlang runtime. An older listener can still send
+unfiltered measurements.
+
+Both regression cases failed before the change. All 31 response-time tests
+passed afterwards. The CLI preset test passed. Five synthetic broadcasters
+on one Mac switched from 150 ms to Fast during a 25-second observation.
+All 25 paths settled at 60 ms. Each repositioned once during the reduction,
+with no new missing frames, late packets or primary changes. Silent outputs
+cannot establish audible quality or reproduce the original hardware timing.
+
 ## Route stability — 2026-12-20
 
 The [standby decision](../src/cli/README.md#when-a-primary-goes-quiet)

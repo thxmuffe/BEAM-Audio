@@ -197,6 +197,10 @@ start the interruptions within 25 ms of one another on the engine clock.
 Compare with `--primary-switch-only --response-ms 150`, which blocks a
 single primary for five seconds and requires a real promotion.
 
+Append `--fast` to the 150 ms all-on-air check to select Fast and sample
+the setting for 25 seconds. On loopback it should settle below 150 ms
+and all 25 native paths must follow it and continue receiving packets.
+
 ### Safe decrease after departures
 
 Run `python3 tests/control/audio-backup-integration.py --safe-decrease`

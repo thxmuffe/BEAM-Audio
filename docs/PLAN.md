@@ -1,6 +1,6 @@
 # Current plan
 
-Updated 2026-12-19. See [progress and validation](PROGRESS.md) for completed
+Updated 2026-12-20. See [progress and validation](PROGRESS.md) for completed
 work, [design](DESIGN.md) for the architecture and [CLI usage](../src/cli/README.md)
 for reproducible checks.
 
@@ -32,6 +32,13 @@ updated CLI Device and confirm closing Monitor leaves playback uninterrupted.
 
 ### Five simultaneous broadcasts — 2026-12-20
 
+**Resume with the physical Session.** Rebuild the native engine and Erlang
+runtime together on all participating Devices. Start four broadcasts, add
+the fifth, then switch from a fixed 150 ms to Fast. Compare readings
+before and after each change and again after Fast settles. Listen for
+interruptions at both transitions. The 60 ms loopback result is a reference
+only. Hardware may need a larger budget.
+
 1. **Implemented and tested locally.** Bound recovery across sequence wrap,
    report a silent selected connection to standby routing, and separate
    media freshness from playback deadlines. Discard old measurement windows
@@ -45,14 +52,20 @@ updated CLI Device and confirm closing Monitor leaves playback uninterrupted.
    Verify failover without rebuilding unrelated streams. Track
    arrival, authentication, decode and playback progress separately on
    Mac Web → ThinkPad. An open connection alone does not establish health.
-3. Trace the listener and source behind Fast rising from 150 to 5063 ms.
-   Compare the local Mac capture timestamp, output lead and read position
-   before and after the change. Check stale reports and the lower-budget
-   timer before tuning margins. Repeat with automatic timing on the
-   original mixed hardware.
+3. **Fast spike filtering and recovery tested locally.** Repeat on mixed
+   hardware with updated listeners and writer. If Fast climbs again, compare
+   the writer's slowest fresh mean with each listener's raw stream windows,
+   output lead and capture timestamps. Check audibility of the reposition
+   when lowering the budget. The original source of the peaks remains unknown.
 4. If the earlier apparent receiver restart recurs, compare connection
    attempt IDs and stream incarnations. Keep acoustic output correction
    separate from the Session presentation budget.
+5. **Pending after hardware verification.** Trace microphone capture and
+   speaker output latency compensation per mono channel. Check for missing
+   or double corrections before changing scheduling.
+6. **Proposed experiment.** Try `/sync` with scheduled chirps and recording
+   windows during playback. Measure residual speaker timing errors before
+   enabling automatic corrections.
 
 ### Acoustic calibration and physical positions
 

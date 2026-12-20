@@ -33,6 +33,7 @@
 -define(CALIBRATION_REFRESH_MS,1000).
 -define(WARMUP_MS,5000).
 -define(DECREASE_MS,120000).
+-define(FAST_DECREASE_MS,10000).
 -define(EXCESS,0.15).
 -define(DECREASE_LIMIT,0.70).
 -define(HEADROOM,1.20).
@@ -223,7 +224,8 @@ handle_cast({setting,{Ms,Auto,Revision,Ready},Writer,Margin},S) ->
     %% was already selected: a new revision that leaves it unchanged. Re-evaluate from fresh observations every time.
     Reset=Auto andalso (not maps:get(automatic,S) orelse (Revision=/=maps:get(revision,S) andalso Ms=:=maps:get(offset_ms,S))),
     Armed=case Reset of
-        true -> cancel_analysis(Updated#{warming := true,observations := ba_observations:new(infinity)});
+        true -> cancel_analysis(maps:remove(fast_batches,Updated#{warming := true,selected_at => Revision,
+                                                    observations := ba_observations:new(infinity)}));
         false -> Updated
     end,
     Collect=case {Reset,Changed} of
@@ -239,6 +241,11 @@ handle_cast({setting,{Ms,Auto,Revision,Ready},Writer,Margin},S) ->
         _ -> Collect
     end,
     {noreply,save(adjust(Measured))};
+%% Replayed observations and cached subtrees can outlive a Fast selection.
+handle_cast({reported,_,#{<<"revision">> := At}},#{margin := 50,selected_at := Start}=S) when At<Start ->
+    {noreply,S};
+handle_cast({folded,_,#{oldest := At}},#{margin := 50,selected_at := Start}=S) when At<Start ->
+    {noreply,S};
 handle_cast({reported,Author,#{<<"count">> := N,<<"sum_ns">> := Sum,<<"revision">> := Rev}},S) ->
     {noreply,save(adjust(observe(Author,{N,Sum},Rev,S)))};
 %% The writer reads a summary as it reads listeners; any other Device has no use for it.
@@ -248,7 +255,7 @@ handle_cast({folded,_,_},S) -> {noreply,S};
 handle_cast({forget_peer,Peer},#{observations := Observations}=S) ->
     {noreply,S#{observations := Observations#{entries := maps:remove({fold,Peer},maps:get(entries,Observations))}}};
 handle_cast(network_changed,S) ->
-    {noreply,request_measure(discard,S#{settle_until := now_utc()+?SETTLE_MS})};
+    {noreply,request_measure(discard,maps:remove(fast_batches,S#{settle_until := now_utc()+?SETTLE_MS}))};
 handle_cast({activity,Pid,Known,Active,Failed},#{receiver := Receiver}=S) ->
     Next=case Receiver of
         {Pid,_} -> S;
@@ -326,7 +333,7 @@ calibration_reports(#{automatic := true}=S) ->
 calibration_reports(S) -> S#{calibration_until => undefined}.
 stop(#{timer := Timer}=S) ->
     cancel_report_timer(Timer),
-    maps:remove(last_sent,S#{trickle := undefined,timer := undefined}).
+    maps:without([last_sent,fast_batches],S#{trickle := undefined,timer := undefined}).
 schedule(#{trickle := undefined}=S) -> S;
 schedule(#{trickle := T,timer := Old}=S) ->
     cancel_report_timer(Old),
@@ -340,38 +347,58 @@ cancel_report_timer({_,Timer}) -> erlang:cancel_timer(Timer).
 %% This Device's newest batch, kept locally. While the network settles the
 %% batch is measured and discarded. During a bounded Automatic calibration
 %% window all listeners share fresh measurements, including healthy ones, so
-%% a capture-only writer can choose the initial budget. Afterwards only
-%% overages and excess headroom are shared.
+%% a capture-only writer can choose the initial budget.
 report(Measurement,S) ->
     case {Measurement,now_utc() < maps:get(settle_until,S)} of
         {{0,_},_} -> S;
         {_,true} -> S;
-        {{Count,Sum},false} ->
-            Rev=max(now_utc(),maps:get(report_revision,S)+1),
-            Mean=Sum/Count,Now=now_ms(),
-            Target=target(Mean,maps:get(margin,S,100)),
-            Current=effective_offset(S),
-            Help=Target>Current,
-            Excess=Mean/1000000 < Current*?EXCESS,
-            Calibrating=case maps:get(calibration_until,S,undefined) of
-                Until when is_integer(Until) -> Now<Until;
-                _ -> false
-            end,
-            Refresh=case Calibrating of true -> ?CALIBRATION_REFRESH_MS;false -> ?REPORT_REFRESH_MS end,
-            Send=maps:get(automatic,S) andalso (Help orelse Excess orelse Calibrating) andalso case maps:get(last_sent,S,undefined) of
-                undefined -> true;
-                {Previous,At,_} -> abs(Mean-Previous)>=?REPORT_CHANGE_NS orelse Now-At>=Refresh
-            end,
-            Next=case Send of
-                true ->
-                    Sent=case maps:get(last_sent,S,undefined) of undefined -> 1;{_,_,N0} -> N0+1 end,
-                    ba_watch:report(Count,Sum),
-                    S#{last_sent => {Mean,Now,Sent}};
-                false -> S
-            end,
-            observe(maps:get(self,S),{Count,Sum},Rev,Next#{report_revision := Rev})
+        {Batch,false} -> sample(Batch,S)
     end.
 
+%% Fast filters here, before a neighbour can fold a transient peak into
+%% several reports. Use the actual batch with the median mean. With just
+%% two batches choose the lower one, so a rise needs two measurements.
+sample({Count,Sum}=Batch,#{automatic := true,margin := 50}=S) ->
+    Now=now_ms(),
+    Recent=[{At,B} || {At,B} <- maps:get(fast_batches,S,[]),Now-At=< ?FRESH_MS],
+    Current={Sum/Count,Batch},
+    Next=S#{fast_batches => [{Now,Current}|lists:sublist(Recent,1)]},
+    case lists:sort([Current|[B || {_,B} <- Recent]]) of
+        [_] -> Next;
+        [{_,Lower},_] -> publish_batch(Lower,Next);
+        [_,{_,Median},_] -> publish_batch(Median,Next)
+    end;
+sample(Batch,S) -> publish_batch(Batch,S).
+
+publish_batch({Count,Sum},S) ->
+    Rev=max(now_utc(),maps:get(report_revision,S)+1),
+    Mean=Sum/Count,Now=now_ms(),
+    Target=target(Mean,maps:get(margin,S,100)),
+    Current=effective_offset(S),
+    Help=Target>Current,
+    %% While Fast can decrease, refresh healthy listeners too. Otherwise
+    %% only the quickest listeners would be heard when the timer expires.
+    RefreshNeeded=case maps:get(margin,S,100) of
+        50 -> floor_ms(50)<Current*?DECREASE_LIMIT;
+        _ -> Mean/1000000 < Current*?EXCESS
+    end,
+    Calibrating=case maps:get(calibration_until,S,undefined) of
+        Until when is_integer(Until) -> Now<Until;
+        _ -> false
+    end,
+    Refresh=case Calibrating of true -> ?CALIBRATION_REFRESH_MS;false -> ?REPORT_REFRESH_MS end,
+    Send=maps:get(automatic,S) andalso (Help orelse RefreshNeeded orelse Calibrating) andalso case maps:get(last_sent,S,undefined) of
+        undefined -> true;
+        {Previous,At,_} -> abs(Mean-Previous)>=?REPORT_CHANGE_NS orelse Now-At>=Refresh
+    end,
+    Next=case Send of
+        true ->
+            Sent=case maps:get(last_sent,S,undefined) of undefined -> 1;{_,_,N0} -> N0+1 end,
+            ba_watch:report(Count,Sum),
+            S#{last_sent => {Mean,Now,Sent}};
+        false -> S
+    end,
+    observe(maps:get(self,S),{Count,Sum},Rev,Next#{report_revision := Rev}).
 %% The writer tells the Session in one record what the listeners add up to, when it changes, at most every 10 s.
 publish_delays(#{writer := true,automatic := true,observations := O}=S) ->
     case {ba_observations:listeners(O),ba_observations:slowest(O,now_utc()-?FRESH_MS),measured(S)} of
@@ -394,7 +421,7 @@ observe(Author,Value,Rev,#{observations := Old}=S) ->
     Now=now_utc(),
     %% A gap in evidence from any known listener breaks continuity.
     Next=case maps:get(analysis,S) of
-        {down,_,_} -> case all_fresh(Old,Now) of true -> S;false -> cancel_analysis(S) end;
+        {down,_,_} -> case continuous(Old,Now,S) of true -> S;false -> cancel_analysis(S) end;
         _ -> S
     end,
     Next#{observations := ba_observations:prune(New,?HALF_LIFE_MS,Now,?PRUNE_BELOW)}.
@@ -452,13 +479,22 @@ consider_decrease(Target,Current,S) ->
     case can_lower(Target,Current,S) of
         false -> cancel_analysis(S);
         true when map_get(analysis,S)=:=undefined ->
-            Delay=ba_settings:app(response_decrease_ms,?DECREASE_MS),
+            Default=case maps:get(margin,S,100) of 50 -> ?FAST_DECREASE_MS;_ -> ?DECREASE_MS end,
+            Delay=ba_settings:app(response_decrease_ms,Default),
             start_analysis(down,Delay,S);
         true -> S
     end.
 
+%% Fast tracks the fresh maximum. An inactive listener must not restart
+%% the decrease timer on every report from a remaining listener.
+continuous(Obs,Now,#{margin := 50}) -> ba_observations:slowest(Obs,Now-?FRESH_MS)=/=undefined;
+continuous(Obs,Now,_) -> all_fresh(Obs,Now).
+
 all_fresh(Observations,Now) -> ba_observations:all_fresh(Observations,Now-?FRESH_MS).
 
+can_lower(Target,Current,#{margin := 50,requested := undefined}) ->
+    Target<Current*?DECREASE_LIMIT;
+can_lower(_,_,#{margin := 50}) -> false;
 can_lower(Target,Current,#{observations := Obs}=S) ->
     ba_observations:listeners(Obs)>=2 andalso
     Target<Current*?DECREASE_LIMIT andalso all_fresh(Obs,now_utc()) andalso
@@ -488,6 +524,7 @@ finish_analysis(Phase,Started,#{writer := true,automatic := true,ready := true}=
                     Floor=ba_settings:app(test_calibration_floor_ms,0),
                     request(min(?MAX_MS,max(Floor,round(Peak*?HEADROOM))),Next);
                 down -> case can_lower(Target,Current,S) of
+                    true when map_get(margin,S)=:=50 -> request(round(Target*?HEADROOM),Next);
                     true -> request(Target,Next);
                     false -> Next
                 end

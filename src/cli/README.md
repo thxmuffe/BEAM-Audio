@@ -289,13 +289,14 @@ exits 0: per-Device and total
 accumulated since each stream began. Devices on older builds report 0 for
 `primary_changes`.
 
-Selecting Automatic always starts a fresh Response-time calibration at 1500 ms,
-even if it is already selected. Listening Devices briefly share fresh timing
-summaries so a controller that only captures audio can lower the setting. The
-normal Automatic floor is 400 ms; the initial analysis takes five seconds once
-fresh measurements arrive, and later decreases require ten seconds of stability.
-Healthy reporting returns to quiet after the bounded 16-second collection window.
-Manual settings stay pinned. Rebuild participating runtimes to use this behaviour.
+Selecting Fast, Automatic or Safe starts a fresh calibration at the current
+Response time. Fast filters isolated spikes on each listening Device before
+sharing measurements. Compare `clock.offset_policy.slowest_fresh_ms` on
+the writer with the Session average `measured_ms`. The slowest fresh mean
+drives the target. Fast can lower the setting after ten seconds of sustained
+headroom, including with just one listener. Automatic and Safe retain their
+two-minute decrease rule. Manual settings stay pinned. Rebuild participating
+Erlang runtimes to apply the filter on every listener.
 
 > Design note: commands act on the local Device by default; naming a Device
 > (`--devicename`, later `--deviceid`) is meant to target any other Device that

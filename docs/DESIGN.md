@@ -253,7 +253,7 @@ plus the Response time.
 - New Sessions start Automatic at 1,500 ms. OpenSound offers Fast, Safe, 150 ms, 3 s
   and 10 s; plain Automatic (margin 100) stays in the API and CLI, and a Session nobody has set
   yet shows no choice.
-- Every selection of Fast, Automatic or Safe starts a fresh calibration at 1,500 ms,
+- Every selection of Fast, Automatic or Safe starts a fresh calibration at the current setting,
   including selecting it again while it is already active. Old calibration samples are cleared.
 - Fixed settings keep delay measurements local. Adaptive modes collect
   initial samples for up to 20 seconds. The writer waits at least five
@@ -263,17 +263,24 @@ plus the Response time.
   fresh evidence. Use the highest target seen plus 20% within the ceiling.
   If measured delay reaches 90% of the current budget during warmup,
   increase immediately and end calibration.
-  After calibration listeners report only a target above the current budget
+  After calibration Automatic and Safe listeners report only a target above the current budget
   or a mean delay strictly below 15% of it. Similar reports refresh after
   six seconds. The existing packet count and summed delay carry both cases.
 - The slowest fresh listener mean `d` gives a target of `d + margin`, with
   `margin = 300 × ln(1 + d/200) × P/100` ms. Floors are 50 ms for Fast,
   200 ms for Safe and 400 ms for plain Automatic. The ceiling is 10 s.
-- Raise immediately to 120% of the target within the ceiling. After warmup,
-  lower only after two continuous minutes with a target below 70% of the
+- Fast filters each listener's measurements before sharing or combining them.
+  Wait for two batches, take the lower mean, then take the median of the
+  latest three fresh batch means. Discard reports from before selection.
+  While the budget can decrease, healthy listeners also refresh their
+  reports so the slowest listener stays represented.
+- Raise to 120% of the target within the ceiling. After warmup, Fast lowers
+  to 120% of the current target after ten seconds below 70% of the budget.
+  This requires a newer fresh measurement and works with one listener.
+  Automatic and Safe lower only after two continuous minutes with a target below 70% of the
   setting and excess reports from at least two listeners. All tracked
   listeners must qualify with samples at most 12 seconds old. Missing
-  evidence resets the timer. Single-listener sessions retain the calibrated
+  evidence resets the timer. In those two modes single-listener sessions retain the calibrated
   setting unless an increase or explicit recalibration is needed.
 - The grant holder with the lowest Device ID writes automatic changes. If it is offline,
   Automatic holds its last value.
