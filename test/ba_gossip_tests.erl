@@ -1051,4 +1051,4 @@ calibration_failure_record_test() ->
     ?assertEqual(ok,Check(Done)),
     ?assertError(_,Check(Done#{<<"arrivals">> := [[1,-21270,68]]})),
     ?assertError(_,Check(Done#{<<"arrivals">> := [[1,-21270,68],[4,0,50]]})),
-    ?assertError(_,Check(Done#{<<"arrivals">> := [[1,-21270,68],[2,250000,50]]})).
+    ?assertError(_,Check(Done#{<<"arrivals">> := [[1,-21270,68],[2,1250000,50]]})).

@@ -1,5 +1,28 @@
 # Current implementation and validation
 
+## Bluetooth speakers in Session rounds — 2026-12-20
+
+An iPhone on a Bluetooth speaker pair arrived about 568 ms after its predicted
+time (iOS under-reports the speaker's latency by about 585 ms), so both outputs
+were heard at 38–40 dB above the noise but marked not detected by the 200 ms
+limit. Session rounds now count arrivals within 1.2 s. Each slot's analysis
+window runs 1.2 s past its sweep instead of 0.3 s, and only its first 1.5 s
+is searched for the direct sound, so the next slot's sweep (3.5 s later)
+cannot be taken for it. Devices record 1.5 s after the last sweep. Shared
+arrivals may now be up to 1.2 s. The local `--calibrate` keeps its 200 ms.
+Every Device needs the new build: an older one rejects arrivals over 200 ms.
+Not checked: a physical round with the Bluetooth speakers.
+
+## iPhone output to Bluetooth while recording — 2026-12-20
+
+With its microphone on, the iPhone's audio session is play-and-record, which
+kept the built-in speaker even with a Bluetooth speaker connected. It now
+also allows Bluetooth A2DP: output goes to the speaker in stereo and the
+iPhone's own microphone stays in use. iOS follows the speaker connecting and
+disconnecting; the shell already reads the new output latency on each route
+change. Verified: the iPhone app builds. Not checked: a physical iPhone with
+a Bluetooth speaker, and how accurately iOS reports its latency.
+
 ## Space view: positions from two-way arrivals — 2026-12-20
 
 OpenSound's Space view now places what a Session round measured, in

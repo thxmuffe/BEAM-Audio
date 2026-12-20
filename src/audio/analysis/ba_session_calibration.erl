@@ -172,7 +172,8 @@ arm(#{<<"start_ms">> := Start,<<"stack">> := Stack}=Plan,#{id := Id,self := Self
                first_host_ns => First,count => length(Slots),start_host_ns => First+Offset*?STRIDE*1000000,stride_ms => ?STRIDE},
         case ba_audio_engine:command(E,Play) of
             {ok,_} ->
-                Duration=Remaining+(length(Slots)-1)*?STRIDE+?SWEEP+750,
+                %% The last slot's analysis window ends 1.2 s after its sweep.
+                Duration=Remaining+(length(Slots)-1)*?STRIDE+?SWEEP+1500,
                 erlang:send_after(Duration,self(),stop),
                 notice(Self,io_lib:format("is recording ~B Devices, ~B mono outputs.",[length(Stack),length(Slots)])),
                 {noreply,S#{path => Path,slots => Slots,start => Start}};
@@ -211,7 +212,7 @@ notice(Self,Text) -> ba_chat:notice(calibration,Self,iolist_to_binary(Text),info
 complete(Pairs,#{self := Self,slots := Slots,format := Format,recording := Recording,id := Id,start := Start}=S) ->
     Results=[begin
         {Device,Ch}=lists:nth(Index,Slots),
-        P#{output_device => Device,output_channel => Ch,detected => SNR>=20 andalso abs(Delay)<200}
+        P#{output_device => Device,output_channel => Ch,detected => SNR>=20 andalso abs(Delay)<1200}
     end || #{slot := Index,arrival_ms := Delay,ir_snr_db := SNR}=P <- Pairs],
     Snapshot=Format#{round => Id,device => Self,start_ms => Start,stride_ms => ?STRIDE,
                      recording => Recording,pairs => Results},

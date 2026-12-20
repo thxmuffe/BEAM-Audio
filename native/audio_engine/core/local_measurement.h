@@ -22,7 +22,11 @@ class LocalMeasurement {
     static json analyse(Recorder::Result r, unsigned inputs, uint64_t first, unsigned count, unsigned stride) {
         std::ifstream file(r.path, std::ios::binary);
         json pairs = json::array();
-        const size_t frames = r.rate * 46 / 10;
+        // From 0.3 s before each slot's expected arrival to 1.2 s after its
+        // 4 s sweep ends: a Bluetooth speaker can arrive over 0.5 s late. The
+        // next slot's sweep starts 3.5 s in, so only the first 1.5 s (up to
+        // 1.2 s late) is searched for this slot's direct sound.
+        const size_t frames = r.rate * 55 / 10;
         std::vector<float> block(frames * inputs), mono(frames);
         for (unsigned i = 0; i < count; ++i) {
             const double expected = (int64_t(first) - int64_t(r.first_host_ns)) * 1e-9 + i * stride / 1000.0;
@@ -32,7 +36,7 @@ class LocalMeasurement {
             if (!file.read(reinterpret_cast<char *>(block.data()), block.size() * sizeof(float))) fail("cannot read calibration");
             for (unsigned ch = 0; ch < inputs; ++ch) {
                 for (size_t j = 0; j < frames; ++j) mono[j] = block[j * inputs + ch];
-                auto response = acoustic::response(mono, r.rate, 20, 20000, 4000);
+                auto response = acoustic::response(mono, r.rate, 20, 20000, 4000, r.rate * 3 / 2);
                 const double onset = from + response.direct + response.fraction;
                 const size_t echo = response.strongest > response.direct ? response.strongest - response.direct : 0;
                 json bands = json::array();

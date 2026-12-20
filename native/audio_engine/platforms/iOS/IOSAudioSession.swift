@@ -15,7 +15,12 @@ final class IOSAudioSession {
         let session = AVAudioSession.sharedInstance()
         let recording = microphone || clients.values.contains { $0.microphone }
         let mixed = mixing || clients.values.contains { $0.mixing }
-        var options: AVAudioSession.CategoryOptions = recording ? [.defaultToSpeaker] : []
+        // Recording uses play-and-record, which keeps the built-in speaker
+        // unless Bluetooth is allowed. A2DP sends output to a Bluetooth speaker
+        // in stereo and keeps the iPhone's own microphone (.allowBluetooth would
+        // switch both to the 16 kHz headset profile). iOS then follows the
+        // speaker connecting and disconnecting; the shell reads the new latency.
+        var options: AVAudioSession.CategoryOptions = recording ? [.defaultToSpeaker, .allowBluetoothA2DP] : []
         if mixed { options.insert(.mixWithOthers) }
         try session.setCategory(recording ? .playAndRecord : .playback, mode: .default, options: options)
         try session.setActive(true)

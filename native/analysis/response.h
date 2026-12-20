@@ -35,7 +35,9 @@ struct Response {
     size_t strongest, direct;
     double fraction, snr;
 };
-inline Response response(const std::vector<float> &y, uint32_t rate, double f1, double f2, double ms) {
+// search: look for the direct sound only in the first frames of the response
+// (0: all of it), so a later sweep in the same window cannot win.
+inline Response response(const std::vector<float> &y, uint32_t rate, double f1, double f2, double ms, size_t search = 0) {
     const std::vector<float> x = signals::sweep(f1, f2, ms, rate);
     size_t n = 1;
     while (n < y.size() + x.size()) n <<= 1;
@@ -54,7 +56,7 @@ inline Response response(const std::vector<float> &y, uint32_t rate, double f1, 
     for (size_t k = 0; k < h.size(); ++k) h[k] = a[k].real() / double(n);
 
     size_t strongest = 0;
-    for (size_t k = 1; k < h.size(); ++k)
+    for (size_t k = 1, end = search ? std::min(search, h.size()) : h.size(); k < end; ++k)
         if (std::abs(h[k]) > std::abs(h[strongest])) strongest = k;
     const double top = std::abs(h[strongest]);
     size_t direct = strongest;

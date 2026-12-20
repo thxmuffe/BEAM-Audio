@@ -88,6 +88,9 @@ Chat `/calibrate` starts a separate neighbour round: the typing Device and
 its connected neighbours. Busy, observing or non-consenting neighbours count
 themselves out. Each ready Device records the full schedule and keeps its
 latest round in memory for this run only; nothing is written to disk.
+An output counts as detected with at least 20 dB above the noise and an
+arrival within 1.2 s of the predicted time, so a Bluetooth speaker's
+extra half second of latency is still measured.
 `beamaudio --calibrate --all` starts the same round from the command line,
 waits up to 120 s and prints this Device's result, or its failure from Chat.
 It waits up to 20 s more for the other members' arrivals. Under `peers` the
