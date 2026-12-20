@@ -278,6 +278,9 @@ class IOSShell final : public ba::Shell {
         return list;
     }
     bool switches_outputs() const override { return true; }
+    uint32_t onboard_reach_mm() override {
+        return UIDevice.currentDevice.userInterfaceIdiom == UIUserInterfaceIdiomPad ? 150 : 80;
+    }
     // The built-in speaker plays through the same output unit after the switch.
     uint32_t start_extra_output(size_t index, unsigned) override {
         return index == 1 ? uint32_t(AVAudioSession.sharedInstance.sampleRate) : 0;

@@ -1,5 +1,34 @@
 # Current implementation and validation
 
+## Each Device's own speaker reach — 2026-12-20
+
+Each Device now reports how far its own speakers are from its microphone, at
+most (`reach_mm`): the engine shell knows its hardware. An iPhone says 80 mm and
+an iPad 150; a Mac goes by its built-in speakers' name, 200 for a MacBook, 350
+for an iMac and 300 for other Macs; other shells say 150. The value travels in
+the stack entry and the plan (`[Device, outputs, onboard, switch, reach]`) and
+the round result lists it per Device. The Space view holds each Device's
+microphone and onboard outputs within its own reach of their centre instead of
+15 cm for all; a result without `reach_mm` keeps 15 cm.
+
+Verified: web app tests (96), including one where a phone's outputs come out
+more than three times tighter than the same points reported as 1 m apart; the
+engine files compile without warnings; gossip unit tests (54) and the Session
+calibration test pass. Not checked: the values against real hardware.
+
+## In-app Session graph and calibration tools — 2026-12-20
+
+ChatGPT, OpenRouter and Ollama can request three named tools through the
+native Chat bridge. The local Device collects the Session graph, submits
+`/calibrate` or returns the last Session round. Graph access follows Session
+membership. Each participant checks calibration permissions. No new grants
+or audio paths. A summary request cannot trigger another tool round.
+
+Nine JS tests and six Swift tests passed. Shared Apple code type-checked for
+iPhone. The four-Device simulated room check passed with a refusing neighbour,
+overlapping rounds and restored audio state. The user previously confirmed
+OpenRouter chat. Live model tool selection and app deployment remain untested.
+
 ## Private assistant in native OpenSound Chat — 2026-12-20
 
 Native Mac and iPhone Chat handles `/ai` before the Device send path.

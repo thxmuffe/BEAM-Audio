@@ -313,6 +313,19 @@ class MacShell final : public ba::Shell {
         return list;
     }
 
+    // From the built-in speakers' name: a MacBook's sit either side of the
+    // keyboard, an iMac's below the screen with the microphone above it.
+    uint32_t onboard_reach_mm() override {
+        for (AudioObjectID d : object_list(kAudioObjectSystemObject, address(kAudioHardwarePropertyDevices))) {
+            if (!builtin_output(d) || !device_channel_count(d, false)) continue;
+            const std::string name = device_name(d);
+            if (name.find("MacBook") != std::string::npos) return 200;
+            if (name.find("iMac") != std::string::npos) return 350;
+            return 300;
+        }
+        return 200;
+    }
+
     uint32_t start_extra_output(size_t index, unsigned group) override {
         if (index == 0 || index >= output_ids_.size()) return 0;
         const AudioObjectID device = output_ids_[index];

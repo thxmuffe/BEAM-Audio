@@ -136,6 +136,7 @@ class LocalMeasurement {
                       {"output_rate", output_rate_}, {"onboard", onboard_}};
         if (!outputs_info_.empty()) reply["outputs"] = outputs_info_;
         if (switches_ && group_count_.load() > 1) reply["switch_after"] = groups_[0].channels;
+        reply["reach_mm"] = shell.onboard_reach_mm();
         return reply;
     }
 

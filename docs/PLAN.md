@@ -6,7 +6,10 @@ for reproducible checks.
 
 ## Private assistant in native OpenSound Chat
 
-Check OpenRouter authorization and local Ollama separately with `/ai models`.
+Next check a tool-capable model in the rebuilt native app. Ask for the
+Session graph, compare it with Network, then request calibration and check
+the last saved round against Space. Verify a refusing neighbour stays out.
+Check local Ollama separately with `/ai models`.
 Next manual check — rebuild the Mac app and try `/ai login`, a question,
 `/ai devices`, an approved and a declined `/ai inspect 1`, then `/ai logout`.
 Confirm a second Device receives no private lines. Check browser return on
