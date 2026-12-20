@@ -137,6 +137,15 @@ scripts/cli/beamaudio call device --devicename Room --request '{"method":"calibr
 Session arrivals are relative to the scheduled output time and include
 clock and hardware offsets. OpenSound's Space view shows the same results.
 
+`offsets` gives, per Device ID, how many ms its playback output (channel 1,
+the route normal audio uses) plays later than the median Device in that
+round. Two-way readings cancel distances and microphone delays; a separate
+speaker counts as at its Device's position, which costs up to its distance
+from the Device (about 3 ms per metre). After each round, and again as other
+members' readings arrive, every Device sets its own `output_correction` to
+its offset; `applied` shows the value and the round it came from. A round
+measures playback without the correction, so each value replaces the last.
+
 
 ## Runtime measurements
 

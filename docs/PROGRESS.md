@@ -6,6 +6,25 @@ the [five-Device hardware check](PLAN.md#five-simultaneous-broadcasts--2026-12-2
 remain pending. No new per-channel compensation or live `/sync` command
 was implemented in this work.
 
+## Playback timing from calibration rounds — 2026-12-20
+
+Each Device now corrects its playback output from every Session round. The
+round's arrivals give each pair of Devices that both play and record their
+distance with every latency cancelled; the rest gives each output's lateness
+and each microphone's delay, by medians. A Device's offset is its channel-1
+lateness against the median Device. It is applied as `output_correction`
+after its own result and again as each member's readings arrive, and shown
+in OpenSound's Space view ("Playback timing") with the correction applied.
+The previous manual correction (−21 ms on the MacBook) is replaced by the
+first round.
+
+A unit test with known positions, latencies and microphone delays recovered
+160.1, −35.0 and 0.0 ms for an expected 160, −35 and 0 (the 0.1 ms is a
+separate speaker 0.5 m from its Device). A 30 ms wrong reading moved the
+other Devices by under 1.5 ms. Web tests passed, 105 of 105. Compiled to a
+scratch folder only: the CLI calibration test, extended to check offsets
+and the applied correction, has not run, and nothing was tried on hardware.
+
 ## Timing on 5 GHz with five broadcasts — 2026-12-20
 
 All Devices on air on 5 GHz. Router ping 5.5 ms; ThinkPad 10.2 ms, iPhone

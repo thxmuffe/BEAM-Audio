@@ -89,13 +89,14 @@ handle_cast({calibration,Author,Id,Value},S) ->
     ba_session_calibration:receive_record(Author,Id,Value),
     {noreply,S};
 %% The latest Session calibration round, in memory for this run only.
-handle_cast({calibration_result,Result},S) -> {noreply,S#{calibration_result => Result}};
+%% Each change corrects this Device's playback output from the round so far.
+handle_cast({calibration_result,Result},S) -> {noreply,correct_output(S#{calibration_result => Result})};
 %% Other members' arrivals, by round; a member's record may come before or
 %% after this Device's own result. Only the last few rounds are kept.
 handle_cast({calibration_peer,Id,Author,Arrivals},S) ->
     Rounds=maps:get(calibration_peers,S,[]),
     Round=proplists:get_value(Id,Rounds,#{}),
-    {noreply,S#{calibration_peers => lists:sublist([{Id,Round#{Author => Arrivals}}|proplists:delete(Id,Rounds)],4)}};
+    {noreply,correct_output(S#{calibration_peers => lists:sublist([{Id,Round#{Author => Arrivals}}|proplists:delete(Id,Rounds)],4)})};
 handle_cast(audio_changed,#{audio_worker := P}=S) -> ba_audio_worker:changed(P),{noreply,changed(S)};
 handle_cast(audio_input_changed,#{audio_worker := P}=S) -> ba_audio_worker:input_changed(P),{noreply,S};
 handle_cast(_,S) -> {noreply,S}.
@@ -241,3 +242,9 @@ capability_metrics(S,Audio) ->
 diagnostic_flags() -> #{<<"diagnostics.meters">> => ba_audio_diagnostics:enabled(meters),
     <<"diagnostics.analysis">> => ba_audio_diagnostics:enabled(analysis)}.
 fresh() -> binary:encode_hex(crypto:strong_rand_bytes(16)).
+
+correct_output(#{calibration_result := Result}=S) ->
+    try ba_session_calibration:apply_offsets({Result,maps:from_list(maps:get(calibration_peers,S,[]))})
+    catch C:R -> logger:notice("Output correction not applied: ~p:~p",[C,R]) end,
+    S;
+correct_output(S) -> S.

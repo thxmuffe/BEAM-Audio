@@ -17,7 +17,7 @@
 %% on its own.
 -module(ba_session_calibration).
 -behaviour(gen_server).
--export([start/1,receive_record/3,start_link/1,results/0]).
+-export([start/1,receive_record/3,start_link/1,results/0,offsets/1,apply_offsets/1]).
 -ifdef(TEST).
 -export([unanswered/2]).
 -endif.
@@ -330,7 +330,76 @@ report(Device,Good,Total,Clips) ->
 results() ->
     Session=try gen_server:call(ba_session_scope:ref(ba_session_device_handler),calibration_result,2000)
             catch exit:_ -> null end,
-    #{local => read_local(),session => with_peers(Session)}.
+    Round=with_peers(Session),
+    #{local => read_local(),session => Round,
+      offsets => case Round of null -> #{}; _ -> offsets(Round) end,
+      applied => #{ms => ba_audio_engine:output_correction_ms(),
+                   round => ba_settings:get(output_correction_round,null)}}.
+
+%% Output timing from a round. Each arrival is t = out + d/c + in: when the
+%% output really played after its scheduled Session time, the sound's travel
+%% and the microphone's own delay. Two Devices that both play and record give
+%% their distance with every latency cancelled, d/c = (t_AB + t_BA - t_AA -
+%% t_BB)/2, using each Device's reference output (its first onboard one, else
+%% its first): a Device's own outputs are taken to be at its position, which
+%% for a separate speaker is off by up to its distance from the Device. The
+%% rest gives each output's lateness and each microphone's delay, by medians
+%% so one wrong reading does not move the others. Returns, per Device, the
+%% lateness in ms of its playback output (channel 1, the route normal audio
+%% uses) relative to the median Device: what that Device's output_correction
+%% should be. A Device absent from the map could not be placed.
+offsets(#{pairs := Own,peers := Peers}=Round) ->
+    Self=maps:get(device,Round),
+    Obs=[{S,D,Self,A} || #{slot := S,output_device := D,arrival_ms := A}=P <- Own,maps:get(detected,P,false)]++
+        [{S,D,M,A} || #{device := M,pairs := Heard} <- Peers,#{slot := S,output_device := D,arrival_ms := A} <- Heard],
+    Slots=#{S => {D,Ch,maps:get(onboard,P,true)} || #{slot := S,output_device := D,output_channel := Ch}=P <- Own},
+    T=#{{S,M} => A || {S,_,M,A} <- Obs},
+    Devices=lists:usort([D || {D,_,_} <- maps:values(Slots)]),
+    Ref1=maps:from_list([{D,element(3,lists:min([{not On,Ch,S} || S := {D1,Ch,On} <- Slots,D1=:=D]))} || D <- Devices]),
+    Dist=maps:from_list(lists:append(
+        [case [maps:find(K,T) || K <- [{RA,B},{RB,A},{RA,A},{RB,B}]] of
+             [{ok,AB},{ok,BA},{ok,AA},{ok,BB}] -> X=max(0.0,(AB+BA-AA-BB)/2),[{{A,B},X},{{B,A},X}];
+             _ -> []
+         end || A := RA <- Ref1,B := RB <- Ref1,A<B])),
+    Travel=fun(D,M) when D=:=M -> {ok,0.0}; (D,M) -> maps:find({D,M},Dist) end,
+    R=[{S,M,A-X} || {S,D,M,A} <- Obs,{ok,X} <- [Travel(D,M)]],
+    {Out,_}=solve(R,20),
+    Playback=[{D,L} || D <- Devices,{S,{D1,1,_}} <- maps:to_list(Slots),D1=:=D,{ok,L} <- [maps:find(S,Out)]],
+    case Playback of
+        [] -> #{};
+        _ -> Mid=median([L || {_,L} <- Playback]),#{D => round1(L-Mid) || {D,L} <- Playback}
+    end;
+offsets(_) -> #{}.
+
+%% r = out(slot) + in(microphone), alternating medians from in = 0.
+solve(R,0) -> solve_out(R,#{});
+solve(R,N) ->
+    {Out,_}=solve(R,N-1),
+    In=group([{M,X-maps:get(S,Out,0.0)} || {S,M,X} <- R]),
+    solve_out(R,In).
+solve_out(R,In) -> {group([{S,X-maps:get(M,In,0.0)} || {S,M,X} <- R]),In}.
+group(KVs) -> maps:map(fun(_,Vs) -> median(Vs) end,maps:groups_from_list(fun({K,_}) -> K end,fun({_,V}) -> V end,KVs)).
+median(Vs) ->
+    L=lists:sort(Vs),N=length(L),
+    case N rem 2 of 1 -> lists:nth(N div 2+1,L); 0 -> (lists:nth(N div 2,L)+lists:nth(N div 2+1,L))/2 end.
+round1(X) -> round(X*10)/10.
+
+%% After a round, this Device corrects its own playback output by what the
+%% round measured for it; repeated as other members' readings arrive. The
+%% measurement ignores the correction already applied, so each value replaces
+%% the last one instead of adding to it.
+apply_offsets({#{round := Id}=Result,Peers}) ->
+    Round=with_peers({Result,Peers}),
+    case maps:find(maps:get(device,Round),offsets(Round)) of
+        {ok,Ms} when abs(Ms) =< 500 ->
+            case {ba_audio_engine:output_correction_ms(),ba_settings:get(output_correction_round,null)} of
+                {Ms,Id} -> ok;
+                _ -> ok=ba_settings:put(output_correction_round,Id),
+                     ba_audio_engine:set_output_correction(Ms)
+            end;
+        _ -> ok
+    end;
+apply_offsets(_) -> ok.
 
 %% A member that failed the round played nothing: its slots are silence,
 %% so none of them counts as heard, here or in what other members heard.

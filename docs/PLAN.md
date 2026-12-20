@@ -74,9 +74,21 @@ only. Hardware may need a larger budget.
 4. If the earlier apparent receiver restart recurs, compare connection
    attempt IDs and stream incarnations. Keep acoustic output correction
    separate from the Session presentation budget.
-5. **Pending after hardware verification.** Trace microphone capture and
-   speaker output latency compensation per mono channel. Check for missing
-   or double corrections before changing scheduling.
+5. **Output latency: traced, and corrected from rounds (2026-12-20, CLI
+   and unit tests only).** What each platform adds before Session time:
+   macOS, CoreAudio's device latency, safety offset and stream latency;
+   iOS, `AVAudioSession.outputLatency` (re-read on route changes); Windows,
+   the WASAPI audio clock's play position, with no stream latency added.
+   Bluetooth is where these reports are least reliable. Normal playback then
+   adds `output_correction`, one per engine; the calibration sweeps do not,
+   so a round measures the uncorrected error and its value replaces the
+   last, with no double correction. Each Device now sets its correction from
+   every round (`offsets`, see the CLI README), against the median Device.
+   **Next on hardware:** a round, then listen and run a second round; its
+   offsets should be near 0. Normal playback uses one output per engine, so
+   one value per Device suffices until several outputs play at once.
+   Limits: a separate speaker is assumed at its Device's position (about
+   3 ms per metre of error); positive corrections use Response time margin.
 6. **Proposed: timing bursts while on air.** Measured on 5 GHz with all five
    Devices on air (2026-12-20): Response time 695 ms, streams arriving with
    about 5 ms jitter and no missing or late frames, yet the speakers heard

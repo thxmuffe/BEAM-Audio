@@ -170,6 +170,12 @@ def main():
             assert sorted((p["output_device"], p["output_channel"]) for p in pairs) == \
                 sorted((ids[d], ch) for d in members for ch in (1, 2)), (name, "heard other outputs", pairs)
             assert all(abs(p["arrival_ms"] - SIMULATED_MS) < 1 for p in pairs), (name, pairs)
+        # Every path arrives equally late, so every playback offset is 0, and
+        # the starter applied its own from this round.
+        held = call(first, "calibration_results")
+        offsets = {names[d]: ms for d, ms in held["offsets"].items()}
+        assert set(offsets) == members and all(abs(ms) < 1 for ms in offsets.values()), ("playback offsets", offsets)
+        assert held["applied"]["round"] == held["session"]["round"] and abs(held["applied"]["ms"]) < 1, ("applied correction", held["applied"])
         print(f"PASS: round 1 calibrated {sorted(members)} with every path at {SIMULATED_MS} ms; "
               f"{refuser} refused and the rest of the Session took no part", flush=True)
 
