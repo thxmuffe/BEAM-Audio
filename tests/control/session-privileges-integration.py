@@ -1,5 +1,6 @@
 """Three real local Devices: requested privileges, shared grant, return and Ban."""
 import importlib.util
+from contextlib import ExitStack
 import json
 import os
 from pathlib import Path
@@ -46,6 +47,9 @@ class Device:
     def close(self):
         if not self.closed:
             done = self.run("stop", "device", "--devicename", self.name, "--timeout", "10s")
+            if done.returncode:
+                # Cleanup must also cover a hung or already stopped test Device.
+                done = self.run("kill", "device", "--devicename", self.name)
             assert done.returncode == 0, (self.name, done.stderr)
             self.closed = True
 
@@ -56,7 +60,7 @@ def wait(device, predicate, seconds=25):
         snapshot = device.request("snapshot")
         if predicate(snapshot):
             return snapshot
-        assert time.monotonic() < deadline, snapshot
+        assert time.monotonic() < deadline, {k: snapshot.get(k) for k in ('session', 'clock', 'error')}
         time.sleep(.1)
 
 
@@ -70,13 +74,14 @@ def main():
     reception = local_reception.start_reception(port)
     sntp = SntpServer()
     try:
-        with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as state:
+        with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as state, ExitStack() as cleanup:
             settings = Path(state) / 'device.config'
             settings.write_text('{runtime,#{clock_reference => {ntp,"127.0.0.1",' + str(sntp.port) + '}}}.\n')
             env = dict(os.environ, BA_CLI_HOME=state, BA_DEFAULT_SETTINGS=str(settings))
             def device(name):
                 d = Device(name, env)
                 devices.append(d)
+                cleanup.callback(d.close)
                 return d
             NAMED = {'grant', 'on_air', 'ban'}
             def holds(d, *wanted):
@@ -123,6 +128,7 @@ def main():
             assert a.request('decline_privilege',device=b.identity['id'],privilege='on_air')['error'] is None
             # The answer is gossip, recorded by the Session in its own time.
             wait(a,lambda s: b.identity['id'] not in s['session']['requests'])
+            wait(b,lambda s: b.identity['id'] not in s['session']['requests'])
             assert c.request('decline_privilege',device=b.identity['id'],privilege='on_air')['error'] == 'Only a Device with the grant privilege can change privileges.'
             assert b.request('request_privilege',privilege='on_air')['error'] is None
             wait(a,lambda s: s['session']['requests'].get(b.identity['id']) == ['on_air'])
@@ -138,6 +144,9 @@ def main():
             # The grant holder's own policy answers on-air requests: no, then always.
             assert a.request('policy',key='on_air_requests',value='no')['error'] is None
             assert c.request('request_privilege',privilege='on_air')['error'] is None
+            told(a, c, 'asks to go on air', 'debug')
+            wait(c,lambda s: c.identity['id'] not in s['session']['requests'])
+            holds(c)
             assert a.request('policy',key='on_air_requests',value='always')['error'] is None
             wait(a, lambda s: c.identity['id'] not in s['session']['requests'])
             assert c.request('request_privilege',privilege='on_air')['error'] is None
@@ -211,8 +220,6 @@ def main():
             for d in devices:
                 d.close()
     finally:
-        for d in devices:
-            d.close()
         sntp.close()
         reception.terminate()
         reception.wait(timeout=5)
