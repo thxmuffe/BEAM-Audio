@@ -55,6 +55,11 @@ request(JSON) when is_binary(JSON) ->
             %% The host app went to the background or came back.
             ok=ba_view_stream:active(Active),
             iolist_to_binary(json:encode(maps:merge(#{<<"error">> => null},maps:with([<<"request_id">>],Request))));
+        #{<<"method">> := <<"assistant">>} ->
+            %% The private /ai assistant. The host adds the saved key and keeps
+            %% this method, and the key it may return, away from the page.
+            Reply=ba_assistant:request(maps:without([<<"method">>,<<"request_id">>],Request)),
+            iolist_to_binary(json:encode(maps:merge(Reply#{<<"error">> => null},maps:with([<<"request_id">>],Request))));
         _ -> dispatch(Request)
     end;
 request(JSON) -> request(iolist_to_binary(JSON)).

@@ -3,6 +3,7 @@
 -export([init/2]).
 -define(MAX_REQUEST,16384).
 -define(MAX_REPLY,2000000).
+-define(MAX_AI_REQUEST,524288).
 
 init(Req,State) ->
     Reply=case local_request(Req,State) of
@@ -28,62 +29,89 @@ local_request(Req,_) ->
     lists:member(cowboy_req:header(<<"sec-fetch-site">>,Req,<<"same-origin">>),
                  [<<"same-origin">>,<<"none">>]).
 
-route(<<"GET">>,<<"/api/session">>,Req,#{mode := Mode}) ->
-    reply(200,#{mode => Mode,device_name => ba_device_label:display(ba_device_label:name()),token => ba_device_web_sup:token()},Req);
+route(<<"GET">>,<<"/api/session">>,Req,#{mode := Mode}=State) ->
+    reply(200,#{mode => Mode,device_name => ba_device_label:display(ba_device_label:name()),token => ba_device_web_sup:token(),
+                ai => ai_handler(State)=/=none},Req);
 route(<<"POST">>,<<"/api/command">>,Req,State) ->
-    Token=ba_device_web_sup:token(),
-    Given=cowboy_req:header(<<"x-beam-audio-token">>,Req,<<>>),
-    case byte_size(Given)=:=byte_size(Token) andalso crypto:hash_equals(Token,Given) of
-        true -> command_body(Req,State);
+    case token(Req) of
+        true -> command_body(Req,State,?MAX_REQUEST,fun command/3);
         false -> reply(403,#{error => <<"Invalid local session.">>},Req)
+    end;
+%% The private assistant, when the host app supplies one (ai_handler). Never on
+%% an open listener: the provider login belongs to the person at this computer.
+route(<<"POST">>,<<"/api/ai">>,Req,State) ->
+    case {token(Req),ai_handler(State)} of
+        {false,_} -> reply(403,#{error => <<"Invalid local session.">>},Req);
+        {true,none} -> reply(404,#{error => <<"No assistant on this Device.">>},Req);
+        {true,Module} ->
+            %% Sign-in and answers take minutes; keep the connection open.
+            cowboy_req:cast({set_options,#{idle_timeout => 240000}},Req),
+            command_body(Req,State,?MAX_AI_REQUEST,fun(Body,Next,_) ->
+                Reply=try Module:request(Body) catch _:_ -> #{ok => false,text => <<"The private assistant is unavailable.">>} end,
+                reply(200,Reply,Next) end)
     end;
 %% Push: each open Session's state, sent only when it changed.
 route(<<"GET">>,<<"/api/events">>,Req,#{mode := preview}) -> reply(409,#{error => <<"Preview has no live Device.">>},Req);
 route(<<"GET">>,<<"/api/events">>,Req,State) ->
-    Token=ba_device_web_sup:token(),
-    Given=cowboy_req:header(<<"x-beam-audio-token">>,Req,<<>>),
-    case byte_size(Given)=:=byte_size(Token) andalso crypto:hash_equals(Token,Given) of
+    case token(Req) of
         true -> events(Req,State);
         false -> reply(403,#{error => <<"Invalid local session.">>},Req)
     end;
 route(<<"GET">>,Path,Req,State) -> asset(Path,Req,State);
 route(_,_,Req,_) -> reply(404,#{error => <<"Unknown endpoint.">>},Req).
 
-command_body(Req,State) ->
+token(Req) ->
+    Token=ba_device_web_sup:token(),
+    Given=cowboy_req:header(<<"x-beam-audio-token">>,Req,<<>>),
+    byte_size(Given)=:=byte_size(Token) andalso crypto:hash_equals(Token,Given).
+
+ai_handler(#{open := true}) -> none;
+ai_handler(#{mode := preview}) -> none;
+ai_handler(_) ->
+    case application:get_env(ba_device_web,ai_handler) of
+        {ok,Module} when is_atom(Module) -> Module;
+        _ -> none
+    end.
+
+%% Body: a bounded JSON object, read within five seconds, then Handle(Body,Req,State).
+command_body(Req,State,Limit,Handle) ->
     case cowboy_req:body_length(Req) of
-        N when is_integer(N),N > ?MAX_REQUEST -> reply(413,#{error => <<"Invalid request size.">>},Req);
+        N when is_integer(N),N > Limit -> reply(413,#{error => <<"Invalid request size.">>},Req);
         _ ->
             Type=try cowboy_req:parse_header(<<"content-type">>,Req) catch _:_ -> invalid end,
             case Type of
                 {<<"application">>,<<"json">>,_} ->
-                    read_command(Req,State,<<>>,erlang:monotonic_time(millisecond)+5000);
+                    read_command({Req,State,Limit,Handle},<<>>,erlang:monotonic_time(millisecond)+5000);
                 _ -> reply(415,#{error => <<"Use application/json.">>},Req)
             end
     end.
 
-read_command(Req,State,Acc,Deadline) ->
+read_command({Req,_,_,_}=Read,Acc,Deadline) ->
     %% read_body's length is a read threshold, not a hard body-size limit.
     %% Count every chunk as well as checking Content-Length above.
     Remaining=Deadline-erlang:monotonic_time(millisecond),
     case Remaining > 0 of
         false -> reply(408,#{error => <<"Request body timed out.">>},Req);
-        true -> read_chunk(Req,State,Acc,Deadline,Remaining)
+        true -> read_chunk(Read,Acc,Deadline,Remaining)
     end.
 
-read_chunk(Req,State,Acc,Deadline,Remaining) ->
-    case cowboy_req:read_body(Req,#{length => ?MAX_REQUEST+1,period => Remaining}) of
-        {_,Part,Next} when byte_size(Acc)+byte_size(Part) > ?MAX_REQUEST ->
+read_chunk({Req,State,Limit,Handle},Acc,Deadline,Remaining) ->
+    case cowboy_req:read_body(Req,#{length => Limit+1,period => Remaining}) of
+        {_,Part,Next} when byte_size(Acc)+byte_size(Part) > Limit ->
             reply(413,#{error => <<"Invalid request size.">>},Next);
-        {more,Part,Next} -> read_command(Next,State,<<Acc/binary,Part/binary>>,Deadline);
+        {more,Part,Next} -> read_command({Next,State,Limit,Handle},<<Acc/binary,Part/binary>>,Deadline);
         {ok,Part,Next} ->
             Body = <<Acc/binary,Part/binary>>,
             try json:decode(Body) of
-                Command ->
-                    case allowed(Command) of
-                        true -> dispatch(Command,Next,State);
-                        false -> reply(400,#{error => <<"Unsupported command.">>},Next)
-                    end
+                Command when is_map(Command) -> Handle(Command,Next,State);
+                _ -> reply(400,#{error => <<"Invalid request or Device response.">>},Next)
             catch error:_ -> reply(400,#{error => <<"Invalid request or Device response.">>},Next) end
+    end.
+
+command(Command,Req,State) ->
+    case allowed(Command) of
+        true -> dispatch(Command,Req,State);
+        false -> reply(400,#{error => <<"Unsupported command.">>},Req)
     end.
 
 allowed(#{<<"method">> := Method}=Command) ->

@@ -1,0 +1,116 @@
+-module(ba_assistant_tests).
+-include_lib("eunit/include/eunit.hrl").
+
+-define(USER,#{<<"role">> => <<"user">>,<<"content">> => <<"hi">>}).
+
+%% RFC 7636 S256: base64url(SHA-256(verifier)), no padding.
+challenge_test() ->
+    ?assertEqual("C20YhToucnCwNfbIoXCOuC2bOWDl0fO5SlPDb2R0s48",
+                 ba_assistant:challenge("dBjftJeZ4CVP-mJ92K9Z0Y9xJ3NsBe4YUFlwT6tHXoQ")).
+
+messages_test() ->
+    ?assertEqual([?USER],ba_assistant:messages([?USER])),
+    [?assertThrow({ai,_},ba_assistant:messages(T)) || T <-
+        [[],[#{<<"role">> => <<"system">>,<<"content">> => <<"x">>}],
+         [#{<<"role">> => <<"assistant">>,<<"content">> => <<"x">>}],
+         [#{<<"role">> => <<"user">>,<<"content">> => binary:copy(<<"a">>,32769)}],
+         lists:duplicate(14,?USER),not_a_list]].
+
+tools_test() ->
+    Call=fun(N,A) -> #{<<"function">> => #{<<"name">> => N,<<"arguments">> => A}} end,
+    ?assertEqual([<<"start_calibration">>],ba_assistant:tools([Call(<<"start_calibration">>,<<"{}">>)])),
+    [?assertThrow({ai,_},ba_assistant:tools(C)) || C <-
+        [[Call(<<"start_calibration">>,<<"{\"x\":1}">>)],[Call(<<"send">>,<<"{}">>)],
+         lists:duplicate(4,Call(<<"get_session_graph">>,<<"{}">>)),[#{}]]].
+
+callback_test() ->
+    Req=fun(Path,Host) -> <<"GET ",Path/binary," HTTP/1.1\r\nHost: ",Host/binary,"\r\n\r\n">> end,
+    Local= <<"127.0.0.1:5000">>,
+    ?assertEqual({ok,<<"abc">>},ba_assistant:callback(Req(<<"/auth/callback/ST?code=abc">>,Local),5000,"ST")),
+    ?assertEqual(ignore,ba_assistant:callback(Req(<<"/auth/callback/OTHER?code=abc">>,Local),5000,"ST")),
+    ?assertEqual(ignore,ba_assistant:callback(Req(<<"/auth/callback/ST?code=abc">>,<<"evil.example:5000">>),5000,"ST")),
+    ?assertEqual(ignore,ba_assistant:callback(Req(<<"/favicon.ico">>,Local),5000,"ST")),
+    ?assertThrow({ai,_},ba_assistant:callback(Req(<<"/auth/callback/ST?error=denied">>,Local),5000,"ST")),
+    ?assertThrow({ai,_},ba_assistant:callback(Req(<<"/auth/callback/ST?code=a&code=b">>,Local),5000,"ST")).
+
+requests_test_() ->
+    {setup,fun() ->
+        Dir=filename:join(os:getenv("TEMP",os:getenv("TMPDIR","/tmp")),
+            "ba-assistant-"++integer_to_list(erlang:unique_integer([positive]))),
+        ok=filelib:ensure_dir(filename:join(Dir,"x")),
+        Old=os:getenv("BA_STATE_DIR"),os:putenv("BA_STATE_DIR",Dir),{Dir,Old}
+    end,fun({Dir,Old}) ->
+        case Old of false -> os:unsetenv("BA_STATE_DIR");_ -> os:putenv("BA_STATE_DIR",Old) end,
+        file:del_dir_r(Dir)
+    end,[?_test(requests()),?_test(sign_in())]}.
+
+requests() ->
+    R=fun(M) -> ba_assistant:request(M) end,
+    ?assertMatch(#{ok := false,text := <<"Unknown AI provider.">>},R(#{<<"provider">> => <<"other">>})),
+    ?assertMatch(#{ok := false},R(#{<<"action">> => <<"status">>})),
+    ?assertMatch(#{ok := false,text := <<"Invalid AI request.">>},R(nope)),
+    true=register(ba_assistant,self()),
+    ?assertMatch(#{text := <<"Another AI request is in progress.">>},R(#{<<"provider">> => <<"ollama">>})),
+    unregister(ba_assistant),
+    Router=#{<<"provider">> => <<"openrouter">>},
+    ?assertMatch(#{ok := true,text := <<"OpenRouter signed out · "/utf8,_/binary>>},R(Router#{<<"action">> => <<"status">>})),
+    ?assertMatch(#{ok := true,text := <<"OpenRouter key saved · "/utf8,_/binary>>},
+                 R(Router#{<<"action">> => <<"status">>,<<"key">> => <<"k">>})),
+    ?assertMatch(#{ok := false,text := <<"Use /ai login openrouter first.">>},R(Router#{<<"action">> => <<"ask">>,<<"turns">> => [?USER]})),
+    %% With a saved key, initialize selects the free model without a sign-in.
+    Ready=R(Router#{<<"action">> => <<"initialize">>,<<"key">> => <<"k">>}),
+    ?assertMatch(#{ok := true,text := <<"OpenRouter Free ready.">>},Ready),
+    ?assertNot(maps:is_key(open,Ready) orelse maps:is_key(store,Ready)),
+    ?assertMatch(#{ok := true,text := <<"OpenRouter key saved · openrouter/free"/utf8>>},
+                 R(Router#{<<"action">> => <<"status">>,<<"key">> => <<"k">>})),
+    ?assertMatch(#{ok := true,forget := true},R(Router#{<<"action">> => <<"logout">>,<<"key">> => <<"k">>})),
+    ?assertMatch(#{ok := true,text := <<"Ollama on this Device · Choose a model with /ai models"/utf8>>},
+                 R(#{<<"provider">> => <<"ollama">>,<<"action">> => <<"status">>})),
+    ?assertMatch(#{ok := false,text := <<"Choose a model first",_/binary>>},
+                 R(#{<<"provider">> => <<"ollama">>,<<"action">> => <<"ask">>,<<"turns">> => [?USER]})).
+
+%% An Erlang host: the sign-in opens the browser, the callback finishes the
+%% second request. A declined sign-in stores nothing and reaches no provider.
+sign_in() ->
+    Self=self(),
+    Open=fun(URL) ->
+        #{query := Query}=uri_string:parse(URL),
+        Fields=maps:from_list(uri_string:dissect_query(Query)),
+        ?assertEqual(<<"S256">>,maps:get(<<"code_challenge_method">>,Fields)),
+        Callback=binary_to_list(maps:get(<<"callback_url">>,Fields)),
+        #{port := Port}=uri_string:parse(Callback),
+        spawn(fun() ->
+            {ok,S}=gen_tcp:connect({127,0,0,1},Port,[binary,{active,false}],2000),
+            #{path := Path}=uri_string:parse(Callback),
+            %% An unrelated request first: it is answered and ignored.
+            ok=gen_tcp:send(S,["GET /favicon.ico HTTP/1.1\r\nHost: 127.0.0.1:",integer_to_list(Port),"\r\n\r\n"]),
+            {ok,<<"HTTP/1.1 400",_/binary>>}=gen_tcp:recv(S,0,2000),gen_tcp:close(S),
+            {ok,S2}=gen_tcp:connect({127,0,0,1},Port,[binary,{active,false}],2000),
+            ok=gen_tcp:send(S2,["GET ",Path,"?error=access_denied HTTP/1.1\r\nHost: 127.0.0.1:",integer_to_list(Port),"\r\n\r\n"]),
+            Self ! {answered,gen_tcp:recv(S2,0,2000)}
+        end),
+        ok
+    end,
+    Host=#{load => fun() -> undefined end,store => fun(K) -> Self ! {stored,K} end,open => Open},
+    Reply=ba_assistant:run(#{<<"provider">> => <<"openrouter">>,<<"action">> => <<"login">>,
+                             <<"key">> => <<"page-supplied">>,<<"attempt">> => <<"page-supplied">>},Host),
+    ?assertEqual(#{ok => false,text => <<"Sign-in was declined or cancelled.">>,tools => []},Reply),
+    receive {answered,{ok,<<"HTTP/1.1 400",_/binary>>}} -> ok after 2000 -> error(no_callback_answer) end,
+    receive {stored,_} -> error(stored_without_sign_in) after 0 -> ok end,
+    %% A waiting request for another attempt is refused.
+    ?assertMatch(#{ok := false},ba_assistant:request(#{<<"provider">> => <<"openrouter">>,<<"action">> => <<"login">>,
+                                                       <<"attempt">> => <<"unknown">>})).
+
+%% Native hosts reach the assistant through the bridge; replies keep request_id.
+bridge_test() ->
+    Reply=json:decode(ba_bridge:request(json:encode(#{method => assistant,provider => other,request_id => <<"r1">>}))),
+    ?assertMatch(#{<<"request_id">> := <<"r1">>,<<"ok">> := false,<<"text">> := <<"Unknown AI provider.">>},Reply).
+
+%% Cancel ends the request holding the lock, so the next one can start.
+cancel_test() ->
+    Busy=spawn(fun() -> true=register(ba_assistant,self()),receive never -> ok end end),
+    timer:sleep(20),
+    ?assertMatch(#{ok := true,text := <<"Cancelled.">>},ba_assistant:request(#{<<"action">> => <<"cancel">>})),
+    timer:sleep(20),
+    ?assertNot(is_process_alive(Busy)),
+    ?assertEqual(undefined,whereis(ba_assistant)).

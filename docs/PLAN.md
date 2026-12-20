@@ -15,6 +15,13 @@ Next manual check — rebuild the Mac app and try `/ai login`, a question,
 `/ai devices`, an approved and a declined `/ai inspect 1`, then `/ai logout`.
 Confirm a second Device receives no private lines. Check browser return on
 iPhone separately. Confirm private app eligibility before distribution.
+OpenRouter and Ollama now run in the Device for every app (ba_assistant,
+reached through ba_bridge's `assistant` method or Windows `/api/ai`). Hosts
+keep only the key (Keychain, Credential Manager) and open the browser.
+ChatGPT is still Swift-only; port it into ba_assistant next. Next manual
+check on Mac, iPhone and Windows — rebuild, type `/ai`, complete OpenRouter
+sign-in, ask a question, then `/ai status`, `/ai models` and `/ai logout`.
+On iPhone also check that sign-in completes after returning from the browser.
 
 ## Web UI and Monitor
 

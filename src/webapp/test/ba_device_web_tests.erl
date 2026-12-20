@@ -1,5 +1,6 @@
 -module(ba_device_web_tests).
 -include_lib("eunit/include/eunit.hrl").
+-export([request/1]).
 
 web_test_() ->
     {setup,fun setup/0,fun cleanup/1,fun(C) ->
@@ -8,6 +9,7 @@ web_test_() ->
          ?_test(command_boundary(C)),
          ?_test(open_mode(C)),
          ?_test(preview_is_isolated(C)),
+         ?_test(assistant(C)),
          %% The transitional CLI socket bridge is Unix-only. Windows apps use
          %% the direct Device API exercised below.
          case os:type() of {win32,_} -> [];_ -> ?_test(socket_bridge(C)) end,
@@ -116,6 +118,33 @@ preview_is_isolated(C) ->
     {200,_,Session}=get(URL,"/api/session"),
     ?assertEqual(<<"preview">>,maps:get(<<"mode">>,json:decode(Session))),
     ?assertEqual(409,status(post(URL,#{method => create_session}))).
+
+%% A stand-in for the host app's assistant (ai_handler).
+request(#{<<"action">> := Action}) -> #{ok => true,text => Action,tools => []}.
+
+assistant(C) ->
+    AI=fun(URL,Token,Body) -> request(URL,post,"/api/ai",Body,[{"x-beam-audio-token",Token}]) end,
+    Offered=fun(URL) -> {200,_,B}=get(URL,"/api/session"),maps:get(<<"ai">>,json:decode(B)) end,
+    application:unset_env(ba_device_web,ai_handler),
+    URL0=start(C,#{}),
+    ?assertNot(Offered(URL0)),
+    ?assertEqual(404,status(AI(URL0,binary_to_list(token(URL0)),<<"{}">>))),
+    application:set_env(ba_device_web,ai_handler,?MODULE),
+    try
+        URL=start(C,#{}),Token=binary_to_list(token(URL)),
+        ?assert(Offered(URL)),
+        {200,_,Reply}=AI(URL,Token,json:encode(#{action => <<"status">>,padding => binary:copy(<<"x">>,40000)})),
+        ?assertEqual(#{<<"ok">> => true,<<"text">> => <<"status">>,<<"tools">> => []},json:decode(Reply)),
+        ?assertEqual(403,status(AI(URL,"wrong",<<"{}">>))),
+        ?assertEqual(400,status(AI(URL,Token,<<"[]">>))),
+        ?assertEqual(413,status(AI(URL,Token,binary:copy(<<"x">>,600000)))),
+        %% Never on an open listener or in preview.
+        URL2=start(C,#{open => true}),
+        ?assertNot(Offered(URL2)),
+        ?assertEqual(404,status(AI(URL2,binary_to_list(token(URL2)),<<"{}">>))),
+        URL3=start(C,#{mode => preview}),
+        ?assertNot(Offered(URL3))
+    after application:unset_env(ba_device_web,ai_handler) end.
 
 socket_bridge(#{dir := Dir}=C) ->
     %% Unix-domain socket paths have a short OS limit; checkout paths may exceed it.
