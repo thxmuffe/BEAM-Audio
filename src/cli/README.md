@@ -33,9 +33,9 @@ scripts\cli\beamaudio.cmd monitor --metrics --invitation-file C:\private\session
 ```
 
 Monitor, inspect, call, wait, get, history, stop and kill work as on macOS
-(`cli-smoke.py`, `cli-api-integration.py`). CLI audio capabilities
-(`--enable speaker|mic|broadcast`) still need the macOS helpers; the Windows
-app itself plays through WASAPI.
+(`cli-smoke.py`, `cli-api-integration.py`). Windows CLI audio and Session
+calibration use the same WASAPI engine as the app, built into
+`builds/CLI/ba_audio_engine.exe`.
 Windows OTP has no Unix-domain sockets in `gen_tcp`, so each Device listens on a
 127.0.0.1 port that it writes into its `running.json`; every request must still
 carry the random instance secret from that per-user record. Files rely on the
@@ -94,8 +94,15 @@ extra half second of latency is still measured.
 A Mac plays every physical output device it has, not only the default
 output: built-in, Bluetooth, USB, HDMI and similar, but not virtual,
 aggregate or AirPlay devices. Its outputs are numbered default device first,
-up to 8, and a round has at most 16 in all; Devices late in the stack play
-only the outputs that still fit. An iPhone plays one route at a time: on a
+up to 16, and a round has at most 128 slots across its eight Devices.
+Windows enumerates every active WASAPI output (including onboard, Bluetooth,
+USB and HDMI) and microphone. Each microphone is recorded and analysed on its
+own sample clock; `inputs` lists their names, rates and channel numbers, and
+each local result pair identifies its `input_device`. An unavailable endpoint
+is listed in `skipped_devices` and Chat; interrupted or missing microphones
+appear in `input_errors`. Other working microphones can still produce results.
+Each Device has room for 16 mono output channels; excess endpoints are reported
+explicitly. An iPhone plays one route at a time: on a
 Bluetooth speaker it plays those outputs, switches to its own speaker during
 one silent slot, then plays that; the silent slot has no result. The
 result's `outputs` lists this Device's output devices in channel order
@@ -106,11 +113,21 @@ reported: 80 for a phone, 150 for a tablet, 200 for a MacBook, 350 for an iMac. 
 onboard outputs only; separate speakers are placed from what every
 microphone heard.
 `beamaudio --calibrate --all` starts the same round from the command line,
-waits up to 120 s and prints this Device's result, or its failure from Chat.
+waits up to 15 minutes and prints this Device's result, or its failure from Chat.
+Large hardware configurations take longer because outputs play in sequence.
 It waits up to 20 s more for the other members' arrivals. Under `peers` the
 result lists what each other member's microphone heard: per detected output,
 its slot, Device, channel, arrival and signal above noise. Only members that
 are this Device's neighbours appear; the starter has them all.
+Large results use a compact reference-microphone summary on the network;
+the complete set of local microphone pairs remains in `calibration_results`.
+Update every participating Device for rounds above the older 16-slot limit.
+
+List the native audio endpoints without playing or recording:
+
+```sh
+beamaudio call device --request '{"method":"audio_devices"}'
+```
 `calibration_results` returns it, with the saved local measurement:
 
 ```sh

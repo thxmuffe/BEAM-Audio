@@ -3,7 +3,7 @@
 %% one entry to the round's stack, the Session time it is ready, its output
 %% count and which of them are onboard (a bit per output: next to its own
 %% microphone); 0 outputs means no (calibration off, busy in another round,
-%% observer). A Mac plays every output device it has, so up to 8 outputs. An
+%% observer). Desktop adapters play all available outputs, up to 16. An
 %% iPhone plays one route at a time: on Bluetooth it plays those outputs,
 %% switches to its own speaker during one silent slot, then plays that (its
 %% entry's switch: the output after which the silent slot comes; 0: none).
@@ -23,7 +23,7 @@
 -define(SWEEP,4000).
 -define(LEAD,3000).
 -define(MEMBERS,8).
--define(SLOTS,16).
+-define(SLOTS,128).
 
 start(Self) ->
     Id=binary:encode_hex(crypto:strong_rand_bytes(16)),
@@ -35,8 +35,11 @@ start(Self) ->
 
 receive_record(Author,Id,#{<<"detected">> := Good,<<"total">> := Total,<<"clipped">> := Clips}=V) ->
     %% A member's arrivals, for the two-way fit: what its microphone heard.
-    [gen_server:cast(ba_session_scope:ref(ba_session_device_handler),{calibration_peer,Id,Author,A})
-     || {ok,A} <- [maps:find(<<"arrivals">>,V)]],
+    Arrivals=case maps:find(<<"arrivals_bin">>,V) of
+        {ok,Bin} -> {ok,[[Slot,Us,SNR] || <<Slot:8,Us:32/signed,SNR:8>> <= Bin]};
+        error -> maps:find(<<"arrivals">>,V)
+    end,
+    [gen_server:cast(ba_session_scope:ref(ba_session_device_handler),{calibration_peer,Id,Author,A}) || {ok,A} <- [Arrivals]],
     report(Author,Good,Total,Clips);
 receive_record(Author,Id,#{<<"failed">> := Text}) ->
     gen_server:cast(ba_session_scope:ref(ba_session_device_handler),{calibration_peer,Id,Author,failed}),
@@ -60,11 +63,10 @@ receive_record(Author,Id,Value) ->
     end.
 
 join(Self,Id,Members) ->
-    case {application:get_env(ba_device,session_observer,false),os:type(),ba_session_scope:whereis(ba_local_calibration)} of
-        {true,_,_} -> {error,observer};
-        {_,_,P} when is_pid(P) -> {error,<<"Calibration is already running.">>};
-        {_,{unix,darwin},_} -> approve(Self,Id,Members);
-        _ -> {error,unsupported}
+    case {application:get_env(ba_device,session_observer,false),ba_session_scope:whereis(ba_local_calibration)} of
+        {true,_} -> {error,observer};
+        {_,P} when is_pid(P) -> {error,<<"Calibration is already running.">>};
+        _ -> approve(Self,Id,Members)
     end.
 
 approve(Self,Id,[Starter|_]=Members) ->
@@ -112,6 +114,8 @@ handle_info({round,Id,A,#{<<"ready_ms">> := _}=Entry},#{id := Id,members := Memb
 handle_info(Msg,#{opening := Ref}=S) ->
     case gen_server:check_response(Msg,Ref) of
         {reply,{ok,#{output_channels := N}=Format}} ->
+            [notice(maps:get(self,S),[<<"Calibration skipped ">>,maps:get(name,Issue),<<": ">>,maps:get(error,Issue)])
+             || Issue <- maps:get(skipped_devices,Format,[])],
             ready(N,(maps:remove(opening,S))#{format => Format});
         {reply,{error,Reason}} -> fail(maps:remove(engine,S),Reason);
         {error,_} -> fail(maps:remove(engine,S),<<"Audio engine stopped.">>);
@@ -122,7 +126,7 @@ handle_info(stop,#{engine := E}=S) ->
     Closed=maps:remove(engine,S),
     case Result of
         {ok,Recording} ->
-            erlang:send_after(30000,self(),analysis_timeout),
+            erlang:send_after(max(30000,length(maps:get(slots,S))*2000),self(),analysis_timeout),
             self() ! analyse,
             {noreply,Closed#{analyser => E,recording => Recording}};
         {error,Reason} -> fail(Closed,Reason)
@@ -136,7 +140,7 @@ handle_info(analysis_timeout,S) -> fail(S,<<"Analysis timed out.">>);
 handle_info(analyse,#{analyser := E}=S) ->
     case ba_audio_engine:command(E,#{op => local_result}) of
         {ok,#{pending := true}} -> erlang:send_after(150,self(),analyse),{noreply,S};
-        {ok,#{pairs := Pairs}} -> complete(Pairs,S);
+        {ok,#{pairs := Pairs}=Analysis} -> complete(Pairs,S#{input_errors => maps:get(input_errors,Analysis,[])});
         {error,Reason} -> fail(S,Reason)
     end;
 handle_info(_,S) -> {noreply,S}.
@@ -251,14 +255,31 @@ complete(Pairs,#{self := Self,slots := Slots,onboard := Onboard,format := Format
                 detected => SNR>=20 andalso abs(Delay)<1200}
              || #{slot := Index,arrival_ms := Delay,ir_snr_db := SNR}=P <- Pairs,{Device,Ch} <- [lists:nth(Index,Slots)],Ch>0],
     Snapshot=Format#{round => Id,device => Self,start_ms => Start,stride_ms => ?STRIDE,
-                     recording => Recording,pairs => Results,reach_mm => maps:get(reach,S,#{})},
+                     recording => Recording,pairs => Results,reach_mm => maps:get(reach,S,#{}),
+                     input_errors => maps:get(input_errors,Recording,[])++maps:get(input_errors,S,[])},
     %% Runtime only: the Session's Device handler keeps the latest round.
     gen_server:cast(ba_session_scope:ref(ba_session_device_handler),{calibration_result,Snapshot}),
     Good=length([ok || #{detected := true} <- Results]),
     Clips=maps:get(clipped,Recording),
-    %% Neighbours get the detected arrivals: [slot, microseconds, dB above noise].
-    Arrivals=[[Slot,round(Delay*1000),round(SNR)] || #{slot := Slot,arrival_ms := Delay,ir_snr_db := SNR,detected := true} <- Results],
-    publish(Id,#{<<"detected">> => Good,<<"total">> => length(Results),<<"clipped">> => Clips,<<"arrivals">> => Arrivals}),
+    %% Neighbour positions use this Device's reference microphone, not an
+    %% arbitrarily placed USB/Bluetooth microphone. Keep all input pairs locally.
+    %% One representative per output also bounds the network record to one datagram.
+    ReferencePairs=[P || #{detected := true}=P <- Results,maps:get(reference_input,P,true)],
+    Reference=lists:foldl(fun(#{slot := Slot,ir_snr_db := SNR}=P,Acc) ->
+        case maps:find(Slot,Acc) of
+            {ok,#{ir_snr_db := Better}} when Better>=SNR -> Acc;
+            _ -> Acc#{Slot => P}
+        end
+    end,#{},ReferencePairs),
+    Arrivals=[[Slot,max(-1199999,min(1199999,round(Delay*1000))),max(0,min(200,round(SNR)))]
+              || {Slot,#{arrival_ms := Delay,ir_snr_db := SNR}} <- lists:sort(maps:to_list(Reference))],
+    Summary=#{<<"detected">> => Good,<<"total">> => length(Results),<<"clipped">> => Clips},
+    Value=case length(Results)=<32 andalso length(ReferencePairs)=:=Good of
+        true -> Summary#{<<"arrivals">> => [[Slot,max(-1199999,min(1199999,round(Delay*1000))),max(0,min(200,round(SNR)))]
+                                          || #{slot := Slot,arrival_ms := Delay,ir_snr_db := SNR} <- ReferencePairs]};
+        false -> Summary#{<<"arrivals_bin">> => << <<Slot:8,Us:32/signed,SNR:8>> || [Slot,Us,SNR] <- Arrivals >>}
+    end,
+    publish(Id,Value),
     report(Self,Good,length(Results),Clips),
     {stop,normal,S}.
 
@@ -295,7 +316,8 @@ with_peers({#{round := Id,pairs := Pairs}=Result,Peers}) ->
             peers => [#{device => Device,pairs => Heard(A)} || {Device,A} <- lists:sort(maps:to_list(Round)),A=/=failed]};
 with_peers(_) -> null.
 read_local() ->
-    case file:read_file(filename:join([os:getenv("HOME"),".beamaudio","calibration.json"])) of
+    Home=ba_settings:env("HOME",ba_settings:env("USERPROFILE","")),
+    case file:read_file(filename:join([Home,".beamaudio","calibration.json"])) of
         {ok,B} -> try json:decode(B) catch _:_ -> null end;
         _ -> null
     end.

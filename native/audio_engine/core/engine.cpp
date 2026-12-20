@@ -449,6 +449,13 @@ struct Engine {
             if (measurement.open || recorder.recording()) fail("another measurement or recording is active");
             return measurement.start(shell, out_rate.load(), c.value("all_outputs", false));
         }
+        if (op == "audio_devices") {
+            json outputs = json::array();
+            const auto inputs = shell.inputs();
+            for (const auto &output : shell.outputs())
+                outputs.push_back({{"name", output.name}, {"channels", output.channels}, {"onboard", output.onboard}});
+            return {{"inputs", inputs}, {"outputs", outputs}, {"backend", shell.output_backend()}};
+        }
         if (op == "local_result") return measurement.result();
         if (op == "local_play") return measurement.play(c);
         if (op == "local_switch") return measurement.switch_output(shell);
@@ -1083,8 +1090,8 @@ extern "C" void ba_engine_render(float *out, uint32_t frames, uint64_t host_time
 }
 
 extern "C" void ba_engine_capture(int slot, const float *in, uint32_t frames, uint64_t host_time_ns) {
-    if (slot == ba::LocalMeasurement::Slot && ba::engine)
-        return ba::engine->measurement.capture(in, frames, host_time_ns);
+    if (slot <= ba::LocalMeasurement::Slot && ba::engine)
+        return ba::engine->measurement.capture(in, frames, host_time_ns, unsigned(ba::LocalMeasurement::Slot - slot));
     if (slot < 0 || slot >= ba::MaxCaptures) return;
     auto &ring = ba::capture_rings[size_t(slot)];
     if (!ring.active.load(std::memory_order_acquire)) return;

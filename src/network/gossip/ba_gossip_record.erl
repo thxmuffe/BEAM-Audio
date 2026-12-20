@@ -295,24 +295,30 @@ response(#{<<"count">> := N,<<"sum_ns">> := Sum}=V) when map_size(V)=:=2,
     is_integer(N),N>0,N=<1000000,is_integer(Sum),Sum>=0,Sum=<9007199254740991 -> ok.
 
 calibration(#{<<"detected">> := Good,<<"total">> := Total,<<"clipped">> := Clips,<<"arrivals">> := Arrivals}=V)
-        when map_size(V)=:=4,is_integer(Good),Good>=0,is_integer(Total),Total>=Good,Total=<16,
-             is_integer(Clips),Clips>=0,Clips=<10000000,is_list(Arrivals),length(Arrivals)=:=Good ->
+        when map_size(V)=:=4,is_integer(Good),Good>=0,is_integer(Total),Total>=Good,Total=<4096,
+             is_integer(Clips),Clips>=0,Clips=<4294967295,is_list(Arrivals),length(Arrivals)=:=Good ->
     %% Slots count silent switch slots too, so a slot may exceed Total.
-    true=lists:all(fun([Slot,Us,SNR]) -> is_integer(Slot) andalso Slot>=1 andalso Slot=<16 andalso
+    true=lists:all(fun([Slot,Us,SNR]) -> is_integer(Slot) andalso Slot>=1 andalso Slot=<128 andalso
                        is_integer(Us) andalso abs(Us)<1200000 andalso is_integer(SNR) andalso SNR>=0 andalso SNR=<200;
                       (_) -> false end,Arrivals),ok;
+calibration(#{<<"detected">> := Good,<<"total">> := Total,<<"clipped">> := Clips,<<"arrivals_bin">> := Bin}=V)
+        when map_size(V)=:=4,is_integer(Good),Good>=0,is_integer(Total),Total>=Good,Total=<4096,
+             is_integer(Clips),Clips>=0,Clips=<4294967295,is_binary(Bin),byte_size(Bin) rem 6=:=0,
+             byte_size(Bin) div 6=<Good,byte_size(Bin)=<768 ->
+    true=lists:all(fun({Slot,Us,SNR}) -> Slot>=1 andalso Slot=<128 andalso abs(Us)<1200000 andalso SNR=<200 end,
+                  [{Slot,Us,SNR} || <<Slot:8,Us:32/signed,SNR:8>> <= Bin]),ok;
 calibration(#{<<"failed">> := Text}=V) when map_size(V)=:=1,is_binary(Text),byte_size(Text)=<640 -> ok;
 calibration(#{<<"members">> := Members}=V) when map_size(V)=:=1,is_list(Members),Members=/=[],length(Members)=<8 ->
     true=lists:all(fun(Id) -> ba_hex:valid(Id,64) end,Members),ok;
 calibration(#{<<"ready_ms">> := T,<<"outputs">> := N,<<"onboard">> := M,<<"switch">> := W,<<"reach_mm">> := R}=V)
-        when map_size(V)=:=5,is_integer(T),T>0,is_integer(N),N>=0,N=<8,is_integer(M),M>=0,M<(1 bsl N),
+        when map_size(V)=:=5,is_integer(T),T>0,is_integer(N),N>=0,N=<16,is_integer(M),M>=0,M<(1 bsl N),
              is_integer(W),W>=0,(W=:=0 orelse W<N),is_integer(R),R>=10,R=<1000 -> ok;
 calibration(#{<<"start_ms">> := Start,<<"stack">> := Stack}=V)
         when map_size(V)=:=2,is_integer(Start),Start>0,is_list(Stack),Stack=/=[],length(Stack)=<8 ->
-    true=lists:all(fun([Id,N,M,W,R]) -> ba_hex:valid(Id,64) andalso is_integer(N) andalso N>=1 andalso N=<8
+    true=lists:all(fun([Id,N,M,W,R]) -> ba_hex:valid(Id,64) andalso is_integer(N) andalso N>=1 andalso N=<16
                                          andalso is_integer(M) andalso M>=0 andalso M<(1 bsl N)
                                          andalso is_integer(W) andalso W>=0 andalso (W=:=0 orelse W<N)
                                          andalso is_integer(R) andalso R>=10 andalso R=<1000;
                       (_) -> false end,Stack),
     %% A switching Device's silent slot counts too.
-    true=lists:sum([N+min(W,1) || [_,N,_,W,_] <- Stack])=<16,ok.
+    true=lists:sum([N+min(W,1) || [_,N,_,W,_] <- Stack])=<128,ok.
