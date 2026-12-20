@@ -1076,6 +1076,21 @@ calibration_failure_record_test() ->
     ?assertError(_,Check(#{<<"start_ms">> => 1,<<"stack">> => [[B,16,0,2,80]|lists:duplicate(7,[A,16,0,0,200])]})),
     ?assertError(_,Check(#{<<"start_ms">> => 1,<<"stack">> => [[A,2,3,0]]})).
 
+%% A member's readiness and the plan carry a Bluetooth mask, a bit per
+%% output; entries without it, from older Devices, still pass.
+calibration_bluetooth_mask_test() ->
+    #{check := Check}=ba_gossip_record:topic(<<"calibrate:",(binary:copy(<<"A">>,32))/binary>>),
+    Ready=#{<<"ready_ms">> => 1,<<"outputs">> => 4,<<"onboard">> => 2#1100,<<"switch">> => 2,<<"reach_mm">> => 200},
+    ?assertEqual(ok,Check(Ready)),
+    ?assertEqual(ok,Check(Ready#{<<"bluetooth">> => 2#0011})),
+    ?assertError(_,Check(Ready#{<<"bluetooth">> => 2#10000})),
+    ?assertError(_,Check(Ready#{<<"other">> => 0})),
+    Id=binary:copy(<<"B">>,64),
+    ?assertEqual(ok,Check(#{<<"start_ms">> => 1,<<"stack">> => [[Id,4,2#1100,2,200]]})),
+    ?assertEqual(ok,Check(#{<<"start_ms">> => 1,<<"stack">> => [[Id,4,2#1100,2,200,2#0011]]})),
+    ?assertError(_,Check(#{<<"start_ms">> => 1,<<"stack">> => [[Id,4,2#1100,2,200,16]]})),
+    ?assertError(_,Check(#{<<"start_ms">> => 1,<<"stack">> => [[Id,4,2#1100,2,200,0,0]]})).
+
 calibration_reference_summary_fits_one_packet_test() ->
     {Session,InvKey,Ctx}=context(),{Id,Key,C}=signer(Session,InvKey,Ctx),
     Topic= <<"calibrate:",(binary:copy(<<"A">>,32))/binary>>,

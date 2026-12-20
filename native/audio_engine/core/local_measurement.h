@@ -109,6 +109,7 @@ class LocalMeasurement {
     uint64_t quiet_from_ = 0, quiet_to_ = 0;  // capture; the silent slot
     unsigned slot_of(unsigned channel) const { return channel + (switch_after_ && channel >= switch_after_ ? 1 : 0); }
     uint32_t onboard_ = 0;  // bit per output: next to this Device's microphone
+    uint32_t bluetooth_ = 0;  // bit per output: a Bluetooth speaker
     json outputs_info_ = json::array();
     std::atomic<bool> armed_{false}, hearing_{false};
     // A borrowed output keeps running after the sweep. Only the control
@@ -134,7 +135,7 @@ class LocalMeasurement {
         if (analysis_.valid() && analysis_.wait_for(std::chrono::seconds(0)) != std::future_status::ready)
             fail("calibration analysis still running");
         owns_output_ = !running_rate;
-        group_count_ = 0, outputs_ = 0, onboard_ = 0, active_ = 0;
+        group_count_ = 0, outputs_ = 0, onboard_ = 0, bluetooth_ = 0, active_ = 0;
         inputs_list_.clear();
         outputs_info_ = json::array();
         json skipped = json::array();
@@ -171,7 +172,9 @@ class LocalMeasurement {
             const auto list = shell.outputs();
             const bool main_onboard = list.empty() || list[0].onboard;
             if (main_onboard) onboard_ |= (1u << main) - 1;
-            if (!list.empty()) outputs_info_.push_back({{"name", list[0].name}, {"channels", main}, {"onboard", main_onboard}});
+            if (!list.empty() && list[0].bluetooth) bluetooth_ |= (1u << main) - 1;
+            if (!list.empty()) outputs_info_.push_back({{"name", list[0].name}, {"channels", main}, {"onboard", main_onboard},
+                                                        {"bluetooth", list[0].bluetooth}});
             add_group(main, output_rate_);
             switches_ = shell.switches_outputs();
             for (size_t i = 1; all && i < list.size(); ++i) {
@@ -183,7 +186,9 @@ class LocalMeasurement {
                 const uint32_t rate = shell.start_extra_output(i, group_count_.load());
                 if (!measurement_rate(rate)) continue;
                 if (list[i].onboard) onboard_ |= ((1u << n) - 1) << outputs_;
-                outputs_info_.push_back({{"name", list[i].name}, {"channels", n}, {"onboard", list[i].onboard}});
+                if (list[i].bluetooth) bluetooth_ |= ((1u << n) - 1) << outputs_;
+                outputs_info_.push_back({{"name", list[i].name}, {"channels", n}, {"onboard", list[i].onboard},
+                                         {"bluetooth", list[i].bluetooth}});
                 add_group(n, rate);
             }
         } catch (...) {
@@ -195,7 +200,8 @@ class LocalMeasurement {
         }
         open = true;
         json reply = {{"input_channels", inputs_}, {"output_channels", outputs_}, {"input_rate", input_rate_},
-                      {"output_rate", output_rate_}, {"onboard", onboard_}};
+                      {"output_rate", output_rate_}, {"onboard", onboard_},
+                      {"bluetooth", bluetooth_}};
         if (!outputs_info_.empty()) reply["outputs"] = outputs_info_;
         reply["inputs"] = json::array();
         for (const auto &input : inputs_list_)

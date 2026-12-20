@@ -87,8 +87,9 @@ only. Hardware may need a larger budget.
    **Next on hardware:** a round, then listen and run a second round; its
    offsets should be near 0. Normal playback uses one output per engine, so
    one value per Device suffices until several outputs play at once.
-   Limits: a separate speaker is assumed at its Device's position (about
-   3 ms per metre of error); positive corrections use Response time margin.
+   A separate speaker is assumed only to be within 15 m; with fewer than 4
+   microphones at least 0.3 m apart its lateness is a range and nothing is
+   applied. Positive corrections use Response time margin.
 6. **Proposed: timing bursts while on air.** Measured on 5 GHz with all five
    Devices on air (2026-12-20): Response time 695 ms, streams arriving with
    about 5 ms jitter and no missing or late frames, yet the speakers heard

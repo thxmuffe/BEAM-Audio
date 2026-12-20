@@ -457,7 +457,8 @@ struct Engine {
             json outputs = json::array();
             const auto inputs = shell.inputs();
             for (const auto &output : shell.outputs())
-                outputs.push_back({{"name", output.name}, {"channels", output.channels}, {"onboard", output.onboard}});
+                outputs.push_back({{"name", output.name}, {"channels", output.channels}, {"onboard", output.onboard},
+                                   {"bluetooth", output.bluetooth}});
             return {{"inputs", inputs}, {"outputs", outputs}, {"backend", shell.output_backend()}};
         }
         if (op == "local_result") return measurement.result();

@@ -272,8 +272,11 @@ class IOSShell final : public ba::Shell {
         if (!port) return {};
         const bool onboard = [port.portType isEqualToString:AVAudioSessionPortBuiltInSpeaker] ||
                              [port.portType isEqualToString:AVAudioSessionPortBuiltInReceiver];
+        const bool bluetooth = [port.portType isEqualToString:AVAudioSessionPortBluetoothA2DP] ||
+                               [port.portType isEqualToString:AVAudioSessionPortBluetoothLE] ||
+                               [port.portType isEqualToString:AVAudioSessionPortBluetoothHFP];
         const char *name = port.portName.UTF8String;
-        std::vector<Output> list{{name ? name : "", device_channels(false), onboard}};
+        std::vector<Output> list{{name ? name : "", device_channels(false), onboard, bluetooth}};
         if (!onboard && [session.category isEqualToString:AVAudioSessionCategoryPlayAndRecord])
             list.push_back({"iPhone speaker", 2, true});
         return list;

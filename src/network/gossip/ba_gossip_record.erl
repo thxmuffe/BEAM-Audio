@@ -310,15 +310,21 @@ calibration(#{<<"detected">> := Good,<<"total">> := Total,<<"clipped">> := Clips
 calibration(#{<<"failed">> := Text}=V) when map_size(V)=:=1,is_binary(Text),byte_size(Text)=<640 -> ok;
 calibration(#{<<"members">> := Members}=V) when map_size(V)=:=1,is_list(Members),Members=/=[],length(Members)=<8 ->
     true=lists:all(fun(Id) -> ba_hex:valid(Id,64) end,Members),ok;
+%% Bluetooth: a bit per output; absent from Devices before 2026-12-21.
 calibration(#{<<"ready_ms">> := T,<<"outputs">> := N,<<"onboard">> := M,<<"switch">> := W,<<"reach_mm">> := R}=V)
-        when map_size(V)=:=5,is_integer(T),T>0,is_integer(N),N>=0,N=<16,is_integer(M),M>=0,M<(1 bsl N),
-             is_integer(W),W>=0,(W=:=0 orelse W<N),is_integer(R),R>=10,R=<1000 -> ok;
+        when map_size(V)=:=5 orelse map_size(V)=:=6,is_integer(T),T>0,is_integer(N),N>=0,N=<16,is_integer(M),M>=0,M<(1 bsl N),
+             is_integer(W),W>=0,(W=:=0 orelse W<N),is_integer(R),R>=10,R=<1000 ->
+    true=case maps:find(<<"bluetooth">>,V) of
+        error -> map_size(V)=:=5;
+        {ok,B} -> is_integer(B) andalso B>=0 andalso B<(1 bsl N)
+    end,ok;
 calibration(#{<<"start_ms">> := Start,<<"stack">> := Stack}=V)
         when map_size(V)=:=2,is_integer(Start),Start>0,is_list(Stack),Stack=/=[],length(Stack)=<8 ->
-    true=lists:all(fun([Id,N,M,W,R]) -> ba_hex:valid(Id,64) andalso is_integer(N) andalso N>=1 andalso N=<16
+    true=lists:all(fun([Id,N,M,W,R|B]) -> ba_hex:valid(Id,64) andalso is_integer(N) andalso N>=1 andalso N=<16
                                          andalso is_integer(M) andalso M>=0 andalso M<(1 bsl N)
                                          andalso is_integer(W) andalso W>=0 andalso (W=:=0 orelse W<N)
-                                         andalso is_integer(R) andalso R>=10 andalso R=<1000;
+                                         andalso is_integer(R) andalso R>=10 andalso R=<1000
+                                         andalso case B of [] -> true; [X] -> is_integer(X) andalso X>=0 andalso X<(1 bsl N); _ -> false end;
                       (_) -> false end,Stack),
     %% A switching Device's silent slot counts too.
-    true=lists:sum([N+min(W,1) || [_,N,_,W,_] <- Stack])=<128,ok.
+    true=lists:sum([N+min(W,1) || [_,N,_,W|_] <- Stack])=<128,ok.

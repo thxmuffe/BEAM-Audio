@@ -109,10 +109,15 @@ bool physical_output(AudioObjectID device) {
             return false;
     }
 }
-bool builtin_output(AudioObjectID device) {
+UInt32 transport_type(AudioObjectID device) {
     UInt32 transport = 0, size = sizeof(transport);
     auto a = address(kAudioDevicePropertyTransportType);
-    return AudioObjectGetPropertyData(device, &a, 0, nullptr, &size, &transport) == noErr && transport == kAudioDeviceTransportTypeBuiltIn;
+    return AudioObjectGetPropertyData(device, &a, 0, nullptr, &size, &transport) == noErr ? transport : 0;
+}
+bool builtin_output(AudioObjectID device) { return transport_type(device) == kAudioDeviceTransportTypeBuiltIn; }
+bool bluetooth_output(AudioObjectID device) {
+    const UInt32 t = transport_type(device);
+    return t == kAudioDeviceTransportTypeBluetooth || t == kAudioDeviceTransportTypeBluetoothLE;
 }
 std::string device_name(AudioObjectID device) {
     try {
@@ -301,13 +306,13 @@ class MacShell final : public ba::Shell {
         output_ids_.clear();
         const auto main = property<AudioObjectID>(kAudioObjectSystemObject, kAudioHardwarePropertyDefaultOutputDevice);
         if (main == kAudioObjectUnknown) return list;
-        list.push_back({device_name(main), device_channel_count(main, false), builtin_output(main)});
+        list.push_back({device_name(main), device_channel_count(main, false), builtin_output(main), bluetooth_output(main)});
         output_ids_.push_back(main);
         for (AudioObjectID d : object_list(kAudioObjectSystemObject, address(kAudioHardwarePropertyDevices))) {
             if (d == main || !physical_output(d)) continue;
             const uint32_t channels = device_channel_count(d, false);
             if (!channels) continue;
-            list.push_back({device_name(d), channels, builtin_output(d)});
+            list.push_back({device_name(d), channels, builtin_output(d), bluetooth_output(d)});
             output_ids_.push_back(d);
         }
         return list;

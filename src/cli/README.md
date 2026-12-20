@@ -139,11 +139,16 @@ clock and hardware offsets. OpenSound's Space view shows the same results.
 
 `offsets` gives, per Device ID, how many ms its playback output (channel 1,
 the route normal audio uses) plays later than the median Device in that
-round. Two-way readings cancel distances and microphone delays; a separate
-speaker counts as at its Device's position, which costs up to its distance
-from the Device (about 3 ms per metre). After each round, and again as other
+round. Two-way readings between onboard speakers cancel distances and
+microphone delays. A separate speaker (Bluetooth, HDMI, wired) is assumed
+only to be within 15 m: its position and lateness are fitted together from
+every microphone, which needs 4 microphones at least 0.3 m apart. With fewer
+it shows `{"min": ms, "max": ms}`, the range the 15 m allows, and its Device
+applies nothing. After each round, and again as other
 members' readings arrive, every Device sets its own `output_correction` to
-its offset; `applied` shows the value and the round it came from. A round
+its offset; `applied` shows the value and the round it came from.
+Each pair also says `onboard` and `bluetooth` (Mac and iPhone report
+Bluetooth outputs; Windows does not yet). A round
 measures playback without the correction, so each value replaces the last.
 
 

@@ -6,22 +6,40 @@ the [five-Device hardware check](PLAN.md#five-simultaneous-broadcasts--2026-12-2
 remain pending. No new per-channel compensation or live `/sync` command
 was implemented in this work.
 
+## Bluetooth outputs in rounds and the Space view — 2026-12-21
+
+The Mac and iPhone engines now report which outputs are Bluetooth (CoreAudio
+transport type; iOS route port type). A round's readiness and plan carry a
+Bluetooth mask per Device beside the onboard one, and every result pair says
+`bluetooth`. Devices before this change reject the new records, so update
+every participating Device; the new code still accepts the old form. Windows
+does not report Bluetooth yet, so its separate outputs show as "other".
+OpenSound's Space view colours the line from a Device to each of its points:
+green for onboard outputs and microphones, blue for Bluetooth, orange for
+other separate outputs (HDMI, wired, USB). Unit tests, web tests and macOS
+and iOS compile checks pass; not yet seen on hardware.
+
 ## Playback timing from calibration rounds — 2026-12-20
 
 Each Device now corrects its playback output from every Session round. The
-round's arrivals give each pair of Devices that both play and record their
-distance with every latency cancelled; the rest gives each output's lateness
-and each microphone's delay, by medians. A Device's offset is its channel-1
+round's arrivals give each pair of Devices that both play onboard and record
+their distance with every latency cancelled; the rest gives each onboard
+output's lateness and each microphone's delay, by medians. A separate
+speaker is assumed only to be within 15 m: the distances place the
+microphones, and its position and lateness are fitted together, which needs
+4 microphones at least 0.3 m apart; with fewer its lateness is a range and
+nothing is applied. A Device's offset is its channel-1
 lateness against the median Device. It is applied as `output_correction`
 after its own result and again as each member's readings arrive, and shown
 in OpenSound's Space view ("Playback timing") with the correction applied.
 The previous manual correction (−21 ms on the MacBook) is replaced by the
 first round.
 
-A unit test with known positions, latencies and microphone delays recovered
-160.1, −35.0 and 0.0 ms for an expected 160, −35 and 0 (the 0.1 ms is a
-separate speaker 0.5 m from its Device). A 30 ms wrong reading moved the
-other Devices by under 1.5 ms. Web tests passed, 105 of 105. Compiled to a
+Unit tests with known positions, latencies and microphone delays recover
+onboard offsets within 0.2 ms; a 30 ms wrong reading moves the other Devices
+by under 2 ms. A Bluetooth speaker 200 ms late, 4 m from its Device, gives
+a range covering its offset with 3 microphones and its offset within 1 ms
+with 5. Web tests passed, 105 of 105. Compiled to a
 scratch folder only: the CLI calibration test, extended to check offsets
 and the applied correction, has not run, and nothing was tried on hardware.
 
