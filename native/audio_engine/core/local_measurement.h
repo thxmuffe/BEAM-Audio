@@ -365,7 +365,10 @@ class LocalMeasurement {
 
     void render_group(Group &g, float *out, uint32_t frames, uint64_t host) {
         // Only while its sweeps play: a route switch moves the timeline before them.
-        if (g.position && g.expected && !g.gap && std::abs(int64_t(host) - int64_t(g.expected)) > 2000000) {
+        // The silent slot's route switch moves the output timeline: allowed there,
+        // as the microphone's break is (iOS restarts the unit's clock at 8.5 s).
+        const bool quiet = host >= quiet_from_ && host < quiet_to_;
+        if (g.position && g.expected && !g.gap && !quiet && std::abs(int64_t(host) - int64_t(g.expected)) > 2000000) {
             g.gap = true;
             g.jump_ns = int64_t(host) - int64_t(g.expected), g.jump_frames = frames, g.jump_position = g.position;
         }
