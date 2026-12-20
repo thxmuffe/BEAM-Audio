@@ -49,44 +49,86 @@ class LocalMeasurement {
         }
         return {{"pairs", pairs}};
     }
-    std::vector<float> clip_;
+    // One output device: the running output (group 0) or, in a Session
+    // round, another output device opened for it. Each keeps its own sample
+    // clock; its channels are numbered after the groups before it.
+    struct Group {
+        unsigned base = 0, channels = 0;
+        uint32_t rate = 0;
+        uint64_t stride = 0, position = 0, expected = 0;
+        std::vector<float> clip;
+        bool gap = false;
+        std::atomic<bool> rendering{false};
+    };
+    static constexpr unsigned MaxOutputs = 8, MaxGroups = 4;
+    std::array<Group, MaxGroups> groups_;
+    std::atomic<unsigned> group_count_{0};
     uint32_t inputs_ = 0, outputs_ = 0, input_rate_ = 0, output_rate_ = 0;
+    unsigned playing_ = 0;  // outputs this Device plays in the schedule
+    uint32_t onboard_ = 0;  // bit per output: next to this Device's microphone
+    json outputs_info_ = json::array();
     std::atomic<bool> armed_{false}, hearing_{false};
     // A borrowed output keeps running after the sweep. Only the control
     // thread waits for the last render to finish before releasing the clip.
     std::atomic<bool> rendering_{false};
     bool owns_output_ = false;
-    uint64_t position_ = 0, expected_ = 0;
-    std::array<uint64_t, Channels> starts_{};
-    bool gap_ = false;
-    uint64_t scheduled_ = 0, stride_ = 0;
+    std::array<uint64_t, MaxOutputs> starts_{};
+    uint64_t scheduled_ = 0;
     std::atomic<bool> capturing_{false};
+
+    void add_group(unsigned channels, uint32_t rate) {
+        Group &g = groups_[group_count_.load()];
+        g.base = outputs_, g.channels = channels, g.rate = rate;
+        outputs_ += channels;
+        group_count_.store(group_count_.load() + 1);
+    }
 
    public:
     static constexpr int Slot = MeasurementSlot;  // never routed to a Sender
     std::atomic<bool> open{false};
 
-    json start(Shell &shell, uint32_t running_rate) {
+    // all: a Session round, which plays every output the shell lists.
+    json start(Shell &shell, uint32_t running_rate, bool all = false) {
         if (analysis_.valid() && analysis_.wait_for(std::chrono::seconds(0)) != std::future_status::ready)
             fail("calibration analysis still running");
         owns_output_ = !running_rate;
+        group_count_ = 0, outputs_ = 0, onboard_ = 0;
+        outputs_info_ = json::array();
         try {
             input_rate_ = shell.start_capture(Slot, "mic");
             output_rate_ = running_rate ? running_rate : shell.start_output();
             // On iOS the active audio session determines the route.
             inputs_ = shell.device_channels(true);
-            outputs_ = shell.device_channels(false);
-            if (!inputs_ || !outputs_ || inputs_ > Channels || outputs_ > Channels)
+            const uint32_t main = shell.device_channels(false);
+            if (!inputs_ || !main || inputs_ > Channels || main > Channels)
                 fail("local calibration requires mono or stereo hardware");
             if ((input_rate_ != 44100 && input_rate_ != 48000) || (output_rate_ != 44100 && output_rate_ != 48000))
                 fail("local calibration requires 44100 or 48000 Hz");
+            const auto list = shell.outputs();
+            const bool main_onboard = list.empty() || list[0].onboard;
+            if (main_onboard) onboard_ |= (1u << main) - 1;
+            if (!list.empty()) outputs_info_.push_back({{"name", list[0].name}, {"channels", main}, {"onboard", main_onboard}});
+            add_group(main, output_rate_);
+            for (size_t i = 1; all && i < list.size() && group_count_.load() < MaxGroups; ++i) {
+                const unsigned n = std::min<uint32_t>(list[i].channels, Channels);
+                if (!n || outputs_ + n > MaxOutputs) continue;
+                const uint32_t rate = shell.start_extra_output(i, group_count_.load());
+                if (rate != 44100 && rate != 48000) continue;
+                if (list[i].onboard) onboard_ |= ((1u << n) - 1) << outputs_;
+                outputs_info_.push_back({{"name", list[i].name}, {"channels", n}, {"onboard", list[i].onboard}});
+                add_group(n, rate);
+            }
         } catch (...) {
+            shell.stop_extra_outputs();
             if (owns_output_) shell.stop_output();
             shell.stop_capture(Slot);
             throw;
         }
         open = true;
-        return {{"input_channels", inputs_}, {"output_channels", outputs_}, {"input_rate", input_rate_}, {"output_rate", output_rate_}};
+        json reply = {{"input_channels", inputs_}, {"output_channels", outputs_}, {"input_rate", input_rate_},
+                      {"output_rate", output_rate_}, {"onboard", onboard_}};
+        if (!outputs_info_.empty()) reply["outputs"] = outputs_info_;
+        return reply;
     }
 
     json play(const json &c) {
@@ -94,22 +136,27 @@ class LocalMeasurement {
         const int ms = c.at("ms");
         if (ms < 1 || ms > 60000) fail("invalid clip duration");
         scheduled_ = c.value("start_host_ns", uint64_t(0));
+        playing_ = std::min<unsigned>(c.value("channels", outputs_), outputs_);
         if (scheduled_) {
             first_ = c.at("first_host_ns");
             count_ = c.at("count");
             stride_ms_ = c.at("stride_ms");
-            if (!count_ || count_ > 16 || ms != 4000 || stride_ms_ < 1000 || stride_ms_ > 5000) fail("invalid sweep schedule");
-            stride_ = uint64_t(stride_ms_) * output_rate_ / 1000;
-            clip_ = signals::sweep(20, 20000, ms, output_rate_);
+            if (!count_ || count_ > 16 || ms != 4000 || stride_ms_ < 1000 || stride_ms_ > 5000 || !playing_)
+                fail("invalid sweep schedule");
+            for (unsigned i = 0; i < group_count_.load(); ++i) {
+                Group &g = groups_[i];
+                g.stride = uint64_t(stride_ms_) * g.rate / 1000;
+                g.clip = signals::sweep(20, 20000, ms, g.rate);
+            }
         } else {
-            clip_.resize(uint64_t(ms) * output_rate_ / 1000);
+            Group &g = groups_[0];
+            g.clip.resize(uint64_t(ms) * g.rate / 1000);
             std::ifstream file(c.at("clip").get<std::string>(), std::ios::binary);
-            if (!file.read(reinterpret_cast<char *>(clip_.data()), clip_.size() * sizeof(float)) || file.peek() != EOF)
+            if (!file.read(reinterpret_cast<char *>(g.clip.data()), g.clip.size() * sizeof(float)) || file.peek() != EOF)
                 fail("incomplete local clip");
         }
         starts_.fill(0);
-        position_ = expected_ = 0;
-        gap_ = false;
+        for (Group &g : groups_) g.position = g.expected = 0, g.gap = false;
         hearing_ = false;
         if (!mic_.start(c.at("path"), inputs_)) fail("cannot start local recording");
         armed_ = true;
@@ -125,63 +172,87 @@ class LocalMeasurement {
         capturing_ = false;
     }
 
+    json stop(Shell &shell) {
+        if (!open) return json::object();
+        armed_ = false;
+        shell.stop_extra_outputs();
+        if (owns_output_) shell.stop_output();
+        shell.stop_capture(Slot);
+        open = false;
+        while (rendering_.load() || capturing_.load()) std::this_thread::yield();
+        for (const Group &g : groups_)
+            while (g.rendering.load()) std::this_thread::yield();
+        const auto r = mic_.stop();
+        bool complete = r.frames, gap = false;
+        for (unsigned i = 0; i < group_count_.load(); ++i) {
+            const Group &g = groups_[i];
+            gap |= g.gap;
+            if (scheduled_) {
+                const unsigned last = std::min(g.base + g.channels, playing_);
+                if (last > g.base && g.position < (last - 1) * g.stride + g.clip.size()) complete = false;
+            } else if (!i && g.position < outputs_ * (g.clip.size() + g.rate) - g.rate / 2) {
+                complete = false;
+            }
+        }
+        for (Group &g : groups_) g.clip.clear();
+        const unsigned played = scheduled_ ? playing_ : outputs_;
+        if (!complete || std::find(starts_.begin(), starts_.begin() + played, 0) != starts_.begin() + played)
+            fail("missing microphone or speaker callbacks");
+        if (gap || r.dropped_frames || r.discontinuities || r.rate_changed)
+            fail("interrupted local measurement");
+        if (scheduled_) analysis_ = std::async(std::launch::async, analyse, r, inputs_, first_, count_, stride_ms_);
+        return {{"first_host_ns", r.first_host_ns}, {"frames", r.frames}, {"clipped", r.clipped},
+                {"output_host_ns", std::vector<uint64_t>(starts_.begin(), starts_.begin() + played)}};
+    }
+
     // The engine has already zeroed both channels. Leave half a second on
     // either side of each sweep. Timestamp its first frame on the host clock.
     bool render(float *out, uint32_t frames, uint64_t host) {
         if (!open.load()) return false;
         rendering_ = true;
-        if (armed_.load() && hearing_.load()) render_sweep(out, frames, host);
+        if (armed_.load() && hearing_.load()) render_group(groups_[0], out, frames, host);
         rendering_ = false;
         return true;
     }
+    // An extra output's callback; out is already zeroed.
+    void render_extra(unsigned group, float *out, uint32_t frames, uint64_t host) {
+        if (!open.load() || !group || group >= group_count_.load()) return;
+        Group &g = groups_[group];
+        g.rendering = true;
+        if (armed_.load() && hearing_.load()) render_group(g, out, frames, host);
+        g.rendering = false;
+    }
 
-    void render_sweep(float *out, uint32_t frames, uint64_t host) {
-        if (expected_ && std::abs(int64_t(host) - int64_t(expected_)) > 2000000) gap_ = true;
-        expected_ = host + uint64_t(frames) * 1000000000 / output_rate_;
+    void render_group(Group &g, float *out, uint32_t frames, uint64_t host) {
+        if (g.expected && std::abs(int64_t(host) - int64_t(g.expected)) > 2000000) g.gap = true;
+        g.expected = host + uint64_t(frames) * 1000000000 / g.rate;
         if (scheduled_) {
             // Anchor every channel to the same hardware clock, including
             // overlapping tails. Never move a missed sweep into a later slot.
             // Use host time only to find the first frame. Callback jitter
             // must not skip or duplicate samples within a sweep.
-            const int64_t first = position_ ? int64_t(position_) :
-                std::llround((int64_t(host) - int64_t(scheduled_)) * 1e-9 * output_rate_);
-            for (unsigned ch = 0; ch < outputs_; ++ch) {
-                const int64_t offset = first - int64_t(ch * stride_);
-                for (int64_t i = std::max<int64_t>(0, -offset); i < frames && offset + i < int64_t(clip_.size()); ++i) {
-                    if (offset + i == 0) starts_[ch] = host + i * 1000000000 / output_rate_;
-                    out[i * Channels + ch] = clip_[offset + i];
+            const int64_t first = g.position ? int64_t(g.position) :
+                std::llround((int64_t(host) - int64_t(scheduled_)) * 1e-9 * g.rate);
+            for (unsigned c = 0; c < g.channels; ++c) {
+                const unsigned ch = g.base + c;
+                if (ch >= playing_) continue;
+                const int64_t offset = first - int64_t(ch * g.stride);
+                for (int64_t i = std::max<int64_t>(0, -offset); i < frames && offset + i < int64_t(g.clip.size()); ++i) {
+                    if (offset + i == 0) starts_[ch] = host + i * 1000000000 / g.rate;
+                    out[i * Channels + c] = g.clip[offset + i];
                 }
             }
-            position_ = std::max<int64_t>(0, first + frames);
+            g.position = std::max<int64_t>(0, first + frames);
             return;
         }
-        const uint64_t slot = clip_.size() + output_rate_;
-        for (uint32_t i = 0; i < frames; ++i, ++position_) {
-            const uint64_t channel = position_ / slot, frame = position_ % slot;
-            if (channel >= outputs_ || frame < output_rate_ / 2) continue;
-            const size_t k = frame - output_rate_ / 2;
-            if (!k) starts_[channel] = host + uint64_t(i) * 1000000000 / output_rate_;
-            if (k < clip_.size()) out[i * Channels + channel] = clip_[k];
+        const uint64_t slot = g.clip.size() + g.rate;
+        for (uint32_t i = 0; i < frames; ++i, ++g.position) {
+            const uint64_t channel = g.position / slot, frame = g.position % slot;
+            if (channel >= g.channels || frame < g.rate / 2) continue;
+            const size_t k = frame - g.rate / 2;
+            if (!k) starts_[channel] = host + uint64_t(i) * 1000000000 / g.rate;
+            if (k < g.clip.size()) out[i * Channels + channel] = g.clip[k];
         }
-    }
-
-    json stop(Shell &shell) {
-        if (!open) return json::object();
-        armed_ = false;
-        if (owns_output_) shell.stop_output();
-        shell.stop_capture(Slot);
-        open = false;
-        while (rendering_.load() || capturing_.load()) std::this_thread::yield();
-        const auto r = mic_.stop();
-        const uint64_t end = scheduled_ ? (outputs_ - 1) * stride_ + clip_.size() : outputs_ * (clip_.size() + output_rate_) - output_rate_ / 2;
-        clip_.clear();
-        if (!r.frames || position_ < end || std::find(starts_.begin(), starts_.begin() + outputs_, 0) != starts_.begin() + outputs_)
-            fail("missing microphone or speaker callbacks");
-        if (gap_ || r.dropped_frames || r.discontinuities || r.rate_changed)
-            fail("interrupted local measurement");
-        if (scheduled_) analysis_ = std::async(std::launch::async, analyse, r, inputs_, first_, count_, stride_ms_);
-        return {{"first_host_ns", r.first_host_ns}, {"frames", r.frames}, {"clipped", r.clipped},
-                {"output_host_ns", std::vector<uint64_t>(starts_.begin(), starts_.begin() + outputs_)}};
     }
     json result() {
         if (!analysis_.valid()) fail("no calibration analysis");

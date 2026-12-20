@@ -447,7 +447,7 @@ struct Engine {
         if (op == "disconnect") return {{"connection", ice.close(c.at("conn"))}};
         if (op == "local_open") {
             if (measurement.open || recorder.recording()) fail("another measurement or recording is active");
-            return measurement.start(shell, out_rate.load());
+            return measurement.start(shell, out_rate.load(), c.value("all_outputs", false));
         }
         if (op == "local_result") return measurement.result();
         if (op == "local_play") return measurement.play(c);
@@ -1035,6 +1035,11 @@ uint16_t serve_loopback(Shell &shell, const char *crash_file, const std::string 
 }
 #endif
 }  // namespace ba
+
+extern "C" void ba_engine_render_output(unsigned group, float *out, uint32_t frames, uint64_t host_time_ns) {
+    memset(out, 0, size_t(frames) * ba::Channels * sizeof(float));
+    if (ba::engine) ba::engine->measurement.render_extra(group, out, frames, host_time_ns);
+}
 
 extern "C" void ba_engine_render(float *out, uint32_t frames, uint64_t host_time_ns) {
     memset(out, 0, size_t(frames) * ba::Channels * sizeof(float));

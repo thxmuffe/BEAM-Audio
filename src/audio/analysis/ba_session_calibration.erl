@@ -1,14 +1,17 @@
 %% Neighbour calibration, without a leader. The Device that types /calibrate
 %% only names the group: itself and its connected neighbours. Each member adds
-%% one entry to the round's stack, the Session time it is ready and its output
-%% count; 0 outputs means no (calibration off, busy in another round, observer).
+%% one entry to the round's stack, the Session time it is ready, its output
+%% count and which of them are onboard (a bit per output: next to its own
+%% microphone); 0 outputs means no (calibration off, busy in another round,
+%% observer). A Mac plays every output device it has, so up to 8 outputs.
 %% Records go one hop, to neighbours only, so the rounds of other neighbour
 %% groups never meet. A Device holding the complete stack derives the plan and
 %% tells its neighbours; every Device repeats the plan as it arms, so members
 %% that are not each other's neighbours still hear it. The plan follows from
 %% the stack alone and is the same whoever sends it: sweeps start ?LEAD ms
 %% after the last entry, one mono output per slot, in stack order (entry time,
-%% then Device ID). Every member records the whole plan on its own.
+%% then Device ID), at most ?SLOTS in all. Every member records the whole plan
+%% on its own.
 -module(ba_session_calibration).
 -behaviour(gen_server).
 -export([start/1,receive_record/3,start_link/1,results/0]).
@@ -17,6 +20,7 @@
 -define(SWEEP,4000).
 -define(LEAD,3000).
 -define(MEMBERS,8).
+-define(SLOTS,16).
 
 start(Self) ->
     Id=binary:encode_hex(crypto:strong_rand_bytes(16)),
@@ -37,7 +41,7 @@ receive_record(Author,Id,#{<<"members">> := Members}) ->
         #{state := authorized,id := Self} when Author=/=Self ->
             case lists:member(Self,Members) andalso join(Self,Id,Members) of
                 {error,Reason} ->
-                    entry(Id,0),
+                    entry(Id,0,0),
                     [notice(Self,["is not taking part in a neighbour's calibration. ",Reason]) || is_binary(Reason)],
                     ok;
                 _ -> ok
@@ -82,7 +86,7 @@ handle_continue(open,#{self := Self}=S) ->
         {ok,E} ?= ba_audio_engine:ensure(),
         monitor(process,E),
         notice(Self,<<"is preparing for Session calibration.">>),
-        Ref=ba_audio_engine:send_command(E,#{op => local_open}),
+        Ref=ba_audio_engine:send_command(E,#{op => local_open,all_outputs => true}),
         erlang:send_after(20000,self(),timeout),
         {noreply,S#{engine => E,opening => Ref}}
     else
@@ -127,8 +131,8 @@ handle_info(analyse,#{analyser := E}=S) ->
     end;
 handle_info(_,S) -> {noreply,S}.
 
-ready(N,#{id := Id,self := Self}=S) ->
-    Entry=entry(Id,N),
+ready(N,#{id := Id,self := Self,format := Format}=S) ->
+    Entry=entry(Id,N,maps:get(onboard,Format,(1 bsl N)-1)),
     add(Self,Entry,S).
 
 %% The stack is complete once every member has answered.
@@ -139,14 +143,17 @@ add(A,Entry,#{members := Members,stack := Stack}=S) ->
         false -> {noreply,S#{stack := Next}}
     end.
 
+%% Devices past ?SLOTS outputs play only their first ones, or none.
 plan(Stack) ->
-    Entries=lists:sort([{T,D,N} || {D,#{<<"ready_ms">> := T,<<"outputs">> := N}} <- maps:to_list(Stack)]),
-    #{<<"start_ms">> => lists:max([T || {T,_,_} <- Entries])+?LEAD,
-      <<"stack">> => [[D,N] || {_,D,N} <- Entries,N>0]}.
+    Entries=lists:sort([{T,D,N,M} || {D,#{<<"ready_ms">> := T,<<"outputs">> := N,<<"onboard">> := M}} <- maps:to_list(Stack)]),
+    {Planned,_}=lists:mapfoldl(fun({_,D,N,M},Left) -> K=min(N,Left),{[D,K,M band ((1 bsl K)-1)],Left-K} end,
+                                ?SLOTS,Entries),
+    #{<<"start_ms">> => lists:max([T || {T,_,_,_} <- Entries])+?LEAD,
+      <<"stack">> => [E || [_,K,_]=E <- Planned,K>0]}.
 
-entry(Id,N) ->
+entry(Id,N,Onboard) ->
     {ok,Now}=ba_clock:session_time(erlang:monotonic_time(nanosecond)),
-    Entry=#{<<"ready_ms">> => Now div 1000000,<<"outputs">> => N},
+    Entry=#{<<"ready_ms">> => Now div 1000000,<<"outputs">> => N,<<"onboard">> => Onboard},
     publish(Id,Entry),
     Entry.
 
@@ -154,9 +161,11 @@ publish(Id,Value) -> ba_gossip:promise(<<"calibrate:",Id/binary>>,Value).
 
 arm(#{<<"start_ms">> := Start,<<"stack">> := Stack}=Plan,#{id := Id,self := Self,engine := E,format := #{output_channels := N}}=S) ->
     publish(Id,Plan),
-    Slots=[{Device,Channel} || [Device,Count] <- Stack,Channel <- lists:seq(1,Count)],
+    Slots=[{Device,Channel} || [Device,Count,_] <- Stack,Channel <- lists:seq(1,Count)],
+    Onboard=#{Device => M || [Device,_,M] <- Stack},
     maybe
-        [N] ?= [C || [D,C] <- Stack,D=:=Self],
+        [K] ?= [C || [D,C,_] <- Stack,D=:=Self],
+        true ?= K=<N,
         {ok,#{internal_ns := Host,session_ns := Now}} ?= ba_audio_engine:command(E,#{op => clock}),
         true ?= is_integer(Now),
         Remaining=Start-Now div 1000000,
@@ -169,19 +178,20 @@ arm(#{<<"start_ms">> := Start,<<"stack">> := Stack}=Plan,#{id := Id,self := Self
         ok ?= file:change_mode(Dir,8#700),
         Path=filename:join(Dir,"mic.wav"),
         Play=#{op => local_play,path => unicode:characters_to_binary(Path),ms => ?SWEEP,
-               first_host_ns => First,count => length(Slots),start_host_ns => First+Offset*?STRIDE*1000000,stride_ms => ?STRIDE},
+               first_host_ns => First,count => length(Slots),start_host_ns => First+Offset*?STRIDE*1000000,stride_ms => ?STRIDE,
+               channels => K},
         case ba_audio_engine:command(E,Play) of
             {ok,_} ->
                 %% The last slot's analysis window ends 1.2 s after its sweep.
                 Duration=Remaining+(length(Slots)-1)*?STRIDE+?SWEEP+1500,
                 erlang:send_after(Duration,self(),stop),
                 notice(Self,io_lib:format("is recording ~B Devices, ~B mono outputs.",[length(Stack),length(Slots)])),
-                {noreply,S#{path => Path,slots => Slots,start => Start}};
+                {noreply,S#{path => Path,slots => Slots,onboard => Onboard,start => Start}};
             {error,Why} -> fail(S#{path => Path},Why)
         end
     else
         [] -> fail(S,<<"No slot assigned.">>);
-        false -> fail(S,<<"Clock unavailable or schedule outside the start window.">>);
+        false -> fail(S,<<"Clock unavailable, schedule outside the start window, or outputs changed.">>);
         {error,Reason} when is_atom(Reason) -> fail(S,list_to_binary(file:format_error(Reason)));
         {error,Reason} -> fail(S,Reason);
         _ -> fail(S,<<"Output count changed.">>)
@@ -209,10 +219,11 @@ fail(#{id := Id,self := Self}=S,Reason) ->
     {stop,normal,S}.
 notice(Self,Text) -> ba_chat:notice(calibration,Self,iolist_to_binary(Text),info).
 
-complete(Pairs,#{self := Self,slots := Slots,format := Format,recording := Recording,id := Id,start := Start}=S) ->
+complete(Pairs,#{self := Self,slots := Slots,onboard := Onboard,format := Format,recording := Recording,id := Id,start := Start}=S) ->
     Results=[begin
         {Device,Ch}=lists:nth(Index,Slots),
-        P#{output_device => Device,output_channel => Ch,detected => SNR>=20 andalso abs(Delay)<1200}
+        P#{output_device => Device,output_channel => Ch,onboard => maps:get(Device,Onboard) band (1 bsl (Ch-1)) =/= 0,
+           detected => SNR>=20 andalso abs(Delay)<1200}
     end || #{slot := Index,arrival_ms := Delay,ir_snr_db := SNR}=P <- Pairs],
     Snapshot=Format#{round => Id,device => Self,start_ms => Start,stride_ms => ?STRIDE,
                      recording => Recording,pairs => Results},
@@ -241,10 +252,10 @@ results() ->
     #{local => read_local(),session => with_peers(Session)}.
 
 with_peers({#{round := Id,pairs := Pairs}=Result,Peers}) ->
-    Outputs=#{Slot => {D,Ch} || #{slot := Slot,output_device := D,output_channel := Ch} <- Pairs},
+    Outputs=#{Slot => {D,Ch,maps:get(onboard,P,true)} || #{slot := Slot,output_device := D,output_channel := Ch}=P <- Pairs},
     Heard=fun(Arrivals) ->
-        [#{slot => Slot,output_device => D,output_channel => Ch,arrival_ms => Us/1000,ir_snr_db => SNR}
-         || [Slot,Us,SNR] <- Arrivals,{D,Ch} <- [maps:get(Slot,Outputs,none)]]
+        [#{slot => Slot,output_device => D,output_channel => Ch,onboard => On,arrival_ms => Us/1000,ir_snr_db => SNR}
+         || [Slot,Us,SNR] <- Arrivals,{D,Ch,On} <- [maps:get(Slot,Outputs,none)]]
     end,
     Result#{peers => [#{device => Device,pairs => Heard(A)} || {Device,A} <- lists:sort(maps:to_list(maps:get(Id,Peers,#{})))]};
 with_peers(_) -> null.

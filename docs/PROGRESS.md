@@ -1,5 +1,36 @@
 # Current implementation and validation
 
+## Every Mac output in Session calibration — 2026-12-20
+
+A Session round now plays every physical output device on a Mac: the
+default output through the engine's output unit and each other device
+(built-in, Bluetooth, USB, HDMI; not virtual, aggregate or AirPlay) through
+its own HAL output unit, opened at `local_open` with `all_outputs` and timed
+on its own clock. Each device is a group in `LocalMeasurement` with its own
+rate, position and gap check; outputs are numbered default device first, up
+to 8 per Device. An iPhone reports its current route. Each Device's stack
+entry carries an onboard mask (a bit per output next to its microphone), the
+plan carries `[Device, outputs, mask]` and caps a round at 16 slots, and every
+pair in the result says `onboard`. The local `--calibrate` is unchanged.
+
+The Space view uses onboard outputs only for two-way distances and keeps a
+Device's onboard outputs and microphone together; a separate speaker gets
+its own output offset (one per Device's separate speakers) and is placed only
+from the arrivals. A Device with no onboard output (an iPhone on a
+Bluetooth speaker) is placed from what its microphone heard. With exact
+arrivals in a simulated five-Device room, every point lands within 20 cm;
+separate speakers are reported as uncertain to about 1 m, because their
+latency is unknown and only differences between microphones place them.
+
+Verified: the Space layout tests (12) and all web app tests (86); the macOS
+engine builds into a scratch folder without warnings; the iOS engine shell
+compiles against the iOS SDK; the Erlang modules compile and the 16-slot
+plan cap gives the expected stack. A read-only probe on the owner's Mac
+lists Klipsch R-15PM (Bluetooth, default) and MacBook Air Speakers
+(built-in) as the round's outputs. Not yet run: the gossip unit tests and
+the Session calibration test (they need `rebar3 compile`), and a physical
+round.
+
 ## Bluetooth speakers in Session rounds — 2026-12-20
 
 An iPhone on a Bluetooth speaker pair arrived about 568 ms after its predicted

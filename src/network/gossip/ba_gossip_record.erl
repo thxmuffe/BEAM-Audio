@@ -303,7 +303,11 @@ calibration(#{<<"detected">> := Good,<<"total">> := Total,<<"clipped">> := Clips
 calibration(#{<<"failed">> := Text}=V) when map_size(V)=:=1,is_binary(Text),byte_size(Text)=<640 -> ok;
 calibration(#{<<"members">> := Members}=V) when map_size(V)=:=1,is_list(Members),Members=/=[],length(Members)=<8 ->
     true=lists:all(fun(Id) -> ba_hex:valid(Id,64) end,Members),ok;
-calibration(#{<<"ready_ms">> := T,<<"outputs">> := N}=V) when map_size(V)=:=2,is_integer(T),T>0,is_integer(N),N>=0,N=<2 -> ok;
+calibration(#{<<"ready_ms">> := T,<<"outputs">> := N,<<"onboard">> := M}=V)
+        when map_size(V)=:=3,is_integer(T),T>0,is_integer(N),N>=0,N=<8,is_integer(M),M>=0,M<(1 bsl N) -> ok;
 calibration(#{<<"start_ms">> := Start,<<"stack">> := Stack}=V)
         when map_size(V)=:=2,is_integer(Start),Start>0,is_list(Stack),Stack=/=[],length(Stack)=<8 ->
-    true=lists:all(fun([Id,N]) -> ba_hex:valid(Id,64) andalso (N=:=1 orelse N=:=2) end,Stack),ok.
+    true=lists:all(fun([Id,N,M]) -> ba_hex:valid(Id,64) andalso is_integer(N) andalso N>=1 andalso N=<8
+                                     andalso is_integer(M) andalso M>=0 andalso M<(1 bsl N);
+                      (_) -> false end,Stack),
+    true=lists:sum([N || [_,N,_] <- Stack])=<16,ok.

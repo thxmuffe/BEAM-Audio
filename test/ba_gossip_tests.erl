@@ -1051,4 +1051,16 @@ calibration_failure_record_test() ->
     ?assertEqual(ok,Check(Done)),
     ?assertError(_,Check(Done#{<<"arrivals">> := [[1,-21270,68]]})),
     ?assertError(_,Check(Done#{<<"arrivals">> := [[1,-21270,68],[4,0,50]]})),
-    ?assertError(_,Check(Done#{<<"arrivals">> := [[1,-21270,68],[2,1250000,50]]})).
+    ?assertError(_,Check(Done#{<<"arrivals">> := [[1,-21270,68],[2,1250000,50]]})),
+    %% An entry: up to 8 outputs, a bit per onboard output.
+    Entry=#{<<"ready_ms">> => 1,<<"outputs">> => 4,<<"onboard">> => 2#1100},
+    ?assertEqual(ok,Check(Entry)),
+    ?assertEqual(ok,Check(Entry#{<<"outputs">> := 0,<<"onboard">> := 0})),
+    ?assertError(_,Check(Entry#{<<"onboard">> := 2#10000})),
+    ?assertError(_,Check(Entry#{<<"outputs">> := 9,<<"onboard">> := 0})),
+    ?assertError(_,Check(maps:remove(<<"onboard">>,Entry))),
+    %% A plan: at most 16 slots in all.
+    A=binary:copy(<<"A">>,64),B=binary:copy(<<"B">>,64),
+    ?assertEqual(ok,Check(#{<<"start_ms">> => 1,<<"stack">> => [[A,8,3],[B,8,0]]})),
+    ?assertError(_,Check(#{<<"start_ms">> => 1,<<"stack">> => [[A,8,3],[B,8,0],[A,1,1]]})),
+    ?assertError(_,Check(#{<<"start_ms">> => 1,<<"stack">> => [[A,2]]})).

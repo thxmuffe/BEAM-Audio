@@ -91,6 +91,16 @@ latest round in memory for this run only; nothing is written to disk.
 An output counts as detected with at least 20 dB above the noise and an
 arrival within 1.2 s of the predicted time, so a Bluetooth speaker's
 extra half second of latency is still measured.
+A Mac plays every physical output device it has, not only the default
+output: built-in, Bluetooth, USB, HDMI and similar, but not virtual,
+aggregate or AirPlay devices. Its outputs are numbered default device first,
+up to 8, and a round has at most 16 in all; Devices late in the stack play
+only the outputs that still fit. An iPhone plays its current route. The
+result's `outputs` lists this Device's output devices in channel order
+(name, channels, onboard), and each pair has `onboard`: whether that output
+is the Device's own speaker, next to its microphone. Two-way distances use
+onboard outputs only; separate speakers are placed from what every
+microphone heard.
 `beamaudio --calibrate --all` starts the same round from the command line,
 waits up to 120 s and prints this Device's result, or its failure from Chat.
 It waits up to 20 s more for the other members' arrivals. Under `peers` the

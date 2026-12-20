@@ -5,6 +5,7 @@
 #pragma once
 #include <cstdint>
 #include <string>
+#include <vector>
 
 #include <nlohmann/json.hpp>
 
@@ -16,6 +17,8 @@ extern "C" {
 void ba_engine_render(float *out, uint32_t frames, uint64_t host_time_ns);
 // slot: the capture the engine named in Shell::start_capture (several at once).
 void ba_engine_capture(int slot, const float *in, uint32_t frames, uint64_t host_time_ns);
+// group: an extra output a measurement opened (Shell::start_extra_output).
+void ba_engine_render_output(unsigned group, float *out, uint32_t frames, uint64_t host_time_ns);
 }
 
 namespace ba {
@@ -39,6 +42,21 @@ struct Shell {
     // rate; frames arrive through ba_engine_capture(slot, ...).
     virtual uint32_t start_capture(int slot, const std::string &source) = 0;
     virtual void stop_capture(int slot) = 0;
+    // Every output a Session calibration may play through, the one
+    // start_output plays first. onboard: the Device's own speaker, next to
+    // its microphone. Empty: only the running output, taken as onboard.
+    struct Output {
+        std::string name;
+        uint32_t channels;
+        bool onboard;
+    };
+    virtual std::vector<Output> outputs() { return {}; }
+    // Opens outputs()[index] (index >= 1) for a measurement; its callback
+    // calls ba_engine_render_output(group, ...). Returns its sample rate, or
+    // 0 when it cannot play at 44100 or 48000 Hz.
+    virtual uint32_t start_extra_output(size_t /*index*/, unsigned /*group*/) { return 0; }
+    // Stops every extra output; returns after their last callback.
+    virtual void stop_extra_outputs() {}
     // direction: "previous", "next" or "playpause".
     virtual json playback_step(const std::string &) { return {{"status", "unsupported"}}; }
 };

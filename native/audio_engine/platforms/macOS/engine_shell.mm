@@ -81,6 +81,61 @@ UInt32 device_latency(AudioObjectID device, AudioObjectPropertyScope scope) {
            stream_latency;
 }
 
+// Channels a device offers in one scope.
+uint32_t device_channel_count(AudioObjectID device, bool input) {
+    auto a = address(kAudioDevicePropertyStreamConfiguration, input ? kAudioObjectPropertyScopeInput : kAudioObjectPropertyScopeOutput);
+    UInt32 bytes = 0;
+    if (AudioObjectGetPropertyDataSize(device, &a, 0, nullptr, &bytes) != noErr || !bytes) return 0;
+    std::vector<uint8_t> storage(bytes);
+    auto *list = reinterpret_cast<AudioBufferList *>(storage.data());
+    if (AudioObjectGetPropertyData(device, &a, 0, nullptr, &bytes, list) != noErr) return 0;
+    uint32_t channels = 0;
+    for (UInt32 i = 0; i < list->mNumberBuffers; ++i) channels += list->mBuffers[i].mNumberChannels;
+    return channels;
+}
+
+// Hardware a calibration sweep can reach: not virtual, aggregate or AirPlay
+// devices (AirPlay adds about 2 s, beyond what a round can measure).
+bool physical_output(AudioObjectID device) {
+    UInt32 transport = 0, size = sizeof(transport);
+    auto a = address(kAudioDevicePropertyTransportType);
+    if (AudioObjectGetPropertyData(device, &a, 0, nullptr, &size, &transport) != noErr) return false;
+    switch (transport) {
+        case kAudioDeviceTransportTypeBuiltIn: case kAudioDeviceTransportTypeUSB: case kAudioDeviceTransportTypeBluetooth:
+        case kAudioDeviceTransportTypeBluetoothLE: case kAudioDeviceTransportTypeHDMI: case kAudioDeviceTransportTypeDisplayPort:
+        case kAudioDeviceTransportTypeThunderbolt: case kAudioDeviceTransportTypeFireWire: case kAudioDeviceTransportTypePCI:
+            return true;
+        default:
+            return false;
+    }
+}
+bool builtin_output(AudioObjectID device) {
+    UInt32 transport = 0, size = sizeof(transport);
+    auto a = address(kAudioDevicePropertyTransportType);
+    return AudioObjectGetPropertyData(device, &a, 0, nullptr, &size, &transport) == noErr && transport == kAudioDeviceTransportTypeBuiltIn;
+}
+std::string device_name(AudioObjectID device) {
+    try {
+        NSString *name = CFBridgingRelease(property<CFStringRef>(device, kAudioObjectPropertyName));
+        return name.UTF8String ? name.UTF8String : "";
+    } catch (const std::runtime_error &) {
+        return "";
+    }
+}
+
+// An output device a Session calibration opened besides the default output.
+struct Extra {
+    AudioComponentInstance unit = nullptr;
+    unsigned group = 0;
+    uint64_t latency_ns = 0;
+};
+OSStatus render_extra(void *context, AudioUnitRenderActionFlags *, const AudioTimeStamp *time, UInt32, UInt32 frames,
+                      AudioBufferList *data) {
+    auto *x = static_cast<Extra *>(context);
+    ba_engine_render_output(x->group, static_cast<float *>(data->mBuffers[0].mData), frames, host_ns(time->mHostTime) + x->latency_ns);
+    return noErr;
+}
+
 // Capture never includes our own playback: exclude every running audio engine
 // on this Mac (the app's, the CLI's, the Web Device's), whatever its path. A
 // feedback loop through the speakers is the failure this prevents.
@@ -159,6 +214,8 @@ class MacShell final : public ba::Shell {
     AudioComponentInstance output_ = nullptr;
     uint64_t output_latency_ns_ = 0;
     std::map<int, std::unique_ptr<Capture>> captures_;
+    std::vector<AudioObjectID> output_ids_;  // outputs() as last listed
+    std::vector<std::unique_ptr<Extra>> extras_;
 
     static OSStatus render(void *self, AudioUnitRenderActionFlags *, const AudioTimeStamp *time, UInt32, UInt32 frames,
                            AudioBufferList *data) {
@@ -235,16 +292,71 @@ class MacShell final : public ba::Shell {
     uint32_t device_channels(bool input) const override {
         const auto device = property<AudioObjectID>(kAudioObjectSystemObject,
             input ? kAudioHardwarePropertyDefaultInputDevice : kAudioHardwarePropertyDefaultOutputDevice);
-        auto a = address(kAudioDevicePropertyStreamConfiguration,
-                         input ? kAudioObjectPropertyScopeInput : kAudioObjectPropertyScopeOutput);
-        UInt32 bytes = 0;
-        check(AudioObjectGetPropertyDataSize(device, &a, 0, nullptr, &bytes), "size audio channel list");
-        std::vector<uint8_t> storage(bytes);
-        auto *list = reinterpret_cast<AudioBufferList *>(storage.data());
-        check(AudioObjectGetPropertyData(device, &a, 0, nullptr, &bytes, list), "read audio channel list");
-        uint32_t channels = 0;
-        for (UInt32 i = 0; i < list->mNumberBuffers; ++i) channels += list->mBuffers[i].mNumberChannels;
-        return channels;
+        return device_channel_count(device, input);
+    }
+
+    // The default output first, then every other physical output device.
+    std::vector<Output> outputs() override {
+        std::vector<Output> list;
+        output_ids_.clear();
+        const auto main = property<AudioObjectID>(kAudioObjectSystemObject, kAudioHardwarePropertyDefaultOutputDevice);
+        if (main == kAudioObjectUnknown) return list;
+        list.push_back({device_name(main), device_channel_count(main, false), builtin_output(main)});
+        output_ids_.push_back(main);
+        for (AudioObjectID d : object_list(kAudioObjectSystemObject, address(kAudioHardwarePropertyDevices))) {
+            if (d == main || !physical_output(d)) continue;
+            const uint32_t channels = device_channel_count(d, false);
+            if (!channels) continue;
+            list.push_back({device_name(d), channels, builtin_output(d)});
+            output_ids_.push_back(d);
+        }
+        return list;
+    }
+
+    uint32_t start_extra_output(size_t index, unsigned group) override {
+        if (index == 0 || index >= output_ids_.size()) return 0;
+        const AudioObjectID device = output_ids_[index];
+        auto x = std::make_unique<Extra>();
+        x->group = group;
+        try {
+            const double rate = property<Float64>(device, kAudioDevicePropertyNominalSampleRate);
+            if (rate != 44100 && rate != 48000) return 0;
+            x->latency_ns = uint64_t(device_latency(device, kAudioObjectPropertyScopeOutput) * 1e9 / rate);
+            AudioComponentDescription d{kAudioUnitType_Output, kAudioUnitSubType_HALOutput, kAudioUnitManufacturer_Apple, 0, 0};
+            AudioComponent component = AudioComponentFindNext(nullptr, &d);
+            if (!component) return 0;
+            check(AudioComponentInstanceNew(component, &x->unit), "create extra output unit");
+            AudioObjectID id = device;
+            check(AudioUnitSetProperty(x->unit, kAudioOutputUnitProperty_CurrentDevice, kAudioUnitScope_Global, 0, &id, sizeof(id)),
+                  "select extra output device");
+            AudioStreamBasicDescription f{};
+            f.mSampleRate = rate, f.mFormatID = kAudioFormatLinearPCM;
+            f.mFormatFlags = kAudioFormatFlagIsFloat | kAudioFormatFlagIsPacked;
+            f.mChannelsPerFrame = 2, f.mBitsPerChannel = 32, f.mFramesPerPacket = 1, f.mBytesPerFrame = 8, f.mBytesPerPacket = 8;
+            check(AudioUnitSetProperty(x->unit, kAudioUnitProperty_StreamFormat, kAudioUnitScope_Input, 0, &f, sizeof(f)),
+                  "set extra output format");
+            AURenderCallbackStruct callback{render_extra, x.get()};
+            check(AudioUnitSetProperty(x->unit, kAudioUnitProperty_SetRenderCallback, kAudioUnitScope_Input, 0, &callback,
+                                       sizeof(callback)), "set extra render callback");
+            check(AudioUnitInitialize(x->unit), "initialize extra output");
+            check(AudioOutputUnitStart(x->unit), "start extra output");
+            extras_.push_back(std::move(x));
+            return uint32_t(rate);
+        } catch (const std::runtime_error &) {
+            // A device that will not open (busy, unplugged) is left out of the round.
+            if (x->unit) AudioUnitUninitialize(x->unit), AudioComponentInstanceDispose(x->unit);
+            return 0;
+        }
+    }
+
+    // AudioOutputUnitStop returns once the device's I/O has stopped.
+    void stop_extra_outputs() override {
+        for (auto &x : extras_) {
+            AudioOutputUnitStop(x->unit);
+            AudioUnitUninitialize(x->unit);
+            AudioComponentInstanceDispose(x->unit);
+        }
+        extras_.clear();
     }
 
     uint32_t start_output() override {

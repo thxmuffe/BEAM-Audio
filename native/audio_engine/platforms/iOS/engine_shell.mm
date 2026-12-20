@@ -260,6 +260,16 @@ class IOSShell final : public ba::Shell {
     uint32_t device_channels(bool input) const override {
         return input ? 1 : uint32_t(AVAudioSession.sharedInstance.outputNumberOfChannels);
     }
+    // One output at a time: the current route. Its own speaker is onboard;
+    // a Bluetooth or wired speaker is not next to the microphone.
+    std::vector<Output> outputs() override {
+        AVAudioSessionPortDescription *port = AVAudioSession.sharedInstance.currentRoute.outputs.firstObject;
+        if (!port) return {};
+        const bool onboard = [port.portType isEqualToString:AVAudioSessionPortBuiltInSpeaker] ||
+                             [port.portType isEqualToString:AVAudioSessionPortBuiltInReceiver];
+        const char *name = port.portName.UTF8String;
+        return {{name ? name : "", device_channels(false), onboard}};
+    }
 
     uint32_t start_output() override {
         session_ = ba_engine_audio_acquire(false, BA_BROADCAST_ENGINE_HOST);
