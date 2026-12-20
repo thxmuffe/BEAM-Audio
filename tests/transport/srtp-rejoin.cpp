@@ -192,6 +192,18 @@ void check_arrival_recovery() {
           "expired playback packet requested");
     check(loss.diagnostics.snapshot().at("recovery_deadline").at("count") > 0, "recovery expiry not diagnosed");
     check(loss.diagnostics.snapshot().at("recovery_requested").at("count") > 0, "recovery requests not diagnosed");
+
+    ba::LossTracker tail;
+    tail.received(65534);
+    check(tail.expect(65534, 2) == 2, "expected two predicted packets");
+    tail.due(Ssrc, nack, 0, 1, 30, 200, [](uint16_t) { return 0; });
+    for (int i = 0; i < 100; ++i)
+        check(tail.expect(65534, 2) == 0, "expired tail was scheduled again");
+    check(tail.expect(65534, 3) == 1, "new prediction suppressed after wrap");
+    check(tail.received(2) && tail.due(Ssrc, nack, 0, 1) == ba::NackHeader + 2,
+          "real gap resurrected expired predictions");
+    check(tail.diagnostics.snapshot().at("packet_gap").at("count") == 3, "gap count includes repeats");
+    check(!tail.received(1) && tail.recovered() == 1, "live recovery failed after expiry");
 }
 
 // A single delay step, followed by uninterrupted 4 ms packets. Before
@@ -203,6 +215,10 @@ void check_primary_progress() {
     ba::Receiver r({{"ssrc", Ssrc}, {"key", Key}, {"packet_index", 0},
                     {"rate", 48000}, {"position", 0}, {"delay_ms", 200}}, clock);
     r.set_upstreams({1, 2}, 1);
+    check(!r.stalled_input(ba::test_now + 1000000000), "primary given no startup grace");
+    r.set_upstreams({1, 2}, 1);
+    check(r.stalled_input(ba::test_now + 2100000000) == 1, "silent initial primary went unnoticed");
+    ba::test_now += 2200000000;
     auto sender = ba::make_srtp(Ssrc, Key);
     unsigned i = 0;
     auto deliver = [&](ba::ConnId conn) {
@@ -225,8 +241,13 @@ void check_primary_progress() {
     deliver(2);
     check(r.source_conn() == 1 && r.stalled_input(ba::test_now), "standby masked a real stall");
     r.set_upstreams({1, 2}, 2);
+    ba::test_now += 300000000;
+    check(!r.stalled_input(ba::test_now), "old stall attributed to a newly selected backup");
+    ba::test_now += 1800000000;
+    check(r.stalled_input(ba::test_now) == 2, "silent backup did not report its own connection");
     deliver(2);
     check(r.source_conn() == 2 && r.stream_status()["arrival"]["gap_ms"] == 0, "promotion lost progress");
+    check(r.stalled_input(ba::test_now + 2100000000) == 2, "stall before jitter training was missed");
     srtp_dealloc(sender);
     ba::test_now = 0;
 }

@@ -73,8 +73,16 @@ current() ->
 view() ->
     D=snapshot(),
     #{count := Count,sum := Sum,mean := Mean}=measured(D),
+    Slowest=case maps:get(observations,D,undefined) of
+        undefined -> null;
+        O -> case ba_observations:slowest(O,now_utc()-?FRESH_MS) of
+            undefined -> null;
+            {Ns,_} -> round(Ns/1000000)
+        end
+    end,
     #{offset_ms => maps:get(offset_ms,D,null),automatic => maps:get(automatic,D,true),margin => maps:get(margin,D,100),
       revision => maps:get(revision,D,null),ready => maps:get(ready,D,false),
+      slowest_fresh_ms => Slowest,
       measured_ms => case Mean of undefined -> null;_ -> round(Mean/1000000) end,
       measurement_count => round(Count),measurement_sum_ns => round(Sum)}.
 %% Show the same per-Device measurements that feed Automatic, including
@@ -223,9 +231,12 @@ handle_cast({setting,{Ms,Auto,Revision,Ready},Writer,Margin},S) ->
         {false,true} -> maps:remove(last_sent,cancel_analysis(Armed#{calibration_until => undefined}));
         _ -> Armed
     end,
-    Measured=case Changed andalso Auto andalso maps:get(active,Collect)=/=[] of
-        true -> request_measure(report,Collect);
-        false -> Collect
+    %% An explicit recalibration also starts a fresh native window. A
+    %% response already in flight belongs to the previous selection.
+    Measured=case {Reset,Changed andalso Auto andalso maps:get(active,Collect)=/=[]} of
+        {true,_} -> request_measure(discard,Collect);
+        {false,true} -> request_measure(report,Collect);
+        _ -> Collect
     end,
     {noreply,save(adjust(Measured))};
 handle_cast({reported,Author,#{<<"count">> := N,<<"sum_ns">> := Sum,<<"revision">> := Rev}},S) ->

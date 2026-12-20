@@ -388,26 +388,18 @@ check_fresh(#{role := receiver,open := true,engine := Engine,ssrc := Ssrc,owner 
     case Now-maps:get(fresh_checked_at,S,Now-500)>=500 of
         false -> S;
         true ->
-            Packets=case try ba_audio_engine:command(Engine,#{op => status},500) catch exit:_ -> error end of
-                {ok,#{speakers := Speakers}} ->
-                    case [maps:get(packets,X,0) || #{ssrc := I}=X <- Speakers,I=:=Ssrc] of
-                        [N|_] -> N;
-                        [] -> maps:get(last_packets,S,0)
-                    end;
-                _ -> maps:get(last_packets,S,0)
-            end,
-            Last=maps:get(last_packets,S,0),
-            LastAt=maps:get(last_audio_at,S,Now),
-            Fresh=maps:get(fresh,S,false),
-            if
-                Packets>Last ->
-                    case Fresh of true -> ok;false -> Owner ! {audio_fresh,self(),true} end,
-                    S#{last_packets => Packets,last_audio_at => Now,fresh => true,fresh_checked_at => Now};
-                Fresh,Now-LastAt>=2000 ->
-                    Owner ! {audio_fresh,self(),false},
-                    S#{fresh => false,fresh_checked_at => Now};
-                true ->
-                    S#{fresh_checked_at => Now}
+            %% A late packet is still forwardable. Use the same native
+            %% freshness test as receiver_index, without draining status
+            %% or polling all other streams for every upstream worker.
+            case try ba_audio_engine:command(Engine,#{op => receiver_fresh,ssrc => Ssrc},500)
+                 catch exit:_ -> error end of
+                {ok,#{fresh := Fresh}} ->
+                    case maps:get(fresh,S,false)=:=Fresh of
+                        true -> ok;
+                        false -> Owner ! {audio_fresh,self(),Fresh}
+                    end,
+                    S#{fresh => Fresh,fresh_checked_at => Now};
+                _ -> S#{fresh_checked_at => Now}
             end
     end;
 check_fresh(S) -> S.

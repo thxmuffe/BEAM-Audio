@@ -185,6 +185,12 @@ requiring universal standby coverage. The 100-Device playback check
 also permits a listener with just one input. Inspect standby paths separately
 for shared dependencies and cycles.
 
+Run `python3 tests/control/audio-backup-integration.py --all-on-air --response-ms 150`
+for five synthetic broadcasters with silent outputs. Once all 25 paths are
+fresh, the test checks packet progress and the fixed delay on each path,
+including local playback, and fails on new missing frames, late packets or
+playback jumps during the four-second sample.
+
 ### Safe decrease after departures
 
 Run `python3 tests/control/audio-backup-integration.py --safe-decrease`

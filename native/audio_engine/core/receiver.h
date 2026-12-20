@@ -45,6 +45,10 @@ class Receiver {
     // Packet thread: every connection this stream arrives on, held ones too.
     void set_upstreams(std::vector<ConnId> conns, ConnId primary = 0) {
         upstreams_ = std::move(conns);
+        if (primary != selected_) {
+            awaiting_primary_ = primary != 0;
+            primary_progress_ = host_now_ns();
+        }
         selected_ = primary;
     }
     void forward(Ice &ice, const uint8_t *wire, int size, ConnId from, bool audio);
@@ -61,7 +65,8 @@ class Receiver {
     // applied to the sender's reports (see offset_ns_).
     void receive_probe(Stamp t1, Stamp t2, Stamp t3, Stamp t4);
     ConnId source_conn() const { return source_; }
-    bool stalled_input(uint64_t now);
+    // The selected connection can stall before ever becoming source_.
+    ConnId stalled_input(uint64_t now);
     uint64_t packet_wait_ns(uint64_t now) const;
     json interrupt_audio(int duration_ms, ConnId conn = 0);  // selected input, or current primary
     json stream_status();  // packet thread: arrival measurements and playback counters
@@ -99,6 +104,8 @@ class Receiver {
     std::array<RecentPacket, 128> recent_{};  // packet thread, indexed by RTP sequence
     // Recovery (packet thread only): where the stream arrives from, and what is lost.
     ConnId source_ = 0, selected_ = 0;
+    bool awaiting_primary_ = false;
+    uint64_t primary_progress_ = 0;
     uint64_t source_since_ = 0;  // when source_ became the source (host clock)
     bool has_source_ = false;
     std::vector<ConnId> upstreams_;
@@ -108,6 +115,8 @@ class Receiver {
     Arrival arrival_;
     double recovery_cap() const;
     uint64_t overdue_packets_ = 0;
+    // Last nonempty response window, retained for owner diagnostics only.
+    json last_response_ = nullptr;
     struct Interruption {
         ConnId conn = 0;
         uint64_t start = 0, until = 0, first_drop = 0, first_backup = 0, dropped = 0;

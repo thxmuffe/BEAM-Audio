@@ -50,7 +50,7 @@ each_device_counts_once_with_its_newest_batch_test() ->
         Now=erlang:system_time(millisecond),
         {noreply,S1}=report_ms(<<"a">>,1,30,Now,S),
         {noreply,S2}=report_ms(<<"b">>,3,70,Now,S1),
-        ?assertMatch(#{measured_ms := 60,measurement_count := 4},ba_response_time:view()),
+        ?assertMatch(#{measured_ms := 60,slowest_fresh_ms := 70,measurement_count := 4},ba_response_time:view()),
         %% The same report by another route, or an older one, changes nothing.
         ?assertEqual({noreply,S2},report_ms(<<"a">>,1,30,Now,S2)),
         {noreply,_}=report_ms(<<"a">>,1,90,Now+1,S2),
@@ -237,6 +237,15 @@ automatic_selection_always_writes_a_fresh_revision_at_the_response_time_in_force
             after 100 -> error(automatic_was_not_recalibrated) end
         end || {Ms,Auto} <- [{350,false},{1500,true},{400,true}]]
     after unregister(ba_gossip) end.
+
+fast_discards_the_pending_manual_window_test() ->
+    with_state(fun(S) ->
+        Request=make_ref(), Timer=make_ref(),
+        Manual=S#{automatic := false,active := [one],measurement => {Request,Timer,report}},
+        {noreply,Auto}=ba_response_time:handle_cast({setting,{1500,true,1,true},true,50},Manual),
+        ?assertEqual({Request,Timer,discard},maps:get(measurement,Auto)),
+        ?assertMatch(#{slowest_fresh_ms := null},ba_response_time:view())
+    end).
 
 capture_only_writer_recalibrates_after_manual_and_repeated_automatic_test() ->
     with_membership(fun() -> with_state(fun(S0) ->

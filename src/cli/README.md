@@ -318,6 +318,17 @@ The system test checks this independence for primary and held providers.
 packets; `standby_recovered` counts packets actually recovered from another
 input. Timing is native monotonic time, not CLI subprocess turnaround.
 
+Compare `selected_conn` (requested primary) with `source_conn` (last primary
+to advance the stream). A receiver is `fresh` when authenticated media
+arrived within two seconds, even if it missed playback or came from a backup.
+Check `packets`, `late` and `missing_frames` across two readings to verify
+playback progress. Each stream retains its last nonempty `last_response`
+window with the output lead at collection (`render_lead_ns`). Compare its
+`host_ns` with that Device's `packet_worker.host_ns` to check age.
+The snapshot's `clock.offset_policy.slowest_fresh_ms` is the highest fresh
+listener mean known here, including reports received by the policy writer.
+It can be null when no recent reports are available.
+
 ```sh
 beamaudio call device --devicename listener --request '{"method":"audio_streams"}'
 beamaudio call device --devicename listener --request '{"method":"interrupt_audio","ssrc":12345,"duration_ms":500}'

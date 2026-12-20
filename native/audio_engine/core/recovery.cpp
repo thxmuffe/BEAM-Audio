@@ -37,16 +37,15 @@ unsigned LossTracker::expect(uint16_t last, unsigned count) {
     if (highest_ < 0) return 0;
     const int64_t start = highest_ + int16_t(uint16_t(last - uint16_t(highest_)));
     unsigned added = 0;
-    for (unsigned i = 1; i <= std::min<unsigned>(count, MaxPending); ++i) {
-        const int64_t seq = start + i;
-        if (seq <= highest_) continue;
-        if (std::none_of(lost_.begin(), lost_.end(), [seq](const Missing &m) { return m.seq == seq; })) {
-            lost_.push_back({seq, {}, 0});
-            ++added;
-        }
+    const int64_t first = std::max({start, highest_, scheduled_through_}) + 1;
+    const int64_t end = start + std::min<unsigned>(count, MaxPending);
+    for (int64_t seq = first; seq <= end; ++seq) {
+        lost_.push_back({seq, {}, 0});
+        scheduled_through_ = seq;
+        ++added;
     }
     while (lost_.size() > MaxPending) { diagnostics.record(Incident::recovery_queue_limit, 1, lost_.front().seq); lost_.pop_front(); }
-    if (added) diagnostics.record(Incident::packet_gap, added, start + 1);
+    if (added) diagnostics.record(Incident::packet_gap, added, first);
     return added;
 }
 

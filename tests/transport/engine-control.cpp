@@ -82,6 +82,8 @@ int main() {
         auto hello = exchange(fd, {{"id", 3}, {"op", "hello"}, {"token", token}});
         check(hello.at("event") == "ok" && hello.at("engine_host") == "test-extension", "authenticated hello failed");
         int id = 4;
+        auto fresh = exchange(fd, {{"id", id++}, {"op", "receiver_fresh"}, {"ssrc", 42}});
+        check(fresh.at("event") == "ok" && fresh.at("fresh") == false, "absent receiver reported fresh");
         check(exchange(fd, {{"id", id++}, {"op", "stream_stats"}}).at("engine_host") == "test-extension",
               "public stream measurements omitted host identity");
         for (double fraction : {0.0, 0.2, 1.0}) {

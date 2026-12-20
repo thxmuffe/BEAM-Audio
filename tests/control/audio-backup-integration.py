@@ -30,6 +30,7 @@ def main():
     selection = parser.add_mutually_exclusive_group()
     selection.add_argument("--baseline-only", action="store_true", help="measure steady playback without interruptions")
     selection.add_argument("--primary-switch-only", action="store_true", help="run the sustained primary-switch case after the baseline")
+    selection.add_argument("--all-on-air", action="store_true", help="five simultaneous broadcasters, each playing all five sources")
     selection.add_argument("--stream-sweep", action="store_true", help="ten Devices: interrupt each monitored stream for 60 ms at 200 ms response")
     selection.add_argument("--safe-decrease", action="store_true", help="Safe calibration followed by 30 to 10 Devices")
     selection.add_argument("--automatic-calibration", action="store_true", help="capture-only controller: 350 ms then Automatic, including repeated selection")
@@ -191,24 +192,67 @@ def main():
             assert row["ssrc"] == before[name]["ssrc"] and losses[name] == 0, name
         print("PASS: Safe decreased and nine listeners continued playing", flush=True)
 
-    count = 30 if args.safe_decrease else 10 if args.stream_sweep else 4
+    def all_on_air():
+        for name in names[1:]:
+            peer = call(name, "snapshot")["device"]
+            call(names[0], "grant_privilege", device=peer, privilege="on_air")
+            deadline = time.monotonic() + 10
+            while "on_air" not in call(name, "snapshot")["session"]["privileges"]:
+                assert time.monotonic() < deadline, name
+                time.sleep(.2)
+            run("control", "--devicename", name, "--onair", "true", "--timeout", "60s")
+
+        def sample():
+            return {name: call(name, "audio_streams") for name in names}
+
+        deadline = time.monotonic() + 45
+        while True:
+            before = sample()
+            sources = {c["ssrc"] for device in before.values() for c in device["captures"]}
+            active = {name: {s["ssrc"] for s in device["speakers"] if s["fresh"]}
+                      for name, device in before.items()}
+            if len(sources) == count and all(ids == sources for ids in active.values()):
+                break
+            assert time.monotonic() < deadline, (sources, active)
+            time.sleep(.5)
+        time.sleep(4)
+        after = sample()
+        for name in names:
+            previous = {s["ssrc"]: s for s in before[name]["speakers"]}
+            current = {s["ssrc"]: s for s in after[name]["speakers"]}
+            for source in sources:
+                a, b = previous[source], current[source]
+                assert b["fresh"] and b["packets"] > a["packets"], (name, source, a, b)
+                assert b["delay_ms"] == args.response_ms, (name, source, b["delay_ms"])
+                # A continuous receiver counts promotions. A new receiver
+                # may already have caught up with the old packet count.
+                if a["source_since_ns"] is not None and b["source_since_ns"] != a["source_since_ns"]:
+                    assert b["primary_changes"] > a["primary_changes"], (name, source, "receiver restarted")
+                for counter in ("missing_frames", "late", "jumps"):
+                    assert b[counter] == a[counter], (name, source, counter, a[counter], b[counter])
+            print(f"PASS: {name} received all {count} sources including itself at {args.response_ms} ms", flush=True)
+
+    count = 30 if args.safe_decrease else 10 if args.stream_sweep else 5 if args.all_on_air else 4
     names = ["sender"] + [f"listener-{i}" for i in range(1, count)]
     print(f"Measurements: {output}", flush=True)
     try:
         url = f"ws://127.0.0.1:{port}/reception"
         run("new", "device", "--devicename", names[0], "--createsession", "--reception", url,
-            "--enable", "broadcast", "--timeout", "60s")
+            "--enable", "broadcast,speaker" if args.all_on_air else "broadcast", "--timeout", "60s")
         invitation = run("get", "invitation", "--devicename", names[0], scalar=True)
         call(names[0], "offset", offset_ms="safe" if args.safe_decrease else args.response_ms)
         for name in names[1:]:
             run("new", "device", "--devicename", name, "--joinsession", invitation,
-                "--reception", url, "--enable", "speaker", "--timeout", "60s")
+                "--reception", url, "--enable", "broadcast,speaker" if args.all_on_air else "speaker", "--timeout", "60s")
         if not args.safe_decrease:
             # Debug chat is needed for the incident checks.
             for name in names:
                 call(name, "debug", enabled=True)
         run("wait", "device", "--devicename", ",".join(names), "--until", "ready", "--timeout", "60s")
         run("control", "--devicename", names[0], "--onair", "true", "--timeout", "60s")
+        if args.all_on_air:
+            all_on_air()
+            return
         run("wait", "device", "--devicename", ",".join(names[1:]), "--until", "audio-flowing", "--timeout", "60s")
         if args.safe_decrease:
             safe_decrease()

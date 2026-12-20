@@ -297,7 +297,8 @@ json Playback::take_response() {
     for (int i = 0; i < ResponseBins; ++i)
         if ((bins[size_t(i)] = response_[i].exchange(0, std::memory_order_relaxed))) count += bins[size_t(i)], max = i;
     const int64_t sum = response_sum_ns_.exchange(0, std::memory_order_relaxed);
-    json out = {{"count", count}, {"sum_ns", sum}};
+    json out = {{"count", count}, {"sum_ns", sum},
+                {"render_lead_ns", render_lead_ns_.load(std::memory_order_relaxed)}};
     if (!count) return out;
     // The smallest Response time that would have played this share of packets in time.
     const auto percentile = [&](uint64_t share) {

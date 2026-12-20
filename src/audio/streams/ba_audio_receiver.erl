@@ -1068,7 +1068,9 @@ set_fresh(Pid,Fresh,S) ->
                         S2,maps:to_list(Pending)),
                     schedule_pending_listeners(Next)
             end;
-        false -> ba_stream_routing:stalled(Pid,S1)
+        %% Freshness belongs to the whole SSRC, including repairs. Only
+        %% input_stalled identifies which connection needs replacement.
+        false -> S1
     end.
 
 mark_fresh(Pid,Fresh,Map) ->

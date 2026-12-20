@@ -1,5 +1,30 @@
 # Current implementation and validation
 
+## Five simultaneous broadcasts — 2026-12-20
+
+Native recovery now schedules each predicted sequence only once, including
+across wrap. A selected primary that never starts or stalls before jitter
+training is reported after two seconds. Only a specific primary stall can
+trigger standby promotion. Forwarding eligibility follows authenticated
+arrivals, including late media, via a small native query. Explicit automatic
+recalibration discards the previous measurement window. Diagnostics include
+the selected connection, latest per-stream measurement and slowest recent
+listener mean. Rebuild the native engine and Erlang runtime together.
+
+On macOS, 44 focused EUnit checks and the native rejoin and engine control
+checks passed. A five-second primary interruption recovered without a gap.
+The separate automatic preset test passed. Five synthetic broadcasters
+with silent outputs passed on all 25 paths at 350 ms with default packet
+settings and at 150 ms with the packet wait experiment enabled.
+
+**Open failure.** At 150 ms with default settings, several receivers
+reported stalls within milliseconds of one another. Across the four-second
+sample there were 11 counted primary changes. Two paths missed 67 and 576
+frames respectively. Another changed connection with zero counted changes,
+suggesting a receiver restart. These runs do not establish that the wait
+experiment caused the difference. Physical playback, the Mac Web to ThinkPad
+stall and Fast rising to 5063 ms remain unverified on the changed code.
+
 ## Output kept open while the speaker is on — 2026-12-20
 
 An iPhone XR with its microphone off and nobody on air dropped out of its

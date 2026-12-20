@@ -122,6 +122,8 @@ bool Receiver::receive(const uint8_t *wire, int size, ConnId from, uint64_t arri
         }
         if (!has_source_ || source_ != from) source_since_ = arrived;
         source_ = from, has_source_ = true;
+        awaiting_primary_ = false;
+        primary_progress_ = arrived;
         arrival_.received(rtp.seq, arrived, from);
     }
     if (from != source_ && repaired) {
@@ -152,11 +154,17 @@ double Receiver::recovery_cap() const {
     return gap + double(playback_.remaining_ns(timestamp)) - (retry_ms_ + 4) * 1e6;
 }
 
-bool Receiver::stalled_input(uint64_t now) {
-    if (!has_source_ || now < next_stall_report_ || !arrival_.stalled(now, playback_.delay_ms())) return false;
-    diagnostics_.record(Incident::primary_stalled, 1, position_, source_);
+ConnId Receiver::stalled_input(uint64_t now) {
+    const ConnId primary = selected_ ? selected_ : source_;
+    if (!primary || now < next_stall_report_) return 0;
+    // Until the selected input has enough consecutive arrivals for jitter
+    // training, use the same two-second freshness limit as the media worker.
+    // A held path's repairs do not advance the primary progress clock.
+    const bool silent = selected_ && now >= primary_progress_ && now - primary_progress_ >= 2000000000ull;
+    if (!silent && (awaiting_primary_ || !arrival_.stalled(now, playback_.delay_ms()))) return 0;
+    diagnostics_.record(Incident::primary_stalled, 1, position_, primary);
     next_stall_report_ = now + 250000000;
-    return true;
+    return primary;
 }
 
 uint64_t Receiver::packet_wait_ns(uint64_t now) const {
@@ -239,6 +247,9 @@ json Receiver::stream_status() {
     auto out = counters();
     out["arrival"] = arrival_.status(host_now_ns(), playback_.delay_ms(), recovery_cap());
     out["source_conn"] = has_source_ ? json(source_) : json(nullptr);
+    out["selected_conn"] = selected_ ? json(selected_) : json(nullptr);
+    out["fresh"] = fresh(host_now_ns());
+    out["last_response"] = last_response_;
     out["source_since_ns"] = has_source_ ? json(source_since_) : json(nullptr);
     out["upstreams"] = upstreams_;
     out["rate"] = rate_;
@@ -280,6 +291,10 @@ json Receiver::counters() const {
 
 json Receiver::take_response() {
     auto out = playback_.take_response();
+    if (out.at("count") != 0) {
+        last_response_ = out;
+        last_response_["host_ns"] = host_now_ns();
+    }
     out["ssrc"] = ssrc_;
     return out;
 }

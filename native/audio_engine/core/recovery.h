@@ -50,6 +50,9 @@ class LossTracker {
         Time created = std::chrono::steady_clock::now();
     };
     int64_t highest_ = -1;
+    // Predictions may run ahead of received packets. Expiry ends a
+    // sequence's retry budget even when the next poll predicts it again.
+    int64_t scheduled_through_ = -1;
     std::deque<Missing> lost_;
     std::atomic<uint64_t> nacks_{0}, requested_{0}, recovered_{0};
 };

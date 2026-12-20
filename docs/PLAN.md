@@ -30,6 +30,29 @@ updated CLI Device and confirm closing Monitor leaves playback uninterrupted.
 
 ## Now
 
+### Five simultaneous broadcasts — 2026-12-20
+
+1. **Implemented and tested locally.** Bound recovery across sequence wrap,
+   report a silent selected connection to standby routing, and separate
+   media freshness from playback deadlines. Discard old measurement windows
+   on explicit automatic recalibration.
+2. **Next.** Trace simultaneous stalls across independent sources before
+   promoting multiple backups. Compare primary progress when the stall is
+   detected and when routing acts. Check why a receiver was apparently
+   recreated in the default 150 ms test. Avoid delaying isolated failover.
+   On hardware, rebuild the runtime and native engine together.
+   Verify failover without rebuilding unrelated streams. Track
+   arrival, authentication, decode and playback progress separately on
+   Mac Web → ThinkPad. An open connection alone does not establish health.
+3. Trace the listener and source behind Fast rising from 150 to 5063 ms.
+   Compare the local Mac capture timestamp, output lead and read position
+   before and after the change. Check stale reports and the lower-budget
+   timer before tuning margins. Repeat with automatic timing on the
+   original mixed hardware.
+4. Compare connection attempt IDs and stream incarnations while adding one
+   broadcaster. Preserve healthy routes. Keep acoustic output correction
+   separate from the Session presentation budget.
+
 ### Acoustic calibration and physical positions
 
 1. **Local measurement.** Keep `beamaudio --calibrate` as a standalone

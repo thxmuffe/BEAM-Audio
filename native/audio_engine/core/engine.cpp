@@ -290,10 +290,10 @@ struct Engine {
             for (auto &slot : receivers)
                 if (Receiver *s = slot.load()) {
                     s->send_nacks(ice), s->send_probe(ice);
-                    if (s->stalled_input(host_now_ns())) {
+                    if (const ConnId stalled = s->stalled_input(host_now_ns())) {
                         DuplicateObservation event;
                         event.reason = DuplicateObservation::Reason::stalled;
-                        event.ssrc = s->ssrc(), event.conn = s->source_conn();
+                        event.ssrc = s->ssrc(), event.conn = stalled;
                         duplicates.push(event);
                     }
                 }
@@ -501,6 +501,18 @@ struct Engine {
             return {{"packet_index", s->packet_index()}, {"position", s->position()}};
         }
         if (op == "receiver_index") return receiver_index(c.at("ssrc"));
+        if (op == "receiver_fresh") {
+            const uint32_t ssrc = c.at("ssrc");
+            bool fresh = false;
+            on_packet_thread([&] {
+                for (auto &slot : receivers)
+                    if (Receiver *s = slot.load(); s && s->ssrc() == ssrc) {
+                        fresh = s->fresh(host_now_ns());
+                        break;
+                    }
+            });
+            return {{"fresh", fresh}};
+        }
         if (op == "route") return route(c.at("ssrc"), c.at("conns").get<std::vector<ConnId>>(), standby(c));
         if (op == "forward_route")
             return forward_route(c.at("ssrc"), c.value("owner", std::string()), c.at("conns").get<std::vector<ConnId>>(), standby(c));
