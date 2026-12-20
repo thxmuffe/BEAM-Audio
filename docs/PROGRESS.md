@@ -8,7 +8,10 @@ explicit inspection requests Device state through the existing approval
 path. The MCP adapter remains independent. The core still refuses to
 gossip AI commands. Standalone Web and Windows have no login bridge.
 
-Five JavaScript and four macOS Swift tests passed, including a simulated
+OpenRouter browser login and same-device Ollama now share a Chat Completions
+client. Switching providers clears history. Neither provider was tested live.
+
+Six JavaScript and five macOS Swift tests passed, including a simulated
 loopback redirect, context isolation and inspection filtering. The shared
 Apple sources type-checked for iPhone and the Erlang chat module compiled.
 No app deployment, live account, Keychain persistence, inference or physical

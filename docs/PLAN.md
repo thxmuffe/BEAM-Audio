@@ -6,6 +6,7 @@ for reproducible checks.
 
 ## Private assistant in native OpenSound Chat
 
+Check OpenRouter authorization and local Ollama separately with `/ai models`.
 Next manual check — rebuild the Mac app and try `/ai login`, a question,
 `/ai devices`, an approved and a declined `/ai inspect 1`, then `/ai logout`.
 Confirm a second Device receives no private lines. Check browser return on
