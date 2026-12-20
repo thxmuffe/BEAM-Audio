@@ -18,6 +18,9 @@
 -module(ba_session_calibration).
 -behaviour(gen_server).
 -export([start/1,receive_record/3,start_link/1,results/0]).
+-ifdef(TEST).
+-export([unanswered/2]).
+-endif.
 -export([init/1,handle_continue/2,handle_info/2,handle_call/3,handle_cast/2,terminate/2]).
 -define(STRIDE,3500).
 -define(SWEEP,4000).
@@ -101,8 +104,7 @@ handle_continue(open,#{self := Self}=S) ->
     end.
 
 handle_info(timeout,#{path := _}=S) -> {noreply,S};
-handle_info(timeout,#{members := Members,stack := Stack}=S) ->
-    fail(S,iolist_to_binary(io_lib:format("~B of ~B neighbours answered in time.",[map_size(Stack),length(Members)])));
+handle_info(timeout,#{members := Members,stack := Stack}=S) -> fail(S,unanswered(Members,Stack));
 handle_info({'DOWN',_,process,_,_},S) -> fail(maps:remove(engine,S),<<"Audio engine stopped.">>);
 handle_info({round,Id,_,#{<<"start_ms">> := _}=Plan},#{id := Id,format := _}=S) when not is_map_key(path,S) ->
     arm(Plan,S);
@@ -282,6 +284,13 @@ complete(Pairs,#{self := Self,slots := Slots,onboard := Onboard,format := Format
     publish(Id,Value),
     report(Self,Good,length(Results),Clips),
     {stop,normal,S}.
+
+%% Who kept the round waiting, by the 12-character ID Monitor shows: a Device
+%% on an older build sends records the others reject, which looks like silence.
+unanswered(Members,Stack) ->
+    Silent=[binary:part(D,0,12) || D <- Members,not is_map_key(D,Stack)],
+    iolist_to_binary([io_lib:format("~B of ~B neighbours answered in time",[map_size(Stack),length(Members)]),
+                      case Silent of [] -> "."; _ -> ["; no answer from ",lists:join(", ",Silent),"."] end]).
 
 check(true,_) -> ok;
 check(false,Why) -> {error,iolist_to_binary(Why)}.
