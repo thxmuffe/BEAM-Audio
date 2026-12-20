@@ -88,8 +88,12 @@ only. Hardware may need a larger budget.
    offsets should be near 0. Normal playback uses one output per engine, so
    one value per Device suffices until several outputs play at once.
    A separate speaker is assumed only to be within 15 m; with fewer than 4
-   microphones at least 0.3 m apart its lateness is a range and nothing is
-   applied. Positive corrections use Response time margin.
+   microphones at least 0.3 m apart its lateness is a range and the middle is
+   applied (off by at most 22 ms). First hardware round, 2026-12-20: only 3
+   microphone positions (the 12 mini's own speaker, after the silent-slot
+   switch, was heard by no one, at 423/733 ms by itself), so all three
+   Bluetooth speakers were ranges, 150-250 ms late, and none was corrected.
+   **Next:** fix that switch to get a 4th microphone position. Positive corrections use Response time margin.
 6. **Proposed: timing bursts while on air.** Measured on 5 GHz with all five
    Devices on air (2026-12-20): Response time 695 ms, streams arriving with
    about 5 ms jitter and no missing or late frames, yet the speakers heard

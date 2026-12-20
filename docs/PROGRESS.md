@@ -28,7 +28,10 @@ output's lateness and each microphone's delay, by medians. A separate
 speaker is assumed only to be within 15 m: the distances place the
 microphones, and its position and lateness are fitted together, which needs
 4 microphones at least 0.3 m apart; with fewer its lateness is a range and
-nothing is applied. A Device's offset is its channel-1
+its middle is applied. The first hardware round had 3 microphone positions:
+the ThinkPad (−10.9 ms) and XR (+10.9 ms) were corrected, the three
+Bluetooth speakers not, and playback stayed out of sync. From that round the
+middles are +225 ms (Mac CLI Device), +160 ms (12 mini) and +5 ms (Mac Web). A Device's offset is its channel-1
 lateness against the median Device. It is applied as `output_correction`
 after its own result and again as each member's readings arrive, and shown
 in OpenSound's Space view ("Playback timing") with the correction applied.

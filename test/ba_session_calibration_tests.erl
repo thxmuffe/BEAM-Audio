@@ -52,8 +52,9 @@ separate_speaker_test() ->
     %% Every Device's playback output is its onboard one except A's.
     Play=fun(Mics) -> [case O of {S,M,2,true,P,L} when M=/=A -> {S,M,1,true,P,L}; _ -> O end || O <- Onboard(Mics)] end,
     R3=ba_session_calibration:offsets(round_of(Three,[Bt()|Play(Three)])),
-    #{min := Lo,max := Hi}=maps:get(A,R3),
+    #{min := Lo,max := Hi,estimate := Mid}=maps:get(A,R3),
     ?assert(Lo < 190.0 andalso Hi > 190.0),
+    ?assert(abs(Mid-(Lo+Hi)/2) =< 0.1 andalso abs(Mid-190.0) =< 15/0.343/2+0.1),
     ?assert(Hi-Lo =< 15/0.343+1),
     Five=Three#{D => {{1,1.5,2.5},4.0},E => {{3.5,3,0.4},6.0}},
     R5=ba_session_calibration:offsets(round_of(Five,[Bt()|Play(Five)])),

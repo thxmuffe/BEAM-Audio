@@ -359,8 +359,9 @@ results() ->
 %%
 %% Returns, per Device, the lateness in ms of its playback output (channel 1,
 %% the route normal audio uses) relative to the median Device that was solved:
-%% a number, what that Device's output_correction should be, or #{min, max}
-%% when unresolved. A Device absent from the map was not heard well enough.
+%% a number, what that Device's output_correction should be, or #{min, max,
+%% estimate} when unresolved: the estimate, the middle of the range, is off by
+%% at most half its width (22 ms for ?SPEAKER_M) and is applied instead. A Device absent from the map was not heard well enough.
 -define(SPEAKER_M,15.0).
 -define(MS_PER_M,(1000/343.0)).
 offsets(#{pairs := Own,peers := Peers}=Round) ->
@@ -392,7 +393,7 @@ offsets(#{pairs := Own,peers := Peers}=Round) ->
         [] -> #{};
         Solved ->
             Mid=median(Solved),
-            maps:from_list([{D,case L of {ok,V} -> round1(V-Mid); {range,Lo,Hi} -> #{min => round1(Lo-Mid),max => round1(Hi-Mid)} end}
+            maps:from_list([{D,case L of {ok,V} -> round1(V-Mid); {range,Lo,Hi} -> #{min => round1(Lo-Mid),max => round1(Hi-Mid),estimate => round1((Lo+Hi)/2-Mid)} end}
                             || {D,L} <- Playback])
     end;
 offsets(_) -> #{}.
@@ -511,7 +512,11 @@ back([[H|Row]|Rest]) ->
 %% the last one instead of adding to it.
 apply_offsets({#{round := Id}=Result,Peers}) ->
     Round=with_peers({Result,Peers}),
-    case maps:find(maps:get(device,Round),offsets(Round)) of
+    Own=case maps:find(maps:get(device,Round),offsets(Round)) of
+        {ok,#{estimate := E}} -> {ok,E};
+        Found -> Found
+    end,
+    case Own of
         {ok,Ms} when is_number(Ms),abs(Ms) =< 500 ->
             case {ba_audio_engine:output_correction_ms(),ba_settings:get(output_correction_round,null)} of
                 {Ms,Id} -> ok;
