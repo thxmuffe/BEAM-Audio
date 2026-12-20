@@ -474,8 +474,17 @@ struct Engine {
         }
         if (measurement.open && (op == "start_speaker" || op == "start_capture" || op == "record_start"))
             fail("local measurement in progress");
-        if (op == "start_speaker") return start_speaker(c);
-        if (op == "stop_speaker") return stop_speaker(c.at("ssrc"), c.value("owner", std::string()));
+        // A speaker for this Device's own broadcast: the Sender loops its packets
+        // here, so it plays at Session time from the same buffer as any listener.
+        if (op == "start_speaker") {
+            json reply = start_speaker(c);
+            if (Sender *s = find_sender(c.at("ssrc"))) s->loop(true);
+            return reply;
+        }
+        if (op == "stop_speaker") {
+            if (Sender *s = find_sender(c.at("ssrc"))) s->loop(false);
+            return stop_speaker(c.at("ssrc"), c.value("owner", std::string()));
+        }
         if (op == "hold_output") return hold_output(c.at("hold"), c.value("keep", false));
         if (op == "record_start") return record_start(c.at("path"));
         if (op == "record_stop") return record_stop();

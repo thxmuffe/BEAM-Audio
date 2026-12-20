@@ -52,6 +52,7 @@ FLAC__StreamEncoderWriteStatus sender_write(const FLAC__StreamEncoder *, const F
     s.history_.keep(seq, packet, size);
     s.octets_ += uint32_t(bytes);
     if (s.test_loss_.load() > 0 && std::rand() % 100 < s.test_loss_.load()) return ++s.test_dropped_, FLAC__STREAM_ENCODER_WRITE_STATUS_OK;
+    if (s.loop_.load(std::memory_order_acquire)) s.ice_.send(LocalConn, packet, size_t(size));
     for (ConnId route : s.routes_)
         if (s.ice_.send(route, packet, size_t(size), true))
             ++s.sent_;
@@ -79,7 +80,8 @@ void Sender::retransmit(const uint8_t *seqs, int count, ConnId from) {
 Sender::Sender(const json &c, Ice &ice) : microphone_(c.value("source", "system") == "mic"), ice_(ice) {
     ssrc_ = c.at("ssrc");
     if (const char *loss = std::getenv("BA_TEST_LOSS")) test_loss_.store(std::atoi(loss));  // the regression's --loss
-    srtp_ = make_srtp(ssrc_, c.at("key").get<std::string>());
+    key_ = c.at("key").get<std::string>();
+    srtp_ = make_srtp(ssrc_, key_);
     encoder_ = FLAC__stream_encoder_new();
     if (!encoder_) fail("FLAC encoder allocation failed");
 }
@@ -164,6 +166,7 @@ void Sender::send_report(uint64_t host) {
     write_report(packet, {ssrc_, uint32_t(pos_), int64_t(std::llround(line_.at(pos_)))}, uint32_t(next_index_.load()), octets_);
     int size = SenderReport;
     if (srtp_protect_rtcp(srtp_, packet, &size) != srtp_err_status_ok) return void(++send_errors_);
+    if (loop_.load(std::memory_order_acquire)) ice_.send(LocalConn, packet, size_t(size));
     for (ConnId route : routes_) ice_.send(route, packet, size_t(size));
     ++reports_;
 }

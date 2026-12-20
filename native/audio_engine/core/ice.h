@@ -25,6 +25,9 @@
 
 namespace ba {
 using ConnId = uint32_t;
+// Not a network path: a packet sent to it arrives on this engine's own packet
+// thread, as if received. An on-air Device plays its own broadcast through it.
+constexpr ConnId LocalConn = 0xFFFFFFFFu;
 
 class Ice {
    public:
@@ -78,6 +81,7 @@ class Ice {
     static void on_recv(juice_agent_t *agent, const char *data, size_t size, void *user);
 
     std::mutex mutex_;  // guards conns_ (create/destroy vs send)
+    std::mutex push_mutex_;  // the connectivity thread and LocalConn senders both push
     std::map<ConnId, std::unique_ptr<Conn>> conns_;
     static constexpr uint32_t Slots = 1024;
     std::unique_ptr<std::array<Inbound, Slots>> queue_{new std::array<Inbound, Slots>()};

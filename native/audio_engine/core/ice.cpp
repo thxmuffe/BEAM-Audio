@@ -147,6 +147,7 @@ void Ice::close_all() {
 }
 
 bool Ice::send(ConnId id, const uint8_t *data, size_t size, bool audio) {
+    if (id == LocalConn) return push(id, reinterpret_cast<const char *>(data), size), true;
     std::lock_guard<std::mutex> lock(mutex_);
     auto it = conns_.find(id);
     if (it == conns_.end()) return false;
@@ -175,6 +176,7 @@ bool Ice::pop(Inbound &out) {
 }
 
 void Ice::push(ConnId id, const char *data, size_t size) {
+    std::lock_guard<std::mutex> lock(push_mutex_);
     const uint64_t arrived = host_now_ns();
     const uint64_t w = written_.load(std::memory_order_relaxed);
     if (size > sizeof(Inbound::data) || w - read_.load(std::memory_order_acquire) >= Slots) return void(++dropped_);

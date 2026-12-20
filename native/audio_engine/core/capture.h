@@ -53,6 +53,9 @@ class Sender {
     bool microphone() const { return microphone_; }
     json capture_level(uint64_t now_ns) const { return capture_level_.read(now_ns); }
     uint64_t packet_index() const { return next_index_.load(std::memory_order_relaxed); }
+    const std::string &key() const { return key_; }
+    // Also send every packet and report to LocalConn: this Device plays its own broadcast.
+    void loop(bool on) { loop_.store(on, std::memory_order_release), report_due_ = true; }
     // Stream position of the next captured frame: receivers place the
     // 32-bit timestamps of a stream already running near it.
     int64_t position() const { return position_.load(std::memory_order_relaxed); }
@@ -94,6 +97,8 @@ class Sender {
     // Where the stream's frames sit on the Session timeline (packet thread).
     Line line_;
     int64_t pos_ = 0;  // stream position of the next captured frame
+    std::string key_;
+    std::atomic<bool> loop_{false};
     std::atomic<int64_t> position_{0};
     uint64_t next_host_ = 0;    // where the previous record's input ended, host ns
     uint64_t report_host_ = 0;  // when the next sender report is due, host ns
