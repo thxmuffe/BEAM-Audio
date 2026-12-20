@@ -36,11 +36,12 @@ updated CLI Device and confirm closing Monitor leaves playback uninterrupted.
    report a silent selected connection to standby routing, and separate
    media freshness from playback deadlines. Discard old measurement windows
    on explicit automatic recalibration.
-2. **Next.** Trace simultaneous stalls across independent sources before
-   promoting multiple backups. Compare primary progress when the stall is
-   detected and when routing acts. Check why a receiver was apparently
-   recreated in the default 150 ms test. Avoid delaying isolated failover.
-   On hardware, rebuild the runtime and native engine together.
+2. **Route stability implemented and tested locally.** Keep the
+   [decision steps](../src/cli/README.md#when-a-primary-goes-quiet) together
+   in `ba_stream_routing`. Reproduce the same shared and isolated gaps
+   when tuning the policy. **Next on hardware**, rebuild the runtime and
+   native engine together. Compare `route_decisions` with actual primary
+   changes and any reset of `source_since_ns` during a new broadcast.
    Verify failover without rebuilding unrelated streams. Track
    arrival, authentication, decode and playback progress separately on
    Mac Web → ThinkPad. An open connection alone does not establish health.
@@ -49,8 +50,8 @@ updated CLI Device and confirm closing Monitor leaves playback uninterrupted.
    before and after the change. Check stale reports and the lower-budget
    timer before tuning margins. Repeat with automatic timing on the
    original mixed hardware.
-4. Compare connection attempt IDs and stream incarnations while adding one
-   broadcaster. Preserve healthy routes. Keep acoustic output correction
+4. If the earlier apparent receiver restart recurs, compare connection
+   attempt IDs and stream incarnations. Keep acoustic output correction
    separate from the Session presentation budget.
 
 ### Acoustic calibration and physical positions

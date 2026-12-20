@@ -154,9 +154,18 @@ double Receiver::recovery_cap() const {
     return gap + double(playback_.remaining_ns(timestamp)) - (retry_ms_ + 4) * 1e6;
 }
 
+// Only managed network primaries participate in route decisions. The
+// packet thread samples them together, independently of playback and repairs.
+void Receiver::append_primary_progress(json &rows) const {
+    if (!selected_ || selected_ == LocalConn) return;
+    const auto delay = playback_.delay_ms();
+    rows.push_back({{"ssrc", ssrc_}, {"conn", selected_}, {"primary_progress_ns", primary_progress_},
+                    {"delay_ms", delay}, {"stall_after_ns", awaiting_primary_ ? 0 : arrival_.stall_after_ns(delay)}});
+}
+
 ConnId Receiver::stalled_input(uint64_t now) {
     const ConnId primary = selected_ ? selected_ : source_;
-    if (!primary || now < next_stall_report_) return 0;
+    if (!primary || primary == LocalConn || now < next_stall_report_) return 0;
     // Until the selected input has enough consecutive arrivals for jitter
     // training, use the same two-second freshness limit as the media worker.
     // A held path's repairs do not advance the primary progress clock.

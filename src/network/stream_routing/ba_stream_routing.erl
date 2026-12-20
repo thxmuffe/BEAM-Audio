@@ -1,7 +1,16 @@
 %% Route selection and addressed stream control. The subscription owner
 %% executes these transitions so there is one decision at a time for a feed.
 -module(ba_stream_routing).
--export([wire/2,unwire/1,inputs/4,track/5,track/6,remove/2,stalled/2,observe/2,probe/1,reset/1,received_flow/4,received_observation/4,send/3]).
+-export([wire/2,unwire/1,inputs/4,track/5,track/6,remove/2,observe/2,probe/1,reset/1,received_flow/4,received_observation/4,send/3]).
+
+-export([check_stall/3,stall_reply/2]).
+-ifdef(TEST).
+-export([stall_decision/2]).
+-endif.
+
+-define(NS_PER_MS,1000000).
+-define(MAX_SHARED_WAIT_MS,100).
+-define(SHARED_DEADLINE_PERCENT,80).
 
 %% Stream setup between two Devices names a stream by its source key and the
 %% publication's incarnation: several publications can share one source key
@@ -34,15 +43,95 @@ remove(Worker,S) ->
         error -> S
     end.
 
-stalled(Worker,S) ->
-    case maps:find(Worker,maps:get(route_inputs,S,#{})) of
-        {ok,{Ssrc,Conn,_,_}} ->
-            Key={stream,Ssrc},Feeds=maps:get(feeds,S,#{}),
-            {Next,Actions}=ba_audio_feed:stalled(Conn,erlang:monotonic_time(millisecond),maps:get(Key,Feeds)),
-            [upstreams(Ssrc,Next) || Actions=/=[]],
-            send_feed_actions(Actions,Next),S#{feeds := Feeds#{Key := Next}};
+%% Standby promotion, one decision per stalled primary. A disconnected
+%% worker still takes the immediate remove/2 path. Packet repair continues
+%% independently throughout these steps.
+%%
+%% 1. Check that the selected connection still has a standby. Ask for
+%%    current primary progress on this Device without blocking other feeds.
+check_stall(Engine,#{ssrc := Ssrc,conn := Conn,primary_progress_ns := _}=Event,S) ->
+    Feed=maps:get({stream,Ssrc},maps:get(feeds,S,#{}),undefined),
+    case {ba_session_scope:whereis(ba_audio_engine),Feed} of
+        {Engine,#{mode := standby,primary := Conn,held := Held}}
+                when is_pid(Engine),map_size(Held)>0,not is_map_key(retry,Feed) ->
+            Checks=maps:get(stall_checks,S,gen_server:reqids_new()),
+            Request=ba_audio_engine:send_command(Engine,#{op => primary_progress}),
+            S#{stall_checks => gen_server:reqids_add(Request,{Engine,Event},Checks)};
+        _ -> S
+    end;
+check_stall(_,_,S) -> S.
+
+stall_reply(Message,#{stall_checks := Checks}=S) ->
+    case gen_server:check_response(Message,Checks,true) of
+        {Reply,{Engine,Event},Rest} ->
+            Next=case gen_server:reqids_size(Rest) of
+                0 -> maps:remove(stall_checks,S);
+                _ -> S#{stall_checks := Rest}
+            end,
+            case {ba_session_scope:whereis(ba_audio_engine),Reply} of
+                {Engine,{reply,{ok,Snapshot}}} ->
+                    apply_decision(stall_decision(Event,Snapshot),Engine,Event,Next);
+                _ -> Next
+            end;
+        _ -> S
+    end.
+
+%% 2. Discard a stale report if the primary advanced, changed or closed.
+%%    A repair from a held connection cannot advance this timestamp.
+stall_decision(#{ssrc := Ssrc,conn := Conn,primary_progress_ns := At},#{host_ns := Now,primaries := Rows}) ->
+    case [Row || #{ssrc := I,conn := C,primary_progress_ns := T}=Row <- Rows,
+                 I=:=Ssrc,C=:=Conn,T=:=At] of
+        [] -> keep;
+        [#{stall_after_ns := 0}] -> switch;  % untrained, already waited two seconds
+        [#{stall_after_ns := Limit}] when Now-At<Limit -> keep;
+        [#{stall_after_ns := Limit,delay_ms := Delay}] ->
+            case shared_gap(Ssrc,At,Limit div 2,Rows) of
+                false -> switch;
+                true -> shared_decision(Now-At,Limit,Delay)
+            end
+    end.
+
+%% 3. Another trained primary stopped within one recovery window.
+%%    Recheck once after at most one more stall interval, capped at 100 ms
+%%    extra and 80% of the playback budget. Measure from last progress so
+%%    repeated reports cannot extend the deadline.
+shared_gap(Ssrc,At,Window,Rows) ->
+    lists:any(fun(#{ssrc := Other,primary_progress_ns := Last,stall_after_ns := Limit}) ->
+        Other=/=Ssrc andalso Limit>0 andalso abs(At-Last)=<Window
+    end,Rows).
+
+shared_decision(Gap,Limit,DelayMs) ->
+    Grace=min(Limit,?MAX_SHARED_WAIT_MS*?NS_PER_MS),
+    Budget=DelayMs*?NS_PER_MS*?SHARED_DEADLINE_PERCENT div 100,
+    Deadline=min(Limit+Grace,Budget),
+    case Deadline-Gap of
+        Remaining when Remaining>0 -> {wait,ceil(Remaining/?NS_PER_MS)};
+        _ -> switch
+    end.
+
+%% 4. Only a confirmed stall changes the feed. Keep the connections open
+%%    and tell the new primary to resume before holding the previous one.
+apply_decision(keep,_,_,S) -> count_decision(kept,S);
+apply_decision({wait,Ms},Engine,Event,S) ->
+    erlang:send_after(Ms,self(),{recheck_stall,Engine,Event}),
+    count_decision(deferred,S);
+apply_decision(switch,_,#{ssrc := Ssrc,conn := Conn},S) ->
+    Key={stream,Ssrc},Feeds=maps:get(feeds,S,#{}),
+    case maps:find(Key,Feeds) of
+        {ok,Feed} ->
+            case ba_audio_feed:stalled(Conn,erlang:monotonic_time(millisecond),Feed) of
+                {_,[]} -> S;
+                {Next,Actions} ->
+                    upstreams(Ssrc,Next),
+                    send_feed_actions(Actions,Next),
+                    count_decision(switched,S#{feeds := Feeds#{Key := Next}})
+            end;
         error -> S
     end.
+
+count_decision(Decision,S) ->
+    Counts=maps:get(route_decisions,S,#{}),
+    S#{route_decisions => maps:update_with(Decision,fun(N) -> N+1 end,1,Counts)}.
 
 refresh_tracks(Ssrcs,S) ->
     lists:foldl(fun(Ssrc,Acc) ->

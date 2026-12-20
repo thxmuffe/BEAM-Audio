@@ -259,15 +259,10 @@ on_info({ba_audio_engine,Engine,#{event := <<"duplicate_observations">>,observat
         true -> {noreply,ba_stream_routing:observe(Rows,S)};
         false -> {noreply,S}
     end;
-%% The native engine measures each primary's original packet progress;
-%% recovered packets must not hide a stalled input behind aggregate progress.
-on_info({ba_audio_engine,Engine,#{event := <<"input_stalled">>,ssrc := Ssrc,conn := Conn}},S) ->
-    case Engine=:=ba_session_scope:whereis(ba_audio_engine) of
-        true ->
-            Workers=[P || {P,{I,C,_,_}} <- maps:to_list(maps:get(route_inputs,S,#{})),I=:=Ssrc,C=:=Conn],
-            {noreply,lists:foldl(fun ba_stream_routing:stalled/2,S,Workers)};
-        false -> {noreply,S}
-    end;
+on_info({ba_audio_engine,Engine,#{event := <<"input_stalled">>}=Event},S) ->
+    {noreply,ba_stream_routing:check_stall(Engine,Event,S)};
+on_info({recheck_stall,Engine,Event},S) ->
+    {noreply,ba_stream_routing:check_stall(Engine,Event,S)};
 on_info({ba_audio_engine,Engine,#{event := <<"input_source">>,ssrc := Ssrc,conn := Conn}},S) ->
     case Engine=:=ba_session_scope:whereis(ba_audio_engine) of
         true -> {noreply,S#{active_inputs => (maps:get(active_inputs,S,#{}))#{Ssrc => Conn}}};
@@ -403,6 +398,8 @@ on_info({audio_measurement,Name,Value},S) when is_atom(Name),is_integer(Value),V
     {noreply,S#{measurements => maps:update_with(Name,fun(History) ->
         lists:sublist([Entry|History],?MEASUREMENT_HISTORY)
     end,[Entry],maps:get(measurements,S,#{}))}};
+on_info(Message,#{stall_checks := _}=S) ->
+    {noreply,ba_stream_routing:stall_reply(Message,S)};
 on_info(_,S) -> {noreply,S}.
 
 %% No periodic sweep: events run work immediately, and only pending work
@@ -1021,7 +1018,7 @@ snapshot_view(S) ->
     #{broadcast_incarnation => Inc,subscriptions => Subs,offers => Offers,publications => map_size(maps:get(sources,S)),
       providers => map_size(Providers),provider_status => [#{peer => P,source => element(1,ba_stream_routing:unwire(K))} || {P,K} <- maps:keys(Providers)],
       rejected => maps:get(rejected,S),suspended => maps:get(suspended,S),diagnostics => ba_diagnostics:view(S),
-      input_paths => input_paths(S)}.
+      input_paths => input_paths(S),route_decisions => maps:get(route_decisions,S,#{})}.
 
 input_paths(S) ->
     [#{ssrc => Ssrc,conn => Conn,peer => Peer,path => Path} ||

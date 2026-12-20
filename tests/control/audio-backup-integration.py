@@ -35,10 +35,13 @@ def main():
     selection.add_argument("--safe-decrease", action="store_true", help="Safe calibration followed by 30 to 10 Devices")
     selection.add_argument("--automatic-calibration", action="store_true", help="capture-only controller: 350 ms then Automatic, including repeated selection")
     parser.add_argument("--response-ms", type=int, default=200)
+    parser.add_argument("--shared-gap", action="store_true", help="interrupt two primaries together after the 150 ms all-on-air check")
     parser.add_argument("--recovery-fraction", type=float, default=.2)
     parser.add_argument("--packet-wait-experiment", action="store_true", help="enable interruptible waits up to half the recovery threshold")
     parser.add_argument("--packet-batch-ms", type=int, default=20, help="maximum receive batching window; 0 wakes for every arrival")
     args = parser.parse_args()
+    if args.shared_gap and not (args.all_on_air and args.response_ms == 150 and args.recovery_fraction == .2):
+        parser.error("--shared-gap requires --all-on-air --response-ms 150 and the default recovery fraction")
     if args.stream_sweep and args.response_ms != 200:
         parser.error("the stream sweep uses a fixed 200 ms response")
     if not (20 <= args.response_ms <= 5000 and 0 <= args.recovery_fraction <= 1):
@@ -192,7 +195,53 @@ def main():
             assert row["ssrc"] == before[name]["ssrc"] and losses[name] == 0, name
         print("PASS: Safe decreased and nine listeners continued playing", flush=True)
 
+    def shared_gap(devices):
+        # 80 ms exceeds the normal 60 ms stall threshold but leaves 40 ms
+        # for both streams to recover before their shared deadline.
+        def primaries(device):
+            return [s for s in device["speakers"] if len(s["upstreams"]) >= 2
+                    and s["selected_conn"] == s["source_conn"]]
+
+        name = max(devices, key=lambda n: len(primaries(devices[n])))
+        before = devices[name]
+        pair = primaries(before)[:2]
+        assert len(pair) == 2, "need two primaries with backups on one Device"
+        with ThreadPoolExecutor(2) as pool:
+            faults = list(pool.map(lambda s: call(name, "interrupt_audio", ssrc=s["ssrc"], duration_ms=80), pair))
+        skew = abs(faults[0]["start_ns"] - faults[1]["start_ns"]) / 1e6
+        assert skew < 25, ("CLI interruptions started too far apart", skew)
+        time.sleep(.5)
+        after = call(name, "audio_streams")
+        decisions = {k: after["route_decisions"].get(k, 0) - before["route_decisions"].get(k, 0)
+                     for k in ("deferred", "kept", "switched")}
+        print(f"{name} shared gap, {skew:.1f} ms start skew, decisions {decisions}", flush=True)
+        assert decisions == {"deferred": 2, "kept": 2, "switched": 0}, decisions
+        current = {s["ssrc"]: s for s in after["speakers"]}
+        for s in pair:
+            assert current[s["ssrc"]]["interruption"]["dropped_packets"] > 0
+        for a in before["speakers"]:
+            b = current[a["ssrc"]]
+            assert b["packets"] > a["packets"], a["ssrc"]
+            for key in ("source_since_ns", "primary_changes", "missing_frames", "late", "jumps"):
+                assert a[key] == b[key], (name, a["ssrc"], key, a[key], b[key])
+        print("PASS: both primaries recovered with all routes and playback intact", flush=True)
+
     def all_on_air():
+        def sample():
+            return {name: call(name, "audio_streams") for name in names}
+
+        def wait_for_sources(expected):
+            deadline = time.monotonic() + 45
+            while True:
+                devices = sample()
+                sources = {c["ssrc"] for device in devices.values() for c in device["captures"]}
+                active = {name: {s["ssrc"] for s in device["speakers"] if s["fresh"]}
+                          for name, device in devices.items()}
+                if len(sources) == expected and all(ids == sources for ids in active.values()):
+                    return devices
+                assert time.monotonic() < deadline, (sources, active)
+                time.sleep(.5)
+
         for name in names[1:]:
             peer = call(name, "snapshot")["device"]
             call(names[0], "grant_privilege", device=peer, privilege="on_air")
@@ -200,37 +249,30 @@ def main():
             while "on_air" not in call(name, "snapshot")["session"]["privileges"]:
                 assert time.monotonic() < deadline, name
                 time.sleep(.2)
+            if name == names[-1]:
+                established = wait_for_sources(count - 1)
             run("control", "--devicename", name, "--onair", "true", "--timeout", "60s")
 
-        def sample():
-            return {name: call(name, "audio_streams") for name in names}
-
-        deadline = time.monotonic() + 45
-        while True:
-            before = sample()
-            sources = {c["ssrc"] for device in before.values() for c in device["captures"]}
-            active = {name: {s["ssrc"] for s in device["speakers"] if s["fresh"]}
-                      for name, device in before.items()}
-            if len(sources) == count and all(ids == sources for ids in active.values()):
-                break
-            assert time.monotonic() < deadline, (sources, active)
-            time.sleep(.5)
+        before = wait_for_sources(count)
         time.sleep(4)
         after = sample()
         for name in names:
             previous = {s["ssrc"]: s for s in before[name]["speakers"]}
             current = {s["ssrc"]: s for s in after[name]["speakers"]}
-            for source in sources:
-                a, b = previous[source], current[source]
+            print(f"{name} route decisions: {after[name]['route_decisions']}", flush=True)
+            for old in established[name]["speakers"]:
+                source = old["ssrc"]
+                assert previous[source]["source_since_ns"] == old["source_since_ns"], (name, source, "route changed on air")
+            for source, a in previous.items():
+                b = current[source]
                 assert b["fresh"] and b["packets"] > a["packets"], (name, source, a, b)
                 assert b["delay_ms"] == args.response_ms, (name, source, b["delay_ms"])
-                # A continuous receiver counts promotions. A new receiver
-                # may already have caught up with the old packet count.
-                if a["source_since_ns"] is not None and b["source_since_ns"] != a["source_since_ns"]:
-                    assert b["primary_changes"] > a["primary_changes"], (name, source, "receiver restarted")
+                assert b["source_since_ns"] == a["source_since_ns"], (name, source, "route changed or restarted")
                 for counter in ("missing_frames", "late", "jumps"):
                     assert b[counter] == a[counter], (name, source, counter, a[counter], b[counter])
             print(f"PASS: {name} received all {count} sources including itself at {args.response_ms} ms", flush=True)
+        if args.shared_gap:
+            shared_gap(after)
 
     count = 30 if args.safe_decrease else 10 if args.stream_sweep else 5 if args.all_on_air else 4
     names = ["sender"] + [f"listener-{i}" for i in range(1, count)]

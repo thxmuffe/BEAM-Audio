@@ -79,9 +79,14 @@ unsigned Arrival::overdue(uint64_t now, int64_t delay_ms, double cap_ns) const {
     return unsigned(std::min(produced, uint64_t(elapsed / expected_ns_) + 1) & 0xffff);
 }
 
-bool Arrival::stalled(uint64_t now, int64_t delay_ms, double cap_ns) const {
-    const double limit = std::max(2 * expected_ns_, 2 * allowance(delay_ms, cap_ns));
-    return started_ && samples_ >= 16 && now >= at_ && double(now - at_) >= limit;
+uint64_t Arrival::stall_after_ns(int64_t delay_ms) const {
+    if (!started_ || samples_ < 16) return 0;
+    return uint64_t(std::ceil(2 * std::max(expected_ns_, allowance(delay_ms, 1e30))));
+}
+
+bool Arrival::stalled(uint64_t now, int64_t delay_ms) const {
+    const auto limit = stall_after_ns(delay_ms);
+    return limit && gap_ns(now) >= limit;
 }
 
 uint64_t Arrival::wait_ns(uint64_t now, int64_t delay_ms, double cap_ns) const {

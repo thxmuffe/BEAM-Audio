@@ -177,8 +177,10 @@ command(#{<<"method">> := <<"audio_streams">>}) ->
         {ok,#{speakers := Rows}=Stats} ->
             Connections=ba_audio_receiver:published_connections(),
             Peers=maps:from_list([{Conn,Peer} || #{role := receiver,conn := Conn,peer := Peer} <- Connections]),
-            Paths=maps:get(input_paths,ba_audio_receiver:published_snapshot(),[]),
-            {ok,Stats#{speakers := [R#{source_peer => maps:get(maps:get(source_conn,R,null),Peers,null),
+            View=ba_audio_receiver:published_snapshot(),
+            Paths=maps:get(input_paths,View,[]),
+            {ok,Stats#{route_decisions => maps:get(route_decisions,View,#{}),
+                        speakers := [R#{source_peer => maps:get(maps:get(source_conn,R,null),Peers,null),
                 inputs => [P || #{ssrc := I}=P <- Paths,I=:=maps:get(ssrc,R)]} || R <- Rows]}};
         Error -> Error
     end;

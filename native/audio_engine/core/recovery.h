@@ -65,7 +65,8 @@ class Arrival {
     explicit Arrival(uint32_t rate, double fraction = 0.2) : fraction_(fraction), expected_ns_(double(Block) * 1e9 / rate) {}
     void received(uint16_t seq, uint64_t at, uint32_t conn);
     unsigned overdue(uint64_t now, int64_t delay_ms, double cap_ns = 1e30) const;
-    bool stalled(uint64_t now, int64_t delay_ms, double cap_ns = 1e30) const;
+    uint64_t stall_after_ns(int64_t delay_ms) const;
+    bool stalled(uint64_t now, int64_t delay_ms) const;
     json status(uint64_t now, int64_t delay_ms, double cap_ns = 1e30) const;
     uint64_t wait_ns(uint64_t now, int64_t delay_ms, double cap_ns) const;
     double gap_ns(uint64_t now) const { return started_ && now >= at_ ? double(now - at_) : 0; }

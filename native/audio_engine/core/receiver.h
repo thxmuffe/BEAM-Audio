@@ -66,6 +66,8 @@ class Receiver {
     void receive_probe(Stamp t1, Stamp t2, Stamp t3, Stamp t4);
     ConnId source_conn() const { return source_; }
     // The selected connection can stall before ever becoming source_.
+    uint64_t primary_progress_ns() const { return primary_progress_; }
+    void append_primary_progress(json &rows) const;
     ConnId stalled_input(uint64_t now);
     uint64_t packet_wait_ns(uint64_t now) const;
     json interrupt_audio(int duration_ms, ConnId conn = 0);  // selected input, or current primary

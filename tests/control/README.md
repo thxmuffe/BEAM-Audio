@@ -186,10 +186,16 @@ also permits a listener with just one input. Inspect standby paths separately
 for shared dependencies and cycles.
 
 Run `python3 tests/control/audio-backup-integration.py --all-on-air --response-ms 150`
-for five synthetic broadcasters with silent outputs. Once all 25 paths are
-fresh, the test checks packet progress and the fixed delay on each path,
-including local playback, and fails on new missing frames, late packets or
-playback jumps during the four-second sample.
+for five synthetic broadcasters with silent outputs. It checks that the
+20 established paths survive adding the fifth broadcast. All 25 paths must
+then advance without route changes, missing frames, late packets or playback
+jumps during a four-second sample.
+
+Append `--shared-gap` to interrupt two primaries on one listener for 80 ms.
+Both should defer and keep their original routes. The two CLI calls must
+start the interruptions within 25 ms of one another on the engine clock.
+Compare with `--primary-switch-only --response-ms 150`, which blocks a
+single primary for five seconds and requires a real promotion.
 
 ### Safe decrease after departures
 

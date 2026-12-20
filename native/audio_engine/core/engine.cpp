@@ -127,9 +127,12 @@ class DuplicateReports {
             json rows = json::array();
             for (size_t i = 0; i < size; ++i) {
                 const auto &r = batch[i];
-                if (r.reason == DuplicateObservation::Reason::stalled || r.reason == DuplicateObservation::Reason::source) {
-                    emit({{"event", r.reason == DuplicateObservation::Reason::stalled ? "input_stalled" : "input_source"},
-                          {"ssrc", r.ssrc}, {"conn", r.conn}});
+                if (r.reason == DuplicateObservation::Reason::stalled) {
+                    emit({{"event", "input_stalled"}, {"ssrc", r.ssrc}, {"conn", r.conn}, {"primary_progress_ns", r.arrival_ns}});
+                    continue;
+                }
+                if (r.reason == DuplicateObservation::Reason::source) {
+                    emit({{"event", "input_source"}, {"ssrc", r.ssrc}, {"conn", r.conn}});
                     continue;
                 }
                 json row = {{"ssrc", r.ssrc}, {"conn", r.conn}, {"sequence", r.sequence}, {"timestamp", r.timestamp},
@@ -294,6 +297,7 @@ struct Engine {
                         DuplicateObservation event;
                         event.reason = DuplicateObservation::Reason::stalled;
                         event.ssrc = s->ssrc(), event.conn = stalled;
+                        event.arrival_ns = s->primary_progress_ns();
                         duplicates.push(event);
                     }
                 }
@@ -501,6 +505,14 @@ struct Engine {
             return {{"packet_index", s->packet_index()}, {"position", s->position()}};
         }
         if (op == "receiver_index") return receiver_index(c.at("ssrc"));
+        if (op == "primary_progress") {
+            json rows = json::array();
+            on_packet_thread([&] {
+                for (auto &slot : receivers)
+                    if (Receiver *s = slot.load()) s->append_primary_progress(rows);
+            });
+            return {{"host_ns", host_now_ns()}, {"primaries", std::move(rows)}};
+        }
         if (op == "receiver_fresh") {
             const uint32_t ssrc = c.at("ssrc");
             bool fresh = false;

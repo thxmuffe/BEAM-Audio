@@ -33,6 +33,59 @@ primary_failure_resumes_the_surviving_standby_test() ->
     {Done,[{resume,2}]}=ba_audio_feed:probe(Retry,2002),
     ?assertEqual({Done,[]},ba_audio_feed:probe(Done,3002)).
 
+%% The same 150 ms policy and 4 ms packet spacing as the five-Device run.
+shared_gap_waits_only_for_the_remaining_budget_test() ->
+    A=primary(1,1000),B=primary(2,1004),
+    ?assertEqual({wait,60},decision(A,1060,[A,B])),
+    ?assertEqual({wait,20},decision(A,1100,[A,B])),
+    ?assertEqual(keep,decision(A,1120,[primary(1,1116),B])),
+    ?assertEqual(switch,decision(A,1120,[A,B])),
+    ?assertEqual({wait,100},decision(A,1200,[A#{stall_after_ns := 200000000,delay_ms := 500},B])).
+
+isolated_failure_and_stale_reports_test() ->
+    A=primary(1,1000),
+    ?assertEqual(switch,decision(A,1060,[A])),
+    ?assertEqual(switch,decision(A,1060,[A,primary(2,1056),primary(3,700)])),
+    ?assertEqual(switch,decision(A,3000,[A#{stall_after_ns := 0},primary(2,1000)])),
+    ?assertEqual(keep,decision(A,1060,[])),
+    ?assertEqual(keep,decision(A,1060,[A#{conn := 99}])),
+    ?assertEqual(keep,decision(A,1060,[primary(1,1056)])).
+
+primary(Id,AtMs) ->
+    #{ssrc => Id,conn => Id,primary_progress_ns => AtMs*1000000,
+      delay_ms => 150,stall_after_ns => 60000000}.
+
+decision(Event,NowMs,Rows) ->
+    ba_stream_routing:stall_decision(Event,#{host_ns => NowMs*1000000,primaries => Rows}).
+
+recovered_primary_keeps_its_route_after_shared_gap_test() ->
+    A=primary(1,1000),B=primary(2,1004),
+    Engine=spawn(fun() ->
+        lists:foreach(fun(Snapshot) ->
+            receive {'$gen_call',From,{command,#{op := primary_progress}}} ->
+                gen_server:reply(From,{ok,Snapshot})
+            end
+        end,[#{host_ns => 1060000000,primaries => [A,B]},
+             #{host_ns => 1120000000,primaries => [primary(1,1116),B]}]),
+        receive stop -> ok end
+    end),
+    true=register(ba_audio_engine,Engine),
+    try
+        {Feed,[]}=ba_audio_feed:standby_inputs(#{1 => primary,2 => backup},#{2 => 10},10,ba_audio_feed:new(1)),
+        S=#{feeds => #{{stream,1} => Feed},offers => #{},sources => #{},subscriptions => #{}},
+        Event={ba_audio_engine,Engine,A#{event => <<"input_stalled">>}},
+        {noreply,Pending}=ba_audio_receiver:handle_info(Event,S),
+        Final=lists:foldl(fun(_,State) ->
+            receive Message ->
+                {noreply,Next}=ba_audio_receiver:handle_info(Message,State),Next
+            after 1000 -> error(missing_stall_reply)
+            end
+        end,Pending,[first_reply,recheck,second_reply]),
+        ?assertEqual(S#{route_decisions => #{deferred => 1,kept => 1}},Final)
+    after
+        unregister(ba_audio_engine),Engine ! stop
+    end.
+
 managed_standby_stays_held_until_primary_stalls_test() ->
     {Ready,[]}=ba_audio_feed:standby_inputs(#{1 => primary,2 => backup},#{2 => 10},10,ba_audio_feed:new(1)),
     ?assertEqual({Ready,[]},ba_audio_feed:probe(Ready,6000)),

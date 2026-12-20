@@ -1,5 +1,26 @@
 # Current implementation and validation
 
+## Route stability — 2026-12-20
+
+The [standby decision](../src/cli/README.md#when-a-primary-goes-quiet)
+is in `ba_stream_routing`. The engine reports primary progress and the
+measured stall threshold. Erlang rechecks the affected connection, allows
+a bounded wait for overlapping gaps, and records the outcome. A disconnect
+still resumes a standby immediately. Rebuild the runtime and engine together.
+
+On macOS, 19 focused EUnit checks and the native rejoin test passed.
+With the default packet settings and a fixed 150 ms Response time, all
+20 existing paths survived the fifth broadcast. All 25 then advanced for
+four seconds without changes or playback gaps. Two 80 ms primary outages
+on one listener started 0.7 ms apart. Both deferred and kept their routes.
+In a separate five-second isolated outage the backup took over after
+55.6 ms and recovered seven packets. Neither test recorded new missing
+frames, late packets or playback jumps on the affected listener.
+
+These were CLI Devices with synthetic input and silent outputs on one Mac.
+The earlier apparent receiver restart did not recur. Its cause and results
+on the mixed physical Session remain open.
+
 ## Five simultaneous broadcasts — 2026-12-20
 
 Native recovery now schedules each predicted sequence only once, including
@@ -17,7 +38,7 @@ The separate automatic preset test passed. Five synthetic broadcasters
 with silent outputs passed on all 25 paths at 350 ms with default packet
 settings and at 150 ms with the packet wait experiment enabled.
 
-**Open failure.** At 150 ms with default settings, several receivers
+**Before the route stability change.** At 150 ms with default settings, several receivers
 reported stalls within milliseconds of one another. Across the four-second
 sample there were 11 counted primary changes. Two paths missed 67 and 576
 frames respectively. Another changed connection with zero counted changes,

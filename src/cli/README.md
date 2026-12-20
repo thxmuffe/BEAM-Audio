@@ -329,6 +329,31 @@ The snapshot's `clock.offset_policy.slowest_fresh_ms` is the highest fresh
 listener mean known here, including reports received by the policy writer.
 It can be null when no recent reports are available.
 
+### When a primary goes quiet
+
+The route policy lives in [ba_stream_routing.erl](../network/stream_routing/ba_stream_routing.erl).
+Native packet recovery continues during all four steps.
+
+1. **Check the route.** If the selected primary still has a standby,
+   ask the native engine for the progress of all network primaries on this Device.
+2. **Discard stale reports.** Keep the route if it changed or the primary
+   delivered new packets. A repair from a backup cannot hide a stalled primary.
+3. **Compare gaps.** If another trained stream went quiet within one
+   recovery window, allow one extra stall interval and check again. The
+   extra wait is capped at 100 ms and ends by 80% of the Response time.
+   At 150 ms with low jitter this shifts the decision from 60 to 120 ms
+   after the last packet. An isolated stall gets no extra wait.
+4. **Promote the standby** if the same primary is still stalled. Resume
+   the backup and hold the old path. A disconnected primary skips the wait.
+
+Compare `audio_streams.route_decisions` between samples on the same Device.
+`deferred` counts scheduled rechecks, `kept` counts discarded stall reports
+and `switched` counts requested promotions. Missing counts are zero.
+One gap can count as deferred and then kept. Verify actual delivery with
+each speaker's `primary_changes` and `source_since_ns`.
+
+### Inspect or interrupt a stream
+
 ```sh
 beamaudio call device --devicename listener --request '{"method":"audio_streams"}'
 beamaudio call device --devicename listener --request '{"method":"interrupt_audio","ssrc":12345,"duration_ms":500}'
