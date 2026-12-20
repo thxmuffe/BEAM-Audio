@@ -1,0 +1,123 @@
+// Native unit test: independent hardware clocks, extra devices and failures.
+// No OS audio devices, engine process, network or Device runtime is opened.
+#include "../../native/audio_engine/core/local_measurement.h"
+#include <iostream>
+#include <set>
+
+static void require(bool value, const char *reason) {
+    if (!value) throw std::runtime_error(reason);
+}
+
+struct Hardware : ba::Shell {
+    std::set<int> captures;
+    std::vector<unsigned> outputs_opened;
+    std::vector<int> stopped_captures;
+    bool fail_listing = false;
+    bool output = false;
+    uint32_t device_channels(bool input) const override { return input ? 1 : 2; }
+    uint32_t capture_channels(int slot) const override { return slot == ba::MeasurementSlot ? 1 : 2; }
+    uint32_t start_capture(int slot, const std::string &) override { captures.insert(slot); return 48000; }
+    void stop_capture(int slot) override { stopped_captures.push_back(slot); captures.erase(slot); }
+    uint32_t start_output() override { output = true; return 48000; }
+    void stop_output() override { output = false; }
+    std::vector<std::string> inputs() override { return {"Onboard mic", "USB mic", "Unavailable mic", "Silent mic"}; }
+    uint32_t start_extra_capture(size_t index, int slot) override {
+        if (index == 2) return 0;
+        captures.insert(slot);
+        return index == 1 ? 44100 : 48000;
+    }
+    std::vector<Output> outputs() override {
+        if (fail_listing) throw std::runtime_error("output enumeration failed");
+        return {{"Onboard", 2, true}, {"Bluetooth", 1, false}, {"HDMI", 2, false}};
+    }
+    uint32_t start_extra_output(size_t index, unsigned group) override {
+        outputs_opened.push_back(group);
+        return index == 1 ? 44100 : 96000;
+    }
+    void stop_extra_outputs() override { outputs_opened.clear(); }
+    ba::json measurement_issues() const override {
+        return ba::json::array({{{"name", "Unavailable mic"}, {"error", "device unavailable"}}});
+    }
+};
+
+static std::vector<float> capture_block(uint32_t rate, uint32_t frames, uint64_t host, uint64_t first, double delay) {
+    static const auto a = signals::sweep(20, 20000, 4000, 48000);
+    static const auto b = signals::sweep(20, 20000, 4000, 44100);
+    const auto &sweep = rate == 48000 ? a : b;
+    std::vector<float> block(size_t(frames) * 2);
+    for (uint32_t i = 0; i < frames; ++i) {
+        const double seconds = (int64_t(host) - int64_t(first)) * 1e-9 + double(i) / rate - delay;
+        float sample = 0;
+        for (unsigned slot = 0; slot < 5; ++slot) {
+            const auto frame = int64_t(std::llround((seconds - slot * 3.5) * rate));
+            if (frame >= 0 && size_t(frame) < sweep.size()) sample += sweep[size_t(frame)] * .2f;
+        }
+        block[i * 2] = sample;
+        block[i * 2 + 1] = sample * .8f;
+    }
+    return block;
+}
+
+int main() {
+    try {
+        Hardware hardware;
+        ba::LocalMeasurement measurement;
+        const auto format = measurement.start(hardware, 0, true);
+        require(format.at("output_channels") == 5, "not all outputs opened");
+        require(format.at("input_channels") == 5, "not all available microphones opened");
+        require(format.at("inputs").size() == 3, "microphone metadata missing");
+        require(hardware.outputs_opened == std::vector<unsigned>({1, 2}), "extra outputs not started");
+        require(hardware.captures == std::set<int>({-2, -3, -4}), "extra capture slots incorrect");
+        const uint64_t base = 1000000000, first = base + 700000000;
+        measurement.play({{"path", "measurement.wav"}, {"ms", 4000}, {"first_host_ns", first},
+                          {"start_host_ns", first}, {"count", 5}, {"stride_ms", 3500}});
+        for (unsigned tick = 0; tick < 410; ++tick) {
+            const uint64_t host = base + uint64_t(tick) * 50000000;
+            auto a = capture_block(48000, 2400, host, first, .030);
+            auto b = capture_block(44100, 2205, host + 5000000, first, .080);
+            measurement.capture(a.data(), 2400, host);
+            measurement.capture(b.data(), 2205, host + 5000000, 1);
+            // The third successfully opened microphone supplies no callbacks.
+            std::vector<float> out(4800 * 2);
+            measurement.render(out.data(), 2400, host);
+            measurement.render_extra(1, out.data(), 2205, host);
+            measurement.render_extra(2, out.data(), 4800, host);
+            std::this_thread::sleep_for(std::chrono::milliseconds(1));
+        }
+        const auto recording = measurement.stop(hardware);
+        require(hardware.captures.empty() && hardware.outputs_opened.empty() && !hardware.output, "devices leaked");
+        require(recording.at("clipped") == 0, "unexpected clipping");
+        require(recording.at("input_errors").size() == 1, "silent microphone not reported");
+        ba::json result;
+        const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(60);
+        do {
+            result = measurement.result();
+            require(std::chrono::steady_clock::now() < deadline, "analysis timed out");
+            std::this_thread::sleep_for(std::chrono::milliseconds(10));
+        } while (result.value("pending", false));
+        require(result.at("pairs").size() == 15, "missing microphone/output pairs");
+        bool onboard = false, usb = false;
+        for (const auto &pair : result.at("pairs")) {
+            require(pair.at("reference_input") == (pair.at("input_channel") == 1), "microphone origin lost");
+            if (pair.at("slot") != 1) continue;
+            const double arrival = pair.at("arrival_ms");
+            if (pair.at("input_channel") == 1) onboard = std::abs(arrival - 30) < 2;
+            if (pair.at("input_channel") == 2) usb = std::abs(arrival - 80) < 2;
+        }
+        require(onboard && usb, "independent sample rates/timestamps were mixed");
+        // A second round borrows the running output and must leave it running.
+        measurement.start(hardware, 96000, false);
+        require(hardware.captures == std::set<int>({-2}), "single-input compatibility broken");
+        try { measurement.stop(hardware); } catch (const ba::CommandError &) {}
+        require(hardware.captures.empty(), "failed measurement leaked capture");
+        Hardware failure;
+        failure.fail_listing = true;
+        try { measurement.start(failure, 0, false); } catch (const std::runtime_error &) {}
+        require(failure.stopped_captures == std::vector<int>({ba::MeasurementSlot}), "cleanup stopped an unopened capture");
+        require(failure.captures.empty() && !failure.output, "failed open leaked hardware");
+        std::cout << "PASS: all outputs, independent microphones/rates, partial failure, cleanup and repeated measurement\n";
+    } catch (const std::exception &error) {
+        std::cerr << error.what() << '\n';
+        return 1;
+    }
+}

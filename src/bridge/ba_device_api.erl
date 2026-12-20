@@ -5,7 +5,7 @@
 %% command arguments and their validation belong to the Device API below.
 methods() -> lists:usort(client_methods()++[
     <<"monitor">>,<<"session_devices">>,<<"readiness">>,<<"configuration">>,<<"capabilities">>,
-    <<"config">>,<<"test_clock_shift">>,<<"network_changed">>,<<"audio_lifecycle">>,<<"audio_engine_refresh">>,<<"record_speaker">>,<<"record_speaker_stop">>,<<"audio_streams">>,<<"interrupt_audio">>,<<"calibrate_local">>,<<"synth_tones">>,<<"synth_sweep">>,<<"analyse_tones">>,<<"analyse_sweep">>,<<"analysis_result">>,<<"output_correction">>]).
+    <<"config">>,<<"audio_devices">>,<<"test_clock_shift">>,<<"network_changed">>,<<"audio_lifecycle">>,<<"audio_engine_refresh">>,<<"record_speaker">>,<<"record_speaker_stop">>,<<"audio_streams">>,<<"interrupt_audio">>,<<"calibrate_local">>,<<"synth_tones">>,<<"synth_sweep">>,<<"analyse_tones">>,<<"analyse_sweep">>,<<"analysis_result">>,<<"output_correction">>]).
 %% The one list of commands an app window may send (web, Mac, iOS, Windows).
 client_methods() ->
     [<<"measurements">>,<<"audio_diagnostics">>,<<"calibration_results">>,<<"answer_consent">>,<<"playback_step">>,<<"rename_session">>,<<"list_sessions">>,<<"new_session">>,<<"close_session">>,<<"snapshot">>,<<"create_session">>,<<"join_session">>,<<"leave_session">>,
@@ -182,6 +182,7 @@ command(#{<<"method">> := <<"audio_streams">>}) ->
                 inputs => [P || #{ssrc := I}=P <- Paths,I=:=maps:get(ssrc,R)]} || R <- Rows]}};
         Error -> Error
     end;
+command(#{<<"method">> := <<"audio_devices">>}) -> record(#{op => audio_devices});
 %% Owner-local fault injection, timed entirely in native code. Signalling,
 %% clocks, other Devices and the backup connections keep running.
 %% Test fault injection (owner-local; the engine refuses it unless started with

@@ -617,7 +617,7 @@ calibrate(#{all := true}=A) ->
     Previous=round_id(Name),
     Since=erlang:system_time(second),
     request(Name,#{<<"method">> => <<"send">>,<<"text">> => <<"/calibrate">>}),
-    emit(session_round(Name,Previous,Since,erlang:monotonic_time(millisecond)+120000));
+    emit(session_round(Name,Previous,Since,erlang:monotonic_time(millisecond)+900000));
 calibrate(A) ->
     Name=one_name(A),
     #{<<"result">> := #{<<"id">> := Id}}=request(Name,#{<<"method">> => <<"calibrate_local">>}),
@@ -648,7 +648,7 @@ session_round(Name,Previous,Since,Until) ->
                 false -> timer:sleep(1000),session_round(Name,Previous,Since,min(Until,Now+20000))
             end;
         Failed=/=[] -> fail(1,#{device => list_to_binary(Name),error => lists:last(Failed)});
-        Now>=Until -> fail(1,#{device => list_to_binary(Name),error => <<"No calibration result within 120 s; see the Device's Chat.">>});
+        Now>=Until -> fail(1,#{device => list_to_binary(Name),error => <<"No calibration result within 15 minutes; see the Device's Chat.">>});
         true -> timer:sleep(1000),session_round(Name,Previous,Since,Until)
     end.
 

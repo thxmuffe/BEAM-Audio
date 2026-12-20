@@ -1051,20 +1051,39 @@ calibration_failure_record_test() ->
     ?assertEqual(ok,Check(Done)),
     ?assertError(_,Check(Done#{<<"arrivals">> := [[1,-21270,68]]})),
     ?assertEqual(ok,Check(Done#{<<"arrivals">> := [[1,-21270,68],[4,0,50]]})),  % after a silent slot
-    ?assertError(_,Check(Done#{<<"arrivals">> := [[1,-21270,68],[17,0,50]]})),
+    ?assertEqual(ok,Check(Done#{<<"arrivals">> := [[1,-21270,68],[128,0,50]]})),
+    ?assertError(_,Check(Done#{<<"arrivals">> := [[1,-21270,68],[129,0,50]]})),
     ?assertError(_,Check(Done#{<<"arrivals">> := [[1,-21270,68],[2,1250000,50]]})),
-    %% An entry: up to 8 outputs, a bit per onboard output.
+    %% Several input devices can hear each slot; preserve every detected pair.
+    Multi=Done#{<<"detected">> := 32,<<"total">> := 64,<<"arrivals">> := lists:duplicate(32,[1,30000,60])},
+    ?assertEqual(ok,Check(Multi)),
+    ?assertError(_,Check(Multi#{<<"total">> := 4097})),
+    %% An entry: up to 16 outputs, a bit per onboard output.
     Entry=#{<<"ready_ms">> => 1,<<"outputs">> => 4,<<"onboard">> => 2#1100,<<"switch">> => 2,<<"reach_mm">> => 80},
     ?assertEqual(ok,Check(Entry)),
     ?assertEqual(ok,Check(Entry#{<<"outputs">> := 0,<<"onboard">> := 0,<<"switch">> := 0})),
     ?assertError(_,Check(Entry#{<<"onboard">> := 2#10000})),
-    ?assertError(_,Check(Entry#{<<"outputs">> := 9,<<"onboard">> := 0,<<"switch">> := 0})),
+    ?assertEqual(ok,Check(Entry#{<<"outputs">> := 16,<<"onboard">> := 0,<<"switch">> := 0})),
+    ?assertError(_,Check(Entry#{<<"outputs">> := 17,<<"onboard">> := 0,<<"switch">> := 0})),
     ?assertError(_,Check(maps:remove(<<"onboard">>,Entry))),
     ?assertError(_,Check(Entry#{<<"switch">> := 4})),
     ?assertError(_,Check(Entry#{<<"reach_mm">> := 5000})),
-    %% A plan: at most 16 slots in all.
+    %% A plan: every member may advertise 16 outputs, at most 128 slots in all.
     A=binary:copy(<<"A">>,64),B=binary:copy(<<"B">>,64),
     ?assertEqual(ok,Check(#{<<"start_ms">> => 1,<<"stack">> => [[A,8,3,0,200],[B,7,0,2,80]]})),
-    ?assertError(_,Check(#{<<"start_ms">> => 1,<<"stack">> => [[A,8,3,0,200],[B,8,0,2,80]]})),
-    ?assertError(_,Check(#{<<"start_ms">> => 1,<<"stack">> => [[A,8,3,0,200],[B,8,0,0,80],[A,1,1,0,200]]})),
+    ?assertEqual(ok,Check(#{<<"start_ms">> => 1,<<"stack">> => [[A,8,3,0,200],[B,8,0,2,80]]})),
+    ?assertEqual(ok,Check(#{<<"start_ms">> => 1,<<"stack">> => lists:duplicate(8,[A,16,0,0,200])})),
+    ?assertError(_,Check(#{<<"start_ms">> => 1,<<"stack">> => [[B,16,0,2,80]|lists:duplicate(7,[A,16,0,0,200])]})),
     ?assertError(_,Check(#{<<"start_ms">> => 1,<<"stack">> => [[A,2,3,0]]})).
+
+calibration_reference_summary_fits_one_packet_test() ->
+    {Session,InvKey,Ctx}=context(),{Id,Key,C}=signer(Session,InvKey,Ctx),
+    Topic= <<"calibrate:",(binary:copy(<<"A">>,32))/binary>>,
+    #{check := Check}=ba_gossip_record:topic(Topic),
+    Bin= << <<Slot:8,-1199999:32/signed,200:8>> || Slot <- lists:seq(1,128) >>,
+    Value=#{<<"detected">> => 4096,<<"total">> => 4096,<<"clipped">> => 4294967295,<<"arrivals_bin">> => Bin},
+    ?assertEqual(ok,Check(Value)),
+    Packet=ba_gossip_record:sign(C,Id,Key,{Id,Topic,Value},now_ms()),
+    ?assert(byte_size(Packet)=<1090),
+    ?assertError(_,Check(Value#{<<"detected">> := 127})),
+    ?assertError(_,Check(Value#{<<"arrivals_bin">> := <<0:8,0:32,0:8>>})).

@@ -42,6 +42,12 @@ struct Shell {
     // rate; frames arrive through ba_engine_capture(slot, ...).
     virtual uint32_t start_capture(int slot, const std::string &source) = 0;
     virtual void stop_capture(int slot) = 0;
+    // Session measurements may record several physical microphones. Extra
+    // captures use MeasurementSlot - index; each keeps its own hardware clock.
+    virtual std::vector<std::string> inputs() { return {}; }
+    virtual uint32_t start_extra_capture(size_t /*index*/, int /*slot*/) { return 0; }
+    virtual uint32_t capture_channels(int /*slot*/) const { return device_channels(true); }
+    virtual json measurement_issues() const { return json::array(); }
     // Every output a Session calibration may play through, the one
     // start_output plays first. onboard: the Device's own speaker, next to
     // its microphone. Empty: only the running output, taken as onboard.
@@ -53,7 +59,7 @@ struct Shell {
     virtual std::vector<Output> outputs() { return {}; }
     // Opens outputs()[index] (index >= 1) for a measurement; its callback
     // calls ba_engine_render_output(group, ...). Returns its sample rate, or
-    // 0 when it cannot play at 44100 or 48000 Hz.
+    // 0 when the device cannot be opened for measurement.
     virtual uint32_t start_extra_output(size_t /*index*/, unsigned /*group*/) { return 0; }
     // Stops every extra output; returns after their last callback.
     virtual void stop_extra_outputs() {}
