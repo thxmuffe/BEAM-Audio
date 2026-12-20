@@ -297,17 +297,21 @@ response(#{<<"count">> := N,<<"sum_ns">> := Sum}=V) when map_size(V)=:=2,
 calibration(#{<<"detected">> := Good,<<"total">> := Total,<<"clipped">> := Clips,<<"arrivals">> := Arrivals}=V)
         when map_size(V)=:=4,is_integer(Good),Good>=0,is_integer(Total),Total>=Good,Total=<16,
              is_integer(Clips),Clips>=0,Clips=<10000000,is_list(Arrivals),length(Arrivals)=:=Good ->
-    true=lists:all(fun([Slot,Us,SNR]) -> is_integer(Slot) andalso Slot>=1 andalso Slot=<Total andalso
+    %% Slots count silent switch slots too, so a slot may exceed Total.
+    true=lists:all(fun([Slot,Us,SNR]) -> is_integer(Slot) andalso Slot>=1 andalso Slot=<16 andalso
                        is_integer(Us) andalso abs(Us)<1200000 andalso is_integer(SNR) andalso SNR>=0 andalso SNR=<200;
                       (_) -> false end,Arrivals),ok;
 calibration(#{<<"failed">> := Text}=V) when map_size(V)=:=1,is_binary(Text),byte_size(Text)=<640 -> ok;
 calibration(#{<<"members">> := Members}=V) when map_size(V)=:=1,is_list(Members),Members=/=[],length(Members)=<8 ->
     true=lists:all(fun(Id) -> ba_hex:valid(Id,64) end,Members),ok;
-calibration(#{<<"ready_ms">> := T,<<"outputs">> := N,<<"onboard">> := M}=V)
-        when map_size(V)=:=3,is_integer(T),T>0,is_integer(N),N>=0,N=<8,is_integer(M),M>=0,M<(1 bsl N) -> ok;
+calibration(#{<<"ready_ms">> := T,<<"outputs">> := N,<<"onboard">> := M,<<"switch">> := W}=V)
+        when map_size(V)=:=4,is_integer(T),T>0,is_integer(N),N>=0,N=<8,is_integer(M),M>=0,M<(1 bsl N),
+             is_integer(W),W>=0,(W=:=0 orelse W<N) -> ok;
 calibration(#{<<"start_ms">> := Start,<<"stack">> := Stack}=V)
         when map_size(V)=:=2,is_integer(Start),Start>0,is_list(Stack),Stack=/=[],length(Stack)=<8 ->
-    true=lists:all(fun([Id,N,M]) -> ba_hex:valid(Id,64) andalso is_integer(N) andalso N>=1 andalso N=<8
-                                     andalso is_integer(M) andalso M>=0 andalso M<(1 bsl N);
+    true=lists:all(fun([Id,N,M,W]) -> ba_hex:valid(Id,64) andalso is_integer(N) andalso N>=1 andalso N=<8
+                                       andalso is_integer(M) andalso M>=0 andalso M<(1 bsl N)
+                                       andalso is_integer(W) andalso W>=0 andalso (W=:=0 orelse W<N);
                       (_) -> false end,Stack),
-    true=lists:sum([N || [_,N,_] <- Stack])=<16,ok.
+    %% A switching Device's silent slot counts too.
+    true=lists:sum([N+min(W,1) || [_,N,_,W] <- Stack])=<16,ok.

@@ -1,0 +1,81 @@
+# OpenSound MCP adapter
+
+A desktop MCP client starts [opensound-mcp](../../aliases/opensound-mcp) over
+stdio. The process uses the official [Python SDK](https://py.sdk.modelcontextprotocol.io/)
+and calls the public `beamaudio call device` CLI for a single local Device.
+The Device owns all Session routing, inspection decisions and remote replies.
+There is no listening port, AI login or provider key in OpenSound.
+
+## Try it on macOS
+
+Use a built BEAM Audio CLI, Python 3.11 or newer, and a running CLI-managed
+Device such as the one started by `beamaudio --ui`. From the BEAM-Audio
+checkout, set up the adapter once.
+
+```sh
+python3 -m venv builds/mcp
+builds/mcp/bin/python -m pip install -r src/mcp/requirements.txt
+```
+
+Add the following stdio server to the desktop client's MCP configuration.
+Replace the command with the absolute path in your checkout. The client
+starts the process itself. The Device name is fixed at startup and defaults
+to `OpenSound`. The client needs access to the same user's CLI profile.
+
+```json
+{
+  "mcpServers": {
+    "opensound": {
+      "command": "/absolute/path/to/BEAM-Audio/aliases/opensound-mcp",
+      "args": ["--devicename", "OpenSound"]
+    }
+  }
+}
+```
+
+Try asking “Which Devices are in my Session? Check whether my Mac and phone
+have a running speaker and explain their clock status.”
+
+The [message guide](messages.md) is available through `describe_messages`
+and the MCP resource `opensound://docs/messages`. No client-specific skill
+is required. On an updated Device, Chat reserves `/ai` for local guidance.
+Talk to the assistant in the MCP client. Never put credentials in Session Chat.
+
+## Authority and data
+
+- Discovery returns open Session names and IDs, responding Device names and
+  IDs, and which Device is local. This metadata is visible to the client
+  without an Inspect grant. A cloud assistant may send tool results to its provider.
+- The adapter only constructs `list_sessions`, `session_devices` and typed
+  `inspect` calls. It selects a small set of fields from the CLI replies.
+  Raw snapshots, Chat, logs, invitations, audio and credential fields are
+  excluded from tool output.
+- The target's existing Inspect policy decides each read. A local request
+  appears as `local`. A peer sees the surrogate's Device identity. Existing
+  approvals and Auto Accept apply, including approvals given to that identity
+  before the MCP client connected. Only enable the adapter for a trusted client.
+- Each server process keeps up to eight uncollected replies in memory. A
+  request ID is single-use and expires after 30 seconds. A pending approval
+  requires a fresh request after the user responds. Disconnecting ends the
+  adapter and leaves the Device and its approval settings running.
+
+## Implementation plan
+
+1. **Implemented** — local discovery, the message catalogue, approved state
+   and capabilities reads, and single-use replies. The adapter can attach to
+   the CLI-managed web Device. Direct native app attachment is still open.
+2. **Next** — give the assistant a distinct requester identity in the Device
+   approval UI and preserve attribution when relaying a request. Keep the
+   surrogate responsible for signing requests. Verify independent revocation.
+3. **Then** — introduce individual control messages only where both local
+   and remote targets follow the same approval path. Start with one action
+   and verify refusal, expiration, approval and completion before adding more.
+   Keep the owner API, arbitrary commands and permission changes inaccessible.
+
+## Verification
+
+With the CLI and local Reception fixture built, run
+`builds/mcp/bin/python -B src/mcp/test_integration.py`. It uses a temporary
+profile, two CLI Devices, a loopback Reception and a real MCP stdio client.
+It checks discovery, documentation, invalid requests, one-shot replies and
+both targets' Inspect policies. It does not configure a desktop AI client.

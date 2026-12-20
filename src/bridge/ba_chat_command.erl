@@ -6,7 +6,7 @@
 -export([decode/1]).
 -endif.
 
--type command() :: calibrate | {message,binary()}.
+-type command() :: calibrate | ai | {message,binary()}.
 -type reply() :: ok | {error,term()}.
 
 -spec submit(binary()) -> reply().
@@ -18,11 +18,19 @@ decode(Text) ->
     case string:trim(Text) of
         <<"/calibrate">> -> calibrate;
         <<"/calbirate">> -> calibrate;
+        %% Never gossip an AI prompt or a credential pasted after /ai.
+        <<"/",A,I,Rest/binary>> when (A=:=$a orelse A=:=$A),(I=:=$i orelse I=:=$I) ->
+            case Rest=:= <<>> orelse string:trim(Rest,leading)=/=Rest of
+                true -> ai;
+                false -> {message,Text}
+            end;
         _ -> {message,Text}
     end.
 
 -spec execute(command()) -> reply().
 execute({message,Text}) -> ba_chat:send(Text);
+execute(ai) ->
+    {error,<<"Use opensound-mcp in your AI app. No login or prompts in Session Chat. Nothing was sent.">>};
 execute(calibrate) ->
     case ba_session:published_status() of
         #{state := authorized,id := Self} -> ba_session_calibration:start(Self);

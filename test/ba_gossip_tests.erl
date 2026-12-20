@@ -1050,17 +1050,20 @@ calibration_failure_record_test() ->
     Done=#{<<"detected">> => 2,<<"total">> => 3,<<"clipped">> => 0,<<"arrivals">> => [[1,-21270,68],[3,-16170,58]]},
     ?assertEqual(ok,Check(Done)),
     ?assertError(_,Check(Done#{<<"arrivals">> := [[1,-21270,68]]})),
-    ?assertError(_,Check(Done#{<<"arrivals">> := [[1,-21270,68],[4,0,50]]})),
+    ?assertEqual(ok,Check(Done#{<<"arrivals">> := [[1,-21270,68],[4,0,50]]})),  % after a silent slot
+    ?assertError(_,Check(Done#{<<"arrivals">> := [[1,-21270,68],[17,0,50]]})),
     ?assertError(_,Check(Done#{<<"arrivals">> := [[1,-21270,68],[2,1250000,50]]})),
     %% An entry: up to 8 outputs, a bit per onboard output.
-    Entry=#{<<"ready_ms">> => 1,<<"outputs">> => 4,<<"onboard">> => 2#1100},
+    Entry=#{<<"ready_ms">> => 1,<<"outputs">> => 4,<<"onboard">> => 2#1100,<<"switch">> => 2},
     ?assertEqual(ok,Check(Entry)),
-    ?assertEqual(ok,Check(Entry#{<<"outputs">> := 0,<<"onboard">> := 0})),
+    ?assertEqual(ok,Check(Entry#{<<"outputs">> := 0,<<"onboard">> := 0,<<"switch">> := 0})),
     ?assertError(_,Check(Entry#{<<"onboard">> := 2#10000})),
-    ?assertError(_,Check(Entry#{<<"outputs">> := 9,<<"onboard">> := 0})),
+    ?assertError(_,Check(Entry#{<<"outputs">> := 9,<<"onboard">> := 0,<<"switch">> := 0})),
     ?assertError(_,Check(maps:remove(<<"onboard">>,Entry))),
+    ?assertError(_,Check(Entry#{<<"switch">> := 4})),
     %% A plan: at most 16 slots in all.
     A=binary:copy(<<"A">>,64),B=binary:copy(<<"B">>,64),
-    ?assertEqual(ok,Check(#{<<"start_ms">> => 1,<<"stack">> => [[A,8,3],[B,8,0]]})),
-    ?assertError(_,Check(#{<<"start_ms">> => 1,<<"stack">> => [[A,8,3],[B,8,0],[A,1,1]]})),
-    ?assertError(_,Check(#{<<"start_ms">> => 1,<<"stack">> => [[A,2]]})).
+    ?assertEqual(ok,Check(#{<<"start_ms">> => 1,<<"stack">> => [[A,8,3,0],[B,7,0,2]]})),
+    ?assertError(_,Check(#{<<"start_ms">> => 1,<<"stack">> => [[A,8,3,0],[B,8,0,2]]})),
+    ?assertError(_,Check(#{<<"start_ms">> => 1,<<"stack">> => [[A,8,3,0],[B,8,0,0],[A,1,1,0]]})),
+    ?assertError(_,Check(#{<<"start_ms">> => 1,<<"stack">> => [[A,2,3]]})).
