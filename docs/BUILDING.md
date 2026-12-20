@@ -159,6 +159,9 @@ integrated terminals on Windows and macOS. Then `build`, `beamaudio`,
 the settings, close old terminals and create a new terminal. Builds do not
 modify shell profiles or the user's or system's PATH. `deploy` runs the sibling
 OpenSound checkout's `azure-lab.py`; set `OPENSOUND_ROOT` to use a different checkout.
+`deploy --ios` instead builds the iPhone app as Xcode's Run does, installs it on
+every connected iPhone with Developer Mode on, and launches it without a
+debugger (`deploy --ios "iPhone XR"` for named iPhones only).
 
 `test-all --list` lists the test catalog; `test-all` runs automatic tests and
 `test-all --all` includes regressions. Device operations

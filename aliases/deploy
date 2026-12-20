@@ -2,6 +2,8 @@
 set -eu
 root=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
 product=${OPENSOUND_ROOT:-"$root/../OpenSound"}
+# --ios: build the iPhone app, install it on connected iPhones and launch it.
+if [ "${1:-}" = --ios ]; then shift; exec bash "$product/src/Apps/iOS/deploy.sh" "$@"; fi
 case "$(uname -s)" in
   MINGW*|MSYS*|CYGWIN*) python=python ;;
   *) python=python3 ;;
