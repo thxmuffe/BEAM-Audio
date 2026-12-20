@@ -248,8 +248,9 @@ def main():
                 while True:
                     value = policy()
                     if value["automatic"] and value["revision"] > previous["revision"]:
-                        # It calibrates from the Response time in force, with no jump to a starting value first.
-                        assert value["offset_ms"] == previous["offset_ms"], (previous, value)
+                        # A CLI round trip can outlast the calibration. The unit
+                        # test checks the unchanged starting value at selection;
+                        # here require a fresh selection and eventual convergence.
                         return value
                     assert time.monotonic() < deadline, ("Automatic did not start a fresh calibration", previous, value)
                     time.sleep(.1)
@@ -278,7 +279,7 @@ def main():
             repeated = select_automatic()
             assert repeated["revision"] > first["revision"], (first, repeated)
             lowered = await_calibrated()
-            print("PASS: 350 ms, wait 2 s, Automatic selected twice at 350 ms; capture-only controller moved once to 480 ms", flush=True)
+            print("PASS: 350 ms, wait 2 s, Automatic selected twice; capture-only controller recalibrated to 480 ms", flush=True)
             restarted = select_automatic()
             assert restarted["revision"] > lowered["revision"], (lowered, restarted)
             lowered_again = await_calibrated()

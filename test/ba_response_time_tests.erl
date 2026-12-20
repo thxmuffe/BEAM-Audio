@@ -35,7 +35,12 @@ fast_and_safe_selections_write_the_margin_test() ->
             receive {'$gen_cast',{response_setting,#{<<"response_ms">> := 350,<<"automatic">> := true}=Body,Revision}} ->
                 ?assertEqual(Percent=/=100,is_map_key(<<"margin">>,Body)),
                 ?assertEqual(Percent,maps:get(<<"margin">>,Body,100))
-            after 100 -> error({setting_not_written,Mode}) end
+            after 100 -> error({setting_not_written,Mode}) end,
+            {ok,Repeated}=ba_response_time:select(#{<<"selection">> => Mode},Next),
+            {350,true,NewRevision,true}=ba_response_time:setting(Repeated),
+            ?assert(NewRevision>Revision),
+            receive {'$gen_cast',{response_setting,#{<<"response_ms">> := 350,<<"automatic">> := true},NewRevision}} -> ok
+            after 100 -> error({repeated_selection_not_written,Mode}) end
         end || {Mode,Percent} <- [{<<"fast">>,50},{<<"safe">>,200},{<<"automatic">>,100}]]
     after unregister(ba_gossip) end.
 

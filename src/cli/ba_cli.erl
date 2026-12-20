@@ -2,7 +2,7 @@
 -module(ba_cli).
 -export([main/2,spec/1,new_device/2,request/2,timeout/1,emit/1,session_source/1,list_origin/1,selected/2]).
 -ifdef(TEST).
--export([devices_plan/3,kill_process/1,kill_names/1]).
+-export([devices_plan/3,kill_process/1,kill_process/2,kill_names/1]).
 -endif.
 main(Args,Root) ->
     %% Compact invitations omit the default Reception; parsing needs app defaults
@@ -697,14 +697,15 @@ kill_names(A) ->
     case maps:get(all,A,false) orelse not (maps:is_key(devicename,A) orelse maps:is_key(select,A)) of
         true -> ba_cli_store:names();false -> names(A)
     end.
-kill_process(N) ->
+kill_process(N) -> kill_process(N,fun instance_pids/1).
+kill_process(N,FindPids) ->
     case ba_cli_store:read(N) of
         {error,not_running} -> stopped;
         Read ->
             R=case Read of {ok,Record} -> Record;_ -> #{} end,
             Instance=binary_to_list(maps:get(<<"instance">>,R,<<>>)),
             Pids=case re:run(Instance,"^[0-9A-F]{32}$",[{capture,none}]) of
-                match -> instance_pids(Instance);
+                match -> FindPids(Instance);
                 nomatch -> []
             end,
             %% Its children too (the audio engines, under erl_child_setup): they

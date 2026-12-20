@@ -105,10 +105,13 @@ kill_clears_stale_record_test() ->
         {ok,"stale",Dir}=ba_cli_store:reserve("stale",false,#{instance => list_to_binary(Instance)}),
         ok=file:write_file(filename:join(Dir,"identity.seed"),<<"kept">>),
         ?assertEqual(["stale"],ba_cli_store:names()),
-        ?assertEqual(gone,ba_cli:kill_process("stale")),
+        %% Process discovery is an OS integration concern (PowerShell on Windows).
+        %% This unit checks stale-record cleanup after discovery found no VM.
+        FindPids=fun(I) -> ?assertEqual(Instance,I),[] end,
+        ?assertEqual(gone,ba_cli:kill_process("stale",FindPids)),
         ?assertEqual([],ba_cli_store:names()),
         ?assert(filelib:is_regular(filename:join(Dir,"identity.seed"))),
-        ?assertEqual(stopped,ba_cli:kill_process("stale"))
+        ?assertEqual(stopped,ba_cli:kill_process("stale",fun(_) -> error(unexpected_process_search) end))
     after
         case Old of false -> os:unsetenv("BA_CLI_HOME");_ -> os:putenv("BA_CLI_HOME",Old) end,
         file:del_dir_r(Home)
