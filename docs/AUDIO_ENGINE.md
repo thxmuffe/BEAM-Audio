@@ -193,7 +193,12 @@ The macOS, iOS and Windows shells are implemented
 (`platforms/Windows/engine_shell.cpp`: WASAPI shared mode, event driven, stereo
 float32 at the device rate with WASAPI converting the channel layout; output
 time from `IAudioClock`, capture time from each packet's QPC position; system
-audio by process loopback excluding the engine's own process tree). Android and a Linux hardware-audio backend are not implemented. `platforms/Linux/engine_shell.cpp` is a
+audio from a separately installed VB-CABLE virtual endpoint, with physical
+playback kept outside that capture). Windows ON AIR temporarily routes default
+playback into the virtual sink; an independent helper owns and restores those
+defaults when capture ends or the engine exits. The existing Session receive
+buffer plays the source locally at the same Response time as other listeners.
+Android and a Linux hardware-audio backend are not implemented. `platforms/Linux/engine_shell.cpp` is a
 no-sound-device shell for lab VMs: output is rendered on a timer and discarded, it has no
 capture of its own (the synth feeds the engine's local input), and ICE, SRTP, clock and meters run as everywhere else. Build it with
 `scripts/platforms/Linux/build-engine.sh` (used by the Azure lab; no new Linux build was run during cleanup).

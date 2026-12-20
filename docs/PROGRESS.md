@@ -218,6 +218,27 @@ iPhone. The four-Device simulated room check passed with a refusing neighbour,
 overlapping rounds and restored audio state. The user previously confirmed
 OpenRouter chat. Live model tool selection and app deployment remain untested.
 
+## Windows synchronized system audio
+
+ON AIR now routes the Windows playback defaults to separately installed
+VB-CABLE, captures that virtual render endpoint and keeps local engine playback
+on the saved physical output. Other local Devices read the same physical-output
+mapping, avoiding recapture. A helper outside the app's process job restores
+each role on stop or engine/app exit while retaining manual output changes.
+Only one Device per Windows session owns the route. Cable endpoints are omitted
+from acoustic calibration. See the product's Windows README for installation,
+explicitly routed applications and forced-termination limitations.
+
+The routing ownership/rollback unit test, native missing-driver IPC component
+check and Windows build passed. The public CLI self-listen check played 71 synth
+tones at 200.03 ms for a 200 ms target and verified mute/off-air cleanup. This
+uses null playback and does not establish physical speaker synchronization.
+The missing-driver CLI snapshot check remained at `starting`; its error-state
+publication is unresolved, although the native helper reports the missing driver
+correctly. Live virtual capture, physical playback, default restoration and
+cross-Device acoustic synchronization remain to be tested after installing
+VB-CABLE and restarting Windows.
+
 ## Private assistant in native OpenSound Chat — 2026-12-20
 
 Windows ChatGPT now uses the shared `ba_chatgpt` client through `ba_assistant`
