@@ -1,6 +1,42 @@
 -module(ba_audio_capture_tests).
 -include_lib("eunit/include/eunit.hrl").
 
+%% A native start refusal arrives after start/1 has replied. The Session must
+%% be told, and stopping that failed start must not stop a nonexistent stream.
+async_start_failure_notifies_and_stops_cleanly_test() ->
+    Parent=self(),
+    Engine=spawn(fun() ->
+        receive {'$gen_call',From,{command,start}} -> gen_server:reply(From,{error,<<"Install the audio driver.">>}) end,
+        receive {'$gen_call',_,_} -> Parent ! unexpected_engine_stop end
+    end),
+    true=register(ba_session_device_handler,self()),
+    try
+        Request=gen_server:send_request(Engine,{command,start}),
+        S=#{kind => broadcast,state => starting,request => Request,engine => Engine,ssrc => 123,peers => #{}},
+        Message=receive {[alias|_],_}=M -> M after 1000 -> error(no_start_reply) end,
+        {noreply,Failed}=ba_audio_capture:handle_info(Message,S),
+        ?assertMatch(#{state := error,error := <<"Install the audio driver.">>},Failed),
+        receive {'$gen_cast',audio_input_changed} -> ok after 1000 -> error(no_failure_notification) end,
+        {reply,ok,Stopped}=ba_audio_capture:handle_call(stop_confirmed,undefined,Failed),
+        ?assertMatch(#{state := stopped},Stopped),
+        receive {'$gen_cast',audio_input_changed} -> ok after 1000 -> error(no_stop_notification) end,
+        receive unexpected_engine_stop -> error(stopped_a_failed_capture) after 0 -> ok end
+    after unregister(ba_session_device_handler),exit(Engine,kill) end.
+
+async_speaker_reply_notifies_once_test() ->
+    Engine=spawn(fun() -> receive {'$gen_call',From,start} -> gen_server:reply(From,{ok,#{}}) end end),
+    true=register(ba_session_device_handler,self()),
+    try
+        Request=gen_server:send_request(Engine,start),
+        S=#{kind => broadcast,state => running,speaker_request => {Request,200},peers => #{}},
+        Message=receive {[alias|_],_}=M -> M after 1000 -> error(no_speaker_reply) end,
+        {noreply,Playing}=ba_audio_capture:handle_info(Message,S),
+        ?assertMatch(#{speaker_open := true,speaker_delay := 200},Playing),
+        receive {'$gen_cast',audio_input_changed} -> ok after 1000 -> error(no_speaker_notification) end,
+        ?assertEqual({noreply,Playing},ba_audio_capture:handle_info(unrelated,Playing)),
+        receive {'$gen_cast',audio_input_changed} -> error(duplicate_notification) after 0 -> ok end
+    after unregister(ba_session_device_handler),exit(Engine,kill) end.
+
 %% A peer disappearing after a confirmed stop is no longer an owner event.
 confirmed_stop_removes_previous_monitors_test() ->
     Engine=spawn(fun Loop() -> receive {'$gen_call',From,{command,_}} -> gen_server:reply(From,{ok,#{}}),Loop() end end),

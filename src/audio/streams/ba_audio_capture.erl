@@ -61,13 +61,16 @@ init(Kind) -> process_flag(trap_exit,true),{ok,#{kind => Kind,state => stopped,p
 handle_call(Request,From,S) -> notify(S,on_call(Request,From,S)).
 handle_info(Message,S) -> notify(S,on_info(Message,S)).
 
-notify(Before,{Kind,_,After}=Result) when Kind=:=reply;Kind=:=noreply ->
+notify(Before,{reply,_,After}=Result) -> changed(Before,After),Result;
+notify(Before,{noreply,After}=Result) -> changed(Before,After),Result;
+notify(_,Result) -> Result.
+
+changed(Before,After) ->
     case {maps:get(state,Before),maps:get(state,After),
           maps:get(speaker_open,Before,false),maps:get(speaker_open,After,false)} of
-        {State,State,Open,Open} -> Result;
-        _ -> ba_session_device_handler:audio_input_changed(),Result
-    end;
-notify(_,Result) -> Result.
+        {State,State,Open,Open} -> ok;
+        _ -> ba_session_device_handler:audio_input_changed()
+    end.
 
 on_call(start,{Caller,_},#{kind := Kind,state := stopped}=S) ->
     case ba_device_permission:enter(Kind) of

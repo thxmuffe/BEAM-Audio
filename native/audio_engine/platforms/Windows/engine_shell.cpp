@@ -372,11 +372,16 @@ class WindowsShell final : public ba::Shell {
         auto physical = SharedRouteOutput::read();
         if (physical.empty()) {
             const auto list = endpoints(eRender);
-            if (!list.empty() && cable(list.front())) {
-                if (!measurement) throw std::runtime_error("Choose physical speakers or headphones as the Windows default output.");
-                const auto found = std::find_if(list.begin(), list.end(), [](const Endpoint &e) { return !virtual_cable(e); });
-                if (found == list.end()) throw std::runtime_error("No physical audio output is available.");
-                physical = found->id;
+            if (!list.empty() && virtual_cable(list.front())) {
+                if (!measurement) {
+                    std::vector<std::string> physical_ids;
+                    for (const auto &e : list) if (!virtual_cable(e)) physical_ids.push_back(utf8(e.id.c_str()));
+                    physical = wide(ba::physical_output(utf8(list.front().id.c_str()), physical_ids));
+                } else {
+                    const auto found = std::find_if(list.begin(), list.end(), [](const Endpoint &e) { return !virtual_cable(e); });
+                    if (found == list.end()) throw std::runtime_error("No physical audio output is available.");
+                    physical = found->id;
+                }
             }
         }
         try { return output_.start(physical, 0, measurement); }

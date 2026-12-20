@@ -6,6 +6,14 @@
 static void require(bool value, const char *why) { if (!value) throw std::runtime_error(why); }
 int main() {
     try {
+        require(ba::physical_output("cable", {"speakers"}) == "speakers", "installer default did not select the sole physical output");
+        require(ba::physical_output("cable-16ch", {"speakers"}) == "speakers", "16-channel cable treated as physical output");
+        require(ba::physical_output("hdmi", {"speakers", "hdmi"}) == "hdmi", "physical default was overridden");
+        for (const auto &choices : {std::vector<std::string>{}, std::vector<std::string>{"speakers", "hdmi"}}) {
+            bool refused = false;
+            try { ba::physical_output("cable", choices); } catch (const std::runtime_error &) { refused = true; }
+            require(refused, "missing or ambiguous physical output was guessed");
+        }
         const std::array<std::string, 3> original{"speakers", "hdmi", "headset"};
         auto current = original;
         auto get = [&](unsigned role) { return current.at(role); };

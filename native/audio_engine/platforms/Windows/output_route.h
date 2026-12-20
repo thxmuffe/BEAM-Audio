@@ -1,11 +1,20 @@
 // A temporary default-output route. Restore only settings we still own.
 #pragma once
 #include <array>
+#include <algorithm>
 #include <functional>
+#include <stdexcept>
 #include <string>
 #include <utility>
+#include <vector>
 
 namespace ba {
+inline std::string physical_output(const std::string &current, const std::vector<std::string> &physical) {
+    if (std::find(physical.begin(), physical.end(), current) != physical.end()) return current;
+    if (physical.size() == 1) return physical.front();
+    throw std::runtime_error(physical.empty() ? "No physical speakers or headphones are available." :
+        "Choose your physical speakers or headphones as the Windows default output before going ON AIR.");
+}
 class OutputRoute {
     std::function<std::string(unsigned)> get_;
     std::function<void(unsigned, const std::string &)> set_;
