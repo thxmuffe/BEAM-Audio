@@ -6,6 +6,18 @@ the [five-Device hardware check](PLAN.md#five-simultaneous-broadcasts--2026-12-2
 remain pending. No new per-channel compensation or live `/sync` command
 was implemented in this work.
 
+## iPhone built-in speaker sweeps at the wrong rate — 2026-12-21
+
+In the first round with Bluetooth, the 12 mini's built-in speaker (played
+after the silent-slot switch) was heard by no one else, and by itself at
+423 and 733 ms. The 310 ms between its two slots is 3.5 s x (48000/44100 -
+1): its sweeps played 9% slow, stretched past detection. After the switch
+the same output unit plays them, but their rate came from the session's
+current rate, not the rate that unit was opened with. They now use the
+unit's own rate. iOS compile check only; needs a round on the 12 mini with
+Bluetooth to confirm, where its built-in speaker should be heard by every
+microphone and give the 4th microphone position.
+
 ## Bluetooth outputs in rounds and the Space view — 2026-12-21
 
 The Mac and iPhone engines now report which outputs are Bluetooth (CoreAudio

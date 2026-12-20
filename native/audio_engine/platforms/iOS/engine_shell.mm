@@ -71,6 +71,7 @@ class IOSShell final : public ba::Shell {
     AudioComponentInstance output_ = nullptr;
     void *session_ = nullptr;
     bool speaker_override_ = false;  // a calibration switched to the built-in speaker
+    uint32_t output_unit_rate_ = 0;  // the output unit's own rate, from start_output
     // Latencies follow the current route (speaker, Bluetooth, AirPlay, wired),
     // so a route change keeps playback on Session time; read on audio threads.
     std::atomic<uint64_t> output_latency_ns_{0}, input_latency_ns_{0};
@@ -289,9 +290,12 @@ class IOSShell final : public ba::Shell {
         if (sysctlbyname("hw.machine", model, &size, nullptr, 0) == 0 && std::strncmp(model, "iPad", 4) == 0) return 150;
         return 80;
     }
-    // The built-in speaker plays through the same output unit after the switch.
+    // The built-in speaker plays through the same output unit after the
+    // switch, so at the rate that unit was opened with: the session's current
+    // rate can differ (a Bluetooth route at 44.1 kHz, the speaker at 48 kHz),
+    // and the sweeps would play slow or fast, stretched past detection.
     uint32_t start_extra_output(size_t index, unsigned) override {
-        return index == 1 ? uint32_t(AVAudioSession.sharedInstance.sampleRate) : 0;
+        return index == 1 && output_ ? output_unit_rate_ : 0;
     }
     void switch_output(unsigned) override {
         NSError *error = nil;
@@ -328,6 +332,7 @@ class IOSShell final : public ba::Shell {
               "set render callback");
         check(AudioUnitInitialize(output_), "initialize output unit");
         check(AudioOutputUnitStart(output_), "start output");
+        output_unit_rate_ = uint32_t(rate);
         return uint32_t(rate);
     }
 

@@ -93,7 +93,8 @@ only. Hardware may need a larger budget.
    microphone positions (the 12 mini's own speaker, after the silent-slot
    switch, was heard by no one, at 423/733 ms by itself), so all three
    Bluetooth speakers were ranges, 150-250 ms late, and none was corrected.
-   **Next:** fix that switch to get a 4th microphone position. Positive corrections use Response time margin.
+   Cause found 2026-12-21: the switched sweeps used the session's rate, not
+   the output unit's (9% slow); fixed, to verify on hardware. Positive corrections use Response time margin.
 6. **Proposed: timing bursts while on air.** Measured on 5 GHz with all five
    Devices on air (2026-12-20): Response time 695 ms, streams arriving with
    about 5 ms jitter and no missing or late frames, yet the speakers heard
