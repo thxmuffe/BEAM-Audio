@@ -347,6 +347,12 @@ command(#{<<"method">> := <<"ui_set">>,<<"key">> := <<"view">>,<<"value">> := Vi
         true -> _=ba_settings:update(ui,fun(UI) -> UI#{view => View} end,#{}),ok;
         false -> {error,<<"Unknown page.">>}
     end;
+%% The last /ai provider chosen, so a bare /ai listens with it again.
+command(#{<<"method">> := <<"ui_set">>,<<"key">> := <<"ai_provider">>,<<"value">> := P}) ->
+    case lists:member(P,[<<"chatgpt">>,<<"ollama">>,<<"openrouter">>,<<"claude">>]) of
+        true -> _=ba_settings:update(ui,fun(UI) -> UI#{ai_provider => P} end,#{}),ok;
+        false -> {error,<<"Unknown AI provider.">>}
+    end;
 command(#{<<"method">> := <<"forget_saved_session">>,<<"entry">> := Session}) ->
     case ba_saved_sessions:forget_session(Session) of
         ok -> ba_sessions:forget(Session);
