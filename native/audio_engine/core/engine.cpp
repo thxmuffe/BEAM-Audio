@@ -451,6 +451,7 @@ struct Engine {
         }
         if (op == "local_result") return measurement.result();
         if (op == "local_play") return measurement.play(c);
+        if (op == "local_switch") return measurement.switch_output(shell);
         if (op == "local_stop") {
             // A listener may have left while the sweep owned the output.
             try {

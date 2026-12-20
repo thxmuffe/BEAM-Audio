@@ -8,9 +8,14 @@ default output through the engine's output unit and each other device
 its own HAL output unit, opened at `local_open` with `all_outputs` and timed
 on its own clock. Each device is a group in `LocalMeasurement` with its own
 rate, position and gap check; outputs are numbered default device first, up
-to 8 per Device. An iPhone reports its current route. Each Device's stack
-entry carries an onboard mask (a bit per output next to its microphone), the
-plan carries `[Device, outputs, mask]` and caps a round at 16 slots, and every
+to 8 per Device. An iPhone plays one route at a time: on a Bluetooth
+speaker it lists that route and its built-in speaker, plays the Bluetooth
+outputs, forces its own speaker (`overrideOutputAudioPort`) 1.5 s into one
+silent slot (`local_switch`, sent by Erlang), plays the speaker outputs and
+releases the override when the round ends. Each Device's stack entry carries
+an onboard mask (a bit per output next to its microphone) and the output after
+which its silent slot comes; the plan carries `[Device, outputs, mask,
+switch]` and caps a round at 16 slots, silent ones included, and every
 pair in the result says `onboard`. The local `--calibrate` is unchanged.
 
 The Space view uses onboard outputs only for two-way distances and keeps a
@@ -24,12 +29,13 @@ latency is unknown and only differences between microphones place them.
 
 Verified: the Space layout tests (12) and all web app tests (86); the macOS
 engine builds into a scratch folder without warnings; the iOS engine shell
-compiles against the iOS SDK; the Erlang modules compile and the 16-slot
-plan cap gives the expected stack. A read-only probe on the owner's Mac
-lists Klipsch R-15PM (Bluetooth, default) and MacBook Air Speakers
-(built-in) as the round's outputs. Not yet run: the gossip unit tests and
-the Session calibration test (they need `rebar3 compile`), and a physical
-round.
+compiles against the iOS SDK; the plan gives the expected stack and slots,
+with the silent slot and the 16-slot cap; the gossip unit tests pass (54). A
+read-only probe on the owner's Mac lists Klipsch R-15PM (Bluetooth, default)
+and MacBook Air Speakers (built-in) as the round's outputs. Not checked: the
+Session calibration test, and a physical round, in particular whether an
+iPhone's microphone keeps recording without a gap across the switch to its
+speaker. Windows still counts itself out.
 
 ## Bluetooth speakers in Session rounds — 2026-12-20
 

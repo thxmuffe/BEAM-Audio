@@ -69,6 +69,7 @@ int system_capture_slot = -1;
 class IOSShell final : public ba::Shell {
     AudioComponentInstance output_ = nullptr;
     void *session_ = nullptr;
+    bool speaker_override_ = false;  // a calibration switched to the built-in speaker
     // Latencies follow the current route (speaker, Bluetooth, AirPlay, wired),
     // so a route change keeps playback on Session time; read on audio threads.
     std::atomic<uint64_t> output_latency_ns_{0}, input_latency_ns_{0};
@@ -261,14 +262,36 @@ class IOSShell final : public ba::Shell {
         return input ? 1 : uint32_t(AVAudioSession.sharedInstance.outputNumberOfChannels);
     }
     // One output at a time: the current route. Its own speaker is onboard;
-    // a Bluetooth or wired speaker is not next to the microphone.
+    // a Bluetooth or wired speaker is not next to the microphone. While the
+    // microphone records (play-and-record), the built-in speaker is the
+    // second output: the round switches to it during a silent slot.
     std::vector<Output> outputs() override {
-        AVAudioSessionPortDescription *port = AVAudioSession.sharedInstance.currentRoute.outputs.firstObject;
+        AVAudioSession *session = AVAudioSession.sharedInstance;
+        AVAudioSessionPortDescription *port = session.currentRoute.outputs.firstObject;
         if (!port) return {};
         const bool onboard = [port.portType isEqualToString:AVAudioSessionPortBuiltInSpeaker] ||
                              [port.portType isEqualToString:AVAudioSessionPortBuiltInReceiver];
         const char *name = port.portName.UTF8String;
-        return {{name ? name : "", device_channels(false), onboard}};
+        std::vector<Output> list{{name ? name : "", device_channels(false), onboard}};
+        if (!onboard && [session.category isEqualToString:AVAudioSessionCategoryPlayAndRecord])
+            list.push_back({"iPhone speaker", 2, true});
+        return list;
+    }
+    bool switches_outputs() const override { return true; }
+    // The built-in speaker plays through the same output unit after the switch.
+    uint32_t start_extra_output(size_t index, unsigned) override {
+        return index == 1 ? uint32_t(AVAudioSession.sharedInstance.sampleRate) : 0;
+    }
+    void switch_output(unsigned) override {
+        NSError *error = nil;
+        if (![AVAudioSession.sharedInstance overrideOutputAudioPort:AVAudioSessionPortOverrideSpeaker error:&error])
+            throw std::runtime_error("cannot switch to the iPhone speaker");
+        speaker_override_ = true;
+    }
+    // Back to the route the round started on (the Bluetooth speaker).
+    void stop_extra_outputs() override {
+        if (speaker_override_) [AVAudioSession.sharedInstance overrideOutputAudioPort:AVAudioSessionPortOverrideNone error:nil];
+        speaker_override_ = false;
     }
 
     uint32_t start_output() override {

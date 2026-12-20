@@ -95,7 +95,9 @@ A Mac plays every physical output device it has, not only the default
 output: built-in, Bluetooth, USB, HDMI and similar, but not virtual,
 aggregate or AirPlay devices. Its outputs are numbered default device first,
 up to 8, and a round has at most 16 in all; Devices late in the stack play
-only the outputs that still fit. An iPhone plays its current route. The
+only the outputs that still fit. An iPhone plays one route at a time: on a
+Bluetooth speaker it plays those outputs, switches to its own speaker during
+one silent slot, then plays that; the silent slot has no result. The
 result's `outputs` lists this Device's output devices in channel order
 (name, channels, onboard), and each pair has `onboard`: whether that output
 is the Device's own speaker, next to its microphone. Two-way distances use

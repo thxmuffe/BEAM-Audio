@@ -57,6 +57,10 @@ struct Shell {
     virtual uint32_t start_extra_output(size_t /*index*/, unsigned /*group*/) { return 0; }
     // Stops every extra output; returns after their last callback.
     virtual void stop_extra_outputs() {}
+    // A shell that plays one output at a time (iOS: one route): an extra
+    // output opens nothing; switch_output moves the running output to it.
+    virtual bool switches_outputs() const { return false; }
+    virtual void switch_output(unsigned /*group*/) {}
     // direction: "previous", "next" or "playpause".
     virtual json playback_step(const std::string &) { return {{"status", "unsupported"}}; }
 };

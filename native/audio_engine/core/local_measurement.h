@@ -65,6 +65,11 @@ class LocalMeasurement {
     std::atomic<unsigned> group_count_{0};
     uint32_t inputs_ = 0, outputs_ = 0, input_rate_ = 0, output_rate_ = 0;
     unsigned playing_ = 0;  // outputs this Device plays in the schedule
+    // A switching shell's second group follows one silent slot.
+    bool switches_ = false;
+    unsigned switch_after_ = 0;
+    std::atomic<unsigned> active_{0};  // the group the running output plays
+    unsigned slot_of(unsigned channel) const { return channel + (switch_after_ && channel >= switch_after_ ? 1 : 0); }
     uint32_t onboard_ = 0;  // bit per output: next to this Device's microphone
     json outputs_info_ = json::array();
     std::atomic<bool> armed_{false}, hearing_{false};
@@ -92,7 +97,7 @@ class LocalMeasurement {
         if (analysis_.valid() && analysis_.wait_for(std::chrono::seconds(0)) != std::future_status::ready)
             fail("calibration analysis still running");
         owns_output_ = !running_rate;
-        group_count_ = 0, outputs_ = 0, onboard_ = 0;
+        group_count_ = 0, outputs_ = 0, onboard_ = 0, active_ = 0;
         outputs_info_ = json::array();
         try {
             input_rate_ = shell.start_capture(Slot, "mic");
@@ -109,7 +114,8 @@ class LocalMeasurement {
             if (main_onboard) onboard_ |= (1u << main) - 1;
             if (!list.empty()) outputs_info_.push_back({{"name", list[0].name}, {"channels", main}, {"onboard", main_onboard}});
             add_group(main, output_rate_);
-            for (size_t i = 1; all && i < list.size() && group_count_.load() < MaxGroups; ++i) {
+            switches_ = shell.switches_outputs();
+            for (size_t i = 1; all && i < list.size() && group_count_.load() < (switches_ ? 2u : MaxGroups); ++i) {
                 const unsigned n = std::min<uint32_t>(list[i].channels, Channels);
                 if (!n || outputs_ + n > MaxOutputs) continue;
                 const uint32_t rate = shell.start_extra_output(i, group_count_.load());
@@ -128,6 +134,7 @@ class LocalMeasurement {
         json reply = {{"input_channels", inputs_}, {"output_channels", outputs_}, {"input_rate", input_rate_},
                       {"output_rate", output_rate_}, {"onboard", onboard_}};
         if (!outputs_info_.empty()) reply["outputs"] = outputs_info_;
+        if (switches_ && group_count_.load() > 1) reply["switch_after"] = groups_[0].channels;
         return reply;
     }
 
@@ -137,6 +144,9 @@ class LocalMeasurement {
         if (ms < 1 || ms > 60000) fail("invalid clip duration");
         scheduled_ = c.value("start_host_ns", uint64_t(0));
         playing_ = std::min<unsigned>(c.value("channels", outputs_), outputs_);
+        switch_after_ = c.value("switch_after", 0u);
+        if (switch_after_ && (!switches_ || switch_after_ != groups_[0].channels)) fail("invalid output switch");
+        active_ = 0;
         if (scheduled_) {
             first_ = c.at("first_host_ns");
             count_ = c.at("count");
@@ -189,7 +199,7 @@ class LocalMeasurement {
             gap |= g.gap;
             if (scheduled_) {
                 const unsigned last = std::min(g.base + g.channels, playing_);
-                if (last > g.base && g.position < (last - 1) * g.stride + g.clip.size()) complete = false;
+                if (last > g.base && g.position < slot_of(last - 1) * g.stride + g.clip.size()) complete = false;
             } else if (!i && g.position < outputs_ * (g.clip.size() + g.rate) - g.rate / 2) {
                 complete = false;
             }
@@ -210,9 +220,17 @@ class LocalMeasurement {
     bool render(float *out, uint32_t frames, uint64_t host) {
         if (!open.load()) return false;
         rendering_ = true;
-        if (armed_.load() && hearing_.load()) render_group(groups_[0], out, frames, host);
+        if (armed_.load() && hearing_.load()) render_group(groups_[active_.load()], out, frames, host);
         rendering_ = false;
         return true;
+    }
+    // A switching shell: the running output moves to the second group's
+    // route during the silent slot.
+    json switch_output(Shell &shell) {
+        if (!open || !armed_.load() || !switch_after_ || active_.load()) fail("no output to switch to");
+        shell.switch_output(1);
+        active_ = 1;
+        return json::object();
     }
     // An extra output's callback; out is already zeroed.
     void render_extra(unsigned group, float *out, uint32_t frames, uint64_t host) {
@@ -224,7 +242,8 @@ class LocalMeasurement {
     }
 
     void render_group(Group &g, float *out, uint32_t frames, uint64_t host) {
-        if (g.expected && std::abs(int64_t(host) - int64_t(g.expected)) > 2000000) g.gap = true;
+        // Only while its sweeps play: a route switch moves the timeline before them.
+        if (g.position && g.expected && std::abs(int64_t(host) - int64_t(g.expected)) > 2000000) g.gap = true;
         g.expected = host + uint64_t(frames) * 1000000000 / g.rate;
         if (scheduled_) {
             // Anchor every channel to the same hardware clock, including
@@ -236,7 +255,7 @@ class LocalMeasurement {
             for (unsigned c = 0; c < g.channels; ++c) {
                 const unsigned ch = g.base + c;
                 if (ch >= playing_) continue;
-                const int64_t offset = first - int64_t(ch * g.stride);
+                const int64_t offset = first - int64_t(slot_of(ch) * g.stride);
                 for (int64_t i = std::max<int64_t>(0, -offset); i < frames && offset + i < int64_t(g.clip.size()); ++i) {
                     if (offset + i == 0) starts_[ch] = host + i * 1000000000 / g.rate;
                     out[i * Channels + c] = g.clip[offset + i];
