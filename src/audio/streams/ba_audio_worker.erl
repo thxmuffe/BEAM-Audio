@@ -123,6 +123,7 @@ reconcile(S) ->
             %% With the speaker on, the engine runs even before anything plays.
             [_=ba_audio_engine:ensure() || maps:get(speaker,Consent),ba_audio_engine:available()],
             ba_audio_receiver:keep_output(maps:get(speaker,Consent)),
+            ba_audio_capture:speaker(broadcast,maps:get(speaker,Consent)),
             Connected=S,
             Captured=lists:foldl(fun(K,Acc) -> capture(K,maps:get(K,Consent),Acc) end,Connected,[microphone,broadcast]),
             View=ba_audio_receiver:published_snapshot(),
@@ -173,7 +174,8 @@ reconcile(S) ->
                 true ->
                     Failures=[R || {error,R} <- Playback]++[maps:get(error,I) || I <- maps:values(maps:get(subscriptions,NextView,#{})),
                         maps:get(playing,I,false),maps:is_key(error,I)],
-                    Playing=lists:any(fun(I) -> maps:get(playing,I,false) andalso maps:get(state,I)=:=active andalso maps:get(mix_ready,I,false) end,
+                    LocalPlaying=maps:get(speaker,maps:get(broadcast,maps:get(audio,Captured,#{}),#{}),false),
+                    Playing=LocalPlaying orelse lists:any(fun(I) -> maps:get(playing,I,false) andalso maps:get(state,I)=:=active andalso maps:get(mix_ready,I,false) end,
                         maps:values(maps:get(subscriptions,NextView,#{}))),
                     case Failures of
                         [Reason|_] -> #{state => error,error => printable(Reason)};

@@ -257,9 +257,7 @@ class MacShell final : public ba::Shell {
         CATapDescription *description = [[CATapDescription alloc] initExcludingProcesses:engine_processes() andDeviceUID:uid withStream:0];
         description.name = @"BEAM Audio engine capture";
         description.privateTap = YES;
-        // Next step: CATapMutedWhenTapped, once the core opens a speaker for this
-        // Device's own broadcast (the engine already loops it; see start_speaker).
-        description.muteBehavior = CATapUnmuted;
+        description.muteBehavior = CATapMutedWhenTapped;
         check(AudioHardwareCreateProcessTap(description, &c.tap), "create system audio tap (needs System Audio Recording permission)");
         NSDictionary *composition = @{
             @kAudioAggregateDeviceNameKey : @"BEAM Audio engine capture",
