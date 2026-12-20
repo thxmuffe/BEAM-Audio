@@ -159,6 +159,26 @@ add(A,Entry,#{members := Members,stack := Stack}=S) ->
         false -> {noreply,S#{stack := Next}}
     end.
 
+%% The engine's Session time must agree with this Device's own; after the host
+%% clock stopped (the Mac slept) it lags. Re-align it now and say so.
+audio_clock(_,Off) when abs(Off)=<250000000 -> ok;
+audio_clock(E,Off) ->
+    gen_server:cast(E,{clock_synced,1000}),
+    {error,iolist_to_binary(io_lib:format(
+        "This Device's audio clock is ~.1f s ~s its Session clock, as after the computer slept. "
+        "It is re-aligning now; start the round again.",[abs(Off)/1.0e9,case Off<0 of true -> "behind";false -> "ahead of" end]))}.
+%% The member whose ready time is furthest ahead of this Device's clock set the start.
+ahead(Stack,MineMs) ->
+    case lists:sort([{T,D} || D := #{<<"ready_ms">> := T} <- Stack]) of
+        [] -> [];
+        Sorted ->
+            {T,D}=lists:last(Sorted),
+            case T-MineMs of
+                Ms when Ms>1000 -> io_lib:format(" Device ~s's clock reads ~.1f s ahead of this Device's.",[binary:part(D,0,min(12,byte_size(D))),Ms/1000]);
+                _ -> []
+            end
+    end.
+
 %% Devices past ?SLOTS outputs play only their first ones, or none.
 plan(Stack) ->
     Entries=lists:sort([{T,D,N,M,W,R} || {D,#{<<"ready_ms">> := T,<<"outputs">> := N,<<"onboard">> := M,<<"switch">> := W,
@@ -196,9 +216,12 @@ arm(#{<<"start_ms">> := Start,<<"stack">> := Stack}=Plan,#{id := Id,self := Self
         ok ?= check(K=<N,io_lib:format("The plan has ~B outputs for this Device, but its audio device now has ~B.",[K,N])),
         {ok,#{internal_ns := Host,session_ns := Now}} ?= ba_audio_engine:command(E,#{op => clock}),
         ok ?= check(is_integer(Now),"The audio clock has no Session time yet."),
+        {ok,Mine} ?= ba_clock:session_time(erlang:monotonic_time(nanosecond)),
+        ok ?= audio_clock(E,Now-Mine),
         Remaining=Start-Now div 1000000,
         ok ?= check(Remaining>300 andalso Remaining=<5000,
-                    io_lib:format("The round starts in ~B ms by this Device's clock; it must be 300 to 5000 ms away.",[Remaining])),
+                    [io_lib:format("The round starts in ~B ms by this Device's clock; it must be 300 to 5000 ms away.",[Remaining]),
+                     ahead(maps:get(stack,S,#{}),Mine div 1000000)]),
         First=Host+Start*1000000-Now,
         Offset=length(lists:takewhile(fun({D,_}) -> D=/=Self end,Slots)),
         Dir=filename:join(filename:basedir(user_cache,"beam-audio"),"round-"++binary_to_list(maps:get(id,S))++"-"++binary_to_list(Self)),

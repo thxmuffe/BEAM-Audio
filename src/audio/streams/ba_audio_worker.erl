@@ -120,6 +120,9 @@ reconcile(S) ->
     case Current of
         {ok,Session,Contacts} ->
             ok=ba_audio_sup:ensure_started(),
+            %% With the speaker on, the engine runs even before anything plays.
+            [_=ba_audio_engine:ensure() || maps:get(speaker,Consent),ba_audio_engine:available()],
+            ba_audio_receiver:keep_output(maps:get(speaker,Consent)),
             Connected=S,
             Captured=lists:foldl(fun(K,Acc) -> capture(K,maps:get(K,Consent),Acc) end,Connected,[microphone,broadcast]),
             View=ba_audio_receiver:published_snapshot(),
@@ -190,6 +193,7 @@ reconcile(S) ->
                 orelse lists:any(fun({error,_}) -> true;(_) -> false end,Playback),
             announce_on_air(OnAirNow,retry(Pending,Reported#{contracts := Wanted}));
         _ ->
+            ba_audio_receiver:keep_output(false),
             Audio=maps:map(fun(_,B) -> #{state => case B of true -> waiting_for_membership;false -> disabled end} end,Consent),
             retry(false,(report_audio(Audio,S))#{on_air => []})
     end.

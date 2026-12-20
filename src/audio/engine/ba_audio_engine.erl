@@ -254,8 +254,10 @@ replied({clock_probe,Sent,N,IntervalMs,Samples0},{ok,#{internal_ns := Internal,s
         {true,_} -> clock_probe(N+1,Samples,IntervalMs,S);
         {false,[]} -> S;
         {false,[{_,I,G,Nat}|_]} ->
-            Step=maps:size(maps:get(captures,S,#{}))>0 andalso is_integer(Nat) andalso abs(G-Nat)>?STEP_NS,
-            [logger:notice("Audio clock stepped by ~b ms: this Device's engine stamped audio ~b ms off Session time",
+            %% A gap this large is a fault, not drift: the host clock stopped
+            %% (the Mac slept) or jumped. Slewing at ?MAX_PPM would take days.
+            Step=is_integer(Nat) andalso abs(G-Nat)>?STEP_NS,
+            [logger:notice("Audio clock stepped by ~b ms: this Device's engine was ~b ms off Session time",
                  [(G-Nat) div 1000000,abs(G-Nat) div 1000000]) || Step],
             async(clock_map(I,G,Nat,IntervalMs,Step,S),clock_mapped,S#{revision := maps:get(revision,S)+1})
     end;
@@ -290,7 +292,7 @@ make_ref_id() -> -erlang:unique_integer([positive]).
 %% ---- Clock mapping --------------------------------------------------------------
 %% The engine maps its host clock to Session time. The first mapping uses the
 %% fastest of five probes; later ones correct the rate towards Session time
-%% over about five seconds, never stepping it.
+%% over about five seconds, stepping only when it is more than ?STEP_NS off.
 map_clock(first,S) ->
     case lists:sort([P || {ok,_,_,_}=P <- [probe(S) || _ <- lists:seq(1,?PROBES)]]) of
         [] -> S;

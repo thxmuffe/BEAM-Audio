@@ -6,6 +6,9 @@ the sender engine's clock map is moved 6 h 48 min into the past, as a host clock
 that stopped during sleep leaves it. Every packet is then stamped hours old. At
 its next UTC reading the sender must notice, re-anchor, and the listener must
 play again without anyone restarting an app. No audio hardware, no OS clock change.
+
+Then the listener, which plays but captures nothing, loses 140 s the same way
+(a Mac that slept with its microphone off). It must step back too, not slew for days.
 """
 import json
 import os
@@ -25,6 +28,7 @@ from local_sntp import SntpServer
 
 CLI = ROOT / "scripts/cli/beamaudio"
 SHIFT_MS = -24484000  # what the iPhone measurement showed: 6 h 48 min
+SLEEP_MS = -140000  # what a Mac's 140 s sleep left Mac Web's engine (2026-12-20)
 
 
 def main():
@@ -87,8 +91,17 @@ def main():
         assert after["late"] - settled["late"] <= 5, ("packets keep arriving late", settled, after)
         log = (home / "devices" / "sender" / "runtime.log").read_text(errors="replace")
         assert "Audio clock stepped by" in log, "the sender did not report re-anchoring its clock"
+
+        listener_log = home / "devices" / "listener" / "runtime.log"
+        assert "Audio clock stepped by" not in listener_log.read_text(errors="replace")
+        call("listener", "test_clock_shift", ms=SLEEP_MS)
+        deadline = time.monotonic() + 30
+        while "Audio clock stepped by" not in listener_log.read_text(errors="replace"):
+            assert time.monotonic() < deadline, "a Device that captures nothing never re-anchored a 140 s clock gap"
+            time.sleep(1)
         print("PASS: a sender clock 6 h 48 min off Session time was re-anchored at the next UTC reading; "
-              f"the listener played again ({after['packets'] - before['packets']} packets since the shift)")
+              f"the listener played again ({after['packets'] - before['packets']} packets since the shift); "
+              "a listener that captures nothing re-anchored a 140 s gap")
     finally:
         subprocess.run([str(CLI), "kill", "device", "--all", "--yes"], cwd=ROOT, env=env, capture_output=True, timeout=60)
         reception.terminate()

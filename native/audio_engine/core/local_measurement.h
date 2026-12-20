@@ -7,6 +7,7 @@
 #include "../../analysis/response.h"
 #include <future>
 #include <array>
+#include <cstdio>
 #include <fstream>
 #include <thread>
 #include <vector>
@@ -89,6 +90,11 @@ class LocalMeasurement {
         uint64_t stride = 0, position = 0, expected = 0;
         std::vector<float> clip;
         bool gap = false;
+        // The first jump: how far the callback's host time was from where the
+        // last one ended, its size, and how far into the sweeps it came.
+        int64_t jump_ns = 0;
+        uint32_t jump_frames = 0;
+        uint64_t jump_position = 0;
         std::atomic<bool> rendering{false};
     };
     static constexpr unsigned MaxOutputs = 16, MaxGroups = 16;
@@ -237,7 +243,7 @@ class LocalMeasurement {
                 fail("incomplete local clip");
         }
         starts_.fill(0);
-        for (Group &g : groups_) g.position = g.expected = 0, g.gap = false;
+        for (Group &g : groups_) g.position = g.expected = 0, g.gap = false, g.jump_ns = 0, g.jump_frames = 0, g.jump_position = 0;
         hearing_ = false;
         const std::string path = c.at("path");
         for (size_t i = 0; i < inputs_list_.size(); ++i) {
@@ -302,8 +308,16 @@ class LocalMeasurement {
             }
         }
         bool complete = !recordings.empty(), gap = false;
+        std::string jump;
         for (unsigned i = 0; i < group_count_.load(); ++i) {
             const Group &g = groups_[i];
+            if (g.gap && !gap) {
+                char text[200];
+                std::snprintf(text, sizeof text, " by %.1f ms on output group %u (channels %u-%u), %u frames at %u Hz, %.2f s into its sweeps",
+                              g.jump_ns / 1e6, i + 1, g.base + 1, g.base + g.channels, g.jump_frames, g.rate,
+                              g.rate ? double(g.jump_position) / g.rate : 0.0);
+                jump = text;
+            }
             gap |= g.gap;
             if (scheduled_) {
                 const unsigned last = std::min(g.base + g.channels, playing_);
@@ -316,7 +330,7 @@ class LocalMeasurement {
         const unsigned played = scheduled_ ? playing_ : outputs_;
         if (!complete || std::find(starts_.begin(), starts_.begin() + played, 0) != starts_.begin() + played)
             fail("missing microphone or speaker callbacks");
-        if (gap) fail("interrupted local measurement: the speaker's timing jumped");
+        if (gap) fail("interrupted local measurement: the speaker's timing jumped" + jump);
         const auto &r = recordings.front().recording;
         if (scheduled_) analysis_ = std::async(std::launch::async, analyse_inputs, recordings, first_, count_, stride_ms_);
         return {{"first_host_ns", r.first_host_ns}, {"frames", r.frames}, {"clipped", clipped}, {"input_errors", input_errors},
@@ -351,7 +365,10 @@ class LocalMeasurement {
 
     void render_group(Group &g, float *out, uint32_t frames, uint64_t host) {
         // Only while its sweeps play: a route switch moves the timeline before them.
-        if (g.position && g.expected && std::abs(int64_t(host) - int64_t(g.expected)) > 2000000) g.gap = true;
+        if (g.position && g.expected && !g.gap && std::abs(int64_t(host) - int64_t(g.expected)) > 2000000) {
+            g.gap = true;
+            g.jump_ns = int64_t(host) - int64_t(g.expected), g.jump_frames = frames, g.jump_position = g.position;
+        }
         g.expected = host + uint64_t(frames) * 1000000000 / g.rate;
         if (scheduled_) {
             // Anchor every channel to the same hardware clock, including

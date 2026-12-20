@@ -1,5 +1,48 @@
 # Current implementation and validation
 
+## Output kept open while the speaker is on — 2026-12-20
+
+An iPhone XR with its microphone off and nobody on air dropped out of its
+neighbours once its screen locked: the output was open only while a stream
+played (or during a calibration round), so iOS suspended the app. Now, on every
+platform, a Device whose speaker is on in a live Session keeps its output
+running, silent between streams: the audio worker starts the engine and tells
+the receiver, whose hold asks the engine to open the output (`hold_output` with
+`keep`). An iPhone app stays awake behind a locked screen, and an attached
+Bluetooth speaker does not sleep. Muting or leaving the Session closes it. A
+calibration round then borrows the running output instead of opening its own.
+A Device with both microphone and speaker off is still suspended in the
+background. Costs: battery while idle, and Apple allows background audio only
+for audible content, which App Review may question.
+
+Verified: the engine compiles without warnings; the changed Erlang modules
+compile (scratch build). `cli-output-keep-integration.py` is new and not yet
+run; the Session calibration test must be re-run, since its members with the
+speaker on now borrow a running output.
+
+## Audio clock after sleep, round diagnostics — 2026-12-20
+
+Mac Web refused two rounds as starting "in 141535 ms". The Mac had slept for
+140 s with Mac Web's microphone off; its engine's Session time stayed 140 s
+behind, because the engine stepped its clock only while capturing and otherwise
+slewed at 500 ppm (days to recover). It now steps whenever it is more than
+250 ms off. Before arming, a round compares the engine's Session time with the
+Device's own and, if they disagree, says so ("audio clock is 140.0 s behind its
+Session clock, as after the computer slept"), re-aligns, and asks for a new
+round. A start outside 300–5000 ms also names the member whose clock read
+furthest ahead. A speaker timing jump now reports its size, output group,
+callback length and place in the sweeps, to explain the iPhone 12 mini's
+failures. The AI's calibration results carry the round id, its age, who
+recorded and who failed, and whether it started after the assistant's latest
+request; the Chat header names the listening provider.
+
+Verified: the changed Erlang modules compile (scratch build); the engine
+compiles without warnings for Mac and iPhone; web app tests (103) including a
+new one for the round status; Swift package builds and its tests pass.
+`cli-clock-recovery-integration.py` now also shifts a listener that captures
+nothing by 140 s and expects it to step; not yet run. Not checked: the real
+iPhone timing jump.
+
 ## Each Device's own speaker reach — 2026-12-20
 
 Each Device now reports how far its own speakers are from its microphone, at

@@ -17,7 +17,7 @@
 -behaviour(gen_server).
 -export([start_link/0,on_air_offers/1,published_snapshot/0,published_connections/0,published_measurements/0,diagnostic_snapshot/0,subscribe/3,stop/0,stop/1,
          playback/2,set_contract/5,clear_contract/3,register_source/1,
-         suspend/0,resume/0,broadcast_incarnation/0]).
+         suspend/0,resume/0,broadcast_incarnation/0,keep_output/1]).
 -export([init/1,handle_call/3,handle_cast/2,handle_info/2,terminate/2,format_status/1]).
 -ifdef(TEST).
 -export([prune_inputs/5,source_path/2,prioritize/3,after_exit/4]).
@@ -84,6 +84,12 @@ broadcast_incarnation() ->
     case ba_session_scope:whereis(?MODULE) of
         undefined -> undefined;
         Pid -> gen_server:call(Pid,broadcast_incarnation)
+    end.
+%% The speaker is on in a live Session: keep the output open between streams.
+keep_output(Keep) when is_boolean(Keep) ->
+    case ba_session_scope:whereis(?MODULE) of
+        undefined -> ok;
+        Pid -> gen_server:cast(Pid,{keep_output,Keep})
     end.
 call(Request) ->
     case ba_audio_sup:ensure_started() of ok -> gen_server:call(ba_session_scope:ref(?MODULE),Request,10000);Error -> Error end.
@@ -224,6 +230,7 @@ handle_cast(network_changed,S) ->
     [P ! network_hint || P <- ba_audio_sup:media()],
     {noreply,S};
 handle_cast(neighbours_changed,S) -> {noreply,queue(S)};
+handle_cast({keep_output,Keep},S) -> {noreply,hold_output(S#{keep => Keep})};
 handle_cast(_,S) -> {noreply,S}.
 on_info({publication,Peer,Body},S) -> {noreply,receive_publication(Peer,Body,S)};
 %% A Device could not open this Device's stream from Key: still on air, the
@@ -759,15 +766,19 @@ retry_path(Id,Peer,S) ->
 %% keeps its output open between attempts (a network change, a failed ICE
 %% check): on iPhone a closed output ends the audio session, a background app
 %% cannot open it again and the OS suspends the app until it is opened.
+%% Keep: the speaker is on in a live Session. The engine opens the output and
+%% keeps it running, silent between streams, on every platform: neither the app
+%% nor an attached Bluetooth speaker may go to sleep while the Session is alive.
 hold_output(#{suspended := Suspended,offers := Offers,subscriptions := Subs}=S) ->
     Hold=not Suspended andalso lists:any(fun(#{intent := #{device := Peer,source_key := Key}=I}) ->
         maps:get(playing,I,false) andalso maps:is_key({Peer,Key},Offers) end,maps:values(Subs)),
+    Keep=not Suspended andalso maps:get(keep,S,false),
     case ba_session_scope:whereis(ba_audio_engine) of
         undefined -> maps:remove(held,S);
         Engine ->
             case maps:get(held,S,undefined) of
-                {Engine,Hold} -> S;
-                _ -> _=ba_audio_engine:send_command(Engine,#{op => hold_output,hold => Hold}),S#{held => {Engine,Hold}}
+                {Engine,Hold,Keep} -> S;
+                _ -> _=ba_audio_engine:send_command(Engine,#{op => hold_output,hold => Hold,keep => Keep}),S#{held => {Engine,Hold,Keep}}
             end
     end.
 clock_ready(S) ->

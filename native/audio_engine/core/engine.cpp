@@ -190,7 +190,7 @@ struct Engine {
     std::array<std::unique_ptr<LocalInput>, MaxCaptures> local_inputs;  // control thread: slots fed by a local program
     std::atomic<uint32_t> out_rate{0};
     // Control thread only: Erlang holds the output open between attempts.
-    bool output_held = false;
+    bool output_held = false, output_kept = false;
     LevelMeter output_level;
     LocalMeasurement measurement;
     Recorder recorder;  // tests: the mix as the speaker gets it
@@ -461,12 +461,14 @@ struct Engine {
         if (op == "local_switch") return measurement.switch_output(shell);
         if (op == "local_stop") {
             // A listener may have left while the sweep owned the output.
+            // Re-opening a kept output must not lose the recording.
+            const auto rehold = [this] { try { hold_output(output_held, output_kept); } catch (...) {} };
             try {
                 auto result = measurement.stop(shell);
-                hold_output(output_held);
+                rehold();
                 return result;
             } catch (...) {
-                hold_output(output_held);
+                rehold();
                 throw;
             }
         }
@@ -474,7 +476,7 @@ struct Engine {
             fail("local measurement in progress");
         if (op == "start_speaker") return start_speaker(c);
         if (op == "stop_speaker") return stop_speaker(c.at("ssrc"), c.value("owner", std::string()));
-        if (op == "hold_output") return hold_output(c.at("hold"));
+        if (op == "hold_output") return hold_output(c.at("hold"), c.value("keep", false));
         if (op == "record_start") return record_start(c.at("path"));
         if (op == "record_stop") return record_stop();
         if (op == "start_capture") return start_capture(c);
@@ -516,7 +518,8 @@ struct Engine {
             return result;
         }
         if (op == "stream_stats") {
-            json out = {{"engine_host", shell.host()}, {"speakers", json::array()}, {"captures", json::array()}};
+            json out = {{"engine_host", shell.host()}, {"speakers", json::array()}, {"captures", json::array()},
+                        {"output_rate", out_rate.load()}, {"output_kept", output_kept}};
             on_packet_thread([&] {
                 out["packet_worker"] = packet_worker_stats();
                 for (auto &slot : receivers)
@@ -631,8 +634,18 @@ struct Engine {
     // output (silent meanwhile). On iPhone closing it would end the audio
     // session, which the OS does not let a background app open again, and
     // the app would be suspended. A hold never opens an output by itself.
-    json hold_output(bool hold) {
-        output_held = hold;
+    // keep: the speaker is on in a live Session. Open the output and keep it
+    // running, silent between streams, so neither the app (an iPhone in the
+    // background) nor an attached Bluetooth speaker goes to sleep.
+    json hold_output(bool hold, bool keep = false) {
+        output_held = hold || keep, output_kept = keep;
+        hold = output_held;
+        if (keep && !measurement.open && !out_rate.load()) {
+            output_level.clear();
+            render_last_ns.store(0), render_expected_ns.store(0);
+            output_gain.store(1.0f, std::memory_order_relaxed);
+            out_rate.store(shell.start_output());
+        }
         bool any = false;
         for (auto &slot : receivers)
             if (slot.load()) any = true;
