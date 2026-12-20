@@ -16,6 +16,16 @@ more than three times tighter than the same points reported as 1 m apart; the
 engine files compile without warnings; gossip unit tests (54) and the Session
 calibration test pass. Not checked: the values against real hardware.
 
+## Experimental Session Chat listener — 2026-12-20
+
+Native `/ai` initializes OpenRouter Free and forwards new human Chat lines
+from the current Session. Local replies and private prompts stay out of gossip.
+Live and private contexts are separate. Existing local tools and Device
+policies apply to requests from other participants. `/ai stop` drops queued
+work and suppresses late replies. Twelve JS tests passed and the shared
+Swift sources type-checked for Mac and iPhone. The new flow has not been
+deployed or exercised with a live provider.
+
 ## In-app Session graph and calibration tools — 2026-12-20
 
 ChatGPT, OpenRouter and Ollama can request three named tools through the
