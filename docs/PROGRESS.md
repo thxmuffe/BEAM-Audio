@@ -6,6 +6,16 @@ the [five-Device hardware check](PLAN.md#five-simultaneous-broadcasts--2026-12-2
 remain pending. No new per-channel compensation or live `/sync` command
 was implemented in this work.
 
+## Automatic Response time includes the output correction — 2026-12-21
+
+With calibration's corrections applied, the Mac's Bluetooth speakers went
+silent under Automatic and played again at a manual 3 s. A correction of
+~300 ms plays each frame that much earlier, so frames must arrive that much
+sooner, but the engine's measured need left it out and Automatic stayed too
+low: every frame was late. Each Device now adds its positive correction to
+the need it reports (`ba_response_time:measurement/1`). Unit tested; not yet
+checked on hardware.
+
 ## Readings that do not fit, and engine review fixes — 2026-12-21
 
 A separate speaker's readings that do not fit the others are now left out:

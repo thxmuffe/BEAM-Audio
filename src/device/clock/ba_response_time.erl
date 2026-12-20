@@ -15,7 +15,7 @@
 -define(TICK_MS,1000).
 -define(DELAYS_MS,10000).
 -ifdef(TEST).
--export([report/2,target/2,publish_delays/1]).
+-export([report/2,target/2,publish_delays/1,with_correction/2]).
 -endif.
 -export([init/1,handle_call/3,handle_cast/2,handle_info/2]).
 -define(MAX_MS,10000).
@@ -574,11 +574,18 @@ request_measure(Mode,S) ->
             S#{measurement => {Request,erlang:start_timer(500,self(),measurement),Mode}}
     end.
 measurement({reply,{ok,#{speakers := Speakers}}}) ->
-    lists:foldl(fun
+    with_correction(lists:foldl(fun
         (#{count := N,sum_ns := Ns},{Count,Sum}) -> {Count+N,Sum+Ns};
         (_,Totals) -> Totals
-    end,{0,0},Speakers);
+    end,{0,0},Speakers),ba_audio_engine:output_correction_ms());
 measurement(_) -> {0,0}.
+
+%% Calibration's output correction plays each frame that much earlier (a
+%% Bluetooth speaker's ~300 ms), so frames must arrive that much sooner: the
+%% Response time this Device needs grows by it. The engine's measurement does
+%% not include it. A negative correction (play later) is not subtracted.
+with_correction({Count,Sum},Ms) when is_number(Ms),Ms > 0 -> {Count,Sum+round(Count*Ms*1.0e6)};
+with_correction(Batch,_) -> Batch.
 
 now_ms() -> erlang:monotonic_time(millisecond).
 %% Observations carry Session time (UTC) so their ages agree across Devices.

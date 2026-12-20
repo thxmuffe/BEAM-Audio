@@ -436,3 +436,11 @@ with_state(F) ->
         receiver => undefined,active => [],started => [],failed => false,self => <<"local">>,
         revision_playback => 0,report_revision => 0})
     after ets:delete(Table) end.
+
+%% A Bluetooth speaker's output correction (play 300 ms earlier) raises the
+%% Response time this Device needs by as much; a negative one does not lower it.
+output_correction_need_test() ->
+    ?assertEqual({4,4*50000000+4*300000000},ba_response_time:with_correction({4,4*50000000},300)),
+    ?assertEqual({4,200000000},ba_response_time:with_correction({4,200000000},-20)),
+    ?assertEqual({0,0},ba_response_time:with_correction({0,0},300)),
+    ?assert(ba_response_time:target(350000000,100) > 400).
