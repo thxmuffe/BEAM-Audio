@@ -92,15 +92,24 @@ int route_guardian() {
             throw std::runtime_error("Install VB-Audio VB-CABLE from https://vb-audio.com/Cable/ and restart Windows before going ON AIR.");
         Com<IMMDevice> original;
         check(enumerator()->GetDefaultAudioEndpoint(eRender, eConsole, original.put()), "find physical playback output");
-        const auto physical = endpoint_id(original.p);
-        if (physical == target->id)
-            throw std::runtime_error("Choose your physical speakers or headphones as the Windows default output before going ON AIR.");
+        std::vector<std::string> physical_ids;
+        for (const auto &e : list) if (!virtual_cable(e)) physical_ids.push_back(utf8(e.id.c_str()));
+        const auto physical = wide(ba::physical_output(utf8(endpoint_id(original.p).c_str()), physical_ids));
         SharedRouteOutput shared(physical);
         Com<AudioPolicy> policy;
         // Windows exposes no documented default-output setter. Keep the
         // established IPolicyConfig ABI isolated to this short-lived helper.
         check(CoCreateInstance(__uuidof(AudioPolicyClient), nullptr, CLSCTX_ALL, __uuidof(AudioPolicy),
             reinterpret_cast<void **>(policy.put())), "open Windows audio routing");
+        // Installation or forced termination may have left the virtual sink
+        // selected. Normalize those roles first so OFF AIR restores speakers.
+        for (unsigned role = 0; role < 3; ++role) {
+            Com<IMMDevice> device;
+            check(enumerator()->GetDefaultAudioEndpoint(eRender, ERole(role), device.put()), "read default audio output");
+            const auto id = endpoint_id(device.p);
+            for (const auto &e : list) if (e.id == id && virtual_cable(e))
+                check(policy->SetDefaultEndpoint(physical.c_str(), ERole(role)), "restore physical audio output");
+        }
         ba::OutputRoute route(utf8(target->id.c_str()), [](unsigned role) {
             Com<IMMDevice> device;
             check(enumerator()->GetDefaultAudioEndpoint(eRender, ERole(role), device.put()), "read default audio output");

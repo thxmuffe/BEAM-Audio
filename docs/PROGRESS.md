@@ -248,11 +248,24 @@ The routing ownership/rollback unit test, native missing-driver IPC component
 check and Windows build passed. The public CLI self-listen check played 71 synth
 tones at 200.03 ms for a 200 ms target and verified mute/off-air cleanup. This
 uses null playback and does not establish physical speaker synchronization.
-The missing-driver CLI snapshot check remained at `starting`; its error-state
-publication is unresolved, although the native helper reports the missing driver
-correctly. Live virtual capture, physical playback, default restoration and
-cross-Device acoustic synchronization remain to be tested after installing
-VB-CABLE and restarting Windows.
+The missing-driver CLI snapshot previously remained at `starting`: capture's
+notification wrapper handled synchronous replies but missed asynchronous
+`noreply` state changes. It now notifies the Session after asynchronous capture
+failure and local speaker confirmation. The UI also gives an observed capture
+error precedence over a pending STARTING label. Ten capture/control unit tests
+and 34 UI state tests passed.
+
+After installing VB-CABLE, Windows had selected its virtual endpoint as the
+default output. The engine now uses the sole active physical output automatically
+and normalizes virtual default roles before taking the temporary route, so OFF
+AIR restores physical speakers. Both stereo and 16-channel cable endpoints are
+excluded from physical selection. Multiple physical outputs still require an
+explicit Windows default. Routing unit tests and the Windows build passed.
+The manual `tests/Windows/system-audio-route.py` check passed through the public
+CLI: ON AIR captured 86,880 frames using silent samples through the installed
+cable, and OFF AIR closed capture. An OS defaults check confirmed all three
+playback roles returned to Realtek Speakers and no test engine remained.
+Physical playback and cross-Device acoustic synchronization remain manual checks.
 
 ## Private assistant in native OpenSound Chat — 2026-12-20
 
