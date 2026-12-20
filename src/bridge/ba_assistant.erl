@@ -12,9 +12,9 @@
 %%   request again with that attempt (it waits for the sign-in to finish).
 %% run/2 does this for a host written in Erlang.
 -module(ba_assistant).
--export([request/1,run/2]).
+-export([request/1,run/2,messages/1,tools/1,definitions/0,instructions/0,tls/0]).
 -ifdef(TEST).
--export([messages/1,tools/1,callback/3,challenge/1]).
+-export([callback/3,challenge/1]).
 -endif.
 
 -define(OPENROUTER,"https://openrouter.ai/api/v1/").
@@ -39,6 +39,7 @@
 
 %% For a host written in Erlang. Host: load() -> Key | undefined,
 %% store(Key | undefined), open(URL). Returns only what the page may see.
+run(#{<<"provider">> := <<"chatgpt">>}=Request,Host) -> ba_chatgpt:run(Request,Host);
 run(Request,#{load := Load,store := Store,open := Open}) ->
     %% Only the page's own fields; the key and attempt come from this host.
     Base=(maps:with([<<"provider">>,<<"action">>,<<"argument">>,<<"turns">>],Request))#{
@@ -180,6 +181,10 @@ tools(Calls) ->
             Name;
         _ -> stop(<<"Unsupported tool request. Nothing executed.">>)
      end || Call <- Calls].
+
+definitions() -> [#{<<"type">> => <<"function">>,<<"name">> => N,<<"description">> => D,
+    <<"parameters">> => #{<<"type">> => <<"object">>,<<"properties">> => #{},<<"additionalProperties">> => false}} || {N,D} <- ?TOOLS].
+instructions() -> ?INSTRUCTIONS.
 
 messages(Turns) when is_list(Turns),Turns=/=[],length(Turns)=<13 ->
     case lists:last(Turns) of

@@ -183,11 +183,20 @@ OpenRouter chat. Live model tool selection and app deployment remain untested.
 
 ## Private assistant in native OpenSound Chat — 2026-12-20
 
+Windows ChatGPT now uses the shared `ba_chatgpt` client through `ba_assistant`
+host bindings: loopback PKCE login, verified OpenID identity, account
+registrations, automatic refresh, model selection, Responses events and logout
+with revocation. Windows stores per-Device OAuth records with current-user DPAPI
+and user-only file permissions; OpenRouter retains Credential Manager storage.
+Apple's Swift ChatGPT client remains in place. Fifteen AI unit tests, the native
+protected-storage test and an isolated packaged Windows host check passed.
+Live browser sign-in and inference on a real ChatGPT account remain manual.
+
 Native Mac and iPhone Chat handles `/ai` before the Device send path.
 The Apple host handles ChatGPT plan sign-in, refresh and logout. Only an
 explicit inspection requests Device state through the existing approval
 path. The MCP adapter remains independent. The core still refuses to
-gossip AI commands. Standalone Web and Windows have no login bridge.
+gossip AI commands. Standalone Web has no login bridge.
 
 OpenRouter browser login and same-device Ollama now share a Chat Completions
 client. Switching providers clears history. Neither provider was tested live.
