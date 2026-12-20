@@ -14,6 +14,7 @@
 #import <UIKit/UIKit.h>
 #endif
 #include <mach/mach_time.h>
+#include <sys/sysctl.h>
 
 #include <algorithm>
 #include <atomic>
@@ -278,8 +279,12 @@ class IOSShell final : public ba::Shell {
         return list;
     }
     bool switches_outputs() const override { return true; }
+    // From the model ("iPhone13,1", "iPad13,4"): no UIKit in the broadcast extension.
     uint32_t onboard_reach_mm() override {
-        return UIDevice.currentDevice.userInterfaceIdiom == UIUserInterfaceIdiomPad ? 150 : 80;
+        char model[64] = {};
+        size_t size = sizeof(model) - 1;
+        if (sysctlbyname("hw.machine", model, &size, nullptr, 0) == 0 && std::strncmp(model, "iPad", 4) == 0) return 150;
+        return 80;
     }
     // The built-in speaker plays through the same output unit after the switch.
     uint32_t start_extra_output(size_t index, unsigned) override {
