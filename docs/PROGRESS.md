@@ -6,6 +6,14 @@ the [five-Device hardware check](PLAN.md#five-simultaneous-broadcasts--2026-12-2
 remain pending. No new per-channel compensation or live `/sync` command
 was implemented in this work.
 
+## Milestone: Session plays in sync by ear — 2026-12-21
+
+Owner's hardware test, after the Response time fix: three calibration rounds
+in a row, all Devices on air (Mac with Bluetooth speakers, two iPhones, one
+with a Bluetooth speaker, ThinkPad). Playback sounded within about 10 ms of
+fully in sync, by ear. Next: timing signals during playback (PLAN step 5
+item 6) to go below a millisecond and stay there.
+
 ## Automatic Response time includes the output correction — 2026-12-21
 
 With calibration's corrections applied, the Mac's Bluetooth speakers went
