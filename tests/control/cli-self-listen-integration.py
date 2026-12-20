@@ -22,7 +22,7 @@ sys.path.insert(0, str(HERE.parent / "Reception"))
 import local_reception
 from local_sntp import SntpServer
 
-CLI = ROOT / "scripts/cli/beamaudio"
+CLI = ROOT / "scripts/cli" / ("beamaudio.cmd" if os.name == "nt" else "beamaudio")
 RESPONSE_MS = 200
 
 

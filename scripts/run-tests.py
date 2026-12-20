@@ -156,7 +156,7 @@ def catalog(product, load_sizes=LOAD_DEVICES):
             # Lab VM code (bash, load average, POSIX file modes) runs on Linux; macOS can test it too.
             if (relative.startswith('tests/lab/azure/') or p.name == 'test_azure_status.py') and sys.platform == 'win32':
                 platform = 'linux'
-            if relative.startswith('tests/control/cli-') or p.name == 'desktop-web-instances-smoke.py':
+            if (relative.startswith('tests/control/cli-') and p.name != 'cli-self-listen-integration.py') or p.name == 'desktop-web-instances-smoke.py':
                 platform = 'darwin'
             if relative.startswith('tests/control/'):
                 required.append(CORE/'builds/intermediates/control/default/lib/ba_device/ebin')
@@ -166,7 +166,7 @@ def catalog(product, load_sizes=LOAD_DEVICES):
                 required.extend((CORE/'builds/CLI'/('ba_audio_engine.exe' if os.name == 'nt' else 'ba_audio_engine'),
                                  CORE/'builds/CLI'/('ba_synth.exe' if os.name == 'nt' else 'ba_synth'),
                                  CORE/'builds/Reception/mix/dev/lib/reception/ebin'))
-            if p.name == 'cli-synth-tones-integration.py':
+            if p.name in ('cli-synth-tones-integration.py', 'cli-self-listen-integration.py'):
                 exe = '.exe' if os.name == 'nt' else ''
                 required.extend(CORE/'builds/CLI'/f'{name}{exe}' for name in ('ba_audio_engine', 'ba_synth', 'ba_analysis'))
             variants = [('default', [])]

@@ -10,16 +10,15 @@
 // engine the host time of the first frame at the speaker (output) or at capture
 // (input), on the QPC clock that ba::host_now_ns() reads.
 //
-// System audio is every process's output except this engine's own process
-// tree, so received audio is not captured again (the Mac tap's exclusion).
-// Other engines on the same PC (a second Device) are captured.
+// ON AIR routes the Windows default output into VB-CABLE. Capture reads that
+// virtual endpoint; every engine plays on the saved physical output, so the
+// source is heard only through the synchronized Session receive buffer.
 #define NOMINMAX
 #define WIN32_LEAN_AND_MEAN
 #include <windows.h>
 #include <initguid.h>
 // clang-format off
 #include <audioclient.h>
-#include <audioclientactivationparams.h>
 #include <avrt.h>
 #include <mmdeviceapi.h>
 #include <functiondiscoverykeys_devpkey.h>
@@ -35,6 +34,7 @@
 #include <vector>
 
 #include "../../core/engine.h"
+#include "output_route.h"
 
 namespace {
 uint64_t qpc_frequency() {
@@ -176,40 +176,7 @@ uint32_t open_default(EDataFlow flow, Com<IAudioClient> &client, std::wstring *i
     return open_device(selected, client, channels);
 }
 
-// Waits for ActivateAudioInterfaceAsync, which process loopback requires.
-struct Activation final : IActivateAudioInterfaceCompletionHandler, IAgileObject {
-    std::atomic<ULONG> refs{1};
-    HANDLE done = CreateEventW(nullptr, TRUE, FALSE, nullptr);
-    HRESULT result = E_FAIL;
-    IAudioClient *client = nullptr;
-    ~Activation() { CloseHandle(done); }
-    STDMETHODIMP QueryInterface(REFIID iid, void **out) override {
-        if (iid == __uuidof(IUnknown) || iid == __uuidof(IActivateAudioInterfaceCompletionHandler))
-            *out = static_cast<IActivateAudioInterfaceCompletionHandler *>(this);
-        else if (iid == __uuidof(IAgileObject))
-            *out = static_cast<IAgileObject *>(this);
-        else
-            return *out = nullptr, E_NOINTERFACE;
-        AddRef();
-        return S_OK;
-    }
-    STDMETHODIMP_(ULONG) AddRef() override { return ++refs; }
-    STDMETHODIMP_(ULONG) Release() override {
-        const ULONG n = --refs;
-        if (!n) delete this;
-        return n;
-    }
-    STDMETHODIMP ActivateCompleted(IActivateAudioInterfaceAsyncOperation *operation) override {
-        HRESULT hr = E_FAIL;
-        IUnknown *unknown = nullptr;
-        if (SUCCEEDED(operation->GetActivateResult(&hr, &unknown)) && SUCCEEDED(hr))
-            hr = unknown->QueryInterface(__uuidof(IAudioClient), reinterpret_cast<void **>(&client));
-        if (unknown) unknown->Release();
-        result = hr;
-        SetEvent(done);
-        return S_OK;
-    }
-};
+#include "system_audio_route.h"
 
 // One running capture: microphone or system audio. Several run
 // at once, each feeding its own engine slot from its own thread.
@@ -223,6 +190,7 @@ struct Capture {
     std::atomic<bool> running{false};
     std::thread thread;
     std::vector<float> silence;
+    std::unique_ptr<SystemAudioRoute> route;
 
     ~Capture() {
         if (running.exchange(false) && thread.joinable()) thread.join();
@@ -375,32 +343,15 @@ class WindowsShell final : public ba::Shell {
         c.start_client();
     }
 
-    // Every process's output except this engine's process tree (Windows 10 2004+).
     static void start_system(Capture &c) {
-        AUDIOCLIENT_ACTIVATION_PARAMS params{};
-        params.ActivationType = AUDIOCLIENT_ACTIVATION_TYPE_PROCESS_LOOPBACK;
-        params.ProcessLoopbackParams.TargetProcessId = GetCurrentProcessId();
-        params.ProcessLoopbackParams.ProcessLoopbackMode = PROCESS_LOOPBACK_MODE_EXCLUDE_TARGET_PROCESS_TREE;
-        PROPVARIANT activation{};
-        activation.vt = VT_BLOB;
-        activation.blob.cbSize = sizeof(params);
-        activation.blob.pBlobData = reinterpret_cast<BYTE *>(&params);
-        auto *handler = new Activation();
-        IActivateAudioInterfaceAsyncOperation *operation = nullptr;
-        HRESULT hr = ActivateAudioInterfaceAsync(VIRTUAL_AUDIO_DEVICE_PROCESS_LOOPBACK, __uuidof(IAudioClient), &activation, handler, &operation);
-        if (SUCCEEDED(hr)) {
-            WaitForSingleObject(handler->done, INFINITE);
-            hr = handler->result;
-            c.client.p = handler->client, handler->client = nullptr;
-        }
-        if (operation) operation->Release();
-        handler->Release();
-        check(hr, "open system audio capture (needs Windows 10 version 2004 or later)");
-        c.rate = 48000;  // the virtual loopback device has no format of its own
+        c.route = std::make_unique<SystemAudioRoute>();
+        c.route->start();
+        c.id = c.route->capture;
+        c.rate = open_device(c.id, c.client);
         const WAVEFORMATEX f = stereo_float(c.rate);
-        check(c.client->Initialize(AUDCLNT_SHAREMODE_SHARED, AUDCLNT_STREAMFLAGS_LOOPBACK | AUDCLNT_STREAMFLAGS_EVENTCALLBACK | ConvertFlags,
-                                   BufferDuration, 0, &f, nullptr),
-              "start system audio capture");
+        check(c.client->Initialize(AUDCLNT_SHAREMODE_SHARED,
+            AUDCLNT_STREAMFLAGS_LOOPBACK | AUDCLNT_STREAMFLAGS_EVENTCALLBACK | ConvertFlags,
+            BufferDuration, 0, &f, nullptr), "start virtual system audio capture");
         c.start_client();
     }
 
@@ -416,7 +367,19 @@ class WindowsShell final : public ba::Shell {
 
     uint32_t start_output() override {
         const bool measurement = captures_.count(ba::MeasurementSlot) != 0;
-        try { return output_.start({}, 0, measurement); }
+        // The global default may currently be the silent virtual sink. Other
+        // local Devices must also bypass it, or their playback is recaptured.
+        auto physical = SharedRouteOutput::read();
+        if (physical.empty()) {
+            const auto list = endpoints(eRender);
+            if (!list.empty() && cable(list.front())) {
+                if (!measurement) throw std::runtime_error("Choose physical speakers or headphones as the Windows default output.");
+                const auto found = std::find_if(list.begin(), list.end(), [](const Endpoint &e) { return !virtual_cable(e); });
+                if (found == list.end()) throw std::runtime_error("No physical audio output is available.");
+                physical = found->id;
+            }
+        }
+        try { return output_.start(physical, 0, measurement); }
         catch (const std::exception &error) {
             if (!measurement) throw;
             issues_.push_back({{"name", "Default output"}, {"kind", "output"}, {"error", error.what()}});
@@ -440,6 +403,7 @@ class WindowsShell final : public ba::Shell {
     std::vector<std::string> inputs() override {
         auto main = captures_.find(ba::MeasurementSlot);
         inputs_ = endpoints(eCapture, main == captures_.end() ? std::wstring{} : main->second->id);
+        inputs_.erase(std::remove_if(inputs_.begin(), inputs_.end(), virtual_cable), inputs_.end());
         std::vector<std::string> names;
         for (const auto &input : inputs_) names.push_back(input.name);
         return names;
@@ -461,6 +425,7 @@ class WindowsShell final : public ba::Shell {
     }
     std::vector<Output> outputs() override {
         outputs_ = endpoints(eRender, output_.id);
+        outputs_.erase(std::remove_if(outputs_.begin(), outputs_.end(), virtual_cable), outputs_.end());
         std::vector<Output> list;
         for (const auto &output : outputs_) {
             uint32_t channels = 2;
@@ -537,6 +502,7 @@ uint64_t ba::host_now_ns() {
 }
 
 int main(int argc, const char **argv) {
+    if (argc == 2 && std::string(argv[1]) == "--system-audio-route") return route_guardian();
     WindowsShell shell;
     return ba::run(shell, argc, argv);
 }
