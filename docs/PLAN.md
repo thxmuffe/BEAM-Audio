@@ -4,6 +4,13 @@ Updated 2026-12-19. See [progress and validation](PROGRESS.md) for completed
 work, [design](DESIGN.md) for the architecture and [CLI usage](../src/cli/README.md)
 for reproducible checks.
 
+## Private assistant in native OpenSound Chat
+
+Next manual check — rebuild the Mac app and try `/ai login`, a question,
+`/ai devices`, an approved and a declined `/ai inspect 1`, then `/ai logout`.
+Confirm a second Device receives no private lines. Check browser return on
+iPhone separately. Confirm private app eligibility before distribution.
+
 ## Web UI and Monitor
 
 Next manual check — open Start Web UI.command during audio playback on an

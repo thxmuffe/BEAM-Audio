@@ -1,5 +1,19 @@
 # Current implementation and validation
 
+## Private assistant in native OpenSound Chat — 2026-12-20
+
+Native Mac and iPhone Chat handles `/ai` before the Device send path.
+The Apple host handles ChatGPT plan sign-in, refresh and logout. Only an
+explicit inspection requests Device state through the existing approval
+path. The MCP adapter remains independent. The core still refuses to
+gossip AI commands. Standalone Web and Windows have no login bridge.
+
+Five JavaScript and four macOS Swift tests passed, including a simulated
+loopback redirect, context isolation and inspection filtering. The shared
+Apple sources type-checked for iPhone and the Erlang chat module compiled.
+No app deployment, live account, Keychain persistence, inference or physical
+iPhone browser return was tested.
+
 ## Every Mac output in Session calibration — 2026-12-20
 
 A Session round now plays every physical output device on a Mac: the
@@ -36,6 +50,24 @@ and MacBook Air Speakers (built-in) as the round's outputs. Not checked: the
 Session calibration test, and a physical round, in particular whether an
 iPhone's microphone keeps recording without a gap across the switch to its
 speaker. Windows still counts itself out.
+
+First physical round (3E9FB695): the Mac played its Klipsch pair and built-in
+speakers and the iPhone 12 mini its ceiling speaker, then its own speaker, so
+the switch plays. Three problems, now fixed:
+- A peak in a slot's first 20 ms had no noise window before it, so its dB above
+  noise came out as 136–151 and two silent slots counted as detected.
+  `acoustic::response` now gives 0 dB without 10 ms of noise to compare.
+- Results also drop every slot of a member whose failure record arrived: its
+  slots are silence (`failed` lists them; their pairs say `failed`).
+- The arm check's one message for three causes now names the cause with its
+  numbers. The Mac app refused for one of them; the next round will say which.
+- The 12 mini's recording failed as interrupted. A switching shell's microphone
+  may now stop from 1 s into the silent slot until 0.3 s before the next sweep;
+  the break is recorded as silence. "Interrupted" now says which check failed.
+Verified: the shared and platform engine files compile without warnings, a
+scratch check shows 0 dB for a peak at the window edge and unchanged readings
+otherwise, gossip unit tests (54) and the Session calibration test pass. Not
+checked: the microphone break on a real iPhone.
 
 ## Bluetooth speakers in Session rounds — 2026-12-20
 

@@ -4,7 +4,7 @@ A desktop MCP client starts [opensound-mcp](../../aliases/opensound-mcp) over
 stdio. The process uses the official [Python SDK](https://py.sdk.modelcontextprotocol.io/)
 and calls the public `beamaudio call device` CLI for a single local Device.
 The Device owns all Session routing, inspection decisions and remote replies.
-There is no listening port, AI login or provider key in OpenSound.
+The MCP adapter has no listening port, AI login or provider key.
 
 ## Try it on macOS
 
@@ -38,8 +38,9 @@ have a running speaker and explain their clock status.”
 
 The [message guide](messages.md) is available through `describe_messages`
 and the MCP resource `opensound://docs/messages`. No client-specific skill
-is required. On an updated Device, Chat reserves `/ai` for local guidance.
-Talk to the assistant in the MCP client. Never put credentials in Session Chat.
+is required. Talk to the assistant in the MCP client. The native OpenSound
+app handles `/ai` separately. The Device refuses to gossip those commands.
+Never put credentials in Session Chat.
 
 ## Authority and data
 

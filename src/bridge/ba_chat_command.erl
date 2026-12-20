@@ -30,7 +30,7 @@ decode(Text) ->
 -spec execute(command()) -> reply().
 execute({message,Text}) -> ba_chat:send(Text);
 execute(ai) ->
-    {error,<<"Use opensound-mcp in your AI app. No login or prompts in Session Chat. Nothing was sent.">>};
+    {error,<<"Use /ai in the updated native OpenSound app or opensound-mcp in your AI app. Nothing was sent.">>};
 execute(calibrate) ->
     case ba_session:published_status() of
         #{state := authorized,id := Self} -> ba_session_calibration:start(Self);
