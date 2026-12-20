@@ -14,7 +14,9 @@ one of the rounds.
 Round 1: the first starter alone, started with `beamaudio --calibrate --all`,
 which prints the starter's result. Exactly its consenting neighbours and itself
 calibrate. Each measures every member's two outputs, all detected at the
-simulated 53 ms, with a frequency response. No other Device saves anything.
+simulated 53 ms, with a frequency response. The starter's result also lists
+what every other member's microphone heard (their arrivals, for the two-way
+fit). No other Device saves anything.
 Overlapping rounds: the first starter again, and a second later from the
 starter two hops away. The shared neighbour is busy in the first round and
 counts itself out of the second. Both rounds complete with their own members.
@@ -161,6 +163,13 @@ def main():
                     assert len(p["bands"]) > 20 and "strongest_after_ms" in p, (name, "no frequency response", p)
             else:
                 assert result is None, (name, "calibrated outside its neighbour group")
+        # The starter also holds what every other member's microphone heard.
+        peers = {names[q["device"]]: q["pairs"] for q in printed["peers"]}
+        assert set(peers) == members - {first}, ("the starter is missing members' arrivals", sorted(peers), sorted(members))
+        for name, pairs in peers.items():
+            assert sorted((p["output_device"], p["output_channel"]) for p in pairs) == \
+                sorted((ids[d], ch) for d in members for ch in (1, 2)), (name, "heard other outputs", pairs)
+            assert all(abs(p["arrival_ms"] - SIMULATED_MS) < 1 for p in pairs), (name, pairs)
         print(f"PASS: round 1 calibrated {sorted(members)} with every path at {SIMULATED_MS} ms; "
               f"{refuser} refused and the rest of the Session took no part", flush=True)
 

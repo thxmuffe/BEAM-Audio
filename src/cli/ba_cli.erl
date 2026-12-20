@@ -629,6 +629,9 @@ round_id(Name) ->
         #{<<"result">> := #{<<"session">> := #{<<"round">> := Id}}} -> Id;
         _ -> null
     end.
+all_heard(Self,#{<<"pairs">> := Pairs,<<"peers">> := Peers}) ->
+    Members=lists:usort([D || #{<<"output_device">> := D} <- Pairs])--[Self],
+    Members--[D || #{<<"device">> := D} <- Peers]=:=[].
 session_round(Name,Previous,Since,Until) ->
     %% Every reply also carries the Device's snapshot, Chat included.
     #{<<"result">> := #{<<"session">> := Round},<<"device">> := Self,<<"messages">> := Messages}=
@@ -637,7 +640,13 @@ session_round(Name,Previous,Since,Until) ->
                  S=:=Self,At>=Since],
     Now=erlang:monotonic_time(millisecond),
     if
-        is_map(Round),map_get(<<"round">>,Round)=/=Previous -> Round;
+        %% Wait for the other members' arrivals too, at most 20 s after this
+        %% Device's own result; a member that never reports is left out.
+        is_map(Round),map_get(<<"round">>,Round)=/=Previous ->
+            case all_heard(Self,Round) orelse Now>=Until of
+                true -> Round;
+                false -> timer:sleep(1000),session_round(Name,Previous,Since,min(Until,Now+20000))
+            end;
         Failed=/=[] -> fail(1,#{device => list_to_binary(Name),error => lists:last(Failed)});
         Now>=Until -> fail(1,#{device => list_to_binary(Name),error => <<"No calibration result within 120 s; see the Device's Chat.">>});
         true -> timer:sleep(1000),session_round(Name,Previous,Since,Until)

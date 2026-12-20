@@ -294,9 +294,12 @@ chat(#{<<"text">> := Text}=V) when map_size(V)=:=1,is_binary(Text),byte_size(Tex
 response(#{<<"count">> := N,<<"sum_ns">> := Sum}=V) when map_size(V)=:=2,
     is_integer(N),N>0,N=<1000000,is_integer(Sum),Sum>=0,Sum=<9007199254740991 -> ok.
 
-calibration(#{<<"detected">> := Good,<<"total">> := Total,<<"clipped">> := Clips}=V)
-        when map_size(V)=:=3,is_integer(Good),Good>=0,is_integer(Total),Total>=Good,Total=<32,
-             is_integer(Clips),Clips>=0,Clips=<10000000 -> ok;
+calibration(#{<<"detected">> := Good,<<"total">> := Total,<<"clipped">> := Clips,<<"arrivals">> := Arrivals}=V)
+        when map_size(V)=:=4,is_integer(Good),Good>=0,is_integer(Total),Total>=Good,Total=<16,
+             is_integer(Clips),Clips>=0,Clips=<10000000,is_list(Arrivals),length(Arrivals)=:=Good ->
+    true=lists:all(fun([Slot,Us,SNR]) -> is_integer(Slot) andalso Slot>=1 andalso Slot=<Total andalso
+                       is_integer(Us) andalso abs(Us)<200000 andalso is_integer(SNR) andalso SNR>=0 andalso SNR=<200;
+                      (_) -> false end,Arrivals),ok;
 calibration(#{<<"failed">> := Text}=V) when map_size(V)=:=1,is_binary(Text),byte_size(Text)=<640 -> ok;
 calibration(#{<<"members">> := Members}=V) when map_size(V)=:=1,is_list(Members),Members=/=[],length(Members)=<8 ->
     true=lists:all(fun(Id) -> ba_hex:valid(Id,64) end,Members),ok;

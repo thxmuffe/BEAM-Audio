@@ -90,6 +90,10 @@ themselves out. Each ready Device records the full schedule and keeps its
 latest round in memory for this run only; nothing is written to disk.
 `beamaudio --calibrate --all` starts the same round from the command line,
 waits up to 120 s and prints this Device's result, or its failure from Chat.
+It waits up to 20 s more for the other members' arrivals. Under `peers` the
+result lists what each other member's microphone heard: per detected output,
+its slot, Device, channel, arrival and signal above noise. Only members that
+are this Device's neighbours appear; the starter has them all.
 `calibration_results` returns it, with the saved local measurement:
 
 ```sh

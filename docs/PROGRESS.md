@@ -1,5 +1,36 @@
 # Current implementation and validation
 
+## Space view: positions from two-way arrivals — 2026-12-20
+
+OpenSound's Space view now places what a Session round measured, in
+`space-layout.mjs`. Two-way distances between Devices cancel every Device's
+output and input offset; multidimensional scaling places each connected
+group, this Device at the centre and the lowest other ID straight ahead.
+Then every mono output and microphone is its own point, fitted from all
+arrivals with per-Device offsets by damped least squares, each held near its
+own Device's other points where the arrivals cannot decide. A point's
+uncertainty is reported relative to its Device ("Measured ± 4 cm on its
+Device" or "Approximate ± 12 cm, held near its Device"). Devices are faded
+markers; selecting one selects its points and shows their uncertainty halos.
+The listener point is gone.
+Verified: `tests/space-layout.test.mjs` (four Devices placed exactly in 3D with
+random offsets; six phone-like Devices' outputs and microphones within 5 cm;
+three stay approximate; a member that never reported, islands, Mac and Mac Web
+in one place) and all 85 web tests; the view drawn in the browser from
+simulated rounds. Not checked: physical Devices, phone layout.
+
+## Members' arrivals for the two-way fit — 2026-12-20
+
+A member's "finished" record now also carries its detected arrivals as
+[slot, microseconds, dB above noise], at most 16. Every Device keeps them for
+its last four rounds, in memory, and `calibration_results` lists them under
+`peers`, mapped to output Device and channel through its own round's slots.
+`beamaudio --calibrate --all` waits up to 20 s for every member's arrivals.
+Verified: `cli-session-calibration-integration.py` (the starter holds the other
+member's arrivals for all four outputs at the simulated 53 ms) and
+`ba_gossip_tests`. Not checked: physical Devices. Devices on the previous
+build reject the new record, and with it the "finished" Chat line.
+
 ## Neighbour calibration — 2026-12-19
 
 `/calibrate` no longer has a leader. The typing Device names its group, itself

@@ -72,7 +72,8 @@ handle_call({audio_control,Control,Desired,Id,Deadline},_,#{audio_worker := Work
         false -> {reply,{error,audio_controls_unavailable},S}
     end;
 handle_call({audio_control,_,_,_,_},_,S) -> {reply,{error,audio_controls_unavailable},S};
-handle_call(calibration_result,_,S) -> {reply,maps:get(calibration_result,S,null),S};
+handle_call(calibration_result,_,S) ->
+    {reply,case maps:get(calibration_result,S,null) of null -> null;R -> {R,maps:from_list(maps:get(calibration_peers,S,[]))} end,S};
 handle_call(_,_,S) -> {reply,{error,unsupported},S}.
 
 accept_audio_control(Control,Desired,Id,Worker,S) ->
@@ -89,6 +90,12 @@ handle_cast({calibration,Author,Id,Value},S) ->
     {noreply,S};
 %% The latest Session calibration round, in memory for this run only.
 handle_cast({calibration_result,Result},S) -> {noreply,S#{calibration_result => Result}};
+%% Other members' arrivals, by round; a member's record may come before or
+%% after this Device's own result. Only the last few rounds are kept.
+handle_cast({calibration_peer,Id,Author,Arrivals},S) ->
+    Rounds=maps:get(calibration_peers,S,[]),
+    Round=proplists:get_value(Id,Rounds,#{}),
+    {noreply,S#{calibration_peers => lists:sublist([{Id,Round#{Author => Arrivals}}|proplists:delete(Id,Rounds)],4)}};
 handle_cast(audio_changed,#{audio_worker := P}=S) -> ba_audio_worker:changed(P),{noreply,changed(S)};
 handle_cast(audio_input_changed,#{audio_worker := P}=S) -> ba_audio_worker:input_changed(P),{noreply,S};
 handle_cast(_,S) -> {noreply,S}.

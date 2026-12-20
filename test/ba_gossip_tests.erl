@@ -1045,4 +1045,10 @@ simulate(Q,States,Nodes,Links,Agents,Empty,Origin,Sent) ->
 calibration_failure_record_test() ->
     #{check := Check}=ba_gossip_record:topic(<<"calibrate:",(binary:copy(<<"A">>,32))/binary>>),
     ?assertEqual(ok,Check(#{<<"failed">> => <<"Analysis timed out.">>})),
-    ?assertError(_,Check(#{<<"failed">> => binary:copy(<<"x">>,641)})).
+    ?assertError(_,Check(#{<<"failed">> => binary:copy(<<"x">>,641)})),
+    %% A finished member lists what its microphone heard, one entry per detected path.
+    Done=#{<<"detected">> => 2,<<"total">> => 3,<<"clipped">> => 0,<<"arrivals">> => [[1,-21270,68],[3,-16170,58]]},
+    ?assertEqual(ok,Check(Done)),
+    ?assertError(_,Check(Done#{<<"arrivals">> := [[1,-21270,68]]})),
+    ?assertError(_,Check(Done#{<<"arrivals">> := [[1,-21270,68],[4,0,50]]})),
+    ?assertError(_,Check(Done#{<<"arrivals">> := [[1,-21270,68],[2,250000,50]]})).

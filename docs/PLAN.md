@@ -71,15 +71,21 @@ Steps, one at a time:
    local measurement (shared in `native/analysis/response.h`), and the Space
    view draws them for every Device. Measurements only; applying corrections
    is a separate decision.
-4. **Physical model.** Fit a relative 3D model from reliable two-way
-   distances, retaining uncertainty and missing links. Real 3D needs at
-   least four positions not in one plane; expect a mirror ambiguity. Test
-   with points at different heights. Evaluate GPS and known anchors for
-   alignment. Mark positions as assumed until ranging is verified.
-   A Device nobody heard goes in an "unlocated" tray beside the 3D view with
-   its own measurements; never guess its position. Devices that hear only
-   each other form a separate island, like another room. One heard by a
-   single Device is drawn as an uncertainty ring at the measured distance.
+4. **Physical model.** Parts 1 and 2 are done, in OpenSound's
+   `space-layout.mjs`. Each member's "finished" record carries its detected
+   arrivals ([slot, µs, dB]); a round's result lists them under `peers`.
+   The view places Devices from two-way distances (multidimensional scaling;
+   this Device at the centre, the lowest other ID ahead), then every mono
+   output and microphone from all arrivals with per-Device output and input
+   offsets (damped least squares), each point's uncertainty shown on its
+   Device. There is no listener point. Devices that hear only each other
+   form an island set apart; one without two-way data waits on an outer
+   ring, assumed. Limits: per-point positions need about five or more
+   Devices in 3D (four in a plane); fewer stay "approximate", held near
+   their Device. Expect a mirror ambiguity. Still open: verify on physical
+   Devices; move the fit into the Space module (step 2) so every Device
+   derives the same map; the "unlocated" tray for a Device nobody heard;
+   GPS or known anchors for alignment.
    The physical model seeds an independently editable, saved logical model.
    Recalibration must preserve user edits.
 

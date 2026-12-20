@@ -26,7 +26,10 @@ start(Self) ->
         Error -> Error
     end.
 
-receive_record(Author,_,#{<<"detected">> := Good,<<"total">> := Total,<<"clipped">> := Clips}) ->
+receive_record(Author,Id,#{<<"detected">> := Good,<<"total">> := Total,<<"clipped">> := Clips}=V) ->
+    %% A member's arrivals, for the two-way fit: what its microphone heard.
+    [gen_server:cast(ba_session_scope:ref(ba_session_device_handler),{calibration_peer,Id,Author,A})
+     || {ok,A} <- [maps:find(<<"arrivals">>,V)]],
     report(Author,Good,Total,Clips);
 receive_record(Author,_,#{<<"failed">> := Text}) -> notice(Author,["Calibration failed. ",Text]);
 receive_record(Author,Id,#{<<"members">> := Members}) ->
@@ -216,7 +219,9 @@ complete(Pairs,#{self := Self,slots := Slots,format := Format,recording := Recor
     gen_server:cast(ba_session_scope:ref(ba_session_device_handler),{calibration_result,Snapshot}),
     Good=length([ok || #{detected := true} <- Results]),
     Clips=maps:get(clipped,Recording),
-    publish(Id,#{<<"detected">> => Good,<<"total">> => length(Results),<<"clipped">> => Clips}),
+    %% Neighbours get the detected arrivals: [slot, microseconds, dB above noise].
+    Arrivals=[[Slot,round(Delay*1000),round(SNR)] || #{slot := Slot,arrival_ms := Delay,ir_snr_db := SNR,detected := true} <- Results],
+    publish(Id,#{<<"detected">> => Good,<<"total">> => length(Results),<<"clipped">> => Clips,<<"arrivals">> => Arrivals}),
     report(Self,Good,length(Results),Clips),
     {stop,normal,S}.
 
@@ -226,10 +231,22 @@ report(Device,Good,Total,Clips) ->
 
 %% This Device's latest results, for its own views (OpenSound's Space view):
 %% the CLI's saved local measurement and this run's last Session round, or null.
+%% The round lists under peers what each other member's microphone heard, as
+%% far as their records have reached this Device: members that are not this
+%% Device's neighbours are missing.
 results() ->
     Session=try gen_server:call(ba_session_scope:ref(ba_session_device_handler),calibration_result,2000)
             catch exit:_ -> null end,
-    #{local => read_local(),session => Session}.
+    #{local => read_local(),session => with_peers(Session)}.
+
+with_peers({#{round := Id,pairs := Pairs}=Result,Peers}) ->
+    Outputs=#{Slot => {D,Ch} || #{slot := Slot,output_device := D,output_channel := Ch} <- Pairs},
+    Heard=fun(Arrivals) ->
+        [#{slot => Slot,output_device => D,output_channel => Ch,arrival_ms => Us/1000,ir_snr_db => SNR}
+         || [Slot,Us,SNR] <- Arrivals,{D,Ch} <- [maps:get(Slot,Outputs,none)]]
+    end,
+    Result#{peers => [#{device => Device,pairs => Heard(A)} || {Device,A} <- lists:sort(maps:to_list(maps:get(Id,Peers,#{})))]};
+with_peers(_) -> null.
 read_local() ->
     case file:read_file(filename:join([os:getenv("HOME"),".beamaudio","calibration.json"])) of
         {ok,B} -> try json:decode(B) catch _:_ -> null end;
