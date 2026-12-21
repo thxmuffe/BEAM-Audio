@@ -80,8 +80,13 @@ keep_output(Keep) when is_boolean(Keep) ->
         undefined -> ok;
         Pid -> gen_server:cast(Pid,{keep_output,Keep})
     end.
+%% The host runs once streams have started; the payload too, to carry them.
 call(Request) ->
-    case ba_stream_builder:media_ready() of ok -> gen_server:call(ba_session_scope:ref(?MODULE),Request,10000);Error -> Error end.
+    maybe
+        ok ?= ba_streams_sup:ensure_started(),
+        ok ?= ba_stream_builder:media_ready(),
+        gen_server:call(ba_session_scope:ref(?MODULE),Request,10000)
+    end.
 init([]) ->
     %% At a Session's orderly end its sources stop first: their 'DOWN' messages
     %% are handled before the supervisor's stop, so each is promised off air.

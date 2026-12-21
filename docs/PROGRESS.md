@@ -6,6 +6,26 @@ the [five-Device hardware check](PLAN.md#five-simultaneous-broadcasts--2026-12-2
 remain pending. No new per-channel compensation or live `/sync` command
 was implemented in this work.
 
+## Code structure step 6, first part: streams' own supervisor — 2026-12-21
+
+The application split itself is held until a build needs to ship without a
+part (PLAN, step 6). The prerequisite is done:
+
+- `ba_streams_sup` (streams) runs the stream host, started on demand in the
+  Session runtime. `ba_audio_sup:ensure_started` starts it first, so the
+  order is as before: streams, then audio; at the end audio stops first,
+  so the host still sees its sources go and promises them off air.
+- Before, the host was `ba_audio_sup`'s first child under `rest_for_one`:
+  a host restart stopped the engine, every source and media worker. Now an
+  audio restart leaves the host and its state standing (its media workers
+  stop, and it opens their connections again), and a host restart leaves
+  audio running. Media workers already stop when their owner does.
+- New test `ba_streams_sup_tests`: under a stand-in Session runtime, audio
+  restarting keeps the host's pid; the host restarting keeps audio's.
+
+Checked: clean compile, 483 unit tests, layer check (0 upward calls, 122
+modules), naming check.
+
 ## Code structure step 5, second part: stream words — 2026-12-21
 
 No behaviour change on the wire.

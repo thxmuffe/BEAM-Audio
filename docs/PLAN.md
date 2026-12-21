@@ -115,10 +115,21 @@ at a time:
    - Kept, because they're saved or shown: the `channel` profile, the
      `audio_subscriptions` store, `mix_ready` in the view, and the engine's
      event tag `{ba_audio_engine,…}`.
-6. **Parts become OTP applications**, session first. No upward calls are
-   left (2026-12-21). Before streams can be its own application, its process
-   needs its own supervisor: `ba_stream_host` is started today under
-   `ba_audio_sup`, so streams live in audio's tree.
+6. **Parts become OTP applications**, session first. *Held* (2026-12-21)
+   until a build needs to ship without a part (a relay without audio, an
+   App Store build without the assistant, video). Folders and the layer check
+   keep the boundaries until then; separate applications would cost build,
+   release and start-order work on every platform for no visible gain yet.
+   - *Done 2026-12-21:* streams have their own supervisor, `ba_streams_sup`,
+     started on demand in the Session runtime before `ba_audio_sup`. Before,
+     the stream host was `ba_audio_sup`'s first child under `rest_for_one`:
+     a host restart stopped all of audio, and streams lived in audio's tree.
+     Now either restarts alone; media workers already stop with their owner.
+   - Found for the split: `ba_session_runtime_sup` (session) starts
+     `ba_response_time`, `ba_rating` (streams), `ba_playback_control`
+     (audio) and `ba_device_facts` (device) as its own children. Start specs are not
+     calls, so the layer check does not see them; each part would start its
+     processes itself.
 
 Gemini's remaining notes (below, "Later") are done inside steps 2 and 3.
 

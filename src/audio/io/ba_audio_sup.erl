@@ -1,4 +1,6 @@
-%% On demand after the clock in the dependency-ordered runtime branch.
+%% Audio's processes in a Session: the engine, published sources, media
+%% workers and analysis jobs. Started on demand in the Session runtime, after
+%% streams (the stream host owns the media workers; they stop with it).
 -module(ba_audio_sup).
 -behaviour(supervisor).
 -export([start_link/0, ensure_started/0, start_source/1, start_media/1, media/0, init/1]).
@@ -7,17 +9,17 @@
 start_link() -> supervisor:start_link(ba_session_scope:registration(?MODULE), ?MODULE, []).
 
 ensure_started() ->
-    %% Stream setup travels as gossip: no Session runtime, no audio.
-    case ba_session_scope:whereis(ba_gossip) of
-        undefined -> {error, session_not_started};
-        _ ->
+    %% Audio carries streams: streams first (and no Session runtime, neither).
+    case ba_streams_sup:ensure_started() of
+        ok ->
             case supervisor:start_child(ba_session_scope:ref(ba_session_runtime_sup),
                     #{id => ?MODULE, start => {?MODULE, start_link, []},
                       type => supervisor, shutdown => infinity}) of
                 {ok, _} -> ok;
                 {error, {already_started, _}} -> ok;
                 Error -> Error
-            end
+            end;
+        Error -> Error
     end.
 
 start_source(Offer) -> start_child(source, ba_audio_source, [Offer]).
@@ -55,5 +57,5 @@ media() ->
         _ -> [Pid || {{subscription, _}, Pid, _, _} <- supervisor:which_children(ba_session_scope:ref(?MODULE)), is_pid(Pid)]
     end.
 
-init([]) -> {ok, {#{strategy => rest_for_one, intensity => 5, period => 10},
-    [#{id => stream_host,start => {ba_stream_host,start_link,[]}}]}}.
+%% Children start on demand; one that dies takes the ones started after it.
+init([]) -> {ok, {#{strategy => rest_for_one, intensity => 5, period => 10}, []}}.
