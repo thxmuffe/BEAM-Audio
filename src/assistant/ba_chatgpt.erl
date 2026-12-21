@@ -18,10 +18,11 @@ run(Request,Host,HTTP) ->
         true ->
             try
                 #{load := Load}=Host,
-                State=case Load() of
-                    undefined -> #{<<"host">> => random(),<<"registrations">> => [],<<"selected">> => 1};
+                SavedState=case Load() of
+                    undefined -> #{<<"host">> => host_id(),<<"registrations">> => [],<<"selected">> => 1};
                     Saved -> json:decode(Saved)
                 end,
+                State=host_state(SavedState),
                 Result=action(maps:get(<<"action">>,Request,<<>>),maps:get(<<"argument">>,Request,<<>>),
                               maps:get(<<"turns">>,Request,[]),State,Host,HTTP),
                 case Result of
@@ -108,6 +109,17 @@ registrations(S) -> maps:get(<<"registrations">>,S).
 registration(S) -> lists:nth(maps:get(<<"selected">>,S),registrations(S)).
 save(S,#{store := Store}) -> Store(iolist_to_binary(json:encode(S))).
 random() -> base64:encode(crypto:strong_rand_bytes(32),#{mode => urlsafe,padding => false}).
+%% OpenAI accepts identifier URIs, not the bare random values used for PKCE.
+%% Upgrade the old host field once; retain its account mappings and tokens.
+host_state(#{<<"host">> := <<"urn:uuid:",_/binary>>}=S) -> S;
+host_state(#{<<"host">> := <<"urn:ietf:params:oauth:jwk-thumbprint:",_/binary>>}=S) -> S;
+host_state(#{<<"host">> := <<"did:key:",_/binary>>}=S) -> S;
+host_state(S) -> S#{<<"host">> => host_id()}.
+host_id() ->
+    <<A:48,_:4,B:12,_:2,C:62>>=crypto:strong_rand_bytes(16),
+    Hex=string:lowercase(binary:encode_hex(<<A:48,4:4,B:12,2:2,C:62>>)),
+    <<H1:8/binary,H2:4/binary,H3:4/binary,H4:4/binary,H5:12/binary>>=Hex,
+    <<"urn:uuid:",H1/binary,"-",H2/binary,"-",H3/binary,"-",H4/binary,"-",H5/binary>>.
 stop(Text) -> throw({ai,Text}).
 invalid() -> stop(<<"Could not verify the ChatGPT sign-in. Try /ai login again.">>).
 auth(Token) -> [{"authorization","Bearer "++binary_to_list(Token)}].

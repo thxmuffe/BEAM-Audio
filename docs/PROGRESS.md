@@ -482,6 +482,14 @@ Apple's Swift ChatGPT client remains in place. Fifteen AI unit tests, the native
 protected-storage test and an isolated packaged Windows host check passed.
 Live browser sign-in and inference on a real ChatGPT account remain manual.
 
+Windows sign-in rejected the original bare random `ext_agent_host_id`. New hosts
+now receive a UUIDv4 URI (`urn:uuid:...`), matching OpenAI's supported host-ID
+formats. Existing bare IDs are migrated before the next authorization and saved
+before opening the browser; account registrations and credentials are retained.
+Sixteen assistant/login unit tests passed, including migration, UUID format and
+reuse after a failed browser attempt. The production module was compiled and
+copied into the core and Windows app build; reopen the app before retrying login.
+
 Native Mac and iPhone Chat handles `/ai` before the Device send path.
 The Apple host handles ChatGPT plan sign-in, refresh and logout. Only an
 explicit inspection requests Device state through the existing approval
