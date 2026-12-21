@@ -413,7 +413,8 @@ results() ->
 %% only known to lie in a range.
 %%
 %% Returns, per Device, the lateness in ms of its playback output (channel 1,
-%% the route normal audio uses) relative to the median Device that was solved:
+%% the route normal audio uses) relative to the median Device that was solved
+%% (or its measured onboard reference when every playback output is a range):
 %% a number, what that Device's output_correction should be, or #{min, max,
 %% estimate} when unresolved: the estimate, the middle of the range, is off by
 %% at most half its width (22 ms for ?SPEAKER_M) and is applied instead. A Device absent from the map was not heard well enough.
@@ -444,10 +445,17 @@ offsets(#{pairs := Own,peers := Peers}=Round) ->
         end
     end,
     Playback=[{D,L} || D <- Devices,S := {D1,1,_} <- Slots,D1=:=D,L <- [Late(S)],L=/=error],
-    case [L || {_,{ok,L}} <- Playback] of
+    Reference=case [L || {_,{ok,L}} <- Playback] of
+        %% External defaults may all be ranges (e.g. native and Web sharing
+        %% Bluetooth). Secondary onboard outputs still anchor the same round;
+        %% do not discard its corrections or keep a stale saved correction.
+        [] -> [L || S <- maps:values(Ref),{ok,L} <- [maps:find(S,Out)]];
+        Solved -> Solved
+    end,
+    case Reference of
         [] -> #{};
-        Solved ->
-            Mid=median(Solved),
+        _ ->
+            Mid=median(Reference),
             maps:from_list([{D,case L of {ok,V} -> round1(V-Mid); {range,Lo,Hi} -> #{min => round1(Lo-Mid),max => round1(Hi-Mid),estimate => round1((Lo+Hi)/2-Mid)} end}
                             || {D,L} <- Playback])
     end;
