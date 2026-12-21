@@ -19,7 +19,7 @@ value(<<"audio">>) ->
         _ -> #{state => unavailable}
     end;
 value(<<"clock">>) -> ba_response_time:clock_status();
-value(<<"network">>) -> ba_gossip:transport_stats();
+value(<<"network">>) -> ba_gossip_heard:transport_stats();
 value(<<"runtime">>) ->
     #{processes => erlang:system_info(process_count),run_queue => erlang:statistics(run_queue),
       memory_bytes => erlang:memory(total)}.

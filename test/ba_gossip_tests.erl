@@ -71,8 +71,8 @@ session_event() ->
     receive {session,{encountered,_,_}} -> session_event();{session,E} -> E after 200 -> none end.
 sent() -> receive {reception,To,Packet} -> {To,open(Packet)} after 75 -> none end.
 udp() -> receive {udp,To,Packet} -> {To,open(Packet)} after 75 -> none end.
-seal(Payload) -> ba_cose:encrypt0(get(envelope),<<"beamaudio-gossip/v1:",(get(session))/binary>>,ba_cose:encode(Payload)).
-open(Sealed) -> ba_cose:decode(ba_cose:decrypt0(get(envelope),<<"beamaudio-gossip/v1:",(get(session))/binary>>,Sealed)).
+seal(Payload) -> ba_gossip_seal:seal(get(envelope),get(session),Payload).
+open(Sealed) -> ba_gossip_seal:open(get(envelope),get(session),Sealed).
 pushed() -> case udp() of {To,M} -> [{[To],M}|pushed()];none -> [] end.
 flush() -> receive _ -> flush() after 0 -> ok end.
 input(Via,Peer,Kind,Packet,S) ->
@@ -186,12 +186,12 @@ collection_route(Adjacent) ->
         {noreply,_}=ba_gossip:handle_info({datagram,Other,Wire},Replied),
         ?assertEqual(1,length(pushed())),?assertEqual(none,sent()),
         ?assertMatch(#{sent := 3,received := 2,sent_bytes := B,received_bytes := R} when B>0 andalso R>0,
-                     ba_gossip:transport_stats()),
+                     ba_gossip_heard:transport_stats()),
         _=river(Previous,Request,Ready),
         ?assertEqual([],pushed()),
         %% A duplicate is counted as another arrival even though it is not
         %% delivered or forwarded as a new record.
-        ?assertMatch(#{received := 3},ba_gossip:transport_stats()),
+        ?assertMatch(#{received := 3},ba_gossip_heard:transport_stats()),
         _=cast({make,Monitor,<<"collect_answer:",(binary:copy(<<"D">>,32))/binary>>,Value},Ready),
         ?assertEqual([],pushed()),?assertEqual(none,sent())
     end).
@@ -566,7 +566,7 @@ neighbour_records_are_kept_only_on_the_authors_direct_link_test() ->
         ?assertEqual(2,maps:get(rejected,River)),
         Direct=input(udp,Peer,<<"neighbour">>,Packet,River),
         ?assertEqual(#{Peer => Facts},ba_gossip:values(<<"playback">>)),
-        ?assertMatch(#{Peer := #{state := last_message}},ba_gossip:connections()),
+        ?assertMatch(#{Peer := #{state := last_message}},ba_gossip_heard:connections()),
         %% Last-message history survives link loss; neighbour facts do not.
         At=erlang:monotonic_time(millisecond)-35000,
         ets:insert(ba_gossip,{{message,Peer},{At,direct}}),
@@ -577,25 +577,25 @@ neighbour_records_are_kept_only_on_the_authors_direct_link_test() ->
         ets:delete(ba_direct_path,Peer),
         _=cast({path_closed,Peer},Direct),
         ?assertEqual(#{},ba_gossip:values(<<"playback">>)),
-        ?assertEqual(#{},ba_gossip:heard()),
-        ?assertMatch(#{Peer := #{state := last_message,age_seconds := 35}},ba_gossip:connections())
+        ?assertEqual(#{},ba_gossip_heard:heard()),
+        ?assertMatch(#{Peer := #{state := last_message,age_seconds := 35}},ba_gossip_heard:connections())
     end).
 
 gossip_connection_uses_a_25_second_boundary_test() ->
-    ?assertEqual(#{state => connected,route => direct},ba_gossip:connection(25000,direct)),
-    ?assertEqual(#{state => connected,route => server},ba_gossip:connection(25000,server)),
-    ?assertEqual(#{state => last_message,age_seconds => 25},ba_gossip:connection(25001,direct)),
-    ?assertEqual(#{state => last_message,age_seconds => 35},ba_gossip:connection(35000,server)),
-    ?assertEqual(#{state => last_message,age_seconds => 0},ba_gossip:connection(0,unknown)).
+    ?assertEqual(#{state => connected,route => direct},ba_gossip_heard:connection(25000,direct)),
+    ?assertEqual(#{state => connected,route => server},ba_gossip_heard:connection(25000,server)),
+    ?assertEqual(#{state => last_message,age_seconds => 25},ba_gossip_heard:connection(25001,direct)),
+    ?assertEqual(#{state => last_message,age_seconds => 35},ba_gossip_heard:connection(35000,server)),
+    ?assertEqual(#{state => last_message,age_seconds => 0},ba_gossip_heard:connection(0,unknown)).
 
 invalid_gossip_does_not_refresh_connection_test() ->
     with_state(fun(S,_) ->
         {noreply,_}=ba_gossip:handle_info({datagram,<<"B">>,<<"invalid">>},S),
-        ?assertEqual(#{},ba_gossip:connections()),
-        ?assertEqual(#{},ba_gossip:device_activity()),
+        ?assertEqual(#{},ba_gossip_heard:connections()),
+        ?assertEqual(#{},ba_gossip_heard:device_activity()),
         %% Queuing an outbound datagram has no delivery acknowledgement.
         _=ba_direct_path:send(<<"B">>,<<"outbound">>),
-        ?assertEqual(#{},ba_gossip:connections())
+        ?assertEqual(#{},ba_gossip_heard:connections())
     end).
 
 device_activity_uses_contact_and_signed_river_revision_test() ->
@@ -606,13 +606,13 @@ device_activity_uses_contact_and_signed_river_revision_test() ->
         Sign=fun(Rev) -> ba_gossip_record:sign(C,Author,Key,{Session,Topic,#{<<"text">> => <<"river">>}},Rev) end,
         Old=Sign(now_ms()-61000),
         S1=river(Peer,Old,S),
-        ?assertEqual(#{Peer => recent,Author => stale},ba_gossip:device_activity()),
+        ?assertEqual(#{Peer => recent,Author => stale},ba_gossip_heard:device_activity()),
         S2=river(Peer,Old,S1),
-        ?assertEqual(stale,maps:get(Author,ba_gossip:device_activity())),
+        ?assertEqual(stale,maps:get(Author,ba_gossip_heard:device_activity())),
         S3=river(Peer,Sign(now_ms()-15000),S2),
-        ?assertEqual(aging,maps:get(Author,ba_gossip:device_activity())),
+        ?assertEqual(aging,maps:get(Author,ba_gossip_heard:device_activity())),
         _=river(Peer,Sign(now_ms()),S3),
-        ?assertEqual(recent,maps:get(Author,ba_gossip:device_activity()))
+        ?assertEqual(recent,maps:get(Author,ba_gossip_heard:device_activity()))
     end).
 
 monitor_trace_keeps_new_incoming_gossip_in_arrival_order_test() ->
@@ -626,15 +626,15 @@ monitor_trace_keeps_new_incoming_gossip_in_arrival_order_test() ->
         S2=river(<<"C">>,First,S1),
         S3=river(<<"B">>,Sign(Now-5,<<"stale">>),S2),
         S4=cast({make,self,<<"here">>,false},S3),
-        ?assertEqual([<<"one">>],ba_gossip:recent_trace()),
+        ?assertEqual([<<"one">>],ba_gossip_heard:recent_trace()),
         S5=lists:foldl(fun({Rev,Text},Acc) -> river(<<"B">>,Sign(Rev,Text),Acc) end,S4,
                      lists:zip(lists:seq(Now-3,Now),[<<"two">>,<<"three">>,<<"four">>,<<"five">>])),
-        ?assertEqual([<<"two">>,<<"three">>,<<"four">>,<<"five">>],ba_gossip:recent_trace()),
+        ?assertEqual([<<"two">>,<<"three">>,<<"four">>,<<"five">>],ba_gossip_heard:recent_trace()),
         {noreply,_}=ba_gossip:handle_info({datagram,<<"B">>,<<"invalid">>},S5),
-        ?assertEqual(#{received => 5,last_second => 5,rejected => 1},ba_gossip:trace_stats()),
+        ?assertEqual(#{received => 5,last_second => 5,rejected => 1},ba_gossip_heard:trace_stats()),
         [ets:insert(ba_gossip,{Bucket,At-1000,Count}) ||
             {Bucket,At,Count} <- ets:match_object(ba_gossip,{{trace_ms,'_'},'_','_'})],
-        ?assertEqual(#{received => 5,last_second => 0,rejected => 1},ba_gossip:trace_stats())
+        ?assertEqual(#{received => 5,last_second => 0,rejected => 1},ba_gossip_heard:trace_stats())
     end).
 
 monitor_trace_shows_an_ephemeral_record_once_test() ->
@@ -645,7 +645,7 @@ monitor_trace_shows_an_ephemeral_record_once_test() ->
         Packet=ba_gossip_record:sign(C,Author,Key,{Self,Topic,Value},now_ms()),
         S1=target(<<"B">>,Packet,S),
         _=target(<<"C">>,Packet,S1),
-        ?assertEqual([Topic],ba_gossip:recent_trace())
+        ?assertEqual([Topic],ba_gossip_heard:recent_trace())
     end).
 
 an_introduction_path_does_not_receive_river_traffic_test() ->
@@ -1032,7 +1032,7 @@ simulate(Q,States,Nodes,Links,Agents,Empty,Origin,Sent) ->
                     {noreply,Next}=ba_gossip:handle_info(Event,S),
                     ?assertEqual(0,maps:get(rejected,Next)),Next
             end,
-            #{sent := Total}=ba_gossip:transport_stats(),
+            #{sent := Total}=ba_gossip_heard:transport_stats(),
             More=lists:foldl(fun(_,Acc) ->
                 receive {udp,Port,Wire} ->
                     J=lists:nth(binary_to_integer(Port),Neighbours),
@@ -1102,3 +1102,11 @@ calibration_reference_summary_fits_one_packet_test() ->
     ?assert(byte_size(Packet)=<1090),
     ?assertError(_,Check(Value#{<<"detected">> := 127})),
     ?assertError(_,Check(Value#{<<"arrivals_bin">> := <<0:8,0:32,0:8>>})).
+
+%% A sealed message opens only with the same Session's key and id.
+seal_opens_only_for_its_session_test() ->
+    Key=crypto:strong_rand_bytes(32),Payload=#{<<"kind">> => <<"control">>},
+    Sealed=ba_gossip_seal:seal(Key,<<"session-a">>,Payload),
+    ?assertEqual(Payload,ba_gossip_seal:open(Key,<<"session-a">>,Sealed)),
+    ?assertError(_,ba_gossip_seal:open(Key,<<"session-b">>,Sealed)),
+    ?assertError(_,ba_gossip_seal:open(crypto:strong_rand_bytes(32),<<"session-a">>,Sealed)).

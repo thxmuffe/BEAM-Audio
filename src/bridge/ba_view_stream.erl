@@ -120,7 +120,7 @@ look_session(Send,Id,Kind,Sent) ->
                 Snap=ba_device_state:snapshot(),
                 Viewed=changed(Send,{session,Id},#{type => session,session_id => Id,
                     snapshot => view(public(maps:remove(messages,Snap)))},Sent),
-                AsOf=Viewed#{{expiry,Id} => ba_gossip:view_expiry()},
+                AsOf=Viewed#{{expiry,Id} => ba_gossip_heard:view_expiry()},
                 chat(Send,Id,public(maps:get(messages,Snap,[])),AsOf)
         end
     end) catch Class:Why ->

@@ -92,7 +92,7 @@ command(#{<<"op">> := <<"gossip">>},_,_) ->
 %% Reception, this Device in the Session, the Devices whose gossip came in
 %% (ms ago) and the records gossip refused.
 command(#{<<"op">> := <<"snapshot">>},_,_) ->
-    #{reception => ba_reception:status(),membership => ba_session:status(),heard => ba_gossip:heard(),
+    #{reception => ba_reception:status(),membership => ba_session:status(),heard => ba_gossip_heard:heard(),
       rejected => maps:get(rejected,sys:get_state(ba_session_scope:ref(ba_gossip))),
       node => atom_to_binary(node()),nodes => [atom_to_binary(N) || N <- nodes()],
       children => lists:sort([atom_to_binary(N) || {N,_,_,_} <- supervisor:which_children(ba_device_sup),is_atom(N)])};
@@ -118,8 +118,7 @@ command(#{<<"op">> := <<"attack">>,<<"peer">> := Peer},Id,_) ->
     Now=erlang:system_time(millisecond),
     Forged=ba_gossip_record:sign(Ctx,Id,FakePriv,{Id,<<"playback">>,Facts},Now),
     Uninvited=ba_gossip_record:sign(Ctx#{join := binary:copy(<<"0">>,128)},Stranger,StrangerPriv,{Stranger,<<"playback">>,Facts},Now),
-    Seal=fun(P) -> ba_cose:encrypt0(Key,<<"beamaudio-gossip/v1:",Session/binary>>,
-        ba_cose:encode(#{<<"kind">> => <<"river">>,<<"record">> => {bytes,P}})) end,
+    Seal=fun(P) -> ba_gossip_seal:seal(Key,Session,#{<<"kind">> => <<"river">>,<<"record">> => {bytes,P}}) end,
     Wires=[Seal(Forged),Seal(Uninvited),crypto:strong_rand_bytes(64)],
     [ok=ba_direct_path:send(Peer,W) || W <- Wires],
     #{ok => true};

@@ -1,0 +1,104 @@
+%% How a sealed gossip message reaches other Devices, for ba_gossip: to one
+%% neighbour, to all connected neighbours, through a neighbour that relays
+%% it, or through Reception when there is no direct path. Collection answers
+%% go back the way their request came. Sealing is ba_gossip_seal's; every
+%% send is counted (ba_gossip_heard).
+-module(ba_gossip_send).
+-export([frame/2,control/1,seal/2]).
+-export([send_datagram/2,try_direct/2,send_record/3,send_copies/5,broadcast/4,send_addressed/5,send_path/4,send_setup/3]).
+
+utc() -> erlang:system_time(millisecond).
+
+send_datagram(Peer,Packet) ->
+    counted_send(ba_direct_path:send(Peer,Packet),Packet,Peer).
+%% A direct attempt whose failure is expected, because a fallback follows (a relay
+%% asked for a Device that is not this one's neighbour): only success is counted.
+try_direct(Peer,Packet) ->
+    case ba_direct_path:send(Peer,Packet) of
+        ok -> ba_gossip_heard:transport_count(sent,Packet,Peer),ok;
+        {error,_}=Error -> Error
+    end.
+counted_send(ok,Packet,Peer) -> ba_gossip_heard:transport_count(sent,Packet,Peer),ok;
+counted_send({error,_}=Error,_,_) -> ba_gossip_heard:count_send_error(),Error.
+
+%% Collection replies use the signed request's first-arrival return route.
+%% Unlike general addressed control, there is no neighbour fanout or Reception
+%% fallback for bulk diagnostics. A lost route is a missing report this round.
+send_addressed(To,<<"collect_answer:",Id:32/binary,_/binary>>,#{<<"expires_ms">> := Expires},Packet,
+               #{context := #{session := Session},records := Records}=S) ->
+    case route(To,Session,Id,Expires,Records) of
+        {ok,Via} ->
+            case utc()<Expires of
+                false -> {error,expired_collection};
+                true when Via=:=To -> send_record(To,control(Packet),S);
+                true -> send_record(Via,#{<<"kind">> => <<"relay">>,<<"to">> => {bytes,binary:decode_hex(To)},
+                                         <<"message">> => control(Packet)},S)
+            end;
+        error -> {error,no_collection_route}
+    end;
+send_addressed(To,_,_,Packet,S) -> send_target(To,control(Packet),S).
+
+%% A request is answered up the neighbour it came through; a Watch is renewed, so its answers
+%% need not name the revision this Device holds.
+route(To,Session,Id,Expires,Records) ->
+    case maps:find({To,Session,<<"collect_request:",Id/binary>>},Records) of
+        {ok,#{reply_via := Via,value := #{<<"expires_ms">> := Expires}}} when is_binary(Via) -> {ok,Via};
+        _ -> case maps:find({To,To,<<"watch_graph:",Id/binary>>},Records) of
+                 {ok,#{reply_via := Via}} when is_binary(Via) -> {ok,Via};
+                 _ -> error
+             end
+    end.
+
+broadcast(Kind,From,Record,S) ->
+    Action=case From of undefined -> published;_ -> forwarded end,
+    send_copies(Kind,Action,Record,ba_direct_path:connected()--[From],S).
+
+send_copies(_,_,_,[],_) -> ok;
+send_copies(Kind,Action,#{topic := Topic,packet := Packet},Peers,S) ->
+    Sealed=seal(frame(Kind,Packet),S),
+    ba_gossip_heard:measure_gossip(Action,atom_to_binary(Kind),Topic,Packet,length(Peers)),
+    [send_datagram(Peer,Sealed) || Peer <- Peers],ok.
+
+%% Requests, media signalling and answers retain their addressed path.
+control(Packet) -> frame(control,Packet).
+-type frame_kind() :: river | control | introduce | neighbour | ba_gossip_river:repair_kind().
+-spec frame(frame_kind(),binary()) -> map().
+frame(Kind,Packet) -> #{<<"kind">> => atom_to_binary(Kind),<<"record">> => {bytes,Packet}}.
+send_record(Peer,Frame,S) -> send_datagram(Peer,seal(Frame,S)).
+seal(Payload,#{context := #{session := Session},envelope := Key}) -> ba_gossip_seal:seal(Key,Session,Payload).
+send_reception(To,Payload,S) ->
+    Sealed=seal(Payload,S),
+    counted_send(ba_reception:send(To,<<"session_gossip">>,base64:encode(Sealed)),Sealed,To).
+
+send_path(reception,Peer,Packet,S) -> send_setup(Peer,Packet,S);
+send_path(callback,Peer,Packet,S) ->
+    case send_record(Peer,control(Packet),S) of
+        ok -> S;
+        {error,_} -> send_setup(Peer,Packet,S)
+    end.
+%% An ICE offer generated while the signalling socket is unavailable has
+%% not been sent. Hand off only the latest offer when the socket reopens.
+send_setup(To,Packet,S) ->
+    Pending=maps:get(setup_pending,S,#{}),
+    Next=case send_reception(To,control(Packet),S) of
+        ok -> maps:remove(To,Pending);
+        {error,_} -> Pending#{To => Packet}
+    end,
+    S#{setup_pending => Next}.
+send_target(To,Payload,#{peers := Peers}=S) ->
+    Sealed=seal(Payload,S),
+    case try_direct(To,Sealed) of
+        ok -> ok;
+        {error,_} ->
+            Relays=[P || P <- Peers,P=/=To,ba_direct_path:connected(P)],
+            case ba_direct_path:setting_up(To) orelse Relays=:=[] of
+                true -> send_reception(To,Payload,S);
+                false ->
+                    Wrapped=seal(#{<<"kind">> => <<"relay">>,<<"to">> => {bytes,binary:decode_hex(To)},<<"message">> => Payload},S),
+                    case [send_datagram(P,Wrapped) || P <- Relays] of
+                        [{error,too_large}|_] -> send_reception(To,Payload,S);
+                        _ -> ok
+                    end
+            end
+    end.
+
