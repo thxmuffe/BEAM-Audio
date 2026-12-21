@@ -78,6 +78,31 @@ cancel_login_test() ->
     ?assertEqual(undefined,whereis(ba_assistant)).
 
 session_test_() -> {timeout,30,fun session/0}.
+
+host_identifier_migration_test() ->
+    Pattern= <<"^urn:uuid:[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$">>,
+    Registration=#{<<"client">> => <<"issued">>,<<"subject">> => <<"subject">>},
+    Legacy=#{<<"host">> => <<"old-bare-random-value">>,<<"registrations">> => [Registration],<<"selected">> => 1},
+    try
+        [begin
+            put(saved_host,Initial),
+            Host=#{load => fun() -> get(saved_host) end,store => fun(B) -> put(saved_host,B),ok end,
+                   open => fun(URL) ->
+                       #{query := Q}=uri_string:parse(URL),
+                       F=maps:from_list(uri_string:dissect_query(Q)),
+                       put(opened_host,maps:get(<<"ext_agent_host_id">>,F)),error(test_browser_cancel)
+                   end},
+            Run=fun() -> ba_chatgpt:run(#{<<"action">> => <<"login">>},Host,
+                                       fun(_,_,_,_) -> error(unexpected_network) end) end,
+            ?assertMatch(#{ok := false},Run()),
+            Id=get(opened_host),?assertMatch({match,_},re:run(Id,Pattern)),
+            Saved=json:decode(get(saved_host)),?assertEqual(Id,maps:get(<<"host">>,Saved)),
+            Expected=case Initial of undefined -> [];_ -> [Registration] end,
+            ?assertEqual(Expected,maps:get(<<"registrations">>,Saved)),
+            ?assertMatch(#{ok := false},Run()),?assertEqual(Id,get(opened_host))
+        end || Initial <- [undefined,iolist_to_binary(json:encode(Legacy))]]
+    after erase(saved_host),erase(opened_host) end.
+
 session() ->
     Private=public_key:generate_key({rsa,2048,65537}),
     put(saved,undefined),put(refresh,false),put(deny,false),put(requests,[]),
@@ -121,6 +146,7 @@ session() ->
     ?assertMatch(#{ok := true,text := <<"Signed out.",_/binary>>},Run(<<"status">>,<<>>)),
     ?assertMatch(#{ok := true},Run(<<"login">>,<<>>)),
     Original=json:decode(get(saved)),HostId=maps:get(<<"host">>,Original),
+    ?assertMatch(<<"urn:uuid:",_/binary>>,HostId),
     ?assertEqual(<<"dynamic_agent_client">>,maps:get(<<"client_id">>,get(authorize))),
     ?assertNot(maps:is_key(store,Run(<<"status">>,<<>>))),
     G=maps:get(<<"grant">>,Original),put(saved,iolist_to_binary(json:encode(Original#{<<"grant">> := G#{<<"expires">> := 0}}))),
