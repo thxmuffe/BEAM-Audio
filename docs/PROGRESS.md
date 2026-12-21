@@ -6,6 +6,29 @@ the [five-Device hardware check](PLAN.md#five-simultaneous-broadcasts--2026-12-2
 remain pending. No new per-channel compensation or live `/sync` command
 was implemented in this work.
 
+## Mix level: equal power and a limiter — 2026-12-21
+
+With several broadcasts on air, a listener divided full scale by their count
+(1/N), with a hard clip behind it. 1/N is only right for streams that add
+exactly in phase; different content, or the same content a few milliseconds
+apart (Mac and Mac Web on air with the same music), adds by power, so the mix
+got quieter as broadcasts joined. Measured first through the CLI
+(`cli-mix-level-integration.py`, synth senders and a recording listener):
+two on air were 2.7 dB and four 5.8 dB quieter than one.
+
+Now (`native/audio_engine/core/mix.h`): an equal-power share, 1/sqrt(N),
+ramped as before, and a peak limiter at -1 dBFS in place of the clip,
+instant attack and 100 ms release. The same test now measures +0.3 dB with
+two and +0.8 dB with four, and four sample-aligned sweeps (in phase) peak at
+-6 dBFS. The speaker's `levels` add `limit_cdb`, the limiter's deepest cut
+since the last read, to see how often it acts on real music.
+
+Checked: `test_mix.py` (the limiter holds four in-phase full-scale streams at
+-1 dBFS and lets go after); `cli-mix-level-integration.py`;
+`cli-synth-tones-integration.py` (one stream: tones at -12 dBFS and a flat
+sweep, untouched); `cli-self-listen-integration.py`. Built on macOS only;
+the iPhone and Windows builds use the same file.
+
 ## /ai assistant: every app command, actions only on the owner's word — 2026-12-21
 
 The assistant had three fixed tools (Session graph, start calibration, last

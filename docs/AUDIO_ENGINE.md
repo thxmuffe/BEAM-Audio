@@ -131,6 +131,16 @@ it starts and out before it is stopped or replaced; the engine removes it once
 silent, after at most 300 ms. Gain changes (play/pause) ramp, and so does
 the mixer's share of full scale when a stream joins or leaves.
 
+The mix's level (`core/mix.h`, owner 2026-12-21): each of N streams gets an
+equal-power share, 1/sqrt(N), not 1/N. Streams with different content, or
+the same content a few milliseconds apart, add by power, so the speaker keeps
+one stream's loudness as broadcasts join or leave. Where streams do add in
+phase (the same content sample-aligned, the bass), a peak limiter takes the
+place of a hard clip: it pulls the gain down at once to hold every sample at
+-1 dBFS and lets go over 100 ms; below that it does nothing. The speaker's
+`levels` report the share (`mix_gain_cdb`) and the limiter's deepest cut
+since the last read (`limit_cdb`, 0 when it never acted).
+
 Packets stay 192 frames (4 ms at 48 kHz). Longer packets would cut header
 overhead, but a 24-bit stereo FLAC block that does not compress (noise) is
 nearly raw: 192 frames is about 1.2 kB with headers, at the limit of a safe

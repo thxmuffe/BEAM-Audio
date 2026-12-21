@@ -50,6 +50,7 @@
 #include "recovery.h"
 #include "receiver.h"
 #include "measure.h"
+#include "mix.h"
 #include "../platforms/iOS/ba_feed.h"
 #include "recorder.h"
 #include "term.h"
@@ -198,8 +199,8 @@ struct Engine {
     LocalMeasurement measurement;
     Recorder recorder;  // tests: the mix as the speaker gets it
     static_assert(std::atomic<float>::is_always_lock_free);
-    std::atomic<float> output_gain{1.0f};
-    float mix_gain = 1.0f;  // audio thread only: the ramped share of full scale
+    std::atomic<float> output_gain{1.0f}, output_limit{1.0f};  // the mix's share, its deepest limit
+    Mix mix;  // audio thread only
     std::atomic<uint64_t> callbacks{0}, oversized{0};
     // Where time goes missing (ba_stall.erl shows it in chat): the longest gap
     // between speaker callbacks and between packet-loop turns since the last
@@ -656,7 +657,7 @@ struct Engine {
         if (first && !out_rate.load()) {
             output_level.clear();
             render_last_ns.store(0), render_expected_ns.store(0);
-            output_gain.store(1.0f, std::memory_order_relaxed);
+            output_gain.store(1.0f, std::memory_order_relaxed), output_limit.store(1.0f, std::memory_order_relaxed);
             out_rate.store(shell.start_output());
         }
         for (auto &slot : receivers)
@@ -708,7 +709,7 @@ struct Engine {
         if (keep && !measurement.open && !out_rate.load()) {
             output_level.clear();
             render_last_ns.store(0), render_expected_ns.store(0);
-            output_gain.store(1.0f, std::memory_order_relaxed);
+            output_gain.store(1.0f, std::memory_order_relaxed), output_limit.store(1.0f, std::memory_order_relaxed);
             out_rate.store(shell.start_output());
         }
         bool any = false;
@@ -847,6 +848,8 @@ struct Engine {
             if (auto level = output_level.read(now); !level.is_null()) {
                 const float gain = output_gain.load(std::memory_order_relaxed);
                 level["mix_gain_cdb"] = std::lround(2000.0 * std::log10(gain));
+                // The limiter's deepest cut since the last read; 0 when it never acted.
+                level["limit_cdb"] = std::lround(2000.0 * std::log10(output_limit.exchange(1.0f, std::memory_order_relaxed)));
                 out["speaker"] = std::move(level);
             }
         }
@@ -1152,17 +1155,10 @@ extern "C" void ba_engine_render(float *out, uint32_t frames, uint64_t host_time
         for (auto &slot : e->receivers)
             if (ba::Receiver *s = slot.load(std::memory_order_acquire)) inputs += s->playback().render(out, frames, present, rate);
     }
-    // The mix shares full scale among its streams; a stream joining or leaving
-    // ramps that share instead of stepping it.
-    const float target = inputs > 1 ? 1.0f / float(inputs) : 1.0f;
-    const float step = 1.0f / std::max(1.0f, float(rate) * float(ba::FadeSeconds));
-    float gain = e->mix_gain;
-    for (uint32_t f = 0; f < frames; ++f) {
-        gain = gain < target ? std::min(target, gain + step) : std::max(target, gain - step);
-        for (uint32_t k = 0; k < ba::Channels; ++k) out[f * ba::Channels + k] = std::clamp(out[f * ba::Channels + k] * gain, -1.0f, 1.0f);
-    }
-    e->mix_gain = gain;
-    e->output_gain.store(gain, std::memory_order_relaxed);
+    e->mix.apply(out, frames, ba::Channels, inputs, rate, ba::FadeSeconds);
+    e->output_gain.store(e->mix.share(), std::memory_order_relaxed);
+    const float deepest = e->mix.take_deepest();
+    if (deepest < e->output_limit.load(std::memory_order_relaxed)) e->output_limit.store(deepest, std::memory_order_relaxed);
     e->output_level.sample(out, frames * ba::Channels, ba::host_now_ns());
     e->recorder.push(out, frames, host_time_ns, mapped ? present : -1, rate);
 }
