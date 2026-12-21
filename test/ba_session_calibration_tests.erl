@@ -68,3 +68,55 @@ separate_speaker_test() ->
     #{min := Lo2,max := Hi2}=maps:get(A,ba_session_calibration:offsets(Reflect(round_of(Three,[Bt()|Play(Three)]),C))),
     ?assert(Lo2 < 190.0 andalso Hi2 > 190.0 andalso Lo2 < Hi2),
     ?assert(abs(maps:get(A,ba_session_calibration:offsets(Reflect(round_of(Five,[Bt()|Play(Five)]),C)))-190.0) =< 1.0).
+
+%% Native and Web can share a Bluetooth speaker and the laptop's microphone.
+%% With only two physical microphone positions every default output is a
+%% range, but the measured secondary onboard outputs still provide a reference.
+all_defaults_separate_test() ->
+    [Native,Web,Mac]=[binary:copy(<<L>>,64) || L <- "ABC"],
+    Mics=#{Native => {{0,0,0},3.0},Web => {{0,0,0},8.0},Mac => {{3,0,0},2.0}},
+    Speaker={1,1,0},
+    Outputs=[{1,Native,1,false,Speaker,300.0},{2,Native,2,true,{0,0,0},10.0},
+             {3,Web,1,false,Speaker,300.0},{4,Web,2,true,{0,0,0},10.0},
+             {5,Mac,1,false,{2,1,0},80.0},{6,Mac,2,true,{3,0,0},10.0}],
+    Round=round_of(Mics,Outputs),
+    Got=ba_session_calibration:offsets(Round),
+    ?assertEqual(3,map_size(Got)),
+    #{min := Lo,max := Hi,estimate := N}=maps:get(Native,Got),
+    #{estimate := W}=maps:get(Web,Got),
+    ?assert(Lo =< 290.0 andalso Hi >= 290.0),
+    ?assert(abs(N-W) =< 0.1),
+    ?assert(abs(N-290.0) =< 15/0.343/2+0.1),
+    %% Recomputing from Web's microphone yields the same corrections, without
+    %% borrowing any saved correction or previously successful round.
+    [WebRead]=[P || #{device := D}=P <- maps:get(peers,Round),D=:=Web],
+    AsWeb=Round#{device := Web,pairs := [P#{detected => true} || P <- maps:get(pairs,WebRead)],
+                 peers := [#{device => Native,pairs => maps:get(pairs,Round)}|
+                           [P || #{device := D}=P <- maps:get(peers,Round),D=/=Web]]},
+    ?assertEqual(Got,ba_session_calibration:offsets(AsWeb)),
+    automatic_correction(AsWeb,W),
+    ?assertEqual(#{},ba_session_calibration:offsets(Round#{pairs := [P#{detected => false} || P <- maps:get(pairs,Round)],peers := []})).
+
+automatic_correction(Round,Expected) ->
+    Id = <<"test-round">>,
+    Arrivals=fun(Pairs) -> [[maps:get(slot,P),round(maps:get(arrival_ms,P)*1000),40] || P <- Pairs] end,
+    Peers=#{Id => maps:from_list([{maps:get(device,P),Arrivals(maps:get(pairs,P))} || P <- maps:get(peers,Round)])},
+    Result={Round#{round => Id},Peers},
+    Old=os:getenv("BA_STATE_DIR"),
+    Base=case os:getenv("TEMP") of false -> "/tmp";Temp -> Temp end,
+    Dir=filename:join(Base,"ba-calibration-offset-"++integer_to_list(erlang:unique_integer([positive]))),
+    ok=file:make_dir(Dir),os:putenv("BA_STATE_DIR",Dir),{ok,_}=ba_settings:start_link(),
+    try
+        ok=ba_settings:put(output_correction_ms,0),
+        ok=ba_session_calibration:apply_offsets(Result),
+        ?assert(abs(ba_audio_engine:output_correction_ms()-Expected) =< 0.1),
+        ?assertEqual(Id,ba_settings:get(output_correction_round,null)),
+        %% Refreshing the same round replaces the correction, never adds it.
+        ok=ba_session_calibration:apply_offsets(Result),
+        ?assert(abs(ba_audio_engine:output_correction_ms()-Expected) =< 0.1),
+        gen_server:stop(ba_settings),{ok,_}=ba_settings:start_link(),
+        ?assert(abs(ba_audio_engine:output_correction_ms()-Expected) =< 0.1)
+    after
+        gen_server:stop(ba_settings),file:del_dir_r(Dir),
+        case Old of false -> os:unsetenv("BA_STATE_DIR");_ -> os:putenv("BA_STATE_DIR",Old) end
+    end.
