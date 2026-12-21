@@ -6,6 +6,54 @@ the [five-Device hardware check](PLAN.md#five-simultaneous-broadcasts--2026-12-2
 remain pending. No new per-channel compensation or live `/sync` command
 was implemented in this work.
 
+## iPhone: why the microphone would not open — 2026-12-22
+
+In the night's rounds both iPhones sometimes dropped out with "iOS would not
+open the microphone; another app may be using it". With their screens
+unlocked and OpenSound in front, all five Devices took part: iOS starts
+recording only while the app is in front. The message was a guess: iOS's own
+error was thrown away (`try?` in `IOSAudioSession.swift`).
+
+Now the iPhone keeps iOS's reason and says it plainly, for calibration and
+for any microphone or speaker start:
+- in the background (`cannotStartRecording`, `cannotInterruptOthers`): "Open
+  OpenSound on this iPhone: iOS starts the microphone only while the app is
+  in front";
+- a call or another app with priority (`insufficientPriority`): said so;
+- anything else: iOS's own description and code;
+- no permission: the Settings hint, as before.
+
+Checked: the engine shell and the Swift file compile for the app and the
+broadcast extension (`-fsyntax-only`, `swiftc -typecheck`). Not yet seen on an
+iPhone: needs `deploy --ios`, then a round with one iPhone locked.
+
+## Gossip: a small front and its parts — 2026-12-22
+
+`ba_gossip.erl` was 679 lines doing five jobs. It is now 330: the front the
+rest of the system calls, grouped as records this Device makes, kept
+promises, reads, and membership's calls, plus the process that holds the
+state and makes this Device's own records. Its header lists every part:
+
+- `ba_gossip_table`: the records held (newest per author, subject, topic),
+  expiry, bans; reads from any process through ETS.
+- `ba_gossip_receive`: a sealed message opened, its record checked, kept,
+  handed on and forwarded; rejections counted.
+- `ba_gossip_introduction`: neighbour searches, a few hops out.
+- `ba_gossip_promises`: kept promises: not kept, lapsed.
+- `ba_gossip_store`: now also saves this Device's own records and puts them
+  back (was in `ba_gossip`).
+
+`response_setting/2` was the only streams word in gossip; it is now the
+general `observe/4`, an observation with the revision the caller chose.
+Callers are unchanged: the front keeps every public name. Nothing on the wire
+changed.
+
+Checked: 494 unit tests; CLI and session tests `cli-session`,
+`cli-session-memory`, `session-gossip`, `session-membership`,
+`session-privileges`, `cli-chat-lines`, `cli-config`; layer check (127
+modules, 0 upward calls), naming check, xref (no undefined calls). Not run:
+audio tests, held while you calibrated.
+
 ## Chat: long lines in parts, assistant replies as debug lines — 2026-12-22
 
 - **Long lines.** A Chat line may now be up to 12800 bytes. One that does not

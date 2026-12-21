@@ -1,7 +1,10 @@
+%% A Device's own word, saved: its promises and the Session settings it wrote
+%% are kept on disk per Session and put back when that Session starts again.
 %% One file writer per Session slot. Signing and forwarding never wait for disk.
 -module(ba_gossip_store).
 -behaviour(gen_server).
 -export([start_link/0,restore/1,remember/4,forget/1,flush/0]).
+-export([remembered/1,save/3,put_back/1]).
 -export([init/1,handle_call/3,handle_cast/2,handle_info/2]).
 
 -define(OWN_SESSIONS,32).
@@ -61,3 +64,28 @@ persist(_,Next) -> save(Next).
 save(Next) ->
     try ba_device_store:save(gossip_own,Next)
     catch _:Reason -> {error,Reason} end.
+
+%% ---- Own records, inside the gossip process -------------------------------------------
+%% A Device remembers its own word: its promises and the Session settings it
+%% wrote (topics that never expire and are not addressed to one Device) are
+%% saved and put back, signed as they were, when its Session starts again. A
+%% newer record from anyone still wins. Records by others are not saved.
+remembered(#{subject := Kind,lifetime := Life}=Definition) ->
+    maps:get(remember,Definition,Life=:=infinity andalso Kind=/=device).
+save(Key,Packet,#{context := #{session := Session}}) ->
+    remember(Session,key_id(Key),Packet,erlang:system_time(millisecond)).
+put_back(#{id := Id,context := #{session := Session}=C}=S) ->
+    Saved=try restore(Session) catch _:_ -> #{} end,
+    Restored=maps:fold(fun(_,Packet,Acc) ->
+        case ba_gossip_record:check(Packet,C,erlang:system_time(millisecond)) of
+            {ok,#{author := Id,subject := Subj,topic := Topic}=Record} ->
+                case remembered(ba_gossip_record:topic(Topic)) of
+                    true -> ba_gossip_table:store({Id,Subj,Topic},Record#{packet => Packet},Acc);
+                    false -> Acc
+                end;
+            _ -> Acc
+        end
+    end,S,Saved),
+    [gen_server:cast(ba_session_scope:ref(ba_session),gossip_changed) || map_size(Saved)>0],
+    Restored.
+key_id(Key) -> binary:encode_hex(binary:part(crypto:hash(sha256,term_to_binary(Key)),0,16)).

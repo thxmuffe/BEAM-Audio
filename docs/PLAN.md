@@ -150,9 +150,16 @@ Gemini's remaining notes (below, "Later") are done inside steps 2 and 3.
    parameters. The bridges' gates, the CLI and the /ai assistant's index
    come from it; methods are atoms past the edge; handlers follow in the
    table's order.
-2. Gossip's public face: the record store, delivery styles and kept
-   promises as their own modules behind a small front; `response_setting`
-   moves to streams.
+2. done 2026-12-22: gossip's public face. `ba_gossip` is the front the
+   rest of the system calls (330 lines, was 679), grouped as records this
+   Device makes, kept promises, reads, and membership's calls; the process
+   holds the state. The parts: `ba_gossip_table` (records held, reads from
+   any process), `ba_gossip_receive` (what arrives), `ba_gossip_introduction`
+   (neighbour searches), `ba_gossip_promises` (not kept, renewed, lapsed);
+   own records saved to disk joined `ba_gossip_store`. `response_setting/2`
+   became the general `observe/4` (a chosen revision). *Left:* the response
+   setting itself is still Session membership's (`ba_session_records`,
+   `ba_response_setting`); moving it to streams is its own step.
 3. A shared helper for the CLI integration tests, so each reads as its
    scenario.
 4. `engine.cpp`: the commands from Erlang, the real-time path and the

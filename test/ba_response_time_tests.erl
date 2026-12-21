@@ -33,14 +33,14 @@ fast_and_safe_selections_write_the_margin_test() ->
             {ok,Next}=ba_response_setting:select(#{<<"selection">> => Mode},S),
             {350,true,Revision,true}=ba_response_setting:setting(Next),
             ?assertMatch({_,_,Percent},ba_response_setting:control(Next)),
-            receive {'$gen_cast',{response_setting,#{<<"response_ms">> := 350,<<"automatic">> := true}=Body,Revision}} ->
+            receive {'$gen_cast',{make,session,<<"response_setting">>,#{<<"response_ms">> := 350,<<"automatic">> := true}=Body,Revision}} ->
                 ?assertEqual(Percent=/=100,is_map_key(<<"margin">>,Body)),
                 ?assertEqual(Percent,maps:get(<<"margin">>,Body,100))
             after 100 -> error({setting_not_written,Mode}) end,
             {ok,Repeated}=ba_response_setting:select(#{<<"selection">> => Mode},Next),
             {350,true,NewRevision,true}=ba_response_setting:setting(Repeated),
             ?assert(NewRevision>Revision),
-            receive {'$gen_cast',{response_setting,#{<<"response_ms">> := 350,<<"automatic">> := true},NewRevision}} -> ok
+            receive {'$gen_cast',{make,session,<<"response_setting">>,#{<<"response_ms">> := 350,<<"automatic">> := true},NewRevision}} -> ok
             after 100 -> error({repeated_selection_not_written,Mode}) end
         end || {Mode,Percent} <- [{<<"fast">>,50},{<<"safe">>,200},{<<"automatic">>,100}]]
     after unregister(ba_gossip),ungraph() end.
@@ -270,7 +270,7 @@ automatic_selection_always_writes_a_fresh_revision_at_the_response_time_in_force
                 settings => #{<<"response_setting">> => {1,#{<<"response_ms">> => Ms,<<"automatic">> => Auto}}}},
             {ok,Next}=ba_response_setting:select(#{<<"selection">> => <<"automatic">>},S),
             ?assertMatch({Ms,true,_,true},ba_response_setting:setting(Next)),
-            receive {'$gen_cast',{response_setting,#{<<"response_ms">> := Ms,<<"automatic">> := true},_}} -> ok
+            receive {'$gen_cast',{make,session,<<"response_setting">>,#{<<"response_ms">> := Ms,<<"automatic">> := true},_}} -> ok
             after 100 -> error(automatic_was_not_recalibrated) end
         end || {Ms,Auto} <- [{350,false},{1500,true},{400,true}]]
     after unregister(ba_gossip),ungraph() end.

@@ -563,7 +563,7 @@ ba_device_sup                     rest_for_one: later children depend on earlier
 └─ ba_sessions_sup                one_for_all: both restart together
    ├─ ba_session_trees_sup        one_for_one; one tree per open Session
    │  └─ ba_session_sup <id>      one_for_one
-   │     ├─ ba_gossip_store       records kept for this Session
+   │     ├─ ba_gossip_store       this Device's own records, saved for this Session
    │     ├─ ba_reception          mailbox and routing for this Session
    │     ├─ ba_join               joining; starts the runtime below
    │     └─ ba_session_runtime_sup   rest_for_one, stops when ba_session ends

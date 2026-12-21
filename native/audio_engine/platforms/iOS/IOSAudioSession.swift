@@ -47,9 +47,45 @@ private final class EngineSessionToken {
 /// can reject an unapproved request immediately and move on to other commands.
 @_cdecl("ba_engine_audio_acquire")
 func baEngineAudioAcquire(_ microphone: Bool, _ mixing: Bool) -> UnsafeMutableRawPointer? {
-    guard !microphone || AVAudioApplication.shared.recordPermission == .granted else { return nil }
-    guard let token = try? IOSAudioSession.shared.acquire(microphone: microphone, mixing: mixing) else { return nil }
-    return Unmanaged.passRetained(EngineSessionToken(token)).toOpaque()
+    guard !microphone || AVAudioApplication.shared.recordPermission == .granted else {
+        acquireFailure.set("microphone unavailable; allow OpenSound in Settings > Privacy & Security > Microphone")
+        return nil
+    }
+    do {
+        let token = try IOSAudioSession.shared.acquire(microphone: microphone, mixing: mixing)
+        return Unmanaged.passRetained(EngineSessionToken(token)).toOpaque()
+    } catch {
+        acquireFailure.set(plain(error, microphone: microphone))
+        return nil
+    }
+}
+/// Why the last acquire failed, in words for the person, for the shell's error.
+@_cdecl("ba_engine_audio_failure")
+func baEngineAudioFailure(_ buffer: UnsafeMutablePointer<CChar>, _ size: Int) {
+    let text = Array(acquireFailure.get().utf8CString.prefix(size - 1)) + [0]
+    text.withUnsafeBufferPointer { buffer.update(from: $0.baseAddress!, count: text.count) }
+}
+private final class Failure {
+    private let lock = NSLock()
+    private var text = ""
+    func set(_ value: String) { lock.lock(); text = value; lock.unlock() }
+    func get() -> String { lock.lock(); defer { lock.unlock() }; return text }
+}
+private let acquireFailure = Failure()
+/// iOS refuses to start recording, or to take the audio from other apps, while
+/// this app is in the background: the person has to open it. Anything else is
+/// iOS's own words.
+private func plain(_ error: Error, microphone: Bool) -> String {
+    let code = AVAudioSession.ErrorCode(rawValue: (error as NSError).code)
+    switch code {
+    case .cannotStartRecording?, .cannotInterruptOthers?:
+        return "Open OpenSound on this iPhone: iOS starts the \(microphone ? "microphone" : "speaker") only while the app is in front"
+    case .insufficientPriority?:
+        return "a phone call or another app is using the iPhone's audio"
+    default:
+        let e = error as NSError
+        return "iOS would not open the \(microphone ? "microphone" : "speaker"): \(e.localizedDescription) (\(e.code))"
+    }
 }
 @_cdecl("ba_engine_audio_release")
 func baEngineAudioRelease(_ pointer: UnsafeMutableRawPointer?) {

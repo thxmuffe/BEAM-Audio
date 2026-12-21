@@ -33,6 +33,13 @@
 // mixing: other apps keep playing (needed while their audio is broadcast).
 extern "C" void *ba_engine_audio_acquire(bool microphone, bool mixing);
 extern "C" void ba_engine_audio_release(void *);
+extern "C" void ba_engine_audio_failure(char *buffer, long size);
+// Why the last ba_engine_audio_acquire failed, in words for the person.
+static std::string audio_failure() {
+    char text[256] = {0};
+    ba_engine_audio_failure(text, sizeof(text));
+    return text;
+}
 
 namespace {
 uint64_t host_ns(uint64_t ticks) {
@@ -311,7 +318,7 @@ class IOSShell final : public ba::Shell {
 
     uint32_t start_output() override {
         session_ = ba_engine_audio_acquire(false, BA_BROADCAST_ENGINE_HOST);
-        if (!session_) throw std::runtime_error("audio session could not be activated");
+        if (!session_) throw std::runtime_error(audio_failure());
         follow_route();
         std::lock_guard<std::mutex> lock(units_);
         AVAudioSession *session = AVAudioSession.sharedInstance;
@@ -361,9 +368,7 @@ class IOSShell final : public ba::Shell {
 #if BA_BROADCAST_ENGINE_HOST
             throw std::runtime_error("the microphone cannot be used while ON AIR: the broadcast extension runs this iPhone's audio engine. Stop ON AIR to use it");
 #else
-            if (AVAudioApplication.sharedInstance.recordPermission != AVAudioApplicationRecordPermissionGranted)
-                throw std::runtime_error("microphone unavailable; allow OpenSound in Settings > Privacy & Security > Microphone");
-            throw std::runtime_error("iOS would not open the microphone; another app may be using it");
+            throw std::runtime_error(audio_failure());
 #endif
         }
         follow_route();

@@ -17,7 +17,7 @@ rename(Name) -> gen_server:call(ba_session_scope:ref(ba_session),{rename,Name}).
 write(<<"response_setting">>=Topic,Value,#{settings := Settings}=S) ->
     Previous=case setting(Topic,S) of undefined -> 0;{At,_} -> At end,
     Rev=max(erlang:system_time(millisecond),Previous+1),
-    ba_gossip:response_setting(Value,Rev),
+    ba_gossip:observe(session,Topic,Value,Rev),
     S#{settings := Settings#{Topic => {Rev,Value}}};
 write(Topic,Value,#{settings := Settings}=S) ->
     ba_gossip:observe(session,Topic,Value),

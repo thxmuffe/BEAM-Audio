@@ -1,0 +1,195 @@
+%% What arrives: a sealed message from a neighbour (UDP) or through
+%% Reception, opened, its record checked, kept if its topic is kept, handed to
+%% the part that owns its meaning (ba_gossip_events) and passed on as its
+%% delivery says. Anything that fails a check is counted as rejected and
+%% dropped. Runs inside the gossip process, on its state.
+-module(ba_gossip_receive).
+-export([datagram/4,rejected/1,forget_neighbour/2]).
+
+%% The gossip state after one sealed message from Peer.
+datagram(Via,Peer,Sealed,S) ->
+    ba_gossip_heard:transport_count(received,Sealed,Peer),
+    decode_datagram(Via,Peer,Sealed,S).
+
+decode_datagram(Via,Peer,Sealed,#{context := #{session := Session},envelope := Key}=S) ->
+    try ba_gossip_seal:open(Key,Session,Sealed) of
+        Payload ->
+            Next=receive_packet(Via,Peer,Payload,S),
+            %% A valid packet proves contact with its delivering peer.
+            %% Forwarded records contribute separately to author activity.
+            case maps:get(rejected,Next)=:=maps:get(rejected,S) of
+                true ->
+                    Route=case Via of reception -> server;udp -> ba_direct_path:route(Peer) end,
+                    ba_gossip_heard:remember_message(Peer,Route);
+                false -> ok
+            end,
+            Next
+    catch _:_ -> rejected(S) end;
+decode_datagram(_,_,_,S) -> rejected(S).
+
+receive_packet(udp,Peer,#{<<"kind">> := Kind,<<"record">> := Data}=M,#{banned := B}=S)
+        when map_size(M)=:=2,is_binary(Data),byte_size(Data)>0,(byte_size(Data) rem 16=:=0 orelse Kind=:= <<"fold">>),
+             not is_map_key(Peer,B),
+             ((Kind=:= <<"digest">> andalso byte_size(Data)=:=16) orelse
+              (Kind=:= <<"offer">> andalso byte_size(Data)=<1024) orelse
+              (Kind=:= <<"want">> andalso byte_size(Data)=<128) orelse
+              (Kind=:= <<"fold">> andalso byte_size(Data)=<256) orelse
+              (Kind=:= <<"announce">> andalso byte_size(Data)=<1024) orelse
+              (Kind=:= <<"prune">> andalso byte_size(Data) rem 32=:=0 andalso byte_size(Data)=<1024)) ->
+    case lists:member(Peer,ba_direct_path:connected()) of
+        %% A sealed check from a connected Device is hearing it, even when nothing else is published.
+        %% The guard above admits only the six literal repair names.
+        true -> heard_from(Peer,ba_gossip_river:repair(binary_to_existing_atom(Kind),Data,Peer,S));
+        false -> rejected(S)
+    end;
+receive_packet(udp,Peer,#{<<"kind">> := <<"river">>,<<"record">> := Packet}=M,S) when map_size(M)=:=2 ->
+    accept(river,Peer,Packet,S);
+receive_packet(udp,Peer,#{<<"kind">> := <<"introduce">>,<<"record">> := Packet,<<"hops">> := Hops}=M,S)
+        when map_size(M)=:=3,is_integer(Hops),Hops>=0 ->
+    accept({introduce,Hops},Peer,Packet,S);
+receive_packet(udp,Peer,#{<<"kind">> := <<"neighbour">>,<<"record">> := Packet}=M,S) when map_size(M)=:=2 ->
+    accept(neighbour,Peer,Packet,S);
+receive_packet(_,Peer,#{<<"kind">> := <<"control">>,<<"record">> := Packet}=M,S) when map_size(M)=:=2 ->
+    accept(control,Peer,Packet,S);
+receive_packet(udp,Peer,#{<<"kind">> := <<"relay">>,<<"to">> := Raw,
+        <<"message">> := #{<<"kind">> := <<"control">>,<<"record">> := Packet}=Inner}=M,S)
+        when map_size(M)=:=3,map_size(Inner)=:=2,is_binary(Raw),byte_size(Raw)=:=32 ->
+    accept({relay,binary:encode_hex(Raw)},Peer,Packet,S);
+receive_packet(_,_,_,S) -> rejected(S).
+
+accept(Channel,Peer,Packet,#{context := C}=S) ->
+    Now=utc(),
+    case checked_record(Channel,Packet,C,Now,S) of
+        %% A banned Device is heard by nobody: not its records, requests or path setup.
+        {ok,#{author := Author}} when Author=/=map_get(id,S) andalso is_map_key(Author,map_get(banned,S)) ->
+            rejected(S);
+        {ok,#{topic := Topic}=Record} ->
+            Definition=ba_gossip_record:topic(Topic),
+            Next=receive_record(Channel,ba_gossip_record:delivery(Definition),Peer,Packet,Record,Definition,S),
+            case maps:get(rejected,Next)=:=maps:get(rejected,S) of
+                true ->
+                    ba_gossip_heard:measure_received(Channel,Record,Packet,S),
+                    ba_gossip_heard:trace_received(Record,S);
+                false -> ok
+            end,
+            Next;
+        error -> rejected(S)
+    end.
+
+%% The river delivers byte-identical copies through several neighbours.
+%% Reuse verification only for the exact packet still retained in this Session.
+checked_record(river,Packet,_,Now,#{river_packets := Packets,records := Records}) when is_map_key(Packet,Packets) ->
+    Record=maps:get(maps:get(Packet,Packets),Records),
+    case ba_gossip_record:valid_time(Record,Now) of
+        true -> {ok,Record};
+        false -> error
+    end;
+checked_record(_,Packet,C,Now,_) -> ba_gossip_record:check(Packet,C,Now).
+
+receive_record(river,river,Peer,Packet,Record,Definition,S) ->
+    receive_local(Peer,Packet,Record,Definition,undefined,heard_from(Peer,S));
+receive_record(control,setup,Peer,Packet,#{subject := Id,author := Peer}=Record,Definition,#{id := Id}=S) ->
+    receive_local(Peer,Packet,Record,Definition,reception,S);
+receive_record(control,path,Peer,Packet,#{subject := Id}=Record,Definition,#{id := Id}=S) ->
+    receive_local(Peer,Packet,Record,Definition,undefined,heard_from(Peer,S));
+receive_record({relay,Id},path,Peer,Packet,#{subject := Id}=Record,Definition,#{id := Id}=S) ->
+    receive_local(Peer,Packet,Record,Definition,undefined,heard_from(Peer,S));
+receive_record({relay,To},path,_,Packet,#{subject := To,topic := Topic,value := Value},_,S) ->
+    _=case Topic of
+        <<"collect_answer:",_/binary>> -> ba_gossip_send:send_addressed(To,Topic,Value,Packet,S);
+        _ -> ba_gossip_send:try_direct(To,ba_gossip_send:seal(ba_gossip_send:control(Packet),S))
+    end,S;
+receive_record(neighbour,neighbours,Peer,Packet,#{author := Peer,subject := Id}=Record,Definition,#{id := Id}=S) ->
+    receive_local(Peer,Packet,Record,Definition,undefined,S);
+receive_record(neighbour,neighbours,Peer,Packet,#{author := Peer,subject := Peer}=Record,Definition,S) ->
+    case ba_direct_path:connected(Peer) of
+        true -> receive_local(Peer,Packet,Record,Definition,undefined,heard_from(Peer,S));
+        false -> rejected(S)
+    end;
+receive_record({introduce,Hops},introduction,Peer,Packet,Record,_,S) ->
+    case Hops=<ba_gossip_introduction:max_hops() of
+        true -> ba_gossip_introduction:heard(Peer,Hops,Packet,Record,S);
+        false -> rejected(S)
+    end;
+receive_record(_,_,_,_,_,_,S) -> rejected(S).
+
+receive_local(Peer,Packet,Record,Definition,Via,S) ->
+    case ba_gossip_record:retained(Definition) of
+        true -> keep(Peer,Packet,Record,Definition,Via,S);
+        false -> ba_gossip_events:deliver(Record,Via),S
+    end.
+
+%% Store before delivery or forwarding so that duplicates do not act twice.
+keep(Peer,Packet,#{author := A,subject := Subj,topic := Topic,revision := Rev}=Record,Definition,Via,#{records := R}=S) ->
+    Key={A,Subj,Topic},
+    case maps:find(Key,R) of
+        {ok,#{packet := Packet}} when is_map_key(Packet,map_get(deferred,S)) ->
+            Pending=maps:get(deferred,S),
+            S#{deferred := Pending#{Packet := lists:delete(Peer,maps:get(Packet,Pending))}};
+        {ok,#{revision := Rev}} -> ba_gossip_river:prune_duplicate(Peer,Record,Definition,S);
+        {ok,#{revision := Old}} when Old>Rev -> S;
+        _ ->
+            %% The first accepted request defines a loop-free reverse path.
+            Routed=case maps:is_key(route,Definition) of true -> Record#{reply_via => Peer};false -> Record end,
+            Stored=ba_gossip_table:store(Key,Routed#{packet => Packet},S),
+            applied(Peer,Key,Packet,Record,Definition,Via,Stored)
+    end.
+
+applied(_,_,_,#{author := Id},_,_,#{id := Id}=S) -> S;
+applied(Peer,Key,Packet,#{author := Author,subject := Subj,revision := Rev}=Record,Definition,Via,#{id := Id}=S) ->
+    Delivery=ba_gossip_record:delivery(Definition),
+    [ba_gossip_heard:remember_river_activity(Author,Rev) || Delivery=:=river],
+    case {Delivery,ba_gossip_record:forwarding(Definition)} of
+        {river,until_handled} ->
+            [ba_gossip_events:consider(Record,Peer) || ba_gossip_river:should_forward(Record,Definition)],S;
+        {_,_} ->
+            Next=case Delivery of
+                river ->
+                    case ba_gossip_river:should_forward(Record,Definition) of
+                        true -> ba_gossip_river:forward_river(Peer,Record#{packet => Packet},Definition,S);
+                        false -> S
+                    end;
+                neighbours -> remember_neighbour(Peer,Key,S);
+                _ -> S
+            end,
+            [ba_gossip_events:deliver(Record#{from => Peer},Via) ||
+                (maps:get(subject,Definition)=/=device orelse Subj=:=Id),for_now(Definition,Rev,S)],
+            Next
+    end.
+
+%% A request or playback step signed before this Session runtime began is
+%% not for it.
+for_now(Definition,Rev,S) ->
+    case maps:get(now_only,Definition,false) of
+        true -> Rev>=maps:get(started,S,0);
+        false -> true
+    end.
+
+heard_from(Peer,S) ->
+    case ba_direct_path:connected(Peer) of true -> record_heard(Peer,S);false -> S end.
+record_heard(Peer,#{heard := Heard}=S) ->
+    ets:insert(ba_gossip_table:table(),{{heard,Peer},mono()}),
+    case maps:is_key(Peer,Heard) of
+        true -> S;
+        false ->
+            gen_server:cast(ba_session_scope:ref(ba_session),{encountered,Peer,0}),
+            S#{heard := Heard#{Peer => true}}
+    end.
+
+remember_neighbour(Peer,Key,#{neighbour_records := Neighbours}=S) ->
+    Keys=ordsets:add_element(Key,maps:get(Peer,Neighbours,[])),
+    S#{neighbour_records := Neighbours#{Peer => Keys}}.
+
+forget_neighbour(Peer,#{neighbour_records := Neighbours,records := Records,heard := Heard}=S) ->
+    Keys=maps:get(Peer,Neighbours,[]),
+    Table=ba_gossip_table:table(),
+    [ets:delete(Table,Key) || Key <- [{heard,Peer}|Keys]],
+    ba_gossip_events:path_closed(Peer),
+    S#{neighbour_records := maps:remove(Peer,Neighbours),records := maps:without(Keys,Records),
+       heard := maps:remove(Peer,Heard)}.
+rejected(S) ->
+    ba_gossip_heard:count_rejected(),
+    S#{rejected := maps:get(rejected,S)+1}.
+
+mono() -> erlang:monotonic_time(millisecond).
+utc() -> erlang:system_time(millisecond).

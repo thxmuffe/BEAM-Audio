@@ -978,7 +978,7 @@ reconnect_repairs_missed_setting_test() ->
         end,
         %% A delayed gossip mailbox must sign the revision the session cached.
         Rev=erlang:system_time(millisecond)-50,
-        First=cast({response_setting,#{<<"response_ms">> => 350,<<"automatic">> => false},Rev},Origin),
+        First=cast({make,session,Topic,#{<<"response_ms">> => 350,<<"automatic">> => false},Rev},Origin),
         {<<"B">>,#{<<"record">> := Old}}=udp(),
         Receiver=river(<<"B">>,Old,Origin#{id := <<"receiver">>}),
         ets:delete(ba_direct_path,{neighbour,<<"B">>}),
