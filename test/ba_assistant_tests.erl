@@ -13,15 +13,21 @@ messages_test() ->
     [?assertThrow({ai,_},ba_assistant:messages(T)) || T <-
         [[],[#{<<"role">> => <<"system">>,<<"content">> => <<"x">>}],
          [#{<<"role">> => <<"assistant">>,<<"content">> => <<"x">>}],
-         [#{<<"role">> => <<"user">>,<<"content">> => binary:copy(<<"a">>,32769)}],
-         lists:duplicate(14,?USER),not_a_list]].
+         [#{<<"role">> => <<"user">>,<<"content">> => binary:copy(<<"a">>,65537)}],
+         lists:duplicate(41,?USER),not_a_list]].
 
+%% The page's spec names the tools; a call returns its arguments for the page
+%% to run (the Device checks them again).
 tools_test() ->
-    Call=fun(N,A) -> #{<<"function">> => #{<<"name">> => N,<<"arguments">> => A}} end,
-    ?assertEqual([<<"start_calibration">>],ba_assistant:tools([Call(<<"start_calibration">>,<<"{}">>)])),
-    [?assertThrow({ai,_},ba_assistant:tools(C)) || C <-
-        [[Call(<<"start_calibration">>,<<"{\"x\":1}">>)],[Call(<<"send">>,<<"{}">>)],
-         lists:duplicate(4,Call(<<"get_session_graph">>,<<"{}">>)),[#{}]]].
+    Spec=ba_assistant:spec(#{<<"spec">> => ba_assistant_tools:spec()}),
+    ?assertMatch([#{<<"type">> := <<"function">>,<<"function">> := #{<<"name">> := <<"device">>}}|_],ba_assistant:chat_tools(Spec)),
+    ?assertEqual([#{<<"name">> => <<"device">>,<<"arguments">> => #{<<"method">> => <<"snapshot">>,<<"params">> => #{}}}],
+                 ba_assistant:tools([{<<"device">>,<<"{\"method\":\"snapshot\",\"params\":{}}">>}],Spec)),
+    [?assertThrow({ai,_},ba_assistant:tools(C,Spec)) || C <-
+        [[{<<"device">>,<<"[1]">>}],[{<<"device">>,<<"not json">>}],[{<<"shell">>,<<"{}">>}],
+         lists:duplicate(5,{<<"wait_for_chat">>,<<"{\"seconds\":1}">>}),[]]],
+    ?assertEqual([],maps:get(tools,ba_assistant:spec(#{}))),
+    ?assertThrow({ai,_},ba_assistant:spec(#{<<"spec">> => #{<<"instructions">> => <<"x">>,<<"tools">> => [#{}]}})).
 
 callback_test() ->
     Req=fun(Path,Host) -> <<"GET ",Path/binary," HTTP/1.1\r\nHost: ",Host/binary,"\r\n\r\n">> end,

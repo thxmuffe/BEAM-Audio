@@ -3,7 +3,7 @@
 -module(ba_chatgpt).
 -export([run/2]).
 -ifdef(TEST).
--export([run/3,callback/3,identity/4,grant/2,payload/3,completed/1]).
+-export([run/3,callback/3,identity/4,grant/2,payload/4,completed/2]).
 -endif.
 -include_lib("public_key/include/public_key.hrl").
 -define(ISSUER,<<"https://auth.openai.com">>).
@@ -24,9 +24,9 @@ run(Request,Host,HTTP) ->
                 end,
                 State=host_state(SavedState),
                 Result=action(maps:get(<<"action">>,Request,<<>>),maps:get(<<"argument">>,Request,<<>>),
-                              maps:get(<<"turns">>,Request,[]),State,Host,HTTP),
+                              {maps:get(<<"turns">>,Request,[]),ba_assistant:spec(Request)},State,Host,HTTP),
                 case Result of
-                    {tools,Names} -> #{ok => true,text => <<>>,tools => Names};
+                    {tools,Calls} -> #{ok => true,text => <<>>,tools => Calls};
                     Text -> #{ok => true,text => Text,tools => []}
                 end
             catch
@@ -98,9 +98,10 @@ action(Action,Arg,Turns,S,Host,HTTP) when Action=:=<<"model">>;Action=:=<<"ask">
             [[case Id=:=Slug of true -> <<"✓ "/utf8>>;false -> <<>> end,Name," (",Id,")"]
              || #{<<"slug">> := Id,<<"display_name">> := Name} <- Models]));
         _ ->
-            Body=payload(Slug,Turns,Action=:=<<"ask">>),
+            {Messages,Spec}=Turns,
+            Body=payload(Slug,Messages,Spec,Action=:=<<"ask">>),
             Raw=checked(HTTP(post,<<?API/binary,"/responses">>,[{"accept","text/event-stream"}|auth(Token)],{json,Body})),
-            completed(Raw)
+            completed(Raw,Spec)
     end;
 action(_,_,_,_,_,_) -> stop(<<"Unknown AI command.">>).
 
@@ -246,33 +247,33 @@ revoke(S,HTTP,Retries) ->
             catch _:_ when Retries>1 -> timer:sleep(1000),revoke(S,HTTP,Retries-1);_:_ -> false end
     end.
 
-payload(Model,Turns,Tools) ->
-    B=#{<<"model">> => Model,<<"input">> => ba_assistant:messages(Turns),<<"instructions">> => ba_assistant:instructions(),
+payload(Model,Turns,Spec,Tools) ->
+    B=#{<<"model">> => Model,<<"input">> => ba_assistant:messages(Turns),<<"instructions">> => maps:get(instructions,Spec),
         <<"store">> => false,<<"stream">> => true},
-    case Tools of true -> B#{<<"tools">> => ba_assistant:definitions()};false -> B end.
-completed(Body) -> events(binary:split(binary:replace(Body,<<"\r\n">>,<<"\n">>,[global]),<<"\n\n">>,[global])).
-events([]) -> stop(<<"ChatGPT disconnected before finishing the answer.">>);
-events([Event|Rest]) ->
+    case Tools andalso maps:get(tools,Spec)=/=[] of true -> B#{<<"tools">> => ba_assistant:response_tools(Spec)};false -> B end.
+completed(Body,Spec) -> events(binary:split(binary:replace(Body,<<"\r\n">>,<<"\n">>,[global]),<<"\n\n">>,[global]),Spec).
+events([],_) -> stop(<<"ChatGPT disconnected before finishing the answer.">>);
+events([Event|Rest],Spec) ->
     Lines=[string:trim(D,leading) || <<"data:",D/binary>> <- binary:split(Event,<<"\n">>,[global])],
     case Lines of
-        [] -> events(Rest);
+        [] -> events(Rest,Spec);
         _ ->
             case json:decode(iolist_to_binary(lists:join(<<"\n">>,Lines))) of
-                #{<<"type">> := <<"response.completed">>,<<"response">> := #{<<"output">> := Output}} -> output(Output);
+                #{<<"type">> := <<"response.completed">>,<<"response">> := #{<<"output">> := Output}} -> output(Output,Spec);
                 #{<<"type">> := T} when T=:=<<"error">>;T=:=<<"response.failed">>;T=:=<<"response.incomplete">> ->
                     stop(<<"ChatGPT could not complete the answer. Check your plan and /ai status.">>);
-                _ -> events(Rest)
+                _ -> events(Rest,Spec)
             end
     end.
-output(Items) ->
-    Calls=[#{<<"function">> => #{<<"name">> => N,<<"arguments">> => A}} || #{<<"type">> := <<"function_call">>,<<"name">> := N,<<"arguments">> := A} <- Items],
+output(Items,Spec) ->
+    Calls=[{N,A} || #{<<"type">> := <<"function_call">>,<<"name">> := N,<<"arguments">> := A} <- Items],
     case Calls of
         [] ->
             Parts=[Text || #{<<"type">> := <<"message">>,<<"content">> := Content} <- Items,Part <- Content,
                           Text <- [case Part of #{<<"type">> := <<"output_text">>,<<"text">> := V} -> V;
                                               #{<<"type">> := <<"refusal">>,<<"refusal">> := V} -> V;_ -> <<>> end],is_binary(Text),Text=/=<<>>],
             Parts=/=[] orelse stop(<<"ChatGPT returned no answer.">>),iolist_to_binary(lists:join(<<"\n">>,Parts));
-        _ -> {tools,ba_assistant:tools(Calls)}
+        _ -> {tools,ba_assistant:tools(Calls,Spec)}
     end.
 
 call(HTTP,Method,URL,Headers,Body) -> json:decode(checked(HTTP(Method,URL,Headers,Body))).

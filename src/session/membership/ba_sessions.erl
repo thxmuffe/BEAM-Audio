@@ -13,6 +13,12 @@ request_timeout(#{<<"method">> := <<"analysis_result">>,<<"timeout_ms">> := Ms})
         when is_integer(Ms),Ms>0,Ms=<120000 -> max(30000,Ms+5000);
 request_timeout(#{<<"method">> := Method,<<"t_max_ms">> := Ms})
         when (Method=:=<<"session_devices">> orelse Method=:=<<"monitor">> orelse Method=:=<<"session_connection_graph">>),is_integer(Ms),Ms>0,Ms=<120000 -> max(30000,Ms+5000);
+%% An assistant tool call waits as long as the command it runs.
+request_timeout(#{<<"method">> := <<"assistant_tool">>,<<"call">> := #{<<"arguments">> := #{<<"method">> := M}=Args}}) ->
+    case maps:get(<<"params">>,Args,#{}) of
+        P when is_map(P) -> request_timeout(P#{<<"method">> => M})+5000;
+        _ -> 30000
+    end;
 request_timeout(_) -> 30000.
 
 tabs() ->

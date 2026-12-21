@@ -6,6 +6,42 @@ the [five-Device hardware check](PLAN.md#five-simultaneous-broadcasts--2026-12-2
 remain pending. No new per-channel compensation or live `/sync` command
 was implemented in this work.
 
+## /ai assistant: every app command, actions only on the owner's word — 2026-12-21
+
+The assistant had three fixed tools (Session graph, start calibration, last
+results) and one round of them. Now:
+
+- **Every app command.** `ba_assistant_tools` (edge, beside the Device
+  API) lists each command the app window may send with what it does, its
+  parameters and whether it reads or acts; `invitation` is left out, since
+  its link lets anyone join. The assistant gets two tools: `device(method,
+  params)` and `wait_for_chat(seconds)`, and the list in its instructions.
+  New app commands need an entry there; a unit test fails otherwise.
+- **The owner's word only, checked by the Device.** `assistant_tool` runs a
+  call as the window's own command would, through `ba_sessions` in the
+  page's Session tab. Reads run in any turn; an action in a turn not
+  started by the owner's own `/ai` message gets `owner_only`, whatever the
+  model was told. Others' Chat messages reach the model as information
+  ("Live Session Chat from Device <id>"), the owner's as "Owner: …".
+- **Steps.** The page loops: the model calls tools, sees their results and
+  goes on, up to 8 steps, then must answer. Results are cut to about 48 KB
+  per step. `wait_for_chat` is answered by the page with the messages that
+  arrive meanwhile. Cancel stops the loop.
+- **One spec for every provider.** The page fetches `assistant_spec` once
+  and sends it with each question; OpenRouter, Ollama and ChatGPT in Erlang,
+  and ChatGPT and Claude in Swift, turn it into their own tool format and
+  return calls with arguments. The Swift fixed tool list (`AITool`) is now
+  `AISpec`. Claude's tool input decoder kept only nested objects (strings
+  and numbers became `[]`); it now keeps every JSON value.
+- The model now sees Device IDs and addresses where commands return them;
+  `/ai devices` and `/ai inspect` keep their local numbering.
+
+Checked: 485 unit tests; new `assistant-tools-integration.py` through the
+CLI (a ban from a Chat turn is refused and nobody is banned; the owner's ban
+goes through); 108 web app tests; Swift `ChatGPTTests` and package build;
+layer and naming checks. Not checked: a real provider answering with tools
+(no live model calls were made), the iOS and Windows builds.
+
 ## Naming: gossip delivery and maintenance — 2026-12-21
 
 Internal names only; nothing changes on the wire, so older builds still

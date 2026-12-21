@@ -17,22 +17,24 @@ callback_test() ->
     ?assertEqual({ok,<<"issued">>,<<"code">>},ba_chatgpt:callback(Req(<<"state=state&code=code">>),5000,A#{client := <<"issued">>})),
     ?assertThrow({ai,_},ba_chatgpt:callback(Req(Good),5000,A#{client := <<"other">>})).
 
+spec() -> ba_assistant:spec(#{<<"spec">> => ba_assistant_tools:spec()}).
 payload_test() ->
-    Body=ba_chatgpt:payload(<<"model">>,[?USER],true),
+    Body=ba_chatgpt:payload(<<"model">>,[?USER],spec(),true),
     ?assertMatch(#{<<"model">> := <<"model">>,<<"store">> := false,<<"stream">> := true},Body),
-    ?assertEqual(3,length(maps:get(<<"tools">>,Body))),
-    ?assertNot(maps:is_key(<<"tools">>,ba_chatgpt:payload(<<"model">>,[?USER],false))),
-    ?assertThrow({ai,_},ba_chatgpt:payload(<<"model">>,[#{<<"role">> => <<"system">>,<<"content">> => <<"x">>}],false)).
+    ?assertMatch([#{<<"type">> := <<"function">>,<<"name">> := <<"device">>},#{<<"name">> := <<"wait_for_chat">>}],maps:get(<<"tools">>,Body)),
+    ?assertNot(maps:is_key(<<"tools">>,ba_chatgpt:payload(<<"model">>,[?USER],spec(),false))),
+    ?assertThrow({ai,_},ba_chatgpt:payload(<<"model">>,[#{<<"role">> => <<"system">>,<<"content">> => <<"x">>}],spec(),false)).
 
 event(Output) -> iolist_to_binary(["data: ",json:encode(#{<<"type">> => <<"response.completed">>,<<"response">> => #{<<"output">> => Output}}),"\r\n\r\n"]).
 message() -> #{<<"type">> => <<"message">>,<<"content">> => [#{<<"type">> => <<"output_text">>,<<"text">> => <<"hello">>}]}.
 stream_test() ->
-    ?assertEqual(<<"hello">>,ba_chatgpt:completed(<<": keepalive\r\n\r\n",(event([message()]))/binary>>)),
-    Tool=#{<<"type">> => <<"function_call">>,<<"name">> => <<"get_session_graph">>,<<"arguments">> => <<"{}">>},
-    ?assertEqual({tools,[<<"get_session_graph">>]},ba_chatgpt:completed(event([Tool]))),
-    ?assertThrow({ai,_},ba_chatgpt:completed(event([Tool#{<<"arguments">> := <<"{\"target\":1}">>}]))),
-    ?assertThrow({ai,_},ba_chatgpt:completed(<<"data: {\"type\":\"response.failed\"}\n\n">>)),
-    ?assertThrow({ai,_},ba_chatgpt:completed(<<"data: {\"type\":\"response.output_text.delta\",\"delta\":\"partial\"}\n\n">>)).
+    S=spec(),
+    ?assertEqual(<<"hello">>,ba_chatgpt:completed(<<": keepalive\r\n\r\n",(event([message()]))/binary>>,S)),
+    Tool=#{<<"type">> => <<"function_call">>,<<"name">> => <<"wait_for_chat">>,<<"arguments">> => <<"{\"seconds\":5}">>},
+    ?assertEqual({tools,[#{<<"name">> => <<"wait_for_chat">>,<<"arguments">> => #{<<"seconds">> => 5}}]},ba_chatgpt:completed(event([Tool]),S)),
+    ?assertThrow({ai,_},ba_chatgpt:completed(event([Tool#{<<"name">> := <<"shell">>}]),S)),
+    ?assertThrow({ai,_},ba_chatgpt:completed(<<"data: {\"type\":\"response.failed\"}\n\n">>,S)),
+    ?assertThrow({ai,_},ba_chatgpt:completed(<<"data: {\"type\":\"response.output_text.delta\",\"delta\":\"partial\"}\n\n">>,S)).
 
 grant_test() ->
     Old=ba_chatgpt:grant(#{<<"access_token">> => <<"a">>,<<"refresh_token">> => <<"r">>,

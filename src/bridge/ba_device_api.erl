@@ -12,7 +12,8 @@ client_methods() ->
      <<"capability">>,<<"policy">>,<<"auto_accept">>,<<"auto_grant">>,<<"preset">>,<<"decline_privilege">>,<<"forget_saved_session">>,
      <<"ui_get">>,<<"ui_set">>,<<"microphone_live">>,<<"speaker_mute">>,<<"debug">>,<<"undo">>,<<"redo">>,<<"send">>,<<"offset">>,<<"inspect">>,<<"invitation">>,
      <<"request_privilege">>,<<"grant_privilege">>,<<"take_privilege">>,<<"ban_device">>,<<"forget_device">>,<<"exclude">>,
-     <<"connection_graph">>,<<"session_connection_graph">>,<<"session_connection_graph_so_far">>,<<"session_graph_watch">>,<<"audio_control">>].
+     <<"connection_graph">>,<<"session_connection_graph">>,<<"session_connection_graph_so_far">>,<<"session_graph_watch">>,<<"audio_control">>,
+     <<"assistant_spec">>,<<"assistant_tool">>].
 request(#{<<"method">> := <<"audio_control">>}=Request) ->
     Id=maps:get(<<"request_id">>,Request,null),
     Reply=try submit_audio_control(Request,Id) of
@@ -259,6 +260,13 @@ device_command(#{<<"method">> := <<"ban_device">>,<<"device">> := Device,<<"bann
 %% Forget a Device here only; neighbour repair may bring a live one back.
 device_command(#{<<"method">> := <<"forget_device">>,<<"device">> := Device}) ->
     ba_session:forget(Device);
+%% The private /ai assistant: what it may do, and one of its tool calls.
+device_command(#{<<"method">> := <<"assistant_spec">>}) -> {ok,ba_assistant_tools:spec()};
+device_command(#{<<"method">> := <<"assistant_tool">>,<<"call">> := Call}=R) when is_map(Call) ->
+    case ba_assistant_tools:run(Call#{<<"session">> => maps:get(<<"session">>,R,null)}) of
+        {ok,Result} -> {ok,#{<<"ok">> => true,<<"result">> => Result}};
+        {error,Reason} -> {ok,#{<<"ok">> => false,<<"error">> => Reason}}
+    end;
 device_command(#{<<"method">> := <<"leave_session">>}) ->
     ba_join:leave();
 device_command(_) ->

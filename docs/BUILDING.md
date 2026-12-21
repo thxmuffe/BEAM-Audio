@@ -22,7 +22,7 @@ higher part subscribes to an event ([plan](PLAN.md), "Code structure").
 | `src/audio/` | audio | The engine host (`engine/`), capture and playback and the streams' payload (`io/`, `ba_audio_payload`), calibration and analysis, the synth, audio diagnostics |
 | `src/device/` | device | Wires the parts together on one Device: state, label, facts, monitoring |
 | `src/assistant/` | assistant | The AI client and its providers; the MCP adapter for desktop AI clients (`mcp/`) |
-| `src/bridge/`, `src/cli/`, `src/` root | edge | Shared Device API, pushed views, host bridges (native host pieces in `platforms/`); the headless CLI; the application, root supervisor and entry point |
+| `src/bridge/`, `src/cli/`, `src/` root | edge | Shared Device API and what the /ai assistant may run of it (`ba_assistant_tools`), pushed views, host bridges (native host pieces in `platforms/`); the headless CLI; the application, root supervisor and entry point |
 | `src/webapp/` | edge | Independently built local HTTP bridge, not the product frontend |
 | `src/styles/` | Shared artwork |
 | `native/audio_engine/` | C++ media engine; OS bindings in `platforms/`, shared media in `core/` |
