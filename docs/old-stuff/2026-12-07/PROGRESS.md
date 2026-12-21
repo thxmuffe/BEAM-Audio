@@ -1287,8 +1287,8 @@ setup, per-neighbour flow control and a sending budget remain incomplete.
 
 ## Erlang stream routing and neighbours — 2026-12-04
 
-`src/network/stream_routing/` owns route selection, standby probes and
-addressed stream control. `src/network/neighbours/` owns discovery, presence
+`src/streams/` owns route selection, standby probes and
+addressed stream control. `src/session/neighbours/` owns discovery, presence
 and direct-path recovery. The existing audio receiver and Session processes
 still own their respective state.
 
@@ -1310,7 +1310,7 @@ that run was 21.2 µs. Physical playback alignment was not measured.
 
 ## Audio route selection and standby control — 2026-12-04
 
-The routing modules live in `src/network/stream_routing/`. Erlang compares
+The routing modules live in `src/streams/`. Erlang compares
 confirmed copies of the same stream and keeps a timely input active before
 holding redundant feeds. A standby can resume without closing its ICE
 connection. Signed flow commands are scoped to a Device's current attempt.
@@ -1564,7 +1564,7 @@ JavaScript syntax and diff checks passed. Visual confirmation is pending.
 ## device.config and the CLI defaults test — 2026-12-03
 
 - The Device's settings file is now `device.config` (was `settings.config`), the
-  master is `src/device/configuration/device.config`, and builds copy it to
+  master is `src/base/configuration/device.config`, and builds copy it to
   `builds/CLI/` and `builds/webapp/` under that name. A Device that has the old
   `settings.config` and no `device.config` has it renamed at start
   (`old_file_name_is_migrated_test`). Older entries below use the old name.
@@ -1576,7 +1576,7 @@ JavaScript syntax and diff checks passed. Visual confirmation is pending.
 
 ## Master settings for every Device — 2026-12-03
 
-- `src/device/configuration/settings.config` is the owner's plain-text master,
+- `src/base/configuration/settings.config` is the owner's plain-text master,
   written in the form a Device writes its own file (automation, consent,
   mic_live, muted, open_sessions, saved_sessions with the Session's link, ui),
   taken from the real OpenSound Device's file. Builds copy it (`builds/CLI/`,

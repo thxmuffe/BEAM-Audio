@@ -2,7 +2,7 @@
 """Azure lab. --devices N: set the number of the lab's Devices to N (Azure-1 …
 Azure-N), several to a VM until a VM's memory is 65 % used (--one-per-vm: one small VM
 each), from the published Linux release. They join the invitation in
-src/device/configuration/device.config, and the deployment succeeds
+src/base/configuration/device.config, and the deployment succeeds
 only once every one has direct paths to other Devices. --update deploys the latest release
 to the existing VMs without replacing identities or state. --list lists each Device's web app
 address. --tear deletes the lab. The Azure account settings come from .env.

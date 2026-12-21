@@ -31,7 +31,7 @@ A message between neighbours is built in layers.
 | `control` | | An addressed record: reads, answers, stream setup |
 | `relay` | `to` (Device key), `message` (an inner `control` frame) | A neighbour carries an addressed record onward to a Device it is not linked to |
 
-4. **Record.** The [gossip receiver](../src/network/gossip/ba_gossip.erl) accepts
+4. **Record.** The [gossip receiver](../src/session/gossip/ba_gossip.erl) accepts
    `digest`, `offer`, `want`, `announce`, `prune` and `fold` only from connected,
    unbanned direct peers. These sealed frames carry binary data in `record`
    without a separate record signature. For the other frames,
@@ -105,7 +105,7 @@ acknowledgement. Media never travels through this WebSocket protocol.
 The current source of exact operations/bounds is
 [ba_reception_sessions](../services/reception/erlang/ba_reception_sessions.erl)
 and the [service guide](../services/reception/README.md). Client integration is
-in src/network/reception. Ordinary client features must not require changing
+in src/session/reception. Ordinary client features must not require changing
 the public service or making it interpret application messages.
 
 ### Connection cost and the TURN relay
@@ -186,10 +186,10 @@ not explained in the code or design are marked **rationale unrecorded**.
 | Reception lookup | 3 s | Bounds one lookup response. Exact value's rationale is unrecorded. |
 | Reception connection | 5 s DNS/connect/TLS; 10 s handshake | Bound connection setup; retries use exponential backoff from 500 ms to 10 s plus up to 250 ms jitter. See [Reception boundary](#4-reception-boundary). |
 
-Source: [neighbour discovery](../src/network/neighbours/ba_neighbours.erl),
-[direct path](../src/network/neighbours/ba_direct_path.erl),
-[gossip](../src/network/gossip/ba_gossip.erl), and
-[Reception connection](../src/network/reception/ba_reception_connection.erl).
+Source: [neighbour discovery](../src/session/neighbours/ba_neighbours.erl),
+[direct path](../src/session/neighbours/ba_direct_path.erl),
+[gossip](../src/session/gossip/ba_gossip.erl), and
+[Reception connection](../src/session/reception/ba_reception_connection.erl).
 
 ### Reads and graph collection
 
@@ -202,10 +202,10 @@ Source: [neighbour discovery](../src/network/neighbours/ba_neighbours.erl),
 | Graph Watch | CLI and web UI request 5 s reports with leases of 10 s and 30 s respectively | The asker keeps the latest report per Device and renews while readers keep asking. Reading more often does not trigger a new report each time. |
 
 Coverage describes known Devices. A complete view of a connected component
-can miss a separate component. See [Device reads](../src/device/requests/ba_reads.erl),
-[collection](../src/device/requests/ba_quiescence.erl),
-[graph assembly](../src/network/maps/ba_connection_map.erl) and
-[Watches](../src/device/requests/ba_watch.erl).
+can miss a separate component. See [Device reads](../src/session/requests/ba_reads.erl),
+[collection](../src/session/requests/ba_quiescence.erl),
+[graph assembly](../src/streams/ba_connection_map.erl) and
+[Watches](../src/session/requests/ba_watch.erl).
 
 ### Audio setup and teardown
 
@@ -222,10 +222,10 @@ can miss a separate component. See [Device reads](../src/device/requests/ba_read
 Normal off-air propagation sends an updated publication as soon as the source
 is withdrawn; receivers act when they receive it. Network delivery, queued
 work and native commands can still delay teardown. Sources:
-[audio receiver](../src/audio/streams/ba_audio_receiver.erl),
-[media session](../src/audio/streams/ba_media_session.erl),
-[capture](../src/audio/streams/ba_audio_capture.erl), and
-[gossip](../src/network/gossip/ba_gossip.erl).
+[audio receiver](../src/streams/ba_audio_receiver.erl),
+[media session](../src/audio/io/ba_media_session.erl),
+[capture](../src/audio/io/ba_audio_capture.erl), and
+[gossip](../src/session/gossip/ba_gossip.erl).
 
 ### Regression time limit
 
@@ -238,7 +238,7 @@ the runtime timers above. See [regression usage](../tests/control/README.md).
 ### Stall reporting
 
 These are not deadlines the system waits for. They are the limits above which
-[ba_stall](../src/ba_stall.erl) writes a debug line in chat, so a stall in Erlang, the
+[ba_stall](../src/base/ba_stall.erl) writes a debug line in chat, so a stall in Erlang, the
 engine or the page can be told apart (added 2026-12-10; thresholds are first guesses to
 be revised from phone measurements).
 

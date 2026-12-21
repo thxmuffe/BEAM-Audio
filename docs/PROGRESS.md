@@ -6,6 +6,21 @@ the [five-Device hardware check](PLAN.md#five-simultaneous-broadcasts--2026-12-2
 remain pending. No new per-channel compensation or live `/sync` command
 was implemented in this work.
 
+## Code structure step 1: folders match the parts — 2026-12-21
+
+The Erlang source moved into one folder per part, lowest first: `base`,
+`session`, `streams`, `audio`, `device`, `assistant`, and the edge
+(`bridge`, `cli`, `src/` root). 76 files moved, none changed; the master
+`device.config` moved with its configuration modules to
+`src/base/configuration/`, and every build script, the Xcode project and the
+docs that named a moved path were updated. The layer check now reads a
+module's part from its folder instead of a hand-kept list. Its known upward
+calls are 36: eight disappeared (neighbours and gossip are one part), twelve
+that one layer hid now show (streams calling the engine, session calling
+Response time); they are step 2's and step 5's work list. Checked: a scratch
+compile, the layer check against it, and 476 unit tests. Not checked: the
+owner's builds (CLI, web app, macOS, iOS, Windows) and the CLI system tests.
+
 ## Milestone: Session plays in sync by ear — 2026-12-21
 
 Owner's hardware test, after the Response time fix: three calibration rounds

@@ -79,7 +79,7 @@ def main(args):
         subprocess.run([OTP / 'bin/escript.exe', REBAR, 'compile'], cwd=ROOT / project, env=env, check=True)
     subprocess.run([sys.executable, ROOT / 'scripts/place-elixir-runtime.py'], env=env, check=True)
     (ROOT / 'builds/webapp').mkdir(parents=True, exist_ok=True)
-    shutil.copy2(ROOT / 'src/device/configuration/device.config', ROOT / 'builds/webapp/device.config')
+    shutil.copy2(ROOT / 'src/base/configuration/device.config', ROOT / 'builds/webapp/device.config')
     env['BA_DEFAULT_SETTINGS'] = str(ROOT / 'builds/webapp/device.config')
     if '--build-only' in args:
         return 0

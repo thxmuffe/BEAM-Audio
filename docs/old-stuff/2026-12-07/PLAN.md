@@ -266,8 +266,8 @@ shared production service. Keep audio and Internet/NAT tests separate.
 
 ### Audio forwarding through neighbours
 
-Erlang stream routing is under `src/network/stream_routing/` and neighbour
-discovery and maintenance are under `src/network/neighbours/`.
+Erlang stream routing is under `src/streams/` and neighbour
+discovery and maintenance are under `src/session/neighbours/`.
 
 Start with one unchanged ON AIR stream and a four-Device diamond. A is the
 source, B and C receive from A, and D can receive from B and C. D keeps its
@@ -337,7 +337,7 @@ changes. Leave the ON AIR publication and its metadata in place.
    standby per publication. Measure the audible interruption when the
    sending path is lost on a live network.
 
-   Connection graphs are assembled by `src/network/maps/ba_connection_map.erl`.
+   Connection graphs are assembled by `src/streams/ba_connection_map.erl`.
    The local Device API exposes `connection_graph` for the UI. A wider UI view
    can merge snapshots collected from other Devices when that view is added.
 5. **Recovery over spare inputs (owner idea 2026-12-06; not started).** Now a

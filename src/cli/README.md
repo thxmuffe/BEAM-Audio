@@ -1099,7 +1099,7 @@ small revision/consent/history summary; `history` includes entries.
 
 ## Settings file
 
-The repository's master settings, `src/device/configuration/device.config`,
+The repository's master settings, `src/base/configuration/device.config`,
 are a plain-text file you edit. They give every Device its defaults: the CLI
 build copies it to `builds/CLI/` and the web app build to `builds/webapp/`,
 those launchers pass it as `BA_DEFAULT_SETTINGS`, and `azure-lab.py` copies it

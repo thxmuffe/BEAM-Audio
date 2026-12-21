@@ -54,7 +54,7 @@ def test_cli(directory, mode):
                  '_=Peer,ok.')],
         }.items():
             source = directory / (module + ".erl")
-            code = (ROOT / "src/network/gossip" / source.name).read_text()
+            code = (ROOT / "src/session/gossip" / source.name).read_text()
             for old, new in changes:
                 assert code.count(old) == 1, old
                 code = code.replace(old, new)
@@ -64,12 +64,12 @@ def test_cli(directory, mode):
     revision, module = ("b113639", "ba_gossip.erl") if mode == "full" else ("a1104d6", "ba_chat.erl")
     source = directory / module
     code = subprocess.check_output(
-        ["git", "show", f"{revision}:src/network/gossip/{module}"], cwd=ROOT, text=True)
+        ["git", "show", f"{revision}:src/session/gossip/{module}"], cwd=ROOT, text=True)
     if mode == "river":
         # The old chat predates the incident/2 sink required by today's runtime.
         # Keep the current input API and the original report publisher.
         boundary = "on_info(send_report,S0) ->"
-        current = (ROOT / "src/network/gossip" / module).read_text()
+        current = (ROOT / "src/session/gossip" / module).read_text()
         code = current.split(boundary, 1)[0] + boundary + code.split(boundary, 1)[1]
     source.write_text(code)
     subprocess.run(["erlc", "-o", target, source], check=True)

@@ -37,10 +37,10 @@ deduplication. Losing the individual identities limits what can be verified.
 
 ## Current signed records
 
-The [topic definitions](../src/network/gossip/ba_gossip_record.erl) map binary
+The [topic definitions](../src/session/gossip/ba_gossip_record.erl) map binary
 wire topics to 32 typed atom kinds. Only fixed patterns select atoms. Dynamic
 IDs remain binary. Both forms of collect_answer share one kind and have
-separate validators. [Delivery](../src/network/gossip/ba_gossip.erl) uses
+separate validators. [Delivery](../src/session/gossip/ba_gossip.erl) uses
 `gossip` internally and keeps the existing `river` frame on the wire.
 Suffixes are omitted.
 The table groups topics by behaviour. Retention here means in memory while

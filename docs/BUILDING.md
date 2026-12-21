@@ -6,17 +6,22 @@ artifacts live under each repository's `builds/` directory.
 
 ## Where things live
 
-This describes the working builds, not a proposed reorganization.
+The Erlang source is one folder per part, lowest first. A module calls only
+its own part and the parts below it; the layer check
+(`tests/control/dependency-check.escript`) reads each module's part from its
+folder and lists the known upward calls still to remove ([plan](PLAN.md),
+"Code structure").
 
-| Location | Responsibility |
-| --- | --- |
-| `src/` root | ba_device application, root supervisor, entry point |
-| `src/audio/` | Erlang engine lifecycle, stream control, diagnostics |
-| `src/network/` | Authentication, invitation/Session scope, neighbours, gossip, routing, Reception clients |
-| `src/device/` | Device configuration, consent, requests, clock, monitoring |
-| `src/bridge/` | Shared Device API, pushed views, host bridges; native host pieces in `platforms/` |
-| `src/cli/` | Headless CLI and its command modules |
-| `src/webapp/` | Independently built local HTTP bridge, not the product frontend |
+| Location | Part | Responsibility |
+| --- | --- | --- |
+| `src/base/` | base | Settings and configuration (`configuration/`, with the master `device.config`), encoding and signing helpers (`protocol/`), Session scope, published state |
+| `src/session/` | session | Session time (`time/`), neighbours and direct paths, Reception clients, gossip, joining and leaving (`membership/`), requests and privileges |
+| `src/streams/` | streams | Subscriptions and publications, stream setup and routing, the connection map, Response time |
+| `src/audio/` | audio | The engine host (`engine/`), capture and playback (`io/`), calibration and analysis, the synth, audio diagnostics |
+| `src/device/` | device | Wires the parts together on one Device: state, label, facts, monitoring |
+| `src/assistant/` | assistant | The AI client and its providers |
+| `src/bridge/`, `src/cli/`, `src/` root | edge | Shared Device API, pushed views, host bridges (native host pieces in `platforms/`); the headless CLI; the application, root supervisor and entry point |
+| `src/webapp/` | edge | Independently built local HTTP bridge, not the product frontend |
 | `src/styles/` | Shared artwork |
 | `native/audio_engine/` | C++ media engine; OS bindings in `platforms/`, shared media in `core/` |
 | `services/reception/` | Independently deployed introduction/opaque routing service |

@@ -4,6 +4,64 @@ Updated 2026-12-20. See [progress and validation](PROGRESS.md) for completed
 work, [design](DESIGN.md) for the architecture and [CLI usage](../src/cli/README.md)
 for reproducible checks.
 
+## Code structure: smaller parts, gradually (agreed 2026-12-21)
+
+Target: BEAM Audio built from parts that can each be read alone and later
+become their own OTP applications, joined in one release:
+
+| Part | Owns |
+|---|---|
+| **base** | settings, configuration, encoding, signing helpers, scope |
+| **session** | time, neighbours, reception, gossip, joining and leaving, requests |
+| **streams** | subscriptions, publications, stream setup and routing, Response time; payload-agnostic in the end |
+| **audio** | the engine host, capture and playback, calibration, synth and analysis, later the 3D field |
+| **device** | wires the parts together on one Device: state, label, monitoring |
+| **assistant** | the AI client: reads and acts through gossip like any client |
+| **edge** | the Device API, CLI, web app, platform glue |
+
+A part calls only itself and the parts above it in this table, never
+below. Steps, each with unchanged behaviour and passing tests, reviewed one
+at a time:
+
+1. **Folders match the parts** (moves only). *Done 2026-12-21, unit tests
+   pass; awaiting the owner's build.* The layer check reads a module's part
+   from its folder, so the hand-kept list is gone and no module can be
+   outside a part. Known upward calls relisted against the parts: 36.
+2. **Remove upward calls, group by group** (36 after step 1; 32 against the
+   old layers, where neighbours and gossip calling each other counted and
+   streams calling the engine did not):
+   - streams calling the audio engine (4): step 5's payload interface;
+   - lower parts tell the Device about changes by publishing events
+     instead of calling up (11);
+   - neighbours and gossip calling each other is fine inside session (6);
+   - views assembled in the part that owns them (8);
+   - gossip record kinds registered by the part that owns them, instead of
+     a fixed table in `ba_gossip_record` (3); calibration and Response time
+     records then live with their owners;
+   - the rest one by one: the engine posting to Chat, the clock calling
+     Response time, `ba_sessions` calling the Device API (4).
+3. **Split by job:**
+   - `ba_audio_capture` into system capture, microphone capture, the synth
+     source, and own-broadcast playback (which moves to playback), with the
+     shared speaker start/stop in one module (Gemini);
+   - `ba_audio_receiver` (subscriptions, publications, stream setup);
+   - `ba_gossip` by delivery (neighbours, whole Session, direct) with
+     signing in its own module;
+   - the Device API into a thin router to each part's public module, with
+     test and tool methods in a separate developer API;
+   - `engine.cpp`'s 41 commands into tables per area, measurement in its own
+     files; `local_measurement.h` into schedule, recording checks and output
+     switching.
+4. **Protocols written down:** joining, stream setup, the calibration round:
+   the steps and who sends what, one short page each.
+5. **Streams payload-agnostic:** streams talk to a payload (the audio engine
+   now, video later) through one interface; then audio sits above streams
+   with no upward calls.
+6. **Parts become OTP applications**, session first, each once its upward
+   calls are gone.
+
+Gemini's remaining notes (below, "Later") are done inside steps 2 and 3.
+
 ## Private assistant in native OpenSound Chat
 
 Next type `/ai` in the rebuilt native app. From a second Device ask for the

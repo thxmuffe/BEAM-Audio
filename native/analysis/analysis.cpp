@@ -1,6 +1,6 @@
 // Analysis: measurements on recorded audio, outside the audio engine so heavy
 // work never competes with playback (docs/PLAN.md, Synth and DSP processes).
-// ba_analysis (src/audio/analysis/ba_analysis.erl) runs it once per request.
+// ba_analysis (src/audio/calibration/ba_analysis.erl) runs it once per request.
 //
 //   ba_analysis --wav PATH --tones "HZ:MS HZ:MS ..."
 //   ba_analysis --wav PATH --sweep F1:F2:MS

@@ -7,7 +7,7 @@ if [ "$#" -gt 1 ]; then echo 'Only one target argument is supported.' >&2; exit 
 TARGET=${1:-all}
 cli_settings() {
   mkdir -p "$ROOT/builds/CLI"
-  cp "$ROOT/src/device/configuration/device.config" "$ROOT/builds/CLI/device.config"
+  cp "$ROOT/src/base/configuration/device.config" "$ROOT/builds/CLI/device.config"
 }
 case "$PLATFORM" in
   MINGW*|MSYS*|CYGWIN*)

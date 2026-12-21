@@ -18,9 +18,9 @@ normal shutdown explicitly cancels and waits for tracked jobs, while abnormal
 owner death propagates through links. Mute completion passes through the original
 audio worker instead of a job sending directly to its handler.
 
-Sources: src/audio/streams/ba_audio_worker.erl,
+Sources: src/audio/io/ba_audio_worker.erl,
 src/audio/diagnostics/ba_audio_observer.erl,
-src/network/invitation/ba_session_scope.erl.
+src/base/ba_session_scope.erl.
 
 ### Fixed: Registry and its users now recover together
 
@@ -43,7 +43,7 @@ are gone. A disposable native-engine check confirmed that the owner, port and
 OS process exit and a fresh engine starts after both failures. These are local
 macOS process checks, not physical audio tests.
 
-Sources: src/ba_device_sup.erl, src/network/invitation/ba_registry_watch.erl,
+Sources: src/ba_device_sup.erl, src/session/membership/ba_registry_watch.erl,
 ba_sessions_sup.erl, ba_session_trees_sup.erl and ba_session_scope.erl.
 
 ### Fixed: standalone engines shared one named ETS publication
@@ -63,7 +63,7 @@ sections now belong to the single Device-local graph, which monitors publishers;
 standalone snapshots continue to use their explicit owner/event channel.
 
 Sources: `src/audio/engine/ba_audio_engine.erl:init/1`,
-`src/device/ba_published_state.erl:open/1`,
+`src/base/ba_published_state.erl:open/1`,
 `src/device/ba_local_graph.erl`.
 
 ### Fixed: process groups and their consumers recover together
@@ -108,7 +108,7 @@ The focused run (including recovery, consent, views and join/restore checks)
 passed 23 tests. Already-dispatched operations are not transactions and are not
 rolled back; existing supervision still owns the actual neighbour/media workers.
 
-Source: src/network/invitation/ba_sessions.erl; tests in
+Source: src/session/membership/ba_sessions.erl; tests in
  test/ba_device_recovery_tests.erl.
 
 ## Ownership that is already clear

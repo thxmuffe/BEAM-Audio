@@ -214,7 +214,7 @@ later(#{timer := undefined,writer := undefined,revision := Revision,saved := Sav
 later(S) -> S.
 
 %% The master settings file (a plain-text copy of the repository's
-%% src/device/configuration/device.config). Never changed or renamed here.
+%% src/base/configuration/device.config). Never changed or renamed here.
 defaults(false) -> [];
 defaults("") -> [];
 defaults(Path) ->

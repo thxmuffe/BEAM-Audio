@@ -5,7 +5,7 @@
 supervises; the C++ engine carries and processes the audio. No audio passes
 through Erlang. The design is in [AUDIO_ENGINE.md](../../docs/AUDIO_ENGINE.md).
 
-Erlang decides (`src/audio/streams/`, `audio_engine/` and `monitoring/`),
+Erlang decides (`src/audio/` and `src/streams/`),
 `core/` executes and `platforms/` connect to the OS. This folder holds native code only.
 
 | Where | What |

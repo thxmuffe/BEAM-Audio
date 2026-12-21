@@ -14,7 +14,7 @@ import subprocess
 import tempfile
 ROOT = Path(__file__).resolve().parents[2]
 CLI = ROOT / 'scripts/cli/beamaudio'
-MASTER = ROOT / 'src/device/configuration/device.config'
+MASTER = ROOT / 'src/base/configuration/device.config'
 # What the CLI build does (src/cli/build.sh).
 build = ROOT / 'builds/CLI'
 build.mkdir(parents=True, exist_ok=True)
