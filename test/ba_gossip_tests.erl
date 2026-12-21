@@ -264,7 +264,7 @@ a_direct_record_goes_only_to_its_subject_and_is_not_kept_test() ->
         {A,AKey,C}=signer(Session,InvKey,Ctx),
         Packet=ba_gossip_record:sign(C,A,AKey,{maps:get(id,S),<<"stream:music">>,
             #{<<"attempt">> => binary:copy(<<"A">>,32),<<"refused">> => <<"closed">>}},now_ms()),
-        Receiver=self(),true=register(ba_audio_receiver,Receiver),
+        Receiver=self(),true=register(ba_stream_host,Receiver),
         try
             S2=target(A,Packet,S1),
             ?assertEqual(maps:get(records,S1),maps:get(records,S2)),
@@ -283,7 +283,7 @@ a_direct_record_goes_only_to_its_subject_and_is_not_kept_test() ->
             receive {stream_setup,A,_,{observation,<<"music">>,Observation}} -> ok
             after 1000 -> error(observation_not_delivered) end,
             ?assert(is_binary(Out))
-        after unregister(ba_audio_receiver) end
+        after unregister(ba_stream_host) end
     end).
 
 one_search_reaches_multiple_neighbours_and_notifies_each_once_test() ->
@@ -386,7 +386,7 @@ not_kept_is_kept_by_every_device_and_reaches_only_the_keeper_test() ->
         NotKept=fun(Subject) ->
             ba_gossip_record:sign(C,Observer,Key,{Subject,<<"kept:publication:microphone">>,#{<<"kept">> => false,<<"revision">> => 7}},now_ms())
         end,
-        true=register(ba_audio_receiver,self()),
+        true=register(ba_stream_host,self()),
         try
             _=river(<<"B">>,NotKept(Id),S),
             receive {not_kept,<<"microphone">>,7} -> ok after 1000 -> error(keeper_not_told) end,
@@ -395,7 +395,7 @@ not_kept_is_kept_by_every_device_and_reaches_only_the_keeper_test() ->
             ?assertMatch([#{author := Observer,value := #{<<"kept">> := false}}],
                 ba_gossip:about(Other,<<"kept:publication:microphone">>)),
             receive {not_kept,_,_}=M -> error({unexpected,M}) after 50 -> ok end
-        after unregister(ba_audio_receiver) end
+        after unregister(ba_stream_host) end
     end).
 
 %% Both locally signed and incoming observations wake audio, including a
@@ -406,7 +406,7 @@ audio_observations_are_visible_to_receivers_test() ->
         Observation= <<"kept:",Topic/binary>>,Rev=now_ms()-50000,
         Promise=ba_gossip_record:sign(C,Publisher,Key,{Publisher,Topic,#{<<"offer">> => null,<<"refresh_levels">> => false}},Rev),
         Promised=river(<<"B">>,Promise,S),
-        true=register(ba_audio_receiver,self()),
+        true=register(ba_stream_host,self()),
         try
             _=cast(audio_publications,Promised),
             receive {publication,Publisher,#{<<"revision">> := Rev}} -> ok after 1000 -> error(no_replay) end,
@@ -420,7 +420,7 @@ audio_observations_are_visible_to_receivers_test() ->
             _=river(<<"B">>,Kept,Seen),
             receive {publication_observed,Publisher,<<"music">>} -> ok after 1000 -> error(no_remote_event) end,
             ?assertEqual(undefined,ba_gossip:lapse_delay(Publisher,Topic,Rev))
-        after unregister(ba_audio_receiver) end
+        after unregister(ba_stream_host) end
     end).
 
 %% A record crosses a second hop as data, not a notification. A duplicate

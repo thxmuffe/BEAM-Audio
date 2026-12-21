@@ -1,10 +1,10 @@
--module(ba_audio_receiver_tests).
+-module(ba_stream_host_tests).
 -include_lib("eunit/include/eunit.hrl").
 
 published_connections_do_not_wait_for_media_workers_test() ->
     {ok,PubSub}=pg:start_link(ba_published_state),
     {ok,Graph}=ba_local_graph:start_link(),
-    _=ba_published_state:open(ba_audio_receiver_state),
+    _=ba_published_state:open(ba_stream_host_state),
     Worker=spawn(fun() -> receive stop -> ok end end),
     Sub=#{intent => #{},source => <<"microphone">>,state => active,media => Worker},
     S=#{offers => #{},sources => #{},subscriptions => #{sub => Sub},providers => #{},
@@ -13,17 +13,17 @@ published_connections_do_not_wait_for_media_workers_test() ->
         open => true,connected => true,held => false,path => direct},
     try
         _=ba_published_state:subscribe(ba_media_topology),
-        {noreply,S1}=ba_audio_receiver:handle_info({media_connection,Worker,Info},S),
+        {noreply,S1}=ba_stream_host:handle_info({media_connection,Worker,Info},S),
         receive {published_state,_,ba_media_topology,_} -> ok after 100 -> ?assert(false) end,
         %% Neither this worker nor the owner needs to answer a read request.
         Named=Info#{source_key => <<"microphone">>},
-        ?assertEqual([Named],ba_audio_receiver:published_connections()),
+        ?assertEqual([Named],ba_stream_host:published_connections()),
         Held=Named#{held := true},
-        {noreply,S2}=ba_audio_receiver:handle_info({media_connection,Worker,Held},S1),
-        ?assertEqual([Held],ba_audio_receiver:published_connections()),
+        {noreply,S2}=ba_stream_host:handle_info({media_connection,Worker,Held},S1),
+        ?assertEqual([Held],ba_stream_host:published_connections()),
         %% A delayed update from an untracked worker cannot add a phantom edge.
-        {noreply,S2}=ba_audio_receiver:handle_info({media_connection,self(),Info},S2),
-        ?assertEqual([Held],ba_audio_receiver:published_connections())
+        {noreply,S2}=ba_stream_host:handle_info({media_connection,self(),Info},S2),
+        ?assertEqual([Held],ba_stream_host:published_connections())
     after
         Worker ! stop,gen_server:stop(Graph),gen_server:stop(PubSub)
     end.
@@ -45,7 +45,7 @@ waiting_neighbours_cannot_confirm_without_fresh_audio_test() ->
     true=register(ba_gossip,self()),
     try
         Seek=ba_stream_format:seek(A,Inc,Search,0),
-        {noreply,S1}=ba_audio_receiver:handle_info({stream_setup,C,1,{seek,Wire,Seek}},S),
+        {noreply,S1}=ba_stream_host:handle_info({stream_setup,C,1,{seek,Wire,Seek}},S),
         receive
             {'$gen_cast',{direct,C,FeedTopic,#{<<"status">> := <<"capacity">>}}} -> ok
         after 200 -> ?assert(false)
@@ -54,14 +54,14 @@ waiting_neighbours_cannot_confirm_without_fresh_audio_test() ->
             {'$gen_cast',{direct,C,FeedTopic,#{<<"status">> := <<"confirmed">>}}} -> ?assert(false)
         after 20 -> ok
         end,
-        {noreply,S2}=ba_audio_receiver:handle_info({audio_fresh,Worker,true},S1),
+        {noreply,S2}=ba_stream_host:handle_info({audio_fresh,Worker,true},S1),
         receive
             {'$gen_cast',{direct,C,FeedTopic,#{<<"status">> := <<"confirmed">>}}} -> ok
         after 200 -> ?assert(false)
         end,
-        {noreply,S3}=ba_audio_receiver:handle_info({audio_fresh,Worker,false},S2),
+        {noreply,S3}=ba_stream_host:handle_info({audio_fresh,Worker,false},S2),
         Search2=binary:copy(<<"3">>,32),
-        {noreply,_}=ba_audio_receiver:handle_info({stream_setup,C,2,{seek,Wire,ba_stream_format:seek(A,Inc,Search2,0)}},S3),
+        {noreply,_}=ba_stream_host:handle_info({stream_setup,C,2,{seek,Wire,ba_stream_format:seek(A,Inc,Search2,0)}},S3),
         receive
             {'$gen_cast',{direct,C,FeedTopic,#{<<"status">> := <<"capacity">>}}} -> ok
         after 200 -> ?assert(false)
@@ -79,19 +79,19 @@ search_dedup_and_depth_limit_test() ->
     Key= <<"music">>,Inc=binary:copy(<<"1">>,32),
     Search1=binary:copy(<<"4">>,32),Search2=binary:copy(<<"5">>,32),
     S=#{offers => #{},sources => #{},subscriptions => #{},providers => #{},contracts => #{}},
-    {noreply,S1}=ba_audio_receiver:handle_info({stream_setup,B,1,{seek,Key,ba_stream_format:seek(A,Inc,Search1,0)}},S),
+    {noreply,S1}=ba_stream_host:handle_info({stream_setup,B,1,{seek,Key,ba_stream_format:seek(A,Inc,Search1,0)}},S),
     ?assert(maps:is_key(Search1,maps:get(seen_searches,S1))),
-    {noreply,S2}=ba_audio_receiver:handle_info({stream_setup,B,2,{seek,Key,ba_stream_format:seek(A,Inc,Search2,4)}},S1),
+    {noreply,S2}=ba_stream_host:handle_info({stream_setup,B,2,{seek,Key,ba_stream_format:seek(A,Inc,Search2,4)}},S1),
     ?assertNot(maps:is_key(Search2,maps:get(seen_searches,S2,#{}))).
 
 confirmed_feed_records_only_confirmed_status_test() ->
     A=binary:copy(<<"A">>,64),B=binary:copy(<<"B">>,64),C=binary:copy(<<"C">>,64),
     Key= <<"music">>,Inc=binary:copy(<<"1">>,32),Search=binary:copy(<<"6">>,32),
     S=#{offers => #{},sources => #{},subscriptions => #{},providers => #{},contracts => #{}},
-    {noreply,S1}=ba_audio_receiver:handle_info({stream_setup,B,1,{feed,Key,ba_stream_format:feed(A,Inc,Search,capacity)}},S),
+    {noreply,S1}=ba_stream_host:handle_info({stream_setup,B,1,{feed,Key,ba_stream_format:feed(A,Inc,Search,capacity)}},S),
     ?assertEqual(#{},maps:get(confirmed_feeds,S1,#{})),
-    {noreply,S2}=ba_audio_receiver:handle_info({stream_setup,B,2,{feed,Key,ba_stream_format:feed(A,Inc,Search,confirmed,[A,B])}},S1),
-    {noreply,S3}=ba_audio_receiver:handle_info({stream_setup,C,1,{feed,Key,ba_stream_format:feed(A,Inc,Search,confirmed,[A,C])}},S2),
+    {noreply,S2}=ba_stream_host:handle_info({stream_setup,B,2,{feed,Key,ba_stream_format:feed(A,Inc,Search,confirmed,[A,B])}},S1),
+    {noreply,S3}=ba_stream_host:handle_info({stream_setup,C,1,{feed,Key,ba_stream_format:feed(A,Inc,Search,confirmed,[A,C])}},S2),
     ?assertEqual([B,C],maps:get({A,Key,Inc},maps:get(confirmed_feeds,S3))).
 
 listener_waits_for_a_source_and_can_withdraw_test() ->
@@ -100,12 +100,12 @@ listener_waits_for_a_source_and_can_withdraw_test() ->
     S=#{offers => #{},sources => #{},subscriptions => #{},providers => #{},
         contracts => #{{publish,Peer,Key} => #{id => Attempt,revision => 1}}},
     Request=#{<<"incarnation">> => Inc,<<"attempt">> => Attempt},
-    {noreply,S1}=ba_audio_receiver:handle_info({stream_setup,Peer,1,{listen,Key,Request}},S),
+    {noreply,S1}=ba_stream_host:handle_info({stream_setup,Peer,1,{listen,Key,Request}},S),
     ?assertEqual(Request,maps:get({Peer,Key},maps:get(pending_listeners,S1))),
-    {noreply,S2}=ba_audio_receiver:handle_info({stream_setup,Peer,2,{listen,Key,null}},S1),
+    {noreply,S2}=ba_stream_host:handle_info({stream_setup,Peer,2,{listen,Key,null}},S1),
     ?assertEqual(#{},maps:get(pending_listeners,S2)),
-    {noreply,S3}=ba_audio_receiver:handle_info({stream_setup,Peer,3,{listen,Key,Request}},S2),
-    {reply,ok,S4}=ba_audio_receiver:handle_call({clear_contract,publish,Peer,Key},undefined,S3),
+    {noreply,S3}=ba_stream_host:handle_info({stream_setup,Peer,3,{listen,Key,Request}},S2),
+    {reply,ok,S4}=ba_stream_host:handle_call({clear_contract,publish,Peer,Key},undefined,S3),
     ?assertEqual(#{},maps:get(pending_listeners,S4)).
 
 %% Every Device's system audio shares the source key "default-output": one
@@ -118,12 +118,12 @@ listener_can_ask_one_peer_for_two_publications_with_the_same_source_key_test() -
     S=#{offers => #{},sources => #{},subscriptions => #{},providers => #{},
         contracts => #{{publish,Peer,Key} => #{id => Inc1,revision => 1}}},
     Ask=fun(Inc,Attempt) -> #{<<"incarnation">> => Inc,<<"attempt">> => binary:copy(Attempt,32)} end,
-    {noreply,S1}=ba_audio_receiver:handle_info({stream_setup,Peer,1,{listen,W1,Ask(Inc1,<<"C">>)}},S),
-    {noreply,S2}=ba_audio_receiver:handle_info({stream_setup,Peer,1,{listen,W2,Ask(Inc2,<<"D">>)}},S1),
+    {noreply,S1}=ba_stream_host:handle_info({stream_setup,Peer,1,{listen,W1,Ask(Inc1,<<"C">>)}},S),
+    {noreply,S2}=ba_stream_host:handle_info({stream_setup,Peer,1,{listen,W2,Ask(Inc2,<<"D">>)}},S1),
     ?assertEqual(2,map_size(maps:get(pending_listeners,S2))),
-    {noreply,S3}=ba_audio_receiver:handle_info({stream_setup,Peer,2,{listen,W1,null}},S2),
+    {noreply,S3}=ba_stream_host:handle_info({stream_setup,Peer,2,{listen,W1,null}},S2),
     ?assertEqual([{Peer,W2}],maps:keys(maps:get(pending_listeners,S3))),
-    {reply,ok,S4}=ba_audio_receiver:handle_call({clear_contract,publish,Peer,Key},undefined,S3),
+    {reply,ok,S4}=ba_stream_host:handle_call({clear_contract,publish,Peer,Key},undefined,S3),
     ?assertEqual(#{},maps:get(pending_listeners,S4)).
 
 %% A relay at capacity refuses; the listener asks another confirmed neighbour next
@@ -138,7 +138,7 @@ capacity_refusal_sends_the_listener_to_another_neighbour_test() ->
     true=register(ba_gossip,self()),
     try
         Refusal=ba_stream_format:refused(Attempt,<<"capacity">>),
-        {noreply,S1}=ba_audio_receiver:handle_info({stream_setup,B,1,{stream,ba_stream_routing:wire(Key,Inc),Refusal}},S),
+        {noreply,S1}=ba_stream_host:handle_info({stream_setup,B,1,{stream,ba_stream_routing:wire(Key,Inc),Refusal}},S),
         ?assertMatch(#{refused := #{{sub,B} := _}},S1),
         Until=maps:get({sub,B},maps:get(refused,S1)),
         ?assert(Until>erlang:monotonic_time(millisecond))
@@ -158,10 +158,10 @@ first_connected_neighbour_becomes_the_subscription_and_survives_failure_test() -
         audio_paths => #{{sub,C} => Other}},
     true=register(ba_gossip,self()),
     try
-        {noreply,S1}=ba_audio_receiver:handle_info({audio_transport,Worker2,open},S),
+        {noreply,S1}=ba_stream_host:handle_info({audio_transport,Worker2,open},S),
         ?assertMatch(#{subscriptions := #{sub := #{media := Worker2,state := active}},
                        audio_paths := #{{sub,B} := #{media := Worker1}}},S1),
-        {noreply,S2}=ba_audio_receiver:handle_info({'DOWN',M2,process,Worker2,normal},S1),
+        {noreply,S2}=ba_stream_host:handle_info({'DOWN',M2,process,Worker2,normal},S1),
         ?assertMatch(#{subscriptions := #{sub := #{media := Worker1,state := opening}}},S2)
     after
         unregister(ba_gossip),demonitor(M1,[flush]),demonitor(M2,[flush]),
@@ -184,8 +184,8 @@ failed_ice_ends_only_the_current_attempt_test() ->
 same_contract_is_a_noop_and_stale_revision_is_rejected_test() ->
     Peer = binary:copy(<<"A">>,64),Id = binary:copy(<<"B">>,32),Key = {receive_audio,Peer,<<"music">>},
     S = #{contracts => #{Key => #{id => Id,revision => 2}},subscriptions => retained_media_and_buffers},
-    ?assertEqual({reply,ok,S},ba_audio_receiver:handle_call({contract,receive_audio,Peer,<<"music">>,Id,2},undefined,S)),
-    ?assertEqual({reply,{error,stale_contract},S},ba_audio_receiver:handle_call({contract,receive_audio,Peer,<<"music">>,Id,1},undefined,S)).
+    ?assertEqual({reply,ok,S},ba_stream_host:handle_call({contract,receive_audio,Peer,<<"music">>,Id,2},undefined,S)),
+    ?assertEqual({reply,{error,stale_contract},S},ba_stream_host:handle_call({contract,receive_audio,Peer,<<"music">>,Id,1},undefined,S)).
 
 %% The native engine is the only transport: catalogue offers must name it.
 only_engine_offers_are_accepted_test() ->
@@ -279,11 +279,11 @@ backup_path_must_not_depend_on_receiver_test() ->
     Key= <<"music">>,Inc=binary:copy(<<"1">>,32),Search=binary:copy(<<"2">>,32),
     S=#{self_id => Self,offers => #{},sources => #{},subscriptions => #{},providers => #{},contracts => #{}},
     Feed=fun(Path) -> ba_stream_format:feed(Origin,Inc,Search,confirmed,Path) end,
-    {noreply,Dependent}=ba_audio_receiver:handle_info({stream_setup,Peer,1,{feed,Key,Feed([Origin,Self,Peer])}},S),
+    {noreply,Dependent}=ba_stream_host:handle_info({stream_setup,Peer,1,{feed,Key,Feed([Origin,Self,Peer])}},S),
     ?assertEqual(#{},maps:get(confirmed_feeds,Dependent)),
-    {noreply,Independent}=ba_audio_receiver:handle_info({stream_setup,Peer,2,{feed,Key,Feed([Origin,Peer])}},Dependent),
+    {noreply,Independent}=ba_stream_host:handle_info({stream_setup,Peer,2,{feed,Key,Feed([Origin,Peer])}},Dependent),
     ?assertEqual([Peer],maps:get({Origin,Key,Inc},maps:get(confirmed_feeds,Independent))),
-    {noreply,Withdrawn}=ba_audio_receiver:handle_info({stream_setup,Peer,3,{feed,Key,Feed([Origin,Self,Peer])}},Independent),
+    {noreply,Withdrawn}=ba_stream_host:handle_info({stream_setup,Peer,3,{feed,Key,Feed([Origin,Self,Peer])}},Independent),
     ?assertEqual(#{},maps:get(confirmed_feeds,Withdrawn)),
     ?assertError({badmatch,false},Feed([Origin,Peer,Peer])),
     ?assertError({badmatch,false},Feed([Peer,Origin])).
@@ -304,18 +304,18 @@ promotion_replaces_stale_source_and_prunes_circular_input_test() ->
         peer_paths => #{Pub => #{B => [Origin,B],C => [Origin,C]}}},
     true=register(ba_gossip,self()),
     try
-        ?assertEqual([Origin,C,Self],ba_feed_search:source_path(Pub,S)),
+        ?assertEqual([Origin,C,Self],ba_stream_organizer:source_path(Pub,S)),
         Loop=S#{peer_paths := #{Pub => #{B => [Origin,Self,B],C => [Origin,C]}}},
-        Next=ba_audio_receiver:prune_inputs(sub,First,Pub,[B,C],Loop),
+        Next=ba_stream_organizer:prune_inputs(sub,First,Pub,[B,C],Loop),
         ?assertMatch(#{subscriptions := #{sub := #{media := Worker,upstream := C}}},Next),
         ?assertEqual(#{},maps:get(audio_paths,Next)),
-        ?assertEqual([Origin,C,Self],ba_feed_search:source_path(Pub,Next)),
+        ?assertEqual([Origin,C,Self],ba_stream_organizer:source_path(Pub,Next)),
         receive {'$gen_cast',{direct,B,_,null}} -> ok after 100 -> error(loop_not_withdrawn) end,
         receive {'$gen_cast',close} -> ok after 100 -> error(loop_not_closed) end
     after unregister(ba_gossip),Worker ! stop end.
 
 prefer_another_provider_after_setup_timeout_test() ->
-    S=ba_audio_receiver:after_exit(sub,b,engine_setup_timeout,#{}),
-    ?assertEqual([c,d,b],ba_audio_receiver:prioritize(sub,[b,c,d],S)),
-    ?assertEqual([b],ba_audio_receiver:prioritize(sub,[b],S)),
-    ?assertEqual([b,c],ba_audio_receiver:prioritize(other,[b,c],S)).
+    S=ba_stream_organizer:after_exit(sub,b,engine_setup_timeout,#{}),
+    ?assertEqual([c,d,b],ba_stream_organizer:prioritize(sub,[b,c,d],S)),
+    ?assertEqual([b],ba_stream_organizer:prioritize(sub,[b],S)),
+    ?assertEqual([b,c],ba_stream_organizer:prioritize(other,[b,c],S)).

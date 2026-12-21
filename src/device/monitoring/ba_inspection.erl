@@ -33,7 +33,7 @@ state(Requester) ->
               session => maps:with([state,session,neighbours,participants,neighbour_discovery,neighbour_search],maps:get(session,S,#{})),
               devices => maps:get(devices,S,[]),direct => ba_direct_path:diagnostic_status(),
               excluded => maps:get(excluded,S,[]),clock => maps:get(clock,S,#{}),
-              audio => ba_audio_receiver:published_snapshot()},
+              audio => ba_stream_host:published_snapshot()},
             Wire=json:decode(iolist_to_binary(json:encode(View))),
             try ok=validate_state(Wire),{ok,Wire} catch error:_ -> {error,unavailable} end;
         Error -> Error

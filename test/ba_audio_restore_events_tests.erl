@@ -11,23 +11,23 @@ resync(Reason) -> put(test_resync,{Reason,erlang:monotonic_time(nanosecond)}),ok
 restore_requires_fresh_clock_and_local_contract_test() ->
     fixture(fun(S,Id) ->
         put(test_clock,#{state => synchronized,filter_ready => true,last_sync => 99,age_ns => 0}),
-        {noreply,NoClock} = ba_audio_receiver:handle_info(reconcile,S),
+        {noreply,NoClock} = ba_stream_host:handle_info(reconcile,S),
         ?assertEqual(waiting_for_source,state(Id,NoClock)),?assertEqual(none,failure(Id,NoClock)),
         ?assertMatch({_,_},maps:get(timer,NoClock)),
         put(test_clock,#{state => synchronized,filter_ready => true,last_sync => 101,age_ns => 0}),
-        {noreply,NoContract} = ba_audio_receiver:handle_info(reconcile,S#{contracts := #{}}),
+        {noreply,NoContract} = ba_stream_host:handle_info(reconcile,S#{contracts := #{}}),
         ?assertEqual(none,failure(Id,NoContract)),?assertEqual(undefined,maps:get(timer,NoContract)),
-        {noreply,Suspended} = ba_audio_receiver:handle_info(reconcile,S#{suspended := true}),
+        {noreply,Suspended} = ba_stream_host:handle_info(reconcile,S#{suspended := true}),
         ?assertEqual(none,failure(Id,Suspended)),?assertEqual(undefined,maps:get(timer,Suspended)),
-        {noreply,Awake} = ba_audio_receiver:handle_info(audio_clock_ready,NoClock),
-        {noreply,Tried} = ba_audio_receiver:handle_info(reconcile,Awake),
+        {noreply,Awake} = ba_stream_host:handle_info(audio_clock_ready,NoClock),
+        {noreply,Tried} = ba_stream_host:handle_info(reconcile,Awake),
         ?assertEqual(searching,state(Id,Tried)),?assertEqual(none,failure(Id,Tried)),
         ?assert(is_binary(maps:get(attempt,maps:get(Id,maps:get(subscriptions,Tried)))))
     end).
 
 resume_sets_the_fence_before_requesting_a_clock_read_test() ->
     fixture(fun(S,_) ->
-        {reply,ok,Resumed}=ba_audio_receiver:handle_call(resume,undefined,S),
+        {reply,ok,Resumed}=ba_stream_host:handle_call(resume,undefined,S),
         {resume,ReadingAt}=get(test_resync),
         ?assert(maps:get(resume_after,Resumed)=<ReadingAt)
     end).
@@ -43,32 +43,32 @@ listener_sends_its_endpoint_until_answered_test() ->
         Open=S#{subscriptions := #{Id => R#{state := opening,media := Media,attempt => Attempt,incarnation => Inc,
             source => <<"music">>,descriptor => #{},source_paused => false}}},
         Public=binary:encode_hex(crypto:strong_rand_bytes(32)),
-        {noreply,Sent}=ba_audio_receiver:handle_info({audio_signal,Media,#{<<"kind">> => <<"signal.endpoint">>,
+        {noreply,Sent}=ba_stream_host:handle_info({audio_signal,Media,#{<<"kind">> => <<"signal.endpoint">>,
             <<"public">> => Public,<<"ice">> => ?ICE}},Open),
         {Peer,<<"listen:music@",Inc/binary>>,#{<<"attempt">> := Attempt,<<"incarnation">> := Inc,<<"public">> := Public}=Listen}=sent(),
         %% Unanswered after a second: the same endpoint again.
         Due=Sent#{subscriptions := maps:map(fun(_,X) -> X#{resend_at := erlang:monotonic_time(millisecond)-1} end,maps:get(subscriptions,Sent))},
-        {noreply,Armed}=ba_audio_receiver:handle_info(reconcile,Sent),
+        {noreply,Armed}=ba_stream_host:handle_info(reconcile,Sent),
         {DueRef,_}=maps:get(timer,Armed),
-        {noreply,Repeated}=ba_audio_receiver:handle_info({timeout,DueRef,work},Due#{timer => maps:get(timer,Armed)}),
+        {noreply,Repeated}=ba_stream_host:handle_info({timeout,DueRef,work},Due#{timer => maps:get(timer,Armed)}),
         ?assertEqual({Peer,<<"listen:music@",Inc/binary>>,Listen},sent()),
         Answer=ba_stream_format:answer(Attempt,stream_message()),
-        {noreply,Answered}=ba_audio_receiver:handle_info({stream_setup,Peer,1,{stream,<<"music@",Inc/binary>>,Answer}},Repeated),
+        {noreply,Answered}=ba_stream_host:handle_info({stream_setup,Peer,1,{stream,<<"music@",Inc/binary>>,Answer}},Repeated),
         receive {media,{signal,#{<<"kind">> := <<"signal.stream">>,<<"ice">> := Sdp}}} ->
             ?assertNotEqual(nomatch,binary:match(Sdp,<<"192.168.1.5 40000 typ host">>))
         after 1000 -> error(no_signal) end,
         %% Answered: no more resends; the publisher's repeat changes nothing.
         {RetryRef,_}=maps:get(timer,Answered),
-        {noreply,Settled}=ba_audio_receiver:handle_info(reconcile,Answered),
+        {noreply,Settled}=ba_stream_host:handle_info(reconcile,Answered),
         ?assertEqual(undefined,maps:get(timer,Settled)),
-        ?assertEqual({noreply,Settled},ba_audio_receiver:handle_info({timeout,RetryRef,work},Settled)),
+        ?assertEqual({noreply,Settled},ba_stream_host:handle_info({timeout,RetryRef,work},Settled)),
         ?assertEqual(none,sent()),
-        {noreply,_}=ba_audio_receiver:handle_info({stream_setup,Peer,2,{stream,<<"music@",Inc/binary>>,Answer}},Answered),
+        {noreply,_}=ba_stream_host:handle_info({stream_setup,Peer,2,{stream,<<"music@",Inc/binary>>,Answer}},Answered),
         receive {media,_} -> error(repeat_forwarded) after 50 -> ok end,
         %% An older message, or an answer to another attempt, is not taken.
-        {noreply,_}=ba_audio_receiver:handle_info({stream_setup,Peer,1,{stream,<<"music@",Inc/binary>>,Answer}},Answered),
+        {noreply,_}=ba_stream_host:handle_info({stream_setup,Peer,1,{stream,<<"music@",Inc/binary>>,Answer}},Answered),
         Old=ba_stream_format:answer(binary:copy(<<"B">>,32),stream_message()),
-        {noreply,Stale}=ba_audio_receiver:handle_info({stream_setup,Peer,3,{stream,<<"music@",Inc/binary>>,Old}},Answered),
+        {noreply,Stale}=ba_stream_host:handle_info({stream_setup,Peer,3,{stream,<<"music@",Inc/binary>>,Old}},Answered),
         receive {media,_} -> error(stale_answer_forwarded) after 50 -> ok end,
         ?assertMatch(#{counts := #{stale_media_signal := 1}},ba_diagnostics:view(Stale)),
         unlink(Media),Media ! stop
@@ -81,13 +81,13 @@ publisher_refuses_what_it_cannot_serve_test() ->
     fixture(fun(S,_) ->
         Peer=binary:copy(<<"B">>,64),Attempt=binary:copy(<<"A">>,32),
         Listen=ba_stream_format:listen(binary:copy(<<"E">>,32),Attempt,binary:encode_hex(crypto:strong_rand_bytes(32)),?ICE),
-        {noreply,_}=ba_audio_receiver:handle_info({stream_setup,Peer,1,{listen,<<"music">>,Listen}},S),
+        {noreply,_}=ba_stream_host:handle_info({stream_setup,Peer,1,{listen,<<"music">>,Listen}},S),
         ?assertEqual({Peer,<<"stream:music">>,#{<<"attempt">> => Attempt,<<"refused">> => <<"unavailable">>}},sent()),
-        {noreply,Same}=ba_audio_receiver:handle_info({stream_setup,Peer,2,{listen,<<"music">>,null}},S),
+        {noreply,Same}=ba_stream_host:handle_info({stream_setup,Peer,2,{listen,<<"music">>,null}},S),
         ?assertEqual(maps:get(providers,S),maps:get(providers,Same)),
         ?assertEqual(none,sent()),
         Closed=S#{closed => #{{Peer,<<"music">>} => Attempt}},
-        {noreply,_}=ba_audio_receiver:handle_info({stream_setup,Peer,3,{listen,<<"music">>,Listen}},Closed),
+        {noreply,_}=ba_stream_host:handle_info({stream_setup,Peer,3,{listen,<<"music">>,Listen}},Closed),
         ?assertEqual({Peer,<<"stream:music">>,#{<<"attempt">> => Attempt,<<"refused">> => <<"closed">>}},sent())
     end).
 
@@ -102,7 +102,7 @@ network_hints_preserve_clock_acquisition_and_live_media_test() ->
                 Live=R#{media := Media,state := active,mix_ready => true},
                 Before=S#{subscriptions := #{Id => Live},providers => #{}},
                 After=lists:foldl(fun(_,Acc) ->
-                    {noreply,Next}=ba_audio_receiver:handle_cast(network_changed,Acc),Next
+                    {noreply,Next}=ba_stream_host:handle_cast(network_changed,Acc),Next
                 end,Before,lists:seq(1,3)),
                 ?assertEqual(Clock,status()),?assertEqual(undefined,get(test_resync)),
                 ?assertEqual(Before,After),
@@ -128,7 +128,7 @@ idle_receiver_wakeups() ->
     Parent=self(),
     Response=spawn(fun Loop() -> receive {'$gen_cast',{activity,_,_,_,_}=Msg} -> Parent ! Msg,Loop() end end),
     true=register(ba_response_time,Response),
-    {ok,Receiver}=gen_server:start(ba_audio_receiver,[],[]),
+    {ok,Receiver}=gen_server:start(ba_stream_host,[],[]),
     try
         receive {activity,Receiver,[],[],false} -> ok after 1000 -> error(no_activity) end,
         ?assertEqual(undefined,maps:get(timer,sys:get_state(Receiver))),
@@ -155,12 +155,12 @@ engine_ready_reapplies_output_hold_test() ->
         R=maps:get(Id,maps:get(subscriptions,S)),I=maps:get(intent,R),
         Playing=S#{subscriptions := #{Id => R#{intent := I#{playing := true}}},contracts := #{}},
         try
-            {noreply,Held}=ba_audio_receiver:handle_info(reconcile,Playing),hold(A,true),
+            {noreply,Held}=ba_stream_host:handle_info(reconcile,Playing),hold(A,true),
             unregister(ba_audio_engine),true=register(ba_audio_engine,B),
-            {noreply,Awake}=ba_audio_receiver:handle_info(audio_engine_ready,Held),
-            {noreply,Reapplied}=ba_audio_receiver:handle_info(reconcile,Awake),hold(B,true),
-            {reply,ok,Suspended}=ba_audio_receiver:handle_call(suspend,undefined,Reapplied),
-            {noreply,_}=ba_audio_receiver:handle_info(reconcile,Suspended),hold(B,false)
+            {noreply,Awake}=ba_stream_host:handle_info(audio_engine_ready,Held),
+            {noreply,Reapplied}=ba_stream_host:handle_info(reconcile,Awake),hold(B,true),
+            {reply,ok,Suspended}=ba_stream_host:handle_call(suspend,undefined,Reapplied),
+            {noreply,_}=ba_stream_host:handle_info(reconcile,Suspended),hold(B,false)
         after unregister(ba_audio_engine),exit(A,kill),exit(B,kill) end
     end).
 

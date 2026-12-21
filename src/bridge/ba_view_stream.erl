@@ -128,7 +128,7 @@ look_session(Send,Id,Kind,Sent) ->
     end.
 
 watch(Ids,Old) ->
-    Keys=[ba_audio_receiver_state,ba_audio_handler_state,ba_audio_control_state,
+    Keys=[ba_stream_host_state,ba_audio_handler_state,ba_audio_control_state,
           ba_join_state,ba_membership_state,ba_direct_path_state,ba_chat_state,
           ba_gossip_view,ba_clock_view,ba_exclusions_view],
     [ba_session_scope:run(Id,fun() -> subscribe(Keys) end) || Id <- Ids--Old],

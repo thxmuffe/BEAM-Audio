@@ -9,7 +9,7 @@
 -endif.
 %% The published sections a report is made of (changed_fields/1).
 -define(SECTIONS,[ba_membership_state,ba_direct_path_state,ba_gossip_graph_state,ba_rating_state,
-                  ba_clock_graph_state,ba_audio_receiver_state,ba_audio_connection_stats,ba_audio_handler_state]).
+                  ba_clock_graph_state,ba_stream_host_state,ba_audio_connection_stats,ba_audio_handler_state]).
 -define(SPEAKER_COUNTERS,[<<"ssrc">>,<<"packets">>,<<"late">>,<<"missing_frames">>,<<"jumps">>,
                           <<"longest_run_ms">>,<<"retry_requests">>,<<"recovered">>,<<"standby_recovered">>,
                           <<"primary_changes">>]).
@@ -308,7 +308,7 @@ changed_fields(ba_rating_state) ->
     #{<<"rating">> => case section(ba_rating_state) of R when map_size(R)>0 -> R;_ -> remove end};
 changed_fields(ba_clock_graph_state) ->
     #{<<"clock">> => maps:get(clock,section(ba_clock_graph_state),#{<<"synchronized">> => false,<<"ntp_readings">> => 0})};
-changed_fields(ba_audio_receiver_state) ->
+changed_fields(ba_stream_host_state) ->
     maps:merge(media_fields(),#{<<"audio_measurements">> => measurements()});
 changed_fields(ba_audio_connection_stats) -> maps:merge(media_fields(),#{<<"audio">> => audio()});
 changed_fields(ba_audio_handler_state) -> #{<<"audio">> => audio()};
@@ -317,14 +317,14 @@ changed_fields(_) -> unchanged.
 section(Key) ->
     ba_published_state:get(Key,[],#{}).
 media_fields() ->
-    Readings=ba_audio_receiver:published_connections(),
+    Readings=ba_stream_host:published_connections(),
     {Native,Errors}=read_native(),
     #{<<"media">> => [wire(Row#{native => connection_counters(Row,Native)}) || Row <- Readings],<<"errors">> => Errors}.
 
 %% Collected measurements travel with the node, newest first.
 measurements() ->
     maps:from_list([{atom_to_binary(Name),[wire(E) || E <- History]} ||
-        {Name,History} <- maps:to_list(ba_audio_receiver:published_measurements())]).
+        {Name,History} <- maps:to_list(ba_stream_host:published_measurements())]).
 
 %% Current playback and capture counters with this Device's meters. The
 %% engine pushes the counters every second; nothing here asks the engine.
@@ -336,7 +336,7 @@ audio() ->
               <<"captures">> => [maps:with(?CAPTURE_COUNTERS,wire(R)) || R <- Captures]};
         _ -> #{}
     end,
-    Counters#{<<"levels">> => own_levels(),<<"heard_on_air">> => ba_audio_receiver:on_air_offers(ba_audio_receiver:published_snapshot())}.
+    Counters#{<<"levels">> => own_levels(),<<"heard_on_air">> => ba_stream_host:on_air_offers(ba_stream_host:published_snapshot())}.
 
 read_native() ->
     case engine_stats() of

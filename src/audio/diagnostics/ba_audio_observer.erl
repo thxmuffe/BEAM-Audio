@@ -17,7 +17,7 @@ handle_cast(_,S) -> {noreply,S}.
 handle_info(sample,#{owner := Owner}=S) ->
     erlang:send_after(250,self(),sample),
     Current=read_levels(S),
-    View=ba_audio_receiver:published_snapshot(),
+    View=ba_stream_host:published_snapshot(),
     Diagnostics=maps:get(diagnostic_snapshot,Current,{#{},#{},undefined}),
     Owner ! {audio_observation,self(),View#{levels => levels(Current)},Diagnostics},
     {noreply,read_diagnostics(Current)};
@@ -54,7 +54,7 @@ read_diagnostics(S) ->
         false -> maps:remove(diagnostic_snapshot,S);
         true ->
             {Pid,Ref}=ba_session_scope:spawn_link_monitor(fun() ->
-                View=ba_audio_receiver:diagnostic_snapshot(),
+                View=ba_stream_host:diagnostic_snapshot(),
                 exit({diagnostics,ba_audio_diagnostics:snapshot(View,ba_response_time:clock_status()),
                       ba_audio_diagnostics:trace(View),now_ms()})
             end),

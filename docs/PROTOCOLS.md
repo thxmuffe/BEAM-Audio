@@ -222,7 +222,7 @@ can miss a separate component. See [Device reads](../src/session/requests/ba_rea
 Normal off-air propagation sends an updated publication as soon as the source
 is withdrawn; receivers act when they receive it. Network delivery, queued
 work and native commands can still delay teardown. Sources:
-[audio receiver](../src/streams/ba_audio_receiver.erl),
+[stream host](../src/streams/ba_stream_host.erl) and [builder](../src/streams/ba_stream_builder.erl),
 [media session](../src/audio/io/ba_media_session.erl),
 [capture](../src/audio/io/ba_audio_capture.erl), and
 [gossip](../src/session/gossip/ba_gossip.erl).

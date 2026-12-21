@@ -52,7 +52,7 @@ command(#{<<"op">> := <<"lifecycle">>},_,_) ->
           || P <- maps:values(ba_reception_sup:connections())]),
       live => [atom_to_binary(N) || N <- [ba_session_runtime_sup,ba_session,
         ba_session_device_sup,ba_reads,ba_clock_sup,ba_clock,
-        ba_audio_sup,ba_audio_receiver],is_pid(ba_session_scope:whereis(N))]};
+        ba_audio_sup,ba_stream_host],is_pid(ba_session_scope:whereis(N))]};
 %% Saved return intent: a ban must leave no return link and no saved policy for it.
 command(#{<<"op">> := <<"saved_sessions">>},_,_) ->
     ensure_started(),

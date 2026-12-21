@@ -56,4 +56,4 @@ media() ->
     end.
 
 init([]) -> {ok, {#{strategy => rest_for_one, intensity => 5, period => 10},
-    [#{id => audio_receiver,start => {ba_audio_receiver,start_link,[]}}]}}.
+    [#{id => stream_host,start => {ba_stream_host,start_link,[]}}]}}.

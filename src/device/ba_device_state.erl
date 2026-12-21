@@ -37,7 +37,7 @@ snapshot() ->
         Transition when Transition=:=idle;Transition=:=joining;Transition=:=leaving;Transition=:=ending -> Base;
         _ ->
             Handler=ba_session_device_handler:published_status(),
-            Audio=ba_audio_receiver:published_snapshot(),
+            Audio=ba_stream_host:published_snapshot(),
             Clock=ba_response_time:clock_status(),
             LocalName=maps:get(<<"device_name">>,maps:get(capabilities,Handler,#{}),ba_device_label:local(Id)),
             Privileges=device_privileges(),Playback=ba_response_time:playback_states(),
@@ -94,7 +94,7 @@ session_activity(Peers,Handler,Audio) ->
         #{audio := #{broadcast := #{state := running}}} -> true;
         _ -> false
     end,
-    case {LocalBroadcast orelse ba_audio_receiver:on_air_offers(Audio)=/=[],Peers} of
+    case {LocalBroadcast orelse ba_stream_host:on_air_offers(Audio)=/=[],Peers} of
         {true,_} -> on_air;
         {false,[]} -> empty;
         {false,_} -> quiet

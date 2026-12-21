@@ -96,7 +96,7 @@ audio_changed(S,Next) ->
     case maps:get(active,S,undefined)=:=maps:get(active,Next,undefined) of
         true -> ok;
         false ->
-            case ba_session_scope:whereis(ba_audio_receiver) of
+            case ba_session_scope:whereis(ba_stream_host) of
                 Pid when is_pid(Pid) -> gen_server:cast(Pid,neighbours_changed);
                 _ -> ok
             end

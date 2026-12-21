@@ -122,11 +122,11 @@ reconcile(S) ->
             ok=ba_audio_sup:ensure_started(),
             %% With the speaker on, the engine runs even before anything plays.
             [_=ba_audio_engine:ensure() || maps:get(speaker,Consent),ba_audio_engine:available()],
-            ba_audio_receiver:keep_output(maps:get(speaker,Consent)),
+            ba_stream_host:keep_output(maps:get(speaker,Consent)),
             ba_audio_capture:speaker(broadcast,maps:get(speaker,Consent)),
             Connected=S,
             Captured=lists:foldl(fun(K,Acc) -> capture(K,maps:get(K,Consent),Acc) end,Connected,[microphone,broadcast]),
-            View=ba_audio_receiver:published_snapshot(),
+            View=ba_stream_host:published_snapshot(),
             {Pub,_}=ba_authentication:identity(),Self=binary:encode_hex(Pub),
             Local=[ba_audio:describe(P) || P <- ba_audio:sources()],
             Publish=[{publish,P,maps:get(source_key,O),ba_subscription:contract(Session,Self,#{receiver => P,source => maps:get(source_key,O)})}
@@ -153,22 +153,22 @@ reconcile(S) ->
             end,
             Existing=Publish++Receive,
             Wanted=lists:sublist(Existing++[C || C <- lists:usort(Forward),not lists:member(C,Existing)],32),
-            [ba_audio_receiver:clear_contract(D,P,K) || {D,P,K,_}=C <- maps:get(contracts,S),not lists:member(C,Wanted)],
-            [ba_audio_receiver:set_contract(D,P,K,C,1) || {D,P,K,C} <- Wanted],
+            [ba_stream_host:clear_contract(D,P,K) || {D,P,K,_}=C <- maps:get(contracts,S),not lists:member(C,Wanted)],
+            [ba_stream_host:set_contract(D,P,K,C,1) || {D,P,K,C} <- Wanted],
             Subs=maps:get(subscriptions,View,#{}),
-            [ba_audio_receiver:stop(Id) || {Id,I} <- maps:to_list(Subs),
+            [ba_stream_host:stop(Id) || {Id,I} <- maps:to_list(Subs),
                 not maps:get(speaker,Consent) orelse ba_exclusions:blocked(maps:get(device,I))],
             Playback=case maps:get(speaker,Consent) of
                 false -> [];
                 true ->
                     [begin P=maps:get(device,O),K=maps:get(source_key,O),
                         case lists:any(fun(I) -> maps:get(device,I)=:=P andalso maps:get(source_key,I)=:=K end,maps:values(Subs)) of
-                            false -> ba_audio_receiver:subscribe(P,K,channel);true -> ok
+                            false -> ba_stream_host:subscribe(P,K,channel);true -> ok
                         end
                     end || O <- Offers],
-                    [ba_audio_receiver:playback(Id,start) || {Id,#{state := active,playing := false}} <- maps:to_list(Subs)]
+                    [ba_stream_host:playback(Id,start) || {Id,#{state := active,playing := false}} <- maps:to_list(Subs)]
             end,
-            NextView=ba_audio_receiver:published_snapshot(),
+            NextView=ba_stream_host:published_snapshot(),
             Speaker=case maps:get(speaker,Consent) of
                 false -> #{state => disabled};
                 true ->
@@ -195,7 +195,7 @@ reconcile(S) ->
                 orelse lists:any(fun({error,_}) -> true;(_) -> false end,Playback),
             announce_on_air(OnAirNow,retry(Pending,Reported#{contracts := Wanted}));
         _ ->
-            ba_audio_receiver:keep_output(false),
+            ba_stream_host:keep_output(false),
             Audio=maps:map(fun(_,B) -> #{state => case B of true -> waiting_for_membership;false -> disabled end} end,Consent),
             retry(false,(report_audio(Audio,S))#{on_air => []})
     end.
@@ -269,4 +269,4 @@ terminate(_,#{actions := Actions}=S) ->
     [exit(Pid,kill) || {_,Pid} <- Jobs],
     [receive {'DOWN',Ref,process,_,_} -> ok end || {Ref,_} <- Jobs],
     [try ba_audio_capture:stop(K) catch exit:_ -> ok end || K <- [microphone,broadcast]],
-    case ba_session_scope:whereis(ba_audio_receiver) of undefined -> ok;_ -> try ba_audio_receiver:stop() catch exit:_ -> ok end end,ok.
+    case ba_session_scope:whereis(ba_stream_host) of undefined -> ok;_ -> try ba_stream_host:stop() catch exit:_ -> ok end end,ok.

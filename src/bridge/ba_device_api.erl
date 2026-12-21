@@ -124,7 +124,7 @@ device_command(#{<<"method">> := <<"session_graph_watch">>,<<"interval_ms">> := 
 device_command(#{<<"method">> := <<"monitor">>}=R) -> {ok,ba_monitor:snapshot((maps:with([<<"die_off_ms">>,<<"t_max_ms">>,<<"levels">>,<<"peer_limit">>,<<"full_graph">>],R))#{metrics => maps:get(<<"metrics">>,R,false)})};
 device_command(#{<<"method">> := <<"readiness">>}=R) ->
     Snapshot=ba_device_state:snapshot(),
-    {ok,readiness(Snapshot#{audio := ba_audio_receiver:diagnostic_snapshot()},maps:get(<<"previous">>,R,#{}))};
+    {ok,readiness(Snapshot#{audio := ba_stream_host:diagnostic_snapshot()},maps:get(<<"previous">>,R,#{}))};
 device_command(#{<<"method">> := <<"audio_engine_refresh">>}=R) ->
     case maps:get(<<"broadcast_running">>,R,true) of
         false -> ok=ba_audio_controls:capability(broadcast,false);
@@ -134,10 +134,10 @@ device_command(#{<<"method">> := <<"audio_engine_refresh">>}=R) ->
 device_command(#{<<"method">> := <<"audio_lifecycle">>,<<"active">> := Active}) when is_boolean(Active) ->
     ba_audio_trace:emit(<<"audio_lifecycle_changed">>,#{stage => <<"control">>,value => case Active of true -> 1;false -> 0 end}),
     application:set_env(ba_device,audio_suspended,not Active),
-    case ba_session_scope:whereis(ba_audio_receiver) of
+    case ba_session_scope:whereis(ba_stream_host) of
         undefined -> ok;
-        _ when Active -> ba_audio_receiver:resume();
-        _ -> ba_audio_receiver:suspend()
+        _ when Active -> ba_stream_host:resume();
+        _ -> ba_stream_host:suspend()
     end,
     ba_published_state:notify(audio_changed);
 %% NWPath also reports cost, fallback and descriptive metadata changes.
@@ -151,7 +151,7 @@ device_command(#{<<"method">> := <<"network_changed">>}=R) ->
             ok=ba_reception_sup:network_changed(),
             ok=ba_direct_path:network_changed(),
             ok=ba_clock:network_changed(),
-            [gen_server:cast(P,network_changed) || P <- ba_session_scope:all(ba_audio_receiver)],ok;
+            [gen_server:cast(P,network_changed) || P <- ba_session_scope:all(ba_stream_host)],ok;
         false -> ok
     end;
 device_command(#{<<"method">> := <<"undo">>}=R) -> ba_device_config:undo(config_options(R));

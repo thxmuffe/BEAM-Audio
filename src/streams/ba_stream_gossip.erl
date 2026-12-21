@@ -41,7 +41,7 @@ publication(Source,#{<<"offer">> := Offer,<<"refresh_levels">> := Refresh}=V) wh
     end.
 
 receiver(Message) ->
-    case ba_session_scope:whereis(ba_audio_receiver) of
+    case ba_session_scope:whereis(ba_stream_host) of
         undefined -> ok;
         Pid -> Pid ! Message,ok
     end.

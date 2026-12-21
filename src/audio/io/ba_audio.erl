@@ -10,7 +10,7 @@ publish(Offer0,Owner) when is_pid(Owner),node(Owner)=:=node() ->
         ok -> with_runtime(fun() ->
             case ba_audio_sup:start_source({Offer,Owner}) of
                 {ok,Pid} ->
-                    case ba_audio_receiver:register_source(Pid) of
+                    case ba_stream_host:register_source(Pid) of
                         ok -> {ok,Pid};Error -> gen_server:stop(Pid),Error
                     end;
                 Error -> Error

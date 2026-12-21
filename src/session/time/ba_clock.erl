@@ -86,7 +86,7 @@ handle_cast(resync,S) ->
 handle_cast(_,S) -> {noreply,S}.
 
 wake_audio(S) ->
-    [Pid ! audio_clock_ready || Pid <- [ba_session_scope:whereis(ba_audio_receiver)],is_pid(Pid)],
+    [Pid ! audio_clock_ready || Pid <- [ba_session_scope:whereis(ba_stream_host)],is_pid(Pid)],
     S.
 
 handle_info(read,S) -> {noreply,start_query(S)};

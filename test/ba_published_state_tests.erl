@@ -46,7 +46,7 @@ read_returns_while_owner_has_unhandled_refresh_test() ->
 
 audio_snapshot_is_readable_while_transport_diagnostics_wait_test() ->
     {ok,Graph}=ba_local_graph:start_link(),
-    Parent=self(),Key=ba_audio_receiver_state,
+    Parent=self(),Key=ba_stream_host_state,
     _=ba_published_state:open(Key),
     Worker=spawn(fun() ->
         receive {'$gen_call',From,status} ->
@@ -57,9 +57,9 @@ audio_snapshot_is_readable_while_transport_diagnostics_wait_test() ->
     View=#{subscriptions => #{sub => #{state => active}},provider_status => []},
     try
         ok=ba_published_state:publish(Key,#{view => View,workers => #{{subscription,sub} => Worker}}),
-        spawn(fun() -> Parent ! {detailed,ba_audio_receiver:diagnostic_snapshot()} end),
+        spawn(fun() -> Parent ! {detailed,ba_stream_host:diagnostic_snapshot()} end),
         receive transport_requested -> ok after 1000 -> error(no_transport_request) end,
-        ?assertEqual(View,ba_audio_receiver:published_snapshot()),
+        ?assertEqual(View,ba_stream_host:published_snapshot()),
         Worker ! release,
         receive {detailed,Detailed} ->
             ?assertMatch(#{subscriptions := #{sub := #{transport := #{connected := true}}}},Detailed)

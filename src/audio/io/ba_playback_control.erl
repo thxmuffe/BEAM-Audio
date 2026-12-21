@@ -28,7 +28,7 @@ request(Peer,Direction,Incarnation) ->
 -spec local_step(direction(),binary()) -> ok | {error,atom() | binary()}.
 local_step(Direction,Incarnation) ->
     case {maps:is_key(<<"playback_control">>,ba_audio_controls:unavailable()),
-          ba_audio_receiver:broadcast_incarnation(),ba_session_scope:whereis(ba_audio_engine)} of
+          ba_stream_host:broadcast_incarnation(),ba_session_scope:whereis(ba_audio_engine)} of
         {false,Incarnation,Engine} when is_pid(Engine) ->
             case ba_audio_engine:command(Engine,#{op => playback_step,direction => atom_to_binary(Direction)}) of
                 {ok,#{status := <<"done">>}} -> ok;
@@ -160,7 +160,7 @@ eligible(#{from := Peer,incarnation := Inc,deadline := Until}) ->
         true=now_ms()<Until andalso not ba_exclusions:blocked(Peer),
         {ok,#{local_permissions := Local}}=ba_session:current(),
         true=ba_privileges:has(on_air,Local),
-        Inc=:=ba_audio_receiver:broadcast_incarnation()
+        Inc=:=ba_stream_host:broadcast_incarnation()
     catch _:_ -> false end.
 
 engine_reply(Peer,#{status := <<"done">>}=Result) ->

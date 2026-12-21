@@ -6,6 +6,31 @@ the [five-Device hardware check](PLAN.md#five-simultaneous-broadcasts--2026-12-2
 remain pending. No new per-channel compensation or live `/sync` command
 was implemented in this work.
 
+## Code structure step 3: the stream receiver in three parts — 2026-12-21
+
+No behaviour change, nothing changes on the wire. `ba_audio_receiver` (1078
+lines) and `ba_feed_search` (212) are now:
+
+- `ba_stream_host` (602): the process. Holds the state of this Device's
+  streams, receives every message about them, answers readers, keeps
+  publications, offers, lapses and contracts, and hands work to the other two.
+- `ba_stream_builder` (317): sets up and tears down streams and connections
+  on both sides: `listen:`/`stream:` and resending, admitting or refusing a
+  listener, finding the source (own or relayed), starting and stopping media
+  workers, closing. It decides nothing: a refusal closes the connection and
+  goes back to the host. It is the only part that starts media workers or
+  talks to the audio engine, so the known upward calls into audio moved here.
+- `ba_stream_organizer` (480): decides. The feed search moved in; it chooses
+  the playing connection and the standby, defers a Device that refused or
+  timed out, retries, promotes the standby, and opens a subscription again.
+
+Calls go one way: host → organizer → builder, host → builder. A connection
+is one stream from one neighbour. A relay is a listener and a provider at
+once; the listener's steps are the same either way.
+
+Checked: clean compile, 480 unit tests, layer check (4 known upward calls,
+118 modules), full suite in the separate test copy (results below).
+
 ## Code structure step 3, native first cut — 2026-12-21
 
 No behaviour change. The engine's one 190-line `command()` is now four

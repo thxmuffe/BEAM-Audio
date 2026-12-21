@@ -582,7 +582,7 @@ ba_device_sup                     rest_for_one: later children depend on earlier
    │        ├─ ba_clock_sup → ba_clock
    │        └─ ba_audio_sup       started on demand
    │           ├─ ba_audio_engine    owns the native engine (a port, or in-process on iOS)
-   │           ├─ ba_audio_receiver
+   │           ├─ ba_stream_host     this Device's streams (ba_stream_builder, ba_stream_organizer)
    │           ├─ ba_audio_source    one per published Source
    │           └─ ba_media_session   one per stream being received
    └─ ba_sessions                 coordinator; saves and restores Session trees
@@ -971,7 +971,7 @@ timing metadata and bounded results cross into Erlang.
     **Effect.** In the 12-Device run before it, `response` was 30% of gossip bytes. At 360 Devices every Device now
     receives every listener's report each interval, about 360 records of 500 bytes. Under the fold it
     receives one small frame per child (about 9 at most). That is an estimate, not a measurement.
-    **`kept`.** Its only producer is a listener's observation of a publication (`ba_audio_receiver`), and
+    **`kept`.** Its only producer is a listener's observation of a publication (`ba_stream_builder`), and
     every Device reads it, because each decides for itself when a promise has lapsed
     (`publication_observed`) and its author renews. The people who depend on a publication are the ones
     that receive its stream, so the observation could travel the stream path to its publisher, and
@@ -990,7 +990,7 @@ timing metadata and bounded results cross into Erlang.
       me this", and everything that answers up the tree reads that.
     - **`collect_answer:` (`ba_quiescence`).** Already ask, parent, report. It does not fold, because
       graphs cannot be merged. It would only share the parent and the lease, not the merge.
-    - **`kept:` (`ba_audio_receiver`).** A publication already is the ask, its lifetime is the lease and
+    - **`kept:` (`ba_stream_builder`).** A publication already is the ask, its lifetime is the lease and
       `renew` is the renewal; only the parent differs, because it is the upstream neighbour on the
       stream, not whoever sent the record first. Its merge is small: per revision, the newest time of
       "kept" and of "not kept". It would use the same module with another parent rule, which is the

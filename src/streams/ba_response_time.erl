@@ -142,7 +142,7 @@ init([]) ->
                playback_states => #{},active => [],started => [],failed => false,receiver => undefined,
                revision_playback => 0,report_revision => 0,settle_until => 0,trickle => undefined,timer => undefined}),
     erlang:send_after(?TICK_MS,self(),tick),
-    [Pid ! response_time_ready || Pid <- [ba_session_scope:whereis(ba_audio_receiver)],is_pid(Pid)],
+    [Pid ! response_time_ready || Pid <- [ba_session_scope:whereis(ba_stream_host)],is_pid(Pid)],
     {ok,calibration_reports(S)}.
 
 handle_call(_,_,S) -> {reply,{error,unsupported},S}.

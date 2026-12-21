@@ -74,10 +74,10 @@ recovered_primary_keeps_its_route_after_shared_gap_test() ->
         {Feed,[]}=ba_audio_feed:standby_inputs(#{1 => primary,2 => backup},#{2 => 10},10,ba_audio_feed:new(1)),
         S=#{feeds => #{{stream,1} => Feed},offers => #{},sources => #{},subscriptions => #{}},
         Event={ba_audio_engine,Engine,A#{event => <<"input_stalled">>}},
-        {noreply,Pending}=ba_audio_receiver:handle_info(Event,S),
+        {noreply,Pending}=ba_stream_host:handle_info(Event,S),
         Final=lists:foldl(fun(_,State) ->
             receive Message ->
-                {noreply,Next}=ba_audio_receiver:handle_info(Message,State),Next
+                {noreply,Next}=ba_stream_host:handle_info(Message,State),Next
             after 1000 -> error(missing_stall_reply)
             end
         end,Pending,[first_reply,recheck,second_reply]),
@@ -110,9 +110,9 @@ receiver_sends_hold_only_to_the_redundant_attempt_test() ->
     true=register(ba_gossip,self()),
     try
         S=#{offers => #{},sources => #{},subscriptions => #{}},
-        {reply,ok,Configured}=ba_audio_receiver:handle_call({input_routes,Pub,1,Inputs},undefined,S),
+        {reply,ok,Configured}=ba_stream_host:handle_call({input_routes,Pub,1,Inputs},undefined,S),
         Event=#{event => <<"duplicate_observations">>,observations => run(2,1)},
-        {noreply,_}=ba_audio_receiver:handle_info({ba_audio_engine,Engine,Event},Configured),
+        {noreply,_}=ba_stream_host:handle_info({ba_audio_engine,Engine,Event},Configured),
         receive {'$gen_cast',{direct,B,<<"observation:music">>,#{<<"attempt">> := Second,<<"observation">> := <<"duplicate">>}}} -> ok
         after 0 -> error(hold_not_sent) end,
         receive {'$gen_cast',{direct,_,_,_}} -> error(extra_flow_command) after 0 -> ok end
@@ -132,12 +132,12 @@ connected_workers_register_by_stream_and_resume_after_failure_test() ->
         Subs=#{one => #{intent => #{device => A,source_key => Key},incarnation => Inc,attempt => Attempt1,media => Worker1},
                two => #{intent => #{device => B,source_key => Key},incarnation => Inc,attempt => Attempt2,media => Worker2}},
         S=#{offers => #{},sources => #{},subscriptions => Subs,providers => #{}},
-        {noreply,S1}=ba_audio_receiver:handle_info({audio_input,Worker1,1,1,A},S),
-        {noreply,S2}=ba_audio_receiver:handle_info({audio_input,Worker2,1,2,B},S1),
-        {noreply,S3}=ba_audio_receiver:handle_info({ba_audio_engine,Engine,#{event => <<"duplicate_observations">>,observations => run(2,1)}},S2),
+        {noreply,S1}=ba_stream_host:handle_info({audio_input,Worker1,1,1,A},S),
+        {noreply,S2}=ba_stream_host:handle_info({audio_input,Worker2,1,2,B},S1),
+        {noreply,S3}=ba_stream_host:handle_info({ba_audio_engine,Engine,#{event => <<"duplicate_observations">>,observations => run(2,1)}},S2),
         receive {'$gen_cast',{direct,B,Topic,#{<<"attempt">> := Attempt2,<<"observation">> := <<"duplicate">>}}} -> ok
         after 0 -> error(hold_not_sent) end,
-        {noreply,_}=ba_audio_receiver:handle_info({audio_input_closed,Worker1},S3),
+        {noreply,_}=ba_stream_host:handle_info({audio_input_closed,Worker1},S3),
         receive {'$gen_cast',{direct,B,Topic,#{<<"attempt">> := Attempt2,<<"observation">> := <<"needed">>}}} -> ok
         after 0 -> error(resume_not_sent) end
     after
@@ -152,11 +152,11 @@ flow_control_keeps_the_media_connection_and_checks_the_attempt_test() ->
     S=#{offers => #{},sources => #{},subscriptions => #{},
         providers => #{{Peer,Wire} => #{attempt => Attempt,media => self()}}},
     Flow=fun(A,Held,Rev) -> {stream_setup,Peer,Rev,{flow,Wire,ba_stream_format:flow(A,Held)}} end,
-    {noreply,S1}=ba_audio_receiver:handle_info(Flow(Other,true,1),S),
+    {noreply,S1}=ba_stream_host:handle_info(Flow(Other,true,1),S),
     receive {'$gen_cast',_} -> error(stale_attempt) after 0 -> ok end,
-    {noreply,S2}=ba_audio_receiver:handle_info(Flow(Attempt,true,2),S1),
+    {noreply,S2}=ba_stream_host:handle_info(Flow(Attempt,true,2),S1),
     receive {'$gen_cast',{flow,true}} -> ok after 0 -> error(hold_not_delivered) end,
-    {noreply,S2}=ba_audio_receiver:handle_info(Flow(Attempt,false,1),S2),
+    {noreply,S2}=ba_stream_host:handle_info(Flow(Attempt,false,1),S2),
     receive {'$gen_cast',_} -> error(stale_revision) after 0 -> ok end,
     Owner=self(),
     Source=spawn(fun() ->

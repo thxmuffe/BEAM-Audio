@@ -8,12 +8,12 @@
 newest_publication_supplies_the_offer_and_off_air_removes_it_test() ->
     fixture(fun(S,Peer) ->
         Key= <<"microphone">>,Wire=wire(Key),
-        {noreply,Live}=ba_audio_receiver:handle_info({publication,Peer,publication(Key,1,Wire)},S),
+        {noreply,Live}=ba_stream_host:handle_info({publication,Peer,publication(Key,1,Wire)},S),
         ?assertMatch(#{offers := #{{Peer,Key} := #{name := <<"Input">>,profiles := #{channel := _}}}},Live),
-        {noreply,Off}=ba_audio_receiver:handle_info({publication,Peer,publication(Key,2,null)},Live),
+        {noreply,Off}=ba_stream_host:handle_info({publication,Peer,publication(Key,2,null)},Live),
         ?assertEqual(#{},maps:get(offers,Off)),
         %% An older on-air promise arriving late does not revive the offer.
-        ?assertEqual({noreply,Off},ba_audio_receiver:handle_info({publication,Peer,publication(Key,1,Wire)},Off))
+        ?assertEqual({noreply,Off},ba_stream_host:handle_info({publication,Peer,publication(Key,1,Wire)},Off))
     end).
 
 %% Audio automation wakes for offer availability, not re-announcements.
@@ -22,11 +22,11 @@ offer_availability_notifies_audio_automation_test() ->
         listen(),
         try
             Key= <<"microphone">>,Wire=wire(Key),
-            {noreply,Live}=ba_audio_receiver:handle_info({publication,Peer,publication(Key,1,Wire)},S),
+            {noreply,Live}=ba_stream_host:handle_info({publication,Peer,publication(Key,1,Wire)},S),
             audio_input_changed(),
-            {noreply,Again}=ba_audio_receiver:handle_info({publication,Peer,publication(Key,2,Wire)},Live),
+            {noreply,Again}=ba_stream_host:handle_info({publication,Peer,publication(Key,2,Wire)},Live),
             receive {published_state,_,audio_input_changed,_} -> error(repeated_offer_woke_worker) after 0 -> ok end,
-            {noreply,_}=ba_audio_receiver:handle_info({publication,Peer,publication(Key,3,null)},Again),
+            {noreply,_}=ba_stream_host:handle_info({publication,Peer,publication(Key,3,null)},Again),
             audio_input_changed()
         after unlisten() end
     end).
@@ -38,10 +38,10 @@ offer_is_published_before_automation_wakes_test() ->
         Parent=self(),Key= <<"microphone">>,
         listen(),
         Publisher=spawn(fun() ->
-            ok=ba_published_state:open(ba_audio_receiver_state),
+            ok=ba_published_state:open(ba_stream_host_state),
             Parent ! publisher_ready,
             receive publish ->
-                {noreply,_}=ba_audio_receiver:handle_info(
+                {noreply,_}=ba_stream_host:handle_info(
                     {publication,Peer,publication(Key,1,wire(Key))},S#{publishing => true,rejected => 0}),
                 Parent ! publication_done,
                 receive stop -> ok end
@@ -54,7 +54,7 @@ offer_is_published_before_automation_wakes_test() ->
             await_graph_write(Graph,100),
             receive {published_state,_,audio_input_changed,_} -> error(notified_before_publication) after 0 -> ok end,
             ok=sys:resume(Graph),audio_input_changed(),
-            ?assertMatch(#{offers := [#{device := Peer,source_key := Key}]},ba_audio_receiver:published_snapshot()),
+            ?assertMatch(#{offers := [#{device := Peer,source_key := Key}]},ba_stream_host:published_snapshot()),
             receive publication_done -> ok after 1000 -> error(no_publication) end
         after
             _=sys:resume(Graph),Publisher ! stop,
@@ -77,7 +77,7 @@ audio_input_changed() ->
 another_devices_system_audio_is_trusted_test() ->
     fixture(fun(S,Peer) ->
         Key= <<"default-output">>,
-        {noreply,Added}=ba_audio_receiver:handle_info({publication,Peer,publication(Key,1,wire(Key))},S),
+        {noreply,Added}=ba_stream_host:handle_info({publication,Peer,publication(Key,1,wire(Key))},S),
         ?assert(maps:is_key({Peer,Key},maps:get(offers,Added)))
     end).
 
@@ -86,15 +86,15 @@ own_source_is_promised_on_start_pause_and_end_test() ->
         Key= <<"default-output">>,Offer=offer(Key),Topic= <<"publication:",Key/binary>>,
         Source=spawn(fun Loop() -> receive {'$gen_call',From,describe} -> gen_server:reply(From,Offer),Loop() end end),
         try
-            {reply,ok,Registered}=ba_audio_receiver:handle_call({register,Source},undefined,S),
+            {reply,ok,Registered}=ba_stream_host:handle_call({register,Source},undefined,S),
             {Topic,#{<<"offer">> := #{<<"source">> := Key,<<"paused">> := false},<<"refresh_levels">> := false}}=promised(),
-            {noreply,Paused}=ba_audio_receiver:handle_info({publication_state,Source,true},Registered),
+            {noreply,Paused}=ba_stream_host:handle_info({publication_state,Source,true},Registered),
             {Topic,#{<<"offer">> := #{<<"paused">> := true},<<"refresh_levels">> := false}}=promised(),
             %% No change, no news.
-            {noreply,_}=ba_audio_receiver:handle_info({publication_state,Source,true},Paused),
+            {noreply,_}=ba_stream_host:handle_info({publication_state,Source,true},Paused),
             nothing_promised(),
             #{monitor := Ref}=maps:get(Key,maps:get(sources,Paused)),
-            {noreply,Removed}=ba_audio_receiver:handle_info({'DOWN',Ref,process,Source,normal},Paused),
+            {noreply,Removed}=ba_stream_host:handle_info({'DOWN',Ref,process,Source,normal},Paused),
             {Topic,#{<<"offer">> := null}}=promised(),
             ?assertEqual(#{},maps:get(sources,Removed))
         after exit(Source,kill) end
@@ -109,7 +109,7 @@ orderly_end_promises_off_air_test() ->
         Source=spawn(fun Loop() -> receive {'$gen_call',From,describe} -> gen_server:reply(From,Offer),Loop() end end),
         Trap=process_flag(trap_exit,true),
         try
-            {ok,Receiver}=gen_server:start_link(ba_audio_receiver,[],[]),
+            {ok,Receiver}=gen_server:start_link(ba_stream_host,[],[]),
             ok=gen_server:call(Receiver,{register,Source}),
             {Topic,#{<<"offer">> := #{<<"source">> := Key}}}=promised(),
             %% Busy (a source that never describes itself holds it ~100 ms), so
@@ -140,29 +140,29 @@ a_lapsed_publication_has_no_offer_until_promised_again_test() ->
                 value => #{<<"kept">> => Kept,<<"revision">> => Rev}}})
         end,
         try
-            {noreply,Live}=ba_audio_receiver:handle_info({publication,Peer,publication(Key,5,wire(Key))},S),
+            {noreply,Live}=ba_stream_host:handle_info({publication,Peer,publication(Key,5,wire(Key))},S),
             ?assertEqual(#{},maps:get(lapses,Live)),
             Now=erlang:system_time(millisecond),
             Observe(5,false,Now-44000),
-            {noreply,Pending}=ba_audio_receiver:handle_info({publication_observed,Peer,Key},Live),
+            {noreply,Pending}=ba_stream_host:handle_info({publication_observed,Peer,Key},Live),
             ?assert(maps:is_key({Peer,Key},maps:get(offers,Pending))),
-            {noreply,Armed}=ba_audio_receiver:handle_info(reconcile,Pending),
+            {noreply,Armed}=ba_stream_host:handle_info(reconcile,Pending),
             {Ref,Due}=maps:get(timer,Armed),
             ?assert(Due-erlang:monotonic_time(millisecond)=<1000),
             Observe(5,true,Now-43000),
-            {noreply,Positive}=ba_audio_receiver:handle_info({publication_observed,Peer,Key},Armed),
-            {noreply,Cancelled}=ba_audio_receiver:handle_info(reconcile,Positive),
+            {noreply,Positive}=ba_stream_host:handle_info({publication_observed,Peer,Key},Armed),
+            {noreply,Cancelled}=ba_stream_host:handle_info(reconcile,Positive),
             ?assertEqual(undefined,maps:get(timer,Cancelled)),
-            ?assertEqual({noreply,Cancelled},ba_audio_receiver:handle_info({timeout,Ref,work},Cancelled)),
+            ?assertEqual({noreply,Cancelled},ba_stream_host:handle_info({timeout,Ref,work},Cancelled)),
             Observe(5,false,Now-44000),
-            {noreply,Again}=ba_audio_receiver:handle_info({publication_observed,Peer,Key},Cancelled),
-            {noreply,Rearmed}=ba_audio_receiver:handle_info(reconcile,Again),
+            {noreply,Again}=ba_stream_host:handle_info({publication_observed,Peer,Key},Cancelled),
+            {noreply,Rearmed}=ba_stream_host:handle_info(reconcile,Again),
             {AgainRef,_}=maps:get(timer,Rearmed),
             Observe(5,false,Now-45000),
             Expiring=Rearmed#{lapses := #{{Peer,Key} => erlang:monotonic_time(millisecond)-1}},
-            {noreply,Lapsed}=ba_audio_receiver:handle_info({timeout,AgainRef,work},Expiring),
+            {noreply,Lapsed}=ba_stream_host:handle_info({timeout,AgainRef,work},Expiring),
             ?assertEqual(#{},maps:get(offers,Lapsed)),
-            {noreply,Back}=ba_audio_receiver:handle_info({publication,Peer,publication(Key,6,wire(Key))},Lapsed),
+            {noreply,Back}=ba_stream_host:handle_info({publication,Peer,publication(Key,6,wire(Key))},Lapsed),
             ?assert(maps:is_key({Peer,Key},maps:get(offers,Back))),
             ?assertEqual(#{},maps:get(lapses,Back))
         after ets:delete(Table) end
@@ -177,9 +177,9 @@ not_kept_is_answered_by_the_source_still_on_air_or_off_air_test() ->
         true=register(ba_gossip,Stub),
         try
             Key= <<"microphone">>,
-            {noreply,_}=ba_audio_receiver:handle_info({not_kept,Key,7},S#{sources := #{Key => #{}}}),
+            {noreply,_}=ba_stream_host:handle_info({not_kept,Key,7},S#{sources := #{Key => #{}}}),
             receive {gossip,{renew,<<"publication:microphone">>,7}} -> ok after 1000 -> error(not_renewed) end,
-            {noreply,_}=ba_audio_receiver:handle_info({not_kept,Key,7},S),
+            {noreply,_}=ba_stream_host:handle_info({not_kept,Key,7},S),
             receive {gossip,{make,self,<<"publication:microphone">>,#{<<"offer">> := null}}} -> ok after 1000 -> error(not_off_air) end
         after unregister(ba_gossip),exit(Stub,kill),register(ba_gossip,Gossip) end
     end).

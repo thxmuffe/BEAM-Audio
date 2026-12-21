@@ -61,15 +61,22 @@ at a time:
    Device API by its supervisor. Second part done 2026-12-21:* the speaker
    steps are `ba_speaker` (received streams and an on-air Device's own
    broadcast play the same way); the synth's start and timing are
-   `ba_synth`'s; the receiver's neighbour feed search is `ba_feed_search`;
+   `ba_synth`'s; the stream receiver is three parts (below);
    `ba_gossip` keeps the state and hands work to `ba_gossip_river` (records
    everyone keeps), `ba_gossip_send` (one Device, all neighbours, relay,
    Reception), `ba_gossip_seal` (who may read it; signing stays with the
    record rules: who said it) and `ba_gossip_heard` (counters, last heard);
    CLI-only measurement and test commands are `ba_developer_api`. *Still to
    do:*
-   - `ba_audio_receiver`'s publisher and listener halves (1080 lines; they
-     share one state, so this needs a design first);
+   - done 2026-12-21: the receiver is `ba_stream_host` (the process and
+     the state of this Device's streams: publications, offers, contracts,
+     the published view), `ba_stream_builder` (sets up and tears down
+     streams and connections, on both sides; the only part that starts
+     media workers or talks to the audio engine) and `ba_stream_organizer`
+     (decides: searches through neighbours, chooses the playing connection
+     and the standby, defers, retries, promotes). Calls go one way: host →
+     organizer → builder, host → builder. A relay is a listener and a
+     provider at once; the listener's steps are the same either way.
    - native, first cut done 2026-12-21: `engine.cpp`'s command dispatch is
      four areas (engine and clock, measurement, streams, diagnostics) and
      the measurement's analysis is `measurement_analysis.h`. Still to do:

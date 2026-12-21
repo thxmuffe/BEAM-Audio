@@ -60,9 +60,9 @@ command(#{<<"method">> := <<"analysis_result">>,<<"id">> := Id}=R) when is_binar
 command(#{<<"method">> := <<"audio_streams">>}) ->
     case record(#{op => stream_stats}) of
         {ok,#{speakers := Rows}=Stats} ->
-            Connections=ba_audio_receiver:published_connections(),
+            Connections=ba_stream_host:published_connections(),
             Peers=maps:from_list([{Conn,Peer} || #{role := receiver,conn := Conn,peer := Peer} <- Connections]),
-            View=ba_audio_receiver:published_snapshot(),
+            View=ba_stream_host:published_snapshot(),
             Paths=maps:get(input_paths,View,[]),
             {ok,Stats#{route_decisions => maps:get(route_decisions,View,#{}),
                         speakers := [R#{source_peer => maps:get(maps:get(source_conn,R,null),Peers,null),
@@ -107,7 +107,7 @@ interrupt_audio(R,Ssrc,Ms) ->
         error -> {ok,Command};
         {ok,Provider} ->
             case lists:usort([C || #{role := receiver,peer := P,ssrc := I,conn := C} <-
-                    ba_audio_receiver:published_connections(),P=:=Provider,I=:=Ssrc]) of
+                    ba_stream_host:published_connections(),P=:=Provider,I=:=Ssrc]) of
                 [Conn|_] -> {ok,Command#{conn => Conn}};
                 [] -> {error,<<"No stream from that provider is connected.">>}
             end

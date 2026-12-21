@@ -126,7 +126,7 @@ init(Opts) ->
     %% A new Session engine must receive the current output hold even if
     %% playback intent did not change.
     [Pid ! audio_engine_ready || maps:get(owner,Opts)=:=undefined,
-        Pid <- [ba_session_scope:whereis(ba_audio_receiver)],is_pid(Pid)],
+        Pid <- [ba_session_scope:whereis(ba_stream_host)],is_pid(Pid)],
     erlang:send_after(1000,self(),trace_watchdog),
     {ok,S1#{trace_at => erlang:monotonic_time(millisecond),trace_counts => #{}}}.
 
@@ -222,7 +222,7 @@ event(#{event := <<"audio_notice">>,reason := Reason}=E,S) ->
 event(#{event := Kind}=E,#{owner := Owner}=S)
         when Kind=:=<<"duplicate_observations">>;Kind=:=<<"input_stalled">>;Kind=:=<<"input_source">> ->
     Target=case Owner of
-        undefined -> ba_session_scope:whereis(ba_audio_receiver);
+        undefined -> ba_session_scope:whereis(ba_stream_host);
         _ -> Owner
     end,
     [Target ! {ba_audio_engine,self(),E} || is_pid(Target)],
