@@ -4,7 +4,6 @@ No public Reception, audio or user identity is used.
 import importlib.util
 import os
 from pathlib import Path
-import secrets
 import subprocess
 import tempfile
 import time
@@ -16,9 +15,7 @@ spec.loader.exec_module(web)
 
 with tempfile.TemporaryDirectory(ignore_cleanup_errors=True, prefix="ba-web-rejoin-") as temporary:
     directory = Path(temporary)
-    seed = secrets.token_hex(32)
-    device = web.Device(directory, seed, core_ebin=web.CORE / "builds/intermediates/control/default/lib/ba_device/ebin",
-                        assets=web.PRODUCT / "builds/WebApp")
+    device = web.Device(directory, assets=web.PRODUCT / "builds/WebApp")
     try:
         created = device.req("create_session", name="Gossip 1", receptions=["ws://127.0.0.1:19999/reception"])
         session = created["session"]["session"]
@@ -28,8 +25,7 @@ with tempfile.TemporaryDirectory(ignore_cleanup_errors=True, prefix="ba-web-rejo
         time.sleep(.5)  # Allow the normal settings writer to persist the invitation.
     finally:
         device.close()
-    device = web.Device(directory, seed, core_ebin=web.CORE / "builds/intermediates/control/default/lib/ba_device/ebin",
-                        assets=web.PRODUCT / "builds/WebApp")
+    device = web.Device(directory, assets=web.PRODUCT / "builds/WebApp")
     try:
         # Verify the real HTTP endpoint before opening the real frontend.
         restored = device.req("snapshot")
@@ -43,12 +39,10 @@ with tempfile.TemporaryDirectory(ignore_cleanup_errors=True, prefix="ba-web-rejo
 
     # The invitation in user settings is sufficient even without a return checkpoint.
     # Each Session keeps its return checkpoint in its own state folder.
-    checkpoints = list(directory.glob("sessions/*/session_connection.term"))
+    checkpoints = list(device.state.glob("sessions/*/session_connection.term"))
     assert checkpoints, "no saved return checkpoint"
     for checkpoint in checkpoints: checkpoint.unlink()
-    device = web.Device(directory, seed,
-                        core_ebin=web.CORE / "builds/intermediates/control/default/lib/ba_device/ebin",
-                        assets=web.PRODUCT / "builds/WebApp")
+    device = web.Device(directory, assets=web.PRODUCT / "builds/WebApp")
     try:
         # open_sessions: the core rejoins by the saved invitation at start.
         assert device.req("snapshot")["session"]["session"] == session
@@ -64,9 +58,7 @@ with tempfile.TemporaryDirectory(ignore_cleanup_errors=True, prefix="ba-web-rejo
     (joining / "device.config").write_text(
         '{runtime,#{clock_reference => system}}.\n',
         encoding="utf-8")
-    device = web.Device(joining, secrets.token_hex(32),
-                        core_ebin=web.CORE / "builds/intermediates/control/default/lib/ba_device/ebin",
-                        assets=web.PRODUCT / "builds/WebApp")
+    device = web.Device(joining, assets=web.PRODUCT / "builds/WebApp")
     try:
         joined = device.req("join_session", invitation=invitation)
         assert joined["session"]["session"] == session
