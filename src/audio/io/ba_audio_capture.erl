@@ -120,19 +120,8 @@ on_call(stop_confirmed,_,S) ->
     {Result,Next}=stop_capture_result(S),
     {reply,Result,Next};
 on_call({revoke_permissions,_},_,S) -> {reply,ok,stop_capture(S)};
-%% The synth shares the engine's host clock: the engine's reading of both
-%% clocks at one instant turns Session time into host time.
 on_call({synth_play,Start,Signal},_,#{synth := Synth,engine := Engine}=S) ->
-    Reply=case ba_audio_engine:command(Engine,#{op => clock}) of
-        {ok,#{internal_ns := Host,session_ns := Now}} when is_integer(Now) ->
-            At=case Start of {session_ns,N} -> N;{in_ms,Ms} -> Now+Ms*1000000 end,
-            case At-Now >= 50000000 of
-                true -> ok=ba_synth:play(Synth,Host+(At-Now),Signal),{ok,At};
-                false -> {error,<<"The start is less than 50 ms away.">>}
-            end;
-        _ -> {error,<<"The clock is not ready.">>}
-    end,
-    {reply,Reply,S};
+    {reply,ba_synth:play_at(Synth,Engine,Start,Signal),S};
 on_call({synth_play,_,_},_,S) -> {reply,{error,<<"This broadcast has no synth.">>},S};
 on_call(_,_,S) -> {reply,{error,capture_not_running},S}.
 handle_cast(_,S) -> {noreply,S}.
@@ -141,7 +130,7 @@ on_info(Message,#{request := Request,kind := Kind}=S) ->
     case gen_server:check_response(Message,Request) of
         no_reply -> info(Message,S);
         {reply,{ok,#{input_rate := Rate}=Reply}} ->
-            case synth(Reply) of
+            case ba_synth:start_for(Reply) of
                 error -> {noreply,(stop_capture(maps:remove(request,S)))#{state := error,error => <<"The synth could not start.">>}};
                 Synth ->
                     D=#{sample_rate => Rate,channel_count => 2,clock => ba_clock:id()},
@@ -162,10 +151,6 @@ on_info(Message,#{speaker_request := {Request,Delay}}=S) ->
         {error,{Reason,_}} -> {stop,{audio_engine,Reason},maps:remove(speaker_request,S)}
     end;
 on_info(Message,S) -> info(Message,S).
-
-%% A local input is fed by the synth, linked to this capture.
-synth(#{port := Port}) -> case ba_synth:start_link(Port) of {ok,Synth} -> #{synth => Synth};_ -> error end;
-synth(_) -> #{}.
 
 %% The first frames are on the Session timeline: receivers can be told where.
 info({ba_audio_engine,Engine,#{event := <<"capture_started">>}},#{engine := Engine}=S) ->
@@ -228,29 +213,24 @@ stop_capture_result(S) -> {ok,S}.
 maybe_start_speaker(#{kind := broadcast,state := running,started := true,speaker_wanted := true,
         engine := Engine,ssrc := Ssrc,rate := Rate,key := Key}=S)
         when not is_map_key(speaker_open,S),not is_map_key(speaker_request,S) ->
-    case ba_response_time:presentation([]) of
-        {ok,#{offset_ms := Delay}} ->
-            {ok,#{packet_index := Index,position := Position}}=ba_audio_engine:command(Engine,#{op => capture_index,ssrc => Ssrc}),
-            Command=#{op => start_speaker,ssrc => Ssrc,rate => Rate,position => Position,
-                delay_ms => Delay,key => Key,gain => 1.0,packet_index => Index},
-            S#{speaker_request => {ba_audio_engine:send_command(Engine,Command),Delay}};
-        _ -> S
+    {ok,#{packet_index := Index,position := Position}}=ba_audio_engine:command(Engine,#{op => capture_index,ssrc => Ssrc}),
+    Stream=#{ssrc => Ssrc,rate => Rate,position => Position,key => Key,gain => 1.0,packet_index => Index},
+    case ba_speaker:start(Engine,Stream) of
+        waiting -> S;
+        Pending -> S#{speaker_request => Pending}
     end;
 maybe_start_speaker(S) -> S.
 follow_speaker_delay(#{speaker_open := true,speaker_delay := Old,engine := Engine,ssrc := Ssrc}=S) ->
-    case ba_response_time:presentation([]) of
-        {ok,#{offset_ms := New}} when New=/=Old ->
-            _=ba_audio_engine:command(Engine,#{op => delay,ssrc => Ssrc,delay_ms => New}),
-            S#{speaker_delay := New};
-        _ -> S
+    case ba_speaker:follow(Engine,Ssrc,Old) of
+        {New,_} -> S#{speaker_delay := New};
+        unchanged -> S
     end;
 follow_speaker_delay(S) -> S.
 stop_local_speaker(S) ->
     Active=is_map_key(speaker_open,S) orelse is_map_key(speaker_request,S),
     case maps:find(speaker_request,S) of {ok,{Request,_}} -> _=gen_server:receive_response(Request,0);error -> ok end,
     case {Active,maps:find(engine,S),maps:find(ssrc,S)} of
-        {true,{ok,Engine},{ok,Ssrc}} ->
-            try ba_audio_engine:command(Engine,#{op => stop_speaker,ssrc => Ssrc},1000) catch exit:_ -> ok end;
+        {true,{ok,Engine},{ok,Ssrc}} -> ba_speaker:stop(Engine,Ssrc,undefined);
         _ -> ok
     end,
     maps:without([speaker_open,speaker_delay,speaker_request],S).

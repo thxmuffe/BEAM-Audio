@@ -220,7 +220,7 @@ terminate(_,#{engine := Engine}=S) ->
     [try ba_audio_engine:command(Engine,#{op => disconnect,conn => C},1000) catch exit:_ -> ok end || K <- [conn,old_conn],{ok,C} <- [maps:find(K,S)]],
     case S of
         #{role := receiver,ssrc := Ssrc,open := Open} when Open;is_map_key(speaker_request,S) ->
-            try ba_audio_engine:command(Engine,#{op => stop_speaker,ssrc => Ssrc,owner => maps:get(attempt,S)},1000) catch exit:_ -> ok end;
+            ba_speaker:stop(Engine,Ssrc,maps:get(attempt,S));
         _ -> ok
     end,ok;
 terminate(_,_) -> ok.
@@ -344,18 +344,13 @@ count(K,S) -> S#{K => maps:get(K,S,0)+1}.
 
 %% ---- Receiver ---------------------------------------------------------------------
 start_speaker(#{speaker_request := _}=S) -> S;
-start_speaker(#{engine := Engine}=S) ->
-    case ba_response_time:presentation([]) of
-        {ok,#{offset_ms := Delay}} ->
-            Command=#{op => start_speaker,ssrc => maps:get(ssrc,S),rate => maps:get(rate,S),
-                position => maps:get(position,S),delay_ms => Delay,key => maps:get(key,S),
-                gain => maps:get(gain,S),packet_index => maps:get(packet_index,S),owner => maps:get(attempt,S)},
-            %% Activating the OS audio session may take seconds. Still accept
-            %% close and timeout messages for this attempt while it starts.
-            %% Readiness counts from the first attempt, retries included.
-            S#{speaker_request => {ba_audio_engine:send_command(Engine,Command),Delay},
-               speaker_started_at => maps:get(speaker_started_at,S,erlang:monotonic_time(millisecond))};
-        _ -> erlang:send_after(?HEARTBEAT,self(),retry_speaker),S
+start_speaker(#{engine := Engine,attempt := Attempt}=S) ->
+    case ba_speaker:start(Engine,(maps:with([ssrc,rate,position,key,gain,packet_index],S))#{owner => Attempt}) of
+        waiting -> erlang:send_after(?HEARTBEAT,self(),retry_speaker),S;
+        %% Still accept close and timeout messages for this attempt while it
+        %% starts. Readiness counts from the first attempt, retries included.
+        Pending -> S#{speaker_request => Pending,
+                      speaker_started_at => maps:get(speaker_started_at,S,erlang:monotonic_time(millisecond))}
     end.
 
 speaker_result({reply,{ok,_}},Delay,#{owner := Owner,speaker_started_at := Started}=S) ->
@@ -371,14 +366,11 @@ speaker_result({reply,{error,Reason}},_,S) ->
     erlang:send_after(1000,self(),retry_speaker),S#{speaker_error => Reason};
 speaker_result(_,_,S) -> S.
 
-%% The Response time can change while playing: the speaker moves in place, so
-%% the output device and the OS audio session stay open.
+%% The Response time can change while playing (ba_speaker:follow/3).
 follow_delay(#{role := receiver,open := true,delay := Old,engine := Engine,ssrc := Ssrc}=S) ->
-    case ba_response_time:presentation([]) of
-        {ok,#{offset_ms := New}} when New=/=Old ->
-            {ok,_}=ba_audio_engine:command(Engine,#{op => delay,ssrc => Ssrc,delay_ms => New}),
-            S#{delay := New};
-        _ -> S
+    case ba_speaker:follow(Engine,Ssrc,Old) of
+        {New,{ok,_}} -> S#{delay := New};
+        unchanged -> S
     end;
 follow_delay(S) -> S.
 

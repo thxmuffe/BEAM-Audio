@@ -4,11 +4,31 @@
 %% publishes it starts it linked, and it stops with that capture.
 -module(ba_synth).
 -behaviour(gen_server).
--export([start_link/1,executable/0,play/3,random_tones/1]).
+-export([start_link/1,start_for/1,executable/0,play/3,play_at/4,random_tones/1]).
 -export([init/1,handle_call/3,handle_cast/2,handle_info/2]).
 
 %% EnginePort: the engine's local input (start_capture with source local).
 start_link(EnginePort) -> gen_server:start_link(?MODULE,EnginePort,[]).
+
+%% For a capture the engine has started: a local input (its reply names a
+%% port) is fed by a synth linked to the caller, #{synth => Pid}; any other
+%% input needs none, #{}; error when the synth could not start.
+start_for(#{port := Port}) -> case start_link(Port) of {ok,Synth} -> #{synth => Synth};_ -> error end;
+start_for(_) -> #{}.
+
+%% Play Signal at a Session time: {session_ns,N}, or {in_ms,Ms} from now.
+%% The synth shares the engine's host clock: the engine's reading of both
+%% clocks at one instant turns Session time into host time. {ok,AtSessionNs}.
+play_at(Synth,Engine,Start,Signal) ->
+    case ba_audio_engine:command(Engine,#{op => clock}) of
+        {ok,#{internal_ns := Host,session_ns := Now}} when is_integer(Now) ->
+            At=case Start of {session_ns,N} -> N;{in_ms,Ms} -> Now+Ms*1000000 end,
+            case At-Now >= 50000000 of
+                true -> ok=play(Synth,Host+(At-Now),Signal),{ok,At};
+                false -> {error,<<"The start is less than 50 ms away.">>}
+            end;
+        _ -> {error,<<"The clock is not ready.">>}
+    end.
 
 %% Silences what it plays now; plays Signal once from HostNs (the engine's host
 %% clock: ba_audio_capture converts Session time), then silence. Signal:
