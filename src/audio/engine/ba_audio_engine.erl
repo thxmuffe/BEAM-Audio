@@ -125,7 +125,7 @@ init(Opts) ->
     S1=map_clock(first,S#{listeners => #{}}),
     %% A new Session engine must receive the current output hold even if
     %% playback intent did not change.
-    [Pid ! audio_engine_ready || maps:get(owner,Opts)=:=undefined,
+    [Pid ! payload_ready || maps:get(owner,Opts)=:=undefined,
         Pid <- [ba_session_scope:whereis(ba_stream_host)],is_pid(Pid)],
     erlang:send_after(1000,self(),trace_watchdog),
     {ok,S1#{trace_at => erlang:monotonic_time(millisecond),trace_counts => #{}}}.

@@ -94,31 +94,31 @@ at a time:
 4. **Protocols written down:** joining, stream setup, the calibration round:
    the steps and who sends what, one short page each.
    *Done 2026-12-21:* [docs/protocols](protocols/), linked from PROTOCOLS.md.
-5. **Streams payload-agnostic:** streams talk to a payload (the audio engine
-   now, video later) through one interface; then audio sits above streams
-   with no upward calls. The stream host keeps only the guarantee
-   (subscriptions, publications, contracts, connection states, freshness)
-   and announces when a connection is ready, not ready, and which one
-   carries a stream. What moves out to the audio side:
-   - choosing which incoming connection the engine plays from
-     (`ba_stream_routing`: `audio_input`, duplicate observations, stalls,
-     probes, the `flow:`/`observation:` records, `input_routes`);
-   - speaker output: playback per subscription (`mix_ready`), following a
-     publisher's pause, keeping the output open (`keep_output`,
-     `hold_output`), what is playing for Response time;
-   - audio specifics: the `default-output` broadcast, `audio_measurement`,
-     clock resync on resume, the `receive_audio` contract name, the
-     `channel` profile.
-
-   *First part done 2026-12-21:* streams reach the payload only through
-   `ba_stream_payload`, which the Device names in its application
-   environment (`stream_payload`: `ba_audio_payload`). The four known
-   upward calls are gone; the layer check now finds none. The failover
-   logic and the ICE route config, which are not audio, are
-   `ba_stream_feed` and `ba_stream_route`. What is left is the list above:
-   audio's words and decisions still inside streams.
-6. **Parts become OTP applications**, session first, each once its upward
-   calls are gone.
+5. **Streams payload-agnostic.** *Done 2026-12-21.* Streams talk to what
+   they carry (the audio engine now, video later) only through
+   `ba_stream_payload`. The Device names the module in its application
+   environment (`stream_payload`: `ba_audio_payload`), so the layer check
+   finds no upward calls. Its callbacks start media workers, keep the
+   output open, measure delays, give the calibration correction, failover
+   progress and the broadcast source. Its header lists the messages a media
+   worker sends the stream host (`media_signal`, `media_transport`,
+   `media_input`, `media_fresh`, …).
+   - Stream ideas lost their audio names: `standbys`, the `subscribe`
+     contract, `ba_stream_feed` (which connection plays) and
+     `ba_stream_route` (ICE config).
+   - Messages that crossed layers by name are events now. The clock notifies
+     `clock_ready` and the host subscribes. Gossip replays any topic prefix
+     on request.
+   - Decided: failover between connections (`ba_stream_routing`,
+     `flow:`/`observation:`) stays in streams, since video needs the same.
+     The payload reports stalls and duplicates.
+   - Kept, because they're saved or shown: the `channel` profile, the
+     `audio_subscriptions` store, `mix_ready` in the view, and the engine's
+     event tag `{ba_audio_engine,…}`.
+6. **Parts become OTP applications**, session first. No upward calls are
+   left (2026-12-21). Before streams can be its own application, its process
+   needs its own supervisor: `ba_stream_host` is started today under
+   `ba_audio_sup`, so streams live in audio's tree.
 
 Gemini's remaining notes (below, "Later") are done inside steps 2 and 3.
 

@@ -85,9 +85,8 @@ handle_cast(resync,S) ->
     {noreply,start_query(wake_audio(apply_reading(system,measure(system),cancel_timer(S))))};
 handle_cast(_,S) -> {noreply,S}.
 
-wake_audio(S) ->
-    [Pid ! audio_clock_ready || Pid <- [ba_session_scope:whereis(ba_stream_host)],is_pid(Pid)],
-    S.
+%% Whoever waits for the clock subscribes to clock_ready (the stream host).
+wake_audio(S) -> ba_published_state:notify(clock_ready),S.
 
 handle_info(read,S) -> {noreply,start_query(S)};
 handle_info({timeout,Ref,read},#{timer := Ref}=S) ->

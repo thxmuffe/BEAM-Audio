@@ -106,7 +106,7 @@ source_path({Origin,Key,Inc}=Pub,S) ->
             end,
             Fresh=[P || #{media := P,fresh := true,state := active,incarnation := I,
                 intent := #{device := O,source_key := K}} <- maps:values(maps:get(subscriptions,S,#{}))++
-                    maps:values(maps:get(audio_paths,S,#{})),I=:=Inc,O=:=Origin,K=:=Key],
+                    maps:values(maps:get(standbys,S,#{})),I=:=Inc,O=:=Origin,K=:=Key],
             Candidates=[Path++[Self] || {Worker,{Ssrc,Conn,{Peer,K,_},_}} <- maps:to_list(maps:get(route_inputs,S,#{})),
                 K=:=ba_stream_routing:wire(Key,Inc),lists:member(Worker,Fresh),Primary(Ssrc)=:=Conn,
                 Path <- [maps:get(Peer,Paths,[])],valid_path(Origin,Peer,Path,Self),length(Path)<8],
@@ -261,8 +261,8 @@ prune_inputs(Id,R,Pub,Peers,S) ->
                 false -> ba_stream_builder:withdraw(Path),ba_stream_builder:close_receiver({path,Id,P},Path),false
             end;
         (_,_) -> true
-    end,maps:get(audio_paths,S,#{})),
-    Next=S#{audio_paths => Paths},
+    end,maps:get(standbys,S,#{})),
+    Next=S#{standbys => Paths},
     case is_pid(maps:get(media,R,undefined)) andalso not Usable(ba_stream_builder:upstream(R)) of
         false -> Next;
         true ->
@@ -275,7 +275,7 @@ prune_inputs(Id,R,Pub,Peers,S) ->
     end.
 
 fill_paths(Id,R,Pub,Peers,S) ->
-    Paths=maps:get(audio_paths,S,#{}),
+    Paths=maps:get(standbys,S,#{}),
     Standbys=[Peer || {Sub,Peer} <- maps:keys(Paths),Sub=:=Id],
     HasPrimary=is_pid(maps:get(media,R,undefined)),
     Connected=case HasPrimary of true -> [ba_stream_builder:upstream(R)|Standbys];false -> Standbys end,
@@ -309,8 +309,8 @@ refused(Id,Peer,Reason,playing,S) ->
 
 %% A standby's worker stopped.
 standby_down(Id,Peer,Reason,S) ->
-    Remaining=maps:remove({Id,Peer},maps:get(audio_paths,S,#{})),
-    retry_path(Id,Peer,after_exit(Id,Peer,Reason,S#{audio_paths => Remaining})).
+    Remaining=maps:remove({Id,Peer},maps:get(standbys,S,#{})),
+    retry_path(Id,Peer,after_exit(Id,Peer,Reason,S#{standbys => Remaining})).
 
 %% The playing connection's worker stopped: a standby takes over if there is
 %% one; otherwise the subscription waits to open again.
@@ -371,7 +371,7 @@ restores(#{subscriptions := Items}=S) ->
 restore_offer(#{media := undefined,state := State,intent := #{device := Peer,source_key := Key}},
               #{suspended := false,offers := Offers,contracts := Contracts})
         when State=/=opening,State=/=searching ->
-    case maps:is_key({receive_audio,Peer,Key},Contracts) of
+    case maps:is_key({subscribe,Peer,Key},Contracts) of
         true -> maps:find({Peer,Key},Offers);
         false -> error
     end;
@@ -423,14 +423,14 @@ retry_path(Id,Peer,S) ->
     case maps:is_key({Id,Peer},Retry) of
         true -> S;
         false ->
-            erlang:send_after(1000,self(),{retry_audio_path,Id,Peer}),
+            erlang:send_after(1000,self(),{retry_standby,Id,Peer}),
             S#{path_retry => Retry#{{Id,Peer} => true}}
     end.
 clock_ready(S) ->
     Module = ba_settings:app(audio_clock_adapter,ba_clock),
     try ba_subscription:clock_ready(Module:status(),maps:get(resume_after,S)) catch _:_ -> false end.
 alternate_path(Id,S) ->
-    Paths=[{Peer,R} || {{Sub,Peer},R} <- maps:to_list(maps:get(audio_paths,S,#{})),Sub=:=Id],
+    Paths=[{Peer,R} || {{Sub,Peer},R} <- maps:to_list(maps:get(standbys,S,#{})),Sub=:=Id],
     Active=[{Peer,R} || {Peer,#{state := active}=R} <- Paths],
     case Active++Paths of
         [First|_] -> First;
@@ -441,14 +441,14 @@ promote_path(Id,Peer,R,#{subscriptions := Subs}=S) ->
     case maps:get(Id,Subs) of
         #{state := active} -> ba_stream_builder:put_sub({path,Id,Peer},R,S);
         Primary ->
-            Paths0=maps:remove({Id,Peer},maps:get(audio_paths,S,#{})),
+            Paths0=maps:remove({Id,Peer},maps:get(standbys,S,#{})),
             Paths=case maps:get(media,Primary,undefined) of
                 P when is_pid(P) -> Paths0#{{Id,ba_stream_builder:upstream(Primary)} => Primary};
                 _ -> Paths0
             end,
             Current=R#{intent := maps:get(intent,Primary)},
             Selected=case maps:get(state,Current) of active -> ba_stream_builder:start_playback(Current);_ -> Current end,
-            ba_stream_builder:put_sub(Id,Selected,S#{audio_paths => Paths})
+            ba_stream_builder:put_sub(Id,Selected,S#{standbys => Paths})
     end.
 
 %% ---- Freshness ----------------------------------------------------------------------
@@ -456,10 +456,10 @@ promote_path(Id,Peer,R,#{subscriptions := Subs}=S) ->
 %% waiting seekers hear about it and waiting listeners are admitted.
 set_fresh(Pid,Fresh,S) ->
     Subs=maps:get(subscriptions,S),
-    Paths=maps:get(audio_paths,S,#{}),
+    Paths=maps:get(standbys,S,#{}),
     {NextSubs,Hit1}=mark_fresh(Pid,Fresh,Subs),
     {NextPaths,Hit2}=mark_fresh(Pid,Fresh,Paths),
-    S1=S#{subscriptions := NextSubs,audio_paths => NextPaths},
+    S1=S#{subscriptions := NextSubs,standbys => NextPaths},
     case Fresh of
         true ->
             Hits=Hit1++Hit2,

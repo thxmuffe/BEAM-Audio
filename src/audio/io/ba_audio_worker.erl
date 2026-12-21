@@ -139,7 +139,7 @@ reconcile(S) ->
                 true -> ok
             end,
             Receive=case maps:get(speaker,Consent) of
-                true -> [{receive_audio,maps:get(device,O),maps:get(source_key,O),
+                true -> [{subscribe,maps:get(device,O),maps:get(source_key,O),
                     ba_subscription:contract(Session,maps:get(device,O),#{receiver => Self,source => maps:get(source_key,O)})} || O <- Offers];
                 false -> []
             end,

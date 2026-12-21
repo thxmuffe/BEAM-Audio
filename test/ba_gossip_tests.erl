@@ -408,7 +408,7 @@ audio_observations_are_visible_to_receivers_test() ->
         Promised=river(<<"B">>,Promise,S),
         true=register(ba_stream_host,self()),
         try
-            _=cast(audio_publications,Promised),
+            _=cast({replay,<<"publication:">>},Promised),
             receive {publication,Publisher,#{<<"revision">> := Rev}} -> ok after 1000 -> error(no_replay) end,
             Seen=cast({make,Publisher,Observation,#{<<"kept">> => false,<<"revision">> => Rev}},Promised),
             receive {publication_observed,Publisher,<<"music">>} -> ok after 1000 -> error(no_local_event) end,

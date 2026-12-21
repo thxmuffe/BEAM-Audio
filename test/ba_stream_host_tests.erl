@@ -54,12 +54,12 @@ waiting_neighbours_cannot_confirm_without_fresh_audio_test() ->
             {'$gen_cast',{direct,C,FeedTopic,#{<<"status">> := <<"confirmed">>}}} -> ?assert(false)
         after 20 -> ok
         end,
-        {noreply,S2}=ba_stream_host:handle_info({audio_fresh,Worker,true},S1),
+        {noreply,S2}=ba_stream_host:handle_info({media_fresh,Worker,true},S1),
         receive
             {'$gen_cast',{direct,C,FeedTopic,#{<<"status">> := <<"confirmed">>}}} -> ok
         after 200 -> ?assert(false)
         end,
-        {noreply,S3}=ba_stream_host:handle_info({audio_fresh,Worker,false},S2),
+        {noreply,S3}=ba_stream_host:handle_info({media_fresh,Worker,false},S2),
         Search2=binary:copy(<<"3">>,32),
         {noreply,_}=ba_stream_host:handle_info({stream_setup,C,2,{seek,Wire,ba_stream_format:seek(A,Inc,Search2,0)}},S3),
         receive
@@ -155,12 +155,12 @@ first_connected_neighbour_becomes_the_subscription_and_survives_failure_test() -
         media => Worker1,monitor => M1,source_paused => false,retry_at => 0},
     Other=First#{upstream := C,attempt := binary:copy(<<"2">>,32),media := Worker2,monitor := M2},
     S=#{offers => #{},sources => #{},subscriptions => #{sub => First},providers => #{},
-        audio_paths => #{{sub,C} => Other}},
+        standbys => #{{sub,C} => Other}},
     true=register(ba_gossip,self()),
     try
-        {noreply,S1}=ba_stream_host:handle_info({audio_transport,Worker2,open},S),
+        {noreply,S1}=ba_stream_host:handle_info({media_transport,Worker2,open},S),
         ?assertMatch(#{subscriptions := #{sub := #{media := Worker2,state := active}},
-                       audio_paths := #{{sub,B} := #{media := Worker1}}},S1),
+                       standbys := #{{sub,B} := #{media := Worker1}}},S1),
         {noreply,S2}=ba_stream_host:handle_info({'DOWN',M2,process,Worker2,normal},S1),
         ?assertMatch(#{subscriptions := #{sub := #{media := Worker1,state := opening}}},S2)
     after
@@ -182,10 +182,10 @@ failed_ice_ends_only_the_current_attempt_test() ->
     ?assertEqual(1,maps:get(ice_failures,Closed)).
 
 same_contract_is_a_noop_and_stale_revision_is_rejected_test() ->
-    Peer = binary:copy(<<"A">>,64),Id = binary:copy(<<"B">>,32),Key = {receive_audio,Peer,<<"music">>},
+    Peer = binary:copy(<<"A">>,64),Id = binary:copy(<<"B">>,32),Key = {subscribe,Peer,<<"music">>},
     S = #{contracts => #{Key => #{id => Id,revision => 2}},subscriptions => retained_media_and_buffers},
-    ?assertEqual({reply,ok,S},ba_stream_host:handle_call({contract,receive_audio,Peer,<<"music">>,Id,2},undefined,S)),
-    ?assertEqual({reply,{error,stale_contract},S},ba_stream_host:handle_call({contract,receive_audio,Peer,<<"music">>,Id,1},undefined,S)).
+    ?assertEqual({reply,ok,S},ba_stream_host:handle_call({contract,subscribe,Peer,<<"music">>,Id,2},undefined,S)),
+    ?assertEqual({reply,{error,stale_contract},S},ba_stream_host:handle_call({contract,subscribe,Peer,<<"music">>,Id,1},undefined,S)).
 
 %% The native engine is the only transport: catalogue offers must name it.
 only_engine_offers_are_accepted_test() ->
@@ -298,7 +298,7 @@ promotion_replaces_stale_source_and_prunes_circular_input_test() ->
             media => self(),fresh => true,attempt => Inc,retry_at => 0},
     Other=First#{upstream := C,media := Worker},
     S=#{self_id => Self,sources => #{},subscriptions => #{sub => First},
-        audio_paths => #{{sub,C} => Other},active_inputs => #{1 => 1},
+        standbys => #{{sub,C} => Other},active_inputs => #{1 => 1},
         feeds => #{{stream,1} => #{mode => standby,primary => 2}},
         route_inputs => #{self() => {1,1,{B,Wire,Inc},false},Worker => {1,2,{C,Wire,Inc},true}},
         peer_paths => #{Pub => #{B => [Origin,B],C => [Origin,C]}}},
@@ -308,7 +308,7 @@ promotion_replaces_stale_source_and_prunes_circular_input_test() ->
         Loop=S#{peer_paths := #{Pub => #{B => [Origin,Self,B],C => [Origin,C]}}},
         Next=ba_stream_organizer:prune_inputs(sub,First,Pub,[B,C],Loop),
         ?assertMatch(#{subscriptions := #{sub := #{media := Worker,upstream := C}}},Next),
-        ?assertEqual(#{},maps:get(audio_paths,Next)),
+        ?assertEqual(#{},maps:get(standbys,Next)),
         ?assertEqual([Origin,C,Self],ba_stream_organizer:source_path(Pub,Next)),
         receive {'$gen_cast',{direct,B,_,null}} -> ok after 100 -> error(loop_not_withdrawn) end,
         receive {'$gen_cast',close} -> ok after 100 -> error(loop_not_closed) end

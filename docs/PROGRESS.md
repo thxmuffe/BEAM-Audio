@@ -6,6 +6,30 @@ the [five-Device hardware check](PLAN.md#five-simultaneous-broadcasts--2026-12-2
 remain pending. No new per-channel compensation or live `/sync` command
 was implemented in this work.
 
+## Code structure step 5, second part: stream words — 2026-12-21
+
+No behaviour change on the wire.
+
+- Stream ideas with audio names renamed: `audio_paths` → `standbys`, the
+  `receive_audio` contract → `subscribe`, and the messages media workers send
+  the host → `media_signal`, `media_transport`, `media_input`,
+  `media_input_closed`, `media_fresh`, `media_measurement`; the engine's
+  start is `payload_ready`. `ba_stream_payload`'s header lists them as part
+  of the interface.
+- The payload names the broadcast source (`broadcast_source/0`: audio's
+  `default-output`); the host no longer spells it.
+- Two references across layers that the layer check cannot see (messages,
+  not calls): the clock (session) sent `audio_clock_ready` to the stream
+  host by name; it now notifies `clock_ready` and the host subscribes.
+  The host asked gossip for `audio_publications`; gossip now replays any
+  topic prefix (`{replay,<<"publication:">>}`).
+- Decided: failover between connections stays in streams (see PLAN).
+- Two tests built the host without the published-state group it now joins;
+  they start it, as other tests do.
+
+Checked: clean compile, 482 unit tests, layer check (0 upward calls),
+naming check.
+
 ## Code structure step 5, first part: no upward calls — 2026-12-21
 
 No behaviour change.

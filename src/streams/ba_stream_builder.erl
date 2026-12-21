@@ -95,7 +95,7 @@ provider_source(Key,Inc,#{sources := Sources,subscriptions := Subs}=S) ->
         _ ->
             case [#{pid => P,offer => #{incarnation => Inc,profiles => #{channel => D}}} ||
                     #{intent := #{source_key := K},incarnation := I,state := active,fresh := true,media := P,descriptor := D} <-
-                        maps:values(Subs)++maps:values(maps:get(audio_paths,S,#{})),
+                        maps:values(Subs)++maps:values(maps:get(standbys,S,#{})),
                     K=:=Key,I=:=Inc,is_pid(P)] of
                 [Source|_] -> {ok,Source};
                 _ -> error
@@ -158,7 +158,7 @@ resend(#{subscriptions := Subs}=S) ->
             ba_stream_routing:send(upstream(R),<<"listen:",(ba_stream_routing:wire(Key,maps:get(incarnation,R,<<>>)))/binary>>,fun() -> V end),R#{resend_at := Now+?RESEND_MS};
         (_,R) -> R
     end,
-    S#{subscriptions := maps:map(Resend,Subs),audio_paths => maps:map(Resend,maps:get(audio_paths,S,#{}))}.
+    S#{subscriptions := maps:map(Resend,Subs),standbys => maps:map(Resend,maps:get(standbys,S,#{}))}.
 %% No longer listening to Peer's Key: the publisher closes its side.
 withdraw(#{intent := #{source_key := Key}}=R) ->
     ba_stream_routing:send(upstream(R),<<"listen:",(ba_stream_routing:wire(Key,maps:get(incarnation,R,<<>>)))/binary>>,fun() -> null end).
@@ -172,7 +172,7 @@ upstream(#{intent := #{device := Peer}}) -> Peer.
 %% {refused,Subscription,Peer,Reason,playing | standby,State}.
 answered(Peer,Key,V,#{subscriptions := Subs}=S) ->
     Attempt=maps:get(<<"attempt">>,V),
-    Paths=[{{path,Id,P},R} || {{Id,P},R} <- maps:to_list(maps:get(audio_paths,S,#{}))],
+    Paths=[{{path,Id,P},R} || {{Id,P},R} <- maps:to_list(maps:get(standbys,S,#{}))],
     case [{Id,R} || {Id,#{intent := #{source_key := K},attempt := A}=R} <- maps:to_list(Subs)++Paths,
             upstream(R)=:=Peer,ba_stream_routing:wire(K,maps:get(incarnation,R,<<>>))=:=Key,A=:=Attempt,is_pid(maps:get(media,R))] of
         [{Id,R}] ->
@@ -181,7 +181,7 @@ answered(Peer,Key,V,#{subscriptions := Subs}=S) ->
                     {path,Parent,RoutePeer}=Id,
                     _=close_receiver(Id,R),
                     {refused,Parent,RoutePeer,Reason,standby,
-                        S#{audio_paths => maps:remove({Parent,RoutePeer},maps:get(audio_paths,S,#{}))}};
+                        S#{standbys => maps:remove({Parent,RoutePeer},maps:get(standbys,S,#{}))}};
                 #{<<"refused">> := Reason} ->
                     {refused,Id,Peer,Reason,playing,put_sub(Id,(close_receiver(Id,R))#{error => Reason},S)};
                 _ when map_get(answer,R)=:=V -> {ok,S};
@@ -263,7 +263,7 @@ enable_output(#{media := P}=R) ->
 %% {provider,{Peer,Wire},R} or none.
 connection_of(Pid,S) ->
     Receivers = [{receiver,Id,R} || {Id,#{media := P}=R} <- maps:to_list(maps:get(subscriptions,S)),P=:=Pid],
-    Paths = [{receiver,{path,Id,Peer},R} || {{Id,Peer},#{media := P}=R} <- maps:to_list(maps:get(audio_paths,S,#{})),P=:=Pid],
+    Paths = [{receiver,{path,Id,Peer},R} || {{Id,Peer},#{media := P}=R} <- maps:to_list(maps:get(standbys,S,#{})),P=:=Pid],
     Providers = [{provider,K,R} || {K,#{media := P}=R} <- maps:to_list(maps:get(providers,S)),P=:=Pid],
     case Receivers++Paths++Providers of [Match] -> Match;_ -> none end.
 
@@ -307,7 +307,7 @@ follow_pause(Peer,Key,Paused,#{subscriptions := Subs}=S) ->
     end,Subs)}.
 
 %% ---- Closing ------------------------------------------------------------------------
-put_sub({path,Id,Peer},R,S) -> S#{audio_paths => (maps:get(audio_paths,S,#{}))#{{Id,Peer} => R}};
+put_sub({path,Id,Peer},R,S) -> S#{standbys => (maps:get(standbys,S,#{}))#{{Id,Peer} => R}};
 put_sub(Id,R,S) -> S#{subscriptions := (maps:get(subscriptions,S))#{Id := R}}.
 closed(_,R) ->
     case maps:find(monitor,R) of {ok,Ref} -> demonitor(Ref,[flush]);error -> ok end,
@@ -330,9 +330,9 @@ stop_provider(Key,R,Reason,S) ->
     S#{providers := maps:remove(Key,maps:get(providers,S))}.
 stop_worker(Pid) -> gen_server:cast(Pid,close).
 close_paths(Id,S) ->
-    Paths=maps:get(audio_paths,S,#{}),
+    Paths=maps:get(standbys,S,#{}),
     [begin withdraw(R),close_receiver({path,Id,Peer},R) end || {{Sub,Peer},R} <- maps:to_list(Paths),Sub=:=Id],
-    S#{audio_paths => maps:filter(fun({Sub,_},_) -> Sub=/=Id end,Paths)}.
+    S#{standbys => maps:filter(fun({Sub,_},_) -> Sub=/=Id end,Paths)}.
 %% A subscription ends: its connections close and the Devices feeding it hear.
 close_subscription(Id,S) ->
     case maps:find(Id,maps:get(subscriptions,S)) of
@@ -358,7 +358,7 @@ close_providers_of(Key,Reason,S) ->
 %% stops serving Peer Key (pending listeners included).
 contract_ended({Direction,Peer,Key},S) ->
     case Direction of
-        receive_audio ->
+        subscribe ->
             Next=lists:foldl(fun({Id,#{intent := I}},Acc) ->
                 case maps:get(device,I)=:=Peer andalso maps:get(source_key,I)=:=Key of
                     true -> close_paths(Id,Acc);false -> Acc
@@ -380,7 +380,7 @@ contract_ended({Direction,Peer,Key},S) ->
 %% The host is stopping: every worker closes.
 stop_all(S) ->
     [stop_worker(P) || #{media := P} <- maps:values(maps:get(subscriptions,S)),is_pid(P)],
-    [stop_worker(P) || #{media := P} <- maps:values(maps:get(audio_paths,S,#{})),is_pid(P)],
+    [stop_worker(P) || #{media := P} <- maps:values(maps:get(standbys,S,#{})),is_pid(P)],
     [stop_worker(maps:get(media,R)) || R <- maps:values(maps:get(providers,S))],ok.
 
 %% ---- The payload -----------------------------------------------------------------

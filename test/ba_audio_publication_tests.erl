@@ -200,6 +200,8 @@ nothing_promised() -> receive {promised,_,_}=M -> error({unexpected_promise,M}) 
 %% This Device holds on_air. Gossip is a stand-in that reports this Device's promises.
 fixture(F) ->
     {ok,Graph}=ba_local_graph:start_link(),
+    %% The host subscribes to clock_ready at start, as on a Device.
+    Pg=case pg:start(ba_published_state) of {ok,P} -> P;{error,{already_started,_}} -> undefined end,
     Peer=binary:copy(<<"A">>,64),Parent=self(),
     OldSeed=os:getenv("BA_IDENTITY_SEED"),os:putenv("BA_IDENTITY_SEED",lists:duplicate(64,$E)),
     View=#{local_permissions => [ba_privileges:wire(on_air)]},
@@ -210,6 +212,7 @@ fixture(F) ->
     try F(S,Peer) after
         receive reconcile -> ok after 0 -> ok end,
         unregister(ba_session),unregister(ba_gossip),gen_server:stop(Graph),
+        [gen_server:stop(Pg) || is_pid(Pg)],
         [exit(P,kill) || P <- [Membership,Gossip]],
         case OldSeed of false -> os:unsetenv("BA_IDENTITY_SEED");_ -> os:putenv("BA_IDENTITY_SEED",OldSeed) end
     end.

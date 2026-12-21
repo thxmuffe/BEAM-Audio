@@ -135,12 +135,12 @@ connected_workers_register_by_stream_and_resume_after_failure_test() ->
         Subs=#{one => #{intent => #{device => A,source_key => Key},incarnation => Inc,attempt => Attempt1,media => Worker1},
                two => #{intent => #{device => B,source_key => Key},incarnation => Inc,attempt => Attempt2,media => Worker2}},
         S=#{offers => #{},sources => #{},subscriptions => Subs,providers => #{}},
-        {noreply,S1}=ba_stream_host:handle_info({audio_input,Worker1,1,1,A},S),
-        {noreply,S2}=ba_stream_host:handle_info({audio_input,Worker2,1,2,B},S1),
+        {noreply,S1}=ba_stream_host:handle_info({media_input,Worker1,1,1,A},S),
+        {noreply,S2}=ba_stream_host:handle_info({media_input,Worker2,1,2,B},S1),
         {noreply,S3}=ba_stream_host:handle_info({ba_audio_engine,Engine,#{event => <<"duplicate_observations">>,observations => run(2,1)}},S2),
         receive {'$gen_cast',{direct,B,Topic,#{<<"attempt">> := Attempt2,<<"observation">> := <<"duplicate">>}}} -> ok
         after 0 -> error(hold_not_sent) end,
-        {noreply,_}=ba_stream_host:handle_info({audio_input_closed,Worker1},S3),
+        {noreply,_}=ba_stream_host:handle_info({media_input_closed,Worker1},S3),
         receive {'$gen_cast',{direct,B,Topic,#{<<"attempt">> := Attempt2,<<"observation">> := <<"needed">>}}} -> ok
         after 0 -> error(resume_not_sent) end
     after

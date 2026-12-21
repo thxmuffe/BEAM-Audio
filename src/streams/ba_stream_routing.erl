@@ -14,7 +14,7 @@
 
 %% Stream setup between two Devices names a stream by its source key and the
 %% publication's incarnation: several publications can share one source key
-%% (every Device's system audio is "default-output"), and one relay can serve
+%% (every Device's broadcast has the same source key), and one relay can serve
 %% a listener more than one of them.
 wire(Key,Inc) when is_binary(Key),is_binary(Inc) -> <<Key/binary,$@,Inc/binary>>.
 unwire(Wire) ->

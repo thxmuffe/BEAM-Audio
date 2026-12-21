@@ -11,7 +11,7 @@
 %% Here: the public calls, the message dispatch, publications (this Device's
 %% sources and others' offers, with their lapses), contracts, the published
 %% view and the work timer. A connection is one stream from one neighbour:
-%% a subscription's playing connection, or a held standby (`audio_paths`).
+%% a subscription's playing connection, or a held standby (`standbys`).
 -module(ba_stream_host).
 -behaviour(gen_server).
 -export([start_link/0,on_air_offers/1,published_snapshot/0,published_connections/0,published_measurements/0,diagnostic_snapshot/0,subscribe/3,stop/0,stop/1,
@@ -23,7 +23,8 @@
 start_link() -> gen_server:start_link(ba_session_scope:registration(?MODULE),?MODULE,[],[]).
 %% The Devices this one hears on air: unpaused offers of the Session's broadcast.
 on_air_offers(Audio) ->
-    lists:usort([D || #{source_key := <<"default-output">>,paused := false,device := D} <- maps:get(offers,Audio,[])]).
+    Broadcast=ba_stream_payload:broadcast_source(),
+    lists:usort([D || #{source_key := K,paused := false,device := D} <- maps:get(offers,Audio,[]),K=:=Broadcast]).
 
 published_snapshot() ->
     ba_published_state:get(ba_stream_host_state,[view],#{}).
@@ -88,8 +89,9 @@ init([]) ->
     process_flag(trap_exit,true),
     Items = ba_subscription:load(),
     %% A restarted host can have missed publications already in gossip.
-    gen_server:cast(ba_session_scope:ref(ba_gossip),audio_publications),
+    gen_server:cast(ba_session_scope:ref(ba_gossip),{replay,<<"publication:">>}),
     _=ba_published_state:open(ba_stream_host_state),
+    _=ba_published_state:subscribe(clock_ready),
     {ok,publish(queue(#{self_id => local_id(),sources => #{},offers => #{},subscriptions => maps:map(fun(_,I) -> waiting(I) end,Items),
           providers => #{},publications => #{},lapses => #{},contracts => #{},
           suspended => false,resume_after => undefined,rejected => 0,publishing => true}))}.
@@ -115,7 +117,7 @@ changed(S,Next0) ->
     %% Publish before waking automation: its first read must see this change.
     [publish(Next) || S=/=Next],
     notify(S,Next),
-    Keys=[offers,subscriptions,contracts,sources,suspended,lapses,audio_paths,confirmed_feeds,peer_paths,searches],
+    Keys=[offers,subscriptions,contracts,sources,suspended,lapses,standbys,confirmed_feeds,peer_paths,searches],
     case maps:with(Keys,S)=:=maps:with(Keys,Next) of
         true -> Next;
         false -> queue(Next)
@@ -156,7 +158,7 @@ on_call({register,Pid},_,#{sources := Sources} = S) when is_pid(Pid),node(Pid)=:
           _:_ -> {reply,{error,invalid_or_duplicate_publication},S} end;
 on_call({contract,Direction,Peer,Key,Id,Revision},_,#{contracts := Contracts} = S) ->
     try
-        true = Direction=:=publish orelse Direction=:=receive_audio,
+        true = Direction=:=publish orelse Direction=:=subscribe,
         true = ba_hex:valid(Peer,64),true = ba_hex:valid(Id,32),
         true = is_binary(Key) andalso byte_size(Key)>0 andalso byte_size(Key)=<128,
         true = is_integer(Revision) andalso Revision>0 andalso Revision=<9007199254740991,
@@ -170,7 +172,7 @@ on_call({contract,Direction,Peer,Key,Id,Revision},_,#{contracts := Contracts} = 
                  {reply,ok,Next#{contracts := Contracts#{ContractKey => Contract}}}
         end
     catch _:_ -> {reply,{error,invalid_contract},S} end;
-on_call({clear_contract,Direction,Peer,Key},_,S) when Direction=:=publish;Direction=:=receive_audio ->
+on_call({clear_contract,Direction,Peer,Key},_,S) when Direction=:=publish;Direction=:=subscribe ->
     C = {Direction,Peer,Key},Next = ba_stream_builder:contract_ended(C,S),
     {reply,ok,Next#{contracts := maps:remove(C,maps:get(contracts,S))}};
 on_call({subscribe,Peer,Key,channel},_,#{subscriptions := Items,offers := Offers} = S) when map_size(Items)<16 ->
@@ -220,8 +222,8 @@ on_info({not_kept,Key,Seen},#{sources := Sources}=S) ->
     end;
 on_info({publication_observed,Peer,Key},S) ->
     {noreply,publication_lapse({Peer,Key},S)};
-on_info(audio_engine_ready,S) -> {noreply,queue(ba_stream_routing:reset(S))};
-on_info({audio_input,Pid,Ssrc,Conn,Peer},S) ->
+on_info(payload_ready,S) -> {noreply,queue(ba_stream_routing:reset(S))};
+on_info({media_input,Pid,Ssrc,Conn,Peer},S) ->
     case ba_stream_builder:connection_of(Pid,S) of
         {receiver,_,#{intent := #{source_key := Key},attempt := Attempt}=R} ->
             Target={Peer,ba_stream_routing:wire(Key,maps:get(incarnation,R,<<>>)),Attempt},
@@ -231,7 +233,7 @@ on_info({audio_input,Pid,Ssrc,Conn,Peer},S) ->
             end;
         _ -> {noreply,S}
     end;
-on_info({audio_input_closed,Pid},S) -> {noreply,ba_stream_routing:remove(Pid,S)};
+on_info({media_input_closed,Pid},S) -> {noreply,ba_stream_routing:remove(Pid,S)};
 on_info({ba_audio_engine,Engine,#{event := <<"duplicate_observations">>,observations := Rows}},#{feeds := _}=S) ->
     case Engine=:=ba_stream_payload:engine() of
         true -> {noreply,ba_stream_routing:observe(Rows,S)};
@@ -246,13 +248,13 @@ on_info({ba_audio_engine,Engine,#{event := <<"input_source">>,ssrc := Ssrc,conn 
         true -> {noreply,S#{active_inputs => (maps:get(active_inputs,S,#{}))#{Ssrc => Conn}}};
         false -> {noreply,S}
     end;
-on_info({audio_fresh,Pid,Fresh},S) when is_boolean(Fresh) ->
+on_info({media_fresh,Pid,Fresh},S) when is_boolean(Fresh) ->
     {noreply,ba_stream_organizer:set_fresh(Pid,Fresh,S)};
 on_info(probe_feeds,S) ->
     {noreply,ba_stream_routing:probe(S)};
 on_info(retry_pending_listeners,S) ->
     {noreply,ba_stream_builder:admit_pending(maps:remove(pending_timer,S))};
-on_info(audio_clock_ready,#{lapses := Lapses}=S) ->
+on_info({published_state,_,clock_ready,_},#{lapses := Lapses}=S) ->
     %% Resume can change the relationship between UTC and monotonic time.
     {noreply,queue(lists:foldl(fun publication_lapse/2,S,maps:keys(Lapses)))};
 on_info(response_time_ready,S) -> {noreply,queue(maps:remove(activity,S))};
@@ -286,12 +288,12 @@ on_info({stream_setup,Peer,Rev,{Kind,Key,V}},S) ->
 on_info({media_connection,Pid,Info},S) -> {noreply,ba_stream_builder:connection_info(Pid,Info,S)};
 %% The engine's endpoint for an attempt: the listener sends it, the
 %% publisher answers with it.
-on_info({audio_signal,Pid,P},S) ->
+on_info({media_signal,Pid,P},S) ->
     case ba_stream_builder:signal(Pid,P,S) of
         {ok,Next} -> {noreply,Next};
         unknown -> {noreply,reject(S)}
     end;
-on_info({audio_transport,Pid,open},S) ->
+on_info({media_transport,Pid,open},S) ->
     case ba_stream_builder:connection_of(Pid,S) of
         {receiver,{path,Id,Peer},R} -> {noreply,ba_stream_organizer:standby_opened(Id,Peer,R,S)};
         {receiver,Id,R} -> {noreply,ba_stream_builder:opened(Id,R,S)};
@@ -314,7 +316,7 @@ on_info({publication_state,Pid,B},#{sources := Sources} = S) ->
             {noreply,case maps:get(paused,O)=:=B of true -> Next;false -> announce_publication(Key,Next) end};
         _ -> {noreply,reject(S)}
     end;
-on_info({retry_audio_path,Id,Peer},S) ->
+on_info({retry_standby,Id,Peer},S) ->
     {noreply,queue(ba_stream_organizer:retry_due(Id,Peer,S))};
 on_info({'DOWN',Ref,process,Pid,Reason},S) ->
     Next = case ba_stream_builder:connection_of(Pid,S) of
@@ -328,7 +330,7 @@ on_info({'DOWN',Ref,process,Pid,Reason},S) ->
     Sources = maps:filter(fun(_,#{monitor := M}) -> M=/=Ref end,OldSources),
     Updated=Tracked#{sources := Sources,connections => maps:remove(Pid,maps:get(connections,Tracked,#{}))},
     {noreply,lists:foldl(fun announce_publication/2,Updated,maps:keys(OldSources)--maps:keys(Sources))};
-on_info({audio_measurement,Name,Value},S) when is_atom(Name),is_integer(Value),Value>=0 ->
+on_info({media_measurement,Name,Value},S) when is_atom(Name),is_integer(Value),Value>=0 ->
     Entry=#{at_ms => erlang:system_time(millisecond),value => Value},
     {noreply,S#{measurements => maps:update_with(Name,fun(History) ->
         lists:sublist([Entry|History],?MEASUREMENT_HISTORY)
@@ -356,7 +358,7 @@ reconcile(S) ->
     schedule(ba_stream_builder:hold_output(report_activity(Routed))).
 
 schedule(#{subscriptions := Subs,lapses := Lapses}=S) ->
-    Resends=[At || #{resend_at := At,media := P}=R <- maps:values(Subs)++maps:values(maps:get(audio_paths,S,#{})),
+    Resends=[At || #{resend_at := At,media := P}=R <- maps:values(Subs)++maps:values(maps:get(standbys,S,#{})),
                    is_pid(P),not is_map_key(answer,R)],
     Expiries=[At || At <- maps:values(Lapses),is_integer(At)],
     Now=now_ms(),
@@ -459,7 +461,7 @@ update_lapse({Peer,Key}=Ref,#{publications := Known,lapses := Lapses}=S) ->
 
 remove_offer({Peer,Key}=Ref,#{offers := Offers}=S) ->
     case maps:is_key(Ref,Offers) of
-        true -> ba_stream_builder:contract_ended({receive_audio,Peer,Key},S#{offers := maps:remove(Ref,Offers)});
+        true -> ba_stream_builder:contract_ended({subscribe,Peer,Key},S#{offers := maps:remove(Ref,Offers)});
         false -> S
     end.
 
@@ -502,7 +504,7 @@ publish(#{publishing := true,subscriptions := Subs,providers := Providers}=S) ->
     Workers=maps:from_list([{{subscription,Id},Pid} || {Id,#{media := Pid}} <- maps:to_list(Subs),is_pid(Pid)]++
                            [{{provider,Id},Pid} || {Id,#{media := Pid}} <- maps:to_list(Providers),is_pid(Pid)]),
     View=snapshot_view(S),
-    Paths=maps:get(audio_paths,S,#{}),
+    Paths=maps:get(standbys,S,#{}),
     Pids=maps:values(Workers)++[Pid || #{media := Pid} <- maps:values(Paths),is_pid(Pid)],
     Connections=maps:with(Pids,maps:get(connections,S,#{})),
     Previous=published_connections(),
@@ -517,7 +519,11 @@ publish(#{publishing := true,subscriptions := Subs,providers := Providers}=S) ->
     S;
 publish(S) -> S.
 
-active_broadcast(#{suspended := false,sources := #{<<"default-output">> := #{offer := #{paused := false,incarnation := Inc}}}}) -> Inc;
+active_broadcast(#{suspended := false,sources := Sources}) ->
+    case maps:get(ba_stream_payload:broadcast_source(),Sources,undefined) of
+        #{offer := #{paused := false,incarnation := Inc}} -> Inc;
+        _ -> undefined
+    end;
 active_broadcast(_) -> undefined.
 
 snapshot_view(S) ->

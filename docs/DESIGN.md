@@ -582,7 +582,7 @@ ba_device_sup                     rest_for_one: later children depend on earlier
    │        ├─ ba_clock_sup → ba_clock
    │        └─ ba_audio_sup       started on demand
    │           ├─ ba_audio_engine    owns the native engine (a port, or in-process on iOS)
-   │           ├─ ba_stream_host     this Device's streams (ba_stream_builder, ba_stream_organizer)
+   │           ├─ ba_stream_host     this Device's streams (ba_stream_builder, ba_stream_organizer; payload: ba_stream_payload)
    │           ├─ ba_audio_source    one per published Source
    │           └─ ba_media_session   one per stream being received
    └─ ba_sessions                 coordinator; saves and restores Session trees

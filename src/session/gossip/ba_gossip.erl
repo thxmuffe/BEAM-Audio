@@ -281,11 +281,13 @@ handle_cast({view,#{neighbours := Peers}=View},S) ->
         Next#{pending := #{}},maps:get(pending,Next))};
 handle_cast({make,Subject,Topic,Value},#{context := undefined,pending := Pending}=S) ->
     {noreply,S#{pending := Pending#{{Subject,Topic} => Value}}};
-%% Replay remote publications to a receiver that was not running when
-%% they arrived. Future deliveries are ordered after this replay.
-handle_cast(audio_publications,#{records := Records,id := Id}=S) ->
+%% Replay other Devices' records under a topic prefix to an owner that was
+%% not running when they arrived (the stream host's publications). Future
+%% deliveries are ordered after this replay.
+handle_cast({replay,Prefix},#{records := Records,id := Id}=S) when is_binary(Prefix) ->
+    Size=byte_size(Prefix),
     maps:foreach(fun
-        (_,#{author := A,topic := <<"publication:",_/binary>>}=R) when A=/=Id ->
+        (_,#{author := A,topic := <<P:Size/binary,_/binary>>}=R) when A=/=Id,P=:=Prefix ->
             ba_gossip_events:deliver(R,undefined);
         (_,_) -> ok
     end,Records),

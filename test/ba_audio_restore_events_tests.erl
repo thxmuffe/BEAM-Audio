@@ -19,7 +19,7 @@ restore_requires_fresh_clock_and_local_contract_test() ->
         ?assertEqual(none,failure(Id,NoContract)),?assertEqual(undefined,maps:get(timer,NoContract)),
         {noreply,Suspended} = ba_stream_host:handle_info(reconcile,S#{suspended := true}),
         ?assertEqual(none,failure(Id,Suspended)),?assertEqual(undefined,maps:get(timer,Suspended)),
-        {noreply,Awake} = ba_stream_host:handle_info(audio_clock_ready,NoClock),
+        {noreply,Awake} = ba_stream_host:handle_info({published_state,undefined,clock_ready,undefined},NoClock),
         {noreply,Tried} = ba_stream_host:handle_info(reconcile,Awake),
         ?assertEqual(searching,state(Id,Tried)),?assertEqual(none,failure(Id,Tried)),
         ?assert(is_binary(maps:get(attempt,maps:get(Id,maps:get(subscriptions,Tried)))))
@@ -43,7 +43,7 @@ listener_sends_its_endpoint_until_answered_test() ->
         Open=S#{subscriptions := #{Id => R#{state := opening,media := Media,attempt => Attempt,incarnation => Inc,
             source => <<"music">>,descriptor => #{},source_paused => false}}},
         Public=binary:encode_hex(crypto:strong_rand_bytes(32)),
-        {noreply,Sent}=ba_stream_host:handle_info({audio_signal,Media,#{<<"kind">> => <<"signal.endpoint">>,
+        {noreply,Sent}=ba_stream_host:handle_info({media_signal,Media,#{<<"kind">> => <<"signal.endpoint">>,
             <<"public">> => Public,<<"ice">> => ?ICE}},Open),
         {Peer,<<"listen:music@",Inc/binary>>,#{<<"attempt">> := Attempt,<<"incarnation">> := Inc,<<"public">> := Public}=Listen}=sent(),
         %% Unanswered after a second: the same endpoint again.
@@ -119,9 +119,11 @@ idle_receiver_has_no_periodic_wakeup_test() ->
     %% The receiver reads this Device's identity: give the test its own seed.
     OldSeed=os:getenv("BA_IDENTITY_SEED"),os:putenv("BA_IDENTITY_SEED",lists:duplicate(64,$A)),
     {ok,Graph}=ba_local_graph:start_link(),
+    %% The host subscribes to clock_ready at start, as on a Device.
+    Pg=case pg:start(ba_published_state) of {ok,P} -> P;{error,{already_started,_}} -> undefined end,
     try idle_receiver_wakeups()
     after
-        unlink(Graph),exit(Graph,shutdown),
+        unlink(Graph),exit(Graph,shutdown),[gen_server:stop(Pg) || is_pid(Pg)],
         case OldSeed of false -> os:unsetenv("BA_IDENTITY_SEED");_ -> os:putenv("BA_IDENTITY_SEED",OldSeed) end
     end.
 idle_receiver_wakeups() ->
@@ -157,7 +159,7 @@ engine_ready_reapplies_output_hold_test() ->
         try
             {noreply,Held}=ba_stream_host:handle_info(reconcile,Playing),hold(A,true),
             unregister(ba_audio_engine),true=register(ba_audio_engine,B),
-            {noreply,Awake}=ba_stream_host:handle_info(audio_engine_ready,Held),
+            {noreply,Awake}=ba_stream_host:handle_info(payload_ready,Held),
             {noreply,Reapplied}=ba_stream_host:handle_info(reconcile,Awake),hold(B,true),
             {reply,ok,Suspended}=ba_stream_host:handle_call(suspend,undefined,Reapplied),
             {noreply,_}=ba_stream_host:handle_info(reconcile,Suspended),hold(B,false)
@@ -190,7 +192,7 @@ fixture(Fun) ->
     %% Any existing file stands in for the engine executable.
     OldPort = os:getenv("BA_AUDIO_ENGINE"),os:putenv("BA_AUDIO_ENGINE",code:which(?MODULE)),
     S = #{subscriptions => #{Id => R},offers => #{{Peer,<<"music">>} => #{incarnation => binary:copy(<<"E">>,32),paused => false,profiles => #{channel => D}}},
-        contracts => #{{receive_audio,Peer,<<"music">>} => #{id => binary:copy(<<"C">>,32),revision => 1}},
+        contracts => #{{subscribe,Peer,<<"music">>} => #{id => binary:copy(<<"C">>,32),revision => 1}},
         suspended => false,resume_after => 100,sources => #{},providers => #{},
         publications => #{},lapses => #{},rejected => 0},
     try Fun(S,Id) after

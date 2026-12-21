@@ -190,7 +190,7 @@ on_info({ba_audio_engine,_,#{event := <<"ice_state">>,conn := Conn,state := Stat
     {noreply,ice_state(State,E,S)};
 %% The connection being replaced failed before its successor connected.
 on_info({ba_audio_engine,_,#{event := <<"ice_state">>,conn := Old,state := <<"failed">>}},#{old_conn := Old}=S) ->
-    case S of #{role := receiver,owner := Owner} -> Owner ! {audio_input_closed,self()};_ -> ok end,
+    case S of #{role := receiver,owner := Owner} -> Owner ! {media_input_closed,self()};_ -> ok end,
     {noreply,retire(S)};
 on_info(network_check,#{role := receiver}=S) ->
     erlang:send_after(?NETWORK_CHECK,self(),network_check),
@@ -216,7 +216,7 @@ on_info(Message,#{speaker_request := {Request,Delay}}=S) ->
 on_info(_,S) -> {noreply,S}.
 
 terminate(_,#{engine := Engine}=S) ->
-    case S of #{role := receiver,owner := Owner} -> Owner ! {audio_input_closed,self()};_ -> ok end,
+    case S of #{role := receiver,owner := Owner} -> Owner ! {media_input_closed,self()};_ -> ok end,
     [try ba_audio_engine:command(Engine,#{op => disconnect,conn => C},1000) catch exit:_ -> ok end || K <- [conn,old_conn],{ok,C} <- [maps:find(K,S)]],
     case S of
         #{role := receiver,ssrc := Ssrc,open := Open} when Open;is_map_key(speaker_request,S) ->
@@ -269,7 +269,7 @@ command(#{engine := Engine},Command) ->
     try ba_audio_engine:command(Engine,Command) catch exit:_ -> {error,engine_timeout} end.
 
 describe(Description,#{role := receiver,owner := Owner,public := Public}=S) ->
-    Owner ! {audio_signal,self(),#{<<"kind">> => <<"signal.endpoint">>,<<"public">> => binary:encode_hex(Public),
+    Owner ! {media_signal,self(),#{<<"kind">> => <<"signal.endpoint">>,<<"public">> => binary:encode_hex(Public),
         <<"ice">> => Description}},
     S#{ice_local => Description};
 describe(Description,#{role := provider,source := Source}=S) ->
@@ -285,7 +285,7 @@ description_result({reply,{ok,#{ssrc := Ssrc,key := StreamKey,rate := Rate,packe
             Message=#{<<"kind">> => <<"signal.stream">>,
                 <<"public">> => binary:encode_hex(maps:get(public,S)),<<"wrapped">> => binary:encode_hex(Wrapped),
                 <<"ssrc">> => Ssrc,<<"rate">> => Rate,<<"position">> => Position,<<"packet_index">> => Index,<<"ice">> => Description},
-            maps:get(owner,S) ! {audio_signal,self(),Message},
+            maps:get(owner,S) ! {media_signal,self(),Message},
             S#{open := true,ssrc => Ssrc};
 description_result(_,S) ->
     erlang:send_after(100,self(),retry_provide),S.
@@ -312,7 +312,7 @@ ice_state(State,E,#{peer := Peer}=S) when State=:= <<"connected">>;State=:= <<"c
 ice_state(_,_,S) -> S.
 input_ready(#{role := receiver,open := true,ssrc := Ssrc,conn := Conn,path := Path,owner := Owner,peer := Peer}=S)
         when Path=/=none,Path=/=failed ->
-    Owner ! {audio_input,self(),Ssrc,Conn,Peer},S;
+    Owner ! {media_input,self(),Ssrc,Conn,Peer},S;
 input_ready(S) -> S.
 send_routes(#{role := provider,source := Source}=S) ->
     Routes=case S of
@@ -354,8 +354,8 @@ start_speaker(#{engine := Engine,attempt := Attempt}=S) ->
     end.
 
 speaker_result({reply,{ok,_}},Delay,#{owner := Owner,speaker_started_at := Started}=S) ->
-    Owner ! {audio_measurement,speaker_start_ms,erlang:monotonic_time(millisecond)-Started},
-    Owner ! {audio_transport,self(),open},input_ready(S#{open := true,delay => Delay});
+    Owner ! {media_measurement,speaker_start_ms,erlang:monotonic_time(millisecond)-Started},
+    Owner ! {media_transport,self(),open},input_ready(S#{open := true,delay => Delay});
 speaker_result({reply,{error,<<"clock mapping required",_/binary>>}},_,S) ->
     erlang:send_after(?HEARTBEAT,self(),retry_speaker),S;
 speaker_result({reply,{error,Reason}},_,S) ->
@@ -388,7 +388,7 @@ check_fresh(#{role := receiver,open := true,engine := Engine,ssrc := Ssrc,owner 
                 {ok,#{fresh := Fresh}} ->
                     case maps:get(fresh,S,false)=:=Fresh of
                         true -> ok;
-                        false -> Owner ! {audio_fresh,self(),Fresh}
+                        false -> Owner ! {media_fresh,self(),Fresh}
                     end,
                     S#{fresh => Fresh,fresh_checked_at => Now};
                 _ -> S#{fresh_checked_at => Now}
