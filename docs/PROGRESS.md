@@ -6,6 +6,24 @@ the [five-Device hardware check](PLAN.md#five-simultaneous-broadcasts--2026-12-2
 remain pending. No new per-channel compensation or live `/sync` command
 was implemented in this work.
 
+## Code structure step 3, native first cut — 2026-12-21
+
+No behaviour change. The engine's one 190-line `command()` is now four
+area functions, tried in the same order as before: `clock_command` (setup,
+clock map, output correction), `measurement_command` (local measurement,
+audio devices), then the "measurement in progress" guard, `stream_command`
+(connections, speakers, captures, routes) and `diagnostics_command`
+(statistics, levels, fault injection). An area answers `discarded` for an op
+that is not its own. The local measurement's analysis (impulse response per
+slot and microphone channel) moved from `local_measurement.h` to
+`measurement_analysis.h`.
+
+Checked on macOS only, in the separate test copy: the engine, synth and
+analysis build with no warnings; the macOS engine checks (5), session
+calibration, self-listen, output keep, synth tones, measurements, clock
+recovery, the calibration engine and the four-Device audio backup pass.
+iOS and Windows compile the same files but were not built here.
+
 ## Code structure step 3, second part: split by job — 2026-12-21
 
 No behaviour change intended; one regression from step 2 found and fixed.

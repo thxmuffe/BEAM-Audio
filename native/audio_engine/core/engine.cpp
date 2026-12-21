@@ -409,8 +409,25 @@ struct Engine {
 
     // ---- Commands from Erlang --------------------------------------------------
     double recovery_fraction = 0.2;  // configured once by the Device, before streams start
+    // Each area answers its own ops; an op no area knows is an error. A
+    // measurement owns the output, so no stream may start while one runs.
     json command(const json &c) {
         const std::string op = c.at("op");
+        for (auto area : {&Engine::clock_command, &Engine::measurement_command}) {
+            json reply = (this->*area)(op, c);
+            if (!reply.is_discarded()) return reply;
+        }
+        if (measurement.open && (op == "start_speaker" || op == "start_capture" || op == "record_start"))
+            fail("local measurement in progress");
+        for (auto area : {&Engine::stream_command, &Engine::diagnostics_command}) {
+            json reply = (this->*area)(op, c);
+            if (!reply.is_discarded()) return reply;
+        }
+        fail("unknown op " + op);
+    }
+
+    // The engine itself and its clock: setup, the Session clock map, the output correction.
+    json clock_command(const std::string &op, const json &c) {
         if (op == "recovery_config") {
             const double fraction = c.at("fraction");
             if (!std::isfinite(fraction) || fraction < 0 || fraction > 1) fail("secondary-switch-fraction must be >= 0 and <= 1");
@@ -447,9 +464,11 @@ struct Engine {
                          c.value("step", false));
             return {{"revision", c.at("revision")}};
         }
-        if (op == "connect") return connect(c);
-        if (op == "remote") return ice.set_remote(c.at("conn"), c.at("description")), json::object();
-        if (op == "disconnect") return {{"connection", ice.close(c.at("conn"))}};
+        return json(json::value_t::discarded);  // not this area's
+    }
+
+    // One local measurement (ba_local_calibration): sweeps per output, one recording.
+    json measurement_command(const std::string &op, const json &c) {
         if (op == "local_open") {
             if (measurement.open || recorder.recording()) fail("another measurement or recording is active");
             return measurement.start(shell, out_rate.load(), c.value("all_outputs", false));
@@ -478,8 +497,14 @@ struct Engine {
                 throw;
             }
         }
-        if (measurement.open && (op == "start_speaker" || op == "start_capture" || op == "record_start"))
-            fail("local measurement in progress");
+        return json(json::value_t::discarded);  // not this area's
+    }
+
+    // Connections, speakers, captures and their routes.
+    json stream_command(const std::string &op, const json &c) {
+        if (op == "connect") return connect(c);
+        if (op == "remote") return ice.set_remote(c.at("conn"), c.at("description")), json::object();
+        if (op == "disconnect") return {{"connection", ice.close(c.at("conn"))}};
         // A speaker for this Device's own broadcast: the Sender loops its packets
         // here, so it plays at Session time from the same buffer as any listener.
         if (op == "start_speaker") {
@@ -533,6 +558,11 @@ struct Engine {
         if (op == "upstreams") return upstreams(c.at("ssrc"), c.at("conns").get<std::vector<ConnId>>(), c.value("primary", ConnId{}));
         if (op == "volume") return volume(c.at("ssrc"), c.at("gain"));
         if (op == "delay") return delay(c.at("ssrc"), c.at("delay_ms"));
+        return json(json::value_t::discarded);  // not this area's
+    }
+
+    // Statistics, levels and fault injection.
+    json diagnostics_command(const std::string &op, const json &c) {
         if (op == "test_loss") {
             on_packet_thread([&] {
                 for (auto &slot : senders)
@@ -578,7 +608,7 @@ struct Engine {
             return out;
         }
         if (op == "crash") crash(c.at("kind"));
-        fail("unknown op " + op);
+        return json(json::value_t::discarded);  // not this area's
     }
 
     // ICE connections: Erlang names them, carries their descriptions, routes.

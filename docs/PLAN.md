@@ -70,9 +70,11 @@ at a time:
    do:*
    - `ba_audio_receiver`'s publisher and listener halves (1080 lines; they
      share one state, so this needs a design first);
-   - `engine.cpp`'s 41 commands into tables per area, measurement in its own
-     files; `local_measurement.h` into schedule, recording checks and output
-     switching (native: build and test on every platform together).
+   - native, first cut done 2026-12-21: `engine.cpp`'s command dispatch is
+     four areas (engine and clock, measurement, streams, diagnostics) and
+     the measurement's analysis is `measurement_analysis.h`. Still to do:
+     the rest of `local_measurement.h` (schedule, recording checks, output
+     switching), built and tested on every platform together.
 4. **Protocols written down:** joining, stream setup, the calibration round:
    the steps and who sends what, one short page each.
 5. **Streams payload-agnostic:** streams talk to a payload (the audio engine
