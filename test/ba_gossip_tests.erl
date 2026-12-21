@@ -13,7 +13,7 @@ topic_policy_test() ->
     ?assertEqual(neighbour,ba_gossip_record:delivery(Here)),
     ?assertNot(ba_gossip_record:retained(Here)),
     ?assertMatch(#{kind := collect_answer},ba_gossip_record:topic(<<"collect_answer:",Id/binary,":0">>)),
-    ?assertError(function_clause,ba_gossip_record:topic(<<"unknown:",Id/binary>>)).
+    ?assertError({unknown_topic,_},ba_gossip_record:topic(<<"unknown:",Id/binary>>)).
 
 device() -> {P,K}=crypto:generate_key(eddsa,ed25519),{binary:encode_hex(P),K}.
 context() ->

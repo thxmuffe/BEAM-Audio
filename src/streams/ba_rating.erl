@@ -8,7 +8,9 @@
 %% Automatic Response time and may ask it for more detail.
 -module(ba_rating).
 -behaviour(gen_server).
+-behaviour(ba_gossip_owners).
 -export([start_link/0,rate/1,wire/1,valid/1,words/1]).
+-export([gossip_topic/1,gossip_event/1]).
 -export([init/1,handle_call/3,handle_cast/2,handle_info/2]).
 -type rating() :: #{delay := quick | average | slow | unknown,
                     availability := free | working | busy}.
@@ -18,6 +20,12 @@
 -define(AVAILABILITY,[free,working,busy]).
 
 start_link() -> gen_server:start_link(ba_session_scope:registration(?MODULE),?MODULE,[],[]).
+
+%% Its gossip record (ba_gossip_owners): how this Device is doing, told to its
+%% neighbours only. Read on demand (ba_gossip:values/1); nothing reacts to it.
+gossip_topic(<<"rating">>) -> {rating,neighbour_promise,infinity,fun(V) -> true=valid(V),ok end};
+gossip_topic(_) -> undefined.
+gossip_event(_) -> ok.
 
 %% Inputs: own delay (ms or none), the others' delays, the Response time (ms or none),
 %% the worst timer lateness lately (ms), the gossip queue length.

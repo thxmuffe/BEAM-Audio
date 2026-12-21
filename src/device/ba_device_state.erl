@@ -38,7 +38,7 @@ snapshot() ->
         _ ->
             Handler=ba_session_device_handler:published_status(),
             Audio=ba_audio_receiver:published_snapshot(),
-            Clock=ba_clock:status(),
+            Clock=ba_response_time:clock_status(),
             LocalName=maps:get(<<"device_name">>,maps:get(capabilities,Handler,#{}),ba_device_label:local(Id)),
             Privileges=device_privileges(),Playback=ba_response_time:playback_states(),
             Paths=ba_direct_path:published_status(),Heard=ba_gossip:heard(),Gossip=ba_gossip:connections(),

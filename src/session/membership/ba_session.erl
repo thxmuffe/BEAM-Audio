@@ -29,6 +29,7 @@ init([]) ->
     {Pub,Private} = ba_authentication:identity(),Id = binary:encode_hex(Pub),
     {ok,Config} = ba_session_scope:get_env(session_membership),
     _=ba_published_state:open(ba_membership_state),
+    _=ba_published_state:open(response_control),
     {ok,publish_status(boot(Config,#{id => Id,private => Private,rejected => 0}))}.
 %% Creating writes the permanent link; the creator then participates like anyone.
 boot(#{mode := create,name := Name,receptions := URLs} = Config,#{id := Id} = S) ->
@@ -151,17 +152,17 @@ on_call({decline,Device,Wire},_,S) -> reply(ba_privileges:decline_in(Device,Wire
 on_call({change,Held,Device,Wire},_,S) -> reply(ba_privileges:change_in(Held,Device,Wire,S));
 on_call({grant,Device,Wires},_,S) -> reply(ba_privileges:set_in(Device,Wires,S));
 %% ---- Session records (ba_session_records) ------------------------------------------------
-on_call(response_setting,_,S) -> {reply,ba_response_time:setting(S),S};
-on_call(response_control,_,S) -> {reply,ba_response_time:control(S),S};
+on_call(response_setting,_,S) -> {reply,ba_response_setting:setting(S),S};
+on_call(response_control,_,S) -> {reply,ba_response_setting:control(S),S};
 on_call({rename,Name},_,S) -> reply(rename(Name,S));
-on_call({response_time,Request},_,S) -> reply(ba_response_time:select(Request,S));
+on_call({response_time,Request},_,S) -> reply(ba_response_setting:select(Request,S));
 on_call(_,_,S) -> {reply,{error,unsupported},S}.
 reply({Reply,S}) -> {reply,Reply,S}.
 
 %% The chat starts after this process and may miss the first publish.
 on_cast(resend_chat,#{state := authorized}=S) -> chat_view(S),{noreply,S};
 on_cast({automatic_response_time,Ms,Revision},S) ->
-    {noreply,ba_response_time:apply_adjustment(Ms,Revision,S)};
+    {noreply,ba_response_setting:apply_adjustment(Ms,Revision,S)};
 %% From gossip: another Device's wish, an answer about this Device, a ban.
 on_cast({wish,Device,What,Value},#{state := authorized}=S) ->
     {noreply,wish(ba_privileges:holds(grant,S),Device,What,Value,S)};
@@ -206,7 +207,7 @@ on_cast(_,S) -> {noreply,S}.
 
 %% A wish heard by gossip. A grant holder (first argument) writes the Session
 %% setting asked for; a privilege wish goes to ba_privileges.
-wish(true,_,<<"response_setting">>,#{<<"selection">> := _}=Request,S) -> element(2,ba_response_time:select(Request,S));
+wish(true,_,<<"response_setting">>,#{<<"selection">> := _}=Request,S) -> element(2,ba_response_setting:select(Request,S));
 wish(_,_,Setting,_,S) when Setting=:= <<"session_name">>;Setting=:= <<"response_setting">> -> S;
 wish(Grant,Device,Wire,_,S) -> ba_privileges:wished(Grant,Device,Wire,S).
 %% Banned: this Device leaves, gives up its privileges and forgets the link.
@@ -249,7 +250,7 @@ publish(#{state := authorized}=S) ->
     ba_saved_sessions:touch(maps:get(session,S)),
     View = chat_view(S),
     ba_gossip:view(View),
-    ba_response_time:session_changed(S),S;
+    ba_response_setting:session_changed(S),S;
 publish(S) -> S.
 chat_view(S) ->
     View = view(S),chat({session_privileges,maps:get(device_privileges,View)}),View.

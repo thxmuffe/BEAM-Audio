@@ -126,7 +126,7 @@ command(#{<<"op">> := <<"attack">>,<<"peer">> := Peer},Id,_) ->
 command(#{<<"op">> := <<"clock_snapshot">>},_,_) -> ba_clock:status();
 command(#{<<"op">> := <<"clock_audio_ready">>},_,_) ->
     #{subscription => ba_subscription:clock_ready(ba_clock:status(),undefined),
-      presentation => case ba_clock:presentation([]) of {ok,_} -> true;_ -> false end};
+      presentation => case ba_response_time:presentation([]) of {ok,_} -> true;_ -> false end};
 command(#{<<"op">> := <<"offset_set">>,<<"offset_ms">> := Value},_,_) -> result(ba_response_time:set(Value));
 command(#{<<"op">> := <<"clock_restart">>},_,_) ->
     restart(ba_clock),#{ok => true,initial => ba_clock:status()};

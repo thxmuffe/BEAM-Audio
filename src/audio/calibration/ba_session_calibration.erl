@@ -17,6 +17,8 @@
 %% on its own.
 -module(ba_session_calibration).
 -behaviour(gen_server).
+-behaviour(ba_gossip_owners).
+-export([gossip_topic/1,gossip_event/1]).
 -export([start/1,receive_record/3,start_link/1,results/0,offsets/1,apply_offsets/1]).
 -ifdef(TEST).
 -export([unanswered/2]).
@@ -35,6 +37,51 @@ start(Self) ->
         ok -> publish(Id,#{<<"members">> => Members});
         Error -> Error
     end.
+
+%% Its gossip record (ba_gossip_owners): one round's announcements, one hop,
+%% short-lived; a round belongs to one neighbour group.
+gossip_topic(<<"calibrate:",Id/binary>>) ->
+    true=ba_hex:valid(Id,32),
+    {calibration,neighbour_once,6000,fun valid_record/1};
+gossip_topic(_) -> undefined.
+
+gossip_event({delivered,#{author := A,topic := <<"calibrate:",Id/binary>>,value := V}}) -> receive_record(A,Id,V);
+gossip_event(_) -> ok.
+
+valid_record(#{<<"detected">> := Good,<<"total">> := Total,<<"clipped">> := Clips,<<"arrivals">> := Arrivals}=V)
+        when map_size(V)=:=4,is_integer(Good),Good>=0,is_integer(Total),Total>=Good,Total=<4096,
+             is_integer(Clips),Clips>=0,Clips=<4294967295,is_list(Arrivals),length(Arrivals)=:=Good ->
+    %% Slots count silent switch slots too, so a slot may exceed Total.
+    true=lists:all(fun([Slot,Us,SNR]) -> is_integer(Slot) andalso Slot>=1 andalso Slot=<128 andalso
+                       is_integer(Us) andalso abs(Us)<1200000 andalso is_integer(SNR) andalso SNR>=0 andalso SNR=<200;
+                      (_) -> false end,Arrivals),ok;
+valid_record(#{<<"detected">> := Good,<<"total">> := Total,<<"clipped">> := Clips,<<"arrivals_bin">> := Bin}=V)
+        when map_size(V)=:=4,is_integer(Good),Good>=0,is_integer(Total),Total>=Good,Total=<4096,
+             is_integer(Clips),Clips>=0,Clips=<4294967295,is_binary(Bin),byte_size(Bin) rem 6=:=0,
+             byte_size(Bin) div 6=<Good,byte_size(Bin)=<768 ->
+    true=lists:all(fun({Slot,Us,SNR}) -> Slot>=1 andalso Slot=<128 andalso abs(Us)<1200000 andalso SNR=<200 end,
+                  [{Slot,Us,SNR} || <<Slot:8,Us:32/signed,SNR:8>> <= Bin]),ok;
+valid_record(#{<<"failed">> := Text}=V) when map_size(V)=:=1,is_binary(Text),byte_size(Text)=<640 -> ok;
+valid_record(#{<<"members">> := Members}=V) when map_size(V)=:=1,is_list(Members),Members=/=[],length(Members)=<8 ->
+    true=lists:all(fun(Id) -> ba_hex:valid(Id,64) end,Members),ok;
+%% Bluetooth: a bit per output; absent from Devices before 2026-12-21.
+valid_record(#{<<"ready_ms">> := T,<<"outputs">> := N,<<"onboard">> := M,<<"switch">> := W,<<"reach_mm">> := R}=V)
+        when map_size(V)=:=5 orelse map_size(V)=:=6,is_integer(T),T>0,is_integer(N),N>=0,N=<16,is_integer(M),M>=0,M<(1 bsl N),
+             is_integer(W),W>=0,(W=:=0 orelse W<N),is_integer(R),R>=10,R=<1000 ->
+    true=case maps:find(<<"bluetooth">>,V) of
+        error -> map_size(V)=:=5;
+        {ok,B} -> is_integer(B) andalso B>=0 andalso B<(1 bsl N)
+    end,ok;
+valid_record(#{<<"start_ms">> := Start,<<"stack">> := Stack}=V)
+        when map_size(V)=:=2,is_integer(Start),Start>0,is_list(Stack),Stack=/=[],length(Stack)=<8 ->
+    true=lists:all(fun([Id,N,M,W,R|B]) -> ba_hex:valid(Id,64) andalso is_integer(N) andalso N>=1 andalso N=<16
+                                         andalso is_integer(M) andalso M>=0 andalso M<(1 bsl N)
+                                         andalso is_integer(W) andalso W>=0 andalso (W=:=0 orelse W<N)
+                                         andalso is_integer(R) andalso R>=10 andalso R=<1000
+                                         andalso case B of [] -> true; [X] -> is_integer(X) andalso X>=0 andalso X<(1 bsl N); _ -> false end;
+                      (_) -> false end,Stack),
+    %% A switching Device's silent slot counts too.
+    true=lists:sum([N+min(W,1) || [_,N,_,W|_] <- Stack])=<128,ok.
 
 receive_record(Author,Id,#{<<"detected">> := Good,<<"total">> := Total,<<"clipped">> := Clips}=V) ->
     %% A member's arrivals, for the two-way fit: what its microphone heard.

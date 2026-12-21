@@ -9,7 +9,7 @@
 %% as the first answer from the time server, steps it.
 -module(ba_clock).
 -behaviour(gen_server).
--export([start_link/0,id/0,session_time/1,presentation/1,status/0,resync/1,network_changed/0]).
+-export([start_link/0,id/0,session_time/1,session_times/1,status/0,resync/1,network_changed/0]).
 -export([init/1,handle_call/3,handle_cast/2,handle_info/2,terminate/2]).
 -define(TIMELINE,<<"utc">>).
 -define(STEP_NS,50000000).
@@ -28,12 +28,11 @@ session_time(Monotonic) ->
         _ -> {error,clock_unavailable}
     end.
 
-%% Session times for Erlang monotonic times, with the Session's Response time.
-presentation(Times) ->
-    case {snapshot(),ba_response_time:current()} of
-        {#{mapping := M},{ok,Ms}} ->
-            {ok,#{clock => ?TIMELINE,offset_ms => Ms,times => [ba_clock_mapping:from_monotonic(M,T) || T <- Times]}};
-        _ -> {error,clock_or_offset_unavailable}
+%% Session times for Erlang monotonic times, on this clock's timeline.
+session_times(Times) ->
+    case snapshot() of
+        #{mapping := M} -> {ok,#{clock => ?TIMELINE,times => [ba_clock_mapping:from_monotonic(M,T) || T <- Times]}};
+        _ -> {error,clock_unavailable}
     end.
 
 %% For the Session graph: the published copy only, in wire form; nothing is asked.
@@ -53,9 +52,8 @@ status() ->
             (maps:with([source,reference,round_trip_ns,uncertainty_ns,last_error,corrections,steps,ntp_readings],D))#{
                 state => synchronized,timeline => ?TIMELINE,last_sync => At,age_ns => Now-At,
                 utc_time_ns => ba_clock_mapping:from_monotonic(M,Now),
-                remaining_correction_ns => ba_clock_mapping:remaining(M,Now),
-                offset_policy => ba_response_time:view()};
-        _ -> #{state => acquiring,offset_policy => ba_response_time:view()}
+                remaining_correction_ns => ba_clock_mapping:remaining(M,Now)};
+        _ -> #{state => acquiring}
     end.
 
 %% After a resume or a network change: read UTC again now.

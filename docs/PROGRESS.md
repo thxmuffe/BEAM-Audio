@@ -6,6 +6,27 @@ the [five-Device hardware check](PLAN.md#five-simultaneous-broadcasts--2026-12-2
 remain pending. No new per-channel compensation or live `/sync` command
 was implemented in this work.
 
+## Code structure step 2, second part: gossip owners, Response time split — 2026-12-21
+
+Known upward calls 23 → 15, no behaviour change on the wire. The gossip core
+no longer names the parts above it: `ba_gossip_owners` lists them (application
+environment `gossip_owners`), and each names its own topics with one of seven
+kinds the core defines (promise, neighbour promise, neighbour once, report,
+command, result, addressed) and gets what arrives. Owners: `ba_stream_gossip`
+(publications and stream setup), `ba_response_time`, `ba_rating`,
+`ba_playback_control`, `ba_session_calibration`. Topic names are unchanged.
+An unknown topic fails as `{unknown_topic,Topic}`.
+
+The Response time setting (values, who may write it, the Session record) is
+now `ba_response_setting` in the session part; `ba_session` publishes it as
+`response_control` published state, which `ba_response_time` subscribes to.
+Measuring and Automatic stay in streams. The presentation time (clock plus
+Response time) is `ba_response_time:presentation/1`; the clock status shown
+with its policy is `ba_response_time:clock_status/0`. `ba_rating` moved to
+streams; `ba_measurement_sources` to the Device part, passed to
+`ba_measurements` by the Device API. Checked: scratch compile, layer check,
+476 unit tests.
+
 ## Code structure step 2, first part: 13 upward calls gone — 2026-12-21
 
 Known upward calls 36 → 23, no behaviour change. Lower parts no longer call

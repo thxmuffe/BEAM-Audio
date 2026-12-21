@@ -116,7 +116,7 @@ printable(R) when is_binary(R) -> R;
 printable(R) when is_atom(R) -> atom_to_binary(R);
 printable(R) -> iolist_to_binary(io_lib:format("~p",[R])).
 
-command(#{<<"method">> := <<"measurements">>}=R) -> ba_measurements:request(R);
+command(#{<<"method">> := <<"measurements">>}=R) -> ba_measurements:request(R,ba_measurement_sources);
 command(#{<<"method">> := <<"audio_diagnostics">>,<<"options">> := Options}=R) ->
     case maps:find(<<"device">>,R) of
         {ok,Device} -> ba_monitor:configure(Device,Options);

@@ -3,7 +3,9 @@
 %% Device that asked. Everyone keeps them; only the Device each is about acts.
 -module(ba_playback_control).
 -behaviour(gen_server).
+-behaviour(ba_gossip_owners).
 -export([start_link/0,request/3,execute/3,answer/2,validate/1]).
+-export([gossip_topic/1,gossip_event/1]).
 -export([init/1,handle_call/3,handle_cast/2,handle_info/2]).
 
 -type direction() :: previous | next | playpause.
@@ -40,6 +42,16 @@ send(Peer,#{<<"kind">> := Kind}=Payload) -> ba_gossip:observe(Peer,Kind,maps:rem
 
 %% From gossip (ba_gossip deliver/1): a step for this Device or the result of
 %% one it asked for. Revision is when it was signed; a step lives 30 s.
+%% Its gossip records (ba_gossip_owners): a step for the publishing Device,
+%% acted on once, and the result for the Device that asked.
+gossip_topic(<<"playback_step">>=T) -> {playback_step,command,30000,fun(V) -> validate(V#{<<"kind">> => T}) end};
+gossip_topic(<<"playback_result">>=T) -> {playback_result,result,60000,fun(V) -> validate(V#{<<"kind">> => T}) end};
+gossip_topic(_) -> undefined.
+
+gossip_event({delivered,#{author := A,topic := <<"playback_",_/binary>>=T,value := V,revision := R}}) ->
+    execute(A,V#{<<"kind">> => T},R);
+gossip_event(_) -> ok.
+
 execute(Peer,Payload,Revision) ->
     Age=max(0,erlang:system_time(millisecond)-Revision),
     Context=#{peer => Peer,deadline => now_ms()+max(0,30000-Age)},

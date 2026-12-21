@@ -55,7 +55,7 @@ read_diagnostics(S) ->
         true ->
             {Pid,Ref}=ba_session_scope:spawn_link_monitor(fun() ->
                 View=ba_audio_receiver:diagnostic_snapshot(),
-                exit({diagnostics,ba_audio_diagnostics:snapshot(View,ba_clock:status()),
+                exit({diagnostics,ba_audio_diagnostics:snapshot(View,ba_response_time:clock_status()),
                       ba_audio_diagnostics:trace(View),now_ms()})
             end),
             S#{diagnostic_request => {Pid,Ref}}

@@ -89,9 +89,6 @@ accept_audio_control(Control,Desired,Id,Worker,S) ->
         {known,Request} -> {reply,{ok,Request},S};
         Error -> {reply,Error,S}
     end.
-handle_cast({calibration,Author,Id,Value},S) ->
-    ba_session_calibration:receive_record(Author,Id,Value),
-    {noreply,S};
 %% The latest Session calibration round, in memory for this run only.
 %% Each change corrects this Device's playback output from the round so far.
 handle_cast({calibration_result,Result},S) -> {noreply,correct_output(S#{calibration_result => Result})};

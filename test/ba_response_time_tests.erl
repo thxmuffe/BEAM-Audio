@@ -2,11 +2,11 @@
 -include_lib("eunit/include/eunit.hrl").
 
 response_time_limit_test() ->
-    ?assertEqual(ok,ba_response_time:valid(10000)),
-    ?assertEqual({error,invalid_response_time},ba_response_time:valid(10001)),
-    [?assertEqual(ok,ba_response_time:valid_selection(Mode)) || Mode <- [<<"fast">>,<<"automatic">>,<<"safe">>,150,3000,10000]],
-    ?assertEqual({error,invalid_response_time},ba_response_time:valid_selection(<<"slow">>)),
-    ?assertEqual({error,invalid_response_time},ba_response_time:valid_margin(75)).
+    ?assertEqual(ok,ba_response_setting:valid(10000)),
+    ?assertEqual({error,invalid_response_time},ba_response_setting:valid(10001)),
+    [?assertEqual(ok,ba_response_setting:valid_selection(Mode)) || Mode <- [<<"fast">>,<<"automatic">>,<<"safe">>,150,3000,10000]],
+    ?assertEqual({error,invalid_response_time},ba_response_setting:valid_selection(<<"slow">>)),
+    ?assertEqual({error,invalid_response_time},ba_response_setting:valid_margin(75)).
 
 %% Fast halves Automatic's margin and may fall to 50 ms, Safe doubles it and stays at 200 ms or more;
 %% no mode exceeds the limit.
@@ -24,25 +24,26 @@ fast_and_safe_scale_automatics_margin_and_floor_test() ->
 
 %% Choosing Fast or Safe keeps the Response time in force and writes its margin; Automatic writes none.
 fast_and_safe_selections_write_the_margin_test() ->
+    graph(),
     true=register(ba_gossip,self()),
     try
         [begin
             S=#{state => authorized,id => <<"writer">>,session => binary:copy(<<"A">>,32),held => [<<"grant">>],
                 settings => #{<<"response_setting">> => {1,#{<<"response_ms">> => 350,<<"automatic">> => false}}}},
-            {ok,Next}=ba_response_time:select(#{<<"selection">> => Mode},S),
-            {350,true,Revision,true}=ba_response_time:setting(Next),
-            ?assertMatch({_,_,Percent},ba_response_time:control(Next)),
+            {ok,Next}=ba_response_setting:select(#{<<"selection">> => Mode},S),
+            {350,true,Revision,true}=ba_response_setting:setting(Next),
+            ?assertMatch({_,_,Percent},ba_response_setting:control(Next)),
             receive {'$gen_cast',{response_setting,#{<<"response_ms">> := 350,<<"automatic">> := true}=Body,Revision}} ->
                 ?assertEqual(Percent=/=100,is_map_key(<<"margin">>,Body)),
                 ?assertEqual(Percent,maps:get(<<"margin">>,Body,100))
             after 100 -> error({setting_not_written,Mode}) end,
-            {ok,Repeated}=ba_response_time:select(#{<<"selection">> => Mode},Next),
-            {350,true,NewRevision,true}=ba_response_time:setting(Repeated),
+            {ok,Repeated}=ba_response_setting:select(#{<<"selection">> => Mode},Next),
+            {350,true,NewRevision,true}=ba_response_setting:setting(Repeated),
             ?assert(NewRevision>Revision),
             receive {'$gen_cast',{response_setting,#{<<"response_ms">> := 350,<<"automatic">> := true},NewRevision}} -> ok
             after 100 -> error({repeated_selection_not_written,Mode}) end
         end || {Mode,Percent} <- [{<<"fast">>,50},{<<"safe">>,200},{<<"automatic">>,100}]]
-    after unregister(ba_gossip) end.
+    after unregister(ba_gossip),ungraph() end.
 
 %% Each Device counts once, with its newest batch; batches weigh by their size.
 each_device_counts_once_with_its_newest_batch_test() ->
@@ -260,18 +261,19 @@ healthy_listener_reports_during_calibration_then_returns_to_quiet_test() ->
 
 %% It calibrates from the Response time in force and moves once, to the calibrated value.
 automatic_selection_always_writes_a_fresh_revision_at_the_response_time_in_force_test() ->
+    graph(),
     true=register(ba_gossip,self()),
     try
         ?assertEqual(true,maps:get(news,ba_gossip_record:topic(<<"response_setting">>))),
         [begin
             S=#{state => authorized,id => <<"writer">>,session => binary:copy(<<"A">>,32),held => [<<"grant">>],
                 settings => #{<<"response_setting">> => {1,#{<<"response_ms">> => Ms,<<"automatic">> => Auto}}}},
-            {ok,Next}=ba_response_time:select(#{<<"selection">> => <<"automatic">>},S),
-            ?assertMatch({Ms,true,_,true},ba_response_time:setting(Next)),
+            {ok,Next}=ba_response_setting:select(#{<<"selection">> => <<"automatic">>},S),
+            ?assertMatch({Ms,true,_,true},ba_response_setting:setting(Next)),
             receive {'$gen_cast',{response_setting,#{<<"response_ms">> := Ms,<<"automatic">> := true},_}} -> ok
             after 100 -> error(automatic_was_not_recalibrated) end
         end || {Ms,Auto} <- [{350,false},{1500,true},{400,true}]]
-    after unregister(ba_gossip) end.
+    after unregister(ba_gossip),ungraph() end.
 
 fast_discards_the_pending_manual_window_test() ->
     with_state(fun(S) ->
@@ -389,7 +391,7 @@ receiver_exit_stops_automatic_adjustment_test() ->
 
 %% The setting is a Session record (PLAN 4d); no record yet means the default.
 unchanged_response_writes_no_new_record_test() ->
-    Default=ba_response_time:default(),
+    Default=ba_response_setting:default(),
     [begin
         S=#{state => authorized,id => <<"device">>,session => binary:copy(<<"A">>,32),held => Held,settings => #{}},
         ?assertEqual({reply,ok,S},ba_session:handle_call({response_time,#{<<"response_ms">> => Default}},undefined,S))
@@ -444,3 +446,12 @@ output_correction_need_test() ->
     ?assertEqual({4,200000000},ba_response_time:with_correction({4,200000000},-20)),
     ?assertEqual({0,0},ba_response_time:with_correction({0,0},300)),
     ?assert(ba_response_time:target(350000000,100) > 400).
+
+%% The Session publishes its setting through the Device's local graph.
+graph() ->
+    case whereis(ba_local_graph) of
+        undefined -> {ok,P}=ba_local_graph:start_link(),unlink(P),put(started_graph,P);
+        _ -> ok
+    end.
+ungraph() ->
+    case erase(started_graph) of undefined -> ok;P -> gen_server:stop(P) end.

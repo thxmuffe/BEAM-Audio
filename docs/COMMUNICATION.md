@@ -38,7 +38,13 @@ deduplication. Losing the individual identities limits what can be verified.
 ## Current signed records
 
 The [topic definitions](../src/session/gossip/ba_gossip_record.erl) map binary
-wire topics to 32 typed atom kinds. Only fixed patterns select atoms. Dynamic
+wire topics to typed atom kinds. The session part defines its own topics
+there; the parts above it own theirs ([ba_gossip_owners](../src/session/gossip/ba_gossip_owners.erl)):
+streams (publications, stream setup, Response time reports, ratings) and audio
+(playback control, calibration). Each owner names a topic with one of seven
+kinds the core fixes (promise, neighbour promise, neighbour once, report,
+command, result, addressed), which set its subject, delivery and retention,
+and receives what arrives. Only fixed patterns select atoms. Dynamic
 IDs remain binary. Both forms of collect_answer share one kind and have
 separate validators. [Delivery](../src/session/gossip/ba_gossip.erl) uses
 `gossip` internally and keeps the existing `river` frame on the wire.

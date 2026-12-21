@@ -9,8 +9,10 @@
 %% Each Device keeps the measurements. The designated grant holder writes.
 -module(ba_response_time).
 -behaviour(gen_server).
--export([start_link/0,default/0,valid/1,valid_selection/1,valid_margin/1,current/0,view/0,delay_reports/0,playback_states/0,set/1,setting/0,adjust_response_time/2,activity/3,remote_playback/2,forget_playback/1,reported/2,network_changed/0]).
--export([setting/1,control/1,select/2,apply_adjustment/3,session_changed/1,folded/2,forget_peer/1]).
+-behaviour(ba_gossip_owners).
+-export([gossip_topic/1,gossip_event/1]).
+-export([start_link/0,current/0,presentation/1,clock_status/0,view/0,delay_reports/0,playback_states/0,set/1,setting/0,adjust_response_time/2,activity/3,remote_playback/2,forget_playback/1,reported/2,network_changed/0]).
+-export([folded/2,forget_peer/1]).
 %% Delay summaries (DESIGN open point 10) travel by ba_watch; this module decides what a delay means.
 -define(TICK_MS,1000).
 -define(DELAYS_MS,10000).
@@ -18,7 +20,6 @@
 -export([report/2,target/2,publish_delays/1,with_correction/2]).
 -endif.
 -export([init/1,handle_call/3,handle_cast/2,handle_info/2]).
--define(MAX_MS,10000).
 -define(MIN_AUTOMATIC_MS,400).
 -define(IMIN_MS,250).
 -define(IMAX_MS,3000).
@@ -43,26 +44,36 @@
 
 start_link() -> gen_server:start_link(ba_session_scope:registration(?MODULE),?MODULE,[],[]).
 
-default() -> 1500.
-valid(Ms) when is_integer(Ms),Ms>=0,Ms=<?MAX_MS -> ok;
-valid(_) -> {error,invalid_response_time}.
--type mode() :: fast | safe | automatic.
--spec selection(term()) -> mode() | non_neg_integer() | {error,invalid_response_time}.
-selection(<<"fast">>) -> fast;
-selection(<<"safe">>) -> safe;
-selection(<<"automatic">>) -> automatic;
-selection(Ms) -> case valid(Ms) of ok -> Ms;Error -> Error end.
+%% Its gossip records (ba_gossip_owners). Whether this Device is playing, told
+%% to its neighbours; each listener's delays; what the listeners add up to, as
+%% the Automatic writer sees them, for the screen and the ratings.
+gossip_topic(<<"playback">>) -> {playback,neighbour_promise,infinity,fun playback/1};
+gossip_topic(<<"response">>) -> {response,report,160000,fun response/1};
+gossip_topic(<<"delays">>) -> {delays,report,60000,fun delays/1};
+gossip_topic(_) -> undefined.
 
-valid_selection(Value) ->
-    case selection(Value) of {error,_}=Error -> Error;_ -> ok end.
+gossip_event({delivered,#{author := A,topic := <<"playback">>,value := V,revision := R}}) ->
+    remote_playback(A,V#{<<"revision">> => R});
+gossip_event({delivered,#{author := A,topic := <<"response">>,value := V,revision := R}}) ->
+    reported(A,V#{<<"revision">> => R});
+gossip_event({path_closed,Peer}) -> forget_playback(Peer),forget_peer(Peer);
+gossip_event(_) -> ok.
 
-%% Automatic's safety margin in percent: Fast halves it, Safe doubles it.
--spec margin_percent(mode()) -> 50 | 100 | 200.
-margin_percent(fast) -> 50;
-margin_percent(safe) -> 200;
-margin_percent(automatic) -> 100.
-valid_margin(Percent) when Percent=:=50;Percent=:=100;Percent=:=200 -> ok;
-valid_margin(_) -> {error,invalid_response_time}.
+playback(#{<<"playing">> := Playing,<<"failed">> := Failed,<<"started">> := Started}=V)
+        when map_size(V)=:=3,is_boolean(Playing),is_boolean(Failed),is_boolean(Started),(not Started orelse Playing) -> ok.
+response(#{<<"count">> := N,<<"sum_ns">> := Sum}=V) when map_size(V)=:=2,
+    is_integer(N),N>0,N=<1000000,is_integer(Sum),Sum>=0,Sum=<9007199254740991 -> ok.
+delays(#{<<"listeners">> := N,<<"mean">> := Mean,<<"slowest">> := Slowest}=V) when map_size(V)=:=3,
+    is_integer(N),N>0,N=<1000000,is_integer(Mean),Mean>=0,Mean=<3600000,is_integer(Slowest),Slowest>=0,Slowest=<3600000 -> ok.
+
+%% Session times for Erlang monotonic times, with the Session's Response time.
+presentation(Times) ->
+    case {ba_clock:session_times(Times),current()} of
+        {{ok,Clock},{ok,Ms}} -> {ok,Clock#{offset_ms => Ms}};
+        _ -> {error,clock_or_offset_unavailable}
+    end.
+%% The clock's status with the Response time policy beside it, as shown.
+clock_status() -> (ba_clock:status())#{offset_policy => view()}.
 
 %% The Response time in force, for starting and moving speakers.
 current() ->
@@ -107,83 +118,6 @@ setting() -> gen_server:call(ba_session_scope:ref(ba_session),response_setting).
 adjust_response_time(Ms,Revision) ->
     gen_server:cast(ba_session_scope:ref(ba_session),{automatic_response_time,Ms,Revision}).
 
-%% These functions run in the Session process, which owns signed settings.
-control(S) -> {setting(S),automatic_writer(S),margin(S)}.
-
-session_changed(S) ->
-    {Setting,Writer,Margin}=control(S),
-    cast({setting,Setting,Writer,Margin}).
-
-%% Automatic's safety margin in percent, from the newest record.
-margin(S) ->
-    case ba_session_records:setting(<<"response_setting">>,S) of
-        {_,#{<<"margin">> := Percent}} -> Percent;
-        _ -> 100
-    end.
-
-%% {Ms, Automatic, Revision, Ready}, from the newest record.
-setting(#{state := State}=S) ->
-    case ba_session_records:setting(<<"response_setting">>,S) of
-        {Rev,#{<<"response_ms">> := Ms,<<"automatic">> := Auto}} -> {Ms,Auto,Rev,State=:=authorized};
-        undefined -> {default(),true,0,State=:=authorized}
-    end.
-%% The setting a request asks for: {Ms, Automatic}, or an error.
-response_change(#{<<"selection">> := Selection},S) ->
-    case ba_privileges:holds(grant,S) orelse ba_privileges:holds(on_air,S) of
-        false -> {error,forbidden};
-        true ->
-            case selection(Selection) of
-                %% Automatic calibrates from the Response time in force and moves once, to the calibrated value.
-                Mode when is_atom(Mode) -> {Current,_,_,_}=setting(S),{Current,true,margin_percent(Mode)};
-                Ms when is_integer(Ms) -> {Ms,false,100};
-                Error -> Error
-            end
-    end;
-%% Recheck the mode here so an in-flight adjustment cannot unpin it.
-response_change(#{<<"response_ms">> := Ms},S) ->
-    case setting(S) of
-        {Current,false,_,_} -> {Current,false,100};
-        _ -> case valid(Ms) of ok -> {Ms,true,margin(S)};Error -> Error end
-    end.
-select(Request,#{state := authorized}=S) ->
-    {Current,Auto,_,_} = setting(S),
-    Margin=margin(S),
-    %% Choosing Fast, Automatic or Safe again recalibrates, even if unchanged.
-    Recalibrate=is_binary(maps:get(<<"selection">>,Request,undefined)),
-    case response_change(Request,S) of
-        {error,_}=Error -> {Error,S};
-        {Current,Auto,Margin} when not Recalibrate -> {ok,S};
-        {Ms,Automatic,Percent} ->
-            case ba_privileges:holds(grant,S) of
-                true ->
-                    %% Only Fast and Safe carry a margin, so other records keep the older two-key shape.
-                    Body=#{<<"response_ms">> => Ms,<<"automatic">> => Automatic},
-                    Next=ba_session_records:write(<<"response_setting">>,case Percent of 100 -> Body;_ -> Body#{<<"margin">> => Percent} end,S),
-                    session_changed(Next),
-                    {ok,Next};
-                false -> {ba_gossip:promise(<<"wish:response_setting">>,Request),S}
-            end
-    end;
-select(_,S) -> {{error,forbidden},S}.
-
-apply_adjustment(Ms,Revision,S) ->
-    case setting(S) of
-        {_,true,Revision,true} ->
-            case automatic_writer(S) of
-                true -> {_,Next}=select(#{<<"response_ms">> => Ms},S),Next;
-                false -> S
-            end;
-        _ -> S
-    end.
-
-%% Use a stable order over promised grant holders. A quiet or distant
-%% grant holder can still receive the same listener observations.
-automatic_writer(#{id := Self}=S) ->
-    case [Id || Id <- ba_privileges:grant_holders(S),not ba_gossip:banned(Id)] of
-        [Self|_] -> true;
-        _ -> false
-    end.
-
 %% From gossip: another Device's observed delay.
 reported(Author,Body) -> cast({reported,Author,Body}).
 %% A neighbour's summary of the listeners below it (ba_watch passes it on); a neighbour's path closed.
@@ -199,7 +133,9 @@ cast(Message) -> gen_server:cast(ba_session_scope:ref(?MODULE),Message).
 init([]) ->
     ba_session_scope:new_table(?MODULE,[named_table,protected,{read_concurrency,true}]),
     {Pub,_}=ba_authentication:identity(),
-    %% Membership starts first and may have published the setting already.
+    %% The Session publishes its setting (ba_response_setting); membership
+    %% starts first and may have published it already.
+    _=ba_published_state:subscribe(response_control),
     {{Ms,Auto,Revision,Ready},Writer,Margin}=gen_server:call(ba_session_scope:ref(ba_session),response_control),
     S=save(#{self => binary:encode_hex(Pub),offset_ms => Ms,automatic => Auto,margin => Margin,revision => Revision,ready => Ready,
                observations => ba_observations:new(infinity),writer => Writer,requested => undefined,
@@ -277,6 +213,11 @@ handle_cast(_,S) -> {noreply,S}.
 
 handle_info({timeout,Timer,response_analysis},#{analysis := {Phase,Timer,Started}}=S) ->
     {noreply,save(finish_analysis(Phase,Started,S#{analysis := undefined}))};
+handle_info({published_state,_,response_control,_},S) ->
+    case ba_published_state:read(response_control) of
+        {ok,#{value := {Setting,Writer,Margin}}} -> handle_cast({setting,Setting,Writer,Margin},S);
+        unknown -> {noreply,S}
+    end;
 handle_info(tick,S) ->
     erlang:send_after(?TICK_MS,self(),tick),
     [ba_watch:want_delays() || maps:get(writer,S),maps:get(automatic,S),maps:get(ready,S)],
@@ -326,7 +267,7 @@ local_playback(Known,Active,Failed,#{active := Old,started := Previous,failed :=
 %% ---- Reporting (Trickle) -------------------------------------------------------
 %% One timer per listening Device, from its first playback to its last.
 start_reporting(S) ->
-    Initial=case maps:get(offset_ms,S)=:=default() of true -> calibration_reports(S);false -> S end,
+    Initial=case maps:get(offset_ms,S)=:=ba_response_setting:default() of true -> calibration_reports(S);false -> S end,
     schedule(Initial#{trickle := ba_trickle:new(?IMIN_MS,?IMAX_MS,1,now_ms())}).
 calibration_reports(#{automatic := true}=S) ->
     maps:remove(last_sent,S#{calibration_until => now_ms()+?CALIBRATION_MS});
@@ -466,7 +407,7 @@ track_peak(Target,#{analysis := {{warmup,Peak,Anchor,Limit},Timer,Started}}=S) -
     end.
 
 raise_budget(Target,S) ->
-    request(min(?MAX_MS,round(Target*?HEADROOM)),S).
+    request(min(ba_response_setting:max_ms(),round(Target*?HEADROOM)),S).
 
 adjust(Target,S) ->
     Current=effective_offset(S),
@@ -522,7 +463,7 @@ finish_analysis(Phase,Started,#{writer := true,automatic := true,ready := true}=
                 {warmup,Peak,_,_} ->
                     %% The departure test needs headroom even on a fast local network.
                     Floor=ba_settings:app(test_calibration_floor_ms,0),
-                    request(min(?MAX_MS,max(Floor,round(Peak*?HEADROOM))),Next);
+                    request(min(ba_response_setting:max_ms(),max(Floor,round(Peak*?HEADROOM))),Next);
                 down -> case can_lower(Target,Current,S) of
                     true when map_get(margin,S)=:=50 -> request(round(Target*?HEADROOM),Next);
                     true -> request(Target,Next);
@@ -544,7 +485,7 @@ estimate(#{observations := Observations}=S) ->
 target(Mean,Percent) ->
     Delay=Mean/1000000,
     Margin=300*math:log(1+Delay/200)*Percent/100,
-    min(?MAX_MS,max(floor_ms(Percent),round(Delay+Margin))).
+    min(ba_response_setting:max_ms(),max(floor_ms(Percent),round(Delay+Margin))).
 
 %% Fast may go down to 50 ms and Safe not below 200 ms; plain Automatic keeps 400 ms.
 floor_ms(50) -> 50;

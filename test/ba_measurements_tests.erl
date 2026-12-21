@@ -3,7 +3,7 @@
 -export([init/1]).
 init([]) -> {ok,{#{strategy => one_for_one,intensity => 1,period => 5},[]}}.
 
-request(Action,More) -> ba_measurements:request(More#{<<"action">> => Action}).
+request(Action,More) -> ba_measurements:request(More#{<<"action">> => Action},ba_measurement_sources).
 fixture(F) -> ba_test_consent:with(#{inspect => true},fun() ->
     {ok,Sup}=supervisor:start_link({local,ba_device_sup},?MODULE,[]),unlink(Sup),
     try F() after

@@ -228,7 +228,7 @@ stop_capture_result(S) -> {ok,S}.
 maybe_start_speaker(#{kind := broadcast,state := running,started := true,speaker_wanted := true,
         engine := Engine,ssrc := Ssrc,rate := Rate,key := Key}=S)
         when not is_map_key(speaker_open,S),not is_map_key(speaker_request,S) ->
-    case ba_clock:presentation([]) of
+    case ba_response_time:presentation([]) of
         {ok,#{offset_ms := Delay}} ->
             {ok,#{packet_index := Index,position := Position}}=ba_audio_engine:command(Engine,#{op => capture_index,ssrc => Ssrc}),
             Command=#{op => start_speaker,ssrc => Ssrc,rate => Rate,position => Position,
@@ -238,7 +238,7 @@ maybe_start_speaker(#{kind := broadcast,state := running,started := true,speaker
     end;
 maybe_start_speaker(S) -> S.
 follow_speaker_delay(#{speaker_open := true,speaker_delay := Old,engine := Engine,ssrc := Ssrc}=S) ->
-    case ba_clock:presentation([]) of
+    case ba_response_time:presentation([]) of
         {ok,#{offset_ms := New}} when New=/=Old ->
             _=ba_audio_engine:command(Engine,#{op => delay,ssrc => Ssrc,delay_ms => New}),
             S#{speaker_delay := New};

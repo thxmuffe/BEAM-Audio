@@ -2,36 +2,38 @@
 %% its linked sampler exists only while recording. No files or automatic start.
 -module(ba_measurements).
 -behaviour(gen_server).
--export([request/1,record/2,enabled/0,start_link/0]).
+-export([request/2,record/2,enabled/0,start_link/0]).
 -export([init/1,handle_call/3,handle_cast/2,handle_info/2,terminate/2,format_status/1]).
 
-request(R) ->
+%% Source is the module that names and reads the values to sample
+%% (names/0, sample/1); the Device chooses it (ba_measurement_sources).
+request(R,Source) ->
     case ba_requests:approve(inspect,<<"local">>) of
-        ok -> action(maps:get(<<"action">>,R,<<"status">>),R);
+        ok -> action(maps:get(<<"action">>,R,<<"status">>),R,Source);
         Error -> Error
     end.
-action(<<"start">>,R) ->
-    I=maps:get(<<"interval_ms">>,R,250),Sources=maps:get(<<"sources">>,R,ba_measurement_sources:names()),
+action(<<"start">>,R,Source) ->
+    I=maps:get(<<"interval_ms">>,R,250),Sources=maps:get(<<"sources">>,R,Source:names()),
     case is_integer(I) andalso I>0 andalso I=<60000 andalso is_list(Sources) andalso
-         Sources=/=[] andalso lists:all(fun(N) -> lists:member(N,ba_measurement_sources:names()) end,Sources) of
+         Sources=/=[] andalso lists:all(fun(N) -> lists:member(N,Source:names()) end,Sources) of
         false -> {error,<<"Use interval_ms 1–60000 and sources audio, clock, network or runtime.">>};
         true ->
             case ensure() of
-                {ok,P} -> gen_server:call(P,{start,ba_session_scope:current(),I,lists:usort(Sources)});
+                {ok,P} -> gen_server:call(P,{start,ba_session_scope:current(),I,{Source,lists:usort(Sources)}});
                 Error -> Error
             end
     end;
-action(<<"status">>,_) -> call(status);
-action(<<"stop">>,_) -> call(stop);
-action(<<"read">>,R) ->
+action(<<"status">>,_,_) -> call(status);
+action(<<"stop">>,_,_) -> call(stop);
+action(<<"read">>,R,_) ->
     After=maps:get(<<"after">>,R,0),Limit=maps:get(<<"limit">>,R,100),
     case is_integer(After) andalso After>=0 andalso is_integer(Limit) andalso Limit>0 andalso Limit=<250 of
         true -> call({read,maps:get(<<"run">>,R,latest),After,Limit});
         false -> {error,<<"Use a nonnegative after cursor and limit 1–250.">>}
     end;
-action(<<"record">>,#{<<"name">> := Name,<<"value">> := Value}) when is_binary(Name),byte_size(Name)>0 ->
+action(<<"record">>,#{<<"name">> := Name,<<"value">> := Value},_) when is_binary(Name),byte_size(Name)>0 ->
     call({record,Name,Value,stamp()});
-action(_,_) -> {error,<<"Use measurement action start, stop, status, read or record.">>}.
+action(_,_,_) -> {error,<<"Use measurement action start, stop, status, read or record.">>}.
 
 ensure() ->
     %% Device scope, not a Session child: results survive Session close and stop.
@@ -65,13 +67,13 @@ init([]) ->
     process_flag(trap_exit,true),
     ets:new(?MODULE,[named_table,protected,ordered_set,{read_concurrency,true}]),
     {ok,#{runs => #{},active => none,latest => none}}.
-handle_call({start,Scope,I,Sources},_,#{active := none,runs := Runs}=S) ->
+handle_call({start,Scope,I,{_,Sources}=Sampled},_,#{active := none,runs := Runs}=S) ->
     case ba_device_permission:enter(inspect) of
         {ok,Token} ->
             Run=binary:encode_hex(crypto:strong_rand_bytes(16)),Owner=self(),Started=erlang:system_time(microsecond),
             {Pid,Ref}=ba_session_scope:spawn_link_monitor(fun() ->
                 ba_session_scope:run(Scope,fun() ->
-                    monitor(process,Owner),sample_loop(Owner,Run,I,Sources,Token,erlang:monotonic_time(millisecond))
+                    monitor(process,Owner),sample_loop(Owner,Run,I,Sampled,Token,erlang:monotonic_time(millisecond))
                 end)
             end),
             Meta=#{id => Run,state => recording,session => wire_scope(Scope),interval_ms => I,sources => Sources,
@@ -135,16 +137,16 @@ finish(State,#{active := #{id := Run},runs := Runs}=S) ->
     ets:delete(?MODULE,active),
     Meta=maps:get(Run,Runs),
     S#{active := none,runs := Runs#{Run := Meta#{state := State,stopped_at_us := erlang:system_time(microsecond)}}}.
-sample_loop(Owner,Run,I,Sources,Token,Due) ->
+sample_loop(Owner,Run,I,{Source,Sources}=Sampled,Token,Due) ->
     receive
         {'DOWN',_,process,Owner,_} -> ok
     after max(0,Due-erlang:monotonic_time(millisecond)) ->
         case ba_device_permission:valid(inspect,Token) of false -> exit(consent_revoked);true -> ok end,
-        Stamp=stamp(),Values=ba_measurement_sources:sample(Sources),
+        Stamp=stamp(),Values=Source:sample(Sources),
         Owner ! {sample,Run,Values#{scheduled_monotonic_us => Due*1000},Stamp},
         %% Anchor to the original cadence; skip missed beats rather than burst.
         Now=erlang:monotonic_time(millisecond),Next=Due+(max(0,Now-Due) div I+1)*I,
-        sample_loop(Owner,Run,I,Sources,Token,Next)
+        sample_loop(Owner,Run,I,Sampled,Token,Next)
     end.
 terminate(_,S) -> stop(stopped,S),ok.
 format_status(Status) -> maps:map(fun(state,S) -> maps:with([active,latest],S);(log,_) -> [];(_,_) -> redacted end,Status).
