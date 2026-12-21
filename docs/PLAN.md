@@ -77,6 +77,15 @@ at a time:
      and the standby, defers, retries, promotes). Calls go one way: host →
      organizer → builder, host → builder. A relay is a listener and a
      provider at once; the listener's steps are the same either way.
+     Then the rest of the setup and teardown moved from the host to the
+     builder: which connection a worker carries, the engine's endpoint
+     signals, connection info, playback on and off, following a pause,
+     closing on a rebound source or an ended contract.
+   - done 2026-12-21: incident records are `ba_trace` (base: the format,
+     where incidents go, who writes the periodic summary);
+     `ba_audio_trace` (audio diagnostics) samples the engine's report and
+     writes the audio summary, registered at start, so Session chat no
+     longer reads audio state. The MCP adapter is `src/assistant/mcp`.
    - native, first cut done 2026-12-21: `engine.cpp`'s command dispatch is
      four areas (engine and clock, measurement, streams, diagnostics) and
      the measurement's analysis is `measurement_analysis.h`. Still to do:

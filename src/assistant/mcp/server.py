@@ -12,7 +12,7 @@ from mcp.types import ToolAnnotations
 from pydantic import Field
 
 HERE = Path(__file__).resolve().parent
-CLI = HERE.parents[1] / "scripts/cli/beamaudio"
+CLI = HERE.parents[2] / "scripts/cli/beamaudio"
 SessionId = Annotated[str, Field(pattern=r"^[A-F0-9]{32}$")]
 DeviceId = Annotated[str, Field(pattern=r"^[A-F0-9]{64}$")]
 Read = Literal["state", "capabilities"]

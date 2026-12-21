@@ -982,7 +982,7 @@ gossip_scale_test_() ->
         true=N>6,
         W=ba_audio_trace:summary(15000,[],#{},0),
         Id=binary:copy(<<"1">>,32),
-        Chat=#{<<"level">> => <<"trace">>,<<"text">> => ba_audio_trace:text(W),<<"trace">> => W},
+        Chat=#{<<"level">> => <<"trace">>,<<"text">> => ba_trace:text(W),<<"trace">> => W},
         ?assertEqual({4,4},simulate(N,{make,self,<<"here">>,false})),
         Message={make,session,<<"chat:",Id/binary>>,Chat},
         Control={make,session,<<"response_setting">>,#{<<"response_ms">> => 350,<<"automatic">> => false}},

@@ -245,7 +245,7 @@ wish_forwarding(<<"session_name">>) -> always;
 wish_forwarding(<<"response_setting">>) -> always;
 wish_forwarding(_) -> until_handled.
 chat(#{<<"text">> := Text,<<"level">> := <<"trace">>,<<"trace">> := Trace}=V) when map_size(V)=:=3 ->
-    ok=chat(#{<<"text">> => Text}),ok=ba_audio_trace:validate(Trace);
+    ok=chat(#{<<"text">> => Text}),ok=ba_trace:validate(Trace);
 chat(#{<<"text">> := Text}=V) when map_size(V)=:=1,is_binary(Text),byte_size(Text)>0,byte_size(Text)=<?CHAT_MAX ->
     true=is_list(unicode:characters_to_list(Text)),ok.
 

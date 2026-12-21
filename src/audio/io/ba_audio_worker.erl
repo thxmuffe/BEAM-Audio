@@ -30,7 +30,7 @@ restart_host() ->
                 undefined -> ok;
                 _ -> ok=supervisor:terminate_child(ba_session_scope:ref(ba_audio_sup),ba_audio_engine)
             end,
-            ba_audio_trace:emit(<<"engine_host_changed">>,#{stage => <<"control">>}),
+            ba_trace:emit(<<"engine_host_changed">>,#{stage => <<"control">>}),
             changed
     end.
 

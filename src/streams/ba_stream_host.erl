@@ -166,12 +166,12 @@ on_call({contract,Direction,Peer,Key,Id,Revision},_,#{contracts := Contracts} = 
         case maps:get(ContractKey,Contracts,undefined) of
             Contract -> {reply,ok,S};
             #{id := Id,revision := Old} when Revision<Old -> {reply,{error,stale_contract},S};
-            _ -> Next = stop_contract(ContractKey,S),
+            _ -> Next = ba_stream_builder:contract_ended(ContractKey,S),
                  {reply,ok,Next#{contracts := Contracts#{ContractKey => Contract}}}
         end
     catch _:_ -> {reply,{error,invalid_contract},S} end;
 on_call({clear_contract,Direction,Peer,Key},_,S) when Direction=:=publish;Direction=:=receive_audio ->
-    C = {Direction,Peer,Key},Next = stop_contract(C,S),
+    C = {Direction,Peer,Key},Next = ba_stream_builder:contract_ended(C,S),
     {reply,ok,Next#{contracts := maps:remove(C,maps:get(contracts,S))}};
 on_call({subscribe,Peer,Key,channel},_,#{subscriptions := Items,offers := Offers} = S) when map_size(Items)<16 ->
     Existing = lists:any(fun(R) -> I = maps:get(intent,R),maps:get(device,I)=:=Peer andalso maps:get(source_key,I)=:=Key end,maps:values(Items)),
@@ -191,13 +191,7 @@ on_call({playback,Id,Action},_,#{subscriptions := Items} = S) when Action=:=star
     case maps:find(Id,Items) of
         {ok,#{intent := I} = R} ->
             Playing = Action=:=start,
-            Result = case {Playing,maps:get(state,R),maps:get(source_paused,R,false)} of
-                {false,_,_} -> ba_stream_builder:disable_output(R),{ok,R#{mix_ready => false}};
-                {true,active,false} -> {ok,ba_stream_builder:enable_output(R)};
-                {true,active,true} -> {ok,R#{mix_ready => false}};
-                _ -> {error,subscription_not_active}
-            end,
-            case Result of
+            case ba_stream_builder:playback(R,Playing) of
                 {ok,NextR} -> {reply,ok,persist(S#{subscriptions := Items#{Id := NextR#{intent := I#{playing := Playing}}}})};
                 Error -> {reply,Error,S}
             end;
@@ -228,7 +222,7 @@ on_info({publication_observed,Peer,Key},S) ->
     {noreply,publication_lapse({Peer,Key},S)};
 on_info(audio_engine_ready,S) -> {noreply,queue(ba_stream_routing:reset(S))};
 on_info({audio_input,Pid,Ssrc,Conn,Peer},S) ->
-    case transport(Pid,S) of
+    case ba_stream_builder:connection_of(Pid,S) of
         {receiver,_,#{intent := #{source_key := Key},attempt := Attempt}=R} ->
             Target={Peer,ba_stream_routing:wire(Key,maps:get(incarnation,R,<<>>)),Attempt},
             case maps:find(initially_held,R) of
@@ -289,26 +283,16 @@ on_info({stream_setup,Peer,Rev,{Kind,Key,V}},S) ->
             end}
     end;
 %% Workers push bounded topology changes; graph readers use the published copy.
-on_info({media_connection,Pid,Info},S) ->
-    case transport(Pid,S) of
-        none -> {noreply,S};
-        {_,_,R} ->
-            Named=case maps:find(source,R) of
-                {ok,Key} -> Info#{source_key => Key};
-                error -> Info
-            end,
-            {noreply,S#{connections => (maps:get(connections,S,#{}))#{Pid => Named}}}
-    end;
+on_info({media_connection,Pid,Info},S) -> {noreply,ba_stream_builder:connection_info(Pid,Info,S)};
 %% The engine's endpoint for an attempt: the listener sends it, the
 %% publisher answers with it.
 on_info({audio_signal,Pid,P},S) ->
-    case transport(Pid,S) of
-        {receiver,Id,R} -> {noreply,ba_stream_builder:put_sub(Id,ba_stream_builder:listen(R,P),S)};
-        {provider,Key,R} -> {noreply,S#{providers := (maps:get(providers,S))#{Key := ba_stream_builder:answer(Key,R,P)}}};
-        none -> {noreply,reject(S)}
+    case ba_stream_builder:signal(Pid,P,S) of
+        {ok,Next} -> {noreply,Next};
+        unknown -> {noreply,reject(S)}
     end;
 on_info({audio_transport,Pid,open},S) ->
-    case transport(Pid,S) of
+    case ba_stream_builder:connection_of(Pid,S) of
         {receiver,{path,Id,Peer},R} -> {noreply,ba_stream_organizer:standby_opened(Id,Peer,R,S)};
         {receiver,Id,R} -> {noreply,ba_stream_builder:opened(Id,R,S)};
         {provider,_,_} -> {noreply,S};
@@ -318,12 +302,7 @@ on_info({audio_transport,Pid,open},S) ->
 on_info({publication_rebound,Pid,Offer},#{sources := Sources}=S) ->
     case [{K,E} || {K,#{pid := P}=E} <- maps:to_list(Sources),P=:=Pid] of
         [{Key,E}] ->
-            Next = lists:foldl(fun({{_,Source}=K,R},Acc) ->
-                case element(1,ba_stream_routing:unwire(Source))=:=Key of
-                    true -> ba_stream_builder:close_provider(K,R,publication_rebound,Acc);
-                    false -> Acc
-                end
-            end,S,maps:to_list(maps:get(providers,S))),
+            Next=ba_stream_builder:close_providers_of(Key,publication_rebound,S),
             {noreply,announce_publication(Key,Next#{sources := Sources#{Key := E#{offer := Offer}}})};
         _ -> {noreply,reject(S)}
     end;
@@ -338,7 +317,7 @@ on_info({publication_state,Pid,B},#{sources := Sources} = S) ->
 on_info({retry_audio_path,Id,Peer},S) ->
     {noreply,queue(ba_stream_organizer:retry_due(Id,Peer,S))};
 on_info({'DOWN',Ref,process,Pid,Reason},S) ->
-    Next = case transport(Pid,S) of
+    Next = case ba_stream_builder:connection_of(Pid,S) of
         {receiver,{path,Id,Peer},_} -> ba_stream_organizer:standby_down(Id,Peer,Reason,S);
         {receiver,Id,R} -> ba_stream_organizer:connection_down(Id,R,Reason,S);
         {provider,Key,R} -> ba_stream_builder:provider_down(Key,R,Reason,S);
@@ -439,15 +418,10 @@ offer({_,Key}=Ref,S) ->
             Updated#{offers := (maps:get(offers,Updated))#{Ref => Offer}}
     end.
 %% A publisher paused or resumed its source: open streams of it follow.
-follow_pause({Peer,Key}=Ref,#{offers := Offers,subscriptions := Subs}=S) ->
+follow_pause({Peer,Key}=Ref,#{offers := Offers}=S) ->
     case maps:find(Ref,Offers) of
         {ok,#{paused := B}} ->
-            S#{subscriptions := maps:map(fun(_,#{intent := #{device := P,source_key := K}}=R) ->
-                case P=:=Peer andalso K=:=Key andalso is_pid(maps:get(media,R)) andalso maps:get(source_paused,R,B)=/=B of
-                    true -> _ = ba_stream_builder:disable_output(R),ba_stream_builder:start_playback(R#{source_paused => B,mix_ready => false});
-                    false -> R
-                end
-            end,Subs)};
+            ba_stream_builder:follow_pause(Peer,Key,B,S);
         error -> S
     end.
 allowed({Peer,_}=Ref,#{publications := Known,lapses := Lapses}) ->
@@ -485,7 +459,7 @@ update_lapse({Peer,Key}=Ref,#{publications := Known,lapses := Lapses}=S) ->
 
 remove_offer({Peer,Key}=Ref,#{offers := Offers}=S) ->
     case maps:is_key(Ref,Offers) of
-        true -> stop_contract({receive_audio,Peer,Key},S#{offers := maps:remove(Ref,Offers)});
+        true -> ba_stream_builder:contract_ended({receive_audio,Peer,Key},S#{offers := maps:remove(Ref,Offers)});
         false -> S
     end.
 
@@ -505,36 +479,10 @@ session() ->
         _ -> {error,unavailable}
     catch exit:_ -> {error,unavailable} end.
 membership() -> try ba_session:current() catch exit:_ -> {error,unavailable} end.
-transport(Pid,S) ->
-    Receivers = [{receiver,Id,R} || {Id,#{media := P}=R} <- maps:to_list(maps:get(subscriptions,S)),P=:=Pid],
-    Paths = [{receiver,{path,Id,Peer},R} || {{Id,Peer},#{media := P}=R} <- maps:to_list(maps:get(audio_paths,S,#{})),P=:=Pid],
-    Providers = [{provider,K,R} || {K,#{media := P}=R} <- maps:to_list(maps:get(providers,S)),P=:=Pid],
-    case Receivers++Paths++Providers of [Match] -> Match;_ -> none end.
 unsubscribe(Id,S) ->
     case maps:is_key(Id,maps:get(subscriptions,S)) of
         true -> persist(ba_stream_builder:close_subscription(Id,S));
         false -> S
-    end.
-stop_contract({Direction,Peer,Key},S) ->
-    case Direction of
-        receive_audio ->
-            Next=lists:foldl(fun({Id,#{intent := I}},Acc) ->
-                case maps:get(device,I)=:=Peer andalso maps:get(source_key,I)=:=Key of
-                    true -> ba_stream_builder:close_paths(Id,Acc);false -> Acc
-                end
-            end,S,maps:to_list(maps:get(subscriptions,S))),
-            Subs = maps:map(fun(Id,#{intent := I}=R) ->
-                case maps:get(device,I)=:=Peer andalso maps:get(source_key,I)=:=Key of
-                    true -> case is_pid(maps:get(media,R)) of true -> ba_stream_builder:withdraw(R);false -> ok end,ba_stream_builder:close_receiver(Id,R);
-                    false -> R
-                end
-            end,maps:get(subscriptions,Next)),Next#{subscriptions := Subs};
-        publish ->
-            Match=fun({P,Wire}) -> P=:=Peer andalso element(1,ba_stream_routing:unwire(Wire))=:=Key end,
-            Next=S#{pending_listeners => maps:filter(fun(K,_) -> not Match(K) end,maps:get(pending_listeners,S,#{}))},
-            lists:foldl(fun({PK,R},Acc) ->
-                case Match(PK) of true -> ba_stream_builder:close_provider(PK,R,contract_changed,Acc);false -> Acc end
-            end,Next,maps:to_list(maps:get(providers,Next)))
     end.
 persist(S) ->
     ok = ba_subscription:save(maps:map(fun(_,R) -> maps:get(intent,R) end,maps:get(subscriptions,S))),S.
@@ -586,7 +534,7 @@ snapshot_view(S) ->
 input_paths(S) ->
     [#{ssrc => Ssrc,conn => Conn,peer => Peer,path => Path} ||
         {Pid,{Ssrc,Conn,{Peer,Wire,_},_}} <- maps:to_list(maps:get(route_inputs,S,#{})),
-        {receiver,_,#{intent := #{device := Origin},incarnation := Inc}} <- [transport(Pid,S)],
+        {receiver,_,#{intent := #{device := Origin},incarnation := Inc}} <- [ba_stream_builder:connection_of(Pid,S)],
         {Key,_} <- [ba_stream_routing:unwire(Wire)],
         Known <- [maps:get({Origin,Key,Inc},maps:get(peer_paths,S,#{}),#{})],
         Path <- [maps:get(Peer,Known,case Peer=:=Origin of true -> [Origin];false -> [] end)]].

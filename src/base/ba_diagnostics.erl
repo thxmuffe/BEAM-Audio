@@ -5,7 +5,7 @@ view(S) -> maps:get(diagnostics,S,#{counts => #{},last_error => null}).
 count(Reason,S) ->
     D = view(S),Counts = maps:get(counts,D),R0 = reason(Reason),
     R = case is_map_key(R0,Counts) orelse map_size(Counts)<31 of true -> R0;false -> other end,
-    ba_audio_trace:emit(atom_to_binary(R),#{stage => <<"control">>}),
+    ba_trace:emit(atom_to_binary(R),#{stage => <<"control">>}),
     Next=D#{counts := Counts#{R => maps:get(R,Counts,0)+1},last_error := R},
     %% A trace is kept while the owner allows inspection (the analysis option).
     Observed=case try ba_device_config:allowed(inspect) catch _:_ -> false end of

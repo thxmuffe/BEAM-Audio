@@ -4,4 +4,4 @@ set -eu
 root=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
 PATH="$PATH:/opt/homebrew/bin:/usr/local/bin"
 export PATH
-exec "$root/builds/mcp/bin/python" -B "$root/src/mcp/server.py" "$@"
+exec "$root/builds/mcp/bin/python" -B "$root/src/assistant/mcp/server.py" "$@"

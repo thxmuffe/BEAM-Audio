@@ -17,12 +17,13 @@
 %% It is the only part of the stream host that starts media workers or talks
 %% to the audio engine. Its functions take the host's state and return it.
 -module(ba_stream_builder).
--export([listened/4,admit_pending/1,provider_source/3,has_capacity/1,answer/3,provider_down/4,
-         listen/2,resend/1,withdraw/1,upstream/1,answered/4,opened/3,
-         open_primary/3,open_path/4,start_playback/1,enable_output/1,disable_output/1,
-         put_sub/3,closed/2,close_receiver/2,close_provider/4,close_paths/2,close_subscription/2,
+-export([listened/4,admit_pending/1,provider_source/3,has_capacity/1,provider_down/4,
+         resend/1,withdraw/1,upstream/1,answered/4,opened/3,
+         open_primary/3,open_path/4,start_playback/1,
+         put_sub/3,closed/2,close_receiver/2,close_subscription/2,
          disconnect_all/1,stop_all/1,kept/2,media_ready/0,network_changed/0,hold_output/1,
-         backend_missing/1,missing_backend_reason/1]).
+         backend_missing/1,missing_backend_reason/1,
+         connection_of/2,signal/3,connection_info/3,playback/2,follow_pause/4,close_providers_of/3,contract_ended/2]).
 -define(RESEND_MS,1000).
 -define(PROVIDER_LIMIT,16).
 
@@ -256,6 +257,55 @@ start_playback(R) -> R.
 enable_output(#{media := P}=R) ->
     native_output(P,{output,play}),
     maps:remove(error,R#{mix_ready => true}).
+
+%% ---- Which connection a worker carries ------------------------------------------
+%% {receiver,Subscription,R} (a standby: {path,Subscription,Peer}),
+%% {provider,{Peer,Wire},R} or none.
+connection_of(Pid,S) ->
+    Receivers = [{receiver,Id,R} || {Id,#{media := P}=R} <- maps:to_list(maps:get(subscriptions,S)),P=:=Pid],
+    Paths = [{receiver,{path,Id,Peer},R} || {{Id,Peer},#{media := P}=R} <- maps:to_list(maps:get(audio_paths,S,#{})),P=:=Pid],
+    Providers = [{provider,K,R} || {K,#{media := P}=R} <- maps:to_list(maps:get(providers,S)),P=:=Pid],
+    case Receivers++Paths++Providers of [Match] -> Match;_ -> none end.
+
+%% The engine's endpoint for an attempt: a listener sends it, the serving
+%% side answers with it.
+signal(Pid,P,S) ->
+    case connection_of(Pid,S) of
+        {receiver,Id,R} -> {ok,put_sub(Id,listen(R,P),S)};
+        {provider,Key,R} -> {ok,S#{providers := (maps:get(providers,S))#{Key := answer(Key,R,P)}}};
+        none -> unknown
+    end.
+
+%% Workers push bounded topology changes; graph readers use the published copy.
+connection_info(Pid,Info,S) ->
+    case connection_of(Pid,S) of
+        none -> S;
+        {_,_,R} ->
+            Named=case maps:find(source,R) of
+                {ok,Key} -> Info#{source_key => Key};
+                error -> Info
+            end,
+            S#{connections => (maps:get(connections,S,#{}))#{Pid => Named}}
+    end.
+
+%% The listener starts or stops playing a subscription's stream.
+playback(R,false) -> disable_output(R),{ok,R#{mix_ready => false}};
+playback(R,true) ->
+    case {maps:get(state,R),maps:get(source_paused,R,false)} of
+        {active,false} -> {ok,enable_output(R)};
+        {active,true} -> {ok,R#{mix_ready => false}};
+        _ -> {error,subscription_not_active}
+    end.
+
+%% A publisher paused or resumed Key: the open streams of it follow.
+follow_pause(Peer,Key,Paused,#{subscriptions := Subs}=S) ->
+    S#{subscriptions := maps:map(fun(_,#{intent := #{device := P,source_key := K}}=R) ->
+        case P=:=Peer andalso K=:=Key andalso is_pid(maps:get(media,R)) andalso maps:get(source_paused,R,Paused)=/=Paused of
+            true -> _ = disable_output(R),start_playback(R#{source_paused => Paused,mix_ready => false});
+            false -> R
+        end
+    end,Subs)}.
+
 %% ---- Closing ------------------------------------------------------------------------
 put_sub({path,Id,Peer},R,S) -> S#{audio_paths => (maps:get(audio_paths,S,#{}))#{{Id,Peer} => R}};
 put_sub(Id,R,S) -> S#{subscriptions := (maps:get(subscriptions,S))#{Id := R}}.
@@ -296,6 +346,37 @@ disconnect_all(#{subscriptions := Items}=S) ->
     Subs=maps:map(fun close_receiver/2,Items),
     lists:foldl(fun({K,R},Acc) -> close_provider(K,R,link_closed,Acc) end,
         Next#{subscriptions := Subs},maps:to_list(maps:get(providers,Next))).
+%% Key's source was rebound: the listeners it served hear "closed".
+close_providers_of(Key,Reason,S) ->
+    lists:foldl(fun({{_,Source}=K,R},Acc) ->
+        case element(1,ba_stream_routing:unwire(Source))=:=Key of
+            true -> close_provider(K,R,Reason,Acc);
+            false -> Acc
+        end
+    end,S,maps:to_list(maps:get(providers,S))).
+%% A contract ended or changed: this Device stops receiving Key from Peer, or
+%% stops serving Peer Key (pending listeners included).
+contract_ended({Direction,Peer,Key},S) ->
+    case Direction of
+        receive_audio ->
+            Next=lists:foldl(fun({Id,#{intent := I}},Acc) ->
+                case maps:get(device,I)=:=Peer andalso maps:get(source_key,I)=:=Key of
+                    true -> close_paths(Id,Acc);false -> Acc
+                end
+            end,S,maps:to_list(maps:get(subscriptions,S))),
+            Subs = maps:map(fun(Id,#{intent := I}=R) ->
+                case maps:get(device,I)=:=Peer andalso maps:get(source_key,I)=:=Key of
+                    true -> case is_pid(maps:get(media,R)) of true -> withdraw(R);false -> ok end,close_receiver(Id,R);
+                    false -> R
+                end
+            end,maps:get(subscriptions,Next)),Next#{subscriptions := Subs};
+        publish ->
+            Match=fun({P,Wire}) -> P=:=Peer andalso element(1,ba_stream_routing:unwire(Wire))=:=Key end,
+            Next=S#{pending_listeners => maps:filter(fun(K,_) -> not Match(K) end,maps:get(pending_listeners,S,#{}))},
+            lists:foldl(fun({PK,R},Acc) ->
+                case Match(PK) of true -> close_provider(PK,R,contract_changed,Acc);false -> Acc end
+            end,Next,maps:to_list(maps:get(providers,Next)))
+    end.
 %% The host is stopping: every worker closes.
 stop_all(S) ->
     [stop_worker(P) || #{media := P} <- maps:values(maps:get(subscriptions,S)),is_pid(P)],

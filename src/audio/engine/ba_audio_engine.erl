@@ -135,9 +135,9 @@ handle_call({command,C},{Caller,_}=From,#{next := Id}=S) ->
     send(C#{id => Id},S),
     case C of
         #{op := StopOp,ssrc := StopStream} when StopOp=:=stop_capture;StopOp=:=stop_speaker ->
-            ba_audio_trace:emit(<<"stream_stop_requested">>,#{stage => <<"control">>,ssrc => StopStream,description => atom_to_binary(StopOp)});
+            ba_trace:emit(<<"stream_stop_requested">>,#{stage => <<"control">>,ssrc => StopStream,description => atom_to_binary(StopOp)});
         #{op := hold_output,hold := Hold} ->
-            ba_audio_trace:emit(<<"output_hold_changed">>,#{stage => <<"control">>,value => case Hold of true -> 1;false -> 0 end});
+            ba_trace:emit(<<"output_hold_changed">>,#{stage => <<"control">>,value => case Hold of true -> 1;false -> 0 end});
         _ -> ok
     end,
     %% Events about a stream or connection go to whoever started it.
@@ -160,7 +160,7 @@ handle_cast(_,S) -> {noreply,S}.
 handle_info(trace_watchdog,#{trace_at := Last}=S) ->
     erlang:send_after(1000,self(),trace_watchdog),Now=erlang:monotonic_time(millisecond),
     case Now-Last>=3000 andalso not maps:get(trace_stalled,S,false) of
-        true -> ba_audio_trace:emit(<<"engine_report_stalled">>,#{stage => <<"engine">>,confidence => <<"suspected">>,value => Now-Last});
+        true -> ba_trace:emit(<<"engine_report_stalled">>,#{stage => <<"engine">>,confidence => <<"suspected">>,value => Now-Last});
         false -> ok
     end,
     {noreply,S#{trace_stalled => Now-Last>=3000}};
@@ -171,7 +171,7 @@ handle_info({tcp_closed,Port},#{port := Port}=S) -> {stop,native_engine_closed,m
 %% (an OS permission prompt can hold a command for minutes) and this process
 %% must keep serving meanwhile.
 handle_info({Port,{exit_status,Status}},#{port := Port,crash_file := Crash}=S) ->
-    ba_audio_trace:emit(<<"engine_exited">>,#{stage => <<"engine">>,value => Status}),
+    ba_trace:emit(<<"engine_exited">>,#{stage => <<"engine">>,value => Status}),
     report(iolist_to_binary([io_lib:format("Audio engine exited with status ~p.~n",[Status]),crash_text(Crash)])),
     {stop,{native_engine_exit,Status},maps:remove(port,S)};
 handle_info({'EXIT',Port,Reason},#{port := Port}=S) -> {stop,{native_engine_port,Reason},maps:remove(port,S)};
@@ -191,7 +191,7 @@ send(C,#{kind := Kind,port := Port}) -> ba_audio_engine_transport:send(Kind,Port
 
 event(#{id := Id}=E,#{calls := Calls}=S) ->
     case E of
-        #{event := <<"error">>,op := Op} -> ba_audio_trace:emit(<<"engine_command_failed">>,#{stage => <<"control">>,description => case Op of A when is_atom(A) -> atom_to_binary(A);B when is_binary(B) -> B end});
+        #{event := <<"error">>,op := Op} -> ba_trace:emit(<<"engine_command_failed">>,#{stage => <<"control">>,description => case Op of A when is_atom(A) -> atom_to_binary(A);B when is_binary(B) -> B end});
         _ -> ok
     end,
     {Pending,Rest}=maps:take(Id,Calls),
@@ -201,14 +201,14 @@ event(#{event := <<"connection_snapshot">>,connections := Rows}=E,#{owner := und
     Counts=ba_audio_trace:sample(Audio,maps:get(trace_counts,S,#{})),
     Now=erlang:monotonic_time(millisecond),
     case maps:get(trace_stalled,S,false) of
-        true -> ba_audio_trace:emit(<<"engine_report_resumed">>,#{stage => <<"engine">>,value => Now-maps:get(trace_at,S,Now)});
+        true -> ba_trace:emit(<<"engine_report_resumed">>,#{stage => <<"engine">>,value => Now-maps:get(trace_at,S,Now)});
         false -> ok
     end,
     Progress=maps:get(callbacks,Audio,0),OldProgress=maps:get(trace_callbacks,S,Progress),
     Waiting=case maps:get(speakers,Audio,[])=/=[] andalso Progress=:=OldProgress of
         true -> maps:get(trace_output_wait,S,Now);false -> Now end,
     case Now-Waiting>=2000 andalso not maps:get(trace_output_stalled,S,false) of
-        true -> ba_audio_trace:emit(<<"output_callbacks_stalled">>,#{stage => <<"hardware">>,confidence => <<"suspected">>,value => Now-Waiting});
+        true -> ba_trace:emit(<<"output_callbacks_stalled">>,#{stage => <<"hardware">>,confidence => <<"suspected">>,value => Now-Waiting});
         false -> ok
     end,
     ok=ba_stall:engine(Audio),
@@ -218,7 +218,7 @@ event(#{event := <<"connection_snapshot">>,connections := Rows}=E,#{owner := und
     S#{trace_at => Now,trace_counts => Counts,trace_stalled => false,trace_callbacks => Progress,
        trace_output_wait => Waiting,trace_output_stalled => Now-Waiting>=2000};
 event(#{event := <<"audio_notice">>,reason := Reason}=E,S) ->
-    ba_audio_trace:emit(Reason,#{stage => <<"hardware">>,description => maps:get(description,E,<<>>),value => maps:get(value,E,0)}),S;
+    ba_trace:emit(Reason,#{stage => <<"hardware">>,description => maps:get(description,E,<<>>),value => maps:get(value,E,0)}),S;
 event(#{event := Kind}=E,#{owner := Owner}=S)
         when Kind=:=<<"duplicate_observations">>;Kind=:=<<"input_stalled">>;Kind=:=<<"input_source">> ->
     Target=case Owner of
@@ -230,9 +230,9 @@ event(#{event := Kind}=E,#{owner := Owner}=S)
 event(E,S) ->
     case E of
         #{event := <<"ice_state">>,state := State,conn := PathConn} when State=:=<<"failed">>;State=:=<<"disconnected">> ->
-            ba_audio_trace:emit(<<"media_path_state">>,#{stage => <<"transport">>,value => PathConn,description => State});
+            ba_trace:emit(<<"media_path_state">>,#{stage => <<"transport">>,value => PathConn,description => State});
         #{event := <<"capture_started">>,ssrc := Stream} ->
-            ba_audio_trace:emit(<<"capture_started">>,#{stage => <<"capture">>,ssrc => Stream});
+            ba_trace:emit(<<"capture_started">>,#{stage => <<"capture">>,ssrc => Stream});
         _ -> ok
     end,
     Target=case E of

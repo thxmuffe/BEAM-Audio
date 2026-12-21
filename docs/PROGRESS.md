@@ -6,6 +6,34 @@ the [five-Device hardware check](PLAN.md#five-simultaneous-broadcasts--2026-12-2
 remain pending. No new per-channel compensation or live `/sync` command
 was implemented in this work.
 
+## Code structure step 3: the rest of step 3's moves — 2026-12-21
+
+No behaviour change.
+
+- **Host → builder.** Setup and teardown still in `ba_stream_host` moved to
+  `ba_stream_builder`: which connection a worker carries
+  (`connection_of/2`), the engine's endpoint signals, connection info for
+  the graph, playback on and off, following a publisher's pause, closing
+  the providers of a rebound source, and teardown when a contract ends.
+  The host is 550 lines, the builder 397.
+- **`ba_audio_trace` was in base but half of it was audio.** The incident
+  record (format, validation, text, where incidents go) is `ba_trace` in
+  base, used from every layer. `ba_audio_trace` moved to audio diagnostics:
+  it samples the engine's report and writes the periodic audio summary.
+  `ba_app` registers that summary with `ba_trace` as it already registered
+  the sink, so `ba_chat` asks `ba_trace:report/4` and no longer reads the
+  audio handler's or the connection stats' published state.
+- **MCP under assistant.** `src/mcp` is now `src/assistant/mcp`: it is how a
+  desktop AI client reaches a Device, next to the AI inside OpenSound Chat.
+  Its alias, README and paths followed.
+
+Tests: chat's healthy-interval test registers the real summary writer (it
+would otherwise pass without checking anything), and a new test covers
+registering a summary writer.
+
+Checked: clean compile, 482 unit tests, layer check (4 known upward calls,
+119 modules), naming check (582 files). Suite: see below.
+
 ## Code structure step 3: the stream receiver in three parts — 2026-12-21
 
 No behaviour change, nothing changes on the wire. `ba_audio_receiver` (1078

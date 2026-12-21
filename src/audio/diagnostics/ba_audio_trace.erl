@@ -1,16 +1,11 @@
-%% Payload-free incident summaries. The engine's existing report drives deltas;
-%% chat owns coalescing and signed Session distribution, never audio callbacks.
+%% Audio's incidents: what the engine's report says changed (sample/2), and
+%% the periodic audio summary that Session chat sends (report/4, registered
+%% with ba_trace by ba_app). The records themselves are ba_trace's.
 -module(ba_audio_trace).
--export([sample/2,emit/2,sink/1,wire/1,validate/1,text/1,summary/4,report/5]).
-
-%% Where incidents go (measurements and Session chat) is set by the application
-%% at start (ba_app), so this module, used from the lowest layers, calls nothing above it.
-sink(Fun) when is_function(Fun,2) -> persistent_term:put({?MODULE,sink},Fun),ok.
-emit(Reason,Fields) ->
-    case persistent_term:get({?MODULE,sink},undefined) of
-        undefined -> ok;
-        Sink -> Sink(Reason,Fields)
-    end.
+-export([sample/2,report/4]).
+-ifdef(TEST).
+-export([report/5,summary/4]).
+-endif.
 
 sample(Audio,Previous) ->
     Rows=[{engine,#{ssrc => 0,incidents => maps:get(engine_incidents,Audio,#{})}}]++[{speaker,R} || R <- maps:get(speakers,Audio,[])]++[{capture,R} || R <- maps:get(captures,Audio,[])],
@@ -23,9 +18,9 @@ sample(Audio,Previous) ->
                 {OldFrames,At,Reported}=maps:get(Key0,Previous,{Frames,Now,false}),
                 Stalled=Frames=:=OldFrames andalso Now-At>=2000,
                 case {Stalled,Reported,Frames>OldFrames} of
-                    {true,false,_} -> emit(<<"capture_no_progress">>,#{stage => <<"capture">>,ssrc => Ssrc,
+                    {true,false,_} -> ba_trace:emit(<<"capture_no_progress">>,#{stage => <<"capture">>,ssrc => Ssrc,
                         confidence => <<"suspected">>,value => Now-At,description => <<"Capture has no new frames; the OS source may be idle.">>});
-                    {_,true,true} -> emit(<<"capture_resumed">>,#{stage => <<"capture">>,ssrc => Ssrc,value => Now-At});
+                    {_,true,true} -> ba_trace:emit(<<"capture_resumed">>,#{stage => <<"capture">>,ssrc => Ssrc,value => Now-At});
                     _ -> ok
                 end,
                 Acc0#{Key0 => {Frames,case Frames=:=OldFrames of true -> At;false -> Now end,Stalled}};
@@ -34,7 +29,7 @@ sample(Audio,Previous) ->
         maps:fold(fun(Reason,#{count := N}=Incident,A) ->
             Key={Stage,Ssrc,Reason},Old=maps:get(Key,Previous,0),Delta=case N>=Old of true -> N-Old;false -> N end,
             case Delta>0 of
-                true -> emit(atom_to_binary(Reason),
+                true -> ba_trace:emit(atom_to_binary(Reason),
                     (maps:with([host_ns,session_us,position,value],Incident))#{stage => atom_to_binary(Stage),
                         ssrc => Ssrc,count => Delta,rate => maps:get(rate,Row,0),response_ms => maps:get(delay_ms,Row,0)});
                 false -> ok
@@ -44,23 +39,15 @@ sample(Audio,Previous) ->
     end,#{},Rows),
     Next.
 
-wire(Fields) ->
-    Keys=[reason,stage,count,session_us,host_ns,position,value,ssrc,rate,response_ms,confidence,first_us,description],
-    Defaults=#{stage => <<"device">>,count => 1,confidence => <<"observed">>,session_us => erlang:system_time(microsecond)},
-    W=maps:from_list([{atom_to_binary(K),V} || {K,V} <- maps:to_list(maps:merge(Defaults,maps:with(Keys,Fields)))]),
-    ok=validate(W),W.
-validate(W) when is_map(W),map_size(W)=<13 ->
-    true=lists:all(fun(K) -> lists:member(K,[<<"reason">>,<<"stage">>,<<"count">>,<<"session_us">>,<<"host_ns">>,
-        <<"position">>,<<"value">>,<<"ssrc">>,<<"rate">>,<<"response_ms">>,<<"confidence">>,<<"first_us">>,<<"description">>]) end,maps:keys(W)),
-    [begin V=maps:get(K,W),true=is_binary(V) andalso byte_size(V)>0 andalso byte_size(V)=<64 end || K <- [<<"reason">>,<<"stage">>]],
-    true=lists:member(maps:get(<<"confidence">>,W),[<<"observed">>,<<"suspected">>]),
-    true=is_integer(maps:get(<<"count">>,W)) andalso maps:get(<<"count">>,W)>0,
-    maps:foreach(fun(K,V) -> case K of
-        <<"description">> -> true=is_binary(V) andalso byte_size(V)=<200;
-        _ -> case lists:member(K,[<<"reason">>,<<"stage">>,<<"confidence">>]) of
-            true -> ok;false -> true=((is_integer(V) andalso abs(V)=<9223372036854775807) orelse V=:=null) end
-        end end,W),
-    true=iolist_size(json:encode(W))=<450,ok.
+%% The summary for the last window, from this Device's audio state.
+report(Window,Events,Overflow,Previous) ->
+    Audio=ba_published_state:get(ba_audio_handler_state,[audio],#{}),
+    Feed=case ba_published_state:read(ba_audio_connection_stats) of
+        {ok,#{value := #{audio := #{measure := M}}}} -> #{measure => M};
+        _ -> #{}
+    end,
+    report(Window,Events,maps:merge(Audio,Feed),Overflow,Previous).
+
 %% One bounded Device report per interval. Detailed incidents stay in native
 %% counters and the opt-in measurement recorder, rather than individual chats.
 %% Send faults once on entry, and report new incidents even during an
@@ -70,8 +57,8 @@ report(Window,Events,Audio,Overflow,Previous) ->
                  #{state := error} <- [maps:get(K,Audio,#{})]],
     Drops=maps:get(dropped_buffers,maps:get(measure,Audio,#{}),0),
     {OldErrors,OldDrops}=Previous,
-    New=[wire(#{reason => <<(atom_to_binary(K))/binary,"_error">>}) || K <- Errors--OldErrors],
-    Lost=[wire(#{reason => <<"feed_drops">>,count => Drops-OldDrops}) || Drops>OldDrops],
+    New=[ba_trace:wire(#{reason => <<(atom_to_binary(K))/binary,"_error">>}) || K <- Errors--OldErrors],
+    Lost=[ba_trace:wire(#{reason => <<"feed_drops">>,count => Drops-OldDrops}) || Drops>OldDrops],
     Problems=New++Lost++[E || #{<<"reason">> := R}=E <- Events,problem(R)],
     Result=case Problems=:=[] andalso Overflow=:=0 of
         true -> none;
@@ -121,15 +108,5 @@ summary(WindowMs,Events,Audio,Overflow) ->
     Description=unicode:characters_to_binary([Main,Extra,Packets,Dropped,Feed]),
     %% All generated names/counters are ASCII; wire descriptions have a 200 B cap.
     Bounded=case byte_size(Description)>200 of true -> <<(binary:part(Description,0,197))/binary,"...">>;false -> Description end,
-    wire(#{reason => <<"audio_status">>,stage => <<"device">>,description => Bounded,count => 1}).
+    ba_trace:wire(#{reason => <<"audio_status">>,stage => <<"device">>,description => Bounded,count => 1}).
 
-text(#{<<"reason">> := <<"audio_status">>,<<"description">> := Description}) -> Description;
-text(W) ->
-    Reason=maps:get(<<"reason">>,W),N=maps:get(<<"count">>,W),Rate=maps:get(<<"rate">>,W,0),
-    Duration=case Reason=:=<<"missing_frames">> andalso Rate>0 of
-        true -> io_lib:format(" (~.1f ms of audio)",[N*1000/Rate]);false -> [] end,
-    At=case maps:get(<<"session_us">>,W,null) of null -> "unknown";T -> calendar:system_time_to_rfc3339(T,[{unit,microsecond},{offset,"Z"}]) end,
-    Main=iolist_to_binary(io_lib:format("Trace [~s]: ~s; ~s, count ~p~s; ~s, position ~p, detail ~p.",
-        [maps:get(<<"stage">>,W),binary:replace(Reason,<<"_">>,<<" ">>,[global]),maps:get(<<"confidence">>,W),N,Duration,
-         At,maps:get(<<"position">>,W,-1),maps:get(<<"value">>,W,0)])),
-    case maps:get(<<"description">>,W,<<>>) of <<>> -> Main;D -> <<Main/binary," ",D/binary>> end.

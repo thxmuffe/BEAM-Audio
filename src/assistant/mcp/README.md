@@ -1,6 +1,6 @@
 # OpenSound MCP adapter
 
-A desktop MCP client starts [opensound-mcp](../../aliases/opensound-mcp) over
+A desktop MCP client starts [opensound-mcp](../../../aliases/opensound-mcp) over
 stdio. The process uses the official [Python SDK](https://py.sdk.modelcontextprotocol.io/)
 and calls the public `beamaudio call device` CLI for a single local Device.
 The Device owns all Session routing, inspection decisions and remote replies.
@@ -14,7 +14,7 @@ checkout, set up the adapter once.
 
 ```sh
 python3 -m venv builds/mcp
-builds/mcp/bin/python -m pip install -r src/mcp/requirements.txt
+builds/mcp/bin/python -m pip install -r src/assistant/mcp/requirements.txt
 ```
 
 Add the following stdio server to the desktop client's MCP configuration.
@@ -76,7 +76,7 @@ Never put credentials in Session Chat.
 ## Verification
 
 With the CLI and local Reception fixture built, run
-`builds/mcp/bin/python -B src/mcp/test_integration.py`. It uses a temporary
+`builds/mcp/bin/python -B src/assistant/mcp/test_integration.py`. It uses a temporary
 profile, two CLI Devices, a loopback Reception and a real MCP stdio client.
 It checks discovery, documentation, invalid requests, one-shot replies and
 both targets' Inspect policies. It does not configure a desktop AI client.

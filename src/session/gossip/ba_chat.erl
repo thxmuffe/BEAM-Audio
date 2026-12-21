@@ -18,7 +18,7 @@ notice(Topic,Subject,Text,Level) when Level=:=info;Level=:=debug ->
     gen_server:cast(ba_session_scope:ref(?MODULE),{notice,Topic,Subject,Text,Level}).
 %% Debug is opt-in. Only problems go to trace chat.
 debug_on() -> ba_settings:get(debug,false)=:=true.
-%% An audio incident (ba_audio_trace:emit/2): a measurement and a chat trace.
+%% An incident (ba_trace:emit/2): a measurement and a chat trace.
 incident(Reason,Fields) ->
     ba_measurements:record(<<"audio.incident">>,Fields#{reason => Reason}),
     trace(Fields#{reason => Reason,confidence => maps:get(confidence,Fields,<<"observed">>),
@@ -58,7 +58,7 @@ on_cast({notice,Topic,Subject,Text,info},S) ->
 on_cast({notice,Topic,Subject,Text,debug},S) ->
     {noreply,debug(Subject,Text,#{topic => Topic},S)};
 on_cast({trace,Fields},S) ->
-    W=ba_audio_trace:wire(Fields),Reason=maps:get(<<"reason">>,W),
+    W=ba_trace:wire(Fields),Reason=maps:get(<<"reason">>,W),
     Identity=case Reason of
         <<"runtime_notice">> -> maps:get(<<"description">>,W,<<>>);
         <<"engine_command_failed">> -> maps:get(<<"description">>,W,<<>>);
@@ -85,16 +85,10 @@ on_info(flush_trace,S) ->
     end;
 on_info(send_report,S0) ->
     S=maps:remove(trace_timer,S0),
-    Audio=ba_published_state:get(ba_audio_handler_state,[audio],#{}),
-    Feed=case ba_published_state:read(ba_audio_connection_stats) of
-        {ok,#{value := #{audio := #{measure := M}}}} -> #{measure => M};
-        _ -> #{}
-    end,
     Now=erlang:monotonic_time(millisecond),
     Events=maps:values(maps:get(trace_pending,S,#{})),Overflow=maps:get(trace_overflow,S,0),
     Window=Now-maps:get(trace_at_ms,S,Now-?TRACE_INTERVAL_MS),
-    {Report,Faults}=ba_audio_trace:report(Window,Events,maps:merge(Audio,Feed),Overflow,
-                                          maps:get(trace_faults,S,{[],0})),
+    {Report,Faults}=ba_trace:report(Window,Events,Overflow,maps:get(trace_faults,S,{[],0})),
     Next=case Report of none -> S;W -> publish_trace(W,S) end,
     {noreply,trace_timer(Next#{trace_faults => Faults,trace_pending => #{},trace_overflow => 0,trace_at_ms => Now})};
 on_info({trace_line,Author,Id,Text,At,W},S) ->
@@ -187,7 +181,7 @@ trace_timer(S) ->
     Timer=erlang:send_after(?TRACE_INTERVAL_MS,self(),flush_trace),
     S#{trace_timer => Timer,trace_at_ms => maps:get(trace_at_ms,S,erlang:monotonic_time(millisecond))}.
 publish_trace(W,S) ->
-    Text=ba_audio_trace:text(W),Id=binary:encode_hex(crypto:strong_rand_bytes(16)),
+    Text=ba_trace:text(W),Id=binary:encode_hex(crypto:strong_rand_bytes(16)),
     {Pub,_}=ba_authentication:identity(),Author=binary:encode_hex(Pub),
     case ba_session:published_status() of
         #{state := authorized} -> ba_gossip:observe(session,<<"chat:",Id/binary>>,
