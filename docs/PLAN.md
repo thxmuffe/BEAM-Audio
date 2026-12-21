@@ -66,7 +66,7 @@ at a time:
    everyone keeps), `ba_gossip_send` (one Device, all neighbours, relay,
    Reception), `ba_gossip_seal` (who may read it; signing stays with the
    record rules: who said it) and `ba_gossip_heard` (counters, last heard);
-   CLI-only measurement and test commands are `ba_developer_api`. *Still to
+   CLI-only measurement and test commands are `ba_maintenance_api`. *Still to
    do:*
    - done 2026-12-21: the receiver is `ba_stream_host` (the process and
      the state of this Device's streams: publications, offers, contracts,
@@ -130,6 +130,16 @@ at a time:
      (audio) and `ba_device_facts` (device) as its own children. Start specs are not
      calls, so the layer check does not see them; each part would start its
      processes itself.
+
+**Naming**, done 2026-12-21: gossip delivery is `river` (every node),
+`neighbours` (one hop), `path` (one Device, direct or relayed), `setup` and
+`introduction`, defined once in `ba_gossip_record`. Who a record is about
+stays its subject, and who may read it, its seal. Wire frame names are
+unchanged. CLI-only commands are `ba_maintenance_api`.
+
+**Left of the clean-up:** the rest of `local_measurement.h` (native: build
+and test on every platform together), and the application split (step 6,
+held).
 
 Gemini's remaining notes (below, "Later") are done inside steps 2 and 3.
 

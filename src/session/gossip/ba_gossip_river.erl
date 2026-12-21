@@ -1,4 +1,4 @@
-%% Records everyone keeps (delivery gossip), for ba_gossip: each goes over UDP
+%% Records everyone keeps (delivery river), for ba_gossip: each goes over UDP
 %% to every connected neighbour, the first copies at once. A neighbour that
 %% already has a record is pruned for that author (ba_gossip_tree) and later
 %% gets fingerprints instead, asking for any record that does not arrive in
@@ -27,8 +27,8 @@ greet(Peer,#{id := Id,records := R}=S) ->
            Definition <- [ba_gossip_record:topic(T)],
            Kind <- greeting(ba_gossip_record:delivery(Definition),A=:=Id),should_forward(Record,Definition)],
     S.
-greeting(gossip,_) -> [river];
-greeting(neighbour,true) -> [neighbour];
+greeting(river,_) -> [river];
+greeting(neighbours,true) -> [neighbour];
 greeting(_,_) -> [].
 
 should_forward(#{value := Value,revision := Rev}=Record,Definition) ->
@@ -159,7 +159,7 @@ push(Definition,Action,#{author := Author,packet := Packet}=Record,Peers,#{tree 
 
 %% Only what a neighbour can ask for again (inventory/1).
 lazy_ok(Definition) ->
-    ba_gossip_record:delivery(Definition)=:=gossip andalso ba_gossip_record:retained(Definition) andalso
+    ba_gossip_record:delivery(Definition)=:=river andalso ba_gossip_record:retained(Definition) andalso
     ba_gossip_record:forwarding(Definition)=:=always andalso not maps:get(now_only,Definition,false).
 
 %% Peer sent a record this Device already has: its author's records need not come in full.

@@ -6,6 +6,27 @@ the [five-Device hardware check](PLAN.md#five-simultaneous-broadcasts--2026-12-2
 remain pending. No new per-channel compensation or live `/sync` command
 was implemented in this work.
 
+## Naming: gossip delivery and maintenance — 2026-12-21
+
+Internal names only; nothing changes on the wire, so older builds still
+talk to newer ones.
+
+- Gossip delivery values, defined and explained once in
+  `ba_gossip_record`'s `delivery()` type: `gossip` → `river` (through every
+  node, kept and repaired), `neighbour` → `neighbours` (one hop, plural so
+  it does not read as the `neighbour` topic), `addressed` → `path` (to one
+  Device, directly or relayed). `setup` and `introduction` stay. Who a
+  record is about stays its subject; who may read it, its seal. The wire
+  frames keep `river`, `neighbour`, `control`, `relay`. The owner kind
+  `addressed` stays: it says who a record is for, not how it travels.
+- The receive dispatch matched on the old values in seven clause heads;
+  all moved with the rename (a missed one would have rejected those
+  records silently).
+- `ba_developer_api` → `ba_maintenance_api`.
+- COMMUNICATION, DESIGN and the stream setup page use the new words.
+
+Checked: clean compile, 483 unit tests, layer check, naming check.
+
 ## Code structure step 6, first part: streams' own supervisor — 2026-12-21
 
 The application split itself is held until a build needs to ship without a

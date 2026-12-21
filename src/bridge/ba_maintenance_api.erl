@@ -1,9 +1,9 @@
-%% Owner-local measurement and test commands, for the CLI and system tests:
-%% recording this Device's speaker, playing and analysing synth signals, one
-%% local calibration round, the output correction, native stream statistics
-%% and fault injection. Never client methods: apps and web pages cannot send
+%% Maintenance: owner-local measurement and test commands, for the CLI and
+%% system tests: recording this Device's speaker, playing and analysing synth
+%% signals, one local calibration round, the output correction, native stream
+%% statistics and fault injection. Never client methods: apps and web pages cannot send
 %% them. ba_device_api hands these methods here.
--module(ba_developer_api).
+-module(ba_maintenance_api).
 -export([methods/0,command/1]).
 
 methods() ->

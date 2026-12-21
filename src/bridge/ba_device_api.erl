@@ -5,7 +5,7 @@
 %% command arguments and their validation belong to the Device API below.
 methods() -> lists:usort(client_methods()++[
     <<"monitor">>,<<"session_devices">>,<<"readiness">>,<<"configuration">>,<<"capabilities">>,
-    <<"config">>,<<"network_changed">>,<<"audio_lifecycle">>,<<"audio_engine_refresh">>]++ba_developer_api:methods()).
+    <<"config">>,<<"network_changed">>,<<"audio_lifecycle">>,<<"audio_engine_refresh">>]++ba_maintenance_api:methods()).
 %% The one list of commands an app window may send (web, Mac, iOS, Windows).
 client_methods() ->
     [<<"measurements">>,<<"audio_diagnostics">>,<<"calibration_results">>,<<"answer_consent">>,<<"playback_step">>,<<"rename_session">>,<<"list_sessions">>,<<"new_session">>,<<"close_session">>,<<"snapshot">>,<<"create_session">>,<<"join_session">>,<<"leave_session">>,
@@ -74,10 +74,10 @@ printable(R) when is_binary(R) -> R;
 printable(R) when is_atom(R) -> atom_to_binary(R);
 printable(R) -> iolist_to_binary(io_lib:format("~p",[R])).
 
-%% Owner-local measurement and test commands (CLI only) are ba_developer_api's.
+%% Owner-local measurement and test commands (CLI only) are ba_maintenance_api's.
 command(#{<<"method">> := Method}=R) ->
-    case lists:member(Method,ba_developer_api:methods()) of
-        true -> ba_developer_api:command(R);
+    case lists:member(Method,ba_maintenance_api:methods()) of
+        true -> ba_maintenance_api:command(R);
         false -> device_command(R)
     end;
 command(R) -> device_command(R).

@@ -604,26 +604,26 @@ is accepted.
 
 | Topic | About | Lifetime | Delivery |
 | --- | --- | --- | --- |
-| `here` | self (orderly leave) | 10 s | neighbours only |
-| `privileges` (a Device's rights) | self | until replaced | gossip |
-| `wish:<what>` | self | until answered | gossip |
-| `privilege:<…>` (a right given or taken) | a Device | until replaced | gossip |
-| `ban` | a Device | until replaced | gossip |
-| `session_name`, `response_setting` | the Session | until replaced | gossip |
-| `publication:<source>` | self | until replaced | gossip |
-| `playback` | self | until replaced | neighbours only |
-| `response` | the Session | 160 s | gossip |
-| `chat:<id>` | the Session | 1 hour | gossip |
+| `here` | self (orderly leave) | 10 s | neighbours |
+| `privileges` (a Device's rights) | self | until replaced | river |
+| `wish:<what>` | self | until answered | river |
+| `privilege:<…>` (a right given or taken) | a Device | until replaced | river |
+| `ban` | a Device | until replaced | river |
+| `session_name`, `response_setting` | the Session | until replaced | river |
+| `publication:<source>` | self | until replaced | river |
+| `playback` | self | until replaced | neighbours |
+| `response` | the Session | 160 s | river |
+| `chat:<id>` | the Session | 1 hour | river |
 | `path` | a Device | 60 s | setup |
 | `neighbour_search`, `neighbour_callback` | self, a Device | 20 s | introduction, setup |
-| `neighbour` | a Device | 8 s | neighbours only |
-| `listen:<source>`, `stream:<source>` | a Device | until replaced | addressed |
-| `flow:<source>`, `observation:<source>`, `seek:<source>`, `feed:<source>` | a Device | 60 s | addressed |
-| `kept:<promise>` | a Device | until replaced | gossip |
-| `request:<id>`, `answer:<id>:<n>` (a read of one Device's private state) | a Device | 60 s | addressed |
-| `playback_step`, `playback_result` | a Device | 30 s, 60 s | gossip |
-| `collect_request:<id>` | the Session | up to the longest allowed collection | gossip |
-| `collect_answer:<id>[:<n>]` | a Device | up to the longest allowed collection | addressed |
+| `neighbour` | a Device | 8 s | neighbours |
+| `listen:<source>`, `stream:<source>` | a Device | until replaced | path |
+| `flow:<source>`, `observation:<source>`, `seek:<source>`, `feed:<source>` | a Device | 60 s | path |
+| `kept:<promise>` | a Device | until replaced | river |
+| `request:<id>`, `answer:<id>:<n>` (a read of one Device's private state) | a Device | 60 s | path |
+| `playback_step`, `playback_result` | a Device | 30 s, 60 s | river |
+| `collect_request:<id>` | the Session | up to the longest allowed collection | river |
+| `collect_answer:<id>[:<n>]` | a Device | up to the longest allowed collection | path |
 
 A Device does not announce itself. Another Device's name, whether it takes playback
 requests and whether its audio has an error are read on demand, once per Device, with the

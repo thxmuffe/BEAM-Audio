@@ -22,9 +22,9 @@
 %% promise: what a Device says about itself, to the whole Session.
 kind(promise) -> #{subject => self};
 %% ... to its neighbours only.
-kind(neighbour_promise) -> #{subject => self,delivery => neighbour};
+kind(neighbour_promise) -> #{subject => self,delivery => neighbours};
 %% A one-hop announcement that matters only now.
-kind(neighbour_once) -> #{subject => self,delivery => neighbour,now_only => true};
+kind(neighbour_once) -> #{subject => self,delivery => neighbours,now_only => true};
 %% What a Device sees of the Session; each revision is news.
 kind(report) -> #{subject => session,news => true};
 %% An instruction to one Device, acted on once and now only.
@@ -32,7 +32,7 @@ kind(command) -> #{subject => device,news => true,now_only => true};
 %% One Device's answer to another.
 kind(result) -> #{subject => device,news => true};
 %% Sent straight to one Device, never kept.
-kind(addressed) -> #{subject => device,delivery => addressed,retain => false}.
+kind(addressed) -> #{subject => device,delivery => path,retain => false}.
 
 -spec definition(binary()) -> ba_gossip_record:definition().
 definition(Topic) ->

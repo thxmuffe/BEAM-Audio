@@ -13,7 +13,15 @@
               | kept | collect_request | watch_graph | collect_answer | request | answer | atom().
 -type decision() :: request | accepted | full.
 -type subject() :: self | session | device.
--type delivery() :: gossip | neighbour | setup | introduction | addressed.
+%% How a record travels (its topic decides):
+%%   river        through every node of the Session, kept and repaired
+%%   neighbours   one hop, to every neighbour
+%%   path         to one Device: directly, or relayed along a route
+%%   setup        a direct path's setup: through Reception until it works
+%%   introduction a neighbour search spread a few hops
+%% Who a record is about is its subject; who may read it, its seal
+%% (ba_gossip_seal).
+-type delivery() :: river | neighbours | path | setup | introduction.
 -type forwarding() :: always | until_handled.
 -type definition() :: #{kind := kind(), subject := subject(),
                         lifetime := pos_integer() | infinity, check := fun((term()) -> ok),
@@ -122,17 +130,17 @@ priority(#{kind := chat}) -> staggered;
 priority(_) -> immediate.
 
 -spec delivery(definition()) -> delivery().
-delivery(Definition) -> maps:get(delivery,Definition,gossip).
+delivery(Definition) -> maps:get(delivery,Definition,river).
 -spec forwarding(definition()) -> forwarding().
 forwarding(#{forwarding := Rule}) -> Rule;
 forwarding(Definition) ->
-    case delivery(Definition) of gossip -> always;_ -> until_handled end.
+    case delivery(Definition) of river -> always;_ -> until_handled end.
 -spec retained(definition()) -> boolean().
 retained(Definition) -> maps:get(retain,Definition,true).
 
 -spec topic(binary()) -> definition().
 %% One-shot orderly departure. Connected paths establish presence.
-topic(<<"here">>) -> #{kind => here,subject => self,lifetime => 10000,delivery => neighbour,retain => false,now_only => true,
+topic(<<"here">>) -> #{kind => here,subject => self,lifetime => 10000,delivery => neighbours,retain => false,now_only => true,
     check => fun(false) -> ok end};
 %% Each request for fresh meters names when it was made, so each is news.
 %% The Automatic writer asks for delay summaries (ba_response_time): each renewal is news.
@@ -169,7 +177,7 @@ topic(<<"neighbour_search:",Search:32/binary>>) ->
 topic(<<"neighbour_callback:",Search:32/binary>>) ->
     true=ba_hex:valid(Search,32),
     #{kind => neighbour_callback,subject => device,lifetime => ?SEARCH_MS,delivery => setup,retain => false,check => fun path/1};
-topic(<<"neighbour">>) -> #{kind => neighbour,subject => device,lifetime => ?NEIGHBOUR_REQUEST_MS,delivery => neighbour,retain => false,check => fun neighbour_value/1};
+topic(<<"neighbour">>) -> #{kind => neighbour,subject => device,lifetime => ?NEIGHBOUR_REQUEST_MS,delivery => neighbours,retain => false,check => fun neighbour_value/1};
 %% Whether a Device's promise on Promise, at the revision named, was kept,
 %% addressed to that Device. Bound to a revision, it never misleads later.
 topic(<<"kept:",Promise/binary>>) ->
@@ -185,20 +193,20 @@ topic(<<"watch_graph:",Id/binary>>) when byte_size(Id)=:=32 ->
     #{kind => watch_graph,subject => self,lifetime => ba_quiescence:max_ms(),news => true,route => true,check => fun ba_watch:valid/1};
 topic(<<"collect_answer:",Id/binary>>) when byte_size(Id)=:=32 ->
     true=ba_hex:valid(Id,32),
-    #{kind => collect_answer,subject => device,lifetime => ba_quiescence:max_ms(),delivery => addressed,retain => false,now_only => true,check => fun ba_quiescence:valid_answer/1};
+    #{kind => collect_answer,subject => device,lifetime => ba_quiescence:max_ms(),delivery => path,retain => false,now_only => true,check => fun ba_quiescence:valid_answer/1};
 topic(<<"collect_answer:",Id:32/binary,":",N/binary>>) when byte_size(N)>0,byte_size(N)=<2 ->
     true=ba_hex:valid(Id,32),Block=binary_to_integer(N),
     true=Block>=0 andalso Block<32 andalso N=:=integer_to_binary(Block),
-    #{kind => collect_answer,subject => device,lifetime => ba_quiescence:max_ms(),delivery => addressed,retain => false,now_only => true,check => fun ba_quiescence:valid_graph_block/1};
+    #{kind => collect_answer,subject => device,lifetime => ba_quiescence:max_ms(),delivery => path,retain => false,now_only => true,check => fun ba_quiescence:valid_graph_block/1};
 %% A read of one Device's private state (ba_reads), addressed to it.
 topic(<<"request:",Id/binary>>) when byte_size(Id)=:=32 ->
     true=ba_hex:valid(Id,32),
-    #{kind => request,subject => device,lifetime => 60000,delivery => addressed,now_only => true,check => fun ba_requests:valid/1};
+    #{kind => request,subject => device,lifetime => 60000,delivery => path,now_only => true,check => fun ba_requests:valid/1};
 %% One block of an answer to a read (ba_reads): never kept, so its lifetime
 %% only bounds how late it may arrive.
 topic(<<"answer:",Id:32/binary,":",N/binary>>) when byte_size(N)>0,byte_size(N)=<2 ->
     true=ba_hex:valid(Id,32),true=binary_to_integer(N)<32,
-    #{kind => answer,subject => device,lifetime => 60000,delivery => addressed,retain => false,check => fun answer/1};
+    #{kind => answer,subject => device,lifetime => 60000,delivery => path,retain => false,check => fun answer/1};
 %% Every other topic belongs to a part above the session: streams, audio
 %% (ba_gossip_owners). An unknown topic fails here and is rejected.
 topic(Topic) -> ba_gossip_owners:definition(Topic).

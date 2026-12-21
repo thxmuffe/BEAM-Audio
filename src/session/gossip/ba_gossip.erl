@@ -121,7 +121,7 @@ request(Device,Payload) -> cast({make,Device,new_request(),Payload}).
 %% An observation signed and sent before returning: for a Device about to stop.
 -spec observe_now(target(),binary(),term()) -> ok | {error,no_session}.
 observe_now(Subject,Topic,Value) -> gen_server:call(ba_session_scope:ref(?MODULE),{make,Subject,Topic,Value},5000).
-%% Stream setup and read answers use addressed delivery. Their topic
+%% Stream setup and read answers use path delivery. Their topic
 %% definitions make them transient so a sender can repeat the same value.
 -spec direct(binary(),binary(),term()) -> ok.
 direct(Device,Topic,Value) -> cast({direct,Device,Topic,Value}).
@@ -251,13 +251,13 @@ sign_revision(Subject,Topic,Value,Via,Rev,#{id := Id,context := C,private := Pri
                 false -> S
             end,
             case ba_gossip_record:delivery(Definition) of
-                gossip -> case ba_gossip_river:should_forward(Record,Definition) of
+                river -> case ba_gossip_river:should_forward(Record,Definition) of
                     true -> ba_gossip_river:push(Definition,published,Record,ba_direct_path:connected(),Ready);
                     false -> Ready
                 end;
-                neighbour -> ba_gossip_send:broadcast(neighbour,undefined,Record,Ready),Ready;
+                neighbours -> ba_gossip_send:broadcast(neighbour,undefined,Record,Ready),Ready;
                 setup -> ba_gossip_send:send_path(Via,Subject,Packet,Ready);
-                addressed -> ba_gossip_send:send_addressed(Subject,Topic,Value,Packet,Ready),Ready
+                path -> ba_gossip_send:send_addressed(Subject,Topic,Value,Packet,Ready),Ready
             end
     catch _:Why ->
         %% Own records that cannot be signed (too large, invalid) are a local bug.
@@ -461,22 +461,22 @@ checked_record(river,Packet,_,Now,#{river_packets := Packets,records := Records}
     end;
 checked_record(_,Packet,C,Now,_) -> ba_gossip_record:check(Packet,C,Now).
 
-receive_record(river,gossip,Peer,Packet,Record,Definition,S) ->
+receive_record(river,river,Peer,Packet,Record,Definition,S) ->
     receive_local(Peer,Packet,Record,Definition,undefined,heard_from(Peer,S));
 receive_record(control,setup,Peer,Packet,#{subject := Id,author := Peer}=Record,Definition,#{id := Id}=S) ->
     receive_local(Peer,Packet,Record,Definition,reception,S);
-receive_record(control,addressed,Peer,Packet,#{subject := Id}=Record,Definition,#{id := Id}=S) ->
+receive_record(control,path,Peer,Packet,#{subject := Id}=Record,Definition,#{id := Id}=S) ->
     receive_local(Peer,Packet,Record,Definition,undefined,heard_from(Peer,S));
-receive_record({relay,Id},addressed,Peer,Packet,#{subject := Id}=Record,Definition,#{id := Id}=S) ->
+receive_record({relay,Id},path,Peer,Packet,#{subject := Id}=Record,Definition,#{id := Id}=S) ->
     receive_local(Peer,Packet,Record,Definition,undefined,heard_from(Peer,S));
-receive_record({relay,To},addressed,_,Packet,#{subject := To,topic := Topic,value := Value},_,S) ->
+receive_record({relay,To},path,_,Packet,#{subject := To,topic := Topic,value := Value},_,S) ->
     _=case Topic of
         <<"collect_answer:",_/binary>> -> ba_gossip_send:send_addressed(To,Topic,Value,Packet,S);
         _ -> ba_gossip_send:try_direct(To,ba_gossip_send:seal(ba_gossip_send:control(Packet),S))
     end,S;
-receive_record(neighbour,neighbour,Peer,Packet,#{author := Peer,subject := Id}=Record,Definition,#{id := Id}=S) ->
+receive_record(neighbour,neighbours,Peer,Packet,#{author := Peer,subject := Id}=Record,Definition,#{id := Id}=S) ->
     receive_local(Peer,Packet,Record,Definition,undefined,S);
-receive_record(neighbour,neighbour,Peer,Packet,#{author := Peer,subject := Peer}=Record,Definition,S) ->
+receive_record(neighbour,neighbours,Peer,Packet,#{author := Peer,subject := Peer}=Record,Definition,S) ->
     case ba_direct_path:connected(Peer) of
         true -> receive_local(Peer,Packet,Record,Definition,undefined,heard_from(Peer,S));
         false -> rejected(S)
@@ -510,18 +510,18 @@ keep(Peer,Packet,#{author := A,subject := Subj,topic := Topic,revision := Rev}=R
 applied(_,_,_,#{author := Id},_,_,#{id := Id}=S) -> S;
 applied(Peer,Key,Packet,#{author := Author,subject := Subj,revision := Rev}=Record,Definition,Via,#{id := Id}=S) ->
     Delivery=ba_gossip_record:delivery(Definition),
-    [ba_gossip_heard:remember_river_activity(Author,Rev) || Delivery=:=gossip],
+    [ba_gossip_heard:remember_river_activity(Author,Rev) || Delivery=:=river],
     case {Delivery,ba_gossip_record:forwarding(Definition)} of
-        {gossip,until_handled} ->
+        {river,until_handled} ->
             [ba_gossip_events:consider(Record,Peer) || ba_gossip_river:should_forward(Record,Definition)],S;
         {_,_} ->
             Next=case Delivery of
-                gossip ->
+                river ->
                     case ba_gossip_river:should_forward(Record,Definition) of
                         true -> ba_gossip_river:forward_river(Peer,Record#{packet => Packet},Definition,S);
                         false -> S
                     end;
-                neighbour -> remember_neighbour(Peer,Key,S);
+                neighbours -> remember_neighbour(Peer,Key,S);
                 _ -> S
             end,
             [ba_gossip_events:deliver(Record#{from => Peer},Via) ||
@@ -627,7 +627,7 @@ store(Key,Record,S0) ->
     RestFps=remove_fingerprint(Key,R,Fps),
     #{topic := Topic,packet := Packet}=Record,
     {Index,Known}=case ba_gossip_record:delivery(ba_gossip_record:topic(Topic)) of
-        gossip -> {Rest#{Packet => Key},RestFps#{ba_gossip_river:fingerprint(Packet) => Packet}};
+        river -> {Rest#{Packet => Key},RestFps#{ba_gossip_river:fingerprint(Packet) => Packet}};
         _ -> {Rest,RestFps}
     end,
     Next=ban_changed(Record,S#{records := R#{Key => Record},river_packets := Index,river_fp := Known}),

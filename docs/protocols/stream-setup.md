@@ -49,11 +49,11 @@ tears down), [ba_stream_format](../../src/streams/ba_stream_format.erl)
 | Who | Sends | To | How |
 | --- | --- | --- | --- |
 | Publisher | `publication:` | everyone | river |
-| Listener | `seek:` | neighbours, up to 4 hops | addressed |
-| Any Device with a feed | `feed:` | the seeker | addressed |
-| Listener | `listen:` | its chosen neighbour | addressed, resent each second |
-| Provider | `stream:` | the listener | addressed |
-| Listener | `flow:` / `observation:` | its provider | addressed |
+| Listener | `seek:` | neighbours, up to 4 hops | path |
+| Any Device with a feed | `feed:` | the seeker | path |
+| Listener | `listen:` | its chosen neighbour | path, resent each second |
+| Provider | `stream:` | the listener | path |
+| Listener | `flow:` / `observation:` | its provider | path |
 
 ## Ending
 

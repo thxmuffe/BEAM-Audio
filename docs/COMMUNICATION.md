@@ -46,30 +46,32 @@ kinds the core fixes (promise, neighbour promise, neighbour once, report,
 command, result, addressed), which set its subject, delivery and retention,
 and receives what arrives. Only fixed patterns select atoms. Dynamic
 IDs remain binary. Both forms of collect_answer share one kind and have
-separate validators. [Delivery](../src/session/gossip/ba_gossip.erl) uses
-`gossip` internally and keeps the existing `river` frame on the wire.
+separate validators. [Delivery](../src/session/gossip/ba_gossip_record.erl) is
+one of `river` (through every node, kept and repaired), `neighbours` (one hop),
+`path` (to one Device, directly or relayed), `setup` and `introduction`. The
+wire frames keep their names (`river`, `neighbour`, `control`, `relay`).
 Suffixes are omitted.
 The table groups topics by behaviour. Retention here means in memory while
 live, independent of saving across restarts.
 
 | Topics | Delivery | Behaviour |
 |---|---|---|
-| publication, privileges | Gossip | Author's latest declaration |
-| session_name, response_setting, ban | Gossip | Decisions about a Session or Device |
-| response, delays, kept | Gossip | Measurements, summary, evidence about a specific revision |
-| chat | Gossip | One record per message ID for an hour |
-| wish | Gossip | Privilege requests propagate until handled. Setting requests propagate normally |
-| privilege | Gossip | Decision about a named Device |
-| playback_step, playback_result | Gossip | Targeted action and result, retained for 30 and 60 seconds respectively |
-| collect_request | Gossip | One collection with a deadline |
-| watch_graph, watch_delay | Gossip | Renewable requests for individual reports or merged measurements |
-| collect_answer | Addressed | Individual answer or graph block via the request's return path |
-| request, answer | Addressed | Retained read request and transient answer blocks |
-| rating, playback | Neighbour | Latest state until path closure |
-| here, neighbour | Neighbour | Transient departure or admission exchange |
+| publication, privileges | River | Author's latest declaration |
+| session_name, response_setting, ban | River | Decisions about a Session or Device |
+| response, delays, kept | River | Measurements, summary, evidence about a specific revision |
+| chat | River | One record per message ID for an hour |
+| wish | River | Privilege requests propagate until handled. Setting requests propagate normally |
+| privilege | River | Decision about a named Device |
+| playback_step, playback_result | River | Targeted action and result, retained for 30 and 60 seconds respectively |
+| collect_request | River | One collection with a deadline |
+| watch_graph, watch_delay | River | Renewable requests for individual reports or merged measurements |
+| collect_answer | Path | Individual answer or graph block via the request's return path |
+| request, answer | Path | Retained read request and transient answer blocks |
+| rating, playback | Neighbours | Latest state until path closure |
+| here, neighbour | Neighbours | Transient departure or admission exchange |
 | neighbour_search | Introduction | Bounded forwarding of the original signed search |
 | path, neighbour_callback | Setup | Retained connection offer or transient callback |
-| seek, feed, listen, stream, flow, observation | Addressed | Transient stream signalling |
+| seek, feed, listen, stream, flow, observation | Path | Transient stream signalling |
 
 Promises and observations describe intent. The code also carries actions,
 questions and replies. The wire has no exhaustive promise/observation tag.
