@@ -1,6 +1,6 @@
 %% Publication API for the one Device-local graph. A read never calls an owner.
 -module(ba_published_state).
--export([open/1,publish/2,publish/3,read/1,read/2,get/3,read_shared/1,subscribe/1,unsubscribe/1,notify/1]).
+-export([open/1,publish/2,publish/3,read/1,read/2,get/3,read_shared/1,subscribe/1,unsubscribe/1,notify/1,notify_all/1]).
 
 %% Publication and change-subscription API. Storage and
 %% publisher lifetime now belong exclusively to the Device's local graph.
@@ -19,6 +19,13 @@ notify(Key,Revision) ->
     Scope=ba_session_scope:current(),
     [Pid ! {published_state,Scope,Key,Revision} ||
         Pid <- pg:get_local_members(?MODULE,{Scope,Key})],ok.
+
+%% For a process outside any Session scope (Device settings): tell the
+%% subscribers to Key in every scope.
+notify_all(Key) ->
+    Groups=try pg:which_groups(?MODULE) catch error:badarg -> [] end,
+    [Pid ! {published_state,Scope,Key,undefined} ||
+        {Scope,K} <- Groups,K=:=Key,Pid <- pg:get_local_members(?MODULE,{Scope,K})],ok.
 
 read(Key) -> ba_local_graph:read({ba_session_scope:current(),Key}).
 %% The value at Path inside a section; Default when the section or any step is absent.

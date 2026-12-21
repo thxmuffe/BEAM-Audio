@@ -363,9 +363,7 @@ publish(S) ->
     T=maps:map(fun(K,V) -> case maps:get(K,Previous,undefined)=:=V of
         true -> maps:get(K,Tokens,make_ref());false -> make_ref() end end,C),
     ets:insert(?MODULE,{permissions,C,T,whereis(ba_permission_pg)}),ok.
-changed() ->
-    Names=[ba_session_device_handler|ba_session_scope:all(ba_session_device_handler)],
-    [gen_server:cast(Name,audio_changed) || Name <- Names],ok.
+changed() -> ba_published_state:notify_all(audio_changed).
 history_allowed(Old,New) ->
     not lists:any(fun(K) -> maps:get(K,New,false) andalso not maps:get(K,Old,false) end,?PROTECTED).
 %% Protected resources require an installed consent flag; an automation switch

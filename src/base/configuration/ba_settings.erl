@@ -214,7 +214,7 @@ put_value(Key,Value,S) ->
     [ba_published_state:notify(ba_settings_view) || Value=/=Old,
         lists:member(Key,[mic_live,muted,saved_sessions])],
     case (Key=:=mic_live orelse Key=:=muted) andalso Value=/=Old of
-        true -> [gen_server:cast(P,audio_changed) || P <- [ba_session_device_handler|ba_session_scope:all(ba_session_device_handler)]];
+        true -> ba_published_state:notify_all(audio_changed);
         false -> ok
     end,
     case Modified of true -> later(S#{revision := maps:get(revision,S)+1});false -> S end.

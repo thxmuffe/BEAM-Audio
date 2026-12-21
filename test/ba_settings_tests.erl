@@ -56,22 +56,25 @@ master_defaults_test() -> fixture(fun(Dir) ->
     after os:unsetenv("BA_DEFAULT_SETTINGS"),restart() end
 end).
 
+%% Settings live outside any Session scope: the change reaches the subscribers
+%% in every scope, and only after the new value can be read.
 live_audio_buttons_notify_after_the_write_test() -> fixture(fun(_) ->
-    true=register(ba_session_device_handler,self()),
+    {ok,Pg}=pg:start_link(ba_published_state),
+    ok=pg:join(ba_published_state,{some_session,audio_changed},self()),
     try
         ok=ba_settings:put(mic_live,true),
         audio_setting_changed(mic_live,true),
         ok=ba_settings:put(mic_live,true),
         ok=ba_settings:put(name,<<"Not an audio input">>),
-        receive {'$gen_cast',audio_changed} -> error(unchanged_audio_input) after 0 -> ok end,
+        receive {published_state,_,audio_changed,_} -> error(unchanged_audio_input) after 0 -> ok end,
         ?assertEqual(true,ba_settings:update(muted,fun(X) -> not X end,false)),
         audio_setting_changed(muted,true)
-    after unregister(ba_session_device_handler) end
+    after unlink(Pg),exit(Pg,shutdown) end
 end).
 
 audio_setting_changed(Key,Value) ->
     receive
-        {'$gen_cast',audio_changed} -> ?assertEqual(Value,ba_settings:get(Key,undefined))
+        {published_state,some_session,audio_changed,_} -> ?assertEqual(Value,ba_settings:get(Key,undefined))
     after 1000 -> error(no_audio_setting_event) end.
 
 restart() -> gen_server:stop(ba_settings),{ok,_}=ba_settings:start_link(),ok.
