@@ -86,7 +86,19 @@ at a time:
    the steps and who sends what, one short page each.
 5. **Streams payload-agnostic:** streams talk to a payload (the audio engine
    now, video later) through one interface; then audio sits above streams
-   with no upward calls.
+   with no upward calls. The stream host keeps only the guarantee
+   (subscriptions, publications, contracts, connection states, freshness)
+   and announces when a connection is ready, not ready, and which one
+   carries a stream. What moves out to the audio side:
+   - choosing which incoming connection the engine plays from
+     (`ba_stream_routing`: `audio_input`, duplicate observations, stalls,
+     probes, the `flow:`/`observation:` records, `input_routes`);
+   - speaker output: playback per subscription (`mix_ready`), following a
+     publisher's pause, keeping the output open (`keep_output`,
+     `hold_output`), what is playing for Response time;
+   - audio specifics: the `default-output` broadcast, `audio_measurement`,
+     clock resync on resume, the `receive_audio` contract name, the
+     `channel` profile.
 6. **Parts become OTP applications**, session first, each once its upward
    calls are gone.
 

@@ -29,7 +29,12 @@ is one stream from one neighbour. A relay is a listener and a provider at
 once; the listener's steps are the same either way.
 
 Checked: clean compile, 480 unit tests, layer check (4 known upward calls,
-118 modules), full suite in the separate test copy (results below).
+118 modules), naming check (581 files). Full suite in the separate test
+copy: 50 passed, 5 need Windows, 4 failed. Peer admission timed out joining
+while the Mac was at 100% CPU with no free memory, and passed twice alone.
+The other three fail for setup reasons only: the MCP test runs under system
+Python, the copy has no `.git` for the naming check, and the Windows
+credentials test is not limited to Windows.
 
 ## Code structure step 3, native first cut — 2026-12-21
 
