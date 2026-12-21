@@ -2,7 +2,7 @@
 -module(ba_cli).
 -export([main/2,spec/1,new_device/2,request/2,timeout/1,emit/1,session_source/1,list_origin/1,selected/2]).
 -ifdef(TEST).
--export([devices_plan/3,kill_process/1,kill_process/2,kill_names/1]).
+-export([devices_plan/3,kill_process/1,kill_process/2,kill_names/1,recover_stale/3,process_scan_result/1]).
 -endif.
 main(Args,Root) ->
     %% Compact invitations omit the default Reception; parsing needs app defaults
@@ -232,6 +232,15 @@ web(A,Root) ->
     Name=one_name(A),
     case ba_cli_store:read(Name) of
         {error,not_running} -> new_device(A#{web_assets => web_assets(A,Root),createsession => false,until => "endpoint"},Root);
+        {ok,Record} ->
+            case ba_cli_device:call(Record,#{<<"method">> => <<"snapshot">>}) of
+                {error,_} ->
+                    case recover_stale(Name,Record,fun instance_pids/1) of
+                        true -> new_device(A#{web_assets => web_assets(A,Root),createsession => false,until => "endpoint"},Root);
+                        false -> ok
+                    end;
+                _ -> ok
+            end;
         _ -> ok
     end,
     #{<<"managed">> := Managed}=request(Name,#{<<"method">> => <<"snapshot">>}),
@@ -249,6 +258,20 @@ web(A,Root) ->
         false -> open_browser(binary_to_list(URL))
     end,
     scalar(URL,A).
+
+%% A failed endpoint alone does not prove death: a live VM can be busy or
+%% restarting its listener. Reclaim only after its random instance has no OS
+%% process, and the record still belongs to that instance. Keep saved state.
+recover_stale(Name,#{<<"instance">> := Instance}=Record,FindPids) ->
+    case re:run(Instance,"^[0-9A-F]{32}$",[{capture,none}]) of
+        match ->
+            case {FindPids(binary_to_list(Instance)),ba_cli_store:read(Name)} of
+                {[],{ok,Record}} -> ok=ba_cli_store:remove_records(Name),true;
+                _ -> false
+            end;
+        nomatch -> false
+    end;
+recover_stale(_,_,_) -> false.
 
 web_assets(A,Root) ->
     case {maps:find(assets,A),os:getenv("BA_WEB_ASSETS")} of
@@ -404,7 +427,7 @@ request(N,Command) ->
             {ok,Reply} -> fail(1,#{device => list_to_binary(N),error => maps:get(<<"error">>,Reply,<<"Device failed.">>)});
             %% econnrefused with a live runtime: its endpoint is busy with an earlier request.
             {error,Why} -> fail(1,#{device => list_to_binary(N),reason => iolist_to_binary(io_lib:format("~0p",[Why])),
-                error => <<"Device endpoint unavailable; runtime may have stopped. Inspect runtime.log and the process record.">>})
+                error => <<"Device endpoint unavailable; runtime may have stopped. Run beamaudio --ui to reopen the web Device; if its runtime is still alive, inspect runtime.log.">>})
         end;
         {error,R} -> fail(1,#{device => list_to_binary(N),error => R})
     end.
@@ -721,11 +744,22 @@ kill_process(N,FindPids) ->
 %% [X]YZ matches XYZ (in pgrep and WQL LIKE) but not the command running the search.
 instance_pids(Instance) ->
     Pattern="["++[hd(Instance)]++"]"++tl(Instance),
-    pids(case os:type() of
-        {win32,_} -> os:cmd("powershell -NoProfile -Command \"(Get-CimInstance Win32_Process -Filter "
-                            "'CommandLine like ''%"++Pattern++"%''').ProcessId\"");
-        _ -> os:cmd("pgrep -f '"++Pattern++"'")
-    end).
+    case os:type() of
+        {win32,_} ->
+            Output=os:cmd("powershell -NoProfile -Command \"$ErrorActionPreference='Stop'; "
+                          "(Get-CimInstance Win32_Process -Filter 'CommandLine like ''%"++Pattern++"%''').ProcessId; "
+                          "Write-Output BA_PROCESS_SCAN_OK\""),
+            process_scan_result(Output);
+        _ -> pids(os:cmd("pgrep -f '"++Pattern++"'"))
+    end.
+%% A failed process scan must never be treated as an empty result. Windows
+%% CRLF is one grapheme to string:lexemes, so split lines before trimming.
+process_scan_result(Output) ->
+    Lines=[string:trim(L) || L <- string:split(Output,"\n",all)],
+    case lists:member("BA_PROCESS_SCAN_OK",Lines) of
+        false -> error(process_discovery_failed);
+        true -> pids(Output)
+    end.
 tree(Pid) -> [Pid|lists:append([tree(C) || C <- pids(os:cmd("pgrep -P "++Pid))])].
 %% Only process IDs: an error message from the shell is not a process.
 pids(Output) -> [P || P <- string:lexemes(Output,[[$\r,$\n],$\n]),re:run(P,"^[0-9]+$",[{capture,none}])=:=match].

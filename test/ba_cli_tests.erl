@@ -97,6 +97,35 @@ devices_command_test() ->
     ?assertEqual({["Azure-1"],[]},ba_cli:devices_plan("Azure",Running,1)).
 
 %% A record whose VM is gone (killed outside the CLI) is cleared; identity stays.
+windows_process_scan_line_endings_test() ->
+    ?assertEqual([],ba_cli:process_scan_result("BA_PROCESS_SCAN_OK\r\n")),
+    ?assertEqual(["123","456"],ba_cli:process_scan_result("123\r\n456\r\nBA_PROCESS_SCAN_OK\r\n")),
+    ?assertEqual(["123"],ba_cli:process_scan_result("123\nBA_PROCESS_SCAN_OK\n")),
+    ?assertException(error,process_discovery_failed,ba_cli:process_scan_result("Write-Output BA_PROCESS_SCAN_OK failed\r\n")).
+
+web_recovers_only_a_dead_unchanged_instance_test() ->
+    Home=filename:join("/tmp","ba-cli-web-stale-"++integer_to_list(erlang:unique_integer([positive]))),
+    Old=os:getenv("BA_CLI_HOME"),os:putenv("BA_CLI_HOME",Home),
+    try
+        I = <<"0123456789ABCDEF0123456789ABCDEF">>,
+        {ok,"web",Dir}=ba_cli_store:reserve("web",false,#{instance => I}),
+        {ok,R}=ba_cli_store:read("web"),
+        ok=file:write_file(filename:join(Dir,"identity.seed"),<<"kept">>),
+        ?assertNot(ba_cli:recover_stale("web",R,fun(_) -> ["123"] end)),
+        ?assertEqual({ok,R},ba_cli_store:read("web")),
+        Changed=fun(_) -> ba_cli_store:replace(filename:join(Dir,"running.json"),R#{<<"port">> => 12345}),[] end,
+        ?assertNot(ba_cli:recover_stale("web",R,Changed)),
+        {ok,New}=ba_cli_store:read("web"),
+        ?assertException(error,scan_failed,ba_cli:recover_stale("web",New,fun(_) -> error(scan_failed) end)),
+        ?assertEqual({ok,New},ba_cli_store:read("web")),
+        ?assert(ba_cli:recover_stale("web",New,fun(_) -> [] end)),
+        ?assertEqual({error,not_running},ba_cli_store:read("web")),
+        ?assertEqual({ok,<<"kept">>},file:read_file(filename:join(Dir,"identity.seed")))
+    after
+        case Old of false -> os:unsetenv("BA_CLI_HOME");_ -> os:putenv("BA_CLI_HOME",Old) end,
+        file:del_dir_r(Home)
+    end.
+
 kill_clears_stale_record_test() ->
     Home=filename:join("/tmp","ba-cli-kill-"++integer_to_list(erlang:unique_integer([positive]))),
     Old=os:getenv("BA_CLI_HOME"),os:putenv("BA_CLI_HOME",Home),

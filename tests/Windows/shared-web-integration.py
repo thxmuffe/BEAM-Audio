@@ -1,62 +1,43 @@
-"""Exercise the packaged Windows host, shared HTTP API and local Reception.
+"""Exercise the Windows public CLI, shared web UI and local Reception.
 Build OpenSound (build) first. All identities/state disposable.
 Optional --invitation-file checks admission to a supplied Session without chat.
 """
 from pathlib import Path
-import argparse, importlib.util, json, os, queue, re, secrets, socket, subprocess, tempfile, threading, time
+import argparse, importlib.util, json, os, re, secrets, socket, subprocess, tempfile, time
 import urllib.request
 
 CORE = Path(__file__).resolve().parents[2]
 PRODUCT = Path(os.environ.get("OPENSOUND_ROOT", CORE.parent / "OpenSound"))
 APP = PRODUCT / "builds/Windows/OpenSound"
 HTTP = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+CLI = CORE / "scripts/cli/beamaudio.cmd"
 
 class Device:
-    def __init__(self, directory, seed, *, core_ebin=None, assets=None):
-        self.directory, self.seed = directory, seed
+    def __init__(self, directory, *, assets=None):
+        self.directory = directory
+        self.state = directory / "devices/web"
         directory.mkdir(parents=True, exist_ok=True)
         settings = directory / "device.config"
         if not settings.exists():
             settings.write_text("{runtime,#{clock_reference => system}}.\n")
-        self.lines = queue.Queue()
-        self.process = subprocess.Popen([
-            str(APP / "runtime/bin/erl.exe"), "+S", "2", "-noshell", "-noinput",
-            "-pa", str(APP / "ebin"), *(["-pa", str(core_ebin)] if core_ebin else []),
-            "-s", "os_windows_host", "boot", "-extra",
-            "--assets", str(assets or APP / "assets"), "--port", "0", "--local-device"
-        ], cwd=APP, env=dict(os.environ, BA_STATE_DIR=str(directory), BA_IDENTITY_SEED=seed, BA_DEFAULT_SETTINGS="",
-                           ERL_LIBS=str(APP / "lib")),
-           stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, encoding="utf-8", errors="replace")
-        def read():
-            for line in self.process.stdout:
-                self.lines.put(line)
-        threading.Thread(target=read, daemon=True).start()
-        deadline = time.monotonic() + 30
-        while time.monotonic() < deadline:
-            try: line = self.lines.get(timeout=.5)
-            except queue.Empty:
-                if self.process.poll() is not None: raise AssertionError("Windows host exited during startup")
-                continue
-            match = re.search(r"BEAM Audio: (http://127\.0\.0\.1:\d+)", line)
-            if match:
-                self.url = match[1]
-                self.token = self.get("/api/session")["token"]
-                return
-        self.close()
-        raise AssertionError("Windows host did not publish its local URL")
+        self.env = dict(os.environ, BA_CLI_HOME=str(directory / "devices"), BA_DEFAULT_SETTINGS=str(settings))
+        self.cli("new", "device", "--web-assets", str(assets or APP / "assets"),
+                 "--web-port", "0", "--timeout", "30s")
+        self.url = self.cli("web", "--no-open", "--web-port", "0")
+        self.token = self.get("/api/session")["token"]
+
+    def cli(self, *args):
+        result = subprocess.run([str(CLI), *args, "--devicename", "web", "--json"], cwd=CORE,
+            env=self.env, capture_output=True, text=True, encoding="utf-8", timeout=65)
+        assert result.returncode == 0, result.stderr
+        return json.loads(result.stdout)
 
     def get(self, path):
         with HTTP.open(self.url + path, timeout=5) as response:
             return json.load(response)
 
     def req(self, method, **values):
-        request = urllib.request.Request(self.url + "/api/command",
-            data=json.dumps(dict(method=method, **values)).encode(),
-            headers={"Content-Type": "application/json", "X-BEAM-Audio-Token": self.token,
-                     "Origin": self.url})
-        with HTTP.open(request, timeout=35) as response: result = json.load(response)
-        assert not result.get("error"), result.get("error")
-        return result
+        return self.cli("call", "device", "--request", json.dumps(dict(method=method, **values)))
 
     def wait(self, predicate, seconds=35, **values):
         deadline = time.monotonic() + seconds
@@ -68,10 +49,8 @@ class Device:
         raise AssertionError(json.dumps(summary(state)))
 
     def close(self):
-        if self.process.poll() is None:
-            self.process.terminate()
-            self.process.wait(timeout=10)
-        self.process.stdout.close()
+        if (self.directory / "devices/web/running.json").exists():
+            self.cli("stop", "device", "--timeout", "15s")
 
 
 def summary(state):
@@ -87,23 +66,29 @@ def connected(state):
 
 
 def browser_lifetime(directory):
-    # A deterministic app process exercises the real CLI lifetime contract
-    # without moving the user's mouse or opening a browser during this test.
-    # BA_WEB_BROWSER replaces Chrome/Edge; a .py stand-in runs under Python.
-    script = directory / "browser-lifetime.py"
-    script.write_text("import os, sys, time\n"
-        "if not sys.argv[1].startswith('--app=') or os.environ.get('BA_IDENTITY_SEED'): sys.exit(9)\n"
-        "time.sleep(0.6)\n")
     state = directory / "lifetime"
-    completed = subprocess.run([str(APP/"runtime/bin/erl.exe"), "+S", "2", "-noshell", "-noinput",
-        "-pa", str(APP/"ebin"), "-s", "ba_device_web_cli", "main", "-extra", "--assets",
-        str(APP/"assets"), "--port", "0", "--local-device", "--app"],
-        cwd=APP, env=dict(os.environ, BA_STATE_DIR=str(state), BA_IDENTITY_SEED=secrets.token_hex(32), BA_DEFAULT_SETTINGS="",
-            ERL_LIBS=str(APP/"lib"), BA_WEB_BROWSER=str(script)),
-        stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, timeout=25)
-    assert completed.returncode == 0, "App lifetime did not shut down cleanly"
-    assert (state/"device.config").exists(), "App close did not flush Device settings"
-    print("PASS: app process exit shuts down Device and saves settings; browser inherits no identity seed", flush=True)
+    state.mkdir()
+    env = dict(os.environ, BA_CLI_HOME=str(state))
+    # Reproduce an externally terminated Device, without touching user state.
+    stale = state / "OpenSound"
+    stale.mkdir()
+    with socket.socket() as probe:
+        probe.bind(("127.0.0.1", 0)); port = probe.getsockname()[1]
+    (stale / "running.json").write_text(json.dumps(dict(name="OpenSound", instance=secrets.token_hex(16).upper(), port=port)))
+    def cli(*args):
+        r = subprocess.run([str(CLI), *args, "--json"], cwd=CORE, env=env, capture_output=True, text=True, timeout=65)
+        assert r.returncode == 0, r.stderr
+        return json.loads(r.stdout)
+    try:
+        first = cli("--ui", "--no-open", "--web-port", "0")
+        snapshot = cli("inspect", "device")
+        assert first.startswith("http://127.0.0.1:")
+        assert cli("--ui", "--no-open") == first, "UI started a duplicate Device"
+        assert cli("inspect", "device")["device"] == snapshot["device"]
+    finally:
+        cli("stop", "device", "--timeout", "15s")
+    assert (stale / "device.config").exists(), "Stop did not save Device settings"
+    print("PASS: --ui recovers stale endpoint; repeat --ui reuses Device; public stop saves settings", flush=True)
 
 
 def main():
@@ -122,8 +107,8 @@ def main():
                     probe.bind(("127.0.0.1", 0)); port = probe.getsockname()[1]
                 reception = local_reception.start_reception(port)
                 reception_url = f"ws://127.0.0.1:{port}/reception"
-            a = Device(Path(temporary)/"a", secrets.token_hex(32)); devices.append(a)
-            b = Device(Path(temporary)/"b", secrets.token_hex(32)); devices.append(b)
+            a = Device(Path(temporary)/"a"); devices.append(a)
+            b = Device(Path(temporary)/"b"); devices.append(b)
             sa, sb = a.req("snapshot"), b.req("snapshot")
             assert sa["profile"] == sb["profile"] == "session_control"
             assert sa["device"] != sb["device"] and a.url != b.url
@@ -160,17 +145,17 @@ def main():
             old_id = b.req("snapshot")["device"]
             time.sleep(.5)
             b.close()
-            b = Device(b.directory, b.seed); devices.append(b)
+            b = Device(b.directory); devices.append(b)
             assert b.req("snapshot")["device"] == old_id
             b.wait(connected)
             print("PASS: Device identity and joined Session survive runtime restart", flush=True)
             # Both endpoints lose their live mailboxes: the permanent link must
             # still find the creator, including a newly admitted third Device.
             a.close(); b.close()
-            a = Device(a.directory, a.seed); devices.append(a)
-            b = Device(b.directory, b.seed); devices.append(b)
+            a = Device(a.directory); devices.append(a)
+            b = Device(b.directory); devices.append(b)
             a.wait(connected, seconds=65); b.wait(connected, seconds=65)
-            c = Device(Path(temporary)/"c", secrets.token_hex(32)); devices.append(c)
+            c = Device(Path(temporary)/"c"); devices.append(c)
             c.req("join_session", invitation=invitation)
             c.wait(lambda s: s["session"]["state"] == "authorized" and len(s["devices"]) == 3 and connected(s))
             a.wait(connected); b.wait(connected)
