@@ -1,10 +1,6 @@
 %% Local app boundary. Consent is device-local; no remote caller can enable it.
 -module(ba_device_state).
--export([configure/0,configure/1,consent/0,capability/2,snapshot/0,exclude/2,excluded/1,blocked/1,contract/3,
-         device_privileges/0]).
-
-%% Also read by ba_session_device_handler: what this Device takes requests for.
--export([unavailable_capabilities/0]).
+-export([configure/0,configure/1,snapshot/0,device_privileges/0]).
 -ifdef(TEST).
 -export([session_activity/3]).
 -endif.
@@ -27,34 +23,6 @@ configure(#{platform := Platform}) ->
     application:set_env(ba_device,audio_automation,true),
     application:set_env(ba_device,audio_capture_sources,Sources).
 
-consent() ->
-    case ba_device_config:published() of
-        #{consent := Consent} -> Consent#{broadcast => maps:get(broadcast,ba_join:published(),false)};
-        _ -> #{speaker => false,microphone => false,broadcast => false,
-               calibrate_microphone => false,calibrate_speaker => false,dsp => false}
-    end.
-capability(broadcast,B) when is_boolean(B) -> ba_join:broadcast(B);
-capability(Key,B) when (Key=:=speaker orelse Key=:=microphone),is_boolean(B) ->
-    ba_device_config:change(#{Key => B},#{});
-capability(_,_) -> {error,invalid_capability}.
-exclusions() -> ba_device_store:load(session_exclusions,[]).
-excluded(Peer) -> lists:member(Peer,exclusions()).
-%% Nothing is exchanged with a Device this one excluded or the Session banned.
-blocked(Peer) -> excluded(Peer) orelse ba_gossip:banned(Peer).
-exclude(Peer,B) when is_boolean(B) ->
-    {Public,_}=ba_authentication:identity(),Self=binary:encode_hex(Public),
-    %% Excluded: this Device stops acting on that Device (its offers and
-    %% streams go); its records are still kept and passed on (PLAN 4d).
-    case ba_hex:valid(Peer,64) andalso Peer=/=Self andalso is_pid(ba_session_scope:whereis(ba_session)) of
-        true ->
-            Old=exclusions(),New=case B of true -> lists:usort([Peer|Old]);false -> lists:delete(Peer,Old) end,
-            ok=ba_device_store:save(session_exclusions,New),
-            ba_published_state:notify(ba_exclusions_view),
-            ba_session_device_handler:audio_changed();
-        false -> {error,invalid_or_inactive_device}
-    end.
-contract(Session,Publisher,#{receiver := Receiver,source := Source}) ->
-    <<Id:16/binary,_/binary>>=crypto:hash(sha256,term_to_binary({Session,Publisher,Receiver,Source})),binary:encode_hex(Id).
 snapshot() ->
     {Public,_}=ba_authentication:identity(),Id=binary:encode_hex(Public),
     #{session := Session,connection := Connection,broadcast := Broadcast}=ba_join:published(),
@@ -62,9 +30,9 @@ snapshot() ->
     Base=#{profile => session_control,device => Id,device_name => ba_device_label:local(Id),device_label => ba_device_label:display(ba_device_label:name()),session => Session,connection => Connection,contacts => maps:with([sessions],ba_settings:get(saved_sessions,#{sessions => #{}})),debug => ba_settings:get(debug,false)=:=true,live => #{microphone => ba_settings:get(mic_live,false)=:=true,muted => ba_settings:get(muted,false)=:=true},
         receptions => ba_reception:status(),
         default_reception => ba_invitation:default_reception(),
-        configuration => Config,consent => (maps:get(consent,Config,#{}))#{broadcast => Broadcast},excluded => exclusions(),messages => [],devices => [],
+        configuration => Config,consent => (maps:get(consent,Config,#{}))#{broadcast => Broadcast},excluded => ba_exclusions:exclusions(),messages => [],devices => [],
         audio_diagnostics => ba_audio_diagnostics:options(),audio => #{},clock => #{state => idle},
-        unavailable_capabilities => unavailable_capabilities()},
+        unavailable_capabilities => ba_audio_controls:unavailable()},
     case maps:get(state,Session) of
         Transition when Transition=:=idle;Transition=:=joining;Transition=:=leaving;Transition=:=ending -> Base;
         _ ->
@@ -85,7 +53,7 @@ snapshot() ->
             %% Other Devices' names, playback-control offers and audio errors, read on demand.
             Facts=ba_device_facts:get(Shown--[Id]),
             Devices=[#{id => D,name => case D=:=Id of true -> LocalName;false -> maps:get(<<"name">>,maps:get(D,Facts,#{}),<<>>) end,
-                local => D=:=Id,excluded => excluded(D),
+                local => D=:=Id,excluded => ba_exclusions:excluded(D),
                 gossip => maps:get(D,Gossip,#{state => not_yet_connected}),
                 gossip_activity => maps:get(D,Activity,unknown),
                 %% How that Device says it is doing (ba_rating), as words; empty before it has said.
@@ -134,12 +102,5 @@ session_activity(Peers,Handler,Audio) ->
 
 %% Capabilities this platform's engine shell cannot provide, with the reason
 %% shown to the user (#{<<"microphone">> | <<"broadcast">> => Text}).
-unavailable_capabilities() ->
-    Audio=ba_audio_capture:unavailable(),
-    %% Track control drives Music on a Mac; iPhone shares audio but cannot.
-    case {os:type(),ba_settings:env("BA_PLATFORM","")=/="ios",maps:is_key(<<"broadcast">>,Audio)} of
-        {{unix,darwin},true,false} -> Audio;
-        _ -> Audio#{<<"playback_control">> => <<"Playback control is available when broadcasting Music on macOS.">>}
-    end.
 device_privileges() ->
     maps:map(fun(_,Wires) -> ba_privileges:names(Wires) end,ba_session:published_privileges()).

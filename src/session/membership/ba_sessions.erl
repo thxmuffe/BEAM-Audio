@@ -31,10 +31,10 @@ forget(Session) ->
     Scopes=lists:usort([Session|[Id || #{id := Id,session := B} <- ba_settings:get(open_sessions,[]),B=:=Session]]),
     lists:foreach(fun(Scope) ->
         in(Scope,fun() -> case ba_session_scope:whereis(ba_join) of
-            undefined -> ok=ba_device_store:forget_session(Session);
+            undefined -> ok=ba_join:forget_local(Session);
             %% A scope that is closing (close_session stops it in the
             %% background) may stop during the call: forget in the store directly.
-            _ -> try ok=ba_join:forget_session(Session) catch exit:_ -> ok=ba_device_store:forget_session(Session) end
+            _ -> try ok=ba_join:forget_session(Session) catch exit:_ -> ok=ba_join:forget_local(Session) end
         end end)
     end,Scopes),ok.
 %% This Device leaving every open Session (the app or CLI is quitting).

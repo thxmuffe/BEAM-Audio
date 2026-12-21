@@ -2,6 +2,30 @@
 -module(ba_audio_controls).
 -export([submit/3,current/2,published/0,apply_request/2,confirm_mute/0,
          accept/4,applied/4,finished/4,observed/2,worker_down/1,view/1]).
+-export([consent/0,capability/2,unavailable/0]).
+
+%% What this Device's owner allows its audio to do. Device-local: no remote
+%% caller can enable it.
+consent() ->
+    case ba_device_config:published() of
+        #{consent := Consent} -> Consent#{broadcast => maps:get(broadcast,ba_join:published(),false)};
+        _ -> #{speaker => false,microphone => false,broadcast => false,
+               calibrate_microphone => false,calibrate_speaker => false,dsp => false}
+    end.
+capability(broadcast,B) when is_boolean(B) -> ba_join:broadcast(B);
+capability(Key,B) when (Key=:=speaker orelse Key=:=microphone),is_boolean(B) ->
+    ba_device_config:change(#{Key => B},#{});
+capability(_,_) -> {error,invalid_capability}.
+
+%% What this Device cannot do here, with why: capture sources the platform
+%% lacks, and playback control (track control drives Music on a Mac; an
+%% iPhone shares audio but cannot).
+unavailable() ->
+    Audio=ba_audio_capture:unavailable(),
+    case {os:type(),ba_settings:env("BA_PLATFORM","")=/="ios",maps:is_key(<<"broadcast">>,Audio)} of
+        {{unix,darwin},true,false} -> Audio;
+        _ -> Audio#{<<"playback_control">> => <<"Playback control is available when broadcasting Music on macOS.">>}
+    end.
 
 submit(Control,Desired,Id) ->
     case ba_session_scope:whereis(ba_session_device_handler) of
@@ -22,12 +46,12 @@ current(Control,Id) ->
 
 %% Executed by the audio worker after acceptance. The settings and capture
 %% owners still enforce the same consent and persistence rules.
-apply_request(broadcast,true) -> ba_device_state:capability(broadcast,true);
+apply_request(broadcast,true) -> capability(broadcast,true);
 apply_request(broadcast,false) ->
     %% Revoking first can make the capture heartbeat exit while this command
     %% waits for confirmation. Always revoke, including after a failed stop.
     try ba_audio_capture:stop_confirmed(broadcast)
-    after ok=ba_device_state:capability(broadcast,false) end;
+    after ok=capability(broadcast,false) end;
 apply_request(microphone,Desired) ->
     ok=ba_device_config:take_control(microphone,Desired),
     ok=ba_settings:put(mic_live,Desired),

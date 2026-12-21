@@ -65,8 +65,6 @@ forget_session(Session) ->
         true -> ok=save(held_privileges,maps:remove(Session,Saved));
         false -> ok
     end,
-    %% This Device's own records for it (ba_gossip) go too.
-    ok=ba_gossip_store:forget(Session),
     case load(session_connection,undefined) of
         #{session := Session} -> save(session_connection,undefined);
         _ -> ok

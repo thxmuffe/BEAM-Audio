@@ -19,16 +19,16 @@ newest_publication_supplies_the_offer_and_off_air_removes_it_test() ->
 %% Audio automation wakes for offer availability, not re-announcements.
 offer_availability_notifies_audio_automation_test() ->
     fixture(fun(S,Peer) ->
-        true=register(ba_session_device_handler,self()),
+        listen(),
         try
             Key= <<"microphone">>,Wire=wire(Key),
             {noreply,Live}=ba_audio_receiver:handle_info({publication,Peer,publication(Key,1,Wire)},S),
             audio_input_changed(),
             {noreply,Again}=ba_audio_receiver:handle_info({publication,Peer,publication(Key,2,Wire)},Live),
-            receive {'$gen_cast',audio_input_changed} -> error(repeated_offer_woke_worker) after 0 -> ok end,
+            receive {published_state,_,audio_input_changed,_} -> error(repeated_offer_woke_worker) after 0 -> ok end,
             {noreply,_}=ba_audio_receiver:handle_info({publication,Peer,publication(Key,3,null)},Again),
             audio_input_changed()
-        after unregister(ba_session_device_handler) end
+        after unlisten() end
     end).
 
 %% Force the graph write to wait: automation must not be notified while its
@@ -36,7 +36,7 @@ offer_availability_notifies_audio_automation_test() ->
 offer_is_published_before_automation_wakes_test() ->
     fixture(fun(S,Peer) ->
         Parent=self(),Key= <<"microphone">>,
-        true=register(ba_session_device_handler,self()),
+        listen(),
         Publisher=spawn(fun() ->
             ok=ba_published_state:open(ba_audio_receiver_state),
             Parent ! publisher_ready,
@@ -52,13 +52,13 @@ offer_is_published_before_automation_wakes_test() ->
             receive publisher_ready -> ok after 1000 -> error(no_publisher) end,
             ok=sys:suspend(Graph),Publisher ! publish,
             await_graph_write(Graph,100),
-            receive {'$gen_cast',audio_input_changed} -> error(notified_before_publication) after 0 -> ok end,
+            receive {published_state,_,audio_input_changed,_} -> error(notified_before_publication) after 0 -> ok end,
             ok=sys:resume(Graph),audio_input_changed(),
             ?assertMatch(#{offers := [#{device := Peer,source_key := Key}]},ba_audio_receiver:published_snapshot()),
             receive publication_done -> ok after 1000 -> error(no_publication) end
         after
             _=sys:resume(Graph),Publisher ! stop,
-            unregister(ba_session_device_handler)
+            unlisten()
         end
     end).
 
@@ -71,7 +71,7 @@ await_graph_write(Graph,N) ->
     end.
 
 audio_input_changed() ->
-    receive {'$gen_cast',audio_input_changed} -> ok after 1000 -> error(no_audio_input_event) end.
+    receive {published_state,_,audio_input_changed,_} -> ok after 1000 -> error(no_audio_input_event) end.
 
 %% A Device on air acquired on_air first (PLAN 4d): listeners do not check.
 another_devices_system_audio_is_trusted_test() ->
@@ -213,3 +213,13 @@ fixture(F) ->
         [exit(P,kill) || P <- [Membership,Gossip]],
         case OldSeed of false -> os:unsetenv("BA_IDENTITY_SEED");_ -> os:putenv("BA_IDENTITY_SEED",OldSeed) end
     end.
+
+%% Stand in for the Device handler: receive the parts' audio_input_changed
+%% events (ba_published_state:notify/1).
+%% Stops the pg scope again if it started it, so later tests start their own.
+listen() ->
+    case pg:start(ba_published_state) of {ok,Pg} -> put(started_pg,Pg);{error,{already_started,_}} -> ok end,
+    ok=pg:join(ba_published_state,{ba_session_scope:current(),audio_input_changed},self()).
+unlisten() ->
+    _=pg:leave(ba_published_state,{ba_session_scope:current(),audio_input_changed},self()),
+    case erase(started_pg) of undefined -> ok;Pg -> gen_server:stop(Pg) end.

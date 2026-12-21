@@ -1,6 +1,11 @@
 %% Declarative collection only. No transports, incarnations, packets or leases.
 -module(ba_subscription).
--export([load/0,save/1,new/4,clock_ready/2]).
+-export([load/0,save/1,new/4,clock_ready/2,contract/3]).
+
+%% The id both ends of a stream derive for one publisher, receiver and source.
+contract(Session,Publisher,#{receiver := Receiver,source := Source}) ->
+    <<Id:16/binary,_/binary>>=crypto:hash(sha256,term_to_binary({Session,Publisher,Receiver,Source})),binary:encode_hex(Id).
+
 load() ->
     case ba_device_store:load(audio_subscriptions,undefined) of
         undefined -> #{};

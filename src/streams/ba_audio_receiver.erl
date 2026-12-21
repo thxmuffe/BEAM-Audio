@@ -139,7 +139,7 @@ notify(#{offers := Offers,sources := Sources,subscriptions := Subs},
 notify(S,Next) ->
     case automation_view(S)=:=automation_view(Next) of
         true -> ok;
-        false -> ba_session_device_handler:audio_input_changed()
+        false -> ba_published_state:notify(audio_input_changed)
     end.
 
 %% Ignore retries, transport counters and timing: report only what automation uses.
@@ -828,7 +828,7 @@ follow_pause({Peer,Key}=Ref,#{offers := Offers,subscriptions := Subs}=S) ->
     end.
 allowed({Peer,_}=Ref,#{publications := Known,lapses := Lapses}) ->
     #{<<"offer">> := Wire}=maps:get(Ref,Known),
-    Wire=/=null andalso not ba_device_state:blocked(Peer) andalso maps:get(Ref,Lapses,undefined)=/=lapsed.
+    Wire=/=null andalso not ba_exclusions:blocked(Peer) andalso maps:get(Ref,Lapses,undefined)=/=lapsed.
 
 %% ---- Kept promises (ba_gossip) ---------------------------------------------
 %% A subscriber says whether the publication it opened was kept: the stream

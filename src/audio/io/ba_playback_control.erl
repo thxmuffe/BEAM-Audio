@@ -25,7 +25,7 @@ request(Peer,Direction,Incarnation) ->
 %% The owner's buttons act locally. Remote requests still require consent.
 -spec local_step(direction(),binary()) -> ok | {error,atom() | binary()}.
 local_step(Direction,Incarnation) ->
-    case {maps:is_key(<<"playback_control">>,ba_device_state:unavailable_capabilities()),
+    case {maps:is_key(<<"playback_control">>,ba_audio_controls:unavailable()),
           ba_audio_receiver:broadcast_incarnation(),ba_session_scope:whereis(ba_audio_engine)} of
         {false,Incarnation,Engine} when is_pid(Engine) ->
             case ba_audio_engine:command(Engine,#{op => playback_step,direction => atom_to_binary(Direction)}) of
@@ -145,7 +145,7 @@ execute(#{from := Peer,direction := Direction}=Action,S) ->
 
 eligible(#{from := Peer,incarnation := Inc,deadline := Until}) ->
     try
-        true=now_ms()<Until andalso not ba_device_state:blocked(Peer),
+        true=now_ms()<Until andalso not ba_exclusions:blocked(Peer),
         {ok,#{local_permissions := Local}}=ba_session:current(),
         true=ba_privileges:has(on_air,Local),
         Inc=:=ba_audio_receiver:broadcast_incarnation()

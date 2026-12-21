@@ -9,7 +9,10 @@
 -endif.
 
 start_link() -> gen_server:start_link(ba_session_scope:registration(?MODULE),?MODULE,[],[]).
-audio_changed() -> gen_server:cast(ba_session_scope:ref(?MODULE),audio_changed),ok.
+%% Any part announces a change with ba_published_state:notify/1; this handler
+%% subscribes (init/1): audio_changed (consent, broadcast, exclusions) makes
+%% the audio Worker reconcile, audio_input_changed re-reads its inputs.
+audio_changed() -> ba_published_state:notify(audio_changed).
 %% The native host changed (an audio route, an extension): captures stop and the
 %% engine restarts, then this Device reconciles its audio again.
 refresh() ->
@@ -28,7 +31,7 @@ refresh() ->
         Other -> Other
     end.
 %% The worker's runtime inputs changed, not the user's settings.
-audio_input_changed() -> gen_server:cast(ba_session_scope:ref(?MODULE),audio_input_changed).
+audio_input_changed() -> ba_published_state:notify(audio_input_changed).
 %% Bounded, so a read cannot wait on a stuck handler; long enough that
 %% ordinary load does not turn a read into "unavailable".
 -define(READ_MS,1000).
@@ -49,6 +52,7 @@ age_meter(#{meter := #{<<"meter_age_ms">> := Age}=Meter}=Row,Elapsed) when Age+E
 age_meter(Row,_) -> maps:remove(meter,Row).
 
 init([]) ->
+    [_=ba_published_state:subscribe(K) || K <- [audio_changed,audio_input_changed,ba_exclusions_view]],
     _=ba_published_state:open(ba_audio_handler_state),
     _=ba_published_state:open(ba_audio_control_state),
     case ba_settings:app(audio_automation,false) of true -> self() ! audio_worker;false -> ok end,
@@ -97,10 +101,13 @@ handle_cast({calibration_peer,Id,Author,Arrivals},S) ->
     Rounds=maps:get(calibration_peers,S,[]),
     Round=proplists:get_value(Id,Rounds,#{}),
     {noreply,correct_output(S#{calibration_peers => lists:sublist([{Id,Round#{Author => Arrivals}}|proplists:delete(Id,Rounds)],4)})};
-handle_cast(audio_changed,#{audio_worker := P}=S) -> ba_audio_worker:changed(P),{noreply,changed(S)};
-handle_cast(audio_input_changed,#{audio_worker := P}=S) -> ba_audio_worker:input_changed(P),{noreply,S};
 handle_cast(_,S) -> {noreply,S}.
 
+handle_info({published_state,_,Key,_},#{audio_worker := P}=S) when Key=:=audio_changed;Key=:=ba_exclusions_view ->
+    ba_audio_worker:changed(P),{noreply,changed(S)};
+handle_info({published_state,_,audio_input_changed,_},#{audio_worker := P}=S) ->
+    ba_audio_worker:input_changed(P),{noreply,S};
+handle_info({published_state,_,_,_},S) -> {noreply,S};
 handle_info({audio_observation,P,View,{Diagnostics,Trace,DiagnosticsAt}},S) ->
     case P=:=ba_session_scope:whereis(ba_audio_observer) of
         true -> {noreply,publish(playback_seen(S#{audio_view => View,audio_diagnostics => Diagnostics,
@@ -161,7 +168,7 @@ publish(S) -> S.
 %% how: always or ask. Peers read it on demand (ba_device_facts); the setting can
 %% change by many routes (policy, preset, undo), so a change is noticed here.
 playback_seen(S) ->
-    Offer=case maps:is_key(<<"playback_control">>,ba_device_state:unavailable_capabilities()) of
+    Offer=case maps:is_key(<<"playback_control">>,ba_audio_controls:unavailable()) of
         true -> none;
         false -> try ba_device_config:policy(playback_control) of no -> none;Policy -> Policy catch _:_ -> none end
     end,
@@ -174,7 +181,7 @@ capability_snapshot(#{instance := Instance,revision := Revision}=S0) ->
         false -> Base;
         true -> Base#{<<"audio">> => maps:from_list([{atom_to_binary(K),
             #{<<"consent">> => B,<<"state">> => atom_to_binary(maps:get(state,maps:get(K,maps:get(audio,S,#{}),#{}),waiting)),
-              <<"available">> => B andalso lists:member(maps:get(state,maps:get(K,maps:get(audio,S,#{}),#{}),waiting),[ready,running])}} || {K,B} <- maps:to_list(ba_device_state:consent()),
+              <<"available">> => B andalso lists:member(maps:get(state,maps:get(K,maps:get(audio,S,#{}),#{}),waiting),[ready,running])}} || {K,B} <- maps:to_list(ba_audio_controls:consent()),
                %% The capabilities wire contract has exactly these three; local gates
                %% (calibration, DSP) are not part of what Devices tell each other.
                lists:member(K,[speaker,microphone,broadcast])])}
@@ -183,7 +190,7 @@ capability_snapshot(#{instance := Instance,revision := Revision}=S0) ->
 %% Without the audio automation Worker nothing subscribes or plays here (e.g.
 %% a CLI Device). Say so instead of looking idle-but-ready.
 no_worker_speaker() ->
-    case maps:get(speaker,ba_device_state:consent(),false) of
+    case maps:get(speaker,ba_audio_controls:consent(),false) of
         true -> #{state => unsupported,error => <<"Playback is not available on this Device yet.">>};
         false -> #{state => unsupported}
     end.

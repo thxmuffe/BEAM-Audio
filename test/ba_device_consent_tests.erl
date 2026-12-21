@@ -56,33 +56,33 @@ device_wide_consent_test() ->
     application:set_env(ba_device,device_default_preset,advanced),
     {ok,Sup}=ba_device_sup:start_link(),unlink(Sup),
     try
-        ?assertNot(maps:get(speaker,ba_device_state:consent())),
+        ?assertNot(maps:get(speaker,ba_audio_controls:consent())),
         A=maps:get(session_id,ba_sessions:request(#{<<"method">> => <<"new_session">>})),
         B=maps:get(session_id,ba_sessions:request(#{<<"method">> => <<"new_session">>})),
         In=fun(Id,F) -> ba_session_scope:run(Id,F) end,
         Default=whereis(ba_device_config),
         ?assertEqual(Default,In(A,fun() -> ba_session_scope:whereis(ba_device_config) end)),
         ?assertEqual(Default,In(B,fun() -> ba_session_scope:whereis(ba_device_config) end)),
-        ok=In(A,fun() -> ba_device_state:capability(microphone,true) end),
-        ?assert(maps:get(microphone,In(B,fun ba_device_state:consent/0))),
-        ok=In(A,fun() -> ba_device_state:capability(broadcast,true) end),
-        ?assert(maps:get(broadcast,In(A,fun ba_device_state:consent/0))),
-        ?assertNot(maps:get(broadcast,In(B,fun ba_device_state:consent/0))),
+        ok=In(A,fun() -> ba_audio_controls:capability(microphone,true) end),
+        ?assert(maps:get(microphone,In(B,fun ba_audio_controls:consent/0))),
+        ok=In(A,fun() -> ba_audio_controls:capability(broadcast,true) end),
+        ?assert(maps:get(broadcast,In(A,fun ba_audio_controls:consent/0))),
+        ?assertNot(maps:get(broadcast,In(B,fun ba_audio_controls:consent/0))),
         %% A supervised Session process inherits its scope from its parents.
         %% It must still be able to read Device-wide consent without a call.
         Parent=self(),Join=In(A,fun() -> ba_session_scope:whereis(ba_join) end),
         _=sys:replace_state(Join,fun(State) ->
-            Parent ! {worker_consent,ba_session_scope:current(),ba_device_state:consent()},State
+            Parent ! {worker_consent,ba_session_scope:current(),ba_audio_controls:consent()},State
         end),
         receive {worker_consent,A,Consent} -> ?assertMatch(#{microphone := true,broadcast := true},Consent)
         after 1000 -> error(no_worker_consent) end,
-        ok=In(B,fun() -> ba_device_state:capability(microphone,false) end),
-        ?assertNot(maps:get(microphone,In(A,fun ba_device_state:consent/0))),
+        ok=In(B,fun() -> ba_audio_controls:capability(microphone,false) end),
+        ?assertNot(maps:get(microphone,In(A,fun ba_audio_controls:consent/0))),
         ?assertEqual({error,local_approval_required},ba_device_config:undo(#{})),
         ?assertNot(maps:get(can_undo,ba_device_config:snapshot())),
         ok=ba_device_config:change(#{speaker => true,calibrate_speaker => true},#{}),
         ba_sessions:request(#{<<"method">> => <<"close_session">>,<<"session">> => A}),
-        ?assert(maps:get(speaker,In(B,fun ba_device_state:consent/0))),
+        ?assert(maps:get(speaker,In(B,fun ba_audio_controls:consent/0))),
         ok=gen_server:stop(Default),
         %% The root restarts its single permission owner; the Device returns to the state it was in.
         wait_config(Default,50),

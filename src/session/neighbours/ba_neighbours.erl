@@ -42,7 +42,7 @@ introduction(Peer,Search,#{active := Active}=S) ->
 callback(Peer,Search,Value,#{startup := #{until := Until}=Start,active := Active}=S) ->
     Now=now_ms(),
     case Now<Until andalso not is_map_key(Peer,Active) andalso
-            allows_callback(Peer,Search,Start,Now) andalso not ba_device_state:blocked(Peer) of
+            allows_callback(Peer,Search,Start,Now) andalso not ba_exclusions:blocked(Peer) of
         true ->
             ba_direct_path:setup(Peer,Value,reception),
             Next=add_candidate(Peer,S,Start,Search),
@@ -134,7 +134,7 @@ close_unused_probes(_) -> ok.
 
 select_contact(Now,#{startup := #{queue := [Peer|Rest],tried := Tried}=Start,active := Active}=S) ->
     Next=S#{startup := Start#{queue := Rest}},
-    case maps:is_key(Peer,Active) orelse ba_device_state:blocked(Peer) of
+    case maps:is_key(Peer,Active) orelse ba_exclusions:blocked(Peer) of
         true -> select_contact(Now,Next);
         false ->
             Probing=Next#{startup := Start#{queue := Rest,tried := add_once(Peer,Tried),contact := {Peer,Now+?CONTACT_MS,probing}}},
@@ -145,7 +145,7 @@ select_contact(Now,#{startup := #{queue := [Peer|Rest],tried := Tried}=Start,act
 %% same ones again, one a second, until the target is reached.
 select_contact(_,#{startup := #{lookup := undefined,asked := []}}=S) -> lookup_contacts(S);
 select_contact(Now,#{startup := #{lookup := undefined,named := [_|_]=Named}=Start,active := Active}=S) ->
-    case [P || P <- Named,not is_map_key(P,Active),not ba_device_state:blocked(P)] of
+    case [P || P <- Named,not is_map_key(P,Active),not ba_exclusions:blocked(P)] of
         [] -> S;
         Again -> select_contact(Now,S#{startup := Start#{queue := Again}})
     end;
@@ -163,7 +163,7 @@ lookup_contacts(#{startup := #{join := Join,asked := Asked}=Start,cap := Cap,
     end.
 
 contact_list({ok,Owners},#{id := Id,contacts := Contacts,active := Active,startup := #{tried := Tried}=Start}=S) ->
-    Candidates=[P || P <- Owners,P=/=Id,ba_hex:valid(P,64),not ba_device_state:blocked(P)],
+    Candidates=[P || P <- Owners,P=/=Id,ba_hex:valid(P,64),not ba_exclusions:blocked(P)],
     Failed=maps:get(failed,S,#{}),Now=now_ms(),
     Fresh=[P || P <- Candidates,not is_map_key(P,Active),not lists:member(P,Tried)],
     Queue=queue_order(lists:uniq(Fresh),Failed,Now),
@@ -282,7 +282,7 @@ available(Peer,#{active := Active,target := Target,startup := Start}) ->
     Requested = case Start of #{requested := R} -> R;_ -> #{} end,
     %% Both ends count an edge. Never more than twice the target; leave room for arrivals after this Device
     %% finishes its own search, or a full small mesh cannot grow.
-    not ba_device_state:blocked(Peer) andalso
+    not ba_exclusions:blocked(Peer) andalso
         (maps:is_key(Peer,Active) orelse maps:is_key(Peer,Requested) orelse
          map_size(Active)+map_size(Requested)<2*Target).
 

@@ -14,11 +14,11 @@ ask_requests_wait_for_this_devices_answer_test() -> fixture(fun(_) ->
     ?assertEqual({error,declined},ba_device_config:request(Key,<<"PEER">>)),
     ?assertEqual({error,waiting_for_approval},ba_device_config:request(Key,<<"local">>)),
     ok=ba_device_config:answer(Key,true,#{}),
-    ?assert(maps:get(Key,ba_device_state:consent())),
+    ?assert(maps:get(Key,ba_audio_controls:consent())),
     ?assertEqual(ok,ba_device_config:request(Key,<<"PEER">>)),
     ?assertEqual([],Pending()),
     ok=ba_device_config:policy(Key,no,#{}),
-    ?assertNot(maps:get(Key,ba_device_state:consent())),
+    ?assertNot(maps:get(Key,ba_audio_controls:consent())),
     ?assertEqual({error,refused},ba_device_config:request(Key,<<"OTHER">>)),
     %% A policy change starts over: an earlier decline asks again under Ask.
     ok=ba_device_config:policy(Key,ask,#{}),
@@ -34,7 +34,7 @@ a_button_press_takes_the_resource_over_test() -> fixture(fun(_) ->
     ?assertEqual(always,Policy(speaker)),
     ok=ba_device_config:take_control(speaker,true),
     ?assertEqual(ask,Policy(speaker)),
-    ?assert(maps:get(speaker,ba_device_state:consent())),
+    ?assert(maps:get(speaker,ba_audio_controls:consent())),
     ok=ba_device_config:take_control(speaker,false),
     ?assertEqual(ask,Policy(speaker)),
     ok=ba_device_config:policy(speaker,always,#{}),
@@ -43,7 +43,7 @@ a_button_press_takes_the_resource_over_test() -> fixture(fun(_) ->
     ok=ba_device_config:policy(microphone,no,#{}),
     ok=ba_device_config:take_control(microphone,true),
     ?assertEqual(ask,Policy(microphone)),
-    ?assert(maps:get(microphone,ba_device_state:consent()))
+    ?assert(maps:get(microphone,ba_audio_controls:consent()))
 end).
 
 playback_approval_asks_once_per_device_test() -> fixture(fun(_) ->
@@ -98,15 +98,15 @@ shared_approval_pipeline_test() -> fixture(fun(_) ->
 end).
 
 restart_keeps_settings_not_history_test() -> fixture(fun(_) ->
-    ok=ba_device_state:capability(microphone,true),
+    ok=ba_audio_controls:capability(microphone,true),
     ?assertEqual(<<"Enable microphone">>,maps:get(undo_label,ba_device_config:snapshot())),
     restart(),
     %% The Device starts from its settings; undo history lives only while it runs.
-    ?assert(maps:get(microphone,ba_device_state:consent())),
+    ?assert(maps:get(microphone,ba_audio_controls:consent())),
     ?assertNot(maps:get(can_undo,ba_device_config:snapshot())),
     ok=ba_settings:flush(),gen_server:stop(ba_device_config),gen_server:stop(ba_settings),
     {ok,_}=ba_settings:start_link(),{ok,_}=ba_device_config:start_link(),
-    ?assert(maps:get(microphone,ba_device_state:consent()))
+    ?assert(maps:get(microphone,ba_audio_controls:consent()))
 end).
 
 inspect_ask_and_no_survive_a_restart_test() -> fixture(fun(_) ->
@@ -160,12 +160,12 @@ history_is_bounded_test() -> fixture(fun(_) ->
 end).
 
 internal_setter_and_bridge_share_one_owner_test() -> fixture(fun(_) ->
-    Parent=self(),spawn(fun() -> Parent ! {done,ba_device_state:capability(microphone,true)} end),
+    Parent=self(),spawn(fun() -> Parent ! {done,ba_audio_controls:capability(microphone,true)} end),
     receive {done,ok} -> ok after 1000 -> error(no_internal_change) end,
     ?assertEqual(1,maps:get(revision,ba_device_config:snapshot())),
     ok=ba_device_config:change(#{microphone => false},#{}),
     ?assertEqual(2,maps:get(revision,ba_device_config:snapshot())),
-    ?assertNot(maps:get(microphone,ba_device_state:consent()))
+    ?assertNot(maps:get(microphone,ba_audio_controls:consent()))
 end).
 
 restart() -> gen_server:stop(ba_device_config),{ok,_}=ba_device_config:start_link(),ok.

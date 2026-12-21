@@ -97,7 +97,7 @@ retry(_,S) -> S.
 reconcile(S) ->
     %% The mic and speaker buttons are live actions on top of the gates: the
     %% microphone sends only while its button is on, the speaker plays unless muted.
-    Gates=ba_device_state:consent(),
+    Gates=ba_audio_controls:consent(),
     %% The mic button is on but Recording is not allowed: with Ask, raise a
     %% request this Device's user answers in Requests (deduplicated there).
     case ba_settings:get(mic_live,false)=:=true andalso not maps:get(microphone,Gates,false) of
@@ -129,9 +129,9 @@ reconcile(S) ->
             View=ba_audio_receiver:published_snapshot(),
             {Pub,_}=ba_authentication:identity(),Self=binary:encode_hex(Pub),
             Local=[ba_audio:describe(P) || P <- ba_audio:sources()],
-            Publish=[{publish,P,maps:get(source_key,O),ba_device_state:contract(Session,Self,#{receiver => P,source => maps:get(source_key,O)})}
-                || P <- Contacts,not ba_device_state:blocked(P),O <- Local],
-            Offers=[O || O <- maps:get(offers,View,[]),not ba_device_state:blocked(maps:get(device,O))],
+            Publish=[{publish,P,maps:get(source_key,O),ba_subscription:contract(Session,Self,#{receiver => P,source => maps:get(source_key,O)})}
+                || P <- Contacts,not ba_exclusions:blocked(P),O <- Local],
+            Offers=[O || O <- maps:get(offers,View,[]),not ba_exclusions:blocked(maps:get(device,O))],
             %% "Open your speakers": an ON AIR Device's offer asks this Device's
             %% Playback consent; with Ask, its user sees which Device asks.
             case maps:get(speaker,Gates) of
@@ -140,15 +140,15 @@ reconcile(S) ->
             end,
             Receive=case maps:get(speaker,Consent) of
                 true -> [{receive_audio,maps:get(device,O),maps:get(source_key,O),
-                    ba_device_state:contract(Session,maps:get(device,O),#{receiver => Self,source => maps:get(source_key,O)})} || O <- Offers];
+                    ba_subscription:contract(Session,maps:get(device,O),#{receiver => Self,source => maps:get(source_key,O)})} || O <- Offers];
                 false -> []
             end,
             %% A receiving Device can also provide that stream to its contacts.
             %% The provider still waits until it has fresh authenticated audio.
             Forward=case maps:get(speaker,Consent) of
                 true -> [{publish,P,maps:get(source_key,O),
-                    ba_device_state:contract(Session,Self,#{receiver => P,source => maps:get(source_key,O)})}
-                    || P <- Contacts,not ba_device_state:blocked(P),O <- Offers,P=/=maps:get(device,O)];
+                    ba_subscription:contract(Session,Self,#{receiver => P,source => maps:get(source_key,O)})}
+                    || P <- Contacts,not ba_exclusions:blocked(P),O <- Offers,P=/=maps:get(device,O)];
                 false -> []
             end,
             Existing=Publish++Receive,
@@ -157,7 +157,7 @@ reconcile(S) ->
             [ba_audio_receiver:set_contract(D,P,K,C,1) || {D,P,K,C} <- Wanted],
             Subs=maps:get(subscriptions,View,#{}),
             [ba_audio_receiver:stop(Id) || {Id,I} <- maps:to_list(Subs),
-                not maps:get(speaker,Consent) orelse ba_device_state:blocked(maps:get(device,I))],
+                not maps:get(speaker,Consent) orelse ba_exclusions:blocked(maps:get(device,I))],
             Playback=case maps:get(speaker,Consent) of
                 false -> [];
                 true ->

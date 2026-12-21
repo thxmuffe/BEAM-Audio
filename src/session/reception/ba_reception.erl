@@ -98,7 +98,7 @@ route_packet(To,Type,Packet,S) ->
     end.
 send_route(To,Route,Type,Packet,S) ->
     try
-        true = ba_hex:valid(To,64),false = ba_device_state:blocked(To),
+        true = ba_hex:valid(To,64),false = ba_exclusions:blocked(To),
         true = is_binary(Packet) andalso byte_size(Packet) =< 32768,
         true = Type =:= <<"session_gossip">>,
         valid_route(Route,maps:get(urls,S)),
@@ -112,7 +112,7 @@ send_route(To,Route,Type,Packet,S) ->
 handle_cast(send_failed,S) -> {noreply,publish(ba_diagnostics:count(route_unavailable,S))};
 handle_cast(_,S) -> {noreply,S}.
 on_info({reception,URL,{delivery,From,Cap,Payload}},#{session := Session} = S) ->
-    case ba_device_state:blocked(From) orelse
+    case ba_exclusions:blocked(From) orelse
          not (Cap=:=maps:get(mailbox,S) orelse lists:member(Cap,maps:get(aliases,S))) of
         true -> {noreply,ba_diagnostics:count(peer_excluded,S)};
         false -> delivery(URL,From,Payload,Session,S)

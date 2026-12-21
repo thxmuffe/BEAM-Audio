@@ -69,7 +69,7 @@ changed(Before,After) ->
     case {maps:get(state,Before),maps:get(state,After),
           maps:get(speaker_open,Before,false),maps:get(speaker_open,After,false)} of
         {State,State,Open,Open} -> ok;
-        _ -> ba_session_device_handler:audio_input_changed()
+        _ -> ba_published_state:notify(audio_input_changed)
     end.
 
 on_call(start,{Caller,_},#{kind := Kind,state := stopped}=S) ->

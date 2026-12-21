@@ -1,11 +1,11 @@
 -module(ba_device_state_tests).
 -include_lib("eunit/include/eunit.hrl").
 contract_is_scoped_to_receiver_and_source_test() ->
-    Id=ba_device_state:contract(<<"session">>,<<"publisher">>,#{receiver => <<"one">>,source => <<"mic">>}),
+    Id=ba_subscription:contract(<<"session">>,<<"publisher">>,#{receiver => <<"one">>,source => <<"mic">>}),
     ?assert(ba_hex:valid(Id,32)),
-    ?assertEqual(Id,ba_device_state:contract(<<"session">>,<<"publisher">>,#{receiver => <<"one">>,source => <<"mic">>})),
-    ?assertNotEqual(Id,ba_device_state:contract(<<"session">>,<<"publisher">>,#{receiver => <<"two">>,source => <<"mic">>})),
-    ?assertNotEqual(Id,ba_device_state:contract(<<"session">>,<<"publisher">>,#{receiver => <<"one">>,source => <<"output">>})).
+    ?assertEqual(Id,ba_subscription:contract(<<"session">>,<<"publisher">>,#{receiver => <<"one">>,source => <<"mic">>})),
+    ?assertNotEqual(Id,ba_subscription:contract(<<"session">>,<<"publisher">>,#{receiver => <<"two">>,source => <<"mic">>})),
+    ?assertNotEqual(Id,ba_subscription:contract(<<"session">>,<<"publisher">>,#{receiver => <<"one">>,source => <<"output">>})).
 capability_reports_real_work_instead_of_permission_alone_test() ->
     Old=[{K,application:get_env(ba_device,K)} || K <- [audio_automation]],
     try
@@ -23,9 +23,9 @@ capability_reports_real_work_instead_of_permission_alone_test() ->
 exclusions_are_memory_only_test() ->
     ets:new(ba_session_state,[named_table,public]),
     try
-        Id=binary:copy(<<"A">>,64),?assertNot(ba_device_state:excluded(Id)),
-        ok=ba_device_store:save(session_exclusions,[Id]),?assert(ba_device_state:excluded(Id)),
-        ets:delete(ba_session_state),?assertNot(ba_device_state:excluded(Id))
+        Id=binary:copy(<<"A">>,64),?assertNot(ba_exclusions:excluded(Id)),
+        ok=ba_device_store:save(session_exclusions,[Id]),?assert(ba_exclusions:excluded(Id)),
+        ets:delete(ba_session_state),?assertNot(ba_exclusions:excluded(Id))
     after
         case ets:whereis(ba_session_state) of undefined -> ok;_ -> ets:delete(ba_session_state) end
     end.
@@ -62,13 +62,13 @@ unavailable_capabilities_from_capture_sources_test() ->
         application:set_env(ba_device,audio_capture_sources,[broadcast,microphone]),
         %% Track control drives Music, so it exists only on a Mac.
         ?assertEqual(case os:type() of {unix,darwin} -> [];_ -> [<<"playback_control">>] end,
-                     maps:keys(ba_device_state:unavailable_capabilities())),
+                     maps:keys(ba_audio_controls:unavailable())),
         application:set_env(ba_device,audio_capture_sources,[microphone]),
         %% Without system audio there is nothing to control playback of either.
-        ?assertEqual([<<"broadcast">>,<<"playback_control">>],lists:sort(maps:keys(ba_device_state:unavailable_capabilities()))),
+        ?assertEqual([<<"broadcast">>,<<"playback_control">>],lists:sort(maps:keys(ba_audio_controls:unavailable()))),
         %% A platform without an engine shell sends nothing.
         application:unset_env(ba_device,audio_capture_sources),
-        ?assertEqual([<<"broadcast">>,<<"microphone">>,<<"playback_control">>],lists:sort(maps:keys(ba_device_state:unavailable_capabilities())))
+        ?assertEqual([<<"broadcast">>,<<"microphone">>,<<"playback_control">>],lists:sort(maps:keys(ba_audio_controls:unavailable())))
     after case Old of undefined -> application:unset_env(ba_device,audio_capture_sources);{ok,V} -> application:set_env(ba_device,audio_capture_sources,V) end end.
 
 %% Windows sends system audio (process loopback) and its microphone, like the Apple apps.

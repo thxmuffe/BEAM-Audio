@@ -234,7 +234,7 @@ command(#{<<"method">> := <<"readiness">>}=R) ->
     {ok,readiness(Snapshot#{audio := ba_audio_receiver:diagnostic_snapshot()},maps:get(<<"previous">>,R,#{}))};
 command(#{<<"method">> := <<"audio_engine_refresh">>}=R) ->
     case maps:get(<<"broadcast_running">>,R,true) of
-        false -> ok=ba_device_state:capability(broadcast,false);
+        false -> ok=ba_audio_controls:capability(broadcast,false);
         true -> ok
     end,
     ba_session_device_handler:refresh();
@@ -246,7 +246,7 @@ command(#{<<"method">> := <<"audio_lifecycle">>,<<"active">> := Active}) when is
         _ when Active -> ba_audio_receiver:resume();
         _ -> ba_audio_receiver:suspend()
     end,
-    case ba_session_scope:whereis(ba_session_device_handler) of undefined -> ok;_ -> ba_session_device_handler:audio_changed() end;
+    ba_published_state:notify(audio_changed);
 %% NWPath also reports cost, fallback and descriptive metadata changes.
 %% Those are not evidence that every working ICE/WebSocket path is stale.
 command(#{<<"method">> := <<"network_changed">>}=R) ->
@@ -267,7 +267,7 @@ command(#{<<"method">> := <<"configuration">>}) -> {ok,ba_device_config:snapshot
 command(#{<<"method">> := <<"capabilities">>,<<"consent">> := Values}=R) ->
     Patch=maps:from_list([{capability_key(K),B} || {K,B} <- maps:to_list(Values)]),
     ba_device_config:change(Patch,config_options(R));
-command(#{<<"method">> := <<"capability">>,<<"capability">> := <<"broadcast">>,<<"enabled">> := B}) -> ba_device_state:capability(broadcast,B);
+command(#{<<"method">> := <<"capability">>,<<"capability">> := <<"broadcast">>,<<"enabled">> := B}) -> ba_audio_controls:capability(broadcast,B);
 command(#{<<"method">> := <<"capability">>,<<"capability">> := K,<<"enabled">> := B}=R) ->
     ba_device_config:change(#{capability_key(K) => B},config_options(R));
 %% This Device's user answers a pending Ask request for one of its own uses.
@@ -305,7 +305,7 @@ command(#{<<"method">> := <<"policy">>,<<"key">> := K,<<"value">> := V}=R) ->
     %% Always hands the speaker back to the Session: it plays when someone is on air.
     case {Result,Key,Value} of {ok,speaker,always} -> ok=ba_settings:put(muted,false);_ -> ok end,
     Result;
-command(#{<<"method">> := <<"exclude">>,<<"device">> := Id,<<"excluded">> := B}) -> ba_device_state:exclude(Id,B);
+command(#{<<"method">> := <<"exclude">>,<<"device">> := Id,<<"excluded">> := B}) -> ba_exclusions:exclude(Id,B);
 command(#{<<"method">> := <<"rename_session">>,<<"name">> := Name}) -> ba_session_records:rename(Name);
 command(#{<<"method">> := <<"request_privilege">>,<<"privilege">> := Name}) ->
     ba_privileges:request(ba_privileges:parse(Name));

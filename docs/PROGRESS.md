@@ -6,6 +6,20 @@ the [five-Device hardware check](PLAN.md#five-simultaneous-broadcasts--2026-12-2
 remain pending. No new per-channel compensation or live `/sync` command
 was implemented in this work.
 
+## Code structure step 2, first part: 13 upward calls gone — 2026-12-21
+
+Known upward calls 36 → 23, no behaviour change. Lower parts no longer call
+the Device handler to say audio changed: they announce `audio_changed` or
+`audio_input_changed` with `ba_published_state:notify/1`, which the handler
+subscribes to (the same mechanism the web views use). `blocked/1` and
+exclusions moved to a new session module, `ba_exclusions`; audio consent,
+capability and the unavailable list to `ba_audio_controls`; the stream
+contract id to `ba_subscription`; `ba_device_label` (settings only) to base;
+the session part forgets its own gossip records instead of the base store
+doing it. `ba_device_state` keeps only configure, snapshot and privileges.
+Three tests that impersonated the handler now subscribe to the event.
+Checked: scratch compile, layer check, 476 unit tests.
+
 ## Code structure step 1: folders match the parts — 2026-12-21
 
 The Erlang source moved into one folder per part, lowest first: `base`,

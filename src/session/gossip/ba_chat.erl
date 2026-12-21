@@ -98,7 +98,7 @@ on_info(send_report,S0) ->
     Next=case Report of none -> S;W -> publish_trace(W,S) end,
     {noreply,trace_timer(Next#{trace_faults => Faults,trace_pending => #{},trace_overflow => 0,trace_at_ms => Now})};
 on_info({trace_line,Author,Id,Text,At,W},S) ->
-    case ba_device_state:blocked(Author) of
+    case ba_exclusions:blocked(Author) of
         true -> {noreply,S};
         false -> {noreply,add_trace(Id,Author,Text,At,W,S)}
     end;
@@ -116,7 +116,7 @@ on_info({ba_debug_notice,Text},S) ->
     on_cast({trace,#{reason => <<"runtime_notice">>,stage => <<"runtime">>,description => Description}},S);
 %% Another Device's line, from gossip; lines from Devices this one excluded are not shown.
 on_info({chat_line,Author,Id,Text,At},S) ->
-    case ba_device_state:blocked(Author) of
+    case ba_exclusions:blocked(Author) of
         true -> {noreply,S};
         false -> {noreply,S#{messages := add(Id,Author,Text,At,maps:get(messages,S))}}
     end;

@@ -3,7 +3,7 @@
 -behaviour(gen_server).
 -export([start_link/0,create/3,join/1,join/2,start/1,status/0,connection/0,disconnect/0,remember/2,leave/0,ended/1,broadcast/0,broadcast/1,broadcast_token/0]).
 -export([init/1,handle_call/3,handle_cast/2,handle_info/2,format_status/1]).
--export([forget_session/1,published/0]).
+-export([forget_session/1,forget_local/1,published/0]).
 start_link() -> gen_server:start_link(ba_session_scope:registration(?MODULE),?MODULE,[],[]).
 %% A scoped Session's ID is derived from this Device's key and the scope's nonce.
 create(Name,Receptions,Nonce) ->
@@ -23,6 +23,9 @@ disconnect() -> gen_server:call(ba_session_scope:ref(?MODULE),disconnect,15000).
 remember(Pid,Saved) -> gen_server:cast(ba_session_scope:ref(?MODULE),{remember,Pid,Saved}).
 leave() -> gen_server:call(ba_session_scope:ref(?MODULE),leave,15000).
 forget_session(Session) -> gen_server:call(ba_session_scope:ref(?MODULE),{forget_session,Session},15000).
+%% What this Device keeps for a Session: its saved link and privilege policy
+%% (ba_device_store), and its own records for it (ba_gossip_store).
+forget_local(Session) -> ok=ba_device_store:forget_session(Session),ok=ba_gossip_store:forget(Session).
 ended(Membership) -> gen_server:cast(ba_session_scope:ref(?MODULE),{ended,Membership}).
 init([]) ->
     %% Load the record schema's atoms before binary_to_term(...,[safe]).
@@ -74,7 +77,7 @@ published() ->
 on_call(broadcast_token,_,S) -> {reply,case maps:get(broadcast,S,false) of true -> {ok,maps:get(broadcast_token,S)};false -> {error,consent_required} end,S};
 on_call(broadcast,_,S) -> {reply,maps:get(broadcast,S,false),S};
 on_call({broadcast,B},_,S) ->
-    case ba_session_scope:whereis(ba_session_device_handler) of undefined -> ok;_ -> ba_session_device_handler:audio_changed() end,
+    ba_published_state:notify(audio_changed),
     {reply,ok,S#{broadcast => B,broadcast_token => make_ref()}};
 on_call(status,_,#{state := idle}=S) -> {reply,#{state => idle},S};
 on_call(status,_,S) ->
@@ -113,7 +116,7 @@ on_call({forget_session,Session},_,S) ->
         #{session := Session} -> forget(stop(S));
         _ -> S
     end,
-    ok=ba_device_store:forget_session(Session),{reply,ok,Next};
+    ok=forget_local(Session),{reply,ok,Next};
 on_call(_,_,S) -> {reply,{error,no_active_session},S}.
 on_cast({peer_name,Peer,Name},#{remembered := Saved}=S) when is_map(Saved),is_binary(Name) ->
     case owner_id(Saved)=:=Peer andalso maps:get(owner_name,Saved,undefined)=/=Name of
@@ -184,7 +187,7 @@ forget(S) -> ok=ba_device_store:save(session_connection,undefined),
 ended_session(S) ->
     Session=try maps:get(session,ba_session:status(),undefined) catch _:_ -> undefined end,
     Next=forget(stop(S)),
-    case is_binary(Session) of true -> ok=ba_device_store:forget_session(Session);false -> ok end,
+    case is_binary(Session) of true -> ok=forget_local(Session);false -> ok end,
     Next.
 description(#{mode := create,name := Name}=C) -> #{name => Name,config => C};
 description(#{mode := join,invitation := Link}=C) ->

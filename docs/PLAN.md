@@ -27,7 +27,14 @@ at a time:
    pass; awaiting the owner's build.* The layer check reads a module's part
    from its folder, so the hand-kept list is gone and no module can be
    outside a part. Known upward calls relisted against the parts: 36.
-2. **Remove upward calls, group by group** (36 after step 1; 32 against the
+2. **Remove upward calls, group by group.** *In progress: 36 → 23
+   (2026-12-21). Done: lower parts announce changes with
+   `ba_published_state:notify/1` events the Device handler subscribes to;
+   who is blocked is `ba_exclusions` (session); audio consent, capability and
+   what is unavailable are `ba_audio_controls`; the stream contract id is
+   `ba_subscription:contract/3`; `ba_device_label` is base; the session part
+   forgets its own records. Open, needing decisions: the gossip record
+   registry and where Response time lives.* (36 after step 1; 32 against the
    old layers, where neighbours and gossip calling each other counted and
    streams calling the engine did not):
    - streams calling the audio engine (4): step 5's payload interface;
