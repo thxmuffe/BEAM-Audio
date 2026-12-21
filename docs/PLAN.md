@@ -58,18 +58,21 @@ at a time:
    revocation is config's. The Device chooses, by application environment,
    what answers collections (`session_reports`: `ba_monitor`) and private
    reads (`private_reads`: `ba_inspection`); `ba_sessions` is handed the
-   Device API by its supervisor. Still to do:*
-   - `ba_audio_capture` into system capture, microphone capture, the synth
-     source, and own-broadcast playback (which moves to playback), with the
-     shared speaker start/stop in one module (Gemini);
-   - `ba_audio_receiver` (subscriptions, publications, stream setup);
-   - `ba_gossip` by delivery (neighbours, whole Session, direct) with
-     signing in its own module;
-   - the Device API into a thin router to each part's public module, with
-     test and tool methods in a separate developer API;
+   Device API by its supervisor. Second part done 2026-12-21:* the speaker
+   steps are `ba_speaker` (received streams and an on-air Device's own
+   broadcast play the same way); the synth's start and timing are
+   `ba_synth`'s; the receiver's neighbour feed search is `ba_feed_search`;
+   `ba_gossip` keeps the state and hands work to `ba_gossip_river` (records
+   everyone keeps), `ba_gossip_send` (one Device, all neighbours, relay,
+   Reception), `ba_gossip_seal` (who may read it; signing stays with the
+   record rules: who said it) and `ba_gossip_heard` (counters, last heard);
+   CLI-only measurement and test commands are `ba_developer_api`. *Still to
+   do:*
+   - `ba_audio_receiver`'s publisher and listener halves (1080 lines; they
+     share one state, so this needs a design first);
    - `engine.cpp`'s 41 commands into tables per area, measurement in its own
      files; `local_measurement.h` into schedule, recording checks and output
-     switching.
+     switching (native: build and test on every platform together).
 4. **Protocols written down:** joining, stream setup, the calibration round:
    the steps and who sends what, one short page each.
 5. **Streams payload-agnostic:** streams talk to a payload (the audio engine

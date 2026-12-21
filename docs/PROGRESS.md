@@ -6,6 +6,48 @@ the [five-Device hardware check](PLAN.md#five-simultaneous-broadcasts--2026-12-2
 remain pending. No new per-channel compensation or live `/sync` command
 was implemented in this work.
 
+## Code structure step 3, second part: split by job — 2026-12-21
+
+No behaviour change intended; one regression from step 2 found and fixed.
+
+- **Fixed: muting the speaker did not reach audio.** Step 2 made
+  `audio_changed` a published-state notice and removed the Device handler's
+  cast clause, but Device settings (`muted`, `mic_live`) and Device config
+  still sent the old cast, so a mute or microphone change waited for the next
+  unrelated change. Found by `cli-output-keep` and `cli-self-listen`. Both now
+  call `ba_published_state:notify_all/1`, which tells subscribers in every
+  Session scope (settings live outside any scope); base no longer names the
+  Device handler.
+- `ba_speaker`: start, move and stop an engine speaker at the Response time.
+  Received streams (`ba_media_session`) and an on-air Device's own broadcast
+  (`ba_audio_capture`) both use it.
+- `ba_synth`: starting the synth for a local input and playing at a Session
+  time moved here from capture.
+- `ba_feed_search`: the receiver's neighbour feed search (`seek:`/`feed:`,
+  paths) moved out of `ba_audio_receiver` (1271 → 1080 lines).
+- `ba_gossip` (1125 → 677 lines) keeps the state and the record handling:
+  - `ba_gossip_river`: records everyone keeps, forwarding, fingerprints,
+    digests and repair, greeting a new path;
+  - `ba_gossip_send`: to one Device, all neighbours, a relay or Reception;
+  - `ba_gossip_seal`: who may read a message (signing stays with the record
+    rules in `ba_gossip_record`: who said it);
+  - `ba_gossip_heard`: counters and when each Device was last heard
+    (`heard/0`, `connections/0`, `device_activity/0`, `transport_stats/0`...
+    moved here from `ba_gossip`).
+- `ba_developer_api`: the CLI-only measurement and test commands
+  (recording, synth, analysis, output correction, stream statistics, fault
+  injection) moved out of `ba_device_api` (421 → 314 lines).
+
+Checked: scratch compile, layer check (4 known upward calls, 117 modules),
+480 unit tests, and the full default suite in a separate copy of the
+repository with its own build folder: 51 passed, 5 need Windows. Three
+failed for reasons outside this change: `src/mcp/test_integration.py` runs
+under the system Python, which has no `mcp` package (it passes with
+`builds/mcp/bin/python3`); `naming-check.py` needs git (it passes in the
+repository); `Windows/tests/test_credentials.py` reads `ProgramFiles(x86)`,
+so it fails on any non-Windows host. The first suite run, before the fix,
+failed `cli-output-keep` and `cli-self-listen`; both pass after it.
+
 ## Code structure step 3, first part: four upward calls left — 2026-12-21
 
 Known upward calls 15 → 4; the four left are streams calling the audio engine,
