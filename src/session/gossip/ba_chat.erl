@@ -3,15 +3,22 @@
 %% last hour), plus
 %% local info entries this Device derives from authenticated links and signed
 %% privilege changes. Info entries are never sent; every Device derives its own.
-%% Debug entries (presence, requests, by-design stops) are kept apart, bounded,
-%% and shown only when the person turns on debug messages in chat.
+%% Debug entries (presence, requests, by-design stops, debug lines others
+%% send) are kept apart, bounded, and shown only when the person turns on debug
+%% messages in chat. A line longer than one record goes as numbered parts and
+%% is shown once all have arrived.
 -module(ba_chat).
 -behaviour(gen_server).
--export([start_link/0,send/1,history/0,notice/4,trace/1,incident/2]).
+-export([start_link/0,send/1,send/2,history/0,notice/4,trace/1,incident/2]).
 -export([init/1,handle_call/3,handle_cast/2,handle_info/2,terminate/2]).
+-ifdef(TEST).
+-export([parts/2]).
+-endif.
 -define(TRACE_INTERVAL_MS,15000).
 start_link() -> gen_server:start_link(ba_session_scope:registration(?MODULE),?MODULE,[],[]).
-send(Text) -> gen_server:call(ba_session_scope:ref(?MODULE),{send,Text}).
+send(Text) -> send(Text,message).
+%% Level: message, for everyone; debug, shown only where debug lines are on.
+send(Text,Level) when Level=:=message;Level=:=debug -> gen_server:call(ba_session_scope:ref(?MODULE),{send,Text,Level}).
 history() ->
     ba_published_state:get(ba_chat_state,[],[]).
 notice(Topic,Subject,Text,Level) when Level=:=info;Level=:=debug ->
@@ -49,9 +56,14 @@ publish_history(#{messages := M,debug := D},#{messages := M,debug := D}) -> ok;
 publish_history(_,#{messages := M,debug := D}) ->
     ba_published_state:publish(ba_chat_state,lists:reverse(M)++lists:reverse(D)).
 
-%% A line fits one datagram as a gossip record (ba_gossip: 800 bytes).
-on_call({send,Text},_,S) when is_binary(Text),byte_size(Text)>0,byte_size(Text)=<800 ->
-    {Reply,M}=publish(Text,maps:get(messages,S)),{reply,Reply,S#{messages := M}};
+%% A line of up to 16 records' text (ba_gossip_record:chat_limits/0).
+on_call({send,Text,Level},_,S) when is_binary(Text),byte_size(Text)>0 ->
+    {Max,Parts}=ba_gossip_record:chat_limits(),
+    case is_list(unicode:characters_to_list(Text)) of
+        false -> {reply,{error,invalid_text},S};
+        true when byte_size(Text)>Max*Parts -> {reply,{error,<<"This message is too long to send.">>},S};
+        true -> {Reply,Next}=publish(Text,Level,S),{reply,Reply,Next}
+    end;
 on_call(_,_,S) -> {reply,{error,invalid_text},S}.
 on_cast({notice,Topic,Subject,Text,info},S) ->
     {noreply,info(Subject,Text,#{topic => Topic},S)};
@@ -102,17 +114,28 @@ on_info(resync,S) ->
 on_info({ba_crash_notice,Text},S) ->
     %% This worker may wait on the ordinary chat API; the failing process never
     %% does. Lost membership/transport simply drops this one attempt.
-    M=try publish(Text,maps:get(messages,S)) of {_,Messages} -> Messages catch _:_ -> maps:get(messages,S) end,
-    {noreply,S#{messages := M}};
+    {noreply,try publish(Text,message,S) of {_,Next} -> Next catch _:_ -> S end};
 %% A worker stopped itself for a reason of its own: by design, so debug only.
 on_info({ba_debug_notice,Text},S) ->
     Description=unicode:characters_to_binary(lists:sublist(unicode:characters_to_list(Text),min(100,byte_size(Text)))),
     on_cast({trace,#{reason => <<"runtime_notice">>,stage => <<"runtime">>,description => Description}},S);
 %% Another Device's line, from gossip; lines from Devices this one excluded are not shown.
-on_info({chat_line,Author,Id,Text,At},S) ->
+on_info({chat_line,Author,Id,Text,Level,At},S) ->
     case ba_exclusions:blocked(Author) of
         true -> {noreply,S};
-        false -> {noreply,S#{messages := add(Id,Author,Text,At,maps:get(messages,S))}}
+        false -> {noreply,line(Id,Author,Text,Level,At,S)}
+    end;
+%% One part of a longer line: kept until all have arrived, then shown as one.
+on_info({chat_part,Author,Id,N,Of,Text,Level,At},S) when N=<Of ->
+    Parts=maps:get(parts,S,#{}),
+    Line=maps:get({Author,Id},Parts,#{count => Of,level => Level,at => At,texts => #{}}),
+    case Line of
+        #{count := Of,level := Level,texts := Texts} when map_size(Texts)+1=:=Of,not is_map_key(N,Texts) ->
+            Whole=iolist_to_binary([T || {_,T} <- lists:sort(maps:to_list(Texts#{N => Text}))]),
+            on_info({chat_line,Author,Id,Whole,Level,At},S#{parts => maps:remove({Author,Id},Parts)});
+        #{count := Of,level := Level,texts := Texts} ->
+            {noreply,S#{parts => keep_parts({Author,Id},Line#{texts := Texts#{N => Text}},Parts)}};
+        _ -> {noreply,S}
     end;
 %% Privileges affect everyone, so each signed change is shown to everyone.
 %% A request waits for an answer from a Device that can give rights.
@@ -159,14 +182,42 @@ terminate(_,_) ->
     case Other=:=[] andalso (Default=:=undefined orelse Default=:=self()) of
         true -> logger:remove_handler(ba_chat);false -> ok end,ok.
 
-publish(Text,S) ->
+publish(Text,Level,S) ->
     Id=binary:encode_hex(crypto:strong_rand_bytes(16)),
     {Pub,_}=ba_authentication:identity(),Self=binary:encode_hex(Pub),
     case ba_session:published_status() of
         #{state := authorized} ->
-            ba_gossip:observe(session,<<"chat:",Id/binary>>,#{<<"text">> => Text}),
-            {ok,add(Id,Self,Text,erlang:system_time(second),S)};
+            Value=case Level of debug -> #{<<"level">> => <<"debug">>};message -> #{} end,
+            {Max,_}=ba_gossip_record:chat_limits(),
+            case parts(Text,Max) of
+                [_] -> ba_gossip:observe(session,<<"chat:",Id/binary>>,Value#{<<"text">> => Text});
+                Parts ->
+                    Of=length(Parts),
+                    [ba_gossip:observe(session,<<"chat:",Id/binary,":",(integer_to_binary(N))/binary>>,
+                        Value#{<<"text">> => Part,<<"of">> => Of}) || {N,Part} <- lists:enumerate(Parts)]
+            end,
+            {ok,line(Id,Self,Text,Level,erlang:system_time(second),S)};
         _ -> {{error,no_authorized_membership},S}
+    end.
+%% Text cut into parts of at most Max bytes, never inside a character.
+parts(Text,Max) -> parts(Text,Max,<<>>,[]).
+parts(<<>>,_,Part,Acc) -> lists:reverse([Part|Acc]);
+parts(<<C/utf8,Rest/binary>>,Max,Part,Acc) ->
+    Char= <<C/utf8>>,
+    case byte_size(Part)+byte_size(Char)>Max of
+        true -> parts(Rest,Max,Char,[Part|Acc]);
+        false -> parts(Rest,Max,<<Part/binary,Char/binary>>,Acc)
+    end.
+%% At most 64 lines wait for parts; the oldest goes first.
+keep_parts(Key,Line,Parts) when map_size(Parts)<64 orelse is_map_key(Key,Parts) -> Parts#{Key => Line};
+keep_parts(Key,Line,Parts) ->
+    {_,Oldest}=lists:min([{At,K} || {K,#{at := At}} <- maps:to_list(Parts)]),
+    (maps:remove(Oldest,Parts))#{Key => Line}.
+line(Id,Author,Text,message,At,#{messages := M}=S) -> S#{messages := add(Id,Author,Text,At,M)};
+line(Id,Author,Text,debug,At,#{debug := D}=S) ->
+    case lists:any(fun(E) -> maps:get(id,E)=:=Id andalso maps:get(sender,E)=:=Author end,D) of
+        true -> S;
+        false -> S#{debug := lists:sublist([#{id => Id,sender => Author,text => Text,time => At,level => debug}|D],100)}
     end.
 add(Id,Peer,Text,At,S) ->
     case lists:any(fun(M) -> maps:get(id,M)=:=Id andalso maps:get(sender,M)=:=Peer end,S) of

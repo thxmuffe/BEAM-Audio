@@ -38,3 +38,33 @@ visible_notices() ->
     ?assert(lists:member({<<"I">>,<<"can now go on air">>},debug_texts(S10))),
     ?assertNot(lists:member({<<"I">>,<<"is online">>},debug_texts(S10))),
     ?assert(lists:all(fun(E) -> maps:get(level,E)=:=debug end,maps:get(debug,S10))).
+
+%% A long line goes in parts of at most 800 bytes, never cut inside a character.
+parts_test() ->
+    Text=binary:copy(<<"ä"/utf8>>,500),
+    Parts=ba_chat:parts(Text,800),
+    ?assertEqual(2,length(Parts)),
+    ?assert(lists:all(fun(P) -> byte_size(P)=<800 andalso is_binary(unicode:characters_to_binary(P)) end,Parts)),
+    ?assertEqual(Text,iolist_to_binary(Parts)),
+    ?assertEqual([<<"short">>],ba_chat:parts(<<"short">>,800)).
+
+%% Parts arrive in any order; the line is shown once, whole, when all are in.
+%% A debug line goes to the debug entries; a part that disagrees is dropped.
+long_and_debug_lines_test() ->
+    {ok,Graph}=ba_local_graph:start_link(),
+    try
+        Id=binary:copy(<<"C">>,32),
+        S0=#{messages => [],debug => [],present => [],privileges => undefined},
+        S1=step({chat_part,<<"A">>,Id,2,2,<<"world">>,message,1},S0),
+        ?assertEqual([],texts(S1)),
+        S2=step({chat_part,<<"A">>,Id,2,3,<<"other">>,message,1},S1),
+        S3=step({chat_part,<<"A">>,Id,1,2,<<"hello ">>,message,1},S2),
+        ?assertEqual([{<<"A">>,<<"hello world">>}],texts(S3)),
+        ?assertEqual(#{},maps:get(parts,S3)),
+        S4=step({chat_part,<<"A">>,Id,1,2,<<"hello ">>,message,1},S3),
+        ?assertEqual(#{Id => [1]},maps:map(fun(_,#{texts := T}) -> maps:keys(T) end,
+            maps:from_list([{I,V} || {{_,I},V} <- maps:to_list(maps:get(parts,S4))]))),
+        S5=step({chat_line,<<"A">>,binary:copy(<<"D">>,32),<<"AI · claude: hi">>,debug,2},S3),
+        ?assertEqual([{<<"A">>,<<"hello world">>}],texts(S5)),
+        ?assertEqual([{<<"A">>,<<"AI · claude: hi">>}],debug_texts(S5))
+    after unlink(Graph),exit(Graph,shutdown) end.

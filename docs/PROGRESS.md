@@ -6,6 +6,26 @@ the [five-Device hardware check](PLAN.md#five-simultaneous-broadcasts--2026-12-2
 remain pending. No new per-channel compensation or live `/sync` command
 was implemented in this work.
 
+## Chat: long lines in parts, assistant replies as debug lines — 2026-12-22
+
+- **Long lines.** A Chat line may now be up to 12800 bytes. One that does not
+  fit one gossip record (800 bytes of text) goes as numbered parts,
+  `chat:<id>:<n>`, at most 16, each saying how many there are, cut only between
+  characters. Receivers keep parts until all have arrived (at most 64 lines
+  waiting) and then show one message. The web composer allows 12800 bytes.
+- **Debug lines.** `send` takes `level: debug`: the line is shown only on
+  Devices with debug messages on and is never run as a command.
+- **Assistant replies.** The page posts each assistant reply as a debug line,
+  `AI · <provider>: …`, cut to fit; the owner's questions are not posted.
+  `/ai post off|on` switches it, and the listening notice says which.
+  Debug lines never reach an assistant, so two cannot answer each other.
+
+Checked: 493 unit tests (parts cut and joined in any order, a mismatched part
+dropped, a full debug part still fits one record, bad part topics refused);
+110 web tests (replies posted, `/ai post off`, a failed post never shows as a
+failed answer, cutting to 12800 bytes); new CLI test `cli-chat-lines` and
+`assistant-tools`; layer and naming checks.
+
 ## Device API: one table — 2026-12-22
 
 Every command was named three times: the list an app window may send, 60

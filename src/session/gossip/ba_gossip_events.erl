@@ -40,11 +40,10 @@ deliver(#{topic := <<"ban">>}) -> ok;
 deliver(#{author := A,topic := <<"chat:",Id/binary>>,
           value := #{<<"text">> := Text,<<"level">> := <<"trace">>,<<"trace">> := Trace},revision := R}) ->
     trace_line(A,Id,Text,R,Trace);
-deliver(#{author := A,topic := <<"chat:",Id/binary>>,value := #{<<"text">> := Text},revision := R}) ->
-    case ba_session_scope:whereis(ba_chat) of
-        undefined -> ok;
-        Chat -> Chat ! {chat_line,A,Id,Text,R div 1000},ok
-    end;
+deliver(#{author := A,topic := <<"chat:",Id:32/binary,":",N/binary>>,value := #{<<"text">> := Text,<<"of">> := Of}=V,revision := R}) ->
+    chat({chat_part,A,Id,binary_to_integer(N),Of,Text,level(V),R div 1000});
+deliver(#{author := A,topic := <<"chat:",Id/binary>>,value := #{<<"text">> := Text}=V,revision := R}) ->
+    chat({chat_line,A,Id,Text,level(V),R div 1000});
 deliver(#{author := A,topic := <<"collect_request:",Id/binary>>,
           value := #{<<"kind">> := Kind,<<"expires_ms">> := Until}}) ->
     ba_quiescence:request(A,Id,ba_quiescence:decode_kind(Kind),Until);
@@ -69,6 +68,13 @@ deliver(#{author := A,topic := <<"answer:",Block/binary>>,value := V}) ->
     ba_reads:answered(A,ReadId,binary_to_integer(N),V);
 %% Every other topic belongs to a part above the session (ba_gossip_owners).
 deliver(Record) -> ba_gossip_owners:deliver(Record).
+level(#{<<"level">> := <<"debug">>}) -> debug;
+level(_) -> message.
+chat(Event) ->
+    case ba_session_scope:whereis(ba_chat) of
+        undefined -> ok;
+        Chat -> Chat ! Event,ok
+    end.
 trace_line(A,Id,Text,R,Trace) ->
     case ba_session_scope:whereis(ba_chat) of
         undefined -> ok;

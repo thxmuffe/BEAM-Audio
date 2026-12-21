@@ -84,6 +84,28 @@ target(Peer,Packet,S) -> input(reception,Peer,<<"control">>,Packet,S).
 cast(M,S) -> {noreply,Next}=ba_gossip:handle_cast(M,S),Next.
 
 %% ---- Records ----------------------------------------------------------------------
+%% A long Chat line goes as chat:<id>:<n> parts, each saying how many; a full
+%% part, a debug one, still fits one record.
+chat_parts_test() ->
+    {Session,InvKey,Ctx}=context(),
+    {Id,Key,C}=signer(Session,InvKey,Ctx),
+    Now=now_ms(),Line=binary:copy(<<"9">>,32),
+    {Max,Parts}=ba_gossip_record:chat_limits(),
+    Full=binary:copy(<<"x">>,Max),
+    Part=ba_gossip_record:sign(C,Id,Key,{Session,<<"chat:",Line/binary,":",(integer_to_binary(Parts))/binary>>,
+        #{<<"text">> => Full,<<"of">> => Parts,<<"level">> => <<"debug">>}},Now),
+    ?assertMatch({ok,#{topic := <<"chat:",_:32/binary,":16">>}},ba_gossip_record:check(Part,Ctx,Now)),
+    Debug=ba_gossip_record:sign(C,Id,Key,{Session,<<"chat:",Line/binary>>,#{<<"text">> => Full,<<"level">> => <<"debug">>}},Now),
+    ?assertMatch({ok,_},ba_gossip_record:check(Debug,Ctx,Now)),
+    [?assertError(_,ba_gossip_record:sign(C,Id,Key,{Session,Topic,Value},Now)) || {Topic,Value} <- [
+        {<<"chat:",Line/binary,":0">>,#{<<"text">> => <<"a">>,<<"of">> => 2}},
+        {<<"chat:",Line/binary,":17">>,#{<<"text">> => <<"a">>,<<"of">> => 17}},
+        {<<"chat:",Line/binary,":01">>,#{<<"text">> => <<"a">>,<<"of">> => 2}},
+        {<<"chat:",Line/binary,":1">>,#{<<"text">> => <<"a">>}},
+        {<<"chat:",Line/binary,":1">>,#{<<"text">> => <<"a">>,<<"of">> => 1}},
+        {<<"chat:",Line/binary>>,#{<<"text">> => <<"a">>,<<"level">> => <<"loud">>}},
+        {<<"chat:",Line/binary>>,#{<<"text">> => binary:copy(<<"x">>,Max+1)}}]].
+
 promises_are_about_their_author_and_observations_about_the_session_test() ->
     {Session,InvKey,Ctx}=context(),
     {Id,Key,C}=signer(Session,InvKey,Ctx),

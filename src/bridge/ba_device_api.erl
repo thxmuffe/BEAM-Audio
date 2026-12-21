@@ -65,7 +65,8 @@ commands() -> [
          {<<"incarnation">>,<<"string">>,required,<<"The broadcast's incarnation from the snapshot.">>}]},
     %% ---- Chat
     {send,window,action,<<"Post a message to the Session's Chat, seen by everyone and their assistants. /calibrate starts a calibration round with the neighbours.">>,
-        [{<<"text">>,<<"string">>,required,<<"The message.">>}]},
+        [{<<"text">>,<<"string">>,required,<<"The message, up to 12800 bytes; a long one goes in parts.">>},
+         {<<"level">>,<<"string">>,optional,<<"debug: shown only on Devices with debug lines on, never run as a command. Default: a message for everyone.">>}]},
     %% ---- People and rights
     {request_privilege,window,action,<<"Ask for a privilege for this Device.">>,
         [{<<"privilege">>,<<"string">>,required,<<"grant, on_air or ban.">>}]},
@@ -260,6 +261,7 @@ command(playback_step,#{<<"device">> := Peer,<<"direction">> := Direction,<<"inc
     ba_playback_control:request(Peer,Direction,Inc);
 
 %% Chat
+command(send,#{<<"text">> := Text,<<"level">> := <<"debug">>}) when is_binary(Text) -> ba_chat:send(Text,debug);
 command(send,#{<<"text">> := Text}) when is_binary(Text) -> ba_chat_command:submit(Text);
 
 %% People and rights

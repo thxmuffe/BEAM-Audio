@@ -1,7 +1,7 @@
 %% Signed record format and topic rules. No process or transport state.
 -module(ba_gossip_record).
 -export([sign/5,check/3,topic/1,priority/1,alive/3,alive/4,valid_time/2,delivery/1,forwarding/1,retained/1]).
--export([decision/1,new/5,live/4]).
+-export([decision/1,new/5,live/4,chat_limits/0]).
 -export_type([decision/0,kind/0,subject/0,delivery/0,forwarding/0,definition/0,gossip_record/0]).
 -type gossip_record() :: #{author := binary(),subject := binary(),topic := binary(),
                     value := term(),revision := integer()}.
@@ -32,10 +32,12 @@
 -define(SKEW_MS,300000).
 %% Every record fits one datagram (PLAN 4c step 2): a signed record of at most
 %% this many bytes, sealed alone in a records message, stays under the limit.
-%% Nothing is split, by gossip or by IP; each topic keeps its values within it.
+%% Gossip and IP split nothing; a long Chat line is several records (ba_chat). Each topic keeps its values within it.
 -define(RECORD_MAX,1090).
 %% Within it: a chat line's text, and a path promise's candidates in all.
 -define(CHAT_MAX,800).
+%% A longer line goes as numbered parts of at most CHAT_MAX each.
+-define(CHAT_PARTS,16).
 -define(PATH_CANDIDATES,640).
 -define(SEARCH_MS,20000).
 -define(NEIGHBOUR_REQUEST_MS,8000).
@@ -168,6 +170,12 @@ topic(<<"ban">>) -> #{kind => ban,subject => device,lifetime => infinity,remembe
 topic(<<"chat:",Id/binary>>) when byte_size(Id)=:=32 ->
     true=ba_hex:valid(Id,32),
     #{kind => chat,subject => session,lifetime => 3600000,check => fun chat/1};
+%% One part of a longer line: chat:<id>:<n>, n from 1; each part says how many
+%% there are (of), and Devices show the line once all have arrived (ba_chat).
+topic(<<"chat:",Id:32/binary,":",N/binary>>) when byte_size(N)>0,byte_size(N)=<2 ->
+    true=ba_hex:valid(Id,32),Part=binary_to_integer(N),
+    true=Part>=1 andalso Part=<?CHAT_PARTS andalso N=:=integer_to_binary(Part),
+    #{kind => chat,subject => session,lifetime => 3600000,check => fun chat_part/1};
 %% A Device's direct path to one neighbour: its ICE credentials and candidates,
 %% and the neighbour's agent they answer (ba_direct_path). The newest one stands.
 topic(<<"path">>) -> #{kind => path,subject => device,lifetime => 60000,delivery => setup,check => fun path/1};
@@ -254,6 +262,12 @@ wish_forwarding(<<"response_setting">>) -> always;
 wish_forwarding(_) -> until_handled.
 chat(#{<<"text">> := Text,<<"level">> := <<"trace">>,<<"trace">> := Trace}=V) when map_size(V)=:=3 ->
     ok=chat(#{<<"text">> => Text}),ok=ba_trace:validate(Trace);
+%% A debug line: shown only on Devices with debug lines on.
+chat(#{<<"level">> := <<"debug">>}=V) when map_size(V)=:=2 -> chat(maps:remove(<<"level">>,V));
 chat(#{<<"text">> := Text}=V) when map_size(V)=:=1,is_binary(Text),byte_size(Text)>0,byte_size(Text)=<?CHAT_MAX ->
     true=is_list(unicode:characters_to_list(Text)),ok.
+chat_part(#{<<"of">> := Of}=V) when is_integer(Of),Of>=2,Of=<?CHAT_PARTS,not is_map_key(<<"trace">>,V) ->
+    chat(maps:remove(<<"of">>,V)).
+%% {bytes in one record's text, most parts in a line}.
+chat_limits() -> {?CHAT_MAX,?CHAT_PARTS}.
 

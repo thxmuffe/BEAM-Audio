@@ -59,7 +59,7 @@ live, independent of saving across restarts.
 | publication, privileges | River | Author's latest declaration |
 | session_name, response_setting, ban | River | Decisions about a Session or Device |
 | response, delays, kept | River | Measurements, summary, evidence about a specific revision |
-| chat | River | One record per message ID for an hour |
+| chat | River | One record per message ID for an hour; a longer line is up to 16 numbered parts (`chat:<id>:<n>`), shown once all have arrived |
 | wish | River | Privilege requests propagate until handled. Setting requests propagate normally |
 | privilege | River | Decision about a named Device |
 | playback_step, playback_result | River | Targeted action and result, retained for 30 and 60 seconds respectively |

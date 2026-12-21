@@ -164,7 +164,8 @@ Gemini's remaining notes (below, "Later") are done inside steps 2 and 3.
 Next type `/ai` in the rebuilt native app. From a second Device ask for the
 Session graph, compare it with Network, then request calibration and check
 the last saved round against Space. Verify a refusing neighbour stays out.
-Check that `/ai stop` ends listening and replies stay local.
+Check that `/ai stop` ends listening, that replies show as debug lines on
+another Device with debug on, and that `/ai post off` keeps them local.
 Check local Ollama separately with `/ai models`.
 Next manual check — rebuild the Mac app and try `/ai login`, a question,
 `/ai devices`, an approved and a declined `/ai inspect 1`, then `/ai logout`.
