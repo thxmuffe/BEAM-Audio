@@ -160,7 +160,7 @@ spec(Root) ->
           "device" => Device(fun inspect_device/1,[]),
           "session" => Device(fun inspect_session/1,[#{name => sessionid,long => "-sessionid",type => string,required => true}])}},
       "get" => #{commands => #{
-          "methods" => #{handler => fun(_) -> emit(ba_device_api:methods()) end},
+          "methods" => #{handler => fun(_) -> emit(ba_device_api:methods(owner)) end},
           "devices" => Device(fun(A) -> R=request(one_name(A),#{<<"method">> => <<"session_devices">>}),emit(maps:get(<<"result">>,R)) end,[]),
           "web" => Device(fun(A) ->
               R=request(one_name(A),#{<<"method">> => <<"snapshot">>}),
@@ -689,7 +689,7 @@ call_device(A) ->
     case byte_size(Data)=<16384 of true -> ok;false -> fail(2,<<"Device API JSON requests are limited to 16 KiB.">>) end,
     Command=try json:decode(Data) of
         #{<<"method">> := Method}=R when is_binary(Method) ->
-            case lists:member(Method,ba_device_api:methods()) andalso not maps:is_key(<<"instance">>,R) of
+            case lists:member(Method,ba_device_api:methods(owner)) andalso not maps:is_key(<<"instance">>,R) of
                 true -> R;
                 false -> fail(2,<<"Use a public Device method from 'beamaudio get methods'; instance credentials are managed by the CLI.">>)
             end;

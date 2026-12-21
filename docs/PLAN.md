@@ -143,6 +143,22 @@ held).
 
 Gemini's remaining notes (below, "Later") are done inside steps 2 and 3.
 
+**Polish, for reading** (2026-12-21, one step at a time):
+1. done 2026-12-22: the Device API is one table (`ba_device_api:commands/0`
+   and `ba_maintenance_api:commands/0`): each command once, with who may
+   send it (`window`, `host`, `owner`), read or action, what it does and its
+   parameters. The bridges' gates, the CLI and the /ai assistant's index
+   come from it; methods are atoms past the edge; handlers follow in the
+   table's order.
+2. Gossip's public face: the record store, delivery styles and kept
+   promises as their own modules behind a small front; `response_setting`
+   moves to streams.
+3. A shared helper for the CLI integration tests, so each reads as its
+   scenario.
+4. `engine.cpp`: the commands from Erlang, the real-time path and the
+   engine's state apart.
+5. The CLI Monitor: collecting apart from drawing.
+
 ## Private assistant in native OpenSound Chat
 
 Next type `/ai` in the rebuilt native app. From a second Device ask for the

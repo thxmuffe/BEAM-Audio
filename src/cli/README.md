@@ -262,9 +262,10 @@ scope, or pass a scope ID from `list_sessions` to select it explicitly.
 
 The existing owner-local socket, instance check, Session router and Device
 argument/privilege/consent validation are reused. A new command declared by
-`ba_device_api:methods/0` is automatically callable without another CLI parser
-or wrapper. The API dispatcher in `src/bridge/ba_device_api.erl` defines
-its arguments. This is a JSON adapter to that API, not reflection over Erlang
+`ba_device_api:commands/0` is automatically callable without another CLI parser
+or wrapper. That table lists each command once, with who may send it (app
+window, native host, or the CLI only), whether it reads or acts, what it does
+and its parameters; the handlers follow it in the same order. This is a JSON adapter to that API, not reflection over Erlang
 exports, `apply`, eval or Distributed Erlang. Process creation/stop/kill keep
 their existing lifecycle commands. Convenience commands remain available.
 

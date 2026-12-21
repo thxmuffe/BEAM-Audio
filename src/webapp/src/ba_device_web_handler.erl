@@ -115,7 +115,7 @@ command(Command,Req,State) ->
     end.
 
 allowed(#{<<"method">> := Method}=Command) ->
-    not maps:is_key(<<"instance">>,Command) andalso lists:member(Method,ba_device_api:client_methods());
+    not maps:is_key(<<"instance">>,Command) andalso lists:member(Method,ba_device_api:methods(window));
 allowed(_) -> false.
 
 dispatch(_,Req,#{mode := preview}) ->

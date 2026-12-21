@@ -21,7 +21,7 @@ refused_test() ->
 %% Every command in the index is one the app's window may send.
 index_test() ->
     Methods=[M || {M,_,_,_} <- ba_assistant_tools:index()],
-    ?assertEqual([],Methods--ba_device_api:client_methods()),
+    ?assertEqual([],Methods--ba_device_api:methods(window)),
     ?assertEqual(length(Methods),length(lists:usort(Methods))),
     #{<<"instructions">> := I,<<"tools">> := [_,_]}=ba_assistant_tools:spec(),
     [?assertNotEqual(nomatch,binary:match(I,<<"- ",M/binary," (">>)) || M <- Methods].

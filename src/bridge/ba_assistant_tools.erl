@@ -13,94 +13,16 @@
 -type kind() :: read | action.
 -type param() :: {binary(),binary(),required | optional,binary()}.
 
-%% {Method, Kind, What it does, Parameters}. Left out: assistant_spec and
-%% assistant_tool themselves, and invitation, whose link lets anyone join.
+%% {Method, Kind, What it does, Parameters}: the app window's commands from
+%% the Device API's table (ba_device_api:commands/0), but these. The
+%% invitation's link lets anyone join; the assistant's own two would let it
+%% call itself.
+-define(NOT_FOR_THE_ASSISTANT,[invitation,assistant_spec,assistant_tool]).
+
 -spec index() -> [{binary(),kind(),binary(),[param()]}].
-index() -> [
-    %% The Session as this Device sees it
-    {<<"snapshot">>,read,<<"This Device's whole state: Session, members, privileges, audio, settings, requests.">>,[]},
-    {<<"list_sessions">>,read,<<"The Session tabs open on this Device.">>,[]},
-    {<<"connection_graph">>,read,<<"This Device's own neighbour links and streams.">>,[]},
-    {<<"session_connection_graph">>,read,<<"Neighbour links and audio streams of the whole Session.">>,
-        [{<<"t_max_ms">>,<<"integer">>,optional,<<"Longest wait, up to 120000.">>},
-         {<<"max_devices">>,<<"integer">>,optional,<<"Stop once this many Devices answered.">>}]},
-    {<<"session_connection_graph_so_far">>,read,<<"What the last Session graph collection has received so far.">>,[]},
-    {<<"session_graph_watch">>,read,<<"Read the watched Session graph and renew the watch.">>,
-        [{<<"interval_ms">>,<<"integer">>,required,<<"How often Devices report.">>},
-         {<<"lease_ms">>,<<"integer">>,required,<<"How long the watch lasts, up to 120000.">>}]},
-    {<<"measurements">>,read,<<"This Device's live measurements (needs Inspect allowed here).">>,
-        [{<<"action">>,<<"string">>,optional,<<"status (default), start or stop.">>},
-         {<<"interval_ms">>,<<"integer">>,optional,<<"Sampling interval for start.">>}]},
-    {<<"audio_diagnostics">>,read,<<"Audio diagnostic options and readings.">>,
-        [{<<"options">>,<<"object">>,optional,<<"Which diagnostics to read.">>}]},
-    {<<"calibration_results">>,read,<<"The last calibration rounds this Device has, with arrivals, offsets and failures.">>,[]},
-    {<<"inspect">>,read,<<"Read another Device's capabilities, state or log, under that Device's Inspect policy.">>,
-        [{<<"device">>,<<"string">>,required,<<"Device ID (64 hex).">>},
-         {<<"state">>,<<"boolean">>,optional,<<"true reads its state.">>},
-         {<<"log">>,<<"string">>,optional,<<"A log name to read instead.">>}]},
-    {<<"ui_get">>,read,<<"Which page this Device's window shows.">>,[]},
-    %% This Device's audio
-    {<<"audio_control">>,action,<<"Turn this Device's broadcast (on air), microphone or speaker on or off.">>,
-        [{<<"control">>,<<"string">>,required,<<"broadcast, microphone or speaker.">>},
-         {<<"enabled">>,<<"boolean">>,required,<<"On or off.">>}]},
-    {<<"microphone_live">>,action,<<"Open or close the microphone right now.">>,
-        [{<<"enabled">>,<<"boolean">>,required,<<"Open or closed.">>}]},
-    {<<"speaker_mute">>,action,<<"Mute or unmute this Device's speaker.">>,
-        [{<<"muted">>,<<"boolean">>,required,<<"Muted or not.">>}]},
-    {<<"offset">>,action,<<"Set the Session's Response time (needs the right to change it).">>,
-        [{<<"offset_ms">>,<<"integer">>,required,<<"Response time in ms.">>}]},
-    {<<"playback_step">>,action,<<"Ask an on-air Device to go to the previous or next track, or pause.">>,
-        [{<<"device">>,<<"string">>,required,<<"Device ID.">>},
-         {<<"direction">>,<<"string">>,required,<<"previous, next or playpause.">>},
-         {<<"incarnation">>,<<"string">>,required,<<"The broadcast's incarnation from the snapshot.">>}]},
-    %% Chat
-    {<<"send">>,action,<<"Post a message to the Session's Chat, seen by everyone and their assistants. /calibrate starts a calibration round with the neighbours.">>,
-        [{<<"text">>,<<"string">>,required,<<"The message.">>}]},
-    %% People and rights
-    {<<"request_privilege">>,action,<<"Ask for a privilege for this Device.">>,
-        [{<<"privilege">>,<<"string">>,required,<<"grant, on_air or ban.">>}]},
-    {<<"grant_privilege">>,action,<<"Give a Device a privilege.">>,
-        [{<<"device">>,<<"string">>,required,<<"Device ID.">>},{<<"privilege">>,<<"string">>,required,<<"grant, on_air or ban.">>}]},
-    {<<"take_privilege">>,action,<<"Take a privilege from a Device.">>,
-        [{<<"device">>,<<"string">>,required,<<"Device ID.">>},{<<"privilege">>,<<"string">>,required,<<"grant, on_air or ban.">>}]},
-    {<<"decline_privilege">>,action,<<"Decline a Device's privilege request.">>,
-        [{<<"device">>,<<"string">>,required,<<"Device ID.">>},{<<"privilege">>,<<"string">>,required,<<"grant, on_air or ban.">>}]},
-    {<<"ban_device">>,action,<<"Ban a Device from the Session, or unban it.">>,
-        [{<<"device">>,<<"string">>,required,<<"Device ID.">>},{<<"banned">>,<<"boolean">>,required,<<"Ban or unban.">>}]},
-    {<<"exclude">>,action,<<"Stop or resume talking to a Device from this Device only.">>,
-        [{<<"device">>,<<"string">>,required,<<"Device ID.">>},{<<"excluded">>,<<"boolean">>,required,<<"Exclude or not.">>}]},
-    {<<"forget_device">>,action,<<"Forget a Device here; a live one may come back.">>,
-        [{<<"device">>,<<"string">>,required,<<"Device ID.">>}]},
-    %% This Device's settings
-    {<<"policy">>,action,<<"Set how this Device answers a kind of request.">>,
-        [{<<"key">>,<<"string">>,required,<<"speaker, microphone, broadcast, inspect, calibrate_speaker, calibrate_microphone, on_air_requests, rights_requests, location, playback_control, calibration or dsp.">>},
-         {<<"value">>,<<"string">>,required,<<"always, ask or no.">>}]},
-    {<<"capability">>,action,<<"Allow or refuse one of this Device's capabilities.">>,
-        [{<<"capability">>,<<"string">>,required,<<"speaker, microphone, broadcast, inspect, calibrate_speaker or calibrate_microphone.">>},
-         {<<"enabled">>,<<"boolean">>,required,<<"Allowed or not.">>}]},
-    {<<"answer_consent">>,action,<<"Answer a pending request in this Device's Requests.">>,
-        [{<<"key">>,<<"string">>,required,<<"What it asks for (a capability or playback_control).">>},
-         {<<"allow">>,<<"boolean">>,required,<<"Allow or decline.">>},
-         {<<"id">>,<<"string">>,optional,<<"The request's id, for playback_control.">>}]},
-    {<<"auto_accept">>,action,<<"Accept requests without asking.">>,[{<<"enabled">>,<<"boolean">>,required,<<"On or off.">>}]},
-    {<<"auto_grant">>,action,<<"Grant privilege requests without asking.">>,[{<<"enabled">>,<<"boolean">>,required,<<"On or off.">>}]},
-    {<<"preset">>,action,<<"Apply a settings preset.">>,
-        [{<<"name">>,<<"string">>,required,<<"no_control, friendly, tight or advanced.">>}]},
-    {<<"undo">>,action,<<"Undo the last settings change.">>,[]},
-    {<<"redo">>,action,<<"Redo the last undone settings change.">>,[]},
-    {<<"debug">>,action,<<"Show or hide debug lines in Chat.">>,[{<<"enabled">>,<<"boolean">>,required,<<"On or off.">>}]},
-    {<<"ui_set">>,action,<<"Change the page this Device's window shows.">>,
-        [{<<"key">>,<<"string">>,required,<<"view.">>},{<<"value">>,<<"string">>,required,<<"home, chat, contacts, share or settings.">>}]},
-    %% Sessions
-    {<<"rename_session">>,action,<<"Rename the Session (needs the right to).">>,[{<<"name">>,<<"string">>,required,<<"New name.">>}]},
-    {<<"join_session">>,action,<<"Join a Session with an invitation link.">>,[{<<"invitation">>,<<"string">>,required,<<"The link.">>}]},
-    {<<"leave_session">>,action,<<"Leave the current Session.">>,[]},
-    {<<"create_session">>,action,<<"Create a new Session here.">>,
-        [{<<"name">>,<<"string">>,required,<<"Its name.">>},{<<"receptions">>,<<"array">>,required,<<"Reception addresses; [] for none.">>}]},
-    {<<"new_session">>,action,<<"Open a new, empty Session tab.">>,[]},
-    {<<"close_session">>,action,<<"Close a Session tab (leaving that Session).">>,
-        [{<<"session">>,<<"string">>,required,<<"The tab's id from list_sessions.">>}]},
-    {<<"forget_saved_session">>,action,<<"Forget a saved Session.">>,[{<<"entry">>,<<"string">>,required,<<"The saved Session's id.">>}]}].
+index() ->
+    [{atom_to_binary(Name),Kind,What,Params} || {Name,window,Kind,What,Params} <- ba_device_api:commands(),
+        not lists:member(Name,?NOT_FOR_THE_ASSISTANT)].
 
 %% For the page: the instructions and the two tools, in a neutral form that
 %% each provider turns into its own (name, description, JSON schema).

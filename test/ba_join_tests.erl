@@ -176,7 +176,7 @@ idle_and_lifecycle() ->
     end_session().
 
 bridge_json_protocol() ->
-    %% The bridge takes the page's commands (ba_device_api:client_methods/0) and refuses the rest.
+    %% The bridge takes the page's commands (ba_device_api:methods(window)) and refuses the rest.
     %% Saved Devices and groups no longer exist; their old commands are refused.
     [begin
         Refused = json:decode(ba_bridge:request(json:encode(#{method => M, request_id => <<"r0">>}))),

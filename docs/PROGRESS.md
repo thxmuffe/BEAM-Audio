@@ -6,6 +6,32 @@ the [five-Device hardware check](PLAN.md#five-simultaneous-broadcasts--2026-12-2
 remain pending. No new per-channel compensation or live `/sync` command
 was implemented in this work.
 
+## Device API: one table — 2026-12-22
+
+Every command was named three times: the list an app window may send, 60
+handler clauses matching the method as text, and the /ai assistant's index.
+Now `ba_device_api:commands/0` lists each once as `{name, who may send it,
+read or action, what it does, parameters}`; `ba_maintenance_api:commands/0`
+adds the CLI-only measurement and test commands in the same shape.
+
+- Who may send it: `window` (app windows and the web page), `host` (the
+  app's native host: network, background, engine restart) and `owner` (the
+  CLI only). Each may send its own and those below: `methods/1`. The app
+  bridge, the web bridge and the CLI ask it instead of keeping lists.
+- The method becomes an atom once, at the edge; handlers are
+  `command(ban_device, #{...})`, grouped as the table is.
+- The /ai assistant's index is the window's commands minus three
+  (`invitation`, and its own two), so a new app command reaches it with a
+  description.
+- New `ba_device_api_tests`: names are unique and well formed; each caller's
+  set holds the one below; every command in the table has a handler clause
+  (read from the compiled module), so table and handlers cannot drift apart.
+
+The method lists for window, host, CLI and the assistant were compared with
+the old ones and are the same. Checked: 490 unit tests; web bridge tests;
+CLI tests `assistant-tools`, `cli-config`, `cli-defaults`, `cli-synth-tones`
+(maintenance commands) and `session-privileges`; layer and naming checks.
+
 ## Mix level: equal power and a limiter — 2026-12-21
 
 With several broadcasts on air, a listener divided full scale by their count

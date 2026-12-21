@@ -1,27 +1,55 @@
 %% Maintenance: owner-local measurement and test commands, for the CLI and
 %% system tests: recording this Device's speaker, playing and analysing synth
 %% signals, one local calibration round, the output correction, native stream
-%% statistics and fault injection. Never client methods: apps and web pages cannot send
-%% them. ba_device_api hands these methods here.
+%% statistics and fault injection. The CLI only: apps and web pages cannot
+%% send them. ba_device_api lists them with its own and hands them here.
 -module(ba_maintenance_api).
--export([methods/0,command/1]).
+-export([commands/0,command/2]).
 
-methods() ->
-    [<<"record_speaker">>,<<"record_speaker_stop">>,<<"calibrate_local">>,<<"synth_tones">>,<<"synth_sweep">>,<<"analyse_tones">>,<<"analyse_sweep">>,<<"analysis_result">>,<<"output_correction">>,<<"audio_streams">>,<<"audio_devices">>,<<"test_clock_shift">>,<<"interrupt_audio">>].
+-spec commands() -> [ba_device_api:command()].
+commands() -> [
+    {record_speaker,owner,action,<<"Write this Device's speaker mix to a float WAV (and Path.json when stopped).">>,
+        [{<<"path">>,<<"string">>,required,<<"An absolute path.">>}]},
+    {record_speaker_stop,owner,action,<<"Stop recording the speaker mix.">>,[]},
+    {calibrate_local,owner,action,<<"One local calibration round; its channel pairs through analysis_result.">>,[]},
+    {synth_tones,owner,action,<<"A random tone sequence from the broadcast's synth; replies its start and tones.">>,
+        [{<<"ms">>,<<"integer">>,optional,<<"Length, 100 to 60000; 4000 by default.">>},
+         {<<"session_ns">>,<<"integer">>,optional,<<"Session time to start at; 500 ms from now by default.">>}]},
+    {synth_sweep,owner,action,<<"An exponential sine sweep from the broadcast's synth; replies its start.">>,
+        [{<<"f1">>,<<"integer">>,optional,<<"From, Hz; 20 by default.">>},{<<"f2">>,<<"integer">>,optional,<<"To, Hz; 20000 by default.">>},
+         {<<"ms">>,<<"integer">>,optional,<<"Length; 4000 by default.">>},
+         {<<"session_ns">>,<<"integer">>,optional,<<"Session time to start at; 500 ms from now by default.">>}]},
+    {analyse_tones,owner,action,<<"Start finding synth_tones' sequence in a recording; replies the analysis id.">>,
+        [{<<"path">>,<<"string">>,required,<<"The recording.">>},{<<"tones">>,<<"array">>,required,<<"As synth_tones replied.">>},
+         {<<"session_ns">>,<<"integer">>,required,<<"Its start, as synth_tones replied.">>}]},
+    {analyse_sweep,owner,action,<<"Start measuring a sweep's impulse response in a recording; replies the analysis id.">>,
+        [{<<"path">>,<<"string">>,required,<<"The recording.">>},{<<"session_ns">>,<<"integer">>,required,<<"Its start.">>},
+         {<<"f1">>,<<"integer">>,optional,<<"As synth_sweep replied.">>},{<<"f2">>,<<"integer">>,optional,<<"As synth_sweep replied.">>},
+         {<<"ms">>,<<"integer">>,optional,<<"As synth_sweep replied.">>}]},
+    {analysis_result,owner,read,<<"Wait for an analysis to finish and reply its result.">>,
+        [{<<"id">>,<<"string">>,required,<<"The analysis id.">>},{<<"timeout_ms">>,<<"integer">>,optional,<<"30000 by default.">>}]},
+    {output_correction,owner,action,<<"Read, or with ms set, how much later than its platform says this Device's speaker plays.">>,
+        [{<<"ms">>,<<"number">>,optional,<<"The correction; negative is earlier.">>}]},
+    {audio_streams,owner,read,<<"The native engine's stream statistics, with route decisions.">>,[]},
+    {audio_devices,owner,read,<<"The audio devices the engine sees.">>,[]},
+    {test_clock_shift,owner,action,<<"Test hook: move the engine's clock map by ms, then read UTC again.">>,
+        [{<<"ms">>,<<"integer">>,required,<<"How far.">>}]},
+    {interrupt_audio,owner,action,<<"Test hook: interrupt one incoming stream in native code.">>,
+        [{<<"ssrc">>,<<"integer">>,required,<<"The stream.">>},{<<"duration_ms">>,<<"integer">>,required,<<"1 to 5000.">>},
+         {<<"provider">>,<<"string">>,optional,<<"Only the connection from this Device.">>},
+         {<<"wait">>,<<"boolean">>,optional,<<"Reply once the interruption is over, with its result.">>}]}].
 
-%% Tests: write this Device's speaker mix to a float WAV (and Path.json when stopped).
-%% Owner-local only: not a client method, so apps and web pages cannot send it.
-command(#{<<"method">> := <<"record_speaker">>,<<"path">> := Path}) when is_binary(Path) ->
+command(record_speaker,#{<<"path">> := Path}) when is_binary(Path) ->
     case filename:pathtype(Path) of
         absolute -> record(#{op => record_start,path => Path});
         _ -> {error,<<"Use an absolute path.">>}
     end;
-command(#{<<"method">> := <<"record_speaker_stop">>}) -> record(#{op => record_stop});
+command(record_speaker_stop,_) -> record(#{op => record_stop});
 %% One local round. Retrieve the channel pairs through analysis_result.
-command(#{<<"method">> := <<"calibrate_local">>}) -> ba_local_calibration:start();
+command(calibrate_local,_) -> ba_local_calibration:start();
 %% A random sequence (ms long, default 4 s) from the broadcast's synth, starting
 %% at Session time session_ns, or 500 ms from now. Replies the start and the tones.
-command(#{<<"method">> := <<"synth_tones">>}=R) ->
+command(synth_tones,R) ->
     Tones=ba_synth:random_tones(case R of #{<<"ms">> := Total} when is_integer(Total),Total>=100,Total=<60000 -> Total;_ -> 4000 end),
     case ba_audio_capture:synth_play(broadcast,synth_start(R),{tones,Tones}) of
         {ok,At} -> {ok,#{session_ns => At,tones => [#{hz => Hz,ms => Ms} || {Hz,Ms} <- Tones]}};
@@ -29,13 +57,13 @@ command(#{<<"method">> := <<"synth_tones">>}=R) ->
     end;
 %% Calibration's output correction (ms, may be fractional): this Device's speaker
 %% plays that much later (negative: earlier) than its platform says. Without ms it reads it.
-command(#{<<"method">> := <<"output_correction">>,<<"ms">> := Ms}) ->
+command(output_correction,#{<<"ms">> := Ms}) ->
     case ba_audio_engine:set_output_correction(Ms) of ok -> {ok,#{ms => Ms}};Error -> Error end;
-command(#{<<"method">> := <<"output_correction">>}) -> {ok,#{ms => ba_audio_engine:output_correction_ms()}};
+command(output_correction,_) -> {ok,#{ms => ba_audio_engine:output_correction_ms()}};
 %% An exponential sine sweep (f1 to f2 Hz, default 20-20000, over ms, default
 %% 4 s) from the broadcast's synth, starting at Session time session_ns, or
 %% 500 ms from now. Replies the start and the sweep.
-command(#{<<"method">> := <<"synth_sweep">>}=R) ->
+command(synth_sweep,R) ->
     case sweep(R) of
         {ok,{sweep,F1,F2,Ms}=Sweep} ->
             case ba_audio_capture:synth_play(broadcast,synth_start(R),Sweep) of
@@ -46,18 +74,18 @@ command(#{<<"method">> := <<"synth_sweep">>}=R) ->
     end;
 %% Starts finding the synth's sequence (as synth_tones replied) in a
 %% record_speaker recording; replies at once with the analysis id.
-command(#{<<"method">> := <<"analyse_tones">>,<<"path">> := Path,<<"tones">> := Tones,<<"session_ns">> := Start})
+command(analyse_tones,#{<<"path">> := Path,<<"tones">> := Tones,<<"session_ns">> := Start})
   when is_binary(Path),is_list(Tones),is_integer(Start) ->
     analyse(Path,{tones,[{Hz,Ms} || #{<<"hz">> := Hz,<<"ms">> := Ms} <- Tones]},Start);
 %% The same for a sweep (f1, f2, ms as synth_sweep replied): its impulse response.
-command(#{<<"method">> := <<"analyse_sweep">>,<<"path">> := Path,<<"session_ns">> := Start}=R)
+command(analyse_sweep,#{<<"path">> := Path,<<"session_ns">> := Start}=R)
   when is_binary(Path),is_integer(Start) ->
     case sweep(R) of {ok,Sweep} -> analyse(Path,Sweep,Start);Error -> Error end;
 %% Waits for an analysis to finish (timeout_ms, default 30 s) and replies its result.
-command(#{<<"method">> := <<"analysis_result">>,<<"id">> := Id}=R) when is_binary(Id) ->
+command(analysis_result,#{<<"id">> := Id}=R) when is_binary(Id) ->
     ba_analysis:result(Id,maps:get(<<"timeout_ms">>,R,30000));
 %% Bounded native measurements through the same owner-local CLI API.
-command(#{<<"method">> := <<"audio_streams">>}) ->
+command(audio_streams,_) ->
     case record(#{op => stream_stats}) of
         {ok,#{speakers := Rows}=Stats} ->
             Connections=ba_stream_host:published_connections(),
@@ -69,17 +97,17 @@ command(#{<<"method">> := <<"audio_streams">>}) ->
                 inputs => [P || #{ssrc := I}=P <- Paths,I=:=maps:get(ssrc,R)]} || R <- Rows]}};
         Error -> Error
     end;
-command(#{<<"method">> := <<"audio_devices">>}) -> record(#{op => audio_devices});
+command(audio_devices,_) -> record(#{op => audio_devices});
 %% Owner-local fault injection, timed entirely in native code. Signalling,
 %% clocks, other Devices and the backup connections keep running.
 %% Test fault injection (owner-local; the engine refuses it unless started with
 %% BA_ENGINE_TEST_HOOKS): move the engine's clock map by `ms`, then read UTC again.
-command(#{<<"method">> := <<"test_clock_shift">>,<<"ms">> := Ms}) when is_integer(Ms) ->
+command(test_clock_shift,#{<<"ms">> := Ms}) when is_integer(Ms) ->
     case record(#{op => test_clock_shift,ns => Ms*1000000}) of
         {ok,_} -> ba_clock:resync(explicit),ok;
         Error -> Error
     end;
-command(#{<<"method">> := <<"interrupt_audio">>,<<"ssrc">> := Ssrc,<<"duration_ms">> := Ms}=R)
+command(interrupt_audio,#{<<"ssrc">> := Ssrc,<<"duration_ms">> := Ms}=R)
         when is_integer(Ssrc),Ssrc>=0,Ssrc=<16#ffffffff,is_integer(Ms),Ms>=1,Ms=<5000 ->
     interrupt_audio(R,Ssrc,Ms).
 
