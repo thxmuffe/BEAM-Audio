@@ -93,6 +93,7 @@ at a time:
      switching), built and tested on every platform together.
 4. **Protocols written down:** joining, stream setup, the calibration round:
    the steps and who sends what, one short page each.
+   *Done 2026-12-21:* [docs/protocols](protocols/), linked from PROTOCOLS.md.
 5. **Streams payload-agnostic:** streams talk to a payload (the audio engine
    now, video later) through one interface; then audio sits above streams
    with no upward calls. The stream host keeps only the guarantee

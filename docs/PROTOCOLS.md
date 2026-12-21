@@ -6,6 +6,11 @@ revision rules and proposed Device interface. This companion to
 collection sections were reviewed on 2026-12-16. Other sections retain the
 2026-12-09 baseline. Check the source before treating this as a specification.
 
+The steps of each protocol, who sends what, one page each:
+[joining a Session](protocols/joining.md),
+[stream setup](protocols/stream-setup.md) and
+[the calibration round](protocols/calibration.md).
+
 ## 1. Neighbour link messages
 
 A message between neighbours is built in layers.
