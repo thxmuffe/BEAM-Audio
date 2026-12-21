@@ -109,6 +109,14 @@ at a time:
    - audio specifics: the `default-output` broadcast, `audio_measurement`,
      clock resync on resume, the `receive_audio` contract name, the
      `channel` profile.
+
+   *First part done 2026-12-21:* streams reach the payload only through
+   `ba_stream_payload`, which the Device names in its application
+   environment (`stream_payload`: `ba_audio_payload`). The four known
+   upward calls are gone; the layer check now finds none. The failover
+   logic and the ICE route config, which are not audio, are
+   `ba_stream_feed` and `ba_stream_route`. What is left is the list above:
+   audio's words and decisions still inside streams.
 6. **Parts become OTP applications**, session first, each once its upward
    calls are gone.
 

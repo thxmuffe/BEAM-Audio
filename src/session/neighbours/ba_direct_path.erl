@@ -421,7 +421,7 @@ ice_options() ->
         _ -> [{if_discovery_module,ba_local_ip}|proplists:delete(if_discovery_module,Options)]
     end.
 
-%% The same STUN and TURN servers the audio engine uses (ba_audio_route). A
+%% The same STUN and TURN servers the audio engine uses (ba_stream_route). A
 %% relay carries the path when the network allows no direct one; it is offered
 %% only to a Peer an earlier try failed with (ba_reception_sup:relay_needed/1).
 ice_servers(Peer) ->

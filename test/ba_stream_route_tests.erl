@@ -1,4 +1,4 @@
--module(ba_audio_route_tests).
+-module(ba_stream_route_tests).
 -include_lib("eunit/include/eunit.hrl").
 
 %% ICE must receive the configured hostname, including when this process has
@@ -14,15 +14,15 @@ ice_server_names_reach_library_test() ->
             [#{host => <<"turn.example.invalid">>,port => 3478,username => <<"user">>,password => <<"secret">>,expires => Later},
              #{host => <<"old.example.invalid">>,port => 3478,username => <<"u">>,password => <<"p">>,expires => Later-1200}]),
         %% A relay is offered only to a Peer an earlier connection failed with.
-        ?assertEqual([],maps:get(turn,ba_audio_route:ice_config(<<"peer">>))),
+        ?assertEqual([],maps:get(turn,ba_stream_route:ice_config(<<"peer">>))),
         ok=ba_reception_sup:relay_needed(<<"peer">>),
         ?assertEqual(#{stun => [<<"stun.example.invalid">>,19302],
-            turn => [[<<"turn.example.invalid">>,3478,<<"user">>,<<"secret">>]]},ba_audio_route:ice_config(<<"peer">>)),
+            turn => [[<<"turn.example.invalid">>,3478,<<"user">>,<<"secret">>]]},ba_stream_route:ice_config(<<"peer">>)),
         application:set_env(ba_device,direct_stun_urls,[<<"stun:stun.example.invalid">>]),
-        ?assertEqual([<<"stun.example.invalid">>,3478],maps:get(stun,ba_audio_route:ice_config(<<"peer">>))),
+        ?assertEqual([<<"stun.example.invalid">>,3478],maps:get(stun,ba_stream_route:ice_config(<<"peer">>))),
         application:set_env(ba_device,direct_stun_urls,[]),
         ets:delete(ba_turn,<<"test">>),
-        ?assertEqual(#{stun => undefined,turn => []},ba_audio_route:ice_config(<<"peer">>))
+        ?assertEqual(#{stun => undefined,turn => []},ba_stream_route:ice_config(<<"peer">>))
     after
         ets:delete(ba_turn,<<"test">>),ets:delete(ba_turn_need,<<"peer">>),
         [begin ets:delete(ba_turn),ets:delete(ba_turn_need) end || Owned],
@@ -34,9 +34,9 @@ ice_server_names_reach_library_test() ->
 tunnels_are_not_part_of_the_network_test() ->
     Lan=[{"en0",[{flags,[up,broadcast,running,multicast]},{addr,{192,168,1,137}},{addr,{16#fd00,0,0,0,0,0,0,1}}]}],
     Tunnel={"utun5",[{flags,[up,pointtopoint,running,multicast]},{addr,{16#fddc,16#3cac,16#730,0,0,0,0,2}}]},
-    ?assertEqual([{192,168,1,137},{16#fd00,0,0,0,0,0,0,1}],ba_audio_route:addresses(Lan)),
-    ?assertEqual(ba_audio_route:addresses(Lan),ba_audio_route:addresses(Lan++[Tunnel])),
-    ?assertEqual([],ba_audio_route:addresses([{"en1",[{flags,[up,broadcast,multicast]},{addr,{10,0,0,2}}]}])).
+    ?assertEqual([{192,168,1,137},{16#fd00,0,0,0,0,0,0,1}],ba_stream_route:addresses(Lan)),
+    ?assertEqual(ba_stream_route:addresses(Lan),ba_stream_route:addresses(Lan++[Tunnel])),
+    ?assertEqual([],ba_stream_route:addresses([{"en1",[{flags,[up,broadcast,multicast]},{addr,{10,0,0,2}}]}])).
 
 %% The table ba_reception_sup owns, or a temporary one when it is not running.
 turn_table() ->

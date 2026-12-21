@@ -233,7 +233,7 @@ on_info({audio_input,Pid,Ssrc,Conn,Peer},S) ->
     end;
 on_info({audio_input_closed,Pid},S) -> {noreply,ba_stream_routing:remove(Pid,S)};
 on_info({ba_audio_engine,Engine,#{event := <<"duplicate_observations">>,observations := Rows}},#{feeds := _}=S) ->
-    case Engine=:=ba_session_scope:whereis(ba_audio_engine) of
+    case Engine=:=ba_stream_payload:engine() of
         true -> {noreply,ba_stream_routing:observe(Rows,S)};
         false -> {noreply,S}
     end;
@@ -242,7 +242,7 @@ on_info({ba_audio_engine,Engine,#{event := <<"input_stalled">>}=Event},S) ->
 on_info({recheck_stall,Engine,Event},S) ->
     {noreply,ba_stream_routing:check_stall(Engine,Event,S)};
 on_info({ba_audio_engine,Engine,#{event := <<"input_source">>,ssrc := Ssrc,conn := Conn}},S) ->
-    case Engine=:=ba_session_scope:whereis(ba_audio_engine) of
+    case Engine=:=ba_stream_payload:engine() of
         true -> {noreply,S#{active_inputs => (maps:get(active_inputs,S,#{}))#{Ssrc => Conn}}};
         false -> {noreply,S}
     end;

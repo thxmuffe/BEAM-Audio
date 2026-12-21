@@ -24,8 +24,8 @@ unwire(Wire) ->
         _ -> {Wire,<<>>}
     end.
 
-observe(Rows,S) -> update_feeds(fun(F,At) -> ba_audio_feed:observe(Rows,At,F) end,S).
-probe(S) -> schedule_feed_probe(update_feeds(fun ba_audio_feed:probe/2,maps:remove(feed_probe,S))).
+observe(Rows,S) -> update_feeds(fun(F,At) -> ba_stream_feed:observe(Rows,At,F) end,S).
+probe(S) -> schedule_feed_probe(update_feeds(fun ba_stream_feed:probe/2,maps:remove(feed_probe,S))).
 reset(S) -> maps:without([feeds,route_inputs],S).
 
 %% A media worker owns one neighbour connection. SSRC groups the inputs for
@@ -51,11 +51,11 @@ remove(Worker,S) ->
 %%    current primary progress on this Device without blocking other feeds.
 check_stall(Engine,#{ssrc := Ssrc,conn := Conn,primary_progress_ns := _}=Event,S) ->
     Feed=maps:get({stream,Ssrc},maps:get(feeds,S,#{}),undefined),
-    case {ba_session_scope:whereis(ba_audio_engine),Feed} of
+    case {ba_stream_payload:engine(),Feed} of
         {Engine,#{mode := standby,primary := Conn,held := Held}}
                 when is_pid(Engine),map_size(Held)>0,not is_map_key(retry,Feed) ->
             Checks=maps:get(stall_checks,S,gen_server:reqids_new()),
-            Request=ba_audio_engine:send_command(Engine,#{op => primary_progress}),
+            Request=ba_stream_payload:primary_progress(Engine),
             S#{stall_checks => gen_server:reqids_add(Request,{Engine,Event},Checks)};
         _ -> S
     end;
@@ -68,7 +68,7 @@ stall_reply(Message,#{stall_checks := Checks}=S) ->
                 0 -> maps:remove(stall_checks,S);
                 _ -> S#{stall_checks := Rest}
             end,
-            case {ba_session_scope:whereis(ba_audio_engine),Reply} of
+            case {ba_stream_payload:engine(),Reply} of
                 {Engine,{reply,{ok,Snapshot}}} ->
                     apply_decision(stall_decision(Event,Snapshot),Engine,Event,Next);
                 _ -> Next
@@ -119,7 +119,7 @@ apply_decision(switch,_,#{ssrc := Ssrc,conn := Conn},S) ->
     Key={stream,Ssrc},Feeds=maps:get(feeds,S,#{}),
     case maps:find(Key,Feeds) of
         {ok,Feed} ->
-            case ba_audio_feed:stalled(Conn,erlang:monotonic_time(millisecond),Feed) of
+            case ba_stream_feed:stalled(Conn,erlang:monotonic_time(millisecond),Feed) of
                 {_,[]} -> S;
                 {Next,Actions} ->
                     upstreams(Ssrc,Next),
@@ -139,14 +139,14 @@ refresh_tracks(Ssrcs,S) ->
             maps:values(maps:get(route_inputs,Acc)),Stream=:=Ssrc],
         Inputs=maps:from_list([{Conn,Target} || {Conn,Target,_} <- Tracks]),
         Feeds=maps:get(feeds,Acc,#{}), Key={stream,Ssrc},
-        Feed=maps:get(Key,Feeds,ba_audio_feed:new(Ssrc)),
+        Feed=maps:get(Key,Feeds,ba_stream_feed:new(Ssrc)),
         Now=erlang:monotonic_time(millisecond),
         {Next,Actions}=case maps:get(mode,Feed,undefined)=:=standby orelse
                 lists:any(fun({_,_,H}) -> is_boolean(H) end,Tracks) of
             true ->
                 Held=maps:from_list([{Conn,Now} || {Conn,_,true} <- Tracks]),
-                ba_audio_feed:standby_inputs(Inputs,Held,Now,Feed);
-            false -> ba_audio_feed:inputs(Inputs,Now,Feed)
+                ba_stream_feed:standby_inputs(Inputs,Held,Now,Feed);
+            false -> ba_stream_feed:inputs(Inputs,Now,Feed)
         end,
         upstreams(Ssrc,Next),
         send_feed_actions(Actions,Next),
@@ -158,13 +158,13 @@ refresh_tracks(Ssrcs,S) ->
 %% input can advance the stall clock during managed failover.
 upstreams(_,#{inputs := Inputs}) when map_size(Inputs)=:=0 -> ok;
 upstreams(Ssrc,#{inputs := Inputs}=Feed) ->
-    Command=#{op => upstreams,ssrc => Ssrc,conns => maps:keys(Inputs)},
+    Command=#{ssrc => Ssrc,conns => maps:keys(Inputs)},
     Request=case Feed of
         #{mode := standby,primary := Conn} when is_integer(Conn) -> Command#{primary => Conn};
         _ -> Command
     end,
-    case ba_session_scope:whereis(ba_audio_engine) of
-        Engine when is_pid(Engine) -> _=ba_audio_engine:send_command(Engine,Request),ok;
+    case ba_stream_payload:engine() of
+        Engine when is_pid(Engine) -> _=ba_stream_payload:upstreams(Engine,Request),ok;
         _ -> ok
     end.
 
@@ -195,9 +195,9 @@ inputs({Origin,Key,Inc}=Publication,Ssrc,Inputs,S)
         true ->
             Feed=case maps:get(Publication,Feeds,undefined) of
                 #{ssrc := Ssrc}=Existing -> Existing;
-                _ -> ba_audio_feed:new(Ssrc)
+                _ -> ba_stream_feed:new(Ssrc)
             end,
-            {Next,Actions}=ba_audio_feed:inputs(Inputs,erlang:monotonic_time(millisecond),Feed),
+            {Next,Actions}=ba_stream_feed:inputs(Inputs,erlang:monotonic_time(millisecond),Feed),
             send_feed_actions(Actions,Next),
             {ok,schedule_feed_probe(S#{feeds => Feeds#{Publication => Next}})}
     end;

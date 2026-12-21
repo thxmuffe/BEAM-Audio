@@ -10,7 +10,7 @@
 %% stream key per capture lets
 %% the provider encrypt each packet once for every receiver.
 %%
-%% Connectivity is ICE (libjuice in the engine, see ba_audio_route): both
+%% Connectivity is ICE (libjuice in the engine, see ba_stream_route): both
 %% engines gather candidates (local, public via STUN, relayed via TURN), check
 %% them and choose the path. When the receiver's network changes it starts a
 %% new connection and announces it again (ICE restart); the provider follows,
@@ -60,7 +60,7 @@ init(#{owner := Owner,role := Role,descriptor := D,attempt := Attempt,peer := Pe
                         undefined -> erlang:send_after(?NETWORK_CHECK,self(),network_check);
                         _ -> ok
                     end,
-                    {ok,S#{interfaces => ba_audio_route:interfaces()},{continue,connect}};
+                    {ok,S#{interfaces => ba_stream_route:interfaces()},{continue,connect}};
                 provider -> {ok,S}
             end;
         {error,R} -> {stop,R}
@@ -235,7 +235,7 @@ relay_needed(_) -> ok.
 %% ---- Connections ------------------------------------------------------------------
 %% New addresses mean a new network: a new ICE connection (ICE restart).
 check_network(S) ->
-    Now=ba_audio_route:interfaces(),
+    Now=ba_stream_route:interfaces(),
     case Now=:=maps:get(interfaces,S) of
         true -> S;
         false ->
@@ -252,7 +252,7 @@ check_network(S) ->
 connect(S0) ->
     S=case maps:take(conn,S0) of {Old,S1} -> (retire(S1))#{old_conn => Old};error -> S0 end,
     Conn=erlang:unique_integer([positive]) band 16#7fffffff,
-    case command(S,(ba_audio_route:ice_config(maps:get(peer,S)))#{op => connect,conn => Conn}) of
+    case command(S,(ba_stream_route:ice_config(maps:get(peer,S)))#{op => connect,conn => Conn}) of
         {ok,_} -> (maps:remove(ice_local,S))#{conn => Conn,path => none};
         _ ->
             logger:notice("Audio route: the engine did not open a connection; trying again"),

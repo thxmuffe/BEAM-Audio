@@ -204,7 +204,7 @@ kept(#{intent := #{device := Peer,source_key := Key}},Kept) ->
 
 %% ---- Media workers and output ----------------------------------------------------
 %% A media worker on the engine; without a Session runtime there is none.
-media(Args) -> try ba_audio_sup:start_media(Args) catch _:_ -> {error,unavailable} end.
+media(Args) -> try ba_stream_payload:start_media(Args) catch _:_ -> {error,unavailable} end.
 worker(Role,Peer,Id,R) -> #{role => Role,owner => self(),peer => Peer,subscription => Id,
     attempt => maps:get(attempt,R),descriptor => maps:get(descriptor,R)}.
 
@@ -228,10 +228,10 @@ open_path(Id,Peer,R,S) ->
         _ -> error
     end.
 
-media_ready() -> ba_audio_sup:ensure_started().
+media_ready() -> ba_stream_payload:ready().
 %% Media workers check their addresses now instead of at their next poll;
 %% they reconnect only if the addresses really changed.
-network_changed() -> [P ! network_hint || P <- ba_audio_sup:media()],ok.
+network_changed() -> [P ! network_hint || P <- ba_stream_payload:media()],ok.
 %% While a stream is meant to play and its publisher is on air, the engine
 %% keeps its output open between attempts (a network change, a failed ICE
 %% check): on iPhone a closed output ends the audio session, a background app
@@ -243,12 +243,12 @@ hold_output(#{suspended := Suspended,offers := Offers,subscriptions := Subs}=S) 
     Hold=not Suspended andalso lists:any(fun(#{intent := #{device := Peer,source_key := Key}=I}) ->
         maps:get(playing,I,false) andalso maps:is_key({Peer,Key},Offers) end,maps:values(Subs)),
     Keep=not Suspended andalso maps:get(keep,S,false),
-    case ba_session_scope:whereis(ba_audio_engine) of
+    case ba_stream_payload:engine() of
         undefined -> maps:remove(held,S);
         Engine ->
             case maps:get(held,S,undefined) of
                 {Engine,Hold,Keep} -> S;
-                _ -> _=ba_audio_engine:send_command(Engine,#{op => hold_output,hold => Hold,keep => Keep}),S#{held => {Engine,Hold,Keep}}
+                _ -> _=ba_stream_payload:hold_output(Engine,Hold,Keep),S#{held => {Engine,Hold,Keep}}
             end
     end.
 start_playback(#{intent := #{playing := true},source_paused := false} = R) ->
@@ -383,9 +383,9 @@ stop_all(S) ->
     [stop_worker(P) || #{media := P} <- maps:values(maps:get(audio_paths,S,#{})),is_pid(P)],
     [stop_worker(maps:get(media,R)) || R <- maps:values(maps:get(providers,S))],ok.
 
-%% ---- The audio engine ------------------------------------------------------------
-%% The native engine is the only output: this Device needs its executable.
-backend_missing(_) -> not ba_audio_engine:available().
+%% ---- The payload -----------------------------------------------------------------
+%% The payload is the only output: without it this Device cannot listen.
+backend_missing(_) -> not ba_stream_payload:available().
 disable_output(#{media := P}) when is_pid(P) -> native_output(P,{output,pause});
 disable_output(_) -> ok.
 

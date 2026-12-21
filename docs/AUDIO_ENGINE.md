@@ -35,7 +35,7 @@ OS audio (Core Audio, WASAPI, AAudio/Oboe, PipeWire)
 
 - **Network setup.** Decides who connects to whom: one ICE connection per
   sender–receiver pair, which it names and opens in the engine, configures
-  (STUN and TURN hostnames supplied by `ba_audio_route`, resolved on libjuice's
+  (STUN and TURN hostnames supplied by `ba_stream_route`, resolved on libjuice's
   resolver thread)
   and whose descriptions it carries in two signed messages sent directly
   between the two Devices, the listener's `listen:<source>` and the

@@ -1,37 +1,37 @@
--module(ba_audio_feed_tests).
+-module(ba_stream_feed_tests).
 -include_lib("eunit/include/eunit.hrl").
 
 keeps_one_input_when_all_other_routes_are_redundant_test() ->
     Inputs=maps:from_list([{C,C} || C <- lists:seq(1,32)]),
-    {S,[]}=ba_audio_feed:inputs(Inputs,0,ba_audio_feed:new(1)),
+    {S,[]}=ba_stream_feed:inputs(Inputs,0,ba_stream_feed:new(1)),
     Rows=[copy(C,1,N) || N <- lists:seq(1,16),C <- lists:seq(2,32)],
-    {Next,Actions}=ba_audio_feed:observe(Rows,1,S),
+    {Next,Actions}=ba_stream_feed:observe(Rows,1,S),
     ?assertEqual(1,maps:get(primary,Next)),
     ?assertEqual([{hold,C} || C <- lists:seq(2,32)],Actions),
-    ?assertEqual({Next,[]},ba_audio_feed:observe(Rows,2,Next)).
+    ?assertEqual({Next,[]},ba_stream_feed:observe(Rows,2,Next)).
 
 alternating_winners_or_partial_coverage_do_not_hold_test() ->
     S=feed(),
     Mixed=[case N rem 2 of 0 -> copy(2,1,N);1 -> copy(1,2,N) end || N <- lists:seq(1,64)],
     Gaps=[copy(2,1,N) || N <- lists:seq(1,33,2)],
     Late=[(copy(2,1,N))#{first_timely := false} || N <- lists:seq(1,32)],
-    lists:foreach(fun(Rows) -> ?assertMatch({_,[]},ba_audio_feed:observe(Rows,1,S)) end,[Mixed,Gaps,Late]).
+    lists:foreach(fun(Rows) -> ?assertMatch({_,[]},ba_stream_feed:observe(Rows,1,S)) end,[Mixed,Gaps,Late]).
 
 probes_standby_before_holding_the_original_test() ->
-    {S,[{hold,2}]}=ba_audio_feed:observe(run(2,1),1,feed()),
-    ?assertEqual({S,[]},ba_audio_feed:probe(S,5000)),
-    {Probe,[{resume,2}]}=ba_audio_feed:probe(S,5001),
+    {S,[{hold,2}]}=ba_stream_feed:observe(run(2,1),1,feed()),
+    ?assertEqual({S,[]},ba_stream_feed:probe(S,5000)),
+    {Probe,[{resume,2}]}=ba_stream_feed:probe(S,5001),
     ?assertEqual(1,maps:get(primary,Probe)),
-    {Switched,[{hold,1}]}=ba_audio_feed:observe(run(1,2),5002,Probe),
+    {Switched,[{hold,1}]}=ba_stream_feed:observe(run(1,2),5002,Probe),
     ?assertEqual(2,maps:get(primary,Switched)).
 
 primary_failure_resumes_the_surviving_standby_test() ->
-    {S,[{hold,2}]}=ba_audio_feed:observe(run(2,1),1,feed()),
-    {Next,[{resume,2}]}=ba_audio_feed:inputs(#{2 => 2},2,S),
+    {S,[{hold,2}]}=ba_stream_feed:observe(run(2,1),1,feed()),
+    {Next,[{resume,2}]}=ba_stream_feed:inputs(#{2 => 2},2,S),
     ?assertEqual(#{},maps:get(held,Next)),
-    {Retry,[{resume,2}]}=ba_audio_feed:probe(Next,1002),
-    {Done,[{resume,2}]}=ba_audio_feed:probe(Retry,2002),
-    ?assertEqual({Done,[]},ba_audio_feed:probe(Done,3002)).
+    {Retry,[{resume,2}]}=ba_stream_feed:probe(Next,1002),
+    {Done,[{resume,2}]}=ba_stream_feed:probe(Retry,2002),
+    ?assertEqual({Done,[]},ba_stream_feed:probe(Done,3002)).
 
 %% The same 150 ms policy and 4 ms packet spacing as the five-Device run.
 shared_gap_waits_only_for_the_remaining_budget_test() ->
@@ -71,13 +71,16 @@ recovered_primary_keeps_its_route_after_shared_gap_test() ->
     end),
     true=register(ba_audio_engine,Engine),
     try
-        {Feed,[]}=ba_audio_feed:standby_inputs(#{1 => primary,2 => backup},#{2 => 10},10,ba_audio_feed:new(1)),
+        {Feed,[]}=ba_stream_feed:standby_inputs(#{1 => primary,2 => backup},#{2 => 10},10,ba_stream_feed:new(1)),
         S=#{feeds => #{{stream,1} => Feed},offers => #{},sources => #{},subscriptions => #{}},
         Event={ba_audio_engine,Engine,A#{event => <<"input_stalled">>}},
         {noreply,Pending}=ba_stream_host:handle_info(Event,S),
+        %% Only the engine's replies and the recheck: an earlier test's late
+        %% messages may still arrive in this shared test process.
         Final=lists:foldl(fun(_,State) ->
-            receive Message ->
-                {noreply,Next}=ba_stream_host:handle_info(Message,State),Next
+            receive
+                {[alias|_],_}=Reply -> {noreply,Next}=ba_stream_host:handle_info(Reply,State),Next;
+                {recheck_stall,_,_}=Recheck -> {noreply,Next}=ba_stream_host:handle_info(Recheck,State),Next
             after 1000 -> error(missing_stall_reply)
             end
         end,Pending,[first_reply,recheck,second_reply]),
@@ -87,17 +90,17 @@ recovered_primary_keeps_its_route_after_shared_gap_test() ->
     end.
 
 managed_standby_stays_held_until_primary_stalls_test() ->
-    {Ready,[]}=ba_audio_feed:standby_inputs(#{1 => primary,2 => backup},#{2 => 10},10,ba_audio_feed:new(1)),
-    ?assertEqual({Ready,[]},ba_audio_feed:probe(Ready,6000)),
-    {Switched,[{resume,backup},{hold,primary}]}=ba_audio_feed:stalled(1,6001,Ready),
+    {Ready,[]}=ba_stream_feed:standby_inputs(#{1 => primary,2 => backup},#{2 => 10},10,ba_stream_feed:new(1)),
+    ?assertEqual({Ready,[]},ba_stream_feed:probe(Ready,6000)),
+    {Switched,[{resume,backup},{hold,primary}]}=ba_stream_feed:stalled(1,6001,Ready),
     ?assertMatch(#{primary := 2,held := #{1 := 6001}},Switched),
-    ?assertEqual({Switched,[]},ba_audio_feed:stalled(2,6001,Switched)),
-    {Replaced,[]}=ba_audio_feed:standby_inputs(#{3 => primary,4 => backup},#{4 => 7000},7000,Switched),
+    ?assertEqual({Switched,[]},ba_stream_feed:stalled(2,6001,Switched)),
+    {Replaced,[]}=ba_stream_feed:standby_inputs(#{3 => primary,4 => backup},#{4 => 7000},7000,Switched),
     ?assertMatch(#{primary := 4,held := #{3 := 6001}},Replaced).
 
 managed_standby_resumes_immediately_when_primary_disconnects_test() ->
-    {Ready,[]}=ba_audio_feed:standby_inputs(#{1 => primary,2 => backup},#{2 => 10},10,ba_audio_feed:new(1)),
-    {Switched,[{resume,backup}]}=ba_audio_feed:standby_inputs(#{2 => backup},#{2 => 20},20,Ready),
+    {Ready,[]}=ba_stream_feed:standby_inputs(#{1 => primary,2 => backup},#{2 => 10},10,ba_stream_feed:new(1)),
+    {Switched,[{resume,backup}]}=ba_stream_feed:standby_inputs(#{2 => backup},#{2 => 20},20,Ready),
     ?assertMatch(#{primary := 2,held := #{}},Switched).
 
 receiver_sends_hold_only_to_the_redundant_attempt_test() ->
@@ -184,7 +187,7 @@ observation_is_delivered_only_to_the_matching_attempt_test() ->
     receive {'$gen_cast',_} -> error(stale_attempt) after 0 -> ok end.
 
 feed() ->
-    {S,[]}=ba_audio_feed:inputs(#{1 => 1,2 => 2},0,ba_audio_feed:new(1)),S.
+    {S,[]}=ba_stream_feed:inputs(#{1 => 1,2 => 2},0,ba_stream_feed:new(1)),S.
 run(Other,First) -> [copy(Other,First,N) || N <- lists:seq(65528,65543)].
 copy(Other,First,N) ->
     #{ssrc => 1,conn => Other,first_conn => First,sequence => N band 16#ffff,

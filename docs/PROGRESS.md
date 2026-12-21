@@ -6,6 +6,38 @@ the [five-Device hardware check](PLAN.md#five-simultaneous-broadcasts--2026-12-2
 remain pending. No new per-channel compensation or live `/sync` command
 was implemented in this work.
 
+## Code structure step 5, first part: no upward calls — 2026-12-21
+
+No behaviour change.
+
+- **`ba_stream_payload`** (streams) is what a stream carries, behind one
+  interface: start a media worker, the running workers, whether the payload
+  is installed, its event process, keep the output open, measure delays,
+  the calibration correction, primary progress, and which connections feed
+  a stream. The Device names the module in its application environment
+  (`stream_payload`), as it names gossip owners. `ba_audio_payload` (audio)
+  answers with the audio supervisor and engine.
+- The builder, Response time and input routing call it instead of
+  `ba_audio_engine` and `ba_audio_sup`. The layer check finds 0 upward calls
+  (was 4) and its baseline is empty.
+- `ba_audio_feed` → `ba_stream_feed` (which connection plays, standbys,
+  failover) and `ba_audio_route` → `ba_stream_route` (ICE config, network
+  changes): neither is about audio.
+- A unit test of stall failover took any message from the shared test
+  process. A gossip test's late `{forward,…}` messages reached it once the
+  timing moved, so it now takes only the engine's replies and its recheck.
+
+Checked: clean compile, 482 unit tests, layer check (0 upward calls, 121
+modules), naming check.
+
+## Step 4: protocols written down — 2026-12-21
+
+[docs/protocols](protocols/): joining a Session, stream setup and the
+calibration round. Each is one page with the steps, who sends what and the
+rules. They are linked from PROTOCOLS.md. Checked against the code. The
+calibration wait was corrected to 20 s from opening audio, not from the
+round's start.
+
 ## Code structure step 3: the rest of step 3's moves — 2026-12-21
 
 No behaviour change.

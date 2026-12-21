@@ -1,6 +1,8 @@
-%% Local route choice for one publication incarnation. Connections are
-%% authenticated inputs; their identifiers and route controls are caller-owned.
--module(ba_audio_feed).
+%% Which connection plays one publication incarnation, when several carry it:
+%% the playing one, held standbys, and failover when the playing one stalls.
+%% Connections are authenticated inputs; their identifiers and route controls
+%% are caller-owned (ba_stream_routing).
+-module(ba_stream_feed).
 -export([new/1,inputs/3,standby_inputs/4,stalled/3,observe/3,probe/2]).
 
 -define(SAMPLES,16).

@@ -39,7 +39,7 @@ waiting_neighbours_cannot_confirm_without_fresh_audio_test() ->
     Self=binary:copy(<<"D">>,64),
     S=#{self_id => Self,offers => #{},sources => #{},subscriptions => #{sub => Sub},providers => #{},
         route_inputs => #{Worker => {1,1,{B,Wire,Search},false}},active_inputs => #{1 => 1},
-        feeds => #{{stream,1} => ba_audio_feed:new(1)},
+        feeds => #{{stream,1} => ba_stream_feed:new(1)},
         peer_paths => #{{A,Key,Inc} => #{B => [A,B]}},
         contracts => #{{publish,C,Key} => #{id => Search,revision => 1}}},
     true=register(ba_gossip,self()),

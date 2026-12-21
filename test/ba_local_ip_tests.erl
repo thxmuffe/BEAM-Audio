@@ -10,11 +10,11 @@ startup_address_test() ->
         ?assertEqual(ok,ba_local_ip:configure()),
         IP={127,0,0,1},
         ?assertEqual({ok,[{"configured",[{flags,[up,running]},{addr,IP}]}]},ba_local_ip:getifaddrs()),
-        ?assertEqual([IP],ba_audio_route:interfaces()),
-        ?assertEqual(<<"127.0.0.1">>,maps:get(bind_address,ba_audio_route:ice_config(<<"peer">>))),
+        ?assertEqual([IP],ba_stream_route:interfaces()),
+        ?assertEqual(<<"127.0.0.1">>,maps:get(bind_address,ba_stream_route:ice_config(<<"peer">>))),
         os:putenv(Name,"fd00::10"),
         ?assertEqual(ok,ba_local_ip:configure()),
-        ?assertEqual(<<"fd00::10">>,maps:get(bind_address,ba_audio_route:ice_config(<<"peer">>))),
+        ?assertEqual(<<"fd00::10">>,maps:get(bind_address,ba_stream_route:ice_config(<<"peer">>))),
         lists:foreach(fun(Bad) ->
             os:putenv(Name,Bad),
             ?assertEqual({error,{invalid_local_ip,Name}},ba_local_ip:configure())
@@ -22,7 +22,7 @@ startup_address_test() ->
         os:unsetenv(Name),
         ?assertEqual(ok,ba_local_ip:configure()),
         ?assertEqual(undefined,ba_local_ip:address()),
-        ?assertNot(maps:is_key(bind_address,ba_audio_route:ice_config(<<"peer">>)))
+        ?assertNot(maps:is_key(bind_address,ba_stream_route:ice_config(<<"peer">>)))
     after
         case Previous of false -> os:unsetenv(Name); _ -> os:putenv(Name,Previous) end,
         case Saved of undefined -> application:unset_env(ba_device,local_ip);

@@ -509,17 +509,17 @@ request_measure(discard,#{measurement := {Request,Timer,_}}=S) ->
     S#{measurement := {Request,Timer,discard}};
 request_measure(_,#{measurement := _}=S) -> S;
 request_measure(Mode,S) ->
-    case ba_session_scope:whereis(ba_audio_engine) of
+    case ba_stream_payload:engine() of
         undefined -> S;
         Engine ->
-            Request=ba_audio_engine:send_command(Engine,#{op => response}),
+            Request=ba_stream_payload:measure(Engine),
             S#{measurement => {Request,erlang:start_timer(500,self(),measurement),Mode}}
     end.
 measurement({reply,{ok,#{speakers := Speakers}}}) ->
     with_correction(lists:foldl(fun
         (#{count := N,sum_ns := Ns},{Count,Sum}) -> {Count+N,Sum+Ns};
         (_,Totals) -> Totals
-    end,{0,0},Speakers),ba_audio_engine:output_correction_ms());
+    end,{0,0},Speakers),ba_stream_payload:output_correction_ms());
 measurement(_) -> {0,0}.
 
 %% Calibration's output correction plays each frame that much earlier (a

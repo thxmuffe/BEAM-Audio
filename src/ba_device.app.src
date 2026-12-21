@@ -9,7 +9,9 @@
     %% Parts above the session that own gossip records (ba_gossip_owners).
     %% What this Device answers Session-wide collections (ba_quiescence).
     %% What another Device may read of this one (ba_reads).
+    %% What streams carry (ba_stream_payload).
     {env, [{private_reads, ba_inspection},
+           {stream_payload, ba_audio_payload},
            {session_reports, ba_monitor},
            {gossip_owners, [ba_stream_gossip,ba_response_time,ba_rating,ba_playback_control,ba_session_calibration]},
            {default_reception_url, <<"wss://beamaudio.onrender.com/reception">>},

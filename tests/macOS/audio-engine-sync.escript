@@ -221,7 +221,7 @@ routing(Engine) ->
         {ok,_}=ba_audio_engine:command(Receiver,#{op => start_speaker,ssrc => Ssrc,rate => Rate,key => Key,
             packet_index => Index,position => Position,delay_ms => 200,gain => 0.0001}),
         Inputs=#{201 => Tx1,202 => Tx2},
-        {Feed,[]}=ba_audio_feed:inputs(Inputs,now_ms(),ba_audio_feed:new(Ssrc)),
+        {Feed,[]}=ba_stream_feed:inputs(Inputs,now_ms(),ba_stream_feed:new(Ssrc)),
         route(Sender,Ssrc,[Tx1,Tx2]),
         {Held,Standby}=await_hold(Receiver,Feed,now_ms()+6000),
         PrimaryRx=maps:get(primary,Held),Primary=maps:get(PrimaryRx,Inputs),
@@ -230,7 +230,7 @@ routing(Engine) ->
         check_single_feed(Receiver),
         %% Invoke the planned probe without waiting five seconds. The same
         %% ICE connection must work after hold, while the first is still live.
-        {_,[{resume,Standby}]}=ba_audio_feed:probe(Held,maps:get(probe_at,Held)),
+        {_,[{resume,Standby}]}=ba_stream_feed:probe(Held,maps:get(probe_at,Held)),
         {ok,#{internal_ns := Since}}=ba_audio_engine:command(Receiver,#{op => clock}),
         route(Sender,Ssrc,[Primary,Standby]),
         await_pair(Receiver,PrimaryRx,StandbyRx,Since,now_ms()+1500),
@@ -246,7 +246,7 @@ await_hold(Receiver,Feed,Deadline) ->
     Wait=remaining(Deadline,no_hold_from_real_packets),
     receive
         {ba_audio_engine,Receiver,#{event := <<"duplicate_observations">>,observations := Rows}} ->
-            case ba_audio_feed:observe(Rows,now_ms(),Feed) of
+            case ba_stream_feed:observe(Rows,now_ms(),Feed) of
                 {Next,[{hold,Standby}]} -> {Next,Standby};
                 {Next,[]} -> await_hold(Receiver,Next,Deadline)
             end

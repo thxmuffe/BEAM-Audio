@@ -1,9 +1,10 @@
-%% How audio reaches another Device: the connectivity configuration handed to
-%% the engine's ICE connections (libjuice) and noticing local network changes.
+%% How a stream reaches another Device: the connectivity configuration handed
+%% to the payload's ICE connections (the engine's libjuice) and noticing local
+%% network changes.
 %% ICE itself (candidates, checks, path choice, STUN, TURN) runs in libjuice;
 %% Erlang decides when to connect and carries the descriptions in signed
 %% Session messages (ba_media_session).
--module(ba_audio_route).
+-module(ba_stream_route).
 -export([ice_config/1,interfaces/0]).
 -ifdef(TEST).
 -export([addresses/1]).

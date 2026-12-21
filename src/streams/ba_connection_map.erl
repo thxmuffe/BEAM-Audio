@@ -289,7 +289,7 @@ changed_at_us() ->
 
 %% This Device's usable IPv4 LAN addresses (the ones audio connections use).
 addresses() ->
-    lists:sublist([list_to_binary(inet:ntoa(A)) || {_,_,_,_}=A <- ba_audio_route:interfaces()],4).
+    lists:sublist([list_to_binary(inet:ntoa(A)) || {_,_,_,_}=A <- ba_stream_route:interfaces()],4).
 
 %% A publication changes only its own report fields. All reads below are
 %% sections already in the Device mirror, never calls to operational owners.
@@ -347,7 +347,7 @@ read_native() ->
 
 %% The running engine's latest push, if it is at most three seconds old.
 engine_stats() ->
-    case ba_session_scope:whereis(ba_audio_engine) of
+    case ba_stream_payload:engine() of
         undefined -> none;
         Engine ->
             case ba_published_state:read(ba_audio_connection_stats) of
