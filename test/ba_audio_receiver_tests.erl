@@ -304,12 +304,12 @@ promotion_replaces_stale_source_and_prunes_circular_input_test() ->
         peer_paths => #{Pub => #{B => [Origin,B],C => [Origin,C]}}},
     true=register(ba_gossip,self()),
     try
-        ?assertEqual([Origin,C,Self],ba_audio_receiver:source_path(Pub,S)),
+        ?assertEqual([Origin,C,Self],ba_feed_search:source_path(Pub,S)),
         Loop=S#{peer_paths := #{Pub => #{B => [Origin,Self,B],C => [Origin,C]}}},
         Next=ba_audio_receiver:prune_inputs(sub,First,Pub,[B,C],Loop),
         ?assertMatch(#{subscriptions := #{sub := #{media := Worker,upstream := C}}},Next),
         ?assertEqual(#{},maps:get(audio_paths,Next)),
-        ?assertEqual([Origin,C,Self],ba_audio_receiver:source_path(Pub,Next)),
+        ?assertEqual([Origin,C,Self],ba_feed_search:source_path(Pub,Next)),
         receive {'$gen_cast',{direct,B,_,null}} -> ok after 100 -> error(loop_not_withdrawn) end,
         receive {'$gen_cast',close} -> ok after 100 -> error(loop_not_closed) end
     after unregister(ba_gossip),Worker ! stop end.
