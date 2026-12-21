@@ -258,7 +258,7 @@ only. Hardware may need a larger budget.
    Bluetooth speakers were ranges, 150-250 ms late, and none was corrected.
    Cause found 2026-12-21: the switched sweeps used the session's rate, not
    the output unit's (9% slow); fixed, to verify on hardware. Positive corrections use Response time margin.
-6. **Proposed: timing bursts while on air.** Measured on 5 GHz with all five
+6. **Next: timing bursts while on air** (agreed for 2026-12-23). Measured on 5 GHz with all five
    Devices on air (2026-12-20): Response time 695 ms, streams arriving with
    about 5 ms jitter and no missing or late frames, yet the speakers heard
    20–50 ms apart. The network is not the cause: each output's own latency

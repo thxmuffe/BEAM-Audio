@@ -25,3 +25,12 @@ too_many_authors_start_over_eager_test() ->
     Next=ba_gossip_tree:prune(new_author,q,Full),
     ?assertEqual([],ba_gossip_tree:lazy(1,Next)),
     ?assertEqual([q],ba_gossip_tree:lazy(new_author,Next)).
+
+%% A Device always gets records about itself in full: a banned Device cannot ask
+%% for its ban, because nobody answers it and its paths close.
+the_subject_of_a_record_gets_it_in_full_test() ->
+    Ban=ba_gossip_record:topic(<<"ban">>),
+    Tree=ba_gossip_tree:prune(a,p,ba_gossip_tree:prune(a,q,ba_gossip_tree:new())),
+    Record=ba_gossip_record:new(a,q,<<"ban">>,#{<<"banned">> => true},1),
+    ?assertEqual([p],ba_gossip_river:lazy(Ban,Record,[p,q,r],Tree)),
+    ?assertEqual([p,q],ba_gossip_river:lazy(Ban,Record#{subject := session},[p,q,r],Tree)).

@@ -109,7 +109,9 @@ holds is pruned for that author (`ba_gossip_tree`): its later records reach
 it as batched fingerprints (`announce`, every 250 ms), and it asks for any
 that have not arrived within 750 ms (`want`, which also grafts the asker back
 to full copies). A record that is not retained, or that is not always
-forwarded, is never announced instead of sent. Each author's first record
+forwarded, is never announced instead of sent, and neither is a record to the
+Device it is about: a banned Device could not ask for its ban, because nobody
+answers it and its paths close. Each author's first record
 floods, so what stays eager is that author's first-arrival tree. Every ten seconds a Device checks one neighbour for missed
 retained records. Departure is a direct one-shot notice. Healthy audio
 intervals generate no diagnostic gossip. See [link messages](PROTOCOLS.md#1-neighbour-link-messages).

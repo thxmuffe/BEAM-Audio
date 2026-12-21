@@ -83,6 +83,7 @@ does not imply private delivery.
 **Optimized gossip** may substitute fingerprints on selected links per
 author. Both aim to distribute the same live state. Only retained,
 always-forwarded gossip without the current-runtime restriction qualifies.
+The Device a record is about always gets it in full.
 For example, playback_step and collect_request use brute gossip.
 Chat has a separate staggered forwarding path. New links and periodic
 repair use digest, offer and want for eligible state. Announce and prune

@@ -149,6 +149,12 @@ def catalog(product, load_sizes=LOAD_DEVICES):
             if p.name == 'clock-filter.py':
                 platform = 'darwin'
                 required.append(CORE/'builds/intermediates/engine-deps/macOS/include/nlohmann')
+            # The Windows app's own tests build with MSVC.
+            if relative.startswith('src/Apps/Windows/tests/'):
+                platform = 'win32'
+            # The MCP client library is an optional install (pip install mcp).
+            if relative == 'src/assistant/mcp/test_integration.py':
+                modules = ('mcp',)
             if relative.startswith('tests/Windows/') or relative == 'tests/Reception/release-smoke.py':
                 platform = 'win32'
                 required.append(CORE/'builds/Reception/release/bin/reception.bat'

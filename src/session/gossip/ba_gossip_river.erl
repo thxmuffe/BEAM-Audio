@@ -9,6 +9,9 @@
 -export_type([repair_kind/0]).
 -export([greet/2,should_forward/2,forward_river/4,push/5,prune_duplicate/4]).
 -export([check_neighbour/1,inventory/1,digest/1,fingerprint/1,repair/4,repair_send/4,chunks/2]).
+-ifdef(TEST).
+-export([lazy/4]).
+-endif.
 %% Records sent to a lazy neighbour as fingerprints are batched this long, and
 %% a Device that has not received an announced record by then asks for it.
 -define(ANNOUNCE_MS,250).
@@ -143,18 +146,24 @@ forward_river(From,#{packet := Packet}=Record,Definition,S) ->
     end.
 
 %% The full record to the neighbours that need it; the others, which hear it from
-%% elsewhere, get its fingerprint (ba_gossip_tree).
-push(Definition,Action,#{author := Author,packet := Packet}=Record,Peers,#{tree := Tree}=S) ->
-    Lazy=case lazy_ok(Definition) of
-        true -> [P || P <- Peers,lists:member(P,ba_gossip_tree:lazy(Author,Tree))];
-        false -> []
-    end,
+%% elsewhere, get its fingerprint (ba_gossip_tree). The Device a record is about
+%% always gets it in full: a banned Device could not ask for its ban, because
+%% nobody answers it and its paths close.
+push(Definition,Action,#{packet := Packet}=Record,Peers,#{tree := Tree}=S) ->
+    Lazy=lazy(Definition,Record,Peers,Tree),
     ba_gossip_send:send_copies(river,Action,Record,Peers--Lazy,S),
     case Lazy of
         [] -> S;
         _ ->
             Fp=fingerprint(Packet),
             lists:foldl(fun(Peer,Acc) -> queue(announce,Peer,Fp,Acc) end,S,Lazy)
+    end.
+
+lazy(Definition,#{author := Author}=Record,Peers,Tree) ->
+    Subject=maps:get(subject,Record,undefined),
+    case lazy_ok(Definition) of
+        true -> [P || P <- Peers,P=/=Subject,lists:member(P,ba_gossip_tree:lazy(Author,Tree))];
+        false -> []
     end.
 
 %% Only what a neighbour can ask for again (inventory/1).

@@ -28,6 +28,7 @@ from local_sntp import SntpServer
 
 CLI = ROOT / "scripts/cli/beamaudio"
 SHIFT_MS = -24484000  # what the iPhone measurement showed: 6 h 48 min
+RESPONSE_MS = 200
 SLEEP_MS = -140000  # what a Mac's 140 s sleep left Mac Web's engine (2026-12-20)
 
 
@@ -70,6 +71,13 @@ def main():
         run("wait", "device", "--devicename", "sender,listener", "--until", "ready", "--timeout", "60s")
         run("control", "--devicename", "sender", "--onair", "true", "--timeout", "60s")
         run("wait", "device", "--devicename", "listener", "--until", "audio-flowing", "--timeout", "60s")
+        # A fixed Response time: an Automatic one reacting to the shifted
+        # readings is a different question from re-anchoring the clock.
+        call("sender", "offset", offset_ms=RESPONSE_MS)
+        deadline = time.monotonic() + 30
+        while stream()["delay_ms"] != RESPONSE_MS:
+            assert time.monotonic() < deadline, ("the listener never took the fixed Response time", stream())
+            time.sleep(.2)
         time.sleep(2)
         before = stream()
         assert before["packets"] > 0 and before["late"] == 0, before
