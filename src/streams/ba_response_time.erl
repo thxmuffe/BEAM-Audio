@@ -12,7 +12,7 @@
 -behaviour(ba_gossip_owners).
 -export([gossip_topic/1,gossip_event/1]).
 -export([start_link/0,current/0,presentation/1,clock_status/0,view/0,delay_reports/0,playback_states/0,set/1,setting/0,adjust_response_time/2,activity/3,remote_playback/2,forget_playback/1,reported/2,network_changed/0]).
--export([folded/2,forget_peer/1]).
+-export([forget_peer/1]).
 %% Delay summaries (DESIGN open point 10) travel by ba_watch; this module decides what a delay means.
 -define(TICK_MS,1000).
 -define(DELAYS_MS,10000).
@@ -121,7 +121,6 @@ adjust_response_time(Ms,Revision) ->
 %% From gossip: another Device's observed delay.
 reported(Author,Body) -> cast({reported,Author,Body}).
 %% A neighbour's summary of the listeners below it (ba_watch passes it on); a neighbour's path closed.
-folded(Child,Summary) -> cast({folded,Child,Summary}).
 forget_peer(Peer) -> cast({forget_peer,Peer}).
 activity(Known,Playing,Failed) -> cast({activity,self(),Known,Playing,Failed}).
 remote_playback(Device,Body) -> cast({remote_playback,Device,Body}).
@@ -213,6 +212,8 @@ handle_cast(_,S) -> {noreply,S}.
 
 handle_info({timeout,Timer,response_analysis},#{analysis := {Phase,Timer,Started}}=S) ->
     {noreply,save(finish_analysis(Phase,Started,S#{analysis := undefined}))};
+%% A delay summary the Watch passes on (ba_watch:want_delays/0).
+handle_info({folded,Child,Summary},S) -> handle_cast({folded,Child,Summary},S);
 handle_info({published_state,_,response_control,_},S) ->
     case ba_published_state:read(response_control) of
         {ok,#{value := {Setting,Writer,Margin}}} -> handle_cast({setting,Setting,Writer,Margin},S);

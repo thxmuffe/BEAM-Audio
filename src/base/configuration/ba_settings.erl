@@ -14,6 +14,7 @@
 %% Secrets never pass through here.
 -module(ba_settings).
 -behaviour(gen_server).
+-export([component/1]).
 -export([start_link/0,get/2,put/2,update/3,flush/0,configure/2,configured/3,rewrite/3,lookup/1,lookup_file/2]).
 -export([env/1,env/2,app/1,app/2]).
 -export([init/1,handle_call/3,handle_cast/2,handle_info/2,terminate/2]).
@@ -134,6 +135,15 @@ app(Key) ->
         error -> undefined
     end.
 app(Key,Default) -> case app(Key) of {ok,V} -> V;undefined -> Default end.
+
+%% A part the application environment names for a lower part to call, such as
+%% gossip_owners or session_reports, so the lower part never names it. Loads
+%% the application description when nothing has started it, as in tests.
+component(Key) ->
+    case application:get_env(ba_device,Key) of
+        {ok,V} -> V;
+        undefined -> _=application:load(ba_device),{ok,V}=application:get_env(ba_device,Key),V
+    end.
 
 %% Device-wide, beside identity and other private state; none when the runtime is ephemeral.
 path() ->

@@ -4,9 +4,10 @@
 %% exists so commands always have a local scope to run in.
 -module(ba_sessions).
 -behaviour(gen_server).
--export([start_link/0,request/1,forget/1,disconnect_all/0,remember_peer/2,forget_peer/2,connected_peers/1,tabs/0,ended/1]).
+-export([start_link/1,request/1,forget/1,disconnect_all/0,remember_peer/2,forget_peer/2,connected_peers/1,tabs/0,ended/1]).
 -export([init/1,handle_call/3,handle_cast/2,handle_info/2,terminate/2]).
-start_link() -> gen_server:start_link({local,?MODULE},?MODULE,[],[]).
+%% Api is the module whose request/1 answers a command inside a tab's scope.
+start_link(Api) -> gen_server:start_link({local,?MODULE},?MODULE,Api,[]).
 request(Command) -> gen_server:call(?MODULE,{request,Command},request_timeout(Command)).
 request_timeout(#{<<"method">> := <<"analysis_result">>,<<"timeout_ms">> := Ms})
         when is_integer(Ms),Ms>0,Ms=<120000 -> max(30000,Ms+5000);
@@ -43,14 +44,14 @@ disconnect_all() ->
      || #{id := Id} <- ba_settings:get(open_sessions,[])],ok.
 %% Tab metadata is a view, not return authority: each restored worker's
 %% snapshot supplies its current Session identity.
-init([]) ->
+init(Api) ->
     process_flag(trap_exit,true),
     ets:new(ba_connected_peers,[named_table,protected,bag,{read_concurrency,true}]),
     Saved=[#{id => B,name => <<"New Session">>,session => B}
            || B <- ba_settings:get(open_sessions,[]),is_binary(B)],
     _=ba_published_state:open(ba_session_tabs),
     ok=ba_published_state:publish(ba_session_tabs,Saved),
-    self() ! restore,{ok,#{tabs => Saved,jobs => #{}}}.
+    self() ! restore,{ok,#{tabs => Saved,jobs => #{},api => Api}}.
 handle_info(restore,#{tabs := Tabs}=S) ->
     [start(Id) || #{id := Id} <- Tabs],
     Owner=self(),
@@ -100,7 +101,7 @@ handle_call({request,#{<<"method">> := <<"new_session">>}=Command},From,S) ->
     end,
     Job=#{kind => new,ids => [Id],id => Id,from => From,command => Command,create => Create},
     Trees=whereis(ba_session_trees_sup),
-    {noreply,work(Job,fun() -> new_session(Trees,Id,Create,Nonce) end,S)};
+    {noreply,work(Job,fun() -> new_session(maps:get(api,S),Trees,Id,Create,Nonce) end,S)};
 handle_call({request,#{<<"method">> := <<"close_session">>,<<"session">> := Id}=Command},_,#{tabs := Tabs}=S) ->
     case lists:any(fun(D) -> maps:get(id,D)=:=Id end,Tabs) andalso not busy(Id,S) of
         false -> {reply,metadata(null,#{<<"error">> => <<"Unknown Session.">>},S,Command),S};
@@ -133,8 +134,9 @@ handle_call({request,Command},From,#{tabs := Tabs}=S) ->
 handle_call(_,_,S) -> {reply,{error,unsupported},S}.
 run(Selected,Command,From,S) ->
     Job=#{kind => request,ids => [],id => Selected,from => From,command => Command},
+    Api=maps:get(api,S),
     {noreply,work(Job,fun() ->
-        try in(Selected,fun() -> dispatch(Command) end)
+        try in(Selected,fun() -> dispatch(Api,Command) end)
         catch _:_ -> #{<<"error">> => <<"Session unavailable.">>} end
     end,S)}.
 
@@ -159,10 +161,10 @@ terminate(_,#{jobs := Jobs}) ->
     [exit(Pid,kill) || #{pid := Pid} <- maps:values(Jobs)],
     [receive {'DOWN',Ref,process,_,_} -> ok end || Ref <- maps:keys(Jobs)],ok.
 
-new_session(Trees,Id,Create,Nonce) ->
+new_session(Api,Trees,Id,Create,Nonce) ->
     case start(Trees,Id) of
         ok when Create ->
-            Reply=try in(Id,fun() -> ba_device_api:request(#{<<"method">> => <<"create_session">>,
+            Reply=try in(Id,fun() -> Api:request(#{<<"method">> => <<"create_session">>,
                 <<"name">> => <<"New Session">>,<<"receptions">> => [ba_invitation:default_reception()],
                 <<"nonce">> => Nonce}) end)
             catch _:_ -> #{<<"error">> => <<"Could not create Session.">>} end,
@@ -264,11 +266,11 @@ prepare(Id,#{<<"method">> := <<"create_session">>}=Command,#{tabs := Tabs})
     end;
 prepare(Id,_,_) -> {ready,Id}.
 blank(Id,Tabs) -> lists:any(fun(D) -> maps:get(id,D)=:=Id andalso maps:get(session,D,null)=:=null end,Tabs).
-dispatch(#{<<"method">> := <<"join_session">>,<<"invitation">> := Link}=Command) ->
+dispatch(Api,#{<<"method">> := <<"join_session">>,<<"invitation">> := Link}=Command) ->
     {_,I}=ba_invitation:parse_invitation(Link),
     case ba_join:status() of
         #{session := Session} when Session=:=map_get(<<"session">>,I) ->
-            ba_saved_sessions:link(Link),ba_device_api:request(#{<<"method">> => <<"snapshot">>});
-        _ -> ba_device_api:request(maps:remove(<<"session">>,Command))
+            ba_saved_sessions:link(Link),Api:request(#{<<"method">> => <<"snapshot">>});
+        _ -> Api:request(maps:remove(<<"session">>,Command))
     end;
-dispatch(Command) -> ba_device_api:request(maps:remove(<<"session">>,Command)).
+dispatch(Api,Command) -> Api:request(maps:remove(<<"session">>,Command)).

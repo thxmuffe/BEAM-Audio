@@ -1,6 +1,8 @@
-%% Execution checks, not a boundary against compromised local BEAM code.
+%% What this Device may do now: its owner's consent (ba_device_config) and,
+%% to broadcast, its Session's on-air privilege. Execution checks, not a
+%% boundary against compromised local BEAM code.
 -module(ba_device_permission).
--export([allowed/1,enter/1,valid/2,revoke/2]).
+-export([allowed/1,enter/1,valid/2]).
 allowed(broadcast) ->
     try ba_join:broadcast() andalso lists:member(<<"on_air">>,maps:get(privileges,ba_session:status(),[]))
     catch exit:_ -> false end;
@@ -29,11 +31,3 @@ enter(Operation) ->
     catch exit:_ -> {error,permission_registry_unavailable} end.
 valid(broadcast,Token) -> try allowed(broadcast) andalso ba_join:broadcast_token()=:={ok,Token} catch exit:_ -> false end;
 valid(Operation,Token) -> ba_device_config:token(key(Operation))=:={ok,Token}.
-revoke(Keys,Previous) ->
-    try
-        Pids=lists:usort(Previous++lists:append([pg:get_local_members(ba_permission_pg,K) || K <- Keys])),
-        Requests=[{P,gen_server:send_request(P,{revoke_permissions,Keys})} || P <- Pids],
-        Deadline=erlang:monotonic_time(millisecond)+4000,
-        Results=[{P,gen_server:wait_response(R,max(0,Deadline-erlang:monotonic_time(millisecond)))} || {P,R} <- Requests],
-        case [P || {P,R} <- Results,R=/={reply,ok}] of [] -> ok;Failed -> {error,Failed} end
-    catch _:_ -> {error,Previous} end.

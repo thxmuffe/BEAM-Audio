@@ -32,8 +32,9 @@ cast(Message) -> gen_server:cast(ba_session_scope:ref(?MODULE),Message).
 %% Ask for reports for Lease ms more. The same Id comes back while a Watch of that interval runs.
 ask(Interval,Lease,Session) -> gen_server:call(ba_session_scope:ref(?MODULE),{ask,Interval,Lease,Session}).
 
-%% The Automatic writer wants delay summaries: asking goes on while this is called.
-want_delays() -> cast(want_delays).
+%% The Automatic writer wants delay summaries: asking goes on while this is
+%% called, and the caller gets each that arrives as {folded, Child, Summary}.
+want_delays() -> cast({want_delays,self()}).
 %% A neighbour's request for them arrived; Parent is the neighbour it first came through.
 watched_delays(Writer,Parent) -> cast({watched_delays,Writer,Parent}).
 %% This Device's own batch of delays: up the Watch's neighbour when there is one, flooded when not.
@@ -84,8 +85,8 @@ handle_cast({answer,Author,Id,N,#{<<"data">> := Data,<<"more">> := More}},
         _ -> {noreply,S#{blocks := Blocks#{Key => {First,Block}}}}
     end;
 %% ---- The delay Watch ----
-handle_cast(want_delays,#{wanted := Wanted}=S) ->
-    {noreply,S#{wanted := renew(<<"watch_delay">>,true,Wanted,mono(),?DELAY_LEASE_MS)}};
+handle_cast({want_delays,Writer},#{wanted := Wanted}=S) ->
+    {noreply,S#{writer => Writer,wanted := renew(<<"watch_delay">>,true,Wanted,mono(),?DELAY_LEASE_MS)}};
 handle_cast({watched_delays,Writer,Parent},#{self := Self}=S) when Writer=/=Self ->
     {noreply,S#{watch := #{writer => Writer,parent => Parent,until => mono()+?DELAY_LEASE_MS,granted => holds_grant(Writer)}}};
 handle_cast({watched_delays,_,_},S) -> {noreply,S};
@@ -96,7 +97,7 @@ handle_cast({report,Count,Sum},S) ->
     end;
 %% The writer reads it as it reads listeners; any other Device only passes it on.
 handle_cast({folded,Child,Summary},#{children := Children}=S) ->
-    ba_response_time:folded(Child,Summary),
+    [Writer ! {folded,Child,Summary} || Writer <- [maps:get(writer,S,undefined)],is_pid(Writer)],
     {noreply,S#{children := Children#{Child => Summary},dirty := true}};
 handle_cast({forget_peer,Peer},#{watch := Watch,children := Children}=S) ->
     {noreply,S#{watch := case Watch of #{parent := Peer} -> undefined;_ -> Watch end,children := maps:remove(Peer,Children)}};

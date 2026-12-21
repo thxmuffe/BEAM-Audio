@@ -3,6 +3,7 @@
 -module(ba_inspection).
 -include_lib("kernel/include/file.hrl").
 -export([capabilities/2,read/2,chunk_size/0,validate_request/1,validate_reply/1,error/1,state/1,validate_state/1]).
+-export([valid_read/1,answer_read/2,check_reply/2,valid_public_capabilities/1]).
 -define(MAX,8192).
 chunk_size() -> ?MAX.
 %% Local and remote inspection share one approval decision; public capabilities
@@ -98,3 +99,51 @@ reply(Data,Offset,Size,Version) ->
     Next=Offset+byte_size(Data),
     {ok,#{<<"data">> => base64:encode(Data),<<"next">> => Next,<<"size">> => Size,
           <<"version">> => Version,<<"eof">> => Next>=Size}}.
+
+%% ---- Reads of this Device by another (ba_reads carries them) ----
+valid_read(#{<<"read">> := <<"state">>}=R) when map_size(R)=:=1 -> ok;
+valid_read(#{<<"read">> := <<"capabilities">>,<<"metrics">> := M}=R) when is_boolean(M),map_size(R)=:=2 -> ok;
+valid_read(#{<<"read">> := <<"inspect">>}=R) -> validate_request(maps:remove(<<"read">>,R)).
+
+answer_read(#{<<"read">> := <<"state">>},Peer) -> state(Peer);
+answer_read(#{<<"read">> := <<"capabilities">>,<<"metrics">> := Metrics},Peer) -> capabilities(Metrics,Peer);
+answer_read(#{<<"read">> := <<"inspect">>}=Read,Peer) -> read(maps:remove(<<"read">>,Read),Peer).
+
+%% The requester checks what came back as the old link protocol did.
+check_reply(_,#{<<"error">> := Reason}) -> true=?MODULE:error(Reason),{error,binary_to_existing_atom(Reason)};
+check_reply(#{<<"read">> := <<"state">>},#{<<"ok">> := V}) -> ok=validate_state(V),{ok,V};
+check_reply(#{<<"read">> := <<"inspect">>},#{<<"ok">> := V}) -> ok=validate_reply(V),{ok,V};
+check_reply(#{<<"read">> := <<"capabilities">>},#{<<"ok">> := V}) -> ok=valid_capabilities(V),{ok,V}.
+
+%% Session-wide replies are limited to the public capability fields.
+valid_public_capabilities(Caps) ->
+    true=maps:without([<<"device_name">>,<<"instance">>,<<"revision">>,<<"playback_control">>,<<"audio">>],Caps)=:=#{},
+    maps:foreach(fun(_,Row) -> ba_json:exact(Row,[<<"consent">>,<<"state">>,<<"available">>]) end,maps:get(<<"audio">>,Caps,#{})),
+    valid_capabilities(Caps).
+
+%% Capabilities with their bounded diagnostics (was the link protocol's check).
+valid_capabilities(P) ->
+    ba_json:exact(P,[<<"instance">>,<<"revision">>]++[K || K <- [<<"audio">>,<<"device_name">>,<<"audio_diagnostics">>,
+        <<"audio_trace">>,<<"audio_meters">>,<<"playback_control">>],maps:is_key(K,P)]),
+    case maps:find(<<"playback_control">>,P) of error -> ok;{ok,Offer} -> true=lists:member(Offer,[<<"always">>,<<"ask">>]) end,
+    case maps:find(<<"audio_meters">>,P) of error -> ok;{ok,Meters} -> ba_audio_diagnostics:validate_meters(Meters) end,
+    case maps:find(<<"audio_trace">>,P) of error -> ok;{ok,Trace} -> ba_audio_diagnostics:validate_trace(Trace) end,
+    case maps:find(<<"audio_diagnostics">>,P) of error -> ok;{ok,D} -> ba_audio_diagnostics:validate(D) end,
+    case maps:find(<<"device_name">>,P) of error -> ok;{ok,Name} -> text(Name,256) end,
+    case maps:find(<<"audio">>,P) of
+        {ok,Audio} ->
+            ba_json:exact(Audio,[<<"speaker">>,<<"microphone">>,<<"broadcast">>]),
+            maps:foreach(fun(_,Entry) ->
+                Extra=[<<"error">>,<<"peak_db">>,<<"rms_db">>,<<"meter_age_ms">>,<<"meter_stage">>,<<"blocks">>,<<"frames">>,<<"dropped">>],
+                ba_json:exact(Entry,[<<"consent">>,<<"state">>,<<"available">>]++[K || K <- Extra,maps:is_key(K,Entry)]),
+                [begin V=maps:get(K,Entry),true=is_number(V) andalso V>= -96 andalso V=<48 end || K <- [<<"peak_db">>,<<"rms_db">>],maps:is_key(K,Entry)],
+                [true=uint(maps:get(K,Entry)) || K <- [<<"meter_age_ms">>,<<"blocks">>,<<"frames">>,<<"dropped">>],maps:is_key(K,Entry)],
+                case maps:find(<<"meter_stage">>,Entry) of error -> ok;{ok,Stage} -> true=lists:member(Stage,[<<"capture">>,<<"receive_max">>,<<"output_submitted">>]) end,
+                case maps:find(<<"error">>,Entry) of error -> ok;{ok,Error} -> text(Error,256) end,
+                true=is_boolean(maps:get(<<"consent">>,Entry)),true=is_boolean(maps:get(<<"available">>,Entry)),
+                State=maps:get(<<"state">>,Entry),true=is_binary(State) andalso byte_size(State)=<64
+            end,Audio);
+        error -> ok
+    end,
+    true=ba_hex:valid(maps:get(<<"instance">>,P),32),true=uint(maps:get(<<"revision">>,P)),ok.
+text(B,N) -> true=is_binary(B) andalso byte_size(B)>0 andalso byte_size(B)=<N,true=is_list(unicode:characters_to_list(B)),ok.

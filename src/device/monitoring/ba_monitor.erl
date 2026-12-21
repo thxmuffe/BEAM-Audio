@@ -2,6 +2,23 @@
 %% No audio subscription, hardware access or remote code execution.
 -module(ba_monitor).
 -export([snapshot/1,configure/2]).
+-export([answer/1,encode/1,decode/3,valid_capabilities/1]).
+
+%% What this Device answers a Session-wide collection (ba_quiescence): its
+%% graph report, or its name, with its capabilities for the Monitor.
+answer(monitor_graph) -> ba_connection_map:report();
+answer(Kind) ->
+    Caps=ba_session_device_handler:capabilities(false),
+    Name=maps:get(<<"device_name">>,Caps),
+    case Kind of
+        devices -> #{<<"name">> => Name};
+        monitor -> #{<<"name">> => Name,<<"capabilities">> => Caps}
+    end.
+%% A graph report travels in blocks of these bytes.
+encode(Report) -> ba_connection_map:encode_report(Report).
+decode(Data,Author,Session) -> ba_connection_map:decode_report(Data,Author,Session).
+%% A Monitor answer carries only the public capability fields.
+valid_capabilities(Caps) -> ba_inspection:valid_public_capabilities(Caps).
 configure(Device,Options) ->
     ok=ba_audio_diagnostics:validate_options(Options),
     #{device := Self}=ba_device_state:snapshot(),

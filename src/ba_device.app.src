@@ -7,7 +7,11 @@
     {mod, {ba_app, []}},
     {applications, [kernel, stdlib, elixir, inets, crypto, gun, ex_ice, cbor]},
     %% Parts above the session that own gossip records (ba_gossip_owners).
-    {env, [{gossip_owners, [ba_stream_gossip,ba_response_time,ba_rating,ba_playback_control,ba_session_calibration]},
+    %% What this Device answers Session-wide collections (ba_quiescence).
+    %% What another Device may read of this one (ba_reads).
+    {env, [{private_reads, ba_inspection},
+           {session_reports, ba_monitor},
+           {gossip_owners, [ba_stream_gossip,ba_response_time,ba_rating,ba_playback_control,ba_session_calibration]},
            {default_reception_url, <<"wss://beamaudio.onrender.com/reception">>},
            {direct_stun_urls, [<<"stun:stun.l.google.com:19302">>]}]},
     {licenses, ["Apache-2.0"]}

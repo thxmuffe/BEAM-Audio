@@ -48,7 +48,7 @@ request(Author,Id,Kind,Expires) ->
     end),ok.
 
 send_answer(To,monitor_graph,Id,Snapshot,Expires) ->
-    Blocks=split(ba_connection_map:encode_report(Snapshot)),
+    Blocks=split((reports()):encode(Snapshot)),
     case length(Blocks)=< ?GRAPH_BLOCKS of
         true ->
             Last=length(Blocks)-1,
@@ -63,14 +63,10 @@ send_answer(To,_,Id,Value,Expires) ->
 split(Bin) when byte_size(Bin)=< ?GRAPH_BLOCK -> [Bin];
 split(<<Block:?GRAPH_BLOCK/binary,Rest/binary>>) -> [Block|split(Rest)].
 
-local_value(monitor_graph) -> ba_connection_map:report();
-local_value(Kind) ->
-    Caps=ba_session_device_handler:capabilities(false),
-    Name=maps:get(<<"device_name">>,Caps),
-    case Kind of
-        devices -> #{<<"name">> => Name};
-        monitor -> #{<<"name">> => Name,<<"capabilities">> => Caps}
-    end.
+%% What this Device answers, and how a graph report travels, belong to the
+%% Device (application environment session_reports: answer/1, encode/1, decode/3).
+local_value(Kind) -> (reports()):answer(Kind).
+reports() -> ba_settings:component(session_reports).
 
 answer(Author,Id,Value) -> gen_server:cast(ba_session_scope:ref(?MODULE),{answer,Author,Id,Value}).
 graph_block(Author,Id,N,Value) -> gen_server:cast(ba_session_scope:ref(?MODULE),{graph_block,Author,Id,N,Value}).
@@ -86,7 +82,7 @@ valid_answer(#{<<"name">> := Name,<<"expires_ms">> := End}=V)
     case V of
         _ when map_size(V)=:=2 -> ok;
         #{<<"capabilities">> := #{<<"device_name">> := Name}=Caps} when map_size(V)=:=3 ->
-            ok=ba_reads:validate_public_capabilities(Caps)
+            ok=(reports()):valid_capabilities(Caps)
     end.
 
 init([]) -> {ok,#{}}.
@@ -152,7 +148,7 @@ complete_report(Blocks,Author,Session) ->
         [Last] when map_size(Blocks)=:=Last+1 ->
             case lists:all(fun(N) -> maps:is_key(N,Blocks) end,lists:seq(0,Last)) of
                 true ->
-                    ba_connection_map:decode_report(iolist_to_binary([element(1,maps:get(N,Blocks)) || N <- lists:seq(0,Last)]),
+                    (reports()):decode(iolist_to_binary([element(1,maps:get(N,Blocks)) || N <- lists:seq(0,Last)]),
                         Author,Session);
                 false -> error
             end;

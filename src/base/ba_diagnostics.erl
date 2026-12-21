@@ -7,7 +7,8 @@ count(Reason,S) ->
     R = case is_map_key(R0,Counts) orelse map_size(Counts)<31 of true -> R0;false -> other end,
     ba_audio_trace:emit(atom_to_binary(R),#{stage => <<"control">>}),
     Next=D#{counts := Counts#{R => maps:get(R,Counts,0)+1},last_error := R},
-    Observed=case ba_audio_diagnostics:enabled(analysis) of
+    %% A trace is kept while the owner allows inspection (the analysis option).
+    Observed=case try ba_device_config:allowed(inspect) catch _:_ -> false end of
         true -> Next#{trace => lists:sublist([#{at_ms => erlang:monotonic_time(millisecond),reason => R}|maps:get(trace,D,[])],16)};
         false -> maps:remove(trace,Next)
     end,

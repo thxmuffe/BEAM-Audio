@@ -17,7 +17,7 @@
 %% each answer is built in its own process.
 -module(ba_reads).
 -behaviour(gen_server).
--export([start_link/0,read/3,execute/3,answered/4,valid/1,validate_public_capabilities/1]).
+-export([start_link/0,read/3,execute/3,answered/4,valid/1]).
 -export([init/1,handle_call/3,handle_cast/2,handle_info/2]).
 %% Data per block: a signed record of at most 1090 bytes keeps this much.
 -define(BLOCK,720).
@@ -37,15 +37,17 @@ read(Peer,Read,Timeout) when is_integer(Timeout),Timeout>0 ->
     catch exit:{timeout,_} -> {error,timeout};exit:_ -> {error,unavailable} end.
 
 %% The request's payload, as a record carries it.
-valid(#{<<"read">> := <<"state">>}=R) when map_size(R)=:=1 -> ok;
-valid(#{<<"read">> := <<"capabilities">>,<<"metrics">> := M}=R) when is_boolean(M),map_size(R)=:=2 -> ok;
-valid(#{<<"read">> := <<"inspect">>}=R) -> ba_inspection:validate_request(maps:remove(<<"read">>,R)).
+valid(R) -> (reads()):valid_read(R).
+
+%% What a read asks, answers and may return belongs to the Device
+%% (application environment private_reads: valid_read/1, answer_read/2, check_reply/2).
+reads() -> ba_settings:component(private_reads).
 
 %% Executor of a read addressed to this Device (ba_requests): answered by a
 %% worker, so a consent that waits holds up nothing else.
 execute(Peer,#{<<"kind">> := <<"read">>,<<"id">> := Id}=Payload,_Context) ->
     Read=maps:without([<<"kind">>,<<"id">>],Payload),
-    _=ba_session_scope:spawn(fun() -> answer(Peer,Id,value(Read,Peer)) end),ok.
+    _=ba_session_scope:spawn(fun() -> answer(Peer,Id,(reads()):answer_read(Read,Peer)) end),ok.
 
 %% From gossip: a block addressed to this Device.
 answered(Author,Id,N,Value) -> gen_server:cast(ba_session_scope:ref(?MODULE),{block,Author,Id,N,Value}).
@@ -108,23 +110,13 @@ complete(Id,#{from := From,blocks := B,last := Last,read := Read}=R,W) when is_i
     case lists:all(fun(N) -> maps:is_key(N,B) end,lists:seq(0,Last)) of
         false -> W#{Id => R};
         true ->
-            gen_server:reply(From,try reply(Read,ba_cose:decode(iolist_to_binary([maps:get(N,B) || N <- lists:seq(0,Last)])))
+            gen_server:reply(From,try (reads()):check_reply(Read,ba_cose:decode(iolist_to_binary([maps:get(N,B) || N <- lists:seq(0,Last)])))
                 catch _:_ -> {error,invalid_reply} end),
             maps:remove(Id,W)
     end;
 complete(Id,R,W) -> W#{Id => R}.
 
-%% The requester checks what came back as the old link protocol did.
-reply(_,#{<<"error">> := Reason}) -> true=ba_inspection:error(Reason),{error,binary_to_existing_atom(Reason)};
-reply(#{<<"read">> := <<"state">>},#{<<"ok">> := V}) -> ok=ba_inspection:validate_state(V),{ok,V};
-reply(#{<<"read">> := <<"inspect">>},#{<<"ok">> := V}) -> ok=ba_inspection:validate_reply(V),{ok,V};
-reply(#{<<"read">> := <<"capabilities">>},#{<<"ok">> := V}) -> ok=capabilities(V),{ok,V}.
-
 %% ---- Answering ------------------------------------------------------------------------
-value(#{<<"read">> := <<"state">>},Peer) -> ba_inspection:state(Peer);
-value(#{<<"read">> := <<"capabilities">>,<<"metrics">> := Metrics},Peer) -> ba_inspection:capabilities(Metrics,Peer);
-value(#{<<"read">> := <<"inspect">>}=Read,Peer) -> ba_inspection:read(maps:remove(<<"read">>,Read),Peer).
-
 answer(Peer,Id,Result) ->
     Body=case Result of
         {ok,V} -> #{<<"ok">> => V};
@@ -140,37 +132,3 @@ answer(Peer,Id,Result) ->
     end.
 split(Bin) when byte_size(Bin)=<?BLOCK -> [Bin];
 split(<<B:?BLOCK/binary,Rest/binary>>) -> [B|split(Rest)].
-
-%% Session-wide replies are limited to the public capability fields.
-validate_public_capabilities(Caps) ->
-    true=maps:without([<<"device_name">>,<<"instance">>,<<"revision">>,<<"playback_control">>,<<"audio">>],Caps)=:=#{},
-    maps:foreach(fun(_,Row) -> ba_json:exact(Row,[<<"consent">>,<<"state">>,<<"available">>]) end,maps:get(<<"audio">>,Caps,#{})),
-    capabilities(Caps).
-
-%% Capabilities with their bounded diagnostics (was the link protocol's check).
-capabilities(P) ->
-    ba_json:exact(P,[<<"instance">>,<<"revision">>]++[K || K <- [<<"audio">>,<<"device_name">>,<<"audio_diagnostics">>,
-        <<"audio_trace">>,<<"audio_meters">>,<<"playback_control">>],maps:is_key(K,P)]),
-    case maps:find(<<"playback_control">>,P) of error -> ok;{ok,Offer} -> true=lists:member(Offer,[<<"always">>,<<"ask">>]) end,
-    case maps:find(<<"audio_meters">>,P) of error -> ok;{ok,Meters} -> ba_audio_diagnostics:validate_meters(Meters) end,
-    case maps:find(<<"audio_trace">>,P) of error -> ok;{ok,Trace} -> ba_audio_diagnostics:validate_trace(Trace) end,
-    case maps:find(<<"audio_diagnostics">>,P) of error -> ok;{ok,D} -> ba_audio_diagnostics:validate(D) end,
-    case maps:find(<<"device_name">>,P) of error -> ok;{ok,Name} -> text(Name,256) end,
-    case maps:find(<<"audio">>,P) of
-        {ok,Audio} ->
-            ba_json:exact(Audio,[<<"speaker">>,<<"microphone">>,<<"broadcast">>]),
-            maps:foreach(fun(_,Entry) ->
-                Extra=[<<"error">>,<<"peak_db">>,<<"rms_db">>,<<"meter_age_ms">>,<<"meter_stage">>,<<"blocks">>,<<"frames">>,<<"dropped">>],
-                ba_json:exact(Entry,[<<"consent">>,<<"state">>,<<"available">>]++[K || K <- Extra,maps:is_key(K,Entry)]),
-                [begin V=maps:get(K,Entry),true=is_number(V) andalso V>= -96 andalso V=<48 end || K <- [<<"peak_db">>,<<"rms_db">>],maps:is_key(K,Entry)],
-                [true=uint(maps:get(K,Entry)) || K <- [<<"meter_age_ms">>,<<"blocks">>,<<"frames">>,<<"dropped">>],maps:is_key(K,Entry)],
-                case maps:find(<<"meter_stage">>,Entry) of error -> ok;{ok,Stage} -> true=lists:member(Stage,[<<"capture">>,<<"receive_max">>,<<"output_submitted">>]) end,
-                case maps:find(<<"error">>,Entry) of error -> ok;{ok,Error} -> text(Error,256) end,
-                true=is_boolean(maps:get(<<"consent">>,Entry)),true=is_boolean(maps:get(<<"available">>,Entry)),
-                State=maps:get(<<"state">>,Entry),true=is_binary(State) andalso byte_size(State)=<64
-            end,Audio);
-        error -> ok
-    end,
-    true=ba_hex:valid(maps:get(<<"instance">>,P),32),true=uint(maps:get(<<"revision">>,P)),ok.
-text(B,N) -> true=is_binary(B) andalso byte_size(B)>0 andalso byte_size(B)=<N,true=is_list(unicode:characters_to_list(B)),ok.
-uint(N) -> is_integer(N) andalso N>=0 andalso N=<9007199254740991.

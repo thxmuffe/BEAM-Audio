@@ -7,6 +7,9 @@
 -ifdef(TEST).
 -export([report/1]).
 -endif.
+%% The published sections a report is made of (changed_fields/1).
+-define(SECTIONS,[ba_membership_state,ba_direct_path_state,ba_gossip_graph_state,ba_rating_state,
+                  ba_clock_graph_state,ba_audio_receiver_state,ba_audio_connection_stats,ba_audio_handler_state]).
 -define(SPEAKER_COUNTERS,[<<"ssrc">>,<<"packets">>,<<"late">>,<<"missing_frames">>,<<"jumps">>,
                           <<"longest_run_ms">>,<<"retry_requests">>,<<"recovered">>,<<"standby_recovered">>,
                           <<"primary_changes">>]).
@@ -264,13 +267,25 @@ valid_audio(A) when is_map(A) ->
     end,maps:to_list(Levels));
 valid_audio(_) -> false.
 
-%% The graph is maintained locally before a Monitor asks; requests read it.
-%% Addresses are read when asked: the graph shows them above each Device.
+%% This Device's report, built when asked from the sections its parts publish
+%% (never by calling them). Addresses are read when asked: the graph shows
+%% them above each Device. Only an authorized Session has one.
 snapshot() ->
-    case ba_local_graph:snapshot() of
-        {ok,Snapshot} -> {ok,Snapshot#{<<"addresses">> => addresses()}};
-        Error -> Error
+    case ba_published_state:get(ba_membership_state,[status,state],none) of
+        authorized ->
+            Fields=lists:foldl(fun(Key,Acc) -> maps:merge(Acc,changed_fields(Key)) end,#{},?SECTIONS),
+            Report=maps:fold(fun(K,remove,Acc) -> maps:remove(K,Acc);(K,V,Acc) -> Acc#{K => V} end,empty(),Fields),
+            {ok,Report#{<<"at_us">> => changed_at_us(),<<"addresses">> => addresses()}};
+        _ -> {error,no_authorized_membership}
     end.
+empty() ->
+    #{<<"direct">> => [],<<"neighbours">> => [],<<"relayed">> => [],<<"media">> => [],
+      <<"errors">> => [],<<"audio_measurements">> => #{},<<"audio">> => #{},
+      <<"clock">> => #{<<"synchronized">> => false,<<"ntp_readings">> => 0}}.
+%% When a section last changed, as UTC: two reads with nothing new are equal.
+changed_at_us() ->
+    Times=[At || Key <- ?SECTIONS,{ok,#{observed_at_ms := At}} <- [ba_published_state:read(Key)]],
+    erlang:convert_time_unit(lists:max([0|Times])+erlang:time_offset(millisecond),millisecond,microsecond).
 
 %% This Device's usable IPv4 LAN addresses (the ones audio connections use).
 addresses() ->

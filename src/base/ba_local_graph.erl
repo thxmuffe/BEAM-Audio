@@ -1,9 +1,9 @@
-%% One Device-local diagnostic owner. Operational processes publish sections;
-%% readers use one protected table and never call those processes. Session IDs
-%% are namespaces within this Device, not separate graph processes.
+%% The store behind ba_published_state: operational processes publish
+%% sections; readers use one protected table and never call those processes.
+%% Session IDs are namespaces within this Device, not separate processes.
 -module(ba_local_graph).
 -behaviour(gen_server).
--export([start_link/0,open/1,publish/3,read/1,snapshot/0]).
+-export([start_link/0,open/1,publish/3,read/1]).
 -export([init/1,handle_call/3,handle_cast/2,handle_info/2]).
 
 start_link() -> gen_server:start_link({local,?MODULE},?MODULE,[],[]).
@@ -19,22 +19,12 @@ read(Key) ->
             end;
         [] -> unknown
     catch error:badarg -> unknown end.
-%% Read in the caller, like read/1: the owner only writes. No stored copy yet or
-%% a Session not authorized means there is nothing to show.
-snapshot() ->
-    try
-        authorized=ba_published_state:get(ba_membership_state,[status,state],none),
-        [{_,Snapshot}]=ets:lookup(?MODULE,{snapshot,ba_session_scope:current()}),
-        {ok,Snapshot}
-    catch error:_ -> {error,no_authorized_membership} end.
-
 init([]) ->
     ets:new(?MODULE,[named_table,protected,set,{read_concurrency,true}]),
     {ok,#{}}.
 handle_call({open,Key},{Owner,_},Owners) ->
     Next=claim(Owner,Key,Owners),
     ets:delete(?MODULE,Key),
-    update(Key),
     {reply,ok,Next};
 handle_call({publish,Key,Value,Comparable},{Owner,_},Owners) ->
     case owns(Key,Owner,Owners) of
@@ -44,7 +34,6 @@ handle_call({publish,Key,Value,Comparable},{Owner,_},Owners) ->
                 _ -> {erlang:unique_integer([monotonic,positive]),true}
             end,
             ets:insert(?MODULE,{Key,Owner,Revision,erlang:monotonic_time(millisecond),Value,Comparable}),
-            update(Key),
             {reply,{Revision,Changed},Owners};
         false -> {reply,ignored,Owners}
     end.
@@ -54,7 +43,6 @@ handle_info({'DOWN',Ref,process,Owner,_},S) ->
         {#{ref := Ref,keys := Keys},Next} ->
             [ets:delete(?MODULE,Key) || Key <- Keys],
             [ba_session_scope:run(Scope,fun() -> ba_published_state:notify(Key) end) || {Scope,Key} <- Keys],
-            [update(Key) || Key <- Keys],
             {noreply,Next};
         _ -> {noreply,S}
     end;
@@ -71,20 +59,3 @@ owns(Key,Owner,Owners) ->
         {ok,#{keys := Keys}} -> lists:member(Key,Keys);
         error -> false
     end.
-%% Apply only the fields belonging to the changed section. Unrelated
-%% publications do not touch the connection copy; nothing polls or rebuilds it.
-update({Scope,Key}) ->
-    ba_session_scope:run(Scope,fun() ->
-        case ba_connection_map:changed_fields(Key) of
-            unchanged -> ok;
-            Fields ->
-                Old=case ets:lookup(?MODULE,{snapshot,Scope}) of
-                    [{_,Value}] -> Value;
-                    [] -> #{<<"direct">> => [],<<"neighbours">> => [],<<"relayed">> => [],<<"media">> => [],
-                            <<"errors">> => [],<<"audio_measurements">> => #{},<<"audio">> => #{},
-                            <<"clock">> => #{<<"synchronized">> => false,<<"ntp_readings">> => 0}}
-                end,
-                Patched=maps:fold(fun(K,remove,Acc) -> maps:remove(K,Acc);(K,V,Acc) -> Acc#{K => V} end,Old,Fields),
-                ets:insert(?MODULE,{{snapshot,Scope},Patched#{<<"at_us">> => erlang:system_time(microsecond)}})
-        end
-    end).

@@ -27,7 +27,8 @@ at a time:
    pass; awaiting the owner's build.* The layer check reads a module's part
    from its folder, so the hand-kept list is gone and no module can be
    outside a part. Known upward calls relisted against the parts: 36.
-2. **Remove upward calls, group by group.** *Done for now: 36 → 15
+2. **Remove upward calls, group by group.** *Done for now (continued in
+   step 3, below): 36 → 15
    (2026-12-21). Lower parts announce changes with `ba_published_state`
    events; parts above the session own their gossip records
    (`ba_gossip_owners`); the Response time setting is the session part's
@@ -49,7 +50,15 @@ at a time:
      records then live with their owners;
    - the rest one by one: the engine posting to Chat, the clock calling
      Response time, `ba_sessions` calling the Device API (4).
-3. **Split by job:**
+3. **Split by job.** *First part done 2026-12-21: upward calls 15 → 4, all
+   streams → engine (step 5). The local graph is only the published-state
+   store (base); the connection report is built on read by
+   `ba_connection_map`. The delay Watch sends summaries to whoever asked.
+   Device permission is session (broadcast needs the on-air privilege);
+   revocation is config's. The Device chooses, by application environment,
+   what answers collections (`session_reports`: `ba_monitor`) and private
+   reads (`private_reads`: `ba_inspection`); `ba_sessions` is handed the
+   Device API by its supervisor. Still to do:*
    - `ba_audio_capture` into system capture, microphone capture, the synth
      source, and own-broadcast playback (which moves to playback), with the
      shared speaker start/stop in one module (Gemini);

@@ -171,12 +171,12 @@ a_path_closing_ends_the_watch_through_it_and_forgets_its_child_test() ->
 the_writer_renews_its_delay_watch_only_when_half_the_lease_is_gone_test() ->
     true=register(ba_gossip,self()),
     try
-        {noreply,A}=ba_watch:handle_cast(want_delays,state()),
+        {noreply,A}=ba_watch:handle_cast({want_delays,self()},state()),
         receive {'$gen_cast',{make,self,<<"watch_delay">>,true}} -> ok after 100 -> error(not_asked) end,
-        {noreply,B}=ba_watch:handle_cast(want_delays,A),
+        {noreply,B}=ba_watch:handle_cast({want_delays,self()},A),
         receive {'$gen_cast',{make,self,<<"watch_delay">>,_}} -> error(asked_again) after 0 -> ok end,
         ?assertEqual(A,B),
-        {noreply,_}=ba_watch:handle_cast(want_delays,B#{wanted := mono()+20000}),
+        {noreply,_}=ba_watch:handle_cast({want_delays,self()},B#{wanted := mono()+20000}),
         receive {'$gen_cast',{make,self,<<"watch_delay">>,true}} -> ok after 100 -> error(not_renewed) end
     after unregister(ba_gossip) end.
 

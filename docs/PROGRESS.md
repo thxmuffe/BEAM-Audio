@@ -6,6 +6,31 @@ the [five-Device hardware check](PLAN.md#five-simultaneous-broadcasts--2026-12-2
 remain pending. No new per-channel compensation or live `/sync` command
 was implemented in this work.
 
+## Code structure step 3, first part: four upward calls left — 2026-12-21
+
+Known upward calls 15 → 4; the four left are streams calling the audio engine,
+for step 5. No behaviour change, except that the connection report is now
+built when asked from the published sections (its `at_us` is when a section
+last changed) instead of being patched inside the store on each publish.
+
+- `ba_local_graph` is only the published-state store and moved to base; the
+  report is `ba_connection_map:snapshot/0`.
+- The delay Watch sends `{folded, Child, Summary}` to the process that called
+  `want_delays/0` (Response time's writer) instead of naming it.
+- `ba_device_permission` moved to the session part; `revoke/2` moved into
+  `ba_device_config`, its only user.
+- `ba_sessions` gets the module that answers commands from its supervisor
+  (`ba_device_api`), instead of naming it.
+- What this Device answers Session-wide collections and private reads is the
+  Device's: `ba_monitor` (`answer/1`, `encode/1`, `decode/3`,
+  `valid_capabilities/1`) and `ba_inspection` (`valid_read/1`,
+  `answer_read/2`, `check_reply/2`), named by the application environment
+  (`session_reports`, `private_reads`; read with `ba_settings:component/1`,
+  like `gossip_owners`).
+- `ba_diagnostics` reads Inspect consent from `ba_device_config` directly.
+
+Checked: scratch compile, layer check, 476 unit tests.
+
 ## Code structure step 2, second part: gossip owners, Response time split — 2026-12-21
 
 Known upward calls 23 → 15, no behaviour change on the wire. The gossip core

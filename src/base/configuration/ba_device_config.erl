@@ -291,7 +291,7 @@ commit_registered(Old,Next) ->
         {_,[_|_],[_|_]} ->
             %% An earlier stop was never confirmed. Retry it now; only if it is
             %% still unconfirmed does the new grant stay blocked.
-            case ba_device_permission:revoke(Pending,maps:get(revocation_executors,Old,[])) of
+            case revoke(Pending,maps:get(revocation_executors,Old,[])) of
                 ok -> Clear=#{revocation_pending => [],revocation_executors => []},
                       commit_registered(maps:merge(Old,Clear),maps:merge(Next,Clear));
                 _ -> {reply,{error,revocation_incomplete},Old}
@@ -304,7 +304,7 @@ commit_registered(Old,Next) ->
         _ ->
             %% Deny BEFORE stopping or disk I/O. A failure never restores a grant.
             publish(Next),publish_view(Next),Keys=lists:usort(Removed++Pending),
-            Stop=ba_device_permission:revoke(Keys,maps:get(revocation_executors,Old,[])),Saved=persist(Next),changed(),
+            Stop=revoke(Keys,maps:get(revocation_executors,Old,[])),Saved=persist(Next),changed(),
             case {Stop,Saved} of
                 {ok,ok} -> {reply,ok,Next#{revocation_pending => [],revocation_executors => []}};
                 {ok,{error,R}} -> {reply,{error,R},Next#{revocation_pending => [],revocation_executors => []}};
@@ -433,3 +433,14 @@ handle_cast({request,Key,From},S) ->
 handle_cast(_,S) -> {noreply,S}.
 handle_info(_,S) -> {noreply,S}.
 format_status(Status) -> maps:map(fun(state,S) -> maps:with([revision,cursor],S);(log,_) -> [];(_,_) -> redacted end,Status).
+
+%% Ask every process holding one of these permissions (ba_device_permission:enter/1)
+%% to stop, and wait a bounded time for each.
+revoke(Keys,Previous) ->
+    try
+        Pids=lists:usort(Previous++lists:append([pg:get_local_members(ba_permission_pg,K) || K <- Keys])),
+        Requests=[{P,gen_server:send_request(P,{revoke_permissions,Keys})} || P <- Pids],
+        Deadline=erlang:monotonic_time(millisecond)+4000,
+        Results=[{P,gen_server:wait_response(R,max(0,Deadline-erlang:monotonic_time(millisecond)))} || {P,R} <- Requests],
+        case [P || {P,R} <- Results,R=/={reply,ok}] of [] -> ok;Failed -> {error,Failed} end
+    catch _:_ -> {error,Previous} end.

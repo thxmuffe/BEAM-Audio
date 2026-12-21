@@ -62,8 +62,4 @@ find(Topic,[Owner|Rest]) ->
         Definition -> {Owner,Definition}
     end.
 
-owners() ->
-    case application:get_env(ba_device,gossip_owners) of
-        {ok,Owners} -> Owners;
-        undefined -> _=application:load(ba_device),application:get_env(ba_device,gossip_owners,[])
-    end.
+owners() -> ba_settings:component(gossip_owners).
