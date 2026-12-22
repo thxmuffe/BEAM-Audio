@@ -362,8 +362,8 @@ def main():
                     assert time.monotonic() < deadline, ("Automatic did not start a fresh calibration", previous, value)
                     time.sleep(.1)
 
-            # Calibration ends at the mode's floor plus 20% headroom (DESIGN: Response time); Automatic's floor is 400 ms.
-            automatic_ms = 480
+            # Calibration ends at the mode's floor plus 20% headroom (DESIGN: Response time); Automatic's floor is 100 ms.
+            automatic_ms = 120
 
             def await_calibrated(expected=automatic_ms):
                 deadline = time.monotonic() + 25
@@ -386,7 +386,7 @@ def main():
             repeated = select_automatic()
             assert repeated["revision"] > first["revision"], (first, repeated)
             lowered = await_calibrated()
-            print("PASS: 350 ms, wait 2 s, Automatic selected twice; capture-only controller recalibrated to 480 ms", flush=True)
+            print("PASS: 350 ms, wait 2 s, Automatic selected twice; capture-only controller recalibrated to 120 ms", flush=True)
             restarted = select_automatic()
             assert restarted["revision"] > lowered["revision"], (lowered, restarted)
             lowered_again = await_calibrated()
@@ -415,7 +415,7 @@ def main():
                     break
                 assert time.monotonic() < deadline, rows
                 time.sleep(.25)
-            print("PASS: Automatic selected again at 480 ms stayed at 480 ms, recalibrated to 480 ms, and all listeners followed", flush=True)
+            print("PASS: Automatic selected again at 120 ms stayed at 120 ms, recalibrated to 120 ms, and all listeners followed", flush=True)
             print("PASS: a listener with on_air recalibrated and the capture-only grant holder adjusted", flush=True)
             # Fast and Safe are Automatic with half and double the safety margin; they settle at their floors plus 20%.
             for mode, margin, floor in (("fast", 50, 60), ("safe", 200, 240)):

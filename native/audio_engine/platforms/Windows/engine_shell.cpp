@@ -1,4 +1,4 @@
-// Windows shell: WASAPI shared mode. Normal audio uses the default endpoints;
+// Windows shell: WASAPI shared mode. Normal audio uses the chosen output, or the default endpoints;
 // Session calibration enumerates all active outputs and microphones. Each
 // endpoint retains its own sample clock and QPC timestamps. A failed extra
 // endpoint is reported by name without preventing attempts on the others.
@@ -34,6 +34,7 @@
 #include <thread>
 #include <vector>
 
+#include "../../core/common.h"
 #include "../../core/engine.h"
 #include "output_route.h"
 
@@ -89,7 +90,7 @@ struct Endpoint {
     std::wstring id;
     std::string name;
     GUID container{};
-    bool speaker = false;
+    bool speaker = false, bluetooth = false, hdmi = false;
 };
 
 Com<IMMDeviceEnumerator> &enumerator() {
@@ -144,7 +145,10 @@ std::vector<Endpoint> endpoints(EDataFlow flow, const std::wstring &preferred = 
                 entry.container = *value.puuid;
             PropVariantClear(&value);
             if (SUCCEEDED(properties->GetValue(PKEY_AudioEndpoint_FormFactor, &value)) && value.vt == VT_UI4)
-                entry.speaker = value.ulVal == Speakers;
+                entry.speaker = value.ulVal == Speakers, entry.hdmi = value.ulVal == DigitalAudioDisplayDevice;
+            PropVariantClear(&value);
+            if (SUCCEEDED(properties->GetValue(PKEY_Device_EnumeratorName, &value)) && value.vt == VT_LPWSTR)
+                entry.bluetooth = std::wstring(value.pwszVal).find(L"BTH") == 0;
             PropVariantClear(&value);
         }
         list.push_back(std::move(entry));
@@ -194,6 +198,26 @@ uint32_t open_default(EDataFlow flow, Com<IAudioClient> &client, std::wstring *i
 }
 
 #include "system_audio_route.h"
+
+// Tells Erlang when outputs come, go or the default moves; the control thread
+// then looks for itself. Windows calls this on its own threads.
+struct OutputWatch final : IMMNotificationClient {
+    static HRESULT changed() { return ba::emit({{"event", "outputs_changed"}}), S_OK; }
+    ULONG STDMETHODCALLTYPE AddRef() override { return 1; }  // lives as long as the shell
+    ULONG STDMETHODCALLTYPE Release() override { return 1; }
+    HRESULT STDMETHODCALLTYPE QueryInterface(REFIID id, void **out) override {
+        const bool known = IsEqualIID(id, __uuidof(IUnknown)) || IsEqualIID(id, __uuidof(IMMNotificationClient));
+        *out = known ? this : nullptr;
+        return known ? S_OK : E_NOINTERFACE;
+    }
+    HRESULT STDMETHODCALLTYPE OnDefaultDeviceChanged(EDataFlow flow, ERole role, LPCWSTR) override {
+        return flow == eRender && role == eConsole ? changed() : S_OK;
+    }
+    HRESULT STDMETHODCALLTYPE OnDeviceStateChanged(LPCWSTR, DWORD) override { return changed(); }
+    HRESULT STDMETHODCALLTYPE OnDeviceAdded(LPCWSTR) override { return S_OK; }  // its state follows
+    HRESULT STDMETHODCALLTYPE OnDeviceRemoved(LPCWSTR) override { return changed(); }
+    HRESULT STDMETHODCALLTYPE OnPropertyValueChanged(LPCWSTR, const PROPERTYKEY) override { return S_OK; }
+};
 
 // One running capture: microphone or system audio. Several run
 // at once, each feeding its own engine slot from its own thread.
@@ -262,7 +286,7 @@ struct Playback {
     Com<IAudioClock> clock_;
     HANDLE output_ready_ = nullptr;
     uint32_t output_rate_ = 0, output_frames_ = 0;
-    std::atomic<bool> output_running_{false};
+    std::atomic<bool> output_running_{false}, failed_{false};
     std::thread output_thread_;
 
     // Fills whatever the device has room for. The device clock says which
@@ -278,11 +302,11 @@ struct Playback {
         while (output_running_) {
             if (WaitForSingleObject(output_ready_, 100) != WAIT_OBJECT_0) continue;
             UINT32 padding = 0;
-            if (FAILED(output_->GetCurrentPadding(&padding))) break;
+            if (FAILED(output_->GetCurrentPadding(&padding))) { failed_ = true; break; }
             const UINT32 room = output_frames_ - padding;
             if (!room) continue;
             BYTE *data = nullptr;
-            if (FAILED(render_->GetBuffer(room, &data))) break;
+            if (FAILED(render_->GetBuffer(room, &data))) { failed_ = true; break; }
             UINT64 position = 0, qpc = 0;
             const bool timed = SUCCEEDED(clock_->GetPosition(&position, &qpc)) && frequency;
             const double played = timed ? double(position) * output_rate_ / double(frequency) : double(written - padding);
@@ -299,6 +323,7 @@ struct Playback {
             render_->ReleaseBuffer(room, 0);
             written += room;
         }
+        if (failed_) OutputWatch::changed();  // unplugged, or its format changed
         if (task) AvRevertMmThreadCharacteristics(task);
         CoUninitialize();
     }
@@ -306,6 +331,7 @@ struct Playback {
     ~Playback() { stop(); }
     uint32_t start(const std::wstring &selected = {}, unsigned group = 0, bool measurement = false) {
         group_ = group;
+        failed_ = false;
         try {
             if (selected.empty()) output_rate_ = open_default(eRender, output_, &id, &channels);
             else { id = selected; output_rate_ = open_device(id, output_, &channels); }
@@ -347,6 +373,23 @@ class WindowsShell final : public ba::Shell {
     std::vector<Endpoint> outputs_, inputs_;
     ba::json issues_ = ba::json::array();
     std::map<int, std::unique_ptr<Capture>> captures_;
+    OutputWatch watch_;
+    std::wstring chosen_;  // an endpoint ID, or empty: the default output
+    bool rerouting_ = false;
+
+    // The endpoint to play on. Never the virtual cable: its audio is recaptured.
+    // On air the default is that cable, so the output it replaced counts.
+    std::wstring target() {
+        const auto list = endpoints(eRender);
+        const auto usable = [&](const std::wstring &id) {
+            return std::any_of(list.begin(), list.end(), [&](const Endpoint &e) { return e.id == id && !virtual_cable(e); });
+        };
+        if (usable(chosen_)) return chosen_;
+        if (!list.empty() && usable(list.front().id)) return list.front().id;
+        if (const auto replaced = SharedRouteOutput::read(); usable(replaced)) return replaced;
+        for (const auto &e : list) if (!virtual_cable(e)) return e.id;
+        throw std::runtime_error("No physical speakers or headphones are available.");
+    }
 
     static void start_microphone(Capture &c, const std::wstring &id = {}) {
         if (id.empty()) c.rate = open_default(eCapture, c.client, &c.id, &c.channels);
@@ -373,8 +416,12 @@ class WindowsShell final : public ba::Shell {
     }
 
    public:
-    WindowsShell() { check(CoInitializeEx(nullptr, COINIT_MULTITHREADED), "initialize COM"); }
+    WindowsShell() {
+        check(CoInitializeEx(nullptr, COINIT_MULTITHREADED), "initialize COM");
+        check(enumerator()->RegisterEndpointNotificationCallback(&watch_), "watch audio outputs");
+    }
     ~WindowsShell() override {
+        enumerator()->UnregisterEndpointNotificationCallback(&watch_);
         stop_extra_outputs();
         stop_output();
         captures_.clear();
@@ -382,25 +429,22 @@ class WindowsShell final : public ba::Shell {
         CoUninitialize();
     }
 
+    void choose_output(const std::string &id) override {
+        chosen_ = id.empty() ? std::wstring{} : wide(id);
+        // The person chose another default while on air: the source now plays
+        // there, past the cable. Replace the capture, which routes it again.
+        const auto list = endpoints(eRender);
+        const bool routed = std::any_of(captures_.begin(), captures_.end(), [](const auto &c) { return bool(c.second->route); });
+        if (routed && !rerouting_ && !list.empty() && !virtual_cable(list.front())) {
+            rerouting_ = true;
+            ba::emit({{"event", "capture_output_changed"}});
+        }
+    }
+    bool output_moved() override { return output_.failed_ || target() != output_.id; }
+
     uint32_t start_output() override {
         const bool measurement = captures_.count(ba::MeasurementSlot) != 0;
-        // The global default may currently be the silent virtual sink. Other
-        // local Devices must also bypass it, or their playback is recaptured.
-        auto physical = SharedRouteOutput::read();
-        if (physical.empty()) {
-            const auto list = endpoints(eRender);
-            if (!list.empty() && virtual_cable(list.front())) {
-                if (!measurement) {
-                    std::vector<std::string> physical_ids;
-                    for (const auto &e : list) if (!virtual_cable(e)) physical_ids.push_back(utf8(e.id.c_str()));
-                    physical = wide(ba::physical_output(utf8(list.front().id.c_str()), physical_ids));
-                } else {
-                    const auto found = std::find_if(list.begin(), list.end(), [](const Endpoint &e) { return !virtual_cable(e); });
-                    if (found == list.end()) throw std::runtime_error("No physical audio output is available.");
-                    physical = found->id;
-                }
-            }
-        }
+        const auto physical = target();
         try { return output_.start(physical, 0, measurement); }
         catch (const std::exception &error) {
             if (!measurement) throw;
@@ -446,7 +490,7 @@ class WindowsShell final : public ba::Shell {
         }
     }
     std::vector<Output> outputs() override {
-        outputs_ = endpoints(eRender, output_.id);
+        outputs_ = endpoints(eRender, target());
         outputs_.erase(std::remove_if(outputs_.begin(), outputs_.end(), virtual_cable), outputs_.end());
         std::vector<Output> list;
         for (const auto &output : outputs_) {
@@ -459,7 +503,7 @@ class WindowsShell final : public ba::Shell {
             }
             const bool onboard = output.speaker && !inputs_.empty() &&
                 !IsEqualGUID(output.container, GUID_NULL) && IsEqualGUID(output.container, inputs_[0].container);
-            list.push_back({output.name, channels, onboard, false, knob(output.id)});
+            list.push_back({output.name, channels, onboard, output.bluetooth, knob(output.id), utf8(output.id.c_str()), output.hdmi});
         }
         return list;
     }
@@ -517,7 +561,10 @@ class WindowsShell final : public ba::Shell {
         return rate;
     }
 
-    void stop_capture(int slot) override { captures_.erase(slot); }
+    void stop_capture(int slot) override {
+        captures_.erase(slot);
+        rerouting_ = false;
+    }
 };
 }  // namespace
 

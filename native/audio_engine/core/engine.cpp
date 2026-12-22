@@ -508,7 +508,7 @@ struct Engine {
             const auto inputs = shell.inputs();
             for (const auto &output : shell.outputs())
                 outputs.push_back({{"name", output.name}, {"channels", output.channels}, {"onboard", output.onboard},
-                                   {"bluetooth", output.bluetooth}});
+                                   {"bluetooth", output.bluetooth}, {"hdmi", output.hdmi}, {"id", output.id}});
             return {{"inputs", inputs}, {"outputs", outputs}, {"backend", shell.output_backend()}};
         }
         if (op == "output_volume") return {{"volume", shell.set_output_volume(std::clamp(c.at("volume").get<float>(), 0.f, 1.f))}};
@@ -1037,6 +1037,11 @@ struct Device {
 
     json command(uint64_t context, const json &c) {
         const std::string op = c.at("op");
+        if (op == "choose_output") {  // the Device's, not one Session's
+            io.shell.choose_output(c.at("output").get<std::string>());
+            follow_output();
+            return json::object();
+        }
         std::atomic<Engine *> *free_slot = nullptr;
         std::atomic<Engine *> *found = nullptr;
         unsigned count = 0;
@@ -1058,7 +1063,18 @@ struct Device {
             return json::object();
         }
         if (op == "local_open" && count > 1) fail("local measurement requires exclusive audio");
-        return found->load()->command(c);
+        json reply = found->load()->command(c);
+        // The output may have changed during the round, which kept it.
+        if (op == "local_stop") try { follow_output(); } catch (const std::runtime_error &) { emit({{"event", "outputs_changed"}}); }
+        return reply;
+    }
+
+    void follow_output() {
+        for (auto &slot : sessions)
+            if (auto *session = slot.load(); session && session->measurement.open) return;
+        const uint32_t rate = io.follow_output();
+        for (auto &slot : sessions)
+            if (auto *session = slot.load(); session && session->out_rate.load() && rate) session->out_rate.store(rate);
     }
 };
 

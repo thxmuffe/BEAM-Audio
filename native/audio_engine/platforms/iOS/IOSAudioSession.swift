@@ -1,4 +1,5 @@
 import AVFAudio
+import AVKit  // the shell shows the system's speaker list
 import Foundation
 
 /// One OS session for independent input/output bindings. Releasing the speaker
@@ -12,9 +13,19 @@ final class IOSAudioSession {
     func acquire(microphone: Bool, mixing: Bool = false) throws -> UUID {
         lock.lock(); defer { lock.unlock() }
         let token = UUID()
+        clients[token] = (microphone, mixing)
+        do { try activate() } catch { clients.removeValue(forKey: token); throw error }
+        return token
+    }
+    /// After an interruption: the OS deactivated the session under its bindings.
+    func resume() throws {
+        lock.lock(); defer { lock.unlock() }
+        if !clients.isEmpty { try activate() }
+    }
+    private func activate() throws {
         let session = AVAudioSession.sharedInstance()
-        let recording = microphone || clients.values.contains { $0.microphone }
-        let mixed = mixing || clients.values.contains { $0.mixing }
+        let recording = clients.values.contains { $0.microphone }
+        let mixed = clients.values.contains { $0.mixing }
         // Recording uses play-and-record, which keeps the built-in speaker
         // unless Bluetooth is allowed. A2DP sends output to a Bluetooth speaker
         // in stereo and keeps the iPhone's own microphone (.allowBluetooth would
@@ -23,9 +34,13 @@ final class IOSAudioSession {
         var options: AVAudioSession.CategoryOptions = recording ? [.defaultToSpeaker, .allowBluetoothA2DP] : []
         if mixed { options.insert(.mixWithOthers) }
         try session.setCategory(recording ? .playAndRecord : .playback, mode: .default, options: options)
-        try session.setActive(true)
-        clients[token] = (microphone, mixing)
-        return token
+        do { try session.setActive(true) } catch let error as NSError
+            where error.code == AVAudioSession.ErrorCode.cannotInterruptOthers.rawValue && !recording && !mixed {
+            // In the background iOS lets an app play beside the others, not
+            // instead of them. The next activation in front plays alone again.
+            try session.setCategory(.playback, mode: .default, options: .mixWithOthers)
+            try session.setActive(true)
+        }
     }
     func release(_ token: UUID?) {
         guard let token else { return }
@@ -58,6 +73,11 @@ func baEngineAudioAcquire(_ microphone: Bool, _ mixing: Bool) -> UnsafeMutableRa
         acquireFailure.set(plain(error, microphone: microphone))
         return nil
     }
+}
+/// 0, or the OS's reason why the session is still not ours.
+@_cdecl("ba_engine_audio_resume")
+func baEngineAudioResume() -> Int {
+    do { try IOSAudioSession.shared.resume(); return 0 } catch { return (error as NSError).code }
 }
 /// Why the last acquire failed, in words for the person, for the shell's error.
 @_cdecl("ba_engine_audio_failure")

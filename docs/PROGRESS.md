@@ -1,5 +1,14 @@
 # Current implementation and validation
 
+## Response time: a slider, and one automatic scale — 2026-12-22
+
+- **Control.** The slider fixes the time (0-10 s, logarithmic). Minus and plus make it
+  automatic, one step faster or safer each; the buttons colour with the step.
+- **One parameter.** Automatic takes -4 to 4; each step doubles the safety margin and the
+  lowest time (`ba_response_setting:margin_percent/1`). Fast is -1 and Safe 1, unchanged.
+  Plain automatic (0) may now go down to 100 ms instead of 400, or it would be slower than Safe.
+- Older builds reject the new steps (all but -1, 0 and 1), so update all Devices together.
+
 ## Calibration: one speaker, one correction; errors are red — 2026-12-22
 
 - **One speaker, one correction.** The Mac app and Mac Web played the same Bluetooth

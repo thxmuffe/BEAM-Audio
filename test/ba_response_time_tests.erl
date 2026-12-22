@@ -4,8 +4,8 @@
 response_time_limit_test() ->
     ?assertEqual(ok,ba_response_setting:valid(10000)),
     ?assertEqual({error,invalid_response_time},ba_response_setting:valid(10001)),
-    [?assertEqual(ok,ba_response_setting:valid_selection(Mode)) || Mode <- [<<"fast">>,<<"automatic">>,<<"safe">>,150,3000,10000]],
-    ?assertEqual({error,invalid_response_time},ba_response_setting:valid_selection(<<"slow">>)),
+    [?assertEqual(ok,ba_response_setting:valid_selection(Mode)) || Mode <- [<<"fast">>,<<"automatic">>,<<"safe">>,<<"automatic-4">>,<<"automatic+4">>,0,150,3000,10000]],
+    [?assertEqual({error,invalid_response_time},ba_response_setting:valid_selection(Wrong)) || Wrong <- [<<"slow">>,<<"automatic+5">>,<<"automatic2">>]],
     ?assertEqual({error,invalid_response_time},ba_response_setting:valid_margin(75)).
 
 %% Fast halves Automatic's margin and may fall to 50 ms, Safe doubles it and stays at 200 ms or more;
@@ -18,9 +18,15 @@ fast_and_safe_scale_automatics_margin_and_floor_test() ->
     ?assert(Normal<Safe),
     ?assertEqual(Normal-300,round((Safe-300)/2)),
     ?assertEqual(50,ba_response_time:target(ns(1),50)),
-    ?assertEqual(400,ba_response_time:target(ns(1),100)),
+    ?assertEqual(100,ba_response_time:target(ns(1),100)),
     ?assertEqual(200,ba_response_time:target(ns(1),200)),
     [?assertEqual(10000,ba_response_time:target(ns(60000),Percent)) || Percent <- [50,100,200]].
+
+%% Every step towards safe gives a longer Response time, on a quick network too.
+each_step_is_slower_test() ->
+    Margins=[ba_response_setting:margin_percent({automatic,N}) || N <- lists:seq(-4,4)],
+    ?assertEqual([6,13,25,50,100,200,400,800,1600],Margins),
+    [?assertEqual(lists:usort(Times),Times) || Ms <- [5,60,300],Times <- [[ba_response_time:target(ns(Ms),P) || P <- Margins]]].
 
 %% Choosing Fast or Safe keeps the Response time in force and writes its margin; Automatic writes none.
 fast_and_safe_selections_write_the_margin_test() ->
@@ -42,7 +48,7 @@ fast_and_safe_selections_write_the_margin_test() ->
             ?assert(NewRevision>Revision),
             receive {'$gen_cast',{make,session,<<"response_setting">>,#{<<"response_ms">> := 350,<<"automatic">> := true},NewRevision}} -> ok
             after 100 -> error({repeated_selection_not_written,Mode}) end
-        end || {Mode,Percent} <- [{<<"fast">>,50},{<<"safe">>,200},{<<"automatic">>,100}]]
+        end || {Mode,Percent} <- [{<<"fast">>,50},{<<"safe">>,200},{<<"automatic">>,100},{<<"automatic-3">>,13},{<<"automatic+2">>,400}]]
     after unregister(ba_gossip),ungraph() end.
 
 %% The on_air right is enough to set the Response time; without a right nothing is written.
@@ -171,7 +177,7 @@ excess_requires_two_listeners_and_two_minutes_test() ->
         expect_no_response(),
         {noreply,Next}=report_ms(<<"one">>,1,120,Started+1,Down),
         finish(Timer,Next),
-        expect_response(400)
+        expect_response(261)
     end) end).
 
 overage_interrupts_decrease_test() ->
@@ -316,7 +322,7 @@ capture_only_writer_recalibrates_after_manual_and_repeated_automatic_test() ->
         {{warmup,_,_,_},Timer,Started}=maps:get(analysis,Fresh),
         {noreply,Latest}=report_ms(<<"listener">>,10,80,Started+1,Fresh),
         finish(Timer,Latest),
-        expect_response(480)
+        expect_response(217)
     end) end).
 
 %% Only a new revision at the same Response time is a selection; an adjustment or a new writer keeps the round.

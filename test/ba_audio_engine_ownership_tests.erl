@@ -49,6 +49,29 @@ late_share_covers_only_the_time_since_the_last_push_test() ->
                     [{5000,0,100},{5000,100,0},{5025,175,25},{5025,175,0},{0,90,0}])
     after gen_server:stop(Graph),gen_server:stop(PubSub) end.
 
+%% The speaker chosen on this Device reaches the engine when it says hello and
+%% whenever outputs change; a refusal is tried again.
+chosen_speaker_reaches_the_engine_test() ->
+    Mine=#{id => 0,context => 0,op => choose_output,output => <<"hdmi-1">>},
+    {ok,Listen}=gen_tcp:listen(0,[binary,{packet,4},{ip,{127,0,0,1}},{active,false}]),
+    {ok,TcpPort}=inet:port(Listen),
+    {ok,Port}=gen_tcp:connect({127,0,0,1},TcpPort,[binary,{packet,4},{active,false}]),
+    {ok,Engine}=gen_tcp:accept(Listen),
+    Sent=fun() -> {ok,B}=gen_tcp:recv(Engine,0,1000),binary_to_term(B) end,
+    Get=fun(E) -> ba_audio_device:handle_info({tcp,Port,term_to_binary(E)},#{kind => loopback,port => Port,clients => #{self() => {make_ref(),5}}}) end,
+    ets:new(ba_settings,[named_table,public]),
+    ets:insert(ba_settings,{speaker_output,<<"hdmi-1">>}),
+    try
+        {noreply,_}=Get(#{op => <<"hello">>,event => <<"ok">>,context => 5}),
+        ?assertEqual(Mine,Sent()),
+        receive {_,{audio_event,#{op := <<"hello">>}}} -> ok after 0 -> error(hello_not_delivered) end,
+        {noreply,_}=Get(#{event => <<"outputs_changed">>}),
+        ?assertEqual(Mine,Sent()),
+        {noreply,_}=Get(#{op => <<"choose_output">>,event => <<"error">>,error => <<"busy">>,context => 0}),
+        receive choose_speaker -> ok after 1500 -> error(not_tried_again) end
+    after ets:delete(ba_settings) end,
+    [gen_tcp:close(X) || X <- [Port,Engine,Listen]].
+
 session_events_follow_context_even_with_identical_stream_ids_test() ->
     Parent=self(),
     Other=spawn_link(fun() ->

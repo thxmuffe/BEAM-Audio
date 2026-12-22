@@ -60,8 +60,11 @@ commands() -> [
         [{<<"enabled">>,<<"boolean">>,required,<<"Open or closed.">>}]},
     {speaker_mute,window,action,<<"Mute or unmute this Device's speaker.">>,
         [{<<"muted">>,<<"boolean">>,required,<<"Muted or not.">>}]},
+    {speakers,window,read,<<"The outputs this Device can play on, the one in use first, and the chosen one (empty: the system's default).">>,[]},
+    {choose_speaker,window,action,<<"Play on this output, also after a restart.">>,
+        [{<<"output">>,<<"string">>,required,<<"An id from speakers; empty follows the system's default; ios opens the iPhone's own list.">>}]},
     {offset,window,action,<<"Set the Session's Response time (needs the right to change it).">>,
-        [{<<"offset_ms">>,<<"integer">>,required,<<"Response time in ms.">>},
+        [{<<"offset_ms">>,<<"integer">>,required,<<"Response time in ms (0 to 10000), or a string: automatic, or automatic-4 (fastest) to automatic+4 (safest).">>},
          {<<"ack_only">>,<<"boolean">>,optional,<<"Reply without the snapshot; the published policy confirms it.">>}]},
     {playback_step,window,action,<<"Ask an on-air Device to go to the previous or next track, or pause.">>,
         [{<<"device">>,<<"string">>,required,<<"Device ID.">>},
@@ -261,6 +264,13 @@ command(microphone_live,#{<<"enabled">> := B}) when is_boolean(B) ->
 command(speaker_mute,#{<<"muted">> := B}) when is_boolean(B) ->
     ok=ba_device_config:take_control(speaker,not B),
     ok=ba_settings:put(muted,B);
+command(speakers,_) ->
+    {ok,Engine}=ba_audio_engine:ensure(),
+    case ba_audio_engine:command(Engine,#{op => audio_devices}) of
+        {ok,#{outputs := Outputs}} -> {ok,#{outputs => Outputs,chosen => ba_audio_device:speaker()}};
+        Error -> Error
+    end;
+command(choose_speaker,#{<<"output">> := Id}) when is_binary(Id),byte_size(Id)<1024 -> ba_audio_device:choose_speaker(Id);
 command(offset,#{<<"offset_ms">> := Offset}) -> ba_response_time:set(Offset);
 command(playback_step,#{<<"device">> := Peer,<<"direction">> := Direction,<<"incarnation">> := Inc}) ->
     ba_playback_control:request(Peer,Direction,Inc);

@@ -15,7 +15,8 @@ class DeviceIO {
         unsigned users = 0;
     };
     std::array<Input, MaxCaptures> inputs;
-    unsigned outputs = 0;
+    unsigned outputs = 0;  // Sessions that use it; it may be closed meanwhile (follow_output)
+    bool open = false;
     uint32_t rate = 0;
 
 public:
@@ -25,12 +26,19 @@ public:
     explicit DeviceIO(Shell &s) : shell(s) {}
 
     uint32_t start_output() {
-        if (!outputs) rate = shell.start_output();
+        if (!open) rate = shell.start_output(), open = true;
         ++outputs;
         return rate;
     }
     void stop_output() {
-        if (!--outputs) shell.stop_output();
+        if (!--outputs && open) shell.stop_output(), open = false;
+    }
+    // Moves a running output to the speaker now chosen. Its rate; 0: not in use.
+    uint32_t follow_output() {
+        if (!outputs) return 0;
+        if (open && shell.output_moved()) shell.stop_output(), open = false;
+        if (!open) rate = shell.start_output(), open = true;
+        return rate;
     }
     // Each hardware input's volume knob (ba_engine_capture_volume).
     static inline std::array<std::atomic<float>, MaxCaptures> volumes{};

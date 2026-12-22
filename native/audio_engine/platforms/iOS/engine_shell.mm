@@ -11,6 +11,7 @@
 #import <AVFAudio/AVFAudio.h>
 #import <AudioToolbox/AudioToolbox.h>
 #if !BA_BROADCAST_ENGINE_HOST
+#import <AVKit/AVKit.h>
 #import <MediaPlayer/MediaPlayer.h>
 #import <UIKit/UIKit.h>
 #endif
@@ -34,6 +35,7 @@
 // mixing: other apps keep playing (needed while their audio is broadcast).
 extern "C" void *ba_engine_audio_acquire(bool microphone, bool mixing);
 extern "C" void ba_engine_audio_release(void *);
+extern "C" long ba_engine_audio_resume(void);
 extern "C" void ba_engine_audio_failure(char *buffer, long size);
 // Why the last ba_engine_audio_acquire failed, in words for the person.
 static std::string audio_failure() {
@@ -83,9 +85,14 @@ class IOSShell final : public ba::Shell {
     // Latencies follow the current route (speaker, Bluetooth, AirPlay, wired),
     // so a route change keeps playback on Session time; read on audio threads.
     std::atomic<uint64_t> output_latency_ns_{0}, input_latency_ns_{0};
-    id route_observer_ = nil, interruption_observer_ = nil;
+    id route_observer_ = nil, interruption_observer_ = nil, reset_observer_ = nil;
+    std::atomic<bool> lost_{false};  // the OS audio service restarted: our units are dead
+    // Coming back after an interruption; on route_queue_ only.
+    bool interrupted_ = false, waiting_ = false;
+    uint64_t wait_until_ns_ = 0;
 #if !BA_BROADCAST_ENGINE_HOST
     id active_observer_ = nil;
+    UIBackgroundTaskIdentifier awake_ = UIBackgroundTaskInvalid;
 #endif
     // Units are created and released on the engine's control thread and
     // restarted on route_queue_ after an interruption.
@@ -228,36 +235,83 @@ class IOSShell final : public ba::Shell {
                                                                           input_latency_ns_ = uint64_t(s.inputLatency * 1e9);
                                                                       }];
         // A phone call, Siri or another app's audio stops our units without
-        // telling the engine. Start them again when the interruption ends, and
-        // when the app comes back (the OS does not always send the end).
+        // telling the engine. Start them again when the interruption ends, when
+        // the app comes back, and as soon as nothing else plays: many apps
+        // never announce their end.
         interruption_observer_ = [NSNotificationCenter.defaultCenter addObserverForName:AVAudioSessionInterruptionNotification
                                                                                  object:nil
                                                                                   queue:route_queue_
                                                                              usingBlock:^(NSNotification *n) {
                                                                                  const bool ended = [n.userInfo[AVAudioSessionInterruptionTypeKey] unsignedIntegerValue] == AVAudioSessionInterruptionTypeEnded;
                                                                                  ba::emit({{"event", "audio_notice"}, {"reason", ended ? "hardware_interruption_ended" : "hardware_interruption_began"}});
-                                                                                 if ([n.userInfo[AVAudioSessionInterruptionTypeKey] unsignedIntegerValue] ==
-                                                                                     AVAudioSessionInterruptionTypeEnded)
-                                                                                     resume_units();
+                                                                                 interrupted_ = true;
+                                                                                 if (!ended || !resume_units()) wait_to_resume();
                                                                              }];
 #if !BA_BROADCAST_ENGINE_HOST
         active_observer_ = [NSNotificationCenter.defaultCenter addObserverForName:UIApplicationDidBecomeActiveNotification
                                                                            object:nil
                                                                             queue:route_queue_
-                                                                       usingBlock:^(NSNotification *) { resume_units(); }];
+                                                                       usingBlock:^(NSNotification *) { if (!resume_units()) wait_to_resume(); }];
+#endif
+        reset_observer_ = [NSNotificationCenter.defaultCenter addObserverForName:AVAudioSessionMediaServicesWereResetNotification
+                                                                          object:nil
+                                                                           queue:route_queue_
+                                                                      usingBlock:^(NSNotification *) {
+                                                                          lost_ = true;
+                                                                          ba::emit({{"event", "outputs_changed"}});
+                                                                      }];
+    }
+    // Tries every second. iOS suspends a silent app in the background; the task
+    // asks for the half minute it allows. A longer interruption ends with a
+    // notification or with the app in front.
+    void wait_to_resume() {
+        if (waiting_) return;
+        waiting_ = true;
+        wait_until_ns_ = ba::host_now_ns() + 25000000000ull;
+#if !BA_BROADCAST_ENGINE_HOST
+        if (awake_ == UIBackgroundTaskInvalid)
+            awake_ = [UIApplication.sharedApplication beginBackgroundTaskWithExpirationHandler:^{
+                [route_queue_ addOperationWithBlock:^{ stop_waiting(); }];
+            }];
+#endif
+        try_later();
+    }
+    void try_later() {
+        dispatch_after(dispatch_time(DISPATCH_TIME_NOW, NSEC_PER_SEC), dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
+            [route_queue_ addOperationWithBlock:^{
+                if (!waiting_) return;
+                const bool free = !AVAudioSession.sharedInstance.isOtherAudioPlaying;
+                if (!interrupted_ || (free && resume_units()) || ba::host_now_ns() > wait_until_ns_) stop_waiting();
+                else try_later();
+            }];
+        });
+    }
+    void stop_waiting() {
+        waiting_ = false;
+#if !BA_BROADCAST_ENGINE_HOST
+        if (awake_ != UIBackgroundTaskInvalid) [UIApplication.sharedApplication endBackgroundTask:awake_], awake_ = UIBackgroundTaskInvalid;
 #endif
     }
-    void resume_units() {
+    // Whether everything that should run does.
+    bool resume_units() {
         std::lock_guard<std::mutex> lock(units_);
-        if (!output_ && !input_ && !pump_) return;
-        NSError *activation_error = nil;
-        if (![AVAudioSession.sharedInstance setActive:YES error:&activation_error])
-            ba::emit({{"event", "audio_notice"}, {"reason", "hardware_activation_failed"}, {"value", int64_t(activation_error.code)}});
+        if (!output_ && !input_ && !pump_) return interrupted_ = false, true;
+        if (const long refused = ba_engine_audio_resume()) {
+            ba::emit({{"event", "audio_notice"}, {"reason", "hardware_activation_failed"}, {"value", int64_t(refused)}});
+            interrupted_ = true;
+            return false;
+        }
+        bool running = true;
         for (AudioComponentInstance unit : {output_, input_, pump_})
             if (unit) {
+                // A unit the OS stopped can still count as started.
+                if (interrupted_) AudioOutputUnitStop(unit);
                 const OSStatus status = AudioOutputUnitStart(unit);
+                running &= status == noErr;
                 if (status != noErr) ba::emit({{"event", "audio_notice"}, {"reason", "hardware_resume_failed"}, {"value", int64_t(status)}});
             }
+        interrupted_ = !running;
+        return running;
     }
 
    public:
@@ -285,11 +339,30 @@ class IOSShell final : public ba::Shell {
                                [port.portType isEqualToString:AVAudioSessionPortBluetoothLE] ||
                                [port.portType isEqualToString:AVAudioSessionPortBluetoothHFP];
         const char *name = port.portName.UTF8String;
-        std::vector<Output> list{{name ? name : "", device_channels(false), onboard, bluetooth, session.outputVolume}};
+        const bool hdmi = [port.portType isEqualToString:AVAudioSessionPortHDMI];
+        std::vector<Output> list{{name ? name : "", device_channels(false), onboard, bluetooth, session.outputVolume, "ios", hdmi}};
         if (!onboard && [session.category isEqualToString:AVAudioSessionCategoryPlayAndRecord])
             list.push_back({"iPhone speaker", 2, true});
         return list;
     }
+    // iOS chooses the speaker itself and only its own list can change it: show that.
+    void choose_output([[maybe_unused]] const std::string &id) override {
+#if !BA_BROADCAST_ENGINE_HOST
+        if (id != "ios") return;
+        dispatch_async(dispatch_get_main_queue(), ^{
+            UIWindow *window = nil;
+            for (UIScene *scene in UIApplication.sharedApplication.connectedScenes)
+                if ([scene isKindOfClass:UIWindowScene.class] && !window) window = ((UIWindowScene *)scene).windows.firstObject;
+            if (!window) return;
+            AVRoutePickerView *view = [[AVRoutePickerView alloc] initWithFrame:CGRectMake(-1000, -1000, 40, 40)];
+            [window addSubview:view];
+            for (UIView *part in view.subviews)
+                if ([part isKindOfClass:UIButton.class]) [(UIButton *)part sendActionsForControlEvents:UIControlEventTouchUpInside];
+            dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 60 * NSEC_PER_SEC), dispatch_get_main_queue(), ^{ [view removeFromSuperview]; });
+        });
+#endif
+    }
+    bool output_moved() override { return lost_; }
     // iOS has no call for this: move Apple's own volume slider, off screen. It
     // works only while the app is in front, and shows its effect a moment later.
     float set_output_volume([[maybe_unused]] float volume) override {
@@ -345,6 +418,9 @@ class IOSShell final : public ba::Shell {
     }
 
     uint32_t start_output() override {
+        try { return open_output(); } catch (...) { stop_output(); throw; }  // tried again
+    }
+    uint32_t open_output() {
         session_ = ba_engine_audio_acquire(false, BA_BROADCAST_ENGINE_HOST);
         if (!session_) throw std::runtime_error(audio_failure());
         follow_route();
@@ -368,6 +444,7 @@ class IOSShell final : public ba::Shell {
         check(AudioUnitInitialize(output_), "initialize output unit");
         check(AudioOutputUnitStart(output_), "start output");
         output_unit_rate_ = uint32_t(rate);
+        lost_ = false;
         return uint32_t(rate);
     }
 

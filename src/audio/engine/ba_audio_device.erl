@@ -2,7 +2,7 @@
 %% fresh context for its lifetime, even when rejoining the same Session.
 -module(ba_audio_device).
 -behaviour(gen_server).
--export([start_link/0,attach/2,send/2,detach/1]).
+-export([start_link/0,attach/2,send/2,detach/1,choose_speaker/1,speaker/0]).
 -export([init/1,handle_call/3,handle_cast/2,handle_info/2,terminate/2,format_status/1]).
 
 start_link() -> gen_server:start_link({local,?MODULE},?MODULE,[],[]).
@@ -12,6 +12,12 @@ attach(Target,Opts) ->
     {shared,Pid,Crash}.
 send(Pid,Command) -> gen_server:cast(Pid,{command,self(),Command}).
 detach(Pid) -> gen_server:cast(Pid,{detach,self()}).
+%% The speaker this Device plays on: an output's ID, or <<>> to follow the OS
+%% default. Kept across restarts. <<"ios">> only opens the iPhone's own list.
+speaker() -> ba_settings:get(speaker_output,<<>>).
+choose_speaker(Id) when is_binary(Id) ->
+    [ok=ba_settings:put(speaker_output,Id) || Id=/= <<"ios">>],
+    gen_server:cast(?MODULE,{choose_speaker,Id}).
 
 init([]) ->
     process_flag(trap_exit,true),
@@ -38,8 +44,10 @@ handle_cast({command,Pid,C},#{clients := Clients}=S) when is_map_key(Pid,Clients
     {_,Context}=maps:get(Pid,Clients),
     transmit(C#{context => Context},S);
 handle_cast({detach,Pid},S) -> detach_client(Pid,S);
+handle_cast({choose_speaker,Id},S) -> choose(Id,S);
 handle_cast(_,S) -> {noreply,S}.
 
+handle_info(choose_speaker,S) -> choose(speaker(),S);
 handle_info({'DOWN',Ref,process,Pid,_},#{clients := Clients}=S) ->
     case maps:find(Pid,Clients) of
         {ok,{Ref,_}} -> detach_client(Pid,S);
@@ -53,16 +61,32 @@ handle_info({tcp_closed,Port},#{port := Port}=S) -> disconnected(closed,S);
 handle_info({tcp_error,Port,_},#{port := Port}=S) -> disconnected(closed,S);
 handle_info(_,S) -> {noreply,S}.
 
-route(#{context := Context}=Event,#{clients := Clients}=S) ->
-    [Pid ! {self(),{audio_event,maps:remove(context,Event)}} ||
-        {Pid,{_,Id}} <- maps:to_list(Clients),Id=:=Context],
+%% The engine learns the speaker before anything plays, and hears it again when
+%% outputs came, went or the default moved: it then moves to the right one.
+route(#{op := <<"hello">>,event := <<"ok">>,context := _}=Event,S) ->
+    {noreply,Next}=deliver(Event,S),
+    choose(speaker(),Next);
+route(#{event := <<"outputs_changed">>},S) -> choose(speaker(),S);
+route(#{op := <<"choose_output">>,event := <<"error">>,error := Reason},S) ->
+    logger:info("Speaker not opened: ~ts; trying again",[Reason]),
+    erlang:send_after(1000,self(),choose_speaker),
     {noreply,S};
+route(#{op := <<"choose_output">>},S) -> {noreply,S};
+route(#{context := _}=Event,S) -> deliver(Event,S);
 route(#{event := Name}=Event,#{clients := Clients}=S)
         when Name=:=<<"audio_notice">>;Name=:=<<"capture_output_changed">> ->
     [Pid ! {self(),{audio_event,Event}} || Pid <- maps:keys(Clients)],
     {noreply,S};
 route(#{op := <<"hello">>},S) -> disconnected(closed,S);
 route(_,S) -> {noreply,S}.
+
+deliver(#{context := Context}=Event,#{clients := Clients}=S) ->
+    [Pid ! {self(),{audio_event,maps:remove(context,Event)}} ||
+        {Pid,{_,Id}} <- maps:to_list(Clients),Id=:=Context],
+    {noreply,S}.
+
+choose(Id,#{port := _}=S) -> transmit(#{context => 0,op => choose_output,id => 0,output => Id},S);
+choose(_,S) -> {noreply,S}.
 
 transmit(C,#{kind := Kind,port := Port}=S) ->
     try ba_audio_engine_transport:send(Kind,Port,C) of

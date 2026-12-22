@@ -21,7 +21,6 @@
 -export([report/2,target/2,publish_delays/1,with_correction/2]).
 -endif.
 -export([init/1,handle_call/3,handle_cast/2,handle_info/2]).
--define(MIN_AUTOMATIC_MS,400).
 -define(IMIN_MS,250).
 -define(IMAX_MS,3000).
 -define(HALF_LIFE_MS,20000).
@@ -178,9 +177,9 @@ handle_cast({setting,{Ms,Auto,Revision,Ready},Writer,Margin},S) ->
     end,
     {noreply,save(adjust(Measured))};
 %% Replayed observations and cached subtrees can outlive a Fast selection.
-handle_cast({reported,_,#{<<"revision">> := At}},#{margin := 50,selected_at := Start}=S) when At<Start ->
+handle_cast({reported,_,#{<<"revision">> := At}},#{margin := M,selected_at := Start}=S) when M<100,At<Start ->
     {noreply,S};
-handle_cast({folded,_,#{oldest := At}},#{margin := 50,selected_at := Start}=S) when At<Start ->
+handle_cast({folded,_,#{oldest := At}},#{margin := M,selected_at := Start}=S) when M<100,At<Start ->
     {noreply,S};
 handle_cast({reported,Author,#{<<"count">> := N,<<"sum_ns">> := Sum,<<"revision">> := Rev}},S) ->
     {noreply,save(adjust(observe(Author,{N,Sum},Rev,S)))};
@@ -311,7 +310,7 @@ report(Measurement,S) ->
 %% Fast filters here, before a neighbour can fold a transient peak into
 %% several reports. Use the actual batch with the median mean. With just
 %% two batches choose the lower one, so a rise needs two measurements.
-sample({Count,Sum}=Batch,#{automatic := true,margin := 50}=S) ->
+sample({Count,Sum}=Batch,#{automatic := true,margin := M}=S) when M<100 ->
     Now=now_ms(),
     Recent=[{At,B} || {At,B} <- maps:get(fast_batches,S,[]),Now-At=< ?FRESH_MS],
     Current={Sum/Count,Batch},
@@ -332,7 +331,7 @@ publish_batch({Count,Sum},S) ->
     %% While Fast can decrease, refresh healthy listeners too. Otherwise
     %% only the quickest listeners would be heard when the timer expires.
     RefreshNeeded=case maps:get(margin,S,100) of
-        50 -> floor_ms(50)<Current*?DECREASE_LIMIT;
+        M when M<100 -> M<Current*?DECREASE_LIMIT;
         _ -> Mean/1000000 < Current*?EXCESS
     end,
     Calibrating=case maps:get(calibration_until,S,undefined) of
@@ -432,7 +431,7 @@ consider_decrease(Target,Current,S) ->
     case can_lower(Target,Current,S) of
         false -> cancel_analysis(S);
         true when map_get(analysis,S)=:=undefined ->
-            Default=case maps:get(margin,S,100) of 50 -> ?FAST_DECREASE_MS;_ -> ?DECREASE_MS end,
+            Default=case maps:get(margin,S,100) of M when M<100 -> ?FAST_DECREASE_MS;_ -> ?DECREASE_MS end,
             Delay=ba_settings:app(response_decrease_ms,Default),
             start_analysis(down,Delay,S);
         true -> S
@@ -440,14 +439,14 @@ consider_decrease(Target,Current,S) ->
 
 %% Fast tracks the fresh maximum. An inactive listener must not restart
 %% the decrease timer on every report from a remaining listener.
-continuous(Obs,Now,#{margin := 50}) -> ba_observations:slowest(Obs,Now-?FRESH_MS)=/=undefined;
+continuous(Obs,Now,#{margin := M}) when M<100 -> ba_observations:slowest(Obs,Now-?FRESH_MS)=/=undefined;
 continuous(Obs,Now,_) -> all_fresh(Obs,Now).
 
 all_fresh(Observations,Now) -> ba_observations:all_fresh(Observations,Now-?FRESH_MS).
 
-can_lower(Target,Current,#{margin := 50,requested := undefined}) ->
+can_lower(Target,Current,#{margin := M,requested := undefined}) when M<100 ->
     Target<Current*?DECREASE_LIMIT;
-can_lower(_,_,#{margin := 50}) -> false;
+can_lower(_,_,#{margin := M}) when M<100 -> false;
 can_lower(Target,Current,#{observations := Obs}=S) ->
     ba_observations:listeners(Obs)>=2 andalso
     Target<Current*?DECREASE_LIMIT andalso all_fresh(Obs,now_utc()) andalso
@@ -477,7 +476,7 @@ finish_analysis(Phase,Started,#{writer := true,automatic := true,ready := true}=
                     Floor=ba_settings:app(test_calibration_floor_ms,0),
                     request(min(ba_response_setting:max_ms(),max(Floor,round(Peak*?HEADROOM))),Next);
                 down -> case can_lower(Target,Current,S) of
-                    true when map_get(margin,S)=:=50 -> request(round(Target*?HEADROOM),Next);
+                    true when map_get(margin,S)<100 -> request(round(Target*?HEADROOM),Next);
                     true -> request(Target,Next);
                     false -> Next
                 end
@@ -493,16 +492,12 @@ estimate(#{observations := Observations}=S) ->
     end.
 
 %% The Response time a mean delay (ns) needs.
-%% Percent scales the safety margin; each mode has its own lowest setting.
+%% Percent scales the safety margin and is also the lowest setting in ms: Fast
+%% (50) may go down to 50 ms, Safe (200) not below 200 ms.
 target(Mean,Percent) ->
     Delay=Mean/1000000,
     Margin=300*math:log(1+Delay/200)*Percent/100,
-    min(ba_response_setting:max_ms(),max(floor_ms(Percent),round(Delay+Margin))).
-
-%% Fast may go down to 50 ms and Safe not below 200 ms; plain Automatic keeps 400 ms.
-floor_ms(50) -> 50;
-floor_ms(200) -> 200;
-floor_ms(_) -> ?MIN_AUTOMATIC_MS.
+    min(ba_response_setting:max_ms(),max(Percent,round(Delay+Margin))).
 
 effective_offset(#{requested := undefined,offset_ms := Offset}) -> Offset;
 effective_offset(#{requested := Offset}) -> Offset.

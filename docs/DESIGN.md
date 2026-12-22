@@ -280,8 +280,10 @@ plus the Response time.
   or a mean delay strictly below 15% of it. Similar reports refresh after
   six seconds. The existing packet count and summed delay carry both cases.
 - The slowest fresh listener mean `d` gives a target of `d + margin`, with
-  `margin = 300 × ln(1 + d/200) × P/100` ms. Floors are 50 ms for Fast,
-  200 ms for Safe and 400 ms for plain Automatic. The ceiling is 10 s.
+  `margin = 300 × ln(1 + d/200) × P/100` ms. Automatic has one
+  parameter, -4 (fastest) to 4 (safest), and `P = 100 × 2^parameter`. The floor
+  is `P` ms, so each step is slower than the one before. Below 0 it behaves as
+  Fast (-1) does in this section, from 0 up as Safe (1). The ceiling is 10 s.
 - Fast filters each listener's measurements before sharing or combining them.
   Wait for two batches, take the lower mean, then take the median of the
   latest three fresh batch means. Discard reports from before selection.

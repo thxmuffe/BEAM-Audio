@@ -62,8 +62,17 @@ struct Shell {
         bool onboard;
         bool bluetooth = false;
         float volume = -1;
+        std::string id = {};  // the OS's own, the same after a restart
+        bool hdmi = false;
     };
     virtual std::vector<Output> outputs() { return {}; }
+    // The speaker start_output opens: outputs()[i].id, or empty for the OS
+    // default. One that is not connected gives way to the default. The shell
+    // emits outputs_changed when outputs come, go or the default moves; Erlang
+    // answers by choosing again, on the control thread.
+    virtual void choose_output(const std::string & /*id*/) {}
+    // The running output stopped, or start_output would now open another one.
+    virtual bool output_moved() { return false; }
     // Moves the current output's system volume knob, 0 to 1, and returns where
     // it is now; negative: it has none. iOS moves it a moment later, and only
     // while the app is in front, so ask again until it matches.

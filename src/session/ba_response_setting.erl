@@ -4,7 +4,6 @@
 -module(ba_response_setting).
 -export([default/0,max_ms/0,valid/1,selection/1,valid_selection/1,margin_percent/1,valid_margin/1]).
 -export([setting/1,control/1,select/2,apply_adjustment/3,session_changed/1,may_set/1,automatic_writer/2]).
--export_type([mode/0]).
 -define(MAX_MS,10000).
 
 default() -> 1500.
@@ -12,23 +11,25 @@ max_ms() -> ?MAX_MS.
 valid(Ms) when is_integer(Ms),Ms>=0,Ms=<?MAX_MS -> ok;
 valid(_) -> {error,invalid_response_time}.
 
--type mode() :: fast | safe | automatic.
--spec selection(term()) -> mode() | non_neg_integer() | {error,invalid_response_time}.
-selection(<<"fast">>) -> fast;
-selection(<<"safe">>) -> safe;
-selection(<<"automatic">>) -> automatic;
+%% Automatic takes one parameter, -4 (fastest) to 4 (safest): "automatic-2",
+%% "automatic", "automatic+1". Fast is -1 and Safe is 1.
+-spec selection(term()) -> {automatic,-4..4} | non_neg_integer() | {error,invalid_response_time}.
+selection(<<"fast">>) -> {automatic,-1};
+selection(<<"safe">>) -> {automatic,1};
+selection(<<"automatic">>) -> {automatic,0};
+selection(<<"automatic",Sign,N>>) when (Sign=:=$- orelse Sign=:=$+),N>=$1,N=<$4 -> {automatic,binary_to_integer(<<Sign,N>>)};
 selection(Ms) -> case valid(Ms) of ok -> Ms;Error -> Error end.
 
 valid_selection(Value) ->
     case selection(Value) of {error,_}=Error -> Error;_ -> ok end.
 
-%% Automatic's safety margin in percent: Fast halves it, Safe doubles it.
--spec margin_percent(mode()) -> 50 | 100 | 200.
-margin_percent(fast) -> 50;
-margin_percent(safe) -> 200;
-margin_percent(automatic) -> 100.
-valid_margin(Percent) when Percent=:=50;Percent=:=100;Percent=:=200 -> ok;
-valid_margin(_) -> {error,invalid_response_time}.
+%% Automatic's safety margin in percent: each step down halves it, up doubles it.
+margin_percent({automatic,N}) -> round(100*math:pow(2,N)).
+valid_margin(Percent) ->
+    case lists:member(Percent,[margin_percent({automatic,N}) || N <- lists:seq(-4,4)]) of
+        true -> ok;
+        false -> {error,invalid_response_time}
+    end.
 
 %% These functions run in the Session process, which owns signed settings.
 control(S) -> {setting(S),automatic_writer(S),margin(S)}.
@@ -60,7 +61,7 @@ response_change(#{<<"selection">> := Selection},#{held := Held}=S) ->
         true ->
             case ba_response_setting:selection(Selection) of
                 %% Automatic calibrates from the Response time in force and moves once, to the calibrated value.
-                Mode when is_atom(Mode) -> {Current,_,_,_}=setting(S),{Current,true,ba_response_setting:margin_percent(Mode)};
+                {automatic,_}=Mode -> {Current,_,_,_}=setting(S),{Current,true,ba_response_setting:margin_percent(Mode)};
                 Ms when is_integer(Ms) -> {Ms,false,100};
                 Error -> Error
             end
@@ -74,13 +75,13 @@ response_change(#{<<"response_ms">> := Ms},S) ->
 select(Request,#{state := authorized}=S) ->
     {Current,Auto,_,_} = setting(S),
     Margin=margin(S),
-    %% Choosing Fast, Automatic or Safe again recalibrates, even if unchanged.
+    %% Choosing the same automatic setting again recalibrates, even if unchanged.
     Recalibrate=is_binary(maps:get(<<"selection">>,Request,undefined)),
     case response_change(Request,S) of
         {error,_}=Error -> {Error,S};
         {Current,Auto,Margin} when not Recalibrate -> {ok,S};
         {Ms,Automatic,Percent} ->
-            %% Only Fast and Safe carry a margin, so other records keep the older two-key shape.
+            %% Plain automatic carries no margin, so other records keep the older two-key shape.
             Body=#{<<"response_ms">> => Ms,<<"automatic">> => Automatic},
             Next=ba_session_records:write(<<"response_setting">>,case Percent of 100 -> Body;_ -> Body#{<<"margin">> => Percent} end,S),
             session_changed(Next),

@@ -285,7 +285,7 @@ exports, `apply`, eval or Distributed Erlang. Process creation/stop/kill keep
 their existing lifecycle commands. Convenience commands remain available.
 
 The Response time is a signed Session setting (0–10000 ms; `beamaudio call … offset` takes
-`fast`, `automatic`, `safe` or milliseconds). Receiving Devices
+`automatic`, `automatic-4` (fastest) to `automatic+4` (safest), or milliseconds). Receiving Devices
 measure the Response time they actually needed and gossip it; the monitor shows
 the average after the setting (`measured: 92 ms average of 2 Devices`).
 

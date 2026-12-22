@@ -1,4 +1,4 @@
-// macOS shell for the audio engine: the default output device, the system
+// macOS shell for the audio engine: the chosen or default output device, the system
 // audio tap and the default microphone. Owns OS audio only; the engine owns the samples.
 // Test signals come from the synth (native/synth), not from here.
 // Real-time callbacks hand interleaved stereo float32 and the host time of the
@@ -128,6 +128,24 @@ std::string device_name(AudioObjectID device) {
     } catch (const std::runtime_error &) {
         return "";
     }
+}
+
+std::string device_uid(AudioObjectID device) {
+    try {
+        NSString *uid = CFBridgingRelease(property<CFStringRef>(device, kAudioDevicePropertyDeviceUID));
+        return uid.UTF8String ? uid.UTF8String : "";
+    } catch (const std::runtime_error &) {
+        return "";
+    }
+}
+bool hdmi_output(AudioObjectID device) {
+    const UInt32 t = transport_type(device);
+    return t == kAudioDeviceTransportTypeHDMI || t == kAudioDeviceTransportTypeDisplayPort;
+}
+constexpr AudioObjectPropertySelector Outputs[] = {kAudioHardwarePropertyDefaultOutputDevice, kAudioHardwarePropertyDevices};
+OSStatus outputs_changed(AudioObjectID, UInt32, const AudioObjectPropertyAddress *, void *) {
+    ba::emit({{"event", "outputs_changed"}});
+    return noErr;
 }
 
 // An output device a Session calibration opened besides the default output.
@@ -341,33 +359,59 @@ class MacShell final : public ba::Shell {
         if (c.tap != kAudioObjectUnknown) AudioHardwareDestroyProcessTap(c.tap), c.tap = kAudioObjectUnknown;
     }
 
+    std::string chosen_;  // a device UID, or empty: the default output
+    AudioObjectID opened_ = kAudioObjectUnknown;
+
+    AudioObjectID target() const {
+        if (!chosen_.empty())
+            for (AudioObjectID d : object_list(kAudioObjectSystemObject, address(kAudioHardwarePropertyDevices)))
+                if (physical_output(d) && device_channel_count(d, false) && device_uid(d) == chosen_) return d;
+        return property<AudioObjectID>(kAudioObjectSystemObject, kAudioHardwarePropertyDefaultOutputDevice);
+    }
+    static Output describe(AudioObjectID d) {
+        return {device_name(d), device_channel_count(d, false), builtin_output(d), bluetooth_output(d), knob(d, -1), device_uid(d), hdmi_output(d)};
+    }
+
    public:
+    MacShell() {
+        for (auto selector : Outputs) {
+            auto a = address(selector);
+            AudioObjectAddPropertyListener(kAudioObjectSystemObject, &a, outputs_changed, nullptr);
+        }
+    }
+    ~MacShell() override {
+        for (auto selector : Outputs) {
+            auto a = address(selector);
+            AudioObjectRemovePropertyListener(kAudioObjectSystemObject, &a, outputs_changed, nullptr);
+        }
+    }
+    void choose_output(const std::string &id) override { chosen_ = id; }
+    bool output_moved() override { return target() != opened_; }
+
     uint32_t device_channels(bool input) const override {
-        const auto device = property<AudioObjectID>(kAudioObjectSystemObject,
-            input ? kAudioHardwarePropertyDefaultInputDevice : kAudioHardwarePropertyDefaultOutputDevice);
+        const auto device = input ? property<AudioObjectID>(kAudioObjectSystemObject, kAudioHardwarePropertyDefaultInputDevice) : target();
         return device_channel_count(device, input);
     }
 
-    // The default output first, then every other physical output device.
+    // The output start_output opens first, then every other physical output device.
     std::vector<Output> outputs() override {
         std::vector<Output> list;
         output_ids_.clear();
-        const auto main = property<AudioObjectID>(kAudioObjectSystemObject, kAudioHardwarePropertyDefaultOutputDevice);
+        const auto main = target();
         if (main == kAudioObjectUnknown) return list;
-        list.push_back({device_name(main), device_channel_count(main, false), builtin_output(main), bluetooth_output(main), knob(main, -1)});
+        list.push_back(describe(main));
         output_ids_.push_back(main);
         for (AudioObjectID d : object_list(kAudioObjectSystemObject, address(kAudioHardwarePropertyDevices))) {
             if (d == main || !physical_output(d)) continue;
-            const uint32_t channels = device_channel_count(d, false);
-            if (!channels) continue;
-            list.push_back({device_name(d), channels, builtin_output(d), bluetooth_output(d), knob(d, -1)});
+            if (!device_channel_count(d, false)) continue;
+            list.push_back(describe(d));
             output_ids_.push_back(d);
         }
         return list;
     }
 
     float set_output_volume(float volume) override {
-        const auto output = property<AudioObjectID>(kAudioObjectSystemObject, kAudioHardwarePropertyDefaultOutputDevice);
+        const auto output = target();
         auto a = address(Knob[0], kAudioObjectPropertyScopeOutput), m = address(Knob[1], kAudioObjectPropertyScopeOutput);
         Float32 value = volume;
         UInt32 unmuted = 0;
@@ -436,14 +480,19 @@ class MacShell final : public ba::Shell {
     }
 
     uint32_t start_output() override {
-        const AudioObjectID device = property<AudioObjectID>(kAudioObjectSystemObject, kAudioHardwarePropertyDefaultOutputDevice);
+        try { return open_output(); } catch (...) { stop_output(); throw; }  // tried again
+    }
+    uint32_t open_output() {
+        const AudioObjectID device = target();
         if (device == kAudioObjectUnknown) throw std::runtime_error("no default output device");
         const double rate = property<Float64>(device, kAudioDevicePropertyNominalSampleRate);
         output_latency_ns_ = uint64_t(device_latency(device, kAudioObjectPropertyScopeOutput) * 1e9 / rate);
-        AudioComponentDescription d{kAudioUnitType_Output, kAudioUnitSubType_DefaultOutput, kAudioUnitManufacturer_Apple, 0, 0};
+        AudioComponentDescription d{kAudioUnitType_Output, kAudioUnitSubType_HALOutput, kAudioUnitManufacturer_Apple, 0, 0};
         AudioComponent component = AudioComponentFindNext(nullptr, &d);
-        if (!component) throw std::runtime_error("default output unit unavailable");
+        if (!component) throw std::runtime_error("output unit unavailable");
         check(AudioComponentInstanceNew(component, &output_), "create output unit");
+        check(AudioUnitSetProperty(output_, kAudioOutputUnitProperty_CurrentDevice, kAudioUnitScope_Global, 0, &device, sizeof(device)),
+              "select output device");
         // Device rate, so the unit adds no hidden resampler of its own.
         AudioStreamBasicDescription f{};
         f.mSampleRate = rate, f.mFormatID = kAudioFormatLinearPCM;
@@ -455,6 +504,7 @@ class MacShell final : public ba::Shell {
               "set render callback");
         check(AudioUnitInitialize(output_), "initialize output unit");
         check(AudioOutputUnitStart(output_), "start output");
+        opened_ = device;
         return uint32_t(rate);
     }
 
