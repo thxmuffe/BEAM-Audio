@@ -27,6 +27,18 @@ class RunnerTests(unittest.TestCase):
         self.assertEqual(runner.failure_excerpt(swift), ["/x/T.swift:113: error: -[T testA] : XCTAssertTrue failed - Opens on the page"])
         self.assertEqual(runner.failure_excerpt('FAIL module not in a layer: ba_x\n'), ['FAIL module not in a layer: ba_x'])
 
+    def test_unit_test_suites_are_counted_in_the_summary(self):
+        self.assertEqual(runner.unit_counts('\x1b[0;32m.\x1b[0m\nFinished in 19.2 seconds\n\x1b[0;32m544 tests, 0 failures\n\x1b[0m'), (544, 0))
+        self.assertEqual(runner.unit_counts('Executed 4 tests, with 0 failures (0 unexpected)\nExecuted 21 tests, with 1 failure (0 unexpected)\n'), (21, 1))
+        self.assertEqual(runner.unit_counts('ℹ tests 116\nℹ pass 116\nℹ fail 0\n'), (116, 0))
+        self.assertIsNone(runner.unit_counts('Error: could not compile\n'))
+        with tempfile.TemporaryDirectory() as folder, contextlib.redirect_stdout(io.StringIO()):
+            results = runner.execute([runner.Test(name, [sys.executable, '-c', f'print("{line}"); raise SystemExit({code})'], Path(folder))
+                for name, line, code in (('a (EUnit)', '5 tests, 0 failures', 0), ('b (ExUnit)', '7 tests, 2 failures', 1),
+                                         ('smoke', '9 tests, 0 failures', 0))], dict(os.environ), folder)
+        self.assertEqual(runner.unit_lines(results), ['Unit tests: 10 passed, 2 failed', '    5 passed · a (EUnit)', '    5 passed, 2 failed · b (ExUnit)'])
+        self.assertEqual(runner.unit_lines([]), [])
+
     def test_background_samples_share_test_log_without_changing_test_exit(self):
         with tempfile.TemporaryDirectory() as folder:
             log = Path(folder)/'slow.log'

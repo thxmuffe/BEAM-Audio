@@ -245,6 +245,7 @@ There are two levels of tests, both registered in `scripts/run-tests.py`:
 
 - **Automatic:** unit tests (EUnit, ExUnit, Swift, Node), smoke and
   integration checks. `python3 scripts/run-tests.py` runs them.
+  The final summary counts the unit tests per suite.
 - **Regression:** Session load at 16, 100 and 1000 Devices
   (`tests/control/session-load.py`). `python3 scripts/run-tests.py --all`
   runs both levels.

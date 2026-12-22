@@ -124,7 +124,8 @@ with the sound; Erlang only controls it. See section 6.
 and play it one shared Response time after it was captured. See section 5.
 
 **Leaving.** A Device may leave at any time. A failed path is not a departure. Removing an
-unwanted Device (Kick and Ban) is to be designed.
+unwanted Device: Ban works per Session, Kick does not exist yet; see the
+[proposed plan](PLAN.md#forget-kick-ban-and-who-the-user-is--proposed-2026-12-22-not-started).
 
 ## 4. Components and roles
 
@@ -796,7 +797,7 @@ Folders: [where things live](BUILDING.md#where-things-live). Current commands: [
   link can join and read the Session. PRIVACY.md is more cautious than the code (open point 2).
 - **Trust:** rights are promises. Peers check that messages are authentic and
   admitted, not that the claimed right was truly granted.
-- **Removing Devices:** Kick and Ban are to be designed.
+- **Removing Devices:** Ban refuses a Device's key, not a person; Kick does not exist yet.
 - **Peak levels:** under investigation; see the planned unit test.
 
 ### Acoustic calibration and distributed DSP (planned)
@@ -811,7 +812,7 @@ timing metadata and bounded results cross into Erlang.
 
 ## 9. Open points for the owner
 
-1. **Kick and Ban:** to be designed.
+1. **Kick and Ban:** decide on the [proposed plan](PLAN.md#forget-kick-ban-and-who-the-user-is--proposed-2026-12-22-not-started).
 2. **Update PRIVACY.md.** The code seals Session messages with a key Reception does not have
    (`ba_authentication`). PRIVACY.md says control messages are not necessarily hidden from the
    Reception operator, which is more cautious than the code.

@@ -247,6 +247,28 @@ def failure_excerpt(text, limit=6, width=300):
     return (found or [cut(l) for l in lines[-3:]])[:limit]
 
 
+def unit_counts(text):
+    """(tests, failed) from a unit test suite's output, or None when it printed no total.
+    EUnit and ExUnit, Swift and Node each have their own last line."""
+    text = re.sub(r'\x1b\[[0-9;]*m', '', text)
+    if found := re.findall(r'^\D*(\d+) tests?, (\d+) failures?', text, re.M):
+        return tuple(map(int, found[-1]))
+    if found := re.findall(r'Executed (\d+) tests?, with (?:\d+ tests? skipped and )?(\d+) failures?', text):
+        return tuple(map(int, found[-1]))
+    node = dict(re.findall(r'^(?:ℹ|#) (tests|fail) (\d+)', text, re.M))
+    return (int(node['tests']), int(node['fail'])) if len(node) == 2 else None
+
+
+def unit_lines(results):
+    """One line per unit test suite, and their total."""
+    suites = [(r, r['unit_tests']) for r in results if r.get('unit_tests')]
+    if not suites:
+        return []
+    count = lambda tests, failed: f'{tests-failed} passed, {failed} failed' if failed else f'{tests} passed'
+    return ['Unit tests: ' + count(*map(sum, zip(*(units for _, units in suites))))] + [
+        f'    {count(*units)} · {r["name"]}' for r, units in suites]
+
+
 def execute(tests, env, folder=None):
     """Run tests in order. A failed test's output stays in folder/logs."""
     logs = Path(folder or tempfile.mkdtemp(prefix='ba-test-logs-'))/'logs'
@@ -262,10 +284,12 @@ def execute(tests, env, folder=None):
                 status = 'PASSED' if code == 0 else 'FAILED'
             except OSError as error:
                 reason = str(error)
+        unit = re.search(r'\((EUnit|EUnit modules|ExUnit|Swift|Node)\)$', test.name)
+        units = unit_counts(log.read_text(errors='replace')) if unit and code is not None else None
         if status != 'FAILED':
             log.unlink(missing_ok=True)
         results.append(dict(name=test.name, status=status, exit_code=code, reason=reason,
-                            seconds=round(time.monotonic()-started, 3), command=test.command,
+                            seconds=round(time.monotonic()-started, 3), command=test.command, unit_tests=units,
                             log=str(log) if status == 'FAILED' else None,
                             failure=failure_excerpt(log.read_text(errors='replace')) if status == 'FAILED' else None))
         print(f'== {test.name}: {status}' + (f' — {reason}' if reason else ''), flush=True)
@@ -334,6 +358,8 @@ def main():
     report.write_text(json.dumps(dict(registered=len(tests), selected=len(selected), results=results), indent=2)+'\n')
     # Failures come last, so a small terminal shows them without scrolling.
     print(f'\n== Final summary ({len(selected)}/{len(tests)} selected) · report: {report}')
+    for line in unit_lines(results):
+        print(line)
     for status in ('UNAVAILABLE', 'FAILED'):
         for r in (r for r in results if r['status'] == status):
             print(f'{status}: {r["name"]}' + (f' — {r["reason"]}' if r['reason'] else ''))

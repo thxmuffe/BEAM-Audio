@@ -425,6 +425,63 @@ A Session keeps its rules as a permanent gossip record (preferred), or as metada
 that joins gets a welcome popup: what this Session is, and what its user should do. The
 requests behind `/friendly`, `/volume` and `/config` (`ba_config_request`) would apply them.
 
+### Forget, Kick, Ban and who the user is — proposed 2026-12-22, not started
+
+**What exists.** The Device ID is a public key (Ed25519), made once per Device, and
+every record is signed with it. A ban is therefore already against a signing key, not
+a name. It is one `ban` record per Device in the Session's river: it never expires, new
+Devices get it from their peers, and the banned Device leaves and forgets the link.
+There is no Kick. A Device can also exclude another for itself (`ba_exclusions`), but
+the app has no button for it and the list is lost at a restart.
+
+| Action | Who may | Meaning | Undone by |
+| --- | --- | --- | --- |
+| Forget | anyone | only this Device drops it; it may come back at once | itself |
+| Kick | `ban` right | it leaves and forgets the link; everyone else drops it | a new invitation |
+| Session ban | `ban` right | everyone in this Session refuses its key | anyone with the `ban` right |
+| Banned by me | anyone | this Device refuses its key in every Session | only this Device |
+
+**Where bans live.** On the Devices; no online service. Session bans stay in that
+Session's river. "Banned by me" is one permanent list per Device, for all its Sessions,
+and is never sent as a global ban: otherwise one person could lock another out
+everywhere, and nobody would have the authority to settle it. A Device with the `ban`
+right may apply its own list to a Session as ordinary Session bans.
+
+**The limit.** Keys are free: whoever has the link can make a new key and rejoin. A ban
+stops a Device; only a new link stops a person.
+
+**Steps, each useful alone:**
+
+1. **Check the `ban` right.** Rights are promises nobody checks today, so a modified app
+   can ban anyone. The Session ID already contains the creator's key, so the check can
+   start there: a ban counts if the creator signed it, or a Device whose right leads
+   back to the creator through signed `privilege:` answers. To design: rights taken back
+   later, and answers a new Device has not received yet. This changes the rule that the
+   invitation is the only boundary, for `ban` first; `grant` must be checked with it,
+   because it gives `ban`.
+2. **Kick.** A one-time signed record about the Device, checked as in step 1. It leaves
+   and forgets the link, as after a ban, but no lasting refusal stays. The others drop
+   it and refuse it for a short time, so that neighbour repair does not bring it back
+   at once.
+3. **Banned by me.** Build on `ba_exclusions`: one saved list for all Sessions, a button
+   and an undo in the app.
+4. **New link with a ban (optional).** Change the link's secret and keep the Session ID.
+   Send the new secret to each remaining Device, encrypted for that Device. The keys
+   that seal messages and admit joiners follow from the secret, so the old link stops
+   working. To design: Devices that were offline, two changes at once, and old
+   invitations that friends still hold.
+
+**Users, later.** The OS gives no usable identity: a verified Apple or Microsoft account
+needs a sign-in, and a local user name can be faked and is private. Instead, a user key
+could sign the keys of all that user's Devices, so one ban covers them, for example the
+Mac app and Mac Web. The hard part is getting that key onto each Device, for example
+by pairing. A new user key is as free as a new Device key, so step 4 is still needed.
+Wait until banning Devices one by one is a real nuisance.
+
+**Tests:** a ban without the right is ignored; a kicked Device returns with a new
+invitation and not by itself; "Banned by me" holds in a second Session and after a
+restart; after a new link, the old one neither joins nor reads messages.
+
 ### Synth and DSP processes — agreed direction, 2026-12-17
 
 Every Device keeps receiving the same input as today. Object audio and
