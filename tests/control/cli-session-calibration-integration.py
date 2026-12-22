@@ -14,13 +14,16 @@ one of the rounds.
 Round 1: the first starter alone, started with `beamaudio --calibrate --all`,
 which prints the starter's result. Exactly its consenting neighbours and itself
 calibrate. Each measures every member's two outputs, all detected at the
-simulated 53 ms, with a frequency response. The starter's result also lists
+simulated 53 ms (its own) or 58 ms (the others'), with a frequency response. The starter's result also lists
 what every other member's microphone heard (their arrivals, for the two-way
 fit). No other Device saves anything.
 Overlapping rounds: the first starter again, and a second later from the
 starter two hops away. The shared neighbour is busy in the first round and
 counts itself out of the second. Both rounds complete with their own members.
 Their sweeps overlap in the one room, so only membership is checked there.
+Last round: a starter with two consenting neighbours, enough to tell loudness.
+Every Device takes the starter's volume, and each seat measures 3 dB quieter
+than the one before although its microphone is 2 dB more sensitive.
 Afterwards the quiet Device has calibrated, and its microphone and speaker are
 still off.
 """
@@ -43,7 +46,7 @@ from local_sntp import SntpServer
 CLI = ROOT / "scripts/cli/beamaudio"
 NAMES = ("d0", "d1", "d2", "d3")
 QUIET = "d3"  # microphone and speaker off
-SIMULATED_MS = 53
+SIMULATED_MS, APART_MS = 53, 5  # its own outputs; every other seat's arrive later
 
 
 def build_room_engine(out):
@@ -145,6 +148,9 @@ def main():
             call(name, "auto_accept", enabled=False)
             call(name, "policy", key="calibration", value="no" if name == refuser else "always")
 
+        def travel(mic, pair):
+            return SIMULATED_MS + (0 if pair["output_device"] == ids[mic] else APART_MS)
+
         def quiet_audio():
             consent = call(QUIET, "snapshot")["consent"]
             return consent["microphone"], consent["speaker"]
@@ -159,7 +165,7 @@ def main():
             result = saved(name)
             if name in members:
                 for p in result["pairs"]:
-                    assert p["detected"] and abs(p["arrival_ms"] - SIMULATED_MS) < 1, (name, p)
+                    assert p["detected"] and abs(p["arrival_ms"] - travel(name, p)) < 1, (name, p)
                     assert len(p["bands"]) > 20 and "strongest_after_ms" in p, (name, "no frequency response", p)
             else:
                 assert result is None, (name, "calibrated outside its neighbour group")
@@ -169,7 +175,7 @@ def main():
         for name, pairs in peers.items():
             assert sorted((p["output_device"], p["output_channel"]) for p in pairs) == \
                 sorted((ids[d], ch) for d in members for ch in (1, 2)), (name, "heard other outputs", pairs)
-            assert all(abs(p["arrival_ms"] - SIMULATED_MS) < 1 for p in pairs), (name, pairs)
+            assert all(abs(p["arrival_ms"] - travel(name, p)) < 1 for p in pairs), (name, pairs)
         # Every path arrives equally late, so every playback offset is 0, and
         # the starter applied its own from this round.
         held = call(first, "calibration_results")
@@ -189,6 +195,22 @@ def main():
         assert shared in members2 and shared not in members3
         print(f"PASS: overlapping rounds completed side by side: {sorted(members2)} and {sorted(members3)}; "
               f"{shared} counted itself out of the second", flush=True)
+        call(refuser, "policy", key="calibration", value="always")
+        call(first, "send", text="/calibrate")
+        _, members4 = round_of(first, round2)
+        assert members4 == {first} | neighbours[first] and len(members4) >= 3, ("loudness round members", members4)
+        deadline = time.monotonic() + 40
+        while not all("loudness " in " ".join(filter(None, chat()[n])) for n in members4) and time.monotonic() < deadline:
+            time.sleep(1)
+        volume = 50 + 10 * NAMES.index(first)
+        for name in members4:
+            loud = {(names[l["output_device"]], l["output_channel"]): l for l in saved(name)["loudness"]}
+            assert set(loud) == {(m, ch) for m in members4 for ch in (1, 2)}, (name, loud, chat()[name])
+            for (m, ch), l in loud.items():
+                expected_db = -3 * (NAMES.index(m) - NAMES.index(first))
+                assert abs(l["db"] - loud[first, ch]["db"] - expected_db) < 0.5, (name, m, l, loud)
+                assert l["volume"] == volume, (name, "saw another volume", m, l, volume)
+        print(f"PASS: {sorted(members4)} took {first}'s volume of {volume}% and agree on each one's loudness", flush=True)
         assert QUIET in members | members3, ("the quiet Device did not calibrate", members, members3)
         assert quiet_audio() == (False, False), ("calibration left the quiet Device's audio on", quiet_audio())
         print(f"PASS: {QUIET} calibrated with its microphone and speaker off, and they are still off")

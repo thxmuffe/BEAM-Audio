@@ -11,6 +11,7 @@
 #import <AVFAudio/AVFAudio.h>
 #import <AudioToolbox/AudioToolbox.h>
 #if !BA_BROADCAST_ENGINE_HOST
+#import <MediaPlayer/MediaPlayer.h>
 #import <UIKit/UIKit.h>
 #endif
 #include <mach/mach_time.h>
@@ -284,10 +285,37 @@ class IOSShell final : public ba::Shell {
                                [port.portType isEqualToString:AVAudioSessionPortBluetoothLE] ||
                                [port.portType isEqualToString:AVAudioSessionPortBluetoothHFP];
         const char *name = port.portName.UTF8String;
-        std::vector<Output> list{{name ? name : "", device_channels(false), onboard, bluetooth}};
+        std::vector<Output> list{{name ? name : "", device_channels(false), onboard, bluetooth, session.outputVolume}};
         if (!onboard && [session.category isEqualToString:AVAudioSessionCategoryPlayAndRecord])
             list.push_back({"iPhone speaker", 2, true});
         return list;
+    }
+    // iOS has no call for this: move Apple's own volume slider, off screen. It
+    // works only while the app is in front, and shows its effect a moment later.
+    float set_output_volume([[maybe_unused]] float volume) override {
+        const float now = AVAudioSession.sharedInstance.outputVolume;
+#if !BA_BROADCAST_ENGINE_HOST
+        if (std::abs(now - volume) > 0.04f)
+            dispatch_async(dispatch_get_main_queue(), ^{
+                if (UIApplication.sharedApplication.applicationState != UIApplicationStateActive) return;
+                UIWindow *window = nil;
+                for (UIScene *scene in UIApplication.sharedApplication.connectedScenes)
+                    if ([scene isKindOfClass:UIWindowScene.class] && !window) window = ((UIWindowScene *)scene).windows.firstObject;
+                if (!window) return;
+                MPVolumeView *view = [[MPVolumeView alloc] initWithFrame:CGRectMake(-1000, -1000, 100, 40)];
+                [window addSubview:view];
+                // The slider takes the current volume first; then it can be moved.
+                dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 300 * NSEC_PER_MSEC), dispatch_get_main_queue(), ^{
+                    for (UIView *part in view.subviews)
+                        if ([part isKindOfClass:UISlider.class]) {
+                            ((UISlider *)part).value = volume;
+                            [(UISlider *)part sendActionsForControlEvents:UIControlEventTouchUpInside];
+                        }
+                    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 500 * NSEC_PER_MSEC), dispatch_get_main_queue(), ^{ [view removeFromSuperview]; });
+                });
+            });
+#endif
+        return now;
     }
     bool switches_outputs() const override { return true; }
     // From the model ("iPhone13,1", "iPad13,4"): no UIKit in the broadcast extension.

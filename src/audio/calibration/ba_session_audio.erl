@@ -2,9 +2,9 @@
 %% owns it. A tab ID can change on rejoin, so disk uses the invitation ID.
 -module(ba_session_audio).
 -export([open/0,measured/3,peer/4,result/1,configure/2,alignment/0,settings/0]).
--export([valid/1,arrivals/1]).
+-export([valid/1,valid_loudness/1,arrivals/1,loudness/1]).
 -ifdef(TEST).
--export([load/2,save/1,announcement/1]).
+-export([load/2,save/1,announcement/1,loudness_announcement/1]).
 -endif.
 
 open() ->
@@ -32,7 +32,7 @@ portable(List) when is_list(List) -> lists:map(fun portable/1,List);
 portable(V) -> V.
 key(K) when is_atom(K) ->
     case lists:member(K,[device,round,pairs,slot,detected,output_device,output_channel,
-                         onboard,bluetooth,arrival_ms,ir_snr_db,reference_input]) of
+                         onboard,bluetooth,arrival_ms,ir_snr_db,reference_input,input_channel,level_db,volumes]) of
         true -> K;
         false -> atom_to_binary(K)
     end;
@@ -102,7 +102,12 @@ settings() ->
     #{ms => Hardware+Relative,hardware_ms => Hardware,alignment_ms => Relative,
       round => ba_published_state:get(ba_session_alignment,[round],null)}.
 
-result(#{audio_profile := #{measurement := #{round := Id,device := Self,pairs := Pairs}=Result}=Profile}=S) ->
+result(S) ->
+    case round_heard(S) of
+        null -> null;
+        {Result,Peers} -> {_,Loudness}=loudness(S),{Result#{loudness => Loudness},Peers}
+    end.
+round_heard(#{audio_profile := #{measurement := #{round := Id,device := Self,pairs := Pairs}=Result}=Profile}=S) ->
     Members=lists:usort([D || #{output_device := D} <- Pairs]),
     Others=maps:with(Members--[Self],ba_gossip:values(<<"spatial">>)),
     Same=maps:filter(fun(_,#{<<"round">> := R}) -> R=:=Id end,Others),
@@ -111,7 +116,7 @@ result(#{audio_profile := #{measurement := #{round := Id,device := Self,pairs :=
     Peers=proplists:get_value(Id,maps:get(calibration_peers,S,[]),#{}),
     Heard=maps:map(fun(_,V) -> arrivals(V) end,Same),
     {Result#{placements => Placements},#{Id => maps:merge(Heard,maps:with(Members--[Self],Peers))}};
-result(_) -> null.
+round_heard(_) -> null.
 
 configure(#{<<"round">> := Id}=Request,#{measurement := #{round := Id}}=Profile) ->
     Role=maps:get(<<"role">>,Request,maps:get(role,Profile,<<>>)),
@@ -133,7 +138,9 @@ valid_placement(Role,Position) ->
         andalso lists:all(fun(X) -> is_number(X) andalso abs(X)=<10000 end,Position))).
 
 placement(P) -> #{<<"role">> => maps:get(role,P,<<>>),<<"position">> => maps:get(position,P,[])}.
-announce(#{measurement := _}=Profile) -> ba_gossip:promise(<<"spatial">>,announcement(Profile));
+announce(#{measurement := _}=Profile) ->
+    ba_gossip:promise(<<"spatial">>,announcement(Profile)),
+    ba_gossip:promise(<<"loudness">>,loudness_announcement(Profile));
 announce(_) -> ok.
 
 %% One reading per mono output. Five bytes per slot keeps even 128 slots
@@ -150,3 +157,33 @@ valid(#{<<"round">> := Id,<<"heard">> := B,<<"role">> := Role,<<"position">> := 
     true=ba_hex:valid(Id,32) andalso valid_placement(Role,Position),
     true=lists:all(fun([Slot,Us,SNR]) -> Slot>=1 andalso Slot=<128 andalso abs(Us)<1200000 andalso SNR=<200 end,arrivals(V)),
     ok.
+
+%% How loud this Device's reference microphone heard each mono output (tenths
+%% of a dB), and this Device's own system volumes (percent, 255: unknown).
+%% Its own record, so a Device that does not know it still takes "spatial".
+loudness_announcement(#{measurement := #{round := Id,pairs := Pairs}=Result}) ->
+    Levels=#{S => max(-3000,min(3000,round(Db*10)))
+             || #{slot := S,detected := true,level_db := Db}=P <- Pairs,
+                maps:get(reference_input,P,true),maps:get(input_channel,P,1)=:=1},
+    #{<<"round">> => Id,<<"levels">> => << <<S:8,Db:16/signed>> || {S,Db} <- lists:sort(maps:to_list(Levels)) >>,
+      <<"volumes">> => << <<(case V of null -> 255; _ -> V end):8>> || V <- lists:sublist(maps:get(volumes,Result,[]),16) >>}.
+
+valid_loudness(#{<<"round">> := Id,<<"levels">> := L,<<"volumes">> := V}=R)
+        when map_size(R)=:=3,is_binary(L),byte_size(L)=<384,byte_size(L) rem 3=:=0,is_binary(V),byte_size(V)=<16 ->
+    true=ba_hex:valid(Id,32),
+    true=lists:all(fun({S,Db}) -> S>=1 andalso S=<128 andalso abs(Db)=<3000 end,[{S,Db} || <<S:8,Db:16/signed>> <= L]),
+    true=lists:all(fun(P) -> P=<100 orelse P=:=255 end,binary_to_list(V)),ok.
+
+%% {Members that have not reported, each output's loudness}: one calculation
+%% from the members' records of this Device's round. A failed member is not
+%% waited for, and nothing counts as heard from it.
+loudness(#{audio_profile := #{measurement := #{round := Id,device := Self,pairs := Pairs}}=Profile}=S) ->
+    Failed=[D || D := failed <- proplists:get_value(Id,maps:get(calibration_peers,S,[]),#{})],
+    Members=lists:usort([D || #{output_device := D} <- Pairs])--Failed,
+    Others=maps:filter(fun(_,#{<<"round">> := R}) -> R=:=Id end,ba_gossip:values(<<"loudness">>)),
+    Records=maps:with(Members,Others#{Self => loudness_announcement(Profile)}),
+    Played=lists:usort([Slot || #{slot := Slot,output_device := D} <- Pairs,lists:member(D,Members)]),
+    Levels=[{Slot,M,Db/10} || M := #{<<"levels">> := L} <- Records,<<Slot:8,Db:16/signed>> <= L,lists:member(Slot,Played)],
+    Volumes=#{D => [case V of 255 -> null; _ -> V end || <<V:8>> <= Vs] || D := #{<<"volumes">> := Vs} <- Records},
+    Round=ba_session_calibration:with_peers(round_heard(S)),
+    {Members--maps:keys(Records),ba_session_calibration:loudness(Round,Levels,Volumes)}.

@@ -104,3 +104,30 @@ automatic_correction(Round,Expected) ->
     Result={Round#{round => Id},Peers},
     {ok,Ms}=ba_session_calibration:correction(Result),
     ?assert(abs(Ms-Expected) =< 0.1).
+
+%% Only a usable volume is a request.
+volume_request_test() ->
+    {calibration_volume,promise,3600000,Check}=ba_session_calibration:gossip_topic(<<"calibration_volume">>),
+    Value=#{<<"round">> => binary:copy(<<"A">>,32),<<"volume">> => 50},
+    ?assertEqual(ok,Check(Value)),
+    [?assertError(_,Check(Value#{<<"volume">> := V})) || V <- [0,101,0.5]].
+
+%% Speaker loudness comes back whatever each microphone's sensitivity, and a
+%% microphone next to the speaker does not decide it. Two Devices cannot tell.
+loudness_test() ->
+    [A,B,C]=Ids=[binary:copy(<<L>>,64) || L <- "ABC"],
+    Mics=#{A => {{0,0,0},3.0},B => {{2,0,0},8.0},C => {{0,3,0},1.0}},
+    Outputs=[{1,A,1,true,{0,0,0},20.0},{2,B,1,true,{2,0,0},5.0},{3,C,1,true,{0,3,0},40.0}],
+    Loud=#{1 => -6.0,2 => 0.0,3 => 9.0},Sensitive=#{A => 0.0,B => 12.0,C => -7.0},
+    Level=fun(S,M) -> maps:get(S,Loud)+maps:get(M,Sensitive)+case lists:nth(S,Ids) of M -> 30.0; _ -> 0.0 end end,
+    Levels=[{S,M,Level(S,M)} || S <- [1,2,3],M <- Ids],
+    Got=ba_session_calibration:loudness(round_of(Mics,Outputs),Levels,#{A => [50,50]}),
+    ?assertMatch([#{output_device := A,db := -6.0,volume := 50,microphones := 2},#{db := +0.0,volume := null},#{db := 9.0}],Got),
+    Two=[L || {S,M,_}=L <- Levels,S<3,M=/=C],
+    ?assertEqual([],ba_session_calibration:loudness(round_of(maps:remove(C,Mics),lists:sublist(Outputs,2)),Two,#{})),
+    %% A second Device on A's computer: its microphone counts as next to A's speaker.
+    D=binary:copy(<<"D">>,64),
+    Shared=round_of(Mics#{D => {{0,0,0},5.0}},Outputs++[{4,D,1,true,{0,0,0},7.0}]),
+    More=Levels++[{4,M,Level(1,M)} || M <- [B,C]]++[{4,A,50.0},{1,D,50.0}]++[{S,D,maps:get(S,Loud)} || S <- [2,3]],
+    %% The middle is now between A's and B's.
+    ?assertEqual([-3.0,3.0,12.0,-3.0],[Db || #{db := Db} <- ba_session_calibration:loudness(Shared,More,#{})]).

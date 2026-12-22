@@ -2,7 +2,7 @@
 %% configuration. One serialized owner records changes from every supported client.
 -module(ba_device_config).
 -behaviour(gen_server).
--export([start_link/0,consent/0,snapshot/0,published/0,change/2,undo/1,redo/1,allowed/1,token/1,policy/1,policy/3,take_control/2,auto_accept/2,auto_grant/2,preset/2,request/2,request_async/2,answer/3,request_action/3,answer_action/3]).
+-export([start_link/0,consent/0,snapshot/0,published/0,change/2,undo/1,redo/1,allowed/1,token/1,policy/1,policy/3,take_control/2,auto_accept/2,auto_grant/2,preset/2,request/2,request_async/2,volume_request/1,answer/3,request_action/3,answer_action/3]).
 %% Device resources the Session may ask to use, and requests from other Devices
 %% that this Device answers. Each has a policy: always, ask (default) or no.
 %% PROTECTED uses still carry a consent flag; the others are recorded choices only.
@@ -44,6 +44,9 @@ auto_grant(Enabled,Options) -> gen_server:call(?MODULE,{auto_grant,Enabled,Optio
 %% until the policy changes. Never blocks the caller.
 request(Key,From) -> gen_server:call(?MODULE,{request,Key,From}).
 request_async(Key,From) -> gen_server:cast(?MODULE,{request,Key,From}).
+%% A calibration's volume this Device has not reached yet (#{from,volume}, or
+%% none), shown with the requests: the user can turn the knob.
+volume_request(Request) -> gen_server:cast(?MODULE,{volume_request,Request}).
 request_action(Key,From,Action) -> gen_server:call(?MODULE,{request_action,Key,From,Action}).
 %% Approving one request approves its Device for this kind until the choice
 %% changes or the app restarts: ask once per Device, not per track.
@@ -140,7 +143,8 @@ public(#{states := States,cursor := C,revision := R}=S) ->
       redo_label => case C+1<length(States) of true -> maps:get(label,lists:nth(C+2,States));false -> null end,
       cursor => C,entries => [E#{selected => I=:=C} || {I,E} <- lists:zip(lists:seq(0,length(States)-1),States)],
       requests => [#{key => K,from => F} || {K,Fs} <- lists:sort(maps:to_list(maps:get(requests,S,#{}))),not maps:get(K,current(S),false),F <- Fs]
-        ++ [public_action(Action) || Action <- maps:values(live_actions(S))]}.
+        ++ [public_action(Action) || Action <- maps:values(live_actions(S))]
+        ++ [V#{key => calibration_volume} || #{volume_request := #{}=V} <- [S]]}.
 
 public_action(#{direction := Direction}=Action) when is_atom(Direction) ->
     (maps:with([key,id,from],Action))#{direction => atom_to_binary(Direction)};
@@ -428,6 +432,11 @@ choose(Key,ask,S) -> save_gates(S#{choices => maps:remove(Key,maps:get(choices,S
 choose(Key,Value,S) -> save_gates(S#{choices => (maps:get(choices,S,#{}))#{Key => Value},preset => advanced}).
 handle_cast({request,Key,From},S) ->
     {reply,_,Next}=handle_call({request,Key,From},undefined,S),{noreply,Next};
+handle_cast({volume_request,Request},S) ->
+    case maps:get(volume_request,S,none) of
+        Request -> {noreply,S};
+        _ -> Next=S#{volume_request => Request},publish_view(Next),changed(),{noreply,Next}
+    end;
 handle_cast(_,S) -> {noreply,S}.
 handle_info(_,S) -> {noreply,S}.
 format_status(Status) -> maps:map(fun(state,S) -> maps:with([revision,cursor],S);(log,_) -> [];(_,_) -> redacted end,Status).

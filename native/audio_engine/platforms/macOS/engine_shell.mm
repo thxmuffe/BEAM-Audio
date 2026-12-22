@@ -234,15 +234,18 @@ OSStatus default_output_changed(AudioObjectID, UInt32, const AudioObjectProperty
 // The volume keys move the tapped output's knob: pass it on with the stream. An
 // output without one (many HDMI displays) stays at 1.
 constexpr AudioObjectPropertySelector Knob[] = {kAudioHardwareServiceDeviceProperty_VirtualMainVolume, kAudioDevicePropertyMute};
-OSStatus volume_changed(AudioObjectID, UInt32, const AudioObjectPropertyAddress *, void *context) {
-    auto *c = static_cast<Capture *>(context);
-    Float32 volume = 1;
+float knob(AudioObjectID output, float none) {
+    Float32 volume = none;
     UInt32 muted = 0, size = sizeof(volume);
     auto a = address(Knob[0], kAudioObjectPropertyScopeOutput), m = address(Knob[1], kAudioObjectPropertyScopeOutput);
-    if (AudioObjectGetPropertyData(c->tapped_output, &a, 0, nullptr, &size, &volume) != noErr) volume = 1;
+    if (AudioObjectGetPropertyData(output, &a, 0, nullptr, &size, &volume) != noErr) volume = none;
     size = sizeof(muted);
-    if (AudioObjectGetPropertyData(c->tapped_output, &m, 0, nullptr, &size, &muted) != noErr) muted = 0;
-    ba_engine_capture_volume(c->slot, muted ? 0.0f : volume);
+    if (AudioObjectGetPropertyData(output, &m, 0, nullptr, &size, &muted) != noErr) muted = 0;
+    return muted ? 0.0f : volume;
+}
+OSStatus volume_changed(AudioObjectID, UInt32, const AudioObjectPropertyAddress *, void *context) {
+    auto *c = static_cast<Capture *>(context);
+    ba_engine_capture_volume(c->slot, knob(c->tapped_output, 1));
     return noErr;
 }
 
@@ -351,16 +354,26 @@ class MacShell final : public ba::Shell {
         output_ids_.clear();
         const auto main = property<AudioObjectID>(kAudioObjectSystemObject, kAudioHardwarePropertyDefaultOutputDevice);
         if (main == kAudioObjectUnknown) return list;
-        list.push_back({device_name(main), device_channel_count(main, false), builtin_output(main), bluetooth_output(main)});
+        list.push_back({device_name(main), device_channel_count(main, false), builtin_output(main), bluetooth_output(main), knob(main, -1)});
         output_ids_.push_back(main);
         for (AudioObjectID d : object_list(kAudioObjectSystemObject, address(kAudioHardwarePropertyDevices))) {
             if (d == main || !physical_output(d)) continue;
             const uint32_t channels = device_channel_count(d, false);
             if (!channels) continue;
-            list.push_back({device_name(d), channels, builtin_output(d), bluetooth_output(d)});
+            list.push_back({device_name(d), channels, builtin_output(d), bluetooth_output(d), knob(d, -1)});
             output_ids_.push_back(d);
         }
         return list;
+    }
+
+    float set_output_volume(float volume) override {
+        const auto output = property<AudioObjectID>(kAudioObjectSystemObject, kAudioHardwarePropertyDefaultOutputDevice);
+        auto a = address(Knob[0], kAudioObjectPropertyScopeOutput), m = address(Knob[1], kAudioObjectPropertyScopeOutput);
+        Float32 value = volume;
+        UInt32 unmuted = 0;
+        AudioObjectSetPropertyData(output, &a, 0, nullptr, sizeof(value), &value);
+        if (volume > 0) AudioObjectSetPropertyData(output, &m, 0, nullptr, sizeof(unmuted), &unmuted);
+        return knob(output, -1);
     }
 
     // From the built-in speakers' name: a MacBook's sit either side of the

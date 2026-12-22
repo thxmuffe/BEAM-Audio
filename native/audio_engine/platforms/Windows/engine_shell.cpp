@@ -20,6 +20,7 @@
 // clang-format off
 #include <audioclient.h>
 #include <avrt.h>
+#include <endpointvolume.h>
 #include <mmdeviceapi.h>
 #include <functiondiscoverykeys_devpkey.h>
 // clang-format on
@@ -166,6 +167,22 @@ uint32_t open_device(const std::wstring &id, Com<IAudioClient> &client, uint32_t
     if (channels) *channels = std::min<uint32_t>(2, mix->nChannels);
     CoTaskMemFree(mix);
     return rate;
+}
+
+// The endpoint's volume knob, after moving it when set is 0 to 1.
+float knob(const std::wstring &id, float set = -1) {
+    Com<IMMDevice> device;
+    Com<IAudioEndpointVolume> endpoint;
+    float volume = -1;
+    BOOL muted = FALSE;
+    if (FAILED(enumerator()->GetDevice(id.c_str(), device.put())) ||
+        FAILED(device->Activate(__uuidof(IAudioEndpointVolume), CLSCTX_ALL, nullptr, reinterpret_cast<void **>(endpoint.put()))) ||
+        FAILED(endpoint->GetMasterVolumeLevelScalar(&volume))) return -1;
+    if (set >= 0 && SUCCEEDED(endpoint->SetMasterVolumeLevelScalar(set, nullptr))) {
+        if (set > 0) endpoint->SetMute(FALSE, nullptr);
+        endpoint->GetMasterVolumeLevelScalar(&volume);
+    }
+    return SUCCEEDED(endpoint->GetMute(&muted)) && muted ? 0.0f : volume;
 }
 
 uint32_t open_default(EDataFlow flow, Com<IAudioClient> &client, std::wstring *id = nullptr, uint32_t *channels = nullptr) {
@@ -442,9 +459,14 @@ class WindowsShell final : public ba::Shell {
             }
             const bool onboard = output.speaker && !inputs_.empty() &&
                 !IsEqualGUID(output.container, GUID_NULL) && IsEqualGUID(output.container, inputs_[0].container);
-            list.push_back({output.name, channels, onboard});
+            list.push_back({output.name, channels, onboard, false, knob(output.id)});
         }
         return list;
+    }
+    float set_output_volume(float volume) override {
+        for (const auto &output : endpoints(eRender, output_.id))
+            if (!virtual_cable(output)) return knob(output.id, volume);
+        return -1;
     }
     uint32_t start_extra_output(size_t index, unsigned group) override {
         if (index >= outputs_.size()) return 0;

@@ -511,6 +511,7 @@ struct Engine {
                                    {"bluetooth", output.bluetooth}});
             return {{"inputs", inputs}, {"outputs", outputs}, {"backend", shell.output_backend()}};
         }
+        if (op == "output_volume") return {{"volume", shell.set_output_volume(std::clamp(c.at("volume").get<float>(), 0.f, 1.f))}};
         if (op == "local_result") return measurement.result();
         if (op == "local_play") return measurement.play(c);
         if (op == "local_switch") return measurement.switch_output(shell);

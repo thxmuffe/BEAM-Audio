@@ -119,7 +119,7 @@ class LocalMeasurement {
             if (main_onboard) onboard_ |= (1u << main) - 1;
             if (!list.empty() && list[0].bluetooth) bluetooth_ |= (1u << main) - 1;
             if (!list.empty()) outputs_info_.push_back({{"name", list[0].name}, {"channels", main}, {"onboard", main_onboard},
-                                                        {"bluetooth", list[0].bluetooth}});
+                                                        {"bluetooth", list[0].bluetooth}, {"volume", list[0].volume}});
             add_group(main, output_rate_);
             switches_ = shell.switches_outputs();
             for (size_t i = 1; all && i < list.size(); ++i) {
@@ -133,7 +133,7 @@ class LocalMeasurement {
                 if (list[i].onboard) onboard_ |= ((1u << n) - 1) << outputs_;
                 if (list[i].bluetooth) bluetooth_ |= ((1u << n) - 1) << outputs_;
                 outputs_info_.push_back({{"name", list[i].name}, {"channels", n}, {"onboard", list[i].onboard},
-                                         {"bluetooth", list[i].bluetooth}});
+                                         {"bluetooth", list[i].bluetooth}, {"volume", list[i].volume}});
                 add_group(n, rate);
             }
         } catch (...) {
@@ -278,6 +278,10 @@ class LocalMeasurement {
             }
         }
         for (Group &g : groups_) g.clip.clear();
+        // The knobs as the sweeps played: a round may set them after it opened.
+        for (const auto &now : shell.outputs())
+            for (auto &output : outputs_info_)
+                if (output["name"] == now.name) output["volume"] = now.volume;
         const unsigned played = scheduled_ ? playing_ : outputs_;
         if (!complete || std::find(starts_.begin(), starts_.begin() + played, 0) != starts_.begin() + played)
             fail("missing microphone or speaker callbacks");
@@ -285,7 +289,7 @@ class LocalMeasurement {
         const auto &r = recordings.front().recording;
         if (scheduled_) analysis_ = std::async(std::launch::async, measurement::analyse_inputs, recordings, first_, count_, stride_ms_);
         return {{"first_host_ns", r.first_host_ns}, {"frames", r.frames}, {"clipped", clipped}, {"input_errors", input_errors},
-                {"output_host_ns", std::vector<uint64_t>(starts_.begin(), starts_.begin() + played)}};
+                {"outputs", outputs_info_}, {"output_host_ns", std::vector<uint64_t>(starts_.begin(), starts_.begin() + played)}};
     }
 
     // The engine has already zeroed both channels. Leave half a second on

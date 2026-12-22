@@ -19,7 +19,7 @@
 -behaviour(gen_server).
 -behaviour(ba_gossip_owners).
 -export([gossip_topic/1,gossip_event/1]).
--export([start/1,receive_record/3,start_link/1,results/0,offsets/1,correction/1,reference/1]).
+-export([start/1,receive_record/3,start_link/1,results/0,offsets/1,loudness/3,correction/1,reference/1,with_peers/1]).
 -ifdef(TEST).
 -export([unanswered/2]).
 -endif.
@@ -44,12 +44,26 @@ gossip_topic(<<"calibrate:",Id/binary>>) ->
     true=ba_hex:valid(Id,32),
     {calibration,neighbour_once,6000,fun valid_record/1};
 gossip_topic(<<"spatial">>) -> {spatial,promise,infinity,fun ba_session_audio:valid/1};
+gossip_topic(<<"loudness">>) -> {loudness,promise,infinity,fun ba_session_audio:valid_loudness/1};
+%% The starter's volume, a request to every Device; each asks its own
+%% calibration setting first. An hour, so a phone that slept still follows.
+gossip_topic(<<"calibration_volume">>) -> {calibration_volume,promise,3600000,fun valid_volume/1};
 gossip_topic(_) -> undefined.
 
 gossip_event({delivered,#{author := A,topic := <<"calibrate:",Id/binary>>,value := V}}) -> receive_record(A,Id,V);
+gossip_event({delivered,#{topic := <<"loudness">>}}) ->
+    gen_server:cast(ba_session_scope:ref(ba_session_device_handler),calibration_loudness);
+gossip_event({delivered,#{author := A,topic := <<"calibration_volume">>,value := V}}) ->
+    case ba_session:published_status() of
+        #{id := A} -> ok;
+        _ -> gen_server:cast(ba_session_scope:ref(ba_session_device_handler),{calibration_volume,A,V})
+    end;
 %% The retained model is read from gossip by round. Replaying a saved
 %% placement never starts a sweep or changes an existing alignment.
 gossip_event(_) -> ok.
+
+valid_volume(#{<<"round">> := Id,<<"volume">> := V}=R) when map_size(R)=:=2,is_integer(V),V>=1,V=<100 ->
+    true=ba_hex:valid(Id,32),ok.
 
 valid_record(#{<<"detected">> := Good,<<"total">> := Total,<<"clipped">> := Clips,<<"arrivals">> := Arrivals}=V)
         when map_size(V)=:=4,is_integer(Good),Good>=0,is_integer(Total),Total>=Good,Total=<4096,
@@ -205,7 +219,10 @@ handle_info(analyse,#{analyser := E}=S) ->
     end;
 handle_info(_,S) -> {noreply,S}.
 
-ready(N,#{id := Id,self := Self,format := Format}=S) ->
+ready(N,#{id := Id,self := Self,format := Format,members := [Starter|_]}=S) ->
+    %% Sweeps start at least 3 s from now. A silent starter asks for nothing.
+    [ba_gossip:promise(<<"calibration_volume">>,#{<<"round">> => Id,<<"volume">> => V})
+     || Self=:=Starter,V <- lists:sublist(volumes(Format),1),is_integer(V),V>0],
     Entry=entry(Id,N,maps:get(onboard,Format,(1 bsl N)-1),maps:get(switch_after,Format,0),maps:get(reach_mm,Format,150),
                 maps:get(bluetooth,Format,0)),
     add(Self,Entry,S).
@@ -345,7 +362,7 @@ complete(Pairs,#{self := Self,slots := Slots,onboard := Onboard,format := Format
                 detected => SNR>=20 andalso abs(Delay)<1200}
              || #{slot := Index,arrival_ms := Delay,ir_snr_db := SNR}=P <- Pairs,{Device,Ch} <- [lists:nth(Index,Slots)],Ch>0],
     Snapshot=Format#{round => Id,device => Self,start_ms => Start,stride_ms => ?STRIDE,
-                     recording => Recording,pairs => Results,reach_mm => maps:get(reach,S,#{}),
+                     recording => Recording,pairs => Results,volumes => volumes(Recording),reach_mm => maps:get(reach,S,#{}),
                      input_errors => maps:get(input_errors,Recording,[])++maps:get(input_errors,S,[])},
     %% The Session's Device handler saves only this Device's measurements.
     gen_server:cast(ba_session_scope:ref(ba_session_device_handler),{calibration_result,Snapshot}),
@@ -423,20 +440,9 @@ results() ->
 %% at most half its width (22 ms for ?SPEAKER_M) and is applied instead. A Device absent from the map was not heard well enough.
 -define(SPEAKER_M,15.0).
 -define(MS_PER_M,(1000/343.0)).
-offsets(#{pairs := Own,peers := Peers}=Round) ->
-    Self=maps:get(device,Round),
-    Obs=[{S,Self,A} || #{slot := S,arrival_ms := A}=P <- Own,maps:get(detected,P,false)]++
-        [{S,M,A} || #{device := M,pairs := Heard} <- Peers,#{slot := S,arrival_ms := A} <- Heard],
-    Slots=#{S => {D,Ch,maps:get(onboard,P,true)} || #{slot := S,output_device := D,output_channel := Ch}=P <- Own},
-    T=#{{S,M} => A || {S,M,A} <- Obs},
+offsets(#{pairs := _,peers := _}=Round) ->
+    {Obs,Slots,Ref,Dist}=distances(Round),
     Devices=lists:usort([D || {D,_,_} <- maps:values(Slots)]),
-    Ref=maps:from_list([{D,S} || D <- Devices,
-                                 [{_,S}|_] <- [lists:sort([{Ch,S} || S := {D1,Ch,true} <- Slots,D1=:=D])]]),
-    Dist=maps:from_list(lists:append(
-        [case [maps:find(K,T) || K <- [{RA,B},{RB,A},{RA,A},{RB,B}]] of
-             [{ok,AB},{ok,BA},{ok,AA},{ok,BB}] -> X=max(0.0,(AB+BA-AA-BB)/2),[{{A,B},X},{{B,A},X}];
-             _ -> []
-         end || A := RA <- Ref,B := RB <- Ref,A<B])),
     Travel=fun(D,M) when D=:=M -> {ok,0.0}; (D,M) -> maps:find({D,M},Dist) end,
     Onboard=[{S,M,A-X} || {S,M,A} <- Obs,{D,_,true} <- [maps:get(S,Slots)],{ok,X} <- [Travel(D,M)]],
     {Out,In}=solve(Onboard,20),
@@ -463,6 +469,78 @@ offsets(#{pairs := Own,peers := Peers}=Round) ->
                             || {D,L} <- Playback])
     end;
 offsets(_) -> #{}.
+
+%% What every microphone heard, the outputs by slot, each Device's first
+%% onboard output, and the two-way distances (ms of travel).
+distances(#{pairs := Own,peers := Peers}=Round) ->
+    Self=maps:get(device,Round),
+    Obs=[{S,Self,A} || #{slot := S,arrival_ms := A}=P <- Own,maps:get(detected,P,false)]++
+        [{S,M,A} || #{device := M,pairs := Heard} <- Peers,#{slot := S,arrival_ms := A} <- Heard],
+    Slots=#{S => {D,Ch,maps:get(onboard,P,true)} || #{slot := S,output_device := D,output_channel := Ch}=P <- Own},
+    T=#{{S,M} => A || {S,M,A} <- Obs},
+    Devices=lists:usort([D || {D,_,_} <- maps:values(Slots)]),
+    Ref=maps:from_list([{D,S} || D <- Devices,
+                                 [{_,S}|_] <- [lists:sort([{Ch,S} || S := {D1,Ch,true} <- Slots,D1=:=D])]]),
+    Dist=maps:from_list(lists:append(
+        [case [maps:find(K,T) || K <- [{RA,B},{RB,A},{RA,A},{RB,B}]] of
+             [{ok,AB},{ok,BA},{ok,AA},{ok,BB}] -> X=max(0.0,(AB+BA-AA-BB)/2),[{{A,B},X},{{B,A},X}];
+             _ -> []
+         end || A := RA <- Ref,B := RB <- Ref,A<B])),
+    {Obs,Slots,Ref,Dist}.
+
+%% How loud each output is, in dB against the middle Device. A level is
+%% output loudness + microphone sensitivity, so what several microphones heard
+%% separates the two. Measured only: nothing plays louder or quieter for it.
+%% A microphone next to an onboard output (its own Device's, or one that
+%% shares the computer) is left out: closeness, not loudness, would decide.
+%% Other distances are not corrected. Outputs that no chain of microphones
+%% connects to the rest are absent; [] without at least two Devices.
+%% Levels: [{Slot, Microphone, dB}]. Volumes: Device => percent per output.
+-define(NEAR_MS,(0.5*?MS_PER_M)).
+loudness(Round,Levels,Volumes) ->
+    {_,Slots,_,Dist}=distances(Round),
+    Far=fun(_,{_,_,false}) -> true; (M,{M,_,true}) -> false; (M,{D,_,true}) -> maps:get({D,M},Dist,?NEAR_MS)>=?NEAR_MS end,
+    Rows=connected([R || {S,M,_}=R <- Levels,{ok,Output} <- [maps:find(S,Slots)],Far(M,Output)]),
+    Out=average(Rows,200,#{}),
+    Main=[Db || S := Db <- Out,{_,1,_} <- [maps:get(S,Slots)]],
+    case length(lists:usort([D || S := _ <- Out,{D,_,_} <- [maps:get(S,Slots)]]))>=2 andalso Main=/=[] of
+        false -> [];
+        true ->
+            Mid=median(Main),
+            [#{output_device => D,output_channel => Ch,db => round1(Db-Mid),
+               volume => case lists:nthtail(min(Ch-1,length(V)),V) of [Percent|_] -> Percent; [] -> null end,
+               microphones => length([ok || {S1,_,_} <- Rows,S1=:=S])}
+             || {S,Db} <- lists:sort(maps:to_list(Out)),{D,Ch,_} <- [maps:get(S,Slots)],V <- [maps:get(D,Volumes,[])]]
+    end.
+
+%% The same fit as solve/2 with averages: on few readings medians can stop
+%% short of the answer, and a level has no reflection's outlier to resist.
+average(Rows,N,In) ->
+    Mean=fun(KVs) -> maps:map(fun(_,Vs) -> lists:sum(Vs)/length(Vs) end,
+                              maps:groups_from_list(fun({K,_}) -> K end,fun({_,V}) -> V end,KVs)) end,
+    Out=Mean([{S,Db-maps:get(M,In,0.0)} || {S,M,Db} <- Rows]),
+    case N of
+        0 -> Out;
+        _ -> average(Rows,N-1,Mean([{M,Db-maps:get(S,Out)} || {S,M,Db} <- Rows]))
+    end.
+
+%% The largest set of readings joined by common outputs and microphones.
+connected([]) -> [];
+connected([{S,M,_}|_]=Rows) ->
+    {In,Rest}=joined([S],[M],Rows),
+    Other=connected(Rest),
+    case length(Other)>length(In) of true -> Other; false -> In end.
+joined(Ss,Ms,Rows) ->
+    {In,Rest}=lists:partition(fun({S,M,_}) -> lists:member(S,Ss) orelse lists:member(M,Ms) end,Rows),
+    case {lists:usort([S || {S,_,_} <- In]),lists:usort([M || {_,M,_} <- In])} of
+        {Ss,Ms} -> {In,Rest};
+        {MoreS,MoreM} -> joined(MoreS,MoreM,Rows)
+    end.
+
+%% The system volume of each output channel, in percent; null when unknown.
+volumes(Format) ->
+    lists:append([lists:duplicate(N,case V>=0 of true -> round(V*100); false -> null end)
+                  || #{channels := N,volume := V} <- maps:get(outputs,Format,[])]).
 
 %% r = out(slot) + in(microphone), alternating medians from in = 0.
 solve(R,0) -> solve_out(R,#{});

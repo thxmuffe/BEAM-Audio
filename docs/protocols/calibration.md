@@ -49,6 +49,24 @@ refuses still answers, with 0 outputs.
 | Each member | stack entry, or `{failed}` | its neighbours |
 | First with a full stack, then every member as it arms | `{start_ms, stack}` | its neighbours |
 | Each member | `{detected, …, arrivals}` or `{failed}` | its neighbours |
+| Starter | `calibration_volume` `{round, volume}` | the whole Session, kept for an hour |
+| Each member | `loudness` `{round, levels, volumes}` | the whole Session |
+
+## Volume and loudness
+
+- The starter asks every Device to use its own system volume. Each Device checks
+  its calibration setting, moves its knob and tries again every 2 s until it is
+  there. An iPhone can move it only while the app is in front; until then the
+  request shows under the bell. Afterwards the knob is the user's; nothing puts
+  the old volume back. A muted starter asks for nothing.
+- Each Device reports how loud its first reference microphone channel heard each
+  output (mean of 500 Hz to 4 kHz) and its volume knobs as the sweeps played.
+- A level is speaker loudness + microphone sensitivity. Several microphones
+  separate the two, so it takes at least 3 Devices in different places. A
+  microphone next to an onboard speaker is left out. Other distances are not
+  corrected: a nearer speaker measures louder.
+- The result (`loudness` in `calibration_results`, one Chat line per Device) is
+  in dB against the middle Device. It changes no sound.
 
 ## Rules
 

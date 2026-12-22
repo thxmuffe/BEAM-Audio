@@ -53,15 +53,21 @@ struct Shell {
     virtual json measurement_issues() const { return json::array(); }
     // Every output a Session calibration may play through, the one
     // start_output plays first. onboard: the Device's own speaker, next to
-    // its microphone. bluetooth: a Bluetooth speaker or headset. Empty: only
+    // its microphone. bluetooth: a Bluetooth speaker or headset. volume: its
+    // system volume knob, 0 to 1; negative when it cannot be read. Empty: only
     // the running output, taken as onboard.
     struct Output {
         std::string name;
         uint32_t channels;
         bool onboard;
         bool bluetooth = false;
+        float volume = -1;
     };
     virtual std::vector<Output> outputs() { return {}; }
+    // Moves the current output's system volume knob, 0 to 1, and returns where
+    // it is now; negative: it has none. iOS moves it a moment later, and only
+    // while the app is in front, so ask again until it matches.
+    virtual float set_output_volume(float) { return -1; }
     // Opens outputs()[index] (index >= 1) for a measurement; its callback
     // calls ba_engine_render_output(group, ...). Returns its sample rate, or
     // 0 when the device cannot be opened for measurement.

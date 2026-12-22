@@ -45,6 +45,10 @@ profile_test() ->
         Message=ba_session_audio:announcement(P),
         ?assertEqual(ok,ba_session_audio:valid(Message)),
         ?assertEqual([[1,30000,42],[2,20000,42]],ba_session_audio:arrivals(Message)),
+        Loud=ba_session_audio:loudness_announcement(#{measurement => Result#{volumes => [50,null],pairs =>
+            [(Pair(1,Self,30))#{level_db => -12.34},(Pair(2,Peer,20))#{level_db => 5.0,input_channel => 2}]}}),
+        ?assertEqual(ok,ba_session_audio:valid_loudness(Loud)),
+        ?assertEqual(#{<<"round">> => A,<<"levels">> => <<1:8,-123:16/signed>>,<<"volumes">> => <<50,255>>},Loud),
         ?assertMatch(#{<<"role">> := <<"rear_left">>,<<"position">> := [-2,1,-3]},Message),
         ba_session_scope:run(A,fun() ->
             T=ba_session_scope:new_table(ba_gossip,[set,protected]),

@@ -34,11 +34,17 @@ inline json analyse(Recorder::Result r, unsigned inputs, uint64_t first, unsigne
             const double onset = from + response.direct + response.fraction;
             const size_t echo = response.strongest > response.direct ? response.strongest - response.direct : 0;
             json bands = json::array();
-            for (const auto &b : acoustic::bands(response.impulse, response.direct, r.rate, 20, 20000))
+            // Loudness: the mean of 500 Hz to 4 kHz, which every speaker plays, phones too.
+            double level = 0;
+            int heard = 0;
+            for (const auto &b : acoustic::bands(response.impulse, response.direct, r.rate, 20, 20000)) {
                 bands.push_back({{"hz", b.hz}, {"db", b.db}});
+                if (b.hz >= 500 && b.hz <= 4000) level += b.db, ++heard;
+            }
             pairs.push_back({{"slot", i + 1}, {"input_channel", ch + 1}, {"onset_frame", onset},
                              {"arrival_ms", (onset / r.rate - expected) * 1000}, {"ir_snr_db", response.snr},
-                             {"strongest_after_ms", echo * 1000.0 / r.rate}, {"bands", bands}});
+                             {"strongest_after_ms", echo * 1000.0 / r.rate}, {"bands", bands},
+                             {"level_db", level / std::max(heard, 1)}});
         }
     }
     return {{"pairs", pairs}};

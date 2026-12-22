@@ -1,5 +1,18 @@
 # Current implementation and validation
 
+## Calibration measures loudness — 2026-12-22
+
+Session calibration now asks every Device to use the starter's volume and shows
+how loud each one is, in dB against the middle Device. Nothing is corrected yet:
+first repeat a round three times and see whether the numbers agree within 2 dB.
+Rules: [calibration](protocols/calibration.md#volume-and-loudness).
+
+Checked: unit tests, and a simulated room where seats differ by 3 dB in speaker,
+2 dB in microphone and start at different volumes: all took the starter's volume
+and agreed within 0.5 dB. Not checked: any real Device, moving an iPhone's
+volume (an unsupported use of Apple's slider), the Windows build, and phones
+that adjust their microphone level themselves.
+
 ## A Device never plays its own microphone — 2026-12-22
 
 An on-air Device plays its own system audio, but its own microphone would feed
