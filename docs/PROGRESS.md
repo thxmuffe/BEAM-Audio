@@ -1,5 +1,34 @@
 # Current implementation and validation
 
+## ON AIR covers every Session that is on — 2026-12-23
+
+- On air is now one wish of the Device (`ba_join:broadcast/1`), as the microphone and
+  speaker already were. Losing the right in one Session stops it in that one only.
+- Home shows the whole Session list. Selecting a Session chooses the chat, which now
+  carries its name.
+- Checked with unit, web and browser tests, two Devices in two Sessions
+  (`parallel-sessions-integration.py`), and `cli-off-air-integration.py`. Not yet in the apps.
+
+## Audio in two Sessions at once — 2026-12-22
+
+- The owner played audio in two Sessions on five Devices at the same time: clean start,
+  in time with each other. Late packets showed in one Session at first; at 23:33:50
+  every speaker in both was playing.
+- Dragging the Response time while on air in several Sessions sets it in all of them
+  that this Device may change. Minus and plus still act on one.
+- The Response time box has a scale and a line saying what the dots mean. Every
+  Session that is on has the outline. Checked with web and browser tests only.
+- `beamaudio` and the Monitor of Mac Web got no answer from about 23:34 to 23:37; audio
+  was not involved. The Device answered local callers one at a time, so one stuck caller
+  blocked the rest. Each now has its own process. What got stuck is not known.
+
+## Battery, as reported by the owner — 2026-12-22
+
+- iPhone XR: at least 6 h of playback with over 30 % left. The starting level and
+  screen state were not noted, so this is no measurement.
+- iPhone 12 mini: 97 to 74 % in over an hour of streaming on a walk: mobile data for
+  most of it, Bluetooth headphones, cold weather.
+
 ## Invite the Devices of another Session — 2026-12-22
 
 - The Invite page asks the current Session's Devices to another Session that is on:
@@ -8,6 +37,8 @@
   `beamaudio:` link under the bell (Join, Dismiss) for an hour, unless this Device
   is in that Session or was after it was sent. No new record or message format.
 - Checked with web and browser tests, and between two real test Devices.
+- Used by the owner: every Device joined a second Session from an invitation, and is
+  now in two at once. Audio in both at the same time is being tested.
 
 ## Colours with one meaning, and one Session on Home — 2026-12-22
 
@@ -16,7 +47,9 @@
 - Home shows one Session with its switch; with none known, the switch creates one
   named after this Device. A Device that knows no Session opens on Home. All
   Sessions are behind the wave button, first among this Device's buttons.
-- Checked with unit, web, browser and the four Swift page tests; not in the real apps.
+- This Device's buttons stay one group, under the name when it would be cut.
+- Checked with unit, web, browser and the four Swift page tests. The owner has seen
+  the page on Mac Web; the button wrap and the monitor colours not yet.
 
 ## Leaving at once, and controls that greyed out — 2026-12-22
 
@@ -27,8 +60,7 @@
   and the page showed its Device as offline for 2 s each time. The stream has no
   idle timeout now, and the page is offline only when it cannot reconnect. In the
   native apps one failed step no longer leaves the page offline.
-- Sessions are named groups with an on/off switch, in one list behind the logo
-  in this Device's row. The Device returns only to Sessions left on; the page no
+- Sessions are named groups with an on/off switch, in one list behind the wave button. The Device returns only to Sessions left on; the page no
   longer starts the latest one. Saved Sessions keep their name (`ba_saved_sessions`).
 
 ## Commands take plain words — 2026-12-22

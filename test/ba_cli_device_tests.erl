@@ -23,6 +23,26 @@ endpoint_restart_keeps_its_instance_record_test() ->
         receive {'DOWN',Ref,process,Sup,_} -> ok after 1000 -> error(supervisor_stop_timeout) end,
         file:del_dir_r(Dir)
     end.
+%% One caller that never finishes must not keep the others waiting.
+stuck_caller_does_not_block_others_test() ->
+    Path=filename:join("/tmp","ba-cli-stuck-"++integer_to_list(erlang:unique_integer([positive]))++".sock"),
+    Dir=filename:rootname(Path),ok=file:make_dir(Dir),
+    ok=ba_cli_store:write(filename:join(Dir,"running.json"),#{<<"instance">> => <<"fixture">>}),
+    Endpoint=case os:type() of {win32,_} -> #{};_ -> #{<<"socket">> => list_to_binary(Path)} end,
+    {ok,Pid}=ba_cli_device:start_link(Endpoint#{dir => Dir,<<"name">> => <<"Test">>,<<"instance">> => <<"fixture">>,startup_error => null}),
+    try
+        {ok,B}=file:read_file(filename:join(Dir,"running.json")),R=maps:merge(json:decode(B),Endpoint),
+        Stuck=[begin {ok,S}=case R of
+            #{<<"socket">> := _} -> gen_tcp:connect({local,Path},0,[local,binary,{active,false}]);
+            #{<<"port">> := Port} -> gen_tcp:connect({127,0,0,1},Port,[binary,{active,false}])
+        end,S end || _ <- lists:seq(1,3)],
+        {Us,Reply}=timer:tc(fun() -> ba_cli_device:call(R#{<<"instance">> := <<"wrong">>},#{<<"method">> => <<"snapshot">>}) end),
+        ?assertMatch({ok,#{<<"error">> := <<"Device instance mismatch.">>}},Reply),
+        ?assert(Us<1000000),
+        [gen_tcp:close(S) || S <- Stuck]
+    after
+        unlink(Pid),gen_server:stop(Pid),file:del_dir_r(Dir)
+    end.
 init(C) -> {ok,{#{strategy => one_for_one,intensity => 5,period => 10},[ba_cli_device:child_spec(C)]}}.
 await_replacement(_,_,0) -> error(endpoint_not_restarted);
 await_replacement(Sup,Old,N) ->

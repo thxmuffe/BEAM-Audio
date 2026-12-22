@@ -16,7 +16,16 @@ join(Link,Reception) -> start(#{mode => join,invitation => Link,reception => Rec
 start(Config) -> gen_server:call(ba_session_scope:ref(?MODULE),{start,Config},15000).
 broadcast_token() -> gen_server:call(ba_session_scope:ref(?MODULE),broadcast_token).
 broadcast() -> gen_server:call(ba_session_scope:ref(?MODULE),broadcast).
-broadcast(B) when is_boolean(B) -> gen_server:call(ba_session_scope:ref(?MODULE),{broadcast,B}).
+%% On air is the Device's wish, like its microphone and speaker: it applies to every
+%% Session that is on, and one turned on later follows. Each still needs its own right.
+broadcast(B) when is_boolean(B) ->
+    ok=gen_server:call(ba_session_scope:ref(?MODULE),{broadcast,B}),
+    [gen_server:cast(ba_session_scope:name(Scope,?MODULE),{broadcast,B})
+     || Scope <- ba_session_scope:scopes(?MODULE),Scope=/=ba_session_scope:current()],ok.
+wanted_elsewhere() ->
+    lists:any(fun(Scope) -> ba_session_scope:run(Scope,fun() ->
+        ba_published_state:get(ba_join_state,[broadcast],false) end) end,
+        ba_session_scope:scopes(?MODULE)--[ba_session_scope:current()]).
 %% The on-air right was taken or refused (ba_privileges): stop wanting to be on
 %% air, instead of waiting for the right and going on air again when it returns.
 off_air() -> gen_server:cast(ba_session_scope:ref(?MODULE),off_air).
@@ -131,6 +140,7 @@ on_cast({peer_name,Peer,Name},#{remembered := Saved}=S) when is_map(Saved),is_bi
             {noreply,S#{remembered := Next}};
         false -> {noreply,S}
     end;
+on_cast({broadcast,B},#{state := active}=S) -> {noreply,set_broadcast(B,S)};
 on_cast(off_air,#{broadcast := true}=S) -> {noreply,set_broadcast(false,S)};
 on_cast({ended,Membership},#{membership := Membership}=S) -> {noreply,ended_session(S)};
 %% Returning to a Session is joining it again with its permanent link.
@@ -189,8 +199,8 @@ activate(Config,S) ->
         type => supervisor,shutdown => infinity}),
     ba_session_scope:unset_env(session_membership),
     case Result of
-        {ok,Pid} -> {ok,S#{state := active,pid => Pid,monitor => monitor(process,Pid),
-            membership => ba_session_scope:whereis(ba_session),connection_state := rejoining}};
+        {ok,Pid} -> {ok,set_broadcast(wanted_elsewhere(),S#{state := active,pid => Pid,monitor => monitor(process,Pid),
+            membership => ba_session_scope:whereis(ba_session),connection_state := rejoining})};
         {error,_} -> ba_reception:reset(),
             {{error,session_start_failed},S#{connection_state := failed}}
     end.

@@ -88,7 +88,7 @@ init(C) ->
     {ok,L}=listen(C,[binary,{packet,line},{packet_size,?MAX_REQUEST},{buffer,?MAX_REQUEST},
         {active,false},{send_timeout,2000},{send_timeout_close,true}]),
     Parent=self(),
-    A=spawn_link(fun() -> accept(L,Parent) end),
+    A=spawn_link(fun() -> accept(L,Parent,C) end),
     {ok,C#{listener => L,acceptor => A}}.
 listen(#{<<"socket">> := Path},Opts) ->
     {ok,L}=gen_tcp:listen(0,[local,{ifaddr,{local,Path}}|Opts]),
@@ -99,30 +99,35 @@ listen(#{dir := Dir},Opts) ->
     {ok,L}=gen_tcp:listen(0,[{ip,{127,0,0,1}}|Opts]),{ok,Port}=inet:port(L),
     Record=filename:join(Dir,"running.json"),{ok,B}=file:read_file(Record),
     ok=ba_cli_store:replace(Record,(json:decode(B))#{<<"port">> => Port}),{ok,L}.
-accept(L,Parent) ->
+%% Each caller has its own process: one that is slow to answer or to read keeps
+%% nobody else waiting. One bounded request per connection, framed as for apps.
+accept(L,Parent,C) ->
     case gen_tcp:accept(L) of
         {ok,S} ->
-            %% One bounded request per connection, keeping framing identical to apps.
-            case gen_tcp:recv(S,0,5000) of
-                {ok,B} ->
-                    try
-                        Request=json:decode(B),
-                        Reply=gen_server:call(Parent,{request,Request},request_timeout(Request)),
-                        ok=gen_tcp:send(S,[json:encode(Reply),$\n]),
-                        case {maps:get(<<"method">>,Request,<<>>),maps:get(error,Reply,invalid)} of
-                            {<<"stop">>,null} -> gen_server:cast(Parent,stop);
-                            _ -> ok
-                        end
-                    catch _:_ -> gen_tcp:send(S,[json:encode(#{error => <<"Local request failed.">>}),$\n]) end;
-                _ -> ok
-            end,
-            gen_tcp:close(S),accept(L,Parent);
+            Pid=spawn(fun() -> receive go -> answer(S,Parent,C) after 5000 -> ok end end),
+            _=gen_tcp:controlling_process(S,Pid),Pid ! go,
+            accept(L,Parent,C);
         {error,closed} -> ok;
         {error,R} -> exit({accept_failed,R})
     end.
+answer(S,Parent,C) ->
+    case gen_tcp:recv(S,0,5000) of
+        {ok,B} ->
+            try
+                Request=json:decode(B),
+                Reply=reply(Request,C),
+                ok=gen_tcp:send(S,[json:encode(Reply),$\n]),
+                case {maps:get(<<"method">>,Request,<<>>),maps:get(error,Reply,invalid)} of
+                    {<<"stop">>,null} -> gen_server:cast(Parent,stop);
+                    _ -> ok
+                end
+            catch _:_ -> gen_tcp:send(S,[json:encode(#{error => <<"Local request failed.">>}),$\n]) end;
+        _ -> ok
+    end,
+    gen_tcp:close(S).
 handle_info({'EXIT',A,R},#{acceptor := A}=S) -> {stop,{acceptor_exit,R},S};
 handle_info(_,S) -> {noreply,S}.
-handle_call({request,#{<<"instance">> := I}=R},_,#{<<"instance">> := I}=S) ->
+reply(#{<<"instance">> := I}=R,#{<<"instance">> := I}=S) ->
     Method=maps:get(<<"method">>,R,<<"snapshot">>),
     Reply=case Method of
         <<"stop">> -> #{error => null};
@@ -136,8 +141,9 @@ handle_call({request,#{<<"instance">> := I}=R},_,#{<<"instance">> := I}=S) ->
         _ -> persistent_term:get({ba_device_web,origin},null)
     end,
     Meta=#{observer => maps:get(<<"observer">>,S,false),name => maps:get(<<"name">>,S),instance => I,os_pid => list_to_binary(os:getpid()),node => atom_to_binary(node()),startup_error => maps:get(startup_error,S),can_start_web => true,web_url => WebURL},
-    {reply,Reply#{managed => Meta},S};
-handle_call(_,_,S) -> {reply,#{error => <<"Device instance mismatch.">>},S}.
+    Reply#{managed => Meta};
+reply(_,_) -> #{error => <<"Device instance mismatch.">>}.
+handle_call(_,_,S) -> {reply,ok,S}.
 handle_cast(stop,S) ->
     ba_sessions:disconnect_all(),init:stop(),{stop,normal,S};
 handle_cast(_,S) -> {noreply,S}.

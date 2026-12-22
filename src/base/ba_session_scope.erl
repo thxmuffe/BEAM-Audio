@@ -1,16 +1,15 @@
 %% Session processes use OTP names keyed by node, local tab and role.
 %% Device services use ordinary local names and never go through this module.
 -module(ba_session_scope).
--export([init/0,name/2,all/1,enter/1,current/0,run/2,ref/1,registration/1,whereis/1,
+-export([init/0,name/2,all/1,scopes/1,enter/1,current/0,run/2,ref/1,registration/1,whereis/1,
          new_table/2,table/1,state_directory/1,set_env/2,unset_env/1,get_env/1,get_env/2,
          spawn/1,spawn_monitor/1,spawn_link_monitor/1,clear/1,clear_all/0]).
 -define(TABLE,ba_session_registry).
 init() -> ets:new(?TABLE,[named_table,public,set,{read_concurrency,true}]),ok.
 
 name(Scope,Role) -> {global,{ba_session,node(),Scope,Role}}.
-all(Role) ->
-    [Pid || {ba_session,Node,_,R}=Key <- global:registered_names(),
-            Node=:=node(),R=:=Role,Pid <- [global:whereis_name(Key)],is_pid(Pid)].
+all(Role) -> [Pid || Scope <- scopes(Role),Pid <- [global:whereis_name({ba_session,node(),Scope,Role})],is_pid(Pid)].
+scopes(Role) -> [Scope || {ba_session,Node,Scope,R} <- global:registered_names(),Node=:=node(),R=:=Role].
 
 enter(Scope) -> put(ba_session_scope,Scope),ets:insert(?TABLE,{{process,self()},Scope}),ok.
 current() ->

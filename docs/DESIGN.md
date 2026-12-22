@@ -437,7 +437,9 @@ has not opened in 15 s is stopped.
   silent, within 300 ms.
 - **The source goes off air:** `publication:` becomes null and listeners stop. Capture stop
   waits up to 2 s for the engine to confirm; each native cleanup command takes up to 1 s.
-- **The on-air right is taken or refused:** the Device also stops wanting to be on air. When
+- **Several Sessions are on:** the wish to be on air is the Device's, like its microphone and
+  speaker. It applies to all of them and to one turned on later; each still needs its own right.
+- **The on-air right is taken or refused:** in that Session the Device also stops wanting to be on air. When
   the right returns, its user presses ON AIR again.
 - **The app is killed while on air:** its saved `publication:` still says on air. At the next
   start in that Session the Device takes it back, unless it is on air again.

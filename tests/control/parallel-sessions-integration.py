@@ -54,6 +54,16 @@ try:
   # Consent gates are Device-wide (user rule, 2026-11-16): one Session's change applies to all.
   a.req('capability',session=aslots[0],capability='microphone',enabled=True)
   assert a.req('snapshot',session=aslots[1])['consent']['microphone']
+  # So is on air (user rule, 2026-12-23): it applies to every open Session, and one opened later follows.
+  def wanted(on,*slots):
+   for slot in slots:a.wait(slot,lambda s:s['consent']['broadcast']==on)
+  wanted(False,*aslots)
+  a.req('capability',session=aslots[0],capability='broadcast',enabled=True);wanted(True,*aslots)
+  a.req('close_session',session=aslots[0])
+  late=a.req('new_session')['session_id'];late=a.req('join_session',session=late,invitation=links[0])['session_id']
+  assert late==aslots[0];wanted(True,*aslots)
+  a.req('capability',session=aslots[1],capability='broadcast',enabled=False);wanted(False,*aslots)
+  print('PASS: on air applies to every open Session, also one opened later',flush=True)
   a.req('close_session',session=aslots[0]);assert a.req('connections')['count']==1
   a.req('send',session=aslots[1],text='Two still works')
   b.wait(bslots[1],lambda s:any(m['text']=='Two still works' for m in s['messages']))
