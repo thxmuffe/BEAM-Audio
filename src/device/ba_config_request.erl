@@ -5,8 +5,8 @@
 %% The one who asks promises the request for an hour, so a phone that slept
 %% still hears it. Each Device then decides by its own choice for
 %% config_requests: Always applies it, Ask puts it under the bell, No refuses.
-%% Its answer goes to the one who asked. Nobody can ask for the microphone,
-%% for rights or for config_requests itself: those stay with each user.
+%% Its answer goes to the one who asked. Nobody can open the
+%% microphone. `/friendly` approves its use, but only its own button opens it.
 -module(ba_config_request).
 -behaviour(ba_gossip_owners).
 -export([ask/1,answer/2,report/3,approvals/0]).

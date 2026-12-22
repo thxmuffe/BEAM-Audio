@@ -103,7 +103,7 @@ commands() -> [
     {auto_accept,window,action,<<"Accept requests without asking.">>,[{<<"enabled">>,<<"boolean">>,required,<<"On or off.">>}]},
     {auto_grant,window,action,<<"Grant privilege requests without asking.">>,[{<<"enabled">>,<<"boolean">>,required,<<"On or off.">>}]},
     {preset,window,action,<<"Apply a settings preset.">>,
-        [{<<"name">>,<<"string">>,required,<<"no_control, friendly, tight or advanced.">>}]},
+        [{<<"name">>,<<"string">>,required,<<"friendly, tight or advanced.">>}]},
     {undo,window,action,<<"Undo the last settings change.">>,[]},
     {redo,window,action,<<"Redo the last undone settings change.">>,[]},
     {debug,window,action,<<"Show or hide debug lines in Chat; without enabled, read it.">>,[{<<"enabled">>,<<"boolean">>,optional,<<"On or off.">>}]},
@@ -323,7 +323,6 @@ command(auto_grant,#{<<"enabled">> := Enabled}=R) when is_boolean(Enabled) ->
     ba_device_config:auto_grant(Enabled,config_options(R));
 command(preset,#{<<"name">> := Name}=R) ->
     case Name of
-        <<"no_control">> -> ba_device_config:preset(no_control,config_options(R));
         <<"friendly">> -> ba_device_config:preset(friendly,config_options(R));
         <<"tight">> -> ba_device_config:preset(tight,config_options(R));
         <<"advanced">> -> ba_device_config:preset(advanced,config_options(R));

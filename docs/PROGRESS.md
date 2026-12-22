@@ -1,5 +1,12 @@
 # Current implementation and validation
 
+## Friendly approves everything — 2026-12-22
+
+- Friendly now sets Approve for me and Trust everyone, so Wild did the
+  same and is removed; a Device saved in Wild starts in Friendly. A Device already in Friendly keeps its old values until it is chosen again.
+- Choosing a preset never opens the microphone: a mic button left on while the
+  microphone was not approved is switched off.
+
 ## Calibration starts with those that answer; versions in the graph (2026-12-22)
 
 - A silent neighbour no longer stops a round. After 8 s the starter plans it

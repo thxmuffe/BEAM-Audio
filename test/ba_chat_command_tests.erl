@@ -19,7 +19,7 @@ only_well_formed_requests_are_kept_test() ->
     ok=Check(<<"config_request:volume">>,#{<<"id">> => Id,<<"value">> => 85}),
     ok=Check(<<"config_result:volume">>,#{<<"value">> => 85,<<"status">> => <<"done">>}),
     [?assertError(_,Check(<<"config_request:",K/binary>>,#{<<"id">> => Id,<<"value">> => V}))
-     || {K,V} <- [{<<"volume">>,101},{<<"preset">>,<<"no_control">>},{<<"approve">>,[<<"microphone">>]},{<<"other">>,1}]].
+     || {K,V} <- [{<<"volume">>,101},{<<"preset">>,<<"tight">>},{<<"approve">>,[<<"microphone">>]},{<<"other">>,1}]].
 
 external_speaker_test() ->
     O=fun(Id,Kind) -> maps:merge(#{id => Id,onboard => false,bluetooth => false,hdmi => false},maps:from_list([{K,true} || K <- [Kind]])) end,

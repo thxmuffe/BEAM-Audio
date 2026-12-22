@@ -20,30 +20,36 @@ presets_test() ->
         ?assertEqual(ask,Pol(config_requests)),config_requests_ask_each_time(),
         ?assertNot(maps:get(auto_accept,Snap())),?assertNot(maps:get(auto_grant,Snap())),
         ok=ba_device_config:preset(friendly,#{}),
-        ?assertEqual(friendly,maps:get(preset,Snap())),?assert(maps:get(auto_grant,Snap())),?assertNot(maps:get(auto_accept,Snap())),
-        ?assertEqual(always,Pol(speaker)),?assertEqual(always,Pol(calibrate_microphone)),?assertEqual(always,Pol(location)),?assertEqual(ask,Pol(microphone)),
+        ?assertEqual(friendly,maps:get(preset,Snap())),?assert(maps:get(auto_grant,Snap())),?assert(maps:get(auto_accept,Snap())),
+        ?assertEqual(always,Pol(speaker)),?assertEqual(always,Pol(calibrate_microphone)),?assertEqual(always,Pol(location)),?assertEqual(always,Pol(microphone)),?assertEqual(always,Pol(playback_control)),
         ?assertEqual(always,Pol(inspect)),?assertEqual(always,Pol(dsp)),
         ?assertEqual(always,Pol(config_requests)),?assertEqual(ok,ba_device_config:request_action(config_requests,<<"HOST">>,config_action(<<"4">>,<<"volume">>))),
-        ?assert(ba_device_permission:allowed(playback)),?assertNot(ba_device_permission:allowed(record)),
-        ok=ba_device_config:preset(no_control,#{}),
-        ?assert(maps:get(auto_accept,Snap())),?assert(maps:get(auto_grant,Snap())),?assertEqual(always,ba_device_config:policy(on_air_requests)),
-        %% Choices are hidden, not changed, by no_control.
-        ?assertEqual(always,Pol(speaker)),
+        ?assert(ba_device_permission:allowed(playback)),?assert(ba_device_permission:allowed(record)),
+        %% The microphone is approved, not opened: a button left on is switched off.
+        ok=ba_device_config:preset(tight,#{}),ok=ba_settings:put(mic_live,true),
+        ok=ba_device_config:preset(friendly,#{}),?assertNot(ba_settings:get(mic_live,false)),
+        ?assertEqual(always,ba_device_config:policy(on_air_requests)),
+        ?assertEqual({error,invalid_configuration},ba_device_config:preset(no_control,#{})),
         ok=ba_device_config:preset(tight,#{}),
         ?assertNot(ba_device_permission:allowed(playback)),?assertEqual(no,Pol(rights_requests)),
         %% advanced reveals and changes nothing; touching a setting by hand keeps it advanced.
         ok=ba_device_config:preset(advanced,#{}),?assertEqual(advanced,maps:get(preset,Snap())),?assertEqual(no,Pol(rights_requests)),
-        ok=ba_device_config:preset(friendly,#{}),ok=ba_device_config:policy(microphone,always,#{}),
+        ok=ba_device_config:preset(friendly,#{}),ok=ba_device_config:policy(microphone,ask,#{}),
         ?assertEqual(advanced,maps:get(preset,Snap())),
         %% A preset that stops one grant and gives another still applies.
         ok=ba_device_config:preset(tight,#{}),ok=ba_device_config:policy(microphone,always,#{}),
         ok=ba_device_config:preset(friendly,#{expected_revision => maps:get(revision,Snap()),request_id => <<"mixed">>}),
-        ?assertEqual(friendly,maps:get(preset,Snap())),?assertEqual(ask,Pol(microphone)),?assertEqual(always,Pol(speaker)),
+        ?assertEqual(friendly,maps:get(preset,Snap())),?assertEqual(always,Pol(microphone)),?assertEqual(always,Pol(speaker)),
         ?assertEqual({error,invalid_configuration},ba_device_config:preset(nope,#{})),
         %% It survives a restart.
         ok=ba_device_config:preset(friendly,#{}),Running=whereis(ba_device_config),ok=gen_server:stop(Running,shutdown,5000),
         (fun Wait(0) -> error(not_restarted);Wait(N) -> case whereis(ba_device_config) of P when is_pid(P),P=/=Running -> ok;_ -> receive after 10 -> Wait(N-1) end end end)(100),
-        ?assertEqual(friendly,maps:get(preset,Snap())),?assert(maps:get(auto_grant,Snap()))
+        ?assertEqual(friendly,maps:get(preset,Snap())),?assert(maps:get(auto_grant,Snap())),
+        %% A Device saved in Wild starts in Friendly.
+        ok=ba_settings:put(automation,#{preset => no_control,auto_accept => true,auto_grant => true,choices => #{location => no}}),
+        Second=whereis(ba_device_config),ok=gen_server:stop(Second,shutdown,5000),
+        (fun Again(0) -> error(not_restarted);Again(N) -> case whereis(ba_device_config) of P when is_pid(P),P=/=Second -> ok;_ -> receive after 10 -> Again(N-1) end end end)(100),
+        ?assertEqual(friendly,maps:get(preset,Snap())),?assert(maps:get(auto_accept,Snap())),?assertEqual(always,Pol(location))
     after
         gen_server:stop(Sup,shutdown,5000),file:del_dir_r(Dir),
         [case V of false -> os:unsetenv(K);_ -> os:putenv(K,V) end || {K,V} <- Env],

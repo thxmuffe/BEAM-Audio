@@ -56,13 +56,11 @@ answer_action(Key,Id,Allow) -> gen_server:call(?MODULE,{answer_action,Key,Id,All
 answer(Key,Allow,Options) -> gen_server:call(?MODULE,{answer,Key,Allow,Options}).
 %% A named bundle of the settings below; only `advanced` leaves them for the person to set.
 preset(Name,Options) -> gen_server:call(?MODULE,{preset,Name,Options}).
--define(PRESETS,[no_control,friendly,tight,advanced]).
+-define(PRESETS,[friendly,tight,advanced]).
 %% What each preset sets: the two top switches and the choices (anything not named asks).
-%% `keep` leaves the choices as they are (they are hidden, not changed).
-preset_values(no_control) -> #{auto_accept => true,auto_grant => true,choices => keep};
-preset_values(friendly) -> #{auto_accept => false,auto_grant => true,
-    choices => #{rights_requests => always,speaker => always,calibrate_microphone => always,calibrate_speaker => always,
-                 dsp => always,inspect => always,location => always,config_requests => always}};
+%% Friendly approves everything and trusts everyone (owner 2026-12-22).
+preset_values(friendly) -> #{auto_accept => true,auto_grant => true,
+    choices => maps:from_keys([rights_requests|?PROTECTED++?USES],always)};
 preset_values(tight) -> #{auto_accept => false,auto_grant => false,
     choices => #{rights_requests => no,microphone => no,inspect => no,location => no,dsp => no}}.
 %% The consent flags a preset's values grant (always, or everything while auto accept is on).
@@ -125,7 +123,11 @@ read_gates(Saved) when is_map(Saved) ->
         (lists:member(V,[always,no]) orelse (V=:=ask andalso lists:member(K,?LIVE))) end,
                         case maps:get(choices,Saved,#{}) of C when is_map(C) -> C;_ -> #{} end),
     Base=#{choices => Choices,auto_accept => maps:get(auto_accept,Saved,false)=:=true,auto_grant => maps:get(auto_grant,Saved,false)=:=true},
-    case lists:member(maps:get(preset,Saved,undefined),?PRESETS) of true -> Base#{preset => maps:get(preset,Saved)};false -> Base end;
+    case maps:get(preset,Saved,undefined) of
+        %% Wild, removed 2026-12-22: it did the same as Friendly.
+        no_control -> (maps:merge(Base,preset_values(friendly)))#{preset => friendly};
+        P -> case lists:member(P,?PRESETS) of true -> Base#{preset => P};false -> Base end
+    end;
 read_gates(_) -> #{}.
 %% Written to the settings after every change to a standing choice.
 save_gates(S) -> ok=ba_settings:put(automation,maps:with([choices,auto_accept,auto_grant,preset],S)),S.
@@ -240,8 +242,10 @@ on_call({preset,Name,Options},From,S) ->
         false -> {reply,{error,invalid_configuration},S};
         true ->
             V=preset_values(Name),Auto=maps:get(auto_accept,V),Before=maps:get(choices,S,#{}),
-            Choices=case maps:get(choices,V) of keep -> Before;C -> maps:merge(C,maps:with([playback_control],Before)) end,
+            Choices=maps:merge(maps:with([playback_control],Before),maps:get(choices,V)),
             Patch=preset_patch(V#{choices => Choices}),
+            %% Approving the microphone never opens it, even if its button was left on.
+            _=[ba_settings:put(mic_live,false) || not maps:get(microphone,current(S),false)],
             %% The barrier takes stops and grants as separate changes: stop first.
             Stops=maps:filter(fun(K,On) -> not On andalso maps:get(K,current(S),false) end,Patch),
             Step=case map_size(Stops) of

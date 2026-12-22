@@ -137,6 +137,12 @@ or none of them. It can hold several Sessions at once, each isolated, so leaving
 never stops another's audio. A Device is a speaker, a source, a microphone or any mix,
 as its user allows.
 
+**One configuration, and it belongs to the Device** (owner 2026-12-22). Approvals, the
+Friendly/Strict choice, volume, speaker and every other setting apply in all its
+Sessions; none is kept per Session. What a Session holds is shared by everyone in it and
+is not configuration: its name, its Response time, who may go on air, give rights or
+ban, and which Devices are on air.
+
 **Several Devices on one desktop machine are intended (design choice,
 2026-12-20).** A computer may run more than one Device at once, for example
 the OpenSound app and a command-line Device with the web UI. One can be
