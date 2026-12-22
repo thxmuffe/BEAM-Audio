@@ -115,7 +115,7 @@ volume_followed(Result,#{round := Round,from := From,volume := V,tries := Tries,
             S#{volume_request := R#{tries := Tries+1}}
     end.
 
-%% Once per round, in Chat: when every member has reported, or after 30 s with
+%% Once per round, in Chat, with who was not measured: when every member has reported, or after 30 s with
 %% those that have (an older build never does).
 tell_loudness(Late,#{loudness_due := _,audio_profile := #{device := Self}}=S) ->
     {Missing,Loudness}=ba_session_audio:loudness(S),
@@ -127,6 +127,11 @@ tell_loudness(Late,#{loudness_due := _,audio_profile := #{device := Self}}=S) ->
              || #{output_device := D,output_channel := 1,db := Db,volume := V} <- Loudness],
             [ba_chat:notice(calibration,Self,<<"cannot compare loudness: it takes at least 3 Devices in different places that hear each other.">>,info)
              || Loudness=:=[]],
+            Here=maps:get(participants,ba_session:published_status(),[]),
+            Playing=[D || D := #{playing := true} <- ba_response_time:playback_states(),lists:member(D,Here)],
+            [ba_chat:notice(calibration,D,<<"was not measured in this calibration, so its speaker may be out of sync with the others. "
+                                            "Get it ready, then run /calibrate again.">>,error)
+             || D <- ba_session_audio:unmeasured(Playing,S)],
             maps:remove(loudness_due,S)
     end;
 tell_loudness(_,S) -> S.
@@ -144,16 +149,21 @@ accept_audio_control(Control,Desired,Id,Worker,S) ->
 handle_cast({calibration_result,Result},#{audio_profile := Profile}=S) ->
     Next=ba_session_audio:measured(Result,maps:get(calibration_peers,S,[]),Profile),
     erlang:send_after(30000,self(),{loudness_due,maps:get(round,Result)}),
-    {noreply,tell_loudness(false,S#{audio_profile := Next,loudness_due => maps:get(round,Result)})};
+    {noreply,tell_loudness(false,S#{audio_profile := Next,loudness_due => maps:get(round,Result),
+                                    calibration_over => maps:get(round,Result)})};
+handle_cast({calibration_over,Id},S) -> {noreply,S#{calibration_over => Id}};
 handle_cast({calibration_volume,From,#{<<"round">> := Round,<<"volume">> := V}},S) ->
     case ba_settings:get(calibration_volume_round,null) of
         Round -> {noreply,S};
         _ ->
             self() ! {follow_volume,Round},
-            {noreply,S#{volume_request => #{round => Round,from => From,volume => V,tries => 0,
+            {noreply,S#{calibration_heard => Round,volume_request => #{round => Round,from => From,volume => V,tries => 0,
                                             until => erlang:monotonic_time(millisecond)+3600000}}}
     end;
-handle_cast(calibration_loudness,S) -> {noreply,tell_loudness(false,S)};
+%% A result of a round this Device heard start. It has had 30 s to give its own.
+handle_cast({calibration_loudness,Round},S) ->
+    [erlang:send_after(30000,self(),{calibration_missed,Round}) || maps:get(calibration_heard,S,none)=:=Round],
+    {noreply,tell_loudness(false,S)};
 %% A member can finish before this Device. Keep recent rounds in memory.
 handle_cast({calibration_peer,Id,Author,Arrivals},#{audio_profile := Profile}=S) ->
     Rounds=maps:get(calibration_peers,S,[]),
@@ -178,6 +188,12 @@ handle_info({audio_observation,P,View,{Diagnostics,Trace,DiagnosticsAt}},S) ->
 handle_info({follow_volume,Round},#{volume_request := #{round := Round}=R}=S) -> follow_volume(R),{noreply,S};
 handle_info({volume_followed,Round,Result},#{volume_request := #{round := Round}=R}=S) ->
     {noreply,volume_followed(Result,R,S)};
+handle_info({calibration_missed,Round},#{calibration_heard := Round}=S) ->
+    Speaker=maps:get(state,maps:get(speaker,maps:get(audio,S,#{}),#{}),none),
+    [ba_chat:notice(calibration,maps:get(id,ba_session:published_status()),
+        <<"missed the calibration, so its speaker may be out of sync with the others. Open OpenSound here, then run /calibrate again.">>,error)
+     || Speaker=:=running,maps:get(calibration_over,S,none)=/=Round],
+    {noreply,maps:remove(calibration_heard,S)};
 handle_info({loudness_due,Round},#{loudness_due := Round}=S) -> {noreply,tell_loudness(true,S)};
 handle_info(audio_worker,S) ->
     case ba_session_scope:whereis(ba_session_device_worker_sup) of

@@ -2,7 +2,7 @@
 %% owns it. A tab ID can change on rejoin, so disk uses the invitation ID.
 -module(ba_session_audio).
 -export([open/0,measured/3,peer/4,result/1,configure/2,alignment/0,settings/0]).
--export([valid/1,valid_loudness/1,arrivals/1,loudness/1]).
+-export([valid/1,valid_loudness/1,arrivals/1,loudness/1,unmeasured/2]).
 -ifdef(TEST).
 -export([load/2,save/1,announcement/1,loudness_announcement/1]).
 -endif.
@@ -173,6 +173,12 @@ valid_loudness(#{<<"round">> := Id,<<"levels">> := L,<<"volumes">> := V}=R)
     true=ba_hex:valid(Id,32),
     true=lists:all(fun({S,Db}) -> S>=1 andalso S=<128 andalso abs(Db)=<3000 end,[{S,Db} || <<S:8,Db:16/signed>> <= L]),
     true=lists:all(fun(P) -> P=<100 orelse P=:=255 end,binary_to_list(V)),ok.
+
+%% Devices without a correction from this Device's round: members that failed
+%% it, and playing Devices that were not in it.
+unmeasured(Playing,#{audio_profile := #{measurement := #{round := Id,pairs := Pairs}}}=S) ->
+    Failed=[D || D := failed <- proplists:get_value(Id,maps:get(calibration_peers,S,[]),#{})],
+    lists:usort(Failed++Playing)--(lists:usort([D || #{output_device := D} <- Pairs])--Failed).
 
 %% {Members that have not reported, each output's loudness}: one calculation
 %% from the members' records of this Device's round. A failed member is not

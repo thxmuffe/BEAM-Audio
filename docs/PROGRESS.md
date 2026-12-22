@@ -1,5 +1,22 @@
 # Current implementation and validation
 
+## Calibration: one speaker, one correction; errors are red — 2026-12-22
+
+- **One speaker, one correction.** The Mac app and Mac Web played the same Bluetooth
+  speaker 31 ms apart, because its delay changed between their sweeps. Devices on one
+  computer now share one value when every microphone places their sweeps at one spot.
+- **Distance.** A separate speaker that cannot be placed was taken to be in the middle of
+  0-15 m. It is now taken to be 2.5 m from the nearest microphone.
+- **Not measured.** A Device that failed or missed a round is named, and tells its own user.
+- **Errors are red** in Chat, the monitor and the bell list, which is now Notifications. It
+  shows this Device's own errors; audio errors leave when the audio works.
+- **Space** draws each Device as its usual card made solid. Nothing touches a box:
+  `apart` in `space-layout.mjs` moves what would to the nearest free place, so a drawn
+  position can differ from the measured one in the details. Lines can still cross a box.
+
+Checked: unit tests, web tests, and Space in a browser with a made-up round. Not checked:
+real Devices and speakers, iPhone.
+
 ## Off air is off air for everyone — 2026-12-22
 
 - **A Device shown on air while it was not** (the ThinkPad): an app killed on air leaves

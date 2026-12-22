@@ -26,6 +26,12 @@ render_session_graph_totals_and_four_gossip_lines_test() ->
         <<"\n\nGossip  12 unique | 5 in last 1 s | 2 rejected | sent 30 recv 45\none\ntwo\nthree\nfour\n">>)),
     ?assertEqual(nomatch,binary:match(Text,<<"older">>)).
 
+errors_in_gossip_are_red_test() ->
+    View=#{<<"session">> => #{},<<"state">> => <<"authorized">>,<<"devices">> => [],
+        <<"recent_gossip">> => [<<"fine">>,<<"! Calibration failed.">>]},
+    ?assertNotEqual(nomatch,binary:match(iolist_to_binary(ba_cli_monitor:render(View,true)),
+        <<"fine\n\e[31m! Calibration failed.\e[0m\n">>)).
+
 render_distinguishes_unavailable_gossip_from_empty_feed_test() ->
     View=#{<<"session">> => #{},<<"state">> => <<"authorized">>,<<"devices">> => []},
     Old=iolist_to_binary(ba_cli_monitor:render(View#{<<"recent_gossip">> => null})),
@@ -215,7 +221,7 @@ render_channel_error_and_failure_history_test() ->
             <<"audio_diagnostics">> => #{<<"clock.state">> => <<"synchronized">>,
                 <<"transport.failure.invalid_timing">> => 2}}}]},
     Text=unicode:characters_to_binary(ba_cli_monitor:render(View,true)),
-    ?assertNotEqual(nomatch,binary:match(Text,<<27,"[33m  ! Speaker: output_closed">>)),
+    ?assertNotEqual(nomatch,binary:match(Text,<<27,"[31m  ! Speaker: output_closed">>)),
     ?assertNotEqual(nomatch,binary:match(Text,<<27,"[90m  Failure history: transport.failure.invalid_timing: 2">>)).
 
 render_healthy_rows_stay_one_line_with_engine_diagnostics_test() ->

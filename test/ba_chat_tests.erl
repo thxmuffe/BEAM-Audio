@@ -68,3 +68,14 @@ long_and_debug_lines_test() ->
         ?assertEqual([{<<"A">>,<<"hello world">>}],texts(S5)),
         ?assertEqual([{<<"A">>,<<"AI · claude: hi">>}],debug_texts(S5))
     after unlink(Graph),exit(Graph,shutdown) end.
+
+%% Errors stay in the ordinary list, marked: a notice, and a crash summary from any Device.
+errors_are_marked_test() ->
+    {ok,Graph}=ba_local_graph:start_link(),
+    try
+        S0=#{messages => [],debug => [],present => [],privileges => undefined},
+        _=ba_published_state:open(ba_chat_state),
+        {noreply,S1}=ba_chat:handle_cast({notice,calibration,<<"A">>,<<"failed">>,error},S0),
+        S2=step({chat_line,<<"B">>,binary:copy(<<"D">>,32),<<"System: ba_x stopped (badmatch).">>,message,1},S1),
+        ?assertMatch([#{level := error,sender := <<"B">>},#{level := error,topic := calibration,sender := <<"A">>}],maps:get(messages,S2))
+    after unlink(Graph),exit(Graph,shutdown) end.

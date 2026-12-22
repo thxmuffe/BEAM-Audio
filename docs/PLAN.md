@@ -271,8 +271,8 @@ only. Hardware may need a larger budget.
    **Next on hardware** compare simultaneous playback against one microphone.
    A repeated uncorrected sweep should reproduce the original offset.
    A separate speaker is assumed only to be within 15 m; with fewer than 4
-   microphones at least 0.3 m apart its lateness is a range and the middle is
-   applied (off by at most 22 ms). First hardware round, 2026-12-20: only 3
+   microphones at least 0.3 m apart its lateness is a range, and it is taken to
+   be 2.5 m from the nearest microphone (2.9 ms off per metre that is wrong). First hardware round, 2026-12-20: only 3
    microphone positions (the 12 mini's own speaker, after the silent-slot
    switch, was heard by no one, at 423/733 ms by itself), so all three
    Bluetooth speakers were ranges, 150-250 ms late, and none was corrected.
@@ -292,7 +292,7 @@ only. Hardware may need a larger budget.
    offsets stay current, and apply them per mono output only after measuring
    residual errors. This replaces the earlier `/sync` idea.
    *Status 2026-12-21:* a calibration round now corrects each Device's
-   playback output (applied, or estimated within 22 ms for a Bluetooth
+   playback output (applied, or estimated for a Bluetooth
    speaker that cannot be placed); by ear the Session plays in good sync.
    Bursts come next, to keep it so as delays drift. Signal choices:
    [TIMING-SIGNALS.md](TIMING-SIGNALS.md). Order:

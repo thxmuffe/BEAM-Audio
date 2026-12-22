@@ -1,6 +1,13 @@
 -module(ba_session_audio_tests).
 -include_lib("eunit/include/eunit.hrl").
 
+%% Who a finished round leaves with an older correction, or none.
+unmeasured_test() ->
+    Profile=#{measurement => #{round => <<"r">>,pairs => [#{output_device => D} || D <- [<<"a">>,<<"b">>,<<"c">>]]}},
+    S=#{audio_profile => Profile,calibration_peers => [{<<"r">>,#{<<"b">> => failed,<<"c">> => [],<<"phone">> => failed}}]},
+    ?assertEqual([<<"b">>,<<"late">>,<<"phone">>],ba_session_audio:unmeasured([<<"a">>,<<"c">>,<<"late">>],S)),
+    ?assertEqual([],ba_session_audio:unmeasured([<<"a">>],S#{calibration_peers := []})).
+
 profile_test() ->
     A=binary:copy(<<"A">>,32),B=binary:copy(<<"B">>,32),
     Self=binary:copy(<<"1">>,64),Peer=binary:copy(<<"2">>,64),

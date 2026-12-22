@@ -40,6 +40,9 @@ refuses still answers, with 0 outputs.
      every latency cancelled;
    - each output's lateness and each microphone's delay follow from that;
    - a separate speaker (Bluetooth) is fitted from what every microphone heard.
+     With too few microphones it is taken to be 2.5 m from the nearest one;
+   - Devices on one computer whose sweeps come from the same separate speaker
+     get one value, the mean: they play through it together.
 
    Each Device applies alignment in the measured Session only.
 
@@ -67,6 +70,19 @@ refuses still answers, with 0 outputs.
   corrected: a nearer speaker measures louder.
 - The result (`loudness` in `calibration_results`, one Chat line per Device) is
   in dB against the middle Device. It changes no sound.
+
+## A Device that was not measured
+
+It keeps its correction from an earlier round, or has none, so it may play out
+of sync. These are errors: red in Chat, in the monitor's gossip lines, and under
+the bell of the Device itself.
+
+- A member that fails says why (`{failed}`), at once.
+- A Device with its speaker on that heard the round's volume request, but has
+  neither a result nor a failure 30 s after another Device's `loudness`, says so
+  under its own bell. A muted starter sends no volume request, so then only the
+  others' Chat tells.
+- Each member lists the playing Devices its round left out, in its own Chat.
 
 ## Rules
 

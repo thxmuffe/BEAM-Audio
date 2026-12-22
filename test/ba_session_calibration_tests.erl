@@ -54,7 +54,8 @@ separate_speaker_test() ->
     R3=ba_session_calibration:offsets(round_of(Three,[Bt()|Play(Three)])),
     #{min := Lo,max := Hi,estimate := Mid}=maps:get(A,R3),
     ?assert(Lo < 190.0 andalso Hi > 190.0),
-    ?assert(abs(Mid-(Lo+Hi)/2) =< 0.1 andalso abs(Mid-190.0) =< 15/0.343/2+0.1),
+    %% The nearest microphone is 3.3 m from it; the estimate assumes 2.5 m.
+    ?assert(abs(Mid-190.0) =< 3.0),
     ?assert(Hi-Lo =< 15/0.343+1),
     Five=Three#{D => {{1,1.5,2.5},4.0},E => {{3.5,3,0.4},6.0}},
     R5=ba_session_calibration:offsets(round_of(Five,[Bt()|Play(Five)])),
@@ -86,7 +87,7 @@ all_defaults_separate_test() ->
     #{estimate := W}=maps:get(Web,Got),
     ?assert(Lo =< 290.0 andalso Hi >= 290.0),
     ?assert(abs(N-W) =< 0.1),
-    ?assert(abs(N-290.0) =< 15/0.343/2+0.1),
+    ?assert(abs(N-290.0) =< 5.0),
     %% Recomputing from Web's microphone yields the same corrections, without
     %% borrowing any saved correction or previously successful round.
     [WebRead]=[P || #{device := D}=P <- maps:get(peers,Round),D=:=Web],
@@ -96,6 +97,24 @@ all_defaults_separate_test() ->
     ?assertEqual(Got,ba_session_calibration:offsets(AsWeb)),
     automatic_correction(AsWeb,W),
     ?assertEqual(#{},ba_session_calibration:offsets(Round#{pairs := [P#{detected => false} || P <- maps:get(pairs,Round)],peers := []})).
+
+%% One Bluetooth speaker whose delay changed 31 ms between the two Devices'
+%% sweeps: both apply the same correction. Two speakers in different places
+%% keep their own, and so do Devices that are not on one computer.
+shared_speaker_test() ->
+    [Native,Web,Phone,Pc]=[binary:copy(<<L>>,64) || L <- "ABCD"],
+    Mics=#{Native => {{0,0,0},3.0},Web => {{0,0,0},8.0},Phone => {{3,0,0},2.0},Pc => {{0,4,0},5.0}},
+    Klipsch={-2,1,0},
+    Offsets=fun(NativePc,WebAt) -> ba_session_calibration:offsets(round_of(Mics#{Web := {NativePc,8.0}},
+        [{1,Native,1,false,Klipsch,300.0},{2,Native,2,true,{0,0,0},10.0},{3,Web,1,false,WebAt,269.0},{4,Web,2,true,NativePc,10.0},
+         {5,Phone,1,true,{3,0,0},10.0},{6,Pc,1,true,{0,4,0},10.0}])) end,
+    #{Native := #{estimate := Same},Web := #{estimate := Same}}=Offsets({0,0,0},Klipsch),
+    ?assert(abs(Same-274.5) =< 5.0),
+    #{Native := #{estimate := N1},Web := #{estimate := W1}}=Offsets({0,0,0},{2,-2,0}),
+    ?assert(N1-W1 > 20.0),
+    %% A fourth microphone position solves the speaker outright.
+    #{Native := N2,Web := W2}=Offsets({1,0,0},Klipsch),
+    ?assert(N2-W2 > 20.0).
 
 automatic_correction(Round,Expected) ->
     Id = <<"test-round">>,

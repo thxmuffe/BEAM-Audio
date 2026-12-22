@@ -147,7 +147,8 @@ microphone delays. A separate speaker (Bluetooth, HDMI, wired) is assumed
 only to be within 15 m: its position and lateness are fitted together from
 every microphone, which needs 4 microphones at least 0.3 m apart. With fewer
 it shows `{"min": ms, "max": ms, "estimate": ms}`: the range the 15 m allows
-and its middle, which its Device applies (off by at most 22 ms). The Device's
+and the value its Device applies, for a speaker 2.5 m from the nearest
+microphone. Devices on one computer that share a separate speaker get one value. The Device's
 `output_correction` remains the hardware baseline. The Session stores
 the residual needed to reach the measured offset. In `applied`, `ms` is
 the sum of `hardware_ms` and `alignment_ms`. Old automatic corrections

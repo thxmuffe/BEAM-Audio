@@ -51,8 +51,8 @@ gossip_topic(<<"calibration_volume">>) -> {calibration_volume,promise,3600000,fu
 gossip_topic(_) -> undefined.
 
 gossip_event({delivered,#{author := A,topic := <<"calibrate:",Id/binary>>,value := V}}) -> receive_record(A,Id,V);
-gossip_event({delivered,#{topic := <<"loudness">>}}) ->
-    gen_server:cast(ba_session_scope:ref(ba_session_device_handler),calibration_loudness);
+gossip_event({delivered,#{topic := <<"loudness">>,value := #{<<"round">> := Id}}}) ->
+    gen_server:cast(ba_session_scope:ref(ba_session_device_handler),{calibration_loudness,Id});
 gossip_event({delivered,#{author := A,topic := <<"calibration_volume">>,value := V}}) ->
     case ba_session:published_status() of
         #{id := A} -> ok;
@@ -112,14 +112,14 @@ receive_record(Author,Id,#{<<"failed">> := Text}) ->
     gen_server:cast(ba_session_scope:ref(ba_session_device_handler),{calibration_peer,Id,Author,failed}),
     %% A member that fails before the round starts counts itself out.
     [Pid ! {round,Id,Author,failed} || Pid <- [ba_session_scope:whereis(ba_local_calibration)],is_pid(Pid)],
-    notice(Author,["Calibration failed. ",Text]);
+    problem(Author,["Calibration failed. ",Text]);
 receive_record(Author,Id,#{<<"members">> := Members}) ->
     case ba_session:published_status() of
         #{state := authorized,id := Self} when Author=/=Self ->
             case lists:member(Self,Members) andalso join(Self,Id,Members) of
                 {error,Reason} ->
                     entry(Id,0,0,0,150,0),
-                    [notice(Self,["is not taking part in a neighbour's calibration. ",Reason]) || is_binary(Reason)],
+                    [begin over(Id),notice(Self,["is not taking part in a neighbour's calibration. ",Reason]) end || is_binary(Reason)],
                     ok;
                 _ -> ok
             end;
@@ -146,7 +146,7 @@ approve(Self,Id,[Starter|_]=Members) ->
                 {ok,_} -> ok;
                 _ -> {error,<<"Cannot start calibration.">>}
             end;
-        _ -> {error,<<"Check calibration permissions in Requests and Settings, then retry /calibrate.">>}
+        _ -> {error,<<"Check calibration permissions in Notifications and Settings, then retry /calibrate.">>}
     end.
 
 %% Share the local calibration registration with the standalone CLI.
@@ -188,7 +188,7 @@ handle_info({round,Id,A,#{<<"ready_ms">> := _}=Entry},#{id := Id,members := Memb
 handle_info(Msg,#{opening := Ref}=S) ->
     case gen_server:check_response(Msg,Ref) of
         {reply,{ok,#{output_channels := N}=Format}} ->
-            [notice(maps:get(self,S),[<<"Calibration skipped ">>,maps:get(name,Issue),<<": ">>,maps:get(error,Issue)])
+            [problem(maps:get(self,S),[<<"Calibration skipped ">>,maps:get(name,Issue),<<": ">>,maps:get(error,Issue)])
              || Issue <- maps:get(skipped_devices,Format,[])],
             ready(N,(maps:remove(opening,S))#{format => Format});
         {reply,{error,Reason}} -> fail(maps:remove(engine,S),Reason);
@@ -350,10 +350,14 @@ terminate(_,S) ->
 %% Neighbours see the reason too, as they see results.
 fail(#{id := Id,self := Self}=S,Reason) ->
     Text=case is_binary(Reason) of true -> Reason;false -> <<"Audio unavailable.">> end,
-    notice(Self,["Calibration failed. ",Text]),
+    problem(Self,["Calibration failed. ",Text]),
+    over(Id),
     publish(Id,#{<<"failed">> => unicode:characters_to_binary(string:slice(Text,0,160))}),
     {stop,normal,S}.
 notice(Self,Text) -> ba_chat:notice(calibration,Self,iolist_to_binary(Text),info).
+problem(Self,Text) -> ba_chat:notice(calibration,Self,iolist_to_binary(Text),error).
+%% This Device already said why it has no result from this round.
+over(Id) -> gen_server:cast(ba_session_scope:ref(ba_session_device_handler),{calibration_over,Id}).
 
 complete(Pairs,#{self := Self,slots := Slots,onboard := Onboard,format := Format,recording := Recording,id := Id,start := Start}=S) ->
     %% A silent slot (output 0) has no result.
@@ -430,16 +434,20 @@ results() ->
 %% speaker) is assumed only to be within ?SPEAKER_M of them: its position and
 %% lateness are fitted together from what every microphone heard, which needs
 %% at least 4 microphones apart from each other. With fewer, its lateness is
-%% only known to lie in a range.
+%% only known to lie in a range. Devices on one computer that play through the
+%% same separate speaker get one value (one_speaker/5).
 %%
 %% Returns, per Device, the lateness in ms of its playback output (channel 1,
 %% the route normal audio uses) relative to the median Device that was solved
 %% (or its measured onboard reference when every playback output is a range):
 %% a number, what that Device's output_correction should be, or #{min, max,
-%% estimate} when unresolved: the estimate, the middle of the range, is off by
-%% at most half its width (22 ms for ?SPEAKER_M) and is applied instead. A Device absent from the map was not heard well enough.
+%% estimate} when unresolved: the estimate takes the speaker to be ?LIKELY_M from
+%% the nearest microphone, as in a room, and is applied instead; it is off by
+%% 2.9 ms per metre that is wrong. A Device absent from the map was not heard well enough.
 -define(SPEAKER_M,15.0).
+-define(LIKELY_M,2.5).
 -define(MS_PER_M,(1000/343.0)).
+-define(NEAR_MS,(0.5*?MS_PER_M)).
 offsets(#{pairs := _,peers := _}=Round) ->
     {Obs,Slots,Ref,Dist}=distances(Round),
     Devices=lists:usort([D || {D,_,_} <- maps:values(Slots)]),
@@ -453,7 +461,8 @@ offsets(#{pairs := _,peers := _}=Round) ->
             {_,_,false} -> speaker([{P,A-I} || {S1,M,A} <- Obs,S1=:=S,{ok,P} <- [maps:find(M,Pos)],{ok,I} <- [maps:find(M,In)]])
         end
     end,
-    Playback=[{D,L} || D <- Devices,S := {D1,1,_} <- Slots,D1=:=D,L <- [Late(S)],L=/=error],
+    Alone=[{D,S,L} || D <- Devices,S := {D1,1,_} <- Slots,D1=:=D,L <- [Late(S)],L=/=error],
+    Playback=[{D,together([L || {E,S1,L} <- Alone,E=:=D orelse one_speaker({D,S},{E,S1},Obs,Slots,Dist)])} || {D,S,_} <- Alone],
     Reference=case [L || {_,{ok,L}} <- Playback] of
         %% External defaults may all be ranges (e.g. native and Web sharing
         %% Bluetooth). Secondary onboard outputs still anchor the same round;
@@ -465,10 +474,33 @@ offsets(#{pairs := _,peers := _}=Round) ->
         [] -> #{};
         _ ->
             Mid=median(Reference),
-            maps:from_list([{D,case L of {ok,V} -> round1(V-Mid); {range,Lo,Hi} -> #{min => round1(Lo-Mid),max => round1(Hi-Mid),estimate => round1((Lo+Hi)/2-Mid)} end}
+            maps:from_list([{D,case L of {ok,V} -> round1(V-Mid); {range,Lo,Hi} -> #{min => round1(Lo-Mid),max => round1(Hi-Mid),estimate => round1(max(Lo,Hi-?LIKELY_M*?MS_PER_M)-Mid)} end}
                             || {D,L} <- Playback])
     end;
 offsets(_) -> #{}.
+
+%% Whether two Devices' outputs are one separate speaker: the Devices are on
+%% one computer, and every microphone, one elsewhere included, hears the two
+%% outputs the same time apart, so they come from one place. A Bluetooth
+%% speaker's delay can change between their sweeps (31 ms seen), but both play
+%% through it at once, so different corrections would sound as an echo.
+one_speaker({D,S},{E,T},Obs,Slots,Dist) ->
+    case {maps:get(S,Slots),maps:get(T,Slots),maps:get({D,E},Dist,infinity)<?NEAR_MS} of
+        {{_,_,false},{_,_,false},true} ->
+            Apart=[{M,A-B} || {S1,M,A} <- Obs,S1=:=S,{T1,M1,B} <- Obs,T1=:=T,M1=:=M],
+            Mid=case Apart of [] -> 0; _ -> median([X || {_,X} <- Apart]) end,
+            Agree=[M || {M,X} <- Apart,abs(X-Mid)=<1.5],
+            length(Agree)>=2 andalso 2*length(Agree)>length(Apart)
+                andalso lists:any(fun(M) -> maps:get({D,M},Dist,0)>=?NEAR_MS end,Agree);
+        _ -> false
+    end.
+%% One lateness from the readings of one speaker: placed ones before ranges.
+together(Ls) ->
+    Mean=fun(Vs) -> lists:sum(Vs)/length(Vs) end,
+    case [V || {ok,V} <- Ls] of
+        [] -> {range,Mean([Lo || {range,Lo,_} <- Ls]),Mean([Hi || {range,_,Hi} <- Ls])};
+        Placed -> {ok,Mean(Placed)}
+    end.
 
 %% What every microphone heard, the outputs by slot, each Device's first
 %% onboard output, and the two-way distances (ms of travel).
@@ -496,7 +528,6 @@ distances(#{pairs := Own,peers := Peers}=Round) ->
 %% Other distances are not corrected. Outputs that no chain of microphones
 %% connects to the rest are absent; [] without at least two Devices.
 %% Levels: [{Slot, Microphone, dB}]. Volumes: Device => percent per output.
--define(NEAR_MS,(0.5*?MS_PER_M)).
 loudness(Round,Levels,Volumes) ->
     {_,Slots,_,Dist}=distances(Round),
     Far=fun(_,{_,_,false}) -> true; (M,{M,_,true}) -> false; (M,{D,_,true}) -> maps:get({D,M},Dist,?NEAR_MS)>=?NEAR_MS end,

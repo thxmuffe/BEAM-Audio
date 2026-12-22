@@ -21,7 +21,8 @@ send(Text) -> send(Text,message).
 send(Text,Level) when Level=:=message;Level=:=debug -> gen_server:call(ba_session_scope:ref(?MODULE),{send,Text,Level}).
 history() ->
     ba_published_state:get(ba_chat_state,[],[]).
-notice(Topic,Subject,Text,Level) when Level=:=info;Level=:=debug ->
+%% Level error is shown red, and under the bell of the Device it is about.
+notice(Topic,Subject,Text,Level) when Level=:=info;Level=:=error;Level=:=debug ->
     gen_server:cast(ba_session_scope:ref(?MODULE),{notice,Topic,Subject,Text,Level}).
 %% Debug is opt-in. Only problems go to trace chat.
 debug_on() -> ba_settings:get(debug,false)=:=true.
@@ -69,6 +70,9 @@ on_cast({notice,Topic,Subject,Text,info},S) ->
     {noreply,info(Subject,Text,#{topic => Topic},S)};
 on_cast({notice,Topic,Subject,Text,debug},S) ->
     {noreply,debug(Subject,Text,#{topic => Topic},S)};
+on_cast({notice,Topic,Subject,Text,error},S) ->
+    logger:warning(#{event => session_error,device => Subject,text => Text}),
+    {noreply,info(Subject,Text,#{topic => Topic,level => error},S)};
 on_cast({trace,Fields},S) ->
     W=ba_trace:wire(Fields),Reason=maps:get(<<"reason">>,W),
     Identity=case Reason of
@@ -168,7 +172,7 @@ info(Subject,Text,S) -> info(Subject,Text,#{},S).
 info(Subject,Text,Fields,#{messages := M}=S) ->
     Entry=#{id => binary:encode_hex(crypto:strong_rand_bytes(16)),sender => Subject,text => Text,
             time => erlang:system_time(second),level => info},
-    S#{messages := lists:sublist([maps:merge(Fields,Entry)|M],200)}.
+    S#{messages := lists:sublist([maps:merge(Entry,Fields)|M],200)}.
 %% Shown only with debug messages on; also OTP Logger at debug level.
 debug(Subject,Text,S) -> debug(Subject,Text,#{},S).
 debug(Subject,Text,Fields,#{debug := D}=S) ->
@@ -222,8 +226,11 @@ line(Id,Author,Text,debug,At,#{debug := D}=S) ->
 add(Id,Peer,Text,At,S) ->
     case lists:any(fun(M) -> maps:get(id,M)=:=Id andalso maps:get(sender,M)=:=Peer end,S) of
         true -> S;
-        false -> lists:sublist([#{id => Id,sender => Peer,text => Text,time => At}|S],200)
+        false -> lists:sublist([with_level(#{id => Id,sender => Peer,text => Text,time => At})|S],200)
     end.
+%% A crash summary (ba_crash_notices) travels as an ordinary line; it is an error.
+with_level(#{text := <<"System: ba_",_/binary>>}=Line) -> Line#{level => error};
+with_level(Line) -> Line.
 
 %% Trace entries retain the existing debug display level; trace_level and the
 %% structured fields distinguish them without adding UI settings or controls.

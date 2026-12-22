@@ -125,7 +125,10 @@ count_recent(Table,Now) ->
     end.
 
 append_trace(Table,Topic,Value) ->
+    %% "! " marks an error; the monitor paints it red.
     Text=case {Topic,Value} of
+        {<<"calibrate:",_/binary>>,#{<<"failed">> := Why}} -> <<"! Calibration failed. ",Why/binary>>;
+        {<<"chat:",_/binary>>,#{<<"text">> := <<"System: ba_",_/binary>>=Crash}} -> <<"! ",Crash/binary>>;
         {<<"chat:",_/binary>>,#{<<"text">> := Line}} -> Line;
         _ -> Topic
     end,

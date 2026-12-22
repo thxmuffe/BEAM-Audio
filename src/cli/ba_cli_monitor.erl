@@ -352,7 +352,7 @@ render_session(Data,Color,Width,Layout,Details) ->
     Rule=paint("90",lists:duplicate(Width,$-),Color),
     [paint("1",fit(Name,Width),Color),"\nResponse time: ",Response,"\n",Error,graph_lines(Data),
      session_activity(Session,Color),"\n",case Color of true -> " ";false -> [] end,table_header(Layout,Color),"\n",Rule,"\n",
-     LocalRows,Spacer,OtherRows,recent_lines(Data,Width)].
+     LocalRows,Spacer,OtherRows,recent_lines(Data,Width,Color)].
 
 graph_lines(#{<<"graph_scope">> := <<"session">>,<<"graph_stats">> := #{<<"neighbour_connections">> := Links,
         <<"stream_connections">> := Streams,<<"open_streams">> := Open,<<"held_streams">> := Held}=Stats,
@@ -394,13 +394,13 @@ path_range(#{<<"min">> := Min,<<"max">> := Max}) ->
     [integer_to_list(Min),"-",integer_to_list(Max)];
 path_range(_) -> "-".
 
-recent_lines(#{<<"recent_gossip">> := Messages}=Data,Width) when is_list(Messages) ->
+recent_lines(#{<<"recent_gossip">> := Messages}=Data,Width,Color) when is_list(Messages) ->
     Recent=lists:nthtail(max(0,length(Messages)-4),Messages),
     ["\n",gossip_stats_line(Data,Width),lists:duplicate(4-length(Recent),$\n),
-     [[fit(safe(Text),Width),"\n"] || Text <- Recent]];
-recent_lines(#{<<"state">> := <<"authorized">>,<<"recent_gossip">> := null},Width) ->
+     [[case Text of <<"! ",_/binary>> -> paint("31",fit(safe(Text),Width),Color); _ -> fit(safe(Text),Width) end,"\n"] || Text <- Recent]];
+recent_lines(#{<<"state">> := <<"authorized">>,<<"recent_gossip">> := null},Width,_) ->
     ["\n",fit("Gossip unavailable. Restart this Device to load the updated runtime.",Width),"\n"];
-recent_lines(_,_) -> [].
+recent_lines(_,_,_) -> [].
 
 gossip_stats_line(#{<<"gossip_stats">> := #{<<"received">> := Total,<<"last_second">> := Recent,
                                            <<"rejected">> := Rejected}=Stats}=Data,Width) ->
@@ -670,6 +670,7 @@ terminal_columns() ->
 tint(State,Text,Color) ->
     Code=case State of
         <<"running">> -> "31";
+        <<"error">> -> "31";
         <<"ok">> -> "0";
         <<"disabled">> -> "90";
         <<"unsupported">> -> "90";
