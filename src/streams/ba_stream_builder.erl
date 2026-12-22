@@ -1,5 +1,5 @@
 %% The stream builder sets up and tears down streams and connections, on
-%% both sides, and decides nothing (ba_stream_organizer decides).
+%% both sides, and decides nothing (ba_stream_routing decides).
 %%
 %% Stream setup is a direct exchange between the two Devices, never gossip
 %% (ba_gossip:direct/3; ba_stream_format): the listener sends `listen:<source>`
@@ -42,7 +42,7 @@ listened(Peer,Key,null,S) ->
 listened(Peer,Key,#{<<"attempt">> := Attempt}=V,#{providers := Providers}=S) ->
     case {maps:find({Peer,Key},Providers),maps:get({Peer,Key},maps:get(closed,S,#{}),none)} of
         {{ok,#{attempt := Attempt,listen := V}=R},_} ->
-            [ba_stream_routing:send(Peer,<<"stream:",Key/binary>>,fun() -> A end) || A <- [maps:get(answer,R,undefined)],A=/=undefined],S;
+            [ba_stream_gossip:send(Peer,<<"stream:",Key/binary>>,fun() -> A end) || A <- [maps:get(answer,R,undefined)],A=/=undefined],S;
         {{ok,#{attempt := Attempt,media := Media}=R},_} ->
             gen_server:cast(Media,{signal,ba_stream_format:endpoint(V)}),
             S#{providers := Providers#{{Peer,Key} := (maps:remove(answer,R))#{listen := V}}};
@@ -55,7 +55,7 @@ listened(Peer,Key,#{<<"attempt">> := Attempt}=V,#{providers := Providers}=S) ->
     end.
 
 admit(Peer,Key,#{<<"incarnation">> := Inc,<<"attempt">> := Attempt}=V,#{providers := Providers}=S) ->
-    {Source0,_}=ba_stream_routing:unwire(Key),
+    {Source0,_}=ba_stream_format:unwire(Key),
     case {provider_source(Source0,Inc,S),maps:is_key({publish,Peer,Source0},maps:get(contracts,S))} of
         {{ok,#{offer := #{incarnation := Inc}}=Source},true} when map_size(Providers)<?PROVIDER_LIMIT ->
             Pending=maps:remove({Peer,Key},maps:get(pending_listeners,S,#{})),
@@ -103,7 +103,7 @@ provider_source(Key,Inc,#{sources := Sources,subscriptions := Subs}=S) ->
     end.
 
 start_provider({Peer,Wire}=ProviderKey,Attempt,V,#{pid := Source,offer := #{profiles := #{channel := D}}},#{providers := Providers}=S) ->
-    {Key,_}=ba_stream_routing:unwire(Wire),
+    {Key,_}=ba_stream_format:unwire(Wire),
     R = #{source => Key,attempt => Attempt,descriptor => D,listen => V},
     case media((worker(provider,Peer,Key,R))#{source_pid => Source,held => maps:get(<<"held">>,V,false)}) of
         {ok,Pid} ->
@@ -123,12 +123,12 @@ start_provider({Peer,Wire}=ProviderKey,Attempt,V,#{pid := Source,offer := #{prof
 
 %% The answer is kept, to repeat it to a repeated endpoint.
 answer({Peer,Key},#{attempt := Attempt}=R,P) ->
-    case ba_stream_routing:send(Peer,<<"stream:",Key/binary>>,fun() -> ba_stream_format:answer(Attempt,P) end) of
+    case ba_stream_gossip:send(Peer,<<"stream:",Key/binary>>,fun() -> ba_stream_format:answer(Attempt,P) end) of
         undefined -> R;
         A -> R#{answer => A}
     end.
 refuse({Peer,Key},Attempt,Reason) ->
-    ba_stream_routing:send(Peer,<<"stream:",Key/binary>>,fun() -> ba_stream_format:refused(Attempt,Reason) end).
+    ba_stream_gossip:send(Peer,<<"stream:",Key/binary>>,fun() -> ba_stream_format:refused(Attempt,Reason) end).
 
 %% A provider's worker stopped: the listener hears "closed".
 provider_down(Key,R,Reason,S) ->
@@ -144,7 +144,7 @@ listen(#{intent := #{source_key := Key},incarnation := Inc,attempt := Attempt}=R
        #{<<"public">> := Public,<<"ice">> := Sdp}) ->
     Peer=upstream(R),
     Held=maps:get(initially_held,R,false),
-    case ba_stream_routing:send(Peer,<<"listen:",(ba_stream_routing:wire(Key,Inc))/binary>>,
+    case ba_stream_gossip:send(Peer,<<"listen:",(ba_stream_format:wire(Key,Inc))/binary>>,
             fun() -> ba_stream_format:listen(Inc,Attempt,Public,Sdp,Held) end) of
         undefined -> R;
         V -> (maps:without([answer],R))#{listen => V,resend_at => now_ms()+?RESEND_MS}
@@ -155,26 +155,26 @@ resend(#{subscriptions := Subs}=S) ->
     Resend=fun
         (_,#{intent := #{source_key := Key},listen := V,resend_at := At,media := M}=R)
                 when is_pid(M),At=<Now,not is_map_key(answer,R) ->
-            ba_stream_routing:send(upstream(R),<<"listen:",(ba_stream_routing:wire(Key,maps:get(incarnation,R,<<>>)))/binary>>,fun() -> V end),R#{resend_at := Now+?RESEND_MS};
+            ba_stream_gossip:send(upstream(R),<<"listen:",(ba_stream_format:wire(Key,maps:get(incarnation,R,<<>>)))/binary>>,fun() -> V end),R#{resend_at := Now+?RESEND_MS};
         (_,R) -> R
     end,
     S#{subscriptions := maps:map(Resend,Subs),standbys => maps:map(Resend,maps:get(standbys,S,#{}))}.
 %% No longer listening to Peer's Key: the publisher closes its side.
 withdraw(#{intent := #{source_key := Key}}=R) ->
-    ba_stream_routing:send(upstream(R),<<"listen:",(ba_stream_routing:wire(Key,maps:get(incarnation,R,<<>>)))/binary>>,fun() -> null end).
+    ba_stream_gossip:send(upstream(R),<<"listen:",(ba_stream_format:wire(Key,maps:get(incarnation,R,<<>>)))/binary>>,fun() -> null end).
 
 upstream(#{upstream := Peer}) -> Peer;
 upstream(#{intent := #{device := Peer}}) -> Peer.
 
 %% The answer to this Device's `listen:`, if it answers the current attempt;
 %% a repeat of the answer already taken changes nothing. A refusal closes the
-%% connection and goes back to the caller, the organizer decides what next:
+%% connection and goes back to the caller, routing decides what next:
 %% {refused,Subscription,Peer,Reason,playing | standby,State}.
 answered(Peer,Key,V,#{subscriptions := Subs}=S) ->
     Attempt=maps:get(<<"attempt">>,V),
     Paths=[{{path,Id,P},R} || {{Id,P},R} <- maps:to_list(maps:get(standbys,S,#{}))],
     case [{Id,R} || {Id,#{intent := #{source_key := K},attempt := A}=R} <- maps:to_list(Subs)++Paths,
-            upstream(R)=:=Peer,ba_stream_routing:wire(K,maps:get(incarnation,R,<<>>))=:=Key,A=:=Attempt,is_pid(maps:get(media,R))] of
+            upstream(R)=:=Peer,ba_stream_format:wire(K,maps:get(incarnation,R,<<>>))=:=Key,A=:=Attempt,is_pid(maps:get(media,R))] of
         [{Id,R}] ->
             case V of
                 #{<<"refused">> := Reason} when is_tuple(Id) ->
@@ -209,7 +209,7 @@ worker(Role,Peer,Id,R) -> #{role => Role,owner => self(),peer => Peer,subscripti
     attempt => maps:get(attempt,R),descriptor => maps:get(descriptor,R)}.
 
 %% A playing connection (open_primary) or a held standby (open_path) to the
-%% neighbour the organizer chose.
+%% neighbour routing chose.
 open_primary(Id,R,S) ->
     case media(worker(receiver,upstream(R),Id,R)) of
         {ok,Pid} ->
@@ -349,7 +349,7 @@ disconnect_all(#{subscriptions := Items}=S) ->
 %% Key's source was rebound: the listeners it served hear "closed".
 close_providers_of(Key,Reason,S) ->
     lists:foldl(fun({{_,Source}=K,R},Acc) ->
-        case element(1,ba_stream_routing:unwire(Source))=:=Key of
+        case element(1,ba_stream_format:unwire(Source))=:=Key of
             true -> close_provider(K,R,Reason,Acc);
             false -> Acc
         end
@@ -371,7 +371,7 @@ contract_ended({Direction,Peer,Key},S) ->
                 end
             end,maps:get(subscriptions,Next)),Next#{subscriptions := Subs};
         publish ->
-            Match=fun({P,Wire}) -> P=:=Peer andalso element(1,ba_stream_routing:unwire(Wire))=:=Key end,
+            Match=fun({P,Wire}) -> P=:=Peer andalso element(1,ba_stream_format:unwire(Wire))=:=Key end,
             Next=S#{pending_listeners => maps:filter(fun(K,_) -> not Match(K) end,maps:get(pending_listeners,S,#{}))},
             lists:foldl(fun({PK,R},Acc) ->
                 case Match(PK) of true -> close_provider(PK,R,contract_changed,Acc);false -> Acc end

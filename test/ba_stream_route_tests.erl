@@ -1,46 +1,212 @@
 -module(ba_stream_route_tests).
 -include_lib("eunit/include/eunit.hrl").
 
-%% ICE must receive the configured hostname, including when this process has
-%% no DNS answer. The library resolves it on the network used by its socket.
-%% TURN relays come from Reception with credentials that expire.
-ice_server_names_reach_library_test() ->
-    Old=application:get_env(ba_device,direct_stun_urls),
-    Owned=turn_table(),
+keeps_one_input_when_all_other_routes_are_redundant_test() ->
+    Inputs=maps:from_list([{C,C} || C <- lists:seq(1,32)]),
+    {S,[]}=ba_stream_route:inputs(Inputs,0,ba_stream_route:new(1)),
+    Rows=[copy(C,1,N) || N <- lists:seq(1,16),C <- lists:seq(2,32)],
+    {Next,Actions}=ba_stream_route:observe(Rows,1,S),
+    ?assertEqual(1,maps:get(primary,Next)),
+    ?assertEqual([{hold,C} || C <- lists:seq(2,32)],Actions),
+    ?assertEqual({Next,[]},ba_stream_route:observe(Rows,2,Next)).
+
+alternating_winners_or_partial_coverage_do_not_hold_test() ->
+    S=feed(),
+    Mixed=[case N rem 2 of 0 -> copy(2,1,N);1 -> copy(1,2,N) end || N <- lists:seq(1,64)],
+    Gaps=[copy(2,1,N) || N <- lists:seq(1,33,2)],
+    Late=[(copy(2,1,N))#{first_timely := false} || N <- lists:seq(1,32)],
+    lists:foreach(fun(Rows) -> ?assertMatch({_,[]},ba_stream_route:observe(Rows,1,S)) end,[Mixed,Gaps,Late]).
+
+probes_standby_before_holding_the_original_test() ->
+    {S,[{hold,2}]}=ba_stream_route:observe(run(2,1),1,feed()),
+    ?assertEqual({S,[]},ba_stream_route:probe(S,5000)),
+    {Probe,[{resume,2}]}=ba_stream_route:probe(S,5001),
+    ?assertEqual(1,maps:get(primary,Probe)),
+    {Switched,[{hold,1}]}=ba_stream_route:observe(run(1,2),5002,Probe),
+    ?assertEqual(2,maps:get(primary,Switched)).
+
+primary_failure_resumes_the_surviving_standby_test() ->
+    {S,[{hold,2}]}=ba_stream_route:observe(run(2,1),1,feed()),
+    {Next,[{resume,2}]}=ba_stream_route:inputs(#{2 => 2},2,S),
+    ?assertEqual(#{},maps:get(held,Next)),
+    {Retry,[{resume,2}]}=ba_stream_route:probe(Next,1002),
+    {Done,[{resume,2}]}=ba_stream_route:probe(Retry,2002),
+    ?assertEqual({Done,[]},ba_stream_route:probe(Done,3002)).
+
+%% The same 150 ms policy and 4 ms packet spacing as the five-Device run.
+shared_gap_waits_only_for_the_remaining_budget_test() ->
+    A=primary(1,1000),B=primary(2,1004),
+    ?assertEqual({wait,60},decision(A,1060,[A,B])),
+    ?assertEqual({wait,20},decision(A,1100,[A,B])),
+    ?assertEqual(keep,decision(A,1120,[primary(1,1116),B])),
+    ?assertEqual(switch,decision(A,1120,[A,B])),
+    ?assertEqual({wait,100},decision(A,1200,[A#{stall_after_ns := 200000000,delay_ms := 500},B])).
+
+isolated_failure_and_stale_reports_test() ->
+    A=primary(1,1000),
+    ?assertEqual(switch,decision(A,1060,[A])),
+    ?assertEqual(switch,decision(A,1060,[A,primary(2,1056),primary(3,700)])),
+    ?assertEqual(switch,decision(A,3000,[A#{stall_after_ns := 0},primary(2,1000)])),
+    ?assertEqual(keep,decision(A,1060,[])),
+    ?assertEqual(keep,decision(A,1060,[A#{conn := 99}])),
+    ?assertEqual(keep,decision(A,1060,[primary(1,1056)])).
+
+primary(Id,AtMs) ->
+    #{ssrc => Id,conn => Id,primary_progress_ns => AtMs*1000000,
+      delay_ms => 150,stall_after_ns => 60000000}.
+
+decision(Event,NowMs,Rows) ->
+    ba_stream_routing:stall_decision(Event,#{host_ns => NowMs*1000000,primaries => Rows}).
+
+recovered_primary_keeps_its_route_after_shared_gap_test() ->
+    A=primary(1,1000),B=primary(2,1004),
+    Engine=spawn(fun() ->
+        lists:foreach(fun(Snapshot) ->
+            receive {'$gen_call',From,{command,#{op := primary_progress}}} ->
+                gen_server:reply(From,{ok,Snapshot})
+            end
+        end,[#{host_ns => 1060000000,primaries => [A,B]},
+             #{host_ns => 1120000000,primaries => [primary(1,1116),B]}]),
+        receive stop -> ok end
+    end),
+    true=register(ba_audio_engine,Engine),
     try
-        application:set_env(ba_device,direct_stun_urls,[<<"stun:stun.example.invalid:19302">>]),
-        Later=erlang:system_time(second)+600,
-        ok=ba_reception_sup:turn(<<"test">>,
-            [#{host => <<"turn.example.invalid">>,port => 3478,username => <<"user">>,password => <<"secret">>,expires => Later},
-             #{host => <<"old.example.invalid">>,port => 3478,username => <<"u">>,password => <<"p">>,expires => Later-1200}]),
-        %% A relay is offered only to a Peer an earlier connection failed with.
-        ?assertEqual([],maps:get(turn,ba_stream_route:ice_config(<<"peer">>))),
-        ok=ba_reception_sup:relay_needed(<<"peer">>),
-        ?assertEqual(#{stun => [<<"stun.example.invalid">>,19302],
-            turn => [[<<"turn.example.invalid">>,3478,<<"user">>,<<"secret">>]]},ba_stream_route:ice_config(<<"peer">>)),
-        application:set_env(ba_device,direct_stun_urls,[<<"stun:stun.example.invalid">>]),
-        ?assertEqual([<<"stun.example.invalid">>,3478],maps:get(stun,ba_stream_route:ice_config(<<"peer">>))),
-        application:set_env(ba_device,direct_stun_urls,[]),
-        ets:delete(ba_turn,<<"test">>),
-        ?assertEqual(#{stun => undefined,turn => []},ba_stream_route:ice_config(<<"peer">>))
+        {Feed,[]}=ba_stream_route:standby_inputs(#{1 => primary,2 => backup},#{2 => 10},10,ba_stream_route:new(1)),
+        S=#{feeds => #{{stream,1} => Feed},offers => #{},sources => #{},subscriptions => #{}},
+        Event={ba_audio_engine,Engine,A#{event => <<"input_stalled">>}},
+        {noreply,Pending}=ba_stream_host:handle_info(Event,S),
+        %% Only the engine's replies and the recheck: an earlier test's late
+        %% messages may still arrive in this shared test process.
+        Final=lists:foldl(fun(_,State) ->
+            receive
+                {[alias|_],_}=Reply -> {noreply,Next}=ba_stream_host:handle_info(Reply,State),Next;
+                {recheck_stall,_,_}=Recheck -> {noreply,Next}=ba_stream_host:handle_info(Recheck,State),Next
+            after 1000 -> error(missing_stall_reply)
+            end
+        end,Pending,[first_reply,recheck,second_reply]),
+        ?assertEqual(S#{route_decisions => #{deferred => 1,kept => 1}},Final)
     after
-        ets:delete(ba_turn,<<"test">>),ets:delete(ba_turn_need,<<"peer">>),
-        [begin ets:delete(ba_turn),ets:delete(ba_turn_need) end || Owned],
-        case Old of {ok,V} -> application:set_env(ba_device,direct_stun_urls,V);
-            undefined -> application:unset_env(ba_device,direct_stun_urls) end
+        unregister(ba_audio_engine),Engine ! stop
     end.
 
-%% A tunnel appearing (Xcode pairing, a VPN) is not a network change.
-tunnels_are_not_part_of_the_network_test() ->
-    Lan=[{"en0",[{flags,[up,broadcast,running,multicast]},{addr,{192,168,1,137}},{addr,{16#fd00,0,0,0,0,0,0,1}}]}],
-    Tunnel={"utun5",[{flags,[up,pointtopoint,running,multicast]},{addr,{16#fddc,16#3cac,16#730,0,0,0,0,2}}]},
-    ?assertEqual([{192,168,1,137},{16#fd00,0,0,0,0,0,0,1}],ba_stream_route:addresses(Lan)),
-    ?assertEqual(ba_stream_route:addresses(Lan),ba_stream_route:addresses(Lan++[Tunnel])),
-    ?assertEqual([],ba_stream_route:addresses([{"en1",[{flags,[up,broadcast,multicast]},{addr,{10,0,0,2}}]}])).
+managed_standby_stays_held_until_primary_stalls_test() ->
+    {Ready,[]}=ba_stream_route:standby_inputs(#{1 => primary,2 => backup},#{2 => 10},10,ba_stream_route:new(1)),
+    ?assertEqual({Ready,[]},ba_stream_route:probe(Ready,6000)),
+    {Switched,[{resume,backup},{hold,primary}]}=ba_stream_route:stalled(1,6001,Ready),
+    ?assertMatch(#{primary := 2,held := #{1 := 6001}},Switched),
+    ?assertEqual({Switched,[]},ba_stream_route:stalled(2,6001,Switched)),
+    {Replaced,[]}=ba_stream_route:standby_inputs(#{3 => primary,4 => backup},#{4 => 7000},7000,Switched),
+    ?assertMatch(#{primary := 4,held := #{3 := 6001}},Replaced).
 
-%% The table ba_reception_sup owns, or a temporary one when it is not running.
-turn_table() ->
-    case ets:whereis(ba_turn) of
-        undefined -> ets:new(ba_turn,[named_table,public,set]),ets:new(ba_turn_need,[named_table,public,set]),true;
-        _ -> false
+managed_standby_resumes_immediately_when_primary_disconnects_test() ->
+    {Ready,[]}=ba_stream_route:standby_inputs(#{1 => primary,2 => backup},#{2 => 10},10,ba_stream_route:new(1)),
+    {Switched,[{resume,backup}]}=ba_stream_route:standby_inputs(#{2 => backup},#{2 => 20},20,Ready),
+    ?assertMatch(#{primary := 2,held := #{}},Switched).
+
+receiver_sends_hold_only_to_the_redundant_attempt_test() ->
+    A=binary:copy(<<"A">>,64), B=binary:copy(<<"B">>,64), Key= <<"music">>,
+    First=binary:copy(<<"C">>,32), Second=binary:copy(<<"D">>,32),
+    Pub={A,Key,binary:copy(<<"E">>,32)},
+    Inputs=#{1 => {A,Key,First},2 => {B,Key,Second}},
+    Engine=spawn(fun() -> receive stop -> ok end end),
+    true=register(ba_audio_engine,Engine),
+    true=register(ba_gossip,self()),
+    try
+        S=#{offers => #{},sources => #{},subscriptions => #{}},
+        {reply,ok,Configured}=ba_stream_host:handle_call({input_routes,Pub,1,Inputs},undefined,S),
+        Event=#{event => <<"duplicate_observations">>,observations => run(2,1)},
+        {noreply,_}=ba_stream_host:handle_info({ba_audio_engine,Engine,Event},Configured),
+        receive {'$gen_cast',{direct,B,<<"observation:music">>,#{<<"attempt">> := Second,<<"observation">> := <<"duplicate">>}}} -> ok
+        after 0 -> error(hold_not_sent) end,
+        receive {'$gen_cast',{direct,_,_,_}} -> error(extra_flow_command) after 0 -> ok end
+    after
+        unregister(ba_gossip),unregister(ba_audio_engine),Engine ! stop
+    end.
+
+connected_workers_register_by_stream_and_resume_after_failure_test() ->
+    A=binary:copy(<<"A">>,64),B=binary:copy(<<"B">>,64),Key= <<"music">>,
+    Attempt1=binary:copy(<<"C">>,32),Attempt2=binary:copy(<<"D">>,32),Inc=binary:copy(<<"I">>,32),
+    Topic= <<"observation:music@",Inc/binary>>,
+    Worker1=spawn(fun() -> receive stop -> ok end end),
+    Worker2=spawn(fun() -> receive stop -> ok end end),
+    Engine=spawn(fun() -> receive stop -> ok end end),
+    true=register(ba_audio_engine,Engine),true=register(ba_gossip,self()),
+    try
+        Subs=#{one => #{intent => #{device => A,source_key => Key},incarnation => Inc,attempt => Attempt1,media => Worker1},
+               two => #{intent => #{device => B,source_key => Key},incarnation => Inc,attempt => Attempt2,media => Worker2}},
+        S=#{offers => #{},sources => #{},subscriptions => Subs,providers => #{}},
+        {noreply,S1}=ba_stream_host:handle_info({media_input,Worker1,1,1,A},S),
+        {noreply,S2}=ba_stream_host:handle_info({media_input,Worker2,1,2,B},S1),
+        {noreply,S3}=ba_stream_host:handle_info({ba_audio_engine,Engine,#{event => <<"duplicate_observations">>,observations => run(2,1)}},S2),
+        receive {'$gen_cast',{direct,B,Topic,#{<<"attempt">> := Attempt2,<<"observation">> := <<"duplicate">>}}} -> ok
+        after 0 -> error(hold_not_sent) end,
+        {noreply,_}=ba_stream_host:handle_info({media_input_closed,Worker1},S3),
+        receive {'$gen_cast',{direct,B,Topic,#{<<"attempt">> := Attempt2,<<"observation">> := <<"needed">>}}} -> ok
+        after 0 -> error(resume_not_sent) end
+    after
+        unregister(ba_gossip),unregister(ba_audio_engine),
+        Worker1 ! stop,Worker2 ! stop,Engine ! stop
+    end.
+
+flow_control_keeps_the_media_connection_and_checks_the_attempt_test() ->
+    Peer=binary:copy(<<"A">>,64), Key= <<"music">>, Attempt=binary:copy(<<"B">>,32),
+    Other=binary:copy(<<"C">>,32),
+    Wire=ba_stream_format:wire(Key,binary:copy(<<"I">>,32)),
+    S=#{offers => #{},sources => #{},subscriptions => #{},
+        providers => #{{Peer,Wire} => #{attempt => Attempt,media => self()}}},
+    Flow=fun(A,Held,Rev) -> {stream_setup,Peer,Rev,{flow,Wire,ba_stream_format:flow(A,Held)}} end,
+    {noreply,S1}=ba_stream_host:handle_info(Flow(Other,true,1),S),
+    receive {'$gen_cast',_} -> error(stale_attempt) after 0 -> ok end,
+    {noreply,S2}=ba_stream_host:handle_info(Flow(Attempt,true,2),S1),
+    receive {'$gen_cast',{flow,true}} -> ok after 0 -> error(hold_not_delivered) end,
+    {noreply,S2}=ba_stream_host:handle_info(Flow(Attempt,false,1),S2),
+    receive {'$gen_cast',_} -> error(stale_revision) after 0 -> ok end,
+    Owner=self(),
+    Source=spawn(fun() ->
+        lists:foreach(fun(_) ->
+            receive {'$gen_call',From,{stream,{add_peers,_,Routes}}} ->
+                Owner ! {routes,Routes},gen_server:reply(From,ok)
+            end
+        end,[hold,resume])
+    end),
+    Session=#{role => provider,source => Source,conn => 42,path => direct},
+    {noreply,Held}=ba_media_session:handle_cast({observation,<<"duplicate">>},Session),
+    ?assertMatch(#{conn := 42,held := true},Held),
+    %% Held: no stream on the connection, only the resends the listener asks for.
+    receive {routes,[{standby,42}]} -> ok after 1000 -> error(not_held) end,
+    {noreply,Resumed}=ba_media_session:handle_cast({observation,<<"needed">>},Held),
+    ?assertMatch(#{conn := 42,held := false},Resumed),
+    receive {routes,[42]} -> ok after 1000 -> error(not_resumed) end.
+
+observation_is_delivered_only_to_the_matching_attempt_test() ->
+    Peer=binary:copy(<<"A">>,64),Key= <<"music">>,Attempt=binary:copy(<<"B">>,32),
+    Providers=#{{Peer,Key} => #{attempt => Attempt,media => self()}},
+    ba_stream_routing:received_observation(Peer,Key,ba_stream_format:observation(Attempt,<<"duplicate">>),Providers),
+    receive {'$gen_cast',{observation,<<"duplicate">>}} -> ok after 0 -> error(observation_not_delivered) end,
+    ba_stream_routing:received_observation(Peer,Key,ba_stream_format:observation(binary:copy(<<"C">>,32),<<"needed">>),Providers),
+    receive {'$gen_cast',_} -> error(stale_attempt) after 0 -> ok end.
+
+feed() ->
+    {S,[]}=ba_stream_route:inputs(#{1 => 1,2 => 2},0,ba_stream_route:new(1)),S.
+run(Other,First) -> [copy(Other,First,N) || N <- lists:seq(65528,65543)].
+copy(Other,First,N) ->
+    #{ssrc => 1,conn => Other,first_conn => First,sequence => N band 16#ffff,
+      first_arrival_ns => N*4000000,first_timely => true,reason => <<"replay">>}.
+
+routing_without_optimizer_test() ->
+    Key=stream_routing_optimizer,
+    Previous=application:get_env(ba_device,Key),
+    application:set_env(ba_device,Key,false),
+    try
+        S=feed(),
+        ?assertEqual({S,[]},ba_stream_route:observe(run(2,1),1,S)),
+        {Active,[]}=ba_stream_route:standby_inputs(#{1=>primary,2=>backup},#{2=>10},10,ba_stream_route:new(1)),
+        {Switched,[{resume,backup},{hold,primary}]}=ba_stream_route:stalled(1,11,Active),
+        ?assertEqual(2,maps:get(primary,Switched)),
+        ?assertMatch({_,[{resume,backup}]},ba_stream_route:probe(Switched,12))
+    after
+        case Previous of
+            undefined -> application:unset_env(ba_device,Key);
+            {ok,Value} -> application:set_env(ba_device,Key,Value)
+        end
     end.

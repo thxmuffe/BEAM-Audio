@@ -588,7 +588,7 @@ ba_device_sup                     rest_for_one: later children depend on earlier
 │  │        ├─ ba_rating
 │  │        ├─ ba_clock_sup → ba_clock
 │  │        ├─ ba_streams_sup     started on demand, before audio
-│  │        │  └─ ba_stream_host     this Device's streams (ba_stream_builder, ba_stream_organizer; payload: ba_stream_payload)
+│  │        │  └─ ba_stream_host     this Device's streams (ba_stream_builder, ba_stream_routing; payload: ba_stream_payload)
 │  │        └─ ba_audio_sup       started on demand, after streams
 │  │           ├─ ba_audio_engine    Session controller for the shared native engine
 │  │           ├─ ba_audio_source    one per published Source

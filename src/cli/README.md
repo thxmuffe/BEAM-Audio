@@ -352,7 +352,8 @@ Compare `selected_conn` (requested primary) with `source_conn` (last primary
 to advance the stream). A receiver is `fresh` when authenticated media
 arrived within two seconds, even if it missed playback or came from a backup.
 Check `packets`, `late` and `missing_frames` across two readings to verify
-playback progress. Each stream retains its last nonempty `last_response`
+playback progress. `late_share` is the percentage that came late in the last second;
+Monitor shows LATE above 50. Each stream retains its last nonempty `last_response`
 window with the output lead at collection (`render_lead_ns`). Compare its
 `host_ns` with that Device's `packet_worker.host_ns` to check age.
 The snapshot's `clock.offset_policy.slowest_fresh_ms` is the highest fresh

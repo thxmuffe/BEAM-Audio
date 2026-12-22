@@ -11,14 +11,16 @@ its own part and the parts below it; the layer check
 (`tests/control/dependency-check.escript`) reads each module's part from its
 folder and fails on any upward call; none are left. Where a lower part must
 reach a higher one, the application environment names the module
-(`gossip_owners`, `session_reports`, `private_reads`, `stream_payload`) or the
+(`network_events`, `gossip_owners`, `session_reports`, `private_reads`, `stream_payload`) or the
 higher part subscribes to an event ([plan](PLAN.md), "Code structure").
 
 | Location | Part | Responsibility |
 | --- | --- | --- |
 | `src/base/` | base | Settings and configuration (`configuration/`, with the master `device.config`), encoding and signing helpers (`protocol/`), Session scope, published state, incident records (`ba_trace`) |
-| `src/session/` | session | Session time (`time/`), neighbours and direct paths, Reception clients, gossip, joining and leaving (`membership/`), requests and privileges |
-| `src/streams/` | streams | Subscriptions and publications, stream setup (host, builder, organizer) and failover, the connection map, Response time; reaches what it carries only through `ba_stream_payload` |
+| `src/time/` | time | SNTP, UTC mapping and scoped clock supervision |
+| `src/network/` | network | Local IP, network changes, direct ICE paths and Reception transport |
+| `src/session/` | session | Joining, neighbour selection, chat, gossip, requests and privileges. `ba_session_network` handles transport events and exclusion checks. `ba_session_operations` owns name resolution, validation and rename. |
+| `src/streams/` | streams | Subscriptions and publications, stream setup (host, builder, routing) and failover, the connection map, Response time; reaches what it carries only through `ba_stream_payload` |
 | `src/audio/` | audio | The engine host (`engine/`), capture and playback and the streams' payload (`io/`, `ba_audio_payload`), calibration and analysis, the synth, audio diagnostics |
 | `src/device/` | device | Wires the parts together on one Device: state, label, facts, monitoring |
 | `src/assistant/` | assistant | The AI client and its providers; the MCP adapter for desktop AI clients (`mcp/`) |

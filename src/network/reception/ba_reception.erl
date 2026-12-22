@@ -98,7 +98,7 @@ route_packet(To,Type,Packet,S) ->
     end.
 send_route(To,Route,Type,Packet,S) ->
     try
-        true = ba_hex:valid(To,64),false = ba_exclusions:blocked(To),
+        true = ba_hex:valid(To,64),false = (ba_settings:component(network_events)):blocked(To),
         true = is_binary(Packet) andalso byte_size(Packet) =< 32768,
         true = Type =:= <<"session_gossip">>,
         valid_route(Route,maps:get(urls,S)),
@@ -112,7 +112,7 @@ send_route(To,Route,Type,Packet,S) ->
 handle_cast(send_failed,S) -> {noreply,publish(ba_diagnostics:count(route_unavailable,S))};
 handle_cast(_,S) -> {noreply,S}.
 on_info({reception,URL,{delivery,From,Cap,Payload}},#{session := Session} = S) ->
-    case ba_exclusions:blocked(From) orelse
+    case (ba_settings:component(network_events)):blocked(From) orelse
          not (Cap=:=maps:get(mailbox,S) orelse lists:member(Cap,maps:get(aliases,S))) of
         true -> {noreply,ba_diagnostics:count(peer_excluded,S)};
         false -> delivery(URL,From,Payload,Session,S)
@@ -126,8 +126,7 @@ on_info({reception,URL,Event},S0) ->
         true -> repair(S1#{bound := maps:remove(URL,maps:get(bound,S1))});
         false -> S1
     end,
-    [notify(ba_gossip,{reception_event,URL,connected}) || Event=:=connected],
-    notify(ba_session,{reception_event,URL,Event}),{noreply,S};
+    (ba_settings:component(network_events)):reception(URL,Event),{noreply,S};
 %% A connection process that dies sends no disconnected: its view is cleared
 %% here, so nothing reads a dead connection as live, and repair binds the
 %% supervisor's replacement.
@@ -143,14 +142,6 @@ on_info({timeout,Ref,repair},#{retry := Ref}=S) ->
 on_info(_,S) -> {noreply,S}.
 valid_route(#{<<"reception">> := URL,<<"mailbox">> := Cap} = R,URLs) ->
     true = map_size(R) =:= 2,true = lists:member(URL,URLs),true = ba_hex:valid(Cap,32),ok.
-notify(Name,Event) ->
-    case ba_session_scope:whereis(Name) of
-        undefined -> ok;
-        Pid -> case process_info(Pid,message_queue_len) of
-            {message_queue_len,N} when N < 64 -> Pid ! Event;
-            _ -> {error,reception_recipient_overloaded}
-        end
-    end.
 fresh() -> binary:encode_hex(crypto:strong_rand_bytes(16)).
 terminate(_,_) ->
     [gen_server:cast(P,{detach,self()}) || P <- maps:values(ba_reception_sup:connections())],ok.
@@ -209,12 +200,9 @@ send_available([URL|Rest],Connections,To,Cap,Payload) ->
 
 delivery(URL,From,Payload,Session,S) ->
     Delivery = case Payload of
-        #{<<"type">> := Type,<<"session">> := Session,<<"packet">> := Packet} when map_size(Payload) =:= 3 ->
-            Target = case Type of <<"session_gossip">> -> ba_gossip;_ -> undefined end,
-            case Target =/= undefined andalso is_binary(Packet) andalso byte_size(Packet) =< 32768 of
-                true -> notify(Target,{reception_delivery,URL,From,Packet});
-                false -> {error,invalid_reception_payload}
-            end;
+        #{<<"type">> := Type,<<"session">> := Session,<<"packet">> := Packet}
+                when map_size(Payload)=:=3,is_binary(Packet),byte_size(Packet)=<32768 ->
+            (ba_settings:component(network_events)):delivery(Type,URL,From,Packet);
         _ -> {error,invalid_reception_payload}
     end,
     Next = case Delivery of {error,R} -> ba_diagnostics:count(R,S);_ -> S end,

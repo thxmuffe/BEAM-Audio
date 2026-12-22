@@ -7,40 +7,12 @@ listener. It uses the same Cowboy, Ranch and patched Cowlib versions as the Rece
 The public Reception remains a separate Phoenix application with a different trust
 boundary and protocol; there is no duplicate custom HTTP server to maintain.
 
-## Run with a supplied frontend
+## Start it
 
-Requires Erlang/OTP 28+ and rebar3 on PATH. First compilation fetches locked
-dependencies; subsequent starts reuse builds. No Elixir, Python or native audio
-build is required. From the BEAM Audio checkout:
-
-```sh
-bash src/webapp/run.sh --assets /absolute/path/to/frontend --preview --open
-```
-
-On Windows the same `run.sh` works from Git Bash. It delegates to `run-windows.py`,
-which uses the pinned OTP/rebar3 (fetched if missing) instead of PATH tools.
-
-The launcher compiles Erlang sources, starts an unnamed BEAM VM and serves
-http://127.0.0.1:8766. `--port` selects another port. `--open` opens the default
-browser after the listener starts. Keep the terminal open; Control-C stops the
-VM (if Erlang shows its break menu, type `a` then Enter).
-
-Preview only reports `mode: "preview"`; a frontend supplies its own UI fixtures.
-Commands return 409 and never invoke the Device. No Device, identity, Reception
-connection or audio is created by this launcher.
-
-### Attach to an existing Device
-
-```sh
-bash src/webapp/run.sh --assets /absolute/path/to/frontend \
-  --device-record /absolute/path/to/device/running.json --open
-```
-
-This transitional standalone mode reuses `ba_cli_device:call/2` for the existing
-owner-local, instance-checked JSON-line Unix socket. It rereads the record for
-each request, retaining the CLI's bounds and timeouts. It does not start, stop or
-kill the Device. Socket/native-audio platform support is unchanged; Windows
-preview does not establish Windows live Device support.
+`beamaudio --ui` starts the Device with this service, or adds the service to a
+running Device, and opens the browser ([CLI](../cli/README.md)). The service has no
+command line of its own. `bash src/webapp/build.sh` compiles it; that needs
+Erlang/OTP 28+ and rebar3.
 
 ### Run inside the Device's BEAM instance
 
@@ -115,29 +87,7 @@ OpenSound or contact a Reception. Tests need permission to bind local TCP/Unix s
 Physical audio, live Session admission, Windows execution and browser acceptance
 remain separate checks.
 
-## Persistent Windows Web Devices
-
-With `--local-device`, the Windows launcher reserves a per-user Device slot and
-keeps its identity under `%LOCALAPPDATA%\BEAM-Audio\Web\device-N`. The seed is
-protected with Windows DPAPI for the current user. Closing the runtime releases
-the slot; the next launch reuses its identity and saved Session return record.
-Concurrent launches use different slots. `BA_IDENTITY_SEED` and `BA_STATE_DIR` can
-supply an explicit existing Device instead. Earlier ephemeral Web launches have
-no stable identity to recover. Source compilation does not validate Windows DPAPI
-or native audio: those platform checks still require Windows.
-
-Bare `--local-device` requires both a nonempty `BA_STATE_DIR` and a valid
-`BA_IDENTITY_SEED`; it no longer creates a temporary replacement Device. Use the
-platform launcher for identity storage, or `--device-record` to attach to an
-existing managed Device. Do not put a seed in command arguments or share it.
-
-The standalone Windows Web launcher starts through
-`ba_device_web_cli:windows_main/0` (`BA_PLATFORM=windows`). With
-`--local-device`, `run-windows.py` sets `BA_WINDOWS_NATIVE_STREAM_HELPER` to the core's
-`builds/CLI/native-stream/ba_native_stream.exe` when it has been built
-(`scripts/platforms/Windows/build-native-stream.py`); without it the Device has
-no audio. Capture and playback still follow Device consent. Web startup stays in this
-optional service so native Mac/iPhone runtimes need no DeviceWeb dependency.
+## Sessions in the web shell
 
 The web shell uses `list_sessions`, `new_session` and `close_session`. Existing
 commands carry `session` to select a local runtime tree; closing invokes Leave.
@@ -152,10 +102,9 @@ connection per URL; the service still owns no audio/membership policy.
 ## Windows app host (2026-11-17)
 
 OpenSound Windows packages this service and the shared web assets, starting an
-unnamed runtime VM. `--app` implies `--open` and uses
-an isolated installed Chrome/Edge process started by `ba_device_web_cli`
-(`BA_WEB_BROWSER` names another executable). Its exit
-stops the local Device and flushes settings. It cannot combine with `--monitor`.
+unnamed runtime VM. Its host, `os_windows_host`, starts the Device and this service
+and opens an isolated Chrome/Edge process (`BA_WEB_BROWSER` names another
+executable). Closing it stops the Device and flushes settings.
 The browser does not inherit `BA_IDENTITY_SEED`. The Windows host keeps existing
 Credential Manager keys/leases/state; Web development DPAPI slots stay separate.
 The native host configures the same Windows audio binding with its packaged

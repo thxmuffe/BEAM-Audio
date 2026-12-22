@@ -30,6 +30,25 @@ session_engine_still_publishes_its_statistics_test() ->
                      ba_published_state:read(Key))
     after gen_server:stop(Graph),gen_server:stop(PubSub) end.
 
+late_share_covers_only_the_time_since_the_last_push_test() ->
+    {ok,PubSub}=pg:start_link(ba_published_state),unlink(PubSub),
+    Key=ba_audio_connection_stats,
+    {ok,Graph}=ba_local_graph:start_link(),
+    _=ba_published_state:open(Key),
+    try
+        Port=make_ref(),
+        Push=fun({Late,Packets,Share},S) ->
+            E=#{event => <<"connection_snapshot">>,connections => [],
+                audio => #{speakers => [#{ssrc => 7,late => Late,packets => Packets}]}},
+            {noreply,Next}=ba_audio_engine:handle_info({Port,{data,term_to_binary(E)}},S),
+            {ok,#{value := #{audio := #{speakers := [Row]}}}}=ba_published_state:read(Key),
+            ?assertEqual(Share,maps:get(late_share,Row)),Next
+        end,
+        %% All late, recovered, partly late, no packets, then a restarted player.
+        lists:foldl(Push,#{port => Port,owner => undefined},
+                    [{5000,0,100},{5000,100,0},{5025,175,25},{5025,175,0},{0,90,0}])
+    after gen_server:stop(Graph),gen_server:stop(PubSub) end.
+
 session_events_follow_context_even_with_identical_stream_ids_test() ->
     Parent=self(),
     Other=spawn_link(fun() ->

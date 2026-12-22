@@ -2,7 +2,7 @@
 %% publications, and stream setup sent straight between two Devices.
 -module(ba_stream_gossip).
 -behaviour(ba_gossip_owners).
--export([gossip_topic/1,gossip_event/1]).
+-export([send/3,gossip_topic/1,gossip_event/1]).
 -define(SOURCE(S),byte_size(S)>0,byte_size(S)=<161).
 
 %% What a Device offers to the Session, one record per source.
@@ -45,3 +45,10 @@ receiver(Message) ->
         undefined -> ok;
         Pid -> Pid ! Message,ok
     end.
+
+%% A stream setup message to one Device: the value sent, or undefined when it
+%% cannot be built (an endpoint without usable candidates): logged, and the
+%% attempt times out.
+send(Peer,Topic,Value) ->
+    try V=Value(),ba_gossip:direct(Peer,Topic,V),V
+    catch _:Why -> logger:warning("Stream setup ~ts not sent: ~p",[Topic,Why]),undefined end.

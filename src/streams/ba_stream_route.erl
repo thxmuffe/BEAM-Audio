@@ -1,59 +1,103 @@
-%% How a stream reaches another Device: the connectivity configuration handed
-%% to the payload's ICE connections (the engine's libjuice) and noticing local
-%% network changes.
-%% ICE itself (candidates, checks, path choice, STUN, TURN) runs in libjuice;
-%% Erlang decides when to connect and carries the descriptions in signed
-%% Session messages (ba_media_session).
+%% Which connection plays one publication incarnation, when several carry it:
+%% the playing one, held standbys, and failover when the playing one stalls.
+%% Connections are authenticated inputs; their identifiers and route controls
+%% are caller-owned (ba_stream_routing).
 -module(ba_stream_route).
--export([ice_config/1,interfaces/0]).
--ifdef(TEST).
--export([addresses/1]).
--endif.
+-export([valid_path/4,path_usable/3,new/1,inputs/3,standby_inputs/4,stalled/3,observe/3,probe/2]).
 
-%% STUN for public addresses, TURN relays for networks hole punching cannot
-%% cross (symmetric carrier NAT, Wi-Fi that isolates its clients). TURN relays
-%% and their time-limited credentials come from Reception
-%% (ba_reception_sup:turn_servers/0), shared with the gossip paths. Pass hostnames through:
-%% libjuice resolves them on its resolver thread and probes the STUN addresses
-%% returned by the system. Resolving here and taking only the first address
-%% discards other address families before ICE can check them.
-%% TURN only for a Peer an earlier connection failed with (ba_reception_sup:relay_needed/1).
-ice_config(Peer) ->
-    Stun=case ba_settings:app(direct_stun_urls,[]) of
-        [First|_] -> {Host,Port}=stun(First),[list_to_binary(Host),Port];
-        [] -> undefined
+-define(PROBE_MS,5000).
+
+new(Ssrc) -> #{ssrc => Ssrc,inputs => #{},primary => undefined,held => #{},runs => #{},probe_at => undefined}.
+
+%% Removing a failed connection clears its evidence. If it was the primary,
+%% immediately reopen a standby, if one is still registered.
+inputs(Inputs,_,#{inputs := Inputs}=S) -> {S,[]};
+inputs(Inputs,Now,#{inputs := Old,primary := Primary,held := Held}=S) ->
+    Same=maps:filter(fun(Conn,Binding) -> maps:get(Conn,Old,undefined)=:=Binding end,Inputs),
+    Next0=S#{inputs := Inputs,runs := #{},held := maps:with(maps:keys(Same),Held)},
+    Next=case maps:get(retry,Next0,undefined) of
+        {Conn,_} when not is_map_key(Conn,Same) -> maps:remove(retry,Next0);
+        _ -> Next0
     end,
-    Turn=[[unicode:characters_to_binary(H),P,U,W] || #{host := H,port := P,username := U,password := W}
-        <- ba_reception_sup:turn_servers(Peer)],
-    Config=#{stun => Stun,turn => Turn},
-    case ba_local_ip:address() of
-        undefined -> Config;
-        IP -> Config#{bind_address => list_to_binary(inet:ntoa(IP))}
-    end.
-stun(Url) ->
-    ["stun",Host|Rest]=string:split(binary_to_list(Url),":",all),
-    {Host,case Rest of [P] -> list_to_integer(P);[] -> 3478 end}.
-
-%% This Device's usable addresses; a change means its network changed and its
-%% connections must be set up again (ICE restart).
-interfaces() ->
-    case ba_local_ip:address() of
-        undefined -> discover_interfaces();
-        IP -> [IP]
+    case maps:is_key(Primary,Same) of
+        true -> {Next,[]};
+        false -> resume(Next#{primary := undefined},Now)
     end.
 
-discover_interfaces() ->
-    {ok,Interfaces}=inet:getifaddrs(),
-    addresses(Interfaces).
-%% Tunnels (point-to-point: VPNs, Xcode's link to a paired iPhone) come and
-%% go on their own; a change there would restart every audio connection.
-addresses(Interfaces) ->
-    lists:usort([A || {_,Options} <- Interfaces,Flags <- [proplists:get_value(flags,Options,[])],
-        lists:member(up,Flags),lists:member(running,Flags),not lists:member(pointtopoint,Flags),
-        {addr,A} <- Options,usable(A)]).
-usable({127,_,_,_}) -> false;
-usable({169,254,_,_}) -> false;
-usable({_,_,_,_}) -> true;
-usable({16#fe80,_,_,_,_,_,_,_}) -> false;
-usable({0,0,0,0,0,0,0,1}) -> false;
-usable({_,_,_,_,_,_,_,_}) -> true.
+%% Ordinary subscriptions have one sending route and one pre-held backup.
+%% Hold follows the attempt if an ICE restart replaces its connection.
+standby_inputs(Inputs,InitiallyHeld,Now,#{inputs := Old,held := Held}=S) ->
+    Previous=maps:from_list([{Binding,maps:get(Conn,Held,undefined)} || {Conn,Binding} <- maps:to_list(Old)]),
+    Updated=maps:from_list([{Conn,At} || {Conn,Binding} <- maps:to_list(Inputs),
+        At <- [maps:get(Binding,Previous,maps:get(Conn,InitiallyHeld,undefined))],is_integer(At)]),
+    Next0=S#{mode => standby,inputs := Inputs,held := Updated,probe_at := undefined},
+    Next=case maps:get(retry,Next0,undefined) of
+        {Conn,_} when not is_map_key(Conn,Inputs) -> maps:remove(retry,Next0);
+        _ -> Next0
+    end,
+    case maps:keys(Inputs)--maps:keys(Updated) of
+        [Primary|_] -> {Next#{primary := Primary},[]};
+        [] -> switch_to_standby(Next#{primary := undefined},Now)
+    end.
+
+stalled(Conn,Now,#{mode := standby,primary := Conn}=S) when not is_map_key(retry,S) ->
+    switch_to_standby(S,Now);
+stalled(_,_,S) -> {S,[]}.
+
+switch_to_standby(#{held := Held}=S,_) when map_size(Held)=:=0 -> {S,[]};
+switch_to_standby(#{held := Held,inputs := Inputs,primary := Primary}=S,Now) ->
+    [Next|_]=maps:keys(Held),
+    Resume={resume,maps:get(Next,Inputs)},
+    case maps:find(Primary,Inputs) of
+        {ok,Old} ->
+            {S#{primary := Next,held := (maps:remove(Next,Held))#{Primary => Now},retry => {Next,2}},
+             [Resume,{hold,Old}]};
+        error ->
+            {S#{primary := Next,held := maps:remove(Next,Held),retry => {Next,2}},[Resume]}
+    end.
+
+observe(_,_,#{mode := standby}=S) -> {S,[]};
+observe(Rows,Now,S) ->
+    case ba_settings:app(stream_routing_optimizer,true) andalso
+         code:ensure_loaded(ba_stream_routing_optimizer) =:= {module,ba_stream_routing_optimizer} of
+        true ->
+            {Sampled,Keep,Hold}=ba_stream_routing_optimizer:suggest(Rows,S),
+            freeze(Keep,Hold,Sampled,Now);
+        false -> {S#{runs := #{}},[]}
+    end.
+
+freeze(_,[],S,_) -> {S,[]};
+freeze(Keep,Hold,#{held := Held,inputs := Inputs}=S,Now) ->
+    Next=lists:foldl(fun(Conn,Acc) -> Acc#{Conn => Now} end,Held,Hold),
+    Chosen=case maps:get(retry,S,undefined) of
+        {Conn,_} when Conn=:=Keep;is_map_key(Conn,Next) -> maps:remove(retry,S);
+        _ -> S
+    end,
+    {Chosen#{primary := Keep,held := Next,runs := #{},probe_at := Now+?PROBE_MS},
+     [{hold,maps:get(Conn,Inputs)} || Conn <- Hold]}.
+
+probe(#{probe_at := At}=S,Now) when is_integer(At),Now>=At -> resume(S,Now);
+probe(#{retry := {Conn,Left},inputs := Inputs}=S,_) ->
+    Next=case Left of 1 -> maps:remove(retry,S);_ -> S#{retry := {Conn,Left-1}} end,
+    {Next,[{resume,maps:get(Conn,Inputs)}]};
+probe(S,_) -> {S,[]}.
+
+resume(#{held := Held}=S,_) when map_size(Held)=:=0 ->
+    {S#{probe_at := undefined},[]};
+resume(#{held := Held,inputs := Inputs}=S,Now) ->
+    [{_,Conn}|_]=lists:sort([{Since,C} || {C,Since} <- maps:to_list(Held)]),
+    %% Addressed records can be lost. Retry a resume on the next two ticks;
+    %% a later hold supersedes it and cancels these retries.
+    {S#{held := maps:remove(Conn,Held),runs := #{},probe_at := Now+?PROBE_MS,retry => {Conn,2}},
+     [{resume,maps:get(Conn,Inputs)}]}.
+
+%% Path vectors are bounded signalling metadata. A held backup must already
+%% have a source path which does not include this Device.
+valid_path(Origin,Peer,[Origin|_]=Path,Self) ->
+    length(Path)=<8 andalso lists:last(Path)=:=Peer andalso
+        length(Path)=:=length(lists:usort(Path)) andalso not lists:member(Self,Path);
+valid_path(_,_,_,_) -> false.
+path_usable({Origin,_,_}=Pub,Peer,S) ->
+    Known=maps:get(Pub,maps:get(peer_paths,S,#{}),#{}),
+    Path=maps:get(Peer,Known,case Peer=:=Origin of true -> [Origin];false -> [] end),
+    valid_path(Origin,Peer,Path,maps:get(self_id,S,undefined)).

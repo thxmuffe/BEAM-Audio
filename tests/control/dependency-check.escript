@@ -14,6 +14,8 @@
 %% {Part, its folders under src/}; "." is src/ itself.
 parts() -> [
     {base,      ["base"]},
+    {time,      ["time"]},
+    {network,   ["network"]},
     {session,   ["session"]},
     {streams,   ["streams"]},
     {audio,     ["audio"]},

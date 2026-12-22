@@ -33,7 +33,7 @@ init([]) ->
     {ok,publish_status(boot(Config,#{id => Id,private => Private,rejected => 0}))}.
 %% Creating writes the permanent link; the creator then participates like anyone.
 boot(#{mode := create,name := Name,receptions := URLs} = Config,#{id := Id} = S) ->
-    ok = ba_invitation:urls(URLs),true = ba_session_records:valid_name(Name),
+    ok = ba_invitation:urls(URLs),true = ba_session_operations:valid_name(Name),
     Nonce = maps:get(nonce,Config,fresh(16)),Session = ba_invitation:session_id(Id,Nonce),
     case maps:find(session,Config) of {ok,Wanted} -> Session = Wanted;error -> ok end,
     I = #{<<"v">> => 1,<<"type">> => <<"invitation">>,<<"session">> => Session,<<"authority">> => Id,
@@ -113,7 +113,7 @@ audio_changed(S,Next) ->
 
 status_view(S) ->
     #{id => maps:get(id,S),session => maps:get(session,S),privileges => ba_privileges:names(maps:get(held,S)),
-        grant_holders => ba_privileges:grant_holders(S),name => ba_session_records:name(S),owner => maps:get(authority,S),
+        grant_holders => ba_privileges:grant_holders(S),name => ba_session_operations:name(S),owner => maps:get(authority,S),
         requests => ba_privileges:open_requests(S),
         state => maps:get(state,S),grant_holder_present => grant_holder_present(S),
         neighbours => lists:sort(maps:keys(maps:get(active,S))),
@@ -154,7 +154,7 @@ on_call({grant,Device,Wires},_,S) -> reply(ba_privileges:set_in(Device,Wires,S))
 %% ---- Session records (ba_session_records) ------------------------------------------------
 on_call(response_setting,_,S) -> {reply,ba_response_setting:setting(S),S};
 on_call(response_control,_,S) -> {reply,ba_response_setting:control(S),S};
-on_call({rename,Name},_,S) -> reply(rename(Name,S));
+on_call({rename,Name},_,S) -> reply(ba_session_operations:rename(Name,S));
 on_call({response_time,Request},_,S) -> reply(ba_response_setting:select(Request,S));
 on_call(_,_,S) -> {reply,{error,unsupported},S}.
 reply({Reply,S}) -> {reply,Reply,S}.
@@ -189,7 +189,7 @@ on_cast(gossip_started,#{state := authorized,settings := Settings}=S) ->
 %% Another Device's privileges or a Session setting changed (gossip).
 %% A newly learned Session name is saved, for the next start.
 on_cast(gossip_changed,#{state := authorized}=S) ->
-    {noreply,publish(case ba_session_records:name(S)=:=maps:get(named,S,undefined) of true -> S;false -> checkpoint(S) end)};
+    {noreply,publish(case ba_session_operations:name(S)=:=maps:get(named,S,undefined) of true -> S;false -> checkpoint(S) end)};
 %% A Device this one dealt with is shown locally. It is not a neighbour offer.
 on_cast({encountered,Peer,_Revision},#{state := authorized}=S) ->
     {noreply,publish(ba_neighbours:encounter(Peer,S))};
@@ -214,15 +214,6 @@ wish(Grant,Device,Wire,_,S) -> ba_privileges:wished(Grant,Device,Wire,S).
 banned(S0) ->
     S = ba_privileges:promise_held(checkpoint(S0#{held := []})),
     ba_join:ended(self()),S#{state := ended}.
-%% ---- Session records ---------------------------------------------------------------------
-%% Only a Device holding grant can rename the Session.
-rename(Name,#{state := authorized}=S) ->
-    case {ba_session_records:valid_name(Name),ba_privileges:holds(grant,S)} of
-        {false,_} -> {{error,invalid_session_name},S};
-        {true,true} -> {ok,changed(ba_session_records:write(<<"session_name">>,#{<<"name">> => Name},S))};
-        {true,false} -> {{error,forbidden},S}
-    end;
-rename(_,S) -> {{error,forbidden},S}.
 %% ---- Saving and publishing ---------------------------------------------------------------
 %% Something this Device holds or wrote changed: saved and shown.
 changed(S) -> publish(checkpoint(S)).
@@ -230,7 +221,7 @@ checkpoint(#{session := Session,link := Link,held := Held}=S) ->
     Saved = ba_device_store:load(held_privileges,#{}),
     Kept = maps:from_list(lists:sublist(lists:reverse(lists:keysort(2,
         [{K,maps:get(at,V,0)} || {K,V} <- maps:to_list(maps:remove(Session,Saved))])),31)),
-    Name = ba_session_records:name(S),
+    Name = ba_session_operations:name(S),
     ok = save(held_privileges,(maps:with(maps:keys(Kept),Saved))#{Session => #{link => Link,held => Held,name => Name,at => erlang:system_time(second)}}),
     ba_join:remember(self(),#{name => Name,session => Session,config => #{mode => join,invitation => Link}}),S#{named => Name}.
 save(Name,Data) ->

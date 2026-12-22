@@ -221,7 +221,7 @@ event(#{id := Id}=E,#{calls := Calls}=S) ->
     {Pending,Rest}=maps:take(Id,Calls),
     replied(Pending,reply(E),S#{calls := Rest});
 event(#{event := <<"connection_snapshot">>,connections := Rows}=E,#{owner := undefined}=S) when is_list(Rows) ->
-    Audio=maps:get(audio,E,#{}),
+    Audio=with_late_share(maps:get(audio,E,#{}),maps:get(speakers,S,[])),
     Counts=ba_audio_trace:sample(Audio,maps:get(trace_counts,S,#{})),
     Now=erlang:monotonic_time(millisecond),
     case maps:get(trace_stalled,S,false) of
@@ -237,9 +237,9 @@ event(#{event := <<"connection_snapshot">>,connections := Rows}=E,#{owner := und
     end,
     ok=ba_stall:engine(Audio),
     ok=ba_published_state:publish(ba_audio_connection_stats,
-        #{engine => self(),connections => Rows,audio => maps:get(audio,E,#{}),
+        #{engine => self(),connections => Rows,audio => Audio,
           on_air => maps:size(maps:get(captures,S,#{}))>0},self()),
-    S#{trace_at => Now,trace_counts => Counts,trace_stalled => false,trace_callbacks => Progress,
+    S#{speakers => maps:get(speakers,Audio,[]),trace_at => Now,trace_counts => Counts,trace_stalled => false,trace_callbacks => Progress,
        trace_output_wait => Waiting,trace_output_stalled => Now-Waiting>=2000};
 event(#{event := <<"audio_notice">>,reason := Reason}=E,S) ->
     ba_trace:emit(Reason,#{stage => <<"hardware">>,description => maps:get(description,E,<<>>),value => maps:get(value,E,0)}),S;
@@ -271,6 +271,18 @@ event(E,S) ->
     end,
     case is_pid(Target) of true -> Target ! {ba_audio_engine,self(),E};false -> ok end,
     S.
+
+%% Each speaker's share of late packets (percent) since the last push, a second
+%% ago: its other counters are totals since the stream began.
+with_late_share(#{speakers := Speakers}=Audio,Before) ->
+    Old=maps:from_list([{Ssrc,Row} || #{ssrc := Ssrc}=Row <- Before]),
+    Audio#{speakers := [Row#{late_share => late_share(Row,maps:get(maps:get(ssrc,Row,none),Old,#{}))} || Row <- Speakers]};
+with_late_share(Audio,_) -> Audio.
+late_share(Row,Old) ->
+    %% A total that shrank belongs to a restarted player.
+    New=fun(Key) -> N=maps:get(Key,Row,0),case N-maps:get(Key,Old,0) of D when D>=0 -> D;_ -> N end end,
+    Late=New(late),
+    100*Late div max(1,Late+New(packets)).
 
 replied({caller,From},Reply,S) -> gen_server:reply(From,Reply),S;
 replied({clock_probe,Sent,N,IntervalMs,Samples0},{ok,#{internal_ns := Internal,session_ns := Native}},S) ->

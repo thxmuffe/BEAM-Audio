@@ -1,7 +1,7 @@
 %% The stream's control formats: the publication offer and the two stream
 %% setup records. Control only: PCM and encoded audio stay in the engine.
 -module(ba_stream_format).
--export([validate/1,offer/3,descriptor/1,valid_descriptor/1,wire_profile/0,
+-export([wire/2,unwire/1,validate/1,offer/3,descriptor/1,valid_descriptor/1,wire_profile/0,
          listen/4,listen/5,answer/2,refused/2,flow/2,check_flow/1,observation/2,check_observation/1,
          seek/4,check_seek/1,feed/4,feed/5,feed_status/1,check_feed/1,check_listen/1,check_stream/1,
          endpoint/1,stream/1,compact_ice/1,expand_ice/1]).
@@ -180,3 +180,15 @@ valid_descriptor(_) -> false.
 %% The capture device's own rate: streams are never converted before playback.
 %% The standard rates a FLAC frame header names.
 rate(R) -> lists:member(R,[8000,16000,22050,24000,32000,44100,48000,88200,96000,176400,192000]).
+
+%% Stream setup between two Devices names a stream by its source key and the
+%% publication's incarnation: several publications can share one source key
+%% (every Device's broadcast has the same source key), and one relay can serve
+%% a listener more than one of them.
+wire(Key,Inc) when is_binary(Key),is_binary(Inc) -> <<Key/binary,$@,Inc/binary>>.
+unwire(Wire) ->
+    Size=byte_size(Wire)-33,
+    case Wire of
+        <<Key:Size/binary,$@,Inc:32/binary>> when Size>0 -> {Key,Inc};
+        _ -> {Wire,<<>>}
+    end.

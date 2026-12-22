@@ -14,18 +14,15 @@ the top of the repository: `native/audio_engine/` (C++) and `services/reception/
 | Folder | Holds |
 | --- | --- |
 | `src/` (top) | the Device runtime itself: the application, root supervisor, runtime start |
-| `audio/engine/` | owner of the native engine port, ICE configuration |
-| `audio/streams/` | the OTP side of audio streams: supervisor, publications and capture, subscriptions, stream setup, stream format |
-| `audio/diagnostics/` | audio observations for monitors and chat: engine and clock projections, levels |
-| `network/protocol/` | how messages are formed, sent and received: COSE framing, JSON, wire IDs, direct ICE paths |
-| `network/gossip/` | how messages behave: records, rules, forward-once river, join and leave, chat |
-| `network/reception/` | this Device's Reception connections and routing |
-| `network/invitation/` | invitation links and one link's namespace: the link, this Device in one Session, Session records, scope, open Sessions, supervisors |
-| `network/authentication/` | who wrote a message and whether it holds the link: Device key, invitation key, join certificates, envelope key |
-| `device/` | this Device's own resources: handler and audio Worker, label, execution checks, playback control, the UI snapshot |
-| `device/configuration/` | what every Device restores at start: settings, checkpoints, consent and request policies, remembered Sessions |
-| `device/clock/` | UTC per Device, the monotonic mapping, SNTP, Response time |
-| `device/requests/` | approvals, reads of one Device, privileges |
+| `base/` | configuration, authentication, protocol helpers and scoped state |
+| `time/` | UTC, SNTP and clock mapping |
+| `network/` | ICE paths, network changes, local IP and Reception connections |
+| `session/` | Session lifecycle, invitations, neighbours, chat and Session operations |
+| `session/gossip/` | signed records, forwarding and repair |
+| `session/requests/` | approvals, privileges and reads |
+| `streams/` | routing, stream setup and Response time |
+| `audio/` | engine, capture, playback, calibration and diagnostics |
+| `device/` | Device resources, Session handler and snapshots |
 | `device/monitoring/` | every Device can monitor: monitor, inspection, counters, crash notices |
 | `bridge/` | between the BEAM and the app around it: JSON bridges (Mac stdio, iOS loopback), the Device API, pushed views; `platforms/` the native side (iOS in-process BEAM, identity storage). The browser's bridge is `src/webapp/` |
 | `cli/` | the command-line Device: launcher and its Erlang modules |

@@ -264,7 +264,7 @@ close(Peer,#{paths := Paths,agents := Agents}=S,Notify) ->
             unlink(Agent),stop(Agent),
             ets:delete(table(),Peer),ets:delete(table(),{setup,Peer}),
             ets:delete(table(),{neighbour,Peer}),ets:delete(table(),{route,Peer}),
-            ba_gossip:path_closed(Peer),
+            (ba_settings:component(network_events)):path_closed(Peer),
             [notify_session({path_down,Peer}) || Notify],
             S#{paths := Rest,agents := maps:remove(Agent,Agents)};
         error -> S
@@ -340,7 +340,7 @@ unavailable(Peer,Path) ->
 promise(Peer,#{local := U,pwd := P,candidates := Cs}=Path) ->
     Numbered=maps:from_list([{integer_to_binary(N),C} || {N,C} <- lists:zip(lists:seq(1,length(Cs)),Cs)]),
     To=case maps:get(remote,Path,undefined) of {R,_} -> R;undefined -> null end,
-    ba_gossip:path(Peer,#{<<"ufrag">> => U,<<"pwd">> => P,<<"candidates">> => Numbered,<<"to">> => To},maps:get(via,Path)).
+    (ba_settings:component(network_events)):path(Peer,#{<<"ufrag">> => U,<<"pwd">> => P,<<"candidates">> => Numbered,<<"to">> => To},maps:get(via,Path)).
 
 %% Gathering ends with this side's promise. The agent may connect before
 %% that (the controlled side takes an offer while it still gathers), so it
@@ -370,10 +370,7 @@ event(Peer,{connection_state_change,_},#{state := connected}=Path,S) ->
     put_path(Peer,(unavailable(Peer,Path))#{state := checking},S);
 %% Data stays on the ICE datagram path.
 event(Peer,{data,Sealed},#{agent := Agent,state := State,received := N}=Path,S) ->
-    case ba_session_scope:whereis(ba_gossip) of
-        undefined -> ok;
-        Gossip -> Gossip ! {datagram,Peer,Sealed}
-    end,
+    (ba_settings:component(network_events)):datagram(Peer,Sealed),
     Next=case State of
         connected ->
             ets:insert(table(),{Peer,Agent}),
@@ -409,10 +406,8 @@ candidate_rank(C) ->
     {Rank,-Priority}.
 
 put_path(Peer,Path,#{paths := Paths}=S) -> S#{paths := Paths#{Peer => Path}}.
-notify_session(Message) ->
-    [Pid ! Message || Pid <- [ba_session_scope:whereis(ba_session)],is_pid(Pid)],ok.
-greet(Peer) ->
-    [Pid ! {path_connected,Peer} || Pid <- [ba_session_scope:whereis(ba_gossip)],is_pid(Pid)],ok.
+notify_session(Message) -> (ba_settings:component(network_events)):notify_session(Message).
+greet(Peer) -> (ba_settings:component(network_events)):greet(Peer).
 
 ice_options() ->
     Options=ba_settings:app(direct_ice_options,[]),
@@ -421,7 +416,7 @@ ice_options() ->
         _ -> [{if_discovery_module,ba_local_ip}|proplists:delete(if_discovery_module,Options)]
     end.
 
-%% The same STUN and TURN servers the audio engine uses (ba_stream_route). A
+%% The same STUN and TURN servers the audio engine uses (ba_stream_ice). A
 %% relay carries the path when the network allows no direct one; it is offered
 %% only to a Peer an earlier try failed with (ba_reception_sup:relay_needed/1).
 ice_servers(Peer) ->

@@ -13,7 +13,7 @@ init([]) ->
 %% A Reception's TURN relays (ba_reception_connection), replacing earlier ones.
 turn(URL,Servers) -> ets:insert(ba_turn,{URL,Servers}),ok.
 %% Every unexpired TURN relay, as #{host,port,username,password}; both audio
-%% (ba_stream_route) and gossip paths (ba_direct_path) use them.
+%% (ba_stream_ice) and gossip paths (ba_direct_path) use them.
 turn_servers() ->
     Now=erlang:system_time(second),
     try [maps:without([expires],T) || {_,Servers} <- ets:tab2list(ba_turn),#{expires := E}=T <- Servers,E>Now]

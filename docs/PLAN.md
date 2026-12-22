@@ -4,6 +4,12 @@ Updated 2026-12-22. See [progress and validation](PROGRESS.md) for completed
 work, [design](DESIGN.md) for the architecture and [CLI usage](../src/cli/README.md)
 for reproducible checks.
 
+## Network and Session operations
+
+[Layer split completed](PROGRESS.md). Next live check on the next build
+is to rejoin a Session and confirm Reception reconnect, direct paths,
+chat and rename propagation after a network change.
+
 ## Process ownership — 2026-12-22
 
 [Device audio ownership](OTP_OWNERSHIP.md) and Session isolation are
@@ -24,7 +30,9 @@ become their own OTP applications, joined in one release:
 | Part | Owns |
 |---|---|
 | **base** | settings, configuration, encoding, signing helpers, scope |
-| **session** | time, neighbours, reception, gossip, joining and leaving, requests |
+| **time** | UTC, SNTP and clock mapping |
+| **network** | ICE paths, local IP, network changes and Reception clients |
+| **session** | neighbour policy, gossip, joining and leaving, chat, requests and Session operations |
 | **streams** | subscriptions, publications, stream setup and routing, Response time; payload-agnostic in the end |
 | **audio** | the engine host, capture and playback, calibration, synth and analysis, later the 3D field |
 | **device** | wires the parts together on one Device: state, label, monitoring |
@@ -84,10 +92,10 @@ at a time:
      the state of this Device's streams: publications, offers, contracts,
      the published view), `ba_stream_builder` (sets up and tears down
      streams and connections, on both sides; the only part that starts
-     media workers or talks to the audio engine) and `ba_stream_organizer`
+     media workers or talks to the audio engine) and `ba_stream_routing`
      (decides: searches through neighbours, chooses the playing connection
      and the standby, defers, retries, promotes). Calls go one way: host →
-     organizer → builder, host → builder. A relay is a listener and a
+     routing → builder, host → builder. A relay is a listener and a
      provider at once; the listener's steps are the same either way.
      Then the rest of the setup and teardown moved from the host to the
      builder: which connection a worker carries, the engine's endpoint
@@ -116,8 +124,10 @@ at a time:
    worker sends the stream host (`media_signal`, `media_transport`,
    `media_input`, `media_fresh`, …).
    - Stream ideas lost their audio names: `standbys`, the `subscribe`
-     contract, `ba_stream_feed` (which connection plays) and
-     `ba_stream_route` (ICE config).
+     contract, `ba_stream_route` (which connection plays) and
+     `ba_stream_ice` (ICE config in network). Keep discovery and recovery
+     independent of `ba_stream_routing_optimizer`. Next, measure duplicate
+     coverage and standby promotion under live load before changing policy.
    - Messages that crossed layers by name are events now. The clock notifies
      `clock_ready` and the host subscribes. Gossip replays any topic prefix
      on request.

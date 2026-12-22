@@ -10,7 +10,7 @@
 %% The published sections a report is made of (changed_fields/1).
 -define(SECTIONS,[ba_membership_state,ba_direct_path_state,ba_gossip_graph_state,ba_rating_state,
                   ba_clock_graph_state,ba_stream_host_state,ba_audio_connection_stats,ba_audio_handler_state]).
--define(SPEAKER_COUNTERS,[<<"ssrc">>,<<"packets">>,<<"late">>,<<"missing_frames">>,<<"jumps">>,
+-define(SPEAKER_COUNTERS,[<<"ssrc">>,<<"packets">>,<<"late">>,<<"late_share">>,<<"missing_frames">>,<<"jumps">>,
                           <<"longest_run_ms">>,<<"retry_requests">>,<<"recovered">>,<<"standby_recovered">>,
                           <<"primary_changes">>]).
 -define(CAPTURE_COUNTERS,[<<"ssrc">>,<<"sent">>,<<"send_errors">>,<<"overruns">>,<<"jumps">>,<<"retransmits">>]).
@@ -90,12 +90,10 @@ reported_levels(Graph) ->
             mark_late(maps:get(<<"levels">>,Audio,#{}),maps:get(<<"speakers">>,Audio,[]))
         end,maps:get(devices,Graph,#{}))).
 
-%% A speaker that gets more late packets than it plays is silent for that
+%% A speaker that now gets more late packets than it plays is silent for that
 %% reason: flag it so the monitor and UI say so instead of showing -96 dB.
 mark_late(Levels,Speakers) ->
-    Late=lists:sum([L || #{<<"late">> := L} <- Speakers,is_integer(L)]),
-    Played=lists:sum([P || #{<<"packets">> := P} <- Speakers,is_integer(P)]),
-    case Late>0 andalso Late>Played of
+    case lists:any(fun(Speaker) -> maps:get(<<"late_share">>,Speaker,0)>50 end,Speakers) of
         true -> Levels#{<<"speaker">> => (maps:get(<<"speaker">>,Levels,#{}))#{<<"late">> => true}};
         false -> Levels
     end.
@@ -289,7 +287,7 @@ changed_at_us() ->
 
 %% This Device's usable IPv4 LAN addresses (the ones audio connections use).
 addresses() ->
-    lists:sublist([list_to_binary(inet:ntoa(A)) || {_,_,_,_}=A <- ba_stream_route:interfaces()],4).
+    lists:sublist([list_to_binary(inet:ntoa(A)) || {_,_,_,_}=A <- ba_stream_ice:interfaces()],4).
 
 %% A publication changes only its own report fields. All reads below are
 %% sections already in the Device mirror, never calls to operational owners.

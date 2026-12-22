@@ -2,10 +2,10 @@
 %% Device's streams and serves the rest of the Device. It receives every
 %% message about streams and hands the work to two parts:
 %%   ba_stream_builder   sets up and tears down streams and connections;
-%%   ba_stream_organizer decides which connections a stream should have:
+%%   ba_stream_routing decides which connections a stream should have:
 %%                       searching through neighbours, choosing, retrying,
 %%                       promoting a standby. It calls the builder.
-%% Calls go one way: host -> organizer -> builder, and host -> builder.
+%% Calls go one way: host -> routing -> builder, and host -> builder.
 %% Media is the native engine only; audio never passes through this process.
 %%
 %% Here: the public calls, the message dispatch, publications (this Device's
@@ -118,7 +118,7 @@ queue(#{queued := true}=S) -> S;
 queue(S) -> self() ! reconcile,S#{queued => true}.
 
 changed(S,Next0) ->
-    Next=ba_stream_organizer:refresh_feed_paths(Next0),
+    Next=ba_stream_routing:refresh_feed_paths(Next0),
     %% Publish before waking automation: its first read must see this change.
     [publish(Next) || S=/=Next],
     notify(S,Next),
@@ -186,7 +186,7 @@ on_call({subscribe,Peer,Key,channel},_,#{subscriptions := Items,offers := Offers
         {false,{ok,O},{ok,Session}} ->
             I = ba_subscription:new(Session,Peer,O,channel),Id = maps:get(id,I),
             Next = persist(S#{subscriptions := Items#{Id => waiting(I)}}),
-            {reply,{ok,Id},ba_stream_organizer:restore_one(Id,Next)};
+            {reply,{ok,Id},ba_stream_routing:restore_one(Id,Next)};
         {true,_,_} -> {reply,{error,already_subscribed},S};
         _ -> {reply,{error,source_unavailable},S}
     end;
@@ -231,7 +231,7 @@ on_info(payload_ready,S) -> {noreply,queue(ba_stream_routing:reset(S))};
 on_info({media_input,Pid,Ssrc,Conn,Peer},S) ->
     case ba_stream_builder:connection_of(Pid,S) of
         {receiver,_,#{intent := #{source_key := Key},attempt := Attempt}=R} ->
-            Target={Peer,ba_stream_routing:wire(Key,maps:get(incarnation,R,<<>>)),Attempt},
+            Target={Peer,ba_stream_format:wire(Key,maps:get(incarnation,R,<<>>)),Attempt},
             case maps:find(initially_held,R) of
                 {ok,Held} -> {noreply,ba_stream_routing:track(Pid,Ssrc,Conn,Target,Held,S)};
                 error -> {noreply,ba_stream_routing:track(Pid,Ssrc,Conn,Target,S)}
@@ -254,7 +254,7 @@ on_info({ba_audio_engine,Engine,#{event := <<"input_source">>,ssrc := Ssrc,conn 
         false -> {noreply,S}
     end;
 on_info({media_fresh,Pid,Fresh},S) when is_boolean(Fresh) ->
-    {noreply,ba_stream_organizer:set_fresh(Pid,Fresh,S)};
+    {noreply,ba_stream_routing:set_fresh(Pid,Fresh,S)};
 on_info(probe_feeds,S) ->
     {noreply,ba_stream_routing:probe(S)};
 on_info(retry_pending_listeners,S) ->
@@ -263,7 +263,7 @@ on_info({published_state,_,clock_ready,_},#{lapses := Lapses}=S) ->
     %% Resume can change the relationship between UTC and monotonic time.
     {noreply,queue(lists:foldl(fun publication_lapse/2,S,maps:keys(Lapses)))};
 on_info(response_time_ready,S) -> {noreply,queue(maps:remove(activity,S))};
-on_info({gossip_processed,Search,At},S) -> {noreply,ba_stream_organizer:searched(Search,At,S)};
+on_info({gossip_processed,Search,At},S) -> {noreply,ba_stream_routing:searched(Search,At,S)};
 %% A stream setup record addressed to this Device (ba_gossip:direct/3); an
 %% older one than already seen from that Device about that source is late.
 on_info({stream_setup,Peer,Rev,{Kind,Key,V}},S) ->
@@ -277,7 +277,7 @@ on_info({stream_setup,Peer,Rev,{Kind,Key,V}},S) ->
                 stream ->
                     case ba_stream_builder:answered(Peer,Key,V,Next) of
                         {ok,Answered} -> Answered;
-                        {refused,Id,From,Reason,Role,Closed} -> ba_stream_organizer:refused(Id,From,Reason,Role,Closed)
+                        {refused,Id,From,Reason,Role,Closed} -> ba_stream_routing:refused(Id,From,Reason,Role,Closed)
                     end;
                 flow ->
                     ba_stream_routing:received_flow(Peer,Key,V,maps:get(providers,Next)),
@@ -285,8 +285,8 @@ on_info({stream_setup,Peer,Rev,{Kind,Key,V}},S) ->
                 observation ->
                     ba_stream_routing:received_observation(Peer,Key,V,maps:get(providers,Next)),
                     Next;
-                seek -> ba_stream_organizer:sought(Peer,Key,V,Next);
-                feed -> ba_stream_organizer:fed(Peer,Key,V,Next)
+                seek -> ba_stream_routing:sought(Peer,Key,V,Next);
+                feed -> ba_stream_routing:fed(Peer,Key,V,Next)
             end}
     end;
 %% Workers push bounded topology changes; graph readers use the published copy.
@@ -300,7 +300,7 @@ on_info({media_signal,Pid,P},S) ->
     end;
 on_info({media_transport,Pid,open},S) ->
     case ba_stream_builder:connection_of(Pid,S) of
-        {receiver,{path,Id,Peer},R} -> {noreply,ba_stream_organizer:standby_opened(Id,Peer,R,S)};
+        {receiver,{path,Id,Peer},R} -> {noreply,ba_stream_routing:standby_opened(Id,Peer,R,S)};
         {receiver,Id,R} -> {noreply,ba_stream_builder:opened(Id,R,S)};
         {provider,_,_} -> {noreply,S};
         none -> {noreply,reject(S)}
@@ -322,11 +322,11 @@ on_info({publication_state,Pid,B},#{sources := Sources} = S) ->
         _ -> {noreply,reject(S)}
     end;
 on_info({retry_standby,Id,Peer},S) ->
-    {noreply,queue(ba_stream_organizer:retry_due(Id,Peer,S))};
+    {noreply,queue(ba_stream_routing:retry_due(Id,Peer,S))};
 on_info({'DOWN',Ref,process,Pid,Reason},S) ->
     Next = case ba_stream_builder:connection_of(Pid,S) of
-        {receiver,{path,Id,Peer},_} -> ba_stream_organizer:standby_down(Id,Peer,Reason,S);
-        {receiver,Id,R} -> ba_stream_organizer:connection_down(Id,R,Reason,S);
+        {receiver,{path,Id,Peer},_} -> ba_stream_routing:standby_down(Id,Peer,Reason,S);
+        {receiver,Id,R} -> ba_stream_routing:connection_down(Id,R,Reason,S);
         {provider,Key,R} -> ba_stream_builder:provider_down(Key,R,Reason,S);
         none -> S
     end,
@@ -358,8 +358,8 @@ reconcile(S) ->
         (Key,At,Acc) when is_integer(At),At=<Now -> publication_lapse(Key,Acc);
         (_,_,Acc) -> Acc
     end,S,Lapses),
-    Recovered=ba_stream_organizer:restore_due(Now,ba_stream_builder:resend(Checked)),
-    Routed=ba_stream_organizer:send_due_seeks(ba_stream_organizer:sync_neighbours(Recovered),Now),
+    Recovered=ba_stream_routing:restore_due(Now,ba_stream_builder:resend(Checked)),
+    Routed=ba_stream_routing:send_due_seeks(ba_stream_routing:sync_neighbours(Recovered),Now),
     schedule(ba_stream_builder:hold_output(report_activity(Routed))).
 
 schedule(#{subscriptions := Subs,lapses := Lapses}=S) ->
@@ -369,7 +369,7 @@ schedule(#{subscriptions := Subs,lapses := Lapses}=S) ->
     Now=now_ms(),
     %% A past-due restore that did not start is waiting for a prerequisite
     %% (e.g. a custom clock adapter without a readiness event).
-    Retries=[case At=<Now of true -> Now+?BLOCKED_RETRY_MS;false -> At end || {_,At} <- ba_stream_organizer:restores(S)],
+    Retries=[case At=<Now of true -> Now+?BLOCKED_RETRY_MS;false -> At end || {_,At} <- ba_stream_routing:restores(S)],
     Searches=maps:values(maps:get(searches,S,#{})),
     Seeks=[At || #{pending := [_|_],next := At} <- Searches,is_integer(At)],
     SeekRetries=[At || #{pending := [],retry := At} <- Searches],
@@ -538,7 +538,7 @@ snapshot_view(S) ->
     Providers=maps:get(providers,S),
     Inc=case active_broadcast(S) of undefined -> null;Active -> Active end,
     #{broadcast_incarnation => Inc,subscriptions => Subs,offers => Offers,publications => map_size(maps:get(sources,S)),
-      providers => map_size(Providers),provider_status => [#{peer => P,source => element(1,ba_stream_routing:unwire(K))} || {P,K} <- maps:keys(Providers)],
+      providers => map_size(Providers),provider_status => [#{peer => P,source => element(1,ba_stream_format:unwire(K))} || {P,K} <- maps:keys(Providers)],
       rejected => maps:get(rejected,S),suspended => maps:get(suspended,S),diagnostics => ba_diagnostics:view(S),
       input_paths => input_paths(S),route_decisions => maps:get(route_decisions,S,#{})}.
 
@@ -546,7 +546,7 @@ input_paths(S) ->
     [#{ssrc => Ssrc,conn => Conn,peer => Peer,path => Path} ||
         {Pid,{Ssrc,Conn,{Peer,Wire,_},_}} <- maps:to_list(maps:get(route_inputs,S,#{})),
         {receiver,_,#{intent := #{device := Origin},incarnation := Inc}} <- [ba_stream_builder:connection_of(Pid,S)],
-        {Key,_} <- [ba_stream_routing:unwire(Wire)],
+        {Key,_} <- [ba_stream_format:unwire(Wire)],
         Known <- [maps:get({Origin,Key,Inc},maps:get(peer_paths,S,#{}),#{})],
         Path <- [maps:get(Peer,Known,case Peer=:=Origin of true -> [Origin];false -> [] end)]].
 

@@ -277,10 +277,10 @@ endpoint(Role,Peer,Attempt,Held,Sent) ->
 
 late_speaker_is_flagged_in_the_reported_levels_test() ->
     Level=#{<<"peak_db">> => -96.0,<<"rms_db">> => -96.0,<<"meter_age_ms">> => 200},
-    Device=fun(Late,Packets) -> #{<<"audio">> => #{<<"levels">> => #{<<"speaker">> => Level},
-        <<"speakers">> => [#{<<"late">> => Late,<<"packets">> => Packets}]}} end,
-    Levels=ba_connection_map:reported_levels(#{devices => #{<<"phone">> => Device(49408,0),<<"mac">> => Device(0,8000),
-                                                           <<"mostly_played">> => Device(30,8000)}}),
+    Device=fun(Late,Packets,Share) -> #{<<"audio">> => #{<<"levels">> => #{<<"speaker">> => Level},
+        <<"speakers">> => [#{<<"late">> => Late,<<"packets">> => Packets,<<"late_share">> => Share}]}} end,
+    Levels=ba_connection_map:reported_levels(#{devices => #{<<"phone">> => Device(49408,8000,100),<<"mac">> => Device(0,8000,0),
+                                                           <<"recovered">> => Device(49408,100,0)}}),
     ?assertMatch(#{<<"speaker">> := #{<<"late">> := true,<<"peak_db">> := -96.0}},maps:get(<<"phone">>,Levels)),
     ?assertEqual(false,maps:is_key(<<"late">>,maps:get(<<"speaker">>,maps:get(<<"mac">>,Levels)))),
-    ?assertEqual(false,maps:is_key(<<"late">>,maps:get(<<"speaker">>,maps:get(<<"mostly_played">>,Levels)))).
+    ?assertEqual(false,maps:is_key(<<"late">>,maps:get(<<"speaker">>,maps:get(<<"recovered">>,Levels)))).

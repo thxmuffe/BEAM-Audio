@@ -110,7 +110,7 @@ acknowledgement. Media never travels through this WebSocket protocol.
 The current source of exact operations/bounds is
 [ba_reception_sessions](../services/reception/erlang/ba_reception_sessions.erl)
 and the [service guide](../services/reception/README.md). Client integration is
-in src/session/reception. Ordinary client features must not require changing
+in src/network/reception. Ordinary client features must not require changing
 the public service or making it interpret application messages.
 
 ### Connection cost and the TURN relay
@@ -191,10 +191,10 @@ not explained in the code or design are marked **rationale unrecorded**.
 | Reception lookup | 3 s | Bounds one lookup response. Exact value's rationale is unrecorded. |
 | Reception connection | 5 s DNS/connect/TLS; 10 s handshake | Bound connection setup; retries use exponential backoff from 500 ms to 10 s plus up to 250 ms jitter. See [Reception boundary](#4-reception-boundary). |
 
-Source: [neighbour discovery](../src/session/neighbours/ba_neighbours.erl),
-[direct path](../src/session/neighbours/ba_direct_path.erl),
+Source: [neighbour discovery](../src/session/ba_neighbours.erl),
+[direct path](../src/network/ba_direct_path.erl),
 [gossip](../src/session/gossip/ba_gossip.erl), and
-[Reception connection](../src/session/reception/ba_reception_connection.erl).
+[Reception connection](../src/network/reception/ba_reception_connection.erl).
 
 ### Reads and graph collection
 

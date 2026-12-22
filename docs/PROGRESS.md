@@ -1,5 +1,52 @@
 # Current implementation and validation
 
+## The web app has no command line — 2026-12-22
+
+`beamaudio --ui` is the one way to start the web app. Removed
+`ba_device_web_cli` and the launchers that only served it, `src/webapp/run.sh` and
+`run-windows.py`; with them went their `--preview`, `--device-record` and
+DPAPI Device slots. The packaged Windows app still needs its own start: its host,
+`os_windows_host`, now starts the Device and the web service, opens the app
+window and stops the Device when that window closes.
+
+Checked: compiled with warnings as errors, 9 web service tests, dependency check.
+On a Mac with a stand-in browser, the host served its page, kept the identity
+seed from the browser, stopped cleanly when it closed and reported a failed one.
+Not checked: anything on Windows, including `launcher.c`, which was not compiled.
+
+## LATE shows what happens now — 2026-12-22
+
+LATE compared totals since the stream began, so it stayed on long after playback
+recovered. The engine's owner now adds `late_share` to each speaker: the percentage
+of packets that came late since the last push, a second ago. LATE shows above 50.
+Reports carry the new field and older builds reject them, so rebuild all Devices
+together. Checked: 51 focused EUnit tests. No live audio test.
+
+## Stream routing
+
+The former organizer handled essential discovery, selection and recovery.
+These now belong to ba_stream_routing. The former feed tracked inputs for
+one publication and decided when to hold redundant copies. ba_stream_route
+now maintains that state and applies decisions. ba_stream_routing_optimizer
+only proposes holds. ICE moved to network/ba_stream_ice. Stream keys and
+addressed sends moved to ba_stream_format and ba_stream_gossip.
+
+Compiled with warnings as errors. Dependency check passed. 36 focused EUnit
+tests passed, including disabled optimization. With the optimizer absent
+from the VM code path, 19 host and supervisor tests passed and duplicate
+observations left both inputs active. No live audio test.
+
+## Network and Session operations
+
+Moved transport and UTC code into network and time. The Session adapter
+handles signalling, event delivery and exclusion policy. Existing process
+scopes and supervision order remain unchanged. Session operations now
+resolve, validate and rename the Session. Records handle revisions.
+
+Production compilation and the dependency check passed with 130 modules
+in nine parts and zero upward calls. All 46 focused EUnit checks passed.
+No live reconnect test, packaging or deployment.
+
 ## Device-local Session calibration and placement
 
 Each Device saves its own measurement, role, optional XYZ position and

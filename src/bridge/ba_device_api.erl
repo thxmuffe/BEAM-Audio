@@ -334,7 +334,7 @@ command(ui_set,#{<<"key">> := <<"ai_provider">>,<<"value">> := P}) ->
     end;
 
 %% Sessions (list_sessions, new_session and close_session are ba_sessions')
-command(rename_session,#{<<"name">> := Name}) -> ba_session_records:rename(Name);
+command(rename_session,#{<<"name">> := Name}) -> ba_session_operations:rename(Name);
 command(invitation,_) -> remember_link(ba_session:invite(null));
 command(join_session,#{<<"invitation">> := Link}=R) ->
     case ba_join:join(Link,maps:get(<<"reception">>,R,undefined)) of

@@ -2,10 +2,10 @@
 
 How a Device with an invitation link becomes a member and finds its
 neighbours. Message layers and keys are in [PROTOCOLS.md](../PROTOCOLS.md).
-Code: [ba_join](../../src/session/gossip/ba_join.erl),
-[ba_session](../../src/session/membership/ba_session.erl),
-[ba_neighbours](../../src/session/neighbours/ba_neighbours.erl),
-[ba_direct_path](../../src/session/neighbours/ba_direct_path.erl).
+Code: [ba_join](../../src/session/ba_join.erl),
+[ba_session](../../src/session/ba_session.erl),
+[ba_neighbours](../../src/session/ba_neighbours.erl),
+[ba_direct_path](../../src/network/ba_direct_path.erl).
 
 ## What a Device needs
 

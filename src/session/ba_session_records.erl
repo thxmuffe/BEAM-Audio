@@ -4,11 +4,8 @@
 %% functions on a state map run inside this Device's Session process
 %% (ba_session), which owns the state.
 -module(ba_session_records).
--export([rename/1,write/3,setting/2,name/1,valid_name/1]).
+-export([write/3,setting/2]).
 
-rename(Name) -> gen_server:call(ba_session_scope:ref(ba_session),{rename,Name}).
-
-%% ---- Inside the Session process -----------------------------------------------------------
 %% A grant holder writes a setting as a Session record. Gossip stores it a
 %% moment later, so this Device reads its own latest write until gossip holds
 %% that revision or a newer one from anyone.
@@ -30,7 +27,3 @@ setting(Topic,#{session := Session,settings := Settings}) ->
         {#{revision := Rev,value := V},error} -> {Rev,V};
         {undefined,error} -> undefined
     end.
-%% The newest name record, else the name last known (or the link's).
-name(#{name := Name}=S) ->
-    case setting(<<"session_name">>,S) of {_,#{<<"name">> := N}} -> N;undefined -> Name end.
-valid_name(Name) -> is_binary(Name) andalso byte_size(Name)>0 andalso byte_size(Name)=<128 andalso is_list(unicode:characters_to_list(Name)).

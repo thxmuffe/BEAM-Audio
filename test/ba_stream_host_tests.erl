@@ -31,7 +31,7 @@ published_connections_do_not_wait_for_media_workers_test() ->
 waiting_neighbours_cannot_confirm_without_fresh_audio_test() ->
     A=binary:copy(<<"A">>,64),B=binary:copy(<<"B">>,64),C=binary:copy(<<"C">>,64),
     Key= <<"music">>,Inc=binary:copy(<<"1">>,32),Search=binary:copy(<<"2">>,32),
-    Wire=ba_stream_routing:wire(Key,Inc),FeedTopic= <<"feed:",Wire/binary>>,
+    Wire=ba_stream_format:wire(Key,Inc),FeedTopic= <<"feed:",Wire/binary>>,
     Worker=spawn(fun() -> receive stop -> ok end end),
     Intent=#{device => A,source_key => Key,playing => false},
     Sub=#{intent => Intent,upstream => B,incarnation => Inc,descriptor => #{},
@@ -39,7 +39,7 @@ waiting_neighbours_cannot_confirm_without_fresh_audio_test() ->
     Self=binary:copy(<<"D">>,64),
     S=#{self_id => Self,offers => #{},sources => #{},subscriptions => #{sub => Sub},providers => #{},
         route_inputs => #{Worker => {1,1,{B,Wire,Search},false}},active_inputs => #{1 => 1},
-        feeds => #{{stream,1} => ba_stream_feed:new(1)},
+        feeds => #{{stream,1} => ba_stream_route:new(1)},
         peer_paths => #{{A,Key,Inc} => #{B => [A,B]}},
         contracts => #{{publish,C,Key} => #{id => Search,revision => 1}}},
     true=register(ba_gossip,self()),
@@ -113,8 +113,8 @@ listener_waits_for_a_source_and_can_withdraw_test() ->
 listener_can_ask_one_peer_for_two_publications_with_the_same_source_key_test() ->
     Peer=binary:copy(<<"A">>,64),Key= <<"default-output">>,
     Inc1=binary:copy(<<"1">>,32),Inc2=binary:copy(<<"2">>,32),
-    W1=ba_stream_routing:wire(Key,Inc1),W2=ba_stream_routing:wire(Key,Inc2),
-    ?assertEqual({Key,Inc1},ba_stream_routing:unwire(W1)),
+    W1=ba_stream_format:wire(Key,Inc1),W2=ba_stream_format:wire(Key,Inc2),
+    ?assertEqual({Key,Inc1},ba_stream_format:unwire(W1)),
     S=#{offers => #{},sources => #{},subscriptions => #{},providers => #{},
         contracts => #{{publish,Peer,Key} => #{id => Inc1,revision => 1}}},
     Ask=fun(Inc,Attempt) -> #{<<"incarnation">> => Inc,<<"attempt">> => binary:copy(Attempt,32)} end,
@@ -138,7 +138,7 @@ capacity_refusal_sends_the_listener_to_another_neighbour_test() ->
     true=register(ba_gossip,self()),
     try
         Refusal=ba_stream_format:refused(Attempt,<<"capacity">>),
-        {noreply,S1}=ba_stream_host:handle_info({stream_setup,B,1,{stream,ba_stream_routing:wire(Key,Inc),Refusal}},S),
+        {noreply,S1}=ba_stream_host:handle_info({stream_setup,B,1,{stream,ba_stream_format:wire(Key,Inc),Refusal}},S),
         ?assertMatch(#{refused := #{{sub,B} := _}},S1),
         Until=maps:get({sub,B},maps:get(refused,S1)),
         ?assert(Until>erlang:monotonic_time(millisecond))
@@ -291,7 +291,7 @@ backup_path_must_not_depend_on_receiver_test() ->
 promotion_replaces_stale_source_and_prunes_circular_input_test() ->
     [Origin,B,C,Self]=[binary:copy(<<X>>,64) || X <- "ABCD"],
     Inc=binary:copy(<<"1">>,32),Key= <<"music">>,Pub={Origin,Key,Inc},
-    Wire=ba_stream_routing:wire(Key,Inc),
+    Wire=ba_stream_format:wire(Key,Inc),
     Worker=spawn(fun() -> receive stop -> ok end end),
     Intent=#{device => Origin,source_key => Key,playing => false},
     First=#{intent => Intent,incarnation => Inc,upstream => B,state => active,
@@ -304,18 +304,18 @@ promotion_replaces_stale_source_and_prunes_circular_input_test() ->
         peer_paths => #{Pub => #{B => [Origin,B],C => [Origin,C]}}},
     true=register(ba_gossip,self()),
     try
-        ?assertEqual([Origin,C,Self],ba_stream_organizer:source_path(Pub,S)),
+        ?assertEqual([Origin,C,Self],ba_stream_routing:source_path(Pub,S)),
         Loop=S#{peer_paths := #{Pub => #{B => [Origin,Self,B],C => [Origin,C]}}},
-        Next=ba_stream_organizer:prune_inputs(sub,First,Pub,[B,C],Loop),
+        Next=ba_stream_routing:prune_inputs(sub,First,Pub,[B,C],Loop),
         ?assertMatch(#{subscriptions := #{sub := #{media := Worker,upstream := C}}},Next),
         ?assertEqual(#{},maps:get(standbys,Next)),
-        ?assertEqual([Origin,C,Self],ba_stream_organizer:source_path(Pub,Next)),
+        ?assertEqual([Origin,C,Self],ba_stream_routing:source_path(Pub,Next)),
         receive {'$gen_cast',{direct,B,_,null}} -> ok after 100 -> error(loop_not_withdrawn) end,
         receive {'$gen_cast',close} -> ok after 100 -> error(loop_not_closed) end
     after unregister(ba_gossip),Worker ! stop end.
 
 prefer_another_provider_after_setup_timeout_test() ->
-    S=ba_stream_organizer:after_exit(sub,b,engine_setup_timeout,#{}),
-    ?assertEqual([c,d,b],ba_stream_organizer:prioritize(sub,[b,c,d],S)),
-    ?assertEqual([b],ba_stream_organizer:prioritize(sub,[b],S)),
-    ?assertEqual([b,c],ba_stream_organizer:prioritize(other,[b,c],S)).
+    S=ba_stream_routing:after_exit(sub,b,engine_setup_timeout,#{}),
+    ?assertEqual([c,d,b],ba_stream_routing:prioritize(sub,[b,c,d],S)),
+    ?assertEqual([b],ba_stream_routing:prioritize(sub,[b],S)),
+    ?assertEqual([b,c],ba_stream_routing:prioritize(other,[b,c],S)).

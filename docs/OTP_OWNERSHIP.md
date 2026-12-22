@@ -123,7 +123,7 @@ The focused run (including recovery, consent, views and join/restore checks)
 passed 23 tests. Already-dispatched operations are not transactions and are not
 rolled back; existing supervision still owns the actual neighbour/media workers.
 
-Source: src/session/membership/ba_sessions.erl; tests in
+Source: src/session/ba_sessions.erl; tests in
  test/ba_device_recovery_tests.erl.
 
 ## Ownership that is already clear
