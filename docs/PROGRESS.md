@@ -1,5 +1,23 @@
 # Current implementation and validation
 
+## Invite the Devices of another Session — 2026-12-22
+
+- The Invite page asks the current Session's Devices to another Session that is on:
+  after a confirmation, that Session's link goes to the current Session's chat as an
+  ordinary message, and nowhere else. The page shows any chat message with a
+  `beamaudio:` link under the bell (Join, Dismiss) for an hour, unless this Device
+  is in that Session or was after it was sent. No new record or message format.
+- Checked with web and browser tests, and between two real test Devices.
+
+## Colours with one meaning, and one Session on Home — 2026-12-22
+
+- Red: everyone will get this. Green: I will get this. Grey: no activity. The app
+  and the monitor follow it, silence (-96 dB) included. Errors stay red.
+- Home shows one Session with its switch; with none known, the switch creates one
+  named after this Device. A Device that knows no Session opens on Home. All
+  Sessions are behind the wave button, first among this Device's buttons.
+- Checked with unit, web, browser and the four Swift page tests; not in the real apps.
+
 ## Leaving at once, and controls that greyed out — 2026-12-22
 
 - Leaving always took 5 s: the audio worker outlived the engine, asked the closing
@@ -9,8 +27,8 @@
   and the page showed its Device as offline for 2 s each time. The stream has no
   idle timeout now, and the page is offline only when it cannot reconnect. In the
   native apps one failed step no longer leaves the page offline.
-- Sessions are named groups with an on/off switch, in one list on Home and behind the
-  logo in this Device's row. The Device returns only to Sessions left on; the page no
+- Sessions are named groups with an on/off switch, in one list behind the logo
+  in this Device's row. The Device returns only to Sessions left on; the page no
   longer starts the latest one. Saved Sessions keep their name (`ba_saved_sessions`).
 
 ## Commands take plain words — 2026-12-22

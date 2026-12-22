@@ -31,9 +31,8 @@ touch_does_not_create_a_session() ->
 
 %% The name is how people tell their Sessions apart, also while they are off.
 a_session_keeps_its_name() ->
-    Id=binary:copy(<<"A">>,64),Nonce=binary:copy(<<"B">>,32),
-    Link=ba_invitation:link(#{<<"authority">> => Id,<<"nonce">> => Nonce,<<"name">> => <<"Kitchen">>,
-                              <<"receptions">> => [<<"wss://example.com/reception">>]}),
+    Link=ba_invitation:link(#{<<"authority">> => binary:copy(<<"A">>,64),<<"nonce">> => binary:copy(<<"B">>,32),
+                                  <<"secret">> => binary:copy(<<"C">>,32),<<"receptions">> => [<<"wss://example.com/reception">>]}),
     {_,#{<<"session">> := Session}}=ba_invitation:parse_invitation(Link),
     Name=fun() -> #{sessions := #{Session := E}}=ba_saved_sessions:list(),maps:get(name,E,undefined) end,
     ba_saved_sessions:link(Link),

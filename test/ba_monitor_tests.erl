@@ -85,7 +85,7 @@ render_keeps_clock_details_out_of_the_console_test() ->
     ?assertMatch({match,_},re:run(Text,<<"^BEAM-Audio Monitor running\n\nTogether\nResponse time: N/A\nQuiet\n\n"
         "Device +Status +ID +Mic +Speaker +On air +Delay\n-+\n$">>)),
     Green=unicode:characters_to_binary(ba_cli_monitor:render(View,true)),
-    ?assertNotEqual(nomatch,binary:match(Green,<<27,"[32mQuiet",27,"[0m">>)),
+    ?assertNotEqual(nomatch,binary:match(Green,<<27,"[90mQuiet",27,"[0m">>)),
     Red=unicode:characters_to_binary(ba_cli_monitor:render(View#{<<"session">> := Session#{<<"activity">> := <<"on_air">>}},true)),
     ?assertNotEqual(nomatch,binary:match(Red,<<27,"[31mOn air",27,"[0m">>)),
     Empty=unicode:characters_to_binary(ba_cli_monitor:render(View#{<<"session">> := Session#{<<"activity">> := <<"empty">>}},true)),
@@ -109,7 +109,7 @@ render_missing_levels_is_not_silence_test() ->
     ?assertMatch({match,_},re:run(Text,<<"- +- +ON AIR +-\n">>)).
 
 
-render_ready_speaker_and_active_microphone_in_red_test() ->
+render_ready_speaker_in_grey_and_active_microphone_in_red_test() ->
     Audio=#{<<"speaker">> => #{<<"state">> => <<"ready">>},
             <<"microphone">> => #{<<"state">> => <<"running">>}},
     View=#{<<"session">> => #{},<<"state">> => <<"authorized">>,<<"devices">> => [
@@ -118,7 +118,7 @@ render_ready_speaker_and_active_microphone_in_red_test() ->
           <<"capabilities">> => #{<<"audio">> => Audio}}]},
     Text=unicode:characters_to_binary(ba_cli_monitor:render(View,true)),
     [?assertNotEqual(nomatch,binary:match(Text,Mark)) ||
-        Mark <- [<<27,"[31mlive">>,<<27,"[31mready">>,
+        Mark <- [<<27,"[31mlive">>,<<27,"[90mready">>,
                  <<27,"[33m+">>,<<27,"[36m", "♪"/utf8>>,<<27,"[35m", "⊘"/utf8>>]].
 
 render_fresh_peak_and_delay_in_device_row_test() ->
@@ -202,9 +202,13 @@ render_devices_in_app_order_and_opt_in_color_test() ->
     ?assertEqual(nomatch,binary:match(Plain,<<27>>)),
     Color=unicode:characters_to_binary(ba_cli_monitor:render(View,true)),
     [?assertNotEqual(nomatch,binary:match(Color,<<27,"[31m",Live/binary>>))
-     || Live <- [<<"live">>,<<"playing">>,<<"ON AIR">>]],
-    ?assertEqual(nomatch,binary:match(Color,<<27,"[32m">>)),
-    ?assertNotEqual(nomatch,binary:match(Color,<<27,"[90m">>)).
+     || Live <- [<<"live">>,<<"ON AIR">>]],
+    ?assertNotEqual(nomatch,binary:match(Color,<<27,"[32mplaying">>)),
+    ?assertNotEqual(nomatch,binary:match(Color,<<27,"[90m">>)),
+    %% Playing silence is no activity.
+    Silent=View#{<<"devices">> := [#{<<"id">> => Id,<<"name">> => Name,<<"state">> => <<"ok">>,<<"capabilities">> => #{<<"audio">> =>
+        #{<<"speaker">> => Running#{<<"peak_db">> => -96,<<"meter_age_ms">> => 20}}}}]},
+    ?assertEqual(nomatch,binary:match(unicode:characters_to_binary(ba_cli_monitor:render(Silent,true)),<<27,"[32m">>)).
 
 monitor_uses_stable_id_and_outlines_only_active_sources_test() ->
     Id=binary:copy(<<"D">>,64),

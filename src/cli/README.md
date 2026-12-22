@@ -868,11 +868,12 @@ when the command starts the Device; stop a running one first.
 
 The monitor shows the local Device at the top, then each open Session,
 its Response time, and whether it is
-**Empty** (grey), **Quiet** (green), or **On air** (red). The selected Device
+**Empty** (grey), **Quiet** (grey), or **On air** (red). The selected Device
 reports On air when it sees a broadcast, Quiet when it has a connected
 neighbour but sees no broadcast, and Empty when it has neither. Each Device takes one line with its name, status, ID, mic,
-speaker and on-air state under aligned headings. Red shows active audio and
-a speaker that is open and ready to play.
+speaker and on-air state under aligned headings. Red is
+sound everyone gets (Mic, On air), and errors. Green is sound the Device gets
+(Speaker). Grey is no activity: off, ready, or playing silence.
 Amber shows errors and waiting states. Errors can add a line. Symbols after a
 Device name show its Session privileges. `+` means grant, `♪` means permission to go on air,
 and `⊘` means permission to ban. The local header uses the first available Session.

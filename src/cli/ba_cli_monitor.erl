@@ -433,7 +433,7 @@ gossip_stats_line(#{<<"gossip_stats">> := #{<<"received">> := Total,<<"last_seco
 gossip_stats_line(_,_) -> [].
 
 session_activity(#{<<"activity">> := <<"on_air">>},Color) -> [paint("31","On air",Color),"\n"];
-session_activity(#{<<"activity">> := <<"quiet">>},Color) -> [paint("32","Quiet",Color),"\n"];
+session_activity(#{<<"activity">> := <<"quiet">>},Color) -> [paint("90","Quiet",Color),"\n"];
 session_activity(#{<<"activity">> := <<"empty">>},Color) -> [paint("90","Empty",Color),"\n"];
 session_activity(_,_) -> [].
 
@@ -521,7 +521,15 @@ device_values(Name,Status,Id,Audio,Row,Color,
               #{widths := [NameWidth,StatusWidth,IdWidth,MicWidth,SpeakerWidth,AirWidth],
                 gap := Space,delay := DelayWidth}) ->
     Mic=channel(maps:get(<<"microphone">>,Audio,#{}),"live",MicWidth),
-    Speaker=channel(maps:get(<<"speaker">>,Audio,#{}),"playing",SpeakerWidth),
+    %% As in the app: red is sound everyone gets (Mic, On air), green sound this
+    %% Device gets, grey no activity: a ready speaker, or one playing silence (-96 dB).
+    Output=maps:get(<<"speaker">>,Audio,#{}),
+    Speaker=case channel(Output,"playing",SpeakerWidth) of
+        {Level,<<"running">>} ->
+            Silent=case Output of #{<<"peak_db">> := Peak} when is_number(Peak) -> Peak=< -95.5;_ -> false end,
+            {Level,case Silent of true -> <<"ready">>;false -> <<"playing">> end};
+        Other -> Other
+    end,
     Broadcast=maps:get(<<"broadcast">>,Audio,#{}),
     {Air,AirState}=on_air(Broadcast),
     AirText=fit(meter_text(Air,Broadcast,AirWidth),AirWidth),
@@ -685,13 +693,14 @@ terminal_columns() ->
     end.
 tint(State,Text,Color) ->
     Code=case State of
+        <<"playing">> -> "32";
         <<"running">> -> "31";
         <<"error">> -> "31";
         <<"ok">> -> "0";
         <<"disabled">> -> "90";
         <<"unsupported">> -> "90";
         <<"unknown">> -> "90";
-        <<"ready">> -> "31";
+        <<"ready">> -> "90";
         <<"unavailable">> -> "90";
         _ -> "33"
     end,paint(Code,Text,Color).
