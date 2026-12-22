@@ -15,7 +15,7 @@ main(Args,Root) ->
         _ -> case ba_cli_grammar:normalize(Args) of
         Words -> case lists:member("--help",Words) of
         true -> case [A || A <- Words,A=/="--help"] of
-            [] -> io:put_chars([argparse:help(spec(Root),#{progname => "beamaudio"}),ba_cli_grammar:help()]);
+            [] -> io:put_chars(ba_cli_grammar:help());
             Command -> io:put_chars(argparse:help(spec(Root),#{progname => "beamaudio",command => Command}))
         end;
         false -> case argparse:parse(Words,spec(Root),#{progname => "beamaudio"}) of
@@ -165,7 +165,7 @@ spec(Root) ->
           "web" => Device(fun(A) ->
               R=request(one_name(A),#{<<"method">> => <<"snapshot">>}),
               case maps:get(<<"web_url">>,maps:get(<<"managed">>,R),null) of
-                  null -> fail(1,<<"This Device has no web service. Start it with --web-assets DIR.">>);
+                  null -> fail(1,<<"This Device has no web service. Start it with: beamaudio ui">>);
                   URL -> scalar(URL,A)
               end
           end,[]),
@@ -427,7 +427,7 @@ request(N,Command) ->
             {ok,Reply} -> fail(1,#{device => list_to_binary(N),error => maps:get(<<"error">>,Reply,<<"Device failed.">>)});
             %% econnrefused with a live runtime: its endpoint is busy with an earlier request.
             {error,Why} -> fail(1,#{device => list_to_binary(N),reason => iolist_to_binary(io_lib:format("~0p",[Why])),
-                error => <<"Device endpoint unavailable; runtime may have stopped. Run beamaudio --ui to reopen the web Device; if its runtime is still alive, inspect runtime.log.">>})
+                error => <<"Device endpoint unavailable; runtime may have stopped. Run beamaudio ui to reopen the web Device; if its runtime is still alive, inspect runtime.log.">>})
         end;
         {error,R} -> fail(1,#{device => list_to_binary(N),error => R})
     end.

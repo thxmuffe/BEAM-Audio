@@ -18,12 +18,27 @@ contacts_test_() ->
          file:del_dir_r(Dir)
      end,
      [fun starts_empty/0,
-      fun touch_does_not_create_a_session/0]}.
+      fun touch_does_not_create_a_session/0,
+      fun a_session_keeps_its_name/0]}.
 
 starts_empty() ->
     ?assertEqual(#{sessions => #{}}, ba_saved_sessions:list()).
 
 %% A Session not remembered is not created by a background update.
 touch_does_not_create_a_session() ->
-    ba_saved_sessions:touch(binary:copy(<<"1">>,32)),
+    ba_saved_sessions:touch(binary:copy(<<"1">>,32),<<"Kitchen">>),
     ?assertEqual(#{sessions => #{}},ba_saved_sessions:list()).
+
+%% The name is how people tell their Sessions apart, also while they are off.
+a_session_keeps_its_name() ->
+    Id=binary:copy(<<"A">>,64),Nonce=binary:copy(<<"B">>,32),
+    Link=ba_invitation:link(#{<<"authority">> => Id,<<"nonce">> => Nonce,<<"name">> => <<"Kitchen">>,
+                              <<"receptions">> => [<<"wss://example.com/reception">>]}),
+    {_,#{<<"session">> := Session}}=ba_invitation:parse_invitation(Link),
+    Name=fun() -> #{sessions := #{Session := E}}=ba_saved_sessions:list(),maps:get(name,E,undefined) end,
+    ba_saved_sessions:link(Link),
+    ?assertEqual(undefined,Name()),
+    ba_saved_sessions:touch(Session,<<"Summer house">>),
+    ba_saved_sessions:touch(Session,undefined),
+    ba_saved_sessions:link(Link),
+    ?assertEqual(<<"Summer house">>,Name()).

@@ -234,7 +234,7 @@ def main():
     for need in ("builds/CLI/ba_audio_engine", "builds/intermediates/control/default/lib/ba_device/ebin/ba_session.beam",
                  "builds/Reception/default/lib/reception/ebin/reception.app"):
         if not (ROOT / need).exists():
-            print(f"UNAVAILABLE: build missing: {need} (run ./build.sh --core and the engine build)")
+            print(f"UNAVAILABLE: build missing: {need} (run ./build.sh core and the engine build)")
             return 2
     load = load_session_load()
     stamp = time.strftime("%Y%m%d-%H%M%S")

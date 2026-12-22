@@ -320,7 +320,7 @@ only. Hardware may need a larger budget.
 
 ### Acoustic calibration and physical positions
 
-1. **Local measurement.** Keep `beamaudio --calibrate` as a standalone
+1. **Local measurement.** Keep `beamaudio calibrate` as a standalone
    diagnostic. A Mac stereo sweep with one microphone was heard and detected.
 2. **Neighbour round.** Chat `/calibrate` calibrates the typing Device's
    neighbour group, with no leader. Every member adds its ready time to the

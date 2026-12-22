@@ -1,5 +1,5 @@
 #!/bin/bash
-# Normal in-place release deployment, invoked by azure-lab.py --update.
+# Normal in-place release deployment, invoked by deploy azure update.
 # Identity, master settings, Device state and public IPs stay on the same VM.
 set -euo pipefail
 RELEASE_URL=@RELEASE_URL@

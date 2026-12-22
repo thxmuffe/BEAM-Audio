@@ -9,7 +9,7 @@ boundary and protocol; there is no duplicate custom HTTP server to maintain.
 
 ## Start it
 
-`beamaudio --ui` starts the Device with this service, or adds the service to a
+`beamaudio ui` starts the Device with this service, or adds the service to a
 running Device, and opens the browser ([CLI](../cli/README.md)). The service has no
 command line of its own. `bash src/webapp/build.sh` compiles it; that needs
 Erlang/OTP 28+ and rebar3.

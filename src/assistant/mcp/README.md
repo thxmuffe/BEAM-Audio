@@ -9,7 +9,7 @@ The MCP adapter has no listening port, AI login or provider key.
 ## Try it on macOS
 
 Use a built BEAM Audio CLI, Python 3.11 or newer, and a running CLI-managed
-Device such as the one started by `beamaudio --ui`. From the BEAM-Audio
+Device such as the one started by `beamaudio ui`. From the BEAM-Audio
 checkout, set up the adapter once.
 
 ```sh

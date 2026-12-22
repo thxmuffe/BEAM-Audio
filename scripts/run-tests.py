@@ -311,7 +311,18 @@ def main():
     regression.add_argument('--regression-size', type=int, choices=LOAD_DEVICES,
                             help='Run automatic tests plus one Session load regression')
     parser.add_argument('--match', help='Run only names containing this string; explicitly a partial run')
-    args = parser.parse_args()
+    parser.add_argument('words', nargs='*', metavar='list | all | NAME', help='the same as --list, --all and --match NAME')
+    args = parser.parse_intermixed_args()
+    for word in args.words:
+        if word in ('list', 'all'):
+            setattr(args, word, True)
+        elif word == 'help':
+            parser.print_help()
+            return 0
+        elif args.match:
+            parser.error('only one test name at a time')
+        else:
+            args.match = word
     product = args.product_root.resolve()
     if not (product/'src/Apps').is_dir():
         parser.error(f'OpenSound product checkout not found: {product}')

@@ -1,5 +1,25 @@
 # Current implementation and validation
 
+## Leaving at once, and controls that greyed out — 2026-12-22
+
+- Leaving always took 5 s: the audio worker outlived the engine, asked the closing
+  supervisor for a new one and was killed at its time limit. It now stops first
+  (`ba_join`). `cli-mix-leave-integration.py` checks it.
+- The web page's event stream was cut every 25 s by the listener's idle timeout,
+  and the page showed its Device as offline for 2 s each time. The stream has no
+  idle timeout now, and the page is offline only when it cannot reconnect. In the
+  native apps one failed step no longer leaves the page offline.
+- Sessions are named groups with an on/off switch, in one list on Home and behind the
+  logo in this Device's row. The Device returns only to Sessions left on; the page no
+  longer starts the latest one. Saved Sessions keep their name (`ba_saved_sessions`).
+
+## Commands take plain words — 2026-12-22
+
+- What to do, and to what, are words in every tool: `beamaudio stop Kitchen`,
+  `beamaudio calibrate all`, `build ui`, `deploy ios`, `deploy azure status`,
+  `testall list`. Dashes are only for optional extras; old spellings still work.
+- Bare `deploy` prints its usage. `beamspace` needs no switch.
+
 ## Friendly approves everything — 2026-12-22
 
 - Friendly now sets Approve for me and Trust everyone, so Wild did the

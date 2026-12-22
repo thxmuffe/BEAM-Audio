@@ -2,8 +2,14 @@
 set -eu
 root=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
 product=${OPENSOUND_ROOT:-"$root/../OpenSound"}
-# --ios: build the iPhone app, install it on connected iPhones and launch it.
-if [ "${1:-}" = --ios ]; then shift; exec bash "$product/src/Apps/iOS/deploy.sh" "$@"; fi
+usage='Usage: deploy ios ["iPhone XR" ..]   build the iPhone app, install it on connected iPhones and launch it
+       deploy azure status | list | update | tear | devices N | add N   the Azure lab (deploy azure help)'
+case "${1:-}" in
+  ios|--ios) shift; exec bash "$product/src/Apps/iOS/deploy.sh" "$@" ;;
+  azure) shift ;;
+  ''|help|-h|--help) echo "$usage"; exit 0 ;;
+esac
+# `deploy status` is `deploy azure status`.
 case "$(uname -s)" in
   MINGW*|MSYS*|CYGWIN*) python=python ;;
   *) python=python3 ;;

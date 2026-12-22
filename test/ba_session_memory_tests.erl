@@ -21,15 +21,15 @@ forget_removes_the_entry_test() -> fixture(fun() ->
     ?assertEqual({error,unknown_session},ba_saved_sessions:forget_session(session()))
 end).
 
-%% Settings written when Devices and names were saved lose them; only link and last remain.
-old_devices_and_names_are_dropped_test() -> fixture(fun() ->
+%% Settings written when Devices were saved lose them; the Session's name, link and last remain.
+old_devices_are_dropped_test() -> fixture(fun() ->
     Session=session(),
     ok=ba_settings:put(saved_sessions,#{sessions => #{Session => #{link => null,last => 0,devices => #{<<"x">> => member},name => <<"Old">>}},
                                         names => #{<<"x">> => <<"Old">>}}),
     gen_server:stop(ba_saved_sessions),{ok,_}=ba_saved_sessions:start_link(),
-    ?assertEqual(#{sessions => #{Session => #{link => null,last => 0}}},ba_saved_sessions:list()),
-    ba_saved_sessions:touch(Session),sync(),
-    #{sessions := #{Session := #{last := Last}}}=ba_saved_sessions:list(),
+    ?assertEqual(#{sessions => #{Session => #{link => null,last => 0,name => <<"Old">>}}},ba_saved_sessions:list()),
+    ba_saved_sessions:touch(Session,<<"New">>),sync(),
+    #{sessions := #{Session := #{last := Last,name := <<"New">>}}}=ba_saved_sessions:list(),
     ?assert(Last>0)
 end).
 
@@ -37,10 +37,10 @@ end).
 forget_survives_background_update_test() -> fixture(fun() ->
     ba_saved_sessions:link(invite()),sync(),
     ok=ba_saved_sessions:forget_session(session()),
-    ba_saved_sessions:touch(session()),sync(),
+    ba_saved_sessions:touch(session(),<<"New">>),sync(),
     ?assertNot(maps:is_key(session(),maps:get(sessions,ba_saved_sessions:list()))),
     gen_server:stop(ba_saved_sessions),{ok,_}=ba_saved_sessions:start_link(),
-    ba_saved_sessions:touch(session()),sync(),
+    ba_saved_sessions:touch(session(),<<"New">>),sync(),
     ?assert(ba_saved_sessions:forgotten(session())),
     ?assertNot(maps:is_key(session(),maps:get(sessions,ba_saved_sessions:list())))
 end).

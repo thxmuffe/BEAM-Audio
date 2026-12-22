@@ -1,14 +1,11 @@
 #!/bin/sh
 # BEAM Space: OpenSound's 3D Space view of a Device, opened on its own.
-# Starts (or reuses) the Device's web service like beamaudio --ui and opens #space.
+# Starts (or reuses) the Device's web service like beamaudio ui and opens #space.
+# Takes what `beamaudio ui` takes, such as a Device name.
 set -eu
-if [ "$#" -lt 1 ] || [ "$1" != --ui ]; then
-  echo 'Usage: beamspace --ui [beamaudio --ui options, such as --devicename Room]'
-  exit 2
-fi
-shift
+if [ "${1:-}" = --ui ]; then shift; fi
 here=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
-url=$("$here/beamaudio" --ui --no-open "$@")
+url=$("$here/beamaudio" ui "$@" --no-open)
 case "$url" in http*) ;; *) echo "$url" >&2; exit 1 ;; esac
 echo "$url/#space"
 python3 -c 'import sys,webbrowser; webbrowser.open(sys.argv[1])' "$url/#space"

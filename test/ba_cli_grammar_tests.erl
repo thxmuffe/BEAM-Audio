@@ -45,3 +45,37 @@ ui_test() ->
 yes_is_a_switch_not_a_value_test() ->
     ?assertEqual(["stop","device","--all","--yes"],n(["--all","--yes","stop"])),
     ?assertEqual(["kill","--yes","--all"],n(["--yes","--all","kill"])).
+
+%% What to do and to what are plain words (owner 2026-12-22).
+plain_words_test_() ->
+    [?_assertEqual(Want,n(string:lexemes(Typed," "))) || {Typed,Want} <- [
+        {"ui",["web"]},{"ui Room --no-open",["web","--devicename","Room","--no-open"]},{"url",["get","web"]},
+        {"stop Kitchen",["stop","device","--devicename","Kitchen"]},{"stop a b --yes",["stop","device","--devicename","a,b","--yes"]},
+        {"stop all --yes",["stop","device","--all","--yes"]},{"kill",["kill"]},{"kill Room",["kill","--devicename","Room"]},
+        {"kill device --all --yes",["kill","device","--all","--yes"]},
+        {"status Room",["status","--devicename","Room"]},{"status all",["status"]},{"list all",["list","--all"]},
+        {"monitor all Room",["monitor","--all","--devicename","Room"]},{"monitor once",["monitor","--once"]},
+        {"graph --wait 5",["monitor","--output","graph","--wait","5"]},{"calibrate all",["calibrate","--all"]},
+        {"measure counters all",["measure","--counters","--all"]},{"measure stop Room",["measure","--stop","--devicename","Room"]},
+        {"new Room join L enable mic",["new","device","--joinsession","L","--enable","mic","--devicename","Room"]},
+        {"new monitor join L",["new","device","--monitor-only","--enable","","--devicename","CLI","--joinsession","L"]},
+        {"new session Party",["new","session","--name","Party"]},{"join L Room",["join","--link","L","--devicename","Room"]},
+        {"forget ID",["forget","session","--sessionid","ID"]},{"inspect Room",["inspect","--devicename","Room"]},
+        {"inspect logs Room --tail 9",["inspect","logs","--devicename","Room","--tail","9"]},
+        {"get invitation Room",["get","invitation","--devicename","Room"]},{"wait ready Room",["wait","device","--until","ready","--devicename","Room"]},
+        {"set enable mic",["set","device","--enable","mic"]},{"air on Room",["control","--onair","true","--devicename","Room"]},
+        {"call snapshot Room",["call","device","--request","{\"method\":\"snapshot\"}","--devicename","Room"]},
+        {"call {} Room",["call","device","--request","{}","--devicename","Room"]},
+        {"call Room --request {}",["call","device","--devicename","Room","--request","{}"]},
+        {"config set debug true",["config","set","debug","true"]},{"devices 5",["devices","5"]},
+        {"--devicename a stop b",["stop","device","--devicename","a","b"]},
+        {"help",["--help"]},{"help ui",["web","--help"]},{"stop all --help",["stop","--help"]},{"help new session",["new","session","--help"]}]].
+
+%% Every example parses against the real command tree.
+examples_parse_test_() ->
+    Lines=[L || "  beamaudio"++L <- string:split(ba_cli_grammar:help(),"\n",all)],
+    [?_test(begin
+        [Typed|_]=re:split(L,"  +",[{return,list}]),
+        [?assertMatch({ok,_,_,_},argparse:parse(n(string:lexemes(re:replace(Part,"\\[|\\]","",[global,{return,list}])," ")),
+            ba_cli:spec("."),#{progname => "beamaudio"}),Part) || Part <- string:split(Typed," | ",all)]
+    end) || L <- Lines].

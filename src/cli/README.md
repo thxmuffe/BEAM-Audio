@@ -12,8 +12,8 @@ From BEAM-Audio, with the existing OTP 29/rebar3/Xcode/native prerequisites:
 ```sh
 bash src/cli/build.sh
 export PATH="$PWD/bin:$PATH"
-beamaudio --help
-beamaudio new device --help
+beamaudio help
+beamaudio help new
 ```
 
 The source-tree escript uses OTP's `argparse` and the compiled core modules.
@@ -48,9 +48,9 @@ or other Device is needed. From the core root after building the CLI, start a
 fresh Device or use the name of an existing one.
 
 ```sh
-scripts/cli/beamaudio new device --devicename Room
-scripts/cli/beamaudio --calibrate --devicename Room
-scripts/cli/beamaudio stop device --devicename Room
+scripts/cli/beamaudio new Room
+scripts/cli/beamaudio calibrate Room
+scripts/cli/beamaudio stop Room
 ```
 
 **The second command plays audible sweeps and records the default microphone.**
@@ -82,7 +82,7 @@ playback corrections unchanged. It measures no inter-Device distances yet.
 A completed round with no clipping and at least one detected path replaces
 `~/.beamaudio/calibration.json` atomically. This local CLI file is per OS user. It includes the Device ID, name, measurement timestamp,
 rates and channel pairs. Other rounds preserve the previous file.
-View it with `beamspace --ui` or OpenSound's Space view. Positions are assumed.
+View it with `beamspace` or OpenSound's Space view. Positions are assumed.
 
 Chat `/calibrate` starts a separate neighbour round: the typing Device and
 its connected neighbours. Busy, observing or non-consenting neighbours count
@@ -114,7 +114,7 @@ Device, how far its own speakers are from its microphone at most, as it
 reported: 80 for a phone, 150 for a tablet, 200 for a MacBook, 350 for an iMac. Two-way distances use
 onboard outputs only; separate speakers are placed from what every
 microphone heard.
-`beamaudio --calibrate --all` starts the same round from the command line,
+`beamaudio calibrate all` starts the same round from the command line,
 waits up to 15 minutes and prints this Device's result, or its failure from Chat.
 Large hardware configurations take longer because outputs play in sequence.
 It waits up to 20 s more for the other members' arrivals. Under `peers` the
@@ -129,12 +129,12 @@ Update every participating Device for rounds above the older 16-slot limit.
 List the native audio endpoints without playing or recording:
 
 ```sh
-beamaudio call device --request '{"method":"audio_devices"}'
+beamaudio call audio_devices
 ```
 `calibration_results` returns it, with the saved local measurement:
 
 ```sh
-scripts/cli/beamaudio call device --devicename Room --request '{"method":"calibration_results"}'
+scripts/cli/beamaudio call calibration_results Room
 ```
 
 Session arrivals are relative to the scheduled output time and include
@@ -175,12 +175,12 @@ in the Device's existing Requests UI and retry; No refuses. Changing the policy
 to Always permits requests but does not start recording by itself.
 
 ```sh
-beamaudio measure --devicename DEVICE                         # status; starts nothing
-beamaudio measure --devicename DEVICE --start --interval 100
-beamaudio measure --devicename DEVICE --record --name calibration.reference --value '{"frequency_hz":1000}'
-beamaudio measure --devicename DEVICE --stop
-beamaudio measure --devicename DEVICE --read
-beamaudio measure --devicename DEVICE --read --run RUN_ID --after 100 --limit 100
+beamaudio measure DEVICE                         # status; starts nothing
+beamaudio measure start DEVICE --interval 100
+beamaudio measure record DEVICE --name calibration.reference --value '{"frequency_hz":1000}'
+beamaudio measure stop DEVICE
+beamaudio measure read DEVICE
+beamaudio measure read DEVICE --run RUN_ID --after 100 --limit 100
 ```
 
 Default sources are `audio,clock,network,runtime`; select them with `--sources`.
@@ -252,7 +252,7 @@ if it did not answer. Every Device reads UTC itself; see
 Run Both updates the native apps, not an already-running managed Web Device.
 The Mac Web shortcut now stops the existing named Web Device and starts it again
 with its existing identity and newly built code. CLI users can do the same with
-`scripts/cli/beamaudio stop device --devicename OpenSound` followed by their
+`scripts/cli/beamaudio stop OpenSound` followed by their
 original `new device` command. Do not use `--next-instance` for an update.
 
 One command exposes the declared public Device API, including commands that
@@ -260,7 +260,7 @@ have no dedicated CLI switches:
 
 ```sh
 beamaudio get methods
-beamaudio call device --devicename OpenSound --request '{"method":"snapshot"}'
+beamaudio call snapshot OpenSound
 beamaudio call device --devicename OpenSound --request '{"method":"speaker_mute","muted":true}'
 beamaudio call device --devicename OpenSound --request '{"method":"offset","offset_ms":250,"session":"SESSION_SCOPE_ID"}'
 beamaudio call device --devicename OpenSound < request.json
@@ -387,7 +387,7 @@ each speaker's `primary_changes` and `source_since_ns`.
 ### Inspect or interrupt a stream
 
 ```sh
-beamaudio call device --devicename listener --request '{"method":"audio_streams"}'
+beamaudio call audio_streams listener
 beamaudio call device --devicename listener --request '{"method":"interrupt_audio","ssrc":12345,"duration_ms":500}'
 ```
 
@@ -411,7 +411,7 @@ then stable selection after the original path returns. Backup retransmissions
 alone do not count as primary promotion. The default runs all cases.
 
 Append `--stream-sweep` for ten Devices (one on air, nine listeners) at fixed
-200 ms Response time. It gets the list from `beamaudio monitor --streams`,
+200 ms Response time. It gets the list from `beamaudio monitor streams`,
 interrupts each still-connected listed link for 60 ms one at a time without a
 cooldown, then checks all nine listeners for uninterrupted native playback. Results retain the
 stream list, actual drop counts and before/after playback counters.
@@ -522,14 +522,14 @@ asserting that no audio was missed.
 ## Two Devices, no UI
 
 ```sh
-beamaudio new device --devicename test1 --createsession --enable speaker
-session=$(beamaudio get session --devicename test1)
-invitation=$(beamaudio get invitation --devicename test1)
-beamaudio new device --devicename test2 --joinsession "$invitation" --enable broadcast
-beamaudio wait device --devicename test1,test2 --until audio-flowing --timeout 120s
-beamaudio inspect device --devicename test1
-beamaudio inspect session --sessionid "$session"
-beamaudio stop device --all --yes
+beamaudio new test1 --createsession --enable speaker
+session=$(beamaudio get session test1)
+invitation=$(beamaudio get invitation test1)
+beamaudio new test2 join "$invitation" enable broadcast
+beamaudio wait audio-flowing test1,test2 --timeout 120s
+beamaudio inspect test1
+beamaudio inspect session "$session"
+beamaudio stop all --yes
 ```
 
 Play some ordinary system audio while checking broadcast. `speaker` receives
@@ -552,14 +552,14 @@ permission. None of these prompts or actual audio paths was run by the agent.
 To change consent on an existing Device:
 
 ```sh
-beamaudio set device --devicename test2 --enable mic
-beamaudio set device --devicename test2 --disable mic,broadcast
+beamaudio set test2 enable mic
+beamaudio set test2 disable mic,broadcast
 ```
 
 Forget a Session on one Device using the same operation as the app:
 
 ```sh
-beamaudio forget session --devicename test2 --sessionid SESSION_ID
+beamaudio forget SESSION_ID test2
 ```
 
 This removes its local Session entry, return link and cached privileges, and
@@ -643,7 +643,7 @@ at the publisher, without running a VM per Device.
 
 ```sh
 export BA_CLI_HOME=/tmp/ba-test-devices   # fresh identities and Sessions for a test run
-beamaudio new device --devicename owner --createsession --reception ws://127.0.0.1:PORT/reception
+beamaudio new owner --createsession --reception ws://127.0.0.1:PORT/reception
 beamaudio devices 100 --devicename owner --reception ws://127.0.0.1:PORT/reception
 beamaudio devices 20 --devicename owner   # stops device-100 down to device-21
 beamaudio devices 0                       # stops them all
@@ -709,11 +709,11 @@ Restart the launcher to reconnect the display, or stop the named Device explicit
 To collect the whole Session's graph once, as JSON, and exit:
 
 ```sh
-beamaudio monitor --streams                                  # flat JSON stream list, then exit
-beamaudio monitor --devicename sender --streams --wait 2s      # collect through an existing Device
-beamaudio monitor --output graph > graph.json                 # the running Monitor, or --devicename
-beamaudio monitor --output graph --wait 5 > graph.json         # collect for five seconds, return available reports
-beamaudio monitor --output graph --until playing --wait 60s --expect 17
+beamaudio monitor streams                                  # flat JSON stream list, then exit
+beamaudio monitor streams sender --wait 2s      # collect through an existing Device
+beamaudio graph > graph.json                 # the running Monitor, or --devicename
+beamaudio graph --wait 5 > graph.json         # collect for five seconds, return available reports
+beamaudio graph --until playing --wait 60s --expect 17
 ```
 
 `--streams` projects the Session graph into rows containing `provider`,
@@ -748,7 +748,7 @@ request's first-arrival route; they are neither broadcast nor retained. A broken
 return route leaves a missing report until a fresh request. This collection
 schema requires updated runtimes on all participating Devices.
 
-For a renewable Watch, run `beamaudio monitor --output graph --watch --wait 30s`.
+For a renewable Watch, run `beamaudio graph --watch --wait 30s`.
 The CLI reads the latest report per Device once a second, requesting a
 5-second reporting interval and a 10-second lease. It prints one graph and
 exits when `coverage.missing` is empty (0) or the wait expires with missing
@@ -778,8 +778,8 @@ go on air:
 ```sh
 beamaudio monitor --createsession --reception ws://127.0.0.1:PORT/reception
 beamaudio devices 16 --enable speaker
-beamaudio control --devicename device-16 --onair true    # the Monitor grants on_air
-beamaudio control --devicename device-16 --onair false
+beamaudio air on device-16    # the Monitor grants on_air
+beamaudio air off device-16
 ```
 
 `monitor --createsession` starts an audio-less Monitor Device (`ba-monitor-…`)
@@ -792,7 +792,7 @@ switches it off. `--timeout` bounds each.
 To monitor an existing local Device directly, including while idle:
 
 ```sh
-beamaudio monitor --devicename OpenSound
+beamaudio monitor OpenSound
 ```
 
 With an explicit Device name the monitor attaches to that Device's existing API,
@@ -909,7 +909,7 @@ Devices. The JSON snapshot includes both Session graphs. Devices along the
 gossip path need the updated runtime to participate in graph collection.
 
 ```sh
-beamaudio monitor --devicename test1 --metrics --once --json
+beamaudio monitor test1 --metrics --once --json
 ```
 
 Names in Quiescence replies come from the Devices. Contact labels or short IDs
@@ -946,7 +946,7 @@ beamaudio                         # starts the audio-disabled CLI Device
 beamaudio list              # print the Monitor list once
 beamaudio list --json
 beamaudio list --die-off 5000 --t-max 120000  # milliseconds
-beamaudio get devices --devicename ba-monitor-SESSION_ID
+beamaudio get devices ba-monitor-SESSION_ID
 ```
 
 The first command starts the persistent CLI Device and returns to the shell.
@@ -990,10 +990,10 @@ Always / Ask / No approval pipeline and never changes audio consent or schedulin
 ```sh
 beamaudio call device --devicename ba-monitor-SESSION_ID --request '{"method":"audio_diagnostics","device":"PUBLIC_DEVICE_ID","options":{"meters":true}}'
 beamaudio call device --devicename OpenSound --request '{"method":"answer_consent","key":"inspect","allow":true}'
-beamaudio inspect device --devicename ba-monitor-SESSION_ID --deviceid PUBLIC_DEVICE_ID
-beamaudio inspect device --devicename ba-monitor-SESSION_ID --deviceid PUBLIC_DEVICE_ID --state
-beamaudio inspect logs --devicename ba-monitor-SESSION_ID --deviceid PUBLIC_DEVICE_ID --output /private/path/phone-runtime.log
-beamaudio inspect logs --devicename ba-monitor-SESSION_ID --deviceid PUBLIC_DEVICE_ID --tail 32000 --output /private/path/phone-recent.log
+beamaudio inspect ba-monitor-SESSION_ID --deviceid PUBLIC_DEVICE_ID
+beamaudio inspect ba-monitor-SESSION_ID --deviceid PUBLIC_DEVICE_ID --state
+beamaudio inspect logs ba-monitor-SESSION_ID --deviceid PUBLIC_DEVICE_ID --output /private/path/phone-runtime.log
+beamaudio inspect logs ba-monitor-SESSION_ID --deviceid PUBLIC_DEVICE_ID --tail 32000 --output /private/path/phone-recent.log
 ```
 
 `--state` asks the target for its own current neighbours, discovery state, local
@@ -1107,9 +1107,9 @@ Explicit creation, joining and audio flags apply after the Device starts.
 ## Configuration history
 
 ```sh
-beamaudio history device --devicename test1
-beamaudio undo device --devicename test1
-beamaudio redo device --devicename test1
+beamaudio history test1
+beamaudio undo test1
+beamaudio redo test1
 ```
 
 The same OTP owner records the three audio switches from CLI, app and supported
@@ -1196,7 +1196,7 @@ credentials are rejected.
 
 ### Independent desktop instances
 
-`beamaudio new device --devicename OpenSound --next-instance --web-assets DIR --web-port 0`
+`beamaudio new OpenSound --next-instance --web-assets DIR --web-port 0`
 atomically reserves the first unoccupied managed name: OpenSound, OpenSound-2,
 and so on. Each name has its own identity/state and receives a separate web port.
 Without --next-instance, exact-name behavior is unchanged. Occupied/stale records
@@ -1207,17 +1207,17 @@ stopped. Set `OPENSOUND_DEVICE_NAME` to explicitly use another named Device.
 An attached shortcut does not stop a Device it did not start. Stale records fail
 instead of silently allocating a different identity.
 
-## Web app: `beamaudio web`
+## Web app: `beamaudio ui`
 
 ```sh
-beamaudio web --assets DIR      # or export BA_WEB_ASSETS=DIR
+beamaudio ui --assets DIR      # or export BA_WEB_ASSETS=DIR
 ```
 
 Starts the standard Device (`OpenSound`, the one used when `--devicename` is omitted) with
 its web service on port 8766 if it is not running, prints the URL and opens it in the
 browser (`--no-open` skips that; `--web-port N` picks another port). The front end is the
 product's (OpenSound `builds/WebApp`), so `--assets` or `BA_WEB_ASSETS` names it. On a running
-Device, `beamaudio --ui` starts the web application in place or reopens its existing
+Device, `beamaudio ui` starts the web application in place or reopens its existing
 URL. Port and asset options apply only when starting the service. `beamaudio monitor` shows what it is doing.
 
 ## Session diagnostics
@@ -1233,10 +1233,10 @@ From this repository:
 
 ```sh
 scripts/cli/beamaudio monitor --metrics --invitation-file /private/path/session-link.txt --once --json
-scripts/cli/beamaudio inspect device --devicename DEVICE_NAME
-scripts/cli/beamaudio monitor --devicename DEVICE_NAME --metrics
+scripts/cli/beamaudio inspect DEVICE_NAME
+scripts/cli/beamaudio monitor DEVICE_NAME --metrics
 scripts/cli/beamaudio get methods
-scripts/cli/beamaudio call device --devicename DEVICE_NAME --request '{"method":"snapshot"}'
+scripts/cli/beamaudio call snapshot DEVICE_NAME
 ```
 
 The invitation-file form joins an independent audio-disabled observer; omit
@@ -1273,22 +1273,27 @@ remains user-led.
 
 ## Command grammar
 
-`beamaudio [SELECTOR..] [VERB [NOUN] [ARGUMENT]] [SWITCHES]` (`ba_cli_grammar`).
+`beamaudio VERB [WHAT] [DEVICE..] [--OPTIONS]` (`ba_cli_grammar`).
 
-- A verb is a word or a switch: `beamaudio stop` = `beamaudio --stop`. A verb
-  without its noun acts on a Device (`stop` = `stop device`). No verb is `status`.
-- No selector means the default local Device. `--local` says so explicitly;
-  `--devicename NAME`, `--deviceid ID` and `--all` choose others.
-- `new` makes a Device, `new monitor` a monitoring Device that plays no audio
-  (the reusable "CLI" Device), `new session` a Session on the selected Device
-  (prints its link; a Device already in a Session refuses).
-- `join LINK` and `leave` change the selected Device's Session.
-- `--ui` starts the default Device with its web UI and opens the browser (`web`);
-  `--webserver` prints the Device's web URL (`get web`).
-- The older forms (`stop device`, `monitor`, `statistics`, ...) still work.
+What to do, and to what, are plain words. Dashes are only for optional extras.
 
-- `measure --counters [--all]` is `statistics` (the packet counters); the other
-  `measure` switches are the opt-in sampling. `statistics` remains an alias.
+- No verb is `status`. A word that is not one of the verb's own is a Device
+  name: `stop Kitchen`, `monitor OpenSound`, `stop a b --yes`. No name means
+  the default Device (`OpenSound`), except that `kill` takes every local Device.
+  A Device named like a verb's own word (`all`, `once`) needs `--devicename`.
+- `all`: `list`, `monitor`, `calibrate`, `measure`, `stop`, `kill`.
+- `ui` starts the Device with its web UI and opens it; `url` prints its address;
+  `graph` prints the Session's graph as JSON.
+- `new Kitchen` makes a Device, optionally with `join LINK` and `enable speaker,mic`.
+  `new monitor` makes one that plays no audio (the reusable "CLI" Device),
+  `new session NAME` a Session on the selected Device (prints its link; a Device
+  already in a Session refuses).
+- `join LINK` and `leave` change a Device's Session; `air on` and `air off` put it on or off air.
+- `call METHOD` sends a Device API method without arguments; with arguments,
+  `call '{"method":...}'`.
+- `measure counters [all]` reads the packet counters; `measure start`, `stop`,
+  `read` and `record` are the opt-in sampling.
+- Older spellings (`--stop`, `--ui`, `stop device --devicename X --all`) still work.
 
 `stop` and `kill` that reach more than one Device (`--all`, a name list, or
 `kill` with several local Devices running) refuse with `confirmation_required`
@@ -1301,4 +1306,4 @@ the `devices` request), so a remote Device is found by name without a new
 protocol. `--select` with `--devicename` is refused; no match is `no_matching_device`.
 
 Not built yet: `start`, `sleep`, `new invitation`.
-`beamaudio --help` prints the grammar and examples.
+`beamaudio help` prints the grammar and examples.

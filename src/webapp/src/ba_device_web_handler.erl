@@ -151,6 +151,9 @@ device_request(Command,_) ->
 %% connection ends this process (Cowboy stops the stream), so there is
 %% nothing to clean up.
 events(Req0,_State) ->
+    %% The page only listens here, so the listener's idle timeout would cut it every
+    %% 25 s, and the page would show its Device as not responding until it is back.
+    cowboy_req:cast({set_options,#{idle_timeout => infinity}},Req0),
     Req=cowboy_req:stream_reply(200,#{<<"content-type">> => <<"text/event-stream">>,<<"cache-control">> => <<"no-store">>,
         <<"x-content-type-options">> => <<"nosniff">>},Req0),
     ba_view_stream:run(fun({event,Body}) -> cowboy_req:stream_body([<<"data: ">>,Body,<<"\n\n">>],nofin,Req);

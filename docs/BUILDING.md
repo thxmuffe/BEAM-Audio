@@ -53,10 +53,10 @@ They work from any current directory; run the script belonging to the repository
 you want to build. Full product builds invoke the matching BEAM-Audio build
 first. Core builders never require product sources.
 
-For frontend edits, run `build --ui` in the workspace or `./build --ui` from
+For frontend edits, run `build ui` in the workspace or `./build ui` from
 OpenSound. This refreshes `OpenSound/builds/WebApp/` using the shared core
 artwork and skips compilation. Reload a browser serving those assets.
-Bundled apps need a separate rebuild. Use the flag on its own.
+Bundled apps need a separate rebuild. Use the word on its own.
 
 From OpenSound on macOS (use `./build.sh` instead for the core from BEAM-Audio):
 
@@ -64,7 +64,7 @@ From OpenSound on macOS (use `./build.sh` instead for the core from BEAM-Audio):
 ./build          # products for both Mac and physical iPhone
 ./build mac      # Mac only
 ./build ios      # physical iPhone only
-./build --help
+./build help
 ```
 
 From OpenSound on Windows (Git Bash, e.g. the VS Code terminal):
@@ -162,19 +162,19 @@ Production Reception is built separately by its Docker build.
 Open the parent folder containing both checkouts in VS Code. Its
 `.vscode/settings.json` adds `${workspaceFolder}/BEAM-Audio/aliases` to new
 integrated terminals on Windows and macOS. Then `build`, `beamaudio`,
-`regress-test 16 5`, `deploy`, `test-all` work from any directory within those terminals.
+`regress-test 16 5`, `deploy`, `testall` work from any directory within those terminals.
 `build` runs OpenSound's `build` and forwards its arguments (for example,
-`build --help` or `build web`). After changing
+`build help` or `build web`). After changing
 the settings, close old terminals and create a new terminal. Builds do not
-modify shell profiles or the user's or system's PATH. `deploy` runs the sibling
+modify shell profiles or the user's or system's PATH. `deploy azure` runs the sibling
 OpenSound checkout's `azure-lab.py`; set `OPENSOUND_ROOT` to use a different checkout.
-`deploy --ios` instead builds the iPhone app as Xcode's Run does, installs it on
+`deploy ios` instead builds the iPhone app as Xcode's Run does, installs it on
 every connected iPhone with Developer Mode on, and launches it without a
-debugger (`deploy --ios "iPhone XR"` for named iPhones only).
+debugger (`deploy ios "iPhone XR"` for named iPhones only).
 
-`test-all --list` lists the test catalog; `test-all` runs automatic tests and
-`test-all --all` includes regressions. Device operations
-such as `beamaudio web`, `beamaudio monitor` and `beamaudio inspect` already use
+`testall list` lists the test catalog; `testall` runs automatic tests and
+`testall all` includes regressions. Device operations
+such as `beamaudio ui`, `beamaudio monitor` and `beamaudio inspect` already use
 the `beamaudio` command and need no separate aliases.
 
 Elixir is needed for one library: ex_ice, the ICE agent of the OTP layer's

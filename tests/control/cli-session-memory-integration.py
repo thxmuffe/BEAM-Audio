@@ -120,6 +120,21 @@ with tempfile.TemporaryDirectory(ignore_cleanup_errors=True, prefix='ba-cli-sess
         assert joined('member', session_id, creator['device'])['device'] == identity
         print('PASS: public CLI restart retains Device identity and returns to its Session', flush=True)
 
+        # Off stays off, also for a Device that may give rights; the name is kept.
+        for name in ('member', 'creator'):
+            named = inspect(name)['session']['name']
+            run('call', 'device', '--devicename', name, '--request', '{"method":"leave_session"}')
+            run('stop', 'device', '--devicename', name)
+            run('new', 'device', '--devicename', name)
+            time.sleep(1)
+            off = inspect(name)
+            assert off['session']['state'] == 'idle', off['session']
+            assert off['contacts']['sessions'][session_id]['name'] == named, off['contacts']
+            run('call', 'device', '--devicename', name, '--request',
+                json.dumps({'method': 'join_session', 'invitation': invitation}))
+        joined('member', session_id, creator['device'])
+        print('PASS: a Session that was left stays off after a restart and keeps its name', flush=True)
+
         run('forget', 'session', '--devicename', 'member', '--sessionid', 'invalid', ok=False)
         forgotten = run('forget', 'session', '--devicename', 'member', '--sessionid', session_id)
         assert forgotten['session']['state'] == 'idle'

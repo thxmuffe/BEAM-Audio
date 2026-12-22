@@ -171,6 +171,12 @@ stop(S) ->
         undefined -> ok;
         _ -> try ba_gossip:observe_now(self,<<"here">>,false) catch exit:_ -> ok end
     end,
+    %% The audio worker first: it silences this Device, and stopped later it would
+    %% ask the closing runtime for a new engine and hold it up for 5 s.
+    case ba_session_scope:whereis(ba_session_device_sup) of
+        undefined -> ok;
+        Audio -> try supervisor:terminate_child(Audio,ba_session_device_worker_sup) catch exit:_ -> ok end
+    end,
     supervisor:terminate_child(ba_session_scope:ref(ba_session_sup),ba_session_runtime_sup),
     supervisor:delete_child(ba_session_scope:ref(ba_session_sup),ba_session_runtime_sup),
     _=try ba_gossip_store:flush() catch exit:_ -> ok end,

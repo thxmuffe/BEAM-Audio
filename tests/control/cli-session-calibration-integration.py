@@ -11,7 +11,7 @@ One Device starts with its microphone and speaker off (the CLI default), the
 others with the speaker on. The quiet Device never refuses, so it takes part in
 one of the rounds.
 
-Round 1: the first starter alone, started with `beamaudio --calibrate --all`,
+Round 1: the first starter alone, started with `beamaudio calibrate all`,
 which prints the starter's result. Exactly its consenting neighbours and itself
 calibrate. Each measures every member's two outputs, all detected at the
 simulated 53 ms (its own) or 58 ms (the others'), with a frequency response. The starter's result also lists
@@ -158,7 +158,7 @@ def main():
             return consent["microphone"], consent["speaker"]
         assert quiet_audio() == (False, False), ("the quiet Device started with audio on", quiet_audio())
 
-        printed = run("--calibrate", "--all", "--devicename", first)
+        printed = run("calibrate", "all", first)
         expected = {first} | neighbours[first] - {refuser}
         round1, members = round_of(first, None)
         assert printed == saved(first), ("--calibrate --all printed another result", printed["round"], round1)

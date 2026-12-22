@@ -117,6 +117,7 @@ class VerbsTest(unittest.TestCase):
         self.assertEqual(lab.verbs(["--region", "northeurope", "devices", "50", "--what-if"]),
                          ["--region", "northeurope", "--devices", "50", "--what-if"])
         self.assertEqual(lab.verbs(["list"]), ["--list"])
+        self.assertEqual(lab.verbs(["devices", "5", "region", "northeurope"]), ["--devices", "5", "--region", "northeurope"])
         self.assertEqual(lab.verbs(["--resource-group", "list", "status"]), ["--resource-group", "list", "--status"])
 
     def test_regions_query_selected_subscription_and_size(self):

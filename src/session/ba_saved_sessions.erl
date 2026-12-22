@@ -1,13 +1,14 @@
-%% Device-local memory of Sessions: each one's invitation link and when this
-%% Device last took part. Devices are not remembered here (no list, no names):
+%% Device-local memory of Sessions: each one's name, invitation link and when
+%% this Device last took part. Devices are not remembered here (no list):
 %% who is in a Session, and who is banned, is known only while it runs.
 -module(ba_saved_sessions).
 -behaviour(gen_server).
--export([start_link/0,list/0,touch/1,link/1,forget_session/1,forgotten/1]).
+-export([start_link/0,list/0,touch/2,link/1,forget_session/1,forgotten/1]).
 %% Only the person removes an entry; nothing is forgotten automatically.
 -export([init/1,handle_call/3,handle_cast/2,handle_info/2]).
 %% The Device took part in this Session now (a Session without a saved link is not kept).
-touch(Session) -> gen_server:cast(?MODULE,{touch,Session}).
+%% Name is undefined until the Session has told it (an invitation carries none).
+touch(Session,Name) -> gen_server:cast(?MODULE,{touch,Session,Name}).
 start_link() -> gen_server:start_link({local,?MODULE},?MODULE,[],[]).
 list() -> gen_server:call(?MODULE,list).
 link(Link) -> gen_server:cast(?MODULE,{link,Link}).
@@ -29,10 +30,10 @@ handle_call({forget_session,Session},_,S) ->
         false -> {reply,{error,unknown_session},S}
     end;
 handle_call(_,_,S) -> {reply,{error,unsupported},S}.
-handle_cast({touch,Session},S) ->
+handle_cast({touch,Session,Name},S) ->
     Sessions=maps:get(sessions,S,#{}),
     case maps:find(Session,Sessions) of
-        {ok,E} -> persist(S#{sessions := Sessions#{Session := E#{last => now_s()}}},S);
+        {ok,E} -> persist(S#{sessions := Sessions#{Session := (named(Name,E))#{last => now_s()}}},S);
         error -> {noreply,S}
     end;
 %% The first link known for a Session is kept: it is the Session's permanent invitation.
@@ -46,11 +47,13 @@ handle_cast({link,Link},S) ->
                    forgotten_sessions => maps:remove(Session,maps:get(forgotten_sessions,S,#{}))},S)
     catch _:_ -> {noreply,S} end;
 handle_cast(_,S) -> {noreply,S}.
+named(undefined,E) -> E;
+named(Name,E) -> E#{name => Name}.
 persist(S,S) -> {noreply,S};
 persist(Next,_) -> ok=ba_settings:put(saved_sessions,Next),{noreply,Next}.
 %% When this Device last took part, for listing Sessions most recent first.
 now_s() -> erlang:system_time(second).
 %% Older settings kept Device names and the Devices seen per Session: drop them.
 prune(#{sessions := Sessions}=S) ->
-    maps:remove(names,S#{sessions := maps:map(fun(_,E) -> maps:with([link,last],E) end,Sessions)}).
+    maps:remove(names,S#{sessions := maps:map(fun(_,E) -> maps:with([name,link,last],E) end,Sessions)}).
 handle_info(_,S) -> {noreply,S}.

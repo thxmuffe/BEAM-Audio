@@ -5,9 +5,9 @@ BEAM-Audio. The tests mock Azure operations and block subprocess launches
 and URL opens. The lab commands below operate on real Azure resources.
 
 With the OpenSound checkout, `test-azure up` runs
-`deploy --add 5 --add-limit 10` in each of ten configured regions in parallel.
+`deploy azure add 5 --add-limit 10` in each of ten configured regions in parallel.
 The limit caps additions and leaves larger labs untouched.
-`test-azure kill` runs `deploy --devices 0` across **all** lab regions,
+`test-azure kill` runs `deploy azure devices 0` across **all** lab regions,
 including those outside the configured list. Resource groups remain.
 
 Copy `.env.example` to `.env` in the sibling OpenSound checkout and fill in
@@ -16,9 +16,9 @@ private. The Session the Devices join is the saved Session in the master
 `src/base/configuration/device.config`. Then, on macOS, Linux or Windows:
 
 ```sh
-python3 ./azure-lab.py --devices 20
-python3 ./azure-lab.py --devices 0
-python3 ./azure-lab.py --tear
+deploy azure devices 20
+deploy azure devices 0
+deploy azure tear
 ```
 
 Variables already set in the environment win over `.env`, and
@@ -55,10 +55,10 @@ Which Devices a VM runs is its tag `ba-lab-devices` (for example `1-25`; the VM'
 `sudo lab-host set 1-10`.
 
 ```sh
-python3 ./azure-lab.py --devices 60    # fills VMs, copies the front end, prints every address
-python3 ./azure-lab.py --devices 50 --max-per-vm 25  # at most 25 Devices a VM (default 20)
-python3 ./azure-lab.py --list          # Azure-N: http://IP:PORT/  (the VM)
-python3 ./azure-lab.py --status        # per VM: up, waiting, memory
+deploy azure devices 60    # fills VMs, copies the front end, prints every address
+deploy azure devices 50 --max-per-vm 25  # at most 25 Devices a VM (default 20)
+deploy azure list          # Azure-N: http://IP:PORT/  (the VM)
+deploy azure status        # per VM: up, waiting, memory
 ```
 
 `--max-per-vm N` caps assignments to each host VM for that command; the
@@ -119,9 +119,9 @@ denies scale sets. The region's quota is 50 vCPUs, so at most 50 Devices.
 ## Regions: `--region`
 
 ```bash
-python3 ./azure-lab.py --region                          # queries the selected subscription for the configured VM size
-python3 ./azure-lab.py --region australiaeast --devices 5
-python3 ./azure-lab.py --region australiaeast --status    # also --list, --update, --tear
+deploy azure region                          # queries the selected subscription for the configured VM size
+deploy azure region australiaeast devices 5
+deploy azure region australiaeast status    # also --list, --update, --tear
 ```
 
 With `--region NAME` the lab lives in its own resource group `ba_NAME`, created on

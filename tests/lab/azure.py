@@ -94,8 +94,9 @@ NAME = "Azure"  # the Devices are NAME-1 … NAME-N: the region (Azure for --res
 DEFAULT_REGION = "swedencentral"
 MAX_PER_VM = 15  # Devices per host VM unless --max-per-vm says otherwise
 
-# A verb word is its switch, as in beamaudio: `deploy status` = `deploy --status`.
-VERBS = {"status": "--status", "list": "--list", "update": "--update", "tear": "--tear", "devices": "--devices", "add": "--add"}
+# A verb word is its switch, as in beamaudio: `deploy azure status` = `deploy azure --status`.
+VERBS = {"status": "--status", "list": "--list", "update": "--update", "tear": "--tear", "devices": "--devices", "add": "--add",
+         "region": "--region", "help": "--help"}
 VALUE_SWITCHES = {"--subscription", "--resource-group", "--web-assets", "--ssh-from"}
 
 
@@ -553,9 +554,9 @@ def tear(az, scope, resource_group, yes):
 def main():
     global VERBOSE
     parser = argparse.ArgumentParser(
-        prog="deploy",
+        prog="deploy azure",
         description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter,
-        epilog="Verbs work as words too: deploy status, list, update, tear, devices N, add N.")
+        epilog="The action is a plain word: deploy azure status, list, update, tear, devices N, add N, region [NAME].")
     parser.add_argument("--verbose", action="store_true", help="show subprocess names and original command errors")
     parser.add_argument("--subscription", help="default: AZURE_SUBSCRIPTION from .env")
     parser.add_argument("--resource-group", help="work in this existing resource group instead of a region's ba_<region> (its Devices are named Azure-N)")

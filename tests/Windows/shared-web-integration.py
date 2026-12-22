@@ -80,10 +80,10 @@ def browser_lifetime(directory):
         assert r.returncode == 0, r.stderr
         return json.loads(r.stdout)
     try:
-        first = cli("--ui", "--no-open", "--web-port", "0")
+        first = cli("ui", "--no-open", "--web-port", "0")
         snapshot = cli("inspect", "device")
         assert first.startswith("http://127.0.0.1:")
-        assert cli("--ui", "--no-open") == first, "UI started a duplicate Device"
+        assert cli("ui", "--no-open") == first, "UI started a duplicate Device"
         assert cli("inspect", "device")["device"] == snapshot["device"]
     finally:
         cli("stop", "device", "--timeout", "15s")

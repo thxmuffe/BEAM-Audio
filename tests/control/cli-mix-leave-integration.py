@@ -4,7 +4,7 @@
 Real CLI Devices: two senders on air with the synth and a listener with null
 output. Two streams get 1/sqrt(2) each (-3 dB). One sender quits; the
 listener's mix must be back at 0 dB within 3 s, long before the lost stream
-itself is given up.
+itself is given up. Then the others leave, each within 2 s.
 """
 import json
 import os
@@ -81,6 +81,13 @@ def main():
         print(f"back at full level after {seconds:.1f} s, with {mix()[1]} streams still open", flush=True)
         assert seconds <= 3, f"the remaining stream stayed turned down for {seconds:.1f} s"
         print("PASS: a Device that quits no longer turns the others down", flush=True)
+        for name in ("listener", "s1"):  # playing, and on air
+            started = time.monotonic()
+            call(name, "leave_session")
+            seconds = time.monotonic() - started
+            assert seconds <= 2, f"{name} took {seconds:.1f} s to leave"
+            print(f"{name} left in {seconds:.1f} s", flush=True)
+        print("PASS: a Device leaves its Session at once", flush=True)
     finally:
         subprocess.run([str(CLI), "kill", "device", "--all", "--yes"], cwd=ROOT, env=env, capture_output=True, timeout=60)
         reception.terminate()
