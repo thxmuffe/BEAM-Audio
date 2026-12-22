@@ -118,7 +118,7 @@ void Sender::drain(CaptureRing &ring, const Clock &clock) {
             // Stream frame 0 is the first captured frame, at this Session time.
             anchored_ = report_due_ = true;
             line_ = {pos_, session, frame_ns};
-            emit({{"event", "capture_started"}, {"ssrc", ssrc_}, {"rate", rate}});
+            emit_context(ice_.context, {{"event", "capture_started"}, {"ssrc", ssrc_}, {"rate", rate}});
         } else if (const int64_t gap = int64_t(record.host - next_host_); std::llabs(gap) > GapNs) {
             // The device timeline has a hole or an overlap. A hole stays in the
             // stream as missing blocks; repeated time is dropped. The line goes on.

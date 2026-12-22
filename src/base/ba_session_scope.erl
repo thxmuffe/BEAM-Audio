@@ -1,25 +1,17 @@
-%% Local Session namespaces. Device identity, contacts and Reception sockets stay shared.
-%% A scoped process is named {Scope, Name} in one local Registry (Elixir's,
-%% started by ba_device_sup), which drops the name when the process exits.
+%% Session processes use OTP names keyed by node, local tab and role.
+%% Device services use ordinary local names and never go through this module.
 -module(ba_session_scope).
--export([init/0,registry/0,name/2,all/1,enter/1,current/0,run/2,ref/1,registration/1,whereis/1,
+-export([init/0,name/2,all/1,enter/1,current/0,run/2,ref/1,registration/1,whereis/1,
          new_table/2,table/1,state_directory/1,set_env/2,unset_env/1,get_env/1,get_env/2,
          spawn/1,spawn_monitor/1,spawn_link_monitor/1,clear/1,clear_all/0]).
 -define(TABLE,ba_session_registry).
--define(REGISTRY,ba_registry).
 init() -> ets:new(?TABLE,[named_table,public,set,{read_concurrency,true}]),ok.
-%% The child spec of the one Registry, for ba_device_sup.
-registry() -> #{id => ?REGISTRY,start => {'Elixir.Registry',start_link,[[{keys,unique},{name,?REGISTRY}]]},
-                type => supervisor,shutdown => infinity}.
-%% The name of process Name in Scope.
-name(Scope,N) -> {via,'Elixir.Registry',{?REGISTRY,{Scope,N}}}.
-%% The process named Name in every scope; none while no Registry runs (no
-%% ba_device_sup, so no scope either).
-all(N) ->
-    case erlang:whereis(?REGISTRY) of
-        undefined -> [];
-        _ -> 'Elixir.Registry':select(?REGISTRY,[{{{'_',N},'$1','_'},[],['$1']}])
-    end.
+
+name(Scope,Role) -> {global,{ba_session,node(),Scope,Role}}.
+all(Role) ->
+    [Pid || {ba_session,Node,_,R}=Key <- global:registered_names(),
+            Node=:=node(),R=:=Role,Pid <- [global:whereis_name(Key)],is_pid(Pid)].
+
 enter(Scope) -> put(ba_session_scope,Scope),ets:insert(?TABLE,{{process,self()},Scope}),ok.
 current() ->
     case get(ba_session_scope) of
@@ -38,19 +30,13 @@ ancestor(Name) when is_atom(Name) -> erlang:whereis(Name);
 ancestor(Pid) -> Pid.
 run(Scope,F) -> Old=get(ba_session_scope),put(ba_session_scope,Scope),
     try F() after put(ba_session_scope,Old) end.
-shared(N) -> lists:member(N,[ba_local_graph,ba_permission_pg,ba_device_config,ba_saved_sessions,ba_reception_sup,ba_sessions,
-                            ba_sessions_sup,ba_session_trees_sup,ba_registry_watch,
-                            ba_cli_device,ba_device_web_sup,ba_device_web]).
-scoped(N) when is_atom(N) -> lists:prefix("ba_",atom_to_list(N)) andalso not shared(N);
-scoped(_) -> false.
-ref(N) -> case {current(),scoped(N)} of {undefined,_} -> N;{_,false} -> N;
-    {Scope,true} -> name(Scope,N) end.
-registration(N) -> case ref(N) of N -> {local,N};R -> R end.
-whereis(N) ->
-    case {ref(N),erlang:whereis(?REGISTRY)} of
-        {{via,_,_},undefined} -> undefined;
-        {{via,M,Key},_} -> M:whereis_name(Key);
-        {Other,_} -> erlang:whereis(Other)
+%% Standalone workers without a Session use their local name.
+ref(Role) -> case current() of undefined -> Role;Scope -> name(Scope,Role) end.
+registration(Role) -> case ref(Role) of Role -> {local,Role};Ref -> Ref end.
+whereis(Role) ->
+    case ref(Role) of
+        {global,Key} -> global:whereis_name(Key);
+        Role -> erlang:whereis(Role)
     end.
 new_table(Name,Options) ->
     case current() of

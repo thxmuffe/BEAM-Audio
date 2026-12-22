@@ -1,5 +1,33 @@
 # Current implementation and validation
 
+## Process ownership — 2026-12-22
+
+Replaced Elixir Registry and its partition watcher with OTP global names
+for Session roles. Device configuration now uses its local name directly.
+Removed the name-prefix rule and exception list. Shutdown now reads the
+shared tab view instead of matching maps against saved binary IDs.
+
+Compiled the core in a separate test directory. All 26 focused EUnit tests
+passed, covering concurrent names, restart and close, restored tab shutdown,
+consent, join and stall reporting. Sandbox restrictions disabled mDNS during
+the join tests. No deployment or simultaneous physical playback test.
+
+### Shared Device audio
+
+Moved the native connection and hardware ownership to the Device. Each
+[Session controller](OTP_OWNERSHIP.md) retains its own clock, stream IDs,
+event listeners and publication scope. Local calibration requires exclusive
+access. Standalone test engines retain separate connections.
+
+Core production compilation and dependency check passed (127 modules,
+zero upward calls). All 14 focused EUnit checks passed. The native macOS
+control test used a fake hardware shell, two clock offsets, identical SSRC
+42 and 150/3000 ms delays. Both controllers received tagged capture events.
+After either closed, the surviving capture advanced from 192 to 384 frames
+on the same input. Last close released input and output. This checks configured
+delay and callback routing. Audible timing, actual tab teardown, spatial DSP,
+mobile recovery and hardware playback remain untested. No deployment.
+
 **Handoff, 2026-12-20.** Route stability and Fast passed local checks.
 The staged builds were isolated from the running Session. Deployment and
 the [five-Device hardware check](PLAN.md#five-simultaneous-broadcasts--2026-12-20)

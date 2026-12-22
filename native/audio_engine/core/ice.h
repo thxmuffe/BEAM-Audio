@@ -32,6 +32,7 @@ constexpr ConnId LocalConn = 0xFFFFFFFFu;
 
 class Ice {
    public:
+    uint64_t context = 0;  // assigned before starting any agents
     Ice();
     ~Ice();
     // Control thread. config: stun ([host, port] or null), turn ([[host, port,

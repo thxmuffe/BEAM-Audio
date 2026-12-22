@@ -22,7 +22,10 @@ request_timeout(#{<<"method">> := <<"assistant_tool">>,<<"call">> := #{<<"argume
 request_timeout(_) -> 30000.
 
 tabs() ->
-    ba_published_state:get(ba_session_tabs,[],[]).
+    case ba_published_state:read_shared(ba_session_tabs) of
+        {ok,#{value := Tabs}} -> Tabs;
+        unknown -> []
+    end.
 
 %% Connections made by this Device during this run, across Session tab restarts.
 ended(Scope) -> gen_server:cast(?MODULE,{ended,Scope}).
@@ -35,7 +38,7 @@ connected_peers(Session) ->
 %% checkpoint cannot restore forgotten rights.
 forget(Session) ->
     gen_server:cast(?MODULE,{forget_connections,Session}),
-    Scopes=lists:usort([Session|[Id || #{id := Id,session := B} <- ba_settings:get(open_sessions,[]),B=:=Session]]),
+    Scopes=lists:usort([Session|[Id || #{id := Id,session := B} <- tabs(),B=:=Session]]),
     lists:foreach(fun(Scope) ->
         in(Scope,fun() -> case ba_session_scope:whereis(ba_join) of
             undefined -> ok=ba_join:forget_local(Session);
@@ -46,8 +49,8 @@ forget(Session) ->
     end,Scopes),ok.
 %% This Device leaving every open Session (the app or CLI is quitting).
 disconnect_all() ->
-    [in(Id,fun() -> try ba_join:disconnect() catch exit:_ -> ok end end)
-     || #{id := Id} <- ba_settings:get(open_sessions,[])],ok.
+    [try ba_join:disconnect(Id) catch exit:_ -> ok end
+     || #{id := Id,session := Session} <- tabs(),is_binary(Session)],ok.
 %% Tab metadata is a view, not return authority: each restored worker's
 %% snapshot supplies its current Session identity.
 init(Api) ->

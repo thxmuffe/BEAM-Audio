@@ -8,6 +8,9 @@
 #include <sys/socket.h>
 #include <unistd.h>
 #include <chrono>
+#include <atomic>
+#include <thread>
+#include <set>
 #include <csignal>
 #include <cstdlib>
 #include <iostream>
@@ -22,10 +25,11 @@ uint64_t host_now_ns() {
 namespace {
 struct TestShell : ba::Shell {
     const char *host() const override { return "test-extension"; }
-    uint32_t start_output() override { throw std::runtime_error("no hardware in this test"); }
-    void stop_output() override {}
-    uint32_t start_capture(int, const std::string &) override { throw std::runtime_error("no capture in this test"); }
-    void stop_capture(int) override {}
+    std::atomic<int> outputs{0}, inputs{0};
+    uint32_t start_output() override { ++outputs; return 48000; }
+    void stop_output() override { --outputs; }
+    uint32_t start_capture(int, const std::string &) override { ++inputs; return 48000; }
+    void stop_capture(int) override { --inputs; }
 };
 void check(bool value, const char *message) { if (!value) throw std::runtime_error(message); }
 void transfer(int fd, void *data, size_t size, bool sending) {
@@ -42,15 +46,69 @@ void send(int fd, const ba::json &command) {
     transfer(fd, &header, sizeof(header), true);
     transfer(fd, encoded.data(), encoded.size(), true);
 }
-ba::json exchange(int fd, const ba::json &command) {
+std::set<int> capture_events;
+ba::json control_exchange(int fd, const ba::json &command) {
     send(fd, command);
     for (;;) {
         uint8_t header[4]; transfer(fd, header, 4, false);
         std::vector<uint8_t> body(ba::read32(header));
         transfer(fd, body.data(), body.size(), false);
         auto reply = ba::decode(body);
+        if (reply.value("event","") == "capture_started" && reply.at("ssrc") == 42)
+            capture_events.insert(reply.at("context").get<int>());
         if (reply.contains("id") && reply.at("id") == command.at("id")) return reply;
     }
+}
+void two_sessions(int fd, TestShell &shell, int leaving) {
+    auto call = [&](int context, ba::json command) {
+        command["context"] = context;
+        command["id"] = 7;  // controllers number their calls independently
+        auto reply = control_exchange(fd, command);
+        check(reply.at("context") == context, "wrong Session reply");
+        if (reply.at("event") != "ok") throw std::runtime_error(reply.dump());
+        return reply;
+    };
+    for (int id : {1, 2}) {
+        call(id, {{"op","hello"}});
+        check(!call(id, {{"op","status"}}).at("clock_ready").get<bool>(), "inherited clock");
+        const auto now = ba::host_now_ns();
+        call(id, {{"op","clock_map"}, {"internal_ns",now}, {"session_ns",now + id * 1000000000LL},
+                  {"correction_ppm",0.0}, {"revision",1}});
+        const std::string key(30, char('a' + id));
+        call(id, {{"op","start_capture"}, {"source","mic"}, {"ssrc",42}, {"key",key}});
+        call(id, {{"op","start_speaker"}, {"owner","same"}, {"ssrc",42}, {"rate",48000}, {"key",key},
+                  {"packet_index",0}, {"position",0}, {"delay_ms",id == 1 ? 150 : 3000}});
+    }
+    capture_events.clear();
+    float samples[2 * 192] = {};
+    auto feed = [&] {
+        const auto now = ba::host_now_ns();
+        ba_engine_capture(0, samples, 192, now);
+        ba_engine_render(samples, 192, now);
+    };
+    auto verify = [&](int id, int frames) {
+        auto clock = call(id, {{"op","clock"}});
+        auto offset = clock.at("session_ns").get<int64_t>() - clock.at("internal_ns").get<int64_t>();
+        check(offset == id * 1000000000LL, "wrong Session clock");
+        auto stats = call(id, {{"op","stream_stats"}});
+        for (int i = 0; i < 50 && stats.at("captures").at(0).at("frames") != frames; ++i) {
+            std::this_thread::sleep_for(std::chrono::milliseconds(2));
+            stats = call(id, {{"op","stream_stats"}});
+        }
+        check(stats.at("captures").at(0).at("frames") == frames, "unexpected mic frame count");
+        check(stats.at("speakers").size() == 1 && stats.at("captures").size() == 1, "wrong stream count");
+        check(stats.at("speakers").at(0).at("delay_ms") == (id == 1 ? 150 : 3000), "wrong delay");
+        check(shell.outputs == 1 && shell.inputs == 1, "expected one shared input and output");
+    };
+    feed();
+    verify(1, 192);
+    verify(2, 192);
+    check(capture_events == std::set<int>{1,2}, "missing Session capture events");
+    call(leaving, {{"op","close_context"}});
+    feed();
+    verify(3 - leaving, 384);
+    call(3 - leaving, {{"op","close_context"}});
+    check(shell.outputs == 0 && shell.inputs == 0, "last owner did not release hardware");
 }
 int connect(uint16_t port) {
     int fd = socket(AF_INET, SOCK_STREAM, 0);
@@ -79,29 +137,31 @@ int main() {
         rejected(port, {{"id", 1}, {"op", "hello"}, {"token", "wrong"}});
         rejected(port, {{"id", 2}, {"op", "recovery_config"}, {"fraction", 0.9}, {"token", token}});
         int fd = connect(port);
-        auto hello = exchange(fd, {{"id", 3}, {"op", "hello"}, {"token", token}});
+        auto hello = control_exchange(fd, {{"id", 3}, {"op", "hello"}, {"token", token}});
         check(hello.at("event") == "ok" && hello.at("engine_host") == "test-extension", "authenticated hello failed");
         int id = 4;
-        auto fresh = exchange(fd, {{"id", id++}, {"op", "receiver_fresh"}, {"ssrc", 42}});
+        auto fresh = control_exchange(fd, {{"id", id++}, {"op", "receiver_fresh"}, {"ssrc", 42}});
         check(fresh.at("event") == "ok" && fresh.at("fresh") == false, "absent receiver reported fresh");
-        check(exchange(fd, {{"id", id++}, {"op", "stream_stats"}}).at("engine_host") == "test-extension",
+        check(control_exchange(fd, {{"id", id++}, {"op", "stream_stats"}}).at("engine_host") == "test-extension",
               "public stream measurements omitted host identity");
         for (double fraction : {0.0, 0.2, 1.0}) {
-            auto reply = exchange(fd, {{"id", id++}, {"op", "recovery_config"}, {"fraction", fraction}});
+            auto reply = control_exchange(fd, {{"id", id++}, {"op", "recovery_config"}, {"fraction", fraction}});
             check(reply.at("event") == "ok" && reply.at("fraction") == fraction, "valid fraction rejected");
         }
         for (double fraction : {-0.1, 1.1}) {
-            auto reply = exchange(fd, {{"id", id++}, {"op", "recovery_config"}, {"fraction", fraction}});
+            auto reply = control_exchange(fd, {{"id", id++}, {"op", "recovery_config"}, {"fraction", fraction}});
             check(reply.at("event") == "error", "invalid fraction accepted");
         }
+        two_sessions(fd, shell, 1);
+        two_sessions(fd, shell, 2);
         close(fd);
         // A new connection can authenticate after the old owner disconnects.
         fd = connect(port);
-        check(exchange(fd, {{"id", id++}, {"op", "hello"}, {"token", token}}).at("event") == "ok", "reattach failed");
-        auto status = exchange(fd, {{"id", id++}, {"op", "status"}});
+        check(control_exchange(fd, {{"id", id++}, {"op", "hello"}, {"token", token}}).at("event") == "ok", "reattach failed");
+        auto status = control_exchange(fd, {{"id", id++}, {"op", "status"}});
         check(status.at("captures").empty() && status.at("speakers").empty(), "new owner inherited media");
         close(fd);
-        std::cout << "PASS: authenticated control, reconnect, host identity and secondary fraction limits\n" << std::flush;
+        std::cout << "PASS: authenticated control, reconnect, host identity, fraction limits and two isolated Sessions\n" << std::flush;
         // The embedded engine has process lifetime, as in its iOS host.
         std::_Exit(0);
     } catch (const std::exception &e) {

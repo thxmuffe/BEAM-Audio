@@ -363,9 +363,9 @@ runs on its own thread inside the app with the same messages, so an engine crash
 **Where it lives.** `native/audio_engine/core` is one codebase for every platform. A small
 shell per platform (`platforms/macOS`, `iOS`, `Windows`, `Linux`) owns permissions, the audio
 session and the device callbacks, and calls two functions: `ba_engine_render` and
-`ba_engine_capture`, each with the callback's host time. An Erlang process (`ba_audio_engine`)
-owns the engine and is linked to it. It starts on first use under the Session's audio
-supervisor.
+`ba_engine_capture`, each with the callback's host time. The Device's `ba_audio_device`
+owns the native connection. A `ba_audio_engine` controller under each Session's
+audio supervisor manages that Session's stream listeners and clock mapping.
 
 **What it can do.**
 - Receive: UDP and ICE, SRTP, replay and duplicate detection, FLAC decoding, loss recovery,
@@ -551,44 +551,50 @@ blocks and drops repeated frames.
 
 ### 7.1 Process hierarchy of one Device
 
+Device services use local OTP names. Session processes use the tab ID and
+role within this node. See the [ownership inventory](OTP_OWNERSHIP.md).
+
 ```
 ba_device_sup                     rest_for_one: later children depend on earlier ones
 ├─ ba_settings
-├─ Registry (ba_registry)         registrations; watched by ba_registry_watch
-├─ ba_registry_watch
 ├─ ba_permission_pg               pg group for permissions
 ├─ ba_published_state             pg group for publications
 ├─ ba_local_graph                 the device graph: this Device's mirror of its own state
 ├─ ba_device_config
 ├─ ba_saved_sessions              Session links saved for return
 ├─ ba_reception_sup               one_for_one; one ba_reception_connection per Reception URL
-└─ ba_sessions_sup                one_for_all: both restart together
-   ├─ ba_session_trees_sup        one_for_one; one tree per open Session
-   │  └─ ba_session_sup <id>      one_for_one
-   │     ├─ ba_gossip_store       this Device's own records, saved for this Session
-   │     ├─ ba_reception          mailbox and routing for this Session
-   │     ├─ ba_join               joining; starts the runtime below
-   │     └─ ba_session_runtime_sup   rest_for_one, stops when ba_session ends
-   │        ├─ ba_session         membership; neighbour search and repair (module ba_neighbours) run inside it
-   │        ├─ ba_gossip          forwards records between neighbours
-   │        ├─ ba_session_device_sup  rest_for_one
-   │        │  ├─ ba_session_device_handler
-   │        │  ├─ ba_session_device_worker_sup   local audio attempts; children built by the handler
-   │        │  └─ ba_audio_observer
-   │        ├─ ba_reads           signed requests and answers
-   │        ├─ ba_quiescence      bounded collections
-   │        ├─ ba_direct_path     paths to neighbours
-   │        ├─ ba_playback_control
-   │        ├─ ba_chat
-   │        ├─ ba_response_time   Response time measurement and policy
-   │        ├─ ba_clock_sup → ba_clock
-   │        ├─ ba_streams_sup     started on demand, before audio
-   │        │  └─ ba_stream_host     this Device's streams (ba_stream_builder, ba_stream_organizer; payload: ba_stream_payload)
-   │        └─ ba_audio_sup       started on demand, after streams
-   │           ├─ ba_audio_engine    owns the native engine (a port, or in-process on iOS)
-   │           ├─ ba_audio_source    one per published Source
-   │           └─ ba_media_session   one per stream being received
-   └─ ba_sessions                 coordinator; saves and restores Session trees
+├─ ba_audio_device                one native control connection for all Sessions
+├─ ba_sessions_sup                one_for_all: both restart together
+│  ├─ ba_session_trees_sup        one_for_one; one tree per open Session
+│  │  └─ ba_session_sup <id>      one_for_one
+│  │     ├─ ba_gossip_store       this Device's own records, saved for this Session
+│  │     ├─ ba_reception          mailbox and routing for this Session
+│  │     ├─ ba_join               joining; starts the runtime below
+│  │     └─ ba_session_runtime_sup   rest_for_one, stops when ba_session ends
+│  │        ├─ ba_session         membership; neighbour search and repair (module ba_neighbours) run inside it
+│  │        ├─ ba_gossip          forwards records between neighbours
+│  │        ├─ ba_session_device_sup  rest_for_one
+│  │        │  ├─ ba_session_device_handler
+│  │        │  ├─ ba_session_device_worker_sup   local audio attempts; children built by the handler
+│  │        │  └─ ba_audio_observer
+│  │        ├─ ba_reads           signed requests and answers
+│  │        ├─ ba_device_facts
+│  │        ├─ ba_quiescence      bounded collections
+│  │        ├─ ba_watch
+│  │        ├─ ba_direct_path     paths to neighbours
+│  │        ├─ ba_playback_control
+│  │        ├─ ba_chat
+│  │        ├─ ba_response_time   Response time measurement and policy
+│  │        ├─ ba_rating
+│  │        ├─ ba_clock_sup → ba_clock
+│  │        ├─ ba_streams_sup     started on demand, before audio
+│  │        │  └─ ba_stream_host     this Device's streams (ba_stream_builder, ba_stream_organizer; payload: ba_stream_payload)
+│  │        └─ ba_audio_sup       started on demand, after streams
+│  │           ├─ ba_audio_engine    Session controller for the shared native engine
+│  │           ├─ ba_audio_source    one per published Source
+│  │           └─ ba_media_session   one per stream being received
+│  └─ ba_sessions                 coordinator; saves and restores Session trees
+└─ ba_stall
 ```
 
 Rules: use supervisors, links and monitors for local lifetimes. Never persist PIDs,
@@ -731,7 +737,7 @@ executes media operations. A missing/stale permission view must not authorize wo
 
 **Limits of what is checked.** Do not infer physical silence from an Erlang acknowledgement, or treat local
 ETS/token checks as protection against arbitrary compromised code in the same VM.
-Registry failure, pending asynchronous work and native cleanup need the
+Session recovery, pending asynchronous work and native cleanup need the
 [OTP ownership review](OTP_OWNERSHIP.md). Hardware/crash-path claims require
 matching-platform tests. Current startup restores configured grants; the older
 claim that every permission-owner restart forces all grants OFF is not current.

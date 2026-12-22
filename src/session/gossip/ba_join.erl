@@ -3,7 +3,7 @@
 -behaviour(gen_server).
 -export([start_link/0,create/3,join/1,join/2,start/1,status/0,connection/0,disconnect/0,remember/2,leave/0,ended/1,broadcast/0,broadcast/1,broadcast_token/0]).
 -export([init/1,handle_call/3,handle_cast/2,handle_info/2,format_status/1]).
--export([forget_session/1,forget_local/1,published/0]).
+-export([disconnect/1,forget_session/1,forget_local/1,published/0]).
 start_link() -> gen_server:start_link(ba_session_scope:registration(?MODULE),?MODULE,[],[]).
 %% A scoped Session's ID is derived from this Device's key and the scope's nonce.
 create(Name,Receptions,Nonce) ->
@@ -20,6 +20,7 @@ broadcast(B) when is_boolean(B) -> gen_server:call(ba_session_scope:ref(?MODULE)
 status() -> gen_server:call(ba_session_scope:ref(?MODULE),status).
 connection() -> gen_server:call(ba_session_scope:ref(?MODULE),connection).
 disconnect() -> gen_server:call(ba_session_scope:ref(?MODULE),disconnect,15000).
+disconnect(Id) -> gen_server:call(ba_session_scope:name(Id,?MODULE),disconnect,15000).
 remember(Pid,Saved) -> gen_server:cast(ba_session_scope:ref(?MODULE),{remember,Pid,Saved}).
 leave() -> gen_server:call(ba_session_scope:ref(?MODULE),leave,15000).
 forget_session(Session) -> gen_server:call(ba_session_scope:ref(?MODULE),{forget_session,Session},15000).

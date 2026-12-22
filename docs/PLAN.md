@@ -1,8 +1,17 @@
 # Current plan
 
-Updated 2026-12-20. See [progress and validation](PROGRESS.md) for completed
+Updated 2026-12-22. See [progress and validation](PROGRESS.md) for completed
 work, [design](DESIGN.md) for the architecture and [CLI usage](../src/cli/README.md)
 for reproducible checks.
+
+## Process ownership — 2026-12-22
+
+[Device audio ownership](OTP_OWNERSHIP.md) and Session isolation are
+implemented. Rebuild Erlang and the native engine together. Next, play
+distinct content in two real tabs at 150 and 3000 ms. Close each in turn
+and verify the other remains audible, on time and connected. Check shared
+microphone consent, hardware route changes and recovery on mobile.
+Different spatial roles still need a separate DSP check when implemented.
 
 ## Code structure: smaller parts, gradually (agreed 2026-12-21)
 

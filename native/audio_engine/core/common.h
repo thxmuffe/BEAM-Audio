@@ -19,4 +19,8 @@ struct CommandError : std::runtime_error {
 
 // Unsolicited event to Erlang (thread-safe, not real-time safe).
 void emit(const json &event);
+inline void emit_context(uint64_t context, json event) {
+    if (context) event["context"] = context;
+    emit(event);
+}
 }  // namespace ba

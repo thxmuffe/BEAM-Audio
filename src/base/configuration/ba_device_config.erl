@@ -18,40 +18,40 @@
 -define(ANSWERS,?USES++?GRANTS).
 -export([init/1,handle_call/3,handle_cast/2,handle_info/2,format_status/1]).
 -define(LIMIT,100).
-start_link() -> gen_server:start_link(ba_session_scope:registration(?MODULE),?MODULE,[],[]).
-consent() -> gen_server:call(ba_session_scope:ref(?MODULE),consent).
-snapshot() -> gen_server:call(ba_session_scope:ref(?MODULE),snapshot).
+start_link() -> gen_server:start_link({local,?MODULE},?MODULE,[],[]).
+consent() -> gen_server:call(?MODULE,consent).
+snapshot() -> gen_server:call(?MODULE,snapshot).
 published() -> maps:get(configuration,copy(),#{}).
 copy() ->
     case ba_published_state:read_shared(ba_configuration_state) of
         {ok,#{value := Published}} -> Published;
         unknown -> #{}
     end.
-change(Patch,Options) -> gen_server:call(ba_session_scope:ref(?MODULE),{edit,Patch,Options}).
-undo(Options) -> gen_server:call(ba_session_scope:ref(?MODULE),{undo,Options}).
-redo(Options) -> gen_server:call(ba_session_scope:ref(?MODULE),{redo,Options}).
+change(Patch,Options) -> gen_server:call(?MODULE,{edit,Patch,Options}).
+undo(Options) -> gen_server:call(?MODULE,{undo,Options}).
+redo(Options) -> gen_server:call(?MODULE,{redo,Options}).
 policy(Key) -> maps:get(Key,maps:get(effective,copy(),#{}),ask).
-policy(Key,Value,Options) -> gen_server:call(ba_session_scope:ref(?MODULE),{policy,Key,Value,Options}).
+policy(Key,Value,Options) -> gen_server:call(?MODULE,{policy,Key,Value,Options}).
 %% The person pressed the speaker or mic button: they control it now (Ask),
 %% and turning it on is their consent.
 take_control(Key,On) when (Key=:=speaker orelse Key=:=microphone),is_boolean(On) ->
-    gen_server:call(ba_session_scope:ref(?MODULE),{take_control,Key,On}).
-auto_accept(Enabled,Options) -> gen_server:call(ba_session_scope:ref(?MODULE),{auto_accept,Enabled,Options}).
-auto_grant(Enabled,Options) -> gen_server:call(ba_session_scope:ref(?MODULE),{auto_grant,Enabled,Options}).
+    gen_server:call(?MODULE,{take_control,Key,On}).
+auto_accept(Enabled,Options) -> gen_server:call(?MODULE,{auto_accept,Enabled,Options}).
+auto_grant(Enabled,Options) -> gen_server:call(?MODULE,{auto_grant,Enabled,Options}).
 %% Something needs a protected use that is off. Always/allowed: ok. No: refused.
 %% Ask: one pending request per requester (a Device ID, or <<"local">>) that this
 %% Device's user answers in Requests; a declined requester is not asked again
 %% until the policy changes. Never blocks the caller.
-request(Key,From) -> gen_server:call(ba_session_scope:ref(?MODULE),{request,Key,From}).
-request_async(Key,From) -> gen_server:cast(ba_session_scope:ref(?MODULE),{request,Key,From}).
-request_action(Key,From,Action) -> gen_server:call(ba_session_scope:ref(?MODULE),{request_action,Key,From,Action}).
+request(Key,From) -> gen_server:call(?MODULE,{request,Key,From}).
+request_async(Key,From) -> gen_server:cast(?MODULE,{request,Key,From}).
+request_action(Key,From,Action) -> gen_server:call(?MODULE,{request_action,Key,From,Action}).
 %% Approving one request approves its Device for this kind until the choice
 %% changes or the app restarts: ask once per Device, not per track.
-answer_action(Key,Id,Allow) -> gen_server:call(ba_session_scope:ref(?MODULE),{answer_action,Key,Id,Allow}).
+answer_action(Key,Id,Allow) -> gen_server:call(?MODULE,{answer_action,Key,Id,Allow}).
 %% The user's answer: Allow turns the use on (a normal, recorded change).
-answer(Key,Allow,Options) -> gen_server:call(ba_session_scope:ref(?MODULE),{answer,Key,Allow,Options}).
+answer(Key,Allow,Options) -> gen_server:call(?MODULE,{answer,Key,Allow,Options}).
 %% A named bundle of the settings below; only `advanced` leaves them for the person to set.
-preset(Name,Options) -> gen_server:call(ba_session_scope:ref(?MODULE),{preset,Name,Options}).
+preset(Name,Options) -> gen_server:call(?MODULE,{preset,Name,Options}).
 -define(PRESETS,[no_control,friendly,tight,advanced]).
 %% What each preset sets: the two top switches and the choices (anything not named asks).
 %% `keep` leaves the choices as they are (they are hidden, not changed).

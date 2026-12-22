@@ -29,3 +29,21 @@ session_engine_still_publishes_its_statistics_test() ->
         ?assertMatch({ok,#{value := #{engine := _,connections := [#{conn := 7}],audio := #{packets := 12}}}},
                      ba_published_state:read(Key))
     after gen_server:stop(Graph),gen_server:stop(PubSub) end.
+
+session_events_follow_context_even_with_identical_stream_ids_test() ->
+    Parent=self(),
+    Other=spawn_link(fun() ->
+        receive {_,{audio_event,E}} -> Parent ! {other,E} end
+    end),
+    Port=make_ref(),
+    S=#{clients => #{self() => {make_ref(),11},Other => {make_ref(),22}},port => Port},
+    Event=#{event => <<"input_stalled">>,ssrc => 42,conn => 7},
+    Deliver=fun(E) ->
+        {noreply,S}=ba_audio_device:handle_info({Port,{data,term_to_binary(E)}},S)
+    end,
+    Deliver(Event#{context => 33}),  % closed Session
+    Deliver(Event#{context => 22}),
+    Deliver(Event#{context => 11}),
+    receive {other,Event} -> ok after 1000 -> error(other_event_missing) end,
+    receive {_,{audio_event,Event}} -> ok after 1000 -> error(event_missing) end,
+    receive {_,{audio_event,_}} -> error(event_leak) after 0 -> ok end.

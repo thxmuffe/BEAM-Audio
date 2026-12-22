@@ -72,13 +72,13 @@ OS audio (Core Audio, WASAPI, AAudio/Oboe, PipeWire)
   without resetting an established receiver's replay state. Packets that
   arrive before the first sender report are dropped (`unmapped`). The offer
   advertises `engine_flac_srtp_v3`; update every Device together.
-- **Lifecycle.** One OTP process owns each engine; the engine is linked to it.
+- **Lifecycle.** One Device process owns the native connection. Session controllers attach on demand.
   Commands: `start_speaker`, `stop_speaker`, `start_capture` / `stop_capture`
   (system audio, microphone; several at once), `connect`, `remote`,
   `disconnect`, `route`, `clock_map`, `volume`, `delay`, `status`.
 - `levels` returns one current peak/RMS snapshot per physical audio path:
   `microphone` at the input callback, `broadcast` at the encoded system-audio
-  source, and `speaker` on the final mix submitted to the output driver.
+  source, and `speaker` on this Session's mix before the Device combines Sessions.
   All use dBFS. No entry is returned when the path has no fresh measurement.
   The OTP audio observer makes one read for all paths and caches it for the
   local Device snapshot. Engine commands and level snapshots use the same
@@ -86,8 +86,8 @@ OS audio (Core Audio, WASAPI, AAudio/Oboe, PipeWire)
 - Levels are never gossiped. Other Devices see a Device's meters only in its
   graph report, when they collect a graph (the UI graph, the CLI Monitor).
 
-- **Crashes.** Let it crash. The supervisor restarts the engine; the crash
-  report, with stack trace, is posted to Session chat.
+- **Crashes.** A native process failure affects every attached Session. Controllers
+  report the failure to Session chat and restart on demand.
 
 ### C++ engine: executes
 
@@ -215,7 +215,22 @@ capture of its own (the synth feeds the engine's local input), and ICE, SRTP, cl
 
 ## Hosting and the control protocol
 
-The normal Session engine publishes its connection snapshots in the Session's
+`ba_audio_device` opens one connection for all Sessions on a Device. It
+adds a fresh integer `context` to each controller's commands. Native `hello`
+opens the context. Every reply, ICE event, capture event, recovery report
+and snapshot carries the same context. Only hardware notifications go to
+all controllers. The owner discards events for departed controllers and
+sends `close_context` when one leaves while others remain. Closing the
+connection releases everything. Rebuild both sides together.
+
+Each context owns its clock map, packet worker, ICE connections, senders,
+receivers and Response time per stream. The callback visits up to 16 active
+contexts without locking. Shared hardware capture feeds only subscribed
+rings. Synth inputs stay private. Each Session renders against its own clock
+before the final Device mix and limiter. Local acoustic measurement requires
+exclusive access with only one audio context attached.
+
+The Session controller publishes its connection snapshots in the Session's
 scoped ETS view. Standalone engines (`ba_audio_engine:start_link/1`) instead
 send snapshots to their explicit owner through the existing engine-event
 channel; they create no shared Session statistics table. Multiple standalone
@@ -226,8 +241,8 @@ engines can therefore coexist without colliding over a global ETS name.
   exit_status, binary, hide])`, following the OTP interoperability guide: messages
   are `term_to_binary` maps decoded with OTP's `ei`, raw `read(0)`/`write(1)`
   (Windows: `_read`/`_write` on binary-mode descriptors; never C stdio on the
-  protocol channel), diagnostics on stderr, exit on stdin EOF. An engine crash is an `exit_status` to its owner, which stops and is
-  restarted by its supervisor. OTP recommends external ports over NIFs or
+  protocol channel), diagnostics on stderr, exit on stdin EOF. An engine crash is an `exit_status` to the Device owner. It notifies the attached controllers,
+  which stop. The next audio request opens a new connection. OTP recommends external ports over NIFs or
   linked-in drivers because a native fault there takes down the whole VM.
 - **iOS** cannot spawn processes, so the engine runs in-process on its own
   thread with the same message protocol. A crash there ends the app; the crash

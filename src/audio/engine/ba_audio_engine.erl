@@ -1,4 +1,4 @@
-%% Owner of one native audio engine (an OTP port program). Erlang decides; the
+%% Session controller for the Device audio engine. Erlang decides; the
 %% engine executes: commands are maps sent with term_to_binary/1 over
 %% {packet,4}, replies and events come back as terms. No audio crosses this
 %% port. If the engine dies, this process stops with its crash report, which is
@@ -24,8 +24,8 @@
 -define(PROBES,5).
 -define(CHAT_LIMIT,4000).
 
-%% One engine per Device, in its Session runtime: it serves every speaker,
-%% capture and ICE connection. ensure/0 starts it on first use; it is
+%% One controller per Session shares the Device engine through ba_audio_device.
+%% ensure/0 starts the controller on first use. It is
 %% not restarted automatically, so a crash stays visible until audio is needed again.
 %% Calibration's output correction, in ms (engine.cpp, output_correction): saved
 %% on this Device and given to every engine it starts. It belongs to the output
@@ -77,14 +77,18 @@ program(Builds) ->
 
 init(Opts) ->
     process_flag(trap_exit,true),
-    %% Only the Session engine publishes into the local graph. Standalone engines
+    %% Only the Session controller publishes into the local graph. Standalone engines
     %% report snapshots to their explicit owner, like their other events.
     case maps:get(owner,Opts) of
         undefined -> _=ba_published_state:open(ba_audio_connection_stats);
         _ -> ok
     end,
     Target=ba_audio_engine_transport:target(),
-    {Kind,Port,Crash}=ba_audio_engine_transport:connect(Target,Opts#{executable => maps:get(executable,Opts,executable())}),
+    Options=Opts#{executable => maps:get(executable,Opts,executable())},
+    {Kind,Port,Crash}=case maps:get(owner,Opts) of
+        undefined -> ba_audio_device:attach(Target,Options);
+        _ -> ba_audio_engine_transport:connect(Target,Options)
+    end,
     S=#{port => Port,kind => Kind,target => Target,owner => maps:get(owner,Opts),crash_file => Crash,next => 1,calls => #{},revision => 0,
         clock => maps:get(clock,Opts,fun session_time/1)},
     %% An in-process engine (iOS) takes the app down when it crashes; its report
@@ -123,7 +127,7 @@ init(Opts) ->
                  packet_wait_experiment => PacketWait,packet_batch_ms => BatchMs},S),
     {ok,_}=sync(#{op => output_correction,ns => round(output_correction_ms()*1.0e6)},S),
     S1=map_clock(first,S#{listeners => #{}}),
-    %% A new Session engine must receive the current output hold even if
+    %% A new Session controller must receive the current output hold even if
     %% playback intent did not change.
     [Pid ! payload_ready || maps:get(owner,Opts)=:=undefined,
         Pid <- [ba_session_scope:whereis(ba_stream_host)],is_pid(Pid)],
@@ -164,6 +168,9 @@ handle_info(trace_watchdog,#{trace_at := Last}=S) ->
         false -> ok
     end,
     {noreply,S#{trace_stalled => Now-Last>=3000}};
+handle_info({Port,{audio_event,E}},#{port := Port}=S) -> {noreply,event(E,S)};
+handle_info({Port,closed},#{port := Port}=S) -> {stop,native_engine_closed,maps:remove(port,S)};
+handle_info({'DOWN',_,process,Port,Reason},#{port := Port}=S) -> {stop,{audio_device,Reason},maps:remove(port,S)};
 handle_info({Port,{data,B}},#{port := Port}=S) -> {noreply,event(binary_to_term(B),S)};
 handle_info({tcp,Port,B},#{port := Port}=S) -> {noreply,event(binary_to_term(B),S)};
 handle_info({tcp_closed,Port},#{port := Port}=S) -> {stop,native_engine_closed,maps:remove(port,S)};
@@ -177,6 +184,7 @@ handle_info({Port,{exit_status,Status}},#{port := Port,crash_file := Crash}=S) -
 handle_info({'EXIT',Port,Reason},#{port := Port}=S) -> {stop,{native_engine_port,Reason},maps:remove(port,S)};
 handle_info(_,S) -> {noreply,S}.
 
+terminate(_,#{kind := shared,port := Port}) -> ba_audio_device:detach(Port);
 terminate(_,#{kind := Kind,port := Port}) -> ba_audio_engine_transport:close(Kind,Port);
 terminate(_,_) -> ok.
 
@@ -187,6 +195,7 @@ format_status(Status) -> maps:map(fun
     (_,_) -> redacted
 end,Status).
 
+send(C,#{kind := shared,port := Port}) -> ba_audio_device:send(Port,C);
 send(C,#{kind := Kind,port := Port}) -> ba_audio_engine_transport:send(Kind,Port,C).
 
 event(#{id := Id}=E,#{calls := Calls}=S) ->
@@ -283,6 +292,9 @@ sync(C,#{port := Port,owner := Owner}=S) ->
     sync_wait(Id,Port,Owner).
 sync_wait(Id,Port,Owner) ->
     receive
+        {Port,{audio_event,E}} -> sync_frame(E,Id,Port,Owner);
+        {Port,closed} -> exit(native_engine_closed);
+        {'DOWN',_,process,Port,Reason} -> exit({audio_device,Reason});
         {Port,{data,B}} -> sync_frame(binary_to_term(B),Id,Port,Owner);
         {tcp,Port,B} -> sync_frame(binary_to_term(B),Id,Port,Owner);
         {Port,{exit_status,_}}=Exit -> self() ! Exit,{error,engine_exited};

@@ -9,6 +9,7 @@
 // output device on them.
 #include "engine.h"
 #include "null_output.h"
+#include "device_io.h"
 
 #if defined(_WIN32)
 #define NOMINMAX
@@ -100,12 +101,10 @@ bool read_exact(int fd, uint8_t *p, size_t n) {
     return true;
 }
 
-constexpr int MaxCaptures = 4;  // concurrent local sources (system audio, microphone, ...)
-std::array<CaptureRing, MaxCaptures> capture_rings;
-
 // A stalled control connection must not stall the packet thread. Copy only
 // fixed-size metadata here; the reporter builds and writes Erlang terms.
 class DuplicateReports {
+    uint64_t context = 0;
     static constexpr size_t Capacity = 128;
     std::array<DuplicateObservation, Capacity> pending;
     std::mutex mutex;
@@ -129,11 +128,11 @@ class DuplicateReports {
             for (size_t i = 0; i < size; ++i) {
                 const auto &r = batch[i];
                 if (r.reason == DuplicateObservation::Reason::stalled) {
-                    emit({{"event", "input_stalled"}, {"ssrc", r.ssrc}, {"conn", r.conn}, {"primary_progress_ns", r.arrival_ns}});
+                    emit_context(context, {{"event", "input_stalled"}, {"ssrc", r.ssrc}, {"conn", r.conn}, {"primary_progress_ns", r.arrival_ns}});
                     continue;
                 }
                 if (r.reason == DuplicateObservation::Reason::source) {
-                    emit({{"event", "input_source"}, {"ssrc", r.ssrc}, {"conn", r.conn}});
+                    emit_context(context, {{"event", "input_source"}, {"ssrc", r.ssrc}, {"conn", r.conn}});
                     continue;
                 }
                 json row = {{"ssrc", r.ssrc}, {"conn", r.conn}, {"sequence", r.sequence}, {"timestamp", r.timestamp},
@@ -146,7 +145,7 @@ class DuplicateReports {
                 }
                 rows.push_back(std::move(row));
             }
-            if (!rows.empty()) emit({{"event", "duplicate_observations"}, {"observations", std::move(rows)}, {"dropped", dropped.load()}});
+            if (!rows.empty()) emit_context(context, {{"event", "duplicate_observations"}, {"observations", std::move(rows)}, {"dropped", dropped.load()}});
             lock.lock();
             // Report the first hit promptly and coalesce subsequent bursts.
             ready.wait_for(lock, std::chrono::milliseconds(10), [this] { return !running; });
@@ -154,7 +153,8 @@ class DuplicateReports {
     }
 
 public:
-    void start() {
+    void start(uint64_t id) {
+        context = id;
         std::lock_guard<std::mutex> lock(mutex);
         count = 0;
         dropped.store(0, std::memory_order_relaxed);
@@ -183,7 +183,13 @@ public:
     }
 };
 
+// One Session. SSRCs, connection IDs, timestamps and speaker owners are
+// meaningful only inside this context.
 struct Engine {
+    DeviceIO &device;
+    std::array<CaptureRing, MaxCaptures> capture_rings;
+    std::array<std::atomic<int>, MaxCaptures> inputs;
+    std::array<float, MaxCallback * Channels> rendered;
     Shell &shell;
     Clock clock;
     Ice ice;
@@ -214,10 +220,6 @@ struct Engine {
     std::deque<std::pair<std::chrono::steady_clock::time_point, std::function<void()>>> retired;
     std::atomic<bool> stopping{false};
     std::atomic<bool> packet_wait_experiment{false};
-    // Calibration's output correction: added to the time the shell says a frame
-    // reaches the speaker. Negative when the platform's reported output latency
-    // is too large (the speaker played early). Set by the Device (output_correction).
-    std::atomic<int64_t> output_correction_ns{0};
     // Packet-thread totals; snapshots do not reset them, so debug sampling can
     // compare intervals without competing with the one-second reporter.
     uint64_t packet_turns = 0, packet_timeouts = 0, packet_signals = 0;
@@ -227,7 +229,23 @@ struct Engine {
     uint64_t media_packets = 0, media_batches = 0, media_max_batch = 0;
     uint64_t media_queue_ns = 0, media_max_queue_ns = 0;
     std::thread packet_thread;
-    explicit Engine(Shell &s) : shell(s) {}
+    Engine(DeviceIO &io, uint64_t context) : device(io), shell(io.shell) {
+        for (auto &input : inputs) input.store(-1);
+        ice.context = context;
+        packet_thread = std::thread([this] {
+            audio_priority();
+            packet_loop();
+        });
+        duplicates.start(context);
+    }
+
+    ~Engine() {
+        stopping.store(true);
+        ice.wake(Ice::control);
+        packet_thread.join();
+        duplicates.stop();
+        for (auto &entry : retired) entry.second();
+    }
 
     // Runs fn on the packet thread and waits: packet-thread state is never shared.
     void on_packet_thread(std::function<void()> fn) {
@@ -457,7 +475,7 @@ struct Engine {
         if (op == "output_correction") {
             const int64_t ns = c.at("ns").get<int64_t>();
             if (ns < -1000000000 || ns > 1000000000) fail("output correction must be within 1 s");
-            output_correction_ns.store(ns, std::memory_order_relaxed);
+            device.output_correction_ns.store(ns, std::memory_order_relaxed);
             return {{"ns", ns}};
         }
         if (op == "clock_map") {
@@ -658,7 +676,7 @@ struct Engine {
             output_level.clear();
             render_last_ns.store(0), render_expected_ns.store(0);
             output_gain.store(1.0f, std::memory_order_relaxed), output_limit.store(1.0f, std::memory_order_relaxed);
-            out_rate.store(shell.start_output());
+            out_rate.store(device.start_output());
         }
         for (auto &slot : receivers)
             if (!slot.load()) {
@@ -692,7 +710,7 @@ struct Engine {
             }
         }
         if (!found) fail("no such speaker");
-        if (!measurement.open && !any && !output_held && out_rate.load()) shell.stop_output(), out_rate.store(0);
+        if (!measurement.open && !any && !output_held && out_rate.load()) device.stop_output(), out_rate.store(0);
         return json::object();
     }
 
@@ -710,12 +728,12 @@ struct Engine {
             output_level.clear();
             render_last_ns.store(0), render_expected_ns.store(0);
             output_gain.store(1.0f, std::memory_order_relaxed), output_limit.store(1.0f, std::memory_order_relaxed);
-            out_rate.store(shell.start_output());
+            out_rate.store(device.start_output());
         }
         bool any = false;
         for (auto &slot : receivers)
             if (slot.load()) any = true;
-        if (!measurement.open && !hold && !any && out_rate.load()) shell.stop_output(), out_rate.store(0);
+        if (!measurement.open && !hold && !any && out_rate.load()) device.stop_output(), out_rate.store(0);
         return json::object();
     }
 
@@ -724,6 +742,22 @@ struct Engine {
         for (auto &slot : senders)
             if (Sender *s = slot.load(); s && s->ssrc() == ssrc) return s;
         return nullptr;
+    }
+
+    void capture(int slot, const float *in, uint32_t frames, uint64_t host_time_ns) {
+        auto &ring = capture_rings[size_t(slot)];
+        if (!ring.active.load(std::memory_order_acquire)) return;
+        // Preserve stream clocks without publishing the local sweeps.
+        if (measurement.open.load()) {
+            static constexpr float silence[ba::MaxCallback * ba::Channels] = {};
+            if (frames > ba::MaxCallback) return;
+            in = silence;
+        }
+        if (ring.meter_input.load(std::memory_order_relaxed))
+            ring.input_level.sample(in, frames * ba::Channels, ba::host_now_ns());
+        ring.push(in, frames, host_time_ns);
+        if (packet_wait_experiment.load(std::memory_order_relaxed))
+            ice.wake(ba::Ice::capture);
     }
 
     // One more local source on air; several run at once, each in its own slot.
@@ -745,10 +779,16 @@ struct Engine {
         capture_rings[slot].active.store(true);
         const std::string source = c.value("source", "system");
         try {
-            if (source != "local") raw->set_input_rate(shell.start_capture(slot, source));
-            else raw->set_input_rate(c.value("rate", 48000u)), local_inputs[slot] = std::make_unique<LocalInput>(slot);
+            if (source != "local") raw->set_input_rate(device.start_capture(inputs[slot], source));
+            else {
+                raw->set_input_rate(c.value("rate", 48000u));
+                local_inputs[slot] = std::make_unique<LocalInput>([this, slot](const float *in, uint32_t frames, uint64_t time) {
+                    capture(slot, in, frames, time);
+                });
+            }
         } catch (...) {
             capture_rings[slot].active.store(false);
+            if (inputs[slot].load() >= 0) device.stop_capture(inputs[slot]);
             on_packet_thread([this, slot, raw] {
                 senders[slot].store(nullptr);
                 delete raw;
@@ -765,7 +805,7 @@ struct Engine {
             if (Sender *s = senders[i].load(); s && s->ssrc() == ssrc) {
                 capture_rings[i].active.store(false);
                 if (local_inputs[i]) local_inputs[i].reset();
-                else shell.stop_capture(i);
+                else device.stop_capture(inputs[i]);
                 on_packet_thread([this, i, s] {
                     senders[i].store(nullptr);
                     delete s;
@@ -937,7 +977,7 @@ struct Engine {
             if (Sender *s = slot.load()) stop_capture(s->ssrc());
         for (auto &slot : receivers)
             if (Receiver *p = slot.load()) stop_speaker(p->ssrc());
-        if (out_rate.load()) shell.stop_output(), out_rate.store(0);
+        if (out_rate.load()) device.stop_output(), out_rate.store(0);
         on_packet_thread([this] {
             ice.close_all();
         });
@@ -954,7 +994,78 @@ struct Engine {
     }
 };
 
-Engine *engine = nullptr;
+// Only the control thread changes membership. Callbacks take a read guard
+// before loading pointers, never a lock. Removal waits off the audio thread.
+constexpr size_t MaxSessions = 16;
+std::array<std::atomic<Engine *>, MaxSessions> sessions{};
+std::atomic<unsigned> readers{0};
+struct ReadSessions {
+    ReadSessions() { ++readers; }
+    ~ReadSessions() { --readers; }
+};
+
+struct Device {
+    DeviceIO io;
+    explicit Device(Shell &shell) : io(shell) {}
+    ~Device() {
+        for (auto &slot : sessions)
+            if (slot.load()) close(slot);
+    }
+
+    void close(std::atomic<Engine *> &slot) {
+        Engine *session = slot.load();
+        session->reset();  // fade while callbacks can still reach it
+        slot.store(nullptr);
+        while (readers.load()) std::this_thread::yield();
+        delete session;
+    }
+
+    json command(uint64_t context, const json &c) {
+        const std::string op = c.at("op");
+        std::atomic<Engine *> *free_slot = nullptr;
+        std::atomic<Engine *> *found = nullptr;
+        unsigned count = 0;
+        for (auto &slot : sessions) {
+            if (auto *session = slot.load()) {
+                ++count;
+                if (session->ice.context == context) found = &slot;
+                else if (session->measurement.open && op == "hello") fail("local measurement in progress");
+            } else if (!free_slot) free_slot = &slot;
+        }
+        if (!found) {
+            if (op != "hello") fail("unknown audio context");
+            if (!free_slot) fail("too many active audio Sessions");
+            free_slot->store(new Engine(io, context));
+            found = free_slot;
+        }
+        if (op == "close_context") {
+            close(*found);
+            return json::object();
+        }
+        if (op == "local_open" && count > 1) fail("local measurement requires exclusive audio");
+        return found->load()->command(c);
+    }
+};
+
+void report_sessions() {
+    for (auto &slot : sessions) {
+        json rows, audio;
+        uint64_t context;
+        {
+            ReadSessions guard;
+            auto *session = slot.load();
+            if (!session) continue;
+            context = session->ice.context;
+            const uint64_t asked = host_now_ns();
+            session->on_packet_thread([&] {
+                rows = session->ice.connection_stats();
+                session->report_wait_ns.store(host_now_ns() - asked, std::memory_order_relaxed);
+                audio = session->audio_counters();
+            });
+        }
+        emit_context(context, {{"event", "connection_snapshot"}, {"connections", std::move(rows)}, {"audio", std::move(audio)}});
+    }
+}
 }  // namespace
 
 void emit(const json &event) {
@@ -968,22 +1079,16 @@ void emit(const json &event) {
 }
 
 namespace {
-Engine &start_engine(Shell &shell, const char *crash_file, bool null_output = false) {
+Shell &start_engine(Shell &shell, const char *crash_file, bool null_output = false) {
     install_crash_handlers(crash_file);
     if (srtp_init() != srtp_err_status_ok) throw std::runtime_error("srtp_init failed");
     term_init();
     static NullOutputShell silent(shell);
-    static Engine instance(null_output ? silent : shell);
-    engine = &instance;
-    instance.packet_thread = std::thread([] {
-        audio_priority();
-        engine->packet_loop();
-    });
-    return instance;
+    return null_output ? silent : shell;
 }
 
 // One owner's control connection, until it closes; then everything is released.
-void serve(Engine &instance, int in, int out, const std::function<void()> &disconnected = {}, const std::string &token = {}) {
+void serve(Shell &shell, int in, int out, const std::function<void()> &disconnected = {}, const std::string &token = {}) {
     audio_priority();
     std::vector<uint8_t> body;
     if (!token.empty()) {
@@ -1006,7 +1111,7 @@ void serve(Engine &instance, int in, int out, const std::function<void()> &disco
         std::lock_guard<std::mutex> lock(out_mutex);
         out_fd = out;
     }
-    instance.duplicates.start();
+    Device device(shell);
     // Publish bounded transport and playback counters to the Device without a
     // polling command. Snapshot on the packet thread; serialize outside it.
     std::atomic<bool> reporting{true};
@@ -1014,14 +1119,7 @@ void serve(Engine &instance, int in, int out, const std::function<void()> &disco
         while (reporting.load()) {
             std::this_thread::sleep_for(std::chrono::milliseconds(1000));
             if (!reporting.load()) break;
-            json rows, audio;
-            const uint64_t asked = host_now_ns();
-            instance.on_packet_thread([&] {
-                rows = instance.ice.connection_stats();
-                instance.report_wait_ns.store(host_now_ns() - asked, std::memory_order_relaxed);
-                audio = instance.audio_counters();
-            });
-            emit({{"event", "connection_snapshot"}, {"connections", std::move(rows)}, {"audio", std::move(audio)}});
+            report_sessions();
         }
     });
     bool first = !body.empty();
@@ -1038,26 +1136,25 @@ void serve(Engine &instance, int in, int out, const std::function<void()> &disco
         if (shown.contains("key")) shown["key"] = "(redacted)";
         if (shown.contains("token")) shown["token"] = "(redacted)";
         remember_command(shown.dump(-1, ' ', false, json::error_handler_t::replace));
+        const uint64_t context = c.value("context", uint64_t(0));
         json reply;
         try {
-            reply = instance.command(c);
+            reply = device.command(context, c);
             reply["event"] = "ok";
         } catch (const std::runtime_error &e) {  // command or OS refusal: reply; other faults crash
             reply = {{"event", "error"}, {"error", e.what()}};
         }
         reply["id"] = c.at("id");
         reply["op"] = c.at("op");
-        emit(reply);
+        emit_context(context, std::move(reply));
     }
     if (disconnected) disconnected();
     reporting.store(false);
     reporter.join();
-    instance.duplicates.stop();
     {
         std::lock_guard<std::mutex> lock(out_mutex);
         out_fd = -1;
     }
-    instance.reset();
 }
 }  // namespace
 
@@ -1082,15 +1179,12 @@ int run(Shell &shell, int argc, const char **argv) {
     // The port's pipes carry binary frames; text mode would rewrite bytes 0x0A/0x1A.
     _setmode(0, _O_BINARY), _setmode(1, _O_BINARY);
 #endif
-    Engine &instance = start_engine(shell, crash_file, null_output);
+    Shell &instance = start_engine(shell, crash_file, null_output);
 #if defined(_WIN32)
     serve(instance, 0, 1, [&] { lifetime.disconnect(); });
 #else
     serve(instance, 0, 1);  // until Erlang closes the port
 #endif
-    instance.stopping.store(true);
-    instance.ice.wake(Ice::control);
-    instance.packet_thread.join();
     return 0;
 }
 
@@ -1103,7 +1197,7 @@ uint16_t serve_loopback(Shell &shell, const char *crash_file, const std::string 
     if (listener < 0 || bind(listener, reinterpret_cast<sockaddr *>(&a), sizeof(a)) || listen(listener, 1) ||
         getsockname(listener, reinterpret_cast<sockaddr *>(&a), &size))
         throw std::runtime_error("engine control listener failed");
-    Engine &instance = start_engine(shell, crash_file);
+    Shell &instance = start_engine(shell, crash_file);
     std::thread([&instance, listener, token] {
         for (;;) {
             const int fd = accept(listener, nullptr, nullptr);
@@ -1127,14 +1221,13 @@ uint16_t serve_loopback(Shell &shell, const char *crash_file, const std::string 
 
 extern "C" void ba_engine_render_output(unsigned group, float *out, uint32_t frames, uint64_t host_time_ns) {
     memset(out, 0, size_t(frames) * ba::Channels * sizeof(float));
-    if (ba::engine) ba::engine->measurement.render_extra(group, out, frames, host_time_ns);
+    ba::ReadSessions guard;
+    for (auto &slot : ba::sessions)
+        if (auto *e = slot.load(); e && e->measurement.open)
+            e->measurement.render_extra(group, out, frames, host_time_ns);
 }
 
-extern "C" void ba_engine_render(float *out, uint32_t frames, uint64_t host_time_ns) {
-    memset(out, 0, size_t(frames) * ba::Channels * sizeof(float));
-    ba::Engine *e = ba::engine;
-    if (!e) return;
-    if (e->measurement.render(out, frames, host_time_ns)) return;
+static void render_session(ba::Engine *e, float *out, uint32_t frames, uint64_t host_time_ns) {
     e->callbacks.fetch_add(1, std::memory_order_relaxed);
     const uint64_t last = e->render_last_ns.exchange(host_time_ns, std::memory_order_relaxed);
     if (last && host_time_ns - last > e->render_gap_ns.load(std::memory_order_relaxed))
@@ -1150,7 +1243,7 @@ extern "C" void ba_engine_render(float *out, uint32_t frames, uint64_t host_time
         e->diagnostics.record(ba::Incident::output_callback_gap, 1, -1, int64_t(host_time_ns - last - expected));
     int64_t present = 0;
     unsigned inputs = 0;
-    const bool mapped = e->clock.map(uint64_t(int64_t(host_time_ns) + e->output_correction_ns.load(std::memory_order_relaxed)), present);
+    const bool mapped = e->clock.map(uint64_t(int64_t(host_time_ns) + e->device.output_correction_ns.load(std::memory_order_relaxed)), present);
     if (mapped) {
         for (auto &slot : e->receivers)
             if (ba::Receiver *s = slot.load(std::memory_order_acquire)) inputs += s->playback().render(out, frames, present, rate);
@@ -1163,23 +1256,50 @@ extern "C" void ba_engine_render(float *out, uint32_t frames, uint64_t host_time
     e->recorder.push(out, frames, host_time_ns, mapped ? present : -1, rate);
 }
 
-extern "C" void ba_engine_capture(int slot, const float *in, uint32_t frames, uint64_t host_time_ns) {
-    if (slot <= ba::LocalMeasurement::Slot && ba::engine)
-        return ba::engine->measurement.capture(in, frames, host_time_ns, unsigned(ba::LocalMeasurement::Slot - slot));
-    if (slot < 0 || slot >= ba::MaxCaptures) return;
-    auto &ring = ba::capture_rings[size_t(slot)];
-    if (!ring.active.load(std::memory_order_acquire)) return;
-    // Preserve stream clocks without publishing the local sweeps.
-    if (ba::engine && ba::engine->measurement.open.load()) {
-        static constexpr float silence[ba::MaxCallback * ba::Channels] = {};
-        if (frames > ba::MaxCallback) return;
-        in = silence;
+extern "C" void ba_engine_render(float *out, uint32_t frames, uint64_t host_time_ns) {
+    ba::ReadSessions guard;
+    const size_t samples = size_t(frames) * ba::Channels;
+    std::fill_n(out, samples, 0.0f);
+    unsigned playing = 0;
+    uint32_t rate = 0;
+    for (auto &slot : ba::sessions) {
+        auto *e = slot.load();
+        if (!e) continue;
+        if (e->measurement.render(out, frames, host_time_ns)) return;
+        const auto session_rate = e->out_rate.load();
+        if (!session_rate) continue;
+        rate = session_rate;
+        float *buffer = e->rendered.data();
+        if (frames <= ba::MaxCallback) std::fill_n(buffer, samples, 0.0f);
+        render_session(e, buffer, frames, host_time_ns);
+        if (frames > ba::MaxCallback) continue;
+        bool audible = false;
+        for (size_t i = 0; i < samples; ++i) {
+            out[i] += buffer[i];
+            audible |= buffer[i] != 0;
+        }
+        if (audible) ++playing;
     }
-    if (ring.meter_input.load(std::memory_order_relaxed))
-        ring.input_level.sample(in, frames * ba::Channels, ba::host_now_ns());
-    ring.push(in, frames, host_time_ns);
-    if (ba::engine && ba::engine->packet_wait_experiment.load(std::memory_order_relaxed))
-        ba::engine->ice.wake(ba::Ice::capture);
+    // Session meters and recorders see only their own mix. Only the physical
+    // output sees the combined signal, with the same limiter as each Session.
+    static ba::Mix output;
+    if (rate && frames <= ba::MaxCallback)
+        output.apply(out, frames, ba::Channels, playing, rate, ba::FadeSeconds);
+}
+
+extern "C" void ba_engine_capture(int slot, const float *in, uint32_t frames, uint64_t host_time_ns) {
+    ba::ReadSessions guard;
+    for (auto &entry : ba::sessions) {
+        auto *e = entry.load();
+        if (!e) continue;
+        if (slot <= ba::LocalMeasurement::Slot) {
+            if (e->measurement.open)
+                e->measurement.capture(in, frames, host_time_ns, unsigned(ba::LocalMeasurement::Slot - slot));
+        } else if (slot >= 0 && slot < ba::MaxCaptures) {
+            for (int i = 0; i < ba::MaxCaptures; ++i)
+                if (e->inputs[i].load() == slot) e->capture(i, in, frames, host_time_ns);
+        }
+    }
 }
 
 // Measurement cpp helper entry points for platform sources (see measure.h).

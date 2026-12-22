@@ -1,4 +1,4 @@
-%% Audio's processes in a Session: the engine, published sources, media
+%% Audio's processes in a Session: the engine controller, published sources, media
 %% workers and analysis jobs. Started on demand in the Session runtime, after
 %% streams (the stream host owns the media workers; they stop with it).
 -module(ba_audio_sup).

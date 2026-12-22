@@ -37,7 +37,7 @@ class LocalInput {
     std::thread thread_;
 
    public:
-    explicit LocalInput(int slot) {
+    template<class Capture> explicit LocalInput(Capture capture) {
 #if defined(_WIN32)
         WSADATA data;
         WSAStartup(MAKEWORD(2, 2), &data);
@@ -50,13 +50,13 @@ class LocalInput {
             close_socket(socket_);
             throw std::runtime_error("local input has no loopback port");
         }
-        thread_ = std::thread([this, slot] {
+        thread_ = std::thread([this, capture] {
             std::vector<uint64_t> packet(1 + MaxFrames);  // 8-byte aligned: the stamp, then the frames
             for (;;) {
                 const int n = int(recv(socket_, reinterpret_cast<char *>(packet.data()), int(packet.size() * 8), 0));
                 if (!running_.load()) return;
                 if (n >= 16 && (n - 8) % 8 == 0)
-                    ba_engine_capture(slot, reinterpret_cast<const float *>(packet.data() + 1), uint32_t(n - 8) / 8, packet[0]);
+                    capture(reinterpret_cast<const float *>(packet.data() + 1), uint32_t(n - 8) / 8, packet[0]);
             }
         });
     }

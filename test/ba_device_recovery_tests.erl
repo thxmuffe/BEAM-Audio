@@ -4,7 +4,7 @@
 -export([start_link/1,init/1,handle_call/3,handle_cast/2,handle_info/2,terminate/2]).
 
 %% A scoped trapping resource owner, like the native engine boundary. It must
-%% be explicitly stopped; losing its Registry link alone does not stop it.
+%% be explicitly stopped when the Session tree shuts down.
 start_link(Parent) -> gen_server:start_link(ba_session_scope:registration(ba_recovery_probe),?MODULE,Parent,[]).
 init(Parent) -> process_flag(trap_exit,true),{ok,Parent}.
 handle_call(token,_,S) -> {reply,ba_device_permission:enter(playback),S};
@@ -15,7 +15,20 @@ terminate(_,Parent) -> Parent ! {resource_stopped,self()},ok.
 
 dependency_recovery_test_() ->
     [{atom_to_list(Fault),{timeout,15,fun() -> fixture(fun() -> recover(Fault) end) end}}
-     || Fault <- [ba_registry,registry_partition,ba_permission_pg,ba_published_state,ba_local_graph,ba_sessions]].
+     || Fault <- [ba_permission_pg,ba_published_state,ba_local_graph,ba_sessions]].
+
+parallel_session_names_test() -> fixture(fun() ->
+    #{sessions := [#{id := A}]}=ba_sessions:request(#{<<"method">> => <<"list_sessions">>}),
+    #{session_id := B}=ba_sessions:request(#{<<"method">> => <<"new_session">>}),
+    First=scoped(A,ba_join),Second=scoped(B,ba_join),
+    ?assertNotEqual(First,Second),
+    ?assertEqual(lists:sort([First,Second]),lists:sort(ba_session_scope:all(ba_join))),
+    exit(First,kill),
+    await(fun() -> P=scoped(A,ba_join),is_pid(P) andalso P=/=First end),
+    ?assertEqual(Second,scoped(B,ba_join)),
+    ba_sessions:request(#{<<"method">> => <<"close_session">>,<<"session">> => A}),
+    await(fun() -> ba_session_scope:all(ba_join)=:=[Second] end)
+end).
 
 pending_work_follows_owner_test_() ->
     [{atom_to_list(Reason),{timeout,15,fun() -> fixture(fun() -> pending_work(Reason) end) end}}
@@ -101,20 +114,18 @@ recover(Fault) ->
     try
         await(fun() -> joined(Stream,undefined,ba_configuration_state) andalso joined(Stream,A,ba_join_state) end),
         Settings=whereis(ba_settings),Coordinator=whereis(ba_sessions),
-        FaultName=case Fault of registry_partition -> ba_registry_watch;_ -> Fault end,
-        OldFault=whereis(FaultName),
-        Target=case Fault of
-            registry_partition -> [{_,Partition,_,_}|_]=supervisor:which_children(ba_registry),Partition;
-            _ -> OldFault
-        end,
-        exit(Target,kill),
-        await(fun() -> is_pid(whereis(FaultName)) andalso whereis(FaultName)=/=OldFault
+        OldFault=whereis(Fault),
+        exit(OldFault,kill),
+        await(fun() -> is_pid(whereis(Fault)) andalso whereis(Fault)=/=OldFault
                       andalso is_pid(whereis(ba_sessions)) andalso whereis(ba_sessions)=/=Coordinator end),
         await(fun() -> lists:all(fun(P) -> not is_process_alive(P) end,[Resource|OldTrees++OldJoins]) end),
         receive {resource_stopped,Resource} -> ok after 1000 -> error(no_resource_stop) end,
         await(fun() -> lists:sort([Id || {{session,Id},P,_,_} <- supervisor:which_children(ba_session_trees_sup),is_pid(P)])=:=lists:sort([A,B]) end),
         ?assertEqual(Settings,whereis(ba_settings)),
         ?assert(is_pid(scoped(A,ba_join))),?assert(is_pid(scoped(B,ba_join))),
+        ok=ba_session_scope:run(A,fun ba_sessions:disconnect_all/0),
+        [?assertMatch(#{returning := true},sys:get_state(scoped(Id,ba_join))) || Id <- [A,B]],
+        ?assertEqual([A,B],ba_settings:get(open_sessions,[])),
         ?assertEqual(undefined,scoped(Blank,ba_session_sup)),
         ?assertEqual(undefined,ba_session_scope:run(Blank,fun() -> ba_session_scope:table(ba_join_state) end)),
         ?assert(is_process_alive(Stream)),

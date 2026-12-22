@@ -242,7 +242,7 @@ void Ice::describe(juice_agent_t *agent, Conn *conn) {
     if (juice_get_local_description(agent, description, sizeof(description))) return;
     if (conn->local_description == description) return;
     conn->local_description = description;
-    emit({{"event", "ice_description"}, {"conn", conn->id}, {"description", description}});
+    emit_context(conn->ice->context, {{"event", "ice_description"}, {"conn", conn->id}, {"description", description}});
 }
 
 // The chosen path, by candidate type: host (same network), srflx/prflx
@@ -257,6 +257,6 @@ void Ice::on_state(juice_agent_t *agent, juice_state_t state, void *user) {
         if (!juice_get_selected_addresses(agent, local_address, sizeof(local_address), remote_address, sizeof(remote_address)))
             event["remote_address"] = remote_address;
     }
-    emit(event);
+    emit_context(static_cast<Conn *>(user)->ice->context, std::move(event));
 }
 }  // namespace ba

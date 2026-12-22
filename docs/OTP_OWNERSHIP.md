@@ -1,11 +1,48 @@
-# OTP ownership review — 2026-12-07
+# OTP process ownership — 2026-12-22
 
-Scope: shared Device/Session supervisors, scoped names and ETS publications,
-configuration/process groups, native engine and asynchronous Session work.
-This is a focused source review with isolated reproductions, not a full fault-
-injection audit. Standalone engine publication ownership is now fixed below;
-Registry/pg recovery and temporary local-work ownership are now fixed below.
-These scopes isolate one Device's neighbours/gossip; they are not remote Session entities.
+One Device may join several Sessions in the same VM. A process name
+identifies a role within its owner. See the [supervision tree](DESIGN.md#71-process-hierarchy-of-one-device).
+
+| Owner | Processes and state | Lifetime |
+|---|---|---|
+| Device | `ba_settings`, `ba_device_config`, `ba_saved_sessions`, identity, permission and publication groups, `ba_local_graph`, `ba_stall` | Shared across tabs |
+| Device | `ba_reception_sup` and connections by URL, `ba_sessions_sup`, `ba_sessions`, `ba_session_trees_sup` | Closing one tab leaves the others running |
+| Device | `ba_audio_device`, native control port or socket, physical I/O | Connection opens with the first Session controller and closes with the last |
+| Tab | `ba_session_sup`, `ba_gossip_store`, `ba_reception`, `ba_join` | Exists even for a blank tab |
+| Active Session | `ba_session_runtime_sup`, membership, gossip, reads, requests, direct paths, chat, clock, ratings, Response time and playback control | Ends on disconnect or leave |
+| Session's local Device | `ba_session_device_sup`, handler, workers, facts and audio observer | Per-Session permissions and local actions |
+| Session media | `ba_streams_sup`, `ba_stream_host`, `ba_audio_sup`, `ba_audio_engine`, captures, analysis and calibration | Started on demand within that Session |
+| Publication or connection | `ba_audio_source`, `ba_media_session` | Dynamic children identified by PID and attempt |
+
+## Naming and recovery
+
+Device services register locally with OTP. Session callers use
+`ba_session_scope:name(Tab, Role)` explicitly at tab boundaries or
+`ref(Role)` inside an existing scope. OTP resolves the tuple
+`{global,{ba_session,node(),Tab,Role}}` and drops the registration on exit.
+The node component separates Devices if distributed Erlang is enabled.
+OpenSound networking uses its own Session protocols. The ETS table
+`ba_session_registry` still holds scope inheritance, table references and
+environment overrides. It does not own process names.
+
+The Device root keeps permission and publication groups before their
+dependants under `rest_for_one`. The two children of `ba_sessions_sup`
+restart together. A rebuild restores saved Session IDs and discards obsolete
+empty tabs. Disconnect on app shutdown targets the open tabs and preserves
+return intent.
+
+## Audio ownership
+
+Each Session's stream builder uses the audio payload adapter. Its
+`ba_audio_engine` controller owns clock probes, pending replies, stream
+listeners and statistics. The Device monitors these controllers and assigns
+each a fresh native context. A restarted controller never inherits old events.
+
+The native engine resolves SSRCs and connection IDs inside that context.
+It maps one hardware timestamp through each Session clock before summing the
+independent mixes. Each microphone subscriber has its own ring and sender.
+Hardware correction is shared. Closing one controller releases only its own
+streams and hardware references. See [the control protocol](AUDIO_ENGINE.md#hosting-and-the-control-protocol).
 
 ## Findings
 
@@ -21,30 +58,6 @@ audio worker instead of a job sending directly to its handler.
 Sources: src/audio/io/ba_audio_worker.erl,
 src/audio/diagnostics/ba_audio_observer.erl,
 src/base/ba_session_scope.erl.
-
-### Fixed: Registry and its users now recover together
-
-The Device root uses rest_for_one in dependency order. A Registry failure
-stops dependent owners before recreating their registration/permission scopes.
-`ba_registry_watch` monitors the Registry's actual partition owners: replacing
-one invalidates registrations even when the Registry supervisor survives.
-If the supervisor is hard-killed, the watcher waits for its old partitions to
-stop before the root starts a new Registry, preventing name collisions.
-
-Session coordination and dynamic trees now share a one_for_all parent:
-ba_sessions_sup owns ba_session_trees_sup and ba_sessions. Recovery replaces
-the entire dynamic tree owner, clears ephemeral scope bindings and restores
-saved Session IDs. Old empty-tab child specs cannot reappear beside restored
-tabs. Device identity and settings stay outside this failure domain.
-
-Validation: fault tests kill the Registry supervisor and a partition, check
-that trapping owners stop, restored names resolve and old Session trees/bindings
-are gone. A disposable native-engine check confirmed that the owner, port and
-OS process exit and a fresh engine starts after both failures. These are local
-macOS process checks, not physical audio tests.
-
-Sources: src/ba_device_sup.erl, src/session/membership/ba_registry_watch.erl,
-ba_sessions_sup.erl, ba_session_trees_sup.erl and ba_session_scope.erl.
 
 ### Fixed: standalone engines shared one named ETS publication
 
@@ -118,9 +131,8 @@ Source: src/session/membership/ba_sessions.erl; tests in
 - Session runtime uses rest_for_one; significant membership termination closes
   its dependent runtime. Handler precedes its Workers and observer in another
   dependency-ordered branch.
-- Media workers monitor their native engine and stream owners; engine port/socket
-  cleanup belongs to ba_audio_engine. This is clearer than transferring media
-  ownership to UI windows. It does not prove every hardware shutdown path.
+- Media workers monitor their Session controller and stream owners. The Device
+  owns the shared transport. Standalone test engines own their private ports.
 - Fresh graph collectors own request-local results, distinct from saved Session
   identity/history. No retained Monitor subscription is needed.
 

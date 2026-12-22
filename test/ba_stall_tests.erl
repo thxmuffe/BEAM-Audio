@@ -3,19 +3,11 @@
 %% A stall is reported to chat as a debug line, naming what waited; normal
 %% timings say nothing.
 
-%% Registering links the caller to the Registry, so a stand-in chat registers and
-%% forwards what it receives.
 chat() ->
-    {ok,Registry}='Elixir.Registry':start_link([{keys,unique},{name,ba_registry}]),
-    Test=self(),
-    Chat=spawn(fun() ->
-        {ok,_}='Elixir.Registry':register(ba_registry,{scope,ba_chat},undefined),
-        Test ! registered,
-        (fun Loop() -> receive M -> Test ! M,Loop() end end)()
-    end),
-    receive registered -> ok end,
-    {Registry,Chat}.
-done({Registry,Chat}) -> unlink(Registry),exit(Chat,kill),ok=proc_lib:stop(Registry).
+    {global,Key}=ba_session_scope:name(scope,ba_chat),
+    yes=global:register_name(Key,self()),
+    Key.
+done(Key) -> global:unregister_name(Key).
 line() -> receive {ba_debug_notice,Line} -> Line after 200 -> none end.
 counters(Render,Packet,Wait) -> #{render_gap_ms => Render,packet_gap_ms => Packet,report_wait_ms => Wait}.
 

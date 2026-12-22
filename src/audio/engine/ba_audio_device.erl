@@ -1,0 +1,93 @@
+%% One native control connection per Device. Each Session controller gets a
+%% fresh context for its lifetime, even when rejoining the same Session.
+-module(ba_audio_device).
+-behaviour(gen_server).
+-export([start_link/0,attach/2,send/2,detach/1]).
+-export([init/1,handle_call/3,handle_cast/2,handle_info/2,terminate/2,format_status/1]).
+
+start_link() -> gen_server:start_link({local,?MODULE},?MODULE,[],[]).
+attach(Target,Opts) ->
+    {ok,Pid,Crash}=gen_server:call(?MODULE,{attach,Target,Opts}),
+    monitor(process,Pid),
+    {shared,Pid,Crash}.
+send(Pid,Command) -> gen_server:cast(Pid,{command,self(),Command}).
+detach(Pid) -> gen_server:cast(Pid,{detach,self()}).
+
+init([]) ->
+    process_flag(trap_exit,true),
+    {ok,#{}}.
+
+handle_call({attach,Target,Opts},{Pid,_},State) ->
+    case connect(Target,Opts,State) of
+        {ok,#{clients := Clients,crash := Crash}=S} ->
+            Ref=monitor(process,Pid),
+            Context=erlang:unique_integer([positive]),
+            {reply,{ok,self(),Crash},S#{clients := Clients#{Pid => {Ref,Context}}}};
+        {error,Reason} -> {reply,{error,Reason},State}
+    end.
+
+connect(Target,_,#{target := Target}=S) -> {ok,S};
+connect(_,_,#{target := _}) -> {error,engine_host_changing};
+connect(Target,Opts,_) ->
+    try ba_audio_engine_transport:connect(Target,Opts) of
+        {Kind,Port,Crash} ->
+            {ok,#{kind => Kind,port => Port,crash => Crash,target => Target,clients => #{}}}
+    catch error:Reason -> {error,Reason} end.
+
+handle_cast({command,Pid,C},#{clients := Clients}=S) when is_map_key(Pid,Clients) ->
+    {_,Context}=maps:get(Pid,Clients),
+    transmit(C#{context => Context},S);
+handle_cast({detach,Pid},S) -> detach_client(Pid,S);
+handle_cast(_,S) -> {noreply,S}.
+
+handle_info({'DOWN',Ref,process,Pid,_},#{clients := Clients}=S) ->
+    case maps:find(Pid,Clients) of
+        {ok,{Ref,_}} -> detach_client(Pid,S);
+        _ -> {noreply,S}
+    end;
+handle_info({Port,{data,B}},#{port := Port}=S) -> route(binary_to_term(B),S);
+handle_info({tcp,Port,B},#{port := Port}=S) -> route(binary_to_term(B),S);
+handle_info({Port,{exit_status,Status}},#{port := Port}=S) -> disconnected({exit_status,Status},S);
+handle_info({'EXIT',Port,_},#{port := Port}=S) -> disconnected(closed,S);
+handle_info({tcp_closed,Port},#{port := Port}=S) -> disconnected(closed,S);
+handle_info({tcp_error,Port,_},#{port := Port}=S) -> disconnected(closed,S);
+handle_info(_,S) -> {noreply,S}.
+
+route(#{context := Context}=Event,#{clients := Clients}=S) ->
+    [Pid ! {self(),{audio_event,maps:remove(context,Event)}} ||
+        {Pid,{_,Id}} <- maps:to_list(Clients),Id=:=Context],
+    {noreply,S};
+route(#{event := Name}=Event,#{clients := Clients}=S)
+        when Name=:=<<"audio_notice">>;Name=:=<<"capture_output_changed">> ->
+    [Pid ! {self(),{audio_event,Event}} || Pid <- maps:keys(Clients)],
+    {noreply,S};
+route(#{op := <<"hello">>},S) -> disconnected(closed,S);
+route(_,S) -> {noreply,S}.
+
+transmit(C,#{kind := Kind,port := Port}=S) ->
+    try ba_audio_engine_transport:send(Kind,Port,C) of
+        ok -> {noreply,S};
+        {error,_} -> disconnected(closed,S)
+    catch error:badarg -> disconnected(closed,S) end.
+
+detach_client(Pid,#{clients := Clients}=S) when is_map_key(Pid,Clients) ->
+    {{Ref,Context},Rest}=maps:take(Pid,Clients),
+    demonitor(Ref,[flush]),
+    case map_size(Rest) of
+        0 -> close(S),{noreply,#{}};
+        _ -> transmit(#{context => Context,op => close_context,id => 0},S#{clients := Rest})
+    end;
+detach_client(_,S) -> {noreply,S}.
+
+disconnected(Reason,#{clients := Clients}=S) ->
+    maps:foreach(fun(Pid,{Ref,_}) ->
+        demonitor(Ref,[flush]),
+        Pid ! {self(),Reason}
+    end,Clients),
+    close(S),
+    {noreply,#{}}.
+
+close(#{kind := Kind,port := Port}) -> ba_audio_engine_transport:close(Kind,Port);
+close(_) -> ok.
+terminate(_,S) -> close(S).
+format_status(_) -> #{}.
