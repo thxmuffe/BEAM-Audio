@@ -67,7 +67,8 @@ refuses still answers, with 0 outputs.
   its calibration setting, moves its knob and tries again every 2 s until it is
   there. An iPhone can move it only while the app is in front; until then the
   request shows under the bell. Afterwards the knob is the user's; nothing puts
-  the old volume back. A muted starter asks for nothing.
+  the old volume back. A Device that joins within the hour follows it too, but is
+  not told that it missed a round from before it joined. A muted starter asks for nothing.
 - Each Device reports how loud its first reference microphone channel heard each
   output (mean of 500 Hz to 4 kHz) and its volume knobs as the sweeps played.
 - A level is speaker loudness + microphone sensitivity. Several microphones
@@ -97,11 +98,15 @@ the bell of the Device itself.
   that hasn't answered by then fails the round, and the failure names it.
 - Live `calibrate:<round>` records travel one hop and expire after 6 seconds.
 - The [Session audio profile](../../src/audio/calibration/ba_session_audio.erl)
-  holds this Device's measurements, alignment, role and optional XYZ position
-  under the invitation's Session ID. A new measurement keeps the role and
-  starts a fresh coordinate frame. Forget removes the local profile.
+  holds this Device's measurements, what its neighbours heard in the same round,
+  its alignment, role and optional XYZ position
+  under the invitation's Session ID. The latest round always
+  sets the timing. The map (where everything is) changes only when a round measured
+  at least the Devices the map holds that are still in the Session, so a partial
+  round never loses a place. A new map keeps the role and starts a fresh
+  coordinate frame. Forget removes the local profile.
 - The signed `spatial` promise is retained and repaired across the Session.
-  It includes the round ID, role, position and one reference-microphone
+  It includes the map's round ID, role, position and one reference-microphone
   reading per detected mono output. Each reading uses a one-byte slot,
   signed 24-bit arrival in microseconds and one-byte SNR. Full local pairs
   and frequency response stay on the measuring Device.

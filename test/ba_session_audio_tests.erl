@@ -8,6 +8,21 @@ unmeasured_test() ->
     ?assertEqual([<<"b">>,<<"late">>,<<"phone">>],ba_session_audio:unmeasured([<<"a">>,<<"c">>,<<"late">>],S)),
     ?assertEqual([],ba_session_audio:unmeasured([<<"a">>],S#{calibration_peers := []})).
 
+%% A partial round sets the timing but keeps the places of Devices still here.
+partial_round_keeps_the_map_test() ->
+    Round=fun(R,Heard) -> #{measurement => #{round => R,device => <<"me">>,pairs => []},heard => maps:from_list([{D,H} || {D,H} <- Heard])} end,
+    At=[[1,1000,40]],Full=Round(<<"full">>,[{<<"a">>,At},{<<"b">>,At}]),
+    Next=fun(Here,Heard) -> ba_session_audio:remap(Here,(Round(<<"next">>,Heard))#{map => Full,position => [1,2,3]}) end,
+    Kept=Next([<<"a">>,<<"b">>],[{<<"a">>,At},{<<"b">>,failed}]),
+    ?assertMatch(#{map := Full,position := [1,2,3],measurement := #{round := <<"next">>}},Kept),
+    ?assertMatch({#{round := <<"full">>},#{<<"full">> := _}},ba_session_audio:map_result(#{audio_profile => Kept})),
+    %% The rest of its reports arrive, or the missing Device has left: the new round is the map.
+    [begin
+         ?assertMatch(#{map := #{measurement := #{round := <<"next">>}}},P),
+         ?assertNot(maps:is_key(position,P)),
+         ?assertEqual(null,ba_session_audio:map_result(#{audio_profile => P}))
+     end || P <- [Next([<<"a">>,<<"b">>],[{<<"a">>,At},{<<"b">>,At}]),Next([<<"a">>],[{<<"a">>,At}])]].
+
 profile_test() ->
     A=binary:copy(<<"A">>,32),B=binary:copy(<<"B">>,32),
     Self=binary:copy(<<"1">>,64),Peer=binary:copy(<<"2">>,64),
@@ -67,9 +82,10 @@ profile_test() ->
             {#{placements := Both},#{A := Heard}}=Publish(A),
             ?assert(maps:is_key(Peer,Both)),
             ?assert(maps:is_key(Peer,Heard)),
+            %% Peer's own record moved to another round: what it said in this one is saved.
             {#{placements := Mine},#{A := OtherRound}}=Publish(B),
             ?assertNot(maps:is_key(Peer,Mine)),
-            ?assertNot(maps:is_key(Peer,OtherRound)),
+            ?assertEqual([[1,40000,42],[2,10000,42]],maps:get(Peer,OtherRound)),
             ets:delete(T),
             ba_device_store:forget_session(A)
         end),

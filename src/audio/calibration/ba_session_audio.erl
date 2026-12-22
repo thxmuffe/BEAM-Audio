@@ -1,10 +1,10 @@
 %% This Device's contribution to one Session. The Session Device handler
 %% owns it. A tab ID can change on rejoin, so disk uses the invitation ID.
 -module(ba_session_audio).
--export([open/0,measured/3,peer/4,result/1,configure/2,alignment/0,settings/0]).
+-export([open/0,measured/3,peer/4,result/1,map_result/1,configure/2,alignment/0,settings/0]).
 -export([valid/1,valid_loudness/1,arrivals/1,loudness/1,unmeasured/2]).
 -ifdef(TEST).
--export([load/2,save/1,announcement/1,loudness_announcement/1]).
+-export([load/2,save/1,remap/2,announcement/1,loudness_announcement/1]).
 -endif.
 
 open() ->
@@ -49,11 +49,12 @@ save(#{session := Session}=Profile) ->
             end
     end.
 
-%% A new round has a new coordinate frame. Keep the chosen role, never
-%% carry a position or a timing reference across frames.
+%% The latest round sets this Device's timing. The map, where everything is, is
+%% the last round that measured at least the Devices the one before did, of those
+%% still here: a partial round must not lose their places (remap/2).
 measured(#{device := Self}=Result,Peers,#{device := Self}=Old) ->
-    Profile=(maps:with([session,device,role],Old))#{measurement => portable(Result)},
-    Next=align(Profile,Peers),
+    Profile=(maps:with([session,device,role,position],Old))#{measurement => portable(Result),map => map(Old)},
+    Next=align(remap(present(),heard(Peers,Profile))),
     save(Next),
     activate(Next),
     announce(Next),
@@ -63,18 +64,45 @@ peer(Id,Author,Peers,#{measurement := #{round := Id,pairs := Pairs}}=Profile) ->
     case lists:any(fun(#{output_device := D}) -> D=:=Author end,Pairs) of
         false -> Profile;
         true ->
-            case align(Profile,Peers) of
+            case align(remap(present(),heard(Peers,Profile))) of
                 Profile -> Profile;
-                Next -> save(Next),activate(Next),Next
+                Next ->
+                    save(Next),
+                    [activate(Next) || maps:get(alignment,Next,0)=/=maps:get(alignment,Profile,0)],
+                    [announce(Next) || maps:with([measurement],map(Next))=/=maps:with([measurement],map(Profile))],
+                    Next
             end
     end;
 peer(_,_,_,Profile) -> Profile.
 
+%% What the neighbours heard in this round, saved with it: their own records
+%% move on to later rounds, and this Device's map must outlive a restart.
+heard(Peers,#{measurement := #{round := Id}}=Profile) ->
+    Profile#{heard => maps:merge(maps:get(heard,Profile,#{}),proplists:get_value(Id,Peers,#{}))}.
+
+%% The map's round and what the neighbours heard in it. A profile saved before
+%% maps were kept apart has one round for both.
+map(#{map := Map}) -> Map;
+map(Profile) -> maps:with([measurement,heard],Profile).
+%% A new round has a new coordinate frame: a chosen position does not carry over.
+remap(Present,Profile) ->
+    Old=map(Profile),New=maps:with([measurement,heard],Profile),
+    Id=fun(#{measurement := #{round := R}}) -> R;(_) -> none end,
+    case {Id(Old)=:=Id(New),[D || D <- mapped(Old),lists:member(D,Present)]--mapped(New)} of
+        {true,_} -> Profile#{map => New};
+        {false,[]} -> maps:remove(position,Profile#{map => New});
+        _ -> Profile
+    end.
+%% A Device has a place once it said what it heard.
+mapped(#{measurement := _}=Map) -> [D || D := [_|_] <- maps:get(heard,Map,#{})];
+mapped(_) -> [].
+present() -> maps:get(participants,ba_session:published_status(),[]).
+
 %% Sweeps bypass correction. Subtract the hardware baseline once, so the
 %% sum actually applied is the measured offset, even after repeated reports.
-align(#{measurement := #{round := Id}=Result}=Profile,Peers) ->
+align(#{measurement := #{round := Id}=Result,heard := All}=Profile) ->
     Members=lists:usort([D || #{output_device := D} <- maps:get(pairs,Result)]),
-    Heard=maps:with(Members--[maps:get(device,Result)],proplists:get_value(Id,Peers,#{})),
+    Heard=maps:with(Members--[maps:get(device,Result)],All),
     case lists:any(fun(A) -> is_list(A) andalso A=/=[] end,maps:values(Heard)) of
         false -> Profile;
         true ->
@@ -107,18 +135,30 @@ result(S) ->
         null -> null;
         {Result,Peers} -> {_,Loudness}=loudness(S),{Result#{loudness => Loudness},Peers}
     end.
+%% The map, when it is not the latest round.
+map_result(#{audio_profile := Profile}=S) ->
+    case {map(Profile),Profile} of
+        {#{measurement := #{round := R}},#{measurement := #{round := R}}} -> null;
+        {Map,_} -> round_heard(S#{audio_profile := maps:merge(Profile#{heard => #{}},Map)})
+    end;
+map_result(_) -> null.
 round_heard(#{audio_profile := #{measurement := #{round := Id,device := Self,pairs := Pairs}=Result}=Profile}=S) ->
     Members=lists:usort([D || #{output_device := D} <- Pairs]),
     Others=maps:with(Members--[Self],ba_gossip:values(<<"spatial">>)),
     Same=maps:filter(fun(_,#{<<"round">> := R}) -> R=:=Id end,Others),
     Placements=maps:map(fun(_,V) -> maps:with([<<"role">>,<<"position">>],V) end,
                         Same#{Self => placement(Profile)}),
-    Peers=proplists:get_value(Id,maps:get(calibration_peers,S,[]),#{}),
+    Peers=maps:merge(maps:get(heard,Profile,#{}),proplists:get_value(Id,maps:get(calibration_peers,S,[]),#{})),
     Heard=maps:map(fun(_,V) -> arrivals(V) end,Same),
     {Result#{placements => Placements},#{Id => maps:merge(Heard,maps:with(Members--[Self],Peers))}};
 round_heard(_) -> null.
 
-configure(#{<<"round">> := Id}=Request,#{measurement := #{round := Id}}=Profile) ->
+configure(#{<<"round">> := Id}=Request,Profile) ->
+    case map(Profile) of
+        #{measurement := #{round := Id}} -> place(Request,Profile);
+        _ -> {error,<<"Read the current calibration round before setting placement.">>}
+    end.
+place(Request,Profile) ->
     Role=maps:get(<<"role">>,Request,maps:get(role,Profile,<<>>)),
     Position=maps:get(<<"position">>,Request,maps:get(position,Profile,[])),
     case valid_placement(Role,Position) of
@@ -129,8 +169,7 @@ configure(#{<<"round">> := Id}=Request,#{measurement := #{round := Id}}=Profile)
                 Error -> Error
             end;
         false -> {error,<<"Expected a role and an XYZ position in metres or [].">>}
-    end;
-configure(_,_) -> {error,<<"Read the current calibration round before setting placement.">>}.
+    end.
 
 valid_placement(Role,Position) ->
     is_binary(Role) andalso byte_size(Role)=<32 andalso is_list(unicode:characters_to_list(Role))
@@ -145,7 +184,8 @@ announce(_) -> ok.
 
 %% One reading per mono output. Five bytes per slot keeps even 128 slots
 %% inside a signed gossip datagram. No waveform or frequency bands leave here.
-announcement(#{measurement := #{round := Id,pairs := Pairs}}=Profile) ->
+announcement(Profile) ->
+    #{measurement := #{round := Id,pairs := Pairs}}=map(Profile),
     Readings=ba_session_calibration:reference(Pairs),
     (placement(Profile))#{<<"round">> => Id,<<"heard">> =>
         << <<Slot:8,Us:24/signed,SNR:8>> || [Slot,Us,SNR] <- Readings >>}.

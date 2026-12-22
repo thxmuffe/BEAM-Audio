@@ -56,7 +56,7 @@ init([]) ->
     _=ba_published_state:open(ba_audio_handler_state),
     _=ba_published_state:open(ba_audio_control_state),
     case ba_settings:app(audio_automation,false) of true -> self() ! audio_worker;false -> ok end,
-    {ok,#{audio_profile => ba_session_audio:open(),instance => fresh(),revision => 0,publishing => true},{continue,resolve_label}}.
+    {ok,#{joined_ms => erlang:system_time(millisecond),audio_profile => ba_session_audio:open(),instance => fresh(),revision => 0,publishing => true},{continue,resolve_label}}.
 
 %% Resolving the label's OS metadata (a registry query on Windows, plus first
 %% module loads) can exceed the 100 ms capability call. Do it once at start,
@@ -76,7 +76,7 @@ handle_call({audio_control,Control,Desired,Id,Deadline},_,#{audio_worker := Work
         false -> {reply,{error,audio_controls_unavailable},S}
     end;
 handle_call({audio_control,_,_,_,_},_,S) -> {reply,{error,audio_controls_unavailable},S};
-handle_call(calibration_result,_,S) -> {reply,ba_session_audio:result(S),S};
+handle_call(calibration_result,_,S) -> {reply,{ba_session_audio:result(S),ba_session_audio:map_result(S)},S};
 handle_call({set_spatial,Request},_,#{audio_profile := Profile}=S) ->
     case ba_session_audio:configure(Request,Profile) of
         {ok,Next} -> {reply,ok,S#{audio_profile := Next}};
@@ -156,12 +156,15 @@ handle_cast({calibration_result,Result},#{audio_profile := Profile}=S) ->
     {noreply,tell_loudness(false,S#{audio_profile := Next,loudness_due => maps:get(round,Result),
                                     calibration_over => maps:get(round,Result)})};
 handle_cast({calibration_over,Id},S) -> {noreply,S#{calibration_over => Id}};
-handle_cast({calibration_volume,From,#{<<"round">> := Round,<<"volume">> := V}},S) ->
+%% The request outlives its round by up to an hour. One made before this Device
+%% joined still sets the volume, but its round was never this Device's to miss.
+handle_cast({calibration_volume,From,#{<<"round">> := Round,<<"volume">> := V},At},#{joined_ms := Joined}=S) ->
     case ba_settings:get(calibration_volume_round,null) of
         Round -> {noreply,S};
         _ ->
             self() ! {follow_volume,Round},
-            {noreply,S#{calibration_heard => Round,volume_request => #{round => Round,from => From,volume => V,tries => 0,
+            Heard=case At>=Joined of true -> S#{calibration_heard => Round};false -> S end,
+            {noreply,Heard#{volume_request => #{round => Round,from => From,volume => V,tries => 0,
                                             until => erlang:monotonic_time(millisecond)+3600000}}}
     end;
 %% The same for a host's /volume, which this Device's user has allowed.

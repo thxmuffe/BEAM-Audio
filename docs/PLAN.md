@@ -392,7 +392,21 @@ Steps, one at a time:
    their Device. Expect a mirror ambiguity. Still open: verify on physical
    Devices; move the fit into the Space module (step 2) so every Device
    derives the same map; the "unlocated" tray for a Device nobody heard;
-   GPS or known anchors for alignment.
+   absolute positions (below).
+   **Goal: absolute Earth coordinates (owner, 2026-12-23).** A Device's place
+   should be a real, saved one (latitude, longitude, height), not relative to
+   an arbitrary Device. Sound gives the distances between Devices to
+   centimetres; an outside reference fixes where that shape lies on Earth.
+   - One Device's GPS fix gives the shape its place, but not its rotation. That
+     needs a compass heading, or fixes from Devices far enough apart. A fix is
+     often metres off, more indoors: average many, and never let it change the
+     distances sound measured.
+   - A mirror image fits the distances equally well: the heading or a third
+     known point must decide it. Gravity gives up and down.
+   - A location is private: it needs the user's own permission, and sharing it
+     with the Session is a separate choice.
+   - Each Device saves its absolute place. A partial round already updates only
+     timing and leaves the map alone.
    The physical model seeds an independently editable, saved logical model.
    Recalibration must preserve user edits.
 

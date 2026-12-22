@@ -60,10 +60,10 @@ gossip_topic(_) -> undefined.
 gossip_event({delivered,#{author := A,topic := <<"calibrate:",Id/binary>>,value := V}}) -> receive_record(A,Id,V);
 gossip_event({delivered,#{topic := <<"loudness">>,value := #{<<"round">> := Id}}}) ->
     gen_server:cast(ba_session_scope:ref(ba_session_device_handler),{calibration_loudness,Id});
-gossip_event({delivered,#{author := A,topic := <<"calibration_volume">>,value := V}}) ->
+gossip_event({delivered,#{author := A,topic := <<"calibration_volume">>,value := V,revision := At}}) ->
     case ba_session:published_status() of
         #{id := A} -> ok;
-        _ -> gen_server:cast(ba_session_scope:ref(ba_session_device_handler),{calibration_volume,A,V})
+        _ -> gen_server:cast(ba_session_scope:ref(ba_session_device_handler),{calibration_volume,A,V,At})
     end;
 %% The retained model is read from gossip by round. Replaying a saved
 %% placement never starts a sweep or changes an existing alignment.
@@ -437,12 +437,13 @@ reference(Results) ->
 %% This Device's latest results, for its own views (OpenSound's Space view):
 %% the CLI's saved local measurement and the last saved Session round, or null.
 %% The round lists under peers what each other member's microphone heard, as
-%% far as their matching records have reached this Device.
+%% far as their matching records have reached this Device. The map is null, or
+%% the earlier round that still places the Devices (ba_session_audio:remap/2).
 results() ->
-    Session=try gen_server:call(ba_session_scope:ref(ba_session_device_handler),calibration_result,2000)
-            catch exit:_ -> null end,
+    {Session,Map}=try gen_server:call(ba_session_scope:ref(ba_session_device_handler),calibration_result,2000)
+                  catch exit:_ -> {null,null} end,
     Round=with_peers(Session),
-    #{local => read_local(),session => Round,
+    #{local => read_local(),session => Round,map => with_peers(Map),
       offsets => case Round of null -> #{}; _ -> offsets(Round) end,
       applied => ba_session_audio:settings()}.
 

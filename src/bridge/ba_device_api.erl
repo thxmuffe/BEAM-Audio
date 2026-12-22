@@ -43,7 +43,7 @@ commands() -> [
         [{<<"round">>,<<"string">>,required,<<"Round ID from calibration_results.">>},
          {<<"role">>,<<"string">>,optional,<<"Speaker role, or empty to clear.">>},
          {<<"position">>,<<"array">>,optional,<<"XYZ metres, Y up. [] restores automatic placement.">>}]},
-    {calibration_results,window,read,<<"The last calibration rounds this Device has, with arrivals, offsets and failures.">>,[]},
+    {calibration_results,window,read,<<"The last calibration rounds this Device has, with arrivals, offsets and failures. map is the earlier round that still gives the positions, or null when the latest does.">>,[]},
     {inspect,window,read,<<"Read another Device's capabilities, state or log, under that Device's Inspect policy.">>,
         [{<<"device">>,<<"string">>,required,<<"Device ID (64 hex).">>},
          {<<"state">>,<<"boolean">>,optional,<<"true reads its state.">>},
