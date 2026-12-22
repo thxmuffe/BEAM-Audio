@@ -1,7 +1,7 @@
 %% One active Session per local Session scope. Ownership survives leaving or app shutdown.
 -module(ba_join).
 -behaviour(gen_server).
--export([start_link/0,create/3,join/1,join/2,start/1,status/0,connection/0,disconnect/0,remember/2,leave/0,ended/1,broadcast/0,broadcast/1,broadcast_token/0]).
+-export([start_link/0,create/3,join/1,join/2,start/1,status/0,connection/0,disconnect/0,remember/2,leave/0,ended/1,broadcast/0,broadcast/1,off_air/0,broadcast_token/0]).
 -export([init/1,handle_call/3,handle_cast/2,handle_info/2,format_status/1]).
 -export([disconnect/1,forget_session/1,forget_local/1,published/0]).
 start_link() -> gen_server:start_link(ba_session_scope:registration(?MODULE),?MODULE,[],[]).
@@ -17,6 +17,9 @@ start(Config) -> gen_server:call(ba_session_scope:ref(?MODULE),{start,Config},15
 broadcast_token() -> gen_server:call(ba_session_scope:ref(?MODULE),broadcast_token).
 broadcast() -> gen_server:call(ba_session_scope:ref(?MODULE),broadcast).
 broadcast(B) when is_boolean(B) -> gen_server:call(ba_session_scope:ref(?MODULE),{broadcast,B}).
+%% The on-air right was taken or refused (ba_privileges): stop wanting to be on
+%% air, instead of waiting for the right and going on air again when it returns.
+off_air() -> gen_server:cast(ba_session_scope:ref(?MODULE),off_air).
 status() -> gen_server:call(ba_session_scope:ref(?MODULE),status).
 connection() -> gen_server:call(ba_session_scope:ref(?MODULE),connection).
 disconnect() -> gen_server:call(ba_session_scope:ref(?MODULE),disconnect,15000).
@@ -61,6 +64,11 @@ publish(S) ->
     View=maps:merge(connection_details(S),maps:with([state,connection_state,broadcast],S)),
     ok=ba_published_state:publish(ba_join_state,View),S.
 
+%% Published before the audio worker is told: it reads the published value.
+set_broadcast(B,S) ->
+    Next=publish(S#{broadcast => B,broadcast_token => make_ref()}),
+    ba_published_state:notify(audio_changed),Next.
+
 connection_details(#{remembered := Saved}) when is_map(Saved) ->
     Owner=owner_id(Saved),
     (maps:with([name,session],Saved))#{owner => Owner,owner_name => maps:get(owner_name,Saved,owner_fallback(Owner))};
@@ -77,9 +85,7 @@ published() ->
     #{session => Session,connection => connection_projection(Join,Session),broadcast => maps:get(broadcast,Join,false)}.
 on_call(broadcast_token,_,S) -> {reply,case maps:get(broadcast,S,false) of true -> {ok,maps:get(broadcast_token,S)};false -> {error,consent_required} end,S};
 on_call(broadcast,_,S) -> {reply,maps:get(broadcast,S,false),S};
-on_call({broadcast,B},_,S) ->
-    ba_published_state:notify(audio_changed),
-    {reply,ok,S#{broadcast => B,broadcast_token => make_ref()}};
+on_call({broadcast,B},_,S) -> {reply,ok,set_broadcast(B,S)};
 on_call(status,_,#{state := idle}=S) -> {reply,#{state => idle},S};
 on_call(status,_,S) ->
     View = membership_status(),
@@ -125,6 +131,7 @@ on_cast({peer_name,Peer,Name},#{remembered := Saved}=S) when is_map(Saved),is_bi
             {noreply,S#{remembered := Next}};
         false -> {noreply,S}
     end;
+on_cast(off_air,#{broadcast := true}=S) -> {noreply,set_broadcast(false,S)};
 on_cast({ended,Membership},#{membership := Membership}=S) -> {noreply,ended_session(S)};
 %% Returning to a Session is joining it again with its permanent link.
 on_cast({remember,Membership,Saved},#{membership := Membership}=S) ->

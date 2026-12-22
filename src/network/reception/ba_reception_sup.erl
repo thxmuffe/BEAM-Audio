@@ -19,8 +19,9 @@ turn_servers() ->
     try [maps:without([expires],T) || {_,Servers} <- ets:tab2list(ba_turn),#{expires := E}=T <- Servers,E>Now]
     catch error:badarg -> [] end.
 %% A relay port is scarce (one per ICE agent that gathers it), so a connection to
-%% Peer first tries without TURN; only after one to it failed or timed out do
-%% later ones, for ?RELAY_NEEDED_MS, offer the relays too.
+%% Peer first tries without TURN. Only after one to it failed or timed out, or
+%% this Device's network changed under a working one, do later ones, for
+%% ?RELAY_NEEDED_MS, offer the relays too.
 -define(RELAY_NEEDED_MS,600000).
 -define(RELAY_NEEDED_MAX,4096).
 relay_needed(Peer) ->

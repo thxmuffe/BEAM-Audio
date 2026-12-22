@@ -43,6 +43,32 @@ ice_failure_releases_an_accepted_neighbour_test() ->
         receive {path_down,Peer} -> ok after 0 -> error(no_failure_notification) end
     end).
 
+%% The network changed under a working neighbour: both roles start a fresh
+%% agent that may use a relay at once. A path still being tried earns none.
+network_change_offers_a_relay_to_a_working_neighbour_test_() ->
+    [{timeout,20,fun() -> network_change(Id,Neighbour) end} ||
+        Id <- [binary:copy(<<"0">>,64),binary:copy(<<"F">>,64)],Neighbour <- [true,false]].
+network_change(Id,Neighbour) ->
+    Owned=[T || T <- [ba_turn,ba_turn_need],ets:whereis(T)=:=undefined],
+    [ets:new(T,[named_table,public,set]) || T <- Owned],
+    ok=ba_reception_sup:turn(<<"test">>,[#{host => <<"127.0.0.1">>,port => 9,username => <<"u">>,
+        password => <<"p">>,expires => erlang:system_time(second)+600}]),
+    try with_connected_neighbour(fun(Peer,Agent,#{paths := Paths}=S) ->
+        ets:delete(ba_turn_need,Peer),
+        #{Peer := Path}=Paths,
+        {noreply,Next}=ba_direct_path:handle_cast(network_changed,
+            S#{id => Id,paths := #{Peer => Path#{neighbour := Neighbour}}}),
+        #{Peer := #{agent := Fresh,neighbour := Kept}}=maps:get(paths,Next),
+        ?assertNotEqual(Agent,Fresh),
+        ?assertEqual(Neighbour,Kept),
+        ?assertEqual(Neighbour,ba_reception_sup:turn_servers(Peer)=/=[]),
+        unlink(Fresh),'Elixir.ExICE.ICEAgent':stop(Fresh)
+    end)
+    after
+        ets:delete(ba_turn,<<"test">>),ets:delete(ba_turn_need,binary:copy(<<"A">>,64)),
+        [ets:delete(T) || T <- Owned]
+    end.
+
 with_connected_neighbour(Fun) ->
     {ok,Graph}=ba_local_graph:start_link(),
     _=ba_published_state:open(ba_direct_path_state),

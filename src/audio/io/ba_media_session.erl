@@ -241,6 +241,8 @@ check_network(S) ->
         false ->
             logger:notice("Audio route: network changed; reconnecting"),
             ba_response_time:network_changed(),
+            %% Playing audio cannot wait for a direct try to fail first.
+            relay_needed(S),
             connect(S#{interfaces := Now,reconnecting => true})
     end.
 

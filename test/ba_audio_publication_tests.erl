@@ -180,7 +180,16 @@ not_kept_is_answered_by_the_source_still_on_air_or_off_air_test() ->
             {noreply,_}=ba_stream_host:handle_info({not_kept,Key,7},S#{sources := #{Key => #{}}}),
             receive {gossip,{renew,<<"publication:microphone">>,7}} -> ok after 1000 -> error(not_renewed) end,
             {noreply,_}=ba_stream_host:handle_info({not_kept,Key,7},S),
-            receive {gossip,{make,self,<<"publication:microphone">>,#{<<"offer">> := null}}} -> ok after 1000 -> error(not_off_air) end
+            receive {gossip,{make,self,<<"publication:microphone">>,#{<<"offer">> := null}}} -> ok after 1000 -> error(not_off_air) end,
+            %% Its own promise from a run killed on air, replayed: taken back,
+            %% unless that source is on air again.
+            Self=binary:copy(<<"E">>,64),Mine=S#{self_id => Self},
+            Own={publication,Self,publication(Key,7,wire(Key))},
+            {noreply,_}=ba_stream_host:handle_info(Own,Mine#{sources := #{Key => #{}}}),
+            receive {gossip,_}=M -> error({unexpected,M}) after 50 -> ok end,
+            {noreply,After}=ba_stream_host:handle_info(Own,Mine),
+            ?assertEqual(#{},maps:get(offers,After)),
+            receive {gossip,{make,self,<<"publication:microphone">>,#{<<"offer">> := null}}} -> ok after 1000 -> error(still_on_air) end
         after unregister(ba_gossip),exit(Stub,kill),register(ba_gossip,Gossip) end
     end).
 

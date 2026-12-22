@@ -90,7 +90,8 @@ call(Request) ->
 init([]) ->
     %% At a Session's orderly end its sources stop first: their 'DOWN' messages
     %% are handled before the supervisor's stop, so each is promised off air.
-    %% A crash promises nothing; on restart the saved settings decide again.
+    %% A crash promises nothing; its old promise comes back in the replay below
+    %% and is taken back then (on_info publication).
     process_flag(trap_exit,true),
     Items = ba_subscription:load(),
     %% A restarted host can have missed publications already in gossip.
@@ -217,6 +218,13 @@ handle_cast(network_changed,S) -> ba_stream_builder:network_changed(),{noreply,S
 handle_cast(neighbours_changed,S) -> {noreply,queue(S)};
 handle_cast({keep_output,Keep},S) -> {noreply,ba_stream_builder:hold_output(S#{keep => Keep})};
 handle_cast(_,S) -> {noreply,S}.
+%% This Device's own promise from an earlier run, killed while on air: without
+%% that source now, it says off air. Otherwise every Device shows it on air.
+on_info({publication,Self,#{<<"source">> := Key,<<"offer">> := Offer}},#{self_id := Self,sources := Sources}=S) ->
+    {noreply,case Offer=:=null orelse maps:is_key(Key,Sources) of
+        true -> S;
+        false -> announce_publication(Key,S)
+    end};
 on_info({publication,Peer,Body},S) -> {noreply,receive_publication(Peer,Body,S)};
 %% A Device could not open this Device's stream from Key: still on air, the
 %% promise stands again; otherwise this Device says off air.

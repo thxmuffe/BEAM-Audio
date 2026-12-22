@@ -187,13 +187,13 @@ on_cast({activate,Peer},#{paths := Paths}=S) ->
             {noreply,put_path(Peer,case State of connected -> cancel_expiry(Next);_ -> Next end,S)};
         _ -> {noreply,S}
     end;
-%% A new network: the controlling side offers again; the controlled side
-%% restarts and tells the controller its new credentials, which makes the
-%% controller offer again (answer/3).
 on_cast({close,Peer},S) -> {noreply,close(Peer,S)};
+%% A new network: every path starts over (renew/3). A neighbour's path worked
+%% until now, so it may use a relay at once: mobile data often allows no quick
+%% direct path, and trying that first left 21 s of silence (2026-12-22).
 on_cast(network_changed,#{paths := Paths}=S) ->
     logger:notice("Direct paths: network changed; setting up again"),
-    Restarted=maps:fold(fun(Peer,Path,Acc) -> renew(Peer,Path,role(Peer,Acc),Acc) end,S,Paths),
+    Restarted=maps:fold(fun(Peer,Path,Acc) -> renew(Peer,Path,Acc) end,S,Paths),
     {noreply,Restarted};
 on_cast({setup,Peer,Value,Via},S0) ->
     #{paths := Paths}=S=open(Peer,Via,S0),
@@ -300,11 +300,11 @@ remote(Peer,#{agent := Agent}=Path,#{<<"ufrag">> := U,<<"pwd">> := P,<<"candidat
             put_path(Peer,Next,S)
     end.
 
-%% This side's network changed: as controller a new offer; as controlled a
-%% fresh agent, whose credentials (answering nothing) make the controller
-%% offer again (answer/3).
-renew(Peer,Path,controlling,S) -> restart(Peer,Path#{via := reception},S);
-renew(Peer,#{neighbour := Neighbour}=Path,controlled,S) ->
+%% This side's network changed: a fresh agent, because a restarted one keeps
+%% the servers it began with. As controller its credentials are a new offer;
+%% as controlled they answer nothing, so the controller offers again (answer/3).
+renew(Peer,#{neighbour := Neighbour}=Path,S) ->
+    [ba_reception_sup:relay_needed(Peer) || Neighbour],
     %% Keep acceptance, but free the working-neighbour slot while reconnecting.
     [notify_session({path_down,Peer}) || Neighbour,maps:get(state,Path)=:=connected],
     #{paths := Paths}=Next=open(Peer,reception,close(Peer,S,false)),
@@ -418,7 +418,7 @@ ice_options() ->
 
 %% The same STUN and TURN servers the audio engine uses (ba_stream_ice). A
 %% relay carries the path when the network allows no direct one; it is offered
-%% only to a Peer an earlier try failed with (ba_reception_sup:relay_needed/1).
+%% only when Peer needs it (ba_reception_sup:relay_needed/1).
 ice_servers(Peer) ->
     [#{urls => U} || U <- ba_settings:app(direct_stun_urls,[])]++
     [#{urls => <<"turn:",(unicode:characters_to_binary(H))/binary,":",(integer_to_binary(P))/binary,"?transport=udp">>,

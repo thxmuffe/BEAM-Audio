@@ -1,5 +1,34 @@
 # Current implementation and validation
 
+## Off air is off air for everyone — 2026-12-22
+
+- **A Device shown on air while it was not** (the ThinkPad): an app killed on air leaves
+  its saved `publication:` promise saying on air, and nothing took it back at the next
+  start. The stream host now gets its own old promises replayed and withdraws those
+  without a source.
+- **ON AIR blinking after "Take off air"**: taking the right left the Device wanting to be
+  on air, so it waited for approval and would have resumed by itself. Now a right taken
+  or refused also turns that wish off.
+
+Checked: unit tests and `cli-off-air-integration` with real CLI Devices; the previous code
+fails both of its cases. Not checked: the user's own Devices.
+
+## A network change offers a relay at once — 2026-12-22
+
+On a walk, the 12 mini lost Wi-Fi at 15:32:24.8 and its next audio connection
+opened at 15:32:46.5. Each new connection tried direct routes first and could use
+TURN only after a failure (the 2026-12-13 rule below). Now a network change marks
+the Devices this one was connected to as needing a relay, for gossip and audio, and
+every direct path gets a fresh ICE agent (a restarted one keeps the servers it began
+with). First connections still try without TURN: the relay has only 41 ports.
+
+Checked: unit tests for both roles and for audio; `session-neighbours-integration`
+renews both ends with real Devices, without a TURN server. Not checked: a real
+switch from Wi-Fi to mobile data, or how long it now takes.
+
+Open: the 12 mini retried a direct path to the XR about every 80 s for the whole walk
+without success, and some relay allocations were refused. The cause is not known.
+
 ## Calibration measures loudness — 2026-12-22
 
 Session calibration now asks every Device to use the starter's volume and shows

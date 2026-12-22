@@ -146,7 +146,10 @@ policy(_) -> rights_requests.
 %% An answer about this Device: it follows the newest, from any author.
 answered(Wire,#{id := Id}=S) ->
     case ba_gossip:newest(Id,<<"privilege:",Wire/binary>>) of
-        #{value := #{<<"held">> := Held}} -> set_held(Wire,Held,S);
+        #{value := #{<<"held">> := Held}} ->
+            %% Taken or declined, and not asked for again since.
+            [ba_join:off_air() || Wire=:=wire(on_air),not Held,not open(Id,Wire,S)],
+            set_held(Wire,Held,S);
         undefined -> S
     end.
 

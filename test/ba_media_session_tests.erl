@@ -110,3 +110,21 @@ forwarding_routes_follow_each_provider_test() ->
     Routes=[{lists:sort(C),Standby} || #{op := forward_route,owner := <<"receiver-attempt">>,conns := C,standby := Standby} <- commands()],
     ?assertEqual([{[1],[]},{[1,2],[]},{[2],[]},{[1,2],[]},{[1],[2]}],Routes),
     Provider1 ! stop,Provider2 ! stop,Engine ! stop.
+
+%% The listener's network changed: the new connection may use a relay at once,
+%% and the old one stays until the new one connects.
+network_change_offers_a_relay_at_once_test() ->
+    Owned=[T || T <- [ba_turn,ba_turn_need],ets:whereis(T)=:=undefined],
+    [ets:new(T,[named_table,public,set]) || T <- Owned],
+    ok=ba_reception_sup:turn(<<"test">>,[#{host => <<"turn.invalid">>,port => 3478,username => <<"u">>,
+        password => <<"p">>,expires => erlang:system_time(second)+600}]),
+    try
+        S=(provider())#{role := receiver,conn => 42,interfaces => [gone]},
+        {noreply,Next}=ba_media_session:handle_info(network_hint,S),
+        #{conn := New,old_conn := 42}=Next,
+        [#{op := connect,conn := New,turn := Turn}]=[C || #{op := connect}=C <- commands()],
+        ?assertEqual([[<<"turn.invalid">>,3478,<<"u">>,<<"p">>]],Turn)
+    after
+        ets:delete(ba_turn,<<"test">>),ets:delete(ba_turn_need,<<"PEER">>),
+        [ets:delete(T) || T <- Owned]
+    end.

@@ -427,6 +427,10 @@ has not opened in 15 s is stopped.
   silent, within 300 ms.
 - **The source goes off air:** `publication:` becomes null and listeners stop. Capture stop
   waits up to 2 s for the engine to confirm; each native cleanup command takes up to 1 s.
+- **The on-air right is taken or refused:** the Device also stops wanting to be on air. When
+  the right returns, its user presses ON AIR again.
+- **The app is killed while on air:** its saved `publication:` still says on air. At the next
+  start in that Session the Device takes it back, unless it is on air again.
 - **Source changes** (a new incarnation, withdrawn permission) fence the old media. Recovery
   negotiates a fresh attempt instead of replaying stale buffers. The provider accepts the new
   attempt without waiting for the old ICE connection to fail.
@@ -543,8 +547,9 @@ blocks and drops repeated frames.
   credentials, renewed at half their lifetime.
 - **coturn** is the TURN server software we run (see deployment).
 - **Network changes.** A Device checks its addresses every 2 s, and at once on iPhone path
-  notifications. Tunnel interfaces (VPNs, Xcode's link) are ignored. A change starts an ICE
-  restart.
+  notifications. Tunnel interfaces (VPNs, Xcode's link) are ignored. A change starts new ICE
+  connections, which offer TURN relays at once: mobile data often allows no quick direct
+  path, and ICE moves to a direct one when it works. A first connection still tries without.
 - **Diagnosis.** When a direct path fails, check the ICE log for `relay:` candidates first.
 
 ## 7. Implementation
