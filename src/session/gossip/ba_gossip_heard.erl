@@ -4,7 +4,7 @@
 %% ba_gossip writes these as it receives and sends; readers never wait on it.
 %% Everything lives in the Session gossip's table, so it ends with the Session.
 -module(ba_gossip_heard).
--export([heard/0,connections/0,view_expiry/0,device_activity/0,recent_trace/0,trace_stats/0,
+-export([heard/0,authored/0,connections/0,view_expiry/0,device_activity/0,recent_trace/0,trace_stats/0,
          transport_stats/0,kind_stats/0]).
 -export([remember_message/2,remember_river_activity/2,trace_received/2,transport_count/3,
          count_send_error/0,count_rejected/0,measure_received/4,measure_gossip/5,kind_count/4]).
@@ -21,9 +21,12 @@ count_rejected() -> ets:update_counter(table(),trace_rejected,1,{trace_rejected,
 count_send_error() -> ets:update_counter(table(),{transport,send_errors},1,{{transport,send_errors},0}),ok.
 
 %% When gossip last came from each neighbour: #{Peer => age in ms}.
-heard() ->
+heard() -> ages(heard).
+%% How old the newest record signed by each Device is, whoever forwarded it.
+authored() -> ages(river_activity).
+ages(Kind) ->
     Now=mono(),
-    try ets:select(table(),[{{{heard,'$1'},'$2'},[],[{{'$1','$2'}}]}]) of
+    try ets:select(table(),[{{{Kind,'$1'},'$2'},[],[{{'$1','$2'}}]}]) of
         Rows -> maps:from_list([{P,Now-At} || {P,At} <- Rows])
     catch error:badarg -> #{} end.
 %% Local evidence of gossip delivery, independent of ICE liveness and audio.

@@ -356,10 +356,11 @@ render_session(Data,Color,Width,Layout,Details) ->
 
 graph_lines(#{<<"graph_scope">> := <<"session">>,<<"graph_stats">> := #{<<"neighbour_connections">> := Links,
         <<"stream_connections">> := Streams,<<"open_streams">> := Open,<<"held_streams">> := Held}=Stats,
-        <<"graph_coverage">> := #{<<"reported">> := Reported,<<"missing">> := Missing}}) ->
+        <<"graph_coverage">> := #{<<"reported">> := Reported,<<"missing">> := Missing}}=Data) ->
     ["Session graph  Links ",integer_to_list(Links)," | Streams ",integer_to_list(Streams),
      " | Open ",integer_to_list(Open)," | Held ",integer_to_list(Held),"\n",
      "Graph readings ",integer_to_list(Reported)," | Missing ",integer_to_list(length(Missing)),"\n",
+     build_lines(Data),
      path_lines(Stats),rating_lines(Stats),kind_lines(Stats)];
 graph_lines(#{<<"graph_scope">> := <<"session">>,<<"graph_stats">> := null}) -> "Session graph unavailable\n";
 graph_lines(#{<<"graph_stats">> := #{<<"neighbour_connections">> := Links,<<"observed_open_streams">> := Streams,
@@ -368,6 +369,21 @@ graph_lines(#{<<"graph_stats">> := #{<<"neighbour_connections">> := Links,<<"obs
      " | Held ",integer_to_list(Held),"\n",path_lines(Stats)];
 graph_lines(#{<<"state">> := <<"authorized">>,<<"graph_stats">> := null}) -> "Local graph unavailable\n";
 graph_lines(_) -> [].
+
+%% Which builds the Devices run, and what is known of those that did not report.
+build_lines(#{<<"graph">> := #{<<"devices">> := Devices}=Graph}) ->
+    Label=fun(Id) -> safe(maps:get(Id,maps:get(<<"names">>,Graph,#{}),binary:part(Id,0,min(8,byte_size(Id))))) end,
+    Versions=maps:groups_from_list(fun({_,V}) -> V end,fun({Id,_}) -> Id end,
+        [{Id,maps:get(<<"version">>,maps:get(<<"build">>,D,#{}),<<"unknown">>)} || {Id,D} <- lists:sort(maps:to_list(Devices))]),
+    Age=fun(null) -> "never"; (S) -> [integer_to_list(S)," s ago"] end,
+    [case maps:to_list(Versions) of
+         [] -> [];
+         [{V,_}] -> ["Build  ",V,"\n"];
+         Several -> [["Build  ",V,": ",lists:join(", ",[Label(Id) || Id <- Ids]),"\n"] || {V,Ids} <- Several]
+     end,
+     [["No report  ",Label(Id),": connection heard ",Age(C),", messages ",Age(M),"\n"]
+      || {Id,#{<<"connection_s">> := C,<<"messages_s">> := M}} <- lists:sort(maps:to_list(maps:get(<<"silent">>,maps:get(<<"coverage">>,Graph,#{}),#{})))]];
+build_lines(_) -> [].
 
 %% How many Devices rate poor, and how many were rated at all.
 rating_lines(#{<<"ratings">> := Ratings}) when map_size(Ratings)>0 ->

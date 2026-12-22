@@ -112,6 +112,18 @@ graph_nodes_carry_lan_addresses_test() ->
     [?assertEqual(error,ba_connection_map:decode_report(ba_connection_map:encode_report(Remote#{<<"addresses">> := Bad}),Peer,<<"session">>))
      || Bad <- [[<<"fe80::1">>],[<<"<b>">>],lists:duplicate(5,<<"10.0.0.1">>),<<"10.0.0.1">>]].
 
+%% The build and start time travel with the node; an older Device sends none.
+graph_nodes_carry_the_build_test() ->
+    Peer=binary:copy(<<"B">>,64),
+    Build=#{<<"version">> => <<"dc070bd+ 2026-12-22 19:15">>,<<"started_s">> => 1798000000},
+    Remote=(snapshot(Peer,[],[]))#{<<"relayed">> => []},
+    Decode=fun(R) -> ba_connection_map:decode_report(ba_connection_map:encode_report(R),Peer,<<"session">>) end,
+    {ok,Decoded}=Decode(Remote#{<<"build">> => Build}),
+    {ok,#{devices := #{Peer := #{<<"build">> := Build}}}}=ba_connection_map:merge([Decoded]),
+    ?assertMatch({ok,_},Decode(Remote)),
+    [?assertEqual(error,Decode(Remote#{<<"build">> => Bad}))
+     || Bad <- [Build#{<<"x">> => 1},Build#{<<"version">> := <<"a\e[31m">>},Build#{<<"started_s">> := -1},<<"1">>]].
+
 %% The clock travels with the node; a report without it (an older Device) still decodes.
 graph_nodes_carry_the_clock_test() ->
     Peer=binary:copy(<<"B">>,64),

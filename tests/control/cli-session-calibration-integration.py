@@ -24,6 +24,7 @@ Their sweeps overlap in the one room, so only membership is checked there.
 Last round: a starter with two consenting neighbours, enough to tell loudness.
 Every Device takes the starter's volume, and each seat measures 3 dB quieter
 than the one before although its microphone is 2 dB more sensitive.
+Frozen neighbour: the round starts with those that answered.
 Afterwards the quiet Device has calibrated, and its microphone and speaker are
 still off.
 """
@@ -31,6 +32,7 @@ import json
 import os
 from pathlib import Path
 import shutil
+import signal
 import socket
 import subprocess
 import sys
@@ -211,6 +213,22 @@ def main():
                 assert abs(l["db"] - loud[first, ch]["db"] - expected_db) < 0.5, (name, m, l, loud)
                 assert l["volume"] == volume, (name, "saw another volume", m, l, volume)
         print(f"PASS: {sorted(members4)} took {first}'s volume of {volume}% and agree on each one's loudness", flush=True)
+        # A frozen neighbour stays connected for a while but answers nothing: the round goes on without it.
+        frozen = next(n for n in sorted(neighbours[first]) if n != QUIET)
+        held = call(first, "calibration_results")["session"]["round"]
+        pid = int(call(frozen, "snapshot")["managed"]["os_pid"])
+        os.kill(pid, signal.SIGSTOP)
+        try:
+            began = time.monotonic()
+            call(first, "send", text="/calibrate")
+            while saved(first)["round"] == held:
+                assert time.monotonic() - began < 60, ("the frozen neighbour stopped the round", call(first, "snapshot").get("messages", [])[-6:])
+                time.sleep(1)
+        finally:
+            os.kill(pid, signal.SIGCONT)
+        assert {names[p["output_device"]] for p in saved(first)["pairs"]} == members4 - {frozen}
+        assert any("without everyone" in str(m.get("text")) and ids[frozen][:12] in m["text"] for m in call(first, "snapshot")["messages"])
+        print(f"PASS: with {frozen} frozen, the round went on without it and says so", flush=True)
         assert QUIET in members | members3, ("the quiet Device did not calibrate", members, members3)
         assert quiet_audio() == (False, False), ("calibration left the quiet Device's audio on", quiet_audio())
         print(f"PASS: {QUIET} calibrated with its microphone and speaker off, and they are still off")

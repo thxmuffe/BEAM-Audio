@@ -133,9 +133,19 @@ with_presence(#{devices := Devices,neighbour_graph := #{nodes := Neighbours}=Nei
     Present=maps:keys(Names),
     Reported=maps:keys(Devices),
     Missing=lists:usort(Present++Known++Neighbours++Streams)--Reported,
-    Graph#{names => Names,coverage => #{reported => length(Reported),missing => Missing},
+    Graph#{names => Names,coverage => #{reported => length(Reported),missing => Missing,silent => silent(Missing)},
       neighbour_graph := NeighbourGraph#{nodes := lists:usort(Neighbours++Present)},
       stream_graph := StreamGraph#{nodes := lists:usort(Streams++Present)}}.
+
+%% What this Device last heard of those that did not report, in seconds, or
+%% null for never. connection: anything from it directly; messages: a Session
+%% message it signed. A fresh connection with old messages means its audio and
+%% network run while its Session does not answer.
+silent([]) -> #{};
+silent(Missing) ->
+    Connection=ba_gossip_heard:heard(),Messages=ba_gossip_heard:authored(),
+    Seconds=fun(Id,Ages) -> case Ages of #{Id := Ms} -> Ms div 1000; _ -> null end end,
+    #{Id => #{connection_s => Seconds(Id,Connection),messages_s => Seconds(Id,Messages)} || Id <- Missing}.
 
 %% The Monitor shares topology and bounded counters, without local engine IDs
 %% or transport details beyond this Device's LAN addresses (which peers learn
@@ -160,7 +170,8 @@ decode_report(Data,Device,Session) ->
     try
         #{<<"at_us">> := At,<<"direct">> := Direct,<<"neighbours">> := Neighbours,<<"relayed">> := Relayed,
           <<"media">> := Media,<<"errors">> := Errors}=Report=ba_cose:decode(report_data(Data)),
-        true=is_integer(At) andalso At>0 andalso map_size(Report)=:=6+map_size(maps:with([<<"audio_measurements">>,<<"audio">>,<<"clock">>,<<"gossip_transport">>,<<"gossip_kinds">>,<<"rating">>,<<"addresses">>],Report)),
+        true=is_integer(At) andalso At>0 andalso map_size(Report)=:=6+map_size(maps:with([<<"audio_measurements">>,<<"audio">>,<<"clock">>,<<"gossip_transport">>,<<"gossip_kinds">>,<<"rating">>,<<"addresses">>,<<"build">>],Report)),
+        true=valid_build(maps:get(<<"build">>,Report,none)),
         true=valid_rating(maps:get(<<"rating">>,Report,#{})),
         true=valid_addresses(maps:get(<<"addresses">>,Report,[])),
         true=valid_traffic(maps:get(<<"gossip_transport">>,Report,undefined)),
@@ -213,6 +224,17 @@ valid_addresses(L) when is_list(L),length(L)=<4 ->
     lists:all(fun(A) -> is_binary(A) andalso byte_size(A)=<15 andalso
         element(1,inet:parse_ipv4strict_address(binary_to_list(A)))=:=ok end,L);
 valid_addresses(_) -> false.
+
+%% The code this Device runs, and when it started (UTC): a Device on an old
+%% build, or not restarted since, is a common reason for odd readings.
+build() ->
+    #{<<"version">> => unicode:characters_to_binary(ba_settings:app(build,"unknown")),
+      <<"started_s">> => erlang:convert_time_unit(erlang:system_info(start_time)+erlang:time_offset(),native,second)}.
+valid_build(none) -> true;
+valid_build(#{<<"version">> := V,<<"started_s">> := At}=B) ->
+    map_size(B)=:=2 andalso is_binary(V) andalso byte_size(V)=<64 andalso
+    lists:all(fun(C) -> C>=32 andalso C=<126 end,binary_to_list(V)) andalso valid_counter(At);
+valid_build(_) -> false.
 
 valid_traffic(undefined) -> true;
 valid_traffic(T) when is_map(T),map_size(T)=:=6 ->
@@ -273,7 +295,7 @@ snapshot() ->
         authorized ->
             Fields=lists:foldl(fun(Key,Acc) -> maps:merge(Acc,changed_fields(Key)) end,#{},?SECTIONS),
             Report=maps:fold(fun(K,remove,Acc) -> maps:remove(K,Acc);(K,V,Acc) -> Acc#{K => V} end,empty(),Fields),
-            {ok,Report#{<<"at_us">> => changed_at_us(),<<"addresses">> => addresses()}};
+            {ok,Report#{<<"at_us">> => changed_at_us(),<<"addresses">> => addresses(),<<"build">> => build()}};
         _ -> {error,no_authorized_membership}
     end.
 empty() ->
@@ -474,7 +496,7 @@ add_snapshot(#{<<"device">> := Device,<<"direct">> := Direct,<<"media">> := Work
     end,Neighbours,[{P,direct} || P <- Direct]++[{P,server} || P <- Relayed--Direct]++
         [{P,missing} || P <- Missing]),
     NextMedia=lists:foldl(fun(Worker,Acc) -> add_endpoint(Device,Worker,Acc) end,Media,Workers),
-    {Devices#{Device => maps:with([<<"at_us">>,<<"neighbours">>,<<"errors">>,<<"audio_measurements">>,<<"audio">>,<<"clock">>,<<"gossip_transport">>,<<"gossip_kinds">>,<<"rating">>,<<"addresses">>],Snapshot)},
+    {Devices#{Device => maps:with([<<"at_us">>,<<"neighbours">>,<<"errors">>,<<"audio_measurements">>,<<"audio">>,<<"clock">>,<<"gossip_transport">>,<<"gossip_kinds">>,<<"rating">>,<<"addresses">>,<<"build">>],Snapshot)},
      NextNeighbours,NextMedia}.
 
 neighbour_route(Reports) ->

@@ -139,15 +139,62 @@ fast_filters_a_single_slow_batch_before_gossip_test() ->
         after 0 -> error(sustained_delay_ignored) end
     end) after unregister(ba_watch) end.
 
-fast_rejects_cached_reports_from_before_selection_test() ->
+%% A step of the parameter uses the delays already measured, at once and in both directions.
+a_step_recalculates_from_the_known_delays_test() ->
     with_membership(fun() -> with_state(fun(S) ->
-        Now=now_ms(),
-        {noreply,Fast}=ba_response_time:handle_cast({setting,{1500,true,Now,true},true,50},S),
-        ?assertEqual({noreply,Fast},report_ms(<<"one">>,250,3800,Now-1,Fast)),
-        Cached=ba_fold:merge([ba_fold:batch(1,ns(3800),Now-1),ba_fold:batch(1,ns(50),Now+1)]),
-        ?assertEqual({noreply,Fast},ba_response_time:handle_cast({folded,<<"peer">>,Cached},Fast)),
-        expect_no_response()
+        {noreply,Known}=report_ms(<<"one">>,250,243,now_ms(),S#{offset_ms := 700,warming := false}),
+        Value=fun(Percent) -> round(1.2*ba_response_time:target(ns(243),Percent)) end,
+        Down=step(1,50,Known),
+        expect_response(Value(50)),
+        {noreply,Set}=ba_response_time:handle_cast({setting,{Value(50),true,2,true},true,50},Down),
+        _=step(3,200,Set),
+        expect_response(Value(200))
     end) end).
+
+%% After fixed values nobody has reported for a while: the last known delays do until fresh ones come.
+old_delays_count_until_fresh_ones_arrive_test() ->
+    with_membership(fun() -> with_state(fun(S) ->
+        {noreply,Known}=report_ms(<<"one">>,250,400,now_ms()-60000,S#{offset_ms := 700,automatic := false}),
+        Stepped=step(1,50,Known),
+        Old=round(1.2*ba_response_time:target(ns(400),50)),
+        expect_response(Old),
+        {noreply,Set}=ba_response_time:handle_cast({setting,{Old,true,2,true},true,50},Stepped),
+        {noreply,_}=report_ms(<<"one">>,250,100,now_ms(),Set),
+        expect_response(round(1.2*ba_response_time:target(ns(100),50)))
+    end) end).
+
+%% The page gets each new measurement once: a listener's, and the slowest of a summary.
+each_new_measurement_is_shown_once_test() ->
+    graph(),
+    Groups=case pg:start_link(ba_published_state) of {ok,P} -> unlink(P),P;_ -> undefined end,
+    _=ba_published_state:subscribe(ba_delay_view),
+    try with_state(fun(S) ->
+        Now=now_ms(),
+        {noreply,One}=report_ms(<<"one">>,10,75,Now,S),
+        {noreply,Same}=report_ms(<<"one">>,10,75,Now,One),
+        {noreply,_}=ba_response_time:handle_cast({folded,<<"child">>,ba_fold:merge([ba_fold:batch(1,ns(800),Now),ba_fold:batch(1,ns(300),Now)])},Same),
+        Shown=fun() -> receive {published_state,_,ba_delay_view,Ms} -> Ms after 0 -> none end end,
+        ?assertEqual([75.0,800.0,none],[Shown(),Shown(),Shown()])
+    end) after ba_published_state:unsubscribe(ba_delay_view),[gen_server:stop(Groups) || is_pid(Groups)],ungraph() end.
+
+%% With no delay known yet, the first report decides.
+the_first_report_decides_when_nothing_is_known_test() ->
+    with_membership(fun() -> with_state(fun(S) ->
+        Stepped=step(1,50,S),
+        expect_no_response(),
+        {noreply,_}=report_ms(<<"one">>,250,100,now_ms(),Stepped),
+        expect_response(round(1.2*ba_response_time:target(ns(100),50)))
+    end) end).
+
+%% A listener says its latest delay as soon as the parameter changes, without measuring again.
+a_listener_shares_its_latest_delay_on_a_step_test() ->
+    true=register(ba_watch,self()),
+    try with_state(fun(S) ->
+        Quiet=local_report_ms(10,100,S#{writer := false,offset_ms := 500}),
+        {noreply,_}=ba_response_time:handle_cast({setting,{500,true,1,true},false,50},Quiet#{active := [one]}),
+        Sum=ns(1000),
+        receive {'$gen_cast',{report,10,Sum}} -> ok after 0 -> error(latest_delay_not_shared) end
+    end) after unregister(ba_watch) end.
 
 fast_recovers_from_an_inflated_budget_test() ->
     with_membership(fun() -> with_state(fun(S) ->
@@ -280,7 +327,7 @@ healthy_listener_reports_during_calibration_then_returns_to_quiet_test() ->
         receive {'$gen_cast',{report,_,_}} -> error(healthy_report_after_calibration) after 0 -> ok end
     end) after unregister(ba_watch) end.
 
-%% It calibrates from the Response time in force and moves once, to the calibrated value.
+%% The choice itself keeps the Response time in force; the calculated value follows.
 automatic_selection_always_writes_a_fresh_revision_at_the_response_time_in_force_test() ->
     graph(),
     true=register(ba_gossip,self()),
@@ -296,49 +343,15 @@ automatic_selection_always_writes_a_fresh_revision_at_the_response_time_in_force
         end || {Ms,Auto} <- [{350,false},{1500,true},{400,true}]]
     after unregister(ba_gossip),ungraph() end.
 
-fast_discards_the_pending_manual_window_test() ->
-    with_state(fun(S) ->
-        Request=make_ref(), Timer=make_ref(),
-        Manual=S#{automatic := false,active := [one],measurement => {Request,Timer,report}},
-        {noreply,Auto}=ba_response_time:handle_cast({setting,{1500,true,1,true},true,50},Manual),
-        ?assertEqual({Request,Timer,discard},maps:get(measurement,Auto)),
-        ?assertMatch(#{slowest_fresh_ms := null},ba_response_time:view())
-    end).
-
-capture_only_writer_recalibrates_after_manual_and_repeated_automatic_test() ->
+%% The delays are kept through every change; an adjustment does not start another one.
+delays_are_kept_through_changes_test() ->
     with_membership(fun() -> with_state(fun(S0) ->
-        Manual=S0#{offset_ms := 350,automatic := false,warming := false},
-        {noreply,Auto}=ba_response_time:handle_cast({setting,{350,true,1,true},true},Manual),
-        ?assertEqual([],maps:get(active,Auto)),
-        ?assertEqual(undefined,maps:get(receiver,Auto)),
-        {noreply,First}=report_ms(<<"listener">>,10,75,now_ms(),Auto),
-        {{warmup,_,_,_},OldTimer,_}=maps:get(analysis,First),
-        %% Selecting Automatic again, a new revision at the same Response time, restarts the round.
-        {noreply,Again}=ba_response_time:handle_cast({setting,{350,true,2,true},true},First),
-        ?assertEqual(false,erlang:read_timer(OldTimer)),
-        ?assertEqual(undefined,maps:get(analysis,Again)),
-        ?assertEqual([],ba_observations:authors(maps:get(observations,Again))),
-        {noreply,Fresh}=report_ms(<<"listener">>,10,75,now_ms(),Again),
-        {{warmup,_,_,_},Timer,Started}=maps:get(analysis,Fresh),
-        {noreply,Latest}=report_ms(<<"listener">>,10,80,Started+1,Fresh),
-        finish(Timer,Latest),
-        expect_response(217)
-    end) end).
-
-%% Only a new revision at the same Response time is a selection; an adjustment or a new writer keeps the round.
-only_a_selection_restarts_the_round_test() ->
-    with_membership(fun() -> with_state(fun(S0) ->
-        Manual=S0#{offset_ms := 350,automatic := false,warming := false},
-        {noreply,Auto}=ba_response_time:handle_cast({setting,{350,true,1,true},true},Manual),
-        {noreply,First}=report_ms(<<"listener">>,10,75,now_ms(),Auto),
-        Heard=fun(State) -> ba_observations:authors(maps:get(observations,State)) end,
-        ?assertEqual([<<"listener">>],Heard(First)),
-        {noreply,Adjusted}=ba_response_time:handle_cast({setting,{480,true,2,true},true},First),
-        ?assertEqual([<<"listener">>],Heard(Adjusted)),
-        {noreply,Same}=ba_response_time:handle_cast({setting,{480,true,2,true},true},Adjusted),
-        ?assertEqual([<<"listener">>],Heard(Same)),
-        {noreply,Selected}=ba_response_time:handle_cast({setting,{480,true,3,true},true},Same),
-        ?assertEqual([],Heard(Selected))
+        {noreply,First}=report_ms(<<"listener">>,10,75,now_ms(),S0#{offset_ms := 350,warming := false}),
+        [begin
+            {noreply,Next}=ba_response_time:handle_cast({setting,{Ms,true,Rev,true},true,Percent},First),
+            ?assertEqual([<<"listener">>],ba_observations:authors(maps:get(observations,Next))),
+            ?assertEqual(Selected,maps:get(following,Next)=:=gathering)
+        end || {Ms,Rev,Percent,Selected} <- [{480,1,100,false},{350,1,100,true},{480,1,50,true}]]
     end) end).
 
 excess_is_strict_and_fixed_is_silent_test() ->
@@ -352,6 +365,12 @@ excess_is_strict_and_fixed_is_silent_test() ->
         local_report_ms(1,149,S),
         receive {'$gen_cast',{report,_,_}} -> ok after 100 -> error(no_excess) end
     end) after unregister(ba_watch) end.
+
+%% A new parameter, and the moment the latest delays have arrived.
+step(Revision,Percent,S) ->
+    {noreply,Gathering}=ba_response_time:handle_cast({setting,{maps:get(offset_ms,S),true,Revision,true},true,Percent},S),
+    expect_no_response(),
+    ba_response_time:adjust(Gathering#{following := now}).
 
 finish(Timer,S) ->
     _=erlang:cancel_timer(Timer),
@@ -453,7 +472,7 @@ with_membership(F) ->
 with_state(F) ->
     Table=ets:new(ba_response_time,[named_table]),
     try F(#{observations => ba_observations:new(infinity),writer => true,requested => undefined,
-        warming => true,analysis => undefined,revision => 0,
+        warming => true,following => undefined,analysis => undefined,revision => 0,
         playback_states => #{<<"peer">> => #{playing => true,failed => false,revision => 0}},settle_until => 0,
         offset_ms => 1500,automatic => true,margin => 100,ready => true,trickle => undefined,timer => undefined,
         receiver => undefined,active => [],started => [],failed => false,self => <<"local">>,

@@ -60,7 +60,7 @@ response_change(#{<<"selection">> := Selection},#{held := Held}=S) ->
         false -> {error,forbidden};
         true ->
             case ba_response_setting:selection(Selection) of
-                %% Automatic calibrates from the Response time in force and moves once, to the calibrated value.
+                %% Only the parameter changes here; ba_response_time calculates the new value from the known delays.
                 {automatic,_}=Mode -> {Current,_,_,_}=setting(S),{Current,true,ba_response_setting:margin_percent(Mode)};
                 Ms when is_integer(Ms) -> {Ms,false,100};
                 Error -> Error
@@ -75,7 +75,7 @@ response_change(#{<<"response_ms">> := Ms},S) ->
 select(Request,#{state := authorized}=S) ->
     {Current,Auto,_,_} = setting(S),
     Margin=margin(S),
-    %% Choosing the same automatic setting again recalibrates, even if unchanged.
+    %% Choosing the same automatic setting again recalculates, even if unchanged.
     Recalibrate=is_binary(maps:get(<<"selection">>,Request,undefined)),
     case response_change(Request,S) of
         {error,_}=Error -> {Error,S};

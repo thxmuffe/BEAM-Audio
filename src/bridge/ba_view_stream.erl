@@ -6,6 +6,7 @@
 %%   #{type => sessions, sessions => Tabs}
 %%   #{type => session, session_id => Id, snapshot => View}  (without chat)
 %%   #{type => chat, session_id => Id, add => Messages, remove => Ids}
+%%   #{type => delay, session_id => Id, ms => Ms}  one measurement, kept nowhere
 %% Chat goes as additions: a new line is one small event, not the whole history
 %% again (2026-11-30: during a network loss the page slowed under full views).
 %% The bridges' stream pauses while the app is in the background
@@ -47,6 +48,9 @@ loop(Send,Sent,Active,Dirty,Scheduled) ->
             end;
         {active,false} -> loop(Send,Sent,false,Dirty,Scheduled);
         {active,true} -> loop(Send,look(Send,maps:with([watched,expiry,publication_registry],Sent),all),true,#{},Scheduled);
+        {published_state,Id,ba_delay_view,Ms} ->
+            [Send({event,iolist_to_binary(json:encode(#{type => delay,session_id => Id,ms => Ms}))}) || Active],
+            loop(Send,Sent,Active,Dirty,Scheduled);
         {published_state,Scope,Key,_} ->
             Next=dirty(Scope,Key,Dirty),
             case Active andalso not Scheduled of
@@ -130,7 +134,7 @@ look_session(Send,Id,Kind,Sent) ->
 watch(Ids,Old) ->
     Keys=[ba_stream_host_state,ba_audio_handler_state,ba_audio_control_state,
           ba_join_state,ba_membership_state,ba_direct_path_state,ba_chat_state,
-          ba_gossip_view,ba_clock_view,ba_exclusions_view],
+          ba_gossip_view,ba_clock_view,ba_delay_view,ba_exclusions_view],
     [ba_session_scope:run(Id,fun() -> subscribe(Keys) end) || Id <- Ids--Old],
     [ba_session_scope:run(Id,fun() -> [ba_published_state:unsubscribe(K) || K <- Keys] end) || Id <- Old--Ids],
     ok.

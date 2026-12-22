@@ -726,7 +726,14 @@ answers are merged into one graph. Without `--until`, collection waits the
 full `--wait` duration (default 10 s, maximum 120 s), then returns what arrived,
 even if coverage is incomplete. A bare number means seconds; `500ms` also works.
 `coverage.missing` lists known Devices whose reports did not arrive; an
-incomplete collection still exits successfully.
+incomplete collection still exits successfully. `coverage.silent` says, for each
+of them, how many seconds ago this Device last heard its connection
+(`connection_s`) and a message it signed (`messages_s`); null means never. A
+fresh connection with old messages: the Device runs but does not answer.
+
+Each reporting Device's `build` holds the `version` of its code (commit, `+`
+when files were changed, build time in UTC) and `started_s`, when it started
+(Unix time). The Monitor prints the builds, one line each when they differ.
 
 Every Device maintains its own ready local graph in one supervised process.
 A publication updates its own fields; unrelated sections are untouched. The

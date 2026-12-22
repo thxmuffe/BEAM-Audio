@@ -18,7 +18,7 @@
 -define(TICK_MS,1000).
 -define(DELAYS_MS,10000).
 -ifdef(TEST).
--export([report/2,target/2,publish_delays/1,with_correction/2]).
+-export([report/2,adjust/1,target/2,publish_delays/1,with_correction/2]).
 -endif.
 -export([init/1,handle_call/3,handle_cast/2,handle_info/2]).
 -define(IMIN_MS,250).
@@ -32,6 +32,11 @@
 -define(STABLE_MS,3000).
 -define(EMERGENCY_RATIO,0.90).
 -define(CALIBRATION_REFRESH_MS,1000).
+%% After a new choice of Automatic's parameter: how long the listeners' latest
+%% delays have to arrive, and how long the value then follows them both ways.
+-define(GATHER_MS,250).
+-define(FOLLOW_MS,3000).
+-define(KNOWN_MS,160000).
 -define(WARMUP_MS,5000).
 -define(DECREASE_MS,120000).
 -define(FAST_DECREASE_MS,10000).
@@ -138,7 +143,7 @@ init([]) ->
     {{Ms,Auto,Revision,Ready},Writer,Margin}=gen_server:call(ba_session_scope:ref(ba_session),response_control),
     S=save(#{self => binary:encode_hex(Pub),offset_ms => Ms,automatic => Auto,margin => Margin,revision => Revision,ready => Ready,
                observations => ba_observations:new(infinity),writer => Writer,requested => undefined,
-               warming => true,analysis => undefined,calibration_until => undefined,
+               warming => true,following => undefined,analysis => undefined,calibration_until => undefined,
                playback_states => #{},active => [],started => [],failed => false,receiver => undefined,
                revision_playback => 0,report_revision => 0,settle_until => 0,trickle => undefined,timer => undefined}),
     erlang:send_after(?TICK_MS,self(),tick),
@@ -155,37 +160,27 @@ handle_cast({setting,{Ms,Auto,Revision,Ready},Writer,Margin},S) ->
         orelse Margin=/=maps:get(margin,S,100),
     Next=S#{offset_ms := Ms,automatic := Auto,margin => Margin,revision := Revision,ready := Ready,writer := Writer},
     Updated=case Changed of true -> Next#{requested := undefined};false -> Next end,
-    %% Automatic is selected by writing the Response time in force again, even if it
-    %% was already selected: a new revision that leaves it unchanged. Re-evaluate from fresh observations every time.
-    Reset=Auto andalso (not maps:get(automatic,S) orelse (Revision=/=maps:get(revision,S) andalso Ms=:=maps:get(offset_ms,S))),
-    Armed=case Reset of
-        true -> cancel_analysis(maps:remove(fast_batches,Updated#{warming := true,selected_at => Revision,
-                                                    observations := ba_observations:new(infinity)}));
-        false -> Updated
+    %% Someone chose Automatic or changed its parameter. The delays are already
+    %% measured: only the calculation changes, so keep them and calculate now.
+    Selected=Auto andalso (not maps:get(automatic,S) orelse Margin=/=maps:get(margin,S,100)
+        orelse (Revision=/=maps:get(revision,S) andalso Ms=:=maps:get(offset_ms,S))),
+    Collect=case {Selected,Changed} of
+        {true,_} -> recalculate(Updated);
+        {false,true} -> maps:remove(last_sent,cancel_analysis(Updated#{calibration_until => undefined}));
+        _ -> Updated
     end,
-    Collect=case {Reset,Changed} of
-        {true,_} -> calibration_reports(Armed);
-        {false,true} -> maps:remove(last_sent,cancel_analysis(Armed#{calibration_until => undefined}));
-        _ -> Armed
-    end,
-    %% An explicit recalibration also starts a fresh native window. A
-    %% response already in flight belongs to the previous selection.
-    Measured=case {Reset,Changed andalso Auto andalso maps:get(active,Collect)=/=[]} of
-        {true,_} -> request_measure(discard,Collect);
-        {false,true} -> request_measure(report,Collect);
-        _ -> Collect
+    Measured=case Changed andalso Auto andalso maps:get(active,Collect)=/=[] of
+        true -> request_measure(report,Collect);
+        false -> Collect
     end,
     {noreply,save(adjust(Measured))};
-%% Replayed observations and cached subtrees can outlive a Fast selection.
-handle_cast({reported,_,#{<<"revision">> := At}},#{margin := M,selected_at := Start}=S) when M<100,At<Start ->
-    {noreply,S};
-handle_cast({folded,_,#{oldest := At}},#{margin := M,selected_at := Start}=S) when M<100,At<Start ->
-    {noreply,S};
 handle_cast({reported,Author,#{<<"count">> := N,<<"sum_ns">> := Sum,<<"revision">> := Rev}},S) ->
     {noreply,save(adjust(observe(Author,{N,Sum},Rev,S)))};
 %% The writer reads a summary as it reads listeners; any other Device has no use for it.
-handle_cast({folded,Child,Summary},#{writer := true,observations := Observations}=S) ->
-    {noreply,save(adjust(S#{observations := ba_observations:fold({fold,Child},Summary,ba_fold:slack(Summary),Observations)}))};
+handle_cast({folded,Child,#{slowest := Slowest}=Summary},#{writer := true,observations := Observations}=S) ->
+    Next=ba_observations:fold({fold,Child},Summary,ba_fold:slack(Summary),Observations),
+    show(Slowest,Next=/=Observations),
+    {noreply,save(adjust(S#{observations := Next}))};
 handle_cast({folded,_,_},S) -> {noreply,S};
 handle_cast({forget_peer,Peer},#{observations := Observations}=S) ->
     {noreply,S#{observations := Observations#{entries := maps:remove({fold,Peer},maps:get(entries,Observations))}}};
@@ -219,6 +214,10 @@ handle_info({published_state,_,response_control,_},S) ->
         {ok,#{value := {Setting,Writer,Margin}}} -> handle_cast({setting,Setting,Writer,Margin},S);
         unknown -> {noreply,S}
     end;
+handle_info(recalculate,S) ->
+    {noreply,Next}=check_writer(S),
+    Following=case Next of #{writer := true} -> now;_ -> undefined end,
+    {noreply,save(adjust(Next#{following => Following}))};
 handle_info(tick,S) ->
     erlang:send_after(?TICK_MS,self(),tick),
     {noreply,Next}=check_writer(S),
@@ -283,6 +282,16 @@ start_reporting(S) ->
 calibration_reports(#{automatic := true}=S) ->
     maps:remove(last_sent,S#{calibration_until => now_ms()+?CALIBRATION_MS});
 calibration_reports(S) -> S#{calibration_until => undefined}.
+%% Every listener says its latest delay at once; the writer calculates from them.
+recalculate(S) ->
+    erlang:send_after(?GATHER_MS,self(),recalculate),
+    [ba_watch:want_delays() || maps:get(writer,S),maps:get(ready,S)],
+    share_latest(calibration_reports(cancel_analysis(S#{following => gathering}))).
+share_latest(#{active := [_|_],self := Self,observations := #{entries := Entries}}=S) when is_map_key(Self,Entries) ->
+    #{count := Count,sum := Sum}=maps:get(Self,Entries),
+    ba_watch:report(Count,Sum),
+    S#{last_sent => {Sum/Count,now_ms(),1}};
+share_latest(S) -> S.
 stop(#{timer := Timer}=S) ->
     cancel_report_timer(Timer),
     maps:without([last_sent,fast_batches],S#{trickle := undefined,timer := undefined}).
@@ -368,8 +377,9 @@ publish_delays(S) -> S.
 
 %% Independent listeners must report even when another listener saw a
 %% similar delay. Keep just the newest batch per listener.
-observe(Author,Value,Rev,#{observations := Old}=S) ->
+observe(Author,{Count,Sum}=Value,Rev,#{observations := Old}=S) ->
     New=ba_observations:put(Author,Value,Rev,Rev,Old),
+    show(Sum/Count,New=/=Old),
     Now=now_utc(),
     %% A gap in evidence from any known listener breaks continuity.
     Next=case maps:get(analysis,S) of
@@ -378,10 +388,23 @@ observe(Author,Value,Rev,#{observations := Old}=S) ->
     end,
     Next#{observations := ba_observations:prune(New,?HALF_LIFE_MS,Now,?PRUNE_BELOW)}.
 
+%% Each new measurement is one dot in the page's Response time box (ba_view_stream).
+show(Ns,true) -> ba_published_state:notify(ba_delay_view,round(Ns/100000)/10);
+show(_,false) -> ok.
+
 measured(#{observations := O}) -> ba_observations:aggregate(O,?HALF_LIFE_MS,now_utc());
 measured(_) -> #{count => 0,sum => 0,mean => undefined}.
 
 %% ---- Automatic adjustment ------------------------------------------------------
+adjust(#{following := gathering}=S) -> S;
+adjust(#{writer := true,automatic := true,ready := true,following := now}=S) ->
+    case known(S) of
+        undefined -> S;
+        {Target,_,_} ->
+            Floor=ba_settings:app(test_calibration_floor_ms,0),
+            request(max(Floor,with_headroom(Target)),
+                cancel_analysis(S#{warming := false,following := now_ms()+?FOLLOW_MS}))
+    end;
 adjust(#{writer := true,automatic := true,ready := true}=S) ->
     case estimate(S) of
         undefined -> cancel_analysis(S);
@@ -417,14 +440,20 @@ track_peak(Target,#{analysis := {{warmup,Peak,Anchor,Limit},Timer,Started}}=S) -
             S#{analysis := {{warmup,max(Peak,Target),Anchor,Limit},Timer,Started}}
     end.
 
-raise_budget(Target,S) ->
-    request(min(ba_response_setting:max_ms(),round(Target*?HEADROOM)),S).
+raise_budget(Target,S) -> request(with_headroom(Target),S).
+with_headroom(Target) -> min(ba_response_setting:max_ms(),round(Target*?HEADROOM)).
 
 adjust(Target,S) ->
     Current=effective_offset(S),
     case Target>Current of
         true -> raise_budget(Target,cancel_analysis(S));
-        false -> consider_decrease(Target,Current,S)
+        false ->
+            Until=maps:get(following,S,undefined),
+            Lower=with_headroom(Target)<Current*?EMERGENCY_RATIO,
+            case is_integer(Until) andalso now_ms()<Until andalso Lower of
+                true -> raise_budget(Target,S);
+                false -> consider_decrease(Target,Current,S)
+            end
     end.
 
 consider_decrease(Target,Current,S) ->
@@ -485,8 +514,12 @@ finish_analysis(Phase,Started,#{writer := true,automatic := true,ready := true}=
     end;
 finish_analysis(_,_,S) -> S.
 
-estimate(#{observations := Observations}=S) ->
-    case ba_observations:slowest(Observations,now_utc()-?FRESH_MS) of
+%% The fresh delays, or the last ones heard when nobody has reported since.
+known(S) ->
+    case estimate(S) of undefined -> estimate(?KNOWN_MS,S);Fresh -> Fresh end.
+estimate(S) -> estimate(?FRESH_MS,S).
+estimate(Window,#{observations := Observations}=S) ->
+    case ba_observations:slowest(Observations,now_utc()-Window) of
         undefined -> undefined;
         {Mean,Latest} -> {target(Mean,maps:get(margin,S,100)),Latest,Mean/1000000}
     end.

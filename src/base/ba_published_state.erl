@@ -1,6 +1,6 @@
 %% Publication API for the one Device-local graph. A read never calls an owner.
 -module(ba_published_state).
--export([open/1,publish/2,publish/3,read/1,read/2,get/3,read_shared/1,subscribe/1,unsubscribe/1,notify/1,notify_all/1]).
+-export([open/1,publish/2,publish/3,read/1,read/2,get/3,read_shared/1,subscribe/1,unsubscribe/1,notify/1,notify/2,notify_all/1]).
 
 %% Publication and change-subscription API. Storage and
 %% publisher lifetime now belong exclusively to the Device's local graph.
@@ -15,6 +15,7 @@ publish(Key,Value,Comparable) ->
 
 %% Publish an invalidation when the owner already maintains a readable ETS view.
 notify(Key) -> notify(Key,undefined).
+%% Subscribers get Revision in the message. A reading that nobody keeps may travel there instead.
 notify(Key,Revision) ->
     Scope=ba_session_scope:current(),
     [Pid ! {published_state,Scope,Key,Revision} ||

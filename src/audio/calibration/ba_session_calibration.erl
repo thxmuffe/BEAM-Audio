@@ -15,18 +15,25 @@
 %% after the last entry, one mono output per slot, in stack order (entry time,
 %% then Device ID), at most ?SLOTS in all. Every member records the whole plan
 %% on its own.
+%%
+%% A silent member does not hold up the round: ?WAIT ms after it began, the
+%% starter plans it with those that have answered. Each later member waits
+%% ?TURN ms longer, so another one does it if the starter is gone.
 -module(ba_session_calibration).
 -behaviour(gen_server).
 -behaviour(ba_gossip_owners).
 -export([gossip_topic/1,gossip_event/1]).
 -export([start/1,receive_record/3,start_link/1,results/0,offsets/1,loudness/3,correction/1,reference/1,with_peers/1]).
 -ifdef(TEST).
--export([unanswered/2]).
+-export([unanswered/2,plan/2,wait/2]).
 -endif.
 -export([init/1,handle_continue/2,handle_info/2,handle_call/3,handle_cast/2,terminate/2]).
 -define(STRIDE,3500).
 -define(SWEEP,4000).
 -define(LEAD,3000).
+-define(WAIT,8000).
+-define(TURN,2000).
+-define(OPEN,20000).
 -define(MEMBERS,8).
 -define(SLOTS,128).
 
@@ -155,7 +162,7 @@ init(S) ->
     process_flag(trap_exit,true),
     {ok,S,{continue,open}}.
 
-handle_continue(open,#{self := Self}=S) ->
+handle_continue(open,#{self := Self,members := Members}=S) ->
     maybe
         {ok,_} ?= ba_device_permission:enter(calibrate_microphone),
         {ok,_} ?= ba_device_permission:enter(calibrate_speaker),
@@ -163,14 +170,23 @@ handle_continue(open,#{self := Self}=S) ->
         monitor(process,E),
         notice(Self,<<"is preparing for Session calibration.">>),
         Ref=ba_audio_engine:send_command(E,#{op => local_open,all_outputs => true}),
-        erlang:send_after(20000,self(),timeout),
+        erlang:send_after(wait(Self,Members),self(),timeout),
+        erlang:send_after(?OPEN,self(),open_timeout),
         {noreply,S#{engine => E,opening => Ref}}
     else
         _ -> fail(S,<<"Cannot acquire the microphone and speakers.">>)
     end.
 
 handle_info(timeout,#{path := _}=S) -> {noreply,S};
-handle_info(timeout,#{members := Members,stack := Stack}=S) -> fail(S,unanswered(Members,Stack));
+%% Not ready itself yet: another member plans the round, or this one in a moment.
+handle_info(timeout,#{opening := _}=S) -> erlang:send_after(?TURN,self(),timeout),{noreply,S};
+handle_info(timeout,#{stack := Stack}=S) ->
+    {ok,Now}=ba_clock:session_time(erlang:monotonic_time(nanosecond)),
+    arm(plan(Now div 1000000,Stack),S);
+handle_info(open_timeout,#{opening := _}=S) -> fail(S,<<"The microphone and speakers did not open in time.">>);
+handle_info(open_timeout,S) -> {noreply,S};
+handle_info({round,Id,_,#{<<"start_ms">> := _}},#{id := Id,opening := _}=S) ->
+    fail(S,<<"The round started before the microphone and speakers here were open.">>);
 handle_info({'DOWN',_,process,_,_},S) -> fail(maps:remove(engine,S),<<"Audio engine stopped.">>);
 handle_info({round,Id,_,#{<<"start_ms">> := _}=Plan},#{id := Id,format := _}=S) when not is_map_key(path,S) ->
     arm(Plan,S);
@@ -231,9 +247,12 @@ ready(N,#{id := Id,self := Self,format := Format,members := [Starter|_]}=S) ->
 add(A,Entry,#{members := Members,stack := Stack}=S) ->
     Next=Stack#{A => Entry},
     case lists:all(fun(M) -> maps:is_key(M,Next) end,Members) of
-        true -> arm(plan(Next),S#{stack := Next});
+        true -> arm(plan(0,Next),S#{stack := Next});
         false -> {noreply,S#{stack := Next}}
     end.
+
+%% How long this Device waits for the others, by its place among the members.
+wait(Self,Members) -> ?WAIT+?TURN*length(lists:takewhile(fun(M) -> M=/=Self end,Members)).
 
 %% The engine's Session time must agree with this Device's own; after the host
 %% clock stopped (the Mac slept) it lags. Re-align it now and say so.
@@ -257,14 +276,15 @@ ahead(Stack,MineMs) ->
 
 %% Devices past ?SLOTS outputs play only their first ones, or none. Each
 %% stack item: [Device, outputs, onboard, switch, reach, Bluetooth], the
-%% masks a bit per output.
-plan(Stack) ->
+%% masks a bit per output. Sweeps start ?LEAD ms after the last entry, or after
+%% Now when the round did not wait for everyone.
+plan(Now,Stack) ->
     Entries=lists:sort([{T,D,N,M,W,R,maps:get(<<"bluetooth">>,E,0)}
                         || {D,#{<<"ready_ms">> := T,<<"outputs">> := N,<<"onboard">> := M,<<"switch">> := W,
                                 <<"reach_mm">> := R}=E} <- maps:to_list(Stack)]),
     {Planned,_}=lists:mapfoldl(fun({_,D,N,M,W,R,B},Left) -> {[K|_]=E,Used}=take(N,M,W,Left),
                                    {[D|E]++[R,B band ((1 bsl K)-1)],Left-Used} end,?SLOTS,Entries),
-    #{<<"start_ms">> => lists:max([T || {T,_,_,_,_,_,_} <- Entries])+?LEAD,
+    #{<<"start_ms">> => lists:max([Now|[T || {T,_,_,_,_,_,_} <- Entries]])+?LEAD,
       <<"stack">> => [E || [_,K|_]=E <- Planned,K>0]}.
 
 %% [outputs, onboard, switch] that fit in Left slots, and the slots they use.
@@ -286,8 +306,12 @@ entry(Id,N,Onboard,Switch,Reach,Bluetooth) ->
 
 publish(Id,Value) -> ba_gossip:promise(<<"calibrate:",Id/binary>>,Value).
 
-arm(#{<<"start_ms">> := Start,<<"stack">> := Stack}=Plan,#{id := Id,self := Self,engine := E,format := #{output_channels := N}}=S) ->
+arm(#{<<"start_ms">> := Start,<<"stack">> := Stack}=Plan,
+    #{id := Id,self := Self,engine := E,format := #{output_channels := N},members := [Starter|_]=Members,stack := Answers}=S) ->
     publish(Id,Plan),
+    %% Only the starter is sure to be everyone's neighbour, so only it can tell who was silent.
+    [problem(Self,["Calibration goes on without everyone: ",unanswered(Members,Answers)])
+     || Self=:=Starter,lists:any(fun(M) -> not is_map_key(M,Answers) end,Members)],
     Slots=slots(Stack),
     Onboard=#{Device => M || [Device,_,M|_] <- Stack},
     Reach=#{Device => R || [Device,_,_,_,R|_] <- Stack},
@@ -326,7 +350,7 @@ arm(#{<<"start_ms">> := Start,<<"stack">> := Stack}=Plan,#{id := Id,self := Self
             {error,Why} -> fail(S#{path => Path},Why)
         end
     else
-        [] -> fail(S,<<"No slot assigned.">>);
+        [] -> fail(S,<<"The round started without this Device, which answered too late.">>);
         {ok,_} -> fail(S,<<"The audio clock gave no reading.">>);
         {error,Reason} when is_atom(Reason) -> fail(S,list_to_binary(file:format_error(Reason)));
         {error,Reason} -> fail(S,Reason);
@@ -385,11 +409,11 @@ complete(Pairs,#{self := Self,slots := Slots,onboard := Onboard,format := Format
     report(Self,Good,length(Results),Clips),
     {stop,normal,S}.
 
-%% Who kept the round waiting, by the 12-character ID Monitor shows: a Device
+%% Who did not answer, by the 12-character ID Monitor shows: a Device
 %% on an older build sends records the others reject, which looks like silence.
 unanswered(Members,Stack) ->
     Silent=[binary:part(D,0,12) || D <- Members,not is_map_key(D,Stack)],
-    iolist_to_binary([io_lib:format("~B of ~B neighbours answered in time",[map_size(Stack),length(Members)]),
+    iolist_to_binary([io_lib:format("~B of ~B Devices answered in time",[map_size(Stack),length(Members)]),
                       case Silent of [] -> "."; _ -> ["; no answer from ",lists:join(", ",Silent),"."] end]).
 
 check(true,_) -> ok;

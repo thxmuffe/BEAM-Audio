@@ -93,7 +93,7 @@ handle_cast({watched_delays,_,_},S) -> {noreply,S};
 handle_cast({report,Count,Sum},S) ->
     case parent(S) of
         undefined -> ba_gossip:observe(session,<<"response">>,#{<<"count">> => Count,<<"sum_ns">> => Sum}),{noreply,S};
-        _ -> {noreply,S#{share := ba_fold:batch(Count,Sum,erlang:system_time(millisecond)),dirty := true}}
+        _ -> {noreply,send_up(S#{share := ba_fold:batch(Count,Sum,erlang:system_time(millisecond)),dirty := true})}
     end;
 %% The writer reads it as it reads listeners; any other Device only passes it on.
 handle_cast({folded,Child,Summary},#{children := Children}=S) ->

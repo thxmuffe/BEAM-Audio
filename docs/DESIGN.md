@@ -266,17 +266,18 @@ plus the Response time.
 - New Sessions start Automatic at 1,500 ms. OpenSound offers Fast, Safe, 150 ms, 3 s
   and 10 s; plain Automatic (margin 100) stays in the API and CLI, and a Session nobody has set
   yet shows no choice.
-- Every selection of Fast, Automatic or Safe starts a fresh calibration at the current setting,
-  including selecting it again while it is already active. Old calibration samples are cleared.
-- Fixed settings keep delay measurements local. Adaptive modes collect
-  initial samples for up to 20 seconds. The writer waits at least five
-  seconds from the first report and three seconds after the last increase
-  of 25 ms or more in the peak target. Smaller rises accumulate toward
-  that threshold. At 20 seconds the timer stops extending. A decision needs
-  fresh evidence. Use the highest target seen plus 20% within the ceiling.
-  If measured delay reaches 90% of the current budget during warmup,
-  increase immediately and end calibration.
-  After calibration Automatic and Safe listeners report only a target above the current budget
+- Automatic's parameter is one number for the whole Session, and only a person changes it.
+  Adjustments change the Response time, never the parameter.
+- A new parameter recalculates at once from the delays already measured. Every listener
+  says its latest delay, and 250 ms later the writer sets 120% of the target, up or down.
+  Without a fresh report it uses the last one known, up to 160 s old. For three more
+  seconds the value also follows later reports down. Nothing is measured again first.
+- Fixed settings keep delay measurements local.
+- A new Session, or a new writer that has never set a value, first collects samples for at
+  least five seconds and at most 20, until three seconds after the last rise of 25 ms or
+  more in the peak target. It then uses the highest target seen plus 20%. If measured
+  delay reaches 90% of the current budget meanwhile, it raises immediately.
+  Afterwards Automatic and Safe listeners report only a target above the current budget
   or a mean delay strictly below 15% of it. Similar reports refresh after
   six seconds. The existing packet count and summed delay carry both cases.
 - The slowest fresh listener mean `d` gives a target of `d + margin`, with
@@ -286,7 +287,7 @@ plus the Response time.
   Fast (-1) does in this section, from 0 up as Safe (1). The ceiling is 10 s.
 - Fast filters each listener's measurements before sharing or combining them.
   Wait for two batches, take the lower mean, then take the median of the
-  latest three fresh batch means. Discard reports from before selection.
+  latest three fresh batch means.
   While the budget can decrease, healthy listeners also refresh their
   reports so the slowest listener stays represented.
 - Raise to 120% of the target within the ceiling. After warmup, Fast lowers
@@ -296,7 +297,7 @@ plus the Response time.
   setting and excess reports from at least two listeners. All tracked
   listeners must qualify with samples at most 12 seconds old. Missing
   evidence resets the timer. In those two modes single-listener sessions retain the calibrated
-  setting unless an increase or explicit recalibration is needed.
+  setting unless an increase is needed or the parameter changes.
 - One Device writes automatic changes: the grant holder with the lowest Device ID, or
   without one the `on_air` holder. When it leaves, the next takes over within a minute.
 

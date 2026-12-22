@@ -5,11 +5,21 @@
 unanswered_test() ->
     A=binary:copy(<<"A">>,64),C=binary:copy(<<"C">>,64),
     Monitor= <<"6AD70491FB386719C71AAF32BFB7848398E7CA3DCAC2FAE7556F5120220F7423">>,
-    ?assertEqual(<<"2 of 3 neighbours answered in time; no answer from 6AD70491FB38.">>,
+    ?assertEqual(<<"2 of 3 Devices answered in time; no answer from 6AD70491FB38.">>,
                  ba_session_calibration:unanswered([A,Monitor,C],#{A => x,C => y})),
-    ?assertEqual(<<"1 of 3 neighbours answered in time; no answer from 6AD70491FB38, CCCCCCCCCCCC.">>,
+    ?assertEqual(<<"1 of 3 Devices answered in time; no answer from 6AD70491FB38, CCCCCCCCCCCC.">>,
                  ba_session_calibration:unanswered([A,Monitor,C],#{A => x})).
 
+
+%% The round is planned with those that answered: from now, not from their
+%% answers, which are old by then. The starter decides first.
+partial_round_test() ->
+    A=binary:copy(<<"A">>,64),C=binary:copy(<<"C">>,64),
+    Entry=fun(T,N) -> #{<<"ready_ms">> => T,<<"outputs">> => N,<<"onboard">> => 1,<<"switch">> => 0,<<"reach_mm">> => 150} end,
+    Stack=#{A => Entry(1000,1),C => Entry(2000,0)},
+    ?assertMatch(#{<<"start_ms">> := 12000,<<"stack">> := [[A,1|_]]},ba_session_calibration:plan(9000,Stack)),
+    ?assertMatch(#{<<"start_ms">> := 5000},ba_session_calibration:plan(0,Stack)),
+    ?assert(ba_session_calibration:wait(A,[A,C])<ba_session_calibration:wait(C,[A,C])).
 
 %% A round with known positions and delays. Mics: Device => {position, delay};
 %% Outputs: {slot, Device, channel, onboard, position, lateness}.

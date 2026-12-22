@@ -1,5 +1,36 @@
 # Current implementation and validation
 
+## Calibration starts with those that answer; versions in the graph (2026-12-22)
+
+- A silent neighbour no longer stops a round. After 8 s the starter plans it
+  with those that answered and names the silent ones in Chat; other members
+  take over 2 s apart if the starter is gone.
+- Graph reports carry `build` (version, start time). Builds from before this
+  reject such a report, so update all Devices together. `coverage.silent` tells
+  when a Device that did not report was last heard.
+- Open: on 2026-12-22 both ThinkPad Devices, on an old build, stayed connected
+  but answered no Session message. Cause unknown.
+
+## The Response time box shows measured delays — 2026-12-22
+
+The slider is a fine-edged box with a vertical bar. Each delay this Device measures or hears
+goes to the page as one `delay` event (`ba_view_stream`) and becomes a dot on a canvas: green up
+to 90 % of the Response time, yellow up to it, red past it. Nothing stores them; loading the page
+again clears them. A listener that has nothing to report sends nothing, so its dots are rare.
+
+Checked: unit tests, `device-view-browser.mjs`, screenshots with made-up delays. Not checked: the
+apps. The Mac and iPhone apps need the new `DeviceWebView.swift` too.
+
+## Response time changes are heard at once — 2026-12-22
+
+Pressing − or + used to throw away the measured delays and collect new ones: 5 to 9 s before
+anyone heard it. The buttons change one Session-wide number, so the Response time is now
+recalculated from the delays already known (`ba_response_time:recalculate/1`). Listeners say
+their latest delay at once, also through a Watch (`ba_watch`).
+
+Checked with three CLI Devices, `cli-response-time-immediate-integration.py`: a step of
+automatic reaches both listeners in 0.2 to 0.4 s, a fixed value in 0.15 s. Not checked: the apps.
+
 ## A Device that quits no longer turns the others down — 2026-12-22
 
 Streams on air share the level (1/sqrt(N), below). When a Device quit, its player stayed open,

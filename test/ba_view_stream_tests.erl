@@ -53,7 +53,10 @@ view_stream_reads_with_owners_suspended() ->
         Current=ba_settings:get(mic_live,false),
         ok=ba_settings:put(mic_live,not Current),
         ?assertMatch(#{<<"snapshot">> := #{<<"live">> := #{<<"microphone">> := Updated}}}
-            when Updated=/=Current,await_view(<<"session">>))
+            when Updated=/=Current,await_view(<<"session">>)),
+        %% Every measurement arrives, also when two come together.
+        ba_session_scope:run(Id,fun() -> [ba_published_state:notify(ba_delay_view,Ms) || Ms <- [41.5,300.0]] end),
+        [?assertMatch(#{<<"session_id">> := Id,<<"ms">> := Ms},await_view(<<"delay">>)) || Ms <- [41.5,300.0]]
     after
         exit(Stream,kill),
         sys:resume(ba_device_config),

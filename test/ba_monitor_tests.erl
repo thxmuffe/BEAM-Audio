@@ -26,6 +26,17 @@ render_session_graph_totals_and_four_gossip_lines_test() ->
         <<"\n\nGossip  12 unique | 5 in last 1 s | 2 rejected | sent 30 recv 45\none\ntwo\nthree\nfour\n">>)),
     ?assertEqual(nomatch,binary:match(Text,<<"older">>)).
 
+session_graph_names_builds_and_silent_devices_test() ->
+    Stats=#{<<"neighbour_connections">> => 1,<<"stream_connections">> => 0,<<"open_streams">> => 0,<<"held_streams">> => 0},
+    Coverage=#{<<"reported">> => 2,<<"missing">> => [<<"c">>],<<"silent">> => #{<<"c">> => #{<<"connection_s">> => 2,<<"messages_s">> => null}}},
+    Out=fun(Devices) -> iolist_to_binary(ba_cli_monitor:render(#{<<"session">> => #{},<<"state">> => <<"authorized">>,<<"devices">> => [],
+        <<"graph_scope">> => <<"session">>,<<"graph_stats">> => Stats,<<"graph_coverage">> => Coverage,<<"recent_gossip">> => [],
+        <<"graph">> => #{<<"names">> => #{<<"a">> => <<"Mac">>,<<"c">> => <<"ThinkPad">>},<<"coverage">> => Coverage,<<"devices">> => Devices}})) end,
+    New=#{<<"build">> => #{<<"version">> => <<"dc070bd">>,<<"started_s">> => 1}},
+    Mixed=Out(#{<<"a">> => New,<<"b">> => #{}}),
+    ?assertNotEqual(nomatch,binary:match(Mixed,<<"Build  dc070bd: Mac\nBuild  unknown: b\nNo report  ThinkPad: connection heard 2 s ago, messages never\n">>)),
+    ?assertNotEqual(nomatch,binary:match(Out(#{<<"a">> => New,<<"b">> => New}),<<"Build  dc070bd\n">>)).
+
 errors_in_gossip_are_red_test() ->
     View=#{<<"session">> => #{},<<"state">> => <<"authorized">>,<<"devices">> => [],
         <<"recent_gossip">> => [<<"fine">>,<<"! Calibration failed.">>]},

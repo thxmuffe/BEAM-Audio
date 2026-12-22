@@ -123,6 +123,8 @@ a_listener_answers_a_delay_watch_through_its_parent_and_floods_nothing_test() ->
         {noreply,A}=ba_watch:handle_cast({report,10,ns(1000)},watching(<<"parent">>)),
         receive {'$gen_cast',{make,session,<<"response">>,_}} -> error(flooded) after 0 -> ok end,
         ?assertMatch(#{listeners := 1,slowest := _},maps:get(share,A)),
+        %% Its own delay goes up at once.
+        receive {'$gen_cast',{fold,<<"parent">>,#{listeners := 1}}} -> ok after 0 -> error(not_sent_at_once) end,
         Child=ba_fold:batch(2,ns(2*300),erlang:system_time(millisecond)),
         {noreply,B}=ba_watch:handle_cast({folded,<<"child">>,Child},A),
         C=ba_watch:send_up(B),

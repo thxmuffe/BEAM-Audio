@@ -23,7 +23,11 @@ refuses still answers, with 0 outputs.
    fails sends `{failed}` and counts itself out.
 3. **Plan.** The first Device holding every member's entry derives the
    plan and sends it. The plan follows from the stack alone, so it is the same
-   whoever sends it. The start is 3 s after the latest ready time. There is one
+   whoever sends it. The start is 3 s after the latest ready time. A silent
+   member does not stop the round: after 8 s the starter plans it with those
+   that have answered, starting 3 s from then, and says who was silent. Each
+   later member waits 2 s longer, in case the starter is gone. A member that is
+   ready after the plan fails the round and plays nothing. There is one
    mono output per 3.5 s slot, in stack order (ready time, then Device ID), up
    to 128 slots.
 4. **Arm.** Each member checks that the start is 0.3 to 5 s away on its own
@@ -44,7 +48,9 @@ refuses still answers, with 0 outputs.
    - Devices on one computer whose sweeps come from the same separate speaker
      get one value, the mean: they play through it together.
 
-   Each Device applies alignment in the measured Session only.
+   Each Device applies alignment in the measured Session only, and only its own,
+   always from its latest round. A Device that heard nobody else keeps the
+   correction it had: alone it cannot know its timing against the others.
 
 | Who | Sends | To |
 | --- | --- | --- |
