@@ -1,5 +1,29 @@
 # Current implementation and validation
 
+## The map outlives partial rounds, and a clearer Space view — 2026-12-23
+
+- The latest round sets the timing. The map changes only when a round measured at least
+  the Devices it holds that are still here (`ba_session_audio:remap/2`); until then
+  `calibration_results` gives it as `map`. Neighbours' readings are saved with the round,
+  so a restart no longer empties the map.
+- A Device that joins after a round is no longer told that it missed it. It still follows
+  the starter's volume for up to an hour.
+- Space view: built-in, Bluetooth and wired speakers differ in shape, colour and label.
+  Devices are translucent. One without a position is faint and says so; before, it looked
+  measured. Devices on one computer, known by the computer's name in their labels, stand
+  together. The camera turns around what is in front.
+- Checked with unit, web and browser tests and the simulated calibration
+  (`cli-session-calibration-integration.py`). Not yet with real Devices.
+
+## Three Sessions at once, and the router — 2026-12-23
+
+- Three Sessions with three Devices on air: the owner's router lost its connection twice.
+  The cause is not proven. This Mac sent about 8 Mbit/s (some six stream copies) when
+  measured afterwards; three Sessions are estimated at 25.
+- The iPhones were quiet mainly because the Mac's own volume, which its stream carries,
+  was at 13 %.
+- Open problems found: see "Several Sessions at once" in [PLAN.md](PLAN.md).
+
 ## ON AIR covers every Session that is on — 2026-12-23
 
 - On air is now one wish of the Device (`ba_join:broadcast/1`), as the microphone and

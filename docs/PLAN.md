@@ -367,8 +367,8 @@ Steps, one at a time:
    Copy Three.js and its license in, as with the QR code library: the web
    app has no package install. Read the latest round from the Device. Keep
    loading `calibration.json` for the local measurement, then replace it
-   with live readings. Session rounds are never saved to disk; only the CLI's
-   `--calibrate` writes a file. First version done (see progress). Next:
+   with live readings. Each Device saves its latest Session round and
+   its map; the CLI's `calibrate` writes the local file. First version done (see progress). Next:
    highlight each output as it plays, from the round's plan alone, and plot
    each Device's results as its analysis ends.
 2. **Space module.** Move model ownership into the Device. The view only
@@ -411,6 +411,22 @@ Steps, one at a time:
    Recalibration must preserve user edits.
 
 ## Pending network work
+
+### Several Sessions at once — found 2026-12-23, not started
+
+1. **Reconnect loop.** A Device can set up one direct path again about every 6 s, asking
+   the relay for a port each time and being refused (Mac Web, 00:31 to at least 00:36; similar
+   bursts on 14, 20 and 22 December, some with one Session). What keeps it going is not
+   known. Reproduce it in a test, end it after one round with growing pauses, and log the
+   Device and Session (`ba_direct_path`).
+2. **Send each broadcast once per Device.** Every Session has its own copy of the audio
+   and its own connections. Sharing both per pair of Devices cuts the traffic and the
+   doubled sound. Each Session has its own Response time and encryption, so design first.
+3. **Find the limit.** Add one Session or open microphone at a time, first with nobody on
+   air, and watch the router.
+4. **Small:** "Stream setup … not sent: function_clause" when the network changes during
+   setup; `beamaudio` loses a running Device after a failed second start removes its entry,
+   and shows no traffic per Device.
 
 **Prevent relay loops during route changes and standby promotion.** In the
 [100-Device diagnostic](PROGRESS.md#primary-tracking-and-route-repair--2026-12-14)
