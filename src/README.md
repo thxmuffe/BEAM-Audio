@@ -95,7 +95,7 @@ inherent privileges follow from the invitation and its unchanged Device key.
 
 After compiling the core at repository root, run the focused disposable test:
 `python3 tests/control/parallel-sessions-integration.py`. It starts a local Reception
-service using the existing compiled Phoenix artifacts; it never loads app keys.
+service from its existing build; it never loads app keys.
 
 Device permissions are shared across Sessions. Current configuration restores
 configured grants; admission/history must not silently grant local resources.

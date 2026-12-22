@@ -1,5 +1,18 @@
 # Current implementation and validation
 
+## Reception is Erlang only — 2026-12-22
+
+The Elixir layer on Phoenix is gone; `ba_reception_service` and
+`ba_reception_socket` replace it on Cowboy, and `ba_reception_sessions` is
+unchanged. Dependencies fell from 16 packages to Cowboy, Cowlib and Ranch.
+The wire contract is unchanged, so Devices need no update. `SECRET_KEY_BASE` is
+no longer used. Elixir stays for the Device runtime's `ex_ice` and `cbor`.
+
+Checked: 11 tests; old and new servers side by side gave the same answers to 23
+WebSocket exchanges (routing, errors, malformed input, size limits, flooding).
+Not checked: the Docker image, Windows, and the public service, which still runs
+the Phoenix version until it is deployed.
+
 ## A stream carries its broadcaster's volume — 2026-12-22
 
 While on air, a Mac's volume knob sets how loud its stream plays on every

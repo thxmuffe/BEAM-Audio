@@ -39,6 +39,6 @@ if [ -n "${BA_TURN_SECRET:-}" ] && [ "${BA_TURN_LOCAL:-1}" != 0 ]; then
   turnserver -c "$conf" &
 fi
 
-/app/bin/reception start &
+/app/bin/reception &
 wait -n
 exit $?

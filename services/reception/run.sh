@@ -1,8 +1,10 @@
-#!/bin/sh
-set -eu
+#!/bin/bash
+# Compile and run the local Reception (ws://127.0.0.1:8765/reception).
+set -euo pipefail
 cd "$(dirname "$0")"
+bash build.sh
+ERL=erl
 case "$(uname -s)" in
-  # Windows (Git Bash): private pinned Elixir with the core's OTP and rebar3.
-  MINGW*|MSYS*|CYGWIN*) exec python run-windows.py "$@" ;;
+  MINGW*|MSYS*|CYGWIN*) ERL="${BA_OTP_ROOT:-../../builds/intermediates/Windows/otp}/bin/erl.exe" ;;
 esac
-exec mix run --no-halt
+exec "$ERL" -noshell -noinput -pa ../../builds/Reception/default/lib/*/ebin -eval '{ok, _} = application:ensure_all_started(reception, permanent)'

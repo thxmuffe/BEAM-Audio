@@ -8,8 +8,6 @@ services:
     numInstances: 1
     healthCheckPath: /health
     envVars:
-      - key: SECRET_KEY_BASE
-        generateValue: true
       - key: BA_RECEPTION_BIND
         value: 0.0.0.0
       - key: PORT

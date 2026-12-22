@@ -232,7 +232,7 @@ def main():
         print("UNAVAILABLE: needs macOS and afplay")
         return 2
     for need in ("builds/CLI/ba_audio_engine", "builds/intermediates/control/default/lib/ba_device/ebin/ba_session.beam",
-                 "builds/Reception/mix/dev/lib/reception/ebin/reception.app"):
+                 "builds/Reception/default/lib/reception/ebin/reception.app"):
         if not (ROOT / need).exists():
             print(f"UNAVAILABLE: build missing: {need} (run ./build.sh --core and the engine build)")
             return 2

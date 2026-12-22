@@ -55,16 +55,9 @@ def prepare_tools():
         os.environ['PATH'] = os.pathsep.join([*(str(p) for p in bins if p.is_dir()), os.environ.get('PATH', '')])
         for name, path in [('MIX_HOME', tools/'mix'), ('HEX_HOME', tools/'hex'), ('MIX_REBAR3', tools/'rebar3')]:
             os.environ.setdefault(name, str(path))
-        # Multi-Device checks run a local Reception; compile it once with the pinned Elixir.
-        mix = shutil.which('mix')
-        if mix and not (CORE/'builds/Reception/mix/dev/lib/reception/ebin').is_dir():
-            # Hex renames each unpacked package; Windows refuses while a file
-            # scanner still holds new files, so a fresh fetch can need reruns
-            # (each keeps what it fetched). Excluding builds/ from scanning avoids it.
-            for _ in range(20):
-                if subprocess.run([mix, 'deps.get'], cwd=CORE/'services/reception').returncode == 0:
-                    break
-            subprocess.run([mix, 'compile'], cwd=CORE/'services/reception', check=True)
+        # Multi-Device checks run a local Reception; compile it once.
+        if (tools/'rebar3').is_file() and not (CORE/'builds/Reception/default/lib/reception/ebin').is_dir():
+            subprocess.run(['escript', str(tools/'rebar3'), 'compile'], cwd=CORE/'services/reception', check=True)
 
 
 def files(root):
@@ -155,10 +148,11 @@ def catalog(product, load_sizes=LOAD_DEVICES):
             # The MCP client library is an optional install (pip install mcp).
             if relative == 'src/assistant/mcp/test_integration.py':
                 modules = ('mcp',)
-            if relative.startswith('tests/Windows/') or relative == 'tests/Reception/release-smoke.py':
+            if relative.startswith('tests/Windows/'):
                 platform = 'win32'
-                required.append(CORE/'builds/Reception/release/bin/reception.bat'
-                    if relative == 'tests/Reception/release-smoke.py' else product/'builds/Windows/OpenSound')
+                required.append(product/'builds/Windows/OpenSound')
+            if relative == 'tests/Reception/release-smoke.py':
+                required.append(CORE/'builds/Reception/default/rel/reception/bin')
             # Lab VM code (bash, load average, POSIX file modes) runs on Linux; macOS can test it too.
             if (relative.startswith('tests/lab/azure/') or p.name == 'test_azure_status.py') and sys.platform == 'win32':
                 platform = 'linux'
@@ -171,7 +165,7 @@ def catalog(product, load_sizes=LOAD_DEVICES):
             if p.name == 'audio-backup-integration.py':
                 required.extend((CORE/'builds/CLI'/('ba_audio_engine.exe' if os.name == 'nt' else 'ba_audio_engine'),
                                  CORE/'builds/CLI'/('ba_synth.exe' if os.name == 'nt' else 'ba_synth'),
-                                 CORE/'builds/Reception/mix/dev/lib/reception/ebin'))
+                                 CORE/'builds/Reception/default/lib/reception/ebin'))
             if p.name in ('cli-synth-tones-integration.py', 'cli-self-listen-integration.py', 'cli-mix-level-integration.py',
                           'cli-response-time-rights-integration.py'):
                 exe = '.exe' if os.name == 'nt' else ''

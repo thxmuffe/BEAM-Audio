@@ -1,7 +1,7 @@
 """Fetch the pinned, checksum-verified Windows build tools into this checkout.
 
 OTP goes to builds/intermediates/Windows/otp; Elixir (for the ex_ice
-dependency, built through rebar_mix, and the local Reception) to
+dependency, built through rebar_mix) to
 builds/intermediates/tools/elixir with Hex in tools/mix; rebar3 to
 builds/intermediates/tools/rebar3. Nothing is installed system-wide. A download
 takes its final name only after its checksum passes, so an interrupted one is

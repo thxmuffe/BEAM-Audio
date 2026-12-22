@@ -154,7 +154,7 @@ to the ignored `builds/`. Core compile does not need OpenSound. Use the CLI
 (`scripts/cli/beamaudio`) to inspect Devices.
 
 On macOS and Windows, `OpenSound/build` and `BEAM-Audio/build.sh` also compile the local
-Reception and its dependencies into `BEAM-Audio/builds/Reception/mix/dev`.
+Reception and its dependencies into `BEAM-Audio/builds/Reception/default`.
 `scripts/regress-test 16 5` uses the existing builds and starts a separate local
 Reception with the test's settings; it does not fetch dependencies or compile.
 Production Reception is built separately by its Docker build.

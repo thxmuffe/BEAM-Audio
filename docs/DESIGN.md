@@ -666,7 +666,7 @@ ECDH/HKDF key from each side's ephemeral X25519 key in the signed stream setup.
 
 | Piece | Where | Notes |
 | --- | --- | --- |
-| Reception | Render web service `beamaudio` (Docker, Phoenix/Cowboy) | `wss://beamaudio.onrender.com/reception`. Render's proxy drops a WebSocket idle for about 100 s, so Reception pings each connection every 60–90 s at random times. |
+| Reception | Render web service `beamaudio` (Docker, Erlang/Cowboy) | `wss://beamaudio.onrender.com/reception`. Render's proxy drops a WebSocket idle for about 100 s, so Reception pings each connection every 60–90 s at random times. |
 | TURN | coturn on Azure VM `ba-turn` (resource group `ba_turn`, Sweden Central, size Standard_D1_v2, address 135.116.68.230; checked running on 2026-12-09) | The only inbound rule opens UDP 3478 and 49160–49200; there is no SSH. Render takes no public UDP, hence the separate VM. Reception needs `BA_TURN_SECRET` (no trailing newline), `BA_TURN_HOST` and `BA_TURN_LOCAL=0`. |
 | Clock | NTP (`ntp.metas.ch` by default) | Four queries per reading, shortest round trip wins, every 5 minutes. |
 | Apps | iOS, macOS, Windows | Linux has a no-sound lab shell; Android is not implemented. |

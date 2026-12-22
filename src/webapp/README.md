@@ -4,7 +4,7 @@ Optional owner-local HTTP service for a Device's existing `ba_device_api`.
 This is an Apache-2.0 BEAM Audio component; it contains no product UI or branding.
 Cowboy handles HTTP, Ranch owns connections, and an OTP supervision tree owns the
 listener. It uses the same Cowboy, Ranch and patched Cowlib versions as the Reception.
-The public Reception remains a separate Phoenix application with a different trust
+The public Reception remains a separate application with a different trust
 boundary and protocol; there is no duplicate custom HTTP server to maintain.
 
 ## Start it

@@ -1,8 +1,9 @@
 # BEAM Audio Reception
 
 A **Reception** provides authentication, introduction and message routing for Devices.
-The current Phoenix/WebSocket service uses `ba_reception_sessions`; core Reception
-configuration is `BA_RECEPTION_BIND` / `BA_RECEPTION_PORT` (or conventional `PORT`). Existing
+It is a small Erlang service on Cowboy: `ba_reception_service` starts it and signs TURN
+credentials, `ba_reception_socket` holds each Device's WebSocket, and
+`ba_reception_sessions` routes messages. Core Reception configuration is `BA_RECEPTION_BIND` / `BA_RECEPTION_PORT` (or conventional `PORT`). Existing
 hosted service addresses remain unchanged. Authentication and mailbox wire fields are stable transport contracts.
 See [naming/migration](../../docs/DESIGN.md#78-names-and-stable-identifiers) and
 [terminology and design](../../docs/DESIGN.md).
@@ -22,16 +23,16 @@ client feature, role or audio changes must work without deploying Reception.
 Only an actual transport-contract or service-operational change needs a service
 update; do not add aliases, a membership database or application logic here.
 
-The separate [Device Web service](../../src/webapp/README.md) uses the same Cowboy,
-Ranch and patched Cowlib versions for an owner-local HTTP command API. It serves
-frontend assets supplied by an app; the Reception remains public authentication and
+The separate [Device Web service](../../src/webapp/README.md) uses the same Cowboy
+web server for an owner-local HTTP command API. It serves
+frontend assets supplied by an app; Reception remains public authentication and
 routing infrastructure. Neither service needs a Python bridge. There is no
 change to the public service URL. The v3 reusable-invitation extension adds
 capability-scoped live mailbox lookup; it does not elect Owners, claim names,
 restore authority, store Sessions or prevent simultaneous starters. See
 [membership semantics](../../docs/PROTOCOLS.md).
 
-The Phoenix/Cowboy host supervises Erlang relay workers. Each Device keeps an
+Each Device keeps an
 outbound WebSocket connection for introductions and encrypted control messages.
 Native hosts carry audio separately. Reception does not join Sessions or own
 their histories. The full browser frontend lives in the sibling OpenSound
@@ -40,26 +41,19 @@ checkout; `/` here is only a small Reception landing page.
 The earlier TURN deployment experiment is [archived](../../docs/old-stuff/2026-12-07/RECEPTION_README.md).
 No service deployment is part of documentation cleanup.
 
-## Run locally on Windows
+## Run locally
 
-From Git Bash:
+From Git Bash on Windows, or on macOS/Linux with OTP 29 and rebar3 installed:
 
 ```sh
 services/reception/run.sh
 ```
 
-On Windows it delegates to `run-windows.py`, which prepares a private Elixir 1.19.5
-build tool with the core's pinned OTP/rebar3 and resolves locked dependencies. Nothing is installed system-wide.
-Override `BA_OTP_ROOT` if needed. Subsequent runs reuse ignored build caches.
-The default Reception is `ws://127.0.0.1:8765/reception` and its landing page is
-`http://127.0.0.1:8765/`. `BA_RECEPTION_PORT` changes the development port.
-
-On macOS/Linux with Elixir 1.19 and a compatible OTP installed:
-
-```sh
-bash services/reception/build.sh
-bash services/reception/run.sh
-```
+`build.sh` only compiles, into `builds/Reception`. On Windows both use the core's
+pinned OTP and rebar3 and fetch them when missing; nothing is installed system-wide.
+`BA_OTP_ROOT` selects another OTP there. The default Reception is
+`ws://127.0.0.1:8765/reception` and its landing page is `http://127.0.0.1:8765/`.
+`BA_RECEPTION_PORT` changes the port.
 
 New Sessions use the public BEAM Audio Reception configured in
 `src/ba_device.app.src` (`default_reception_url`); an invitation
@@ -75,8 +69,8 @@ customizes DNS resolution only.
 
 ## Internet deployment
 
-`render.yaml` defines a **single** Docker web service, a generated
-`SECRET_KEY_BASE` and `/health` check. The Dockerfile builds a Phoenix release.
+`render.yaml` defines a **single** Docker web service and its
+`/health` check. The Dockerfile builds an Erlang release with rebar3.
 The Render service `beamaudio` builds `thxmuffe/BEAM-Audio` on `main` with
 root directory `services/reception`; this directory is the Docker
 context and holds the Dockerfile. Automatic deploys are disabled: deploy with
@@ -146,32 +140,26 @@ app are outside this milestone.
 ## Verification
 
 ```sh
-# Build the native client and shared protocol tests (OpenSound checkout).
-python build.py --test
-# With the private Elixir from run-windows.py --setup-only on PATH:
+# Unit and WebSocket tests.
 cd services/reception
-mix test
+rebar3 eunit
+# The packaged release boots.
+rebar3 release
 cd ../..
-python tests/Reception/release-smoke.py
+python3 tests/Reception/release-smoke.py
 ```
 
 `tests/Reception/local_reception.py` is the local Reception fixture the Session
-integration tests use (`start_reception`). The TLS and public-Reception client checks
-were removed with the legacy client on 2026-11-20; rebuild them on the CLI later.
-The fixture locates Windows build products and the portable Elixir
-cache; override `BA_TEST_ERL` / `BA_ELIXIR_ROOT` for another local runtime.
-The production release also boots locally with runtime configuration and
-distribution disabled (`tests/Reception/release-smoke.py`). Docker image execution was not
-verified here because the Docker engine is not running; the image still needs
-its Linux/Render deployment check.
+integration tests use (`start_reception`); it needs `build.sh` first. `BA_TEST_ERL`
+selects another Erlang. The Docker image is not built by these tests: its first
+Render deployment is its check.
 
 ## Dependency provenance
 
-`mix.lock` and `rebar.lock` pin the server/client dependencies. Gun 2.7.0
-and Cowboy retain their upstream header-validation protections. Reception uses
-Hex Cowlib 2.22.0, the first release with the CVE-2026-43966 fix
-([EEF advisory](https://cna.erlef.org/cves/CVE-2026-43966.html)); Cowboy 2.21.0
-requires it. The Device runtime and Device Web still pin the equivalent upstream
-Cowlib commit `4401b858f2229abb3ea115c60924f6c77e5f8aa3`. Check `mix hex.audit`
-before deploying.
+`rebar.lock` pins Cowboy, Cowlib and Ranch, the only dependencies; Gun 2.7.0 is
+used by the tests. Cowlib 2.22.0 was the first release with the CVE-2026-43966 fix
+([EEF advisory](https://cna.erlef.org/cves/CVE-2026-43966.html)). The Device runtime
+and Device Web still pin the equivalent upstream Cowlib commit
+`4401b858f2229abb3ea115c60924f6c77e5f8aa3`. rebar3 does not report security
+advisories: check the three at https://osv.dev before deploying.
 Keep dependency licenses with deployment and app bundles.

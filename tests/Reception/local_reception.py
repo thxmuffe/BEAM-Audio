@@ -1,6 +1,5 @@
-"""Local Reception fixture for integration tests: start_reception() runs the Phoenix
-Reception on loopback; ERL is the Windows app runtime used to run test Devices."""
-import json
+"""Local Reception fixture for integration tests: start_reception() runs Reception
+on loopback; ERL is the Windows app runtime used to run test Devices."""
 import os
 from pathlib import Path
 import subprocess
@@ -12,37 +11,17 @@ ROOT = Path(__file__).resolve().parents[2]
 APP_ROOT = Path(os.environ.get("OPENSOUND_ROOT", ROOT.parent / "OpenSound"))
 APP = APP_ROOT / 'builds/Windows/OpenSound'
 import shutil
-# Windows uses the app's bundled runtime and the build's pinned Elixir; macOS
-# the installed erl and Elixir (docs/BUILDING.md).
+# Windows uses the app's bundled runtime; macOS the installed erl.
 ERL = Path(os.environ.get('BA_TEST_ERL', APP / 'runtime/bin/erl.exe' if os.name == 'nt' else shutil.which('erl') or 'erl'))
 
 
-def installed_elixir():
-    elixir = shutil.which('elixir')
-    if not elixir:
-        return ROOT / 'builds/intermediates/tools/elixir'
-    lib = subprocess.run([elixir, '-e', 'IO.write(:code.lib_dir(:elixir))'], capture_output=True, text=True).stdout
-    return Path(lib).resolve().parents[1]
-
-
-ELIXIR = Path(os.environ.get('BA_ELIXIR_ROOT', ROOT / 'builds/intermediates/tools/elixir'
-                             if os.name == 'nt' else installed_elixir()))
-
-
-def start_reception(port, tls_port=None, cert=None, key=None):
-    paths = list((ROOT / 'builds/Reception/mix/dev/lib').glob('*/ebin'))
-    paths += list((ELIXIR / 'lib').glob('*/ebin'))
-    assert paths, 'Compile the Phoenix service first'
-    tls = '' if tls_port is None else (',{https,[{ip,{127,0,0,1}},{port,' + str(tls_port) + '},'
-        '{certfile,' + json.dumps(str(cert).replace('\\', '/')) + '},'
-        '{keyfile,' + json.dumps(str(key).replace('\\', '/')) + '}]}')
-    config = ("application:load(reception), application:set_env(reception, "
-        "'Elixir.Reception.Endpoint', [{adapter,'Elixir.Phoenix.Endpoint.Cowboy2Adapter'},"
-        "{server,true},{http,[{ip,{127,0,0,1}},{port," + str(port) + "}]},"
-        "{pubsub_server,'Elixir.Reception.PubSub'},"
-        "{secret_key_base,<<\"local-test-secret-key-base-is-not-a-client-credential-12345678901234567890\">>}" + tls + " ]),"
-        "{ok,_}=application:ensure_all_started(reception), receive stop -> ok end.")
-    proc = subprocess.Popen([str(ERL), '-noshell', '-noinput', '-pa', *map(str, paths), '-eval', config],
+def start_reception(port):
+    paths = sorted((ROOT / 'builds/Reception/default/lib').glob('*/ebin'))
+    assert paths, 'Compile Reception first: services/reception/build.sh'
+    env = {name: value for name, value in os.environ.items() if not name.startswith('BA_TURN_')}
+    env.update(PORT=str(port), BA_RECEPTION_BIND='127.0.0.1')
+    proc = subprocess.Popen([str(ERL), '-noshell', '-noinput', '-pa', *map(str, paths),
+                             '-eval', '{ok,_}=application:ensure_all_started(reception,permanent).'], env=env,
                             stdout=None if '--verbose' in sys.argv else subprocess.DEVNULL,
                             stderr=None if '--verbose' in sys.argv else subprocess.DEVNULL)
     for _ in range(100):

@@ -13,7 +13,7 @@ The Erlang core is portable, but **native audio support and application integrat
 - **macOS:** BEAM runtime, Device CLI, and native Core Audio playback, microphone and system audio capture. The OpenSound Mac app bundles the engine.
 - **Windows:** BEAM runtime and local web control. The OpenSound Windows build packages a WASAPI audio engine for capture and playback. See [validation and limits](docs/PROGRESS.md).
 - **iOS:** OpenSound embeds BEAM and the audio engine. The native adapter provides playback and microphone capture. A user-started ReplayKit broadcast can share app audio. [Some sources deliver silence](docs/AUDIO_ENGINE.md). iPadOS has no separate validation.
-- **Linux — core and services:** Erlang/OTP runtime and the Elixir/Phoenix Reception can run on Linux. A maintained Linux capture/playback adapter and complete Device packaging are not yet provided.
+- **Linux — core and services:** Erlang/OTP runtime and the Erlang Reception can run on Linux. A maintained Linux capture/playback adapter and complete Device packaging are not yet provided.
 - **Raspberry Pi / ARM Linux — intended target:** Suitable for standalone speakers and processors once Linux audio adapters and deployment packaging are available.
 - **Android — planned:** No Android Device app or native audio adapter yet.
 - **Web browsers — control interface:** The optional Device Web service exposes a local Device through a browser-based frontend. The browser is not itself a BEAM Audio playback engine.
@@ -68,10 +68,10 @@ For the shared test runner, check out `OpenSound/` next to `BEAM-Audio/` and
 install Node.js 22 or newer for the web tests. For the browser test, set
 `BA_TEST_CHROME` to the full path to a Chromium or Chrome executable.
 From `BEAM-Audio/`, prepare Reception before the first run. The Session smoke
-tests start the `dev` build on loopback; ExUnit uses the `test` profile.
+tests start this build on loopback.
 
 ```sh
-(cd services/reception && mix deps.get && MIX_ENV=dev mix compile)
+bash services/reception/build.sh
 bash ../OpenSound/scripts/test-all.sh --list
 bash ../OpenSound/scripts/test-all.sh
 ```

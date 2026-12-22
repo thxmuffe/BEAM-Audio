@@ -109,7 +109,7 @@ Delivery is live/best-effort, with no durable application queue or exactly-once
 acknowledgement. Media never travels through this WebSocket protocol.
 
 The current source of exact operations/bounds is
-[ba_reception_sessions](../services/reception/erlang/ba_reception_sessions.erl)
+[ba_reception_sessions](../services/reception/src/ba_reception_sessions.erl)
 and the [service guide](../services/reception/README.md). Client integration is
 in src/network/reception. Ordinary client features must not require changing
 the public service or making it interpret application messages.

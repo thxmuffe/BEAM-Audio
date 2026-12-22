@@ -22,7 +22,7 @@ case "$PLATFORM" in
     TOOLS="$ROOT/builds/intermediates/tools"
     export PATH="$OTP/bin:$TOOLS/elixir/bin:$PATH" REBAR_CACHE_DIR="$ROOT/builds/intermediates/rebar-cache" MIX_HOME="$TOOLS/mix" HEX_HOME="$TOOLS/hex"
     (cd "$ROOT" && "$OTP/bin/escript.exe" "$ROOT/builds/intermediates/tools/rebar3" compile)
-    MIX_REBAR3="$TOOLS/rebar3" bash "$ROOT/services/reception/build.sh"
+    bash "$ROOT/services/reception/build.sh"
     python "$ROOT/scripts/place-elixir-runtime.py"
     python "$ROOT/scripts/platforms/Windows/build-engine.py"
     cli_settings
