@@ -20,8 +20,9 @@ no longer used. Elixir stays for the Device runtime's `ex_ice` and `cbor`.
 
 Checked: 11 tests; old and new servers side by side gave the same answers to 23
 WebSocket exchanges (routing, errors, malformed input, size limits, flooding).
-Not checked: the Docker image, Windows, and the public service, which still runs
-the Phoenix version until it is deployed.
+Deployed to the public service the same day (commit c7585e2): over the internet two
+test identities authenticated, got relay credentials, found each other and
+exchanged messages, also after 115 s idle. Not checked: Windows.
 
 ## A stream carries its broadcaster's volume — 2026-12-22
 
