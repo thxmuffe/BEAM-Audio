@@ -6,6 +6,19 @@ the [five-Device hardware check](PLAN.md#five-simultaneous-broadcasts--2026-12-2
 remain pending. No new per-channel compensation or live `/sync` command
 was implemented in this work.
 
+## Mac: ON AIR follows the default output — 2026-12-22
+
+A Mac left on air overnight sent silence. Its system tap was made on a
+Bluetooth speaker, which disconnected while the Mac slept; the tap stayed on
+it. The Mac shell now reports a changed default output, and the system capture
+stops so that the audio Worker starts a new stream on the new output. A new
+stream, because the sample rate may differ (44.1 to 48 kHz here).
+
+Checked: the engine compiles without warnings and the capture unit tests pass
+(scratch build). Not checked: a real output change on hardware. Not fixed: the
+Session clock is not read again on wake, and a player waits out a large step
+back instead of re-positioning.
+
 ## Test suite: four false failures gone — 2026-12-22
 
 The owner's suite (54 passed, 4 failed) had four failures that were not about

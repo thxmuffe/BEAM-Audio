@@ -227,6 +227,11 @@ event(#{event := Kind}=E,#{owner := Owner}=S)
     end,
     [Target ! {ba_audio_engine,self(),E} || is_pid(Target)],
     S;
+%% The shell knows no streams: every capture hears it; the system capture acts.
+event(#{event := <<"capture_output_changed">>}=E,S) ->
+    Listeners=maps:get(listeners,S),
+    [Pid ! {ba_audio_engine,self(),E} || Ssrc <- maps:keys(maps:get(captures,S,#{})),{ok,Pid} <- [maps:find({ssrc,Ssrc},Listeners)]],
+    S;
 event(E,S) ->
     case E of
         #{event := <<"ice_state">>,state := State,conn := PathConn} when State=:=<<"failed">>;State=:=<<"disconnected">> ->

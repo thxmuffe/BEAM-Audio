@@ -120,7 +120,9 @@ transport, decoded synth tone levels and output stop/restart without speaker har
 
 Mac ON AIR uses a Core Audio process tap that excludes every running engine
 process, so received audio is not captured again. The first capture asks for
-macOS's System Audio Recording permission.
+macOS's System Audio Recording permission. The tap belongs to one output device.
+When the default output changes, the engine sends `capture_output_changed` and
+Erlang starts a new capture stream on the new output, at its sample rate.
 
 ICE server hostnames from `direct_stun_urls` and `turn_servers` are passed
 to libjuice, which resolves them on its resolver thread. Do not pre-resolve and

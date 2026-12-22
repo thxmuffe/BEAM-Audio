@@ -20,6 +20,7 @@
 #include <string>
 #include <vector>
 
+#include "../../core/common.h"
 #include "../../core/engine.h"
 
 namespace {
@@ -62,6 +63,7 @@ struct Capture {
     int slot = -1;
     AudioObjectID tap = kAudioObjectUnknown, aggregate = kAudioObjectUnknown, device = kAudioObjectUnknown;
     AudioObjectID tapped_output = kAudioObjectUnknown;
+    std::atomic<bool> output_changed{false};  // reported once; Erlang then replaces this capture
     AudioDeviceIOProcID io = nullptr;
     uint64_t latency_ns = 0;  // input path before the callback sees a frame
     std::vector<float> interleaved = std::vector<float>(8192 * 2);
@@ -215,6 +217,20 @@ OSStatus processes_changed(AudioObjectID, UInt32, const AudioObjectPropertyAddre
     return noErr;
 }
 
+// A tap stays on the output it was made for. When another output becomes the
+// default (a Bluetooth speaker disconnects), it would capture silence for ever:
+// tell Erlang, which starts a new capture at the new output's rate.
+OSStatus default_output_changed(AudioObjectID, UInt32, const AudioObjectPropertyAddress *, void *context) {
+    auto *c = static_cast<Capture *>(context);
+    AudioObjectID now = kAudioObjectUnknown;
+    UInt32 size = sizeof(now);
+    auto a = address(kAudioHardwarePropertyDefaultOutputDevice);
+    if (AudioObjectGetPropertyData(kAudioObjectSystemObject, &a, 0, nullptr, &size, &now) != noErr) return noErr;
+    if (now == kAudioObjectUnknown || now == c->tapped_output || c->output_changed.exchange(true)) return noErr;
+    ba::emit({{"event", "capture_output_changed"}});
+    return noErr;
+}
+
 class MacShell final : public ba::Shell {
     AudioComponentInstance output_ = nullptr;
     uint64_t output_latency_ns_ = 0;
@@ -280,6 +296,9 @@ class MacShell final : public ba::Shell {
         check(AudioDeviceStart(c.aggregate, c.io), "start system audio capture (check System Audio Recording permission)");
         auto processes = address(kAudioHardwarePropertyProcessObjectList);
         check(AudioObjectAddPropertyListener(kAudioObjectSystemObject, &processes, processes_changed, &c), "watch audio processes");
+        auto output = address(kAudioHardwarePropertyDefaultOutputDevice);
+        check(AudioObjectAddPropertyListener(kAudioObjectSystemObject, &output, default_output_changed, &c), "watch default output");
+        default_output_changed(kAudioObjectSystemObject, 1, &output, &c);  // it may have changed while the tap was made
         return uint32_t(format.mSampleRate);
     }
 
@@ -287,6 +306,8 @@ class MacShell final : public ba::Shell {
         if (c.tap != kAudioObjectUnknown) {
             auto processes = address(kAudioHardwarePropertyProcessObjectList);
             AudioObjectRemovePropertyListener(kAudioObjectSystemObject, &processes, processes_changed, &c);
+            auto output = address(kAudioHardwarePropertyDefaultOutputDevice);
+            AudioObjectRemovePropertyListener(kAudioObjectSystemObject, &output, default_output_changed, &c);
         }
         if (c.io) AudioDeviceStop(c.device, c.io), AudioDeviceDestroyIOProcID(c.device, c.io), c.io = nullptr;
         if (c.aggregate != kAudioObjectUnknown) AudioHardwareDestroyAggregateDevice(c.aggregate), c.aggregate = kAudioObjectUnknown;

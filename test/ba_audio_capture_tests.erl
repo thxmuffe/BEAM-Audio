@@ -103,6 +103,25 @@ stop_ends_synth_test() ->
         exit(Engine,kill)
     end.
 
+%% A new default output ends the system capture without an error, so the audio
+%% Worker (told by the notification) starts the next one. A microphone goes on.
+output_change_stops_only_the_system_capture_test() ->
+    Parent=self(),
+    Engine=spawn(fun Loop() -> receive {'$gen_call',From,{command,C}} -> Parent ! {command,C},gen_server:reply(From,{ok,#{}}),Loop() end end),
+    S=#{kind => broadcast,state => running,engine => Engine,ssrc => 123,peers => #{}},
+    Event={ba_audio_engine,Engine,#{event => <<"capture_output_changed">>}},
+    listen(),
+    try
+        Mic=S#{kind := microphone},
+        ?assertEqual({noreply,Mic},ba_audio_capture:handle_info(Event,Mic)),
+        {noreply,Stopped}=ba_audio_capture:handle_info(Event,S),
+        ?assertMatch(#{state := stopped},Stopped),
+        ?assertNot(maps:is_key(error,Stopped)),
+        receive {command,C} -> ?assertMatch(#{op := stop_capture,ssrc := 123},C) after 1000 -> error(capture_not_stopped) end,
+        receive {published_state,_,audio_input_changed,_} -> ok after 1000 -> error(no_notification) end,
+        ?assertEqual({noreply,Stopped},ba_audio_capture:handle_info(Event,Stopped))
+    after unlisten(),exit(Engine,kill) end.
+
 %% Stand in for the Device handler: receive the parts' audio_input_changed
 %% events (ba_published_state:notify/1).
 %% Stops the pg scope again if it started it, so later tests start their own.

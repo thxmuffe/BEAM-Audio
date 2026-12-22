@@ -155,6 +155,12 @@ on_info(Message,S) -> info(Message,S).
 %% The first frames are on the Session timeline: receivers can be told where.
 info({ba_audio_engine,Engine,#{event := <<"capture_started">>}},#{engine := Engine}=S) ->
     {noreply,maybe_start_speaker(S#{started => true})};
+%% The captured output is no longer the default. Stop; still on air, the audio
+%% Worker starts a new stream on the new output (its rate may differ).
+info({ba_audio_engine,Engine,#{event := <<"capture_output_changed">>}},#{engine := Engine,kind := broadcast,state := State}=S)
+        when State=:=running;State=:=starting ->
+    logger:notice("Default output changed: restarting system audio capture"),
+    {noreply,stop_capture(S)};
 info(heartbeat,#{kind := Kind,state := State,token := Token}=S) when State=:=running;State=:=starting ->
     case ba_device_permission:valid(Kind,Token) of
         false -> {stop,consent_revoked,stop_capture(S)};
