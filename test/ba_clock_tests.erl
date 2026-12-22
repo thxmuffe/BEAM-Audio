@@ -31,6 +31,39 @@ resync_replaces_the_pending_read_timer_test() ->
         ?assertMatch(#{timer := New,query := undefined},sys:get_state(Pid))
     end).
 
+%% Waking: the wall clock moved on without Erlang's. The clock is read at once,
+%% and a query from before the sleep cannot bring the old time back.
+wake_reads_the_clock_again_test() ->
+    with_clock(#{clock_reference => {ntp,"127.0.0.1",9},clock_interval_ms => 60000},fun() ->
+        Pid=whereis(ba_clock),
+        {ok,_}=read_timer(Pid),
+        Slept=676*1000000000,
+        sys:replace_state(Pid,fun(#{os_offset := O,clock := #{mapping := M}=C}=S) ->
+            At=erlang:monotonic_time(nanosecond),
+            Old=ba_clock_mapping:new(At,ba_clock_mapping:offset(M,At)-Slept),
+            S#{os_offset := O-Slept,clock := C#{mapping := Old},query := undefined}
+        end),
+        Pid ! wake_check,
+        #{query := {Query,_},os_offset := Now}=sys:get_state(Pid),
+        #{utc_time_ns := UTC}=ba_clock:status(),
+        ?assert(abs(UTC-os:system_time(nanosecond))<50000000),
+        %% No further sleep: nothing is read again.
+        Pid ! wake_check,
+        #{query := Same,os_offset := Later}=sys:get_state(Pid),
+        ?assert(Same=:=undefined orelse element(1,Same)=:=Query),
+        ?assert(abs(Later-Now)<250000000),
+        %% Asleep again with a query under way: that query is dropped.
+        sys:replace_state(Pid,fun(#{os_offset := O}=S) ->
+            Stale=spawn(fun() -> receive after infinity -> ok end end),
+            put(stale,Stale),
+            S#{os_offset := O-Slept,query := {Stale,monitor(process,Stale)}}
+        end),
+        {dictionary,Dict}=process_info(Pid,dictionary),Stale=proplists:get_value(stale,Dict),
+        Pid ! wake_check,
+        #{query := {Fresh,_}}=sys:get_state(Pid),
+        ?assertNotEqual(Stale,Fresh),?assertNot(is_process_alive(Stale))
+    end).
+
 read_timer(Pid) ->
     await(fun() -> is_reference(maps:get(timer,sys:get_state(Pid))) end),
     {ok,maps:get(timer,sys:get_state(Pid))}.

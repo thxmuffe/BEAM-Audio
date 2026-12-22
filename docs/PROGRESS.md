@@ -6,6 +6,25 @@ the [five-Device hardware check](PLAN.md#five-simultaneous-broadcasts--2026-12-2
 remain pending. No new per-channel compensation or live `/sync` command
 was implemented in this work.
 
+## Clock after sleep: read at once, and no hours-long wait — 2026-12-22
+
+After a night of sleep a listener showed LATE and stayed silent. Mac Web's
+clock was 676 s behind until its next five-minute reading, and an iPhone joined
+in between. When the clock was corrected, the iPhone's player waited 676 s for
+the timeline to reach its old position. The Mac's own player was 9.6 h ahead.
+
+- `ba_clock` compares the OS wall clock with Erlang's clock every second.
+  Erlang's stops during sleep, so a jump over 250 ms means the computer slept
+  or its clock was set: it reads the time again at once and drops a query begun
+  before the sleep. The system reading now uses the OS clock itself.
+- A player still waits out a longer Response time, so nothing plays twice. A
+  step back beyond 10.25 s (more than any Response time) is a corrected
+  clock: it re-positions at once.
+
+Checked: `test_playback_step.py` (new; fails on the old player), the clock and
+capture unit tests, and the clock-recovery and self-listen CLI tests in an
+isolated copy. Not checked: a real sleep.
+
 ## Mac: ON AIR follows the default output — 2026-12-22
 
 A Mac left on air overnight sent silence. Its system tap was made on a
@@ -15,9 +34,7 @@ stops so that the audio Worker starts a new stream on the new output. A new
 stream, because the sample rate may differ (44.1 to 48 kHz here).
 
 Checked: the engine compiles without warnings and the capture unit tests pass
-(scratch build). Not checked: a real output change on hardware. Not fixed: the
-Session clock is not read again on wake, and a player waits out a large step
-back instead of re-positioning.
+(scratch build). Not checked: a real output change on hardware.
 
 ## Test suite: four false failures gone — 2026-12-22
 

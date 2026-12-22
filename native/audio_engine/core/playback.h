@@ -103,6 +103,7 @@ class Playback {
     // (zeros when starting: a fade-in), mixed out as the new ones mix in.
     static constexpr double MaxFadeSeconds = 0.1;
     static constexpr long MaxFade = long(192000 * MaxFadeSeconds) + 1;
+    static constexpr double MaxWaitSeconds = RingSeconds;
     bool waiting_ = false;  // after a step back, until the timeline reaches resume_
     double resume_ = 0;
     std::unique_ptr<float[]> fade_{new float[MaxFade * Channels]()};

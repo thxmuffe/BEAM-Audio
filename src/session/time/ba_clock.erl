@@ -1,5 +1,6 @@
 %% Session time is UTC. Every Device reads UTC for itself: from SNTP at start,
-%% every five minutes (owner 2026-12-01) and after a resume or network change,
+%% every five minutes (owner 2026-12-01), after a resume or network change and
+%% within a second of waking (Erlang's clock stops while the computer sleeps),
 %% or from its own system clock when no time server answers. Playback between
 %% Devices no longer depends on it: each listener measures its sender's clock
 %% directly (PLAN "Playback clock"), so UTC only needs to be roughly right.
@@ -15,6 +16,9 @@
 -define(STEP_NS,50000000).
 -define(QUERY_TIMEOUT_MS,2000).
 -define(BURST,4).
+-define(WAKE_CHECK_MS,1000).
+%% As ba_audio_engine's step: more than this is sleep or a clock set by hand.
+-define(WAKE_NS,250000000).
 
 start_link() -> gen_server:start_link(ba_session_scope:registration(?MODULE),?MODULE,[],[]).
 
@@ -73,22 +77,36 @@ init([]) ->
     true=is_integer(PPM) andalso PPM>0 andalso PPM<1000000,
     %% Usable at once from the system clock; the time server refines it.
     S=#{reference => Reference,interval => Interval,ppm => PPM,query => undefined,timer => undefined,blocked => false,
+        os_offset => os_offset(),
         clock => #{reference => reference_name(Reference),last_error => null,corrections => 0,steps => 0,ntp_readings => 0}},
     self() ! read,
+    erlang:send_after(?WAKE_CHECK_MS,self(),wake_check),
     {ok,wake_audio(apply_reading(system,measure(system),S))}.
 
 handle_call(_,_,S) -> {reply,{error,unsupported},S}.
 
 %% The monotonic clock may have paused (suspend) or the network changed:
 %% re-read the system clock now, then ask the time server.
-handle_cast(resync,S) ->
-    {noreply,start_query(wake_audio(apply_reading(system,measure(system),cancel_timer(S))))};
+handle_cast(resync,S) -> {noreply,reread(S)};
 handle_cast(_,S) -> {noreply,S}.
+
+reread(S) -> start_query(wake_audio(apply_reading(system,measure(system),cancel_timer(S)))).
 
 %% Whoever waits for the clock subscribes to clock_ready (the stream host).
 wake_audio(S) -> ba_published_state:notify(clock_ready),S.
 
 handle_info(read,S) -> {noreply,start_query(S)};
+%% Both clocks run alike while awake; asleep, only the wall clock does. A query
+%% begun before the sleep would bring the old time back: ask again.
+handle_info(wake_check,#{os_offset := Before}=S) ->
+    erlang:send_after(?WAKE_CHECK_MS,self(),wake_check),
+    Now=os_offset(),
+    case abs(Now-Before)>?WAKE_NS of
+        true ->
+            logger:notice("Computer slept or its clock was set (~b ms): reading the time again",[(Now-Before) div 1000000]),
+            {noreply,reread(cancel_query(S#{os_offset := Now}))};
+        false -> {noreply,S#{os_offset := Now}}
+    end;
 handle_info({timeout,Ref,read},#{timer := Ref}=S) ->
     {noreply,start_query(S#{timer := undefined})};
 handle_info({reading,Pid,Result},#{query := {Pid,Ref}}=S) ->
@@ -116,6 +134,9 @@ start_query(S) -> S.
 schedule(#{blocked := false,interval := I}=S) ->
     S#{timer := erlang:start_timer(I,self(),read)};
 schedule(S) -> S.
+
+cancel_query(#{query := {Pid,Ref}}=S) -> demonitor(Ref,[flush]),exit(Pid,kill),S#{query := undefined};
+cancel_query(S) -> S.
 
 cancel_timer(#{timer := undefined}=S) -> S;
 cancel_timer(#{timer := Ref}=S) ->
@@ -147,7 +168,8 @@ engine_synced(#{interval := Interval}=S) ->
 failed(Reason,#{clock := D}=S) -> save(S#{clock := D#{last_error := Reason}}).
 
 measure(system) ->
-    A=mono(),UTC=erlang:system_time(nanosecond),B=mono(),
+    %% The OS clock itself: Erlang's system time follows it only now and then.
+    A=mono(),UTC=os:system_time(nanosecond),B=mono(),
     {ok,#{offset_ns => UTC-(A+B) div 2,sampled_at => B,round_trip_ns => B-A}};
 %% A short burst; the reading with the shortest round trip has the least
 %% path asymmetry (measured: slow replies are off by up to ~8 ms).
@@ -174,3 +196,4 @@ valid_host(H) -> is_list(H) andalso H=/=[] andalso length(H)=<253 andalso lists:
 reference_name(system) -> <<"system">>;
 reference_name({ntp,H,_}) -> list_to_binary(H).
 mono() -> erlang:monotonic_time(nanosecond).
+os_offset() -> {ok,#{offset_ns := Offset}}=measure(system),Offset.

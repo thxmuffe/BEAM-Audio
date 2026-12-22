@@ -189,8 +189,11 @@ bool Playback::render(float *mix, uint32_t frames, int64_t present, uint32_t out
     next_present_ = present + int64_t(frames) * 1000000000 / int64_t(out_rate);
     float *out = out_.get();
     // After a step back the stream waits, silent, until the timeline reaches
-    // where it left off; then it fades in there (below, as a start).
-    if (waiting_ && desired < resume_) {
+    // where it left off; then it fades in there (below, as a start). No
+    // Response time change steps back further than MaxWaitSeconds: that is a
+    // corrected clock (the sender slept), and waiting could take hours.
+    const double max_wait = MaxWaitSeconds * rate_;
+    if (waiting_ && desired < resume_ && resume_ - desired <= max_wait) {
         std::fill(out, out + size_t(frames) * Channels, 0.0f);
         return mix_out(mix, out, long(frames), out_rate);
     }
@@ -199,7 +202,7 @@ bool Playback::render(float *mix, uint32_t frames, int64_t present, uint32_t out
         // How far the new position is behind the old one, in stream frames.
         const double back = play_pos_ - desired;
         const long fade = std::max(1L, long(std::lround(FadeSeconds * out_rate)));
-        const bool hold = started_ && back > FadeSeconds * rate_;
+        const bool hold = started_ && back > FadeSeconds * rate_ && back <= max_wait;
         // A skip forward crossfades, longer for a longer skip: a tenth of it,
         // from FadeSeconds up to MaxFadeSeconds. A short skip keeps it short,
         // where two nearly equal signals would comb.
