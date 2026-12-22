@@ -19,7 +19,7 @@
 -behaviour(gen_server).
 -behaviour(ba_gossip_owners).
 -export([gossip_topic/1,gossip_event/1]).
--export([start/1,receive_record/3,start_link/1,results/0,offsets/1,apply_offsets/1]).
+-export([start/1,receive_record/3,start_link/1,results/0,offsets/1,correction/1,reference/1]).
 -ifdef(TEST).
 -export([unanswered/2]).
 -endif.
@@ -43,9 +43,12 @@ start(Self) ->
 gossip_topic(<<"calibrate:",Id/binary>>) ->
     true=ba_hex:valid(Id,32),
     {calibration,neighbour_once,6000,fun valid_record/1};
+gossip_topic(<<"spatial">>) -> {spatial,promise,infinity,fun ba_session_audio:valid/1};
 gossip_topic(_) -> undefined.
 
 gossip_event({delivered,#{author := A,topic := <<"calibrate:",Id/binary>>,value := V}}) -> receive_record(A,Id,V);
+%% The retained model is read from gossip by round. Replaying a saved
+%% placement never starts a sweep or changes an existing alignment.
 gossip_event(_) -> ok.
 
 valid_record(#{<<"detected">> := Good,<<"total">> := Total,<<"clipped">> := Clips,<<"arrivals">> := Arrivals}=V)
@@ -344,26 +347,17 @@ complete(Pairs,#{self := Self,slots := Slots,onboard := Onboard,format := Format
     Snapshot=Format#{round => Id,device => Self,start_ms => Start,stride_ms => ?STRIDE,
                      recording => Recording,pairs => Results,reach_mm => maps:get(reach,S,#{}),
                      input_errors => maps:get(input_errors,Recording,[])++maps:get(input_errors,S,[])},
-    %% Runtime only: the Session's Device handler keeps the latest round.
+    %% The Session's Device handler saves only this Device's measurements.
     gen_server:cast(ba_session_scope:ref(ba_session_device_handler),{calibration_result,Snapshot}),
     Good=length([ok || #{detected := true} <- Results]),
     Clips=maps:get(clipped,Recording),
     %% Neighbour positions use this Device's reference microphone, not an
     %% arbitrarily placed USB/Bluetooth microphone. Keep all input pairs locally.
     %% One representative per output also bounds the network record to one datagram.
-    ReferencePairs=[P || #{detected := true}=P <- Results,maps:get(reference_input,P,true)],
-    Reference=lists:foldl(fun(#{slot := Slot,ir_snr_db := SNR}=P,Acc) ->
-        case maps:find(Slot,Acc) of
-            {ok,#{ir_snr_db := Better}} when Better>=SNR -> Acc;
-            _ -> Acc#{Slot => P}
-        end
-    end,#{},ReferencePairs),
-    Arrivals=[[Slot,max(-1199999,min(1199999,round(Delay*1000))),max(0,min(200,round(SNR)))]
-              || {Slot,#{arrival_ms := Delay,ir_snr_db := SNR}} <- lists:sort(maps:to_list(Reference))],
+    Arrivals=reference(Results),
     Summary=#{<<"detected">> => Good,<<"total">> => length(Results),<<"clipped">> => Clips},
-    Value=case length(Results)=<32 andalso length(ReferencePairs)=:=Good of
-        true -> Summary#{<<"arrivals">> => [[Slot,max(-1199999,min(1199999,round(Delay*1000))),max(0,min(200,round(SNR)))]
-                                          || #{slot := Slot,arrival_ms := Delay,ir_snr_db := SNR} <- ReferencePairs]};
+    Value=case length(Results)=<32 andalso length(Arrivals)=:=Good of
+        true -> Summary#{<<"arrivals">> => Arrivals};
         false -> Summary#{<<"arrivals_bin">> => << <<Slot:8,Us:32/signed,SNR:8>> || [Slot,Us,SNR] <- Arrivals >>}
     end,
     publish(Id,Value),
@@ -384,19 +378,28 @@ report(Device,Good,Total,Clips) ->
     notice(Device,io_lib:format("finished Session calibration. ~B/~B paths detected, ~B clipped samples.",
                                 [Good,Total,Clips])).
 
+reference(Results) ->
+    ReferencePairs=[P || #{detected := true}=P <- Results,maps:get(reference_input,P,true)],
+    Reference=lists:foldl(fun(#{slot := Slot,ir_snr_db := SNR}=P,Acc) ->
+        case maps:find(Slot,Acc) of
+            {ok,#{ir_snr_db := Better}} when Better>=SNR -> Acc;
+            _ -> Acc#{Slot => P}
+        end
+    end,#{},ReferencePairs),
+    [[Slot,max(-1199999,min(1199999,round(Delay*1000))),max(0,min(200,round(SNR)))]
+              || {Slot,#{arrival_ms := Delay,ir_snr_db := SNR}} <- lists:sort(maps:to_list(Reference))].
+
 %% This Device's latest results, for its own views (OpenSound's Space view):
-%% the CLI's saved local measurement and this run's last Session round, or null.
+%% the CLI's saved local measurement and the last saved Session round, or null.
 %% The round lists under peers what each other member's microphone heard, as
-%% far as their records have reached this Device: members that are not this
-%% Device's neighbours are missing.
+%% far as their matching records have reached this Device.
 results() ->
     Session=try gen_server:call(ba_session_scope:ref(ba_session_device_handler),calibration_result,2000)
             catch exit:_ -> null end,
     Round=with_peers(Session),
     #{local => read_local(),session => Round,
       offsets => case Round of null -> #{}; _ -> offsets(Round) end,
-      applied => #{ms => ba_audio_engine:output_correction_ms(),
-                   round => ba_settings:get(output_correction_round,null)}}.
+      applied => ba_session_audio:settings()}.
 
 %% Output timing from a round. Each arrival is t = out + d/c + in: when the
 %% output really played after its scheduled Session time, the sound's travel
@@ -584,22 +587,12 @@ back([[H|Row]|Rest]) ->
 %% round measured for it; repeated as other members' readings arrive. The
 %% measurement ignores the correction already applied, so each value replaces
 %% the last one instead of adding to it.
-apply_offsets({#{round := Id}=Result,Peers}) ->
-    Round=with_peers({Result,Peers}),
-    Own=case maps:find(maps:get(device,Round),offsets(Round)) of
-        {ok,#{estimate := E}} -> {ok,E};
-        Found -> Found
-    end,
-    case Own of
-        {ok,Ms} when is_number(Ms),abs(Ms) =< 500 ->
-            case {ba_audio_engine:output_correction_ms(),ba_settings:get(output_correction_round,null)} of
-                {Ms,Id} -> ok;
-                _ -> ok=ba_settings:put(output_correction_round,Id),
-                     ba_audio_engine:set_output_correction(Ms)
-            end;
-        _ -> ok
-    end;
-apply_offsets(_) -> ok.
+correction({Result,_}=Input) ->
+    case maps:find(maps:get(device,Result),offsets(with_peers(Input))) of
+        {ok,#{estimate := Ms}} when abs(Ms)=<500 -> {ok,Ms};
+        {ok,Ms} when is_number(Ms),abs(Ms)=<500 -> {ok,Ms};
+        _ -> unknown
+    end.
 
 %% A member that failed the round played nothing: its slots are silence,
 %% so none of them counts as heard, here or in what other members heard.

@@ -87,7 +87,9 @@ View it with `beamspace --ui` or OpenSound's Space view. Positions are assumed.
 Chat `/calibrate` starts a separate neighbour round: the typing Device and
 its connected neighbours. Busy, observing or non-consenting neighbours count
 themselves out. Each ready Device records the full schedule and keeps its
-latest round in memory for this run only; nothing is written to disk.
+latest measurement in `BA_STATE_DIR/sessions/<Session ID>/session_audio.term`
+when persistent storage is enabled. The file belongs to this Device.
+Returning through another tab restores it. Forget Session removes it.
 An output counts as detected with at least 20 dB above the noise and an
 arrival within 1.2 s of the predicted time, so a Bluetooth speaker's
 extra half second of latency is still measured.
@@ -117,8 +119,9 @@ waits up to 15 minutes and prints this Device's result, or its failure from Chat
 Large hardware configurations take longer because outputs play in sequence.
 It waits up to 20 s more for the other members' arrivals. Under `peers` the
 result lists what each other member's microphone heard: per detected output,
-its slot, Device, channel, arrival and signal above noise. Only members that
-are this Device's neighbours appear; the starter has them all.
+its slot, Device, channel, arrival and signal above noise. The live round reaches neighbours.
+The retained `spatial` promise shares a compact summary across the Session.
+Space uses only contributions from the same calibration round.
 Large results use a compact reference-microphone summary on the network;
 the complete set of local microphone pairs remains in `calibration_results`.
 Update every participating Device for rounds above the older 16-slot limit.
@@ -144,13 +147,24 @@ microphone delays. A separate speaker (Bluetooth, HDMI, wired) is assumed
 only to be within 15 m: its position and lateness are fitted together from
 every microphone, which needs 4 microphones at least 0.3 m apart. With fewer
 it shows `{"min": ms, "max": ms, "estimate": ms}`: the range the 15 m allows
-and its middle, which its Device applies (off by at most 22 ms). After each round, and again as other
-members' readings arrive, every Device sets its own `output_correction` to
-its offset; `applied` shows the value and the round it came from.
+and its middle, which its Device applies (off by at most 22 ms). The Device's
+`output_correction` remains the hardware baseline. The Session stores
+the residual needed to reach the measured offset. In `applied`, `ms` is
+the sum of `hardware_ms` and `alignment_ms`. Old automatic corrections
+marked with a round but lacking Session identity are ignored. Recalibrate
+after upgrading or changing the output route.
 Each pair also says `onboard` and `bluetooth` (Mac and iPhone report
 Bluetooth outputs; Windows does not yet). A round
 measures playback without the correction, so each value replaces the last.
 
+
+Set this Device's placement using the round ID from `calibration_results`.
+The position is XYZ in metres with Y up. Use `[]` for automatic placement.
+Omitted fields retain their values. A role is a label, with no DSP effect.
+
+```sh
+beamaudio call device --request '{"method":"set_spatial","round":"ROUND_ID","role":"rear_left","position":[-2,1,-3]}'
+```
 
 ## Runtime measurements
 

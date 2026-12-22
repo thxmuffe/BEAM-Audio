@@ -58,8 +58,16 @@ save_file(Name,Data) ->
     end.
 
 %% Called by the Session owner after stopping its workers, or for a closed
-%% scope. Forget discards both the return link and the accepted privilege policy.
+%% scope. Forget clears the stable Session profile even before audio modules load.
 forget_session(Session) ->
+    case ba_session_scope:current() of
+        Session when is_binary(Session) ->
+            case path(session_audio) of
+                undefined -> ok;
+                Path -> case file:delete(Path) of ok -> ok;{error,enoent} -> ok end
+            end;
+        _ -> ok
+    end,
     Saved=load(held_privileges,#{}),
     case maps:is_key(Session,Saved) of
         true -> ok=save(held_privileges,maps:remove(Session,Saved));

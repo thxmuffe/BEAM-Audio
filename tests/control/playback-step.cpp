@@ -1,4 +1,5 @@
-// Native unit test: a player after its sender's clock is corrected by hours.
+// Native unit test: a player after its sender's clock is corrected by hours,
+// and the Response time a player says it needs when its output reads in large chunks.
 // Simulated time; no OS audio devices, engine process, network or Device runtime.
 #include "../../native/audio_engine/core/playback.h"
 
@@ -61,6 +62,34 @@ struct Simulation {
     }
 };
 
+// A player whose output fetches `chunk` frames at a time (a locked iPhone: 4096).
+// Each packet arrives 30 ms after its last frame was captured.
+struct Chunks {
+    int64_t late = 0, needed_ms = 0;
+    Chunks(uint32_t chunk, int64_t delay_ms) {
+        constexpr int64_t Session0 = 5000000000000, Step = 1000000, Network = 30, Lead = 10000000;
+        const uint64_t start = host;
+        ba::Clock clock;
+        clock.update(int64_t(start), Session0, 0);
+        ba::Playback player(ba::json{{"rate", 48000}, {"position", 0}, {"delay_ms", delay_ms}}, clock);
+        const std::vector<uint8_t> frame = flac_frame();
+        std::vector<float> mix(chunk * ba::Channels);
+        int64_t block = 0, rendered = 0;
+        for (int64_t ms = 0; ms < 5000; ++ms) {
+            host = start + uint64_t(ms * Step);
+            if (ms % 250 == 0) player.set_timeline(uint32_t(ms * 48), Session0 + ms * Step);
+            for (; (block + 1) * ba::Block <= (ms - Network) * 48; ++block)
+                player.buffer(uint32_t(block * ba::Block), frame.data(), frame.size());
+            if (ms * 48 >= rendered * chunk)
+                player.render(mix.data(), chunk, Session0 + rendered++ * chunk * 1000000000 / 48000 + Lead, 48000);
+            // Starting up is not what is measured.
+            if (ms == 1000) player.take_response(), late = player.counters().at("late");
+        }
+        late = player.counters().at("late").get<int64_t>() - late;
+        needed_ms = player.take_response().at("max_ms");
+    }
+};
+
 int main() try {
     {
         // The sender slept 676 s and its clock is still that far behind when
@@ -91,7 +120,14 @@ int main() try {
         require(s.run(2500) <= 50, "a longer Response time did not wait");
         require(s.run(1000) >= 500, "playback did not continue after the wait");
     }
-    std::cout << "PASS: playback re-positions after a clock correction and waits for a longer Response time\n";
+    for (const uint32_t chunk : {512u, 4096u}) {
+        const int64_t needed = Chunks(chunk, 1000).needed_ms, late = Chunks(chunk, needed).late;
+        require(late == 0, std::to_string(late) + " packets came late at the " + std::to_string(needed) +
+                " ms a player reading " + std::to_string(chunk) + " frames at a time said it needs");
+        require(needed <= 30 + 10 + 4 + 5 + int64_t(chunk) / 48, "a player asks for more than it needs");
+    }
+    std::cout << "PASS: playback re-positions after a clock correction, waits for a longer Response time "
+                 "and counts its output's chunk in the time it needs\n";
     return 0;
 } catch (const std::exception &e) {
     std::cerr << "FAIL: " << e.what() << "\n";

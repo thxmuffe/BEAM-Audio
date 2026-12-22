@@ -71,6 +71,8 @@ void two_sessions(int fd, TestShell &shell, int leaving) {
     for (int id : {1, 2}) {
         call(id, {{"op","hello"}});
         check(!call(id, {{"op","status"}}).at("clock_ready").get<bool>(), "inherited clock");
+        check(call(id, {{"op","status"}}).at("playback_correction_ns") == 0, "inherited alignment");
+        call(id, {{"op","session_alignment"}, {"ns",id == 1 ? -20000000 : 35000000}});
         const auto now = ba::host_now_ns();
         call(id, {{"op","clock_map"}, {"internal_ns",now}, {"session_ns",now + id * 1000000000LL},
                   {"correction_ppm",0.0}, {"revision",1}});
@@ -79,6 +81,7 @@ void two_sessions(int fd, TestShell &shell, int leaving) {
         call(id, {{"op","start_speaker"}, {"owner","same"}, {"ssrc",42}, {"rate",48000}, {"key",key},
                   {"packet_index",0}, {"position",0}, {"delay_ms",id == 1 ? 150 : 3000}});
     }
+    call(1, {{"op","output_correction"}, {"ns",5000000}});
     capture_events.clear();
     float samples[2 * 192] = {};
     auto feed = [&] {
@@ -87,6 +90,8 @@ void two_sessions(int fd, TestShell &shell, int leaving) {
         ba_engine_render(samples, 192, now);
     };
     auto verify = [&](int id, int frames) {
+        check(call(id, {{"op","status"}}).at("playback_correction_ns") == (id == 1 ? -15000000 : 40000000),
+              "wrong hardware or Session correction");
         auto clock = call(id, {{"op","clock"}});
         auto offset = clock.at("session_ns").get<int64_t>() - clock.at("internal_ns").get<int64_t>();
         check(offset == id * 1000000000LL, "wrong Session clock");
@@ -107,6 +112,7 @@ void two_sessions(int fd, TestShell &shell, int leaving) {
     call(leaving, {{"op","close_context"}});
     feed();
     verify(3 - leaving, 384);
+    call(3 - leaving, {{"op","output_correction"}, {"ns",0}});
     call(3 - leaving, {{"op","close_context"}});
     check(shell.outputs == 0 && shell.inputs == 0, "last owner did not release hardware");
 }

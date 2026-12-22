@@ -1132,3 +1132,14 @@ seal_opens_only_for_its_session_test() ->
     ?assertEqual(Payload,ba_gossip_seal:open(Key,<<"session-a">>,Sealed)),
     ?assertError(_,ba_gossip_seal:open(Key,<<"session-b">>,Sealed)),
     ?assertError(_,ba_gossip_seal:open(crypto:strong_rand_bytes(32),<<"session-a">>,Sealed)).
+
+spatial_promise_test() ->
+    {Session,InvKey,Ctx}=context(),
+    {Id,Key,C}=signer(Session,InvKey,Ctx),
+    Now=now_ms(),
+    Value=#{<<"round">> => binary:copy(<<"F">>,32),<<"role">> => binary:copy(<<"a">>,32),
+            <<"position">> => [-2.25,1.3,1.85],
+            <<"heard">> => << <<Slot:8,-1199999:24/signed,200:8>> || Slot <- lists:seq(1,128) >>},
+    Packet=ba_gossip_record:sign(C,Id,Key,{Id,<<"spatial">>,Value},Now),
+    ?assertMatch({ok,#{author := Id,value := Value}},ba_gossip_record:check(Packet,Ctx,Now)),
+    ?assertEqual(river,ba_gossip_record:delivery(ba_gossip_record:topic(<<"spatial">>))).

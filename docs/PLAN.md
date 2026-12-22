@@ -11,7 +11,10 @@ implemented. Rebuild Erlang and the native engine together. Next, play
 distinct content in two real tabs at 150 and 3000 ms. Close each in turn
 and verify the other remains audible, on time and connected. Check shared
 microphone consent, hardware route changes and recovery on mobile.
-Different spatial roles still need a separate DSP check when implemented.
+Calibrate each Session separately with exclusive audio access. Set a different
+role and position for each, reopen both in new tabs, and verify that the
+saved model contributions and timing return. Verify peer updates after
+rejoining. Role-based DSP and hardware-route-specific delay remain open.
 
 ## Code structure: smaller parts, gradually (agreed 2026-12-21)
 
@@ -252,13 +255,11 @@ only. Hardware may need a larger budget.
    iOS, `AVAudioSession.outputLatency` (re-read on route changes); Windows,
    the WASAPI audio clock's play position, with no stream latency added.
    Bluetooth is where these reports are least reliable. Normal playback then
-   adds `output_correction`, one per engine; the calibration sweeps do not,
-   so a round measures the uncorrected error and its value replaces the
-   last, with no double correction. Each Device now sets its correction from
-   every round (`offsets`, see the CLI README), against the median Device.
-   **Next on hardware:** a round, then listen and run a second round; its
-   offsets should be near 0. Normal playback uses one output per engine, so
-   one value per Device suffices until several outputs play at once.
+   adds a Device hardware correction and a Session alignment. Sweeps
+   bypass both. Each Session saves its own measured offset against the
+   round median minus the hardware baseline at measurement time.
+   **Next on hardware** compare simultaneous playback against one microphone.
+   A repeated uncorrected sweep should reproduce the original offset.
    A separate speaker is assumed only to be within 15 m; with fewer than 4
    microphones at least 0.3 m apart its lateness is a range and the middle is
    applied (off by at most 22 ms). First hardware round, 2026-12-20: only 3

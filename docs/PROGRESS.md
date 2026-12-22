@@ -1,5 +1,26 @@
 # Current implementation and validation
 
+## Device-local Session calibration and placement
+
+Each Device saves its own measurement, role, optional XYZ position and
+alignment under the stable Session ID. Rejoin publishes a signed spatial
+summary. Space reconstructs the model from matching contributions and
+offers local placement editing. A new round resets the position and keeps
+the role. See [calibration](protocols/calibration.md).
+
+The native renderer and Response time use the hardware baseline plus
+the current Session's alignment. A previous automatic offset without a
+Session ID cannot be assigned reliably and is ignored. Rebuild the runtime,
+native engine and OpenSound UI together.
+
+Production Erlang compilation passed with zero upward calls across 128
+modules. All 99 focused EUnit checks and 18 Space layout tests passed,
+including persistence across tab IDs, matching rounds, a full 128-slot
+signed promise and shared axes from two observers. The native fake-shell
+test passed with different Session alignments and a shared hardware offset.
+No deployment, live multi-Device rejoin, audible playback or visual UI check.
+Spatial roles currently describe placement only.
+
 ## Process ownership — 2026-12-22
 
 Replaced Elixir Registry and its partition watcher with OTP global names
@@ -33,6 +54,20 @@ The staged builds were isolated from the running Session. Deployment and
 the [five-Device hardware check](PLAN.md#five-simultaneous-broadcasts--2026-12-20)
 remain pending. No new per-channel compensation or live `/sync` command
 was implemented in this work.
+
+## Fast counts the whole chunk an output reads — 2026-12-22
+
+Fast settled at 125 ms while about 20% of the packets came too late on two
+iPhones. Their output read 85 ms (4096 frames) at a time, the Macs' 11 ms. All of
+a chunk must have arrived when it is read, but the needed Response time was
+measured to the chunk's first frame: it said 56 ms where about 141 was needed.
+`render_lead_ns` now runs to the chunk's end, for that measurement and for the
+recovery deadlines. Readings rise by one chunk on every Device.
+
+Checked: `test_playback_step.py` plays 512 and 4096 frames at a time with no late
+packet at the Response time the player itself asks for (the old player had 875).
+Not checked: iPhones with the new build. Not confirmed: that iOS reads larger
+chunks because the screen is locked.
 
 ## Clock after sleep: read at once, and no hours-long wait — 2026-12-22
 

@@ -192,6 +192,11 @@ struct Engine {
     std::array<float, MaxCallback * Channels> rendered;
     Shell &shell;
     Clock clock;
+    // Alignment relative to this Session's reference, after hardware correction.
+    std::atomic<int64_t> alignment_ns{0};
+    int64_t playback_correction() const {
+        return device.output_correction_ns.load(std::memory_order_relaxed) + alignment_ns.load(std::memory_order_relaxed);
+    }
     Ice ice;
     DuplicateReports duplicates;
     std::array<std::atomic<Receiver *>, MaxReceivers> receivers{};
@@ -476,6 +481,12 @@ struct Engine {
             const int64_t ns = c.at("ns").get<int64_t>();
             if (ns < -1000000000 || ns > 1000000000) fail("output correction must be within 1 s");
             device.output_correction_ns.store(ns, std::memory_order_relaxed);
+            return {{"ns", ns}};
+        }
+        if (op == "session_alignment") {
+            const int64_t ns = c.at("ns").get<int64_t>();
+            if (ns < -1500000000 || ns > 1500000000) fail("invalid Session alignment");
+            alignment_ns.store(ns, std::memory_order_relaxed);
             return {{"ns", ns}};
         }
         if (op == "clock_map") {
@@ -932,7 +943,7 @@ struct Engine {
     }
 
     json status() {
-        json out = {{"engine_host", shell.host()}, {"clock_ready", clock.ready()}, {"output_rate", out_rate.load()}, {"callbacks", callbacks.load()},
+        json out = {{"engine_host", shell.host()}, {"clock_ready", clock.ready()}, {"playback_correction_ns", playback_correction()}, {"output_rate", out_rate.load()}, {"callbacks", callbacks.load()},
                     {"oversized_callbacks", oversized.load()}, {"speakers", json::array()}};
         on_packet_thread([&] { out["packet_worker"] = packet_worker_stats(); });
         for (auto &slot : receivers)
@@ -1243,7 +1254,7 @@ static void render_session(ba::Engine *e, float *out, uint32_t frames, uint64_t 
         e->diagnostics.record(ba::Incident::output_callback_gap, 1, -1, int64_t(host_time_ns - last - expected));
     int64_t present = 0;
     unsigned inputs = 0;
-    const bool mapped = e->clock.map(uint64_t(int64_t(host_time_ns) + e->device.output_correction_ns.load(std::memory_order_relaxed)), present);
+    const bool mapped = e->clock.map(uint64_t(int64_t(host_time_ns) + e->playback_correction()), present);
     if (mapped) {
         for (auto &slot : e->receivers)
             if (ba::Receiver *s = slot.load(std::memory_order_acquire)) inputs += s->playback().render(out, frames, present, rate);

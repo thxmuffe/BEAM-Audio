@@ -7,8 +7,7 @@ once, without a leader. Code:
 ## Who takes part
 
 The Device where `/calibrate` is typed names the group: itself and its
-connected neighbours, at most 8. Records go one hop only, so rounds in other
-neighbour groups never meet. Each member decides for itself, by its
+connected neighbours, at most 8. Sweep commands go one hop. The saved spatial summary travels across the Session. Each member decides for itself, by its
 calibration permissions. An observer, a Device already in a round, or one that
 refuses still answers, with 0 outputs.
 
@@ -42,7 +41,7 @@ refuses still answers, with 0 outputs.
    - each output's lateness and each microphone's delay follow from that;
    - a separate speaker (Bluetooth) is fitted from what every microphone heard.
 
-   Each Device applies its own output correction.
+   Each Device applies alignment in the measured Session only.
 
 | Who | Sends | To |
 | --- | --- | --- |
@@ -56,5 +55,17 @@ refuses still answers, with 0 outputs.
 - No leader: any member may send the plan, and every copy is the same.
 - Each member waits 20 s from opening its audio for the full stack. A member
   that hasn't answered by then fails the round, and the failure names it.
-- Records live 6 s and travel one hop (`neighbour_once`).
-- Results stay in memory. The CLI saves them only when asked.
+- Live `calibrate:<round>` records travel one hop and expire after 6 seconds.
+- The [Session audio profile](../../src/audio/calibration/ba_session_audio.erl)
+  holds this Device's measurements, alignment, role and optional XYZ position
+  under the invitation's Session ID. A new measurement keeps the role and
+  starts a fresh coordinate frame. Forget removes the local profile.
+- The signed `spatial` promise is retained and repaired across the Session.
+  It includes the round ID, role, position and one reference-microphone
+  reading per detected mono output. Each reading uses a one-byte slot,
+  signed 24-bit arrival in microseconds and one-byte SNR. Full local pairs
+  and frequency response stay on the measuring Device.
+- On rejoin the Device publishes its own contribution again. Space reads
+  contributions for matching rounds and members. The first Device in the
+  sweep schedule anchors the view. Missing measurements can lead to different
+  estimates. Replaying a promise never triggers audio or changes timing.

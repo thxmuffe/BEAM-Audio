@@ -115,7 +115,8 @@ class Playback {
         reports_{0};
     ErrorWindow error_;
     // Needed Response time per packet: arrival after capture, plus how far
-    // ahead of the speaker the output reads (render_lead_ns_). 1 ms bins.
+    // ahead of the speaker the output reads, to the end of what it reads at
+    // once (render_lead_ns_). 1 ms bins.
     static constexpr int ResponseBins = MaxResponseMs + 1;
     std::atomic<int64_t> render_lead_ns_{0};
     std::unique_ptr<std::atomic<uint32_t>[]> response_{new std::atomic<uint32_t>[ResponseBins]()};

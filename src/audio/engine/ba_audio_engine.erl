@@ -30,12 +30,21 @@
 %% Calibration's output correction, in ms (engine.cpp, output_correction): saved
 %% on this Device and given to every engine it starts. It belongs to the output
 %% device it was measured on; one value per Device for now.
-output_correction_ms() -> ba_settings:get(output_correction_ms,0).
+%% Earlier releases saved a relative round offset as a hardware delay.
+%% It has no Session identity, so it cannot safely be reused on rejoin.
+output_correction_ms() ->
+    case ba_settings:get(output_correction_round,null) of
+        null -> ba_settings:get(output_correction_ms,0);
+        _ -> 0
+    end.
 set_output_correction(Ms) when is_number(Ms),Ms >= -1000,Ms =< 1000 ->
     ok=ba_settings:put(output_correction_ms,Ms),
-    case ba_session_scope:whereis(?MODULE) of
-        undefined -> ok;
-        Engine -> {ok,_}=command(Engine,#{op => output_correction,ns => round(Ms*1.0e6)}),ok
+    ok=ba_settings:put(output_correction_round,null),
+    %% A maintenance command can come from an idle tab. Any attached
+    %% controller reaches the same physical output.
+    case ba_session_scope:all(?MODULE) of
+        [] -> ok;
+        [Engine|_] -> {ok,_}=command(Engine,#{op => output_correction,ns => round(Ms*1.0e6)}),ok
     end;
 set_output_correction(_) -> {error,<<"The correction must be a number of ms within 1 s.">>}.
 start_link() -> gen_server:start_link(ba_session_scope:registration(?MODULE),?MODULE,#{owner => undefined},[]).
@@ -126,6 +135,10 @@ init(Opts) ->
     {ok,_}=sync(#{op => recovery_config,fraction => Fraction,
                  packet_wait_experiment => PacketWait,packet_batch_ms => BatchMs},S),
     {ok,_}=sync(#{op => output_correction,ns => round(output_correction_ms()*1.0e6)},S),
+    case Kind of
+        shared -> {ok,_}=sync(#{op => session_alignment,ns => round(ba_session_audio:alignment()*1.0e6)},S);
+        _ -> ok
+    end,
     S1=map_clock(first,S#{listeners => #{}}),
     %% A new Session controller must receive the current output hold even if
     %% playback intent did not change.
@@ -158,6 +171,8 @@ handle_call({command,C},{Caller,_}=From,#{next := Id}=S) ->
     {noreply,S#{next := Id+1,calls := (maps:get(calls,S))#{Id => {caller,From}},listeners := Listeners,captures => Captures}}.
 %% The Device's clock read UTC (ba_clock, every few minutes or after a resume
 %% or network change): map the engine's clock to it once. Nothing polls between.
+handle_cast({session_alignment,Ms},S) ->
+    {noreply,async(#{op => session_alignment,ns => round(Ms*1.0e6)},aligned,S)};
 handle_cast({clock_synced,IntervalMs},S) -> {noreply,clock_probe(1,[],IntervalMs,S)};
 handle_cast(_,S) -> {noreply,S}.
 
@@ -275,6 +290,7 @@ replied({clock_probe,Sent,N,IntervalMs,Samples0},{ok,#{internal_ns := Internal,s
                  [(G-Nat) div 1000000,abs(G-Nat) div 1000000]) || Step],
             async(clock_map(I,G,Nat,IntervalMs,Step,S),clock_mapped,S#{revision := maps:get(revision,S)+1})
     end;
+replied(aligned,{ok,_},S) -> S;
 replied(clock_mapped,{ok,_},S) -> S.
 
 async(C,Pending,#{next := Id}=S) ->

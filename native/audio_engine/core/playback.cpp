@@ -177,7 +177,10 @@ void Playback::read_ring(int64_t pos, long n, float *dest) {
 }
 
 bool Playback::render(float *mix, uint32_t frames, int64_t present, uint32_t out_rate) {
-    if (int64_t now = 0; clock_.map(host_now_ns(), now)) render_lead_ns_.store(present - now, std::memory_order_relaxed);
+    // To the end of this callback's frames: all of them must have arrived when
+    // it reads. A locked iPhone reads 85 ms at a time.
+    if (int64_t now = 0; clock_.map(host_now_ns(), now))
+        render_lead_ns_.store(present - now + int64_t(frames) * 1000000000 / int64_t(out_rate), std::memory_order_relaxed);
     Line line;
     if (!map_.read(line)) return false;  // silent until the sender's first report
     // A frame plays one Response time after the sender's line places it.

@@ -102,21 +102,5 @@ automatic_correction(Round,Expected) ->
     Arrivals=fun(Pairs) -> [[maps:get(slot,P),round(maps:get(arrival_ms,P)*1000),40] || P <- Pairs] end,
     Peers=#{Id => maps:from_list([{maps:get(device,P),Arrivals(maps:get(pairs,P))} || P <- maps:get(peers,Round)])},
     Result={Round#{round => Id},Peers},
-    Old=os:getenv("BA_STATE_DIR"),
-    Base=case os:getenv("TEMP") of false -> "/tmp";Temp -> Temp end,
-    Dir=filename:join(Base,"ba-calibration-offset-"++integer_to_list(erlang:unique_integer([positive]))),
-    ok=file:make_dir(Dir),os:putenv("BA_STATE_DIR",Dir),{ok,_}=ba_settings:start_link(),
-    try
-        ok=ba_settings:put(output_correction_ms,0),
-        ok=ba_session_calibration:apply_offsets(Result),
-        ?assert(abs(ba_audio_engine:output_correction_ms()-Expected) =< 0.1),
-        ?assertEqual(Id,ba_settings:get(output_correction_round,null)),
-        %% Refreshing the same round replaces the correction, never adds it.
-        ok=ba_session_calibration:apply_offsets(Result),
-        ?assert(abs(ba_audio_engine:output_correction_ms()-Expected) =< 0.1),
-        gen_server:stop(ba_settings),{ok,_}=ba_settings:start_link(),
-        ?assert(abs(ba_audio_engine:output_correction_ms()-Expected) =< 0.1)
-    after
-        gen_server:stop(ba_settings),file:del_dir_r(Dir),
-        case Old of false -> os:unsetenv("BA_STATE_DIR");_ -> os:putenv("BA_STATE_DIR",Old) end
-    end.
+    {ok,Ms}=ba_session_calibration:correction(Result),
+    ?assert(abs(Ms-Expected) =< 0.1).

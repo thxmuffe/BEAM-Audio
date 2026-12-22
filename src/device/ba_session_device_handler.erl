@@ -56,7 +56,7 @@ init([]) ->
     _=ba_published_state:open(ba_audio_handler_state),
     _=ba_published_state:open(ba_audio_control_state),
     case ba_settings:app(audio_automation,false) of true -> self() ! audio_worker;false -> ok end,
-    {ok,#{instance => fresh(),revision => 0,publishing => true},{continue,resolve_label}}.
+    {ok,#{audio_profile => ba_session_audio:open(),instance => fresh(),revision => 0,publishing => true},{continue,resolve_label}}.
 
 %% Resolving the label's OS metadata (a registry query on Windows, plus first
 %% module loads) can exceed the 100 ms capability call. Do it once at start,
@@ -76,8 +76,12 @@ handle_call({audio_control,Control,Desired,Id,Deadline},_,#{audio_worker := Work
         false -> {reply,{error,audio_controls_unavailable},S}
     end;
 handle_call({audio_control,_,_,_,_},_,S) -> {reply,{error,audio_controls_unavailable},S};
-handle_call(calibration_result,_,S) ->
-    {reply,case maps:get(calibration_result,S,null) of null -> null;R -> {R,maps:from_list(maps:get(calibration_peers,S,[]))} end,S};
+handle_call(calibration_result,_,S) -> {reply,ba_session_audio:result(S),S};
+handle_call({set_spatial,Request},_,#{audio_profile := Profile}=S) ->
+    case ba_session_audio:configure(Request,Profile) of
+        {ok,Next} -> {reply,ok,S#{audio_profile := Next}};
+        Error -> {reply,Error,S}
+    end;
 handle_call(_,_,S) -> {reply,{error,unsupported},S}.
 
 accept_audio_control(Control,Desired,Id,Worker,S) ->
@@ -89,15 +93,16 @@ accept_audio_control(Control,Desired,Id,Worker,S) ->
         {known,Request} -> {reply,{ok,Request},S};
         Error -> {reply,Error,S}
     end.
-%% The latest Session calibration round, in memory for this run only.
-%% Each change corrects this Device's playback output from the round so far.
-handle_cast({calibration_result,Result},S) -> {noreply,correct_output(S#{calibration_result => Result})};
-%% Other members' arrivals, by round; a member's record may come before or
-%% after this Device's own result. Only the last few rounds are kept.
-handle_cast({calibration_peer,Id,Author,Arrivals},S) ->
+handle_cast({calibration_result,Result},#{audio_profile := Profile}=S) ->
+    Next=ba_session_audio:measured(Result,maps:get(calibration_peers,S,[]),Profile),
+    {noreply,S#{audio_profile := Next}};
+%% A member can finish before this Device. Keep recent rounds in memory.
+handle_cast({calibration_peer,Id,Author,Arrivals},#{audio_profile := Profile}=S) ->
     Rounds=maps:get(calibration_peers,S,[]),
     Round=proplists:get_value(Id,Rounds,#{}),
-    {noreply,correct_output(S#{calibration_peers => lists:sublist([{Id,Round#{Author => Arrivals}}|proplists:delete(Id,Rounds)],4)})};
+    Peers=lists:sublist([{Id,Round#{Author => Arrivals}}|proplists:delete(Id,Rounds)],4),
+    Next=ba_session_audio:peer(Id,Author,Peers,Profile),
+    {noreply,S#{calibration_peers => Peers,audio_profile := Next}};
 handle_cast(_,S) -> {noreply,S}.
 
 handle_info({published_state,_,Key,_},#{audio_worker := P}=S) when Key=:=audio_changed;Key=:=ba_exclusions_view ->
@@ -246,9 +251,3 @@ capability_metrics(S,Audio) ->
 diagnostic_flags() -> #{<<"diagnostics.meters">> => ba_audio_diagnostics:enabled(meters),
     <<"diagnostics.analysis">> => ba_audio_diagnostics:enabled(analysis)}.
 fresh() -> binary:encode_hex(crypto:strong_rand_bytes(16)).
-
-correct_output(#{calibration_result := Result}=S) ->
-    try ba_session_calibration:apply_offsets({Result,maps:from_list(maps:get(calibration_peers,S,[]))})
-    catch C:R -> logger:notice("Output correction not applied: ~p:~p",[C,R]) end,
-    S;
-correct_output(S) -> S.

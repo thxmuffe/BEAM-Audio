@@ -39,6 +39,10 @@ commands() -> [
     {audio_diagnostics,window,read,<<"Audio diagnostic options and readings.">>,
         [{<<"options">>,<<"object">>,optional,<<"Which diagnostics to read.">>},
          {<<"device">>,<<"string">>,optional,<<"Another Device's ID, for the Monitor.">>}]},
+    {set_spatial,window,action,<<"Set this Device's placement in the current calibration round.">>,
+        [{<<"round">>,<<"string">>,required,<<"Round ID from calibration_results.">>},
+         {<<"role">>,<<"string">>,optional,<<"Speaker role, or empty to clear.">>},
+         {<<"position">>,<<"array">>,optional,<<"XYZ metres, Y up. [] restores automatic placement.">>}]},
     {calibration_results,window,read,<<"The last calibration rounds this Device has, with arrivals, offsets and failures.">>,[]},
     {inspect,window,read,<<"Read another Device's capabilities, state or log, under that Device's Inspect policy.">>,
         [{<<"device">>,<<"string">>,required,<<"Device ID (64 hex).">>},
@@ -229,6 +233,7 @@ command(audio_diagnostics,#{<<"options">> := Options}=R) ->
         error -> ba_audio_diagnostics:configure(Options)
     end;
 command(audio_diagnostics,_) -> {ok,ba_audio_diagnostics:options()};
+command(set_spatial,R) -> gen_server:call(ba_session_scope:ref(ba_session_device_handler),{set_spatial,R});
 command(calibration_results,_) -> {ok,ba_session_calibration:results()};
 command(inspect,#{<<"device">> := Device}=R) ->
     {Pub,_}=ba_authentication:identity(),Local=Device=:=binary:encode_hex(Pub),
