@@ -1,5 +1,7 @@
 #include "net.h"
 
+#include <algorithm>
+#include <cmath>
 #include <cstring>
 
 namespace ba {
@@ -57,6 +59,7 @@ void write_report(uint8_t *packet, const Report &r, uint32_t packets, uint32_t o
     const uint64_t seconds = uint64_t(r.session_ns / 1000000000) + NtpUnix, nanos = uint64_t(r.session_ns % 1000000000);
     put32(packet + 4, r.ssrc), put32(packet + 8, uint32_t(seconds)), put32(packet + 12, uint32_t((nanos << 32) / 1000000000));
     put32(packet + 16, r.timestamp), put32(packet + 20, packets), put32(packet + 24, octets);
+    put32(packet + 28, uint32_t(std::lround(std::clamp(r.volume, 0.0f, 1.0f) * 65535)));
 }
 
 namespace {
@@ -91,9 +94,10 @@ bool parse_probe_reply(const uint8_t *packet, int size, uint32_t &ssrc, Stamp &t
 }
 
 bool parse_report(const uint8_t *packet, int size, Report &out) {
-    if (size < SenderReport || packet[0] >> 6 != 2 || packet[1] != 200) return false;
+    if (size < PlainReport || packet[0] >> 6 != 2 || packet[1] != 200) return false;
     out.ssrc = read32(packet + 4), out.timestamp = read32(packet + 16);
     const uint64_t seconds = read32(packet + 8), fraction = read32(packet + 12);
+    out.volume = size >= SenderReport ? float(std::min(read32(packet + 28), 65535u)) / 65535 : 1.0f;
     out.session_ns = int64_t(seconds - NtpUnix) * 1000000000 + int64_t((fraction * 1000000000 + (1ull << 31)) >> 32);
     return true;
 }

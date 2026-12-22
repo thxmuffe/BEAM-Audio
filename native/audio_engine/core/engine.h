@@ -17,6 +17,9 @@ extern "C" {
 void ba_engine_render(float *out, uint32_t frames, uint64_t host_time_ns);
 // slot: the capture the engine named in Shell::start_capture (several at once).
 void ba_engine_capture(int slot, const float *in, uint32_t frames, uint64_t host_time_ns);
+// The volume knob of the output a system capture replaces, 0 to 1 (muted: 0);
+// listeners apply it to the stream. Any thread. A capture starts at 1.
+void ba_engine_capture_volume(int slot, float volume);
 // group: an extra output a measurement opened (Shell::start_extra_output).
 void ba_engine_render_output(unsigned group, float *out, uint32_t frames, uint64_t host_time_ns);
 }

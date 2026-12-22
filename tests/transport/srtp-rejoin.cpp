@@ -1,3 +1,4 @@
+#include <cmath>
 // No audio devices or network: exercise the real SRTP construction,
 // initial-index handoff and duplicate observations.
 #include "net.h"
@@ -87,8 +88,8 @@ void check_duplicate_observations(const Packet &recent, const Packet &old) {
     ba::write_report(report, {Ssrc, 123, 1700000000000000000ll}, 1, 4);
     int report_size = ba::SenderReport;
     check(srtp_protect_rtcp(reporter, report, &report_size) == srtp_err_status_ok, "protect report failed");
-    check(receiver.receive_report(report, report_size), "authenticated report rejected");
-    check(!receiver.receive_report(report, report_size), "duplicate report accepted");
+    check(receiver.receive_report(report, report_size, 1), "authenticated report rejected");
+    check(!receiver.receive_report(report, report_size, 1), "duplicate report accepted");
     srtp_dealloc(reporter);
 }
 }  // namespace
@@ -104,6 +105,15 @@ void check_packet_wake() {
     const bool signalled = wake.wait(milliseconds(500));
     producer.join();
     check(signalled, "notification did not interrupt a sleeping worker");
+}
+
+void check_report_volume() {
+    uint8_t packet[ba::SenderReport]{};
+    ba::Report out;
+    ba::write_report(packet, {Ssrc, 192, 1000000000, 0.25f}, 1, 4);
+    check(ba::parse_report(packet, ba::SenderReport, out) && std::fabs(out.volume - 0.25f) < 1e-4f && out.timestamp == 192,
+          "the report lost the stream's volume");
+    check(ba::parse_report(packet, ba::PlainReport, out) && out.volume == 1.0f, "an older sender's report is not at full volume");
 }
 
 void check_media_batching() {
@@ -255,7 +265,8 @@ void check_primary_progress() {
 int main() {
     try {
         check_packet_wake();
-        check_media_batching();
+        check_report_volume();
+    check_media_batching();
         check_arrival_recovery();
         check(srtp_init() == srtp_err_status_ok, "SRTP init failed");
         check_primary_progress();

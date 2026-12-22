@@ -1,9 +1,9 @@
-%% The Session's Response time as a setting: the values a grant holder may
-%% choose (`response_setting`, a Session record like the Session name).
+%% The Session's Response time as a setting: the values a Device holding
+%% on_air or grant may choose (`response_setting`, a Session record).
 %% Measuring delays and choosing a value automatically is ba_response_time.
 -module(ba_response_setting).
 -export([default/0,max_ms/0,valid/1,selection/1,valid_selection/1,margin_percent/1,valid_margin/1]).
--export([setting/1,control/1,select/2,apply_adjustment/3,session_changed/1]).
+-export([setting/1,control/1,select/2,apply_adjustment/3,session_changed/1,may_set/1,automatic_writer/2]).
 -export_type([mode/0]).
 -define(MAX_MS,10000).
 
@@ -50,9 +50,12 @@ setting(#{state := State}=S) ->
         {Rev,#{<<"response_ms">> := Ms,<<"automatic">> := Auto}} -> {Ms,Auto,Rev,State=:=authorized};
         undefined -> {ba_response_setting:default(),true,0,State=:=authorized}
     end.
+%% Whether a Device with these privileges may set the Response time.
+may_set(Held) -> ba_privileges:has(grant,Held) orelse ba_privileges:has(on_air,Held).
+
 %% The setting a request asks for: {Ms, Automatic}, or an error.
-response_change(#{<<"selection">> := Selection},S) ->
-    case ba_privileges:holds(grant,S) orelse ba_privileges:holds(on_air,S) of
+response_change(#{<<"selection">> := Selection},#{held := Held}=S) ->
+    case may_set(Held) of
         false -> {error,forbidden};
         true ->
             case ba_response_setting:selection(Selection) of
@@ -77,15 +80,11 @@ select(Request,#{state := authorized}=S) ->
         {error,_}=Error -> {Error,S};
         {Current,Auto,Margin} when not Recalibrate -> {ok,S};
         {Ms,Automatic,Percent} ->
-            case ba_privileges:holds(grant,S) of
-                true ->
-                    %% Only Fast and Safe carry a margin, so other records keep the older two-key shape.
-                    Body=#{<<"response_ms">> => Ms,<<"automatic">> => Automatic},
-                    Next=ba_session_records:write(<<"response_setting">>,case Percent of 100 -> Body;_ -> Body#{<<"margin">> => Percent} end,S),
-                    session_changed(Next),
-                    {ok,Next};
-                false -> {ba_gossip:promise(<<"wish:response_setting">>,Request),S}
-            end
+            %% Only Fast and Safe carry a margin, so other records keep the older two-key shape.
+            Body=#{<<"response_ms">> => Ms,<<"automatic">> => Automatic},
+            Next=ba_session_records:write(<<"response_setting">>,case Percent of 100 -> Body;_ -> Body#{<<"margin">> => Percent} end,S),
+            session_changed(Next),
+            {ok,Next}
     end;
 select(_,S) -> {{error,forbidden},S}.
 
@@ -99,10 +98,15 @@ apply_adjustment(Ms,Revision,S) ->
         _ -> S
     end.
 
-%% Use a stable order over promised grant holders. A quiet or distant
-%% grant holder can still receive the same listener observations.
-automatic_writer(#{id := Self}=S) ->
-    case [Id || Id <- ba_privileges:grant_holders(S),not ba_gossip:banned(Id)] of
-        [Self|_] -> true;
-        _ -> false
-    end.
+automatic_writer(#{id := Self,held := Held}) ->
+    automatic_writer(Self,(ba_privileges:promised())#{Self => Held}).
+
+%% One Device writes Automatic's adjustments: grant holders first, then on_air
+%% holders, each by ID. It asks the Session for delays while it does, and that
+%% record (`watch_delay`) lives a minute: a Device gives way only to one before it
+%% that is asking, and takes over when that one has gone.
+automatic_writer(Self,Privileges) ->
+    Rank=fun(Id) -> Held=maps:get(Id,Privileges,[]),{not ba_privileges:has(grant,Held),Id} end,
+    May=fun(Id) -> may_set(maps:get(Id,Privileges,[])) andalso not ba_gossip:banned(Id) end,
+    May(Self) andalso not lists:any(fun(#{subject := Id}) -> Rank(Id)<Rank(Self) andalso May(Id) end,
+        ba_gossip:records(<<"watch_delay">>)).

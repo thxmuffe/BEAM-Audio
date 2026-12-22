@@ -104,7 +104,8 @@ Sender::~Sender() {
     if (srtp_) srtp_dealloc(srtp_);
 }
 
-void Sender::drain(CaptureRing &ring, const Clock &clock) {
+void Sender::drain(CaptureRing &ring, const Clock &clock, float volume) {
+    if (volume_.exchange(volume, std::memory_order_relaxed) != volume) report_due_ = true;
     const uint32_t rate = rate_.load(std::memory_order_acquire);
     if (!rate) return ring.discard();
     const double frame_ns = 1e9 / rate;
@@ -163,7 +164,8 @@ void Sender::drain(CaptureRing &ring, const Clock &clock) {
 void Sender::send_report(uint64_t host) {
     report_due_ = false, report_host_ = host + 250000000ull;
     uint8_t packet[SenderReport + SRTP_MAX_TRAILER_LEN];
-    write_report(packet, {ssrc_, uint32_t(pos_), int64_t(std::llround(line_.at(pos_)))}, uint32_t(next_index_.load()), octets_);
+    write_report(packet, {ssrc_, uint32_t(pos_), int64_t(std::llround(line_.at(pos_))), volume_.load(std::memory_order_relaxed)},
+                 uint32_t(next_index_.load()), octets_);
     int size = SenderReport;
     if (srtp_protect_rtcp(srtp_, packet, &size) != srtp_err_status_ok) return void(++send_errors_);
     if (loop_.load(std::memory_order_acquire)) ice_.send(LocalConn, packet, size_t(size));
@@ -202,6 +204,6 @@ json Sender::status(const CaptureRing &ring) {
     return {{"ssrc", ssrc_},           {"frames", frames_.load()},        {"sent", sent_.load()},     {"send_errors", send_errors_.load()},
             {"overruns", ring.overruns.load()}, {"jumps", jumps_.load()},
             {"retransmits", retransmits_.load()}, {"test_dropped", test_dropped_.load()}, {"reports", reports_.load()},
-            {"error", error_.take()}};
+            {"volume", volume_.load(std::memory_order_relaxed)}, {"error", error_.take()}};
 }
 }  // namespace ba

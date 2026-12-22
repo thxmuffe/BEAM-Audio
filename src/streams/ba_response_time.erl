@@ -2,11 +2,12 @@
 %% every speaker in the Session uses.
 %%
 %% The setting is a Session record (`response_setting`, like the Session
-%% name) that grant holders write, also on member requests (PLAN 4d).
+%% name) that any Device holding on_air or grant writes.
 %%
 %% Each listening Device gossips a batch of delay measurements. Use the
 %% highest fresh listener average and a logarithmic margin for adjustment.
-%% Each Device keeps the measurements. The designated grant holder writes.
+%% Each Device keeps the measurements. One of those Devices writes
+%% (ba_response_setting:automatic_writer/2).
 -module(ba_response_time).
 -behaviour(gen_server).
 -behaviour(ba_gossip_owners).
@@ -221,8 +222,9 @@ handle_info({published_state,_,response_control,_},S) ->
     end;
 handle_info(tick,S) ->
     erlang:send_after(?TICK_MS,self(),tick),
-    [ba_watch:want_delays() || maps:get(writer,S),maps:get(automatic,S),maps:get(ready,S)],
-    {noreply,publish_delays(S)};
+    {noreply,Next}=check_writer(S),
+    [ba_watch:want_delays() || maps:get(writer,Next),maps:get(automatic,Next),maps:get(ready,Next)],
+    {noreply,publish_delays(Next)};
 handle_info({trickle,Ref},#{timer := {Ref,_},trickle := T}=S) ->
     {Action,Next}=ba_trickle:fire(T,now_ms()),
     Sent=case Action of send -> request_measure(report,S);quiet -> S end,
@@ -244,6 +246,15 @@ handle_info(Message,#{measurement := {Request,Timer,Mode}}=S) ->
             end
     end;
 handle_info(_,S) -> {noreply,S}.
+
+%% Who writes changes as Devices come and go, without a new setting.
+check_writer(#{self := Self,writer := Writer}=S) ->
+    case ba_response_setting:automatic_writer(Self,ba_session:published_privileges()) of
+        Writer -> {noreply,S};
+        Now ->
+            #{offset_ms := Ms,automatic := Auto,revision := Revision,ready := Ready}=S,
+            handle_cast({setting,{Ms,Auto,Revision,Ready},Now},S)
+    end.
 
 local_playback(Known,Active,Failed,#{active := Old,started := Previous,failed := OldFailed,
         self := Self,playback_states := States}=S) ->

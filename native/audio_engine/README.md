@@ -124,6 +124,13 @@ macOS's System Audio Recording permission. The tap belongs to one output device.
 When the default output changes, the engine sends `capture_output_changed` and
 Erlang starts a new capture stream on the new output, at its sample rate.
 
+A stream carries its broadcaster's volume: the tapped output's knob, 0 to 1, muted
+is 0. It travels in the encrypted sender report (every 250 ms and at once after a
+change), never in the audio, which is sent unchanged. Each listener multiplies
+the stream by the knob squared as it plays, so a change does not wait for the
+Response time. The broadcaster's own copy is left alone: its knob already turns
+it down. Microphones, the synth and outputs without a knob send 1.
+
 ICE server hostnames from `direct_stun_urls` and `turn_servers` are passed
 to libjuice, which resolves them on its resolver thread. Do not pre-resolve and
 keep only one address family. Candidate descriptions are signalled as soon as

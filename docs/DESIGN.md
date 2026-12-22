@@ -295,8 +295,8 @@ plus the Response time.
   listeners must qualify with samples at most 12 seconds old. Missing
   evidence resets the timer. In those two modes single-listener sessions retain the calibrated
   setting unless an increase or explicit recalibration is needed.
-- The grant holder with the lowest Device ID writes automatic changes. If it is offline,
-  Automatic holds its last value.
+- One Device writes automatic changes: the grant holder with the lowest Device ID, or
+  without one the `on_air` holder. When it leaves, the next takes over within a minute.
 
 ## 6. Audio
 
@@ -945,7 +945,7 @@ timing metadata and bounded results cross into Erlang.
    existing topics (point 8); a cheaper shape is only for new data. Not decided.
 
 10. **Delay reports (built) and `kept` (designed) without flooding.** Only one Device uses the
-    listeners' delay reports to choose the Response time: the Automatic writer, the first grant holder.
+    listeners' delay reports to choose the Response time: the Automatic writer.
     It needs the slowest fresh mean, the latest report time, how many listeners reported and whether
     all are fresh (`estimate`, `can_lower`, `all_fresh` in `ba_response_time`), and a slowest value is
     a maximum, so it can be folded on the way. Every other Device only displays a delay or rates itself.
@@ -968,7 +968,7 @@ timing metadata and bounded results cross into Erlang.
        slowest in ms). A Device's rating compares its own delay with that mean. The Monitor's Device
        rows still show the delay each Device flooded itself, so a Device that answers a Watch shows none.
     A forged summary from a parent can mislead the Response time, as a member's own report already can;
-    a grant holder can override it, and the setting stays signed by the writer.
+    a Device with `on_air` or `grant` can override it, and the setting stays signed by the writer.
     **Older Devices (point 8).** One that does not know `watch:delay` goes on flooding `response`, and the
     writer keeps reading those records into the same table, so both work together. A Device sends `fold`
     only to a parent that has said it reads it. Nothing is removed.

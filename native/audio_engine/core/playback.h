@@ -38,6 +38,9 @@ class Playback {
     json take_response();
     // Gain changes ramp over FadeSeconds.
     void set_gain(float gain) { gain_.store(gain, std::memory_order_relaxed); }
+    // The stream's volume (sender reports): a knob position, 0 to 1. Squared, so
+    // half the knob is 12 dB down, about half as loud. Ramps like the gain.
+    void set_volume(float volume) { volume_.store(volume, std::memory_order_relaxed); }
     int64_t remaining_ns(uint32_t timestamp) const;  // packet deadline, including output lead
     int64_t delay_ms() const { return delay_.load(std::memory_order_relaxed) / 1000000; }
     // A new Response time: beyond JumpSeconds the next render re-positions
@@ -76,7 +79,7 @@ class Playback {
     Line reported_;         // the newest report (packet thread)
     bool mapped_ = false;   // packet thread
     std::atomic<int64_t> delay_{0};
-    std::atomic<float> gain_{1};
+    std::atomic<float> gain_{1}, volume_{1};
     FLAC__StreamDecoder *decoder_ = nullptr;
     // Packet being decoded (packet thread only).
     const uint8_t *packet_ = nullptr;

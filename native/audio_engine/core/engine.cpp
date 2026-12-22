@@ -326,7 +326,7 @@ struct Engine {
                     }
                 }
             for (int i = 0; i < MaxCaptures; ++i)
-                if (Sender *s = senders[i].load()) s->drain(capture_rings[i], clock);
+                if (Sender *s = senders[i].load()) s->drain(capture_rings[i], clock, DeviceIO::volume(inputs[i].load()));
             for (Ice::Inbound in; ice.pop_local(in);) receive(in.data, in.size, in.conn, in.host_ns);
             const uint64_t before_wait = host_now_ns();
             uint64_t limit = 2000000;
@@ -407,7 +407,7 @@ struct Engine {
             ssrc = read32(packet + 4);
             for (auto &slot : receivers)
                 if (Receiver *s = slot.load(); s && s->ssrc() == ssrc) {
-                    if (s->receive_report(packet, size)) s->forward(ice, packet, size, from, false);
+                    if (s->receive_report(packet, size, from)) s->forward(ice, packet, size, from, false);
                     return;
                 }
             return;
@@ -1311,6 +1311,10 @@ extern "C" void ba_engine_capture(int slot, const float *in, uint32_t frames, ui
                 if (e->inputs[i].load() == slot) e->capture(i, in, frames, host_time_ns);
         }
     }
+}
+
+extern "C" void ba_engine_capture_volume(int slot, float volume) {
+    if (slot >= 0 && slot < ba::MaxCaptures) ba::DeviceIO::volumes[size_t(slot)].store(volume, std::memory_order_relaxed);
 }
 
 // Measurement cpp helper entry points for platform sources (see measure.h).

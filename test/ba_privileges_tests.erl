@@ -26,6 +26,21 @@ promised_privileges_are_read_from_gossip_test() ->
         ?assertEqual(lists:sort([A,B]),lists:sort(?P:holders(on_air)))
     end).
 
+%% Grant comes before on_air, then the lower ID; only a Device still asking counts.
+response_time_writer_is_the_first_one_present_test() ->
+    [A,B,C,D]=[binary:copy(<<X>>,64) || X <- "ABCD"],
+    Rights=#{A => [<<"on_air">>],B => [<<"on_air">>],C => [<<"grant">>],D => []},
+    Now=erlang:system_time(millisecond),
+    Writers=fun(Asking) -> with_promises([],fun() ->
+        [true=ets:insert(ba_gossip,{{Id,Id,<<"watch_delay">>},#{author => Id,subject => Id,topic => <<"watch_delay">>,
+            revision => Now-Age,value => true}}) || {Id,Age} <- Asking],
+        [Id || Id <- [A,B,C,D],ba_response_setting:automatic_writer(Id,Rights)]
+    end) end,
+    ?assertEqual([A,B,C],Writers([])),
+    ?assertEqual([C],Writers([{A,0},{B,0},{C,0}])),
+    ?assertEqual([A,C],Writers([{A,0},{B,0},{C,61000}])),
+    ?assertEqual([A,B,C],Writers([{D,0}])).
+
 only_known_privileges_are_valid_test() ->
     ?assert(?P:valid([])),
     ?assert(?P:valid(?P:creator())),

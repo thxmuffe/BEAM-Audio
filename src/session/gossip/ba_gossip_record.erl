@@ -149,12 +149,12 @@ topic(<<"here">>) -> #{kind => here,subject => self,lifetime => 10000,delivery =
 topic(<<"watch_delay">>) -> #{kind => watch_delay,subject => self,lifetime => 60000,news => true,check => fun(true) -> ok end};
 %% The privileges this Device holds (PLAN 4d): a promise nobody checks.
 topic(<<"privileges">>) -> #{kind => privileges,subject => self,lifetime => infinity,check => fun privileges/1};
-%% Session settings a grant holder sets: the newest revision from any author stands.
+%% Session settings, set with grant (the Response time also with on_air): the newest revision from any author stands.
 topic(<<"session_name">>) -> #{kind => session_name,subject => session,lifetime => infinity,check => fun session_name/1};
 %% Selecting Automatic again is a fresh calibration, even at the same budget.
 topic(<<"response_setting">>) -> #{kind => response_setting,subject => session,lifetime => infinity,news => true,check => fun response_setting/1};
-%% This Device would like a privilege, or a Session setting a grant holder
-%% writes. A grant holder answers; the wish stands until answered or asked again.
+%% This Device would like a privilege (older builds also a Session setting).
+%% A grant holder answers; the wish stands until answered or asked again.
 topic(<<"wish:",What/binary>>) ->
     #{kind => wish,subject => self,lifetime => infinity,news => true,forwarding => wish_forwarding(What),check => wish(What)};
 %% A grant holder's answer about one Device: held (given) or not (declined or

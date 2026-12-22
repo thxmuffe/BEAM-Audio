@@ -33,7 +33,7 @@ The layout and the renames still to come are in [the code layout](../docs/BUILDI
 
 In Automatic, each listener gossips recent delay measurements. The shared
 Response time starts at 1,500 ms. The slowest fresh listener average sets the
-estimated target with a logarithmic margin. The designated grant holder
+estimated target with a logarithmic margin. The writing Device
 raises the delay quickly and waits for a sustained improvement before lowering
 it.
 Passing a numeric `offset_ms` to `offset` pins that delay. Passing `"automatic"`

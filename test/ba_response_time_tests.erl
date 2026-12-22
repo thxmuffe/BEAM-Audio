@@ -45,6 +45,21 @@ fast_and_safe_selections_write_the_margin_test() ->
         end || {Mode,Percent} <- [{<<"fast">>,50},{<<"safe">>,200},{<<"automatic">>,100}]]
     after unregister(ba_gossip),ungraph() end.
 
+%% The on_air right is enough to set the Response time; without a right nothing is written.
+on_air_sets_the_response_time_itself_test() ->
+    graph(),
+    true=register(ba_gossip,self()),
+    try
+        S=#{state => authorized,id => <<"mac">>,session => binary:copy(<<"A">>,32),held => [<<"on_air">>],settings => #{}},
+        {ok,Next}=ba_response_setting:select(#{<<"selection">> => <<"safe">>},S),
+        ?assertMatch({{1500,true,_,true},true,200},ba_response_setting:control(Next)),
+        receive {'$gen_cast',{make,session,<<"response_setting">>,#{<<"margin">> := 200},_}} -> ok
+        after 100 -> error(setting_not_written) end,
+        None=S#{held := [<<"ban">>]},
+        ?assertEqual({{error,forbidden},None},ba_response_setting:select(#{<<"selection">> => <<"safe">>},None)),
+        receive {'$gen_cast',_} -> error(written_without_a_right) after 0 -> ok end
+    after unregister(ba_gossip),ungraph() end.
+
 %% Each Device counts once, with its newest batch; batches weigh by their size.
 each_device_counts_once_with_its_newest_batch_test() ->
     with_state(fun(S) ->

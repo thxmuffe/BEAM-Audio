@@ -261,7 +261,9 @@ bool Playback::mix_out(float *mix, float *out, long produced, uint32_t out_rate)
             out[i * Channels + k] = out[i * Channels + k] * in + fade_[fade_pos_ * Channels + k] * old;
     }
     // Gain ramps to its target; a stopping stream ramps to zero.
-    const float target = stopping_.load(std::memory_order_relaxed) ? 0.0f : std::clamp(gain_.load(std::memory_order_relaxed), 0.0f, 1.0f);
+    const float volume = volume_.load(std::memory_order_relaxed);
+    const float target = stopping_.load(std::memory_order_relaxed)
+        ? 0.0f : std::clamp(gain_.load(std::memory_order_relaxed) * volume * volume, 0.0f, 1.0f);
     const float step = 1.0f / float(std::max(1L, long(std::lround(FadeSeconds * out_rate))));
     for (long i = 0; i < produced; ++i) {
         gain_now_ = gain_now_ < target ? std::min(target, gain_now_ + step) : std::max(target, gain_now_ - step);
@@ -326,6 +328,7 @@ json Playback::counters() const {
 json Playback::status() {
     return {{"packets", packets_.load()}, {"late", late_.load()}, {"early", early_.load()},
             {"rejected", rejected_.load()}, {"missing_frames", missing_.load()}, {"jumps", jumps_.load()},
-            {"unmapped", unmapped_.load()}, {"reports", reports_.load()}, {"error", error_.take()}};
+            {"unmapped", unmapped_.load()}, {"reports", reports_.load()},
+            {"volume", volume_.load(std::memory_order_relaxed)}, {"error", error_.take()}};
 }
 }  // namespace ba

@@ -39,6 +39,7 @@ struct Simulation {
     std::vector<uint8_t> frame = flac_frame();
     std::unique_ptr<ba::Playback> player;
     int64_t elapsed = 0, sender_off = 0, next_block = 0, next_report = 0;
+    float level = 0;  // the last sample played
     explicit Simulation(int64_t off) : sender_off(off) {
         clock.update(int64_t(host), Session0, 0);
         player = std::make_unique<ba::Playback>(ba::json{{"rate", 48000}, {"position", 0}, {"delay_ms", 200}}, clock);
@@ -56,7 +57,8 @@ struct Simulation {
                 player->buffer(uint32_t(next_block * ba::Block), frame.data(), frame.size());
             float mix[480 * ba::Channels] = {};
             player->render(mix, 480, Session0 + elapsed + Tick, 48000);
-            if (std::fabs(mix[479 * ba::Channels]) > 0.1f) audible += 10;
+            level = std::fabs(mix[479 * ba::Channels]);
+            if (level > 0.1f) audible += 10;
         }
         return audible;
     }
@@ -120,13 +122,24 @@ int main() try {
         require(s.run(2500) <= 50, "a longer Response time did not wait");
         require(s.run(1000) >= 500, "playback did not continue after the wait");
     }
+    {
+        // The broadcaster's knob: heard at once, whatever the Response time.
+        Simulation s(0);
+        s.run(1000);
+        const float full = s.level;
+        for (const float knob : {0.5f, 0.0f, 1.0f}) {
+            s.player->set_volume(knob);
+            s.run(30);
+            require(std::fabs(s.level - full * knob * knob) < 0.01f, "volume " + std::to_string(knob) + " was not applied");
+        }
+    }
     for (const uint32_t chunk : {512u, 4096u}) {
         const int64_t needed = Chunks(chunk, 1000).needed_ms, late = Chunks(chunk, needed).late;
         require(late == 0, std::to_string(late) + " packets came late at the " + std::to_string(needed) +
                 " ms a player reading " + std::to_string(chunk) + " frames at a time said it needs");
         require(needed <= 30 + 10 + 4 + 5 + int64_t(chunk) / 48, "a player asks for more than it needs");
     }
-    std::cout << "PASS: playback re-positions after a clock correction, waits for a longer Response time "
+    std::cout << "PASS: playback re-positions after a clock correction, waits for a longer Response time, follows the stream's volume "
                  "and counts its output's chunk in the time it needs\n";
     return 0;
 } catch (const std::exception &e) {

@@ -136,13 +136,15 @@ bool Receiver::receive(const uint8_t *wire, int size, ConnId from, uint64_t arri
     return true;
 }
 
-bool Receiver::receive_report(const uint8_t *wire, int size) {
+bool Receiver::receive_report(const uint8_t *wire, int size, ConnId from) {
     uint8_t packet[sizeof(Ice::Inbound::data)];
     memcpy(packet, wire, size_t(size));
     if (srtp_unprotect_rtcp(srtp_, packet, &size) != srtp_err_status_ok) { ++rejected_; return false; }
     Report report;
     if (!parse_report(packet, size, report)) return false;
     playback_.set_timeline(report.timestamp, report.session_ns - offset_ns_);
+    // This Device's own broadcast already plays through the knob it reports.
+    playback_.set_volume(from == LocalConn ? 1.0f : report.volume);
     return true;
 }
 

@@ -1,5 +1,37 @@
 # Current implementation and validation
 
+## A stream carries its broadcaster's volume — 2026-12-22
+
+While on air, a Mac's volume knob sets how loud its stream plays on every
+listener, so two broadcasters balance by their knobs. See the
+[engine README](../native/audio_engine/README.md). A listener's own knob still
+affects only that Device. Older builds play the stream at full volume.
+
+Checked: player and packet unit tests, and real engines with null output in a
+scratch build. Not checked: a real Mac knob, or whether macOS taps the audio before
+the knob (if not, it would count twice). Not built: iPhone and Windows broadcasters,
+which still send full volume.
+
+Idea, not started: a Session-wide volume that sets every Device's own output,
+for example to full during calibration.
+
+## The on-air right sets the Response time itself — 2026-12-22
+
+Selecting Safe on a Mac failed with "The Device has not confirmed the response
+time": the Mac held `on_air`, which allows the change, but only a grant holder
+wrote it, and the only one had left. Fast had stopped adjusting for the same reason.
+
+A Device with `on_air` or `grant` now writes the setting itself; the wish for it is
+gone. One present Device adjusts Automatic, Fast and Safe: grant holders first, then
+`on_air` holders, by lowest ID. It is present while its `watch_delay` record lives, so
+the next takes over within a minute and then calibrates. Rebuild all Devices
+together: older builds answer only a grant holder's delay request.
+
+Checked in an isolated copy: 142 EUnit tests, and with real CLI Devices
+`cli-response-time-rights-integration.py` (new; Safe set at once, adjusted 92 s after
+the grant holder was killed) and `audio-backup-integration.py --automatic-calibration`.
+Not checked: Macs and iPhones.
+
 ## The web app has no command line — 2026-12-22
 
 `beamaudio --ui` is the one way to start the web app. Removed

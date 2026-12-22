@@ -73,8 +73,9 @@ class Sender {
     bool serves(ConnId conn) const { return std::find(routes_.begin(), routes_.end(), conn) != routes_.end(); }
     // Measurements only: drop this share of first transmissions and resends to exercise recovery.
     void set_test_loss(int percent) { test_loss_.store(percent); }
-    // Packet thread: encode and send everything the ring holds.
-    void drain(CaptureRing &ring, const Clock &clock);
+    // Packet thread: encode and send everything the ring holds. volume: this
+    // Device's knob; listeners hear a change at once (send_report).
+    void drain(CaptureRing &ring, const Clock &clock, float volume);
     json status(const CaptureRing &ring);
     json counters(const CaptureRing &ring) const;
 
@@ -110,6 +111,7 @@ class Sender {
     int64_t block_pos_ = 0;
     std::atomic<uint64_t> next_index_{0};
     uint32_t octets_ = 0;
+    std::atomic<float> volume_{1};
     History history_;
     std::atomic<int> test_loss_{0};
     std::minstd_rand loss_rng_{1};  // test loss only, packet thread

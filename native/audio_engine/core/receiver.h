@@ -56,7 +56,7 @@ class Receiver {
     bool forward_probe_reply(Ice &ice, const uint8_t *packet, int size, ConnId from, Stamp t1);
     void retransmit(Ice &ice, const uint8_t *seqs, int count, ConnId from);
     // Packet thread: an SRTCP packet for this SSRC: the sender's report.
-    bool receive_report(const uint8_t *wire, int size);
+    bool receive_report(const uint8_t *wire, int size, ConnId from);
     // Packet thread: ask the sender again for packets still missing.
     void send_nacks(Ice &ice);
     // Packet thread: every 250 ms, ask the sender for its clocks (net.h).

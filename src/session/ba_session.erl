@@ -205,9 +205,8 @@ on_cast({neighbour,Peer,Join,Decision},#{state := authorized}=S) ->
     {noreply,ba_neighbours:neighbour(Peer,Join,Decision,S)};
 on_cast(_,S) -> {noreply,S}.
 
-%% A wish heard by gossip. A grant holder (first argument) writes the Session
-%% setting asked for; a privilege wish goes to ba_privileges.
-wish(true,_,<<"response_setting">>,#{<<"selection">> := _}=Request,S) -> element(2,ba_response_setting:select(Request,S));
+%% A wish heard by gossip: a privilege wish goes to ba_privileges. Only older
+%% builds wish for a setting.
 wish(_,_,Setting,_,S) when Setting=:= <<"session_name">>;Setting=:= <<"response_setting">> -> S;
 wish(Grant,Device,Wire,_,S) -> ba_privileges:wished(Grant,Device,Wire,S).
 %% Banned: this Device leaves, gives up its privileges and forgets the link.

@@ -416,7 +416,7 @@ def main():
                 assert time.monotonic() < deadline, rows
                 time.sleep(.25)
             print("PASS: Automatic selected again at 480 ms stayed at 480 ms, recalibrated to 480 ms, and all listeners followed", flush=True)
-            print("PASS: non-controller listener requested recalibration through the capture-only grant holder", flush=True)
+            print("PASS: a listener with on_air recalibrated and the capture-only grant holder adjusted", flush=True)
             # Fast and Safe are Automatic with half and double the safety margin; they settle at their floors plus 20%.
             for mode, margin, floor in (("fast", 50, 60), ("safe", 200, 240)):
                 started = select_automatic(requester, mode)

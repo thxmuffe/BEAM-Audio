@@ -88,7 +88,7 @@ handle_cast({answer,Author,Id,N,#{<<"data">> := Data,<<"more">> := More}},
 handle_cast({want_delays,Writer},#{wanted := Wanted}=S) ->
     {noreply,S#{writer => Writer,wanted := renew(<<"watch_delay">>,true,Wanted,mono(),?DELAY_LEASE_MS)}};
 handle_cast({watched_delays,Writer,Parent},#{self := Self}=S) when Writer=/=Self ->
-    {noreply,S#{watch := #{writer => Writer,parent => Parent,until => mono()+?DELAY_LEASE_MS,granted => holds_grant(Writer)}}};
+    {noreply,S#{watch := #{writer => Writer,parent => Parent,until => mono()+?DELAY_LEASE_MS,granted => may_ask(Writer)}}};
 handle_cast({watched_delays,_,_},S) -> {noreply,S};
 handle_cast({report,Count,Sum},S) ->
     case parent(S) of
@@ -151,10 +151,10 @@ sweep(#{table := Table,asking := Asking,blocks := Blocks}=S) ->
     S#{asking := maps:without(Lapsed,Asking),
        blocks := maps:filter(fun({Id,_},{First,_}) -> Mono-First=<?WITHIN_MS andalso not lists:member(Id,Lapsed) end,Blocks)}.
 
-%% A delay Watch is answered only while its author holds the grant, which may reach this Device after it.
-confirm(#{watch := #{writer := Writer}=Watch}=S) -> S#{watch := Watch#{granted := holds_grant(Writer)}};
+%% A delay Watch is answered only while its author may set the Response time, a right that may reach this Device after it.
+confirm(#{watch := #{writer := Writer}=Watch}=S) -> S#{watch := Watch#{granted := may_ask(Writer)}};
 confirm(S) -> S.
-holds_grant(Device) -> ba_privileges:has(grant,maps:get(Device,ba_session:published_privileges(),[])).
+may_ask(Device) -> ba_response_setting:may_set(maps:get(Device,ba_session:published_privileges(),[])).
 
 parent(#{watch := #{parent := Parent,until := Until,granted := true}}) -> case Until>mono() of true -> Parent;false -> undefined end;
 parent(_) -> undefined.

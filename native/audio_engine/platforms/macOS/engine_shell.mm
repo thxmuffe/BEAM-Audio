@@ -231,6 +231,21 @@ OSStatus default_output_changed(AudioObjectID, UInt32, const AudioObjectProperty
     return noErr;
 }
 
+// The volume keys move the tapped output's knob: pass it on with the stream. An
+// output without one (many HDMI displays) stays at 1.
+constexpr AudioObjectPropertySelector Knob[] = {kAudioHardwareServiceDeviceProperty_VirtualMainVolume, kAudioDevicePropertyMute};
+OSStatus volume_changed(AudioObjectID, UInt32, const AudioObjectPropertyAddress *, void *context) {
+    auto *c = static_cast<Capture *>(context);
+    Float32 volume = 1;
+    UInt32 muted = 0, size = sizeof(volume);
+    auto a = address(Knob[0], kAudioObjectPropertyScopeOutput), m = address(Knob[1], kAudioObjectPropertyScopeOutput);
+    if (AudioObjectGetPropertyData(c->tapped_output, &a, 0, nullptr, &size, &volume) != noErr) volume = 1;
+    size = sizeof(muted);
+    if (AudioObjectGetPropertyData(c->tapped_output, &m, 0, nullptr, &size, &muted) != noErr) muted = 0;
+    ba_engine_capture_volume(c->slot, muted ? 0.0f : volume);
+    return noErr;
+}
+
 class MacShell final : public ba::Shell {
     AudioComponentInstance output_ = nullptr;
     uint64_t output_latency_ns_ = 0;
@@ -298,6 +313,11 @@ class MacShell final : public ba::Shell {
         check(AudioObjectAddPropertyListener(kAudioObjectSystemObject, &processes, processes_changed, &c), "watch audio processes");
         auto output = address(kAudioHardwarePropertyDefaultOutputDevice);
         check(AudioObjectAddPropertyListener(kAudioObjectSystemObject, &output, default_output_changed, &c), "watch default output");
+        for (auto selector : Knob) {
+            auto a = address(selector, kAudioObjectPropertyScopeOutput);
+            if (AudioObjectHasProperty(out, &a)) AudioObjectAddPropertyListener(out, &a, volume_changed, &c);
+        }
+        volume_changed(out, 0, nullptr, &c);
         default_output_changed(kAudioObjectSystemObject, 1, &output, &c);  // it may have changed while the tap was made
         return uint32_t(format.mSampleRate);
     }
@@ -308,6 +328,10 @@ class MacShell final : public ba::Shell {
             AudioObjectRemovePropertyListener(kAudioObjectSystemObject, &processes, processes_changed, &c);
             auto output = address(kAudioHardwarePropertyDefaultOutputDevice);
             AudioObjectRemovePropertyListener(kAudioObjectSystemObject, &output, default_output_changed, &c);
+            for (auto selector : Knob) {
+                auto a = address(selector, kAudioObjectPropertyScopeOutput);
+                AudioObjectRemovePropertyListener(c.tapped_output, &a, volume_changed, &c);
+            }
         }
         if (c.io) AudioDeviceStop(c.device, c.io), AudioDeviceDestroyIOProcID(c.device, c.io), c.io = nullptr;
         if (c.aggregate != kAudioObjectUnknown) AudioHardwareDestroyAggregateDevice(c.aggregate), c.aggregate = kAudioObjectUnknown;

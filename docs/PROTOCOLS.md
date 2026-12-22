@@ -79,10 +79,11 @@ not prove any right.
   setting: Always, Ask or No. A wish stays open until answered. The Device follows the newest
   answer about itself.
 - **Session settings.** Two exist: `session_name` (1 to 128 bytes of text) and `response_setting`
-  (the Response time, section 5). A grant holder writes a setting as a Session record. The newest
-  revision from any author stands. A Device without `grant` makes a wish and the grant holders
-  decide. Automatic Response time changes are written by the grant holder with the lowest
-  Device ID.
+  (the Response time, section 5). A setting is a Session record; the newest revision from any
+  author stands. Writing the name takes `grant`, the Response time `on_air` or `grant`.
+  One Device writes Automatic's changes: grant holders come first, then `on_air` holders,
+  each by lowest Device ID. It gossips `watch_delay` while it does; the record lives one minute,
+  and the next Device takes over when it ends.
 - **Ban.** A holder of `ban` writes a `ban` record about a Device. The newest record from any
   author stands, every Device refuses a banned Device's records, and the banned Device leaves
   and forgets the link. How Kick and Ban should work is to be designed.

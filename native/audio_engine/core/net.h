@@ -39,10 +39,14 @@ void write_rtp(uint8_t *packet, uint16_t seq, uint32_t timestamp, uint32_t ssrc)
 // RTCP sender report (RFC 3550 6.4.1), the stream's timing: stream position
 // `timestamp` is at Session time `session_ns` (UTC, carried as an NTP
 // timestamp). Sent over SRTCP on the media connection (RFC 5761 muxing).
-constexpr int SenderReport = 28;
+// A profile extension adds the stream's volume: the broadcaster's volume knob,
+// 0 to 1. Every listener applies it when playing; the audio itself is sent
+// unchanged. An older sender leaves it out (1), an older listener ignores it.
+constexpr int SenderReport = 32, PlainReport = 28;
 struct Report {
     uint32_t ssrc = 0, timestamp = 0;
     int64_t session_ns = 0;
+    float volume = 1;
 };
 // An RTCP packet on a muxed connection: version 2, packet type 192-223.
 inline bool is_rtcp(const uint8_t *packet, int size) { return size >= 8 && (packet[0] >> 6) == 2 && packet[1] >= 192 && packet[1] <= 223; }
