@@ -112,6 +112,10 @@ class Playback {
     std::unique_ptr<float[]> fade_{new float[MaxFade * Channels]()};
     long fade_len_ = 0, fade_pos_ = 0;
     float gain_now_ = 0;  // the ramped gain actually applied
+    // Frames read since the last one that had arrived. A stream whose sender is
+    // gone plays silence until it is closed; it must not turn the others down.
+    static constexpr double AbsentSeconds = 0.5;
+    int64_t absent_ = INT64_MAX / 2;
     std::atomic<bool> stopping_{false}, silent_{true};
     // unmapped: arrived before the sender's first report placed the stream.
     std::atomic<uint64_t> packets_{0}, late_{0}, early_{0}, rejected_{0}, missing_{0}, jumps_{0}, unmapped_{0},

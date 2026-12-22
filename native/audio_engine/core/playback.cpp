@@ -163,10 +163,12 @@ void Playback::read_ring(int64_t pos, long n, float *dest) {
         if (block >= 0 && marks_[block % blocks_].load(std::memory_order_acquire) == block + 1) {
             memcpy(dest + done * Channels, ring_.get() + (size_t(block % blocks_) * Block + offset) * Channels,
                    size_t(take) * Channels * sizeof(float));
+            absent_ = 0;
             const int64_t run = run_.fetch_add(take, std::memory_order_relaxed) + take;
             if (run > longest_run_.load(std::memory_order_relaxed)) longest_run_.store(run, std::memory_order_relaxed);
         } else {
             memset(dest + done * Channels, 0, size_t(take) * Channels * sizeof(float));
+            absent_ += take;
             if (block >= first_block_.load(std::memory_order_relaxed)) {
                 missing_.fetch_add(uint64_t(take), std::memory_order_relaxed), run_.store(0, std::memory_order_relaxed);
                 diagnostics.record(Incident::missing_frames, uint64_t(take), p);
@@ -252,6 +254,7 @@ bool Playback::render(float *mix, uint32_t frames, int64_t present, uint32_t out
 }
 
 // Mixes `produced` frames of out into mix: through the fade, at the ramped gain.
+// Whether the stream counts in the mix: audible, and its audio still arrives.
 bool Playback::mix_out(float *mix, float *out, long produced, uint32_t out_rate) {
     // Equal-power crossfade from the old position (or from silence).
     for (long i = 0; i < produced && fade_pos_ < fade_len_; ++i, ++fade_pos_) {
@@ -270,7 +273,7 @@ bool Playback::mix_out(float *mix, float *out, long produced, uint32_t out_rate)
         for (uint32_t k = 0; k < Channels; ++k) mix[i * Channels + k] += std::clamp(out[i * Channels + k], -1.0f, 1.0f) * gain_now_;
     }
     silent_.store(gain_now_ == 0.0f && target == 0.0f, std::memory_order_release);
-    return (gain_now_ > 0 || target > 0) && produced > 0;
+    return (gain_now_ > 0 || target > 0) && produced > 0 && absent_ < int64_t(AbsentSeconds * rate_);
 }
 
 long Playback::produce(float *dest, long frames, double ratio) {

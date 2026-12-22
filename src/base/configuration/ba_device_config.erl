@@ -7,7 +7,8 @@
 %% that this Device answers. Each has a policy: always, ask (default) or no.
 %% PROTECTED uses still carry a consent flag; the others are recorded choices only.
 -define(PROTECTED,[speaker,microphone,calibrate_microphone,calibrate_speaker,dsp,inspect]).
--define(USES,[location,playback_control]).
+%% config_requests: a host asks every Device to change its settings (ba_config_request).
+-define(USES,[location,playback_control,config_requests]).
 %% Requests for rights: on_air, and the rights to give rights and ban (grant,
 %% ban): rights_requests.
 -define(GRANTS,[on_air_requests,rights_requests]).
@@ -61,7 +62,7 @@ preset(Name,Options) -> gen_server:call(?MODULE,{preset,Name,Options}).
 preset_values(no_control) -> #{auto_accept => true,auto_grant => true,choices => keep};
 preset_values(friendly) -> #{auto_accept => false,auto_grant => true,
     choices => #{rights_requests => always,speaker => always,calibrate_microphone => always,calibrate_speaker => always,
-                 dsp => always,inspect => always,location => always}};
+                 dsp => always,inspect => always,location => always,config_requests => always}};
 preset_values(tight) -> #{auto_accept => false,auto_grant => false,
     choices => #{rights_requests => no,microphone => no,inspect => no,location => no,dsp => no}}.
 %% The consent flags a preset's values grant (always, or everything while auto accept is on).
@@ -104,7 +105,9 @@ init([]) ->
     KnownInspect=is_map(Saved) andalso maps:is_key(inspect,Saved),
     Inspect=maps:get(inspect,maps:get(choices,Gates,#{}),case KnownInspect of
         true -> ask;false -> case Preset of tight -> no;_ -> always end end),
-    Choices=(maps:get(choices,Gates,#{}))#{inspect => Inspect},
+    %% A Device that chose Friendly before it covered config requests has them too.
+    Friendly=maps:from_list([{config_requests,always} || Preset=:=friendly]),
+    Choices=(maps:merge(Friendly,maps:get(choices,Gates,#{})))#{inspect => Inspect},
     Consent=case KnownInspect of
         true -> Consent0;
         false -> Consent0#{inspect => maps:get(auto_accept,Gates,false) orelse Inspect=:=always}
@@ -148,7 +151,7 @@ public(#{states := States,cursor := C,revision := R}=S) ->
 
 public_action(#{direction := Direction}=Action) when is_atom(Direction) ->
     (maps:with([key,id,from],Action))#{direction => atom_to_binary(Direction)};
-public_action(Action) -> maps:with([key,id,from,direction],Action).
+public_action(Action) -> maps:with([key,id,from,direction,wants],Action).
 
 handle_call(Request,From,S) ->
     {reply,_,Next}=Result=on_call(Request,From,S),
@@ -164,6 +167,14 @@ on_call({request_action,Key,From,#{id := Id}=Action},_,S) ->
     case effective_policy(Key,S) of
         always -> {reply,ok,S};
         no -> {reply,{error,refused},S};
+        %% Each change of settings is asked; a newer request of a kind replaces the older.
+        ask when Key=:=config_requests ->
+            Same=fun(A) -> maps:with([key,from,kind],A)=:=#{key => Key,from => From,kind => maps:get(kind,Action)} end,
+            Actions=maps:filter(fun(_,A) -> not Same(A) end,live_actions(S)),
+            case map_size(Actions)>=8 of
+                true -> {reply,{error,busy},S};
+                false -> changed(),{reply,{error,waiting_for_approval},S#{actions => Actions#{Id => Action#{key => Key,from => From}}}}
+            end;
         ask ->
             Actions=live_actions(S),
             Approved=lists:member({Key,From},maps:get(approved,S,[])),
@@ -181,7 +192,7 @@ on_call({answer_action,Key,Id,Allow},_,S) ->
     Actions=live_actions(S),
     case maps:take(Id,Actions) of
         {#{key := Key,from := From}=Action,Rest} ->
-            Approved=[A || A <- maps:get(approved,S,[]),A=/={Key,From}]++[{Key,From} || Allow],
+            Approved=[A || A <- maps:get(approved,S,[]),A=/={Key,From}]++[{Key,From} || Allow,Key=/=config_requests],
             changed(),{reply,{ok,Action},S#{actions => Rest,approved => Approved}};
         _ -> {reply,{error,request_expired},S#{actions => Actions}}
     end;

@@ -6,7 +6,7 @@
 -export([decode/1]).
 -endif.
 
--type command() :: calibrate | ai | {message,binary()}.
+-type command() :: calibrate | ai | {ask,{binary(),term()}} | {usage,binary()} | {message,binary()}.
 -type reply() :: ok | {error,term()}.
 
 -spec submit(binary()) -> reply().
@@ -24,11 +24,40 @@ decode(Text) ->
                 true -> ai;
                 false -> {message,Text}
             end;
-        _ -> {message,Text}
+        Trimmed -> request(string:lowercase(Trimmed),Text)
     end.
+
+%% A request to every Device (ba_config_request). A slip in one is explained,
+%% never posted as a message.
+request(<<"/friendly">>,_) -> {ask,{<<"preset">>,<<"friendly">>}};
+request(<<"/volume",Rest/binary>>,_) when Rest=:= <<>>;binary_part(Rest,0,1)=:= <<" ">> ->
+    case re:run(Rest,"^ +([0-9]{1,3}) *%?$",[{capture,all_but_first,binary}]) of
+        {match,[N]} -> case binary_to_integer(N) of V when V>=1,V=<100 -> {ask,{<<"volume">>,V}};_ -> volume_usage() end;
+        nomatch -> volume_usage()
+    end;
+request(<<"/speaker",Rest/binary>>,_) when Rest=:= <<>>;binary_part(Rest,0,1)=:= <<" ">> ->
+    case string:trim(Rest) of
+        To when To=:= <<"external">>;To=:= <<"system">> -> {ask,{<<"speaker">>,To}};
+        _ -> {usage,<<"Use /speaker external, or /speaker system to follow each Device's own default again.">>}
+    end;
+request(<<"/config",Rest/binary>>,_) when Rest=:= <<>>;binary_part(Rest,0,1)=:= <<" ">> ->
+    Known=[N || {N,_} <- ba_config_request:approvals()],
+    Names=case re:run(Rest,"^ +auto-approve *:(.*)$",[{capture,all_but_first,binary}]) of
+        {match,[List]} -> [string:trim(N) || N <- binary:split(List,<<",">>,[global])];
+        nomatch -> []
+    end,
+    case Names=/=[] andalso Names--Known=:=[] of
+        true -> {ask,{<<"approve">>,Names}};
+        false -> {usage,iolist_to_binary(["Use /config auto-approve: followed by any of ",lists:join(", ",Known),
+                                          ". Each user decides about the microphone themselves."])}
+    end;
+request(_,Text) -> {message,Text}.
+volume_usage() -> {usage,<<"Use /volume 1% to /volume 100%.">>}.
 
 -spec execute(command()) -> reply().
 execute({message,Text}) -> ba_chat:send(Text);
+execute({ask,Request}) -> ba_config_request:ask(Request);
+execute({usage,Help}) -> {error,Help};
 execute(ai) ->
     {error,<<"Use /ai in the updated native OpenSound app or opensound-mcp in your AI app. Nothing was sent.">>};
 execute(calibrate) ->

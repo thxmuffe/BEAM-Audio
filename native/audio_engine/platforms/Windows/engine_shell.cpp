@@ -377,16 +377,18 @@ class WindowsShell final : public ba::Shell {
     std::wstring chosen_;  // an endpoint ID, or empty: the default output
     bool rerouting_ = false;
 
+    // The person's default: on air the cable took its place, so the replaced one.
+    static std::wstring system_output(const std::vector<Endpoint> &list) {
+        return !list.empty() && !virtual_cable(list.front()) ? list.front().id : SharedRouteOutput::read();
+    }
     // The endpoint to play on. Never the virtual cable: its audio is recaptured.
-    // On air the default is that cable, so the output it replaced counts.
     std::wstring target() {
         const auto list = endpoints(eRender);
         const auto usable = [&](const std::wstring &id) {
             return std::any_of(list.begin(), list.end(), [&](const Endpoint &e) { return e.id == id && !virtual_cable(e); });
         };
         if (usable(chosen_)) return chosen_;
-        if (!list.empty() && usable(list.front().id)) return list.front().id;
-        if (const auto replaced = SharedRouteOutput::read(); usable(replaced)) return replaced;
+        if (const auto system = system_output(list); usable(system)) return system;
         for (const auto &e : list) if (!virtual_cable(e)) return e.id;
         throw std::runtime_error("No physical speakers or headphones are available.");
     }
@@ -440,6 +442,7 @@ class WindowsShell final : public ba::Shell {
             ba::emit({{"event", "capture_output_changed"}});
         }
     }
+    std::string default_output() override { return utf8(system_output(endpoints(eRender)).c_str()); }
     bool output_moved() override { return output_.failed_ || target() != output_.id; }
 
     uint32_t start_output() override {

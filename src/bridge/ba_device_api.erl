@@ -71,7 +71,7 @@ commands() -> [
          {<<"direction">>,<<"string">>,required,<<"previous, next or playpause.">>},
          {<<"incarnation">>,<<"string">>,required,<<"The broadcast's incarnation from the snapshot.">>}]},
     %% ---- Chat
-    {send,window,action,<<"Post a message to the Session's Chat, seen by everyone and their assistants. /calibrate starts a calibration round with the neighbours.">>,
+    {send,window,action,<<"Post a message to the Session's Chat, seen by everyone and their assistants. /calibrate starts a calibration round with the neighbours. /friendly, /volume 85%, /speaker external (or system; the on-air right is enough) and /config auto-approve: calibration, speaker ask every Device to change that setting (needs the right to give rights).">>,
         [{<<"text">>,<<"string">>,required,<<"The message, up to 12800 bytes; a long one goes in parts.">>},
          {<<"level">>,<<"string">>,optional,<<"debug: shown only on Devices with debug lines on, never run as a command. Default: a message for everyone.">>}]},
     %% ---- People and rights
@@ -91,15 +91,15 @@ commands() -> [
         [{<<"device">>,<<"string">>,required,<<"Device ID.">>}]},
     %% ---- This Device's settings
     {policy,window,action,<<"Set how this Device answers a kind of request.">>,
-        [{<<"key">>,<<"string">>,required,<<"speaker, microphone, broadcast, inspect, calibrate_speaker, calibrate_microphone, on_air_requests, rights_requests, location, playback_control, calibration or dsp.">>},
+        [{<<"key">>,<<"string">>,required,<<"speaker, microphone, broadcast, inspect, calibrate_speaker, calibrate_microphone, on_air_requests, rights_requests, location, playback_control, config_requests, calibration or dsp.">>},
          {<<"value">>,<<"string">>,required,<<"always, ask or no.">>}]},
     {capability,window,action,<<"Allow or refuse one of this Device's capabilities.">>,
         [{<<"capability">>,<<"string">>,required,<<"speaker, microphone, broadcast, inspect, calibrate_speaker or calibrate_microphone.">>},
          {<<"enabled">>,<<"boolean">>,required,<<"Allowed or not.">>}]},
     {answer_consent,window,action,<<"Answer a pending request in this Device's Requests.">>,
-        [{<<"key">>,<<"string">>,required,<<"What it asks for (a capability or playback_control).">>},
+        [{<<"key">>,<<"string">>,required,<<"What it asks for (a capability, playback_control or config_requests).">>},
          {<<"allow">>,<<"boolean">>,required,<<"Allow or decline.">>},
-         {<<"id">>,<<"string">>,optional,<<"The request's id, for playback_control.">>}]},
+         {<<"id">>,<<"string">>,optional,<<"The request's id, for playback_control and config_requests.">>}]},
     {auto_accept,window,action,<<"Accept requests without asking.">>,[{<<"enabled">>,<<"boolean">>,required,<<"On or off.">>}]},
     {auto_grant,window,action,<<"Grant privilege requests without asking.">>,[{<<"enabled">>,<<"boolean">>,required,<<"On or off.">>}]},
     {preset,window,action,<<"Apply a settings preset.">>,
@@ -297,6 +297,7 @@ command(policy,#{<<"key">> := K,<<"value">> := V}=R) ->
         <<"rights_requests">> -> rights_requests;
         <<"location">> -> location;
         <<"playback_control">> -> playback_control;
+        <<"config_requests">> -> config_requests;
         <<"calibration">> -> calibration;
         <<"dsp">> -> dsp;
         _ -> capability_key(K)
@@ -312,6 +313,8 @@ command(capability,#{<<"capability">> := K,<<"enabled">> := B}=R) ->
 %% This Device's user answers a pending Ask request for one of its own uses.
 command(answer_consent,#{<<"key">> := <<"playback_control">>,<<"id">> := Id,<<"allow">> := Allow}) when is_boolean(Allow) ->
     ba_playback_control:answer(Id,Allow);
+command(answer_consent,#{<<"key">> := <<"config_requests">>,<<"id">> := Id,<<"allow">> := Allow}) when is_boolean(Allow) ->
+    ba_config_request:answer(Id,Allow);
 command(answer_consent,#{<<"key">> := K,<<"allow">> := Allow}=R) when is_boolean(Allow) ->
     ba_device_config:answer(capability_key(K),Allow,config_options(R));
 command(auto_accept,#{<<"enabled">> := Enabled}=R) when is_boolean(Enabled) ->

@@ -40,6 +40,7 @@ struct Simulation {
     std::unique_ptr<ba::Playback> player;
     int64_t elapsed = 0, sender_off = 0, next_block = 0, next_report = 0;
     float level = 0;  // the last sample played
+    bool sending = true, counted = false;  // counted: as a stream in the mix
     explicit Simulation(int64_t off) : sender_off(off) {
         clock.update(int64_t(host), Session0, 0);
         player = std::make_unique<ba::Playback>(ba::json{{"rate", 48000}, {"position", 0}, {"delay_ms", 200}}, clock);
@@ -51,12 +52,12 @@ struct Simulation {
         for (int t = 0; t < ms; t += 10) {
             host += uint64_t(Tick), elapsed += Tick;
             const int64_t captured = elapsed * 48 / 1000000;
-            if (elapsed >= next_report)
+            if (sending && elapsed >= next_report)
                 player->set_timeline(uint32_t(captured), Session0 + elapsed + sender_off), next_report = elapsed + 250000000;
             for (; (next_block + 1) * ba::Block <= captured; ++next_block)
-                player->buffer(uint32_t(next_block * ba::Block), frame.data(), frame.size());
+                if (sending) player->buffer(uint32_t(next_block * ba::Block), frame.data(), frame.size());
             float mix[480 * ba::Channels] = {};
-            player->render(mix, 480, Session0 + elapsed + Tick, 48000);
+            counted = player->render(mix, 480, Session0 + elapsed + Tick, 48000);
             level = std::fabs(mix[479 * ba::Channels]);
             if (level > 0.1f) audible += 10;
         }
@@ -132,6 +133,19 @@ int main() try {
             s.run(30);
             require(std::fabs(s.level - full * knob * knob) < 0.01f, "volume " + std::to_string(knob) + " was not applied");
         }
+    }
+    {
+        // The sender quits: what has arrived plays out, then the stream no
+        // longer takes a share of the mix. A short gap keeps it.
+        Simulation s(0);
+        s.run(1000);
+        require(s.counted, "a playing stream was not counted");
+        s.sending = false, s.run(500), s.sending = true;
+        require(s.counted, "a 300 ms gap took the stream out of the mix");
+        s.run(1000), s.sending = false, s.run(1000);
+        require(!s.counted, "a stream without audio still turns the others down");
+        s.sending = true, s.run(500);
+        require(s.counted, "a stream that came back was not counted");
     }
     for (const uint32_t chunk : {512u, 4096u}) {
         const int64_t needed = Chunks(chunk, 1000).needed_ms, late = Chunks(chunk, needed).late;

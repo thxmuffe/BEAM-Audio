@@ -16,11 +16,14 @@ presets_test() ->
         ?assertEqual(no,Pol(rights_requests)),?assertEqual(no,Pol(microphone)),?assertEqual(no,Pol(location)),
         ?assertEqual(no,Pol(inspect)),?assertEqual(no,Pol(dsp)),
         ?assertEqual(ask,Pol(on_air_requests)),?assertEqual(ask,Pol(speaker)),?assertEqual(ask,Pol(calibrate_speaker)),
+        %% Settings change on request only in friendly; elsewhere the user is asked each time.
+        ?assertEqual(ask,Pol(config_requests)),config_requests_ask_each_time(),
         ?assertNot(maps:get(auto_accept,Snap())),?assertNot(maps:get(auto_grant,Snap())),
         ok=ba_device_config:preset(friendly,#{}),
         ?assertEqual(friendly,maps:get(preset,Snap())),?assert(maps:get(auto_grant,Snap())),?assertNot(maps:get(auto_accept,Snap())),
         ?assertEqual(always,Pol(speaker)),?assertEqual(always,Pol(calibrate_microphone)),?assertEqual(always,Pol(location)),?assertEqual(ask,Pol(microphone)),
         ?assertEqual(always,Pol(inspect)),?assertEqual(always,Pol(dsp)),
+        ?assertEqual(always,Pol(config_requests)),?assertEqual(ok,ba_device_config:request_action(config_requests,<<"HOST">>,config_action(<<"4">>,<<"volume">>))),
         ?assert(ba_device_permission:allowed(playback)),?assertNot(ba_device_permission:allowed(record)),
         ok=ba_device_config:preset(no_control,#{}),
         ?assert(maps:get(auto_accept,Snap())),?assert(maps:get(auto_grant,Snap())),?assertEqual(always,ba_device_config:policy(on_air_requests)),
@@ -166,3 +169,15 @@ wait_config(Old,N) -> case whereis(ba_device_config) of
     P when is_pid(P),P=/=Old -> ok;
     _ -> receive after 10 -> wait_config(Old,N-1) end
 end.
+
+config_action(Id,Kind) -> #{id => Id,kind => Kind,wants => <<"set the volume to 85%">>,deadline => erlang:monotonic_time(millisecond)+60000}.
+config_requests_ask_each_time() ->
+    Ask=fun(Id,Kind) -> ba_device_config:request_action(config_requests,<<"HOST">>,config_action(Id,Kind)) end,
+    Shown=fun() -> lists:sort([Id || #{key := config_requests,id := Id,wants := _} <- maps:get(requests,ba_device_config:snapshot())]) end,
+    {error,waiting_for_approval}=Ask(<<"1">>,<<"volume">>),{error,waiting_for_approval}=Ask(<<"2">>,<<"preset">>),
+    {error,waiting_for_approval}=Ask(<<"3">>,<<"volume">>),
+    ?assertEqual([<<"2">>,<<"3">>],Shown()),
+    {ok,#{kind := <<"volume">>}}=ba_device_config:answer_action(config_requests,<<"3">>,true),
+    {ok,_}=ba_device_config:answer_action(config_requests,<<"2">>,false),
+    {error,waiting_for_approval}=Ask(<<"5">>,<<"volume">>),{ok,_}=ba_device_config:answer_action(config_requests,<<"5">>,false),
+    ?assertEqual([],Shown()).

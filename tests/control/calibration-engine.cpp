@@ -1,5 +1,6 @@
 // Native unit test: independent hardware clocks, extra devices and failures.
 // No OS audio devices, engine process, network or Device runtime is opened.
+#include "../../native/audio_engine/core/device_io.h"
 #include "../../native/audio_engine/core/local_measurement.h"
 #include <iostream>
 #include <set>
@@ -115,6 +116,28 @@ int main() {
         try { measurement.start(failure, 0, false); } catch (const std::runtime_error &) {}
         require(failure.stopped_captures == std::vector<int>({ba::MeasurementSlot}), "cleanup stopped an unopened capture");
         require(failure.captures.empty() && !failure.output, "failed open leaked hardware");
+        // A running output moves to the chosen speaker; a failed move is tried again.
+        struct Moving : Hardware {
+            bool moved = false, broken = false;
+            bool output_moved() override { return moved; }
+            uint32_t start_output() override {
+                if (broken) throw std::runtime_error("speaker unavailable");
+                output = true;
+                return moved ? 44100 : 48000;
+            }
+        } moving;
+        ba::DeviceIO io{moving};
+        require(io.follow_output() == 0 && !moving.output, "an unused output was opened");
+        require(io.start_output() == 48000 && io.follow_output() == 48000, "output did not start or moved by itself");
+        moving.moved = moving.broken = true;
+        try { io.follow_output(); require(false, "a failed move was hidden"); } catch (const std::runtime_error &e) {
+            require(std::string(e.what()) == "speaker unavailable", e.what());
+        }
+        moving.output = false;
+        moving.broken = false;
+        require(io.follow_output() == 44100 && moving.output, "the move was not tried again");
+        io.stop_output();
+        require(!moving.output && io.follow_output() == 0, "the last user left the output open");
         std::cout << "PASS: all outputs, independent microphones/rates, partial failure, cleanup and repeated measurement\n";
     } catch (const std::exception &error) {
         std::cerr << error.what() << '\n';

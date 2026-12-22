@@ -418,6 +418,13 @@ Neither alone is a loop.
 
 ## Next product direction for discussion
 
+### Session rules and a welcome — idea, 2026-12-22
+
+A Session keeps its rules as a permanent gossip record (preferred), or as metadata in the
+`beamaudio:` link: for example Friendly settings, a volume, which approvals it needs. A Device
+that joins gets a welcome popup: what this Session is, and what its user should do. The
+requests behind `/friendly`, `/volume` and `/config` (`ba_config_request`) would apply them.
+
 ### Synth and DSP processes — agreed direction, 2026-12-17
 
 Every Device keeps receiving the same input as today. Object audio and

@@ -14,7 +14,7 @@
            {private_reads, ba_inspection},
            {stream_payload, ba_audio_payload},
            {session_reports, ba_monitor},
-           {gossip_owners, [ba_stream_gossip,ba_response_time,ba_rating,ba_playback_control,ba_session_calibration]},
+           {gossip_owners, [ba_stream_gossip,ba_response_time,ba_rating,ba_playback_control,ba_session_calibration,ba_config_request]},
            {default_reception_url, <<"wss://beamaudio.onrender.com/reception">>},
            {direct_stun_urls, [<<"stun:stun.l.google.com:19302">>]}]},
     {licenses, ["Apache-2.0"]}

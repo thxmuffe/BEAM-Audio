@@ -1,5 +1,50 @@
 # Current implementation and validation
 
+## A Device that quits no longer turns the others down — 2026-12-22
+
+Streams on air share the level (1/sqrt(N), below). When a Device quit, its player stayed open,
+silent, and still took its share until the stream was given up: 10.1 s in the test. A stream
+now counts only while its audio arrives: 0.5 s without any and it is out, and it is back with
+the first audio (`Playback::absent_`). `audio_streams` shows the share as `mix_gain_cdb`.
+
+Checked: `cli-mix-leave-integration.py` (0.9 s after the quit), `test_playback_step.py`. Not
+checked: the apps. A Device on air that sends silence still counts.
+
+## Hosts can ask every Device to change a setting — 2026-12-22
+
+- **`/speaker external`** (or `system`) asks every Device to use an external speaker, past its
+  OS default; the on-air right is enough. Bluetooth goes before others, displays last. An
+  iPhone cannot follow: only iOS switches its speaker.
+- **Chat commands**, for a Device that can give rights: `/friendly`, `/volume 85%` and
+  `/config auto-approve: calibration, speaker` (also inspection, location, processing).
+- **Own permission**, `config_requests` (Settings requests). On in Friendly, and wherever
+  "Approve for me" is on; elsewhere each change is asked under the bell, every time. Nobody
+  can ask for the microphone, for rights or for this permission.
+- A request is a gossip promise kept for an hour, so a phone that slept still hears it. Each
+  Device answers the host, who sees it in Chat. The host's own Device follows too.
+- `ba_config_request` owns both records; `/volume` uses the calibration's volume path.
+- Older builds do not know these records. Update all Devices together.
+
+Checked: `cli-config-requests-integration.py` (three CLI Devices), unit tests. Not checked:
+`/volume` on a real volume knob.
+
+## Choosing a speaker, and sound that comes back — 2026-12-22
+
+- **Choice.** A long press on the speaker button lists the outputs; the open list follows
+  changes. The newest choice wins: when the person changes the OS default, playback goes
+  there, whatever was chosen here. A default our own capture set does not count. A chosen output that is missing gives way to the default until
+  it returns. API: `speakers`, `choose_speaker`. The choice is the setting `speaker_output`.
+- **How.** A shell reports `outputs_changed`; `ba_audio_device` answers with `choose_output`;
+  `DeviceIO::follow_output` moves the running output. A failed move is retried every second.
+- **Windows.** The output used to open once and stay silent if its device vanished. It now
+  moves, and never picks the virtual cable. Moving the default while on air re-routes capture.
+- **iPhone.** iOS alone chooses the speaker; the list opens Apple's own. After a call or
+  another app's sound, playback retries for 25 s, and again when the app is opened. In the
+  background it may mix with other apps, because iOS refuses to interrupt them from there.
+
+Checked: moving between a Bluetooth and the built-in speaker on a Mac, a missing choice, unit
+and web tests; the iPhone code compiles. Not checked: Windows (not compiled), a real iPhone.
+
 ## Response time: a slider, and one automatic scale — 2026-12-22
 
 - **Control.** The slider fixes the time (0-10 s, logarithmic). Minus and plus make it

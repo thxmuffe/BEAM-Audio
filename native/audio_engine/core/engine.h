@@ -71,6 +71,9 @@ struct Shell {
     // emits outputs_changed when outputs come, go or the default moves; Erlang
     // answers by choosing again, on the control thread.
     virtual void choose_output(const std::string & /*id*/) {}
+    // The OS default speaker's ID, or empty when unknown (iOS). Not one this
+    // Device set itself for its capture (Windows).
+    virtual std::string default_output() { return {}; }
     // The running output stopped, or start_output would now open another one.
     virtual bool output_moved() { return false; }
     // Moves the current output's system volume knob, 0 to 1, and returns where

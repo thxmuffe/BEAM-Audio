@@ -625,6 +625,8 @@ struct Engine {
                 // Output-callback gaps and other incidents that belong to no one stream.
                 out["engine_incidents"] = diagnostics.snapshot();
             });
+            // How far the mix is turned down for the streams that play now.
+            if (out_rate.load()) out["mix_gain_cdb"] = std::lround(2000.0 * std::log10(output_gain.load()));
             return out;
         }
         if (op == "status") return status();
@@ -1040,7 +1042,7 @@ struct Device {
         if (op == "choose_output") {  // the Device's, not one Session's
             io.shell.choose_output(c.at("output").get<std::string>());
             follow_output();
-            return json::object();
+            return {{"default", io.shell.default_output()}};
         }
         std::atomic<Engine *> *free_slot = nullptr;
         std::atomic<Engine *> *found = nullptr;

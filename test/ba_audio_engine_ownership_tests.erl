@@ -67,6 +67,13 @@ chosen_speaker_reaches_the_engine_test() ->
         receive {_,{audio_event,#{op := <<"hello">>}}} -> ok after 0 -> error(hello_not_delivered) end,
         {noreply,_}=Get(#{event => <<"outputs_changed">>}),
         ?assertEqual(Mine,Sent()),
+        %% The first default is only learned; a changed one replaces the choice.
+        Reply=fun(D,S) -> ba_audio_device:handle_info({tcp,Port,term_to_binary(#{op => <<"choose_output">>,event => <<"ok">>,context => 0,default => D})},S) end,
+        {noreply,S1}=Reply(<<"desk">>,#{kind => loopback,port => Port,clients => #{}}),
+        {noreply,S1}=Reply(<<"desk">>,S1),{noreply,S1}=Reply(<<>>,S1),
+        ?assertEqual({error,timeout},gen_tcp:recv(Engine,0,50)),
+        {noreply,_}=Reply(<<"tv">>,S1),
+        ?assertEqual(Mine#{output := <<>>},Sent()),
         {noreply,_}=Get(#{op => <<"choose_output">>,event => <<"error">>,error => <<"busy">>,context => 0}),
         receive choose_speaker -> ok after 1500 -> error(not_tried_again) end
     after ets:delete(ba_settings) end,

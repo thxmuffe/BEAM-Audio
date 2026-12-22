@@ -386,6 +386,9 @@ class MacShell final : public ba::Shell {
         }
     }
     void choose_output(const std::string &id) override { chosen_ = id; }
+    std::string default_output() override {
+        return device_uid(property<AudioObjectID>(kAudioObjectSystemObject, kAudioHardwarePropertyDefaultOutputDevice));
+    }
     bool output_moved() override { return target() != opened_; }
 
     uint32_t device_channels(bool input) const override {

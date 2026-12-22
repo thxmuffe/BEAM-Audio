@@ -88,11 +88,11 @@ handle_call(_,_,S) -> {reply,{error,unsupported},S}.
 %% Device's knob is there: an iPhone moves it only while the app is in front.
 %% Meanwhile the request shows under the bell. Once there, the knob is the
 %% user's again. The engine may be slow, so another process asks it.
-follow_volume(#{round := Round,from := From,volume := V}) ->
+follow_volume(#{round := Round,from := From,volume := V}=R) ->
     Handler=self(),
     _=ba_session_scope:spawn(fun() ->
         Result=maybe
-            ok ?= ba_requests:approve(calibrate_speaker,From),
+            ok ?= case R of #{asked := true} -> ok;_ -> ba_requests:approve(calibrate_speaker,From) end,
             {ok,E} ?= ba_audio_engine:ensure(),
             {ok,#{volume := Now}} ?= try ba_audio_engine:command(E,#{op => output_volume,volume => V/100})
                                      catch exit:_ -> {error,engine_unavailable} end,
@@ -103,6 +103,10 @@ follow_volume(#{round := Round,from := From,volume := V}) ->
 volume_followed(Result,#{round := Round,from := From,volume := V,tries := Tries,until := Until}=R,S) ->
     Late=erlang:monotonic_time(millisecond)>=Until,
     case Result of
+        _ when is_map_key(asked,R),(Result=:=set orelse Result=:=no_knob orelse Late) ->
+            ba_config_request:report(From,{<<"volume">>,V},case Result of set -> done;no_knob -> no_volume_control;_ -> failed end),
+            ba_device_config:volume_request(none),
+            maps:remove(volume_request,S);
         _ when Result=:=set;Result=:=no_knob;Result=:={error,refused};Result=:={error,declined};Late ->
             [ba_chat:notice(calibration,maps:get(id,ba_session:published_status()),
                 iolist_to_binary(["volume is ",integer_to_list(V),"%, as the calibration's starter asked."]),info) || Result=:=set],
@@ -160,6 +164,11 @@ handle_cast({calibration_volume,From,#{<<"round">> := Round,<<"volume">> := V}},
             {noreply,S#{calibration_heard => Round,volume_request => #{round => Round,from => From,volume => V,tries => 0,
                                             until => erlang:monotonic_time(millisecond)+3600000}}}
     end;
+%% The same for a host's /volume, which this Device's user has allowed.
+handle_cast({asked_volume,From,V,Id},S) ->
+    self() ! {follow_volume,Id},
+    {noreply,S#{volume_request => #{round => Id,from => From,volume => V,tries => 0,asked => true,
+                                    until => erlang:monotonic_time(millisecond)+3600000}}};
 %% A result of a round this Device heard start. It has had 30 s to give its own.
 handle_cast({calibration_loudness,Round},S) ->
     [erlang:send_after(30000,self(),{calibration_missed,Round}) || maps:get(calibration_heard,S,none)=:=Round],

@@ -13,7 +13,8 @@ attach(Target,Opts) ->
 send(Pid,Command) -> gen_server:cast(Pid,{command,self(),Command}).
 detach(Pid) -> gen_server:cast(Pid,{detach,self()}).
 %% The speaker this Device plays on: an output's ID, or <<>> to follow the OS
-%% default. Kept across restarts. <<"ios">> only opens the iPhone's own list.
+%% default. Kept across restarts, until the person changes the OS default: the
+%% newest choice wins, wherever it was made. <<"ios">> only opens the iPhone's own list.
 speaker() -> ba_settings:get(speaker_output,<<>>).
 choose_speaker(Id) when is_binary(Id) ->
     [ok=ba_settings:put(speaker_output,Id) || Id=/= <<"ios">>],
@@ -71,7 +72,14 @@ route(#{op := <<"choose_output">>,event := <<"error">>,error := Reason},S) ->
     logger:info("Speaker not opened: ~ts; trying again",[Reason]),
     erlang:send_after(1000,self(),choose_speaker),
     {noreply,S};
-route(#{op := <<"choose_output">>},S) -> {noreply,S};
+route(#{op := <<"choose_output">>}=Event,S) ->
+    case {maps:get(default,Event,<<>>),maps:get(default,S,<<>>)} of
+        {<<>>,_} -> {noreply,S};
+        {New,Old} when Old=:=New;Old=:= <<>> -> {noreply,S#{default => New}};
+        {New,_} ->
+            ok=ba_settings:put(speaker_output,<<>>),
+            choose(<<>>,S#{default => New})
+    end;
 route(#{context := _}=Event,S) -> deliver(Event,S);
 route(#{event := Name}=Event,#{clients := Clients}=S)
         when Name=:=<<"audio_notice">>;Name=:=<<"capture_output_changed">> ->
