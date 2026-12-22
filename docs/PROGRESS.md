@@ -1,5 +1,15 @@
 # Current implementation and validation
 
+## A Device never plays its own microphone — 2026-12-22
+
+An on-air Device plays its own system audio, but its own microphone would feed
+back through its speaker. Nothing opened such a speaker before; now the engine
+also refuses one, whoever asks. Other Devices still play that microphone, so one
+in the same room can cause feedback through the air.
+
+Checked: capture unit tests, and an engine whose synth stream was marked as a
+microphone: it refused its own speaker while another engine played the stream.
+
 ## Reception is Erlang only — 2026-12-22
 
 The Elixir layer on Phoenix is gone; `ba_reception_service` and

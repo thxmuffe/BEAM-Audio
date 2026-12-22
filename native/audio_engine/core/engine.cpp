@@ -661,6 +661,9 @@ struct Engine {
         json c = command;
         c["recovery_fraction"] = recovery_fraction;
         const uint32_t ssrc = c.at("ssrc");
+        // System audio is muted while captured, so its own copy replaces it. A
+        // microphone hears this speaker: playing it back would be feedback.
+        if (Sender *own = find_sender(ssrc); own && own->microphone()) fail("a Device never plays its own microphone");
         const std::string owner = c.value("owner", std::string());
         for (auto &slot : receivers)
             if (Receiver *p = slot.load(); p && p->ssrc() == ssrc) {

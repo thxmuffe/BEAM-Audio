@@ -103,6 +103,20 @@ stop_ends_synth_test() ->
         exit(Engine,kill)
     end.
 
+%% A Device plays its own system audio, never its own microphone (feedback).
+own_microphone_is_never_played_test() ->
+    Parent=self(),
+    Engine=spawn(fun Loop() -> receive {'$gen_call',From,{command,C}} -> Parent ! {command,C},gen_server:reply(From,{ok,#{}}),Loop() end end),
+    S=#{kind => microphone,state => running,engine => Engine,ssrc => 123,rate => 48000,key => <<>>,peers => #{}},
+    try
+        ?assertEqual({reply,ok,S},ba_audio_capture:handle_call({speaker,true},undefined,S)),
+        %% Not even if something else asked for it.
+        Asked=S#{speaker_wanted => true},
+        ?assertEqual({noreply,Asked#{started => true}},
+                     ba_audio_capture:handle_info({ba_audio_engine,Engine,#{event => <<"capture_started">>}},Asked)),
+        receive {command,C} -> error({engine_asked,C}) after 100 -> ok end
+    after exit(Engine,kill) end.
+
 %% A new default output ends the system capture without an error, so the audio
 %% Worker (told by the notification) starts the next one. A microphone goes on.
 output_change_stops_only_the_system_capture_test() ->

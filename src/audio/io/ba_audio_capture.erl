@@ -215,7 +215,8 @@ stop_capture_result(#{state := State,engine := Engine}=S0) when State=:=running;
 stop_capture_result(#{state := error}=S) -> {ok,maps:remove(error,(clear(S))#{state := stopped})};
 stop_capture_result(S) -> {ok,S}.
 %% An on-air Device with its speaker on plays its own broadcast through the
-%% normal receive buffer at Session time.
+%% normal receive buffer at Session time. Never its own microphone: the speaker
+%% would feed it (the engine refuses that too).
 maybe_start_speaker(#{kind := broadcast,state := running,started := true,speaker_wanted := true,
         engine := Engine,ssrc := Ssrc,rate := Rate,key := Key}=S)
         when not is_map_key(speaker_open,S),not is_map_key(speaker_request,S) ->
