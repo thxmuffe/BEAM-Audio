@@ -7,7 +7,7 @@ for reproducible checks.
 ## Standalone core and product builds — proposed 2026-12-23
 
 Keep the existing audio validation work below. For the repository split,
-finish separating shared markup, styles and Session controls, then publish the
+separate Session actions and shell navigation next, then publish the
 reviewed shared shell and minimal browser UI beside the Cowboy service.
 Verify create, join, share, manual approval and playback without a sibling
 checkout. Separate core tests from the combined product catalog next.

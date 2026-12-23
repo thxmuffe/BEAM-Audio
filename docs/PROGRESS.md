@@ -3,8 +3,10 @@
 ## Product WebApp extraction started — 2026-12-23
 
 Main and Share page handlers and shared control helpers are separate
-product modules. The shell, markup and Session lists remain shared in
-the product. No core UI transfer, platform build or live browser check yet.
+product modules. Session list rendering, the join dialog, Share markup
+and page-specific CSS are now separate from the product shell. The product
+still owns Home copy, navigation and Session actions. No core UI transfer,
+platform build or live browser check yet.
 
 ## Repository boundary review — 2026-12-23
 
