@@ -37,10 +37,10 @@ In this order; each is its own step. Details are in AVOIN's
    which the product page links to.
 3. Decide the product's name, domain and final bundle IDs, before anyone else
    installs the apps. Move the test Devices to a new Session.
-4. Release build for iPhone (it is still a Debug build), then subscriptions
+4. Subscriptions (they work in Xcode's simulated store)
    tested in TestFlight and one real App Store purchase.
-5. Release checks: privacy notice against the real data flows (AI providers,
-   Render and Azure logs), licence notices in the apps, store privacy forms.
+5. Release checks: the relay's log and its final host, encryption export answer,
+   libdwarf's LGPL terms in the macOS and Linux engines.
 6. Problem reports from the app (below), before a wider test group.
 7. Google Play. There is no Android app yet, only the runtime build; the app, its
    audio adapter and Play Billing come first.

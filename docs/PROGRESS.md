@@ -1,5 +1,26 @@
 # Current implementation and validation
 
+## Library licences kept with the engine build (2026-12-23)
+
+`prepare-engine-deps.py` writes each engine library's licence to
+`builds/intermediates/engine-deps/licences/`, so that an app that links them can
+show them. Checked with the iOS platform on a Mac.
+
+## Settings remembered under Strict, and audio paused in place (2026-12-23)
+
+`preset` takes `keep`, which remembers the present settings, also over a restart;
+the preset `kept` restores them once. Without `keep` presets work as before.
+
+`audio_lifecycle` now suspends or resumes this Device's audio in every Session,
+not only the current one, and an app's page may call it. The Device stays a member.
+An app can use both for a limited mode.
+
+The web UI's Share and Join accept a web address that carries an invitation after `#`.
+
+Checked: 599 unit tests, and `cli-audio-pause-integration.py`: a paused listener
+stays a member while the others play on, a paused source goes silent, both resume.
+Several Sessions at once were not tried.
+
 ## Links between different defaults, and Automatic after a handover (2026-12-23)
 
 An invitation without a Reception address now always means

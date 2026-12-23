@@ -46,8 +46,7 @@ file_log() ->
 
 %% An embedded host can call request/1 without emulating terminal I/O.
 %% The single gate for app windows: the page's commands (ba_device_api's list)
-%% and those the native host itself sends (network_changed, audio_lifecycle,
-%% view_active).
+%% and those the native host itself sends (network_changed, view_active).
 request(JSON) when is_binary(JSON) ->
     Request=try json:decode(JSON) catch _:_ -> #{} end,
     case Request of

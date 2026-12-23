@@ -72,6 +72,16 @@ def fetch(name, url, sha256):
     return archive
 
 
+def licence(name, archive):
+    """Keep the library's licence: an app that links the library must show it."""
+    with tarfile.open(archive) as tar:
+        (text,) = [m for m in tar.getmembers() if m.name.count("/") == 1
+                   and m.name.split("/")[1] in ("LICENSE", "LICENSE.MIT", "COPYING", "COPYING.Xiph")]
+        folder = BASE / "licences"
+        folder.mkdir(exist_ok=True)
+        (folder / f"{name}.txt").write_bytes(tar.extractfile(text).read())
+
+
 def build(name, archive, options, platform, prefix):
     stamp = prefix / f".{name}-{archive.name}.built"
     if stamp.exists():
@@ -109,7 +119,9 @@ def main():
     DOWNLOADS.mkdir(parents=True, exist_ok=True)
     prefix.mkdir(parents=True, exist_ok=True)
     for name, (url, sha256, options) in SOURCES.items():
-        build(name, fetch(name, url, sha256), options, platform, prefix)
+        archive = fetch(name, url, sha256)
+        licence(name, archive)
+        build(name, archive, options, platform, prefix)
     # The installed libraries are all that later steps use.
     for folder in ("src", "work"):
         shutil.rmtree(BASE / folder, ignore_errors=True)

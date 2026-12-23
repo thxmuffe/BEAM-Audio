@@ -103,7 +103,8 @@ commands() -> [
     {auto_accept,window,action,<<"Accept requests without asking.">>,[{<<"enabled">>,<<"boolean">>,required,<<"On or off.">>}]},
     {auto_grant,window,action,<<"Grant privilege requests without asking.">>,[{<<"enabled">>,<<"boolean">>,required,<<"On or off.">>}]},
     {preset,window,action,<<"Apply a settings preset.">>,
-        [{<<"name">>,<<"string">>,required,<<"friendly, tight or advanced.">>}]},
+        [{<<"name">>,<<"string">>,required,<<"friendly, tight, advanced, or kept: the settings remembered by keep.">>},
+         {<<"keep">>,<<"boolean">>,optional,<<"Remember the present settings, for a later kept.">>}]},
     {undo,window,action,<<"Undo the last settings change.">>,[]},
     {redo,window,action,<<"Redo the last undone settings change.">>,[]},
     {debug,window,action,<<"Show or hide debug lines in Chat; without enabled, read it.">>,[{<<"enabled">>,<<"boolean">>,optional,<<"On or off.">>}]},
@@ -131,8 +132,8 @@ commands() -> [
     %% ---- The app's native host
     {network_changed,host,action,<<"The network changed; reconnect where a path is stale.">>,
         [{<<"details">>,<<"object">>,optional,<<"What changed, as the platform reports it.">>}]},
-    {audio_lifecycle,host,action,<<"The app went to the background or came back: suspend or resume audio.">>,
-        [{<<"active">>,<<"boolean">>,required,<<"In the foreground.">>}]},
+    {audio_lifecycle,window,action,<<"Suspend or resume this Device's audio in every Session; it stays a member.">>,
+        [{<<"active">>,<<"boolean">>,required,<<"false suspends, true resumes.">>}]},
     {audio_engine_refresh,host,action,<<"The host restarted its audio engine; attach the streams again.">>,
         [{<<"broadcast_running">>,<<"boolean">>,optional,<<"false: the broadcast capture could not restart.">>}]},
     %% ---- The CLI only
@@ -322,10 +323,12 @@ command(auto_accept,#{<<"enabled">> := Enabled}=R) when is_boolean(Enabled) ->
 command(auto_grant,#{<<"enabled">> := Enabled}=R) when is_boolean(Enabled) ->
     ba_device_config:auto_grant(Enabled,config_options(R));
 command(preset,#{<<"name">> := Name}=R) ->
+    Keep=maps:get(<<"keep">>,R,false)=:=true,
     case Name of
-        <<"friendly">> -> ba_device_config:preset(friendly,config_options(R));
-        <<"tight">> -> ba_device_config:preset(tight,config_options(R));
+        <<"friendly">> -> ba_device_config:preset(friendly,(config_options(R))#{keep => Keep});
+        <<"tight">> -> ba_device_config:preset(tight,(config_options(R))#{keep => Keep});
         <<"advanced">> -> ba_device_config:preset(advanced,config_options(R));
+        <<"kept">> -> ba_device_config:preset(kept,config_options(R));
         _ -> {error,<<"Unknown preset.">>}
     end;
 command(undo,R) -> ba_device_config:undo(config_options(R));
@@ -392,11 +395,7 @@ command(network_changed,R) ->
 command(audio_lifecycle,#{<<"active">> := Active}) when is_boolean(Active) ->
     ba_trace:emit(<<"audio_lifecycle_changed">>,#{stage => <<"control">>,value => case Active of true -> 1;false -> 0 end}),
     application:set_env(ba_device,audio_suspended,not Active),
-    case ba_session_scope:whereis(ba_stream_host) of
-        undefined -> ok;
-        _ when Active -> ba_stream_host:resume();
-        _ -> ba_stream_host:suspend()
-    end,
+    [ok=gen_server:call(P,case Active of true -> resume;false -> suspend end) || P <- ba_session_scope:all(ba_stream_host)],
     ba_published_state:notify(audio_changed);
 command(audio_engine_refresh,R) ->
     case maps:get(<<"broadcast_running">>,R,true) of

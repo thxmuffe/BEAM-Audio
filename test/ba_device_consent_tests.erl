@@ -44,6 +44,18 @@ presets_test() ->
         ok=ba_device_config:preset(friendly,#{expected_revision => maps:get(revision,Snap()),request_id => <<"mixed">>}),
         ?assertEqual(friendly,maps:get(preset,Snap())),?assertEqual(always,Pol(microphone)),?assertEqual(always,Pol(speaker)),
         ?assertEqual({error,invalid_configuration},ba_device_config:preset(nope,#{})),
+        %% Strict for a while: keep remembers the settings, also over a restart, and kept restores them once.
+        ok=ba_device_config:preset(kept,#{}),?assertEqual(friendly,maps:get(preset,Snap())),
+        ok=ba_device_config:policy(location,no,#{}),ok=ba_device_config:auto_accept(false,#{}),
+        ok=ba_device_config:policy(speaker,always,#{}),ok=ba_device_config:policy(microphone,ask,#{}),
+        View=fun() -> maps:with([policies,auto_accept,auto_grant,preset],Snap()) end,Mine=View(),
+        ok=ba_device_config:preset(tight,#{keep => true}),
+        ?assertEqual(tight,maps:get(preset,Snap())),?assertEqual(ask,Pol(speaker)),?assertNot(ba_device_permission:allowed(playback)),
+        Strict=whereis(ba_device_config),ok=gen_server:stop(Strict,shutdown,5000),
+        (fun Back(0) -> error(not_restarted);Back(N) -> case whereis(ba_device_config) of P when is_pid(P),P=/=Strict -> ok;_ -> receive after 10 -> Back(N-1) end end end)(100),
+        ?assertEqual(tight,maps:get(preset,Snap())),
+        ok=ba_device_config:preset(kept,#{}),?assertEqual(Mine,View()),?assert(ba_device_permission:allowed(playback)),
+        ok=ba_device_config:preset(tight,#{}),ok=ba_device_config:preset(kept,#{}),?assertEqual(tight,maps:get(preset,Snap())),
         %% It survives a restart.
         ok=ba_device_config:preset(friendly,#{}),Running=whereis(ba_device_config),ok=gen_server:stop(Running,shutdown,5000),
         (fun Wait(0) -> error(not_restarted);Wait(N) -> case whereis(ba_device_config) of P when is_pid(P),P=/=Running -> ok;_ -> receive after 10 -> Wait(N-1) end end end)(100),

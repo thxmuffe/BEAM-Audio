@@ -126,10 +126,15 @@ init([]) ->
         states => [#{label => <<"Initial audio settings">>,config => Consent,time_ms => erlang:system_time(millisecond)}]},
     ok=validate(S),
     Restored=S#{choices => Choices,auto_accept => maps:get(auto_accept,Gates,false),auto_grant => maps:get(auto_grant,Gates,false),preset => maps:get(preset,Gates,advanced)},
-    _=save_gates(Restored),
-    publish(Restored),publish_view(Restored),changed(),{ok,Restored#{permission_registry => whereis(ba_permission_pg)}}.
+    Kept=maps:merge(Restored,maps:with([kept],Gates)),
+    _=save_gates(Kept),
+    publish(Kept),publish_view(Kept),changed(),{ok,Kept#{permission_registry => whereis(ba_permission_pg)}}.
 %% Only well-formed choices are read back; anything else is dropped.
 read_gates(Saved) when is_map(Saved) ->
+    Gates=read_values(Saved),
+    case Saved of #{kept := K} when is_map(K) -> Gates#{kept => read_values(K)};_ -> Gates end;
+read_gates(_) -> #{}.
+read_values(Saved) ->
     Choices=maps:filter(fun(K,V) -> lists:member(K,?PROTECTED++?ANSWERS) andalso
         (lists:member(V,[always,no]) orelse (V=:=ask andalso lists:member(K,?LIVE))) end,
                         case maps:get(choices,Saved,#{}) of C when is_map(C) -> C;_ -> #{} end),
@@ -141,10 +146,9 @@ read_gates(Saved) when is_map(Saved) ->
         tight -> (maps:merge(Base,preset_values(tight)))#{preset => tight,
             choices => maps:merge(maps:with([playback_control],Choices),maps:get(choices,preset_values(tight)))};
         P -> case lists:member(P,?PRESETS) of true -> Base#{preset => P};false -> Base end
-    end;
-read_gates(_) -> #{}.
+    end.
 %% Written to the settings after every change to a standing choice.
-save_gates(S) -> ok=ba_settings:put(automation,maps:with([choices,auto_accept,auto_grant,preset],S)),S.
+save_gates(S) -> ok=ba_settings:put(automation,maps:with([choices,auto_accept,auto_grant,preset,kept],S)),S.
 validate(#{format := 1,revision := R,cursor := C,seen := Seen,states := States}) ->
     true=is_integer(R) andalso R>=0,true=is_list(States) andalso length(States)>0 andalso length(States)=< ?LIMIT+1,
     true=is_integer(C) andalso C>=0 andalso C<length(States),true=is_list(Seen) andalso length(Seen)=< ?LIMIT,
@@ -251,31 +255,24 @@ on_call({auto_accept,Enabled,Options},From,S) when is_boolean(Enabled) ->
 %% A preset writes its values as one change (grants first go through the same stop
 %% barrier as any other); advanced only marks the choice and changes nothing.
 on_call({preset,advanced,_},_,S) -> {reply,ok,save_gates(S#{preset => advanced})};
+%% The settings remembered by a preset applied with keep; without any, nothing changes.
+on_call({preset,kept,Options},From,S) ->
+    case S of
+        #{kept := V} ->
+            case apply_values(V,Options,From,S) of
+                {reply,ok,Next} -> {reply,ok,save_gates(maps:remove(kept,Next))};
+                Other -> Other
+            end;
+        _ -> {reply,ok,S}
+    end;
 on_call({preset,Name,Options},From,S) ->
     case lists:member(Name,?PRESETS) of
         false -> {reply,{error,invalid_configuration},S};
         true ->
-            V=preset_values(Name),Auto=maps:get(auto_accept,V),Before=maps:get(choices,S,#{}),
-            Choices=maps:merge(maps:with([playback_control],Before),maps:get(choices,V)),
-            Patch=preset_patch(V#{choices => Choices}),
-            %% Approving the microphone never opens it, even if its button was left on.
-            _=[ba_settings:put(mic_live,false) || not maps:get(microphone,current(S),false)],
-            %% The barrier takes stops and grants as separate changes: stop first.
-            Stops=maps:filter(fun(K,On) -> not On andalso maps:get(K,current(S),false) end,Patch),
-            Step=case map_size(Stops) of
-                0 -> {reply,ok,S};
-                _ -> on_call({edit,Stops,maps:remove(request_id,Options)},From,S)
-            end,
-            Again=fun(S1) -> case maps:is_key(expected_revision,Options) of
-                true -> Options#{expected_revision => maps:get(revision,S1)};false -> Options end end,
-            case Step of
-                {reply,ok,S1} ->
-                    case on_call({edit,Patch,Again(S1)},From,S1) of
-                        {reply,ok,Next} -> {reply,ok,save_gates(Next#{auto_accept => Auto,auto_grant => maps:get(auto_grant,V),choices => Choices,preset => Name})};
-                        Other -> Other
-                    end;
-                Other -> Other
-            end
+            V=preset_values(Name),
+            Choices=maps:merge(maps:with([playback_control],maps:get(choices,S,#{})),maps:get(choices,V)),
+            Kept=case maps:get(keep,Options,false) of true -> S#{kept => settings(S)};false -> S end,
+            apply_values(V#{preset => Name,choices => Choices},maps:remove(keep,Options),From,Kept)
     end;
 %% always is the standing grant; ask and no both keep the grant OFF. Nothing
 %% here approves a request: ask only records that the user wants to be asked.
@@ -439,6 +436,33 @@ pending_request(Key,From,S) ->
             end
     end.
 
+%% One change: grants first go through the same stop barrier as any other.
+apply_values(#{choices := Choices}=V,Options,From,S) ->
+    Patch=preset_patch(V),
+    %% Approving the microphone never opens it, even if its button was left on.
+    _=[ba_settings:put(mic_live,false) || not maps:get(microphone,current(S),false)],
+    %% The barrier takes stops and grants as separate changes: stop first.
+    Stops=maps:filter(fun(K,On) -> not On andalso maps:get(K,current(S),false) end,Patch),
+    Step=case map_size(Stops) of
+        0 -> {reply,ok,S};
+        _ -> on_call({edit,Stops,maps:remove(request_id,Options)},From,S)
+    end,
+    Again=fun(S1) -> case maps:is_key(expected_revision,Options) of
+        true -> Options#{expected_revision => maps:get(revision,S1)};false -> Options end end,
+    case Step of
+        {reply,ok,S1} ->
+            case on_call({edit,Patch,Again(S1)},From,S1) of
+                {reply,ok,Next} -> {reply,ok,save_gates(Next#{auto_accept => maps:get(auto_accept,V),auto_grant => maps:get(auto_grant,V),choices => Choices,preset => maps:get(preset,V)})};
+                Other -> Other
+            end;
+        Other -> Other
+    end.
+%% The user's own settings as they now are, grants made another way included.
+settings(S) ->
+    Now=maps:from_list([{K,policy_of(K,S)} || K <- ?PROTECTED++?ANSWERS]),
+    Stored=maps:get(choices,S,#{}),
+    maps:merge(maps:with([auto_accept,auto_grant,preset],S),
+               #{choices => maps:filter(fun(K,V) -> V=/=ask orelse maps:is_key(K,Stored) end,Now)}).
 auto(S) -> maps:get(auto_accept,S,false).
 stored(Key,S) -> maps:get(Key,maps:get(choices,S,#{}),ask).
 %% The user's own choice for one item. A grant made or taken another way
