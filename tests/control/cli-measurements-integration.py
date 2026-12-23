@@ -24,6 +24,8 @@ with tempfile.TemporaryDirectory(ignore_cleanup_errors=True, prefix="ba-measurem
     def run(*args, code=0):
         done = subprocess.run([str(CLI), *args], env=env, cwd=ROOT, capture_output=True, text=True, timeout=40)
         assert done.returncode == code, (args[:3], done.stdout, done.stderr)
+        if code == 0 and "--all-pages" in args:
+            return [json.loads(line) for line in done.stdout.splitlines()]
         return json.loads(done.stdout if code == 0 else done.stderr)
 
     def call(name, method, **kw):
@@ -40,6 +42,7 @@ with tempfile.TemporaryDirectory(ignore_cleanup_errors=True, prefix="ba-measurem
         call("measured", "policy", key="inspect", value="always")
         assert measure()["state"] == "not_started"
         first = measure("--start", "--interval", "25")
+        assert "Stop" in measure("--read", "--all-pages", code=2)["error"]
         marker = {"frequency_hz": 1000, "description": "calibration reference 🎵"}
         measure("--record", "--name", "calibration.reference", "--value", json.dumps(marker, ensure_ascii=False))
         invitation = call("measured", "invitation")["result"]
@@ -93,13 +96,10 @@ with tempfile.TemporaryDirectory(ignore_cleanup_errors=True, prefix="ba-measurem
         stopped = measure("--stop")
         assert stopped["state"] == "stopped"
         count = stopped["runs"][0]["records"]
-        rows, after = [], 0
-        while True:
-            page = measure("--read", "--run", first["id"], "--after", str(after), "--limit", "20")
-            rows.extend(page["records"])
-            after = page["next"]
-            if page["eof"]:
-                break
+        pages = measure("--read", "--run", first["id"], "--limit", "20", "--all-pages")
+        assert len(pages) > 1 and pages[-1]["eof"]
+        assert all(not p["eof"] and len(p["records"]) == 20 for p in pages[:-1])
+        rows = [row for page in pages for row in page["records"]]
         assert len(rows) == count
         assert [r["sequence"] for r in rows] == list(range(1, count + 1))
         assert any(r["name"] == "calibration.reference" and r["value"] == marker for r in rows)

@@ -393,7 +393,9 @@ publish(S) ->
     T=maps:map(fun(K,V) -> case maps:get(K,Previous,undefined)=:=V of
         true -> maps:get(K,Tokens,make_ref());false -> make_ref() end end,C),
     ets:insert(?MODULE,{permissions,C,T,whereis(ba_permission_pg)}),ok.
-changed() -> ba_published_state:notify_all(audio_changed).
+%% Told after this call: its new view is published by then, so whoever reacts
+%% (the audio Worker) never reads the old consent.
+changed() -> self() ! changed,ok.
 history_allowed(Old,New) ->
     not lists:any(fun(K) -> maps:get(K,New,false) andalso not maps:get(K,Old,false) end,?PROTECTED).
 %% Protected resources require an installed consent flag; an automation switch
@@ -491,6 +493,7 @@ handle_cast({volume_request,Request},S) ->
         _ -> Next=S#{volume_request => Request},publish_view(Next),changed(),{noreply,Next}
     end;
 handle_cast(_,S) -> {noreply,S}.
+handle_info(changed,S) -> ba_published_state:notify_all(audio_changed),{noreply,S};
 handle_info(_,S) -> {noreply,S}.
 format_status(Status) -> maps:map(fun(state,S) -> maps:with([revision,cursor],S);(log,_) -> [];(_,_) -> redacted end,Status).
 

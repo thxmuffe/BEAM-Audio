@@ -33,7 +33,7 @@ commands() -> [
     {session_graph_watch,window,read,<<"Read the watched Session graph and renew the watch.">>,
         [{<<"interval_ms">>,<<"integer">>,required,<<"How often Devices report.">>},
          {<<"lease_ms">>,<<"integer">>,required,<<"How long the watch lasts, up to 120000.">>}]},
-    {measurements,window,read,<<"This Device's live measurements (needs Inspect allowed here).">>,
+    {measurements,window,action,<<"Live measurements. Status is read-only. Start and stop require the owner. Inspect approval applies.">>,
         [{<<"action">>,<<"string">>,optional,<<"status (default), start or stop.">>},
          {<<"interval_ms">>,<<"integer">>,optional,<<"Sampling interval for start.">>}]},
     {audio_diagnostics,window,read,<<"Audio diagnostic options and readings.">>,

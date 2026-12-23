@@ -5,6 +5,7 @@ export REBAR_CACHE_DIR="$ROOT/builds/intermediates/rebar-cache"
 cd "$ROOT"
 rebar3 compile
 mkdir -p "$ROOT/builds/CLI" "$ROOT/builds/intermediates/CLI/ModuleCache"
+if [ "$(uname -s)" = Darwin ]; then bash "$ROOT/src/cli/build-keychain.sh"; fi
 # Audio runs in the native engine (pinned libraries, built under builds/).
 bash "$ROOT/scripts/platforms/macOS/build-engine.sh"
 # The master settings every Device starts from (README: "Settings file").

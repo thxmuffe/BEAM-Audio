@@ -20,13 +20,11 @@ private_question_test() ->
                         {<<"inspect">>,#{<<"device">> => <<"phone">>,<<"log">> => <<"runtime.log">>}}]],
     Parent=self(),
     Device=fun(#{<<"method">> := <<"assistant_tool">>,<<"call">> :=
-                 #{<<"owner">> := false,<<"arguments">> := #{<<"method">> := Method,<<"params">> := Params}}}) ->
-        Parent ! {read,Method},
+                 #{<<"owner">> := Owner,<<"arguments">> := #{<<"method">> := Method,<<"params">> := Params}}}) ->
+        Parent ! {read,Method,Owner},
         Data=case {Method,Params} of
             {<<"snapshot">>,_} -> #{<<"devices">> => [<<"iPhone">>],<<"contacts">> => <<"SECRET">>,<<"messages">> => <<"SECRET">>};
-            {<<"inspect">>,#{<<"offset">> := 808,<<"version">> := <<"v">>}} ->
-                #{<<"data">> => base64:encode(<<"badmatch SECRET">>)};
-            {<<"inspect">>,_} -> #{<<"size">> => 9000,<<"version">> => <<"v">>,<<"eof">> => false}
+            {<<"inspect">>,_} -> #{<<"errors">> => [#{<<"reason">> => <<"badmatch">>}],<<"data">> => <<"SECRET">>}
         end,
         #{<<"result">> => #{<<"ok">> => true,<<"result">> => Data}}
     end,
@@ -41,5 +39,5 @@ private_question_test() ->
             #{ok => true,text => <<"Done">>,tools => []}
     end,
     ?assertMatch(#{ok := true},ba_cli_ai:command(Text,fun() -> Device end,Provider)),
-    ?assertEqual([<<"snapshot">>,<<"inspect">>,<<"inspect">>],
-                 [M || {read,M} <- element(2,process_info(self(),messages))]).
+    ?assertEqual([{<<"snapshot">>,false},{<<"inspect">>,true}],
+                 [{M,O} || {read,M,O} <- element(2,process_info(self(),messages))]).

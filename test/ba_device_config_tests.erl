@@ -25,6 +25,25 @@ ask_requests_wait_for_this_devices_answer_test() -> fixture(fun(_) ->
     ?assertEqual({error,waiting_for_approval},ba_device_config:request(Key,<<"PEER">>))
 end).
 
+%% Whoever is told of a change reads the new consent, never the old one: the
+%% audio Worker would otherwise leave an allowed speaker off.
+a_change_is_readable_when_it_is_told_test() -> fixture(fun(_) ->
+    Test=self(),Tag=make_ref(),{ok,Groups}=pg:start_link(ba_published_state),
+    Reader=spawn_link(fun() ->
+        ok=pg:join(ba_published_state,{some_session,audio_changed},self()),Test ! {Tag,ready},
+        (fun Loop() -> receive {published_state,_,audio_changed,_} ->
+            Test ! {Tag,maps:get(speaker,ba_audio_controls:consent())},Loop() end end)()
+    end),
+    Told=fun() -> receive {Tag,Value} -> Value after 1000 -> nothing end end,
+    try
+        ready=Told(),
+        [begin
+            ok=ba_device_config:change(#{speaker => On},#{}),
+            ?assertEqual(On,Told())
+         end || _ <- lists:seq(1,100),On <- [true,false]]
+    after unlink(Reader),exit(Reader,kill),gen_server:stop(Groups) end
+end).
+
 %% Pressing the speaker or mic button takes it over (owner 2026-11-30): its
 %% choice becomes Ask and stays Ask while it plays; turning it on is consent.
 %% Always from Settings hands it back.

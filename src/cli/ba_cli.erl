@@ -122,6 +122,8 @@ spec(Root) ->
             #{name => start,long => "-start",action => {store,true},default => false},
             #{name => stop,long => "-stop",action => {store,true},default => false},
             #{name => read,long => "-read",action => {store,true},default => false},
+            #{name => all_pages,long => "-all-pages",action => {store,true},default => false,
+              help => "With read, emit one JSON page per line from a stopped run."},
             #{name => record,long => "-record",action => {store,true},default => false},
             #{name => interval,long => "-interval",type => {integer,[{min,1},{max,60000}]},default => 250,
               help => "Sampling interval in milliseconds."},

@@ -25,3 +25,23 @@ index_test() ->
     ?assertEqual(length(Methods),length(lists:usort(Methods))),
     #{<<"instructions">> := I,<<"tools">> := [_,_]}=ba_assistant_tools:spec(),
     [?assertNotEqual(nomatch,binary:match(I,<<"- ",M/binary," (">>)) || M <- Methods].
+
+measurement_changes_require_owner_test() ->
+    [?assertEqual({error,<<"owner_only">>},
+                  ba_assistant_tools:run(call(<<"measurements">>,#{<<"action">> => A},false)))
+     || A <- [<<"start">>,<<"stop">>]],
+    ?assertEqual({error,<<"owner_only">>},
+                 ba_assistant_tools:run(call(<<"inspect">>,#{<<"log">> => <<"runtime.log">>},false))).
+
+log_summary_test() ->
+    Params=#{<<"device">> => <<"phone">>,<<"log">> => <<"runtime.log">>},
+    Read=fun
+        (#{<<"offset">> := 808,<<"length">> := 8192,<<"version">> := <<"v">>}) ->
+            {ok,#{<<"data">> => base64:encode(<<"ba_media_session badmatch SECRET ba_media_session.erl:41">>)}};
+        (P) when P=:=Params -> {ok,#{<<"eof">> => false,<<"size">> => 9000,<<"version">> => <<"v">>}}
+    end,
+    Expected=#{<<"reason">> => <<"badmatch">>,<<"module">> => <<"ba_media_session">>,
+               <<"frames">> => [<<"ba_media_session.erl:41">>]},
+    ?assertEqual({ok,#{<<"errors">> => [Expected]}},ba_assistant_log:read(Params,Read)),
+    ?assertEqual({error,<<"refused">>},ba_assistant_log:read(Params,fun(_) -> {error,<<"refused">>} end)),
+    ?assertEqual({error,<<"unsupported_log">>},ba_assistant_log:read(Params#{<<"log">> := <<"other">>},Read)).

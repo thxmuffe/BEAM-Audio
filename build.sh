@@ -73,6 +73,7 @@ export REBAR_CACHE_DIR="$ROOT/builds/intermediates/rebar-cache"
 export PATH="$ROOT/scripts/build-tools:$PATH"
 (cd "$ROOT" && rebar3 compile)
 cli_settings
+if [ "$PLATFORM" = Darwin ]; then bash "$ROOT/src/cli/build-keychain.sh"; fi
 if [ "$PLATFORM" = Darwin ] || [ "$CORE" = true ]; then
   bash "$ROOT/services/reception/build.sh"
 fi

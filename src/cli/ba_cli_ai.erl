@@ -94,26 +94,18 @@ diagnose(#{<<"name">> := <<"device">>,<<"arguments">> := #{<<"method">> := M}=Ar
     catch _:_ -> #{error => <<"Diagnostic unavailable or refused.">>} end;
 diagnose(_,_,_) -> #{error => <<"Only Device diagnostics are available.">>}.
 
-read(<<"inspect">>=M,#{<<"log">> := Log,<<"device">> := Id},Request) ->
-    true=lists:member(Log,[<<"runtime.log">>,<<"runtime.log.0">>,<<"runtime.log.1">>,<<"runtime.log.2">>]),
-    P=#{<<"device">> => Id,<<"log">> => Log},
-    Chunk=case tool(M,P,Request) of
-        #{<<"eof">> := false,<<"size">> := Size,<<"version">> := V} ->
-            tool(M,P#{<<"offset">> => max(0,Size-ba_inspection:chunk_size()),<<"version">> => V},Request);
-        First -> First
-    end,
-    %% Only known error tags leave the host, never log lines or arguments.
-    LogBytes=base64:decode(maps:get(<<"data">>,Chunk)),
-    Tags=[<<"badmatch">>,<<"badarg">>,<<"badkey">>,<<"case_clause">>,<<"function_clause">>,
-          <<"noproc">>,<<"timeout">>,<<"underrun">>,<<"overrun">>,<<"device_unavailable">>],
-    #{recent_error_tags => [Tag || Tag <- Tags,binary:match(LogBytes,Tag)=/=nomatch]};
+read(<<"inspect">>=M,#{<<"log">> := _}=P,Request) ->
+    %% Older Devices may still return a raw chunk. Never pass it through.
+    #{<<"errors">> := Errors}=tool(M,P,Request),
+    #{errors => Errors};
 read(<<"snapshot">>=M,P,Request) ->
     maps:with([<<"device">>,<<"device_name">>,<<"devices">>,<<"live">>,<<"audio">>,<<"clock">>],
               tool(M,P,Request));
 read(M,P,Request) -> tool(M,P,Request).
 
 tool(Method,Params,Request) ->
-    Call=#{<<"name">> => <<"device">>,<<"owner">> => false,
+    PrivateLog=Method=:=<<"inspect">> andalso maps:is_key(<<"log">>,Params),
+    Call=#{<<"name">> => <<"device">>,<<"owner">> => PrivateLog,
            <<"arguments">> => #{<<"method">> => Method,<<"params">> => Params}},
     case Request(#{<<"method">> => <<"assistant_tool">>,<<"call">> => Call}) of
         #{<<"result">> := #{<<"ok">> := true,<<"result">> := Result}} -> Result;

@@ -1,5 +1,24 @@
 # Current implementation and validation
 
+## An allowed speaker stayed silent (2026-12-23)
+
+After a user allowed the speaker, sound often never started. The settings process
+told the audio Worker of a change before publishing it, so the Worker could read the
+old consent and leave the speaker off. It is now told after the new value is readable,
+for every setting. A unit test fails with the old order. In private Sessions of
+command-line Devices on one Mac, most guests got no sound before and all six did
+after. Not yet tried in the apps.
+
+## Assistant queue, diagnostic access and measurement export
+
+A waiting AI turn consumes new messages once. Cancellation holds the queue
+until the provider cancellation request ends. Only owner turns can change
+measurement recording. The assistant bridge summarizes Inspect log chunks
+for both Chat and CLI. Older raw chunk replies are discarded by both.
+The macOS build now compiles the Keychain helper. The gossip runner uses
+one CLI export per stopped recorder and processes one JSON page at a time.
+Regression cases added. Build and execution checks pending the owner's run.
+
 ## Current gossip measurements and local AI
 
 The opt-in gossip runner uses the built CLI and signed record fingerprints.

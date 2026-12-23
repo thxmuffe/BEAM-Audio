@@ -34,15 +34,16 @@ credential(Root,Provider,Value) ->
         undefined -> {"delete",none};
         _ -> {"set",base64:encode(Value)}
     end,
-    {Exe,Script}=case os:type() of
-        {unix,darwin} -> {"/usr/bin/swift","keychain.swift"};
-        {win32,_} -> {os:find_executable("python"),"credentials.py"};
-        _ -> {os:find_executable("python3"),"credentials.py"}
+    {Exe,Args}=case os:type() of
+        {unix,darwin} -> {filename:join([Root,"builds","CLI","ba_keychain"]),[]};
+        _ ->
+            Python=case os:type() of {win32,_} -> "python";_ -> "python3" end,
+            {os:find_executable(Python),[filename:join([Root,"src","cli","credentials.py"])]}
     end,
     try
         Port=open_port({spawn_executable,Exe},[binary,exit_status,use_stdio,hide,
             {env,ba_native_env:without_secrets()},
-            {args,[filename:join([Root,"src","cli",Script]),Op,Provider]}]),
+            {args,Args++[Op,Provider]}]),
         Input=:=none orelse port_command(Port,[Input,$\n]),
         case {Op,collect(Port,<<>>)} of
             {"get",{0,B}} when B=/=<<>> -> base64:decode(B);

@@ -67,13 +67,13 @@ local selection as `beamaudio list`. Use `--devicename` to remove ambiguity.
 Each question is private and independent. ChatGPT receives your question
 and can request up to eight rounds of read-only diagnostics. Results may
 include Device names, IDs, network information, timing and audio state.
-Inspect permissions apply. For runtime logs only a fixed set of error tags
-from the latest chunk is returned. Raw logs, Session chat and invitation
+Inspect permissions apply. Runtime log summaries contain only recognized error tags,
+BEAM Audio module names and source locations from a bounded chunk. Raw logs, Session chat and invitation
 links are excluded. Past events may not be recoverable. Questions typed
 as arguments may appear in your shell history. Never pass credentials.
 
 The CLI and the local WebApp it starts share a login under the current OS
-user, separate from native AVOIN. macOS uses Swift and Keychain. Linux
+user, separate from native AVOIN. On macOS the build compiles a Keychain helper in `builds/CLI/ba_keychain`. Linux
 requires Python 3 with keyring and a working Secret Service. Windows
 requires Python with keyring and Windows Credential Manager. There is no
 plaintext fallback. The full AVOIN WebApp also supports its existing
@@ -226,7 +226,12 @@ beamaudio measure record DEVICE --name calibration.reference --value '{"frequenc
 beamaudio measure stop DEVICE
 beamaudio measure read DEVICE
 beamaudio measure read DEVICE --run RUN_ID --after 100 --limit 100
+beamaudio measure read DEVICE --all-pages --limit 250
 ```
+
+For a stopped recording, `--all-pages` writes one JSON page per line.
+The first page selects the run. Subsequent pages keep its ID and advance
+the cursor. Without this option, read returns a single page as before.
 
 Default sources are `audio,clock,network,runtime`; select them with `--sources`.
 Intervals are milliseconds (default 250). The separate sampler follows a fixed

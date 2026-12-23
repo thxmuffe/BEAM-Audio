@@ -88,38 +88,40 @@ def trial(mode, count, seconds, home, port, clock, messages):
 
     def read(name):
         events[name] = []
-        after = 0
         totals = Counter()
-        while True:
-            page = measure(name, "--read", "--after", str(after), "--limit", "250")
-            for row in page["records"]:
-                if not start <= row["at_us"] < end:
-                    continue
-                value = row["value"]
-                if row["name"] == "sample" and isinstance(value.get("network"), dict):
-                    totals["samples"] += 1
-                if row["name"] == "network.send":
-                    totals["envelopes"] += 1
-                    totals["envelope_bytes"] += value["bytes"]
-                if row["name"] == "gossip.repair":
-                    totals["repair." + value["kind"]] += 1
-                    totals["repair.bytes"] += value["bytes"]
-                if row["name"] != "gossip.record":
-                    continue
-                topic = value["topic"]
-                action = value["action"]
-                if topic == "chat" and messages:
-                    if "fingerprint" not in value:
-                        raise RuntimeError("Rebuild BEAM Audio for per-record gossip measurements")
-                    events[name].append((value["fingerprint"], action, row["at_us"], value["copies"]))
-                totals[topic + "." + action] += value["copies"]
-                if action in ("published", "forwarded", "greeting"):
-                    totals[topic + ".bytes"] += value["bytes"]
-                    if action == "published":
-                        totals[topic + ".reports"] += 1
-            if page["eof"]:
-                return totals
-            after = page["next"]
+        # One CLI process per recorder. Keep memory bounded by a single JSON page.
+        args = [cli, "measure", "--devicename", name, "--read", "--all-pages", "--limit", "250"]
+        with tempfile.TemporaryFile() as output:
+            subprocess.run(args, env=env, cwd=ROOT, stdout=output, check=True, timeout=180)
+            output.seek(0)
+            for line in output:
+                page = json.loads(line)
+                for row in page["records"]:
+                    if not start <= row["at_us"] < end:
+                        continue
+                    value = row["value"]
+                    if row["name"] == "sample" and isinstance(value.get("network"), dict):
+                        totals["samples"] += 1
+                    if row["name"] == "network.send":
+                        totals["envelopes"] += 1
+                        totals["envelope_bytes"] += value["bytes"]
+                    if row["name"] == "gossip.repair":
+                        totals["repair." + value["kind"]] += 1
+                        totals["repair.bytes"] += value["bytes"]
+                    if row["name"] != "gossip.record":
+                        continue
+                    topic = value["topic"]
+                    action = value["action"]
+                    if topic == "chat" and messages:
+                        if "fingerprint" not in value:
+                            raise RuntimeError("Rebuild BEAM Audio for per-record gossip measurements")
+                        events[name].append((value["fingerprint"], action, row["at_us"], value["copies"]))
+                    totals[topic + "." + action] += value["copies"]
+                    if action in ("published", "forwarded", "greeting"):
+                        totals[topic + ".bytes"] += value["bytes"]
+                        if action == "published":
+                            totals[topic + ".reports"] += 1
+        return totals
 
     try:
         print(mode, "starting", count, "Devices including Monitor", flush=True)

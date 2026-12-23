@@ -2,6 +2,11 @@
 
 ## Phase 6
 
+After the next build, verify the compiled macOS Keychain helper with
+`beamaudio ai status`. Check cancellation with a queued message and
+compare private CLI and Chat error summaries. Verify a stopped recording
+exports multiple pages with `beamaudio measure read DEVICE --all-pages`.
+
 Next assistant check: sign in with `beamaudio ai login`, confirm the same
 account in the local Main page, and ask about an actual speaker incident
 in a joined Session. Check both approved and denied Inspect requests.
@@ -34,6 +39,23 @@ permissions. The iPhone app has its final ID, `audio.avoin.app`
 
 From the owner after that test: synchronization could be more accurate, and
 calibration faster and smarter. Measure first what limits each today.
+
+**Smooth transitions in every speaker** (owner, 2026-12-23, not started). An hour with an
+iPhone on mobile data and Bluetooth headphones: a few gaps of 1-2 s in the first 20
+minutes, and each change of the Response time was heard as an abrupt jump in the song.
+No gliding between Response times: each Device fades whenever a stream starts, stops,
+moves or breaks. This is work for the local audio engine only, not the protocol.
+
+What it does today (`core/playback.cpp`): 20 ms fades, and a crossfade of at most 100 ms
+when the song skips forward. To improve:
+
+- Longer fades that sound like a transition, tuned by ear; the crossfade needs the old
+  position's sound still in the buffer.
+- A longer Response time fades out, stays silent for the whole difference and
+  continues. Some of the gaps heard may be this silence; check before changing it.
+- Missing packets become silence block by block in `read_ring`. Check that the edges
+  fade as `AUDIO_ENGINE.md` says; no fade was found there.
+- Fades hide the edges of a gap, not the gap. Find what caused the long ones.
 
 ### Towards a release
 

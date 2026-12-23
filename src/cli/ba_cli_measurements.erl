@@ -19,6 +19,22 @@ run(A) ->
             end;
         _ -> Base
     end,
-    Reply=ba_cli:request(ba_cli:session_source(A),Request),
-    ba_cli:emit(maps:get(<<"result">>,Reply)).
+    All=maps:get(all_pages,A,false),
+    All andalso Action=/=<<"read">> andalso fail(<<"Use --all-pages with measure read.">>),
+    emit(ba_cli:session_source(A),Request,All).
+
+%% Keep the Device reply bound and cursor semantics. Pin subsequent pages
+%% to the first run even if a different recording starts during export.
+emit(Device,Request,All) ->
+    #{<<"result">> := Page}=ba_cli:request(Device,Request),
+    case {All,Page} of
+        {true,#{<<"run">> := #{<<"state">> := <<"recording">>}}} ->
+            fail(<<"Stop the measurement run before exporting all pages.">>);
+        {true,#{<<"run">> := #{<<"id">> := Run},<<"eof">> := false,<<"next">> := Next}} ->
+            Next>maps:get(<<"after">>,Request) orelse fail(<<"Measurement cursor did not advance.">>),
+            ba_cli:emit(Page),
+            emit(Device,Request#{<<"run">> => Run,<<"after">> := Next},true);
+        _ -> ba_cli:emit(Page)
+    end.
+
 fail(Text) -> throw({cli_error,2,#{error => Text}}).
