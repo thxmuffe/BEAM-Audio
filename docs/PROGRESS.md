@@ -1,5 +1,18 @@
 # Current implementation and validation
 
+## Session Silence
+
+A Device holding on_air can send a short-lived immediate gossip action.
+The receiver checks the author's advertised privilege, closes selected
+captures and receiver paths, and ignores renewals of the stopped incarnation.
+The microphone live switch is shared across Sessions. Broadcast stops use
+the selected Session. Speaker stop precedes network disconnect.
+
+Focused EUnit and WebApp preview tests passed, including duplicate delivery,
+source selection, privilege denial and a new capture after a stop. A network
+interface test passed outside the restricted sandbox. No live stop, acoustic
+timing measurement, large Session or app deployment was attempted.
+
 ## Graph time and silent Inspectors
 
 Graph reports now take the latest actual monotonic reading before converting

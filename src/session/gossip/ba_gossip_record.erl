@@ -144,6 +144,9 @@ retained(Definition) -> maps:get(retain,Definition,true).
 %% One-shot orderly departure. Connected paths establish presence.
 topic(<<"here">>) -> #{kind => here,subject => self,lifetime => 10000,delivery => neighbours,retain => false,now_only => true,
     check => fun(false) -> ok end};
+%% Separate keys keep a later selective stop from superseding an emergency.
+topic(<<"silence:",Target/binary>>) when Target=:= <<"all">>;Target=:= <<"microphones">>;Target=:= <<"broadcasts">> ->
+    #{kind => silence,subject => self,lifetime => 10000,news => true,now_only => true,check => fun(true) -> ok end};
 %% Each request for fresh meters names when it was made, so each is news.
 %% The Automatic writer asks for delay summaries (ba_response_time): each renewal is news.
 topic(<<"watch_delay">>) -> #{kind => watch_delay,subject => self,lifetime => 60000,news => true,check => fun(true) -> ok end};

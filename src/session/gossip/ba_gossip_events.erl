@@ -39,6 +39,7 @@ deliver(#{topic := T}) when T=:= <<"privileges">>;T=:= <<"session_name">>;T=:= <
     gen_server:cast(ba_session_scope:ref(ba_session),gossip_changed);
 deliver(#{author := A,topic := <<"wish:",What/binary>>,value := V}) -> session({wish,A,What,V});
 deliver(#{topic := <<"privilege:",Wire/binary>>}) -> session({answered,Wire});
+deliver(#{author := Author,topic := <<"silence:",Target/binary>>}) -> session({silence,Author,Target});
 deliver(#{topic := <<"ban">>}) -> ok;
 deliver(#{author := A,topic := <<"chat:",Id/binary>>,
           value := #{<<"text">> := Text,<<"level">> := <<"trace">>,<<"trace">> := Trace},revision := R}) ->

@@ -56,6 +56,8 @@ commands() -> [
     {audio_control,window,action,<<"Turn this Device's broadcast (on air), microphone or speaker on or off.">>,
         [{<<"control">>,<<"string">>,required,<<"broadcast, microphone or speaker.">>},
          {<<"enabled">>,<<"boolean">>,required,<<"On or off.">>}]},
+    {silence,window,action,<<"Stop Session audio once (requires on_air).">>,
+        [{<<"target">>,<<"string">>,required,<<"all, microphones or broadcasts">>}]},
     {microphone_live,window,action,<<"Open or close the microphone right now.">>,
         [{<<"enabled">>,<<"boolean">>,required,<<"Open or closed.">>}]},
     {speaker_mute,window,action,<<"Mute or unmute this Device's speaker.">>,
@@ -260,6 +262,7 @@ command(ui_get,_) -> {ok,ba_settings:get(ui,#{})};
 %% This Device's audio (audio_control is answered above)
 %% Live audio actions next to ON AIR; saved like every Device setting.
 %% Pressing either button takes it over: its choice becomes Ask (owner 2026-11-30).
+command(silence,#{<<"target">> := Target}) -> ba_session:silence(Target);
 command(microphone_live,#{<<"enabled">> := B}) when is_boolean(B) ->
     ok=ba_device_config:take_control(microphone,B),ba_settings:put(mic_live,B);
 command(speaker_mute,#{<<"muted">> := B}) when is_boolean(B) ->
@@ -456,6 +459,7 @@ capability_key(<<"broadcast">>) -> broadcast.
 config_options(R) -> maps:from_list([{K,V} || {Wire,K} <- [{<<"request_id">>,request_id},{<<"expected_revision">>,expected_revision}],
     {ok,V} <- [maps:find(Wire,R)]]).
 
+printable(on_air_required) -> <<"You need the On air privilege for this action.">>;
 printable(audio_controls_unavailable) -> <<"Audio controls are unavailable in this Session.">>;
 printable(owner_or_valid_invitation_required) -> <<"Rejoin using an invitation to recover the shareable link.">>;
 printable(revocation_incomplete) -> <<"Permission is OFF, but stopping has not been confirmed. New grants are blocked; retry OFF or restart the app.">>;

@@ -420,6 +420,24 @@ not_kept_is_kept_by_every_device_and_reaches_only_the_keeper_test() ->
         after unregister(ba_stream_host) end
     end).
 
+silence_requires_on_air_even_with_grant_test() ->
+    S=#{state => authorized,held => [<<"grant">>]},
+    ?assertEqual({reply,{error,on_air_required},S},ba_session:handle_call({silence,<<"all">>},undefined,S)).
+
+silence_is_live_and_delivered_once_test() ->
+    with_session(fun(S,{Session,InvKey,Ctx}) ->
+        {Author,Key,C}=signer(Session,InvKey,Ctx),
+        Topic= <<"silence:all">>,Now=now_ms(),
+        Packet=ba_gossip_record:sign(C,Author,Key,{Author,Topic,true},Now),
+        ?assertEqual(immediate,ba_gossip_record:priority(ba_gossip_record:topic(Topic))),
+        ?assertNot(ba_gossip_record:alive(Topic,Now,Now+10000)),
+        S1=river(<<"B">>,Packet,S),
+        ?assertEqual({silence,Author,<<"all">>},session_event()),
+        _=river(<<"C">>,Packet,S1),
+        ?assertEqual(none,session_event()),
+        ?assertEqual({error,invalid_silence_target},ba_session:silence(<<"other">>))
+    end).
+
 inspector_reads_broadcast_without_stream_host_test() ->
     with_state(fun(S,{Session,InvKey,Ctx}) ->
         {Publisher,Key,C}=signer(Session,InvKey,Ctx),

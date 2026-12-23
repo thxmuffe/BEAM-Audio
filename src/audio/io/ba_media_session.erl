@@ -217,12 +217,14 @@ on_info(_,S) -> {noreply,S}.
 
 terminate(_,#{engine := Engine}=S) ->
     case S of #{role := receiver,owner := Owner} -> Owner ! {media_input_closed,self()};_ -> ok end,
-    [try ba_audio_engine:command(Engine,#{op => disconnect,conn => C},1000) catch exit:_ -> ok end || K <- [conn,old_conn],{ok,C} <- [maps:find(K,S)]],
+    %% Drop buffered playback before waiting for transport teardown.
     case S of
         #{role := receiver,ssrc := Ssrc,open := Open} when Open;is_map_key(speaker_request,S) ->
             ba_speaker:stop(Engine,Ssrc,maps:get(attempt,S));
         _ -> ok
-    end,ok;
+    end,
+    [try ba_audio_engine:command(Engine,#{op => disconnect,conn => C},1000) catch exit:_ -> ok end || K <- [conn,old_conn],{ok,C} <- [maps:find(K,S)]],
+    ok;
 terminate(_,_) -> ok.
 
 format_status(Status) ->

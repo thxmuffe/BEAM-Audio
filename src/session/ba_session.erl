@@ -8,7 +8,7 @@
 %% deliver/1); nothing here waits for another Device.
 -module(ba_session).
 -behaviour(gen_server).
--export([start_link/0,status/0,published_status/0,published_privileges/0,current/0,audio_view/0,invite/1,ban/2,forget/1,resend_chat/0,media_connected/1]).
+-export([start_link/0,status/0,published_status/0,published_privileges/0,current/0,audio_view/0,invite/1,silence/1,ban/2,forget/1,resend_chat/0,media_connected/1]).
 -export([init/1,handle_call/3,handle_cast/2,handle_info/2,format_status/1]).
 %% Shared Session view and persistence, called within this process.
 -export([changed/1,publish/1]).
@@ -18,6 +18,10 @@ audio_view() ->
     ba_published_state:get(ba_membership_state,[audio],{false,unavailable}).
 current() -> gen_server:call(ba_session_scope:ref(?MODULE),current).
 invite(TTL) -> gen_server:call(ba_session_scope:ref(?MODULE),{invite,TTL}).
+silence(Target) when Target=:= <<"all">>;Target=:= <<"microphones">>;Target=:= <<"broadcasts">> ->
+    gen_server:call(ba_session_scope:ref(?MODULE),{silence,Target});
+silence(_) -> {error,invalid_silence_target}.
+
 %% Ban (true) or Unban (false) a Device for this Session; needs the ban privilege.
 ban(Device,Banned) -> gen_server:call(ba_session_scope:ref(?MODULE),{ban,Device,Banned}).
 %% Forget a Device on this Device only: no privilege and no record.
@@ -134,6 +138,14 @@ on_call(current,_,#{state := authorized} = S) -> {reply,{ok,view(S)},S};
 on_call(current,_,S) -> {reply,{error,maps:get(state,S)},S};
 %% Every participant holds the same permanent link and may share it.
 on_call({invite,_},_,S) -> {reply,{ok,maps:get(link,S)},S};
+on_call({silence,Target},_,S) ->
+    case ba_privileges:holds(on_air,S) of
+        false -> {reply,{error,on_air_required},S};
+        true ->
+            ok=ba_gossip:promise(<<"silence:",Target/binary>>,true),
+            silence_local(Target),
+            {reply,ok,S}
+    end;
 %% A ban stands against the Device's permanent ID for the Session; every
 %% Device, the banned one included, acts on the record (on_cast ban_changed).
 on_call({ban,Device,Banned},_,#{id := Id}=S) when is_boolean(Banned) ->
@@ -160,6 +172,15 @@ on_call({response_time,Request},_,S) -> reply(ba_response_setting:select(Request
 on_call(_,_,S) -> {reply,{error,unsupported},S}.
 reply({Reply,S}) -> {reply,Reply,S}.
 
+%% One action, never a saved mute. Revoke capture before waking the workers.
+silence_local(Target) ->
+    [ba_join:off_air() || Target=/= <<"microphones">>],
+    [ba_settings:put(mic_live,false) || Target=/= <<"broadcasts">>,ba_settings:get(mic_live,false)=:=true],
+    ba_published_state:notify(silence,Target).
+
+on_cast({silence,Author,Target},#{state := authorized}=S) ->
+    [silence_local(Target) || ba_privileges:has(on_air,ba_privileges:promised(Author))],
+    {noreply,S};
 %% The chat starts after this process and may miss the first publish.
 on_cast(resend_chat,#{state := authorized}=S) -> chat_view(S),{noreply,S};
 on_cast({automatic_response_time,Ms,Revision},S) ->

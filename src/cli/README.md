@@ -730,6 +730,13 @@ Session inspection returns available authorized local views, not a global lookup
 use `--devicename` to select one. A Session ID alone grants no access. There is no
 remote shell/eval, arbitrary OTP RPC or Distributed Erlang control channel.
 
+## Stop Session audio
+
+With the on_air privilege, run
+`beamaudio call device --devicename NAME --request '{"method":"silence","target":"all"}'`.
+Targets are `all`, `microphones` and `broadcasts`. A successful local request
+does not confirm delivery to every Device. Restart sources manually.
+
 ## Live Session monitor
 
 A silent Inspector can show On air from a recent broadcast announcement

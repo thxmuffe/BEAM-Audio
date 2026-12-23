@@ -2,6 +2,11 @@
 
 ## Phase 6
 
+Verify Silence in a private Session with updated Devices and low volume.
+Check selective stops, a relayed listener with buffered audio, manual restart
+and a Basic receiver. Measure stop latency and delivery under load before
+relying on it at an event.
+
 After rebuilding, compare two graph reports from an active updated Device
 and check that a silent Inspector follows broadcast start and stop. If Windows
 missing frames increase again, correlate native trace incidents with late

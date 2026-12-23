@@ -39,6 +39,16 @@ async_speaker_reply_notifies_once_test() ->
 
 %% A peer disappearing after a confirmed stop is no longer an owner event.
 confirmed_stop_removes_previous_monitors_test() ->
+    check_capture_stop(fun(S) -> {reply,ok,Stopped}=ba_audio_capture:handle_call(stop_confirmed,undefined,S),Stopped end).
+
+silence_stops_live_capture_test() ->
+    check_capture_stop(fun(S) ->
+        {noreply,S}=ba_audio_capture:handle_info({published_state,undefined,silence,<<"microphones">>},S),
+        {noreply,Stopped}=ba_audio_capture:handle_info({published_state,undefined,silence,<<"all">>},S),
+        Stopped
+    end).
+
+check_capture_stop(Stop) ->
     Engine=spawn(fun Loop() -> receive {'$gen_call',From,{command,_}} -> gen_server:reply(From,{ok,#{}}),Loop() end end),
     Peer=spawn(fun() -> receive stop -> ok end end),
     Source=spawn(fun() -> receive {'$gen_cast',{withdraw,_}} -> ok end end),
@@ -48,7 +58,7 @@ confirmed_stop_removes_previous_monitors_test() ->
         ssrc => 123,source => Source,source_monitor => SourceRef,
         owner_monitors => #{OwnerRef => self()},peer_monitors => #{Peer => PeerRef},peers => #{Peer => [1]}},
     try
-        {reply,ok,Stopped}=ba_audio_capture:handle_call(stop_confirmed,undefined,S),
+        Stopped=Stop(S),
         ?assertMatch(#{state := stopped,peers := #{}},Stopped),
         ?assertEqual(false,maps:is_key(engine_monitor,Stopped)),
         ?assertEqual(false,maps:is_key(owner_monitors,Stopped)),

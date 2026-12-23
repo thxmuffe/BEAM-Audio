@@ -1,6 +1,35 @@
 -module(ba_stream_host_tests).
 -include_lib("eunit/include/eunit.hrl").
 
+silence_selects_current_publications_test() ->
+    {ok,PubSub}=pg:start_link(ba_published_state),
+    Peer= <<"peer">>,Mic={Peer,<<"microphone">>},Music={Peer,<<"default-output">>},
+    Inc=binary:copy(<<"A">>,32),
+    Pub=#{<<"offer">> => #{<<"incarnation">> => Inc}},
+    S=#{offers => #{Mic => #{},Music => #{}},publications => #{Mic => Pub,Music => Pub},
+        self_id => <<"local">>,sources => #{},subscriptions => #{},providers => #{},queued => true,lapses => #{}},
+    Stop=fun(Target) ->
+        {noreply,Next}=ba_stream_host:handle_info({published_state,undefined,silence,Target},S),
+        Next
+    end,
+    try
+        ?assertEqual([Music],maps:keys(maps:get(offers,Stop(<<"microphones">>)))),
+        ?assertEqual([Mic],maps:keys(maps:get(offers,Stop(<<"broadcasts">>)))),
+        Off=Stop(<<"all">>),
+        ?assertEqual(#{},maps:get(offers,Off)),
+        Announce=fun(Id,Revision,Before) ->
+            Channel=#{sample_rate => 48000,channel_count => 2,clock => <<"clock">>},
+            Wire=ba_stream_format:offer(<<"microphone">>,Id,
+                #{name => <<"Mic">>,paused => false,profiles => #{channel => Channel}}),
+            Body=#{<<"source">> => <<"microphone">>,<<"offer">> => Wire,<<"revision">> => Revision},
+            {noreply,After}=ba_stream_host:handle_info({publication,Peer,Body},Before),After
+        end,
+        Renewed=Announce(Inc,1,Off),
+        ?assertEqual(#{},maps:get(offers,Renewed)),
+        Restarted=Announce(binary:copy(<<"B">>,32),2,Renewed),
+        ?assertEqual([Mic],maps:keys(maps:get(offers,Restarted)))
+    after gen_server:stop(PubSub) end.
+
 published_connections_do_not_wait_for_media_workers_test() ->
     {ok,PubSub}=pg:start_link(ba_published_state),
     {ok,Graph}=ba_local_graph:start_link(),

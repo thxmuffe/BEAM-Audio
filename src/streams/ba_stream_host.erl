@@ -106,6 +106,7 @@ init([]) ->
     gen_server:cast(ba_session_scope:ref(ba_gossip),{replay,<<"publication:">>}),
     _=ba_published_state:open(ba_stream_host_state),
     _=ba_published_state:subscribe(clock_ready),
+    _=ba_published_state:subscribe(silence),
     {ok,publish(queue(#{self_id => local_id(),sources => #{},offers => #{},subscriptions => maps:map(fun(_,I) -> waiting(I) end,Items),
           providers => #{},publications => #{},lapses => #{},contracts => #{},
           suspended => false,resume_after => undefined,rejected => 0,publishing => true}))}.
@@ -226,6 +227,18 @@ handle_cast(network_changed,S) -> ba_stream_builder:network_changed(),{noreply,S
 handle_cast(neighbours_changed,S) -> {noreply,queue(S)};
 handle_cast({keep_output,Keep},S) -> {noreply,ba_stream_builder:hold_output(S#{keep => Keep})};
 handle_cast(_,S) -> {noreply,S}.
+%% Close receivers (including standby paths) now, without waiting for the
+%% sender's withdrawal. A renewal of the same capture must not restart it.
+on_info({published_state,_,silence,Target},#{publications := Known}=S) ->
+    Next=maps:fold(fun
+        ({_,Key}=Ref,#{<<"offer">> := #{<<"incarnation">> := Inc}}=Body,Acc)
+                when Target=:= <<"all">>;Target=:= <<"microphones">>,Key=:= <<"microphone">>;
+                     Target=:= <<"broadcasts">>,Key=/= <<"microphone">> ->
+            Pubs=maps:get(publications,Acc),
+            remove_offer(Ref,Acc#{publications := Pubs#{Ref := Body#{silenced => Inc}}});
+        (_,_,Acc) -> Acc
+    end,S,Known),
+    {noreply,Next};
 %% This Device's own promise from an earlier run, killed while on air: without
 %% that source now, it says off air. Otherwise every Device shows it on air.
 on_info({publication,Self,#{<<"source">> := Key,<<"offer">> := Offer}},#{self_id := Self,sources := Sources}=S) ->
@@ -421,7 +434,12 @@ receive_publication(Peer,#{<<"source">> := Key,<<"revision">> := Rev}=Body,#{pub
     case Rev>maps:get(<<"revision">>,maps:get(Ref,Known,#{}),0) of
         false -> S;
         true ->
-            Next=S#{publications := Known#{Ref => Body}},
+            Previous=maps:get(Ref,Known,#{}),
+            Publication=case {maps:find(silenced,Previous),maps:get(<<"offer">>,Body)} of
+                {{ok,Inc},#{<<"incarnation">> := Inc}} -> Body#{silenced => Inc};
+                _ -> Body
+            end,
+            Next=S#{publications := Known#{Ref => Publication}},
             follow_pause(Ref,offer(Ref,update_lapse(Ref,Next)))
     end.
 
@@ -449,7 +467,7 @@ follow_pause({Peer,Key}=Ref,#{offers := Offers}=S) ->
     end.
 allowed({Peer,_}=Ref,#{publications := Known,lapses := Lapses}) ->
     #{<<"offer">> := Wire}=maps:get(Ref,Known),
-    Wire=/=null andalso not ba_exclusions:blocked(Peer) andalso maps:get(Ref,Lapses,undefined)=/=lapsed.
+    Wire=/=null andalso not is_map_key(silenced,maps:get(Ref,Known)) andalso not ba_exclusions:blocked(Peer) andalso maps:get(Ref,Lapses,undefined)=/=lapsed.
 
 %% ---- Lapsed promises (ba_gossip) --------------------------------------------
 %% Subscribers say whether a publication was kept (ba_stream_builder:kept/2).

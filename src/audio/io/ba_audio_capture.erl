@@ -56,7 +56,9 @@ source(broadcast) ->
 source(microphone) -> {<<"mic">>,<<"microphone">>,<<"Microphone — FLAC"/utf8>>}.
 
 start_link(Kind) -> gen_server:start_link(ba_session_scope:registration(name(Kind)),?MODULE,Kind,[]).
-init(Kind) -> process_flag(trap_exit,true),{ok,#{kind => Kind,state => stopped,peers => #{}}}.
+init(Kind) ->
+    _=ba_published_state:subscribe(silence),
+    process_flag(trap_exit,true),{ok,#{kind => Kind,state => stopped,peers => #{}}}.
 
 handle_call(Request,From,S) -> notify(S,on_call(Request,From,S)).
 handle_info(Message,S) -> notify(S,on_info(Message,S)).
@@ -126,6 +128,10 @@ on_call({synth_play,_,_},_,S) -> {reply,{error,<<"This broadcast has no synth.">
 on_call(_,_,S) -> {reply,{error,capture_not_running},S}.
 handle_cast(_,S) -> {noreply,S}.
 
+on_info({published_state,_,silence,Target},#{kind := Kind}=S)
+        when Target=:= <<"all">>;Target=:= <<"microphones">>,Kind=:=microphone;
+             Target=:= <<"broadcasts">>,Kind=:=broadcast ->
+    {noreply,stop_capture(S)};
 on_info(Message,#{request := Request,kind := Kind}=S) ->
     case gen_server:check_response(Message,Request) of
         no_reply -> info(Message,S);
