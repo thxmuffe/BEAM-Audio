@@ -4,6 +4,12 @@ import {device,nameParts,sessionList} from './store.mjs';
 import {patchChildren} from './dom.mjs';
 
 const renderedLists=new WeakMap();
+// A Session's own name; until it has said it, the name this Device remembers.
+export function sessionName(snap,fallback){
+ const sid=snap?.session?.session,own=snap?.session?.name;
+ if(own&&own!=='Session')return own;
+ return snap?.contacts?.sessions?.[sid]?.name||(sid?'Session '+sid.slice(0,4):own||fallback||'Session');
+}
 export const joinedSessions=()=>sessionList().filter(s=>s.joined);
 
 // Every Session this Device knows, latest first, each with a switch, on Home and
@@ -11,7 +17,7 @@ export const joinedSessions=()=>sessionList().filter(s=>s.joined);
 // With none yet, Home's switch creates one named after this Device.
 export function knownSessions(state){
  const live=joinedSessions().map(s=>{const snap=s.snapshot||{},others=(snap.devices||[]).filter(d=>!d.local&&d.state==='authorized');
-  return {key:snap.session?.session||s.id,slot:s.id,name:snap.session?.name||s.name,at:snap.contacts?.sessions?.[snap.session?.session]?.last||Infinity,
+  return {key:snap.session?.session||s.id,slot:s.id,name:sessionName(snap,s.name),at:snap.contacts?.sessions?.[snap.session?.session]?.last||Infinity,
    air:onAirStatus(snap).look==='open',note:others.length?others.map(d=>{const p=nameParts(device(d.id).name);return p.given||[p.model,p.kind].filter(Boolean).join(' ');}).join(', '):'Only this Device so far'};}),
   known=new Set(live.map(s=>s.key));
  const off=Object.entries(state.contacts?.sessions||{}).filter(([sid])=>!known.has(sid))

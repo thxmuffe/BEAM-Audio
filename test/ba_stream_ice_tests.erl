@@ -44,3 +44,13 @@ turn_table() ->
         undefined -> ets:new(ba_turn,[named_table,public,set]),ets:new(ba_turn_need,[named_table,public,set]),true;
         _ -> false
     end.
+
+%% A TURN server may pad channel data to four bytes, as Cloudflare's does
+%% (scripts/place-elixir-runtime.py corrects ex_turn, which dropped it).
+padded_channel_data_test() ->
+    Peer={{192,0,2,1},4000},Server={192,0,2,2},
+    {ok,Uri}='Elixir.ExSTUN.URI':parse(<<"turn:192.0.2.2:3478?transport=udp">>),
+    {ok,New}='Elixir.ExTURN.Client':new(Uri,<<"u">>,<<"p">>),
+    Client=New#{turn_ip := Server,turn_port := 3478,state := allocated,channel_addr := #{16#4000 => Peer}},
+    [?assertMatch({data,Peer,<<"hello">>,_},'Elixir.ExTURN.Client':handle_message(Client,
+        {socket_data,Server,3478,<<16#4000:16,5:16,"hello",Padding/binary>>})) || Padding <- [<<>>,<<0,0,0>>]].

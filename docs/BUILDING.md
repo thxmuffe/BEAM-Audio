@@ -187,6 +187,8 @@ direct paths, pure BEAM code, Apache-2.0. rebar3 builds it through
 the rebar_mix plugin; `scripts/place-elixir-runtime.py` (run by `build.sh`)
 puts Elixir's own `elixir` and `logger` applications beside the core's, where
 launchers and packagers find them, and relx includes them in the Mac release.
+The same script corrects ex_turn 0.2.3, which drops channel data that a TURN server
+pads to four bytes. It stops the build if a new version no longer has that line.
 The earlier Elixir/Rust transport (ex_webrtc with DTLS/SCTP for OTP
 distribution) stays removed: records are signed and sealed and the river is
 best-effort, so no DTLS, SCTP or native code is needed.

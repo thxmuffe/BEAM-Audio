@@ -1,5 +1,17 @@
 # Current implementation and validation
 
+## Padded relay packets, and names of new Sessions (2026-12-23)
+
+Cloudflare's TURN server pads channel data to four bytes, which RFC 8656 allows. The
+Elixir library ex_turn dropped every padded packet, so a relay-only Device connected but
+rarely got an answer. `scripts/place-elixir-runtime.py` corrects the library in every build.
+Checked on one Mac with a private Reception and six ordinary Devices: 0 to 1 neighbours
+before, 6 of 6 after. The audio engine's own library lost no packets of any size.
+Not repeated in the apps or across two networks.
+
+A created Session's name is now saved with its link; it was announced before the
+link was saved and dropped. The saved name is only shown, never written to the Session.
+
 ## AVOIN assistant privacy and readability
 
 Replies default to private. Sharing and listening require separate commands.

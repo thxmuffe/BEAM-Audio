@@ -9,3 +9,9 @@ rename_test() ->
     ?assertNot(ba_session_operations:valid_name(binary:copy(<<"x">>,129))),
     Next=ba_session_records:write(<<"session_name">>,#{<<"name">> => <<"New">>},S),
     ?assertEqual(<<"New">>,ba_session_operations:name(Next)).
+
+%% The link's placeholder is not a name to remember; the last known name is.
+known_name_test() ->
+    S=#{session => <<"X">>,settings => #{}},
+    ?assertEqual(undefined,ba_session_operations:known_name(S#{name => <<"Session">>})),
+    ?assertEqual(<<"PCS">>,ba_session_operations:known_name(S#{name => <<"PCS">>})).

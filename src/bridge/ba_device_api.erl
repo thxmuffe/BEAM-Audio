@@ -360,7 +360,10 @@ command(leave_session,_) -> ba_join:leave();
 %% A Session exists once its invitation link exists: creating one makes its link.
 command(create_session,#{<<"name">> := Name,<<"receptions">> := Receptions}=R) ->
     case ba_join:create(Name,Receptions,maps:get(<<"nonce">>,R,undefined)) of
-        ok -> _=try remember_link(ba_session:invite(null)) catch _:_ -> ok end,ok;
+        ok ->
+            %% The Session said its name before its link was saved.
+            _=try {ok,Link}=remember_link(ba_session:invite(null)),{_,I}=ba_invitation:parse_invitation(Link),
+                ba_saved_sessions:touch(maps:get(<<"session">>,I),Name) catch _:_ -> ok end,ok;
         Other -> Other
     end;
 command(forget_saved_session,#{<<"entry">> := Session}) ->

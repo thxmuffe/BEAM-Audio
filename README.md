@@ -4,6 +4,8 @@
 
 BEAM Audio is an open-source **Erlang/OTP runtime for synchronized network audio and cooperative processing**. Independent Devices can publish and subscribe to live sound, voluntarily offer their speakers, microphones and computing resources, and gather in **Sessions**. Each Device derives Session time from UTC. A stream maps its audio sample positions to that timeline so receivers can schedule the same sound for the same time.
 
+It is peer to peer: audio and messages are encrypted and go between the Devices in a Session. Reception only introduces them, and a TURN relay passes encrypted traffic on when two Devices cannot connect directly. Neither can open it.
+
 The aim is to connect anything from a phone and a laptop to dedicated speaker endpoints, multizone sound systems, home cinemas and installations. Distributed DSP, spatial audio and automatic acoustic calibration are longer-term goals; they are not finished features.
 
 ## Platforms and compatibility
