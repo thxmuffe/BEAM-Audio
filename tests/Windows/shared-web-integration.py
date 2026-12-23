@@ -115,6 +115,8 @@ def main():
             assert not any(sa["consent"].get(k) for k in ("microphone", "speaker", "broadcast"))
             for asset in (APP / "assets").iterdir():
                 original = PRODUCT/"src/Apps/WebApp/public"/asset.name
+                if not original.is_file():
+                    original = CORE/"src/webapp/shared"/asset.name
                 if original.is_file():
                     if asset.name == "index.html":
                         # Packaging stamps the version; all other page content

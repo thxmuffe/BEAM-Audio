@@ -1,6 +1,14 @@
 #!/bin/sh
 set -eu
-root=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
-case "${1:-}" in core|--core) exec bash "$root/build.sh" "$@" ;; esac
-product=${OPENSOUND_ROOT:-"$root/../OpenSound"}
+. "$(dirname "$0")/../scripts/workspace.sh"
+if [ "$scope" = core ]; then exec bash "$core/build.sh" "$@"; fi
+if [ "$scope" = both ]; then
+  case "${1:-all}" in
+    core|--core) exec bash "$core/build.sh" "$@" ;;
+    ui|--ui) ;;
+    -h|help|--help) bash "$core/build.sh" help ;;
+    web|win|Windows) bash "$core/build.sh" all ;;
+    *) bash "$core/build.sh" "${1:-all}" ;;
+  esac
+fi
 exec bash "$product/build" "$@"

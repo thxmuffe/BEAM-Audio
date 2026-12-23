@@ -7,6 +7,15 @@ listener. It uses the same Cowboy, Ranch and patched Cowlib versions as the Rece
 The public Reception remains a separate application with a different trust
 boundary and protocol; there is no duplicate custom HTTP server to maintain.
 
+## Shared browser assets
+
+The shared/ directory contains browser HTTP transport, Session state and navigation,
+manual approvals, audio controls, sharing, Session entry,
+DOM helpers, Home and Share styles and the QR generator with its MIT notice.
+Stage these files alongside the consuming frontend. This is not yet a
+standalone page. Run `node --test src/webapp/test/session-entry.test.mjs`
+from the core checkout to check Session entry.
+
 ## Start it
 
 `beamaudio ui` starts the Device with this service, or adds the service to a

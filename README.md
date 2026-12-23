@@ -38,6 +38,16 @@ PATH. Open a new terminal after changing these settings. Commands such as
 `build`, `beamaudio`, `deploy` and `regress-test` then work from any current
 directory in that terminal. Windows uses Git Bash for these shell wrappers.
 
+With the workspace aliases on PATH, plain `build` and `testall` follow
+the working directory. In the parent they run BEAM Audio first, then
+OpenSound. Inside either checkout (including subdirectories) they select
+only that repository. Run the parent build first on a fresh checkout and
+after core changes. Product builds reuse the prepared core artifacts.
+`build ui` targets only WebApp assets and `build core` explicitly requests
+host prerequisites. Use `testall list` to preview the current selection.
+Tests are grouped by their source repository, including integration tests
+that still need artifacts from both builds.
+
 For host-only development and regression prerequisites, run `build core`
 (workspace alias) or `./build.sh core` from this checkout. This builds the
 Erlang runtime/CLI, local Reception and host audio engine on macOS/Windows;

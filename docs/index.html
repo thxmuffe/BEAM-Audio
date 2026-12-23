@@ -1,0 +1,68 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>BEAM Audio · Protocols, CLI and WebApp</title>
+<meta name="description" content="Explore the protocols for sharing synchronized audio across devices, the BEAM Audio command line and the local web interface.">
+<style>
+*{box-sizing:border-box}
+body{margin:0 auto;padding:0 6vw;max-width:62rem;background:#fafbf8;color:#162c29;font:1.04rem/1.6 system-ui,sans-serif}
+header,footer{display:flex;align-items:center;justify-content:space-between;gap:1rem;flex-wrap:wrap;padding:1.4rem 0;font-size:.92rem}
+a{color:#006955;text-underline-offset:.22em}
+a:hover{color:#913920}
+a:focus-visible{outline:3px solid #e59738;outline-offset:4px}
+nav{display:flex;gap:1.3rem}
+h1,h2,h3,p{margin:0 0 .65rem}
+h1{font-size:clamp(3rem,9vw,5.6rem);letter-spacing:-.065em;line-height:1.08}
+h2{font-size:1.7rem;letter-spacing:-.035em}
+h3{font-size:1.08rem}
+p{max-width:62ch}
+.intro{padding:3rem 0;font-size:1.22rem}
+section,footer{border-top:1px solid #b9cbc4}
+section{padding:2rem 0}
+.steps{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,13rem),1fr));gap:1.5rem;margin:1.6rem 0 1rem}
+pre{padding:1rem 1.25rem;background:#14332e;color:#dbf9e6;border-radius:.45rem;overflow:auto}
+code{font-size:.95em}
+</style>
+</head>
+<body>
+<header>
+<nav aria-label="On this page"><a href="#protocols">Protocols</a><a href="#cli">CLI</a><a href="#webapp">WebApp</a></nav>
+<a href="https://github.com/thxmuffe/BEAM-Audio">Source on GitHub ↗</a>
+</header>
+<main>
+<div class="intro">
+<h1>BEAM Audio</h1>
+<p>Share audio across devices and play it on a common clock. A Session connects the devices, carries their audio streams and coordinates when each speaker plays.</p>
+</div>
+<section id="protocols">
+<h2>How a Session works</h2>
+<p>These protocol notes describe the current implementation. Follow one audio stream from the first invitation to the speakers.</p>
+<div class="steps">
+<div><h3><a href="https://github.com/thxmuffe/BEAM-Audio/blob/main/docs/protocols/joining.md">1. Join a Session</a></h3>
+<p>Use an invitation to find other devices, request admission and connect to neighbours.</p></div>
+<div><h3><a href="https://github.com/thxmuffe/BEAM-Audio/blob/main/docs/protocols/stream-setup.md">2. Set up a stream</a></h3>
+<p>See how a listener receives audio directly from the source or through another device.</p></div>
+<div><h3><a href="https://github.com/thxmuffe/BEAM-Audio/blob/main/docs/protocols/calibration.md">3. Measure delay</a></h3>
+<p>Neighbouring devices take turns playing test sounds while microphones measure when each sound arrives.</p></div>
+</div>
+<a href="https://github.com/thxmuffe/BEAM-Audio/blob/main/docs/PROTOCOLS.md">Read the protocol overview →</a>
+</section>
+<section id="cli">
+<h2>Command line</h2>
+<p>Start a Device, join a Session or inspect its status from a terminal. Once the CLI is installed, list local Devices and explore the available commands.</p>
+<pre><code>beamaudio list
+beamaudio help</code></pre>
+<a href="https://github.com/thxmuffe/BEAM-Audio/blob/main/src/cli/README.md">CLI setup and examples →</a>
+</section>
+<section id="webapp">
+<h2>Local WebApp</h2>
+<p>Run <code>beamaudio ui</code> to open a local Device in your browser. The browser sends commands and displays status. Audio stays on the Device.</p>
+<p>The lightweight interface is in development. Its two views are Main for joining a Session and going on air, and Share for inviting others by link or QR code. For now, the command requires a built frontend.</p>
+<a href="https://github.com/thxmuffe/BEAM-Audio/blob/main/src/webapp/README.md">Run the web service →</a>
+</section>
+</main>
+<footer><a href="https://github.com/thxmuffe/BEAM-Audio/blob/main/LICENSE">Apache 2.0</a><a href="privacy/">OpenSound privacy policy</a></footer>
+</body>
+</html>

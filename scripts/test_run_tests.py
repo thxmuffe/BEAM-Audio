@@ -74,7 +74,7 @@ class RunnerTests(unittest.TestCase):
             self.assertEqual(0, runner.exit_code(results[2:]))
 
     def test_inventory_contains_all_discovered_runners_and_audio_cases(self):
-        tests = runner.catalog(runner.CORE.parent/'OpenSound')
+        tests = runner.catalog(runner.CORE.parent/'OpenSound', scope='core')
         self.assertEqual(f'{runner.CORE.name}/rebar.config (EUnit)', tests[0].name)
         self.assertEqual(['do', 'compile,', 'eunit'], tests[0].command[-3:])
         paths = {str(Path(t.command[1]).resolve()) for t in tests if len(t.command)>1}
@@ -82,11 +82,11 @@ class RunnerTests(unittest.TestCase):
             if p.name.endswith(('-smoke.py', '-e2e.py', '.escript')) or p.name in {'smoke.py', 'naming-check.py'}:
                 self.assertIn(str(p.resolve()), paths, str(p))
         self.assertTrue(any('src/webapp/rebar.config' in t.name for t in tests))
-        self.assertTrue(any('OpenSoundKit/Package.swift' in t.name for t in tests))
+        self.assertTrue(all(t.name.startswith(runner.CORE.name+'/') for t in tests))
         self.assertFalse(any('/.claude/' in t.name for t in tests), 'agent worktree copies are not tests')
 
     def test_regression_level_is_session_load_at_three_sizes(self):
-        tests = runner.catalog(runner.CORE.parent/'OpenSound')
+        tests = runner.catalog(runner.CORE.parent/'OpenSound', scope='core')
         regression = [t for t in tests if t.level == 'regression']
         self.assertEqual(['16', '100', '1000'], [t.command[-1] for t in regression])
         self.assertTrue(all(t.command[1].endswith('session-load.py') for t in regression))

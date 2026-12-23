@@ -1,5 +1,47 @@
 # Current implementation and validation
 
+## Directory-based build and test commands — 2026-12-23
+
+The parent runs core before product. Each checkout selects its own targets.
+Product packaging consumes the prepared macOS release, iOS runtime and
+Windows engine and web service. Test discovery follows source location.
+Some core integration checks still require product artifacts. Checked
+command dispatch and test listings only, without platform builds or full tests.
+
+## Shared Session UI and project homepage — 2026-12-23
+
+Moved the store, Device state, invitations, navigation, Session actions,
+Share, audio controls and manual requests to src/webapp/shared. The
+product retains preview, Devices rows and Response time controls.
+59 targeted Node checks passed after fixing two missing imports. Product
+UI staging and module imports passed. The core entry page remains unfinished.
+
+Added a Pages introduction to protocols, CLI and WebApp. Retain the
+existing /privacy/ notice while the product moves to its own host.
+No site publication or App Store changes.
+
+## First shared browser assets moved to core — 2026-12-23
+
+Moved HTTP transport, DOM and control helpers, Session entry and its test,
+Home/Share CSS and QR code with its licence to the web service tree.
+The product UI build passed. Checked staged shared files, local module
+imports and the Session entry test. No standalone core page yet. Native
+packaging, Windows and live browser operation remain unverified.
+
+## WebApp browser transport, audio controls and manual requests — 2026-12-23
+
+Separated HTTP commands and events, broadcast, microphone, speaker controls
+and manual request handling within the product. Syntax and stubbed command,
+broadcast, consent and privilege checks passed. Browser reconnect, hardware
+and live approval flows remain unverified. No transfer to core yet.
+
+## WebApp Session commands and navigation — 2026-12-23
+
+Product modules now handle Session selection, creation, joining, leaving
+and page navigation. The entry point supplies the page list, persistence
+and Chat focus. Checked Session entry and targeted command/navigation
+cases with stubbed browser controls. No live Device, browser or build check.
+
 ## Product WebApp extraction started — 2026-12-23
 
 Main and Share page handlers and shared control helpers are separate

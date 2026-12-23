@@ -24,6 +24,9 @@ case "$PLATFORM" in
     TOOLS="$ROOT/builds/intermediates/tools"
     export PATH="$OTP/bin:$TOOLS/elixir/bin:$PATH" REBAR_CACHE_DIR="$ROOT/builds/intermediates/rebar-cache" MIX_HOME="$TOOLS/mix" HEX_HOME="$TOOLS/hex"
     (cd "$ROOT" && "$OTP/bin/escript.exe" "$ROOT/builds/intermediates/tools/rebar3" compile)
+    (cd "$ROOT/src/webapp" && "$OTP/bin/escript.exe" "$ROOT/builds/intermediates/tools/rebar3" compile)
+    mkdir -p "$ROOT/builds/webapp"
+    cp "$ROOT/src/base/configuration/device.config" "$ROOT/builds/webapp/device.config"
     bash "$ROOT/services/reception/build.sh"
     python "$ROOT/scripts/place-elixir-runtime.py"
     python "$ROOT/scripts/platforms/Windows/build-engine.py"
@@ -78,6 +81,7 @@ if [ "$PLATFORM" = Linux ]; then
 fi
 if [ "$TARGET" = all ] || [ "$TARGET" = mac ]; then
   # Audio runs in the native engine under Erlang control.
+  if [ "$CORE" = false ]; then (cd "$ROOT" && rebar3 release); fi
   bash "$ROOT/scripts/platforms/macOS/build-engine.sh"
 fi
 if [ "$TARGET" = all ] || [ "$TARGET" = ios ]; then

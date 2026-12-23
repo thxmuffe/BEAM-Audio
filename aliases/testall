@@ -1,6 +1,8 @@
 #!/bin/sh
 set -eu
-root=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
-product=${OPENSOUND_ROOT:-"$root/../OpenSound"}
-echo "Testing"
-exec bash "$product/scripts/test-all.sh" "$@"
+. "$(dirname "$0")/../scripts/workspace.sh"
+case "$(uname -s)" in
+  MINGW*|MSYS*|CYGWIN*) python=python ;;
+  *) python=python3 ;;
+esac
+exec "$python" "$core/scripts/run-tests.py" --scope "$scope" --product-root "$product" "$@"

@@ -47,7 +47,7 @@ def physical_memory():
         return None  # unknown here: not checked
 
 
-def prepare_tools():
+def prepare_tools(compile_reception=True):
     """Use the same repository-local Windows tools as the product build."""
     if sys.platform == 'win32':
         tools = CORE/'builds/intermediates/tools'
@@ -56,7 +56,7 @@ def prepare_tools():
         for name, path in [('MIX_HOME', tools/'mix'), ('HEX_HOME', tools/'hex'), ('MIX_REBAR3', tools/'rebar3')]:
             os.environ.setdefault(name, str(path))
         # Multi-Device checks run a local Reception; compile it once.
-        if (tools/'rebar3').is_file() and not (CORE/'builds/Reception/default/lib/reception/ebin').is_dir():
+        if compile_reception and (tools/'rebar3').is_file() and not (CORE/'builds/Reception/default/lib/reception/ebin').is_dir():
             subprocess.run(['escript', str(tools/'rebar3'), 'compile'], cwd=CORE/'services/reception', check=True)
 
 
@@ -99,10 +99,11 @@ class Test:
         return 'missing Python module: ' + ', '.join(missing) if missing else ''
 
 
-def catalog(product, load_sizes=LOAD_DEVICES):
+def catalog(product, load_sizes=LOAD_DEVICES, scope='both'):
     result = []
     node = shutil.which('node') or 'node'
-    for root in (CORE, product):
+    roots = {'core': (CORE,), 'product': (product,), 'both': (CORE, product)}
+    for root in roots[scope]:
         paths = list(files(root))
         for p in paths:
             label = f'{root.name}/{p.relative_to(root).as_posix()}'
@@ -180,6 +181,8 @@ def catalog(product, load_sizes=LOAD_DEVICES):
             for name, args in variants:
                 result.append(Test(f'{root.name}/{relative} [{name}]', command+args,
                     p.parent if p.name.startswith('test_') else root, platform, tuple(required), modules, ()))
+    if scope == 'product':
+        return result
     load = CORE/'tests/control/session-load.py'
     for devices in load_sizes:
         required = (CORE/'builds/intermediates/control/default/lib/ba_device/ebin',)
@@ -192,7 +195,8 @@ def catalog(product, load_sizes=LOAD_DEVICES):
             required=required, level='regression', memory=devices*DEVICE_MEMORY))
     # Integration scripts load the default core ebin, not EUnit's test profile.
     # Build it first, even on a checkout where only test-profile artifacts exist.
-    result.sort(key=lambda t: 0 if t.name == f'{CORE.name}/rebar.config (EUnit)' else 1)
+    result.sort(key=lambda t: (not t.name.startswith(CORE.name+'/'),
+                               t.name != f'{CORE.name}/rebar.config (EUnit)'))
     return result
 
 
@@ -304,6 +308,7 @@ def exit_code(results):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('--scope', choices=('core','product','both'), default='both')
     parser.add_argument('--product-root', type=Path, default=Path(os.environ.get('OPENSOUND_ROOT', CORE.parent/'OpenSound')))
     parser.add_argument('--list', action='store_true', help='List all suites/variants without executing')
     regression = parser.add_mutually_exclusive_group()
@@ -324,11 +329,11 @@ def main():
         else:
             args.match = word
     product = args.product_root.resolve()
-    if not (product/'src/Apps').is_dir():
+    if args.scope != 'core' and not (product/'src/Apps').is_dir():
         parser.error(f'OpenSound product checkout not found: {product}')
-    prepare_tools()
+    prepare_tools(not args.list and args.scope != 'product')
     load_sizes = LOAD_DEVICES if args.all else (args.regression_size,) if args.regression_size else ()
-    tests = catalog(product, load_sizes)
+    tests = catalog(product, load_sizes, args.scope)
     selected = [t for t in tests if not args.match or args.match in t.name]
     if args.match:
         # Also match individual EUnit modules and Node test files by name, unless their whole suite already ran.
@@ -345,6 +350,8 @@ def main():
                 if found:
                     selected.append(Test(f'{t.name[:-7]}/{",".join(Path(f).name for f in found)} (Node)',
                                          t.command[:2] + found, t.cwd))
+    if args.scope == 'both':
+        selected.sort(key=lambda t: product in t.cwd.parents or t.cwd == product)
     if not selected:
         parser.error('no matching tests')
     if args.list:
@@ -360,7 +367,7 @@ def main():
         env.setdefault('DEVELOPER_DIR', '/Applications/Xcode.app/Contents/Developer')
         if Path('/opt/homebrew/opt/openssl@3/lib').exists():
             env.setdefault('BA_TEST_NATIVE_LIBRARY_DIR', '/opt/homebrew/opt/openssl@3/lib')
-    folder = CORE/'builds/test-results'/time.strftime('%Y%m%d-%H%M%S')
+    folder = (product if args.scope == 'product' else CORE)/'builds/test-results'/time.strftime('%Y%m%d-%H%M%S')
     folder.mkdir(parents=True, exist_ok=True)
     print('Running registered tests sequentially; some open windows or contact public Reception.\n'
           'Failures do not stop subsequent tests. Unavailable tests make the run incomplete.', flush=True)
