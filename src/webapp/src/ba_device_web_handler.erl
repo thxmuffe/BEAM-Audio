@@ -170,6 +170,9 @@ asset(Path,Req,#{assets := Root}) ->
         true ->
             case file:read_file(filename:join(Root,binary_to_list(Name))) of
                 {ok,Bytes} -> respond(200,mime(filename:extension(Name)),Bytes,Req);
+                %% Rebuilt or moved while this Device ran.
+                _ when Name=:= <<"index.html">> ->
+                    reply(404,#{error => <<"The web UI files are gone. Restart this Device.">>},Req);
                 _ -> reply(404,#{error => <<"Not found.">>},Req)
             end;
         false -> reply(404,#{error => <<"Not found.">>},Req)

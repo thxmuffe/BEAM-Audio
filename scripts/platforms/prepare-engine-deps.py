@@ -92,7 +92,9 @@ def build(name, archive, options, platform, prefix):
     subprocess.run(["cmake", "-S", top, "-B", work, "-DCMAKE_BUILD_TYPE=RelWithDebInfo",
                     f"-DCMAKE_INSTALL_PREFIX={prefix}", "-DBUILD_SHARED_LIBS=OFF",
                     "-DCMAKE_POSITION_INDEPENDENT_CODE=ON", f"-DCMAKE_PREFIX_PATH={prefix}",
-                    "-DCMAKE_FIND_ROOT_PATH_MODE_PACKAGE=BOTH", *PLATFORMS[platform],
+                    "-DCMAKE_FIND_ROOT_PATH_MODE_PACKAGE=BOTH", "-DCMAKE_INSTALL_MESSAGE=NEVER",
+                    # Pinned releases: their notes to their own developers say nothing about this build.
+                    "-Wno-dev", "-Wno-deprecated", "--no-warn-unused-cli", *PLATFORMS[platform],
                     *options, *PLATFORM_OPTIONS.get(name, {}).get(platform, [])], check=True, env=env)
     subprocess.run(["cmake", "--build", work, "--parallel"], check=True, env=env)
     subprocess.run(["cmake", "--install", work], check=True, env=env)
@@ -108,6 +110,9 @@ def main():
     prefix.mkdir(parents=True, exist_ok=True)
     for name, (url, sha256, options) in SOURCES.items():
         build(name, fetch(name, url, sha256), options, platform, prefix)
+    # The installed libraries are all that later steps use.
+    for folder in ("src", "work"):
+        shutil.rmtree(BASE / folder, ignore_errors=True)
     print(f"Engine libraries ready: {prefix}", flush=True)
 
 

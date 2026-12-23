@@ -201,8 +201,9 @@ def catalog(product, load_sizes=LOAD_DEVICES, scope='both'):
     return result
 
 
-def run(test, env, log):
-    """The test's exit code; its output goes to the console and to log."""
+def run(test, env, log, verbose=False):
+    """The test's exit code; its output goes to the console and to log.
+    CPU and memory samples go to the log, and with verbose to the console too."""
     child_env = dict(env, BA_TEST_RESOURCE_SAMPLER='1')
     with subprocess.Popen(test.command, cwd=test.cwd, env=child_env,
                           stdout=subprocess.PIPE, stderr=subprocess.STDOUT) as process, open(log, 'wb') as file:
@@ -219,7 +220,7 @@ def run(test, env, log):
                 if record:
                     file.write(data)
                     file.flush()
-        with Sampler(pid=process.pid, emit=lambda line: emit(line, record=False),
+        with Sampler(pid=process.pid, emit=lambda line: emit(line, console=verbose, record=False),
                      record=lambda line: emit(line, console=False)):
             for line in process.stdout:
                 emit(line)
@@ -274,7 +275,7 @@ def unit_lines(results):
         f'    {count(*units)} · {r["name"]}' for r, units in suites]
 
 
-def execute(tests, env, folder=None):
+def execute(tests, env, folder=None, verbose=False):
     """Run tests in order. A failed test's output stays in folder/logs."""
     logs = Path(folder or tempfile.mkdtemp(prefix='ba-test-logs-'))/'logs'
     logs.mkdir(parents=True, exist_ok=True)
@@ -285,7 +286,7 @@ def execute(tests, env, folder=None):
         status, code, log = 'UNAVAILABLE', None, logs/f'{index:02d}.log'
         if not reason:
             try:
-                code = run(test, env, log)
+                code = run(test, env, log, verbose)
                 status = 'PASSED' if code == 0 else 'FAILED'
             except OSError as error:
                 reason = str(error)
@@ -316,6 +317,7 @@ def main():
     regression.add_argument('--all', action='store_true', help='Include regression tests (Session load at 16, 100 and 1000 Devices)')
     regression.add_argument('--regression-size', type=int, choices=LOAD_DEVICES,
                             help='Run automatic tests plus one Session load regression')
+    parser.add_argument('--verbose', action='store_true', help='Also print CPU and memory each second; failed tests always have them in their log')
     parser.add_argument('--match', help='Run only names containing this string; explicitly a partial run')
     parser.add_argument('words', nargs='*', metavar='list | all | NAME', help='the same as --list, --all and --match NAME')
     args = parser.parse_intermixed_args()
@@ -372,7 +374,7 @@ def main():
     folder.mkdir(parents=True, exist_ok=True)
     print('Running registered tests sequentially; some open windows or contact public Reception.\n'
           'Failures do not stop subsequent tests. Unavailable tests make the run incomplete.', flush=True)
-    results = execute(selected, env, folder)
+    results = execute(selected, env, folder, args.verbose)
     report = folder/'summary.json'
     report.write_text(json.dumps(dict(registered=len(tests), selected=len(selected), results=results), indent=2)+'\n')
     # Failures come last, so a small terminal shows them without scrolling.

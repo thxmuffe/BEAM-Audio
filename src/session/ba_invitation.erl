@@ -18,19 +18,22 @@ secret(Secret) -> ba_hex:valid(Secret,32).
 %% The shortest link that still identifies the Session and its creator.
 %% Raw bytes, base64url: version 6, creator key (32), nonce (16), secret (16),
 %% then the Reception addresses separated by newlines, left out when the only
-%% one is the default. No signature and no name: joiners learn the name from
+%% one is ?UNWRITTEN. No signature and no name: joiners learn the name from
 %% the Session's `session_name` record.
 -define(V6,<<"beamaudio://s/">>).
+%% Part of the link format, so never changed: a Device's own default must not
+%% decide what a link without an address means.
+-define(UNWRITTEN,<<"wss://beamaudio.onrender.com/reception">>).
 link(#{<<"authority">> := Creator,<<"nonce">> := Nonce,<<"secret">> := Secret,<<"receptions">> := Receptions}) ->
     true = ba_hex:valid(Secret,32),urls(Receptions),
-    Tail = case Receptions =:= [default_reception()] of true -> <<>>;false -> iolist_to_binary(lists:join(<<"\n">>,Receptions)) end,
+    Tail = case Receptions =:= [?UNWRITTEN] of true -> <<>>;false -> iolist_to_binary(lists:join(<<"\n">>,Receptions)) end,
     Bytes = <<6,(binary:decode_hex(Creator))/binary,(binary:decode_hex(Nonce))/binary,(binary:decode_hex(Secret))/binary,Tail/binary>>,
     <<?V6/binary,(base64:encode(Bytes,#{mode => urlsafe,padding => false}))/binary>>.
-%% The one default Reception: ba_device.app.src (default_reception_url).
+%% Where this Device creates new Sessions: ba_device.app.src (default_reception_url).
 default_reception() -> {ok,URL}=ba_settings:app(default_reception_url),URL.
 parse_invitation(<<"beamaudio://s/",Ticket/binary>>=Link) when byte_size(Link) =< 4096 ->
     <<6,Creator:32/binary,Nonce:16/binary,Secret:16/binary,Tail/binary>> = base64:decode(Ticket,#{mode => urlsafe,padding => false}),
-    Receptions = case Tail of <<>> -> [default_reception()];_ -> binary:split(Tail,<<"\n">>,[global]) end,
+    Receptions = case Tail of <<>> -> [?UNWRITTEN];_ -> binary:split(Tail,<<"\n">>,[global]) end,
     urls(Receptions),
     [C,N] = [binary:encode_hex(X) || X <- [Creator,Nonce]],
     Body = #{<<"v">> => 1,<<"type">> => <<"invitation">>,<<"session">> => session_id(C,N),<<"authority">> => C,

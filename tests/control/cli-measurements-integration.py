@@ -36,7 +36,7 @@ with tempfile.TemporaryDirectory(ignore_cleanup_errors=True, prefix="ba-measurem
         url = f"ws://127.0.0.1:{port}/reception"
         run("new", "device", "--devicename", "measured", "--createsession", "--reception", url, "--timeout", "30s")
         denied = measure("--start", code=1)
-        assert denied["error"] == "Not allowed in this Device's Settings.", denied
+        assert denied["error"] == "Waiting for this Device's approval in Requests.", denied
         call("measured", "policy", key="inspect", value="always")
         assert measure()["state"] == "not_started"
         first = measure("--start", "--interval", "25")

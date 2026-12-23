@@ -377,7 +377,7 @@ It can be null when no recent reports are available.
 
 ### When a primary goes quiet
 
-The route policy lives in [ba_stream_routing.erl](../network/stream_routing/ba_stream_routing.erl).
+The route policy lives in [ba_stream_routing.erl](../streams/ba_stream_routing.erl).
 Native packet recovery continues during all four steps.
 
 1. **Check the route.** If the selected primary still has a standby,

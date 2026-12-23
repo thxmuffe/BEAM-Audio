@@ -1,5 +1,34 @@
 # Current implementation and validation
 
+## Links between different defaults, and Automatic after a handover (2026-12-23)
+
+An invitation without a Reception address now always means
+`wss://beamaudio.onrender.com/reception`, not the reading Device's configured
+default, and only that address is left out. Links made so far are unchanged. Not
+yet tried with two running Receptions.
+
+When the Device adjusting Automatic left, the next one could keep the old value
+for good: its warmup lasts 5 s and restarted when no newer report came, while
+listeners report every 6 s. The warmup now waits for the next report. Before the
+fix two of six local runs were still stuck after 100 s; after it all six
+adjusted 56-72 s after the holder left. Most of that is the 60 s
+`watch_delay` lifetime. The policy, and so the fix, is in AVOIN.
+
+A web page whose files were moved or rebuilt under a running Device says to
+restart the Device instead of "Not found."
+
+## Quieter builds and tests (2026-12-23)
+
+A clean build downloaded each Elixir library's own test and documentation tools,
+one of them with a security advisory, and warned about every one. `build.sh` now
+fetches only what the libraries run with (`scripts/build-tools/mix`); none of the
+tools were ever in the apps. In a fresh copy six warnings remain in the core
+build, all in the code of cbor and elixir_uuid. Windows still fetches the tools.
+
+The native libraries' sources and work files are deleted once installed (171 MB
+here). The macOS core release that nothing used, `test-app-ui.sh` and clean-up
+for older builds are gone. `testall` prints CPU and memory only with `--verbose`.
+
 ## Requests shown at once, and builds after the rename (2026-12-23)
 
 A wish for a privilege reached the grant holder at once, but with Ask it was

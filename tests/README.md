@@ -60,10 +60,9 @@ current code. A subset never reports that all tests passed.
 
 The runner uses one shared background resource sampler
 (`control/machine_load.py`) for every suite that lasts long enough to sample.
-Every second it writes a compact single-line host/process summary to the
-console and full timestamped CPU/memory/RSS details to the suite log,
-independently of test output or steps. Measurement caveats appear once;
-idle helper processes are hidden from the console but retained in the log.
+Every second it writes timestamped CPU/memory/RSS details to the suite log,
+independently of test output or steps. `--verbose` also prints a one-line
+summary to the console, without idle helper processes.
 Short checks may finish before the first sample. The test process and its
 descendants are selected by PID; unrelated applications are excluded from
 process totals, while host readings describe the whole machine. Windows

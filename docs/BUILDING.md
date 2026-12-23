@@ -173,9 +173,13 @@ every connected iPhone with Developer Mode on, and launches it without a
 debugger (`deploy ios "iPhone XR"` for named iPhones only).
 
 `testall list` lists the test catalog; `testall` runs automatic tests and
-`testall all` includes regressions. Device operations
+`testall all` includes regressions. `--verbose` also prints CPU and memory each
+second; a failed test's log always has them. Device operations
 such as `beamaudio ui`, `beamaudio monitor` and `beamaudio inspect` already use
 the `beamaudio` command and need no separate aliases.
+
+`scripts/build-tools/mix` keeps `build.sh` from downloading the Elixir libraries'
+own test and documentation tools.
 
 Elixir is needed for one library: ex_ice, the ICE agent of the OTP layer's
 direct paths, pure BEAM code, Apache-2.0. rebar3 builds it through
@@ -226,8 +230,7 @@ the WASAPI shell and writes `builds/CLI/ba_audio_engine.exe` and its `.pdb`.
 BEAM Audio contains project documentation, Reception and its Render/Docker
 configuration, tools and checks. Product code and app packaging remain in
 AVOIN/src/Apps. App platform guides are under `../AVOIN/docs/`; their
-older command examples describe the monorepo unless updated here. Existing UI
-checks are now under tests/UI and can be run with `bash scripts/test-app-ui.sh`.
+older command examples describe the monorepo unless updated here.
 Shared runtime checks use the existing rebar3/component commands. No new tests
 are introduced by the split. No service deployment is needed for local repairs.
 

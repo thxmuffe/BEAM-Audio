@@ -10,7 +10,7 @@ strict_decode_test() ->
 %% About 100 characters, no name or signature.
 short_link_test() ->
     {A,_}=key(),Nonce=binary:encode_hex(crypto:strong_rand_bytes(16)),Secret=binary:encode_hex(crypto:strong_rand_bytes(16)),
-    Default=ba_invitation:default_reception(),
+    Default= <<"wss://beamaudio.onrender.com/reception">>,
     I=#{<<"authority">>=>A,<<"nonce">>=>Nonce,<<"secret">>=>Secret,<<"receptions">>=>[Default]},
     Link=ba_invitation:link(I),
     ?assertMatch(<<"beamaudio://s/",_/binary>>,Link),
@@ -27,6 +27,24 @@ short_link_test() ->
     ?assertException(error,_,ba_invitation:parse_invitation(<<"beamaudio://s/",(base64:encode(<<5,Rest/binary>>,#{mode => urlsafe,padding => false}))/binary>>)),
     %% The 128-bit secret works for the mailbox and the invitation key.
     ?assertEqual(32,byte_size(ba_invitation:mailbox(Secret))).
+
+%% A Device whose own default is another Reception reads and writes the same links.
+link_does_not_depend_on_the_default_reception_test() ->
+    {A,_}=key(),Hex=fun() -> binary:encode_hex(crypto:strong_rand_bytes(16)) end,
+    Render= <<"wss://beamaudio.onrender.com/reception">>,Own= <<"wss://reception.example/reception">>,
+    I=#{<<"authority">>=>A,<<"nonce">>=>Hex(),<<"secret">>=>Hex()},
+    Link=fun(URLs) -> ba_invitation:link(I#{<<"receptions">>=>URLs}) end,
+    Read=fun(L) -> {_,B}=ba_invitation:parse_invitation(L),maps:get(<<"receptions">>,B) end,
+    Short=Link([Render]),
+    Old=application:get_env(ba_device,default_reception_url),
+    application:set_env(ba_device,default_reception_url,Own),
+    try
+        ?assertEqual(Own,ba_invitation:default_reception()),
+        ?assertEqual(Short,Link([Render])),
+        [?assertEqual(URLs,Read(Link(URLs))) || URLs <- [[Render],[Own],[Own,Render]]]
+    after
+        case Old of {ok,V} -> application:set_env(ba_device,default_reception_url,V);_ -> application:unset_env(ba_device,default_reception_url) end
+    end.
 
 mailbox_depends_on_the_secret_test() ->
     S1=binary:copy(<<"B">>,32),S2=binary:copy(<<"C">>,32),

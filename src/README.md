@@ -32,16 +32,15 @@ the top of the repository: `native/audio_engine/` (C++) and `services/reception/
 The layout and the renames still to come are in [the code layout](../docs/BUILDING.md#where-things-live).
 
 In Automatic, each listener gossips recent delay measurements. The shared
-Response time starts at 1,500 ms. The slowest fresh listener average sets the
-estimated target with a logarithmic margin. The writing Device
-raises the delay quickly and waits for a sustained improvement before lowering
-it.
+Response time starts at 1,500 ms. An optional policy outside the core, such as
+AVOIN's, works out the target from them; without one the setting stays where it
+is. The core measures, elects the writing Device and carries the setting.
 Passing a numeric `offset_ms` to `offset` pins that delay. Passing `"automatic"`
 restarts adjustment at 1,500 ms after a fixed setting. The mode travels with signed Session
 settings. See [timing](../docs/DESIGN.md).
 
-Compile with `rebar3 compile` here. Run repository EUnit checks with `rebar3 eunit`
-from this directory; see [builds](../docs/BUILDING.md). Use private persistent `BA_STATE_DIR` and
+Compile with `rebar3 compile` and run the EUnit checks with `rebar3 eunit`,
+both from the repository root; see [builds](../docs/BUILDING.md). Use private persistent `BA_STATE_DIR` and
 `BA_IDENTITY_SEED` for a stable Device. Never print or share identity seeds.
 
 `beamaudio:start()` starts the Device and restores saved Session participation.

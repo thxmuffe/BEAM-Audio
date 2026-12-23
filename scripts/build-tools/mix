@@ -1,0 +1,15 @@
+#!/bin/sh
+# build.sh puts this before the real mix. rebar_mix runs a plain `mix deps.get`
+# in each Elixir library, which also downloads the library's own test and
+# documentation tools. Fetch only what the library runs with, and drop the
+# quotes in the generated lock that new Elixir versions warn about.
+set -eu
+here=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
+PATH=$(printf %s "$PATH" | tr : '\n' | grep -Fvx "$here" | paste -sd: -)
+export PATH
+[ "$*" = deps.get ] || exec mix "$@"
+mix deps.get --only prod
+if [ -f mix.lock ]; then
+  sed -E 's/^( *)"([a-z][a-z0-9_]*)":/\1\2:/' mix.lock > mix.lock.new
+  mv mix.lock.new mix.lock
+fi

@@ -7,8 +7,8 @@
 Read the workspace and repository AGENTS.md files, then the
 [Phase 6 handoff](../../AVOIN/docs/AVOIN-MIGRATION.md#phase-6-handoff)
 in the sibling product checkout. Approval automation and Inspect stay here,
-unrestricted. AVOIN limits them only in its Basic UI. Calibration and Space
-are the next slice. Preserve manual permissions, consent enforcement, invitation
+unrestricted. AVOIN limits them only in its Basic UI. The
+correction solver has moved to AVOIN; the device test below comes next. Preserve manual permissions, consent enforcement, invitation
 semantics and the public CLI.
 Keep the core build independent of the product checkout.
 
@@ -20,17 +20,32 @@ under the new name with the existing app IDs and Device identities.
 Check a mixed calibration round on real hardware with one speaker-only
 Device, a measuring neighbour and a headless Device. Verify Windows test
 execution from each checkout. Automatic Response time decisions have moved
-to the product. Next check writer handover and packaged clients. Try the
+to the product. Writer handover works between local CLI Devices; check it in the
+packaged clients. Try the
 Basic UI with Strict in the packaged macOS, iOS and Windows apps.
-
-The Android job on GitHub needs one run with the metadata-file fix; the other
-platforms pass at `2e75268`.
 
 The old name OpenSound remains only in identifiers that hold saved data: the
 bundle IDs, the Keychain services, the `org.opensound.beamaudio` data folders,
 Windows' `OpenSound-AI` credentials and the CLI's fallback to an old default
 Device. Changing them would give installed apps a new identity and new
 permissions. Decide on final IDs before the first public release.
+
+### After the device test passes
+
+In this order; each is its own step.
+
+1. Move the test Devices to a new Session.
+2. Finish the split: start the product application in Windows' `Start Web UI.cmd`,
+   then move the assistant to AVOIN (row 4 of the migration plan).
+3. Decide the product's name, domain and final bundle IDs, before anyone else
+   installs the apps.
+4. Website with the privacy notice, then one real App Store purchase end to end
+   ([plan](../../AVOIN/docs/SERVICES.md)). The licence service comes after it.
+5. Release checks: privacy notice against the real data flows (AI providers,
+   Render and Azure logs), licence notices in the apps, store privacy forms.
+6. Problem reports from the app (below), before a wider test group.
+
+Later: continuous calibration, Ultra, Session recording.
 
 ### Version, always in view
 
@@ -54,8 +69,7 @@ The master `device.config` sets Custom with both automation switches on. The
 apps bundle it, and AVOIN's Basic build adds Strict to its own copy. The
 owner's saved Session is in `device.local.config`, which Git ignores. Builds
 other than Basic and the SDK packages add it, so do not give those to others.
-The old invitation link is still in the public Git history: start a new Session
-for the test Devices and stop using the old one.
+Start a new Session for the test Devices and stop using the old one.
 
 On the next Linux deployment, check a fresh Device's calibration policies
 and review saved settings separately on existing VMs.
@@ -817,6 +831,14 @@ Devices. Compare this with the app-only capture path for latency, failure
 recovery, installation, signing, updates and redistribution. Start with macOS.
 The driver and shared process remain design options. Neither is installed
 by the current Mac build.
+
+Owner's goal, 2026-12-23: playback continues while the app itself is updated and
+restarted. The engine would outlive the app and keep its streams; the new version
+then takes control and may rebuild them. On desktop this needs the shared
+process above. On phones the owner suggests a small helper app that hosts the
+engine; whether iOS and Android allow it is not researched. Open questions: the
+control protocol between two versions, how a new controller adopts running
+streams, and how the clock and keys stay valid meanwhile.
 
 ## Long term — formalize the communication protocols
 

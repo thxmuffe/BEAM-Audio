@@ -51,7 +51,11 @@ class RunnerTests(unittest.TestCase):
                 machine.return_value.compact = 'CPU short'
                 machine.return_value.total_gib = 24
                 self.assertEqual(runner.run(test, dict(os.environ), log), 7)
+                quiet = console.getvalue()
+                self.assertEqual(runner.run(test, dict(os.environ), log, verbose=True), 7)
             text = log.read_text()
+            self.assertIn('child sampler: 1', quiet)
+            self.assertNotIn('CPU', quiet)
             self.assertIn('child sampler: 1', text)
             self.assertIn('CPU sample', text)
             self.assertIn('RSS sample', text)

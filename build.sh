@@ -70,6 +70,7 @@ if [ "$PLATFORM" = Linux ]; then
   done
 fi
 export REBAR_CACHE_DIR="$ROOT/builds/intermediates/rebar-cache"
+export PATH="$ROOT/scripts/build-tools:$PATH"
 (cd "$ROOT" && rebar3 compile)
 cli_settings
 if [ "$PLATFORM" = Darwin ] || [ "$CORE" = true ]; then
@@ -83,7 +84,6 @@ if [ "$PLATFORM" = Linux ]; then
 fi
 if [ "$TARGET" = all ] || [ "$TARGET" = mac ]; then
   # Audio runs in the native engine under Erlang control.
-  if [ "$CORE" = false ]; then (cd "$ROOT" && rebar3 release); fi
   bash "$ROOT/scripts/platforms/macOS/build-engine.sh"
 fi
 if [ "$TARGET" = all ] || [ "$TARGET" = ios ]; then
