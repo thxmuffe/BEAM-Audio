@@ -98,8 +98,10 @@ coturn. It is off unless both key settings are present, and new credentials are 
 per network address and in all ([guide](../services/reception/README.md#turn-relay)).
 
 Checked on one Mac: 12 Reception tests; the packaged release starts; with a real key
-two relay-only CLI Devices became neighbours, with a wrong key they did not. Not
-deployed, and not tried on Render, across two networks or in the apps.
+two relay-only CLI Devices became neighbours, with a wrong key they did not. Deployed
+to the public Reception later the same day and turned on: it offers Cloudflare's relay, and
+two relay-only CLI Devices on one Mac became neighbours through it. Not tried
+across two networks or in the apps.
 
 ## Library licences kept with the engine build (2026-12-23)
 
