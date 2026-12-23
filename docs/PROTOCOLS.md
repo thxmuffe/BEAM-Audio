@@ -139,6 +139,9 @@ Connected Devices receive time-limited TURN credentials (`op: turn`), renewed
 at half their lifetime. The relay runs on its own VM because Render takes no
 public UDP; Render sets `BA_TURN_SECRET`, `BA_TURN_HOST` and `BA_TURN_LOCAL=0`.
 The secret must have no trailing newline, or every allocation fails with 401.
+Reception can instead fetch credentials from Cloudflare's relay (off by default);
+see the [service guide](../services/reception/README.md#turn-relay). The `turn`
+message is the same, so Devices need no change.
 
 ### Proposal: Reception only for joining (not implemented)
 

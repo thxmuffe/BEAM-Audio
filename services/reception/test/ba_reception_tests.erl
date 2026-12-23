@@ -1,17 +1,18 @@
 %% The running service over real WebSockets, and the relay's routing rules.
 -module(ba_reception_tests).
 -include_lib("eunit/include/eunit.hrl").
+-export([init/2]).
 
 service_test_() ->
     {setup, fun start/0, fun(_) -> application:stop(reception) end,
      [{"forged identity", fun forged/0}, {"identity in lower case", fun lower_case/0}, {"HTTP pages", fun pages/0},
       {"introduction and delivery", fun delivery_on_the_wire/0}, {"invalid messages", fun invalid/0},
       {"rate limit", fun rate/0}, {"a second connection replaces the first", fun replaced/0},
-      {"TURN credentials", fun turn/0}, {"mailboxes", fun mailboxes/0}, {"lookup", fun lookup/0},
+      {"TURN credentials", fun turn/0}, {"TURN credentials from Cloudflare", fun cloudflare/0}, {"mailboxes", fun mailboxes/0}, {"lookup", fun lookup/0},
       {"offline Devices in lookup", fun crowded_lookup/0}]}.
 
 start() ->
-    [os:unsetenv(V) || V <- ["BA_TURN_SECRET", "BA_RECEPTION_BIND"]],
+    [os:unsetenv(V) || V <- ["BA_TURN_SECRET", "BA_TURN_CLOUDFLARE_KEY_ID", "BA_TURN_CLOUDFLARE_KEY", "BA_RECEPTION_BIND"]],
     os:putenv("PORT", "0"),
     {ok, _} = application:ensure_all_started([reception, gun]).
 
@@ -88,6 +89,53 @@ turn() ->
         ?assertEqual(base64:encode(crypto:mac(hmac, sha, Secret, User)), Credential)
      end || _ <- [1, 2]],
     application:set_env(reception, turn, undefined), gun:close(Conn).
+
+%% A stand-in for Cloudflare that numbers the passwords it gives.
+init(Req, Test) ->
+    {ok, Body, _} = cowboy_req:read_body(Req),
+    Test ! {asked, cowboy_req:path(Req), cowboy_req:header(<<"authorization">>, Req), json:decode(Body)},
+    {Status, Reply} = receive_reply(Test),
+    {ok, cowboy_req:reply(Status, #{}, Reply, Req), Test}.
+receive_reply(Test) -> Test ! {reply_to, self()}, receive {reply, Status, Reply} -> {Status, Reply} after 2000 -> {500, <<>>} end.
+answer(Status, Password) ->
+    Asked = receive {asked, Path, Key, Body} -> {Path, Key, Body} after 2000 -> error(not_asked) end,
+    receive {reply_to, Pid} -> Pid ! {reply, Status, json:encode(#{iceServers => [#{urls => [<<"stun:x">>]},
+        #{urls => [<<"turn:x">>], username => <<"user">>, credential => Password}]})} end,
+    Asked.
+
+cloudflare() ->
+    {ok, _} = cowboy:start_clear(cloudflare, [{ip, {127, 0, 0, 1}}, {port, 0}],
+        #{env => #{dispatch => cowboy_router:compile([{'_', [{"/[...]", ?MODULE, self()}]}])}}),
+    application:set_env(reception, cloudflare_url, "http://127.0.0.1:" ++ integer_to_list(ranch:get_port(cloudflare))),
+    application:set_env(reception, turn_per_address, 3),
+    os:putenv("BA_TURN_CLOUDFLARE_KEY_ID", "id"),
+    ?assertNot(ba_reception_cloudflare:enabled()),
+    os:putenv("BA_TURN_CLOUDFLARE_KEY", "key\n"),
+    try
+        Key = crypto:generate_key(eddsa, ed25519),
+        {A, _, _, _} = device(Key),
+        ?assertEqual({<<"/v1/turn/keys/id/credentials/generate-ice-servers">>, <<"Bearer key">>, #{<<"ttl">> => 14400}}, answer(201, <<"one">>)),
+        #{<<"op">> := <<"turn">>, <<"servers">> := [Server]} = message(A),
+        ?assertMatch(#{<<"host">> := <<"turn.cloudflare.com">>, <<"port">> := 3478, <<"username">> := <<"user">>, <<"credential">> := <<"one">>}, Server),
+        ?assert(maps:get(<<"expires">>, Server) > os:system_time(second) + 14000), gun:close(A),
+        %% The same Device again: the same password, and Cloudflare is not asked.
+        {B, _, _, _} = device(Key),
+        ?assertMatch(#{<<"servers">> := [Server]}, message(B)), gun:close(B),
+        %% An error gives nothing and the connection stays.
+        {C, Cs, _, _} = device(), answer(500, <<"two">>), nothing(C, Cs), gun:close(C),
+        {D, _, _, _} = device(), answer(201, <<"three">>), ?assertMatch(#{<<"op">> := <<"turn">>}, message(D)), gun:close(D),
+        %% New identities from one address: the fourth is over the limit.
+        {E, Es, _, _} = device(), nothing(E, Es), gun:close(E),
+        receive {asked, _, _, _} -> error(asked) after 0 -> ok end
+    after
+        [os:unsetenv(V) || V <- ["BA_TURN_CLOUDFLARE_KEY_ID", "BA_TURN_CLOUDFLARE_KEY"]],
+        [application:unset_env(reception, V) || V <- [cloudflare_url, turn_per_address]],
+        cowboy:stop_listener(cloudflare)
+    end.
+%% The next message is the answer to our own, not credentials.
+nothing(Conn, Stream) ->
+    timer:sleep(200), send(Conn, Stream, #{op => watch, nodes => [<<"bad">>]}),
+    ?assertMatch(#{<<"op">> := <<"error">>}, message(Conn)).
 
 %% Mailboxes bind the authenticated sender, recipient and Session; no offline queue.
 mailboxes() ->

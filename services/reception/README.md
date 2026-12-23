@@ -2,7 +2,8 @@
 
 A **Reception** provides authentication, introduction and message routing for Devices.
 It is a small Erlang service on Cowboy: `ba_reception_service` starts it and signs TURN
-credentials, `ba_reception_socket` holds each Device's WebSocket, and
+credentials, `ba_reception_cloudflare` fetches them from Cloudflare when that is turned
+on, `ba_reception_socket` holds each Device's WebSocket, and
 `ba_reception_sessions` routes messages. Core Reception configuration is `BA_RECEPTION_BIND` / `BA_RECEPTION_PORT` (or conventional `PORT`). Existing
 hosted service addresses remain unchanged. Authentication and mailbox wire fields are stable transport contracts.
 See [naming/migration](../../docs/DESIGN.md#78-names-and-stable-identifiers) and
@@ -106,6 +107,25 @@ to localhost development. Clients verify certificate chains and hostnames.
 The `reception_cacertfile` setting may select a private CA file without changing OS trust.
 iOS preparation bundles public build-host trust anchors because BEAM cannot
 invoke macOS certificate-store commands inside the phone sandbox.
+
+## TURN relay
+
+Devices that cannot connect directly use a TURN relay. Reception only gives them
+short-lived credentials; without either setting below it offers no relay.
+
+- **Your own coturn:** `BA_TURN_SECRET` and `BA_TURN_HOST` (`start.sh` lists the rest).
+- **[Cloudflare's relay](https://developers.cloudflare.com/realtime/turn/):**
+  `BA_TURN_CLOUDFLARE_KEY_ID` and `BA_TURN_CLOUDFLARE_KEY`, the ID and secret of a TURN
+  key. With both set it replaces coturn; remove them and restart to go back. Keep the
+  secret in the host's secret settings, never in `render.yaml`.
+
+Cloudflare charges for traffic above its free part, so Reception limits new credentials
+to 60 an hour per network address (one IPv4 address or IPv6 /64) and 1,000 an hour
+in all. They last four hours and are renewed at half; a Device that reconnects gets the
+same ones. Over the limit, or when Cloudflare does not answer, a Device keeps its
+connection and is tried again after ten minutes. This bounds credentials, not traffic:
+set a billing alert in Cloudflare too. On Render the address comes from its proxy's
+`CF-Connecting-IP` header.
 
 ## Protocol and behavior
 

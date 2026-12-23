@@ -14,7 +14,7 @@ init(Req, Opts) ->
             %% Render's proxy drops a WebSocket idle for about 100 s, so each
             %% connection gets a rare ping (schedule_ping/0); the Device's pong
             %% also keeps this idle timeout from closing it.
-            {cowboy_websocket, Req, Opts, #{idle_timeout => 180000, max_frame_size => ?MAX_FRAME}};
+            {cowboy_websocket, Req, address(Req), #{idle_timeout => 180000, max_frame_size => ?MAX_FRAME}};
         {<<"GET">>, [<<"health">>]} ->
             reply(200, <<"application/json">>, json:encode(#{service => <<"Reception">>, protocol => 1,
                 version => ba_reception_service:version()}), Req, Opts);
@@ -29,12 +29,12 @@ reply(Status, Type, Body, Req, Opts) ->
         <<"content-security-policy">> => <<"default-src 'none'; style-src 'unsafe-inline'; frame-ancestors 'none'">>,
         <<"referrer-policy">> => <<"no-referrer">>}, Body, Req), Opts}.
 
-websocket_init(_) ->
+websocket_init(Address) ->
     Nonce = binary:encode_hex(crypto:strong_rand_bytes(32)),
     erlang:send_after(10000, self(), auth_timeout),
     schedule_ping(),
     {[text(#{op => challenge, v => 1, nonce => Nonce})],
-     #{id => none, nonce => Nonce, window => now_s(), count => 0, bytes => 0}}.
+     #{id => none, address => Address, nonce => Nonce, window => now_s(), count => 0, bytes => 0}}.
 
 websocket_handle({text, Data}, S0) ->
     case count(byte_size(Data), S0) of
@@ -47,7 +47,10 @@ websocket_handle(_, S) -> {[], S}.    % ping and pong
 websocket_info(auth_timeout, #{id := none} = S) -> close(<<"Authentication timeout">>, S);
 websocket_info(ping, S) -> schedule_ping(), {[ping], S};
 %% Credentials are renewed at half their lifetime, on this connection only.
-websocket_info(turn, #{id := Id} = S) -> {turn(Id), S};
+websocket_info(turn, S) -> {turn(S), S};
+websocket_info({turn, Servers, Seconds}, S) ->
+    erlang:send_after(Seconds * 1000, self(), turn),
+    {[text(#{op => turn, v => 1, servers => Servers}) || Servers =/= []], S};
 websocket_info(replaced, S) -> close(<<"Session replaced">>, S);
 websocket_info({reception, Message}, S) -> {[text(Message)], S};
 websocket_info(_, S) -> {[], S}.
@@ -57,18 +60,36 @@ command(#{<<"op">> := <<"hello">>, <<"v">> := 1, <<"id">> := Id, <<"signature">>
     64 = byte_size(Id),
     true = crypto:verify(eddsa, none, <<"beamaudio-reception/v1:", Nonce/binary>>, unhex(Signature), [unhex(Id), ed25519]),
     ok = ba_reception_sessions:attach(Id, self()),
-    {[text(#{op => ready, v => 1, id => Id}) | turn(Id)], S#{id := Id}};
+    Next = S#{id := Id},
+    {[text(#{op => ready, v => 1, id => Id}) | turn(Next)], Next};
 command(Message, #{id := Id} = S) when is_binary(Id) ->
     case ba_reception_sessions:command(Id, self(), Message) of
         ok -> {[], S};
         {error, Reason} -> {[text(#{op => error, error => Reason, request => maps:get(<<"request">>, Message, null)})], S}
     end.
 
-turn(Id) ->
-    case ba_reception_service:turn_credentials(Id) of
-        none -> [];
-        {Message, Ttl} -> erlang:send_after(Ttl div 2 * 1000, self(), turn), [text(Message)]
+%% Cloudflare's come later, as a message; our own relay's are signed here.
+turn(#{id := Id, address := Address}) ->
+    case ba_reception_cloudflare:enabled() of
+        true -> ba_reception_cloudflare:ask(Id, Address), [];
+        false ->
+            case ba_reception_service:turn_credentials(Id) of
+                none -> [];
+                {Message, Ttl} -> erlang:send_after(Ttl div 2 * 1000, self(), turn), [text(Message)]
+            end
     end.
+
+%% Who to count: one IPv4 address or one IPv6 network. On Render the connection
+%% comes from its proxy, which names the client; elsewhere anyone could set that header.
+address(Req) ->
+    {Peer, _} = cowboy_req:peer(Req),
+    Named = case os:getenv("RENDER") of false -> undefined; _ -> cowboy_req:header(<<"cf-connecting-ip">>, Req) end,
+    case is_binary(Named) andalso inet:parse_address(binary_to_list(Named)) of
+        {ok, Ip} -> network(Ip);
+        _ -> network(Peer)
+    end.
+network({A, B, C, D, _, _, _, _}) -> {A, B, C, D};
+network(Ip) -> {v4, Ip}.
 
 count(Size, #{window := Window, count := Count, bytes := Bytes} = S) ->
     case now_s() of

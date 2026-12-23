@@ -32,7 +32,7 @@ init([]) ->
         cowboy_clear, #{connection_type => supervisor, env => #{dispatch => Dispatch}}),
     logger:notice("BEAM Audio Reception ~ts: ws://~s:~b/reception", [version(), inet:ntoa(Ip), Port]),
     {ok, {#{strategy => rest_for_one},
-          [#{id => ba_reception_sessions, start => {ba_reception_sessions, start_link, []}}, Listener]}}.
+          [#{id => M, start => {M, start_link, []}} || M <- [ba_reception_sessions, ba_reception_cloudflare]] ++ [Listener]}}.
 
 %% TURN relay for Devices whose networks allow no direct path (start.sh runs
 %% coturn when the secret is set).

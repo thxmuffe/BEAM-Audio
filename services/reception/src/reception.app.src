@@ -1,9 +1,9 @@
 {application, reception, [
     {description, "BEAM Audio Reception: Device authentication, introduction and message routing"},
     {vsn, "0.3.0"},
-    {registered, [ba_reception_service, ba_reception_sessions]},
+    {registered, [ba_reception_service, ba_reception_sessions, ba_reception_cloudflare]},
     {mod, {ba_reception_service, []}},
-    {applications, [kernel, stdlib, crypto, cowboy]},
+    {applications, [kernel, stdlib, crypto, inets, ssl, public_key, cowboy]},
     {env, []},
     {licenses, ["Apache-2.0"]}
 ]}.

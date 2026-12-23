@@ -1,5 +1,22 @@
 # Current implementation and validation
 
+## AVOIN assistant privacy and readability
+
+Replies default to private. Sharing and listening require separate commands.
+The WebApp supplies display names, simplifies reply formatting and extracts
+limited error details from approved runtime log reads. Verification is local
+to WebApp unit tests. Native provider and two-Device checks remain pending.
+
+## Reception can use Cloudflare's relay (2026-12-23)
+
+Reception can fetch TURN credentials from Cloudflare instead of signing them for
+coturn. It is off unless both key settings are present, and new credentials are limited
+per network address and in all ([guide](../services/reception/README.md#turn-relay)).
+
+Checked on one Mac: 12 Reception tests; the packaged release starts; with a real key
+two relay-only CLI Devices became neighbours, with a wrong key they did not. Not
+deployed, and not tried on Render, across two networks or in the apps.
+
 ## Library licences kept with the engine build (2026-12-23)
 
 `prepare-engine-deps.py` writes each engine library's licence to
