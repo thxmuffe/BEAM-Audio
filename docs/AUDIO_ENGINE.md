@@ -141,6 +141,12 @@ place of a hard clip: it pulls the gain down at once to hold every sample at
 `levels` report the share (`mix_gain_cdb`) and the limiter's deepest cut
 since the last read (`limit_cdb`, 0 when it never acted).
 
+System-capture volume observations retain their last valid value when an OS
+volume or mute read temporarily fails; an unknown read never means full volume
+or unmuted. Outputs with no volume control start at the existing full-scale
+default. `audio_streams` includes each received stream's `volume` (0–1) so a
+source-volume jump can be distinguished from output routing or mixer gain.
+
 Packets stay 192 frames (4 ms at 48 kHz). Longer packets would cut header
 overhead, but a 24-bit stereo FLAC block that does not compress (noise) is
 nearly raw: 192 frames is about 1.2 kB with headers, at the limit of a safe

@@ -60,6 +60,8 @@ std::vector<AudioObjectID> object_list(AudioObjectID object, AudioObjectProperty
 // One running capture: a system tap or the microphone. Several
 // run at once, each feeding its own engine slot.
 struct Capture {
+    std::atomic<float> source_volume{1};
+    std::atomic<bool> source_muted{false};
     int slot = -1;
     AudioObjectID tap = kAudioObjectUnknown, aggregate = kAudioObjectUnknown, device = kAudioObjectUnknown;
     AudioObjectID tapped_output = kAudioObjectUnknown;
@@ -263,7 +265,19 @@ float knob(AudioObjectID output, float none) {
 }
 OSStatus volume_changed(AudioObjectID, UInt32, const AudioObjectPropertyAddress *, void *context) {
     auto *c = static_cast<Capture *>(context);
-    ba_engine_capture_volume(c->slot, knob(c->tapped_output, 1));
+    // Keep independent last-known level and mute values: an OS read can fail
+    // during a route change. Unsupported controls keep their initial defaults;
+    // a mute-only device must still return to full scale when unmuted.
+    Float32 volume = -1;
+    UInt32 muted = 0, size = sizeof(volume);
+    auto a = address(Knob[0], kAudioObjectPropertyScopeOutput), m = address(Knob[1], kAudioObjectPropertyScopeOutput);
+    if (AudioObjectGetPropertyData(c->tapped_output, &a, 0, nullptr, &size, &volume) == noErr && volume >= 0 && volume <= 1)
+        c->source_volume.store(volume, std::memory_order_relaxed);
+    size = sizeof(muted);
+    if (AudioObjectGetPropertyData(c->tapped_output, &m, 0, nullptr, &size, &muted) == noErr)
+        c->source_muted.store(muted != 0, std::memory_order_relaxed);
+    ba_engine_capture_volume(c->slot, c->source_muted.load(std::memory_order_relaxed)
+        ? 0.f : c->source_volume.load(std::memory_order_relaxed));
     return noErr;
 }
 

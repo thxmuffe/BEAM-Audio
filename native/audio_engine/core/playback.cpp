@@ -325,6 +325,7 @@ json Playback::take_response() {
 
 json Playback::counters() const {
     return {{"packets", packets_.load()}, {"late", late_.load()}, {"missing_frames", missing_.load()}, {"jumps", jumps_.load()},
+            {"volume", volume_.load(std::memory_order_relaxed)},
             {"longest_run_ms", longest_run_.load() * 1000 / rate_}, {"current_run_ms", run_.load() * 1000 / rate_}};
 }
 

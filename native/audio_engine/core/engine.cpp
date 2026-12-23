@@ -1336,7 +1336,7 @@ extern "C" void ba_engine_capture(int slot, const float *in, uint32_t frames, ui
 }
 
 extern "C" void ba_engine_capture_volume(int slot, float volume) {
-    if (slot >= 0 && slot < ba::MaxCaptures) ba::DeviceIO::volumes[size_t(slot)].store(volume, std::memory_order_relaxed);
+    ba::DeviceIO::set_volume(slot, volume);
 }
 
 // Measurement cpp helper entry points for platform sources (see measure.h).
