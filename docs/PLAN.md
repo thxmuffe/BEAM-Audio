@@ -1,8 +1,27 @@
 # Current plan
 
-Updated 2026-12-22. See [progress and validation](PROGRESS.md) for completed
+Updated 2026-12-23. See [progress and validation](PROGRESS.md) for completed
 work, [design](DESIGN.md) for the architecture and [CLI usage](../src/cli/README.md)
 for reproducible checks.
+
+## Standalone core and product builds — proposed 2026-12-23
+
+Keep the existing audio validation work below. For the repository split,
+start with Main and Share in the existing product UI, then publish the
+reviewed shared shell and minimal browser UI beside the Cowboy service.
+Verify create, join, share, manual approval and playback without a sibling
+checkout. Separate core tests from the combined product catalog next.
+
+Keep Stream Builder, native media, timing, manual controls, measurement,
+consent and protocol participation usable independently. Extract automatic
+controllers only after the extended product build works. Keep local CLI
+diagnostics and approved Inspect replies. Move remote Inspect initiation
+with its product clients. The Space split below stays deferred until then.
+
+Extend [protocol descriptions](protocols/) with implementation-independent
+examples. Provide a reproducible local speaker-delay example using the
+existing sweep measurement, known synthetic timing, a no-detection case
+and a reversible manual correction.
 
 ## Network and Session operations
 

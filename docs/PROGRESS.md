@@ -1,5 +1,12 @@
 # Current implementation and validation
 
+## Repository boundary review — 2026-12-23
+
+Recorded a proposed extraction order in [the plan](PLAN.md). The HTTP
+service already accepts an asset directory. The combined test runner still
+requires a product checkout. Response time currently combines presentation
+and automatic adjustment. Source review only, no migration or runtime checks.
+
 ## The map outlives partial rounds, and a clearer Space view — 2026-12-23
 
 - The latest round sets the timing. The map changes only when a round measured at least
