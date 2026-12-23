@@ -1,5 +1,13 @@
 # Current implementation and validation
 
+## Phase 6 checkpoint
+
+The paired commits are BEAM-Audio `561a07e` and AVOIN `8069d82` on main.
+Both local branches matched their origin/main tracking refs before this
+documentation update. The rename commits also contain the calibration
+and response policy work below. No deployment was performed. Mixed CLI
+response tests preceded the rename. The rename checks are listed separately.
+
 ## Phase 6 — AVOIN name
 
 Renamed the product checkout, apps, Xcode schemes, Swift package, WebApp,

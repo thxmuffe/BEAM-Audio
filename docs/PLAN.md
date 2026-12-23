@@ -2,6 +2,17 @@
 
 ## Phase 6
 
+### Resume here after the rename
+
+Read the workspace and repository AGENTS.md files, then the
+[Phase 6 handoff](../../AVOIN/docs/AVOIN-MIGRATION.md#phase-6-handoff)
+in the sibling product checkout. Start with approval automation. Preserve
+manual permissions, consent enforcement, invitation semantics and the
+public CLI. Treat remote Inspect initiation as the following change.
+Keep the core build independent of the product checkout.
+
+### Pending platform validation
+
 Use AVOIN for the product and sibling checkout. Next verify native packages
 under the new name with the existing app IDs and Device identities.
 
