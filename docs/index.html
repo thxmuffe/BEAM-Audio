@@ -9,7 +9,7 @@
 </head>
 <body class="site">
 <header>
-<nav aria-label="On this page"><a href="#about">About</a><a href="#protocols">Protocols</a><a href="#cli">CLI</a><a href="#webapp">WebApp</a><a href="#contributing">Contributing</a></nav>
+<nav aria-label="On this page"><a href="#about">About</a><a href="#get">Get it</a><a href="#protocols">Protocols</a><a href="#cli">CLI</a><a href="#webapp">WebApp</a><a href="#contributing">Contributing</a></nav>
 <a href="https://github.com/thxmuffe/BEAM-Audio">Source on GitHub ↗</a>
 </header>
 <main>
@@ -34,7 +34,7 @@
 </div>
 <p>It runs on macOS and Windows and is embedded in an iPhone app. On Linux the core and Reception run; audio there is not ready. There is no Android app yet.</p>
 <p>The project is under development, and the protocols may still change. Licensed under Apache 2.0.</p>
-<p><strong>Looking for a ready-made app?</strong> AVOIN is a commercial product built on BEAM Audio. BEAM Audio works without it.</p>
+<p><strong>Looking for a ready-made app?</strong> <a href="https://avoin.audio">AVOIN</a> is a commercial product built on BEAM Audio, coming soon. BEAM Audio works without it.</p>
 </section>
 <section id="protocols">
 <h2>How a Session works</h2>
@@ -49,18 +49,37 @@
 </div>
 <a href="https://github.com/thxmuffe/BEAM-Audio/blob/main/docs/PROTOCOLS.md">Read the protocol overview →</a>
 </section>
+<section id="get">
+<h2>Get the CLI and WebApp</h2>
+<p>There is no ready-made download yet: build both from source. The first build downloads its dependencies and takes a few minutes.</p>
+<div class="steps">
+<div><h3>Mac</h3>
+<p>Install Xcode and <a href="https://brew.sh">Homebrew</a>, then run <code>brew install erlang elixir rebar3 cmake pkgconf</code> and <code>mix local.hex --force</code>. Erlang/OTP 29 is needed.</p></div>
+<div><h3>Windows</h3>
+<p>Install Git, Python 3 and Visual Studio's C++ tools. The build fetches the rest. Use Git Bash.</p></div>
+<div><h3>Linux</h3>
+<p>Install Erlang/OTP 29, Elixir, rebar3 and Python 3. You get the core and the WebApp, without audio.</p></div>
+</div>
+<pre><code>git clone https://github.com/thxmuffe/BEAM-Audio.git
+cd BEAM-Audio
+./build.sh core
+export PATH="$PWD/scripts/cli:$PATH"
+beamaudio ui</code></pre>
+<p>The last command starts a Device on your computer and opens its WebApp in the browser. Create a Session there, and open its link on another Device. To stop the Device, run <code>beamaudio stop all --yes</code>.</p>
+<a href="https://github.com/thxmuffe/BEAM-Audio/blob/main/docs/BUILDING.md">More about building →</a>
+</section>
 <section id="cli">
 <h2>Command line</h2>
-<p>Start a Device, join a Session or inspect its status from a terminal. Once the CLI is installed, list local Devices and explore the available commands.</p>
+<p>Start a Device, join a Session or inspect its status from a terminal.</p>
 <pre><code>beamaudio list
 beamaudio help</code></pre>
-<a href="https://github.com/thxmuffe/BEAM-Audio/blob/main/src/cli/README.md">CLI setup and examples →</a>
+<a href="https://github.com/thxmuffe/BEAM-Audio/blob/main/src/cli/README.md">CLI examples →</a>
 </section>
 <section id="webapp">
 <h2>Local WebApp</h2>
-<p>Run <code>beamaudio ui</code> to open a local Device in your browser. The browser sends commands and displays status. Audio stays on the Device.</p>
-<p>Use Main to create or join a Session, approve requests and go on air. Open Share to invite others by link or QR code. Build the interface and service with <code>bash src/webapp/build.sh</code>.</p>
-<a href="https://github.com/thxmuffe/BEAM-Audio/blob/main/src/webapp/README.md">Run the web service →</a>
+<p><code>beamaudio ui</code> opens a local Device in your browser. The browser sends commands and displays status. Audio stays on the Device.</p>
+<p>Use Main to create or join a Session, approve requests and go on air. Open Share to invite others by link or QR code.</p>
+<a href="https://github.com/thxmuffe/BEAM-Audio/blob/main/src/webapp/README.md">More about the web service →</a>
 </section>
 <section id="contributing">
 <h2>Contributing</h2>

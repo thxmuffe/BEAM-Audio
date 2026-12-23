@@ -14,10 +14,11 @@ Two leftovers are ordinary work now: Windows' `Start Web UI.cmd` does not start
 the product application, and the assistant is still in this repository.
 
 The old name OpenSound remains only in identifiers that hold saved data: the
-bundle IDs, the Keychain services, the `org.opensound.beamaudio` data folders,
+Mac app's bundle ID, the Keychain services, the `org.opensound.beamaudio` data folders,
 Windows' `OpenSound-AI` credentials and the CLI's fallback to an old default
 Device. Changing them would give installed apps a new identity and new
-permissions. Decide on final IDs before the first public release.
+permissions. The iPhone app has its final ID, `audio.avoin.app`
+(2026-12-23). Decide on the rest before their first public release.
 
 ### Wanted next in sound
 

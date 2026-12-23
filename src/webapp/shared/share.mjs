@@ -1,5 +1,6 @@
 import {$,setText,setValue,why,first,NO_SESSION,OFFLINE} from './controls.mjs';
 import {escapeHTML as e,isActive} from './device-state.mjs';
+import {invitationIn} from './clipboard-invitation.mjs';
 
 export function installShare({selection,otherSessions,command,pending,schedule,
                               openDialog,field,native,onCopy,invitePage,shareTitle}){
@@ -38,7 +39,7 @@ export function installShare({selection,otherSessions,command,pending,schedule,
   const ready=online&&active&&state.session?.state==='authorized',id=state.session?.session;
   if(!ready)resetShare();
   if(ready&&id!==shareFor&&!pending.has('invitation'))loadShare(id);
-  const link=ready&&id===shareFor?shareLink:'';
+  const link=ready&&id===shareFor&&shareLink?webLink(shareLink):'';
   setText($('share-title'),active?'Invite to '+(state.session?.name||'Session'):'Invite');
   setText($('share-note'),!active?'No session':!link?'Preparing the invitation…':'A reusable link with no expiry. Anyone with it can ask to join.');
   setValue($('share-link'),link);
@@ -52,14 +53,19 @@ export function installShare({selection,otherSessions,command,pending,schedule,
   if(link!==shareQR){shareQR=link;$('share-qr').replaceChildren();if(link&&globalThis.qrcode){const qr=qrcode(0,'M');qr.addData(link);qr.make();$('share-qr').innerHTML=qr.createSvgTag({cellSize:5,margin:16,scalable:true,title:'Invitation QR code'});}}
  }
 
- function showLink(name,link){
+ function showLink(name,bare){
+  const link=webLink(bare);
   openDialog('Invitation to '+(name||'Session'),field('saved-link','Invitation link',link,'text','readonly')+'<div class="share-actions"><button type="button" id="saved-copy">Copy link</button><button type="button" id="saved-share" class="primary" hidden>Share…</button></div>',null,null);
   $('saved-copy').onclick=async()=>{try{await copy(link);$('saved-copy').textContent='Copied';}catch{$('saved-link').select();$('task-error').textContent='Select the link and copy it.';}};
   if(native||navigator.share){$('saved-share').hidden=false;$('saved-share').onclick=()=>shareOut(link).catch(err=>{if(err?.name!=='AbortError')$('task-error').textContent=err.message;});}
  }
+ // With an invitation page, people get its web address: it opens the app where that
+ // is installed and explains itself where it is not. The link follows '#', so the
+ // website never receives it.
+ const webLink=link=>invitePage?invitePage+'#'+link:link;
  // A link copied here is never offered back as a new invitation to join.
- const copy=link=>{onCopy(link);return native?native.copy(link):navigator.clipboard.writeText(link);};
- const openWeb=link=>{const url=invitePage+'#'+link;return native?.open?native.open(url):Promise.resolve(window.open(url,'_blank','noopener'));};
+ const copy=link=>{onCopy(invitationIn(link)??link);return native?native.copy(link):navigator.clipboard.writeText(link);};
+ const openWeb=url=>native?.open?native.open(url):Promise.resolve(window.open(url,'_blank','noopener'));
  const shareOut=link=>native?native.share(link):navigator.share({title:shareTitle,text:link});
 
  $('share-invite').onclick=inviteDevices;

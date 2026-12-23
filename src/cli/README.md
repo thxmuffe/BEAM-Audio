@@ -14,8 +14,8 @@ own, which stays older until you restart that Device.
 From BEAM-Audio, with the existing OTP 29/rebar3/Xcode/native prerequisites:
 
 ```sh
-bash src/cli/build.sh
-export PATH="$PWD/bin:$PATH"
+./build.sh core
+export PATH="$PWD/scripts/cli:$PATH"
 beamaudio help
 beamaudio help new
 ```

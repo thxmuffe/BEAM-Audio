@@ -2,6 +2,7 @@ import {$} from './controls.mjs';
 import {session,sessionList} from './store.mjs';
 import {joinedSessions,suggestSessionName} from './session-list.mjs';
 import {sessionEntry} from './session-entry.mjs';
+import {invitationIn} from './clipboard-invitation.mjs';
 
 const DEFAULT_RECEPTION='wss://beamaudio.onrender.com/reception';
 
@@ -27,7 +28,8 @@ export function installSessionActions({selection,makeCurrent,request,absorb,comm
   const added=await request('new_session',{},null);absorb(added);return added.session_id;
  }
  // Join = make it the active Session (by link). Already live here? Just make it current.
- async function joinLink(link){
+ async function joinLink(text){
+  const link=invitationIn(text)??text; // a web page's address may carry the link
   const live=joinedSessions().find(s=>s.snapshot?.session?.session&&s.snapshot.contacts?.sessions?.[s.snapshot.session.session]?.link===link);
   if(live){makeCurrent(live.id);return;}
   const slot=await blankSlot();const r=await command('join_session',{invitation:link},'join_session',slot);

@@ -36,7 +36,23 @@ application: [how to extend BEAM Audio](docs/EXTENDING.md).
 
 Automated checks cover Session control and parts of native media scheduling and recovery. Physical speaker alignment, uninterrupted playback and full cross-platform interoperability still need validation. See [current validation](docs/PROGRESS.md).
 
-### Cloud and Linux quick start
+### Get the CLI and WebApp
+
+There is no ready-made download yet. Install the tools listed under
+[requirements](#requirements), then:
+
+```sh
+git clone https://github.com/thxmuffe/BEAM-Audio.git
+cd BEAM-Audio
+./build.sh core
+export PATH="$PWD/scripts/cli:$PATH"
+beamaudio ui
+```
+
+The last command starts a Device and opens its WebApp in the browser. Stop it with
+`beamaudio stop all --yes`. More: [CLI](src/cli/README.md), [WebApp](src/webapp/README.md).
+
+### Working on the code
 
 When opening the parent folder containing both repositories in VS Code, its
 `.vscode/settings.json` adds `BEAM-Audio/aliases` to the integrated terminal's
@@ -66,6 +82,9 @@ and do not build them. Rebuild before testing source changes.
 On Linux, `./build.sh` builds the Erlang core and Device Web service. It does
 not build a native app or audio engine.
 
+### Requirements
+
+On macOS, install Xcode and `brew install erlang elixir rebar3 cmake pkgconf`.
 On macOS and Linux, install Erlang/OTP **29.1.2**, Elixir **1.20** built for
 OTP 29, rebar3 and Python 3, and set up Hex with `mix local.hex --force` on a
 fresh machine. On Windows, install only Git Bash, Python 3 and Visual Studio's
