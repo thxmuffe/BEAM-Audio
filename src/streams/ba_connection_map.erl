@@ -5,7 +5,7 @@
 -export([local/0,snapshot/0,changed_fields/1,merge/1,statistics/1,report/0,decode_report/3]).
 -export([session/0,session/1,partial/0,watched/2,start_collect/2,finish_collect/1,with_presence/3,encode_report/1,reported_levels/1]).
 -ifdef(TEST).
--export([report/1]).
+-export([report/1,changed_at_us/1]).
 -endif.
 %% The published sections a report is made of (changed_fields/1).
 -define(SECTIONS,[ba_membership_state,ba_direct_path_state,ba_gossip_graph_state,ba_rating_state,
@@ -305,7 +305,12 @@ empty() ->
 %% When a section last changed, as UTC: two reads with nothing new are equal.
 changed_at_us() ->
     Times=[At || Key <- ?SECTIONS,{ok,#{observed_at_ms := At}} <- [ba_published_state:read(Key)]],
-    erlang:convert_time_unit(lists:max([0|Times])+erlang:time_offset(millisecond),millisecond,microsecond).
+    changed_at_us(Times).
+
+%% Monotonic readings may all be negative. Only compare actual readings.
+changed_at_us([]) -> erlang:system_time(microsecond);
+changed_at_us(Times) ->
+    erlang:convert_time_unit(lists:max(Times)+erlang:time_offset(millisecond),millisecond,microsecond).
 
 %% This Device's usable IPv4 LAN addresses (the ones audio connections use).
 addresses() ->

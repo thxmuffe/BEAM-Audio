@@ -2,6 +2,9 @@
 %% No audio subscription, hardware access or remote code execution.
 -module(ba_monitor).
 -export([snapshot/1,configure/2]).
+-ifdef(TEST).
+-export([reported_session/2]).
+-endif.
 -export([answer/1,encode/1,decode/3,valid_capabilities/1]).
 
 %% What this Device answers a Session-wide collection (ba_quiescence): its
@@ -63,10 +66,21 @@ snapshot(#{metrics := Metrics}=Options) when is_boolean(Metrics) ->
     end,
     Devices=[maps:merge(named(Row#{privileges => maps:get(Id,Privileges,[])}),maps:get(Id,Reports,#{}))
         || #{id := Id}=Row <- Rows],
-    Base=#{version => maps:get(version,Local),session => Session,device => Self,clock => maps:get(clock,Local),devices => Devices,
+    Base=#{version => maps:get(version,Local),session => reported_session(Session,Devices),device => Self,clock => maps:get(clock,Local),devices => Devices,
       recent_gossip => ba_gossip_heard:recent_trace(),gossip_stats => ba_gossip_heard:trace_stats(),gossip_transport => ba_gossip_heard:transport_stats(),
       state => maps:get(state,Session),observed_at_ms => erlang:system_time(millisecond)},
     maps:merge(Base,Graph).
+
+%% The collection may hear a broadcaster before local gossip catches up.
+reported_session(#{state := authorized}=Session,Devices) ->
+    case lists:any(fun
+        (#{capabilities := #{<<"audio">> := #{<<"broadcast">> := #{<<"state">> := <<"running">>}}}}) -> true;
+        (_) -> false
+    end,Devices) of
+        true -> Session#{activity => on_air};
+        false -> Session
+    end;
+reported_session(Session,_) -> Session.
 
 graph_fields(undefined,#{state := authorized},_) ->
     try ba_connection_map:local() of

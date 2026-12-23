@@ -68,6 +68,12 @@ session_graph_says_how_many_devices_rate_slow_or_busy_test() ->
     Out=iolist_to_binary(ba_cli_monitor:render(View#{<<"recent_gossip">> => []})),
     ?assertMatch({match,_},re:run(Out,<<"Ratings      Delay slow 2/7 \\| Availability busy 0/7\n">>)).
 
+silent_monitor_uses_broadcaster_report_test() ->
+    Session=#{state => authorized,activity => quiet},
+    Row=fun(State) -> #{capabilities => #{<<"audio">> => #{<<"broadcast">> => #{<<"state">> => State}}}} end,
+    ?assertEqual(Session,ba_monitor:reported_session(Session,[Row(<<"disabled">>)])),
+    ?assertMatch(#{activity := on_air},ba_monitor:reported_session(Session,[#{},Row(<<"running">>)])).
+
 device_session_activity_test() ->
     Running=#{audio => #{broadcast => #{state => running}}},
     Offer=#{source_key => <<"default-output">>,paused => false,device => <<"peer">>},

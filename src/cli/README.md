@@ -732,6 +732,10 @@ remote shell/eval, arbitrary OTP RPC or Distributed Erlang control channel.
 
 ## Live Session monitor
 
+A silent Inspector can show On air from a recent broadcast announcement
+or a broadcaster's running status in Monitor replies. This indicates an
+active source. Check speaker meters separately for playback.
+
 Unexpected exceptions caught by the foreground CLI now go to OTP Logger on
 stderr, with an exception tag and source locations. They are separate from the
 background Device's `runtime.log`; private exception terms/arguments are omitted.

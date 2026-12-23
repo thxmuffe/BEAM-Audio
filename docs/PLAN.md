@@ -2,6 +2,11 @@
 
 ## Phase 6
 
+After rebuilding, compare two graph reports from an active updated Device
+and check that a silent Inspector follows broadcast start and stop. If Windows
+missing frames increase again, correlate native trace incidents with late
+packets, output callback gaps and playback repositioning on that receiver.
+
 After the next build, verify the compiled macOS Keychain helper with
 `beamaudio ai status`. Check cancellation with a queued message and
 compare private CLI and Chat error summaries. Verify a stopped recording

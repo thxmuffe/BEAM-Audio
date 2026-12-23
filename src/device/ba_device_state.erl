@@ -71,7 +71,7 @@ snapshot() ->
                     true -> authorized;false -> disconnected end}
                 || D <- Shown],
             SessionView=case Session of
-                #{state := authorized} -> Session#{activity => session_activity(Peers,Handler,Audio)};
+                #{state := authorized} -> Session#{activity => session_activity(Peers,Handler,Audio,Devices)};
                 _ -> Session
             end,
             LocalPlayback=case maps:get(unavailable_capabilities,Base) of
@@ -86,6 +86,15 @@ snapshot() ->
                 direct => Paths,
                 messages := ba_chat:history()}
     end.
+
+%% An Inspector without a stream host still receives publication gossip.
+session_activity(Peers,Handler,Audio,Devices) when map_size(Audio)=:=0 ->
+    Recent=[D || #{id := D,local := false,state := authorized,gossip_activity := recent} <- Devices],
+    case ba_stream_host:broadcast_announced(Recent) of
+        true -> on_air;
+        false -> session_activity(Peers,Handler,Audio)
+    end;
+session_activity(Peers,Handler,Audio,_) -> session_activity(Peers,Handler,Audio).
 
 %% This Device's view of the Session. Remembered contacts and the local
 %% Device do not count as neighbours. A broadcast takes priority.

@@ -420,6 +420,24 @@ not_kept_is_kept_by_every_device_and_reaches_only_the_keeper_test() ->
         after unregister(ba_stream_host) end
     end).
 
+inspector_reads_broadcast_without_stream_host_test() ->
+    with_state(fun(S,{Session,InvKey,Ctx}) ->
+        {Publisher,Key,C}=signer(Session,InvKey,Ctx),
+        Source=ba_stream_payload:broadcast_source(),Topic= <<"publication:",Source/binary>>,
+        Channel=#{sample_rate => 48000,channel_count => 2,clock => <<"clock">>},
+        Offer=ba_stream_format:offer(Source,binary:copy(<<"A">>,32),
+            #{name => <<"Music">>,paused => false,profiles => #{channel => Channel}}),
+        Announce=fun(Wire,Revision,State) ->
+            Value=#{<<"offer">> => Wire,<<"refresh_levels">> => false},
+            river(<<"B">>,ba_gossip_record:sign(C,Publisher,Key,{Publisher,Topic,Value},Revision),State)
+        end,
+        Rev=now_ms(),Live=Announce(Offer,Rev,S),
+        ?assert(ba_stream_host:broadcast_announced([Publisher])),
+        ?assertNot(ba_stream_host:broadcast_announced([])),
+        _=Announce(Offer#{<<"paused">> := true},Rev+1,Live),
+        ?assertNot(ba_stream_host:broadcast_announced([Publisher]))
+    end).
+
 %% Both locally signed and incoming observations wake audio, including a
 %% positive observation (which cancels a pending lapse).
 audio_observations_are_visible_to_receivers_test() ->

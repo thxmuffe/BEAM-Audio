@@ -14,7 +14,7 @@
 %% a subscription's playing connection, or a held standby (`standbys`).
 -module(ba_stream_host).
 -behaviour(gen_server).
--export([start_link/0,on_air_offers/1,published_snapshot/0,published_connections/0,published_measurements/0,diagnostic_snapshot/0,subscribe/3,stop/0,stop/1,
+-export([start_link/0,on_air_offers/1,broadcast_announced/1,published_snapshot/0,published_connections/0,published_measurements/0,diagnostic_snapshot/0,subscribe/3,stop/0,stop/1,
          playback/2,set_contract/5,clear_contract/3,register_source/1,
          broadcast_incarnation/0,keep_output/1]).
 -export([init/1,handle_call/3,handle_cast/2,handle_info/2,terminate/2,format_status/1]).
@@ -25,6 +25,16 @@ start_link() -> gen_server:start_link(ba_session_scope:registration(?MODULE),?MO
 on_air_offers(Audio) ->
     Broadcast=ba_stream_payload:broadcast_source(),
     lists:usort([D || #{source_key := K,paused := false,device := D} <- maps:get(offers,Audio,[]),K=:=Broadcast]).
+
+broadcast_announced(Recent) ->
+    Topic = <<"publication:",(ba_stream_payload:broadcast_source())/binary>>,
+    Offers=ba_gossip:values(Topic),
+    lists:any(fun(D) ->
+        case maps:get(D,Offers,undefined) of
+            #{<<"offer">> := #{<<"paused">> := false}} -> not ba_gossip:lapsed(D,Topic);
+            _ -> false
+        end
+    end,Recent).
 
 published_snapshot() ->
     ba_published_state:get(ba_stream_host_state,[view],#{}).

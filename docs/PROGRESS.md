@@ -1,5 +1,16 @@
 # Current implementation and validation
 
+## Graph time and silent Inspectors
+
+Graph reports now take the latest actual monotonic reading before converting
+to UTC. A zero baseline had hidden updates on negative monotonic clocks.
+Inspectors without a stream host check recent authorized publishers and
+ignore paused or lapsed offers. Monitor replies can also identify a running
+broadcast before publication gossip arrives. 47 focused EUnit checks passed.
+Live observations used the previous builds. The Windows receiver's cumulative
+missing-frame count stayed flat and its logs lacked per-incident timing,
+so the original cause remains open.
+
 ## An allowed speaker stayed silent (2026-12-23)
 
 After a user allowed the speaker, sound often never started. The settings process

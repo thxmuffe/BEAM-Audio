@@ -1,6 +1,11 @@
 -module(ba_connection_map_tests).
 -include_lib("eunit/include/eunit.hrl").
 
+negative_monotonic_readings_advance_graph_time_test() ->
+    First=ba_connection_map:changed_at_us([-25,-30]),
+    ?assertEqual((erlang:time_offset(millisecond)-25)*1000,First),
+    ?assertEqual(First+5000,ba_connection_map:changed_at_us([-20,-30])).
+
 stream_source_key_survives_graph_collection_test() ->
     Peer=binary:copy(<<"B">>,64),Device=binary:copy(<<"A">>,64),Attempt=binary:copy(<<"C">>,32),
     Endpoint=(endpoint(<<"provider">>,Device,Attempt,false,1))#{<<"source_key">> => <<"microphone">>},
