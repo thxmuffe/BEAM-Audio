@@ -23,15 +23,14 @@ execution from each checkout. Automatic Response time decisions have moved
 to the product. Next check writer handover and packaged clients. Try the
 Basic UI with Strict in the packaged macOS, iOS and Windows apps.
 
-Two core unit tests already fail at `f5ee966`: `ba_join_tests` expects an
-automatic Response time that now needs the product, and
-`ba_session_device_handler_speaker_tests` expects a joining round to be
-marked as heard. Move or correct them. `cli-session-integration.py` also
-fails there: `monitor --all` does not stop within 5 s of Ctrl-C.
+The Android job on GitHub needs one run with the metadata-file fix; the other
+platforms pass at `2e75268`.
 
-An on-air request sent right after joining never reached the grant holder in
-two local CLI Devices, also at `f5ee966`. Six seconds later it did. The web UI
-asks only once per Session, so such a Device would keep waiting.
+The old name OpenSound remains only in identifiers that hold saved data: the
+bundle IDs, the Keychain services, the `org.opensound.beamaudio` data folders,
+Windows' `OpenSound-AI` credentials and the CLI's fallback to an old default
+Device. Changing them would give installed apps a new identity and new
+permissions. Decide on final IDs before the first public release.
 
 ### Version, always in view
 

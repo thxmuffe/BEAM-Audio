@@ -67,6 +67,7 @@ start(Link,I,Primary,#{id := Id}=S) ->
 
 handle_call(Request,From,S) -> audio_changed(S,publish_result(S,on_call(Request,From,S))).
 handle_cast(gossip_changed,S) -> audio_changed(S,publish_result(undefined,on_cast(gossip_changed,S)));
+handle_cast(wishes_changed,S) -> publish_status(S),{noreply,S};
 handle_cast(Request,S) -> audio_changed(S,publish_result(S,on_cast(Request,S))).
 handle_info(Message,S) -> audio_changed(S,publish_result(S,ba_neighbours:info(Message,S))).
 

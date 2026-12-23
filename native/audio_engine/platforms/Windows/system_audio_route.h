@@ -5,7 +5,7 @@ struct RouteOutput {
     LONG length;
     wchar_t id[1024];
 };
-constexpr const wchar_t *RouteOutputName = L"Local\\OpenSound.SystemAudioOutput";
+constexpr const wchar_t *RouteOutputName = L"Local\\BEAMAudio.SystemAudioOutput";
 struct SharedRouteOutput {
     HANDLE mapping = nullptr;
     explicit SharedRouteOutput(const std::wstring &id) {
@@ -73,7 +73,7 @@ std::wstring wide(const std::string &s) {
 
 int route_guardian() {
     check(CoInitializeEx(nullptr, COINIT_MULTITHREADED), "initialize audio routing");
-    HANDLE mutex = CreateMutexW(nullptr, FALSE, L"Local\\OpenSound.SystemAudioRoute");
+    HANDLE mutex = CreateMutexW(nullptr, FALSE, L"Local\\BEAMAudio.SystemAudioRoute");
     const DWORD locked = mutex ? WaitForSingleObject(mutex, 0) : WAIT_FAILED;
     auto report = [](const ba::json &value) {
         const auto text = value.dump();

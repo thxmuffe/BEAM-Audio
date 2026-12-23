@@ -22,7 +22,7 @@ int main(int argc, char **argv) {
         if (!GetUserNameW(user, &length)) return 1;
         for (slot = 1; slot <= 100; ++slot) {
             wchar_t name[512];
-            swprintf_s(name, 512, L"Local\\OpenSound.Device.%s.%u", user, slot);
+            swprintf_s(name, 512, L"Local\\BEAMAudio.Device.%s.%u", user, slot);
             lease = CreateMutexW(NULL, TRUE, name);
             if (!lease) return 1;
             if (GetLastError() != ERROR_ALREADY_EXISTS) break;

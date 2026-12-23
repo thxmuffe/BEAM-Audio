@@ -19,7 +19,10 @@ round_from_before_joining_is_not_missed_test() ->
         receive {follow_volume,Round} -> ok after 0 -> error(volume_not_followed) end,
         S
     end,
-    ?assertMatch(#{calibration_heard := Round,volume_request := #{volume := 31}},Ask(1000)),
-    Before=Ask(999),
-    ?assertMatch(#{volume_request := #{volume := 31}},Before),
-    ?assertNot(is_map_key(calibration_heard,Before)).
+    %% Only a Device that takes part in calibration follows the volume.
+    ba_test_consent:with(#{speaker => true},fun() ->
+        ?assertMatch(#{calibration_heard := Round,volume_request := #{volume := 31}},Ask(1000)),
+        Before=Ask(999),
+        ?assertMatch(#{volume_request := #{volume := 31}},Before),
+        ?assertNot(is_map_key(calibration_heard,Before))
+    end).

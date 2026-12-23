@@ -128,8 +128,9 @@ response_time_selection_survives_rejoin_and_ignores_adjustments_when_fixed() ->
         ?assertMatch({5000,true,_,true},ba_response_time:setting()),
         ok=ba_response_time:adjust_response_time(113,Revision),
         {5000,true,AutomaticRevision,true}=ba_response_time:setting(),
+        %% Automatic adjustments are the product's (ba_response_policy): without it none is written.
         ok=ba_response_time:adjust_response_time(113,AutomaticRevision),
-        ?assertMatch({113,true,_,true},ba_response_time:setting())
+        ?assertMatch({5000,true,AutomaticRevision,true},ba_response_time:setting())
     after
         end_session()
     end.

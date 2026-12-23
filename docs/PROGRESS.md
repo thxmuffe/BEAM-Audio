@@ -1,5 +1,21 @@
 # Current implementation and validation
 
+## Requests shown at once, and builds after the rename (2026-12-23)
+
+A wish for a privilege reached the grant holder at once, but with Ask it was
+shown only when something else changed the Session: 18.8 s after joining with
+two local CLI Devices. Now each stored wish or answer republishes the open
+requests, and it shows in 0.8 s. A declined request leaves the list the same way.
+
+The two failing core unit tests expected what the core no longer does alone:
+an automatic Response time (AVOIN's) and following the volume without taking
+part in calibration. `monitor --all` stops at once on Ctrl-C; its test had
+inherited an ignored Ctrl-C from a background shell job.
+
+The Android runtime skips the macOS metadata files (`._*`) in its OTP archive.
+AVOIN's Swift module caches are per checkout path, so renaming a folder no
+longer breaks the Mac build. Two Windows runtime names now say BEAMAudio.
+
 ## Phase 6 checkpoint
 
 The paired commits are BEAM-Audio `561a07e` and AVOIN `8069d82` on main.

@@ -11,6 +11,9 @@ consider(#{topic := <<"wish:",Wire/binary>>,author := Device,revision := Rev},Fr
 
 %% Every Device acts on a ban, its own included: the Session leaves it out.
 stored(#{subject := Device,topic := <<"ban">>}) -> session({ban_changed,Device});
+%% The published open wishes come from these records, this Device's own included.
+stored(#{topic := <<"wish:",_/binary>>}) -> session(wishes_changed);
+stored(#{topic := <<"privilege:",_/binary>>}) -> session(wishes_changed);
 %% Whether another part's promise was kept goes to that part.
 stored(#{topic := <<"kept:",_/binary>>}=Record) -> ba_gossip_owners:event({stored,Record});
 stored(_) -> ok.

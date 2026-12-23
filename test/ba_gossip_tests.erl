@@ -68,7 +68,7 @@ with_session(F) ->
     end).
 %% Meeting a neighbour (encountered) is not an event under test.
 session_event() ->
-    receive {session,{encountered,_,_}} -> session_event();{session,E} -> E after 200 -> none end.
+    receive {session,{encountered,_,_}} -> session_event();{session,wishes_changed} -> session_event();{session,E} -> E after 200 -> none end.
 sent() -> receive {reception,To,Packet} -> {To,open(Packet)} after 75 -> none end.
 udp() -> receive {udp,To,Packet} -> {To,open(Packet)} after 75 -> none end.
 seal(Payload) -> ba_gossip_seal:seal(get(envelope),get(session),Payload).

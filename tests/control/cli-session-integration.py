@@ -118,6 +118,8 @@ with tempfile.TemporaryDirectory(ignore_cleanup_errors=True, prefix='ba-cli-sess
         observer = run('inspect', 'device', '--devicename', observer_name)
         assert observer['managed']['observer'] and not any(observer['consent'].values())
         # Foreground monitoring can be interrupted without ending membership.
+        # A shell's background jobs ignore Ctrl-C; the view must not inherit that.
+        signal.signal(signal.SIGINT, signal.default_int_handler)
         view = subprocess.Popen([str(CLI), 'monitor', '--all', '--json', '--interval', '500',
                                  '--invitation-file', str(invitation_file)], env=env,
                                 stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True)

@@ -28,7 +28,9 @@ for name in ['kernel', 'stdlib', 'compiler', 'inets', 'crypto', 'asn1', 'public_
     matches = list((otp / 'lib').glob(f'{name}-*'))
     assert len(matches) == 1, (name, matches)
     app = matches[0]
-    shutil.copytree(app / 'ebin', resources / 'lib' / app.name / 'ebin', dirs_exist_ok=True)
+    # The Android archive carries macOS metadata files, ._name.beam, that are no modules.
+    shutil.copytree(app / 'ebin', resources / 'lib' / app.name / 'ebin', dirs_exist_ok=True,
+                    ignore=shutil.ignore_patterns('._*'))
 shutil.copytree(ROOT / 'builds/intermediates/control/default/lib/ba_device/ebin',
                 resources / 'lib/ba_device-0.1.0/ebin', dirs_exist_ok=True)
 # ex_ice (the OTP layer's direct paths), cbor (gossip and control encoding,
