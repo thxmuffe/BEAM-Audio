@@ -1,5 +1,11 @@
 # Current implementation and validation
 
+## Product WebApp extraction started — 2026-12-23
+
+Main and Share page handlers and shared control helpers are separate
+product modules. The shell, markup and Session lists remain shared in
+the product. No core UI transfer, platform build or live browser check yet.
+
 ## Repository boundary review — 2026-12-23
 
 Recorded a proposed extraction order in [the plan](PLAN.md). The HTTP
