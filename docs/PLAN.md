@@ -2,6 +2,9 @@
 
 ## Phase 6
 
+After the next main push, verify publish-linux and the lab-device commit.txt
+before provisioning a VM with the bundled WebApp.
+
 Verify Silence in a private Session with updated Devices and low volume.
 Check selective stops, a relayed listener with buffered audio, manual restart
 and a Basic receiver. Measure stop latency and delivery under load before

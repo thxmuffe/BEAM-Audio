@@ -279,5 +279,8 @@ settings still win. Updating an existing VM preserves its choices.
 Targets are linux and windows (x86-64), mac, ios and android (ARM64).
 Mobile packages include target OTP libraries. iOS includes native engine
 archives. Android is an embedding kit with no Android audio adapter or APK.
-The workflow stores build artifacts. Only a manual main run with publish
-enabled uploads release files. It does not update running services.
+Every push to main builds Linux independently. The publish-linux job updates
+the lab-device prerelease with the current main runtime, its SHA-256 and
+commit.txt. The tarball includes the Main and Share WebApp in assets/.
+A manual main run with publish enabled also publishes versioned SDKs after
+all platform builds succeed. These jobs do not update running services.

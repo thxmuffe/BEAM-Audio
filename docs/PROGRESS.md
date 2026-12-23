@@ -1,5 +1,12 @@
 # Current implementation and validation
 
+## Rolling Linux runtime
+
+Linux builds independently on main pushes and publishes the bundled runtime
+without waiting for Apple runners. Superseded commits skip publication.
+Versioned SDK publication remains manual. Workflow changes have not yet
+run on GitHub. No tests or deployment were run.
+
 ## Session Silence
 
 A Device holding on_air can send a short-lived immediate gossip action.

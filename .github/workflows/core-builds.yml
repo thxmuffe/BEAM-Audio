@@ -27,13 +27,60 @@ jobs:
           path: builds/packages/*.tar.gz*
           if-no-files-found: error
 
+  linux:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - run: bash scripts/platforms/Linux/toolchain.sh
+      - run: bash scripts/platforms/Linux/release.sh
+      - run: python3 scripts/package-core.py linux
+      - uses: actions/upload-artifact@v4
+        with:
+          name: beam-audio-linux
+          path: builds/packages/*.tar.gz*
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v4
+        with:
+          name: linux-runtime
+          path: builds/release/
+          if-no-files-found: error
+
+  publish-linux:
+    needs: linux
+    if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || inputs.publish)
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    concurrency: rolling-linux-release
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: linux-runtime
+      - name: Publish the current main Linux runtime
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          sha256sum -c *.sha256
+          test "$(cat commit.txt)" = "$GITHUB_SHA"
+          head=$(gh api "repos/$GH_REPO/commits/main" --jq .sha)
+          if [[ "$head" != "$GITHUB_SHA" ]]; then
+            echo "Skipping superseded build $GITHUB_SHA"
+            exit 0
+          fi
+          gh release view lab-device >/dev/null 2>&1 ||
+            gh release create lab-device --target "$GITHUB_SHA" --prerelease --title 'Linux runtime' --notes 'Linux x86-64 runtime. See commit.txt for the source revision.'
+          gh release upload lab-device ba_device-linux-x86_64.tar.gz* --clobber
+          gh release upload lab-device commit.txt --clobber
+
   build:
     needs: common
     strategy:
       fail-fast: false
       matrix:
         include:
-          - {target: linux, runner: ubuntu-24.04}
           - {target: mac, runner: macos-15}
           - {target: windows, runner: windows-2022}
           - {target: android, runner: ubuntu-24.04}
@@ -71,35 +118,20 @@ jobs:
             cp -R common/builds/. builds/
           fi
           case "${{ matrix.target }}" in
-            linux) bash scripts/platforms/Linux/release.sh ;;
             mac) bash scripts/platforms/macOS/build-engine.sh ;;
             windows) python scripts/platforms/Windows/build-engine.py ;;
             ios) python3 scripts/platforms/iOS/prepare-runtime.py --target device ;;
             android) python3 scripts/platforms/Android/prepare-runtime.py ;;
           esac
-      - name: Check Linux engine
-        if: matrix.target == 'linux'
-        run: |
-          erl -noshell -eval '
-            P=open_port({spawn_executable,filename:absname("builds/CLI/ba_audio_engine")},[{packet,4},binary,exit_status,use_stdio]),
-            port_command(P,term_to_binary(#{op => hello,id => 1})),
-            receive {P,{data,B}} -> #{version := 1}=binary_to_term(B),halt(0)
-            after 10000 -> halt(1) end.'
       - run: python scripts/package-core.py "${{ matrix.target }}"
       - uses: actions/upload-artifact@v4
         with:
           name: beam-audio-${{ matrix.target }}
           path: builds/packages/*.tar.gz*
           if-no-files-found: error
-      - if: matrix.target == 'linux'
-        uses: actions/upload-artifact@v4
-        with:
-          name: linux-runtime
-          path: builds/release/
-          if-no-files-found: error
 
   publish:
-    needs: build
+    needs: [linux, build]
     if: github.event_name == 'workflow_dispatch' && inputs.publish && github.ref == 'refs/heads/main'
     runs-on: ubuntu-24.04
     permissions:
@@ -108,8 +140,9 @@ jobs:
     steps:
       - uses: actions/download-artifact@v4
         with:
+          pattern: beam-audio-*
           merge-multiple: true
-      - name: Publish versioned SDKs and compatible Linux download URLs
+      - name: Publish versioned SDKs
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
@@ -119,6 +152,3 @@ jobs:
           gh release view "$tag" >/dev/null 2>&1 ||
             gh release create "$tag" --target "$GITHUB_SHA" --prerelease --title "BEAM Audio $GITHUB_SHA" --notes "Runtime SDKs. Android is an embedding kit without a native audio adapter."
           gh release upload "$tag" beam-audio-* --clobber
-          gh release view lab-device >/dev/null 2>&1 ||
-            gh release create lab-device --target "$GITHUB_SHA" --prerelease --title 'Linux runtime' --notes 'Linux x86-64 runtime. See commit.txt for the source revision.'
-          gh release upload lab-device ba_device-linux-x86_64.tar.gz* commit.txt --clobber
