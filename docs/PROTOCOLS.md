@@ -16,7 +16,8 @@ The steps of each protocol, who sends what, one page each:
 A message between neighbours is built in layers.
 
 1. **Transport.** One datagram over the ICE direct path, at most 1,200 bytes. A message that
-   would not fit is sent through Reception instead.
+   would not fit cannot use that datagram. Ordinary gossip fanout stays
+   on connected neighbour paths. See the addressed control exceptions below.
 2. **Seal.** The datagram is a COSE_Encrypt0 object (ChaCha20/Poly1305) under the Session's
    envelope key. Its external AAD is `beamaudio-gossip/v1:` plus the Session ID, which binds it
    to the Session. Everything below is hidden from Reception and from anyone without the link.
@@ -89,6 +90,17 @@ not prove any right.
   and forgets the link. How Kick and Ban should work is to be designed.
 
 ## 4. Reception boundary
+
+Ordinary gossip travels over neighbour ICE paths. A selected TURN path
+uses a TURN server for datagrams. Reception supplies signalling and TURN
+credentials separately. It never carries the audio stream.
+
+The current implementation uses Reception for ICE setup and as a fallback
+for addressed control. After a direct send fails, setup in progress, no
+available relay neighbour or an oversized relay envelope can cause a
+Reception send even without TURN. Collection replies follow their return
+route without that fallback. See [the sender](../src/session/gossip/ba_gossip_send.erl).
+The join-only design below would narrow this further.
 
 Connect to `/reception` over an authenticated WebSocket. The service challenges
 the Device's Ed25519 connection identity; the signature uses the established

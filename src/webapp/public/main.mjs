@@ -1,0 +1,118 @@
+import {$,setText} from './controls.mjs';
+import {openDevice,sendCommand,listen} from './browser.mjs';
+import {session,sessionList,setSessions,applySnapshot,applyChat} from './store.mjs';
+import {deviceStatus,acceptedSend} from './device-state.mjs';
+import {joinedSessions,renderSessionLists} from './session-list.mjs';
+import {installSessionActions,pickCurrent,showSessions} from './session-actions.mjs';
+import {installNavigation} from './navigation.mjs';
+import {installAudioControls} from './audio-controls.mjs';
+import {installRequests} from './requests.mjs';
+import {installShare} from './share.mjs';
+
+let config,current,chosen,online=false,page='home',state={},scheduled=false;
+const pending=new Set();
+const selection=()=>({current,state,online,config});
+const otherSessions=()=>joinedSessions().filter(s=>s.id!==current&&s.snapshot?.session?.state==='authorized');
+function fail(message){setText($('error'),message);}
+function schedule(){
+ if(scheduled)return;
+ scheduled=true;
+ requestAnimationFrame(render);
+}
+function makeCurrent(id){
+ current=chosen=id;
+ resetShare();
+ schedule();
+}
+function request(method,values={},slot=current){
+ const body={method,...values,request_id:crypto.randomUUID?.()??Array.from(crypto.getRandomValues(new Uint8Array(16)),b=>b.toString(16).padStart(2,'0')).join('')};
+ if(slot)body.session=slot;
+ return sendCommand(config.token,body);
+}
+function absorb(reply,slot){
+ if(reply.sessions)setSessions(reply.sessions);
+ if(reply.device)applySnapshot(reply.session_id||slot,reply);
+ schedule();
+}
+async function command(method,values={},key=method,slot=current){
+ if(pending.has(key))return null;
+ pending.add(key);schedule();
+ try{
+  const reply=await request(method,values,slot);
+  absorb(reply,slot);
+  if(reply.error&&!(method==='send'&&acceptedSend(reply)))throw Error(reply.error);
+  return reply;
+ }finally{pending.delete(key);schedule();}
+}
+function run(...args){return command(...args).catch(err=>fail(err.message));}
+
+function openDialog(title,html,label,action){
+ setText($('title'),title);
+ $('body').innerHTML=html;
+ setText($('task-error'),'');
+ const button=$('confirm');
+ button.hidden=!action;
+ button.textContent=label||'';
+ button.onclick=async()=>{
+  button.disabled=true;
+  try{await action();$('dialog').close();}
+  catch(err){setText($('task-error'),err.message);}
+  finally{button.disabled=false;}
+ };
+ $('dialog').showModal();
+}
+const {openCreate,joinLink,handleSessionClick}=installSessionActions({
+ selection,makeCurrent,request,absorb,command,run,pending,schedule,fail,go:view=>go(view)
+});
+const {go,renderNavigation}=installNavigation(['home','share'],{
+ current:()=>current,makeCurrent,openCreate,select(view){page=view;schedule();}
+});
+const {renderControls,closeSpeakers}=installAudioControls({
+ selection,otherSessions,pending,command,run,request,schedule,fail,openDialog
+});
+const {renderRequests}=installRequests({selection,pending,schedule,run,fail,joinLink});
+const {renderShare,resetShare}=installShare({
+ selection,otherSessions,command,pending,schedule,openDialog,onCopy:()=>{},shareTitle:'BEAM Audio invitation'
+});
+$('create').onclick=()=>openCreate();
+document.addEventListener('click',ev=>{
+ if(!ev.target.closest('#speaker,#speaker-menu'))closeSpeakers();
+ const b=ev.target.closest('button');
+ if(b)handleSessionClick(ev,b,()=>{});
+});
+document.addEventListener('keydown',ev=>{
+ if(ev.key!=='Escape')return;
+ showSessions(false);
+ $('requests-panel').hidden=true;
+ $('requests-button').setAttribute('aria-expanded','false');
+});
+function render(){
+ scheduled=false;
+ const next=pickCurrent(chosen,current);
+ if(next!==current)resetShare();
+ current=next;
+ state=session(current)?.snapshot||{};
+ const ready=online&&!!session(current)?.snapshot;
+ $('create').disabled=!ready;
+ $('sessions-button').disabled=!ready;
+ document.querySelector('[data-view="share"]').disabled=!ready;
+ renderNavigation(page);
+ renderSessionLists({state,current,pending,ready,deviceName:config?.device_name});
+ renderControls();
+ renderRequests();
+ setText($('device'),state.device_name||'BEAM Audio');
+ setText($('status'),[state.session?.name,deviceStatus(state,online)].filter(Boolean).join(' · '));
+ if(page==='share')renderShare({state,online,active:!!session(current)?.joined});
+}
+function receive(ev){
+ if(ev.type==='sessions')setSessions(ev.sessions);
+ else if(ev.type==='session')applySnapshot(ev.session_id,ev.snapshot);
+ else if(ev.type==='chat')applyChat(ev.session_id,ev.add,ev.remove,ev.reset);
+ else return;
+ schedule();
+}
+render();
+openDevice().then(device=>{
+ config=device;
+ return listen(config.token,receive,connected=>{online=connected;schedule();});
+}).catch(err=>fail(err.message));

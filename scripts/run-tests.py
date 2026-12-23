@@ -162,7 +162,7 @@ def catalog(product, load_sizes=LOAD_DEVICES, scope='both'):
             if relative.startswith('tests/control/'):
                 required.append(CORE/'builds/intermediates/control/default/lib/ba_device/ebin')
             if p.name == 'desktop-web-instances-smoke.py':
-                required.append(product/'builds/WebApp')
+                required.append(CORE/'builds/webapp/assets/index.html')
             if p.name == 'audio-backup-integration.py':
                 required.extend((CORE/'builds/CLI'/('ba_audio_engine.exe' if os.name == 'nt' else 'ba_audio_engine'),
                                  CORE/'builds/CLI'/('ba_synth.exe' if os.name == 'nt' else 'ba_synth'),

@@ -1,5 +1,36 @@
 # Current implementation and validation
 
+## Headless Linux defaults
+
+Verified the compiled settings reader with a staged Linux profile and the
+shared master. Microphone and both calibration permissions and policies
+were off, speaker stayed enabled and open Sessions were preserved. Checked
+release script syntax. No Linux release build or Azure deployment.
+
+## Product release assembly — 2026-12-23
+
+The separate macOS product release resolves the prepared core applications
+through relx. Assembly and dependency checks passed. The generated boot script
+orders the Device before the product. Tested the empty product supervisor in
+isolation. No packaged app launch, audio check or change to core timing.
+
+## Runtime packages and deployment ownership — 2026-12-23
+
+Moved lab provisioning, service units and tests to the product. Core owns
+the common OTP 29 package, platform build workflow and Linux runtime.
+Assembled local common, Mac and Android packages. The extracted common
+and Mac inputs built the product UI and relx release, with no missing
+application dependencies. Android OTP staging passed the static dependency
+check. No Android host/audio, hosted workflow run, cloud update or release.
+The current Reception routing and live service did not change.
+
+## Standalone WebApp — 2026-12-23
+
+The CLI defaults to builds/webapp/assets. The product launchers request
+their own assets. Compiled the core and Cowboy service and verified that an
+isolated idle CLI Device served the core page, modules and stylesheet, then
+stopped it. No browser interaction, Session join or audio validation.
+
 ## Directory-based build and test commands — 2026-12-23
 
 The parent runs core before product. Each checkout selects its own targets.

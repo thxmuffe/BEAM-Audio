@@ -226,8 +226,7 @@ select_local(Re) ->
         [] -> fail(1,#{error => no_matching_device,select => list_to_binary(Re)});
         Ns -> Ns
     end.
-%% The standard Device with its web service; the front end is the product's, so
-%% --assets (or BA_WEB_ASSETS) names it. Reuse the running Device and its Session.
+%% Use the core UI unless a host explicitly supplies its own assets.
 web(A,Root) ->
     Name=one_name(A),
     case ba_cli_store:read(Name) of
@@ -279,13 +278,11 @@ web_assets(A,Root) ->
         {error,false} -> default_assets(Root);
         {error,Dir} -> Dir
     end.
-%% The built web app next to the core, or in the product checkout beside it.
 default_assets(Root) ->
-    Found=[D || D <- [filename:join(Root,"builds/WebApp"),filename:join([Root,"..","OpenSound","builds","WebApp"])],
-               filelib:is_regular(filename:join(D,"index.html"))],
-    case Found of
-        [D|_] -> filename:absname(D);
-        [] -> fail(2,<<"No built web app found. Build it, or supply --assets DIR or set BA_WEB_ASSETS.">>)
+    Dir=filename:join([Root,"builds","webapp","assets"]),
+    case filelib:is_regular(filename:join(Dir,"index.html")) of
+        true -> filename:absname(Dir);
+        false -> fail(2,<<"Run bash src/webapp/build.sh, supply --assets DIR or set BA_WEB_ASSETS.">>)
     end.
 open_browser(URL) ->
     Command=case os:type() of {unix,darwin} -> "open"; {win32,_} -> "cmd /c start \"\""; _ -> "xdg-open" end,

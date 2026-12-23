@@ -10,3 +10,4 @@ rebar3 compile
 # The master settings every Device starts from (src/cli/README.md, "Settings file").
 mkdir -p "$ROOT/builds/webapp"
 cp "$ROOT/src/base/configuration/device.config" "$ROOT/builds/webapp/device.config"
+bash "$ROOT/src/webapp/build-ui.sh"

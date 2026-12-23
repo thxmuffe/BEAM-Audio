@@ -1,8 +1,5 @@
 #!/usr/bin/env bash
-# Build the Device release the Azure lab's Device VMs run: the core, its
-# dependencies, Elixir's runtime and ERTS in one archive with bin/lab-device.
-# Run on the platform it targets (CI uses Ubuntu 24.04 x86-64, like the VMs)
-# with OTP, Elixir and rebar3 on PATH (tests/lab/azure/toolchain.sh).
+# Portable Linux release. Deployment-specific launchers belong to the consumer.
 set -euo pipefail
 cd "$(dirname "$0")/../../.."
 rebar3 compile
@@ -10,23 +7,22 @@ rebar3 compile
 python3 scripts/place-elixir-runtime.py
 rebar3 release
 REL=builds/intermediates/control/default/rel/ba_device
-install -m 755 tests/lab/azure/lab-device "$REL/bin/lab-device"
-mkdir -p "$REL/etc"
-install -m 644 tests/lab/azure/ba-device.service "$REL/etc/ba-device.service"
-install -m 755 tests/lab/azure/lab-host "$REL/bin/lab-host"
-install -m 644 tests/lab/azure/ba-device@.service "$REL/etc/ba-device@.service"
-install -m 644 tests/lab/azure/ba-lab-host.service "$REL/etc/ba-lab-host.service"
+set -- "$REL"/lib/ba_device-*
+install -D -m 644 scripts/platforms/Linux/device.config "$1/priv/release.config"
 # The audio engine (Linux shell: no sound device), which carries the Devices'
 # ICE and SRTP traffic. Needs OTP's erl_interface on PATH's OTP.
 bash scripts/platforms/Linux/build-engine.sh
-install -m 755 builds/CLI/ba_audio_engine "$REL/bin/ba_audio_engine"
+install -m 755 builds/CLI/ba_audio_engine builds/CLI/ba_synth builds/CLI/ba_analysis "$REL/bin/"
 git rev-parse HEAD > "$REL/commit.txt"
-# The web service (src/webapp) and its dependencies, started by bin/lab-device
+# The web service (src/webapp) and its dependencies, for HTTP hosts
 # when BA_WEB_PORT is set. They are on the same OTP as the release, not in it.
 (cd src/webapp && rebar3 compile)
+bash src/webapp/build-ui.sh
+mkdir -p "$REL/assets"
+cp builds/webapp/assets/* "$REL/assets/"
 for lib in builds/webapp/default/lib/*; do
   mkdir -p "$REL/web/$(basename "$lib")"
-  cp -R "$lib/ebin" "$REL/web/$(basename "$lib")/ebin"
+  cp -R "$lib/ebin/." "$REL/web/$(basename "$lib")/ebin/"
 done
 OUT=builds/release
 NAME=ba_device-linux-x86_64.tar.gz

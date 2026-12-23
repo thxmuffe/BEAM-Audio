@@ -6,7 +6,6 @@ import subprocess
 import tempfile
 import urllib.request
 root = Path(__file__).resolve().parents[2]
-product = Path(os.environ.get('OPENSOUND_ROOT', root.parent/'OpenSound'))
 with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as directory:
     env = dict(os.environ, BA_CLI_HOME=directory, BA_DEFAULT_SETTINGS='')
     def cli(*args):
@@ -16,7 +15,7 @@ with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as directory:
     try:
         for _ in range(2):
             result = json.loads(cli('new', 'device', '--devicename', 'InstanceTest', '--next-instance',
-                '--web-assets', str(product/'builds/WebApp'), '--web-port', '0', '--timeout', '20s'))
+                '--web-assets', str(root/'builds/webapp/assets'), '--web-port', '0', '--timeout', '20s'))
             names.append(next(iter(result['devices'])))
         assert names == ['InstanceTest', 'InstanceTest-2'], names
         states = [json.loads(cli('inspect', 'device', '--devicename', name)) for name in names]
@@ -24,7 +23,7 @@ with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as directory:
         urls = [cli('get', 'web', '--devicename', name) for name in names]
         assert urls[0] != urls[1]
         for url in urls:
-            with urllib.request.urlopen(url+'/native.mjs', timeout=3) as response:
+            with urllib.request.urlopen(url+'/main.mjs', timeout=3) as response:
                 assert response.status == 200
         cli('stop', 'device', '--devicename', names[0], '--timeout', '10s')
         with urllib.request.urlopen(urls[1], timeout=3) as response:

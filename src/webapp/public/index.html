@@ -1,0 +1,47 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>BEAM Audio</title>
+<link rel="stylesheet" href="/home-share.css">
+<link rel="stylesheet" href="/style.css">
+<script defer src="/qrcode.js"></script>
+<script type="module" src="/main.mjs"></script>
+</head>
+<body>
+<header><strong>BEAM Audio</strong>
+<nav class="view-nav" aria-label="Views">
+<button data-view="home" aria-current="page">Main</button>
+<button data-view="share">Share</button>
+</nav></header>
+<main id="main">
+<div class="bar">
+<button id="sessions-button" aria-expanded="false" aria-controls="sessions-panel">Sessions</button>
+<button id="requests-button" aria-expanded="false" aria-controls="requests-panel">Notifications <b id="requests-count" hidden></b></button>
+</div>
+<div id="sessions-panel" hidden><ul class="session-list" id="session-list"></ul></div>
+<div id="requests-panel" hidden><p id="requests-empty">No pending requests</p><ul id="requests-list"></ul></div>
+<p role="alert" id="error"></p>
+<section id="home">
+<h1 id="device">Connecting…</h1>
+<p class="muted" id="status" role="status"></p>
+<div class="bar">
+<button id="on-air" disabled>OFF AIR</button>
+<button id="mic" disabled>Microphone</button>
+<button id="speaker" disabled>Speaker</button>
+</div>
+<div id="speaker-menu" hidden></div>
+<h2>Sessions</h2>
+<p class="muted">Enter a name to create a Session or paste an invitation to join.</p>
+<button id="create" class="primary" disabled>Create or join</button>
+<ul id="home-session" class="session-list"></ul>
+</section>
+<section id="share" hidden></section>
+</main>
+<dialog id="dialog">
+<h2 id="title"></h2><div id="body"></div>
+<p id="task-error" role="alert"></p>
+<form method="dialog"><button>Close</button><button type="button" class="primary" id="confirm"></button></form>
+</dialog>
+</body></html>

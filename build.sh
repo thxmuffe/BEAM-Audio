@@ -6,17 +6,19 @@ PLATFORM=$(uname -s)
 if [ "$#" -gt 1 ]; then echo 'Only one target argument is supported.' >&2; exit 2; fi
 TARGET=${1:-all}
 TARGET=${TARGET#--}  # `--core` is `core`
+if [ "$TARGET" = ui ]; then exec bash "$ROOT/src/webapp/build-ui.sh"; fi
 CORE=false; [ "$TARGET" != core ] || CORE=true
 cli_settings() {
+  bash "$ROOT/src/webapp/build-ui.sh"
   mkdir -p "$ROOT/builds/CLI"
   cp "$ROOT/src/base/configuration/device.config" "$ROOT/builds/CLI/device.config"
 }
 case "$PLATFORM" in
   MINGW*|MSYS*|CYGWIN*)
     case "$TARGET" in
-      -h|help) echo 'Usage: ./build.sh [all|windows|core] (host runtime, CLI, Reception and audio engine; no apps)'; exit 0 ;;
+      -h|help) echo 'Usage: ./build.sh [all|windows|core|ui] (host runtime, CLI, Reception and audio engine; no apps)'; exit 0 ;;
       all|windows|core) ;;
-      *) echo 'Usage: ./build.sh [all|windows|core]' >&2; exit 2 ;;
+      *) echo 'Usage: ./build.sh [all|windows|core|ui]' >&2; exit 2 ;;
     esac
     # Windows (Git Bash): pinned OTP/rebar3, the core and the audio engine.
     python "$ROOT/scripts/platforms/Windows/setup.py"
@@ -37,7 +39,7 @@ case "$PLATFORM" in
 esac
 case "$PLATFORM" in
   Linux)
-    USAGE='Usage: ./build.sh [all|linux|core] (host core, CLI and Device Web; core also builds local Reception; no native audio)'
+    USAGE='Usage: ./build.sh [all|linux|core|ui] (host core, CLI and Device Web; core also builds local Reception; no native audio)'
     case "$TARGET" in
       -h|help) echo "$USAGE"; exit 0 ;;
       all|linux) ;;
@@ -47,10 +49,10 @@ case "$PLATFORM" in
     ;;
   Darwin)
     case "$TARGET" in
-      -h|help) echo 'Usage: ./build.sh [all|mac|ios|core] (default: all; core builds host regression prerequisites, skipping iOS)'; exit 0 ;;
+      -h|help) echo 'Usage: ./build.sh [all|mac|ios|core|ui] (default: all; core builds host regression prerequisites, skipping iOS)'; exit 0 ;;
       core) TARGET=mac ;;
       all|mac|ios) ;;
-      *) echo 'Usage: ./build.sh [all|mac|ios|core]' >&2; exit 2 ;;
+      *) echo 'Usage: ./build.sh [all|mac|ios|core|ui]' >&2; exit 2 ;;
     esac
     if [ -z "${DEVELOPER_DIR:-}" ] && [ -d /Applications/Xcode.app/Contents/Developer ]; then
       export DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer
@@ -74,8 +76,8 @@ if [ "$PLATFORM" = Darwin ] || [ "$CORE" = true ]; then
   bash "$ROOT/services/reception/build.sh"
 fi
 python3 "$ROOT/scripts/place-elixir-runtime.py"
+if [ "$TARGET" != ios ]; then (cd "$ROOT/src/webapp" && rebar3 compile); fi
 if [ "$PLATFORM" = Linux ]; then
-  (cd "$ROOT/src/webapp" && rebar3 compile)
   echo "BEAM Audio build complete: linux. Artifacts: $ROOT/builds"
   exit 0
 fi

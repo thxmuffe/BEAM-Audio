@@ -158,6 +158,16 @@ init([]) ->
     ets:new(?TABLE,[named_table,protected,set,{read_concurrency,true}]),
     ets:new(?DEFAULTS,[named_table,protected,set,{read_concurrency,true}]),
     ets:insert(?DEFAULTS,defaults(os:getenv("BA_DEFAULT_SETTINGS"))),
+    %% Headless releases override the shared master, never saved Device settings.
+    case code:priv_dir(ba_device) of
+        {error,bad_name} -> ok;
+        Dir ->
+            Profile=filename:join(Dir,"release.config"),
+            case filelib:is_regular(Profile) of
+                true -> ets:insert(?DEFAULTS,defaults(Profile));
+                false -> ok
+            end
+    end,
     ets:insert(?TABLE,read(path())),
     {ok,#{timer => undefined,revision => 0,saved => 0,writer => undefined,flush => []}}.
 

@@ -121,8 +121,8 @@ def main():
                     if asset.name == "index.html":
                         # Packaging stamps the version; all other page content
                         # must still match the shared frontend source.
-                        packaged = re.sub(r"Version 0\.\d+", "Version development", asset.read_text(encoding="utf-8"))
-                        assert packaged == original.read_text(encoding="utf-8"), asset.name
+                        packaged = re.sub(r"Version (?:0\.\d+|SDK [0-9a-f]{8})", "Version development", asset.read_text(encoding="utf-8"))
+                        assert packaged.replace(' data-tier="basic"', '', 1) == original.read_text(encoding="utf-8"), asset.name
                     else:
                         assert asset.read_bytes() == original.read_bytes(), asset.name
             print("PASS: packaged shared frontend, isolated Devices/ports, audio consent off", flush=True)

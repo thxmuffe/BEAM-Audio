@@ -1216,8 +1216,8 @@ beamaudio ui --assets DIR      # or export BA_WEB_ASSETS=DIR
 
 Starts the standard Device (`OpenSound`, the one used when `--devicename` is omitted) with
 its web service on port 8766 if it is not running, prints the URL and opens it in the
-browser (`--no-open` skips that; `--web-port N` picks another port). The front end is the
-product's (OpenSound `builds/WebApp`), so `--assets` or `BA_WEB_ASSETS` names it. On a running
+browser (`--no-open` skips that; `--web-port N` picks another port). By default it serves the core Main and Share pages from
+`builds/webapp/assets`. Use `--assets` or `BA_WEB_ASSETS` for another frontend. On a running
 Device, `beamaudio ui` starts the web application in place or reopens its existing
 URL. Port and asset options apply only when starting the service. `beamaudio monitor` shows what it is doing.
 

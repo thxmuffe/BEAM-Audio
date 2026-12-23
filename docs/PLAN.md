@@ -1,20 +1,35 @@
 # Current plan
 
+On the next Linux deployment, check a fresh Device's calibration policies
+and review saved settings separately on existing VMs.
+
 Updated 2026-12-23. See [progress and validation](PROGRESS.md) for completed
 work, [design](DESIGN.md) for the architecture and [CLI usage](../src/cli/README.md)
 for reproducible checks.
 
+## Portable modules, adapters and Reception
+
+Validate the common OTP 29 modules and each platform adapter on clean
+GitHub runners. Complete Android native audio and embedding before claiming
+Android playback. Keep deployment and VM management in the product checkout.
+
+Reserve Reception for introductions and recovery when peer paths fail.
+Review persistent WebSockets, TURN credential renewal and addressed control
+fallbacks against the [join-only proposal](PROTOCOLS.md). Ordinary gossip
+stays on neighbour paths, including TURN paths where necessary. Keep the
+existing Render endpoint unchanged during this work.
+
 ## Standalone core and product builds — proposed 2026-12-23
 
-Keep the existing audio validation work below. For the repository split,
-complete the minimal
-browser UI alongside the shared assets and Cowboy service.
+Keep the existing audio validation work below. The minimal browser UI is staged
+with the Cowboy service.
 Verify create, join, share, manual approval and playback without a sibling
 checkout. Move integration checks that still require product assets with their features.
 
 Keep Stream Builder, native media, timing, manual controls, measurement,
 consent and protocol participation usable independently. Extract automatic
-controllers only after the extended product build works. Keep local CLI
+controllers only after the extended product build works. Verify the macOS
+product starts with its new release before changing Response time. Keep local CLI
 diagnostics and approved Inspect replies. Move remote Inspect initiation
 with its product clients. The Space split below stays deferred until then.
 

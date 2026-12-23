@@ -256,3 +256,22 @@ There are two levels of tests, both registered in `scripts/run-tests.py`:
 When the owner says "run all tests", run `--all`, regression included. In
 ordinary development, choose the tests the change needs. A load size this
 host cannot hold reports UNAVAILABLE, which never counts as passed.
+
+## Portable builds
+
+The core-builds workflow on main produces a common OTP 29 archive with
+compiled modules, CLI, web service and static UI. Combine it with one
+adapter from the same commit in a fresh directory. The desktop packages
+use host OTP 29 on Linux and macOS. Windows includes its pinned runtime.
+The common settings contain no saved Session. The Linux release additionally
+bundles ERTS and a headless engine for Ubuntu 24.04 x86-64.
+Its [headless defaults](../scripts/platforms/Linux/device.config) override
+automation, consent and mic_live from BA_DEFAULT_SETTINGS. Auto-accept is off
+so microphone and both calibration requests are refused. Saved Device
+settings still win. Updating an existing VM preserves its choices.
+
+Targets are linux and windows (x86-64), mac, ios and android (ARM64).
+Mobile packages include target OTP libraries. iOS includes native engine
+archives. Android is an embedding kit with no Android audio adapter or APK.
+The workflow stores build artifacts. Only a manual main run with publish
+enabled uploads release files. It does not update running services.

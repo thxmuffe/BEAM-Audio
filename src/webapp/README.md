@@ -12,8 +12,11 @@ boundary and protocol; there is no duplicate custom HTTP server to maintain.
 The shared/ directory contains browser HTTP transport, Session state and navigation,
 manual approvals, audio controls, sharing, Session entry,
 DOM helpers, Home and Share styles and the QR generator with its MIT notice.
-Stage these files alongside the consuming frontend. This is not yet a
-standalone page. Run `node --test src/webapp/test/session-entry.test.mjs`
+The standalone frontend in public/ has Main and Share. Run
+`bash src/webapp/build.sh` for the runtime, web service and static files.
+After UI edits, `build ui` inside BEAM-Audio refreshes builds/webapp/assets.
+Use Create or join for a Session name or invitation, Notifications for
+manual approvals and Share for a link or QR code. Run `node --test src/webapp/test/session-entry.test.mjs`
 from the core checkout to check Session entry.
 
 ## Start it

@@ -2,10 +2,13 @@
 set -eu
 . "$(dirname "$0")/../scripts/workspace.sh"
 if [ "$scope" = core ]; then exec bash "$core/build.sh" "$@"; fi
+case "${1:-}" in
+  --prebuilt|--from-source) exec bash "$product/build" "$@" ;;
+esac
 if [ "$scope" = both ]; then
   case "${1:-all}" in
     core|--core) exec bash "$core/build.sh" "$@" ;;
-    ui|--ui) ;;
+    ui|--ui) bash "$core/build.sh" ui ;;
     -h|help|--help) bash "$core/build.sh" help ;;
     web|win|Windows) bash "$core/build.sh" all ;;
     *) bash "$core/build.sh" "${1:-all}" ;;

@@ -1,0 +1,33 @@
+:root{--accent:#10664f;--live:#087859;--border:#ccd8d4;--error:#ae2830;--muted:#526562;--soft:#e0f6ed}
+*{box-sizing:border-box}
+[hidden]{display:none!important}
+body{max-width:38rem;margin:auto;padding:1rem;color:#152e29;background:#f8faf9;font:1rem/1.5 system-ui,sans-serif}
+header,nav,.bar,.dialog-heading,.dialog-actions,.requests-actions,form[method]{display:flex;align-items:center;gap:.5rem;flex-wrap:wrap}
+header,.dialog-heading{justify-content:space-between}
+header{padding-bottom:1rem;border-bottom:1px solid var(--border)}
+main>.bar{margin:1rem 0;justify-content:space-between}
+h1,h2{line-height:1.2;overflow-wrap:anywhere}
+h1{font-size:1.65rem;margin:2rem 0 .4rem}
+h2{font-size:1.2rem;margin:2rem 0 .5rem}
+button,input,select{font:inherit;color:inherit;padding:.6rem .8rem;border:1px solid var(--border);border-radius:.6rem;background:white}
+button{cursor:pointer}
+button:disabled{opacity:.52;cursor:default}
+.primary,[aria-current=page],#speaker[data-look=open]{background:var(--accent);color:white}
+#on-air[data-look=open],#mic[data-look=open],#requests-button[data-has=true]{background:var(--error);color:white}
+[data-pending=open],[data-pending=closed]{outline:2px dashed var(--accent)}
+.muted,small{color:var(--muted)}
+[role=alert],.requests-error,.error-text{color:var(--error);overflow-wrap:anywhere}
+input,select{width:100%;min-width:0}
+label{display:block;margin:.8rem 0 .3rem}
+dialog,#sessions-panel,#requests-panel,#speaker-menu{background:white;border:1px solid var(--border);border-radius:1rem;padding:1rem}
+dialog{width:min(94%,29rem);color:inherit}
+dialog::backdrop{background:#102d2966}
+dialog h2{margin:0}
+#requests-list{list-style:none;padding:0}
+.session-list .toggle{width:2.85rem;padding:0;background:#879995}
+.session-list .toggle[aria-checked=true]{background:var(--accent)}
+.session-list .toggle::before{content:"";width:1.25rem;height:1.25rem;background:white;border-radius:50%}
+.session-text{text-align:left;min-width:0}
+#speaker-menu button{display:block;width:100%;text-align:left}
+#speaker-menu svg{width:1rem;height:1rem;fill:currentColor;margin-right:.5rem}
+#speaker-menu [aria-checked=true]{background:var(--soft)}
