@@ -114,9 +114,15 @@ bridge_test() ->
 
 %% Cancel ends the request holding the lock, so the next one can start.
 cancel_test() ->
-    Busy=spawn(fun() -> true=register(ba_assistant,self()),receive never -> ok end end),
-    timer:sleep(20),
-    ?assertMatch(#{ok := true,text := <<"Cancelled.">>},ba_assistant:request(#{<<"action">> => <<"cancel">>})),
-    timer:sleep(20),
-    ?assertNot(is_process_alive(Busy)),
-    ?assertEqual(undefined,whereis(ba_assistant)).
+    Parent=self(),
+    {Busy,Ref}=spawn_monitor(fun() ->
+        true=register(ba_assistant,self()),
+        Parent ! {ready,self()},
+        receive stop -> ok end
+    end),
+    try
+        receive {ready,Busy} -> ok after 1000 -> error(not_registered) end,
+        ?assertMatch(#{ok := true,text := <<"Cancelled.">>},ba_assistant:request(#{<<"action">> => <<"cancel">>})),
+        receive {'DOWN',Ref,process,Busy,killed} -> ok after 1000 -> error(not_cancelled) end,
+        ?assertEqual(undefined,whereis(ba_assistant))
+    after Busy ! stop end.

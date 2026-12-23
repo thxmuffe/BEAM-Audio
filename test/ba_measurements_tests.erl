@@ -23,7 +23,10 @@ disabled_until_approved_and_stop_keeps_results_test() -> fixture(fun() ->
     {ok,#{id := Run}}=request(<<"start">>,#{<<"interval_ms">> => 10,<<"sources">> => [<<"runtime">>]}),
     {error,_}=request(<<"start">>,#{}),
     {ok,#{sequence := Marker}}=request(<<"record">>,#{<<"name">> => <<"calibration.reference">>,<<"value">> => #{<<"samples">> => 123}}),
-    timer:sleep(55),
+    ?assert(ba_test_wait:until(fun() ->
+        {ok,#{records := Current}}=request(<<"read">>,#{<<"run">> => Run}),
+        length([ok || #{name := <<"sample">>} <- Current])>=2
+    end)),
     {ok,#{state := stopped}}=request(<<"stop">>,#{}),
     ?assertNot(ba_measurements:enabled()),
     {ok,#{records := Rows,run := #{records := Count}}}=request(<<"read">>,#{<<"run">> => Run}),
@@ -35,7 +38,7 @@ disabled_until_approved_and_stop_keeps_results_test() -> fixture(fun() ->
     Due=fun(R) -> maps:get(scheduled_monotonic_us,maps:get(value,R)) end,
     ?assertEqual(0,(Due(Second)-Due(First)) rem 10000),
     ?assert(maps:is_key(<<"runtime">>,maps:get(value,First))),
-    timer:sleep(25),ba_measurements:record(<<"ignored.after.stop">>,1),
+    ba_measurements:record(<<"ignored.after.stop">>,1),
     {ok,#{run := #{records := Count}}}=request(<<"read">>,#{}),
     {ok,#{records := [One],next := Cursor,eof := false}}=request(<<"read">>,#{<<"limit">> => 1}),
     ?assertEqual(maps:get(sequence,One),Cursor),

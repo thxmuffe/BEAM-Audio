@@ -718,10 +718,13 @@ chat_is_forwarded_by_an_intermediate_device_test() ->
 expired_observations_are_not_visible_test() ->
     with_state(fun(S,{Session,InvKey,Ctx}) ->
         {Other,OKey,OC}=signer(Session,InvKey,Ctx),
-        Batch=ba_gossip_record:sign(OC,Other,OKey,{Session,<<"response">>,#{<<"count">> => 1,<<"sum_ns">> => 1}},now_ms()-159770),
+        Batch=ba_gossip_record:sign(OC,Other,OKey,{Session,<<"response">>,#{<<"count">> => 1,<<"sum_ns">> => 1}},now_ms()),
         S1=river(<<"B">>,Batch,S),
         ?assertEqual(1,map_size(maps:get(records,S1))),
-        timer:sleep(230),
+        %% Age the stored observation without racing the expiry boundary.
+        [{Key,Record}]=maps:to_list(maps:get(records,S1)),
+        ?assertEqual(1,length(ba_gossip:about(Session,<<"response">>))),
+        true=ets:insert(ba_gossip,{Key,Record#{revision := now_ms()-160001}}),
         ?assertEqual(#{},ba_gossip:values(<<"response">>)),
         ?assertEqual([],ba_gossip:about(Session,<<"response">>))
     end).

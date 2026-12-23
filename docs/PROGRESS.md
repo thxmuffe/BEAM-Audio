@@ -1,5 +1,15 @@
 # Current implementation and validation
 
+## Repository checks and AVOIN maintenance
+
+Core and product now run the naming check on their own files. Four focused
+EUnit tests passed against existing runtime artifacts after replacing fixed
+waits with process signals, observed results or a dated gossip fixture.
+AVOIN preserves the Basic deadline across repeated background events and
+filters Windows assistant choices. Settings and Device cards have separate
+WebApp modules. Three Swift timer tests and 51 focused Node tests passed.
+No full regression, visual review or packaged app run.
+
 ## Padded relay packets, and names of new Sessions (2026-12-23)
 
 Cloudflare's TURN server pads channel data to four bytes, which RFC 8656 allows. The

@@ -4,7 +4,8 @@
 %% Changes reach the file soon after they happen, as plain text, and come back after a restart.
 saved_as_text_and_restored_test() -> fixture(fun(Dir) ->
     ok=ba_settings:put(automation,#{auto_accept => true}),ok=ba_settings:put(name,<<"Living room">>),
-    timer:sleep(400),
+    %% Observe the automatic write without forcing it with flush/0.
+    ?assert(ba_test_wait:until(fun() -> filelib:is_regular(filename:join(Dir,"device.config")) end)),
     {ok,Terms}=file:consult(filename:join(Dir,"device.config")),
     ?assertEqual(#{auto_accept => true},proplists:get_value(automation,Terms)),
     restart(),

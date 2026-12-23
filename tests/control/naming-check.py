@@ -4,14 +4,15 @@ import re
 import subprocess
 
 ROOT = Path(__file__).resolve().parents[2]
-WORKSPACE = ROOT.parent
 HISTORY = {'old-ideas', 'discarded-ideas', 'possibly-useful', 'decisions'}
 HISTORICAL_FILES = {'PROGRESS.md', 'AVOIN_LEGACY_README.md'}
 # Split historical spellings so this audit obeys the same naming rule.
 OBSOLETE = re.compile('|'.join(('sw' 'arm', 'par' 'vi', 'cap' 'tain', 'wait' 'or')), re.I)
-errors = []
-checked = 0
-for repository in (ROOT, WORKSPACE / 'AVOIN'):
+
+
+def check(repository):
+    errors = []
+    checked = 0
     paths = subprocess.check_output(['git', 'ls-files', '--cached', '--others', '--exclude-standard', '-z'], cwd=repository).decode().split('\0')
     for relative in sorted(set(paths) - {''}):
         path = repository / relative
@@ -33,5 +34,10 @@ for repository in (ROOT, WORKSPACE / 'AVOIN'):
             # beamaudio is the documented Device entry point (docs/DESIGN.md section 7.8).
             if not module or module[1] != path.stem or not (path.stem.startswith('ba_') or path.stem == 'beamaudio'):
                 errors.append(f'{repository.name}/{relative}: module must match its ba_ filename')
-assert not errors, '\n'.join(errors)
-print(f'PASS: {checked} project-owned text files use current names')
+    if errors:
+        raise SystemExit('\n'.join(errors))
+    print(f'PASS: {checked} {repository.name} text files use current names')
+
+
+if __name__ == '__main__':
+    check(ROOT)

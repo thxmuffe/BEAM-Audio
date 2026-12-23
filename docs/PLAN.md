@@ -2,6 +2,11 @@
 
 ## Phase 6
 
+Next manual checks in AVOIN: switch presets and individual permissions,
+compare Device menus in Devices and Graph, and verify Windows lists only
+supported AI providers. Confirm Basic warns at 55 minutes and pauses at 60
+even if a second background event arrives.
+
 ### Done 2026-12-23: the split into BEAM Audio and AVOIN
 
 The boundary is settled. BEAM Audio is the open runtime and works alone; AVOIN

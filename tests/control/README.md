@@ -245,7 +245,7 @@ Devices Inspect consent through their own settings files, as a user would.
 | `session-ban-integration.py` | A `ban` holder bans Devices, including the `grant` holder, but cannot change privileges; Forget is local; a banned Device that rejoins is not taken back; return after Unban; a Device without `ban` is refused |
 | `desktop-web-instances-smoke.py` | Two web Devices get distinct identities and ports and stop independently |
 
-`naming-check.py` checks that project-owned text uses current names.
+`naming-check.py` checks this checkout alone. AVOIN runs the same check on its own files through `tests/test_naming.py`.
 
 ## What these do not show
 
