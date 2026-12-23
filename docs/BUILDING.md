@@ -178,8 +178,8 @@ second; a failed test's log always has them. Device operations
 such as `beamaudio ui`, `beamaudio monitor` and `beamaudio inspect` already use
 the `beamaudio` command and need no separate aliases.
 
-`scripts/build-tools/mix` keeps `build.sh` from downloading the Elixir libraries'
-own test and documentation tools.
+`scripts/build-tools/mix` (and `mix.bat` on Windows) keeps `build.sh` from
+downloading the Elixir libraries' own test and documentation tools.
 
 Elixir is needed for one library: ex_ice, the ICE agent of the OTP layer's
 direct paths, pure BEAM code, Apache-2.0. rebar3 builds it through

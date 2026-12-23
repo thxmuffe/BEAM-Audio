@@ -23,7 +23,9 @@ A clean build downloaded each Elixir library's own test and documentation tools,
 one of them with a security advisory, and warned about every one. `build.sh` now
 fetches only what the libraries run with (`scripts/build-tools/mix`); none of the
 tools were ever in the apps. In a fresh copy six warnings remain in the core
-build, all in the code of cbor and elixir_uuid. Windows still fetches the tools.
+build, all in the code of cbor and elixir_uuid. On Windows `build.sh` now uses
+`scripts/build-tools/mix.bat` for the same reason, avoiding the Hex staging
+rename failure on `ex_doc` inside `ex_ice`.
 
 The native libraries' sources and work files are deleted once installed (171 MB
 here). The macOS core release that nothing used, `test-app-ui.sh` and clean-up
