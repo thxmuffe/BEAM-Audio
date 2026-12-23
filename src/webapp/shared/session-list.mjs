@@ -43,11 +43,11 @@ export function suggestSessionName(state,deviceName,all=knownSessions(state)){
  for(let n=1;;n++){const next=n===1?name:n===2?dated:`${dated} (${n-1})`;if(!taken.has(next))return next;}
 }
 
-export function renderSessionLists({state,current,pending,ready,deviceName}){
+export function renderSessionLists({state,current,pending,ready,deviceName,actions=()=>''}){
  // The name of a Session that is on selects it: Chat shows its messages.
  const sessionItem=(key,name,note,toggle,slot,air)=>{
   const text=`<b>${e(name)}</b><small>${air?'<span class="on-air-note">On air</span> · ':''}${e(note)}</small>`;
-  return `<li data-device-id="${e(key)}">${slot?`<button type="button" class="session-text" data-current="${e(slot)}" aria-current="${slot===current}">${text}</button>`:`<span class="session-text">${text}</span>`}${toggle}</li>`;};
+  return `<li data-device-id="${e(key)}">${slot?`<button type="button" class="session-text" data-current="${e(slot)}" aria-current="${slot===current}">${text}</button>`:`<span class="session-text">${text}</span>`}${toggle}${slot?actions(slot,name):''}</li>`;};
  const sessionRow=s=>sessionItem(s.key,s.name,s.note,s.slot?sessionSwitch(true,`data-leave-switch="${e(s.slot)}"`,s.name,pending.has('leave-'+s.slot))
   :sessionSwitch(false,`data-join-switch="${e(s.key)}"`,s.name,pending.has('join-'+s.key),!s.link&&'No link known yet'),s.slot,s.air);
  const all=knownSessions(state),rows=all.map(sessionRow).join('')+`<li><button type="button" class="link" data-new-session ${ready?'':'disabled'}>＋ New Session</button></li>`;

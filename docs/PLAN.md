@@ -2,8 +2,9 @@
 
 ## Phase 6
 
-After the next main push, verify publish-linux and the lab-device commit.txt
-before provisioning a VM with the bundled WebApp.
+The public Linux publish job passed. Verify the bundled UI on a VM.
+Keep product plans for outgoing input levels and local feedback protection
+in the product repository. No Session-wide volume protocol is planned.
 
 Verify Silence in a private Session with updated Devices and low volume.
 Check selective stops, a relayed listener with buffered audio, manual restart

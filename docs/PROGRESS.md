@@ -4,8 +4,9 @@
 
 Linux builds independently on main pushes and publishes the bundled runtime
 without waiting for Apple runners. Superseded commits skip publication.
-Versioned SDK publication remains manual. Workflow changes have not yet
-run on GitHub. No tests or deployment were run.
+Versioned SDK publication remains manual. The Linux build and publish-linux
+jobs passed on 3fbef0f despite cancellation of the macOS job. No Azure
+deployment was run.
 
 ## Session Silence
 
