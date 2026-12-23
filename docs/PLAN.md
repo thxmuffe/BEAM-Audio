@@ -936,6 +936,12 @@ without a GitHub account can create issues.
   Audit ordinary control sends that still use Reception. The
   [join-only Reception proposal](PROTOCOLS.md#proposal-reception-only-for-joining-not-implemented)
   awaits review.
+  An idea from the owner for its check-ins: **the Session takes turns.** Devices gossip who
+  last checked in at Reception and when; when about two minutes have passed, one of them
+  does it, instead of each Device at random times. Reception would then hold a few
+  connections per Session and almost no state. A list of stored addresses alone is not
+  enough (the proposal says why), so a newcomer still needs one member connected or
+  waits for the next check-in. Open: two Devices checking in at once, and that wait.
 - Use the next large-session profiling run to compare monitor traffic and CPU
   at 128 Devices before considering changes to cryptography.
 
