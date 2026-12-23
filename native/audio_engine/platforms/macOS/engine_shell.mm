@@ -391,6 +391,10 @@ class MacShell final : public ba::Shell {
     }
     bool output_moved() override { return target() != opened_; }
 
+    bool calibration_hardware() override {
+        const auto mic = property<AudioObjectID>(kAudioObjectSystemObject, kAudioHardwarePropertyDefaultInputDevice);
+        return mic != kAudioObjectUnknown && target() != kAudioObjectUnknown && device_channels(true) && device_channels(false);
+    }
     uint32_t device_channels(bool input) const override {
         const auto device = input ? property<AudioObjectID>(kAudioObjectSystemObject, kAudioHardwarePropertyDefaultInputDevice) : target();
         return device_channel_count(device, input);

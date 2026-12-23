@@ -1,5 +1,5 @@
 #!/bin/sh
-# BEAM Space: OpenSound's 3D Space view of a Device, opened on its own.
+# BEAM Space: AVOIN's 3D Space view of a Device, opened on its own.
 # Starts (or reuses) the Device's web service like beamaudio ui and opens #space.
 # Takes what `beamaudio ui` takes, such as a Device name.
 set -eu

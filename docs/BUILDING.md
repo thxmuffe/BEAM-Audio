@@ -1,6 +1,6 @@
 # Building after the repository split
 
-Core uses `ba_*` / `ba_device` / `BA_*`. OpenSound resolves the sibling core through
+Core uses `ba_*` / `ba_device` / `BA_*`. AVOIN resolves the sibling core through
 `BEAM_AUDIO_ROOT`. Product sources are not needed for core compilation. Generated
 artifacts live under each repository's `builds/` directory.
 
@@ -31,7 +31,7 @@ higher part subscribes to an event ([plan](PLAN.md), "Code structure").
 | `services/reception/` | Independently deployed introduction/opaque routing service |
 | `test/`, `tests/` | Core unit tests; cross-component/integration checks |
 | `scripts/`, `builds/` | Repository tooling; ignored generated artifacts |
-| Sibling OpenSound `src/Apps/` | Product apps, shared frontend, branding and packaging |
+| Sibling AVOIN `src/Apps/` | Product apps, shared frontend, branding and packaging |
 
 The root `rebar.config` explicitly selects Erlang source directories; DeviceWeb,
 the native engine and Reception have their own builds. Core builders must not
@@ -46,19 +46,19 @@ Completed moves and speculative layouts are in [old stuff](old-stuff/2026-12-07/
 
 ## Root build commands
 
-The root entry points are `OpenSound/build` and `BEAM-Audio/build.sh` for
-Linux, macOS and Windows (Git Bash). The workspace command `build` selects OpenSound.
+The root entry points are `AVOIN/build` and `BEAM-Audio/build.sh` for
+Linux, macOS and Windows (Git Bash). The workspace command `build` selects AVOIN.
 There are no PowerShell scripts or `.cmd` build wrappers.
 They work from any current directory; run the script belonging to the repository
 you want to build. Full product builds invoke the matching BEAM-Audio build
 first. Core builders never require product sources.
 
 For frontend edits, run `build ui` in the workspace or `./build ui` from
-OpenSound. This refreshes `OpenSound/builds/WebApp/` using the shared core
+AVOIN. This refreshes `AVOIN/builds/WebApp/` using the shared core
 artwork and skips compilation. Reload a browser serving those assets.
 Bundled apps need a separate rebuild. Use the word on its own.
 
-From OpenSound on macOS (use `./build.sh` instead for the core from BEAM-Audio):
+From AVOIN on macOS (use `./build.sh` instead for the core from BEAM-Audio):
 
 ```sh
 ./build          # products for both Mac and physical iPhone
@@ -67,7 +67,7 @@ From OpenSound on macOS (use `./build.sh` instead for the core from BEAM-Audio):
 ./build help
 ```
 
-From OpenSound on Windows (Git Bash, e.g. the VS Code terminal):
+From AVOIN on Windows (Git Bash, e.g. the VS Code terminal):
 
 ```sh
 ./build
@@ -76,9 +76,9 @@ From OpenSound on Windows (Git Bash, e.g. the VS Code terminal):
 In BEAM-Audio these prepare/compile the core runtime and the native audio
 engine for the chosen targets (on Windows: pinned OTP and rebar3, the core and
 `ba_audio_engine.exe`); they do not build commercial UIs,
-CLI or independently deployed services. In OpenSound they then build the
-products: `builds/macOS/OpenSound.app`, `builds/iOS/Debug-iphoneos/OpenSound.app` or
-`builds/Windows/OpenSound/OpenSound.exe`. Existing component builders may recheck core
+CLI or independently deployed services. In AVOIN they then build the
+products: `builds/macOS/AVOIN.app`, `builds/iOS/Debug-iphoneos/AVOIN.app` or
+`builds/Windows/AVOIN/AVOIN.exe`. Existing component builders may recheck core
 inputs; native tools reuse their normal build caches. These are incremental
 builds from the current local checkouts, not Git pulls, clean builds or release
 publication. First runs may download large pinned dependencies. Mac requires
@@ -98,9 +98,9 @@ review on Mac. Windows product builds run through `build` (Git Bash), which
 delegates to Python.
 
 
-Use sibling `BEAM-Audio/` and `OpenSound/` checkouts. `BEAM_AUDIO_ROOT` selects a
+Use sibling `BEAM-Audio/` and `AVOIN/` checkouts. `BEAM_AUDIO_ROOT` selects a
 different core checkout for app shell/Python builders; pass the same setting
-to Xcode when using a different layout. `OPENSOUND_ROOT` locates product sources
+to Xcode when using a different layout. `AVOIN_ROOT` locates product sources
 for core-owned UI/integration checks. Existing keychain/DPAPI identifiers, bundle
 IDs, protocol names and Erlang module names are preserved.
 
@@ -130,12 +130,12 @@ STUN for that run.
 ## Linux
 
 Install the tools listed in the [Linux quick start](../README.md#cloud-and-linux-quick-start).
-Run `./build` from OpenSound or `./build.sh` from BEAM-Audio. BEAM-Audio compiles the Erlang core and
-Device Web and stages the Elixir runtime. OpenSound runs the sibling build first
-and then assembles its web UI in `OpenSound/builds/WebApp/`. Neither build starts
+Run `./build` from AVOIN or `./build.sh` from BEAM-Audio. BEAM-Audio compiles the Erlang core and
+Device Web and stages the Elixir runtime. AVOIN runs the sibling build first
+and then assembles its web UI in `AVOIN/builds/WebApp/`. Neither build starts
 services or produces a native Linux audio app.
 
-From OpenSound, run `../BEAM-Audio/scripts/cli/beamaudio web --assets builds/WebApp`
+From AVOIN, run `../BEAM-Audio/scripts/cli/beamaudio web --assets builds/WebApp`
 to serve the UI from a local Device; it prints the URL (`--no-open` skips the browser).
 No audio hardware is used unless you enable it.
 
@@ -150,10 +150,10 @@ From BEAM-Audio:
 On a Mac: OTP 29.1.2 / ERTS 17.1.1, rebar3, Elixir 1.20 (`brew install elixir`)
 and Xcode command-line tools. On Windows the build fetches the pinned OTP/rebar3
 and Elixir 1.20.5 (precompiled for OTP 29) itself. Pinned downloads go
-to the ignored `builds/`. Core compile does not need OpenSound. Use the CLI
+to the ignored `builds/`. Core compile does not need AVOIN. Use the CLI
 (`scripts/cli/beamaudio`) to inspect Devices.
 
-On macOS and Windows, `OpenSound/build` and `BEAM-Audio/build.sh` also compile the local
+On macOS and Windows, `AVOIN/build` and `BEAM-Audio/build.sh` also compile the local
 Reception and its dependencies into `BEAM-Audio/builds/Reception/default`.
 `scripts/regress-test 16 5` uses the existing builds and starts a separate local
 Reception with the test's settings; it does not fetch dependencies or compile.
@@ -163,11 +163,11 @@ Open the parent folder containing both checkouts in VS Code. Its
 `.vscode/settings.json` adds `${workspaceFolder}/BEAM-Audio/aliases` to new
 integrated terminals on Windows and macOS. Then `build`, `beamaudio`,
 `regress-test 16 5`, `deploy`, `testall` work from any directory within those terminals.
-`build` runs OpenSound's `build` and forwards its arguments (for example,
+`build` runs AVOIN's `build` and forwards its arguments (for example,
 `build help` or `build web`). After changing
 the settings, close old terminals and create a new terminal. Builds do not
 modify shell profiles or the user's or system's PATH. `deploy azure` runs the sibling
-OpenSound checkout's `azure-lab.py`; set `OPENSOUND_ROOT` to use a different checkout.
+AVOIN checkout's `azure-lab.py`; set `AVOIN_ROOT` to use a different checkout.
 `deploy ios` instead builds the iPhone app as Xcode's Run does, installs it on
 every connected iPhone with Developer Mode on, and launches it without a
 debugger (`deploy ios "iPhone XR"` for named iPhones only).
@@ -188,24 +188,24 @@ best-effort, so no DTLS, SCTP or native code is needed.
 
 ## Mac and iPhone
 
-From OpenSound after native preparation above:
+From AVOIN after native preparation above:
 
 ```sh
 bash src/Apps/macOS/build.sh
 bash src/Apps/iOS/build.sh device native
 ```
 
-Mac output: `OpenSound/builds/macOS/OpenSound.app`. iPhone unsigned verification
-output: `OpenSound/builds/iOS/Debug-iphoneos/OpenSound.app`. Sign/install/run with
-`OpenSound/src/Apps/OpenSound.xcworkspace` in Xcode; select **OpenSound Both** to build the
+Mac output: `AVOIN/builds/macOS/AVOIN.app`. iPhone unsigned verification
+output: `AVOIN/builds/iOS/Debug-iphoneos/AVOIN.app`. Sign/install/run with
+`AVOIN/src/Apps/AVOIN.xcworkspace` in Xcode; select **AVOIN Both** to build the
 Mac companion too. Runtime preparation may take time after an empty cache.
 Unsigned compilation does not install the app or prove playback.
 
 ## Windows
 
 The build fetches the pinned OTP/rebar3 itself (BEAM-Audio
-`scripts/platforms/Windows/setup.py`). From the OpenSound checkout, run `./build` in Git Bash. Open the output at
-`builds/Windows/OpenSound/OpenSound.exe`.
+`scripts/platforms/Windows/setup.py`). From the AVOIN checkout, run `./build` in Git Bash. Open the output at
+`builds/Windows/AVOIN/AVOIN.exe`.
 
 `build.py` is the single Python backend. Optional terminal usage:
 `python build.py --test` or Git Bash `./build windows --test`. The build and a fresh MSVC launcher/
@@ -214,18 +214,18 @@ identity-helper compilation were validated on Windows.
 Windows packages the shared frontend and BEAM Device runtime through DeviceWeb in
 an installed Chrome/Edge window. Python, Windows OTP/rebar3 and Visual Studio
 C++ tools are required. The audio engine is built by
-`python scripts/platforms/Windows/build-engine.py` (OpenSound's build runs it):
+`python scripts/platforms/Windows/build-engine.py` (AVOIN's build runs it):
 it builds the pinned engine libraries with Visual Studio's CMake and Ninja under
 `builds/intermediates/engine-deps/Windows`, links them statically (`/MT`) with
 the WASAPI shell and writes `builds/CLI/ba_audio_engine.exe` and its `.pdb`.
 `escript tests/macOS/audio-engine-sync.escript` runs on Windows too. See the
-[Windows guide](../../OpenSound/docs/Windows/README.md).
+[Windows guide](../../AVOIN/docs/Windows/README.md).
 
 ## Ownership and checks
 
 BEAM Audio contains project documentation, Reception and its Render/Docker
 configuration, tools and checks. Product code and app packaging remain in
-OpenSound/src/Apps. App platform guides are under `../OpenSound/docs/`; their
+AVOIN/src/Apps. App platform guides are under `../AVOIN/docs/`; their
 older command examples describe the monorepo unless updated here. Existing UI
 checks are now under tests/UI and can be run with `bash scripts/test-app-ui.sh`.
 Shared runtime checks use the existing rebar3/component commands. No new tests
@@ -250,7 +250,7 @@ There are two levels of tests, both registered in `scripts/run-tests.py`:
   (`tests/control/session-load.py`). `python3 scripts/run-tests.py --all`
   runs both levels.
   Use `python3 scripts/run-tests.py --regression-size 16` for the automatic
-  tests plus only the 16-Device regression. The parent OpenSound workspace's
+  tests plus only the 16-Device regression. The parent AVOIN workspace's
   VS Code task **Run Tests 16** runs that selection.
 
 When the owner says "run all tests", run `--all`, regression included. In

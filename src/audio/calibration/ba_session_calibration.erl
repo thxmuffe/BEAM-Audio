@@ -142,14 +142,21 @@ join(Self,Id,Members) ->
     case {application:get_env(ba_device,session_observer,false),ba_session_scope:whereis(ba_local_calibration)} of
         {true,_} -> {error,observer};
         {_,P} when is_pid(P) -> {error,<<"Calibration is already running.">>};
-        _ -> approve(Self,Id,Members)
+        _ ->
+            case ba_device_config:calibration_role() of
+                skip -> {error,<<"Calibration is disabled.">>};
+                Role -> approve(Self,Id,Members,Role)
+            end
     end.
 
-approve(Self,Id,[Starter|_]=Members) ->
+permissions(speaker) -> [calibrate_speaker];
+permissions(measure) -> [calibrate_speaker,calibrate_microphone].
+
+approve(Self,Id,[Starter|_]=Members,Role) ->
     From=case Starter of Self -> <<"local">>;_ -> Starter end,
-    case [R || K <- [calibrate_microphone,calibrate_speaker],{error,R} <- [ba_requests:approve(K,From)]] of
+    case [R || K <- permissions(Role),{error,R} <- [ba_requests:approve(K,From)]] of
         [] ->
-            case ba_audio_sup:start_analysis(Id,?MODULE,[#{id => Id,self => Self,members => Members,stack => #{}}]) of
+            case ba_audio_sup:start_analysis(Id,?MODULE,[#{id => Id,self => Self,members => Members,role => Role,stack => #{}}]) of
                 {ok,_} -> ok;
                 _ -> {error,<<"Cannot start calibration.">>}
             end;
@@ -162,14 +169,15 @@ init(S) ->
     process_flag(trap_exit,true),
     {ok,S,{continue,open}}.
 
-handle_continue(open,#{self := Self,members := Members}=S) ->
+handle_continue(open,#{self := Self,members := Members,role := Role}=S) ->
     maybe
-        {ok,_} ?= ba_device_permission:enter(calibrate_microphone),
-        {ok,_} ?= ba_device_permission:enter(calibrate_speaker),
+        Role ?= ba_device_config:calibration_role(),
+        true ?= lists:all(fun(K) -> element(1,ba_device_permission:enter(K))=:=ok end,permissions(Role)),
         {ok,E} ?= ba_audio_engine:ensure(),
         monitor(process,E),
         notice(Self,<<"is preparing for Session calibration.">>),
-        Ref=ba_audio_engine:send_command(E,#{op => local_open,all_outputs => true}),
+        Op=case Role of speaker -> speaker_open; measure -> local_open end,
+        Ref=ba_audio_engine:send_command(E,#{op => Op,all_outputs => true}),
         erlang:send_after(wait(Self,Members),self(),timeout),
         erlang:send_after(?OPEN,self(),open_timeout),
         {noreply,S#{engine => E,opening => Ref}}
@@ -203,6 +211,12 @@ handle_info({round,Id,A,#{<<"ready_ms">> := _}=Entry},#{id := Id,members := Memb
     end;
 handle_info(Msg,#{opening := Ref}=S) ->
     case gen_server:check_response(Msg,Ref) of
+        {reply,{ok,#{output_channels := 0}}} ->
+            #{id := Id,self := Self}=S,
+            entry(Id,0,0,0,150,0),
+            over(Id),
+            notice(Self,<<"skipped calibration because a microphone or speaker is missing.">>),
+            {stop,normal,maps:remove(engine,S)};
         {reply,{ok,#{output_channels := N}=Format}} ->
             [problem(maps:get(self,S),[<<"Calibration skipped ">>,maps:get(name,Issue),<<": ">>,maps:get(error,Issue)])
              || Issue <- maps:get(skipped_devices,Format,[])],
@@ -215,6 +229,13 @@ handle_info(stop,#{engine := E}=S) ->
     Result=ba_audio_engine:command(E,#{op => local_stop}),
     Closed=maps:remove(engine,S),
     case Result of
+        {ok,_} when map_get(role,S)=:=speaker ->
+            %% No local measurements to replace the last valid profile.
+            #{id := Id,self := Self}=S,
+            publish(Id,#{<<"detected">> => 0,<<"total">> => 0,<<"clipped">> => 0,<<"arrivals">> => []}),
+            over(Id),
+            report(Self,0,0,0),
+            {stop,normal,Closed};
         {ok,Recording} ->
             erlang:send_after(max(30000,length(maps:get(slots,S))*2000),self(),analysis_timeout),
             self() ! analyse,
@@ -345,7 +366,10 @@ arm(#{<<"start_ms">> := Start,<<"stack">> := Stack}=Plan,
                 %% Its own speaker 1.5 s into the silent slot: 1 s after the
                 %% last Bluetooth sweep, which may play late, and 2 s before the next.
                 [erlang:send_after(Remaining+(Offset+W)*?STRIDE+1500,self(),switch) || W>0],
-                notice(Self,io_lib:format("is recording ~B Devices, ~B mono outputs.",[length(Stack),length([C || {_,C} <- Slots,C>0])])),
+                case maps:get(role,S) of
+                    speaker -> notice(Self,<<"is playing calibration sweeps without recording.">>);
+                    measure -> notice(Self,io_lib:format("is recording ~B Devices, ~B mono outputs.",[length(Stack),length([C || {_,C} <- Slots,C>0])]))
+                end,
                 {noreply,S#{path => Path,slots => Slots,onboard => Onboard,bluetooth => Bluetooth,reach => Reach,start => Start}};
             {error,Why} -> fail(S#{path => Path},Why)
         end
@@ -419,6 +443,7 @@ unanswered(Members,Stack) ->
 check(true,_) -> ok;
 check(false,Why) -> {error,iolist_to_binary(Why)}.
 
+report(Device,0,0,0) -> notice(Device,<<"finished speaker-only calibration.">>);
 report(Device,Good,Total,Clips) ->
     notice(Device,io_lib:format("finished Session calibration. ~B/~B paths detected, ~B clipped samples.",
                                 [Good,Total,Clips])).
@@ -434,7 +459,7 @@ reference(Results) ->
     [[Slot,max(-1199999,min(1199999,round(Delay*1000))),max(0,min(200,round(SNR)))]
               || {Slot,#{arrival_ms := Delay,ir_snr_db := SNR}} <- lists:sort(maps:to_list(Reference))].
 
-%% This Device's latest results, for its own views (OpenSound's Space view):
+%% This Device's latest results, for its own views (AVOIN's Space view):
 %% the CLI's saved local measurement and the last saved Session round, or null.
 %% The round lists under peers what each other member's microphone heard, as
 %% far as their matching records have reached this Device. The map is null, or

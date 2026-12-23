@@ -17,7 +17,7 @@ Do not run regression tests often. Use Unit tests to verify changes. Run only re
 
 State what was changed, verified and left incomplete.
 
-Product and architecture documentation lives in docs/ and ../OpenSound/docs/.
+Product and architecture documentation lives in docs/ and ../AVOIN/docs/.
 
 Change these preferences only when explicitly asked.
 

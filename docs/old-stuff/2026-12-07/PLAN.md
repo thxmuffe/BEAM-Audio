@@ -69,7 +69,7 @@ Review in this order, proposing one small implementation batch at a time:
    only independently meaningful modules. Avoid global renames and unnecessary
    OTP applications; preserve runtime/protocol/identity names during moves.
 7. **Check core/product separation and build/test clarity.** Distinguish
-   integration-runner use of OpenSound from actual core build dependencies.
+   integration-runner use of AVOIN from actual core build dependencies.
    Check product strings in reusable platform bridges, source versus generated
    artifacts, release manifests and tests that reach into internal state.
    Prefer CLI/API integration tests and shared fixtures; preserve focused unit
@@ -422,7 +422,7 @@ Reception delivery limited to ICE setup when removing those fallbacks.
   `on_air` and `ban`. This deliberately changes the signed privilege names:
   older Devices do not recognise `privilege:ban`. A Device's own saved
   `kick_everyone` loads as `ban` (`ba_privileges:saved/1`). Update Session, Device and UI vocabulary
-  (OpenSound AGENTS.md, DESIGN_STANDARDS, TERMINOLOGY) to match.
+  (AVOIN AGENTS.md, DESIGN_STANDARDS, TERMINOLOGY) to match.
 - **Ban** is against the permanent Device ID, which changes only when an
   identity is deliberately made anew. A signed `ban` record about the Device,
   made by a Device holding `ban`, lasts for the Session; its author keeps it
@@ -450,7 +450,7 @@ at 100 and 1000 Devices.
 See [Startup neighbour discovery](#startup-neighbour-discovery) for the
 implementation plan.
 
-1. **Owner test: Windows ↔ iPhone.** Rebuild OpenSound on Windows (`./build.sh`)
+1. **Owner test: Windows ↔ iPhone.** Rebuild AVOIN on Windows (`./build.sh`)
    and the iPhone app (the shared engine changed: discontinuity rule, packet
    thread wake). Check: Windows plays the iPhone's broadcast; Windows ON AIR
    (system audio) plays on the iPhone and is not echoed back; Windows
@@ -710,10 +710,10 @@ per stream); where measurement runs for Devices that only listen.
    - *Detect at once.* OS path notifications on every platform (iOS/macOS
      `NWPathMonitor`, Windows `NotifyIpInterfaceChange`) instead of the 2 s
      address poll. Built: iPhone, and the Mac app since 2026-11-30
-     (`NetworkPathWatcher` in OpenSoundKit); each sends `network_changed`, and
+     (`NetworkPathWatcher` in AVOINKit); each sends `network_changed`, and
      OTP replaces its Reception connections at once. Windows since 2026-12-02
      (`ba_network_watch.exe`, `NotifyIpInterfaceChange` and unicast address
-     notifications, started by the OpenSound Windows host); not yet owner-tested.
+     notifications, started by the AVOIN Windows host); not yet owner-tested.
      Gossip paths are set up again at once on `network_changed` too
      (2026-11-30): the controlling side offers again, the controlled side
      starts over with a fresh agent and the controller then offers. Both
@@ -1125,7 +1125,7 @@ per stream); where measurement runs for Devices that only listen.
   earlier lines (owner, 2026-12-01). If saved or delivered chat is ever wanted,
   embed an existing service (Signal or similar) rather than building one.
 - Crash notices stay visible in chat; engine crash reports are posted in full
-  during development. Version on every home page: `0.<OpenSound commit count>`.
+  during development. Version on every home page: `0.<AVOIN commit count>`.
 
 ## Platform audio
 
@@ -1227,11 +1227,11 @@ slow reporters.
 
 **Store distribution and invitation links (2027).** https invitation links on an
 owned domain (Universal Links, App Links, Windows App URI Handlers) with a
-landing page (`OpenSound/src/Apps/InvitePage`) and a `beamaudio://` fallback;
+landing page (`AVOIN/src/Apps/InvitePage`) and a `beamaudio://` fallback;
 App Store (owner, in progress), Microsoft Store (MSIX), Google Play (no Android
 app yet).
 
-## OpenSound iOS — App Store release tasks
+## AVOIN iOS — App Store release tasks
 
 1. **Privacy manifest:** bundle `PrivacyInfo.xcprivacy`; declare data
    collection and required-reason APIs.
@@ -1242,4 +1242,4 @@ app yet).
 5. **Verification:** build a Release archive, inspect binaries/resources and
    generate Xcode's privacy report.
 
-Reference: `OpenSound/docs/iOS/RELEASE_LICENSE_AUDIT.md`.
+Reference: `AVOIN/docs/iOS/RELEASE_LICENSE_AUDIT.md`.

@@ -1,7 +1,7 @@
 %% Local CLI process records, persistent identity and last monitor selection.
 -module(ba_cli_store).
 -include_lib("kernel/include/file.hrl").
--export([identity/1,read/1,write/2,replace/2,remove/1,names/0,valid_name/1,reserve/3,
+-export([default_dir/1,identity/1,read/1,write/2,replace/2,remove/1,names/0,valid_name/1,reserve/3,
          remove_records/1,last_session/0,remember_session/1,has_state/1,monitor_snapshot_path/1]).
 %% POSIX mode bits are the owner-only check on Unix. On Windows the per-user
 %% profile directory's ACL protects these files; OTP reports only read-only there.
@@ -21,6 +21,12 @@ remember_session(Link) ->
 monitor_snapshot_path(N) -> filename:join(dir(N),"monitor-snapshot.json").
 has_state(N) -> filelib:is_regular(filename:join(dir(N),"device.config")).
 valid_name(N) -> re:run(N,"^[A-Za-z0-9][A-Za-z0-9_-]{0,47}$",[{capture,none}])=:=match.
+%% Reuse the pre-rename default Device, including its running-process lock.
+%% New installations and explicitly created AVOIN directories take precedence.
+default_dir(Home) ->
+    New=filename:join(Home,"AVOIN"),Old=filename:join(Home,"OpenSound"),
+    case not filelib:is_dir(New) andalso filelib:is_dir(Old) of true -> Old;false -> New end.
+dir("AVOIN") -> default_dir(home());
 dir(N) -> case valid_name(N) of true -> filename:join(home(),N);false -> error(invalid_device_name) end.
 private_dir(D) ->
     ok=filelib:ensure_dir(filename:join(D,"placeholder")),
@@ -49,7 +55,15 @@ replace(Path,Map) -> ba_device_store:replace_json(Path,Map).
 remove(Path) -> case file:delete(Path) of ok -> ok;{error,enoent} -> ok;E -> E end.
 %% A killed runtime's process and launch records; its identity and settings stay.
 remove_records(N) -> lists:foldl(fun(F,ok) -> remove(filename:join(dir(N),F));(_,E) -> E end,ok,["running.json","launch.json"]).
-names() -> case file:list_dir(home()) of {ok,Ns} -> lists:sort([N || N <- Ns,valid_name(N),filelib:is_file(filename:join(dir(N),"running.json"))]);_ -> [] end.
+names() ->
+    Home=home(),
+    case file:list_dir(Home) of
+        {ok,Ns} ->
+            Default=filename:basename(default_dir(Home)),
+            lists:sort([case N of Default -> "AVOIN";_ -> N end || N <- Ns,valid_name(N),
+                        filelib:is_file(filename:join([Home,N,"running.json"]))]);
+        _ -> []
+    end.
 
 %% Atomic local runtime allocation. An existing (even stale) record is never
 %% overwritten; explicit names retain their original single-runtime semantics.

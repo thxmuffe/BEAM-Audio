@@ -191,9 +191,9 @@ continue to use `beamaudio`. See the product iOS README for enabling/deployment.
 ## Links
 
 Build commands belong in [BUILDING](../../docs/BUILDING.md). Product permission
-and launch instructions are in [macOS](../../../OpenSound/docs/MACOS_APP.md),
-[iOS](../../../OpenSound/docs/iOS/README.md) and
-[Windows](../../../OpenSound/docs/Windows/README.md).
+and launch instructions are in [macOS](../../../AVOIN/docs/MACOS_APP.md),
+[iOS](../../../AVOIN/docs/iOS/README.md) and
+[Windows](../../../AVOIN/docs/Windows/README.md).
 
 Current contracts: [audio](../../docs/DESIGN.md),
 [audio engine](../../docs/AUDIO_ENGINE.md),

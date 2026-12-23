@@ -499,9 +499,9 @@ struct Engine {
 
     // One local measurement (ba_local_calibration): sweeps per output, one recording.
     json measurement_command(const std::string &op, const json &c) {
-        if (op == "local_open") {
+        if (op == "local_open" || op == "speaker_open") {
             if (measurement.open || recorder.recording()) fail("another measurement or recording is active");
-            return measurement.start(shell, out_rate.load(), c.value("all_outputs", false));
+            return measurement.start(shell, out_rate.load(), c.value("all_outputs", false), op != "speaker_open");
         }
         if (op == "audio_devices") {
             json outputs = json::array();
@@ -1064,7 +1064,7 @@ struct Device {
             close(*found);
             return json::object();
         }
-        if (op == "local_open" && count > 1) fail("local measurement requires exclusive audio");
+        if ((op == "local_open" || op == "speaker_open") && count > 1) fail("local measurement requires exclusive audio");
         json reply = found->load()->command(c);
         // The output may have changed during the round, which kept it.
         if (op == "local_stop") try { follow_output(); } catch (const std::runtime_error &) { emit({{"event", "outputs_changed"}}); }

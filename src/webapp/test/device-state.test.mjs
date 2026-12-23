@@ -47,7 +47,7 @@ test('a playback approval names the requested direction and keeps its one-time I
 test('untrusted names/messages cannot become markup',()=>assert.equal(escapeHTML('<img src=x onerror="run()">'), '&lt;img src=x onerror=&quot;run()&quot;&gt;'));
 test('runtime names distinguish handlers', async()=>{
  const {deviceName}=await import('../shared/device-state.mjs');
- const s={device:'self',device_name:'OpenSound | Web | 64416 | ABCDEF01',managed:{name:'OpenSound'},devices:[{id:'peer',name:'MacBook Air | 12345678'}]};
+ const s={device:'self',device_name:'AVOIN | Web | 64416 | ABCDEF01',managed:{name:'AVOIN'},devices:[{id:'peer',name:'MacBook Air | 12345678'}]};
  assert.equal(deviceName(s,'self'),s.device_name);
  assert.equal(deviceName(s,'peer'),'MacBook Air | 12345678');
 });
@@ -55,7 +55,7 @@ test('runtime names distinguish handlers', async()=>{
 test('host names use the live Handler label and keep the owner name', async()=>{
  const {ownerName}=await import('../shared/device-state.mjs');
  assert.equal(ownerName({session:{owner:'host'},devices:[{id:'host',name:'MacBook Air | AABBCCDD'}]}),'MacBook Air | AABBCCDD');
- assert.equal(ownerName({connection:{owner:'host',owner_name:'OpenSound | Web | 50000 | ABCD1234'}}),'OpenSound | Web | 50000 | ABCD1234');
+ assert.equal(ownerName({connection:{owner:'host',owner_name:'AVOIN | Web | 50000 | ABCD1234'}}),'AVOIN | Web | 50000 | ABCD1234');
 });
 
 test('unsupported system capture does not imply unsupported speaker playback',()=>{

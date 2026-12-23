@@ -2,7 +2,7 @@
 %% configuration. One serialized owner records changes from every supported client.
 -module(ba_device_config).
 -behaviour(gen_server).
--export([start_link/0,consent/0,snapshot/0,published/0,change/2,undo/1,redo/1,allowed/1,token/1,policy/1,policy/3,take_control/2,auto_accept/2,auto_grant/2,preset/2,request/2,request_async/2,volume_request/1,answer/3,request_action/3,answer_action/3]).
+-export([calibration_role/0,start_link/0,consent/0,snapshot/0,published/0,change/2,undo/1,redo/1,allowed/1,token/1,policy/1,policy/3,take_control/2,auto_accept/2,auto_grant/2,preset/2,request/2,request_async/2,volume_request/1,answer/3,request_action/3,answer_action/3]).
 %% Device resources the Session may ask to use, and requests from other Devices
 %% that this Device answers. Each has a policy: always, ask (default) or no.
 %% PROTECTED uses still carry a consent flag; the others are recorded choices only.
@@ -31,6 +31,16 @@ copy() ->
 change(Patch,Options) -> gen_server:call(?MODULE,{edit,Patch,Options}).
 undo(Options) -> gen_server:call(?MODULE,{undo,Options}).
 redo(Options) -> gen_server:call(?MODULE,{redo,Options}).
+%% An explicit No applies even under automatic approval. A muted live
+%% microphone (Ask) is distinct from refusing it for the whole round.
+calibration_role() ->
+    case published() of
+        #{policies := #{calibrate_speaker := no}} -> skip;
+        #{policies := #{calibrate_microphone := no}} -> skip;
+        #{policies := #{microphone := no}} -> speaker;
+        #{policies := _} -> measure;
+        _ -> skip
+    end.
 policy(Key) -> maps:get(Key,maps:get(effective,copy(),#{}),ask).
 policy(Key,Value,Options) -> gen_server:call(?MODULE,{policy,Key,Value,Options}).
 %% The person pressed the speaker or mic button: they control it now (Ask),

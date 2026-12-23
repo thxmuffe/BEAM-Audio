@@ -1,6 +1,6 @@
-# OpenSound MCP adapter
+# AVOIN MCP adapter
 
-A desktop MCP client starts [opensound-mcp](../../../aliases/opensound-mcp) over
+A desktop MCP client starts [avoin-mcp](../../../aliases/avoin-mcp) over
 stdio. The process uses the official [Python SDK](https://py.sdk.modelcontextprotocol.io/)
 and calls the public `beamaudio call device` CLI for a single local Device.
 The Device owns all Session routing, inspection decisions and remote replies.
@@ -20,14 +20,14 @@ builds/mcp/bin/python -m pip install -r src/assistant/mcp/requirements.txt
 Add the following stdio server to the desktop client's MCP configuration.
 Replace the command with the absolute path in your checkout. The client
 starts the process itself. The Device name is fixed at startup and defaults
-to `OpenSound`. The client needs access to the same user's CLI profile.
+to `AVOIN`. The client needs access to the same user's CLI profile.
 
 ```json
 {
   "mcpServers": {
-    "opensound": {
-      "command": "/absolute/path/to/BEAM-Audio/aliases/opensound-mcp",
-      "args": ["--devicename", "OpenSound"]
+    "avoin": {
+      "command": "/absolute/path/to/BEAM-Audio/aliases/avoin-mcp",
+      "args": ["--devicename", "AVOIN"]
     }
   }
 }
@@ -37,8 +37,8 @@ Try asking “Which Devices are in my Session? Check whether my Mac and phone
 have a running speaker and explain their clock status.”
 
 The [message guide](messages.md) is available through `describe_messages`
-and the MCP resource `opensound://docs/messages`. No client-specific skill
-is required. Talk to the assistant in the MCP client. The native OpenSound
+and the MCP resource `avoin://docs/messages`. No client-specific skill
+is required. Talk to the assistant in the MCP client. The native AVOIN
 app handles `/ai` separately. The Device refuses to gossip those commands.
 Never put credentials in Session Chat.
 

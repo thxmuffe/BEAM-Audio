@@ -8,8 +8,8 @@ import time
 import urllib.request
 
 ROOT = Path(__file__).resolve().parents[2]
-APP_ROOT = Path(os.environ.get("OPENSOUND_ROOT", ROOT.parent / "OpenSound"))
-APP = APP_ROOT / 'builds/Windows/OpenSound'
+APP_ROOT = Path(os.environ.get("AVOIN_ROOT", ROOT.parent / "AVOIN"))
+APP = APP_ROOT / 'builds/Windows/AVOIN'
 import shutil
 # Windows uses the app's bundled runtime; macOS the installed erl.
 ERL = Path(os.environ.get('BA_TEST_ERL', APP / 'runtime/bin/erl.exe' if os.name == 'nt' else shutil.which('erl') or 'erl'))

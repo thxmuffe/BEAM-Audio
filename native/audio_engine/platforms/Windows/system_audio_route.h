@@ -174,7 +174,7 @@ class SystemAudioRoute {
             if (!CreateProcessW(path, command.data(), nullptr, nullptr, TRUE,
                 CREATE_NO_WINDOW | EXTENDED_STARTUPINFO_PRESENT | CREATE_BREAKAWAY_FROM_JOB,
                 nullptr, nullptr, &si.StartupInfo, &pi))
-                throw std::runtime_error("Could not start the audio route recovery helper. Rebuild and restart OpenSound.");
+                throw std::runtime_error("Could not start the audio route recovery helper. Rebuild and restart AVOIN.");
             process_ = pi.hProcess;
             CloseHandle(pi.hThread);
             CloseHandle(child_in); child_in = nullptr;

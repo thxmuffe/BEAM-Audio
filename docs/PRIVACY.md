@@ -1,22 +1,22 @@
 ---
-title: OpenSound Privacy Policy
+title: AVOIN Privacy Policy
 permalink: /privacy/
 ---
 
-# OpenSound Privacy Policy
+# AVOIN Privacy Policy
 
 **Last updated: 9 December 2026**
 
 **Controller and developer:** Paavo Penttilä (individual developer, Finland)  
 **Privacy contact:** [thxmuffe@hotmail.com](mailto:thxmuffe@hotmail.com)
 
-OpenSound is an application for connecting devices in audio-sharing sessions (called Sessions). This policy describes the personal information processed when you use the app and its associated Reception service.
+AVOIN is an application for connecting devices in audio-sharing sessions (called Sessions). This policy describes the personal information processed when you use the app and its associated Reception service.
 
 ## Information used
 
-- **Device identity and settings:** OpenSound generates a cryptographic device identity and stores locally the information needed to recognize your device, your permissions, configuration and contacts.
-- **Session information:** To connect participants, OpenSound handles device identifiers, device display names, invitations, participant roles, connection information and other session-control messages.
-- **Audio:** When enabled by the device user, OpenSound processes microphone or selected audio for transmission to other authorized participants. Other participants can hear or otherwise handle audio they receive. Audio transmission can depend on device permissions and operating-system restrictions.
+- **Device identity and settings:** AVOIN generates a cryptographic device identity and stores locally the information needed to recognize your device, your permissions, configuration and contacts.
+- **Session information:** To connect participants, AVOIN handles device identifiers, device display names, invitations, participant roles, connection information and other session-control messages.
+- **Audio:** When enabled by the device user, AVOIN processes microphone or selected audio for transmission to other authorized participants. Other participants can hear or otherwise handle audio they receive. Audio transmission can depend on device permissions and operating-system restrictions.
 - **Chat:** Messages you send are delivered to session participants and may be held in bounded local history on participating devices.
 - **Connection metadata:** Devices and the Reception service handle information needed to establish and route connections, which may include IP addresses, connection times and technical diagnostics.
 
@@ -28,7 +28,7 @@ The app is not designed to use personal data for advertising or behavioral profi
 
 ## Where information goes
 
-OpenSound uses a Reception service to introduce devices to each other. Reception sees your device's public key, your network address, when you connect, which session mailbox you use, and the size and destination of the messages it passes on. Session messages, including chat, are encrypted with a key derived from the invitation link, which Reception does not have, so Reception cannot read them. Anyone who holds the invitation link can read the session's messages, so share it only with people you trust. Network transport to Reception also uses encryption.
+AVOIN uses a Reception service to introduce devices to each other. Reception sees your device's public key, your network address, when you connect, which session mailbox you use, and the size and destination of the messages it passes on. Session messages, including chat, are encrypted with a key derived from the invitation link, which Reception does not have, so Reception cannot read them. Anyone who holds the invitation link can read the session's messages, so share it only with people you trust. Network transport to Reception also uses encryption.
 
 Audio travels directly between devices where possible, encrypted. Devices you connect to learn your network address as part of setting up the connection. When no direct connection is possible, the audio passes through a relay server run by the developer. The relay sees network addresses and how much data passes, but cannot decrypt the audio. Other session participants necessarily receive the information you choose to share with them.
 
@@ -50,11 +50,11 @@ If EU/EEA data-protection law applies, you may have rights to access, correct or
 
 ## Children
 
-OpenSound is not designed to solicit personal information from children. Users should only share audio and messages they are authorized to share.
+AVOIN is not designed to solicit personal information from children. Users should only share audio and messages they are authorized to share.
 
 ## Changes
 
-This policy may be updated as OpenSound evolves. Updates will be published at this location with a revised date.
+This policy may be updated as AVOIN evolves. Updates will be published at this location with a revised date.
 
 ---
 

@@ -159,8 +159,9 @@ handle_cast({calibration_over,Id},S) -> {noreply,S#{calibration_over => Id}};
 %% The request outlives its round by up to an hour. One made before this Device
 %% joined still sets the volume, but its round was never this Device's to miss.
 handle_cast({calibration_volume,From,#{<<"round">> := Round,<<"volume">> := V},At},#{joined_ms := Joined}=S) ->
-    case ba_settings:get(calibration_volume_round,null) of
-        Round -> {noreply,S};
+    case {ba_device_config:calibration_role(),ba_settings:get(calibration_volume_round,null)} of
+        {skip,_} -> {noreply,S};
+        {_,Round} -> {noreply,S};
         _ ->
             self() ! {follow_volume,Round},
             Heard=case At>=Joined of true -> S#{calibration_heard => Round};false -> S end,
@@ -203,7 +204,7 @@ handle_info({volume_followed,Round,Result},#{volume_request := #{round := Round}
 handle_info({calibration_missed,Round},#{calibration_heard := Round}=S) ->
     Speaker=maps:get(state,maps:get(speaker,maps:get(audio,S,#{}),#{}),none),
     [ba_chat:notice(calibration,maps:get(id,ba_session:published_status()),
-        <<"missed the calibration, so its speaker may be out of sync with the others. Open OpenSound here, then run /calibrate again.">>,error)
+        <<"missed the calibration, so its speaker may be out of sync with the others. Open AVOIN here, then run /calibrate again.">>,error)
      || Speaker=:=running,maps:get(calibration_over,S,none)=/=Round],
     {noreply,maps:remove(calibration_heard,S)};
 handle_info({loudness_due,Round},#{loudness_due := Round}=S) -> {noreply,tell_loudness(true,S)};

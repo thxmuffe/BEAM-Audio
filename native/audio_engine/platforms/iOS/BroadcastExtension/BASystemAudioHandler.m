@@ -61,8 +61,8 @@ static void post_changed(void) {
     NSURL *container = group ? [NSFileManager.defaultManager containerURLForSecurityApplicationGroupIdentifier:group] : nil;
     _ring = container ? ba_system_audio_ring_map([container URLByAppendingPathComponent:@BA_SYSTEM_AUDIO_FILE].fileSystemRepresentation, 1) : NULL;
     if (!_ring) {
-        [self finishBroadcastWithError:[NSError errorWithDomain:@"OpenSound" code:1
-            userInfo:@{NSLocalizedDescriptionKey: @"Could not reach OpenSound. Reinstall the app."}]];
+        [self finishBroadcastWithError:[NSError errorWithDomain:@"AVOIN" code:1
+            userInfo:@{NSLocalizedDescriptionKey: @"Could not reach AVOIN. Reinstall the app."}]];
         return;
     }
     _engineHosted = [NSBundle.mainBundle.infoDictionary[@BA_BROADCAST_ENGINE_KEY] boolValue];
@@ -71,7 +71,7 @@ static void post_changed(void) {
     if (_engineHosted) {
         NSString *token = control_token();
         if (!token) {
-            [self finishBroadcastWithError:[NSError errorWithDomain:@"OpenSound" code:2
+            [self finishBroadcastWithError:[NSError errorWithDomain:@"AVOIN" code:2
                 userInfo:@{NSLocalizedDescriptionKey: @"Could not create the audio engine control capability."}]];
             return;
         }
@@ -82,7 +82,7 @@ static void post_changed(void) {
         _endpoint = [container URLByAppendingPathComponent:@BA_BROADCAST_ENGINE_ENDPOINT];
         _engineEndpoint = @{@"port": @(port), @"token": token, @"instance": NSUUID.UUID.UUIDString};
         if (!port || ![self advertiseEngine]) {
-            [self finishBroadcastWithError:[NSError errorWithDomain:@"OpenSound" code:3
+            [self finishBroadcastWithError:[NSError errorWithDomain:@"AVOIN" code:3
                 userInfo:@{NSLocalizedDescriptionKey: @"Could not start or advertise the broadcast audio engine."}]];
             return;
         }
@@ -115,17 +115,17 @@ static void post_changed(void) {
 
 - (void)processSampleBuffer:(CMSampleBufferRef)sampleBuffer withType:(RPSampleBufferType)type {
     if (!_ring) return;
-    // OpenSound went off air: end the system broadcast too (iOS shows the reason).
+    // AVOIN went off air: end the system broadcast too (iOS shows the reason).
     if (BA_RING_LOAD(&_ring->stop)) {
         [self markStopped];
-        [self finishBroadcastWithError:[NSError errorWithDomain:@"OpenSound" code:0
-            userInfo:@{NSLocalizedDescriptionKey: @"OpenSound went off air."}]];
+        [self finishBroadcastWithError:[NSError errorWithDomain:@"AVOIN" code:0
+            userInfo:@{NSLocalizedDescriptionKey: @"AVOIN went off air."}]];
         return;
     }
     const uint64_t now = host_now_ns();
     BA_RING_STORE(&_ring->heartbeat_ns, now);
     if (_engineHosted && now - _advertisedAt >= 1000000000ull && ![self advertiseEngine]) {
-        NSLog(@"OpenSound could not refresh the broadcast engine endpoint");
+        NSLog(@"AVOIN could not refresh the broadcast engine endpoint");
     }
     ba_measure_buffer(type == RPSampleBufferTypeAudioApp ? 1 : type == RPSampleBufferTypeAudioMic ? 2 : 0,
                       type == RPSampleBufferTypeVideo ? 1 : (uint32_t)MAX(0, CMSampleBufferGetNumSamples(sampleBuffer)));
@@ -151,7 +151,7 @@ static void post_changed(void) {
     const OSStatus copied = CMSampleBufferCopyPCMDataIntoAudioBufferList(sample, 0, (int32_t)frames, in.mutableAudioBufferList);
     if (copied != noErr) {
         // Metadata only, once per extension instance: never log audio samples.
-        if (!_copyErrorReported) NSLog(@"OpenSound ReplayKit PCM copy failed (OSStatus %d)", (int)copied);
+        if (!_copyErrorReported) NSLog(@"AVOIN ReplayKit PCM copy failed (OSStatus %d)", (int)copied);
         _copyErrorReported = YES;
         ba_measure_dropped();
         return;

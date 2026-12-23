@@ -22,7 +22,10 @@ start() -> start(collect).
 start(Delivery) ->
     maybe
         ok ?= available(),
-        ok ?= permissions(Delivery),
+        ok ?= case ba_device_config:calibration_role() of
+            measure -> permissions(Delivery);
+            _ -> {error,<<"Local measurement requires calibration and microphone access.">>}
+        end,
         {ok,Engine} ?= ba_audio_engine:ensure(),
         Id=binary:encode_hex(crypto:strong_rand_bytes(8)),
         case ba_audio_sup:start_analysis(Id,?MODULE,[Engine,Id,Delivery]) of

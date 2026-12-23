@@ -35,7 +35,7 @@ restore authority, store Sessions or prevent simultaneous starters. See
 Each Device keeps an
 outbound WebSocket connection for introductions and encrypted control messages.
 Native hosts carry audio separately. Reception does not join Sessions or own
-their histories. The full browser frontend lives in the sibling OpenSound
+their histories. The full browser frontend lives in the sibling AVOIN
 checkout; `/` here is only a small Reception landing page.
 
 The earlier TURN deployment experiment is [archived](../../docs/old-stuff/2026-12-07/RECEPTION_README.md).

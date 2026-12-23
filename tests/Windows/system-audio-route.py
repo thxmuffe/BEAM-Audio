@@ -1,6 +1,6 @@
 """Manual Windows check: installed VB-CABLE, ON AIR capture and clean stop.
 
-Close OpenSound first. This temporarily changes Windows playback defaults.
+Close AVOIN first. This temporarily changes Windows playback defaults.
 Only silent samples play; no real Session is joined and no hardware output opens.
 """
 import io

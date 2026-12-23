@@ -93,8 +93,8 @@ public final class DesktopInstanceLease: @unchecked Sendable {
         if flock(fd, LOCK_EX | LOCK_NB) == 0 { return DesktopInstanceLease(descriptor: fd) }
         let error = errno; close(fd)
         guard error == EWOULDBLOCK else { throw POSIXError(POSIXErrorCode(rawValue: error) ?? .EIO) }
-        throw NSError(domain: "OpenSound", code: 1, userInfo: [NSLocalizedDescriptionKey:
-            "OpenSound is already running on this Mac. Use that window: this Mac is one Device with one key."])
+        throw NSError(domain: "AVOIN", code: 1, userInfo: [NSLocalizedDescriptionKey:
+            "AVOIN is already running on this Mac. Use that window: this Mac is one Device with one key."])
     }
     deinit { flock(descriptor, LOCK_UN); close(descriptor) }
 }

@@ -1,7 +1,7 @@
 # Current architecture
 
 BEAM Audio owns reusable control, audio processing, native adapters, services and
-DSP code. OpenSound owns commercial UI and packaging. Core builds independently.
+DSP code. AVOIN owns commercial UI and packaging. Core builds independently.
 
 ## Shared Device model
 
@@ -176,7 +176,7 @@ boundaries, not a migration plan, repository split, or naming change.
   adapter. It owns clock synchronization, timing observations and playback
   policy, source announcements, and opening and closing stream subscriptions.
   The native media path still carries the samples.
-- **OpenSound**: the app suite and tooling that put these pieces together for
+- **AVOIN**: the app suite and tooling that put these pieces together for
   real installations, including setup, calibration and diagnostics.
 
 A small Erlang behaviour owned by BEAM Audio is one possible adapter seam:
@@ -271,7 +271,7 @@ the native waveform path.
   ([docs/CODE_LAYOUT.md](CODE_LAYOUT.md)): `audio/`, `network/`,
   `device/`, `bridge/`, `cli/`, `webapp/` (its own rebar3 project, built into
   `builds/webapp`), plus `styles/`. Components with their own build sit at the
-  top: `native/audio_engine/` (C++) and `services/reception/` (mix). Product apps live in OpenSound's
+  top: `native/audio_engine/` (C++) and `services/reception/` (mix). Product apps live in AVOIN's
   `src/Apps/`. Unit tests are in `test/`, cross-component checks in `tests/`,
   documentation in `docs/` and repository-wide tooling in `scripts/`.
 - Keep the Erlang audio parts (`src/audio/`) platform independent. Platform
@@ -291,7 +291,7 @@ Use **Session** for logical, mutually untrusted device collaboration,
 **Reception** for public admission/introductions, and **Response time** for the
 shared playback delay in new user-facing design.
 Keep computing capacity literal. **BEAM Audio** is the open-source
-technology; **OpenSound App** names only the commercial user interface. Use the
+technology; **AVOIN App** names only the commercial user interface. Use the
 canonical component terminology in TERMINOLOGY.md. Core-owned Erlang modules,
 registered processes and native exports use the `ba_` prefix; the OTP application
 is `ba_device`, its entry point is `beamaudio`, and configuration uses `BA_*`. A
@@ -304,9 +304,9 @@ and the accepted roadmap in PLAN.md.
 
 BEAM Audio owns reusable runtime, audio handlers, platform bindings, services,
 tooling, tests and project documentation. Commercial UI/app sources live in the
-sibling OpenSound repository. Use docs/PLAN.md and docs/PROGRESS.md here for
+sibling AVOIN repository. Use docs/PLAN.md and docs/PROGRESS.md here for
 shared status. App packaging may consume this checkout through BEAM_AUDIO_ROOT;
 keep generated core artifacts under this repository's builds/.
-Canonical shared PNG/SVG logo artwork belongs in `src/styles/`. OpenSound keeps
+Canonical shared PNG/SVG logo artwork belongs in `src/styles/`. AVOIN keeps
 its commercial product name while using the BEAM-Audio logo and, where space
 permits, “Powered by BEAM-Audio”; platform icon copies are derived from this art.

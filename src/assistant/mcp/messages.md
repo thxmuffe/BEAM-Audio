@@ -1,4 +1,4 @@
-# OpenSound Device messages
+# AVOIN Device messages
 
 1. Call `list_sessions` for the open Sessions on this computer's configured
    Device. If there are several, ask the user which one to inspect.

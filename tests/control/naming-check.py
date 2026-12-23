@@ -6,12 +6,12 @@ import subprocess
 ROOT = Path(__file__).resolve().parents[2]
 WORKSPACE = ROOT.parent
 HISTORY = {'old-ideas', 'discarded-ideas', 'possibly-useful', 'decisions'}
-HISTORICAL_FILES = {'PROGRESS.md', 'OPENSOUND_LEGACY_README.md'}
+HISTORICAL_FILES = {'PROGRESS.md', 'AVOIN_LEGACY_README.md'}
 # Split historical spellings so this audit obeys the same naming rule.
 OBSOLETE = re.compile('|'.join(('sw' 'arm', 'par' 'vi', 'cap' 'tain', 'wait' 'or')), re.I)
 errors = []
 checked = 0
-for repository in (ROOT, WORKSPACE / 'OpenSound'):
+for repository in (ROOT, WORKSPACE / 'AVOIN'):
     paths = subprocess.check_output(['git', 'ls-files', '--cached', '--others', '--exclude-standard', '-z'], cwd=repository).decode().split('\0')
     for relative in sorted(set(paths) - {''}):
         path = repository / relative

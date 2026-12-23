@@ -9,13 +9,17 @@ once, without a leader. Code:
 The Device where `/calibrate` is typed names the group: itself and its
 connected neighbours, at most 8. Sweep commands go one hop. The saved spatial summary travels across the Session. Each member decides for itself, by its
 calibration permissions. An observer, a Device already in a round, or one that
-refuses still answers, with 0 outputs.
+refuses still answers, with 0 outputs. Missing input or output hardware
+also yields 0 outputs. Calibration set to No excludes the Device even
+with automatic approval. Microphone set to No permits only playback of
+approved sweeps. Other microphones can measure these outputs. Muting live
+audio leaves the separate calibration permissions in effect.
 
 ## Steps
 
 1. **Members.** The starter sends `calibrate:<round>` `{members}` to its
    neighbours.
-2. **Stack entry.** Each member opens its microphone and outputs, then sends
+2. **Stack entry.** Each member opens its permitted routes, then sends
    its entry: the Session time it is ready (`ready_ms`), its output count,
    which outputs are onboard (next to its own microphone) or Bluetooth, the
    reach of its speakers, and whether it switches route mid-round (iPhone:
@@ -33,11 +37,13 @@ refuses still answers, with 0 outputs.
 4. **Arm.** Each member checks that the start is 0.3 to 5 s away on its own
    clock, and repeats the plan to its own neighbours. That way, members that
    aren't each other's neighbours still hear it.
-5. **Play and record.** At its slots each member plays a 4 s sweep. Every
-   member records the whole round. All times are Session time, the same clock
+5. **Play and record.** At its slots each member plays a 4 s sweep. Each
+   measuring member records the whole round. All times are Session time, the same clock
    the audio engines use.
-6. **Analyse.** Each member finds every slot's arrival in its own recording
-   and sends `{detected, total, clipped, arrivals}`.
+6. **Analyse.** Each measuring member finds every slot's arrival in its own recording
+   and sends `{detected, total, clipped, arrivals}`. A speaker-only member
+   sends zero counts and an empty arrivals list. It keeps its previous
+   local measurement. Two-way ranging requires recordings at both ends.
 7. **Solve.** Every member uses the same arrivals, so each gets the same
    answer:
    - two Devices that both play onboard and record give their distance, with

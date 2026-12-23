@@ -1,5 +1,41 @@
 # Current implementation and validation
 
+## Phase 6 — AVOIN name
+
+Renamed the product checkout, apps, Xcode schemes, Swift package, WebApp,
+CLI default and MCP launcher. The default CLI Device reuses its previous
+state directory when present. Retained native identity and credential
+services, app IDs, app groups and cross-version Windows locks.
+Verified GitHub origin/main, repaired both linked worktree paths, compiled
+core and passed ten CLI store and Device label tests. Built both web UIs,
+checked test discovery in each directory, parsed Xcode projects and checked
+scheme references. No native app build, publication or deployment.
+
+## Phase 6 — Automatic Response time
+
+Only builds with the response policy request delay reports as a writer
+and propose automatic changes. Core retains manual settings, listener
+thresholds and reports, election and revision checks. Automatic EUnit and
+integration cases now live with the product. The OTP release assembled
+with the policy and passed the core import and application dependency check.
+33 core and 12 product EUnit tests passed. A local CLI sender with the
+policy and two plain listeners followed all three fixed changes and five
+automatic steps (0.12–0.30 s for automatic, after CLI overhead). A separate
+core-only CLI test passed manual control to an on_air Device after the grant
+holder left. Both used null audio. Automatic handover, repeated selection,
+packaged app execution, iOS and Windows builds remain unverified.
+No deployment.
+
+## Phase 6 — Calibration participation and Windows tests
+
+Session calibration now distinguishes a refused microphone from a missing
+route. Speaker-only playback uses a separate native command and never opens
+capture. Windows launcher and packaged web tests moved to AVOIN.
+21 configuration and calibration EUnit tests passed. Native simulated
+hardware covered playback without capture and missing routes. Core C++,
+macOS and iOS syntax checks passed. Verified separate test catalogs.
+No Windows execution, live audio round, release build or deployment.
+
 ## Headless Linux defaults
 
 Verified the compiled settings reader with a staged Linux profile and the
@@ -447,7 +483,7 @@ the role. See [calibration](protocols/calibration.md).
 The native renderer and Response time use the hardware baseline plus
 the current Session's alignment. A previous automatic offset without a
 Session ID cannot be assigned reliably and is ignored. Rebuild the runtime,
-native engine and OpenSound UI together.
+native engine and AVOIN UI together.
 
 Production Erlang compilation passed with zero upward calls across 128
 modules. All 99 focused EUnit checks and 18 Space layout tests passed,
@@ -566,14 +602,14 @@ after your next build is the real check.
 
 In the night's rounds both iPhones sometimes dropped out with "iOS would not
 open the microphone; another app may be using it". With their screens
-unlocked and OpenSound in front, all five Devices took part: iOS starts
+unlocked and AVOIN in front, all five Devices took part: iOS starts
 recording only while the app is in front. The message was a guess: iOS's own
 error was thrown away (`try?` in `IOSAudioSession.swift`).
 
 Now the iPhone keeps iOS's reason and says it plainly, for calibration and
 for any microphone or speaker start:
 - in the background (`cannotStartRecording`, `cannotInterruptOthers`): "Open
-  OpenSound on this iPhone: iOS starts the microphone only while the app is
+  AVOIN on this iPhone: iOS starts the microphone only while the app is
   in front";
 - a call or another app with priority (`insufficientPriority`): said so;
 - anything else: iOS's own description and code;
@@ -830,7 +866,7 @@ No behaviour change.
   the sink, so `ba_chat` asks `ba_trace:report/4` and no longer reads the
   audio handler's or the connection stats' published state.
 - **MCP under assistant.** `src/mcp` is now `src/assistant/mcp`: it is how a
-  desktop AI client reaches a Device, next to the AI inside OpenSound Chat.
+  desktop AI client reaches a Device, next to the AI inside AVOIN Chat.
   Its alias, README and paths followed.
 
 Tests: chat's healthy-interval test registers the real summary writer (it
@@ -1064,7 +1100,7 @@ Bluetooth mask per Device beside the onboard one, and every result pair says
 `bluetooth`. Devices before this change reject the new records, so update
 every participating Device; the new code still accepts the old form. Windows
 does not report Bluetooth yet, so its separate outputs show as "other".
-OpenSound's Space view colours the line from a Device to each of its points:
+AVOIN's Space view colours the line from a Device to each of its points:
 green for onboard outputs and microphones, blue for Bluetooth, orange for
 other separate outputs (HDMI, wired, USB). Unit tests, web tests and macOS
 and iOS compile checks pass; not yet seen on hardware.
@@ -1084,7 +1120,7 @@ Bluetooth speakers not, and playback stayed out of sync. From that round the
 middles are +225 ms (Mac CLI Device), +160 ms (12 mini) and +5 ms (Mac Web). A Device's offset is its channel-1
 lateness against the median Device. It is applied as `output_correction`
 after its own result and again as each member's readings arrive, and shown
-in OpenSound's Space view ("Playback timing") with the correction applied.
+in AVOIN's Space view ("Playback timing") with the correction applied.
 The previous manual correction (−21 ms on the MacBook) is replaced by the
 first round.
 
@@ -1305,7 +1341,7 @@ cable, and OFF AIR closed capture. An OS defaults check confirmed all three
 playback roles returned to Realtek Speakers and no test engine remained.
 Physical playback and cross-Device acoustic synchronization remain manual checks.
 
-## Private assistant in native OpenSound Chat — 2026-12-20
+## Private assistant in native AVOIN Chat — 2026-12-20
 
 Windows ChatGPT now uses the shared `ba_chatgpt` client through `ba_assistant`
 host bindings: loopback PKCE login, verified OpenID identity, account
@@ -1419,7 +1455,7 @@ a Bluetooth speaker, and how accurately iOS reports its latency.
 
 ## Space view: positions from two-way arrivals — 2026-12-20
 
-OpenSound's Space view now places what a Session round measured, in
+AVOIN's Space view now places what a Session round measured, in
 `space-layout.mjs`. Two-way distances between Devices cancel every Device's
 output and input offset; multidimensional scaling places each connected
 group, this Device at the centre and the lowest other ID straight ahead.
@@ -1527,9 +1563,9 @@ path, the command's printout, a member with mic and speaker off), web unit
 tests, and the analysis program builds. Not checked: physical Devices, iPhone
 engine build, pinch in the Mac app.
 
-## BEAM Space in OpenSound — 2026-12-19
+## BEAM Space in AVOIN — 2026-12-19
 
-The layout study moved into the OpenSound web app as a full-window Space
+The layout study moved into the AVOIN web app as a full-window Space
 view, opened by the ◈ button beside the graph button. It reads the Device's
 `calibration_results`: the latest Session round, held in memory only, and
 the CLI's saved local measurement. Session rounds no longer write files.
@@ -1621,7 +1657,7 @@ place. All 11 layout tests passed. No UI build or visual check.
 
 ## Graph toolbar — 2026-12-16
 
-OpenSound uses a Local/Global switch, a green Live toggle and icons for Fit,
+AVOIN uses a Local/Global switch, a green Live toggle and icons for Fit,
 Connections and Legend. Removed manual refresh and zoom buttons. Gesture
 and keyboard zoom remain. All 28 graph tests passed. No visual review.
 
@@ -2620,7 +2656,7 @@ physical speaker timing and power savings are not validated in this change.
 
 - Set `audio_packet_wait_experiment => true` in the shared master `device.config`.
   The engine fallback remains false when no configuration supplies a value.
-- OpenSound's iOS Xcode resource phase now copies the current core master into
+- AVOIN's iOS Xcode resource phase now copies the current core master into
   `runtime/device.config` in the app bundle, regardless of prepared-resource age.
   The app checks it exists and sets `BA_DEFAULT_SETTINGS` before BEAM starts.
   This uses the existing Device settings reader; saved settings retain precedence.
@@ -2696,7 +2732,7 @@ the same way without these changes):
   join (at most 60 envelopes each way, at most 15 more in 5 s idle; measured
   about 15 and 2).
 - Build scripts end with `BUILD SUCCEEDED: version 0.N (BEAM-Audio <commit>)`;
-  N is the OpenSound plus BEAM-Audio commit count, also shown on the web page.
+  N is the AVOIN plus BEAM-Audio commit count, also shown on the web page.
 - `Runtime.xcconfig` links ScreenCaptureKit for devices only, so the iOS
   Simulator build links (the simulator app starts its UI but its embedded Device
   did not come up; not investigated further).
@@ -2705,7 +2741,7 @@ Findings:
 
 - The Music app is silent in a system broadcast: app-audio buffers arrive but all
   samples are zero (local, non-DRM file); Photos audio works and streams well to
-  the Mac. See AUDIO_ENGINE.md. Not fixable from OpenSound.
+  the Mac. See AUDIO_ENGINE.md. Not fixable from AVOIN.
 - A fresh Session of three Devices exchanges about 15 gossip envelopes. A live
   Session showed about 5,800 envelopes (3.6 MB) when a Device joined: stored
   per-packet trace records (one-hour lifetime, `chat:<id>`) from before the 15 s
@@ -3195,7 +3231,7 @@ execution remains unverified; no regression run was started.
 
 `kill` now defaults to all locally managed Devices, with optional `device`,
 `--all` and `--devicename` selectors. Bare `list` selects a reachable local CLI,
-Monitor, OpenSound or other managed Device instead of requiring a running CLI
+Monitor, AVOIN or other managed Device instead of requiring a running CLI
 observer. It skips stale endpoints and prints an empty result if none run.
 Existing Session-wide listing and JSON formats are reused.
 Two focused CLI tests and Erlang compilation pass. Empty-home command smoke
@@ -3590,7 +3626,7 @@ produces two static libraries sharing the identical core objects and libraries.
 Only the platform shell differs. The extension feeds converted ReplayKit audio
 directly into the native engine, with no PCM crossing the app/control boundary.
 Default `BA_BROADCAST_ENGINE = 0` preserves the legacy ring path; setting 1 in
-OpenSound's shared iOS Xcode config selects the extension host while broadcasting
+AVOIN's shared iOS Xcode config selects the extension host while broadcasting
 and app host otherwise. Ordinary app playback does not request a broadcast.
 
 `ba_audio_engine_transport` separates framed control transport from engine
@@ -3748,7 +3784,7 @@ was performed for this change.
 ## Response time: Fast, Safe and a 10 s limit (2026-12-13)
 
 The Response time setting now has Fast and Safe (Automatic with half and double the safety
-margin), and fixed 150 ms, 3 s and 10 s (OpenSound's choices; Automatic itself, 350 ms and 5 s
+margin), and fixed 150 ms, 3 s and 10 s (AVOIN's choices; Automatic itself, 350 ms and 5 s
 are gone from the UI; the API and CLI still take `automatic`). The owner settled on Fast at
 250 ms on a local Wi-Fi Session. The limit rose from 5 s to 10 s.
 

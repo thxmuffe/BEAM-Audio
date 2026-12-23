@@ -2,7 +2,7 @@
 
 `beamaudio` manages real, headless Devices: independent unnamed Erlang VMs using
 production Session gossip, clocks, OS audio and Device Handler automation. No
-OpenSound UI is required. This first version runs/manages processes locally on
+AVOIN UI is required. This first version runs/manages processes locally on
 macOS; it does not deploy or launch processes on remote machines.
 
 ## Build
@@ -43,7 +43,7 @@ user profile's ACL rather than POSIX modes.
 
 ## Local acoustic calibration on macOS
 
-Use a CLI Device with both calibration permissions enabled. No invitation
+Use a CLI Device with both calibration permissions enabled and Microphone set to Ask or Always. No invitation
 or other Device is needed. From the core root after building the CLI, start a
 fresh Device or use the name of an existing one.
 
@@ -82,11 +82,14 @@ playback corrections unchanged. It measures no inter-Device distances yet.
 A completed round with no clipping and at least one detected path replaces
 `~/.beamaudio/calibration.json` atomically. This local CLI file is per OS user. It includes the Device ID, name, measurement timestamp,
 rates and channel pairs. Other rounds preserve the previous file.
-View it with `beamspace` or OpenSound's Space view. Positions are assumed.
+View it with `beamspace` or AVOIN's Space view. Positions are assumed.
 
 Chat `/calibrate` starts a separate neighbour round: the typing Device and
 its connected neighbours. Busy, observing or non-consenting neighbours count
-themselves out. Each ready Device records the full schedule and keeps its
+themselves out. Calibration set to No or a missing input or output skips
+the round. Microphone set to No permits speaker-only participation without
+opening the microphone. A muted live microphone can still measure with
+calibration permission. Each recording Device keeps its
 latest measurement in `BA_STATE_DIR/sessions/<Session ID>/session_audio.term`
 when persistent storage is enabled. The file belongs to this Device.
 Returning through another tab restores it. Forget Session removes it.
@@ -138,7 +141,7 @@ scripts/cli/beamaudio call calibration_results Room
 ```
 
 Session arrivals are relative to the scheduled output time and include
-clock and hardware offsets. OpenSound's Space view shows the same results.
+clock and hardware offsets. AVOIN's Space view shows the same results.
 
 `offsets` gives, per Device ID, how many ms its playback output (channel 1,
 the route normal audio uses) plays later than the median Device in that
@@ -252,7 +255,7 @@ if it did not answer. Every Device reads UTC itself; see
 Run Both updates the native apps, not an already-running managed Web Device.
 The Mac Web shortcut now stops the existing named Web Device and starts it again
 with its existing identity and newly built code. CLI users can do the same with
-`scripts/cli/beamaudio stop OpenSound` followed by their
+`scripts/cli/beamaudio stop AVOIN` followed by their
 original `new device` command. Do not use `--next-instance` for an update.
 
 One command exposes the declared public Device API, including commands that
@@ -260,10 +263,10 @@ have no dedicated CLI switches:
 
 ```sh
 beamaudio get methods
-beamaudio call snapshot OpenSound
-beamaudio call device --devicename OpenSound --request '{"method":"speaker_mute","muted":true}'
-beamaudio call device --devicename OpenSound --request '{"method":"offset","offset_ms":250,"session":"SESSION_SCOPE_ID"}'
-beamaudio call device --devicename OpenSound < request.json
+beamaudio call snapshot AVOIN
+beamaudio call device --devicename AVOIN --request '{"method":"speaker_mute","muted":true}'
+beamaudio call device --devicename AVOIN --request '{"method":"offset","offset_ms":250,"session":"SESSION_SCOPE_ID"}'
+beamaudio call device --devicename AVOIN < request.json
 ```
 
 `get methods` lists the shared API's public method names. `call device` accepts
@@ -300,14 +303,14 @@ beamaudio statistics [--devicename NAME] [--all] [--wait 20s]
 
 `config get KEY` prints the value in force on the Device (`null` when nothing
 sets it; with `--mac`, the value saved in the Mac app's file). `config set KEY VALUE` changes one setting of the selected Device (default
-`OpenSound`) and saves it to that Device's `device.config`. `debug` is a plain
+`AVOIN`) and saves it to that Device's `device.config`. `debug` is a plain
 setting and applies at once. Every other KEY goes into the `{runtime,#{}}` map
 and applies when the Device next starts (the reply says `restart_required`).
 VALUE is `true`/`false`, a number or a string. Key names are not checked against
 a list, so a typo creates an unused key. Names without an existing Erlang
 atom are stored as binaries. Existing atom keys still work.
 `--mac` also edits the Mac app's
-`~/Library/Application Support/beam-audio/devices/OpenSound/device.config`;
+`~/Library/Application Support/beam-audio/devices/AVOIN/device.config`;
 quit the app first, because a running app keeps its settings in memory and
 rewrites the file.
 
@@ -319,8 +322,11 @@ exits 0: per-Device and total
 accumulated since each stream began. Devices on older builds report 0 for
 `primary_changes`.
 
-Selecting Fast, Automatic or Safe starts a fresh calibration at the current
-Response time. Fast filters isolated spikes on each listening Device before
+A plain CLI Device can set a fixed Response time, publish a choice of
+Fast, Automatic or Safe, and follow the Session setting. Automatic changes
+require a Device built with the response policy and holding grant or on_air.
+Without one the current value stays in force (initially 1500 ms).
+Selecting an automatic mode asks the writer to recalculate. Fast filters isolated spikes on each listening Device before
 sharing measurements. Compare `clock.offset_policy.slowest_fresh_ms` on
 the writer with the Session average `measured_ms`. The slowest fresh mean
 drives the target. Fast can lower the setting after ten seconds of sustained
@@ -703,7 +709,7 @@ remote shell/eval, arbitrary OTP RPC or Distributed Erlang control channel.
 Unexpected exceptions caught by the foreground CLI now go to OTP Logger on
 stderr, with an exception tag and source locations. They are separate from the
 background Device's `runtime.log`; private exception terms/arguments are omitted.
-The OpenSound launcher keeps its Device alive if the monitor fails unexpectedly.
+The AVOIN launcher keeps its Device alive if the monitor fails unexpectedly.
 Restart the launcher to reconnect the display, or stop the named Device explicitly.
 
 To collect the whole Session's graph once, as JSON, and exit:
@@ -792,7 +798,7 @@ switches it off. `--timeout` bounds each.
 To monitor an existing local Device directly, including while idle:
 
 ```sh
-beamaudio monitor OpenSound
+beamaudio monitor AVOIN
 ```
 
 With an explicit Device name the monitor attaches to that Device's existing API,
@@ -954,7 +960,7 @@ The first command starts the persistent CLI Device and returns to the shell.
 It restores its saved Session on subsequent starts. On its first start, it uses
 the monitor's last saved invitation if available; otherwise it starts idle.
 Run `beamaudio` again to check that it is already running. Bare `list` selects
-a reachable local Device: CLI first, then a Monitor, OpenSound, or another
+a reachable local Device: CLI first, then a Monitor, AVOIN, or another
 managed Device. Stale records are skipped; with none running it prints an empty
 list without starting anything. `--devicename NAME` selects a specific Device. Both
 commands accept `--all` for compatibility with existing scripts.
@@ -990,7 +996,7 @@ Always / Ask / No approval pipeline and never changes audio consent or schedulin
 
 ```sh
 beamaudio call device --devicename ba-monitor-SESSION_ID --request '{"method":"audio_diagnostics","device":"PUBLIC_DEVICE_ID","options":{"meters":true}}'
-beamaudio call device --devicename OpenSound --request '{"method":"answer_consent","key":"inspect","allow":true}'
+beamaudio call device --devicename AVOIN --request '{"method":"answer_consent","key":"inspect","allow":true}'
 beamaudio inspect ba-monitor-SESSION_ID --deviceid PUBLIC_DEVICE_ID
 beamaudio inspect ba-monitor-SESSION_ID --deviceid PUBLIC_DEVICE_ID --state
 beamaudio inspect logs ba-monitor-SESSION_ID --deviceid PUBLIC_DEVICE_ID --output /private/path/phone-runtime.log
@@ -1197,14 +1203,14 @@ credentials are rejected.
 
 ### Independent desktop instances
 
-`beamaudio new OpenSound --next-instance --web-assets DIR --web-port 0`
-atomically reserves the first unoccupied managed name: OpenSound, OpenSound-2,
+`beamaudio new AVOIN --next-instance --web-assets DIR --web-port 0`
+atomically reserves the first unoccupied managed name: AVOIN, AVOIN-2,
 and so on. Each name has its own identity/state and receives a separate web port.
 Without --next-instance, exact-name behavior is unchanged. Occupied/stale records
 are never overwritten; inspect/stop stale instances explicitly. This hardware CLI
 remains macOS-only. The product Web shortcut instead reopens its exact named
-Device (`OpenSound` by default), starting it with the same saved identity when
-stopped. Set `OPENSOUND_DEVICE_NAME` to explicitly use another named Device.
+Device (`AVOIN` by default), starting it with the same saved identity when
+stopped. Set `AVOIN_DEVICE_NAME` to explicitly use another named Device.
 An attached shortcut does not stop a Device it did not start. Stale records fail
 instead of silently allocating a different identity.
 
@@ -1214,7 +1220,7 @@ instead of silently allocating a different identity.
 beamaudio ui --assets DIR      # or export BA_WEB_ASSETS=DIR
 ```
 
-Starts the standard Device (`OpenSound`, the one used when `--devicename` is omitted) with
+Starts the standard Device (`AVOIN`, the one used when `--devicename` is omitted) with
 its web service on port 8766 if it is not running, prints the URL and opens it in the
 browser (`--no-open` skips that; `--web-port N` picks another port). By default it serves the core Main and Share pages from
 `builds/webapp/assets`. Use `--assets` or `BA_WEB_ASSETS` for another frontend. On a running
@@ -1279,8 +1285,8 @@ remains user-led.
 What to do, and to what, are plain words. Dashes are only for optional extras.
 
 - No verb is `status`. A word that is not one of the verb's own is a Device
-  name: `stop Kitchen`, `monitor OpenSound`, `stop a b --yes`. No name means
-  the default Device (`OpenSound`), except that `kill` takes every local Device.
+  name: `stop Kitchen`, `monitor AVOIN`, `stop a b --yes`. No name means
+  the default Device (`AVOIN`), except that `kill` takes every local Device.
   A Device named like a verb's own word (`all`, `once`) needs `--devicename`.
 - `all`: `list`, `monitor`, `calibrate`, `measure`, `stop`, `kill`.
 - `ui` starts the Device with its web UI and opens it; `url` prints its address;

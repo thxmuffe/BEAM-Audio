@@ -3,7 +3,7 @@
 Checks that span runtime processes, apps or services live here. Component unit
 tests stay beside their component: EUnit in `test/` (run
 `rebar3 eunit` from the BEAM-Audio root), Swift tests in each package's `Tests/`, such as
-OpenSound's OpenSoundKit.
+AVOIN's AVOINKit.
 
 ## Four-Device audio backup
 
@@ -33,18 +33,14 @@ this is not evidence about physical speakers or wide-area networks. Build the
 core, native engine and local Reception first. CLI replies/logs remain under
 `builds/test-artifacts/audio-backup-*`; all test Devices and fixtures stop on exit.
 
-`--automatic-calibration` reuses that CLI-only fixture to reproduce a capture-only
-controller with three listeners: set 350 ms, wait two seconds, select Automatic
-twice while it shows 1500 ms, and require a fresh calibration to 400 ms. It also
-reselects Automatic at 400 ms and requests a round from an on-air listener that
-does not hold grant, confirming the separate controller applies it and all
-listeners follow. Policy/propagation are asserted; changing the budget can
-intentionally reposition playback. The runner registers this variant separately.
+Core checks exercise manual response changes and rights transfer. The
+automatic response cases use these same CLI fixtures from the product
+test catalog. They require a build with the optional response policy.
 
 ## Run the registered tests
 
 Run `python3 scripts/run-tests.py` from this repository, or open the sibling
-OpenSound `Run Tests.command` (Mac) or `Run Tests.cmd` (Windows). One shared
+AVOIN `Run Tests.command` (Mac) or `Run Tests.cmd` (Windows). One shared
 catalog discovers EUnit projects, Swift test packages, Node test directories,
 standalone Python tests and test escripts in both repositories; helper fixtures
 and probes run only through the scenarios that use them. `--list` shows the
@@ -85,7 +81,7 @@ checks get sampling when launched through this runner.
 | `transport/` | Native SRTP late-join regression (no audio or network) |
 | `macOS/` | Audio engine measurement: one sender, two receivers on one Session clock, real output |
 | `apple/` | One Device per Mac: a second running copy is refused |
-| `Windows/` | Packaged Windows host and the shared web frontend against the real runtime |
+| `Windows/` | Windows native output routing and CLI calibration |
 
 None of these is a listening test. Speaker alignment, physical iPhone playback and
 calibration stay manual until a measured test exists. Most checks use a local

@@ -153,7 +153,7 @@ help() ->
     "\n"
     "Grammar:  beamaudio VERB [WHAT] [DEVICE..] [--OPTIONS]\n"
     "  What to do, and to what, are plain words. Only optional extras take dashes.\n"
-    "  No verb: status. No Device: the default one (OpenSound).\n\n"
+    "  No verb: status. No Device: the default one (AVOIN).\n\n"
     "Look:\n"
     "  beamaudio                        state of the Devices on this machine\n"
     "  beamaudio list                   every Device in the Session\n"

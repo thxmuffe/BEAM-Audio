@@ -151,7 +151,9 @@ def catalog(product, load_sizes=LOAD_DEVICES, scope='both'):
                 modules = ('mcp',)
             if relative.startswith('tests/Windows/'):
                 platform = 'win32'
-                required.append(product/'builds/Windows/OpenSound')
+                if root == product:
+                    required.append(product/('builds/WebApp' if p.name == 'web-session-rejoin-integration.py'
+                                             else 'builds/Windows/AVOIN'))
             if relative == 'tests/Reception/release-smoke.py':
                 required.append(CORE/'builds/Reception/default/rel/reception/bin')
             # Lab VM code (bash, load average, POSIX file modes) runs on Linux; macOS can test it too.
@@ -163,7 +165,7 @@ def catalog(product, load_sizes=LOAD_DEVICES, scope='both'):
                 required.append(CORE/'builds/intermediates/control/default/lib/ba_device/ebin')
             if p.name == 'desktop-web-instances-smoke.py':
                 required.append(CORE/'builds/webapp/assets/index.html')
-            if p.name == 'audio-backup-integration.py':
+            if p.name == 'audio-backup-integration.py' or relative.startswith('tests/control/automatic-'):
                 required.extend((CORE/'builds/CLI'/('ba_audio_engine.exe' if os.name == 'nt' else 'ba_audio_engine'),
                                  CORE/'builds/CLI'/('ba_synth.exe' if os.name == 'nt' else 'ba_synth'),
                                  CORE/'builds/Reception/default/lib/reception/ebin'))
@@ -174,7 +176,6 @@ def catalog(product, load_sizes=LOAD_DEVICES, scope='both'):
             variants = [('default', [])]
             if p.name == 'audio-backup-integration.py':
                 variants.append(('stream-sweep', ['--stream-sweep']))
-                variants.append(('automatic-calibration', ['--automatic-calibration']))
             if relative == 'tests/macOS/audio-engine-sync.escript':
                 variants.append(('routing', ['--routing']))
                 variants.append(('recording', ['--recording']))
@@ -309,7 +310,7 @@ def exit_code(results):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--scope', choices=('core','product','both'), default='both')
-    parser.add_argument('--product-root', type=Path, default=Path(os.environ.get('OPENSOUND_ROOT', CORE.parent/'OpenSound')))
+    parser.add_argument('--product-root', type=Path, default=Path(os.environ.get('AVOIN_ROOT', CORE.parent/'AVOIN')))
     parser.add_argument('--list', action='store_true', help='List all suites/variants without executing')
     regression = parser.add_mutually_exclusive_group()
     regression.add_argument('--all', action='store_true', help='Include regression tests (Session load at 16, 100 and 1000 Devices)')
@@ -330,7 +331,7 @@ def main():
             args.match = word
     product = args.product_root.resolve()
     if args.scope != 'core' and not (product/'src/Apps').is_dir():
-        parser.error(f'OpenSound product checkout not found: {product}')
+        parser.error(f'AVOIN product checkout not found: {product}')
     prepare_tools(not args.list and args.scope != 'product')
     load_sizes = LOAD_DEVICES if args.all else (args.regression_size,) if args.regression_size else ()
     tests = catalog(product, load_sizes, args.scope)
@@ -360,7 +361,7 @@ def main():
             print(f'{test.name} ({test.level})' + (' — UNAVAILABLE: '+reason if reason else ''))
         print(f'{len(selected)}/{len(tests)} registered suites/scenarios; no tests executed.')
         return 0
-    env = dict(os.environ, OPENSOUND_ROOT=str(product), BA_TEST_ERL=shutil.which('erl') or 'erl')
+    env = dict(os.environ, BEAM_AUDIO_ROOT=str(CORE), AVOIN_ROOT=str(product), BA_TEST_ERL=shutil.which('erl') or 'erl')
     env.setdefault('ERL_LIBS', str(CORE/'builds/intermediates/control/default/lib'))
     env.setdefault('REBAR_CACHE_DIR', str(CORE/'builds/intermediates/rebar-cache'))
     if sys.platform == 'darwin':

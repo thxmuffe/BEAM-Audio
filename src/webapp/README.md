@@ -43,9 +43,9 @@ connections stop with it; it neither stops the Device nor changes audio consent.
 The macOS CLI can load/start this optional application during Device startup:
 
 ```sh
-scripts/cli/beamaudio new device --devicename OpenSound --web-assets /absolute/path/to/frontend
-scripts/cli/beamaudio get web --devicename OpenSound
-scripts/cli/beamaudio monitor --all --devicename OpenSound
+scripts/cli/beamaudio new device --devicename AVOIN --web-assets /absolute/path/to/frontend
+scripts/cli/beamaudio get web --devicename AVOIN
+scripts/cli/beamaudio monitor --all --devicename AVOIN
 ```
 
 Build the service first. `--web-port` selects its port (default 8766; 0 chooses a
@@ -95,7 +95,7 @@ EUnit exercises HTTP/session/asset boundaries, malformed and oversized requests
 (including chunked bodies), preview isolation, the real CLI client against a
 temporary socket, credential redaction, direct commands against an isolated
 idle OTP Device, and listener shutdown/token renewal. Fixtures do not require
-OpenSound or contact a Reception. Tests need permission to bind local TCP/Unix sockets.
+AVOIN or contact a Reception. Tests need permission to bind local TCP/Unix sockets.
 Physical audio, live Session admission, Windows execution and browser acceptance
 remain separate checks.
 
@@ -113,7 +113,7 @@ connection per URL; the service still owns no audio/membership policy.
 
 ## Windows app host (2026-11-17)
 
-OpenSound Windows packages this service and the shared web assets, starting an
+AVOIN Windows packages this service and the shared web assets, starting an
 unnamed runtime VM. Its host, `os_windows_host`, starts the Device and this service
 and opens an isolated Chrome/Edge process (`BA_WEB_BROWSER` names another
 executable). Closing it stops the Device and flushes settings.

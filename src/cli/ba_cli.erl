@@ -195,7 +195,7 @@ list_devices(A) ->
 list_origin(#{devicename := _}=A) -> one_name(A);
 list_origin(_) ->
     Running=ba_cli_store:names(),
-    Preferred=["CLI"]++[N || N <- Running,lists:prefix("ba-monitor-",N)]++["OpenSound"]++Running,
+    Preferred=["CLI"]++[N || N <- Running,lists:prefix("ba-monitor-",N)]++["AVOIN"]++Running,
     live_list_origin(lists:uniq(Preferred)).
 live_list_origin([]) -> none;
 live_list_origin([N|Rest]) ->
@@ -613,7 +613,8 @@ config_get(A) ->
         false -> emit(maps:get(<<"result">>,request(one_name(A),#{<<"method">> => <<"config">>,<<"key">> => Key})))
     end.
 mac_config_path() ->
-    filename:join([os:getenv("HOME"),"Library","Application Support","beam-audio","devices","OpenSound","device.config"]).
+    Home=filename:join([os:getenv("HOME"),"Library","Application Support","beam-audio","devices"]),
+    filename:join(ba_cli_store:default_dir(Home),"device.config").
 config_set(A) ->
     Key=unicode:characters_to_binary(maps:get(key,A)),
     Value=try json:decode(unicode:characters_to_binary(maps:get(value,A))) catch _:_ -> unicode:characters_to_binary(maps:get(value,A)) end,
@@ -786,7 +787,7 @@ names(A) ->
     case maps:find(devicename,A) of
         {ok,N} -> Ns=string:split(N,",",all),case Ns=/=[] andalso lists:all(fun ba_cli_store:valid_name/1,Ns) of true -> lists:usort(Ns);false -> fail(2,<<"Use Device names of 1–48 letters/digits, underscore or dash."/utf8>>) end;
         %% Without --devicename the CLI and the web app use the same Device.
-        error -> ["OpenSound"]
+        error -> ["AVOIN"]
     end.
 one_name(A) -> case names(A) of [N] -> N;_ -> fail(2,<<"This command needs exactly one Device name.">>) end.
 capabilities("") -> [];

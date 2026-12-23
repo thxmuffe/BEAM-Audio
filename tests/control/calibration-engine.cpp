@@ -15,7 +15,8 @@ struct Hardware : ba::Shell {
     std::vector<int> stopped_captures;
     bool fail_listing = false;
     bool output = false;
-    uint32_t device_channels(bool input) const override { return input ? 1 : 2; }
+    bool mic_present = true, speaker_present = true;
+    uint32_t device_channels(bool input) const override { return input ? unsigned(mic_present) : 2u * speaker_present; }
     uint32_t capture_channels(int slot) const override { return slot == ba::MeasurementSlot ? 1 : 2; }
     uint32_t start_capture(int slot, const std::string &) override { captures.insert(slot); return 48000; }
     void stop_capture(int slot) override { stopped_captures.push_back(slot); captures.erase(slot); }
@@ -63,6 +64,22 @@ int main() {
     try {
         Hardware hardware;
         ba::LocalMeasurement measurement;
+        hardware.mic_present = false;
+        require(measurement.start(hardware, 0, true, false).at("output_channels") == 0, "missing microphone");
+        hardware.mic_present = true;
+        hardware.speaker_present = false;
+        require(measurement.start(hardware, 0, true).at("output_channels") == 0, "missing speaker");
+        hardware.speaker_present = true;
+        const auto speaker = measurement.start(hardware, 0, true, false);
+        require(speaker.at("input_channels") == 0 && hardware.captures.empty(), "speaker opened a mic");
+        measurement.play({{"path", ""}, {"ms", 4000}, {"first_host_ns", 2000000000},
+                          {"start_host_ns", 2000000000}, {"count", 1}, {"channels", 1}, {"stride_ms", 3500}});
+        for (unsigned tick = 0; tick < 110; ++tick) {
+            std::vector<float> out(4800);
+            measurement.render(out.data(), 2400, 1000000000ull + uint64_t(tick) * 50000000);
+        }
+        require(measurement.stop(hardware).at("outputs").size() == 3 && hardware.stopped_captures.empty(),
+                "speaker-only round touched capture");
         const auto format = measurement.start(hardware, 0, true);
         require(format.at("output_channels") == 5, "not all outputs opened");
         require(format.at("input_channels") == 5, "not all available microphones opened");

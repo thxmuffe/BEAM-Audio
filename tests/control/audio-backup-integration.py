@@ -25,7 +25,7 @@ from local_sntp import SntpServer
 CLI = ROOT / "scripts/cli" / ("beamaudio.cmd" if os.name == "nt" else "beamaudio")
 
 
-def main():
+def main(check_response=None, sender_env=None):
     parser = argparse.ArgumentParser(description=__doc__)
     selection = parser.add_mutually_exclusive_group()
     selection.add_argument("--baseline-only", action="store_true", help="measure steady playback without interruptions")
@@ -33,7 +33,6 @@ def main():
     selection.add_argument("--all-on-air", action="store_true", help="five simultaneous broadcasters, each playing all five sources")
     selection.add_argument("--stream-sweep", action="store_true", help="ten Devices: interrupt each monitored stream for 60 ms at 200 ms response")
     selection.add_argument("--safe-decrease", action="store_true", help="Safe calibration followed by 30 to 10 Devices")
-    selection.add_argument("--automatic-calibration", action="store_true", help="capture-only controller: 350 ms then Automatic, including repeated selection")
     parser.add_argument("--response-ms", type=int, default=200)
     parser.add_argument("--shared-gap", action="store_true", help="interrupt two primaries together after the 150 ms all-on-air check")
     parser.add_argument("--fast", action="store_true", help="switch all five broadcasters from a fixed response to Fast")
@@ -75,9 +74,9 @@ def main():
     env = dict(os.environ, BA_CLI_HOME=str(home), BA_DEFAULT_SETTINGS=str(settings))
     sequence = itertools.count(1)
 
-    def run(*command, scalar=False, missing_ok=False):
+    def run(*command, scalar=False, missing_ok=False, extra=None):
         number = next(sequence)
-        done = subprocess.run([str(CLI), *command], cwd=ROOT, env=env,
+        done = subprocess.run([str(CLI), *command], cwd=ROOT, env={**env, **(extra or {})},
                               capture_output=True, text=True, timeout=90)
         (output / f"{number:03}.json").write_text(done.stdout + done.stderr)
         if done.returncode and missing_ok:
@@ -301,7 +300,7 @@ def main():
     try:
         url = f"ws://127.0.0.1:{port}/reception"
         run("new", "device", "--devicename", names[0], "--createsession", "--reception", url,
-            "--enable", "broadcast,speaker" if args.all_on_air else "broadcast", "--timeout", "60s")
+            "--enable", "broadcast,speaker" if args.all_on_air else "broadcast", "--timeout", "60s", extra=sender_env)
         invitation = run("get", "invitation", "--devicename", names[0], scalar=True)
         call(names[0], "offset", offset_ms="safe" if args.safe_decrease else args.response_ms)
         for name in names[1:]:
@@ -344,103 +343,8 @@ def main():
             assert .75 <= ratio <= 1.25, (name, arrival)
             print(f"PASS: {name} average interval {arrival['mean_interval_ms']:.3f} ms "
                   f"(expected {arrival['expected_interval_ms']:.3f} ms)", flush=True)
-        if args.automatic_calibration:
-            def policy():
-                return call(names[0], "snapshot")["clock"]["offset_policy"]
-
-            def select_automatic(requester=names[0], mode="automatic"):
-                previous = policy()
-                call(requester, "offset", offset_ms=mode)
-                deadline = time.monotonic() + 5
-                while True:
-                    value = policy()
-                    if value["automatic"] and value["revision"] > previous["revision"]:
-                        # A CLI round trip can outlast the calibration. The unit
-                        # test checks the unchanged starting value at selection;
-                        # here require a fresh selection and eventual convergence.
-                        return value
-                    assert time.monotonic() < deadline, ("Automatic did not start a fresh calibration", previous, value)
-                    time.sleep(.1)
-
-            # Calibration ends at the mode's floor plus 20% headroom (DESIGN: Response time); Automatic's floor is 100 ms.
-            automatic_ms = 120
-
-            def await_calibrated(expected=automatic_ms):
-                deadline = time.monotonic() + 25
-                while True:
-                    value = policy()
-                    # Selecting again at the same value starts a fresh calibration: wait for its first measurement.
-                    if value["automatic"] and value["offset_ms"] == expected and value["measurement_count"] > 0:
-                        break
-                    assert time.monotonic() < deadline, (f"Automatic did not recalibrate to {expected} ms", value, str(output))
-                    time.sleep(.25)
-                # The writer is ON AIR but has no speaker or local delay samples.
-                assert call(names[0], "audio_streams")["speakers"] == []
-                return value
-
-            call(names[0], "offset", offset_ms=350)
-            time.sleep(2)
-            manual = policy()
-            assert not manual["automatic"] and manual["offset_ms"] == 350, manual
-            first = select_automatic()
-            repeated = select_automatic()
-            assert repeated["revision"] > first["revision"], (first, repeated)
-            lowered = await_calibrated()
-            print("PASS: 350 ms, wait 2 s, Automatic selected twice; capture-only controller recalibrated to 120 ms", flush=True)
-            restarted = select_automatic()
-            assert restarted["revision"] > lowered["revision"], (lowered, restarted)
-            lowered_again = await_calibrated()
-            # A listening Device with on_air asks the capture-only grant holder,
-            # exactly as the Mac UI asks the iPhone in the reported Session.
-            requester = names[1]
-            call(names[0], "grant_privilege", device=call_ids[requester], privilege="on_air")
-            deadline = time.monotonic() + 5
-            while True:
-                snap = call(requester, "snapshot")
-                if "on_air" in snap["session"]["privileges"]:
-                    break
-                assert time.monotonic() < deadline, snap["session"]["privileges"]
-                time.sleep(.1)
-            assert "grant" not in snap["session"]["privileges"], snap["session"]["privileges"]
-            remote_started = select_automatic(requester)
-            remote_lowered = await_calibrated()
-            (output / "automatic-calibration.json").write_text(json.dumps(dict(
-                manual=manual, first=first, repeated=repeated, lowered=lowered,
-                restarted=restarted, lowered_again=lowered_again,
-                remote_started=remote_started, remote_lowered=remote_lowered), indent=2) + "\n")
-            deadline = time.monotonic() + 5
-            while True:
-                rows = {name: stream(name) for name in names[1:]}
-                if all(row["delay_ms"] == automatic_ms for row in rows.values()):
-                    break
-                assert time.monotonic() < deadline, rows
-                time.sleep(.25)
-            print("PASS: Automatic selected again at 120 ms stayed at 120 ms, recalibrated to 120 ms, and all listeners followed", flush=True)
-            print("PASS: a listener with on_air recalibrated and the capture-only grant holder adjusted", flush=True)
-            # Fast and Safe are Automatic with half and double the safety margin; they settle at their floors plus 20%.
-            for mode, margin, floor in (("fast", 50, 60), ("safe", 200, 240)):
-                started = select_automatic(requester, mode)
-                assert started["margin"] == margin, started
-                settled = await_calibrated(floor)
-                assert settled["margin"] == margin, settled
-                deadline = time.monotonic() + 5
-                while True:
-                    rows = {name: stream(name) for name in names[1:]}
-                    if all(row["delay_ms"] == floor for row in rows.values()):
-                        break
-                    assert time.monotonic() < deadline, rows
-                    time.sleep(.25)
-                print(f"PASS: {mode} settled at {floor} ms (margin {margin} %) and all listeners followed", flush=True)
-            # The Response time may grow to 10 s; the native engine accepts it.
-            call(requester, "offset", offset_ms=10000)
-            deadline = time.monotonic() + 5
-            while True:
-                rows = {name: stream(name) for name in names[1:]}
-                if all(row["delay_ms"] == 10000 for row in rows.values()):
-                    break
-                assert time.monotonic() < deadline, rows
-                time.sleep(.25)
-            print("PASS: a fixed 10 s Response time reaches every listener's native engine", flush=True)
+        if check_response:
+            check_response(names, call, call_ids, stream, output)
         elif args.stream_sweep:
             links = run("monitor", "--devicename", names[0], "--streams", "--wait", "2s", "--no-user-state")
             if not links:

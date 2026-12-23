@@ -47,6 +47,8 @@ struct Shell {
     virtual void stop_capture(int slot) = 0;
     // Session measurements may record several physical microphones. Extra
     // captures use MeasurementSlot - index; each keeps its own hardware clock.
+    // Check routes without opening a microphone, including for speaker-only rounds.
+    virtual bool calibration_hardware() { return device_channels(true) && device_channels(false); }
     virtual std::vector<std::string> inputs() { return {}; }
     virtual uint32_t start_extra_capture(size_t /*index*/, int /*slot*/) { return 0; }
     virtual uint32_t capture_channels(int /*slot*/) const { return device_channels(true); }

@@ -191,3 +191,16 @@ playback_wire_choices_test() ->
     Result=#{<<"kind">> => <<"playback_result">>,<<"status">> => <<"done">>,<<"track">> => <<"Track">>},
     ok=ba_playback_control:validate(Result),
     ?assertError({badmatch,busy},ba_playback_control:validate(Result#{<<"status">> => <<"busy">>})).
+
+calibration_role_test() -> fixture(fun(_) ->
+    ok=ba_device_config:auto_accept(false,#{}),
+    ok=ba_device_config:policy(calibration,always,#{}),
+    ok=ba_device_config:policy(microphone,ask,#{}),
+    ?assertEqual(measure,ba_device_config:calibration_role()),
+    ok=ba_device_config:policy(microphone,no,#{}),
+    ?assertEqual(speaker,ba_device_config:calibration_role()),
+    ok=ba_device_config:policy(calibration,no,#{}),
+    ?assertEqual(skip,ba_device_config:calibration_role()),
+    ok=ba_device_config:auto_accept(true,#{}),
+    ?assertEqual(skip,ba_device_config:calibration_role())
+end).

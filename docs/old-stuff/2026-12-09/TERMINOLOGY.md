@@ -26,6 +26,6 @@ Not every record is forwarded or retained. Chat and diagnostics are not an
 application-wide durable event log.
 
 Core names: ba_device (OTP application), beamaudio (entry/CLI), ba_* (modules
-and native exports), BA_* (configuration). OpenSound is the product application.
+and native exports), BA_* (configuration). AVOIN is the product application.
 No Manager/Owner/Chef role supplies authority. Ban and Kick are distinct;
 [ban retention](SESSION_MEMBERSHIP.md#implementation-gap) still needs correction.

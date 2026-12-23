@@ -18,7 +18,7 @@
 -define(TICK_MS,1000).
 -define(DELAYS_MS,10000).
 -ifdef(TEST).
--export([report/2,adjust/1,target/2,publish_delays/1,with_correction/2]).
+-export([report/2,target/2,publish_delays/1,with_correction/2]).
 -endif.
 -export([init/1,handle_call/3,handle_cast/2,handle_info/2]).
 -define(IMIN_MS,250).
@@ -29,20 +29,13 @@
 -define(REPORT_REFRESH_MS,6000).
 -define(REPORT_CHANGE_NS,25000000).
 -define(CALIBRATION_MS,20000).
--define(STABLE_MS,3000).
--define(EMERGENCY_RATIO,0.90).
 -define(CALIBRATION_REFRESH_MS,1000).
 %% After a new choice of Automatic's parameter: how long the listeners' latest
 %% delays have to arrive, and how long the value then follows them both ways.
 -define(GATHER_MS,250).
--define(FOLLOW_MS,3000).
 -define(KNOWN_MS,160000).
--define(WARMUP_MS,5000).
--define(DECREASE_MS,120000).
--define(FAST_DECREASE_MS,10000).
 -define(EXCESS,0.15).
 -define(DECREASE_LIMIT,0.70).
--define(HEADROOM,1.20).
 %% How long timings stay out after this Device's network changes or its audio
 %% reconnects; late packets from the switch would otherwise raise the setting.
 -define(SETTLE_MS,10000).
@@ -206,7 +199,7 @@ handle_cast({forget_playback,Device},#{playback_states := States}=S) when is_map
 handle_cast(_,S) -> {noreply,S}.
 
 handle_info({timeout,Timer,response_analysis},#{analysis := {Phase,Timer,Started}}=S) ->
-    {noreply,save(finish_analysis(Phase,Started,S#{analysis := undefined}))};
+    {noreply,save(update_policy({timeout,Phase,Started},S#{analysis := undefined}))};
 %% A delay summary the Watch passes on (ba_watch:want_delays/0).
 handle_info({folded,Child,Summary},S) -> handle_cast({folded,Child,Summary},S);
 handle_info({published_state,_,response_control,_},S) ->
@@ -247,7 +240,7 @@ handle_info(_,S) -> {noreply,S}.
 
 %% Who writes changes as Devices come and go, without a new setting.
 check_writer(#{self := Self,writer := Writer}=S) ->
-    case ba_response_setting:automatic_writer(Self,ba_session:published_privileges()) of
+    case ba_response_setting:writer(Self,ba_session:published_privileges()) of
         Writer -> {noreply,S};
         Now ->
             #{offset_ms := Ms,automatic := Auto,revision := Revision,ready := Ready}=S,
@@ -395,76 +388,32 @@ show(_,false) -> ok.
 measured(#{observations := O}) -> ba_observations:aggregate(O,?HALF_LIFE_MS,now_utc());
 measured(_) -> #{count => 0,sum => 0,mean => undefined}.
 
-%% ---- Automatic adjustment ------------------------------------------------------
-adjust(#{following := gathering}=S) -> S;
-adjust(#{writer := true,automatic := true,ready := true,following := now}=S) ->
-    case known(S) of
-        undefined -> S;
-        {Target,_,_} ->
-            Floor=ba_settings:app(test_calibration_floor_ms,0),
-            request(max(Floor,with_headroom(Target)),
-                cancel_analysis(S#{warming := false,following := now_ms()+?FOLLOW_MS}))
-    end;
-adjust(#{writer := true,automatic := true,ready := true}=S) ->
-    case estimate(S) of
+%% Only an eligible writer runs the policy included in its build.
+adjust(S) -> update_policy(sample,S).
+
+update_policy(_,#{following := gathering}=S) -> S;
+update_policy(Event,#{writer := true,automatic := true,ready := true,observations := Obs}=S) ->
+    case ba_response_setting:controller() of
         undefined -> cancel_analysis(S);
-        {Target,_,Delay} when map_get(warming,S) -> calibrate(Target,Delay,S);
-        {Target,_,_} -> adjust(Target,S)
-    end;
-adjust(S) -> cancel_analysis(S).
-
-%% Keep the initial budget while listeners join. A new peak matters
-%% when it exceeds the last significant peak by the reporting resolution.
-calibrate(Target,Delay,S) ->
-    case Delay>=effective_offset(S)*?EMERGENCY_RATIO of
-        true -> raise_budget(Target,cancel_analysis(S#{warming := false}));
-        false -> track_peak(Target,S)
-    end.
-
-track_peak(Target,#{analysis := undefined}=S) ->
-    Phase={warmup,Target,Target,now_ms()+?CALIBRATION_MS},
-    start_analysis(Phase,?WARMUP_MS,S);
-track_peak(Target,#{analysis := {{warmup,Peak,Anchor,Limit},Timer,Started}}=S) ->
-    Significant=Target>=Anchor+?REPORT_CHANGE_NS div 1000000,
-    case Significant of
-        true ->
-            Remaining=min(?STABLE_MS,max(0,Limit-now_ms())),
-            NextTimer=case erlang:read_timer(Timer) of
-                Left when is_integer(Left),Left<Remaining ->
-                    erlang:cancel_timer(Timer),
-                    erlang:start_timer(Remaining,self(),response_analysis);
-                _ -> Timer
+        Module ->
+            Now=now_utc(),
+            Estimate=case maps:get(following,S,undefined) of
+                now -> known(S);
+                _ -> estimate(S)
             end,
-            S#{analysis := {{warmup,Target,Target,Limit},NextTimer,Started}};
-        false ->
-            S#{analysis := {{warmup,max(Peak,Target),Anchor,Limit},Timer,Started}}
-    end.
-
-raise_budget(Target,S) -> request(with_headroom(Target),S).
-with_headroom(Target) -> min(ba_response_setting:max_ms(),round(Target*?HEADROOM)).
-
-adjust(Target,S) ->
-    Current=effective_offset(S),
-    case Target>Current of
-        true -> raise_budget(Target,cancel_analysis(S));
-        false ->
-            Until=maps:get(following,S,undefined),
-            Lower=with_headroom(Target)<Current*?EMERGENCY_RATIO,
-            case is_integer(Until) andalso now_ms()<Until andalso Lower of
-                true -> raise_budget(Target,S);
-                false -> consider_decrease(Target,Current,S)
+            Keys=[requested,warming,following,analysis],
+            Input=(maps:with([offset_ms,margin|Keys],S))#{estimate => Estimate,
+                listeners => ba_observations:listeners(Obs),all_fresh => all_fresh(Obs,Now)},
+            try Module:update(Event,Input) of
+                #{requested := Ms}=Result ->
+                    [adjust_response_time(Ms,maps:get(revision,S)) || is_integer(Ms),Ms=/=maps:get(requested,S)],
+                    maps:merge(S,maps:with(Keys,Result))
+            catch Class:Reason ->
+                logger:error("Response policy failed (~p): ~p",[Class,Reason]),
+                cancel_analysis(S)
             end
-    end.
-
-consider_decrease(Target,Current,S) ->
-    case can_lower(Target,Current,S) of
-        false -> cancel_analysis(S);
-        true when map_get(analysis,S)=:=undefined ->
-            Default=case maps:get(margin,S,100) of M when M<100 -> ?FAST_DECREASE_MS;_ -> ?DECREASE_MS end,
-            Delay=ba_settings:app(response_decrease_ms,Default),
-            start_analysis(down,Delay,S);
-        true -> S
-    end.
+    end;
+update_policy(_,S) -> cancel_analysis(S).
 
 %% Fast tracks the fresh maximum. An inactive listener must not restart
 %% the decrease timer on every report from a remaining listener.
@@ -473,46 +422,10 @@ continuous(Obs,Now,_) -> all_fresh(Obs,Now).
 
 all_fresh(Observations,Now) -> ba_observations:all_fresh(Observations,Now-?FRESH_MS).
 
-can_lower(Target,Current,#{margin := M,requested := undefined}) when M<100 ->
-    Target<Current*?DECREASE_LIMIT;
-can_lower(_,_,#{margin := M}) when M<100 -> false;
-can_lower(Target,Current,#{observations := Obs}=S) ->
-    ba_observations:listeners(Obs)>=2 andalso
-    Target<Current*?DECREASE_LIMIT andalso all_fresh(Obs,now_utc()) andalso
-    case ba_observations:slowest(Obs,now_utc()-?FRESH_MS) of
-        {Mean,_} -> Mean/1000000 < Current*?EXCESS andalso maps:get(requested,S)=:=undefined;
-        _ -> false
-    end.
-
-start_analysis(Phase,Delay,S) ->
-    Next=cancel_analysis(S),
-    Timer=erlang:start_timer(Delay,self(),response_analysis),
-    Next#{analysis := {Phase,Timer,now_utc()}}.
-
 cancel_analysis(#{analysis := undefined}=S) -> S;
 cancel_analysis(#{analysis := {_,Timer,_}}=S) ->
     _=erlang:cancel_timer(Timer),
     S#{analysis := undefined}.
-
-finish_analysis(Phase,Started,#{writer := true,automatic := true,ready := true}=S) ->
-    Current=effective_offset(S),
-    case estimate(S) of
-        {Target,Latest,_} when Latest>Started ->
-            Next=S#{warming := false},
-            case Phase of
-                {warmup,Peak,_,_} ->
-                    %% The departure test needs headroom even on a fast local network.
-                    Floor=ba_settings:app(test_calibration_floor_ms,0),
-                    request(min(ba_response_setting:max_ms(),max(Floor,round(Peak*?HEADROOM))),Next);
-                down -> case can_lower(Target,Current,S) of
-                    true when map_get(margin,S)<100 -> request(round(Target*?HEADROOM),Next);
-                    true -> request(Target,Next);
-                    false -> Next
-                end
-            end;
-        _ -> S
-    end;
-finish_analysis(_,_,S) -> S.
 
 %% The fresh delays, or the last ones heard when nobody has reported since.
 known(S) ->
@@ -534,14 +447,6 @@ target(Mean,Percent) ->
 
 effective_offset(#{requested := undefined,offset_ms := Offset}) -> Offset;
 effective_offset(#{requested := Offset}) -> Offset.
-
-request(Ms,S) ->
-    case Ms=:=effective_offset(S) of
-        true -> S;
-        false ->
-            adjust_response_time(Ms,maps:get(revision,S)),
-            S#{requested := Ms}
-    end.
 
 %% Reading the engine drains each speaker's current window exactly once.
 request_measure(discard,#{measurement := {Request,Timer,_}}=S) ->

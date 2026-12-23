@@ -1,7 +1,7 @@
 # Current architecture
 
 BEAM Audio owns the reusable runtime, native audio, services, tooling and tests.
-OpenSound owns the product UI and packaging. Core builds independently.
+AVOIN owns the product UI and packaging. Core builds independently.
 [Layout](CODE_LAYOUT.md) describes the working tree; [plan](PLAN.md) lists current
 work and [progress](PROGRESS.md) distinguishes implementation from validation.
 

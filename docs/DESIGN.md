@@ -145,7 +145,7 @@ ban, and which Devices are on air.
 
 **Several Devices on one desktop machine are intended (design choice,
 2026-12-20).** A computer may run more than one Device at once, for example
-the OpenSound app and a command-line Device with the web UI. One can be
+the AVOIN app and a command-line Device with the web UI. One can be
 stopped, updated and restarted while the other keeps the Session playing, so
 a DJ or technician can update a running system. This needs: separate
 identities, settings folders, control sockets and engines per Device; each
@@ -270,7 +270,7 @@ The engine follows it by changing rate, never by a step.
 plus the Response time.
 - It is a Session setting: `response_ms` from 0 to 10,000, whether it is Automatic, and
   Automatic's safety `margin` in per cent: Fast 50, Automatic 100, Safe 200.
-- New Sessions start Automatic at 1,500 ms. OpenSound offers Fast, Safe, 150 ms, 3 s
+- New Sessions start Automatic at 1,500 ms. AVOIN offers Fast, Safe, 150 ms, 3 s
   and 10 s; plain Automatic (margin 100) stays in the API and CLI, and a Session nobody has set
   yet shows no choice.
 - Automatic's parameter is one number for the whole Session, and only a person changes it.
@@ -767,7 +767,7 @@ ACK protocols and speculative isolation/ledger designs is
 
 - Application: `ba_device`; entry point and CLI command: `beamaudio`.
 - Core modules, processes and native exports: `ba_`; configuration: `BA_*`.
-- Product applications: OpenSound; shared Swift UI package: OpenSoundKit.
+- Product applications: AVOIN; shared Swift UI package: AVOINKit.
 - Session trees: ba_session_sup; tabs: ba_sessions; namespace: ba_session_scope.
 - Invitations: current `beamaudio://s/<ticket>` format only.
 - Terminology is in the glossary (section 4), including the distinction between Ban and Kick.

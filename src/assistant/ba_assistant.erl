@@ -23,7 +23,7 @@
 %% The page sends what the assistant may do (spec: instructions and tools,
 %% from ba_assistant_tools on this Device) with every question; replies name
 %% the tool calls the model asked for, with their arguments, for the page to run.
--define(INSTRUCTIONS,<<"You help with OpenSound, a shared audio Session. Keep answers short.">>).
+-define(INSTRUCTIONS,<<"You help with AVOIN, a shared audio Session. Keep answers short.">>).
 -define(MAX_CALLS,4).
 
 %% For a host written in Erlang. Host: load() -> Key | undefined,
@@ -304,7 +304,7 @@ accept(Listen,Port,State,Deadline) ->
             Result=try callback(read(Socket,<<>>),Port,State) catch throw:{ai,_}=E -> E;_:_ -> ignore end,
             Status=case Result of {ok,_} -> "200 OK";_ -> "400 Bad Request" end,
             gen_tcp:send(Socket,["HTTP/1.1 ",Status,"\r\nContent-Type: text/plain\r\nCache-Control: no-store\r\n"
-                "Connection: close\r\n\r\nReturn to OpenSound to check sign-in."]),
+                "Connection: close\r\n\r\nReturn to AVOIN to check sign-in."]),
             gen_tcp:close(Socket),
             case Result of
                 {ok,Code} -> Code;

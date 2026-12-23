@@ -21,7 +21,7 @@ Device services register locally with OTP. Session callers use
 `ref(Role)` inside an existing scope. OTP resolves the tuple
 `{global,{ba_session,node(),Tab,Role}}` and drops the registration on exit.
 The node component separates Devices if distributed Erlang is enabled.
-OpenSound networking uses its own Session protocols. The ETS table
+AVOIN networking uses its own Session protocols. The ETS table
 `ba_session_registry` still holds scope inheritance, table references and
 environment overrides. It does not own process names.
 

@@ -1,5 +1,17 @@
 # Current plan
 
+## Phase 6
+
+Use AVOIN for the product and sibling checkout. Next verify native packages
+under the new name with the existing app IDs and Device identities.
+
+Check a mixed calibration round on real hardware with one speaker-only
+Device, a measuring neighbour and a headless Device. Verify Windows test
+execution from each checkout. Automatic Response time decisions have moved
+to the product. Next check writer handover and packaged clients, then
+separate approval automation and remote Inspect initiation. Keep permission
+checks, manual approvals, self-inspection and protocol replies in core.
+
 On the next Linux deployment, check a fresh Device's calibration policies
 and review saved settings separately on existing VMs.
 
@@ -222,7 +234,7 @@ Gemini's remaining notes (below, "Later") are done inside steps 2 and 3.
    engine's state apart.
 5. The CLI Monitor: collecting apart from drawing.
 
-## Private assistant in native OpenSound Chat
+## Private assistant in native AVOIN Chat
 
 Next type `/ai` in the rebuilt native app. From a second Device ask for the
 Session graph, compare it with Network, then request calibration and check
@@ -378,9 +390,9 @@ only. Hardware may need a larger budget.
    drift. Mac and Mac Web share one microphone and one pair of speakers:
    treat them as one position. Check several distances against a tape measure.
 
-### BEAM Space in the Device and OpenSound
+### BEAM Space in the Device and AVOIN
 
-The [BEAM Space direction](../../OpenSound/docs/BEAM%20SPACE.md) applies.
+The [BEAM Space direction](../../AVOIN/docs/BEAM%20SPACE.md) applies.
 For now Space runs inside the Device. Defer the repository split.
 
 - **BEAM Audio** owns measurement: the neighbour round, sweeps, recordings
@@ -389,7 +401,7 @@ For now Space runs inside the Device. Defer the repository split.
   the Session's neighbours and calibration results, solves positions and
   keeps the model. It does not subscribe to streams or relay audio. Later it
   examines neighbourhoods at larger scales and manages logical regions.
-- **OpenSound** shows a full-window 3D view beside the graph view, with a
+- **AVOIN** shows a full-window 3D view beside the graph view, with a
   Calibrate button. It receives the model over the Device's existing web
   connection. It owns no spatial logic.
 - **`beamspace`** remains as a launcher for the same page.
@@ -397,7 +409,7 @@ For now Space runs inside the Device. Defer the repository split.
 Steps, one at a time:
 
 1. **Viewer in the web app.** Move the experiment
-   into the OpenSound web app as a popup opened like the graph view.
+   into the AVOIN web app as a popup opened like the graph view.
    Copy Three.js and its license in, as with the QR code library: the web
    app has no package install. Read the latest round from the Device. Keep
    loading `calibration.json` for the local measurement, then replace it
@@ -412,7 +424,7 @@ Steps, one at a time:
    local measurement (shared in `native/analysis/response.h`), and the Space
    view draws them for every Device. Measurements only; applying corrections
    is a separate decision.
-4. **Physical model.** Parts 1 and 2 are done, in OpenSound's
+4. **Physical model.** Parts 1 and 2 are done, in AVOIN's
    `space-layout.mjs`. Each member's "finished" record carries its detected
    arrivals ([slot, µs, dB]); a round's result lists them under `peers`.
    The view places Devices from two-way distances (multidimensional scaling;

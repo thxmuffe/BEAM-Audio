@@ -95,10 +95,10 @@ operation or live VM validation was performed; no iPhone code changed here.
 
 ## iPhone neighbour drops, new diagnostic evidence — 2026-12-07
 
-Fresh five-second list through OpenSound reached 12 Azure Devices and two Macs,
+Fresh five-second list through AVOIN reached 12 Azure Devices and two Macs,
 but no iPhone. A full phone runtime-log transfer began returning a flood of
 older `udp_error/enotconn` warnings, then timed out; the CLI removed its partial
-output. A small direct read through OpenSound also timed out. A temporary named
+output. A small direct read through AVOIN also timed out. A temporary named
 Inspector subsequently retrieved file metadata and the last 8 KiB through the
 signed log-read API; it was stopped after inspection.
 
@@ -155,7 +155,7 @@ older participating Devices also stops their old unsolicited report traffic.
 
 ## Azure maximum Devices per VM — 2026-12-07
 
-Added `--max-per-vm N` to the lab controller (forwarded by OpenSound's
+Added `--max-per-vm N` to the lab controller (forwarded by AVOIN's
 `azure-lab.py` / `bazure` alias). Placement assigns bounded batches, fills
 existing VM capacity first and creates additional VMs for the remainder.
 Memory admission can still produce fewer than the cap. Omitting the flag
@@ -207,7 +207,7 @@ performed. Rebuild/restart each runtime that should use the fix.
 
 ## Azure playback investigation — 2026-12-07
 
-Read-only inspection of PCS through the running OpenSound CLI endpoint, Azure
+Read-only inspection of PCS through the running AVOIN CLI endpoint, Azure
 VM inventory, existing lab SSH and selected Devices' web APIs. The fresh list
 and five-second graph returned six Devices (three Azure); the UI's 55 entries
 are last-reported state, not evidence that all 55 currently answer requests.
@@ -256,7 +256,7 @@ proves weak Wi-Fi or Wi-Fi Assist. Existing phone logs cannot gain these fields
 retroactively; installing the rebuilt app/runtime and observing another update
 is still required. iOS README documents the log and installation requirement.
 
-Validation: OpenSoundKit Swift build and BEAM `rebar3 compile` passed; both
+Validation: AVOINKit Swift build and BEAM `rebar3 compile` passed; both
 Apple host files passed Swift syntax parsing. No full app build, installation,
 on-device log verification or regression suite performed.
 
@@ -285,8 +285,8 @@ load the changed collection handler. No app build or deployment included.
 Inspected the owner's PCS Session through an audio-disabled CLI observer,
 two explicit `monitor --output graph` collections, remote Inspect and the
 iPhone runtime log. No app/runtime implementation or Session settings changed.
-Raw evidence is in `/private/tmp/opensound-iphone-{monitor,graph,graph-later,inspect}.json`
-and `/private/tmp/opensound-iphone-runtime.log` on the investigating Mac.
+Raw evidence is in `/private/tmp/avoin-iphone-{monitor,graph,graph-later,inspect}.json`
+and `/private/tmp/avoin-iphone-runtime.log` on the investigating Mac.
 
 - The iPhone (0C15DC65, iPhone 12 mini) initially reported three accepted
   neighbours. The first explicit graph reported four, including the newly
@@ -1133,7 +1133,7 @@ latest new signed gossip the Inspector received. Above them it shows the
 running count of new records, the count received in the preceding second,
 and the count of rejected incoming messages. It collects bounded graph reports across
 the Session, shows response coverage, connection counts and path ranges,
-and includes both graphs in its JSON snapshot. The OpenSound modal refreshes
+and includes both graphs in its JSON snapshot. The AVOIN modal refreshes
 its graph every three seconds, including known neighbours whose links
 are down, with separate lines for gossip and audio. **Show all Devices**
 uses the Monitor's Session-wide topology collection alongside a presence
@@ -1351,7 +1351,7 @@ forwarding and neighbour subscription. Live stream behaviour is unchanged.
 `--status` reads each multi-Device VM's status through Azure Run Command
 using the current Azure CLI login. It does not use a local SSH key or update
 the SSH firewall rule. Empty groups are reported without failing the check.
-A local check through the OpenSound wrapper covered an empty group, a status
+A local check through the AVOIN wrapper covered an empty group, a status
 larger than the Run Command output limit before compression, and a failed
 remote command. Validation on an Azure VM is pending.
 
@@ -1488,7 +1488,7 @@ a focused render check at 48, 80 and 120 columns passed.
 
 ## Narrow Device rows — 2026-12-03
 
-The shared OpenSound row reserves one line each for the name and status.
+The shared AVOIN row reserves one line each for the name and status.
 Both truncate to fit. Removing the initial badge frees space, and widths up
 to 420 px omit the unavailable remote microphone and speaker controls.
 JavaScript syntax and diff checks passed. Visual confirmation is pending.
@@ -1507,7 +1507,7 @@ JavaScript syntax and diff checks passed. Visual confirmation is pending.
   an on-air-only Device denied a rename, and public monitor replies.
 - The six live Azure VMs answered the Device API on ports 8766–8771. Their
   frontend returned HTTP 404. Port 80 timed out and the live lab web firewall
-  rule still allowed 8766–8999. The OpenSound redeploy wrapper uploads the built
+  rule still allowed 8766–8999. The AVOIN redeploy wrapper uploads the built
   frontend and the core update sets the service and firewall to port 80.
 
 ## CLI Quiescence requests — 2026-12-03
@@ -1538,7 +1538,7 @@ JavaScript syntax and diff checks passed. Visual confirmation is pending.
   `x86_64-pc-windows`, not `win32`). The old ba_core output had shadowed the
   current CLI and hidden its `web` command. The Windows build now ends with an
   explicit success message; the native backend and CLI web service start.
-- Start Web UI.cmd now runs `beamaudio web`, then monitors the same OpenSound
+- Start Web UI.cmd now runs `beamaudio web`, then monitors the same AVOIN
   Device. It copies master settings while retaining the CLI identity. Native
   Windows Credential Manager identities and state paths are unchanged.
 - ICE gathering on this Windows host produced eight host candidates before
@@ -1556,7 +1556,7 @@ JavaScript syntax and diff checks passed. Visual confirmation is pending.
   Azure VMs retain their published Linux release until the next normal update.
 - The owner authorized UDP from every peer IP in Azure; the live NSG and
   network template now allow it. Default Internet outbound remains allowed;
-  SSH remains separate. Local OpenSound .env now holds the lab account settings.
+  SSH remains separate. Local AVOIN .env now holds the lab account settings.
 - iPhone joins locally but sees no peers: its connectivity failure is not
   diagnosed without iPhone-side evidence; the shared ICE fix is not yet deployed
   to the iPhone. The working Windows playback was left uninterrupted.
@@ -1579,7 +1579,7 @@ JavaScript syntax and diff checks passed. Visual confirmation is pending.
 - `src/base/configuration/settings.config` is the owner's plain-text master,
   written in the form a Device writes its own file (automation, consent,
   mic_live, muted, open_sessions, saved_sessions with the Session's link, ui),
-  taken from the real OpenSound Device's file. Builds copy it (`builds/CLI/`,
+  taken from the real AVOIN Device's file. Builds copy it (`builds/CLI/`,
   `builds/webapp/`; the launchers pass it as `BA_DEFAULT_SETTINGS`) and
   `azure-lab.py` always copies it to each lab VM
   (`/etc/ba-device-master.config`). `ba_settings` reads it as defaults for
@@ -1596,7 +1596,7 @@ JavaScript syntax and diff checks passed. Visual confirmation is pending.
   open to anyone, owner's decision: the web service has an `open` option that
   listens on every address and accepts any Host, still requiring Origin = Host;
   the lab firewall allows 8766-8999 from anywhere). `azure-lab.py --devices`
-  copies the front end to each VM (`--web-assets`; the OpenSound wrapper builds
+  copies the front end to each VM (`--web-assets`; the AVOIN wrapper builds
   and passes `builds/WebApp`) and prints each Device's address (`--list`
   lists them). VM host keys come from the setup output through Azure. Checked locally: a lab Device with
   `BA_WEB_PORT` serves the front end, `/api/session` and a `snapshot` command.
@@ -1667,7 +1667,7 @@ JavaScript syntax and diff checks passed. Visual confirmation is pending.
   excluded (`ba_device_state:blocked/1`). The banned Device leaves, gives up
   its privileges and clears its return intent. Snapshots list `banned` and
   leave banned Devices out of `devices` and `connected_this_run`.
-- The OpenSound Devices list no longer shows this Device. Each row menu has
+- The AVOIN Devices list no longer shows this Device. Each row menu has
   Forget and Ban, and a list of banned Devices offers Unban.
 - `ba_session_records` fixed a same-millisecond race: an older gossip record
   with an equal revision no longer hides this Device's newer setting.
@@ -1677,7 +1677,7 @@ JavaScript syntax and diff checks passed. Visual confirmation is pending.
   test. `session-peer-admission` fails about one run in three before and after
   this change (a restarted Device is slow to meet the others). Web tests: 40
   unit tests under Node 26 and the browser test with local Chrome. The runner's
-  Node 22 is broken on this Mac (`libsimdjson`). OpenSoundKit's six tests
+  Node 22 is broken on this Mac (`libsimdjson`). AVOINKit's six tests
   pass with the air-buttons test's stub fix (another Device on air).
 
 ## The application is the Device — 2026-12-02
@@ -1730,7 +1730,7 @@ JavaScript syntax and diff checks passed. Visual confirmation is pending.
 
 ## Two-host Azure lab — 2026-12-02
 
-- The OpenSound `azure-lab.py` command now previews, deploys, prepares and
+- The AVOIN `azure-lab.py` command now previews, deploys, prepares and
   tests two Ubuntu 24.04 hosts. JSON config removes the PyYAML dependency.
   The education subscription permits Standard_D2_v5, but rejected the earlier
   B-series size. Both hosts built with OTP 29.1.2 and Elixir 1.20.5.
@@ -1752,7 +1752,7 @@ JavaScript syntax and diff checks passed. Visual confirmation is pending.
   `ba_network_watch.exe` (`src/bridge/platforms/Windows/network_watch.c`,
   `NotifyIpInterfaceChange` and unicast address notifications, coalesced for
   500 ms) prints a line when the usable path (up adapters with a gateway,
-  their addresses and gateways) changes; the OpenSound Windows host sends
+  their addresses and gateways) changes; the AVOIN Windows host sends
   `network_changed`. Built and started; a real network switch is not yet
   owner-tested.
 - Engine clock mapping (owner, 2026-12-02: simplify): no 5 s timer. The
@@ -2118,12 +2118,12 @@ JavaScript syntax and diff checks passed. Visual confirmation is pending.
 
 ## Mac app reports network changes — 2026-11-30
 
-- `NetworkPathWatcher` (OpenSoundKit, `NWPathMonitor`) reports any change of
+- `NetworkPathWatcher` (AVOINKit, `NWPathMonitor`) reports any change of
   the usable path, whatever the network, and the Mac host sends
   `network_changed`. OTP then replaces its Reception connections and wakes
   its media workers, as on the iPhone. The iPhone keeps its own equivalent
   monitor for now.
-- Verified: `swift build` of OpenSoundKit and a type-check of the Mac app
+- Verified: `swift build` of AVOINKit and a type-check of the Mac app
   sources (the same swiftc steps as macOS/build.sh). Not run in the app.
 
 ## Relays through a neighbour instead of Reception — 2026-11-30
@@ -2346,13 +2346,13 @@ JavaScript syntax and diff checks passed. Visual confirmation is pending.
     until one more press.
   - The UI froze after Wi-Fi off and a rejoin, when the chat's text field
     got focus.
-- OpenSound Apple bridge (`DeviceWebView.swift`): views waiting for the page
+- AVOIN Apple bridge (`DeviceWebView.swift`): views waiting for the page
   are coalesced, so only the newest per Session (and of the Session list)
   is delivered. They travel as JSON text that the page parses, not as an
   object WebKit converts on the UI thread. This is the likely cause of the
   freeze (a backlog of full views, each carrying the chat history); not
   yet confirmed on the iPhone. Windows uses DeviceWeb's event stream and is
-  unchanged. Checked: `swift build` and the OpenSoundKit tests.
+  unchanged. Checked: `swift build` and the AVOINKit tests.
 - Web app: a Device name whose second part refines the first ("iPhone |
   iPhone 12 mini | F2447ECC") shows that model ("iPhone 12 mini ·
   F2447ECC"); host names such as a Mac's stay hidden. Checked: the web
@@ -2578,7 +2578,7 @@ JavaScript syntax and diff checks passed. Visual confirmation is pending.
   cli, with the runtime itself (ba_app, ba_sup, ba_runtime) at the top. The
   audio control moved out of `src/Audio/control`. `src/Audio` became
   `src/AudioEngine` with `core/` (C++ engine) and `platforms/` (OS audio
-  layers); build scripts, the srtp test and OpenSound's Xcode paths follow. This is a pure move (`git mv`) with no
+  layers); build scripts, the srtp test and AVOIN's Xcode paths follow. This is a pure move (`git mv`) with no
   renames or code changes. `rebar.config` `src_dirs`, AGENTS.md and the READMEs
   follow it. The plan for the remaining steps is in docs/CODE_LAYOUT.md.
 
@@ -2699,7 +2699,7 @@ JavaScript syntax and diff checks passed. Visual confirmation is pending.
   no longer adds the handler; not yet rebuilt or checked on an iPhone.
 - Idle load (iPhone felt warm after 30 min; not measured): the Mac and
   iPhone hosts polled a full snapshot every 0.5/0.6 s besides the page's own
-  1.5 s poll, also in the background. The native timers are gone (OpenSound
+  1.5 s poll, also in the background. The native timers are gone (AVOIN
   app hosts), the page's poll pauses while hidden, and Elixir's logger no
   longer raises the level to debug (`level` info). Compiled the Erlang only;
   the Swift and web changes are neither built nor checked in the apps.
@@ -2740,12 +2740,12 @@ JavaScript syntax and diff checks passed. Visual confirmation is pending.
   became `ba_view_stream`, shared by DeviceWeb (server-sent events) and the
   Mac and iPhone bridges (JSON lines with `type` session/sessions), looking
   every 500 ms. The page handles both the same way (`onViewEvent`) and no
-  longer polls; OpenSoundKit forwards events in order as `opensound-event`
+  longer polls; AVOINKit forwards events in order as `avoin-event`
   and asks for the whole view again after a page reload; the iPhone sends
   `view_active` false/true on background/foreground, which pauses the
   stream and then resends everything. Replies no longer double as pushed
   snapshots. Checked: EUnit 202/0, DeviceWeb EUnit, desktop-web-instances
-  smoke, OpenSoundKit Swift tests. Not built or checked in the Mac or iPhone
+  smoke, AVOINKit Swift tests. Not built or checked in the Mac or iPhone
   app; the Node page tests could not run (Node broken on this Mac).
 
 ## Kick everyone replaces End Session — 2026-11-28
@@ -2764,7 +2764,7 @@ JavaScript syntax and diff checks passed. Visual confirmation is pending.
   constant `end_session` (mapped like `owner` and `stream_publish`; rejected as
   a Device-API name), the `ended` request kind and membership state. The saved
   Device settings key `moderator_requests` is also kept.
-- Behaviour is unchanged. EUnit passes; the OpenSound web app sends the new
+- Behaviour is unchanged. EUnit passes; the AVOIN web app sends the new
   method and privilege name.
 
 ## Kept promises: one rule for when a promise lapses — 2026-11-28
@@ -2892,8 +2892,8 @@ Stale tests were rewritten or removed so each one checks behaviour that exists:
   exist. They had described AAC, GStreamer, WebRTC/Opus and Manager jobs.
 - `tests/UI` (Swift) is removed. It tested the retired Swift chat model
   (`ChatRuntime`, `ChatSnapshot`) and made a core test depend on product
-  sources. OpenSoundKit's own `RuntimeJSONChannelTests` covers the reader.
-- OpenSoundKit `testAirButtonsReachTheSessionPage` reads the buttons' current
+  sources. AVOINKit's own `RuntimeJSONChannelTests` covers the reader.
+- AVOINKit `testAirButtonsReachTheSessionPage` reads the buttons' current
   `data-look` and `data-muted` state instead of retired attributes.
 - DeviceWeb `socket_bridge` writes its fake running record as a running Device
   does, with the socket path as a JSON string.
@@ -2909,7 +2909,7 @@ Then the code only tests used was removed:
   CLI monitor lines. Nothing supplied a `mixer` map any more; the native engine
   reports its counters as `transport.*`. `audio_observation` stays: it carries
   clock, receiver, transport, levels and failure trace.
-- OpenSound's `audio-diagnostics.mjs`, which only its own test imported.
+- AVOIN's `audio-diagnostics.mjs`, which only its own test imported.
 - A bug this hid: `wait --until audio-flowing` could never succeed with the
   speaker on, because speaker progress read the retired mixer. It now counts
   packets the native speaker received for playing subscriptions.
@@ -3160,7 +3160,7 @@ EUnit: 194 tests, 0 failures, with no files set aside.
   validation, newest-revision handling, announce-only-on-change and the
   unforwarded handover;
   the core compiles with warnings as errors.
-- **Full catalog on this Mac** (`OpenSound/scripts/test-all.sh`): 14 passed,
+- **Full catalog on this Mac** (`AVOIN/scripts/test-all.sh`): 14 passed,
   among them `session-control-smoke.py` over the public Reception, the engine
   sync test and the Web app tests. 14 failed, none from this work: 11
   Reception smoke tests stop at "Compile the Phoenix service first" (no
@@ -3168,7 +3168,7 @@ EUnit: 194 tests, 0 failures, with no files set aside.
   `ba_audio_catalog_events_tests.erl` (171 pass without it); DeviceWeb EUnit
   `socket_bridge` fails the same on the previous commit; the two Swift
   packages fail in code untouched here (`tests/UI` no longer compiles against
-  `ChatRuntime`; OpenSoundKit's mic default test). 7 could not run (Windows
+  `ChatRuntime`; AVOINKit's mic default test). 7 could not run (Windows
   only, no `mix`, no Chrome path). Real Devices must show peer names, the
   playback controls and error marks within a moment of connecting.
 
@@ -3222,7 +3222,7 @@ EUnit: 194 tests, 0 failures, with no files set aside.
   Windows the same capture sources as Mac and iPhone. The engine path is
   `ba_audio_engine.exe` (`ba_audio_engine:program/1`), and CLI audio Devices
   are allowed on Windows. The app ships the engine and PDB beside
-  `OpenSound.exe` and sets `BA_AUDIO_ENGINE`.
+  `AVOIN.exe` and sets `BA_AUDIO_ENGINE`.
 - **Engine portability (all platforms).** The packet thread now waits on a
   condition variable instead of a pipe and `poll`. Control I/O goes through
   `_read`/`_write` on binary-mode descriptors on Windows. On Windows the crash
@@ -3242,7 +3242,7 @@ EUnit: 194 tests, 0 failures, with no files set aside.
 - **Build.** `scripts/platforms/Windows/build-engine.py` gets the MSVC
   environment, builds the pinned libraries via `prepare-engine-deps.py
   --platform Windows` (Ninja, static CRT) and links `builds/CLI/ba_audio_engine.exe`.
-  OpenSound `build.py` and the core `build.sh` (Git Bash) run it.
+  AVOIN `build.py` and the core `build.sh` (Git Bash) run it.
 - **Validated on this PC** (Windows 11, VS 18.8 / MSVC 14.51): the engine
   builds and `tests/macOS/audio-engine-sync.escript` runs (tone sender and two
   receivers over local ICE, SRTP, FLAC, WASAPI). With the tone, receivers
@@ -3252,7 +3252,7 @@ EUnit: 194 tests, 0 failures, with no files set aside.
   re-positions and the single late packet happened during start-up. The test's
   100 µs pass mark was set on the Mac; Windows' `IAudioClock` readings are
   coarser, so the run reports FAIL on that mark. This is software scheduling,
-  not speaker timing. OpenSound for Windows built with the engine. 23 of 25
+  not speaker timing. AVOIN for Windows built with the engine. 23 of 25
   selected EUnit tests passed, including new Windows configuration and engine
   path tests. The 2 failures already existed: a test expecting no
   playback-control notice outside macOS, and a test calling the removed
@@ -3330,7 +3330,7 @@ EUnit: 194 tests, 0 failures, with no files set aside.
 
 ## Response time choices and shared cadence
 
-- OpenSound Settings offers Automatic with the current delay, 250 ms and 2 s.
+- AVOIN Settings offers Automatic with the current delay, 250 ms and 2 s.
   Fixed choices are signed Session settings. Automatic restarts from the
   current delay. A fixed setting ignores adjustments already in flight.
 - Delay reporting and automatic checks use the same observation-based cadence
@@ -3403,7 +3403,7 @@ EUnit: 194 tests, 0 failures, with no files set aside.
   starts, stops and failures update the Device snapshot via signed notes.
 - The 32 targeted Erlang tests passed. The changed C++ files passed a Linux
   syntax check with an Apple socket constant supplied for compilation.
-  Apple builds, live playback, and OpenSound UI presentation are unverified.
+  Apple builds, live playback, and AVOIN UI presentation are unverified.
 
 ## Clock, media profile and DeviceWeb lifecycle — 2026-11-21
 
@@ -3418,7 +3418,7 @@ EUnit: 194 tests, 0 failures, with no files set aside.
   stop and restart. The monitor fixture uses the current Inspect consent.
 - Linux with OTP 27: core compiled, 149 of 151 core tests and six of seven
   DeviceWeb tests passed. The other three tests require Unix sockets that
-  returned `eperm` in the test environment. The OpenSound web build and all
+  returned `eperm` in the test environment. The AVOIN web build and all
   37 frontend unit tests passed. Native apps and physical audio were outside
   this run.
 
@@ -3428,7 +3428,7 @@ EUnit: 194 tests, 0 failures, with no files set aside.
   it with current code/assets, preserving saved identity, settings and remembered
   Sessions. It uses the existing instance-checked CLI stop; native Mac/iPhone
   apps are unaffected. Stale records still require verification and cleanup.
-- The reported failure was a stale `OpenSound/running.json`: its Unix socket
+- The reported failure was a stale `AVOIN/running.json`: its Unix socket
   was absent and no process matched that Device's boot directory. Removed only
   that verified record, then started the same saved Web Device successfully.
   The local Web endpoint returned HTTP 200 and was opened in the browser.
@@ -3873,7 +3873,7 @@ cleanup remains the periodic UTC clock, then the shared request behaviour.
 
 Owner direction: no PowerShell, and nothing builds legacy transports. Every
 `.ps1` is gone from both repositories. Windows runs `build.sh` from Git Bash
-(or OpenSound's Build.cmd); logic is Python, `.cmd` files call Python directly.
+(or AVOIN's Build.cmd); logic is Python, `.cmd` files call Python directly.
 - `scripts/platforms/Windows/setup.py` replaces `setup.ps1` + `erlang-deps.ps1`:
   pinned OTP 29.1.2 and rebar3 3.28.0 (versioned URL), downloaded with Windows'
   `curl.exe` (Python's OpenSSL rejected this PC's certificate chain), verified
@@ -3921,7 +3921,7 @@ package, and FFmpeg `avenc_aac` to keep 320 kb/s (Media Foundation stops at
   `builds/intermediates/Windows/gstreamer-sdk` (no user env var or system
   install observed), compiles with `/W4 /WX`, and packages 34 DLLs + 16 plugins +
   app-local VC++ runtime + licence texts (~43 MB) into `builds/CLI/native-stream/`.
-- OpenSound `build.py` copies that to `builds/Windows/OpenSound/audio/`;
+- AVOIN `build.py` copies that to `builds/Windows/AVOIN/audio/`;
   `os_windows_host` sets the helper variable. DeviceWeb `run.ps1 --local-device`
   uses the core build when present.
 
@@ -4045,7 +4045,7 @@ The Mac app lacked admin rights in a Session because it had started as a second
 desktop Device: each window/copy took the first free identity slot, and slot 2
 is a different key from the creator named in the invitation. Owner decision:
 a Mac app always uses its one key. `NativeIdentity.loadDesktop` now always uses
-the single identity and refuses a second running copy ("OpenSound is already
+the single identity and refuses a second running copy ("AVOIN is already
 running on this Mac"); the app has one window (`Window`, not `WindowGroup`).
 The creator is recognized by the public key in the invitation and proves it by
 signing; Reception never issues keys (a fresh key is only for a kicked Device,
@@ -4090,17 +4090,17 @@ rebuilt from the native-only `audio_input.mm`. `native-stream-smoke.py` passes:
 253,952 decoded frames, 283 RTCP-mapped packets, mapping in 231 ms, max software
 schedule error 5.1 ms, lifetime checks (control EOF/timeout, clock expiry, hung
 media, source-owner EOF) pass. The PCM end-to-end test was deleted with its path.
-Builds (follow-up): `build.sh all`, the Mac app `build.sh`, and the Xcode "OpenSound
-iPhone" and "OpenSound Mac" schemes (unsigned) succeed. Fixes: core `build.sh`
+Builds (follow-up): `build.sh all`, the Mac app `build.sh`, and the Xcode "AVOIN
+iPhone" and "AVOIN Mac" schemes (unsigned) succeed. Fixes: core `build.sh`
 built the deleted Opus preparation; the iPhone runtime used the deleted
 `IOSBroadcastAuthorization`. The iPhone app also no longer suspends audio when it
 goes to the background (it used to disconnect every stream unless broadcasting),
 per the owner's background-playback requirement; background playback on a
 phone is not yet observed. No listening test.
 
-## Join from a copied invitation (OpenSound UI) — 2026-11-19
+## Join from a copied invitation (AVOIN UI) — 2026-11-19
 
-When OpenSound starts or comes to the foreground, a `beamaudio://` link newly
+When AVOIN starts or comes to the foreground, a `beamaudio://` link newly
 on the clipboard opens the Join dialog, filled in, unless a remembered Session
 (`contacts.sessions`) already has that link (each Session has one permanent
 link) or the same link was already offered. On startup this runs before the
@@ -4114,7 +4114,7 @@ Expected platform behaviour, not yet observed: iOS shows its "Allow Paste"
 prompt the first time new clipboard text is read (Settings can set Paste from
 Other Apps to Allow); recent macOS may show a similar paste prompt; Chrome/Edge
 ask once for clipboard permission. Validation: web unit tests 33 pass
-(node@22); OpenSoundKit `swift build` for macOS succeeds; the iOS branch and the
+(node@22); AVOINKit `swift build` for macOS succeeds; the iOS branch and the
 apps were not built or run.
 
 ## Session requests through the pipeline — 2026-11-19
@@ -4341,10 +4341,10 @@ No live Devices were changed.
 
 ## Full registered test run — 2026-11-19
 
-Ran OpenSound/scripts/test-all.sh against the current checkout: all 60 registered
+Ran AVOIN/scripts/test-all.sh against the current checkout: all 60 registered
 suites/scenarios were selected. Result: **35 passed, 14 failed, 11 unavailable**.
 The core EUnit suite passed all **283 tests**. Native AAC media/lifetime smoke,
-OpenSoundKit Swift and web frontend tests passed. Clock production cadence,
+AVOINKit Swift and web frontend tests passed. Clock production cadence,
 125-second renewal and maximum-delay renewal also passed.
 
 The full suite is not green. Failures include DeviceWeb's socket-bridge test,
@@ -4616,7 +4616,7 @@ showed Playback consent and speaker `running`, engine/player running, fresh
 non-silent submitted-output levels, and completed frames increasing from
 151,808 to 885,504. The native route was `speaker`, suspension was false and
 stop was not pending. Both samples reported system output volume **0/1000**.
-The user was asked to raise iPhone media volume while OpenSound is foregrounded;
+The user was asked to raise iPhone media volume while AVOIN is foregrounded;
 audibility after that action remains unconfirmed. No audio settings, consent or
 runtime code were changed during this recheck.
 
@@ -4776,7 +4776,7 @@ pending on the Mac machine.
   Calibrate microphone. A remote `monitor --metrics` read raises a calibration
   request on Ask. e2e: inspector asked, each Device approved, validated, then
   each Device turned calibration off locally.
-- Windows home page shows `Version 0.<OpenSound commit count>` like macOS/iOS.
+- Windows home page shows `Version 0.<AVOIN commit count>` like macOS/iOS.
 
 ## Windows capture — 2026-11-18
 
@@ -4792,7 +4792,7 @@ pending on the Mac machine.
 
 ## Live iPhone inspection — 2026-11-18
 
-User confirmed iOS 26.6.1 and OpenSound foregrounded. Defer ON AIR system-audio
+User confirmed iOS 26.6.1 and AVOIN foregrounded. Defer ON AIR system-audio
 capture on that release; do not add a duplicate capture implementation. Speaker
 playback remains a separate supported path.
 
@@ -4992,7 +4992,7 @@ managed Web Device 1D354C22, whose local clock snapshot has neither
 `master_clock` nor reset-diagnostic fields. Native Run Both does not restart
 that independent VM. The native Mac source is BD29A553 and the iPhone 781EB6CB;
 neither needs to be stopped to update the Web monitor. Next manual step: stop
-only the named Web Device (`scripts/cli/beamaudio stop device --devicename OpenSound`),
+only the named Web Device (`scripts/cli/beamaudio stop device --devicename AVOIN`),
 then reopen Start Web UI.command so it reloads current core code with the same
 saved identity. This restart was not performed by the agent. Then verify the
 master UTC/age display and capture native target-lead logs without attaching a
@@ -5055,7 +5055,7 @@ filter 1/20, holdover and no Mixer streams. Mac capture remained active.
 Read-only debugger attachment was attempted to inspect the native route, but
 the expression ran before asynchronous attachment completed and LLDB exited.
 The user reported the app stopping at that time. Process inspection confirmed
-exit; no OpenSound crash report was present. The debugger is the likely cause,
+exit; no AVOIN crash report was present. The debugger is the likely cause,
 not a confirmed application crash. The existing app was relaunched through
 devicectl without rebuilding or changing identity/settings. No further attach
 attempt was made. Saved identity was confirmed through the CLI after relaunch.
@@ -5297,7 +5297,7 @@ shape, signed delivery/replay rejection and existing restore behavior. Local
 reconciliation/retry timers, UI sampling and clock/lease maintenance remain;
 this is not a claim of an entirely event-driven runtime or physical playback.
 
-OpenSound/Build.cmd is the requested double-click build. All Windows packaging
+AVOIN/Build.cmd is the requested double-click build. All Windows packaging
 logic now lives in build.py; Bash and optional PowerShell entries delegate to it.
 Verified Build.cmd end to end, Git Bash build/tests, a fresh MSVC launcher and
 identity-helper compilation, six DeviceWeb HTTP/API tests, 25 frontend tests and
@@ -5358,7 +5358,7 @@ user Device, native application or public Reception was restarted for this work.
 ## Parallel web Sessions and Device labels
 
 The web app now has browser-style Session tabs, an Add tab + control, and
-OpenSound branding on the same top row. Closing a tab performs Leave, never
+AVOIN branding on the same top row. Closing a tab performs Leave, never
 Destroy. Switching tabs keeps each view, draft and runtime alive. Invite uses an
 envelope icon in the Session toolbox.
 
@@ -5470,9 +5470,9 @@ invalid requests. No native app build, deployment or live audio test in this pas
 
 ## 2026-11-20 — Windows all-tests launcher and baseline
 
-Added OpenSound's top-level `Run Tests.cmd`: it invokes the same core Python
+Added AVOIN's top-level `Run Tests.cmd`: it invokes the same core Python
 catalog as `Run Tests.command`, forwards arguments and preserves exit status.
-`OPENSOUND_TEST_NO_PAUSE=1` disables the closing pause. No duplicate test catalog.
+`AVOIN_TEST_NO_PAUSE=1` disables the closing pause. No duplicate test catalog.
 Prepared repository-local Reception dependencies and a production release.
 
 Ran all 35 registered suites through the Windows launcher: **17 passed,
@@ -5554,7 +5554,7 @@ are not all confirmed product defects. Apple tests were not executed here.
   the iOS broadcast sheet (`SystemAudioBroadcast.swift`, through a new
   `DeviceRuntime.prepare` hook); the broadcast ending turns ON AIR off; going off
   air ends the broadcast. A saved ON AIR does not resume after a restart, since
-  iOS needs the person to start the broadcast. Xcode: new `OpenSoundBroadcast`
+  iOS needs the person to start the broadcast. Xcode: new `AVOINBroadcast`
   extension target, app group `group.org.opensound.beamaudio.ios.prototype`.
 - Corrected layout: mic, speaker and ON AIR float at the top centre; playback
   floats above the bottom row as one swipeable card per on-air source and on

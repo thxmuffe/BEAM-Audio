@@ -217,7 +217,7 @@ capture is the test tone, and ICE, SRTP, clock and meters run as everywhere else
 - **iOS** cannot spawn processes, so the engine runs in-process on its own
   thread with the same message protocol. A crash there ends the app; the crash
   report is written to a file and posted to chat on the next launch.
-- **Windows shutdown.** The OpenSound launcher owns a non-inherited Job Object
+- **Windows shutdown.** The AVOIN launcher owns a non-inherited Job Object
   with `JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE`; the runtime joins it at creation,
   and its descendants inherit membership. Runtime exit closes the job before
   any error dialog; launcher termination also closes it through the OS. Thus
@@ -227,8 +227,8 @@ capture is the test tone, and ICE, SRTP, clock and meters run as everywhere else
   for normal cleanup, then terminates a stuck engine. Parent-death detection is
   independent of the audio/control thread; the EOF deadline starts when the
   control reader observes disconnection. Check with
-  `python tests/Windows/process-lifetime.py` (also requires the sibling OpenSound
-  sources, or `OPENSOUND_ROOT`).
+  `python tests/Windows/process-lifetime.py` (also requires the sibling AVOIN
+  sources, or `AVOIN_ROOT`).
 - Messages are small maps (commands, events, bounded counters). Never audio.
   Every command carries an `id`; the reply is `#{event := <<"ok">> | <<"error">>,
   id, op, ...}`. Unsolicited events (e.g. `capture_started` with the stream

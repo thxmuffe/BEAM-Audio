@@ -59,7 +59,7 @@ execute({message,Text}) -> ba_chat:send(Text);
 execute({ask,Request}) -> ba_config_request:ask(Request);
 execute({usage,Help}) -> {error,Help};
 execute(ai) ->
-    {error,<<"Use /ai in the updated native OpenSound app or opensound-mcp in your AI app. Nothing was sent.">>};
+    {error,<<"Use /ai in the updated native AVOIN app or avoin-mcp in your AI app. Nothing was sent.">>};
 execute(calibrate) ->
     case ba_session:published_status() of
         #{state := authorized,id := Self} -> ba_session_calibration:start(Self);

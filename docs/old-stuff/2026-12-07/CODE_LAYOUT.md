@@ -10,7 +10,7 @@ and connects; native code owns the audio.
 
 A Device is one app process with three layers: its UI, the BEAM runtime
 (`src/<part>/`) and the native audio engine (`native/audio_engine`). The apps that
-put them together are in `src/Apps/<platform>` (OpenSound),
+put them together are in `src/Apps/<platform>` (AVOIN),
 `src/webapp` (its own rebar3 project) and `src/cli`.
 
 ## Rules for the refactor

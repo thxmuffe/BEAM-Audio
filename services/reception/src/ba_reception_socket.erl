@@ -89,6 +89,6 @@ page() ->
     <title>BEAM Audio Reception</title><body style="font:18px system-ui;max-width:44rem;margin:4rem auto;padding:1rem">
     <h1>BEAM Audio Reception</h1><p>Reception authenticates Devices, introduces them and routes messages over their open WebSocket connections.</p>
     <p>In your app, set Reception’s WebSocket address (this origin with <code>/reception</code>),
-    create a Session and share its invitation. Choose <strong>Join a Session</strong> in OpenSound and paste an invitation to join.</p>
+    create a Session and share its invitation. Choose <strong>Join a Session</strong> in AVOIN and paste an invitation to join.</p>
     <p>Your Device controls its participation, audio and computing capacity. Reception introduces Devices; it does not carry audio or control their resources.</p></body></html>
     """/utf8>>.

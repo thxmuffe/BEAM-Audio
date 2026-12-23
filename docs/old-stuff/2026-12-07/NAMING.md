@@ -17,7 +17,7 @@ are in [CODE_LAYOUT.md](CODE_LAYOUT.md); words in [TERMINOLOGY.md](TERMINOLOGY.m
   plus the platform, for example **CLI Mac**.
 - Devices hold privileges `grant`, `on_air` and `ban`; there are no
   roles. Manager is a process name. The CLI uses ordinary Devices.
-- UI package: `OpenSoundKit`; commercial applications: OpenSound.
+- UI package: `AVOINKit`; commercial applications: AVOIN.
 - Invitations: `beamaudio://s/<ticket>` (v6, 2026-11-17) only; earlier formats are rejected (2026-11-29).
 
 ## Compatibility and installation

@@ -247,7 +247,7 @@ engines can therefore coexist without colliding over a global ETS name.
 - **iOS** cannot spawn processes, so the engine runs in-process on its own
   thread with the same message protocol. A crash there ends the app; the crash
   report is written to a file and posted to chat on the next launch.
-- **Windows shutdown.** The OpenSound launcher owns a non-inherited Job Object
+- **Windows shutdown.** The AVOIN launcher owns a non-inherited Job Object
   with `JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE`; the runtime joins it at creation,
   and its descendants inherit membership. Runtime exit closes the job before
   any error dialog; launcher termination also closes it through the OS. Thus
@@ -257,8 +257,8 @@ engines can therefore coexist without colliding over a global ETS name.
   for normal cleanup, then terminates a stuck engine. Parent-death detection is
   independent of the audio/control thread; the EOF deadline starts when the
   control reader observes disconnection. Check with
-  `python tests/Windows/process-lifetime.py` (also requires the sibling OpenSound
-  sources, or `OPENSOUND_ROOT`).
+  `python tests/Windows/process-lifetime.py` from AVOIN with this checkout
+  as its sibling or selected by `BEAM_AUDIO_ROOT`.
 - Messages are small maps (commands, events, bounded counters). Never audio.
   Every command carries an `id`; the reply is `#{event := <<"ok">> | <<"error">>,
   id, op, ...}`. Unsolicited events (e.g. `capture_started` with the stream
@@ -326,7 +326,7 @@ app cannot change that.
 
 Options, none implemented: capture other apps' audio (only Photos is confirmed
 to work); capture the phone's speaker with the microphone (any app, but low
-quality and echo-prone, so not a real broadcast); play files inside OpenSound
+quality and echo-prone, so not a real broadcast); play files inside AVOIN
 itself, which bypasses ReplayKit. To check any app, broadcast it for 30 seconds
 and read `Z` in the `Feed:` line: zero with growing `app` buffers means the
 source is silent to ReplayKit.

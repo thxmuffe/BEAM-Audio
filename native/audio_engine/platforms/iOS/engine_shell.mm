@@ -141,7 +141,7 @@ class IOSShell final : public ba::Shell {
     }
     uint32_t start_system(int slot) {
         ba_system_audio_ring *ring = system_ring();
-        if (!ring) throw std::runtime_error("system audio needs the OpenSound broadcast extension and its app group");
+        if (!ring) throw std::runtime_error("system audio needs the AVOIN broadcast extension and its app group");
         if (!BA_RING_LOAD(&ring->running)) throw std::runtime_error("the screen broadcast is not running; tap ON AIR and choose Start Broadcast");
 #if BA_BROADCAST_ENGINE_HOST
         std::lock_guard<std::mutex> lock(system_capture_mutex);
@@ -321,6 +321,10 @@ class IOSShell final : public ba::Shell {
 #else
         return "ios-app";
 #endif
+    }
+    bool calibration_hardware() override {
+        AVAudioSession *session = AVAudioSession.sharedInstance;
+        return session.inputAvailable && session.currentRoute.outputs.count > 0;
     }
     uint32_t device_channels(bool input) const override {
         return input ? 1 : uint32_t(AVAudioSession.sharedInstance.outputNumberOfChannels);

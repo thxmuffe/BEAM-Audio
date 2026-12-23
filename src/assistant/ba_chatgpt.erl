@@ -31,7 +31,7 @@ run(Request,Host,HTTP) ->
                 end
             catch
                 throw:{ai,Text2} -> #{ok => false,text => Text2,tools => []};
-                error:credential_manager -> #{ok => false,text => <<"Could not access the protected OpenSound login.">>,tools => []};
+                error:credential_manager -> #{ok => false,text => <<"Could not access the protected AVOIN login.">>,tools => []};
                 _:_ -> #{ok => false,text => <<"ChatGPT request failed. Check your connection and /ai status.">>,tools => []}
             after unregister(ba_assistant)
             end
@@ -78,7 +78,7 @@ action(<<"logout">>,_,_,S,Host,HTTP) ->
     Revoked=revoke(S,HTTP,2),
     save(maps:without([<<"grant">>,<<"model">>],S),Host),
     case Revoked of true -> <<"Signed out.">>;
-        false -> <<"Signed out locally. Revocation unconfirmed. Disconnect OpenSound in ChatGPT Settings.">> end;
+        false -> <<"Signed out locally. Revocation unconfirmed. Disconnect AVOIN in ChatGPT Settings.">> end;
 action(Action,Arg,Turns,S,Host,HTTP) when Action=:=<<"model">>;Action=:=<<"ask">>;Action=:=<<"summarize">> ->
     {Token,Next}=access(S,Host,HTTP),
     #{<<"models">> := Catalog}=call(HTTP,get,<<?API/binary,"/models">>,auth(Token),undefined),
@@ -136,7 +136,7 @@ login(S,Prior,A,#{open := Open},HTTP) ->
                  <<"resource">> => ?API,<<"scope">> => <<"openid profile email offline_access resource.invoke chatgpt.tokens.use.direct">>,
                  <<"nonce">> => maps:get(nonce,A),<<"state">> => maps:get(state,A),<<"code_challenge_method">> => <<"S256">>,
                  <<"code_challenge">> => base64:encode(crypto:hash(sha256,maps:get(verifier,A)),#{mode => urlsafe,padding => false})},
-        Extra=case Client of undefined -> #{<<"agent_name_hint">> => <<"OpenSound">>};
+        Extra=case Client of undefined -> #{<<"agent_name_hint">> => <<"AVOIN">>};
             _ -> maps:with([<<"id_token_hint">>],case maps:get(<<"grant">>,S,undefined) of
                     #{<<"identity">> := Hint} -> #{<<"id_token_hint">> => Hint};_ -> Prior end) end,
         URL=iolist_to_binary([?ISSUER,"/api/accounts/authorize?",uri_string:compose_query(maps:to_list(maps:merge(Fields,Extra)))]),
@@ -155,7 +155,7 @@ accept(Listen,Port,A,Deadline) ->
             Result=try callback(read(Socket,<<>>,min(Deadline,erlang:monotonic_time(millisecond)+8000)),Port,A)
                    catch throw:{ai,_}=Error -> Error;_:_ -> ignore end,
             Status=case Result of {ok,_,_} -> "200 OK";_ -> "400 Bad Request" end,
-            gen_tcp:send(Socket,["HTTP/1.1 ",Status,"\r\nContent-Type: text/plain\r\nCache-Control: no-store\r\nConnection: close\r\n\r\nReturn to OpenSound to check sign-in."]),
+            gen_tcp:send(Socket,["HTTP/1.1 ",Status,"\r\nContent-Type: text/plain\r\nCache-Control: no-store\r\nConnection: close\r\n\r\nReturn to AVOIN to check sign-in."]),
             gen_tcp:close(Socket),
             case Result of {ok,Client,Code} -> {Client,Code};{ai,_}=E -> throw(E);ignore -> accept(Listen,Port,A,Deadline) end;
         _ -> stop(<<"Sign-in timed out. Try /ai login again.">>)

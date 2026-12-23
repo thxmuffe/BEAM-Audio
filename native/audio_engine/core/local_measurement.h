@@ -76,7 +76,8 @@ class LocalMeasurement {
     std::atomic<bool> open{false};
 
     // all: a Session round, which plays every output the shell lists.
-    json start(Shell &shell, uint32_t running_rate, bool all = false) {
+    json start(Shell &shell, uint32_t running_rate, bool all = false, bool record = true) {
+        if (all && !shell.calibration_hardware()) return {{"output_channels", 0}};
         if (analysis_.valid() && analysis_.wait_for(std::chrono::seconds(0)) != std::future_status::ready)
             fail("calibration analysis still running");
         owns_output_ = !running_rate;
@@ -85,34 +86,36 @@ class LocalMeasurement {
         outputs_info_ = json::array();
         json skipped = json::array();
         try {
-            input_rate_ = shell.start_capture(Slot, "mic");
+            input_rate_ = record ? shell.start_capture(Slot, "mic") : 0;
             output_rate_ = running_rate ? running_rate : shell.start_output();
             // On iOS the active audio session determines the route.
-            inputs_ = shell.capture_channels(Slot);
+            inputs_ = record ? shell.capture_channels(Slot) : 0;
             const uint32_t main = shell.device_channels(false);
-            if (!inputs_ || !main || inputs_ > Channels || main > Channels)
+            if ((record && !inputs_) || !main || inputs_ > Channels || main > Channels)
                 fail("local calibration requires mono or stereo hardware");
-            if (!measurement_rate(input_rate_) || !measurement_rate(output_rate_))
+            if ((record && !measurement_rate(input_rate_)) || !measurement_rate(output_rate_))
                 fail("calibration requires a sample rate between 44100 and 192000 Hz");
-            const auto microphones = shell.inputs();
-            auto input = std::make_unique<Input>();
-            input->rate = input_rate_, input->channels = inputs_;
-            input->name = microphones.empty() ? "Default microphone" : microphones[0];
-            inputs_list_.push_back(std::move(input));
-            for (size_t i = 1; all && i < microphones.size(); ++i) {
-                const int slot = Slot - int(inputs_list_.size());
-                const uint32_t rate = shell.start_extra_capture(i, slot);
-                const uint32_t channels = rate ? shell.capture_channels(slot) : 0;
-                if (!rate) continue;
-                if (!channels || channels > Channels || !measurement_rate(rate)) {
-                    shell.stop_capture(slot);
-                    skipped.push_back({{"name", microphones[i]}, {"error", "unsupported microphone format"}});
-                    continue;
+            if (record) {
+                const auto microphones = shell.inputs();
+                auto input = std::make_unique<Input>();
+                input->rate = input_rate_, input->channels = inputs_;
+                input->name = microphones.empty() ? "Default microphone" : microphones[0];
+                inputs_list_.push_back(std::move(input));
+                for (size_t i = 1; all && i < microphones.size(); ++i) {
+                    const int slot = Slot - int(inputs_list_.size());
+                    const uint32_t rate = shell.start_extra_capture(i, slot);
+                    const uint32_t channels = rate ? shell.capture_channels(slot) : 0;
+                    if (!rate) continue;
+                    if (!channels || channels > Channels || !measurement_rate(rate)) {
+                        shell.stop_capture(slot);
+                        skipped.push_back({{"name", microphones[i]}, {"error", "unsupported microphone format"}});
+                        continue;
+                    }
+                    auto extra = std::make_unique<Input>();
+                    extra->rate = rate, extra->channels = channels, extra->base = inputs_, extra->name = microphones[i];
+                    inputs_ += channels;
+                    inputs_list_.push_back(std::move(extra));
                 }
-                auto extra = std::make_unique<Input>();
-                extra->rate = rate, extra->channels = channels, extra->base = inputs_, extra->name = microphones[i];
-                inputs_ += channels;
-                inputs_list_.push_back(std::move(extra));
             }
             const auto list = shell.outputs();
             const bool main_onboard = list.empty() || list[0].onboard;
@@ -140,7 +143,7 @@ class LocalMeasurement {
             shell.stop_extra_outputs();
             if (owns_output_) shell.stop_output();
             for (size_t i = 1; i < inputs_list_.size(); ++i) shell.stop_capture(Slot - int(i));
-            shell.stop_capture(Slot);
+            if (record) shell.stop_capture(Slot);
             throw;
         }
         open = true;
@@ -195,7 +198,7 @@ class LocalMeasurement {
         }
         starts_.fill(0);
         for (Group &g : groups_) g.position = g.expected = 0, g.gap = false, g.jump_ns = 0, g.jump_frames = 0, g.jump_position = 0;
-        hearing_ = false;
+        hearing_ = inputs_list_.empty();
         const std::string path = c.at("path");
         for (size_t i = 0; i < inputs_list_.size(); ++i) {
             auto &input = *inputs_list_[i];
@@ -258,7 +261,7 @@ class LocalMeasurement {
                 input_errors.push_back({{"name", input->name}, {"error", reason}});
             }
         }
-        bool complete = !recordings.empty(), gap = false;
+        bool complete = inputs_list_.empty() || !recordings.empty(), gap = false;
         std::string jump;
         for (unsigned i = 0; i < group_count_.load(); ++i) {
             const Group &g = groups_[i];
@@ -286,6 +289,7 @@ class LocalMeasurement {
         if (!complete || std::find(starts_.begin(), starts_.begin() + played, 0) != starts_.begin() + played)
             fail("missing microphone or speaker callbacks");
         if (gap) fail("interrupted local measurement: the speaker's timing jumped" + jump);
+        if (inputs_list_.empty()) return {{"outputs", outputs_info_}, {"clipped", 0}};
         const auto &r = recordings.front().recording;
         if (scheduled_) analysis_ = std::async(std::launch::async, measurement::analyse_inputs, recordings, first_, count_, stride_ms_);
         return {{"first_host_ns", r.first_host_ns}, {"frames", r.frames}, {"clipped", clipped}, {"input_errors", input_errors},

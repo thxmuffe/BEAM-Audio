@@ -63,7 +63,7 @@ private final class EngineSessionToken {
 @_cdecl("ba_engine_audio_acquire")
 func baEngineAudioAcquire(_ microphone: Bool, _ mixing: Bool) -> UnsafeMutableRawPointer? {
     guard !microphone || AVAudioApplication.shared.recordPermission == .granted else {
-        acquireFailure.set("microphone unavailable; allow OpenSound in Settings > Privacy & Security > Microphone")
+        acquireFailure.set("microphone unavailable; allow AVOIN in Settings > Privacy & Security > Microphone")
         return nil
     }
     do {
@@ -99,7 +99,7 @@ private func plain(_ error: Error, microphone: Bool) -> String {
     let code = AVAudioSession.ErrorCode(rawValue: (error as NSError).code)
     switch code {
     case .cannotStartRecording?, .cannotInterruptOthers?:
-        return "Open OpenSound on this iPhone: iOS starts the \(microphone ? "microphone" : "speaker") only while the app is in front"
+        return "Open AVOIN on this iPhone: iOS starts the \(microphone ? "microphone" : "speaker") only while the app is in front"
     case .insufficientPriority?:
         return "a phone call or another app is using the iPhone's audio"
     default:

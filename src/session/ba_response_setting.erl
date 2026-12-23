@@ -1,9 +1,9 @@
 %% The Session's Response time as a setting: the values a Device holding
 %% on_air or grant may choose (`response_setting`, a Session record).
-%% Measuring delays and choosing a value automatically is ba_response_time.
+%% A build may include the automatic response policy.
 -module(ba_response_setting).
 -export([default/0,max_ms/0,valid/1,selection/1,valid_selection/1,margin_percent/1,valid_margin/1]).
--export([setting/1,control/1,select/2,apply_adjustment/3,session_changed/1,may_set/1,automatic_writer/2]).
+-export([setting/1,control/1,select/2,apply_adjustment/3,session_changed/1,may_set/1,controller/0,writer/2,automatic_writer/2]).
 -define(MAX_MS,10000).
 
 default() -> 1500.
@@ -100,7 +100,18 @@ apply_adjustment(Ms,Revision,S) ->
     end.
 
 automatic_writer(#{id := Self,held := Held}) ->
-    automatic_writer(Self,(ba_privileges:promised())#{Self => Held}).
+    writer(Self,(ba_privileges:promised())#{Self => Held}).
+
+%% The optional module is on the application code path at build time.
+%% Only Devices with it renew watch_delay or commit automatic adjustments.
+controller() ->
+    case code:ensure_loaded(ba_response_policy) of
+        {module,Module} -> Module;
+        _ -> undefined
+    end.
+
+writer(Self,Privileges) ->
+    controller()=/=undefined andalso automatic_writer(Self,Privileges).
 
 %% One Device writes Automatic's adjustments: grant holders first, then on_air
 %% holders, each by ID. It asks the Session for delays while it does, and that

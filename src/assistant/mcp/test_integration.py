@@ -29,7 +29,7 @@ async def check(env, url):
     cli("new", "device", "--devicename", "Peer", "--joinsession", invitation, "--reception", url)
     cli("wait", "device", "--devicename", "Host,Peer", "--until", "ready", "--timeout", "20s")
     ids = {n: owner(n, "snapshot")["device"] for n in ("Host", "Peer")}
-    params = StdioServerParameters(command=str(ROOT / "aliases/opensound-mcp"),
+    params = StdioServerParameters(command=str(ROOT / "aliases/avoin-mcp"),
                                    args=["--devicename", "Host"], env={"BA_CLI_HOME": env["BA_CLI_HOME"]})
     async with Client(params) as client:
         async def tool(name, **args):
@@ -40,7 +40,7 @@ async def check(env, url):
 
         assert {t.name for t in (await client.list_tools()).tools} == {
             "list_sessions", "list_devices", "describe_messages", "send_request", "get_reply"}
-        docs = await client.read_resource("opensound://docs/messages")
+        docs = await client.read_resource("avoin://docs/messages")
         assert "waiting_for_approval" in docs.contents[0].text
         [session] = (await tool("list_sessions"))["sessions"]
         scope = session["id"]
@@ -78,7 +78,7 @@ async def check(env, url):
 
 
 if __name__ == "__main__":
-    with tempfile.TemporaryDirectory(prefix="opensound-mcp-") as home:
+    with tempfile.TemporaryDirectory(prefix="avoin-mcp-") as home:
         env = dict(os.environ, BA_CLI_HOME=home, BA_DEFAULT_SETTINGS="", ERL_AFLAGS="-ba_device clock_reference system")
         with socket.socket() as sock:
             sock.bind(("127.0.0.1", 0))

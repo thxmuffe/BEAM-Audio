@@ -22,14 +22,35 @@ reserve_test() ->
     os:putenv("BA_CLI_HOME",D),
     try
         R=#{instance => <<"TEST">>,socket => <<"unused">>},
-        {ok,"OpenSound",_}=ba_cli_store:reserve("OpenSound",true,R),
-        ?assertEqual({error,already_running},ba_cli_store:reserve("OpenSound",false,R)),
+        {ok,"AVOIN",_}=ba_cli_store:reserve("AVOIN",true,R),
+        ?assertEqual({error,already_running},ba_cli_store:reserve("AVOIN",false,R)),
         Parent=self(),
-        [spawn(fun() -> Parent ! {reserved,ba_cli_store:reserve("OpenSound",true,R)} end) || _ <- lists:seq(1,4)],
+        [spawn(fun() -> Parent ! {reserved,ba_cli_store:reserve("AVOIN",true,R)} end) || _ <- lists:seq(1,4)],
         Names=[receive {reserved,{ok,N,_}} -> N after 2000 -> error(timeout) end || _ <- lists:seq(1,4)],
-        ?assertEqual(["OpenSound-2","OpenSound-3","OpenSound-4","OpenSound-5"],lists:sort(Names)),
-        {ok,#{<<"name">> := <<"OpenSound">>}}=ba_cli_store:read("OpenSound")
+        ?assertEqual(["AVOIN-2","AVOIN-3","AVOIN-4","AVOIN-5"],lists:sort(Names)),
+        {ok,#{<<"name">> := <<"AVOIN">>}}=ba_cli_store:read("AVOIN")
     after
         case Old of false -> os:unsetenv("BA_CLI_HOME");_ -> os:putenv("BA_CLI_HOME",Old) end,
         file:del_dir_r(D)
+    end.
+
+existing_default_identity_test() ->
+    Old=os:getenv("BA_CLI_HOME"),
+    Home=filename:join("/tmp","ba-cli-rename-"++integer_to_list(erlang:unique_integer([positive]))),
+    os:putenv("BA_CLI_HOME",Home),
+    try
+        Legacy=filename:join(Home,"OpenSound"),
+        ok=filelib:ensure_dir(filename:join(Legacy,"identity.seed")),
+        Key=ba_cli_store:identity(Legacy),
+        R=#{instance => <<"TEST">>,socket => <<"unused">>},
+        {ok,"AVOIN",Legacy}=ba_cli_store:reserve("AVOIN",false,R),
+        ?assertEqual(Key,ba_cli_store:identity(ba_cli_store:default_dir(Home))),
+        ?assertEqual(["AVOIN"],ba_cli_store:names()),
+        ?assertEqual({error,already_running},ba_cli_store:reserve("AVOIN",false,R)),
+        ok=ba_cli_store:remove_records("AVOIN"),
+        ok=file:make_dir(filename:join(Home,"AVOIN")),
+        ?assertEqual(filename:join(Home,"AVOIN"),ba_cli_store:default_dir(Home))
+    after
+        case Old of false -> os:unsetenv("BA_CLI_HOME");_ -> os:putenv("BA_CLI_HOME",Old) end,
+        file:del_dir_r(Home)
     end.

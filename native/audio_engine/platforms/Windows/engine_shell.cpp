@@ -469,6 +469,7 @@ class WindowsShell final : public ba::Shell {
         const auto found = captures_.find(slot);
         return found == captures_.end() ? 0 : found->second->channels;
     }
+    bool calibration_hardware() override { return !inputs().empty() && !outputs().empty(); }
     std::vector<std::string> inputs() override {
         auto main = captures_.find(ba::MeasurementSlot);
         inputs_ = endpoints(eCapture, main == captures_.end() ? std::wstring{} : main->second->id);

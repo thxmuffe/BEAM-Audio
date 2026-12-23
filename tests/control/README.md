@@ -197,23 +197,8 @@ start the interruptions within 25 ms of one another on the engine clock.
 Compare with `--primary-switch-only --response-ms 150`, which blocks a
 single primary for five seconds and requires a real promotion.
 
-Append `--fast` to the 150 ms all-on-air check to select Fast and sample
-the setting for 25 seconds. On loopback it should settle below 150 ms
-and all 25 native paths must follow it and continue receiving packets.
-
-### Safe decrease after departures
-
-Run `python3 tests/control/audio-backup-integration.py --safe-decrease`
-as a standalone diagnostic. It starts one broadcaster and 29 listeners.
-The fixture sets `test_calibration_floor_ms` to 3,000 for the initial Safe
-decision only. A fixed numeric selection would disable automation. After
-verifying the elevated setting on the nine listeners that will remain,
-the test removes 20 listeners. It checks for a lower setting within 180 s,
-packet progress and zero new missing frames on the same nine streams.
-
-The fixture uses `response_decrease_ms` of 15,000 to allow time for baseline
-reads and departures. The default remains 120,000. Reports from departed
-listeners may take about 133 s to expire before the timer can run.
+The optional Fast and Safe response checks require a controller build.
+Run them through the product response fixture.
 
 ### Audio stream interruption sweep
 

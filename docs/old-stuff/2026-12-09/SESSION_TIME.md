@@ -48,7 +48,7 @@ RTCP sender reports) plus the Response time.
 **Setting.** A Session record, `response_setting`, carries the effective delay
 (`response_ms`, 0–5000 ms) and whether adjustment is automatic (`automatic`);
 the newest revision from any author stands . New Sessions start in
-Automatic at 1,500 ms. OpenSound offers
+Automatic at 1,500 ms. AVOIN offers
 Automatic, 350 ms and 5 s. Selecting a fixed value pins the shared delay.
 Returning from a fixed delay to Automatic restarts at 1,500 ms.
 Grant holders write selections directly and on_air holders can request them.

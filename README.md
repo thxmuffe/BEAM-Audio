@@ -10,9 +10,9 @@ The aim is to connect anything from a phone and a laptop to dedicated speaker en
 
 The Erlang core is portable, but **native audio support and application integration vary by platform**:
 
-- **macOS:** BEAM runtime, Device CLI, and native Core Audio playback, microphone and system audio capture. The OpenSound Mac app bundles the engine.
-- **Windows:** BEAM runtime and local web control. The OpenSound Windows build packages a WASAPI audio engine for capture and playback. See [validation and limits](docs/PROGRESS.md).
-- **iOS:** OpenSound embeds BEAM and the audio engine. The native adapter provides playback and microphone capture. A user-started ReplayKit broadcast can share app audio. [Some sources deliver silence](docs/AUDIO_ENGINE.md). iPadOS has no separate validation.
+- **macOS:** BEAM runtime, Device CLI, and native Core Audio playback, microphone and system audio capture. The AVOIN Mac app bundles the engine.
+- **Windows:** BEAM runtime and local web control. The AVOIN Windows build packages a WASAPI audio engine for capture and playback. See [validation and limits](docs/PROGRESS.md).
+- **iOS:** AVOIN embeds BEAM and the audio engine. The native adapter provides playback and microphone capture. A user-started ReplayKit broadcast can share app audio. [Some sources deliver silence](docs/AUDIO_ENGINE.md). iPadOS has no separate validation.
 - **Linux — core and services:** Erlang/OTP runtime and the Erlang Reception can run on Linux. A maintained Linux capture/playback adapter and complete Device packaging are not yet provided.
 - **Raspberry Pi / ARM Linux — intended target:** Suitable for standalone speakers and processors once Linux audio adapters and deployment packaging are available.
 - **Android — planned:** No Android Device app or native audio adapter yet.
@@ -40,7 +40,7 @@ directory in that terminal. Windows uses Git Bash for these shell wrappers.
 
 With the workspace aliases on PATH, plain `build` and `testall` follow
 the working directory. In the parent they run BEAM Audio first, then
-OpenSound. Inside either checkout (including subdirectories) they select
+AVOIN. Inside either checkout (including subdirectories) they select
 only that repository. Run the parent build first on a fresh checkout and
 after core changes. Product builds reuse the prepared core artifacts.
 `build ui` targets only WebApp assets and `build core` explicitly requests
@@ -74,7 +74,7 @@ From the `BEAM-Audio` checkout:
 The first build fetches the project dependencies. Compiled code and staged
 runtime files go under `builds/intermediates/`.
 
-For the shared test runner, check out `OpenSound/` next to `BEAM-Audio/` and
+For the shared test runner, check out `AVOIN/` next to `BEAM-Audio/` and
 install Node.js 22 or newer for the web tests. For the browser test, set
 `BA_TEST_CHROME` to the full path to a Chromium or Chrome executable.
 From `BEAM-Audio/`, prepare Reception before the first run. The Session smoke
@@ -82,8 +82,8 @@ tests start this build on loopback.
 
 ```sh
 bash services/reception/build.sh
-bash ../OpenSound/scripts/test-all.sh --list
-bash ../OpenSound/scripts/test-all.sh
+bash ../AVOIN/scripts/test-all.sh --list
+bash ../AVOIN/scripts/test-all.sh
 ```
 
 Use `--match TEXT` for a subset. A Linux run cannot validate native Apple
@@ -92,6 +92,6 @@ platform prerequisites and exit codes.
 
 See [building and platform setup](docs/BUILDING.md), [headless Device CLI](src/cli/README.md), [local Device Web service](src/webapp/README.md), and [audio architecture](native/audio_engine/README.md). For the current design and progress, see [terminology](docs/DESIGN.md), [development plan](docs/PLAN.md) and [validation record](docs/PROGRESS.md).
 
-The separately developed **OpenSound App** is the commercial user interface built on this open-source core. BEAM Audio can be built and used without it.
+The separately developed **AVOIN App** is the commercial user interface built on this open-source core. BEAM Audio can be built and used without it.
 
 Licensed under [Apache 2.0](LICENSE); third-party components retain their own notices.

@@ -84,7 +84,7 @@ with tempfile.TemporaryDirectory(ignore_cleanup_errors=True, prefix="ba-measurem
         mac_env = dict(env, HOME=str(fake))
         done = subprocess.run([str(CLI), "config", "set", "debug", "true", "--mac", "--devicename", "no-such"],
                               cwd=ROOT, env=mac_env, capture_output=True, text=True, timeout=60)
-        written = fake / "Library/Application Support/beam-audio/devices/OpenSound/device.config"
+        written = fake / "Library/Application Support/beam-audio/devices/AVOIN/device.config"
         assert done.returncode == 0 and "{debug,true}." in written.read_text(), (done.stdout, done.stderr)
         # beamaudio measure --counters (alias: statistics) reports every Device of the Session with its totals.
         stats = run("measure", "--counters", "--devicename", "measured", "--wait", "5s")

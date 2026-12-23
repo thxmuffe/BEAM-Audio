@@ -2,8 +2,7 @@
 """A changed Response time is heard at once, by everyone.
 
 Real CLI Devices: one on air (the synth), two listeners with null output. A
-fixed value must reach both listeners' speakers, and a step of automatic must
-be calculated from the delays already measured, each within a second. The
+fixed value must reach both listeners' speakers within a second. The
 times include starting the CLI, measured on its own and subtracted.
 """
 import json
@@ -26,7 +25,7 @@ from local_sntp import SntpServer
 CLI = ROOT / "scripts/cli" / ("beamaudio.cmd" if os.name == "nt" else "beamaudio")
 
 
-def main():
+def main(check_steps=None, sender_env=None):
     with socket.socket() as sock:
         sock.bind(("127.0.0.1", 0))
         port = sock.getsockname()[1]
@@ -40,8 +39,8 @@ def main():
     env = dict(os.environ, BA_CLI_HOME=str(home / "devices"), BA_DEFAULT_SETTINGS=str(settings))
     (home / "devices").mkdir(mode=0o700)
 
-    def run(*command, scalar=False):
-        done = subprocess.run([str(CLI), *command], cwd=ROOT, env=env, capture_output=True, text=True, timeout=90)
+    def run(*command, scalar=False, extra=None):
+        done = subprocess.run([str(CLI), *command], cwd=ROOT, env={**env, **(extra or {})}, capture_output=True, text=True, timeout=90)
         assert done.returncode == 0, (command[:3], done.stderr)
         return done.stdout.strip() if scalar else json.loads(done.stdout)
 
@@ -75,7 +74,7 @@ def main():
     try:
         url = f"ws://127.0.0.1:{port}/reception"
         run("new", "device", "--devicename", "s1", "--createsession", "--reception", url,
-            "--enable", "broadcast", "--timeout", "60s")
+            "--enable", "broadcast", "--timeout", "60s", extra=sender_env)
         invitation = run("get", "invitation", "--devicename", "s1", scalar=True)
         for name in ("l1", "l2"):
             run("new", "device", "--devicename", name, "--joinsession", invitation,
@@ -93,14 +92,10 @@ def main():
             seconds, _ = change(value, lambda d: d == [value, value])
             print(f"fixed {value} ms: both listeners after {seconds:.2f} s", flush=True)
             slow += [seconds] if seconds > 1 else []
-        before = 400
-        for mode in ("automatic+1", "automatic+2", "automatic+1", "automatic-1", "automatic-2"):
-            seconds, now = change(mode, lambda d: d[0] == d[1] != before)
-            print(f"{mode}: {before} -> {now[0]} ms after {seconds:.2f} s", flush=True)
-            before = now[0]
-            slow += [seconds] if seconds > 1 else []
+        if check_steps:
+            check_steps(change, slow)
         assert not slow, f"changes took up to {max(slow):.1f} s"
-        print("PASS: a fixed value and every step of automatic reach all listeners within a second", flush=True)
+        print("PASS: fixed settings reach all listeners within a second", flush=True)
     finally:
         subprocess.run([str(CLI), "kill", "device", "--all", "--yes"], cwd=ROOT, env=env, capture_output=True, timeout=60)
         reception.terminate()

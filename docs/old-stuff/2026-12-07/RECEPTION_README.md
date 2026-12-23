@@ -36,7 +36,7 @@ restore authority, store Sessions or prevent simultaneous starters. See
 The Phoenix/Cowboy host supervises Erlang relay workers. Each Device keeps an
 outbound WebSocket connection for introductions and encrypted control messages.
 Native hosts carry audio separately. Reception does not join Sessions or own
-their histories. The full browser frontend lives in the sibling OpenSound
+their histories. The full browser frontend lives in the sibling AVOIN
 checkout; `/` here is only a small Reception landing page.
 
 The 2026-11-20 rename deliberately changes the mailbox scope field to `session`.
@@ -173,7 +173,7 @@ app are outside this milestone.
 ## Verification
 
 ```sh
-# Build the native client and shared protocol tests (OpenSound checkout).
+# Build the native client and shared protocol tests (AVOIN checkout).
 python build.py --test
 # With the private Elixir from run-windows.py --setup-only on PATH:
 cd services/reception

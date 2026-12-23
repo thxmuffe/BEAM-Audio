@@ -1,6 +1,14 @@
 -module(ba_response_time_tests).
 -include_lib("eunit/include/eunit.hrl").
 
+core_only_keeps_manual_control_test() ->
+    ?assertEqual(undefined,ba_response_setting:controller()),
+    ?assertNot(ba_response_setting:writer(<<"device">>,#{<<"device">> => [<<"grant">>]})),
+    with_state(fun(S) ->
+        {noreply,Next}=report_ms(<<"listener">>,1,2000,now_ms(),S),
+        ?assertMatch(#{requested := undefined,analysis := undefined,offset_ms := 1500},Next)
+    end).
+
 response_time_limit_test() ->
     ?assertEqual(ok,ba_response_setting:valid(10000)),
     ?assertEqual({error,invalid_response_time},ba_response_setting:valid(10001)),
@@ -58,7 +66,7 @@ on_air_sets_the_response_time_itself_test() ->
     try
         S=#{state => authorized,id => <<"mac">>,session => binary:copy(<<"A">>,32),held => [<<"on_air">>],settings => #{}},
         {ok,Next}=ba_response_setting:select(#{<<"selection">> => <<"safe">>},S),
-        ?assertMatch({{1500,true,_,true},true,200},ba_response_setting:control(Next)),
+        ?assertMatch({{1500,true,_,true},false,200},ba_response_setting:control(Next)),
         receive {'$gen_cast',{make,session,<<"response_setting">>,#{<<"margin">> := 200},_}} -> ok
         after 100 -> error(setting_not_written) end,
         None=S#{held := [<<"ban">>]},
@@ -81,50 +89,6 @@ each_device_counts_once_with_its_newest_batch_test() ->
                      ba_response_time:delay_reports())
     end).
 
-warmup_uses_the_slowest_listener_after_five_seconds_test() ->
-    with_membership(fun() -> with_state(fun(S) ->
-        {noreply,S1}=report_ms(<<"slow">>,1,170,now_ms(),S),
-        {{warmup,_,_,_},Timer,Started}=maps:get(analysis,S1),
-        {noreply,S2}=report_ms(<<"slow">>,1,228,Started+1,S1),
-        {noreply,S3}=report_ms(<<"fast">>,100,10,Started+1,S2),
-        ?assertMatch({{warmup,456,_,_},Timer,Started},maps:get(analysis,S3)),
-        ?assert(erlang:read_timer(Timer)>4000),
-        expect_no_response(),
-        finish(Timer,S3),
-        expect_response(547)
-    end) end).
-
-rising_peak_extends_warmup_and_survives_a_lower_batch_test() ->
-    with_membership(fun() -> with_state(fun(S) ->
-        {noreply,A}=report_ms(<<"one">>,1,100,now_ms(),S),
-        {{warmup,_,_,Limit},Old,Started}=maps:get(analysis,A),
-        erlang:cancel_timer(Old),
-        Short=erlang:start_timer(500,self(),response_analysis),
-        Late=A#{analysis := {{warmup,400,400,Limit},Short,Started}},
-        {noreply,B}=report_ms(<<"one">>,1,350,Started+1,Late),
-        {{warmup,653,653,Limit},Extended,Started}=maps:get(analysis,B),
-        ?assert(erlang:read_timer(Extended)>2500),
-        ?assertEqual(false,erlang:read_timer(Short)),
-        {noreply,C}=report_ms(<<"one">>,1,100,Started+2,B),
-        expect_no_response(),
-        finish(Extended,C),
-        expect_response(784)
-    end) end).
-
-warmup_extension_is_bounded_test() ->
-    with_membership(fun() -> with_state(fun(S) ->
-        Timer=erlang:start_timer(200,self(),response_analysis),
-        Limit=erlang:monotonic_time(millisecond)+1000,
-        Started=now_ms()-19000,
-        Late=S#{analysis := {{warmup,400,400,Limit},Timer,Started}},
-        {noreply,B}=report_ms(<<"one">>,1,350,now_ms(),Late),
-        {{warmup,653,653,Limit},Extended,Started}=maps:get(analysis,B),
-        Left=erlang:read_timer(Extended),
-        ?assert(is_integer(Left) andalso Left=<1000),
-        finish(Extended,B),
-        expect_response(784)
-    end) end).
-
 fast_filters_a_single_slow_batch_before_gossip_test() ->
     true=register(ba_watch,self()),
     try with_state(fun(S) ->
@@ -138,30 +102,6 @@ fast_filters_a_single_slow_batch_before_gossip_test() ->
         receive {'$gen_cast',{report,250,Sum}} -> ?assertEqual(ns(250*300),Sum)
         after 0 -> error(sustained_delay_ignored) end
     end) after unregister(ba_watch) end.
-
-%% A step of the parameter uses the delays already measured, at once and in both directions.
-a_step_recalculates_from_the_known_delays_test() ->
-    with_membership(fun() -> with_state(fun(S) ->
-        {noreply,Known}=report_ms(<<"one">>,250,243,now_ms(),S#{offset_ms := 700,warming := false}),
-        Value=fun(Percent) -> round(1.2*ba_response_time:target(ns(243),Percent)) end,
-        Down=step(1,50,Known),
-        expect_response(Value(50)),
-        {noreply,Set}=ba_response_time:handle_cast({setting,{Value(50),true,2,true},true,50},Down),
-        _=step(3,200,Set),
-        expect_response(Value(200))
-    end) end).
-
-%% After fixed values nobody has reported for a while: the last known delays do until fresh ones come.
-old_delays_count_until_fresh_ones_arrive_test() ->
-    with_membership(fun() -> with_state(fun(S) ->
-        {noreply,Known}=report_ms(<<"one">>,250,400,now_ms()-60000,S#{offset_ms := 700,automatic := false}),
-        Stepped=step(1,50,Known),
-        Old=round(1.2*ba_response_time:target(ns(400),50)),
-        expect_response(Old),
-        {noreply,Set}=ba_response_time:handle_cast({setting,{Old,true,2,true},true,50},Stepped),
-        {noreply,_}=report_ms(<<"one">>,250,100,now_ms(),Set),
-        expect_response(round(1.2*ba_response_time:target(ns(100),50)))
-    end) end).
 
 %% The page gets each new measurement once: a listener's, and the slowest of a summary.
 each_new_measurement_is_shown_once_test() ->
@@ -177,15 +117,6 @@ each_new_measurement_is_shown_once_test() ->
         ?assertEqual([75.0,800.0,none],[Shown(),Shown(),Shown()])
     end) after ba_published_state:unsubscribe(ba_delay_view),[gen_server:stop(Groups) || is_pid(Groups)],ungraph() end.
 
-%% With no delay known yet, the first report decides.
-the_first_report_decides_when_nothing_is_known_test() ->
-    with_membership(fun() -> with_state(fun(S) ->
-        Stepped=step(1,50,S),
-        expect_no_response(),
-        {noreply,_}=report_ms(<<"one">>,250,100,now_ms(),Stepped),
-        expect_response(round(1.2*ba_response_time:target(ns(100),50)))
-    end) end).
-
 %% A listener says its latest delay as soon as the parameter changes, without measuring again.
 a_listener_shares_its_latest_delay_on_a_step_test() ->
     true=register(ba_watch,self()),
@@ -195,59 +126,6 @@ a_listener_shares_its_latest_delay_on_a_step_test() ->
         Sum=ns(1000),
         receive {'$gen_cast',{report,10,Sum}} -> ok after 0 -> error(latest_delay_not_shared) end
     end) after unregister(ba_watch) end.
-
-fast_recovers_from_an_inflated_budget_test() ->
-    with_membership(fun() -> with_state(fun(S) ->
-        Fast=S#{margin := 50,offset_ms := 5063,warming := false},
-        {noreply,A}=report_ms(<<"one">>,250,243,now_ms(),Fast),
-        {down,Timer,Started}=maps:get(analysis,A),
-        ?assert(erlang:read_timer(Timer)=<10000),
-        {noreply,B}=report_ms(<<"one">>,250,243,Started+6000,A),
-        finish(Timer,B),
-        expect_response(round(1.2*ba_response_time:target(ns(243),50)))
-    end) end).
-
-emergency_bypasses_warmup_test() ->
-    with_membership(fun() -> with_state(fun(S) ->
-        {noreply,A}=report_ms(<<"one">>,1,2000,now_ms(),S),
-        ?assertMatch(#{warming := false,analysis := undefined},A),
-        expect_response(3263)
-    end) end).
-
-excess_requires_two_listeners_and_two_minutes_test() ->
-    with_membership(fun() -> with_state(fun(S) ->
-        {noreply,First}=report_ms(<<"one">>,1,100,now_ms(),S#{warming := false}),
-        ?assertEqual(undefined,maps:get(analysis,First)),
-        {noreply,Down}=report_ms(<<"two">>,1,100,now_ms(),First),
-        {down,Timer,Started}=maps:get(analysis,Down),
-        ?assert(erlang:read_timer(Timer)>timer:seconds(119)),
-        expect_no_response(),
-        {noreply,Next}=report_ms(<<"one">>,1,120,Started+1,Down),
-        finish(Timer,Next),
-        expect_response(261)
-    end) end).
-
-overage_interrupts_decrease_test() ->
-    with_membership(fun() -> with_state(fun(S) ->
-        {noreply,A}=report_ms(<<"one">>,1,100,now_ms(),S#{warming := false}),
-        {noreply,B}=report_ms(<<"two">>,1,100,now_ms(),A),
-        {down,Timer,Started}=maps:get(analysis,B),
-        {noreply,Up}=report_ms(<<"two">>,1,2000,Started+1,B),
-        expect_response(3263),
-        ?assertEqual(false,erlang:read_timer(Timer)),
-        ?assertEqual({noreply,Up},ba_response_time:handle_info({timeout,Timer,response_analysis},Up))
-    end) end).
-
-adjustment_needs_a_ready_automatic_writer_and_fresh_reports_test() ->
-    with_membership(fun() -> with_state(fun(S) ->
-        Now=now_ms(),
-        [begin
-            {noreply,Next}=report_ms(<<"listener">>,1,2000,Rev,State),
-            ?assertEqual(undefined,maps:get(analysis,Next)),
-            expect_no_response()
-        end || {Rev,State} <- [{Now,S#{ready := false}},{Now,S#{automatic := false}},
-                               {Now,S#{writer := false}},{Now-13000,S}]]
-    end) end).
 
 %% A Device asks for a higher setting when its delay plus the margin is
 %% above the Response time in force. The same cry is not repeated until the delay changes
@@ -366,16 +244,6 @@ excess_is_strict_and_fixed_is_silent_test() ->
         receive {'$gen_cast',{report,_,_}} -> ok after 100 -> error(no_excess) end
     end) after unregister(ba_watch) end.
 
-%% A new parameter, and the moment the latest delays have arrived.
-step(Revision,Percent,S) ->
-    {noreply,Gathering}=ba_response_time:handle_cast({setting,{maps:get(offset_ms,S),true,Revision,true},true,Percent},S),
-    expect_no_response(),
-    ba_response_time:adjust(Gathering#{following := now}).
-
-finish(Timer,S) ->
-    _=erlang:cancel_timer(Timer),
-    ba_response_time:handle_info({timeout,Timer,response_analysis},S).
-
 now_ms() -> erlang:system_time(millisecond).
 
 %% Older observations weigh less: a report one half-life (20 s) old counts half.
@@ -459,12 +327,6 @@ local_report_ms(Count,MeanMs,S) ->
 report_ms(Author,Count,MeanMs,Rev,S) ->
     Sum=ns(Count*MeanMs),
     ba_response_time:handle_cast({reported,Author,#{<<"count">> => Count,<<"sum_ns">> => Sum,<<"revision">> => Rev}},S).
-expect_response(Ms) ->
-    receive {'$gen_cast',{automatic_response_time,Ms,_}} -> ok
-    after 0 -> ?assert(false) end.
-expect_no_response() ->
-    receive {'$gen_cast',{automatic_response_time,Request,_}} -> ?assertEqual(no_request,Request)
-    after 0 -> ok end.
 with_membership(F) ->
     true=register(ba_session,self()),
     try F() after unregister(ba_session) end.

@@ -18,7 +18,7 @@ web_test_() ->
     end}.
 
 setup() ->
-    %% Tests use their own assets/state; no OpenSound checkout, Reception or hardware.
+    %% Tests use their own assets/state; no AVOIN checkout, Reception or hardware.
     Root=filename:absname("../.."),
     [true=code:add_patha(Path) || Path <- filelib:wildcard(filename:join(Root,"builds/intermediates/control/default/lib/*/ebin"))],
     {ok,_}=application:ensure_all_started(inets),
