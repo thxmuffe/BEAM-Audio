@@ -572,7 +572,8 @@ gossip_measurement_counts_duplicate_without_forwarding_again_test() ->
             S1=river(<<"B">>,Packet,S),
             _=river(<<"C">>,Packet,S1),
             Rows=[V || {'$gen_cast',{record,1,<<"gossip.record">>,V,_}} <- element(2,process_info(self(),messages))],
-            Expected=#{topic => <<"chat">>,scope => <<"river">>,copies => 1,bytes => byte_size(Packet)},
+            Expected=#{topic => <<"chat">>,scope => <<"river">>,copies => 1,bytes => byte_size(Packet),
+                       fingerprint => binary:encode_hex(ba_gossip_river:fingerprint(Packet))},
             ?assertEqual([Expected#{action => A} || A <- [forwarded,received,duplicate]],Rows)
         after ets:delete(Table),unregister(ba_measurements),flush() end
     end).

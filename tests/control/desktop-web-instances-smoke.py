@@ -25,6 +25,14 @@ with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as directory:
         for url in urls:
             with urllib.request.urlopen(url+'/main.mjs', timeout=3) as response:
                 assert response.status == 200
+        # Exercise only local help. No account, browser login or inference.
+        with urllib.request.urlopen(urls[0]+'/api/session', timeout=3) as response:
+            config = json.load(response)
+        assert config['ai']
+        request = urllib.request.Request(urls[0]+'/api/ai', data=b'{"command":"/ai help"}',
+            headers={'Content-Type': 'application/json', 'X-BEAM-Audio-Token': config['token']})
+        with urllib.request.urlopen(request, timeout=3) as response:
+            assert '/ai login' in json.load(response)['text']
         cli('stop', 'device', '--devicename', names[0], '--timeout', '10s')
         with urllib.request.urlopen(urls[1], timeout=3) as response:
             assert response.status == 200

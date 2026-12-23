@@ -11,6 +11,8 @@
                "status","get","list","statistics","measure","calibrate","inspect","monitor","config","devices","control","web",
                "ui","url","graph","air"]).
 
+normalize(["/ai"|Rest]) -> normalize(["ai"|Rest]);
+normalize(["ai"|Rest]) -> ["ai"|Rest];
 normalize([]) -> ["status"];
 normalize(["help"|Rest]) -> normalize(Rest++["--help"]);
 normalize(Args0) ->
@@ -154,6 +156,8 @@ help() ->
     "Grammar:  beamaudio VERB [WHAT] [DEVICE..] [--OPTIONS]\n"
     "  What to do, and to what, are plain words. Only optional extras take dashes.\n"
     "  No verb: status. No Device: the default one (AVOIN).\n\n"
+    "  beamaudio ai login               sign in to ChatGPT in your browser\n"
+    "  beamaudio ai QUESTION            private audio diagnostics (--devicename NAME)\n"
     "Look:\n"
     "  beamaudio                        state of the Devices on this machine\n"
     "  beamaudio list                   every Device in the Session\n"

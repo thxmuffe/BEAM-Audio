@@ -55,6 +55,9 @@ spec(Root) ->
     Inspect=Device(fun inspect_device/1,[#{name => deviceid,long => "-deviceid",type => string},
         #{name => state,long => "-state",action => {store,true},default => false,help => "Inspect the target Device's own neighbours, Device list and audio state (requires updated runtime)."}]),
     #{help => "Real headless BEAM Audio Devices; no UI or Distributed Erlang.",arguments => Common,commands => #{
+      "ai" => #{help => "Private ChatGPT diagnostics. Use ai login, ai status, ai logout or ai QUESTION.",
+          arguments => [#{name => words,type => string,nargs => list,default => []}],
+          handler => fun(A) -> ba_cli_ai:run(A,Root) end},
       "list" => #{help => "Print the Session and Device list once, without a row limit. With --json, print responder names and IDs.",
           arguments => [ListScope,
           #{name => die_off,long => "-die-off",type => {integer,[{min,1},{max,ba_quiescence:max_ms()}]},default => 5000,help => "Milliseconds without a new answer."},

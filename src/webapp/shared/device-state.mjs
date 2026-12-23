@@ -142,7 +142,6 @@ export function sessionStatus(s) {
  if(!isActive(s))return 'No Session';
  return SESSION_ACTIVITY.get(s.session.activity)||'';
 }
-export function connectionStatus(s) { return s.connection?.message || (isActive(s) ? s.session.state.replaceAll('_',' ') : 'Ready when you are'); }
 export function acceptedSend(reply) { return !reply.error || reply.error==='some_recipients_unavailable'; }
 
 export const canEditSession = s => has(s,'grant') || has(s,'on_air');

@@ -1,18 +1,9 @@
 %% Console projection of ordinary Session-member observations. No PCM or audio I/O.
 -module(ba_cli_monitor).
--export([run/2,run_local/1,print_once/2,render/1,render/2,streams/1]).
+-export([run/2,print_once/2,render/1,render/2,streams/1]).
 -ifdef(TEST).
 -export([refresh_rates/3]).
 -endif.
-%% Embedded launchers use the same monitor loop without a second Device/socket.
-run_local(Options) ->
-    Request=fun(Command) ->
-        json:decode(iolist_to_binary(json:encode(ba_sessions:request(Command))))
-    end,
-    Path=filename:join(filename:absname(ba_settings:env("BA_STATE_DIR")),"monitor-snapshot.json"),
-    loop(Request,Options#{snapshot_path => Path},false,#{}).
-monitor_request(Request,Command) when is_function(Request,1) -> Request(Command);
-monitor_request(Name,Command) -> ba_cli:request(Name,Command).
 run(#{createsession := true}=A,Root) -> ba_cli:emit(create(A,Root));
 run(#{streams := true}=A,Root) ->
     Name=case maps:find(devicename,A) of {ok,N} -> N;error -> choose(A,Root) end,
@@ -192,7 +183,7 @@ ensure(Name,Link,Id,A,Root) ->
     case maps:get(<<"session">>,R) of
         #{<<"state">> := <<"idle">>} -> ba_cli:request(Name,#{<<"method">> => <<"join_session">>,<<"invitation">> => Link});
         #{<<"session">> := Id} -> ok;
-        _ -> fail(<<"Monitor belongs to another live gathering. Stop it before changing invitations.">>)
+        _ -> fail(<<"Monitor belongs to another live Session. Stop it before changing invitations.">>)
     end,
     await_admission(Name,erlang:monotonic_time(millisecond)+ba_cli:timeout(A),undefined).
 await_admission(Name,Until,LastState) ->
@@ -202,14 +193,14 @@ await_admission(Name,Until,LastState) ->
         true -> ok;
         false ->
             case State of
-                <<"idle">> -> fail(<<"The saved gathering is no longer active. Supply a valid invitation from the current Session (--invitation-file PATH).">>);
+                <<"idle">> -> fail(<<"The saved Session is no longer active. Supply a valid invitation from the current Session (--invitation-file PATH).">>);
                 <<"revoked">> -> fail(<<"Admission was denied. Check revocation and that the Owner is online.">>);
                 <<"ended">> -> fail(<<"The saved Session ended. A new Session needs a valid invitation.">>);
                 _ -> ok
             end,
             case State=:=LastState of
                 true -> ok;
-                false -> io:format(standard_error,"Waiting for admission (~ts); checking the saved invitation's gathering...~n",[safe(State)])
+                false -> io:format(standard_error,"Waiting for admission (~ts); checking the Session for the saved invitation...~n",[safe(State)])
             end,
             case erlang:monotonic_time(millisecond)>=Until of
                 true -> fail(<<"Timed out joining the saved Session. Keep its Owner online or supply a fresh invitation from the current Session.">>);
@@ -256,16 +247,16 @@ selected_frame(Re,#{<<"devices">> := Rows}=Frame) ->
 selected_frame(_,Frame) -> Frame.
 
 session_frames(Name,Timing,Metrics,Names) ->
-    Reply=monitor_request(Name,#{<<"method">> => <<"list_sessions">>}),
+    Reply=ba_cli:request(Name,#{<<"method">> => <<"list_sessions">>}),
     Tabs=[Tab || #{<<"session">> := Id}=Tab <- maps:get(<<"sessions">>,Reply,[]),is_binary(Id)],
     Command=Timing#{<<"method">> => <<"monitor">>,<<"levels">> => true,<<"metrics">> => Metrics,<<"full_graph">> => true},
     case Tabs of
-        [] -> [frame_result(Name,Command,monitor_request(Name,Command),Names)];
+        [] -> [frame_result(Name,Command,ba_cli:request(Name,Command),Names)];
         _ -> [session_frame(Name,Tab,Command,Names) || Tab <- Tabs]
     end.
 session_frame(Name,#{<<"id">> := Scope}=Tab,Command,Names) ->
     Scoped=Command#{<<"session">> => Scope},
-    try monitor_request(Name,Scoped) of
+    try ba_cli:request(Name,Scoped) of
         #{<<"result">> := _}=Reply -> frame_result(Name,Scoped,Reply,Names);
         #{<<"error">> := Error} -> unavailable_session(Tab,Error)
     catch throw:{cli_error,_,Detail} -> unavailable_session(Tab,error_text(Detail)) end.
@@ -288,7 +279,7 @@ monitor_fields(Name,Command,#{<<"state">> := <<"authorized">>}=Frame) ->
 monitor_fields(_,_,Frame) -> Frame.
 
 read_graph_stats(Name,Command) ->
-    try monitor_request(Name,Command) of
+    try ba_cli:request(Name,Command) of
         #{<<"result">> := #{<<"stats">> := Stats}} -> Stats;
         #{<<"result">> := Graph} ->
             json:decode(iolist_to_binary(json:encode(ba_connection_map:statistics(Graph))));

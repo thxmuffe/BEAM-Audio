@@ -2,6 +2,11 @@
 
 ## Phase 6
 
+Next assistant check: sign in with `beamaudio ai login`, confirm the same
+account in the local Main page, and ask about an actual speaker incident
+in a joined Session. Check both approved and denied Inspect requests.
+Compare gossip delivery on a larger graph before drawing performance conclusions.
+
 Next manual checks in AVOIN: switch presets and individual permissions,
 compare Device menus in Devices and Graph, and verify Windows lists only
 supported AI providers. Confirm Basic warns at 55 minutes and pauses at 60

@@ -45,6 +45,40 @@ Windows OTP has no Unix-domain sockets in `gen_tcp`, so each Device listens on a
 carry the random instance secret from that per-user record. Files rely on the
 user profile's ACL rather than POSIX modes.
 
+## Private AI diagnostics
+
+```sh
+beamaudio ai login
+beamaudio ai "login chatgpt"
+beamaudio ai status
+beamaudio ai "Why did the iPhone speaker stop when the Mac left?"
+beamaudio ai "Check the last calibration" --devicename CLI
+beamaudio ai models
+beamaudio ai model MODEL_ID
+beamaudio ai logout
+```
+
+Login opens your browser and needs no running Device. Use one of the
+first two commands. The workspace shell alias also accepts
+`beam audio ai "login chatgpt"`. A question needs a running local Device.
+Join the Session first. With no explicit Device the CLI uses the same
+local selection as `beamaudio list`. Use `--devicename` to remove ambiguity.
+
+Each question is private and independent. ChatGPT receives your question
+and can request up to eight rounds of read-only diagnostics. Results may
+include Device names, IDs, network information, timing and audio state.
+Inspect permissions apply. For runtime logs only a fixed set of error tags
+from the latest chunk is returned. Raw logs, Session chat and invitation
+links are excluded. Past events may not be recoverable. Questions typed
+as arguments may appear in your shell history. Never pass credentials.
+
+The CLI and the local WebApp it starts share a login under the current OS
+user, separate from native AVOIN. macOS uses Swift and Keychain. Linux
+requires Python 3 with keyring and a working Secret Service. Windows
+requires Python with keyring and Windows Credential Manager. There is no
+plaintext fallback. The full AVOIN WebApp also supports its existing
+provider controls. Use `/ai login chatgpt` there to select this login.
+
 ## Local acoustic calibration on macOS
 
 Use a CLI Device with both calibration permissions enabled and Microphone set to Ask or Always. No invitation
@@ -220,9 +254,12 @@ the retained revision. Unretained records always count as received. Use the
 network rows above for actual handoffs, rejected input and addressed traffic.
 These are two views of the same traffic and should be analysed separately.
 
+Chat rows include the signed record's 128-bit repair fingerprint as hex.
+It correlates copies across Devices without storing the message body.
+
 Each successful open-link repair handoff also writes a `gossip.repair` row.
 Its `kind` is `digest` (periodic check), `offer` (record fingerprints),
-`want` (missing fingerprints) or `river` (signed replay). Sum `bytes` for the
+`want` (missing fingerprints) `fold`, `announce`, `prune` or `river` (signed replay). Sum `bytes` for the
 sealed envelope cost. These bytes are already in `network.send`. Further
 ordinary forwarding by the receiver is counted separately as gossip traffic.
 Run `python3 tests/control/gossip-load.py --devices 50 --seconds 60 --debug-off`
@@ -555,7 +592,7 @@ those settings as one history edit. An idle Device opens no hardware until work
 in a Session is eligible. You can
 start an idle Device by omitting both Session flags. Use `--reception ws://127.0.0.1:PORT/reception`
 when deliberately using a local Reception; otherwise the existing shared Reception is used.
-A Session ID identifies a gathering; its invitation is the admission credential.
+The Session ID identifies the Session. Its invitation grants admission.
 
 Mic permission is requested by the native binding when capture actually starts,
 with a usage description embedded in the CLI helper. System capture also needs
@@ -600,52 +637,28 @@ python3 tests/control/gossip-load.py --devices 50 --seconds 45 --latency
 BA_GOSSIP_NODES=10000 rebar3 eunit --module=ba_gossip_tests
 ```
 
-The first runs two isolated headless Sessions through beamaudio, including
-one Monitor in the count. It needs Git history for a1104d6 and erlc to build
-the old chat publisher in a temporary CLI copy. Both runs use debug on,
-neighbour target four and a common time window across all Device recorders.
-Use multiples of 15 seconds. The script stops its Devices and writes totals,
-per-Device counts and reductions per Device under builds/test-artifacts.
-The current quiet run must produce zero health and trace publications.
+Each Python command runs the current CLI in one isolated Session with local
+Reception, a Monitor included in the count and neighbour target four.
+No historical checkout or patched test module is needed. The first records
+quiet traffic with debug on. The debug-off run adds loss and replacement of
+a well-connected peer after the quiet window. All final histories must
+contain the messages before loss, after loss and after replacement once each.
 
-The debug-off variant records one quiet window on the current build, then
-kills a highly connected test peer and joins a fresh replacement. It checks
-all final chat histories for three messages spanning that change. See
-`idle.json` in the printed artifact directory. The traffic window ends before
-the first test message.
+Forwarding sends 70 ordinary short lines concurrently. Compare measured
+publication and forward copies with a hypothetical flood on the initial
+graph (sum of degrees minus one per receiver, per message). This estimate
+excludes greetings, repair and changes to the graph. Use network.send
+for actual envelope bytes. Latency sends 100 lines sequentially with
+the current chat policy. Override either count with `--messages N`.
+For these modes `--seconds` is the grace period after the last send.
 
-The forwarding comparison runs full forwarding from b113639 and the current
-build in separate debug-off Sessions. It sends 70 chat lines across the
-Devices and checks each recorder for 70 local publications plus first
-receipts combined. Compare total envelope bytes including repair traffic
-in `full.json` and `selective.json`. Actual neighbourhoods can differ.
-For a stable graph, expected full copies per message equal the sum of
-degrees minus one for every receiver.
-
-Priority 1 is the default for control and other river topics. Relays send
-immediately to all other neighbours. Priority 2 (chat) sends immediately to
-two and waits 21–40 ms for the rest, diagnostic chat traces included. There
-is no slower third class: in a 50-Device loopback test it saved 3.3% more
-copies and added 139 ms to full delivery. A relay skips a waiting neighbour
-only when it receives that exact record from it. Publishers
-send immediately to all neighbours. Healthy intervals produce no report.
-
-The latency comparison interleaves 100 equal-length chat probes per priority
-on one settled loopback graph. The temporary test CLI tags message IDs,
-selects the priority from the probe tag and records per-ID gossip events
-in place of individual transport rows. These tags have no special meaning
-in a regular build. Each Device sends twice per priority at size 50.
-Here `--seconds` is the grace period after the last publication.
-
-For each probe, subtract the publisher's recorder timestamp just before
-the first send from the timestamps of first accepted copies. All Devices
-use the same host clock. The 50%, 95% and 100% milestones exclude the
-publisher and round up to a whole receiver. Each milestone reports the
-mean, median, 95th percentile and maximum across probes in milliseconds.
-The check fails on missing deliveries. See `latency-summary.json`, or
-run `python3 tests/control/gossip_latency.py DIRECTORY` on a saved directory
-containing `latency.json`. Copies count regular sends including greetings.
-Repair traffic is counted separately across all priorities.
+The printed directory under builds/test-artifacts contains MODE.json.
+For both message modes, MODE-summary.json reports time from publication to
+the first accepted copy on 50%, 95% and 100% of other Devices, rounded up.
+All Devices share the host clock. Duplicates are separate. Missing deliveries
+fail the check. Run `python3 tests/control/gossip_latency.py DIRECTORY` to
+reanalyze a new latency.json. Historical priority comparisons used a
+different event format.
 
 The last command runs a lightweight single-VM simulation inside the gossip suite.
 It passes signed records through the gossip callbacks on a four-link ring
@@ -853,7 +866,7 @@ not as responding Devices. There is no retained report subscription.
 
 Startup prints a connecting message immediately, then admission progress or an
 explicit failure. If the saved Owner is offline, keep it online; if that Session
-ended or was replaced, supply a valid invitation for the current gathering.
+ended or was replaced, supply a valid invitation for the current Session.
 A saved invitation cannot discover or resurrect a different Session.
 
 Working neighbours require connected control paths. A reconnecting path frees
@@ -947,7 +960,7 @@ under `clock.offset_policy.ready` and the measured average under
 `clock.offset_policy.measurement_count`. New Sessions default to 1,500 ms; existing
 Session values are retained. This display does not require `--metrics`.
 `stop device --devicename ba-monitor-SESSION_ID`
-leaves the gathering; `stop device --all --yes` includes managed observers.
+leaves the Session; `stop device --all --yes` includes managed observers.
 
 Meters describe samples at a stage of the audio path. Use `meter_age_ms` and
 `meter_stage` with `peak_db` and `rms_db` to judge freshness and where the level
@@ -1104,7 +1117,7 @@ and their Keychain entries are untouched. Native children do not receive the
 identity seed. The Unix socket is random per instance and mode 0600; commands
 also verify the recorded instance. Do not copy an identity into simultaneous VMs.
 
-`stop device --devicename test1,test2` leaves/ends gatherings and waits for local
+`stop device --devicename test1,test2` leaves or ends Sessions and waits for local
 teardown. `kill device ...` ends the runtime processes and their children at once
 (SIGKILL; on Windows `taskkill /F /T`), found by the random instance on their
 command line, so also one that is frozen or still starting, and removes their

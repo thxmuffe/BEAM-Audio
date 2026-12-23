@@ -1,0 +1,5 @@
+#!/bin/sh
+# Also accept "beam audio ai ...".
+if [ "$1" != audio ]; then echo 'Usage: beam audio COMMAND' >&2; exit 2; fi
+shift
+exec "$(dirname "$0")/beamaudio" "$@"

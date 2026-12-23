@@ -37,6 +37,21 @@
 <p class="muted">Enter a name to create a Session or paste an invitation to join.</p>
 <button id="create" class="primary" disabled>Create or join</button>
 <ul id="home-session" class="session-list"></ul>
+<details id="assistant" hidden>
+<summary>Private AI · ChatGPT</summary>
+<p class="muted">Your question and requested Device diagnostics go to ChatGPT. Replies stay out of Session Chat.</p>
+<form id="ai-form">
+<label for="ai-input">Ask about this Session or enter an /ai command</label>
+<textarea id="ai-input" rows="2" maxlength="12000" required placeholder="/ai Why did my iPhone speaker stop?"></textarea>
+<div class="bar">
+<button class="primary" type="submit">Ask privately</button>
+<button type="submit" value="/ai login" formnovalidate>Sign in</button>
+<button type="submit" value="/ai status" formnovalidate>Status</button>
+<button type="submit" value="/ai logout" formnovalidate>Sign out</button>
+</div>
+</form>
+<p id="ai-answer" role="status"></p>
+</details>
 <p id="app-version" class="app-version"></p>
 </section>
 <section id="share" hidden></section>

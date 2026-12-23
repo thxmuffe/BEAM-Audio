@@ -1,5 +1,24 @@
 # Current implementation and validation
 
+## Current gossip measurements and local AI
+
+The opt-in gossip runner uses the built CLI and signed record fingerprints.
+Three local Devices delivered three probes to both peers. A separate
+three-Device run passed loss and replacement. Five Devices delivered five
+probes with 63 ordinary outgoing copies versus an estimated 80 for a flood.
+These small tests do not establish large Session performance. The previous
+patched priority comparisons and historical build extraction were removed.
+
+Removed unused store, embedded monitor, stream wrapper and browser helpers.
+Lifecycle calls still use the Session stream processes. AI Chat tests wait
+for state changes and advance a mock clock for the timed listener.
+
+CLI and local Main share private ChatGPT login and read-only diagnostics.
+Core compiled. Targeted Erlang, Python and Node tests passed. A macOS
+status check returned signed out. Two isolated web Devices served local AI
+help without external calls. Browser authorization, live inference, native
+credential writes and Linux/Windows credential adapters remain unverified.
+
 ## Repository checks and AVOIN maintenance
 
 Core and product now run the naming check on their own files. Four focused

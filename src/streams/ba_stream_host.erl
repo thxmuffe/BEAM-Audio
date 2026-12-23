@@ -16,7 +16,7 @@
 -behaviour(gen_server).
 -export([start_link/0,on_air_offers/1,published_snapshot/0,published_connections/0,published_measurements/0,diagnostic_snapshot/0,subscribe/3,stop/0,stop/1,
          playback/2,set_contract/5,clear_contract/3,register_source/1,
-         suspend/0,resume/0,broadcast_incarnation/0,keep_output/1]).
+         broadcast_incarnation/0,keep_output/1]).
 -export([init/1,handle_call/3,handle_cast/2,handle_info/2,terminate/2,format_status/1]).
 -define(BLOCKED_RETRY_MS,250).
 -define(MEASUREMENT_HISTORY,16).
@@ -67,8 +67,6 @@ playback(Id,Action) -> call({playback,Id,Action}).
 set_contract(Direction,Peer,Source,Id,Revision) -> call({contract,Direction,Peer,Source,Id,Revision}).
 clear_contract(Direction,Peer,Source) -> call({clear_contract,Direction,Peer,Source}).
 register_source(Pid) -> call({register,Pid}).
-suspend() -> call(suspend).
-resume() -> call(resume).
 broadcast_incarnation() ->
     case ba_session_scope:whereis(?MODULE) of
         undefined -> undefined;

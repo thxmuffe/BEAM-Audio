@@ -20,6 +20,7 @@ function schedule(){
  requestAnimationFrame(render);
 }
 function makeCurrent(id){
+ if(current!==id)clearAI();
  current=chosen=id;
  resetShare();
  schedule();
@@ -89,7 +90,7 @@ document.addEventListener('keydown',ev=>{
 function render(){
  scheduled=false;
  const next=pickCurrent(chosen,current);
- if(next!==current)resetShare();
+ if(next!==current){resetShare();clearAI();}
  current=next;
  state=session(current)?.snapshot||{};
  const ready=online&&!!session(current)?.snapshot;
@@ -105,6 +106,33 @@ function render(){
  setText($('app-version'),state.version?`BEAM Audio ${state.version}`:'');
  if(page==='share')renderShare({state,online,active:!!session(current)?.joined});
 }
+// Only this form calls the local assistant. Never route a question through send.
+let aiTurn=0;
+function clearAI(){
+ aiTurn++;
+ $('ai-input').value='';
+ setText($('ai-answer'),'');
+ for(const button of $('ai-form').querySelectorAll('button'))button.disabled=false;
+}
+$('ai-form').onsubmit=async ev=>{
+ ev.preventDefault();
+ const command=ev.submitter?.value||$('ai-input').value.trim();
+ if(!config?.ai||!command)return;
+ const turn=++aiTurn,answer=$('ai-answer'),buttons=ev.currentTarget.querySelectorAll('button');
+ for(const button of buttons)button.disabled=true;
+ setText(answer,/^(?:\/ai +)?login\b/i.test(command)?'Continue in your browser…':'Working…');
+ try{
+  const response=await fetch('/api/ai',{method:'POST',
+   headers:{'Content-Type':'application/json','X-BEAM-Audio-Token':config.token},
+   body:JSON.stringify({command,session:current})});
+  const result=await response.json();
+  if(turn===aiTurn)setText(answer,result.text||result.error||'No answer.');
+ }catch{
+  if(turn===aiTurn)setText(answer,'The local assistant is unavailable.');
+ }finally{
+  if(turn===aiTurn)for(const button of buttons)button.disabled=false;
+ }
+};
 function receive(ev){
  if(ev.type==='sessions')setSessions(ev.sessions);
  else if(ev.type==='session')applySnapshot(ev.session_id,ev.snapshot);
@@ -115,5 +143,6 @@ function receive(ev){
 render();
 openDevice().then(device=>{
  config=device;
+ $('assistant').hidden=!device.ai;
  return listen(config.token,receive,connected=>{online=connected;schedule();});
 }).catch(err=>fail(err.message));

@@ -206,6 +206,8 @@ launch_web(Root,#{<<"assets">> := Assets,<<"port">> := Port})
         false -> #{error => <<"Missing web assets. Build the web UI or supply --assets DIR.">>};
         true ->
             code:add_pathsz(filelib:wildcard(filename:join([Root,"builds/webapp/default/lib","*","ebin"]))),
+            application:set_env(ba_device_web,ai_handler,ba_cli_ai),
+            application:set_env(ba_device_web,ai_root,Root),
             application:set_env(ba_device_web,options,#{assets => Dir,port => Port}),
             case application:ensure_all_started(ba_device_web) of
                 {ok,_} -> #{error => null};

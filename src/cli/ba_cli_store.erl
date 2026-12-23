@@ -2,7 +2,7 @@
 -module(ba_cli_store).
 -include_lib("kernel/include/file.hrl").
 -export([default_dir/1,identity/1,read/1,write/2,replace/2,remove/1,names/0,valid_name/1,reserve/3,
-         remove_records/1,last_session/0,remember_session/1,has_state/1,monitor_snapshot_path/1]).
+         remove_records/1,last_session/0,remember_session/1,monitor_snapshot_path/1]).
 %% POSIX mode bits are the owner-only check on Unix. On Windows the per-user
 %% profile directory's ACL protects these files; OTP reports only read-only there.
 posix() -> element(1,os:type())=:=unix.
@@ -19,7 +19,6 @@ last_session() ->
 remember_session(Link) ->
     ok=private_dir(home()),replace(filename:join(home(),"monitor.json"),#{invitation => Link}).
 monitor_snapshot_path(N) -> filename:join(dir(N),"monitor-snapshot.json").
-has_state(N) -> filelib:is_regular(filename:join(dir(N),"device.config")).
 valid_name(N) -> re:run(N,"^[A-Za-z0-9][A-Za-z0-9_-]{0,47}$",[{capture,none}])=:=match.
 %% Reuse the pre-rename default Device, including its running-process lock.
 %% New installations and explicitly created AVOIN directories take precedence.

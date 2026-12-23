@@ -21,3 +21,7 @@ dialog h2{margin:0}
 #speaker-menu button{display:block;width:100%;text-align:left}
 #speaker-menu svg{width:1rem;height:1rem;fill:currentColor;margin-right:.5rem}
 #speaker-menu [aria-checked=true]{background:var(--soft)}
+#assistant{margin:1rem 0;border-top:1px solid var(--border);padding-top:1rem}
+#assistant summary{cursor:pointer;font-weight:600}
+#ai-input{width:100%;box-sizing:border-box;font:inherit;resize:vertical;margin-bottom:.5rem}
+#ai-answer{white-space:pre-wrap;overflow-wrap:anywhere}

@@ -26,6 +26,15 @@ running Device, and opens the browser ([CLI](../cli/README.md)). The service has
 command line of its own. `bash src/webapp/build.sh` compiles it; that needs
 Erlang/OTP 28+ and rebar3.
 
+### Private AI on Main
+
+Open Private AI in a local `beamaudio ui` window. Use Sign in or
+`/ai login chatgpt` and complete the browser prompt. Ask a question with
+or without `/ai`. The answer stays in this form. It uses the selected
+Session and the [CLI login and diagnostic limits](../cli/README.md#private-ai-diagnostics).
+Only serve trusted local assets. The open lab listener and preview never
+offer the assistant. Restart an older CLI Device after updating the runtime.
+
 ### Run inside the Device's BEAM instance
 
 Add this application's compiled `*/ebin` directories (including dependencies) to

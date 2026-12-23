@@ -190,8 +190,15 @@ measure_gossip(Action,Scope,Topic,Packet,Copies) ->
     kind_count(Family,atom_to_binary(Action),Copies,byte_size(Packet)*Copies),
     case ba_measurements:enabled() of
         false -> ok;
-        true -> ba_measurements:record(<<"gossip.record">>,#{action => Action,scope => Scope,
-                    topic => Family,copies => Copies,bytes => byte_size(Packet)*Copies})
+        true ->
+            Row=#{action => Action,scope => Scope,topic => Family,
+                  copies => Copies,bytes => byte_size(Packet)*Copies},
+            %% Match the same signed chat record across Inspect-approved recorders.
+            Value=case Family of
+                <<"chat">> -> Row#{fingerprint => binary:encode_hex(ba_gossip_river:fingerprint(Packet))};
+                _ -> Row
+            end,
+            ba_measurements:record(<<"gossip.record">>,Value)
     end.
 
 %% Always on, like the transport counters: per topic family and action, how
