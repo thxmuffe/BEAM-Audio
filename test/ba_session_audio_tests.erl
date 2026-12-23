@@ -43,11 +43,21 @@ profile_test() ->
         P=ba_session_scope:run(<<"tab1">>,fun() ->
             _=ba_published_state:open(ba_session_alignment),
             P0=ba_session_audio:measured(Result,[{A,#{Peer => [[1,40000,42],[2,10000,42]]}}],ba_session_audio:load(A,Self)),
+            %% Without a calibration provider the round is only measured.
+            {A,#{peers := [#{device := Peer}]}=Round}=ba_session_audio:unsolved(P0),
+            Request=ba_calibration_provider:request(Round),
+            Missing=receive M -> ba_calibration_provider:answer(M,Request) end,
+            ?assertEqual(P0,ba_session_audio:corrected(A,Missing,P0)),
+            ?assertEqual(5,ba_audio_payload:output_correction_ms()),
+            %% An answer about another round, or one out of bounds, changes nothing.
+            ?assertEqual(P0,ba_session_audio:corrected(B,#{Self => 10.0},P0)),
+            ?assertEqual(P0,ba_session_audio:corrected(A,#{Self => 501},P0)),
+            PA=ba_session_audio:corrected(A,#{Self => 10.0},P0),
             ?assertEqual(10.0,ba_audio_payload:output_correction_ms()),
-            ?assertEqual(P0,ba_session_audio:peer(B,Peer,[],P0)),
-            ?assertMatch({error,_},ba_session_audio:configure(#{<<"round">> => B},P0)),
+            ?assertEqual(PA,ba_session_audio:peer(B,Peer,[],PA)),
+            ?assertMatch({error,_},ba_session_audio:configure(#{<<"round">> => B},PA)),
             {ok,P1}=ba_session_audio:configure(#{<<"round">> => A,<<"role">> => <<"rear_left">>,
-                <<"position">> => [-2,1,-3]},P0),
+                <<"position">> => [-2,1,-3]},PA),
             P1
         end),
         ?assertEqual(5,ba_audio_engine:output_correction_ms()),
@@ -60,7 +70,9 @@ profile_test() ->
             New=ba_session_audio:measured(Result#{round := B},[],P),
             ?assertEqual(<<"rear_left">>,maps:get(role,New)),
             ?assertNot(maps:is_key(position,New)),
-            ?assertEqual(5,ba_audio_payload:output_correction_ms())
+            %% The new round heard nobody else, so the earlier correction stays.
+            ?assertEqual(none,ba_session_audio:unsolved(New)),
+            ?assertMatch(#{ms := 10.0,round := A},ba_session_audio:settings())
         end),
         ?assertEqual(#{session => B,device => Self},ba_session_audio:load(B,Self)),
         ?assertEqual(#{session => A,device => Peer},ba_session_audio:load(A,Peer)),

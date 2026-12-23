@@ -43,7 +43,9 @@ It maps one hardware timestamp through each Session clock before summing the
 independent mixes. Each microphone subscriber has its own ring and sender.
 Hardware correction is shared. The Session Device handler owns the
 [local Session audio profile](protocols/calibration.md). Its saved alignment
-is added only in that Session's native context. Closing one controller releases only its own
+is added only in that Session's native context. The Handler asks the optional
+[calibration provider](protocols/calibration.md#calibration-provider), which
+another application supervises, and never waits for it. Closing one controller releases only its own
 streams and hardware references. See [the control protocol](AUDIO_ENGINE.md#hosting-and-the-control-protocol).
 
 ## Findings

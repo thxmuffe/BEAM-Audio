@@ -78,11 +78,11 @@ device_session_activity_test() ->
 
 render_keeps_clock_details_out_of_the_console_test() ->
     Session=#{<<"name">> => <<"Together">>,<<"activity">> => <<"quiet">>},
-    View=#{<<"session">> => Session,<<"state">> => <<"authorized">>,<<"devices">> => []},
+    View=#{<<"version">> => <<"0.605 (6ea427a)">>,<<"session">> => Session,<<"state">> => <<"authorized">>,<<"devices">> => []},
     Clock=#{<<"state">> => <<"synchronized">>,<<"utc_time_ns">> => 1794941608123456789,<<"age_ns">> => 12000000000,
         <<"source">> => <<"ntp">>,<<"reference">> => <<"ntp.metas.ch">>,<<"last_error">> => null},
     Text=iolist_to_binary(ba_cli_monitor:render(View#{<<"clock">> => Clock})),
-    ?assertMatch({match,_},re:run(Text,<<"^BEAM-Audio Monitor running\n\nTogether\nResponse time: N/A\nQuiet\n\n"
+    ?assertMatch({match,_},re:run(Text,<<"^BEAM-Audio Monitor running\n\nTogether\nBEAM Audio 0\\.605 \\(6ea427a\\)\nResponse time: N/A\nQuiet\n\n"
         "Device +Status +ID +Mic +Speaker +On air +Delay\n-+\n$">>)),
     Green=unicode:characters_to_binary(ba_cli_monitor:render(View,true)),
     ?assertNotEqual(nomatch,binary:match(Green,<<27,"[90mQuiet",27,"[0m">>)),

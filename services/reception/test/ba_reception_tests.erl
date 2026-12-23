@@ -29,8 +29,9 @@ lower_case() ->
     ?assertMatch({close, 1008, _}, frame(Conn)), gun:close(Conn).
 
 pages() ->
-    ?assertMatch({200, #{<<"service">> := <<"Reception">>, <<"protocol">> := 1}}, begin {S, B} = get_("/health"), {S, json:decode(B)} end),
-    ?assertMatch({200, <<"<!doctype html>", _/binary>>}, get_("/")),
+    ?assertMatch({200, #{<<"service">> := <<"Reception">>, <<"protocol">> := 1, <<"version">> := <<"0.", _/binary>>}}, begin {S, B} = get_("/health"), {S, json:decode(B)} end),
+    {200, <<"<!doctype html>", _/binary>> = Page} = get_("/"),
+    ?assertNotEqual(nomatch, binary:match(Page, <<"Version ", (ba_reception_service:version())/binary>>)),
     ?assertEqual({404, <<"Not found">>}, get_("/other")),
     {Conn, _, _} = open("/reception/"), gun:close(Conn).
 

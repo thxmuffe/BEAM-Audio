@@ -78,7 +78,8 @@ def roles(neighbours):
     raise AssertionError(("no chain of three with a fourth neighbour in this graph", neighbours))
 
 
-def main():
+def main(product_env=None):
+    """product_env: a calibration provider's environment for every Device; without it the core only measures."""
     with socket.socket() as sock:
         sock.bind(("127.0.0.1", 0))
         port = sock.getsockname()[1]
@@ -90,6 +91,8 @@ def main():
     settings.write_text(f"{{runtime,#{{neighbour_target => 1,clock_reference => {{ntp,\"127.0.0.1\",{sntp.port}}}}}}}.\n")
     env = dict(os.environ, HOME=str(home), BA_CLI_HOME=str(home / "devices"), BA_DEFAULT_SETTINGS=str(settings),
                BA_AUDIO_ENGINE=str(home / "room_engine"), BA_TEST_ROOM=str(home / "room"))
+    env.pop("BA_EXTENSIONS", None)
+    env.update(product_env or {})
     (home / "devices").mkdir(mode=0o700)
 
     def run(*command, scalar=False, seat=None):
@@ -178,12 +181,15 @@ def main():
             assert sorted((p["output_device"], p["output_channel"]) for p in pairs) == \
                 sorted((ids[d], ch) for d in members for ch in (1, 2)), (name, "heard other outputs", pairs)
             assert all(abs(p["arrival_ms"] - travel(name, p)) < 1 for p in pairs), (name, pairs)
-        # Every path arrives equally late, so every playback offset is 0, and
-        # the starter applied its own from this round.
+        # Without a provider the core corrects nothing. With one, every path
+        # arrives equally late, so every playback offset is 0, and the starter
+        # applied its own from this round.
         held = call(first, "calibration_results")
+        if not product_env:
+            assert held["offsets"] == {} and held["applied"]["round"] is None and held["applied"]["ms"] == 0, held["applied"]
         offsets = {names[d]: ms for d, ms in held["offsets"].items()}
-        assert set(offsets) == members and all(abs(ms) < 1 for ms in offsets.values()), ("playback offsets", offsets)
-        assert held["applied"]["round"] == held["session"]["round"] and abs(held["applied"]["ms"]) < 1, ("applied correction", held["applied"])
+        assert not product_env or set(offsets) == members and all(abs(ms) < 1 for ms in offsets.values()), ("playback offsets", offsets)
+        assert not product_env or held["applied"]["round"] == held["session"]["round"] and abs(held["applied"]["ms"]) < 1, ("applied correction", held["applied"])
         print(f"PASS: round 1 calibrated {sorted(members)} with every path at {SIMULATED_MS} ms; "
               f"{refuser} refused and the rest of the Session took no part", flush=True)
 

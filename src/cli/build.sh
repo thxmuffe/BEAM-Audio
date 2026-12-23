@@ -9,4 +9,4 @@ mkdir -p "$ROOT/builds/CLI" "$ROOT/builds/intermediates/CLI/ModuleCache"
 bash "$ROOT/scripts/platforms/macOS/build-engine.sh"
 # The master settings every Device starts from (README: "Settings file").
 bash "$ROOT/scripts/device-settings.sh" "$ROOT/builds/CLI/device.config"
-printf 'Ready: %s/scripts/cli/beamaudio --help\n' "$ROOT"
+printf '%s\nReady: %s/scripts/cli/beamaudio --help\n' "$("$ROOT/scripts/cli/beamaudio" --version)" "$ROOT"

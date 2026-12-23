@@ -70,7 +70,8 @@ customizes DNS resolution only.
 ## Internet deployment
 
 `render.yaml` defines a **single** Docker web service and its
-`/health` check. The Dockerfile builds an Erlang release with rebar3.
+`/health` check. The start page, `/health` and the log show the version. A
+container has no Git history, so on Render it is the deployed commit, not 0.<commits>. The Dockerfile builds an Erlang release with rebar3.
 The Render service `beamaudio` builds `thxmuffe/BEAM-Audio` on `main` with
 root directory `services/reception`; this directory is the Docker
 context and holds the Dockerfile. Automatic deploys are disabled: deploy with

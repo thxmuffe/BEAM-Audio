@@ -153,8 +153,8 @@ accept_audio_control(Control,Desired,Id,Worker,S) ->
 handle_cast({calibration_result,Result},#{audio_profile := Profile}=S) ->
     Next=ba_session_audio:measured(Result,maps:get(calibration_peers,S,[]),Profile),
     erlang:send_after(30000,self(),{loudness_due,maps:get(round,Result)}),
-    {noreply,tell_loudness(false,S#{audio_profile := Next,loudness_due => maps:get(round,Result),
-                                    calibration_over => maps:get(round,Result)})};
+    {noreply,tell_loudness(false,solve(S#{audio_profile := Next,loudness_due => maps:get(round,Result),
+                                          calibration_over => maps:get(round,Result)}))};
 handle_cast({calibration_over,Id},S) -> {noreply,S#{calibration_over => Id}};
 %% The request outlives its round by up to an hour. One made before this Device
 %% joined still sets the volume, but its round was never this Device's to miss.
@@ -183,7 +183,8 @@ handle_cast({calibration_peer,Id,Author,Arrivals},#{audio_profile := Profile}=S)
     Round=proplists:get_value(Id,Rounds,#{}),
     Peers=lists:sublist([{Id,Round#{Author => Arrivals}}|proplists:delete(Id,Rounds)],4),
     Next=ba_session_audio:peer(Id,Author,Peers,Profile),
-    {noreply,tell_loudness(false,S#{calibration_peers => Peers,audio_profile := Next})};
+    Heard=S#{calibration_peers => Peers,audio_profile := Next},
+    {noreply,tell_loudness(false,case Next of Profile -> Heard;_ -> solve(Heard) end)};
 handle_cast(_,S) -> {noreply,S}.
 
 handle_info({published_state,_,Key,_},#{audio_worker := P}=S) when Key=:=audio_changed;Key=:=ba_exclusions_view ->
@@ -231,7 +232,20 @@ handle_info({'DOWN',_,process,P,_},#{audio_worker := P}=S) ->
     erlang:send_after(250,self(),audio_worker),
     Next=publish(maps:remove(audio_worker,S#{audio => #{},audio_diagnostics => #{}})),
     {noreply,publish_controls(ba_audio_controls:worker_down(maps:get(audio_controls,S,#{})),Next)};
+%% Last: any other message may be the calibration provider's answer.
+handle_info(Message,#{correction := {Round,Request},audio_profile := Profile}=S) ->
+    case ba_calibration_provider:answer(Message,Request) of
+        no_reply -> {noreply,S};
+        Offsets -> {noreply,(maps:remove(correction,S))#{audio_profile := ba_session_audio:corrected(Round,Offsets,Profile)}}
+    end;
 handle_info(_,S) -> {noreply,S}.
+
+%% Only the latest request counts: it holds every reading so far.
+solve(#{audio_profile := Profile}=S) ->
+    case ba_session_audio:unsolved(Profile) of
+        none -> S;
+        {Id,Round} -> S#{correction => {Id,ba_calibration_provider:request(Round)}}
+    end.
 
 changed(S) -> S#{revision := maps:get(revision,S)+1}.
 

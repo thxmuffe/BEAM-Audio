@@ -1,0 +1,7 @@
+%% The same `build` as BEAM Audio's own application, from the same script. A
+%% container is built without the rest of the checkout and so without it;
+%% there ba_reception_service:version/0 names the deployed commit.
+case file:script(filename:join(filename:dirname(SCRIPT),"../../../src/ba_device.app.src.script"),[{'CONFIG',CONFIG}]) of
+    {ok,Named} -> Named;
+    {error,enoent} -> CONFIG
+end.

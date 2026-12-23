@@ -8,6 +8,34 @@ documentation update. The rename commits also contain the calibration
 and response policy work below. No deployment was performed. Mixed CLI
 response tests preceded the rename. The rename checks are listed separately.
 
+## Version in every tool — 2026-12-23
+
+`beamaudio --version` works; before, it was an error. The compile step stores
+0.<commits> with the commit and build time it already kept in the application
+(`src/ba_device.app.src.script`), so packages carry it. The CLI's help and status, Monitor, the minimal web page, the snapshot
+(`version`) and the build scripts show it. AVOIN's number comes from its `scripts/version.py`.
+
+Reception shows it on its start page, in `/health` and in its log (unit tests
+passed). The MCP server reports it to its client; that ran only against
+stand-ins for the `mcp` package, which is not installed here. AVOIN.exe gets it
+as file properties; the resource has not been compiled. Reception was not deployed.
+
+## Phase 6 — calibration provider — 2026-12-23
+
+Working out delay corrections moved from `ba_session_calibration` to AVOIN. The
+core asks an optional process registered as `ba_calibration_provider`
+([contract](protocols/calibration.md#calibration-provider)). Without one, a
+Device takes part in rounds and measures, but corrects nothing by itself.
+`BA_EXTENSIONS` names applications to start beside the Device.
+
+A new round no longer clears the earlier correction while it waits for an
+answer. Before, the correction was 0 until another member had reported.
+
+Checks: the simulated-room calibration scenario passed without a provider and
+with AVOIN's. Unit tests: 598 in core with the same two failures as before
+([PLAN.md](PLAN.md)), 17 in AVOIN with none. The macOS release assembled. The iOS
+and Windows packages were not built, and no sound was played.
+
 ## Phase 6 — Strict for Basic — 2026-12-23
 
 Approve for me, Trust everyone and Inspect of another Device stay in BEAM

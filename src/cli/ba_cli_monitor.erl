@@ -350,7 +350,7 @@ render_session(Data,Color,Width,Layout,Details) ->
         || R <- lists:sublist([R || R <- Rows,not maps:get(<<"local">>,R,false)],16)],
     Spacer=case LocalRows of [] -> [];_ -> "\n" end,
     Rule=paint("90",lists:duplicate(Width,$-),Color),
-    [paint("1",fit(Name,Width),Color),"\nResponse time: ",Response,"\n",Error,graph_lines(Data),
+    [paint("1",fit(Name,Width),Color),"\nBEAM Audio ",safe(maps:get(<<"version">>,Data,<<"unknown">>)),"\nResponse time: ",Response,"\n",Error,graph_lines(Data),
      session_activity(Session,Color),"\n",case Color of true -> " ";false -> [] end,table_header(Layout,Color),"\n",Rule,"\n",
      LocalRows,Spacer,OtherRows,recent_lines(Data,Width,Color)].
 

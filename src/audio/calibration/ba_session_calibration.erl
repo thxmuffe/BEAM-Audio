@@ -23,7 +23,7 @@
 -behaviour(gen_server).
 -behaviour(ba_gossip_owners).
 -export([gossip_topic/1,gossip_event/1]).
--export([start/1,receive_record/3,start_link/1,results/0,offsets/1,loudness/3,correction/1,reference/1,with_peers/1]).
+-export([start/1,receive_record/3,start_link/1,results/0,distances/1,loudness/3,reference/1,with_peers/1]).
 -ifdef(TEST).
 -export([unanswered/2,plan/2,wait/2]).
 -endif.
@@ -464,96 +464,22 @@ reference(Results) ->
 %% The round lists under peers what each other member's microphone heard, as
 %% far as their matching records have reached this Device. The map is null, or
 %% the earlier round that still places the Devices (ba_session_audio:remap/2).
+%% offsets comes from the calibration provider; empty without one.
 results() ->
     {Session,Map}=try gen_server:call(ba_session_scope:ref(ba_session_device_handler),calibration_result,2000)
                   catch exit:_ -> {null,null} end,
     Round=with_peers(Session),
     #{local => read_local(),session => Round,map => with_peers(Map),
-      offsets => case Round of null -> #{}; _ -> offsets(Round) end,
+      offsets => case Round of null -> #{}; _ -> ba_calibration_provider:solve(Round) end,
       applied => ba_session_audio:settings()}.
 
-%% Output timing from a round. Each arrival is t = out + d/c + in: when the
-%% output really played after its scheduled Session time, the sound's travel
-%% and the microphone's own delay. Only onboard outputs (next to their own
-%% Device's microphone) are taken to be at their Device. Two Devices that both
-%% play onboard and record give their distance with every latency cancelled,
-%% d/c = (t_AB + t_BA - t_AA - t_BB)/2. Onboard outputs and the distances give
-%% each onboard output's lateness and each microphone's delay, by medians so
-%% one wrong reading does not move the others. The distances also place the
-%% microphones (classical scaling). A separate speaker (Bluetooth, a wired
-%% speaker) is assumed only to be within ?SPEAKER_M of them: its position and
-%% lateness are fitted together from what every microphone heard, which needs
-%% at least 4 microphones apart from each other. With fewer, its lateness is
-%% only known to lie in a range. Devices on one computer that play through the
-%% same separate speaker get one value (one_speaker/5).
-%%
-%% Returns, per Device, the lateness in ms of its playback output (channel 1,
-%% the route normal audio uses) relative to the median Device that was solved
-%% (or its measured onboard reference when every playback output is a range):
-%% a number, what that Device's output_correction should be, or #{min, max,
-%% estimate} when unresolved: the estimate takes the speaker to be ?LIKELY_M from
-%% the nearest microphone, as in a room, and is applied instead; it is off by
-%% 2.9 ms per metre that is wrong. A Device absent from the map was not heard well enough.
--define(SPEAKER_M,15.0).
--define(LIKELY_M,2.5).
 -define(MS_PER_M,(1000/343.0)).
 -define(NEAR_MS,(0.5*?MS_PER_M)).
-offsets(#{pairs := _,peers := _}=Round) ->
-    {Obs,Slots,Ref,Dist}=distances(Round),
-    Devices=lists:usort([D || {D,_,_} <- maps:values(Slots)]),
-    Travel=fun(D,M) when D=:=M -> {ok,0.0}; (D,M) -> maps:find({D,M},Dist) end,
-    Onboard=[{S,M,A-X} || {S,M,A} <- Obs,{D,_,true} <- [maps:get(S,Slots)],{ok,X} <- [Travel(D,M)]],
-    {Out,In}=solve(Onboard,20),
-    Pos=place(lists:usort([M || {_,M,_} <- Obs]),Dist),
-    Late=fun(S) ->
-        case maps:get(S,Slots) of
-            {_,_,true} -> maps:find(S,Out);
-            {_,_,false} -> speaker([{P,A-I} || {S1,M,A} <- Obs,S1=:=S,{ok,P} <- [maps:find(M,Pos)],{ok,I} <- [maps:find(M,In)]])
-        end
-    end,
-    Alone=[{D,S,L} || D <- Devices,S := {D1,1,_} <- Slots,D1=:=D,L <- [Late(S)],L=/=error],
-    Playback=[{D,together([L || {E,S1,L} <- Alone,E=:=D orelse one_speaker({D,S},{E,S1},Obs,Slots,Dist)])} || {D,S,_} <- Alone],
-    Reference=case [L || {_,{ok,L}} <- Playback] of
-        %% External defaults may all be ranges (e.g. native and Web sharing
-        %% Bluetooth). Secondary onboard outputs still anchor the same round;
-        %% do not discard its corrections or keep a stale saved correction.
-        [] -> [L || S <- maps:values(Ref),{ok,L} <- [maps:find(S,Out)]];
-        Solved -> Solved
-    end,
-    case Reference of
-        [] -> #{};
-        _ ->
-            Mid=median(Reference),
-            maps:from_list([{D,case L of {ok,V} -> round1(V-Mid); {range,Lo,Hi} -> #{min => round1(Lo-Mid),max => round1(Hi-Mid),estimate => round1(max(Lo,Hi-?LIKELY_M*?MS_PER_M)-Mid)} end}
-                            || {D,L} <- Playback])
-    end;
-offsets(_) -> #{}.
-
-%% Whether two Devices' outputs are one separate speaker: the Devices are on
-%% one computer, and every microphone, one elsewhere included, hears the two
-%% outputs the same time apart, so they come from one place. A Bluetooth
-%% speaker's delay can change between their sweeps (31 ms seen), but both play
-%% through it at once, so different corrections would sound as an echo.
-one_speaker({D,S},{E,T},Obs,Slots,Dist) ->
-    case {maps:get(S,Slots),maps:get(T,Slots),maps:get({D,E},Dist,infinity)<?NEAR_MS} of
-        {{_,_,false},{_,_,false},true} ->
-            Apart=[{M,A-B} || {S1,M,A} <- Obs,S1=:=S,{T1,M1,B} <- Obs,T1=:=T,M1=:=M],
-            Mid=case Apart of [] -> 0; _ -> median([X || {_,X} <- Apart]) end,
-            Agree=[M || {M,X} <- Apart,abs(X-Mid)=<1.5],
-            length(Agree)>=2 andalso 2*length(Agree)>length(Apart)
-                andalso lists:any(fun(M) -> maps:get({D,M},Dist,0)>=?NEAR_MS end,Agree);
-        _ -> false
-    end.
-%% One lateness from the readings of one speaker: placed ones before ranges.
-together(Ls) ->
-    Mean=fun(Vs) -> lists:sum(Vs)/length(Vs) end,
-    case [V || {ok,V} <- Ls] of
-        [] -> {range,Mean([Lo || {range,Lo,_} <- Ls]),Mean([Hi || {range,_,Hi} <- Ls])};
-        Placed -> {ok,Mean(Placed)}
-    end.
 
 %% What every microphone heard, the outputs by slot, each Device's first
-%% onboard output, and the two-way distances (ms of travel).
+%% onboard output, and the two-way distances (ms of travel): two Devices that
+%% both play onboard and record give theirs with every latency cancelled,
+%% d/c = (t_AB + t_BA - t_AA - t_BB)/2.
 distances(#{pairs := Own,peers := Peers}=Round) ->
     Self=maps:get(device,Round),
     Obs=[{S,Self,A} || #{slot := S,arrival_ms := A}=P <- Own,maps:get(detected,P,false)]++
@@ -594,7 +520,7 @@ loudness(Round,Levels,Volumes) ->
              || {S,Db} <- lists:sort(maps:to_list(Out)),{D,Ch,_} <- [maps:get(S,Slots)],V <- [maps:get(D,Volumes,[])]]
     end.
 
-%% The same fit as solve/2 with averages: on few readings medians can stop
+%% Fits out(slot) + in(microphone) by alternating averages: on few readings medians can stop
 %% short of the answer, and a level has no reflection's outlier to resist.
 average(Rows,N,In) ->
     Mean=fun(KVs) -> maps:map(fun(_,Vs) -> lists:sum(Vs)/length(Vs) end,
@@ -623,135 +549,10 @@ volumes(Format) ->
     lists:append([lists:duplicate(N,case V>=0 of true -> round(V*100); false -> null end)
                   || #{channels := N,volume := V} <- maps:get(outputs,Format,[])]).
 
-%% r = out(slot) + in(microphone), alternating medians from in = 0.
-solve(R,0) -> solve_out(R,#{});
-solve(R,N) ->
-    {Out,_}=solve(R,N-1),
-    In=group([{M,X-maps:get(S,Out,0.0)} || {S,M,X} <- R]),
-    solve_out(R,In).
-solve_out(R,In) -> {group([{S,X-maps:get(M,In,0.0)} || {S,M,X} <- R]),In}.
-group(KVs) -> maps:map(fun(_,Vs) -> median(Vs) end,maps:groups_from_list(fun({K,_}) -> K end,fun({_,V}) -> V end,KVs)).
 median(Vs) ->
     L=lists:sort(Vs),N=length(L),
     case N rem 2 of 1 -> lists:nth(N div 2+1,L); 0 -> (lists:nth(N div 2,L)+lists:nth(N div 2+1,L))/2 end.
 round1(X) -> round(X*10)/10.
-
-%% Microphone positions in metres from the two-way distances (ms of travel),
-%% by classical scaling; a missing distance is the shortest path through
-%% others. Microphones without any distance are left out.
-place(Mics,Dist) ->
-    Known=[M || M <- Mics,lists:any(fun(N) -> is_map_key({M,N},Dist) end,Mics)],
-    N=length(Known),
-    case N of
-        0 -> #{};
-        _ ->
-            Ix=lists:zip(lists:seq(1,N),Known),
-            D0=#{{I,J} => case I=:=J of true -> 0.0; false -> maps:get({A,B},Dist,infinity) end || {I,A} <- Ix,{J,B} <- Ix},
-            D=lists:foldl(fun(K,Acc) -> maps:map(fun({I,J},V) -> min_path(V,maps:get({I,K},Acc),maps:get({K,J},Acc)) end,Acc) end,D0,lists:seq(1,N)),
-            M=[[case maps:get({I,J},D) of infinity -> 0.0; V -> -0.5*sq(V/?MS_PER_M) end || J <- lists:seq(1,N)] || I <- lists:seq(1,N)],
-            B=centre(M),
-            Coords=eigen(B,3),
-            maps:from_list([{A,[lists:nth(I,V) || V <- Coords]} || {I,A} <- Ix])
-    end.
-min_path(V,infinity,_) -> V;
-min_path(V,_,infinity) -> V;
-min_path(infinity,A,B) -> A+B;
-min_path(V,A,B) -> min(V,A+B).
-sq(X) -> X*X.
-centre(M) ->
-    N=length(M),Rows=[lists:sum(R)/N || R <- M],All=lists:sum(Rows)/N,Cols=Rows,
-    [[X-RI-CJ+All || {X,CJ} <- lists:zip(R,Cols)] || {R,RI} <- lists:zip(M,Rows)].
-%% The K leading axes of a symmetric matrix, each scaled by the square root of
-%% its eigenvalue (power iteration with deflation).
-eigen(_,0) -> [];
-eigen(B,K) ->
-    N=length(B),
-    V0=[1.0+0.1*I || I <- lists:seq(1,N)],
-    V=lists:foldl(fun(_,V) -> unit(mul(B,V)) end,unit(V0),lists:seq(1,200)),
-    L=dot(V,mul(B,V)),
-    Axis=[X*math:sqrt(max(0.0,L)) || X <- V],
-    [Axis|eigen([[Bij-L*Vi*Vj || {Bij,Vj} <- lists:zip(Row,V)] || {Row,Vi} <- lists:zip(B,V)],K-1)].
-mul(B,V) -> [dot(Row,V) || Row <- B].
-dot(A,B) -> lists:sum([X*Y || {X,Y} <- lists:zip(A,B)]).
-unit(V) -> case math:sqrt(dot(V,V)) of N when N > 1.0e-12 -> [X/N || X <- V]; _ -> V end.
-
-%% A separate speaker's lateness from microphones at known positions: r =
-%% out + |p - m|/c, fitted for p and out (damped Gauss-Newton from several
-%% starts, p within ?SPEAKER_M of the microphones). It needs 4 microphones at
-%% least 0.3 m apart; otherwise only d >= 0 and d =< ?SPEAKER_M bound it.
-%% A reading that does not fit the others (a reflection, detected instead of
-%% the direct sound, arrives late) is left out: in a fit, one more than 3 ms
-%% off; in a range, the latest while the readings span more than ?SPEAKER_M.
-speaker(Rows) when Rows=:=[] -> error;
-speaker(Rows) ->
-    Ps=distinct([P || {P,_} <- Rows]),
-    case length(Ps) >= 4 of
-        false -> range(Rows);
-        true ->
-            C=[lists:sum([lists:nth(K,P) || P <- Ps])/length(Ps) || K <- [1,2,3]],
-            Starts=[add(C,Off) || Off <- [[0,0,0],[4,0,0],[-4,0,0],[0,4,0],[0,-4,0],[0,0,3],[0,0,-3]]],
-            {_,P,O}=lists:min([fit_speaker(Rows,S0) || S0 <- Starts]),
-            {Worst,Row}=lists:max([{abs(R-O-math:sqrt(dot(sub(P,M),sub(P,M)))*?MS_PER_M),Row} || {M,R}=Row <- Rows]),
-            if
-                Worst > 3.0 -> speaker(Rows--[Row]);
-                true -> case math:sqrt(dot(sub(P,C),sub(P,C))) =< ?SPEAKER_M of true -> {ok,O}; false -> range(Rows) end
-            end
-    end.
-range(Rows) ->
-    {Lo,Hi}={lists:max([R || {_,R} <- Rows])-?SPEAKER_M*?MS_PER_M,lists:min([R || {_,R} <- Rows])},
-    case Lo > Hi of
-        true -> {_,Late}=lists:max([{R,Row} || {_,R}=Row <- Rows]),range(Rows--[Late]);
-        false -> {range,Lo,Hi}
-    end.
-distinct(Ps) -> lists:foldl(fun(P,Acc) -> case lists:any(fun(Q) -> dot(sub(P,Q),sub(P,Q)) < 0.09 end,Acc) of true -> Acc; false -> [P|Acc] end end,[],Ps).
-add(A,B) -> [X+Y || {X,Y} <- lists:zip(A,B)].
-sub(A,B) -> [X-Y || {X,Y} <- lists:zip(A,B)].
-fit_speaker(Rows,P0) ->
-    O0=lists:min([R-math:sqrt(dot(sub(P0,M),sub(P0,M)))*?MS_PER_M || {M,R} <- Rows]),
-    step(Rows,P0,O0,1.0e-3,60).
-sse(Rows,P,O) -> lists:sum([sq(R-O-math:sqrt(dot(sub(P,M),sub(P,M)))*?MS_PER_M) || {M,R} <- Rows]).
-step(Rows,P,O,_,0) -> {sse(Rows,P,O),P,O};
-step(Rows,P,O,Lambda,N) ->
-    Js=[begin Dv=sub(P,M),Dn=max(1.0e-6,math:sqrt(dot(Dv,Dv))),
-              {[X/Dn*?MS_PER_M || X <- Dv]++[1.0],R-O-Dn*?MS_PER_M} end || {M,R} <- Rows],
-    JtJ=[[lists:sum([lists:nth(I,J)*lists:nth(K,J) || {J,_} <- Js])+case I=:=K of true -> Lambda; false -> 0.0 end || K <- [1,2,3,4]] || I <- [1,2,3,4]],
-    Jtr=[lists:sum([lists:nth(I,J)*E || {J,E} <- Js]) || I <- [1,2,3,4]],
-    case linsolve(JtJ,Jtr) of
-        error -> {sse(Rows,P,O),P,O};
-        [Dx,Dy,Dz,Do] ->
-            P1=add(P,[Dx,Dy,Dz]),O1=O+Do,
-            case sse(Rows,P1,O1) < sse(Rows,P,O) of
-                true -> step(Rows,P1,O1,Lambda/3,N-1);
-                false -> step(Rows,P,O,Lambda*4,N-1)
-            end
-    end.
-%% Gaussian elimination with partial pivoting.
-linsolve(A,B) ->
-    Rows=[R++[X] || {R,X} <- lists:zip(A,B)],
-    try back(elim(Rows)) catch throw:singular -> error end.
-elim([]) -> [];
-elim(Rows) ->
-    [P|Rest]=lists:sort(fun([X|_],[Y|_]) -> abs(X) >= abs(Y) end,Rows),
-    [H|_]=P,
-    abs(H) < 1.0e-12 andalso throw(singular),
-    Reduced=[[Y-X*Q/H || {X,Y} <- lists:zip(tl(P),tl(R))] || [Q|_]=R <- Rest],
-    [P|elim(Reduced)].
-back([]) -> [];
-back([[H|Row]|Rest]) ->
-    Xs=back(Rest),
-    {Coef,[C]}=lists:split(length(Row)-1,Row),
-    [(C-dot(Coef,Xs))/H|Xs].
-
-%% After a round, this Device corrects its own playback output by what the
-%% round measured for it; repeated as other members' readings arrive. The
-%% measurement ignores the correction already applied, so each value replaces
-%% the last one instead of adding to it.
-correction({Result,_}=Input) ->
-    case maps:find(maps:get(device,Result),offsets(with_peers(Input))) of
-        {ok,#{estimate := Ms}} when abs(Ms)=<500 -> {ok,Ms};
-        {ok,Ms} when is_number(Ms),abs(Ms)=<500 -> {ok,Ms};
-        _ -> unknown
-    end.
 
 %% A member that failed the round played nothing: its slots are silence,
 %% so none of them counts as heard, here or in what other members heard.

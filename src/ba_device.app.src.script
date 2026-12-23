@@ -1,13 +1,19 @@
-%% Names this build in the application environment, so Devices can show which
-%% code they run (ba_connection_map:build/0): commit, "+" when files were
-%% changed since, and the build time in UTC. "unknown" without git.
+%% Names this build in the application environment, so every tool and app can show
+%% which code it runs (beamaudio --version, ba_connection_map:build/0): the version
+%% 0.<commits>, the commit, "+" when files were changed since, and the build time
+%% in UTC. The number needs the full Git history; "unknown" without git.
 [{application,Name,Keys}]=CONFIG,
 Git=fun(Args) -> string:trim(os:cmd("git "++Args)) end,
 Commit=case Git("rev-parse --short=7 HEAD") of
     [_,_,_,_,_,_,_|_]=Hash when length(Hash)=<12 -> Hash++case Git("status --porcelain --untracked-files=no") of "" -> ""; _ -> "+" end;
     _ -> "unknown"
 end,
+Count=Git("rev-list --count HEAD"),
+Number=case re:run(Count,"^[0-9]+$",[{capture,none}])=:=match andalso Git("rev-parse --is-shallow-repository")=:="false" of
+    true -> "0."++Count;
+    false -> "development"
+end,
 {{Y,Mo,D},{H,Mi,_}}=calendar:universal_time(),
-Build=lists:flatten(io_lib:format("~s ~4..0B-~2..0B-~2..0B ~2..0B:~2..0B",[Commit,Y,Mo,D,H,Mi])),
+Build=lists:flatten(io_lib:format("~s (~s) ~4..0B-~2..0B-~2..0B ~2..0B:~2..0B",[Number,Commit,Y,Mo,D,H,Mi])),
 {env,Env}=lists:keyfind(env,1,Keys),
 [{application,Name,lists:keystore(env,1,Keys,{env,[{build,Build}|Env]})}].

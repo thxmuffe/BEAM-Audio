@@ -33,6 +33,24 @@ An on-air request sent right after joining never reached the grant holder in
 two local CLI Devices, also at `f5ee966`. Six seconds later it did. The web UI
 asks only once per Session, so such a Device would keep waiting.
 
+### Version, always in view
+
+Decided by the owner, 2026-12-23. Every tool and app shows its version clearly;
+this is part of making the system transparent. The number stays 0.<commits> and
+may become 1 when release is near. BEAM Audio counts its own commits and AVOIN
+counts both repositories'.
+
+The version is for people to read. By default nothing decides on it: a Device
+answers a message or it does not, and why does not matter. Messages stay
+backward compatible, and Devices comply voluntarily. A Session that asks for a
+minimum version is a possible later option, not planned work.
+
+Two gaps remain. Reception on Render shows the deployed commit, not 0.<commits>,
+because its container has no Git history. An iPhone build started in Xcode has
+0.1.0 in iOS Settings; its Home page is right.
+
+Check on Windows that AVOIN.exe builds and its file properties show the version.
+
 The master `device.config` sets Custom with both automation switches on. The
 apps bundle it, and AVOIN's Basic build adds Strict to its own copy. The
 owner's saved Session is in `device.local.config`, which Git ignores. Builds

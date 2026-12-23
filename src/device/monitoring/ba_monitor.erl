@@ -63,7 +63,7 @@ snapshot(#{metrics := Metrics}=Options) when is_boolean(Metrics) ->
     end,
     Devices=[maps:merge(named(Row#{privileges => maps:get(Id,Privileges,[])}),maps:get(Id,Reports,#{}))
         || #{id := Id}=Row <- Rows],
-    Base=#{session => Session,device => Self,clock => maps:get(clock,Local),devices => Devices,
+    Base=#{version => maps:get(version,Local),session => Session,device => Self,clock => maps:get(clock,Local),devices => Devices,
       recent_gossip => ba_gossip_heard:recent_trace(),gossip_stats => ba_gossip_heard:trace_stats(),gossip_transport => ba_gossip_heard:transport_stats(),
       state => maps:get(state,Session),observed_at_ms => erlang:system_time(millisecond)},
     maps:merge(Base,Graph).

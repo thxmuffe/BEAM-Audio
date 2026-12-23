@@ -42,6 +42,9 @@ is required. Talk to the assistant in the MCP client. The native AVOIN
 app handles `/ai` separately. The Device refuses to gossip those commands.
 Never put credentials in Session Chat.
 
+The client gets the BEAM Audio version as the server's version;
+`avoin-mcp --version` prints it.
+
 ## Authority and data
 
 - Discovery returns open Session names and IDs, responding Device names and

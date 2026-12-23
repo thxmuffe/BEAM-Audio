@@ -34,7 +34,7 @@ case "$PLATFORM" in
     python "$ROOT/scripts/platforms/Windows/build-engine.py"
     cli_settings
     chmod +x "$ROOT"/aliases/*
-    echo "BEAM Audio build complete: windows. Artifacts: $ROOT/builds"
+    echo "$(bash "$ROOT/scripts/cli/beamaudio" --version) build complete: windows. Artifacts: $ROOT/builds"
     exit 0 ;;
 esac
 case "$PLATFORM" in
@@ -78,7 +78,7 @@ fi
 python3 "$ROOT/scripts/place-elixir-runtime.py"
 if [ "$TARGET" != ios ]; then (cd "$ROOT/src/webapp" && rebar3 compile); fi
 if [ "$PLATFORM" = Linux ]; then
-  echo "BEAM Audio build complete: linux. Artifacts: $ROOT/builds"
+  echo "$(bash "$ROOT/scripts/cli/beamaudio" --version) build complete: linux. Artifacts: $ROOT/builds"
   exit 0
 fi
 if [ "$TARGET" = all ] || [ "$TARGET" = mac ]; then
@@ -90,4 +90,4 @@ if [ "$TARGET" = all ] || [ "$TARGET" = ios ]; then
   python3 "$ROOT/scripts/platforms/iOS/prepare-runtime.py" --target device
 fi
 chmod +x "$ROOT"/aliases/*
-echo "BEAM Audio build complete: $TARGET. Artifacts: $ROOT/builds"
+echo "$(bash "$ROOT/scripts/cli/beamaudio" --version) build complete: $TARGET. Artifacts: $ROOT/builds"

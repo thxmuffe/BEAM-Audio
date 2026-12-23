@@ -16,7 +16,8 @@ init(Req, Opts) ->
             %% also keeps this idle timeout from closing it.
             {cowboy_websocket, Req, Opts, #{idle_timeout => 180000, max_frame_size => ?MAX_FRAME}};
         {<<"GET">>, [<<"health">>]} ->
-            reply(200, <<"application/json">>, json:encode(#{service => <<"Reception">>, protocol => 1}), Req, Opts);
+            reply(200, <<"application/json">>, json:encode(#{service => <<"Reception">>, protocol => 1,
+                version => ba_reception_service:version()}), Req, Opts);
         {<<"GET">>, []} ->
             reply(200, <<"text/html">>, page(), Req, Opts);
         _ -> reply(404, <<"text/plain">>, <<"Not found">>, Req, Opts)
@@ -84,11 +85,12 @@ close(Reason, S) -> {[{close, 1008, Reason}], S}.
 now_s() -> erlang:monotonic_time(second).
 
 page() ->
-    <<"""
+    [<<"""
     <!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width">
     <title>BEAM Audio Reception</title><body style="font:18px system-ui;max-width:44rem;margin:4rem auto;padding:1rem">
     <h1>BEAM Audio Reception</h1><p>Reception authenticates Devices, introduces them and routes messages over their open WebSocket connections.</p>
     <p>In your app, set Reception’s WebSocket address (this origin with <code>/reception</code>),
     create a Session and share its invitation. Choose <strong>Join a Session</strong> in AVOIN and paste an invitation to join.</p>
-    <p>Your Device controls its participation, audio and computing capacity. Reception introduces Devices; it does not carry audio or control their resources.</p></body></html>
-    """/utf8>>.
+    <p>Your Device controls its participation, audio and computing capacity. Reception introduces Devices; it does not carry audio or control their resources.</p>
+    <p>Version
+    """/utf8>>, " ", ba_reception_service:version(), "</p></body></html>"].

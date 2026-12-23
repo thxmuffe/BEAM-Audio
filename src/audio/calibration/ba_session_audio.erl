@@ -1,7 +1,7 @@
 %% This Device's contribution to one Session. The Session Device handler
 %% owns it. A tab ID can change on rejoin, so disk uses the invitation ID.
 -module(ba_session_audio).
--export([open/0,measured/3,peer/4,result/1,map_result/1,configure/2,alignment/0,settings/0]).
+-export([open/0,measured/3,peer/4,unsolved/1,corrected/3,result/1,map_result/1,configure/2,alignment/0,settings/0]).
 -export([valid/1,valid_loudness/1,arrivals/1,loudness/1,unmeasured/2]).
 -ifdef(TEST).
 -export([load/2,save/1,remap/2,announcement/1,loudness_announcement/1]).
@@ -49,12 +49,14 @@ save(#{session := Session}=Profile) ->
             end
     end.
 
-%% The latest round sets this Device's timing. The map, where everything is, is
+%% The latest round sets this Device's timing, once the calibration provider has
+%% answered (corrected/3); until then the earlier correction applies. The map, where everything is, is
 %% the last round that measured at least the Devices the one before did, of those
 %% still here: a partial round must not lose their places (remap/2).
 measured(#{device := Self}=Result,Peers,#{device := Self}=Old) ->
-    Profile=(maps:with([session,device,role,position],Old))#{measurement => portable(Result),map => map(Old)},
-    Next=align(remap(present(),heard(Peers,Profile))),
+    Profile=(maps:with([session,device,role,position,alignment],Old))#{
+        alignment_round => aligned_round(Old),measurement => portable(Result),map => map(Old)},
+    Next=remap(present(),heard(Peers,Profile)),
     save(Next),
     activate(Next),
     announce(Next),
@@ -64,11 +66,10 @@ peer(Id,Author,Peers,#{measurement := #{round := Id,pairs := Pairs}}=Profile) ->
     case lists:any(fun(#{output_device := D}) -> D=:=Author end,Pairs) of
         false -> Profile;
         true ->
-            case align(remap(present(),heard(Peers,Profile))) of
+            case remap(present(),heard(Peers,Profile)) of
                 Profile -> Profile;
                 Next ->
                     save(Next),
-                    [activate(Next) || maps:get(alignment,Next,0)=/=maps:get(alignment,Profile,0)],
                     [announce(Next) || maps:with([measurement],map(Next))=/=maps:with([measurement],map(Profile))],
                     Next
             end
@@ -98,26 +99,38 @@ mapped(#{measurement := _}=Map) -> [D || D := [_|_] <- maps:get(heard,Map,#{})];
 mapped(_) -> [].
 present() -> maps:get(participants,ba_session:published_status(),[]).
 
-%% Sweeps bypass correction. Subtract the hardware baseline once, so the
-%% sum actually applied is the measured offset, even after repeated reports.
-align(#{measurement := #{round := Id}=Result,heard := All}=Profile) ->
+%% The round for the calibration provider: none until another member has said
+%% what it heard. Alone, this Device cannot know its timing against the others.
+unsolved(#{measurement := #{round := Id}=Result,heard := All}) ->
     Members=lists:usort([D || #{output_device := D} <- maps:get(pairs,Result)]),
     Heard=maps:with(Members--[maps:get(device,Result)],All),
     case lists:any(fun(A) -> is_list(A) andalso A=/=[] end,maps:values(Heard)) of
-        false -> Profile;
-        true ->
-            try ba_session_calibration:correction({Result,#{Id => Heard}}) of
-                {ok,Ms} -> Profile#{alignment => Ms-ba_audio_engine:output_correction_ms()};
-                unknown -> Profile
-            catch error:Reason ->
-                logger:warning("Cannot calculate Session alignment: ~p",[Reason]),Profile
-            end
-    end.
+        false -> none;
+        true -> {Id,ba_session_calibration:with_peers({Result,#{Id => Heard}})}
+    end;
+unsolved(_) -> none.
+
+%% Sweeps bypass correction. Subtract the hardware baseline once, so the
+%% sum actually applied is the measured offset, even after repeated reports.
+corrected(Id,Offsets,#{device := Self,measurement := #{round := Id}}=Profile) ->
+    case ba_calibration_provider:correction(Self,Offsets) of
+        {ok,Ms} ->
+            Next=Profile#{alignment => Ms-ba_audio_engine:output_correction_ms(),alignment_round => Id},
+            _=save(Next),
+            activate(Next),
+            Next;
+        unknown -> Profile
+    end;
+corrected(_,_,Profile) -> Profile.
+
+%% A profile saved before alignment_round had it from its latest round.
+aligned_round(#{alignment_round := Id}) -> Id;
+aligned_round(#{alignment := _,measurement := #{round := Id}}) -> Id;
+aligned_round(_) -> null.
 
 activate(Profile) ->
     Ms=maps:get(alignment,Profile,0),
-    Round=case Profile of #{alignment := _,measurement := #{round := Id}} -> Id;_ -> null end,
-    ok=ba_published_state:publish(ba_session_alignment,#{ms => Ms,round => Round}),
+    ok=ba_published_state:publish(ba_session_alignment,#{ms => Ms,round => aligned_round(Profile)}),
     case ba_session_scope:whereis(ba_audio_engine) of
         undefined -> ok;
         Pid -> gen_server:cast(Pid,{session_alignment,Ms})

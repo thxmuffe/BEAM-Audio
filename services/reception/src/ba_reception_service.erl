@@ -4,12 +4,20 @@
 -behaviour(application).
 -behaviour(supervisor).
 -export([start/2, stop/1, init/1]).
--export([turn_credentials/1]).
+-export([turn_credentials/1, version/0]).
 
 start(_, _) ->
     application:set_env(reception, turn, turn(os:getenv("BA_TURN_SECRET"))),
     supervisor:start_link({local, ?MODULE}, ?MODULE, []).
 stop(_) -> ok.
+
+%% What runs here. Render names the commit it deployed.
+version() ->
+    case {application:get_env(reception, build), os:getenv("RENDER_GIT_COMMIT")} of
+        {{ok, Build}, _} -> unicode:characters_to_binary(Build);
+        {undefined, [_, _, _, _, _, _, _ | _] = Commit} -> iolist_to_binary(["commit ", lists:sublist(Commit, 7)]);
+        _ -> <<"unknown">>
+    end.
 
 %% rest_for_one: a restarted relay has lost its routes, so every connection
 %% closes too; Devices reconnect and announce themselves again.
@@ -22,7 +30,7 @@ init([]) ->
         #{socket_opts => [{ip, Ip}, {port, Port}, {send_timeout, 5000}, {send_timeout_close, true}, {keepalive, true}],
           connection_type => supervisor, num_acceptors => 100, max_connections => 16384},
         cowboy_clear, #{connection_type => supervisor, env => #{dispatch => Dispatch}}),
-    logger:notice("Reception: ws://~s:~b/reception", [inet:ntoa(Ip), Port]),
+    logger:notice("BEAM Audio Reception ~ts: ws://~s:~b/reception", [version(), inet:ntoa(Ip), Port]),
     {ok, {#{strategy => rest_for_one},
           [#{id => ba_reception_sessions, start => {ba_reception_sessions, start_link, []}}, Listener]}}.
 

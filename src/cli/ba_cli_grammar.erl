@@ -182,4 +182,5 @@ help() ->
     "  beamaudio devices 5              run 5 numbered Devices (0 stops them)\n\n"
     "Options many verbs take:\n"
     "  --json  --yes  --timeout 30s  --select /REGEX/ (Devices by name)\n"
+    "`beamaudio --version` prints this BEAM Audio's version.\n"
     "`beamaudio help VERB` lists that verb's options.\n\n".

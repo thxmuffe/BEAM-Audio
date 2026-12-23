@@ -32,6 +32,7 @@ async def check(env, url):
     params = StdioServerParameters(command=str(ROOT / "aliases/avoin-mcp"),
                                    args=["--devicename", "Host"], env={"BA_CLI_HOME": env["BA_CLI_HOME"]})
     async with Client(params) as client:
+        assert f"BEAM Audio {client.server_info.version}" == cli("--version")
         async def tool(name, **args):
             response = await client.call_tool(name, args)
             assert not response.is_error, response.content

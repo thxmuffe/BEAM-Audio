@@ -102,6 +102,7 @@ function render(){
  renderRequests();
  setText($('device'),state.device_name||'BEAM Audio');
  setText($('status'),[state.session?.name,deviceStatus(state,online)].filter(Boolean).join(' · '));
+ setText($('app-version'),state.version?`BEAM Audio ${state.version}`:'');
  if(page==='share')renderShare({state,online,active:!!session(current)?.joined});
 }
 function receive(ev){

@@ -16,6 +16,8 @@ jobs:
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0  # the version counts commits
       - run: bash scripts/platforms/Linux/toolchain.sh
       - run: bash build.sh linux
       - run: python3 scripts/package-core.py common
@@ -42,6 +44,8 @@ jobs:
         shell: bash
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0  # the version counts commits
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'

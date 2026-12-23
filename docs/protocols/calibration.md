@@ -44,8 +44,9 @@ audio leaves the separate calibration permissions in effect.
    and sends `{detected, total, clipped, arrivals}`. A speaker-only member
    sends zero counts and an empty arrivals list. It keeps its previous
    local measurement. Two-way ranging requires recordings at both ends.
-7. **Solve.** Every member uses the same arrivals, so each gets the same
-   answer:
+7. **Solve.** This step needs a [calibration provider](#calibration-provider).
+   Without one the round ends with the measurements. Every member uses the same
+   arrivals, so the same provider gives each the same answer. AVOIN's does this:
    - two Devices that both play onboard and record give their distance, with
      every latency cancelled;
    - each output's lateness and each microphone's delay follow from that;
@@ -66,6 +67,36 @@ audio leaves the separate calibration permissions in effect.
 | Each member | `{detected, …, arrivals}` or `{failed}` | its neighbours |
 | Starter | `calibration_volume` `{round, volume}` | the whole Session, kept for an hour |
 | Each member | `loudness` `{round, levels, volumes}` | the whole Session |
+
+## Calibration provider
+
+BEAM Audio runs the round, asks for consent, measures, and checks, applies and
+saves a correction. Working out the correction belongs to an optional process
+that anyone can write. Code:
+[ba_calibration_provider](../../src/audio/calibration/ba_calibration_provider.erl).
+
+- **Address:** an OTP process registered locally as `ba_calibration_provider`,
+  one per Device. It belongs to its own application and supervisor, so its
+  crashes never restart audio.
+- **Start:** a release starts the application, or its name is in
+  `BA_EXTENSIONS` with the application on the code path (for example `ERL_LIBS`).
+- **Request:** the `gen_server` call `{calibration,1,Round}`. The number is the
+  contract version. `Round` is a map: `round`, `device` (the measuring Device),
+  `pairs` (what its microphone heard) and `peers` (`[#{device, pairs}]`, what the
+  others heard). A pair has `slot`, `output_device`, `output_channel`, `onboard`,
+  `bluetooth`, `arrival_ms` after the scheduled Session time and `ir_snr_db`.
+  The Device's own pairs also have `detected`.
+- **Answer:** `{ok,Offsets}` or `{error,Reason}`. `Offsets` maps a Device ID to
+  how many ms its playback output is later than the median Device: a number, or
+  `#{min, max, estimate}`. Leave out a Device that cannot be solved.
+- **Limits:** the Device applies only its own value, within 500 ms. It asks again
+  as other members' readings arrive, and only the answer to the latest request
+  counts. With no answer, the correction it had stays.
+- **Several Sessions** can ask at once; answer each in its own process.
+- **Trust:** a provider runs inside the Device's Erlang runtime with all its rights.
+
+A Device without a provider still takes part, so the others can measure it. Set
+its correction by hand with the Device API's `output_correction`.
 
 ## Volume and loudness
 
@@ -105,8 +136,8 @@ the bell of the Device itself.
 - Live `calibrate:<round>` records travel one hop and expire after 6 seconds.
 - The [Session audio profile](../../src/audio/calibration/ba_session_audio.erl)
   holds this Device's measurements, what its neighbours heard in the same round,
-  its alignment, role and optional XYZ position
-  under the invitation's Session ID. The latest round always
+  its alignment and the round that gave it, role and optional XYZ position
+  under the invitation's Session ID. The latest solved round
   sets the timing. The map (where everything is) changes only when a round measured
   at least the Devices the map holds that are still in the Session, so a partial
   round never loses a place. A new map keeps the role and starts a fresh

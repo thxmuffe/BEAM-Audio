@@ -12,10 +12,11 @@ main(Args,Root) ->
     %% print other characters as \x{2026}, which is not JSON.
     _=[io:setopts(D,[{encoding,unicode}]) || D <- [standard_io,standard_error]],
     try case Args of
+        [V] when V=:="--version";V=:="version" -> io:put_chars([version(),"\n"]);
         _ -> case ba_cli_grammar:normalize(Args) of
         Words -> case lists:member("--help",Words) of
         true -> case [A || A <- Words,A=/="--help"] of
-            [] -> io:put_chars(ba_cli_grammar:help());
+            [] -> io:put_chars([version(),"\n",ba_cli_grammar:help()]);
             Command -> io:put_chars(argparse:help(spec(Root),#{progname => "beamaudio",command => Command}))
         end;
         false -> case argparse:parse(Words,spec(Root),#{progname => "beamaudio"}) of
@@ -36,6 +37,9 @@ main(Args,Root) ->
             logger:error(#{event => cli_failed,class => Class,reason => Tag,locations => Trace}),
             logger_std_h:filesync(default),halt(1)
     end.
+%% This CLI's own version. A running Device can be older: status shows each one's.
+version() -> ["BEAM Audio ",ba_settings:app(build,"development")].
+
 spec(Root) ->
     Common=[#{name => devicename,long => "-devicename",type => string},
             #{name => json,long => "-json",action => {store,true},default => false},
@@ -581,8 +585,8 @@ status(A) ->
     Rows=[status_row(N) || N <- Names],
     case maps:get(json,A,false) of
         true -> emit(Rows);
-        false when Rows=:=[] -> io:put_chars("No local Devices are running.\n");
-        false -> [io:put_chars(status_line(R)) || R <- Rows],ok
+        false when Rows=:=[] -> io:put_chars([version(),"\nNo local Devices are running.\n"]);
+        false -> io:put_chars([version(),"\n",[status_line(R) || R <- Rows]])
     end.
 status_row(N) ->
     try request(N,#{<<"method">> => <<"snapshot">>}) of
@@ -592,14 +596,14 @@ status_row(N) ->
               id => maps:get(<<"device">>,S,null),session => maps:get(<<"state">>,Session,null),
               devices => length(maps:get(<<"devices">>,S,[])),
               muted => maps:get(<<"muted">>,Live,null),microphone => maps:get(<<"microphone">>,Live,null),
-              debug => maps:get(<<"debug">>,S,false)}
+              debug => maps:get(<<"debug">>,S,false),version => maps:get(<<"version">>,S,<<"unknown">>)}
     catch throw:{cli_error,_,_} -> #{name => unicode:characters_to_binary(N),running => false}
     end.
 status_line(#{running := false,name := N}) -> io_lib:format("~ts  not running~n",[N]);
-status_line(#{name := N,session := Session,devices := D,muted := Muted,microphone := Mic,debug := Debug}) ->
-    io_lib:format("~ts  session ~ts  devices ~b  speaker ~ts  mic ~ts  debug ~ts~n",
+status_line(#{name := N,session := Session,devices := D,muted := Muted,microphone := Mic,debug := Debug,version := Version}) ->
+    io_lib:format("~ts  session ~ts  devices ~b  speaker ~ts  mic ~ts  debug ~ts  version ~ts~n",
         [N,to_text(Session),D,case Muted of true -> "off";false -> "on";_ -> "-" end,
-         case Mic of true -> "on";false -> "off";_ -> "-" end,to_text(Debug)]).
+         case Mic of true -> "on";false -> "off";_ -> "-" end,to_text(Debug),Version]).
 to_text(V) when is_binary(V) -> V;
 to_text(V) -> io_lib:format("~p",[V]).
 config_get(A) ->

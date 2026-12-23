@@ -5,6 +5,10 @@ production Session gossip, clocks, OS audio and Device Handler automation. No
 AVOIN UI is required. This first version runs/manages processes locally on
 macOS; it does not deploy or launch processes on remote machines.
 
+`beamaudio --version` prints this BEAM Audio's version: 0.<commits>, the commit
+(`+`: with uncommitted changes) and when it was compiled, in UTC. `beamaudio` (status) shows each running Device's
+own, which stays older until you restart that Device.
+
 ## Build
 
 From BEAM-Audio, with the existing OTP 29/rebar3/Xcode/native prerequisites:
@@ -143,6 +147,10 @@ scripts/cli/beamaudio call calibration_results Room
 Session arrivals are relative to the scheduled output time and include
 clock and hardware offsets. AVOIN's Space view shows the same results.
 
+`offsets` comes from the Device's
+[calibration provider](../../docs/protocols/calibration.md#calibration-provider),
+such as AVOIN's. A Device started from this repository alone has none: it
+measures, `offsets` is empty, and you set `output_correction` by hand.
 `offsets` gives, per Device ID, how many ms its playback output (channel 1,
 the route normal audio uses) plays later than the median Device in that
 round. Two-way readings between onboard speakers cancel distances and
