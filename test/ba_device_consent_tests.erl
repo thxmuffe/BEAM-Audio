@@ -13,11 +13,14 @@ presets_test() ->
     try
         Snap=fun() -> ba_device_config:snapshot() end,Pol=fun(K) -> maps:get(K,maps:get(policies,Snap())) end,
         ?assertEqual(tight,maps:get(preset,Snap())),
-        ?assertEqual(no,Pol(rights_requests)),?assertEqual(no,Pol(microphone)),?assertEqual(no,Pol(location)),
-        ?assertEqual(no,Pol(inspect)),?assertEqual(no,Pol(dsp)),
+        ?assertEqual(no,Pol(rights_requests)),?assertEqual(ask,Pol(microphone)),?assertEqual(ask,Pol(location)),
+        ?assertEqual(ask,Pol(inspect)),?assertEqual(ask,Pol(dsp)),
+        ?assertNot(ba_device_permission:allowed(inspect)),
         ?assertEqual(ask,Pol(on_air_requests)),?assertEqual(ask,Pol(speaker)),?assertEqual(ask,Pol(calibrate_speaker)),
-        %% Settings change on request only in friendly; elsewhere the user is asked each time.
-        ?assertEqual(ask,Pol(config_requests)),config_requests_ask_each_time(),
+        ?assertEqual(measure,ba_device_config:calibration_role()),?assertNot(ba_device_permission:allowed(record)),
+        %% Settings change on request at once only in friendly, never in tight; under Ask the user is asked each time.
+        ?assertEqual({error,refused},ba_device_config:request_action(config_requests,<<"HOST">>,config_action(<<"0">>,<<"preset">>))),
+        ok=ba_device_config:policy(config_requests,ask,#{}),config_requests_ask_each_time(),ok=ba_device_config:preset(tight,#{}),
         ?assertNot(maps:get(auto_accept,Snap())),?assertNot(maps:get(auto_grant,Snap())),
         ok=ba_device_config:preset(friendly,#{}),
         ?assertEqual(friendly,maps:get(preset,Snap())),?assert(maps:get(auto_grant,Snap())),?assert(maps:get(auto_accept,Snap())),
@@ -45,6 +48,12 @@ presets_test() ->
         ok=ba_device_config:preset(friendly,#{}),Running=whereis(ba_device_config),ok=gen_server:stop(Running,shutdown,5000),
         (fun Wait(0) -> error(not_restarted);Wait(N) -> case whereis(ba_device_config) of P when is_pid(P),P=/=Running -> ok;_ -> receive after 10 -> Wait(N-1) end end end)(100),
         ?assertEqual(friendly,maps:get(preset,Snap())),?assert(maps:get(auto_grant,Snap())),
+        %% A Strict saved when it refused more things asks now.
+        ok=ba_settings:put(automation,#{preset => tight,choices => #{rights_requests => no,microphone => no,inspect => no,location => no,dsp => no}}),
+        ok=ba_settings:put(consent,maps:map(fun(_,_) -> false end,ba_device_config:consent())),
+        Older=whereis(ba_device_config),ok=gen_server:stop(Older,shutdown,5000),wait_config(Older,100),
+        ?assertEqual(tight,maps:get(preset,Snap())),?assertEqual(no,Pol(rights_requests)),?assertEqual(no,Pol(config_requests)),
+        [?assertEqual(ask,Pol(K)) || K <- [microphone,inspect,location,dsp]],
         %% A Device saved in Wild starts in Friendly.
         ok=ba_settings:put(automation,#{preset => no_control,auto_accept => true,auto_grant => true,choices => #{location => no}}),
         Second=whereis(ba_device_config),ok=gen_server:stop(Second,shutdown,5000),

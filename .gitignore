@@ -9,6 +9,7 @@ Desktop.ini
 .env
 .env.*
 !.env.example
+device.local.config
 *.pem
 *.key
 

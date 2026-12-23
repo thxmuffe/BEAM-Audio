@@ -8,6 +8,34 @@ documentation update. The rename commits also contain the calibration
 and response policy work below. No deployment was performed. Mixed CLI
 response tests preceded the rename. The rename checks are listed separately.
 
+## Phase 6 — Strict for Basic — 2026-12-23
+
+Approve for me, Trust everyone and Inspect of another Device stay in BEAM
+Audio without restrictions (owner's decision). A first version that required
+an AVOIN module for them was removed before any commit.
+
+Strict (`tight`) now asks for the microphone, Inspect, location and
+processing, and refuses requests to give rights or ban and requests to change
+settings. A Device already saved as Strict follows the new meaning when it
+starts. AVOIN's Basic UI hides the settings link and the preset choice.
+
+Checked: 27 focused EUnit tests, 97 web tests, the browser regression test and
+a rendered Basic home page. Two local CLI Devices on Strict passed an on-air
+request and its approval, Inspect after approval, and consent from the speaker
+and microphone buttons and for calibration. `/config` was refused under Strict
+and asked under Ask. The full core suite (602 tests) ran before settings
+requests changed from Ask to No, with the two known failures in
+[PLAN.md](PLAN.md). No audio was played. No packaged app or deployment.
+
+An AVOIN build with `AVOIN_TIER=basic` gives its packages Strict defaults.
+Two new CLI Devices started from the generated files: Strict from the Basic
+one and the unchanged master settings from the full one. The Windows, macOS
+and iOS build steps that copy the file were checked for syntax only.
+
+The saved Session and its link moved from the public master to
+`device.local.config`, which Git ignores. The generated CLI, web and AVOIN
+settings hold the same values as before the move; the Basic copy has no Session.
+
 ## Phase 6 — AVOIN name
 
 Renamed the product checkout, apps, Xcode schemes, Swift package, WebApp,

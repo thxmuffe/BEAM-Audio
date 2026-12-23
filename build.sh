@@ -11,7 +11,7 @@ CORE=false; [ "$TARGET" != core ] || CORE=true
 cli_settings() {
   bash "$ROOT/src/webapp/build-ui.sh"
   mkdir -p "$ROOT/builds/CLI"
-  cp "$ROOT/src/base/configuration/device.config" "$ROOT/builds/CLI/device.config"
+  bash "$ROOT/scripts/device-settings.sh" "$ROOT/builds/CLI/device.config"
 }
 case "$PLATFORM" in
   MINGW*|MSYS*|CYGWIN*)
@@ -28,7 +28,7 @@ case "$PLATFORM" in
     (cd "$ROOT" && "$OTP/bin/escript.exe" "$ROOT/builds/intermediates/tools/rebar3" compile)
     (cd "$ROOT/src/webapp" && "$OTP/bin/escript.exe" "$ROOT/builds/intermediates/tools/rebar3" compile)
     mkdir -p "$ROOT/builds/webapp"
-    cp "$ROOT/src/base/configuration/device.config" "$ROOT/builds/webapp/device.config"
+    bash "$ROOT/scripts/device-settings.sh" "$ROOT/builds/webapp/device.config"
     bash "$ROOT/services/reception/build.sh"
     python "$ROOT/scripts/place-elixir-runtime.py"
     python "$ROOT/scripts/platforms/Windows/build-engine.py"

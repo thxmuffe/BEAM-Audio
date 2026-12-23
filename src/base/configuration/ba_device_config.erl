@@ -71,8 +71,9 @@ preset(Name,Options) -> gen_server:call(?MODULE,{preset,Name,Options}).
 %% Friendly approves everything and trusts everyone (owner 2026-12-22).
 preset_values(friendly) -> #{auto_accept => true,auto_grant => true,
     choices => maps:from_keys([rights_requests|?PROTECTED++?USES],always)};
-preset_values(tight) -> #{auto_accept => false,auto_grant => false,
-    choices => #{rights_requests => no,microphone => no,inspect => no,location => no,dsp => no}}.
+%% Strict asks and never approves by itself. It refuses requests to give rights
+%% or ban, and requests to change this Device's settings (owner 2026-12-23).
+preset_values(tight) -> #{auto_accept => false,auto_grant => false,choices => #{rights_requests => no,config_requests => no}}.
 %% The consent flags a preset's values grant (always, or everything while auto accept is on).
 preset_patch(#{auto_accept := Auto,choices := Choices}) ->
     maps:from_list([{K,Auto orelse maps:get(K,Choices,ask)=:=always} || K <- ?PROTECTED]).
@@ -108,11 +109,11 @@ init([]) ->
     Default=maps:merge(maps:from_keys([broadcast|?PROTECTED],false),Fresh),
     Saved=ba_settings:get(consent,undefined),
     Consent0=case valid_config(Saved) of true -> Saved;false -> Default end,
-    %% Inspect is normally on; Strict refuses it. Preserve an explicit saved
+    %% Inspect is normally on; Strict asks. Preserve an explicit saved
     %% choice/consent, including Ask, when introducing the new setting.
     KnownInspect=is_map(Saved) andalso maps:is_key(inspect,Saved),
     Inspect=maps:get(inspect,maps:get(choices,Gates,#{}),case KnownInspect of
-        true -> ask;false -> case Preset of tight -> no;_ -> always end end),
+        true -> ask;false -> case Preset of tight -> ask;_ -> always end end),
     %% A Device that chose Friendly before it covered config requests has them too.
     Friendly=maps:from_list([{config_requests,always} || Preset=:=friendly]),
     Choices=(maps:merge(Friendly,maps:get(choices,Gates,#{})))#{inspect => Inspect},
@@ -136,6 +137,9 @@ read_gates(Saved) when is_map(Saved) ->
     case maps:get(preset,Saved,undefined) of
         %% Wild, removed 2026-12-22: it did the same as Friendly.
         no_control -> (maps:merge(Base,preset_values(friendly)))#{preset => friendly};
+        %% A saved Strict follows what Strict means now; any other choice made it advanced.
+        tight -> (maps:merge(Base,preset_values(tight)))#{preset => tight,
+            choices => maps:merge(maps:with([playback_control],Choices),maps:get(choices,preset_values(tight)))};
         P -> case lists:member(P,?PRESETS) of true -> Base#{preset => P};false -> Base end
     end;
 read_gates(_) -> #{}.

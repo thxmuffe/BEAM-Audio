@@ -1131,9 +1131,12 @@ small revision/consent/history summary; `history` includes entries.
 ## Settings file
 
 The repository's master settings, `src/base/configuration/device.config`,
-are a plain-text file you edit. They give every Device its defaults: the CLI
-build copies it to `builds/CLI/` and the web app build to `builds/webapp/`,
-those launchers pass it as `BA_DEFAULT_SETTINGS`, and `azure-lab.py` copies it
+are a plain-text file you edit. They are public, so keep Session links and other
+personal defaults in `device.local.config` beside it: Git ignores that file, and
+`scripts/device-settings.sh` adds it after the master, where a later entry wins.
+Together they give every Device its defaults: the CLI build writes them to
+`builds/CLI/` and the web app build to `builds/webapp/`,
+those launchers pass it as `BA_DEFAULT_SETTINGS`, and `azure-lab.py` copies them
 to each lab VM. A Device uses a master value for whatever it has not set itself
 and never writes it into its own file below.
 

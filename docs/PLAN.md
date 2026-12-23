@@ -6,9 +6,10 @@
 
 Read the workspace and repository AGENTS.md files, then the
 [Phase 6 handoff](../../AVOIN/docs/AVOIN-MIGRATION.md#phase-6-handoff)
-in the sibling product checkout. Start with approval automation. Preserve
-manual permissions, consent enforcement, invitation semantics and the
-public CLI. Treat remote Inspect initiation as the following change.
+in the sibling product checkout. Approval automation and Inspect stay here,
+unrestricted. AVOIN limits them only in its Basic UI. Calibration and Space
+are the next slice. Preserve manual permissions, consent enforcement, invitation
+semantics and the public CLI.
 Keep the core build independent of the product checkout.
 
 ### Pending platform validation
@@ -19,9 +20,25 @@ under the new name with the existing app IDs and Device identities.
 Check a mixed calibration round on real hardware with one speaker-only
 Device, a measuring neighbour and a headless Device. Verify Windows test
 execution from each checkout. Automatic Response time decisions have moved
-to the product. Next check writer handover and packaged clients, then
-separate approval automation and remote Inspect initiation. Keep permission
-checks, manual approvals, self-inspection and protocol replies in core.
+to the product. Next check writer handover and packaged clients. Try the
+Basic UI with Strict in the packaged macOS, iOS and Windows apps.
+
+Two core unit tests already fail at `f5ee966`: `ba_join_tests` expects an
+automatic Response time that now needs the product, and
+`ba_session_device_handler_speaker_tests` expects a joining round to be
+marked as heard. Move or correct them. `cli-session-integration.py` also
+fails there: `monitor --all` does not stop within 5 s of Ctrl-C.
+
+An on-air request sent right after joining never reached the grant holder in
+two local CLI Devices, also at `f5ee966`. Six seconds later it did. The web UI
+asks only once per Session, so such a Device would keep waiting.
+
+The master `device.config` sets Custom with both automation switches on. The
+apps bundle it, and AVOIN's Basic build adds Strict to its own copy. The
+owner's saved Session is in `device.local.config`, which Git ignores. Builds
+other than Basic and the SDK packages add it, so do not give those to others.
+The old invitation link is still in the public Git history: start a new Session
+for the test Devices and stop using the old one.
 
 On the next Linux deployment, check a fresh Device's calibration policies
 and review saved settings separately on existing VMs.
@@ -52,9 +69,8 @@ checkout. Move integration checks that still require product assets with their f
 Keep Stream Builder, native media, timing, manual controls, measurement,
 consent and protocol participation usable independently. Extract automatic
 controllers only after the extended product build works. Verify the macOS
-product starts with its new release before changing Response time. Keep local CLI
-diagnostics and approved Inspect replies. Move remote Inspect initiation
-with its product clients. The Space split below stays deferred until then.
+product starts with its new release before changing Response time. Keep CLI
+diagnostics and Inspect here. The Space split below stays deferred until then.
 
 Extend [protocol descriptions](protocols/) with implementation-independent
 examples. Provide a reproducible local speaker-delay example using the
@@ -798,6 +814,22 @@ Before extracting a library, agree on two observable outcomes in the
 Compare brute and optimized gossip for eligible records under the same
 delivery assumptions. Test request completion separately. Keep repository extraction
 and changes to authentication pending that review.
+
+## Later — report a problem from the app (owner's idea, 2026-12-23)
+
+A separate feature after the Phase 6 split. The user reports a bug or
+suggests a feature in the UI. The app collects basic data from the Session
+graph, existing diagnostics and crash reports. The user reviews it before
+sending and may add contact details for a reply when a fix is available.
+Open issues are visible to everyone, and users can create new ones.
+
+Proposed: keep contact details, logs and crash files in private storage and
+publish only a cleaned summary as an issue. Logs can contain Device IDs and
+invitation links. No documented way to upload files to GitHub issues through
+the REST API was found in a quick search, so the issue would refer to the
+privately stored report. Confirm this before designing. Open: who runs the
+receiving service, how long reports are kept, abuse limits, and whether users
+without a GitHub account can create issues.
 
 ## Later — nonblocking work
 

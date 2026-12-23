@@ -229,7 +229,7 @@ Devices Inspect consent through their own settings files, as a user would.
 | `cli-smoke.py` | Two idle CLI Devices start, report and stop independently |
 | `cli-api-integration.py` | Generic `call device`: method discovery, JSON and stdin arguments, Session routing, errors |
 | `cli-measurements-integration.py` | Approved opt-in sampler; periodic/custom records and real send/receive metadata; paging, stop retention and Device-kill cleanup, without audio hardware |
-| `cli-defaults-integration.py` | A new CLI Device takes its defaults from the master `device.config` (fails if it is faulty) |
+| `cli-defaults-integration.py` | A new CLI Device takes its defaults from the master `device.config` (fails if it is faulty) and a saved Session from local settings; uses a made-up Session and joins nothing |
 | `cli-config-integration.py` | Settings survive restarts in the shared settings file; undo history lasts only while the Device runs |
 | `cli-inspect-policy-integration.py` | The target Device alone decides `beamaudio inspect logs`: Inspect Don't refuses, Always allows, Don't refuses again (auto accept off) |
 | `cli-mix-level-integration.py` | The speaker's level as broadcasts join: four CLI senders whose broadcast is the synth and a listener that records its mix. With 1, 2 and 4 on air, every sender plays at one Session time. Different random tone sequences (like different music) must stay within 1.5 dB of one sender's level; the same sweep, sample-aligned (in phase, the worst case for peaks), may rise but no sample passes -0.9 dBFS. Measured 2026-12-21: with the old 1/N share, two were 2.7 dB and four 5.8 dB quieter than one; with the equal-power share, +0.3 and +0.8 dB. |

@@ -80,7 +80,13 @@ def main():
         run("wait", "device", "--devicename", "host,open,careful", "--until", "ready", "--timeout", "60s")
         call("open", "preset", name="friendly")
         call("careful", "preset", name="tight")
-        assert policies("open")["config_requests"] == "always" and policies("careful")["config_requests"] == "ask"
+        assert policies("open")["config_requests"] == "always" and policies("careful")["config_requests"] == "no"
+        # Strict refuses changes from others. Choosing Ask shows each one.
+        call("host", "send", text="/config auto-approve: location")
+        wait("the Friendly Device did not follow", 15, lambda: policies("open"), lambda p: p["location"] == "always")
+        time.sleep(2)
+        assert policies("careful")["location"] == "ask" and not requests("careful")
+        call("careful", "policy", key="config_requests", value="ask")
 
         refused("careful", "/friendly")
         refused("host", "/config auto-approve: microphone")
