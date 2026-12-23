@@ -1,0 +1,103 @@
+/* The shared look of BEAM Audio: this website, the local WebApp and AVOIN.
+   It lives in docs/ because GitHub Pages publishes only that folder; the web
+   builds copy it beside their own app.css, which adds to it. */
+:root {
+  color-scheme: light dark;
+  font-family: "Segoe UI", system-ui, sans-serif;
+  color: var(--text);
+  background: var(--page);
+  --text: #243730;
+  --page: #fafbf9;
+  --surface: #fff;
+  --border: #dce3de;
+  --muted: #5d6d63;
+  --accent: #176744;
+  --accent-strong: #105334;
+  --on-accent: #fff;
+  --soft: #e9f2eb;
+  --live: #15803d;
+  --error: #ad2530;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --text: #e1ece7;
+    --page: #121d1a;
+    --surface: #192722;
+    --border: #34473f;
+    --muted: #a7bcb1;
+    --accent: #85d8b2;
+    --accent-strong: #a1e5c5;
+    --on-accent: #14251c;
+    --soft: #253d32;
+    --live: #4ade80;
+    --error: #ffb4b7;
+  }
+}
+* { box-sizing: border-box; }
+body { margin: 0; }
+a { color: inherit; }
+p { line-height: 1.5; }
+.muted { color: var(--muted); }
+
+/* Controls */
+button, input, textarea, select { font: inherit; }
+button {
+  min-height: 2.4285714rem;
+  padding: 0.4285714rem 0.8571429rem;
+  color: inherit;
+  background: var(--surface);
+  border: 0.0714286rem solid var(--border);
+  border-radius: 0.4285714rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+button:hover { background: var(--soft); }
+button:disabled { opacity: .55; cursor: default; }
+.primary { color: var(--on-accent); background: var(--accent); border-color: var(--accent); }
+.primary:hover { background: var(--accent-strong); }
+:where(a, button, summary, input, textarea, select):focus-visible {
+  outline: 0.1428571rem solid #3981bc;
+  outline-offset: 0.1428571rem;
+}
+:where(a, button, summary, input, textarea, select):focus:not(:focus-visible) { outline: none; }
+input, textarea, select { width: 100%; min-height: 2.5714286rem; padding: 0.5714286rem 0.7142857rem; border: 0.0714286rem solid var(--border); border-radius: 0.4285714rem; color: inherit; background: var(--surface); }
+textarea { resize: vertical; line-height: 1.5; }
+label.field { display: block; margin: 1.1428571rem 0 0.4285714rem; font-weight: 600; }
+dialog { width: min(31.4285714rem, calc(100% - 1.7142857rem)); max-height: 90dvh; overflow: auto; padding: 1.5714286rem; color: inherit; background: var(--surface); border: 0.0714286rem solid var(--border); border-radius: 0.7142857rem; }
+dialog::backdrop { background: #18312c66; }
+
+/* On/off switch: <button class="toggle" role="switch" aria-checked="true|false|mixed"> */
+.toggle { position:relative;flex:0 0 2.5714286rem;width:2.5714286rem;height:1.4285714rem;min-height:0;padding:0;border:0.0714286rem solid var(--muted);border-radius:0.8571429rem;background:var(--surface); }
+.toggle::before { content:"";position:absolute;top:0.1428571rem;left:0.1428571rem;width:1rem;height:1rem;border-radius:50%;background:var(--muted);transition:left 0.15s ease; }
+.toggle[aria-checked="true"] { background:var(--accent);border-color:var(--accent); }
+.toggle[aria-checked="true"]::before { left:1.2857143rem;background:var(--on-accent); }
+.toggle[aria-checked="mixed"]::before { left:0.7142857rem; }
+.toggle:hover:not(:disabled) { background:var(--soft); }
+.toggle[aria-checked="true"]:hover:not(:disabled) { background:var(--accent); }
+
+/* Web pages: <body class="site"> */
+.site { max-width: 62rem; margin: 0 auto; padding: 0 6vw; font-size: 1.04rem; line-height: 1.6; }
+.site :is(header, footer) { display: flex; align-items: center; justify-content: space-between; gap: 1rem; flex-wrap: wrap; padding: 1.4rem 0; font-size: .92rem; }
+.site nav { display: flex; gap: .4rem 1.3rem; flex-wrap: wrap; }
+.site a { color: var(--accent); text-underline-offset: .22em; }
+.site a:hover { color: var(--accent-strong); }
+.site :is(h1, h2, h3, p) { margin: 0 0 .65rem; }
+.site h1 { font-size: clamp(2.2rem, 7vw, 3.6rem); letter-spacing: -.045em; line-height: 1.08; }
+.site h2 { font-size: 1.7rem; letter-spacing: -.03em; }
+.site h3 { font-size: 1.08rem; }
+.site p { max-width: 62ch; line-height: inherit; }
+.site .intro { padding: 3rem 0; font-size: 1.22rem; }
+.site .intro h1 { font-size: clamp(3rem, 9vw, 5.6rem); letter-spacing: -.065em; }
+.site :is(section, footer) { border-top: 1px solid var(--border); }
+.site section { padding: 2rem 0; }
+.site .steps { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 13rem), 1fr)); gap: 1.5rem; margin: 1.6rem 0 1rem; }
+.site .card { margin-top: 1.5rem; padding: 1.25rem; border: 1px solid var(--border); border-radius: .75rem; background: var(--surface); }
+.site pre { padding: 1rem 1.25rem; border-radius: .45rem; overflow: auto; background: #14332e; color: #dbf9e6; }
+.site code { font-size: .95em; }
+/* Text pages, written in Markdown */
+.site article { padding: 2rem 0; }
+.site article h2 { margin-top: 2rem; }
+.site article h3 { margin-top: 1.4rem; }
+.site article li { max-width: 60ch; margin: .3rem 0; }
+.site table { display: block; overflow-x: auto; margin: 1rem 0; border-collapse: collapse; }
+.site :is(th, td) { padding: .5rem .8rem; border: 1px solid var(--border); text-align: left; vertical-align: top; }

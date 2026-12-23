@@ -27,6 +27,7 @@ higher part subscribes to an event ([plan](PLAN.md), "Code structure").
 | `src/bridge/`, `src/cli/`, `src/` root | edge | Shared Device API and what the /ai assistant may run of it (`ba_assistant_tools`), pushed views, host bridges (native host pieces in `platforms/`); the headless CLI; the application, root supervisor and entry point |
 | `src/webapp/` | edge | Independently built local HTTP bridge, not the product frontend |
 | `src/styles/` | Shared artwork |
+| `docs/styles.css` | Shared look of the website, the WebApp and products |
 | `native/audio_engine/` | C++ media engine; OS bindings in `platforms/`, shared media in `core/` |
 | `services/reception/` | Independently deployed introduction/opaque routing service |
 | `test/`, `tests/` | Core unit tests; cross-component/integration checks |

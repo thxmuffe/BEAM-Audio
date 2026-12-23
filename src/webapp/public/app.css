@@ -1,0 +1,23 @@
+/* This WebApp's own layout, on top of the shared docs/styles.css. */
+[hidden]{display:none!important}
+body{max-width:38rem;margin:auto;padding:1rem;line-height:1.5}
+header,nav,.bar,.dialog-heading,.dialog-actions,.requests-actions,form[method]{display:flex;align-items:center;gap:.5rem;flex-wrap:wrap}
+header,.dialog-heading{justify-content:space-between}
+header{padding-bottom:1rem;border-bottom:1px solid var(--border)}
+main>.bar{margin:1rem 0;justify-content:space-between}
+h1,h2{line-height:1.2;overflow-wrap:anywhere}
+h1{font-size:1.65rem;margin:2rem 0 .4rem}
+h2{font-size:1.2rem;margin:2rem 0 .5rem}
+[aria-current=page],#speaker[data-look=open]{background:var(--accent);color:var(--on-accent)}
+#on-air[data-look=open],#mic[data-look=open],#requests-button[data-has=true]{background:var(--error);color:var(--on-accent)}
+[data-pending=open],[data-pending=closed]{outline:2px dashed var(--accent)}
+small{color:var(--muted)}
+[role=alert],.requests-error,.error-text{color:var(--error);overflow-wrap:anywhere}
+label{display:block;margin:.8rem 0 .3rem}
+#sessions-panel,#requests-panel,#speaker-menu{background:var(--surface);border:1px solid var(--border);border-radius:1rem;padding:1rem}
+dialog h2{margin:0}
+#requests-list{list-style:none;padding:0}
+.session-text{text-align:left;min-width:0}
+#speaker-menu button{display:block;width:100%;text-align:left}
+#speaker-menu svg{width:1rem;height:1rem;fill:currentColor;margin-right:.5rem}
+#speaker-menu [aria-checked=true]{background:var(--soft)}

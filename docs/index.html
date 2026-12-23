@@ -3,39 +3,39 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>BEAM Audio · Protocols, CLI and WebApp</title>
-<meta name="description" content="Explore the protocols for sharing synchronized audio across devices, the BEAM Audio command line and the local web interface.">
-<style>
-*{box-sizing:border-box}
-body{margin:0 auto;padding:0 6vw;max-width:62rem;background:#fafbf8;color:#162c29;font:1.04rem/1.6 system-ui,sans-serif}
-header,footer{display:flex;align-items:center;justify-content:space-between;gap:1rem;flex-wrap:wrap;padding:1.4rem 0;font-size:.92rem}
-a{color:#006955;text-underline-offset:.22em}
-a:hover{color:#913920}
-a:focus-visible{outline:3px solid #e59738;outline-offset:4px}
-nav{display:flex;gap:1.3rem}
-h1,h2,h3,p{margin:0 0 .65rem}
-h1{font-size:clamp(3rem,9vw,5.6rem);letter-spacing:-.065em;line-height:1.08}
-h2{font-size:1.7rem;letter-spacing:-.035em}
-h3{font-size:1.08rem}
-p{max-width:62ch}
-.intro{padding:3rem 0;font-size:1.22rem}
-section,footer{border-top:1px solid #b9cbc4}
-section{padding:2rem 0}
-.steps{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,13rem),1fr));gap:1.5rem;margin:1.6rem 0 1rem}
-pre{padding:1rem 1.25rem;background:#14332e;color:#dbf9e6;border-radius:.45rem;overflow:auto}
-code{font-size:.95em}
-</style>
+<title>BEAM Audio · The same sound on many devices</title>
+<meta name="description" content="Open-source software for playing the same sound on many devices at the same time. Protocols, command line and local web interface.">
+<link rel="stylesheet" href="styles.css">
 </head>
-<body>
+<body class="site">
 <header>
-<nav aria-label="On this page"><a href="#protocols">Protocols</a><a href="#cli">CLI</a><a href="#webapp">WebApp</a></nav>
+<nav aria-label="On this page"><a href="#about">About</a><a href="#protocols">Protocols</a><a href="#cli">CLI</a><a href="#webapp">WebApp</a><a href="#contributing">Contributing</a></nav>
 <a href="https://github.com/thxmuffe/BEAM-Audio">Source on GitHub ↗</a>
 </header>
 <main>
 <div class="intro">
 <h1>BEAM Audio</h1>
-<p>Share audio across devices and play it on a common clock. A Session connects the devices, carries their audio streams and coordinates when each speaker plays.</p>
+<p><strong>Open-source software for playing the same sound on many devices at the same time.</strong></p>
+<p>Devices meet in a Session. Any of them can send audio, and the others play it on a common clock. Each device decides for itself what it offers: its speaker, its microphone, or nothing.</p>
 </div>
+<section id="about">
+<h2>What it is made of</h2>
+<div class="steps">
+<div><h3>Erlang/OTP in control</h3>
+<p>It handles Sessions, permissions, timing and recovery.</p></div>
+<div><h3>Native code for audio</h3>
+<p>A C++ engine captures, encodes (FLAC), encrypts (SRTP) and plays. Audio never passes through Erlang.</p></div>
+<div><h3>Direct when possible</h3>
+<p>Devices connect to each other. A small service, Reception, only introduces them and cannot read their messages.</p></div>
+<div><h3>Measured, not guessed</h3>
+<p>Devices play test sounds to each other and measure when each one arrives.</p></div>
+<div><h3>Yours to build on</h3>
+<p>Use the command line, the local web app or the documented protocols. An external calibration provider can be plugged in.</p></div>
+</div>
+<p>It runs on macOS and Windows and is embedded in an iPhone app. On Linux the core and Reception run; audio there is not ready. There is no Android app yet.</p>
+<p>The project is under development, and the protocols may still change. Licensed under Apache 2.0.</p>
+<p><strong>Looking for a ready-made app?</strong> AVOIN is a commercial product built on BEAM Audio. BEAM Audio works without it.</p>
+</section>
 <section id="protocols">
 <h2>How a Session works</h2>
 <p>These protocol notes describe the current implementation. Follow one audio stream from the first invitation to the speakers.</p>
@@ -61,6 +61,12 @@ beamaudio help</code></pre>
 <p>Run <code>beamaudio ui</code> to open a local Device in your browser. The browser sends commands and displays status. Audio stays on the Device.</p>
 <p>Use Main to create or join a Session, approve requests and go on air. Open Share to invite others by link or QR code. Build the interface and service with <code>bash src/webapp/build.sh</code>.</p>
 <a href="https://github.com/thxmuffe/BEAM-Audio/blob/main/src/webapp/README.md">Run the web service →</a>
+</section>
+<section id="contributing">
+<h2>Contributing</h2>
+<p>Contributions of tooling, bug fixes and optimizations are welcome. For a specific new feature, consider contributing it here or building your own BEAM Audio application.</p>
+<p><a href="https://github.com/thxmuffe/BEAM-Audio/blob/main/docs/EXTENDING.md">Read how to extend BEAM Audio</a> with your own code on top of it.</p>
+<a href="https://github.com/thxmuffe/BEAM-Audio/issues">Report a bug or suggest a feature →</a>
 </section>
 </main>
 <footer><a href="https://github.com/thxmuffe/BEAM-Audio/blob/main/LICENSE">Apache 2.0</a><a href="privacy/">AVOIN privacy policy</a></footer>

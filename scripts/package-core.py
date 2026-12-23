@@ -24,7 +24,7 @@ with tarfile.open(archive, 'w:gz', dereference=True) as tar:
     if platform != 'common':
         add('builds/packages/platform.txt','platform.txt')
     if platform == 'common':
-        for path in ['LICENSE','rebar.config','src/webapp/shared','src/styles','scripts/check-runtime-calls.escript']:
+        for path in ['LICENSE','rebar.config','src/webapp/shared','src/styles','docs/styles.css','scripts/check-runtime-calls.escript']:
             add(path)
         add('builds/packages/device.config','src/base/configuration/device.config')
         for folder in ['builds/intermediates/control/default/lib','builds/webapp/default/lib']:

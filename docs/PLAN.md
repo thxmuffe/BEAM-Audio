@@ -2,27 +2,16 @@
 
 ## Phase 6
 
-### Resume here after the rename
+### Done 2026-12-23: the split into BEAM Audio and AVOIN
 
-Read the workspace and repository AGENTS.md files, then the
-[Phase 6 handoff](../../AVOIN/docs/AVOIN-MIGRATION.md#phase-6-handoff)
-in the sibling product checkout. Approval automation and Inspect stay here,
-unrestricted. AVOIN limits them only in its Basic UI. The
-correction solver has moved to AVOIN; the device test below comes next. Preserve manual permissions, consent enforcement, invitation
-semantics and the public CLI.
-Keep the core build independent of the product checkout.
+The boundary is settled. BEAM Audio is the open runtime and works alone; AVOIN
+is the product on top of it ([details](../../AVOIN/docs/AVOIN-MIGRATION.md)).
+The owner built and ran the apps, Windows included: calibration worked and all
+Devices played well together. Not reported separately: a Device with only a
+speaker, Basic in the packaged apps, and Automatic's handover in them.
 
-### Pending platform validation
-
-Use AVOIN for the product and sibling checkout. Next verify native packages
-under the new name with the existing app IDs and Device identities.
-
-Check a mixed calibration round on real hardware with one speaker-only
-Device, a measuring neighbour and a headless Device. Verify Windows test
-execution from each checkout. Automatic Response time decisions have moved
-to the product. Writer handover works between local CLI Devices; check it in the
-packaged clients. Try the
-Basic UI with Strict in the packaged macOS, iOS and Windows apps.
+Two leftovers are ordinary work now: Windows' `Start Web UI.cmd` does not start
+the product application, and the assistant is still in this repository.
 
 The old name OpenSound remains only in identifiers that hold saved data: the
 bundle IDs, the Keychain services, the `org.opensound.beamaudio` data folders,
@@ -30,20 +19,30 @@ Windows' `OpenSound-AI` credentials and the CLI's fallback to an old default
 Device. Changing them would give installed apps a new identity and new
 permissions. Decide on final IDs before the first public release.
 
-### After the device test passes
+### Wanted next in sound
 
-In this order; each is its own step.
+From the owner after that test: synchronization could be more accurate, and
+calibration faster and smarter. Measure first what limits each today.
 
-1. Move the test Devices to a new Session.
-2. Finish the split: start the product application in Windows' `Start Web UI.cmd`,
-   then move the assistant to AVOIN (row 4 of the migration plan).
+### Towards a release
+
+In this order; each is its own step. Details are in AVOIN's
+[service plan](../../AVOIN/docs/SERVICES.md).
+
+1. Agree on the customer service, prices and notices. Agreed so far: no accounts or
+   payments of our own; the store proves Pro. Notices are drafted; open points remain.
+2. Confirm the providers, then write short introductions: AVOIN's on its product
+   page, BEAM Audio's on its own [GitHub page](https://thxmuffe.github.io/BEAM-Audio/),
+   which the product page links to.
 3. Decide the product's name, domain and final bundle IDs, before anyone else
-   installs the apps.
-4. Website with the privacy notice, then one real App Store purchase end to end
-   ([plan](../../AVOIN/docs/SERVICES.md)). The licence service comes after it.
+   installs the apps. Move the test Devices to a new Session.
+4. Release build for iPhone (it is still a Debug build), then subscriptions
+   tested in TestFlight and one real App Store purchase.
 5. Release checks: privacy notice against the real data flows (AI providers,
    Render and Azure logs), licence notices in the apps, store privacy forms.
 6. Problem reports from the app (below), before a wider test group.
+7. Google Play. There is no Android app yet, only the runtime build; the app, its
+   audio adapter and Play Billing come first.
 
 Later: continuous calibration, Ultra, Session recording.
 

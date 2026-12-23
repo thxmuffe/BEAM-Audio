@@ -26,6 +26,12 @@ The Erlang core is portable, but **native audio support and application integrat
 
 The system is designed for IP networks, from local networks to the internet. Reception and WebRTC help with discovery and connectivity, but firewalls, NAT policies and network conditions can still prevent a connection.
 
+## Contributing
+
+Contributions of tooling, bug fixes and optimizations are welcome. For a specific
+new feature, consider contributing it here or building your own BEAM Audio
+application: [how to extend BEAM Audio](docs/EXTENDING.md).
+
 ## Project status and getting started
 
 Automated checks cover Session control and parts of native media scheduling and recovery. Physical speaker alignment, uninterrupted playback and full cross-platform interoperability still need validation. See [current validation](docs/PROGRESS.md).
