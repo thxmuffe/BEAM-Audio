@@ -1118,3 +1118,46 @@ timing metadata and bounded results cross into Erlang.
     so one joiner cannot make a neighbour send thousands of datagrams at once; whether a joiner that
     holds nothing should take the offer from one neighbour only, as the order of connection makes
     nearly true anyway.
+13. **Gossip lanes (proposal, 2026-12-25; not built).** The aim is fewer dependencies between the parts, not
+    speed: a part can be changed, restarted or tested without the others. One shared *road* carries
+    records, and each *lane* gives its own records their meaning.
+    **Today.** Streams, Response time, rating, playback control, calibration and Device configuration
+    already own their topics (`gossip_owners`). Chat, rights, reads and the graph are still named in the
+    core: their topics in `ba_gossip_record` and `ba_gossip_events`, and special cases elsewhere (bans in
+    `ba_gossip_table`, the route of `collect_answer:` in `ba_gossip_send`, chat's forwarding priority in
+    `ba_gossip_record`). An owner's `gossip_event` runs inside the `ba_gossip` process. From the code, a
+    crash there would stop gossip, and the `rest_for_one` supervisor would restart nearly the whole
+    Session runtime with it. This has not been tested.
+    **The road** has the neighbour links, sealing, signatures, the records held, forwarding and repair. It
+    names no topic. A lane declares for each of its topics how records travel, how long they live and how
+    a value is checked, as `gossip_topic` does now; what is a special case today becomes such a property.
+    The check is a pure function and still runs on the road, before a record is kept or forwarded.
+    **A lane** has its own module, process, message queue and state, supervised apart from the road and the
+    other lanes. The road only sends it a message and never waits for it. A lane that restarts asks for
+    its records again (`replay`, which the stream host uses today).
+
+    | Lane | Holds |
+    |---|---|
+    | Chat | Chat lines |
+    | Session | Rights, bans, Session name and settings |
+    | Requests | Reads, configuration requests, playback commands |
+    | Streams | Publications, stream setup, Response time, rating, calibration |
+    | Graph | Watches, collections and their answers |
+
+    A lane may have several processes behind it. Neighbour searches and path setup belong to the road.
+    **Address.** The topic names the lane, and each Device hands the record to its own process for it. A
+    published pid would change at every restart and tie Devices to each other's insides. A port for each
+    lane would need its own ICE path to every neighbour.
+    **Order.** There is none between lanes. A request may be handled before the right it depends on has
+    been. A lane must not assume that another has caught up: it reads the records held when it decides,
+    and decides again when they change. The one deliberate exception is a ban: the Session lane tells the
+    road whom not to hear.
+    **Nothing on the wire changes**: topics, frames and signatures stay, so a Device with lanes and one
+    without work together.
+    **Steps.** One lane at a time, Chat first because least depends on it. Each step removes that lane's
+    names from the core, which is how to see that it is done.
+    **Checks.** A lane killed while records arrive restarts alone and gets its records back, while the road and
+    the other lanes keep their pids. Records of two lanes handled in either order end in the same state.
+    **Open.** `kept:` observations concern promises of any lane, so they may belong to the road. A Device's
+    rating uses the length of the one gossip queue as a sign of load and would need another once there
+    are several. What a lane does when its queue grows faster than it can work is not designed.

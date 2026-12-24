@@ -282,5 +282,10 @@ archives. Android is an embedding kit with no Android audio adapter or APK.
 Every push to main builds Linux independently. The publish-linux job updates
 the lab-device prerelease with the current main runtime, its SHA-256 and
 commit.txt. The tarball includes the Main and Share WebApp in assets/.
-A manual main run with publish enabled also publishes versioned SDKs after
-all platform builds succeed. These jobs do not update running services.
+A manual main run with publish enabled also publishes versioned SDKs. Each
+platform publishes its own as soon as it is built (platform-build.yml), so a
+release can lack a platform whose build failed or is still waiting. GitHub
+often has no macOS runner free and then cancels the mac or ios job after about
+15 minutes. Once there is capacity, run only those again with
+`gh run rerun RUN_ID --failed`; the release gets the missing files.
+These jobs do not update running services.

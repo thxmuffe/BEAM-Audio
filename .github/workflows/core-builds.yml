@@ -15,13 +15,13 @@ jobs:
   common:
     runs-on: ubuntu-24.04
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           fetch-depth: 0  # the version counts commits
       - run: bash scripts/platforms/Linux/toolchain.sh
       - run: bash build.sh linux
       - run: python3 scripts/package-core.py common
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: beam-audio-common
           path: builds/packages/*.tar.gz*
@@ -30,18 +30,18 @@ jobs:
   linux:
     runs-on: ubuntu-24.04
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           fetch-depth: 0
       - run: bash scripts/platforms/Linux/toolchain.sh
       - run: bash scripts/platforms/Linux/release.sh
       - run: python3 scripts/package-core.py linux
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: beam-audio-linux
           path: builds/packages/*.tar.gz*
           if-no-files-found: error
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: linux-runtime
           path: builds/release/
@@ -55,7 +55,7 @@ jobs:
       contents: write
     concurrency: rolling-linux-release
     steps:
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         with:
           name: linux-runtime
       - name: Publish the current main Linux runtime
@@ -75,7 +75,8 @@ jobs:
           gh release upload lab-device ba_device-linux-x86_64.tar.gz* --clobber
           gh release upload lab-device commit.txt --clobber
 
-  build:
+  # Each platform builds and publishes by itself: a Mac runner can take long to come, or never does.
+  platform:
     needs: common
     strategy:
       fail-fast: false
@@ -85,62 +86,26 @@ jobs:
           - {target: windows, runner: windows-2022}
           - {target: android, runner: ubuntu-24.04}
           - {target: ios, runner: macos-15}
-    runs-on: ${{ matrix.runner }}
-    defaults:
-      run:
-        shell: bash
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          fetch-depth: 0  # the version counts commits
-      - uses: actions/setup-python@v5
-        with:
-          python-version: '3.12'
-      - if: runner.os == 'Linux'
-        run: bash scripts/platforms/Linux/toolchain.sh
-      - if: runner.os == 'macOS'
-        uses: erlef/setup-beam@v1
-        with:
-          otp-version: '29.1.2'
-          elixir-version: '1.20.5'
-          rebar3-version: '3.28.0'
-      - uses: actions/download-artifact@v4
-        with:
-          name: beam-audio-common
-          path: common
-      - name: Build platform adapter
-        env:
-          BA_PREBUILT_MODULES: '1'
-        run: |
-          if [[ "${{ matrix.target }}" == ios || "${{ matrix.target }}" == android ]]; then
-            tar xzf common/beam-audio-common-otp29.tar.gz -C common
-            mkdir -p builds
-            cp -R common/builds/. builds/
-          fi
-          case "${{ matrix.target }}" in
-            mac) bash scripts/platforms/macOS/build-engine.sh ;;
-            windows) python scripts/platforms/Windows/build-engine.py ;;
-            ios) python3 scripts/platforms/iOS/prepare-runtime.py --target device ;;
-            android) python3 scripts/platforms/Android/prepare-runtime.py ;;
-          esac
-      - run: python scripts/package-core.py "${{ matrix.target }}"
-      - uses: actions/upload-artifact@v4
-        with:
-          name: beam-audio-${{ matrix.target }}
-          path: builds/packages/*.tar.gz*
-          if-no-files-found: error
+    name: ${{ matrix.target }}
+    permissions:
+      contents: write
+    uses: ./.github/workflows/platform-build.yml
+    with:
+      target: ${{ matrix.target }}
+      runner: ${{ matrix.runner }}
+      publish: ${{ github.event_name == 'workflow_dispatch' && inputs.publish && github.ref == 'refs/heads/main' }}
 
   publish:
-    needs: [linux, build]
+    needs: [common, linux]
     if: github.event_name == 'workflow_dispatch' && inputs.publish && github.ref == 'refs/heads/main'
     runs-on: ubuntu-24.04
     permissions:
       contents: write
-    concurrency: core-release
+    concurrency: core-release-common
     steps:
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         with:
-          pattern: beam-audio-*
+          pattern: beam-audio-{common,linux}
           merge-multiple: true
       - name: Publish versioned SDKs
         env:
@@ -150,5 +115,6 @@ jobs:
           sha256sum -c *.sha256
           tag="core-$GITHUB_SHA"
           gh release view "$tag" >/dev/null 2>&1 ||
-            gh release create "$tag" --target "$GITHUB_SHA" --prerelease --title "BEAM Audio $GITHUB_SHA" --notes "Runtime SDKs. Android is an embedding kit without a native audio adapter."
+            gh release create "$tag" --target "$GITHUB_SHA" --prerelease --title "BEAM Audio $GITHUB_SHA" --notes "Runtime SDKs. Android is an embedding kit without a native audio adapter." ||
+            gh release view "$tag" >/dev/null  # another platform created it just now
           gh release upload "$tag" beam-audio-* --clobber

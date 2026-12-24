@@ -1,0 +1,80 @@
+# One platform's SDK, built and published without waiting for the others (core-builds.yml).
+name: Platform build
+on:
+  workflow_call:
+    inputs:
+      target: {type: string, required: true}
+      runner: {type: string, required: true}
+      publish: {type: boolean, required: true}
+
+jobs:
+  build:
+    runs-on: ${{ inputs.runner }}
+    permissions:
+      contents: read
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0  # the version counts commits
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.12'
+      - if: runner.os == 'Linux'
+        run: bash scripts/platforms/Linux/toolchain.sh
+      - if: runner.os == 'macOS'
+        uses: erlef/setup-beam@v1
+        with:
+          otp-version: '29.1.2'
+          elixir-version: '1.20.5'
+          rebar3-version: '3.28.0'
+      - uses: actions/download-artifact@v8
+        with:
+          name: beam-audio-common
+          path: common
+      - name: Build platform adapter
+        env:
+          BA_PREBUILT_MODULES: '1'
+        run: |
+          if [[ "${{ inputs.target }}" == ios || "${{ inputs.target }}" == android ]]; then
+            tar xzf common/beam-audio-common-otp29.tar.gz -C common
+            mkdir -p builds
+            cp -R common/builds/. builds/
+          fi
+          case "${{ inputs.target }}" in
+            mac) bash scripts/platforms/macOS/build-engine.sh ;;
+            windows) python scripts/platforms/Windows/build-engine.py ;;
+            ios) python3 scripts/platforms/iOS/prepare-runtime.py --target device ;;
+            android) python3 scripts/platforms/Android/prepare-runtime.py ;;
+          esac
+      - run: python scripts/package-core.py "${{ inputs.target }}"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: beam-audio-${{ inputs.target }}
+          path: builds/packages/*.tar.gz*
+          if-no-files-found: error
+
+  publish:
+    needs: build
+    if: inputs.publish
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    concurrency: core-release-${{ inputs.target }}
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: beam-audio-${{ inputs.target }}
+      - name: Publish versioned SDKs
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          sha256sum -c *.sha256
+          tag="core-$GITHUB_SHA"
+          gh release view "$tag" >/dev/null 2>&1 ||
+            gh release create "$tag" --target "$GITHUB_SHA" --prerelease --title "BEAM Audio $GITHUB_SHA" --notes "Runtime SDKs. Android is an embedding kit without a native audio adapter." ||
+            gh release view "$tag" >/dev/null  # another platform created it just now
+          gh release upload "$tag" beam-audio-* --clobber
