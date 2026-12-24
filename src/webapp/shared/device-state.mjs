@@ -105,10 +105,12 @@ export function micStatus(s) {
 }
 // The speaker: open while it plays Session audio (green: this Device gets it), closed
 // when muted or not yet approved, disabled when Settings or hardware rule it out.
-// On Always it follows the Session: off while no other Device is on air.
+// On Always it follows the Session: off while there is nothing to play. A Device
+// on air alone has no offer from another, but its speaker runs: it plays its own broadcast.
 // Pressing the button takes it over (its choice becomes Ask).
 export function speakerStatus(s) {
  const row=s.handler?.audio?.speaker||{},muted=!!s.live?.muted,consent=!!s.consent?.speaker;
+ const sound=!!(s.audio?.offers||[]).length||row.state==='running';
  const request=audioControl(s,'speaker');
  if(request?.state==='pending'){
   const confirmed=['ready','running'].includes(row.state);
@@ -126,9 +128,9 @@ export function speakerStatus(s) {
   return control('closed','open','Waiting for your approval in Notifications (or set Speaker to Always)',{muted:true});
  }
  if(muted)return control('closed',false,'Muted · unmute',{muted:true});
- if(policyOf(s,'speaker')==='always'&&!(s.audio?.offers||[]).length)
+ if(policyOf(s,'speaker')==='always'&&!sound)
   return control('closed',false,'Speaker plays by itself when a Device goes on air',{muted:false,idle:true});
- if(!(s.audio?.offers||[]).length)return control('closed',false,'Speaker on · nobody is on air · mute',{muted:false});
+ if(!sound)return control('closed',false,'Speaker on · nobody is on air · mute',{muted:false});
  return control('open',false,'Speaker on · mute',{muted:false});
 }
 export function deviceStatus(s,online=true) {

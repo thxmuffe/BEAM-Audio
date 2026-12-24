@@ -89,6 +89,11 @@ test('audio buttons: the fill is the real state; pending names the state it is h
  assert.deepEqual(pick(speakerStatus(at({consent:{...base.consent,speaker:false},live:{muted:true},configuration:{policies:{speaker:'ask'}}}))),['closed',false]);
  assert.deepEqual(pick(speakerStatus(at({live:{muted:true}}))),['closed',false]);
  assert.deepEqual(pick(speakerStatus({...at({}),audio:{offers:[{device:'P'}]}})),['open',false]);
+ // The only Device on air has no offer to follow but plays its own broadcast: open, and a press mutes it.
+ const alone=(state,policy='always')=>speakerStatus({...at({audio:{speaker:{state}}}),configuration:{policies:{speaker:policy}},audio:{offers:[]}});
+ assert.deepEqual(pick(alone('running')),['open',false]);assert.notEqual(alone('running').idle,true);
+ assert.deepEqual(pick(alone('running','ask')),['open',false]);
+ assert.deepEqual(pick(alone('ready')),['closed',false],'the engine waits, nothing plays');assert.equal(alone('ready').idle,true);
  // On Always with nobody on air it is off by itself; a press turns it on.
  assert.deepEqual(pick(speakerStatus(at({}))),['closed',false]);
  assert.equal(speakerStatus(at({})).idle,true);
