@@ -105,10 +105,10 @@ handle_call({page,Scope,Before},_,#{events := T,seq := Seq,id := Id}=S) ->
 handle_call(_,_,S) -> {reply,{error,unsupported},S}.
 
 validate(#{<<"history_id">> := Id,<<"rolled">> := Rolled,<<"events">> := Rows,<<"more">> := More}=P,Before) ->
-    true=map_size(P)=:=4 andalso ba_hex:valid(Id,16) andalso is_boolean(Rolled) andalso is_boolean(More),
+    true=map_size(P)=<16 andalso ba_hex:valid(Id,16) andalso is_boolean(Rolled) andalso is_boolean(More),
     true=length(Rows)=< ?PAGE andalso (not More orelse length(Rows)=:=?PAGE),
     lists:foldl(fun(#{<<"seq">> := Seq,<<"session">> := Session,<<"event">> := Kind}=Row,Prev) ->
-        true=map_size(Row)=:=11 andalso ba_hex:valid(Session,32),
+        true=map_size(Row)=<32 andalso ba_hex:valid(Session,32),
         true=lists:member(Kind,[<<"create">>,<<"join">>,<<"restore">>,<<"neighbours">>,<<"leave">>,
             <<"disconnect">>,<<"failed">>,<<"ended">>,<<"runtime_down">>,<<"owner_down">>,<<"replaced">>]),
         true=Seq<Prev andalso Seq>=maps:get(<<"attempt">>,Row),

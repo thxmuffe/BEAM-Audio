@@ -89,7 +89,7 @@ render_keeps_clock_details_out_of_the_console_test() ->
         <<"source">> => <<"ntp">>,<<"reference">> => <<"ntp.metas.ch">>,<<"last_error">> => null},
     Text=iolist_to_binary(ba_cli_monitor:render(View#{<<"clock">> => Clock})),
     ?assertMatch({match,_},re:run(Text,<<"^BEAM-Audio Monitor running\n\nTogether\nBEAM Audio 0\\.605 \\(6ea427a\\)\nResponse time: N/A\nQuiet\n\n"
-        "Device +Status +ID +Mic +Speaker +On air +Delay\n-+\n$">>)),
+        "Device +Status +ID +Mic +Speaker +Vol +Output +On air +Delay\n-+\n$">>)),
     Green=unicode:characters_to_binary(ba_cli_monitor:render(View,true)),
     ?assertNotEqual(nomatch,binary:match(Green,<<27,"[90mQuiet",27,"[0m">>)),
     Red=unicode:characters_to_binary(ba_cli_monitor:render(View#{<<"session">> := Session#{<<"activity">> := <<"on_air">>}},true)),
@@ -135,10 +135,24 @@ render_fresh_peak_and_delay_in_device_row_test() ->
           <<"capabilities">> => #{<<"audio">> => Audio}},
     View=#{<<"session">> => #{},<<"state">> => <<"authorized">>,<<"devices">> => [Row]},
     Text=unicode:characters_to_binary(ba_cli_monitor:render(View)),
-    ?assertMatch({match,_},re:run(Text,<<"Phone +Connected +AAAAAAAA +-25dB +~?-18dB +Air - +83 ms">>)),
+    ?assertMatch({match,_},re:run(Text,<<"Phone +Connected +AAAAAAAA +-25dB +~?-18dB +- +- +Air - +83 ms">>)),
     ?assertNotEqual(nomatch,binary:match(Text,<<"~-18dB">>)),
     Older=unicode:characters_to_binary(ba_cli_monitor:render(View#{<<"devices">> := [Row#{<<"reported_delay_age_ms">> := 8000}]})),
     ?assertNotEqual(nomatch,binary:match(Older,<<"~83 ms">>)).
+
+render_volume_and_output_beside_the_signal_test() ->
+    Line=fun(Extra) ->
+        Speaker=maps:merge(#{<<"state">> => <<"running">>,<<"peak_db">> => -11.0,<<"meter_age_ms">> => 20},Extra),
+        View=#{<<"session">> => #{},<<"state">> => <<"authorized">>,<<"devices">> => [
+            #{<<"id">> => <<"AAAAAAAA">>,<<"name">> => <<"Phone">>,<<"state">> => <<"ok">>,
+              <<"capabilities">> => #{<<"audio">> => #{<<"speaker">> => Speaker}}}]},
+        unicode:characters_to_binary(ba_cli_monitor:render(View))
+    end,
+    Has=fun(Extra,Pattern) -> ?assertMatch({match,_},re:run(Line(Extra),Pattern)) end,
+    Has(#{<<"volume_pct">> => 13,<<"volume_cdb">> => -4105,<<"muted">> => 0},<<"-11dB +13% +-52dB +Air">>),
+    Has(#{<<"volume_pct">> => 60,<<"muted">> => 0},<<"-11dB +60% +unknown +Air">>),
+    Has(#{<<"volume_pct">> => 60,<<"volume_cdb">> => -900,<<"muted">> => 1},<<"-11dB +muted +muted +Air">>),
+    Has(#{},<<"-11dB +- +- +Air">>).
 
 native_levels_have_one_row_per_signal_test() ->
     Level=fun(Peak,Age) -> #{peak_db => Peak,rms_db => Peak-3,meter_age_ms => Age} end,
@@ -198,8 +212,8 @@ render_devices_in_app_order_and_opt_in_color_test() ->
     [_,Table]=binary:split(Plain,<<"On air\n\n">>),
     [Header,_Rule,First,Second,<<>>]=binary:split(Table,<<"\n">>,[global]),
     ?assertEqual({0,byte_size(Name)},binary:match(First,Name)),
-    ?assertMatch({match,_},re:run(First,<<"Connected +AAAAAAAAAAAA +live +playing +ON AIR +-$">>)),
-    ?assertMatch({match,_},re:run(Second,<<"^Device +connecting +BBBBBBBBBBBB +- +- +Air - +-$">>)),
+    ?assertMatch({match,_},re:run(First,<<"Connected +AAAAAAAAAAAA +live +playing +- +- +ON AIR +-$">>)),
+    ?assertMatch({match,_},re:run(Second,<<"^Device +connecting +BBBBBBBBBBBB +- +- +- +- +Air - +-$">>)),
     [begin
          [BeforeFirst,_]=binary:split(First,Value),
          [BeforeHeader,_]=binary:split(Header,Label),

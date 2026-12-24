@@ -66,12 +66,13 @@ def collect(device, name, via, session, start, end):
         if any(p.get("rolled") or p.get("truncated") or p.get("dropped") for p in got):
             result["rolled"].append(kind)
         if kind == "joins":
-            joins = [o for o in observations(got, "join_graph") if o["session"] == session and o["at_ms"] <= end]
-            before = [o for o in joins if o["at_ms"] < start][-1:]  # neighbour count when the range opens
-            result["joins"] = before + [o for o in joins if o["at_ms"] >= start]
+            # Earlier ones too: they tell the join times and the neighbour count when the range opens.
+            result["joins"] = [o for o in observations(got, "join_graph") if o["session"] == session and o["at_ms"] <= end]
         elif kind == "streams":
             result["decisions"] = [o for o in observations(got, "decision_graph")
-                                   if o["session"] == session and start <= o["at_ms"] <= end]
+                                   if o["session"] == session and o["at_ms"] <= end
+                                   # Playback rows cover a time of their own.
+                                   and max(o["at_ms"], o["playback"].get("to_ms", 0)) >= start]
         else:
             for sample in (s for page in got if page["session"] == session for s in page["samples"]):
                 meters, timing = sample["levels"], sample.get("timing", {})
@@ -80,6 +81,10 @@ def collect(device, name, via, session, start, end):
                 values += [speaker.get("rms_db")]
                 values += [v if v is None else v / 100 for v in (speaker.get("mix_gain_cdb"), speaker.get("limit_cdb"))]
                 values += [timing.get("delay_ms"), timing.get("response_ms")]
+                # The OS applies its volume after the speaker meter. Unknown decibels (iOS) stay unknown.
+                volume, gain, peak = speaker.get("volume_pct"), speaker.get("volume_cdb"), speaker.get("peak_db")
+                output = None if gain is None or peak is None else max(-96, peak + gain / 100)
+                values += [0, -96] if speaker.get("muted") else [volume, output]
                 # Columns as listed in template.html (CURVES).
                 result["levels"].append([sample["at_ms"]] + [v if v is None else round(v, 1) for v in values])
     result["levels"].sort(key=lambda row: row[0])

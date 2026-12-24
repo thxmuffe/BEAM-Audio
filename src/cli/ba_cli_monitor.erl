@@ -325,7 +325,7 @@ render_sessions(Frames,Color,Path,Details) ->
     ["BEAM-Audio Monitor running\n",Info,"\n",render_frames(Frames,Color,Details)].
 
 render_frames(Frames,Color,Details) ->
-    Width=case terminal_columns() of {ok,Cols} -> max(1,Cols-1);_ -> 100 end,
+    Width=case terminal_columns() of {ok,Cols} -> max(1,Cols-1);_ -> 120 end,
     Layout=device_layout(case Color of true -> max(1,Width-2);false -> Width end,Details),
     lists:join("\n",[render_session(Frame,Color,Width,Layout,Details) || Frame <- Frames]).
 
@@ -492,7 +492,7 @@ privilege_marks(Held) ->
 device_layout(Width,_) when Width<48 -> {name_only,Width};
 device_layout(Width,Details) ->
     {Gap,StatusWidth,IdWidth,MicWidth,SpeakerWidth,AirWidth,SpeakerLabel}=case Width of
-        W when W>=94 -> {2,13,case Details of true -> 16;false -> 12 end,9,11,8,"Speaker"};
+        W when W>=104 -> {2,13,case Details of true -> 16;false -> 12 end,9,11,8,"Speaker"};
         W when W>=57 -> {1,10,8,7,7,7,"Speaker"};
         _ -> {1,7,8,7,7,7,"Spk"}
     end,
@@ -501,13 +501,17 @@ device_layout(Width,Details) ->
     Available=Width-FieldsWidth,
     DelayWidth=case Available>=12+Gap+7 of true -> 7;false -> 0 end,
     Reserved=case DelayWidth of 0 -> 0;_ -> Gap+DelayWidth end,
-    NameWidth=min(NameLimit,Available-Reserved),
-    #{widths => [NameWidth,StatusWidth,IdWidth,MicWidth,SpeakerWidth,AirWidth],
+    %% The output's volume knob and the level after it, where the name still fits.
+    Knob=2*Gap+5+7,
+    Knobs=Available-Reserved-Knob>=16,
+    NameWidth=min(NameLimit,Available-Reserved-case Knobs of true -> Knob;false -> 0 end),
+    #{knobs => Knobs,widths => [NameWidth,StatusWidth,IdWidth,MicWidth,SpeakerWidth,AirWidth],
       gap => lists:duplicate(Gap,$ ),speaker => SpeakerLabel,delay => DelayWidth}.
 
 table_header({name_only,Width},Color) -> paint("90",fit("Device",Width),Color);
-table_header(#{widths := [Name,Status,Id,Mic,Speaker,Air],gap := Space,speaker := SpeakerLabel,delay := Delay},Color) ->
-    Columns=[pad("Device",Name),pad("Status",Status),pad("ID",Id),pad("Mic",Mic),pad(SpeakerLabel,Speaker)],
+table_header(#{widths := [Name,Status,Id,Mic,Speaker,Air],gap := Space,speaker := SpeakerLabel,delay := Delay,knobs := Knobs},Color) ->
+    Columns=[pad("Device",Name),pad("Status",Status),pad("ID",Id),pad("Mic",Mic),pad(SpeakerLabel,Speaker)]
+        ++[pad(Text,W) || {Text,W} <- [{"Vol",5},{"Output",7}],Knobs],
     Last=case Delay>=5 of true -> [pad("On air",Air),Space,"Delay"];false -> fit("On air",Air) end,
     paint("90",lists:join(Space,Columns++[Last]),Color).
 
@@ -515,7 +519,7 @@ device_values(Name,_,_,_,_,Color,{name_only,Width}) ->
     name_cell(Name,Width,Color);
 device_values(Name,Status,Id,Audio,Row,Color,
               #{widths := [NameWidth,StatusWidth,IdWidth,MicWidth,SpeakerWidth,AirWidth],
-                gap := Space,delay := DelayWidth}) ->
+                gap := Space,delay := DelayWidth,knobs := Knobs}) ->
     Mic=channel(maps:get(<<"microphone">>,Audio,#{}),"live",MicWidth),
     %% As in the app: red is sound everyone gets (Mic, On air), green sound this
     %% Device gets, grey no activity: a ready speaker, or one playing silence (-96 dB).
@@ -531,11 +535,24 @@ device_values(Name,Status,Id,Audio,Row,Color,
     AirText=fit(meter_text(Air,Broadcast,AirWidth),AirWidth),
     Head=[name_cell(Name,NameWidth,Color),Space,control_cell(Status,StatusWidth,Color),Space,
           paint("90",pad(Id,IdWidth),Color),Space,control_cell(Mic,MicWidth,Color),
-          Space,control_cell(Speaker,SpeakerWidth,Color),Space,tint(AirState,AirText,Color)],
+          Space,control_cell(Speaker,SpeakerWidth,Color),Space,
+          [[pad(Text,W),Space] || {Text,W} <- [{volume_text(Output),5},{output_text(Output),7}],Knobs],
+          tint(AirState,AirText,Color)],
     case DelayWidth of
         0 -> Head;
         _ -> [Head,lists:duplicate(AirWidth-text_width(AirText),$ ),Space,fit(delay_text(Row),DelayWidth)]
     end.
+
+%% The OS applies its volume after the Speaker level: Output is the level with
+%% it. An OS that does not tell decibels (iOS) leaves it unknown.
+volume_text(#{<<"muted">> := 1}) -> "muted";
+volume_text(#{<<"volume_pct">> := Percent}) when is_integer(Percent) -> integer_to_list(Percent)++"%";
+volume_text(_) -> "-".
+output_text(#{<<"muted">> := 1}) -> "muted";
+output_text(#{<<"peak_db">> := Peak,<<"volume_cdb">> := Gain}=Meter) when is_number(Peak),is_number(Gain) ->
+    meter_text("",Meter#{<<"peak_db">> := max(-96,Peak+Gain/100)},7);
+output_text(#{<<"volume_pct">> := _}) -> "unknown";
+output_text(_) -> "-".
 
 %% Keep the last reading visible while the report is still retained. A tilde
 %% marks one older than the window Automatic uses.

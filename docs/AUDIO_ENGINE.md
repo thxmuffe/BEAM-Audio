@@ -139,7 +139,9 @@ phase (the same content sample-aligned, the bass), a peak limiter takes the
 place of a hard clip: it pulls the gain down at once to hold every sample at
 -1 dBFS and lets go over 100 ms; below that it does nothing. The speaker's
 `levels` report the share (`mix_gain_cdb`) and the limiter's deepest cut
-since the last read (`limit_cdb`, 0 when it never acted).
+since the last read (`limit_cdb`, 0 when it never acted). `levels` also tell the
+output's volume knob (`volume_pct`, `muted`) and, where the OS gives it, its gain
+(`volume_cdb`); the OS applies it after the speaker meter.
 
 System-capture volume observations retain their last valid value when an OS
 volume or mute read temporarily fails; an unknown read never means full volume

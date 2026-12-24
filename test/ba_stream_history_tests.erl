@@ -28,7 +28,7 @@ playback_test() -> with_history(fun(P) ->
     #{<<"events">> := [Early]}=page(100),
     ?assertMatch(#{<<"playback">> := #{<<"status">> := <<"unknown">>}},Early),
     sample(P,1000,120,#{primary_changes => 1,standby_recovered => 4}),
-    #{<<"events">> := [Resolved]}=page(100),
+    #{<<"events">> := [_,Resolved]}=page(100),
     ?assertMatch(#{<<"playback">> := #{<<"status">> := <<"continuous">>,<<"primary_changes">> := 1,
         <<"standby_recovered">> := 4,<<"from_ms">> := 5000,<<"to_ms">> := 6000}},Resolved),
     Wrap=fun(R) -> R#{<<"device">> => <<"A">>,<<"session">> => ?S,<<"history_id">> => <<"X">>} end,
@@ -49,9 +49,31 @@ disruption_test() -> with_history(fun(P) ->
     [begin
         gen_server:cast(P,{event,{T-100,4900+T},switch,isolated_stall,#{ssrc => 7}}),
         sample(P,T,C,Delta),
-        #{<<"events">> := [Row|_]}=page(100),
+        #{<<"events">> := Rows}=page(100),
+        [Row|_]=[R || #{<<"action">> := <<"switch">>}=R <- Rows],
         ?assertEqual(Expected,maps:get(<<"status">>,maps:get(<<"playback">>,Row)))
     end || {T,C,Delta,Expected} <- Scenarios]
+end).
+
+%% Every received stream is measured, decision or not; the same state grows one row.
+playback_runs_test() -> with_history(fun(P) ->
+    At=fun(T,Change) -> sample(P,T,T div 10,Change) end,
+    [At(T*1000,#{volume => 0.13}) || T <- lists:seq(0,70)],
+    Lost=#{volume => 0.13,missing_frames => 480,late => 3},
+    At(71000,Lost),At(72000,Lost),At(73000,Lost#{volume => 0.5}),
+    #{<<"events">> := Rows}=page(100),
+    Read=fun(#{<<"action">> := <<"playback">>,<<"details">> := #{<<"volume_pct">> := V},
+               <<"playback">> := #{<<"status">> := K,<<"from_ms">> := F,<<"to_ms">> := To}}) -> {K,V,F-5000,To-5000} end,
+    ?assertEqual([{<<"continuous">>,50,72000,73000},{<<"continuous">>,13,71000,72000},
+        {<<"missing_frames">>,13,70000,71000},{<<"continuous">>,13,60000,70000},{<<"continuous">>,13,0,60000}],lists:map(Read,Rows)),
+    Wrap=[R#{<<"device">> => <<"A">>,<<"session">> => ?S,<<"history_id">> => <<"X">>} || R <- Rows],
+    G=ba_stream_metrics:graph(Wrap),
+    ?assertMatch(#{<<"summary">> := #{<<"decisions">> := 0,<<"playback_missing_frames">> := 480,<<"playback_late">> := 3,
+        <<"playback_ms">> := #{<<"continuous">> := 72000,<<"missing_frames">> := 1000}}},G),
+    %% An earlier read of a row that has grown since never shortens it.
+    Last=lists:last(Wrap),#{<<"playback">> := Play}=Last,
+    Short=Last#{<<"playback">> := Play#{<<"to_ms">> := 6000,<<"duration_ms">> := 1000}},
+    ?assertEqual(G,ba_stream_metrics:graph([Short|Wrap])),?assertEqual(G,ba_stream_metrics:graph(Wrap++[Short]))
 end).
 
 optimizer_test() -> with_history(fun(_) ->

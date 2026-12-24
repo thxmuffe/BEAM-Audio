@@ -994,6 +994,12 @@ Meters describe samples at a stage of the audio path. Use `meter_age_ms` and
 was measured. Transport counters and meters cannot confirm audible playback
 or physical speaker alignment.
 
+In the Monitor, Speaker is the level the Device gives its OS, Vol the output's own
+volume knob and Output the level after it. A Mac's broadcast volume is already in
+its listeners' Speaker level. Output is `unknown` on iPhones, which tell only the
+percentage, and `-` when nothing was reported. It is not measured loudness:
+speakers and OS sound enhancements differ. Narrow terminals leave both out.
+
 ## Join timing and connected neighbours
 
 ```sh
@@ -1094,8 +1100,15 @@ keys, audio or message bodies.
   `unknown` includes missing counters, a changed receiver or engine,
   intervals over 2.5 seconds and actions without a known SSRC. Inspect
   `from_ms`, `to_ms`, counter deltas and limits before drawing conclusions.
-  These windows do not prove physical audibility, isolate the cause of
-  a gap or cover times outside the sampled decisions.
+  These windows do not prove physical audibility or isolate the cause of
+  a gap.
+- An action `playback` is no decision: such rows measure every received stream
+  all the time, from the same counter reports. `at_ms` is where the row starts.
+  Windows with the same status and sender volume grow one row, up to a minute
+  (ten seconds when disturbed), so a later read can show the newest row longer.
+  `details.volume_pct` is the broadcaster's volume knob, which the receiver
+  applies squared. The summary keeps them apart from decisions, in
+  `playback_ms` by status, `playback_missing_frames` and `playback_late`.
 
 ## Inspect level history
 
@@ -1125,11 +1138,15 @@ UTC observation time and available speaker, broadcast and microphone meters.
 `timing` holds the Device's own
 `delay_ms`, the mean playback delay it last measured (absent when not fresh),
 and `response_ms`, the Response time in force. Rows from older builds have no
-`timing`, and older collectors reject rows that have it, so rebuild both.
+`timing`. Readers skip or pass on measurements they do not know, in histories
+and graph reports alike; builds before 2026-12-25 reject them instead.
 Peak and RMS are dBFS. Subtract `meter_age_ms` from `at_ms` for the approximate
 measurement time. Speaker `mix_gain_cdb` and `limit_cdb`, when available, are
 hundredths of a dB. The latter is the deepest limiter reduction since the
-previous native read. Empty levels mean no meter was available. A gap can
+previous native read. `volume_pct`, `muted` (0 or 1) and `volume_cdb`
+(hundredths of a dB) describe the output's own volume knob, read once a second.
+The OS applies it after the meter: output level = `peak_db` + `volume_cdb`/100.
+iOS does not tell decibels. Empty levels mean no meter was available. A gap can
 mean the engine stopped responding. These snapshots cannot prove continuous
 or physically audible output. The speaker meter measures the combined mix.
 
@@ -1147,11 +1164,12 @@ the first local Device in a Session. It only reads, under each Device's Inspect
 policy. Any BEAM Audio product can be measured. Needs Python 3.
 
 The page starts with coverage: Devices that did not answer, failed or incomplete
-reads, discarded history, and decisions without playback evidence. Unknown is
+reads, discarded history, and how much of the range playback was measured. Unknown is
 drawn hatched and never counted as a success. Drag the timeline to zoom, and
-every figure except the Device table follows. Curves show levels, gain,
-limiter, each Device's own delay and the Response time on one time axis. Device counters run from each
-stream's start to collection time. A Device the Session has never seen cannot
+every figure except the Device table follows. Curves show levels, the sender's
+and the Device's own volume, output after it, late packets, gain, limiter, each
+Device's own delay and the Response time on one time axis. Device counters run
+from each stream's start to collection time. A Device the Session has never seen cannot
 be reported missing. The report contains Device names, so treat it as private.
 
 ## List Session Devices

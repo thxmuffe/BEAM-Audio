@@ -441,6 +441,27 @@ class MacShell final : public ba::Shell {
         return knob(output, -1);
     }
 
+    OutputKnob output_knob() override {
+        if (opened_ == kAudioObjectUnknown) return {};
+        OutputKnob now;
+        auto a = address(Knob[0], kAudioObjectPropertyScopeOutput), m = address(Knob[1], kAudioObjectPropertyScopeOutput);
+        UInt32 muted = 0, size = sizeof(now.volume);
+        if (AudioObjectGetPropertyData(opened_, &a, 0, nullptr, &size, &now.volume) != noErr) return {};
+        size = sizeof(muted);
+        now.muted = AudioObjectGetPropertyData(opened_, &m, 0, nullptr, &size, &muted) == noErr && muted;
+        // Some devices have a main control, others only one per channel.
+        for (AudioObjectPropertyElement element : {0u, 1u}) {
+            auto d = address(kAudioDevicePropertyVolumeDecibels, kAudioObjectPropertyScopeOutput);
+            d.mElement = element;
+            Float32 db = 0;
+            size = sizeof(db);
+            if (AudioObjectGetPropertyData(opened_, &d, 0, nullptr, &size, &db) != noErr) continue;
+            now.gain_db = db;
+            break;
+        }
+        return now;
+    }
+
     // From the built-in speakers' name: a MacBook's sit either side of the
     // keyboard, an iMac's below the screen with the microphone above it.
     uint32_t onboard_reach_mm() override {

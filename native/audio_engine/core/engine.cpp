@@ -898,6 +898,8 @@ struct Engine {
         fail("no such speaker");
     }
 
+    Shell::OutputKnob knob;  // control thread, as last read
+    uint64_t knob_read_ns = 0;
     json levels() {
         json out = json::object();
         const uint64_t now = host_now_ns();
@@ -907,6 +909,13 @@ struct Engine {
                 level["mix_gain_cdb"] = std::lround(2000.0 * std::log10(gain));
                 // The limiter's deepest cut since the last read; 0 when it never acted.
                 level["limit_cdb"] = std::lround(2000.0 * std::log10(output_limit.exchange(1.0f, std::memory_order_relaxed)));
+                // The OS applies its volume after this meter. Ask it once a second.
+                if (now - knob_read_ns >= 1000000000) knob = shell.output_knob(), knob_read_ns = now;
+                if (knob.volume >= 0) {
+                    level["volume_pct"] = std::lround(100 * knob.volume);
+                    level["muted"] = int(knob.muted);
+                    if (std::isfinite(knob.gain_db)) level["volume_cdb"] = std::lround(100 * knob.gain_db);
+                }
                 out["speaker"] = std::move(level);
             }
         }

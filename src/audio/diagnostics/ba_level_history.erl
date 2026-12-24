@@ -35,25 +35,21 @@ rows(T,At,To,N,Acc) ->
 
 meter(V) ->
     maps:from_list([{atom_to_binary(K),N} || {K,N} <- maps:to_list(V),
-        lists:member(K,[peak_db,rms_db,meter_age_ms,mix_gain_cdb,limit_cdb]),is_number(N)]).
+        lists:member(K,[peak_db,rms_db,meter_age_ms,mix_gain_cdb,limit_cdb,volume_pct,volume_cdb,muted]),is_number(N)]).
 
 validate(#{<<"samples">> := Rows,<<"more">> := More,<<"dropped">> := D,
            <<"oldest_ms">> := First,<<"latest_ms">> := Last}=Page,From,To) ->
     true=ba_hex:valid(maps:get(<<"history_id">>,Page),16),
-    true=map_size(Page)=:=6 andalso is_integer(D) andalso D>=0,
+    true=map_size(Page)=<16 andalso is_integer(D) andalso D>=0,
     true=is_boolean(More) andalso length(Rows)=< ?PAGE andalso (not More orelse length(Rows)=:=?PAGE),
     true=(First=:=null andalso Last=:=null andalso Rows=:=[]) orelse
          (is_integer(First) andalso First>=0 andalso is_integer(Last) andalso First=<Last),
+    %% A newer Device may measure more: accept any short-named number.
+    Numbers=fun(M) -> map_size(M)=<32 andalso lists:all(fun({K,V}) ->
+        is_binary(K) andalso byte_size(K)=<32 andalso is_number(V) end,maps:to_list(M)) end,
     lists:foldl(fun(#{<<"at_ms">> := At,<<"levels">> := Levels}=Row,Previous) ->
-        %% Rows from Devices built before the timing was kept have none.
-        Timing=maps:get(<<"timing">>,Row,#{}),
-        true=map_size(maps:remove(<<"timing">>,Row))=:=2 andalso map_size(Timing)=<length(?TIMING),
-        true=lists:all(fun({K,V}) -> lists:member(K,[atom_to_binary(A) || A <- ?TIMING]) andalso is_number(V) end,maps:to_list(Timing)),
-        true= is_integer(At) andalso At>Previous andalso At=<To
+        true=is_integer(At) andalso At>Previous andalso At=<To
              andalso At>=First andalso At=<Last,
-        maps:foreach(fun(K,V) ->
-            true=lists:member(K,[<<"speaker">>,<<"microphone">>,<<"broadcast">>]),
-            true=maps:with([<<"peak_db">>,<<"rms_db">>,<<"meter_age_ms">>,<<"mix_gain_cdb">>,<<"limit_cdb">>],V)=:=V,
-            true=lists:all(fun is_number/1,maps:values(V))
-        end,Levels),At
+        true=map_size(Row)=<8 andalso map_size(Levels)=<8,
+        true=lists:all(Numbers,maps:values(Levels)++maps:values(maps:without([<<"at_ms">>,<<"levels">>],Row))),At
     end,From-1,Rows),ok.

@@ -315,7 +315,9 @@ app_audio(S) ->
         case Level of
             #{peak_db := Peak,rms_db := Rms,meter_age_ms := Age} when Age+Elapsed=<1000 ->
                 Stage=case Key of speaker -> <<"output_submitted">>;_ -> <<"capture">> end,
-                Meter=#{<<"peak_db">> => Peak,<<"rms_db">> => Rms,<<"meter_age_ms">> => Age+Elapsed,<<"meter_stage">> => Stage},
+                %% The output's volume knob, applied by the OS after this meter.
+                Knob=maps:from_list([{atom_to_binary(K),V} || {K,V} <- maps:to_list(maps:with([volume_pct,volume_cdb,muted],Level))]),
+                Meter=Knob#{<<"peak_db">> => Peak,<<"rms_db">> => Rms,<<"meter_age_ms">> => Age+Elapsed,<<"meter_stage">> => Stage},
                 Default=#{state => running},
                 Acc#{Key => (maps:get(Key,Acc,Default))#{meter => Meter}};
             _ -> Acc

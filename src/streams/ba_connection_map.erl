@@ -7,6 +7,10 @@
 -ifdef(TEST).
 -export([report/1,changed_at_us/1]).
 -endif.
+%% A speaker meter also tells its output's volume knob, when the OS does.
+-define(METER,[<<"peak_db">>,<<"rms_db">>,<<"meter_age_ms">>,<<"volume_pct">>,<<"volume_cdb">>,<<"muted">>]).
+-define(REPORT,[<<"at_us">>,<<"direct">>,<<"neighbours">>,<<"relayed">>,<<"media">>,<<"errors">>,<<"audio_measurements">>,
+                <<"audio">>,<<"clock">>,<<"gossip_transport">>,<<"gossip_kinds">>,<<"rating">>,<<"addresses">>,<<"build">>]).
 %% The published sections a report is made of (changed_fields/1).
 -define(SECTIONS,[ba_membership_state,ba_direct_path_state,ba_gossip_graph_state,ba_rating_state,
                   ba_clock_graph_state,ba_stream_host_state,ba_audio_connection_stats,ba_audio_handler_state]).
@@ -106,7 +110,7 @@ own_levels() ->
         _ -> {#{},0}
     end,
     maps:from_list([{atom_to_binary(Key),
-        (maps:with([<<"peak_db">>,<<"rms_db">>,<<"meter_age_ms">>],Meter))#{<<"meter_age_ms">> := MeterAge+Age}} ||
+        (maps:with(?METER,Meter))#{<<"meter_age_ms">> := MeterAge+Age}} ||
         {Key,#{state := running,meter := #{<<"meter_age_ms">> := MeterAge}=Meter}} <- maps:to_list(Audio),MeterAge+Age=<1000]).
 
 
@@ -169,8 +173,8 @@ encode_report(Snapshot) ->
 decode_report(Data,Device,Session) ->
     try
         #{<<"at_us">> := At,<<"direct">> := Direct,<<"neighbours">> := Neighbours,<<"relayed">> := Relayed,
-          <<"media">> := Media,<<"errors">> := Errors}=Report=ba_cose:decode(report_data(Data)),
-        true=is_integer(At) andalso At>0 andalso map_size(Report)=:=6+map_size(maps:with([<<"audio_measurements">>,<<"audio">>,<<"clock">>,<<"gossip_transport">>,<<"gossip_kinds">>,<<"rating">>,<<"addresses">>,<<"build">>],Report)),
+          <<"media">> := Media,<<"errors">> := Errors}=Report=known(ba_cose:decode(report_data(Data))),
+        true=is_integer(At) andalso At>0,
         true=valid_build(maps:get(<<"build">>,Report,none)),
         true=valid_rating(maps:get(<<"rating">>,Report,#{})),
         true=valid_addresses(maps:get(<<"addresses">>,Report,[])),
@@ -184,6 +188,27 @@ decode_report(Data,Device,Session) ->
         true=lists:all(fun valid_endpoint/1,Media),
         {ok,Report#{<<"device">> => Device,<<"session">> => Session}}
     catch error:_ -> error end.
+
+%% A newer Device may report more than this build knows: leave that out and
+%% keep the rest. What is known is still checked in full.
+known(Report) ->
+    Rows=fun(Fields) -> fun(L) -> [maps:with(Fields,R) || R <- L] end end,
+    Audio=#{<<"speakers">> => Rows(?SPEAKER_COUNTERS),<<"captures">> => Rows(?CAPTURE_COUNTERS),
+            <<"levels">> => fun(L) -> maps:map(fun(_,M) -> maps:with(?METER,M) end,L) end},
+    Only=fun(Fields) -> fun(M) -> maps:with(Fields,M) end end,
+    Media=fun(E) -> narrow(maps:with([<<"peer">>,<<"role">>,<<"attempt">>,<<"ssrc">>,<<"source_key">>,<<"open">>,
+                                      <<"connected">>,<<"held">>,<<"native">>],E),
+                           #{<<"native">> => Rows([<<"audio_sent">>,<<"audio_send_errors">>])}) end,
+    narrow(maps:with(?REPORT,Report),#{
+        <<"media">> => fun(L) -> lists:map(Media,L) end,
+        <<"rating">> => Only([<<"availability">>,<<"delay">>]),
+        <<"build">> => Only([<<"version">>,<<"started_s">>]),
+        <<"clock">> => Only([<<"synchronized">>,<<"ntp_readings">>,<<"error">>]),
+        <<"gossip_transport">> => Only([<<"sent">>,<<"received">>,<<"sent_bytes">>,<<"received_bytes">>,
+                                        <<"send_errors">>,<<"started_at_ms">>]),
+        <<"audio">> => fun(A) -> narrow(maps:with([<<"on_air">>,<<"heard_on_air">>,<<"callbacks">>,<<"speakers">>,
+                                                  <<"captures">>,<<"levels">>],A),Audio) end}).
+narrow(Map,Parts) -> maps:map(fun(K,V) -> case Parts of #{K := F} -> F(V);_ -> V end end,Map).
 
 report_data(<<0,Compressed/binary>>) ->
     Z=zlib:open(),
@@ -282,7 +307,7 @@ valid_audio(A) when is_map(A) ->
     Rows(<<"speakers">>,8,?SPEAKER_COUNTERS) andalso
     Rows(<<"captures">>,4,?CAPTURE_COUNTERS) andalso
     is_map(Levels) andalso map_size(Levels)=<4 andalso lists:all(fun({K,L}) ->
-        is_binary(K) andalso is_map(L) andalso maps:with([<<"peak_db">>,<<"rms_db">>,<<"meter_age_ms">>],L)=:=L andalso
+        is_binary(K) andalso is_map(L) andalso maps:with(?METER,L)=:=L andalso
         lists:all(fun is_number/1,maps:values(L))
     end,maps:to_list(Levels));
 valid_audio(_) -> false.

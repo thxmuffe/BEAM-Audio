@@ -104,9 +104,26 @@ graph_nodes_carry_audio_measurements_test() ->
     {ok,DecodedAudio}=ba_connection_map:decode_report(ba_connection_map:encode_report(WithAudio),Peer,<<"session">>),
     {ok,#{devices := #{Peer := #{<<"audio">> := Audio}}}}=ba_connection_map:merge([DecodedAudio]),
     Unknown=WithAudio#{<<"audio">> := Audio#{<<"speakers">> := [#{<<"secret">> => 1}]}},
-    ?assertEqual(error,ba_connection_map:decode_report(ba_connection_map:encode_report(Unknown),Peer,<<"session">>)),
+    ?assertMatch({ok,#{<<"audio">> := #{<<"speakers">> := [None]}}} when None=:=#{},
+        ba_connection_map:decode_report(ba_connection_map:encode_report(Unknown),Peer,<<"session">>)),
     TooLong=Remote#{<<"audio_measurements">> := #{<<"speaker_start_ms">> => lists:duplicate(17,hd(History))}},
     ?assertEqual(error,ba_connection_map:decode_report(ba_connection_map:encode_report(TooLong),Peer,<<"session">>)).
+
+%% A newer Device measures more: what this build does not know is left out, the rest stays.
+newer_reports_keep_their_known_part_test() ->
+    Peer=binary:copy(<<"B">>,64),
+    Decode=fun(R) -> ba_connection_map:decode_report(ba_connection_map:encode_report(R),Peer,<<"session">>) end,
+    Meter=#{<<"peak_db">> => -12.5},
+    Audio=#{<<"callbacks">> => 4,<<"speakers">> => [#{<<"ssrc">> => 7}],<<"captures">> => [],<<"levels">> => #{<<"speaker">> => Meter}},
+    Clock=#{<<"synchronized">> => true,<<"ntp_readings">> => 3},
+    Build=#{<<"version">> => <<"1">>,<<"started_s">> => 1},
+    Known=(snapshot(Peer,[],[]))#{<<"relayed">> => [],<<"audio">> => Audio,<<"clock">> => Clock,<<"build">> => Build},
+    New=#{<<"new">> => <<"value">>},
+    Newer=(maps:merge(Known,New))#{<<"clock">> := maps:merge(Clock,New),<<"build">> := maps:merge(Build,New),
+        <<"audio">> := (maps:merge(Audio,New))#{<<"speakers">> := [New#{<<"ssrc">> => 7}],
+            <<"levels">> := #{<<"speaker">> => maps:merge(Meter,New)}}},
+    {ok,Expected}=Decode(Known),
+    ?assertEqual({ok,Expected},Decode(Newer)).
 
 %% LAN addresses travel with the node for the graph header; only IPv4 text passes.
 graph_nodes_carry_lan_addresses_test() ->
@@ -127,7 +144,7 @@ graph_nodes_carry_the_build_test() ->
     {ok,#{devices := #{Peer := #{<<"build">> := Build}}}}=ba_connection_map:merge([Decoded]),
     ?assertMatch({ok,_},Decode(Remote)),
     [?assertEqual(error,Decode(Remote#{<<"build">> => Bad}))
-     || Bad <- [Build#{<<"x">> => 1},Build#{<<"version">> := <<"a\e[31m">>},Build#{<<"started_s">> := -1},<<"1">>]].
+     || Bad <- [Build#{<<"version">> := <<"a\e[31m">>},Build#{<<"started_s">> := -1},<<"1">>]].
 
 %% The clock travels with the node; a report without it (an older Device) still decodes.
 graph_nodes_carry_the_clock_test() ->
@@ -139,7 +156,7 @@ graph_nodes_carry_the_clock_test() ->
     {ok,#{devices := #{Peer := #{<<"clock">> := Clock}}}}=ba_connection_map:merge([Decoded]),
     ?assertMatch({ok,_},ba_connection_map:decode_report(ba_connection_map:encode_report(Remote),Peer,<<"session">>)),
     [?assertEqual(error,ba_connection_map:decode_report(ba_connection_map:encode_report(Remote#{<<"clock">> => Bad}),Peer,<<"session">>))
-        || Bad <- [Clock#{<<"secret">> => 1},Clock#{<<"ntp_readings">> := -1},Clock#{<<"error">> := binary:copy(<<"x">>,65)},
+        || Bad <- [Clock#{<<"ntp_readings">> := -1},Clock#{<<"error">> := binary:copy(<<"x">>,65)},
                    maps:remove(<<"synchronized">>,Clock)]].
 
 reports_one_sided_edges_in_a_local_graph_test() ->

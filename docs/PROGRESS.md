@@ -1,5 +1,34 @@
 # Current implementation and validation
 
+## Playback measured all the time — 2026-12-24
+
+- Playback was judged only around stream builder decisions: in a real Session a
+  Mac had 115 s of missing frames and the report showed none. The stream history
+  now measures every received stream from the counter reports it already gets, as
+  `playback` rows that grow while nothing changes. No new network traffic.
+- The rows also carry late packets and the broadcaster's volume knob, so the
+  report shows the chain: source, sender volume, signal, own volume, output.
+- Histories and graph reports from a newer build are read: what this build does
+  not know is left out or passed on. The step to this build still needs every
+  Device updated together, since older ones refuse new fields.
+- The report counts neighbours out of the other Devices when they are fewer than
+  the target.
+- Checked: affected unit tests (100); the report page with real level data and
+  made-up playback rows. Not tried in a live Session.
+
+## Volume and output beside the speaker level — 2026-12-24
+
+- The Speaker meter is read before the OS applies the output's volume, so it did
+  not say how loud a Device plays. The engine now reads the knob once a second
+  (`Shell::output_knob`) and `levels` tell its percentage, mute and decibels.
+- The Monitor has Vol and Output columns; level history and the Session report
+  have both. iOS gives no decibels, so an iPhone's Output is unknown.
+- Collected graphs carry the new fields and older builds refuse them: update
+  every Device together this once (see the entry above).
+- Checked: affected unit tests; a scratch macOS engine read this Mac's real knob
+  (13 %, -41 dB), the same as Core Audio says. iOS passed a syntax check. Windows
+  was not compiled. Not tried in a live Session.
+
 ## Session report for a time range — 2026-12-24
 
 - `scripts/session-report/report.py` collects joins, stream decisions and levels

@@ -516,6 +516,19 @@ class WindowsShell final : public ba::Shell {
             if (!virtual_cable(output)) return knob(output.id, volume);
         return -1;
     }
+    OutputKnob output_knob() override {
+        Com<IMMDevice> device;
+        Com<IAudioEndpointVolume> endpoint;
+        OutputKnob now;
+        BOOL muted = FALSE;
+        float db = 0;
+        if (output_.id.empty() || FAILED(enumerator()->GetDevice(output_.id.c_str(), device.put())) ||
+            FAILED(device->Activate(__uuidof(IAudioEndpointVolume), CLSCTX_ALL, nullptr, reinterpret_cast<void **>(endpoint.put()))) ||
+            FAILED(endpoint->GetMasterVolumeLevelScalar(&now.volume))) return {};
+        now.muted = SUCCEEDED(endpoint->GetMute(&muted)) && muted;
+        if (SUCCEEDED(endpoint->GetMasterVolumeLevel(&db))) now.gain_db = db;
+        return now;
+    }
     uint32_t start_extra_output(size_t index, unsigned group) override {
         if (index >= outputs_.size()) return 0;
         try {

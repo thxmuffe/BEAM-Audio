@@ -3,6 +3,7 @@
 // does. Platform shells own the OS devices and call the two C functions below
 // from their real-time callbacks. See docs/AUDIO_ENGINE.md.
 #pragma once
+#include <cmath>
 #include <cstdint>
 #include <string>
 #include <vector>
@@ -83,6 +84,15 @@ struct Shell {
     // it is now; negative: it has none. iOS moves it a moment later, and only
     // while the app is in front, so ask again until it matches.
     virtual float set_output_volume(float) { return -1; }
+    // The system volume knob of the output playing now. volume: 0 to 1, negative
+    // when there is none. gain_db: what the OS says it does to the signal, NaN
+    // when it does not say (iOS). Control thread.
+    struct OutputKnob {
+        float volume = -1;
+        bool muted = false;
+        float gain_db = NAN;
+    };
+    virtual OutputKnob output_knob() { return {}; }
     // Opens outputs()[index] (index >= 1) for a measurement; its callback
     // calls ba_engine_render_output(group, ...). Returns its sample rate, or
     // 0 when the device cannot be opened for measurement.
