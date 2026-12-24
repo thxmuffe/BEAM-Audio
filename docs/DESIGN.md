@@ -597,13 +597,14 @@ ba_device_sup                     rest_for_one: later children depend on earlier
 │  │        ├─ ba_reads           signed requests and answers
 │  │        ├─ ba_device_facts
 │  │        ├─ ba_quiescence      bounded collections
-│  │        ├─ ba_watch
+│  │        ├─ ba_watch           the graph Watch
+│  │        ├─ ba_delay_watch     delays for the Response time
 │  │        ├─ ba_direct_path     paths to neighbours
 │  │        ├─ ba_playback_control
-│  │        ├─ ba_chat
 │  │        ├─ ba_response_time   Response time measurement and policy
 │  │        ├─ ba_rating
 │  │        ├─ ba_clock_sup → ba_clock
+│  │        ├─ ba_chat            last: restarts alone
 │  │        ├─ ba_streams_sup     started on demand, before audio
 │  │        │  └─ ba_stream_host     this Device's streams (ba_stream_builder, ba_stream_routing; payload: ba_stream_payload)
 │  │        └─ ba_audio_sup       started on demand, after streams
@@ -881,7 +882,7 @@ timing metadata and bounded results cross into Erlang.
    reports that matter most come least); needs measuring. Delta reports (the counters differ every
    time, so little is saved). Who may ask: any member, as today, because the report is already public
    to members.
-   **As built (`ba_watch`).** One process under the Session holds both ends; it is the first user of
+   **As built (`ba_watch`; the delay Watch moved to `ba_delay_watch` on 2026-12-25).** One process under the Session holds both ends; it is the first user of
    the pattern in section 4, and the delays (point 10) are to be its second.
    - **Route.** `reply_via` is now chosen by a topic flag (`route`) in `ba_gossip_record`, not by the
      name `collect_request:`; `watch_graph:` and `collect_request:` carry it. A Watch's answers need
@@ -1050,7 +1051,7 @@ timing metadata and bounded results cross into Erlang.
     path; the saving in code is mostly in `ba_observations`, not in the move, and is to be measured
     after it, not promised; `collect_answer:` should adopt it only if that makes `ba_quiescence`
     shorter.
-    **As built.** `ba_watch` holds the delay Watch next to the graph Watch (open point 4), in one process with one
+    **As built** (since 2026-12-25 in a process of its own, `ba_delay_watch`)**.** `ba_watch` held the delay Watch next to the graph Watch (open point 4), in one process with one
     tick a second. It owns the lease and the parent (`watch`), the grant check, the Device's own part (`share`),
     the parts from below (`children`), forgetting stale ones, forgetting a neighbour whose path closed, sending
     up once a second only when something changed, and the writer's renewal (`want_delays/0`, renewed when half
@@ -1118,46 +1119,39 @@ timing metadata and bounded results cross into Erlang.
     so one joiner cannot make a neighbour send thousands of datagrams at once; whether a joiner that
     holds nothing should take the offer from one neighbour only, as the order of connection makes
     nearly true anyway.
-13. **Gossip lanes (proposal, 2026-12-25; Chat built 2026-12-24, the others not).** The aim is fewer dependencies between the parts, not
+13. **Gossip lanes (built 2026-12-25).** The aim is fewer dependencies between the parts, not
     speed: a part can be changed, restarted or tested without the others. One shared *road* carries
     records, and each *lane* gives its own records their meaning.
-    **Today.** Streams, Response time, rating, playback control, calibration and Device configuration
-    already own their topics (`gossip_owners`), and Chat is a lane (`ba_chat`). Rights, reads and the graph are still named in the
-    core: their topics in `ba_gossip_record` and `ba_gossip_events`, and special cases elsewhere (bans in
-    `ba_gossip_table`, the route of `collect_answer:` in `ba_gossip_send`). An owner's `gossip_event` runs inside the `ba_gossip` process. From the code, a
-    crash there would stop gossip, and the `rest_for_one` supervisor would restart nearly the whole
-    Session runtime with it. This has not been tested.
-    **The road** has the neighbour links, sealing, signatures, the records held, forwarding and repair. It
-    names no topic. A lane declares for each of its topics how records travel, how long they live and how
-    a value is checked, as `gossip_topic` does now; what is a special case today becomes such a property.
-    The check is a pure function and still runs on the road, before a record is kept or forwarded.
-    **A lane** has its own module, process, message queue and state, supervised apart from the road and the
-    other lanes. The road only sends it a message and never waits for it. A lane that restarts asks for
-    its records again (`replay`, which the stream host uses today).
+    **The road** (`ba_gossip`) has the neighbour links, sealing, signatures, the records held, forwarding
+    and repair. An owner module declares for each of its topics how records travel, how long they live and
+    how a value is checked (`gossip_topic`). The check is a pure function and runs on the road, before a
+    record is kept or forwarded; the owner's `gossip_event` does not.
+    **A lane** (`ba_gossip_lane`) is a process with its own queue between the road and the processes that do
+    the work. The road sends it a message and never waits. The queue to the outside is thus not the queue
+    in which a worker gets this Device's own requests. A lane may name a worker it waits for: the stream
+    lane gives `ba_stream_host` one record at a time, keeps only the newest revision of what waits, and drops
+    what expired meanwhile. The other lanes hand over at once to processes that have their own queues.
+    `gossip_lanes` in the application environment lists each lane, its worker and its owners:
 
-    | Lane | Holds |
-    |---|---|
-    | Chat | Chat lines |
-    | Session | Rights, bans, Session name and settings |
-    | Requests | Reads, configuration requests, playback commands |
-    | Streams | Publications, stream setup, Response time, rating, calibration |
-    | Graph | Watches, collections and their answers |
+    | Lane | Holds | Work done by |
+    |---|---|---|
+    | Chat | Chat lines | `ba_chat` |
+    | Session | What everyone follows: Response time and its delays, Session name, silence, calibration and its volume, requests to every Device to change its settings | `ba_session`, `ba_response_time`, `ba_delay_watch`, the Device Handler |
+    | Streams | Publications, stream setup, rating | `ba_stream_host` |
+    | Graph | Watches, collections and their answers | `ba_watch`, `ba_quiescence` |
+    | Playback | Playback steps and results | `ba_playback_control` |
 
-    A lane may have several processes behind it. Neighbour searches and path setup belong to the road.
+    **Still on the road**: neighbour searches and path setup, presence, rights and bans, wishes, private
+    reads, and `kept:` observations (they go to the lane of the promise they are about). Rights and bans
+    decide whom the road hears at all, so they must hold before any lane.
     **Address.** The topic names the lane, and each Device hands the record to its own process for it. A
     published pid would change at every restart and tie Devices to each other's insides. A port for each
     lane would need its own ICE path to every neighbour.
-    **Order.** Lanes cost nothing here: the protocol never promised an order, within a topic or between
-    topics. A request may already arrive before the right it depends on. A lane reads the records held
-    when it decides, and decides again when they change. Before a lane moves, check that its code does
-    not lean by accident on one process handling every record in turn. The one deliberate link between lanes is a ban: the Session lane tells the
-    road whom not to hear.
-    **Nothing on the wire changes**: topics, frames and signatures stay, so a Device with lanes and one
-    without work together.
-    **Steps.** One lane at a time, Chat first because least depends on it. Each step removes that lane's
-    names from the core, which is how to see that it is done.
-    **Checks.** A lane killed while records arrive restarts alone and gets its records back, while the road and
-    the other lanes keep their pids. Records of two lanes handled in either order end in the same state.
-    **Open.** `kept:` observations concern promises of any lane, so they may belong to the road. A Device's
-    rating uses the length of the one gossip queue as a sign of load and would need another once there
-    are several. What a lane does when its queue grows faster than it can work is not designed.
+    **Order.** None is promised, within a topic or between topics. A lane reads the records held when it
+    decides, and decides again when they change.
+    **Restart.** Lanes restart alone. A new one asks for the records without an end (`replay_lane`);
+    requests, commands and reports are not repeated. A record its owner fails on is logged and left.
+    **Nothing on the wire changed**, so a Device with lanes and one without work together.
+    **Open.** A Device's rating now uses the longest queue among the road and the lanes; what waits inside the
+    stream lane for a slow host is not counted. Nothing bounds a lane that is flooded with records that are
+    each their own.

@@ -88,9 +88,9 @@ every_owned_topic_has_its_lane_test() ->
     Id=binary:copy(<<"A">>,32),
     [?assertEqual({Topic,Lane},{Topic,ba_gossip_owners:lane(Topic)}) || {Topic,Lane} <- [
         {<<"chat:",(binary:copy(<<"A">>,32))/binary>>,ba_chat_lane},
-        {<<"response_setting">>,ba_common_lane},{<<"session_name">>,ba_common_lane},{<<"silence:all">>,ba_common_lane},
-        {<<"response">>,ba_common_lane},{<<"watch_delay">>,ba_common_lane},{<<"calibration_volume">>,ba_common_lane},
-        {<<"config_request:volume">>,ba_common_lane},
+        {<<"response_setting">>,ba_session_lane},{<<"session_name">>,ba_session_lane},{<<"silence:all">>,ba_session_lane},
+        {<<"response">>,ba_session_lane},{<<"watch_delay">>,ba_session_lane},{<<"calibration_volume">>,ba_session_lane},
+        {<<"config_request:volume">>,ba_session_lane},
         {<<"publication:music">>,ba_stream_lane},{<<"listen:music">>,ba_stream_lane},{<<"rating">>,ba_stream_lane},
         {<<"collect_request:",Id/binary>>,ba_graph_lane},{<<"collect_answer:",Id/binary,":0">>,ba_graph_lane},
         {<<"watch_graph:",Id/binary>>,ba_graph_lane},{<<"playback_step">>,ba_playback_lane},

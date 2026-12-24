@@ -59,6 +59,8 @@ decision(Event,NowMs,Rows) ->
     ba_stream_routing:stall_decision(Event,#{host_ns => NowMs*1000000,primaries => Rows}).
 
 recovered_primary_keeps_its_route_after_shared_gap_test() ->
+    %% A late reply left by an earlier test looks like the engine's.
+    (fun Flush() -> receive _ -> Flush() after 0 -> ok end end)(),
     A=primary(1,1000),B=primary(2,1004),
     Engine=spawn(fun() ->
         lists:foreach(fun(Snapshot) ->

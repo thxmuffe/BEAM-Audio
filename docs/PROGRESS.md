@@ -1,5 +1,27 @@
 # Current implementation and validation
 
+## Gossip lanes for streams, the graph and what everyone follows — 2026-12-25
+
+- DESIGN 9, point 13. Each lane is a process of its own (`ba_gossip_lane`)
+  between gossip and the processes that do the work: chat, Session, streams,
+  graph and playback. Owner code no longer runs inside the gossip process.
+- The Session lane holds what everyone follows: Response time, Session name,
+  silence, calibration volume and requests to every Device. The delay Watch
+  left `ba_watch` for `ba_delay_watch`, so delays do not share a process with
+  the graph.
+- The stream lane waits for the stream host: while the host is busy only the
+  newest revision of each publication is kept, and expired records are dropped.
+- The core no longer names graph, Response time, Session name or silence topics.
+  How an answer finds its way back is a property a topic declares.
+- Nothing on the wire changed: every topic's rules were compared with the
+  previous commit's.
+- Checked: all EUnit tests and the dependency check; one test kills every lane of
+  a real Session. In local Sessions of several Devices: gossip, monitor, restart,
+  privileges, bans, neighbours, chat, configuration requests, Response time, off
+  air, inspection policy, calibration and stream backup. Old and new Devices
+  shared a Session, with either one as its creator. Not tried on phones, Windows,
+  or in a large Session.
+
 ## Chat is a gossip lane of its own — 2026-12-24
 
 - First step of DESIGN 9, point 13. `ba_chat` now names its topics and checks

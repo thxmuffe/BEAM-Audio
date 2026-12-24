@@ -11,7 +11,7 @@ its own part and the parts below it; the layer check
 (`tests/control/dependency-check.escript`) reads each module's part from its
 folder and fails on any upward call; none are left. Where a lower part must
 reach a higher one, the application environment names the module
-(`network_events`, `gossip_owners`, `session_reports`, `private_reads`, `stream_payload`) or the
+(`network_events`, `gossip_lanes`, `session_reports`, `private_reads`, `stream_payload`) or the
 higher part subscribes to an event ([plan](PLAN.md), "Code structure").
 
 | Location | Part | Responsibility |

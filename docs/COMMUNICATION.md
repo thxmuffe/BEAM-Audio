@@ -38,13 +38,13 @@ deduplication. Losing the individual identities limits what can be verified.
 ## Current signed records
 
 The [topic definitions](../src/session/gossip/ba_gossip_record.erl) map binary
-wire topics to typed atom kinds. The session part defines its own topics
-there; the parts above it own theirs ([ba_gossip_owners](../src/session/gossip/ba_gossip_owners.erl)):
-streams (publications, stream setup, Response time reports, ratings) and audio
-(playback control, calibration). Each owner names a topic with one of seven
-kinds the core fixes (promise, neighbour promise, neighbour once, report,
-command, result, addressed), which set its subject, delivery and retention,
-and receives what arrives. Only fixed patterns select atoms. Dynamic
+wire topics to typed atom kinds. What the gossip core needs itself
+(paths, neighbours, rights, bans, reads) is defined there. Every other topic has
+an owner on one of the lanes: chat, Session, streams, graph and playback ([DESIGN](DESIGN.md)
+section 9, point 13). An owner names a topic with one of the kinds in
+[ba_gossip_owners](../src/session/gossip/ba_gossip_owners.erl), which set its
+subject, delivery and retention, and receives what arrives through its lane's
+own process ([ba_gossip_lane](../src/session/gossip/ba_gossip_lane.erl)). Only fixed patterns select atoms. Dynamic
 IDs remain binary. Both forms of collect_answer share one kind and have
 separate validators. [Delivery](../src/session/gossip/ba_gossip_record.erl) is
 one of `river` (through every node, kept and repaired), `neighbours` (one hop),
