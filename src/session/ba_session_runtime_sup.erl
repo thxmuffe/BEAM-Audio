@@ -16,7 +16,8 @@ init([]) ->
           #{id => ba_watch,start => {ba_watch,start_link,[]}},
           #{id => ba_direct_path,start => {ba_direct_path,start_link,[]}},
           #{id => ba_playback_control,start => {ba_playback_control,start_link,[]}},
-          #{id => ba_chat,start => {ba_chat,start_link,[]}},
           #{id => ba_response_time,start => {ba_response_time,start_link,[]}},
           #{id => ba_rating,start => {ba_rating,start_link,[]}},
-          #{id => ba_clock_sup,start => {ba_clock_sup,start_link,[]},type => supervisor,shutdown => infinity}]}}.
+          #{id => ba_clock_sup,start => {ba_clock_sup,start_link,[]},type => supervisor,shutdown => infinity},
+          %% Last, so nothing restarts with it: a gossip lane of its own (DESIGN 9, point 13).
+          #{id => ba_chat,start => {ba_chat,start_link,[]}}]}}.

@@ -1118,14 +1118,13 @@ timing metadata and bounded results cross into Erlang.
     so one joiner cannot make a neighbour send thousands of datagrams at once; whether a joiner that
     holds nothing should take the offer from one neighbour only, as the order of connection makes
     nearly true anyway.
-13. **Gossip lanes (proposal, 2026-12-25; not built).** The aim is fewer dependencies between the parts, not
+13. **Gossip lanes (proposal, 2026-12-25; Chat built 2026-12-24, the others not).** The aim is fewer dependencies between the parts, not
     speed: a part can be changed, restarted or tested without the others. One shared *road* carries
     records, and each *lane* gives its own records their meaning.
     **Today.** Streams, Response time, rating, playback control, calibration and Device configuration
-    already own their topics (`gossip_owners`). Chat, rights, reads and the graph are still named in the
+    already own their topics (`gossip_owners`), and Chat is a lane (`ba_chat`). Rights, reads and the graph are still named in the
     core: their topics in `ba_gossip_record` and `ba_gossip_events`, and special cases elsewhere (bans in
-    `ba_gossip_table`, the route of `collect_answer:` in `ba_gossip_send`, chat's forwarding priority in
-    `ba_gossip_record`). An owner's `gossip_event` runs inside the `ba_gossip` process. From the code, a
+    `ba_gossip_table`, the route of `collect_answer:` in `ba_gossip_send`). An owner's `gossip_event` runs inside the `ba_gossip` process. From the code, a
     crash there would stop gossip, and the `rest_for_one` supervisor would restart nearly the whole
     Session runtime with it. This has not been tested.
     **The road** has the neighbour links, sealing, signatures, the records held, forwarding and repair. It

@@ -1,5 +1,21 @@
 # Current implementation and validation
 
+## Chat is a gossip lane of its own — 2026-12-24
+
+- First step of DESIGN 9, point 13. `ba_chat` now names its topics and checks
+  their values; the gossip core no longer mentions chat. What was a special case
+  there is a property a topic can have: staggered forwarding, records measured
+  one by one, and how a record reads in the Monitor's trace.
+- The gossip process only hands a record to chat's process, which reads it. Chat
+  is supervised last: when it stops, only it starts again. Before, Response time,
+  rating and the clock restarted with it.
+- A restarted chat gets the last hour's lines back from gossip, this Device's own
+  included. Notices this Device made for itself are not records and are lost.
+- Nothing on the wire changed.
+- Checked: all EUnit tests and the dependency check. One test runs a real Session,
+  stops chat while it is stuck, and sees the lines return and every other process
+  of the Session keep its pid. Not tried between Devices.
+
 ## Which output plays, and what the system adds — 2026-12-24
 
 - A ThinkPad played loud while its measured signal was near -46 dBFS, and nothing

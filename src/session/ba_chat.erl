@@ -7,18 +7,60 @@
 %% send) are kept apart, bounded, and shown only when the person turns on debug
 %% messages in chat. A line longer than one record goes as numbered parts and
 %% is shown once all have arrived.
+%%
+%% Chat is a gossip lane: this module names its topics and their values
+%% (ba_gossip_owners), and this process alone, with its own queue, decides what
+%% an arrived line means. The gossip process only hands the record over.
 -module(ba_chat).
 -behaviour(gen_server).
+-behaviour(ba_gossip_owners).
+-export([gossip_topic/1,gossip_event/1,gossip_text/2]).
 -export([start_link/0,send/1,send/2,history/0,notice/4,trace/1,incident/2]).
 -export([init/1,handle_call/3,handle_cast/2,handle_info/2,terminate/2]).
 -ifdef(TEST).
 -export([parts/2]).
 -endif.
 -define(TRACE_INTERVAL_MS,15000).
+%% Bytes of text in one record, so that it fits one datagram (ba_gossip_record);
+%% a longer line goes as at most this many numbered parts.
+-define(TEXT_MAX,800).
+-define(PARTS_MAX,16).
+%% An hour: a Device that joins later sees the last hour.
+-define(LIFETIME_MS,3600000).
 start_link() -> gen_server:start_link(ba_session_scope:registration(?MODULE),?MODULE,[],[]).
 send(Text) -> send(Text,message).
 %% Level: message, for everyone; debug, shown only where debug lines are on.
 send(Text,Level) when Level=:=message;Level=:=debug -> gen_server:call(ba_session_scope:ref(?MODULE),{send,Text,Level}).
+
+%% ---- Its gossip records; these run in the gossip process ----------------------------
+gossip_topic(<<"chat:",Id:32/binary>>) ->
+    true=ba_hex:valid(Id,32),{chat,conversation,?LIFETIME_MS,fun line_value/1};
+%% One part of a longer line: chat:<id>:<n>, n from 1; each part says how many
+%% there are (of), and Devices show the line once all have arrived.
+gossip_topic(<<"chat:",Id:32/binary,":",N/binary>>) when byte_size(N)>0,byte_size(N)=<2 ->
+    true=ba_hex:valid(Id,32),Part=binary_to_integer(N),
+    true=Part>=1 andalso Part=<?PARTS_MAX andalso N=:=integer_to_binary(Part),
+    {chat,conversation,?LIFETIME_MS,fun part_value/1};
+gossip_topic(_) -> undefined.
+
+gossip_event({delivered,Record}) ->
+    case ba_session_scope:whereis(?MODULE) of undefined -> ok;Chat -> Chat ! {gossip,Record},ok end;
+gossip_event(_) -> ok.
+
+%% "! " marks an error in the Monitor's trace.
+gossip_text(_,#{<<"text">> := <<"System: ba_",_/binary>>=Crash}) -> <<"! ",Crash/binary>>;
+gossip_text(_,#{<<"text">> := Line}) -> Line.
+
+line_value(#{<<"text">> := Text,<<"level">> := <<"trace">>,<<"trace">> := Trace}=V) when map_size(V)=:=3 ->
+    ok=line_value(#{<<"text">> => Text}),ok=ba_trace:validate(Trace);
+%% A debug line: shown only on Devices with debug lines on.
+line_value(#{<<"level">> := <<"debug">>}=V) when map_size(V)=:=2 -> line_value(maps:remove(<<"level">>,V));
+line_value(#{<<"text">> := Text}=V) when map_size(V)=:=1,is_binary(Text),byte_size(Text)>0,byte_size(Text)=<?TEXT_MAX ->
+    true=is_list(unicode:characters_to_list(Text)),ok.
+part_value(#{<<"of">> := Of}=V) when is_integer(Of),Of>=2,Of=<?PARTS_MAX,not is_map_key(<<"trace">>,V) ->
+    line_value(maps:remove(<<"of">>,V)).
+
+%% ---- The lane's process --------------------------------------------------------------
 history() ->
     ba_published_state:get(ba_chat_state,[],[]).
 %% Level error is shown red, and under the bell of the Device it is about.
@@ -45,6 +87,8 @@ init([]) ->
     %% Membership starts first; ask for its current view so the baseline is the
     %% Session as this Device first saw it and every later member is a join.
     self() ! resync,
+    %% Lines that came while this process was not running, after a crash all of the last hour.
+    ba_gossip:replay(<<"chat:">>),
     {ok,trace_timer(#{messages => [],debug => [],present => [],privileges => undefined,
                       trace_at_ms => erlang:monotonic_time(millisecond)})}.
 handle_call(Request,From,S) ->
@@ -57,12 +101,11 @@ publish_history(#{messages := M,debug := D},#{messages := M,debug := D}) -> ok;
 publish_history(_,#{messages := M,debug := D}) ->
     ba_published_state:publish(ba_chat_state,lists:reverse(M)++lists:reverse(D)).
 
-%% A line of up to 16 records' text (ba_gossip_record:chat_limits/0).
+%% A line of up to PARTS_MAX records' text.
 on_call({send,Text,Level},_,S) when is_binary(Text),byte_size(Text)>0 ->
-    {Max,Parts}=ba_gossip_record:chat_limits(),
     case is_list(unicode:characters_to_list(Text)) of
         false -> {reply,{error,invalid_text},S};
-        true when byte_size(Text)>Max*Parts -> {reply,{error,<<"This message is too long to send.">>},S};
+        true when byte_size(Text)>?TEXT_MAX*?PARTS_MAX -> {reply,{error,<<"This message is too long to send.">>},S};
         true -> {Reply,Next}=publish(Text,Level,S),{reply,Reply,Next}
     end;
 on_call(_,_,S) -> {reply,{error,invalid_text},S}.
@@ -107,6 +150,15 @@ on_info(send_report,S0) ->
     {Report,Faults}=ba_trace:report(Window,Events,Overflow,maps:get(trace_faults,S,{[],0})),
     Next=case Report of none -> S;W -> publish_trace(W,S) end,
     {noreply,trace_timer(Next#{trace_faults => Faults,trace_pending => #{},trace_overflow => 0,trace_at_ms => Now})};
+%% A line or a part, from gossip. In any order, and again after a replay.
+on_info({gossip,#{author := A,topic := <<"chat:",Id:32/binary,Part/binary>>,value := #{<<"text">> := Text}=V,revision := Rev}},S) ->
+    At=Rev div 1000,
+    Level=case V of #{<<"level">> := <<"debug">>} -> debug;_ -> message end,
+    case {Part,V} of
+        {<<>>,#{<<"trace">> := Trace}} -> on_info({trace_line,A,Id,Text,At,Trace},S);
+        {<<>>,_} -> on_info({chat_line,A,Id,Text,Level,At},S);
+        {<<":",N/binary>>,#{<<"of">> := Of}} -> on_info({chat_part,A,Id,binary_to_integer(N),Of,Text,Level,At},S)
+    end;
 on_info({trace_line,Author,Id,Text,At,W},S) ->
     case ba_exclusions:blocked(Author) of
         true -> {noreply,S};
@@ -192,8 +244,7 @@ publish(Text,Level,S) ->
     case ba_session:published_status() of
         #{state := authorized} ->
             Value=case Level of debug -> #{<<"level">> => <<"debug">>};message -> #{} end,
-            {Max,_}=ba_gossip_record:chat_limits(),
-            case parts(Text,Max) of
+            case parts(Text,?TEXT_MAX) of
                 [_] -> ba_gossip:observe(session,<<"chat:",Id/binary>>,Value#{<<"text">> => Text});
                 Parts ->
                     Of=length(Parts),

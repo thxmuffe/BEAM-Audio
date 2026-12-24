@@ -47,7 +47,7 @@
 %% Reads of the records held (ba_gossip_table).
 -export([values/1,records/1,newest/2,about/2,banned/0,banned/1]).
 %% From membership: the Session, neighbours, searches and paths.
--export([view/1,introduce/2,continue_wish/4,neighbour/3,path/3,path_closed/1]).
+-export([replay/1,view/1,introduce/2,continue_wish/4,neighbour/3,path/3,path_closed/1]).
 -export([start_link/0,init/1,handle_call/3,handle_cast/2,handle_info/2,format_status/1]).
 -define(GREET_MS,2000).
 start_link() -> gen_server:start_link(ba_session_scope:registration(?MODULE),?MODULE,[],[]).
@@ -112,6 +112,10 @@ answer(Device,Id,N,Value) -> direct(Device,<<"answer:",Id/binary,":",(integer_to
 view(View) -> cast({view,maps:with([session,invitation,join,neighbours,envelope],View)}).
 
 cast(Message) -> gen_server:cast(ba_session_scope:ref(?MODULE),Message).
+
+%% For an owner that starts: the records held under a topic prefix, once more.
+-spec replay(binary()) -> ok.
+replay(Prefix) -> cast({replay,Prefix}).
 
 introduce(Peer,Search) -> cast({introduce,Peer,Search}).
 continue_wish(From,Device,Wire,Rev) -> cast({continue_wish,From,Device,Wire,Rev}).
@@ -213,16 +217,14 @@ handle_cast({view,#{neighbours := Peers}=View},S) ->
         Next#{pending := #{}},maps:get(pending,Next))};
 handle_cast({make,Subject,Topic,Value},#{context := undefined,pending := Pending}=S) ->
     {noreply,S#{pending := Pending#{{Subject,Topic} => Value}}};
-%% Replay the records under a topic prefix to an owner that was not running
-%% when they arrived (the stream host's publications), this Device's own from
-%% an earlier run included. Future deliveries are ordered after this replay.
+%% Replay the records under a topic prefix, oldest first, to an owner that was
+%% not running when they arrived (the stream host's publications, chat lines),
+%% this Device's own from an earlier run included. Future deliveries are ordered after this replay.
 handle_cast({replay,Prefix},#{records := Records}=S) when is_binary(Prefix) ->
     Size=byte_size(Prefix),
-    maps:foreach(fun
-        (_,#{topic := <<P:Size/binary,_/binary>>}=R) when P=:=Prefix ->
-            ba_gossip_events:deliver(R,undefined);
-        (_,_) -> ok
-    end,Records),
+    Held=[R || #{topic := <<P:Size/binary,_/binary>>}=R <- maps:values(Records),P=:=Prefix],
+    [ba_gossip_events:deliver(R,undefined) ||
+        R <- lists:sort(fun(#{revision := A},#{revision := B}) -> A=<B end,Held)],
     {noreply,S};
 handle_cast({direct,Device,Topic,Value,{Caller,Tag}},#{context := Context}=S) ->
     Next=case Context of undefined -> S;_ -> sign_own(Device,Topic,Value,S) end,

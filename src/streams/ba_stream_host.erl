@@ -103,7 +103,7 @@ init([]) ->
     process_flag(trap_exit,true),
     Items = ba_subscription:load(),
     %% A restarted host can have missed publications already in gossip.
-    gen_server:cast(ba_session_scope:ref(ba_gossip),{replay,<<"publication:">>}),
+    ba_gossip:replay(<<"publication:">>),
     _=ba_published_state:open(ba_stream_host_state),
     _=ba_published_state:subscribe(clock_ready),
     _=ba_published_state:subscribe(silence),

@@ -131,9 +131,7 @@ append_trace(Table,Topic,Value) ->
     %% "! " marks an error; the monitor paints it red.
     Text=case {Topic,Value} of
         {<<"calibrate:",_/binary>>,#{<<"failed">> := Why}} -> <<"! Calibration failed. ",Why/binary>>;
-        {<<"chat:",_/binary>>,#{<<"text">> := <<"System: ba_",_/binary>>=Crash}} -> <<"! ",Crash/binary>>;
-        {<<"chat:",_/binary>>,#{<<"text">> := Line}} -> Line;
-        _ -> Topic
+        _ -> ba_gossip_owners:text(Topic,Value)
     end,
     Previous=case ets:lookup(Table,recent_trace) of [{_,Lines}] -> Lines;[] -> [] end,
     ets:insert(Table,{recent_trace,lists:sublist([Text|Previous],4)}).
@@ -193,9 +191,9 @@ measure_gossip(Action,Scope,Topic,Packet,Copies) ->
         true ->
             Row=#{action => Action,scope => Scope,topic => Family,
                   copies => Copies,bytes => byte_size(Packet)*Copies},
-            %% Match the same signed chat record across Inspect-approved recorders.
-            Value=case Family of
-                <<"chat">> -> Row#{fingerprint => binary:encode_hex(ba_gossip_river:fingerprint(Packet))};
+            %% Match the same signed record across Inspect-approved recorders.
+            Value=case ba_gossip_record:topic(Topic) of
+                #{tracked := true} -> Row#{fingerprint => binary:encode_hex(ba_gossip_river:fingerprint(Packet))};
                 _ -> Row
             end,
             ba_measurements:record(<<"gossip.record">>,Value)

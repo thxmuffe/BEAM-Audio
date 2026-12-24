@@ -69,6 +69,28 @@ long_and_debug_lines_test() ->
         ?assertEqual([{<<"A">>,<<"AI · claude: hi">>}],debug_texts(S5))
     after unlink(Graph),exit(Graph,shutdown) end.
 
+%% The gossip process only hands a chat record over; this process reads it.
+%% A replay brings lines again, and in any order: none is shown twice.
+gossip_records_test() ->
+    {ok,Graph}=ba_local_graph:start_link(),
+    try
+        Id=fun(C) -> binary:copy(<<C>>,32) end,
+        R=fun(Topic,V,Rev) -> {gossip,#{author => <<"A">>,subject => <<"S">>,topic => Topic,value => V,revision => Rev}} end,
+        Records=[R(<<"chat:",(Id($A))/binary>>,#{<<"text">> => <<"hi">>},1000),
+                 R(<<"chat:",(Id($B))/binary,":2">>,#{<<"text">> => <<"world">>,<<"of">> => 2},2000),
+                 R(<<"chat:",(Id($B))/binary,":1">>,#{<<"text">> => <<"hello ">>,<<"of">> => 2},2000),
+                 R(<<"chat:",(Id($C))/binary>>,#{<<"text">> => <<"quiet">>,<<"level">> => <<"debug">>},3000)],
+        S0=#{messages => [],debug => [],present => [],privileges => undefined},
+        Shown=[{<<"A">>,<<"hello world">>},{<<"A">>,<<"hi">>}],
+        [begin
+            S=lists:foldl(fun step/2,S0,Order),
+            ?assertEqual(Shown,lists:sort(texts(S))),
+            ?assertEqual([{<<"A">>,<<"quiet">>}],debug_texts(S))
+         end || Order <- [Records,lists:reverse(Records),Records++Records]],
+        #{messages := M}=lists:foldl(fun step/2,S0,Records),
+        ?assertEqual([2,1],[maps:get(time,E) || E <- M])
+    after unlink(Graph),exit(Graph,shutdown) end.
+
 %% Errors stay in the ordinary list, marked: a notice, and a crash summary from any Device.
 errors_are_marked_test() ->
     {ok,Graph}=ba_local_graph:start_link(),

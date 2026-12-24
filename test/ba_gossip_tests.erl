@@ -90,7 +90,7 @@ chat_parts_test() ->
     {Session,InvKey,Ctx}=context(),
     {Id,Key,C}=signer(Session,InvKey,Ctx),
     Now=now_ms(),Line=binary:copy(<<"9">>,32),
-    {Max,Parts}=ba_gossip_record:chat_limits(),
+    {Max,Parts}={800,16},
     Full=binary:copy(<<"x">>,Max),
     Part=ba_gossip_record:sign(C,Id,Key,{Session,<<"chat:",Line/binary,":",(integer_to_binary(Parts))/binary>>,
         #{<<"text">> => Full,<<"of">> => Parts,<<"level">> => <<"debug">>}},Now),

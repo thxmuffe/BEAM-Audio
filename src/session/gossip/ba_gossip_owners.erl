@@ -6,7 +6,7 @@
 %% The owners are listed in the application environment (gossip_owners), so
 %% the core never names a part above it.
 -module(ba_gossip_owners).
--export([definition/1,owner/1,deliver/1,event/1]).
+-export([definition/1,owner/1,deliver/1,event/1,text/2]).
 
 %% The owner's topic: {Name, Kind, Lifetime, Check}, or undefined when the
 %% topic is not its own. Name labels the topic in measurements.
@@ -15,8 +15,11 @@
 %% {delivered, Record}: a newer record arrived. {stored, Record}: one of the
 %% owner's promises was observed (kept). {path_closed, Peer}: a neighbour went.
 -callback gossip_event({delivered | stored,map()} | {path_closed,binary()}) -> ok.
+%% How a record reads in the Monitor's trace; without it, its topic.
+-callback gossip_text(binary(),term()) -> binary().
+-optional_callbacks([gossip_text/2]).
 
--type kind() :: promise | neighbour_promise | neighbour_once | report | command | result | addressed.
+-type kind() :: promise | neighbour_promise | neighbour_once | report | command | result | addressed | conversation.
 
 %% The kinds a part may choose; each fixes subject, delivery and retention.
 %% promise: what a Device says about itself, to the whole Session.
@@ -31,6 +34,9 @@ kind(report) -> #{subject => session,news => true};
 kind(command) -> #{subject => device,news => true,now_only => true};
 %% One Device's answer to another.
 kind(result) -> #{subject => device,news => true};
+%% Lines for everyone. They wait a moment before a neighbour passes them on, so
+%% urgent records go first, and measurements can follow each one by itself.
+kind(conversation) -> #{subject => session,priority => staggered,tracked => true};
 %% Sent straight to one Device, never kept.
 kind(addressed) -> #{subject => device,delivery => path,retain => false}.
 
@@ -53,6 +59,13 @@ deliver(#{topic := Topic}=Record) ->
 event({path_closed,_}=Event) -> [Owner:gossip_event(Event) || Owner <- owners()],ok;
 event({Stage,#{topic := <<"kept:",Promise/binary>>}=Record}) ->
     case owner(Promise) of undefined -> ok;Owner -> Owner:gossip_event({Stage,Record}) end.
+
+text(Topic,Value) ->
+    Owner=owner(Topic),
+    case Owner=/=undefined andalso erlang:function_exported(Owner,gossip_text,2) of
+        true -> Owner:gossip_text(Topic,Value);
+        false -> Topic
+    end.
 
 find(Topic) -> find(Topic,owners()).
 find(_,[]) -> undefined;

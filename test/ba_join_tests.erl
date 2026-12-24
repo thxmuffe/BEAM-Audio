@@ -67,7 +67,7 @@ session_test_() ->
       fun forget_and_ban_are_about_other_devices/0,
       fun bridge_json_protocol/0,
       fun owner_name_in_connection/0,
-      fun crash_notice_does_not_block_supervision/0]] end}.
+      fun crash_notice_does_not_block_supervision/0,fun chat_restarts_alone/0]] end}.
 
 %% Commands run in the Device's first Session tab, as the app's do.
 in_first_tab() ->
@@ -156,6 +156,29 @@ await_notice(N) ->
     case ba_chat:history() of
         [#{text := <<"System: ba_join_tests stopped (badmatch).">>}] -> ok;
         _ -> receive after 10 -> ok end,await_notice(N-1)
+    end.
+
+%% Chat is a lane of its own: it stops and starts alone, gets its lines back
+%% from gossip, and while it is stuck the rest goes on.
+chat_restarts_alone() ->
+    ok=create(<<"Chat lane test">>),
+    Others=fun() -> [{Id,Pid} || {Id,Pid,_,_} <- supervisor:which_children(ba_session_scope:ref(ba_session_runtime_sup)),Id=/=ba_chat] end,
+    Before=Others(),Chat=ba_session_scope:whereis(ba_chat),
+    Long=binary:copy(<<"long ">>,400),
+    ok=ba_chat:send(<<"first">>),ok=ba_chat:send(Long),
+    ok=sys:suspend(Chat),
+    ok=ba_gossip:observe_now(session,<<"chat:",(binary:copy(<<"E">>,32))/binary>>,#{<<"text">> => <<"while stuck">>}),
+    Ref=monitor(process,Chat),exit(Chat,kill),
+    receive {'DOWN',Ref,process,Chat,killed} -> ok after 1000 -> error(chat_not_stopped) end,
+    await_lines(lists:sort([<<"first">>,Long,<<"while stuck">>]),200),
+    ?assertNotEqual(Chat,ba_session_scope:whereis(ba_chat)),
+    ?assertEqual(Before,Others()),
+    end_session().
+await_lines(Expected,N) ->
+    case lists:sort([T || #{text := T}=E <- ba_chat:history(),maps:get(level,E,message)=:=message]) of
+        Expected -> ok;
+        Other when N=:=0 -> error({lines,Other});
+        _ -> receive after 10 -> ok end,await_lines(Expected,N-1)
     end.
 
 idle_and_lifecycle() ->
