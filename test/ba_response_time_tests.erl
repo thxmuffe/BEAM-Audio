@@ -89,6 +89,18 @@ each_device_counts_once_with_its_newest_batch_test() ->
                      ba_response_time:delay_reports())
     end).
 
+%% History keeps this Device's own delay, not another's, and only while fresh.
+own_timing_is_this_devices_fresh_delay_test() ->
+    with_state(fun(#{self := Self}=S) ->
+        Now=erlang:system_time(millisecond),
+        {noreply,S1}=report_ms(<<"another">>,1,90,Now,S),
+        ?assertNot(is_map_key(delay_ms,ba_response_time:own_timing())),
+        {noreply,S2}=report_ms(Self,2,57,Now-60000,S1),
+        ?assertNot(is_map_key(delay_ms,ba_response_time:own_timing())),
+        {noreply,_}=report_ms(Self,2,57,Now,S2),
+        ?assertMatch(#{delay_ms := 57,response_ms := _},ba_response_time:own_timing())
+    end).
+
 fast_filters_a_single_slow_batch_before_gossip_test() ->
     true=register(ba_watch,self()),
     try with_state(fun(S) ->

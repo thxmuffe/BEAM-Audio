@@ -1122,12 +1122,37 @@ Each Session observer keeps its last 96,000 native replies in memory only.
 Normal sampling is about 2–4 Hz while the engine responds. No extra polls,
 audio samples, periodic uploads or disk writes. Each row gives the Device's
 UTC observation time and available speaker, broadcast and microphone meters.
+`timing` holds the Device's own
+`delay_ms`, the mean playback delay it last measured (absent when not fresh),
+and `response_ms`, the Response time in force. Rows from older builds have no
+`timing`, and older collectors reject rows that have it, so rebuild both.
 Peak and RMS are dBFS. Subtract `meter_age_ms` from `at_ms` for the approximate
 measurement time. Speaker `mix_gain_cdb` and `limit_cdb`, when available, are
 hundredths of a dB. The latter is the deepest limiter reduction since the
 previous native read. Empty levels mean no meter was available. A gap can
 mean the engine stopped responding. These snapshots cannot prove continuous
 or physically audible output. The speaker meter measures the combined mix.
+
+## Session report for a time range
+
+```sh
+scripts/session-report/report.py --last 15m --open
+scripts/session-report/report.py --from 22:50 --to 22:57 --devicename Kitchen
+```
+
+Collects joining, stream decisions and levels from every known Device in the
+Session through one running local Device, then writes a self-contained HTML
+page and its JSON data under `builds/reports/`. Without `--devicename` it uses
+the first local Device in a Session. It only reads, under each Device's Inspect
+policy. Any BEAM Audio product can be measured. Needs Python 3.
+
+The page starts with coverage: Devices that did not answer, failed or incomplete
+reads, discarded history, and decisions without playback evidence. Unknown is
+drawn hatched and never counted as a success. Drag the timeline to zoom, and
+every figure except the Device table follows. Curves show levels, gain,
+limiter, each Device's own delay and the Response time on one time axis. Device counters run from each
+stream's start to collection time. A Device the Session has never seen cannot
+be reported missing. The report contains Device names, so treat it as private.
 
 ## List Session Devices
 

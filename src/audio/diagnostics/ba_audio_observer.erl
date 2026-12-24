@@ -41,7 +41,7 @@ handle_info(Message,#{level_request := {Request,Timer,Engine}}=S) ->
             Next=finish_levels(Timer,S),
             case ba_session_scope:whereis(ba_audio_engine) of
                 Engine ->
-                    H=ba_level_history:append(maps:get(history,Next),erlang:system_time(millisecond),Levels),
+                    H=ba_level_history:append(maps:get(history,Next),erlang:system_time(millisecond),Levels,ba_response_time:own_timing()),
                     {noreply,Next#{history := H,level_snapshot => {Engine,Levels,now_ms()}}};
                 _ -> {noreply,maps:remove(level_snapshot,Next)}
             end;

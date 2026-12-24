@@ -1,15 +1,17 @@
 %% One private rolling table per Session observer. No polling or network traffic.
 -module(ba_level_history).
--export([new/0,append/3,page/3,validate/3]).
+-export([new/0,append/4,page/3,validate/3]).
 -define(LIMIT,96000).
 %% Leave room for three meters per sample in a bounded private read.
 -define(PAGE,48).
+%% This Device's own delay and the Response time in force, beside its meters.
+-define(TIMING,[delay_ms,response_ms]).
 
 new() -> {ets:new(?MODULE,[private,ordered_set,compressed]),0,0,binary:encode_hex(crypto:strong_rand_bytes(8))}.
 
-append({T,Last,Dropped,Id},Now,Levels) ->
+append({T,Last,Dropped,Id},Now,Levels,Timing) ->
     At=max(Last+1,Now),
-    true=ets:insert(T,{At,maps:with([speaker,microphone,broadcast],Levels)}),
+    true=ets:insert(T,{At,maps:with([speaker,microphone,broadcast],Levels),maps:with(?TIMING,Timing)}),
     case ets:info(T,size)>?LIMIT of
         true -> ets:delete(T,ets:first(T)),{T,At,Dropped+1,Id};
         false -> {T,At,Dropped,Id}
@@ -26,9 +28,10 @@ page({T,Last,Dropped,Id},From,To) ->
 rows(_,At,To,_,Acc) when At=:='$end_of_table';At>To -> {lists:reverse(Acc),false};
 rows(_,_,_,0,Acc) -> {lists:reverse(Acc),true};
 rows(T,At,To,N,Acc) ->
-    [{At,Levels}]=ets:lookup(T,At),
+    [{At,Levels,Timing}]=ets:lookup(T,At),
     Meters=maps:from_list([{atom_to_binary(K),meter(V)} || {K,V} <- maps:to_list(Levels)]),
-    rows(T,ets:next(T,At),To,N-1,[#{<<"at_ms">> => At,<<"levels">> => Meters}|Acc]).
+    rows(T,ets:next(T,At),To,N-1,[#{<<"at_ms">> => At,<<"levels">> => Meters,
+        <<"timing">> => maps:from_list([{atom_to_binary(K),V} || {K,V} <- maps:to_list(Timing)])}|Acc]).
 
 meter(V) ->
     maps:from_list([{atom_to_binary(K),N} || {K,N} <- maps:to_list(V),
@@ -42,7 +45,11 @@ validate(#{<<"samples">> := Rows,<<"more">> := More,<<"dropped">> := D,
     true=(First=:=null andalso Last=:=null andalso Rows=:=[]) orelse
          (is_integer(First) andalso First>=0 andalso is_integer(Last) andalso First=<Last),
     lists:foldl(fun(#{<<"at_ms">> := At,<<"levels">> := Levels}=Row,Previous) ->
-        true=map_size(Row)=:=2 andalso is_integer(At) andalso At>Previous andalso At=<To
+        %% Rows from Devices built before the timing was kept have none.
+        Timing=maps:get(<<"timing">>,Row,#{}),
+        true=map_size(maps:remove(<<"timing">>,Row))=:=2 andalso map_size(Timing)=<length(?TIMING),
+        true=lists:all(fun({K,V}) -> lists:member(K,[atom_to_binary(A) || A <- ?TIMING]) andalso is_number(V) end,maps:to_list(Timing)),
+        true= is_integer(At) andalso At>Previous andalso At=<To
              andalso At>=First andalso At=<Last,
         maps:foreach(fun(K,V) ->
             true=lists:member(K,[<<"speaker">>,<<"microphone">>,<<"broadcast">>]),

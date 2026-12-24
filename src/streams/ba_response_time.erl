@@ -12,7 +12,7 @@
 -behaviour(gen_server).
 -behaviour(ba_gossip_owners).
 -export([gossip_topic/1,gossip_event/1]).
--export([start_link/0,current/0,presentation/1,clock_status/0,view/0,delay_reports/0,playback_states/0,set/1,setting/0,adjust_response_time/2,activity/3,remote_playback/2,forget_playback/1,reported/2,network_changed/0]).
+-export([start_link/0,current/0,presentation/1,clock_status/0,view/0,delay_reports/0,own_timing/0,playback_states/0,set/1,setting/0,adjust_response_time/2,activity/3,remote_playback/2,forget_playback/1,reported/2,network_changed/0]).
 -export([forget_peer/1]).
 %% Delay summaries (DESIGN open point 10) travel by ba_watch; this module decides what a delay means.
 -define(TICK_MS,1000).
@@ -106,6 +106,17 @@ delay_reports() ->
                   reported_delay_age_ms => max(0,Now-At)}
             end,maps:filter(fun(Device,#{at := At}) -> is_binary(Device) andalso Now-At=<160000 end,Entries));
         _ -> #{}
+    end.
+%% For this Device's own history: the delay it measured last, while fresh, and
+%% the Response time in force.
+own_timing() ->
+    S=snapshot(),
+    Setting=case S of #{ready := true,offset_ms := Ms} -> #{response_ms => Ms};_ -> #{} end,
+    #{entries := Entries}=maps:get(observations,S,#{entries => #{}}),
+    Fresh=now_utc()-?FRESH_MS,
+    case maps:get(maps:get(self,S,undefined),Entries,undefined) of
+        #{count := Count,sum := Sum,at := At} when At>=Fresh -> Setting#{delay_ms => round(Sum/(Count*1000000))};
+        _ -> Setting
     end.
 playback_states() ->
     maps:map(fun(_,#{playing := Playing,failed := Failed}) -> #{playing => Playing,failed => Failed} end,
@@ -479,7 +490,7 @@ now_utc() -> erlang:system_time(millisecond).
 save(S) ->
     Keys=[offset_ms,automatic,margin,revision,ready,playback_states],
     Previous=maps:with(Keys,snapshot()),
-    ets:insert(ba_session_scope:table(?MODULE),{state,maps:with([observations|Keys],S)}),
+    ets:insert(ba_session_scope:table(?MODULE),{state,maps:with([self,observations|Keys],S)}),
     [ba_published_state:notify(ba_clock_view) || Previous=/=maps:with(Keys,S)],S.
 snapshot() ->
     try ets:lookup(ba_session_scope:table(?MODULE),state) of [{state,D}] -> D;_ -> #{}

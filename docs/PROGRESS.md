@@ -1,5 +1,17 @@
 # Current implementation and validation
 
+## Session report for a time range — 2026-12-24
+
+- `scripts/session-report/report.py` collects joins, stream decisions and levels
+  from every known Device and writes one HTML page: coverage first, then a
+  timeline, curves, neighbours, Devices and the decision log. See the
+  [usage guide](../src/cli/README.md#session-report-for-a-time-range).
+- Level history rows also keep this Device's own delay and the Response time in
+  force. No added periodic traffic. Rebuild every Device and the collector.
+- Checked on a live Session of six Devices. Affected unit tests pass. The delay
+  and Response time curves were drawn only from made-up values: no running
+  Device had the new build. Not tried with large Sessions.
+
 ## Stream decision history
 
 Added rolling Session-local stream decisions and counter evidence, retrieved
