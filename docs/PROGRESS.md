@@ -1,5 +1,21 @@
 # Current implementation and validation
 
+## Processors, memory and network in the history — 2026-12-25
+
+- About once a second each Device records how much of the machine's processors
+  and memory all programs use, what the audio engine and the Erlang runtime use
+  of them, and BEAM Audio's own traffic: audio and gossip, in and out. It stays in
+  the Device's local history until a report asks for it.
+- The Session report draws them on the same time axis as the Response time.
+- The engine reads the OS (`platforms/machine_load.h`) and counts media bytes;
+  `ba_machine_load` adds the runtime's and gossip's own counters. Rates start from
+  the second reading, and a counter that starts over leaves a gap.
+- Traffic leaves out IP, ICE and TURN overhead. On iOS the engine and the runtime
+  are one process, so both show the whole app's processor share.
+- Checked: affected unit tests, macOS engine compiled and iOS syntax. In a local
+  Session of three Devices the sender's audio out equalled what the two listeners
+  got in, and processor use agreed with macOS. Windows and Linux were not compiled.
+
 ## Lanes by subject, and their queues in the report — 2026-12-25
 
 - DESIGN 9, point 13. What was the road is now the Device lane, the main one:

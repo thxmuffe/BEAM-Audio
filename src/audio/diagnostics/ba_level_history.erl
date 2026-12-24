@@ -5,7 +5,8 @@
 %% Leave room for three meters per sample in a bounded private read.
 -define(PAGE,48).
 %% This Device's own delay and the Response time in force, beside its meters,
-%% and under queues how many records wait on each gossip lane.
+%% under queues how many records wait on each gossip lane, and about once a
+%% second under machine how busy the Device is (ba_machine_load).
 -define(TIMING,[delay_ms,response_ms]).
 %% Which output played: words, so kept apart from the samples, one entry for
 %% each change. A page carries the newest few that held during its samples.
@@ -17,7 +18,8 @@ new() -> {ets:new(?MODULE,[private,ordered_set,compressed]),0,0,binary:encode_he
 append({T,Last,Dropped,Id,Outputs0},Now,Levels,Timing) ->
     At=max(Last+1,Now),
     Outputs=output(At,Levels,Outputs0),
-    true=ets:insert(T,{At,maps:with([speaker,microphone,broadcast],Levels),maps:with(?TIMING,Timing),maps:get(queues,Timing,undefined)}),
+    true=ets:insert(T,{At,maps:with([speaker,microphone,broadcast],Levels),maps:with(?TIMING,Timing),
+        maps:filter(fun(_,V) -> V=/=undefined end,maps:with([queues,machine],Timing))}),
     case ets:info(T,size)>?LIMIT of
         true -> ets:delete(T,ets:first(T)),{T,At,Dropped+1,Id,Outputs};
         false -> {T,At,Dropped,Id,Outputs}
@@ -56,11 +58,12 @@ page({T,Last,Dropped,Id,Outputs},From,To) ->
 rows(_,At,To,_,Acc) when At=:='$end_of_table';At>To -> {lists:reverse(Acc),false};
 rows(_,_,_,0,Acc) -> {lists:reverse(Acc),true};
 rows(T,At,To,N,Acc) ->
-    [{At,Levels,Timing,Queues}]=ets:lookup(T,At),
+    [{At,Levels,Timing,Counts}]=ets:lookup(T,At),
     Meters=maps:from_list([{atom_to_binary(K),meter(V)} || {K,V} <- maps:to_list(Levels)]),
     Row=#{<<"at_ms">> => At,<<"levels">> => Meters,
         <<"timing">> => maps:from_list([{atom_to_binary(K),V} || {K,V} <- maps:to_list(Timing)])},
-    rows(T,ets:next(T,At),To,N-1,[case Queues of undefined -> Row;_ -> Row#{<<"queues">> => Queues} end|Acc]).
+    rows(T,ets:next(T,At),To,N-1,[maps:fold(fun(queues,V,R) -> R#{<<"queues">> => V};
+        (machine,V,R) -> R#{<<"machine">> => maps:from_list([{atom_to_binary(K),round(X*10)/10} || {K,X} <- maps:to_list(V)])} end,Row,Counts)|Acc]).
 
 meter(V) ->
     maps:from_list([{atom_to_binary(K),N} || {K,N} <- maps:to_list(V),

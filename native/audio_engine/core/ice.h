@@ -62,6 +62,10 @@ class Ice {
     // Packet thread: ordinary RTP may accumulate until the next bounded turn.
     void batch_media(bool enabled) { batch_media_.store(enabled, std::memory_order_release); }
     json queue_stats() const;
+    // Media bytes handed to and taken from the network so far, all connections
+    // together, without IP, ICE and TURN overhead. Any thread.
+    uint64_t sent_bytes() const { return sent_bytes_.load(std::memory_order_relaxed); }
+    uint64_t received_bytes() const { return received_bytes_.load(std::memory_order_relaxed); }
     // Any producer can interrupt the packet thread's wait (including capture).
     enum WakeReason { network, capture, control, WakeReasons };
     void wake(WakeReason reason) noexcept;
@@ -90,7 +94,7 @@ class Ice {
     std::map<ConnId, std::unique_ptr<Conn>> conns_;
     static constexpr uint32_t Slots = 1024;
     std::unique_ptr<std::array<Inbound, Slots>> queue_{new std::array<Inbound, Slots>()};
-    std::atomic<uint64_t> written_{0}, read_{0}, dropped_{0};
+    std::atomic<uint64_t> written_{0}, read_{0}, dropped_{0}, sent_bytes_{0}, received_bytes_{0};
     std::atomic<bool> batch_media_{false};
     std::atomic<uint64_t> deferred_media_{0}, pressure_wakes_{0};
     PacketWake wake_;

@@ -10,6 +10,7 @@
 #include "engine.h"
 #include "null_output.h"
 #include "device_io.h"
+#include "../platforms/machine_load.h"
 
 #if defined(_WIN32)
 #define NOMINMAX
@@ -902,6 +903,8 @@ struct Engine {
     Shell::OutputKnob knob;  // control thread, as last read
     json output_details;     // read with the knob
     uint64_t knob_read_ns = 0;
+    MachineLoad machine_load;  // control thread
+    uint64_t machine_read_ns = 0;
     json levels() {
         json out = json::object();
         const uint64_t now = host_now_ns();
@@ -932,6 +935,13 @@ struct Engine {
                 auto level = s->microphone() ? capture_rings[i].input_level.read(now) : s->capture_level(now);
                 if (!level.is_null()) out[s->microphone() ? "microphone" : "broadcast"] = level;
             }
+        }
+        // Not a level: how busy the Device is, beside them about once a second.
+        if (now - machine_read_ns >= 1000000000) {
+            machine_read_ns = now;
+            json machine = machine_load.read(now);
+            machine["audio_sent_bytes"] = ice.sent_bytes(), machine["audio_received_bytes"] = ice.received_bytes();
+            out["machine"] = std::move(machine);
         }
         return out;
     }

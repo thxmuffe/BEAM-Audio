@@ -160,6 +160,7 @@ bool Ice::send(ConnId id, const uint8_t *data, size_t size, bool audio) {
     if (it == conns_.end()) return false;
     Conn &conn = *it->second;
     const bool sent = juice_send(conn.agent, reinterpret_cast<const char *>(data), size) == 0;
+    if (sent) sent_bytes_.fetch_add(size, std::memory_order_relaxed);
     if (audio) {
         if (sent) ++conn.audio_sent;
         else ++conn.audio_send_errors;
@@ -226,6 +227,7 @@ json Ice::queue_stats() const {
 
 void Ice::on_recv(juice_agent_t *, const char *data, size_t size, void *user) {
     auto *conn = static_cast<Conn *>(user);
+    conn->ice->received_bytes_.fetch_add(size, std::memory_order_relaxed);
     conn->ice->push(conn->id, data, size);
 }
 

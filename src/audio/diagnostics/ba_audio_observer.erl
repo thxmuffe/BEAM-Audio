@@ -9,7 +9,7 @@ start_link() -> gen_server:start_link(ba_session_scope:registration(?MODULE),?MO
 
 init([]) ->
     process_flag(trap_exit,true),
-    Owner=ba_session_scope:whereis(ba_session_device_handler), monitor(process,Owner),self() ! sample,{ok,#{owner => Owner,history => ba_level_history:new()}}.
+    Owner=ba_session_scope:whereis(ba_session_device_handler), monitor(process,Owner),self() ! sample,{ok,#{owner => Owner,history => ba_level_history:new(),load => #{}}}.
 handle_call({level_history,From,To},_,#{history := H}=S) ->
     {reply,{ok,ba_level_history:page(H,From,To)},S};
 handle_call(_,_,S) -> {reply,{error,unsupported},S}.
@@ -37,13 +37,16 @@ handle_info({timeout,_,levels},S) -> {noreply,S};
 handle_info(Message,#{level_request := {Request,Timer,Engine}}=S) ->
     case gen_server:check_response(Message,Request) of
         no_reply -> {noreply,S};
-        {reply,{ok,Levels}} when is_map(Levels) ->
+        {reply,{ok,Reply}} when is_map(Reply) ->
             Next=finish_levels(Timer,S),
+            %% The machine's load comes with the levels but is only for the history.
+            Levels=maps:remove(machine,Reply),
             case ba_session_scope:whereis(ba_audio_engine) of
                 Engine ->
+                    {Load,Counters}=ba_machine_load:row(maps:get(machine,Reply,undefined),maps:get(load,Next,#{})),
                     H=ba_level_history:append(maps:get(history,Next),erlang:system_time(millisecond),Levels,
-                        (ba_response_time:own_timing())#{queues => queues()}),
-                    {noreply,Next#{history := H,level_snapshot => {Engine,Levels,now_ms()}}};
+                        (ba_response_time:own_timing())#{queues => queues(),machine => Load}),
+                    {noreply,Next#{history := H,load => Counters,level_snapshot => {Engine,Levels,now_ms()}}};
                 _ -> {noreply,maps:remove(level_snapshot,Next)}
             end;
         _ -> {noreply,finish_levels(Timer,S)}

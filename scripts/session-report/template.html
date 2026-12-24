@@ -24,7 +24,7 @@ th{position:sticky;top:0;background:var(--card);color:var(--soft);font-weight:50
 <div class="bar"><button id="all">Whole range</button><button id="fault">First interruption</button><select id="who" aria-label="Device"></select><span class="soft" id="zoom"></span></div>
 <div class="kpis" id="kpis"></div>
 <section class="card"><h2>Timeline</h2><p class="soft">Drag to zoom. All rows share one clock, as reported by each Device in UTC.</p><div class="legend" id="legend"></div><div id="time"></div></section>
-<section class="card"><h2>Curves</h2><p class="soft">One chart per measurement, on the same time axis as above. A line breaks where data is missing. Click a Device to highlight it.</p><div class="legend" id="clegend"></div><div id="curves"></div></section>
+<section class="card"><h2>Curves</h2><p class="soft">One chart per measurement, on the same time axis as above. Network traffic is BEAM Audio's own, without IP overhead. On iPhones the engine and the runtime are one process, so both show the whole app's processor use. A line breaks where data is missing. Click a Device to highlight it.</p><div class="legend" id="clegend"></div><div id="curves"></div></section>
 <section class="card"><h2>Connected neighbours</h2><div class="legend" id="nlegend"></div><div id="neigh"></div></section>
 <section class="card"><h2>Devices</h2><p class="soft">Joining and counters are not limited to the zoom. Neighbours are out of the target, or of all the other Devices when they are fewer. Counters cover the streams still open at collection, each since it began. Levels are from the last ten seconds of the report's range. Output is the signal after the volume knob, not measured loudness: speakers differ.</p><div class="scroll"><table id="devices"></table></div></section>
 <section class="card"><h2>Gossip lanes</h2><p class="soft">The most records waiting on each lane at one time in the shown range, and when. Read about four times a second, so a shorter peak can be missed. Records already handed to the process that does the work are not counted, except for ba_session: the last column is its own queue. It works for the Device and Session lanes, and for this Device's own requests. A lane that keeps growing cannot keep up.</p><div class="scroll"><table id="lanes"></table></div></section>
@@ -98,10 +98,10 @@ function frame(box,h,key,unit){box.replaceChildren();const W=Math.max(320,box.cl
  s.onpointercancel=()=>{a=null;sel.setAttribute('visibility','hidden')};
  s.onpointerleave=()=>{$('tip').style.display='none';hover.forEach(o=>o.cross.setAttribute('visibility','hidden'))};
  return{s,W,X,hatch:`url(#${box.id}h)`}}
-const nearest=(rows,t)=>{let b=null;for(const r of rows)if(!b||Math.abs(r[0]-t)<Math.abs(b[0]-t))b=r;return b&&Math.abs(b[0]-t)<=GAP?b:null};
+const nearest=(rows,t,k)=>{let b=null;for(const r of rows)if((k==null||r[k]!=null)&&(!b||Math.abs(r[0]-t)<Math.abs(b[0]-t)))b=r;return b&&Math.abs(b[0]-t)<=GAP?b:null};
 const count=(d,t)=>{let c=null;for(const o of d.joins)if(o.at_ms<=t)c=o.count;return c};
 function tip(e,t,key,unit){hover.forEach(o=>{o.cross.setAttribute('visibility','visible');o.cross.setAttribute('x1',o.X(t));o.cross.setAttribute('x2',o.X(t))});
- const p=$('tip');p.replaceChildren(el('b',time(t,1)));shown().slice(0,20).forEach(d=>{const r=nearest(d.levels,t),at=d.windows.filter(p=>p.from_ms<=t&&p.to_ms>=t),w=at.find(p=>p.status!='continuous')||at[0],c=count(d,t),n=el('div');let w0='';
+ const p=$('tip');p.replaceChildren(el('b',time(t,1)));shown().slice(0,20).forEach(d=>{const r=nearest(d.levels,t,key),at=d.windows.filter(p=>p.from_ms<=t&&p.to_ms>=t),w=at.find(p=>p.status!='continuous')||at[0],c=count(d,t),n=el('div');let w0='';
   if(key){const i=el('i');i.style.cssText=`display:inline-block;width:14px;height:3px;margin-right:6px;vertical-align:middle;background:${tint(d)}`;n.append(i,el('b',r&&r[key]!=null?`${r[key]} ${unit}`:'no data'),el('span','  '+d.short,'soft'));p.append(n);return}
   if(r&&r[9]!=null)w0=`, volume ${r[9]}%, output ${db(r[10])}`;
   n.append(el('b',r?db(r[1]):'no data'),el('span',`  ${d.short}`+w0+(r&&r[2]!=null?`, on air ${db(r[2])}`:'')+(w?`, ${w.status.replace(/_/g,' ')}${w.packets?'':' (no packets)'}`:'')+`, neighbours ${c??'unknown'}`,'soft'));p.append(n)});
@@ -124,7 +124,11 @@ const LANES=[[15,'Chat'],[16,'Session'],[17,'Stream'],[18,'Graph'],[19,'Playback
 // Column in a level row, title, unit, fixed range (null: from the data) and how a pixel is reduced.
 const CURVES=[[2,'Source peak (broadcast)','dBFS',[-96,0],'max'],[13,'Sender volume, applied to the received stream (loudest)','%',[0,100],'mean'],[1,'Speaker signal peak, before the volume knob','dBFS',[-96,0],'max'],[4,'Speaker signal RMS, before the volume knob','dBFS',[-96,0],'mean'],
  [11,'Everything Windows plays on this output, peak before the volume knob','dBFS',[-96,0],'max'],[9,'Own volume knob','%',[0,100],'mean'],[10,'Output peak, after the volume knob','dBFS',[-96,0],'max'],[3,'Microphone peak','dBFS',[-96,0],'max'],
- [7,'Own delay','ms',null,'mean'],[12,'Delay inside the output: system, driver and speaker link','ms',null,'mean'],[8,'Response time','ms',null,'mean'],[14,'Late packets a second, averaged over each measured run','/s',null,'max'],[5,'Mix gain','dB',null,'mean'],[6,'Limiter reduction','dB',null,'min'],
+ [7,'Own delay','ms',null,'mean'],[12,'Delay inside the output: system, driver and speaker link','ms',null,'mean'],[8,'Response time','ms',null,'mean'],[14,'Late packets a second, averaged over each measured run','/s',null,'max'],
+ [28,'Audio received from the network','kbit/s',null,'max'],[29,'Audio sent to the network','kbit/s',null,'max'],[30,'Gossip received','kbit/s',null,'max'],[31,'Gossip sent','kbit/s',null,'max'],
+ [22,'Processors in use, all programs','%',[0,100],'max'],[24,'Processors used by the audio engine, share of the whole machine','%',null,'max'],[25,'Processors used by the Erlang runtime, share of the whole machine','%',null,'max'],
+ [23,'Memory in use, all programs','%',[0,100],'max'],[26,'Memory of the audio engine','MB',null,'max'],[27,'Memory of the Erlang runtime','MB',null,'max'],
+ [5,'Mix gain','dB',null,'mean'],[6,'Limiter reduction','dB',null,'min'],
  ...LANES.map(([k,name])=>[k,name+(k==21?' process':' lane'),k==21?'messages waiting':'records waiting',null,'max'])];
 let lit='';
 const tint=d=>{const i=D.devices.indexOf(d);return i<8?`var(--c${i})`:'var(--unknown)'};
@@ -132,7 +136,7 @@ function curves(){const box=$('curves');box.replaceChildren();const ds=shown(),n
  CURVES.forEach(([k,title,unit,range,how])=>{
   const has=ds.filter(d=>d.levels.some(r=>r[k]!=null&&inside(r[0])));
   if(!has.length){none.push(title.toLowerCase());return}
-  if(k>14&&!has.some(d=>d.levels.some(r=>r[k]&&inside(r[0])))){calm.push(title.replace(' lane',''));return}
+  if(k>14&&k<22&&!has.some(d=>d.levels.some(r=>r[k]&&inside(r[0])))){calm.push(title.replace(' lane',''));return}
   const h=el('p',`${title}, ${unit}`);h.style.fontWeight=600;h.style.marginTop='14px';box.append(h);
   const lack=ds.filter(d=>!has.includes(d));if(lack.length&&k!=2&&k!=3&&k!=11)box.append(el('p','No data from '+lack.map(d=>d.short).join(', '),'soft'));
   const cell=el('div');cell.id='curve'+k;box.append(cell);const H=150,{s,W,X}=frame(cell,H,k,unit);
@@ -145,7 +149,7 @@ function curves(){const box=$('curves');box.replaceChildren();const ds=shown(),n
    let g='',prev=null;bins.forEach((b,q)=>{const near=prev!=null&&b.a-prev<=GAP+pixel;g+=(near?'L':'M')+q+' '+Y(b.v).toFixed(1)+(near?'':'h.01');prev=b.z});
    sv(s,'path',{d:g,fill:'none',stroke:tint(d),'stroke-width':d.id===lit?3:1.75,'stroke-linejoin':'round','stroke-linecap':'round',opacity:lit&&d.id!==lit?.22:1})})});
  if(calm.length)box.append(el('p','Nothing was seen waiting on: '+calm.join(', ')+'.','soft'));
- if(none.length)box.append(el('p','No history in this range: '+none.join(', ')+'. Volumes, output, output delay, late packets, own delay, Response time and lanes need Devices with a current build. iPhones never tell their output level, and that of a virtual output is unknown; only Windows tells what everything on the output plays.','soft'));
+ if(none.length)box.append(el('p','No history in this range: '+none.join(', ')+'. Volumes, output, output delay, late packets, own delay, Response time, lanes, network traffic, processors and memory need Devices with a current build. iPhones never tell their output level, and that of a virtual output is unknown; only Windows tells what everything on the output plays.','soft'));
  $('clegend').replaceChildren(...ds.map(d=>{const b=el('button'),i=el('i');i.style.background=tint(d);i.style.height='3px';i.style.verticalAlign='middle';b.append(i,d.short);b.setAttribute('aria-pressed',d.id===lit);b.style.opacity=lit&&d.id!==lit?.5:1;b.onclick=()=>{lit=lit===d.id?'':d.id;hover=[];timeline();curves();neighbours()};return b}));
 }
 const HEAT=['var(--h0)','var(--h1)','var(--h2)','var(--h3)','var(--h4)','var(--h5)'];
