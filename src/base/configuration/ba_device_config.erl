@@ -66,14 +66,14 @@ answer_action(Key,Id,Allow) -> gen_server:call(?MODULE,{answer_action,Key,Id,All
 answer(Key,Allow,Options) -> gen_server:call(?MODULE,{answer,Key,Allow,Options}).
 %% A named bundle of the settings below; only `advanced` leaves them for the person to set.
 preset(Name,Options) -> gen_server:call(?MODULE,{preset,Name,Options}).
--define(PRESETS,[friendly,tight,advanced]).
+-define(PRESETS,[friendly,strict,advanced]).
 %% What each preset sets: the two top switches and the choices (anything not named asks).
 %% Friendly approves everything and trusts everyone (owner 2026-12-22).
 preset_values(friendly) -> #{auto_accept => true,auto_grant => true,
     choices => maps:from_keys([rights_requests|?PROTECTED++?USES],always)};
 %% Strict asks and never approves by itself. It refuses requests to give rights
 %% or ban, and requests to change this Device's settings (owner 2026-12-23).
-preset_values(tight) -> #{auto_accept => false,auto_grant => false,choices => #{rights_requests => no,config_requests => no}}.
+preset_values(strict) -> #{auto_accept => false,auto_grant => false,choices => #{rights_requests => no,config_requests => no}}.
 %% The consent flags a preset's values grant (always, or everything while auto accept is on).
 preset_patch(#{auto_accept := Auto,choices := Choices}) ->
     maps:from_list([{K,Auto orelse maps:get(K,Choices,ask)=:=always} || K <- ?PROTECTED]).
@@ -91,12 +91,12 @@ init([]) ->
     %% only while the Device runs.
     Gates0=read_gates(ba_settings:get(automation,#{})),
     %% A Device that has no preset yet: one that already has settings keeps them
-    %% (advanced); a new one starts in the default preset (tight in the apps).
+    %% (advanced); a new one starts in the default preset (strict in the apps).
     Existing=lists:any(fun(K) -> ba_settings:get(K,undefined)=/=undefined end,[automation,consent,contacts]),
     Preset=case maps:get(preset,Gates0,undefined) of
         undefined -> case Existing of
             true -> advanced;
-            false -> ba_settings:app(device_default_preset,tight)
+            false -> stored_preset(ba_settings:app(device_default_preset,strict))
         end;
         P -> P
     end,
@@ -113,7 +113,7 @@ init([]) ->
     %% choice/consent, including Ask, when introducing the new setting.
     KnownInspect=is_map(Saved) andalso maps:is_key(inspect,Saved),
     Inspect=maps:get(inspect,maps:get(choices,Gates,#{}),case KnownInspect of
-        true -> ask;false -> case Preset of tight -> ask;_ -> always end end),
+        true -> ask;false -> case Preset of strict -> ask;_ -> always end end),
     %% A Device that chose Friendly before it covered config requests has them too.
     Friendly=maps:from_list([{config_requests,always} || Preset=:=friendly]),
     Choices=(maps:merge(Friendly,maps:get(choices,Gates,#{})))#{inspect => Inspect},
@@ -134,17 +134,21 @@ read_gates(Saved) when is_map(Saved) ->
     Gates=read_values(Saved),
     case Saved of #{kept := K} when is_map(K) -> Gates#{kept => read_values(K)};_ -> Gates end;
 read_gates(_) -> #{}.
+%% The next save rewrites the old key, including any kept preset.
+stored_preset(tight) -> strict;
+stored_preset(Preset) -> Preset.
+
 read_values(Saved) ->
     Choices=maps:filter(fun(K,V) -> lists:member(K,?PROTECTED++?ANSWERS) andalso
         (lists:member(V,[always,no]) orelse (V=:=ask andalso lists:member(K,?LIVE))) end,
                         case maps:get(choices,Saved,#{}) of C when is_map(C) -> C;_ -> #{} end),
     Base=#{choices => Choices,auto_accept => maps:get(auto_accept,Saved,false)=:=true,auto_grant => maps:get(auto_grant,Saved,false)=:=true},
-    case maps:get(preset,Saved,undefined) of
+    case stored_preset(maps:get(preset,Saved,undefined)) of
         %% Wild, removed 2026-12-22: it did the same as Friendly.
         no_control -> (maps:merge(Base,preset_values(friendly)))#{preset => friendly};
         %% A saved Strict follows what Strict means now; any other choice made it advanced.
-        tight -> (maps:merge(Base,preset_values(tight)))#{preset => tight,
-            choices => maps:merge(maps:with([playback_control],Choices),maps:get(choices,preset_values(tight)))};
+        strict -> (maps:merge(Base,preset_values(strict)))#{preset => strict,
+            choices => maps:merge(maps:with([playback_control],Choices),maps:get(choices,preset_values(strict)))};
         P -> case lists:member(P,?PRESETS) of true -> Base#{preset => P};false -> Base end
     end.
 %% Written to the settings after every change to a standing choice.

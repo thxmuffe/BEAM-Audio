@@ -2,7 +2,7 @@
 -module(ba_device_consent_tests).
 -include_lib("eunit/include/eunit.hrl").
 
-%% A new Device starts in tight; presets write real settings; advanced only reveals them.
+%% A new Device starts in strict; presets write real settings; advanced only reveals them.
 presets_test() ->
     Env=[{K,os:getenv(K)} || K <- ["BA_STATE_DIR","BA_IDENTITY_SEED"]],
     Old=[{device_default_preset,application:get_env(ba_device,device_default_preset)}],
@@ -12,15 +12,15 @@ presets_test() ->
     {ok,Sup}=ba_device_sup:start_link(),unlink(Sup),
     try
         Snap=fun() -> ba_device_config:snapshot() end,Pol=fun(K) -> maps:get(K,maps:get(policies,Snap())) end,
-        ?assertEqual(tight,maps:get(preset,Snap())),
+        ?assertEqual(strict,maps:get(preset,Snap())),
         ?assertEqual(no,Pol(rights_requests)),?assertEqual(ask,Pol(microphone)),?assertEqual(ask,Pol(location)),
         ?assertEqual(ask,Pol(inspect)),?assertEqual(ask,Pol(dsp)),
         ?assertNot(ba_device_permission:allowed(inspect)),
         ?assertEqual(ask,Pol(on_air_requests)),?assertEqual(ask,Pol(speaker)),?assertEqual(ask,Pol(calibrate_speaker)),
         ?assertEqual(measure,ba_device_config:calibration_role()),?assertNot(ba_device_permission:allowed(record)),
-        %% Settings change on request at once only in friendly, never in tight; under Ask the user is asked each time.
+        %% Settings change on request at once only in friendly, never in strict; under Ask the user is asked each time.
         ?assertEqual({error,refused},ba_device_config:request_action(config_requests,<<"HOST">>,config_action(<<"0">>,<<"preset">>))),
-        ok=ba_device_config:policy(config_requests,ask,#{}),config_requests_ask_each_time(),ok=ba_device_config:preset(tight,#{}),
+        ok=ba_device_config:policy(config_requests,ask,#{}),config_requests_ask_each_time(),ok=ba_device_config:preset(strict,#{}),
         ?assertNot(maps:get(auto_accept,Snap())),?assertNot(maps:get(auto_grant,Snap())),
         ok=ba_device_config:preset(friendly,#{}),
         ?assertEqual(friendly,maps:get(preset,Snap())),?assert(maps:get(auto_grant,Snap())),?assert(maps:get(auto_accept,Snap())),
@@ -29,18 +29,18 @@ presets_test() ->
         ?assertEqual(always,Pol(config_requests)),?assertEqual(ok,ba_device_config:request_action(config_requests,<<"HOST">>,config_action(<<"4">>,<<"volume">>))),
         ?assert(ba_device_permission:allowed(playback)),?assert(ba_device_permission:allowed(record)),
         %% The microphone is approved, not opened: a button left on is switched off.
-        ok=ba_device_config:preset(tight,#{}),ok=ba_settings:put(mic_live,true),
+        ok=ba_device_config:preset(strict,#{}),ok=ba_settings:put(mic_live,true),
         ok=ba_device_config:preset(friendly,#{}),?assertNot(ba_settings:get(mic_live,false)),
         ?assertEqual(always,ba_device_config:policy(on_air_requests)),
         ?assertEqual({error,invalid_configuration},ba_device_config:preset(no_control,#{})),
-        ok=ba_device_config:preset(tight,#{}),
+        ok=ba_device_config:preset(strict,#{}),
         ?assertNot(ba_device_permission:allowed(playback)),?assertEqual(no,Pol(rights_requests)),
         %% advanced reveals and changes nothing; touching a setting by hand keeps it advanced.
         ok=ba_device_config:preset(advanced,#{}),?assertEqual(advanced,maps:get(preset,Snap())),?assertEqual(no,Pol(rights_requests)),
         ok=ba_device_config:preset(friendly,#{}),ok=ba_device_config:policy(microphone,ask,#{}),
         ?assertEqual(advanced,maps:get(preset,Snap())),
         %% A preset that stops one grant and gives another still applies.
-        ok=ba_device_config:preset(tight,#{}),ok=ba_device_config:policy(microphone,always,#{}),
+        ok=ba_device_config:preset(strict,#{}),ok=ba_device_config:policy(microphone,always,#{}),
         ok=ba_device_config:preset(friendly,#{expected_revision => maps:get(revision,Snap()),request_id => <<"mixed">>}),
         ?assertEqual(friendly,maps:get(preset,Snap())),?assertEqual(always,Pol(microphone)),?assertEqual(always,Pol(speaker)),
         ?assertEqual({error,invalid_configuration},ba_device_config:preset(nope,#{})),
@@ -49,13 +49,13 @@ presets_test() ->
         ok=ba_device_config:policy(location,no,#{}),ok=ba_device_config:auto_accept(false,#{}),
         ok=ba_device_config:policy(speaker,always,#{}),ok=ba_device_config:policy(microphone,ask,#{}),
         View=fun() -> maps:with([policies,auto_accept,auto_grant,preset],Snap()) end,Mine=View(),
-        ok=ba_device_config:preset(tight,#{keep => true}),
-        ?assertEqual(tight,maps:get(preset,Snap())),?assertEqual(ask,Pol(speaker)),?assertNot(ba_device_permission:allowed(playback)),
+        ok=ba_device_config:preset(strict,#{keep => true}),
+        ?assertEqual(strict,maps:get(preset,Snap())),?assertEqual(ask,Pol(speaker)),?assertNot(ba_device_permission:allowed(playback)),
         Strict=whereis(ba_device_config),ok=gen_server:stop(Strict,shutdown,5000),
         (fun Back(0) -> error(not_restarted);Back(N) -> case whereis(ba_device_config) of P when is_pid(P),P=/=Strict -> ok;_ -> receive after 10 -> Back(N-1) end end end)(100),
-        ?assertEqual(tight,maps:get(preset,Snap())),
+        ?assertEqual(strict,maps:get(preset,Snap())),
         ok=ba_device_config:preset(kept,#{}),?assertEqual(Mine,View()),?assert(ba_device_permission:allowed(playback)),
-        ok=ba_device_config:preset(tight,#{}),ok=ba_device_config:preset(kept,#{}),?assertEqual(tight,maps:get(preset,Snap())),
+        ok=ba_device_config:preset(strict,#{}),ok=ba_device_config:preset(kept,#{}),?assertEqual(strict,maps:get(preset,Snap())),
         %% It survives a restart.
         ok=ba_device_config:preset(friendly,#{}),Running=whereis(ba_device_config),ok=gen_server:stop(Running,shutdown,5000),
         (fun Wait(0) -> error(not_restarted);Wait(N) -> case whereis(ba_device_config) of P when is_pid(P),P=/=Running -> ok;_ -> receive after 10 -> Wait(N-1) end end end)(100),
@@ -64,7 +64,8 @@ presets_test() ->
         ok=ba_settings:put(automation,#{preset => tight,choices => #{rights_requests => no,microphone => no,inspect => no,location => no,dsp => no}}),
         ok=ba_settings:put(consent,maps:map(fun(_,_) -> false end,ba_device_config:consent())),
         Older=whereis(ba_device_config),ok=gen_server:stop(Older,shutdown,5000),wait_config(Older,100),
-        ?assertEqual(tight,maps:get(preset,Snap())),?assertEqual(no,Pol(rights_requests)),?assertEqual(no,Pol(config_requests)),
+        ?assertMatch(#{preset := strict},ba_settings:get(automation,#{})),
+        ?assertEqual(strict,maps:get(preset,Snap())),?assertEqual(no,Pol(rights_requests)),?assertEqual(no,Pol(config_requests)),
         [?assertEqual(ask,Pol(K)) || K <- [microphone,inspect,location,dsp]],
         %% A Device saved in Wild starts in Friendly.
         ok=ba_settings:put(automation,#{preset => no_control,auto_accept => true,auto_grant => true,choices => #{location => no}}),

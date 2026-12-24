@@ -79,7 +79,7 @@ def main():
                 "--reception", url, "--enable", "speaker", "--timeout", "60s")
         run("wait", "device", "--devicename", "host,open,careful", "--until", "ready", "--timeout", "60s")
         call("open", "preset", name="friendly")
-        call("careful", "preset", name="tight")
+        call("careful", "preset", name="strict")
         assert policies("open")["config_requests"] == "always" and policies("careful")["config_requests"] == "no"
         # Strict refuses changes from others. Choosing Ask shows each one.
         call("host", "send", text="/config auto-approve: location")
