@@ -9,7 +9,7 @@ identifies a role within its owner. See the [supervision tree](DESIGN.md#71-proc
 | Device | `ba_reception_sup` and connections by URL, `ba_sessions_sup`, `ba_sessions`, `ba_session_trees_sup` | Closing one tab leaves the others running |
 | Device | `ba_audio_device`, native control port or socket, physical I/O | Connection opens with the first Session controller and closes with the last |
 | Tab | `ba_session_sup`, `ba_gossip_store`, `ba_reception`, `ba_join` | Exists even for a blank tab |
-| Active Session | `ba_session_runtime_sup`, membership, gossip, reads, requests, direct paths, chat, clock, ratings, Response time and playback control | Ends on disconnect or leave |
+| Active Session | `ba_session_runtime_sup`, membership, gossip and its lanes (`ba_gossip_lanes_sup`), reads, requests, direct paths, chat, clock, ratings, Response time and playback control | Ends on disconnect or leave |
 | Session's local Device | `ba_session_device_sup`, handler, workers, facts and audio observer | Per-Session permissions and local actions |
 | Session media | `ba_streams_sup`, `ba_stream_host`, `ba_audio_sup`, `ba_audio_engine`, captures, analysis and calibration | Started on demand within that Session |
 | Publication or connection | `ba_audio_source`, `ba_media_session` | Dynamic children identified by PID and attempt |

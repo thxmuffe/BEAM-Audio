@@ -166,7 +166,9 @@ spec(Root) ->
       %% scripts/cli/beamaudio runs it (scripts/session-report); here only for the help.
       "report" => #{help => "Session measurements as a web page. All options: beamaudio report --help.",
           arguments => [#{name => ui,long => "-ui",type => boolean,action => {store,true},default => false,
-              help => "Keep collecting; reload the page for newer readings."}],
+              help => "Keep collecting; reload the page for newer readings."},
+             #{name => summary,long => "-summary",type => boolean,action => {store,true},default => false,
+              help => "Print a short JSON summary instead, for an AI or a script."}],
           handler => fun(_) -> fail(2,<<"Write report first: beamaudio report [--OPTIONS].">>) end},
       "inspect" => Inspect#{commands => #{
           "joins" => Device(fun(A) -> inspect_events(joins,A) end,[Since]),

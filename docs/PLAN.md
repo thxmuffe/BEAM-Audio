@@ -12,12 +12,11 @@
    separately. Unaligned meter snapshots cannot establish attenuation.
    Then add a second source and remove it. Check whether the surviving
    stream changes level, delay or loss, and whether saved settings return.
-2. **Keep a local timeline.** Reuse native meters and counters. Keep compact
-   timestamped peak/RMS summaries and state changes per Device and stream
-   throughout the Session. Bound memory by aggregating older intervals and
-   preserve peaks and discontinuities. No recordings. Collect across Devices
-   on demand through the CLI, using low-priority, rate-limited transfers.
-   No periodic diagnostic traffic. Check overhead with collection on and off.
+2. **Keep a local timeline.** Built: levels, volume, output, delays, playback,
+   queues, processors, memory and network, kept in each Device and collected by
+   [`beamaudio report`](../src/cli/README.md#session-report-for-a-time-range).
+   Left: check the overhead with collection on and off. Older rows are dropped,
+   not aggregated; decide after a long Session whether that is enough.
 3. **Measure continuity under load.** Separate primary changes
    (`primary_changes`) from individual packets rescued by a standby
    (`standby_recovered`). Count attempted promotions, successes before the
@@ -40,6 +39,22 @@
    Test background battery use, quiet passages, first audio after wake,
    idle sender traffic and continued forwarding for downstream listeners.
 
+### Next: the big test
+
+Phones, the ThinkPad, the Mac and the Azure lab in one test Session, with every
+Device on the current build and `beamaudio report --ui` running throughout.
+
+- **Gossip lanes** ([DESIGN](DESIGN.md) section 9, point 13). Does a queue keep
+  growing? If the Device lane's does, check signatures in parallel. If
+  `ba_session`'s does, give neighbours a process of their own. If another
+  lane's does, bound it. Change none of these without that evidence.
+- **Response time at the start.** Late packets and gaps on three Devices seemed
+  to end when it rose to 941 ms. See whether it starts too short.
+- **ThinkPad.** Is its output reported as `virtual`, and is the 700 ms of delay
+  inside the output?
+- **Speaker button** on the Mac while it is alone on air.
+- **The report itself** with many Devices and for hours, and its own traffic.
+
 ### Measurement work after the first level history
 
 - Verify report and meter coverage against a known roster at 16, 100 and
@@ -60,7 +75,7 @@
 
 ### Release checks
 
-The public Linux publish job passed. Verify the bundled UI on a VM.
+The Linux publish jobs of both repositories pass. Verify the bundled UI on a VM.
 Keep product plans for outgoing input levels and local feedback protection
 in the product repository. No Session-wide volume protocol is planned.
 

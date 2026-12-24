@@ -25,7 +25,7 @@
 -export([gossip_topic/1,gossip_event/1]).
 -export([start/1,receive_record/3,start_link/1,results/0,distances/1,loudness/3,reference/1,with_peers/1]).
 -ifdef(TEST).
--export([unanswered/2,plan/2,wait/2]).
+-export([unanswered/2,heard/2,plan/2,wait/2]).
 -endif.
 -export([init/1,handle_continue/2,handle_info/2,handle_call/3,handle_cast/2,terminate/2]).
 -define(STRIDE,3500).
@@ -331,8 +331,9 @@ arm(#{<<"start_ms">> := Start,<<"stack">> := Stack}=Plan,
     #{id := Id,self := Self,engine := E,format := #{output_channels := N},members := [Starter|_]=Members,stack := Answers}=S) ->
     publish(Id,Plan),
     %% Only the starter is sure to be everyone's neighbour, so only it can tell who was silent.
-    [problem(Self,["Calibration goes on without everyone: ",unanswered(Members,Answers)])
-     || Self=:=Starter,lists:any(fun(M) -> not is_map_key(M,Answers) end,Members)],
+    Heard=heard(Answers,Stack),
+    [problem(Self,["Calibration goes on without everyone: ",unanswered(Members,Heard)])
+     || Self=:=Starter,lists:any(fun(M) -> not is_map_key(M,Heard) end,Members)],
     Slots=slots(Stack),
     Onboard=#{Device => M || [Device,_,M|_] <- Stack},
     Reach=#{Device => R || [Device,_,_,_,R|_] <- Stack},
@@ -432,6 +433,10 @@ complete(Pairs,#{self := Self,slots := Slots,onboard := Onboard,format := Format
     publish(Id,Value),
     report(Self,Good,length(Results),Clips),
     {stop,normal,S}.
+
+%% Another member may have planned the round with an answer that has not
+%% reached the starter yet: a Device in the plan did answer.
+heard(Answers,Planned) -> maps:merge(maps:from_list([{D,planned} || [D|_] <- Planned]),Answers).
 
 %% Who did not answer, by the 12-character ID Monitor shows: a Device
 %% on an older build sends records the others reject, which looks like silence.

@@ -130,7 +130,7 @@ STUN for that run.
 
 ## Linux
 
-Install the tools listed in the [Linux quick start](../README.md#cloud-and-linux-quick-start).
+Install the tools listed in the [README](../README.md#requirements).
 Run `./build` from AVOIN or `./build.sh` from BEAM-Audio. BEAM-Audio compiles the Erlang core and
 Device Web and stages the Elixir runtime. AVOIN runs the sibling build first
 and then assembles its web UI in `AVOIN/builds/WebApp/`. Neither build starts
@@ -287,6 +287,7 @@ platform publishes its own as soon as it is built (platform-build.yml), so a
 release can lack a platform whose build failed or is still waiting. mac and ios
 build only in a manual run with apple enabled, because GitHub often has no macOS
 runner free and then cancels the job after about 15 minutes. Pushes do not check
-them: build them on a Mac with `./build.sh`. Once there is capacity, run only those again with
-`gh run rerun RUN_ID --failed`; the release gets the missing files.
+them: build them on a Mac with `./build.sh`. If such a manual run lost them, run
+only the failed jobs again later with `gh run rerun RUN_ID --failed`; the release
+gets the missing files.
 These jobs do not update running services.

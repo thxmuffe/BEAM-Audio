@@ -4,6 +4,7 @@
   beamaudio report --last 15m
   beamaudio report --from 22:50 --to 22:57 --devicename Kitchen --open
   beamaudio report --ui          keep collecting; reload the page for newer readings
+  beamaudio report --summary     print a few kB of JSON instead, for an AI or a script
 
 Reads only: `beamaudio graph` and `beamaudio inspect joins|streams|levels`.
 """
@@ -310,6 +311,22 @@ def local_device():
     return found[0] if found else None
 
 
+def summary(via, start, end, device):
+    """The Devices summarize themselves (ba_session_report); the /ai assistant and the MCP server ask for the same."""
+    via = via or local_device()
+    if not via:
+        sys.exit("No running local Device is in a Session. Start one, or supply --devicename.")
+    minutes = -(-(end - start) // 60_000)
+    if minutes > 120:
+        sys.exit("A summary covers at most 2 hours.")
+    request = {"method": "session_report", "minutes": minutes, "to_ms": end, "device": device}
+    out, error = cli("call", "device", "--devicename", via, "--request", json.dumps(request))
+    if error:
+        sys.exit(error)
+    reply = json.loads(out)
+    print(json.dumps(reply.get("result", reply), ensure_ascii=False))
+
+
 def main():
     parser = argparse.ArgumentParser(prog="beamaudio report", description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--last", type=duration, default=900, help="range ending now (default 15m)")
@@ -318,6 +335,8 @@ def main():
     parser.add_argument("--devicename", help="running local Device to collect through (default: the first one in a Session)")
     parser.add_argument("--out", type=Path, default=CORE / "builds/reports")
     parser.add_argument("--open", action="store_true", help="open the report in the browser")
+    parser.add_argument("--summary", action="store_true", help="print a short JSON summary and save nothing")
+    parser.add_argument("--deviceid", default="", metavar="ID", help="with --summary: read only this Device (a unique start of its ID)")
     parser.add_argument("--ui", action="store_true",
                         help="keep collecting and show the page in the browser; reload it for newer readings")
     parser.add_argument("--every", type=duration, default=10, help="with --ui: how often to collect (default 10s)")
@@ -326,10 +345,14 @@ def main():
     args = parser.parse_args(words[1:] if words[:1] == ["report"] else words)  # beamaudio.cmd passes the word on
     if args.ui and (args.end or args.open):
         parser.error("--ui collects until stopped and opens the page itself: leave out --to and --open")
+    if args.summary and (args.ui or args.open) or args.deviceid and not args.summary:
+        parser.error("--summary prints instead of --ui and --open; --deviceid goes with --summary")
     end = int(args.end.timestamp() * 1000) if args.end else int(time.time() * 1000)
     start = int(args.start.timestamp() * 1000) if args.start else end - args.last * 1000
     if start >= end:
         parser.error("--from must be before --to")
+    if args.summary:
+        return summary(args.devicename, start, end, args.deviceid)
 
     found = Collection(args.devicename, start)
     error = found.look()

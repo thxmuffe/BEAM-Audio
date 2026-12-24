@@ -8,7 +8,10 @@ unanswered_test() ->
     ?assertEqual(<<"2 of 3 Devices answered in time; no answer from 6AD70491FB38.">>,
                  ba_session_calibration:unanswered([A,Monitor,C],#{A => x,C => y})),
     ?assertEqual(<<"1 of 3 Devices answered in time; no answer from 6AD70491FB38, CCCCCCCCCCCC.">>,
-                 ba_session_calibration:unanswered([A,Monitor,C],#{A => x})).
+                 ba_session_calibration:unanswered([A,Monitor,C],#{A => x})),
+    %% A Device in another member's plan answered, although its answer is not here yet.
+    ?assertEqual(<<"2 of 3 Devices answered in time; no answer from 6AD70491FB38.">>,
+                 ba_session_calibration:unanswered([A,Monitor,C],ba_session_calibration:heard(#{A => x},[[C,1,1,0]]))).
 
 
 %% The round is planned with those that answered: from now, not from their

@@ -1,0 +1,50 @@
+-module(ba_session_report_tests).
+-include_lib("eunit/include/eunit.hrl").
+
+run(From,To,Status,Missing) ->
+    #{<<"action">> => <<"playback">>,<<"at_ms">> => From,<<"reason">> => Status,<<"details">> => #{<<"ssrc">> => 1},
+      <<"playback">> => #{<<"from_ms">> => From,<<"to_ms">> => To,<<"status">> => Status,<<"missing_frames">> => Missing,
+                          <<"late">> => 0,<<"jumps">> => 0,<<"packets">> => 9}}.
+
+playback_test() ->
+    Rows=[run(0,40000,<<"continuous">>,0),run(40000,42000,<<"missing_frames">>,7),run(43000,44000,<<"timing_jump">>,0),
+          run(60000,61000,<<"missing_frames">>,1),run(61000,99000,<<"unknown">>,0)],
+    P=ba_device_summary:playback(lists:reverse(Rows),0,100000),
+    ?assertMatch(#{<<"measured_pct">> := 44.0,<<"missing_frames">> := 8,<<"missing_while_no_packets">> := 0,<<"faults_count">> := 2},P),
+    %% Faults close to each other are one.
+    ?assertMatch([#{<<"from_ms">> := 40000,<<"to_ms">> := 44000,<<"what">> := [<<"missing_frames">>,<<"timing_jump">>]},
+                  #{<<"missing_frames">> := 1}],maps:get(<<"faults">>,P)),
+    %% Nothing measured is unknown, not zero.
+    ?assertMatch(#{<<"measured_pct">> := +0.0,<<"continuous_pct_of_measured">> := null,<<"missing_frames">> := null},
+                 ba_device_summary:playback([lists:last(Rows)],0,100000)).
+
+levels_test() ->
+    Rows=[{At,#{<<"speaker_peak_db">> => Db,<<"volume_pct">> => null},#{<<"chat">> => 0,<<"stream">> => Q}} ||
+        {At,Db,Q} <- [{1000,-30.0,0},{2000,-10.0,5},{3000,-20.04,5},{9000,-20.0,1}]],
+    ?assertEqual(#{<<"measured_pct">> => 45.0,<<"values">> => #{<<"speaker_peak_db">> => [-30.0,-20.0,-10.0]},
+                   <<"queues">> => #{<<"chat">> => 0,<<"stream">> => #{<<"max">> => 5,<<"at_ms">> => 2000}}},
+                 ba_device_summary:levels(Rows,0,10000)).
+
+joining_test() ->
+    Row=fun(Seq,Attempt,Count,Ms) -> #{<<"seq">> => Seq,<<"attempt">> => Attempt,<<"count">> => Count,<<"elapsed_ms">> => Ms,
+        <<"started_ms">> => 1,<<"target">> => 7,<<"half_ms">> => null,<<"full_ms">> => null} end,
+    ?assertMatch(#{<<"first_neighbour_ms">> := 900},ba_device_summary:joining([Row(5,3,2,950),Row(4,3,1,900),Row(3,3,0,0),Row(2,1,1,5)])),
+    %% Its beginning is gone: unknown.
+    ?assertMatch(#{<<"first_neighbour_ms">> := null},ba_device_summary:joining([Row(4,3,1,900)])).
+
+merge_test() ->
+    P=ba_device_summary:playback([run(40000,42000,<<"missing_frames">>,7)],0,100000),
+    V=#{<<"now">> => null,<<"join">> => #{<<"target">> => 7,<<"started_ms">> => 1000},<<"playback">> => P,<<"levels">> => null,<<"older_history_lost">> => [],
+        <<"changes">> => ba_device_summary:changes([#{<<"at_ms">> => 5000,<<"action">> => <<"promote">>,<<"reason">> => <<"stalled">>,<<"details">> => #{}},
+                                                    #{<<"at_ms">> => 4000,<<"action">> => <<"admit">>,<<"reason">> => <<"ok">>,<<"details">> => #{}}],0)},
+    ok=ba_device_summary:validate(ba_cose:decode(ba_cose:encode(V))),
+    ?assertException(error,_,ba_device_summary:validate(V#{<<"now">> := binary:copy(<<"a">>,20000)})),
+    D=fun(N) -> #{name => N,id => N} end,
+    R=ba_session_report:merge([{D(<<"Calm">>),{ok,V#{<<"playback">> := ba_device_summary:playback([],0,1)}}},{D(<<"Bad">>),{ok,V}},
+                               {D(<<"Gone">>),{error,timeout}}],3,0,100000),
+    ?assertMatch(#{devices := [#{name := <<"Bad">>,<<"changes">> := 1,<<"join">> := #{<<"target">> := 7,<<"most_possible">> := 2,<<"started">> := _}},#{name := <<"Calm">>}],
+                   not_answered := [#{name := <<"Gone">>,error := timeout}],faults_left_out := 0,changes_left_out := 0,
+                   faults := [#{<<"device">> := <<"Bad">>,<<"from">> := _,<<"missing_frames">> := 7}]},R),
+    ?assert(is_binary(iolist_to_binary(json:encode(R)))),
+    ok=ba_inspection:valid_read(#{<<"read">> => <<"summary">>,<<"from_ms">> => 1,<<"to_ms">> => 2}),
+    ?assertEqual({error,invalid_request},ba_session_report:collect(#{<<"minutes">> => 121})).

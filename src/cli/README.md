@@ -1133,8 +1133,7 @@ and `truncated` describe retention and whether rollover cut into a requested
 page. Missing earlier history before startup cannot be reconstructed.
 
 Each Session observer keeps its last 96,000 native replies in memory only.
-Normal sampling is about 2–4 Hz while the engine responds. No extra polls,
-audio samples, periodic uploads or disk writes. Each row gives the Device's
+Normal sampling is about 2–4 Hz while the engine responds. No audio samples, periodic uploads or disk writes. Each row gives the Device's
 UTC observation time and available speaker, broadcast and microphone meters.
 `timing` holds the Device's own
 `delay_ms`, the mean playback delay it last measured (absent when not fresh),
@@ -1153,7 +1152,24 @@ speaker as the system reports it, part of `delay_ms`. `endpoint_peak_db`
 before the knob: clearly above `peak_db`, something else plays there too.
 Each page's `outputs` lists the output in use and its changes: `name`, `kind`
 and, on Windows, `enhancements` (1 when allowed) and the `effects` that are on.
-A missing key is unknown; an empty `effects` list means none. Empty levels mean no meter was available. A gap can
+A missing key is unknown; an empty `effects` list means none. The kind `virtual`
+is a sound card without hardware: it has no `volume_cdb`, so its output level is
+unknown.
+
+`queues` tells how many records waited on each gossip lane (`device`, `chat`,
+`session`, `stream`, `graph`, `playback`) and at `ba_session` (`session_process`). About once
+a second `machine` tells how busy the Device was. Shares are of the whole machine,
+all processors together; a missing key is unknown.
+
+| Key | Meaning |
+|---|---|
+| `cpu_pct`, `memory_pct` | processors and memory in use by all programs |
+| `engine_cpu_pct`, `engine_mb` | the audio engine's part |
+| `runtime_cpu_pct`, `runtime_mb` | the Erlang runtime's part; on iOS both processor shares are the whole app's |
+| `audio_in_kbps`, `audio_out_kbps` | BEAM Audio's media, without IP, ICE and TURN overhead |
+| `gossip_in_kbps`, `gossip_out_kbps` | its gossip, counted the same way |
+
+Empty levels mean no meter was available. A gap can
 mean the engine stopped responding. These snapshots cannot prove continuous
 or physically audible output. The speaker meter measures the combined mix.
 
@@ -1163,6 +1179,7 @@ or physically audible output. The speaker meter measures the combined mix.
 beamaudio report --last 15m --open
 beamaudio report --from 22:50 --to 22:57 --devicename Kitchen
 beamaudio report --ui          # keep collecting; reload the page for newer readings
+beamaudio report --summary --last 5m --deviceid ABCD
 ```
 
 Collects joining, stream decisions and levels from every known Device in the
@@ -1170,6 +1187,16 @@ Session through one running local Device, then writes a self-contained HTML
 page and its JSON data under `builds/reports/`. Without `--devicename` it uses
 the first local Device in a Session. It only reads, under each Device's Inspect
 policy. Any BEAM Audio product can be measured. Needs Python 3.
+
+`--summary` prints a few kB of JSON instead and saves nothing: for an AI or a script.
+Each Device condenses its own histories, so little crosses the network, and
+the `/ai` assistant and the MCP server read the same (Device API `session_report`). It
+gives coverage, playback, levels, delays, joining, queues and load, and the worst faults
+and latest stream changes with times, for up to 2 hours. At most 16 Devices are
+described, the most troubled first; the rest are counted. `--deviceid ID` reads one
+Device. `null` is unknown, and a Device with a build from before 2026-12-25 appears under
+`not_answered`. Output names are left out, since they can hold a person's name. See
+[how to investigate](../../docs/INVESTIGATING.md).
 
 `--ui` starts with the last 15 minutes (`--last` or `--from` for more), then asks
 each Device every ten seconds (`--every 30s`) for what is new, and keeps it all in
@@ -1184,7 +1211,9 @@ reads, discarded history, and how much of the range playback was measured. Unkno
 drawn hatched and never counted as a success. Drag the timeline to zoom, and
 every figure except the Device table follows. Curves show levels, the sender's
 and the Device's own volume, output after it, late packets, gain, limiter, each
-Device's own delay and the Response time on one time axis. Device counters run
+Device's own delay, the Response time, network traffic, processors and memory on one
+time axis. Tables show each Device's outputs and the longest queue on every gossip
+lane. Device counters run
 from each stream's start to collection time. A Device the Session has never seen cannot
 be reported missing. The report contains Device names, so treat it as private.
 

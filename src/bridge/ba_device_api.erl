@@ -44,6 +44,10 @@ commands() -> [
          {<<"role">>,<<"string">>,optional,<<"Speaker role, or empty to clear.">>},
          {<<"position">>,<<"array">>,optional,<<"XYZ metres, Y up. [] restores automatic placement.">>}]},
     {calibration_results,window,read,<<"The last calibration rounds this Device has, with arrivals, offsets and failures. map is the earlier round that still gives the positions, or null when the latest does.">>,[]},
+    {session_report,window,read,<<"What happened lately on every Device, or one: playback faults with times, levels, volume, delays, joining, stream changes, queues, processors and network. Start here to find a cause. null is unknown. Each Device's Inspect policy applies. Can take a minute.">>,
+        [{<<"minutes">>,<<"integer">>,optional,<<"How far back, 1 to 120. Default 15.">>},
+         {<<"to_ms">>,<<"integer">>,optional,<<"UTC millisecond where the time ends. Default now.">>},
+         {<<"device">>,<<"string">>,optional,<<"Only this Device: its ID or the unique start of it.">>}]},
     {inspect,window,read,<<"Read another Device's capabilities, state or log, under that Device's Inspect policy.">>,
         [{<<"device">>,<<"string">>,required,<<"Device ID (64 hex).">>},
          {<<"state">>,<<"boolean">>,optional,<<"true reads its state.">>},
@@ -245,6 +249,7 @@ command(audio_diagnostics,#{<<"options">> := Options}=R) ->
 command(audio_diagnostics,_) -> {ok,ba_audio_diagnostics:options()};
 command(set_spatial,R) -> gen_server:call(ba_session_scope:ref(ba_session_device_handler),{set_spatial,R});
 command(calibration_results,_) -> {ok,ba_session_calibration:results()};
+command(session_report,R) -> ba_session_report:collect(R);
 command(inspect,#{<<"device">> := Device,<<"streams_before">> := B}) ->
     inspect_history(Device,#{<<"read">> => <<"streams">>,<<"before">> => B});
 command(inspect,#{<<"device">> := Device,<<"joins_before">> := B}) ->

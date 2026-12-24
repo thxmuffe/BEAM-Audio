@@ -40,7 +40,7 @@ async def check(env, url):
             return response.structured_content
 
         assert {t.name for t in (await client.list_tools()).tools} == {
-            "list_sessions", "list_devices", "describe_messages", "send_request", "get_reply"}
+            "list_sessions", "list_devices", "describe_messages", "send_request", "get_reply", "session_report", "send_message"}
         docs = await client.read_resource("avoin://docs/messages")
         assert "waiting_for_approval" in docs.contents[0].text
         [session] = (await tool("list_sessions"))["sessions"]
@@ -56,6 +56,26 @@ async def check(env, url):
             reply = await tool("get_reply", request_id=key)
             assert (await tool("get_reply", request_id=key))["status"] == "unknown_request"
             return reply
+
+        found = (await tool("session_report", session=scope, minutes=5))["result"]
+        assert {d["id"] for d in found["devices"]} == set(ids.values()) and not found["not_answered"], found
+        assert all(d["levels"] and d["join"] and d["now"]["neighbours"] == 1 for d in found["devices"]), found
+        assert (await tool("session_report", session="0" * 32))["status"] == "no_session"
+        owner("Peer", "auto_accept", enabled=False)
+        owner("Peer", "policy", key="inspect", value="no")
+        found = (await tool("session_report", session=scope, device=ids["Peer"]))["result"]
+        assert [r["error"] for r in found["not_answered"]] == ["refused"] and not found["devices"], found
+        print("PASS session_report reads both Devices and obeys Inspect")
+
+        assert await tool("send_message", session=scope, text="testing a theory") == {"status": "sent"}
+        for _ in range(20):
+            texts = [m["text"] for m in owner("Peer", "snapshot")["messages"]]
+            if "AI: testing a theory" in texts:
+                break
+            await asyncio.sleep(0.5)
+        assert "AI: testing a theory" in texts, texts
+        assert (await tool("send_message", session=scope, text="/ai hello"))["status"] != "sent"
+        print("PASS send_message reaches the other Device, and /ai is refused")
 
         for name, device in ids.items():
             owner(name, "auto_accept", enabled=False)

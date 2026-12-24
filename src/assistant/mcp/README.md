@@ -51,7 +51,13 @@ The client gets the BEAM Audio version as the server's version;
   IDs, and which Device is local. This metadata is visible to the client
   without an Inspect grant. A cloud assistant may send tool results to its provider.
 - The adapter only constructs `list_sessions`, `session_devices` and typed
-  `inspect` calls. It selects a small set of fields from the CLI replies.
+  `inspect` calls, `session_report` and `assistant_spec`, whose advice on finding a
+  cause `/ai` gets too. The report
+  has Device names and numbers, but no output names, Chat or logs.
+- `send_message` posts to Chat as the local Device, so it can also run Chat commands
+  that change other Devices, `/calibrate` among them. Experimental: the target's
+  settings and the local Device's privileges are the only limits. Ordinary text is
+  marked `AI:`. Most MCP clients ask you before such a tool runs. It selects a small set of fields from the CLI replies.
   Raw snapshots, Chat, logs, invitations, audio and credential fields are
   excluded from tool output.
 - The target's existing Inspect policy decides each read. A local request
@@ -66,12 +72,12 @@ The client gets the BEAM Audio version as the server's version;
 ## Implementation plan
 
 1. **Implemented** — local discovery, the message catalogue, approved state
-   and capabilities reads, and single-use replies. The adapter can attach to
+   and capabilities reads, single-use replies, and a report over time, and Chat messages and commands. The adapter can attach to
    the CLI-managed web Device. Direct native app attachment is still open.
 2. **Next** — give the assistant a distinct requester identity in the Device
    approval UI and preserve attribution when relaying a request. Keep the
    surrogate responsible for signing requests. Verify independent revocation.
-3. **Then** — introduce individual control messages only where both local
+3. **Then** — introduce further control messages only where both local
    and remote targets follow the same approval path. Start with one action
    and verify refusal, expiration, approval and completion before adding more.
    Keep the owner API, arbitrary commands and permission changes inaccessible.
@@ -81,5 +87,5 @@ The client gets the BEAM Audio version as the server's version;
 With the CLI and local Reception fixture built, run
 `builds/mcp/bin/python -B src/assistant/mcp/test_integration.py`. It uses a temporary
 profile, two CLI Devices, a loopback Reception and a real MCP stdio client.
-It checks discovery, documentation, invalid requests, one-shot replies and
+It checks discovery, documentation, invalid requests, one-shot replies, the report, a Chat message and
 both targets' Inspect policies. It does not configure a desktop AI client.

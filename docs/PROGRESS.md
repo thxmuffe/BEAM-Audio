@@ -1,5 +1,55 @@
 # Current implementation and validation
 
+## AIs can read what a Session measured — 2026-12-25
+
+- Each Device can summarize its own histories in a few kB (`ba_device_summary`), and
+  `ba_session_report` puts the answers together. `/ai`, `beamaudio ai`, the MCP
+  server and `beamaudio report --summary` all use this one report. Each Device's Inspect
+  setting decides. Unknown stays `null`.
+- One text tells every AI how to look for a cause (`ba_assistant_tools`); the MCP server
+  reads it from the Device. [The investigation guide](INVESTIGATING.md) has the
+  long form for people and coding agents, and AGENTS.md points to it.
+- The MCP server's `send_message` posts to Chat and runs Chat commands such as
+  `/calibrate`, so an AI can test a theory. Experimental, as the owner decided.
+- Checked: unit tests, three local Devices through `/ai`'s command path and the CLI, and
+  the MCP server with a real client. A Device with an older build is listed as not
+  answering, so all Devices need the new build. Not yet tried: a real `/ai` conversation,
+  phones, Windows or a large Session. Calibration rounds are not in the report.
+
+## Calibration no longer reports a Device in the round as silent — 2026-12-25
+
+- A starter said "goes on without everyone" and named an iPhone that took part and
+  finished. Another member had every answer first and sent the plan; the starter got
+  it before the iPhone's own answer, and looked only at the answers it held.
+- A Device in the plan now counts as one that answered. The round itself was right.
+- Checked: unit tests. Not tried in a real round.
+
+## Speaker button while alone on air — 2026-12-25
+
+- With Playback on Always, the speaker button was dark on a Device that was the
+  only one on air, although it played its own broadcast. The button looked only at
+  what other Devices offer, so it lit up again when a second one went on air. A
+  press asked to open the speaker instead of muting it.
+- It now follows the speaker's own running state (`speakerStatus` in
+  `src/webapp/shared/device-state.mjs`). The rule was older than the gossip lanes:
+  a local Session behaved the same with the code from before the graph and stream lanes.
+- Checked: shared UI tests, and both rules on a local Session with a synthetic
+  source. Not tried in the Mac app.
+
+## Builds on GitHub and the Azure lab — 2026-12-25
+
+- Each platform builds and publishes on its own, so one that waits does not hold
+  up the others. mac and ios build only in a manual run with `apple` enabled:
+  GitHub had no Mac to give and cancelled them. See [BUILDING](BUILDING.md#portable-builds).
+- GitHub has compiled the Windows, Linux and Android builds of ac3f3db, which
+  has every measurement below. That is compilation only: the Windows readings
+  (output kind, effects, peak of all programs, processors) need a run on a real PC.
+- The Azure lab, in AVOIN: new machines get the `avoin` release, the web UI is open
+  to every address with both releases, an older core than main gives a warning, and
+  `test-azure N` sets N Devices in each region of its list, all regions at once.
+- Checked: the lab's offline tests, the compiled Azure template, and a preview
+  of `test-azure 5` against Azure. No machine was created.
+
 ## Session report that keeps collecting — 2026-12-25
 
 - `beamaudio report` makes the Session report. With `--ui` it keeps running, reads

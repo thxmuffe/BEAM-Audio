@@ -164,6 +164,7 @@ help() ->
     "  beamaudio monitor                live table of the Session\n"
     "  beamaudio graph                  the Session's graph as JSON\n"
     "  beamaudio report --ui            measurements in the browser; reload for newer ones\n"
+    "  beamaudio report --summary       the same in a few kB of JSON, for an AI\n"
     "  beamaudio inspect streams        stream decisions and playback evidence\n"
     "  beamaudio inspect joins          join attempts and connected neighbours\n"
     "  beamaudio inspect levels         recent local or remote audio meters\n"

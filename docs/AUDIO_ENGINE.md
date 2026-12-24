@@ -141,7 +141,11 @@ place of a hard clip: it pulls the gain down at once to hold every sample at
 `levels` report the share (`mix_gain_cdb`) and the limiter's deepest cut
 since the last read (`limit_cdb`, 0 when it never acted). `levels` also tell the
 output's volume knob (`volume_pct`, `muted`) and, where the OS gives it, its gain
-(`volume_cdb`); the OS applies it after the speaker meter.
+(`volume_cdb`); the OS applies it after the speaker meter. They also describe the
+output in use (`output`: name, kind and, on Windows, its effects) and its delay.
+A `virtual` output gives only the percentage, since its driver may not follow the
+knob. About once a second the reply has the machine's load and the engine's media
+bytes (`machine`, read in `platforms/machine_load.h`), for the Device's own history.
 
 System-capture volume observations retain their last valid value when an OS
 volume or mute read temporarily fails; an unknown read never means full volume

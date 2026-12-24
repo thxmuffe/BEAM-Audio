@@ -589,7 +589,8 @@ ba_device_sup                     rest_for_one: later children depend on earlier
 │  │     ├─ ba_join               joining; starts the runtime below
 │  │     └─ ba_session_runtime_sup   rest_for_one, stops when ba_session ends
 │  │        ├─ ba_session         membership; neighbour search and repair (module ba_neighbours) run inside it
-│  │        ├─ ba_gossip          forwards records between neighbours
+│  │        ├─ ba_gossip          the Device lane: forwards records between neighbours
+│  │        ├─ ba_gossip_lanes_sup   one_for_one; one ba_gossip_lane per other lane (section 9, point 13)
 │  │        ├─ ba_session_device_sup  rest_for_one
 │  │        │  ├─ ba_session_device_handler
 │  │        │  ├─ ba_session_device_worker_sup   local audio attempts; children built by the handler

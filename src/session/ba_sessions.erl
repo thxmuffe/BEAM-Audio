@@ -9,6 +9,7 @@
 %% Api is the module whose request/1 answers a command inside a tab's scope.
 start_link(Api) -> gen_server:start_link({local,?MODULE},?MODULE,Api,[]).
 request(Command) -> gen_server:call(?MODULE,{request,Command},request_timeout(Command)).
+request_timeout(#{<<"method">> := <<"session_report">>}) -> 90000;
 request_timeout(#{<<"method">> := <<"analysis_result">>,<<"timeout_ms">> := Ms})
         when is_integer(Ms),Ms>0,Ms=<120000 -> max(30000,Ms+5000);
 request_timeout(#{<<"method">> := Method,<<"t_max_ms">> := Ms})

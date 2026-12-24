@@ -110,7 +110,7 @@ diagnostic_access(Requester) ->
 %% ---- Reads of this Device by another (ba_reads carries them) ----
 valid_read(#{<<"read">> := Type,<<"before">> := B}=R) when map_size(R)=:=2,(Type=:=<<"joins">> orelse Type=:=<<"streams">>) ->
     true=uint(B) andalso B>0,ok;
-valid_read(#{<<"read">> := <<"levels">>,<<"from_ms">> := F,<<"to_ms">> := T}=R) when map_size(R)=:=3 ->
+valid_read(#{<<"read">> := Type,<<"from_ms">> := F,<<"to_ms">> := T}=R) when map_size(R)=:=3,(Type=:=<<"levels">> orelse Type=:=<<"summary">>) ->
     true=uint(F) andalso uint(T) andalso F=<T,ok;
 valid_read(#{<<"read">> := <<"state">>}=R) when map_size(R)=:=1 -> ok;
 valid_read(#{<<"read">> := <<"capabilities">>,<<"metrics">> := M}=R) when is_boolean(M),map_size(R)=:=2 -> ok;
@@ -118,7 +118,7 @@ valid_read(#{<<"read">> := <<"inspect">>}=R) -> validate_request(maps:remove(<<"
 
 %% Measured histories are read on the Graph lane; what the Device itself is,
 %% its state, capabilities and logs, on its own.
-read_lane(#{<<"read">> := Type}) when Type=:= <<"joins">>;Type=:= <<"streams">>;Type=:= <<"levels">> -> ba_graph_lane;
+read_lane(#{<<"read">> := Type}) when Type=:= <<"joins">>;Type=:= <<"streams">>;Type=:= <<"levels">>;Type=:= <<"summary">> -> ba_graph_lane;
 read_lane(_) -> ba_gossip.
 
 answer_read(#{<<"read">> := <<"streams">>,<<"before">> := Before}=Read,Peer) ->
@@ -139,8 +139,13 @@ answer_read(#{<<"read">> := <<"levels">>,<<"from_ms">> := F,<<"to_ms">> := T}=Re
     ok=valid_read(Read),
     case diagnostic_access(Peer) of
         ok ->
-            try gen_server:call(ba_session_scope:ref(ba_audio_observer),{level_history,F,T},1000)
-            catch exit:_ -> {error,unavailable} end;
+            ba_audio_observer:level_history(F,T);
+        Error -> Error
+    end;
+answer_read(#{<<"read">> := <<"summary">>,<<"from_ms">> := F,<<"to_ms">> := T}=Read,Peer) ->
+    ok=valid_read(Read),
+    case diagnostic_access(Peer) of
+        ok -> {ok,ba_device_summary:own(F,T)};
         Error -> Error
     end;
 answer_read(#{<<"read">> := <<"state">>},Peer) -> state(Peer);
@@ -155,6 +160,7 @@ check_reply(#{<<"read">> := <<"joins">>,<<"before">> := Before},#{<<"ok">> := V}
     ok=ba_join_history:validate(V,Before),{ok,V};
 check_reply(#{<<"read">> := <<"levels">>,<<"from_ms">> := F,<<"to_ms">> := T},#{<<"ok">> := V}) ->
     ok=ba_level_history:validate(V,F,T),{ok,V};
+check_reply(#{<<"read">> := <<"summary">>},#{<<"ok">> := V}) -> ok=ba_device_summary:validate(V),{ok,V};
 check_reply(#{<<"read">> := <<"state">>},#{<<"ok">> := V}) -> ok=validate_state(V),{ok,V};
 check_reply(#{<<"read">> := <<"inspect">>},#{<<"ok">> := V}) -> ok=validate_reply(V),{ok,V};
 check_reply(#{<<"read">> := <<"capabilities">>},#{<<"ok">> := V}) -> ok=valid_capabilities(V),{ok,V}.

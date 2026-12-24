@@ -4,8 +4,13 @@
 %% Meters stay local: other Devices see them only in collected graph reports.
 -module(ba_audio_observer).
 -behaviour(gen_server).
--export([start_link/0,init/1,handle_call/3,handle_cast/2,handle_info/2,terminate/2]).
+-export([start_link/0,level_history/2]).
+-export([init/1,handle_call/3,handle_cast/2,handle_info/2,terminate/2]).
 start_link() -> gen_server:start_link(ba_session_scope:registration(?MODULE),?MODULE,[],[]).
+
+level_history(From,To) ->
+    try gen_server:call(ba_session_scope:ref(?MODULE),{level_history,From,To},1000)
+    catch exit:_ -> {error,unavailable} end.
 
 init([]) ->
     process_flag(trap_exit,true),

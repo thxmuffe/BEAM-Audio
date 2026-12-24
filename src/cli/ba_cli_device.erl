@@ -185,6 +185,7 @@ reply_size(#{<<"method">> := <<"monitor">>,<<"t_max_ms">> := _}=R) when not is_m
 reply_size(_) -> ?MAX_REPLY.
 
 %% A Quiescence request may intentionally wait longer than ordinary commands.
+request_timeout(#{<<"method">> := <<"session_report">>}) -> 90000;
 request_timeout(#{<<"method">> := <<"analysis_result">>,<<"timeout_ms">> := Ms})
         when is_integer(Ms),Ms>0,Ms=<120000 -> max(30000,Ms+5000);
 request_timeout(#{<<"method">> := Method,<<"t_max_ms">> := Ms})

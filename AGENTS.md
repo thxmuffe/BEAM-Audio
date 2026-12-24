@@ -15,6 +15,9 @@ work without any product built on it.
 - **System tests** start, control and inspect Devices only through the
   `beamaudio` CLI ([usage](src/cli/README.md)). Extend its Device API when
   something is missing.
+- **Why did a Session misbehave?** Start with `beamaudio report --summary`, then
+  follow [the investigation guide](docs/INVESTIGATING.md): what data exists, how to
+  read it, and what earlier cases taught. Find the root cause, and know when to stop.
 - **Never** put invitation links, credentials or identity seeds in code, logs
   or commits.
 - Update the documentation with the change. Say what you tested and what you
