@@ -81,7 +81,7 @@ a_dead_worker_is_not_waited_for_test() ->
         true=register(ba_stream_host,self()),
         Send(3),
         ?assertMatch({<<"A">>,<<"music">>,Rev} when Rev>=2,heard())
-    after gen_server:stop(Lane),catch unregister(ba_stream_host),flush() end.
+    after gen_server:stop(Lane),release(ba_stream_host),flush() end.
 
 %% A record its owner fails on is left; the next one still arrives.
 an_owner_that_fails_does_not_stop_the_lane_test() ->
@@ -131,4 +131,6 @@ reads_go_by_their_subject_test() ->
         true=unregister(ba_graph_lane),true=register(ba_reads,self()),
         ok=ba_gossip_owners:deliver((Read(none))#{topic := <<"answer:",(binary:copy(<<"A">>,32))/binary,":3">>,value := block}),
         receive {'$gen_cast',{block,<<"A">>,_,3,block}} -> ok after 0 -> error(answer_waited) end
-    after [catch unregister(Name) || Name <- [ba_graph_lane,ba_reads]] end.
+    after lists:foreach(fun release/1,[ba_graph_lane,ba_reads]) end.
+
+release(Name) -> try unregister(Name) catch error:badarg -> true end.

@@ -19,6 +19,6 @@ row_test() ->
         ?assertNot(is_map_key(audio_out_kbps,First)),
         timer:sleep(5),
         {Next,_}=ba_machine_load:row(#{cpu_pct => 12.0,audio_sent_bytes => 1010,audio_received_bytes => 20},Counters),
-        ?assertMatch(#{cpu_pct := 12.0,audio_in_kbps := 0.0,gossip_in_kbps := 0.0,runtime_cpu_pct := _},Next),
+        ?assertMatch(#{cpu_pct := 12.0,audio_in_kbps := +0.0,gossip_in_kbps := +0.0,runtime_cpu_pct := _},Next),
         ?assert(map_get(audio_out_kbps,Next)>0)
     after ets:delete(Table) end.
