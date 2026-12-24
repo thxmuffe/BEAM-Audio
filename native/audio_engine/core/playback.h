@@ -121,6 +121,7 @@ class Playback {
     std::atomic<uint64_t> packets_{0}, late_{0}, early_{0}, rejected_{0}, missing_{0}, jumps_{0}, unmapped_{0},
         reports_{0};
     ErrorWindow error_;
+    std::atomic<int64_t> error_now_ns_{INT64_MIN};  // positive: plays ahead of its place; INT64_MIN: not playing
     // Needed Response time per packet: arrival after capture, plus how far
     // ahead of the speaker the output reads, to the end of what it reads at
     // once (render_lead_ns_). 1 ms bins.

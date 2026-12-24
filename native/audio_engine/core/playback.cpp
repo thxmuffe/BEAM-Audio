@@ -199,6 +199,7 @@ bool Playback::render(float *mix, uint32_t frames, int64_t present, uint32_t out
     // corrected clock (the sender slept), and waiting could take hours.
     const double max_wait = MaxWaitSeconds * rate_;
     if (waiting_ && desired < resume_ && resume_ - desired <= max_wait) {
+        error_now_ns_.store(INT64_MIN, std::memory_order_relaxed);
         std::fill(out, out + size_t(frames) * Channels, 0.0f);
         return mix_out(mix, out, long(frames), out_rate);
     }
@@ -233,6 +234,7 @@ bool Playback::render(float *mix, uint32_t frames, int64_t present, uint32_t out
             // A step back (a longer Response time) never plays audio twice:
             // fade out, wait, and continue where it stopped.
             waiting_ = true, started_ = false, resume_ = resume;
+            error_now_ns_.store(INT64_MIN, std::memory_order_relaxed);
             std::fill(out, out + size_t(frames) * Channels, 0.0f);
             return mix_out(mix, out, long(frames), out_rate);
         }
@@ -242,6 +244,7 @@ bool Playback::render(float *mix, uint32_t frames, int64_t present, uint32_t out
         error = play_pos_ - desired;
     }
     error_.add(int64_t(error * line.ns));
+    error_now_ns_.store(int64_t(error * line.ns), std::memory_order_relaxed);
     // Ahead (error > 0): consume the stream more slowly, so raise the ratio.
     const double ratio = base * (1.0 + servo_.correction(error));
     // libsamplerate moves linearly from the previous ratio to the new one.
@@ -324,9 +327,11 @@ json Playback::take_response() {
 }
 
 json Playback::counters() const {
-    return {{"packets", packets_.load()}, {"late", late_.load()}, {"missing_frames", missing_.load()}, {"jumps", jumps_.load()},
+    json out = {{"packets", packets_.load()}, {"late", late_.load()}, {"missing_frames", missing_.load()}, {"jumps", jumps_.load()},
             {"volume", volume_.load(std::memory_order_relaxed)},
             {"longest_run_ms", longest_run_.load() * 1000 / rate_}, {"current_run_ms", run_.load() * 1000 / rate_}};
+    if (const int64_t error = error_now_ns_.load(std::memory_order_relaxed); error != INT64_MIN) out["sync_error_us"] = error / 1000;
+    return out;
 }
 
 json Playback::status() {

@@ -116,12 +116,20 @@ corrected(Id,Offsets,#{device := Self,measurement := #{round := Id}}=Profile) ->
     case ba_calibration_provider:correction(Self,Offsets) of
         {ok,Ms} ->
             Next=Profile#{alignment => Ms-ba_audio_engine:output_correction_ms(),alignment_round => Id},
+            Before=maps:get(ms,settings()),
             _=save(Next),
             activate(Next),
+            %% Only a range is known when too few microphones heard a separate speaker.
+            Range=case Offsets of #{Self := #{min := Lo,max := Hi}} -> #{min_us => us(Lo),max_us => us(Hi)};_ -> #{} end,
+            ba_stream_history:event(calibration_correction,applied,Range#{round => Id,before_us => us(Before),after_us => us(Ms)}),
             Next;
-        unknown -> Profile
+        unknown ->
+            ba_stream_history:event(calibration_correction,not_solved,#{round => Id,after_us => us(maps:get(ms,settings()))}),
+            Profile
     end;
 corrected(_,_,Profile) -> Profile.
+
+us(Ms) -> round(Ms*1000).
 
 %% A profile saved before alignment_round had it from its latest round.
 aligned_round(#{alignment_round := Id}) -> Id;

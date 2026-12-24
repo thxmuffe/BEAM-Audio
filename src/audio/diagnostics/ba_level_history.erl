@@ -6,7 +6,8 @@
 -define(PAGE,48).
 %% This Device's own delay and the Response time in force, beside its meters,
 %% under queues how many records wait on each gossip lane, and about once a
-%% second under machine how busy the Device is (ba_machine_load).
+%% second under machine how busy the Device is (ba_machine_load) and under sync
+%% what places its sound in time (ba_audio_observer).
 -define(TIMING,[delay_ms,response_ms]).
 %% Which output played: words, so kept apart from the samples, one entry for
 %% each change. A page carries the newest few that held during its samples.
@@ -19,7 +20,7 @@ append({T,Last,Dropped,Id,Outputs0},Now,Levels,Timing) ->
     At=max(Last+1,Now),
     Outputs=output(At,Levels,Outputs0),
     true=ets:insert(T,{At,maps:with([speaker,microphone,broadcast],Levels),maps:with(?TIMING,Timing),
-        maps:filter(fun(_,V) -> V=/=undefined end,maps:with([queues,machine],Timing))}),
+        maps:filter(fun(_,V) -> V=/=undefined end,maps:with([queues,machine,sync],Timing))}),
     case ets:info(T,size)>?LIMIT of
         true -> ets:delete(T,ets:first(T)),{T,At,Dropped+1,Id,Outputs};
         false -> {T,At,Dropped,Id,Outputs}
@@ -63,11 +64,11 @@ rows(T,At,To,N,Acc) ->
     Row=#{<<"at_ms">> => At,<<"levels">> => Meters,
         <<"timing">> => maps:from_list([{atom_to_binary(K),V} || {K,V} <- maps:to_list(Timing)])},
     rows(T,ets:next(T,At),To,N-1,[maps:fold(fun(queues,V,R) -> R#{<<"queues">> => V};
-        (machine,V,R) -> R#{<<"machine">> => maps:from_list([{atom_to_binary(K),round(X*10)/10} || {K,X} <- maps:to_list(V)])} end,Row,Counts)|Acc]).
+        (Part,V,R) -> R#{atom_to_binary(Part) => maps:from_list([{atom_to_binary(K),round(X*10)/10} || {K,X} <- maps:to_list(V)])} end,Row,Counts)|Acc]).
 
 meter(V) ->
     maps:from_list([{atom_to_binary(K),N} || {K,N} <- maps:to_list(V),
-        lists:member(K,[peak_db,rms_db,meter_age_ms,mix_gain_cdb,limit_cdb,volume_pct,volume_cdb,muted,endpoint_peak_db,output_ms]),is_number(N)]).
+        lists:member(K,[peak_db,rms_db,mix_gain_cdb,limit_cdb,volume_pct,volume_cdb,muted,endpoint_peak_db,output_ms]),is_number(N)]).
 
 validate(#{<<"samples">> := Rows,<<"more">> := More,<<"dropped">> := D,
            <<"oldest_ms">> := First,<<"latest_ms">> := Last}=Page,From,To) ->

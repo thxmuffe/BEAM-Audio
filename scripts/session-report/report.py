@@ -54,6 +54,10 @@ LOAD = ("cpu_pct", "memory_pct", "engine_cpu_pct", "runtime_cpu_pct", "engine_mb
         "audio_in_kbps", "audio_out_kbps", "gossip_in_kbps", "gossip_out_kbps")
 
 
+# What places its sound in time, once a second.
+SYNC = ("correction_ms", "sync_error_ms", "sender_clock_ms", "sender_rtt_ms")
+
+
 def duration(text):
     match = re.fullmatch(r"(\d+)([smh])", text)
     if not match:
@@ -77,6 +81,7 @@ def level_row(sample):
     # Two columns the page fills itself, then what waits on each lane and the load.
     values += [None, None] + [sample.get("queues", {}).get(lane) for lane in LANES]
     values += [sample.get("machine", {}).get(k) for k in LOAD]
+    values += [sample.get("sync", {}).get(k) for k in SYNC]
     return [sample["at_ms"]] + [v if v is None else round(v, 1) for v in values]
 
 

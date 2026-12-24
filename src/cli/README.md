@@ -1111,6 +1111,12 @@ keys, audio or message bodies.
   applies squared. The summary keeps them apart from decisions, in
   `playback_ms` by status, `playback_missing_frames` and `playback_late`.
 
+- Calibration and clock events are in the same log, with `details` in microseconds:
+  `calibration` (started, speaker_only, finished, failed), `calibration_correction`
+  (applied with `before_us` and `after_us`, and `min_us` to `max_us` when only a range is known;
+  or not_solved), `calibration_volume` and `volume_request`, and `clock_sync` or
+  `clock_sync_failed` for each reading of UTC.
+
 ## Inspect level history
 
 Use an updated local runtime and target. Strict permits diagnostics, Device
@@ -1140,8 +1146,7 @@ UTC observation time and available speaker, broadcast and microphone meters.
 and `response_ms`, the Response time in force. Rows from older builds have no
 `timing`. Readers skip or pass on measurements they do not know, in histories
 and graph reports alike; builds before 2026-12-25 reject them instead.
-Peak and RMS are dBFS. Subtract `meter_age_ms` from `at_ms` for the approximate
-measurement time. Speaker `mix_gain_cdb` and `limit_cdb`, when available, are
+Peak and RMS are dBFS. Speaker `mix_gain_cdb` and `limit_cdb`, when available, are
 hundredths of a dB. The latter is the deepest limiter reduction since the
 previous native read. `volume_pct`, `muted` (0 or 1) and `volume_cdb`
 (hundredths of a dB) describe the output's own volume knob, read once a second.
@@ -1168,6 +1173,16 @@ all processors together; a missing key is unknown.
 | `runtime_cpu_pct`, `runtime_mb` | the Erlang runtime's part; on iOS both processor shares are the whole app's |
 | `audio_in_kbps`, `audio_out_kbps` | BEAM Audio's media, without IP, ICE and TURN overhead |
 | `gossip_in_kbps`, `gossip_out_kbps` | its gossip, counted the same way |
+
+With each native report, about once a second, `sync` tells what places the sound in time.
+Of several received streams it tells the one furthest off:
+
+| Key | Meaning |
+|---|---|
+| `correction_ms` | calibration's correction in force: the Device plays that much earlier |
+| `sync_error_ms` | how far playback is from its place on the shared timeline; positive is too early |
+| `sender_clock_ms` | the sender's clock minus this Device's, as applied to the stream |
+| `sender_rtt_ms` | the fastest round trip of that measurement, which can be wrong by half of it |
 
 Empty levels mean no meter was available. A gap can
 mean the engine stopped responding. These snapshots cannot prove continuous
@@ -1210,6 +1225,7 @@ The page starts with coverage: Devices that did not answer, failed or incomplete
 reads, discarded history, and how much of the range playback was measured. Unknown is
 drawn hatched and never counted as a success. Drag the timeline to zoom, and
 every figure except the Device table follows. Curves show levels, the sender's
+calibration's correction, sync error, the sender's clock,
 and the Device's own volume, output after it, late packets, gain, limiter, each
 Device's own delay, the Response time, network traffic, processors and memory on one
 time axis. Tables show each Device's outputs and the longest queue on every gossip

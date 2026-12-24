@@ -1,5 +1,25 @@
 # Current implementation and validation
 
+## The report shows calibration and clock syncs — 2026-12-25
+
+- Each Device records when a calibration round started, ended or failed, the correction
+  it applied (before, after and the range when only that is known), the volume set for the round
+  and every reading of UTC. They share the stream history, so nothing new crosses the network
+  by itself.
+- About once a second it also records the correction in force, how far playback is from its
+  place, and the sender's clock with the round trip of that measurement. The engine tells the
+  last three; playback itself did not change.
+- The report has curves for these, shades calibration rounds and lists the events in a table.
+  Level history no longer keeps `meter_age_ms`, to leave room in a reply.
+- Checked: compiled only, as the owner asked. All Devices need a new runtime and engine.
+
+## Calibration goes on without a microphone — 2026-12-25
+
+- A Device whose microphone does not open tries again for about 4 s, then plays its
+  sweeps without recording, so the others still measure its speakers. Chat says so and
+  why. Before, it dropped out of the round.
+- Checked: unit tests. Not yet tried on an iPhone or in a real round.
+
 ## AIs can read what a Session measured — 2026-12-25
 
 - Each Device can summarize its own histories in a few kB (`ba_device_summary`), and
@@ -14,7 +34,7 @@
 - Checked: unit tests, three local Devices through `/ai`'s command path and the CLI, and
   the MCP server with a real client. A Device with an older build is listed as not
   answering, so all Devices need the new build. Not yet tried: a real `/ai` conversation,
-  phones, Windows or a large Session. Calibration rounds are not in the report.
+  phones, Windows or a large Session.
 
 ## Calibration no longer reports a Device in the round as silent — 2026-12-25
 

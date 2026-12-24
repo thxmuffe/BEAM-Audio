@@ -296,6 +296,12 @@ json Receiver::counters() const {
     out["primary_changes"] = primary_changes_.load();
     out["rate"] = rate_;
     out["delay_ms"] = playback_.delay_ms();
+    // The sender's clock as applied; wrong by at most half the fastest round trip.
+    if (offset_known_) {
+        out["sender_clock_us"] = offset_shown_ns_.load(std::memory_order_relaxed) / 1000;
+        const json timing = probe_.summary();
+        if (timing.contains("rtt_min_us")) out["sender_rtt_us"] = timing.at("rtt_min_us");
+    }
     auto incidents = diagnostics_.snapshot();
     incidents.update(playback_.diagnostics.snapshot());
     incidents.update(loss_.diagnostics.snapshot());

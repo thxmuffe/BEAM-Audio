@@ -34,7 +34,7 @@ For anyone, person or AI, who asks why a Session behaved as it did.
 | Who is connected to whom now | `beamaudio graph` | now |
 | One Device's state | `beamaudio inspect device --deviceid ID --state` | now |
 | Levels, volume, output, delays, lane queues, processors, memory, network | `beamaudio inspect levels --deviceid ID --from-ms A --to-ms B` | the last 96,000 readings, 2-4 a second |
-| Stream choices with their thresholds, and playback measured all the time | `beamaudio inspect streams --deviceid ID` | the last 10,000 events |
+| Stream choices with their thresholds, playback measured all the time, calibration and clock syncs | `beamaudio inspect streams --deviceid ID` | the last 10,000 events |
 | Joining and neighbour counts | `beamaudio inspect joins --deviceid ID` | bounded history |
 | Errors, crashes, restarts | `beamaudio inspect logs --deviceid ID --tail 60000 --output FILE` | the Device's log file |
 | Chat, with what Devices say about faults and calibration | `beamaudio call device --devicename NAME --request '{"method":"snapshot"}'` | the last hour |
@@ -75,6 +75,17 @@ Then read the logs and histories from the time you noted.
   "Calibration" in Chat before calling it an outage.
 - Missing frames while no packets arrived usually mean that the source stopped.
 - One Device alone on air has no offers from others. That is correct.
+
+**Devices that do not sound in sync** (`sync` in the levels, and the report's
+"Calibration and clock syncs")
+- `sync_error_ms` away from 0: the Device does not hold its place. Look at its processor and output.
+- `sync_error_ms` near 0 but it sounds off: the output's own delay is reported wrong or has
+  changed since the round. Compare `output_ms` then and now, and look for another output.
+- `calibration_correction` with `not_solved`, or missing after a round: the Device still uses its
+  older correction. With `min_us` to `max_us` it is an estimate within that range.
+- `sender_clock_ms` differing in steps, or a long `sender_rtt_ms`: the clock measurement is weak.
+- `response_ms` must be the same on all Devices.
+- UTC syncs matter little: a listener measures its sender's clock directly.
 
 **Finding the cause**
 - Compare Devices first. The same fault at the same moment points to the source or

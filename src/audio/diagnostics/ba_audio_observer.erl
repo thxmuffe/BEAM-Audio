@@ -14,7 +14,7 @@ level_history(From,To) ->
 
 init([]) ->
     process_flag(trap_exit,true),
-    Owner=ba_session_scope:whereis(ba_session_device_handler), monitor(process,Owner),self() ! sample,{ok,#{owner => Owner,history => ba_level_history:new(),load => #{}}}.
+    Owner=ba_session_scope:whereis(ba_session_device_handler), monitor(process,Owner),self() ! sample,{ok,#{owner => Owner,history => ba_level_history:new(),load => #{},sync_seen => {none,none}}}.
 handle_call({level_history,From,To},_,#{history := H}=S) ->
     {reply,{ok,ba_level_history:page(H,From,To)},S};
 handle_call(_,_,S) -> {reply,{error,unsupported},S}.
@@ -23,7 +23,7 @@ handle_cast({refresh_published_state,ba_audio_handler_state},S) ->
 handle_cast(_,S) -> {noreply,S}.
 handle_info(sample,#{owner := Owner}=S) ->
     erlang:send_after(250,self(),sample),
-    Current=read_levels(S),
+    Current=read_levels(clock_sync(S)),
     View=ba_stream_host:published_snapshot(),
     Diagnostics=maps:get(diagnostic_snapshot,Current,{#{},#{},undefined}),
     Owner ! {audio_observation,self(),View#{levels => levels(Current)},Diagnostics},
@@ -49,9 +49,10 @@ handle_info(Message,#{level_request := {Request,Timer,Engine}}=S) ->
             case ba_session_scope:whereis(ba_audio_engine) of
                 Engine ->
                     {Load,Counters}=ba_machine_load:row(maps:get(machine,Reply,undefined),maps:get(load,Next,#{})),
+                    {Sync,Seen}=sync(maps:get(sync_seen,Next,{none,none})),
                     H=ba_level_history:append(maps:get(history,Next),erlang:system_time(millisecond),Levels,
-                        (ba_response_time:own_timing())#{queues => queues(),machine => Load}),
-                    {noreply,Next#{history := H,load => Counters,level_snapshot => {Engine,Levels,now_ms()}}};
+                        (ba_response_time:own_timing())#{queues => queues(),machine => Load,sync => Sync}),
+                    {noreply,Next#{history := H,load => Counters,sync_seen => Seen,level_snapshot => {Engine,Levels,now_ms()}}};
                 _ -> {noreply,maps:remove(level_snapshot,Next)}
             end;
         _ -> {noreply,finish_levels(Timer,S)}
@@ -68,6 +69,42 @@ queues() ->
             {_,N} -> Lanes#{<<"session_process">> => N};
             undefined -> Lanes
         end
+    end.
+
+%% What places this Device's sound in time, once per native report (about a
+%% second): calibration's correction (it plays that much earlier), and of the
+%% received stream that is worst: how far playback is from its place (positive:
+%% ahead), the sender's clock minus this one's, and the fastest round trip of
+%% that measurement, which can be wrong by half of it.
+sync(Before) ->
+    case ba_published_state:read(ba_audio_connection_stats) of
+        {ok,#{observed_at_ms := At}} when At=:=element(1,Before) -> {undefined,Before};
+        {ok,#{observed_at_ms := At,value := #{audio := #{speakers := Speakers,callbacks := Callbacks}}}} ->
+            Worst=fun(Key) -> case [V/1000 || #{Key := V} <- Speakers,is_number(V)] of
+                [] -> undefined;
+                L -> lists:foldl(fun(A,B) when abs(A)>abs(B) -> A;(_,B) -> B end,hd(L),L) end end,
+            {maps:filter(fun(_,V) -> V=/=undefined end,
+                #{correction_ms => maps:get(ms,ba_session_audio:settings()),
+                  %% An output that stands still has no position.
+                  sync_error_ms => case Callbacks=:=element(2,Before) of true -> undefined;false -> Worst(sync_error_us) end,
+                  sender_clock_ms => Worst(sender_clock_us),sender_rtt_ms => Worst(sender_rtt_us)}),{At,Callbacks}};
+        _ -> {undefined,Before}
+    end.
+
+%% Every reading of UTC, and every new reason why one failed, as an event.
+clock_sync(S) ->
+    Before=maps:get(clock,S,undefined),
+    Us=fun(K,C) -> case C of #{K := Ns} when is_integer(Ns) -> Ns div 1000;_ -> undefined end end,
+    case ba_clock:status() of
+        #{last_sync := At,source := Source,last_error := Error}=C when {At,Error}=/=Before ->
+            case Before of
+                {At,_} when Error=/=null -> ba_stream_history:event(clock_sync_failed,if is_tuple(Error) -> element(1,Error);true -> Error end,#{});
+                {At,_} -> ok;
+                _ -> ba_stream_history:event(clock_sync,Source,#{change_us => Us(change_ns,C),
+                        round_trip_us => Us(round_trip_ns,C),uncertainty_us => Us(uncertainty_ns,C)})
+            end,
+            S#{clock := {At,Error}};
+        _ -> S
     end.
 
 finish_levels(Timer,S) ->

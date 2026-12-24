@@ -15,7 +15,8 @@
 -define(EPISODE_MS,5000).
 %% A playback row covers up to a minute from the time it is listed under.
 -define(ROW_MS,60000).
--define(CHANGES,[<<"switch">>,<<"promote">>,<<"promote_path">>,<<"check_stall">>,<<"retry">>,<<"resume">>]).
+-define(CHANGES,[<<"switch">>,<<"promote">>,<<"promote_path">>,<<"check_stall">>,<<"retry">>,<<"resume">>,
+                  <<"calibration">>,<<"calibration_correction">>,<<"calibration_volume">>,<<"volume_request">>,<<"clock_sync_failed">>]).
 -define(COUNTS,[<<"missing_frames">>,<<"late">>,<<"jumps">>,<<"packets">>]).
 
 own(From,To) ->
@@ -67,7 +68,7 @@ compact(#{<<"at_ms">> := At,<<"levels">> := Meters}=Row) ->
     Peak=fun(M) -> maps:get(<<"peak_db">>,maps:get(M,Meters,#{}),null) end,
     Timing=maps:get(<<"timing">>,Row,#{}),
     Muted=maps:get(<<"muted">>,Speaker,0)=:=1,
-    Values=(maps:get(<<"machine">>,Row,#{}))#{
+    Values=(maps:merge(maps:get(<<"machine">>,Row,#{}),maps:get(<<"sync">>,Row,#{})))#{
         <<"speaker_peak_db">> => Peak(<<"speaker">>),<<"broadcast_peak_db">> => Peak(<<"broadcast">>),
         <<"microphone_peak_db">> => Peak(<<"microphone">>),
         <<"all_programs_peak_db">> => maps:get(<<"endpoint_peak_db">>,Speaker,null),
@@ -133,7 +134,7 @@ faults(Rows) ->
             [(maps:from_list([{K,maps:get(K,P,0)} || K <- ?COUNTS]))#{<<"from_ms">> => From,<<"to_ms">> => To,<<"what">> => [Status]}|Done]
     end,[],Rows)).
 
-%% Newest first: another source or path was chosen, or a stream had to be opened again.
+%% Newest first: calibration did something, another source or path was chosen, or a stream had to be opened again.
 changes(Rows,From) ->
     Changed=fun(#{<<"action">> := <<"source_selected">>,<<"details">> := D}) -> is_map_key(<<"previous_conn">>,D);
                (#{<<"action">> := A}) -> lists:member(A,?CHANGES) end,

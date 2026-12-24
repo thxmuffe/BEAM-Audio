@@ -102,6 +102,10 @@ follow_volume(#{round := Round,from := From,volume := V}=R) ->
     end),ok.
 volume_followed(Result,#{round := Round,from := From,volume := V,tries := Tries,until := Until}=R,S) ->
     Late=erlang:monotonic_time(millisecond)>=Until,
+    Done=Late orelse not lists:member(Result,[not_yet,{error,engine_unavailable}]),
+    [ba_stream_history:event(case R of #{asked := true} -> volume_request;_ -> calibration_volume end,
+        case Result of A when is_atom(A) -> A;{error,A} when is_atom(A) -> A;_ -> failed end,
+        #{round => Round,volume_pct => V}) || Done],
     case Result of
         _ when is_map_key(asked,R),(Result=:=set orelse Result=:=no_knob orelse Late) ->
             ba_config_request:report(From,{<<"volume">>,V},case Result of set -> done;no_knob -> no_volume_control;_ -> failed end),

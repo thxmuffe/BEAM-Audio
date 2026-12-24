@@ -53,7 +53,7 @@ status() ->
     case snapshot() of
         #{mapping := M,synced_at := At}=D ->
             Now=mono(),
-            (maps:with([source,reference,round_trip_ns,uncertainty_ns,last_error,corrections,steps,ntp_readings],D))#{
+            (maps:with([source,reference,round_trip_ns,uncertainty_ns,change_ns,last_error,corrections,steps,ntp_readings],D))#{
                 state => synchronized,timeline => ?TIMELINE,last_sync => At,age_ns => Now-At,
                 utc_time_ns => ba_clock_mapping:from_monotonic(M,Now),
                 remaining_correction_ns => ba_clock_mapping:remaining(M,Now)};
@@ -159,6 +159,7 @@ apply_reading(Source,{ok,#{offset_ns := Offset,sampled_at := At}=R},#{clock := D
     Readings=maps:get(ntp_readings,D)+case Source of ntp -> 1;system -> 0 end,
     engine_synced(save(S#{clock := D#{mapping => Mapping,synced_at => At,source => Source,last_error := null,
         round_trip_ns => maps:get(round_trip_ns,R,0),uncertainty_ns => maps:get(uncertainty_ns,R,null),
+        change_ns => Offset-Before,
         Count := maps:get(Count,D)+1,ntp_readings := Readings}})).
 %% The audio engine maps its own clock once per reading, not on a timer.
 engine_synced(#{interval := Interval}=S) ->

@@ -16,6 +16,10 @@
 %% then Device ID), at most ?SLOTS in all. Every member records the whole plan
 %% on its own.
 %%
+%% A microphone that does not open is tried again for ?RETRY_FOR ms, well within
+%% the starter's ?WAIT. After that the Device only plays, so that the others
+%% still measure its speakers.
+%%
 %% A silent member does not hold up the round: ?WAIT ms after it began, the
 %% starter plans it with those that have answered. Each later member waits
 %% ?TURN ms longer, so another one does it if the starter is gone.
@@ -34,6 +38,8 @@
 -define(WAIT,8000).
 -define(TURN,2000).
 -define(OPEN,20000).
+-define(RETRY_FOR,4000).
+-define(RETRY,1000).
 -define(MEMBERS,8).
 -define(SLOTS,128).
 
@@ -176,15 +182,29 @@ handle_continue(open,#{self := Self,members := Members,role := Role}=S) ->
         {ok,E} ?= ba_audio_engine:ensure(),
         monitor(process,E),
         notice(Self,<<"is preparing for Session calibration.">>),
-        Op=case Role of speaker -> speaker_open; measure -> local_open end,
-        Ref=ba_audio_engine:send_command(E,#{op => Op,all_outputs => true}),
+        event(started,S,#{members => length(Members)}),
         erlang:send_after(wait(Self,Members),self(),timeout),
         erlang:send_after(?OPEN,self(),open_timeout),
-        {noreply,S#{engine => E,opening => Ref}}
+        {noreply,open(S#{engine => E,retry_until => erlang:monotonic_time(millisecond)+?RETRY_FOR})}
     else
         _ -> fail(S,<<"Cannot acquire the microphone and speakers.">>)
     end.
 
+open(#{engine := E,role := Role}=S) ->
+    Op=case Role of speaker -> speaker_open; measure -> local_open end,
+    S#{opening => ba_audio_engine:send_command(E,#{op => Op,all_outputs => true})}.
+
+%% opening stays set between the tries: this Device is not ready yet.
+not_opened(Reason,#{role := measure,retry_until := Until}=S) ->
+    case erlang:monotonic_time(millisecond)<Until of
+        true -> erlang:send_after(?RETRY,self(),open_again),{noreply,S};
+        false ->
+            event(speaker_only,S,#{error => brief(Reason)}),
+            {noreply,open(S#{role := speaker,without_microphone => Reason})}
+    end;
+not_opened(Reason,S) -> fail(maps:remove(engine,S),Reason).
+
+handle_info(open_again,S) -> {noreply,open(S)};
 handle_info(timeout,#{path := _}=S) -> {noreply,S};
 %% Not ready itself yet: another member plans the round, or this one in a moment.
 handle_info(timeout,#{opening := _}=S) -> erlang:send_after(?TURN,self(),timeout),{noreply,S};
@@ -221,7 +241,7 @@ handle_info(Msg,#{opening := Ref}=S) ->
             [problem(maps:get(self,S),[<<"Calibration skipped ">>,maps:get(name,Issue),<<": ">>,maps:get(error,Issue)])
              || Issue <- maps:get(skipped_devices,Format,[])],
             ready(N,(maps:remove(opening,S))#{format => Format});
-        {reply,{error,Reason}} -> fail(maps:remove(engine,S),Reason);
+        {reply,{error,Reason}} -> not_opened(Reason,S);
         {error,_} -> fail(maps:remove(engine,S),<<"Audio engine stopped.">>);
         no_reply -> {noreply,S}
     end;
@@ -368,7 +388,7 @@ arm(#{<<"start_ms">> := Start,<<"stack">> := Stack}=Plan,
                 %% last Bluetooth sweep, which may play late, and 2 s before the next.
                 [erlang:send_after(Remaining+(Offset+W)*?STRIDE+1500,self(),switch) || W>0],
                 case maps:get(role,S) of
-                    speaker -> notice(Self,<<"is playing calibration sweeps without recording.">>);
+                    speaker -> notice(Self,["is playing calibration sweeps without recording."|without_microphone(S)]);
                     measure -> notice(Self,io_lib:format("is recording ~B Devices, ~B mono outputs.",[length(Stack),length([C || {_,C} <- Slots,C>0])]))
                 end,
                 {noreply,S#{path => Path,slots => Slots,onboard => Onboard,bluetooth => Bluetooth,reach => Reach,start => Start}};
@@ -381,6 +401,10 @@ arm(#{<<"start_ms">> := Start,<<"stack">> := Stack}=Plan,
         {error,Reason} -> fail(S,Reason);
         _ -> fail(S,<<"Output count changed.">>)
     end.
+
+without_microphone(#{without_microphone := Reason}) when is_binary(Reason) -> [" The microphone did not open: ",Reason];
+without_microphone(#{without_microphone := _}) -> " The microphone did not open.";
+without_microphone(_) -> [].
 
 handle_call({revoke_permissions,_},_,S) -> {stop,normal,ok,S};
 handle_call(_,_,S) -> {reply,{error,unknown_call},S}.
@@ -400,11 +424,19 @@ terminate(_,S) ->
 fail(#{id := Id,self := Self}=S,Reason) ->
     Text=case is_binary(Reason) of true -> Reason;false -> <<"Audio unavailable.">> end,
     problem(Self,["Calibration failed. ",Text]),
+    event(failed,S,#{error => brief(Text)}),
     over(Id),
     publish(Id,#{<<"failed">> => unicode:characters_to_binary(string:slice(Text,0,160))}),
     {stop,normal,S}.
 notice(Self,Text) -> ba_chat:notice(calibration,Self,iolist_to_binary(Text),info).
 problem(Self,Text) -> ba_chat:notice(calibration,Self,iolist_to_binary(Text),error).
+%% For the report: the history keeps texts of up to 64 bytes.
+event(What,#{id := Id},Details) -> ba_stream_history:event(calibration,What,Details#{round => Id}).
+brief(Text) when is_binary(Text),byte_size(Text)=<64 -> Text;
+brief(Text) when is_binary(Text) ->
+    Short=string:slice(Text,0,60),
+    case byte_size(Short)=<64 of true -> Short;false -> string:slice(Text,0,16) end;
+brief(_) -> <<"unknown">>.
 %% This Device already said why it has no result from this round.
 over(Id) -> gen_server:cast(ba_session_scope:ref(ba_session_device_handler),{calibration_over,Id}).
 
@@ -431,6 +463,7 @@ complete(Pairs,#{self := Self,slots := Slots,onboard := Onboard,format := Format
         false -> Summary#{<<"arrivals_bin">> => << <<Slot:8,Us:32/signed,SNR:8>> || [Slot,Us,SNR] <- Arrivals >>}
     end,
     publish(Id,Value),
+    event(finished,S,#{heard => Good,outputs => length(Results),clipped => Clips}),
     report(Self,Good,length(Results),Clips),
     {stop,normal,S}.
 

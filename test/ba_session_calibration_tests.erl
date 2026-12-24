@@ -14,6 +14,23 @@ unanswered_test() ->
                  ba_session_calibration:unanswered([A,Monitor,C],ba_session_calibration:heard(#{A => x},[[C,1,1,0]]))).
 
 
+%% A microphone that does not open is tried again, then the Device only plays.
+microphone_retry_test() ->
+    Test=self(),
+    Engine=spawn_link(fun Loop() -> receive {'$gen_call',From,Request} ->
+        Test ! {asked,Request},gen_server:reply(From,{error,<<"busy">>}),Loop() end end),
+    Next=fun(Message,S) -> {noreply,N}=ba_session_calibration:handle_info(Message,S),N end,
+    Asked=fun(Op) -> receive {asked,R} -> ?assertNotEqual(nomatch,string:find(io_lib:format("~p",[R]),Op)) end end,
+    Failure=fun() -> receive M when element(1,M)=/=asked -> M end end,
+    Began=#{engine => Engine,role => measure,retry_until => erlang:monotonic_time(millisecond)+60000},
+    First=Next(open_again,Began),Asked("local_open"),
+    Waiting=Next(Failure(),First),
+    ?assertMatch(#{opening := _,role := measure},Waiting),
+    Second=Next(receive open_again -> open_again after 3000 -> error(no_retry) end,Waiting),Asked("local_open"),
+    Last=Next(Failure(),Second#{retry_until := erlang:monotonic_time(millisecond)-1}),Asked("speaker_open"),
+    ?assertMatch(#{role := speaker,without_microphone := <<"busy">>},Last),
+    unlink(Engine),exit(Engine,kill).
+
 %% The round is planned with those that answered: from now, not from their
 %% answers, which are old by then. The starter decides first.
 partial_round_test() ->
