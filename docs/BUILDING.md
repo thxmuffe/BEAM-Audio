@@ -284,8 +284,9 @@ the lab-device prerelease with the current main runtime, its SHA-256 and
 commit.txt. The tarball includes the Main and Share WebApp in assets/.
 A manual main run with publish enabled also publishes versioned SDKs. Each
 platform publishes its own as soon as it is built (platform-build.yml), so a
-release can lack a platform whose build failed or is still waiting. GitHub
-often has no macOS runner free and then cancels the mac or ios job after about
-15 minutes. Once there is capacity, run only those again with
+release can lack a platform whose build failed or is still waiting. mac and ios
+build only in a manual run with apple enabled, because GitHub often has no macOS
+runner free and then cancels the job after about 15 minutes. Pushes do not check
+them: build them on a Mac with `./build.sh`. Once there is capacity, run only those again with
 `gh run rerun RUN_ID --failed`; the release gets the missing files.
 These jobs do not update running services.

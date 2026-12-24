@@ -8,6 +8,10 @@ on:
         description: Publish SDKs and refresh the rolling Linux runtime
         type: boolean
         default: false
+      apple:
+        description: Also build mac and ios (GitHub often has no Mac free)
+        type: boolean
+        default: false
 permissions:
   contents: read
 
@@ -75,24 +79,24 @@ jobs:
           gh release upload lab-device ba_device-linux-x86_64.tar.gz* --clobber
           gh release upload lab-device commit.txt --clobber
 
-  # Each platform builds and publishes by itself: a Mac runner can take long to come, or never does.
+  # Each platform builds and publishes by itself. mac and ios only on request:
+  # a Mac runner can take long to come, or never does.
   platform:
     needs: common
     strategy:
       fail-fast: false
       matrix:
+        target: ${{ fromJSON(inputs.apple && '["windows","android","mac","ios"]' || '["windows","android"]') }}
         include:
-          - {target: mac, runner: macos-15}
           - {target: windows, runner: windows-2022}
           - {target: android, runner: ubuntu-24.04}
-          - {target: ios, runner: macos-15}
     name: ${{ matrix.target }}
     permissions:
       contents: write
     uses: ./.github/workflows/platform-build.yml
     with:
       target: ${{ matrix.target }}
-      runner: ${{ matrix.runner }}
+      runner: ${{ matrix.runner || 'macos-15' }}
       publish: ${{ github.event_name == 'workflow_dispatch' && inputs.publish && github.ref == 'refs/heads/main' }}
 
   publish:
