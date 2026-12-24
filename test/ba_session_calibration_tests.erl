@@ -21,8 +21,9 @@ microphone_retry_test() ->
         Test ! {asked,Request},gen_server:reply(From,{error,<<"busy">>}),Loop() end end),
     Next=fun(Message,S) -> {noreply,N}=ba_session_calibration:handle_info(Message,S),N end,
     Asked=fun(Op) -> receive {asked,R} -> ?assertNotEqual(nomatch,string:find(io_lib:format("~p",[R]),Op)) end end,
-    Failure=fun() -> receive M when element(1,M)=/=asked -> M end end,
-    Began=#{engine => Engine,role => measure,retry_until => erlang:monotonic_time(millisecond)+60000},
+    %% Only the engine's answer: other tests can leave messages behind.
+    Failure=fun() -> receive {_,{error,<<"busy">>}}=M -> M end end,
+    Began=#{id => <<"A">>,engine => Engine,role => measure,retry_until => erlang:monotonic_time(millisecond)+60000},
     First=Next(open_again,Began),Asked("local_open"),
     Waiting=Next(Failure(),First),
     ?assertMatch(#{opening := _,role := measure},Waiting),

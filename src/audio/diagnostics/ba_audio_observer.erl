@@ -103,7 +103,7 @@ clock_sync(S) ->
                 _ -> ba_stream_history:event(clock_sync,Source,#{change_us => Us(change_ns,C),
                         round_trip_us => Us(round_trip_ns,C),uncertainty_us => Us(uncertainty_ns,C)})
             end,
-            S#{clock := {At,Error}};
+            S#{clock => {At,Error}};
         _ -> S
     end.
 

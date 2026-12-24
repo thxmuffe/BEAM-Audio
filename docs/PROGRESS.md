@@ -11,7 +11,11 @@
   last three; playback itself did not change.
 - The report has curves for these, shades calibration rounds and lists the events in a table.
   Level history no longer keeps `meter_age_ms`, to leave room in a reply.
-- Checked: compiled only, as the owner asked. All Devices need a new runtime and engine.
+- The first build of this (`844ea57`) could not stay in a Session: the recorder crashed
+  just after joining and its restarts ended the Session. Fixed.
+- Checked: unit tests, and three local Devices joined, stayed and recorded the clock values.
+  Not yet tried: a real calibration round, phones or Windows. All Devices need a new
+  runtime and engine.
 
 ## Calibration goes on without a microphone — 2026-12-25
 
