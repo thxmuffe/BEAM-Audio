@@ -3,7 +3,7 @@
 -module(ba_inspection).
 -include_lib("kernel/include/file.hrl").
 -export([capabilities/2,read/2,chunk_size/0,validate_request/1,validate_reply/1,error/1,state/1,validate_state/1]).
--export([valid_read/1,answer_read/2,check_reply/2,valid_public_capabilities/1]).
+-export([valid_read/1,read_lane/1,answer_read/2,check_reply/2,valid_public_capabilities/1]).
 -define(MAX,8192).
 chunk_size() -> ?MAX.
 %% Local and remote inspection share one approval decision; public capabilities
@@ -115,6 +115,11 @@ valid_read(#{<<"read">> := <<"levels">>,<<"from_ms">> := F,<<"to_ms">> := T}=R) 
 valid_read(#{<<"read">> := <<"state">>}=R) when map_size(R)=:=1 -> ok;
 valid_read(#{<<"read">> := <<"capabilities">>,<<"metrics">> := M}=R) when is_boolean(M),map_size(R)=:=2 -> ok;
 valid_read(#{<<"read">> := <<"inspect">>}=R) -> validate_request(maps:remove(<<"read">>,R)).
+
+%% Measured histories are read on the Graph lane; what the Device itself is,
+%% its state, capabilities and logs, on its own.
+read_lane(#{<<"read">> := Type}) when Type=:= <<"joins">>;Type=:= <<"streams">>;Type=:= <<"levels">> -> ba_graph_lane;
+read_lane(_) -> ba_gossip.
 
 answer_read(#{<<"read">> := <<"streams">>,<<"before">> := Before}=Read,Peer) ->
     ok=valid_read(Read),

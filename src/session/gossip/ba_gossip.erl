@@ -41,13 +41,13 @@
 -module(ba_gossip).
 -behaviour(gen_server).
 %% Records this Device makes.
--export([promise/2,observe/3,observe/4,observe_now/3,direct/3,direct/4,request/2,answer/4,fold/2]).
+-export([promise/2,observe/3,observe/4,observe_now/3,direct/3,direct/4,fold/2]).
 %% Kept promises (ba_gossip_promises).
 -export([kept/3,renew/2,lapsed/2,lapsed/3,lapse_delay/3]).
 %% Reads of the records held (ba_gossip_table).
 -export([values/1,records/1,newest/2,about/2,banned/0,banned/1]).
 %% From membership: the Session, neighbours, searches and paths.
--export([replay/1,replay_lane/1,view/1,introduce/2,continue_wish/4,neighbour/3,path/3,path_closed/1]).
+-export([replay/1,replay_lane/1,view/1,introduce/2,pass_on/4,neighbour/3,path/3,path_closed/1]).
 -export([start_link/0,init/1,handle_call/3,handle_cast/2,handle_info/2,format_status/1]).
 -define(GREET_MS,2000).
 start_link() -> gen_server:start_link(ba_session_scope:registration(?MODULE),?MODULE,[],[]).
@@ -92,9 +92,6 @@ banned() -> ba_gossip_table:banned().
 
 %% ---- Records this Device makes, continued ------------------------------------------------
 
-%% A read of one Device's private state (ba_reads), addressed to it.
--spec request(binary(),map()) -> ok.
-request(Device,Payload) -> cast({make,Device,new_request(),Payload}).
 %% An observation signed and sent before returning: for a Device about to stop.
 -spec observe_now(target(),binary(),term()) -> ok | {error,no_session}.
 observe_now(Subject,Topic,Value) -> gen_server:call(ba_session_scope:ref(?MODULE),{make,Subject,Topic,Value},5000).
@@ -104,9 +101,6 @@ observe_now(Subject,Topic,Value) -> gen_server:call(ba_session_scope:ref(?MODULE
 direct(Device,Topic,Value) -> cast({direct,Device,Topic,Value}).
 -spec direct(binary(),binary(),term(),term()) -> ok.
 direct(Device,Topic,Value,Tag) -> cast({direct,Device,Topic,Value,{self(),Tag}}).
-%% One block of an answer to Device's read (ba_reads).
--spec answer(binary(),binary(),non_neg_integer(),map()) -> ok.
-answer(Device,Id,N,Value) -> direct(Device,<<"answer:",Id/binary,":",(integer_to_binary(N))/binary>>,Value).
 %% Leave the Session-wide privilege and contact maps with membership.
 -spec view(session_view()) -> ok.
 view(View) -> cast({view,maps:with([session,invitation,join,neighbours,envelope],View)}).
@@ -121,7 +115,8 @@ replay(Prefix) -> cast({replay,Prefix}).
 replay_lane(Lane) -> cast({replay_lane,Lane}).
 
 introduce(Peer,Search) -> cast({introduce,Peer,Search}).
-continue_wish(From,Device,Wire,Rev) -> cast({continue_wish,From,Device,Wire,Rev}).
+%% An open request its owner has dealt with goes on, unless it is handled now.
+pass_on(From,Device,Topic,Rev) -> cast({pass_on,From,Device,Topic,Rev}).
 -spec neighbour(binary(),binary(),ba_gossip_record:decision()) -> ok.
 neighbour(Peer,Join,Decision) -> cast({neighbour,Peer,Join,Decision}).
 path(Peer,Value,Via) -> cast({path,Peer,Value,Via}).
@@ -209,7 +204,6 @@ renew_own(Topic,Seen,#{id := Id,records := R}=S) ->
         {ok,#{value := V,revision := Rev}} when Rev=<Seen -> sign_own(Id,Topic,V,S);
         _ -> S
     end.
-new_request() -> <<"request:",(binary:encode_hex(crypto:strong_rand_bytes(16)))/binary>>.
 
 handle_cast({view,#{neighbours := Peers}=View},S) ->
     Known=maps:get(context,S)=/=undefined,
@@ -231,8 +225,12 @@ handle_cast({replay,Prefix},#{records := Records}=S) when is_binary(Prefix) ->
     {noreply,S};
 %% Requests, commands and reports are not repeated: only what has no end.
 handle_cast({replay_lane,Lane},#{id := Id,records := Records}=S) ->
-    [ba_gossip_events:deliver(R,undefined) || #{author := A,topic := Topic}=R <- maps:values(Records),A=/=Id,
-        ba_gossip_owners:lane(Topic)=:=Lane,maps:get(lifetime,ba_gossip_record:topic(Topic))=:=infinity],
+    [case Definition of
+        #{forwarding := until_handled} -> ba_gossip_owners:handled(R) orelse ba_gossip_owners:offer(R,undefined);
+        _ -> ba_gossip_events:deliver(R,undefined)
+     end || #{author := A,subject := Subject,topic := Topic}=R <- maps:values(Records),A=/=Id,
+        ba_gossip_owners:lane(Topic)=:=Lane,
+        #{lifetime := infinity,subject := Kind}=Definition <- [ba_gossip_record:topic(Topic)],Kind=/=device orelse Subject=:=Id],
     {noreply,S};
 handle_cast({direct,Device,Topic,Value,{Caller,Tag}},#{context := Context}=S) ->
     Next=case Context of undefined -> S;_ -> sign_own(Device,Topic,Value,S) end,
@@ -258,8 +256,7 @@ handle_cast({introduce,Peer,Search},#{id := Id}=S) ->
     Packet=ephemeral(Id,<<"neighbour_search:",Search/binary>>,true,S),
     ba_gossip_introduction:start(Peer,Packet,S),
     {noreply,S};
-handle_cast({continue_wish,From,Device,Wire,Rev},#{records := Records}=S) ->
-    Topic= <<"wish:",Wire/binary>>,
+handle_cast({pass_on,From,Device,Topic,Rev},#{records := Records}=S) ->
     case maps:find({Device,Device,Topic},Records) of
         {ok,#{revision := Rev}=Record} ->
             [ba_gossip_send:broadcast(river,From,Record,S) || ba_gossip_river:should_forward(Record,ba_gossip_record:topic(Topic))];

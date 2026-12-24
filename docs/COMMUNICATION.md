@@ -39,8 +39,8 @@ deduplication. Losing the individual identities limits what can be verified.
 
 The [topic definitions](../src/session/gossip/ba_gossip_record.erl) map binary
 wire topics to typed atom kinds. What the gossip core needs itself
-(paths, neighbours, rights, bans, reads) is defined there. Every other topic has
-an owner on one of the lanes: chat, Session, streams, graph and playback ([DESIGN](DESIGN.md)
+(paths, neighbours, presence, bans) is defined there. Every other topic has
+an owner on one of the lanes: Device (the main one), chat, Session, streams, graph and playback ([DESIGN](DESIGN.md)
 section 9, point 13). An owner names a topic with one of the kinds in
 [ba_gossip_owners](../src/session/gossip/ba_gossip_owners.erl), which set its
 subject, delivery and retention, and receives what arrives through its lane's

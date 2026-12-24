@@ -1,4 +1,4 @@
-%% The queue a lane keeps between the road and the process doing the work.
+%% The queue a lane keeps between the Device lane and the process doing the work.
 -module(ba_gossip_lane_tests).
 -include_lib("eunit/include/eunit.hrl").
 
@@ -29,6 +29,21 @@ a_busy_worker_gets_the_newest_only_when_it_is_ready_test() ->
         ?assertEqual(none,heard()),
         take(),
         ?assertEqual([{<<"A">>,<<"music">>,4},{<<"B">>,<<"music">>,1}],all())
+    end).
+
+%% What waits is counted, also while the lane itself is stuck.
+waiting_records_are_counted_test() ->
+    with_lane(fun(Send,Lane) ->
+        ?assertEqual(#{<<"stream">> => 0},ba_gossip_owners:waiting()),
+        [Send(publication(<<"A">>,<<"music">>,Rev)) || Rev <- [1,2,3]],Send(publication(<<"B">>,<<"music">>,1)),
+        _=sys:get_state(Lane),
+        ?assertEqual(#{<<"stream">> => 2},ba_gossip_owners:waiting()),
+        ok=sys:suspend(Lane),
+        Send(publication(<<"C">>,<<"music">>,1)),
+        ?assertEqual(#{<<"stream">> => 3},ba_gossip_owners:waiting()),
+        ok=sys:resume(Lane),
+        _=heard(),take(),_=all(),
+        ?assertEqual(#{<<"stream">> => 0},ba_gossip_owners:waiting())
     end).
 
 %% Records that wait may have come in any order: the same ones are handed over.
@@ -83,7 +98,7 @@ an_owner_that_fails_does_not_stop_the_lane_test() ->
     end).
 all_after_failure() -> take(),all().
 
-%% Each topic is on one lane, and the road's own topics are on none.
+%% Each topic is on one lane, and the rest are on the Device lane.
 every_owned_topic_has_its_lane_test() ->
     Id=binary:copy(<<"A">>,32),
     [?assertEqual({Topic,Lane},{Topic,ba_gossip_owners:lane(Topic)}) || {Topic,Lane} <- [
@@ -94,4 +109,26 @@ every_owned_topic_has_its_lane_test() ->
         {<<"publication:music">>,ba_stream_lane},{<<"listen:music">>,ba_stream_lane},{<<"rating">>,ba_stream_lane},
         {<<"collect_request:",Id/binary>>,ba_graph_lane},{<<"collect_answer:",Id/binary,":0">>,ba_graph_lane},
         {<<"watch_graph:",Id/binary>>,ba_graph_lane},{<<"playback_step">>,ba_playback_lane},
-        {<<"privileges">>,undefined},{<<"ban">>,undefined},{<<"path">>,undefined}]].
+        {<<"privileges">>,ba_session_lane},{<<"wish:on_air">>,ba_session_lane},{<<"privilege:grant">>,ba_session_lane},
+        {<<"wish:response_setting">>,ba_session_lane},
+        {<<"answer:",Id/binary,":0">>,ba_gossip},
+        {<<"ban">>,ba_gossip},{<<"path">>,ba_gossip},{<<"neighbour">>,ba_gossip},{<<"here">>,ba_gossip}]].
+
+%% Private reads go by what they are about: a history to the Graph lane, the
+%% Device's own state to the Device lane, met at once in the caller's process.
+reads_go_by_their_subject_test() ->
+    Topic= <<"request:",(binary:copy(<<"A">>,32))/binary>>,
+    Lane=fun(Read) -> ba_requests:gossip_lane(#{topic => Topic,value => Read#{<<"kind">> => <<"read">>}}) end,
+    [?assertEqual(ba_graph_lane,Lane(#{<<"read">> => R})) || R <- [<<"joins">>,<<"streams">>,<<"levels">>]],
+    [?assertEqual(ba_gossip,Lane(#{<<"read">> => R})) || R <- [<<"state">>,<<"capabilities">>,<<"inspect">>]],
+    ?assertNot(lists:keymember(ba_gossip,1,ba_gossip_owners:lanes())),
+    Read=fun(R) -> #{author => <<"A">>,subject => <<"B">>,topic => Topic,revision => erlang:system_time(millisecond),
+        value => #{<<"kind">> => <<"read">>,<<"id">> => <<"I">>,<<"read">> => R}} end,
+    true=register(ba_graph_lane,self()),
+    try
+        ok=ba_gossip_owners:deliver(Read(<<"joins">>)),
+        receive {gossip,ba_requests,{delivered,#{value := #{<<"read">> := <<"joins">>}}}} -> ok after 0 -> error(not_on_graph) end,
+        true=unregister(ba_graph_lane),true=register(ba_reads,self()),
+        ok=ba_gossip_owners:deliver((Read(none))#{topic := <<"answer:",(binary:copy(<<"A">>,32))/binary,":3">>,value := block}),
+        receive {'$gen_cast',{block,<<"A">>,_,3,block}} -> ok after 0 -> error(answer_waited) end
+    after [catch unregister(Name) || Name <- [ba_graph_lane,ba_reads]] end.

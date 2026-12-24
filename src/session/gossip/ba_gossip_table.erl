@@ -64,13 +64,14 @@ store(Key,Record,S0) ->
     Rest=remove_river_packet(Key,R,Packets),
     RestFps=remove_fingerprint(Key,R,Fps),
     #{topic := Topic,packet := Packet}=Record,
-    {Index,Known}=case ba_gossip_record:delivery(ba_gossip_record:topic(Topic)) of
+    Definition=ba_gossip_record:topic(Topic),
+    {Index,Known}=case ba_gossip_record:delivery(Definition) of
         river -> {Rest#{Packet => Key},RestFps#{ba_gossip_river:fingerprint(Packet) => Packet}};
         _ -> {Rest,RestFps}
     end,
     Next=ban_changed(Record,S#{records := R#{Key => Record},river_packets := Index,river_fp := Known}),
     [ba_published_state:notify(ba_gossip_view) || Topic=:= <<"ban">>],
-    ba_gossip_events:stored(Record),
+    ba_gossip_events:stored(Record,Definition),
     Next.
 %% The banned Devices: the newest ban record about each from any author.
 ban_changed(#{topic := <<"ban">>,subject := Device},#{banned := Banned}=S) ->

@@ -41,13 +41,26 @@ handle_info(Message,#{level_request := {Request,Timer,Engine}}=S) ->
             Next=finish_levels(Timer,S),
             case ba_session_scope:whereis(ba_audio_engine) of
                 Engine ->
-                    H=ba_level_history:append(maps:get(history,Next),erlang:system_time(millisecond),Levels,ba_response_time:own_timing()),
+                    H=ba_level_history:append(maps:get(history,Next),erlang:system_time(millisecond),Levels,
+                        (ba_response_time:own_timing())#{queues => queues()}),
                     {noreply,Next#{history := H,level_snapshot => {Engine,Levels,now_ms()}}};
                 _ -> {noreply,maps:remove(level_snapshot,Next)}
             end;
         _ -> {noreply,finish_levels(Timer,S)}
     end;
 handle_info(_,S) -> {noreply,S}.
+
+%% The gossip lanes, and the Session process that works for two of them
+%% (Device and Session): its queue is not a lane's.
+queues() ->
+    Lanes=ba_gossip_owners:waiting(),
+    case ba_session_scope:whereis(ba_session) of
+        undefined -> Lanes;
+        Pid -> case process_info(Pid,message_queue_len) of
+            {_,N} -> Lanes#{<<"session_process">> => N};
+            undefined -> Lanes
+        end
+    end.
 
 finish_levels(Timer,S) ->
     erlang:cancel_timer(Timer),maps:remove(level_request,S).

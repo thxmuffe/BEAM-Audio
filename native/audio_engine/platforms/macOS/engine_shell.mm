@@ -465,7 +465,7 @@ class MacShell final : public ba::Shell {
     ba::json output_details() override {
         if (opened_ == kAudioObjectUnknown) return nullptr;
         return {{"name", device_name(opened_)},
-                {"kind", bluetooth_output(opened_) ? "bluetooth" : hdmi_output(opened_) ? "hdmi" : builtin_output(opened_) ? "speakers" : "other"}};
+                {"kind", transport_type(opened_) == kAudioDeviceTransportTypeVirtual ? "virtual" : bluetooth_output(opened_) ? "bluetooth" : hdmi_output(opened_) ? "hdmi" : builtin_output(opened_) ? "speakers" : "other"}};
     }
 
     // From the built-in speakers' name: a MacBook's sit either side of the

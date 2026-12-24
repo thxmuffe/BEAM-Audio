@@ -27,6 +27,7 @@ th{position:sticky;top:0;background:var(--card);color:var(--soft);font-weight:50
 <section class="card"><h2>Curves</h2><p class="soft">One chart per measurement, on the same time axis as above. A line breaks where data is missing. Click a Device to highlight it.</p><div class="legend" id="clegend"></div><div id="curves"></div></section>
 <section class="card"><h2>Connected neighbours</h2><div class="legend" id="nlegend"></div><div id="neigh"></div></section>
 <section class="card"><h2>Devices</h2><p class="soft">Joining and counters are not limited to the zoom. Neighbours are out of the target, or of all the other Devices when they are fewer. Counters cover the streams still open at collection, each since it began. Levels are from the last ten seconds of the report's range. Output is the signal after the volume knob, not measured loudness: speakers differ.</p><div class="scroll"><table id="devices"></table></div></section>
+<section class="card"><h2>Gossip lanes</h2><p class="soft">The most records waiting on each lane at one time in the shown range, and when. Read about four times a second, so a shorter peak can be missed. Records already handed to the process that does the work are not counted, except for ba_session: the last column is its own queue. It works for the Device and Session lanes, and for this Device's own requests. A lane that keeps growing cannot keep up.</p><div class="scroll"><table id="lanes"></table></div></section>
 <section class="card"><h2>Outputs</h2><p class="soft">What each Device plays through, and what its system says it does to the sound. Only Windows tells about effects. An amplifier or effect inside the speaker itself is never visible here.</p><div class="scroll"><table id="outputs"></table></div></section>
 <section class="card"><h2>Stream decisions</h2><label class="soft"><input type="checkbox" id="routine"> Include routine setup</label><div class="scroll"><table id="log"></table></div></section>
 </main><div id="tip"></div>
@@ -119,16 +120,19 @@ function timeline(){const ds=shown(),H=66,{s,W,X,hatch}=frame($('time'),24+ds.le
   d.windows.filter(p=>p.to_ms>=from&&p.from_ms<=to).forEach(p=>{const a=X(Math.max(from,p.from_ms)),b=X(Math.min(to,p.to_ms));sv(s,'rect',{x:a,y:base+4,width:Math.max(3,b-a),height:7,fill:p.status=='continuous'?'var(--good)':p.status=='missing_frames'||p.status=='callbacks_stalled'?'var(--bad)':'var(--warn)'})});
   d.decisions.filter(o=>inside(o.at_ms)&&(o.action=='switch'||o.action=='promote_path'||(o.action=='source_selected'&&o.details.previous_conn!=null))).forEach(o=>{const x=X(o.at_ms);sv(s,'path',{d:`M${x} ${base+12}l5 8h-10z`,fill:'var(--ink)'})});
  })}
+const LANES=[[15,'Chat'],[16,'Session'],[17,'Stream'],[18,'Graph'],[19,'Playback'],[20,'Device (main)'],[21,'ba_session']];
 // Column in a level row, title, unit, fixed range (null: from the data) and how a pixel is reduced.
 const CURVES=[[2,'Source peak (broadcast)','dBFS',[-96,0],'max'],[13,'Sender volume, applied to the received stream (loudest)','%',[0,100],'mean'],[1,'Speaker signal peak, before the volume knob','dBFS',[-96,0],'max'],[4,'Speaker signal RMS, before the volume knob','dBFS',[-96,0],'mean'],
  [11,'Everything Windows plays on this output, peak before the volume knob','dBFS',[-96,0],'max'],[9,'Own volume knob','%',[0,100],'mean'],[10,'Output peak, after the volume knob','dBFS',[-96,0],'max'],[3,'Microphone peak','dBFS',[-96,0],'max'],
- [7,'Own delay','ms',null,'mean'],[12,'Delay inside the output: system, driver and speaker link','ms',null,'mean'],[8,'Response time','ms',null,'mean'],[14,'Late packets a second, averaged over each measured run','/s',null,'max'],[5,'Mix gain','dB',null,'mean'],[6,'Limiter reduction','dB',null,'min']];
+ [7,'Own delay','ms',null,'mean'],[12,'Delay inside the output: system, driver and speaker link','ms',null,'mean'],[8,'Response time','ms',null,'mean'],[14,'Late packets a second, averaged over each measured run','/s',null,'max'],[5,'Mix gain','dB',null,'mean'],[6,'Limiter reduction','dB',null,'min'],
+ ...LANES.map(([k,name])=>[k,name+(k==21?' process':' lane'),k==21?'messages waiting':'records waiting',null,'max'])];
 let lit='';
 const tint=d=>{const i=D.devices.indexOf(d);return i<8?`var(--c${i})`:'var(--unknown)'};
-function curves(){const box=$('curves');box.replaceChildren();const ds=shown(),none=[];
+function curves(){const box=$('curves');box.replaceChildren();const ds=shown(),none=[],calm=[];
  CURVES.forEach(([k,title,unit,range,how])=>{
   const has=ds.filter(d=>d.levels.some(r=>r[k]!=null&&inside(r[0])));
   if(!has.length){none.push(title.toLowerCase());return}
+  if(k>14&&!has.some(d=>d.levels.some(r=>r[k]&&inside(r[0])))){calm.push(title.replace(' lane',''));return}
   const h=el('p',`${title}, ${unit}`);h.style.fontWeight=600;h.style.marginTop='14px';box.append(h);
   const lack=ds.filter(d=>!has.includes(d));if(lack.length&&k!=2&&k!=3&&k!=11)box.append(el('p','No data from '+lack.map(d=>d.short).join(', '),'soft'));
   const cell=el('div');cell.id='curve'+k;box.append(cell);const H=150,{s,W,X}=frame(cell,H,k,unit);
@@ -140,7 +144,8 @@ function curves(){const box=$('curves');box.replaceChildren();const ds=shown(),n
     if(!b)bins.set(q,{a:r[0],z:r[0],n:1,v:r[k]});else{b.z=r[0];b.n++;b.v=how=='max'?Math.max(b.v,r[k]):how=='min'?Math.min(b.v,r[k]):b.v+(r[k]-b.v)/b.n}});
    let g='',prev=null;bins.forEach((b,q)=>{const near=prev!=null&&b.a-prev<=GAP+pixel;g+=(near?'L':'M')+q+' '+Y(b.v).toFixed(1)+(near?'':'h.01');prev=b.z});
    sv(s,'path',{d:g,fill:'none',stroke:tint(d),'stroke-width':d.id===lit?3:1.75,'stroke-linejoin':'round','stroke-linecap':'round',opacity:lit&&d.id!==lit?.22:1})})});
- if(none.length)box.append(el('p','No history in this range: '+none.join(', ')+'. Volumes, output, output delay, late packets, own delay and Response time need Devices with a current build. iPhones never tell their output level; only Windows tells what everything on the output plays.','soft'));
+ if(calm.length)box.append(el('p','Nothing was seen waiting on: '+calm.join(', ')+'.','soft'));
+ if(none.length)box.append(el('p','No history in this range: '+none.join(', ')+'. Volumes, output, output delay, late packets, own delay, Response time and lanes need Devices with a current build. iPhones never tell their output level, and that of a virtual output is unknown; only Windows tells what everything on the output plays.','soft'));
  $('clegend').replaceChildren(...ds.map(d=>{const b=el('button'),i=el('i');i.style.background=tint(d);i.style.height='3px';i.style.verticalAlign='middle';b.append(i,d.short);b.setAttribute('aria-pressed',d.id===lit);b.style.opacity=lit&&d.id!==lit?.5:1;b.onclick=()=>{lit=lit===d.id?'':d.id;hover=[];timeline();curves();neighbours()};return b}));
 }
 const HEAT=['var(--h0)','var(--h1)','var(--h2)','var(--h3)','var(--h4)','var(--h5)'];
@@ -165,10 +170,12 @@ function devices(){table('devices',['Device','#First neighbour','#Half of target
  const l=d.joins[d.joins.length-1],f=l&&d.joins.find(o=>o.count>0&&o.attempt==l.attempt&&o.seq<=l.seq),s=d.now&&d.now.speakers,sum=k=>s&&s.length?num(s.reduce((a,x)=>a+(x[k]||0),0)):'unknown';
  const known=f&&d.joins.some(o=>o.attempt==l.attempt&&o.count==0&&o.at_ms<=f.at_ms);
  return[d.short,known?secs(f.elapsed_ms):'unknown',l?secs(l.half_ms):'unknown',d.now?`${d.now.neighbours} of ${l?Math.min(l.target,D.devices.length-1):'?'}`:'unknown',...latest(d),sum('missing_frames'),sum('late'),sum('jumps'),s&&s.length?secs(Math.max(...s.map(x=>x.longest_run_ms||0))):'unknown']}))}
+function lanes(){table('lanes',['Device',...LANES.map(x=>'#'+x[1])],shown().map(d=>[d.short,...LANES.map(([k])=>{let top=null;d.levels.forEach(r=>{if(r[k]!=null&&inside(r[0])&&(!top||r[k]>top[k]))top=r});
+ return top?num(top[k])+(top[k]?' at '+time(top[0]):''):'unknown'})]))}
 function outputs(){const rows=[];shown().forEach(d=>{const o=d.outputs||[];if(!o.length)rows.push([d.short,'','unknown','unknown','unknown','unknown']);
  o.forEach((x,i)=>{if((o[i+1]?o[i+1].at_ms:Infinity)<=from||x.at_ms>to)return;rows.push([d.short,time(x.at_ms),x.name,x.kind,x.enhancements==null?'unknown':x.enhancements?'allowed':'off',x.effects?x.effects.join(', ')||'none':'unknown'])})});
  table('outputs',['Device','Since','Output','Kind','Enhancements','Effects on'],rows)}
-function draw(){hover=[];kpis();timeline();curves();neighbours();devices();outputs();log();$('zoom').textContent=`${time(from)} – ${time(to)}`}
+function draw(){hover=[];kpis();timeline();curves();neighbours();devices();lanes();outputs();log();$('zoom').textContent=`${time(from)} – ${time(to)}`}
 function zoom(a,b){from=a;to=Math.max(b,a+1000);draw()}
 function legend(id,items){$(id).replaceChildren(...items.map(([c,t])=>{const s=el('span'),i=el('i');c=='hatch'?i.className='hatch':i.style.background=c;s.append(i,t);return s}))}
 $('range').textContent=`${new Date(D.from).toLocaleDateString('en-GB')} ${time(D.from)} – ${time(D.to)}, Session ${D.session.slice(0,8)}`;

@@ -7,10 +7,9 @@
                     value := term(),revision := integer()}.
 
 %% Only literal wire patterns select atoms. IDs stay binary.
-%% The session part's own topics; other parts name theirs (ba_gossip_owners).
--type kind() :: here | privileges | wish
-              | privilege | ban | path | neighbour_search | neighbour_callback | neighbour
-              | kept | request | answer | atom().
+%% The Device lane's own topics; other parts name theirs (ba_gossip_owners).
+-type kind() :: here | ban | path | neighbour_search | neighbour_callback | neighbour
+              | kept | atom().
 -type decision() :: request | accepted | full.
 -type subject() :: self | session | device.
 %% How a record travels (its topic decides):
@@ -27,7 +26,7 @@
                         lifetime := pos_integer() | infinity, check := fun((term()) -> ok),
                         delivery => delivery(), forwarding => forwarding(),
                         priority => immediate | staggered, tracked => true,
-                        retain => boolean(), remember => boolean(), news => boolean(),
+                        observed => true, retain => boolean(), remember => boolean(), news => boolean(),
                         now_only => boolean(), route => true,
                         deadline => true, back => [binary()]}.
 
@@ -142,17 +141,6 @@ stands(Definition) ->
 %% One-shot orderly departure. Connected paths establish presence.
 topic(<<"here">>) -> #{kind => here,subject => self,lifetime => 10000,delivery => neighbours,retain => false,now_only => true,
     check => fun(false) -> ok end};
-%% The privileges this Device holds (PLAN 4d): a promise nobody checks.
-topic(<<"privileges">>) -> #{kind => privileges,subject => self,lifetime => infinity,check => fun privileges/1};
-%% This Device would like a privilege (older builds also a Session setting).
-%% A grant holder answers; the wish stands until answered or asked again.
-topic(<<"wish:",What/binary>>) ->
-    #{kind => wish,subject => self,lifetime => infinity,news => true,forwarding => wish_forwarding(What),check => wish(What)};
-%% A grant holder's answer about one Device: held (given) or not (declined or
-%% taken back). The Device follows the newest answer from any author.
-topic(<<"privilege:",Wire/binary>>) ->
-    true=ba_privileges:valid([Wire]),
-    #{kind => privilege,subject => device,lifetime => infinity,news => true,check => fun privilege_answer/1};
 %% A ban holder's word about one Device: banned or not. The newest record from
 %% any author stands for the Session; every Device refuses a banned Device's
 %% records. Its author keeps it across restarts (remember).
@@ -172,15 +160,6 @@ topic(<<"neighbour">>) -> #{kind => neighbour,subject => device,lifetime => ?NEI
 topic(<<"kept:",Promise/binary>>) ->
     #{subject := self,lifetime := infinity}=topic(Promise),
     #{kind => kept,subject => device,lifetime => infinity,check => fun kept/1};
-%% A read of one Device's private state (ba_reads), addressed to it.
-topic(<<"request:",Id/binary>>) when byte_size(Id)=:=32 ->
-    true=ba_hex:valid(Id,32),
-    #{kind => request,subject => device,lifetime => 60000,delivery => path,now_only => true,check => fun ba_requests:valid/1};
-%% One block of an answer to a read (ba_reads): never kept, so its lifetime
-%% only bounds how late it may arrive.
-topic(<<"answer:",Id:32/binary,":",N/binary>>) when byte_size(N)>0,byte_size(N)=<2 ->
-    true=ba_hex:valid(Id,32),true=binary_to_integer(N)<32,
-    #{kind => answer,subject => device,lifetime => 60000,delivery => path,retain => false,check => fun answer/1};
 %% Every other topic is on a lane of its own (ba_gossip_owners). An unknown topic fails here and is rejected.
 topic(Topic) -> ba_gossip_owners:definition(Topic).
 
@@ -194,7 +173,6 @@ decision(<<"request">>) -> request;
 decision(<<"accepted">>) -> accepted;
 decision(<<"full">>) -> full.
 
-answer(#{<<"data">> := Data,<<"more">> := More}=V) when map_size(V)=:=2,is_binary(Data),byte_size(Data)=<760,is_boolean(More) -> ok.
 path(#{<<"ufrag">> := U,<<"pwd">> := P,<<"candidates">> := Cs,<<"to">> := To}=V) when map_size(V)=:=4 ->
     [true=is_binary(X) andalso byte_size(X)>0 andalso byte_size(X)=<256 || X <- [U,P]],
     true=To=:=null orelse (is_binary(To) andalso byte_size(To)>0 andalso byte_size(To)=<256),
@@ -204,17 +182,3 @@ path(#{<<"ufrag">> := U,<<"pwd">> := P,<<"candidates">> := Cs,<<"to">> := To}=V)
 
 kept(#{<<"kept">> := Kept,<<"revision">> := Rev}=V)
         when map_size(V)=:=2,is_boolean(Kept),is_integer(Rev),Rev>0,Rev=<9007199254740991 -> ok.
-privileges(#{<<"held">> := Held}=V) when map_size(V)=:=1 -> true=ba_privileges:valid(Held),ok.
-privilege_answer(#{<<"held">> := Held}=V) when map_size(V)=:=1,is_boolean(Held) -> ok;
-privilege_answer(#{<<"held">> := Held,<<"wish_revision">> := Rev}=V)
-        when map_size(V)=:=2,is_boolean(Held),is_integer(Rev),Rev>0,Rev=<9007199254740991 -> ok.
-empty(V) when V=:=#{} -> ok.
-response_wish(#{<<"selection">> := Choice}=V) when map_size(V)=:=1 -> ok=ba_response_setting:valid_selection(Choice);
-response_wish(#{<<"response_ms">> := Ms}=V) when map_size(V)=:=1 -> ok=ba_response_setting:valid(Ms).
-%% What a wish may name: a privilege, or a Session setting and its value.
-wish(<<"session_name">>) -> fun ba_session_records:session_name/1;
-wish(<<"response_setting">>) -> fun response_wish/1;
-wish(Wire) -> true=ba_privileges:valid([Wire]),fun empty/1.
-wish_forwarding(<<"session_name">>) -> always;
-wish_forwarding(<<"response_setting">>) -> always;
-wish_forwarding(_) -> until_handled.

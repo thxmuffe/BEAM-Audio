@@ -38,7 +38,7 @@ should_forward(#{value := Value,revision := Rev}=Record,Definition) ->
     ba_gossip_record:live(Definition,Value,Rev,utc()) andalso
     case ba_gossip_record:forwarding(Definition) of
         always -> true;
-        until_handled -> not ba_gossip_events:handled(Record)
+        until_handled -> not ba_gossip_owners:handled(Record)
     end.
 
 %% Compare one neighbour per tick. The Device missing a record can discover

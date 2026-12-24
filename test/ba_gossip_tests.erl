@@ -861,6 +861,29 @@ an_answer_is_kept_by_everyone_and_followed_by_its_subject_test() ->
         ?assertMatch({privilege_wish,<<"B">>,Asker,<<"on_air">>,_},session_event())
     end).
 
+%% The Session lane starts again: it is offered the wishes still open, told what
+%% is said about this Device, and nothing about others.
+a_new_session_lane_gets_open_wishes_and_its_own_rulings_test() ->
+    with_session(fun(#{id := Id}=S,{Session,InvKey,Ctx}) ->
+        {Asker,AKey,AC}=signer(Session,InvKey,Ctx),
+        {Holder,HKey,HC}=signer(Session,InvKey,Ctx),
+        T0=now_ms(),
+        Ruling=fun(To,Value) -> ba_gossip_record:sign(HC,Holder,HKey,{To,<<"privilege:on_air">>,Value},T0+3) end,
+        S1=river(<<"B">>,ba_gossip_record:sign(AC,Asker,AKey,{Asker,<<"wish:on_air">>,#{}},T0),S),
+        S2=river(<<"B">>,Ruling(Id,#{<<"held">> => true}),S1),
+        ?assertMatch({privilege_wish,<<"B">>,Asker,<<"on_air">>,T0},session_event()),
+        ?assertEqual({answered,<<"on_air">>},session_event()),
+        S2=cast({replay_lane,ba_session_lane},S2),
+        ?assertEqual([{answered,<<"on_air">>},{privilege_wish,undefined,Asker,<<"on_air">>,T0}],
+            lists:sort([session_event(),session_event()])),
+        ?assertEqual(none,session_event()),
+        S3=river(<<"B">>,Ruling(Asker,#{<<"held">> => false,<<"wish_revision">> => T0}),S2),
+        S3=cast({replay_lane,ba_session_lane},S3),
+        ?assertEqual({answered,<<"on_air">>},session_event()),
+        ?assertEqual(none,session_event()),
+        flush()
+    end).
+
 %% A wish is open until the Device holds the privilege or a grant holder
 %% answers it; asking again opens it again.
 a_wish_is_open_until_answered_test() ->
@@ -876,12 +899,12 @@ a_wish_is_open_until_answered_test() ->
         ?assertEqual(#{Asker => [<<"on_air">>]},ba_privileges:open_requests(Me)),
         ?assertEqual({privilege_wish,<<"B">>,Asker,<<"on_air">>,T0},session_event()),
         ?assertEqual(none,udp()),
-        ?assertEqual(S1,cast({continue_wish,<<"B">>,Asker,<<"on_air">>,T0},S1)),
+        ?assertEqual(S1,cast({pass_on,<<"B">>,Asker,<<"wish:on_air">>,T0},S1)),
         ?assertMatch([_],pushed()),
         S2=river(<<"B">>,Answer,S1),
         ?assertEqual(#{},ba_privileges:open_requests(Me)),
         ?assertMatch([_],pushed()),
-        ?assertEqual(S2,cast({continue_wish,<<"B">>,Asker,<<"on_air">>,T0},S2)),
+        ?assertEqual(S2,cast({pass_on,<<"B">>,Asker,<<"wish:on_air">>,T0},S2)),
         ?assertEqual(none,udp()),
         {noreply,Greeting}=ba_gossip:handle_info({path_connected,<<"C">>},S2),
         ?assertMatch([{[<<"C">>],#{<<"kind">> := <<"digest">>}}],pushed()),

@@ -9,7 +9,7 @@
 %%   - The answer goes only to the requester, in blocks that each fit one
 %%     datagram (after CoAP block-wise transfer, RFC 7959): `answer:<id>:<n>`
 %%     records, signed like any record but never kept or passed on
-%%     (ba_gossip:answer/4). A bulk reply to one Device is not shared state.
+%%     (ba_requests:answer/4). A bulk reply to one Device is not shared state.
 %%   - A lost block is not repaired: the requester asks once more, with a new
 %%     request. Reads are idempotent.
 %%
@@ -17,7 +17,7 @@
 %% each answer is built in its own process.
 -module(ba_reads).
 -behaviour(gen_server).
--export([start_link/0,read/3,execute/3,answered/4,valid/1]).
+-export([start_link/0,read/3,execute/3,answered/4,valid/1,lane/1]).
 -export([init/1,handle_call/3,handle_cast/2,handle_info/2]).
 %% Data per block: a signed record of at most 1090 bytes keeps this much.
 -define(BLOCK,720).
@@ -39,8 +39,11 @@ read(Peer,Read,Timeout) when is_integer(Timeout),Timeout>0 ->
 %% The request's payload, as a record carries it.
 valid(R) -> (reads()):valid_read(R).
 
+%% The gossip lane of what a read is about.
+lane(R) -> (reads()):read_lane(R).
+
 %% What a read asks, answers and may return belongs to the Device
-%% (application environment private_reads: valid_read/1, answer_read/2, check_reply/2).
+%% (application environment private_reads: valid_read/1, read_lane/1, answer_read/2, check_reply/2).
 reads() -> ba_settings:component(private_reads).
 
 %% Executor of a read addressed to this Device (ba_requests): answered by a
@@ -104,7 +107,7 @@ handle_info(_,S) -> {noreply,S}.
 
 ask(Peer,Read) ->
     Id=binary:encode_hex(crypto:strong_rand_bytes(16)),
-    ba_gossip:request(Peer,Read#{<<"kind">> => <<"read">>,<<"id">> => Id}),Id.
+    ba_requests:ask(Peer,Id,Read),Id.
 
 complete(Id,#{from := From,blocks := B,last := Last,read := Read}=R,W) when is_integer(Last) ->
     case lists:all(fun(N) -> maps:is_key(N,B) end,lists:seq(0,Last)) of
@@ -127,7 +130,7 @@ answer(Peer,Id,Result) ->
     case length(Blocks)=<?BLOCKS of
         true ->
             Last=length(Blocks)-1,
-            [ba_gossip:answer(Peer,Id,N,#{<<"data">> => B,<<"more">> => N<Last}) || {N,B} <- lists:zip(lists:seq(0,Last),Blocks)],ok;
+            [ba_requests:answer(Peer,Id,N,#{<<"data">> => B,<<"more">> => N<Last}) || {N,B} <- lists:zip(lists:seq(0,Last),Blocks)],ok;
         false -> answer(Peer,Id,{error,unavailable})
     end.
 split(Bin) when byte_size(Bin)=<?BLOCK -> [Bin];

@@ -186,13 +186,11 @@ on_cast(resend_chat,#{state := authorized}=S) -> chat_view(S),{noreply,S};
 on_cast({automatic_response_time,Ms,Revision},S) ->
     {noreply,ba_response_setting:apply_adjustment(Ms,Revision,S)};
 %% From gossip: another Device's wish, an answer about this Device, a ban.
-on_cast({wish,Device,What,Value},#{state := authorized}=S) ->
-    {noreply,wish(ba_privileges:holds(grant,S),Device,What,Value,S)};
 on_cast({privilege_wish,From,Device,Wire,Rev},#{state := authorized}=S) ->
     Next = ba_privileges:wished(ba_privileges:holds(grant,S),Device,Wire,S),
     %% An automatic answer and this decision are queued in order to gossip.
     %% An open wish can continue while a manual decision is pending.
-    ba_gossip:continue_wish(From,Device,Wire,Rev),
+    ba_gossip:pass_on(From,Device,<<"wish:",Wire/binary>>,Rev),
     {noreply,Next};
 on_cast({answered,Wire},#{state := authorized}=S) -> {noreply,ba_privileges:answered(Wire,S)};
 %% A ban about this Device sends it away; about another, it is forgotten here.
@@ -227,10 +225,6 @@ on_cast({neighbour,Peer,Join,Decision},#{state := authorized}=S) ->
     {noreply,ba_neighbours:neighbour(Peer,Join,Decision,S)};
 on_cast(_,S) -> {noreply,S}.
 
-%% A wish heard by gossip: a privilege wish goes to ba_privileges. Only older
-%% builds wish for a setting.
-wish(_,_,Setting,_,S) when Setting=:= <<"session_name">>;Setting=:= <<"response_setting">> -> S;
-wish(Grant,Device,Wire,_,S) -> ba_privileges:wished(Grant,Device,Wire,S).
 %% Banned: this Device leaves, gives up its privileges and forgets the link.
 banned(S0) ->
     S = ba_privileges:promise_held(checkpoint(S0#{held := []})),

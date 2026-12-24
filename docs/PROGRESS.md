@@ -1,5 +1,34 @@
 # Current implementation and validation
 
+## Lanes by subject, and their queues in the report — 2026-12-25
+
+- DESIGN 9, point 13. What was the road is now the Device lane, the main one:
+  neighbours, paths, presence, bans and what no other lane is about.
+- Rights and the wishes for them moved to the Session lane. The gossip core knows
+  no rights any more: a topic can be an open request, passed on until its owner
+  says it is handled.
+- Private reads go by their subject: measured histories on the Graph lane, a
+  Device's state, capabilities and logs on the Device lane. Answers go straight
+  to the process that asked.
+- Every lane's queue, and that of `ba_session`, is recorded with the levels, about four times a second, and
+  the Session report shows the peaks and curves. Queues are not limited.
+- Nothing on the wire changed.
+- Checked: all EUnit tests and the dependency check; 15 integration tests with
+  several local Devices; old and new Devices in one Session, either one as its
+  creator; histories with queues read between local Devices. The report page was
+  tried with invented queues. Not tried on phones, Windows or in a large Session.
+
+## Output is unknown on a virtual sound card — 2026-12-25
+
+- The loud ThinkPad played through a virtual driver that hardly follows Windows'
+  volume, so the Output computed from that knob (-56 dBFS) was wrong.
+- An output now has the kind `virtual` (Windows: a driver without hardware, or
+  VB-CABLE; macOS: the virtual transport type). For it the engine reports the
+  knob's percentage only, so Output is unknown in the Monitor and the report.
+  Playback and the other measurements are unchanged.
+- Checked: macOS engine compiled, iOS syntax, Monitor tests. Windows was not
+  compiled, and no virtual output was tried.
+
 ## Gossip lanes for streams, the graph and what everyone follows — 2026-12-25
 
 - DESIGN 9, point 13. Each lane is a process of its own (`ba_gossip_lane`)

@@ -141,7 +141,7 @@ applied(Peer,Key,Packet,#{author := Author,subject := Subj,revision := Rev}=Reco
     [ba_gossip_heard:remember_river_activity(Author,Rev) || Delivery=:=river],
     case {Delivery,ba_gossip_record:forwarding(Definition)} of
         {river,until_handled} ->
-            [ba_gossip_events:consider(Record,Peer) || ba_gossip_river:should_forward(Record,Definition)],S;
+            [ba_gossip_owners:offer(Record,Peer) || ba_gossip_river:should_forward(Record,Definition)],S;
         {_,_} ->
             Next=case Delivery of
                 river ->

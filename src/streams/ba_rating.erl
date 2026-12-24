@@ -102,4 +102,4 @@ inputs(Lags) ->
     #{delay => Own,others => Group,
       response => case maps:get(ready,View,false) of true -> maps:get(offset_ms,View);false -> none end,
       lag => lists:max(Lags),
-      queue => ba_gossip_lane:longest_queue([ba_gossip|[Lane || {Lane,_,_} <- ba_gossip_owners:lanes()]])}.
+      queue => ba_gossip_owners:longest_queue()}.

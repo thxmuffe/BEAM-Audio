@@ -93,8 +93,8 @@ struct Shell {
         float gain_db = NAN;
     };
     virtual OutputKnob output_knob() { return {}; }
-    // Which output plays now, for diagnosis: name, kind ("bluetooth", "hdmi",
-    // "speakers" or "other") and, where the OS tells, effects (the names of
+    // Which output plays now, for diagnosis: name, kind ("virtual", "bluetooth",
+    // "hdmi", "speakers" or "other") and, where the OS tells, effects (the names of
     // those on) and enhancements (whether they are allowed). A key left out is
     // unknown. Null when nothing plays. Control thread.
     virtual json output_details() { return nullptr; }

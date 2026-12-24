@@ -13,6 +13,8 @@
 %% The functions on a state map run inside this Device's Session process
 %% (ba_session), which owns `held`, this Device's privileges.
 -module(ba_privileges).
+-behaviour(ba_gossip_owners).
+-export([gossip_topic/1,gossip_event/1,gossip_handled/1]).
 -export([wire/1,parse/1,saved/1,names/1,valid/1,has/2,promised/0,promised/1,holders/1,creator/0,may_publish/2]).
 -export([request/1,give/2,take/2,decline/2,set/2]).
 -export([holds/2,grant_holders/1,request_in/2,decline_in/3,change_in/4,set_in/3,
@@ -126,6 +128,37 @@ promise_held(#{id := Id,held := Held}=S) ->
         true -> ba_gossip:promise(<<"privileges">>,#{<<"held">> => Held});
         false -> ok
     end,S.
+
+%% ---- Gossip records (ba_gossip_owners), on the Session lane --------------------------------
+%% The privileges this Device holds (PLAN 4d): a promise nobody checks.
+gossip_topic(<<"privileges">>) -> {privileges,promise,infinity,fun held/1};
+%% This Device would like a privilege. A grant holder answers; the wish stands
+%% until answered or asked again.
+gossip_topic(<<"wish:",Wire/binary>>) ->
+    true=valid([Wire]),{wish,open_request,infinity,fun(V) when V=:=#{} -> ok end};
+%% A grant holder's answer about one Device: held (given) or not (declined or
+%% taken back). The Device follows the newest answer from any author.
+gossip_topic(<<"privilege:",Wire/binary>>) ->
+    true=valid([Wire]),{privilege,ruling,infinity,fun ruling/1};
+gossip_topic(_) -> undefined.
+
+held(#{<<"held">> := Held}=V) when map_size(V)=:=1 -> true=valid(Held),ok.
+ruling(#{<<"held">> := Held}=V) when map_size(V)=:=1,is_boolean(Held) -> ok;
+ruling(#{<<"held">> := Held,<<"wish_revision">> := Rev}=V)
+        when map_size(V)=:=2,is_boolean(Held),is_integer(Rev),Rev>0,Rev=<9007199254740991 -> ok.
+
+gossip_event({offered,#{topic := <<"wish:",Wire/binary>>,author := Device,revision := Rev},From}) ->
+    session({privilege_wish,From,Device,Wire,Rev});
+gossip_event({delivered,#{topic := <<"privileges">>}}) -> session(gossip_changed);
+gossip_event({delivered,#{topic := <<"privilege:",Wire/binary>>}}) -> session({answered,Wire});
+%% The published open wishes come from these records, this Device's own included.
+gossip_event({stored,#{topic := <<"wish:",_/binary>>}}) -> session(wishes_changed);
+gossip_event({stored,#{topic := <<"privilege:",_/binary>>}}) -> session(wishes_changed);
+gossip_event(_) -> ok.
+session(Event) -> gen_server:cast(ba_session_scope:ref(ba_session),Event).
+
+gossip_handled(#{topic := <<"wish:",Wire/binary>>,author := Device,revision := Asked}) -> wish_answered(Device,Wire,Asked);
+gossip_handled(_) -> false.
 
 %% ---- From gossip --------------------------------------------------------------------------
 %% Another Device's wish: everyone shows it. A grant holder (first argument)

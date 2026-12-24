@@ -1120,14 +1120,17 @@ timing metadata and bounded results cross into Erlang.
     holds nothing should take the offer from one neighbour only, as the order of connection makes
     nearly true anyway.
 13. **Gossip lanes (built 2026-12-25).** The aim is fewer dependencies between the parts, not
-    speed: a part can be changed, restarted or tested without the others. One shared *road* carries
-    records, and each *lane* gives its own records their meaning.
-    **The road** (`ba_gossip`) has the neighbour links, sealing, signatures, the records held, forwarding
-    and repair. An owner module declares for each of its topics how records travel, how long they live and
-    how a value is checked (`gossip_topic`). The check is a pure function and runs on the road, before a
-    record is kept or forwarded; the owner's `gossip_event` does not.
-    **A lane** (`ba_gossip_lane`) is a process with its own queue between the road and the processes that do
-    the work. The road sends it a message and never waits. The queue to the outside is thus not the queue
+    speed: a part can be changed, restarted or tested without the others. A lane holds what is about one
+    subject, not one form of message: there is no lane for requests, since a request about the graph is on
+    the Graph lane.
+    **The Device lane** (`ba_gossip`) is the main one. It carries the records of every lane: neighbour links,
+    sealing, signatures, the records held, forwarding and repair. Its own subjects are those no other lane is
+    about. An owner module declares for each of its topics how records travel, how long they live and how a
+    value is checked (`gossip_topic`). The check is a pure function and runs on the Device lane, before a
+    record is kept or forwarded; so does `gossip_handled`, which tells whether an open request still needs
+    passing on. The owner's `gossip_event` runs on the owner's lane.
+    **Every other lane** (`ba_gossip_lane`) is a process with its own queue between the Device lane and the
+    processes that do the work. The Device lane sends it a message and never waits. The queue to the outside is thus not the queue
     in which a worker gets this Device's own requests. A lane may name a worker it waits for: the stream
     lane gives `ba_stream_host` one record at a time, keeps only the newest revision of what waits, and drops
     what expired meanwhile. The other lanes hand over at once to processes that have their own queues.
@@ -1135,23 +1138,26 @@ timing metadata and bounded results cross into Erlang.
 
     | Lane | Holds | Work done by |
     |---|---|---|
+    | Device (main) | Neighbour searches and path setup, presence, bans, `kept:` observations, and reads of what a Device itself is: state, capabilities, logs | `ba_gossip`, `ba_session`, `ba_reads` |
     | Chat | Chat lines | `ba_chat` |
-    | Session | What everyone follows: Response time and its delays, Session name, silence, calibration and its volume, requests to every Device to change its settings | `ba_session`, `ba_response_time`, `ba_delay_watch`, the Device Handler |
+    | Session | What everyone follows: rights and wishes for them, Response time and its delays, Session name, silence, calibration and its volume, requests to every Device to change its settings | `ba_session`, `ba_response_time`, `ba_delay_watch`, the Device Handler |
     | Streams | Publications, stream setup, rating | `ba_stream_host` |
-    | Graph | Watches, collections and their answers | `ba_watch`, `ba_quiescence` |
+    | Graph | Watches, collections and their answers, and reads of measured histories | `ba_watch`, `ba_quiescence`, `ba_reads` |
     | Playback | Playback steps and results | `ba_playback_control` |
 
-    **Still on the road**: neighbour searches and path setup, presence, rights and bans, wishes, private
-    reads, and `kept:` observations (they go to the lane of the promise they are about). Rights and bans
-    decide whom the road hears at all, so they must hold before any lane.
+    **Bans stay on the Device lane**: they decide whom it hears at all, so they must hold before any lane.
+    **Reads.** A read's topic has only an ID, so its value tells the lane (`gossip_lane`). An answer's topic
+    has the same ID and no subject: answers go straight to `ba_reads`, which knows what it asked.
     **Address.** The topic names the lane, and each Device hands the record to its own process for it. A
     published pid would change at every restart and tie Devices to each other's insides. A port for each
     lane would need its own ICE path to every neighbour.
     **Order.** None is promised, within a topic or between topics. A lane reads the records held when it
     decides, and decides again when they change.
     **Restart.** Lanes restart alone. A new one asks for the records without an end (`replay_lane`);
-    requests, commands and reports are not repeated. A record its owner fails on is logged and left.
+    requests, commands and reports are not repeated, and a wish is offered again only while it is open. A record its owner fails on is logged and left.
     **Nothing on the wire changed**, so a Device with lanes and one without work together.
-    **Open.** A Device's rating now uses the longest queue among the road and the lanes; what waits inside the
-    stream lane for a slow host is not counted. Nothing bounds a lane that is flooded with records that are
+    **Open.** A Device's rating uses the longest queue among the lanes; what waits inside the stream lane for a
+    slow host is not counted there. Each Device records every lane's queue, with what waits inside it, and the queue of
+    `ba_session`, which works for two lanes, beside its levels, and the Session report shows
+    them (`ba_gossip_owners:waiting/0`). Nothing bounds a lane that is flooded with records that are
     each their own.

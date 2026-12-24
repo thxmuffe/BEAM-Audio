@@ -92,6 +92,7 @@ struct Endpoint {
     GUID container{};
     bool speaker = false, bluetooth = false, hdmi = false;
     int enhancements = -1;  // allowed on this endpoint: 1 or 0; -1: Windows does not say
+    bool software = false;  // a driver without hardware: a virtual sound card
 };
 
 Com<IMMDeviceEnumerator> &enumerator() {
@@ -135,8 +136,10 @@ Endpoint describe(IMMDevice *device) {
         if (SUCCEEDED(properties->GetValue(PKEY_AudioEndpoint_FormFactor, &value)) && value.vt == VT_UI4)
             entry.speaker = value.ulVal == Speakers, entry.hdmi = value.ulVal == DigitalAudioDisplayDevice;
         PropVariantClear(&value);
-        if (SUCCEEDED(properties->GetValue(PKEY_Device_EnumeratorName, &value)) && value.vt == VT_LPWSTR)
+        if (SUCCEEDED(properties->GetValue(PKEY_Device_EnumeratorName, &value)) && value.vt == VT_LPWSTR) {
             entry.bluetooth = std::wstring(value.pwszVal).find(L"BTH") == 0;
+            entry.software = _wcsicmp(value.pwszVal, L"ROOT") == 0;
+        }
         PropVariantClear(&value);
         if (SUCCEEDED(properties->GetValue(PKEY_AudioEndpoint_Disable_SysFx, &value)) && value.vt == VT_UI4)
             entry.enhancements = value.ulVal == ENDPOINT_SYSFX_ENABLED;
@@ -575,7 +578,7 @@ class WindowsShell final : public ba::Shell {
         if (output_.id.empty() || FAILED(enumerator()->GetDevice(output_.id.c_str(), device.put()))) return nullptr;
         const Endpoint now = describe(device.p);
         ba::json details = {{"name", now.name},
-                            {"kind", now.bluetooth ? "bluetooth" : now.hdmi ? "hdmi" : now.speaker ? "speakers" : "other"}};
+                            {"kind", now.software || virtual_cable(now) ? "virtual" : now.bluetooth ? "bluetooth" : now.hdmi ? "hdmi" : now.speaker ? "speakers" : "other"}};
         if (now.enhancements >= 0) details["enhancements"] = now.enhancements;
         if (auto effects = active_effects(output_.output_.p); !effects.is_null()) details["effects"] = std::move(effects);
         return details;

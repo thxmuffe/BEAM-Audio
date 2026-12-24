@@ -997,7 +997,8 @@ or physical speaker alignment.
 In the Monitor, Speaker is the level the Device gives its OS, Vol the output's own
 volume knob and Output the level after it. A Mac's broadcast volume is already in
 its listeners' Speaker level. Output is `unknown` on iPhones, which tell only the
-percentage, and `-` when nothing was reported. It is not measured loudness:
+percentage, and on a virtual sound card, whose driver may ignore the knob (its
+mute is left out too). It is `-` when nothing was reported. It is not measured loudness:
 speakers and OS sound enhancements differ. Narrow terminals leave both out.
 
 ## Join timing and connected neighbours

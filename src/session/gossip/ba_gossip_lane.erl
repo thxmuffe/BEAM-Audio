@@ -1,7 +1,7 @@
-%% One lane's queue to the outside (DESIGN section 9, point 13). The road
-%% (ba_gossip) puts what it accepted here and goes on; this process gives each
+%% One lane's queue to the outside (DESIGN section 9, point 13). The Device
+%% lane (ba_gossip) puts what it accepted here and goes on; this process gives each
 %% record to the module that owns its topic, which tells the process doing the
-%% work. So the road never runs an owner's code, and one lane never waits for
+%% work. So the Device lane never runs an owner's event, and one lane never waits for
 %% another.
 %%
 %% With a worker named, records are handed over one at a time, as the worker
@@ -11,22 +11,17 @@
 %% promised, as nowhere in gossip.
 -module(ba_gossip_lane).
 -behaviour(gen_server).
--export([start_link/2,send/3,longest_queue/1]).
+-export([start_link/2,send/3,tell/2]).
 -export([init/1,handle_call/3,handle_cast/2,handle_info/2,format_status/1]).
 
 %% Lane is also the name it is registered under; Worker a role or none.
 -spec start_link(atom(),atom()) -> gen_server:start_ret().
 start_link(Lane,Worker) -> gen_server:start_link(ba_session_scope:registration(Lane),?MODULE,{Lane,Worker},[]).
 
-%% From the road: never waits. A lane that is not running gets what stands
+%% From the Device lane: never waits. A lane that is not running gets what stands
 %% when it starts (init/1).
 send(Lane,Owner,Event) ->
     case ba_session_scope:whereis(Lane) of undefined -> ok;Pid -> Pid ! {gossip,Owner,Event},ok end.
-
-%% The longest message queue among these processes: how far behind this Device is.
-longest_queue(Roles) ->
-    lists:max([0|[N || Role <- Roles,Pid <- [ba_session_scope:whereis(Role)],is_pid(Pid),
-                       {message_queue_len,N} <- [process_info(Pid,message_queue_len)]]]).
 
 init({Lane,Worker}) ->
     ba_gossip:replay_lane(Lane),
@@ -35,14 +30,17 @@ init({Lane,Worker}) ->
 handle_call(_,_,S) -> {reply,{error,unsupported},S}.
 handle_cast(_,S) -> {noreply,S}.
 
-handle_info({gossip,Owner,Event},S) -> {noreply,hand_over(hold(Owner,Event,S))};
+handle_info({gossip,Owner,Event},S) -> told(hand_over(hold(Owner,Event,S)));
 %% The worker took the last record, or stopped; then it asks for what stands.
 handle_info(Message,#{taking := Request}=S) when Request=/=undefined ->
     case gen_server:check_response(Message,Request) of
         no_reply -> {noreply,S};
-        _ -> {noreply,hand_over(S#{taking := undefined})}
+        _ -> told(hand_over(S#{taking := undefined}))
     end;
 handle_info(_,S) -> {noreply,S}.
+
+%% ba_gossip_owners:waiting/0 reads the count here, without asking this process.
+told(#{held := Held}=S) -> put(waiting,map_size(Held)),{noreply,S}.
 
 format_status(Status) -> maps:map(fun(state,#{held := Held}) -> #{waiting => map_size(Held)};(log,_) -> [];(_,_) -> redacted end,Status).
 

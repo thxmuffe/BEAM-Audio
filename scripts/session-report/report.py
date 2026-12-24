@@ -38,6 +38,10 @@ def clock(text):
     return at if at <= now else at - timedelta(days=1)
 
 
+# The gossip lanes whose queues a Device records, and the process that works for two of them.
+LANES = ("chat", "session", "stream", "graph", "playback", "device", "session_process")
+
+
 def duration(text):
     match = re.fullmatch(r"(\d+)([smh])", text)
     if not match:
@@ -89,6 +93,8 @@ def collect(device, name, via, session, start, end):
                 output = None if gain is None or peak is None else max(-96, peak + gain / 100)
                 values += [0, -96] if speaker.get("muted") else [volume, output]
                 values += [speaker.get("endpoint_peak_db"), speaker.get("output_ms")]
+                # Two columns the page fills itself, then what waits on each lane.
+                values += [None, None] + [sample.get("queues", {}).get(lane) for lane in LANES]
                 # Columns as listed in template.html (CURVES).
                 result["levels"].append([sample["at_ms"]] + [v if v is None else round(v, 1) for v in values])
     result["levels"].sort(key=lambda row: row[0])

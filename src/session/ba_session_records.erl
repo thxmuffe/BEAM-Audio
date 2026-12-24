@@ -17,9 +17,13 @@ gossip_topic(<<"response_setting">>) -> {response_setting,report,infinity,fun re
 %% The emergency stop. Separate keys keep a later selective stop from superseding one for all.
 gossip_topic(<<"silence:",Target/binary>>) when Target=:= <<"all">>;Target=:= <<"microphones">>;Target=:= <<"broadcasts">> ->
     {silence,alarm,10000,fun(true) -> ok end};
+%% Older builds wish for a setting. Passed on, but nobody here acts on it.
+gossip_topic(<<"wish:session_name">>) -> {wish,promise,infinity,fun session_name/1};
+gossip_topic(<<"wish:response_setting">>) -> {wish,promise,infinity,fun response_wish/1};
 gossip_topic(_) -> undefined.
 
 gossip_event({delivered,#{author := Author,topic := <<"silence:",Target/binary>>}}) -> session({silence,Author,Target});
+gossip_event({delivered,#{topic := <<"wish:",_/binary>>}}) -> ok;
 gossip_event({delivered,_}) -> session(gossip_changed);
 gossip_event(_) -> ok.
 session(Event) -> gen_server:cast(ba_session_scope:ref(ba_session),Event).
@@ -31,6 +35,9 @@ response_setting(#{<<"response_ms">> := Ms,<<"automatic">> := Auto}=V) when map_
 response_setting(#{<<"response_ms">> := Ms,<<"automatic">> := Auto,<<"margin">> := Margin}=V) when map_size(V)=:=3,is_boolean(Auto) ->
     ok=ba_response_setting:valid(Ms),
     ok=ba_response_setting:valid_margin(Margin).
+
+response_wish(#{<<"selection">> := Choice}=V) when map_size(V)=:=1 -> ok=ba_response_setting:valid_selection(Choice);
+response_wish(#{<<"response_ms">> := Ms}=V) when map_size(V)=:=1 -> ok=ba_response_setting:valid(Ms).
 
 %% A grant holder writes a setting as a Session record. Gossip stores it a
 %% moment later, so this Device reads its own latest write until gossip holds

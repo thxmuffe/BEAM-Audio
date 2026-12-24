@@ -915,8 +915,10 @@ struct Engine {
                 if (now - knob_read_ns >= 1000000000) knob = shell.output_knob(), output_details = shell.output_details(), knob_read_ns = now;
                 if (knob.volume >= 0) {
                     level["volume_pct"] = std::lround(100 * knob.volume);
-                    level["muted"] = int(knob.muted);
-                    if (std::isfinite(knob.gain_db)) level["volume_cdb"] = std::lround(100 * knob.gain_db);
+                    // A virtual driver may ignore the knob: what it does to the sound is unknown.
+                    const bool obeyed = !output_details.is_object() || output_details.value("kind", "") != "virtual";
+                    if (obeyed) level["muted"] = int(knob.muted);
+                    if (obeyed && std::isfinite(knob.gain_db)) level["volume_cdb"] = std::lround(100 * knob.gain_db);
                 }
                 if (const float peak = shell.endpoint_peak(); peak >= 0)
                     level["endpoint_peak_db"] = std::max(-96.0, std::round(2000 * std::log10(std::max(double(peak), 1e-6))) / 100);

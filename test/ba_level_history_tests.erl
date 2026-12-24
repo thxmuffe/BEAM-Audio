@@ -6,8 +6,9 @@ range_test() ->
         output => #{name => <<"Speakers (Realtek(R) Audio)">>,kind => <<"speakers">>,enhancements => 1,effects => [<<"loudness equalizer">>]}},
     %% Only the speaker has a mix and an output.
     In=maps:with([peak_db,rms_db,meter_age_ms],M),
+    Queues=#{<<"chat">> => 0,<<"session">> => 0,<<"stream">> => 1234,<<"graph">> => 0,<<"playback">> => 0},
     L=#{speaker => M,broadcast => In,microphone => In},
-    H=lists:foldl(fun(N,A) -> ba_level_history:append(A,N,L,#{delay_ms => 57,response_ms => 941}) end,ba_level_history:new(),lists:seq(1,51)),
+    H=lists:foldl(fun(N,A) -> ba_level_history:append(A,N,L,#{delay_ms => 57,response_ms => 941,queues => Queues}) end,ba_level_history:new(),lists:seq(1,51)),
     Q=#{<<"read">> => <<"levels">>,<<"from_ms">> => 2,<<"to_ms">> => 50},
     ok=ba_inspection:valid_read(Q),
     P=ba_level_history:page(H,2,50),
@@ -17,6 +18,7 @@ range_test() ->
     ?assertEqual(lists:seq(2,49),[T || #{<<"at_ms">> := T} <- Rows]),
     ?assertMatch(#{<<"levels">> := #{<<"speaker">> := #{<<"limit_cdb">> := -31,<<"volume_cdb">> := -4105,<<"endpoint_peak_db">> := -12.34,<<"output_ms">> := 700}}},hd(Rows)),
     ?assertMatch(#{<<"timing">> := #{<<"delay_ms">> := 57,<<"response_ms">> := 941}},hd(Rows)),
+    ?assertMatch(#{<<"queues">> := Queues},hd(Rows)),
     ok=ba_level_history:validate(P#{<<"samples">> := [maps:remove(<<"timing">>,R) || R <- maps:get(<<"samples">>,P)]},2,50),
     Timed=fun(Timing) -> ba_level_history:validate(P#{<<"samples">> := [R#{<<"timing">> := Timing} || R <- maps:get(<<"samples">>,P)]},2,50) end,
     ok=Timed(#{<<"measured_by_a_newer_build">> => 1}),
