@@ -2,10 +2,26 @@
 %% --until: joined, settled, playing or silent. The graph is the JSON the Device API
 %% returns (published state only); each check names the Devices that fail it.
 -module(ba_cli_graph).
--export([checks/3]).
+-export([checks/3,coverage/2]).
 -define(LISTENED_MS,1000).    % consecutive audio that counts as having listened
 -define(RETRY_SHARE,0.01).    % packet re-requests per received packet
 -define(LOSS_SHARE,0.01).     % late packets, and missing frames, per received packet
+
+%% Even a complete set of known reports may omit an undiscovered Device.
+coverage(#{<<"devices">> := Devices,<<"coverage">> := Coverage}=Graph,Expect) ->
+    Missing=maps:get(<<"missing">>,Coverage),
+    Count=map_size(Devices),
+    Known=Count+length(Missing),
+    Expected=case Expect of undefined -> Known;_ -> Expect end,
+    Complete=Count>0 andalso Missing=:=[] andalso Count=:=Expected,
+    NoCounters=lists:sort([Id || {Id,R} <- maps:to_list(Devices),
+        not is_map_key(<<"speakers">>,maps:get(<<"audio">>,R,#{}))]),
+    NoMeter=lists:sort([Id || {Id,#{<<"audio">> := A}} <- maps:to_list(Devices),
+        maps:get(<<"speakers">>,A,[])=/=[],speaker_peak(A)=:=undefined]),
+    Graph#{<<"coverage">> := Coverage#{<<"without_speaker_counters">> => NoCounters,
+        <<"active_without_speaker_meter">> => NoMeter,<<"expected">> => Expected,<<"known">> => Known,
+        <<"complete">> => Complete,<<"missing_count">> => max(length(Missing),Expected-Count),
+        <<"expected_supplied">> => Expect=/=undefined}}.
 
 %% Context: monitor, the collecting Device (it plays nothing); expect, the
 %% number of Devices, or undefined for those present.
@@ -77,15 +93,23 @@ describe(Expected,Heard) ->
     lists:join("; ",[fmt("still lists ~b Device(s) that are not on air",[length(Extra)]) || Extra=/=[]]++
                     [fmt("does not list ~b on air",[length(Missing)]) || Missing=/=[]]).
 
+speaker_peak(A) ->
+    Meter=maps:get(<<"speaker">>,maps:get(<<"levels">>,A,#{}),#{}),
+    case maps:get(<<"meter_age_ms">>,Meter,0) of
+        Age when Age>=0,Age=<1000 -> maps:get(<<"peak_db">>,Meter,undefined);
+        _ -> undefined
+    end.
+
 listened(R) ->
     A=maps:get(<<"audio">>,R,#{}),
     Speakers=maps:get(<<"speakers">>,A,[]),
     Sum=fun(K) -> lists:sum([maps:get(K,S,0) || S <- Speakers]) end,
-    Peak=maps:get(<<"peak_db">>,maps:get(<<"speaker">>,maps:get(<<"levels">>,A,#{}),#{}),-120),
+    Peak=speaker_peak(A),
     Longest=lists:max([0|[maps:get(<<"longest_run_ms">>,S,0) || S <- Speakers]]),
     if
-        not is_map_key(<<"audio">>,R) -> <<"no audio counters">>;
+        not is_map_key(<<"speakers">>,A) -> <<"no audio counters">>;
         Speakers=:=[] -> <<"no accepted audio">>;
+        Peak=:=undefined -> <<"no fresh speaker meter">>;
         Peak=<-90 -> <<"no tone measured at the native output">>;
         Longest<?LISTENED_MS -> fmt("no ~b ms of consecutive audio",[?LISTENED_MS]);
         true ->

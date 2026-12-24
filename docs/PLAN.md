@@ -2,6 +2,61 @@
 
 ## Phase 6
 
+### Stabilise playback first
+
+1. **Explain one quiet speaker.** Use one source and two listeners. Compare
+   the same stream positions before, during and after calibration, including
+   failure and cancellation. Check source level before and after gain, decoded
+   level, mix gain, final output meter, mute, selected route and callback gaps.
+   Record which change caused each gain adjustment. Verify audible output
+   separately. Unaligned meter snapshots cannot establish attenuation.
+   Then add a second source and remove it. Check whether the surviving
+   stream changes level, delay or loss, and whether saved settings return.
+2. **Keep a local timeline.** Reuse native meters and counters. Keep compact
+   timestamped peak/RMS summaries and state changes per Device and stream
+   throughout the Session. Bound memory by aggregating older intervals and
+   preserve peaks and discontinuities. No recordings. Collect across Devices
+   on demand through the CLI, using low-priority, rate-limited transfers.
+   No periodic diagnostic traffic. Check overhead with collection on and off.
+3. **Measure continuity under load.** Separate primary changes
+   (`primary_changes`) from individual packets rescued by a standby
+   (`standby_recovered`). Count attempted promotions, successes before the
+   playback deadline, failures, recovery time and audible gaps. Report raw
+   packet loss, retries, late arrivals and missing output frames separately.
+   Target zero loss in clean tests. Inject loss separately to verify recovery.
+4. **Measure before tuning.** Repeat with one and multiple simultaneous
+   sources, direct paths and increasing relay depth in large Sessions.
+   Compare per-stream median and p95 capture-to-playback delay, scheduling
+   error, bandwidth and loss. Separate network, relay queue, buffering and
+   hardware delay. Compare like-for-like latency at the same audio quality.
+   Time join to first live neighbour and first audio. Remove many neighbours
+   together, both gracefully and abruptly. Measure time to replace dead
+   neighbours and restore playback. Prioritise slow recovery before faster joins.
+5. **Idle playback proposal.** After five continuous minutes below a tested
+   silence threshold on all subscribed sources, close the speaker and release
+   subscriptions. Keep the Session connected. Signal resumed activity over
+   existing control paths without requiring another On Air action. Restore
+   only previously interested listeners. Respect manual stops and mute.
+   Test background battery use, quiet passages, first audio after wake,
+   idle sender traffic and continued forwarding for downstream listeners.
+
+### Measurement work after the first level history
+
+- Verify report and meter coverage against a known roster at 16, 100 and
+  204 Devices plus an Inspector. Measure collection overhead and retries.
+  Consider property selection and short renewable leases for large graphs.
+- Keep bounded runtime records for every join attempt and leave, first
+  reach of 50% and 100% of the neighbour target, target and actual counts,
+  and observed disconnects. A process crash loses its own in-memory history.
+- Correlate receipt of control messages with actions, subscriptions, stream
+  builder decisions, optimisation triggers, thresholds, observed values,
+  adjustment strength and continuity counters. Avoid full gossip capture.
+- Measure source activation to first output per listener for broadcast and
+  microphone (goal 1–5 seconds). Check level changes across Devices.
+  Report unknowns separately from failures and chart exported data offline.
+
+### Release checks
+
 The public Linux publish job passed. Verify the bundled UI on a VM.
 Keep product plans for outgoing input levels and local feedback protection
 in the product repository. No Session-wide volume protocol is planned.

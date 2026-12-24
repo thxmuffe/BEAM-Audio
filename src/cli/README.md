@@ -757,6 +757,7 @@ beamaudio monitor streams sender --wait 2s      # collect through an existing De
 beamaudio graph > graph.json                 # the running Monitor, or --devicename
 beamaudio graph --wait 5 > graph.json         # collect for five seconds, return available reports
 beamaudio graph --until playing --wait 60s --expect 17
+beamaudio graph --watch --expect 205 --wait 30s > graph.json
 ```
 
 `--streams` projects the Session graph into rows containing `provider`,
@@ -768,9 +769,20 @@ state (its neighbours and direct paths, audio counters and clock) and the
 answers are merged into one graph. Without `--until`, collection waits the
 full `--wait` duration (default 10 s, maximum 120 s), then returns what arrived,
 even if coverage is incomplete. A bare number means seconds; `500ms` also works.
-`coverage.missing` lists known Devices whose reports did not arrive; an
-incomplete collection still exits successfully. `coverage.silent` says, for each
-of them, how many seconds ago this Device last heard its connection
+With `--expect`, a one-shot or watched graph still prints the data but exits
+1 if incomplete. Count the collecting Device once, e.g. 200 cloud Devices,
+four home Devices and a separate Inspector make 205. Without an explicit
+count a one-shot graph remains best effort. A watch waits for coverage or
+its deadline. `coverage.complete` checks received reports against known IDs
+and the requested count. A count cannot verify identities of undiscovered
+Devices, simultaneous sampling or playback. `missing_count` includes the
+shortfall even before IDs are discovered. `missing` lists known missing IDs.
+`without_speaker_counters` includes audio-less observers and Devices with
+unavailable counters. `active_without_speaker_meter` lists reporting Devices
+with speaker streams but no fresh output peak at report time. A missing
+meter is unknown, even when all reports arrived.
+`coverage.silent` says, for each missing Device,
+how many seconds ago this Device last heard its connection
 (`connection_s`) and a message it signed (`messages_s`); null means never. A
 fresh connection with old messages: the Device runs but does not answer.
 
@@ -931,8 +943,7 @@ the latest readings, including full Device IDs. `--json` also emits the first
 Session in its existing format and adds a `sessions` array for multiple
 Sessions. Colours can be disabled with `NO_COLOR=1`.
 
-Meters come only with each collected graph: every Device reports its own in
-its graph report; levels are never gossiped. Peak levels appear in dBFS in the
+Each Device reports its current meters in collected graphs. Meter history is read separately on demand. Peak levels appear in dBFS in the
 Mic, Speaker, and On air columns when they fit. The Delay column shows a
 Device's mean delay only while it asks for a higher Response time (see
 [Session time](../../docs/DESIGN.md)). A tilde marks older reports and a
@@ -982,6 +993,38 @@ Meters describe samples at a stage of the audio path. Use `meter_age_ms` and
 `meter_stage` with `peak_db` and `rms_db` to judge freshness and where the level
 was measured. Transport counters and meters cannot confirm audible playback
 or physical speaker alignment.
+
+## Inspect level history
+
+Use an updated local runtime and target. Strict permits diagnostics, Device
+state and level history, while log downloads still require approval.
+Custom Inspect policy applies to all these reads.
+
+```sh
+beamaudio inspect levels --devicename Kitchen
+beamaudio inspect levels --deviceid ABCD > levels.jsonl
+beamaudio inspect levels --deviceid ABCD --from-ms 1798065600000 --to-ms 1798065660000 > range.jsonl
+jq -c '.device as $d | .samples[] | .at_ms as $t | .levels | to_entries[] | {device:$d,at_ms:$t,source:.key} + .value' range.jsonl > meters.jsonl
+```
+
+Omit the Device ID to inspect the local origin. A remote ID can be a unique
+hex prefix. Bounds are inclusive Unix milliseconds, defaulting to the last
+minute. The CLI streams one JSON line per page of up to 48 samples, in time
+order. Check exit status and final `more: false` before using the export.
+`history_id` changes on observer restart. `oldest_ms`, `latest_ms`, `dropped`
+and `truncated` describe retention and whether rollover cut into a requested
+page. Missing earlier history before startup cannot be reconstructed.
+
+Each Session observer keeps its last 96,000 native replies in memory only.
+Normal sampling is about 2–4 Hz while the engine responds. No extra polls,
+audio samples, periodic uploads or disk writes. Each row gives the Device's
+UTC observation time and available speaker, broadcast and microphone meters.
+Peak and RMS are dBFS. Subtract `meter_age_ms` from `at_ms` for the approximate
+measurement time. Speaker `mix_gain_cdb` and `limit_cdb`, when available, are
+hundredths of a dB. The latter is the deepest limiter reduction since the
+previous native read. Empty levels mean no meter was available. A gap can
+mean the engine stopped responding. These snapshots cannot prove continuous
+or physically audible output. The speaker meter measures the combined mix.
 
 ## List Session Devices
 

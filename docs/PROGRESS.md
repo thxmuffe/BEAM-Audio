@@ -1,5 +1,24 @@
 # Current implementation and validation
 
+## Rolling levels and graph coverage
+
+The Session observer retains up to 96,000 level replies. Inspect reads
+bounded time ranges on demand. The CLI exports JSON Lines and checks
+expected report counts separately from speaker meter availability.
+Compiled and checked CLI help. 37 focused EUnit tests passed. A synthetic
+three-meter table used about 22 MiB at capacity on the development Mac.
+Live remote collection, physical output, sampling rate under load, and
+large Session coverage still need verification.
+
+## Playback investigation
+
+A receiving Mac logged a roughly 62-second speaker callback gap around
+an incomplete calibration. After restart the clock was synchronised and
+callbacks advanced without new missing frames over a 14-second sample.
+The user still reported silence. The output meter showed signal, but
+physical playback and the cause of the gap remain unverified. The next
+check is a time-aligned level comparison in the Phase 6 plan.
+
 ## Rolling Linux runtime
 
 Linux builds independently on main pushes and publishes the bundled runtime
@@ -221,7 +240,7 @@ Approve for me, Trust everyone and Inspect of another Device stay in BEAM
 Audio without restrictions (owner's decision). A first version that required
 an AVOIN module for them was removed before any commit.
 
-Strict (`tight`) now asks for the microphone, Inspect, location and
+Strict now asks for the microphone, log downloads, location and
 processing, and refuses requests to give rights or ban and requests to change
 settings. A Device already saved as Strict follows the new meaning when it
 starts. AVOIN's Basic UI hides the settings link and the preset choice.

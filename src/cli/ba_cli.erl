@@ -162,6 +162,9 @@ spec(Root) ->
           arguments => [#{name => onair,long => "-onair",type => {atom,[true,false]},required => true}],
           handler => fun(A) -> emit(control(A)) end},
       "inspect" => Inspect#{commands => #{
+          "levels" => Device(fun inspect_levels/1,[
+              #{name => from_ms,long => "-from-ms",type => {integer,[{min,0}]},help => "Inclusive UTC milliseconds (default last minute)."},
+              #{name => to_ms,long => "-to-ms",type => {integer,[{min,0}]},help => "Inclusive UTC milliseconds (default now)."}]),
           "logs" => Device(fun download_log/1,
               [#{name => output,long => "-output",type => string,required => true},
                #{name => log,long => "-log",type => string,default => "runtime.log"},
@@ -463,6 +466,36 @@ poll(N,Previous) ->
         _ -> #{<<"endpoint">> => false}
     end.
 predicate(P,V) -> V#{<<"satisfied">> => maps:get(list_to_binary(P),V,false)}.
+%% One JSON object per page. Never hold an entire remote history in the CLI.
+inspect_levels(A) ->
+    Name=inspect_origin(A),
+    Id=case maps:find(deviceid,A) of
+        {ok,Text} -> inspect_id(Name,Text);
+        error -> maps:get(<<"device">>,request(Name,#{<<"method">> => <<"snapshot">>}))
+    end,
+    To=maps:get(to_ms,A,erlang:system_time(millisecond)),
+    From=maps:get(from_ms,A,max(0,To-60000)),
+    From=<To orelse fail(2,<<"--from-ms must not exceed --to-ms.">>),
+    level_pages(Name,Id,From,To,undefined).
+
+level_pages(Name,Id,From,To,Previous) ->
+    Query=#{<<"method">> => <<"inspect">>,<<"device">> => Id,<<"from_ms">> => From,<<"to_ms">> => To},
+    case request(Name,Query) of
+        #{<<"error">> := null,<<"result">> := #{<<"samples">> := Rows,<<"more">> := More}=Page} ->
+            ok=ba_level_history:validate(Page,From,To),
+            History=maps:get(<<"history_id">>,Page),
+            Truncated=maps:get(<<"dropped">>,Page)>0 andalso maps:get(<<"oldest_ms">>,Page)>From,
+            Previous=:=undefined orelse (Previous=:=History andalso not Truncated) orelse
+                fail(1,<<"Level history restarted or rolled past the requested range during download.">>),
+            emit(Page#{<<"truncated">> => Truncated,<<"device">> => Id,<<"from_ms">> => From,<<"to_ms">> => To}),
+            case More of
+                true -> level_pages(Name,Id,maps:get(<<"at_ms">>,lists:last(Rows))+1,To,History);
+                false -> ok
+            end;
+        #{<<"error">> := Error} when Error=/=null -> fail(1,Error);
+        _ -> fail(1,<<"Device did not return level history. Check both runtime versions.">>)
+    end.
+
 inspect_device(A) ->
     Name=inspect_origin(A),
     State=maps:get(state,A,false),

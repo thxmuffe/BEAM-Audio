@@ -10,7 +10,7 @@ chunk_size() -> ?MAX.
 %% remain available without Inspect consent.
 capabilities(false,_) -> {ok,ba_session_device_handler:capabilities(false)};
 capabilities(true,Requester) ->
-    case ba_requests:approve(inspect,Requester) of
+    case diagnostic_access(Requester) of
         ok when Requester=:=<<"local">> -> {ok,ba_session_device_handler:capabilities(true)};
         ok ->
             Caps=ba_session_device_handler:capabilities(true),
@@ -25,7 +25,7 @@ capabilities(true,Requester) ->
 %% A bounded, allowlisted view of this Device, not the requester's snapshot.
 %% Never include saved invitations, contacts, settings, credentials or workers.
 state(Requester) ->
-    case ba_requests:approve(inspect,Requester) of
+    case diagnostic_access(Requester) of
         ok ->
             S=ba_device_state:snapshot(),
             View=#{device => maps:get(device,S),device_name => maps:get(device_name,S),
@@ -100,17 +100,36 @@ reply(Data,Offset,Size,Version) ->
     {ok,#{<<"data">> => base64:encode(Data),<<"next">> => Next,<<"size">> => Size,
           <<"version">> => Version,<<"eof">> => Next>=Size}}.
 
+%% Strict permits diagnostic reads. Log files still use the full Inspect gate.
+diagnostic_access(Requester) ->
+    case ba_device_config:snapshot() of
+        #{preset := strict} -> ok;
+        _ -> ba_requests:approve(inspect,Requester)
+    end.
+
 %% ---- Reads of this Device by another (ba_reads carries them) ----
+valid_read(#{<<"read">> := <<"levels">>,<<"from_ms">> := F,<<"to_ms">> := T}=R) when map_size(R)=:=3 ->
+    true=uint(F) andalso uint(T) andalso F=<T,ok;
 valid_read(#{<<"read">> := <<"state">>}=R) when map_size(R)=:=1 -> ok;
 valid_read(#{<<"read">> := <<"capabilities">>,<<"metrics">> := M}=R) when is_boolean(M),map_size(R)=:=2 -> ok;
 valid_read(#{<<"read">> := <<"inspect">>}=R) -> validate_request(maps:remove(<<"read">>,R)).
 
+answer_read(#{<<"read">> := <<"levels">>,<<"from_ms">> := F,<<"to_ms">> := T}=Read,Peer) ->
+    ok=valid_read(Read),
+    case diagnostic_access(Peer) of
+        ok ->
+            try gen_server:call(ba_session_scope:ref(ba_audio_observer),{level_history,F,T},1000)
+            catch exit:_ -> {error,unavailable} end;
+        Error -> Error
+    end;
 answer_read(#{<<"read">> := <<"state">>},Peer) -> state(Peer);
 answer_read(#{<<"read">> := <<"capabilities">>,<<"metrics">> := Metrics},Peer) -> capabilities(Metrics,Peer);
 answer_read(#{<<"read">> := <<"inspect">>}=Read,Peer) -> read(maps:remove(<<"read">>,Read),Peer).
 
 %% The requester checks what came back as the old link protocol did.
 check_reply(_,#{<<"error">> := Reason}) -> true=?MODULE:error(Reason),{error,binary_to_existing_atom(Reason)};
+check_reply(#{<<"read">> := <<"levels">>,<<"from_ms">> := F,<<"to_ms">> := T},#{<<"ok">> := V}) ->
+    ok=ba_level_history:validate(V,F,T),{ok,V};
 check_reply(#{<<"read">> := <<"state">>},#{<<"ok">> := V}) -> ok=validate_state(V),{ok,V};
 check_reply(#{<<"read">> := <<"inspect">>},#{<<"ok">> := V}) -> ok=validate_reply(V),{ok,V};
 check_reply(#{<<"read">> := <<"capabilities">>},#{<<"ok">> := V}) -> ok=valid_capabilities(V),{ok,V}.

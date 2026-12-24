@@ -9,7 +9,9 @@ start_link() -> gen_server:start_link(ba_session_scope:registration(?MODULE),?MO
 
 init([]) ->
     process_flag(trap_exit,true),
-    Owner=ba_session_scope:whereis(ba_session_device_handler), monitor(process,Owner),self() ! sample,{ok,#{owner => Owner}}.
+    Owner=ba_session_scope:whereis(ba_session_device_handler), monitor(process,Owner),self() ! sample,{ok,#{owner => Owner,history => ba_level_history:new()}}.
+handle_call({level_history,From,To},_,#{history := H}=S) ->
+    {reply,{ok,ba_level_history:page(H,From,To)},S};
 handle_call(_,_,S) -> {reply,{error,unsupported},S}.
 handle_cast({refresh_published_state,ba_audio_handler_state},S) ->
     {noreply,read_levels(S)};
@@ -38,7 +40,9 @@ handle_info(Message,#{level_request := {Request,Timer,Engine}}=S) ->
         {reply,{ok,Levels}} when is_map(Levels) ->
             Next=finish_levels(Timer,S),
             case ba_session_scope:whereis(ba_audio_engine) of
-                Engine -> {noreply,Next#{level_snapshot => {Engine,Levels,now_ms()}}};
+                Engine ->
+                    H=ba_level_history:append(maps:get(history,Next),erlang:system_time(millisecond),Levels),
+                    {noreply,Next#{history := H,level_snapshot => {Engine,Levels,now_ms()}}};
                 _ -> {noreply,maps:remove(level_snapshot,Next)}
             end;
         _ -> {noreply,finish_levels(Timer,S)}

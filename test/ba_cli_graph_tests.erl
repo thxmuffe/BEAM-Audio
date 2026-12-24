@@ -54,6 +54,11 @@ playing_needs_open_paths_and_each_listener_playing_test() ->
     Stream=fun(P,L,Open,Held) -> #{<<"provider">> => P,<<"listener">> => L,<<"open">> => Open,<<"held">> => Held} end,
     Playing=G1#{<<"stream_graph">> := #{<<"edges">> => [Stream(<<"a">>,<<"b">>,true,false),Stream(<<"b">>,<<"c">>,true,false)]}},
     ?assertEqual(#{},failed(ba_cli_graph:checks(playing,Playing,#{monitor => <<"m">>}))),
+    NoMeter=device(Playing,<<"c">>,fun(R) -> R#{<<"audio">> := maps:remove(<<"levels">>,maps:get(<<"audio">>,R))} end),
+    ?assertMatch(#{<<"Listeners playing">> := [<<"C: no fresh speaker meter">>]},
+        failed(ba_cli_graph:checks(playing,NoMeter,#{monitor => <<"m">>}))),
+    ?assertMatch(#{<<"coverage">> := #{<<"complete">> := true,<<"active_without_speaker_meter">> := [<<"c">>]}},
+        ba_cli_graph:coverage(NoMeter,4)),
     Held=G1#{<<"stream_graph">> := #{<<"edges">> => [Stream(<<"a">>,<<"b">>,true,false),Stream(<<"b">>,<<"c">>,true,true)]}},
     ?assertEqual(#{<<"Open audio path to every listener">> => [<<"1 on air; 1/2 listeners reached">>,<<"not reached: C">>]},
                  failed(ba_cli_graph:checks(playing,Held,#{monitor => <<"m">>}))),
@@ -91,3 +96,11 @@ parser_test() ->
     ?assertMatch({ok,#{onair := false,devicename := "device-16"},["beamaudio","control"],_},
         argparse:parse(["control","--devicename","device-16","--onair","false"],Spec,#{progname => "beamaudio"})),
     ?assertMatch({error,_},argparse:parse(["monitor","--output","graph","--until","loud"],Spec,#{progname => "beamaudio"})).
+
+coverage_expect_test() ->
+    G=graph([{<<"a">>,<<"b">>,<<"direct">>}]),
+    Check=fun(X,N) -> maps:get(<<"coverage">>,ba_cli_graph:coverage(X,N)) end,
+    ?assertMatch(#{<<"complete">> := true},Check(G,2)),
+    ?assertMatch(#{<<"complete">> := false,<<"missing_count">> := 202},Check(G,204)),
+    ?assertMatch(#{<<"complete">> := false},Check(G,1)),
+    ?assertMatch(#{<<"complete">> := false},Check(G#{<<"coverage">> := #{<<"missing">> => [<<"c">>]}},2)).

@@ -47,6 +47,8 @@ commands() -> [
     {inspect,window,read,<<"Read another Device's capabilities, state or log, under that Device's Inspect policy.">>,
         [{<<"device">>,<<"string">>,required,<<"Device ID (64 hex).">>},
          {<<"state">>,<<"boolean">>,optional,<<"true reads its state.">>},
+         {<<"from_ms">>,<<"integer">>,optional,<<"Read level history from UTC milliseconds, inclusive.">>},
+         {<<"to_ms">>,<<"integer">>,optional,<<"Last UTC millisecond of the level history range.">>},
          {<<"log">>,<<"string">>,optional,<<"A log name to read instead.">>},
          {<<"offset">>,<<"integer">>,optional,<<"Where in the log to start.">>},
          {<<"length">>,<<"integer">>,optional,<<"How much of the log to read.">>},
@@ -105,7 +107,7 @@ commands() -> [
     {auto_accept,window,action,<<"Accept requests without asking.">>,[{<<"enabled">>,<<"boolean">>,required,<<"On or off.">>}]},
     {auto_grant,window,action,<<"Grant privilege requests without asking.">>,[{<<"enabled">>,<<"boolean">>,required,<<"On or off.">>}]},
     {preset,window,action,<<"Apply a settings preset.">>,
-        [{<<"name">>,<<"string">>,required,<<"friendly, tight, advanced, or kept: the settings remembered by keep.">>},
+        [{<<"name">>,<<"string">>,required,<<"friendly, strict, advanced, or kept: the settings remembered by keep.">>},
          {<<"keep">>,<<"boolean">>,optional,<<"Remember the present settings, for a later kept.">>}]},
     {undo,window,action,<<"Undo the last settings change.">>,[]},
     {redo,window,action,<<"Redo the last undone settings change.">>,[]},
@@ -241,6 +243,15 @@ command(audio_diagnostics,#{<<"options">> := Options}=R) ->
 command(audio_diagnostics,_) -> {ok,ba_audio_diagnostics:options()};
 command(set_spatial,R) -> gen_server:call(ba_session_scope:ref(ba_session_device_handler),{set_spatial,R});
 command(calibration_results,_) -> {ok,ba_session_calibration:results()};
+command(inspect,#{<<"device">> := Device,<<"from_ms">> := F,<<"to_ms">> := T}) ->
+    Read=#{<<"read">> => <<"levels">>,<<"from_ms">> => F,<<"to_ms">> => T},
+    ok=ba_inspection:valid_read(Read),
+    {Pub,_}=ba_authentication:identity(),
+    case Device=:=binary:encode_hex(Pub) of
+        true -> ba_inspection:answer_read(Read,<<"local">>);
+        false -> ba_reads:read(Device,Read,8000)
+    end;
+command(inspect,R) when is_map_key(<<"from_ms">>,R);is_map_key(<<"to_ms">>,R) -> {error,invalid_request};
 command(inspect,#{<<"device">> := Device}=R) ->
     {Pub,_}=ba_authentication:identity(),Local=Device=:=binary:encode_hex(Pub),
     case maps:find(<<"log">>,R) of
@@ -329,7 +340,7 @@ command(preset,#{<<"name">> := Name}=R) ->
     Keep=maps:get(<<"keep">>,R,false)=:=true,
     case Name of
         <<"friendly">> -> ba_device_config:preset(friendly,(config_options(R))#{keep => Keep});
-        <<"tight">> -> ba_device_config:preset(tight,(config_options(R))#{keep => Keep});
+        <<"strict">> -> ba_device_config:preset(strict,(config_options(R))#{keep => Keep});
         <<"advanced">> -> ba_device_config:preset(advanced,config_options(R));
         <<"kept">> -> ba_device_config:preset(kept,config_options(R));
         _ -> {error,<<"Unknown preset.">>}
