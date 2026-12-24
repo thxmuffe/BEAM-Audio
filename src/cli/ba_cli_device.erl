@@ -59,7 +59,10 @@ boot() ->
         Public=maps:without([<<"invitation">>],C),
         Config=Public#{root => Root,dir => Dir,startup_error => maps:get(<<"error">>,Startup,null)},
         {ok,_}=supervisor:start_child(ba_device_sup,child_spec(Config)),
-        receive shutdown -> ok end
+        %% Without its Device this runtime would only hold the web port, with no
+        %% record left by which to stop it.
+        Device=monitor(process,ba_device_sup),
+        receive {'DOWN',Device,process,_,_} -> init:stop(1) end
     catch Class:Reason:Stack ->
         %% Do not print launch arguments, credentials or private key material.
         Trace=[{M,F,A,proplists:get_value(line,Info)} || {M,F,A,Info} <- Stack,is_integer(A)],

@@ -314,7 +314,7 @@ new_device(A,Root) ->
     %% Check --timeout before launching: a rejected value must not leave a runtime behind.
     Timeout=timeout(A),
     {Name,Predicate}=launch(A,Root),
-    wait([Name],Predicate,Timeout).
+    wait_launched([Name],Predicate,Timeout).
 %% Start one Device's runtime; it is not ready yet. Returns its name and what to wait for.
 launch(A,Root) ->
     BaseName=one_name(A),Enabled=capabilities(maps:get(enable,A,"")),
@@ -342,7 +342,9 @@ launch(A,Root) ->
         {ok,Assets} ->
             case filelib:is_dir(Assets) andalso filelib:is_regular(filename:join([Root,
                     "builds/webapp/default/lib/ba_device_web/ebin/ba_device_web.app"])) of
-                true -> C0#{web => #{assets => list_to_binary(filename:absname(Assets)),port => maps:get(web_port,A,8766)}};
+                true ->
+                    WebPort=maps:get(web_port,A,8766),ok=free_port(WebPort),
+                    C0#{web => #{assets => list_to_binary(filename:absname(Assets)),port => WebPort}};
                 false -> fail(2,<<"Check --web-assets and build the service: bash src/webapp/build.sh.">>)
             end
     end,
@@ -362,6 +364,12 @@ launch(A,Root) ->
         receive {Port,{exit_status,0}} -> ok;{Port,{exit_status,_}} -> error(runtime_launch_failed) after 5000 -> error(runtime_launch_timeout) end
     catch _:_ -> ba_cli_store:remove(Record),ba_cli_store:remove(filename:join(D,"launch.json")),fail(1,<<"Could not launch Device runtime.">>) end,
     {Name,case Mode of <<"idle">> -> "endpoint";_ -> maps:get(until,A,"admitted") end}.
+free_port(Port) ->
+    case gen_tcp:listen(Port,[{ip,{127,0,0,1}},{reuseaddr,true}]) of
+        {ok,L} -> gen_tcp:close(L);
+        {error,eaddrinuse} -> fail(1,#{error => <<"Another program already uses the web port. Stop it or choose another with --web-port.">>,port => Port});
+        {error,_} -> ok
+    end.
 %% beamaudio devices COUNT: the numbered Devices join the Session of one local
 %% Device (the running Monitor unless --devicename names another) all at once.
 devices(A,Root) ->
@@ -375,7 +383,7 @@ devices(A,Root) ->
             Invitation=maps:get(<<"result">>,request(session_source(A),#{<<"method">> => <<"invitation">>})),
             Join=(maps:with([enable,reception,timeout],A))#{createsession => false,joinsession => binary_to_list(Invitation)},
             Names=[element(1,launch(Join#{devicename => N},Root)) || N <- Start],
-            _=wait(Names,"admitted",timeout(A)),Names
+            _=wait_launched(Names,"admitted",timeout(A)),Names
     end,
     #{devices => maps:get(count,A),started => [list_to_binary(N) || N <- Started],stopped => Stopped}.
 %% On air: on_air from the Monitor if needed, the broadcast on, then a stream
@@ -453,6 +461,10 @@ request(N,Command) ->
     end.
 check_startup(#{<<"managed">> := #{<<"startup_error">> := E}}) when E=/=null -> fail(1,E);
 check_startup(_) -> ok.
+%% A Device has its process record from before its launch. Without one it has
+%% already ended, and there is nothing left to wait for.
+wait_launched(Ns,Predicate,Timeout) ->
+    wait_loop(Ns,Predicate,erlang:monotonic_time(millisecond)+Timeout,maps:from_list([{list_to_binary(N),#{launched => true}} || N <- Ns]),0).
 wait(Ns,Predicate,Timeout) -> wait_loop(Ns,Predicate,erlang:monotonic_time(millisecond)+Timeout,#{},0).
 wait_loop(Ns,P,Until,Previous,Stable) ->
     Views=maps:from_list([{list_to_binary(N),poll(N,maps:get(list_to_binary(N),Previous,#{}))} || N <- Ns]),
@@ -472,8 +484,11 @@ poll(N,Previous) ->
         {ok,R} -> case ba_cli_device:call(R,#{<<"method">> => <<"readiness">>,<<"previous">> => maps:get(<<"progress">>,Previous,#{})}) of
             {ok,#{<<"result">> := V}=Reply} -> check_startup(Reply),
                 case maps:get(<<"failures">>,V,[]) of [] -> V;Fs -> fail(1,#{device => list_to_binary(N),error => Fs}) end;
-            _ -> #{<<"endpoint">> => false}
+            _ -> maps:merge(#{<<"endpoint">> => false},maps:with([launched],Previous))
         end;
+        {error,not_running} when is_map_key(launched,Previous) ->
+            fail(1,#{device => list_to_binary(N),error => <<"The Device ended while starting.">>,
+                     log => list_to_binary(ba_cli_store:log_path(N))});
         _ -> #{<<"endpoint">> => false}
     end.
 predicate(P,V) -> V#{<<"satisfied">> => maps:get(list_to_binary(P),V,false)}.
