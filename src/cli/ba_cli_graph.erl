@@ -18,7 +18,13 @@ coverage(#{<<"devices">> := Devices,<<"coverage">> := Coverage}=Graph,Expect) ->
         not is_map_key(<<"speakers">>,maps:get(<<"audio">>,R,#{}))]),
     NoMeter=lists:sort([Id || {Id,#{<<"audio">> := A}} <- maps:to_list(Devices),
         maps:get(<<"speakers">>,A,[])=/=[],speaker_peak(A)=:=undefined]),
-    Graph#{<<"coverage">> := Coverage#{<<"without_speaker_counters">> => NoCounters,
+    Joins=case maps:find(<<"join_graph">>,Graph) of
+        {ok,J} -> J;
+        error -> ba_join_metrics:from_reports(maps:get(<<"session">>,Graph,null),Devices)
+    end,
+    Measured=[Id || #{<<"device">> := Id} <- maps:get(<<"observations">>,Joins)],
+    Graph#{<<"join_graph">> => Joins,<<"coverage">> := Coverage#{
+        <<"without_join_timing">> => lists:sort(maps:keys(Devices)--Measured),<<"without_speaker_counters">> => NoCounters,
         <<"active_without_speaker_meter">> => NoMeter,<<"expected">> => Expected,<<"known">> => Known,
         <<"complete">> => Complete,<<"missing_count">> => max(length(Missing),Expected-Count),
         <<"expected_supplied">> => Expect=/=undefined}}.

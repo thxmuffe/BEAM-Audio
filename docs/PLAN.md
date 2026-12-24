@@ -45,9 +45,10 @@
 - Verify report and meter coverage against a known roster at 16, 100 and
   204 Devices plus an Inspector. Measure collection overhead and retries.
   Consider property selection and short renewable leases for large graphs.
-- Keep bounded runtime records for every join attempt and leave, first
-  reach of 50% and 100% of the neighbour target, target and actual counts,
-  and observed disconnects. A process crash loses its own in-memory history.
+- Verify join timing against live connected neighbour counts, especially
+  after mass departures and rejoining. Compare overlapping subsets with
+  the whole Session using the same join graph reduction. Correlate delays
+  with timestamped Device actions and level history.
 - Correlate receipt of control messages with actions, subscriptions, stream
   builder decisions, optimisation triggers, thresholds, observed values,
   adjustment strength and continuity counters. Avoid full gossip capture.

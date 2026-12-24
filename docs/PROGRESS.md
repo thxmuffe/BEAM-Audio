@@ -1,5 +1,16 @@
 # Current implementation and validation
 
+## Join timing and connected neighbours
+
+Added a Device-wide rolling log for 10,000 join, neighbour and departure
+events. The current attempt travels with graph reports. Inspect can page
+through retained history. Device and group graphs use the same join
+observations and summary calculation. Level exports include Session ID.
+Compiled and checked CLI help. 48 focused EUnit tests passed, including
+crossings, owner exits, rollover, Session filtering, graph encoding and
+overlapping groups. Live multi-Device timing and collection cost remain
+unverified.
+
 ## Rolling levels and graph coverage
 
 The Session observer retains up to 96,000 level replies. Inspect reads

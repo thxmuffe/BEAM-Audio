@@ -17,5 +17,6 @@ init([]) ->
           #{id => ba_saved_sessions,start => {ba_saved_sessions,start_link,[]}},
           #{id => ba_reception_sup,start => {ba_reception_sup,start_link,[]},type => supervisor,shutdown => infinity},
           #{id => ba_audio_device,start => {ba_audio_device,start_link,[]}},
+          #{id => ba_join_history,start => {ba_join_history,start_link,[]}},
           #{id => ba_sessions_sup,start => {ba_sessions_sup,start_link,[ba_device_api]},type => supervisor,shutdown => infinity},
           #{id => ba_stall,start => {ba_stall,start_link,[]}}]}}.

@@ -162,6 +162,7 @@ spec(Root) ->
           arguments => [#{name => onair,long => "-onair",type => {atom,[true,false]},required => true}],
           handler => fun(A) -> emit(control(A)) end},
       "inspect" => Inspect#{commands => #{
+          "joins" => Device(fun inspect_joins/1,[]),
           "levels" => Device(fun inspect_levels/1,[
               #{name => from_ms,long => "-from-ms",type => {integer,[{min,0}]},help => "Inclusive UTC milliseconds (default last minute)."},
               #{name => to_ms,long => "-to-ms",type => {integer,[{min,0}]},help => "Inclusive UTC milliseconds (default now)."}]),
@@ -467,12 +468,37 @@ poll(N,Previous) ->
     end.
 predicate(P,V) -> V#{<<"satisfied">> => maps:get(list_to_binary(P),V,false)}.
 %% One JSON object per page. Never hold an entire remote history in the CLI.
-inspect_levels(A) ->
+history_target(A) ->
     Name=inspect_origin(A),
     Id=case maps:find(deviceid,A) of
         {ok,Text} -> inspect_id(Name,Text);
         error -> maps:get(<<"device">>,request(Name,#{<<"method">> => <<"snapshot">>}))
     end,
+    {Name,Id}.
+
+inspect_joins(A) ->
+    {Name,Id}=history_target(A),
+    join_pages(Name,Id,9007199254740991,undefined).
+
+join_pages(Name,Id,Before,Previous) ->
+    Query=#{<<"method">> => <<"inspect">>,<<"device">> => Id,<<"joins_before">> => Before},
+    case request(Name,Query) of
+        #{<<"error">> := null,<<"result">> := #{<<"events">> := Rows,<<"more">> := More}=Page} ->
+            ok=ba_join_history:validate(Page,Before),
+            History=maps:get(<<"history_id">>,Page),
+            Previous=:=undefined orelse Previous=:=History orelse fail(1,<<"Join history restarted.">>),
+            Graph=ba_join_metrics:graph([R#{<<"device">> => Id} || R <- Rows]),
+            emit((maps:remove(<<"events">>,Page))#{<<"device">> => Id,<<"join_graph">> => Graph}),
+            case More of
+                true -> join_pages(Name,Id,maps:get(<<"seq">>,lists:last(Rows)),History);
+                false -> ok
+            end;
+        #{<<"error">> := Error} when Error=/=null -> fail(1,Error);
+        _ -> fail(1,<<"Device did not return join history. Check both runtime versions.">>)
+    end.
+
+inspect_levels(A) ->
+    {Name,Id}=history_target(A),
     To=maps:get(to_ms,A,erlang:system_time(millisecond)),
     From=maps:get(from_ms,A,max(0,To-60000)),
     From=<To orelse fail(2,<<"--from-ms must not exceed --to-ms.">>),
@@ -481,13 +507,14 @@ inspect_levels(A) ->
 level_pages(Name,Id,From,To,Previous) ->
     Query=#{<<"method">> => <<"inspect">>,<<"device">> => Id,<<"from_ms">> => From,<<"to_ms">> => To},
     case request(Name,Query) of
-        #{<<"error">> := null,<<"result">> := #{<<"samples">> := Rows,<<"more">> := More}=Page} ->
+        #{<<"error">> := null,<<"result">> := #{<<"samples">> := Rows,<<"more">> := More}=Page}=Reply ->
             ok=ba_level_history:validate(Page,From,To),
             History=maps:get(<<"history_id">>,Page),
             Truncated=maps:get(<<"dropped">>,Page)>0 andalso maps:get(<<"oldest_ms">>,Page)>From,
             Previous=:=undefined orelse (Previous=:=History andalso not Truncated) orelse
                 fail(1,<<"Level history restarted or rolled past the requested range during download.">>),
-            emit(Page#{<<"truncated">> => Truncated,<<"device">> => Id,<<"from_ms">> => From,<<"to_ms">> => To}),
+            emit(Page#{<<"session">> => maps:get(<<"session_id">>,Reply,null),
+                        <<"truncated">> => Truncated,<<"device">> => Id,<<"from_ms">> => From,<<"to_ms">> => To}),
             case More of
                 true -> level_pages(Name,Id,maps:get(<<"at_ms">>,lists:last(Rows))+1,To,History);
                 false -> ok

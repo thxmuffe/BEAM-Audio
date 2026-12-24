@@ -47,6 +47,7 @@ commands() -> [
     {inspect,window,read,<<"Read another Device's capabilities, state or log, under that Device's Inspect policy.">>,
         [{<<"device">>,<<"string">>,required,<<"Device ID (64 hex).">>},
          {<<"state">>,<<"boolean">>,optional,<<"true reads its state.">>},
+         {<<"joins_before">>,<<"integer">>,optional,<<"Join events before this sequence number, newest first.">>},
          {<<"from_ms">>,<<"integer">>,optional,<<"Read level history from UTC milliseconds, inclusive.">>},
          {<<"to_ms">>,<<"integer">>,optional,<<"Last UTC millisecond of the level history range.">>},
          {<<"log">>,<<"string">>,optional,<<"A log name to read instead.">>},
@@ -243,14 +244,10 @@ command(audio_diagnostics,#{<<"options">> := Options}=R) ->
 command(audio_diagnostics,_) -> {ok,ba_audio_diagnostics:options()};
 command(set_spatial,R) -> gen_server:call(ba_session_scope:ref(ba_session_device_handler),{set_spatial,R});
 command(calibration_results,_) -> {ok,ba_session_calibration:results()};
+command(inspect,#{<<"device">> := Device,<<"joins_before">> := B}) ->
+    inspect_history(Device,#{<<"read">> => <<"joins">>,<<"before">> => B});
 command(inspect,#{<<"device">> := Device,<<"from_ms">> := F,<<"to_ms">> := T}) ->
-    Read=#{<<"read">> => <<"levels">>,<<"from_ms">> => F,<<"to_ms">> => T},
-    ok=ba_inspection:valid_read(Read),
-    {Pub,_}=ba_authentication:identity(),
-    case Device=:=binary:encode_hex(Pub) of
-        true -> ba_inspection:answer_read(Read,<<"local">>);
-        false -> ba_reads:read(Device,Read,8000)
-    end;
+    inspect_history(Device,#{<<"read">> => <<"levels">>,<<"from_ms">> => F,<<"to_ms">> => T});
 command(inspect,R) when is_map_key(<<"from_ms">>,R);is_map_key(<<"to_ms">>,R) -> {error,invalid_request};
 command(inspect,#{<<"device">> := Device}=R) ->
     {Pub,_}=ba_authentication:identity(),Local=Device=:=binary:encode_hex(Pub),
@@ -522,3 +519,11 @@ flowing(_,_) -> false.
 
 readiness(S,Previous) ->
     View=readiness(S),View#{'audio-flowing' => flowing(View,Previous)}.
+
+inspect_history(Device,Read) ->
+    ok=ba_inspection:valid_read(Read),
+    {Pub,_}=ba_authentication:identity(),
+    case Device=:=binary:encode_hex(Pub) of
+        true -> ba_inspection:answer_read(Read,<<"local">>);
+        false -> ba_reads:read(Device,Read,8000)
+    end.

@@ -348,8 +348,10 @@ media_fields() ->
 
 %% Collected measurements travel with the node, newest first.
 measurements() ->
-    maps:from_list([{atom_to_binary(Name),[wire(E) || E <- History]} ||
-        {Name,History} <- maps:to_list(ba_stream_host:published_measurements())]).
+    Audio=maps:from_list([{atom_to_binary(Name),[wire(E) || E <- History]} ||
+        {Name,History} <- maps:to_list(ba_stream_host:published_measurements())]),
+    Combined=maps:merge(Audio,ba_join_history:measurements()),
+    case map_size(Combined)=<8 of true -> Combined;false -> Audio end.
 
 %% Current playback and capture counters with this Device's meters. The
 %% engine pushes the counters every second; nothing here asks the engine.
@@ -409,7 +411,7 @@ graph(Session,Snapshots) ->
                     || {{A,B},Reports} <- lists:sort(maps:to_list(Neighbours))],
     StreamEdges=[stream_edge(Key,Endpoints) || {Key,Endpoints} <- lists:sort(maps:to_list(Media))],
     Nodes=maps:keys(Devices),
-    #{session => Session,devices => Devices,
+    #{session => Session,devices => Devices,join_graph => ba_join_metrics:from_reports(Session,Devices),
       neighbour_graph => #{nodes => lists:usort(Nodes++[D || {A,B} <- maps:keys(Neighbours),D <- [A,B]]),
                            edges => NeighbourEdges},
       stream_graph => #{nodes => lists:usort(Nodes++[D || {A,B,_} <- maps:keys(Media),D <- [A,B]]),

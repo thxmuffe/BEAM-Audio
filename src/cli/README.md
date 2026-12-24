@@ -994,6 +994,54 @@ Meters describe samples at a stage of the audio path. Use `meter_age_ms` and
 was measured. Transport counters and meters cannot confirm audible playback
 or physical speaker alignment.
 
+## Join timing and connected neighbours
+
+```sh
+beamaudio graph --watch --expect 205 --wait 30s > graph.json
+jq '{coverage, summary: .join_graph.summary}' graph.json
+jq '.join_graph.observations[] | select(.count < .target)' graph.json
+beamaudio inspect joins --deviceid ABCD > joins.jsonl
+beamaudio inspect joins --devicename Kitchen
+jq -s '[.[].join_graph.observations[]] | sort_by(.seq)' joins.jsonl
+```
+
+The graph carries the latest join observation per reporting Device. Check
+`coverage.missing`, `missing_count` and `without_join_timing` first. The last
+list includes older Devices that reported without join measurements. A
+missing Device contributes no timing. No extra collection runs in the
+background. The latest values use the existing timestamped measurements
+in graph reports. History travels only on request.
+
+Inspect returns one JSON line per page of up to 48 events, newest pages
+first. The local read covers all Sessions on that Device. A remote read
+covers only the shared Session under its diagnostic access policy. Each
+attempt starts at a validated create, join or automatic restore, before
+starting its runtime. The timer excludes invitation entry and tab creation.
+Inspect includes connected neighbour changes, leaves, disconnects, failed
+starts, ended Sessions and unexpected runtime or join owner exits. A
+terminal observation sets the count to zero. The last 10,000 events on
+the Device roll in memory across Session closures. Check `rolled` for
+eviction and `more` for pagination. A Device runtime restart loses this
+history. An observer cannot recover a crashed machine's memory.
+
+Both forms return `join_graph` with `observations` and a `summary`.
+Correlate by `session`, `device`, `started_ms` and `attempt`. Within an
+attempt, `seq` orders observations. `at_ms` is the event's Unix time in
+milliseconds, not the collector's receive time. Compare it with level
+history for that Device and Session, accounting for clock uncertainty.
+`elapsed_ms`, `half_ms` and `full_ms` use the Device's monotonic clock.
+The first crossings of 50% and 100% of the configured target persist
+through later losses. Only accepted neighbours with working paths count.
+A target of seven means four and seven, even in a smaller Session.
+An unreached milestone is null. A falling count does not reset a timer.
+
+Use `ba_join_metrics:graph/1` with observations or whole join graphs.
+It keeps overlapping observations once, then uses the latest observation
+per attempt for the summary. Each page summarises only its own contents.
+Combine the graphs before calculating totals across pages. Timing summaries
+give count, missing, sum, mean and maximum. Missing milestones contribute
+no duration. Compare `at_target` with `attempts` for live coverage.
+
 ## Inspect level history
 
 Use an updated local runtime and target. Strict permits diagnostics, Device
@@ -1004,7 +1052,7 @@ Custom Inspect policy applies to all these reads.
 beamaudio inspect levels --devicename Kitchen
 beamaudio inspect levels --deviceid ABCD > levels.jsonl
 beamaudio inspect levels --deviceid ABCD --from-ms 1798065600000 --to-ms 1798065660000 > range.jsonl
-jq -c '.device as $d | .samples[] | .at_ms as $t | .levels | to_entries[] | {device:$d,at_ms:$t,source:.key} + .value' range.jsonl > meters.jsonl
+jq -c '.session as $s | .device as $d | .samples[] | .at_ms as $t | .levels | to_entries[] | {session:$s,device:$d,at_ms:$t,source:.key} + .value' range.jsonl > meters.jsonl
 ```
 
 Omit the Device ID to inspect the local origin. A remote ID can be a unique

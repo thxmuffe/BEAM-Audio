@@ -105,6 +105,7 @@ on_call({start,Input},_,#{state := idle}=S) ->
     case valid(Config) of
         false -> {reply,{error,invalid_session_config},S};
         true ->
+            ba_join_history:started(maps:get(mode,Config)),
             Saved=description(Config),
             ok=ba_device_store:save(session_connection,Saved),
             {Result,Next}=activate(Config,S#{remembered := Saved}),
@@ -126,7 +127,7 @@ on_call(leave,_,#{remembered := Saved}=S) ->
 on_call(disconnect,_,S) ->
     %% App/transport closure keeps the intent to return: the Session stays among the
     %% Sessions to open at the next start (open_sessions).
-    {reply,ok,(stop(S))#{returning => true}};
+    {reply,ok,(stop(S,disconnect))#{returning => true}};
 on_call({forget_session,Session},_,S) ->
     Next=case maps:get(remembered,S,undefined) of
         #{session := Session} -> forget(stop(S));
@@ -157,7 +158,7 @@ on_info(cleanup,S) ->
     %% Recreate local workers before restoring saved participation or ownership.
     ba_session_scope:unset_env(session_membership),
     restore_saved(stop(S));
-on_info({'DOWN',Ref,process,_,_},#{monitor := Ref}=S) -> {noreply,stop(S)};
+on_info({'DOWN',Ref,process,_,_},#{monitor := Ref}=S) -> {noreply,stop(S,runtime_down)};
 on_info(_,S) -> {noreply,S}.
 restore_saved(#{remembered := #{config := Config}=Saved}=S) ->
     case ba_saved_sessions:forgotten(maps:get(session,Saved,undefined)) of
@@ -169,12 +170,16 @@ restore(Config,S) ->
     case maps:get(mode,Config) of
         create -> {noreply,S#{connection_state := failed}};
         _ -> case valid(Config) of
-            true -> {_,Next}=activate(Config,S),{noreply,Next};
+            true -> ba_join_history:started(restore),{_,Next}=activate(Config,S),{noreply,Next};
             false -> {noreply,S#{connection_state := failed}}
         end
     end.
-stop(S) ->
-    [publish(S#{state := leaving}) || maps:get(state,S)=:=active],
+stop(S) -> stop(S,leave).
+stop(S,Reason) ->
+    case maps:get(state,S) of
+        active -> ba_join_history:ended(Reason),publish(S#{state := leaving});
+        _ -> ok
+    end,
     case maps:find(monitor,S) of {ok,Ref} -> demonitor(Ref,[flush]);error -> ok end,
     %% Hand the departure promise to the direct paths before stopping them.
     case ba_session_scope:whereis(ba_gossip) of
@@ -201,7 +206,7 @@ activate(Config,S) ->
     case Result of
         {ok,Pid} -> {ok,set_broadcast(wanted_elsewhere(),S#{state := active,pid => Pid,monitor => monitor(process,Pid),
             membership => ba_session_scope:whereis(ba_session),connection_state := rejoining})};
-        {error,_} -> ba_reception:reset(),
+        {error,_} -> ba_join_history:ended(failed),ba_reception:reset(),
             {{error,session_start_failed},S#{connection_state := failed}}
     end.
 forget(S) -> ok=ba_device_store:save(session_connection,undefined),
@@ -210,7 +215,7 @@ forget(S) -> ok=ba_device_store:save(session_connection,undefined),
 %% saved privilege policy (Leave keeps the policy so a Device can return).
 ended_session(S) ->
     Session=try maps:get(session,ba_session:status(),undefined) catch _:_ -> undefined end,
-    Next=forget(stop(S)),
+    Next=forget(stop(S,ended)),
     case is_binary(Session) of true -> ok=forget_local(Session);false -> ok end,
     Next.
 description(#{mode := create,name := Name}=C) -> #{name => Name,config => C};

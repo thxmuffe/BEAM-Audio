@@ -1,7 +1,7 @@
 %% Neighbour discovery, admission, presence and repair. These transitions
 %% run in the Session owner, which saves and publishes the resulting view.
 -module(ba_neighbours).
--export([default_target/0,initial/0,info/2,introduction/3,callback/4,neighbour/4,refresh/1,encounter/2,forget/2,
+-export([default_target/0,target/0,initial/0,info/2,introduction/3,callback/4,neighbour/4,refresh/1,encounter/2,forget/2,
          discovery_status/1,search_status/1,known/1,contacts/1]).
 
 -ifdef(TEST).
@@ -28,10 +28,12 @@
 
 default_target() -> 7.
 
+target() -> min(?CONTACTS,max(1,ba_settings:app(neighbour_target,default_target()))).
+
 initial() ->
     #{encountered => [],contacts => [],failed => #{},active => #{},present => [],receptions => #{},
       startup => waiting,searched => false,retry_ms => ?RETRY_MIN_MS,retry => undefined,
-      target => min(?CONTACTS,max(1,ba_settings:app(neighbour_target,default_target())))}.
+      target => target()}.
 
 %% The signed author is a Reception address in this Session. The response
 %% goes to that Device, independently of the gossip hops that found us.
@@ -372,7 +374,12 @@ encounter(Peer,#{encountered := Seen}=S) ->
 refresh(#{state := authorized,active := Active,present := Previous}=S) ->
     %% Departure closes the path. No presence record is retained.
     Present = lists:sort([Peer || Peer <- maps:keys(Active),ba_direct_path:connected(Peer)]),
-    case Present=:=Previous of true -> S;false -> ba_session:publish(S#{present := Present}) end;
+    case Present=:=Previous of
+        true -> S;
+        false ->
+            ba_join_history:changed(maps:get(session,S),length(Present)),
+            ba_session:publish(S#{present := Present})
+    end;
 refresh(S) -> S.
 
 %% Forget locally. Closing the path lets repair look for neighbours again.
