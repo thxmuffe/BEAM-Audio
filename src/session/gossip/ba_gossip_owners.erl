@@ -3,10 +3,12 @@
 %% means belongs to the part that uses it. Such a part's module names its
 %% topics with one of the kinds below, and gets what arrives.
 %%
-%% The owners are listed in the application environment (gossip_owners), so
-%% the core never names a part above it.
+%% The owners are listed by lane in the application environment (gossip_lanes:
+%% {Lane, Worker, Owners}), so the core never names a part above it. A lane is
+%% a process of its own (ba_gossip_lane), which calls gossip_event/1.
 -module(ba_gossip_owners).
--export([definition/1,owner/1,deliver/1,event/1,text/2]).
+-export([definition/1,owner/1,deliver/1,event/1,text/2,lanes/0,lane/1]).
+-export_type([kind/0]).
 
 %% The owner's topic: {Name, Kind, Lifetime, Check}, or undefined when the
 %% topic is not its own. Name labels the topic in measurements.
@@ -19,7 +21,8 @@
 -callback gossip_text(binary(),term()) -> binary().
 -optional_callbacks([gossip_text/2]).
 
--type kind() :: promise | neighbour_promise | neighbour_once | report | command | result | addressed | conversation.
+-type kind() :: promise | neighbour_promise | neighbour_once | report | command | result | addressed | conversation
+              | setting | alarm | watch | question | {reply,[binary()]}.
 
 %% The kinds a part may choose; each fixes subject, delivery and retention.
 %% promise: what a Device says about itself, to the whole Session.
@@ -37,6 +40,16 @@ kind(result) -> #{subject => device,news => true};
 %% Lines for everyone. They wait a moment before a neighbour passes them on, so
 %% urgent records go first, and measurements can follow each one by itself.
 kind(conversation) -> #{subject => session,priority => staggered,tracked => true};
+%% A choice for the whole Session: the newest from any author stands.
+kind(setting) -> #{subject => session};
+%% Everyone acts on it at once, or never.
+kind(alarm) -> #{subject => self,news => true,now_only => true};
+%% A standing request, renewed while it is wanted, and a question asked once.
+%% Both remember the neighbour they first came through, for the answers.
+kind(watch) -> #{subject => self,news => true,route => true,deadline => true};
+kind(question) -> #{subject => session,now_only => true,route => true,deadline => true};
+%% An answer to one of these requests: back the way it came, never kept.
+kind({reply,Requests}) -> #{subject => device,delivery => path,retain => false,now_only => true,deadline => true,back => Requests};
 %% Sent straight to one Device, never kept.
 kind(addressed) -> #{subject => device,delivery => path,retain => false}.
 
@@ -52,13 +65,20 @@ owner(Topic) ->
 
 %% A newer record on an owned topic.
 deliver(#{topic := Topic}=Record) ->
-    case owner(Topic) of undefined -> ok;Owner -> Owner:gossip_event({delivered,Record}) end.
+    to_lane(owner(Topic),{delivered,Record}).
 
 %% {stored, Record} goes to the owner of the promise it is about;
 %% {path_closed, Peer} to every owner.
-event({path_closed,_}=Event) -> [Owner:gossip_event(Event) || Owner <- owners()],ok;
+event({path_closed,_}=Event) -> [to_lane(Owner,Event) || Owner <- owners()],ok;
 event({Stage,#{topic := <<"kept:",Promise/binary>>}=Record}) ->
-    case owner(Promise) of undefined -> ok;Owner -> Owner:gossip_event({Stage,Record}) end.
+    to_lane(owner(Promise),{Stage,Record}).
+
+to_lane(undefined,_) -> ok;
+to_lane(Owner,Event) -> ba_gossip_lane:send(lane_of(Owner),Owner,Event).
+
+%% The lane a topic is on; undefined for the road's own.
+lane(Topic) -> case owner(Topic) of undefined -> undefined;Owner -> lane_of(Owner) end.
+lane_of(Owner) -> hd([Lane || {Lane,_,Owners} <- lanes(),lists:member(Owner,Owners)]).
 
 text(Topic,Value) ->
     Owner=owner(Topic),
@@ -75,4 +95,6 @@ find(Topic,[Owner|Rest]) ->
         Definition -> {Owner,Definition}
     end.
 
-owners() -> ba_settings:component(gossip_owners).
+owners() -> lists:append([Owners || {_,_,Owners} <- lanes()]).
+-spec lanes() -> [{atom(),atom(),[module()]}].
+lanes() -> ba_settings:component(gossip_lanes).

@@ -21,32 +21,37 @@ try_direct(Peer,Packet) ->
 counted_send(ok,Packet,Peer) -> ba_gossip_heard:transport_count(sent,Packet,Peer),ok;
 counted_send({error,_}=Error,_,_) -> ba_gossip_heard:count_send_error(),Error.
 
-%% Collection replies use the signed request's first-arrival return route.
-%% Unlike general addressed control, there is no neighbour fanout or Reception
-%% fallback for bulk diagnostics. A lost route is a missing report this round.
-send_addressed(To,<<"collect_answer:",Id:32/binary,_/binary>>,#{<<"expires_ms">> := Expires},Packet,
-               #{context := #{session := Session},records := Records}=S) ->
-    case route(To,Session,Id,Expires,Records) of
-        {ok,Via} ->
+%% An answer that names its requests (kind reply) goes back the way the first
+%% of them this Device holds came. Unlike general addressed control, there is
+%% no neighbour fanout or Reception fallback for bulk answers: a lost route is
+%% a missing answer this round.
+send_addressed(To,Topic,Value,Packet,S) ->
+    case ba_gossip_record:topic(Topic) of
+        #{back := Requests} -> send_back(To,Requests,Value,Packet,S);
+        _ -> send_target(To,control(Packet),S)
+    end.
+
+send_back(To,Requests,#{<<"expires_ms">> := Expires},Packet,#{context := #{session := Session},records := Records}=S) ->
+    case [Via || Topic <- Requests,Via <- route(To,Session,Topic,Expires,Records)] of
+        [Via|_] ->
             case utc()<Expires of
                 false -> {error,expired_collection};
                 true when Via=:=To -> send_record(To,control(Packet),S);
                 true -> send_record(Via,#{<<"kind">> => <<"relay">>,<<"to">> => {bytes,binary:decode_hex(To)},
                                          <<"message">> => control(Packet)},S)
             end;
-        error -> {error,no_collection_route}
-    end;
-send_addressed(To,_,_,Packet,S) -> send_target(To,control(Packet),S).
+        [] -> {error,no_collection_route}
+    end.
 
-%% A request is answered up the neighbour it came through; a Watch is renewed, so its answers
-%% need not name the revision this Device holds.
-route(To,Session,Id,Expires,Records) ->
-    case maps:find({To,Session,<<"collect_request:",Id/binary>>},Records) of
-        {ok,#{reply_via := Via,value := #{<<"expires_ms">> := Expires}}} when is_binary(Via) -> {ok,Via};
-        _ -> case maps:find({To,To,<<"watch_graph:",Id/binary>>},Records) of
-                 {ok,#{reply_via := Via}} when is_binary(Via) -> {ok,Via};
-                 _ -> error
-             end
+%% A question asked once is answered within its own deadline; a Watch is
+%% renewed, so its answers need not name the revision this Device holds.
+route(To,Session,Topic,Expires,Records) ->
+    #{subject := Kind}=Definition=ba_gossip_record:topic(Topic),
+    Subject=case Kind of self -> To;session -> Session end,
+    case {maps:find({To,Subject,Topic},Records),Definition} of
+        {{ok,#{reply_via := Via,value := #{<<"expires_ms">> := Held}}},#{now_only := true}} when is_binary(Via) -> [Via || Held=:=Expires];
+        {{ok,#{reply_via := Via}},#{news := true}} when is_binary(Via) -> [Via];
+        _ -> []
     end.
 
 broadcast(Kind,From,Record,S) ->

@@ -111,6 +111,8 @@ init([]) ->
           providers => #{},publications => #{},lapses => #{},contracts => #{},
           suspended => false,resume_after => undefined,rejected => 0,publishing => true}))}.
 waiting(I) -> #{intent => I,state => waiting_for_source,media => undefined,retry_at => now_ms()}.
+%% The stream lane asks after each record: answered once it was handled here.
+handle_call(gossip_taken,_,S) -> {reply,ok,S};
 handle_call(Request,From,S) ->
     {reply,Reply,Next}=on_call(Request,From,S),
     {reply,Reply,changed(S,Next)}.

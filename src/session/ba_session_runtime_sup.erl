@@ -9,15 +9,18 @@ init([]) ->
          [#{id => ba_session,start => {ba_session,start_link,[]},restart => temporary,significant => true},
           %% After membership (it gives the view), before the Device's own processes (they promise).
           #{id => ba_gossip,start => {ba_gossip,start_link,[]}},
+          %% The gossip lanes, one queue each (DESIGN 9, point 13).
+          #{id => ba_gossip_lanes_sup,start => {ba_gossip_lanes_sup,start_link,[]},type => supervisor,shutdown => infinity},
           #{id => ba_session_device_sup,start => {ba_session_device_sup,start_link,[]},type => supervisor,shutdown => infinity},
           #{id => ba_reads,start => {ba_reads,start_link,[]}},
           #{id => ba_device_facts,start => {ba_device_facts,start_link,[]}},
           #{id => ba_quiescence,start => {ba_quiescence,start_link,[]}},
           #{id => ba_watch,start => {ba_watch,start_link,[]}},
+          #{id => ba_delay_watch,start => {ba_delay_watch,start_link,[]}},
           #{id => ba_direct_path,start => {ba_direct_path,start_link,[]}},
           #{id => ba_playback_control,start => {ba_playback_control,start_link,[]}},
           #{id => ba_response_time,start => {ba_response_time,start_link,[]}},
           #{id => ba_rating,start => {ba_rating,start_link,[]}},
           #{id => ba_clock_sup,start => {ba_clock_sup,start_link,[]},type => supervisor,shutdown => infinity},
-          %% Last, so nothing restarts with it: a gossip lane of its own (DESIGN 9, point 13).
+          %% Last, so nothing restarts with it: chat only keeps and shows lines.
           #{id => ba_chat,start => {ba_chat,start_link,[]}}]}}.

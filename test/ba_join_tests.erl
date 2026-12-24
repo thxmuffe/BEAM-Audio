@@ -67,7 +67,7 @@ session_test_() ->
       fun forget_and_ban_are_about_other_devices/0,
       fun bridge_json_protocol/0,
       fun owner_name_in_connection/0,
-      fun crash_notice_does_not_block_supervision/0,fun chat_restarts_alone/0]] end}.
+      fun crash_notice_does_not_block_supervision/0,fun chat_restarts_alone/0,fun lanes_restart_alone/0]] end}.
 
 %% Commands run in the Device's first Session tab, as the app's do.
 in_first_tab() ->
@@ -174,6 +174,28 @@ chat_restarts_alone() ->
     ?assertNotEqual(Chat,ba_session_scope:whereis(ba_chat)),
     ?assertEqual(Before,Others()),
     end_session().
+%% Every gossip lane killed at once: each starts again, nothing else does, and
+%% records reach their owners through the new ones.
+lanes_restart_alone() ->
+    ok=create(<<"Lanes test">>),
+    Runtime=fun() -> [{Id,Pid} || {Id,Pid,_,_} <- supervisor:which_children(ba_session_scope:ref(ba_session_runtime_sup))] end,
+    Lanes=[Lane || {Lane,_,_} <- ba_gossip_owners:lanes()],
+    Before=Runtime(),Old=[{Lane,ba_session_scope:whereis(Lane)} || Lane <- Lanes],
+    ?assert(lists:all(fun({_,Pid}) -> is_pid(Pid) end,Old)),
+    [begin
+        exit(Pid,kill),
+        await_new(Lane,Pid,200)
+     end || {Lane,Pid} <- Old],
+    ok=ba_chat:send(<<"through the new lane">>),
+    await_lines([<<"through the new lane">>],200),
+    ?assertEqual(Before,Runtime()),
+    end_session().
+await_new(Lane,_,0) -> error({lane_not_restarted,Lane});
+await_new(Lane,Old,N) ->
+    case ba_session_scope:whereis(Lane) of
+        Pid when is_pid(Pid),Pid=/=Old -> ok;
+        _ -> receive after 10 -> ok end,await_new(Lane,Old,N-1)
+    end.
 await_lines(Expected,N) ->
     case lists:sort([T || #{text := T}=E <- ba_chat:history(),maps:get(level,E,message)=:=message]) of
         Expected -> ok;

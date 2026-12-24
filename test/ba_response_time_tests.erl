@@ -102,7 +102,7 @@ own_timing_is_this_devices_fresh_delay_test() ->
     end).
 
 fast_filters_a_single_slow_batch_before_gossip_test() ->
-    true=register(ba_watch,self()),
+    true=register(ba_delay_watch,self()),
     try with_state(fun(S) ->
         Fast=S#{margin := 50,offset_ms := 60},
         A=local_report_ms(250,10,Fast),
@@ -113,7 +113,7 @@ fast_filters_a_single_slow_batch_before_gossip_test() ->
         _=local_report_ms(250,300,D),
         receive {'$gen_cast',{report,250,Sum}} -> ?assertEqual(ns(250*300),Sum)
         after 0 -> error(sustained_delay_ignored) end
-    end) after unregister(ba_watch) end.
+    end) after unregister(ba_delay_watch) end.
 
 %% The page gets each new measurement once: a listener's, and the slowest of a summary.
 each_new_measurement_is_shown_once_test() ->
@@ -131,19 +131,19 @@ each_new_measurement_is_shown_once_test() ->
 
 %% A listener says its latest delay as soon as the parameter changes, without measuring again.
 a_listener_shares_its_latest_delay_on_a_step_test() ->
-    true=register(ba_watch,self()),
+    true=register(ba_delay_watch,self()),
     try with_state(fun(S) ->
         Quiet=local_report_ms(10,100,S#{writer := false,offset_ms := 500}),
         {noreply,_}=ba_response_time:handle_cast({setting,{500,true,1,true},false,50},Quiet#{active := [one]}),
         Sum=ns(1000),
         receive {'$gen_cast',{report,10,Sum}} -> ok after 0 -> error(latest_delay_not_shared) end
-    end) after unregister(ba_watch) end.
+    end) after unregister(ba_delay_watch) end.
 
 %% A Device asks for a higher setting when its delay plus the margin is
 %% above the Response time in force. The same cry is not repeated until the delay changes
 %% by 25 ms or 6 s pass.
 a_cry_for_help_is_sent_once_and_repeated_only_on_change_or_refresh_test() ->
-    true=register(ba_watch,self()),
+    true=register(ba_delay_watch,self()),
     try with_state(fun(S0) ->
         S=S0#{offset_ms := 150},
         A=local_report_ms(10,100,S),
@@ -155,7 +155,7 @@ a_cry_for_help_is_sent_once_and_repeated_only_on_change_or_refresh_test() ->
         {Mean,_,N}=maps:get(last_sent,C),
         _=local_report_ms(10,140,C#{last_sent := {Mean,erlang:monotonic_time(millisecond)-6000,N}}),
         receive {'$gen_cast',{report,_,_}} -> ok after 100 -> error(refresh_not_sent) end
-    end) after unregister(ba_watch) end.
+    end) after unregister(ba_delay_watch) end.
 
 %% With a Watch the cry goes up the neighbour it came through, once, merged with what is below it.
 the_writer_counts_the_listeners_below_a_neighbour_test() ->
@@ -189,7 +189,7 @@ the_writer_publishes_what_the_listeners_add_up_to_test() ->
     end) after unregister(ba_gossip) end.
 
 a_delay_below_the_setting_stays_quiet_test() ->
-    true=register(ba_watch,self()),
+    true=register(ba_delay_watch,self()),
     try with_state(fun(S0) ->
         S=S0#{offset_ms := 600},
         Quiet=local_report_ms(1,100,S),
@@ -197,10 +197,10 @@ a_delay_below_the_setting_stays_quiet_test() ->
         ?assertNot(is_map_key(last_sent,Quiet)),
         _=local_report_ms(1,800,Quiet),
         receive {'$gen_cast',{report,_,_}} -> ok after 100 -> error(cry_for_help_missing) end
-    end) after unregister(ba_watch) end.
+    end) after unregister(ba_delay_watch) end.
 
 healthy_listener_reports_during_calibration_then_returns_to_quiet_test() ->
-    true=register(ba_watch,self()),
+    true=register(ba_delay_watch,self()),
     try with_state(fun(S0) ->
         S=S0#{writer := false,offset_ms := 500,calibration_until => erlang:monotonic_time(millisecond)+16000},
         ExpectedSum=ns(10*75),
@@ -215,7 +215,7 @@ healthy_listener_reports_during_calibration_then_returns_to_quiet_test() ->
         _=local_report_ms(10,75,C#{calibration_until := erlang:monotonic_time(millisecond)-1,
             last_sent := {Mean,erlang:monotonic_time(millisecond)-7000,N}}),
         receive {'$gen_cast',{report,_,_}} -> error(healthy_report_after_calibration) after 0 -> ok end
-    end) after unregister(ba_watch) end.
+    end) after unregister(ba_delay_watch) end.
 
 %% The choice itself keeps the Response time in force; the calculated value follows.
 automatic_selection_always_writes_a_fresh_revision_at_the_response_time_in_force_test() ->
@@ -245,7 +245,7 @@ delays_are_kept_through_changes_test() ->
     end) end).
 
 excess_is_strict_and_fixed_is_silent_test() ->
-    true=register(ba_watch,self()),
+    true=register(ba_delay_watch,self()),
     try with_state(fun(S0) ->
         S=S0#{writer := false,offset_ms := 1000},
         Fixed=S#{automatic := false,calibration_until => erlang:monotonic_time(millisecond)+1000},
@@ -254,7 +254,7 @@ excess_is_strict_and_fixed_is_silent_test() ->
         receive {'$gen_cast',{report,_,_}} -> error(unexpected_report) after 0 -> ok end,
         local_report_ms(1,149,S),
         receive {'$gen_cast',{report,_,_}} -> ok after 100 -> error(no_excess) end
-    end) after unregister(ba_watch) end.
+    end) after unregister(ba_delay_watch) end.
 
 now_ms() -> erlang:system_time(millisecond).
 

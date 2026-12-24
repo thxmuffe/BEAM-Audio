@@ -14,7 +14,7 @@
 -export([gossip_topic/1,gossip_event/1]).
 -export([start_link/0,current/0,presentation/1,clock_status/0,view/0,delay_reports/0,own_timing/0,playback_states/0,set/1,setting/0,adjust_response_time/2,activity/3,remote_playback/2,forget_playback/1,reported/2,network_changed/0]).
 -export([forget_peer/1]).
-%% Delay summaries (DESIGN open point 10) travel by ba_watch; this module decides what a delay means.
+%% Delay summaries (DESIGN open point 10) travel by ba_delay_watch; this module decides what a delay means.
 -define(TICK_MS,1000).
 -define(DELAYS_MS,10000).
 -ifdef(TEST).
@@ -129,7 +129,7 @@ adjust_response_time(Ms,Revision) ->
 
 %% From gossip: another Device's observed delay.
 reported(Author,Body) -> cast({reported,Author,Body}).
-%% A neighbour's summary of the listeners below it (ba_watch passes it on); a neighbour's path closed.
+%% A neighbour's summary of the listeners below it (ba_delay_watch passes it on); a neighbour's path closed.
 forget_peer(Peer) -> cast({forget_peer,Peer}).
 activity(Known,Playing,Failed) -> cast({activity,self(),Known,Playing,Failed}).
 remote_playback(Device,Body) -> cast({remote_playback,Device,Body}).
@@ -211,7 +211,7 @@ handle_cast(_,S) -> {noreply,S}.
 
 handle_info({timeout,Timer,response_analysis},#{analysis := {Phase,Timer,Started}}=S) ->
     {noreply,save(update_policy({timeout,Phase,Started},S#{analysis := undefined}))};
-%% A delay summary the Watch passes on (ba_watch:want_delays/0).
+%% A delay summary the Watch passes on (ba_delay_watch:want_delays/0).
 handle_info({folded,Child,Summary},S) -> handle_cast({folded,Child,Summary},S);
 handle_info({published_state,_,response_control,_},S) ->
     case ba_published_state:read(response_control) of
@@ -225,7 +225,7 @@ handle_info(recalculate,S) ->
 handle_info(tick,S) ->
     erlang:send_after(?TICK_MS,self(),tick),
     {noreply,Next}=check_writer(S),
-    [ba_watch:want_delays() || maps:get(writer,Next),maps:get(automatic,Next),maps:get(ready,Next)],
+    [ba_delay_watch:want_delays() || maps:get(writer,Next),maps:get(automatic,Next),maps:get(ready,Next)],
     {noreply,publish_delays(Next)};
 handle_info({trickle,Ref},#{timer := {Ref,_},trickle := T}=S) ->
     {Action,Next}=ba_trickle:fire(T,now_ms()),
@@ -289,11 +289,11 @@ calibration_reports(S) -> S#{calibration_until => undefined}.
 %% Every listener says its latest delay at once; the writer calculates from them.
 recalculate(S) ->
     erlang:send_after(?GATHER_MS,self(),recalculate),
-    [ba_watch:want_delays() || maps:get(writer,S),maps:get(ready,S)],
+    [ba_delay_watch:want_delays() || maps:get(writer,S),maps:get(ready,S)],
     share_latest(calibration_reports(cancel_analysis(S#{following => gathering}))).
 share_latest(#{active := [_|_],self := Self,observations := #{entries := Entries}}=S) when is_map_key(Self,Entries) ->
     #{count := Count,sum := Sum}=maps:get(Self,Entries),
-    ba_watch:report(Count,Sum),
+    ba_delay_watch:report(Count,Sum),
     S#{last_sent => {Sum/Count,now_ms(),1}};
 share_latest(S) -> S.
 stop(#{timer := Timer}=S) ->
@@ -359,7 +359,7 @@ publish_batch({Count,Sum},S) ->
     Next=case Send of
         true ->
             Sent=case maps:get(last_sent,S,undefined) of undefined -> 1;{_,_,N0} -> N0+1 end,
-            ba_watch:report(Count,Sum),
+            ba_delay_watch:report(Count,Sum),
             S#{last_sent => {Mean,Now,Sent}};
         false -> S
     end,

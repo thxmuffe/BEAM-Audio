@@ -47,6 +47,8 @@ with_state(Peers,F) ->
     Agents=[spawn_link(fun Loop() -> receive {'$gen_cast',{send_data,Packet}} ->
         Test ! {udp,Peer,Packet},Loop() end end) || Peer <- Peers],
     true=ets:insert(Paths,lists:zip(Peers,Agents)++[{{neighbour,Peer},true} || Peer <- Peers]),
+    %% The lanes, handing over without waiting for a worker.
+    Lanes=[element(2,{ok,_}=ba_gossip_lane:start_link(Lane,none)) || {Lane,_,_} <- ba_gossip_owners:lanes()],
     flush(),
     put(envelope,crypto:strong_rand_bytes(32)),put(session,Session),
     try F(#{id => Id,private => Key,context => C,peers => Peers,records => #{},
@@ -54,7 +56,7 @@ with_state(Peers,F) ->
             envelope => get(envelope),rejected => 0},
           {Session,InvKey,Ctx})
     after
-        [begin unlink(P),exit(P,kill) end || P <- [Receptions|Agents]],
+        [begin unlink(P),exit(P,kill) end || P <- [Receptions|Agents++Lanes]],
         ets:delete(Paths),ets:delete(Table),gen_server:stop(Graph)
     end.
 %% with_state, with a stand-in Session process that collects what gossip

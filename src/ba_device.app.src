@@ -6,7 +6,8 @@
                   ba_session,ba_reads,ba_gossip,ba_direct_path,ba_session_device_sup,ba_session_device_handler,ba_session_device_worker_sup]},
     {mod, {ba_app, []}},
     {applications, [kernel, stdlib, elixir, inets, crypto, gun, ex_ice, cbor]},
-    %% The parts that own gossip records (ba_gossip_owners).
+    %% The gossip lanes: each its process, the process it waits for (or none)
+    %% and the parts that own its records (ba_gossip_owners).
     %% What this Device answers Session-wide collections (ba_quiescence).
     %% What another Device may read of this one (ba_reads).
     %% What streams carry (ba_stream_payload).
@@ -14,7 +15,12 @@
            {private_reads, ba_inspection},
            {stream_payload, ba_audio_payload},
            {session_reports, ba_monitor},
-           {gossip_owners, [ba_chat,ba_stream_gossip,ba_response_time,ba_rating,ba_playback_control,ba_session_calibration,ba_config_request]},
+           {gossip_lanes, [{ba_chat_lane, none, [ba_chat]},
+                           %% What everyone follows: Session name, Response time, volume, silence.
+                           {ba_common_lane, none, [ba_session_records,ba_response_time,ba_delay_watch,ba_session_calibration,ba_config_request]},
+                           {ba_stream_lane, ba_stream_host, [ba_stream_gossip,ba_rating]},
+                           {ba_graph_lane, none, [ba_graph_gossip]},
+                           {ba_playback_lane, none, [ba_playback_control]}]},
            {default_reception_url, <<"wss://beamaudio.onrender.com/reception">>},
            {direct_stun_urls, [<<"stun:stun.l.google.com:19302">>]}]},
     {licenses, ["Apache-2.0"]}

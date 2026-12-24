@@ -95,7 +95,7 @@ repair(offer,Ids,Peer,#{river_fp := Index}=S) when byte_size(Ids)=<1024 ->
     S;
 %% A neighbour's delay summary (ba_fold), for the Watch this Device answered through it.
 repair(fold,Data,Peer,S) when byte_size(Data)=<256 ->
-    try ba_watch:folded(Peer,ba_fold:from_wire(ba_cose:decode(Data))) catch _:_ -> ok end,S;
+    try ba_delay_watch:folded(Peer,ba_fold:from_wire(ba_cose:decode(Data))) catch _:_ -> ok end,S;
 %% Whoever asks for a record is a neighbour its author's records must reach in full.
 repair(want,Ids,Peer,#{tree := Tree,river_packets := Packets,river_fp := Index}=S) when byte_size(Ids)=<128 ->
     Now=utc(),

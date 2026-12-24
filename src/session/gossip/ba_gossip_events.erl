@@ -18,7 +18,7 @@ stored(#{topic := <<"privilege:",_/binary>>}) -> session(wishes_changed);
 stored(#{topic := <<"kept:",_/binary>>}=Record) -> ba_gossip_owners:event({stored,Record});
 stored(_) -> ok.
 
-path_closed(Peer) -> ba_watch:forget_peer(Peer),ba_gossip_owners:event({path_closed,Peer}).
+path_closed(Peer) -> ba_gossip_owners:event({path_closed,Peer}).
 
 %% Only a current neighbour search can accept an addressed callback.
 deliver(#{author := A,topic := <<"path">>,value := V},Via) -> ba_direct_path:setup(A,V,Via);
@@ -29,29 +29,14 @@ deliver(Record,_) -> deliver(Record).
 %% The module that decides what a newer record means.
 deliver(#{author := A,topic := <<"device">>,value := #{<<"name">> := Name}}) ->
     gen_server:cast(ba_session_scope:ref(ba_join),{peer_name,A,Name});
-%% A Watch is answered up the neighbour it first came from (ba_watch).
-deliver(#{author := A,topic := <<"watch_delay">>,from := Parent}) ->
-    ba_watch:watched_delays(A,Parent);
 %% An orderly departure ends the neighbour relationship; no online heartbeat.
 deliver(#{author := A,topic := <<"here">>,value := false}) ->
     case ba_session_scope:whereis(ba_session) of undefined -> ok;P -> P ! {departed,A} end;
-deliver(#{topic := T}) when T=:= <<"privileges">>;T=:= <<"session_name">>;T=:= <<"response_setting">> ->
+deliver(#{topic := <<"privileges">>}) ->
     gen_server:cast(ba_session_scope:ref(ba_session),gossip_changed);
 deliver(#{author := A,topic := <<"wish:",What/binary>>,value := V}) -> session({wish,A,What,V});
 deliver(#{topic := <<"privilege:",Wire/binary>>}) -> session({answered,Wire});
-deliver(#{author := Author,topic := <<"silence:",Target/binary>>}) -> session({silence,Author,Target});
 deliver(#{topic := <<"ban">>}) -> ok;
-deliver(#{author := A,topic := <<"collect_request:",Id/binary>>,
-          value := #{<<"kind">> := Kind,<<"expires_ms">> := Until}}) ->
-    ba_quiescence:request(A,Id,ba_quiescence:decode_kind(Kind),Until);
-deliver(#{author := A,topic := <<"collect_answer:",Id/binary>>,value := #{<<"name">> := _}=V}) ->
-    ba_quiescence:answer(A,Id,V);
-%% Whichever asked for the graph takes its blocks; the other ignores them.
-deliver(#{author := A,topic := <<"collect_answer:",Id:32/binary,":",N/binary>>,value := V}) ->
-    Block=binary_to_integer(N),
-    ba_watch:answer(A,Id,Block,V),
-    ba_quiescence:graph_block(A,Id,Block,V);
-deliver(#{author := A,topic := <<"watch_graph:",Id/binary>>,value := V}) -> ba_watch:watched(A,Id,V);
 deliver(#{author := A,topic := <<"request:",_/binary>>,value := V,revision := R}) ->
     ba_requests:deliver(A,V,R);
 deliver(#{author := A,topic := <<"neighbour">>,value := #{<<"join">> := Join,<<"decision">> := Decision}}) ->
@@ -63,7 +48,7 @@ deliver(#{topic := <<"kept:",_/binary>>}) -> ok;
 deliver(#{author := A,topic := <<"answer:",Block/binary>>,value := V}) ->
     <<ReadId:32/binary,":",N/binary>> = Block,
     ba_reads:answered(A,ReadId,binary_to_integer(N),V);
-%% Every other topic belongs to a part above the session (ba_gossip_owners).
+%% Every other topic goes to its lane (ba_gossip_owners).
 deliver(Record) -> ba_gossip_owners:deliver(Record).
 
 session(Event) -> gen_server:cast(ba_session_scope:ref(ba_session),Event).

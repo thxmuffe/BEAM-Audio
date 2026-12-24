@@ -47,7 +47,7 @@
 %% Reads of the records held (ba_gossip_table).
 -export([values/1,records/1,newest/2,about/2,banned/0,banned/1]).
 %% From membership: the Session, neighbours, searches and paths.
--export([replay/1,view/1,introduce/2,continue_wish/4,neighbour/3,path/3,path_closed/1]).
+-export([replay/1,replay_lane/1,view/1,introduce/2,continue_wish/4,neighbour/3,path/3,path_closed/1]).
 -export([start_link/0,init/1,handle_call/3,handle_cast/2,handle_info/2,format_status/1]).
 -define(GREET_MS,2000).
 start_link() -> gen_server:start_link(ba_session_scope:registration(?MODULE),?MODULE,[],[]).
@@ -116,6 +116,9 @@ cast(Message) -> gen_server:cast(ba_session_scope:ref(?MODULE),Message).
 %% For an owner that starts: the records held under a topic prefix, once more.
 -spec replay(binary()) -> ok.
 replay(Prefix) -> cast({replay,Prefix}).
+%% For a lane that starts: what other Devices' records on it still say.
+-spec replay_lane(atom()) -> ok.
+replay_lane(Lane) -> cast({replay_lane,Lane}).
 
 introduce(Peer,Search) -> cast({introduce,Peer,Search}).
 continue_wish(From,Device,Wire,Rev) -> cast({continue_wish,From,Device,Wire,Rev}).
@@ -225,6 +228,11 @@ handle_cast({replay,Prefix},#{records := Records}=S) when is_binary(Prefix) ->
     Held=[R || #{topic := <<P:Size/binary,_/binary>>}=R <- maps:values(Records),P=:=Prefix],
     [ba_gossip_events:deliver(R,undefined) ||
         R <- lists:sort(fun(#{revision := A},#{revision := B}) -> A=<B end,Held)],
+    {noreply,S};
+%% Requests, commands and reports are not repeated: only what has no end.
+handle_cast({replay_lane,Lane},#{id := Id,records := Records}=S) ->
+    [ba_gossip_events:deliver(R,undefined) || #{author := A,topic := Topic}=R <- maps:values(Records),A=/=Id,
+        ba_gossip_owners:lane(Topic)=:=Lane,maps:get(lifetime,ba_gossip_record:topic(Topic))=:=infinity],
     {noreply,S};
 handle_cast({direct,Device,Topic,Value,{Caller,Tag}},#{context := Context}=S) ->
     Next=case Context of undefined -> S;_ -> sign_own(Device,Topic,Value,S) end,

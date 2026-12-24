@@ -1,0 +1,97 @@
+%% The queue a lane keeps between the road and the process doing the work.
+-module(ba_gossip_lane_tests).
+-include_lib("eunit/include/eunit.hrl").
+
+now_ms() -> erlang:system_time(millisecond).
+record(Author,Topic,Value,Rev) ->
+    {delivered,#{author => Author,subject => Author,topic => Topic,value => Value,revision => Rev}}.
+publication(Author,Source,Rev) -> record(Author,<<"publication:",Source/binary>>,#{<<"offer">> => null,<<"refresh_levels">> => false},Rev).
+
+%% The stream lane, with this process as the stream host it waits for.
+with_lane(F) ->
+    true=register(ba_stream_host,self()),
+    {ok,Lane}=ba_gossip_lane:start_link(ba_stream_lane,ba_stream_host),
+    Send=fun(Event) -> ba_gossip_lane:send(ba_stream_lane,ba_stream_gossip,Event) end,
+    try F(Send,Lane)
+    after gen_server:stop(Lane),unregister(ba_stream_host),flush() end.
+flush() -> receive _ -> flush() after 0 -> ok end.
+heard() -> receive {publication,A,#{<<"source">> := K,<<"revision">> := R}} -> {A,K,R};{stream_setup,_,R,{Kind,_,_}} -> {Kind,R} after 100 -> none end.
+take() -> receive {'$gen_call',From,gossip_taken} -> gen_server:reply(From,ok) after 1000 -> error(not_asked) end.
+all() -> case heard() of none -> [];M -> take(),[M|all()] end.
+
+%% While the worker is busy nothing more is put in its queue; of what waits,
+%% only the newest revision is handed over.
+a_busy_worker_gets_the_newest_only_when_it_is_ready_test() ->
+    with_lane(fun(Send,_) ->
+        [Send(publication(<<"A">>,<<"music">>,Rev)) || Rev <- [1,2,3,4]],
+        Send(publication(<<"B">>,<<"music">>,1)),
+        ?assertEqual({<<"A">>,<<"music">>,1},heard()),
+        ?assertEqual(none,heard()),
+        take(),
+        ?assertEqual([{<<"A">>,<<"music">>,4},{<<"B">>,<<"music">>,1}],all())
+    end).
+
+%% Records that wait may have come in any order: the same ones are handed over.
+the_order_of_arrival_does_not_matter_test() ->
+    with_lane(fun(Send,_) ->
+        Result=fun(Revs) ->
+            Send(publication(<<"Z">>,<<"first">>,1)),_=heard(),
+            [Send(publication(<<"A">>,<<"music">>,Rev)) || Rev <- Revs],
+            take(),all()
+        end,
+        [?assertEqual([{<<"A">>,<<"music">>,3}],Result(Revs)) || Revs <- [[1,2,3],[3,2,1],[2,3,1]]]
+    end).
+
+%% Messages to one Device are each their own; one too old to matter is dropped.
+setup_is_not_merged_but_expires_test() ->
+    with_lane(fun(Send,_) ->
+        Now=now_ms(),
+        Send(publication(<<"Z">>,<<"first">>,1)),_=heard(),
+        [Send(record(<<"A">>,<<"seek:music">>,#{},Rev)) || Rev <- [Now-60001,Now-1,Now]],
+        take(),
+        ?assertEqual([{seek,Now-1},{seek,Now}],all())
+    end).
+
+%% A worker that dies while the lane waits for it does not stop the lane.
+a_dead_worker_is_not_waited_for_test() ->
+    Test=self(),
+    Worker=spawn(fun() -> receive {publication,_,_} -> Test ! got end,receive stop -> ok end end),
+    true=register(ba_stream_host,Worker),
+    {ok,Lane}=ba_gossip_lane:start_link(ba_stream_lane,ba_stream_host),
+    try
+        Send=fun(Rev) -> ba_gossip_lane:send(ba_stream_lane,ba_stream_gossip,publication(<<"A">>,<<"music">>,Rev)) end,
+        Send(1),receive got -> ok after 1000 -> error(not_heard) end,
+        Send(2),_=sys:get_state(Lane),
+        Ref=monitor(process,Worker),exit(Worker,kill),receive {'DOWN',Ref,_,_,_} -> ok end,
+        true=register(ba_stream_host,self()),
+        Send(3),
+        ?assertMatch({<<"A">>,<<"music">>,Rev} when Rev>=2,heard())
+    after gen_server:stop(Lane),catch unregister(ba_stream_host),flush() end.
+
+%% A record its owner fails on is left; the next one still arrives.
+an_owner_that_fails_does_not_stop_the_lane_test() ->
+    with_lane(fun(Send,Lane) ->
+        Previous=maps:get(level,logger:get_primary_config()),
+        logger:set_primary_config(level,none),
+        try
+            Send(record(<<"A">>,<<"publication:music">>,not_a_map,1)),
+            Send(publication(<<"B">>,<<"music">>,1)),
+            All=all_after_failure(),
+            ?assertEqual([{<<"B">>,<<"music">>,1}],All),
+            ?assert(is_process_alive(Lane))
+        after logger:set_primary_config(level,Previous) end
+    end).
+all_after_failure() -> take(),all().
+
+%% Each topic is on one lane, and the road's own topics are on none.
+every_owned_topic_has_its_lane_test() ->
+    Id=binary:copy(<<"A">>,32),
+    [?assertEqual({Topic,Lane},{Topic,ba_gossip_owners:lane(Topic)}) || {Topic,Lane} <- [
+        {<<"chat:",(binary:copy(<<"A">>,32))/binary>>,ba_chat_lane},
+        {<<"response_setting">>,ba_common_lane},{<<"session_name">>,ba_common_lane},{<<"silence:all">>,ba_common_lane},
+        {<<"response">>,ba_common_lane},{<<"watch_delay">>,ba_common_lane},{<<"calibration_volume">>,ba_common_lane},
+        {<<"config_request:volume">>,ba_common_lane},
+        {<<"publication:music">>,ba_stream_lane},{<<"listen:music">>,ba_stream_lane},{<<"rating">>,ba_stream_lane},
+        {<<"collect_request:",Id/binary>>,ba_graph_lane},{<<"collect_answer:",Id/binary,":0">>,ba_graph_lane},
+        {<<"watch_graph:",Id/binary>>,ba_graph_lane},{<<"playback_step">>,ba_playback_lane},
+        {<<"privileges">>,undefined},{<<"ban">>,undefined},{<<"path">>,undefined}]].

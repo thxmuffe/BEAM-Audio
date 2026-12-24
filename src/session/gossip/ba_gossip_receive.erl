@@ -94,9 +94,9 @@ receive_record(control,path,Peer,Packet,#{subject := Id}=Record,Definition,#{id 
     receive_local(Peer,Packet,Record,Definition,undefined,heard_from(Peer,S));
 receive_record({relay,Id},path,Peer,Packet,#{subject := Id}=Record,Definition,#{id := Id}=S) ->
     receive_local(Peer,Packet,Record,Definition,undefined,heard_from(Peer,S));
-receive_record({relay,To},path,_,Packet,#{subject := To,topic := Topic,value := Value},_,S) ->
-    _=case Topic of
-        <<"collect_answer:",_/binary>> -> ba_gossip_send:send_addressed(To,Topic,Value,Packet,S);
+receive_record({relay,To},path,_,Packet,#{subject := To,topic := Topic,value := Value},Definition,S) ->
+    _=case Definition of
+        #{back := _} -> ba_gossip_send:send_addressed(To,Topic,Value,Packet,S);
         _ -> ba_gossip_send:try_direct(To,ba_gossip_send:seal(ba_gossip_send:control(Packet),S))
     end,S;
 receive_record(neighbour,neighbours,Peer,Packet,#{author := Peer,subject := Id}=Record,Definition,#{id := Id}=S) ->

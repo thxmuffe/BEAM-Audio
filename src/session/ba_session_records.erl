@@ -4,7 +4,33 @@
 %% functions on a state map run inside this Device's Session process
 %% (ba_session), which owns the state.
 -module(ba_session_records).
--export([write/3,setting/2]).
+-behaviour(ba_gossip_owners).
+-export([write/3,setting/2,session_name/1]).
+-export([gossip_topic/1,gossip_event/1]).
+
+%% Their gossip records (ba_gossip_owners), on the lane of what everyone
+%% follows. The Session name is set with grant, the Response time also with
+%% on_air: the newest revision from any author stands.
+gossip_topic(<<"session_name">>) -> {session_name,setting,infinity,fun session_name/1};
+%% Selecting Automatic again is a fresh calibration, even at the same budget: news.
+gossip_topic(<<"response_setting">>) -> {response_setting,report,infinity,fun response_setting/1};
+%% The emergency stop. Separate keys keep a later selective stop from superseding one for all.
+gossip_topic(<<"silence:",Target/binary>>) when Target=:= <<"all">>;Target=:= <<"microphones">>;Target=:= <<"broadcasts">> ->
+    {silence,alarm,10000,fun(true) -> ok end};
+gossip_topic(_) -> undefined.
+
+gossip_event({delivered,#{author := Author,topic := <<"silence:",Target/binary>>}}) -> session({silence,Author,Target});
+gossip_event({delivered,_}) -> session(gossip_changed);
+gossip_event(_) -> ok.
+session(Event) -> gen_server:cast(ba_session_scope:ref(ba_session),Event).
+
+session_name(#{<<"name">> := Name}=V) when map_size(V)=:=1,is_binary(Name),byte_size(Name)>0,byte_size(Name)=<128 ->
+    true=is_list(unicode:characters_to_list(Name)),ok.
+response_setting(#{<<"response_ms">> := Ms,<<"automatic">> := Auto}=V) when map_size(V)=:=2,is_boolean(Auto) ->
+    ok=ba_response_setting:valid(Ms);
+response_setting(#{<<"response_ms">> := Ms,<<"automatic">> := Auto,<<"margin">> := Margin}=V) when map_size(V)=:=3,is_boolean(Auto) ->
+    ok=ba_response_setting:valid(Ms),
+    ok=ba_response_setting:valid_margin(Margin).
 
 %% A grant holder writes a setting as a Session record. Gossip stores it a
 %% moment later, so this Device reads its own latest write until gossip holds
