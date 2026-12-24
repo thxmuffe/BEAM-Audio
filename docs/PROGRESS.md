@@ -1,5 +1,17 @@
 # Current implementation and validation
 
+## Session report that keeps collecting — 2026-12-25
+
+- `beamaudio report` makes the Session report. With `--ui` it keeps running, reads
+  only what is new from each Device every ten seconds and serves the page on this
+  computer; a reload shows the newest readings. Ctrl-C saves everything collected.
+- A slow Device holds up only its own readings. One that does not answer at all is
+  asked again after a minute. What it told before stays.
+- `inspect joins|streams --since-ms` stops once older events are reached, so a
+  repeated read does not download the whole history.
+- Checked read-only in a real Session of four Devices, and by unit tests. Not
+  tried for hours, in a large Session or on Windows.
+
 ## Processors, memory and network in the history — 2026-12-25
 
 - About once a second each Device records how much of the machine's processors

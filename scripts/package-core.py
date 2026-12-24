@@ -33,7 +33,7 @@ with tarfile.open(archive, 'w:gz', dereference=True) as tar:
                     path = lib/part
                     if path.exists():
                         add(path.relative_to(root).as_posix())
-        for path in ['scripts/cli','src/cli/beamaudio.escript','builds/webapp/assets']:
+        for path in ['scripts/cli','scripts/session-report','src/cli/beamaudio.escript','builds/webapp/assets']:
             add(path)
         add('builds/packages/device.config','builds/CLI/device.config')
     elif platform in ('ios','android'):

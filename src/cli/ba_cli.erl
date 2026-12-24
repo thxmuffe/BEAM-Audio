@@ -54,6 +54,8 @@ spec(Root) ->
                 help => "Compatibility flag. All known Session Devices are included by default."},
     Inspect=Device(fun inspect_device/1,[#{name => deviceid,long => "-deviceid",type => string},
         #{name => state,long => "-state",action => {store,true},default => false,help => "Inspect the target Device's own neighbours, Device list and audio state (requires updated runtime)."}]),
+    Since=#{name => since_ms,long => "-since-ms",type => {integer,[{min,0}]},default => 0,
+            help => "Newest first, stop at the page that reaches events older than this UTC milliseconds (default all)."},
     #{help => "Real headless BEAM Audio Devices; no UI or Distributed Erlang.",arguments => Common,commands => #{
       "ai" => #{help => "Private ChatGPT diagnostics. Use ai login, ai status, ai logout or ai QUESTION.",
           arguments => [#{name => words,type => string,nargs => list,default => []}],
@@ -161,9 +163,14 @@ spec(Root) ->
                    "to a neighbour) or off air.",
           arguments => [#{name => onair,long => "-onair",type => {atom,[true,false]},required => true}],
           handler => fun(A) -> emit(control(A)) end},
+      %% scripts/cli/beamaudio runs it (scripts/session-report); here only for the help.
+      "report" => #{help => "Session measurements as a web page. All options: beamaudio report --help.",
+          arguments => [#{name => ui,long => "-ui",type => boolean,action => {store,true},default => false,
+              help => "Keep collecting; reload the page for newer readings."}],
+          handler => fun(_) -> fail(2,<<"Write report first: beamaudio report [--OPTIONS].">>) end},
       "inspect" => Inspect#{commands => #{
-          "joins" => Device(fun(A) -> inspect_events(joins,A) end,[]),
-          "streams" => Device(fun(A) -> inspect_events(streams,A) end,[]),
+          "joins" => Device(fun(A) -> inspect_events(joins,A) end,[Since]),
+          "streams" => Device(fun(A) -> inspect_events(streams,A) end,[Since]),
           "levels" => Device(fun inspect_levels/1,[
               #{name => from_ms,long => "-from-ms",type => {integer,[{min,0}]},help => "Inclusive UTC milliseconds (default last minute)."},
               #{name => to_ms,long => "-to-ms",type => {integer,[{min,0}]},help => "Inclusive UTC milliseconds (default now)."}]),
@@ -479,9 +486,9 @@ history_target(A) ->
 
 inspect_events(Type,A) ->
     {Name,Id}=history_target(A),
-    event_pages(Type,Name,Id,9007199254740991,undefined).
+    event_pages(Type,Name,Id,9007199254740991,maps:get(since_ms,A),undefined).
 
-event_pages(Type,Name,Id,Before,Previous) ->
+event_pages(Type,Name,Id,Before,Since,Previous) ->
     {Field,Read,GraphKey}=case Type of
         joins -> {<<"joins_before">>,<<"joins">>,<<"join_graph">>};
         streams -> {<<"streams_before">>,<<"streams">>,<<"decision_graph">>}
@@ -498,8 +505,8 @@ event_pages(Type,Name,Id,Before,Previous) ->
                     <<"session">> => maps:get(<<"session">>,Page)} || R <- Rows])
             end,
             emit((maps:remove(<<"events">>,Page))#{<<"device">> => Id,GraphKey => Graph}),
-            case More of
-                true -> event_pages(Type,Name,Id,maps:get(<<"seq">>,lists:last(Rows)),History);
+            case More andalso maps:get(<<"at_ms">>,lists:last(Rows))>=Since of
+                true -> event_pages(Type,Name,Id,maps:get(<<"seq">>,lists:last(Rows)),Since,History);
                 false -> ok
             end;
         #{<<"error">> := Error} when Error=/=null -> fail(1,Error);

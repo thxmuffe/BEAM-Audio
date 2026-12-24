@@ -1160,8 +1160,9 @@ or physically audible output. The speaker meter measures the combined mix.
 ## Session report for a time range
 
 ```sh
-scripts/session-report/report.py --last 15m --open
-scripts/session-report/report.py --from 22:50 --to 22:57 --devicename Kitchen
+beamaudio report --last 15m --open
+beamaudio report --from 22:50 --to 22:57 --devicename Kitchen
+beamaudio report --ui          # keep collecting; reload the page for newer readings
 ```
 
 Collects joining, stream decisions and levels from every known Device in the
@@ -1169,6 +1170,14 @@ Session through one running local Device, then writes a self-contained HTML
 page and its JSON data under `builds/reports/`. Without `--devicename` it uses
 the first local Device in a Session. It only reads, under each Device's Inspect
 policy. Any BEAM Audio product can be measured. Needs Python 3.
+
+`--ui` starts with the last 15 minutes (`--last` or `--from` for more), then asks
+each Device every ten seconds (`--every 30s`) for what is new, and keeps it all in
+memory, also what the Devices have since discarded and what a Device that left had
+told. The page is at http://127.0.0.1:8700/, for this computer only. It can show
+the last 15 minutes, the last hour or everything. Ctrl-C saves the whole
+collection under `builds/reports/`. The reads are Session traffic themselves, so
+choose a longer `--every` in a large Session.
 
 The page starts with coverage: Devices that did not answer, failed or incomplete
 reads, discarded history, and how much of the range playback was measured. Unknown is

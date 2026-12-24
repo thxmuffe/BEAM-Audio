@@ -9,7 +9,7 @@
 -define(DEVICE_VERBS,["stop","set","call","wait","history","undo","redo"]).
 -define(VERBS,["new","stop","kill","join","leave","forget","set","call","wait","history","undo","redo",
                "status","get","list","statistics","measure","calibrate","inspect","monitor","config","devices","control","web",
-               "ui","url","graph","air"]).
+               "ui","url","graph","air","report"]).
 
 normalize(["/ai"|Rest]) -> normalize(["ai"|Rest]);
 normalize(["ai"|Rest]) -> ["ai"|Rest];
@@ -163,6 +163,7 @@ help() ->
     "  beamaudio list                   every Device in the Session\n"
     "  beamaudio monitor                live table of the Session\n"
     "  beamaudio graph                  the Session's graph as JSON\n"
+    "  beamaudio report --ui            measurements in the browser; reload for newer ones\n"
     "  beamaudio inspect streams        stream decisions and playback evidence\n"
     "  beamaudio inspect joins          join attempts and connected neighbours\n"
     "  beamaudio inspect levels         recent local or remote audio meters\n"

@@ -1,27 +1,34 @@
 #!/usr/bin/env python3
-"""Collect one time range from a live Session and write a self-contained HTML report.
+"""Collect a live Session's measurements and show them as a self-contained HTML report.
 
-  report.py --last 15m
-  report.py --from 22:50 --to 22:57 --devicename Kitchen --open
+  beamaudio report --last 15m
+  beamaudio report --from 22:50 --to 22:57 --devicename Kitchen --open
+  beamaudio report --ui          keep collecting; reload the page for newer readings
 
 Reads only: `beamaudio graph` and `beamaudio inspect joins|streams|levels`.
 """
-import argparse, json, re, subprocess, sys, time
+import argparse, json, os, re, signal, subprocess, sys, threading, time, webbrowser
+from bisect import bisect_left, bisect_right
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from urllib.parse import parse_qs, urlsplit
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 CORE = HERE.parents[1]
 
 
-def cli(*args):
+def cli(*args, limit=120):
     """Return (stdout, error). An error is reported, never treated as no events."""
+    launcher = CORE / "scripts/cli" / ("beamaudio.cmd" if os.name == "nt" else "beamaudio")
     try:
-        run = subprocess.run([CORE / "scripts/cli/beamaudio", *map(str, args)],
-                             capture_output=True, text=True, timeout=120)
-    except subprocess.TimeoutExpired:
-        return "", "timed out"
+        run = subprocess.run([launcher, *map(str, args)], stdin=subprocess.DEVNULL,
+                             capture_output=True, text=True, timeout=limit)
+    except subprocess.TimeoutExpired as late:
+        # The pages that did arrive are good; the last line may be cut.
+        out = late.stdout or b""
+        return (out.decode(errors="replace") if isinstance(out, bytes) else out).rpartition("\n")[0], "timed out"
     return run.stdout, None if run.returncode == 0 else (run.stderr or run.stdout).strip()[:300] or "failed"
 
 
@@ -53,114 +60,294 @@ def duration(text):
     return int(match[1]) * {"s": 1, "m": 60, "h": 3600}[match[2]]
 
 
-def observations(collected, graph):
-    seen = {(page["history_id"], o["seq"]): o for page in collected for o in page[graph]["observations"]}
-    return sorted(seen.values(), key=lambda o: (o["at_ms"], o["seq"]))
+def level_row(sample):
+    """One reading as the columns listed in template.html (CURVES)."""
+    meters, timing = sample["levels"], sample.get("timing", {})
+    speaker = meters.get("speaker", {})
+    values = [meters.get(m, {}).get("peak_db") for m in ("speaker", "broadcast", "microphone")]
+    values += [speaker.get("rms_db")]
+    values += [v if v is None else v / 100 for v in (speaker.get("mix_gain_cdb"), speaker.get("limit_cdb"))]
+    values += [timing.get("delay_ms"), timing.get("response_ms")]
+    # The OS applies its volume after the speaker meter. Unknown decibels (iOS) stay unknown.
+    volume, gain, peak = speaker.get("volume_pct"), speaker.get("volume_cdb"), speaker.get("peak_db")
+    output = None if gain is None or peak is None else max(-96, peak + gain / 100)
+    values += [0, -96] if speaker.get("muted") else [volume, output]
+    values += [speaker.get("endpoint_peak_db"), speaker.get("output_ms")]
+    # Two columns the page fills itself, then what waits on each lane and the load.
+    values += [None, None] + [sample.get("queues", {}).get(lane) for lane in LANES]
+    values += [sample.get("machine", {}).get(k) for k in LOAD]
+    return [sample["at_ms"]] + [v if v is None else round(v, 1) for v in values]
 
 
-def collect(device, name, via, session, start, end):
-    result = {"id": device, "name": name, "errors": {}, "rolled": [], "joins": [], "decisions": [], "levels": [], "outputs": []}
-    kinds = {"joins": [], "streams": [], "levels": ["--from-ms", start, "--to-ms", end]}
-    for kind, extra in kinds.items():
-        out, error = cli("inspect", kind, "--devicename", via, "--deviceid", device, *extra)
-        try:
-            got = pages(out)
-        except ValueError:
-            got, error = [], error or "unreadable output"
-        if not error and (not got or got[-1].get("more")):
-            error = "incomplete export"
+# A playback row still grows for up to a minute, so the newest rows are read again.
+OVERLAP_MS = 120_000
+GRAPHS = {"joins": "join_graph", "streams": "decision_graph"}
+
+
+class Device:
+    """What one Device has told so far. Each read asks only for what is new."""
+
+    def __init__(self, device, session, start):
+        self.id, self.session = device, session
+        self.events = {"joins": {}, "streams": {}}
+        # Earlier joins too: they tell the join times and the neighbour count when the range opens.
+        self.since = {"joins": 0, "streams": max(0, start - OVERLAP_MS)}
+        self.levels, self.outputs, self.level_from = [], {}, start
+        self.errors, self.rolled = {kind: "not read yet" for kind in ("joins", "streams", "levels")}, set()
+        self.busy, self.retry_at = False, 0
+
+    def read(self, via, end, limit=120):
+        """Return what was read; the caller adds it, so a page never shows half of it."""
+        since, found = dict(self.since), {}
+        for kind in ("joins", "streams", "levels"):
+            extra = ["--from-ms", self.level_from, "--to-ms", max(end, self.level_from)] if kind == "levels" else \
+                    ["--since-ms", since[kind]]
+            out, error = cli("inspect", kind, "--devicename", via, "--deviceid", self.id, *extra, limit=limit)
+            try:
+                got = pages(out)
+            except ValueError:
+                got, error = [], error or "unreadable output"
+            # Events arrive newest first and may stop, with more left, once they are old enough.
+            if not error and (not got or got[-1].get("more") and (kind == "levels" or not self.reached(got, kind))):
+                error = "incomplete export"
+            found[kind] = got, error
+        return found
+
+    def reached(self, got, kind):
+        return any(o["at_ms"] < self.since[kind] for page in got for o in page[GRAPHS[kind]]["observations"])
+
+    def add(self, found):
+        for kind, (got, error) in found.items():
+            again = self.errors.get(kind) != "not read yet"
+            self.errors.pop(kind, None)
+            if error:
+                self.errors[kind] = error
+            # After the first read only a gap between two reads is a loss: the rest is already here.
+            if any(p.get("rolled") or p.get("truncated") or p.get("dropped") for p in got) and (
+                    not again or (any(p.get("truncated") for p in got) if kind == "levels" else not self.reached(got, kind))):
+                self.rolled.add(kind)
+            if kind == "levels":
+                for page in got:
+                    if page["session"] != self.session:
+                        continue
+                    # Which output played, one entry for each change; pages repeat the one in force.
+                    self.outputs.update({o["at_ms"]: o for o in page.get("outputs", [])})
+                    self.levels += [level_row(sample) for sample in page["samples"]]
+                self.levels.sort(key=lambda row: row[0])
+                if self.levels:
+                    self.level_from = max(self.level_from, self.levels[-1][0] + 1)
+            else:
+                rows = {(page["history_id"], o["seq"]): o for page in got for o in page[GRAPHS[kind]]["observations"]}
+                self.events[kind].update({key: o for key, o in rows.items() if o["session"] == self.session})
+                if rows and not error:
+                    self.since[kind] = max(self.since[kind], max(o["at_ms"] for o in rows.values()) - OVERLAP_MS)
+        self.retry_at = time.time() + 60 if len(self.errors) == 3 else 0
+
+    def view(self, start, end):
+        def ordered(kind):
+            return sorted((o for o in self.events[kind].values() if o["at_ms"] <= end), key=lambda o: (o["at_ms"], o["seq"]))
+        at = [row[0] for row in self.levels]
+        return {"id": self.id, "errors": dict(self.errors), "rolled": sorted(self.rolled), "joins": ordered("joins"),
+                # Playback rows cover a time of their own.
+                "decisions": [o for o in ordered("streams") if max(o["at_ms"], o["playback"].get("to_ms", 0)) >= start],
+                "levels": self.levels[bisect_left(at, start):bisect_right(at, end)],
+                "outputs": [self.outputs[at] for at in sorted(self.outputs)]}
+
+
+class Collection:
+    """Every Device seen in one Session, and what each has told."""
+
+    def __init__(self, via, start):
+        self.via, self.start, self.end = via, start, start
+        self.session, self.graph, self.devices, self.names, self.trouble = None, {}, {}, {}, None
+
+    def look(self):
+        """Find the Session's Devices and their current status. Returns an error, or None."""
+        via = self.via or local_device()
+        if not via:
+            return "No running local Device is in a Session. Start one, or supply --devicename."
+        out, error = cli("graph", "--devicename", via, "--wait", 6)
         if error:
-            result["errors"][kind] = error
-        if any(p.get("rolled") or p.get("truncated") or p.get("dropped") for p in got):
-            result["rolled"].append(kind)
-        if kind == "joins":
-            # Earlier ones too: they tell the join times and the neighbour count when the range opens.
-            result["joins"] = [o for o in observations(got, "join_graph") if o["session"] == session and o["at_ms"] <= end]
-        elif kind == "streams":
-            result["decisions"] = [o for o in observations(got, "decision_graph")
-                                   if o["session"] == session and o["at_ms"] <= end
-                                   # Playback rows cover a time of their own.
-                                   and max(o["at_ms"], o["playback"].get("to_ms", 0)) >= start]
-        else:
-            # Which output played, one entry for each change; pages repeat the one in force.
-            seen = {o["at_ms"]: o for page in got if page["session"] == session for o in page.get("outputs", [])}
-            result["outputs"] = [seen[at] for at in sorted(seen)]
-            for sample in (s for page in got if page["session"] == session for s in page["samples"]):
-                meters, timing = sample["levels"], sample.get("timing", {})
-                speaker = meters.get("speaker", {})
-                values = [meters.get(m, {}).get("peak_db") for m in ("speaker", "broadcast", "microphone")]
-                values += [speaker.get("rms_db")]
-                values += [v if v is None else v / 100 for v in (speaker.get("mix_gain_cdb"), speaker.get("limit_cdb"))]
-                values += [timing.get("delay_ms"), timing.get("response_ms")]
-                # The OS applies its volume after the speaker meter. Unknown decibels (iOS) stay unknown.
-                volume, gain, peak = speaker.get("volume_pct"), speaker.get("volume_cdb"), speaker.get("peak_db")
-                output = None if gain is None or peak is None else max(-96, peak + gain / 100)
-                values += [0, -96] if speaker.get("muted") else [volume, output]
-                values += [speaker.get("endpoint_peak_db"), speaker.get("output_ms")]
-                # Two columns the page fills itself, then what waits on each lane and the load.
-                values += [None, None] + [sample.get("queues", {}).get(lane) for lane in LANES]
-                values += [sample.get("machine", {}).get(k) for k in LOAD]
-                # Columns as listed in template.html (CURVES).
-                result["levels"].append([sample["at_ms"]] + [v if v is None else round(v, 1) for v in values])
-    result["levels"].sort(key=lambda row: row[0])
-    return result
+            return f"Could not collect the Session graph: {error}"
+        graph = json.loads(out)
+        session = graph["session"]
+        session = session.get("id") if isinstance(session, dict) else session
+        if self.session and session != self.session:
+            return f"{via} is now in another Session."
+        self.session, self.graph, self.origin = session, graph, via
+        # A Device that missed the graph is still asked for its own history.
+        for i in sorted(set(graph["devices"]) | set(graph["names"]) | set(graph["coverage"]["missing"])):
+            self.names[i] = graph["names"].get(i) or graph["devices"].get(i, {}).get("name") or self.names.get(i) or i[:8]
+            if i not in self.devices:
+                self.devices[i] = Device(i, session, self.start)
+        return None
+
+    def data(self, start=None):
+        """What the page shows, from start (default: everything) to the newest finished read."""
+        devices = []
+        for i, device in sorted(self.devices.items()):
+            report = self.graph["devices"].get(i)
+            audio = (report or {}).get("audio") or {}
+            now = report and {"neighbours": len(report.get("neighbours", [])), "speakers": audio.get("speakers"),
+                              "on_air": audio.get("on_air"), "build": (report.get("build") or {}).get("version")}
+            devices.append({**device.view(start or self.start, self.end), "name": self.names[i], "now": now})
+        return {"session": self.session, "from": start or self.start, "to": self.end,
+                "collected": int(time.time() * 1000), "devices": devices}
+
+
+def page(data):
+    text = json.dumps(data, separators=(",", ":"))
+    return (HERE / "template.html").read_text(encoding="utf-8").replace("/*DATA*/null", text.replace("</", "<\\/"))
+
+
+def save(data, folder):
+    folder.mkdir(parents=True, exist_ok=True)
+    stem = folder / datetime.fromtimestamp(data["to"] / 1000).strftime("session-%Y%m%d-%H%M%S")
+    stem.with_suffix(".json").write_text(json.dumps(data, separators=(",", ":")), encoding="utf-8")
+    stem.with_suffix(".html").write_text(page(data), encoding="utf-8")
+    print(stem.with_suffix(".html"), flush=True)
+    return stem.with_suffix(".html")
+
+
+def serve(found, port, lock):
+    """The page for this computer's own browser, made anew for each load."""
+    class Page(BaseHTTPRequestHandler):
+        def do_GET(self):
+            url = urlsplit(self.path)
+            # A name other than this computer's own means another site is asking.
+            if url.path != "/" or self.headers.get("Host", "").rpartition(":")[0] not in ("127.0.0.1", "localhost"):
+                return self.send_error(404)
+            try:
+                last = duration(parse_qs(url.query)["last"][0]) * 1000
+            except (KeyError, argparse.ArgumentTypeError):
+                last = None
+            with lock:
+                data = found.data(last and max(found.start, found.end - last))
+                data["live"] = {"trouble": found.trouble}
+                body = page(data).encode()
+            self.send_response(200)
+            self.send_header("Content-Type", "text/html; charset=utf-8")
+            self.send_header("Content-Length", str(len(body)))
+            self.send_header("Cache-Control", "no-store")
+            self.end_headers()
+            self.wfile.write(body)
+
+        def log_message(self, *_):
+            pass
+
+    class Server(ThreadingHTTPServer):
+        daemon_threads = True
+        allow_reuse_address = os.name != "nt"
+
+    try:
+        server = Server(("127.0.0.1", port), Page)
+    except OSError:
+        server = Server(("127.0.0.1", 0), Page)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    return f"http://127.0.0.1:{server.server_port}/"
+
+
+def live(found, port, every, folder):
+    """Read what is new from every Device until stopped, then save it all."""
+    lock, pool, address = threading.Lock(), ThreadPoolExecutor(16), None
+
+    def read(device, via, end):
+        try:
+            got = device.read(via, end, 120 if device.errors else 30)
+            with lock:
+                device.add(got)
+                if len(device.errors) < 3:
+                    found.end = max(found.end, end)
+        except Exception as fault:  # one Device's strange answer must not end its collection unseen
+            print(f"{found.names[device.id]}: {fault!r}", file=sys.stderr, flush=True)
+        finally:
+            device.busy = False
+
+    def stop(*_):
+        raise KeyboardInterrupt
+    for name in ("SIGINT", "SIGTERM", "SIGHUP"):
+        if hasattr(signal, name):
+            signal.signal(getattr(signal, name), stop)
+    try:
+        while True:
+            began = time.time()
+            if address and found.trouble:
+                print(found.trouble, file=sys.stderr, flush=True)
+            # A slow Device holds up only itself: it is asked again when its read ends.
+            for device in list(found.devices.values()):
+                if not device.busy and device.retry_at <= began:
+                    device.busy = True
+                    pool.submit(read, device, found.origin, int(began * 1000))
+            if not address:
+                while any(d.busy for d in found.devices.values()) and time.time() < began + 30:
+                    time.sleep(0.2)
+                address = serve(found, port, lock)
+                print(f"Collecting from {len(found.devices)} Devices. Reload {address} for newer readings. "
+                      "Ctrl-C stops and saves the report.", flush=True)
+                webbrowser.open(address)
+            fresh = Collection(found.via, found.start)
+            fresh.session, fresh.devices, fresh.names = found.session, dict(found.devices), dict(found.names)
+            trouble = fresh.look()
+            with lock:
+                found.trouble = trouble
+                if not trouble:
+                    found.graph, found.origin, found.devices, found.names = fresh.graph, fresh.origin, fresh.devices, fresh.names
+            time.sleep(max(0, began + every - time.time()))
+    except KeyboardInterrupt:
+        for name in ("SIGINT", "SIGTERM", "SIGHUP"):
+            if hasattr(signal, name):
+                signal.signal(getattr(signal, name), signal.SIG_IGN)
+        with lock:
+            if found.end > found.start:
+                save(found.data(), folder)
+        os._exit(0)  # reads still under way are not waited for
 
 
 def local_device():
     """The first running local Device that is in a Session."""
     out, error = cli("--json")
     found = [] if error else [d["name"] for d in json.loads(out) if d.get("running") and d.get("session") == "authorized"]
-    if not found:
-        sys.exit(error or "No running local Device is in a Session. Start one, or supply --devicename.")
-    return found[0]
+    return found[0] if found else None
 
 
 def main():
-    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser = argparse.ArgumentParser(prog="beamaudio report", description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--last", type=duration, default=900, help="range ending now (default 15m)")
     parser.add_argument("--from", dest="start", type=clock, help="local HH:MM[:SS] or ISO time")
     parser.add_argument("--to", dest="end", type=clock, help="local HH:MM[:SS] or ISO time (default now)")
     parser.add_argument("--devicename", help="running local Device to collect through (default: the first one in a Session)")
     parser.add_argument("--out", type=Path, default=CORE / "builds/reports")
     parser.add_argument("--open", action="store_true", help="open the report in the browser")
-    args = parser.parse_args()
+    parser.add_argument("--ui", action="store_true",
+                        help="keep collecting and show the page in the browser; reload it for newer readings")
+    parser.add_argument("--every", type=duration, default=10, help="with --ui: how often to collect (default 10s)")
+    parser.add_argument("--port", type=int, default=8700, help="with --ui: the page's port (default 8700, else any free one)")
+    words = sys.argv[1:]
+    args = parser.parse_args(words[1:] if words[:1] == ["report"] else words)  # beamaudio.cmd passes the word on
+    if args.ui and (args.end or args.open):
+        parser.error("--ui collects until stopped and opens the page itself: leave out --to and --open")
     end = int(args.end.timestamp() * 1000) if args.end else int(time.time() * 1000)
     start = int(args.start.timestamp() * 1000) if args.start else end - args.last * 1000
     if start >= end:
         parser.error("--from must be before --to")
 
-    args.devicename = args.devicename or local_device()
-    out, error = cli("graph", "--devicename", args.devicename, "--wait", 6)
+    found = Collection(args.devicename, start)
+    error = found.look()
     if error:
-        sys.exit(f"Could not collect the Session graph: {error}")
-    graph = json.loads(out)
-    session = graph["session"]
-    session = session.get("id") if isinstance(session, dict) else session
-    # A Device that missed the graph is still asked for its own history.
-    ids = sorted(set(graph["devices"]) | set(graph["names"]) | set(graph["coverage"]["missing"]))
-    names = {i: graph["names"].get(i) or graph["devices"].get(i, {}).get("name") or i[:8] for i in ids}
-    print(f"Collecting {len(ids)} Devices...", file=sys.stderr)
+        sys.exit(error)
+    if args.ui:
+        return live(found, args.port, args.every, args.out)
+    print(f"Collecting {len(found.devices)} Devices...", file=sys.stderr)
+    found.end = end
+    devices = list(found.devices.values())
     with ThreadPoolExecutor(6) as pool:
-        devices = list(pool.map(lambda i: collect(i, names[i], args.devicename, session, start, end), ids))
-    for device in devices:
-        report = graph["devices"].get(device["id"])
-        audio = (report or {}).get("audio") or {}
-        device["now"] = report and {"neighbours": len(report.get("neighbours", [])), "speakers": audio.get("speakers"),
-                                    "on_air": audio.get("on_air"), "build": (report.get("build") or {}).get("version")}
-        for kind, message in device["errors"].items():
-            print(f"  {device['name']}: {kind}: {message}", file=sys.stderr)
-
-    data = {"session": session, "from": start, "to": end, "collected": int(time.time() * 1000),
-            "devices": devices}
-    args.out.mkdir(parents=True, exist_ok=True)
-    stem = args.out / datetime.fromtimestamp(end / 1000).strftime("session-%Y%m%d-%H%M%S")
-    text = json.dumps(data, separators=(",", ":"))
-    stem.with_suffix(".json").write_text(text)
-    page = (HERE / "template.html").read_text().replace("/*DATA*/null", text.replace("</", "<\\/"))
-    stem.with_suffix(".html").write_text(page)
-    print(stem.with_suffix(".html"))
+        for device, got in zip(devices, pool.map(lambda d: d.read(found.origin, end), devices)):
+            device.add(got)
+            for kind, message in device.errors.items():
+                print(f"  {found.names[device.id]}: {kind}: {message}", file=sys.stderr)
+    report = save(found.data(), args.out)
     if args.open:
-        subprocess.run(["open", stem.with_suffix(".html")])
+        webbrowser.open(report.as_uri())
 
 
 if __name__ == "__main__":

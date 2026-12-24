@@ -183,6 +183,9 @@ function draw(){hover=[];kpis();timeline();curves();neighbours();devices();lanes
 function zoom(a,b){from=a;to=Math.max(b,a+1000);draw()}
 function legend(id,items){$(id).replaceChildren(...items.map(([c,t])=>{const s=el('span'),i=el('i');c=='hatch'?i.className='hatch':i.style.background=c;s.append(i,t);return s}))}
 $('range').textContent=`${new Date(D.from).toLocaleDateString('en-GB')} ${time(D.from)} – ${time(D.to)}, Session ${D.session.slice(0,8)}`;
+if(D.live){const p=el('p',`Collecting. Reload the page for newer readings; these end at ${time(D.to)}. Show: `,'soft'),now=new URLSearchParams(location.search).get('last')||'';
+ [['15m','last 15 minutes'],['1h','last hour'],['','everything']].forEach(([k,t],i)=>{if(i)p.append(' · ');if(k==now)p.append(el('b',t));else{const a=el('a',t);a.href=k?'?last='+k:'/';p.append(a)}});
+ $('range').after(p);if(D.live.trouble)p.after(el('p','⚠ Not collecting now: '+D.live.trouble))}
 legend('legend',[['var(--speaker)','Speaker peak, −96 to 0 dBFS'],['var(--air)','Broadcast peak'],['var(--good)','Continuous'],['var(--warn)','Timing jump or callback gap'],['var(--bad)','Missing frames'],['hatch','Unknown']]);$('legend').append(el('span','▲ Source change'));
 legend('nlegend',[...HEAT.map((c,i)=>[c,i==5?'6 or more':String(i+1)]),['hatch','Unknown or not joined']]);
 $('who').append(new Option('All Devices',''),...D.devices.map(d=>new Option(d.short,d.id)));

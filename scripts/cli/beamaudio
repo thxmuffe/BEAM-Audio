@@ -6,4 +6,9 @@ case "$(uname -s)" in
     export PATH="$ROOT/builds/intermediates/Windows/otp/bin:$PATH"
     ;;
 esac
+# The report is a Python program that reads through this same CLI.
+if [ "${1:-}" = report ]; then
+  shift
+  exec "$(command -v python3 || echo python)" "$ROOT/scripts/session-report/report.py" "$@"
+fi
 exec escript "$ROOT/src/cli/beamaudio.escript" "$@"
