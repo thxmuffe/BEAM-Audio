@@ -141,7 +141,7 @@ lanes() -> lists:keydelete(ba_gossip,1,all()).
 %% that is stuck is measured too.
 -spec waiting() -> #{binary() => non_neg_integer()}.
 waiting() ->
-    maps:from_list([{name(Lane),Queue+proplists:get_value(waiting,Dictionary,0)} || Lane <- processes(),
+    maps:from_list([{name(Lane),Queue+proplists:get_value(waiting,Dictionary,0)} || Lane <- lane_processes(),
         Pid <- [ba_session_scope:whereis(Lane)],is_pid(Pid),
         [{message_queue_len,Queue},{dictionary,Dictionary}] <- [process_info(Pid,[message_queue_len,dictionary])]]).
 name(ba_gossip) -> <<"device">>;
@@ -152,7 +152,7 @@ name(Lane) ->
 %% How far behind this Device is (ba_rating): the longest message queue. What
 %% a lane holds for its worker is not counted.
 longest_queue() ->
-    lists:max([0|[N || Lane <- processes(),Pid <- [ba_session_scope:whereis(Lane)],is_pid(Pid),
+    lists:max([0|[N || Lane <- lane_processes(),Pid <- [ba_session_scope:whereis(Lane)],is_pid(Pid),
                        {message_queue_len,N} <- [process_info(Pid,message_queue_len)]]]).
 
-processes() -> [ba_gossip|[Lane || {Lane,_,_} <- lanes()]].
+lane_processes() -> [ba_gossip|[Lane || {Lane,_,_} <- lanes()]].
