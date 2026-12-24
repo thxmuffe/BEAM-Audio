@@ -91,6 +91,7 @@ struct Endpoint {
     std::string name;
     GUID container{};
     bool speaker = false, bluetooth = false, hdmi = false;
+    int enhancements = -1;  // allowed on this endpoint: 1 or 0; -1: Windows does not say
 };
 
 Com<IMMDeviceEnumerator> &enumerator() {
@@ -118,6 +119,32 @@ std::string utf8(const wchar_t *text) {
     return value;
 }
 
+Endpoint describe(IMMDevice *device) {
+    Endpoint entry;
+    entry.id = endpoint_id(device);
+    entry.name = utf8(entry.id.c_str());
+    Com<IPropertyStore> properties;
+    if (SUCCEEDED(device->OpenPropertyStore(STGM_READ, properties.put()))) {
+        PROPVARIANT value{};
+        if (SUCCEEDED(properties->GetValue(PKEY_Device_FriendlyName, &value)) && value.vt == VT_LPWSTR)
+            entry.name = utf8(value.pwszVal);
+        PropVariantClear(&value);
+        if (SUCCEEDED(properties->GetValue(PKEY_Device_ContainerId, &value)) && value.vt == VT_CLSID && value.puuid)
+            entry.container = *value.puuid;
+        PropVariantClear(&value);
+        if (SUCCEEDED(properties->GetValue(PKEY_AudioEndpoint_FormFactor, &value)) && value.vt == VT_UI4)
+            entry.speaker = value.ulVal == Speakers, entry.hdmi = value.ulVal == DigitalAudioDisplayDevice;
+        PropVariantClear(&value);
+        if (SUCCEEDED(properties->GetValue(PKEY_Device_EnumeratorName, &value)) && value.vt == VT_LPWSTR)
+            entry.bluetooth = std::wstring(value.pwszVal).find(L"BTH") == 0;
+        PropVariantClear(&value);
+        if (SUCCEEDED(properties->GetValue(PKEY_AudioEndpoint_Disable_SysFx, &value)) && value.vt == VT_UI4)
+            entry.enhancements = value.ulVal == ENDPOINT_SYSFX_ENABLED;
+        PropVariantClear(&value);
+    }
+    return entry;
+}
+
 std::vector<Endpoint> endpoints(EDataFlow flow, const std::wstring &preferred = {}) {
     std::wstring first = preferred;
     if (first.empty()) {
@@ -132,26 +159,7 @@ std::vector<Endpoint> endpoints(EDataFlow flow, const std::wstring &preferred = 
     for (UINT i = 0; i < count; ++i) {
         Com<IMMDevice> device;
         if (FAILED(collection->Item(i, device.put()))) continue;
-        Endpoint entry;
-        entry.id = endpoint_id(device.p);
-        entry.name = utf8(entry.id.c_str());
-        Com<IPropertyStore> properties;
-        if (SUCCEEDED(device->OpenPropertyStore(STGM_READ, properties.put()))) {
-            PROPVARIANT value{};
-            if (SUCCEEDED(properties->GetValue(PKEY_Device_FriendlyName, &value)) && value.vt == VT_LPWSTR)
-                entry.name = utf8(value.pwszVal);
-            PropVariantClear(&value);
-            if (SUCCEEDED(properties->GetValue(PKEY_Device_ContainerId, &value)) && value.vt == VT_CLSID && value.puuid)
-                entry.container = *value.puuid;
-            PropVariantClear(&value);
-            if (SUCCEEDED(properties->GetValue(PKEY_AudioEndpoint_FormFactor, &value)) && value.vt == VT_UI4)
-                entry.speaker = value.ulVal == Speakers, entry.hdmi = value.ulVal == DigitalAudioDisplayDevice;
-            PropVariantClear(&value);
-            if (SUCCEEDED(properties->GetValue(PKEY_Device_EnumeratorName, &value)) && value.vt == VT_LPWSTR)
-                entry.bluetooth = std::wstring(value.pwszVal).find(L"BTH") == 0;
-            PropVariantClear(&value);
-        }
-        list.push_back(std::move(entry));
+        list.push_back(describe(device.p));
     }
     auto main = std::find_if(list.begin(), list.end(), [&](const Endpoint &e) { return e.id == first; });
     if (main != list.end()) std::rotate(list.begin(), main, main + 1);
@@ -187,6 +195,39 @@ float knob(const std::wstring &id, float set = -1) {
         endpoint->GetMasterVolumeLevelScalar(&volume);
     }
     return SUCCEEDED(endpoint->GetMute(&muted)) && muted ? 0.0f : volume;
+}
+
+// The effects Windows says are on for a running stream; null when it does not
+// say: before Windows 11, or built with an SDK that lacks the interface.
+ba::json active_effects(IAudioClient *client) {
+#ifdef __IAudioEffectsManager_INTERFACE_DEFINED__
+    Com<IAudioEffectsManager> manager;
+    AUDIO_EFFECT *effects = nullptr;
+    UINT32 count = 0;
+    if (!client || FAILED(client->GetService(__uuidof(IAudioEffectsManager), reinterpret_cast<void **>(manager.put()))) ||
+        FAILED(manager->GetAudioEffects(&effects, &count))) return nullptr;
+    // ksmedia.h's AUDIO_EFFECT_TYPE_* differ in their first field only.
+    static const std::map<unsigned long, const char *> names{
+        {0x6f64adbe, "echo cancellation"}, {0x6f64adbf, "noise suppression"}, {0x6f64adc0, "automatic gain control"},
+        {0x6f64adc1, "beamforming"}, {0x6f64adc2, "constant tone removal"}, {0x6f64adc3, "equalizer"},
+        {0x6f64adc4, "loudness equalizer"}, {0x6f64adc5, "bass boost"}, {0x6f64adc6, "virtual surround"},
+        {0x6f64adc7, "virtual headphones"}, {0x6f64adc9, "room correction"}, {0x6f64adca, "bass management"},
+        {0x6f64adcb, "environmental effects"}, {0x6f64adcc, "speaker protection"}, {0x6f64adcd, "speaker compensation"},
+        {0x6f64adce, "dynamic range compression"}, {0x6f64add0, "deep noise suppression"}};
+    ba::json on = ba::json::array();
+    for (UINT32 i = 0; i < count; ++i) {
+        if (effects[i].state != AUDIO_EFFECT_STATE_ON) continue;
+        const auto known = names.find(effects[i].id.Data1);
+        wchar_t guid[40] = {};
+        StringFromGUID2(effects[i].id, guid, 40);
+        on.push_back(known == names.end() ? utf8(guid) : std::string(known->second));  // a driver's own: its ID
+    }
+    CoTaskMemFree(effects);
+    return on;
+#else
+    (void)client;
+    return nullptr;
+#endif
 }
 
 uint32_t open_default(EDataFlow flow, Com<IAudioClient> &client, std::wstring *id = nullptr, uint32_t *channels = nullptr) {
@@ -528,6 +569,25 @@ class WindowsShell final : public ba::Shell {
         now.muted = SUCCEEDED(endpoint->GetMute(&muted)) && muted;
         if (SUCCEEDED(endpoint->GetMasterVolumeLevel(&db))) now.gain_db = db;
         return now;
+    }
+    ba::json output_details() override {
+        Com<IMMDevice> device;
+        if (output_.id.empty() || FAILED(enumerator()->GetDevice(output_.id.c_str(), device.put()))) return nullptr;
+        const Endpoint now = describe(device.p);
+        ba::json details = {{"name", now.name},
+                            {"kind", now.bluetooth ? "bluetooth" : now.hdmi ? "hdmi" : now.speaker ? "speakers" : "other"}};
+        if (now.enhancements >= 0) details["enhancements"] = now.enhancements;
+        if (auto effects = active_effects(output_.output_.p); !effects.is_null()) details["effects"] = std::move(effects);
+        return details;
+    }
+    float endpoint_peak() override {
+        Com<IMMDevice> device;
+        Com<IAudioMeterInformation> meter;
+        float peak = -1;
+        if (output_.id.empty() || FAILED(enumerator()->GetDevice(output_.id.c_str(), device.put())) ||
+            FAILED(device->Activate(__uuidof(IAudioMeterInformation), CLSCTX_ALL, nullptr, reinterpret_cast<void **>(meter.put()))) ||
+            FAILED(meter->GetPeakValue(&peak))) return -1;
+        return peak;
     }
     uint32_t start_extra_output(size_t index, unsigned group) override {
         if (index >= outputs_.size()) return 0;

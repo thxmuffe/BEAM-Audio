@@ -462,6 +462,12 @@ class MacShell final : public ba::Shell {
         return now;
     }
 
+    ba::json output_details() override {
+        if (opened_ == kAudioObjectUnknown) return nullptr;
+        return {{"name", device_name(opened_)},
+                {"kind", bluetooth_output(opened_) ? "bluetooth" : hdmi_output(opened_) ? "hdmi" : builtin_output(opened_) ? "speakers" : "other"}};
+    }
+
     // From the built-in speakers' name: a MacBook's sit either side of the
     // keyboard, an iMac's below the screen with the microphone above it.
     uint32_t onboard_reach_mm() override {

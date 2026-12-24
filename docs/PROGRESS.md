@@ -1,5 +1,16 @@
 # Current implementation and validation
 
+## Which output plays, and what the system adds — 2026-12-24
+
+- A ThinkPad played loud while its measured signal was near -46 dBFS, and nothing
+  told which output it used. Level history now records the output's name and kind,
+  the delay inside it, and on Windows the peak of all programs together and the
+  audio effects that are on (Windows 11; unknown before it).
+- The Session report has an Outputs table and curves for the two numbers.
+  Playback is unchanged, and builds from 3f2dca8 on can read the new history.
+- Checked: affected unit tests; macOS engine compiled, iOS syntax. Windows was not
+  compiled, and nothing was tried in a live Session.
+
 ## Playback measured all the time — 2026-12-24
 
 - Playback was judged only around stream builder decisions: in a real Session a

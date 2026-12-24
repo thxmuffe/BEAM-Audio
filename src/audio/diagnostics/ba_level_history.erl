@@ -6,24 +6,51 @@
 -define(PAGE,48).
 %% This Device's own delay and the Response time in force, beside its meters.
 -define(TIMING,[delay_ms,response_ms]).
+%% Which output played: words, so kept apart from the samples, one entry for
+%% each change. A page carries the newest few that held during its samples.
+-define(OUTPUTS,32).
+-define(PAGE_OUTPUTS,4).
 
-new() -> {ets:new(?MODULE,[private,ordered_set,compressed]),0,0,binary:encode_hex(crypto:strong_rand_bytes(8))}.
+new() -> {ets:new(?MODULE,[private,ordered_set,compressed]),0,0,binary:encode_hex(crypto:strong_rand_bytes(8)),[]}.
 
-append({T,Last,Dropped,Id},Now,Levels,Timing) ->
+append({T,Last,Dropped,Id,Outputs0},Now,Levels,Timing) ->
     At=max(Last+1,Now),
+    Outputs=output(At,Levels,Outputs0),
     true=ets:insert(T,{At,maps:with([speaker,microphone,broadcast],Levels),maps:with(?TIMING,Timing)}),
     case ets:info(T,size)>?LIMIT of
-        true -> ets:delete(T,ets:first(T)),{T,At,Dropped+1,Id};
-        false -> {T,At,Dropped,Id}
+        true -> ets:delete(T,ets:first(T)),{T,At,Dropped+1,Id,Outputs};
+        false -> {T,At,Dropped,Id,Outputs}
     end.
 
+%% Newest first.
+output(At,#{speaker := #{output := #{name := Name,kind := Kind}=Output}},Outputs) ->
+    Known=maps:filter(fun(_,V) -> V=/=null end,#{<<"name">> => text(Name),<<"kind">> => text(Kind),
+        <<"enhancements">> => maps:get(enhancements,Output,null),
+        <<"effects">> => case Output of
+            #{effects := On} when is_list(On) -> [text(E) || E <- lists:sublist(On,16)];
+            _ -> null
+        end}),
+    case Outputs of
+        [{_,Known}|_] -> Outputs;
+        _ -> lists:sublist([{At,Known}|Outputs],?OUTPUTS)
+    end;
+output(_,_,Outputs) -> Outputs.
+text(B) -> string:slice(B,0,48).
+
+outputs(_,[]) -> [];
+outputs(Outputs,[#{<<"at_ms">> := First}|_]=Rows) ->
+    #{<<"at_ms">> := Last}=lists:last(Rows),
+    {During,Before}=lists:splitwith(fun({At,_}) -> At>First end,[O || {At,_}=O <- Outputs,At=<Last]),
+    [V#{<<"at_ms">> => At} || {At,V} <- lists:reverse(lists:sublist(During++lists:sublist(Before,1),?PAGE_OUTPUTS))].
+
 %% Inclusive UTC millisecond range. Advance by the last returned key.
-page({T,Last,Dropped,Id},From,To) ->
+page({T,Last,Dropped,Id,Outputs},From,To) ->
     First=ets:first(T),
     {Rows,More}=rows(T,ets:next(T,From-1),To,?PAGE,[]),
     #{<<"history_id">> => Id,<<"oldest_ms">> => case First of '$end_of_table' -> null;_ -> First end,
       <<"latest_ms">> => case Last of 0 -> null;_ -> Last end,
-      <<"dropped">> => Dropped,<<"more">> => More,<<"samples">> => Rows}.
+      <<"dropped">> => Dropped,<<"more">> => More,<<"samples">> => Rows,
+      <<"outputs">> => outputs(Outputs,Rows)}.
 
 rows(_,At,To,_,Acc) when At=:='$end_of_table';At>To -> {lists:reverse(Acc),false};
 rows(_,_,_,0,Acc) -> {lists:reverse(Acc),true};
@@ -35,7 +62,7 @@ rows(T,At,To,N,Acc) ->
 
 meter(V) ->
     maps:from_list([{atom_to_binary(K),N} || {K,N} <- maps:to_list(V),
-        lists:member(K,[peak_db,rms_db,meter_age_ms,mix_gain_cdb,limit_cdb,volume_pct,volume_cdb,muted]),is_number(N)]).
+        lists:member(K,[peak_db,rms_db,meter_age_ms,mix_gain_cdb,limit_cdb,volume_pct,volume_cdb,muted,endpoint_peak_db,output_ms]),is_number(N)]).
 
 validate(#{<<"samples">> := Rows,<<"more">> := More,<<"dropped">> := D,
            <<"oldest_ms">> := First,<<"latest_ms">> := Last}=Page,From,To) ->
@@ -44,6 +71,13 @@ validate(#{<<"samples">> := Rows,<<"more">> := More,<<"dropped">> := D,
     true=is_boolean(More) andalso length(Rows)=< ?PAGE andalso (not More orelse length(Rows)=:=?PAGE),
     true=(First=:=null andalso Last=:=null andalso Rows=:=[]) orelse
          (is_integer(First) andalso First>=0 andalso is_integer(Last) andalso First=<Last),
+    %% Absent before 2026-12-25.
+    Text=fun(B) -> is_binary(B) andalso byte_size(B)=<256 end,
+    Outputs=maps:get(<<"outputs">>,Page,[]),
+    true=length(Outputs)=<16 andalso lists:all(fun(#{<<"at_ms">> := OutputAt,<<"name">> := Name,<<"kind">> := Kind}=O) ->
+        On=maps:get(<<"effects">>,O,[]),
+        map_size(O)=<16 andalso is_integer(OutputAt) andalso OutputAt=<To andalso Text(Name) andalso Text(Kind)
+            andalso length(On)=<16 andalso lists:all(Text,On) end,Outputs),
     %% A newer Device may measure more: accept any short-named number.
     Numbers=fun(M) -> map_size(M)=<32 andalso lists:all(fun({K,V}) ->
         is_binary(K) andalso byte_size(K)=<32 andalso is_number(V) end,maps:to_list(M)) end,

@@ -396,6 +396,12 @@ class IOSShell final : public ba::Shell {
     }
     // iOS tells the knob's position, not its decibels.
     OutputKnob output_knob() override { return {AVAudioSession.sharedInstance.outputVolume}; }
+    ba::json output_details() override {
+        const auto list = outputs();
+        if (list.empty()) return nullptr;
+        const Output &now = list.front();
+        return {{"name", now.name}, {"kind", now.bluetooth ? "bluetooth" : now.hdmi ? "hdmi" : now.onboard ? "speakers" : "other"}};
+    }
     bool switches_outputs() const override { return true; }
     // From the model ("iPhone13,1", "iPad13,4"): no UIKit in the broadcast extension.
     uint32_t onboard_reach_mm() override {

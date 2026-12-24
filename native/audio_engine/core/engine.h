@@ -93,6 +93,14 @@ struct Shell {
         float gain_db = NAN;
     };
     virtual OutputKnob output_knob() { return {}; }
+    // Which output plays now, for diagnosis: name, kind ("bluetooth", "hdmi",
+    // "speakers" or "other") and, where the OS tells, effects (the names of
+    // those on) and enhancements (whether they are allowed). A key left out is
+    // unknown. Null when nothing plays. Control thread.
+    virtual json output_details() { return nullptr; }
+    // The peak of everything all programs play on that output, 0 to 1, before
+    // its volume knob; negative when the OS does not tell. Control thread.
+    virtual float endpoint_peak() { return -1; }
     // Opens outputs()[index] (index >= 1) for a measurement; its callback
     // calls ba_engine_render_output(group, ...). Returns its sample rate, or
     // 0 when the device cannot be opened for measurement.

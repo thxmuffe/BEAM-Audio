@@ -2,17 +2,20 @@
 -include_lib("eunit/include/eunit.hrl").
 
 range_test() ->
-    M=#{peak_db => -12.1,rms_db => -20.5,meter_age_ms => 4,mix_gain_cdb => -200,limit_cdb => -31,volume_pct => 13,volume_cdb => -4105,muted => 0},
-    L=#{speaker => M,broadcast => M,microphone => M},
+    M=#{peak_db => -12.1,rms_db => -20.5,meter_age_ms => 4,mix_gain_cdb => -200,limit_cdb => -31,volume_pct => 13,volume_cdb => -4105,muted => 0,endpoint_peak_db => -12.34,output_ms => 700,
+        output => #{name => <<"Speakers (Realtek(R) Audio)">>,kind => <<"speakers">>,enhancements => 1,effects => [<<"loudness equalizer">>]}},
+    %% Only the speaker has a mix and an output.
+    In=maps:with([peak_db,rms_db,meter_age_ms],M),
+    L=#{speaker => M,broadcast => In,microphone => In},
     H=lists:foldl(fun(N,A) -> ba_level_history:append(A,N,L,#{delay_ms => 57,response_ms => 941}) end,ba_level_history:new(),lists:seq(1,51)),
     Q=#{<<"read">> => <<"levels">>,<<"from_ms">> => 2,<<"to_ms">> => 50},
     ok=ba_inspection:valid_read(Q),
     P=ba_level_history:page(H,2,50),
     Wire=ba_cose:encode(#{<<"ok">> => P}),
-    ?assert(byte_size(Wire)=<720*32),
+    ?assertEqual(true,byte_size(Wire)=<720*32 orelse byte_size(Wire)),
     {ok,#{<<"more">> := true,<<"samples">> := Rows}}=ba_inspection:check_reply(Q,ba_cose:decode(Wire)),
     ?assertEqual(lists:seq(2,49),[T || #{<<"at_ms">> := T} <- Rows]),
-    ?assertMatch(#{<<"levels">> := #{<<"speaker">> := #{<<"limit_cdb">> := -31,<<"volume_cdb">> := -4105}}},hd(Rows)),
+    ?assertMatch(#{<<"levels">> := #{<<"speaker">> := #{<<"limit_cdb">> := -31,<<"volume_cdb">> := -4105,<<"endpoint_peak_db">> := -12.34,<<"output_ms">> := 700}}},hd(Rows)),
     ?assertMatch(#{<<"timing">> := #{<<"delay_ms">> := 57,<<"response_ms">> := 941}},hd(Rows)),
     ok=ba_level_history:validate(P#{<<"samples">> := [maps:remove(<<"timing">>,R) || R <- maps:get(<<"samples">>,P)]},2,50),
     Timed=fun(Timing) -> ba_level_history:validate(P#{<<"samples">> := [R#{<<"timing">> := Timing} || R <- maps:get(<<"samples">>,P)]},2,50) end,
@@ -21,6 +24,27 @@ range_test() ->
     ?assertMatch(#{<<"more">> := false,<<"samples">> := [#{<<"at_ms">> := 50}]},ba_level_history:page(H,50,50)),
     ?assertException(error,_,ba_inspection:valid_read(Q#{<<"from_ms">> := 51})),
     ?assertException(error,_,ba_level_history:validate(P,3,50)).
+
+outputs_test() ->
+    Speaker=fun(Output) -> #{speaker => #{peak_db => -12.0,output => Output}} end,
+    Wired=#{name => <<"Speakers">>,kind => <<"speakers">>},
+    Headset=#{name => <<"Headset">>,kind => <<"bluetooth">>,effects => []},
+    Append=fun({At,Levels},H) -> ba_level_history:append(H,At,Levels,#{}) end,
+    H=lists:foldl(Append,ba_level_history:new(),
+        [{1,Speaker(Wired)},{2,Speaker(Wired)},{3,#{}},{4,Speaker(Headset)},{5,Speaker(Headset)},{6,Speaker(Wired)}]),
+    Names=fun(From,To) ->
+        P=ba_level_history:page(H,From,To),ok=ba_level_history:validate(P,From,To),
+        [{At,Name} || #{<<"at_ms">> := At,<<"name">> := Name} <- maps:get(<<"outputs">>,P)] end,
+    ?assertEqual([{1,<<"Speakers">>},{4,<<"Headset">>},{6,<<"Speakers">>}],Names(1,6)),
+    ?assertEqual([{1,<<"Speakers">>}],Names(2,3)),
+    ?assertEqual([{4,<<"Headset">>}],Names(5,5)),
+    ?assertEqual([],Names(7,9)),
+    %% No effects is a measurement; not told is not.
+    #{<<"outputs">> := [Plain,Bare]}=P=ba_level_history:page(H,3,4),
+    ?assertNot(maps:is_key(<<"effects">>,Plain)),
+    ?assertMatch(#{<<"effects">> := []},Bare),
+    ok=ba_level_history:validate(maps:remove(<<"outputs">>,P),3,4),
+    ?assertException(error,_,ba_level_history:validate(P#{<<"outputs">> := [Bare#{<<"name">> := 1}]},3,4)).
 
 rolling_test() ->
     H=lists:foldl(fun(N,A) -> ba_level_history:append(A,N,#{},#{}) end,ba_level_history:new(),lists:seq(1,96001)),

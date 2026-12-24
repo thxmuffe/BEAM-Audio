@@ -51,7 +51,7 @@ def observations(collected, graph):
 
 
 def collect(device, name, via, session, start, end):
-    result = {"id": device, "name": name, "errors": {}, "rolled": [], "joins": [], "decisions": [], "levels": []}
+    result = {"id": device, "name": name, "errors": {}, "rolled": [], "joins": [], "decisions": [], "levels": [], "outputs": []}
     kinds = {"joins": [], "streams": [], "levels": ["--from-ms", start, "--to-ms", end]}
     for kind, extra in kinds.items():
         out, error = cli("inspect", kind, "--devicename", via, "--deviceid", device, *extra)
@@ -74,6 +74,9 @@ def collect(device, name, via, session, start, end):
                                    # Playback rows cover a time of their own.
                                    and max(o["at_ms"], o["playback"].get("to_ms", 0)) >= start]
         else:
+            # Which output played, one entry for each change; pages repeat the one in force.
+            seen = {o["at_ms"]: o for page in got if page["session"] == session for o in page.get("outputs", [])}
+            result["outputs"] = [seen[at] for at in sorted(seen)]
             for sample in (s for page in got if page["session"] == session for s in page["samples"]):
                 meters, timing = sample["levels"], sample.get("timing", {})
                 speaker = meters.get("speaker", {})
@@ -85,6 +88,7 @@ def collect(device, name, via, session, start, end):
                 volume, gain, peak = speaker.get("volume_pct"), speaker.get("volume_cdb"), speaker.get("peak_db")
                 output = None if gain is None or peak is None else max(-96, peak + gain / 100)
                 values += [0, -96] if speaker.get("muted") else [volume, output]
+                values += [speaker.get("endpoint_peak_db"), speaker.get("output_ms")]
                 # Columns as listed in template.html (CURVES).
                 result["levels"].append([sample["at_ms"]] + [v if v is None else round(v, 1) for v in values])
     result["levels"].sort(key=lambda row: row[0])

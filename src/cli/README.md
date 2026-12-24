@@ -1146,7 +1146,13 @@ hundredths of a dB. The latter is the deepest limiter reduction since the
 previous native read. `volume_pct`, `muted` (0 or 1) and `volume_cdb`
 (hundredths of a dB) describe the output's own volume knob, read once a second.
 The OS applies it after the meter: output level = `peak_db` + `volume_cdb`/100.
-iOS does not tell decibels. Empty levels mean no meter was available. A gap can
+iOS does not tell decibels. `output_ms` is the delay from the engine to the
+speaker as the system reports it, part of `delay_ms`. `endpoint_peak_db`
+(Windows) is the peak of everything all programs play on that output, also
+before the knob: clearly above `peak_db`, something else plays there too.
+Each page's `outputs` lists the output in use and its changes: `name`, `kind`
+and, on Windows, `enhancements` (1 when allowed) and the `effects` that are on.
+A missing key is unknown; an empty `effects` list means none. Empty levels mean no meter was available. A gap can
 mean the engine stopped responding. These snapshots cannot prove continuous
 or physically audible output. The speaker meter measures the combined mix.
 

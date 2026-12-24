@@ -1148,9 +1148,10 @@ timing metadata and bounded results cross into Erlang.
     **Address.** The topic names the lane, and each Device hands the record to its own process for it. A
     published pid would change at every restart and tie Devices to each other's insides. A port for each
     lane would need its own ICE path to every neighbour.
-    **Order.** There is none between lanes. A request may be handled before the right it depends on has
-    been. A lane must not assume that another has caught up: it reads the records held when it decides,
-    and decides again when they change. The one deliberate exception is a ban: the Session lane tells the
+    **Order.** Lanes cost nothing here: the protocol never promised an order, within a topic or between
+    topics. A request may already arrive before the right it depends on. A lane reads the records held
+    when it decides, and decides again when they change. Before a lane moves, check that its code does
+    not lean by accident on one process handling every record in turn. The one deliberate link between lanes is a ban: the Session lane tells the
     road whom not to hear.
     **Nothing on the wire changes**: topics, frames and signatures stay, so a Device with lanes and one
     without work together.

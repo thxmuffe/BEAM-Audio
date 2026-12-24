@@ -207,6 +207,7 @@ struct Engine {
     // Control thread only: Erlang holds the output open between attempts.
     bool output_held = false, output_kept = false;
     LevelMeter output_level;
+    std::atomic<int64_t> output_lead_ns{0};  // from the last callback to its first frame at the speaker
     LocalMeasurement measurement;
     Recorder recorder;  // tests: the mix as the speaker gets it
     static_assert(std::atomic<float>::is_always_lock_free);
@@ -899,6 +900,7 @@ struct Engine {
     }
 
     Shell::OutputKnob knob;  // control thread, as last read
+    json output_details;     // read with the knob
     uint64_t knob_read_ns = 0;
     json levels() {
         json out = json::object();
@@ -910,12 +912,16 @@ struct Engine {
                 // The limiter's deepest cut since the last read; 0 when it never acted.
                 level["limit_cdb"] = std::lround(2000.0 * std::log10(output_limit.exchange(1.0f, std::memory_order_relaxed)));
                 // The OS applies its volume after this meter. Ask it once a second.
-                if (now - knob_read_ns >= 1000000000) knob = shell.output_knob(), knob_read_ns = now;
+                if (now - knob_read_ns >= 1000000000) knob = shell.output_knob(), output_details = shell.output_details(), knob_read_ns = now;
                 if (knob.volume >= 0) {
                     level["volume_pct"] = std::lround(100 * knob.volume);
                     level["muted"] = int(knob.muted);
                     if (std::isfinite(knob.gain_db)) level["volume_cdb"] = std::lround(100 * knob.gain_db);
                 }
+                if (const float peak = shell.endpoint_peak(); peak >= 0)
+                    level["endpoint_peak_db"] = std::max(-96.0, std::round(2000 * std::log10(std::max(double(peak), 1e-6))) / 100);
+                level["output_ms"] = output_lead_ns.load(std::memory_order_relaxed) / 1000000;
+                if (!output_details.is_null()) level["output"] = output_details;
                 out["speaker"] = std::move(level);
             }
         }
@@ -1283,6 +1289,7 @@ static void render_session(ba::Engine *e, float *out, uint32_t frames, uint64_t 
     const uint64_t expected = e->render_expected_ns.exchange(uint64_t(frames) * 1000000000 / rate);
     if (last && host_time_ns > last && expected && host_time_ns - last > expected + 2000000)
         e->diagnostics.record(ba::Incident::output_callback_gap, 1, -1, int64_t(host_time_ns - last - expected));
+    e->output_lead_ns.store(int64_t(host_time_ns) - int64_t(ba::host_now_ns()), std::memory_order_relaxed);
     int64_t present = 0;
     unsigned inputs = 0;
     const bool mapped = e->clock.map(uint64_t(int64_t(host_time_ns) + e->playback_correction()), present);
