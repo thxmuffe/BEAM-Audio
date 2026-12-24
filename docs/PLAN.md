@@ -49,9 +49,11 @@
   after mass departures and rejoining. Compare overlapping subsets with
   the whole Session using the same join graph reduction. Correlate delays
   with timestamped Device actions and level history.
-- Correlate receipt of control messages with actions, subscriptions, stream
-  builder decisions, optimisation triggers, thresholds, observed values,
-  adjustment strength and continuity counters. Avoid full gossip capture.
+- Verify stream decision graphs against live interruptions. Compare the
+  logged stall threshold, promotion request, native source change and
+  playback evidence with the independent native interruption checks.
+  Test a shared stall and a lost primary with and without a standby.
+  Measure collection cost under load. Avoid full gossip capture.
 - Measure source activation to first output per listener for broadcast and
   microphone (goal 1–5 seconds). Check level changes across Devices.
   Report unknowns separately from failures and chart exported data offline.

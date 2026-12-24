@@ -108,7 +108,7 @@ diagnostic_access(Requester) ->
     end.
 
 %% ---- Reads of this Device by another (ba_reads carries them) ----
-valid_read(#{<<"read">> := <<"joins">>,<<"before">> := B}=R) when map_size(R)=:=2 ->
+valid_read(#{<<"read">> := Type,<<"before">> := B}=R) when map_size(R)=:=2,(Type=:=<<"joins">> orelse Type=:=<<"streams">>) ->
     true=uint(B) andalso B>0,ok;
 valid_read(#{<<"read">> := <<"levels">>,<<"from_ms">> := F,<<"to_ms">> := T}=R) when map_size(R)=:=3 ->
     true=uint(F) andalso uint(T) andalso F=<T,ok;
@@ -116,6 +116,12 @@ valid_read(#{<<"read">> := <<"state">>}=R) when map_size(R)=:=1 -> ok;
 valid_read(#{<<"read">> := <<"capabilities">>,<<"metrics">> := M}=R) when is_boolean(M),map_size(R)=:=2 -> ok;
 valid_read(#{<<"read">> := <<"inspect">>}=R) -> validate_request(maps:remove(<<"read">>,R)).
 
+answer_read(#{<<"read">> := <<"streams">>,<<"before">> := Before}=Read,Peer) ->
+    ok=valid_read(Read),
+    case diagnostic_access(Peer) of
+        ok -> ba_stream_history:page(Before);
+        Error -> Error
+    end;
 answer_read(#{<<"read">> := <<"joins">>,<<"before">> := Before}=Read,Peer) ->
     ok=valid_read(Read),
     case diagnostic_access(Peer) of
@@ -138,6 +144,8 @@ answer_read(#{<<"read">> := <<"inspect">>}=Read,Peer) -> read(maps:remove(<<"rea
 
 %% The requester checks what came back as the old link protocol did.
 check_reply(_,#{<<"error">> := Reason}) -> true=?MODULE:error(Reason),{error,binary_to_existing_atom(Reason)};
+check_reply(#{<<"read">> := <<"streams">>,<<"before">> := Before},#{<<"ok">> := V}) ->
+    ok=ba_stream_history:validate(V,Before),{ok,V};
 check_reply(#{<<"read">> := <<"joins">>,<<"before">> := Before},#{<<"ok">> := V}) ->
     ok=ba_join_history:validate(V,Before),{ok,V};
 check_reply(#{<<"read">> := <<"levels">>,<<"from_ms">> := F,<<"to_ms">> := T},#{<<"ok">> := V}) ->

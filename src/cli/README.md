@@ -1042,6 +1042,61 @@ Combine the graphs before calculating totals across pages. Timing summaries
 give count, missing, sum, mean and maximum. Missing milestones contribute
 no duration. Compare `at_target` with `attempts` for live coverage.
 
+## Stream decisions and playback continuity
+
+```sh
+beamaudio inspect streams --devicename Kitchen
+beamaudio inspect streams --deviceid ABCD > decisions.jsonl
+jq -s '[.[].decision_graph.observations[]] | sort_by(.seq)[] | select(.action == "wait" or .action == "promote" or .action == "source_selected")' decisions.jsonl
+```
+
+This is an on-demand Inspect read through the selected Session. The current
+topology stays in `beamaudio graph`. A separate supervised process keeps
+10,000 recent events per running Session in memory, including across a
+stream host or audio restart. Leaving the Session discards them. Event
+recording uses existing local signals and native counter pushes. It adds
+no periodic Session traffic. Rebuild both the runtime and native engine
+for playback evidence. Allow the next counter report to arrive before
+exporting. A new read can resolve a previously unknown observation.
+
+Each JSON line carries up to 20 events, newest pages first. Check exit
+status, `rolled` (older events evicted) and final `more: false`. Each
+`decision_graph` has the same `observations` and `summary` structure as a
+join graph. Call `ba_stream_metrics:graph/1` on observations or decision
+graphs to merge pages and Devices. The shared reducer deduplicates by
+Session, Device, history ID and sequence. Page summaries cover just that
+page. Merge before adding counters. The summary counts each sampled
+window once per stream, even if several actions occurred in that window.
+
+Follow `at_ms` (Device UTC), `session` and `device` across exports. Use
+`seq` for local order, `details.incarnation` for a publication,
+`details.attempt` for an opening handshake, and `details.ssrc` and
+`details.conn` for a receiver and input. Fields depend on what was known
+at the decision. Peer IDs and numbers are retained without ICE details,
+keys, audio or message bodies.
+
+- `action`, `reason` and `details` distinguish discovery, selection, admission,
+  refusals, listener retries, output requests and route loss. Opening a
+  transport or requesting play does not establish that playback began.
+- A shared stall can produce `wait` before `switch`. Compare the gap,
+  adaptive stall threshold, other stream, grace and deadline. `promote`
+  is a routing action. `source_selected` records a native source event.
+  A duplicate-run hold includes the number and span of consecutive copies,
+  required count and time window. A probe or retry records why it resumed.
+- `playback` compares the adjacent counter reports bracketing the decision
+  on the same engine, receiver and SSRC. `missing_frames` means the native
+  playback ring supplied silence for absent frames. `timing_jump` can include
+  a crossfade. `callbacks_stalled` means no output callbacks advanced.
+  `callback_gap` flags a render interval above twice the rounded-up mean.
+- `continuous` is an estimate. Callbacks advanced, the previous run was
+  active, the run grew by at least 90% of the native interval, no frames
+  were missing, no timing jump occurred and the callback gap check passed.
+  `unknown` includes missing counters, a changed receiver or engine,
+  intervals over 2.5 seconds and actions without a known SSRC. Inspect
+  `from_ms`, `to_ms`, counter deltas and limits before drawing conclusions.
+  These windows do not prove physical audibility, isolate the cause of
+  a gap or cover times outside the sampled decisions.
+
 ## Inspect level history
 
 Use an updated local runtime and target. Strict permits diagnostics, Device

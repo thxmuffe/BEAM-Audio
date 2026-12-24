@@ -22,4 +22,5 @@ ensure_started() ->
     end.
 
 init([]) -> {ok,{#{strategy => one_for_one,intensity => 5,period => 10},
-    [#{id => stream_host,start => {ba_stream_host,start_link,[]}}]}}.
+    [#{id => stream_history,start => {ba_stream_history,start_link,[]}},
+     #{id => stream_host,start => {ba_stream_host,start_link,[]}}]}}.

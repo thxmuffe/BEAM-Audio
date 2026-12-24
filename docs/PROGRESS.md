@@ -1,5 +1,15 @@
 # Current implementation and validation
 
+## Stream decision history
+
+Added rolling Session-local stream decisions and counter evidence, retrieved
+with `beamaudio inspect streams`. Join and decision graphs share a reducer.
+The native receiver identifies its lifetime and reports the untrained
+silence threshold. Playback comparison is an estimate over adjacent reports.
+48 focused EUnit tests passed. Erlang compiled, the CLI help and dependency
+check passed, and the macOS C++ receiver passed a syntax check. No native
+relink, live failover, remote load test or physical playback test was run.
+
 ## Join timing and connected neighbours
 
 Added a Device-wide rolling log for 10,000 join, neighbour and departure

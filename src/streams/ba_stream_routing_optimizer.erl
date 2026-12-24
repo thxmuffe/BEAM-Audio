@@ -31,6 +31,12 @@ choose(#{primary := Primary,runs := Runs,latest_ns := Latest}=S) ->
         undefined -> {S,undefined,[]};
         Keep ->
             Hold=[Other || {Other,First} <- Ready,First=:=Keep,Other=/=Keep],
+            [begin
+                {_,_,N,Start,Last}=maps:get(Conn,Runs),
+                ba_stream_history:event(hold,duplicate_run,#{ssrc => maps:get(ssrc,S),conn => Conn,
+                    keep_conn => Keep,samples => N,threshold => ?SAMPLES,span_ns => Last-Start,
+                    age_ns => Latest-Last,window_ns => ?WINDOW_NS})
+            end || Conn <- Hold],
             {S,Keep,Hold}
     end;
 choose(S) -> {S,undefined,[]}.

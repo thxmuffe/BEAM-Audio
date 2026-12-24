@@ -162,7 +162,8 @@ spec(Root) ->
           arguments => [#{name => onair,long => "-onair",type => {atom,[true,false]},required => true}],
           handler => fun(A) -> emit(control(A)) end},
       "inspect" => Inspect#{commands => #{
-          "joins" => Device(fun inspect_joins/1,[]),
+          "joins" => Device(fun(A) -> inspect_events(joins,A) end,[]),
+          "streams" => Device(fun(A) -> inspect_events(streams,A) end,[]),
           "levels" => Device(fun inspect_levels/1,[
               #{name => from_ms,long => "-from-ms",type => {integer,[{min,0}]},help => "Inclusive UTC milliseconds (default last minute)."},
               #{name => to_ms,long => "-to-ms",type => {integer,[{min,0}]},help => "Inclusive UTC milliseconds (default now)."}]),
@@ -476,25 +477,33 @@ history_target(A) ->
     end,
     {Name,Id}.
 
-inspect_joins(A) ->
+inspect_events(Type,A) ->
     {Name,Id}=history_target(A),
-    join_pages(Name,Id,9007199254740991,undefined).
+    event_pages(Type,Name,Id,9007199254740991,undefined).
 
-join_pages(Name,Id,Before,Previous) ->
-    Query=#{<<"method">> => <<"inspect">>,<<"device">> => Id,<<"joins_before">> => Before},
+event_pages(Type,Name,Id,Before,Previous) ->
+    {Field,Read,GraphKey}=case Type of
+        joins -> {<<"joins_before">>,<<"joins">>,<<"join_graph">>};
+        streams -> {<<"streams_before">>,<<"streams">>,<<"decision_graph">>}
+    end,
+    Query=#{<<"method">> => <<"inspect">>,<<"device">> => Id,Field => Before},
     case request(Name,Query) of
         #{<<"error">> := null,<<"result">> := #{<<"events">> := Rows,<<"more">> := More}=Page} ->
-            ok=ba_join_history:validate(Page,Before),
+            {ok,Page}=ba_inspection:check_reply(#{<<"read">> => Read,<<"before">> => Before},#{<<"ok">> => Page}),
             History=maps:get(<<"history_id">>,Page),
-            Previous=:=undefined orelse Previous=:=History orelse fail(1,<<"Join history restarted.">>),
-            Graph=ba_join_metrics:graph([R#{<<"device">> => Id} || R <- Rows]),
-            emit((maps:remove(<<"events">>,Page))#{<<"device">> => Id,<<"join_graph">> => Graph}),
+            Previous=:=undefined orelse Previous=:=History orelse fail(1,<<"History restarted.">>),
+            Graph=case Type of
+                joins -> ba_join_metrics:graph([R#{<<"device">> => Id} || R <- Rows]);
+                streams -> ba_stream_metrics:graph([R#{<<"device">> => Id,<<"history_id">> => History,
+                    <<"session">> => maps:get(<<"session">>,Page)} || R <- Rows])
+            end,
+            emit((maps:remove(<<"events">>,Page))#{<<"device">> => Id,GraphKey => Graph}),
             case More of
-                true -> join_pages(Name,Id,maps:get(<<"seq">>,lists:last(Rows)),History);
+                true -> event_pages(Type,Name,Id,maps:get(<<"seq">>,lists:last(Rows)),History);
                 false -> ok
             end;
         #{<<"error">> := Error} when Error=/=null -> fail(1,Error);
-        _ -> fail(1,<<"Device did not return join history. Check both runtime versions.">>)
+        _ -> fail(1,<<"Device did not return event history. Check both runtime versions.">>)
     end.
 
 inspect_levels(A) ->

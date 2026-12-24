@@ -222,6 +222,7 @@ event(#{id := Id}=E,#{calls := Calls}=S) ->
     replied(Pending,reply(E),S#{calls := Rest});
 event(#{event := <<"connection_snapshot">>,connections := Rows}=E,#{owner := undefined}=S) when is_list(Rows) ->
     Audio=with_late_share(maps:get(audio,E,#{}),maps:get(speakers,S,[])),
+    ba_stream_history:sample(Audio),
     Counts=ba_audio_trace:sample(Audio,maps:get(trace_counts,S,#{})),
     Now=erlang:monotonic_time(millisecond),
     case maps:get(trace_stalled,S,false) of

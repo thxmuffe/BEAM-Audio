@@ -19,19 +19,14 @@ value(Key,M) ->
     case maps:get(Key,M,[]) of [#{<<"value">> := V}] -> V;_ -> null end.
 
 graph(Items) ->
-    Unique=lists:foldl(fun add/2,#{},Items),
-    Rows=[R || {_,R} <- lists:sort(maps:to_list(Unique))],
+    Identity=fun(#{<<"seq">> := Seq}=R) -> {key(R),Seq} end,
+    ba_observation_graph:build(Items,Identity,fun maps:merge/2,fun summary/1).
+
+summary(Rows) ->
     Latest=maps:values(maps:from_list([{key(R),R} || R <- Rows])),
     AtTarget=length([ok || #{<<"count">> := N,<<"target">> := T} <- Latest,N>=T]),
-    #{<<"observations">> => Rows,
-      <<"summary">> => #{<<"attempts">> => length(Latest),<<"at_target">> => AtTarget,
-          <<"half_ms">> => timing(<<"half_ms">>,Latest),<<"full_ms">> => timing(<<"full_ms">>,Latest)}}.
-
-add(#{<<"observations">> := Rows},Acc) -> lists:foldl(fun add/2,Acc,Rows);
-add(#{<<"seq">> := Seq}=R,Acc) ->
-    K={key(R),Seq},
-    %% History carries the event name as well as the graph's timing fields.
-    Acc#{K => maps:merge(maps:get(K,Acc,#{}),R)}.
+    #{<<"attempts">> => length(Latest),<<"at_target">> => AtTarget,
+          <<"half_ms">> => timing(<<"half_ms">>,Latest),<<"full_ms">> => timing(<<"full_ms">>,Latest)}.
 
 key(#{<<"session">> := Session,<<"device">> := Device,<<"started_ms">> := Start,<<"attempt">> := Attempt}) ->
     {Session,Device,Start,Attempt}.

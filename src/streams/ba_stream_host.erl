@@ -195,6 +195,7 @@ on_call({subscribe,Peer,Key,channel},_,#{subscriptions := Items,offers := Offers
     case {Existing,maps:find({Peer,Key},Offers),session()} of
         {false,{ok,O},{ok,Session}} ->
             I = ba_subscription:new(Session,Peer,O,channel),Id = maps:get(id,I),
+            ba_stream_history:event(subscribe,offer_available,#{origin => Peer,subscription => Id}),
             Next = persist(S#{subscriptions := Items#{Id => waiting(I)}}),
             {reply,{ok,Id},ba_stream_routing:restore_one(Id,Next)};
         {true,_,_} -> {reply,{error,already_subscribed},S};
@@ -261,6 +262,8 @@ on_info({media_input,Pid,Ssrc,Conn,Peer},S) ->
     case ba_stream_builder:connection_of(Pid,S) of
         {receiver,_,#{intent := #{source_key := Key},attempt := Attempt}=R} ->
             Target={Peer,ba_stream_format:wire(Key,maps:get(incarnation,R,<<>>)),Attempt},
+            ba_stream_history:path(input_registered,media_input,R,#{ssrc => Ssrc,conn => Conn,
+                held => maps:get(initially_held,R,false)}),
             case maps:find(initially_held,R) of
                 {ok,Held} -> {noreply,ba_stream_routing:track(Pid,Ssrc,Conn,Target,Held,S)};
                 error -> {noreply,ba_stream_routing:track(Pid,Ssrc,Conn,Target,S)}
@@ -279,7 +282,11 @@ on_info({recheck_stall,Engine,Event},S) ->
     {noreply,ba_stream_routing:check_stall(Engine,Event,S)};
 on_info({ba_audio_engine,Engine,#{event := <<"input_source">>,ssrc := Ssrc,conn := Conn}},S) ->
     case Engine=:=ba_stream_payload:engine() of
-        true -> {noreply,S#{active_inputs => (maps:get(active_inputs,S,#{}))#{Ssrc => Conn}}};
+        true ->
+            Inputs=maps:get(active_inputs,S,#{}),
+            ba_stream_history:event(source_selected,native_input,#{ssrc => Ssrc,conn => Conn,
+                previous_conn => maps:get(Ssrc,Inputs,undefined)}),
+            {noreply,S#{active_inputs => Inputs#{Ssrc => Conn}}};
         false -> {noreply,S}
     end;
 on_info({media_fresh,Pid,Fresh},S) when is_boolean(Fresh) ->
@@ -435,6 +442,11 @@ receive_publication(Peer,#{<<"source">> := Key,<<"revision">> := Rev}=Body,#{pub
         false -> S;
         true ->
             Previous=maps:get(Ref,Known,#{}),
+            case maps:get(<<"offer">>,Body) of
+                null -> ba_stream_history:event(publication_received,off_air,#{origin => Peer,revision => Rev});
+                #{<<"incarnation">> := Published} ->
+                    ba_stream_history:event(publication_received,on_air,#{origin => Peer,revision => Rev,incarnation => Published})
+            end,
             Publication=case {maps:find(silenced,Previous),maps:get(<<"offer">>,Body)} of
                 {{ok,Inc},#{<<"incarnation">> := Inc}} -> Body#{silenced => Inc};
                 _ -> Body
@@ -522,7 +534,9 @@ session() ->
 membership() -> try ba_session:current() catch exit:_ -> {error,unavailable} end.
 unsubscribe(Id,S) ->
     case maps:is_key(Id,maps:get(subscriptions,S)) of
-        true -> persist(ba_stream_builder:close_subscription(Id,S));
+        true ->
+            ba_stream_history:path(unsubscribe,stop,maps:get(Id,maps:get(subscriptions,S)),#{}),
+            persist(ba_stream_builder:close_subscription(Id,S));
         false -> S
     end.
 persist(S) ->

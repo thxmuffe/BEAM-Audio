@@ -80,6 +80,7 @@ class Receiver {
     Diagnostics diagnostics_;
     const Clock &clock_;
     uint32_t ssrc_;
+    const uint64_t receiver_started_ns_ = host_now_ns();
     const std::string key_;
     const uint32_t rate_;
     Playback playback_;

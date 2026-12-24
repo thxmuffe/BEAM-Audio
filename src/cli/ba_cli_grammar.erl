@@ -74,7 +74,7 @@ command("forget",Before,After) -> command("forget",Before,["session"|After]);
 command("inspect",Before,["session"|After]) -> ["inspect","session"|Before++session_id("inspect",After,Before)];
 command("call",Before,["device"|After]) -> ["call","device"|Before++request(After,Before)];
 command("call",Before,After) -> command("call",Before,["device"|After]);
-command(Verb,Before,[Noun|After]) when Verb=:="get";Verb=:="inspect",Noun=:="joins";Verb=:="inspect",Noun=:="levels";Verb=:="inspect",Noun=:="logs";Verb=:="inspect",Noun=:="device" ->
+command(Verb,Before,[Noun|After]) when Verb=:="get";Verb=:="inspect",Noun=:="streams";Verb=:="inspect",Noun=:="joins";Verb=:="inspect",Noun=:="levels";Verb=:="inspect",Noun=:="logs";Verb=:="inspect",Noun=:="device" ->
     [Verb,Noun|Before++words(Verb,After,Before)];
 command(Verb,Before,After) ->
     case {After,lists:member(Verb,?DEVICE_VERBS)} of
@@ -146,7 +146,7 @@ help_path("graph",_) -> ["monitor"];
 help_path("air",_) -> ["control"];
 help_path(Verb,[Noun|_]) ->
     Nouns=#{"new" => ["device","session"],"get" => ["methods","devices","web","session","invitation"],
-            "inspect" => ["device","joins","levels","logs","session"],"config" => ["get","set"],"forget" => ["session"],"kill" => ["device"]},
+            "inspect" => ["device","joins","levels","logs","session","streams"],"config" => ["get","set"],"forget" => ["session"],"kill" => ["device"]},
     Own=maps:get(Verb,Nouns,case lists:member(Verb,?DEVICE_VERBS) of true -> ["device"];false -> [] end),
     case lists:member(Noun,Own) of true -> [Verb,Noun];false -> [Verb] end;
 help_path(Verb,[]) -> [Verb].
@@ -163,6 +163,7 @@ help() ->
     "  beamaudio list                   every Device in the Session\n"
     "  beamaudio monitor                live table of the Session\n"
     "  beamaudio graph                  the Session's graph as JSON\n"
+    "  beamaudio inspect streams        stream decisions and playback evidence\n"
     "  beamaudio inspect joins          join attempts and connected neighbours\n"
     "  beamaudio inspect levels         recent local or remote audio meters\n"
     "  beamaudio inspect Kitchen        everything one Device knows\n"

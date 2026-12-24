@@ -47,6 +47,7 @@ commands() -> [
     {inspect,window,read,<<"Read another Device's capabilities, state or log, under that Device's Inspect policy.">>,
         [{<<"device">>,<<"string">>,required,<<"Device ID (64 hex).">>},
          {<<"state">>,<<"boolean">>,optional,<<"true reads its state.">>},
+         {<<"streams_before">>,<<"integer">>,optional,<<"Stream decisions before this sequence number.">>},
          {<<"joins_before">>,<<"integer">>,optional,<<"Join events before this sequence number, newest first.">>},
          {<<"from_ms">>,<<"integer">>,optional,<<"Read level history from UTC milliseconds, inclusive.">>},
          {<<"to_ms">>,<<"integer">>,optional,<<"Last UTC millisecond of the level history range.">>},
@@ -244,6 +245,8 @@ command(audio_diagnostics,#{<<"options">> := Options}=R) ->
 command(audio_diagnostics,_) -> {ok,ba_audio_diagnostics:options()};
 command(set_spatial,R) -> gen_server:call(ba_session_scope:ref(ba_session_device_handler),{set_spatial,R});
 command(calibration_results,_) -> {ok,ba_session_calibration:results()};
+command(inspect,#{<<"device">> := Device,<<"streams_before">> := B}) ->
+    inspect_history(Device,#{<<"read">> => <<"streams">>,<<"before">> => B});
 command(inspect,#{<<"device">> := Device,<<"joins_before">> := B}) ->
     inspect_history(Device,#{<<"read">> => <<"joins">>,<<"before">> => B});
 command(inspect,#{<<"device">> := Device,<<"from_ms">> := F,<<"to_ms">> := T}) ->

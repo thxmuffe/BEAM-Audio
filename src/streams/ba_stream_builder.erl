@@ -40,6 +40,7 @@ listened(Peer,Key,null,S) ->
         error -> Next
     end;
 listened(Peer,Key,#{<<"attempt">> := Attempt}=V,#{providers := Providers}=S) ->
+    ba_stream_history:event(listen_received,listener_request,#{peer => Peer,attempt => Attempt}),
     case {maps:find({Peer,Key},Providers),maps:get({Peer,Key},maps:get(closed,S,#{}),none)} of
         {{ok,#{attempt := Attempt,listen := V}=R},_} ->
             [ba_stream_gossip:send(Peer,<<"stream:",Key/binary>>,fun() -> A end) || A <- [maps:get(answer,R,undefined)],A=/=undefined],S;
@@ -60,7 +61,10 @@ admit(Peer,Key,#{<<"incarnation">> := Inc,<<"attempt">> := Attempt}=V,#{provider
         {{ok,#{offer := #{incarnation := Inc}}=Source},true} when map_size(Providers)<?PROVIDER_LIMIT ->
             Pending=maps:remove({Peer,Key},maps:get(pending_listeners,S,#{})),
             start_provider({Peer,Key},Attempt,V,Source,S#{pending_listeners => Pending});
-        {{ok,#{offer := #{incarnation := Inc}}},true} -> refuse({Peer,Key},Attempt,<<"capacity">>),S;
+        {{ok,#{offer := #{incarnation := Inc}}},true} ->
+            ba_stream_history:event(reject_listener,provider_limit,#{peer => Peer,attempt => Attempt,
+                providers => map_size(Providers),limit => ?PROVIDER_LIMIT}),
+            refuse({Peer,Key},Attempt,<<"capacity">>),S;
         {{ok,_},_} -> refuse({Peer,Key},Attempt,<<"contract">>),S;
         {error,true} -> pending_listener(Peer,Key,V,S);
         _ ->
@@ -70,7 +74,13 @@ admit(Peer,Key,#{<<"incarnation">> := Inc,<<"attempt">> := Attempt}=V,#{provider
 
 pending_listener(Peer,Key,V,S) ->
     Pending=maps:get(pending_listeners,S,#{}),
-    case maps:is_key({Peer,Key},Pending) orelse map_size(Pending)<32 of
+    Limit=32,
+    case maps:is_key({Peer,Key},Pending) of
+        false -> ba_stream_history:event(queue_listener,source_unavailable,#{peer => Peer,attempt => maps:get(<<"attempt">>,V),
+            pending => map_size(Pending),limit => Limit,accepted => map_size(Pending)<Limit});
+        true -> ok
+    end,
+    case maps:is_key({Peer,Key},Pending) orelse map_size(Pending)<Limit of
         true -> schedule_pending_listeners(S#{pending_listeners => Pending#{{Peer,Key} => V}});
         false -> refuse({Peer,Key},maps:get(<<"attempt">>,V),<<"capacity">>),S
     end.
@@ -110,6 +120,8 @@ start_provider({Peer,Wire}=ProviderKey,Attempt,V,#{pid := Source,offer := #{prof
             Attached = try gen_server:call(Source,{attach,Pid},100) catch exit:_ -> unavailable end,
             case Attached of
                 ok ->
+                    ba_stream_history:event(admit,source_attached,#{peer => Peer,attempt => Attempt,
+                        providers => map_size(Providers),limit => ?PROVIDER_LIMIT}),
                     Ref = monitor(process,Pid),
                     gen_server:cast(Pid,{signal,ba_stream_format:endpoint(V)}),
                     S#{providers := Providers#{ProviderKey => R#{media => Pid,monitor => Ref}}};
@@ -128,6 +140,7 @@ answer({Peer,Key},#{attempt := Attempt}=R,P) ->
         A -> R#{answer => A}
     end.
 refuse({Peer,Key},Attempt,Reason) ->
+    ba_stream_history:event(refuse,Reason,#{peer => Peer,attempt => Attempt}),
     ba_stream_gossip:send(Peer,<<"stream:",Key/binary>>,fun() -> ba_stream_format:refused(Attempt,Reason) end).
 
 %% A provider's worker stopped: the listener hears "closed".
@@ -144,6 +157,7 @@ listen(#{intent := #{source_key := Key},incarnation := Inc,attempt := Attempt}=R
        #{<<"public">> := Public,<<"ice">> := Sdp}) ->
     Peer=upstream(R),
     Held=maps:get(initially_held,R,false),
+    ba_stream_history:path(listen,endpoint_ready,R,#{held => Held}),
     case ba_stream_gossip:send(Peer,<<"listen:",(ba_stream_format:wire(Key,Inc))/binary>>,
             fun() -> ba_stream_format:listen(Inc,Attempt,Public,Sdp,Held) end) of
         undefined -> R;
@@ -155,6 +169,7 @@ resend(#{subscriptions := Subs}=S) ->
     Resend=fun
         (_,#{intent := #{source_key := Key},listen := V,resend_at := At,media := M}=R)
                 when is_pid(M),At=<Now,not is_map_key(answer,R) ->
+            ba_stream_history:path(resend,unanswered,R,#{waited_ms => Now-At+?RESEND_MS,threshold_ms => ?RESEND_MS}),
             ba_stream_gossip:send(upstream(R),<<"listen:",(ba_stream_format:wire(Key,maps:get(incarnation,R,<<>>)))/binary>>,fun() -> V end),R#{resend_at := Now+?RESEND_MS};
         (_,R) -> R
     end,
@@ -176,6 +191,8 @@ answered(Peer,Key,V,#{subscriptions := Subs}=S) ->
     case [{Id,R} || {Id,#{intent := #{source_key := K},attempt := A}=R} <- maps:to_list(Subs)++Paths,
             upstream(R)=:=Peer,ba_stream_format:wire(K,maps:get(incarnation,R,<<>>))=:=Key,A=:=Attempt,is_pid(maps:get(media,R))] of
         [{Id,R}] ->
+            ba_stream_history:path(answer_received,maps:get(<<"refused">>,V,accepted),R,
+                #{ssrc => maps:get(<<"ssrc">>,V,undefined)}),
             case V of
                 #{<<"refused">> := Reason} when is_tuple(Id) ->
                     {path,Parent,RoutePeer}=Id,
@@ -193,6 +210,7 @@ answered(Peer,Key,V,#{subscriptions := Subs}=S) ->
 
 %% The playing connection opened: it plays if it is meant to.
 opened(Id,R,S) ->
+    ba_stream_history:path(primary_open,transport_ready,R,#{}),
     kept(R,true),
     put_sub(Id,start_playback(R#{state := active,fresh => false}),S).
 
@@ -215,17 +233,19 @@ open_primary(Id,R,S) ->
         {ok,Pid} ->
             Ref = monitor(process,Pid),
             put_sub(Id,(maps:remove(error,R))#{state := opening,media := Pid,monitor => Ref,initially_held => false},S);
-        _ -> put_sub(Id,(closed(Id,R))#{error => transport_unavailable},S)
+        _ -> ba_stream_history:path(open_failed,transport_unavailable,R,#{}),
+             put_sub(Id,(closed(Id,R))#{error => transport_unavailable},S)
     end.
 
 open_path(Id,Peer,R,S) ->
     Path=(maps:without([monitor,listen,answer,resend_at,error,mix_ready],R))#{
         upstream => Peer,attempt => fresh(),initially_held => true},
+    ba_stream_history:path(open_standby,held_backup,Path,#{}),
     case media(worker(receiver,Peer,Id,Path)) of
         {ok,Pid} ->
             Ref=monitor(process,Pid),
             {ok,put_sub({path,Id,Peer},Path#{state := opening,media := Pid,monitor => Ref},S)};
-        _ -> error
+        _ -> ba_stream_history:path(open_failed,transport_unavailable,Path,#{}),error
     end.
 
 media_ready() -> ba_stream_payload:ready().
@@ -255,6 +275,7 @@ start_playback(#{intent := #{playing := true},source_paused := false} = R) ->
     enable_output(R);
 start_playback(R) -> R.
 enable_output(#{media := P}=R) ->
+    ba_stream_history:path(play,output_requested,R,#{}),
     native_output(P,{output,play}),
     maps:remove(error,R#{mix_ready => true}).
 
@@ -289,7 +310,7 @@ connection_info(Pid,Info,S) ->
     end.
 
 %% The listener starts or stops playing a subscription's stream.
-playback(R,false) -> disable_output(R),{ok,R#{mix_ready => false}};
+playback(R,false) -> ba_stream_history:path(pause,output_requested,R,#{}),disable_output(R),{ok,R#{mix_ready => false}};
 playback(R,true) ->
     case {maps:get(state,R),maps:get(source_paused,R,false)} of
         {active,false} -> {ok,enable_output(R)};
@@ -301,7 +322,8 @@ playback(R,true) ->
 follow_pause(Peer,Key,Paused,#{subscriptions := Subs}=S) ->
     S#{subscriptions := maps:map(fun(_,#{intent := #{device := P,source_key := K}}=R) ->
         case P=:=Peer andalso K=:=Key andalso is_pid(maps:get(media,R)) andalso maps:get(source_paused,R,Paused)=/=Paused of
-            true -> _ = disable_output(R),start_playback(R#{source_paused => Paused,mix_ready => false});
+            true -> ba_stream_history:path(follow_source,pause_changed,R,#{paused => Paused}),
+                    _ = disable_output(R),start_playback(R#{source_paused => Paused,mix_ready => false});
             false -> R
         end
     end,Subs)}.

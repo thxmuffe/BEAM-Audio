@@ -21,7 +21,7 @@ inputs(Inputs,Now,#{inputs := Old,primary := Primary,held := Held}=S) ->
     end,
     case maps:is_key(Primary,Same) of
         true -> {Next,[]};
-        false -> resume(Next#{primary := undefined},Now)
+        false -> resume(Next#{primary := undefined},Now,input_removed)
     end.
 
 %% Ordinary subscriptions have one sending route and one pre-held backup.
@@ -76,16 +76,19 @@ freeze(Keep,Hold,#{held := Held,inputs := Inputs}=S,Now) ->
     {Chosen#{primary := Keep,held := Next,runs := #{},probe_at := Now+?PROBE_MS},
      [{hold,maps:get(Conn,Inputs)} || Conn <- Hold]}.
 
-probe(#{probe_at := At}=S,Now) when is_integer(At),Now>=At -> resume(S,Now);
+probe(#{probe_at := At}=S,Now) when is_integer(At),Now>=At -> resume(S,Now,probe_due);
 probe(#{retry := {Conn,Left},inputs := Inputs}=S,_) ->
+    ba_stream_history:event(resume,retry,#{ssrc => maps:get(ssrc,S),conn => Conn,retries_left => Left}),
     Next=case Left of 1 -> maps:remove(retry,S);_ -> S#{retry := {Conn,Left-1}} end,
     {Next,[{resume,maps:get(Conn,Inputs)}]};
 probe(S,_) -> {S,[]}.
 
-resume(#{held := Held}=S,_) when map_size(Held)=:=0 ->
+resume(#{held := Held}=S,_,_) when map_size(Held)=:=0 ->
     {S#{probe_at := undefined},[]};
-resume(#{held := Held,inputs := Inputs}=S,Now) ->
-    [{_,Conn}|_]=lists:sort([{Since,C} || {C,Since} <- maps:to_list(Held)]),
+resume(#{held := Held,inputs := Inputs}=S,Now,Why) ->
+    [{Since,Conn}|_]=lists:sort([{Since,C} || {C,Since} <- maps:to_list(Held)]),
+    ba_stream_history:event(resume,Why,
+        #{ssrc => maps:get(ssrc,S),conn => Conn,held_ms => Now-Since,probe_interval_ms => ?PROBE_MS}),
     %% Addressed records can be lost. Retry a resume on the next two ticks;
     %% a later hold supersedes it and cancels these retries.
     {S#{held := maps:remove(Conn,Held),runs := #{},probe_at := Now+?PROBE_MS,retry => {Conn,2}},

@@ -57,9 +57,13 @@ check_stall(Engine,#{ssrc := Ssrc,conn := Conn,primary_progress_ns := _}=Event,S
     case {ba_stream_payload:engine(),Feed} of
         {Engine,#{mode := standby,primary := Conn,held := Held}}
                 when is_pid(Engine),map_size(Held)>0,not is_map_key(retry,Feed) ->
+            ba_stream_history:event(check_stall,native_stall,#{ssrc => Ssrc,conn => Conn,standbys => map_size(Held)}),
             Checks=maps:get(stall_checks,S,gen_server:reqids_new()),
             Request=ba_stream_payload:primary_progress(Engine),
             S#{stall_checks => gen_server:reqids_add(Request,{Engine,Event},Checks)};
+        {Engine,#{primary := Conn}=Current} when is_pid(Engine) ->
+            Why=case maps:is_key(retry,Current) of true -> resume_pending;false -> no_standby end,
+            ba_stream_history:event(keep,Why,#{ssrc => Ssrc,conn => Conn}),S;
         _ -> S
     end;
 check_stall(_,_,S) -> S.
@@ -73,24 +77,38 @@ stall_reply(Message,#{stall_checks := Checks}=S) ->
             end,
             case {ba_stream_payload:engine(),Reply} of
                 {Engine,{reply,{ok,Snapshot}}} ->
-                    apply_decision(stall_decision(Event,Snapshot),Engine,Event,Next);
-                _ -> Next
+                    {Decision,Why,Values}=evaluate_stall(Event,Snapshot),
+                    Details=maps:merge(maps:with([ssrc,conn],Event),Values),
+                    case Decision of
+                        {wait,Ms} -> ba_stream_history:event(wait,Why,Details#{wait_ms => Ms});
+                        _ -> ba_stream_history:event(Decision,Why,Details)
+                    end,
+                    apply_decision(Decision,Engine,Event,Next);
+                _ -> ba_stream_history:event(keep,progress_unavailable,maps:with([ssrc,conn],Event)),Next
             end;
         _ -> S
     end.
 
 %% 2. Discard a stale report if the primary advanced, changed or closed.
 %%    A repair from a held connection cannot advance this timestamp.
-stall_decision(#{ssrc := Ssrc,conn := Conn,primary_progress_ns := At},#{host_ns := Now,primaries := Rows}) ->
+-ifdef(TEST).
+stall_decision(Event,Snapshot) -> element(1,evaluate_stall(Event,Snapshot)).
+-endif.
+
+evaluate_stall(#{ssrc := Ssrc,conn := Conn,primary_progress_ns := At},#{host_ns := Now,primaries := Rows}) ->
+    Gap=Now-At,
     case [Row || #{ssrc := I,conn := C,primary_progress_ns := T}=Row <- Rows,
                  I=:=Ssrc,C=:=Conn,T=:=At] of
-        [] -> keep;
-        [#{stall_after_ns := 0}] -> switch;  % untrained, already waited two seconds
-        [#{stall_after_ns := Limit}] when Now-At<Limit -> keep;
+        [] -> {keep,stale_stall,#{gap_ns => Gap}};
+        [#{stall_after_ns := 0}=Primary] ->
+            {switch,untrained_timeout,(maps:with([silence_limit_ns],Primary))#{gap_ns => Gap}};
+        [#{stall_after_ns := Limit}] when Gap<Limit ->
+            {keep,below_threshold,#{gap_ns => Gap,stall_after_ns => Limit}};
         [#{stall_after_ns := Limit,delay_ms := Delay}] ->
+            Values=#{gap_ns => Gap,stall_after_ns => Limit,delay_ms => Delay,shared_window_ns => Limit div 2},
             case shared_gap(Ssrc,At,Limit div 2,Rows) of
-                false -> switch;
-                true -> shared_decision(Now-At,Limit,Delay)
+                false -> {switch,isolated_stall,Values};
+                {Other,Distance} -> shared_decision(Gap,Limit,Delay,Values#{other_ssrc => Other,distance_ns => Distance})
             end
     end.
 
@@ -99,17 +117,21 @@ stall_decision(#{ssrc := Ssrc,conn := Conn,primary_progress_ns := At},#{host_ns 
 %%    extra and 80% of the playback budget. Measure from last progress so
 %%    repeated reports cannot extend the deadline.
 shared_gap(Ssrc,At,Window,Rows) ->
-    lists:any(fun(#{ssrc := Other,primary_progress_ns := Last,stall_after_ns := Limit}) ->
-        Other=/=Ssrc andalso Limit>0 andalso abs(At-Last)=<Window
-    end,Rows).
+    case [{Other,abs(At-Last)} || #{ssrc := Other,primary_progress_ns := Last,stall_after_ns := Limit} <- Rows,
+              Other=/=Ssrc,Limit>0,abs(At-Last)=<Window] of
+        [] -> false;
+        [Match|_] -> Match
+    end.
 
-shared_decision(Gap,Limit,DelayMs) ->
+shared_decision(Gap,Limit,DelayMs,Values) ->
     Grace=min(Limit,?MAX_SHARED_WAIT_MS*?NS_PER_MS),
     Budget=DelayMs*?NS_PER_MS*?SHARED_DEADLINE_PERCENT div 100,
     Deadline=min(Limit+Grace,Budget),
+    Evidence=Values#{deadline_ns => Deadline,grace_ns => Grace,budget_percent => ?SHARED_DEADLINE_PERCENT,
+                     max_grace_ms => ?MAX_SHARED_WAIT_MS},
     case Deadline-Gap of
-        Remaining when Remaining>0 -> {wait,ceil(Remaining/?NS_PER_MS)};
-        _ -> switch
+        Remaining when Remaining>0 -> {{wait,ceil(Remaining/?NS_PER_MS)},shared_gap,Evidence};
+        _ -> {switch,shared_deadline,Evidence}
     end.
 
 %% 4. Only a confirmed stall changes the feed. Keep the connections open
@@ -123,8 +145,10 @@ apply_decision(switch,_,#{ssrc := Ssrc,conn := Conn},S) ->
     case maps:find(Key,Feeds) of
         {ok,Feed} ->
             case ba_stream_route:stalled(Conn,erlang:monotonic_time(millisecond),Feed) of
-                {_,[]} -> S;
+                {_,[]} -> ba_stream_history:event(keep,route_changed,#{ssrc => Ssrc,conn => Conn}),S;
                 {Next,Actions} ->
+                    ba_stream_history:event(promote,confirmed_stall,#{ssrc => Ssrc,conn => Conn,
+                        next_conn => maps:get(primary,Next)}),
                     upstreams(Ssrc,Next),
                     send_feed_actions(Actions,Next),
                     count_decision(switched,S#{feeds := Feeds#{Key := Next}})
@@ -151,6 +175,13 @@ refresh_tracks(Ssrcs,S) ->
                 ba_stream_route:standby_inputs(Inputs,Held,Now,Feed);
             false -> ba_stream_route:inputs(Inputs,Now,Feed)
         end,
+        case {maps:get(primary,Feed),maps:get(primary,Next)} of
+            {Same,Same} -> ok;
+            {Old,New} ->
+                Reason=case {Old,New} of {undefined,_} -> first_input;{_,undefined} -> no_input;_ -> input_removed end,
+                ba_stream_history:event(select_primary,Reason,#{ssrc => Ssrc,conn => Old,next_conn => New,
+                    available => map_size(Inputs)})
+        end,
         upstreams(Ssrc,Next),
         send_feed_actions(Actions,Next),
         Updated=case map_size(Inputs) of 0 -> maps:remove(Key,Feeds);_ -> Feeds#{Key => Next} end,
@@ -173,7 +204,9 @@ upstreams(Ssrc,#{inputs := Inputs}=Feed) ->
 
 received_flow(Peer,Key,#{<<"attempt">> := Attempt,<<"held">> := Held},Providers) ->
     case maps:get({Peer,Key},Providers,undefined) of
-        #{attempt := Attempt,media := Media} -> gen_server:cast(Media,{flow,Held});
+        #{attempt := Attempt,media := Media} ->
+            ba_stream_history:event(flow_received,remote_request,#{peer => Peer,attempt => Attempt,held => Held}),
+            gen_server:cast(Media,{flow,Held});
         _ -> ok
     end.
 
@@ -223,12 +256,14 @@ update_feeds(Update,#{feeds := Feeds}=S) ->
     end,Feeds)};
 update_feeds(_,S) -> S.
 
-send_feed_actions(Actions,#{mode := standby}) ->
+send_feed_actions(Actions,#{mode := standby,ssrc := Ssrc}) ->
     lists:foreach(fun({Action,{Peer,Key,Attempt}}) ->
+        ba_stream_history:event(flow_request,Action,#{peer => Peer,attempt => Attempt,ssrc => Ssrc}),
         ba_stream_gossip:send(Peer,<<"flow:",Key/binary>>,fun() -> ba_stream_format:flow(Attempt,Action=:=hold) end)
     end,Actions);
-send_feed_actions(Actions,_) ->
+send_feed_actions(Actions,#{ssrc := Ssrc}) ->
     lists:foreach(fun({Action,{Peer,Key,Attempt}}) ->
+        ba_stream_history:event(optimizer_request,Action,#{peer => Peer,attempt => Attempt,ssrc => Ssrc}),
         Observation=case Action of hold -> <<"duplicate">>;resume -> <<"needed">> end,
         ba_stream_gossip:send(Peer,<<"observation:",Key/binary>>,fun() -> ba_stream_format:observation(Attempt,Observation) end)
     end,Actions).
@@ -294,6 +329,12 @@ fed(Peer,Wire,#{<<"origin">> := Origin,<<"incarnation">> := Inc,<<"status">> := 
     Known=maps:get(Pub,Paths,#{}),
     Confirmed=maps:get(confirmed_feeds,S,#{}),List=maps:get(Pub,Confirmed,[]),
     Usable=ba_stream_format:feed_status(Status)=:=confirmed andalso ba_stream_route:valid_path(Origin,Peer,Path,maps:get(self_id,S,undefined)),
+    FeedReason=case {ba_stream_format:feed_status(Status),Usable} of
+        {confirmed,false} -> invalid_path;
+        {Result,_} -> Result
+    end,
+    ba_stream_history:event(feed_received,FeedReason,#{peer => Peer,origin => Origin,incarnation => Inc,usable => Usable,
+        hops => length(Path),search => maps:get(<<"search">>,V,undefined)}),
     Peers=case Usable of true -> List++[Peer || not lists:member(Peer,List)];false -> lists:delete(Peer,List) end,
     Updated=case Peers of [] -> maps:remove(Pub,Confirmed);_ -> Confirmed#{Pub => Peers} end,
     S#{peer_paths => Paths#{Pub => Known#{Peer => Path}},confirmed_feeds => Updated}.
@@ -380,6 +421,9 @@ send_due_seeks(#{searches := Searches,subscriptions := Subs}=S,Now) ->
                 case [P || P <- Pending,lists:member(P,Peers)] of
                     [Peer|Rest] ->
                         Ref=make_ref(),
+                        ba_stream_history:event(seek,find_feed,#{peer => Peer,origin => Origin,incarnation => Inc,search => Search,
+                            depth => Depth,max_depth => ?MAX_SEARCH_DEPTH,interval_ms => ?SEEK_INTERVAL_MS,
+                            retry_ms => ?SEARCH_RETRY_MS}),
                         ba_gossip:direct(Peer,<<"seek:",(ba_stream_format:wire(Key,Inc))/binary>>,ba_stream_format:seek(Origin,Inc,Search,Depth),
                             {{Origin,Key,Inc},Ref}),
                         %% Pace from processing, so a busy gossip mailbox cannot release a burst.
@@ -462,11 +506,15 @@ sync_neighbours(#{subscriptions := Subs}=S) ->
 %% first so a replacement cannot route the stream back through this Device.
 prune_inputs(Id,R,Pub,Peers,S) ->
     Usable=fun(P) -> lists:member(P,Peers) andalso ba_stream_route:path_usable(Pub,P,S) end,
+    Prune=fun(P,R0) ->
+        Why=case lists:member(P,Peers) of true -> invalid_path;false -> neighbour_lost end,
+        ba_stream_history:path(prune,Why,R0,#{peer => P})
+    end,
     Paths=maps:filter(fun
         ({Sub,P},Path) when Sub=:=Id ->
             case Usable(P) of
                 true -> true;
-                false -> ba_stream_builder:withdraw(Path),ba_stream_builder:close_receiver({path,Id,P},Path),false
+                false -> Prune(P,Path),ba_stream_builder:withdraw(Path),ba_stream_builder:close_receiver({path,Id,P},Path),false
             end;
         (_,_) -> true
     end,maps:get(standbys,S,#{})),
@@ -474,6 +522,7 @@ prune_inputs(Id,R,Pub,Peers,S) ->
     case is_pid(maps:get(media,R,undefined)) andalso not Usable(ba_stream_builder:upstream(R)) of
         false -> Next;
         true ->
+            Prune(ba_stream_builder:upstream(R),R),
             ba_stream_builder:withdraw(R),
             Closed=ba_stream_builder:put_sub(Id,ba_stream_builder:close_receiver(Id,R),Next),
             case alternate_path(Id,Closed) of
@@ -495,8 +544,13 @@ fill_paths(Id,R,Pub,Peers,S) ->
     ToSeek=case length(Candidates)<Missing of true -> Peers--Confirmed--Connected;false -> [] end,
     Next=ensure_search(Pub,ToSeek,S),
     case {HasPrimary,maps:get(state,R),Missing,Candidates} of
-        {false,_,_,[Primary|_]} -> ba_stream_builder:open_primary(Id,R#{upstream => Primary},Next);
+        {false,_,_,[Primary|_]} ->
+            ba_stream_history:path(select,first_available,R,#{peer => Primary,candidates => length(Candidates),
+                connected => length(Connected),limit => ?UPSTREAM_LIMIT}),
+            ba_stream_builder:open_primary(Id,R#{upstream => Primary},Next);
         {true,active,N,[Standby|_]} when N>0 ->
+            ba_stream_history:path(select,fill_standby,maps:remove(attempt,R),#{peer => Standby,candidates => length(Candidates),
+                connected => length(Connected),limit => ?UPSTREAM_LIMIT}),
             case ba_stream_builder:open_path(Id,Standby,R,Next) of
                 {ok,Opening} -> Opening;
                 error -> retry_path(Id,Standby,Next)
@@ -517,6 +571,8 @@ refused(Id,Peer,Reason,playing,S) ->
 
 %% A standby's worker stopped.
 standby_down(Id,Peer,Reason,S) ->
+    Path=maps:get({Id,Peer},maps:get(standbys,S,#{}),#{}),
+    ba_stream_history:path(standby_down,ba_diagnostics:reason(Reason),Path,#{peer => Peer}),
     Remaining=maps:remove({Id,Peer},maps:get(standbys,S,#{})),
     retry_path(Id,Peer,after_exit(Id,Peer,Reason,S#{standbys => Remaining})).
 
@@ -524,6 +580,7 @@ standby_down(Id,Peer,Reason,S) ->
 %% one; otherwise the subscription waits to open again.
 connection_down(Id,R,Reason,S) ->
     Failure = ba_diagnostics:reason(Reason),
+    ba_stream_history:path(primary_down,Failure,R,#{}),
     Upstream=ba_stream_builder:upstream(R),
     Available=after_exit(Id,Upstream,Reason,S),
     Closed=ba_stream_builder:closed(Id,R),
@@ -541,6 +598,7 @@ connection_down(Id,R,Reason,S) ->
 %% A standby opened: it becomes the playing connection if the subscription
 %% has none playing yet.
 standby_opened(Id,Peer,R,S) ->
+    ba_stream_history:path(standby_open,transport_ready,R,#{}),
     ba_stream_builder:kept(R,true),
     Open=ba_stream_builder:start_playback(R#{state := active,fresh => false}),
     promote_path(Id,Peer,Open,S).
@@ -615,14 +673,15 @@ prioritize(Id,Peers,S) ->
     {Later,First}=lists:partition(fun(P) -> maps:get({Id,P},Deferred,Now)>Now end,Peers),
     First++Later.
 
-after_exit(Id,Peer,engine_setup_timeout,S) -> defer_peer(Id,Peer,S);
+after_exit(Id,Peer,engine_setup_timeout,S) -> defer_peer(Id,Peer,engine_setup_timeout,S);
 after_exit(_,_,_,S) -> S.
 
-refused_by(Id,Peer,<<"capacity">>,S) -> defer_peer(Id,Peer,S);
+refused_by(Id,Peer,<<"capacity">>,S) -> defer_peer(Id,Peer,capacity,S);
 refused_by(_,_,_,S) -> S.
 
-defer_peer(Id,Peer,S) ->
+defer_peer(Id,Peer,Reason,S) ->
     Now=now_ms(),
+    ba_stream_history:event(defer_peer,Reason,#{peer => Peer,subscription => Id,defer_ms => ?REFUSED_MS}),
     Live=maps:filter(fun(_,Until) -> Until>Now end,maps:get(refused,S,#{})),
     S#{refused => Live#{{Id,Peer} => Now+?REFUSED_MS}}.
 
@@ -631,7 +690,9 @@ retry_path(Id,Peer,S) ->
     case maps:is_key({Id,Peer},Retry) of
         true -> S;
         false ->
-            erlang:send_after(1000,self(),{retry_standby,Id,Peer}),
+            RetryMs=1000,
+            ba_stream_history:event(retry,path_unavailable,#{subscription => Id,peer => Peer,retry_ms => RetryMs}),
+            erlang:send_after(RetryMs,self(),{retry_standby,Id,Peer}),
             S#{path_retry => Retry#{{Id,Peer} => true}}
     end.
 clock_ready(S) ->
@@ -649,6 +710,7 @@ promote_path(Id,Peer,R,#{subscriptions := Subs}=S) ->
     case maps:get(Id,Subs) of
         #{state := active} -> ba_stream_builder:put_sub({path,Id,Peer},R,S);
         Primary ->
+            ba_stream_history:path(promote_path,no_active_primary,R,#{peer => Peer}),
             Paths0=maps:remove({Id,Peer},maps:get(standbys,S,#{})),
             Paths=case maps:get(media,Primary,undefined) of
                 P when is_pid(P) -> Paths0#{{Id,ba_stream_builder:upstream(Primary)} => Primary};

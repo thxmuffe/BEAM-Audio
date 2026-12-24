@@ -156,13 +156,15 @@ double Receiver::recovery_cap() const {
     return gap + double(playback_.remaining_ns(timestamp)) - (retry_ms_ + 4) * 1e6;
 }
 
+static constexpr uint64_t PrimarySilenceNs = 2000000000ull;
+
 // Only managed network primaries participate in route decisions. The
 // packet thread samples them together, independently of playback and repairs.
 void Receiver::append_primary_progress(json &rows) const {
     if (!selected_ || selected_ == LocalConn) return;
     const auto delay = playback_.delay_ms();
     rows.push_back({{"ssrc", ssrc_}, {"conn", selected_}, {"primary_progress_ns", primary_progress_},
-                    {"delay_ms", delay}, {"stall_after_ns", awaiting_primary_ ? 0 : arrival_.stall_after_ns(delay)}});
+                    {"delay_ms", delay}, {"silence_limit_ns", PrimarySilenceNs}, {"stall_after_ns", awaiting_primary_ ? 0 : arrival_.stall_after_ns(delay)}});
 }
 
 ConnId Receiver::stalled_input(uint64_t now) {
@@ -171,7 +173,7 @@ ConnId Receiver::stalled_input(uint64_t now) {
     // Until the selected input has enough consecutive arrivals for jitter
     // training, use the same two-second freshness limit as the media worker.
     // A held path's repairs do not advance the primary progress clock.
-    const bool silent = selected_ && now >= primary_progress_ && now - primary_progress_ >= 2000000000ull;
+    const bool silent = selected_ && now >= primary_progress_ && now - primary_progress_ >= PrimarySilenceNs;
     if (!silent && (awaiting_primary_ || !arrival_.stalled(now, playback_.delay_ms()))) return 0;
     diagnostics_.record(Incident::primary_stalled, 1, position_, primary);
     next_stall_report_ = now + 250000000;
@@ -286,6 +288,7 @@ json Receiver::status() {
 
 json Receiver::counters() const {
     auto out = playback_.counters();
+    out["receiver_started_ns"] = receiver_started_ns_;
     out["ssrc"] = ssrc_;
     out["retry_requests"] = loss_.requested();
     out["recovered"] = loss_.recovered();
