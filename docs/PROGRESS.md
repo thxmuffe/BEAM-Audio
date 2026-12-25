@@ -1,5 +1,38 @@
 # Current implementation and validation
 
+## Gossip scheduling, first increment
+
+The gossip owner now defers incoming and outgoing report requests/replies and
+repair exchanges into two alternating queues. Each holds at most 128 work
+items. A timer processes at most four items per turn, at least 5 ms apart;
+ordinary messages run between turns. Queued work older than two seconds or
+from a replaced Session context is discarded. These are initial conservative
+settings, not measured optimal limits. Excess and expired work is counted.
+Session state, controls, ICE setup and timing folds retain immediate handling.
+Periodic repair is deferred too; repair-outbox flushing sends only one frame
+per callback instead of draining the whole outbox at once.
+
+Incoming classification opens the existing authenticated Session seal and
+peeks at bounded record metadata solely to select a queue. Deferred frames
+still undergo normal signature, membership, payload, deadline and route checks.
+Queue admission establishes neither a valid record nor peer liveness. Graph
+reports carry optional `gossip_scheduling` counters for pending, processed,
+dropped and expired work. The collector preserves them in report JSON. Existing
+queue measurements include deferred items as well as messages in the mailbox.
+No extra diagnostic request or persistent log file is introduced.
+
+All 73 selected gossip/scheduler tests pass, including a real Session-setting
+update overtaking a queued report, queue bounds, alternating service, expiry,
+context replacement and graph counter validation. Existing wire-behaviour tests
+now explicitly drain deferred work before checking its effects. Eight lane
+tests and all 36 selected Python collector tests also passed. No live Session,
+Azure load test or platform build was run.
+The mailbox itself is not bounded by this change, and a single long callback
+still cannot be preempted. Bulk loss is expected under pressure and remains
+visible through counters and incomplete report coverage. Slow-operation graph
+tracing is recorded as the next instrumentation step, not implemented here.
+
+
 ## Incremental join-history collection
 
 After a complete first download, reports use a history ID and sequence cursor

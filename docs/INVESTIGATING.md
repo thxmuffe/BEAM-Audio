@@ -4,6 +4,14 @@ For anyone, person or AI, who asks why a Session behaved as it did.
 
 ## How to work
 
+- A large queue is waiting work, not a byte count or proof of VM exhaustion.
+  Compare the collecting origin with providers, then correlate queue growth
+  and drain with CPU, memory, read latency and runtime long-scheduling/GC logs.
+  Native audio can continue while a reporting process falls behind. Graph
+  `gossip_scheduling` separates deferred report/repair work from overflow and
+  age/context drops. The raw mailbox can still grow, and a long callback can
+  still stall processing. Slow-operation graph tracing is planned separately.
+
 - For a UDP `enotconn` flood, check the installed build includes `ba_ice_agent`.
   ExICE 0.16.1's default handler keeps logging the disconnected socket. The
   project adapter closes the agent on its first owned-socket error and logs

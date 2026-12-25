@@ -4,7 +4,7 @@
 %% delivery says. Anything that fails a check is counted as rejected and
 %% dropped. Runs inside the gossip process, on its state.
 -module(ba_gossip_receive).
--export([datagram/4,rejected/1,forget_neighbour/2]).
+-export([datagram/4,opened/4,rejected/1,forget_neighbour/2]).
 
 %% The gossip state after one sealed message from Peer.
 datagram(Via,Peer,Sealed,S) ->
@@ -14,18 +14,27 @@ datagram(Via,Peer,Sealed,S) ->
 decode_datagram(Via,Peer,Sealed,#{context := #{session := Session},envelope := Key}=S) ->
     try ba_gossip_seal:open(Key,Session,Sealed) of
         Payload ->
-            Next=receive_packet(Via,Peer,Payload,S),
-            %% A valid packet proves contact with its delivering peer.
-            %% Forwarded records contribute separately to author activity.
-            case maps:get(rejected,Next)=:=maps:get(rejected,S) of
-                true ->
-                    Route=case Via of reception -> server;udp -> ba_direct_path:route(Peer) end,
-                    ba_gossip_heard:remember_message(Peer,Route);
-                false -> ok
-            end,
-            Next
+            case ba_gossip_work:payload(Payload) of
+                immediate -> opened(Via,Peer,Payload,S);
+                Class -> ba_gossip_work:put(Class,{incoming,Via,Peer,Payload},S)
+            end
     catch _:_ -> rejected(S) end;
 decode_datagram(_,_,_,S) -> rejected(S).
+
+%% Called after opening the Session seal, immediately or by the bounded queue.
+opened(Via,Peer,Payload,S) ->
+    try
+        Next=receive_packet(Via,Peer,Payload,S),
+        %% A valid packet proves contact with its delivering peer.
+        %% Forwarded records contribute separately to author activity.
+        case maps:get(rejected,Next)=:=maps:get(rejected,S) of
+            true ->
+                Route=case Via of reception -> server;udp -> ba_direct_path:route(Peer) end,
+                ba_gossip_heard:remember_message(Peer,Route);
+            false -> ok
+        end,
+        Next
+    catch _:_ -> rejected(S) end.
 
 receive_packet(udp,Peer,#{<<"kind">> := Kind,<<"record">> := Data}=M,#{banned := B}=S)
         when map_size(M)=:=2,is_binary(Data),byte_size(Data)>0,(byte_size(Data) rem 16=:=0 orelse Kind=:= <<"fold">>),

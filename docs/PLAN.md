@@ -51,12 +51,19 @@ Numeric evidence comes from overlapping, incomplete captures, not a census.
    shared admission across report/monitor readers is now enforced in the local
    Session runtime, with three diagnostic reads, two Session collections and
    at most 12 waiting callers. Provider cancellation and gossip queue priority
-   remain unfinished. Join histories now use generation-aware sequence cursors
+   remain unfinished. Reporting and repair now have bounded, alternating
+   background queues in the gossip owner. Session state, controls and timing
+   folds remain immediate; queued wire records retain full validation. Live
+   latency and loss under pressure still need measurement. Join histories now use generation-aware sequence cursors
    after a complete initial download, avoiding repeated completed-event payloads. Local CLI disconnects now
    cancel read-only Session workers and linked graph/summary workers; read
    callers are monitored and pending timers are removed on exit or cancellation.
-   No remote cancellation message has been added. Next inspect gossip
-   scheduling with measured queue evidence.
+   No remote cancellation message has been added. Next correlate slow
+   operations with queue growth. Label known synchronous operations and record
+   bounded slow-operation graph events with Device/Session, operation, start,
+   elapsed time and queue lengths. Include existing long-scheduling and GC
+   notices so a stalled callback can be distinguished from sustained overload.
+   Do not add blanket function tracing or high-volume periodic logs.
    Use bounded concurrency per origin and Device, one outstanding request per
    history, cancellation and backoff with jitter. Avoid shared periodic bursts.
    Resume from acknowledged cursors; remove redundant overlap only after proving
@@ -66,7 +73,10 @@ Numeric evidence comes from overlapping, incomplete captures, not a census.
    in `ba_gossip` so `queues.device` backlogs cannot starve ICE or Session
    state. Never call missing readings zero or healthy.
 
-   Future design option, distributed collection. A request can name a collector
+   Future design option, distributed collection. Treat this as a group form of
+   surrogate requests, sharing the request model rather than inventing a second
+   mechanism. A single surrogate is the one-member case. Preserve permissions,
+   request identity, deadlines, cursors and provenance. A request can name a collector
    group and assign sources deterministically by request ID, Device ID and
    collector list, with a backup assignment on failure. Collectors retain source
    affinity, reuse working paths and keep history cursors for subsequent reads.
@@ -75,7 +85,11 @@ Numeric evidence comes from overlapping, incomplete captures, not a census.
    carries a request ID, collector IDs and expiry so stale requests stop drawing
    replies. Collector assignments persist for later incremental updates, with
    backup selection if an assigned collector disappears. Revisit this option
-   earlier if measured ingress or CPU pressure warrants it.
+   earlier if measured ingress or CPU pressure warrants it. In particular,
+   compare the reporting origin's queue with providers: normal local audio
+   does not establish that the collection process kept up. If the origin is
+   the bottleneck, merge summaries at collectors and fetch details on demand;
+   forwarding all full results back can recreate the same bottleneck.
    Every collector includes itself as a source. Merge by stable Device ID and
    history identity to avoid counting sources more than once. Local OTP
    supervisors own collection workers; remote liveness and path recovery remain

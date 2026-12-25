@@ -147,7 +147,7 @@ init([]) ->
     %% again on gossip_started.
     gen_server:cast(ba_session_scope:ref(ba_session),gossip_started),
     case ba_session:current() of
-        {ok,View} -> {noreply,Ready}=handle_cast({view,View},S),{ok,Ready};
+        {ok,View} -> {noreply,Ready}=handle_cast_now({view,View},S),{ok,Ready};
         _ -> {ok,S}
     end.
 
@@ -205,26 +205,34 @@ renew_own(Topic,Seen,#{id := Id,records := R}=S) ->
         _ -> S
     end.
 
-handle_cast({view,#{neighbours := Peers}=View},S) ->
+handle_cast(Message,#{context := C}=S) when C=/=undefined ->
+    case ba_gossip_work:cast(Message) of
+        immediate -> handle_cast_now(Message,S);
+        Class -> {noreply,ba_gossip_work:put(Class,{cast,Message},S)}
+    end;
+handle_cast(Message,S) -> handle_cast_now(Message,S).
+
+
+handle_cast_now({view,#{neighbours := Peers}=View},S) ->
     Known=maps:get(context,S)=/=undefined,
     Next0=S#{context := maps:with([session,invitation,join],View),peers := Peers,envelope => maps:get(envelope,View)},
     Next=case Known of true -> Next0;false -> ba_gossip_store:put_back(Next0) end,
     %% Promises made before the Session was known are made now.
-    {noreply,maps:fold(fun({Subject,Topic},Value,Acc) -> element(2,handle_cast({make,Subject,Topic,Value},Acc)) end,
+    {noreply,maps:fold(fun({Subject,Topic},Value,Acc) -> element(2,handle_cast_now({make,Subject,Topic,Value},Acc)) end,
         Next#{pending := #{}},maps:get(pending,Next))};
-handle_cast({make,Subject,Topic,Value},#{context := undefined,pending := Pending}=S) ->
+handle_cast_now({make,Subject,Topic,Value},#{context := undefined,pending := Pending}=S) ->
     {noreply,S#{pending := Pending#{{Subject,Topic} => Value}}};
 %% Replay the records under a topic prefix, oldest first, to an owner that was
 %% not running when they arrived (the stream host's publications, chat lines),
 %% this Device's own from an earlier run included. Future deliveries are ordered after this replay.
-handle_cast({replay,Prefix},#{records := Records}=S) when is_binary(Prefix) ->
+handle_cast_now({replay,Prefix},#{records := Records}=S) when is_binary(Prefix) ->
     Size=byte_size(Prefix),
     Held=[R || #{topic := <<P:Size/binary,_/binary>>}=R <- maps:values(Records),P=:=Prefix],
     [ba_gossip_events:deliver(R,undefined) ||
         R <- lists:sort(fun(#{revision := A},#{revision := B}) -> A=<B end,Held)],
     {noreply,S};
 %% Requests, commands and reports are not repeated: only what has no end.
-handle_cast({replay_lane,Lane},#{id := Id,records := Records}=S) ->
+handle_cast_now({replay_lane,Lane},#{id := Id,records := Records}=S) ->
     [case Definition of
         #{forwarding := until_handled} -> ba_gossip_owners:handled(R) orelse ba_gossip_owners:offer(R,undefined);
         _ -> ba_gossip_events:deliver(R,undefined)
@@ -232,52 +240,64 @@ handle_cast({replay_lane,Lane},#{id := Id,records := Records}=S) ->
         ba_gossip_owners:lane(Topic)=:=Lane,
         #{lifetime := infinity,subject := Kind}=Definition <- [ba_gossip_record:topic(Topic)],Kind=/=device orelse Subject=:=Id],
     {noreply,S};
-handle_cast({direct,Device,Topic,Value,{Caller,Tag}},#{context := Context}=S) ->
+handle_cast_now({direct,Device,Topic,Value,{Caller,Tag}},#{context := Context}=S) ->
     Next=case Context of undefined -> S;_ -> sign_own(Device,Topic,Value,S) end,
     Caller ! {gossip_processed,Tag,erlang:monotonic_time(millisecond)},
     {noreply,Next};
-handle_cast(_,#{context := undefined}=S) -> {noreply,S};
-handle_cast({make,Subject0,Topic,Value,Rev},#{id := Id,context := #{session := Session}}=S) ->
+handle_cast_now(_,#{context := undefined}=S) -> {noreply,S};
+handle_cast_now({make,Subject0,Topic,Value,Rev},#{id := Id,context := #{session := Session}}=S) ->
     Subject=case Subject0 of self -> Id;session -> Session;Device -> Device end,
     {noreply,sign_revision(Subject,Topic,Value,reception,Rev,S)};
-handle_cast({make,Subject,Topic,Value},S) -> {noreply,make(Subject,Topic,Value,S)};
-handle_cast({fold,Peer,Summary},S) ->
+handle_cast_now({make,Subject,Topic,Value},S) -> {noreply,make(Subject,Topic,Value,S)};
+handle_cast_now({fold,Peer,Summary},S) ->
     ba_gossip_river:repair_send(Peer,fold,ba_cose:encode(ba_fold:to_wire(Summary)),S),
     {noreply,S};
-handle_cast({renew,Topic,Seen},S) -> {noreply,renew_own(Topic,Seen,S)};
-handle_cast({path,Peer,Value,{callback,Search}},S) ->
+handle_cast_now({renew,Topic,Seen},S) -> {noreply,renew_own(Topic,Seen,S)};
+handle_cast_now({path,Peer,Value,{callback,Search}},S) ->
     {noreply,sign_own(Peer,<<"neighbour_callback:",Search/binary>>,Value,callback,S)};
-handle_cast({path,Peer,Value,reception},S) ->
+handle_cast_now({path,Peer,Value,reception},S) ->
     {noreply,sign_own(Peer,<<"path">>,Value,S)};
-handle_cast({path_closed,Peer},#{tree := Tree,outbox := Box}=S) ->
+handle_cast_now({path_closed,Peer},#{tree := Tree,outbox := Box}=S) ->
     {noreply,ba_gossip_receive:forget_neighbour(Peer,S#{setup_pending => maps:remove(Peer,maps:get(setup_pending,S,#{})),
         tree := ba_gossip_tree:drop(Peer,Tree),outbox := maps:filter(fun({_,P},_) -> P=/=Peer end,Box)})};
-handle_cast({introduce,Peer,Search},#{id := Id}=S) ->
+handle_cast_now({introduce,Peer,Search},#{id := Id}=S) ->
     Packet=ephemeral(Id,<<"neighbour_search:",Search/binary>>,true,S),
     ba_gossip_introduction:start(Peer,Packet,S),
     {noreply,S};
-handle_cast({pass_on,From,Device,Topic,Rev},#{records := Records}=S) ->
+handle_cast_now({pass_on,From,Device,Topic,Rev},#{records := Records}=S) ->
     case maps:find({Device,Device,Topic},Records) of
         {ok,#{revision := Rev}=Record} ->
             [ba_gossip_send:broadcast(river,From,Record,S) || ba_gossip_river:should_forward(Record,ba_gossip_record:topic(Topic))];
         _ -> ok
     end,
     {noreply,S};
-handle_cast({neighbour,Peer,Join,Decision},S) ->
+handle_cast_now({neighbour,Peer,Join,Decision},S) ->
     Packet=ephemeral(Peer,<<"neighbour">>,#{<<"join">> => Join,<<"decision">> => atom_to_binary(Decision)},S),
     _=ba_gossip_send:send_record(Peer,ba_gossip_send:frame(neighbour,Packet),S),
     {noreply,S};
-handle_cast({direct,Device,Topic,Value},S) ->
+handle_cast_now({direct,Device,Topic,Value},S) ->
     {noreply,sign_own(Device,Topic,Value,S)};
-handle_cast(_,S) -> {noreply,S}.
+handle_cast_now(_,S) -> {noreply,S}.
 
 %% Reception may carry addressed setup/control, never river records.
 %% Transport counters are mirrored in bounded batches by their owner; the
 %% graph itself has no sampler and does no network work.
+handle_info({timeout,Ref,gossip_bulk},S) ->
+    case ba_gossip_work:tick(Ref,S) of
+        {ok,Next} -> {noreply,ba_gossip_work:schedule(bulk_batch(4,Next))};
+        {stale,Next} -> {noreply,Next}
+    end;
 handle_info(flush_outbox,#{outbox := Box}=S) ->
-    [[ba_gossip_river:repair_send(Peer,Kind,iolist_to_binary(Chunk),S) || Chunk <- ba_gossip_river:chunks(Items,case Kind of prune -> 32;_ -> 64 end)]
-        || {{Kind,Peer},Items} <- maps:to_list(Box)],
-    {noreply,S#{outbox := #{}}};
+    case maps:to_list(Box) of
+        [] -> {noreply,S};
+        [{{Kind,Peer}=Key,Items}|_] ->
+            Size=case Kind of prune -> 32;_ -> 64 end,
+            {Chunk,Rest}=lists:split(min(Size,length(Items)),Items),
+            ba_gossip_river:repair_send(Peer,Kind,iolist_to_binary(Chunk),S),
+            Next=case Rest of [] -> maps:remove(Key,Box);_ -> Box#{Key := Rest} end,
+            [erlang:send_after(5,self(),flush_outbox) || map_size(Next)>0],
+            {noreply,S#{outbox := Next}}
+    end;
 handle_info({graft,Fp},#{waiting := Waiting,river_fp := Known}=S) ->
     case maps:take(Fp,Waiting) of
         {Peer,Rest} -> [ba_gossip_river:repair_send(Peer,want,Fp,S) || not is_map_key(Fp,Known)],{noreply,S#{waiting := Rest}};
@@ -296,9 +316,9 @@ handle_info({forward,Packet},#{deferred := Pending,river_packets := Index,record
     {noreply,S#{deferred := Rest}};
 handle_info(repair,S) ->
     erlang:send_after(10000,self(),repair),
-    {noreply,ba_gossip_river:check_neighbour(S)};
+    {noreply,ba_gossip_work:put(repair,repair,S)};
 handle_info(publish_counters,S) ->
-    ba_published_state:publish(ba_gossip_graph_state,graph_state()),
+    ba_published_state:publish(ba_gossip_graph_state,(graph_state())#{scheduling => ba_gossip_work:stats(S)}),
     erlang:send_after(1000,self(),publish_counters),{noreply,S};
 handle_info({reception_delivery,_,Peer,Delivered},S) ->
     {noreply,try ba_gossip_receive:datagram(reception,Peer,base64:decode(Delivered),S)
@@ -320,6 +340,19 @@ handle_info({reception_event,_,connected},#{setup_pending := Pending}=S) ->
 handle_info({expire_introduction,Attempt},#{introductions := Routes}=S) ->
     {noreply,S#{introductions := maps:remove(Attempt,Routes)}};
 handle_info(_,S) -> {noreply,S}.
+
+bulk_batch(0,S) -> S;
+bulk_batch(N,S) ->
+    case ba_gossip_work:take(S) of
+        empty -> S;
+        {drop,Next} -> bulk_batch(N-1,Next);
+        {work,{cast,Message},Next} ->
+            {noreply,Ready}=handle_cast_now(Message,Next),bulk_batch(N-1,Ready);
+        {work,{incoming,Via,Peer,Payload},Next} ->
+            bulk_batch(N-1,ba_gossip_receive:opened(Via,Peer,Payload,Next));
+        {work,repair,Next} -> bulk_batch(N-1,ba_gossip_river:check_neighbour(Next))
+    end.
+
 
 format_status(Status) -> maps:map(fun(state,S) -> maps:with([id,rejected],S);(log,_) -> [];(_,_) -> redacted end,Status).
 

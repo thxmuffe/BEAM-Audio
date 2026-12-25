@@ -1691,3 +1691,17 @@ state and retry/deadline timers are discarded. Submitted controls keep running.
 This does not recall replies already sent or introduce a remote cancellation
 message. Native app/HTTP disconnect handling is outside this CLI change. Closing only
 the browser page leaves `report --ui` running until the terminal command stops.
+
+
+### Gossip background work
+
+Report traffic and repair exchanges share two alternating background queues in
+the gossip owner. Each holds up to 128 items; up to four items run per 5 ms
+turn. Items older than two seconds or belonging to a replaced Session context
+are discarded. Session settings, controls, ICE setup and timing folds retain
+immediate handling. This does not impose a hard bound on the Erlang mailbox.
+Optional per-Device `gossip_scheduling` in graphs and report JSON gives pending,
+processed, dropped and expired work counts. Missing counters mean unavailable.
+Processed counts are attempts, not proof of accepted or delivered records.
+Queue measurements include deferred items. Compare collection-origin and
+provider queue histories before attributing a backlog to VM capacity.

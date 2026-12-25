@@ -80,10 +80,24 @@ flush() -> receive _ -> flush() after 0 -> ok end.
 input(Via,Peer,Kind,Packet,S) ->
     Wire=seal(#{<<"kind">> => Kind,<<"record">> => {bytes,Packet}}),
     Event=case Via of udp -> {datagram,Peer,Wire};reception -> {reception_delivery,test,Peer,base64:encode(Wire)} end,
-    {noreply,Next}=ba_gossip:handle_info(Event,S),Next.
+    {noreply,Next}=info(Event,S),Next.
 river(Peer,Packet,S) -> input(udp,Peer,<<"river">>,Packet,S).
 target(Peer,Packet,S) -> input(reception,Peer,<<"control">>,Packet,S).
-cast(M,S) -> {noreply,Next}=ba_gossip:handle_cast(M,S),Next.
+cast(M,S) -> {noreply,Next}=ba_gossip:handle_cast(M,S),drain(Next).
+
+%% Wire-behaviour assertions run after admitted background work. Scheduling
+%% itself is checked separately in ba_gossip_work_tests.
+info(M,S) ->
+    {noreply,Next}=ba_gossip:handle_info(M,S),
+    Ready=drain(Next),
+    case M=:=flush_outbox andalso map_size(maps:get(outbox,Ready,#{}))>0 of
+        true -> info(flush_outbox,Ready);
+        false -> {noreply,Ready}
+    end.
+drain(#{bulk := #{timer := Ref}}=S) when is_reference(Ref) ->
+    erlang:cancel_timer(Ref),
+    {noreply,Next}=ba_gossip:handle_info({timeout,Ref,gossip_bulk},S),drain(Next);
+drain(S) -> S.
 
 %% ---- Records ----------------------------------------------------------------------
 %% A long Chat line goes as chat:<id>:<n> parts, each saying how many; a full
@@ -207,7 +221,7 @@ collection_route(Adjacent) ->
         Packet=ba_gossip_record:sign(OC,Other,OtherKey,{Monitor,AnswerTopic,Value},now_ms()),
         Wire=seal(#{<<"kind">> => <<"relay">>,<<"to">> => {bytes,binary:decode_hex(Monitor)},
                     <<"message">> => #{<<"kind">> => <<"control">>,<<"record">> => {bytes,Packet}}}),
-        {noreply,_}=ba_gossip:handle_info({datagram,Other,Wire},Replied),
+        {noreply,_}=info({datagram,Other,Wire},Replied),
         ?assertEqual(1,length(pushed())),?assertEqual(none,sent()),
         ?assertMatch(#{sent := 3,received := 2,sent_bytes := B,received_bytes := R} when B>0 andalso R>0,
                      ba_gossip_heard:transport_stats()),
@@ -316,7 +330,7 @@ one_search_reaches_multiple_neighbours_and_notifies_each_once_test() ->
         Topic= <<"neighbour_search:",Search/binary>>,
         Record=ba_gossip_record:sign(C,Origin,Key,{Origin,Topic,true},now_ms()),
         Frame=seal(#{<<"kind">> => <<"introduce">>,<<"record">> => {bytes,Record},<<"hops">> => 3}),
-        {noreply,Seen}=ba_gossip:handle_info({datagram,Origin,Frame},S),
+        {noreply,Seen}=info({datagram,Origin,Frame},S),
         %% The seed forwards over both links. Relays can respond and still
         %% pass on the signed request with one fewer hop.
         Sent=[udp(),udp()],
@@ -324,10 +338,10 @@ one_search_reaches_multiple_neighbours_and_notifies_each_once_test() ->
         ?assertEqual(none,session_event()),
         Fresh=ba_gossip_record:sign(C,Origin,Key,{Origin,Topic,true},now_ms()),
         Relayed=seal(#{<<"kind">> => <<"introduce">>,<<"record">> => {bytes,Fresh},<<"hops">> => 2}),
-        {noreply,Answered}=ba_gossip:handle_info({datagram,<<"B">>,Relayed},S),
+        {noreply,Answered}=info({datagram,<<"B">>,Relayed},S),
         ?assertEqual({introduction,Origin,Search},session_event()),
         ?assertMatch({<<"C">>,#{<<"record">> := Fresh,<<"hops">> := 1}},udp()),
-        {noreply,Answered}=ba_gossip:handle_info({datagram,<<"C">>,Frame},Answered),
+        {noreply,Answered}=info({datagram,<<"C">>,Frame},Answered),
         ?assertEqual(none,session_event()),
         ?assertEqual(none,udp()),
         ?assertEqual(none,sent()),
@@ -512,7 +526,7 @@ a_duplicate_prunes_its_sender_and_that_neighbour_then_hears_fingerprints_test() 
         %% The same record again, from C: C is told to send this author's records as fingerprints.
         S2=river(<<"C">>,First,S1),
         ?assertEqual(none,udp()),
-        {noreply,S3}=ba_gossip:handle_info(flush_outbox,S2),
+        {noreply,S3}=info(flush_outbox,S2),
         Author=binary:decode_hex(Other),
         ?assertEqual([{[<<"C">>],#{<<"kind">> => <<"prune">>,<<"record">> => Author}}],pushed()),
         %% B now prunes this Device the same way: a newer record from B reaches C only as a fingerprint.
@@ -521,7 +535,7 @@ a_duplicate_prunes_its_sender_and_that_neighbour_then_hears_fingerprints_test() 
         S5=input(udp,<<"C">>,<<"prune">>,Author,S4),
         S6=river(<<"B">>,Second,S5),
         ?assertEqual(none,udp()),
-        {noreply,_}=ba_gossip:handle_info(flush_outbox,S6),
+        {noreply,_}=info(flush_outbox,S6),
         ?assertEqual([{[<<"C">>],#{<<"kind">> => <<"announce">>,<<"record">> => fingerprint(Second)}}],pushed())
     end).
 
@@ -545,7 +559,7 @@ an_announced_record_is_asked_for_only_if_it_has_not_arrived_test() ->
         Fp=fingerprint(New),
         Announced=input(udp,<<"B">>,<<"announce">>,Fp,S),
         ?assertEqual(#{Fp => <<"B">>},maps:get(waiting,Announced)),
-        {noreply,Asked}=ba_gossip:handle_info({graft,Fp},Announced),
+        {noreply,Asked}=info({graft,Fp},Announced),
         ?assertEqual({<<"B">>,#{<<"kind">> => <<"want">>,<<"record">> => Fp}},udp()),
         ?assertEqual(#{},maps:get(waiting,Asked)),
         %% Arrived first: nothing to ask, nothing waiting.
@@ -591,9 +605,9 @@ departure_stops_at_neighbour_test() ->
             receive {departed,Peer} -> ok after 200 -> error(no_departure) end,
             ?assertEqual(#{},maps:get(records,Direct)),
             ?assertEqual(1,maps:get(rejected,river(Peer,Packet,Direct))),
-            {noreply,Greeting}=ba_gossip:handle_info({path_connected,<<"C">>},Direct),
+            {noreply,Greeting}=info({path_connected,<<"C">>},Direct),
             ?assertMatch({<<"C">>,#{<<"kind">> := <<"digest">>}},udp()),
-            {noreply,_}=ba_gossip:handle_info({greet,<<"C">>},Greeting),
+            {noreply,_}=info({greet,<<"C">>},Greeting),
             ?assertEqual(none,udp())
         after unregister(ba_session) end
     end).
@@ -631,9 +645,9 @@ neighbour_records_are_kept_only_on_the_authors_direct_link_test() ->
         %% Last-message history survives link loss; neighbour facts do not.
         At=erlang:monotonic_time(millisecond)-35000,
         ets:insert(ba_gossip,{{message,Peer},{At,direct}}),
-        {noreply,Greeting}=ba_gossip:handle_info({path_connected,<<"C">>},Direct),
+        {noreply,Greeting}=info({path_connected,<<"C">>},Direct),
         ?assertMatch({<<"C">>,#{<<"kind">> := <<"digest">>}},udp()),
-        {noreply,_}=ba_gossip:handle_info({greet,<<"C">>},Greeting),
+        {noreply,_}=info({greet,<<"C">>},Greeting),
         ?assertEqual(none,udp()),
         ets:delete(ba_direct_path,Peer),
         _=cast({path_closed,Peer},Direct),
@@ -651,7 +665,7 @@ gossip_connection_uses_a_25_second_boundary_test() ->
 
 invalid_gossip_does_not_refresh_connection_test() ->
     with_state(fun(S,_) ->
-        {noreply,_}=ba_gossip:handle_info({datagram,<<"B">>,<<"invalid">>},S),
+        {noreply,_}=info({datagram,<<"B">>,<<"invalid">>},S),
         ?assertEqual(#{},ba_gossip_heard:connections()),
         ?assertEqual(#{},ba_gossip_heard:device_activity()),
         %% Queuing an outbound datagram has no delivery acknowledgement.
@@ -691,7 +705,7 @@ monitor_trace_keeps_new_incoming_gossip_in_arrival_order_test() ->
         S5=lists:foldl(fun({Rev,Text},Acc) -> river(<<"B">>,Sign(Rev,Text),Acc) end,S4,
                      lists:zip(lists:seq(Now-3,Now),[<<"two">>,<<"three">>,<<"four">>,<<"five">>])),
         ?assertEqual([<<"two">>,<<"three">>,<<"four">>,<<"five">>],ba_gossip_heard:recent_trace()),
-        {noreply,_}=ba_gossip:handle_info({datagram,<<"B">>,<<"invalid">>},S5),
+        {noreply,_}=info({datagram,<<"B">>,<<"invalid">>},S5),
         ?assertEqual(#{received => 5,last_second => 5,rejected => 1},ba_gossip_heard:trace_stats()),
         [ets:insert(ba_gossip,{Bucket,At-1000,Count}) ||
             {Bucket,At,Count} <- ets:match_object(ba_gossip,{{trace_ms,'_'},'_','_'})],
@@ -737,7 +751,7 @@ selective_forwarding(Topic,Value) ->
                      lists:sort([First,Second,Heard,Silent])),
         S2=river(Heard,Packet,S1),
         receive {forward,Packet}=Event ->
-            {noreply,#{deferred := Pending}}=ba_gossip:handle_info(Event,S2),
+            {noreply,#{deferred := Pending}}=info(Event,S2),
             ?assertEqual(#{},Pending)
         after 500 -> error(missing_forward) end,
         ?assertMatch({Silent,#{<<"record">> := Packet}},udp()),
@@ -797,12 +811,12 @@ inspect_relay_remembers_first_hop_test() ->
         end,
         Read=Relay(Reader,RK,Target,<<"request:",Id/binary>>,
                    #{<<"kind">> => <<"read">>,<<"id">> => Id,<<"read">> => <<"capabilities">>,<<"metrics">> => true}),
-        {noreply,Seen}=ba_gossip:handle_info({datagram,Prev,Read},S),
+        {noreply,Seen}=info({datagram,Prev,Read},S),
         ?assertMatch([{[Next],#{<<"kind">> := <<"relay">>}}],pushed()),
-        {noreply,Again}=ba_gossip:handle_info({datagram,Next,Read},Seen),
+        {noreply,Again}=info({datagram,Next,Read},Seen),
         ?assertEqual([],pushed()),
         Answer=Relay(Target,TK,Reader,<<"answer:",Id/binary,":0">>,#{<<"data">> => <<"ok">>,<<"more">> => false}),
-        {noreply,_}=ba_gossip:handle_info({datagram,Next,Answer},Again),
+        {noreply,_}=info({datagram,Next,Answer},Again),
         ?assertMatch([{[Prev],#{<<"kind">> := <<"relay">>}}],pushed()),
         ?assertEqual(none,sent())
     end).
@@ -933,9 +947,9 @@ a_wish_is_open_until_answered_test() ->
         ?assertMatch([_],pushed()),
         ?assertEqual(S2,cast({pass_on,<<"B">>,Asker,<<"wish:on_air">>,T0},S2)),
         ?assertEqual(none,udp()),
-        {noreply,Greeting}=ba_gossip:handle_info({path_connected,<<"C">>},S2),
+        {noreply,Greeting}=info({path_connected,<<"C">>},S2),
         ?assertMatch([{[<<"C">>],#{<<"kind">> := <<"digest">>}}],pushed()),
-        {noreply,S2}=ba_gossip:handle_info({greet,<<"C">>},Greeting),
+        {noreply,S2}=info({greet,<<"C">>},Greeting),
         ?assertEqual([{[<<"C">>],#{<<"kind">> => <<"river">>,<<"record">> => Answer}}],pushed()),
         S3=river(<<"B">>,Wish(T0+2),S2),
         ?assertEqual(#{Asker => [<<"on_air">>]},ba_privileges:open_requests(Me)),
@@ -954,7 +968,7 @@ repair_wire(Kind) ->
     after 500 -> error({missing,Kind}) end.
 
 deliver_wire(Wire,S) ->
-    {noreply,Next}=ba_gossip:handle_info({datagram,<<"B">>,Wire},S),Next.
+    {noreply,Next}=info({datagram,<<"B">>,Wire},S),Next.
 %% Every datagram for B, until none arrives for a moment (they are delivered asynchronously).
 repair_wires() -> receive {udp,<<"B">>,Wire} -> [Wire|repair_wires()] after 30 -> [] end.
 
@@ -969,7 +983,7 @@ multi_page_repair_test() ->
         end,Origin,lists:seq(1,70)),
         {Micros,_}=timer:tc(fun() ->
             lists:foreach(fun(_) ->
-                {noreply,_}=ba_gossip:handle_info(repair,Sender),
+                {noreply,_}=info(repair,Sender),
                 repair_wire(<<"digest">>)
             end,lists:seq(1,100))
         end),
@@ -978,7 +992,7 @@ multi_page_repair_test() ->
         Fixed=lists:foldl(fun
             (_,#{records := R}=S) when map_size(R)=:=70 -> S;
             (I,S) ->
-                {noreply,Next}=ba_gossip:handle_info(repair,S),
+                {noreply,Next}=info(repair,S),
                 Digest=repair_wire(<<"digest">>),
                 case I rem 2 of
                     1 -> Next;
@@ -1009,14 +1023,14 @@ a_new_path_sends_a_digest_and_only_a_silent_neighbour_gets_the_greeting_test() -
     with_state([<<"B">>],fun(Origin,_) ->
         S=cast({make,session,<<"response_setting">>,#{<<"response_ms">> => 350,<<"automatic">> => false}},Origin),
         repair_wires(),
-        {noreply,Greeting}=ba_gossip:handle_info({path_connected,<<"B">>},S),
+        {noreply,Greeting}=info({path_connected,<<"B">>},S),
         Digest=repair_wire(<<"digest">>),
         ?assertEqual([],repair_wires()),
-        {noreply,_}=ba_gossip:handle_info({greet,<<"B">>},Greeting),
+        {noreply,_}=info({greet,<<"B">>},Greeting),
         ?assertMatch([_],[W || W <- repair_wires(),#{<<"kind">> := <<"river">>} <- [open(W)]]),
         %% Its digest arrived first: nothing follows, and equal digests offer nothing.
         Heard=deliver_wire(Digest,Greeting),
-        {noreply,_}=ba_gossip:handle_info({greet,<<"B">>},Heard),
+        {noreply,_}=info({greet,<<"B">>},Heard),
         ?assertEqual([],repair_wires())
     end).
 
@@ -1027,7 +1041,7 @@ an_offer_is_asked_for_in_full_test() ->
         Asked=input(udp,<<"B">>,<<"offer">>,Ids,Origin),
         Wants=[byte_size(maps:get(<<"record">>,open(W))) || W <- repair_wires()],
         ?assertEqual([128,128,64],Wants),
-        {noreply,_}=ba_gossip:handle_info({resync,<<"B">>},Asked),
+        {noreply,_}=info({resync,<<"B">>},Asked),
         repair_wire(<<"digest">>)
     end).
 
@@ -1041,10 +1055,10 @@ open_link_repairs_missed_setting_test() ->
         Latest=Change(400,First),
         Lost=repair_wire(<<"river">>),
         %% Drop the first offer too. No path events or explicit retry.
-        {noreply,R1}=ba_gossip:handle_info(repair,Receiver),
+        {noreply,R1}=info(repair,Receiver),
         deliver_wire(repair_wire(<<"digest">>),Latest),
         repair_wire(<<"offer">>),
-        {noreply,R2}=ba_gossip:handle_info(repair,R1),
+        {noreply,R2}=info(repair,R1),
         Digest=repair_wire(<<"digest">>),
         deliver_wire(Digest,Latest),
         Offer=repair_wire(<<"offer">>),
@@ -1056,7 +1070,7 @@ open_link_repairs_missed_setting_test() ->
         io:format(user,"Repair envelope bytes ~p~n",[[byte_size(W) || W <- [Digest,Offer,Want,Replay]]]),
         Fixed=deliver_wire(Replay,R2),
         ?assertEqual(maps:get(records,Latest),maps:get(records,Fixed)),
-        {noreply,_}=ba_gossip:handle_info(repair,Fixed),
+        {noreply,_}=info(repair,Fixed),
         deliver_wire(repair_wire(<<"digest">>),Latest),
         ?assertEqual(none,udp())
     end).
@@ -1079,9 +1093,9 @@ reconnect_repairs_missed_setting_test() ->
         Key={Author,Session,Topic},
         ?assertMatch(#{revision := Rev,value := #{<<"response_ms">> := 350}},maps:get(Key,maps:get(records,Receiver))),
         ets:insert(ba_direct_path,{{neighbour,<<"B">>},true}),
-        {noreply,Greeting}=ba_gossip:handle_info({path_connected,<<"B">>},Latest),
+        {noreply,Greeting}=info({path_connected,<<"B">>},Latest),
         [{_,#{<<"kind">> := <<"digest">>}}]=pushed(),
-        {noreply,_}=ba_gossip:handle_info({greet,<<"B">>},Greeting),
+        {noreply,_}=info({greet,<<"B">>},Greeting),
         [{_,#{<<"kind">> := <<"river">>,<<"record">> := New}}]=pushed(),
         Repaired=river(<<"B">>,Old,river(<<"B">>,New,Receiver)),
         ?assertEqual(maps:get(Key,maps:get(records,Latest)),maps:get(Key,maps:get(records,Repaired)))
@@ -1143,7 +1157,7 @@ simulate(Q,States,Nodes,Links,Agents,Empty,Origin,Sent) ->
                 {make,_,_,_} -> cast(Event,Origin);
                 _ ->
                     S=maps:get(I,States,Empty#{id := element(I,Nodes)}),
-                    {noreply,Next}=ba_gossip:handle_info(Event,S),
+                    {noreply,Next}=info(Event,S),
                     ?assertEqual(0,maps:get(rejected,Next)),Next
             end,
             #{sent := Total}=ba_gossip_heard:transport_stats(),
@@ -1235,3 +1249,16 @@ spatial_promise_test() ->
     Packet=ba_gossip_record:sign(C,Id,Key,{Id,<<"spatial">>,Value},Now),
     ?assertMatch({ok,#{author := Id,value := Value}},ba_gossip_record:check(Packet,Ctx,Now)),
     ?assertEqual(river,ba_gossip_record:delivery(ba_gossip_record:topic(<<"spatial">>))).
+
+session_setting_overtakes_queued_reporting_test() ->
+    with_state(fun(S,_) ->
+        Topic= <<"collect_request:",(binary:copy(<<"A">>,32))/binary>>,
+        Value=#{<<"kind">> => <<"devices">>,<<"expires_ms">> => now_ms()+10000},
+        {noreply,Queued}=ba_gossip:handle_cast({make,session,Topic,Value},S),
+        ?assertMatch(#{report_waiting := 1,processed := 0},ba_gossip_work:stats(Queued)),
+        {noreply,Changed}=ba_gossip:handle_cast(
+            {make,session,<<"session_name">>,#{<<"name">> => <<"Current">>}},Queued),
+        ?assertEqual(#{get(session) => #{<<"name">> => <<"Current">>}},ba_gossip:values(<<"session_name">>)),
+        ?assertMatch(#{report_waiting := 1,processed := 0},ba_gossip_work:stats(Changed)),
+        ?assertMatch(#{report_waiting := 0,processed := 1},ba_gossip_work:stats(drain(Changed)))
+    end).

@@ -167,6 +167,15 @@ class DeviceTest(unittest.TestCase):
         self.assertIsNone(d.reads["streams"]["succeeded_at_ms"])
         self.assertEqual(d.continuity["streams"]["issues"][0]["reason"], "mixed_history_ids")
 
+    def test_scheduling_counters_survive_report_export(self):
+        c = report.Collection("Inspector", 1_000_000)
+        stats = {"report_waiting": 7, "dropped": 3}
+        c.graph = {"devices": {"A": {"gossip_scheduling": stats}}}
+        c.devices, c.names = {"A": self.device}, {"A": "Kitchen"}
+        self.assertEqual(c.data()["devices"][0]["gossip_scheduling"], stats)
+        c.graph = {"devices": {}}
+        self.assertIsNone(c.data()["devices"][0]["gossip_scheduling"])
+
     def test_another_session_is_left_out(self):
         got, _ = levels(1_000_000)
         self.device.add({"levels": ([{**got[0], "session": "other"}], None)})

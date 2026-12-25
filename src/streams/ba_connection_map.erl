@@ -10,7 +10,7 @@
 %% A speaker meter also tells its output's volume knob, when the OS does.
 -define(METER,[<<"peak_db">>,<<"rms_db">>,<<"meter_age_ms">>,<<"volume_pct">>,<<"volume_cdb">>,<<"muted">>]).
 -define(REPORT,[<<"at_us">>,<<"direct">>,<<"neighbours">>,<<"relayed">>,<<"media">>,<<"errors">>,<<"audio_measurements">>,
-                <<"audio">>,<<"clock">>,<<"gossip_transport">>,<<"gossip_kinds">>,<<"rating">>,<<"addresses">>,<<"build">>]).
+                <<"audio">>,<<"clock">>,<<"gossip_transport">>,<<"gossip_kinds">>,<<"gossip_scheduling">>,<<"rating">>,<<"addresses">>,<<"build">>]).
 %% The published sections a report is made of (changed_fields/1).
 -define(SECTIONS,[ba_membership_state,ba_direct_path_state,ba_gossip_graph_state,ba_rating_state,
                   ba_clock_graph_state,ba_stream_host_state,ba_audio_connection_stats,ba_audio_handler_state]).
@@ -189,6 +189,7 @@ decode_report(Data,Device,Session) ->
         true=valid_addresses(maps:get(<<"addresses">>,Report,[])),
         true=valid_traffic(maps:get(<<"gossip_transport">>,Report,undefined)),
         true=valid_kinds(maps:get(<<"gossip_kinds">>,Report,#{})),
+        true=valid_scheduling(maps:get(<<"gossip_scheduling">>,Report,#{})),
         true=valid_clock(maps:get(<<"clock">>,Report,#{<<"synchronized">> => false,<<"ntp_readings">> => 0})),
         true=valid_measurements(maps:get(<<"audio_measurements">>,Report,#{})),
         true=valid_audio(maps:get(<<"audio">>,Report,#{})),
@@ -269,6 +270,12 @@ valid_build(#{<<"version">> := V,<<"started_s">> := At}=B) ->
     map_size(B)=:=2 andalso is_binary(V) andalso byte_size(V)=<64 andalso
     lists:all(fun(C) -> C>=32 andalso C=<126 end,binary_to_list(V)) andalso valid_counter(At);
 valid_build(_) -> false.
+
+valid_scheduling(M) when is_map(M),map_size(M)=<7 ->
+    lists:all(fun({K,V}) -> lists:member(K,[<<"processed">>,<<"dropped">>,<<"expired">>,
+        <<"report_waiting">>,<<"repair_waiting">>,<<"per_queue_limit">>,<<"max_age_ms">>]) andalso
+        is_integer(V) andalso V>=0 end,maps:to_list(M));
+valid_scheduling(_) -> false.
 
 valid_traffic(undefined) -> true;
 valid_traffic(T) when is_map(T),map_size(T)=:=6 ->
@@ -362,7 +369,8 @@ changed_fields(ba_gossip_graph_state) ->
     G=section(ba_gossip_graph_state),
     Traffic=case maps:find(transport,G) of {ok,T} -> wire(T);error -> remove end,
     #{<<"relayed">> => maps:get(relayed,G,[]),<<"gossip_transport">> => Traffic,
-      <<"gossip_kinds">> => maps:get(kinds,G,remove)};
+      <<"gossip_kinds">> => maps:get(kinds,G,remove),
+      <<"gossip_scheduling">> => case maps:find(scheduling,G) of {ok,V} -> wire(V);error -> remove end};
 changed_fields(ba_rating_state) ->
     #{<<"rating">> => case section(ba_rating_state) of R when map_size(R)>0 -> R;_ -> remove end};
 changed_fields(ba_clock_graph_state) ->
@@ -537,7 +545,7 @@ add_snapshot(#{<<"device">> := Device,<<"direct">> := Direct,<<"media">> := Work
     end,Neighbours,[{P,direct} || P <- Direct]++[{P,server} || P <- Relayed--Direct]++
         [{P,missing} || P <- Missing]),
     NextMedia=lists:foldl(fun(Worker,Acc) -> add_endpoint(Device,Worker,Acc) end,Media,Workers),
-    {Devices#{Device => maps:with([<<"at_us">>,<<"neighbours">>,<<"errors">>,<<"audio_measurements">>,<<"audio">>,<<"clock">>,<<"gossip_transport">>,<<"gossip_kinds">>,<<"rating">>,<<"addresses">>,<<"build">>],Snapshot)},
+    {Devices#{Device => maps:with([<<"at_us">>,<<"neighbours">>,<<"errors">>,<<"audio_measurements">>,<<"audio">>,<<"clock">>,<<"gossip_transport">>,<<"gossip_kinds">>,<<"gossip_scheduling">>,<<"rating">>,<<"addresses">>,<<"build">>],Snapshot)},
      NextNeighbours,NextMedia}.
 
 neighbour_route(Reports) ->
