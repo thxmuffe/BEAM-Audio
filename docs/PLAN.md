@@ -2,6 +2,11 @@
 
 ## Phase 6
 
+- Verify an updated iPhone on mobile data with a second Device on Wi-Fi.
+  Compare time to first neighbour, ICE candidates, selected route and audio.
+  Repeat across a network change. Check that the assistant can explain the
+  failed attempt using its manual and the log evidence.
+
 - Measure gossip with the same listeners and audio source during three separate
   windows of quiet playback, report collection and live graph monitoring. Read
   the saved level histories afterwards to avoid measuring the observer in the

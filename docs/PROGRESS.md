@@ -1,5 +1,18 @@
 # Current implementation and validation
 
+## Mobile ICE and the local assistant — 2026-12-25
+
+- A phone took 480.5 seconds to its first neighbour. Its log repeatedly
+  reported ExTURN hostname resolution failures. Reception now warms the
+  platform resolver for STUN on connect and TURN when credentials arrive.
+  ExTURN client creation failed before and succeeded after native resolution
+  in an isolated file-only OTP lookup test. No live cellular join verified.
+- Built-in source manuals and owner Device API tools are shared by Chat and
+  CLI. Runtime summaries include relay DNS failures and earlier chunk offsets.
+  Chat starts listening on questions and stops after 30 idle minutes.
+- 29 focused EUnit tests and 27 WebApp tests passed. AVOIN OTP compiled.
+  No native app deployment, live model conversation or device battery test.
+
 ## Gossip traffic — 2026-12-25
 
 - Relays skip the original author and stagger one-shot collection requests

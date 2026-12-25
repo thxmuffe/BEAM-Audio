@@ -1,4 +1,5 @@
 -module(ba_reception_connection_tests).
+-export([resolve/1]).
 -include_lib("eunit/include/eunit.hrl").
 
 %% Own process: these use it as the owner, and its mailbox must be empty.
@@ -54,3 +55,30 @@ registration_refresh_reopens_mailboxes_and_recovers_on_timeout() ->
 outgoing() ->
     receive {'$gen_cast',{ws_send,_,stream,{text,Frame}}} -> json:decode(Frame)
     after 1000 -> error(no_registration_frame) end.
+
+resolve(Host) ->
+    whereis(ice_resolver_test) ! {resolved_host,Host},
+    {ok,inet}.
+
+platform_ice_resolution_test() ->
+    register(ice_resolver_test,self()),
+    Old=application:get_env(ba_device,reception_resolver),
+    Stun=application:get_env(ba_device,direct_stun_urls),
+    Owned=ets:whereis(ba_turn)=:=undefined,
+    [ets:new(ba_turn,[named_table,public]) || Owned],
+    try
+        application:set_env(ba_device,reception_resolver,{?MODULE,resolve}),
+        application:set_env(ba_device,direct_stun_urls,[<<"stun:stun.example:3478">>]),
+        S=#{url => <<"wss://desk.example/reception">>,conn => undefined,resolving => undefined},
+        {noreply,_}=ba_reception_connection:handle_info(connect,S),
+        receive {resolved_host,<<"stun.example">>} -> ok after 1000 -> error(no_stun) end,
+        Frame=iolist_to_binary(json:encode(#{op => turn,v => 1,servers => [#{host => <<"relay.example">>,
+            port => 3478,username => <<"test">>,credential => <<"test">>,expires => 0}]})),
+        {noreply,_}=ba_reception_connection:handle_info({gun_ws,self(),stream,{text,Frame}},S#{conn := self(),stream => stream}),
+        receive {resolved_host,<<"relay.example">>} -> ok after 1000 -> error(no_turn) end
+    after
+        unregister(ice_resolver_test),
+        [ets:delete(ba_turn) || Owned],
+        [case V of undefined -> application:unset_env(ba_device,K);{ok,A} -> application:set_env(ba_device,K,A) end
+            || {K,V} <- [{reception_resolver,Old},{direct_stun_urls,Stun}]]
+    end.

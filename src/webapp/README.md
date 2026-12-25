@@ -31,7 +31,7 @@ Erlang/OTP 28+ and rebar3.
 Open Private AI in a local `beamaudio ui` window. Use Sign in or
 `/ai login chatgpt` and complete the browser prompt. Ask a question with
 or without `/ai`. The answer stays in this form. It uses the selected
-Session and the [CLI login and diagnostic limits](../cli/README.md#private-ai-diagnostics).
+Session and the [CLI login and owner commands](../cli/README.md#private-ai-diagnostics).
 Only serve trusted local assets. The open lab listener and preview never
 offer the assistant. Restart an older CLI Device after updating the runtime.
 

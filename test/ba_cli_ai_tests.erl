@@ -16,7 +16,7 @@ private_question_test() ->
     Text=parse(["ai","What happened to the iPhone speaker?","--devicename","CLI"]),
     ?assertEqual(<<"What happened to the iPhone speaker?">>,Text),
     Calls=[#{<<"name">> => <<"device">>,<<"arguments">> => #{<<"method">> => M,<<"params">> => P}}
-           || {M,P} <- [{<<"snapshot">>,#{}},{<<"send">>,#{}},
+           || {M,P} <- [{<<"snapshot">>,#{}},{<<"offset">>,#{<<"offset_ms">> => 450}},
                         {<<"inspect">>,#{<<"device">> => <<"phone">>,<<"log">> => <<"runtime.log">>}}]],
     Parent=self(),
     Device=fun(#{<<"method">> := <<"assistant_tool">>,<<"call">> :=
@@ -24,6 +24,7 @@ private_question_test() ->
         Parent ! {read,Method,Owner},
         Data=case {Method,Params} of
             {<<"snapshot">>,_} -> #{<<"devices">> => [<<"iPhone">>],<<"contacts">> => <<"SECRET">>,<<"messages">> => <<"SECRET">>};
+            {<<"offset">>,_} -> <<"done">>;
             {<<"inspect">>,_} -> #{<<"errors">> => [#{<<"reason">> => <<"badmatch">>}],<<"data">> => <<"SECRET">>}
         end,
         #{<<"result">> => #{<<"ok">> => true,<<"result">> => Data}}
@@ -39,5 +40,5 @@ private_question_test() ->
             #{ok => true,text => <<"Done">>,tools => []}
     end,
     ?assertMatch(#{ok := true},ba_cli_ai:command(Text,fun() -> Device end,Provider)),
-    ?assertEqual([{<<"snapshot">>,false},{<<"inspect">>,true}],
+    ?assertEqual([{<<"snapshot">>,true},{<<"offset">>,true},{<<"inspect">>,true}],
                  [{M,O} || {read,M,O} <- element(2,process_info(self(),messages))]).

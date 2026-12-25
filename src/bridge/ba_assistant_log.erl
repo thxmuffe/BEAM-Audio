@@ -16,11 +16,19 @@ read(#{<<"log">> := Name}=Params,Read) ->
     end.
 
 summary({error,_}=Error) -> Error;
-summary({ok,#{<<"data">> := Encoded}}) ->
+summary({ok,#{<<"data">> := Encoded}=Chunk}) ->
     Bytes=base64:decode(Encoded),
     Reports=re:split(Bytes,<<"^=|(?=^[0-9]{4}-[0-9]{2}-[0-9]{2}T)">>,[multiline]),
     Errors=[E || Report <- Reports,E <- report(Report)],
-    {ok,#{<<"errors">> => lists:nthtail(max(0,length(Errors)-4),Errors)}}.
+    Network=[#{<<"reason">> => Reason,<<"count">> => Count} ||
+        Reason <- [<<"invalid_turn_server">>, <<"unsupported_turn_uri">>, <<"ICE server DNS lookup failed">>],
+        Count <- [length(binary:matches(Bytes,Reason))], Count>0],
+    Summary=#{<<"errors">> => Network ++ lists:nthtail(max(0,length(Errors)-4),Errors)},
+    Start=maps:get(<<"next">>,Chunk,0)-byte_size(Bytes),
+    case Start>0 of
+        true -> {ok,Summary#{<<"previous_offset">> => max(0,Start-ba_inspection:chunk_size())}};
+        false -> {ok,Summary}
+    end.
 
 %% Never return process arguments, log lines or exception values.
 report(Report) ->

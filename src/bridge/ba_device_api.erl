@@ -55,7 +55,7 @@ commands() -> [
          {<<"joins_before">>,<<"integer">>,optional,<<"Join events before this sequence number, newest first.">>},
          {<<"from_ms">>,<<"integer">>,optional,<<"Read level history from UTC milliseconds, inclusive.">>},
          {<<"to_ms">>,<<"integer">>,optional,<<"Last UTC millisecond of the level history range.">>},
-         {<<"log">>,<<"string">>,optional,<<"A log name to read instead.">>},
+         {<<"log">>,<<"string">>,optional,<<"runtime.log or runtime.log.0 through .2. Assistant reads return error summaries. Omit offset for the tail, then use previous_offset for earlier chunks.">>},
          {<<"offset">>,<<"integer">>,optional,<<"Where in the log to start.">>},
          {<<"length">>,<<"integer">>,optional,<<"How much of the log to read.">>},
          {<<"version">>,<<"string">>,optional,<<"The log version from an earlier read.">>}]},
@@ -136,6 +136,10 @@ commands() -> [
         [{<<"session">>,<<"string">>,required,<<"The tab's id from list_sessions.">>}]},
     {forget_saved_session,window,action,<<"Forget a saved Session.">>,[{<<"entry">>,<<"string">>,required,<<"The saved Session's id.">>}]},
     %% ---- The private /ai assistant
+    {manual,window,read,<<"Search the installed source manuals. Returns paths, line numbers, usage, comments and signatures. All words match one line. Page by 16.">>,
+        [{<<"query">>,<<"string">>,required,<<"Topic, module, filename or function, e.g. turn_servers or ba_response_policy.">>},
+         {<<"project">>,<<"string">>,optional,<<"beam, avoin or all (default).">>},
+         {<<"offset">>,<<"integer">>,optional,<<"Skip this many matches.">>}]},
     {assistant_spec,window,read,<<"What the /ai assistant may do: its instructions and tools.">>,[]},
     {assistant_tool,window,action,<<"Run one of the /ai assistant's tool calls (owner: whether the owner started this turn).">>,
         [{<<"call">>,<<"object">>,required,<<"{name, arguments, owner}.">>}]},
@@ -392,6 +396,7 @@ command(forget_saved_session,#{<<"entry">> := Session}) ->
     end;
 
 %% The private /ai assistant
+command(manual,R) -> ba_manual:search(R);
 command(assistant_spec,_) -> {ok,ba_assistant_tools:spec()};
 command(assistant_tool,#{<<"call">> := Call}=R) when is_map(Call) ->
     case ba_assistant_tools:run(Call#{<<"session">> => maps:get(<<"session">>,R,null)}) of

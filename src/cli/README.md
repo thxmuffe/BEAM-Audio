@@ -65,9 +65,14 @@ Join the Session first. With no explicit Device the CLI uses the same
 local selection as `beamaudio list`. Use `--devicename` to remove ambiguity.
 
 Each question is private and independent. ChatGPT receives your question
-and can request up to eight rounds of read-only diagnostics. Results may
+and can request up to eight tool rounds. Owner questions can read and
+change Device state, including configuration, calibration and native audio
+test controls. Actions take effect on the selected Device. Results may
 include Device names, IDs, network information, timing and audio state.
-Inspect permissions apply. Runtime log summaries contain only recognized error tags,
+The `manual` command searches the installed source index. For example, ask
+`beamaudio ai "How does ba_reception_sup:relay_needed/1 affect joining?"`.
+Search results include code references and comments. Inspect permissions
+apply. Runtime log summaries contain recognized error tags, relay failures,
 BEAM Audio module names and source locations from a bounded chunk. Raw logs, Session chat and invitation
 links are excluded. Past events may not be recoverable. Questions typed
 as arguments may appear in your shell history. Never pass credentials.
@@ -906,9 +911,9 @@ Session graph in its next fresh collection.
 
 A failed path is logged in the Device's `runtime.log` as `Direct path setup to
 ID: {...}`, with an `ice` summary: candidate types per side (`host`, `srflx`,
-`relay`), pair states and check counts. No `relay:` candidates means the
-Device got no TURN relay from Reception; checks sent with no responses means
-the other side's network drops them. A Device read that fails prints its
+`relay`), pair states and check counts. A first attempt normally gathers without TURN.
+On retries check for `invalid_turn_server` (DNS), missing credentials and
+allocation failures. Unanswered checks alone cannot identify the failing end. A Device read that fails prints its
 `reason` (for example `econnrefused` while the runtime is busy).
 
 To test the TURN relay, start a Device that uses relays only for its neighbour

@@ -18,10 +18,11 @@ refused_test() ->
     ?assertEqual({error,<<"params_must_be_an_object">>},ba_assistant_tools:run(call(<<"snapshot">>,[],true))),
     ?assertEqual({error,<<"invalid_tool_call">>},ba_assistant_tools:run(#{<<"name">> => <<"device">>})).
 
-%% Every command in the index is one the app's window may send.
+%% Owner tools include inspection and mutation.
 index_test() ->
     Methods=[M || {M,_,_,_} <- ba_assistant_tools:index()],
-    ?assertEqual([],Methods--ba_device_api:methods(window)),
+    ?assertEqual([],Methods--ba_device_api:methods(owner)),
+    [?assert(lists:member(M,Methods)) || M <- [<<"manual">>,<<"audio_streams">>,<<"config">>,<<"output_correction">>]],
     ?assertEqual(length(Methods),length(lists:usort(Methods))),
     #{<<"instructions">> := I,<<"tools">> := [_,_]}=ba_assistant_tools:spec(),
     [?assertNotEqual(nomatch,binary:match(I,<<"- ",M/binary," (">>)) || M <- Methods].
@@ -45,3 +46,13 @@ log_summary_test() ->
     ?assertEqual({ok,#{<<"errors">> => [Expected]}},ba_assistant_log:read(Params,Read)),
     ?assertEqual({error,<<"refused">>},ba_assistant_log:read(Params,fun(_) -> {error,<<"refused">>} end)),
     ?assertEqual({error,<<"unsupported_log">>},ba_assistant_log:read(Params#{<<"log">> := <<"other">>},Read)).
+
+manual_test() ->
+    {ok,#{entries := Entries}}=ba_manual:search(#{<<"query">> => <<"ba_reception_connection:resolve_ice/1">>}),
+    ?assert(lists:any(fun(E) -> binary:match(E,<<"ba_reception_connection.erl">>)=/=nomatch end,Entries)),
+    ?assertEqual({error,invalid_request},ba_manual:search(#{<<"query">> => <<" ">>})).
+
+turn_log_test() ->
+    Read=fun(_) -> {ok,#{<<"data">> => base64:encode(<<"invalid_turn_server SECRET invalid_turn_server">>)}} end,
+    ?assertEqual({ok,#{<<"errors">> => [#{<<"reason">> => <<"invalid_turn_server">>,<<"count">> => 2}]}},
+                 ba_assistant_log:read(#{<<"log">> => <<"runtime.log">>},Read)).

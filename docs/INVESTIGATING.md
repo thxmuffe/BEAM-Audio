@@ -4,6 +4,13 @@ For anyone, person or AI, who asks why a Session behaved as it did.
 
 ## How to work
 
+- For cellular joins, inspect the joining Device's runtime.log including the
+  period before Wi-Fi returned. ExTURN emits `invalid_turn_server` when
+  `inet:gethostbyname` fails. Reception can be connected while the relay
+  hostname is unresolved. A direct-only first attempt is normal. Check a
+  retry after `relay_needed` and distinguish gathered candidates from
+  selected pairs. An empty presence list alone does not establish who is online.
+
 - If history times out, compare responder IDs with the reader, its neighbours and their neighbours. Older Inspect builds stop at one relay even when live graph collection reaches farther. Check versions along the route. Compare two live graphs for speaker meters and changes in callbacks, packets and missing frames before diagnosing silence.
 - Group simultaneous missing-frame and late-packet increases by open, non-held provider. Compare the relay with its listeners and siblings. Native Receiver::receive can pass a packet on even when playback_.buffer says it arrived late. Matching totals alone cannot identify the packet or distinguish link delay from a stalled relay.
 

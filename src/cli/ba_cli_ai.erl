@@ -1,4 +1,4 @@
-%% Private, single-turn diagnostics shared by beamaudio ai and the local Main page.
+%% Private, single-turn owner commands shared by beamaudio ai and the local Main page.
 -module(ba_cli_ai).
 -export([run/2,request/1]).
 -ifdef(TEST).
@@ -96,18 +96,17 @@ diagnose(_,_,_) -> #{error => <<"Only Device diagnostics are available.">>}.
 
 read(<<"inspect">>=M,#{<<"log">> := _}=P,Request) ->
     %% Older Devices may still return a raw chunk. Never pass it through.
-    #{<<"errors">> := Errors}=tool(M,P,Request),
-    #{errors => Errors};
+    maps:with([<<"errors">>,<<"previous_offset">>,error],tool(M,P,Request));
 read(<<"snapshot">>=M,P,Request) ->
-    maps:with([<<"device">>,<<"device_name">>,<<"devices">>,<<"live">>,<<"audio">>,<<"clock">>],
+    maps:without([<<"messages">>,<<"contacts">>],
               tool(M,P,Request));
 read(M,P,Request) -> tool(M,P,Request).
 
 tool(Method,Params,Request) ->
-    PrivateLog=Method=:=<<"inspect">> andalso maps:is_key(<<"log">>,Params),
-    Call=#{<<"name">> => <<"device">>,<<"owner">> => PrivateLog,
+    Call=#{<<"name">> => <<"device">>,<<"owner">> => true,
            <<"arguments">> => #{<<"method">> => Method,<<"params">> => Params}},
     case Request(#{<<"method">> => <<"assistant_tool">>,<<"call">> => Call}) of
         #{<<"result">> := #{<<"ok">> := true,<<"result">> := Result}} -> Result;
+        #{<<"result">> := #{<<"error">> := Reason}} -> #{error => Reason};
         _ -> error(unavailable)
     end.

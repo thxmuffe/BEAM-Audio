@@ -87,6 +87,10 @@ handle_info(connect, #{conn := undefined, url := URL} = S) when is_binary(URL) -
         undefined -> {noreply, open(undefined, S)};
         {ok, {Module, Function}} ->
             #{host := Host} = uri_string:parse(URL),
+            %% ExICE uses inet lookup. On iOS only names resolved through the
+            %% platform resolver are in its host table. Refresh after roaming.
+            resolve_ice([H || U <- ba_settings:app(direct_stun_urls,[]),
+                              {ok,#{host := H}} <- ['Elixir.ExSTUN.URI':parse(U)]]),
             Self = self(), Ref = make_ref(),
             _ = spawn(fun() -> Self ! {resolved, Ref, try Module:Function(Host) catch _:_ -> {error, resolver_failed} end} end),
             erlang:send_after(5000, self(), {resolved, Ref, {error, domain_lookup_timeout}}),
@@ -155,7 +159,9 @@ incoming(#{<<"op">> := <<"delivery">>, <<"from">> := From, <<"mailbox">> := Cap,
 %% Time-limited TURN credentials; Reception renews them before they expire.
 incoming(#{<<"op">> := <<"turn">>, <<"v">> := 1, <<"servers">> := Servers}, S)
         when is_list(Servers), length(Servers) =< 4 ->
-    ok = ba_reception_sup:turn(maps:get(url, S), [turn_server(T) || T <- Servers]), S;
+    Relays = [turn_server(T) || T <- Servers],
+    resolve_ice([H || #{host := H} <- Relays]),
+    ok = ba_reception_sup:turn(maps:get(url, S), Relays), S;
 incoming(#{<<"op">> := <<"presence">>, <<"online">> := Online}, S) when is_list(Online), length(Online) =< 256 ->
     notify({presence, Online}, S), S#{online := Online,presence_pending => false};
 incoming(#{<<"op">> := <<"found">>,<<"request">> := Request,<<"owners">> := Owners},S)
@@ -167,6 +173,20 @@ incoming(#{<<"op">> := <<"error">>, <<"error">> := <<"unauthenticated">>}, S) ->
 incoming(#{<<"op">> := <<"error">>, <<"request">> := Request, <<"error">> := Error}, S) ->
     notify({error, Request, Error}, S), lookup_reply(Request,{error,Error},S#{error := Error});
 incoming(_, S) -> S.
+%% Resolve once per announcement, outside the WebSocket and ICE workers.
+%% Requests already in flight can use the refreshed cache on their next try.
+resolve_ice(Hosts) ->
+    case ba_settings:app(reception_resolver) of
+        {ok,{M,F}} ->
+            [spawn(fun() ->
+                case M:F(H) of
+                    {ok,_} -> ok;
+                    {error,_} -> logger:warning("ICE server DNS lookup failed")
+                end
+            end) || H <- lists:usort(Hosts)];
+        undefined -> ok
+    end.
+
 turn_server(#{<<"host">> := H, <<"port">> := P, <<"username">> := U, <<"credential">> := W, <<"expires">> := E})
         when is_binary(H), byte_size(H) =< 253, is_integer(P), P > 0, P < 65536,
              is_binary(U), byte_size(U) =< 256, is_binary(W), byte_size(W) =< 256, is_integer(E) ->
