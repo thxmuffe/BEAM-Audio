@@ -108,6 +108,8 @@ diagnostic_access(Requester) ->
     end.
 
 %% ---- Reads of this Device by another (ba_reads carries them) ----
+valid_read(#{<<"read">> := <<"joins">>,<<"before">> := B,<<"after_seq">> := A,<<"history_id">> := H}=R) when map_size(R)=:=4 ->
+    true=uint(B) andalso B>0 andalso uint(A) andalso ba_hex:valid(H,16),ok;
 valid_read(#{<<"read">> := Type,<<"before">> := B}=R) when map_size(R)=:=2,(Type=:=<<"joins">> orelse Type=:=<<"streams">>) ->
     true=uint(B) andalso B>0,ok;
 valid_read(#{<<"read">> := Type,<<"from_ms">> := F,<<"to_ms">> := T}=R) when map_size(R)=:=3,(Type=:=<<"levels">> orelse Type=:=<<"summary">>) ->
@@ -132,7 +134,7 @@ answer_read(#{<<"read">> := <<"joins">>,<<"before">> := Before}=Read,Peer) ->
     case diagnostic_access(Peer) of
         ok ->
             Scope=case Peer of <<"local">> -> all;_ -> ba_session_scope:current() end,
-            ba_join_history:page(Scope,Before);
+            ba_join_history:page(Scope,Before,maps:get(<<"after_seq">>,Read,0),maps:get(<<"history_id">>,Read,undefined));
         Error -> Error
     end;
 answer_read(#{<<"read">> := <<"levels">>,<<"from_ms">> := F,<<"to_ms">> := T}=Read,Peer) ->
@@ -156,6 +158,10 @@ answer_read(#{<<"read">> := <<"inspect">>}=Read,Peer) -> read(maps:remove(<<"rea
 check_reply(_,#{<<"error">> := Reason}) -> true=?MODULE:error(Reason),{error,binary_to_existing_atom(Reason)};
 check_reply(#{<<"read">> := <<"streams">>,<<"before">> := Before},#{<<"ok">> := V}) ->
     ok=ba_stream_history:validate(V,Before),{ok,V};
+check_reply(#{<<"read">> := <<"joins">>,<<"before">> := Before,<<"after_seq">> := A,<<"history_id">> := H},#{<<"ok">> := V}) ->
+    Expected=case maps:get(<<"history_id">>,V)=:=H of true -> A;false -> 0 end,
+    true=maps:get(<<"after_seq">>,V)=:=Expected,
+    ok=ba_join_history:validate(V,Before),{ok,V};
 check_reply(#{<<"read">> := <<"joins">>,<<"before">> := Before},#{<<"ok">> := V}) ->
     ok=ba_join_history:validate(V,Before),{ok,V};
 check_reply(#{<<"read">> := <<"levels">>,<<"from_ms">> := F,<<"to_ms">> := T},#{<<"ok">> := V}) ->

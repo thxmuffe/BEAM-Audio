@@ -89,3 +89,38 @@ graph_wire_test() -> with_history(fun() ->
     {ok,#{join_graph := #{<<"summary">> := Summary}}}=ba_connection_map:merge([Snap]),
     ?assertMatch(#{<<"at_target">> := 1,<<"full_ms">> := #{<<"mean">> := 300.0}},Summary)
 end).
+
+incremental_cursor_returns_only_new_events_test() -> with_history(fun() ->
+    start(?S,self()),count(4,20),
+    #{<<"history_id">> := H,<<"events">> := [Last|_]}=page(?S,99999),
+    After=maps:get(<<"seq">>,Last),
+    {ok,Empty}=ba_join_history:page(?S,99999,After,H),
+    ?assertMatch(#{<<"events">> := [],<<"more">> := false,<<"after_seq">> := After},Empty),
+    count(7,30),
+    {ok,Delta}=ba_join_history:page(?S,99999,After,H),
+    ?assertMatch(#{<<"events">> := [#{<<"count">> := 7}],<<"more">> := false},Delta),
+    Read=#{<<"read">> => <<"joins">>,<<"before">> => 99999,<<"after_seq">> => After,<<"history_id">> => H},
+    ok=ba_inspection:valid_read(Read),
+    ?assertEqual({ok,Delta},ba_inspection:check_reply(Read,#{<<"ok">> => Delta})),
+    ?assertException(error,_,ba_inspection:check_reply(Read,#{<<"ok">> => Delta#{<<"after_seq">> := After+1}}))
+end).
+
+old_generation_cursor_restarts_from_retained_history_test() -> with_history(fun() ->
+    start(?S,self()),count(4,20),
+    {ok,P}=ba_join_history:page(?S,99999,99998,<<"FFFFFFFFFFFFFFFF">>),
+    ?assertMatch(#{<<"after_seq">> := 0,<<"events">> := [_,_]},P)
+end).
+
+incremental_pagination_keeps_session_scope_test() -> with_history(fun() ->
+    start(?S,self()),
+    #{<<"history_id">> := H}=page(?S,99999),
+    [count(N rem 8,N) || N <- lists:seq(1,60)],start(?T,self()),
+    {ok,First}=ba_join_history:page(?S,99999,1,H),
+    ?assertEqual(48,length(maps:get(<<"events">>,First))),
+    ?assertEqual(true,maps:get(<<"more">>,First)),
+    Before=maps:get(<<"seq">>,lists:last(maps:get(<<"events">>,First))),
+    {ok,Second}=ba_join_history:page(?S,Before,1,H),
+    ?assertEqual(12,length(maps:get(<<"events">>,Second))),
+    ?assertEqual(false,maps:get(<<"more">>,Second)),
+    [?assertEqual(?S,maps:get(<<"session">>,R)) || R <- maps:get(<<"events">>,First)++maps:get(<<"events">>,Second)]
+end).

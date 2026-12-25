@@ -50,12 +50,13 @@ Numeric evidence comes from overlapping, incomplete captures, not a census.
    read time and CLI output bytes. These limits apply per report process;
    shared admission across report/monitor readers is now enforced in the local
    Session runtime, with three diagnostic reads, two Session collections and
-   at most 12 waiting callers. Provider cancellation, completed-join caching
-   and gossip queue priority remain unfinished. Local CLI disconnects now
+   at most 12 waiting callers. Provider cancellation and gossip queue priority
+   remain unfinished. Join histories now use generation-aware sequence cursors
+   after a complete initial download, avoiding repeated completed-event payloads. Local CLI disconnects now
    cancel read-only Session workers and linked graph/summary workers; read
    callers are monitored and pending timers are removed on exit or cancellation.
-   No remote cancellation message has been added. Next reduce repeated join
-   history reads, then inspect gossip scheduling with measured queue evidence.
+   No remote cancellation message has been added. Next inspect gossip
+   scheduling with measured queue evidence.
    Use bounded concurrency per origin and Device, one outstanding request per
    history, cancellation and backoff with jitter. Avoid shared periodic bursts.
    Resume from acknowledged cursors; remove redundant overlap only after proving
@@ -90,7 +91,11 @@ Numeric evidence comes from overlapping, incomplete captures, not a census.
    (name, privileges, active broadcasts) ahead of bulk or older records.
    Make stalled progress trigger paced targeted repair and replacement of failed
    neighbours. Separate admission, live transport, state convergence and media
-   readiness. Do not infer missing state solely from absent audio or an unnamed
+   readiness. The Azure Device remained unnamed after the owner reloaded its
+   page with F5. Investigate the hypothesis that it formed neighbours before
+   Session state converged, then failed to repair missing records. The reload
+   makes a browser rendering issue less likely but does not establish a cause.
+   Do not infer missing state solely from absent audio or an unnamed
    Session: silence and default names may be legitimate. Include progress,
    last attempt and next retry in diagnostics.
 

@@ -175,6 +175,7 @@ class Device:
         self.next_read, self.failures, self.read_metrics = {}, {}, {}
         self.interval = 10
         self.continuity = {}
+        self.join_cursor = None
 
     def read(self, via, end, limit=120):
         """Return what was read; the caller adds it, so a page never shows half of it."""
@@ -185,13 +186,16 @@ class Device:
             began = time.monotonic()
             extra = ["--from-ms", self.level_from, "--to-ms", max(end, self.level_from)] if kind == "levels" else \
                     ["--since-ms", since[kind]]
+            if kind == "joins" and self.join_cursor:
+                extra = ["--after-seq", self.join_cursor["after_seq"],
+                         "--history-id", self.join_cursor["history_id"]]
             out, error = cli("inspect", kind, "--devicename", via, "--deviceid", self.id, *extra, limit=limit)
             try:
                 got = pages(out)
             except ValueError:
                 got, error = [], error or "unreadable output"
             # Events arrive newest first and may stop, with more left, once they are old enough.
-            if not error and (not got or got[-1].get("more") and (kind == "levels" or not self.reached(got, kind))):
+            if not error and (not got or got[-1].get("more") and (kind == "levels" or kind == "joins" and self.join_cursor or not self.reached(got, kind))):
                 error = "incomplete export"
             self.read_metrics[kind] = {"duration_ms": round((time.monotonic() - began) * 1000),
                                        "bytes": len(out.encode("utf-8")),
@@ -253,7 +257,12 @@ class Device:
                 for left, right in zip(points, points[1:]):
                     if right > left + 1:
                         note("sequence_gap", history_id=history, first_seq=left + 1, last_seq=right - 1)
-            if any(p.get("rolled") or p.get("dropped") for p in got):
+            incremental = kind == "joins" and any(p.get("after_seq", 0) > 0 for p in got)
+            if incremental and any(p.get("retention_boundary") for p in got):
+                note("retention_boundary", history_id=history,
+                     after_seq=self.join_cursor["after_seq"] if self.join_cursor else None,
+                     oldest_received_seq=min(seqs) if seqs else None)
+            if not incremental and any(p.get("rolled") or p.get("dropped") for p in got):
                 old = {seq for (h, seq) in self.events[kind] if h == history}
                 if not old or (seqs and not old.intersection(seqs)):
                     note("retention_boundary", history_id=history,
@@ -271,7 +280,8 @@ class Device:
             got = [p for p in got if p.get("session", self.session) == self.session]
             if not got and not error:
                 error = "no pages for this Session"
-            requested = self.level_from if kind == "levels" else self.since[kind]
+            requested = self.level_from if kind == "levels" else \
+                        dict(self.join_cursor) if kind == "joins" and self.join_cursor else self.since[kind]
             reset, error = self.check_continuity(kind, got, error, at)
             self.reads[kind] = {
                 "attempted_at_ms": at,
@@ -302,7 +312,10 @@ class Device:
             if error:
                 self.errors[kind] = error
             # After the first read only a gap between two reads is a loss: the rest is already here.
-            if any(p.get("rolled") or p.get("truncated") or p.get("dropped") for p in got) and (
+            incremental = kind == "joins" and any(p.get("after_seq", 0) > 0 for p in got)
+            if incremental and any(p.get("retention_boundary") for p in got):
+                self.rolled.add(kind)
+            if not incremental and any(p.get("rolled") or p.get("truncated") or p.get("dropped") for p in got) and (
                     not again or (any(p.get("truncated") for p in got) if kind == "levels" else not self.reached(got, kind))):
                 self.rolled.add(kind)
             if kind == "levels":
@@ -320,6 +333,13 @@ class Device:
             else:
                 rows = {(page["history_id"], o["seq"]): o for page in got for o in page[GRAPHS[kind]]["observations"]}
                 self.events[kind].update({key: o for key, o in rows.items() if o["session"] == self.session})
+                if kind == "joins":
+                    if reset:
+                        self.join_cursor = None
+                    elif not error and got and all("after_seq" in p for p in got):
+                        self.join_cursor = {"history_id": got[0]["history_id"],
+                                            "after_seq": max([p["after_seq"] for p in got] +
+                                                             [seq for _, seq in rows])}
                 if rows and not error and not reset:
                     self.since[kind] = max(self.since[kind], max(o["at_ms"] for o in rows.values()) - OVERLAP_MS)
         self.retry_at = min(self.next_read.get(k, 0) for k in ("joins", "streams", "levels"))

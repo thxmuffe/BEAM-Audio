@@ -173,6 +173,68 @@ class DeviceTest(unittest.TestCase):
         self.assertEqual(self.device.levels, [])
 
 
+class JoinCursorTest(unittest.TestCase):
+    def setUp(self):
+        self.d = report.Device("A", "S", 1_000_000)
+
+    def joins(self, *seqs, history="J", after=0, **extra):
+        return [{"history_id": history, "after_seq": after, "more": False,
+                 "join_graph": {"observations": [{"seq": n, "at_ms": 1_000_000 + n,
+                                                   "session": "S"} for n in seqs]}, **extra}], None
+
+    def test_completed_download_enables_delta_and_empty_delta_keeps_cursor(self):
+        self.d.add({"joins": self.joins(3, 2, 1)})
+        self.assertEqual(self.d.join_cursor, {"history_id": "J", "after_seq": 3})
+        self.d.add({"joins": self.joins(after=3, rolled=True)})
+        self.assertEqual(self.d.join_cursor["after_seq"], 3)
+        self.assertNotIn("joins", self.d.rolled)
+        self.assertEqual(self.d.continuity["joins"]["issues"], [])
+
+    def test_request_uses_cursor_and_retains_new_neighbour_events(self):
+        self.d.add({"joins": self.joins(3, 2, 1)})
+        self.d.next_read = {"levels": float("inf"), "streams": float("inf")}
+        self.d.next_read["joins"] = 0
+        got, _ = self.joins(4, after=3)
+        with patch.object(report, "cli", return_value=(report.json.dumps(got[0]), None)) as cli:
+            found = self.d.read("Inspector", 2_000_000)
+        args = cli.call_args.args
+        self.assertIn("--after-seq", args)
+        self.assertIn("--history-id", args)
+        self.assertNotIn("--since-ms", args)
+        self.d.add(found)
+        self.assertEqual(self.d.join_cursor["after_seq"], 4)
+        self.assertEqual(len(self.d.events["joins"]), 4)
+
+    def test_partial_download_never_advances_cursor(self):
+        self.d.add({"joins": self.joins(3, 2, 1)})
+        got, _ = self.joins(7, 6, after=3, more=True)
+        self.d.add({"joins": (got, "timed out")})
+        self.assertEqual(self.d.join_cursor["after_seq"], 3)
+        self.d.add({"joins": self.joins(7, 6, 5, 4, after=3)})
+        self.assertEqual(self.d.join_cursor["after_seq"], 7)
+        self.assertEqual(len(self.d.events["joins"]), 7)
+
+    def test_restart_discards_old_cursor_and_rereads_full_history(self):
+        self.d.add({"joins": self.joins(3, 2, 1)})
+        self.d.add({"joins": self.joins(1, history="NEW")})
+        self.assertIsNone(self.d.join_cursor)
+        self.d.add({"joins": self.joins(1, history="NEW")})
+        self.assertEqual(self.d.join_cursor, {"history_id": "NEW", "after_seq": 1})
+        self.assertEqual(len(self.d.events["joins"]), 4)
+
+    def test_retention_boundary_is_preserved(self):
+        self.d.add({"joins": self.joins(3, 2, 1)})
+        self.d.add({"joins": self.joins(100, after=3, rolled=True, retention_boundary=True)})
+        self.assertIn("joins", self.d.rolled)
+        self.assertEqual(self.d.continuity["joins"]["issues"][0]["reason"], "retention_boundary")
+
+    def test_older_export_does_not_enable_unsupported_cursor(self):
+        got, _ = self.joins(3, 2, 1)
+        del got[0]["after_seq"]
+        self.d.add({"joins": (got, None)})
+        self.assertIsNone(self.d.join_cursor)
+
+
 class PlaybackEvidenceTest(unittest.TestCase):
     def evidence(self, peak=-96, status="continuous", packets=20, at=1000, end=1100,
                  volume=50, errors=None, with_window=True):

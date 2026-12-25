@@ -1021,6 +1021,17 @@ beamaudio inspect joins --devicename Kitchen
 jq -s '[.[].join_graph.observations[]] | sort_by(.seq)' joins.jsonl
 ```
 
+For incremental reads, pair `--after-seq N` with `--history-id HEX`, using the
+highest event sequence and history ID from a completed download. Only newer
+join events are returned. Both options are specific to `inspect joins`.
+A history ID mismatch returns retained history from the new generation, with
+`after_seq` set to zero. `retention_boundary` warns that the supplied cursor is
+older than retained records. Join sequences span Sessions, so this boundary
+alone does not prove that records for this Session were lost. Never advance
+a cursor after an incomplete export. Reports use this automatically when the
+provider advertises cursor support through its `after_seq` reply field.
+
+
 The graph carries the latest join observation per reporting Device. Check
 `coverage.missing`, `missing_count` and `without_join_timing` first. The last
 list includes older Devices that reported without join measurements. A

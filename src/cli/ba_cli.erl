@@ -173,7 +173,9 @@ spec(Root) ->
               help => "Print a short JSON summary instead, for an AI or a script."}],
           handler => fun(_) -> fail(2,<<"Write report first: beamaudio report [--OPTIONS].">>) end},
       "inspect" => Inspect#{commands => #{
-          "joins" => Device(fun(A) -> inspect_events(joins,A) end,[Since]),
+          "joins" => Device(fun(A) -> inspect_events(joins,A) end,[Since,
+              #{name => after_seq,long => "-after-seq",type => {integer,[{min,0}]},help => "Join events after this sequence, paired with --history-id."},
+              #{name => history_id,long => "-history-id",type => string,help => "History generation for --after-seq. A reset returns retained history."}]),
           "streams" => Device(fun(A) -> inspect_events(streams,A) end,[Since]),
           "levels" => Device(fun inspect_levels/1,[
               #{name => from_ms,long => "-from-ms",type => {integer,[{min,0}]},help => "Inclusive UTC milliseconds (default last minute)."},
@@ -505,14 +507,23 @@ history_target(A) ->
 
 inspect_events(Type,A) ->
     {Name,Id}=history_target(A),
-    event_pages(Type,Name,Id,9007199254740991,maps:get(since_ms,A),undefined).
+    Cursor=case {maps:find(after_seq,A),maps:find(history_id,A)} of
+        {error,error} -> #{};
+        {{ok,N},{ok,H}} when Type=:=joins ->
+            History=string:uppercase(unicode:characters_to_binary(H)),
+            ba_hex:valid(History,16) orelse fail(2,<<"Invalid history ID.">>),
+            #{<<"after_seq">> => N,<<"history_id">> => History};
+        _ -> fail(2,<<"Use --after-seq and --history-id together.">>)
+    end,
+    Since=case map_size(Cursor) of 0 -> maps:get(since_ms,A);_ -> 0 end,
+    event_pages(Type,Name,Id,9007199254740991,Since,undefined,Cursor).
 
-event_pages(Type,Name,Id,Before,Since,Previous) ->
+event_pages(Type,Name,Id,Before,Since,Previous,Cursor) ->
     {Field,Read,GraphKey}=case Type of
         joins -> {<<"joins_before">>,<<"joins">>,<<"join_graph">>};
         streams -> {<<"streams_before">>,<<"streams">>,<<"decision_graph">>}
     end,
-    Query=#{<<"method">> => <<"inspect">>,<<"device">> => Id,Field => Before},
+    Query=maps:merge(#{<<"method">> => <<"inspect">>,<<"device">> => Id,Field => Before},Cursor),
     case request(Name,Query) of
         #{<<"error">> := null,<<"result">> := #{<<"events">> := Rows,<<"more">> := More}=Page} ->
             {ok,Page}=ba_inspection:check_reply(#{<<"read">> => Read,<<"before">> => Before},#{<<"ok">> => Page}),
@@ -525,7 +536,7 @@ event_pages(Type,Name,Id,Before,Since,Previous) ->
             end,
             emit((maps:remove(<<"events">>,Page))#{<<"device">> => Id,GraphKey => Graph}),
             case More andalso maps:get(<<"at_ms">>,lists:last(Rows))>=Since of
-                true -> event_pages(Type,Name,Id,maps:get(<<"seq">>,lists:last(Rows)),Since,History);
+                true -> event_pages(Type,Name,Id,maps:get(<<"seq">>,lists:last(Rows)),Since,History,Cursor);
                 false -> ok
             end;
         #{<<"error">> := Error} when Error=/=null -> fail(1,Error);

@@ -1,7 +1,7 @@
 %% Device lifetime, outside the Session trees. Never polls a peer or stores links.
 -module(ba_join_history).
 -behaviour(gen_server).
--export([start_link/0,started/1,changed/2,ended/1,page/2,measurements/0,validate/2]).
+-export([start_link/0,started/1,changed/2,ended/1,page/2,page/4,measurements/0,validate/2]).
 -export([init/1,handle_call/3,handle_cast/2,handle_info/2]).
 -define(LIMIT,10000).
 -define(PAGE,48).
@@ -92,26 +92,32 @@ measurements() ->
         [] -> #{}
     catch error:badarg -> #{} end.
 
-page(Scope,Before) ->
-    try gen_server:call(?MODULE,{page,Scope,Before},2000)
+page(Scope,Before) -> page(Scope,Before,0,undefined).
+page(Scope,Before,After,Expected) ->
+    try gen_server:call(?MODULE,{page,Scope,Before,After,Expected},2000)
     catch exit:_ -> {error,unavailable} end.
 
-handle_call({page,Scope,Before},_,#{events := T,seq := Seq,id := Id}=S) ->
+handle_call({page,Scope,Before,After,Expected},_,#{events := T,seq := Seq,id := Id}=S) ->
+    Lower=case Expected=:=Id of true -> After;false -> 0 end,
     Filter=case Scope of all -> '_';_ -> Scope end,
-    Match=[{{'$1',Filter,'$2'},[{'<','$1',Before}],['$2']}],
+    Match=[{{'$1',Filter,'$2'},[{'<','$1',Before},{'>','$1',Lower}],['$2']}],
     Rows=case ets:select_reverse(T,Match,?PAGE+1) of '$end_of_table' -> [];{List,_} -> List end,
     {reply,{ok,#{<<"history_id">> => Id,<<"rolled">> => Seq>?LIMIT,
-                 <<"events">> => lists:sublist(Rows,?PAGE),<<"more">> => length(Rows)>?PAGE}},S};
+                 <<"events">> => lists:sublist(Rows,?PAGE),<<"more">> => length(Rows)>?PAGE,
+                 <<"after_seq">> => Lower,<<"retention_boundary">> => Lower>0 andalso Seq-?LIMIT>Lower}},S};
 handle_call(_,_,S) -> {reply,{error,unsupported},S}.
 
 validate(#{<<"history_id">> := Id,<<"rolled">> := Rolled,<<"events">> := Rows,<<"more">> := More}=P,Before) ->
     true=map_size(P)=<16 andalso ba_hex:valid(Id,16) andalso is_boolean(Rolled) andalso is_boolean(More),
+    After=maps:get(<<"after_seq">>,P,0),
+    true=is_integer(After) andalso After>=0,
+    true=is_boolean(maps:get(<<"retention_boundary">>,P,false)),
     true=length(Rows)=< ?PAGE andalso (not More orelse length(Rows)=:=?PAGE),
     lists:foldl(fun(#{<<"seq">> := Seq,<<"session">> := Session,<<"event">> := Kind}=Row,Prev) ->
         true=map_size(Row)=<32 andalso ba_hex:valid(Session,32),
         true=lists:member(Kind,[<<"create">>,<<"join">>,<<"restore">>,<<"neighbours">>,<<"leave">>,
             <<"disconnect">>,<<"failed">>,<<"ended">>,<<"runtime_down">>,<<"owner_down">>,<<"replaced">>]),
-        true=Seq<Prev andalso Seq>=maps:get(<<"attempt">>,Row),
+        true=Seq<Prev andalso Seq>After andalso Seq>=maps:get(<<"attempt">>,Row),
         [true=is_integer(N) andalso N>=0 || K <- [<<"seq">>,<<"attempt">>,<<"started_ms">>,<<"at_ms">>,
             <<"elapsed_ms">>,<<"count">>,<<"target">>],N <- [maps:get(K,Row)]],
         [true=N=:=null orelse (is_integer(N) andalso N>=0 andalso N=<maps:get(<<"elapsed_ms">>,Row))

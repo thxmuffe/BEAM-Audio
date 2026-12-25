@@ -61,6 +61,8 @@ commands() -> [
          {<<"state">>,<<"boolean">>,optional,<<"true reads its state.">>},
          {<<"streams_before">>,<<"integer">>,optional,<<"Stream decisions before this sequence number.">>},
          {<<"joins_before">>,<<"integer">>,optional,<<"Join events before this sequence number, newest first.">>},
+         {<<"after_seq">>,<<"integer">>,optional,<<"For joins, return only events after this cursor; pair with history_id.">>},
+         {<<"history_id">>,<<"string">>,optional,<<"Join history generation for after_seq. A mismatch returns retained history.">>},
          {<<"from_ms">>,<<"integer">>,optional,<<"Read level history from UTC milliseconds, inclusive.">>},
          {<<"to_ms">>,<<"integer">>,optional,<<"Last UTC millisecond of the level history range.">>},
          {<<"log">>,<<"string">>,optional,<<"runtime.log or runtime.log.0 through .2. Assistant reads return error summaries. Omit offset for the tail, then use previous_offset for earlier chunks.">>},
@@ -264,8 +266,9 @@ command(calibration_results,_) -> {ok,ba_session_calibration:results()};
 command(session_report,R) -> ba_session_report:collect(R);
 command(inspect,#{<<"device">> := Device,<<"streams_before">> := B}) ->
     inspect_history(Device,#{<<"read">> => <<"streams">>,<<"before">> => B});
-command(inspect,#{<<"device">> := Device,<<"joins_before">> := B}) ->
-    inspect_history(Device,#{<<"read">> => <<"joins">>,<<"before">> => B});
+command(inspect,#{<<"device">> := Device,<<"joins_before">> := B}=R) ->
+    inspect_history(Device,maps:merge(#{<<"read">> => <<"joins">>,<<"before">> => B},
+                                     maps:with([<<"after_seq">>,<<"history_id">>],R)));
 command(inspect,#{<<"device">> := Device,<<"from_ms">> := F,<<"to_ms">> := T}) ->
     inspect_history(Device,#{<<"read">> => <<"levels">>,<<"from_ms">> => F,<<"to_ms">> => T});
 command(inspect,R) when is_map_key(<<"from_ms">>,R);is_map_key(<<"to_ms">>,R) -> {error,invalid_request};

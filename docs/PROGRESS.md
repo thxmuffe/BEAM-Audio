@@ -1,5 +1,31 @@
 # Current implementation and validation
 
+## Incremental join-history collection
+
+After a complete first download, reports use a history ID and sequence cursor
+for join history. The provider filters older immutable rows before transmission.
+An unchanged history returns an empty page with its generation ID, while later
+neighbour changes, leaves and joins are still retrieved. Join polling retains
+its existing minimum one-minute cadence. Stream-history overlap is unchanged
+because playback rows can grow after their first read.
+
+The CLI exposes paired `inspect joins --after-seq N --history-id HEX` options.
+Native reads accept the same cursor. A generation mismatch ignores the old
+sequence and returns retained history; report reset handling clears the cursor
+and rechecks history. Only a complete successful export advances the cursor.
+Partial reads retain received rows and retry from the previous acknowledged
+cursor. The provider marks a cursor preceding the global retention boundary;
+this remains a warning, since other Sessions can occupy skipped join sequences.
+An empty incremental reply with an old rollover flag is not counted as new loss.
+Older providers without cursor metadata keep the existing time-based reads.
+
+All 35 selected Python collector tests and 93 selected EUnit tests across join
+history, inspection and CLI grammar pass. Compilation and diff whitespace
+checks pass. No live multi-Device collection or platform build was run. Actual
+bandwidth savings remain unmeasured. The F5 observation and partial-state
+hypothesis for the unnamed Azure Device are recorded for plan step 4.
+
+
 ## Cancellation follows the local collection lifetime
 
 Read-only CLI collection commands now watch their socket while waiting. A
