@@ -1,6 +1,6 @@
 # Current plan
 
-Check Mac ON AIR before playback starts, then verify the local speaker, mic and capture fills on Mac and iPhone.
+Local CLI late join passed. Check Mac ON AIR before playback starts, then verify the local speaker, mic and capture fills on Mac and iPhone.
 
 ## Immediate priorities before more development
 

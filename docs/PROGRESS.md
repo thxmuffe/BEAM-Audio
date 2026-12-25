@@ -1,5 +1,14 @@
 # Current implementation and validation
 
+## Small local CLI Session
+
+One synth sender and two null-output listeners passed the fixed response test.
+In a temporary variant the second listener joined an active broadcast at 700 ms
+without rejoining. Both followed 300, 900 and 400 ms within the one-second
+test budget after CLI overhead. With no listeners the CLI ON AIR command
+waited for a stream and timed out before the fixture could start listeners.
+This does not test audible output or the app button.
+
 ## Audio controls before playback
 
 The observer now accepts OS volume without a signal timestamp. The window receives speaker volume, microphone gain where available on Apple devices during capture, and fresh broadcast peaks. 29 focused EUnit and six store tests passed. Apple native syntax checked. Actual controls and playback still need device testing.
