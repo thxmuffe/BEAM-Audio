@@ -1105,7 +1105,7 @@ keys, audio or message bodies.
   a gap.
 - An action `playback` is no decision: such rows measure every received stream
   all the time, from the same counter reports. `at_ms` is where the row starts.
-  Windows with the same status and sender volume grow one row, up to a minute
+  Windows with the same status and volume grow one row, up to a minute
   (ten seconds when disturbed), so a later read can show the newest row longer.
   `details.volume_pct` is the Session's volume (the last knob set on air), which the receiver
   applies squared. The summary keeps them apart from decisions, in

@@ -949,6 +949,8 @@ exchanged messages, also after 115 s idle. Not checked: Windows.
 
 ## A stream carries its broadcaster's volume — 2026-12-22
 
+Replaced on 2026-12-25 by one volume for the Session (above).
+
 While on air, a Mac's volume knob sets how loud its stream plays on every
 listener, so two broadcasters balance by their knobs. See the
 [engine README](../native/audio_engine/README.md). A listener's own knob still

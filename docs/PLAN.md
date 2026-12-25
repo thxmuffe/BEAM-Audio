@@ -39,6 +39,20 @@
    Test background battery use, quiet passages, first audio after wake,
    idle sender traffic and continued forwarding for downstream listeners.
 
+### First: one round on the real Devices
+
+The owner builds, deploys and tests the 2026-12-25 changes by hand. Every Device needs a new
+runtime and engine; a round started by a new build leaves older ones out.
+
+- **Volume.** Turn the knob of a Mac on air: every Device follows. Put a second Device on air:
+  nothing changes. Mute the Mac: every broadcast goes silent.
+- **Calibration** at the everyday volume and at a low one. Are all outputs still heard? No knob moves,
+  a volume below 5 % stops the round, and a Device below 10 % warns in Chat.
+- **Sync** is as good as before, and saved corrections are still in force after the update.
+
+Then come back to moving calibration
+([plan](../../AVOIN/docs/CALIBRATION-MOVE.md)); its open question is there.
+
 ### Next: the big test
 
 Phones, the ThinkPad, the Mac and the Azure lab in one test Session, with every
@@ -77,7 +91,7 @@ Device on the current build and `beamaudio report --ui` running throughout.
 
 The Linux publish jobs of both repositories pass. Verify the bundled UI on a VM.
 Keep product plans for outgoing input levels and local feedback protection
-in the product repository. No Session-wide volume protocol is planned.
+in the product repository.
 
 Verify Silence in a private Session with updated Devices and low volume.
 Check selective stops, a relayed listener with buffered audio, manual restart
@@ -112,8 +126,8 @@ The owner built and ran the apps, Windows included: calibration worked and all
 Devices played well together. Not reported separately: a Device with only a
 speaker, Basic in the packaged apps, and Automatic's handover in them.
 
-Two leftovers are ordinary work now: Windows' `Start Web UI.cmd` does not start
-the product application, and the assistant is still in this repository.
+One leftover is ordinary work now: the assistant is still in this repository. (Windows'
+`Start Web UI.cmd` starts the product application since 2026-12-25; not yet confirmed there.)
 
 The old name OpenSound remains only in identifiers that hold saved data: the
 Mac app's bundle ID, the Keychain services, the `org.opensound.beamaudio` data folders,
