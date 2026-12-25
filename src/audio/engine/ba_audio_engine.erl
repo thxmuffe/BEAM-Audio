@@ -264,6 +264,9 @@ event(#{event := Kind}=E,#{owner := Owner}=S)
     end,
     [Target ! {ba_audio_engine,self(),E} || is_pid(Target)],
     S;
+%% A volume key pressed on this computer moves the Session's volume a step.
+event(#{event := <<"volume_key">>,step := Step},S) when Step=:=1;Step=:=-1 ->
+    [ba_session_volume:step(Step) || ba_session_scope:whereis(ba_session_volume)=/=undefined],S;
 %% The shell knows no streams: every capture hears it; the system capture acts.
 event(#{event := <<"capture_output_changed">>}=E,S) ->
     Listeners=maps:get(listeners,S),

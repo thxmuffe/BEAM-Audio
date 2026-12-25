@@ -263,37 +263,47 @@ struct OutputWatch final : IMMNotificationClient {
     HRESULT STDMETHODCALLTYPE OnPropertyValueChanged(LPCWSTR, const PROPERTYKEY) override { return S_OK; }
 };
 
-// The volume knob of the output a system capture replaced. On air the cable is
-// the default output, so the volume keys move its knob. Loopback reads the cable
-// before its volume, so listeners apply the knob instead, as on macOS.
-// Windows calls OnNotify on its own threads; ba_engine_capture_volume allows that.
-struct CaptureKnob final : IAudioEndpointVolumeCallback {
-    const int slot;
-    Com<IAudioEndpointVolume> endpoint;
-    explicit CaptureKnob(int s) : slot(s) {}
-    ~CaptureKnob() { if (endpoint) endpoint->UnregisterControlChangeNotify(this); }
-    ULONG STDMETHODCALLTYPE AddRef() override { return 1; }  // lives as long as its capture
-    ULONG STDMETHODCALLTYPE Release() override { return 1; }
-    HRESULT STDMETHODCALLTYPE QueryInterface(REFIID id, void **out) override {
-        const bool known = IsEqualIID(id, __uuidof(IUnknown)) || IsEqualIID(id, __uuidof(IAudioEndpointVolumeCallback));
-        *out = known ? this : nullptr;
-        return known ? S_OK : E_NOINTERFACE;
+// Follow volume changes, not levels: each volume key press on this computer is
+// one step of the Session's volume (ba_session_volume), also when Windows is
+// already at 0 or 100, where its own knob no longer moves. The keys still move
+// Windows' volume as usual. One engine per Windows session watches them, so
+// two Devices on one computer count a press once.
+class VolumeKeys {
+    std::atomic<bool> stop_{false};
+    std::atomic<DWORD> thread_id_{0};
+    std::thread thread_;
+    static LRESULT CALLBACK pressed(int code, WPARAM message, LPARAM data) {
+        if (code == HC_ACTION && (message == WM_KEYDOWN || message == WM_SYSKEYDOWN)) {
+            const DWORD key = reinterpret_cast<const KBDLLHOOKSTRUCT *>(data)->vkCode;
+            if (key == VK_VOLUME_UP || key == VK_VOLUME_DOWN)
+                ba::emit({{"event", "volume_key"}, {"step", key == VK_VOLUME_UP ? 1 : -1}});
+        }
+        return CallNextHookEx(nullptr, code, message, data);
     }
-    HRESULT STDMETHODCALLTYPE OnNotify(PAUDIO_VOLUME_NOTIFICATION_DATA now) override {
-        if (now) ba_engine_capture_volume(slot, now->bMuted ? 0.0f : now->fMasterVolume);
-        return S_OK;
+    void watch() {
+        HANDLE mutex = CreateMutexW(nullptr, FALSE, L"Local\\BEAMAudio.VolumeKeys");
+        if (!mutex) return;
+        // Another engine may hold the keys; take them over when it ends.
+        for (;;) {
+            const DWORD got = WaitForSingleObject(mutex, 1000);
+            if (stop_) { if (got == WAIT_OBJECT_0 || got == WAIT_ABANDONED) ReleaseMutex(mutex); CloseHandle(mutex); return; }
+            if (got == WAIT_OBJECT_0 || got == WAIT_ABANDONED) break;
+        }
+        MSG message;
+        PeekMessageW(&message, nullptr, WM_USER, WM_USER, PM_NOREMOVE);  // this thread's queue, for WM_QUIT
+        thread_id_ = GetCurrentThreadId();
+        HHOOK hook = stop_ ? nullptr : SetWindowsHookExW(WH_KEYBOARD_LL, pressed, GetModuleHandleW(nullptr), 0);
+        if (hook) while (!stop_ && GetMessageW(&message, nullptr, 0, 0) > 0) {}
+        if (hook) UnhookWindowsHookEx(hook);
+        ReleaseMutex(mutex);
+        CloseHandle(mutex);
     }
-    // Without a readable knob the capture stays unknown, sent as 1.
-    void watch(const std::wstring &id) {
-        Com<IMMDevice> device;
-        float volume = -1;
-        BOOL muted = FALSE;
-        if (FAILED(enumerator()->GetDevice(id.c_str(), device.put())) ||
-            FAILED(device->Activate(__uuidof(IAudioEndpointVolume), CLSCTX_ALL, nullptr, reinterpret_cast<void **>(endpoint.put()))))
-            return;
-        if (FAILED(endpoint->RegisterControlChangeNotify(this))) { endpoint.reset(); return; }
-        if (SUCCEEDED(endpoint->GetMasterVolumeLevelScalar(&volume)) && SUCCEEDED(endpoint->GetMute(&muted)))
-            ba_engine_capture_volume(slot, muted ? 0.0f : volume);
+  public:
+    VolumeKeys() : thread_([this] { watch(); }) {}
+    ~VolumeKeys() {
+        stop_ = true;
+        if (const DWORD id = thread_id_) PostThreadMessageW(id, WM_QUIT, 0, 0);
+        if (thread_.joinable()) thread_.join();
     }
 };
 
@@ -310,7 +320,6 @@ struct Capture {
     std::thread thread;
     std::vector<float> silence;
     std::unique_ptr<SystemAudioRoute> route;
-    std::unique_ptr<CaptureKnob> knob;  // system audio only
 
     ~Capture() {
         if (running.exchange(false) && thread.joinable()) thread.join();
@@ -453,6 +462,7 @@ class WindowsShell final : public ba::Shell {
     ba::json issues_ = ba::json::array();
     std::map<int, std::unique_ptr<Capture>> captures_;
     OutputWatch watch_;
+    VolumeKeys keys_;
     std::wstring chosen_;  // an endpoint ID, or empty: the default output
     bool rerouting_ = false;
 
@@ -493,8 +503,6 @@ class WindowsShell final : public ba::Shell {
         check(c.client->Initialize(AUDCLNT_SHAREMODE_SHARED,
             AUDCLNT_STREAMFLAGS_LOOPBACK | AUDCLNT_STREAMFLAGS_EVENTCALLBACK | ConvertFlags,
             BufferDuration, 0, &f, nullptr), "start virtual system audio capture");
-        c.knob = std::make_unique<CaptureKnob>(c.slot);
-        c.knob->watch(c.id);
         c.start_client();
     }
 

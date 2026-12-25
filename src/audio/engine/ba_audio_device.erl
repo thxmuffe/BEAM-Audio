@@ -82,7 +82,7 @@ route(#{op := <<"choose_output">>}=Event,S) ->
     end;
 route(#{context := _}=Event,S) -> deliver(Event,S);
 route(#{event := Name}=Event,#{clients := Clients}=S)
-        when Name=:=<<"audio_notice">>;Name=:=<<"capture_output_changed">> ->
+        when Name=:=<<"audio_notice">>;Name=:=<<"capture_output_changed">>;Name=:=<<"volume_key">> ->
     [Pid ! {self(),{audio_event,Event}} || Pid <- maps:keys(Clients)],
     {noreply,S};
 route(#{op := <<"hello">>},S) -> disconnected(closed,S);
