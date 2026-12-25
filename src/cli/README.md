@@ -1205,7 +1205,7 @@ beamaudio report --summary --last 5m --deviceid ABCD
 
 Collects joining, stream decisions and levels from every known Device in the
 Session through one running local Device, then writes a self-contained HTML
-page and its JSON data under `builds/reports/`. Without `--devicename` it uses
+page and its JSON data in temporary storage (use `--out DIR` to keep it). Without `--devicename` it uses
 the first local Device in a Session. It only reads, under each Device's Inspect
 policy. Inspect requests can cross multiple neighbours. Each relay forwards
 a new request once and returns answer blocks along the first incoming path.
@@ -1228,7 +1228,7 @@ each Device every ten seconds (`--every 30s`) for what is new, and keeps it all 
 memory, also what the Devices have since discarded and what a Device that left had
 told. The page is at http://127.0.0.1:8700/, for this computer only. It can show
 the last 15 minutes, the last hour or everything. Ctrl-C saves the whole
-collection under `builds/reports/`. The reads are Session traffic themselves, so
+collection in temporary storage (use `--out DIR` to keep it). The reads are Session traffic themselves, so
 choose a longer `--every` in a large Session.
 
 The page starts with coverage: Devices that did not answer, failed or incomplete

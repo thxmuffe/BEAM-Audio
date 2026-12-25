@@ -12,6 +12,7 @@
 #include <libproc.h>
 #include <mach/mach_time.h>
 #include <unistd.h>
+#include <uuid/uuid.h>
 
 #include <atomic>
 #include <map>
@@ -461,6 +462,22 @@ class MacShell final : public ba::Shell {
             break;
         }
         return now;
+    }
+
+    // The built-in speaker's UID is the same on every Mac, so the Mac's own ID comes first.
+    std::string knob_id(int slot) override {
+        AudioObjectID output = opened_ == kAudioObjectUnknown ? target() : opened_;
+        if (slot >= 0) {
+            const auto it = captures_.find(slot);
+            output = it == captures_.end() ? kAudioObjectUnknown : it->second->tapped_output;
+        }
+        const std::string uid = output == kAudioObjectUnknown ? "" : device_uid(output);
+        uuid_t host;
+        const timespec wait{1, 0};
+        if (uid.empty() || gethostuuid(host, &wait)) return {};
+        uuid_string_t text;
+        uuid_unparse(host, text);
+        return std::string(text) + ":" + uid;
     }
 
     ba::json output_details() override {

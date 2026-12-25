@@ -8,7 +8,7 @@
 
 Reads only: `beamaudio graph` and `beamaudio inspect joins|streams|levels`.
 """
-import argparse, json, os, re, signal, subprocess, sys, threading, time, webbrowser
+import argparse, json, os, re, signal, subprocess, sys, tempfile, threading, time, webbrowser
 from bisect import bisect_left, bisect_right
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta
@@ -338,7 +338,7 @@ def main():
     parser.add_argument("--from", dest="start", type=clock, help="local HH:MM[:SS] or ISO time")
     parser.add_argument("--to", dest="end", type=clock, help="local HH:MM[:SS] or ISO time (default now)")
     parser.add_argument("--devicename", help="running local Device to collect through (default: the first one in a Session)")
-    parser.add_argument("--out", type=Path, default=CORE / "builds/reports")
+    parser.add_argument("--out", type=Path, help="Report directory (default: system temporary storage)")
     parser.add_argument("--open", action="store_true", help="open the report in the browser")
     parser.add_argument("--summary", action="store_true", help="print a short JSON summary and save nothing")
     parser.add_argument("--deviceid", default="", metavar="ID", help="with --summary: read only this Device (a unique start of its ID)")
@@ -363,6 +363,8 @@ def main():
     error = found.look()
     if error:
         sys.exit(error)
+    if args.out is None:
+        args.out = Path(tempfile.mkdtemp(prefix="beamaudio-report-"))
     if args.ui:
         return live(found, args.port, args.every, args.out)
     print(f"Collecting {len(found.devices)} Devices...", file=sys.stderr)

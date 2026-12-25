@@ -1,5 +1,19 @@
 # Current implementation and validation
 
+Local platform builds now record source fingerprints. Session reports default
+to temporary storage. Azure placement tests cover quota and memory limits.
+Full platform builds and live VM placement remain unverified.
+
+## Two Devices on one output count its knob once — 2026-12-25
+
+- With the Mac on air at 19 %, Mac Web played about 24 dB quieter than the Mac app, through the same
+  speakers. It applied the Session's volume, which is the Mac's knob, and macOS applied that knob again.
+- A Device that plays on the output whose knob set the volume now skips it, for music and for
+  calibration's sweeps. The Device on air tells the Session a hash of its computer and output
+  (`volume_output`). On another output, such as a separate Bluetooth speaker, the volume still applies.
+- Checked with simulated Devices: `session-volume-integration.py` has a fourth Device on the first one's
+  output. Not yet tried: the real Mac app and Web UI. Only those two need the new runtime and engine.
+
 ## Mobile ICE and the local assistant — 2026-12-25
 
 - A phone took 480.5 seconds to its first neighbour. Its log repeatedly

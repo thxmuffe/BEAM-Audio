@@ -1,5 +1,7 @@
 # Current plan
 
+- Validate CPU and memory headroom with a small Azure max deployment before scaling up.
+
 ## Phase 6
 
 - Verify an updated iPhone on mobile data with a second Device on Wi-Fi.

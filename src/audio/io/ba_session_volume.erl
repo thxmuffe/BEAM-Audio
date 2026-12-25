@@ -6,11 +6,11 @@
 -module(ba_session_volume).
 -behaviour(gen_server).
 -behaviour(ba_gossip_owners).
--export([start_link/0,current/0]).
+-export([start_link/0,current/0,own_knob/1]).
 -export([gossip_topic/1,gossip_event/1]).
 -export([init/1,handle_call/3,handle_cast/2,handle_info/2]).
 -ifdef(TEST).
--export([heard/4]).
+-export([heard/4,mark/2]).
 -endif.
 %% After going on air, time for the others' records to arrive first.
 -define(SETTLE_MS,5000).
@@ -31,6 +31,21 @@ current() ->
             case Standing of true -> {Author,V};false -> none end
     end.
 
+%% Whether Author's volume already turns down what this Device plays: it is this
+%% Device, or one that broadcasts from the output this Device plays on (the Mac app
+%% and its Web UI). Applying the volume as well would count that knob twice.
+own_knob(Author) ->
+    case ba_session:published_status() of
+        #{id := Author} -> true;
+        _ ->
+            Mine=ba_published_state:get(?MODULE,[output],none),
+            Mine=/=none andalso [] =/= [V || #{author := A,value := V} <- ba_gossip:records(<<"volume_output">>),A=:=Author,V=:=Mine]
+    end.
+
+%% An output as the Session sees it: only a Device on the same one can tell which.
+mark(_,<<>>) -> none;
+mark(Session,Id) -> binary:part(binary:encode_hex(crypto:hash(sha256,[Session,0,Id]),lowercase),0,32).
+
 %% This Device's knob while it is on air, in percent. Only a broadcast's
 %% capture names it, not a microphone's.
 knob() ->
@@ -41,15 +56,28 @@ knob() ->
 
 gossip_topic(<<"session_volume">>) ->
     {session_volume,promise,infinity,fun(V) when is_integer(V),V>=0,V=<100 -> ok end};
+%% The output whose knob the author reports while on air.
+gossip_topic(<<"volume_output">>) ->
+    {volume_output,promise,infinity,fun(V) when is_binary(V),byte_size(V)=:=32 -> ok end};
 gossip_topic(_) -> undefined.
 gossip_event({delivered,_}) -> gen_server:cast(ba_session_scope:ref(?MODULE),changed);
 gossip_event(_) -> ok.
 
 init([]) ->
+    _=ba_published_state:open(?MODULE),
     self() ! look,
-    {ok,#{knob => off_air,sent => none}}.
+    {ok,#{knob => off_air,sent => none,tapped => none}}.
 handle_call(_,_,S) -> {reply,{error,unsupported},S}.
 handle_cast(changed,S) -> {noreply,mix(S)};
+handle_cast({knobs,#{output := Output,tapped := Tapped}},#{tapped := Was}=S) ->
+    case ba_session:published_status() of
+        #{session := Session} ->
+            ok=ba_published_state:publish(?MODULE,#{output => mark(Session,Output)}),
+            Now=case mark(Session,Tapped) of none -> Was;Mark -> Mark end,
+            [ba_gossip:promise(<<"volume_output">>,Now) || Now=/=Was],
+            {noreply,mix(S#{tapped := Now})};
+        _ -> {noreply,S}
+    end;
 handle_cast(_,S) -> {noreply,S}.
 %% The engine's readings are published about once a second, without a message.
 handle_info(look,#{knob := Was}=S) ->
@@ -69,13 +97,11 @@ heard(Knob,_,_,{Since,Seen}) when Knob=/=Seen -> {true,{Since,Knob}};
 heard(_,Now,_,{Since,_}=S) when Now-Since<?SETTLE_MS -> {false,S};
 heard(_,_,Standing,S) -> {not Standing(),S}.
 
-%% Tells the engine once per change. The Device that set the volume hears every
-%% stream through that knob already.
+%% Tells the engine once per change.
 mix(#{sent := Sent}=S) ->
-    V=case {current(),ba_session:published_status()} of
-        {{Self,_},#{id := Self}} -> 1.0;
-        {{_,Percent},_} -> Percent/100;
-        {none,_} -> -1.0
+    V=case current() of
+        none -> -1.0;
+        {Author,Percent} -> case own_knob(Author) of true -> 1.0;false -> Percent/100 end
     end,
     case ba_session_scope:whereis(ba_audio_engine) of
         undefined -> S#{sent := none};

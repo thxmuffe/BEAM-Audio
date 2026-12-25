@@ -3,7 +3,7 @@
 %% Who takes part, the plan and what the microphones heard belong to the round
 %% (ba_session_calibration), whose process calls these functions.
 -module(ba_calibration_player).
--export([open/2,entry/1,slots/1,schedule/5,play/4,switch/1,stop/1,stride/0,volume/0,gain/2,can_play/0]).
+-export([open/2,entry/1,slots/1,schedule/5,play/4,switch/1,stop/1,stride/0,volume/0,gain/1,can_play/0]).
 -ifdef(TEST).
 -export([can_play/3]).
 -endif.
@@ -66,9 +66,12 @@ schedule(E,Self,#{<<"start_ms">> := Start,<<"stack">> := Stack},N,Answers) ->
 %% nobody on air: full, so each Device's own knob alone sets it.
 volume() -> case ba_session_volume:current() of none -> 100;{_,V} -> V end.
 %% The sweeps' gain at this volume, like a stream's: a knob position, squared.
-%% The Device that set it plays through that knob already.
-gain(V,Self) ->
-    case ba_session_volume:current() of {Self,_} -> 1.0;_ -> V*V/10000 end.
+%% A Device that plays through the knob that set it is turned down already.
+gain(V) ->
+    case ba_session_volume:current() of
+        none -> V*V/10000;
+        {Author,_} -> case ba_session_volume:own_knob(Author) of true -> 1.0;false -> V*V/10000 end
+    end.
 
 %% Plays the turn. The caller gets switch when the outputs should change and
 %% stop when the whole round is over. Path: where microphones, if open, record.

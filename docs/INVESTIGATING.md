@@ -40,7 +40,7 @@ For anyone, person or AI, who asks why a Session behaved as it did.
 |---|---|---|
 | What happened lately, everywhere | `beamaudio report --summary --last 15m` | made on request |
 | The same for one Device | `beamaudio report --summary --last 5m --deviceid ID` | made on request |
-| Everything as curves, for a person | `beamaudio report --ui` | HTML and JSON in `builds/reports/` |
+| Everything as curves, for a person | `beamaudio report --ui` | HTML and JSON in temporary storage or `--out DIR` |
 | Who is connected to whom now | `beamaudio graph` | now |
 | One Device's state | `beamaudio inspect device --deviceid ID --state` | now |
 | Levels, volume, output, delays, lane queues, processors, memory, network | `beamaudio inspect levels --deviceid ID --from-ms A --to-ms B` | the last 96,000 readings, 2-4 a second |

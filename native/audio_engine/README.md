@@ -135,7 +135,8 @@ stream. A listener follows a change it sees in a report at once, for all streams
 except in a stream's first 5 seconds, when the sender may not have read its knob yet.
 `session_volume` (0 to 1; negative: each stream its own) sets which one stands
 ([ba_session_volume](../../src/audio/io/ba_session_volume.erl)). The Device that set it
-plays everything at 1: its knob already turns it down.
+plays everything at 1: its knob already turns it down. So does a Device on the same
+output, like the Mac app and its Web UI (`Shell::knob_id`; macOS only).
 
 ICE server hostnames from `direct_stun_urls` and `turn_servers` are passed
 to libjuice, which resolves them on its resolver thread. Do not pre-resolve and

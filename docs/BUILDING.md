@@ -1,5 +1,11 @@
 # Building after the repository split
 
+Successful platform builds record the Git commit and source fingerprint
+under `builds/intermediates/build-state/`. AVOIN checks local builds before
+packaging. Run `build` at the workspace root after updating core or when
+the record is missing. UI-only builds and explicitly supplied SDKs skip
+the local checkout check.
+
 Core uses `ba_*` / `ba_device` / `BA_*`. AVOIN resolves the sibling core through
 `BEAM_AUDIO_ROOT`. Product sources are not needed for core compilation. Generated
 artifacts live under each repository's `builds/` directory.

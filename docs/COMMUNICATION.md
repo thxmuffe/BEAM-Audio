@@ -58,6 +58,7 @@ live, independent of saving across restarts.
 |---|---|---|
 | publication, privileges | River | Author's latest declaration |
 | session_volume | River | Each Device's knob when last set on air; the newest whose Device is on air stands |
+| volume_output | River | A hash of the output whose knob the author reports, so that Devices sharing it apply it once |
 | calibrates | River | This Device has a speaker to calibrate |
 | session_name, response_setting, ban | River | Decisions about a Session or Device |
 | response, delays, kept | River | Measurements, summary, evidence about a specific revision |

@@ -291,7 +291,7 @@ arm(#{<<"start_ms">> := Start,<<"stack">> := Stack}=Plan,
         ok ?= file:change_mode(Dir,8#700),
         Path=filename:join(Dir,"mic.wav"),
         Volume=volume(Id,Starter),
-        case ba_calibration_player:play(E,Turn,ba_calibration_player:gain(Volume,Self),Path) of
+        case ba_calibration_player:play(E,Turn,ba_calibration_player:gain(Volume),Path) of
             ok ->
                 ba_stream_history:event(calibration_volume,played,#{round => Id,volume_pct => Volume}),
                 case maps:get(role,S) of

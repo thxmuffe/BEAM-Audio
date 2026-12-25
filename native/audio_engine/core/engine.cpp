@@ -953,6 +953,11 @@ struct Engine {
             json machine = machine_load.read(now);
             machine["audio_sent_bytes"] = ice.sent_bytes(), machine["audio_received_bytes"] = ice.received_bytes();
             out["machine"] = std::move(machine);
+            // Which knobs are in play, so that one shared by two Devices is applied once.
+            json knobs = {{"output", shell.knob_id(-1)}, {"tapped", ""}};
+            for (int i = 0; i < MaxCaptures; ++i)
+                if (Sender *s = senders[i].load(); s && !s->microphone()) knobs["tapped"] = shell.knob_id(inputs[i].load());
+            out["knobs"] = std::move(knobs);
         }
         return out;
     }

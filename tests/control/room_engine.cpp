@@ -44,6 +44,11 @@ struct Room : ba::Shell {
     std::atomic<float> knob{0.5f + 0.1f * seat};
     std::vector<Output> outputs() override { return {{"Room", 2, true, false, knob.load()}}; }
     float set_output_volume(float volume) override { return ba_engine_capture_volume(slot, volume), knob.exchange(volume); }  // seen a moment later, as on iOS
+    // BA_TEST_ROOM_OUTPUT: another seat whose output, and so whose knob, this Device shares.
+    std::string knob_id(int) override {
+        const char *shared = std::getenv("BA_TEST_ROOM_OUTPUT");
+        return "room:" + (shared ? std::string(shared) : std::to_string(seat));
+    }
     uint32_t device_channels(bool input) const override { return input ? 1 : 2; }
     uint32_t start_capture(int n, const std::string &) override {
         if (n == ba::MeasurementSlot) measuring = true;
