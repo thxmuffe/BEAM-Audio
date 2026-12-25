@@ -31,15 +31,17 @@ current() ->
             case Standing of true -> {Author,V};false -> none end
     end.
 
-%% Whether Author's volume already turns down what this Device plays: it is this
-%% Device, or one that broadcasts from the output this Device plays on (the Mac app
-%% and its Web UI). Applying the volume as well would count that knob twice.
+%% Whether Author's volume already turns down what this Device plays: Author
+%% broadcasts from the output this Device plays on (a Mac, or the Mac app and its
+%% Web UI). Applying the volume as well would count that knob twice. Windows taps
+%% a virtual cable, whose knob turns down only the broadcast: there it applies.
+%% Until both its knobs are known, this Device is taken to play through its own.
 own_knob(Author) ->
+    Mine=ba_published_state:get(?MODULE,[output],none),
+    Tapped=[V || #{author := A,value := V} <- ba_gossip:records(<<"volume_output">>),A=:=Author],
     case ba_session:published_status() of
-        #{id := Author} -> true;
-        _ ->
-            Mine=ba_published_state:get(?MODULE,[output],none),
-            Mine=/=none andalso [] =/= [V || #{author := A,value := V} <- ba_gossip:records(<<"volume_output">>),A=:=Author,V=:=Mine]
+        #{id := Author} when Mine=:=none;Tapped=:=[] -> true;
+        _ -> Mine=/=none andalso lists:member(Mine,Tapped)
     end.
 
 %% An output as the Session sees it: only a Device on the same one can tell which.

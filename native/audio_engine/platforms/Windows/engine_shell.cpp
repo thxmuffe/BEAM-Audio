@@ -263,6 +263,40 @@ struct OutputWatch final : IMMNotificationClient {
     HRESULT STDMETHODCALLTYPE OnPropertyValueChanged(LPCWSTR, const PROPERTYKEY) override { return S_OK; }
 };
 
+// The volume knob of the output a system capture replaced. On air the cable is
+// the default output, so the volume keys move its knob. Loopback reads the cable
+// before its volume, so listeners apply the knob instead, as on macOS.
+// Windows calls OnNotify on its own threads; ba_engine_capture_volume allows that.
+struct CaptureKnob final : IAudioEndpointVolumeCallback {
+    const int slot;
+    Com<IAudioEndpointVolume> endpoint;
+    explicit CaptureKnob(int s) : slot(s) {}
+    ~CaptureKnob() { if (endpoint) endpoint->UnregisterControlChangeNotify(this); }
+    ULONG STDMETHODCALLTYPE AddRef() override { return 1; }  // lives as long as its capture
+    ULONG STDMETHODCALLTYPE Release() override { return 1; }
+    HRESULT STDMETHODCALLTYPE QueryInterface(REFIID id, void **out) override {
+        const bool known = IsEqualIID(id, __uuidof(IUnknown)) || IsEqualIID(id, __uuidof(IAudioEndpointVolumeCallback));
+        *out = known ? this : nullptr;
+        return known ? S_OK : E_NOINTERFACE;
+    }
+    HRESULT STDMETHODCALLTYPE OnNotify(PAUDIO_VOLUME_NOTIFICATION_DATA now) override {
+        if (now) ba_engine_capture_volume(slot, now->bMuted ? 0.0f : now->fMasterVolume);
+        return S_OK;
+    }
+    // Without a readable knob the capture stays unknown, sent as 1.
+    void watch(const std::wstring &id) {
+        Com<IMMDevice> device;
+        float volume = -1;
+        BOOL muted = FALSE;
+        if (FAILED(enumerator()->GetDevice(id.c_str(), device.put())) ||
+            FAILED(device->Activate(__uuidof(IAudioEndpointVolume), CLSCTX_ALL, nullptr, reinterpret_cast<void **>(endpoint.put()))))
+            return;
+        if (FAILED(endpoint->RegisterControlChangeNotify(this))) { endpoint.reset(); return; }
+        if (SUCCEEDED(endpoint->GetMasterVolumeLevelScalar(&volume)) && SUCCEEDED(endpoint->GetMute(&muted)))
+            ba_engine_capture_volume(slot, muted ? 0.0f : volume);
+    }
+};
+
 // One running capture: microphone or system audio. Several run
 // at once, each feeding its own engine slot from its own thread.
 struct Capture {
@@ -276,6 +310,7 @@ struct Capture {
     std::thread thread;
     std::vector<float> silence;
     std::unique_ptr<SystemAudioRoute> route;
+    std::unique_ptr<CaptureKnob> knob;  // system audio only
 
     ~Capture() {
         if (running.exchange(false) && thread.joinable()) thread.join();
@@ -458,6 +493,8 @@ class WindowsShell final : public ba::Shell {
         check(c.client->Initialize(AUDCLNT_SHAREMODE_SHARED,
             AUDCLNT_STREAMFLAGS_LOOPBACK | AUDCLNT_STREAMFLAGS_EVENTCALLBACK | ConvertFlags,
             BufferDuration, 0, &f, nullptr), "start virtual system audio capture");
+        c.knob = std::make_unique<CaptureKnob>(c.slot);
+        c.knob->watch(c.id);
         c.start_client();
     }
 
@@ -554,6 +591,19 @@ class WindowsShell final : public ba::Shell {
             list.push_back({output.name, channels, onboard, output.bluetooth, knob(output.id), utf8(output.id.c_str()), output.hdmi});
         }
         return list;
+    }
+    // The cable's knob turns down what is captured, never what this Device plays
+    // on the physical output, so the two differ and the Session volume applies here too.
+    std::string knob_id(int slot) override {
+        std::wstring id = output_.id;
+        if (slot >= 0) {
+            const auto it = captures_.find(slot);
+            id = it != captures_.end() && it->second->route ? it->second->id : std::wstring{};
+        }
+        wchar_t host[MAX_COMPUTERNAME_LENGTH + 1];
+        DWORD size = MAX_COMPUTERNAME_LENGTH + 1;
+        if (id.empty() || !GetComputerNameW(host, &size)) return {};
+        return utf8(host) + ":" + utf8(id.c_str());
     }
     float set_output_volume(float volume) override {
         for (const auto &output : endpoints(eRender, output_.id))
