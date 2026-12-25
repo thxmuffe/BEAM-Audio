@@ -119,10 +119,9 @@ its correction by hand with the Device API's `output_correction`.
 ## Volume and loudness
 
 - Sweeps play like music: made at one level (-12 dBFS), then turned down by the
-  Session's volume (`ba_session_volume`), which a Device on air last set with its
-  knob. Each Device's own knob applies after that and is never moved.
-  A Device that plays through the very knob that set the volume skips it, so it counts once. With nobody on
-  air, only the own knobs count. Builds before 2026-12-25 move their knob instead.
+  Session's volume (`ba_session_volume`), which anyone's volume keys set. Each
+  Device's own knob applies after that and is never moved. If there is
+  none yet, the starter's own volume becomes it before the round. Builds before 2026-12-25 move their knob instead.
 - Every Device with a speaker takes part. A round does not start when the volume is
   below 5 %; the starter is told why. A Device whose own knob is below 10 % takes
   part and warns in Chat that it may not be heard.

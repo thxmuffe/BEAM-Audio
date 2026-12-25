@@ -600,19 +600,6 @@ class WindowsShell final : public ba::Shell {
         }
         return list;
     }
-    // The cable's knob turns down what is captured, never what this Device plays
-    // on the physical output, so the two differ and the Session volume applies here too.
-    std::string knob_id(int slot) override {
-        std::wstring id = output_.id;
-        if (slot >= 0) {
-            const auto it = captures_.find(slot);
-            id = it != captures_.end() && it->second->route ? it->second->id : std::wstring{};
-        }
-        wchar_t host[MAX_COMPUTERNAME_LENGTH + 1];
-        DWORD size = MAX_COMPUTERNAME_LENGTH + 1;
-        if (id.empty() || !GetComputerNameW(host, &size)) return {};
-        return utf8(host) + ":" + utf8(id.c_str());
-    }
     float set_output_volume(float volume) override {
         for (const auto &output : endpoints(eRender, output_.id))
             if (!virtual_cable(output)) return knob(output.id, volume);

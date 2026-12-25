@@ -144,19 +144,8 @@ bool Receiver::receive_report(const uint8_t *wire, int size, ConnId from) {
     if (!parse_report(packet, size, report)) return false;
     playback_.set_timeline(report.timestamp, report.session_ns - offset_ns_);
     // This Device's own broadcast already plays through the knob it reports.
-    const float volume = from == LocalConn ? 1.0f : report.volume;
-    // A sender may start before it has read its knob: that is no move.
-    const int64_t now = host_now_ns();
-    if (first_report_ns_ < 0) first_report_ns_ = now;
-    volume_moved_ = volume != stream_volume_ && now - first_report_ns_ > 5'000'000'000;
-    stream_volume_ = volume;
-    playback_.set_volume(volume);
+    playback_.set_volume(from == LocalConn ? 1.0f : report.volume);
     return true;
-}
-
-void Receiver::follow_volume(SessionVolume &session) {
-    if (volume_moved_) session.moved(stream_volume_, host_now_ns());
-    if (const float v = session.at(host_now_ns()); v >= 0) playback_.set_volume(v);
 }
 
 // Original packet progress drives promotion, independently of repaired packets.

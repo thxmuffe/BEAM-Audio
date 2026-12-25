@@ -195,8 +195,8 @@ struct Engine {
     Clock clock;
     // Alignment relative to this Session's reference, after hardware correction.
     std::atomic<int64_t> alignment_ns{0};
-    // One volume for every stream (Receiver::follow_volume); negative: each its own.
-    SessionVolume session_volume;
+    // One volume for every stream (Receiver::follow_volume); negative: nobody has set it.
+    std::atomic<float> session_volume{-1};
     int64_t playback_correction() const {
         return device.output_correction_ns.load(std::memory_order_relaxed) + alignment_ns.load(std::memory_order_relaxed);
     }
@@ -330,7 +330,7 @@ struct Engine {
                     }
                 }
             for (int i = 0; i < MaxCaptures; ++i)
-                if (Sender *s = senders[i].load()) s->drain(capture_rings[i], clock, DeviceIO::volume(inputs[i].load()));
+                if (Sender *s = senders[i].load()) s->drain(capture_rings[i], clock);
             for (Ice::Inbound in; ice.pop_local(in);) receive(in.data, in.size, in.conn, in.host_ns);
             const uint64_t before_wait = host_now_ns();
             uint64_t limit = 2000000;
@@ -499,7 +499,7 @@ struct Engine {
         if (op == "session_volume") {
             const float volume = c.at("volume").get<float>();
             if (!(volume >= -1 && volume <= 1)) fail("invalid Session volume");
-            session_volume.set(volume, c.value("own", false));  // heard from the next reports
+            session_volume.store(volume);  // heard from the next reports
             return {{"volume", volume}};
         }
         if (op == "clock_map") {
@@ -826,6 +826,11 @@ struct Engine {
             throw;
         }
         json reply{{"input_rate", raw->input_rate()}};
+        // This Device's own volume, where the Session's starts (ba_session_volume).
+        float own = shell.output_knob().volume;
+        if (own < 0)
+            if (const auto outputs = shell.outputs(); !outputs.empty()) own = outputs[0].volume;
+        if (own >= 0) reply["own_volume"] = own;
         if (local_inputs[slot]) reply["port"] = local_inputs[slot]->port();
         return reply;
     }
@@ -953,11 +958,6 @@ struct Engine {
             json machine = machine_load.read(now);
             machine["audio_sent_bytes"] = ice.sent_bytes(), machine["audio_received_bytes"] = ice.received_bytes();
             out["machine"] = std::move(machine);
-            // Which knobs are in play, so that one shared by two Devices is applied once.
-            json knobs = {{"output", shell.knob_id(-1)}, {"tapped", ""}};
-            for (int i = 0; i < MaxCaptures; ++i)
-                if (Sender *s = senders[i].load(); s && !s->microphone()) knobs["tapped"] = shell.knob_id(inputs[i].load());
-            out["knobs"] = std::move(knobs);
         }
         return out;
     }
@@ -1377,10 +1377,6 @@ extern "C" void ba_engine_capture(int slot, const float *in, uint32_t frames, ui
                 if (e->inputs[i].load() == slot) e->capture(i, in, frames, host_time_ns);
         }
     }
-}
-
-extern "C" void ba_engine_capture_volume(int slot, float volume) {
-    ba::DeviceIO::set_volume(slot, volume);
 }
 
 // Measurement cpp helper entry points for platform sources (see measure.h).

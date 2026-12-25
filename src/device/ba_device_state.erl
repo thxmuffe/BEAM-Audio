@@ -79,7 +79,7 @@ snapshot() ->
                 #{<<"playback_control">> := _} -> null;
                 _ -> maps:get(broadcast_incarnation,Audio,null)
             end,
-            SessionVolume=case ba_session_volume:current() of none -> null;{_,V} -> V end,
+            SessionVolume=case ba_session_volume:current() of none -> null;V -> V end,
             Base#{local_playback => LocalPlayback,device_name := LocalName,session := SessionView,handler => Handler,devices := Devices,audio := Audio,clock := Clock,
                 session_volume => SessionVolume,
                 connected_this_run => Connected--Banned,

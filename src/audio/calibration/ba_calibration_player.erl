@@ -62,16 +62,10 @@ schedule(E,Self,#{<<"start_ms">> := Start,<<"stack">> := Stack},N,Answers) ->
         _ -> {error,<<"Output count changed.">>}
     end.
 
-%% The volume of a round's sweeps: the Session's (ba_session_volume). With
-%% nobody on air: full, so each Device's own knob alone sets it.
-volume() -> case ba_session_volume:current() of none -> 100;{_,V} -> V end.
-%% The sweeps' gain at this volume, like a stream's: a knob position, squared.
-%% A Device that plays through the knob that set it is turned down already.
-gain(V) ->
-    case ba_session_volume:current() of
-        none -> V*V/10000;
-        {Author,_} -> case ba_session_volume:own_knob(Author) of true -> 1.0;false -> V*V/10000 end
-    end.
+%% The volume of a round's sweeps: the Session's (ba_session_volume).
+volume() -> case ba_session_volume:current() of none -> 100;V -> V end.
+%% The sweeps' gain at this volume, like a stream's: squared.
+gain(V) -> V*V/10000.
 
 %% Plays the turn. The caller gets switch when the outputs should change and
 %% stop when the whole round is over. Path: where microphones, if open, record.

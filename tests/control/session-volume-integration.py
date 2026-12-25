@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
-"""One volume for the whole Session: the last one set on air applies to every
-stream and to calibration's sweeps, and calibration does not start below 5 %.
+"""One volume for the whole Session: a volume key pressed on any Device moves it
+a step for everyone, wherever that Device's own volume is. Music and
+calibration's sweeps play at it, and calibration does not start below 5 %.
 
-Four Devices with simulated sound cards (room_engine.cpp); d0 and d1 are on air,
-and web plays on d0's output, like the Mac app and its Web UI."""
+Three Devices with simulated sound cards (room_engine.cpp); d0 is on air."""
 import importlib
 import json
 import os
@@ -23,7 +23,7 @@ sys.path[:0] = [str(HERE), str(ROOT / "tests/Reception")]
 import local_reception
 from local_sntp import SntpServer
 
-NAMES = ["d0", "d1", "d2", "web"]
+NAMES = ["d0", "d1", "d2"]
 SOUND = 8 * 48000 * 4  # bytes of sound in the room file; the knobs follow
 
 
@@ -44,7 +44,7 @@ def main():
 
     def run(*command, scalar=False, seat=0):
         done = subprocess.run([str(CLI), *command], cwd=ROOT, capture_output=True, text=True, timeout=90,
-                              env=dict(env, BA_TEST_ROOM_SEAT=str(seat), **({"BA_TEST_ROOM_OUTPUT": "0"} if seat == 3 else {})))
+                              env=dict(env, BA_TEST_ROOM_SEAT=str(seat)))
         assert done.returncode == 0, (command[:3], done.stderr[-800:], done.stdout[-300:])
         return done.stdout.strip() if scalar else json.loads(done.stdout)
 
@@ -52,11 +52,14 @@ def main():
         reply = run("call", "device", "--devicename", who, "--request", json.dumps(dict(method=method, **kwargs)))
         return reply.get("result", reply) if isinstance(reply, dict) else reply
 
-    def turn(name, volume):
+    def press(name, volume):
+        """Presses name's volume keys until its own volume is here."""
         with open(home / "room", "r+b") as room:
-            for seat in [0, 3] if name == "d0" else [NAMES.index(name)]:
-                room.seek(SOUND + 4 * seat)
-                room.write(struct.pack("f", volume / 100))
+            room.seek(SOUND + 4 * NAMES.index(name))
+            room.write(struct.pack("f", volume / 100))
+
+    def all_play(percent, streams=1):
+        return lambda: all(played(n) == [percent] * streams for n in NAMES)
 
     def until(what, check, timeout=30):
         deadline = time.monotonic() + timeout
@@ -71,22 +74,20 @@ def main():
         latest = {r["details"]["ssrc"]: r["details"].get("volume_pct") for r in rows(name) if r["playback"]["to_ms"] > now - 4000}
         return sorted(latest.values(), key=str)
 
-    def handover():
-        """One Device leaves the air and another takes over. Nobody hears any other volume than their knob."""
-        call("d0", "grant_privilege", device=ids["web"], privilege="on_air")
-        until("web may go on air", lambda: "on_air" in call("web", "snapshot")["session"]["privileges"])
-        run("control", "--devicename", "d0", "--onair", "true", "--timeout", "60s")
-        until("both play d0", lambda: played("d2") == [60] and played("d1") == [60])
-        time.sleep(6)  # from now on a change in the stream counts as a turned knob
+    def volumes(name):
+        """Every volume at which name has played anything."""
+        return [r["details"]["volume_pct"] for r in rows(name) if r["details"].get("volume_pct") is not None]
+
+    def handover(percent):
+        """One Device leaves the air and another takes over: the volume stays."""
         heard = []
-        for before, after in (("d0", "web"), ("web", "d0"), ("d0", "web")):
+        for before, after in (("d0", "d1"), ("d1", "d0"), ("d0", "d1")):
             began = int(time.time() * 1000)
             run("control", "--devicename", before, "--onair", "false", "--timeout", "60s")
             run("control", "--devicename", after, "--onair", "true", "--timeout", "60s")
             time.sleep(8)
-            heard.append({n: sorted({r["details"].get("volume_pct") for r in rows(n) if r["playback"]["to_ms"] > began + 500})
-                          for n in ("d1", "d2")})
-        assert all(volumes == [60] for h in heard for volumes in h.values()), heard
+            heard.append(sorted({r["details"].get("volume_pct") for r in rows("d2") if r["playback"]["to_ms"] > began + 500}))
+        assert all(volumes == [percent] for volumes in heard), heard
         print("PASS: in three handovers nobody heard any other volume", flush=True)
 
     def rows(name):
@@ -124,51 +125,57 @@ def main():
             call(name, "preset", name="friendly")
         call("d0", "grant_privilege", device=ids["d1"], privilege="on_air")
         until("d1 may go on air", lambda: "on_air" in call("d1", "snapshot")["session"]["privileges"])
+        time.sleep(1.5)
+        press("d2", 20)
+        time.sleep(1.5)
+        assert {call(n, "snapshot")["session_volume"] for n in NAMES} == {None}, "a press before anyone is on air"
         run("control", "--devicename", "d0", "--onair", "true", "--timeout", "60s")
-        until("d2 plays d0 at its 50 %", lambda: played("d2") == [50])
-        run("control", "--devicename", "d1", "--onair", "true", "--timeout", "60s")
-        until("a second broadcaster changes nothing", lambda: played("d2") == [50, 50], 45)
-        print("PASS: going on air at 60% left the Session at 50%", flush=True)
-        turn("d1", 40)
-        until("d1's knob applies to both streams", lambda: played("d2") == [40, 40])
-        until("also on d0, for its own broadcast too", lambda: played("d0") == [40, 40])
-        until("web too, whose output d1 does not share", lambda: played("web") == [40, 40])
-        until("d1 hears both through its own knob", lambda: played("d1") == [100, 100])
-        turn("d0", 80)
-        until("then d0's", lambda: played("d2") == [80, 80] and played("d1") == [80, 80] and played("d0") == [100, 100])
-        until("web plays through d0's knob, so it is not applied twice", lambda: played("web") == [100, 100])
-        print("PASS: the last knob turned on air set the volume of both streams on every Device", flush=True)
+        until("everyone plays d0 at its own volume, whatever theirs", all_play(50))
+        assert all(set(volumes(n)) == {50} for n in NAMES), {n: volumes(n) for n in NAMES}
+        print("PASS: the Session's volume is undefined until d0 goes on air, then d0's own, from the first sound", flush=True)
+        time.sleep(1.5)  # a volume read right after an output opened is no press
+        press("d2", 45)  # from 20: four steps
+        until("a Device that is not on air turns everyone up", all_play(75))
+        press("d1", 100)  # from 60: six steps
+        until("another one up again, but never past full", all_play(100))
+        press("d0", 18.75)  # from 50: five steps
+        until("the one on air too, and it hears the same", all_play(69))
+        assert {call(n, "snapshot")["session_volume"] for n in NAMES} == {69}
+        press("d1", 100)
+        until("a press counts also when d1's own volume is already full", all_play(75))
+        print("PASS: every Device's keys moved the volume of everyone, from where it stood", flush=True)
 
         loud = sweep_levels()
-        turn("d0", 40)
-        until("half the volume", lambda: played("d2") == [40, 40])
+        press("d0", 0.001)  # three steps: d0's own volume ends at silence
+        until("three steps down", all_play(56))
+        press("d0", 18.75)
+        until("and up", all_play(75))
+        press("d1", 75)
+        until("four steps down on d1", all_play(50))
         quiet = sweep_levels()
         assert not warned("only"), warned("only")
         drop = {n: round(loud[n] - quiet[n], 1) for n in NAMES}
-        # d0's own knob is half of what it was (6 dB in this room); the others play a quarter (12 dB).
-        # web shares d0's knob, so its sweeps drop like d0's.
-        assert all(abs(drop[n] - 6) < 0.5 for n in ("d0", "web")) and all(abs(drop[n] - 12) < 0.5 for n in ("d1", "d2")), (drop, loud, quiet)
+        # 75 to 50 % is 7 dB for everyone; d1's own volume went down 2.5 dB too.
+        assert all(abs(drop[n] - 7) < 0.5 for n in ("d0", "d2")) and abs(drop["d1"] - 9.5) < 0.5, (drop, loud, quiet)
         print(f"PASS: the sweeps followed the Session's volume: {drop} dB quieter", flush=True)
 
-        turn("d0", 3)
-        until("3 %", lambda: played("d2") == [3, 3])
+        press("d1", 25)  # eight steps
+        until("silence", all_play(0))
         held = call("d2", "calibration_results")["session"]["round"]
         refused = subprocess.run([str(CLI), "call", "device", "--devicename", "d2", "--request", json.dumps({"method": "send", "text": "/calibrate"})],
                                  cwd=ROOT, env=env, capture_output=True, text=True, timeout=60)
         assert "at least 5%" in refused.stdout + refused.stderr, refused
         time.sleep(3)
         assert call("d2", "calibration_results")["session"]["round"] == held
-        print("PASS: calibration does not start at 3%, and says why", flush=True)
+        print("PASS: calibration does not start at 0%, and says why", flush=True)
 
-        # Off air, each Device plays at its own knob: a very low one is told, but takes part.
-        for name in ("d0", "d1"):
-            run("control", "--devicename", name, "--onair", "false", "--timeout", "60s")
-            turn(name, 60)
-        turn("d2", 8)
-        time.sleep(3)
+        press("d1", 100)  # twelve steps
+        until("loud again", all_play(75))
+        press("d2", 8)  # from 45: six steps
+        until("d2's own volume very low", all_play(38))
         assert set(sweep_levels()) == set(NAMES) and warned("only 8%"), warned("volume")
         print("PASS: a Device at 8% took part and warned in Chat", flush=True)
-        handover()
+        handover(38)
     finally:
         subprocess.run([str(CLI), "kill", "device", "--all", "--yes"], cwd=ROOT, env=env, capture_output=True, timeout=60)
         reception.terminate()

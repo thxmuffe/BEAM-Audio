@@ -57,8 +57,7 @@ live, independent of saving across restarts.
 | Topics | Delivery | Behaviour |
 |---|---|---|
 | publication, privileges | River | Author's latest declaration |
-| session_volume | River | Each Device's knob when last set on air; the newest whose Device is on air stands |
-| volume_output | River | A hash of the output whose knob the author reports, so that Devices sharing it apply it once |
+| volume_step | River | The Session's volume, 0 to 100: the own volume of the Device that made the first sound, then after each volume key pressed anywhere; the newest stands |
 | calibrates | River | This Device has a speaker to calibrate |
 | session_name, response_setting, ban | River | Decisions about a Session or Device |
 | response, delays, kept | River | Measurements, summary, evidence about a specific revision |

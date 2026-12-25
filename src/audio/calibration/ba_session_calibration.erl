@@ -223,10 +223,11 @@ handle_info(analyse,#{analyser := E}=S) ->
     end;
 handle_info(_,S) -> {noreply,S}.
 
-%% Nobody is on air: the starter's own knob is the volume.
+%% Nobody has made a sound yet: the starter's own volume becomes the Session's.
 ready(#{self := Self,format := Format,members := [Self|_]}=S) ->
-    case ba_session_volume:current()=:=none andalso [V || V <- lists:sublist(volumes(Format),1),is_integer(V),V<?MIN_VOLUME] of
-        [V] -> fail(S,too_quiet(V));
+    case ba_session_volume:current()=:=none andalso [V || V <- lists:sublist(volumes(Format),1),is_integer(V)] of
+        [V] when V<?MIN_VOLUME -> fail(S,too_quiet(V));
+        [V] -> ok=ba_session_volume:start_at(V),tell_entry(S);
         _ -> tell_entry(S)
     end;
 ready(S) -> tell_entry(S).

@@ -240,11 +240,13 @@ Numeric evidence comes from overlapping, incomplete captures, not a census.
 
 ### First: one round on the real Devices
 
-The owner builds, deploys and tests the 2026-12-25 changes by hand. Every Device needs a new
+The owner builds, deploys and tests the 2026-12-25 and 2026-12-26 changes by hand. Every Device needs a new
 runtime and engine; a round started by a new build leaves older ones out.
 
-- **Volume.** Turn the knob of a Mac on air: every Device follows. Put a second Device on air:
-  nothing changes. Mute the Mac: every broadcast goes silent.
+- **Volume.** The first Device on air starts the Session at its own volume. Press the volume keys on a Mac, an iPhone and
+  Windows, on air and not: each press moves everyone one step, and the Sessions button shows it. Press
+  up with that Device's own volume already full: it still counts (on an iPhone with the app in front).
+  Muting a Device silences only that Device.
 - **Calibration** at the everyday volume and at a low one. Are all outputs still heard? No knob moves,
   a volume below 5 % stops the round, and a Device below 10 % warns in Chat.
 - **Sync** is as good as before, and saved corrections are still in force after the update.
@@ -357,9 +359,9 @@ when the song skips forward. To improve:
   fade as `AUDIO_ENGINE.md` says; no fade was found there.
 - Fades hide the edges of a gap, not the gap. Find what caused the long ones.
 
-**Who may set the Session's volume** (owner, 2026-12-25, not started). Today the right to be
-on air includes the volume, over its whole range. Later the two are separate: guests may play
-in a Session, like customers in a restaurant, without controlling how loud it is.
+**Who may set the Session's volume** (owner, 2026-12-25, not started). Today anyone in the
+Session may, over its whole range. Later it is a right: guests may play in a Session, like
+customers in a restaurant, without controlling how loud it is.
 
 - With admin rights: 0 to 100 %.
 - On air only: 15 to 85 %. A knob beyond that sets the nearest limit.

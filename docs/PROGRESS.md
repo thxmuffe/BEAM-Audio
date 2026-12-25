@@ -1,5 +1,21 @@
 # Current implementation and validation
 
+## Anyone's volume keys move the Session's volume — 2026-12-26
+
+- A volume key pressed on a Mac or iPhone, on air or not, now moves the Session's volume one step, as
+  on Windows. The Session is told the new value, never the step. The older rule, where the last knob on
+  air was the volume, is gone, and so are its records (`session_volume`, `volume_output`).
+- Every Device plays at the Session's volume, its own knob on top. It is
+  undefined until someone broadcasts, opens a microphone or starts a calibration; it then starts at that
+  Device's own volume, told before the sound. Keys pressed before that move only the Device's own volume.
+- Presses at the end of a Device's own volume count on macOS (it reports the unchanged volume again) and,
+  while the app is in front, at the top on iPhone (kept at 98 %).
+- Quick presses each count: a press used to start from the last value read back, so four could move two steps.
+- The Sessions button did not redraw when only the volume changed: the page did not list
+  `session_volume` among what it shows there, and the runtime did not announce the change.
+- Checked with three simulated Devices (`session-volume-integration.py`) and `test_volume_keys.py`. Not
+  tried: real keys on a Mac or iPhone, and Windows. Update every Device: older builds still follow a Mac's knob.
+
 ## Final pre-test check and priorities
 
 Added one targeted smoke test using the real gossip GenServer and production

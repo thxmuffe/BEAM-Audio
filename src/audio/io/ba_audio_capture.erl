@@ -141,6 +141,8 @@ on_info(Message,#{request := Request,kind := Kind}=S) ->
                 Synth ->
                     D=#{sample_rate => Rate,channel_count => 2,clock => ba_clock:id()},
                     {_,Key,Name}=source(Kind),
+                    %% Before anyone can hear it.
+                    ok=ba_session_volume:start_at(round(100*maps:get(own_volume,Reply,1))),
                     {ok,Source}=ba_audio:publish(#{source_key => Key,name => Name,profiles => #{channel => D}},self()),
                     Ref=monitor(process,Source),
                     {noreply,maps:merge((maps:remove(request,S))#{state := running,source => Source,source_monitor => Ref,

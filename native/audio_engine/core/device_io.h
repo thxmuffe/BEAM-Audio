@@ -40,16 +40,6 @@ public:
         if (!open) rate = shell.start_output(), open = true;
         return rate;
     }
-    // Each hardware input's volume knob (ba_engine_capture_volume).
-    static inline std::array<std::atomic<float>, MaxCaptures> volumes{};
-    static float volume(int slot) { return slot < 0 ? -1.0f : volumes[size_t(slot)].load(std::memory_order_relaxed); }
-    // Unknown/transient OS reads must not replace a known knob with full scale
-    // or unmute it. Negative, as a newly opened capture starts: not known.
-    static void set_volume(int slot, float volume) {
-        if (slot >= 0 && slot < MaxCaptures && volume >= 0 && volume <= 1)
-            volumes[size_t(slot)].store(volume, std::memory_order_relaxed);
-    }
-
     uint32_t start_capture(std::atomic<int> &route, const std::string &source) {
         int free_slot = -1;
         for (int i = 0; i < MaxCaptures; ++i) {
@@ -64,7 +54,6 @@ public:
         if (free_slot < 0) throw std::runtime_error("too many hardware inputs");
         auto &input = inputs[free_slot];
         input.source = source;
-        volumes[size_t(free_slot)].store(-1.0f, std::memory_order_relaxed);
         input.rate = shell.start_capture(free_slot, source);
         input.users = 1;
         route.store(free_slot);

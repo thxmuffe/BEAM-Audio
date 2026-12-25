@@ -147,10 +147,7 @@ A `virtual` output gives only the percentage, since its driver may not follow th
 knob. About once a second the reply has the machine's load and the engine's media
 bytes (`machine`, read in `platforms/machine_load.h`), for the Device's own history.
 
-System-capture volume observations retain their last valid value when an OS
-volume or mute read temporarily fails; an unknown read never means full volume
-or unmuted. Outputs with no volume control start at the existing full-scale
-default. `audio_streams` includes each received stream's `volume` (0–1) so a
+`audio_streams` includes each received stream's `volume` (0–1) so a
 source-volume jump can be distinguished from output routing or mixer gain.
 
 Packets stay 192 frames (4 ms at 48 kHz). Longer packets would cut header

@@ -6,7 +6,9 @@
 // mix there, and every microphone hears its own seat 50 ms later and the others
 // 55 ms later, plus a 3 ms capture timestamp offset. Each seat plays 3 dB quieter
 // and hears 2 dB better than the one before, and starts with another volume. Built by cli-session-calibration-integration.py.
+#include "common.h"
 #include "engine.h"
+#include "volume_keys.h"
 #include <algorithm>
 #include <atomic>
 #include <chrono>
@@ -43,16 +45,21 @@ struct Room : ba::Shell {
     }
     std::atomic<float> knob{0.5f + 0.1f * seat};
     std::vector<Output> outputs() override { return {{"Room", 2, true, false, knob.load()}}; }
-    float set_output_volume(float volume) override { return ba_engine_capture_volume(slot, volume), knob.exchange(volume); }  // seen a moment later, as on iOS
-    // BA_TEST_ROOM_OUTPUT: another seat whose output, and so whose knob, this Device shares.
-    std::string knob_id(int) override {
-        const char *shared = std::getenv("BA_TEST_ROOM_OUTPUT");
-        return "room:" + (shared ? std::string(shared) : std::to_string(seat));
+    ba::VolumeKeys keys;  // as macOS and iOS count presses
+    float set_output_volume(float volume) override {  // seen a moment later, as on iOS
+        keys.own_move(int64_t(ba::host_now_ns()));
+        return knob.exchange(volume);
+    }
+    // The person presses the volume keys until the volume is here.
+    void press_to(float volume) {
+        knob = volume;
+        const int presses = keys.read("room", volume, int64_t(ba::host_now_ns()));
+        for (int i = 0; i < std::abs(presses); ++i) ba::emit({{"event", "volume_key"}, {"step", presses > 0 ? 1 : -1}});
     }
     uint32_t device_channels(bool input) const override { return input ? 1 : 2; }
     uint32_t start_capture(int n, const std::string &) override {
         if (n == ba::MeasurementSlot) measuring = true;
-        else slot = n, ba_engine_capture_volume(n, knob);
+        else slot = n;
         return Rate;
     }
     void stop_capture(int n) override {
@@ -62,13 +69,14 @@ struct Room : ba::Shell {
     }
     uint32_t start_output() override {
         running = true;
+        keys.read("room", knob, int64_t(ba::host_now_ns()));
         thread = std::thread([this] {
             float out[Block * 2] = {}, mic[Block * 2];  // capture frames are interleaved stereo too
             uint64_t now = ba::host_now_ns();
             auto next = std::chrono::steady_clock::now();
             while (running) {
                 // After the sound: a knob per seat that a test can turn (0: untouched).
-                if (const float asked = std::exchange(room[Seats * Rate + seat], 0.f)) set_output_volume(asked);
+                if (const float asked = std::exchange(room[Seats * Rate + seat], 0.f)) press_to(asked);
                 ba_engine_render(out, Block, now);
                 const int at = int(now % 1000000000 * Rate / 1000000000);
                 const float loud = std::pow(10.f, -3.f * seat / 20) * knob, sensitive = std::pow(10.f, 2.f * seat / 20);

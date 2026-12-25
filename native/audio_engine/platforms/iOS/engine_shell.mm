@@ -28,6 +28,7 @@
 
 #include "../../core/engine.h"
 #include "../../core/common.h"
+#include "../../core/volume_keys.h"
 #include "ba_audio_engine_ios.h"
 #include "ba_system_audio_ring.h"
 
@@ -43,6 +44,17 @@ static std::string audio_failure() {
     ba_engine_audio_failure(text, sizeof(text));
     return text;
 }
+
+#if !BA_BROADCAST_ENGINE_HOST
+@interface BAVolumeObserver : NSObject
+@property(nonatomic, copy) void (^moved)(void);
+@end
+@implementation BAVolumeObserver
+- (void)observeValueForKeyPath:(NSString *)__unused path ofObject:(id)__unused object change:(NSDictionary *)__unused change context:(void *)__unused context {
+    self.moved();
+}
+@end
+#endif
 
 namespace {
 uint64_t host_ns(uint64_t ticks) {
@@ -92,6 +104,8 @@ class IOSShell final : public ba::Shell {
     uint64_t wait_until_ns_ = 0;
 #if !BA_BROADCAST_ENGINE_HOST
     id active_observer_ = nil;
+    BAVolumeObserver *volume_observer_ = nil;
+    ba::VolumeKeys keys_;
     UIBackgroundTaskIdentifier awake_ = UIBackgroundTaskInvalid;
 #endif
     // Units are created and released on the engine's control thread and
@@ -219,6 +233,27 @@ class IOSShell final : public ba::Shell {
         return noErr;
     }
 
+#if !BA_BROADCAST_ENGINE_HOST
+    // Every volume button press is one step of the Session's volume
+    // (ba_session_volume); the iPhone's own volume moves as usual. iOS tells
+    // where it went, while our audio runs, but nothing about a press at its
+    // top: so stay just below it. Only an app in front may do that.
+    void volume_moved() {
+        AVAudioSession *s = AVAudioSession.sharedInstance;
+        const char *port = s.currentRoute.outputs.firstObject.UID.UTF8String;
+        const float now = s.outputVolume;
+        bool running;
+        { std::lock_guard<std::mutex> lock(units_); running = output_ || input_; }
+        if (!running) keys_.settle(int64_t(ba::host_now_ns()));
+        const int presses = keys_.read(port ? port : "", now, int64_t(ba::host_now_ns()));
+        for (int i = 0; i < std::abs(presses); ++i) ba::emit({{"event", "volume_key"}, {"step", presses > 0 ? 1 : -1}});
+        stay_below_top();
+    }
+    void stay_below_top() {
+        std::lock_guard<std::mutex> lock(units_);
+        if ((output_ || input_) && AVAudioSession.sharedInstance.outputVolume >= 1) move_slider(0.98f);
+    }
+#endif
     void follow_route() {
         if (route_observer_) return;
         // Its own queue: never read the session on the thread that posts the
@@ -248,10 +283,16 @@ class IOSShell final : public ba::Shell {
                                                                                  if (!ended || !resume_units()) wait_to_resume();
                                                                              }];
 #if !BA_BROADCAST_ENGINE_HOST
+        volume_observer_ = [BAVolumeObserver new];
+        volume_observer_.moved = ^{ [route_queue_ addOperationWithBlock:^{ volume_moved(); }]; };
+        [AVAudioSession.sharedInstance addObserver:volume_observer_ forKeyPath:@"outputVolume" options:0 context:nullptr];
         active_observer_ = [NSNotificationCenter.defaultCenter addObserverForName:UIApplicationDidBecomeActiveNotification
                                                                            object:nil
                                                                             queue:route_queue_
-                                                                       usingBlock:^(NSNotification *) { if (!resume_units()) wait_to_resume(); }];
+                                                                       usingBlock:^(NSNotification *) {
+                                                                           if (!resume_units()) wait_to_resume();
+                                                                           stay_below_top();
+                                                                       }];
 #endif
         reset_observer_ = [NSNotificationCenter.defaultCenter addObserverForName:AVAudioSessionMediaServicesWereResetNotification
                                                                           object:nil
@@ -367,30 +408,35 @@ class IOSShell final : public ba::Shell {
 #endif
     }
     bool output_moved() override { return lost_; }
+#if !BA_BROADCAST_ENGINE_HOST
     // iOS has no call for this: move Apple's own volume slider, off screen. It
     // works only while the app is in front, and shows its effect a moment later.
+    void move_slider(float volume) {
+        dispatch_async(dispatch_get_main_queue(), ^{
+            if (UIApplication.sharedApplication.applicationState != UIApplicationStateActive) return;
+            UIWindow *window = nil;
+            for (UIScene *scene in UIApplication.sharedApplication.connectedScenes)
+                if ([scene isKindOfClass:UIWindowScene.class] && !window) window = ((UIWindowScene *)scene).windows.firstObject;
+            if (!window) return;
+            MPVolumeView *view = [[MPVolumeView alloc] initWithFrame:CGRectMake(-1000, -1000, 100, 40)];
+            [window addSubview:view];
+            // The slider takes the current volume first; then it can be moved.
+            dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 300 * NSEC_PER_MSEC), dispatch_get_main_queue(), ^{
+                for (UIView *part in view.subviews)
+                    if ([part isKindOfClass:UISlider.class]) {
+                        keys_.own_move(int64_t(ba::host_now_ns()));
+                        ((UISlider *)part).value = volume;
+                        [(UISlider *)part sendActionsForControlEvents:UIControlEventTouchUpInside];
+                    }
+                dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 500 * NSEC_PER_MSEC), dispatch_get_main_queue(), ^{ [view removeFromSuperview]; });
+            });
+        });
+    }
+#endif
     float set_output_volume([[maybe_unused]] float volume) override {
         const float now = AVAudioSession.sharedInstance.outputVolume;
 #if !BA_BROADCAST_ENGINE_HOST
-        if (std::abs(now - volume) > 0.04f)
-            dispatch_async(dispatch_get_main_queue(), ^{
-                if (UIApplication.sharedApplication.applicationState != UIApplicationStateActive) return;
-                UIWindow *window = nil;
-                for (UIScene *scene in UIApplication.sharedApplication.connectedScenes)
-                    if ([scene isKindOfClass:UIWindowScene.class] && !window) window = ((UIWindowScene *)scene).windows.firstObject;
-                if (!window) return;
-                MPVolumeView *view = [[MPVolumeView alloc] initWithFrame:CGRectMake(-1000, -1000, 100, 40)];
-                [window addSubview:view];
-                // The slider takes the current volume first; then it can be moved.
-                dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 300 * NSEC_PER_MSEC), dispatch_get_main_queue(), ^{
-                    for (UIView *part in view.subviews)
-                        if ([part isKindOfClass:UISlider.class]) {
-                            ((UISlider *)part).value = volume;
-                            [(UISlider *)part sendActionsForControlEvents:UIControlEventTouchUpInside];
-                        }
-                    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 500 * NSEC_PER_MSEC), dispatch_get_main_queue(), ^{ [view removeFromSuperview]; });
-                });
-            });
+        if (std::abs(now - volume) > 0.04f) move_slider(volume);
 #endif
         return now;
     }
@@ -457,6 +503,10 @@ class IOSShell final : public ba::Shell {
         check(AudioOutputUnitStart(output_), "start output");
         output_unit_rate_ = uint32_t(rate);
         lost_ = false;
+#if !BA_BROADCAST_ENGINE_HOST
+        keys_.settle(int64_t(ba::host_now_ns()));  // the volume may have moved while nothing played
+        [route_queue_ addOperationWithBlock:^{ stay_below_top(); }];
+#endif
         return uint32_t(rate);
     }
 

@@ -104,12 +104,7 @@ Sender::~Sender() {
     if (srtp_) srtp_dealloc(srtp_);
 }
 
-void Sender::drain(CaptureRing &ring, const Clock &clock, float volume) {
-    // Listeners play a knob that was never read as full. One that cannot be read
-    // any more has not moved: a closing capture loses it before its stream ends.
-    knob_.store(volume, std::memory_order_relaxed);
-    if (volume < 0) volume = volume_.load(std::memory_order_relaxed);
-    if (volume_.exchange(volume, std::memory_order_relaxed) != volume) report_due_ = true;
+void Sender::drain(CaptureRing &ring, const Clock &clock) {
     const uint32_t rate = rate_.load(std::memory_order_acquire);
     if (!rate) return ring.discard();
     const double frame_ns = 1e9 / rate;
@@ -168,7 +163,7 @@ void Sender::drain(CaptureRing &ring, const Clock &clock, float volume) {
 void Sender::send_report(uint64_t host) {
     report_due_ = false, report_host_ = host + 250000000ull;
     uint8_t packet[SenderReport + SRTP_MAX_TRAILER_LEN];
-    write_report(packet, {ssrc_, uint32_t(pos_), int64_t(std::llround(line_.at(pos_))), volume_.load(std::memory_order_relaxed)},
+    write_report(packet, {ssrc_, uint32_t(pos_), int64_t(std::llround(line_.at(pos_)))},
                  uint32_t(next_index_.load()), octets_);
     int size = SenderReport;
     if (srtp_protect_rtcp(srtp_, packet, &size) != srtp_err_status_ok) return void(++send_errors_);
@@ -202,7 +197,6 @@ json Sender::counters(const CaptureRing &ring) const {
     auto incidents = diagnostics.snapshot(); incidents.update(ring.diagnostics.snapshot());
     json out = {{"incidents", incidents}, {"rate", rate_.load()}, {"frames", frames_.load()}, {"ssrc", ssrc_}, {"sent", sent_.load()}, {"send_errors", send_errors_.load()},
                 {"overruns", ring.overruns.load()}, {"jumps", jumps_.load()}, {"retransmits", retransmits_.load()}};
-    if (const float knob = knob_.load(std::memory_order_relaxed); !microphone_ && knob >= 0) out["volume"] = knob;
     return out;
 }
 
@@ -210,6 +204,6 @@ json Sender::status(const CaptureRing &ring) {
     return {{"ssrc", ssrc_},           {"frames", frames_.load()},        {"sent", sent_.load()},     {"send_errors", send_errors_.load()},
             {"overruns", ring.overruns.load()}, {"jumps", jumps_.load()},
             {"retransmits", retransmits_.load()}, {"test_dropped", test_dropped_.load()}, {"reports", reports_.load()},
-            {"volume", volume_.load(std::memory_order_relaxed)}, {"error", error_.take()}};
+            {"error", error_.take()}};
 }
 }  // namespace ba

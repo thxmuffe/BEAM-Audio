@@ -1004,8 +1004,8 @@ was measured. Transport counters and meters cannot confirm audible playback
 or physical speaker alignment.
 
 In the Monitor, Speaker is the level the Device gives its OS, Vol the output's own
-volume knob and Output the level after it. A Mac's broadcast volume is already in
-its listeners' Speaker level. Output is `unknown` on iPhones, which tell only the
+volume knob and Output the level after it. The Session's volume is already in
+the Speaker level. Output is `unknown` on iPhones, which tell only the
 percentage, and on a virtual sound card, whose driver may ignore the knob (its
 mute is left out too). It is `-` when nothing was reported. It is not measured loudness:
 speakers and OS sound enhancements differ. Narrow terminals leave both out.
@@ -1127,7 +1127,7 @@ keys, audio or message bodies.
   all the time, from the same counter reports. `at_ms` is where the row starts.
   Windows with the same status and volume grow one row, up to a minute
   (ten seconds when disturbed), so a later read can show the newest row longer.
-  `details.volume_pct` is the Session's volume (the newest volume key step, or knob set on air), which the receiver
+  `details.volume_pct` is the Session's volume (where the last volume key pressed put it), which the receiver
   applies squared. The summary keeps them apart from decisions, in
   `playback_ms` by status, `playback_missing_frames` and `playback_late`.
 

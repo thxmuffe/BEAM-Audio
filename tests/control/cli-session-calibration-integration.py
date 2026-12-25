@@ -194,6 +194,12 @@ def main(product_env=None):
         print(f"PASS: round 1 calibrated {sorted(members)} with every path at {SIMULATED_MS} ms; "
               f"{refuser} refused and the rest of the Session took no part", flush=True)
 
+        # The first sound: the starter's own volume became the Session's, before the round.
+        own = 50 + 10 * NAMES.index(first)
+        assert {snapshots[n]["session_volume"] for n in NAMES} == {None}
+        assert {call(n, "snapshot")["session_volume"] for n in NAMES} == {own}, own
+        print(f"PASS: calibration started the Session's volume at {first}'s own, {own}%", flush=True)
+
         call(first, "send", text="/calibrate")
         time.sleep(1)  # the shared neighbour has joined the first round
         call(second, "send", text="/calibrate")

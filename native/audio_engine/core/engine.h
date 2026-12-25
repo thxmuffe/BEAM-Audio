@@ -18,10 +18,6 @@ extern "C" {
 void ba_engine_render(float *out, uint32_t frames, uint64_t host_time_ns);
 // slot: the capture the engine named in Shell::start_capture (several at once).
 void ba_engine_capture(int slot, const float *in, uint32_t frames, uint64_t host_time_ns);
-// The volume knob of the output a system capture replaces, 0 to 1 (muted: 0);
-// listeners apply it to the stream. Any thread. A capture starts
-// unknown (sent as 1); invalid observations leave its last known value unchanged.
-void ba_engine_capture_volume(int slot, float volume);
 // group: an extra output a measurement opened (Shell::start_extra_output).
 void ba_engine_render_output(unsigned group, float *out, uint32_t frames, uint64_t host_time_ns);
 }
@@ -93,10 +89,6 @@ struct Shell {
         float gain_db = NAN;
     };
     virtual OutputKnob output_knob() { return {}; }
-    // Whose knob turns down what this Device plays (slot -1), or what a system
-    // capture taps: the same text in every process of this computer for the
-    // same output, and nowhere else. Empty: unknown. Control thread.
-    virtual std::string knob_id(int /*slot*/) { return {}; }
     // Which output plays now, for diagnosis: name, kind ("virtual", "bluetooth",
     // "hdmi", "speakers" or "other") and, where the OS tells, effects (the names of
     // those on) and enhancements (whether they are allowed). A key left out is

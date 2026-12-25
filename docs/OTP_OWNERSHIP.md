@@ -43,8 +43,8 @@ It maps one hardware timestamp through each Session clock before summing the
 independent mixes. Each microphone subscriber has its own ring and sender.
 Hardware correction is shared. `ba_session_alignment` holds and saves the delay
 in force, which is added only in that Session's native context.
-`ba_session_volume` tells the Session this Device's knob when it moves on air,
-and the engine the volume that stands.
+`ba_session_volume` tells the Session the new volume when a volume key is pressed
+on this Device, and the engine the volume that stands.
 `ba_calibration_results` owns the
 [local Session audio profile](protocols/calibration.md). It asks the optional
 [calibration provider](protocols/calibration.md#calibration-provider), which

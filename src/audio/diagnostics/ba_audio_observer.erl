@@ -44,10 +44,8 @@ handle_info(Message,#{level_request := {Request,Timer,Engine}}=S) ->
         no_reply -> {noreply,S};
         {reply,{ok,Reply}} when is_map(Reply) ->
             Next=finish_levels(Timer,S),
-            %% The machine's load comes with the levels but is only for the history,
-            %% and whose knobs are in play only for the Session's volume.
-            Levels=maps:without([machine,knobs],Reply),
-            [gen_server:cast(ba_session_scope:ref(ba_session_volume),{knobs,K}) || #{knobs := K} <- [Reply]],
+            %% The machine's load comes with the levels but is only for the history.
+            Levels=maps:remove(machine,Reply),
             case ba_session_scope:whereis(ba_audio_engine) of
                 Engine ->
                     {Load,Counters}=ba_machine_load:row(maps:get(machine,Reply,undefined),maps:get(load,Next,#{})),

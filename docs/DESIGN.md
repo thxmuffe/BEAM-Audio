@@ -600,7 +600,7 @@ ba_device_sup                     rest_for_one: later children depend on earlier
 │  │        │  ├─ ba_session_device_handler
 │  │        │  ├─ ba_session_device_worker_sup   local audio attempts; children built by the handler
 │  │        │  ├─ ba_audio_observer
-│  │        │  ├─ ba_session_volume   the last volume set on air
+│  │        │  ├─ ba_session_volume   the last volume anyone set
 │  │        │  └─ ba_calibration_results   what calibration rounds found
 │  │        ├─ ba_reads           signed requests and answers
 │  │        ├─ ba_device_facts

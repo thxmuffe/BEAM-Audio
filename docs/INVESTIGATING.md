@@ -97,10 +97,9 @@ Then read the logs and histories from the time you noted.
 **Reading the numbers**
 - The speaker level is read before the Device's volume knob. Output adds the
   knob, but no number tells how loud a room is. Only a microphone does.
-- One volume, the last set by a knob on air, applies to every stream: 13 % on a Mac made every listener
-  about 35 dB quieter. Check it before suspecting the listeners.
-- So the speaker level of the Device on air looks far higher than its listeners': theirs
-  includes its knob, its own does not. Compare Output instead.
+- One volume applies to every stream on every Device: the last one anyone's volume
+  key set (`volume_step`), or the own volume of the Device that first broadcast, opened its microphone or calibrated. Check it before suspecting a listener.
+- The speaker level includes the Session's volume, but not the Device's own knob.
 - A virtual sound card may ignore the knob and add much delay. Look at the
   output's kind. It explained a loud ThinkPad whose signal was at -46 dBFS.
 - Clocks: histories are UTC milliseconds, log lines local time. The build version

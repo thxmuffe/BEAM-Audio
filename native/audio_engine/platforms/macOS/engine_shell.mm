@@ -10,19 +10,22 @@
 #import <CoreAudio/CoreAudio.h>
 #import <Foundation/Foundation.h>
 #include <libproc.h>
+#include <fcntl.h>
 #include <mach/mach_time.h>
+#include <sys/file.h>
 #include <unistd.h>
-#include <uuid/uuid.h>
 
 #include <atomic>
 #include <map>
 #include <memory>
+#include <mutex>
 #include <stdexcept>
 #include <string>
 #include <vector>
 
 #include "../../core/common.h"
 #include "../../core/engine.h"
+#include "../../core/volume_keys.h"
 
 namespace {
 mach_timebase_info_data_t timebase() {
@@ -61,8 +64,6 @@ std::vector<AudioObjectID> object_list(AudioObjectID object, AudioObjectProperty
 // One running capture: a system tap or the microphone. Several
 // run at once, each feeding its own engine slot.
 struct Capture {
-    std::atomic<float> source_volume{1};
-    std::atomic<bool> source_muted{false};
     int slot = -1;
     AudioObjectID tap = kAudioObjectUnknown, aggregate = kAudioObjectUnknown, device = kAudioObjectUnknown;
     AudioObjectID tapped_output = kAudioObjectUnknown;
@@ -252,8 +253,7 @@ OSStatus default_output_changed(AudioObjectID, UInt32, const AudioObjectProperty
     return noErr;
 }
 
-// The volume keys move the tapped output's knob: pass it on with the stream. An
-// output without one (many HDMI displays) stays at 1.
+// An output's own volume and mute. Many HDMI displays have none.
 constexpr AudioObjectPropertySelector Knob[] = {kAudioHardwareServiceDeviceProperty_VirtualMainVolume, kAudioDevicePropertyMute};
 float knob(AudioObjectID output, float none) {
     Float32 volume = none;
@@ -264,24 +264,61 @@ float knob(AudioObjectID output, float none) {
     if (AudioObjectGetPropertyData(output, &m, 0, nullptr, &size, &muted) != noErr) muted = 0;
     return muted ? 0.0f : volume;
 }
-OSStatus volume_changed(AudioObjectID, UInt32, const AudioObjectPropertyAddress *, void *context) {
-    auto *c = static_cast<Capture *>(context);
-    // Keep independent last-known level and mute values: an OS read can fail
-    // during a route change. Unsupported controls keep their initial defaults;
-    // a mute-only device must still return to full scale when unmuted.
-    Float32 volume = -1;
-    UInt32 muted = 0, size = sizeof(volume);
-    auto a = address(Knob[0], kAudioObjectPropertyScopeOutput), m = address(Knob[1], kAudioObjectPropertyScopeOutput);
-    bool known = false;
-    if (AudioObjectGetPropertyData(c->tapped_output, &a, 0, nullptr, &size, &volume) == noErr && volume >= 0 && volume <= 1)
-        c->source_volume.store(volume, std::memory_order_relaxed), known = true;
-    size = sizeof(muted);
-    if (AudioObjectGetPropertyData(c->tapped_output, &m, 0, nullptr, &size, &muted) == noErr)
-        c->source_muted.store(muted != 0, std::memory_order_relaxed), known = true;
-    if (known) ba_engine_capture_volume(c->slot, c->source_muted.load(std::memory_order_relaxed)
-        ? 0.f : c->source_volume.load(std::memory_order_relaxed));
-    return noErr;
-}
+
+// Every volume key press on this Mac is one step of the Session's volume
+// (ba_session_volume). The keys move the default output's volume as usual, and
+// macOS reports a press also when it is already at its end. No permission is
+// needed, unlike for reading the keys. One engine on this Mac counts them, so
+// two Devices on it count a press once; another takes over when it ends.
+struct VolumeWatch {
+    ba::VolumeKeys keys;
+
+    VolumeWatch() {
+        AudioObjectAddPropertyListener(kAudioObjectSystemObject, &default_output, rerouted, this);
+        follow();
+    }
+    ~VolumeWatch() {
+        AudioObjectRemovePropertyListener(kAudioObjectSystemObject, &default_output, rerouted, this);
+        std::lock_guard<std::mutex> lock(mutex_);
+        AudioObjectRemovePropertyListener(output_, &volume, moved, this);
+        if (counting_ >= 0) close(counting_);
+    }
+
+   private:
+    AudioObjectPropertyAddress default_output = address(kAudioHardwarePropertyDefaultOutputDevice);
+    AudioObjectPropertyAddress volume = address(Knob[0], kAudioObjectPropertyScopeOutput);
+    std::mutex mutex_;
+    AudioObjectID output_ = kAudioObjectUnknown;
+    int counting_ = open([NSTemporaryDirectory() stringByAppendingPathComponent:@"beam-audio-volume-keys.lock"].fileSystemRepresentation,
+                         O_RDWR | O_CREAT | O_CLOEXEC, 0600);
+
+    void follow() {
+        AudioObjectID now = kAudioObjectUnknown;
+        UInt32 size = sizeof(now);
+        std::lock_guard<std::mutex> lock(mutex_);
+        if (AudioObjectGetPropertyData(kAudioObjectSystemObject, &default_output, 0, nullptr, &size, &now) != noErr || now == output_) return;
+        if (output_ != kAudioObjectUnknown) AudioObjectRemovePropertyListener(output_, &volume, moved, this);
+        output_ = now;
+        AudioObjectAddPropertyListener(now, &volume, moved, this);
+        keys.read(std::to_string(now), level(now), int64_t(ba::host_now_ns()));  // where the presses start from
+    }
+    float level(AudioObjectID output) const {
+        Float32 value = -1;
+        UInt32 size = sizeof(value);
+        return AudioObjectGetPropertyData(output, &volume, 0, nullptr, &size, &value) == noErr ? value : -1;
+    }
+    static OSStatus rerouted(AudioObjectID, UInt32, const AudioObjectPropertyAddress *, void *self) {
+        static_cast<VolumeWatch *>(self)->follow();
+        return noErr;
+    }
+    static OSStatus moved(AudioObjectID output, UInt32, const AudioObjectPropertyAddress *, void *self) {
+        auto *watch = static_cast<VolumeWatch *>(self);
+        const int presses = watch->keys.read(std::to_string(output), watch->level(output), int64_t(ba::host_now_ns()));
+        if (!presses || flock(watch->counting_, LOCK_EX | LOCK_NB)) return noErr;
+        for (int i = 0; i < std::abs(presses); ++i) ba::emit({{"event", "volume_key"}, {"step", presses > 0 ? 1 : -1}});
+        return noErr;
+    }
+};
 
 class MacShell final : public ba::Shell {
     AudioComponentInstance output_ = nullptr;
@@ -289,6 +326,7 @@ class MacShell final : public ba::Shell {
     std::map<int, std::unique_ptr<Capture>> captures_;
     std::vector<AudioObjectID> output_ids_;  // outputs() as last listed
     std::vector<std::unique_ptr<Extra>> extras_;
+    VolumeWatch volume_watch_;
 
     static OSStatus render(void *self, AudioUnitRenderActionFlags *, const AudioTimeStamp *time, UInt32, UInt32 frames,
                            AudioBufferList *data) {
@@ -326,7 +364,6 @@ class MacShell final : public ba::Shell {
     static uint32_t start_system(Capture &c) {
         const AudioObjectID out = property<AudioObjectID>(kAudioObjectSystemObject, kAudioHardwarePropertyDefaultOutputDevice);
         c.tapped_output = out;
-        volume_changed(out, 0, nullptr, &c);  // known before the first packet leaves
         NSString *uid = CFBridgingRelease(property<CFStringRef>(out, kAudioDevicePropertyDeviceUID));
         CATapDescription *description = [[CATapDescription alloc] initExcludingProcesses:engine_processes() andDeviceUID:uid withStream:0];
         description.name = @"BEAM Audio engine capture";
@@ -351,11 +388,6 @@ class MacShell final : public ba::Shell {
         check(AudioObjectAddPropertyListener(kAudioObjectSystemObject, &processes, processes_changed, &c), "watch audio processes");
         auto output = address(kAudioHardwarePropertyDefaultOutputDevice);
         check(AudioObjectAddPropertyListener(kAudioObjectSystemObject, &output, default_output_changed, &c), "watch default output");
-        for (auto selector : Knob) {
-            auto a = address(selector, kAudioObjectPropertyScopeOutput);
-            if (AudioObjectHasProperty(out, &a)) AudioObjectAddPropertyListener(out, &a, volume_changed, &c);
-        }
-        volume_changed(out, 0, nullptr, &c);
         default_output_changed(kAudioObjectSystemObject, 1, &output, &c);  // it may have changed while the tap was made
         return uint32_t(format.mSampleRate);
     }
@@ -366,10 +398,6 @@ class MacShell final : public ba::Shell {
             AudioObjectRemovePropertyListener(kAudioObjectSystemObject, &processes, processes_changed, &c);
             auto output = address(kAudioHardwarePropertyDefaultOutputDevice);
             AudioObjectRemovePropertyListener(kAudioObjectSystemObject, &output, default_output_changed, &c);
-            for (auto selector : Knob) {
-                auto a = address(selector, kAudioObjectPropertyScopeOutput);
-                AudioObjectRemovePropertyListener(c.tapped_output, &a, volume_changed, &c);
-            }
         }
         if (c.io) AudioDeviceStop(c.device, c.io), AudioDeviceDestroyIOProcID(c.device, c.io), c.io = nullptr;
         if (c.aggregate != kAudioObjectUnknown) AudioHardwareDestroyAggregateDevice(c.aggregate), c.aggregate = kAudioObjectUnknown;
@@ -439,46 +467,31 @@ class MacShell final : public ba::Shell {
         auto a = address(Knob[0], kAudioObjectPropertyScopeOutput), m = address(Knob[1], kAudioObjectPropertyScopeOutput);
         Float32 value = volume;
         UInt32 unmuted = 0;
+        volume_watch_.keys.own_move(int64_t(ba::host_now_ns()));
         AudioObjectSetPropertyData(output, &a, 0, nullptr, sizeof(value), &value);
         if (volume > 0) AudioObjectSetPropertyData(output, &m, 0, nullptr, sizeof(unmuted), &unmuted);
         return knob(output, -1);
     }
 
     OutputKnob output_knob() override {
-        if (opened_ == kAudioObjectUnknown) return {};
+        const auto output = opened_ == kAudioObjectUnknown ? target() : opened_;
         OutputKnob now;
         auto a = address(Knob[0], kAudioObjectPropertyScopeOutput), m = address(Knob[1], kAudioObjectPropertyScopeOutput);
         UInt32 muted = 0, size = sizeof(now.volume);
-        if (AudioObjectGetPropertyData(opened_, &a, 0, nullptr, &size, &now.volume) != noErr) return {};
+        if (AudioObjectGetPropertyData(output, &a, 0, nullptr, &size, &now.volume) != noErr) return {};
         size = sizeof(muted);
-        now.muted = AudioObjectGetPropertyData(opened_, &m, 0, nullptr, &size, &muted) == noErr && muted;
+        now.muted = AudioObjectGetPropertyData(output, &m, 0, nullptr, &size, &muted) == noErr && muted;
         // Some devices have a main control, others only one per channel.
         for (AudioObjectPropertyElement element : {0u, 1u}) {
             auto d = address(kAudioDevicePropertyVolumeDecibels, kAudioObjectPropertyScopeOutput);
             d.mElement = element;
             Float32 db = 0;
             size = sizeof(db);
-            if (AudioObjectGetPropertyData(opened_, &d, 0, nullptr, &size, &db) != noErr) continue;
+            if (AudioObjectGetPropertyData(output, &d, 0, nullptr, &size, &db) != noErr) continue;
             now.gain_db = db;
             break;
         }
         return now;
-    }
-
-    // The built-in speaker's UID is the same on every Mac, so the Mac's own ID comes first.
-    std::string knob_id(int slot) override {
-        AudioObjectID output = opened_ == kAudioObjectUnknown ? target() : opened_;
-        if (slot >= 0) {
-            const auto it = captures_.find(slot);
-            output = it == captures_.end() ? kAudioObjectUnknown : it->second->tapped_output;
-        }
-        const std::string uid = output == kAudioObjectUnknown ? "" : device_uid(output);
-        uuid_t host;
-        const timespec wait{1, 0};
-        if (uid.empty() || gethostuuid(host, &wait)) return {};
-        uuid_string_t text;
-        uuid_unparse(host, text);
-        return std::string(text) + ":" + uid;
     }
 
     ba::json output_details() override {
