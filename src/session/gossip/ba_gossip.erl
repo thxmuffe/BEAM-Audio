@@ -260,7 +260,7 @@ handle_cast_now({path,Peer,Value,{callback,Search}},S) ->
 handle_cast_now({path,Peer,Value,reception},S) ->
     {noreply,sign_own(Peer,<<"path">>,Value,S)};
 handle_cast_now({path_closed,Peer},#{tree := Tree,outbox := Box}=S) ->
-    {noreply,ba_gossip_receive:forget_neighbour(Peer,S#{setup_pending => maps:remove(Peer,maps:get(setup_pending,S,#{})),
+    {noreply,ba_gossip_receive:forget_neighbour(Peer,(ba_gossip_river:forget(Peer,S))#{setup_pending => maps:remove(Peer,maps:get(setup_pending,S,#{})),
         tree := ba_gossip_tree:drop(Peer,Tree),outbox := maps:filter(fun({_,P},_) -> P=/=Peer end,Box)})};
 handle_cast_now({introduce,Peer,Search},#{id := Id}=S) ->
     Packet=ephemeral(Id,<<"neighbour_search:",Search/binary>>,true,S),
@@ -320,7 +320,7 @@ handle_info(repair,S) ->
     erlang:send_after(10000,self(),repair),
     {noreply,ba_gossip_work:put(repair,repair,S)};
 handle_info(publish_counters,S) ->
-    ba_published_state:publish(ba_gossip_graph_state,(graph_state())#{scheduling => ba_gossip_work:stats(S)}),
+    ba_published_state:publish(ba_gossip_graph_state,(graph_state())#{scheduling => ba_gossip_work:stats(S),synchronization => ba_gossip_river:synchronization(S)}),
     erlang:send_after(1000,self(),publish_counters),{noreply,S};
 handle_info({reception_delivery,_,Peer,Delivered},S) ->
     {noreply,try ba_gossip_receive:datagram(reception,Peer,base64:decode(Delivered),S)
@@ -330,12 +330,12 @@ handle_info({datagram,Peer,Sealed},S) -> {noreply,ba_gossip_receive:datagram(udp
 %% that sends none within GREET_MS may be older and still needs the full greeting.
 handle_info({path_connected,Peer},#{context := C,greeting := G}=S) when C=/=undefined ->
     erlang:send_after(?GREET_MS,self(),{greet,Peer}),
-    ba_gossip_river:repair_send(Peer,digest,ba_gossip_river:digest(ba_gossip_river:inventory(S)),S),
-    {noreply,S#{greeting := G#{Peer => true}}};
+    {noreply,ba_gossip_river:probe(Peer,S#{greeting := G#{Peer => true}})};
 handle_info({greet,Peer},#{greeting := G}=S) when is_map_key(Peer,G) ->
     {noreply,ba_gossip_river:greet(Peer,S#{greeting := maps:remove(Peer,G)})};
 handle_info({greet,_},S) -> {noreply,S};
 %% Still missing records after asking: compare again.
+handle_info({timeout,Ref,{state_resync,Peer}},S) -> {noreply,ba_gossip_river:resync(Peer,Ref,S)};
 handle_info({resync,Peer},S) -> ba_gossip_river:repair_send(Peer,digest,ba_gossip_river:digest(ba_gossip_river:inventory(S)),S),{noreply,S};
 handle_info({reception_event,_,connected},#{setup_pending := Pending}=S) ->
     {noreply,maps:fold(fun ba_gossip_send:send_setup/3,S,Pending)};

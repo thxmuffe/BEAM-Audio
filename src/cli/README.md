@@ -1728,3 +1728,20 @@ existing rolling history. Inspect page metadata `runtime_stalls_omitted` counts
 suppressed rows; a later emitted event also carries the intervening `omitted`
 count. Correlate these observations with queue and load histories before
 attributing a backlog to a particular cause.
+
+
+### Retained-state repair progress
+
+Graphs and report JSON optionally include each Device's `gossip_synchronization`.
+It lists up to 32 peers and counts omitted entries. `comparing` means a comparison
+is outstanding, `repairing` means an inventory mismatch or missing offered
+records was observed, and `matching` means the last compared inventories matched.
+The latter does not prove complete Session membership or state.
+
+Rows include available `last_compared_ms`, `last_attempt_ms`, `next_retry_ms`,
+`last_inventory_change_ms`, `last_match_ms`, `local_records`, `rounds` and
+`last_missing_count`. The missing count concerns the latest offered page, not
+an exact Session-wide backlog. New comparisons retry at roughly 1–10 second
+intervals with jitter until inventories match or the connection closes.
+Session settings lead bounded repair offers; other current durable state and
+history rotate through the remaining budget. The wire protocol is unchanged.

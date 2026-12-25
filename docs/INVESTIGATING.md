@@ -4,6 +4,15 @@ For anyone, person or AI, who asks why a Session behaved as it did.
 
 ## How to work
 
+- For an unnamed or apparently partial Session, inspect `gossip_synchronization`
+  in each Device's graph. Compare last attempt/comparison, next retry and local
+  inventory change times with the Device's neighbours. An equal inventory with
+  one partial neighbour does not prove global completeness. A reproduced old
+  repair weakness let random history offers omit names/settings; current offers
+  put the latest permanent Session settings first and rotate other records.
+  The earlier Azure symptom survived F5, making a browser rendering issue less
+  likely. Its exact historical cause remains unproven.
+
 - A large queue is waiting work, not a byte count or proof of VM exhaustion.
   Compare the collecting origin with providers, then correlate queue growth
   and drain with CPU, memory, read latency and runtime long-scheduling/GC logs.

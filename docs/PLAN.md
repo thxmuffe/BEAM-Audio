@@ -99,7 +99,14 @@ Numeric evidence comes from overlapping, incomplete captures, not a census.
    These are design notes, not an implemented distributed protocol.
 
 4. **Recover incomplete Session state.** Trace why a joined Device missed the
-   name and broadcasts, and why subscriptions remained searching. Examine existing
+   name and broadcasts, and why subscriptions remained searching. First repair
+   increment is implemented. A deterministic test reproduced a missing-name
+   offer behind 300 chat records. Settings now lead offers, other records rotate,
+   and unconfirmed comparisons retry with bounded backoff. Graphs expose peer
+   comparison/attempt/retry times. Validate this against a live join; the exact
+   historical Azure cause remains unproven. Stream-subscription recovery and
+   neighbour replacement for genuinely failed paths need further investigation.
+   Examine existing
    greeting, anti-entropy and stream retry state before adding machinery,
    including join-time river sync pacing and prioritizing core Session state
    (name, privileges, active broadcasts) ahead of bulk or older records.

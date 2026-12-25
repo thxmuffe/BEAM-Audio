@@ -170,9 +170,11 @@ class DeviceTest(unittest.TestCase):
     def test_scheduling_counters_survive_report_export(self):
         c = report.Collection("Inspector", 1_000_000)
         stats = {"report_waiting": 7, "dropped": 3}
-        c.graph = {"devices": {"A": {"gossip_scheduling": stats}}}
+        sync = {"peers": [{"peer": "B", "status": "repairing", "next_retry_ms": 1234}], "omitted": 0}
+        c.graph = {"devices": {"A": {"gossip_scheduling": stats, "gossip_synchronization": sync}}}
         c.devices, c.names = {"A": self.device}, {"A": "Kitchen"}
         self.assertEqual(c.data()["devices"][0]["gossip_scheduling"], stats)
+        self.assertEqual(c.data()["devices"][0]["gossip_synchronization"], sync)
         c.graph = {"devices": {}}
         self.assertIsNone(c.data()["devices"][0]["gossip_scheduling"])
 

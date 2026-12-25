@@ -1,5 +1,44 @@
 # Current implementation and validation
 
+## Recovery of incomplete retained Session state
+
+A deterministic reproduction showed that the previous random repair window
+could omit the Session name even with only 300 chat records. A received digest
+also cancels the startup full greeting, including when inventories differ.
+Together these leave current settings dependent on later repair rounds. This
+reproduces a recovery weakness; the old Azure Device's exact cause is unproven.
+The saved Windows report did not identify that Device by its Azure name.
+
+Repair now offers the newest permanent Session-wide settings first. Other
+current durable state and retained history have rotating shares of the existing
+256-fingerprint offer budget, preventing fixed random subsets from repeatedly
+omitting records. Names and settings still use their original signed records,
+revisions and validation rules. Joining Devices' fallback display names remain
+local to their join state; this investigation found no fallback-name publication
+in the join path.
+
+New paths and periodic checks initiate an observed comparison. Unanswered or
+mismatched exchanges retain one retry timer per connected peer, with jittered
+backoff from roughly one to ten seconds. An equal digest cancels it; path closure
+or disappearance releases the peer's repair state. No new wire message, process,
+service, dependency or neighbour-admission rule was introduced.
+
+Optional `gossip_synchronization` in graphs and report JSON shows up to 32 peers
+with comparison/repair status, local inventory size, last comparison and attempt,
+last inventory change and next retry time. Extra peers are counted. A matching
+comparison is local evidence against that peer at that time, not proof of global
+Session completeness. Missing names alone do not trigger kicking/replacing
+healthy neighbours. With no reachable holder of missing records, repair cannot
+reconstruct them or know the entire Session's contents.
+
+All 79 selected gossip/scheduler EUnit tests and 36 collector tests pass.
+The reproduction failed before the repair change and passed afterward. Tests
+cover lost first comparisons/offers, stale timer rejection, later state arriving
+through a partial neighbour without rejoining, rotating history coverage, path
+closure cleanup and graph/report metadata. Compilation and diff whitespace
+checks pass. No live Azure run, platform build or full regression suite was run.
+
+
 ## Graph-backed stalls no longer duplicate chat diagnostics
 
 Long scheduling, garbage collection and late-timer notices now stay in the

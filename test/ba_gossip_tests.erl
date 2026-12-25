@@ -949,7 +949,8 @@ a_wish_is_open_until_answered_test() ->
         ?assertEqual(none,udp()),
         {noreply,Greeting}=info({path_connected,<<"C">>},S2),
         ?assertMatch([{[<<"C">>],#{<<"kind">> := <<"digest">>}}],pushed()),
-        {noreply,S2}=info({greet,<<"C">>},Greeting),
+        {noreply,Greeted}=info({greet,<<"C">>},Greeting),
+        ?assertEqual(maps:get(records,S2),maps:get(records,Greeted)),
         ?assertEqual([{[<<"C">>],#{<<"kind">> => <<"river">>,<<"record">> => Answer}}],pushed()),
         S3=river(<<"B">>,Wish(T0+2),S2),
         ?assertEqual(#{Asker => [<<"on_air">>]},ba_privileges:open_requests(Me)),
@@ -1261,4 +1262,118 @@ session_setting_overtakes_queued_reporting_test() ->
         ?assertEqual(#{get(session) => #{<<"name">> => <<"Current">>}},ba_gossip:values(<<"session_name">>)),
         ?assertMatch(#{report_waiting := 1,processed := 0},ba_gossip_work:stats(Changed)),
         ?assertMatch(#{report_waiting := 0,processed := 1},ba_gossip_work:stats(drain(Changed)))
+    end).
+
+first_repair_offer_includes_session_settings_despite_chat_history_test() ->
+    with_state([<<"B">>],fun(Origin,_) ->
+        History=lists:foldl(fun(I,S) ->
+            Id=binary:encode_hex(<<I:128>>),
+            Next=cast({make,session,<<"chat:",Id/binary>>,#{<<"text">> => Id}},S),
+            repair_wire(<<"river">>),Next
+        end,Origin,lists:seq(1,300)),
+        Named=cast({make,session,<<"session_name">>,#{<<"name">> => <<"PCS">>}},History),
+        Name=repair_wire(<<"river">>),
+        Ready=cast({make,session,<<"response_setting">>,#{<<"response_ms">> => 6500,<<"automatic">> => false}},Named),
+        Response=repair_wire(<<"river">>),
+        #{<<"record">> := NamePacket}=open(Name),NameFp=ba_gossip_river:fingerprint(NamePacket),
+        Keys=maps:keys(ba_gossip_river:inventory(Ready)),
+        %% Choose a repeatable old random window that excludes the name.
+        [Seed|_]=[N || N <- lists:seq(1,100),begin
+            rand:seed(exsss,{N,2,3}),Start=rand:uniform(length(Keys)),
+            not lists:member(NameFp,lists:sublist(Keys++Keys,Start,256))
+        end],
+        rand:seed(exsss,{Seed,2,3}),
+        _=input(udp,<<"B">>,<<"digest">>,ba_gossip_river:digest(#{}),Ready),
+        [First|_]=repair_wires(),#{<<"record">> := Offered}=open(First),
+        FirstIds=[Fp || <<Fp:16/binary>> <= Offered],
+        ?assert(lists:member(NameFp,FirstIds)),
+        #{<<"record">> := ResponsePacket}=open(Response),
+        ?assert(lists:member(ba_gossip_river:fingerprint(ResponsePacket),FirstIds))
+    end).
+
+mismatched_peer_retries_after_a_lost_offer_until_comparison_matches_test() ->
+    with_state([<<"B">>],fun(Origin,_) ->
+        Sender=cast({make,session,<<"session_name">>,#{<<"name">> => <<"PCS">>}},Origin),
+        Name=repair_wire(<<"river">>),
+        Waiting=input(udp,<<"B">>,<<"digest">>,ba_gossip_river:digest(#{}),Sender),
+        repair_wires(), % lose the offer, without resetting the connection
+        #{repair_peers := #{<<"B">> := #{retry_timer := Ref,next_retry_ms := Due}}}=Waiting,
+        ?assert(Due>=now_ms()),
+        Retrying=ba_gossip_river:resync(<<"B">>,Ref,Waiting),
+        repair_wire(<<"digest">>),
+        #{repair_peers := #{<<"B">> := #{rounds := 1,retry_timer := Next}}}=Retrying,
+        erlang:cancel_timer(Ref),
+        ?assert(is_reference(Next)),
+        ?assertEqual(Retrying,ba_gossip_river:resync(<<"B">>,Ref,Retrying)),
+        Fixed=input(udp,<<"B">>,<<"digest">>,ba_gossip_river:digest(ba_gossip_river:inventory(Sender)),Retrying),
+        ?assertEqual(false,erlang:read_timer(Next)),
+        ?assertMatch(#{<<"peers">> := [#{<<"status">> := <<"matching">>,<<"last_match_ms">> := _}]},
+                     ba_gossip_river:synchronization(Fixed)),
+        %% The missing Device can apply the signed setting when a later replay arrives.
+        Learned=deliver_wire(Name,Origin#{id := <<"receiver">>}),
+        ?assertEqual(maps:get(records,Sender),maps:get(records,Learned))
+    end).
+
+repair_history_rotates_instead_of_repeating_a_random_subset_test() ->
+    with_state([<<"B">>],fun(Origin,_) ->
+        Sender=lists:foldl(fun(I,S) ->
+            Id=binary:encode_hex(<<I:128>>),
+            Next=cast({make,session,<<"chat:",Id/binary>>,#{<<"text">> => Id}},S),
+            repair_wire(<<"river">>),Next
+        end,Origin,lists:seq(1,300)),
+        Hash=ba_gossip_river:digest(#{}),
+        R1=input(udp,<<"B">>,<<"digest">>,Hash,Sender),
+        A=offer_ids(repair_wires()),
+        R2=input(udp,<<"B">>,<<"digest">>,Hash,R1),
+        B=offer_ids(repair_wires()),
+        ?assertEqual(256,length(A)),?assertEqual(256,length(B)),
+        ?assertEqual(300,length(lists:usort(A++B))),
+        #{repair_peers := #{<<"B">> := #{retry_timer := Ref}}}=R2,
+        Closed=ba_gossip_river:forget(<<"B">>,R2),
+        ?assertEqual(false,erlang:read_timer(Ref)),
+        ?assertEqual(#{<<"peers">> => [],<<"omitted">> => 0},ba_gossip_river:synchronization(Closed))
+    end).
+
+offer_ids(Wires) ->
+    lists:append([[Fp || <<Fp:16/binary>> <= Data] || W <- Wires,
+        #{<<"kind">> := <<"offer">>,<<"record">> := Data} <- [open(W)]]).
+
+partial_neighbour_learns_name_later_without_rejoining_test() ->
+    with_state([<<"B">>],fun(Origin,_) ->
+        Partial=Origin#{id := <<"receiver">>},
+        Agreed=input(udp,<<"B">>,<<"digest">>,ba_gossip_river:digest(#{}),Partial),
+        ?assertMatch(#{<<"peers">> := [#{<<"status">> := <<"matching">>}]},ba_gossip_river:synchronization(Agreed)),
+        %% The peer acquires state later; lose its first live publication.
+        Learned=cast({make,session,<<"session_name">>,#{<<"name">> => <<"PCS">>}},Origin),
+        repair_wire(<<"river">>),
+        {noreply,Checked}=info(repair,Agreed),
+        Source=deliver_wire(repair_wire(<<"digest">>),Learned),
+        [Offer]=repair_wires(),
+        Asked=deliver_wire(Offer,Checked),
+        [Want]=repair_wires(),
+        Served=deliver_wire(Want,Source),
+        [Replay]=repair_wires(),
+        Fixed=deliver_wire(Replay,Asked),
+        ?assertEqual(maps:get(records,Learned),maps:get(records,Fixed)),
+        %% Comparison, not receipt of an arbitrary page, ends recovery.
+        {noreply,AfterCheck}=info(repair,Fixed),
+        Matched=deliver_wire(repair_wire(<<"digest">>),Served),
+        ?assertMatch(#{<<"peers">> := [#{<<"status">> := <<"matching">>}]},ba_gossip_river:synchronization(Matched)),
+        _=ba_gossip_river:forget(<<"B">>,AfterCheck),ok
+    end).
+
+new_path_does_not_settle_when_first_comparison_is_lost_test() ->
+    with_state([<<"B">>],fun(Origin,_) ->
+        {noreply,Started}=info({path_connected,<<"B">>},Origin),
+        repair_wire(<<"digest">>), % lose it
+        ?assertMatch(#{<<"peers">> := [#{<<"status">> := <<"comparing">>,<<"next_retry_ms">> := _}]},
+                     ba_gossip_river:synchronization(Started)),
+        #{repair_peers := #{<<"B">> := #{retry_timer := Ref}}}=Started,
+        Retried=ba_gossip_river:resync(<<"B">>,Ref,Started),
+        erlang:cancel_timer(Ref),repair_wire(<<"digest">>),
+        #{repair_peers := #{<<"B">> := #{retry_timer := Next}}}=Retried,
+        ?assertEqual(false,maps:is_key(last_compared_ms,maps:get(<<"B">>,maps:get(repair_peers,Retried)))),
+        Closed=cast({path_closed,<<"B">>},Retried),
+        ?assertEqual(false,erlang:read_timer(Next)),
+        ?assertEqual(#{<<"peers">> => [],<<"omitted">> => 0},ba_gossip_river:synchronization(Closed))
     end).

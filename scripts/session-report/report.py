@@ -396,7 +396,8 @@ class Collection:
             now = report and {"neighbours": len(report.get("neighbours", [])), "speakers": audio.get("speakers"),
                               "on_air": audio.get("on_air"), "build": (report.get("build") or {}).get("version")}
             devices.append({**device.view(start or self.start, self.end), "name": self.names[i], "now": now,
-                            "gossip_scheduling": (report or {}).get("gossip_scheduling")})
+                            "gossip_scheduling": (report or {}).get("gossip_scheduling"),
+                            "gossip_synchronization": (report or {}).get("gossip_synchronization")})
         return {"session": self.session, "from": start or self.start, "to": self.end,
                 "collected": int(time.time() * 1000), "devices": devices,
                 "coverage": {"expected_devices": None, "discovered_devices": len(self.devices),
