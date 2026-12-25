@@ -69,7 +69,8 @@ available() -> ba_settings:env("BA_AUDIO_ENGINE_PORT")=/=false orelse filelib:is
 start_link(Opts) -> gen_server:start_link(?MODULE,Opts#{owner => maps:get(owner,Opts,self())},[]).
 %% Returns {ok,Reply} or {error,Text}; Reply is the engine's map without id/op/event.
 command(Pid,Command) -> command(Pid,Command,5000).
-command(Pid,Command,Timeout) -> gen_server:call(Pid,{command,Command},Timeout).
+command(Pid,Command,Timeout) ->
+    ba_stall:measure({?MODULE,command,3},fun() -> gen_server:call(Pid,{command,Command},Timeout) end).
 %% For commands that may wait on the user (an OS permission prompt): the reply
 %% arrives later; match it with gen_server:check_response/2.
 send_command(Pid,Command) -> gen_server:send_request(Pid,{command,Command}).

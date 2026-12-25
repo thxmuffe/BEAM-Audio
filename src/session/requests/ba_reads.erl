@@ -39,7 +39,8 @@ read(Peer,Read,Timeout) when is_integer(Timeout),Timeout>0 ->
         case Left>0 of
             false -> {error,timeout};
             true ->
-                try gen_server:call(Server,{read,Peer,Read,Deadline,Token},Left)
+                try ba_stall:measure({?MODULE,read,3},fun() ->
+                    gen_server:call(Server,{read,Peer,Read,Deadline,Token},Left) end)
                 catch exit:{timeout,_} -> gen_server:cast(Server,{cancel,Token}),{error,timeout};
                       exit:_ -> gen_server:cast(Server,{cancel,Token}),{error,unavailable} end
         end

@@ -30,11 +30,11 @@ th{position:sticky;top:0;background:var(--card);color:var(--soft);font-weight:50
 <section class="card"><h2>Gossip lanes</h2><p class="soft">The most records waiting on each lane at one time in the shown range, and when. Read about four times a second, so a shorter peak can be missed. Records already handed to the process that does the work are not counted, except for ba_session: the last column is its own queue. It works for the Device and Session lanes, and for this Device's own requests. A lane that keeps growing cannot keep up.</p><div class="scroll"><table id="lanes"></table></div></section>
 <section class="card"><h2>Outputs</h2><p class="soft">What each Device plays through, and what its system says it does to the sound. Only Windows tells about effects. An amplifier or effect inside the speaker itself is never visible here.</p><div class="scroll"><table id="outputs"></table></div></section>
 <section class="card"><h2>Calibration and clock syncs</h2><p class="soft">What moved this Device’s sound in time or set its volume. A correction makes it play earlier. Clock syncs read UTC, which only needs to be roughly right: each listener follows its sender’s own clock, shown in the curves.</p><div class="scroll"><table id="sync"></table></div></section>
-<section class="card"><h2>Stream decisions</h2><label class="soft"><input type="checkbox" id="routine"> Include routine setup</label><div class="scroll"><table id="log"></table></div></section>
+<section class="card"><h2>Stream decisions</h2><p class="soft">Slow-operation notices are rate limited. Elapsed calls include waiting; a notice alone does not establish an audio fault. Omitted trace counts are preserved in exported page metadata.</p><label class="soft"><input type="checkbox" id="routine"> Include routine setup</label><div class="scroll"><table id="log"></table></div></section>
 </main><div id="tip"></div>
 <script>
 const D=/*DATA*/null;
-const $=i=>document.getElementById(i),SILENT=-60,GAP=2500,KEY=new Set(['check_stall','wait','switch','promote','promote_path','retry','resume']);
+const $=i=>document.getElementById(i),SILENT=-60,GAP=2500,KEY=new Set(['runtime_stall','check_stall','wait','switch','promote','promote_path','retry','resume']);
 const el=(t,x,c)=>{const e=document.createElement(t);if(x!=null)e.textContent=x;if(c)e.className=c;return e};
 const NS='http://www.w3.org/2000/svg',sv=(p,t,a,x)=>{const e=document.createElementNS(NS,t);for(const k in a)e.setAttribute(k,a[k]);if(x!=null)e.textContent=x;p.append(e);return e};
 const time=(ms,f)=>{const d=new Date(ms),s=d.toLocaleTimeString('en-GB');return f?s+'.'+String(d.getMilliseconds()).padStart(3,'0'):s};
@@ -178,7 +178,17 @@ function neighbours(){const ds=shown(),{s,X,hatch}=frame($('neigh'),24+ds.length
    sv(s,'rect',{x:X(a),y:y+2,width:Math.max(1,w-1),height:20,rx:2,fill:o.count?heat(o.count):'var(--card)',stroke:o.count?'none':'var(--bad)'});
    if(w>18){const t=sv(s,'text',{x:X(a)+6,y:y+16},o.count);if(o.count>=5)t.style.fill='var(--card)'}});
  })}
-function explain(o){const x=o.details,b=[];if(x.gap_ns!=null&&x.stall_after_ns!=null)b.push(`gap ${(x.gap_ns/1e6).toFixed(1)} ms > threshold ${(x.stall_after_ns/1e6).toFixed(1)} ms`);
+function explain(o){const x=o.details,b=[];
+ if(o.action=='runtime_stall'){
+  if(x.module&&x.function)b.push(`${x.module}:${x.function}/${x.arity??'?'}`);
+  if(x.duration_ms!=null)b.push(`${x.duration_ms} ms elapsed`);
+  if(x.process)b.push(`process ${x.process}`);
+  if(x.started_ms!=null)b.push(`started ${time(x.started_ms,1)}${x.started_estimated?' (estimated)':''}`);
+  if(x.queue_before!=null||x.queue_after!=null)b.push(`queue ${x.queue_before??'unknown'} → ${x.queue_after??'unknown'}`);
+  if(x.omitted)b.push(`${x.omitted} earlier slow events omitted`);
+  if(x.session_specific===false)b.push('Device-wide notice; Session attribution unknown');
+ }
+ if(x.gap_ns!=null&&x.stall_after_ns!=null)b.push(`gap ${(x.gap_ns/1e6).toFixed(1)} ms > threshold ${(x.stall_after_ns/1e6).toFixed(1)} ms`);
  if(x.delay_ms!=null)b.push(`delay ${x.delay_ms} ms`);if(x.previous_conn!=null)b.push(`input ${x.previous_conn} → ${x.conn}`);else if(x.next_conn!=null)b.push(`input ${x.conn??'none'} → ${x.next_conn}`);
  if(x.standbys!=null)b.push(`${x.standbys} standby`);if(x.retries_left!=null)b.push(`${x.retries_left} retries left`);if(x.retry_ms!=null)b.push(`retry in ${x.retry_ms} ms`);
  if(x.origin)b.push('from '+(byId[x.origin]?.short||x.origin.slice(0,8)));if(x.peer)b.push('via '+(byId[x.peer]?.short||x.peer.slice(0,8)));return b.join(', ')}

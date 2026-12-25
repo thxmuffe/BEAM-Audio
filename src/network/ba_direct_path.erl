@@ -238,7 +238,8 @@ on_info(_,S) -> {noreply,S}.
 
 terminate(_,#{agents := Agents}) ->
     [stop(A) || A <- maps:keys(Agents)],ok.
-stop(Agent) -> try 'Elixir.ExICE.ICEAgent':stop(Agent) catch exit:_ -> ok end.
+stop(Agent) -> try ba_stall:measure({'Elixir.ExICE.ICEAgent',stop,1},
+    fun() -> 'Elixir.ExICE.ICEAgent':stop(Agent) end) catch exit:_ -> ok end.
 
 %% ---- Paths ------------------------------------------------------------------------
 role(Peer,#{id := Id}) -> case Id<Peer of true -> controlling;false -> controlled end.
@@ -351,7 +352,8 @@ event(Peer,{new_candidate,C},#{candidates := Cs}=Path,S) when not is_map_key(loc
     put_path(Peer,Path#{candidates := candidates([C|Cs])},S);
 event(Peer,{gathering_state_change,complete},#{agent := Agent,state := State}=Path,S) when not is_map_key(local,Path) ->
     %% A socket failure can stop the agent between gathering and this call.
-    try 'Elixir.ExICE.ICEAgent':get_local_credentials(Agent) of
+    try ba_stall:measure({'Elixir.ExICE.ICEAgent',get_local_credentials,1},
+        fun() -> 'Elixir.ExICE.ICEAgent':get_local_credentials(Agent) end) of
         {ok,U,P} ->
             Next=Path#{local => U,pwd => P,state := case State of connected -> connected;_ -> checking end},
             promise(Peer,Next),

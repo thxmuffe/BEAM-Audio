@@ -98,3 +98,16 @@ end).
 cli_test() ->
     Args=ba_cli_grammar:normalize(["inspect","streams","--deviceid","ABCD"]),
     ?assertMatch({ok,#{deviceid := "ABCD"},_,_},argparse:parse(Args,ba_cli:spec("."),#{progname => "beamaudio"})).
+
+slow_events_are_bounded_and_omissions_are_visible_test() -> with_history(fun(P) ->
+    [gen_server:cast(P,{event,{1000,5000},runtime_stall,operation,
+        #{module => <<"test">>,duration_ms => 300,queue_before => 500}}) || _ <- lists:seq(1,10)],
+    #{<<"events">> := Rows,<<"runtime_stalls_omitted">> := 6}=page(99999),
+    ?assertEqual(4,length(Rows)),
+    gen_server:cast(P,{event,{2000,6000},runtime_stall,long_gc,#{duration_ms => 400}}),
+    #{<<"events">> := [Latest|_],<<"runtime_stalls_omitted">> := 6}=page(99999),
+    ?assertMatch(#{<<"details">> := #{<<"omitted">> := 6}},Latest),
+    %% Ordinary stream decisions are never subject to this trace rate limit.
+    gen_server:cast(P,{event,{2000,6000},switch,recovered,#{}}),
+    #{<<"events">> := [#{<<"action">> := <<"switch">>}|_]}=page(99999)
+end).

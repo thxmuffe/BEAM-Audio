@@ -15,7 +15,7 @@
 -define(EPISODE_MS,5000).
 %% A playback row covers up to a minute from the time it is listed under.
 -define(ROW_MS,60000).
--define(CHANGES,[<<"switch">>,<<"promote">>,<<"promote_path">>,<<"check_stall">>,<<"retry">>,<<"resume">>,
+-define(CHANGES,[<<"runtime_stall">>,<<"switch">>,<<"promote">>,<<"promote_path">>,<<"check_stall">>,<<"retry">>,<<"resume">>,
                   <<"calibration">>,<<"calibration_correction">>,<<"calibration_volume">>,<<"volume_request">>,<<"clock_sync_failed">>]).
 -define(COUNTS,[<<"missing_frames">>,<<"late">>,<<"jumps">>,<<"packets">>]).
 
@@ -138,7 +138,8 @@ faults(Rows) ->
 changes(Rows,From) ->
     Changed=fun(#{<<"action">> := <<"source_selected">>,<<"details">> := D}) -> is_map_key(<<"previous_conn">>,D);
                (#{<<"action">> := A}) -> lists:member(A,?CHANGES) end,
-    Found=[maps:with([<<"at_ms">>,<<"action">>,<<"reason">>],R) || #{<<"at_ms">> := At}=R <- Rows,At>=From,Changed(R)],
+    Found=[maps:with([<<"at_ms">>,<<"action">>,<<"reason">>]++
+                    [<<"details">> || maps:get(<<"action">>,R)=:= <<"runtime_stall">>],R) || #{<<"at_ms">> := At}=R <- Rows,At>=From,Changed(R)],
     #{<<"count">> => length(Found),<<"latest">> => lists:sublist(Found,?WORST)}.
 
 %% The newest attempt to join, also when it began before the range.

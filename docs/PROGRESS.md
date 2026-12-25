@@ -1,5 +1,44 @@
 # Current implementation and validation
 
+## Labelled slow operations in observation graphs
+
+Selected synchronous paths use `ba_stall:measure/2` and record elapsed calls of
+at least 250 ms as `runtime_stall` observations in the existing stream history.
+Labels cover gossip packet processing, signing, durable-record saves, periodic
+repair, remote reads, native-engine commands, ICE credential reads and ICE stop.
+Each event carries module/function/arity, caller process, start time, monotonic
+elapsed duration, threshold and queue sizes before/after. Tracked deferred items
+are included in measured-call queues. Arguments, results and stacks are never
+retained. A measured wait can be legitimate network latency or an OS prompt;
+it does not itself establish a blocking bug.
+
+Existing system-monitor long-scheduling and GC notices, and the observer's late
+timer notices, also enter Session histories. Notification-derived starts are
+explicitly estimated and queue readings are taken after notification. A notice
+without known Session attribution is copied to active Session histories with
+`session_specific=false`. It does not prove that every Session or process was
+stalled. The timer warning now reports observer lateness without claiming that
+every Erlang process waited.
+
+Slow-trace rows are capped at four per second per Session. Skipped rows are
+counted in `runtime_stalls_omitted` page metadata and the next emitted row's
+`omitted` detail. Normal stream decisions are not rate limited. All rows retain
+the existing rolling 10,000-event limit and graph identity. The report displays
+slow events by default with labels and timing; compact summaries keep their
+details. No new periodic upload or persistent trace file is created.
+
+All 23 selected EUnit tests pass across stall reporting, stream history and
+compact summaries. They cover fast results, slow results, original exceptions,
+runtime notices, rate bounds, omission counts and summary metadata. Compilation,
+report JavaScript syntax and diff whitespace checks pass. No live Session,
+platform build or performance measurement was run.
+Operation events are emitted when a call completes or raises. They do not expose
+an indefinitely pending call in real time. Uninstrumented call sites remain
+unlabelled; runtime notices can provide supporting evidence. No live queue spike
+has yet been traced. The distributed-proxy notes now describe a shared result
+contract, leaving execution choices to the proxies.
+
+
 ## Gossip scheduling, first increment
 
 The gossip owner now defers incoming and outgoing report requests/replies and

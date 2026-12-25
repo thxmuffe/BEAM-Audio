@@ -39,12 +39,19 @@ init([]) ->
     {ok,#{events => ets:new(events,[ordered_set,private,compressed]),seq => 0,checked => 0,runs => #{},
           session => ba_session_scope:current(),id => binary:encode_hex(crypto:strong_rand_bytes(8))}}.
 
-handle_cast({event,{Time,At},Action,Reason,Details},#{events := T,seq := Seq}=S) ->
-    Row=#{<<"seq">> => Seq+1,<<"at_ms">> => At,<<"action">> => text(Action),<<"reason">> => text(Reason),
-          <<"details">> => maps:from_list([{atom_to_binary(K),V} || {K,V} <- maps:to_list(Details),scalar(V)]),
-          <<"playback">> => #{<<"status">> => <<"unknown">>}},
-    true=ets:insert(T,{Seq+1,Time,Row}),ets:delete(T,Seq+1-?LIMIT),
-    {noreply,S#{seq := Seq+1}};
+%% Slow-operation tracing shares the graph identity and rolling history, with
+%% its own rate bound so a distressed runtime cannot replace all useful rows.
+handle_cast({event,{Time,_}=Stamp,runtime_stall,Reason,Details},S) ->
+    Second=max(Time div 1000,maps:get(stall_second,S,Time div 1000)),
+    Count=case maps:get(stall_second,S,undefined) of Second -> maps:get(stall_count,S,0);_ -> 0 end,
+    case Count<4 of
+        true -> store_event(Stamp,runtime_stall,Reason,
+            Details#{omitted => maps:get(stall_omitted,S,0)},
+            S#{stall_second => Second,stall_count => Count+1,stall_omitted => 0});
+        false -> {noreply,S#{stall_omitted => maps:get(stall_omitted,S,0)+1,
+                             stall_omitted_total => maps:get(stall_omitted_total,S,0)+1}}
+    end;
+handle_cast({event,Stamp,Action,Reason,Details},S) -> store_event(Stamp,Action,Reason,Details,S);
 handle_cast({sample,_,_,_,_}=Sample,#{events := T,seq := Seq,checked := Checked}=S) ->
     Before=maps:get(previous,S,undefined),
     Windows=windows(Before,Sample),
@@ -52,6 +59,13 @@ handle_cast({sample,_,_,_,_}=Sample,#{events := T,seq := Seq,checked := Checked}
     #{seq := Last}=Next=runs(Windows,Sample,S),
     {noreply,Next#{previous => Sample,checked := Last}};
 handle_cast(_,S) -> {noreply,S}.
+
+store_event({Time,At},Action,Reason,Details,#{events := T,seq := Seq}=S) ->
+    Row=#{<<"seq">> => Seq+1,<<"at_ms">> => At,<<"action">> => text(Action),<<"reason">> => text(Reason),
+          <<"details">> => maps:from_list([{atom_to_binary(K),V} || {K,V} <- maps:to_list(Details),scalar(V)]),
+          <<"playback">> => #{<<"status">> => <<"unknown">>}},
+    true=ets:insert(T,{Seq+1,Time,Row}),ets:delete(T,Seq+1-?LIMIT),
+    {noreply,S#{seq := Seq+1}}.
 
 text(A) when is_atom(A) -> atom_to_binary(A);
 text(B) when is_binary(B),byte_size(B)=<64 -> B;
@@ -142,11 +156,14 @@ handle_call({page,Before},_,#{events := T,id := Id,seq := Seq,session := Session
     Last=min(Seq,Before-1),Oldest=max(1,Seq-?LIMIT+1),First=max(Oldest,Last-?PAGE+1),
     Rows=case Last<First of true -> [];false -> [ets:lookup_element(T,I,3) || I <- lists:seq(Last,First,-1)] end,
     {reply,{ok,#{<<"history_id">> => Id,<<"session">> => Session,<<"events">> => Rows,
-                 <<"rolled">> => Seq>?LIMIT,<<"more">> => First>Oldest}},S};
+                 <<"rolled">> => Seq>?LIMIT,<<"more">> => First>Oldest,
+                 <<"runtime_stalls_omitted">> => maps:get(stall_omitted_total,S,0)}},S};
 handle_call(_,_,S) -> {reply,{error,unsupported},S}.
 
 validate(#{<<"history_id">> := Id,<<"session">> := Session,<<"events">> := Rows,
            <<"rolled">> := Rolled,<<"more">> := More}=Page,Before) ->
+    Omitted=maps:get(<<"runtime_stalls_omitted">>,Page,0),
+    true=is_integer(Omitted) andalso Omitted>=0,
     true=map_size(Page)=<16 andalso ba_hex:valid(Id,16) andalso ba_hex:valid(Session,32),
     true=is_boolean(Rolled) andalso is_boolean(More) andalso length(Rows)=< ?PAGE
         andalso (not More orelse length(Rows)=:=?PAGE),

@@ -1705,3 +1705,23 @@ processed, dropped and expired work counts. Missing counters mean unavailable.
 Processed counts are attempts, not proof of accepted or delivered records.
 Queue measurements include deferred items. Compare collection-origin and
 provider queue histories before attributing a backlog to VM capacity.
+
+
+### Slow-operation observations
+
+`inspect streams`, HTML/JSON reports and compact summaries include
+`runtime_stall` events for selected calls taking at least 250 ms, plus existing
+long-scheduling, garbage-collection and late-timer notices. Report logs show
+these events without enabling routine setup rows. Operation details give the
+module/function/arity, caller process, start, elapsed time and queue sizes.
+Elapsed time includes legitimate waiting and GC. Arguments and results are
+never recorded. Calls emit their event on completion or failure.
+
+Notification-derived starts are estimates. `session_specific=false` means the
+runtime could not attribute a notice to one Session. `queue_includes_deferred`
+distinguishes measured-call queues from the mailbox-only queue read on a runtime
+notice. Four slow-trace rows per second per Session are retained, within the
+existing rolling history. Inspect page metadata `runtime_stalls_omitted` counts
+suppressed rows; a later emitted event also carries the intervening `omitted`
+count. Correlate these observations with queue and load histories before
+attributing a backlog to a particular cause.

@@ -10,7 +10,11 @@ For anyone, person or AI, who asks why a Session behaved as it did.
   Native audio can continue while a reporting process falls behind. Graph
   `gossip_scheduling` separates deferred report/repair work from overflow and
   age/context drops. The raw mailbox can still grow, and a long callback can
-  still stall processing. Slow-operation graph tracing is planned separately.
+  still stall processing. Inspect `runtime_stall` rows for labelled slow calls,
+  GC, long scheduling and timer lateness. A call's elapsed time includes waiting;
+  its event appears only after it finishes or raises. Notification start times
+  can be estimates. Respect `session_specific`, queue-unit flags and trace
+  omission counts; absence of a rate-limited event cannot establish no stall.
 
 - For a UDP `enotconn` flood, check the installed build includes `ba_ice_agent`.
   ExICE 0.16.1's default handler keeps logging the disconnected socket. The

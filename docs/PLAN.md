@@ -50,19 +50,21 @@ Numeric evidence comes from overlapping, incomplete captures, not a census.
    read time and CLI output bytes. These limits apply per report process;
    shared admission across report/monitor readers is now enforced in the local
    Session runtime, with three diagnostic reads, two Session collections and
-   at most 12 waiting callers. Provider cancellation and gossip queue priority
-   remain unfinished. Reporting and repair now have bounded, alternating
+   at most 12 waiting callers. Remote provider cancellation remains unfinished.
+   Reporting and repair now have bounded, alternating
    background queues in the gossip owner. Session state, controls and timing
    folds remain immediate; queued wire records retain full validation. Live
    latency and loss under pressure still need measurement. Join histories now use generation-aware sequence cursors
    after a complete initial download, avoiding repeated completed-event payloads. Local CLI disconnects now
    cancel read-only Session workers and linked graph/summary workers; read
    callers are monitored and pending timers are removed on exit or cancellation.
-   No remote cancellation message has been added. Next correlate slow
-   operations with queue growth. Label known synchronous operations and record
-   bounded slow-operation graph events with Device/Session, operation, start,
-   elapsed time and queue lengths. Include existing long-scheduling and GC
-   notices so a stalled callback can be distinguished from sustained overload.
+   No remote cancellation message has been added. Selected synchronous calls
+   now record bounded slow-operation graph events with operation identity,
+   process, start, elapsed time and queue lengths. Existing long-scheduling,
+   GC and timer-lateness notices also enter the graph. The 250 ms threshold and
+   four trace rows per second per Session are initial limits. Validate against
+   a live backlog before expanding call sites or tuning limits. Next proceed
+   to incomplete Session-state recovery, starting from the unnamed Azure Device.
    Do not add blanket function tracing or high-volume periodic logs.
    Use bounded concurrency per origin and Device, one outstanding request per
    history, cancellation and backoff with jitter. Avoid shared periodic bursts.
@@ -73,30 +75,26 @@ Numeric evidence comes from overlapping, incomplete captures, not a census.
    in `ba_gossip` so `queues.device` backlogs cannot starve ICE or Session
    state. Never call missing readings zero or healthy.
 
-   Future design option, distributed collection. Treat this as a group form of
-   surrogate requests, sharing the request model rather than inventing a second
-   mechanism. A single surrogate is the one-member case. Preserve permissions,
-   request identity, deadlines, cursors and provenance. A request can name a collector
-   group and assign sources deterministically by request ID, Device ID and
-   collector list, with a backup assignment on failure. Collectors retain source
-   affinity, reuse working paths and keep history cursors for subsequent reads.
-   New Devices learn an active request manifest through Session state, select
-   a collector deterministically and send it their initial summary. The manifest
-   carries a request ID, collector IDs and expiry so stale requests stop drawing
-   replies. Collector assignments persist for later incremental updates, with
-   backup selection if an assigned collector disappears. Revisit this option
-   earlier if measured ingress or CPU pressure warrants it. In particular,
-   compare the reporting origin's queue with providers: normal local audio
-   does not establish that the collection process kept up. If the origin is
-   the bottleneck, merge summaries at collectors and fetch details on demand;
-   forwarding all full results back can recreate the same bottleneck.
-   Every collector includes itself as a source. Merge by stable Device ID and
-   history identity to avoid counting sources more than once. Local OTP
-   supervisors own collection workers; remote liveness and path recovery remain
-   separate concerns. Start with summaries and fetch detailed chunks on demand.
-   Distribution shares CPU and ingress load, but does not by itself reduce the
-   bytes required to retrieve every full history. Measure the bottleneck before
-   defining a new protocol. This is recorded as an option, not implemented.
+   Future design option, distributed surrogate requests. One proxy or a group
+   makes a shared commitment to a contract specifying the request's result.
+   The result must have the same meaning and completeness as direct execution
+   under the same scope, time bounds and inclusion rules. Proxies choose how to
+   execute the contract. Partitioning, delegation, paths, chunking and merging
+   are internal choices. Do not prescribe their execution strategy in the
+   result contract or create a separate request mechanism for groups.
+
+   Candidate implementation ideas remain optional. A manifest can identify the
+   request, proxy group and expiry, allowing newcomers to discover active work
+   and send an initial summary to a group member. Deterministic assignment,
+   retained source affinity, cursors and takeover can reduce repeated work.
+   Every collector includes itself as a source. Merge stable Device/history
+   identities without duplicate counting, preserving evidence and failures.
+   Local OTP supervisors own workers; remote liveness and path recovery remain
+   separate concerns. Investigate this sooner if measurements show the origin
+   is the bottleneck. Normal local audio does not establish that collection
+   kept up. Returning every full result to one origin may recreate the ingress
+   bottleneck; summaries and on-demand details are possible contract choices.
+   These are design notes, not an implemented distributed protocol.
 
 4. **Recover incomplete Session state.** Trace why a joined Device missed the
    name and broadcasts, and why subscriptions remained searching. Examine existing

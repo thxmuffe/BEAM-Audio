@@ -24,7 +24,7 @@ decode_datagram(_,_,_,S) -> rejected(S).
 %% Called after opening the Session seal, immediately or by the bounded queue.
 opened(Via,Peer,Payload,S) ->
     try
-        Next=receive_packet(Via,Peer,Payload,S),
+        Next=ba_stall:measure({?MODULE,receive_packet,4},fun() -> receive_packet(Via,Peer,Payload,S) end),
         %% A valid packet proves contact with its delivering peer.
         %% Forwarded records contribute separately to author activity.
         case maps:get(rejected,Next)=:=maps:get(rejected,S) of
