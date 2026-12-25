@@ -42,6 +42,14 @@ Numeric evidence comes from overlapping, incomplete captures, not a census.
    unless separately measured.
 
 3. **Bound collection work.** Measure bytes, queue delay and time per read.
+   First collector increment implemented. Each report allows three concurrent
+   history readers. Live reads are staggered without an executor backlog, and
+   graph refreshes run separately at least 30 seconds apart. Each history has
+   paced successful reads and jittered failure backoff. Stop/deadline handling
+   terminates CLI process groups. Exported diagnostics describe queue delay,
+   read time and CLI output bytes. These limits apply per report process;
+   shared admission across report/monitor readers remains unfinished, as do
+   provider cancellation, completed-join caching and gossip queue priority.
    Use bounded concurrency per origin and Device, one outstanding request per
    history, cancellation and backoff with jitter. Avoid shared periodic bursts.
    Resume from acknowledged cursors; remove redundant overlap only after proving

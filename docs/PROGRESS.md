@@ -1,5 +1,37 @@
 # Current implementation and validation
 
+## Bounded report collection, first increment
+
+Each HTML/JSON report now allows three history readers. Live scheduling starts
+at most one Device per second and leaves no waiting work in the executor queue.
+A Device has one batch in flight and its histories are read sequentially.
+Levels are requested before stream decisions and joins. Each live CLI export
+has a 30-second deadline. One-shot reports use the same three-reader limit
+and retain their 120-second export deadline.
+
+Successful histories wait at least `--every`, with additional pacing based on
+twice their last read duration. Joins wait at least 60 seconds. Failures back
+off separately per history from 15 seconds to 120 seconds, with jitter. Only
+due histories are queried. Graph refreshes are separate, at least 30 seconds
+apart, with failure backoff and a 15-second CLI deadline. At most one graph
+request runs alongside the three history exports in this report process.
+
+Per-history `reads.collection` contains the last CLI duration, batch queue
+delay and exported JSON byte count. These are local collector measurements,
+not wire traffic measurements, and require no extra diagnostic requests.
+Stopping live collection cancels active CLI process groups and joins workers
+before saving. One-shot cleanup also cancels workers on interruption. Complete
+output lines received before a deadline/cancellation remain available as partial
+evidence. POSIX uses process groups; Windows uses taskkill for the process tree.
+
+All 29 selected collector tests pass, including admission limits, retry pacing,
+due-history selection, CLI completion and mocked POSIX cancellation. CLI help
+and diff whitespace checks pass. No large live Session, real process-tree
+cancellation or Windows run was tested. Limits are per report process, so
+simultaneous reports or monitors can still add load. Runtime-wide admission,
+explicit remote cancellation, completed-join caching and gossip priority remain
+unfinished. Remote requests already sent expire using existing runtime rules.
+
 ## Silent signal versus absent playback evidence
 
 HTML/JSON reports now classify each speaker reading against overlapping native

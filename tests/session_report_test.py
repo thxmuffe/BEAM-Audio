@@ -2,6 +2,7 @@
 import importlib.util
 from pathlib import Path
 import unittest
+from unittest.mock import patch, Mock
 
 spec = importlib.util.spec_from_file_location("report", Path(__file__).resolve().parents[1] / "scripts/session-report/report.py")
 report = importlib.util.module_from_spec(spec)
@@ -46,7 +47,8 @@ class DeviceTest(unittest.TestCase):
         self.assertGreater(d.retry_at, 0)
         d.add({"levels": levels(1_000_250)})
         self.assertNotIn("levels", d.errors)
-        self.assertEqual(d.retry_at, 0)
+        self.assertGreater(d.retry_at, 0)
+        self.assertEqual(d.retry_at, min(d.next_read.values()))
 
     def test_discarded_history_is_a_loss_only_when_not_read_before(self):
         d = self.device
@@ -218,6 +220,89 @@ class PlaybackEvidenceTest(unittest.TestCase):
         result = report.playback_evidence(samples, decisions, 2000, {})
         self.assertEqual(result["sample_counts"], {"signal_measured": 1, "playback_fault": 1, "unknown": 1})
         self.assertEqual(result["at_range_end"]["reason"], "no_matching_playback_data")
+
+
+class CollectionSchedulingTest(unittest.TestCase):
+    def tearDown(self):
+        report.STOP.clear()
+
+    def test_executor_has_no_backlog_and_busy_devices_are_not_repeated(self):
+        devices = [report.Device(str(i), "S", 0) for i in range(100)]
+        pool, read = Mock(), Mock()
+        for _ in range(10):
+            report.start_read(pool, read, devices, "Inspector", 100)
+        self.assertEqual(pool.submit.call_count, report.MAX_DEVICE_READS)
+        self.assertEqual(sum(d.busy for d in devices), report.MAX_DEVICE_READS)
+        devices[0].busy, devices[0].retry_at = False, 200
+        report.start_read(pool, read, devices, "Inspector", 100)
+        self.assertEqual(pool.submit.call_count, report.MAX_DEVICE_READS + 1)
+        self.assertTrue(devices[3].busy)
+
+    def test_retry_backoff_is_per_history_and_capped(self):
+        d = report.Device("A", "S", 0)
+        with patch.object(report.random, "uniform", return_value=1), patch.object(report.time, "monotonic", return_value=100):
+            d.add({"levels": ([], "timeout")})
+            self.assertEqual(d.next_read["levels"], 115)
+            d.add({"levels": ([], "timeout")})
+            self.assertEqual(d.next_read["levels"], 130)
+            d.add({"streams": streams()})
+            self.assertEqual(d.failures["levels"], 2)
+            self.assertEqual(d.failures["streams"], 0)
+            for _ in range(10):
+                d.add({"levels": ([], "timeout")})
+            self.assertEqual(d.next_read["levels"], 220)
+            d.add({"levels": levels(1000)})
+            self.assertEqual(d.failures["levels"], 0)
+            self.assertEqual(d.next_read["levels"], 110)
+
+    def test_due_histories_only_and_metrics_are_retained(self):
+        d = report.Device("A", "S", 0)
+        d.next_read = {"joins": float("inf"), "streams": float("inf")}
+        with patch.object(report, "cli", return_value=('{"session":"S","samples":[],"more":false}\n', None)) as cli:
+            got = d.read("Inspector", 1000)
+        self.assertEqual(list(got), ["levels"])
+        cli.assert_called_once()
+        d.add(got)
+        self.assertGreater(d.reads["levels"]["collection"]["bytes"], 0)
+        self.assertIn("duration_ms", d.reads["levels"]["collection"])
+
+    def test_successful_join_reads_are_less_frequent_and_slow_reads_are_paced(self):
+        d = report.Device("A", "S", 0)
+        with patch.object(report.random, "uniform", return_value=1), patch.object(report.time, "monotonic", return_value=100):
+            d.read_metrics["levels"] = {"duration_ms": 30000}
+            d.add({"levels": levels(1000), "joins": ([{"history_id":"J", "join_graph":{"observations":[]}}], None)})
+            self.assertEqual(d.next_read["levels"], 160)
+            self.assertEqual(d.next_read["joins"], 160)
+
+    def test_cancellation_prevents_launching_cli(self):
+        report.STOP.set()
+        with patch.object(report.subprocess, "Popen") as launch:
+            self.assertEqual(report.cli("graph"), ("", "cancelled"))
+            launch.assert_not_called()
+
+    def test_completed_cli_preserves_output_and_exit_error(self):
+        process = Mock(returncode=0)
+        process.poll.return_value = 0
+        process.communicate.return_value = ('{"ok":true}\n', '')
+        with patch.object(report.subprocess, "Popen", return_value=process):
+            self.assertEqual(report.cli("graph"), ('{"ok":true}\n', None))
+            process.returncode = 1
+            process.communicate.return_value = ('', 'unavailable')
+            self.assertEqual(report.cli("graph"), ('', 'unavailable'))
+
+    @unittest.skipIf(report.os.name == "nt", "POSIX process group cancellation")
+    def test_cancellation_kills_cli_group_and_retains_complete_lines(self):
+        process = Mock(pid=12345)
+        process.poll.return_value = None
+        def interrupted(**kwargs):
+            if kwargs:
+                report.STOP.set()
+                raise report.subprocess.TimeoutExpired("cli", 0.2)
+            return '{"more":true}\npartial', ''
+        process.communicate.side_effect = interrupted
+        with patch.object(report.subprocess, "Popen", return_value=process), patch.object(report.os, "killpg") as kill:
+            self.assertEqual(report.cli("inspect", "levels"), ('{"more":true}', "cancelled"))
+        kill.assert_called_once_with(12345, report.signal.SIGKILL)
 
 
 if __name__ == "__main__":

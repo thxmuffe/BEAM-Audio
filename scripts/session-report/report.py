@@ -8,7 +8,7 @@
 
 Reads only: `beamaudio graph` and `beamaudio inspect joins|streams|levels`.
 """
-import argparse, heapq, json, os, re, signal, subprocess, sys, tempfile, threading, time, webbrowser
+import argparse, heapq, json, os, random, re, signal, subprocess, sys, tempfile, threading, time, webbrowser
 from bisect import bisect_left, bisect_right
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta
@@ -20,17 +20,39 @@ HERE = Path(__file__).resolve().parent
 CORE = HERE.parents[1]
 
 
+MAX_DEVICE_READS = 3
+STOP = threading.Event()
+
+
 def cli(*args, limit=120):
-    """Return (stdout, error). An error is reported, never treated as no events."""
+    """Return complete output lines even when cancellation or a deadline cuts a read short."""
+    if STOP.is_set():
+        return "", "cancelled"
     launcher = CORE / "scripts/cli" / ("beamaudio.cmd" if os.name == "nt" else "beamaudio")
+    options = {"creationflags": subprocess.CREATE_NEW_PROCESS_GROUP} if os.name == "nt" else {"start_new_session": True}
+    run = subprocess.Popen([launcher, *map(str, args)], stdin=subprocess.DEVNULL,
+                           stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, **options)
+    deadline, error = time.monotonic() + limit, None
     try:
-        run = subprocess.run([launcher, *map(str, args)], stdin=subprocess.DEVNULL,
-                             capture_output=True, text=True, timeout=limit)
-    except subprocess.TimeoutExpired as late:
-        # The pages that did arrive are good; the last line may be cut.
-        out = late.stdout or b""
-        return (out.decode(errors="replace") if isinstance(out, bytes) else out).rpartition("\n")[0], "timed out"
-    return run.stdout, None if run.returncode == 0 else (run.stderr or run.stdout).strip()[:300] or "failed"
+        while not STOP.is_set() and time.monotonic() < deadline:
+            try:
+                out, err = run.communicate(timeout=min(0.2, max(0.001, deadline - time.monotonic())))
+                return out, None if run.returncode == 0 else (err or out).strip()[:300] or "failed"
+            except subprocess.TimeoutExpired:
+                pass
+        error = "cancelled" if STOP.is_set() else "timed out"
+    finally:
+        if error or run.poll() is None:
+            if os.name == "nt":
+                subprocess.run(["taskkill", "/PID", str(run.pid), "/T", "/F"],
+                               capture_output=True, timeout=5)
+            else:
+                try:
+                    os.killpg(run.pid, signal.SIGKILL)
+                except ProcessLookupError:
+                    pass
+        out, _ = run.communicate()
+    return out.rpartition("\n")[0], error
 
 
 def pages(out):
@@ -150,12 +172,17 @@ class Device:
         self.errors, self.rolled = {kind: "not read yet" for kind in ("joins", "streams", "levels")}, set()
         self.busy, self.retry_at = False, 0
         self.reads = {}
+        self.next_read, self.failures, self.read_metrics = {}, {}, {}
+        self.interval = 10
         self.continuity = {}
 
     def read(self, via, end, limit=120):
         """Return what was read; the caller adds it, so a page never shows half of it."""
         since, found = dict(self.since), {}
-        for kind in ("joins", "streams", "levels"):
+        for kind in ("levels", "streams", "joins"):
+            if STOP.is_set() or self.next_read.get(kind, 0) > time.monotonic():
+                continue
+            began = time.monotonic()
             extra = ["--from-ms", self.level_from, "--to-ms", max(end, self.level_from)] if kind == "levels" else \
                     ["--since-ms", since[kind]]
             out, error = cli("inspect", kind, "--devicename", via, "--deviceid", self.id, *extra, limit=limit)
@@ -166,6 +193,9 @@ class Device:
             # Events arrive newest first and may stop, with more left, once they are old enough.
             if not error and (not got or got[-1].get("more") and (kind == "levels" or not self.reached(got, kind))):
                 error = "incomplete export"
+            self.read_metrics[kind] = {"duration_ms": round((time.monotonic() - began) * 1000),
+                                       "bytes": len(out.encode("utf-8")),
+                                       "queue_ms": getattr(self, "queue_ms", 0)}
             found[kind] = got, error
         return found
 
@@ -257,6 +287,17 @@ class Device:
                 self.reads[kind]["last_success_pages"] = self.reads[kind]["pages"]
             else:
                 self.reads[kind]["last_success_pages"] = previous.get("last_success_pages", [])
+            metrics = self.read_metrics.pop(kind, {})
+            self.reads[kind]["collection"] = metrics
+            self.failures[kind] = self.failures.get(kind, 0) + 1 if error else 0
+            delay = min(120, 15 * 2 ** min(self.failures[kind] - 1, 3)) if error else \
+                    max(self.interval, 60 if kind == "joins" else 0,
+                        min(120, 2 * metrics.get("duration_ms", 0) / 1000))
+            delay *= random.uniform(1, 1.2)
+            if error:
+                delay = min(120, delay)
+            self.next_read[kind] = time.monotonic() + delay
+            self.reads[kind]["next_read_in_ms"] = round(delay * 1000)
             self.errors.pop(kind, None)
             if error:
                 self.errors[kind] = error
@@ -281,7 +322,7 @@ class Device:
                 self.events[kind].update({key: o for key, o in rows.items() if o["session"] == self.session})
                 if rows and not error and not reset:
                     self.since[kind] = max(self.since[kind], max(o["at_ms"] for o in rows.values()) - OVERLAP_MS)
-        self.retry_at = time.time() + 60 if len(self.errors) == 3 else 0
+        self.retry_at = min(self.next_read.get(k, 0) for k in ("joins", "streams", "levels"))
 
     def view(self, start, end):
         def ordered(kind):
@@ -309,7 +350,7 @@ class Collection:
         via = self.via or local_device()
         if not via:
             return "No running local Device is in a Session. Start one, or supply --devicename."
-        out, error = cli("graph", "--devicename", via, "--wait", 6)
+        out, error = cli("graph", "--devicename", via, "--wait", 6, limit=15)
         if error:
             return f"Could not collect the Session graph: {error}"
         graph = json.loads(out)
@@ -395,21 +436,41 @@ def serve(found, port, lock):
     return f"http://127.0.0.1:{server.server_port}/"
 
 
+def start_read(pool, read, devices, origin, now):
+    """Called under the collector lock. Never submit work behind occupied workers."""
+    ready = sorted((d for d in devices if not d.busy and d.retry_at <= now),
+                   key=lambda d: d.retry_at)
+    if sum(d.busy for d in devices) >= MAX_DEVICE_READS or not ready:
+        return False
+    device = ready[0]
+    device.busy = True
+    device.queued_at = time.monotonic()
+    pool.submit(read, device, origin, int(time.time() * 1000))
+    return True
+
+
 def live(found, port, every, folder):
     """Read what is new from every Device until stopped, then save it all."""
-    lock, pool, address = threading.Lock(), ThreadPoolExecutor(16), None
+    lock, pool, address = threading.Lock(), ThreadPoolExecutor(MAX_DEVICE_READS), None
+    next_graph, next_launch = time.monotonic() + max(30, every), 0
+    graph_failures = 0
 
     def read(device, via, end):
         try:
-            got = device.read(via, end, 120 if device.errors else 30)
+            device.interval = every
+            device.queue_ms = round((time.monotonic() - device.queued_at) * 1000)
+            got = device.read(via, end, 30)
             with lock:
                 device.add(got)
                 if len(device.errors) < 3:
                     found.end = max(found.end, end)
         except Exception as fault:  # one Device's strange answer must not end its collection unseen
+            with lock:
+                device.add({k: ([], str(fault)[:300]) for k in ("joins", "streams", "levels")})
             print(f"{found.names[device.id]}: {fault!r}", file=sys.stderr, flush=True)
         finally:
-            device.busy = False
+            with lock:
+                device.busy = False
 
     def stop(*_):
         raise KeyboardInterrupt
@@ -418,38 +479,42 @@ def live(found, port, every, folder):
             signal.signal(getattr(signal, name), stop)
     try:
         while True:
-            began = time.time()
-            if address and found.trouble:
-                print(found.trouble, file=sys.stderr, flush=True)
-            # A slow Device holds up only itself: it is asked again when its read ends.
-            for device in list(found.devices.values()):
-                if not device.busy and device.retry_at <= began:
-                    device.busy = True
-                    pool.submit(read, device, found.origin, int(began * 1000))
+            began = time.monotonic()
+            # Keep the executor queue empty. At most three Devices and one graph
+            # request share this origin, with one new Device started per second.
+            with lock:
+                devices = list(found.devices.values())
+                if began >= next_launch and start_read(pool, read, devices, found.origin, began):
+                    next_launch = began + 1
             if not address:
-                while any(d.busy for d in found.devices.values()) and time.time() < began + 30:
-                    time.sleep(0.2)
                 address = serve(found, port, lock)
                 print(f"Collecting from {len(found.devices)} Devices. Reload {address} for newer readings. "
                       "Ctrl-C stops and saves the report.", flush=True)
                 webbrowser.open(address)
-            fresh = Collection(found.via, found.start)
-            fresh.session, fresh.devices, fresh.names = found.session, dict(found.devices), dict(found.names)
-            trouble = fresh.look()
-            with lock:
-                found.trouble = trouble
-                if not trouble:
-                    found.graph, found.origin, found.devices, found.names = fresh.graph, fresh.origin, fresh.devices, fresh.names
-                    found.graph_received_at_ms = fresh.graph_received_at_ms
-            time.sleep(max(0, began + every - time.time()))
+            if began >= next_graph:
+                fresh = Collection(found.via, found.start)
+                fresh.session, fresh.devices, fresh.names = found.session, dict(found.devices), dict(found.names)
+                trouble = fresh.look()
+                with lock:
+                    found.trouble = trouble
+                    if not trouble:
+                        found.graph, found.origin, found.devices, found.names = fresh.graph, fresh.origin, fresh.devices, fresh.names
+                        found.graph_received_at_ms = fresh.graph_received_at_ms
+                graph_failures = graph_failures + 1 if trouble else 0
+                pause = max(30, every, min(120, 30 * 2 ** min(graph_failures, 2)))
+                next_graph = time.monotonic() + random.uniform(1, 1.2) * pause
+            time.sleep(0.2)
     except KeyboardInterrupt:
+        pass
+    finally:
+        STOP.set()
         for name in ("SIGINT", "SIGTERM", "SIGHUP"):
             if hasattr(signal, name):
                 signal.signal(getattr(signal, name), signal.SIG_IGN)
+        pool.shutdown(wait=True, cancel_futures=True)
         with lock:
             if found.end > found.start:
                 save(found.data(), folder)
-        os._exit(0)  # reads still under way are not waited for
 
 
 def local_device():
@@ -476,6 +541,7 @@ def summary(via, start, end, device):
 
 
 def main():
+    STOP.clear()
     parser = argparse.ArgumentParser(prog="beamaudio report", description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--last", type=duration, default=900, help="range ending now (default 15m)")
     parser.add_argument("--from", dest="start", type=clock, help="local HH:MM[:SS] or ISO time")
@@ -487,10 +553,12 @@ def main():
     parser.add_argument("--deviceid", default="", metavar="ID", help="with --summary: read only this Device (a unique start of its ID)")
     parser.add_argument("--ui", action="store_true",
                         help="keep collecting and show the page in the browser; reload it for newer readings")
-    parser.add_argument("--every", type=duration, default=10, help="with --ui: how often to collect (default 10s)")
+    parser.add_argument("--every", type=duration, default=10, help="with --ui: minimum successful-read interval (default 10s; joins at least 60s)")
     parser.add_argument("--port", type=int, default=8700, help="with --ui: the page's port (default 8700, else any free one)")
     words = sys.argv[1:]
     args = parser.parse_args(words[1:] if words[:1] == ["report"] else words)  # beamaudio.cmd passes the word on
+    if args.every <= 0:
+        parser.error("--every must be greater than zero")
     if args.ui and (args.end or args.open):
         parser.error("--ui collects until stopped and opens the page itself: leave out --to and --open")
     if args.summary and (args.ui or args.open) or args.deviceid and not args.summary:
@@ -513,11 +581,15 @@ def main():
     print(f"Collecting {len(found.devices)} Devices...", file=sys.stderr)
     found.end = end
     devices = list(found.devices.values())
-    with ThreadPoolExecutor(6) as pool:
+    pool = ThreadPoolExecutor(MAX_DEVICE_READS)
+    try:
         for device, got in zip(devices, pool.map(lambda d: d.read(found.origin, end), devices)):
             device.add(got)
             for kind, message in device.errors.items():
                 print(f"  {found.names[device.id]}: {kind}: {message}", file=sys.stderr)
+    finally:
+        STOP.set()
+        pool.shutdown(wait=True, cancel_futures=True)
     report = save(found.data(), args.out)
     if args.open:
         webbrowser.open(report.as_uri())

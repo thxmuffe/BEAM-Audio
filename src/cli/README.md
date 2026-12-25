@@ -1240,6 +1240,21 @@ is never silence. The coverage table shows evidence at the report range's end,
 which becomes unknown after 2500 ms without a level reading or after a failed
 levels/streams refresh. JSON preserves historical sample counts separately.
 Sample counts do not establish duration, complete coverage or audible output.
+
+Reports use up to three concurrent history readers. Live collection starts at
+most one Device per second, with no queued batches and one batch per Device.
+`--every` is a minimum successful-read interval, with jitter and extra pacing
+for slow reads. Join history is refreshed at most once per minute; failures
+back off per history up to 120 seconds. Graph discovery runs separately at
+least 30 seconds apart. Consequently a large Session takes longer to cover;
+the coverage times show this delay. Limits apply separately to each report
+process, and do not limit another report or monitor.
+
+Live exports have a 30-second deadline, and one-shot exports retain a 120-second
+deadline. Stopping collection cancels active CLI processes. Already-sent remote
+requests expire through the runtime's existing timeout handling. JSON
+`reads.collection` records exported byte count, CLI duration and batch queue
+delay, all measured locally. These byte counts do not include wire overhead.
 Any BEAM Audio product can be measured. Needs Python 3.
 
 `--summary` prints a few kB of JSON instead and saves nothing: for an AI or a script.
