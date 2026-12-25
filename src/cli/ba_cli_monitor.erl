@@ -359,61 +359,67 @@ render_session(Data,Color,Width,Layout,Details) ->
         || R <- lists:sublist([R || R <- Rows,not maps:get(<<"local">>,R,false)],16)],
     Spacer=case LocalRows of [] -> [];_ -> "\n" end,
     Rule=paint("90",lists:duplicate(Width,$-),Color),
-    [paint("1",fit(Name,Width),Color),"\nBEAM Audio ",safe(maps:get(<<"version">>,Data,<<"unknown">>)),"\nResponse time: ",Response,"\n",Error,graph_lines(Data),
-     session_activity(Session,Color),"\n",case Color of true -> " ";false -> [] end,table_header(Layout,Color),"\n",Rule,"\n",
+    [paint("1",fit(Name,max(1,Width-45)),Color),"  Response time: ",Response,
+     session_activity(Session,Color),"\n",Error,graph_lines(Data),
+     case Color of true -> " ";false -> [] end,table_header(Layout,Color),"\n",Rule,"\n",
      LocalRows,Spacer,OtherRows,recent_lines(Data,Width,Color)].
 
 graph_lines(#{<<"graph_scope">> := <<"session">>,<<"graph_stats">> := #{<<"neighbour_connections">> := Links,
         <<"stream_connections">> := Streams,<<"open_streams">> := Open,<<"held_streams">> := Held}=Stats,
         <<"graph_coverage">> := #{<<"reported">> := Reported,<<"missing">> := Missing}}=Data) ->
-    ["Session graph  Links ",integer_to_list(Links)," | Streams ",integer_to_list(Streams),
-     " | Open ",integer_to_list(Open)," | Held ",integer_to_list(Held),"\n",
-     "Graph readings ",integer_to_list(Reported)," | Missing ",integer_to_list(length(Missing)),"\n",
-     build_lines(Data),
-     path_lines(Stats),rating_lines(Stats),kind_lines(Stats)];
+    ["Links ",integer_to_list(Links)," | Streams ",integer_to_list(Streams),
+     " | Open ",integer_to_list(Open)," | Held ",integer_to_list(Held)," | Reports ",integer_to_list(Reported)," | Missing ",integer_to_list(length(Missing)),"\n",
+     missing_lines(Data),
+     path_lines(Stats),rating_lines(Stats),"\n",kind_lines(Stats)];
 graph_lines(#{<<"graph_scope">> := <<"session">>,<<"graph_stats">> := null}) -> "Session graph unavailable\n";
 graph_lines(#{<<"graph_stats">> := #{<<"neighbour_connections">> := Links,<<"observed_open_streams">> := Streams,
         <<"observed_held_streams">> := Held}=Stats}) ->
     ["Local graph  Links ",integer_to_list(Links)," | Open streams ",integer_to_list(Streams),
-     " | Held ",integer_to_list(Held),"\n",path_lines(Stats)];
+     " | Held ",integer_to_list(Held),"\n",path_lines(Stats),"\n"];
 graph_lines(#{<<"state">> := <<"authorized">>,<<"graph_stats">> := null}) -> "Local graph unavailable\n";
 graph_lines(_) -> [].
 
-%% Which builds the Devices run, and what is known of those that did not report.
-build_lines(#{<<"graph">> := #{<<"devices">> := Devices}=Graph}) ->
+missing_lines(#{<<"graph">> := Graph}) ->
     Label=fun(Id) -> safe(maps:get(Id,maps:get(<<"names">>,Graph,#{}),binary:part(Id,0,min(8,byte_size(Id))))) end,
-    Versions=maps:groups_from_list(fun({_,V}) -> V end,fun({Id,_}) -> Id end,
-        [{Id,maps:get(<<"version">>,maps:get(<<"build">>,D,#{}),<<"unknown">>)} || {Id,D} <- lists:sort(maps:to_list(Devices))]),
     Age=fun(null) -> "never"; (S) -> [integer_to_list(S)," s ago"] end,
-    [case maps:to_list(Versions) of
-         [] -> [];
-         [{V,_}] -> ["Build  ",V,"\n"];
-         Several -> [["Build  ",V,": ",lists:join(", ",[Label(Id) || Id <- Ids]),"\n"] || {V,Ids} <- Several]
-     end,
-     [["No report  ",Label(Id),": connection heard ",Age(C),", messages ",Age(M),"\n"]
-      || {Id,#{<<"connection_s">> := C,<<"messages_s">> := M}} <- lists:sort(maps:to_list(maps:get(<<"silent">>,maps:get(<<"coverage">>,Graph,#{}),#{})))]];
-build_lines(_) -> [].
+    [["No report  ",Label(Id),": connection heard ",Age(C),", messages ",Age(M),"\n"]
+      || {Id,#{<<"connection_s">> := C,<<"messages_s">> := M}} <- lists:sort(maps:to_list(maps:get(<<"silent">>,maps:get(<<"coverage">>,Graph,#{}),#{})))];
+missing_lines(_) -> [].
 
 %% How many Devices rate poor, and how many were rated at all.
 rating_lines(#{<<"ratings">> := Ratings}) when map_size(Ratings)>0 ->
-    Line=fun(Name,Kind,Bad,Worst) ->
+    Count=fun(Kind,Worst) ->
         Counts=maps:get(Kind,Ratings,#{}),
-        [Name,Bad,integer_to_list(maps:get(Worst,Counts,0)),"/",integer_to_list(lists:sum(maps:values(Counts)))] end,
-    ["Ratings      ",Line("Delay",<<"delay">>," slow ",<<"slow">>)," | ",Line("Availability",<<"availability">>," busy ",<<"busy">>),"\n"];
+        [integer_to_list(maps:get(Worst,Counts,0)),"/",integer_to_list(lists:sum(maps:values(Counts)))] end,
+    [" | Slow ",Count(<<"delay">>,<<"slow">>)," | Busy ",Count(<<"availability">>,<<"busy">>)];
 rating_lines(_) -> [].
 
 %% The five topic families with the most gossip bytes, with what happened to them.
 kind_lines(#{<<"gossip_kinds">> := Kinds}) ->
     Size=fun(Actions) -> lists:sum([B || [_,B] <- maps:values(Actions)]) end,
     Top=lists:sublist(lists:reverse(lists:sort([{Size(A),F,A} || {F,A} <- maps:to_list(Kinds)])),5),
-    [["Gossip ",F," ",integer_to_list(Bytes)," B  ",
-      lists:join(" · ",[[Action," ",integer_to_list(N)] || {Action,[N,_]} <- lists:sort(maps:to_list(A))]),"\n"]
-     || {Bytes,F,A} <- Top];
+    Keys=[<<"duplicate">>,<<"forwarded">>,<<"greeting">>,<<"published">>,<<"received">>],
+    Row=fun(Topic,Bytes,Cells) ->
+        [pad(Topic,16),string:pad(Bytes,11,leading),
+         [[" ",string:pad(C,8,leading)] || C <- Cells],"\n"] end,
+    Count=fun(A,K) -> case maps:find(K,A) of {ok,[N,_]} -> integer_to_list(N); error -> "-" end end,
+    case Top of
+        [] -> [];
+        _ -> [Row("Gossip","Bytes",["Dup","Fwd","Greeting","Pub","Recv"]),
+              [begin
+                   Extra=maps:without(Keys,A),
+                   Cells=case map_size(Extra) of
+                       0 -> [Count(A,K) || K <- Keys];
+                       _ -> [lists:join(" ",[[K,"=",integer_to_list(N)] || {K,[N,_]} <- lists:sort(maps:to_list(A))])]
+                   end,
+                   Row(safe(F),integer_to_list(Bytes),Cells)
+               end || {Bytes,F,A} <- Top]]
+    end;
 kind_lines(_) -> [].
 
 path_lines(Stats) ->
-    ["Path nodes   Neighbours ",path_range(maps:get(<<"neighbour_path_nodes">>,Stats,null)),
-     " | Active streams ",path_range(maps:get(<<"active_stream_path_nodes">>,Stats,null)),"\n"].
+    ["Path nodes  Neighbours ",path_range(maps:get(<<"neighbour_path_nodes">>,Stats,null)),
+     " | Active streams ",path_range(maps:get(<<"active_stream_path_nodes">>,Stats,null))].
 
 path_range(#{<<"min">> := Min,<<"max">> := Max}) ->
     [integer_to_list(Min),"-",integer_to_list(Max)];
@@ -441,9 +447,9 @@ gossip_stats_line(#{<<"gossip_stats">> := #{<<"received">> := Total,<<"last_seco
     [fit(Text,Width),"\n"];
 gossip_stats_line(_,_) -> [].
 
-session_activity(#{<<"activity">> := <<"on_air">>},Color) -> [paint("31","On air",Color),"\n"];
-session_activity(#{<<"activity">> := <<"quiet">>},Color) -> [paint("90","Quiet",Color),"\n"];
-session_activity(#{<<"activity">> := <<"empty">>},Color) -> [paint("90","Empty",Color),"\n"];
+session_activity(#{<<"activity">> := <<"on_air">>},Color) -> ["  ",paint("31","On air",Color)];
+session_activity(#{<<"activity">> := <<"quiet">>},Color) -> ["  ",paint("90","Quiet",Color)];
+session_activity(#{<<"activity">> := <<"empty">>},Color) -> ["  ",paint("90","Empty",Color)];
 session_activity(_,_) -> [].
 
 snapshot_link(Path) ->

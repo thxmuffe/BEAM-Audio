@@ -4,6 +4,19 @@ Local platform builds now record source fingerprints. Session reports default
 to temporary storage. Azure placement tests cover quota and memory limits.
 Full platform builds and live VM placement remain unverified.
 
+## A Device leaving the air no longer turns the next one up — 2026-12-25
+
+- The Mac app was on air at 19 % and quit; Mac Web went on air seven seconds later. One iPhone played
+  it at 100 % for four seconds, until a knob was turned; the other iPhone played it at 19 %.
+- A closing capture loses its knob a moment before its stream ends, and the sender then reported
+  100 %. A listener that caught that report took it for a turned knob, and kept it for the next stream.
+- The sender now keeps the last volume it knew, and a Mac reads its knob before the first packet
+  leaves. A change heard in a stream counts for 3 seconds unless `ba_session_volume` confirms it.
+- Checked: the fault appeared in `session-volume-integration.py` once its simulated sound card took as
+  long to close as a real one may (300 ms); with the fix, no listener left the set volume in three handovers.
+- Not yet tried on real Devices. All need the new runtime and engine: the Device on air for the cause, the
+  listeners so that no single report can do this again.
+
 ## Two Devices on one output count its knob once — 2026-12-25
 
 - With the Mac on air at 19 %, Mac Web played about 24 dB quieter than the Mac app, through the same

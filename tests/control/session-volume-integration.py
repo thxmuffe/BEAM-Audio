@@ -68,14 +68,31 @@ def main():
     def played(name):
         """The volume in percent at which name plays each stream now."""
         now = int(time.time() * 1000)
+        latest = {r["details"]["ssrc"]: r["details"].get("volume_pct") for r in rows(name) if r["playback"]["to_ms"] > now - 4000}
+        return sorted(latest.values(), key=str)
+
+    def handover():
+        """One Device leaves the air and another takes over. Nobody hears any other volume than their knob."""
+        call("d0", "grant_privilege", device=ids["web"], privilege="on_air")
+        until("web may go on air", lambda: "on_air" in call("web", "snapshot")["session"]["privileges"])
+        run("control", "--devicename", "d0", "--onair", "true", "--timeout", "60s")
+        until("both play d0", lambda: played("d2") == [60] and played("d1") == [60])
+        time.sleep(6)  # from now on a change in the stream counts as a turned knob
+        heard = []
+        for before, after in (("d0", "web"), ("web", "d0"), ("d0", "web")):
+            began = int(time.time() * 1000)
+            run("control", "--devicename", before, "--onair", "false", "--timeout", "60s")
+            run("control", "--devicename", after, "--onair", "true", "--timeout", "60s")
+            time.sleep(8)
+            heard.append({n: sorted({r["details"].get("volume_pct") for r in rows(n) if r["playback"]["to_ms"] > began + 500})
+                          for n in ("d1", "d2")})
+        assert all(volumes == [60] for h in heard for volumes in h.values()), heard
+        print("PASS: in three handovers nobody heard any other volume", flush=True)
+
+    def rows(name):
         lines = subprocess.run([str(CLI), "inspect", "streams", "--deviceid", ids[name], "--devicename", name], cwd=ROOT,
                                env=env, capture_output=True, text=True, timeout=60).stdout.splitlines()
-        rows = {}
-        for line in lines:
-            for row in events(json.loads(line)):
-                if row["action"] == "playback" and row["playback"]["to_ms"] > now - 4000:
-                    rows[row["details"]["ssrc"]] = row["details"].get("volume_pct")
-        return sorted(rows.values(), key=str)
+        return [r for line in lines for r in events(json.loads(line)) if r["action"] == "playback"]
 
     def events(value):
         if isinstance(value, dict) and "action" in value:
@@ -151,6 +168,7 @@ def main():
         time.sleep(3)
         assert set(sweep_levels()) == set(NAMES) and warned("only 8%"), warned("volume")
         print("PASS: a Device at 8% took part and warned in Chat", flush=True)
+        handover()
     finally:
         subprocess.run([str(CLI), "kill", "device", "--all", "--yes"], cwd=ROOT, env=env, capture_output=True, timeout=60)
         reception.terminate()

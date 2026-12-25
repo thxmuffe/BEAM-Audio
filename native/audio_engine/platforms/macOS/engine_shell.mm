@@ -326,6 +326,7 @@ class MacShell final : public ba::Shell {
     static uint32_t start_system(Capture &c) {
         const AudioObjectID out = property<AudioObjectID>(kAudioObjectSystemObject, kAudioHardwarePropertyDefaultOutputDevice);
         c.tapped_output = out;
+        volume_changed(out, 0, nullptr, &c);  // known before the first packet leaves
         NSString *uid = CFBridgingRelease(property<CFStringRef>(out, kAudioDevicePropertyDeviceUID));
         CATapDescription *description = [[CATapDescription alloc] initExcludingProcesses:engine_processes() andDeviceUID:uid withStream:0];
         description.name = @"BEAM Audio engine capture";

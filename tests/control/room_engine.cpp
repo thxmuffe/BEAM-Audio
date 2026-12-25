@@ -55,7 +55,11 @@ struct Room : ba::Shell {
         else slot = n, ba_engine_capture_volume(n, knob);
         return Rate;
     }
-    void stop_capture(int n) override { n == ba::MeasurementSlot ? measuring.store(false) : slot.store(-1); }
+    void stop_capture(int n) override {
+        if (n == ba::MeasurementSlot) return measuring.store(false);
+        slot.store(-1);
+        std::this_thread::sleep_for(std::chrono::milliseconds(300));  // as long as a Mac may take
+    }
     uint32_t start_output() override {
         running = true;
         thread = std::thread([this] {

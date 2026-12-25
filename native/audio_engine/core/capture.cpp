@@ -105,9 +105,10 @@ Sender::~Sender() {
 }
 
 void Sender::drain(CaptureRing &ring, const Clock &clock, float volume) {
-    // Listeners play a knob nobody can read as full.
+    // Listeners play a knob that was never read as full. One that cannot be read
+    // any more has not moved: a closing capture loses it before its stream ends.
     knob_.store(volume, std::memory_order_relaxed);
-    volume = volume < 0 ? 1.0f : volume;
+    if (volume < 0) volume = volume_.load(std::memory_order_relaxed);
     if (volume_.exchange(volume, std::memory_order_relaxed) != volume) report_due_ = true;
     const uint32_t rate = rate_.load(std::memory_order_acquire);
     if (!rate) return ring.discard();

@@ -196,7 +196,7 @@ struct Engine {
     // Alignment relative to this Session's reference, after hardware correction.
     std::atomic<int64_t> alignment_ns{0};
     // One volume for every stream (Receiver::follow_volume); negative: each its own.
-    std::atomic<float> session_volume{-1};
+    SessionVolume session_volume;
     int64_t playback_correction() const {
         return device.output_correction_ns.load(std::memory_order_relaxed) + alignment_ns.load(std::memory_order_relaxed);
     }
@@ -499,7 +499,7 @@ struct Engine {
         if (op == "session_volume") {
             const float volume = c.at("volume").get<float>();
             if (!(volume >= -1 && volume <= 1)) fail("invalid Session volume");
-            session_volume.store(volume, std::memory_order_relaxed);  // heard from the next reports
+            session_volume.set(volume, c.value("own", false));  // heard from the next reports
             return {{"volume", volume}};
         }
         if (op == "clock_map") {

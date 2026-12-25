@@ -23,6 +23,23 @@ struct DuplicateObservation {
     bool first_timely = false;
 };
 
+// One volume for every stream. set: what the Session agreed (ba_session_volume),
+// negative when nobody has set one; own: this Device already plays through the
+// knob that set it. moved: a sender's knob just moved, heard at once in its
+// report. That counts only until the Session has had time to say the same, so
+// one wrong report cannot stay in force.
+class SessionVolume {
+public:
+    void set(float volume, bool own) { own_ = own, set_ = volume, until_ns_ = 0; }
+    void moved(float volume, int64_t now) { live_ = volume, until_ns_ = now + 3'000'000'000; }
+    float at(int64_t now) const { return !own_ && now < until_ns_ ? live_ : set_; }
+
+private:
+    std::atomic<float> set_{-1}, live_{-1};
+    std::atomic<bool> own_{false};
+    std::atomic<int64_t> until_ns_{0};
+};
+
 class Receiver {
    public:
     Receiver(const json &command, const Clock &clock);
@@ -59,7 +76,7 @@ class Receiver {
     bool receive_report(const uint8_t *wire, int size, ConnId from);
     // Packet thread, after each report. One volume for every stream: a sender
     // that moves its knob sets it for all of them. Negative: nobody has.
-    void follow_volume(std::atomic<float> &session);
+    void follow_volume(SessionVolume &session);
     // Packet thread: ask the sender again for packets still missing.
     void send_nacks(Ice &ice);
     // Packet thread: every 250 ms, ask the sender for its clocks (net.h).

@@ -100,11 +100,11 @@ heard(_,_,Standing,S) -> {not Standing(),S}.
 %% Tells the engine once per change.
 mix(#{sent := Sent}=S) ->
     V=case current() of
-        none -> -1.0;
-        {Author,Percent} -> case own_knob(Author) of true -> 1.0;false -> Percent/100 end
+        none -> {-1.0,false};
+        {Author,Percent} -> case own_knob(Author) of true -> {1.0,true};false -> {Percent/100,false} end
     end,
     case ba_session_scope:whereis(ba_audio_engine) of
         undefined -> S#{sent := none};
         Engine when Sent=:={Engine,V} -> S;
-        Engine -> gen_server:cast(Engine,{session_volume,V}),S#{sent := {Engine,V}}
+        Engine -> {Volume,Own}=V,gen_server:cast(Engine,{session_volume,Volume,Own}),S#{sent := {Engine,V}}
     end.

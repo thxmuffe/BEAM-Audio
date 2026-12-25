@@ -20,13 +20,13 @@ render_session_graph_totals_and_four_gossip_lines_test() ->
         <<"graph_stats">> => #{<<"neighbour_connections">> => 3,<<"stream_connections">> => 3,<<"open_streams">> => 2,
             <<"held_streams">> => 1,<<"neighbour_path_nodes">> => #{<<"min">> => 2,<<"max">> => 4}}},
     Text=iolist_to_binary(ba_cli_monitor:render(View)),
-    ?assertMatch({match,_},re:run(Text,<<"Session graph  Links 3 \\| Streams 3 \\| Open 2 \\| Held 1">>)),
-    ?assertMatch({match,_},re:run(Text,<<"Path nodes   Neighbours 2-4">>)),
+    ?assertMatch({match,_},re:run(Text,<<"Links 3 \\| Streams 3 \\| Open 2 \\| Held 1">>)),
+    ?assertMatch({match,_},re:run(Text,<<"Path nodes  Neighbours 2-4">>)),
     ?assertNotEqual(nomatch,binary:match(Text,
         <<"\n\nGossip  12 unique | 5 in last 1 s | 2 rejected | sent 30 recv 45\none\ntwo\nthree\nfour\n">>)),
     ?assertEqual(nomatch,binary:match(Text,<<"older">>)).
 
-session_graph_names_builds_and_silent_devices_test() ->
+session_graph_hides_builds_and_names_silent_devices_test() ->
     Stats=#{<<"neighbour_connections">> => 1,<<"stream_connections">> => 0,<<"open_streams">> => 0,<<"held_streams">> => 0},
     Coverage=#{<<"reported">> => 2,<<"missing">> => [<<"c">>],<<"silent">> => #{<<"c">> => #{<<"connection_s">> => 2,<<"messages_s">> => null}}},
     Out=fun(Devices) -> iolist_to_binary(ba_cli_monitor:render(#{<<"session">> => #{},<<"state">> => <<"authorized">>,<<"devices">> => [],
@@ -34,8 +34,8 @@ session_graph_names_builds_and_silent_devices_test() ->
         <<"graph">> => #{<<"names">> => #{<<"a">> => <<"Mac">>,<<"c">> => <<"ThinkPad">>},<<"coverage">> => Coverage,<<"devices">> => Devices}})) end,
     New=#{<<"build">> => #{<<"version">> => <<"dc070bd">>,<<"started_s">> => 1}},
     Mixed=Out(#{<<"a">> => New,<<"b">> => #{}}),
-    ?assertNotEqual(nomatch,binary:match(Mixed,<<"Build  dc070bd: Mac\nBuild  unknown: b\nNo report  ThinkPad: connection heard 2 s ago, messages never\n">>)),
-    ?assertNotEqual(nomatch,binary:match(Out(#{<<"a">> => New,<<"b">> => New}),<<"Build  dc070bd\n">>)).
+    ?assertNotEqual(nomatch,binary:match(Mixed,<<"No report  ThinkPad: connection heard 2 s ago, messages never\n">>)),
+    ?assertEqual(nomatch,binary:match(Mixed,<<"dc070bd">>)).
 
 errors_in_gossip_are_red_test() ->
     View=#{<<"session">> => #{},<<"state">> => <<"authorized">>,<<"devices">> => [],
@@ -57,8 +57,8 @@ session_graph_lists_the_busiest_gossip_kinds_test() ->
     View=#{<<"session">> => #{},<<"state">> => <<"authorized">>,<<"devices">> => [],<<"graph_scope">> => <<"session">>,
            <<"graph_stats">> => Stats,<<"graph_coverage">> => #{<<"reported">> => 3,<<"missing">> => []}},
     Out=iolist_to_binary(ba_cli_monitor:render(View#{<<"recent_gossip">> => []})),
-    ?assertMatch({match,_},re:run(Out,<<"Gossip response 1100 B  duplicate 9 · published 2\n">>)),
-    ?assertMatch({match,_},re:run(Out,<<"Gossip kept 300 B  received 3\n">>)).
+    ?assertMatch({match,_},re:run(Out,<<"Gossip +Bytes +Dup +Fwd +Greeting +Pub +Recv\nresponse +1100 +9 +- +- +2 +-\n">>)),
+    ?assertMatch({match,_},re:run(Out,<<"kept +300 +- +- +- +- +3\n">>)).
 
 session_graph_says_how_many_devices_rate_slow_or_busy_test() ->
     Stats=#{<<"neighbour_connections">> => 4,<<"stream_connections">> => 0,<<"open_streams">> => 0,<<"held_streams">> => 0,
@@ -66,7 +66,7 @@ session_graph_says_how_many_devices_rate_slow_or_busy_test() ->
     View=#{<<"session">> => #{},<<"state">> => <<"authorized">>,<<"devices">> => [],<<"graph_scope">> => <<"session">>,
            <<"graph_stats">> => Stats,<<"graph_coverage">> => #{<<"reported">> => 7,<<"missing">> => []}},
     Out=iolist_to_binary(ba_cli_monitor:render(View#{<<"recent_gossip">> => []})),
-    ?assertMatch({match,_},re:run(Out,<<"Ratings      Delay slow 2/7 \\| Availability busy 0/7\n">>)).
+    ?assertMatch({match,_},re:run(Out,<<"Slow 2/7 \\| Busy 0/7\n">>)).
 
 silent_monitor_uses_broadcaster_report_test() ->
     Session=#{state => authorized,activity => quiet},
@@ -88,7 +88,7 @@ render_keeps_clock_details_out_of_the_console_test() ->
     Clock=#{<<"state">> => <<"synchronized">>,<<"utc_time_ns">> => 1794941608123456789,<<"age_ns">> => 12000000000,
         <<"source">> => <<"ntp">>,<<"reference">> => <<"ntp.metas.ch">>,<<"last_error">> => null},
     Text=iolist_to_binary(ba_cli_monitor:render(View#{<<"clock">> => Clock})),
-    ?assertMatch({match,_},re:run(Text,<<"^BEAM-Audio Monitor running\n\nTogether\nBEAM Audio 0\\.605 \\(6ea427a\\)\nResponse time: N/A\nQuiet\n\n"
+    ?assertMatch({match,_},re:run(Text,<<"^BEAM-Audio Monitor running\n\nTogether  Response time: N/A  Quiet\n"
         "Device +Status +ID +Mic +Speaker +Vol +Output +On air +Delay\n-+\n$">>)),
     Green=unicode:characters_to_binary(ba_cli_monitor:render(View,true)),
     ?assertNotEqual(nomatch,binary:match(Green,<<27,"[90mQuiet",27,"[0m">>)),
@@ -209,7 +209,7 @@ render_devices_in_app_order_and_opt_in_color_test() ->
     ?assertEqual(1,length(binary:matches(Plain,Name))),
     ?assertEqual(1,length(binary:matches(Plain,binary:part(Id,0,12)))),
     ?assertEqual(1,length(binary:matches(Plain,binary:part(Other,0,12)))),
-    [_,Table]=binary:split(Plain,<<"On air\n\n">>),
+    [_,Table]=binary:split(Plain,<<"On air\n">>),
     [Header,_Rule,First,Second,<<>>]=binary:split(Table,<<"\n">>,[global]),
     ?assertEqual({0,byte_size(Name)},binary:match(First,Name)),
     ?assertMatch({match,_},re:run(First,<<"Connected +AAAAAAAAAAAA +live +playing +- +- +ON AIR +-$">>)),

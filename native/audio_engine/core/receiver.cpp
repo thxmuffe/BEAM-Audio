@@ -154,9 +154,9 @@ bool Receiver::receive_report(const uint8_t *wire, int size, ConnId from) {
     return true;
 }
 
-void Receiver::follow_volume(std::atomic<float> &session) {
-    if (volume_moved_) session.store(stream_volume_, std::memory_order_relaxed);
-    if (const float v = session.load(std::memory_order_relaxed); v >= 0) playback_.set_volume(v);
+void Receiver::follow_volume(SessionVolume &session) {
+    if (volume_moved_) session.moved(stream_volume_, host_now_ns());
+    if (const float v = session.at(host_now_ns()); v >= 0) playback_.set_volume(v);
 }
 
 // Original packet progress drives promotion, independently of repaired packets.
