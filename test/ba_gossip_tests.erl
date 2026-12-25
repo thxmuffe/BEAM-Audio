@@ -1377,3 +1377,33 @@ new_path_does_not_settle_when_first_comparison_is_lost_test() ->
         ?assertEqual(false,erlang:read_timer(Next)),
         ?assertEqual(#{<<"peers">> => [],<<"omitted">> => 0},ba_gossip_river:synchronization(Closed))
     end).
+
+live_gossip_timers_retry_and_stop_after_matching_reply_test() ->
+    with_state([<<"B">>],fun(Origin,_) ->
+        Server=proc_lib:spawn(fun() -> gen_server:enter_loop(ba_gossip,[],Origin) end),
+        try
+            Server!{path_connected,<<"B">>},
+            receive {udp,<<"B">>,_} -> ok after 1000 -> error(no_initial_comparison) end,
+            %% Drop the first comparison. The production timer must retry it.
+            receive {udp,<<"B">>,Wire} ->
+                ?assertMatch(#{<<"kind">> := <<"digest">>},open(Wire))
+            after 1500 -> error(no_automatic_retry) end,
+            #{repair_peers := #{<<"B">> := #{retry_timer := Ref,rounds := 1}}}=sys:get_state(Server),
+            Match=seal(#{<<"kind">> => <<"digest">>,<<"record">> => {bytes,ba_gossip_river:digest(#{})}}),
+            Server!{datagram,<<"B">>,Match},
+            Matched=await_matching(Server,erlang:monotonic_time(millisecond)+1000),
+            ?assertEqual(false,erlang:read_timer(Ref)),
+            ?assertNot(is_map_key(<<"B">>,maps:get(greeting,Matched)))
+        after gen_server:stop(Server) end
+    end).
+
+await_matching(Server,Deadline) ->
+    S=sys:get_state(Server),
+    case ba_gossip_river:synchronization(S) of
+        #{<<"peers">> := [#{<<"status">> := <<"matching">>}]} -> S;
+        _ ->
+            case erlang:monotonic_time(millisecond)<Deadline of
+                true -> receive after 10 -> await_matching(Server,Deadline) end;
+                false -> error(comparison_not_processed)
+            end
+    end.

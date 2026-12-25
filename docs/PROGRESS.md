@@ -1,5 +1,20 @@
 # Current implementation and validation
 
+## Final pre-test check and priorities
+
+Added one targeted smoke test using the real gossip GenServer and production
+timers with mock transport. It drops the first comparison, observes an automatic
+retry, then supplies a matching sealed reply. The actual deferred-work timer
+processes that reply, cancels the retry and clears the startup greeting. The
+single selected test passes, compilation succeeds and diff whitespace checks
+pass. No further runtime patch was needed.
+
+PLAN.md now puts small live validation first, reporting/load comparison second
+and gradual Azure scaling third. New feature work is deferred until those
+observations. No full platform build, deployment, physical-device test or new
+Azure resources were performed in this pass.
+
+
 ## Recovery of incomplete retained Session state
 
 A deterministic reproduction showed that the previous random repair window

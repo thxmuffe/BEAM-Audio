@@ -1,8 +1,28 @@
 # Current plan
 
-- Verify ON AIR feedback in the Mac app during a busy Session. If a delay persists, measure click, bridge acknowledgement and capture confirmation separately.
+## Immediate priorities before more development
 
-- Validate CPU and memory headroom with a small Azure max deployment before scaling up.
+1. **Validate the current changes in a small real Session.** Use freshly built
+   core/product apps. Check Session name, response setting and active broadcasts
+   arriving on new Devices without rejoining. Repeat an iPhone Wi-Fi/mobile
+   transition with speaker toggles. These are the first live checks, not proven
+   outcomes of the unit tests.
+2. **Compare the same Session with reporting stopped and running.** Check
+   control responsiveness, cancellation, origin/provider queues and the new
+   repair/stall evidence. Fix observed failures before adding more mechanisms.
+3. **Scale gradually after the small run.** Validate CPU and memory headroom
+   with a small Azure deployment before returning to the large stress test.
+
+The pre-test smoke check passed through the real gossip GenServer and timers
+with mock transport. A lost comparison retried automatically, and a matching
+sealed reply passed the deferred queue and cancelled the retry. No additional
+runtime change was needed for this check. Full platform builds and live tests
+remain to be done.
+
+Further recovery changes, distributed surrogate requests, measurement reduction
+and UI improvements remain queued pending these observations. Keep the Mac ON
+AIR delay on the live checklist. If it persists, measure click, bridge
+acknowledgement and capture confirmation separately.
 
 ## Recovery and reporting after the 25 December scale test
 
