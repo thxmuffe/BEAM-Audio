@@ -19,11 +19,12 @@ a_departed_neighbour_is_lazy_for_nobody_test() ->
     ?assertEqual([q],ba_gossip_tree:lazy(a,D)),
     ?assertEqual([],ba_gossip_tree:lazy(b,D)).
 
-too_many_authors_start_over_eager_test() ->
+full_tree_only_forgets_one_author_test() ->
     Full=lists:foldl(fun(N,T) -> ba_gossip_tree:prune(N,p,T) end,ba_gossip_tree:new(),lists:seq(1,256)),
     ?assertEqual([p],ba_gossip_tree:lazy(1,Full)),
     Next=ba_gossip_tree:prune(new_author,q,Full),
-    ?assertEqual([],ba_gossip_tree:lazy(1,Next)),
+    ?assertEqual(256,map_size(Next)),
+    ?assertEqual(255,length([N || N <- maps:keys(Full),ba_gossip_tree:lazy(N,Next)=:=[p]])),
     ?assertEqual([q],ba_gossip_tree:lazy(new_author,Next)).
 
 %% A Device always gets records about itself in full: a banned Device cannot ask

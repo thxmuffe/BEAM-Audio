@@ -128,8 +128,9 @@ repair_send(Peer,Action,Data,S) ->
 %% Send the first copies immediately. A duplicate during the short delay
 %% proves that neighbour already has this exact signed record. Silent links
 %% still get a copy, including a sole bridge to another part of the Session.
-forward_river(From,#{packet := Packet}=Record,Definition,S) ->
-    Peers=ba_direct_path:connected()--[From],
+forward_river(From,#{author := Author,packet := Packet}=Record,Definition,S) ->
+    %% A copy can arrive through a relay before the author's own copy.
+    Peers=ba_direct_path:connected()--[From,Author],
     {Count,Delay}=case ba_gossip_record:priority(Definition) of
         immediate -> {length(Peers),0};
         staggered -> {2,20}

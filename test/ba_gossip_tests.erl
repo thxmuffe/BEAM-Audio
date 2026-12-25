@@ -721,10 +721,15 @@ an_introduction_path_does_not_receive_river_traffic_test() ->
     end).
 
 selective_forwarding_test() ->
-    with_state([<<"B">>,<<"C">>,<<"D">>,<<"E">>,<<"F">>],fun(S,{Session,InvKey,Ctx}) ->
-        {Author,Key,C}=signer(Session,InvKey,Ctx),
-        Topic= <<"chat:",(binary:copy(<<"1">>,32))/binary>>,
-        Packet=ba_gossip_record:sign(C,Author,Key,{Session,Topic,#{<<"text">> => <<"hello">>}},now_ms()),
+    Id=binary:copy(<<"1">>,32),
+    selective_forwarding(<<"chat:",Id/binary>>,#{<<"text">> => <<"hello">>}),
+    selective_forwarding(<<"collect_request:",Id/binary>>,#{<<"kind">> => <<"devices">>,<<"expires_ms">> => now_ms()+10000}).
+
+selective_forwarding(Topic,Value) ->
+    {Author,Key}=device(),
+    with_state([Author,<<"B">>,<<"C">>,<<"D">>,<<"E">>,<<"F">>],fun(S,{Session,InvKey,Ctx}) ->
+        C=Ctx#{join => ba_authentication:join(Session,Author,InvKey)},
+        Packet=ba_gossip_record:sign(C,Author,Key,{Session,Topic,Value},now_ms()),
         S1=river(<<"B">>,Packet,S),
         #{deferred := #{Packet := [Heard,Silent]}}=S1,
         {First,_}=udp(),{Second,_}=udp(),

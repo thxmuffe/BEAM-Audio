@@ -66,7 +66,7 @@ kind(alarm) -> #{subject => self,news => true,now_only => true};
 %% A standing request, renewed while it is wanted, and a question asked once.
 %% Both remember the neighbour they first came through, for the answers.
 kind(watch) -> #{subject => self,news => true,route => true,deadline => true};
-kind(question) -> #{subject => session,now_only => true,route => true,deadline => true};
+kind(question) -> #{subject => session,priority => staggered,now_only => true,route => true,deadline => true};
 %% An answer to one of these requests: back the way it came, never kept.
 kind({reply,Requests}) -> #{subject => device,delivery => path,retain => false,now_only => true,deadline => true,back => Requests};
 %% Sent straight to one Device, never kept.

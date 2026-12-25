@@ -1,5 +1,14 @@
 # Current implementation and validation
 
+## Gossip traffic — 2026-12-25
+
+- Relays skip the original author and stagger one-shot collection requests
+  like Chat. A duplicate cancels the pending copy to its sender. Silent
+  neighbours still receive a copy. Replies keep their existing return route.
+- The 256-author forwarding table evicts one entry instead of resetting.
+- 69 gossip and forwarding-tree EUnit tests passed. No live traffic, battery
+  or collection latency comparison yet.
+
 ## Inspect coverage — 2026-12-25
 
 Two live graphs covered 78 Devices. All advanced playback callbacks and packets over 35 seconds. Six added 384 missing frames each. Both summary reads covered only 51 Devices, exactly those within two hops including the reader. All six were one relay and its five active listeners. Each added two late packets. No other listener of the upstream provider added missing frames.

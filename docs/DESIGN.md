@@ -101,8 +101,10 @@ Session). The topic of a record fixes its scope, route and lifetime. Routine sta
 follows changes; nothing polls the whole Session. Silence alone never means a Device
 left.
 
-Publishers send to every neighbour. Control relays forward immediately.
-Chat relays send to two neighbours first, then wait 21–40 ms before sending
+Publishers send to every neighbour. Relays skip the incoming neighbour and
+the original author. Playback control still goes out immediately. For Chat
+and one-shot collection requests, relays send to two neighbours first,
+then wait 21–40 ms before sending
 the remaining copies. A duplicate cancels only the copy to the neighbour
 that sent it. A neighbour that sends a retained record this Device already
 holds is pruned for that author (`ba_gossip_tree`): its later records reach
@@ -112,7 +114,9 @@ to full copies). A record that is not retained, or that is not always
 forwarded, is never announced instead of sent, and neither is a record to the
 Device it is about: a banned Device could not ask for its ban, because nobody
 answers it and its paths close. Each author's first record
-floods, so what stays eager is that author's first-arrival tree. Every ten seconds a Device checks one neighbour for missed
+floods, so what stays eager is that author's first-arrival tree. At the
+256-author limit, learning a new author evicts one entry. Every ten
+seconds a Device checks one neighbour for missed
 retained records. Departure is a direct one-shot notice. Healthy audio
 intervals generate no diagnostic gossip. See [link messages](PROTOCOLS.md#1-neighbour-link-messages).
 

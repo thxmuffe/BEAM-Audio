@@ -5,14 +5,16 @@
 %% What remains eager per author is the first-arrival tree.
 -module(ba_gossip_tree).
 -export([new/0,lazy/2,prune/3,graft/3,drop/2]).
-%% When this many authors have lazy neighbours, start over: everyone is eager.
+%% At capacity forget one author, preserving the other learned paths.
+%% Any entry can be forgotten safely: its next record goes out in full.
 -define(MAX_AUTHORS,256).
 
 new() -> #{}.
 lazy(Author,Tree) -> maps:get(Author,Tree,[]).
 
 prune(Author,Peer,Tree) when map_size(Tree)>=?MAX_AUTHORS,not is_map_key(Author,Tree) ->
-    prune(Author,Peer,new());
+    {Victim,_,_}=maps:next(maps:iterator(Tree)),
+    prune(Author,Peer,maps:remove(Victim,Tree));
 prune(Author,Peer,Tree) -> Tree#{Author => ordsets:add_element(Peer,lazy(Author,Tree))}.
 
 graft(Author,Peer,Tree) -> put_lazy(Author,ordsets:del_element(Peer,lazy(Author,Tree)),Tree).

@@ -2,7 +2,11 @@
 
 ## Phase 6
 
-- Verify multi-hop Inspect on an updated fleet. Compare summary and UI coverage with the live graph, and measure request traffic and audio gaps as the Session grows.
+- Measure gossip with the same listeners and audio source during three separate
+  windows of quiet playback, report collection and live graph monitoring. Read
+  the saved level histories afterwards to avoid measuring the observer in the
+  quiet window. Compare gossip in/out, CPU, timing jumps and missing frames.
+  Check response coverage and collection time at 78 and 300 Devices.
 
 ### Stabilise playback first
 
