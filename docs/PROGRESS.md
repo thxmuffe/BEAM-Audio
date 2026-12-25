@@ -1,5 +1,33 @@
 # Current implementation and validation
 
+## Cancellation follows the local collection lifetime
+
+Read-only CLI collection commands now watch their socket while waiting. A
+closed connection stops the local waiter; the Session manager monitors that
+caller and stops its collection worker. This applies to inspect, monitor,
+Session reports, Device discovery and Session graphs. Submitted mutations keep
+running when their caller disconnects.
+
+Graph and parallel summary workers are linked to their collecting worker and
+return results as messages before normal exit. Cancelling the parent therefore
+stops the workers waiting for remote reads. Remote-read and Quiescence services
+monitor their callers, discard abandoned state and cancel timers. Explicit
+cancellation tokens also clean up call timeouts, including a read retried under
+another request ID. Late blocks and stale timer notifications are ignored.
+Normal completion removes the caller monitor and timers too.
+
+All 28 selected EUnit tests pass across CLI endpoint handling, Session-worker
+cancellation, admission, read deadlines, Quiescence and summaries. This includes
+actual caller exits and simulated socket-close messages. The existing CLI
+loopback endpoint test required socket access outside the sandbox. Compilation
+and diff whitespace checks pass. No large live Session, end-to-end report
+interrupt test or platform build was run. Native app/HTTP disconnect propagation
+is not established by this CLI change. No remote cancellation protocol was
+added, so replies already in flight and provider work retain existing expiry
+behaviour. Distributed-request manifests and newcomer assignment are recorded
+in PLAN.md as a future option.
+
+
 ## Shared runtime admission for collection
 
 A supervised `ba_collection_limits` service now shares admission across report,

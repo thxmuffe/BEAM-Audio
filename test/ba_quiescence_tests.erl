@@ -27,3 +27,22 @@ partial_reads_the_newest_running_collection_of_a_kind_test() ->
     ?assertEqual([Row(<<"x">>),Row(<<"y">>)],ba_quiescence:newest(monitor_graph,Running)),
     ?assertEqual([Row(<<"z">>)],ba_quiescence:newest(devices,Running)),
     ?assertEqual([],ba_quiescence:newest(monitor_graph,#{})).
+
+caller_exit_discards_collection_and_cancels_timers_test() ->
+    Caller=spawn(fun() -> receive stop -> ok end end),Ref=monitor(process,Caller),
+    Idle=erlang:start_timer(60000,self(),idle),Max=erlang:start_timer(60000,self(),max),
+    C=#{monitor => Ref,timer => Idle,max => Max,token => make_ref()},
+    exit(Caller,kill),
+    Down=receive {'DOWN',Ref,process,Caller,_}=D -> D after 1000 -> error(no_down) end,
+    ?assertEqual({noreply,#{}},ba_quiescence:handle_info(Down,#{<<"abandoned">> => C})),
+    ?assertEqual(false,erlang:read_timer(Idle)),?assertEqual(false,erlang:read_timer(Max)),
+    ?assertEqual({noreply,#{}},ba_quiescence:handle_info({timeout,Max,{deadline,<<"abandoned">>}},#{})).
+
+cancel_one_collection_preserves_other_readers_test() ->
+    Token=make_ref(),Ref=monitor(process,self()),
+    Idle=erlang:start_timer(60000,self(),idle),Max=erlang:start_timer(60000,self(),max),
+    Other=#{token => make_ref()},
+    C=#{token => Token,monitor => Ref,timer => Idle,max => Max},
+    ?assertEqual({noreply,#{<<"other">> => Other}},
+        ba_quiescence:handle_cast({cancel,Token},#{<<"cancelled">> => C,<<"other">> => Other})),
+    ?assertEqual(false,erlang:read_timer(Idle)),?assertEqual(false,erlang:read_timer(Max)).

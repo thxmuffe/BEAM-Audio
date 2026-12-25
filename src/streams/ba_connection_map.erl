@@ -39,7 +39,7 @@ collect_session(Idle,Max,Limit) ->
                 Error -> Error
             end;
             Error ->
-                {Pid,Monitor,_}=Ref,exit(Pid,kill),erlang:demonitor(Monitor,[flush]),Error
+                {Pid,Monitor,_}=Ref,unlink(Pid),exit(Pid,kill),erlang:demonitor(Monitor,[flush]),Error
             end;
         _ -> {error,no_authorized_membership}
     end.
@@ -121,19 +121,24 @@ own_levels() ->
 %% Done when every Device a report names as a neighbour has reported too, else at Max.
 start_collect(Idle,Max) -> start_collect(Idle,Max,neighbours).
 start_collect(Idle,Max,Limit) ->
-    {Pid,Ref}=ba_session_scope:spawn_monitor(fun() ->
-        exit({connection_snapshots,ba_quiescence:collect(monitor_graph,Idle,Max,Limit)})
+    Parent=self(),
+    {Pid,Ref}=ba_session_scope:spawn_link_monitor(fun() ->
+        Result=try ba_quiescence:collect(monitor_graph,Idle,Max,Limit)
+               catch _:_ -> {error,connection_graph_unavailable} end,
+        Parent!{connection_snapshots,self(),Result}
     end),
     {Pid,Ref,erlang:monotonic_time(millisecond)+Max+2000+ba_collection_limits:wait_ms()}.
 
 finish_collect({Pid,Ref,Deadline}) ->
     receive
-        {'DOWN',Ref,process,_,{connection_snapshots,{ok,Rows}}} ->
+        {connection_snapshots,Pid,{ok,Rows}} ->
+            unlink(Pid),erlang:demonitor(Ref,[flush]),
             merge([Snap || #{snapshot := Snap} <- Rows]);
-        {'DOWN',Ref,process,_,{connection_snapshots,{error,Reason}}} -> {error,Reason};
+        {connection_snapshots,Pid,{error,Reason}} ->
+            unlink(Pid),erlang:demonitor(Ref,[flush]),{error,Reason};
         {'DOWN',Ref,process,_,_} -> {error,connection_graph_unavailable}
     after max(0,Deadline-erlang:monotonic_time(millisecond)) ->
-        erlang:demonitor(Ref,[flush]),exit(Pid,kill),{error,timeout}
+        unlink(Pid),erlang:demonitor(Ref,[flush]),exit(Pid,kill),{error,timeout}
     end.
 
 with_presence(#{devices := Devices,neighbour_graph := #{nodes := Neighbours}=NeighbourGraph,

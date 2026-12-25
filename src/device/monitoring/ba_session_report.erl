@@ -5,7 +5,7 @@
 -module(ba_session_report).
 -export([collect/1]).
 -ifdef(TEST).
--export([merge/4]).
+-export([merge/4,parallel/2]).
 -endif.
 -define(MINUTES,15).
 -define(MAX_MINUTES,120).
@@ -55,12 +55,24 @@ ask(Id,_,Read,Deadline) ->
 parallel(Ask,Devices) -> parallel(Ask,Devices,#{},[]).
 parallel(_,[],Running,Done) when map_size(Running)=:=0 -> lists:reverse(Done);
 parallel(Ask,[#{id := Id}=D|Rest],Running,Done) when map_size(Running)<?PARALLEL ->
-    {_,Ref}=ba_session_scope:spawn_monitor(fun() -> exit({answer,Ask(Id)}) end),
-    parallel(Ask,Rest,Running#{Ref => D},Done);
+    Parent=self(),
+    {Pid,Ref}=ba_session_scope:spawn_link_monitor(fun() ->
+        Answer=try Ask(Id) catch _:_ -> {error,unavailable} end,
+        Parent!{summary_answer,self(),Answer}
+    end),
+    parallel(Ask,Rest,Running#{Ref => {D,Pid}},Done);
 parallel(Ask,Waiting,Running,Done) ->
-    receive {'DOWN',Ref,process,_,Result} when is_map_key(Ref,Running) ->
-        Answer=case Result of {answer,A} -> A;_ -> {error,unavailable} end,
-        parallel(Ask,Waiting,maps:remove(Ref,Running),[{maps:get(Ref,Running),Answer}|Done])
+    receive
+        {summary_answer,Pid,Answer} ->
+            case [{Ref,D} || {Ref,{D,P}} <- maps:to_list(Running),P=:=Pid] of
+                [{Ref,D}] ->
+                    unlink(Pid),erlang:demonitor(Ref,[flush]),
+                    parallel(Ask,Waiting,maps:remove(Ref,Running),[{D,Answer}|Done]);
+                [] -> parallel(Ask,Waiting,Running,Done)
+            end;
+        {'DOWN',Ref,process,_,_} when is_map_key(Ref,Running) ->
+            {D,_}=maps:get(Ref,Running),
+            parallel(Ask,Waiting,maps:remove(Ref,Running),[{D,{error,unavailable}}|Done])
     end.
 
 merge(Answers,Known,From,To) ->

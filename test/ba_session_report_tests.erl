@@ -50,3 +50,16 @@ merge_test() ->
     ?assert(is_binary(iolist_to_binary(json:encode(R)))),
     ok=ba_inspection:valid_read(#{<<"read">> => <<"summary">>,<<"from_ms">> => 1,<<"to_ms">> => 2}),
     ?assertEqual({error,invalid_request},ba_session_report:collect(#{<<"minutes">> => 121})).
+
+summary_workers_end_with_their_collector_test() ->
+    Test=self(),
+    Collector=spawn(fun() -> ba_session_report:parallel(fun(_) ->
+        Test!{summary_worker,self()},receive wait -> {ok,#{}} end
+    end,[#{id => <<"a">>},#{id => <<"b">>}]) end),
+    Workers=[receive {summary_worker,P} -> {P,monitor(process,P)} after 1000 -> error(no_worker) end || _ <- [1,2]],
+    exit(Collector,kill),
+    [receive {'DOWN',Ref,process,P,killed} -> ok after 1000 -> error(worker_survived) end || {P,Ref} <- Workers].
+
+summary_parallel_answers_are_preserved_test() ->
+    D=#{id => <<"a">>},
+    ?assertEqual([{D,{ok,42}}],ba_session_report:parallel(fun(_) -> {ok,42} end,[D])).

@@ -8,7 +8,7 @@
 -define(MAX_REPLY,2000000).
 -define(MAX_LIST_REPLY,16777216).
 -ifdef(TEST).
--export([child_spec/1]).
+-export([child_spec/1,wait_for_collection/3]).
 -endif.
 child_spec(Config) ->
     #{id => ?MODULE,start => {?MODULE,start_link,[Config]},restart => transient}.
@@ -118,7 +118,10 @@ answer(S,Parent,C) ->
         {ok,B} ->
             try
                 Request=json:decode(B),
-                Reply=reply(Request,C),
+                Reply=case ba_device_api:cancellable_collection(Request) of
+                    true -> collection_reply(S,fun() -> reply(Request,C) end);
+                    false -> reply(Request,C)
+                end,
                 ok=gen_tcp:send(S,[json:encode(Reply),$\n]),
                 case {maps:get(<<"method">>,Request,<<>>),maps:get(error,Reply,invalid)} of
                     {<<"stop">>,null} -> gen_server:cast(Parent,stop);
@@ -131,6 +134,23 @@ answer(S,Parent,C) ->
         _ -> ok
     end,
     gen_tcp:close(S).
+%% Watch disconnects while a read-only request waits in the Session runtime.
+collection_reply(Socket,Fun) ->
+    ok=inet:setopts(Socket,[{active,once}]),
+    {Pid,Ref}=spawn_monitor(fun() -> exit({collection_reply,Fun()}) end),
+    try wait_for_collection(Socket,Pid,Ref)
+    after inet:setopts(Socket,[{active,false}]) end.
+wait_for_collection(Socket,Pid,Ref) ->
+    try
+        receive
+            {'DOWN',Ref,process,Pid,{collection_reply,Reply}} -> Reply;
+            {'DOWN',Ref,process,Pid,_} -> error(collection_failed);
+            {tcp_closed,Socket} -> error(closed);
+            {tcp_error,Socket,_} -> error(closed);
+            {tcp,Socket,_} -> error(unexpected_request_data)
+        end
+    after exit(Pid,kill),demonitor(Ref,[flush]) end.
+
 held(S) ->
     case gen_tcp:recv(S,0) of
         {ok,_} -> held(S);

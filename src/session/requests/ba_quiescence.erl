@@ -32,7 +32,9 @@ collect(Kind,Idle,Max) -> collect(Kind,Idle,Max,infinity).
 collect(Kind,Idle,Max,Limit) when is_integer(Idle),Idle>0,is_integer(Max),Max>0,Max=< ?LIMIT_MS ->
     ba_collection_limits:run(collection,fun() ->
         Value=local_value(Kind),
-        gen_server:call(ba_session_scope:ref(?MODULE),{collect,Kind,Value,Idle,Max,Limit},Max+2000)
+        Server=ba_session_scope:ref(?MODULE),Token=make_ref(),
+        try gen_server:call(Server,{collect,Kind,Value,Idle,Max,Limit,Token},Max+2000)
+        catch exit:Reason -> gen_server:cast(Server,{cancel,Token}),exit(Reason) end
     end).
 %% What the newest running graph and device collections have heard so far; a
 %% collection keeps no state once it has finished.
@@ -88,7 +90,7 @@ valid_answer(#{<<"name">> := Name,<<"expires_ms">> := End}=V)
     end.
 
 init([]) -> {ok,#{}}.
-handle_call({collect,Kind,Value,Idle,MaxMs,Limit},From,S)
+handle_call({collect,Kind,Value,Idle,MaxMs,Limit,Token},From,S)
         when Kind=:= devices; Kind=:= monitor; Kind=:= monitor_graph ->
     Id=binary:encode_hex(crypto:strong_rand_bytes(16)),
     {Public,_}=ba_authentication:identity(),
@@ -105,12 +107,13 @@ handle_call({collect,Kind,Value,Idle,MaxMs,Limit},From,S)
     Timer=erlang:start_timer(First,self(),{idle,Id}),
     Max=erlang:start_timer(MaxMs,self(),{deadline,Id}),
     ba_gossip:observe(session,<<"collect_request:",Id/binary>>,#{<<"kind">> => atom_to_binary(Kind),<<"expires_ms">> => Expires}),
-    {noreply,S#{Id => #{from => From,kind => Kind,limit => Limit,rows => #{Self => row(Self,Value)},blocks => #{},
+    {noreply,S#{Id => #{from => From,token => Token,monitor => monitor(process,element(1,From)),kind => Kind,limit => Limit,rows => #{Self => row(Self,Value)},blocks => #{},
                          timer => Timer,max => Max,idle => Wait,deadline => Now+MaxMs,expires => Expires}}};
 handle_call(partial,_,S) ->
     {reply,#{graph => newest(monitor_graph,S),devices => newest(devices,S)},S};
 handle_call(_,_,S) -> {reply,{error,unsupported},S}.
 
+handle_cast({cancel,Token},S) -> {noreply,discard(token,Token,S)};
 handle_cast({answer,Author,Id,#{<<"expires_ms">> := Expires}=Value},S) ->
     Now=erlang:monotonic_time(millisecond),
     case maps:find(Id,S) of
@@ -182,11 +185,19 @@ handle_info({timeout,T,{idle,Id}},S) ->
     case maps:find(Id,S) of {ok,#{timer := T}} -> finish(Id,S);_ -> {noreply,S} end;
 handle_info({timeout,T,{deadline,Id}},S) ->
     case maps:find(Id,S) of {ok,#{max := T}} -> finish(Id,S);_ -> {noreply,S} end;
+handle_info({'DOWN',Ref,process,_,_},S) -> {noreply,discard(monitor,Ref,S)};
 handle_info(_,S) -> {noreply,S}.
+cleanup(#{timer := T,max := M}=C) ->
+    erlang:cancel_timer(T),erlang:cancel_timer(M),
+    [demonitor(Ref,[flush]) || {ok,Ref} <- [maps:find(monitor,C)]],ok.
+discard(Key,Value,S) ->
+    maps:filter(fun(_,C) ->
+        case maps:get(Key,C,undefined)=:=Value of true -> cleanup(C),false;false -> true end
+    end,S).
 finish(Id,S) ->
     case maps:take(Id,S) of
-        {#{from := From,rows := Rows,timer := T,max := M},Rest} ->
-            erlang:cancel_timer(T),erlang:cancel_timer(M),
+        {#{from := From,rows := Rows}=C,Rest} ->
+            cleanup(C),
             gen_server:reply(From,{ok,lists:sort(maps:values(Rows))}),{noreply,Rest};
         error -> {noreply,S}
     end.

@@ -95,3 +95,21 @@ local_reply(Chunks,Request) ->
                 {'DOWN',Ref,process,Pid,Reason} -> error({reply_fixture_failed,Reason})
         after 1000 -> exit(Pid,kill),error(reply_fixture_timeout) end
     end.
+
+collection_disconnect_stops_local_waiter_test() ->
+    Socket=make_ref(),
+    {Pid,Ref}=spawn_monitor(fun() -> receive wait -> ok end end),
+    Down=monitor(process,Pid),
+    self()!{tcp_closed,Socket},
+    ?assertError(closed,ba_cli_device:wait_for_collection(Socket,Pid,Ref)),
+    receive {'DOWN',Down,process,Pid,killed} -> ok after 1000 -> error(worker_survived_disconnect) end.
+
+collection_result_is_preserved_test() ->
+    {Pid,Ref}=spawn_monitor(fun() -> exit({collection_reply,#{result => ok}}) end),
+    ?assertEqual(#{result => ok},ba_cli_device:wait_for_collection(make_ref(),Pid,Ref)).
+
+only_collection_requests_are_cancelled_on_disconnect_test() ->
+    ?assert(ba_device_api:cancellable_collection(#{<<"method">> => <<"session_report">>})),
+    ?assert(ba_device_api:cancellable_collection(#{<<"method">> => <<"inspect">>})),
+    [?assertNot(ba_device_api:cancellable_collection(#{<<"method">> => M})) ||
+        M <- [<<"audio_control">>,<<"offset">>,<<"join_session">>,<<"silence">>]].

@@ -33,13 +33,15 @@ start_link() -> gen_server:start_link(ba_session_scope:registration(?MODULE),?MO
 read(Peer,Read,Timeout) when is_integer(Timeout),Timeout>0 ->
     ok=valid(Read),true=ba_hex:valid(Peer,64),
     Deadline=erlang:monotonic_time(millisecond)+min(Timeout,?TIMEOUT_MS),
+    Token=make_ref(),Server=ba_session_scope:ref(?MODULE),
     Fetch=fun() ->
         Left=Deadline-erlang:monotonic_time(millisecond),
         case Left>0 of
             false -> {error,timeout};
             true ->
-                try gen_server:call(ba_session_scope:ref(?MODULE),{read,Peer,Read,Deadline},Left)
-                catch exit:{timeout,_} -> {error,timeout};exit:_ -> {error,unavailable} end
+                try gen_server:call(Server,{read,Peer,Read,Deadline,Token},Left)
+                catch exit:{timeout,_} -> gen_server:cast(Server,{cancel,Token}),{error,timeout};
+                      exit:_ -> gen_server:cast(Server,{cancel,Token}),{error,unavailable} end
         end
     end,
     case diagnostic(Read) of true -> ba_collection_limits:run(history,Fetch);false -> Fetch() end.
@@ -69,20 +71,23 @@ answered(Author,Id,N,Value) -> gen_server:cast(ba_session_scope:ref(?MODULE),{bl
 
 init([]) -> {ok,#{waiting => #{}}}.
 
-handle_call({read,Peer,Read,Deadline},From,#{waiting := W}=S) ->
+handle_call({read,Peer,Read,Deadline,Token},From,#{waiting := W}=S) ->
     Remaining=Deadline-erlang:monotonic_time(millisecond),
     case Remaining>0 of
-        true -> start_read(Peer,Read,Deadline,From,Remaining,W,S);
+        true -> start_read(Peer,Read,Deadline,Token,From,Remaining,W,S);
         false -> {reply,{error,timeout},S}
     end;
 handle_call(_,_,S) -> {reply,{error,unsupported},S}.
 
-start_read(Peer,Read,Deadline,From,Remaining,W,S) ->
+start_read(Peer,Read,Deadline,Token,From,Remaining,W,S) ->
     Id=ask(Peer,Read),
-    [erlang:send_after(?RETRY_MS,self(),{retry,Id}) || Remaining>?RETRY_MS],
-    erlang:send_after(Remaining,self(),{timeout,Id}),
-    {noreply,S#{waiting := W#{Id => #{from => From,peer => Peer,read => Read,deadline => Deadline,blocks => #{},last => undefined}}}}.
+    Timers=[erlang:send_after(?RETRY_MS,self(),{retry,Id}) || Remaining>?RETRY_MS]++
+           [erlang:send_after(Remaining,self(),{timeout,Id})],
+    Owner=monitor(process,element(1,From)),
+    {noreply,S#{waiting := W#{Id => #{from => From,peer => Peer,read => Read,deadline => Deadline,
+        token => Token,monitor => Owner,timers => Timers,blocks => #{},last => undefined}}}}.
 
+handle_cast({cancel,Token},S) -> {noreply,discard(token,Token,S)};
 handle_cast({block,Peer,Id,N,#{<<"data">> := Data,<<"more">> := More}},#{waiting := W}=S) ->
     case maps:find(Id,W) of
         {ok,#{peer := Peer,blocks := B,deadline := Deadline}=R} ->
@@ -104,18 +109,29 @@ handle_info({retry,Id},#{waiting := W}=S) ->
             case Remaining>0 of
                 true ->
                     New=ask(Peer,Read),
-                    erlang:send_after(Remaining,self(),{timeout,New}),
-                    {noreply,S#{waiting := Rest#{New => R#{blocks := #{},last := undefined}}}};
+                    cancel_timers(R),
+                    Timer=erlang:send_after(Remaining,self(),{timeout,New}),
+                    {noreply,S#{waiting := Rest#{New => R#{blocks := #{},last := undefined,timers := [Timer]}}}};
                 false -> handle_info({timeout,Id},S)
             end;
         error -> {noreply,S}
     end;
 handle_info({timeout,Id},#{waiting := W}=S) ->
     case maps:take(Id,W) of
-        {#{from := From},Rest} -> gen_server:reply(From,{error,timeout}),{noreply,S#{waiting := Rest}};
+        {#{from := From}=R,Rest} -> cleanup(R),gen_server:reply(From,{error,timeout}),{noreply,S#{waiting := Rest}};
         error -> {noreply,S}
     end;
+handle_info({'DOWN',Ref,process,_,_},S) -> {noreply,discard(monitor,Ref,S)};
 handle_info(_,S) -> {noreply,S}.
+
+cancel_timers(R) -> [erlang:cancel_timer(T) || T <- maps:get(timers,R,[])],ok.
+cleanup(R) ->
+    cancel_timers(R),
+    [demonitor(Ref,[flush]) || {ok,Ref} <- [maps:find(monitor,R)]],ok.
+discard(Key,Value,#{waiting := W}=S) ->
+    S#{waiting := maps:filter(fun(_,R) ->
+        case maps:get(Key,R,undefined)=:=Value of true -> cleanup(R),false;false -> true end
+    end,W)}.
 
 ask(Peer,Read) ->
     Id=binary:encode_hex(crypto:strong_rand_bytes(16)),
@@ -125,6 +141,7 @@ complete(Id,#{from := From,blocks := B,last := Last,read := Read}=R,W) when is_i
     case lists:all(fun(N) -> maps:is_key(N,B) end,lists:seq(0,Last)) of
         false -> W#{Id => R};
         true ->
+            cleanup(R),
             gen_server:reply(From,try (reads()):check_reply(Read,ba_cose:decode(iolist_to_binary([maps:get(N,B) || N <- lists:seq(0,Last)])))
                 catch _:_ -> {error,invalid_reply} end),
             maps:remove(Id,W)

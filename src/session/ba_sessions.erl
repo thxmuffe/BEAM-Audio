@@ -72,7 +72,11 @@ handle_info(restore,#{tabs := Tabs}=S) ->
     {noreply,at_least_one(Next)};
 handle_info({'DOWN',Ref,process,_,Outcome},#{jobs := Jobs}=S) when is_map_key(Ref,Jobs) ->
     {Job,Pending}=maps:take(Ref,Jobs),
+    [demonitor(M,[flush]) || {ok,M} <- [maps:find(caller_monitor,Job)]],
     {noreply,finish_work(Job,Outcome,S#{jobs := Pending})};
+handle_info({'DOWN',Ref,process,_,_},#{jobs := Jobs}=S) ->
+    [exit(Pid,kill) || #{caller_monitor := M,pid := Pid} <- maps:values(Jobs),M=:=Ref],
+    {noreply,S};
 handle_info({'EXIT',_,_},S) -> {noreply,S};
 handle_info(_,S) -> {noreply,S}.
 %% A configured Session with no checkpoint can bootstrap from a saved link.
@@ -163,7 +167,15 @@ busy(Id,#{jobs := Jobs}) ->
     lists:any(fun(#{ids := Ids}) -> lists:member(Id,Ids) end,maps:values(Jobs)).
 work(Job,Work,#{jobs := Jobs}=S) ->
     {Pid,Ref}=spawn_opt(fun() -> exit({work_result,Work()}) end,[link,monitor]),
-    S#{jobs := Jobs#{Ref => Job#{pid => Pid}}}.
+    Owned=case Job of
+        #{kind := request,command := Command,from := {Caller,_}} ->
+            case ba_device_api:cancellable_collection(Command) of
+                true -> Job#{caller_monitor => monitor(process,Caller)};
+                false -> Job
+            end;
+        _ -> Job
+    end,
+    S#{jobs := Jobs#{Ref => Owned#{pid => Pid}}}.
 
 %% Links stop work on an abnormal owner exit. Normal shutdown needs explicit
 %% cancellation too; wait for DOWN before the supervisor replaces this owner.

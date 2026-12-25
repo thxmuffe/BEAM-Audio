@@ -51,7 +51,11 @@ Numeric evidence comes from overlapping, incomplete captures, not a census.
    shared admission across report/monitor readers is now enforced in the local
    Session runtime, with three diagnostic reads, two Session collections and
    at most 12 waiting callers. Provider cancellation, completed-join caching
-   and gossip queue priority remain unfinished.
+   and gossip queue priority remain unfinished. Local CLI disconnects now
+   cancel read-only Session workers and linked graph/summary workers; read
+   callers are monitored and pending timers are removed on exit or cancellation.
+   No remote cancellation message has been added. Next reduce repeated join
+   history reads, then inspect gossip scheduling with measured queue evidence.
    Use bounded concurrency per origin and Device, one outstanding request per
    history, cancellation and backoff with jitter. Avoid shared periodic bursts.
    Resume from acknowledged cursors; remove redundant overlap only after proving
@@ -65,6 +69,12 @@ Numeric evidence comes from overlapping, incomplete captures, not a census.
    group and assign sources deterministically by request ID, Device ID and
    collector list, with a backup assignment on failure. Collectors retain source
    affinity, reuse working paths and keep history cursors for subsequent reads.
+   New Devices learn an active request manifest through Session state, select
+   a collector deterministically and send it their initial summary. The manifest
+   carries a request ID, collector IDs and expiry so stale requests stop drawing
+   replies. Collector assignments persist for later incremental updates, with
+   backup selection if an assigned collector disappears. Revisit this option
+   earlier if measured ingress or CPU pressure warrants it.
    Every collector includes itself as a source. Merge by stable Device ID and
    history identity to avoid counting sources more than once. Local OTP
    supervisors own collection workers; remote liveness and path recovery remain

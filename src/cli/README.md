@@ -1671,3 +1671,12 @@ with active, waiting and rejected counts. Controls and ordinary capability
 lookup do not consume diagnostic-read slots. Independent Device origins have
 separate limits. Incoming provider work and already-sent remote requests are
 outside these admission limits.
+
+
+Read-only CLI collection commands follow their connection lifetime. Stopping a
+report process or interrupting its CLI request stops the local waiter and Session
+collection workers, including graph and summary workers. Pending local read
+state and retry/deadline timers are discarded. Submitted controls keep running.
+This does not recall replies already sent or introduce a remote cancellation
+message. Native app/HTTP disconnect handling is outside this CLI change. Closing only
+the browser page leaves `report --ui` running until the terminal command stops.
