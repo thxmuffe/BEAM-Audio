@@ -146,7 +146,9 @@ send_levels(Engine,S) ->
 
 levels(#{level_snapshot := {_,Levels,At}}) ->
     Elapsed=max(0,now_ms()-At),
-    maps:map(fun(_,#{meter_age_ms := Age}=Level) -> Level#{meter_age_ms := Age+Elapsed} end,Levels);
+    maps:map(fun(_,#{meter_age_ms := Age}=Level) -> Level#{meter_age_ms := Age+Elapsed};
+                (_,Level) -> Level  % OS volume can arrive before playback
+             end,Levels);
 levels(_) -> #{}.
 
 now_ms() -> erlang:monotonic_time(millisecond).
@@ -156,3 +158,13 @@ terminate(_,S) ->
         {ok,{Pid,Ref}} -> exit(Pid,kill),receive {'DOWN',Ref,process,Pid,_} -> ok end;
         error -> ok
     end.
+
+-ifdef(TEST).
+-include_lib("eunit/include/eunit.hrl").
+volume_before_playback_test() ->
+    Knob=#{muted => 0,volume_pct => 63,volume_cdb => -1330},
+    Rows=#{speaker => Knob,broadcast => #{meter_age_ms => 10}},
+    #{speaker := Knob,broadcast := #{meter_age_ms := Age}} =
+        levels(#{level_snapshot => {self(),Rows,now_ms()-20}}),
+    ?assert(Age>=30).
+-endif.

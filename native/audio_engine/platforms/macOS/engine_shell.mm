@@ -482,6 +482,15 @@ class MacShell final : public ba::Shell {
         return knob(output, -1);
     }
 
+    float microphone_gain(int slot) override {
+        auto it = captures_.find(slot);
+        if (it == captures_.end()) return -1;
+        auto a = address(Knob[0], kAudioObjectPropertyScopeInput);
+        Float32 gain;
+        UInt32 size = sizeof(gain);
+        return AudioObjectGetPropertyData(it->second->device, &a, 0, nullptr, &size, &gain) == noErr ? gain : -1;
+    }
+
     OutputKnob output_knob() override {
         const auto output = opened_ == kAudioObjectUnknown ? target() : opened_;
         OutputKnob now;

@@ -955,6 +955,10 @@ struct Engine {
         for (int i = 0; i < MaxCaptures; ++i) {
             if (Sender *s = senders[i].load()) {
                 auto level = s->microphone() ? capture_rings[i].input_level.read(now) : s->capture_level(now);
+                if (s->microphone()) {
+                    const float gain = shell.microphone_gain(inputs[i].load());
+                    if (gain >= 0 && gain <= 1) level["volume_pct"] = std::lround(100 * gain);
+                }
                 if (!level.is_null()) out[s->microphone() ? "microphone" : "broadcast"] = level;
             }
         }

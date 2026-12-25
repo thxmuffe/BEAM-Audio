@@ -1,5 +1,9 @@
 # Current implementation and validation
 
+## Audio controls before playback
+
+The observer now accepts OS volume without a signal timestamp. The window receives speaker volume, microphone gain where available on Apple devices during capture, and fresh broadcast peaks. 29 focused EUnit and six store tests passed. Apple native syntax checked. Actual controls and playback still need device testing.
+
 ## Volume presses on a Device already at full — 2026-12-26
 
 - The owner tried the volume keys on real Macs and iPhones: they work, except when the Device's own volume

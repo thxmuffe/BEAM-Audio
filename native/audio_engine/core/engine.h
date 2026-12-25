@@ -88,6 +88,7 @@ struct Shell {
         bool muted = false;
         float gain_db = NAN;
     };
+    virtual float microphone_gain(int) { return -1; }  // unavailable
     virtual OutputKnob output_knob() { return {}; }
     // Which output plays now, for diagnosis: name, kind ("virtual", "bluetooth",
     // "hdmi", "speakers" or "other") and, where the OS tells, effects (the names of

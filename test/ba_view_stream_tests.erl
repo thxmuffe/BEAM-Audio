@@ -75,3 +75,13 @@ await_view(Type,Deadline) ->
             end
     after max(0,Deadline-erlang:monotonic_time(millisecond)) -> error({view_timeout,Type})
     end.
+
+local_button_readings_test() ->
+    Knob=#{<<"volume_pct">> => 63},
+    Peak=#{<<"peak_db">> => -20,<<"meter_stage">> => <<"capture">>},
+    Row=#{<<"meter">> => (maps:merge(Knob,Peak))#{<<"meter_age_ms">> => 50}},
+    Audio=#{<<"speaker">> => Row,<<"microphone">> => Row,<<"broadcast">> => Row},
+    View=ba_view_stream:view(#{<<"handler">> => #{<<"audio">> => Audio}}),
+    ?assertMatch(#{<<"handler">> := #{<<"audio">> := #{
+        <<"speaker">> := #{<<"meter">> := Knob},<<"microphone">> := #{<<"meter">> := Knob},
+        <<"broadcast">> := #{<<"meter">> := Peak}}}},View).

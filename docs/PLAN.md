@@ -1,5 +1,7 @@
 # Current plan
 
+Check Mac ON AIR before playback starts, then verify the local speaker, mic and capture fills on Mac and iPhone.
+
 ## Immediate priorities before more development
 
 1. **Validate the current changes in a small real Session.** Use freshly built

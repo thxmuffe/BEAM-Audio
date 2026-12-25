@@ -441,6 +441,11 @@ class IOSShell final : public ba::Shell {
         return now;
     }
     // iOS tells the knob's position, not its decibels.
+    float microphone_gain(int) override {
+        AVAudioSession *session = AVAudioSession.sharedInstance;
+        return session.isInputGainSettable ? session.inputGain : -1;
+    }
+
     OutputKnob output_knob() override { return {AVAudioSession.sharedInstance.outputVolume}; }
     ba::json output_details() override {
         const auto list = outputs();

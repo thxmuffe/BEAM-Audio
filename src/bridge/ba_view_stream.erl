@@ -179,6 +179,20 @@ changed(Send, Key, Event, Sent) ->
 
 public(Result) -> json:decode(iolist_to_binary(json:encode(Result))).
 
+%% Keep only the local button readings. The handler already expires old peaks.
+view_control(Key,#{<<"meter">> := M}=R) ->
+    Fields=case Key of
+        <<"broadcast">> -> [<<"peak_db">>,<<"meter_stage">>];
+        _ -> [<<"volume_pct">>]
+    end,
+    Base=view_control(Key,maps:remove(<<"meter">>,R)),
+    case maps:with(Fields,M) of
+        Empty when map_size(Empty)=:=0 -> Base;
+        Meter -> Base#{<<"meter">> => Meter}
+    end;
+view_control(_,R) when is_map(R) -> maps:with([<<"state">>,<<"error">>],R);
+view_control(_,R) -> R.
+
 %% What the window shows, without readings that change on every look.
 view(Snap) ->
     Clock0=maps:get(<<"clock">>,Snap,#{}),
@@ -186,7 +200,7 @@ view(Snap) ->
         maps:with([<<"offset_ms">>,<<"ready">>,<<"automatic">>,<<"margin">>,<<"revision">>],maps:get(<<"offset_policy">>,Clock0,#{}))},
     Handler0=maps:get(<<"handler">>,Snap,#{}),
     Handler = (maps:with([<<"audio_controls">>],Handler0))#{
-        <<"audio">> => maps:map(fun(_, R) when is_map(R) -> maps:with([<<"state">>, <<"error">>], R); (_, R) -> R end,
+        <<"audio">> => maps:map(fun view_control/2,
                               maps:get(<<"audio">>,Handler0,#{}))},
     Audio0 = maps:get(<<"audio">>, Snap, #{}),
     Audio = #{<<"offers">> => [maps:with([<<"device">>, <<"source_key">>, <<"incarnation">>, <<"paused">>], O)
