@@ -1,5 +1,43 @@
 # Current implementation and validation
 
+## Typed stream controls
+
+Refusals and duplicate/needed observations use atoms inside Erlang. Native
+capture uses CaptureSource across engine and adapters. Valid wire values
+are unchanged. 104 focused EUnit tests passed and 33 routing/host tests
+passed after consolidating validation. Syntax checked core, native fixtures
+and macOS, iOS and Linux adapters on Mac. Windows and live audio untested.
+
+## Stream routing cleanup
+
+Shared origin ordering, feed eligibility and alternate promotion. Reused
+computed paths and updated only matching entries in freshness maps.
+33 focused host and route tests passed. No live failover or load test.
+
+## CLI monitor cleanup
+
+Terminal formatting now lives in ba_cli_monitor_view. Refresh and retry
+share one wait loop. The monitor no longer polls and archives chat.
+25 focused EUnit tests passed. Live terminal behavior was not retested.
+
+## Diagnostics cleanup
+
+Gossip scheduling and read limits share one diagnostic classification.
+Queue and stall sampling read individual process dictionary keys. The store
+owns persistence policy and times the actual save. 101 focused EUnit tests
+passed, then 71 gossip tests passed after moving the save decision. No load benchmark.
+
+## Live reporting comparison
+
+One local synth sender and two null listeners, 36 seconds off then 36 on.
+Seven fixed changes each. Median CLI command through both confirmations
+393/396 ms, max 564/447 ms. Neither listener added late packets or missing
+frames. Seven playback jumps each phase coincided with seven changes.
+Sampled device queue maxima rose from 1 to 20 (sender 4). The saved report
+covered all three but only 29–32 seconds of the on phase for queues. A
+supplementary export used unsupported streams --from-ms after the report
+saved. Native counter snapshots cover both full phases. No audible or WAN test.
+
 ## Small local CLI Session
 
 One synth sender and two null-output listeners passed the fixed response test.

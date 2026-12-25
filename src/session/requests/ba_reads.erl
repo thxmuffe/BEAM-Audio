@@ -45,11 +45,7 @@ read(Peer,Read,Timeout) when is_integer(Timeout),Timeout>0 ->
                       exit:_ -> gen_server:cast(Server,{cancel,Token}),{error,unavailable} end
         end
     end,
-    case diagnostic(Read) of true -> ba_collection_limits:run(history,Fetch);false -> Fetch() end.
-
-diagnostic(#{<<"read">> := <<"capabilities">>}=R) -> maps:get(<<"metrics">>,R,false);
-diagnostic(#{<<"read">> := Kind}) ->
-    lists:member(Kind,[<<"inspect">>,<<"state">>,<<"summary">>,<<"joins">>,<<"streams">>,<<"levels">>]).
+    case ba_gossip_work:diagnostic(Read) of true -> ba_collection_limits:run(history,Fetch);false -> Fetch() end.
 
 %% The request's payload, as a record carries it.
 valid(R) -> (reads()):valid_read(R).

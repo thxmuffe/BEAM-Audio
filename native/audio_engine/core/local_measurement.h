@@ -86,7 +86,7 @@ class LocalMeasurement {
         outputs_info_ = json::array();
         json skipped = json::array();
         try {
-            input_rate_ = record ? shell.start_capture(Slot, "mic") : 0;
+            input_rate_ = record ? shell.start_capture(Slot, CaptureSource::mic) : 0;
             output_rate_ = running_rate ? running_rate : shell.start_output();
             // On iOS the active audio session determines the route.
             inputs_ = record ? shell.capture_channels(Slot) : 0;

@@ -526,9 +526,9 @@ class IOSShell final : public ba::Shell {
         if (session_) ba_engine_audio_release(session_), session_ = nullptr;
     }
 
-    uint32_t start_capture(int slot, const std::string &source) override {
-        if (source == "system") return start_system(slot);
-        if (source != "mic") throw std::runtime_error("only the microphone and system audio can be captured on iPhone");
+    uint32_t start_capture(int slot, ba::CaptureSource source) override {
+        if (source == ba::CaptureSource::system) return start_system(slot);
+        if (source != ba::CaptureSource::mic) throw std::runtime_error("only the microphone and system audio can be captured on iPhone");
         if (slot == ba::MeasurementSlot) {
             measuring_ = true;
             if (input_) return uint32_t(AVAudioSession.sharedInstance.sampleRate);

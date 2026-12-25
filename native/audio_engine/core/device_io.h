@@ -10,7 +10,7 @@ namespace ba {
 constexpr int MaxCaptures = 4;
 class DeviceIO {
     struct Input {
-        std::string source;
+        CaptureSource source{};
         uint32_t rate = 0;
         unsigned users = 0;
     };
@@ -40,7 +40,7 @@ public:
         if (!open) rate = shell.start_output(), open = true;
         return rate;
     }
-    uint32_t start_capture(std::atomic<int> &route, const std::string &source) {
+    uint32_t start_capture(std::atomic<int> &route, ba::CaptureSource source) {
         int free_slot = -1;
         for (int i = 0; i < MaxCaptures; ++i) {
             auto &input = inputs[i];

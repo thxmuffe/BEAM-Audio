@@ -166,7 +166,7 @@ capacity_refusal_sends_the_listener_to_another_neighbour_test() ->
     S=#{offers => #{},sources => #{},subscriptions => #{sub => Sub},providers => #{},self_id => binary:copy(<<"D">>,64)},
     true=register(ba_gossip,self()),
     try
-        Refusal=ba_stream_format:refused(Attempt,<<"capacity">>),
+        Refusal=ba_stream_format:refused(Attempt,capacity),
         {noreply,S1}=ba_stream_host:handle_info({stream_setup,B,1,{stream,ba_stream_format:wire(Key,Inc),Refusal}},S),
         ?assertMatch(#{refused := #{{sub,B} := _}},S1),
         Until=maps:get({sub,B},maps:get(refused,S1)),
@@ -268,8 +268,9 @@ stream_setup_records_are_validated_test() ->
     [?assertError(_,ba_stream_format:check_stream(Answer#{<<"position">> := Bad})) || Bad <- [-1,<<"soon">>]],
     ?assertError(_,ba_stream_format:check_stream(maps:remove(<<"packet_index">>,Answer))),
     [?assertError(_,ba_stream_format:check_stream(Answer#{<<"packet_index">> := Bad})) || Bad <- [-1,16#1000000000000]],
-    ?assertEqual(ok,ba_stream_format:check_stream(ba_stream_format:refused(Attempt,<<"closed">>))),
-    ?assertError(_,ba_stream_format:refused(Attempt,<<"bored">>)).
+    ?assertMatch(#{<<"refused">> := <<"closed">>},ba_stream_format:refused(Attempt,closed)),
+    ?assertError(_,ba_stream_format:check_stream(#{<<"attempt">> => Attempt,<<"refused">> => <<"bored">>})),
+    ?assertError(_,ba_stream_format:refused(Attempt,bored)).
 
 %% A Mac's description (2026-11-29): credentials and candidates survive the
 %% compact form; the best eight are kept; unusable lines are dropped.

@@ -614,14 +614,14 @@ class MacShell final : public ba::Shell {
         output_ = nullptr;
     }
 
-    uint32_t start_capture(int slot, const std::string &source) override {
+    uint32_t start_capture(int slot, ba::CaptureSource source) override {
         auto c = std::make_unique<Capture>();
         c->slot = slot;
         uint32_t rate = 0;
         try {
-            if (source == "system") rate = start_system(*c);
-            else if (source == "mic") rate = start_microphone(*c);
-            else throw std::runtime_error("unsupported capture source " + source);
+            if (source == ba::CaptureSource::system) rate = start_system(*c);
+            else if (source == ba::CaptureSource::mic) rate = start_microphone(*c);
+            else throw std::runtime_error("unsupported capture source local");
         } catch (...) {
             release(*c);
             throw;

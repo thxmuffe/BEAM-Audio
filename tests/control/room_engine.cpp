@@ -57,7 +57,7 @@ struct Room : ba::Shell {
         for (int i = 0; i < std::abs(presses); ++i) ba::emit({{"event", "volume_key"}, {"step", presses > 0 ? 1 : -1}});
     }
     uint32_t device_channels(bool input) const override { return input ? 1 : 2; }
-    uint32_t start_capture(int n, const std::string &) override {
+    uint32_t start_capture(int n, ba::CaptureSource) override {
         if (n == ba::MeasurementSlot) measuring = true;
         else slot = n;
         return Rate;

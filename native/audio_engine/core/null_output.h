@@ -46,7 +46,7 @@ class NullOutputShell : public Shell {
     const char *output_backend() const override { return "null"; }
     uint32_t start_output() override { return output_.start(); }
     void stop_output() override { output_.stop(); }
-    uint32_t start_capture(int slot, const std::string &source) override { return platform_.start_capture(slot, source); }
+    uint32_t start_capture(int slot, ba::CaptureSource source) override { return platform_.start_capture(slot, source); }
     void stop_capture(int slot) override { platform_.stop_capture(slot); }
     json playback_step(const std::string &direction) override { return platform_.playback_step(direction); }
 };

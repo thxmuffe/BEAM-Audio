@@ -181,8 +181,7 @@ sign_revision(Subject,Topic,Value,Via,Rev,#{id := Id,context := C,private := Pri
             Ready=case ba_gossip_record:retained(Definition) of
                 true ->
                     Stored=ba_gossip_table:store(Key,Record,S),
-                    [ba_stall:measure({ba_gossip_store,save,3},fun() -> ba_gossip_store:save(Key,Packet,S) end)
-                        || ba_gossip_store:remembered(Definition)],
+                    ba_gossip_store:maybe_save(Definition,Key,Packet,S),
                     Stored;
                 false -> S
             end,

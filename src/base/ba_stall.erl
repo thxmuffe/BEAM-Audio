@@ -52,8 +52,8 @@ graph(Scope,Reason,Details) ->
         end) || Id <- Scopes],ok
     catch _:_ -> ok end.
 process_scope(Pid) when is_pid(Pid) ->
-    case process_info(Pid,dictionary) of
-        {dictionary,D} -> proplists:get_value(ba_session_scope,D);
+    case process_info(Pid,{dictionary,ba_session_scope}) of
+        {_,Scope} -> Scope;
         _ -> undefined
     end;
 process_scope(_) -> undefined.

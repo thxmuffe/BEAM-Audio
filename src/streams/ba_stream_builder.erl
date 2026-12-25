@@ -47,7 +47,7 @@ listened(Peer,Key,#{<<"attempt">> := Attempt}=V,#{providers := Providers}=S) ->
         {{ok,#{attempt := Attempt,media := Media}=R},_} ->
             gen_server:cast(Media,{signal,ba_stream_format:endpoint(V)}),
             S#{providers := Providers#{{Peer,Key} := (maps:remove(answer,R))#{listen := V}}};
-        {error,Attempt} -> refuse({Peer,Key},Attempt,<<"closed">>),S;
+        {error,Attempt} -> refuse({Peer,Key},Attempt,closed),S;
         {{ok,Old},_} ->
             %% Replaced by the listener's new attempt: no "closed" answer, the
             %% new attempt's answer follows.
@@ -64,11 +64,11 @@ admit(Peer,Key,#{<<"incarnation">> := Inc,<<"attempt">> := Attempt}=V,#{provider
         {{ok,#{offer := #{incarnation := Inc}}},true} ->
             ba_stream_history:event(reject_listener,provider_limit,#{peer => Peer,attempt => Attempt,
                 providers => map_size(Providers),limit => ?PROVIDER_LIMIT}),
-            refuse({Peer,Key},Attempt,<<"capacity">>),S;
-        {{ok,_},_} -> refuse({Peer,Key},Attempt,<<"contract">>),S;
+            refuse({Peer,Key},Attempt,capacity),S;
+        {{ok,_},_} -> refuse({Peer,Key},Attempt,contract),S;
         {error,true} -> pending_listener(Peer,Key,V,S);
         _ ->
-            refuse({Peer,Key},Attempt,<<"unavailable">>),
+            refuse({Peer,Key},Attempt,unavailable),
             S#{pending_listeners => maps:remove({Peer,Key},maps:get(pending_listeners,S,#{}))}
     end.
 
@@ -82,7 +82,7 @@ pending_listener(Peer,Key,V,S) ->
     end,
     case maps:is_key({Peer,Key},Pending) orelse map_size(Pending)<Limit of
         true -> schedule_pending_listeners(S#{pending_listeners => Pending#{{Peer,Key} => V}});
-        false -> refuse({Peer,Key},maps:get(<<"attempt">>,V),<<"capacity">>),S
+        false -> refuse({Peer,Key},maps:get(<<"attempt">>,V),capacity),S
     end.
 
 %% Listeners waiting for a source this Device did not have yet, asked again.
@@ -128,9 +128,9 @@ start_provider({Peer,Wire}=ProviderKey,Attempt,V,#{pid := Source,offer := #{prof
                 _ ->
                     logger:warning("Native provider attach failed: ~p",[Attached]),
                     stop_worker(Pid),
-                    refuse(ProviderKey,Attempt,<<"unavailable">>),S
+                    refuse(ProviderKey,Attempt,unavailable),S
             end;
-        _ -> refuse(ProviderKey,Attempt,<<"transport">>),S
+        _ -> refuse(ProviderKey,Attempt,transport),S
     end.
 
 %% The answer is kept, to repeat it to a repeated endpoint.
@@ -146,7 +146,7 @@ refuse({Peer,Key},Attempt,Reason) ->
 %% A provider's worker stopped: the listener hears "closed".
 provider_down(Key,R,Reason,S) ->
     logger:notice("Native provider exited: ~p",[ba_diagnostics:reason(Reason)]),
-    refuse(Key,maps:get(attempt,R),<<"closed">>),
+    refuse(Key,maps:get(attempt,R),closed),
     Removed = S#{providers := maps:remove(Key,maps:get(providers,S)),
                  closed => (maps:get(closed,S,#{}))#{Key => maps:get(attempt,R)}},
     case Reason of normal -> Removed;_ -> ba_diagnostics:count(Reason,Removed) end.
@@ -191,15 +191,16 @@ answered(Peer,Key,V,#{subscriptions := Subs}=S) ->
     case [{Id,R} || {Id,#{intent := #{source_key := K},attempt := A}=R} <- maps:to_list(Subs)++Paths,
             upstream(R)=:=Peer,ba_stream_format:wire(K,maps:get(incarnation,R,<<>>))=:=Key,A=:=Attempt,is_pid(maps:get(media,R))] of
         [{Id,R}] ->
-            ba_stream_history:path(answer_received,maps:get(<<"refused">>,V,accepted),R,
+            Result=case V of #{<<"refused">> := Wire} -> ba_stream_format:refusal(Wire);_ -> accepted end,
+            ba_stream_history:path(answer_received,Result,R,
                 #{ssrc => maps:get(<<"ssrc">>,V,undefined)}),
-            case V of
-                #{<<"refused">> := Reason} when is_tuple(Id) ->
+            case Result of
+                Reason when Reason=/=accepted,is_tuple(Id) ->
                     {path,Parent,RoutePeer}=Id,
                     _=close_receiver(Id,R),
                     {refused,Parent,RoutePeer,Reason,standby,
                         S#{standbys => maps:remove({Parent,RoutePeer},maps:get(standbys,S,#{}))}};
-                #{<<"refused">> := Reason} ->
+                Reason when Reason=/=accepted ->
                     {refused,Id,Peer,Reason,playing,put_sub(Id,(close_receiver(Id,R))#{error => Reason},S)};
                 _ when map_get(answer,R)=:=V -> {ok,S};
                 _ -> gen_server:cast(maps:get(media,R),{signal,ba_stream_format:stream(V)}),{ok,put_sub(Id,R#{answer => V},S)}
@@ -343,7 +344,7 @@ close_receiver(Id,R) ->
 %% This side closes a listener's stream: it answers "closed" to that attempt.
 %% A repeat of a closed attempt's endpoint is answered closed again.
 close_provider(Key,R,Reason,S) ->
-    refuse(Key,maps:get(attempt,R),<<"closed">>),
+    refuse(Key,maps:get(attempt,R),closed),
     Next=stop_provider(Key,R,Reason,S),
     Next#{closed => (maps:get(closed,Next,#{}))#{Key => maps:get(attempt,R)}}.
 stop_provider(Key,R,Reason,S) ->

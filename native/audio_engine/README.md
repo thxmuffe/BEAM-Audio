@@ -115,8 +115,7 @@ transport, decoded synth tone levels and output stop/restart without speaker har
   origins can still be identified without a path field. Other platform and
   mixed-version operation remain unqualified.
 - Crashes: the engine's report (stack trace, last commands, keys redacted) is
-  posted to Session chat; `beamaudio monitor` appends chat to
-  `builds/live/chat.log`.
+  posted to Session chat.
 
 Mac ON AIR uses a Core Audio process tap that excludes every running engine
 process, so received audio is not captured again. The first capture asks for

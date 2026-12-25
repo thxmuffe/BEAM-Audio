@@ -791,6 +791,13 @@ struct Engine {
     }
 
     // One more local source on air; several run at once, each in its own slot.
+    static CaptureSource capture_source(const std::string &name) {
+        if (name == "system") return CaptureSource::system;
+        if (name == "mic") return CaptureSource::mic;
+        if (name == "local") return CaptureSource::local;
+        throw std::runtime_error("unsupported capture source " + name);
+    }
+
     json start_capture(const json &c) {
         if (!clock.ready()) fail("clock mapping required before start_capture");
         if (find_sender(c.at("ssrc"))) fail("capture already running for this ssrc");
@@ -798,7 +805,8 @@ struct Engine {
         for (int i = 0; i < MaxCaptures && slot < 0; ++i)
             if (!senders[i].load()) slot = i;
         if (slot < 0) fail("too many captures");
-        auto s = std::make_unique<Sender>(c, ice);
+        const auto source = capture_source(c.value("source", "system"));
+        auto s = std::make_unique<Sender>(c, ice, source);
         Sender *raw = s.get();
         on_packet_thread([&] {
             capture_rings[slot].discard();
@@ -807,9 +815,8 @@ struct Engine {
         capture_rings[slot].input_level.clear();
         capture_rings[slot].meter_input.store(raw->microphone(), std::memory_order_relaxed);
         capture_rings[slot].active.store(true);
-        const std::string source = c.value("source", "system");
         try {
-            if (source != "local") raw->set_input_rate(device.start_capture(inputs[slot], source));
+            if (source != CaptureSource::local) raw->set_input_rate(device.start_capture(inputs[slot], source));
             else {
                 raw->set_input_rate(c.value("rate", 48000u));
                 local_inputs[slot] = std::make_unique<LocalInput>([this, slot](const float *in, uint32_t frames, uint64_t time) {

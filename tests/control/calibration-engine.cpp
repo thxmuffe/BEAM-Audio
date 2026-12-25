@@ -18,7 +18,7 @@ struct Hardware : ba::Shell {
     bool mic_present = true, speaker_present = true;
     uint32_t device_channels(bool input) const override { return input ? unsigned(mic_present) : 2u * speaker_present; }
     uint32_t capture_channels(int slot) const override { return slot == ba::MeasurementSlot ? 1 : 2; }
-    uint32_t start_capture(int slot, const std::string &) override { captures.insert(slot); return 48000; }
+    uint32_t start_capture(int slot, ba::CaptureSource) override { captures.insert(slot); return 48000; }
     void stop_capture(int slot) override { stopped_captures.push_back(slot); captures.erase(slot); }
     uint32_t start_output() override { output = true; return 48000; }
     void stop_output() override { output = false; }

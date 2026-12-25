@@ -28,7 +28,7 @@ struct TestShell : ba::Shell {
     std::atomic<int> outputs{0}, inputs{0};
     uint32_t start_output() override { ++outputs; return 48000; }
     void stop_output() override { --outputs; }
-    uint32_t start_capture(int, const std::string &) override { ++inputs; return 48000; }
+    uint32_t start_capture(int, ba::CaptureSource) override { ++inputs; return 48000; }
     void stop_capture(int) override { --inputs; }
 };
 void check(bool value, const char *message) { if (!value) throw std::runtime_error(message); }

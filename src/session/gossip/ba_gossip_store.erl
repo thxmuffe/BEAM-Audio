@@ -3,8 +3,8 @@
 %% One file writer per Session slot. Signing and forwarding never wait for disk.
 -module(ba_gossip_store).
 -behaviour(gen_server).
--export([start_link/0,restore/1,remember/4,forget/1,flush/0]).
--export([remembered/1,save/3,put_back/1]).
+-export([start_link/0,forget/1,flush/0]).
+-export([maybe_save/4,put_back/1]).
 -export([init/1,handle_call/3,handle_cast/2,handle_info/2]).
 
 -define(OWN_SESSIONS,32).
@@ -18,8 +18,6 @@ restore(Session) ->
         undefined -> records(Session,load());
         Pid -> gen_server:call(Pid,{restore,Session})
     end.
-remember(Session,Key,Packet,At) ->
-    gen_server:cast(ba_session_scope:ref(?MODULE),{remember,self(),Session,Key,Packet,At}).
 flush() ->
     case ba_session_scope:whereis(?MODULE) of
         undefined -> ok;
@@ -60,9 +58,8 @@ handle_info(_,S) -> {noreply,S}.
 records(Session,All) -> maps:get(records,maps:get(Session,All,#{}),#{}).
 load() -> ba_device_store:load(gossip_own,#{}).
 persist(All,All) -> ok;
-persist(_,Next) -> save(Next).
-save(Next) ->
-    try ba_device_store:save(gossip_own,Next)
+persist(_,Next) ->
+    try ba_stall:measure({ba_device_store,save,2},fun() -> ba_device_store:save(gossip_own,Next) end)
     catch _:Reason -> {error,Reason} end.
 
 %% ---- Own records, inside the gossip process -------------------------------------------
@@ -72,8 +69,14 @@ save(Next) ->
 %% newer record from anyone still wins. Records by others are not saved.
 remembered(#{subject := Kind,lifetime := Life}=Definition) ->
     maps:get(remember,Definition,Life=:=infinity andalso Kind=/=device).
-save(Key,Packet,#{context := #{session := Session}}) ->
-    remember(Session,key_id(Key),Packet,erlang:system_time(millisecond)).
+maybe_save(Definition,Key,Packet,S) ->
+    case remembered(Definition) of
+        false -> ok;
+        true ->
+            #{context := #{session := Session}}=S,
+            gen_server:cast(ba_session_scope:ref(?MODULE),
+                {remember,self(),Session,key_id(Key),Packet,erlang:system_time(millisecond)})
+    end.
 put_back(#{id := Id,context := #{session := Session}=C}=S) ->
     Saved=try restore(Session) catch _:_ -> #{} end,
     Restored=maps:fold(fun(_,Packet,Acc) ->

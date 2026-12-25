@@ -2,6 +2,8 @@
 
 Local CLI late join passed. Check Mac ON AIR before playback starts, then verify the local speaker, mic and capture fills on Mac and iPhone.
 
+Focus cleanup on Erlang and C++. Check finite choices for internal atoms or enums and keep wire conversions at the boundary.
+
 ## Immediate priorities before more development
 
 1. **Validate the current changes in a small real Session.** Use freshly built

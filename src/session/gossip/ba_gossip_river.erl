@@ -8,7 +8,7 @@
 -module(ba_gossip_river).
 -export_type([repair_kind/0]).
 -export([greet/2,should_forward/2,forward_river/4,push/5,prune_duplicate/4]).
--export([check_neighbour/1,inventory/1,digest/1,fingerprint/1,repair/4,repair_send/4,chunks/2,probe/2,resync/3,forget/2,synchronization/1]).
+-export([check_neighbour/1,inventory/1,digest/1,fingerprint/1,repair/4,repair_send/4,probe/2,resync/3,forget/2,synchronization/1]).
 -ifdef(TEST).
 -export([lazy/4]).
 -endif.

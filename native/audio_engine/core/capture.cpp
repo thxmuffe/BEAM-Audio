@@ -77,7 +77,7 @@ void Sender::retransmit(const uint8_t *seqs, int count, ConnId from) {
     }
 }
 
-Sender::Sender(const json &c, Ice &ice) : microphone_(c.value("source", "system") == "mic"), ice_(ice) {
+Sender::Sender(const json &c, Ice &ice, CaptureSource source) : microphone_(source == CaptureSource::mic), ice_(ice) {
     ssrc_ = c.at("ssrc");
     if (const char *loss = std::getenv("BA_TEST_LOSS")) test_loss_.store(std::atoi(loss));  // the regression's --loss
     key_ = c.at("key").get<std::string>();

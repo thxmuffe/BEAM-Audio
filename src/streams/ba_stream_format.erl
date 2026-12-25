@@ -2,7 +2,7 @@
 %% setup records. Control only: PCM and encoded audio stay in the engine.
 -module(ba_stream_format).
 -export([wire/2,unwire/1,validate/1,offer/3,descriptor/1,valid_descriptor/1,wire_profile/0,
-         listen/4,listen/5,answer/2,refused/2,flow/2,check_flow/1,observation/2,check_observation/1,
+         listen/4,listen/5,answer/2,refused/2,refusal/1,flow/2,check_flow/1,observation/2,observation_kind/1,check_observation/1,
          seek/4,check_seek/1,feed/4,feed/5,feed_status/1,check_feed/1,check_listen/1,check_stream/1,
          endpoint/1,stream/1,compact_ice/1,expand_ice/1]).
 %% The one audio format: stereo FLAC over SRTP, carried by the native engine.
@@ -36,8 +36,17 @@ answer(Attempt,#{<<"public">> := Public,<<"wrapped">> := Wrapped,<<"ssrc">> := S
     V=#{<<"attempt">> => Attempt,<<"public">> => Public,<<"wrapped">> => Wrapped,<<"ssrc">> => Ssrc,<<"rate">> => Rate,
         <<"position">> => Position,<<"packet_index">> => Index,<<"ice">> => compact_ice(Sdp)},
     ok=check_stream(V),V.
+-type refusal() :: contract | unavailable | capacity | transport | closed.
+-spec refusal(binary()) -> refusal().
+refusal(<<"contract">>) -> contract;
+refusal(<<"unavailable">>) -> unavailable;
+refusal(<<"capacity">>) -> capacity;
+refusal(<<"transport">>) -> transport;
+refusal(<<"closed">>) -> closed.
+
+-spec refused(binary(),refusal()) -> map().
 refused(Attempt,Reason) ->
-    V=#{<<"attempt">> => Attempt,<<"refused">> => Reason},ok=check_stream(V),V.
+    V=#{<<"attempt">> => Attempt,<<"refused">> => atom_to_binary(Reason)},ok=check_stream(V),V.
 
 flow(Attempt,Held) ->
     V=#{<<"attempt">> => Attempt,<<"held">> => Held},ok=check_flow(V),V.
@@ -45,11 +54,16 @@ check_flow(#{<<"attempt">> := Attempt,<<"held">> := Held}=V)
         when map_size(V)=:=2,is_boolean(Held) ->
     true=ba_hex:valid(Attempt,32),ok.
 
+-spec observation_kind(binary()) -> duplicate | needed.
+observation_kind(<<"duplicate">>) -> duplicate;
+observation_kind(<<"needed">>) -> needed.
+
+-spec observation(binary(),duplicate | needed) -> map().
 observation(Attempt,Kind) ->
-    V=#{<<"attempt">> => Attempt,<<"observation">> => Kind},ok=check_observation(V),V.
+    V=#{<<"attempt">> => Attempt,<<"observation">> => atom_to_binary(Kind)},ok=check_observation(V),V.
 check_observation(#{<<"attempt">> := Attempt,<<"observation">> := Kind}=V) when map_size(V)=:=2 ->
     true=ba_hex:valid(Attempt,32),
-    true=lists:member(Kind,[<<"duplicate">>,<<"needed">>]),ok.
+    _=observation_kind(Kind),ok.
 
 seek(Origin,Inc,Search,Depth) ->
     V=#{<<"origin">> => Origin,<<"incarnation">> => Inc,<<"search">> => Search,<<"depth">> => Depth},
@@ -94,7 +108,7 @@ check_listen(V) ->
     ice(maps:get(<<"ice">>,V)).
 check_stream(#{<<"refused">> := Reason}=V) ->
     ba_json:exact(V,[<<"attempt">>,<<"refused">>]),true = ba_hex:valid(maps:get(<<"attempt">>,V),32),
-    true = lists:member(Reason,[<<"contract">>,<<"unavailable">>,<<"capacity">>,<<"transport">>,<<"closed">>]),ok;
+    _=refusal(Reason),ok;
 check_stream(V) ->
     ba_json:exact(V,[<<"attempt">>,<<"public">>,<<"wrapped">>,<<"ssrc">>,<<"rate">>,<<"position">>,<<"packet_index">>,<<"ice">>]),
     true = ba_hex:valid(maps:get(<<"attempt">>,V),32),

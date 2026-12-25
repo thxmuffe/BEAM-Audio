@@ -11,7 +11,7 @@
 %% neighbours, paths, presence, bans and whatever no other lane is about. Its
 %% owners are listed under ba_gossip and are called there, so they only hand on.
 -module(ba_gossip_owners).
--export([definition/1,owner/1,deliver/1,stored/2,offer/2,handled/1,event/1,text/2,lanes/0,lane/1]).
+-export([definition/1,deliver/1,stored/2,offer/2,handled/1,event/1,text/2,lanes/0,lane/1]).
 -export([waiting/0,longest_queue/0]).
 -export_type([kind/0]).
 
@@ -141,9 +141,9 @@ lanes() -> lists:keydelete(ba_gossip,1,all()).
 %% that is stuck is measured too.
 -spec waiting() -> #{binary() => non_neg_integer()}.
 waiting() ->
-    maps:from_list([{name(Lane),Queue+proplists:get_value(waiting,Dictionary,0)} || Lane <- lane_processes(),
+    maps:from_list([{name(Lane),Queue+case Held of undefined -> 0;_ -> Held end} || Lane <- lane_processes(),
         Pid <- [ba_session_scope:whereis(Lane)],is_pid(Pid),
-        [{message_queue_len,Queue},{dictionary,Dictionary}] <- [process_info(Pid,[message_queue_len,dictionary])]]).
+        [{message_queue_len,Queue},{{dictionary,waiting},Held}] <- [process_info(Pid,[message_queue_len,{dictionary,waiting}])]]).
 name(ba_gossip) -> <<"device">>;
 name(Lane) ->
     <<"ba_",Name/binary>> =atom_to_binary(Lane),

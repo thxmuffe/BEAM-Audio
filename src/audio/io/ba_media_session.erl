@@ -133,8 +133,8 @@ on_cast({flow,Held},#{role := provider}=S) when is_boolean(Held) ->
         false -> Next=S#{held => Held},send_routes(Next),{noreply,Next}
     end;
 %% The provider decides locally how to respond to the listener's observation.
-on_cast({observation,<<"duplicate">>},#{role := provider}=S) -> on_cast({flow,true},S);
-on_cast({observation,<<"needed">>},#{role := provider}=S) -> on_cast({flow,false},S);
+on_cast({observation,duplicate},#{role := provider}=S) -> on_cast({flow,true},S);
+on_cast({observation,needed},#{role := provider}=S) -> on_cast({flow,false},S);
 %% The receiver's connection (first, or new after a network change): answer
 %% with a fresh connection of our own; the stream goes there once ICE connects.
 %% More candidates with the same credentials update the existing connection.

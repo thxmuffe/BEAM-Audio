@@ -16,6 +16,7 @@
 #include <memory>
 #include <vector>
 
+#include "engine.h"
 #include "ice.h"
 #include "level_meter.h"
 #include "recovery.h"
@@ -44,7 +45,7 @@ struct CaptureRing {
 class Sender {
    public:
     // Command map: ssrc, key, source.
-    Sender(const json &command, Ice &ice);
+    Sender(const json &command, Ice &ice, CaptureSource source);
     ~Sender();
     Sender(const Sender &) = delete;
     Sender &operator=(const Sender &) = delete;

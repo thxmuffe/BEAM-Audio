@@ -1,7 +1,7 @@
 %% Bounded diagnostic/repair work inside the gossip owner. Classification is
 %% only a scheduling hint: queued incoming frames still pass every wire check.
 -module(ba_gossip_work).
--export([cast/1,payload/1,put/3,tick/2,take/1,schedule/1,stats/1]).
+-export([cast/1,diagnostic/1,payload/1,put/3,tick/2,take/1,schedule/1,stats/1]).
 -define(LIMIT,128).
 -define(AGE_MS,2000).
 -define(TICK_MS,5).
@@ -14,12 +14,15 @@ topic(<<"collect_request:",_/binary>>,_) -> report;
 topic(<<"collect_answer:",_/binary>>,_) -> report;
 topic(<<"watch_graph:",_/binary>>,_) -> report;
 topic(<<"answer:",_/binary>>,_) -> report;
-topic(<<"request:",_/binary>>,#{<<"read">> := <<"capabilities">>,<<"metrics">> := true}) -> report;
-topic(<<"request:",_/binary>>,#{<<"read">> := Kind}) ->
-    case lists:member(Kind,[<<"inspect">>,<<"state">>,<<"joins">>,<<"streams">>,<<"levels">>,<<"summary">>]) of
-        true -> report;false -> immediate
-    end;
+topic(<<"request:",_/binary>>,Read) ->
+    case diagnostic(Read) of true -> report;false -> immediate end;
 topic(_,_) -> immediate.
+
+diagnostic(#{<<"read">> := <<"capabilities">>,<<"metrics">> := true}) -> true;
+diagnostic(#{<<"read">> := Kind}) ->
+    lists:member(Kind,[<<"inspect">>,<<"state">>,<<"joins">>,<<"streams">>,<<"levels">>,<<"summary">>]);
+diagnostic(_) -> false.
+
 payload(#{<<"kind">> := Kind}) when Kind=:= <<"digest">>;Kind=:= <<"offer">>;Kind=:= <<"want">>;
                                      Kind=:= <<"announce">>;Kind=:= <<"prune">> -> repair;
 payload(#{<<"kind">> := <<"relay">>,<<"message">> := Inner}) -> payload(Inner);

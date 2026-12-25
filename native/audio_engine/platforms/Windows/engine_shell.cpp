@@ -653,11 +653,11 @@ class WindowsShell final : public ba::Shell {
     void stop_extra_outputs() override { extras_.clear(); }
     ba::json measurement_issues() const override { return issues_; }
 
-    uint32_t start_capture(int slot, const std::string &source) override {
+    uint32_t start_capture(int slot, ba::CaptureSource source) override {
         auto c = std::make_unique<Capture>();
         c->slot = slot;
-        if (source == "system") start_system(*c);
-        else if (source == "mic") {
+        if (source == ba::CaptureSource::system) start_system(*c);
+        else if (source == ba::CaptureSource::mic) {
             if (slot == ba::MeasurementSlot) issues_ = ba::json::array();
             try { start_microphone(*c); }
             catch (const std::exception &error) {
@@ -680,7 +680,7 @@ class WindowsShell final : public ba::Shell {
                 if (!c) throw std::runtime_error("no microphone could be opened for calibration");
             }
         }
-        else throw std::runtime_error("unsupported capture source " + source);
+        else throw std::runtime_error("unsupported capture source local");
         const uint32_t rate = c->rate;
         captures_[slot] = std::move(c);
         return rate;

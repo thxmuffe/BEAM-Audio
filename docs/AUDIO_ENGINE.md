@@ -289,10 +289,7 @@ engines can therefore coexist without colliding over a global ETS name.
 
 ## Chat to a file for live tests
 
-Live manual tests use the CLI to follow Session chat and
-appends every line to `builds/live/chat.log` (timestamp, Device, text). Claude
-reads that file while the owner tests. It works for every platform's crashes,
-including the iPhone, because they arrive through the shared chat.
+Read crash reports in Session chat. The CLI monitor does not archive chat.
 
 ## Requirements and how they are met
 
@@ -302,7 +299,7 @@ including the iPhone, because they arrive through the shared chat.
 | Wi-Fi ↔ mobile data | ICE restart on address change; mobile-data failure under investigation, detailed ICE checks needed before deciding whether TURN is necessary |
 | Fast networks | one packet thread, batched receive, lock-free handoff to the callback; no Erlang in the packet path |
 | Our choice of parts | codec, encryption, recovery, resampler and DSP sit behind internal function boundaries; no plugin system until needed |
-| Visible failures | let it crash, full trace in chat and in `builds/live/chat.log` |
+| Visible failures | let it crash, full trace in Session chat |
 
 ## Measurement cpp helper
 

@@ -744,6 +744,8 @@ does not confirm delivery to every Device. Restart sources manually.
 
 ## Live Session monitor
 
+The monitor does not archive Session chat. Existing chat logs are left untouched.
+
 A silent Inspector can show On air from a recent broadcast announcement
 or a broadcaster's running status in Monitor replies. This indicates an
 active source. Check speaker meters separately for playback.

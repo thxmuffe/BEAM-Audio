@@ -22,8 +22,9 @@ class LinuxShell : public ba::Shell {
 
     void stop_output() override { output_.stop(); }
 
-    uint32_t start_capture(int, const std::string &source) override {
-        throw std::runtime_error("unsupported capture source " + source + " (no sound device)");
+    uint32_t start_capture(int, ba::CaptureSource source) override {
+        throw std::runtime_error(source == ba::CaptureSource::mic ? "unsupported capture source mic (no sound device)"
+            : "unsupported capture source system (no sound device)");
     }
 
     void stop_capture(int) override {}

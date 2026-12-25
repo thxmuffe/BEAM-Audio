@@ -172,20 +172,20 @@ flow_control_keeps_the_media_connection_and_checks_the_attempt_test() ->
         end,[hold,resume])
     end),
     Session=#{role => provider,source => Source,conn => 42,path => direct},
-    {noreply,Held}=ba_media_session:handle_cast({observation,<<"duplicate">>},Session),
+    {noreply,Held}=ba_media_session:handle_cast({observation,duplicate},Session),
     ?assertMatch(#{conn := 42,held := true},Held),
     %% Held: no stream on the connection, only the resends the listener asks for.
     receive {routes,[{standby,42}]} -> ok after 1000 -> error(not_held) end,
-    {noreply,Resumed}=ba_media_session:handle_cast({observation,<<"needed">>},Held),
+    {noreply,Resumed}=ba_media_session:handle_cast({observation,needed},Held),
     ?assertMatch(#{conn := 42,held := false},Resumed),
     receive {routes,[42]} -> ok after 1000 -> error(not_resumed) end.
 
 observation_is_delivered_only_to_the_matching_attempt_test() ->
     Peer=binary:copy(<<"A">>,64),Key= <<"music">>,Attempt=binary:copy(<<"B">>,32),
     Providers=#{{Peer,Key} => #{attempt => Attempt,media => self()}},
-    ba_stream_routing:received_observation(Peer,Key,ba_stream_format:observation(Attempt,<<"duplicate">>),Providers),
-    receive {'$gen_cast',{observation,<<"duplicate">>}} -> ok after 0 -> error(observation_not_delivered) end,
-    ba_stream_routing:received_observation(Peer,Key,ba_stream_format:observation(binary:copy(<<"C">>,32),<<"needed">>),Providers),
+    ba_stream_routing:received_observation(Peer,Key,ba_stream_format:observation(Attempt,duplicate),Providers),
+    receive {'$gen_cast',{observation,duplicate}} -> ok after 0 -> error(observation_not_delivered) end,
+    ba_stream_routing:received_observation(Peer,Key,ba_stream_format:observation(binary:copy(<<"C">>,32),needed),Providers),
     receive {'$gen_cast',_} -> error(stale_attempt) after 0 -> ok end.
 
 feed() ->

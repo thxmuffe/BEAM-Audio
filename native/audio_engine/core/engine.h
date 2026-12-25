@@ -23,6 +23,7 @@ void ba_engine_render_output(unsigned group, float *out, uint32_t frames, uint64
 }
 
 namespace ba {
+enum class CaptureSource { system, mic, local };
 using json = nlohmann::json;
 constexpr int MeasurementSlot = -2;  // private calibration input, never a Sender
 
@@ -41,7 +42,7 @@ struct Shell {
     // "local" (local_input.h: the synth) without the shell. Several
     // captures run at once, each in its own slot. Returns the capture sample
     // rate; frames arrive through ba_engine_capture(slot, ...).
-    virtual uint32_t start_capture(int slot, const std::string &source) = 0;
+    virtual uint32_t start_capture(int slot, ba::CaptureSource source) = 0;
     virtual void stop_capture(int slot) = 0;
     // Session measurements may record several physical microphones. Extra
     // captures use MeasurementSlot - index; each keeps its own hardware clock.
