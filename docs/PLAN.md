@@ -48,8 +48,10 @@ Numeric evidence comes from overlapping, incomplete captures, not a census.
    paced successful reads and jittered failure backoff. Stop/deadline handling
    terminates CLI process groups. Exported diagnostics describe queue delay,
    read time and CLI output bytes. These limits apply per report process;
-   shared admission across report/monitor readers remains unfinished, as do
-   provider cancellation, completed-join caching and gossip queue priority.
+   shared admission across report/monitor readers is now enforced in the local
+   Session runtime, with three diagnostic reads, two Session collections and
+   at most 12 waiting callers. Provider cancellation, completed-join caching
+   and gossip queue priority remain unfinished.
    Use bounded concurrency per origin and Device, one outstanding request per
    history, cancellation and backoff with jitter. Avoid shared periodic bursts.
    Resume from acknowledged cursors; remove redundant overlap only after proving
@@ -58,6 +60,18 @@ Numeric evidence comes from overlapping, incomplete captures, not a census.
    makes control queues grow, and prioritize or shed stale bulk/repair traffic
    in `ba_gossip` so `queues.device` backlogs cannot starve ICE or Session
    state. Never call missing readings zero or healthy.
+
+   Future design option, distributed collection. A request can name a collector
+   group and assign sources deterministically by request ID, Device ID and
+   collector list, with a backup assignment on failure. Collectors retain source
+   affinity, reuse working paths and keep history cursors for subsequent reads.
+   Every collector includes itself as a source. Merge by stable Device ID and
+   history identity to avoid counting sources more than once. Local OTP
+   supervisors own collection workers; remote liveness and path recovery remain
+   separate concerns. Start with summaries and fetch detailed chunks on demand.
+   Distribution shares CPU and ingress load, but does not by itself reduce the
+   bytes required to retrieve every full history. Measure the bottleneck before
+   defining a new protocol. This is recorded as an option, not implemented.
 
 4. **Recover incomplete Session state.** Trace why a joined Device missed the
    name and broadcasts, and why subscriptions remained searching. Examine existing

@@ -30,8 +30,10 @@ collect(Kind) -> collect(Kind,?IDLE_MS,?MAX_MS).
 collect(Kind,Idle,Max) -> collect(Kind,Idle,Max,infinity).
 -spec collect(kind(),pos_integer(),pos_integer(),pos_integer() | infinity) -> {ok,list()}.
 collect(Kind,Idle,Max,Limit) when is_integer(Idle),Idle>0,is_integer(Max),Max>0,Max=< ?LIMIT_MS ->
-    Value=local_value(Kind),
-    gen_server:call(ba_session_scope:ref(?MODULE),{collect,Kind,Value,Idle,Max,Limit},Max+2000).
+    ba_collection_limits:run(collection,fun() ->
+        Value=local_value(Kind),
+        gen_server:call(ba_session_scope:ref(?MODULE),{collect,Kind,Value,Idle,Max,Limit},Max+2000)
+    end).
 %% What the newest running graph and device collections have heard so far; a
 %% collection keeps no state once it has finished.
 partial() -> gen_server:call(ba_session_scope:ref(?MODULE),partial).

@@ -28,16 +28,19 @@ collect(R) ->
          andalso is_binary(Only) andalso ba_session_scope:current() of
         Session when is_binary(Session) ->
             Deadline=erlang:monotonic_time(millisecond)+?BUDGET_MS,
-            {ok,Known}=ba_quiescence:collect(devices,2000,10000),
-            Start=string:uppercase(Only),
-            case [D || #{id := Id}=D <- Known,string:prefix(Id,Start)=/=nomatch] of
-                Asked when Only=:= <<>>;length(Asked)=:=1 ->
-                    From=To-Minutes*60000,
-                    Read=#{<<"read">> => <<"summary">>,<<"from_ms">> => From,<<"to_ms">> => To},
-                    {Self,_}=ba_authentication:identity(),
-                    Ask=fun(Id) -> ask(Id,binary:encode_hex(Self),Read,Deadline) end,
-                    {ok,(merge([{D,A} || {D,A} <- parallel(Ask,Asked)],length(Known),From,To))#{session => Session}};
-                _ -> {error,unknown_device}
+            case ba_quiescence:collect(devices,2000,10000) of
+                {ok,Known} ->
+                    Start=string:uppercase(Only),
+                    case [D || #{id := Id}=D <- Known,string:prefix(Id,Start)=/=nomatch] of
+                        Asked when Only=:= <<>>;length(Asked)=:=1 ->
+                            From=To-Minutes*60000,
+                            Read=#{<<"read">> => <<"summary">>,<<"from_ms">> => From,<<"to_ms">> => To},
+                            {Self,_}=ba_authentication:identity(),
+                            Ask=fun(Id) -> ask(Id,binary:encode_hex(Self),Read,Deadline) end,
+                            {ok,(merge([{D,A} || {D,A} <- parallel(Ask,Asked)],length(Known),From,To))#{session => Session}};
+                        _ -> {error,unknown_device}
+                    end;
+                Error -> Error
             end;
         _ -> {error,invalid_request}
     end.

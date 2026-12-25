@@ -1247,8 +1247,8 @@ most one Device per second, with no queued batches and one batch per Device.
 for slow reads. Join history is refreshed at most once per minute; failures
 back off per history up to 120 seconds. Graph discovery runs separately at
 least 30 seconds apart. Consequently a large Session takes longer to cover;
-the coverage times show this delay. Limits apply separately to each report
-process, and do not limit another report or monitor.
+the coverage times show this delay. These client limits are supplemented by
+shared runtime admission below.
 
 Live exports have a 30-second deadline, and one-shot exports retain a 120-second
 deadline. Stopping collection cancels active CLI processes. Already-sent remote
@@ -1658,3 +1658,16 @@ protocol. `--select` with `--devicename` is refused; no match is `no_matching_de
 
 Not built yet: `start`, `sleep`, `new invitation`.
 `beamaudio help` prints the grammar and examples.
+
+
+### Shared collection admission
+
+Reports, monitors and assistant diagnostics through the same local Session
+origin share three remote diagnostic-read slots and two Session-collection
+slots. The runtime queues at most 12 callers, for at most five seconds. Excess
+work returns `busy`; report readers use their existing retry backoff. Monitor
+output shows collection errors, and monitor JSON exposes `collection_limits`
+with active, waiting and rejected counts. Controls and ordinary capability
+lookup do not consume diagnostic-read slots. Independent Device origins have
+separate limits. Incoming provider work and already-sent remote requests are
+outside these admission limits.

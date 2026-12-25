@@ -1,5 +1,33 @@
 # Current implementation and validation
 
+## Shared runtime admission for collection
+
+A supervised `ba_collection_limits` service now shares admission across report,
+monitor and assistant requests through the same local Session origin. Each
+Session scope allows three diagnostic remote reads and two Session collections.
+At most 12 callers wait across this runtime, for up to five seconds, before an
+explicit `busy` reply. Process monitors tie admission leases and queue entries
+to their callers, so caller exits release capacity. Ordinary controls, chat reads and automatic
+capability discovery bypass the diagnostic-read quota. Existing graph watches
+already share subscriptions at the same interval; their lease policy is unchanged.
+
+Admission happens before sending diagnostic reads or Session-wide collection
+requests. A read's original deadline includes admission waiting. Graph worker
+waiting accounts for the bounded admission delay. Summary and graph APIs
+preserve overload errors, and monitor output shows collection/graph failures.
+Monitor JSON includes active, waiting and rejected counts in `collection_limits`.
+The limit is local to the runtime and Session scope. Independent origins still
+add load, and incoming provider work has no new quota in this change. Admission
+release cannot recall packets or cancel a remote request already sent.
+
+All 36 selected EUnit tests pass across admission, remote-read deadlines,
+Quiescence, monitor output and summaries. Tests cover caller death, queue bounds,
+explicit overload, admission timeout and release after exceptions. Compilation
+and diff whitespace checks pass. No multi-terminal live load, deployment or
+large-Session test was performed. Distributed collection remains a design option
+in PLAN.md, including source affinity and each collector's own Device.
+
+
 ## Bounded report collection, first increment
 
 Each HTML/JSON report now allows three history readers. Live scheduling starts

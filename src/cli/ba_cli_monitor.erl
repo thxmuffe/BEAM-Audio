@@ -354,13 +354,15 @@ render_session(Data,Color,Width,Layout,Details) ->
         _ -> "N/A"
     end,
     Error=case maps:find(<<"error">>,Data) of {ok,E} -> ["  ! ",safe(E),"\n"];error -> [] end,
+    CollectionErrors=[["  ! ",safe(K)," ",safe(E),"\n"] || K <- [<<"collection_error">>,<<"graph_error">>],
+        E <- [maps:get(K,Data,null)],E=/=null],
     LocalRows=[row_lines(R,Color,Layout,Session,Details) || R <- Rows,maps:get(<<"local">>,R,false)],
     OtherRows=[row_lines(R,Color,Layout,Session,Details)
         || R <- lists:sublist([R || R <- Rows,not maps:get(<<"local">>,R,false)],16)],
     Spacer=case LocalRows of [] -> [];_ -> "\n" end,
     Rule=paint("90",lists:duplicate(Width,$-),Color),
     [paint("1",fit(Name,max(1,Width-45)),Color),"  Response time: ",Response,
-     session_activity(Session,Color),"\n",Error,graph_lines(Data),
+     session_activity(Session,Color),"\n",Error,CollectionErrors,graph_lines(Data),
      case Color of true -> " ";false -> [] end,table_header(Layout,Color),"\n",Rule,"\n",
      LocalRows,Spacer,OtherRows,recent_lines(Data,Width,Color)].
 

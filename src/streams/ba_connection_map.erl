@@ -33,10 +33,13 @@ collect_session(Idle,Max,Limit) ->
     case ba_join:published() of
         #{session := #{state := authorized}=Status} ->
             Ref=start_collect(Idle,Max,Limit),
-            {ok,Present}=ba_quiescence:collect(devices,Idle,Max,case Limit of N when is_integer(N) -> N;_ -> infinity end),
-            case finish_collect(Ref) of
+            case ba_quiescence:collect(devices,Idle,Max,case Limit of N when is_integer(N) -> N;_ -> infinity end) of
+            {ok,Present} -> case finish_collect(Ref) of
                 {ok,Graph} -> {ok,assemble(Graph,Present,Status)};
                 Error -> Error
+            end;
+            Error ->
+                {Pid,Monitor,_}=Ref,exit(Pid,kill),erlang:demonitor(Monitor,[flush]),Error
             end;
         _ -> {error,no_authorized_membership}
     end.
@@ -121,12 +124,13 @@ start_collect(Idle,Max,Limit) ->
     {Pid,Ref}=ba_session_scope:spawn_monitor(fun() ->
         exit({connection_snapshots,ba_quiescence:collect(monitor_graph,Idle,Max,Limit)})
     end),
-    {Pid,Ref,erlang:monotonic_time(millisecond)+Max+2000}.
+    {Pid,Ref,erlang:monotonic_time(millisecond)+Max+2000+ba_collection_limits:wait_ms()}.
 
 finish_collect({Pid,Ref,Deadline}) ->
     receive
         {'DOWN',Ref,process,_,{connection_snapshots,{ok,Rows}}} ->
             merge([Snap || #{snapshot := Snap} <- Rows]);
+        {'DOWN',Ref,process,_,{connection_snapshots,{error,Reason}}} -> {error,Reason};
         {'DOWN',Ref,process,_,_} -> {error,connection_graph_unavailable}
     after max(0,Deadline-erlang:monotonic_time(millisecond)) ->
         erlang:demonitor(Ref,[flush]),exit(Pid,kill),{error,timeout}

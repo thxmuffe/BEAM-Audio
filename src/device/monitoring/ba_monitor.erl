@@ -41,15 +41,18 @@ snapshot(#{metrics := Metrics}=Options) when is_boolean(Metrics) ->
         Cap when is_integer(Cap),Cap>0 -> Cap;
         _ -> infinity
     end,
-    {ReadRows,Present}=case maps:get(state,Session) of
+    {ReadRows,Present,CollectionError}=case maps:get(state,Session) of
         authorized ->
-            {ok,Replies}=ba_quiescence:collect(monitor,Idle,Max,
-                case GraphRead of undefined -> reply_limit(Limit);_ -> infinity end),
-            Heard=maps:from_list([{maps:get(id,Row),Row#{state => ok}} || Row <- Replies]),
-            Peers=lists:sort(maps:keys(Heard))--[Self],
-            Names=maps:from_list([{Id,Name} || #{id := Id,name := Name} <- Replies]),
-            {[local_row(Self,Metrics)|[maps:get(Id,Heard) || Id <- take(Limit,Peers)]],Names};
-        _ -> {[local_row(Self,Metrics)],#{}}
+            case ba_quiescence:collect(monitor,Idle,Max,
+                case GraphRead of undefined -> reply_limit(Limit);_ -> infinity end) of
+                {ok,Replies} ->
+                    Heard=maps:from_list([{maps:get(id,Row),Row#{state => ok}} || Row <- Replies]),
+                    Peers=lists:sort(maps:keys(Heard))--[Self],
+                    Names=maps:from_list([{Id,Name} || #{id := Id,name := Name} <- Replies]),
+                    {[local_row(Self,Metrics)|[maps:get(Id,Heard) || Id <- take(Limit,Peers)]],Names,null};
+                {error,Why} -> {[local_row(Self,Metrics)],#{},Why}
+            end;
+        _ -> {[local_row(Self,Metrics)],#{},null}
     end,
     Graph=graph_fields(GraphRead,Session,Present),
     %% Meters arrive only with a collected graph: each Device reports its own.
@@ -67,7 +70,7 @@ snapshot(#{metrics := Metrics}=Options) when is_boolean(Metrics) ->
     Devices=[maps:merge(named(Row#{privileges => maps:get(Id,Privileges,[])}),maps:get(Id,Reports,#{}))
         || #{id := Id}=Row <- Rows],
     Base=#{version => maps:get(version,Local),session => reported_session(Session,Devices),device => Self,clock => maps:get(clock,Local),devices => Devices,
-      recent_gossip => ba_gossip_heard:recent_trace(),gossip_stats => ba_gossip_heard:trace_stats(),gossip_transport => ba_gossip_heard:transport_stats(),
+      recent_gossip => ba_gossip_heard:recent_trace(),gossip_stats => ba_gossip_heard:trace_stats(),collection_limits => ba_collection_limits:status(),collection_error => CollectionError,gossip_transport => ba_gossip_heard:transport_stats(),
       state => maps:get(state,Session),observed_at_ms => erlang:system_time(millisecond)},
     maps:merge(Base,Graph).
 
@@ -93,7 +96,7 @@ graph_fields(Ref,Session,Present) ->
         {ok,#{stats := Stats}=Graph} ->
             #{coverage := Coverage}=Full=ba_connection_map:with_presence(Graph,Present,maps:get(participants,Session,[])),
             #{graph_scope => session,graph => Full,graph_stats => Stats,graph_coverage => Coverage};
-        _ -> #{graph_scope => session,graph_stats => null}
+        {error,Why} -> #{graph_scope => session,graph_stats => null,graph_error => Why}
     end.
 reply_limit(infinity) -> infinity;
 reply_limit(Limit) -> Limit+1.

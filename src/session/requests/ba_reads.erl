@@ -33,8 +33,20 @@ start_link() -> gen_server:start_link(ba_session_scope:registration(?MODULE),?MO
 read(Peer,Read,Timeout) when is_integer(Timeout),Timeout>0 ->
     ok=valid(Read),true=ba_hex:valid(Peer,64),
     Deadline=erlang:monotonic_time(millisecond)+min(Timeout,?TIMEOUT_MS),
-    try gen_server:call(ba_session_scope:ref(?MODULE),{read,Peer,Read,Deadline},Timeout)
-    catch exit:{timeout,_} -> {error,timeout};exit:_ -> {error,unavailable} end.
+    Fetch=fun() ->
+        Left=Deadline-erlang:monotonic_time(millisecond),
+        case Left>0 of
+            false -> {error,timeout};
+            true ->
+                try gen_server:call(ba_session_scope:ref(?MODULE),{read,Peer,Read,Deadline},Left)
+                catch exit:{timeout,_} -> {error,timeout};exit:_ -> {error,unavailable} end
+        end
+    end,
+    case diagnostic(Read) of true -> ba_collection_limits:run(history,Fetch);false -> Fetch() end.
+
+diagnostic(#{<<"read">> := <<"capabilities">>}=R) -> maps:get(<<"metrics">>,R,false);
+diagnostic(#{<<"read">> := Kind}) ->
+    lists:member(Kind,[<<"inspect">>,<<"state">>,<<"summary">>,<<"joins">>,<<"streams">>,<<"levels">>]).
 
 %% The request's payload, as a record carries it.
 valid(R) -> (reads()):valid_read(R).
