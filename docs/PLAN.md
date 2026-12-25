@@ -16,6 +16,7 @@ Numeric evidence comes from overlapping, incomplete captures, not a census.
    repeated logging at its source. Preserve counts and first/last occurrence.
    Fix project adapters first; propose an upstream dependency change when needed.
    Verify repeated transitions and speaker toggles, including partial recovery.
+   Check iOS memory and Jetsam headroom alongside the UDP `enotconn` error flood.
    Do not suppress errors as a substitute for repairing the connection.
 
 2. **Make evidence coverage honest.** Separate membership discovered, reachable,
@@ -31,11 +32,15 @@ Numeric evidence comes from overlapping, incomplete captures, not a census.
    Resume from acknowledged cursors; remove redundant overlap only after proving
    mutable playback-window replacement remains correct. Read completed join
    attempts once. Stop watches when readers close. Slow collection before it
-   makes control queues grow. Never call missing readings zero or healthy.
+   makes control queues grow, and prioritize or shed stale bulk/repair traffic
+   in `ba_gossip` so `queues.device` backlogs cannot starve ICE or Session
+   state. Never call missing readings zero or healthy.
 
 4. **Recover incomplete Session state.** Trace why a joined Device missed the
    name and broadcasts, and why subscriptions remained searching. Examine existing
-   greeting, anti-entropy and stream retry state before adding machinery.
+   greeting, anti-entropy and stream retry state before adding machinery,
+   including join-time river sync pacing and prioritizing core Session state
+   (name, privileges, active broadcasts) ahead of bulk or older records.
    Make stalled progress trigger paced targeted repair and replacement of failed
    neighbours. Separate admission, live transport, state convergence and media
    readiness. Do not infer missing state solely from absent audio or an unnamed
@@ -62,7 +67,9 @@ Numeric evidence comes from overlapping, incomplete captures, not a census.
    histories, graph snapshots and stream negotiation for bounded addressed
    request/reply over existing direct-neighbour connections and routed paths.
    Check the current lanes first: do not assume every diagnostic is flooded.
-   Make failure, cancellation, route expiry and duplicate handling explicit.
+   Make failure, cancellation, route expiry (including clearing stale `reply_via`
+   entries on `forget_neighbour`), multi-block assembly windows (`?WITHIN_MS`),
+   and duplicate handling explicit.
    TURN remains a transport fallback. Never put audio payloads into Erlang.
 
 7. **Include Reception in the report.** Record client connection attempts,
@@ -81,7 +88,8 @@ Numeric evidence comes from overlapping, incomplete captures, not a census.
 8. **Validate in stages.** After focused checks, compare identical steady playback
    windows with no collector, one collector and two collectors. Test 16, 50, 100
    and larger Sessions only as needed. Measure command propagation, join
-   milestones, recovery time, continuity, observer bytes, queue peaks and report
+   milestones, recovery time, continuity, observer bytes, queue peaks, combined
+   audio and gossip uplink bandwidth on high-fanout broadcasters, and report
    completeness. Test network changes and departures separately from scale.
    Explain any remaining partial convergence before declaring a Device limit.
    Keep diagnostic exports in temporary storage or an explicit visible output.
