@@ -4,6 +4,9 @@ Local CLI late join passed. Check Mac ON AIR before playback starts, then verify
 
 Focus cleanup on Erlang and C++. Check finite choices for internal atoms or enums and keep wire conversions at the boundary.
 
+Before considering buckets, compare repair bytes per Device-minute and
+time to recover missed settings under the same load and packet loss.
+
 ## Immediate priorities before more development
 
 1. **Validate the current changes in a small real Session.** Use freshly built

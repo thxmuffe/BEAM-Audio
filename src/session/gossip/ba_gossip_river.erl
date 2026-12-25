@@ -42,7 +42,8 @@ should_forward(#{value := Value,revision := Rev}=Record,Definition) ->
     end.
 
 %% Compare one neighbour per tick. The Device missing a record can discover
-%% it even with an empty inventory. Loss of any round needs no pending state.
+%% it even with an empty inventory. A pending retry already checks that
+%% neighbour within ten seconds. Advance the rotation without probing twice.
 check_neighbour(#{context := undefined}=S) -> S;
 check_neighbour(#{banned := Banned}=S) ->
     Peers=lists:sort(ba_direct_path:connected()--maps:keys(Banned)),
@@ -50,7 +51,11 @@ check_neighbour(#{banned := Banned}=S) ->
     case lists:dropwhile(fun(P) -> P=<Last end,Peers) ++ Peers of
         [] -> S;
         [Peer|_] ->
-            (probe(Peer,S))#{last_checked => Peer}
+            Next=S#{last_checked => Peer},
+            case peer(Peer,S) of
+                #{retry_timer := _} -> Next;
+                _ -> probe(Peer,Next)
+            end
     end.
 
 %% Only retained river state. Never revive commands or transient requests.
@@ -66,19 +71,20 @@ repairable(Packet,#{river_packets := Packets,records := Records,banned := Banned
         ba_gossip_record:live(Definition,Value,Rev,Now).
 
 fingerprint(Data) -> binary:part(crypto:hash(sha256,Data),0,16).
-digest(Index) -> fingerprint(lists:sort(maps:keys(Index))).
+ordered(Index) -> lists:sort(maps:keys(Index)).
+digest(Index) -> fingerprint(ordered(Index)).
 
 %% Current Session settings lead each offer. Rotating state/history windows
 %% retain bounded exchanges: 64 fingerprints per frame and eight replays.
 -type repair_kind() :: digest | offer | want | fold | announce | prune.
 -spec repair(repair_kind(),binary(),binary(),map()) -> map().
 repair(digest,Hash,Peer,S) when byte_size(Hash)=:=16 ->
-    Index=inventory(S),Local=digest(Index),
+    Index=inventory(S),Keys=ordered(Index),Local=fingerprint(Keys),
     Compared=update(Peer,#{last_compared_ms => utc()},progress(Peer,Index,Local,S)),
     Next=case Local=:=Hash of
         true -> matched(Peer,Compared);
         false ->
-            {Offer,Advanced}=offer(Peer,Index,update(Peer,#{status => repairing},Compared)),
+            {Offer,Advanced}=offer(Peer,Index,Keys,update(Peer,#{status => repairing},Compared)),
             [repair_send(Peer,offer,iolist_to_binary(Page),Advanced) || Page <- chunks(Offer,64)],
             retry(Peer,Advanced)
     end,
@@ -117,7 +123,7 @@ repair(prune,Authors,Peer,#{tree := Tree}=S) when byte_size(Authors) rem 32=:=0,
 
 %% Always offer the newest Session-wide settings first. Other current durable
 %% state and history each get a rotating share, so neither starves the other.
-offer(Peer,Index,#{river_packets := Packets,records := Records}=S) ->
+offer(Peer,Index,Keys,#{river_packets := Packets,records := Records}=S) ->
     Latest=maps:fold(fun(Fp,Packet,Acc) ->
         Key={_,Subject,Topic}=maps:get(Packet,Packets),R=maps:get(Key,Records),
         case ba_gossip_record:topic(Topic) of
@@ -132,7 +138,7 @@ offer(Peer,Index,#{river_packets := Packets,records := Records}=S) ->
         Subject=:=maps:get(session,maps:get(context,S))
     end,lists:sort([Fp || {_,Fp} <- maps:values(Latest)])),
     Head=lists:sublist(SessionState,32),
-    Others=lists:sort(maps:keys(Index)--(Head++State)),
+    Others=Keys--(Head++State),
     P=peer(Peer,S),Room=256-length(Head),
     StateRoom=max(Room div 2,Room-min(Room div 2,length(Others))),
     {Current,StateCursor}=window(State,StateRoom,maps:get(state_cursor,P,0)),
@@ -189,12 +195,9 @@ resync(Peer,Ref,S) ->
                  not is_map_key(Peer,maps:get(banned,S)) of
                 false -> forget(Peer,S);
                 true ->
-                    Index=inventory(S),Hash=digest(Index),
-                    repair_send(Peer,digest,Hash,S),
                     Peers=maps:get(repair_peers,S),
-                    Next=S#{repair_peers := Peers#{Peer := maps:remove(retry_timer,P)}},
-                    retry(Peer,update(Peer,#{rounds => maps:get(rounds,P,0)+1,last_attempt_ms => utc()},
-                                      progress(Peer,Index,Hash,Next)))
+                    Ready=maps:remove(retry_timer,P#{rounds := maps:get(rounds,P)+1}),
+                    probe(Peer,S#{repair_peers := Peers#{Peer := Ready}})
             end
     end.
 forget(Peer,S) ->

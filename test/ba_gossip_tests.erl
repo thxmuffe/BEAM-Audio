@@ -973,6 +973,24 @@ deliver_wire(Wire,S) ->
 %% Every datagram for B, until none arrives for a moment (they are delivered asynchronously).
 repair_wires() -> receive {udp,<<"B">>,Wire} -> [Wire|repair_wires()] after 30 -> [] end.
 
+%% Advance the real per-peer retry without sleeping through the backoff.
+fire_retry(#{repair_peers := #{<<"B">> := #{retry_timer := Ref}}}=S) ->
+    erlang:cancel_timer(Ref),
+    info({timeout,Ref,{state_resync,<<"B">>}},S).
+
+periodic_repair_skips_pending_retry_test() ->
+    with_state([<<"B">>],fun(Origin,_) ->
+        Pending=ba_gossip_river:probe(<<"B">>,Origin),
+        repair_wire(<<"digest">>),
+        {noreply,Skipped}=info(repair,Pending),
+        ?assertEqual([],repair_wires()),
+        {noreply,Retried}=fire_retry(Skipped),
+        Match=deliver_wire(repair_wire(<<"digest">>),Retried),
+        {noreply,Next}=info(repair,Match),
+        repair_wire(<<"digest">>),
+        ba_gossip_river:forget(<<"B">>,Next)
+    end).
+
 %% More than one offer fits. Lose every other digest on the open path.
 multi_page_repair_test() ->
     with_state([<<"B">>],fun(Origin,_) ->
@@ -993,7 +1011,7 @@ multi_page_repair_test() ->
         Fixed=lists:foldl(fun
             (_,#{records := R}=S) when map_size(R)=:=70 -> S;
             (I,S) ->
-                {noreply,Next}=info(repair,S),
+                {noreply,Next}=case I of 1 -> info(repair,S);_ -> fire_retry(S) end,
                 Digest=repair_wire(<<"digest">>),
                 case I rem 2 of
                     1 -> Next;
@@ -1055,11 +1073,11 @@ open_link_repairs_missed_setting_test() ->
         Receiver=deliver_wire(repair_wire(<<"river">>),Origin#{id := <<"receiver">>}),
         Latest=Change(400,First),
         Lost=repair_wire(<<"river">>),
-        %% Drop the first offer too. No path events or explicit retry.
+        %% Drop the first offer too. Recover on the scheduled retry.
         {noreply,R1}=info(repair,Receiver),
         deliver_wire(repair_wire(<<"digest">>),Latest),
         repair_wire(<<"offer">>),
-        {noreply,R2}=info(repair,R1),
+        {noreply,R2}=fire_retry(R1),
         Digest=repair_wire(<<"digest">>),
         deliver_wire(Digest,Latest),
         Offer=repair_wire(<<"offer">>),
@@ -1071,7 +1089,7 @@ open_link_repairs_missed_setting_test() ->
         io:format(user,"Repair envelope bytes ~p~n",[[byte_size(W) || W <- [Digest,Offer,Want,Replay]]]),
         Fixed=deliver_wire(Replay,R2),
         ?assertEqual(maps:get(records,Latest),maps:get(records,Fixed)),
-        {noreply,_}=info(repair,Fixed),
+        {noreply,_}=fire_retry(Fixed),
         deliver_wire(repair_wire(<<"digest">>),Latest),
         ?assertEqual(none,udp())
     end).
@@ -1356,7 +1374,7 @@ partial_neighbour_learns_name_later_without_rejoining_test() ->
         Fixed=deliver_wire(Replay,Asked),
         ?assertEqual(maps:get(records,Learned),maps:get(records,Fixed)),
         %% Comparison, not receipt of an arbitrary page, ends recovery.
-        {noreply,AfterCheck}=info(repair,Fixed),
+        {noreply,AfterCheck}=fire_retry(Fixed),
         Matched=deliver_wire(repair_wire(<<"digest">>),Served),
         ?assertMatch(#{<<"peers">> := [#{<<"status">> := <<"matching">>}]},ba_gossip_river:synchronization(Matched)),
         _=ba_gossip_river:forget(<<"B">>,AfterCheck),ok

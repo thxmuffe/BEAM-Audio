@@ -1,5 +1,14 @@
 # Current implementation and validation
 
+## Fingerprint repair
+
+Periodic checks advance past peers with a scheduled retry. Retries reuse
+probe/2. Digest comparison and offer selection share sorted fingerprints.
+72 gossip tests plus a temporary benchmark passed. With mock UDP and 1,000
+signed chat records, median of five 40-mismatch batches fell from 3.09 to
+2.92 ms per mismatch. An overlapping tick added 0 instead of 4,420 sealed
+bytes. A necessary mismatch still sent four pages. No fleet-wide estimate.
+
 ## Typed stream controls
 
 Refusals and duplicate/needed observations use atoms inside Erlang. Native
