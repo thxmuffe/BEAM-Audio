@@ -1231,6 +1231,15 @@ warnings and counts further omitted notices. JSON includes detection times and
 available generation, sequence or time boundaries. These warnings describe
 measurement continuity and do not establish audio loss. Sampling intervals
 and join sequence gaps across Sessions are not treated as missing records.
+
+HTML/JSON `playback_evidence` separates silent speaker signal, measured signal,
+muted output, native playback faults and unknown evidence. Silence requires a
+speaker peak at or below -96 dBFS and matching continuous native playback with
+received packets. Quiet signals above that floor remain signals. Missing data
+is never silence. The coverage table shows evidence at the report range's end,
+which becomes unknown after 2500 ms without a level reading or after a failed
+levels/streams refresh. JSON preserves historical sample counts separately.
+Sample counts do not establish duration, complete coverage or audible output.
 Any BEAM Audio product can be measured. Needs Python 3.
 
 `--summary` prints a few kB of JSON instead and saves nothing: for an AI or a script.

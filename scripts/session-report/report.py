@@ -8,7 +8,7 @@
 
 Reads only: `beamaudio graph` and `beamaudio inspect joins|streams|levels`.
 """
-import argparse, json, os, re, signal, subprocess, sys, tempfile, threading, time, webbrowser
+import argparse, heapq, json, os, re, signal, subprocess, sys, tempfile, threading, time, webbrowser
 from bisect import bisect_left, bisect_right
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta
@@ -88,6 +88,53 @@ def level_row(sample):
 # A playback row still grows for up to a minute, so the newest rows are read again.
 OVERLAP_MS = 120_000
 GRAPHS = {"joins": "join_graph", "streams": "decision_graph"}
+
+
+# Match the meter's display floor. Quiet signals above it are still signals.
+SILENCE_DB = -96
+EVIDENCE_MAX_AGE_MS = 2500
+
+
+def playback_evidence(levels, decisions, end, errors):
+    """Classify sampled signal evidence, never claim that a person heard sound."""
+    windows = sorted((o["playback"] for o in decisions if o.get("action") == "playback"),
+                     key=lambda p: p["from_ms"])
+    active, counts, states, index = [], {"healthy": 0, "fault": 0}, {}, 0
+    last = {"state": "unknown", "reason": "no_level_data", "at_ms": None}
+    for row in levels:
+        at, peak = row[0], row[1]
+        while index < len(windows) and windows[index]["from_ms"] <= at:
+            p = windows[index]
+            status = p.get("status", "unknown")
+            category = "healthy" if status == "continuous" and p.get("packets", 0) > 0 else \
+                       "fault" if status not in ("continuous", "unknown") else None
+            if category:
+                heapq.heappush(active, (p["to_ms"], index, category))
+                counts[category] += 1
+            index += 1
+        while active and active[0][0] < at:
+            _, _, category = heapq.heappop(active)
+            counts[category] -= 1
+        state, reason = "unknown", "speaker_level_unavailable"
+        if counts["fault"]:
+            state, reason = "playback_fault", "native_playback_fault"
+        elif not counts["healthy"]:
+            reason = "no_matching_playback_data"
+        elif peak is not None:
+            if row[9] == 0:
+                state, reason = "muted", "output_volume_zero"
+            elif peak <= SILENCE_DB:
+                state, reason = "silence_measured", "speaker_meter_at_floor"
+            else:
+                state, reason = "signal_measured", "speaker_meter_above_floor"
+        states[state] = states.get(state, 0) + 1
+        last = {"state": state, "reason": reason, "at_ms": at}
+    if last["at_ms"] is not None and end - last["at_ms"] > EVIDENCE_MAX_AGE_MS:
+        last = {**last, "state": "unknown", "reason": "stale_level_data"}
+    elif any(kind in errors for kind in ("levels", "streams")):
+        last = {**last, "state": "unknown", "reason": "latest_read_failed"}
+    return {"at_range_end": last, "sample_counts": states,
+            "silence_floor_db": SILENCE_DB, "max_age_ms": EVIDENCE_MAX_AGE_MS}
 
 
 class Device:
@@ -240,11 +287,13 @@ class Device:
         def ordered(kind):
             return sorted((o for o in self.events[kind].values() if o["at_ms"] <= end), key=lambda o: (o["at_ms"], o["seq"]))
         at = [row[0] for row in self.levels]
-        return {"id": self.id, "continuity": self.continuity, "reads": dict(self.reads), "errors": dict(self.errors), "rolled": sorted(self.rolled), "joins": ordered("joins"),
+        view = {"id": self.id, "continuity": self.continuity, "reads": dict(self.reads), "errors": dict(self.errors), "rolled": sorted(self.rolled), "joins": ordered("joins"),
                 # Playback rows cover a time of their own.
                 "decisions": [o for o in ordered("streams") if max(o["at_ms"], o["playback"].get("to_ms", 0)) >= start],
                 "levels": self.levels[bisect_left(at, start):bisect_right(at, end)],
                 "outputs": [self.outputs[at] for at in sorted(self.outputs)]}
+        view["playback_evidence"] = playback_evidence(view["levels"], view["decisions"], end, self.errors)
+        return view
 
 
 class Collection:

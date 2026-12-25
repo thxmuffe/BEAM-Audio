@@ -171,5 +171,54 @@ class DeviceTest(unittest.TestCase):
         self.assertEqual(self.device.levels, [])
 
 
+class PlaybackEvidenceTest(unittest.TestCase):
+    def evidence(self, peak=-96, status="continuous", packets=20, at=1000, end=1100,
+                 volume=50, errors=None, with_window=True):
+        sample = level(at)
+        sample["levels"]["speaker"].update(peak_db=peak, volume_pct=volume)
+        rows = [report.level_row(sample)]
+        decisions = [{"action": "playback", "playback": {
+            "from_ms": 900, "to_ms": 1200, "status": status, "packets": packets}}] if with_window else []
+        return report.playback_evidence(rows, decisions, end, errors or {})
+
+    def test_silence_requires_matching_received_playback(self):
+        self.assertEqual(self.evidence()["at_range_end"]["state"], "silence_measured")
+        self.assertEqual(self.evidence(with_window=False)["at_range_end"]["state"], "unknown")
+        self.assertEqual(self.evidence(status="unknown")["at_range_end"]["state"], "unknown")
+        self.assertEqual(self.evidence(packets=0)["at_range_end"]["state"], "unknown")
+
+    def test_quiet_signal_is_not_silence(self):
+        self.assertEqual(self.evidence(peak=-80)["at_range_end"]["state"], "signal_measured")
+
+    def test_muted_output_is_separate_from_silent_signal(self):
+        for peak in (-96, -20):
+            self.assertEqual(self.evidence(peak=peak, volume=0)["at_range_end"]["state"], "muted")
+
+    def test_missing_level_is_unknown_and_native_fault_is_explicit(self):
+        self.assertEqual(self.evidence(peak=None)["at_range_end"]["state"], "unknown")
+        self.assertEqual(self.evidence(status="callbacks_stalled")["at_range_end"]["state"], "playback_fault")
+        self.assertEqual(self.evidence(status="missing_frames")["at_range_end"]["state"], "playback_fault")
+
+    def test_stale_or_failed_refresh_retains_historical_measurements(self):
+        for options, reason in [({"end": 5000}, "stale_level_data"),
+                                ({"errors": {"streams": "timed out"}}, "latest_read_failed")]:
+            result = self.evidence(**options)
+            self.assertEqual(result["at_range_end"]["state"], "unknown")
+            self.assertEqual(result["at_range_end"]["reason"], reason)
+            self.assertEqual(result["sample_counts"], {"silence_measured": 1})
+
+    def test_empty_data_is_unknown(self):
+        self.assertEqual(report.playback_evidence([], [], 1000, {})["at_range_end"]["reason"], "no_level_data")
+
+    def test_windows_expire_and_overlapping_fault_is_not_hidden(self):
+        samples = [report.level_row(level(t)) for t in (1000, 1300, 2000)]
+        decisions = [{"action": "playback", "playback": p} for p in [
+            {"from_ms": 900, "to_ms": 1500, "status": "continuous", "packets": 10},
+            {"from_ms": 1200, "to_ms": 1400, "status": "missing_frames", "packets": 1}]]
+        result = report.playback_evidence(samples, decisions, 2000, {})
+        self.assertEqual(result["sample_counts"], {"signal_measured": 1, "playback_fault": 1, "unknown": 1})
+        self.assertEqual(result["at_range_end"]["reason"], "no_matching_playback_data")
+
+
 if __name__ == "__main__":
     unittest.main()

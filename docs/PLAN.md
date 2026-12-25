@@ -35,8 +35,9 @@ Numeric evidence comes from overlapping, incomplete captures, not a census.
    and per-history attempts preserve the last successful page metadata and time.
    History resets, stream sequence gaps and retention boundaries now survive
    later successful reads in JSON and the coverage table. Resets rewind the
-   next request to the report range. Next distinguish verified silence from
-   missing playback evidence. Sample cadence and scoped join sequence numbers
+   next request to the report range. HTML/JSON now distinguish measured silent
+   signal, measured signal, muted output, native playback faults and unknown
+   evidence. Live validation is still required. Sample cadence and scoped join sequence numbers
    cannot establish continuity; transport reachability also remains unknown
    unless separately measured.
 

@@ -1,5 +1,30 @@
 # Current implementation and validation
 
+## Silent signal versus absent playback evidence
+
+HTML/JSON reports now classify each speaker reading against overlapping native
+playback windows. A silent signal requires a speaker peak at or below the
+display floor of -96 dBFS, a continuous playback window and received packets.
+Signals above that floor, including quiet signals, remain measured signals.
+Zero output volume is classified separately as muted. A known native fault in
+any overlapping stream is shown as a playback fault. Missing meters, unknown
+windows and continuous windows without received packets remain unknown.
+
+JSON `playback_evidence` contains counts of classified samples and the evidence
+at the report range's end. These counts do not estimate duration or fill gaps
+between readings. End evidence becomes unknown when the latest level reading
+is more than 2500 ms old, or the latest levels/streams read failed. The 2500 ms
+limit matches the existing report chart gap convention. Earlier measured
+evidence is retained. The HTML coverage table shows the end classification and
+reason. Timeline labels no longer infer listening from the presence of a level
+row. No classification establishes audible sound from a physical speaker.
+
+All 22 selected collector tests pass, including silence, quiet signal, mute,
+missing evidence, stale/failed refreshes and overlapping playback faults.
+JavaScript syntax and diff whitespace checks pass. No live collection, browser
+review, runtime change or platform build was performed. The compact runtime
+`--summary` continues to provide its existing separate level/playback summaries.
+
 ## History resets and continuity across reads
 
 The report collector detects history ID changes, including empty replies, and
