@@ -1,5 +1,17 @@
 # Current implementation and validation
 
+## Graph-backed stalls no longer duplicate chat diagnostics
+
+Long scheduling, garbage collection and late-timer notices now stay in the
+observation graph and ordinary runtime log without emitting debug chat lines.
+Engine callback/packet/report-wait diagnostics retain their existing chat notice
+because the graph does not yet contain a complete equivalent. Unrelated crash
+and error notices are unchanged. The selected stall tests check graph events,
+absence of duplicate chat messages and preservation of engine-only diagnostics.
+All nine focused tests and diff whitespace checks pass. No live Session test
+or platform build was run.
+
+
 ## Labelled slow operations in observation graphs
 
 Selected synchronous paths use `ba_stall:measure/2` and record elapsed calls of

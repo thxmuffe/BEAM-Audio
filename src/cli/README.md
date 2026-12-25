@@ -1711,7 +1711,10 @@ provider queue histories before attributing a backlog to VM capacity.
 
 `inspect streams`, HTML/JSON reports and compact summaries include
 `runtime_stall` events for selected calls taking at least 250 ms, plus existing
-long-scheduling, garbage-collection and late-timer notices. Report logs show
+long-scheduling, garbage-collection and late-timer notices. These graph-backed
+runtime notices no longer generate debug chat messages; ordinary runtime logs
+remain available. Engine diagnostics without a complete graph equivalent still
+use their existing chat notice. Report logs show
 these events without enabling routine setup rows. Operation details give the
 module/function/arity, caller process, start, elapsed time and queue sizes.
 Elapsed time includes legitimate waiting and GC. Arguments and results are

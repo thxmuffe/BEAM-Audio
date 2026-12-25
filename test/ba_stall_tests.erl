@@ -1,13 +1,15 @@
 -module(ba_stall_tests).
 -include_lib("eunit/include/eunit.hrl").
-%% A stall is reported to chat as a debug line, naming what waited; normal
-%% timings say nothing.
+%% Graph-backed runtime notices stay out of chat. Engine-only diagnostics
+%% retain their existing debug notice; normal timings say nothing.
 
 chat() ->
     {global,Key}=ba_session_scope:name(scope,ba_chat),
-    yes=global:register_name(Key,self()),
-    Key.
-done(Key) -> global:unregister_name(Key).
+    Test=self(),
+    Pid=spawn(fun Loop() -> receive M -> Test!M,Loop() end end),
+    yes=global:register_name(Key,Pid),
+    {Key,Pid}.
+done({Key,Pid}) -> global:unregister_name(Key),exit(Pid,kill).
 line() -> receive {ba_debug_notice,Line} -> Line after 200 -> none end.
 counters(Render,Packet,Wait) -> #{render_gap_ms => Render,packet_gap_ms => Packet,report_wait_ms => Wait}.
 
@@ -26,21 +28,26 @@ late_engine_parts_are_named_test() ->
 a_report_without_gaps_is_ignored_test() ->
     ?assertEqual(ok,ba_stall:engine(#{callbacks => 1})).
 
-a_long_running_process_is_named_by_module_test() ->
+long_scheduling_is_recorded_without_duplicate_chat_test() -> with_graph(fun() ->
     R=chat(),
-    {noreply,_}=ba_stall:handle_info({monitor,self(),long_schedule,[{timeout,3900}]},0),
-    Line=line(),
-    ?assertMatch({_,_},binary:match(Line,<<"ran without a break for 3900 ms">>)),
-    done(R).
+    try
+        {noreply,_}=ba_stall:handle_info({monitor,self(),long_schedule,[{timeout,3900}]},0),
+        ?assertMatch({long_schedule,#{duration_ms := 3900}},slow_event()),
+        ?assertEqual(none,line())
+    after done(R) end
+end).
 
-a_late_timer_is_not_proof_all_processes_waited_test() ->
+late_timer_is_recorded_without_duplicate_chat_test() -> with_graph(fun() ->
     R=chat(),
-    Now=erlang:monotonic_time(millisecond),
-    {noreply,_}=ba_stall:handle_info({tick,Now-4000},0),
-    Line=line(),
-    ?assertMatch({_,_},binary:match(Line,<<"timer ran">>)),
-    ?assertEqual(nomatch,binary:match(Line,<<"every process waited">>)),
-    done(R).
+    try
+        Now=erlang:monotonic_time(millisecond),
+        {noreply,_}=ba_stall:handle_info({tick,Now-4000},0),
+        {timer_late,D}=slow_event(),
+        ?assert(maps:get(duration_ms,D)>=4000),
+        ?assertEqual(false,maps:get(session_specific,D)),
+        ?assertEqual(none,line())
+    after done(R) end
+end).
 
 with_graph(F) ->
     {global,Key}=ba_session_scope:name(slow_test,ba_stream_history),
@@ -73,7 +80,11 @@ slow_exceptions_keep_the_original_failure_test() -> with_graph(fun() ->
     ?assertMatch({operation,#{duration_ms := _}},slow_event())
 end).
 
-runtime_notice_includes_gc_metadata_test() -> with_graph(fun() ->
-    {noreply,0}=ba_stall:handle_info({monitor,self(),long_gc,[{timeout,500}]},0),
-    ?assertMatch({long_gc,#{duration_ms := 500,started_estimated := true}},slow_event())
+runtime_notice_includes_gc_metadata_without_chat_test() -> with_graph(fun() ->
+    R=chat(),
+    try
+        {noreply,0}=ba_stall:handle_info({monitor,self(),long_gc,[{timeout,500}]},0),
+        ?assertMatch({long_gc,#{duration_ms := 500,started_estimated := true}},slow_event()),
+        ?assertEqual(none,line())
+    after done(R) end
 end).

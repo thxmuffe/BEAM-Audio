@@ -1,7 +1,7 @@
 %% Where time goes missing. A stall in the page, Erlang or the audio engine looks
-%% the same to the listener: chopped sound. This reports each one as a debug line
-%% in chat (shown with "Show debug messages"), naming which part waited, so a
-%% single bad moment on a phone says where to look.
+%% the same to the listener: chopped sound. Runtime stalls are recorded in the
+%% observation graph and runtime log. Engine diagnostics without a complete
+%% graph equivalent retain their debug chat notice.
 %%   - Erlang: a late timer measures scheduling delay in this observer. It does
 %%     not establish that every process waited. A long scheduling slice or a long
 %%     garbage collection, is named by module, never by its data.
@@ -91,7 +91,7 @@ handle_info({tick,Due},_) ->
             graph(undefined,timer_late,#{duration_ms => Now-Due,
                 started_ms => erlang:system_time(millisecond)-(Now-Due),started_estimated => true,
                 threshold_ms => ?LATE_MS}),
-            note(io_lib:format("Erlang timer ran ~p ms late.",[Now-Due]));
+            log(io_lib:format("Erlang timer ran ~p ms late.",[Now-Due]));
         false -> ok
     end,
     {noreply,tick(Now)};
@@ -99,7 +99,7 @@ handle_info({monitor,Pid,Kind,Info},S) when Kind=:=long_schedule;Kind=:=long_gc 
     Ms=proplists:get_value(timeout,Info,0),
     graph(process_scope(Pid),Kind,monitor_details(Pid,Info,Ms)),
     Verb=case Kind of long_gc -> "garbage collection took"; long_schedule -> "ran without a break for" end,
-    note(io_lib:format("~s ~s ~p ms.",[who(Pid),Verb,Ms])),
+    log(io_lib:format("~s ~s ~p ms.",[who(Pid),Verb,Ms])),
     {noreply,S};
 handle_info(_,S) -> {noreply,S}.
 
@@ -112,9 +112,12 @@ who(Pid) when is_pid(Pid) ->
     end;
 who(_) -> "An Erlang port".
 
-%% To every open Session's chat, as a debug line (the by-design stops use this path).
-note(Text) ->
+log(Text) ->
     Line=iolist_to_binary(["System: ",Text]),
-    logger:warning("~s",[Line]),
+    logger:warning("~s",[Line]),Line.
+
+%% Engine diagnostics still carry information absent from the graph.
+note(Text) ->
+    Line=log(Text),
     [Chat ! {ba_debug_notice,Line} || Chat <- ba_session_scope:all(ba_chat)],
     ok.

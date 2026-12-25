@@ -61,7 +61,9 @@ Numeric evidence comes from overlapping, incomplete captures, not a census.
    No remote cancellation message has been added. Selected synchronous calls
    now record bounded slow-operation graph events with operation identity,
    process, start, elapsed time and queue lengths. Existing long-scheduling,
-   GC and timer-lateness notices also enter the graph. The 250 ms threshold and
+   GC and timer-lateness notices also enter the graph, without duplicate chat
+   debug notices. Engine diagnostics without a complete graph equivalent remain
+   available in chat. The 250 ms threshold and
    four trace rows per second per Session are initial limits. Validate against
    a live backlog before expanding call sites or tuning limits. Next proceed
    to incomplete Session-state recovery, starting from the unnamed Azure Device.
