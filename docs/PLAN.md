@@ -1,6 +1,91 @@
 # Current plan
 
+- Verify ON AIR feedback in the Mac app during a busy Session. If a delay persists, measure click, bridge acknowledgement and capture confirmation separately.
+
 - Validate CPU and memory headroom with a small Azure max deployment before scaling up.
+
+## Recovery and reporting after the 25 December scale test
+
+This is a proposed implementation sequence. It does not claim the crash cause,
+the Session size limit, or a tenfold reduction has been established.
+Numeric evidence comes from overlapping, incomplete captures, not a census.
+
+1. **Repair network recovery first.** Trace ExICE UDP enotconn handling across
+   Wi-Fi/mobile transitions. Close and replace failed transport ownership using
+   existing OTP lifecycle handling. Prevent repeat error processing and bound
+   repeated logging at its source. Preserve counts and first/last occurrence.
+   Fix project adapters first; propose an upstream dependency change when needed.
+   Verify repeated transitions and speaker toggles, including partial recovery.
+   Do not suppress errors as a substitute for repairing the connection.
+
+2. **Make evidence coverage honest.** Separate membership discovered, reachable,
+   answered, history range received and freshness. A 1/1 discovery result must
+   not imply full Session coverage. Show an unknown total without an independent
+   expected count. Preserve failures, cursors, history IDs and dropped-history
+   boundaries in exports. Mark one silent Device separately from one unreadable
+   Device. Distinguish catching up from confirmed quiet.
+
+3. **Bound collection work.** Measure bytes, queue delay and time per read.
+   Use bounded concurrency per origin and Device, one outstanding request per
+   history, cancellation and backoff with jitter. Avoid shared periodic bursts.
+   Resume from acknowledged cursors; remove redundant overlap only after proving
+   mutable playback-window replacement remains correct. Read completed join
+   attempts once. Stop watches when readers close. Slow collection before it
+   makes control queues grow. Never call missing readings zero or healthy.
+
+4. **Recover incomplete Session state.** Trace why a joined Device missed the
+   name and broadcasts, and why subscriptions remained searching. Examine existing
+   greeting, anti-entropy and stream retry state before adding machinery.
+   Make stalled progress trigger paced targeted repair and replacement of failed
+   neighbours. Separate admission, live transport, state convergence and media
+   readiness. Do not infer missing state solely from absent audio or an unnamed
+   Session: silence and default names may be legitimate. Include progress,
+   last attempt and next retry in diagnostics.
+
+5. **Reduce local data deliberately.** Start by estimating existing bytes by field
+   and event family from saved captures. Keep short native continuity aggregates,
+   critical errors, clock steps, join milestones, setting changes and failed
+   transitions. Coalesce repeated keep/search/refusal observations into intervals
+   with count, first/last time, trigger values and outcome. For stable load,
+   memory, levels and clock health, trial one-second summaries with min/max/mean
+   and sample count, plus immediate state-change/fault records. Retain a bounded
+   high-resolution recent ring for incidents. Local recording and remote polling
+   are separate controls. Query healthy summaries at a slower staggered cadence,
+   and fetch detailed ranges on faults or explicit request. Preserve timestamps,
+   Device/Session/history identity and the common graph structure.
+   Compare old and reduced exports against known interruptions before removing
+   fields. A tenfold byte reduction is a hypothesis to measure.
+
+6. **Use the right control transport.** Inventory every gossip topic by bytes,
+   scope and repair amplification. Keep replicated Session settings, privileges
+   and publication records in gossip. Assess inspect requests/responses, paged
+   histories, graph snapshots and stream negotiation for bounded addressed
+   request/reply over existing direct-neighbour connections and routed paths.
+   Check the current lanes first: do not assume every diagnostic is flooded.
+   Make failure, cancellation, route expiry and duplicate handling explicit.
+   TURN remains a transport fallback. Never put audio payloads into Erlang.
+
+7. **Include Reception in the report.** Record client connection attempts,
+   reconnects, presence/signalling latency and failures, direct versus TURN
+   selection, and transport fallback separately. Add bounded Reception service
+   summaries for connection counts, request rates, failures, queues, CPU/memory
+   and relay use where available. Include source, time range and freshness.
+   Collect once per service per reporting interval, not once per Device.
+   Unavailable server telemetry must remain visible as unknown.
+   Keep the same graph observations used for Device and Session analysis.
+   Service diagnostics must not expose invitations, credentials or other
+   Sessions. Reception carries joining/fallback traffic, not routine gossip
+   except through TURN transport. Product reporting remains in AVOIN; reusable
+   service/runtime measurements stay in BEAM-Audio.
+
+8. **Validate in stages.** After focused checks, compare identical steady playback
+   windows with no collector, one collector and two collectors. Test 16, 50, 100
+   and larger Sessions only as needed. Measure command propagation, join
+   milestones, recovery time, continuity, observer bytes, queue peaks and report
+   completeness. Test network changes and departures separately from scale.
+   Explain any remaining partial convergence before declaring a Device limit.
+   Keep diagnostic exports in temporary storage or an explicit visible output.
+   Deployment and full scale reruns are separate from implementing these fixes.
 
 ## Phase 6
 

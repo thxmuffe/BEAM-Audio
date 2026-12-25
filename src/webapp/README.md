@@ -1,5 +1,7 @@
 # BEAM Audio Device Web service
 
+ON AIR shows STARTING or STOPPING while capture changes, SYNCING while waiting for the Session clock and WAITING for approval. The fill follows actual capture.
+
 Optional owner-local HTTP service for a Device's existing `ba_device_api`.
 This is an Apache-2.0 BEAM Audio component; it contains no product UI or branding.
 Cowboy handles HTTP, Ranch owns connections, and an OTP supervision tree owns the

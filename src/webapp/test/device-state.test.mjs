@@ -113,8 +113,9 @@ test('audio buttons: the fill is the real state; pending names the state it is h
  assert.deepEqual(pick(onAirStatus(at({unavailable_capabilities:{broadcast:'Needs iOS 27'}}))),['disabled',false]);
  const off=onAirStatus(at({}));assert.deepEqual(pick(off),['closed',false]);assert.equal(off.text,'OFF AIR');
  const asking=onAirStatus(at({consent:{...base.consent,broadcast:true},session:{state:'authorized',privileges:[]}}));
- assert.deepEqual(pick(asking),['closed','open']);assert.equal(asking.text,'OFF AIR');
- assert.deepEqual(pick(onAirStatus(at({consent:{...base.consent,broadcast:true},audio:{broadcast:{state:'waiting_for_clock'}}}))),['closed','open']);
+ assert.deepEqual(pick(asking),['closed','open']);assert.equal(asking.text,'WAITING…');
+ const syncing=onAirStatus(at({consent:{...base.consent,broadcast:true},audio:{broadcast:{state:'waiting_for_clock'}}}));
+ assert.deepEqual(pick(syncing),['closed','open']);assert.equal(syncing.text,'SYNCING…');
  const on=onAirStatus(at({consent:{...base.consent,broadcast:true},audio:{broadcast:{state:'running'}}}));
  assert.deepEqual(pick(on),['open',false]);assert.equal(on.text,'ON AIR');
  assert.deepEqual(pick(onAirStatus(at({audio:{broadcast:{state:'running'}}}))),['open','closed']);
@@ -184,5 +185,5 @@ test('ON AIR speaks for every Session that is on',async()=>{
  air=onAirAll([row('PCS',false,'disabled'),row('ThinkPad',false,'disabled')]);
  assert.deepEqual([air.text,air.wanted,air.title],['OFF AIR',false,'Go on air in PCS, ThinkPad']);
  air=onAirAll([row('PCS',false,'disabled'),row('ThinkPad',true,'waiting_for_privilege',[])]);
- assert.deepEqual([air.text,air.wanted],['OFF AIR',true]);
+ assert.deepEqual([air.text,air.wanted],['WAITING…',true]);
 });

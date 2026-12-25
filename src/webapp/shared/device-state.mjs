@@ -64,24 +64,24 @@ export function onAirStatus(s) {
  const request=audioControl(s,'broadcast');
  const wanted=audioWanted(s,'broadcast',!!s.consent?.broadcast),row=s.handler?.audio?.broadcast||{},allowed=has(s,'on_air'),active=isActive(s);
  const unavailable=s.unavailable_capabilities?.broadcast,running=row.state==='running';
- const air=(look,pending,label,title)=>control(look,pending,title,{wanted,label,
-  text:request?.state==='pending'&&pending?(wanted?'STARTING…':'STOPPING…'):look==='open'?'ON AIR':'OFF AIR'});
+ const air=(look,pending,label,title,text=look==='open'?'ON AIR':'OFF AIR')=>
+  control(look,pending,title,{wanted,label,text});
  if(unavailable)return air('disabled',false,'Unavailable',unavailable);
  if(request?.state==='failed')return air(running?'open':'closed',false,'On-air problem',request.error);
  if(row.error&&row.state!=='waiting_for_privilege')return air('disabled',false,'On-air problem',row.error);
- if(!wanted)return running?air('open','closed','Going off air…','Going off air')
+ if(!wanted)return running?air('open','closed','Going off air…','Going off air','STOPPING…')
   :air('closed',false,'Off air',!active||allowed?'Go on air':'Request to go on air');
  if(running)return air('open',false,'On air','On air · Go off air');
- if(active&&!allowed||row.state==='waiting_for_privilege')return air('closed','open','Waiting for approval','Asked to go on air · Go off air');
+ if(active&&!allowed||row.state==='waiting_for_privilege')return air('closed','open','Waiting for approval','Asked to go on air · Go off air','WAITING…');
  // Audio starts only once the Session clock is synchronised.
- if(row.state==='waiting_for_clock')return air('closed','open','Waiting for the Session clock','Waiting for the Session clock · Go off air');
- return air('closed','open',active?'Going on air…':'On air when in a Session','Go off air');
+ if(row.state==='waiting_for_clock')return air('closed','open','Waiting for the Session clock','Waiting for the Session clock · Go off air','SYNCING…');
+ return air('closed','open',active?'Going on air…':'On air when in a Session','Go off air',active?'STARTING…':'OFF AIR');
 }
 // ON AIR covers every Session that is on: on once any is, else what the first one (the
 // selected) or one still waiting says. Each row: {name, air} from onAirStatus.
 export function onAirAll(rows) {
  const open=rows.filter(r=>r.air.look==='open'),waiting=rows.filter(r=>r.air.wanted&&r.air.look!=='open'),first=rows[0].air;
- if(rows.length<2||first.text.endsWith('…'))return first;
+ if(rows.length<2)return first;
  const names=list=>list.map(r=>r.name).join(', '),shown=(open[0]||waiting[0]||rows[0]).air;
  return {...shown,wanted:rows.some(r=>r.air.wanted),
   title:open.length?`On air in ${names(open)}${waiting.length?` · Waiting in ${names(waiting)}`:''} · Go off air`
