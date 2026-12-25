@@ -8,7 +8,7 @@
 %%     request.
 %%   - The answer goes only to the requester, in blocks that each fit one
 %%     datagram (after CoAP block-wise transfer, RFC 7959): `answer:<id>:<n>`
-%%     records, signed like any record but never kept or passed on
+%%     records, signed like any record but relayed along the request path and never kept
 %%     (ba_requests:answer/4). A bulk reply to one Device is not shared state.
 %%   - A lost block is not repaired: the requester asks once more, with a new
 %%     request. Reads are idempotent.

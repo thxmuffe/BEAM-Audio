@@ -780,6 +780,28 @@ promises_wait_for_the_session_test() ->
 
 %% A read travels as a record addressed to one Device: its subject is sent,
 %% it is never the author, and only reads are accepted.
+inspect_relay_remembers_first_hop_test() ->
+    {Reader,RK}=device(),{Target,TK}=device(),{Prev,_}=device(),{Next,_}=device(),
+    with_state([Prev,Next],fun(S,{Session,InvKey,Ctx}) ->
+        Id=binary:copy(<<"A">>,32),
+        Relay=fun(From,Key,To,Topic,Value) ->
+            C=Ctx#{join => ba_authentication:join(Session,From,InvKey)},
+            Packet=ba_gossip_record:sign(C,From,Key,{To,Topic,Value},now_ms()),
+            seal(#{<<"kind">> => <<"relay">>,<<"to">> => {bytes,binary:decode_hex(To)},
+                   <<"message">> => ba_gossip_send:control(Packet)})
+        end,
+        Read=Relay(Reader,RK,Target,<<"request:",Id/binary>>,
+                   #{<<"kind">> => <<"read">>,<<"id">> => Id,<<"read">> => <<"capabilities">>,<<"metrics">> => true}),
+        {noreply,Seen}=ba_gossip:handle_info({datagram,Prev,Read},S),
+        ?assertMatch([{[Next],#{<<"kind">> := <<"relay">>}}],pushed()),
+        {noreply,Again}=ba_gossip:handle_info({datagram,Next,Read},Seen),
+        ?assertEqual([],pushed()),
+        Answer=Relay(Target,TK,Reader,<<"answer:",Id/binary,":0">>,#{<<"data">> => <<"ok">>,<<"more">> => false}),
+        {noreply,_}=ba_gossip:handle_info({datagram,Next,Answer},Again),
+        ?assertMatch([{[Prev],#{<<"kind">> := <<"relay">>}}],pushed()),
+        ?assertEqual(none,sent())
+    end).
+
 addressed_reads_carry_their_subject_test() ->
     {Session,InvKey,Ctx}=context(),
     {Id,Key,C}=signer(Session,InvKey,Ctx),

@@ -4,6 +4,9 @@ For anyone, person or AI, who asks why a Session behaved as it did.
 
 ## How to work
 
+- If history times out, compare responder IDs with the reader, its neighbours and their neighbours. Older Inspect builds stop at one relay even when live graph collection reaches farther. Check versions along the route. Compare two live graphs for speaker meters and changes in callbacks, packets and missing frames before diagnosing silence.
+- Group simultaneous missing-frame and late-packet increases by open, non-held provider. Compare the relay with its listeners and siblings. Native Receiver::receive can pass a packet on even when playback_.buffer says it arrived late. Matching totals alone cannot identify the packet or distinguish link delay from a stalled relay.
+
 - **Find the root cause, not the first story that fits.** Read any measurement,
   log or code that helps. Follow the evidence across Devices.
 - **Spend effort where it can change the answer.** Start with the summary, then

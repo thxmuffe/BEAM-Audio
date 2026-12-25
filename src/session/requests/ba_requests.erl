@@ -45,7 +45,7 @@ gossip_lane(_) -> ba_gossip.
 %% Read is the read's own fields; Id returns in the answer's topic.
 -spec ask(binary(),binary(),map()) -> ok.
 ask(Device,Id,Read) ->
-    Topic= <<"request:",(binary:encode_hex(crypto:strong_rand_bytes(16)))/binary>>,
+    Topic= <<"request:",Id/binary>>,
     ba_gossip:observe(Device,Topic,Read#{<<"kind">> => <<"read">>,<<"id">> => Id}).
 %% One block of the answer.
 -spec answer(binary(),binary(),non_neg_integer(),map()) -> ok.

@@ -1202,7 +1202,11 @@ Collects joining, stream decisions and levels from every known Device in the
 Session through one running local Device, then writes a self-contained HTML
 page and its JSON data under `builds/reports/`. Without `--devicename` it uses
 the first local Device in a Session. It only reads, under each Device's Inspect
-policy. Any BEAM Audio product can be measured. Needs Python 3.
+policy. Inspect requests can cross multiple neighbours. Each relay forwards
+a new request once and returns answer blocks along the first incoming path.
+Older readers, relays or targets can limit coverage to two hops. Compare
+`devices_answered` with `devices_known` before interpreting gaps.
+Any BEAM Audio product can be measured. Needs Python 3.
 
 `--summary` prints a few kB of JSON instead and saves nothing: for an AI or a script.
 Each Device condenses its own histories, so little crosses the network, and

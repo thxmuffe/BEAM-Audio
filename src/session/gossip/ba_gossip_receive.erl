@@ -94,8 +94,12 @@ receive_record(control,path,Peer,Packet,#{subject := Id}=Record,Definition,#{id 
     receive_local(Peer,Packet,Record,Definition,undefined,heard_from(Peer,S));
 receive_record({relay,Id},path,Peer,Packet,#{subject := Id}=Record,Definition,#{id := Id}=S) ->
     receive_local(Peer,Packet,Record,Definition,undefined,heard_from(Peer,S));
-receive_record({relay,To},path,_,Packet,#{subject := To,topic := Topic,value := Value},Definition,S) ->
+%% Remember the first incoming hop before forwarding. Duplicate reads stop here.
+receive_record({relay,To},path,Peer,Packet,#{subject := To}=Record,#{kind := request}=Definition,S) ->
+    keep(Peer,Packet,Record,Definition,undefined,S);
+receive_record({relay,To},path,_,Packet,#{subject := To,author := Author,topic := Topic,value := Value},Definition,S) ->
     _=case Definition of
+        #{kind := answer} -> ba_gossip_send:send_answer(To,Author,Topic,Packet,S);
         #{back := _} -> ba_gossip_send:send_addressed(To,Topic,Value,Packet,S);
         _ -> ba_gossip_send:try_direct(To,ba_gossip_send:seal(ba_gossip_send:control(Packet),S))
     end,S;
@@ -149,6 +153,8 @@ applied(Peer,Key,Packet,#{author := Author,subject := Subj,revision := Rev}=Reco
                         true -> ba_gossip_river:forward_river(Peer,Record#{packet => Packet},Definition,S);
                         false -> S
                     end;
+                path when Subj=/=Id, map_get(kind,Definition)=:=request ->
+                    ba_gossip_send:forward_read(Peer,Subj,Packet,S),S;
                 neighbours -> remember_neighbour(Peer,Key,S);
                 _ -> S
             end,

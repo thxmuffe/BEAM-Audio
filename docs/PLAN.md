@@ -2,6 +2,8 @@
 
 ## Phase 6
 
+- Verify multi-hop Inspect on an updated fleet. Compare summary and UI coverage with the live graph, and measure request traffic and audio gaps as the Session grows.
+
 ### Stabilise playback first
 
 1. **Explain one quiet speaker.** Use one source and two listeners. Compare

@@ -1,5 +1,11 @@
 # Current implementation and validation
 
+## Inspect coverage — 2026-12-25
+
+Two live graphs covered 78 Devices. All advanced playback callbacks and packets over 35 seconds. Six added 384 missing frames each. Both summary reads covered only 51 Devices, exactly those within two hops including the reader. All six were one relay and its five active listeners. Each added two late packets. No other listener of the upstream provider added missing frames.
+- Inspect now forwards a read once per relay, remembering its first incoming hop for addressed reply blocks. The reader uses one random ID for both request topic and answer correlation. Older readers retain their original fallback.
+- 64 gossip EUnit tests passed including an intermediate relay with neither endpoint adjacent. No fleet deployment or live multi-hop validation. Only six local Devices remained at the next summary.
+
 ## One volume for the Session — 2026-12-25
 
 - The last volume a Device on air set with its knob applies to every stream and to calibration's

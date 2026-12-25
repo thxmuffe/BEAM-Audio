@@ -4,6 +4,7 @@
 %% go back the way their request came. Sealing is ba_gossip_seal's; every
 %% send is counted (ba_gossip_heard).
 -module(ba_gossip_send).
+-export([forward_read/4,send_answer/5]).
 -export([frame/2,control/1,seal/2]).
 -export([send_datagram/2,try_direct/2,send_record/3,send_copies/5,broadcast/4,send_addressed/5,send_path/4,send_setup/3]).
 
@@ -25,20 +26,44 @@ counted_send({error,_}=Error,_,_) -> ba_gossip_heard:count_send_error(),Error.
 %% of them this Device holds came. Unlike general addressed control, there is
 %% no neighbour fanout or Reception fallback for bulk answers: a lost route is
 %% a missing answer this round.
+send_addressed(To,<<"answer:",_/binary>>=Topic,_,Packet,#{id := Author}=S) ->
+    send_answer(To,Author,Topic,Packet,S);
 send_addressed(To,Topic,Value,Packet,S) ->
     case ba_gossip_record:topic(Topic) of
         #{back := Requests} -> send_back(To,Requests,Value,Packet,S);
         _ -> send_target(To,control(Packet),S)
     end.
 
+%% Only the small question can branch. Never send a relay back to its sender
+%% or through Reception when an intermediate Device reaches a dead end.
+forward_read(From,To,Packet,#{peers := Peers}=S) ->
+    case try_direct(To,seal(control(Packet),S)) of
+        ok -> ok;
+        {error,_} ->
+            Wire=seal(relay(To,Packet),S),
+            [send_datagram(P,Wire) || P <- Peers,P=/=From,P=/=To,ba_direct_path:connected(P)]
+    end.
+
+%% Match both endpoints as well as the random read ID. Older requesters used
+%% an unrelated topic ID, so retain their original addressed delivery.
+send_answer(To,Author,<<"answer:",Id:32/binary,":",_/binary>>,Packet,#{records := Records}=S) ->
+    case maps:find({To,Author,<<"request:",Id/binary>>},Records) of
+        {ok,#{reply_via := Via}} when is_binary(Via) -> return_hop(Via,To,Packet,S);
+        _ when Author=:=map_get(id,S) -> send_target(To,control(Packet),S);
+        _ -> try_direct(To,seal(control(Packet),S))
+    end.
+
+relay(To,Packet) ->
+    #{<<"kind">> => <<"relay">>,<<"to">> => {bytes,binary:decode_hex(To)},<<"message">> => control(Packet)}.
+return_hop(To,To,Packet,S) -> send_record(To,control(Packet),S);
+return_hop(Via,To,Packet,S) -> send_record(Via,relay(To,Packet),S).
+
 send_back(To,Requests,#{<<"expires_ms">> := Expires},Packet,#{context := #{session := Session},records := Records}=S) ->
     case [Via || Topic <- Requests,Via <- route(To,Session,Topic,Expires,Records)] of
         [Via|_] ->
             case utc()<Expires of
                 false -> {error,expired_collection};
-                true when Via=:=To -> send_record(To,control(Packet),S);
-                true -> send_record(Via,#{<<"kind">> => <<"relay">>,<<"to">> => {bytes,binary:decode_hex(To)},
-                                         <<"message">> => control(Packet)},S)
+                true -> return_hop(Via,To,Packet,S)
             end;
         [] -> {error,no_collection_route}
     end.

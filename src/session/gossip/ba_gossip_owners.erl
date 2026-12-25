@@ -58,7 +58,7 @@ kind(open_request) -> #{subject => self,news => true,forwarding => until_handled
 %% What anyone entitled says about one Device; that Device acts on it.
 kind(ruling) -> #{subject => device,news => true,observed => true};
 %% A request to one Device, kept so that a copy does not act twice.
-kind(read) -> #{subject => device,delivery => path,now_only => true};
+kind(read) -> #{subject => device,delivery => path,now_only => true,route => true};
 %% A choice for the whole Session: the newest from any author stands.
 kind(setting) -> #{subject => session};
 %% Everyone acts on it at once, or never.
