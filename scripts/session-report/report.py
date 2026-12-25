@@ -101,6 +101,7 @@ class Device:
         self.levels, self.outputs, self.level_from = [], {}, start
         self.errors, self.rolled = {kind: "not read yet" for kind in ("joins", "streams", "levels")}, set()
         self.busy, self.retry_at = False, 0
+        self.reads = {}
 
     def read(self, via, end, limit=120):
         """Return what was read; the caller adds it, so a page never shows half of it."""
@@ -125,6 +126,22 @@ class Device:
     def add(self, found):
         for kind, (got, error) in found.items():
             again = self.errors.get(kind) != "not read yet"
+            previous = self.reads.get(kind, {})
+            at = int(time.time() * 1000)
+            self.reads[kind] = {
+                "attempted_at_ms": at,
+                "succeeded_at_ms": previous.get("succeeded_at_ms") if error else at,
+                "error": error,
+                # Preserve page boundaries and cursors without duplicating observations.
+                "pages": [{k: v for k, v in page.items()
+                           if k not in ("samples", "outputs", "join_graph", "decision_graph")}
+                          for page in got],
+                "requested_cursor": self.level_from if kind == "levels" else self.since[kind],
+            }
+            if not error:
+                self.reads[kind]["last_success_pages"] = self.reads[kind]["pages"]
+            else:
+                self.reads[kind]["last_success_pages"] = previous.get("last_success_pages", [])
             self.errors.pop(kind, None)
             if error:
                 self.errors[kind] = error
@@ -153,7 +170,7 @@ class Device:
         def ordered(kind):
             return sorted((o for o in self.events[kind].values() if o["at_ms"] <= end), key=lambda o: (o["at_ms"], o["seq"]))
         at = [row[0] for row in self.levels]
-        return {"id": self.id, "errors": dict(self.errors), "rolled": sorted(self.rolled), "joins": ordered("joins"),
+        return {"id": self.id, "reads": dict(self.reads), "errors": dict(self.errors), "rolled": sorted(self.rolled), "joins": ordered("joins"),
                 # Playback rows cover a time of their own.
                 "decisions": [o for o in ordered("streams") if max(o["at_ms"], o["playback"].get("to_ms", 0)) >= start],
                 "levels": self.levels[bisect_left(at, start):bisect_right(at, end)],
@@ -166,6 +183,7 @@ class Collection:
     def __init__(self, via, start):
         self.via, self.start, self.end = via, start, start
         self.session, self.graph, self.devices, self.names, self.trouble = None, {}, {}, {}, None
+        self.graph_received_at_ms = None
 
     def look(self):
         """Find the Session's Devices and their current status. Returns an error, or None."""
@@ -181,6 +199,7 @@ class Collection:
         if self.session and session != self.session:
             return f"{via} is now in another Session."
         self.session, self.graph, self.origin = session, graph, via
+        self.graph_received_at_ms = int(time.time() * 1000)
         # A Device that missed the graph is still asked for its own history.
         for i in sorted(set(graph["devices"]) | set(graph["names"]) | set(graph["coverage"]["missing"])):
             self.names[i] = graph["names"].get(i) or graph["devices"].get(i, {}).get("name") or self.names.get(i) or i[:8]
@@ -198,7 +217,11 @@ class Collection:
                               "on_air": audio.get("on_air"), "build": (report.get("build") or {}).get("version")}
             devices.append({**device.view(start or self.start, self.end), "name": self.names[i], "now": now})
         return {"session": self.session, "from": start or self.start, "to": self.end,
-                "collected": int(time.time() * 1000), "devices": devices}
+                "collected": int(time.time() * 1000), "devices": devices,
+                "coverage": {"expected_devices": None, "discovered_devices": len(self.devices),
+                             "graph_received_at_ms": self.graph_received_at_ms,
+                             "graph_error": self.trouble,
+                             "graph": self.graph.get("coverage", {})}}
 
 
 def page(data):
@@ -298,6 +321,7 @@ def live(found, port, every, folder):
                 found.trouble = trouble
                 if not trouble:
                     found.graph, found.origin, found.devices, found.names = fresh.graph, fresh.origin, fresh.devices, fresh.names
+                    found.graph_received_at_ms = fresh.graph_received_at_ms
             time.sleep(max(0, began + every - time.time()))
     except KeyboardInterrupt:
         for name in ("SIGINT", "SIGTERM", "SIGHUP"):

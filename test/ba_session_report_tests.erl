@@ -45,6 +45,8 @@ merge_test() ->
     ?assertMatch(#{devices := [#{name := <<"Bad">>,<<"changes">> := 1,<<"join">> := #{<<"target">> := 7,<<"most_possible">> := 2,<<"started">> := _}},#{name := <<"Calm">>}],
                    not_answered := [#{name := <<"Gone">>,error := timeout}],faults_left_out := 0,changes_left_out := 0,
                    faults := [#{<<"device">> := <<"Bad">>,<<"from">> := _,<<"missing_frames">> := 7}]},R),
+    ?assertMatch(#{expected_devices := null,discovered_devices := 3,
+                   devices_requested := 3,devices_answered := 2},maps:get(coverage,R)),
     ?assert(is_binary(iolist_to_binary(json:encode(R)))),
     ok=ba_inspection:valid_read(#{<<"read">> => <<"summary">>,<<"from_ms">> => 1,<<"to_ms">> => 2}),
     ?assertEqual({error,invalid_request},ba_session_report:collect(#{<<"minutes">> => 121})).

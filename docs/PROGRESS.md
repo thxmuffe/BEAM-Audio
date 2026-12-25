@@ -1,5 +1,22 @@
 # Current implementation and validation
 
+## Report coverage, first increment
+
+HTML reports describe discovered Devices and received exports without claiming
+complete Session membership or complete history. JSON now retains graph coverage,
+graph receipt time and refresh errors. Each history retains its latest attempt,
+last successful receipt time, requested cursor, latest page metadata and last
+successful page metadata, including supplied history IDs and loss markers.
+These are collector receipt times, not proof that source measurements are fresh.
+Failed refreshes retain earlier measurements and their successful-read metadata.
+The compact summary also reports an unknown expected Session total and explicitly
+counts omitted failure details. Reachability is not inferred from discovery.
+
+Selected checks passed, six Python collector tests, four EUnit summary tests,
+JavaScript syntax and diff whitespace. No browser review or live collection was
+run. Generation changes, continuous range validation and explicit silence
+classification remain unfinished parts of plan step 2.
+
 The 25 December scale-test recovery and reporting plan is recorded in PLAN.md.
 Reception server health was not captured. Report coverage was incomplete, and
 the iPhone UDP error flood is confirmed without a confirmed crash diagnosis.

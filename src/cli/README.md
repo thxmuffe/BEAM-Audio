@@ -1215,6 +1215,13 @@ policy. Inspect requests can cross multiple neighbours. Each relay forwards
 a new request once and returns answer blocks along the first incoming path.
 Older readers, relays or targets can limit coverage to two hops. Compare
 `devices_answered` with `devices_known` before interpreting gaps.
+Both counts concern discovered Devices. The expected Session total remains
+unknown. The coverage table shows when each history was last read successfully
+and warns when graph refresh fails. A received export does not establish that
+the entire requested time range was measured. JSON retains graph coverage and
+per-history `reads`, including receipt times, errors, requested cursors and page
+metadata from the latest attempt and last successful read. Receipt times describe
+the collector, not the age of the Device's underlying measurements.
 Any BEAM Audio product can be measured. Needs Python 3.
 
 `--summary` prints a few kB of JSON instead and saves nothing: for an AI or a script.

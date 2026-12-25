@@ -59,6 +59,31 @@ class DeviceTest(unittest.TestCase):
         d.add({"streams": streams((99, 9_000_000, 9_000_000), dropped=90), "levels": levels(9_000_000, dropped=9, truncated=True)})
         self.assertEqual(d.rolled, {"streams", "levels"})
 
+    def test_failed_refresh_preserves_success_time_and_history_boundaries(self):
+        d = self.device
+        d.add({"streams": streams((1, 1_000_000, 1_001_000), dropped=3, next_seq=2)})
+        first = d.view(0, 2_000_000)["reads"]["streams"]
+        d.add({"streams": ([], "timed out")})
+        read = d.view(0, 2_000_000)["reads"]["streams"]
+        self.assertEqual(read["succeeded_at_ms"], first["succeeded_at_ms"])
+        self.assertEqual(read["error"], "timed out")
+        self.assertEqual(read["last_success_pages"][0]["history_id"], "H")
+        self.assertEqual(read["last_success_pages"][0]["dropped"], 3)
+        self.assertEqual(read["last_success_pages"][0]["next_seq"], 2)
+        self.assertNotIn("decision_graph", read["last_success_pages"][0])
+
+    def test_discovery_does_not_claim_a_session_total(self):
+        c = report.Collection("Inspector", 1_000_000)
+        c.graph = {"devices": {}}
+        c.devices = {"A": self.device}
+        c.names = {"A": "Kitchen"}
+        c.trouble = "timed out"
+        data = c.data()
+        self.assertIsNone(data["coverage"]["expected_devices"])
+        self.assertEqual(data["coverage"]["discovered_devices"], 1)
+        self.assertEqual(data["coverage"]["graph_error"], "timed out")
+        self.assertIsNone(data["devices"][0]["now"])
+
     def test_another_session_is_left_out(self):
         got, _ = levels(1_000_000)
         self.device.add({"levels": ([{**got[0], "session": "other"}], None)})

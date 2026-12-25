@@ -65,15 +65,17 @@ function table(id,head,rows,empty){const t=$(id);t.replaceChildren();const h=el(
 function coverage(){
  const kinds=[['joins','Joining'],['streams','Decisions'],['levels','Levels']];
  const failed=D.devices.filter(d=>Object.keys(d.errors).length),lost=D.devices.filter(d=>d.rolled.length),absent=D.devices.filter(d=>!d.now);
- const none=D.devices.filter(d=>!d.now&&Object.keys(d.errors).length==3);
- const v=[`${D.devices.length-none.length} of ${D.devices.length} known Devices answered.`,failed.length?`⚠ ${failed.length} with failed reads: ${failed.map(d=>d.short).join(', ')}.`:'No read failed.'];
+ const none=D.devices.filter(d=>!d.now&&!Object.values(d.reads||{}).some(r=>r.succeeded_at_ms)&&!d.levels.length&&!d.decisions.length&&!d.joins.length);
+ const v=[`${D.devices.length-none.length} of ${D.devices.length} discovered Devices supplied status or history. Session total unknown.`,failed.length?`⚠ ${failed.length} with failed reads: ${failed.map(d=>d.short).join(', ')}.`:'No latest read failed. This does not establish full Session coverage.'];
+ if(D.coverage){v.push(`Graph received ${D.coverage.graph_received_at_ms?time(D.coverage.graph_received_at_ms,1):'at unknown time'}.`);if(D.coverage.graph_error)v.push(`⚠ Graph refresh failed: ${D.coverage.graph_error}. Status may be stale.`)}
  if(absent.length)v.push(`⚠ No current status from ${absent.map(d=>d.short).join(', ')}.`);
  if(lost.length)v.push(`⚠ Older history was already discarded on ${lost.map(d=>d.short).join(', ')}.`);
  const old=D.devices.filter(d=>!d.always);
  if(old.length)v.push(`⚠ Playback is not measured continuously on ${old.map(d=>d.short).join(', ')}: an older build, or nothing was received.`);$('verdict').textContent=v.join(' ');
- table('coverage',['Device','Current status',...kinds.map(x=>x[1]),'Level data covers','Playback evidence'],D.devices.map(d=>{
+ table('coverage',['Device','Current status',...kinds.map(x=>x[1]),'Last successful history read','Level data covers','Playback evidence'],D.devices.map(d=>{
   let c=0;d.levels.forEach((r,i)=>{if(i)c+=Math.min(GAP,r[0]-d.levels[i-1][0])});
-  return[d.name,d.now?'✓ received':'✗ missing',...kinds.map(([k])=>(d.errors[k]?'✗ '+d.errors[k]:'✓ complete')+(d.rolled.includes(k)?', older data lost':'')),
+  return[d.name,d.now?'✓ received':'✗ missing',...kinds.map(([k])=>(d.errors[k]?'✗ '+d.errors[k]:'✓ export received')+(d.rolled.includes(k)?', older data lost':'')),
+   Object.entries(d.reads||{}).map(([k,r])=>`${k}: ${r.succeeded_at_ms?time(r.succeeded_at_ms,1):'never'}`).join(' · ')||'unknown',
    d.levels.length?`${Math.round(100*c/(D.to-D.from))}% of range, from ${time(d.levels[0][0])}`:'none',`${Math.round(100*covered(d,D.from,D.to)/(D.to-D.from))}% of range`]}));
 }
 function kpis(){

@@ -30,6 +30,12 @@ Numeric evidence comes from overlapping, incomplete captures, not a census.
    expected count. Preserve failures, cursors, history IDs and dropped-history
    boundaries in exports. Mark one silent Device separately from one unreadable
    Device. Distinguish catching up from confirmed quiet.
+   First increment implemented in the HTML/JSON collector and summary. Session
+   totals remain unknown, graph refresh failures and receipt times are exported,
+   and per-history attempts preserve the last successful page metadata and time.
+   Next address history generation changes and range continuity across reads,
+   then distinguish verified silence from missing playback evidence. Transport
+   reachability must remain unknown unless separately measured.
 
 3. **Bound collection work.** Measure bytes, queue delay and time per read.
    Use bounded concurrency per origin and Device, one outstanding request per
