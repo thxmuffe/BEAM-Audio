@@ -85,7 +85,12 @@ Then read the logs and histories from the time you noted.
   older correction. With `min_us` to `max_us` it is an estimate within that range.
 - `sender_clock_ms` differing in steps, or a long `sender_rtt_ms`: the clock measurement is weak.
 - `response_ms` must be the same on all Devices.
-- UTC syncs matter little: a listener measures its sender's clock directly.
+- UTC syncs matter little for music: a listener measures its sender's clock directly.
+  For calibration they did: until 2026-12-25 a Device whose clock was 70 ms off got a correction
+  about 70 ms wrong. A round's `started` now carries `clock_us` (the reference clock minus its own)
+  and `clock_from`, and that is subtracted.
+- A round in which one Device is `not_solved` and others are not: it has no calibration solver
+  running. It keeps its old correction, however wrong.
 
 **Finding the cause**
 - Compare Devices first. The same fault at the same moment points to the source or

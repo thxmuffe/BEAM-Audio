@@ -55,6 +55,10 @@ profile_test() ->
             PA=ba_session_audio:corrected(A,#{Self => 10.0},P0),
             ?assertEqual(10.0,ba_audio_payload:output_correction_ms()),
             ?assertEqual(PA,ba_session_audio:peer(B,Peer,[],PA)),
+            %% This Device's clock is 18 ms ahead of the sender's: not a late speaker.
+            #{measurement := Measured}=P0,
+            ?assertMatch(#{alignment := 23.0},ba_session_audio:corrected(A,#{Self => 10.0},P0#{measurement := Measured#{clock_ms => -18}})),
+            PA=ba_session_audio:corrected(A,#{Self => 10.0},P0),
             ?assertMatch({error,_},ba_session_audio:configure(#{<<"round">> => B},PA)),
             {ok,P1}=ba_session_audio:configure(#{<<"round">> => A,<<"role">> => <<"rear_left">>,
                 <<"position">> => [-2,1,-3]},PA),

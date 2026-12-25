@@ -582,7 +582,8 @@ active_broadcast(#{suspended := false,sources := Sources}) ->
 active_broadcast(_) -> undefined.
 
 snapshot_view(S) ->
-    Subs=maps:map(fun(_,R) -> maps:merge(maps:get(intent,R),maps:with([state,source_paused,error,mix_ready],R)) end,
+    Ssrc=fun(#{answer := #{<<"ssrc">> := Id}}) -> #{ssrc => Id};(_) -> #{} end,
+    Subs=maps:map(fun(_,R) -> maps:merge(maps:merge(maps:get(intent,R),Ssrc(R)),maps:with([state,source_paused,error,mix_ready],R)) end,
                   maps:get(subscriptions,S)),
     Offers=[O#{device => Peer,source_key => Key} || {{Peer,Key},O} <- maps:to_list(maps:get(offers,S))],
     Providers=maps:get(providers,S),

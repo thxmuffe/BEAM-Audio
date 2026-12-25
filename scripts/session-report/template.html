@@ -194,7 +194,7 @@ function syncs(){const ms=v=>v==null?'unknown':(v/1000).toFixed(1)+' ms';
  table('sync',['Time','Device','What','Result','Values','Round'],shown().flatMap(d=>d.sync.filter(o=>inside(o.at_ms)).map(o=>[d,o])).sort((a,b)=>a[1].at_ms-b[1].at_ms).map(([d,o])=>{const x=o.details,b=[];
   if(x.before_us!=null)b.push(`${ms(x.before_us)} → ${ms(x.after_us)}`);else if(x.after_us!=null)b.push('stays '+ms(x.after_us));
   if(x.min_us!=null)b.push(`only known to be ${ms(x.min_us)} to ${ms(x.max_us)}`);if(x.volume_pct!=null)b.push(x.volume_pct+'%');
-  if(x.members!=null)b.push(x.members+' Devices');if(x.outputs!=null)b.push(`heard ${x.heard} of ${x.outputs} outputs, ${num(x.clipped)} clipped samples`);if(x.error)b.push(x.error);
+  if(x.members!=null)b.push(x.members+' Devices');if(x.clock_us!=null)b.push(x.clock_from=='self'?'others follow this clock':`own clock ${ms(-x.clock_us)} from ${x.clock_from=='sender'?"the sender's":'UTC'}`);if(x.outputs!=null)b.push(`heard ${x.heard} of ${x.outputs} outputs, ${num(x.clipped)} clipped samples`);if(x.error)b.push(x.error);
   if(o.action=='clock_sync')b.push(`changed by ${ms(x.change_us)}`,`uncertainty ${ms(x.uncertainty_us)}`,`round trip ${ms(x.round_trip_us)}`);
   return[time(o.at_ms,1),d.short,o.action.replace(/_/g,' '),o.reason.replace(/_/g,' '),b.join(', '),x.round?x.round.slice(0,6):'']}),'Nothing recorded in this range. Devices need a current build.')}
 function draw(){hover=[];syncs();kpis();timeline();curves();neighbours();devices();lanes();outputs();log();$('zoom').textContent=`${time(from)} – ${time(to)}`}

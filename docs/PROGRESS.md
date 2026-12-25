@@ -1,5 +1,22 @@
 # Current implementation and validation
 
+## A wrong clock no longer counts as a late speaker — 2026-12-25
+
+- After a real round the Devices were not in sync, although each held its place within
+  0.1 ms. An iPhone's clock was up to 79 ms off and being corrected over five minutes; the round took
+  that for lateness (about 50 ms too much), while music already follows the sender's clock. A ThinkPad
+  was about 20 ms wrong the same way.
+- Each Device now keeps its engine's clock at an even pace during a round and subtracts how
+  far the sender's clock is from its own ([protocol](protocols/calibration.md#steps)).
+- The other large error, about 285 ms on the ThinkPad's Web UI, was an old correction: its start script
+  did not run AVOIN's solver. Fixed in AVOIN; needs a Windows build.
+- Checked: 662 unit tests; the calibration scenario with and without AVOIN's solver; and AVOIN's
+  `calibration-clock-integration.py`, where three simulated Devices with clocks 140 ms apart got
+  corrections within 0.1 ms of each other with nobody on air and 0.7 ms with a wrong-clocked sender.
+- Not yet tried: real Devices. Every Device needs a new runtime; the engine did not change.
+- Open: when the sender's own clock is wrong, all corrections shift together by that error. The
+  Devices stay in sync, but one that missed the round differs from them by it.
+
 ## The report shows calibration and clock syncs — 2026-12-25
 
 - Each Device records when a calibration round started, ended or failed, the correction
@@ -23,6 +40,8 @@
   sweeps without recording, so the others still measure its speakers. Chat says so and
   why. Before, it dropped out of the round.
 - Checked: unit tests. Not yet tried on an iPhone or in a real round.
+- Limit found 2026-12-25: such a Device keeps its old correction, and AVOIN's solver gives no
+  lateness for its built-in speakers. The others only hear and compare how loud it is.
 
 ## AIs can read what a Session measured — 2026-12-25
 

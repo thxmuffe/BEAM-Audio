@@ -182,10 +182,12 @@ handle_continue(open,#{self := Self,members := Members,role := Role}=S) ->
         {ok,E} ?= ba_audio_engine:ensure(),
         monitor(process,E),
         notice(Self,<<"is preparing for Session calibration.">>),
-        event(started,S,#{members => length(Members)}),
+        {From,ClockMs}=ba_calibration_clock:read(E,Self),
+        ok=ba_audio_engine:hold_clock(E),
+        event(started,S,#{members => length(Members),clock_us => round(ClockMs*1000),clock_from => atom_to_binary(From)}),
         erlang:send_after(wait(Self,Members),self(),timeout),
         erlang:send_after(?OPEN,self(),open_timeout),
-        {noreply,open(S#{engine => E,retry_until => erlang:monotonic_time(millisecond)+?RETRY_FOR})}
+        {noreply,open(S#{engine => E,clock_ms => ClockMs,retry_until => erlang:monotonic_time(millisecond)+?RETRY_FOR})}
     else
         _ -> fail(S,<<"Cannot acquire the microphone and speakers.">>)
     end.
@@ -446,7 +448,7 @@ complete(Pairs,#{self := Self,slots := Slots,onboard := Onboard,format := Format
                 bluetooth => maps:get(Device,maps:get(bluetooth,S,#{}),0) band (1 bsl (Ch-1)) =/= 0,
                 detected => SNR>=20 andalso abs(Delay)<1200}
              || #{slot := Index,arrival_ms := Delay,ir_snr_db := SNR}=P <- Pairs,{Device,Ch} <- [lists:nth(Index,Slots)],Ch>0],
-    Snapshot=Format#{round => Id,device => Self,start_ms => Start,stride_ms => ?STRIDE,
+    Snapshot=Format#{round => Id,device => Self,start_ms => Start,stride_ms => ?STRIDE,clock_ms => maps:get(clock_ms,S),
                      recording => Recording,pairs => Results,volumes => volumes(Recording),reach_mm => maps:get(reach,S,#{}),
                      input_errors => maps:get(input_errors,Recording,[])++maps:get(input_errors,S,[])},
     %% The Session's Device handler saves only this Device's measurements.

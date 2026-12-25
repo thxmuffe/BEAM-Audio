@@ -32,7 +32,7 @@ portable(List) when is_list(List) -> lists:map(fun portable/1,List);
 portable(V) -> V.
 key(K) when is_atom(K) ->
     case lists:member(K,[device,round,pairs,slot,detected,output_device,output_channel,
-                         onboard,bluetooth,arrival_ms,ir_snr_db,reference_input,input_channel,level_db,volumes]) of
+                         onboard,bluetooth,arrival_ms,ir_snr_db,reference_input,input_channel,level_db,volumes,clock_ms]) of
         true -> K;
         false -> atom_to_binary(K)
     end;
@@ -112,15 +112,19 @@ unsolved(_) -> none.
 
 %% Sweeps bypass correction. Subtract the hardware baseline once, so the
 %% sum actually applied is the measured offset, even after repeated reports.
-corrected(Id,Offsets,#{device := Self,measurement := #{round := Id}}=Profile) ->
+%% The sweeps played by this Device's clock; music follows its sender's, so their
+%% difference (ba_calibration_clock) is not lateness.
+corrected(Id,Offsets,#{device := Self,measurement := #{round := Id}=Measured}=Profile) ->
     case ba_calibration_provider:correction(Self,Offsets) of
-        {ok,Ms} ->
+        {ok,Late} ->
+            Clock=maps:get(clock_ms,Measured,0),
+            Ms=Late-Clock,
             Next=Profile#{alignment => Ms-ba_audio_engine:output_correction_ms(),alignment_round => Id},
             Before=maps:get(ms,settings()),
             _=save(Next),
             activate(Next),
             %% Only a range is known when too few microphones heard a separate speaker.
-            Range=case Offsets of #{Self := #{min := Lo,max := Hi}} -> #{min_us => us(Lo),max_us => us(Hi)};_ -> #{} end,
+            Range=case Offsets of #{Self := #{min := Lo,max := Hi}} -> #{min_us => us(Lo-Clock),max_us => us(Hi-Clock)};_ -> #{} end,
             ba_stream_history:event(calibration_correction,applied,Range#{round => Id,before_us => us(Before),after_us => us(Ms)}),
             Next;
         unknown ->

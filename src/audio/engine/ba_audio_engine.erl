@@ -6,7 +6,7 @@
 %% 2026-11-20). See docs/AUDIO_ENGINE.md.
 -module(ba_audio_engine).
 -behaviour(gen_server).
--export([start_link/0,start_link/1,ensure/0,command/2,command/3,send_command/2,available/0,executable/0,program/1]).
+-export([start_link/0,start_link/1,ensure/0,command/2,hold_clock/1,command/3,send_command/2,available/0,executable/0,program/1]).
 -export([output_correction_ms/0,set_output_correction/1]).
 -export([init/1,handle_call/3,handle_cast/2,handle_info/2,terminate/2,format_status/1]).
 
@@ -22,6 +22,8 @@
 %% misses the engine's time by up to half of it (on Windows the port's round
 %% trip varies from 0.2 to over 1 ms).
 -define(PROBES,5).
+%% After a hold, take up the difference as slowly as after an ordinary reading.
+-define(AFTER_HOLD_MS,300000).
 -define(CHAT_LIMIT,4000).
 
 %% One controller per Session shares the Device engine through ba_audio_device.
@@ -71,6 +73,9 @@ command(Pid,Command,Timeout) -> gen_server:call(Pid,{command,Command},Timeout).
 %% For commands that may wait on the user (an OS permission prompt): the reply
 %% arrives later; match it with gen_server:check_response/2.
 send_command(Pid,Command) -> gen_server:send_request(Pid,{command,Command}).
+%% While the calling process lives, the engine's clock keeps an even pace: no
+%% gradual correction towards Session time. A calibration round needs this.
+hold_clock(Pid) -> gen_server:call(Pid,hold_clock).
 %% The most recent native batch, or undefined before any SRTP rejections.
 
 executable() ->
@@ -147,6 +152,9 @@ init(Opts) ->
     erlang:send_after(1000,self(),trace_watchdog),
     {ok,S1#{trace_at => erlang:monotonic_time(millisecond),trace_counts => #{}}}.
 
+handle_call(hold_clock,{Holder,_},S) ->
+    [demonitor(Old,[flush]) || #{clock_held := Old} <- [S]],
+    {reply,ok,clock_probe(1,[],?AFTER_HOLD_MS,S#{clock_held => monitor(process,Holder)})};
 handle_call(target,_,S) -> {reply,maps:get(target,S),S};
 handle_call({command,C},{Caller,_}=From,#{next := Id}=S) ->
     send(C#{id => Id},S),
@@ -184,6 +192,8 @@ handle_info(trace_watchdog,#{trace_at := Last}=S) ->
     end,
     {noreply,S#{trace_stalled => Now-Last>=3000}};
 handle_info({Port,{audio_event,E}},#{port := Port}=S) -> {noreply,event(E,S)};
+handle_info({'DOWN',Ref,process,_,_},#{clock_held := Ref}=S) ->
+    {noreply,clock_probe(1,[],?AFTER_HOLD_MS,maps:remove(clock_held,S))};
 handle_info({Port,closed},#{port := Port}=S) -> {stop,native_engine_closed,maps:remove(port,S)};
 handle_info({'DOWN',_,process,Port,Reason},#{port := Port}=S) -> {stop,{audio_device,Reason},maps:remove(port,S)};
 handle_info({Port,{data,B}},#{port := Port}=S) -> {noreply,event(binary_to_term(B),S)};
@@ -356,6 +366,7 @@ clock_map(Internal,Global,Native,IntervalMs,Step,S) ->
     PPM=case Native of
         _ when Step -> 0.0;
         undefined -> 0.0;
+        _ when is_map_key(clock_held,S) -> 0.0;
         _ -> float(max(-?MAX_PPM,min(?MAX_PPM,(Global-Native)/IntervalMs)))
     end,
     #{op => clock_map,internal_ns => Internal,session_ns => Global,correction_ppm => PPM,step => Step,revision => maps:get(revision,S)}.

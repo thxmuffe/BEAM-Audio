@@ -55,6 +55,16 @@ audio leaves the separate calibration permissions in effect.
    - Devices on one computer whose sweeps come from the same separate speaker
      get one value, the mean: they play through it together.
 
+   **A wrong clock is not a late speaker.** The sweeps play by each Device's own
+   clock, but music follows its sender's. As a Device joins the round it notes how
+   far the sender's clock is from its own, and its engine then keeps an even pace, with
+   no gradual correction towards UTC, until the round ends. It subtracts that
+   difference from its solved value. Of several Devices on air everyone uses the one with
+   the lowest ID; with nobody on air, UTC as last read. If that sender's own clock is wrong, all
+   corrections shift by the same amount, which a Device outside the round does not get. Nothing about it is sent, so
+   a member on a build before 2026-12-25 still counts its clock error as lateness.
+   Code: [ba_calibration_clock](../../src/audio/calibration/ba_calibration_clock.erl).
+
    Each Device applies alignment in the measured Session only, and only its own,
    always from its latest round. A Device that heard nobody else keeps the
    correction it had: alone it cannot know its timing against the others.
@@ -89,7 +99,7 @@ that anyone can write. Code:
 - **Answer:** `{ok,Offsets}` or `{error,Reason}`. `Offsets` maps a Device ID to
   how many ms its playback output is later than the median Device: a number, or
   `#{min, max, estimate}`. Leave out a Device that cannot be solved.
-- **Limits:** the Device applies only its own value, within 500 ms. It asks again
+- **Limits:** the Device applies only its own value, within 500 ms, less its clock difference (step 7). It asks again
   as other members' readings arrive, and only the answer to the latest request
   counts. With no answer, the correction it had stays.
 - **Several Sessions** can ask at once; answer each in its own process.

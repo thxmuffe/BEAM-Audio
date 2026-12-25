@@ -1112,7 +1112,8 @@ keys, audio or message bodies.
   `playback_ms` by status, `playback_missing_frames` and `playback_late`.
 
 - Calibration and clock events are in the same log, with `details` in microseconds:
-  `calibration` (started, speaker_only, finished, failed), `calibration_correction`
+  `calibration` (started, with `clock_us` and `clock_from`: how far the clock that music follows
+  is from this Device's own; speaker_only, finished, failed), `calibration_correction`
   (applied with `before_us` and `after_us`, and `min_us` to `max_us` when only a range is known;
   or not_solved), `calibration_volume` and `volume_request`, and `clock_sync` or
   `clock_sync_failed` for each reading of UTC.
