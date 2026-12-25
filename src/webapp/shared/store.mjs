@@ -17,7 +17,8 @@ export function view(snap = {}) {
  const audio = snap.audio || {};
  return {...rest,
   clock: {state: snap.clock?.state, offset_policy: snap.clock?.offset_policy},
-  handler: {audio: Object.fromEntries(Object.entries(snap.handler?.audio || {}).map(([k, r]) => [k, {state: r?.state, error: r?.error}])),
+  handler: {audio: Object.fromEntries(Object.entries(snap.handler?.audio || {}).map(([k, r]) => [k, {state: r?.state, error: r?.error,
+   meter: r?.meter && {peak_db: r.meter.peak_db, volume_pct: r.meter.volume_pct, meter_stage: r.meter.meter_stage}}])),
             audio_controls: snap.handler?.audio_controls},
   audio: {offers: (audio.offers || []).map(o => ({device: o.device, source_key: o.source_key, incarnation: o.incarnation, paused: o.paused})),
           subscriptions: Object.fromEntries(Object.entries(audio.subscriptions || {}).map(([k, i]) => [k, {state: i?.state, device: i?.device, playing: i?.playing}]))},
@@ -77,8 +78,9 @@ export function applySnapshot(id, snap) {
  const previous = s.fields || new Map();
  const fields = new Map(Object.entries(projected).map(([field, value]) => [field, JSON.stringify(value)]));
  const changed = [...new Set([...fields.keys(), ...previous.keys()])].filter(field => fields.get(field) !== previous.get(field));
+ s.snapshot = snap;
  if (!changed.length) return false;
- s.snapshot = snap; s.fields = fields;
+ s.fields = fields;
  const active = !!snap.session?.state && snap.session.state !== 'idle';
  s.joined = active; if (active && snap.session?.name) s.name = snap.session.name;
  sessions.set(id, s); if (!order.includes(id)) order = [...order, id];

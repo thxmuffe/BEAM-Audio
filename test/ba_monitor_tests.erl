@@ -170,8 +170,21 @@ native_levels_have_one_row_per_signal_test() ->
         ?assertNot(maps:is_key(<<"peak_db">>,maps:get(<<"speaker">>,
             maps:get(<<"audio">>,maps:get(monitor,Local))))),
         {reply,Expired,_}=ba_session_device_handler:handle_call(status,undefined,S#{audio_observed_at => erlang:monotonic_time(millisecond)-1001}),
-        ?assertNot(maps:is_key(meter,maps:get(speaker,maps:get(audio,Expired),#{})))
+        ?assertNot(maps:is_key(meter,maps:get(speaker,maps:get(audio,Expired),#{}))),
+        KnobOnly=S#{audio_view := #{levels => #{speaker => #{volume_pct => 63,muted => 0}}}},
+        {reply,VolumeStatus,_}=ba_session_device_handler:handle_call(status,undefined,KnobOnly),
+        ?assertMatch(#{speaker := #{meter := #{<<"volume_pct">> := 63}}},maps:get(audio,VolumeStatus))
     end).
+
+expired_speaker_signal_keeps_os_volume_test() ->
+    Meter=#{<<"peak_db">> => -12.0,<<"meter_age_ms">> => 200,<<"volume_pct">> => 63,<<"muted">> => 0},
+    Row=#{state => running,meter => Meter},
+    Knob=#{<<"volume_pct">> => 63,<<"muted">> => 0},
+    ?assertEqual(Row#{meter := Meter#{<<"meter_age_ms">> := 300}},
+        ba_session_device_handler:age_meter(Row,100)),
+    ?assertEqual(Row#{meter := Knob},ba_session_device_handler:age_meter(Row,900)),
+    KnobOnly=Row#{meter := Knob},
+    ?assertEqual(KnobOnly,ba_session_device_handler:age_meter(KnobOnly,5000)).
 
 normal_capabilities_include_label_but_not_metrics_test() ->
     OldName=os:getenv("BA_DEVICE_NAME"),os:putenv("BA_DEVICE_NAME","Test Device"),

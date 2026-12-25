@@ -924,27 +924,33 @@ struct Engine {
     json levels() {
         json out = json::object();
         const uint64_t now = host_now_ns();
+        // Read the OS knob independently of signal meters; it is a separate control.
+        if (!knob_read_ns || now - knob_read_ns >= 1000000000)
+            knob = shell.output_knob(), output_details = shell.output_details(), knob_read_ns = now;
+        json level = nullptr;
         if (out_rate.load()) {
-            if (auto level = output_level.read(now); !level.is_null()) {
+            if (auto measured = output_level.read(now); !measured.is_null()) {
+                level = std::move(measured);
                 const float gain = output_gain.load(std::memory_order_relaxed);
                 level["mix_gain_cdb"] = std::lround(2000.0 * std::log10(gain));
                 // The limiter's deepest cut since the last read; 0 when it never acted.
                 level["limit_cdb"] = std::lround(2000.0 * std::log10(output_limit.exchange(1.0f, std::memory_order_relaxed)));
-                // The OS applies its volume after this meter. Ask it once a second.
-                if (now - knob_read_ns >= 1000000000) knob = shell.output_knob(), output_details = shell.output_details(), knob_read_ns = now;
-                if (knob.volume >= 0) {
-                    level["volume_pct"] = std::lround(100 * knob.volume);
-                    // A virtual driver may ignore the knob: what it does to the sound is unknown.
-                    const bool obeyed = !output_details.is_object() || output_details.value("kind", "") != "virtual";
-                    if (obeyed) level["muted"] = int(knob.muted);
-                    if (obeyed && std::isfinite(knob.gain_db)) level["volume_cdb"] = std::lround(100 * knob.gain_db);
-                }
                 if (const float peak = shell.endpoint_peak(); peak >= 0)
                     level["endpoint_peak_db"] = std::max(-96.0, std::round(2000 * std::log10(std::max(double(peak), 1e-6))) / 100);
                 level["output_ms"] = output_lead_ns.load(std::memory_order_relaxed) / 1000000;
-                if (!output_details.is_null()) level["output"] = output_details;
-                out["speaker"] = std::move(level);
             }
+        }
+        if (knob.volume >= 0) {
+            if (level.is_null()) level = json::object();
+            level["volume_pct"] = std::lround(100 * knob.volume);
+            // A virtual driver may ignore the knob: what it does to the sound is unknown.
+            const bool obeyed = !output_details.is_object() || output_details.value("kind", "") != "virtual";
+            if (obeyed) level["muted"] = int(knob.muted);
+            if (obeyed && std::isfinite(knob.gain_db)) level["volume_cdb"] = std::lround(100 * knob.gain_db);
+        }
+        if (!level.is_null()) {
+            if (!output_details.is_null()) level["output"] = output_details;
+            out["speaker"] = std::move(level);
         }
         for (int i = 0; i < MaxCaptures; ++i) {
             if (Sender *s = senders[i].load()) {
