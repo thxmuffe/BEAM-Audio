@@ -71,6 +71,8 @@ spec(Root) ->
           #{name => no_user_state,long => "-no-user-state",action => {store,true},default => false,
             help => "Ignore remembered monitor Session and automatic observer selection; do not save this selection."},
           #{name => once,long => "-once",action => {store,true},default => false},
+          #{name => hold,long => "-hold",action => {store,true},default => false,
+            help => "Stop the monitored Device when this monitor ends, also when its console or terminal window closes."},
           #{name => streams,long => "-streams",action => {store,true},default => false,
             help => "Print a flat JSON list of open audio streams and exit."},
           #{name => output,long => "-output",type => {string,["graph"]},

@@ -108,7 +108,7 @@ words(_,Rest,_,Switches,Names) -> Switches++["--devicename",lists:flatten(lists:
 word("status","all") -> []; % it always shows all
 word(V,"all") when V=:="stop";V=:="kill";V=:="list";V=:="monitor";V=:="calibrate";V=:="measure";V=:="statistics" -> ["--all"];
 word("monitor","graph") -> ["--output","graph"];
-word("monitor",W) when W=:="once";W=:="streams";W=:="metrics";W=:="details";W=:="watch" -> ["--"++W];
+word("monitor",W) when W=:="once";W=:="hold";W=:="streams";W=:="metrics";W=:="details";W=:="watch" -> ["--"++W];
 word("measure",W) when W=:="counters";W=:="start";W=:="stop";W=:="read";W=:="record" -> ["--"++W];
 word("wait",W) when W=:="endpoint";W=:="admitted";W=:="ready";W=:="audio-flowing" -> ["--until",W];
 word("inspect","state") -> ["--state"];

@@ -24,8 +24,21 @@ run(A,Root) ->
             io:put_chars(standard_error,"Connecting CLI to the Session (audio stays disabled)...\n"),
             choose(A,Root)
     end,
+    hold(Name,A),
     follow_chat(Name,filename:join([Root,"builds/live/chat.log"])),
     loop(Name,A#{snapshot_path => ba_cli_store:monitor_snapshot_path(Name)},maps:get(metrics,A,false),#{}).
+
+%% --hold: this process keeps the Device's hold connection open while it runs.
+hold(Name,#{hold := true}) ->
+    Held=case ba_cli_store:read(Name) of
+        {ok,Record} -> ba_cli_device:hold(Record);
+        _ -> {error,not_running}
+    end,
+    case Held of
+        {ok,_} -> ok;
+        {error,_} -> io:put_chars(standard_error,"This Device cannot be held and keeps running after the monitor. Restart it to update it.\n")
+    end;
+hold(_,_) -> ok.
 
 %% One row per open device pair and audio stream; replacement ICE attempts
 %% can temporarily produce duplicate graph edges for the same stream.

@@ -2,7 +2,7 @@
 %% allowlisted API as app pipes; it never accepts Erlang expressions or RPC.
 -module(ba_cli_device).
 -behaviour(gen_server).
--export([boot/0,start_link/1,call/2]).
+-export([boot/0,start_link/1,call/2,hold/1]).
 -export([init/1,handle_call/3,handle_cast/2,handle_info/2,terminate/2,format_status/1]).
 -define(MAX_REQUEST,262144).
 -define(MAX_REPLY,2000000).
@@ -122,18 +122,27 @@ answer(S,Parent,C) ->
                 ok=gen_tcp:send(S,[json:encode(Reply),$\n]),
                 case {maps:get(<<"method">>,Request,<<>>),maps:get(error,Reply,invalid)} of
                     {<<"stop">>,null} -> gen_server:cast(Parent,stop);
+                    %% Held: the Device ends with its holder's connection, however
+                    %% the holder ends (also killed with its closed console window).
+                    {<<"hold">>,null} -> held(S),gen_server:cast(Parent,stop);
                     _ -> ok
                 end
             catch _:_ -> gen_tcp:send(S,[json:encode(#{error => <<"Local request failed.">>}),$\n]) end;
         _ -> ok
     end,
     gen_tcp:close(S).
+held(S) ->
+    case gen_tcp:recv(S,0) of
+        {ok,_} -> held(S);
+        {error,_} -> ok
+    end.
 handle_info({'EXIT',A,R},#{acceptor := A}=S) -> {stop,{acceptor_exit,R},S};
 handle_info(_,S) -> {noreply,S}.
 reply(#{<<"instance">> := I}=R,#{<<"instance">> := I}=S) ->
     Method=maps:get(<<"method">>,R,<<"snapshot">>),
     Reply=case Method of
         <<"stop">> -> #{error => null};
+        <<"hold">> -> #{error => null};
         <<"start_web">> -> start_web(maps:get(root,S),R);
         _ -> ba_sessions:request(maps:remove(<<"instance">>,R))
     end,
@@ -176,6 +185,22 @@ call(Record,Request) ->
                     E -> E
                 end
             after gen_tcp:close(S) end;
+        E -> E
+    end.
+%% Hold the Device: it stops once the returned socket closes, which the OS does
+%% when this process ends for any reason. Older Devices do not know hold.
+hold(Record) ->
+    case connect(Record,[binary,{packet,line},{packet_size,?MAX_REPLY},{buffer,?MAX_REPLY},{active,false}]) of
+        {ok,S} ->
+            ok=gen_tcp:send(S,[json:encode(#{<<"method">> => <<"hold">>,<<"instance">> => maps:get(<<"instance">>,Record)}),$\n]),
+            Held=case gen_tcp:recv(S,0,20000) of
+                {ok,B} -> try json:decode(B) of #{<<"error">> := null} -> true;_ -> false catch error:_ -> false end;
+                _ -> false
+            end,
+            case Held of
+                true -> {ok,S};
+                false -> gen_tcp:close(S),{error,not_held}
+            end;
         E -> E
     end.
 connect(#{<<"socket">> := Path},Opts) when is_binary(Path) -> gen_tcp:connect({local,Path},0,[local|Opts],1000);
