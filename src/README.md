@@ -1,6 +1,10 @@
 # The Device runtime (ba_device)
 
 The runtime uses local OTP supervision and authenticated scoped messages.
+The `network/ba_ice_agent` adapter delegates to the pinned ExICE implementation
+and retires an agent when its UDP socket reports `enotconn`. The existing path
+owner handles reconnection. Keep its delegated callbacks and socket-state
+assumption covered when updating ExICE.
 Ordinary Devices never obtain Distributed Erlang connectivity. Devices hold
 `grant`, `on_air` and `ban` privileges, independent of process placement.
 

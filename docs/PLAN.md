@@ -18,6 +18,11 @@ Numeric evidence comes from overlapping, incomplete captures, not a census.
    Verify repeated transitions and speaker toggles, including partial recovery.
    Check iOS memory and Jetsam headroom alongside the UDP `enotconn` error flood.
    Do not suppress errors as a substitute for repairing the connection.
+   The project ICE adapter now retires a disconnected agent and uses existing
+   path failure handling. All 18 direct-path unit tests pass. Next validate
+   Wi-Fi/mobile/Wi-Fi and speaker toggles on the iPhone before continuing to
+   evidence coverage. Repeated-error counters remain unimplemented because the
+   agent terminates at the first owned-socket `enotconn` notification.
 
 2. **Make evidence coverage honest.** Separate membership discovered, reachable,
    answered, history range received and freshness. A 1/1 discovery result must

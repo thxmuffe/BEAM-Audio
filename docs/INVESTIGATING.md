@@ -4,6 +4,13 @@ For anyone, person or AI, who asks why a Session behaved as it did.
 
 ## How to work
 
+- For a UDP `enotconn` flood, check the installed build includes `ba_ice_agent`.
+  ExICE 0.16.1's default handler keeps logging the disconnected socket. The
+  project adapter closes the agent on its first owned-socket error and logs
+  `ICE UDP socket disconnected (enotconn), retiring path`. Follow the direct
+  path failure and setup logs to confirm recovery. A quiet error log alone
+  does not prove that the Device reconnected or resumed playback.
+
 - For cellular joins, inspect the joining Device's runtime.log including the
   period before Wi-Fi returned. ExTURN emits `invalid_turn_server` when
   `inet:gethostbyname` fails. Reception can be connected while the relay

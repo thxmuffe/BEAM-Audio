@@ -3,7 +3,25 @@
 The 25 December scale-test recovery and reporting plan is recorded in PLAN.md.
 Reception server health was not captured. Report coverage was incomplete, and
 the iPhone UDP error flood is confirmed without a confirmed crash diagnosis.
-No recovery or measurement-reduction implementation is claimed by this plan.
+The first network recovery change is implemented below. Measurement reduction
+and the remaining recovery work are still planned.
+
+## UDP disconnect recovery
+
+The iPhone runtime logs showed repeated `udp_error` / `enotconn` messages.
+ExICE 0.16.1 logged each message while retaining the socket. The project ICE
+adapter now stops the affected agent and closes its sockets through ExICE
+teardown. The linked path owner releases the neighbour slot and requests
+recovery. One notice is emitted per failed agent. Late errors from replaced
+sockets are ignored. Gathering notifications racing termination also follow
+the normal failure path.
+
+All 18 tests in `ba_direct_path_tests` pass, including injected current/stale
+socket errors and existing network-change tests. UDP tests required socket
+access outside the sandbox. No iOS build or deployment was performed. Physical
+iPhone recovery remains unverified. Repeat Wi-Fi/mobile/Wi-Fi transitions with
+speaker toggles and verify reconnection and absence of repeated UDP warnings.
+The earlier app termination is not established as caused by this flood.
 
 The shared ON AIR button acknowledges presses immediately and distinguishes capture, clock and approval waits. Node tests cover delayed replies. Native Mac click latency remains unmeasured.
 

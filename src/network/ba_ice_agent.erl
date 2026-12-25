@@ -18,6 +18,7 @@ handle_info({udp_error,Socket,enotconn},#{ice_agent := #{sockets := Sockets}}=S)
         false -> {noreply,S}; % queued before an ICE restart
         true ->
             _=inet:setopts(Socket,[{active,false}]),
+            logger:notice("ICE UDP socket disconnected (enotconn), retiring path"),
             %% The linked path owner handles EXIT and releases the neighbour slot.
             {stop,normal,S}
     end;

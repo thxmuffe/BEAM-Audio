@@ -211,5 +211,6 @@ udp_disconnect_stops_current_agent_test() ->
         receive {'DOWN',Ref,process,A,normal} -> ok after 2000 -> error(agent_did_not_stop) end,
         ?assertMatch({error,_},inet:sockname(Socket))
     after
-        demonitor(Ref,[flush]),catch gen_server:stop(A)
+        demonitor(Ref,[flush]),
+        try gen_server:stop(A) catch exit:_ -> ok end
     end.
