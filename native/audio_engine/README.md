@@ -126,7 +126,8 @@ Erlang starts a new capture stream on the new output, at its sample rate.
 
 A stream carries its broadcaster's volume: the tapped output's knob, 0 to 1, muted
 is 0. It travels in the encrypted sender report (every 250 ms and at once after a
-change), never in the audio, which is sent unchanged. Each listener multiplies
+change), never in the audio, which is sent unchanged. Windows sends 1: its
+volume keys step the Session's volume instead (below). Each listener multiplies
 the stream by the knob squared as it plays, so a change does not wait for the
 Response time. Microphones, the synth and outputs without a knob send 1.
 
@@ -136,8 +137,18 @@ except in a stream's first 5 seconds, when the sender may not have read its knob
 The change counts for 3 seconds unless `session_volume` confirms it.
 `session_volume` (0 to 1; negative: each stream its own) sets which one stands
 ([ba_session_volume](../../src/audio/io/ba_session_volume.erl)). The Device that set it
-plays everything at 1: its knob already turns it down. So does a Device on the same
-output, like the Mac app and its Web UI (`Shell::knob_id`; macOS only).
+plays everything at 1 when its knob already turns it down. So does a Device on the same
+output, like the Mac app and its Web UI (`Shell::knob_id`). On Windows the cable's knob
+turns down only the broadcast, not the speakers, so every Device there applies it.
+
+Follow volume changes, not levels: on Windows every volume key press, on air or
+not, is one step of the Session's volume (6.25 %, between 0 and 100 %), also when
+Windows is already at its end and its own knob does not move. The engine watches
+the keys with a low-level keyboard hook (`volume_key` events) and passes them on,
+so Windows' volume moves as usual. One engine per Windows session watches, so
+two Devices on one computer count a press once. Anyone in the Session may step
+it; the newest step or knob moved on air stands. Sliders, and the keys on macOS
+and iPhone, do not step it yet.
 
 ICE server hostnames from `direct_stun_urls` and `turn_servers` are passed
 to libjuice, which resolves them on its resolver thread. Do not pre-resolve and
