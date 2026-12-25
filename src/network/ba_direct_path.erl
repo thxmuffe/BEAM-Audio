@@ -247,7 +247,7 @@ open(Peer,Via,#{paths := Paths,agents := Agents}=S) ->
     case maps:is_key(Peer,Paths) orelse map_size(Paths)>=?MAX_PATHS of
         true -> S;
         false ->
-            {ok,Agent}='Elixir.ExICE.ICEAgent':start_link([{role,role(Peer,S)},{ice_servers,ice_servers(Peer)}|ice_options()]),
+            {ok,Agent}=ba_ice_agent:start_link([{role,role(Peer,S)},{ice_servers,ice_servers(Peer)}|ice_options()]),
             'Elixir.ExICE.ICEAgent':gather_candidates(Agent),
             ets:insert(table(),{{setup,Peer},true}),
             Path=arm_expiry(Peer,#{agent => Agent,state => gathering,candidates => [],received => 0,
@@ -350,10 +350,13 @@ promise(Peer,#{local := U,pwd := P,candidates := Cs}=Path) ->
 event(Peer,{new_candidate,C},#{candidates := Cs}=Path,S) when not is_map_key(local,Path),byte_size(C)=<256 ->
     put_path(Peer,Path#{candidates := candidates([C|Cs])},S);
 event(Peer,{gathering_state_change,complete},#{agent := Agent,state := State}=Path,S) when not is_map_key(local,Path) ->
-    {ok,U,P}='Elixir.ExICE.ICEAgent':get_local_credentials(Agent),
-    Next=Path#{local => U,pwd => P,state := case State of connected -> connected;_ -> checking end},
-    promise(Peer,Next),
-    put_path(Peer,Next,S);
+    %% A socket failure can stop the agent between gathering and this call.
+    try 'Elixir.ExICE.ICEAgent':get_local_credentials(Agent) of
+        {ok,U,P} ->
+            Next=Path#{local => U,pwd => P,state := case State of connected -> connected;_ -> checking end},
+            promise(Peer,Next),
+            put_path(Peer,Next,S)
+    catch exit:_ -> failed(Peer,S) end;
 event(Peer,{connection_state_change,State},#{agent := Agent,state := Was}=Path,S) when State=:=connected;State=:=completed ->
     ets:insert(table(),{Peer,Agent}),ets:delete(table(),{setup,Peer}),
     Neighbour=maps:get(neighbour,Path),

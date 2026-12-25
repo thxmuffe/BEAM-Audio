@@ -195,3 +195,21 @@ turn_servers_reach_ice_test() ->
         case Old of {ok,V} -> application:set_env(ba_device,direct_stun_urls,V);
             undefined -> application:unset_env(ba_device,direct_stun_urls) end
     end.
+
+%% Inject the iPhone's socket event into an actual ExICE owner. A late
+%% notification must not take down a replacement socket.
+udp_disconnect_stops_current_agent_test() ->
+    {ok,A}=ba_ice_agent:start_link([{role,controlling}]),
+    Ref=monitor(process,A),
+    try
+        A!{udp_error,make_ref(),enotconn},
+        {ok,_,_}='Elixir.ExICE.ICEAgent':get_local_credentials(A),
+        {ok,Socket}=gen_udp:open(0,[{ip,{127,0,0,1}}]),
+        ok=gen_udp:controlling_process(Socket,A),
+        sys:replace_state(A,fun(#{ice_agent := Ice}=S) -> S#{ice_agent := Ice#{sockets := [Socket]}} end),
+        A!{udp_error,Socket,enotconn},
+        receive {'DOWN',Ref,process,A,normal} -> ok after 2000 -> error(agent_did_not_stop) end,
+        ?assertMatch({error,_},inet:sockname(Socket))
+    after
+        demonitor(Ref,[flush]),catch gen_server:stop(A)
+    end.

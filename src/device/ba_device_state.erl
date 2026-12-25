@@ -32,7 +32,8 @@ snapshot() ->
         default_reception => ba_invitation:default_reception(),
         configuration => Config,consent => (maps:get(consent,Config,#{}))#{broadcast => Broadcast},excluded => ba_exclusions:exclusions(),messages => [],devices => [],
         audio_diagnostics => ba_audio_diagnostics:options(),audio => #{},clock => #{state => idle},
-        unavailable_capabilities => ba_audio_controls:unavailable()},
+        unavailable_capabilities => ba_audio_controls:unavailable(),
+        session_volume => null},
     case maps:get(state,Session) of
         Transition when Transition=:=idle;Transition=:=joining;Transition=:=leaving;Transition=:=ending -> Base;
         _ ->
@@ -78,7 +79,9 @@ snapshot() ->
                 #{<<"playback_control">> := _} -> null;
                 _ -> maps:get(broadcast_incarnation,Audio,null)
             end,
+            SessionVolume=case ba_session_volume:current() of none -> null;{_,V} -> V end,
             Base#{local_playback => LocalPlayback,device_name := LocalName,session := SessionView,handler => Handler,devices := Devices,audio := Audio,clock := Clock,
+                session_volume => SessionVolume,
                 connected_this_run => Connected--Banned,
                 %% Banned for this Session (Unban lifts it); not in the Devices list.
                 banned => Banned,
