@@ -1,5 +1,31 @@
 # Current implementation and validation
 
+## History resets and continuity across reads
+
+The report collector detects history ID changes, including empty replies, and
+rejects mixed-generation exports as successful reads. It retains existing data,
+rewinds the next request to the report range and deduplicates replayed level
+samples by generation and timestamp. Old-generation timestamps cannot advance
+the new generation's cursor after a backward clock change.
+
+Complete stream reads are checked for missing sequence ranges, including data
+retained from earlier partial downloads. Join sequence numbers span Sessions,
+so their gaps do not establish loss. Level retention truncation records the
+requested and oldest retained timestamps. A gap in level sampling alone does
+not establish collection loss. Retention boundaries are reported separately
+from confirmed stream sequence gaps. All are diagnostic evidence, not proof
+that audio was interrupted.
+
+Per-history `continuity` exports preserve detection times, generation IDs and
+gap boundaries. The coverage table shows persistent warnings after subsequent
+successful reads. Each history retains up to 100 warnings and counts further
+omitted notices. Historical warnings record what was detected at that time;
+they do not claim a later retry can never recover the rows.
+
+All 15 selected Python collector tests, JavaScript syntax and diff whitespace
+checks pass. No live Session, browser review or platform build was run. Sparse
+sampling and scoped join histories still cannot prove complete time coverage.
+
 ## Report coverage, first increment
 
 HTML reports describe discovered Devices and received exports without claiming
@@ -14,8 +40,8 @@ counts omitted failure details. Reachability is not inferred from discovery.
 
 Selected checks passed, six Python collector tests, four EUnit summary tests,
 JavaScript syntax and diff whitespace. No browser review or live collection was
-run. Generation changes, continuous range validation and explicit silence
-classification remain unfinished parts of plan step 2.
+run. Generation tracking and continuity checks are extended above. Explicit
+silence classification remains unfinished in plan step 2.
 
 The 25 December scale-test recovery and reporting plan is recorded in PLAN.md.
 Reception server health was not captured. Report coverage was incomplete, and

@@ -33,9 +33,12 @@ Numeric evidence comes from overlapping, incomplete captures, not a census.
    First increment implemented in the HTML/JSON collector and summary. Session
    totals remain unknown, graph refresh failures and receipt times are exported,
    and per-history attempts preserve the last successful page metadata and time.
-   Next address history generation changes and range continuity across reads,
-   then distinguish verified silence from missing playback evidence. Transport
-   reachability must remain unknown unless separately measured.
+   History resets, stream sequence gaps and retention boundaries now survive
+   later successful reads in JSON and the coverage table. Resets rewind the
+   next request to the report range. Next distinguish verified silence from
+   missing playback evidence. Sample cadence and scoped join sequence numbers
+   cannot establish continuity; transport reachability also remains unknown
+   unless separately measured.
 
 3. **Bound collection work.** Measure bytes, queue delay and time per read.
    Use bounded concurrency per origin and Device, one outstanding request per

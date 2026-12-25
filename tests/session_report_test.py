@@ -84,6 +84,87 @@ class DeviceTest(unittest.TestCase):
         self.assertEqual(data["coverage"]["graph_error"], "timed out")
         self.assertIsNone(data["devices"][0]["now"])
 
+    def test_stream_reset_keeps_old_rows_and_rewinds_request(self):
+        d = self.device
+        d.add({"streams": streams((50, 2_000_000, 2_001_000))})
+        d.add({"streams": streams((1, 1_100_000, 1_101_000), history_id="NEW")})
+        self.assertEqual(len(d.events["streams"]), 2)
+        self.assertEqual(d.since["streams"], d.start - report.OVERLAP_MS)
+        self.assertEqual(d.continuity["streams"]["issues"][0]["reason"], "history_reset")
+        d.add({"streams": streams((2, 1_110_000, 1_111_000), history_id="NEW")})
+        self.assertEqual(len(d.continuity["streams"]["issues"]), 1)
+
+    def test_reset_on_empty_page_is_detected(self):
+        d = self.device
+        d.add({"streams": streams((50, 2_000_000, 2_001_000))})
+        d.add({"streams": streams(history_id="NEW")})
+        self.assertEqual(d.continuity["streams"]["issues"][0]["reason"], "history_reset")
+        self.assertEqual(d.since["streams"], d.start - report.OVERLAP_MS)
+
+    def test_sequence_gap_survives_later_success(self):
+        d = self.device
+        d.add({"streams": streams((10, 1_000_000, 1_001_000))})
+        d.add({"streams": streams((14, 1_040_000, 1_041_000), (13, 1_030_000, 1_031_000))})
+        gap = d.continuity["streams"]["issues"][0]
+        self.assertEqual((gap["reason"], gap["first_seq"], gap["last_seq"]), ("sequence_gap", 11, 12))
+        d.add({"streams": streams((15, 1_050_000, 1_051_000), (14, 1_040_000, 1_041_000))})
+        self.assertEqual(len(d.continuity["streams"]["issues"]), 1)
+        self.assertEqual(d.errors.get("streams"), None)
+
+    def test_partial_download_can_fill_sequence_gap(self):
+        d = self.device
+        d.add({"streams": streams((10, 1_000_000, 1_001_000))})
+        got, _ = streams((11, 1_010_000, 1_011_000))
+        d.add({"streams": (got, "timed out")})
+        d.add({"streams": streams((12, 1_020_000, 1_021_000))})
+        self.assertEqual(d.continuity["streams"]["issues"], [])
+
+    def test_join_sequences_are_not_assumed_consecutive(self):
+        def joins(seq):
+            return [{"history_id": "J", "more": False, "join_graph": {"observations": [
+                {"seq": seq, "at_ms": 1_000_000 + seq, "session": "S"}]}}], None
+        self.device.add({"joins": joins(10)})
+        self.device.add({"joins": joins(20)})
+        self.assertEqual(self.device.continuity["joins"]["issues"], [])
+
+    def test_level_reset_rewinds_without_old_generation_advancing_cursor(self):
+        d = self.device
+        d.add({"levels": levels(2_000_000, history_id="OLD")})
+        d.add({"levels": levels(1_100_000, history_id="NEW")})
+        self.assertEqual(d.level_from, d.start)
+        d.add({"levels": levels(1_100_000, 1_101_000, history_id="NEW")})
+        self.assertEqual(d.level_from, 1_101_001)
+        self.assertEqual(len(d.levels), 3)
+        self.assertEqual(d.continuity["levels"]["issues"][0]["reason"], "history_reset")
+
+    def test_level_retention_gap_is_preserved_without_assuming_sampling_rate(self):
+        d = self.device
+        d.add({"levels": levels(1_000_000, history_id="H")})
+        d.add({"levels": levels(1_100_000, history_id="H")})
+        self.assertEqual(d.continuity["levels"]["issues"], [])
+        d.add({"levels": levels(1_200_000, history_id="H", truncated=True,
+                                from_ms=1_100_001, oldest_ms=1_200_000, dropped=12)})
+        d.add({"levels": levels(1_201_000, history_id="H")})
+        gap = d.continuity["levels"]["issues"][0]
+        self.assertEqual((gap["reason"], gap["from_ms"], gap["oldest_ms"]),
+                         ("retention_gap", 1_100_001, 1_200_000))
+
+    def test_level_replay_deduplicates_within_each_generation(self):
+        d = self.device
+        d.add({"levels": levels(1_000_000, history_id="OLD")})
+        d.add({"levels": levels(1_000_000, history_id="NEW")})
+        d.add({"levels": levels(1_000_000, history_id="NEW")})
+        self.assertEqual(len(d.levels), 2)
+
+    def test_mixed_generations_do_not_claim_success(self):
+        d = self.device
+        old, _ = streams((10, 1_000_000, 1_001_000))
+        new, _ = streams((1, 1_020_000, 1_021_000), history_id="NEW")
+        d.add({"streams": (old + new, None)})
+        self.assertEqual(d.errors["streams"], "history changed during export")
+        self.assertIsNone(d.reads["streams"]["succeeded_at_ms"])
+        self.assertEqual(d.continuity["streams"]["issues"][0]["reason"], "mixed_history_ids")
+
     def test_another_session_is_left_out(self):
         got, _ = levels(1_000_000)
         self.device.add({"levels": ([{**got[0], "session": "other"}], None)})

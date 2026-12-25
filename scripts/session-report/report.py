@@ -94,14 +94,16 @@ class Device:
     """What one Device has told so far. Each read asks only for what is new."""
 
     def __init__(self, device, session, start):
-        self.id, self.session = device, session
+        self.id, self.session, self.start = device, session, start
         self.events = {"joins": {}, "streams": {}}
         # Earlier joins too: they tell the join times and the neighbour count when the range opens.
         self.since = {"joins": 0, "streams": max(0, start - OVERLAP_MS)}
         self.levels, self.outputs, self.level_from = [], {}, start
+        self.level_rows = {}
         self.errors, self.rolled = {kind: "not read yet" for kind in ("joins", "streams", "levels")}, set()
         self.busy, self.retry_at = False, 0
         self.reads = {}
+        self.continuity = {}
 
     def read(self, via, end, limit=120):
         """Return what was read; the caller adds it, so a page never shows half of it."""
@@ -123,11 +125,77 @@ class Device:
     def reached(self, got, kind):
         return any(o["at_ms"] < self.since[kind] for page in got for o in page[GRAPHS[kind]]["observations"])
 
+    def check_continuity(self, kind, got, error, at):
+        """Use generation IDs and retained rows, never sampling cadence, as evidence."""
+        state = self.continuity.setdefault(kind, {"history_id": None, "last_seq": None,
+                                                  "issues": [], "issues_omitted": 0})
+
+        def note(reason, **details):
+            issue = {"reason": reason, **details}
+            if any({k: v for k, v in old.items() if k != "detected_at_ms"} == issue
+                   for old in state["issues"]):
+                return
+            if len(state["issues"]) < 100:
+                state["issues"].append({"detected_at_ms": at, **issue})
+            else:
+                state["issues_omitted"] += 1
+
+        ids = list(dict.fromkeys(p["history_id"] for p in got if p.get("history_id")))
+        reset = bool(ids and state["history_id"] and ids[0] != state["history_id"])
+        if reset:
+            note("history_reset", previous_history_id=state["history_id"], history_id=ids[0])
+            state["last_seq"] = None
+        if len(ids) > 1:
+            note("mixed_history_ids", history_ids=ids)
+            error = error or "history changed during export"
+        if ids:
+            state["history_id"] = ids[-1]
+        if reset or len(ids) > 1:
+            # Re-read the requested report range even if the restarted clock moved back.
+            if kind == "levels":
+                self.level_from = self.start
+            else:
+                self.since[kind] = 0 if kind == "joins" else max(0, self.start - OVERLAP_MS)
+        if kind == "levels":
+            for page in got:
+                if page.get("truncated"):
+                    note("retention_gap", history_id=page.get("history_id"),
+                         from_ms=page.get("from_ms", self.level_from),
+                         oldest_ms=page.get("oldest_ms"), dropped=page.get("dropped"))
+        elif not error and len(ids) == 1:
+            history = ids[0]
+            rows = [o for p in got for o in p[GRAPHS[kind]]["observations"]]
+            seqs = {o["seq"] for o in rows}
+            if kind == "streams" and seqs:
+                # Include earlier partial downloads, which may have filled the gap.
+                known = {seq for (h, seq) in self.events[kind] if h == history} | seqs
+                first = state["last_seq"] if state["last_seq"] is not None else min(seqs)
+                points = sorted(n for n in known if first <= n <= max(seqs))
+                if first not in points:
+                    points.insert(0, first)
+                for left, right in zip(points, points[1:]):
+                    if right > left + 1:
+                        note("sequence_gap", history_id=history, first_seq=left + 1, last_seq=right - 1)
+            if any(p.get("rolled") or p.get("dropped") for p in got):
+                old = {seq for (h, seq) in self.events[kind] if h == history}
+                if not old or (seqs and not old.intersection(seqs)):
+                    note("retention_boundary", history_id=history,
+                         oldest_received_seq=min(seqs) if seqs else None)
+            if seqs:
+                state["last_seq"] = max(state["last_seq"] or 0, max(seqs))
+        return reset or len(ids) > 1, error
+
     def add(self, found):
         for kind, (got, error) in found.items():
             again = self.errors.get(kind) != "not read yet"
             previous = self.reads.get(kind, {})
             at = int(time.time() * 1000)
+            # Keep unrelated Session replies out of both data and continuity state.
+            got = [p for p in got if p.get("session", self.session) == self.session]
+            if not got and not error:
+                error = "no pages for this Session"
+            requested = self.level_from if kind == "levels" else self.since[kind]
+            reset, error = self.check_continuity(kind, got, error, at)
             self.reads[kind] = {
                 "attempted_at_ms": at,
                 "succeeded_at_ms": previous.get("succeeded_at_ms") if error else at,
@@ -136,7 +204,7 @@ class Device:
                 "pages": [{k: v for k, v in page.items()
                            if k not in ("samples", "outputs", "join_graph", "decision_graph")}
                           for page in got],
-                "requested_cursor": self.level_from if kind == "levels" else self.since[kind],
+                "requested_cursor": requested,
             }
             if not error:
                 self.reads[kind]["last_success_pages"] = self.reads[kind]["pages"]
@@ -155,14 +223,16 @@ class Device:
                         continue
                     # Which output played, one entry for each change; pages repeat the one in force.
                     self.outputs.update({o["at_ms"]: o for o in page.get("outputs", [])})
-                    self.levels += [level_row(sample) for sample in page["samples"]]
-                self.levels.sort(key=lambda row: row[0])
-                if self.levels:
-                    self.level_from = max(self.level_from, self.levels[-1][0] + 1)
+                    self.level_rows.update({(page.get("history_id"), sample["at_ms"]): level_row(sample)
+                                            for sample in page["samples"]})
+                self.levels = sorted(self.level_rows.values(), key=lambda row: row[0])
+                received = [s["at_ms"] for p in got for s in p["samples"]]
+                if received and not reset:
+                    self.level_from = max(self.level_from, max(received) + 1)
             else:
                 rows = {(page["history_id"], o["seq"]): o for page in got for o in page[GRAPHS[kind]]["observations"]}
                 self.events[kind].update({key: o for key, o in rows.items() if o["session"] == self.session})
-                if rows and not error:
+                if rows and not error and not reset:
                     self.since[kind] = max(self.since[kind], max(o["at_ms"] for o in rows.values()) - OVERLAP_MS)
         self.retry_at = time.time() + 60 if len(self.errors) == 3 else 0
 
@@ -170,7 +240,7 @@ class Device:
         def ordered(kind):
             return sorted((o for o in self.events[kind].values() if o["at_ms"] <= end), key=lambda o: (o["at_ms"], o["seq"]))
         at = [row[0] for row in self.levels]
-        return {"id": self.id, "reads": dict(self.reads), "errors": dict(self.errors), "rolled": sorted(self.rolled), "joins": ordered("joins"),
+        return {"id": self.id, "continuity": self.continuity, "reads": dict(self.reads), "errors": dict(self.errors), "rolled": sorted(self.rolled), "joins": ordered("joins"),
                 # Playback rows cover a time of their own.
                 "decisions": [o for o in ordered("streams") if max(o["at_ms"], o["playback"].get("to_ms", 0)) >= start],
                 "levels": self.levels[bisect_left(at, start):bisect_right(at, end)],

@@ -1222,6 +1222,15 @@ the entire requested time range was measured. JSON retains graph coverage and
 per-history `reads`, including receipt times, errors, requested cursors and page
 metadata from the latest attempt and last successful read. Receipt times describe
 the collector, not the age of the Device's underlying measurements.
+
+The coverage table and JSON `continuity` also retain history resets, stream
+sequence gaps and retention boundaries across later successful reads. A reset
+rewinds the next request to the report range. Replayed level samples are
+deduplicated within each history generation. Each history retains up to 100
+warnings and counts further omitted notices. JSON includes detection times and
+available generation, sequence or time boundaries. These warnings describe
+measurement continuity and do not establish audio loss. Sampling intervals
+and join sequence gaps across Sessions are not treated as missing records.
 Any BEAM Audio product can be measured. Needs Python 3.
 
 `--summary` prints a few kB of JSON instead and saves nothing: for an AI or a script.
