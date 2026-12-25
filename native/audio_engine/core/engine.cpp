@@ -195,6 +195,8 @@ struct Engine {
     Clock clock;
     // Alignment relative to this Session's reference, after hardware correction.
     std::atomic<int64_t> alignment_ns{0};
+    // One volume for every stream (Receiver::follow_volume); negative: each its own.
+    std::atomic<float> session_volume{-1};
     int64_t playback_correction() const {
         return device.output_correction_ns.load(std::memory_order_relaxed) + alignment_ns.load(std::memory_order_relaxed);
     }
@@ -409,7 +411,10 @@ struct Engine {
             ssrc = read32(packet + 4);
             for (auto &slot : receivers)
                 if (Receiver *s = slot.load(); s && s->ssrc() == ssrc) {
-                    if (s->receive_report(packet, size, from)) s->forward(ice, packet, size, from, false);
+                    if (s->receive_report(packet, size, from)) {
+                        s->follow_volume(session_volume);
+                        s->forward(ice, packet, size, from, false);
+                    }
                     return;
                 }
             return;
@@ -490,6 +495,12 @@ struct Engine {
             if (ns < -1500000000 || ns > 1500000000) fail("invalid Session alignment");
             alignment_ns.store(ns, std::memory_order_relaxed);
             return {{"ns", ns}};
+        }
+        if (op == "session_volume") {
+            const float volume = c.at("volume").get<float>();
+            if (!(volume >= -1 && volume <= 1)) fail("invalid Session volume");
+            session_volume.store(volume, std::memory_order_relaxed);  // heard from the next reports
+            return {{"volume", volume}};
         }
         if (op == "clock_map") {
             clock.update(c.at("internal_ns").get<int64_t>(), c.at("session_ns").get<int64_t>(), c.at("correction_ppm").get<double>(),

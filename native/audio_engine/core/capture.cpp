@@ -105,6 +105,9 @@ Sender::~Sender() {
 }
 
 void Sender::drain(CaptureRing &ring, const Clock &clock, float volume) {
+    // Listeners play a knob nobody can read as full.
+    knob_.store(volume, std::memory_order_relaxed);
+    volume = volume < 0 ? 1.0f : volume;
     if (volume_.exchange(volume, std::memory_order_relaxed) != volume) report_due_ = true;
     const uint32_t rate = rate_.load(std::memory_order_acquire);
     if (!rate) return ring.discard();
@@ -196,8 +199,10 @@ void Sender::append(const float *data, uint32_t frames) {
 
 json Sender::counters(const CaptureRing &ring) const {
     auto incidents = diagnostics.snapshot(); incidents.update(ring.diagnostics.snapshot());
-    return {{"incidents", incidents}, {"rate", rate_.load()}, {"frames", frames_.load()}, {"ssrc", ssrc_}, {"sent", sent_.load()}, {"send_errors", send_errors_.load()},
-            {"overruns", ring.overruns.load()}, {"jumps", jumps_.load()}, {"retransmits", retransmits_.load()}};
+    json out = {{"incidents", incidents}, {"rate", rate_.load()}, {"frames", frames_.load()}, {"ssrc", ssrc_}, {"sent", sent_.load()}, {"send_errors", send_errors_.load()},
+                {"overruns", ring.overruns.load()}, {"jumps", jumps_.load()}, {"retransmits", retransmits_.load()}};
+    if (const float knob = knob_.load(std::memory_order_relaxed); !microphone_ && knob >= 0) out["volume"] = knob;
+    return out;
 }
 
 json Sender::status(const CaptureRing &ring) {

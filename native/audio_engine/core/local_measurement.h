@@ -166,6 +166,8 @@ class LocalMeasurement {
         if (!open || armed_.load()) fail("local measurement is not ready");
         const int ms = c.at("ms");
         if (ms < 1 || ms > 60000) fail("invalid clip duration");
+        const float gain = c.value("gain", 1.0f);  // of the scheduled sweeps
+        if (!(gain > 0 && gain * signals::Amplitude <= 1)) fail("invalid sweep gain");
         scheduled_ = c.value("start_host_ns", uint64_t(0));
         playing_ = std::min<unsigned>(c.value("channels", outputs_), outputs_);
         switch_after_ = c.value("switch_after", 0u);
@@ -188,6 +190,7 @@ class LocalMeasurement {
                 Group &g = groups_[i];
                 g.stride = uint64_t(stride_ms_) * g.rate / 1000;
                 g.clip = signals::sweep(20, 20000, ms, g.rate);
+                for (float &sample : g.clip) sample *= gain;
             }
         } else {
             Group &g = groups_[0];

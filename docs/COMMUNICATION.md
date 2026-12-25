@@ -57,6 +57,8 @@ live, independent of saving across restarts.
 | Topics | Delivery | Behaviour |
 |---|---|---|
 | publication, privileges | River | Author's latest declaration |
+| session_volume | River | Each Device's knob when last set on air; the newest whose Device is on air stands |
+| calibrates | River | This Device has a speaker to calibrate |
 | session_name, response_setting, ban | River | Decisions about a Session or Device |
 | response, delays, kept | River | Measurements, summary, evidence about a specific revision |
 | chat | River | One record per message ID for an hour; a longer line is up to 16 numbered parts (`chat:<id>:<n>`), shown once all have arrived |

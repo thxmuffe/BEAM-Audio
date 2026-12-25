@@ -57,6 +57,9 @@ class Receiver {
     void retransmit(Ice &ice, const uint8_t *seqs, int count, ConnId from);
     // Packet thread: an SRTCP packet for this SSRC: the sender's report.
     bool receive_report(const uint8_t *wire, int size, ConnId from);
+    // Packet thread, after each report. One volume for every stream: a sender
+    // that moves its knob sets it for all of them. Negative: nobody has.
+    void follow_volume(std::atomic<float> &session);
     // Packet thread: ask the sender again for packets still missing.
     void send_nacks(Ice &ice);
     // Packet thread: every 250 ms, ask the sender for its clocks (net.h).
@@ -83,6 +86,10 @@ class Receiver {
     const uint64_t receiver_started_ns_ = host_now_ns();
     const std::string key_;
     const uint32_t rate_;
+    // Packet thread: the volume in the last sender report; negative before one.
+    float stream_volume_ = -1;
+    int64_t first_report_ns_ = -1;
+    bool volume_moved_ = false;
     Playback playback_;
     srtp_t srtp_ = nullptr;
     uint64_t initial_index_ = 0;

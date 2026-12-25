@@ -54,7 +54,7 @@ round_of(Mics,Outputs) ->
 
 %% Only a usable volume is a request.
 volume_request_test() ->
-    {calibration_volume,promise,3600000,Check}=ba_session_calibration:gossip_topic(<<"calibration_volume">>),
+    {calibration_volume,promise,3600000,Check}=ba_calibration_records:gossip_topic(<<"calibration_volume">>),
     Value=#{<<"round">> => binary:copy(<<"A">>,32),<<"volume">> => 50},
     ?assertEqual(ok,Check(Value)),
     [?assertError(_,Check(Value#{<<"volume">> := V})) || V <- [0,101,0.5]].

@@ -111,7 +111,7 @@ class Sender {
     int64_t block_pos_ = 0;
     std::atomic<uint64_t> next_index_{0};
     uint32_t octets_ = 0;
-    std::atomic<float> volume_{1};
+    std::atomic<float> volume_{1}, knob_{-1};  // as reported; as read, negative: unknown
     History history_;
     std::atomic<int> test_loss_{0};
     std::minstd_rand loss_rng_{1};  // test loss only, packet thread

@@ -17,6 +17,7 @@
 #include <sys/mman.h>
 #include <thread>
 #include <unistd.h>
+#include <utility>
 
 namespace ba {
 uint64_t host_now_ns() {
@@ -36,16 +37,17 @@ struct Room : ba::Shell {
 
     Room() {
         const int fd = open(std::getenv("BA_TEST_ROOM"), O_RDWR | O_CREAT, 0600);
-        if (fd < 0 || ftruncate(fd, Seats * Rate * sizeof(float))) std::abort();
-        room = static_cast<float *>(mmap(nullptr, Seats * Rate * sizeof(float), PROT_READ | PROT_WRITE, MAP_SHARED, fd, 0));
+        if (fd < 0 || ftruncate(fd, (Seats * Rate + Seats) * sizeof(float))) std::abort();
+        room = static_cast<float *>(mmap(nullptr, (Seats * Rate + Seats) * sizeof(float), PROT_READ | PROT_WRITE, MAP_SHARED, fd, 0));
         if (room == MAP_FAILED || seat < 0 || seat >= Seats) std::abort();
     }
     std::atomic<float> knob{0.5f + 0.1f * seat};
     std::vector<Output> outputs() override { return {{"Room", 2, true, false, knob.load()}}; }
-    float set_output_volume(float volume) override { return knob.exchange(volume); }  // seen a moment later, as on iOS
+    float set_output_volume(float volume) override { return ba_engine_capture_volume(slot, volume), knob.exchange(volume); }  // seen a moment later, as on iOS
     uint32_t device_channels(bool input) const override { return input ? 1 : 2; }
     uint32_t start_capture(int n, const std::string &) override {
-        (n == ba::MeasurementSlot ? measuring.store(true) : slot.store(n));
+        if (n == ba::MeasurementSlot) measuring = true;
+        else slot = n, ba_engine_capture_volume(n, knob);
         return Rate;
     }
     void stop_capture(int n) override { n == ba::MeasurementSlot ? measuring.store(false) : slot.store(-1); }
@@ -56,6 +58,8 @@ struct Room : ba::Shell {
             uint64_t now = ba::host_now_ns();
             auto next = std::chrono::steady_clock::now();
             while (running) {
+                // After the sound: a knob per seat that a test can turn (0: untouched).
+                if (const float asked = std::exchange(room[Seats * Rate + seat], 0.f)) set_output_volume(asked);
                 ba_engine_render(out, Block, now);
                 const int at = int(now % 1000000000 * Rate / 1000000000);
                 const float loud = std::pow(10.f, -3.f * seat / 20) * knob, sensitive = std::pow(10.f, 2.f * seat / 20);

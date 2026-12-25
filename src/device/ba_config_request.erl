@@ -99,7 +99,7 @@ answer(Id,Allow) ->
 
 %% The handler moves the volume, now or once the app is in front, and reports.
 apply_here(From,<<"volume">>,V,Id) ->
-    done(Id),gen_server:cast(ba_session_scope:ref(ba_session_device_handler),{asked_volume,From,V,Id});
+    done(Id),ba_session_device_handler:follow_volume(#{round => Id,from => From,volume => V});
 apply_here(From,<<"speaker">>,To,Id) ->
     done(Id),report(From,{<<"speaker">>,To},use_speaker(To));
 apply_here(From,Kind,Value,Id) ->

@@ -41,51 +41,69 @@ profile_test() ->
             detected => true,arrival_ms => Ms,ir_snr_db => 42,onboard => true} end,
         Result=#{device => Self,round => A,pairs => [Pair(1,Self,30),Pair(2,Peer,20)]},
         P=ba_session_scope:run(<<"tab1">>,fun() ->
-            _=ba_published_state:open(ba_session_alignment),
+            Delay=delay(<<"tab1">>,A,Self),
             P0=ba_session_audio:measured(Result,[{A,#{Peer => [[1,40000,42],[2,10000,42]]}}],ba_session_audio:load(A,Self)),
             %% Without a calibration provider the round is only measured.
             {A,#{peers := [#{device := Peer}]}=Round}=ba_session_audio:unsolved(P0),
             Request=ba_calibration_provider:request(Round),
             Missing=receive M -> ba_calibration_provider:answer(M,Request) end,
-            ?assertEqual(P0,ba_session_audio:corrected(A,Missing,P0)),
+            _=ba_session_audio:corrected(A,Missing,P0),
             ?assertEqual(5,ba_audio_payload:output_correction_ms()),
             %% An answer about another round, or one out of bounds, changes nothing.
-            ?assertEqual(P0,ba_session_audio:corrected(B,#{Self => 10.0},P0)),
-            ?assertEqual(P0,ba_session_audio:corrected(A,#{Self => 501},P0)),
-            PA=ba_session_audio:corrected(A,#{Self => 10.0},P0),
+            _=ba_session_audio:corrected(B,#{Self => 10.0},P0),
+            _=ba_session_audio:corrected(A,#{Self => 501},P0),
+            ?assertEqual(5,ba_audio_payload:output_correction_ms()),
+            _=ba_session_audio:corrected(A,#{Self => 10.0},P0),
             ?assertEqual(10.0,ba_audio_payload:output_correction_ms()),
-            ?assertEqual(PA,ba_session_audio:peer(B,Peer,[],PA)),
+            ?assertEqual(P0,ba_session_audio:peer(B,Peer,[],P0)),
             %% This Device's clock is 18 ms ahead of the sender's: not a late speaker.
             #{measurement := Measured}=P0,
-            ?assertMatch(#{alignment := 23.0},ba_session_audio:corrected(A,#{Self => 10.0},P0#{measurement := Measured#{clock_ms => -18}})),
-            PA=ba_session_audio:corrected(A,#{Self => 10.0},P0),
-            ?assertMatch({error,_},ba_session_audio:configure(#{<<"round">> => B},PA)),
+            _=ba_session_audio:corrected(A,#{Self => 10.0},P0#{measurement := Measured#{clock_ms => -18}}),
+            ?assertMatch(#{alignment_ms := 23.0,ms := 28.0},ba_session_alignment:settings()),
+            _=ba_session_audio:corrected(A,#{Self => 10.0},P0),
+            ?assertMatch({error,_},ba_session_audio:configure(#{<<"round">> => B},P0)),
             {ok,P1}=ba_session_audio:configure(#{<<"round">> => A,<<"role">> => <<"rear_left">>,
-                <<"position">> => [-2,1,-3]},PA),
+                <<"position">> => [-2,1,-3]},P0),
+            ok=gen_server:stop(Delay),
             P1
         end),
         ?assertEqual(5,ba_audio_engine:output_correction_ms()),
         ?assertEqual(5,ba_session_scope:run(B,fun ba_audio_payload:output_correction_ms/0)),
         ba_session_scope:run(<<"tab2">>,fun() ->
-            _=ba_published_state:open(ba_membership_state),
-            ok=ba_published_state:publish(ba_membership_state,#{status => #{session => A,id => Self}}),
+            Delay=delay(<<"tab2">>,A,Self),
             ?assertEqual(P,ba_session_audio:open()),
-            ?assertMatch(#{hardware_ms := 5,alignment_ms := 5.0,ms := 10.0,round := A},ba_session_audio:settings()),
+            ?assertMatch(#{hardware_ms := 5,alignment_ms := 5.0,ms := 10.0,round := A},ba_session_alignment:settings()),
             New=ba_session_audio:measured(Result#{round := B},[],P),
             ?assertEqual(<<"rear_left">>,maps:get(role,New)),
             ?assertNot(maps:is_key(position,New)),
             %% The new round heard nobody else, so the earlier correction stays.
             ?assertEqual(none,ba_session_audio:unsolved(New)),
-            ?assertMatch(#{ms := 10.0,round := A},ba_session_audio:settings())
+            ?assertMatch(#{ms := 10.0,round := A},ba_session_alignment:settings()),
+            ok=gen_server:stop(Delay),
+            %% Builds until 2026-12-25 kept the delay among a round's results.
+            ok=ba_session_scope:run(A,fun() ->
+                ba_device_store:save(session_audio,P#{alignment => 7.5,alignment_round => B}),
+                file:delete(filename:join([Dir,"sessions",A,"session_alignment.term"]))
+            end),
+            [begin
+                 Again=delay(<<"tab2">>,A,Self),
+                 ?assertMatch(#{alignment_ms := 7.5,round := B},ba_session_alignment:settings()),
+                 ok=gen_server:stop(Again)
+             end || _ <- [moved,saved_by_itself]],
+            ?assertEqual(P,ba_session_audio:load(A,Self)),
+            %% Another identity does not take it over.
+            Other=delay(<<"tab2">>,A,Peer),
+            ?assertMatch(#{alignment_ms := 0},ba_session_alignment:settings()),
+            ok=gen_server:stop(Other)
         end),
         ?assertEqual(#{session => B,device => Self},ba_session_audio:load(B,Self)),
         ?assertEqual(#{session => A,device => Peer},ba_session_audio:load(A,Peer)),
         Message=ba_session_audio:announcement(P),
-        ?assertEqual(ok,ba_session_audio:valid(Message)),
-        ?assertEqual([[1,30000,42],[2,20000,42]],ba_session_audio:arrivals(Message)),
+        ?assertEqual(ok,check(<<"spatial">>,Message)),
+        ?assertEqual([[1,30000,42],[2,20000,42]],ba_calibration_records:arrivals(Message)),
         Loud=ba_session_audio:loudness_announcement(#{measurement => Result#{volumes => [50,null],pairs =>
             [(Pair(1,Self,30))#{level_db => -12.34},(Pair(2,Peer,20))#{level_db => 5.0,input_channel => 2}]}}),
-        ?assertEqual(ok,ba_session_audio:valid_loudness(Loud)),
+        ?assertEqual(ok,check(<<"loudness">>,Loud)),
         ?assertEqual(#{<<"round">> => A,<<"levels">> => <<1:8,-123:16/signed>>,<<"volumes">> => <<50,255>>},Loud),
         ?assertMatch(#{<<"role">> := <<"rear_left">>,<<"position">> := [-2,1,-3]},Message),
         ba_session_scope:run(A,fun() ->
@@ -105,10 +123,23 @@ profile_test() ->
             ets:delete(T),
             ba_device_store:forget_session(A)
         end),
-        ?assertEqual(#{session => A,device => Self},ba_session_audio:load(A,Self))
+        ?assertEqual(#{session => A,device => Self},ba_session_audio:load(A,Self)),
+        ?assertNot(filelib:is_file(filename:join([Dir,"sessions",A,"session_alignment.term"])))
     after
         ets:delete(ba_session_registry),
         [gen_server:stop(Pid) || Pid <- [Pub,Graph,ba_settings]],
         [case V of false -> os:unsetenv(K); _ -> os:putenv(K,V) end || {K,V} <- Old],
         file:del_dir_r(Dir)
     end.
+
+check(Topic,Value) ->
+    {_,_,_,Check}=ba_calibration_records:gossip_topic(Topic),
+    Check(Value).
+
+%% The process that holds the delay, in a tab of the Session.
+delay(Tab,Session,Self) ->
+    ok=ba_session_scope:enter(Tab),
+    _=ba_published_state:open(ba_membership_state),
+    ok=ba_published_state:publish(ba_membership_state,#{status => #{session => Session,id => Self}}),
+    {ok,Pid}=ba_session_alignment:start_link(),
+    Pid.

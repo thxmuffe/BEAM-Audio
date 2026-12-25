@@ -75,7 +75,7 @@ OS audio (Core Audio, WASAPI, AAudio/Oboe, PipeWire)
 - **Lifecycle.** One Device process owns the native connection. Session controllers attach on demand.
   Commands: `start_speaker`, `stop_speaker`, `start_capture` / `stop_capture`
   (system audio, microphone; several at once), `connect`, `remote`,
-  `disconnect`, `route`, `clock_map`, `volume`, `delay`, `status`.
+  `disconnect`, `route`, `clock_map`, `session_volume`, `volume`, `delay`, `status`.
 - `levels` returns one current peak/RMS snapshot per physical audio path:
   `microphone` at the input callback, `broadcast` at the encoded system-audio
   source, and `speaker` on this Session's mix before the Device combines Sessions.

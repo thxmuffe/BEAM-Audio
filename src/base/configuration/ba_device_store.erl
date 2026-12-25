@@ -62,10 +62,10 @@ save_file(Name,Data) ->
 forget_session(Session) ->
     case ba_session_scope:current() of
         Session when is_binary(Session) ->
-            case path(session_audio) of
-                undefined -> ok;
-                Path -> case file:delete(Path) of ok -> ok;{error,enoent} -> ok end
-            end;
+            [case path(Name) of
+                 undefined -> ok;
+                 Path -> case file:delete(Path) of ok -> ok;{error,enoent} -> ok end
+             end || Name <- [session_audio,session_alignment]],ok;
         _ -> ok
     end,
     Saved=load(held_privileges,#{}),

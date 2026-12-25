@@ -29,6 +29,7 @@ Afterwards the quiet Device has calibrated, and its microphone and speaker are
 still off.
 """
 import json
+import math
 import os
 from pathlib import Path
 import shutil
@@ -210,15 +211,16 @@ def main(product_env=None):
         deadline = time.monotonic() + 40
         while not all("loudness " in " ".join(filter(None, chat()[n])) for n in members4) and time.monotonic() < deadline:
             time.sleep(1)
-        volume = 50 + 10 * NAMES.index(first)
+        # Nobody is on air, so each Device plays at its own knob, and nothing moves it.
+        volume = {n: 50 + 10 * i for i, n in enumerate(NAMES)}
         for name in members4:
             loud = {(names[l["output_device"]], l["output_channel"]): l for l in saved(name)["loudness"]}
             assert set(loud) == {(m, ch) for m in members4 for ch in (1, 2)}, (name, loud, chat()[name])
             for (m, ch), l in loud.items():
-                expected_db = -3 * (NAMES.index(m) - NAMES.index(first))
+                expected_db = -3 * (NAMES.index(m) - NAMES.index(first)) + 20 * math.log10(volume[m] / volume[first])
                 assert abs(l["db"] - loud[first, ch]["db"] - expected_db) < 0.5, (name, m, l, loud)
-                assert l["volume"] == volume, (name, "saw another volume", m, l, volume)
-        print(f"PASS: {sorted(members4)} took {first}'s volume of {volume}% and agree on each one's loudness", flush=True)
+                assert l["volume"] == volume[m], (name, "saw another volume", m, l, volume)
+        print(f"PASS: {sorted(members4)} kept their own volumes and agree on each one's loudness", flush=True)
         # A frozen neighbour stays connected for a while but answers nothing: the round goes on without it.
         frozen = next(n for n in sorted(neighbours[first]) if n != QUIET)
         held = call(first, "calibration_results")["session"]["round"]

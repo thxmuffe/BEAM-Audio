@@ -84,7 +84,7 @@ sync(Before) ->
                 [] -> undefined;
                 L -> lists:foldl(fun(A,B) when abs(A)>abs(B) -> A;(_,B) -> B end,hd(L),L) end end,
             {maps:filter(fun(_,V) -> V=/=undefined end,
-                #{correction_ms => maps:get(ms,ba_session_audio:settings()),
+                #{correction_ms => maps:get(ms,ba_session_alignment:settings()),
                   %% An output that stands still has no position.
                   sync_error_ms => case Callbacks=:=element(2,Before) of true -> undefined;false -> Worst(sync_error_us) end,
                   sender_clock_ms => Worst(sender_clock_us),sender_rtt_ms => Worst(sender_rtt_us)}),{At,Callbacks}};

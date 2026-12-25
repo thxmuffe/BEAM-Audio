@@ -141,7 +141,7 @@ init(Opts) ->
                  packet_wait_experiment => PacketWait,packet_batch_ms => BatchMs},S),
     {ok,_}=sync(#{op => output_correction,ns => round(output_correction_ms()*1.0e6)},S),
     case Kind of
-        shared -> {ok,_}=sync(#{op => session_alignment,ns => round(ba_session_audio:alignment()*1.0e6)},S);
+        shared -> {ok,_}=sync(#{op => session_alignment,ns => round(ba_session_alignment:ms()*1.0e6)},S);
         _ -> ok
     end,
     S1=map_clock(first,S#{listeners => #{}}),
@@ -181,6 +181,8 @@ handle_call({command,C},{Caller,_}=From,#{next := Id}=S) ->
 %% or network change): map the engine's clock to it once. Nothing polls between.
 handle_cast({session_alignment,Ms},S) ->
     {noreply,async(#{op => session_alignment,ns => round(Ms*1.0e6)},aligned,S)};
+handle_cast({session_volume,V},S) ->
+    {noreply,async(#{op => session_volume,volume => V},aligned,S)};
 handle_cast({clock_synced,IntervalMs},S) -> {noreply,clock_probe(1,[],IntervalMs,S)};
 handle_cast(_,S) -> {noreply,S}.
 

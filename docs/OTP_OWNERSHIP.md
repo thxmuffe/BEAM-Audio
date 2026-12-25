@@ -41,11 +41,15 @@ each a fresh native context. A restarted controller never inherits old events.
 The native engine resolves SSRCs and connection IDs inside that context.
 It maps one hardware timestamp through each Session clock before summing the
 independent mixes. Each microphone subscriber has its own ring and sender.
-Hardware correction is shared. The Session Device handler owns the
-[local Session audio profile](protocols/calibration.md). Its saved alignment
-is added only in that Session's native context. The Handler asks the optional
+Hardware correction is shared. `ba_session_alignment` holds and saves the delay
+in force, which is added only in that Session's native context.
+`ba_session_volume` tells the Session this Device's knob when it moves on air,
+and the engine the volume that stands.
+`ba_calibration_results` owns the
+[local Session audio profile](protocols/calibration.md). It asks the optional
 [calibration provider](protocols/calibration.md#calibration-provider), which
-another application supervises, and never waits for it. Closing one controller releases only its own
+another application supervises, and never waits for it. It starts last, so its
+restart stops no audio. Closing one controller releases only its own
 streams and hardware references. See [the control protocol](AUDIO_ENGINE.md#hosting-and-the-control-protocol).
 
 ## Findings

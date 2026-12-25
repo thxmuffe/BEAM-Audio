@@ -271,12 +271,13 @@ OSStatus volume_changed(AudioObjectID, UInt32, const AudioObjectPropertyAddress 
     Float32 volume = -1;
     UInt32 muted = 0, size = sizeof(volume);
     auto a = address(Knob[0], kAudioObjectPropertyScopeOutput), m = address(Knob[1], kAudioObjectPropertyScopeOutput);
+    bool known = false;
     if (AudioObjectGetPropertyData(c->tapped_output, &a, 0, nullptr, &size, &volume) == noErr && volume >= 0 && volume <= 1)
-        c->source_volume.store(volume, std::memory_order_relaxed);
+        c->source_volume.store(volume, std::memory_order_relaxed), known = true;
     size = sizeof(muted);
     if (AudioObjectGetPropertyData(c->tapped_output, &m, 0, nullptr, &size, &muted) == noErr)
-        c->source_muted.store(muted != 0, std::memory_order_relaxed);
-    ba_engine_capture_volume(c->slot, c->source_muted.load(std::memory_order_relaxed)
+        c->source_muted.store(muted != 0, std::memory_order_relaxed), known = true;
+    if (known) ba_engine_capture_volume(c->slot, c->source_muted.load(std::memory_order_relaxed)
         ? 0.f : c->source_volume.load(std::memory_order_relaxed));
     return noErr;
 }

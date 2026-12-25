@@ -144,6 +144,14 @@ when the song skips forward. To improve:
   fade as `AUDIO_ENGINE.md` says; no fade was found there.
 - Fades hide the edges of a gap, not the gap. Find what caused the long ones.
 
+**Who may set the Session's volume** (owner, 2026-12-25, not started). Today the right to be
+on air includes the volume, over its whole range. Later the two are separate: guests may play
+in a Session, like customers in a restaurant, without controlling how loud it is.
+
+- With admin rights: 0 to 100 %.
+- On air only: 15 to 85 %. A knob beyond that sets the nearest limit.
+- Some Devices on air may not set the volume at all.
+
 ### Towards a release
 
 In this order; each is its own step. Details are in AVOIN's

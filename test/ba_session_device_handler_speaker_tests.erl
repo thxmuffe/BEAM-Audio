@@ -9,20 +9,12 @@ speaker_without_worker_test() ->
     end),
     ?assertEqual(#{state => unsupported},ba_session_device_handler:no_worker_speaker()).
 
-%% A volume request outlives its round. Only a round that started while this
-%% Device was here can be missed; the volume is followed either way.
+%% The record of a round outlives it. Only a round that started while this
+%% Device was here can be missed.
 round_from_before_joining_is_not_missed_test() ->
     Round=binary:copy(<<"A">>,32),
-    Ask=fun(At) ->
-        {noreply,S}=ba_session_device_handler:handle_cast(
-            {calibration_volume,<<"starter">>,#{<<"round">> => Round,<<"volume">> => 31},At},#{joined_ms => 1000}),
-        receive {follow_volume,Round} -> ok after 0 -> error(volume_not_followed) end,
-        S
-    end,
-    %% Only a Device that takes part in calibration follows the volume.
+    Began=fun(At) -> {noreply,S}=ba_calibration_results:handle_cast({began,Round,At},#{joined_ms => 1000}),S end,
     ba_test_consent:with(#{speaker => true},fun() ->
-        ?assertMatch(#{calibration_heard := Round,volume_request := #{volume := 31}},Ask(1000)),
-        Before=Ask(999),
-        ?assertMatch(#{volume_request := #{volume := 31}},Before),
-        ?assertNot(is_map_key(calibration_heard,Before))
+        ?assertMatch(#{heard := Round},Began(1000)),
+        ?assertNot(is_map_key(heard,Began(999)))
     end).

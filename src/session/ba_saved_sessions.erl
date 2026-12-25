@@ -4,6 +4,7 @@
 -module(ba_saved_sessions).
 -behaviour(gen_server).
 -export([start_link/0,list/0,touch/2,link/1,forget_session/1,forgotten/1]).
+-export([load_profile/2,save_profile/3]).
 %% Only the person removes an entry; nothing is forgotten automatically.
 -export([init/1,handle_call/3,handle_cast/2,handle_info/2]).
 %% The Device took part in this Session now (a Session without a saved link is not kept).
@@ -17,6 +18,21 @@ forget_session(Session) -> gen_server:call(?MODULE,{forget_session,Session}).
 %% saved return records cannot recreate it. An explicit link remembers it again.
 forgotten(Session) -> forgotten(Session,ba_settings:get(saved_sessions,#{})).
 forgotten(Session,S) -> maps:is_key(Session,maps:get(forgotten_sessions,S,#{})).
+%% What a part of this Device keeps for one Session, by its invitation ID.
+%% ba_device_store:forget_session/1 deletes it with the Session.
+load_profile(Session,Name) ->
+    try ba_session_scope:run(Session,fun() -> ba_device_store:load(Name,undefined) end)
+    catch error:Reason -> logger:warning("Cannot read ~p: ~p",[Name,Reason]),undefined end.
+save_profile(Session,Name,Data) ->
+    case forgotten(Session) of
+        true -> {error,<<"Session was forgotten.">>};
+        false ->
+            try ba_session_scope:run(Session,fun() -> ba_device_store:save(Name,Data) end)
+            catch error:Reason ->
+                logger:warning("Cannot save ~p: ~p",[Name,Reason]),
+                {error,<<"Cannot save Session placement.">>}
+            end
+    end.
 init([]) ->
     S=prune(maps:merge(#{sessions => #{}},ba_settings:get(saved_sessions,#{}))),
     ok=ba_settings:put(saved_sessions,S),{ok,S}.

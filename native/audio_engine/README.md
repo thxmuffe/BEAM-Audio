@@ -128,8 +128,14 @@ A stream carries its broadcaster's volume: the tapped output's knob, 0 to 1, mut
 is 0. It travels in the encrypted sender report (every 250 ms and at once after a
 change), never in the audio, which is sent unchanged. Each listener multiplies
 the stream by the knob squared as it plays, so a change does not wait for the
-Response time. The broadcaster's own copy is left alone: its knob already turns
-it down. Microphones, the synth and outputs without a knob send 1.
+Response time. Microphones, the synth and outputs without a knob send 1.
+
+The volume is one for the Session: the last knob moved on air applies to every
+stream. A listener follows a change it sees in a report at once, for all streams,
+except in a stream's first 5 seconds, when the sender may not have read its knob yet.
+`session_volume` (0 to 1; negative: each stream its own) sets which one stands
+([ba_session_volume](../../src/audio/io/ba_session_volume.erl)). The Device that set it
+plays everything at 1: its knob already turns it down.
 
 ICE server hostnames from `direct_stun_urls` and `turn_servers` are passed
 to libjuice, which resolves them on its resolver thread. Do not pre-resolve and

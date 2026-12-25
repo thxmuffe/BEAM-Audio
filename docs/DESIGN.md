@@ -592,9 +592,12 @@ ba_device_sup                     rest_for_one: later children depend on earlier
 │  │        ├─ ba_gossip          the Device lane: forwards records between neighbours
 │  │        ├─ ba_gossip_lanes_sup   one_for_one; one ba_gossip_lane per other lane (section 9, point 13)
 │  │        ├─ ba_session_device_sup  rest_for_one
+│  │        │  ├─ ba_session_alignment   the delay in force and its storage
 │  │        │  ├─ ba_session_device_handler
 │  │        │  ├─ ba_session_device_worker_sup   local audio attempts; children built by the handler
-│  │        │  └─ ba_audio_observer
+│  │        │  ├─ ba_audio_observer
+│  │        │  ├─ ba_session_volume   the last volume set on air
+│  │        │  └─ ba_calibration_results   what calibration rounds found
 │  │        ├─ ba_reads           signed requests and answers
 │  │        ├─ ba_device_facts
 │  │        ├─ ba_quiescence      bounded collections
@@ -1141,7 +1144,7 @@ timing metadata and bounded results cross into Erlang.
     |---|---|---|
     | Device (main) | Neighbour searches and path setup, presence, bans, `kept:` observations, and reads of what a Device itself is: state, capabilities, logs | `ba_gossip`, `ba_session`, `ba_reads` |
     | Chat | Chat lines | `ba_chat` |
-    | Session | What everyone follows: rights and wishes for them, Response time and its delays, Session name, silence, calibration and its volume, requests to every Device to change its settings | `ba_session`, `ba_response_time`, `ba_delay_watch`, the Device Handler |
+    | Session | What everyone follows: rights and wishes for them, Response time and its delays, Session name, silence, the volume, calibration, requests to every Device to change its settings | `ba_session`, `ba_response_time`, `ba_delay_watch`, `ba_calibration_results`, the Device Handler |
     | Streams | Publications, stream setup, rating | `ba_stream_host` |
     | Graph | Watches, collections and their answers, and reads of measured histories | `ba_watch`, `ba_quiescence`, `ba_reads` |
     | Playback | Playback steps and results | `ba_playback_control` |

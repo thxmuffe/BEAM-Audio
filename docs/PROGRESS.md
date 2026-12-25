@@ -1,5 +1,36 @@
 # Current implementation and validation
 
+## One volume for the Session — 2026-12-25
+
+- The last volume a Device on air set with its knob applies to every stream and to calibration's
+  sweeps, on every Device ([ba_session_volume](../src/audio/io/ba_session_volume.erl)). Audio is
+  still sent as it is; the volume travels beside it. Before, each stream kept its own broadcaster's
+  volume. Going on air changes nothing while another Device's volume stands.
+- Only a Mac on air can read its knob. The other platforms set no volume: with only them on air,
+  each Device plays at its own knob.
+- Calibration no longer moves anyone's knob. It does not start below 5 %. A Device whose own
+  volume is below 10 % takes part and warns in Chat. Devices without a speaker stay silent about it.
+- Checked on a Mac with simulated speakers and microphones: `session-volume-integration.py` (two
+  Devices on air, sweeps 6 and 12 dB quieter at half the volume, both limits), the calibration
+  scenarios with and without AVOIN, wrong clocks, `/volume`, own-broadcast playback and backup streams.
+- Not yet tried: real Devices, Windows, iPhone. At a low volume, distant microphones may not hear
+  the sweeps; those Devices keep their old correction.
+- Every Device needs a new runtime and engine. A new Device leaves older builds out of the rounds it
+  starts, because they do not say that they have a speaker.
+
+## Calibration is separate from the audio controls — 2026-12-25
+
+- The record formats, playing the sweeps, the delay in force and the results between rounds are now
+  four modules beside the round ([list](protocols/calibration.md)). The Session Device handler keeps
+  only the volume knob, which `/volume` uses too. Records between Devices and Chat texts did not change.
+- The delay has its own file, `session_alignment`. A correction saved by an older build is read from
+  `session_audio` once. Going back to an older build after a new round loses the correction, so
+  calibrate again then.
+- Checked on a Mac with simulated speakers and microphones: 662 unit tests; the calibration scenario
+  with and without AVOIN's solver; wrong clocks; settings requests; backup streams; a round with this
+  and the previous build together, started by either; and a correction saved by the previous build.
+- Not yet tried: real Devices, Windows, iPhone. Every Device needs a new runtime; the engine did not change.
+
 ## A wrong clock no longer counts as a late speaker — 2026-12-25
 
 - After a real round the Devices were not in sync, although each held its place within

@@ -19,7 +19,7 @@
                            {ba_gossip, none, [ba_requests]},
                            {ba_chat_lane, none, [ba_chat]},
                            %% What everyone follows: Session name, rights, Response time, volume, silence.
-                           {ba_session_lane, none, [ba_session_records,ba_privileges,ba_response_time,ba_delay_watch,ba_session_calibration,ba_config_request]},
+                           {ba_session_lane, none, [ba_session_records,ba_privileges,ba_response_time,ba_delay_watch,ba_session_volume,ba_calibration_records,ba_config_request]},
                            {ba_stream_lane, ba_stream_host, [ba_stream_gossip,ba_rating]},
                            {ba_graph_lane, none, [ba_graph_gossip]},
                            {ba_playback_lane, none, [ba_playback_control]}]},

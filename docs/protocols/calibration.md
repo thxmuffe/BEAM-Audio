@@ -1,8 +1,15 @@
 # The calibration round
 
 How a group of neighbours measures every speaker with every microphone at
-once, without a leader. Code:
-[ba_session_calibration](../../src/audio/calibration/ba_session_calibration.erl).
+once, without a leader. Code, in [src/audio/calibration](../../src/audio/calibration):
+
+| Module | Does |
+|---|---|
+| `ba_session_calibration` | one round: who takes part, the plan, recording and analysis |
+| `ba_calibration_player` | opens the outputs and plays this Device's sweeps |
+| `ba_calibration_records` | the record formats and who receives them |
+| `ba_calibration_results` | between rounds: results, solving, loudness, who was missed |
+| `ba_session_alignment` | the delay in force, saved by itself |
 
 ## Who takes part
 
@@ -75,7 +82,8 @@ audio leaves the separate calibration permissions in effect.
 | Each member | stack entry, or `{failed}` | its neighbours |
 | First with a full stack, then every member as it arms | `{start_ms, stack}` | its neighbours |
 | Each member | `{detected, …, arrivals}` or `{failed}` | its neighbours |
-| Starter | `calibration_volume` `{round, volume}` | the whole Session, kept for an hour |
+| Each Device with a speaker | `calibrates` | the whole Session, once |
+| Starter | `calibration_volume` `{round, volume}`: the sweeps' volume | the whole Session, kept for an hour |
 | Each member | `loudness` `{round, levels, volumes}` | the whole Session |
 
 ## Calibration provider
@@ -110,12 +118,15 @@ its correction by hand with the Device API's `output_correction`.
 
 ## Volume and loudness
 
-- The starter asks every Device to use its own system volume. Each Device checks
-  its calibration setting, moves its knob and tries again every 2 s until it is
-  there. An iPhone can move it only while the app is in front; until then the
-  request shows under the bell. Afterwards the knob is the user's; nothing puts
-  the old volume back. A Device that joins within the hour follows it too, but is
-  not told that it missed a round from before it joined. A muted starter asks for nothing.
+- Sweeps play like music: made at one level (-12 dBFS), then turned down by the
+  Session's volume (`ba_session_volume`), which a Device on air last set with its
+  knob. Each Device's own knob applies after that and is never moved. With nobody on
+  air, only the own knobs count. Builds before 2026-12-25 move their knob instead.
+- Every Device with a speaker takes part. A round does not start when the volume is
+  below 5 %; the starter is told why. A Device whose own knob is below 10 % takes
+  part and warns in Chat that it may not be heard.
+- A Device without a speaker (an Inspector, a null output, or any Linux Device today) sends nothing about
+  calibration, and starters neither name it nor wait for it.
 - Each Device reports how loud its first reference microphone channel heard each
   output (mean of 500 Hz to 4 kHz) and its volume knobs as the sweeps played.
 - A level is speaker loudness + microphone sensitivity. Several microphones
@@ -132,10 +143,9 @@ of sync. These are errors: red in Chat, in the monitor's gossip lines, and under
 the bell of the Device itself.
 
 - A member that fails says why (`{failed}`), at once.
-- A Device with its speaker on that heard the round's volume request, but has
+- A Device with its speaker on that heard the round begin (`calibration_volume`), but has
   neither a result nor a failure 30 s after another Device's `loudness`, says so
-  under its own bell. A muted starter sends no volume request, so then only the
-  others' Chat tells.
+  under its own bell.
 - Each member lists the playing Devices its round left out, in its own Chat.
 
 ## Rules
@@ -146,12 +156,11 @@ the bell of the Device itself.
 - Live `calibrate:<round>` records travel one hop and expire after 6 seconds.
 - The [Session audio profile](../../src/audio/calibration/ba_session_audio.erl)
   holds this Device's measurements, what its neighbours heard in the same round,
-  its alignment and the round that gave it, role and optional XYZ position
-  under the invitation's Session ID. The latest solved round
-  sets the timing. The map (where everything is) changes only when a round measured
+  role and optional XYZ position under the invitation's Session ID. The latest
+  solved round sets the timing, which `ba_session_alignment` saves with its round. The map (where everything is) changes only when a round measured
   at least the Devices the map holds that are still in the Session, so a partial
   round never loses a place. A new map keeps the role and starts a fresh
-  coordinate frame. Forget removes the local profile.
+  coordinate frame. Forget removes the local profile and the timing.
 - The signed `spatial` promise is retained and repaired across the Session.
   It includes the map's round ID, role, position and one reference-microphone
   reading per detected mono output. Each reading uses a one-byte slot,

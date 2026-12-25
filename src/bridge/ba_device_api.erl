@@ -247,7 +247,7 @@ command(audio_diagnostics,#{<<"options">> := Options}=R) ->
         error -> ba_audio_diagnostics:configure(Options)
     end;
 command(audio_diagnostics,_) -> {ok,ba_audio_diagnostics:options()};
-command(set_spatial,R) -> gen_server:call(ba_session_scope:ref(ba_session_device_handler),{set_spatial,R});
+command(set_spatial,R) -> ba_calibration_results:place(R);
 command(calibration_results,_) -> {ok,ba_session_calibration:results()};
 command(session_report,R) -> ba_session_report:collect(R);
 command(inspect,#{<<"device">> := Device,<<"streams_before">> := B}) ->
