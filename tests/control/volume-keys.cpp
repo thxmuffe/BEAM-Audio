@@ -21,6 +21,10 @@ int main() {
     keys.own_move(now);
     assert(after(10, .98f) == 0 && after(1, .98f) == 0);  // the app moved it
     assert(after(50, 1) == 1);          // a press right after that counts
+    for (int i = 0; i < 3; ++i) {       // stepping back from the top, every press is seen
+        keys.own_move(now);
+        assert(after(10, ba::VolumeKeys::BelowTop) == 0 && after(100, 1) == 1);
+    }
     assert(after(100, .3f, "headset") == 0 && after(300, .4f, "headset") == 0);  // another output finds its volume
     assert(after(1500, .4625f, "headset") == 1);
     keys.settle(now);

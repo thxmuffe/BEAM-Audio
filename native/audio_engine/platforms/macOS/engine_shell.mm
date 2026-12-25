@@ -266,8 +266,8 @@ float knob(AudioObjectID output, float none) {
 }
 
 // Every volume key press on this Mac is one step of the Session's volume
-// (ba_session_volume). The keys move the default output's volume as usual, and
-// macOS reports a press also when it is already at its end. No permission is
+// (ba_session_volume). The keys move the default output's volume as usual.
+// macOS tells nothing of a press at the top, so stay a step below it. No permission is
 // needed, unlike for reading the keys. One engine on this Mac counts them, so
 // two Devices on it count a press once; another takes over when it ends.
 struct VolumeWatch {
@@ -301,6 +301,14 @@ struct VolumeWatch {
         output_ = now;
         AudioObjectAddPropertyListener(now, &volume, moved, this);
         keys.read(std::to_string(now), level(now), int64_t(ba::host_now_ns()));  // where the presses start from
+        if (counting()) stay_below_top(now);
+    }
+    bool counting() const { return flock(counting_, LOCK_EX | LOCK_NB) == 0; }
+    void stay_below_top(AudioObjectID output) {
+        if (level(output) < 1) return;
+        const Float32 below = ba::VolumeKeys::BelowTop;
+        keys.own_move(int64_t(ba::host_now_ns()));
+        AudioObjectSetPropertyData(output, &volume, 0, nullptr, sizeof(below), &below);
     }
     float level(AudioObjectID output) const {
         Float32 value = -1;
@@ -314,8 +322,9 @@ struct VolumeWatch {
     static OSStatus moved(AudioObjectID output, UInt32, const AudioObjectPropertyAddress *, void *self) {
         auto *watch = static_cast<VolumeWatch *>(self);
         const int presses = watch->keys.read(std::to_string(output), watch->level(output), int64_t(ba::host_now_ns()));
-        if (!presses || flock(watch->counting_, LOCK_EX | LOCK_NB)) return noErr;
+        if (!presses || !watch->counting()) return noErr;
         for (int i = 0; i < std::abs(presses); ++i) ba::emit({{"event", "volume_key"}, {"step", presses > 0 ? 1 : -1}});
+        if (presses > 0) watch->stay_below_top(output);
         return noErr;
     }
 };

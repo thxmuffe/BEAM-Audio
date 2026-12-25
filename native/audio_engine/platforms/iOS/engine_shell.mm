@@ -237,7 +237,7 @@ class IOSShell final : public ba::Shell {
     // Every volume button press is one step of the Session's volume
     // (ba_session_volume); the iPhone's own volume moves as usual. iOS tells
     // where it went, while our audio runs, but nothing about a press at its
-    // top: so stay just below it. Only an app in front may do that.
+    // top: so stay a step below it. Only an app in front may do that.
     void volume_moved() {
         AVAudioSession *s = AVAudioSession.sharedInstance;
         const char *port = s.currentRoute.outputs.firstObject.UID.UTF8String;
@@ -251,7 +251,7 @@ class IOSShell final : public ba::Shell {
     }
     void stay_below_top() {
         std::lock_guard<std::mutex> lock(units_);
-        if ((output_ || input_) && AVAudioSession.sharedInstance.outputVolume >= 1) move_slider(0.98f);
+        if ((output_ || input_) && AVAudioSession.sharedInstance.outputVolume >= 1) move_slider(ba::VolumeKeys::BelowTop);
     }
 #endif
     void follow_route() {

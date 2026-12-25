@@ -1,5 +1,13 @@
 # Current implementation and validation
 
+## Volume presses on a Device already at full — 2026-12-26
+
+- The owner tried the volume keys on real Macs and iPhones: they work, except when the Device's own volume
+  is already full. macOS reports nothing there, and holding an iPhone at 98 % did not help.
+- Both now stay one whole step (15/16) below full. That 98 % still counts as the top step is a guess.
+- `test_volume_keys.py` covers the counting. The change itself is not tried on real Devices yet. Presses
+  much faster than about three a second at the top may still be missed on an iPhone, whose slider moves late.
+
 ## Anyone's volume keys move the Session's volume — 2026-12-26
 
 - A volume key pressed on a Mac or iPhone, on air or not, now moves the Session's volume one step, as

@@ -20,6 +20,10 @@ class VolumeKeys {
     bool once_ = false;
 
    public:
+    // At the top a press changes nothing, so nothing tells of it. Stay a whole
+    // step below: the systems count in steps, and closer may still be the top.
+    static constexpr float BelowTop = 1 - Step;
+
     // The app is about to move the volume itself: its next reading is no press.
     void own_move(int64_t now) {
         std::lock_guard<std::mutex> lock(mutex_);

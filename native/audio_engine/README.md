@@ -138,11 +138,13 @@ step of 6.25 %, also when the Device's own volume is at its end. The Device's ow
 volume moves as usual. The engine reports each press as a `volume_key` event:
 
 - **Windows** reads the keys with a low-level keyboard hook. Sliders do not count.
-- **macOS** watches the default output's volume, which needs no permission and is
-  reported again for a press at its end. A display without a volume reports nothing.
-- **iPhone** watches the volume while our audio runs. iOS says nothing about a
-  press at the top, so while the app is in front the engine keeps it at 98 %. In the
-  background at 100 %, and at 0 %, further presses in that direction are lost.
+- **macOS** watches the default output's volume, which needs no permission. A display
+  without a volume reports nothing.
+- **iPhone** watches the volume while our audio runs.
+
+Neither tells of a press at the end of the Device's own volume. The engine therefore keeps
+it one step below full (`VolumeKeys::BelowTop`), on an iPhone only while the app is in front.
+Presses down at 0 % are lost, as are presses up at full in an iPhone's background.
 
 On macOS and iPhone a slider counts as the presses it is worth (`core/volume_keys.h`).
 One engine per computer counts, so two Devices on it count a press once. Sender

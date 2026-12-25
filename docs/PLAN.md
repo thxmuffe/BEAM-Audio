@@ -359,6 +359,19 @@ when the song skips forward. To improve:
   fade as `AUDIO_ENGINE.md` says; no fade was found there.
 - Fades hide the edges of a gap, not the gap. Find what caused the long ones.
 
+**A delay for each speaker** (owner, 2026-12-26, not started). When a Bluetooth speaker went off,
+the Mac went on with its built-in speakers but kept the Bluetooth speaker's correction, so it
+played at the wrong time. Each output should have its own, applied by itself on every switch.
+
+- Today there is one correction per Session (`ba_session_alignment`), whichever output it was
+  measured on. The delay the OS reports does follow the output; calibration's correction does not.
+- Save it in the Device's settings by the output's hardware ID, with the name to show. macOS and
+  Windows have such an ID (`Shell::Output::id`). An iPhone gives `ios` for all: use its port's UID.
+- A calibration saves its result for the output that played the sweeps. A switch (`outputs_changed`)
+  applies that output's correction at once.
+- An output never calibrated: use only what the OS reports, and say in Chat that it is not calibrated.
+- Decide what stays with the Session: the correction may include where the Device stood.
+
 **Who may set the Session's volume** (owner, 2026-12-25, not started). Today anyone in the
 Session may, over its whole range. Later it is a right: guests may play in a Session, like
 customers in a restaurant, without controlling how loud it is.
