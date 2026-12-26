@@ -18,7 +18,7 @@ export function view(snap = {}) {
  return {...rest,
   clock: {state: snap.clock?.state, offset_policy: snap.clock?.offset_policy},
   handler: {audio: Object.fromEntries(Object.entries(snap.handler?.audio || {}).map(([k, r]) => [k, {state: r?.state, error: r?.error,
-   meter: r?.meter && {peak_db: r.meter.peak_db, volume_pct: r.meter.volume_pct, meter_stage: r.meter.meter_stage}}])),
+   meter: r?.meter && {peak_db: r.meter.peak_db, volume_pct: r.meter.volume_pct, meter_stage: r.meter.meter_stage, output_name: r.meter.output_name}}])),
             audio_controls: snap.handler?.audio_controls},
   audio: {offers: (audio.offers || []).map(o => ({device: o.device, source_key: o.source_key, incarnation: o.incarnation, paused: o.paused})),
           subscriptions: Object.fromEntries(Object.entries(audio.subscriptions || {}).map(([k, i]) => [k, {state: i?.state, device: i?.device, playing: i?.playing}]))},

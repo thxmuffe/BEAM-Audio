@@ -56,3 +56,17 @@ test('leaving keeps the stopping direction through early audio updates',t=>{
  renderControls();
  assert.equal(b.textContent,'ON AIR');
 });
+
+test('speaker hover hint identifies the active output device',t=>{
+ const buttons={};
+ globalThis.document={getElementById:id=>buttons[id]??={dataset:{},addEventListener(){},
+  setAttribute(k,v){this[k]=v;},getAttribute(k){return this[k];}}};
+ t.after(()=>{delete globalThis.document;setSessions([]);});
+ setSessions([{id:'speaker',session:'session'}]);
+ const state={session:{state:'authorized'},consent:{speaker:true},live:{muted:false},
+  handler:{audio:{speaker:{state:'running',meter:{output_name:'USB Speakers'}}}}};
+ const {renderControls}=installAudioControls({selection:()=>({current:'speaker',state,online:true}),
+  otherSessions:()=>[],pending:new Set(),schedule(){},command(){}});
+ renderControls();
+ assert.equal(buttons.speaker.title,'Speaker on · mute · Output: USB Speakers');
+});

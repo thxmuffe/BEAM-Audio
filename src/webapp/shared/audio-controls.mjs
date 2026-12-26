@@ -101,8 +101,10 @@ export function installAudioControls({selection,otherSessions,pending,command,ru
    b.setAttribute('aria-busy',String(!!air.pending));
    why(b,first(!here,NO_SESSION,!online,OFFLINE),state.unavailable_capabilities?.broadcast||air.title||'');
   }
-  const m=$('mic');m.setAttribute('aria-pressed',String(mic.look==='open'));why(m,first(!here,NO_SESSION,!online,OFFLINE,pending.has('mic'),BUSY),mic.title);show(m,mic,'mic');
-  const s=$('speaker');s.dataset.muted=String(!!spk.muted);s.setAttribute('aria-pressed',String(!!spk.muted));s.setAttribute('aria-label',spk.muted?'Unmute speaker':'Mute speaker');why(s,first(!here,NO_SESSION,!online,OFFLINE,pending.has('mute'),BUSY),spk.title);show(s,spk,'mute');
+  const m=$('mic');m.setAttribute('aria-pressed',String(mic.look==='open'));why(m,first(!here,NO_SESSION,!online,OFFLINE,pending.has('mic'),BUSY),mic.title);show(m,mic,pending.has('mic'));
+  const s=$('speaker'),output=observed.handler?.audio?.speaker?.meter?.output_name;
+  const speakerTitle=[spk.title,output&&`Output: ${output}`].filter(Boolean).join(' · ');
+  s.dataset.muted=String(!!spk.muted);s.setAttribute('aria-pressed',String(!!spk.muted));s.setAttribute('aria-label',spk.muted?'Unmute speaker':'Mute speaker');why(s,first(!here,NO_SESSION,!online,OFFLINE,pending.has('mute'),BUSY),speakerTitle);show(s,spk,pending.has('mute'));
   return {observed,usable};
  }
 

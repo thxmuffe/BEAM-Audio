@@ -48,12 +48,14 @@ test('a paused publication does not mark its Device on air',()=>{
 
 test('speaker OS volume updates are retained and notify the UI',()=>{
  setSessions([{id:'volume',name:'Volume',session:'VOLUME'}]);
- const snapshot=(volume,age=20)=>snap('Volume',[],{handler:{audio:{speaker:{state:'running',meter:{volume_pct:volume,meter_age_ms:age}}}}});
+ const snapshot=(volume,age=20,output='Speakers')=>snap('Volume',[],{handler:{audio:{speaker:{state:'running',meter:{volume_pct:volume,meter_age_ms:age,output_name:output}}}}});
  assert.equal(applySnapshot('volume',snapshot(25)),true);
  assert.equal(applySnapshot('volume',snapshot(72)),true);
  assert.equal(session('volume').snapshot.handler.audio.speaker.meter.volume_pct,72);
  assert.equal(applySnapshot('volume',snapshot(72,70)),false);
  assert.equal(session('volume').snapshot.handler.audio.speaker.meter.meter_age_ms,70);
+ assert.equal(applySnapshot('volume',snapshot(72,70,'USB headset')),true);
+ assert.equal(session('volume').snapshot.handler.audio.speaker.meter.output_name,'USB headset');
 });
 
 test('chat arrives as additions; pushed views keep the chat already held', async () => {

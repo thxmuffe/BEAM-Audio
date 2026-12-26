@@ -5,7 +5,7 @@
 -export([start_link/0,capabilities/1,published_status/0,audio_changed/0,audio_input_changed/0,refresh/0,follow_volume/1]).
 -export([init/1,handle_continue/2,handle_call/3,handle_cast/2,handle_info/2]).
 -ifdef(TEST).
--export([age_meter/2,no_worker_speaker/0]).
+-export([age_meter/2,no_worker_speaker/0,app_audio/1]).
 -endif.
 
 start_link() -> gen_server:start_link(ba_session_scope:registration(?MODULE),?MODULE,[],[]).
@@ -50,7 +50,7 @@ published_status() ->
 age_meter(#{meter := #{<<"meter_age_ms">> := Age}=Meter}=Row,Elapsed) when Age+Elapsed=<1000 ->
     Row#{meter := Meter#{<<"meter_age_ms">> := Age+Elapsed}};
 age_meter(#{meter := Meter}=Row,_) ->
-    Knob=maps:with([<<"volume_pct">>,<<"volume_cdb">>,<<"muted">>],Meter),
+    Knob=maps:with([<<"volume_pct">>,<<"volume_cdb">>,<<"muted">>,<<"output_name">>],Meter),
     case map_size(Knob) of 0 -> maps:remove(meter,Row);_ -> Row#{meter := Knob} end;
 age_meter(Row,_) -> maps:remove(meter,Row).
 
@@ -237,13 +237,18 @@ app_audio(S) ->
     Elapsed=max(0,Now-maps:get(audio_observed_at,S,Now)),
     maps:fold(fun(Key,Level,Acc) ->
         Knob=maps:from_list([{atom_to_binary(K),V} || {K,V} <- maps:to_list(maps:with([volume_pct,volume_cdb,muted],Level))]),
+        Output=case {Key,maps:get(output,Level,undefined)} of
+            {speaker,#{name := Name}} when is_binary(Name),byte_size(Name)>0,byte_size(Name)=<256 ->
+                #{<<"output_name">> => Name};
+            _ -> #{}
+        end,
         Signal=case Level of
             #{peak_db := Peak,rms_db := Rms,meter_age_ms := Age} when Age+Elapsed=<1000 ->
                 Stage=case Key of speaker -> <<"output_submitted">>;_ -> <<"capture">> end,
                 #{<<"peak_db">> => Peak,<<"rms_db">> => Rms,<<"meter_age_ms">> => Age+Elapsed,<<"meter_stage">> => Stage};
             _ -> #{}
         end,
-        Meter=maps:merge(Knob,Signal),
+        Meter=maps:merge(maps:merge(Knob,Signal),Output),
         case map_size(Meter) of
             0 -> Acc;
             _ -> Default=#{state => running},Acc#{Key => (maps:get(Key,Acc,Default))#{meter => Meter}}
