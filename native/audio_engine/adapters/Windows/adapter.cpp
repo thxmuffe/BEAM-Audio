@@ -10,8 +10,8 @@
 // engine the host time of the first frame at the speaker (output) or at capture
 // (input), on the QPC clock that ba::host_now_ns() reads.
 //
-// System loopback excludes this engine process so local playback is not
-// recaptured. Another separately launched Beam engine can still be captured.
+// System loopback excludes the shared per-user host process tree, so playback
+// from every local Beam engine is omitted from capture.
 #define NOMINMAX
 #define WIN32_LEAN_AND_MEAN
 #include <windows.h>
@@ -27,7 +27,9 @@
 
 #include <algorithm>
 #include <atomic>
+#include <cwchar>
 #include <cstdlib>
+#include <iterator>
 #include <map>
 #include <memory>
 #include <stdexcept>
@@ -126,6 +128,18 @@ WAVEFORMATEX stereo_float(uint32_t rate) {
 
 constexpr REFERENCE_TIME BufferDuration = 200000;  // 20 ms, in 100 ns units
 constexpr DWORD ConvertFlags = AUDCLNT_STREAMFLAGS_AUTOCONVERTPCM | AUDCLNT_STREAMFLAGS_SRC_DEFAULT_QUALITY;
+
+DWORD process_loopback_root() {
+    wchar_t value[32]{};
+    const DWORD length = GetEnvironmentVariableW(L"BA_WINDOWS_CAPTURE_ROOT_PID", value, DWORD(std::size(value)));
+    if (!length) return GetCurrentProcessId();
+    if (length >= std::size(value)) throw std::runtime_error("invalid Windows audio host process ID.");
+    wchar_t *end = nullptr;
+    const unsigned long pid = std::wcstoul(value, &end, 10);
+    if (end == value || *end || !pid || pid > MAXDWORD)
+        throw std::runtime_error("invalid Windows audio host process ID.");
+    return DWORD(pid);
+}
 
 struct Endpoint {
     std::wstring id;
@@ -498,7 +512,7 @@ class WindowsAdapter final : public ba::Adapter {
         if (mode == "process") {
             AUDIOCLIENT_ACTIVATION_PARAMS parameters{};
             parameters.ActivationType = AUDIOCLIENT_ACTIVATION_TYPE_PROCESS_LOOPBACK;
-            parameters.ProcessLoopbackParams.TargetProcessId = GetCurrentProcessId();
+            parameters.ProcessLoopbackParams.TargetProcessId = process_loopback_root();
             parameters.ProcessLoopbackParams.ProcessLoopbackMode = PROCESS_LOOPBACK_MODE_EXCLUDE_TARGET_PROCESS_TREE;
             PROPVARIANT activation{};
             activation.vt = VT_BLOB;

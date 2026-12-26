@@ -374,11 +374,11 @@ rewrites the file.
 
 On Windows, `windows_system_capture` accepts `process` (the default) or
 `cable` (the legacy VB-CABLE route). `process` uses WASAPI process loopback and
-does not require VB-CABLE. Restart the Device after changing it. Process
-loopback excludes the current engine process tree, but another separately
-launched Beam Device may be included in the captured audio; multi-Device use
-still needs validation. Select `cable` explicitly if process loopback is
-unavailable on the Windows version in use.
+does not require VB-CABLE. A per-user process host is the parent of each
+Device's separate engine process, so loopback excludes all local Beam engines
+without merging their engine state. Restart the Device after changing the
+setting. Multi-Device behavior should still be verified on the target Windows
+version. Select `cable` explicitly if process loopback is unavailable.
 
 `statistics` prints JSON for every Device of the Session (`--all` is accepted
 as in `list`; it changes nothing). With no local Device running it says so and

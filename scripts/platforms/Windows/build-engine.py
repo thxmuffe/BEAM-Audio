@@ -14,6 +14,8 @@ ROOT = Path(__file__).resolve().parents[3]
 DEPS = ROOT / "builds/intermediates/engine-deps/Windows"
 WORK = ROOT / "builds/intermediates/engine/Windows"
 OUTPUT = ROOT / "builds/CLI/ba_audio_engine.exe"
+HOST_SOURCE = ROOT / "native/audio_engine/adapters/Windows/process_host.cpp"
+HOST_OUTPUT = ROOT / "builds/CLI/ba_audio_engine_host.exe"
 OTP = ROOT / "builds/intermediates/Windows/otp"
 SOURCES = sorted((ROOT / "native/audio_engine").glob("*/*.cpp")) + [ROOT / "native/audio_engine/adapters/Windows/adapter.cpp"]
 LIBRARIES = ["FLAC.lib", "srtp2.lib", "samplerate.lib", "juice.lib", "cpptrace.lib", "ei.lib",
@@ -65,6 +67,14 @@ def main():
                     f"/PDB:{OUTPUT.with_suffix('.pdb')}", f"/LIBPATH:{DEPS / 'lib'}", f"/LIBPATH:{ei / 'lib'}",
                     *objects, *LIBRARIES], check=True, env=env)
     print(f"Built audio engine: {OUTPUT}", flush=True)
+    subprocess.run([cl, "/nologo", "/std:c++17", "/EHsc", "/MT", "/W4", "/WX", str(HOST_SOURCE),
+                    f"/Fo{WORK / 'process_host.obj'}", f"/Fe{HOST_OUTPUT}"], check=True, env=env)
+    test = subprocess.run([HOST_OUTPUT, "--self-test"], capture_output=True, text=True, timeout=20)
+    if test.returncode:
+        raise RuntimeError(f"Windows audio host self-test failed: {test.stderr.strip() or test.stdout.strip()}")
+    if "PASS: shared process tree and inherited pipes" not in test.stdout:
+        raise RuntimeError("Windows audio host self-test did not report success.")
+    print(f"Built and tested audio process host: {HOST_OUTPUT}", flush=True)
     # The synth: its own program beside the engine (docs/PLAN.md, Synth and DSP processes).
     synth = OUTPUT.with_name("ba_synth.exe")
     subprocess.run([cl, "/nologo", "/std:c++17", "/O2", "/EHsc", "/MT", "/W3", str(ROOT / "native/synth/synth.cpp"),

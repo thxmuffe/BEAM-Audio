@@ -17,7 +17,7 @@ PRODUCTS = {
             "intermediates/iOS/engine-device/libba_audio_engine.a",
             "intermediates/iOS/engine-device/libba_audio_engine_broadcast.a"],
     "linux": ["webapp/default/lib/ba_device_web/ebin/ba_device_web.app"],
-    "windows": ["CLI/ba_audio_engine.exe", "CLI/ba_synth.exe", "CLI/ba_analysis.exe"],
+    "windows": ["CLI/ba_audio_engine.exe", "CLI/ba_audio_engine_host.exe", "CLI/ba_synth.exe", "CLI/ba_analysis.exe"],
 }
 
 

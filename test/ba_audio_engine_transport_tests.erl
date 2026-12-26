@@ -43,6 +43,11 @@ windows_capture_environment_test() ->
     ?assertError({invalid_windows_system_capture,"loopback"},
         ba_audio_engine_transport:windows_capture_environment("loopback")).
 
+windows_engine_host_path_test() ->
+    Exe=filename:join(["builds","Windows","ba_audio_engine.exe"]),
+    ?assertEqual(filename:join(["builds","Windows","ba_audio_engine_host.exe"]),
+        ba_audio_engine_transport:windows_engine_host(Exe)).
+
 -ifndef(WIN32).
 
 %% The in-process Android engine: the same frames on a socket file.

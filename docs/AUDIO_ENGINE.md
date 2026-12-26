@@ -225,15 +225,16 @@ The macOS, iOS and Windows adapters are implemented
 float32 at the device rate with WASAPI converting the channel layout; output
 time from `IAudioClock`, capture time from each packet's QPC position). Windows
 system capture defaults to WASAPI process loopback and does not require
-VB-CABLE. The legacy route is still available with
+VB-CABLE. A lightweight per-user process host is the parent of each separate
+native engine process; process loopback excludes that shared process tree, so
+local BEAM playback is omitted without merging Device engine state. The legacy
+cable route remains available with
 `beamaudio config set windows_system_capture cable`; restart the Device to
-apply it. Process loopback excludes the current engine process tree and does
-not change Windows playback routing. Audible music capture has been confirmed
-on one Windows Device with VB-CABLE disabled. Until local engine processes
-share one host, another separately launched Beam engine can be included in
-capture; multi-Device operation and capture timing still need validation. The
-existing Session receive buffer plays the source locally at the same Response
-time as other listeners.
+apply it. This does not change Windows playback routing. Audible music capture
+has been confirmed on one Windows Device with VB-CABLE disabled; the shared
+process-tree isolation still needs multi-Device verification. The existing
+Session receive buffer plays the source locally at the same Response time as
+other listeners.
 Android runs the engine inside the app's process like iOS (`adapters/Android/adapter.cpp`,
 `AudioEngine.kt`), with Erlang on a socket file (`BA_AUDIO_ENGINE_SOCKET`). It plays and
 records the microphone, also for calibration, on the output in use; it captures no system audio.
@@ -247,12 +248,12 @@ capture of its own (the synth feeds the engine's local input), and ICE, SRTP, cl
 
 1. Validate default process-loopback capture on supported Windows versions,
    especially timing, self-capture, default-output changes and multiple local
-   Devices. It has produced audible music on one Device with VB-CABLE disabled;
-   multi-Device self-capture and timing remain unverified.
-2. Add one per-user background host for all local engine contexts, using the
-   same native engine and a secured local IPC transport. Keep Session policy,
-   identity and signaling in Erlang; do not run interactive audio as a
-   LocalSystem service.
+   Devices. The host keeps separate engine processes in one excluded process
+   tree. Audible capture has been confirmed on one Device; multi-Device
+   self-capture and timing remain unverified.
+2. The per-user process host and shared exclusion root are implemented. Keep
+   Session policy, identity and signaling in Erlang; do not run interactive
+   audio as a LocalSystem service.
 3. Build and package bundled and background-host modes from the same engine
    sources, with a separate per-user install/upgrade path for the host.
 4. Retire the legacy VB-CABLE fallback only after multi-Device tests pass.
