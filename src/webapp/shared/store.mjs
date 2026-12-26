@@ -125,6 +125,14 @@ function rebuild() {
   }
  }
  for (const [id, d] of next) { if (!d.name) d.name = id.slice(0, 12); }
+ // Disambiguate identical visible names without exposing the computer name.
+ const labels = new Map();
+ for (const d of next.values()) {
+  const {given,model,kind} = nameParts(d.name);
+  const label = [given,model,kind].join('|'), other = labels.get(label);
+  if (other) other.duplicateName = d.duplicateName = true;
+  else labels.set(label,d);
+ }
  devices.clear(); for (const [id, d] of next) devices.set(id, d);
  for (const [id, d] of next) {
   const key = JSON.stringify(d);

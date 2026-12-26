@@ -5,6 +5,7 @@ out=builds/Website
 rm -rf "$out"
 mkdir -p "$out/manual" "$out/privacy"
 cp src/Website/index.html src/styles/styles.css "$out/"
+python3 -B scripts/session-report/examples.py "$out"
 python3 scripts/website/docs.py src/Website
 cp scripts/website/search.js "$out/manual/"
 escript scripts/manual.escript . --text > "$out/manual/BEAM-Audio.txt"

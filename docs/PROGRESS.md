@@ -1,5 +1,11 @@
 # Current implementation and validation
 
+## Session report and native timing
+
+Separated Session clock mapping, two-way probes, stream timelines, rate correction and error summaries. Clock filter tests passed on clean and congested simulated links. Selected native sources passed syntax checks on macOS.
+
+Reports now show freshness, compact hover details, neighbour curves and expandable tables. The website build generates synthetic examples. Device labels distinguish duplicates using a short ID. Report and store unit tests passed. Browser appearance and live collection at scale remain unverified.
+
 ## A delay for each output
 
 A calibration round now gives every output of a Device its own delay, and the

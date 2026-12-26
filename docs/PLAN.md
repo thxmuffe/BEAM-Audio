@@ -1,5 +1,7 @@
 # Current plan
 
+Check bounded level-history requests against a large Session. Compare freshness and timeouts with the same three-worker limit before increasing concurrency. Coordinate the proposed native directory move with the Windows driver integration.
+
 Verify playback, microphone and system capture on hardware after the native engine split. Check volume keys and output route changes on each hardware adapter.
 
 Check the manual, documentation and preview notices after the next website deployment. Verify the privacy URL before changing App Store Connect.

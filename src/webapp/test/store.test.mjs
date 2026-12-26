@@ -75,3 +75,12 @@ test('Devices on one computer share its name; iPhones and given names do not tel
   assert.equal(computerName('CLI Mac | BC-1 | 11112222'), 'BC-1');
   for (const name of ['iPhone | iPhone XR | CC18C805', 'Linux | “Azure-1” | 11112222', 'Mac | 11112222', '', undefined]) assert.equal(computerName(name), null);
 });
+
+test('identical visible Mac names are distinguished only while both are present',()=>{
+ setSessions([{id:'M',name:'Music',session:'M'}]);
+ const mac = id => ({id, name:'Mac | host-'+id+' | ABCD1234'});
+ applySnapshot('M',snap('Music',[mac('AAAA'),mac('BBBB')]));
+ assert.ok(device('AAAA').duplicateName && device('BBBB').duplicateName);
+ applySnapshot('M',snap('Music',[mac('AAAA')]));
+ assert.ok(!device('AAAA').duplicateName);
+});

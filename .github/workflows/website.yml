@@ -2,7 +2,7 @@ name: Website
 on:
   push:
     branches: [main]
-    paths: ['docs/**', 'src/**', 'native/audio_engine/**', 'services/reception/src/**', 'scripts/website/**', 'scripts/manual.escript', '.github/workflows/website.yml', '!**/old-stuff/**']
+    paths: ['docs/**', 'src/**', 'native/audio_engine/**', 'services/reception/src/**', 'scripts/website/**', 'scripts/session-report/**', 'scripts/manual.escript', '.github/workflows/website.yml', '!**/old-stuff/**']
   workflow_dispatch:
 permissions:
   contents: read
