@@ -224,14 +224,16 @@ The macOS, iOS and Windows adapters are implemented
 (`adapters/Windows/adapter.cpp`: WASAPI shared mode, event driven, stereo
 float32 at the device rate with WASAPI converting the channel layout; output
 time from `IAudioClock`, capture time from each packet's QPC position). Windows
-system capture currently uses VB-CABLE by default. The Windows Device can opt
-into WASAPI process loopback with
-`beamaudio config set windows_system_capture process`; restart the Device to
-apply it. This does not change Windows playback routing and excludes the
-current engine process tree. Until all local engine processes share one host,
-another separately launched Beam engine can be included in that capture; keep
-the default mode for multi-Device use. The existing Session receive buffer
-plays the source locally at the same Response time as other listeners.
+system capture defaults to WASAPI process loopback and does not require
+VB-CABLE. The legacy route is still available with
+`beamaudio config set windows_system_capture cable`; restart the Device to
+apply it. Process loopback excludes the current engine process tree and does
+not change Windows playback routing. Audible music capture has been confirmed
+on one Windows Device with VB-CABLE disabled. Until local engine processes
+share one host, another separately launched Beam engine can be included in
+capture; multi-Device operation and capture timing still need validation. The
+existing Session receive buffer plays the source locally at the same Response
+time as other listeners.
 Android and a Linux hardware-audio backend are not implemented. `adapters/Linux/adapter.cpp` is a
 no-sound-device adapter for lab VMs: output is rendered on a timer and discarded, it has no
 capture of its own (the synth feeds the engine's local input), and ICE, SRTP, clock and meters run as everywhere else. Build it with
@@ -239,20 +241,19 @@ capture of its own (the synth feeds the engine's local input), and ICE, SRTP, cl
 
 ## Windows audio and hosting plan
 
-1. Validate the opt-in process-loopback capture on supported Windows versions,
-   especially self-capture, default-output changes and multiple local Devices.
-   The first prototype test passed on Windows 11 build 26200: capture callbacks
-   arrived and OFF AIR closed the stream. It played silent samples, so audible
-   capture, timing and multi-Device self-capture remain unverified.
+1. Validate default process-loopback capture on supported Windows versions,
+   especially timing, self-capture, default-output changes and multiple local
+   Devices. It has produced audible music on one Device with VB-CABLE disabled;
+   multi-Device self-capture and timing remain unverified.
 2. Add one per-user background host for all local engine contexts, using the
    same native engine and a secured local IPC transport. Keep Session policy,
    identity and signaling in Erlang; do not run interactive audio as a
    LocalSystem service.
 3. Build and package bundled and background-host modes from the same engine
    sources, with a separate per-user install/upgrade path for the host.
-4. Make cable-free capture the default and retire VB-CABLE only after the
-   multi-Device tests pass. Build a Windows audio driver only if Beam must
-   expose virtual endpoints to other applications.
+4. Retire the legacy VB-CABLE fallback only after multi-Device tests pass.
+   Build a Windows audio driver only if Beam must expose virtual endpoints to
+   other applications.
 
 ## Hosting and the control protocol
 

@@ -372,12 +372,13 @@ atom are stored as binaries. Existing atom keys still work.
 quit the app first, because a running app keeps its settings in memory and
 rewrites the file.
 
-On Windows, `windows_system_capture` accepts `cable` (the default) or
-`process`. `process` uses WASAPI process loopback and does not require
-VB-CABLE; restart the Device after changing it. This is experimental for one
-local Device at a time: another separately launched Beam Device may be included
-in the captured audio. Keep `cable` for multi-Device use until a shared engine
-host is available and validated.
+On Windows, `windows_system_capture` accepts `process` (the default) or
+`cable` (the legacy VB-CABLE route). `process` uses WASAPI process loopback and
+does not require VB-CABLE. Restart the Device after changing it. Process
+loopback excludes the current engine process tree, but another separately
+launched Beam Device may be included in the captured audio; multi-Device use
+still needs validation. Select `cable` explicitly if process loopback is
+unavailable on the Windows version in use.
 
 `statistics` prints JSON for every Device of the Session (`--all` is accepted
 as in `list`; it changes nothing). With no local Device running it says so and

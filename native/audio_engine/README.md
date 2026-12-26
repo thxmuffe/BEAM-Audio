@@ -32,7 +32,7 @@ Session volume policy. Linux lab devices have no hardware controls.
 | `adapters/macOS/` | `adapter.mm` (Core Audio output, system tap, microphone) |
 | `adapters/iOS/` | `adapter.mm` (RemoteIO output and microphone, in-process engine); `IOSAudioSession.swift` (shared audio session) |
 | `adapters/Linux/` | null output and monotonic host clock for lab VMs; no capture of its own |
-| `adapters/Windows/` | `adapter.cpp` (WASAPI output and microphone; VB-CABLE capture by default, with an opt-in process-loopback prototype) |
+| `adapters/Windows/` | `adapter.cpp` (WASAPI output and microphone; process-loopback system capture by default, with VB-CABLE as an opt-in fallback) |
 
 Platforms today: Mac, iPhone and Windows each send system audio and microphone
 and play. iPhone system audio comes from a system broadcast the person starts;

@@ -10,9 +10,8 @@
 // engine the host time of the first frame at the speaker (output) or at capture
 // (input), on the QPC clock that ba::host_now_ns() reads.
 //
-// ON AIR uses VB-CABLE by default so local engine playback is not recaptured.
-// The process-loopback prototype excludes this engine process, but not other
-// separately launched Beam engines.
+// System loopback excludes this engine process so local playback is not
+// recaptured. Another separately launched Beam engine can still be captured.
 #define NOMINMAX
 #define WIN32_LEAN_AND_MEAN
 #include <windows.h>
@@ -494,8 +493,9 @@ class WindowsAdapter final : public ba::Adapter {
     }
 
     void start_system(Capture &c) {
-        const char *mode = std::getenv("BA_WINDOWS_SYSTEM_CAPTURE");
-        if (mode && std::string(mode) == "process") {
+        const char *configured_mode = std::getenv("BA_WINDOWS_SYSTEM_CAPTURE");
+        const std::string mode = configured_mode ? configured_mode : "process";
+        if (mode == "process") {
             AUDIOCLIENT_ACTIVATION_PARAMS parameters{};
             parameters.ActivationType = AUDIOCLIENT_ACTIVATION_TYPE_PROCESS_LOOPBACK;
             parameters.ProcessLoopbackParams.TargetProcessId = GetCurrentProcessId();
@@ -514,14 +514,14 @@ class WindowsAdapter final : public ba::Adapter {
             completion->wait(c.client);
             c.id = L"WASAPI process loopback";
             c.rate = 48000;
-        } else {
-            if (mode && std::string(mode) != "cable")
-                throw std::runtime_error("BA_WINDOWS_SYSTEM_CAPTURE must be 'cable' or 'process'.");
+        } else if (mode == "cable") {
             const auto preferred = output_.running() ? output_.id : target();
             c.route = std::make_unique<SystemAudioRoute>();
             c.route->start(preferred);
             c.id = c.route->capture;
             c.rate = open_device(c.id, c.client);
+        } else {
+            throw std::runtime_error("BA_WINDOWS_SYSTEM_CAPTURE must be 'process' or 'cable'.");
         }
         const WAVEFORMATEX f = stereo_float(c.rate);
         check(c.client->Initialize(AUDCLNT_SHAREMODE_SHARED,
