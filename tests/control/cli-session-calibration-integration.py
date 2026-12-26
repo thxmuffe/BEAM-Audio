@@ -54,12 +54,12 @@ SIMULATED_MS, APART_MS = 53, 5  # its own outputs; every other seat's arrive lat
 
 def build_room_engine(out):
     """The engine core from source, as scripts/platforms/macOS/build-engine.sh builds it, with the fake sound card."""
-    objects = sorted((ROOT / "native/audio_engine/core").glob("*.cpp"))
+    objects = sorted((ROOT / "native/audio_engine").glob("*/*.cpp"))
     deps = ROOT / "builds/intermediates/engine-deps/macOS"
     ei = subprocess.run(["erl", "-noshell", "-eval", 'io:format("~s",[code:lib_dir(erl_interface)]),halt().'],
                         capture_output=True, text=True, check=True).stdout
     subprocess.run(["xcrun", "clang++", "-std=c++17", "-O2", "-mmacosx-version-min=14.2",
-                    "-I", ROOT / "native/audio_engine/core", "-I", deps / "include", "-I", f"{ei}/include",
+                    "-I", ROOT / "native/audio_engine", "-I", deps / "include", "-I", f"{ei}/include",
                     HERE / "room_engine.cpp", *objects, "-L", deps / "lib", "-L", f"{ei}/lib",
                     *"-lFLAC -lsrtp2 -lsamplerate -ljuice -lcpptrace -ldwarf -lzstd -lz -lei".split(),
                     "-o", out], check=True, capture_output=True)

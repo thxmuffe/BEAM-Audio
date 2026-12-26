@@ -6,15 +6,23 @@ supervises; the C++ engine carries and processes the audio. No audio passes
 through Erlang. The design is in [AUDIO_ENGINE.md](../../docs/AUDIO_ENGINE.md).
 
 Erlang decides (`src/audio/` and `src/streams/`),
-`core/` executes and `platforms/` connect to the OS. This folder holds native code only.
+the shared C++ engine executes and `adapters/` connect to the OS. This folder holds native code only.
 
 | Where | What |
 | --- | --- |
-| `core/` | the C++ engine: speaker, capture, ICE, recovery, timing, control terms, crash reports |
-| `platforms/macOS/` | `engine_shell.mm` (Core Audio output, system tap, microphone) |
-| `platforms/iOS/` | `engine_shell.mm` (RemoteIO output and microphone, in-process engine); `IOSAudioSession.swift` (shared audio session) |
-| `platforms/Linux/` | null output and monotonic host clock for lab VMs; no capture of its own |
-| `platforms/Windows/` | `engine_shell.cpp` (WASAPI output and microphone, process-loopback system audio) |
+| `engine/` | Session lifetime, callbacks, hardware leases and shared types |
+| `bridge/` | Erlang control connection, commands and term codec |
+| `capture/` | local audio input, including the synth |
+| `microphone/` | microphone input state during measurement |
+| `transport/` | packet loop, routes, shared sender and receiver, ICE, SRTP and loss recovery |
+| `speaker/`, `playback/`, `mixer/` | output controls and null output, decoding and scheduling, mixing |
+| `timing/` | clock mapping and rate correction |
+| `recording/`, `measurement/`, `analysis/` | WAV recorder, measurement and level meters, acoustic analysis |
+| `diagnostics/` | levels, counters and crash reports |
+| `adapters/macOS/` | `engine_shell.mm` (Core Audio output, system tap, microphone) |
+| `adapters/iOS/` | `engine_shell.mm` (RemoteIO output and microphone, in-process engine); `IOSAudioSession.swift` (shared audio session) |
+| `adapters/Linux/` | null output and monotonic host clock for lab VMs; no capture of its own |
+| `adapters/Windows/` | `engine_shell.cpp` (WASAPI output and microphone, process-loopback system audio) |
 
 Platforms today: Mac, iPhone and Windows each send system audio and microphone
 and play. iPhone system audio comes from a system broadcast the person starts;
@@ -145,7 +153,7 @@ Neither tells of a press at the end of the Device's own volume. The engine there
 it one step below full (`VolumeKeys::BelowTop`), on an iPhone only while the app is in front.
 Presses down at 0 % are lost, as are presses up at full in an iPhone's background.
 
-On macOS and iPhone a slider counts as the presses it is worth (`core/volume_keys.h`).
+On macOS and iPhone a slider counts as the presses it is worth (`speaker/volume_keys.h`).
 One engine per computer counts, so two Devices on it count a press once. Sender
 reports still have a volume field; senders now always put 1 there.
 

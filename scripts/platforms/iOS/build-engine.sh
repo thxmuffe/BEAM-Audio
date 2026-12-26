@@ -30,7 +30,7 @@ archive() {
   sed '/has no symbols/d' "$WORK/$name.log" >&2
 }
 OBJECTS=()
-for SOURCE in "$ROOT"/native/audio_engine/core/*.cpp "$ROOT/native/audio_engine/platforms/iOS/engine_shell.mm"; do
+for SOURCE in "$ROOT"/native/audio_engine/*/*.cpp "$ROOT/native/audio_engine/adapters/iOS/engine_shell.mm"; do
   OBJECT="$WORK/objects/$(basename "$SOURCE").o"
   xcrun --sdk "$SDK" clang++ "${FLAGS[@]}" -fobjc-arc -c "$SOURCE" -o "$OBJECT"
   OBJECTS+=("$OBJECT")
@@ -41,7 +41,7 @@ printf 'Built iOS audio engine: %s\n' "$WORK/libba_audio_engine.a"
 
 # Reuse identical core/dependency objects; only the platform host is different.
 xcrun --sdk "$SDK" clang++ "${FLAGS[@]}" -fobjc-arc -fapplication-extension \
-  -DBA_BROADCAST_ENGINE_HOST=1 -c "$ROOT/native/audio_engine/platforms/iOS/engine_shell.mm" \
+  -DBA_BROADCAST_ENGINE_HOST=1 -c "$ROOT/native/audio_engine/adapters/iOS/engine_shell.mm" \
   -o "$WORK/objects/extension_shell.o"
 CORE_OBJECTS=()
 for OBJECT in "${OBJECTS[@]}"; do

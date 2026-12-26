@@ -17,13 +17,13 @@ Erlang/OTP (src/)
   stream setup, supervision, crash reporting to chat
         │  control protocol (length-prefixed messages)
         ▼
-C++ engine (native/audio_engine/core)            one codebase, all platforms
+C++ engine (native/audio_engine)            one codebase, all platforms
   UDP sockets · SRTP · FLAC · NACK/RTX · RTCP sender reports ·
   timestamp ring buffer · clock mapping · one resampling stage at the player ·
   mixing · DSP · counters
         │  two C functions, in-process
         ▼
-Platform shell (native/audio_engine/platforms/<platform>)
+Platform shell (native/audio_engine/adapters/<platform>)
   permissions, audio session, device callbacks, system capture
         │
 OS audio (Core Audio, WASAPI, AAudio/Oboe, PipeWire)
@@ -131,7 +131,7 @@ it starts and out before it is stopped or replaced; the engine removes it once
 silent, after at most 300 ms. Gain changes (play/pause) ramp, and so does
 the mixer's share of full scale when a stream joins or leaves.
 
-The mix's level (`core/mix.h`, owner 2026-12-21): each of N streams gets an
+The mix's level (`mixer/mix.h`, owner 2026-12-21): each of N streams gets an
 equal-power share, 1/sqrt(N), not 1/N. Streams with different content, or
 the same content a few milliseconds apart, add by power, so the speaker keeps
 one stream's loudness as broadcasts join or leave. Where streams do add in
@@ -145,7 +145,7 @@ output's volume knob (`volume_pct`, `muted`) and, where the OS gives it, its gai
 output in use (`output`: name, kind and, on Windows, its effects) and its delay.
 A `virtual` output gives only the percentage, since its driver may not follow the
 knob. About once a second the reply has the machine's load and the engine's media
-bytes (`machine`, read in `platforms/machine_load.h`), for the Device's own history.
+bytes (`machine`, read in `adapters/machine_load.h`), for the Device's own history.
 
 `audio_streams` includes each received stream's `volume` (0–1) so a
 source-volume jump can be distinguished from output routing or mixer gain.
@@ -180,23 +180,29 @@ than behind a portable audio library.
 | Android | Oboe/AAudio | C++ + Kotlin |
 | Linux | PipeWire | C++ |
 
-## Source layout (`native/audio_engine/core/`)
+## Source layout (`native/audio_engine/`)
 
 | File | Role |
 | --- | --- |
-| `engine.h` | API for shells: `Shell` interface, `ba_engine_render`, `ba_engine_capture` |
-| `engine.cpp` | control loop, packet thread, command dispatch |
-| `receiver.*` | receive: SRTP, duplicate detection, sender reports and packet recovery |
-| `playback.*` | local output: FLAC decoding, sample ring, scheduling and resampling |
-| `capture.*` | send: capture ring, line on Session time, FLAC encode, SRTP send, sender reports |
-| `timing.h` | clock mapping, servo, error summary |
-| `net.*` | packet formats: SRTP sessions, RTP header |
-| `ice.*` | connectivity: ICE connections (libjuice), events to Erlang, inbound queue |
-| `recovery.*` | lost-packet recovery: loss tracking, NACK, resend history |
-| `term.*` | Erlang external term format via OTP's `ei` |
-| `crash.cpp` | crash reports (cpptrace) |
+| `engine/engine.h` | API for shells: `Shell` interface, `ba_engine_render`, `ba_engine_capture` |
+| `engine/engine.cpp` | Session lifetime and real-time callbacks |
+| `engine/device.h`, `engine/session.h` | Device and per-Session state |
+| `engine/inputs.cpp`, `speaker/output.cpp` | input and speaker lifecycle |
+| `bridge/control.cpp`, `bridge/commands.cpp` | Erlang control connection and command dispatch |
+| `transport/packet_loop.cpp`, `transport/routes.cpp` | packet thread and route changes |
+| `diagnostics/levels.cpp` | levels and runtime statistics |
+| `measurement/measure.cpp` | measurement callbacks |
+| `transport/receiver.*` | receive: SRTP, duplicate detection, sender reports and packet recovery |
+| `playback/playback.*` | local output: FLAC decoding, sample ring, scheduling and resampling |
+| `transport/sender.*` | send: capture ring, line on Session time, FLAC encode, SRTP send, sender reports |
+| `timing/timing.h` | clock mapping, servo, error summary |
+| `transport/net.*` | packet formats: SRTP sessions, RTP header |
+| `transport/ice.*` | connectivity: ICE connections (libjuice), events to Erlang, inbound queue |
+| `transport/recovery.*` | lost-packet recovery: loss tracking, NACK, resend history |
+| `bridge/term.*` | Erlang external term format via OTP's `ei` |
+| `diagnostics/crash.cpp` | crash reports (cpptrace) |
 
-The macOS shell is `native/audio_engine/platforms/macOS/engine_shell.mm`; the Erlang owner
+The macOS shell is `native/audio_engine/adapters/macOS/engine_shell.mm`; the Erlang owner
 is `src/audio/engine/ba_audio_engine.erl`. Build with
 `scripts/platforms/macOS/build-engine.sh` (pinned libraries via
 `prepare-engine-deps.py`).
@@ -209,7 +215,7 @@ reconnecting. The test drives the sender's routes locally; neighbour forwarding
 and addressed Session control are outside this test.
 
 The macOS, iOS and Windows shells are implemented
-(`platforms/Windows/engine_shell.cpp`: WASAPI shared mode, event driven, stereo
+(`adapters/Windows/engine_shell.cpp`: WASAPI shared mode, event driven, stereo
 float32 at the device rate with WASAPI converting the channel layout; output
 time from `IAudioClock`, capture time from each packet's QPC position; system
 audio from a separately installed VB-CABLE virtual endpoint, with physical
@@ -217,7 +223,7 @@ playback kept outside that capture). Windows ON AIR temporarily routes default
 playback into the virtual sink; an independent helper owns and restores those
 defaults when capture ends or the engine exits. The existing Session receive
 buffer plays the source locally at the same Response time as other listeners.
-Android and a Linux hardware-audio backend are not implemented. `platforms/Linux/engine_shell.cpp` is a
+Android and a Linux hardware-audio backend are not implemented. `adapters/Linux/engine_shell.cpp` is a
 no-sound-device shell for lab VMs: output is rendered on a timer and discarded, it has no
 capture of its own (the synth feeds the engine's local input), and ICE, SRTP, clock and meters run as everywhere else. Build it with
 `scripts/platforms/Linux/build-engine.sh` (used by the Azure lab; no new Linux build was run during cleanup).
@@ -303,7 +309,7 @@ Read crash reports in Session chat. The CLI monitor does not archive chat.
 
 ## Measurement cpp helper
 
-`core/measure.h` is the engine's own debug probe, separate from the official
+`measurement/measure.h` is the engine's own debug probe, separate from the official
 Device measurements (`ba_measurements`, Erlang). Platform sources call
 `ba_measure_buffer/pcm/dropped`; the helper keeps counters only (buffers and
 frames per kind, peak, non-zero samples, dropped buffers). The engine report

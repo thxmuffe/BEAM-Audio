@@ -12,7 +12,7 @@ WORK="$ROOT/builds/intermediates/engine/Linux"
 mkdir -p "$(dirname "$OUTPUT")" "$WORK"
 FLAGS=(-std=c++17 -O2 -g -Wall -Wextra -I "$DEPS/include" -I "$EI/include")
 OBJECTS=()
-for SOURCE in "$ROOT"/native/audio_engine/core/*.cpp "$ROOT/native/audio_engine/platforms/Linux/engine_shell.cpp"; do
+for SOURCE in "$ROOT"/native/audio_engine/*/*.cpp "$ROOT/native/audio_engine/adapters/Linux/engine_shell.cpp"; do
   OBJECT="$WORK/$(basename "$SOURCE").o"
   g++ "${FLAGS[@]}" -c "$SOURCE" -o "$OBJECT"
   OBJECTS+=("$OBJECT")

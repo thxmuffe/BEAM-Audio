@@ -1,5 +1,7 @@
 # Current plan
 
+Verify playback, microphone and system capture on hardware after the native engine split.
+
 Check the manual, documentation and preview notices after the next website deployment. Verify the privacy URL before changing App Store Connect.
 
 Verify native packaging and open Speaker layout after the AVOIN source moves.
@@ -351,7 +353,7 @@ minutes, and each change of the Response time was heard as an abrupt jump in the
 No gliding between Response times: each Device fades whenever a stream starts, stops,
 moves or breaks. This is work for the local audio engine only, not the protocol.
 
-What it does today (`core/playback.cpp`): 20 ms fades, and a crossfade of at most 100 ms
+What it does today (`playback/playback.cpp`): 20 ms fades, and a crossfade of at most 100 ms
 when the song skips forward. To improve:
 
 - Longer fades that sound like a transition, tuned by ear; the crossfade needs the old
@@ -646,9 +648,7 @@ Gemini's remaining notes (below, "Later") are done inside steps 2 and 3.
    `ba_response_setting`); moving it to streams is its own step.
 3. A shared helper for the CLI integration tests, so each reads as its
    scenario.
-4. `engine.cpp`: the commands from Erlang, the real-time path and the
-   engine's state apart.
-5. The CLI Monitor: collecting apart from drawing.
+4. The CLI Monitor: collecting apart from drawing.
 
 ## Private assistant in native AVOIN Chat
 
@@ -1130,7 +1130,7 @@ demonstrate routing, but testing mix reduction needs multiple independent source
 ### Synchronized playback on the source Mac
 
 **Implemented on macOS, tested by CLI only.** The
-[Mac tap](../native/audio_engine/platforms/macOS/engine_shell.mm) uses
+[Mac tap](../native/audio_engine/adapters/macOS/engine_shell.mm) uses
 `CATapMutedWhenTapped` and excludes engine processes. With its speaker on,
 an on-air Device opens a speaker for its own stream. Its Sender loops each
 packet and report to `LocalConn`, so the stream plays from the normal receive

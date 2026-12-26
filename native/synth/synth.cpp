@@ -1,5 +1,5 @@
 // Synth: makes sound outside the audio engine and sends it to the engine's
-// local input (native/audio_engine/core/local_input.h) as timestamped frames.
+// local input (native/audio_engine/capture/local_input.h) as timestamped frames.
 // ba_synth starts it with --port <the engine's loopback port>; it stops when
 // ba_synth closes its stdin. It plays the 440 Hz test tone at -12 dBFS until
 // its first command on stdin, which silences it; each command plays a signal

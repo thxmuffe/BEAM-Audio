@@ -374,8 +374,8 @@ as a port (`spawn_executable`, 4-byte length-prefixed messages) and it exits whe
 side closes, with a parent-PID watch on Windows. On iOS, which cannot spawn processes, it
 runs on its own thread inside the app with the same messages, so an engine crash ends the app.
 
-**Where it lives.** `native/audio_engine/core` is one codebase for every platform. A small
-shell per platform (`platforms/macOS`, `iOS`, `Windows`, `Linux`) owns permissions, the audio
+**Where it lives.** `native/audio_engine` is one codebase for every platform. A small
+shell per platform (`adapters/macOS`, `iOS`, `Windows`, `Linux`) owns permissions, the audio
 session and the device callbacks, and calls two functions: `ba_engine_render` and
 `ba_engine_capture`, each with the callback's host time. The Device's `ba_audio_device`
 owns the native connection. A `ba_audio_engine` controller under each Session's

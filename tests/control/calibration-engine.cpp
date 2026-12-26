@@ -1,7 +1,7 @@
 // Native unit test: independent hardware clocks, extra devices and failures.
 // No OS audio devices, engine process, network or Device runtime is opened.
-#include "../../native/audio_engine/core/device_io.h"
-#include "../../native/audio_engine/core/local_measurement.h"
+#include "../../native/audio_engine/engine/device_io.h"
+#include "../../native/audio_engine/measurement/local_measurement.h"
 #include <iostream>
 #include <set>
 

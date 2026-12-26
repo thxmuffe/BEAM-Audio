@@ -1,8 +1,8 @@
 #include <cmath>
 // No audio devices or network: exercise the real SRTP construction,
 // initial-index handoff and duplicate observations.
-#include "net.h"
-#include "receiver.h"
+#include "transport/net.h"
+#include "transport/receiver.h"
 
 #include <array>
 #include <cstring>

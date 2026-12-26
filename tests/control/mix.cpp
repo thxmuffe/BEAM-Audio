@@ -1,11 +1,11 @@
-// The speaker mix's level (native/audio_engine/core/mix.h), without an engine:
+// The speaker mix's level (native/audio_engine/mixer/mix.h), without an engine:
 // equal-power shares, and the limiter keeps in-phase sums at -1 dBFS.
 #include <cassert>
 #include <cmath>
 #include <cstdio>
 #include <vector>
 
-#include "../../native/audio_engine/core/mix.h"
+#include "../../native/audio_engine/mixer/mix.h"
 
 constexpr uint32_t Rate = 48000, Channels = 2, Block = 256;
 constexpr double Pi = 3.141592653589793;

@@ -9,7 +9,7 @@
 #include <utility>
 #include <vector>
 
-#include "timing.h"
+#include "timing/timing.h"
 
 uint64_t ba::host_now_ns() { return 0; }
 

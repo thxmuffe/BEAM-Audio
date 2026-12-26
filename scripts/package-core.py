@@ -46,7 +46,7 @@ with tarfile.open(archive, 'w:gz', dereference=True) as tar:
                 add(prefix+'engine-device/'+f)
             add('src/bridge/platforms/iOS')
             add('src/bridge/platforms/Apple')
-            add('native/audio_engine/platforms/iOS')
+            add('native/audio_engine/adapters/iOS')
     else:
         for exe in ['ba_audio_engine','ba_synth','ba_analysis']:
             add('builds/CLI/'+exe+('.exe' if platform=='windows' else ''))

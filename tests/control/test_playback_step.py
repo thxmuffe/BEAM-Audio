@@ -13,6 +13,6 @@ deps = ROOT / 'builds/intermediates/engine-deps' / platform
 with tempfile.TemporaryDirectory() as directory:
     binary = Path(directory) / 'playback-step'
     subprocess.run(['c++', '-std=c++17', '-O2', '-pthread', '-Wall', '-Wextra', '-I', str(deps / 'include'),
-                    str(Path(__file__).with_name('playback-step.cpp')), str(ROOT / 'native/audio_engine/core/playback.cpp'),
+                    str(Path(__file__).with_name('playback-step.cpp')), str(ROOT / 'native/audio_engine/playback/playback.cpp'),
                     '-L', str(deps / 'lib'), '-lFLAC', '-lsamplerate', '-lm', '-o', str(binary)], check=True)
     subprocess.run([str(binary)], check=True)

@@ -272,7 +272,7 @@ be revised from phone measurements).
 | Engine report | Waited 100 ms or more for the packet thread | The once-a-second report runs on the packet thread; a long wait shows that thread was blocked. |
 
 The engine measures the gaps itself and sends them with its once-a-second connection
-report; [engine.cpp](../native/audio_engine/core/engine.cpp) holds the counters.
+report. [session.h](../native/audio_engine/engine/session.h) holds the counters.
 
 ### Candidates for measurement
 

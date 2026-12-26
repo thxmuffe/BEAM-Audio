@@ -1,5 +1,5 @@
 // Native unit test: route ownership and restoration; no OS settings are changed.
-#include "../../native/audio_engine/platforms/Windows/output_route.h"
+#include "../../native/audio_engine/adapters/Windows/output_route.h"
 #include <iostream>
 #include <stdexcept>
 

@@ -1,7 +1,7 @@
 // Native unit test: a player after its sender's clock is corrected by hours,
 // and the Response time a player says it needs when its output reads in large chunks.
 // Simulated time; no OS audio devices, engine process, network or Device runtime.
-#include "../../native/audio_engine/core/playback.h"
+#include "../../native/audio_engine/playback/playback.h"
 
 #include <FLAC/stream_encoder.h>
 

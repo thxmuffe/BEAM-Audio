@@ -1,8 +1,8 @@
 // Native component test: the real engine/control socket with no audio devices,
 // Device runtime, Session or media peers. Exercise the extension's transport.
-#include "engine.h"
-#include "net.h"
-#include "term.h"
+#include "engine/engine.h"
+#include "transport/net.h"
+#include "bridge/term.h"
 
 #include <arpa/inet.h>
 #include <sys/socket.h>
@@ -78,7 +78,7 @@ void two_sessions(int fd, TestShell &shell, int leaving) {
                   {"correction_ppm",0.0}, {"revision",1}});
         const std::string key(30, char('a' + id));
         call(id, {{"op","start_capture"}, {"source","mic"}, {"ssrc",42}, {"key",key}});
-        call(id, {{"op","start_speaker"}, {"owner","same"}, {"ssrc",42}, {"rate",48000}, {"key",key},
+        call(id, {{"op","start_speaker"}, {"owner","same"}, {"ssrc",43}, {"rate",48000}, {"key",key},
                   {"packet_index",0}, {"position",0}, {"delay_ms",id == 1 ? 150 : 3000}});
     }
     call(1, {{"op","output_correction"}, {"ns",5000000}});

@@ -1,5 +1,19 @@
 # Current implementation and validation
 
+## Native audio layout
+
+Split command handling, transport, diagnostics, input and output management
+and measurement out of `engine.cpp`. Session lifetime and real-time callbacks
+stay together under the same read guard. The public API is unchanged.
+The macOS native control test passed after the split. Other platforms and
+hardware playback remain untested.
+
+Grouped shared sources by responsibility and renamed the native OS bindings
+to `adapters/`. System audio and microphone input share the transport sender.
+The control test now uses a separate incoming SSRC to avoid monitoring its own
+microphone. Control and measurement component tests passed on macOS, as did
+the macOS adapter syntax check and iOS project lint. No app builds or hardware tests.
+
 ## BEAM Audio website
 
 GitHub Pages now uses Actions. Both sites share the docs renderer, manual search
@@ -668,7 +682,7 @@ Two live graphs covered 78 Devices. All advanced playback callbacks and packets 
   of them, and BEAM Audio's own traffic: audio and gossip, in and out. It stays in
   the Device's local history until a report asks for it.
 - The Session report draws them on the same time axis as the Response time.
-- The engine reads the OS (`platforms/machine_load.h`) and counts media bytes;
+- The engine reads the OS (`adapters/machine_load.h`) and counts media bytes;
   `ba_machine_load` adds the runtime's and gossip's own counters. Rates start from
   the second reading, and a counter that starts over leaves a gap.
 - Traffic leaves out IP, ICE and TURN overhead. On iOS the engine and the runtime
@@ -1783,7 +1797,7 @@ got quieter as broadcasts joined. Measured first through the CLI
 (`cli-mix-level-integration.py`, synth senders and a recording listener):
 two on air were 2.7 dB and four 5.8 dB quieter than one.
 
-Now (`native/audio_engine/core/mix.h`): an equal-power share, 1/sqrt(N),
+Now (`native/audio_engine/mixer/mix.h`): an equal-power share, 1/sqrt(N),
 ramped as before, and a peak limiter at -1 dBFS in place of the clip,
 instant attack and 100 ms release. The same test now measures +0.3 dB with
 two and +0.8 dB with four, and four sample-aligned sweeps (in phase) peak at
@@ -3210,8 +3224,8 @@ iPhone 12 mini incident to the expired signing certificate. Both items
 are closed. Larger audio packets were declined. Receive batching remains
 separate from packet size.
 
-[Capture](../native/audio_engine/core/capture.cpp) anchors samples to the
-Session clock. [Playback](../native/audio_engine/core/playback.cpp) still
+[Capture](../native/audio_engine/transport/sender.cpp) anchors samples to the
+Session clock. [Playback](../native/audio_engine/playback/playback.cpp) still
 uses the receiver's shared delay in both `remaining_ns` and the render
 position calculation. The sender does not fix a final playback deadline.
 
@@ -3799,7 +3813,7 @@ Implemented (unit tests pass; the one failing eunit test,
 the same way without these changes):
 
 - Opt-in volatile Device measurements (`beamaudio measure`), and a native
-  measurement cpp helper (`core/measure.h`) whose counters ride in
+  measurement cpp helper (`measurement/measure.h`) whose counters ride in
   `audio.measure` and, on the iPhone, in the shared ring. See AUDIO_ENGINE.md.
 - The Device's audio report to chat is one status line every 15 s, not a line per
   packet incident. It includes the capture feed (`Feed: app N buf, Z/S non-zero,
@@ -3854,7 +3868,7 @@ constant sample values (no user audio): original ordering returned -12731 with
 0 destination bytes; setting frameLength first returned noErr with 1536 bytes
 and preserved sample value 0.125. Source and command output are retained in
 `/tmp/ba-pcm-copy-check.m` and `/tmp/ba-pcm-copy-check`. Corrected the order in
-`native/audio_engine/platforms/iOS/BroadcastExtension/BASystemAudioHandler.m`.
+`native/audio_engine/adapters/iOS/BroadcastExtension/BASystemAudioHandler.m`.
 Copy errors now log their OSStatus once per extension instance to the native
 console; no audio samples enter logs or Erlang. The iOS arm64 source passed
 `clang -fsyntax-only` with the current iphoneos SDK (one existing unused

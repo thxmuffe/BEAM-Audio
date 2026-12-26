@@ -10,10 +10,10 @@ OUT.mkdir(parents=True, exist_ok=True)
 binary = OUT / "srtp-rejoin"
 subprocess.run([
     "xcrun", "clang++", "-std=c++17", "-O2", "-Wall", "-Wextra",
-    "-I", str(ROOT / "native/audio_engine/core"), "-I", str(DEPS / "include"),
+    "-I", str(ROOT / "native/audio_engine"), "-I", str(DEPS / "include"),
     str(Path(__file__).with_suffix(".cpp")),
-    *(str(ROOT / "native/audio_engine/core" / source)
-      for source in ("net.cpp", "receiver.cpp", "playback.cpp", "recovery.cpp", "ice.cpp")),
+    *(str(ROOT / "native/audio_engine" / source)
+      for source in ("transport/net.cpp", "transport/receiver.cpp", "playback/playback.cpp", "transport/recovery.cpp", "transport/ice.cpp")),
     *(str(DEPS / "lib" / archive)
       for archive in ("libsrtp2.a", "libFLAC.a", "libsamplerate.a", "libjuice.a")),
     "-o", str(binary),
