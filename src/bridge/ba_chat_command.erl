@@ -62,6 +62,6 @@ execute(ai) ->
     {error,<<"Use /ai in the updated native AVOIN app or avoin-mcp in your AI app. Nothing was sent.">>};
 execute(calibrate) ->
     case ba_session:published_status() of
-        #{state := authorized,id := Self} -> ba_session_calibration:start(Self);
+        #{state := authorized,id := Self} -> ba_calibration:request({start,Self});
         _ -> {error,<<"Join a Session before using Chat.">>}
     end.

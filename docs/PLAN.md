@@ -1,5 +1,9 @@
 # Current plan
 
+Check the manual, documentation and preview notices after the next website deployment. Verify the privacy URL before changing App Store Connect.
+
+Verify native packaging and open Speaker layout after the AVOIN source moves.
+
 Local CLI late join passed. Check Mac ON AIR before playback starts, then verify the local speaker, mic and capture fills on Mac and iPhone.
 
 Focus cleanup on Erlang and C++. Check finite choices for internal atoms or enums and keep wire conversions at the boundary.
@@ -246,21 +250,12 @@ Numeric evidence comes from overlapping, incomplete captures, not a census.
    Test background battery use, quiet passages, first audio after wake,
    idle sender traffic and continued forwarding for downstream listeners.
 
-### First: one round on the real Devices
+### Calibration controller
 
-The owner builds, deploys and tests the 2026-12-25 and 2026-12-26 changes by hand. Every Device needs a new
-runtime and engine; a round started by a new build leaves older ones out.
-
-- **Volume.** The first Device on air starts the Session at its own volume. Press the volume keys on a Mac, an iPhone and
-  Windows, on air and not: each press moves everyone one step, and the Sessions button shows it. Press
-  up with that Device's own volume already full: it still counts (on an iPhone with the app in front).
-  Muting a Device silences only that Device.
-- **Calibration** at the everyday volume and at a low one. Are all outputs still heard? No knob moves,
-  a volume below 5 % stops the round, and a Device below 10 % warns in Chat.
-- **Sync** is as good as before, and saved corrections are still in force after the update.
-
-Then come back to moving calibration
-([plan](../../AVOIN/docs/CALIBRATION-MOVE.md)); its open question is there.
+The owner verified the volume and calibration changes on real Devices.
+Next verify one playback-only participant alongside a controller. Check that
+it plays its slots without recording, planning or changing its saved delay.
+Then move the controller and tests per the [migration plan](../../AVOIN/docs/Shared/CALIBRATION-MOVE.md).
 
 ### Next: the big test
 
@@ -330,7 +325,7 @@ even if a second background event arrives.
 ### Done 2026-12-23: the split into BEAM Audio and AVOIN
 
 The boundary is settled. BEAM Audio is the open runtime and works alone; AVOIN
-is the product on top of it ([details](../../AVOIN/docs/AVOIN-MIGRATION.md)).
+is the product on top of it ([details](../../AVOIN/docs/index.md)).
 The owner built and ran the apps, Windows included: calibration worked and all
 Devices played well together. Not reported separately: a Device with only a
 speaker, Basic in the packaged apps, and Automatic's handover in them.
@@ -391,7 +386,7 @@ customers in a restaurant, without controlling how loud it is.
 ### Towards a release
 
 In this order; each is its own step. Details are in AVOIN's
-[service plan](../../AVOIN/docs/SERVICES.md).
+[service plan](../../AVOIN/docs/SUBSCRIPTIONS.md).
 
 1. Agree on the customer service, prices and notices. Agreed so far: no accounts or
    payments of our own; the store proves Pro. Notices are drafted; open points remain.
@@ -762,7 +757,7 @@ only. Hardware may need a larger budget.
    playback output (applied, or estimated for a Bluetooth
    speaker that cannot be placed); by ear the Session plays in good sync.
    Bursts come next, to keep it so as delays drift. Signal choices:
-   [TIMING-SIGNALS.md](TIMING-SIGNALS.md). Order:
+   [Acoustic calibration signals](../../AVOIN/docs/Shared/CALIBRATION-SIGNALS.md). Order:
    1. **River.** A seeded river (band-limited noise, slow swells, rising
       bubble chirps) in `signals.h`, one seed per Device. All Devices flow
       at once and quietly; every microphone separates them by
@@ -811,42 +806,18 @@ only. Hardware may need a larger budget.
    drift. Mac and Mac Web share one microphone and one pair of speakers:
    treat them as one position. Check several distances against a tape measure.
 
-### BEAM Space in the Device and AVOIN
+### Speaker layout
 
-The [BEAM Space direction](../../AVOIN/docs/BEAM%20SPACE.md) applies.
-For now Space runs inside the Device. Defer the repository split.
+AVOIN owns the [geometry and renderer](../../AVOIN/src/avoin/speaker_layout/).
+The separate BEAM Space project is retired. The existing #space link opens
+Speaker layout. BEAM Audio still runs the measurement rounds.
 
-- **BEAM Audio** owns measurement: the neighbour round, sweeps, recordings
-  and per-path results. It never depends on Space and keeps working without it.
-- **Space module** is an optional supervised process in the Device. It reads
-  the Session's neighbours and calibration results, solves positions and
-  keeps the model. It does not subscribe to streams or relay audio. Later it
-  examines neighbourhoods at larger scales and manages logical regions.
-- **AVOIN** shows a full-window 3D view beside the graph view, with a
-  Calibrate button. It receives the model over the Device's existing web
-  connection. It owns no spatial logic.
-- **`beamspace`** remains as a launcher for the same page.
-
-Steps, one at a time:
-
-1. **Viewer in the web app.** Move the experiment
-   into the AVOIN web app as a popup opened like the graph view.
-   Copy Three.js and its license in, as with the QR code library: the web
-   app has no package install. Read the latest round from the Device. Keep
-   loading `calibration.json` for the local measurement, then replace it
-   with live readings. Each Device saves its latest Session round and
-   its map; the CLI's `calibrate` writes the local file. First version done (see progress). Next:
-   highlight each output as it plays, from the round's plan alone, and plot
-   each Device's results as its analysis ends.
-2. **Space module.** Move model ownership into the Device. The view only
-   draws what the module publishes.
-3. **Frequency response in Session rounds.** Done: the engine's Session
+1. **Frequency response in Session rounds.** Done: the engine's Session
    analysis reports the same 1/3-octave bands and strongest reflection as the
-   local measurement (shared in `native/analysis/response.h`), and the Space
-   view draws them for every Device. Measurements only; applying corrections
+   local measurement (shared in `native/analysis/response.h`), and Speaker layout draws them for every Device. Measurements only; applying corrections
    is a separate decision.
-4. **Physical model.** Parts 1 and 2 are done, in AVOIN's
-   `space-layout.mjs`. Each member's "finished" record carries its detected
+2. **Physical model.** Parts 1 and 2 are done, in AVOIN's
+   `speaker-layout.mjs`. Each member's "finished" record carries its detected
    arrivals ([slot, µs, dB]); a round's result lists them under `peers`.
    The view places Devices from two-way distances (multidimensional scaling;
    this Device at the centre, the lowest other ID ahead), then every mono
@@ -857,8 +828,7 @@ Steps, one at a time:
    ring, assumed. Limits: per-point positions need about five or more
    Devices in 3D (four in a plane); fewer stay "approximate", held near
    their Device. Expect a mirror ambiguity. Still open: verify on physical
-   Devices; move the fit into the Space module (step 2) so every Device
-   derives the same map; the "unlocated" tray for a Device nobody heard;
+   Devices; check that Devices derive the same map; the "unlocated" tray for a Device nobody heard;
    absolute positions (below).
    **Goal: absolute Earth coordinates (owner, 2026-12-23).** A Device's place
    should be a real, saved one (latitude, longitude, height), not relative to

@@ -22,13 +22,13 @@ gossip_topic(<<"calibration_volume">>) -> {calibration_volume,promise,3600000,fu
 gossip_topic(_) -> undefined.
 
 gossip_event({delivered,#{author := A,topic := <<"calibrate:",Id/binary>>,value := V}}) ->
-    ba_session_calibration:receive_record(A,Id,V);
+    ba_calibration:event({record,A,Id,V});
 gossip_event({delivered,#{topic := <<"loudness">>,value := #{<<"round">> := Id}}}) ->
-    ba_calibration_results:tell({loudness,Id});
+    ba_calibration:event({loudness,Id});
 gossip_event({delivered,#{author := A,topic := <<"calibration_volume">>,value := #{<<"round">> := Id},revision := At}}) ->
     case ba_session:published_status() of
         #{id := A} -> ok;
-        _ -> ba_calibration_results:tell({began,Id,At})
+        _ -> ba_calibration:event({began,Id,At})
     end;
 %% The retained model is read from gossip by round. Replaying a saved
 %% placement never starts a sweep or changes an existing alignment.

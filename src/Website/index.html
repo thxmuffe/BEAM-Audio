@@ -9,7 +9,7 @@
 </head>
 <body class="site">
 <header>
-<nav aria-label="On this page"><a href="#about">About</a><a href="#get">Get it</a><a href="#protocols">Protocols</a><a href="#cli">CLI</a><a href="#webapp">WebApp</a><a href="#contributing">Contributing</a></nav>
+<nav aria-label="Site"><a href="docs/">Docs</a><a href="manual/">Manual</a><a href="#about">About</a><a href="#get">Get it</a><a href="#protocols">Protocols</a><a href="#cli">CLI</a><a href="#webapp">WebApp</a><a href="#contributing">Contributing</a></nav>
 <a href="https://github.com/thxmuffe/BEAM-Audio">Source on GitHub ↗</a>
 </header>
 <main>
@@ -41,14 +41,14 @@
 <h2>How a Session works</h2>
 <p>These protocol notes describe the current implementation. Follow one audio stream from the first invitation to the speakers.</p>
 <div class="steps">
-<div><h3><a href="https://github.com/thxmuffe/BEAM-Audio/blob/main/docs/protocols/joining.md">1. Join a Session</a></h3>
+<div><h3><a href="docs/protocols/joining/">1. Join a Session</a></h3>
 <p>Use an invitation to find other devices, request admission and connect to neighbours.</p></div>
-<div><h3><a href="https://github.com/thxmuffe/BEAM-Audio/blob/main/docs/protocols/stream-setup.md">2. Set up a stream</a></h3>
+<div><h3><a href="docs/protocols/stream-setup/">2. Set up a stream</a></h3>
 <p>See how a listener receives audio directly from the source or through another device.</p></div>
-<div><h3><a href="https://github.com/thxmuffe/BEAM-Audio/blob/main/docs/protocols/calibration.md">3. Measure delay</a></h3>
+<div><h3><a href="docs/protocols/calibration/">3. Measure delay</a></h3>
 <p>Neighbouring devices take turns playing test sounds while microphones measure when each sound arrives.</p></div>
 </div>
-<a href="https://github.com/thxmuffe/BEAM-Audio/blob/main/docs/PROTOCOLS.md">Read the protocol overview →</a>
+<a href="docs/PROTOCOLS/">Read the protocol overview →</a>
 </section>
 <section id="get">
 <h2>Get the CLI and WebApp</h2>
@@ -67,7 +67,7 @@ cd BEAM-Audio
 export PATH="$PWD/scripts/cli:$PATH"
 beamaudio ui</code></pre>
 <p>The last command starts a Device on your computer and opens its WebApp in the browser. Create a Session there, and open its link on another Device. To stop the Device, run <code>beamaudio stop all --yes</code>.</p>
-<a href="https://github.com/thxmuffe/BEAM-Audio/blob/main/docs/BUILDING.md">More about building →</a>
+<a href="docs/BUILDING/">More about building →</a>
 </section>
 <section id="cli">
 <h2>Command line</h2>
@@ -85,7 +85,7 @@ beamaudio help</code></pre>
 <section id="contributing">
 <h2>Contributing</h2>
 <p>Contributions of tooling, bug fixes and optimizations are welcome. For a specific new feature, consider contributing it here or building your own BEAM Audio application.</p>
-<p><a href="https://github.com/thxmuffe/BEAM-Audio/blob/main/docs/EXTENDING.md">Read how to extend BEAM Audio</a> with your own code on top of it.</p>
+<p><a href="docs/EXTENDING/">Read how to extend BEAM Audio</a> with your own code on top of it.</p>
 <a href="https://github.com/thxmuffe/BEAM-Audio/issues">Report a bug or suggest a feature →</a>
 </section>
 </main>

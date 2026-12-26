@@ -1,5 +1,30 @@
 # Current implementation and validation
 
+## BEAM Audio website
+
+GitHub Pages now uses Actions. Both sites share the docs renderer, manual search
+and src/styles/styles.css. The home page is in src/Website. Local builds passed.
+The workflow still needs its first push and live verification.
+
+## AVOIN build and documentation
+
+The workspace build alias calls AVOIN/build.sh. Windows and Azure script help
+passed on macOS. Both website modes generated 16 public docs pages and excluded
+internal notes. The free preview notices and searchable source manual are in both builds.
+Both passed locally. Search, filters and pagination checked against 4,010 entries.
+No Windows build, website deployment or App Store URL change was made.
+
+## Session calibration controller
+
+The Session supervisor owns the optional controller. The existing core round
+is still the default. Playback-only participants wait for a plan and request
+speaker permission only. All 16 focused EUnit tests passed. Real playback
+with the controller disabled and mixed builds remains unverified.
+
+## AVOIN organisation
+
+Moved the calibration provider and solver and Speaker layout into separate AVOIN feature folders. WebApp packaging, 20 layout tests and 19 EUnit tests passed with the core libraries available. Native builds and deployment remain unchecked.
+
 ## Local repair traffic comparison
 
 Compared 580409d against its parent by swapping only ba_gossip_river in

@@ -25,9 +25,9 @@
 %% ?TURN ms longer, so another one does it if the starter is gone.
 -module(ba_session_calibration).
 -behaviour(gen_server).
--export([start/1,receive_record/3,start_link/1,results/0,distances/1,loudness/3,reference/1,with_peers/1]).
+-export([start/1,receive_record/3,start_link/1,playback/3,results/2,distances/1,loudness/3,reference/1,with_peers/1]).
 -ifdef(TEST).
--export([unanswered/2,heard/2,plan/2,wait/2]).
+-export([unanswered/2,heard/2,plan/2,wait/2,role/2]).
 -endif.
 -export([init/1,handle_continue/2,handle_info/2,handle_call/3,handle_cast/2,terminate/2]).
 -define(LEAD,3000).
@@ -55,7 +55,7 @@ begin_round(Self) ->
     Id=binary:encode_hex(crypto:strong_rand_bytes(16)),
     Able=[D || #{author := D} <- ba_gossip:records(<<"calibrates">>)],
     Members=lists:sublist([Self|lists:sort([D || D <- ba_direct_path:connected()--[Self],lists:member(D,Able)])],?MEMBERS),
-    case join(Self,Id,Members) of
+    case join(Self,Id,Members,controller) of
         ok -> publish(Id,#{<<"members">> => Members});
         Error -> Error
     end.
@@ -74,9 +74,24 @@ receive_record(Author,Id,#{<<"failed">> := Text}) ->
     [Pid ! {round,Id,Author,failed} || Pid <- [ba_session_scope:whereis(ba_local_calibration)],is_pid(Pid)],
     problem(Author,["Calibration failed. ",Text]);
 receive_record(Author,Id,#{<<"members">> := Members}) ->
+    invited(Author,Id,Members,controller);
+receive_record(Author,Id,Value) -> forward(Author,Id,Value).
+
+playback(Author,Id,#{<<"members">> := Members}) ->
+    invited(Author,Id,Members,player);
+playback(Author,Id,#{<<"start_ms">> := _}=Plan) -> forward(Author,Id,Plan);
+playback(_,_,_) -> ok.
+
+forward(Author,Id,Value) ->
+    case ba_session_scope:whereis(ba_local_calibration) of
+        undefined -> ok;
+        Pid -> Pid ! {round,Id,Author,Value}
+    end.
+
+invited(Author,Id,Members,Mode) ->
     case ba_session:published_status() of
         #{state := authorized,id := Self} when Author=/=Self ->
-            case lists:member(Self,Members) andalso ba_calibration_player:can_play() andalso join(Self,Id,Members) of
+            case lists:member(Self,Members) andalso ba_calibration_player:can_play() andalso join(Self,Id,Members,Mode) of
                 {error,Reason} ->
                     count_out(Id),
                     [begin over(Id),notice(Self,["is not taking part in a neighbour's calibration. ",Reason]) end || is_binary(Reason)],
@@ -84,32 +99,31 @@ receive_record(Author,Id,#{<<"members">> := Members}) ->
                 _ -> ok
             end;
         _ -> ok
-    end;
-receive_record(Author,Id,Value) ->
-    case ba_session_scope:whereis(ba_local_calibration) of
-        undefined -> ok;
-        Pid -> Pid ! {round,Id,Author,Value}
     end.
 
-join(Self,Id,Members) ->
+join(Self,Id,Members,Mode) ->
     case {ba_calibration_player:can_play(),ba_session_scope:whereis(ba_local_calibration)} of
         {false,_} -> {error,<<"This Device has no speaker to calibrate.">>};
         {_,P} when is_pid(P) -> {error,<<"Calibration is already running.">>};
         _ ->
-            case ba_device_config:calibration_role() of
+            case role(Mode,ba_device_config:calibration_role()) of
                 skip -> {error,<<"Calibration is disabled.">>};
-                Role -> approve(Self,Id,Members,Role)
+                Role -> approve(Self,Id,Members,Role,Mode)
             end
     end.
+
+role(_,skip) -> skip;
+role(player,_) -> speaker;
+role(controller,Role) -> Role.
 
 permissions(speaker) -> [calibrate_speaker];
 permissions(measure) -> [calibrate_speaker,calibrate_microphone].
 
-approve(Self,Id,[Starter|_]=Members,Role) ->
+approve(Self,Id,[Starter|_]=Members,Role,Mode) ->
     From=case Starter of Self -> <<"local">>;_ -> Starter end,
     case [R || K <- permissions(Role),{error,R} <- [ba_requests:approve(K,From)]] of
         [] ->
-            case ba_audio_sup:start_analysis(Id,?MODULE,[#{id => Id,self => Self,members => Members,role => Role,stack => #{}}]) of
+            case ba_audio_sup:start_analysis(Id,?MODULE,[#{id => Id,self => Self,members => Members,mode => Mode,role => Role,stack => #{}}]) of
                 {ok,_} -> ok;
                 _ -> {error,<<"Cannot start calibration.">>}
             end;
@@ -124,7 +138,7 @@ init(S) ->
 
 handle_continue(open,#{self := Self,members := Members,role := Role}=S) ->
     maybe
-        Role ?= ba_device_config:calibration_role(),
+        Role ?= role(maps:get(mode,S),ba_device_config:calibration_role()),
         true ?= lists:all(fun(K) -> element(1,ba_device_permission:enter(K))=:=ok end,permissions(Role)),
         {ok,E} ?= ba_audio_engine:ensure(),
         monitor(process,E),
@@ -132,7 +146,12 @@ handle_continue(open,#{self := Self,members := Members,role := Role}=S) ->
         {From,ClockMs}=ba_calibration_clock:read(E,Self),
         ok=ba_audio_engine:hold_clock(E),
         event(started,S,#{members => length(Members),clock_us => round(ClockMs*1000),clock_from => atom_to_binary(From)}),
-        erlang:send_after(wait(Self,Members),self(),timeout),
+        %% The player waits through every planner's turn.
+        Wait=case maps:get(mode,S) of
+            player -> ?WAIT+?TURN*length(Members);
+            controller -> wait(Self,Members)
+        end,
+        erlang:send_after(Wait,self(),timeout),
         erlang:send_after(?OPEN,self(),open_timeout),
         {noreply,open(S#{engine => E,clock_ms => ClockMs,retry_until => erlang:monotonic_time(millisecond)+?RETRY_FOR})}
     else
@@ -155,6 +174,8 @@ handle_info(open_again,S) -> {noreply,open(S)};
 handle_info(timeout,#{path := _}=S) -> {noreply,S};
 %% Not ready itself yet: another member plans the round, or this one in a moment.
 handle_info(timeout,#{opening := _}=S) -> erlang:send_after(?TURN,self(),timeout),{noreply,S};
+handle_info(timeout,#{mode := player}=S) ->
+    fail(S,<<"No calibration plan arrived.">>);
 handle_info(timeout,#{stack := Stack}=S) ->
     {ok,Now}=ba_clock:session_time(erlang:monotonic_time(nanosecond)),
     arm(plan(Now div 1000000,Stack),S);
@@ -165,6 +186,7 @@ handle_info({round,Id,_,#{<<"start_ms">> := _}},#{id := Id,opening := _}=S) ->
 handle_info({'DOWN',_,process,_,_},S) -> fail(maps:remove(engine,S),<<"Audio engine stopped.">>);
 handle_info({round,Id,_,#{<<"start_ms">> := _}=Plan},#{id := Id,format := _}=S) when not is_map_key(path,S) ->
     arm(Plan,S);
+handle_info({round,_,_,_},#{mode := player}=S) -> {noreply,S};
 handle_info({round,Id,A,failed},#{id := Id,members := Members,stack := Stack}=S)
         when not is_map_key(path,S),not is_map_key(A,Stack) ->
     case lists:member(A,Members) of
@@ -239,7 +261,10 @@ tell_entry(#{id := Id,self := Self,format := Format,members := [Starter|_]}=S) -
      || V <- lists:sublist(volumes(Format),1),is_integer(V),V<?LOW_VOLUME],
     Entry=ba_calibration_player:entry(Format),
     publish(Id,Entry),
-    add(Self,Entry,S).
+    case maps:get(mode,S) of
+        player -> {noreply,S};
+        controller -> add(Self,Entry,S)
+    end.
 
 %% The stack is complete once every member has answered.
 add(A,Entry,#{members := Members,stack := Stack}=S) ->
@@ -406,19 +431,10 @@ reference(Results) ->
     [[Slot,max(-1199999,min(1199999,round(Delay*1000))),max(0,min(200,round(SNR)))]
               || {Slot,#{arrival_ms := Delay,ir_snr_db := SNR}} <- lists:sort(maps:to_list(Reference))].
 
-%% This Device's latest results, for its own views (AVOIN's Space view):
-%% the CLI's saved local measurement and the last saved Session round, or null.
-%% The round lists under peers what each other member's microphone heard, as
-%% far as their matching records have reached this Device. The map is null, or
-%% the earlier round that still places the Devices (ba_session_audio:remap/2).
-%% offsets comes from the calibration provider; empty without one.
-results() ->
-    {Session,Map}=try ba_calibration_results:latest()
-                  catch exit:_ -> {null,null} end,
+results(Session,Map) ->
     Round=with_peers(Session),
-    #{local => read_local(),session => Round,map => with_peers(Map),
-      offsets => case Round of null -> #{}; _ -> ba_calibration_provider:solve(Round) end,
-      applied => ba_session_alignment:settings()}.
+    Offsets=case Round of null -> #{}; _ -> ba_calibration_provider:solve(Round) end,
+    ba_calibration:results(Round,with_peers(Map),Offsets).
 
 -define(MS_PER_M,(1000/343.0)).
 -define(NEAR_MS,(0.5*?MS_PER_M)).
@@ -517,9 +533,3 @@ with_peers({#{round := Id,pairs := Pairs}=Result,Peers}) ->
     Result#{pairs => Own,failed => Failed,
             peers => [#{device => Device,pairs => Heard(A)} || {Device,A} <- lists:sort(maps:to_list(Round)),A=/=failed]};
 with_peers(_) -> null.
-read_local() ->
-    Home=ba_settings:env("HOME",ba_settings:env("USERPROFILE","")),
-    case file:read_file(filename:join([Home,".beamaudio","calibration.json"])) of
-        {ok,B} -> try json:decode(B) catch _:_ -> null end;
-        _ -> null
-    end.

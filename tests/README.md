@@ -39,8 +39,8 @@ test catalog. They require a build with the optional response policy.
 
 ## Run the registered tests
 
-Run `python3 scripts/run-tests.py` from this repository, or open the sibling
-AVOIN `Run Tests.command` (Mac) or `Run Tests.cmd` (Windows). One shared
+Run `testall` in either repository for its tests or at the workspace root for both.
+The runner is `python3 scripts/run-tests.py` in BEAM-Audio. One shared
 catalog discovers EUnit projects, Swift test packages, Node test directories,
 standalone Python tests and test escripts in both repositories; helper fixtures
 and probes run only through the scenarios that use them. `--list` shows the

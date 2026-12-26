@@ -1,4 +1,6 @@
-# BEAM-Audio artwork
+# BEAM-Audio artwork and styles
+
+`styles.css` is shared by the BEAM Audio and AVOIN websites and WebApps.
 
 `beam-audio.png` (1024 × 1024, transparent) and `beam-audio.svg` are the canonical
 artwork supplied by the user on 2026-11-10. Their original contents are preserved.

@@ -1,4 +1,4 @@
-/* This WebApp's own layout, on top of the shared docs/styles.css. */
+/* This WebApp's own layout, on top of the shared src/styles/styles.css. */
 [hidden]{display:none!important}
 body{max-width:38rem;margin:auto;padding:1rem;line-height:1.5}
 header,nav,.bar,.dialog-heading,.dialog-actions,.requests-actions,form[method]{display:flex;align-items:center;gap:.5rem;flex-wrap:wrap}

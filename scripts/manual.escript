@@ -2,18 +2,24 @@
 %% Build one searchable manual per checkout. No settings, logs or function bodies.
 -mode(compile).
 main([Root]) ->
-    ok=file:set_cwd(Root),
-    Files=lists:sort(lists:append([filelib:fold_files(D,"\\.(erl|swift|cpp|h|mjs|js|py|c|m|kt)$",true,
-        fun(F,A) -> case lists:suffix(".min.js",F) orelse lists:any(fun(P) -> lists:member(P,["test","tests","builds","node_modules","vendor"]) end,filename:split(F)) of
-            true -> A; false -> [F|A] end end,[]) || D <- ["src","native/audio_engine","services/reception/src"], filelib:is_dir(D)])),
-    Text=unicode:characters_to_binary([index(F) || F <- Files]),
+    Text=manual(Root),
     Out="builds/intermediates/manual.hrl",
     ok=filelib:ensure_dir(Out),
     Data=iolist_to_binary(["-define(MANUAL, <<\"",base64:encode(zlib:gzip(Text)),"\">>).\n"]),
     case file:read_file(Out) of
         {ok,Data} -> ok;
         _ -> Temp=Out++os:getpid(),ok=file:write_file(Temp,Data),ok=file:rename(Temp,Out)
-    end.
+    end;
+main([Root,"--text"]) ->
+    ok=io:setopts(standard_io,[{encoding,unicode}]),
+    ok=io:put_chars(manual(Root)).
+
+manual(Root) ->
+    ok=file:set_cwd(Root),
+    Files=lists:sort(lists:append([filelib:fold_files(D,"\\.(erl|swift|cpp|h|mjs|js|py|c|m|kt)$",true,
+        fun(F,A) -> case lists:suffix(".min.js",F) orelse lists:any(fun(P) -> lists:member(string:lowercase(P),["old-stuff","test","tests",".build","builds","node_modules","vendor"]) end,filename:split(F)) of
+            true -> A; false -> [F|A] end end,[]) || D <- ["src","native/audio_engine","services/reception/src"], filelib:is_dir(D)])),
+    unicode:characters_to_binary([index(F) || F <- Files]).
 
 index(F) ->
     {ok,B}=file:read_file(F),
@@ -67,6 +73,14 @@ signature(F,N,L) ->
     Line=string:trim(element(N,L)),
     Pattern= <<"^(?!return |throw |if |for |while |guard )(?:(?:export |public |private |static |async |override |final |class |open )*(?:function|func|fun|def) +[A-Za-z_$]|(?:export )?const +[\\w$]+ *= *(?:async *)?\\([^)]*\\) *=>|(?:[\\w:*&<>]+ +)+[\\w:]+\\([^;]*\\) *(?:const *)?\\{)">>,
     case re:run(Line,Pattern,[{capture,none}]) of
-        match -> [F,":",integer_to_list(N)," ",string:slice(hd(binary:split(Line,<<"{">>)),0,180)," ",doc(N,L),"\n"];
+        match -> [F,":",integer_to_list(N)," ",string:slice(declaration(F,Line),0,180)," ",doc(N,L),"\n"];
         nomatch -> []
     end.
+
+%% A one-line arrow or Python function can include its implementation.
+declaration(F,Line) ->
+    Stops=case filename:extension(F) of
+        ".py" -> [<<":">>];
+        _ -> [<<"=>">>,<<"{">>]
+    end,
+    hd(binary:split(Line,Stops)).

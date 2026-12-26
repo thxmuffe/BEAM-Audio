@@ -13,4 +13,4 @@ init([]) ->
         #{id => ba_audio_observer,start => {ba_audio_observer,start_link,[]}},
         #{id => ba_session_volume,start => {ba_session_volume,start_link,[]}},
         %% Last: calibration may restart without stopping the audio.
-        #{id => ba_calibration_results,start => {ba_calibration_results,start_link,[]}}]}}.
+        #{id => ba_calibration,start => {ba_calibration,start_link,[]}}]}}.

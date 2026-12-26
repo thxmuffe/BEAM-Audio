@@ -4,25 +4,26 @@
 %% runs and reports here. Last in its supervisor, so nothing restarts with it.
 -module(ba_calibration_results).
 -behaviour(gen_server).
--export([start_link/0,tell/1,latest/0,place/1]).
+-export([start_link/0,tell/1]).
 -export([init/1,handle_call/3,handle_cast/2,handle_info/2]).
 
-start_link() -> gen_server:start_link(ba_session_scope:registration(?MODULE),?MODULE,[],[]).
+start_link() -> gen_server:start_link(ba_session_scope:registration(ba_calibration),?MODULE,[],[]).
 
 %% From this Device's round: {result, Snapshot}, {over, Round}: why it has no
 %% result was said already. From the others' records: {peer, Round, Device,
 %% Arrivals | failed}, {loudness, Round}, {began, Round, Revision}.
-tell(Event) -> gen_server:cast(ba_session_scope:ref(?MODULE),Event).
-%% {Latest, Map} (ba_session_audio:result/1, map_result/1).
-latest() -> gen_server:call(ba_session_scope:ref(?MODULE),latest,2000).
-%% The user's choice of role and position in the round it names.
-place(Request) -> gen_server:call(ba_session_scope:ref(?MODULE),{place,Request}).
+tell(Event) -> gen_server:cast(ba_session_scope:ref(ba_calibration),Event).
 
 init([]) ->
-    [ba_gossip:promise(<<"calibrates">>,true) || ba_calibration_player:can_play()],
     {ok,#{joined_ms => erlang:system_time(millisecond),audio_profile => ba_session_audio:open()}}.
 
-handle_call(latest,_,S) -> {reply,{ba_session_audio:result(S),ba_session_audio:map_result(S)},S};
+handle_call({start,Self},_,S) -> {reply,ba_session_calibration:start(Self),S};
+handle_call(results,From,S) ->
+    %% A slow solver must not delay incoming round records.
+    Latest=ba_session_audio:result(S),
+    Map=ba_session_audio:map_result(S),
+    ba_session_scope:spawn(fun() -> gen_server:reply(From,{ok,ba_session_calibration:results(Latest,Map)}) end),
+    {noreply,S};
 handle_call({place,Request},_,#{audio_profile := Profile}=S) ->
     case ba_session_audio:configure(Request,Profile) of
         {ok,Next} -> {reply,ok,S#{audio_profile := Next}};
@@ -30,6 +31,9 @@ handle_call({place,Request},_,#{audio_profile := Profile}=S) ->
     end;
 handle_call(_,_,S) -> {reply,{error,unsupported},S}.
 
+handle_cast({record,Author,Id,V},S) ->
+    ba_session_calibration:receive_record(Author,Id,V),
+    {noreply,S};
 handle_cast({result,#{round := Id}=Result},#{audio_profile := Profile}=S) ->
     Next=ba_session_audio:measured(Result,maps:get(calibration_peers,S,[]),Profile),
     erlang:send_after(30000,self(),{loudness_due,Id}),

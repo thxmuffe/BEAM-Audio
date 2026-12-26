@@ -261,8 +261,8 @@ command(audio_diagnostics,#{<<"options">> := Options}=R) ->
         error -> ba_audio_diagnostics:configure(Options)
     end;
 command(audio_diagnostics,_) -> {ok,ba_audio_diagnostics:options()};
-command(set_spatial,R) -> ba_calibration_results:place(R);
-command(calibration_results,_) -> {ok,ba_session_calibration:results()};
+command(set_spatial,R) -> ba_calibration:request({place,R});
+command(calibration_results,_) -> ba_calibration:request(results);
 command(session_report,R) -> ba_session_report:collect(R);
 command(inspect,#{<<"device">> := Device,<<"streams_before">> := B}) ->
     inspect_history(Device,#{<<"read">> => <<"streams">>,<<"before">> => B});

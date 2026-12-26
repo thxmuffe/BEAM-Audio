@@ -1,0 +1,28 @@
+name: Website
+on:
+  push:
+    branches: [main]
+    paths: ['docs/**', 'src/**', 'native/audio_engine/**', 'services/reception/src/**', 'scripts/website/**', 'scripts/manual.escript', '.github/workflows/website.yml', '!**/old-stuff/**']
+  workflow_dispatch:
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+concurrency: pages
+jobs:
+  publish:
+    runs-on: ubuntu-24.04
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: erlef/setup-beam@v1
+        with: { otp-version: '29.1.2' }
+      - run: sudo apt-get update -qq && sudo apt-get install -y -qq pandoc
+      - run: bash src/Website/build.sh
+      - uses: actions/upload-pages-artifact@v4
+        with:
+          path: builds/Website
+      - id: deploy
+        uses: actions/deploy-pages@v4

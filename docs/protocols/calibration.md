@@ -11,6 +11,20 @@ once, without a leader. Code, in [src/audio/calibration](../../src/audio/calibra
 | `ba_calibration_results` | between rounds: results, solving, loudness, who was missed |
 | `ba_session_alignment` | the delay in force, saved by itself |
 
+## Session controller
+
+The Session supervisor starts the module configured by the `ba_device`
+application setting `calibration_controller` (currently `ba_calibration_results`).
+Its `start_link/0` registers a gen_server under the Session-scoped name
+`ba_calibration`. The client calls `{start,Self}`, `{place,Request}` or `results`.
+Gossip casts `{record,Author,Round,Value}`, `{began,Round,Revision}` and
+`{loudness,Round}` without waiting for the controller.
+
+Set the module to `none` before opening a Session for playback only. An invited
+Device still needs permission. It waits for a plan, plays its assigned sweeps
+and publishes empty arrivals. It cannot initiate a round or change placement.
+Local measurement and the applied delay remain readable.
+
 ## Who takes part
 
 The Device where `/calibrate` is typed names the group: itself and its

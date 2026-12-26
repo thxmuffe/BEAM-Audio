@@ -32,8 +32,7 @@ higher part subscribes to an event ([plan](PLAN.md), "Code structure").
 | `src/assistant/` | assistant | The AI client and its providers; the MCP adapter for desktop AI clients (`mcp/`) |
 | `src/bridge/`, `src/cli/`, `src/` root | edge | Shared Device API and what the /ai assistant may run of it (`ba_assistant_tools`), pushed views, host bridges (native host pieces in `platforms/`); the headless CLI; the application, root supervisor and entry point |
 | `src/webapp/` | edge | Independently built local HTTP bridge, not the product frontend |
-| `src/styles/` | Shared artwork |
-| `docs/styles.css` | Shared look of the website, the WebApp and products |
+| `src/styles/` | Artwork and styles shared by the websites and WebApps |
 | `native/audio_engine/` | C++ media engine; OS bindings in `platforms/`, shared media in `core/` |
 | `services/reception/` | Independently deployed introduction/opaque routing service |
 | `test/`, `tests/` | Core unit tests; cross-component/integration checks |
@@ -51,33 +50,37 @@ and the [ownership report](OTP_OWNERSHIP.md) before changing failure boundaries.
 Runtime modules keep their stable names; folders do not define Erlang namespaces.
 Completed moves and speculative layouts are in [old stuff](old-stuff/2026-12-07/README.md).
 
+## Website
+
+Run `bash src/Website/build.sh` for the static site in `builds/Website/`.
+See the [website guide](../src/Website/README.md) for requirements and publication.
+
 ## Root build commands
 
-The root entry points are `AVOIN/build` and `BEAM-Audio/build.sh` for
-Linux, macOS and Windows (Git Bash). The workspace command `build` selects AVOIN.
+The root entry points are `AVOIN/build.sh` and `BEAM-Audio/build.sh` for
+Linux, macOS and Windows (Git Bash). The workspace command `build` selects the current repository or both at the workspace root.
 There are no PowerShell scripts or `.cmd` build wrappers.
 They work from any current directory; run the script belonging to the repository
-you want to build. Full product builds invoke the matching BEAM-Audio build
-first. Core builders never require product sources.
+you want to build. Workspace builds run BEAM-Audio first. Core builders never require product sources.
 
-For frontend edits, run `build ui` in the workspace or `./build ui` from
+For frontend edits, run `build ui` in the workspace or `./build.sh ui` from
 AVOIN. This refreshes `AVOIN/builds/WebApp/` using the shared core
 artwork and skips compilation. Reload a browser serving those assets.
 Bundled apps need a separate rebuild. Use the word on its own.
 
-From AVOIN on macOS (use `./build.sh` instead for the core from BEAM-Audio):
+From AVOIN on macOS:
 
 ```sh
-./build          # products for both Mac and physical iPhone
-./build mac      # Mac only
-./build ios      # physical iPhone only
-./build help
+./build.sh          # products for both Mac and physical iPhone
+./build.sh mac      # Mac only
+./build.sh ios      # physical iPhone only
+./build.sh help
 ```
 
 From AVOIN on Windows (Git Bash, e.g. the VS Code terminal):
 
 ```sh
-./build
+./build.sh
 ```
 
 In BEAM-Audio these prepare/compile the core runtime and the native audio
@@ -137,9 +140,8 @@ STUN for that run.
 ## Linux
 
 Install the tools listed in the [README](../README.md#requirements).
-Run `./build` from AVOIN or `./build.sh` from BEAM-Audio. BEAM-Audio compiles the Erlang core and
-Device Web and stages the Elixir runtime. AVOIN runs the sibling build first
-and then assembles its web UI in `AVOIN/builds/WebApp/`. Neither build starts
+Run `build` at the workspace root or `./build.sh` in each repository, core first. BEAM-Audio compiles the Erlang core and
+Device Web and stages the Elixir runtime. AVOIN assembles its web UI in `AVOIN/builds/WebApp/`. Neither build starts
 services or produces a native Linux audio app.
 
 From AVOIN, run `../BEAM-Audio/scripts/cli/beamaudio web --assets builds/WebApp`
@@ -160,7 +162,7 @@ and Elixir 1.20.5 (precompiled for OTP 29) itself. Pinned downloads go
 to the ignored `builds/`. Core compile does not need AVOIN. Use the CLI
 (`scripts/cli/beamaudio`) to inspect Devices.
 
-On macOS and Windows, `AVOIN/build` and `BEAM-Audio/build.sh` also compile the local
+On macOS and Windows, `AVOIN/build.sh` and `BEAM-Audio/build.sh` also compile the local
 Reception and its dependencies into `BEAM-Audio/builds/Reception/default`.
 `scripts/regress-test 16 5` uses the existing builds and starts a separate local
 Reception with the test's settings; it does not fetch dependencies or compile.
@@ -170,11 +172,11 @@ Open the parent folder containing both checkouts in VS Code. Its
 `.vscode/settings.json` adds `${workspaceFolder}/BEAM-Audio/aliases` to new
 integrated terminals on Windows and macOS. Then `build`, `beamaudio`,
 `regress-test 16 5`, `deploy`, `testall` work from any directory within those terminals.
-`build` runs AVOIN's `build` and forwards its arguments (for example,
+`build` forwards its arguments to the selected build scripts (for example,
 `build help` or `build web`). After changing
 the settings, close old terminals and create a new terminal. Builds do not
 modify shell profiles or the user's or system's PATH. `deploy azure` runs the sibling
-AVOIN checkout's `azure-lab.py`; set `AVOIN_ROOT` to use a different checkout.
+AVOIN checkout's `scripts/azure-lab.py`; set `AVOIN_ROOT` to use a different checkout.
 `deploy ios` instead builds the iPhone app as Xcode's Run does, installs it on
 every connected iPhone with Developer Mode on, and launches it without a
 debugger (`deploy ios "iPhone XR"` for named iPhones only).
@@ -204,8 +206,8 @@ best-effort, so no DTLS, SCTP or native code is needed.
 From AVOIN after native preparation above:
 
 ```sh
-bash src/Apps/macOS/build.sh
-bash src/Apps/iOS/build.sh device native
+bash src/Apps/macOS/build-macos.sh
+bash src/Apps/iOS/build-ios.sh device native
 ```
 
 Mac output: `AVOIN/builds/macOS/AVOIN.app`. iPhone unsigned verification
@@ -217,11 +219,11 @@ Unsigned compilation does not install the app or prove playback.
 ## Windows
 
 The build fetches the pinned OTP/rebar3 itself (BEAM-Audio
-`scripts/platforms/Windows/setup.py`). From the AVOIN checkout, run `./build` in Git Bash. Open the output at
+`scripts/platforms/Windows/setup.py`). From the AVOIN checkout, run `./build.sh` in Git Bash. Open the output at
 `builds/Windows/AVOIN/AVOIN.exe`.
 
-`build.py` is the single Python backend. Optional terminal usage:
-`python build.py --test` or Git Bash `./build windows --test`. The build and a fresh MSVC launcher/
+`src/Apps/Windows/build-windows.py` is the single Python backend. Optional terminal usage:
+`python src/Apps/Windows/build-windows.py --test` or Git Bash `./build.sh windows --test`. The build and a fresh MSVC launcher/
 identity-helper compilation were validated on Windows.
 
 Windows packages the shared frontend and BEAM Device runtime through DeviceWeb in
