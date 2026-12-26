@@ -18,6 +18,12 @@
 #include <cstdint>
 
 namespace ba {
+// Every change in what plays goes through the mixer as a fade, never a cut
+// (owner 2026-11-29): a re-position crossfades from the old position to the
+// new one, a stream fades in when it starts and out when it stops, and gain
+// changes (play/pause, mixing more streams) ramp. Over this long.
+constexpr double FadeSeconds = 0.02;
+
 class Mix {
 public:
     static constexpr float Ceiling = 0.8912509f;  // -1 dBFS

@@ -24,9 +24,10 @@ Session volume policy. Linux lab devices have no hardware controls.
 | `microphone/` | microphone input state during measurement |
 | `transport/` | packet loop, routes, shared sender and receiver, ICE, SRTP and loss recovery |
 | `speaker/`, `playback/`, `mixer/` | output controls and null output, decoding and scheduling, mixing |
-| `timing/` | clock mapping and rate correction |
+| `clock/` | Session clock mapping and clock measurement between Devices |
+| `timing/` | stream timelines and rate correction |
 | `recording/`, `measurement/`, `analysis/` | WAV recorder, measurement and level meters, acoustic analysis |
-| `diagnostics/` | levels, counters and crash reports |
+| `diagnostics/` | levels, counters, timing errors and crash reports |
 | `adapters/shared/` | host clock, load sampling, packet wake-up, Apple audio units and volume keys |
 | `adapters/macOS/` | `adapter.mm` (Core Audio output, system tap, microphone) |
 | `adapters/iOS/` | `adapter.mm` (RemoteIO output and microphone, in-process engine); `IOSAudioSession.swift` (shared audio session) |

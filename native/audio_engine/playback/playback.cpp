@@ -1,4 +1,5 @@
 #include "playback.h"
+#include "../mixer/mix.h"
 
 #include <algorithm>
 #include <cmath>

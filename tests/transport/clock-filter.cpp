@@ -1,4 +1,4 @@
-// The engine's clock estimate (timing.h ProbeStats) on simulated links: a
+// The engine's clock estimate (clock_probe.h ProbeStats) on simulated links: a
 // congested one, where most probes queue for hundreds of milliseconds and
 // queueing is one-sided, and a clean one. No audio, network or Erlang.
 #include <cmath>
@@ -9,9 +9,7 @@
 #include <utility>
 #include <vector>
 
-#include "timing/timing.h"
-
-uint64_t ba::host_now_ns() { return 0; }
+#include "clock/clock_probe.h"
 
 namespace {
 constexpr double DriftPpm = 20;           // sender's crystal against the listener's

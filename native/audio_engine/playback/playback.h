@@ -7,7 +7,10 @@
 #include <atomic>
 #include <memory>
 
-#include "../timing/timing.h"
+#include "../clock/session_clock.h"
+#include "../diagnostics/timing_error.h"
+#include "../timing/rate_correction.h"
+#include "../timing/stream_timeline.h"
 #include "../diagnostics/diagnostics.h"
 
 namespace ba {

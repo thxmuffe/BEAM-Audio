@@ -197,7 +197,11 @@ than behind a portable audio library.
 | `transport/receiver.*` | receive: SRTP, duplicate detection, sender reports and packet recovery |
 | `playback/playback.*` | local output: FLAC decoding, sample ring, scheduling and resampling |
 | `transport/sender.*` | send: capture ring, line on Session time, FLAC encode, SRTP send, sender reports |
-| `timing/timing.h` | clock mapping, servo, error summary |
+| `clock/session_clock.h` | host clock to Session time |
+| `clock/clock_probe.h` | clock offset and rate against a stream's sender |
+| `timing/stream_timeline.h` | stream position to Session time and back |
+| `timing/rate_correction.h` | the servo and its re-position limits |
+| `diagnostics/timing_error.h` | timing error summary |
 | `transport/net.*` | packet formats: SRTP sessions, RTP header |
 | `transport/ice.*` | connectivity: ICE connections (libjuice), events to Erlang, inbound queue |
 | `transport/recovery.*` | lost-packet recovery: loss tracking, NACK, resend history |

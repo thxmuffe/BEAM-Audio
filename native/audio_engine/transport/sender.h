@@ -20,7 +20,10 @@
 #include "ice.h"
 #include "../measurement/level_meter.h"
 #include "recovery.h"
-#include "../timing/timing.h"
+#include "../clock/session_clock.h"
+#include "../diagnostics/timing_error.h"
+#include "../timing/rate_correction.h"
+#include "../timing/stream_timeline.h"
 
 namespace ba {
 // Single producer (capture callback) / single consumer (packet thread).

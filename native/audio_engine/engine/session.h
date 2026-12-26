@@ -2,6 +2,7 @@
 #pragma once
 #include "device_io.h"
 #include "common.h"
+#include "../clock/session_clock.h"
 #include "../adapters/shared/machine_load.h"
 #include "../diagnostics/duplicate_reports.h"
 #include "../capture/local_input.h"
