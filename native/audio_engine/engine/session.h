@@ -2,7 +2,7 @@
 #pragma once
 #include "device_io.h"
 #include "common.h"
-#include "../adapters/machine_load.h"
+#include "../adapters/shared/machine_load.h"
 #include "../diagnostics/duplicate_reports.h"
 #include "../capture/local_input.h"
 #include "../transport/sender.h"
@@ -26,7 +26,7 @@ struct Engine {
     std::array<CaptureRing, MaxCaptures> capture_rings;
     std::array<std::atomic<int>, MaxCaptures> inputs;
     std::array<float, MaxCallback * Channels> rendered;
-    Shell &shell;
+    Adapter &adapter;
     Clock clock;
     // Alignment relative to this Session's reference, after hardware correction.
     std::atomic<int64_t> alignment_ns{0};
@@ -74,7 +74,7 @@ struct Engine {
     uint64_t media_queue_ns = 0, media_max_queue_ns = 0;
     std::thread packet_thread;
     double recovery_fraction = 0.2;  // configured once by the Device, before streams start
-    Shell::OutputKnob knob;  // control thread, as last read
+    Adapter::OutputKnob knob;  // control thread, as last read
     json output_details;     // read with the knob
     uint64_t knob_read_ns = 0;
     MachineLoad machine_load;  // control thread
@@ -115,6 +115,7 @@ struct Engine {
 
     static CaptureSource capture_source(const std::string &name);
     json start_capture(const json &c);
+    void release_capture(int slot);
     json stop_capture(uint32_t ssrc);
 
     json levels();

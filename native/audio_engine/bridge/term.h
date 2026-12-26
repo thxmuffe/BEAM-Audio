@@ -4,7 +4,7 @@
 #include <string>
 #include <vector>
 
-#include "../engine/engine.h"
+#include "../engine/message.h"
 
 namespace ba {
 void term_init();                                // once, before any other ei call

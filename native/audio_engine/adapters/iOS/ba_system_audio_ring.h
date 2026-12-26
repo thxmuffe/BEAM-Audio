@@ -14,7 +14,7 @@
 #include <sys/mman.h>
 #include <unistd.h>
 
-#include "ba_feed.h"
+#include "../../measurement/ba_feed.h"
 
 #define BA_SYSTEM_AUDIO_MAGIC 0x42415352u /* "BASR" */
 #define BA_SYSTEM_AUDIO_VERSION 2u

@@ -1,6 +1,6 @@
 # Current plan
 
-Verify playback, microphone and system capture on hardware after the native engine split.
+Verify playback, microphone and system capture on hardware after the native engine split. Check volume keys and output route changes on each hardware adapter.
 
 Check the manual, documentation and preview notices after the next website deployment. Verify the privacy URL before changing App Store Connect.
 
@@ -371,7 +371,7 @@ played at the wrong time. Each output should have its own, applied by itself on 
 - Today there is one correction per Session (`ba_session_alignment`), whichever output it was
   measured on. The delay the OS reports does follow the output; calibration's correction does not.
 - Save it in the Device's settings by the output's hardware ID, with the name to show. macOS and
-  Windows have such an ID (`Shell::Output::id`). An iPhone gives `ios` for all: use its port's UID.
+  Windows have such an ID (`Adapter::Output::id`). An iPhone gives `ios` for all: use its port's UID.
 - A calibration saves its result for the output that played the sweeps. A switch (`outputs_changed`)
   applies that output's correction at once.
 - An output never calibrated: use only what the OS reports, and say in Chat that it is not calibrated.
@@ -1130,7 +1130,7 @@ demonstrate routing, but testing mix reduction needs multiple independent source
 ### Synchronized playback on the source Mac
 
 **Implemented on macOS, tested by CLI only.** The
-[Mac tap](../native/audio_engine/adapters/macOS/engine_shell.mm) uses
+[Mac tap](../native/audio_engine/adapters/macOS/adapter.mm) uses
 `CATapMutedWhenTapped` and excludes engine processes. With its speaker on,
 an on-air Device opens a speaker for its own stream. Its Sender loops each
 packet and report to `LocalConn`, so the stream plays from the normal receive

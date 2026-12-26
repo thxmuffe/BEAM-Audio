@@ -1,7 +1,7 @@
 // Device hardware leases. Only the control thread opens and closes devices.
 // Each Session has its own capture rings, sender clocks and playback buffers.
 #pragma once
-#include "engine.h"
+#include "../adapters/adapter.h"
 #include <array>
 #include <atomic>
 #include <stdexcept>
@@ -22,22 +22,22 @@ class DeviceIO {
 public:
     // Calibration corrects the hardware presentation timestamp for all Sessions.
     std::atomic<int64_t> output_correction_ns{0};
-    Shell &shell;
-    explicit DeviceIO(Shell &s) : shell(s) {}
+    Adapter &adapter;
+    explicit DeviceIO(Adapter &s) : adapter(s) {}
 
     uint32_t start_output() {
-        if (!open) rate = shell.start_output(), open = true;
+        if (!open) rate = adapter.start_output(), open = true;
         ++outputs;
         return rate;
     }
     void stop_output() {
-        if (!--outputs && open) shell.stop_output(), open = false;
+        if (!--outputs && open) adapter.stop_output(), open = false;
     }
     // Moves a running output to the speaker now chosen. Its rate; 0: not in use.
     uint32_t follow_output() {
         if (!outputs) return 0;
-        if (open && shell.output_moved()) shell.stop_output(), open = false;
-        if (!open) rate = shell.start_output(), open = true;
+        if (open && adapter.output_moved()) adapter.stop_output(), open = false;
+        if (!open) rate = adapter.start_output(), open = true;
         return rate;
     }
     uint32_t start_capture(std::atomic<int> &route, ba::CaptureSource source) {
@@ -54,14 +54,14 @@ public:
         if (free_slot < 0) throw std::runtime_error("too many hardware inputs");
         auto &input = inputs[free_slot];
         input.source = source;
-        input.rate = shell.start_capture(free_slot, source);
+        input.rate = adapter.start_capture(free_slot, source);
         input.users = 1;
         route.store(free_slot);
         return input.rate;
     }
     void stop_capture(std::atomic<int> &route) {
         const int slot = route.exchange(-1);
-        if (!--inputs[slot].users) shell.stop_capture(slot);
+        if (!--inputs[slot].users) adapter.stop_capture(slot);
     }
 };
 }

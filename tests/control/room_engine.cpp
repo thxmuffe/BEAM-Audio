@@ -8,7 +8,7 @@
 // and hears 2 dB better than the one before, and starts with another volume. Built by cli-session-calibration-integration.py.
 #include "engine/common.h"
 #include "engine/engine.h"
-#include "speaker/volume_keys.h"
+#include "adapters/shared/volume_keys.h"
 #include <algorithm>
 #include <atomic>
 #include <chrono>
@@ -30,7 +30,7 @@ uint64_t host_now_ns() {
 namespace {
 constexpr int Rate = 48000, Block = 480, Seats = 8, Delay = Rate / 20, Apart = Rate / 200;
 
-struct Room : ba::Shell {
+struct Room : ba::Adapter {
     std::thread thread;
     std::atomic<bool> running{false}, measuring{false};
     std::atomic<int> slot{-1};

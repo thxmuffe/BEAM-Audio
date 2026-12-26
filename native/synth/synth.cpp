@@ -16,10 +16,6 @@
 #include <arpa/inet.h>
 #include <netinet/in.h>
 #include <sys/socket.h>
-#include <time.h>
-#endif
-#if defined(__APPLE__)
-#include <mach/mach_time.h>
 #endif
 
 #include <algorithm>
@@ -38,30 +34,7 @@
 #include <vector>
 
 #include "signals.h"
-
-namespace {
-// The engine's host clock (ba::host_now_ns in each platform shell): frame
-// stamps are on it, so the engine captures them as if from a device.
-uint64_t host_now_ns() {
-#if defined(__APPLE__)
-    static mach_timebase_info_data_t base = [] {
-        mach_timebase_info_data_t b;
-        mach_timebase_info(&b);
-        return b;
-    }();
-    return uint64_t(__uint128_t(mach_absolute_time()) * base.numer / base.denom);
-#elif defined(_WIN32)
-    LARGE_INTEGER now, frequency;
-    QueryPerformanceCounter(&now), QueryPerformanceFrequency(&frequency);
-    const uint64_t ticks = uint64_t(now.QuadPart), f = uint64_t(frequency.QuadPart);
-    return ticks / f * 1000000000ull + ticks % f * 1000000000ull / f;
-#else
-    timespec t;
-    clock_gettime(CLOCK_MONOTONIC, &t);
-    return uint64_t(t.tv_sec) * 1000000000ull + uint64_t(t.tv_nsec);
-#endif
-}
-}  // namespace
+#include "../audio_engine/adapters/shared/host_clock.h"
 
 int main(int argc, const char **argv) {
     // A finite local measurement can pre-load the entire mono clip before
@@ -103,7 +76,7 @@ int main(int argc, const char **argv) {
         std::vector<float> clip, next;
         size_t at = 0;                     // the next sample of `clip`
         uint64_t next_frame = UINT64_MAX;  // where `next` starts: frame k plays at host start + k / Rate
-        const uint64_t start = host_now_ns();
+        const uint64_t start = ba::platform_now_ns();
         for (uint64_t n = 0; running; n += Frames) {
             {
                 std::lock_guard<std::mutex> guard(lock);
@@ -120,7 +93,7 @@ int main(int argc, const char **argv) {
             }
             packet[0] = start + n * 1000000000ull / Rate;
             send(out, reinterpret_cast<const char *>(packet.data()), int(packet.size() * 8), 0);
-            const uint64_t due = start + (n + Frames) * 1000000000ull / Rate, now = host_now_ns();
+            const uint64_t due = start + (n + Frames) * 1000000000ull / Rate, now = ba::platform_now_ns();
             if (due > now) std::this_thread::sleep_for(std::chrono::nanoseconds(due - now));
         }
     });

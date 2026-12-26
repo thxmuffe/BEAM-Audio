@@ -4,7 +4,7 @@
 // byte order), then interleaved stereo float32. Both programs read the same
 // host clock (ba::host_now_ns); Erlang only tells the sender the port.
 #pragma once
-#include "../engine/engine.h"
+#include <cstdint>
 
 #if defined(_WIN32)
 #include <winsock2.h>

@@ -4,7 +4,7 @@
 #include <stdexcept>
 #include <string>
 
-#include "engine.h"
+#include "../adapters/adapter.h"
 
 namespace ba {
 constexpr uint32_t Block = 192;  // frames per packet (4 ms at 48 kHz)

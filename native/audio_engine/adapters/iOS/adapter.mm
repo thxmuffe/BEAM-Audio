@@ -1,4 +1,4 @@
-// iPhone shell for the audio engine: RemoteIO output and microphone input
+// iPhone adapter for the audio engine: RemoteIO output and microphone input
 // through the app's shared audio session (IOSAudioSession.swift). Other apps'
 // audio ("system") comes only from a system broadcast. The default extension
 // writes it to a shared ring and a silent output unit reads
@@ -15,7 +15,6 @@
 #import <MediaPlayer/MediaPlayer.h>
 #import <UIKit/UIKit.h>
 #endif
-#include <mach/mach_time.h>
 #include <sys/sysctl.h>
 
 #include <algorithm>
@@ -27,8 +26,9 @@
 #include <vector>
 
 #include "../../engine/engine.h"
-#include "../../engine/common.h"
-#include "../../speaker/volume_keys.h"
+#include "../shared/host_clock.h"
+#include "../shared/apple_audio.h"
+#include "volume_watch.h"
 #include "ba_audio_engine_ios.h"
 #include "ba_system_audio_ring.h"
 
@@ -45,26 +45,7 @@ static std::string audio_failure() {
     return text;
 }
 
-#if !BA_BROADCAST_ENGINE_HOST
-@interface BAVolumeObserver : NSObject
-@property(nonatomic, copy) void (^moved)(void);
-@end
-@implementation BAVolumeObserver
-- (void)observeValueForKeyPath:(NSString *)__unused path ofObject:(id)__unused object change:(NSDictionary *)__unused change context:(void *)__unused context {
-    self.moved();
-}
-@end
-#endif
-
 namespace {
-uint64_t host_ns(uint64_t ticks) {
-    static const mach_timebase_info_data_t base = [] {
-        mach_timebase_info_data_t b;
-        mach_timebase_info(&b);
-        return b;
-    }();
-    return __uint128_t(ticks) * base.numer / base.denom;
-}
 // The ring the broadcast extension writes, mapped once from the app group.
 ba_system_audio_ring *system_ring() {
     static ba_system_audio_ring *ring = [] () -> ba_system_audio_ring * {
@@ -80,16 +61,14 @@ ba_system_audio_ring *system_ring() {
     }();
     return ring;
 }
-void check(OSStatus status, const char *what) {
-    if (status != noErr) throw std::runtime_error(std::string(what) + " (OSStatus " + std::to_string(status) + ")");
-}
+using ba::check;
 
 #if BA_BROADCAST_ENGINE_HOST
 std::mutex system_capture_mutex;
 int system_capture_slot = -1;
 #endif
 
-class IOSShell final : public ba::Shell {
+class IOSAdapter final : public ba::Adapter {
     AudioComponentInstance output_ = nullptr;
     void *session_ = nullptr;
     bool speaker_override_ = false;  // a calibration switched to the built-in speaker
@@ -129,10 +108,10 @@ class IOSShell final : public ba::Shell {
 
     static OSStatus pump(void *self, AudioUnitRenderActionFlags *flags, const AudioTimeStamp *, UInt32, UInt32,
                          AudioBufferList *data) {
-        auto *shell = static_cast<IOSShell *>(self);
+        auto *adapter = static_cast<IOSAdapter *>(self);
         for (UInt32 b = 0; b < data->mNumberBuffers; ++b) memset(data->mBuffers[b].mData, 0, data->mBuffers[b].mDataByteSize);
         *flags |= kAudioUnitRenderAction_OutputIsSilence;
-        shell->pull();
+        adapter->pull();
         return noErr;
     }
     // Hands everything new in the ring to the engine, stamped with its capture
@@ -171,20 +150,10 @@ class IOSShell final : public ba::Shell {
         pump_session_ = ba_engine_audio_acquire(false, true);
         if (!pump_session_) throw std::runtime_error("audio session could not be activated");
         std::lock_guard<std::mutex> lock(units_);
-        AudioComponentDescription d{kAudioUnitType_Output, kAudioUnitSubType_RemoteIO, kAudioUnitManufacturer_Apple, 0, 0};
-        AudioComponent component = AudioComponentFindNext(nullptr, &d);
+        AudioComponent component = ba::output_component(kAudioUnitSubType_RemoteIO);
         if (!component) throw std::runtime_error("RemoteIO unavailable");
         check(AudioComponentInstanceNew(component, &pump_), "create system audio unit");
-        AudioStreamBasicDescription f{};
-        f.mSampleRate = AVAudioSession.sharedInstance.sampleRate, f.mFormatID = kAudioFormatLinearPCM;
-        f.mFormatFlags = kAudioFormatFlagIsFloat | kAudioFormatFlagIsPacked;
-        f.mChannelsPerFrame = 2, f.mBitsPerChannel = 32, f.mFramesPerPacket = 1, f.mBytesPerFrame = 8, f.mBytesPerPacket = 8;
-        check(AudioUnitSetProperty(pump_, kAudioUnitProperty_StreamFormat, kAudioUnitScope_Input, 0, &f, sizeof(f)), "set system audio format");
-        AURenderCallbackStruct callback{pump, this};
-        check(AudioUnitSetProperty(pump_, kAudioUnitProperty_SetRenderCallback, kAudioUnitScope_Input, 0, &callback, sizeof(callback)),
-              "set system audio callback");
-        check(AudioUnitInitialize(pump_), "initialize system audio unit");
-        check(AudioOutputUnitStart(pump_), "start system audio");
+        ba::start_render_unit(pump_, AVAudioSession.sharedInstance.sampleRate, pump, this);
         return BA_SYSTEM_AUDIO_RATE;
 #endif
     }
@@ -194,12 +163,7 @@ class IOSShell final : public ba::Shell {
         system_capture_slot = -1;
 #endif
         std::lock_guard<std::mutex> lock(units_);
-        if (pump_) {
-            AudioOutputUnitStop(pump_);
-            AudioUnitUninitialize(pump_);
-            AudioComponentInstanceDispose(pump_);
-            pump_ = nullptr;
-        }
+        ba::dispose_unit(pump_);
         if (pump_session_) ba_engine_audio_release(pump_session_), pump_session_ = nullptr;
         system_slot_ = -1;
         // Off air here ends the system broadcast as well.
@@ -208,28 +172,28 @@ class IOSShell final : public ba::Shell {
 
     static OSStatus input_ready(void *self, AudioUnitRenderActionFlags *flags, const AudioTimeStamp *time, UInt32, UInt32 frames,
                                 AudioBufferList *) {
-        auto *shell = static_cast<IOSShell *>(self);
-        if (frames > shell->mono_.size()) return noErr;
+        auto *adapter = static_cast<IOSAdapter *>(self);
+        if (frames > adapter->mono_.size()) return noErr;
         AudioBufferList list;
         list.mNumberBuffers = 1;
-        list.mBuffers[0] = {1, UInt32(frames * sizeof(float)), shell->mono_.data()};
-        if (AudioUnitRender(shell->input_, flags, time, 1, frames, &list) != noErr) return noErr;
-        for (UInt32 i = 0; i < frames; ++i) shell->stereo_[i * 2] = shell->stereo_[i * 2 + 1] = shell->mono_[i];
+        list.mBuffers[0] = {1, UInt32(frames * sizeof(float)), adapter->mono_.data()};
+        if (AudioUnitRender(adapter->input_, flags, time, 1, frames, &list) != noErr) return noErr;
+        for (UInt32 i = 0; i < frames; ++i) adapter->stereo_[i * 2] = adapter->stereo_[i * 2 + 1] = adapter->mono_[i];
         // The time stamp is when the buffer reached the unit; the session's
         // input latency puts it back at the microphone.
-        const auto host = host_ns(time->mHostTime) - shell->input_latency_ns_;
-        if (shell->measuring_.load()) ba_engine_capture(ba::MeasurementSlot, shell->stereo_.data(), frames, host);
-        if (shell->input_slot_ >= 0) ba_engine_capture(shell->input_slot_, shell->stereo_.data(), frames, host);
+        const auto host = ba::host_ns(time->mHostTime) - adapter->input_latency_ns_;
+        if (adapter->measuring_.load()) ba_engine_capture(ba::MeasurementSlot, adapter->stereo_.data(), frames, host);
+        if (adapter->input_slot_ >= 0) ba_engine_capture(adapter->input_slot_, adapter->stereo_.data(), frames, host);
         return noErr;
     }
 
     static OSStatus render(void *self, AudioUnitRenderActionFlags *, const AudioTimeStamp *time, UInt32, UInt32 frames,
                            AudioBufferList *data) {
-        auto *shell = static_cast<IOSShell *>(self);
+        auto *adapter = static_cast<IOSAdapter *>(self);
         // The time stamp is when this buffer is handed to the hardware; the
         // session's output latency brings it to the speaker.
         ba_engine_render(static_cast<float *>(data->mBuffers[0].mData), frames,
-                         host_ns(time->mHostTime) + shell->output_latency_ns_);
+                         ba::host_ns(time->mHostTime) + adapter->output_latency_ns_);
         return noErr;
     }
 
@@ -246,7 +210,7 @@ class IOSShell final : public ba::Shell {
         { std::lock_guard<std::mutex> lock(units_); running = output_ || input_; }
         if (!running) keys_.settle(int64_t(ba::host_now_ns()));
         const int presses = keys_.read(port ? port : "", now, int64_t(ba::host_now_ns()));
-        for (int i = 0; i < std::abs(presses); ++i) ba::emit({{"event", "volume_key"}, {"step", presses > 0 ? 1 : -1}});
+        ba::emit_volume_steps(presses);
         stay_below_top();
     }
     void stay_below_top() {
@@ -264,7 +228,7 @@ class IOSShell final : public ba::Shell {
                                                                           object:nil
                                                                            queue:route_queue_
                                                                       usingBlock:^(NSNotification *) {
-                                                                          ba::emit({{"event", "audio_notice"}, {"reason", "hardware_route_changed"}});
+                                                                          ba::audio_route_changed();
                                                                           AVAudioSession *s = AVAudioSession.sharedInstance;
                                                                           output_latency_ns_ = uint64_t(s.outputLatency * 1e9);
                                                                           input_latency_ns_ = uint64_t(s.inputLatency * 1e9);
@@ -278,7 +242,7 @@ class IOSShell final : public ba::Shell {
                                                                                   queue:route_queue_
                                                                              usingBlock:^(NSNotification *n) {
                                                                                  const bool ended = [n.userInfo[AVAudioSessionInterruptionTypeKey] unsignedIntegerValue] == AVAudioSessionInterruptionTypeEnded;
-                                                                                 ba::emit({{"event", "audio_notice"}, {"reason", ended ? "hardware_interruption_ended" : "hardware_interruption_began"}});
+                                                                                 ba::audio_interruption(ended);
                                                                                  interrupted_ = true;
                                                                                  if (!ended || !resume_units()) wait_to_resume();
                                                                              }];
@@ -299,7 +263,7 @@ class IOSShell final : public ba::Shell {
                                                                            queue:route_queue_
                                                                       usingBlock:^(NSNotification *) {
                                                                           lost_ = true;
-                                                                          ba::emit({{"event", "outputs_changed"}});
+                                                                          ba::outputs_changed();
                                                                       }];
     }
     // Tries every second. iOS suspends a silent app in the background; the task
@@ -338,7 +302,7 @@ class IOSShell final : public ba::Shell {
         std::lock_guard<std::mutex> lock(units_);
         if (!output_ && !input_ && !pump_) return interrupted_ = false, true;
         if (const long refused = ba_engine_audio_resume()) {
-            ba::emit({{"event", "audio_notice"}, {"reason", "hardware_activation_failed"}, {"value", int64_t(refused)}});
+            ba::audio_activation_failed(refused);
             interrupted_ = true;
             return false;
         }
@@ -349,7 +313,7 @@ class IOSShell final : public ba::Shell {
                 if (interrupted_) AudioOutputUnitStop(unit);
                 const OSStatus status = AudioOutputUnitStart(unit);
                 running &= status == noErr;
-                if (status != noErr) ba::emit({{"event", "audio_notice"}, {"reason", "hardware_resume_failed"}, {"value", int64_t(status)}});
+                if (status != noErr) ba::audio_resume_failed(status);
             }
         interrupted_ = !running;
         return running;
@@ -491,21 +455,11 @@ class IOSShell final : public ba::Shell {
         AVAudioSession *session = AVAudioSession.sharedInstance;
         const double rate = session.sampleRate;
         output_latency_ns_ = uint64_t(session.outputLatency * 1e9);
-        AudioComponentDescription d{kAudioUnitType_Output, kAudioUnitSubType_RemoteIO, kAudioUnitManufacturer_Apple, 0, 0};
-        AudioComponent component = AudioComponentFindNext(nullptr, &d);
+        AudioComponent component = ba::output_component(kAudioUnitSubType_RemoteIO);
         if (!component) throw std::runtime_error("RemoteIO unavailable");
         check(AudioComponentInstanceNew(component, &output_), "create output unit");
         // The session rate, so the unit adds no hidden resampler of its own.
-        AudioStreamBasicDescription f{};
-        f.mSampleRate = rate, f.mFormatID = kAudioFormatLinearPCM;
-        f.mFormatFlags = kAudioFormatFlagIsFloat | kAudioFormatFlagIsPacked;
-        f.mChannelsPerFrame = 2, f.mBitsPerChannel = 32, f.mFramesPerPacket = 1, f.mBytesPerFrame = 8, f.mBytesPerPacket = 8;
-        check(AudioUnitSetProperty(output_, kAudioUnitProperty_StreamFormat, kAudioUnitScope_Input, 0, &f, sizeof(f)), "set output format");
-        AURenderCallbackStruct callback{render, this};
-        check(AudioUnitSetProperty(output_, kAudioUnitProperty_SetRenderCallback, kAudioUnitScope_Input, 0, &callback, sizeof(callback)),
-              "set render callback");
-        check(AudioUnitInitialize(output_), "initialize output unit");
-        check(AudioOutputUnitStart(output_), "start output");
+        ba::start_render_unit(output_, rate, render, this);
         output_unit_rate_ = uint32_t(rate);
         lost_ = false;
 #if !BA_BROADCAST_ENGINE_HOST
@@ -517,12 +471,7 @@ class IOSShell final : public ba::Shell {
 
     void stop_output() override {
         std::lock_guard<std::mutex> lock(units_);
-        if (output_) {
-            AudioOutputUnitStop(output_);
-            AudioUnitUninitialize(output_);
-            AudioComponentInstanceDispose(output_);
-            output_ = nullptr;
-        }
+        ba::dispose_unit(output_);
         if (session_) ba_engine_audio_release(session_), session_ = nullptr;
     }
 
@@ -548,17 +497,13 @@ class IOSShell final : public ba::Shell {
         AVAudioSession *session = AVAudioSession.sharedInstance;
         const double rate = session.sampleRate;
         input_latency_ns_ = uint64_t(session.inputLatency * 1e9);
-        AudioComponentDescription d{kAudioUnitType_Output, kAudioUnitSubType_RemoteIO, kAudioUnitManufacturer_Apple, 0, 0};
-        AudioComponent component = AudioComponentFindNext(nullptr, &d);
+        AudioComponent component = ba::output_component(kAudioUnitSubType_RemoteIO);
         if (!component) throw std::runtime_error("RemoteIO unavailable");
         check(AudioComponentInstanceNew(component, &input_), "create input unit");
         const UInt32 on = 1, off = 0;
         check(AudioUnitSetProperty(input_, kAudioOutputUnitProperty_EnableIO, kAudioUnitScope_Input, 1, &on, sizeof(on)), "enable input");
         check(AudioUnitSetProperty(input_, kAudioOutputUnitProperty_EnableIO, kAudioUnitScope_Output, 0, &off, sizeof(off)), "disable output");
-        AudioStreamBasicDescription f{};
-        f.mSampleRate = rate, f.mFormatID = kAudioFormatLinearPCM;
-        f.mFormatFlags = kAudioFormatFlagIsFloat | kAudioFormatFlagIsPacked;
-        f.mChannelsPerFrame = 1, f.mBitsPerChannel = 32, f.mFramesPerPacket = 1, f.mBytesPerFrame = 4, f.mBytesPerPacket = 4;
+        const auto f = ba::float_pcm(rate, 1);
         check(AudioUnitSetProperty(input_, kAudioUnitProperty_StreamFormat, kAudioUnitScope_Output, 1, &f, sizeof(f)), "set input format");
         AURenderCallbackStruct callback{input_ready, this};
         check(AudioUnitSetProperty(input_, kAudioOutputUnitProperty_SetInputCallback, kAudioUnitScope_Global, 0, &callback, sizeof(callback)),
@@ -578,18 +523,13 @@ class IOSShell final : public ba::Shell {
             return;
         }
         std::lock_guard<std::mutex> lock(units_);
-        if (input_) {
-            AudioOutputUnitStop(input_);
-            AudioUnitUninitialize(input_);
-            AudioComponentInstanceDispose(input_);
-            input_ = nullptr;
-        }
+        ba::dispose_unit(input_);
         if (input_session_) ba_engine_audio_release(input_session_), input_session_ = nullptr;
     }
 };
 }  // namespace
 
-uint64_t ba::host_now_ns() { return host_ns(mach_absolute_time()); }
+uint64_t ba::host_now_ns() { return platform_now_ns(); }
 
 extern "C" bool ba_system_audio_running(void) {
     ba_system_audio_ring *ring = system_ring();
@@ -608,10 +548,10 @@ extern "C" void ba_system_audio_push(const float *samples, uint32_t frames, uint
 }
 
 extern "C" uint16_t ba_audio_engine_start(const char *crash_file, const char *token) {
-    static IOSShell shell;
+    static IOSAdapter adapter;
     static uint16_t port = [crash_file, token] {
         try {
-            return ba::serve_loopback(shell, crash_file, token ? token : "");
+            return ba::serve_loopback(adapter, crash_file, token ? token : "");
         } catch (const std::exception &) {
             return uint16_t(0);
         }

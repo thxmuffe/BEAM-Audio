@@ -9,7 +9,6 @@
 #include <stdexcept>
 #include <string>
 
-#include "../engine/engine.h"
 #include "term.h"
 
 namespace ba {

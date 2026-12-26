@@ -5,8 +5,16 @@
 supervises; the C++ engine carries and processes the audio. No audio passes
 through Erlang. The design is in [AUDIO_ENGINE.md](../../docs/AUDIO_ENGINE.md).
 
-Erlang decides (`src/audio/` and `src/streams/`),
-the shared C++ engine executes and `adapters/` connect to the OS. This folder holds native code only.
+## Interfaces
+
+- **Erlang** — [ba_audio_engine_transport](../../src/audio/engine/ba_audio_engine_transport.erl) exchanges Erlang terms with [bridge/control.cpp](bridge/control.cpp). [bridge/commands.cpp](bridge/commands.cpp) dispatches Device and Session commands.
+- **Audio hardware** — each platform implements [Adapter](adapters/adapter.h) and calls the render and capture callbacks declared there. [engine/engine.h](engine/engine.h) starts the engine as a port program or in process.
+
+Each platform starts in `adapters/<platform>/adapter.cpp` or `adapter.mm`.
+Where the OS supports volume controls, `volume_watch.h` observes changes.
+Windows reports key presses directly. Apple platforms translate OS volume
+changes into steps. The bridge encodes these notifications and Erlang applies
+Session volume policy. Linux lab devices have no hardware controls.
 
 | Where | What |
 | --- | --- |
@@ -19,10 +27,11 @@ the shared C++ engine executes and `adapters/` connect to the OS. This folder ho
 | `timing/` | clock mapping and rate correction |
 | `recording/`, `measurement/`, `analysis/` | WAV recorder, measurement and level meters, acoustic analysis |
 | `diagnostics/` | levels, counters and crash reports |
-| `adapters/macOS/` | `engine_shell.mm` (Core Audio output, system tap, microphone) |
-| `adapters/iOS/` | `engine_shell.mm` (RemoteIO output and microphone, in-process engine); `IOSAudioSession.swift` (shared audio session) |
+| `adapters/shared/` | host clock, load sampling, packet wake-up, Apple audio units and volume keys |
+| `adapters/macOS/` | `adapter.mm` (Core Audio output, system tap, microphone) |
+| `adapters/iOS/` | `adapter.mm` (RemoteIO output and microphone, in-process engine); `IOSAudioSession.swift` (shared audio session) |
 | `adapters/Linux/` | null output and monotonic host clock for lab VMs; no capture of its own |
-| `adapters/Windows/` | `engine_shell.cpp` (WASAPI output and microphone, process-loopback system audio) |
+| `adapters/Windows/` | `adapter.cpp` (WASAPI output and microphone, process-loopback system audio) |
 
 Platforms today: Mac, iPhone and Windows each send system audio and microphone
 and play. iPhone system audio comes from a system broadcast the person starts;
@@ -153,7 +162,7 @@ Neither tells of a press at the end of the Device's own volume. The engine there
 it one step below full (`VolumeKeys::BelowTop`), on an iPhone only while the app is in front.
 Presses down at 0 % are lost, as are presses up at full in an iPhone's background.
 
-On macOS and iPhone a slider counts as the presses it is worth (`speaker/volume_keys.h`).
+On macOS and iPhone a slider counts as the presses it is worth (`adapters/shared/volume_keys.h`).
 One engine per computer counts, so two Devices on it count a press once. Sender
 reports still have a volume field; senders now always put 1 there.
 
@@ -203,7 +212,7 @@ No claim of continuous unattended operation is made by the compile check.
 
 Without a broadcast the engine runs in the app, retaining ordinary playback
 without broadcast approval. The extension compiles the same core, with a platform
-shell receiving ReplayKit directly and no UIApplication activation observer.
+adapter receiving ReplayKit directly and no UIApplication activation observer.
 Audio session/output code remains available in that host, but successful speaker
 playback inside the extension has not been demonstrated. Source audio supplied
 by other apps remains subject to iOS capture restrictions.
@@ -235,7 +244,7 @@ The native speaker mixer reports its most recent block's normalization gain
 through the same observation. The CLI labels it `mix gain` in dB.
 See the CLI README for controls, field meanings and privacy/validation limits.
 
-Experimental track requests use the macOS shell's Music adapter. It checks
+Experimental track requests use the macOS adapter's Music adapter. It checks
 that Music is actively using the output being captured and that it has a
 finite, non-URL track playing. macOS may request Automation permission.
 The command result can include the track title, which the runtime sends

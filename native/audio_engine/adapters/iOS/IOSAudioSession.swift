@@ -1,5 +1,5 @@
 import AVFAudio
-import AVKit  // the shell shows the system's speaker list
+import AVKit  // the adapter shows the system's speaker list
 import Foundation
 
 /// One OS session for independent input/output bindings. Releasing the speaker
@@ -30,7 +30,7 @@ final class IOSAudioSession {
         // unless Bluetooth is allowed. A2DP sends output to a Bluetooth speaker
         // in stereo and keeps the iPhone's own microphone (.allowBluetooth would
         // switch both to the 16 kHz headset profile). iOS then follows the
-        // speaker connecting and disconnecting; the shell reads the new latency.
+        // speaker connecting and disconnecting; the adapter reads the new latency.
         var options: AVAudioSession.CategoryOptions = recording ? [.defaultToSpeaker, .allowBluetoothA2DP] : []
         if mixed { options.insert(.mixWithOthers) }
         try session.setCategory(recording ? .playAndRecord : .playback, mode: .default, options: options)
@@ -52,7 +52,7 @@ final class IOSAudioSession {
     }
 }
 
-// C entry points let the audio engine's iOS shell share the OS-session owner
+// C entry points let the audio engine's iOS adapter share the OS-session owner
 // with other bindings. Stopping its output releases only its own token.
 private final class EngineSessionToken {
     let value: UUID
@@ -79,7 +79,7 @@ func baEngineAudioAcquire(_ microphone: Bool, _ mixing: Bool) -> UnsafeMutableRa
 func baEngineAudioResume() -> Int {
     do { try IOSAudioSession.shared.resume(); return 0 } catch { return (error as NSError).code }
 }
-/// Why the last acquire failed, in words for the person, for the shell's error.
+/// Why the last acquire failed, in words for the person, for the adapter's error.
 @_cdecl("ba_engine_audio_failure")
 func baEngineAudioFailure(_ buffer: UnsafeMutablePointer<CChar>, _ size: Int) {
     let text = Array(acquireFailure.get().utf8CString.prefix(size - 1)) + [0]

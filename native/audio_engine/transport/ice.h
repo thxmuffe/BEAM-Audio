@@ -22,7 +22,7 @@
 #include <string>
 
 #include "../engine/common.h"
-#include "../adapters/packet_wake.h"
+#include "../adapters/shared/packet_wake.h"
 
 namespace ba {
 using ConnId = uint32_t;

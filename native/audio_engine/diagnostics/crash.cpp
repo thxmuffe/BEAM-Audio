@@ -29,7 +29,7 @@
 #include <string>
 #include <typeinfo>
 
-#include "../engine/engine.h"
+#include "crash.h"
 
 namespace ba {
 namespace {

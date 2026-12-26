@@ -9,7 +9,7 @@ static void require(bool value, const char *reason) {
     if (!value) throw std::runtime_error(reason);
 }
 
-struct Hardware : ba::Shell {
+struct Hardware : ba::Adapter {
     std::set<int> captures;
     std::vector<unsigned> outputs_opened;
     std::vector<int> stopped_captures;

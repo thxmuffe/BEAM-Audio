@@ -1,4 +1,4 @@
-// macOS shell for the audio engine: the chosen or default output device, the system
+// macOS adapter for the audio engine: the chosen or default output device, the system
 // audio tap and the default microphone. Owns OS audio only; the engine owns the samples.
 // Test signals come from the synth (native/synth), not from here.
 // Real-time callbacks hand interleaved stereo float32 and the host time of the
@@ -10,9 +10,6 @@
 #import <CoreAudio/CoreAudio.h>
 #import <Foundation/Foundation.h>
 #include <libproc.h>
-#include <fcntl.h>
-#include <mach/mach_time.h>
-#include <sys/file.h>
 #include <unistd.h>
 
 #include <atomic>
@@ -23,43 +20,14 @@
 #include <string>
 #include <vector>
 
-#include "../../engine/common.h"
 #include "../../engine/engine.h"
-#include "../../speaker/volume_keys.h"
+#include "../shared/host_clock.h"
+#include "../shared/apple_audio.h"
+#include "audio_properties.h"
+#include "volume_watch.h"
 
 namespace {
-mach_timebase_info_data_t timebase() {
-    static const mach_timebase_info_data_t base = [] {
-        mach_timebase_info_data_t b;
-        mach_timebase_info(&b);
-        return b;
-    }();
-    return base;
-}
-uint64_t host_ns(uint64_t ticks) { return __uint128_t(ticks) * timebase().numer / timebase().denom; }
-
-void check(OSStatus status, const char *what) {
-    if (status != noErr) throw std::runtime_error(std::string(what) + " (OSStatus " + std::to_string(status) + ")");
-}
-AudioObjectPropertyAddress address(AudioObjectPropertySelector s, AudioObjectPropertyScope scope = kAudioObjectPropertyScopeGlobal) {
-    return {s, scope, kAudioObjectPropertyElementMain};
-}
-template <class T>
-T property(AudioObjectID object, AudioObjectPropertySelector s, AudioObjectPropertyScope scope = kAudioObjectPropertyScopeGlobal) {
-    T value{};
-    UInt32 size = sizeof(value);
-    auto a = address(s, scope);
-    check(AudioObjectGetPropertyData(object, &a, 0, nullptr, &size, &value), "read audio property");
-    return value;
-}
-std::vector<AudioObjectID> object_list(AudioObjectID object, AudioObjectPropertyAddress property) {
-    UInt32 size = 0;
-    check(AudioObjectGetPropertyDataSize(object, &property, 0, nullptr, &size), "size audio object list");
-    std::vector<AudioObjectID> ids(size / sizeof(AudioObjectID));
-    if (size) check(AudioObjectGetPropertyData(object, &property, 0, nullptr, &size, ids.data()), "read audio object list");
-    ids.resize(size / sizeof(AudioObjectID));
-    return ids;
-}
+using ba::check;
 
 // One running capture: a system tap or the microphone. Several
 // run at once, each feeding its own engine slot.
@@ -148,7 +116,7 @@ bool hdmi_output(AudioObjectID device) {
 }
 constexpr AudioObjectPropertySelector Outputs[] = {kAudioHardwarePropertyDefaultOutputDevice, kAudioHardwarePropertyDevices};
 OSStatus outputs_changed(AudioObjectID, UInt32, const AudioObjectPropertyAddress *, void *) {
-    ba::emit({{"event", "outputs_changed"}});
+    ba::outputs_changed();
     return noErr;
 }
 
@@ -161,7 +129,7 @@ struct Extra {
 OSStatus render_extra(void *context, AudioUnitRenderActionFlags *, const AudioTimeStamp *time, UInt32, UInt32 frames,
                       AudioBufferList *data) {
     auto *x = static_cast<Extra *>(context);
-    ba_engine_render_output(x->group, static_cast<float *>(data->mBuffers[0].mData), frames, host_ns(time->mHostTime) + x->latency_ns);
+    ba_engine_render_output(x->group, static_cast<float *>(data->mBuffers[0].mData), frames, ba::host_ns(time->mHostTime) + x->latency_ns);
     return noErr;
 }
 
@@ -202,7 +170,7 @@ OSStatus captured(AudioObjectID, const AudioTimeStamp *, const AudioBufferList *
     auto *c = static_cast<Capture *>(context);
     if (!in->mNumberBuffers) return noErr;
     const auto &first = in->mBuffers[0];
-    const uint64_t host = host_ns(time->mHostTime) - c->latency_ns;
+    const uint64_t host = ba::host_ns(time->mHostTime) - c->latency_ns;
     if (in->mNumberBuffers == 1 && first.mNumberChannels == 2) {
         ba_engine_capture(c->slot, static_cast<const float *>(first.mData), first.mDataByteSize / 8, host);
         return noErr;
@@ -249,87 +217,11 @@ OSStatus default_output_changed(AudioObjectID, UInt32, const AudioObjectProperty
     auto a = address(kAudioHardwarePropertyDefaultOutputDevice);
     if (AudioObjectGetPropertyData(kAudioObjectSystemObject, &a, 0, nullptr, &size, &now) != noErr) return noErr;
     if (now == kAudioObjectUnknown || now == c->tapped_output || c->output_changed.exchange(true)) return noErr;
-    ba::emit({{"event", "capture_output_changed"}});
+    ba::capture_output_changed();
     return noErr;
 }
 
-// An output's own volume and mute. Many HDMI displays have none.
-constexpr AudioObjectPropertySelector Knob[] = {kAudioHardwareServiceDeviceProperty_VirtualMainVolume, kAudioDevicePropertyMute};
-float knob(AudioObjectID output, float none) {
-    Float32 volume = none;
-    UInt32 muted = 0, size = sizeof(volume);
-    auto a = address(Knob[0], kAudioObjectPropertyScopeOutput), m = address(Knob[1], kAudioObjectPropertyScopeOutput);
-    if (AudioObjectGetPropertyData(output, &a, 0, nullptr, &size, &volume) != noErr) volume = none;
-    size = sizeof(muted);
-    if (AudioObjectGetPropertyData(output, &m, 0, nullptr, &size, &muted) != noErr) muted = 0;
-    return muted ? 0.0f : volume;
-}
-
-// Every volume key press on this Mac is one step of the Session's volume
-// (ba_session_volume). The keys move the default output's volume as usual.
-// macOS tells nothing of a press at the top, so stay a step below it. No permission is
-// needed, unlike for reading the keys. One engine on this Mac counts them, so
-// two Devices on it count a press once; another takes over when it ends.
-struct VolumeWatch {
-    ba::VolumeKeys keys;
-
-    VolumeWatch() {
-        AudioObjectAddPropertyListener(kAudioObjectSystemObject, &default_output, rerouted, this);
-        follow();
-    }
-    ~VolumeWatch() {
-        AudioObjectRemovePropertyListener(kAudioObjectSystemObject, &default_output, rerouted, this);
-        std::lock_guard<std::mutex> lock(mutex_);
-        AudioObjectRemovePropertyListener(output_, &volume, moved, this);
-        if (counting_ >= 0) close(counting_);
-    }
-
-   private:
-    AudioObjectPropertyAddress default_output = address(kAudioHardwarePropertyDefaultOutputDevice);
-    AudioObjectPropertyAddress volume = address(Knob[0], kAudioObjectPropertyScopeOutput);
-    std::mutex mutex_;
-    AudioObjectID output_ = kAudioObjectUnknown;
-    int counting_ = open([NSTemporaryDirectory() stringByAppendingPathComponent:@"beam-audio-volume-keys.lock"].fileSystemRepresentation,
-                         O_RDWR | O_CREAT | O_CLOEXEC, 0600);
-
-    void follow() {
-        AudioObjectID now = kAudioObjectUnknown;
-        UInt32 size = sizeof(now);
-        std::lock_guard<std::mutex> lock(mutex_);
-        if (AudioObjectGetPropertyData(kAudioObjectSystemObject, &default_output, 0, nullptr, &size, &now) != noErr || now == output_) return;
-        if (output_ != kAudioObjectUnknown) AudioObjectRemovePropertyListener(output_, &volume, moved, this);
-        output_ = now;
-        AudioObjectAddPropertyListener(now, &volume, moved, this);
-        keys.read(std::to_string(now), level(now), int64_t(ba::host_now_ns()));  // where the presses start from
-        if (counting()) stay_below_top(now);
-    }
-    bool counting() const { return flock(counting_, LOCK_EX | LOCK_NB) == 0; }
-    void stay_below_top(AudioObjectID output) {
-        if (level(output) < 1) return;
-        const Float32 below = ba::VolumeKeys::BelowTop;
-        keys.own_move(int64_t(ba::host_now_ns()));
-        AudioObjectSetPropertyData(output, &volume, 0, nullptr, sizeof(below), &below);
-    }
-    float level(AudioObjectID output) const {
-        Float32 value = -1;
-        UInt32 size = sizeof(value);
-        return AudioObjectGetPropertyData(output, &volume, 0, nullptr, &size, &value) == noErr ? value : -1;
-    }
-    static OSStatus rerouted(AudioObjectID, UInt32, const AudioObjectPropertyAddress *, void *self) {
-        static_cast<VolumeWatch *>(self)->follow();
-        return noErr;
-    }
-    static OSStatus moved(AudioObjectID output, UInt32, const AudioObjectPropertyAddress *, void *self) {
-        auto *watch = static_cast<VolumeWatch *>(self);
-        const int presses = watch->keys.read(std::to_string(output), watch->level(output), int64_t(ba::host_now_ns()));
-        if (!presses || !watch->counting()) return noErr;
-        for (int i = 0; i < std::abs(presses); ++i) ba::emit({{"event", "volume_key"}, {"step", presses > 0 ? 1 : -1}});
-        if (presses > 0) watch->stay_below_top(output);
-        return noErr;
-    }
-};
-
-class MacShell final : public ba::Shell {
+class MacAdapter final : public ba::Adapter {
     AudioComponentInstance output_ = nullptr;
     uint64_t output_latency_ns_ = 0;
     std::map<int, std::unique_ptr<Capture>> captures_;
@@ -339,11 +231,11 @@ class MacShell final : public ba::Shell {
 
     static OSStatus render(void *self, AudioUnitRenderActionFlags *, const AudioTimeStamp *time, UInt32, UInt32 frames,
                            AudioBufferList *data) {
-        auto *shell = static_cast<MacShell *>(self);
+        auto *adapter = static_cast<MacAdapter *>(self);
         float *out = static_cast<float *>(data->mBuffers[0].mData);
         // The time stamp is when this buffer leaves the HAL; add the device's
         // own latency to get when its first frame reaches the speaker.
-        ba_engine_render(out, frames, host_ns(time->mHostTime) + shell->output_latency_ns_);
+        ba_engine_render(out, frames, ba::host_ns(time->mHostTime) + adapter->output_latency_ns_);
         return noErr;
     }
 
@@ -427,13 +319,13 @@ class MacShell final : public ba::Shell {
     }
 
    public:
-    MacShell() {
+    MacAdapter() {
         for (auto selector : Outputs) {
             auto a = address(selector);
             AudioObjectAddPropertyListener(kAudioObjectSystemObject, &a, outputs_changed, nullptr);
         }
     }
-    ~MacShell() override {
+    ~MacAdapter() override {
         for (auto selector : Outputs) {
             auto a = address(selector);
             AudioObjectRemovePropertyListener(kAudioObjectSystemObject, &a, outputs_changed, nullptr);
@@ -540,24 +432,13 @@ class MacShell final : public ba::Shell {
             const double rate = property<Float64>(device, kAudioDevicePropertyNominalSampleRate);
             if (rate != 44100 && rate != 48000) return 0;
             x->latency_ns = uint64_t(device_latency(device, kAudioObjectPropertyScopeOutput) * 1e9 / rate);
-            AudioComponentDescription d{kAudioUnitType_Output, kAudioUnitSubType_HALOutput, kAudioUnitManufacturer_Apple, 0, 0};
-            AudioComponent component = AudioComponentFindNext(nullptr, &d);
+            AudioComponent component = ba::output_component(kAudioUnitSubType_HALOutput);
             if (!component) return 0;
             check(AudioComponentInstanceNew(component, &x->unit), "create extra output unit");
             AudioObjectID id = device;
             check(AudioUnitSetProperty(x->unit, kAudioOutputUnitProperty_CurrentDevice, kAudioUnitScope_Global, 0, &id, sizeof(id)),
                   "select extra output device");
-            AudioStreamBasicDescription f{};
-            f.mSampleRate = rate, f.mFormatID = kAudioFormatLinearPCM;
-            f.mFormatFlags = kAudioFormatFlagIsFloat | kAudioFormatFlagIsPacked;
-            f.mChannelsPerFrame = 2, f.mBitsPerChannel = 32, f.mFramesPerPacket = 1, f.mBytesPerFrame = 8, f.mBytesPerPacket = 8;
-            check(AudioUnitSetProperty(x->unit, kAudioUnitProperty_StreamFormat, kAudioUnitScope_Input, 0, &f, sizeof(f)),
-                  "set extra output format");
-            AURenderCallbackStruct callback{render_extra, x.get()};
-            check(AudioUnitSetProperty(x->unit, kAudioUnitProperty_SetRenderCallback, kAudioUnitScope_Input, 0, &callback,
-                                       sizeof(callback)), "set extra render callback");
-            check(AudioUnitInitialize(x->unit), "initialize extra output");
-            check(AudioOutputUnitStart(x->unit), "start extra output");
+            ba::start_render_unit(x->unit, rate, render_extra, x.get());
             extras_.push_back(std::move(x));
             return uint32_t(rate);
         } catch (const std::runtime_error &) {
@@ -569,11 +450,7 @@ class MacShell final : public ba::Shell {
 
     // AudioOutputUnitStop returns once the device's I/O has stopped.
     void stop_extra_outputs() override {
-        for (auto &x : extras_) {
-            AudioOutputUnitStop(x->unit);
-            AudioUnitUninitialize(x->unit);
-            AudioComponentInstanceDispose(x->unit);
-        }
+        for (auto &x : extras_) ba::dispose_unit(x->unit);
         extras_.clear();
     }
 
@@ -585,33 +462,19 @@ class MacShell final : public ba::Shell {
         if (device == kAudioObjectUnknown) throw std::runtime_error("no default output device");
         const double rate = property<Float64>(device, kAudioDevicePropertyNominalSampleRate);
         output_latency_ns_ = uint64_t(device_latency(device, kAudioObjectPropertyScopeOutput) * 1e9 / rate);
-        AudioComponentDescription d{kAudioUnitType_Output, kAudioUnitSubType_HALOutput, kAudioUnitManufacturer_Apple, 0, 0};
-        AudioComponent component = AudioComponentFindNext(nullptr, &d);
+        AudioComponent component = ba::output_component(kAudioUnitSubType_HALOutput);
         if (!component) throw std::runtime_error("output unit unavailable");
         check(AudioComponentInstanceNew(component, &output_), "create output unit");
         check(AudioUnitSetProperty(output_, kAudioOutputUnitProperty_CurrentDevice, kAudioUnitScope_Global, 0, &device, sizeof(device)),
               "select output device");
         // Device rate, so the unit adds no hidden resampler of its own.
-        AudioStreamBasicDescription f{};
-        f.mSampleRate = rate, f.mFormatID = kAudioFormatLinearPCM;
-        f.mFormatFlags = kAudioFormatFlagIsFloat | kAudioFormatFlagIsPacked;
-        f.mChannelsPerFrame = 2, f.mBitsPerChannel = 32, f.mFramesPerPacket = 1, f.mBytesPerFrame = 8, f.mBytesPerPacket = 8;
-        check(AudioUnitSetProperty(output_, kAudioUnitProperty_StreamFormat, kAudioUnitScope_Input, 0, &f, sizeof(f)), "set output format");
-        AURenderCallbackStruct callback{render, this};
-        check(AudioUnitSetProperty(output_, kAudioUnitProperty_SetRenderCallback, kAudioUnitScope_Input, 0, &callback, sizeof(callback)),
-              "set render callback");
-        check(AudioUnitInitialize(output_), "initialize output unit");
-        check(AudioOutputUnitStart(output_), "start output");
+        ba::start_render_unit(output_, rate, render, this);
         opened_ = device;
         return uint32_t(rate);
     }
 
     void stop_output() override {
-        if (!output_) return;
-        AudioOutputUnitStop(output_);
-        AudioUnitUninitialize(output_);
-        AudioComponentInstanceDispose(output_);
-        output_ = nullptr;
+        ba::dispose_unit(output_);
     }
 
     uint32_t start_capture(int slot, ba::CaptureSource source) override {
@@ -686,11 +549,11 @@ class MacShell final : public ba::Shell {
 };
 }  // namespace
 
-uint64_t ba::host_now_ns() { return host_ns(mach_absolute_time()); }
+uint64_t ba::host_now_ns() { return platform_now_ns(); }
 
 int main(int argc, const char **argv) {
     @autoreleasepool {
-        MacShell shell;
-        return ba::run(shell, argc, argv);
+        MacAdapter adapter;
+        return ba::run(adapter, argc, argv);
     }
 }

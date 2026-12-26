@@ -35,34 +35,30 @@ json Engine::start_capture(const json &c) {
             });
         }
     } catch (...) {
-        capture_rings[slot].active.store(false);
-        if (inputs[slot].load() >= 0) device.stop_capture(inputs[slot]);
-        on_packet_thread([this, slot, raw] {
-            senders[slot].store(nullptr);
-            delete raw;
-        });
+        release_capture(slot);
         throw;
     }
     json reply{{"input_rate", raw->input_rate()}};
     // This Device's own volume, where the Session's starts (ba_session_volume).
-    float own = shell.output_knob().volume;
+    float own = adapter.output_knob().volume;
     if (own < 0)
-        if (const auto outputs = shell.outputs(); !outputs.empty()) own = outputs[0].volume;
+        if (const auto outputs = adapter.outputs(); !outputs.empty()) own = outputs[0].volume;
     if (own >= 0) reply["own_volume"] = own;
     if (local_inputs[slot]) reply["port"] = local_inputs[slot]->port();
     return reply;
 }
 
+void Engine::release_capture(int slot) {
+    capture_rings[slot].active.store(false);
+    local_inputs[slot].reset();
+    if (inputs[slot].load() >= 0) device.stop_capture(inputs[slot]);
+    on_packet_thread([this, slot] { delete senders[slot].exchange(nullptr); });
+}
+
 json Engine::stop_capture(uint32_t ssrc) {
     for (int i = 0; i < MaxCaptures; ++i)
         if (Sender *s = senders[i].load(); s && s->ssrc() == ssrc) {
-            capture_rings[i].active.store(false);
-            if (local_inputs[i]) local_inputs[i].reset();
-            else device.stop_capture(inputs[i]);
-            on_packet_thread([this, i, s] {
-                senders[i].store(nullptr);
-                delete s;
-            });
+            release_capture(i);
             return json::object();
         }
     fail("no such capture stream");

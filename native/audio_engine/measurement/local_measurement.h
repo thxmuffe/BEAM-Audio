@@ -40,7 +40,7 @@ class LocalMeasurement {
     std::atomic<unsigned> group_count_{0};
     uint32_t inputs_ = 0, outputs_ = 0, input_rate_ = 0, output_rate_ = 0;
     unsigned playing_ = 0;  // outputs this Device plays in the schedule
-    // A switching shell's second group follows one silent slot.
+    // A switching adapter's second group follows one silent slot.
     bool switches_ = false;
     unsigned switch_after_ = 0;
     std::atomic<unsigned> active_{0};  // the group the running output plays
@@ -68,9 +68,9 @@ class LocalMeasurement {
     static constexpr int Slot = MeasurementSlot;  // never routed to a Sender
     std::atomic<bool> open{false};
 
-    // all: a Session round, which plays every output the shell lists.
-    json start(Shell &shell, uint32_t running_rate, bool all = false, bool record = true) {
-        if (all && !shell.calibration_hardware()) return {{"output_channels", 0}};
+    // all: a Session round, which plays every output the adapter lists.
+    json start(Adapter &adapter, uint32_t running_rate, bool all = false, bool record = true) {
+        if (all && !adapter.calibration_hardware()) return {{"output_channels", 0}};
         if (analysis_.valid() && analysis_.wait_for(std::chrono::seconds(0)) != std::future_status::ready)
             fail("calibration analysis still running");
         owns_output_ = !running_rate;
@@ -79,28 +79,28 @@ class LocalMeasurement {
         outputs_info_ = json::array();
         json skipped = json::array();
         try {
-            input_rate_ = record ? shell.start_capture(Slot, CaptureSource::mic) : 0;
-            output_rate_ = running_rate ? running_rate : shell.start_output();
+            input_rate_ = record ? adapter.start_capture(Slot, CaptureSource::mic) : 0;
+            output_rate_ = running_rate ? running_rate : adapter.start_output();
             // On iOS the active audio session determines the route.
-            inputs_ = record ? shell.capture_channels(Slot) : 0;
-            const uint32_t main = shell.device_channels(false);
+            inputs_ = record ? adapter.capture_channels(Slot) : 0;
+            const uint32_t main = adapter.device_channels(false);
             if ((record && !inputs_) || !main || inputs_ > Channels || main > Channels)
                 fail("local calibration requires mono or stereo hardware");
             if ((record && !measurement_rate(input_rate_)) || !measurement_rate(output_rate_))
                 fail("calibration requires a sample rate between 44100 and 192000 Hz");
             if (record) {
-                const auto microphones = shell.inputs();
+                const auto microphones = adapter.inputs();
                 auto input = std::make_unique<MeasurementInput>();
                 input->rate = input_rate_, input->channels = inputs_;
                 input->name = microphones.empty() ? "Default microphone" : microphones[0];
                 inputs_list_.push_back(std::move(input));
                 for (size_t i = 1; all && i < microphones.size(); ++i) {
                     const int slot = Slot - int(inputs_list_.size());
-                    const uint32_t rate = shell.start_extra_capture(i, slot);
-                    const uint32_t channels = rate ? shell.capture_channels(slot) : 0;
+                    const uint32_t rate = adapter.start_extra_capture(i, slot);
+                    const uint32_t channels = rate ? adapter.capture_channels(slot) : 0;
                     if (!rate) continue;
                     if (!channels || channels > Channels || !measurement_rate(rate)) {
-                        shell.stop_capture(slot);
+                        adapter.stop_capture(slot);
                         skipped.push_back({{"name", microphones[i]}, {"error", "unsupported microphone format"}});
                         continue;
                     }
@@ -110,21 +110,21 @@ class LocalMeasurement {
                     inputs_list_.push_back(std::move(extra));
                 }
             }
-            const auto list = shell.outputs();
+            const auto list = adapter.outputs();
             const bool main_onboard = list.empty() || list[0].onboard;
             if (main_onboard) onboard_ |= (1u << main) - 1;
             if (!list.empty() && list[0].bluetooth) bluetooth_ |= (1u << main) - 1;
             if (!list.empty()) outputs_info_.push_back({{"name", list[0].name}, {"channels", main}, {"onboard", main_onboard},
                                                         {"bluetooth", list[0].bluetooth}, {"volume", list[0].volume}});
             add_group(main, output_rate_);
-            switches_ = shell.switches_outputs();
+            switches_ = adapter.switches_outputs();
             for (size_t i = 1; all && i < list.size(); ++i) {
                 const unsigned n = std::min<uint32_t>(list[i].channels, Channels);
                 if (!n || outputs_ + n > MaxOutputs || group_count_.load() >= (switches_ ? 2u : MaxGroups)) {
                     skipped.push_back({{"name", list[i].name}, {"error", "calibration output capacity reached"}});
                     continue;
                 }
-                const uint32_t rate = shell.start_extra_output(i, group_count_.load());
+                const uint32_t rate = adapter.start_extra_output(i, group_count_.load());
                 if (!measurement_rate(rate)) continue;
                 if (list[i].onboard) onboard_ |= ((1u << n) - 1) << outputs_;
                 if (list[i].bluetooth) bluetooth_ |= ((1u << n) - 1) << outputs_;
@@ -133,10 +133,10 @@ class LocalMeasurement {
                 add_group(n, rate);
             }
         } catch (...) {
-            shell.stop_extra_outputs();
-            if (owns_output_) shell.stop_output();
-            for (size_t i = 1; i < inputs_list_.size(); ++i) shell.stop_capture(Slot - int(i));
-            if (record) shell.stop_capture(Slot);
+            adapter.stop_extra_outputs();
+            if (owns_output_) adapter.stop_output();
+            for (size_t i = 1; i < inputs_list_.size(); ++i) adapter.stop_capture(Slot - int(i));
+            if (record) adapter.stop_capture(Slot);
             throw;
         }
         open = true;
@@ -149,9 +149,9 @@ class LocalMeasurement {
             reply["inputs"].push_back({{"name", input->name}, {"channels", input->channels},
                                        {"first_channel", input->base + 1}, {"rate", input->rate}});
         reply["skipped_devices"] = skipped;
-        for (const auto &issue : shell.measurement_issues()) reply["skipped_devices"].push_back(issue);
+        for (const auto &issue : adapter.measurement_issues()) reply["skipped_devices"].push_back(issue);
         if (switches_ && group_count_.load() > 1) reply["switch_after"] = groups_[0].channels;
-        reply["reach_mm"] = shell.onboard_reach_mm();
+        reply["reach_mm"] = adapter.onboard_reach_mm();
         return reply;
     }
 
@@ -231,12 +231,12 @@ class LocalMeasurement {
         }
     }
 
-    json stop(Shell &shell) {
+    json stop(Adapter &adapter) {
         if (!open) return json::object();
         armed_ = false;
-        shell.stop_extra_outputs();
-        if (owns_output_) shell.stop_output();
-        for (size_t i = 0; i < inputs_list_.size(); ++i) shell.stop_capture(Slot - int(i));
+        adapter.stop_extra_outputs();
+        if (owns_output_) adapter.stop_output();
+        for (size_t i = 0; i < inputs_list_.size(); ++i) adapter.stop_capture(Slot - int(i));
         open = false;
         while (rendering_.load()) std::this_thread::yield();
         for (const Group &g : groups_)
@@ -278,7 +278,7 @@ class LocalMeasurement {
         }
         for (Group &g : groups_) g.clip.clear();
         // The knobs as the sweeps played: a round may set them after it opened.
-        for (const auto &now : shell.outputs())
+        for (const auto &now : adapter.outputs())
             for (auto &output : outputs_info_)
                 if (output["name"] == now.name) output["volume"] = now.volume;
         const unsigned played = scheduled_ ? playing_ : outputs_;
@@ -301,11 +301,11 @@ class LocalMeasurement {
         rendering_ = false;
         return true;
     }
-    // A switching shell: the running output moves to the second group's
+    // A switching adapter: the running output moves to the second group's
     // route during the silent slot.
-    json switch_output(Shell &shell) {
+    json switch_output(Adapter &adapter) {
         if (!open || !armed_.load() || !switch_after_ || active_.load()) fail("no output to switch to");
-        shell.switch_output(1);
+        adapter.switch_output(1);
         active_ = 1;
         return json::object();
     }

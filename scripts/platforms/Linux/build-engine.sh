@@ -1,5 +1,5 @@
 #!/bin/bash
-# Build the audio engine executable for Linux (the no-sound-device shell, for
+# Build the audio engine executable for Linux (the no-sound-device adapter, for
 # lab VMs) from the pinned libraries. Needs: g++, cmake, make, curl, and
 # Erlang with erl_interface (libei) on the build machine.
 set -euo pipefail
@@ -12,7 +12,7 @@ WORK="$ROOT/builds/intermediates/engine/Linux"
 mkdir -p "$(dirname "$OUTPUT")" "$WORK"
 FLAGS=(-std=c++17 -O2 -g -Wall -Wextra -I "$DEPS/include" -I "$EI/include")
 OBJECTS=()
-for SOURCE in "$ROOT"/native/audio_engine/*/*.cpp "$ROOT/native/audio_engine/adapters/Linux/engine_shell.cpp"; do
+for SOURCE in "$ROOT"/native/audio_engine/*/*.cpp "$ROOT/native/audio_engine/adapters/Linux/adapter.cpp"; do
   OBJECT="$WORK/$(basename "$SOURCE").o"
   g++ "${FLAGS[@]}" -c "$SOURCE" -o "$OBJECT"
   OBJECTS+=("$OBJECT")

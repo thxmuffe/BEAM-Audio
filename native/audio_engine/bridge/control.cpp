@@ -1,4 +1,6 @@
 // Erlang control connection, port framing and in-process loopback.
+#include "../engine/engine.h"
+#include "../diagnostics/crash.h"
 #include "../engine/device.h"
 #include "../engine/common.h"
 #include "../speaker/null_output.h"
@@ -7,6 +9,7 @@
 #include <algorithm>
 #include <chrono>
 #include <cstring>
+#include <cstdlib>
 #include <functional>
 #include <mutex>
 #include <thread>
@@ -68,17 +71,36 @@ void emit(const json &event) {
     write_exact(out_fd, body.data(), n);
 }
 
+// A slider move can represent several presses. Erlang expects one event per step.
+void emit_volume_steps(int presses) {
+    for (int i = 0; i < std::abs(presses); ++i)
+        emit({{"event", "volume_key"}, {"step", presses > 0 ? 1 : -1}});
+}
+
+void outputs_changed() { emit({{"event", "outputs_changed"}}); }
+void capture_output_changed() { emit({{"event", "capture_output_changed"}}); }
+void audio_route_changed() { emit({{"event", "audio_notice"}, {"reason", "hardware_route_changed"}}); }
+void audio_interruption(bool ended) {
+    emit({{"event", "audio_notice"}, {"reason", ended ? "hardware_interruption_ended" : "hardware_interruption_began"}});
+}
+void audio_activation_failed(int64_t status) {
+    emit({{"event", "audio_notice"}, {"reason", "hardware_activation_failed"}, {"value", status}});
+}
+void audio_resume_failed(int64_t status) {
+    emit({{"event", "audio_notice"}, {"reason", "hardware_resume_failed"}, {"value", status}});
+}
+
 namespace {
-Shell &start_engine(Shell &shell, const char *crash_file, bool null_output = false) {
+Adapter &start_engine(Adapter &adapter, const char *crash_file, bool null_output = false) {
     install_crash_handlers(crash_file);
     if (srtp_init() != srtp_err_status_ok) throw std::runtime_error("srtp_init failed");
     term_init();
-    static NullOutputShell silent(shell);
-    return null_output ? silent : shell;
+    static NullOutputAdapter silent(adapter);
+    return null_output ? silent : adapter;
 }
 
 // One owner's control connection, until it closes; then everything is released.
-void serve(Shell &shell, int in, int out, const std::function<void()> &disconnected = {}, const std::string &token = {}) {
+void serve(Adapter &adapter, int in, int out, const std::function<void()> &disconnected = {}, const std::string &token = {}) {
     audio_priority();
     std::vector<uint8_t> body;
     if (!token.empty()) {
@@ -101,7 +123,7 @@ void serve(Shell &shell, int in, int out, const std::function<void()> &disconnec
         std::lock_guard<std::mutex> lock(out_mutex);
         out_fd = out;
     }
-    Device device(shell);
+    Device device(adapter);
     // Publish bounded transport and playback counters to the Device without a
     // polling command. Snapshot on the packet thread; serialize outside it.
     std::atomic<bool> reporting{true};
@@ -148,7 +170,7 @@ void serve(Shell &shell, int in, int out, const std::function<void()> &disconnec
 }
 }  // namespace
 
-int run(Shell &shell, int argc, const char **argv) {
+int run(Adapter &adapter, int argc, const char **argv) {
     const char *crash_file = nullptr;
     bool null_output = false;
     for (int i = 1; i + 1 < argc; ++i) {
@@ -164,12 +186,12 @@ int run(Shell &shell, int argc, const char **argv) {
     DWORD parent_pid = 0;
     for (int i = 1; i + 1 < argc; ++i)
         if (!strcmp(argv[i], "--parent-pid")) parent_pid = std::stoul(argv[i + 1]);
-    // Outlive the shell and Engine destructors, and exception unwinding.
+    // Outlive the adapter and Engine destructors, and exception unwinding.
     static ProcessLifetime lifetime(parent_pid);
     // The port's pipes carry binary frames; text mode would rewrite bytes 0x0A/0x1A.
     _setmode(0, _O_BINARY), _setmode(1, _O_BINARY);
 #endif
-    Shell &instance = start_engine(shell, crash_file, null_output);
+    Adapter &instance = start_engine(adapter, crash_file, null_output);
 #if defined(_WIN32)
     serve(instance, 0, 1, [&] { lifetime.disconnect(); });
 #else
@@ -179,7 +201,7 @@ int run(Shell &shell, int argc, const char **argv) {
 }
 
 #if !defined(_WIN32)
-uint16_t serve_loopback(Shell &shell, const char *crash_file, const std::string &token) {
+uint16_t serve_loopback(Adapter &adapter, const char *crash_file, const std::string &token) {
     const int listener = ::socket(AF_INET, SOCK_STREAM, 0);
     sockaddr_in a{};
     a.sin_family = AF_INET, a.sin_addr.s_addr = htonl(INADDR_LOOPBACK), a.sin_port = 0;
@@ -187,7 +209,7 @@ uint16_t serve_loopback(Shell &shell, const char *crash_file, const std::string 
     if (listener < 0 || bind(listener, reinterpret_cast<sockaddr *>(&a), sizeof(a)) || listen(listener, 1) ||
         getsockname(listener, reinterpret_cast<sockaddr *>(&a), &size))
         throw std::runtime_error("engine control listener failed");
-    Shell &instance = start_engine(shell, crash_file);
+    Adapter &instance = start_engine(adapter, crash_file);
     std::thread([&instance, listener, token] {
         for (;;) {
             const int fd = accept(listener, nullptr, nullptr);

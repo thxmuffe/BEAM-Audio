@@ -7,7 +7,7 @@ json Engine::levels() {
     const uint64_t now = host_now_ns();
     // Read the OS knob independently of signal meters; it is a separate control.
     if (!knob_read_ns || now - knob_read_ns >= 1000000000)
-        knob = shell.output_knob(), output_details = shell.output_details(), knob_read_ns = now;
+        knob = adapter.output_knob(), output_details = adapter.output_details(), knob_read_ns = now;
     json level = nullptr;
     if (out_rate.load()) {
         if (auto measured = output_level.read(now); !measured.is_null()) {
@@ -16,7 +16,7 @@ json Engine::levels() {
             level["mix_gain_cdb"] = std::lround(2000.0 * std::log10(gain));
             // The limiter's deepest cut since the last read; 0 when it never acted.
             level["limit_cdb"] = std::lround(2000.0 * std::log10(output_limit.exchange(1.0f, std::memory_order_relaxed)));
-            if (const float peak = shell.endpoint_peak(); peak >= 0)
+            if (const float peak = adapter.endpoint_peak(); peak >= 0)
                 level["endpoint_peak_db"] = std::max(-96.0, std::round(2000 * std::log10(std::max(double(peak), 1e-6))) / 100);
             level["output_ms"] = output_lead_ns.load(std::memory_order_relaxed) / 1000000;
         }
@@ -37,7 +37,7 @@ json Engine::levels() {
         if (Sender *s = senders[i].load()) {
             auto level = s->microphone() ? capture_rings[i].input_level.read(now) : s->capture_level(now);
             if (s->microphone()) {
-                const float gain = shell.microphone_gain(inputs[i].load());
+                const float gain = adapter.microphone_gain(inputs[i].load());
                 if (gain >= 0 && gain <= 1) level["volume_pct"] = std::lround(100 * gain);
             }
             if (!level.is_null()) out[s->microphone() ? "microphone" : "broadcast"] = level;
@@ -83,7 +83,7 @@ json Engine::audio_counters() {
 }
 
 json Engine::status() {
-    json out = {{"engine_host", shell.host()}, {"clock_ready", clock.ready()}, {"playback_correction_ns", playback_correction()}, {"output_rate", out_rate.load()}, {"callbacks", callbacks.load()},
+    json out = {{"engine_host", adapter.host()}, {"clock_ready", clock.ready()}, {"playback_correction_ns", playback_correction()}, {"output_rate", out_rate.load()}, {"callbacks", callbacks.load()},
                 {"oversized_callbacks", oversized.load()}, {"speakers", json::array()}};
     on_packet_thread([&] { out["packet_worker"] = packet_worker_stats(); });
     for (auto &slot : receivers)

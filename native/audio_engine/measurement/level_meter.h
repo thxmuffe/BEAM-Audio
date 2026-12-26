@@ -5,7 +5,7 @@
 #include <cmath>
 #include <cstdint>
 
-#include "../engine/engine.h"
+#include "../engine/message.h"
 
 namespace ba {
 // One producer per signal. Publish peak, RMS and sample time together without

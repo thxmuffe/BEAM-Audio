@@ -1,0 +1,123 @@
+// Platform audio contract. Adapters implement Adapter and call the engine callbacks.
+#pragma once
+#include <cmath>
+#include <cstdint>
+#include <string>
+#include <vector>
+
+#include "../engine/message.h"
+
+// Real-time entry points for platform adapters. Interleaved stereo float32.
+// host_time_ns: when the first frame reaches the speaker (render) or was
+// captured (capture), on the host clock that ba::host_now_ns() reads.
+// Never allocate, lock or throw in these.
+extern "C" {
+void ba_engine_render(float *out, uint32_t frames, uint64_t host_time_ns);
+// slot: the capture the engine named in Adapter::start_capture (several at once).
+void ba_engine_capture(int slot, const float *in, uint32_t frames, uint64_t host_time_ns);
+// group: an extra output a measurement opened (Adapter::start_extra_output).
+void ba_engine_render_output(unsigned group, float *out, uint32_t frames, uint64_t host_time_ns);
+}
+
+namespace ba {
+enum class CaptureSource { system, mic, local };
+constexpr int MeasurementSlot = -2;  // private calibration input, never a Sender
+
+// OS notifications to the engine. These can block, never call from audio callbacks.
+void emit_volume_steps(int presses);
+void outputs_changed();
+void capture_output_changed();
+void audio_route_changed();
+void audio_interruption(bool ended);
+void audio_activation_failed(int64_t status);
+void audio_resume_failed(int64_t status);
+
+// Implemented by each platform adapter.
+uint64_t host_now_ns();
+struct Adapter {
+    virtual ~Adapter() = default;
+    virtual const char *host() const { return "program"; }
+    virtual const char *output_backend() const { return "device"; }
+    // Number of independently addressable inputs and outputs for local measurement.
+    virtual uint32_t device_channels(bool /*input*/) const { return 0; }
+    // Starts the selected output adapter; returns its sample rate.
+    virtual uint32_t start_output() = 0;
+    virtual void stop_output() = 0;
+    // source: "system" (OS output tap) or "mic". The engine itself serves
+    // "local" (local_input.h: the synth) without the adapter. Several
+    // captures run at once, each in its own slot. Returns the capture sample
+    // rate; frames arrive through ba_engine_capture(slot, ...).
+    virtual uint32_t start_capture(int slot, ba::CaptureSource source) = 0;
+    virtual void stop_capture(int slot) = 0;
+    // Session measurements may record several physical microphones. Extra
+    // captures use MeasurementSlot - index; each keeps its own hardware clock.
+    // Check routes without opening a microphone, including for speaker-only rounds.
+    virtual bool calibration_hardware() { return device_channels(true) && device_channels(false); }
+    virtual std::vector<std::string> inputs() { return {}; }
+    virtual uint32_t start_extra_capture(size_t /*index*/, int /*slot*/) { return 0; }
+    virtual uint32_t capture_channels(int /*slot*/) const { return device_channels(true); }
+    virtual json measurement_issues() const { return json::array(); }
+    // Every output a Session calibration may play through, the one
+    // start_output plays first. onboard: the Device's own speaker, next to
+    // its microphone. bluetooth: a Bluetooth speaker or headset. volume: its
+    // system volume knob, 0 to 1; negative when it cannot be read. Empty: only
+    // the running output, taken as onboard.
+    struct Output {
+        std::string name;
+        uint32_t channels;
+        bool onboard;
+        bool bluetooth = false;
+        float volume = -1;
+        std::string id = {};  // the OS's own, the same after a restart
+        bool hdmi = false;
+    };
+    virtual std::vector<Output> outputs() { return {}; }
+    // The speaker start_output opens: outputs()[i].id, or empty for the OS
+    // default. One that is not connected gives way to the default. The adapter
+    // emits outputs_changed when outputs come, go or the default moves; Erlang
+    // answers by choosing again, on the control thread.
+    virtual void choose_output(const std::string & /*id*/) {}
+    // The OS default speaker's ID, or empty when unknown (iOS). Not one this
+    // Device set itself for its capture (Windows).
+    virtual std::string default_output() { return {}; }
+    // The running output stopped, or start_output would now open another one.
+    virtual bool output_moved() { return false; }
+    // Moves the current output's system volume knob, 0 to 1, and returns where
+    // it is now; negative: it has none. iOS moves it a moment later, and only
+    // while the app is in front, so ask again until it matches.
+    virtual float set_output_volume(float) { return -1; }
+    // The system volume knob of the output playing now. volume: 0 to 1, negative
+    // when there is none. gain_db: what the OS says it does to the signal, NaN
+    // when it does not say (iOS). Control thread.
+    struct OutputKnob {
+        float volume = -1;
+        bool muted = false;
+        float gain_db = NAN;
+    };
+    virtual float microphone_gain(int) { return -1; }  // unavailable
+    virtual OutputKnob output_knob() { return {}; }
+    // Which output plays now, for diagnosis: name, kind ("virtual", "bluetooth",
+    // "hdmi", "speakers" or "other") and, where the OS tells, effects (the names of
+    // those on) and enhancements (whether they are allowed). A key left out is
+    // unknown. Null when nothing plays. Control thread.
+    virtual json output_details() { return nullptr; }
+    // The peak of everything all programs play on that output, 0 to 1, before
+    // its volume knob; negative when the OS does not tell. Control thread.
+    virtual float endpoint_peak() { return -1; }
+    // Opens outputs()[index] (index >= 1) for a measurement; its callback
+    // calls ba_engine_render_output(group, ...). Returns its sample rate, or
+    // 0 when the device cannot be opened for measurement.
+    virtual uint32_t start_extra_output(size_t /*index*/, unsigned /*group*/) { return 0; }
+    // Stops every extra output; returns after their last callback.
+    virtual void stop_extra_outputs() {}
+    // A adapter that plays one output at a time (iOS: one route): an extra
+    // output opens nothing; switch_output moves the running output to it.
+    virtual bool switches_outputs() const { return false; }
+    // How far this Device's own speakers are from its microphone, at most,
+    // in millimetres: a phone's sit closer than a laptop's.
+    virtual uint32_t onboard_reach_mm() { return 150; }
+    virtual void switch_output(unsigned /*group*/) {}
+    // direction: "previous", "next" or "playpause".
+    virtual json playback_step(const std::string &) { return {{"status", "unsupported"}}; }
+};
+}  // namespace ba

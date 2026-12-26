@@ -1,4 +1,4 @@
-// Windows shell: WASAPI shared mode. Normal audio uses the chosen output, or the default endpoints;
+// Windows adapter: WASAPI shared mode. Normal audio uses the chosen output, or the default endpoints;
 // Session calibration enumerates all active outputs and microphones. Each
 // endpoint retains its own sample clock and QPC timestamps. A failed extra
 // endpoint is reported by name without preventing attempts on the others.
@@ -34,20 +34,12 @@
 #include <thread>
 #include <vector>
 
-#include "../../engine/common.h"
 #include "../../engine/engine.h"
+#include "../shared/host_clock.h"
 #include "output_route.h"
+#include "volume_watch.h"
 
 namespace {
-uint64_t qpc_frequency() {
-    static const uint64_t frequency = [] {
-        LARGE_INTEGER f;
-        QueryPerformanceFrequency(&f);
-        return uint64_t(f.QuadPart);
-    }();
-    return frequency;
-}
-
 void check(HRESULT hr, const char *what) {
     if (FAILED(hr)) {
         char text[160];
@@ -246,8 +238,8 @@ uint32_t open_default(EDataFlow flow, Com<IAudioClient> &client, std::wstring *i
 // Tells Erlang when outputs come, go or the default moves; the control thread
 // then looks for itself. Windows calls this on its own threads.
 struct OutputWatch final : IMMNotificationClient {
-    static HRESULT changed() { return ba::emit({{"event", "outputs_changed"}}), S_OK; }
-    ULONG STDMETHODCALLTYPE AddRef() override { return 1; }  // lives as long as the shell
+    static HRESULT changed() { return ba::outputs_changed(), S_OK; }
+    ULONG STDMETHODCALLTYPE AddRef() override { return 1; }  // lives as long as the adapter
     ULONG STDMETHODCALLTYPE Release() override { return 1; }
     HRESULT STDMETHODCALLTYPE QueryInterface(REFIID id, void **out) override {
         const bool known = IsEqualIID(id, __uuidof(IUnknown)) || IsEqualIID(id, __uuidof(IMMNotificationClient));
@@ -261,50 +253,6 @@ struct OutputWatch final : IMMNotificationClient {
     HRESULT STDMETHODCALLTYPE OnDeviceAdded(LPCWSTR) override { return S_OK; }  // its state follows
     HRESULT STDMETHODCALLTYPE OnDeviceRemoved(LPCWSTR) override { return changed(); }
     HRESULT STDMETHODCALLTYPE OnPropertyValueChanged(LPCWSTR, const PROPERTYKEY) override { return S_OK; }
-};
-
-// Follow volume changes, not levels: each volume key press on this computer is
-// one step of the Session's volume (ba_session_volume), also when Windows is
-// already at 0 or 100, where its own knob no longer moves. The keys still move
-// Windows' volume as usual. One engine per Windows session watches them, so
-// two Devices on one computer count a press once.
-class VolumeKeys {
-    std::atomic<bool> stop_{false};
-    std::atomic<DWORD> thread_id_{0};
-    std::thread thread_;
-    static LRESULT CALLBACK pressed(int code, WPARAM message, LPARAM data) {
-        if (code == HC_ACTION && (message == WM_KEYDOWN || message == WM_SYSKEYDOWN)) {
-            const DWORD key = reinterpret_cast<const KBDLLHOOKSTRUCT *>(data)->vkCode;
-            if (key == VK_VOLUME_UP || key == VK_VOLUME_DOWN)
-                ba::emit({{"event", "volume_key"}, {"step", key == VK_VOLUME_UP ? 1 : -1}});
-        }
-        return CallNextHookEx(nullptr, code, message, data);
-    }
-    void watch() {
-        HANDLE mutex = CreateMutexW(nullptr, FALSE, L"Local\\BEAMAudio.VolumeKeys");
-        if (!mutex) return;
-        // Another engine may hold the keys; take them over when it ends.
-        for (;;) {
-            const DWORD got = WaitForSingleObject(mutex, 1000);
-            if (stop_) { if (got == WAIT_OBJECT_0 || got == WAIT_ABANDONED) ReleaseMutex(mutex); CloseHandle(mutex); return; }
-            if (got == WAIT_OBJECT_0 || got == WAIT_ABANDONED) break;
-        }
-        MSG message;
-        PeekMessageW(&message, nullptr, WM_USER, WM_USER, PM_NOREMOVE);  // this thread's queue, for WM_QUIT
-        thread_id_ = GetCurrentThreadId();
-        HHOOK hook = stop_ ? nullptr : SetWindowsHookExW(WH_KEYBOARD_LL, pressed, GetModuleHandleW(nullptr), 0);
-        if (hook) while (!stop_ && GetMessageW(&message, nullptr, 0, 0) > 0) {}
-        if (hook) UnhookWindowsHookEx(hook);
-        ReleaseMutex(mutex);
-        CloseHandle(mutex);
-    }
-  public:
-    VolumeKeys() : thread_([this] { watch(); }) {}
-    ~VolumeKeys() {
-        stop_ = true;
-        if (const DWORD id = thread_id_) PostThreadMessageW(id, WM_QUIT, 0, 0);
-        if (thread_.joinable()) thread_.join();
-    }
 };
 
 // One running capture: microphone or system audio. Several run
@@ -455,14 +403,14 @@ struct Playback {
 
 };
 
-class WindowsShell final : public ba::Shell {
+class WindowsAdapter final : public ba::Adapter {
     Playback output_;
     std::vector<std::unique_ptr<Playback>> extras_;
     std::vector<Endpoint> outputs_, inputs_;
     ba::json issues_ = ba::json::array();
     std::map<int, std::unique_ptr<Capture>> captures_;
     OutputWatch watch_;
-    VolumeKeys keys_;
+    VolumeWatch volume_watch_;
     std::wstring chosen_;  // an endpoint ID, or empty: the default output
     bool rerouting_ = false;
 
@@ -507,11 +455,11 @@ class WindowsShell final : public ba::Shell {
     }
 
    public:
-    WindowsShell() {
+    WindowsAdapter() {
         check(CoInitializeEx(nullptr, COINIT_MULTITHREADED), "initialize COM");
         check(enumerator()->RegisterEndpointNotificationCallback(&watch_), "watch audio outputs");
     }
-    ~WindowsShell() override {
+    ~WindowsAdapter() override {
         enumerator()->UnregisterEndpointNotificationCallback(&watch_);
         stop_extra_outputs();
         stop_output();
@@ -528,7 +476,7 @@ class WindowsShell final : public ba::Shell {
         const bool routed = std::any_of(captures_.begin(), captures_.end(), [](const auto &c) { return bool(c.second->route); });
         if (routed && !rerouting_ && !list.empty() && !virtual_cable(list.front())) {
             rerouting_ = true;
-            ba::emit({{"event", "capture_output_changed"}});
+            ba::capture_output_changed();
         }
     }
     std::string default_output() override { return utf8(system_output(endpoints(eRender)).c_str()); }
@@ -693,15 +641,10 @@ class WindowsShell final : public ba::Shell {
 };
 }  // namespace
 
-uint64_t ba::host_now_ns() {
-    LARGE_INTEGER now;
-    QueryPerformanceCounter(&now);
-    const uint64_t ticks = uint64_t(now.QuadPart), f = qpc_frequency();
-    return ticks / f * 1000000000ull + ticks % f * 1000000000ull / f;
-}
+uint64_t ba::host_now_ns() { return platform_now_ns(); }
 
 int main(int argc, const char **argv) {
     if (argc == 2 && std::string(argv[1]) == "--system-audio-route") return route_guardian();
-    WindowsShell shell;
-    return ba::run(shell, argc, argv);
+    WindowsAdapter adapter;
+    return ba::run(adapter, argc, argv);
 }

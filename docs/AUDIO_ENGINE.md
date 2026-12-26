@@ -23,7 +23,7 @@ C++ engine (native/audio_engine)            one codebase, all platforms
   mixing · DSP · counters
         │  two C functions, in-process
         ▼
-Platform shell (native/audio_engine/adapters/<platform>)
+Platform adapter (native/audio_engine/adapters/<platform>)
   permissions, audio session, device callbacks, system capture
         │
 OS audio (Core Audio, WASAPI, AAudio/Oboe, PipeWire)
@@ -145,7 +145,7 @@ output's volume knob (`volume_pct`, `muted`) and, where the OS gives it, its gai
 output in use (`output`: name, kind and, on Windows, its effects) and its delay.
 A `virtual` output gives only the percentage, since its driver may not follow the
 knob. About once a second the reply has the machine's load and the engine's media
-bytes (`machine`, read in `adapters/machine_load.h`), for the Device's own history.
+bytes (`machine`, read in `adapters/shared/machine_load.h`), for the Device's own history.
 
 `audio_streams` includes each received stream's `volume` (0–1) so a
 source-volume jump can be distinguished from output routing or mixer gain.
@@ -155,12 +155,12 @@ overhead, but a 24-bit stereo FLAC block that does not compress (noise) is
 nearly raw: 192 frames is about 1.2 kB with headers, at the limit of a safe
 datagram size through TURN and tunnels. Larger fixed blocks would fragment.
 
-### Platform shell: owns the OS
+### Platform adapter: owns the OS
 
 Permissions, audio session (iOS `AVAudioSession`, interruptions, route changes,
 background), opening the device and running its real-time callback, and
 platform-specific sources (Mac process tap, Windows loopback). Swift may manage
-the session; real-time callbacks are C/Objective-C++. The shell calls the
+the session; real-time callbacks are C/Objective-C++. The adapter calls the
 engine in-process:
 
 ```cpp
@@ -172,7 +172,7 @@ The host timestamp comes from the OS callback (Core Audio `mHostTime`, WASAPI
 `IAudioClock`, AAudio timestamps), which is why device I/O stays native rather
 than behind a portable audio library.
 
-| Platform | Device API | Shell language |
+| Platform | Device API | Adapter language |
 | --- | --- | --- |
 | macOS | Core Audio (AudioUnit, process tap) | Objective-C++ |
 | iOS | Core Audio (AudioUnit), `AVAudioSession` | Objective-C++ + Swift |
@@ -184,7 +184,9 @@ than behind a portable audio library.
 
 | File | Role |
 | --- | --- |
-| `engine/engine.h` | API for shells: `Shell` interface, `ba_engine_render`, `ba_engine_capture` |
+| `engine/engine.h` | startup via `run` or `serve_loopback` |
+| `adapters/adapter.h` | `Adapter` interface and real-time callbacks |
+| `diagnostics/crash.h` | crash handlers and command history |
 | `engine/engine.cpp` | Session lifetime and real-time callbacks |
 | `engine/device.h`, `engine/session.h` | Device and per-Session state |
 | `engine/inputs.cpp`, `speaker/output.cpp` | input and speaker lifecycle |
@@ -202,7 +204,7 @@ than behind a portable audio library.
 | `bridge/term.*` | Erlang external term format via OTP's `ei` |
 | `diagnostics/crash.cpp` | crash reports (cpptrace) |
 
-The macOS shell is `native/audio_engine/adapters/macOS/engine_shell.mm`; the Erlang owner
+The macOS adapter is `native/audio_engine/adapters/macOS/adapter.mm`; the Erlang owner
 is `src/audio/engine/ba_audio_engine.erl`. Build with
 `scripts/platforms/macOS/build-engine.sh` (pinned libraries via
 `prepare-engine-deps.py`).
@@ -214,8 +216,8 @@ packets continue on one route, and that the held connection can resume without
 reconnecting. The test drives the sender's routes locally; neighbour forwarding
 and addressed Session control are outside this test.
 
-The macOS, iOS and Windows shells are implemented
-(`adapters/Windows/engine_shell.cpp`: WASAPI shared mode, event driven, stereo
+The macOS, iOS and Windows adapters are implemented
+(`adapters/Windows/adapter.cpp`: WASAPI shared mode, event driven, stereo
 float32 at the device rate with WASAPI converting the channel layout; output
 time from `IAudioClock`, capture time from each packet's QPC position; system
 audio from a separately installed VB-CABLE virtual endpoint, with physical
@@ -223,8 +225,8 @@ playback kept outside that capture). Windows ON AIR temporarily routes default
 playback into the virtual sink; an independent helper owns and restores those
 defaults when capture ends or the engine exits. The existing Session receive
 buffer plays the source locally at the same Response time as other listeners.
-Android and a Linux hardware-audio backend are not implemented. `adapters/Linux/engine_shell.cpp` is a
-no-sound-device shell for lab VMs: output is rendered on a timer and discarded, it has no
+Android and a Linux hardware-audio backend are not implemented. `adapters/Linux/adapter.cpp` is a
+no-sound-device adapter for lab VMs: output is rendered on a timer and discarded, it has no
 capture of its own (the synth feeds the engine's local input), and ICE, SRTP, clock and meters run as everywhere else. Build it with
 `scripts/platforms/Linux/build-engine.sh` (used by the Azure lab; no new Linux build was run during cleanup).
 
@@ -282,7 +284,7 @@ engines can therefore coexist without colliding over a global ETS name.
 ## Crash reporting
 
 - The engine installs handlers for fatal signals and `std::terminate` (Windows
-  unhandled exceptions with the Windows shell). Each writes a report: reason,
+  unhandled exceptions with the Windows adapter). Each writes a report: reason,
   symbolized stack trace with file:line (cpptrace, template arguments pruned),
   and the last eight commands with SRTP keys redacted. Symbolizing inside a
   signal handler is best effort.
@@ -301,7 +303,7 @@ Read crash reports in Session chat. The CLI monitor does not archive chat.
 
 | Requirement | How |
 | --- | --- |
-| All platforms | one C++ engine; small native shell per platform |
+| All platforms | one C++ engine; small native adapter per platform |
 | Wi-Fi ↔ mobile data | ICE restart on address change; mobile-data failure under investigation, detailed ICE checks needed before deciding whether TURN is necessary |
 | Fast networks | one packet thread, batched receive, lock-free handoff to the callback; no Erlang in the packet path |
 | Our choice of parts | codec, encryption, recovery, resampler and DSP sit behind internal function boundaries; no plugin system until needed |

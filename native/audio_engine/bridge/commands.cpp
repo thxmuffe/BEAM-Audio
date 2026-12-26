@@ -1,8 +1,27 @@
+#include "../engine/device.h"
 #include "../engine/session.h"
 #include <cstdlib>
 #include <fstream>
 
 namespace ba {
+json Device::command(uint64_t context, const json &c) {
+    const std::string op = c.at("op");
+    if (op == "choose_output") {  // the Device's, not one Session's
+        io.adapter.choose_output(c.at("output").get<std::string>());
+        follow_output();
+        return {{"default", io.adapter.default_output()}};
+    }
+    auto &slot = session_slot(context, op == "hello", op == "local_open" || op == "speaker_open");
+    if (op == "close_context") {
+        close(slot);
+        return json::object();
+    }
+    json reply = slot.load()->command(c);
+    // The output may have changed during the round, which kept it.
+    if (op == "local_stop") try { follow_output(); } catch (const std::runtime_error &) { outputs_changed(); }
+    return reply;
+}
+
 // Each area answers its own ops; an op no area knows is an error. A
 // measurement owns the output, so no stream may start while one runs.
 json Engine::command(const json &c) {
@@ -34,7 +53,7 @@ json Engine::clock_command(const std::string &op, const json &c) {
         });
         return {{"fraction", fraction}, {"packet_wait_experiment", packet_wait_experiment.load()}, {"packet_batch_ms", batch}};
     }
-    if (op == "hello") return {{"version", 1}, {"codec", "flac"}, {"block_frames", Block}, {"bits", Bits}, {"output_backend", shell.output_backend()}, {"engine_host", shell.host()}};
+    if (op == "hello") return {{"version", 1}, {"codec", "flac"}, {"block_frames", Block}, {"bits", Bits}, {"output_backend", adapter.output_backend()}, {"engine_host", adapter.host()}};
     if (op == "clock") {
         const uint64_t now = host_now_ns();
         int64_t session = 0;
@@ -77,26 +96,26 @@ json Engine::clock_command(const std::string &op, const json &c) {
 json Engine::measurement_command(const std::string &op, const json &c) {
     if (op == "local_open" || op == "speaker_open") {
         if (measurement.open || recorder.recording()) fail("another measurement or recording is active");
-        return measurement.start(shell, out_rate.load(), c.value("all_outputs", false), op != "speaker_open");
+        return measurement.start(adapter, out_rate.load(), c.value("all_outputs", false), op != "speaker_open");
     }
     if (op == "audio_devices") {
         json outputs = json::array();
-        const auto inputs = shell.inputs();
-        for (const auto &output : shell.outputs())
+        const auto inputs = adapter.inputs();
+        for (const auto &output : adapter.outputs())
             outputs.push_back({{"name", output.name}, {"channels", output.channels}, {"onboard", output.onboard},
                                {"bluetooth", output.bluetooth}, {"hdmi", output.hdmi}, {"id", output.id}});
-        return {{"inputs", inputs}, {"outputs", outputs}, {"backend", shell.output_backend()}};
+        return {{"inputs", inputs}, {"outputs", outputs}, {"backend", adapter.output_backend()}};
     }
-    if (op == "output_volume") return {{"volume", shell.set_output_volume(std::clamp(c.at("volume").get<float>(), 0.f, 1.f))}};
+    if (op == "output_volume") return {{"volume", adapter.set_output_volume(std::clamp(c.at("volume").get<float>(), 0.f, 1.f))}};
     if (op == "local_result") return measurement.result();
     if (op == "local_play") return measurement.play(c);
-    if (op == "local_switch") return measurement.switch_output(shell);
+    if (op == "local_switch") return measurement.switch_output(adapter);
     if (op == "local_stop") {
         // A listener may have left while the sweep owned the output.
         // Re-opening a kept output must not lose the recording.
         const auto rehold = [this] { try { hold_output(output_held, output_kept); } catch (...) {} };
         try {
-            auto result = measurement.stop(shell);
+            auto result = measurement.stop(adapter);
             rehold();
             return result;
         } catch (...) {
@@ -131,7 +150,7 @@ json Engine::stream_command(const std::string &op, const json &c) {
     if (op == "playback_step") {
         const std::string direction = c.at("direction");
         if (direction != "next" && direction != "previous" && direction != "playpause") fail("invalid playback direction");
-        return shell.playback_step(direction);
+        return adapter.playback_step(direction);
     }
     if (op == "capture_index") {
         Sender *s = find_sender(c.at("ssrc"));
@@ -190,7 +209,7 @@ json Engine::diagnostics_command(const std::string &op, const json &c) {
         return result;
     }
     if (op == "stream_stats") {
-        json out = {{"engine_host", shell.host()}, {"speakers", json::array()}, {"captures", json::array()},
+        json out = {{"engine_host", adapter.host()}, {"speakers", json::array()}, {"captures", json::array()},
                     {"output_rate", out_rate.load()}, {"output_kept", output_kept}};
         on_packet_thread([&] {
             out["packet_worker"] = packet_worker_stats();

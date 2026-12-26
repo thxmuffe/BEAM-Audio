@@ -1,5 +1,5 @@
 // Capture: one local source (system audio, microphone, the synth) sent as one
-// stream at the capture device's own rate. The shell's callback fills a
+// stream at the capture device's own rate. The adapter's callback fills a
 // lock-free ring; the packet thread encodes FLAC blocks and sends SRTP packets
 // on the ICE connections Erlang routes it to. Samples are never converted
 // here: the sender follows its device clock on the Session timeline and
@@ -16,7 +16,7 @@
 #include <memory>
 #include <vector>
 
-#include "../engine/engine.h"
+#include "../adapters/adapter.h"
 #include "ice.h"
 #include "../measurement/level_meter.h"
 #include "recovery.h"

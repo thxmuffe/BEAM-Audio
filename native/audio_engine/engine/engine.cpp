@@ -17,7 +17,7 @@ void audio_priority() {
 #endif
 }
 
-Engine::Engine(DeviceIO &io, uint64_t context) : device(io), shell(io.shell) {
+Engine::Engine(DeviceIO &io, uint64_t context) : device(io), adapter(io.adapter) {
     for (auto &input : inputs) input.store(-1);
     ice.context = context;
     packet_thread = std::thread([this] {
@@ -38,7 +38,7 @@ Engine::~Engine() {
 // The owner is gone: release devices and streams; the next owner starts clean.
 void Engine::reset() {
     if (measurement.open) {
-        try { measurement.stop(shell); } catch (const CommandError &) {}  // no owner for an incomplete result
+        try { measurement.stop(adapter); } catch (const CommandError &) {}  // no owner for an incomplete result
     }
     if (recorder.recording()) record_stop();
     output_held = false;
@@ -77,13 +77,7 @@ void Device::close(std::atomic<Engine *> &slot) {
     delete session;
 }
 
-json Device::command(uint64_t context, const json &c) {
-    const std::string op = c.at("op");
-    if (op == "choose_output") {  // the Device's, not one Session's
-        io.shell.choose_output(c.at("output").get<std::string>());
-        follow_output();
-        return {{"default", io.shell.default_output()}};
-    }
+std::atomic<Engine *> &Device::session_slot(uint64_t context, bool opening, bool exclusive) {
     std::atomic<Engine *> *free_slot = nullptr;
     std::atomic<Engine *> *found = nullptr;
     unsigned count = 0;
@@ -91,24 +85,17 @@ json Device::command(uint64_t context, const json &c) {
         if (auto *session = slot.load()) {
             ++count;
             if (session->ice.context == context) found = &slot;
-            else if (session->measurement.open && op == "hello") fail("local measurement in progress");
+            else if (session->measurement.open && opening) fail("local measurement in progress");
         } else if (!free_slot) free_slot = &slot;
     }
     if (!found) {
-        if (op != "hello") fail("unknown audio context");
+        if (!opening) fail("unknown audio context");
         if (!free_slot) fail("too many active audio Sessions");
         free_slot->store(new Engine(io, context));
         found = free_slot;
     }
-    if (op == "close_context") {
-        close(*found);
-        return json::object();
-    }
-    if ((op == "local_open" || op == "speaker_open") && count > 1) fail("local measurement requires exclusive audio");
-    json reply = found->load()->command(c);
-    // The output may have changed during the round, which kept it.
-    if (op == "local_stop") try { follow_output(); } catch (const std::runtime_error &) { emit({{"event", "outputs_changed"}}); }
-    return reply;
+    if (exclusive && count > 1) fail("local measurement requires exclusive audio");
+    return *found;
 }
 
 void Device::follow_output() {

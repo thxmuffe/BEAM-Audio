@@ -12,7 +12,7 @@
 -define(SWEEP,4000).
 
 %% An Inspector plays nothing, and a null output only pretends to. The Linux
-%% engine has no other output (adapters/Linux/engine_shell.cpp).
+%% engine has no other output (adapters/Linux/adapter.cpp).
 can_play() -> can_play(os:type(),application:get_env(ba_device,session_observer,false),ba_settings:app(audio_output,device)).
 can_play({unix,linux},_,_) -> false;
 can_play(_,Observer,Output) -> not Observer andalso Output=/=null.

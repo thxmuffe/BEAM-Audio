@@ -23,7 +23,7 @@ uint64_t host_now_ns() {
 }
 }
 namespace {
-struct TestShell : ba::Shell {
+struct TestAdapter : ba::Adapter {
     const char *host() const override { return "test-extension"; }
     std::atomic<int> outputs{0}, inputs{0};
     uint32_t start_output() override { ++outputs; return 48000; }
@@ -59,7 +59,7 @@ ba::json control_exchange(int fd, const ba::json &command) {
         if (reply.contains("id") && reply.at("id") == command.at("id")) return reply;
     }
 }
-void two_sessions(int fd, TestShell &shell, int leaving) {
+void two_sessions(int fd, TestAdapter &adapter, int leaving) {
     auto call = [&](int context, ba::json command) {
         command["context"] = context;
         command["id"] = 7;  // controllers number their calls independently
@@ -103,7 +103,7 @@ void two_sessions(int fd, TestShell &shell, int leaving) {
         check(stats.at("captures").at(0).at("frames") == frames, "unexpected mic frame count");
         check(stats.at("speakers").size() == 1 && stats.at("captures").size() == 1, "wrong stream count");
         check(stats.at("speakers").at(0).at("delay_ms") == (id == 1 ? 150 : 3000), "wrong delay");
-        check(shell.outputs == 1 && shell.inputs == 1, "expected one shared input and output");
+        check(adapter.outputs == 1 && adapter.inputs == 1, "expected one shared input and output");
     };
     feed();
     verify(1, 192);
@@ -114,7 +114,7 @@ void two_sessions(int fd, TestShell &shell, int leaving) {
     verify(3 - leaving, 384);
     call(3 - leaving, {{"op","output_correction"}, {"ns",0}});
     call(3 - leaving, {{"op","close_context"}});
-    check(shell.outputs == 0 && shell.inputs == 0, "last owner did not release hardware");
+    check(adapter.outputs == 0 && adapter.inputs == 0, "last owner did not release hardware");
 }
 int connect(uint16_t port) {
     int fd = socket(AF_INET, SOCK_STREAM, 0);
@@ -137,9 +137,9 @@ void rejected(uint16_t port, const ba::json &command) {
 int main() {
     try {
         std::signal(SIGPIPE, SIG_IGN);
-        TestShell shell;
+        TestAdapter adapter;
         const std::string token(64, 'a');
-        const uint16_t port = ba::serve_loopback(shell, nullptr, token);
+        const uint16_t port = ba::serve_loopback(adapter, nullptr, token);
         rejected(port, {{"id", 1}, {"op", "hello"}, {"token", "wrong"}});
         rejected(port, {{"id", 2}, {"op", "recovery_config"}, {"fraction", 0.9}, {"token", token}});
         int fd = connect(port);
@@ -158,8 +158,8 @@ int main() {
             auto reply = control_exchange(fd, {{"id", id++}, {"op", "recovery_config"}, {"fraction", fraction}});
             check(reply.at("event") == "error", "invalid fraction accepted");
         }
-        two_sessions(fd, shell, 1);
-        two_sessions(fd, shell, 2);
+        two_sessions(fd, adapter, 1);
+        two_sessions(fd, adapter, 2);
         close(fd);
         // A new connection can authenticate after the old owner disconnects.
         fd = connect(port);

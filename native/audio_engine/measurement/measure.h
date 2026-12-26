@@ -16,7 +16,7 @@
 #include <intrin.h>
 #endif
 
-#include "../engine/engine.h"
+#include "../engine/message.h"
 
 namespace ba {
 struct MeasureCounts {

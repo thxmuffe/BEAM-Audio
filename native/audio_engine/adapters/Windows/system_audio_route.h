@@ -1,4 +1,4 @@
-// Included inside engine_shell.cpp's Windows namespace. A separate copy of the
+// Included inside adapter.cpp's Windows namespace. A separate copy of the
 // executable owns the route and restores it when the engine's pipe closes,
 // including engine crashes. It breaks out of the app's kill-on-close job.
 struct RouteOutput {

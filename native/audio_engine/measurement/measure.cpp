@@ -1,5 +1,6 @@
 #include "measure.h"
-#include "../adapters/iOS/ba_feed.h"
+#include "../adapters/adapter.h"
+#include "ba_feed.h"
 
 // Measurement cpp helper entry points for platform sources (see measure.h).
 extern "C" void ba_measure_buffer(int kind, uint32_t frames) {

@@ -1,10 +1,38 @@
 # Current implementation and validation
 
+## Platform adapters
+
+Moved reusable OS helpers to `adapters/shared/`. Volume observers stay
+platform-specific. The bridge now encodes volume, route and interruption
+notifications. Apple adapters share audio unit setup and disposal.
+Volume key tests passed. Syntax checks covered the bridge, synth, room fixture,
+macOS, both iOS host modes and the Linux adapter source on macOS.
+No Windows or Linux build, full app link or hardware test for these changes.
+
+## Native clock and null output
+
+The synth and platform adapters share `adapters/shared/host_clock.h`. Tests can still
+supply their own clock. Linux and the test adapter share the null output timer.
+A macOS component check exercised both direct and wrapped null output.
+Syntax checks passed for the synth, control bridge, macOS and iOS adapters
+and the Linux adapter source on macOS. Linux and Windows builds remain unchecked.
+
+## Native audio interfaces
+
+The C++ hardware interface is now `Adapter` in `adapters/adapter.h` (formerly
+`Shell`). Device and Session commands share `bridge/commands.cpp`. Erlang
+commands are unchanged. Apple adapters share clock conversion and PCM format
+setup. Capture startup failures and normal stops share teardown.
+
+The macOS control test passed. Syntax checks covered macOS, iOS including
+the broadcast host, and the calibration fixture. No Windows or Linux builds
+or hardware tests.
+
 ## Native audio layout
 
 Split command handling, transport, diagnostics, input and output management
 and measurement out of `engine.cpp`. Session lifetime and real-time callbacks
-stay together under the same read guard. The public API is unchanged.
+stay together under the same read guard. The split preserved the public API.
 The macOS native control test passed after the split. Other platforms and
 hardware playback remain untested.
 
@@ -682,7 +710,7 @@ Two live graphs covered 78 Devices. All advanced playback callbacks and packets 
   of them, and BEAM Audio's own traffic: audio and gossip, in and out. It stays in
   the Device's local history until a report asks for it.
 - The Session report draws them on the same time axis as the Response time.
-- The engine reads the OS (`adapters/machine_load.h`) and counts media bytes;
+- The engine reads the OS (`adapters/shared/machine_load.h`) and counts media bytes;
   `ba_machine_load` adds the runtime's and gossip's own counters. Rates start from
   the second reading, and a counter that starts over leaves a gap.
 - Traffic leaves out IP, ICE and TURN overhead. On iOS the engine and the runtime
@@ -789,7 +817,7 @@ Two live graphs covered 78 Devices. All advanced playback callbacks and packets 
 
 - The Speaker meter is read before the OS applies the output's volume, so it did
   not say how loud a Device plays. The engine now reads the knob once a second
-  (`Shell::output_knob`) and `levels` tell its percentage, mute and decibels.
+  (`Adapter::output_knob`) and `levels` tell its percentage, mute and decibels.
 - The Monitor has Vol and Output columns; level history and the Session report
   have both. iOS gives no decibels, so an iPhone's Output is unknown.
 - Collected graphs carry the new fields and older builds refuse them: update
