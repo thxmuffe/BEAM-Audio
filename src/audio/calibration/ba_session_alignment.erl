@@ -2,9 +2,14 @@
 %% beside the hardware's own correction. It is kept with the Session's
 %% invitation ID, because a tab ID can change on rejoin. What a calibration
 %% round measured is not its concern: anything that knows the delay sets it.
+%%
+%% Each output has its own: a Bluetooth speaker plays later than the built-in
+%% one. The engine tells which output plays, and its delay applies at once. The
+%% delays belong to the Session because a round measures them against its median
+%% Device. An output without one plays with what the OS reports.
 -module(ba_session_alignment).
 -behaviour(gen_server).
--export([start_link/0,set/2,ms/0,settings/0]).
+-export([start_link/0,set/2,output/2,ms/0,settings/0]).
 -export([init/1,handle_call/3,handle_cast/2,handle_info/2]).
 %% Until 2026-12-25 the delay was saved among a round's results. Reading that
 %% record needs its atoms, and the module that wrote it may not be loaded yet.
@@ -14,47 +19,66 @@
 
 start_link() -> gen_server:start_link(ba_session_scope:registration(?MODULE),?MODULE,[],[]).
 
-%% Ms is all that this Device should correct by; what the hardware correction
-%% already does is subtracted here, once. Round tells where it came from.
-%% Returns what was corrected before.
--spec set(number(),binary()) -> number().
-set(Ms,Round) -> gen_server:call(ba_session_scope:ref(?MODULE),{set,Ms,Round}).
+-type output() :: #{id := binary() | unknown,name := binary()}.
+%% Ms is all that this Device should correct by on that output (unknown: the
+%% one playing); what the hardware correction already does is subtracted here,
+%% once. Round tells where it came from. Other outputs keep theirs.
+-spec set([{output(),number()}],binary()) -> ok.
+set(Delays,Round) -> gen_server:call(ba_session_scope:ref(?MODULE),{set,Delays,Round}).
+
+%% The output this Device plays on now, for every open Session.
+-spec output(binary(),binary()) -> ok.
+output(Id,Name) -> [gen_server:cast(Pid,{output,Id,Name}) || Pid <- ba_session_scope:all(?MODULE)],ok.
 
 ms() -> ba_published_state:get(?MODULE,[ms],0).
 settings() ->
     Hardware=ba_audio_engine:output_correction_ms(),
     Relative=ms(),
     #{ms => Hardware+Relative,hardware_ms => Hardware,alignment_ms => Relative,
-      round => ba_published_state:get(?MODULE,[round],null)}.
+      round => ba_published_state:get(?MODULE,[round],null),
+      outputs => [O#{ms := Hardware+Ms} || #{ms := Ms}=O <- ba_published_state:get(?MODULE,[outputs],[])]}.
 
 init([]) ->
     _=ba_published_state:open(?MODULE),
     S=case ba_session:published_status() of
         #{session := Session,id := Self} -> load(Session,Self);
-        _ -> #{ms => 0,round => null}
+        _ -> #{output => unknown,outputs => #{}}
     end,
     activate(S),
     {ok,S}.
 
-handle_call({set,Ms,Round},_,S) ->
-    #{ms := Before,hardware_ms := Hardware}=settings(),
-    Next=S#{ms := Ms-Hardware,round := Round},
-    _=save(Next),
-    activate(Next),
-    {reply,Before,Next};
+handle_call({set,Delays,Round},_,#{output := Now,outputs := Old}=S) ->
+    Hardware=ba_audio_engine:output_correction_ms(),
+    New=#{case Id of unknown -> Now; _ -> Id end => #{name => Name,ms => Ms-Hardware,round => Round}
+          || {#{id := Id,name := Name},Ms} <- Delays},
+    {reply,ok,change(S#{outputs := maps:merge(Old,New)},S)};
 handle_call(_,_,S) -> {reply,{error,unsupported},S}.
+%% The delay saved before outputs had their own is taken to be of the first one seen.
+handle_cast({output,Id,Name},#{output := unknown,outputs := #{unknown := Delay}=Outputs}=S) ->
+    {noreply,change(S#{output := Id,outputs := maps:merge(#{Id => Delay#{name := Name}},maps:remove(unknown,Outputs))},S)};
+handle_cast({output,Id,Name},#{output := Old,outputs := Outputs}=S) when Id=/=Old ->
+    [ba_chat:notice(calibration,maps:get(device,S,<<>>),
+        <<"is now playing on ",Name/binary,", which is not calibrated in this Session, so it may be out of sync. Run /calibrate.">>,info)
+     || map_size(Outputs)>0,not is_map_key(Id,Outputs)],
+    {noreply,change(S#{output := Id},S)};
 handle_cast(_,S) -> {noreply,S}.
 handle_info(_,S) -> {noreply,S}.
 
+change(S,S) -> S;
+change(Next,_) -> _=save(Next),activate(Next),Next.
+
 load(Session,Self) ->
-    Empty=#{session => Session,device => Self,ms => 0,round => null},
+    Empty=#{session => Session,device => Self,output => unknown,outputs => #{}},
+    One=fun(Ms,Round) -> Empty#{outputs := #{unknown => #{name => <<>>,ms => Ms,round => Round}}} end,
     case ba_saved_sessions:load_profile(Session,session_alignment) of
-        #{session := Session,device := Self,ms := _,round := _}=Saved -> Saved;
+        #{session := Session,device := Self,output := _,outputs := _}=Saved -> Saved;
+        %% Until 2026-12-26 there was one delay, whichever output it was measured on.
+        #{session := Session,device := Self,ms := Ms,round := Round} -> One(Ms,Round);
         _ ->
             true=lists:all(fun is_atom/1,?OLD_ATOMS),
             case ba_saved_sessions:load_profile(Session,session_audio) of
                 #{session := Session,device := Self,alignment := Ms}=Old ->
-                    Moved=Empty#{ms := Ms,round := old_round(Old)},
+                    Moved=One(Ms,old_round(Old)),
                     _=save(Moved),
                     Moved;
                 _ -> Empty
@@ -68,8 +92,10 @@ old_round(_) -> null.
 save(#{session := Session}=S) -> ba_saved_sessions:save_profile(Session,session_alignment,S);
 save(_) -> ok.
 
-activate(#{ms := Ms,round := Round}) ->
-    ok=ba_published_state:publish(?MODULE,#{ms => Ms,round => Round}),
+activate(#{output := Now,outputs := Outputs}) ->
+    #{ms := Ms,round := Round}=maps:get(Now,Outputs,#{ms => 0,round => null}),
+    ok=ba_published_state:publish(?MODULE,#{ms => Ms,round => Round,
+        outputs => [O#{id => Id,playing => Id=:=Now} || Id := O <- Outputs]}),
     case ba_session_scope:whereis(ba_audio_engine) of
         undefined -> ok;
         Pid -> gen_server:cast(Pid,{session_alignment,Ms})

@@ -156,8 +156,8 @@ one silent slot, then plays that; the silent slot has no result. The
 result's `outputs` lists this Device's output devices in channel order
 (name, channels, onboard), and each pair has `onboard`: whether that output
 is the Device's own speaker, next to its microphone. `reach_mm` gives, per
-Device, how far its own speakers are from its microphone at most, as it
-reported: 80 for a phone, 150 for a tablet, 200 for a MacBook, 350 for an iMac. Two-way distances use
+Device, how far its own speakers are from its microphone at most, by its type:
+80 for a phone, 150 for a tablet, 200 for a MacBook, 350 for an iMac. Two-way distances use
 onboard outputs only; separate speakers are placed from what every
 microphone heard.
 `beamaudio calibrate all` starts the same round from the command line,
@@ -202,8 +202,10 @@ microphone. Devices on one computer that share a separate speaker get one value.
 `output_correction` remains the hardware baseline. The Session stores
 the residual needed to reach the measured offset. In `applied`, `ms` is
 the sum of `hardware_ms` and `alignment_ms`. Old automatic corrections
-marked with a round but lacking Session identity are ignored. Recalibrate
-after upgrading or changing the output route.
+marked with a round but lacking Session identity are ignored. `applied.outputs`
+lists the correction of each output this Session has calibrated; `playing`
+marks the one in use. It changes with the output. Recalibrate after connecting
+an output that is not in the list.
 Each pair also says `onboard` and `bluetooth` (Mac and iPhone report
 Bluetooth outputs; Windows does not yet). A round
 measures playback without the correction, so each value replaces the last.

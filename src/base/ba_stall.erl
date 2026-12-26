@@ -45,11 +45,12 @@ queue_size(Pid) ->
 graph(Scope,Reason,Details) ->
     %% A runtime-wide notice is copied to active Session histories, explicitly
     %% marked as lacking Session attribution. It proves no playback failure.
+    %% Sent as a message: the history is in a part above this one.
+    Stamp={erlang:monotonic_time(millisecond),erlang:system_time(millisecond)},
     Scopes=case Scope of undefined -> ba_session_scope:scopes(ba_stream_history);_ -> [Scope] end,
     try
-        [ba_session_scope:run(Id,fun() ->
-            ba_stream_history:event(runtime_stall,Reason,Details#{session_specific => Scope=/=undefined})
-        end) || Id <- Scopes],ok
+        [gen_server:cast(ba_session_scope:name(Id,ba_stream_history),
+            {event,Stamp,runtime_stall,Reason,Details#{session_specific => Scope=/=undefined}}) || Id <- Scopes],ok
     catch _:_ -> ok end.
 process_scope(Pid) when is_pid(Pid) ->
     case process_info(Pid,{dictionary,ba_session_scope}) of

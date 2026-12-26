@@ -6,7 +6,8 @@ once, without a leader. Code, in [src/audio/calibration](../../src/audio/calibra
 | Module | Does |
 |---|---|
 | `ba_session_calibration` | one round: who takes part, the plan, recording and analysis |
-| `ba_calibration_player` | opens the outputs and plays this Device's sweeps |
+| `ba_calibration_playback` | one round on a Device without a controller: plays, never records or plans |
+| `ba_calibration_player` | what both kinds of round share: joining, opening the outputs, playing the sweeps |
 | `ba_calibration_records` | the record formats and who receives them |
 | `ba_calibration_results` | between rounds: results, solving, loudness, who was missed |
 | `ba_session_alignment` | the delay in force, saved by itself |
@@ -23,7 +24,8 @@ Gossip casts `{record,Author,Round,Value}`, `{began,Round,Revision}` and
 Set the module to `none` before opening a Session for playback only. An invited
 Device still needs permission. It waits for a plan, plays its assigned sweeps
 and publishes empty arrivals. It cannot initiate a round or change placement.
-Local measurement and the applied delay remain readable.
+Local measurement and the applied delay remain readable. Its round runs in
+`ba_calibration_playback`, which does not depend on the controller's modules.
 
 ## Who takes part
 
@@ -120,8 +122,12 @@ that anyone can write. Code:
   The Device's own pairs also have `detected`.
 - **Answer:** `{ok,Offsets}` or `{error,Reason}`. `Offsets` maps a Device ID to
   how many ms its playback output is later than the median Device: a number, or
-  `#{min, max, estimate}`. Leave out a Device that cannot be solved.
-- **Limits:** the Device applies only its own value, within 500 ms, less its clock difference (step 7). It asks again
+  `#{min, max, estimate}`. Leave out a Device that cannot be solved. It may also map a
+  slot number to how late the output that played it is, against the same Device.
+- **Outputs:** a Device keeps a correction for each output it played in the round: its own
+  value for the first, the slots' values for the others. The one playing applies, and it
+  changes with the output.
+- **Limits:** the Device applies only its own values, within 500 ms, less its clock difference (step 7). It asks again
   as other members' readings arrive, and only the answer to the latest request
   counts. With no answer, the correction it had stays.
 - **Several Sessions** can ask at once; answer each in its own process.

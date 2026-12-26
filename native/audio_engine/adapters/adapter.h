@@ -113,9 +113,9 @@ struct Adapter {
     // A adapter that plays one output at a time (iOS: one route): an extra
     // output opens nothing; switch_output moves the running output to it.
     virtual bool switches_outputs() const { return false; }
-    // How far this Device's own speakers are from its microphone, at most,
-    // in millimetres: a phone's sit closer than a laptop's.
-    virtual uint32_t onboard_reach_mm() { return 150; }
+    // What kind of hardware this is: "phone", "tablet", "laptop", "all_in_one"
+    // or "desktop"; empty when unknown. Erlang decides what follows from it.
+    virtual std::string device_type() { return {}; }
     virtual void switch_output(unsigned /*group*/) {}
     // direction: "previous", "next" or "playpause".
     virtual json playback_step(const std::string &) { return {{"status", "unsupported"}}; }

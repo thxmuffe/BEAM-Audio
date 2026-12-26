@@ -98,12 +98,13 @@ std::atomic<Engine *> &Device::session_slot(uint64_t context, bool opening, bool
     return *found;
 }
 
-void Device::follow_output() {
+bool Device::follow_output() {
     for (auto &slot : sessions)
-        if (auto *session = slot.load(); session && session->measurement.open) return;
+        if (auto *session = slot.load(); session && session->measurement.open) return false;
     const uint32_t rate = io.follow_output();
     for (auto &slot : sessions)
         if (auto *session = slot.load(); session && session->out_rate.load() && rate) session->out_rate.store(rate);
+    return true;
 }
 
 void report_sessions() {

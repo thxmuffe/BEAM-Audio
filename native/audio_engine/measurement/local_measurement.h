@@ -115,7 +115,7 @@ class LocalMeasurement {
             if (main_onboard) onboard_ |= (1u << main) - 1;
             if (!list.empty() && list[0].bluetooth) bluetooth_ |= (1u << main) - 1;
             if (!list.empty()) outputs_info_.push_back({{"name", list[0].name}, {"channels", main}, {"onboard", main_onboard},
-                                                        {"bluetooth", list[0].bluetooth}, {"volume", list[0].volume}});
+                                                        {"bluetooth", list[0].bluetooth}, {"volume", list[0].volume}, {"id", list[0].id}});
             add_group(main, output_rate_);
             switches_ = adapter.switches_outputs();
             for (size_t i = 1; all && i < list.size(); ++i) {
@@ -129,7 +129,7 @@ class LocalMeasurement {
                 if (list[i].onboard) onboard_ |= ((1u << n) - 1) << outputs_;
                 if (list[i].bluetooth) bluetooth_ |= ((1u << n) - 1) << outputs_;
                 outputs_info_.push_back({{"name", list[i].name}, {"channels", n}, {"onboard", list[i].onboard},
-                                         {"bluetooth", list[i].bluetooth}, {"volume", list[i].volume}});
+                                         {"bluetooth", list[i].bluetooth}, {"volume", list[i].volume}, {"id", list[i].id}});
                 add_group(n, rate);
             }
         } catch (...) {
@@ -151,7 +151,7 @@ class LocalMeasurement {
         reply["skipped_devices"] = skipped;
         for (const auto &issue : adapter.measurement_issues()) reply["skipped_devices"].push_back(issue);
         if (switches_ && group_count_.load() > 1) reply["switch_after"] = groups_[0].channels;
-        reply["reach_mm"] = adapter.onboard_reach_mm();
+        reply["device_type"] = adapter.device_type();
         return reply;
     }
 

@@ -191,6 +191,17 @@ def main(product_env=None):
         offsets = {names[d]: ms for d, ms in held["offsets"].items()}
         assert not product_env or set(offsets) == members and all(abs(ms) < 1 for ms in offsets.values()), ("playback offsets", offsets)
         assert not product_env or held["applied"]["round"] == held["session"]["round"] and abs(held["applied"]["ms"]) < 1, ("applied correction", held["applied"])
+        if product_env:
+            # Another output has no correction yet; the calibrated one gets its own back.
+            for output, corrected in (("headphones", None), ("", held["session"]["round"])):
+                call(first, "choose_speaker", output=output)
+                began = time.monotonic()
+                while (applied := call(first, "calibration_results")["applied"])["round"] != corrected:
+                    assert time.monotonic() - began < 10, ("the output's own correction", output, applied)
+                    time.sleep(.2)
+                assert [(o["id"], o["playing"]) for o in applied["outputs"]] == [("room", not output)], applied
+            assert any("not calibrated in this Session" in str(m.get("text")) for m in call(first, "snapshot")["messages"])
+            print("PASS: each output has its own correction, applied when the speaker changes", flush=True)
         print(f"PASS: round 1 calibrated {sorted(members)} with every path at {SIMULATED_MS} ms; "
               f"{refuser} refused and the rest of the Session took no part", flush=True)
 

@@ -9,12 +9,34 @@ who_can_play_test() ->
     ?assertNot(ba_calibration_player:can_play({unix,darwin},false,null)),
     ?assertNot(ba_calibration_player:can_play({unix,linux},false,device)).
 
+%% The engine names the hardware; Erlang decides what that means for calibration.
+reach_from_device_type_test() ->
+    ?assertEqual([80,150,200,300,350],[ba_calibration_player:reach_mm(T) ||
+        T <- [<<"phone">>,<<"tablet">>,<<"laptop">>,<<"desktop">>,<<"all_in_one">>]]),
+    ?assertEqual(150,ba_calibration_player:reach_mm(<<>>)).
+
 %% A playback-only build never requests the microphone, even with full consent.
 playback_role_test() ->
-    ?assertEqual(skip,ba_session_calibration:role(player,skip)),
-    ?assertEqual(speaker,ba_session_calibration:role(player,measure)),
-    ?assertEqual(speaker,ba_session_calibration:role(player,speaker)),
-    ?assertEqual(measure,ba_session_calibration:role(controller,measure)).
+    ?assertEqual([skip,speaker,speaker],[ba_calibration_playback:role(R) || R <- [skip,measure,speaker]]).
+
+%% One round without a controller, against a stand-in engine: the outputs open
+%% without the microphone, and only a plan for this round, once ready, is played.
+playback_process_test() ->
+    Test=self(),
+    Engine=spawn_link(fun Loop() -> receive {'$gen_call',From,Request} ->
+        Test ! {asked,Request},gen_server:reply(From,{error,<<"busy">>}),Loop() end end),
+    {ok,#{id := Id}=S,{continue,open}}=ba_calibration_playback:init(#{id => <<"A">>,self => <<"B">>,members => [<<"C">>,<<"B">>]}),
+    Ready=S#{engine => Engine,format => #{output_channels => 2}},
+    try
+        Asked=ba_calibration_player:open(Engine,speaker),
+        ?assertEqual({reply,{error,<<"busy">>}},gen_server:wait_response(Asked,1000)),
+        receive {asked,R} -> ?assertNotEqual(nomatch,string:find(io_lib:format("~p",[R]),"speaker_open")) after 1000 -> error(not_asked) end,
+        [?assertEqual({noreply,Ready},ba_calibration_playback:handle_info({round,Round,<<"C">>,V},Ready))
+         || {Round,V} <- [{Id,#{<<"ready_ms">> => 1}},{Id,failed},{<<"other">>,#{<<"start_ms">> => 1}}]],
+        Playing=Ready#{playing => true},
+        ?assertEqual({noreply,Playing},ba_calibration_playback:handle_info(timeout,Playing)),
+        ?assertEqual({noreply,Playing},ba_calibration_playback:handle_info({round,Id,<<"C">>,#{<<"start_ms">> => 1}},Playing))
+    after process_flag(trap_exit,false),unlink(Engine),exit(Engine,kill) end.
 
 without_controller_test() ->
     ?assertMatch({error,<<_/binary>>},ba_calibration:request({start,<<"self">>})),

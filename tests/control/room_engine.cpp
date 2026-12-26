@@ -44,7 +44,9 @@ struct Room : ba::Adapter {
         if (room == MAP_FAILED || seat < 0 || seat >= Seats) std::abort();
     }
     std::atomic<float> knob{0.5f + 0.1f * seat};
-    std::vector<Output> outputs() override { return {{"Room", 2, true, false, knob.load()}}; }
+    std::string chosen{"room"};  // the same sound under another ID: a switch of outputs
+    void choose_output(const std::string &id) override { chosen = id.empty() ? "room" : id; }
+    std::vector<Output> outputs() override { return {{"Room", 2, true, false, knob.load(), chosen}}; }
     ba::VolumeKeys keys;  // as macOS and iOS count presses
     float set_output_volume(float volume) override {  // seen a moment later, as on iOS
         keys.own_move(int64_t(ba::host_now_ns()));

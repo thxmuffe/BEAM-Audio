@@ -118,7 +118,7 @@ answer(S,Parent,C) ->
         {ok,B} ->
             try
                 Request=json:decode(B),
-                Reply=case ba_device_api:cancellable_collection(Request) of
+                Reply=case ba_sessions:cancellable_collection(Request) of
                     true -> collection_reply(S,fun() -> reply(Request,C) end);
                     false -> reply(Request,C)
                 end,

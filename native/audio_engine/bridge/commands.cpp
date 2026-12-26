@@ -8,8 +8,13 @@ json Device::command(uint64_t context, const json &c) {
     const std::string op = c.at("op");
     if (op == "choose_output") {  // the Device's, not one Session's
         io.adapter.choose_output(c.at("output").get<std::string>());
-        follow_output();
-        return {{"default", io.adapter.default_output()}};
+        json reply = {{"default", io.adapter.default_output()}};
+        // Where it plays now, for that output's correction. A round moves
+        // between outputs by itself: tell afterwards.
+        if (!follow_output()) return reply;
+        if (const auto list = io.adapter.outputs(); !list.empty())
+            reply["output"] = list[0].id, reply["output_name"] = list[0].name;
+        return reply;
     }
     auto &slot = session_slot(context, op == "hello", op == "local_open" || op == "speaker_open");
     if (op == "close_context") {
@@ -17,8 +22,8 @@ json Device::command(uint64_t context, const json &c) {
         return json::object();
     }
     json reply = slot.load()->command(c);
-    // The output may have changed during the round, which kept it.
-    if (op == "local_stop") try { follow_output(); } catch (const std::runtime_error &) { outputs_changed(); }
+    // The output may have changed during the round, which kept it: choose again.
+    if (op == "local_stop") outputs_changed();
     return reply;
 }
 

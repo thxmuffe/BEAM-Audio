@@ -4,7 +4,7 @@
 %% exists so commands always have a local scope to run in.
 -module(ba_sessions).
 -behaviour(gen_server).
--export([start_link/1,request/1,forget/1,disconnect_all/0,remember_peer/2,forget_peer/2,connected_peers/1,tabs/0,ended/1]).
+-export([start_link/1,request/1,forget/1,disconnect_all/0,remember_peer/2,forget_peer/2,connected_peers/1,tabs/0,ended/1,cancellable_collection/1]).
 -export([init/1,handle_call/3,handle_cast/2,handle_info/2,terminate/2]).
 %% Api is the module whose request/1 answers a command inside a tab's scope.
 start_link(Api) -> gen_server:start_link({local,?MODULE},?MODULE,Api,[]).
@@ -21,6 +21,13 @@ request_timeout(#{<<"method">> := <<"assistant_tool">>,<<"call">> := #{<<"argume
         _ -> 30000
     end;
 request_timeout(_) -> 30000.
+
+%% Only observation work follows the local reader's connection lifetime.
+%% A submitted mutation must survive its caller closing a terminal.
+cancellable_collection(#{<<"method">> := Method}) ->
+    lists:member(Method,[<<"inspect">>,<<"monitor">>,<<"session_report">>,
+                        <<"session_devices">>,<<"session_connection_graph">>]);
+cancellable_collection(_) -> false.
 
 tabs() ->
     case ba_published_state:read_shared(ba_session_tabs) of
@@ -169,7 +176,7 @@ work(Job,Work,#{jobs := Jobs}=S) ->
     {Pid,Ref}=spawn_opt(fun() -> exit({work_result,Work()}) end,[link,monitor]),
     Owned=case Job of
         #{kind := request,command := Command,from := {Caller,_}} ->
-            case ba_device_api:cancellable_collection(Command) of
+            case cancellable_collection(Command) of
                 true -> Job#{caller_monitor => monitor(process,Caller)};
                 false -> Job
             end;

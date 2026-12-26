@@ -14,10 +14,10 @@ send(Pid,Command) -> gen_server:cast(Pid,{command,self(),Command}).
 detach(Pid) -> gen_server:cast(Pid,{detach,self()}).
 %% The speaker this Device plays on: an output's ID, or <<>> to follow the OS
 %% default. Kept across restarts, until the person changes the OS default: the
-%% newest choice wins, wherever it was made. <<"ios">> only opens the iPhone's own list.
+%% newest choice wins, wherever it was made. On an iPhone a choice only opens iOS's own list.
 speaker() -> ba_settings:get(speaker_output,<<>>).
 choose_speaker(Id) when is_binary(Id) ->
-    [ok=ba_settings:put(speaker_output,Id) || Id=/= <<"ios">>],
+    [ok=ba_settings:put(speaker_output,Id) || ba_settings:env("BA_PLATFORM","")=/="ios"],
     gen_server:cast(?MODULE,{choose_speaker,Id}).
 
 init([]) ->
@@ -73,6 +73,7 @@ route(#{op := <<"choose_output">>,event := <<"error">>,error := Reason},S) ->
     erlang:send_after(1000,self(),choose_speaker),
     {noreply,S};
 route(#{op := <<"choose_output">>}=Event,S) ->
+    [ba_session_alignment:output(Id,Name) || #{output := Id,output_name := Name} <- [Event]],
     case {maps:get(default,Event,<<>>),maps:get(default,S,<<>>)} of
         {<<>>,_} -> {noreply,S};
         {New,Old} when Old=:=New;Old=:= <<>> -> {noreply,S#{default => New}};

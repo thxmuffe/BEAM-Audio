@@ -25,7 +25,7 @@ event(Event) ->
         Pid -> gen_server:cast(Pid,Event)
     end.
 
-playback({record,Author,Id,Value}) -> ba_session_calibration:playback(Author,Id,Value);
+playback({record,Author,Id,Value}) -> ba_calibration_playback:receive_record(Author,Id,Value);
 playback(_) -> ok.
 
 results(Round,Map,Offsets) ->

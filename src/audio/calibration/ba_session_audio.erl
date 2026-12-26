@@ -103,20 +103,38 @@ unsolved(_) -> none.
 %% should correct by, even after repeated reports. The sweeps played by this
 %% Device's clock; music follows its sender's, so their difference
 %% (ba_calibration_clock) is not lateness.
+%% Every output this Device played gets its own.
 corrected(Id,Offsets,#{device := Self,measurement := #{round := Id}=Measured}) ->
+    Clock=maps:get(clock_ms,Measured,0),
+    Solved=[{Output,Late-Clock} || {Output,Key} <- outputs(Self,Measured),{ok,Late} <- [ba_calibration_provider:correction(Key,Offsets)]],
+    #{ms := Before}=ba_session_alignment:settings(),
+    ok=ba_session_alignment:set(Solved,Id),
+    #{ms := Ms}=ba_session_alignment:settings(),
     case ba_calibration_provider:correction(Self,Offsets) of
-        {ok,Late} ->
-            Clock=maps:get(clock_ms,Measured,0),
-            Ms=Late-Clock,
-            Before=ba_session_alignment:set(Ms,Id),
+        {ok,_} ->
             %% Only a range is known when too few microphones heard a separate speaker.
             Range=case Offsets of #{Self := #{min := Lo,max := Hi}} -> #{min_us => us(Lo-Clock),max_us => us(Hi-Clock)};_ -> #{} end,
             ba_stream_history:event(calibration_correction,applied,Range#{round => Id,before_us => us(Before),after_us => us(Ms)});
         unknown ->
-            #{ms := Ms}=ba_session_alignment:settings(),
             ba_stream_history:event(calibration_correction,not_solved,#{round => Id,after_us => us(Ms)})
     end;
 corrected(_,_,_) -> ok.
+
+%% This Device's outputs in the round, each with the key of its offset: the
+%% Device's own for the first, which playback used, the slot of its first
+%% channel for the others. A round saved without outputs has only the first.
+outputs(Self,#{pairs := Pairs}=Measured) ->
+    case maps:get(<<"outputs">>,Measured,[]) of
+        [] -> [{#{id => unknown,name => <<>>},Self}];
+        Rows ->
+            Slots=#{Ch => Slot || #{slot := Slot,output_device := D,output_channel := Ch} <- Pairs,D=:=Self},
+            {All,_}=lists:mapfoldl(fun(#{<<"name">> := Name,<<"channels">> := N}=Row,Ch) ->
+                Id=maps:get(<<"id">>,Row,unknown),
+                Key=case Ch of 1 -> Self; _ when Id=:=unknown -> none; _ -> maps:get(Ch,Slots,none) end,
+                {{#{id => Id,name => Name},Key},Ch+N}
+            end,1,Rows),
+            All
+    end.
 
 us(Ms) -> round(Ms*1000).
 

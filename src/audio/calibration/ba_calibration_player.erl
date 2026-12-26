@@ -1,21 +1,79 @@
-%% Playing this Device's sweeps in a calibration round: opening the outputs,
-%% telling the others what will play, and keeping to its slots of the plan.
-%% Who takes part, the plan and what the microphones heard belong to the round
-%% (ba_session_calibration), whose process calls these functions.
+%% Playing this Device's sweeps in a calibration round: joining it, opening the
+%% outputs, telling the others what will play, and keeping to its slots of the
+%% plan. The round's process calls these functions: ba_calibration_playback,
+%% which only plays, or a controller's, which also plans, records and analyses.
 -module(ba_calibration_player).
--export([open/2,entry/1,slots/1,schedule/5,play/4,switch/1,stop/1,stride/0,volume/0,gain/1,can_play/0]).
+-export([can_play/0,invited/2,join/3,decline/3,acquire/2,patience/1,forward/3]).
+-export([open/2,tell_entry/3,missing_hardware/2,slots/1,schedule/5,play/5,switch/1,stop/1,close/1]).
+-export([publish/2,played/2,failed/3,notice/2,problem/2,event/3,brief/1,stride/0,volume/0,volumes/1]).
 -ifdef(TEST).
--export([can_play/3]).
+-export([can_play/3,reach_mm/1]).
 -endif.
 
 -define(STRIDE,3500).
 -define(SWEEP,4000).
+-define(WAIT,8000).
+-define(TURN,2000).
+%% A Device whose own knob is lower than this warns that it may not be heard.
+-define(LOW_VOLUME,10).
 
 %% An Inspector plays nothing, and a null output only pretends to. The Linux
 %% engine has no other output (adapters/Linux/adapter.cpp).
 can_play() -> can_play(os:type(),application:get_env(ba_device,session_observer,false),ba_settings:app(audio_output,device)).
 can_play({unix,linux},_,_) -> false;
 can_play(_,Observer,Output) -> not Observer andalso Output=/=null.
+
+%% Another Device's round names this one.
+invited(Author,Members) ->
+    case ba_session:published_status() of
+        #{state := authorized,id := Self} when Author=/=Self ->
+            case lists:member(Self,Members) andalso can_play() of true -> {ok,Self}; false -> no end;
+        _ -> no
+    end.
+
+%% Starts Module's process for this round, once the permissions Role needs are given.
+join(Module,Role,#{id := Id,self := Self,members := [Starter|_]}=S) ->
+    From=case Starter of Self -> <<"local">>;_ -> Starter end,
+    maybe
+        ok ?= check(can_play(),<<"This Device has no speaker to calibrate.">>),
+        ok ?= check(ba_session_scope:whereis(ba_local_calibration)=:=undefined,<<"Calibration is already running.">>),
+        ok ?= check(Role=/=skip,<<"Calibration is disabled.">>),
+        ok ?= check([]=:=[R || K <- permissions(Role),{error,R} <- [ba_requests:approve(K,From)]],
+                    <<"Check calibration permissions in Notifications and Settings, then retry /calibrate.">>),
+        {started,{ok,_}} ?= {started,ba_audio_sup:start_analysis(Id,Module,[S#{role => Role}])},
+        ok
+    else
+        {started,_} -> {error,<<"Cannot start calibration.">>};
+        Error -> Error
+    end.
+permissions(speaker) -> [calibrate_speaker];
+permissions(measure) -> [calibrate_speaker,calibrate_microphone].
+
+decline(Id,Self,Reason) ->
+    count_out(Id),
+    notice(Self,["is not taking part in a neighbour's calibration. ",Reason]).
+
+%% The engine, watched by the round's process, with the permissions in use.
+acquire(Self,Role) ->
+    maybe
+        true ?= lists:all(fun(K) -> element(1,ba_device_permission:enter(K))=:=ok end,permissions(Role)),
+        {ok,E} ?= ba_audio_engine:ensure(),
+        monitor(process,E),
+        notice(Self,<<"is preparing for Session calibration.">>),
+        {ok,E}
+    else
+        _ -> {error,unavailable}
+    end.
+
+%% How long to wait for the plan of the member at this place in the group.
+patience(Place) -> ?WAIT+?TURN*Place.
+
+%% A record for the round running here, if any.
+forward(Author,Id,Value) ->
+    case ba_session_scope:whereis(ba_local_calibration) of
+        undefined -> ok;
+        Pid -> Pid ! {round,Id,Author,Value},ok
+    end.
 
 %% speaker: the outputs only; measure: with the microphones. Never waits: the
 %% format comes as the answer to this request.
@@ -24,13 +82,36 @@ open(E,Role) ->
     ba_audio_engine:send_command(E,#{op => Op,all_outputs => true}).
 
 %% What this Device tells the round: it is ready now, and what it will play.
-%% Reach: how far its own speakers are from its microphone, at most (mm).
 %% No outputs: it does not take part.
 entry(#{output_channels := N}=Format) ->
     {ok,Now}=ba_clock:session_time(erlang:monotonic_time(nanosecond)),
     #{<<"ready_ms">> => Now div 1000000,<<"outputs">> => N,<<"onboard">> => maps:get(onboard,Format,(1 bsl N)-1),
-      <<"switch">> => maps:get(switch_after,Format,0),<<"reach_mm">> => maps:get(reach_mm,Format,150),
+      <<"switch">> => maps:get(switch_after,Format,0),<<"reach_mm">> => reach_mm(maps:get(device_type,Format,<<>>)),
       <<"bluetooth">> => maps:get(bluetooth,Format,0) band ((1 bsl N)-1)}.
+
+tell_entry(Id,Self,Format) ->
+    [problem(Self,[<<"Calibration skipped ">>,maps:get(name,Issue),<<": ">>,maps:get(error,Issue)])
+     || Issue <- maps:get(skipped_devices,Format,[])],
+    [problem(Self,io_lib:format("is taking part, but its own volume is only ~B%, so the others may not hear it. Turn it up and run /calibrate again.",[V]))
+     || V <- lists:sublist(volumes(Format),1),is_integer(V),V<?LOW_VOLUME],
+    Entry=entry(Format),
+    publish(Id,Entry),
+    Entry.
+
+count_out(Id) -> publish(Id,entry(#{output_channels => 0})).
+missing_hardware(Id,Self) ->
+    count_out(Id),
+    notice(Self,<<"skipped calibration because a microphone or speaker is missing.">>).
+
+%% How far a Device's own speakers are from its microphone, at most (mm). A
+%% laptop's sit either side of the keyboard; an all-in-one's are below the
+%% screen, with the microphone above it.
+reach_mm(<<"phone">>) -> 80;
+reach_mm(<<"tablet">>) -> 150;
+reach_mm(<<"laptop">>) -> 200;
+reach_mm(<<"desktop">>) -> 300;
+reach_mm(<<"all_in_one">>) -> 350;
+reach_mm(_) -> 150.
 
 %% Every slot of the plan: {Device, output}, output 0 for a silent slot.
 slots(Stack) ->
@@ -64,15 +145,25 @@ schedule(E,Self,#{<<"start_ms">> := Start,<<"stack">> := Stack},N,Answers) ->
 
 %% The volume of a round's sweeps: the Session's (ba_session_volume).
 volume() -> case ba_session_volume:current() of none -> 100;V -> V end.
-%% The sweeps' gain at this volume, like a stream's: squared.
-gain(V) -> V*V/10000.
+%% The volume the starter named for this round, or as this Device knows it.
+volume(Id,Starter) ->
+    case ba_gossip:newest(Starter,<<"calibration_volume">>) of
+        #{value := #{<<"round">> := Id,<<"volume">> := V}} -> V;
+        _ -> volume()
+    end.
+%% The system volume of each output channel, in percent; null when unknown.
+volumes(Format) ->
+    lists:append([lists:duplicate(N,case V>=0 of true -> round(V*100); false -> null end)
+                  || #{channels := N,volume := V} <- maps:get(outputs,Format,[])]).
 
 %% Plays the turn. The caller gets switch when the outputs should change and
 %% stop when the whole round is over. Path: where microphones, if open, record.
-play(E,#{count := Count,first_host_ns := First,remaining := Remaining,offset := Offset,channels := K,switch_after := W},Gain,Path) ->
+play(E,#{count := Count,first_host_ns := First,remaining := Remaining,offset := Offset,channels := K,switch_after := W},Id,Starter,Path) ->
+    Volume=volume(Id,Starter),
     Play=#{op => local_play,path => unicode:characters_to_binary(Path),ms => ?SWEEP,
            first_host_ns => First,count => Count,start_host_ns => First+Offset*?STRIDE*1000000,stride_ms => ?STRIDE,
-           channels => K,switch_after => W,gain => Gain},
+           channels => K,%% Squared, like a stream's.
+           switch_after => W,gain => Volume*Volume/10000},
     case ba_audio_engine:command(E,Play) of
         {ok,_} ->
             %% The last slot's analysis window ends 1.2 s after its sweep.
@@ -80,12 +171,37 @@ play(E,#{count := Count,first_host_ns := First,remaining := Remaining,offset := 
             %% Its own speaker 1.5 s into the silent slot: 1 s after the
             %% last Bluetooth sweep, which may play late, and 2 s before the next.
             [erlang:send_after(Remaining+(Offset+W)*?STRIDE+1500,self(),switch) || W>0],
+            ba_stream_history:event(calibration_volume,played,#{round => Id,volume_pct => Volume}),
             ok;
         Error -> Error
     end.
 
 switch(E) -> ba_audio_engine:command(E,#{op => local_switch}).
 stop(E) -> ba_audio_engine:command(E,#{op => local_stop}).
+%% As the round's process ends: a state without engine has nothing open.
+close(#{engine := E}) -> try ba_audio_engine:command(E,#{op => local_stop},3000) catch exit:_ -> ok end;
+close(_) -> ok.
+
+publish(Id,Value) -> ba_gossip:promise(<<"calibrate:",Id/binary>>,Value).
+%% The end of a round without recording: an empty result.
+played(Id,Self) ->
+    publish(Id,#{<<"detected">> => 0,<<"total">> => 0,<<"clipped">> => 0,<<"arrivals">> => []}),
+    notice(Self,<<"finished speaker-only calibration.">>).
+%% Neighbours see the reason too, as they see results.
+failed(Id,Self,Reason) ->
+    Text=case is_binary(Reason) of true -> Reason;false -> <<"Audio unavailable.">> end,
+    problem(Self,["Calibration failed. ",Text]),
+    event(failed,Id,#{error => brief(Text)}),
+    publish(Id,#{<<"failed">> => unicode:characters_to_binary(string:slice(Text,0,160))}).
+notice(Self,Text) -> ba_chat:notice(calibration,Self,iolist_to_binary(Text),info).
+problem(Self,Text) -> ba_chat:notice(calibration,Self,iolist_to_binary(Text),error).
+%% For the report: the history keeps texts of up to 64 bytes.
+event(What,Id,Details) -> ba_stream_history:event(calibration,What,Details#{round => Id}).
+brief(Text) when is_binary(Text),byte_size(Text)=<64 -> Text;
+brief(Text) when is_binary(Text) ->
+    Short=string:slice(Text,0,60),
+    case byte_size(Short)=<64 of true -> Short;false -> string:slice(Text,0,16) end;
+brief(_) -> <<"unknown">>.
 
 %% The engine's Session time must agree with this Device's own; after the host
 %% clock stopped (the Mac slept) it lags. Re-align it now and say so.

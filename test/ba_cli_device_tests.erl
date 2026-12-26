@@ -109,7 +109,7 @@ collection_result_is_preserved_test() ->
     ?assertEqual(#{result => ok},ba_cli_device:wait_for_collection(make_ref(),Pid,Ref)).
 
 only_collection_requests_are_cancelled_on_disconnect_test() ->
-    ?assert(ba_device_api:cancellable_collection(#{<<"method">> => <<"session_report">>})),
-    ?assert(ba_device_api:cancellable_collection(#{<<"method">> => <<"inspect">>})),
-    [?assertNot(ba_device_api:cancellable_collection(#{<<"method">> => M})) ||
+    ?assert(ba_sessions:cancellable_collection(#{<<"method">> => <<"session_report">>})),
+    ?assert(ba_sessions:cancellable_collection(#{<<"method">> => <<"inspect">>})),
+    [?assertNot(ba_sessions:cancellable_collection(#{<<"method">> => M})) ||
         M <- [<<"audio_control">>,<<"offset">>,<<"join_session">>,<<"silence">>]].

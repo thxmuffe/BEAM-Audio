@@ -410,17 +410,16 @@ class MacAdapter final : public ba::Adapter {
                 {"kind", transport_type(opened_) == kAudioDeviceTransportTypeVirtual ? "virtual" : bluetooth_output(opened_) ? "bluetooth" : hdmi_output(opened_) ? "hdmi" : builtin_output(opened_) ? "speakers" : "other"}};
     }
 
-    // From the built-in speakers' name: a MacBook's sit either side of the
-    // keyboard, an iMac's below the screen with the microphone above it.
-    uint32_t onboard_reach_mm() override {
+    // From the built-in speakers' name.
+    std::string device_type() override {
         for (AudioObjectID d : object_list(kAudioObjectSystemObject, address(kAudioHardwarePropertyDevices))) {
             if (!builtin_output(d) || !device_channel_count(d, false)) continue;
             const std::string name = device_name(d);
-            if (name.find("MacBook") != std::string::npos) return 200;
-            if (name.find("iMac") != std::string::npos) return 350;
-            return 300;
+            if (name.find("MacBook") != std::string::npos) return "laptop";
+            if (name.find("iMac") != std::string::npos) return "all_in_one";
+            return "desktop";
         }
-        return 200;
+        return {};
     }
 
     uint32_t start_extra_output(size_t index, unsigned group) override {

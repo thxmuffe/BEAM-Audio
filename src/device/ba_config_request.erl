@@ -126,7 +126,7 @@ use_speaker(<<"external">>) ->
 external(#{onboard := false},_) -> in_use;
 external(_,All) ->
     Rank=fun(#{bluetooth := true}) -> 1;(#{hdmi := true}) -> 3;(_) -> 2 end,
-    case lists:sort([{Rank(O),Id} || #{onboard := false,id := Id}=O <- All,Id=/= <<>>,Id=/= <<"ios">>]) of
+    case lists:sort([{Rank(O),Id} || #{onboard := false,id := Id}=O <- All,Id=/= <<>>]) of
         [{_,Id}|_] -> Id;
         [] -> none
     end.

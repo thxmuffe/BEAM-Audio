@@ -1,5 +1,41 @@
 # Current implementation and validation
 
+## A delay for each output
+
+A calibration round now gives every output of a Device its own delay, and the
+one playing applies. `ba_session_alignment` keeps them per Session by the
+output's OS ID. The engine tells which output plays whenever outputs change
+(the `choose_output` reply), also after a round, so a switch from Bluetooth to
+the built-in speaker changes the delay too. An output without a delay plays with
+what the OS reports, and Chat says so if another output has one. The delay
+saved before this change goes to the first output seen after the update.
+
+The calibration provider's answer may also map slot numbers to lateness;
+AVOIN's solver does. An older provider still corrects the first output. An
+iPhone now reports its route's port ID and its route changes.
+
+The unit tests and AVOIN's simulated-room round, with a switch away and back,
+passed. macOS and iOS sources passed syntax checks. No app build, no Windows or
+Linux build, and no real speaker was switched. Build the engine and the Erlang
+core together: an older engine does not tell its output.
+
+## Playback-only calibration round
+
+A Device without a calibration controller now runs its round in
+`ba_calibration_playback`, separate from `ba_session_calibration`. What both
+kinds of round share is in `ba_calibration_player`. Records are unchanged.
+88 focused EUnit tests and the four-Device round test passed. A new integration
+test plays such a Device in a simulated room: it is measured, records nothing
+and keeps its delay. Not checked on real Devices.
+
+## Speaker reach decided in Erlang
+
+Adapters report the hardware's type (`device_type`: phone, tablet, laptop,
+desktop or all_in_one) and `ba_calibration_player` turns it into `reach_mm`.
+The distances and the Session records are unchanged, except that a Mac without
+built-in speakers now counts as unknown, 150 mm instead of 200. The engine and
+the Erlang core must be built together: with an older engine every Device gets 150 mm.
+
 ## Platform adapters
 
 Moved reusable OS helpers to `adapters/shared/`. Volume observers stay

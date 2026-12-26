@@ -9,21 +9,13 @@
 %%     tools (ba_assistant_tools), and whoever reads this file.
 %% The handlers follow, in the table's order: command/2.
 -module(ba_device_api).
--export([request/1,commands/0,methods/1,cancellable_collection/1,readiness/1,readiness/2]).
+-export([request/1,commands/0,methods/1,readiness/1,readiness/2]).
 
 -type caller() :: window | host | owner.
 -type kind() :: read | action.
 -type param() :: {binary(),binary(),required | optional,binary()}.
 -type command() :: {atom(),caller(),kind(),binary(),[param()]}.
 -export_type([caller/0,command/0]).
-
-%% Only observation work follows the local reader's connection lifetime.
-%% A submitted mutation must survive its caller closing a terminal.
-cancellable_collection(#{<<"method">> := Method}) ->
-    lists:member(Method,[<<"inspect">>,<<"monitor">>,<<"session_report">>,
-                        <<"session_devices">>,<<"session_connection_graph">>]);
-cancellable_collection(_) -> false.
-
 
 %% Every command also takes request_id, which the reply echoes, and session,
 %% which Session tab it is for (ba_sessions). Settings changes take

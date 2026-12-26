@@ -23,16 +23,47 @@ partial_round_keeps_the_map_test() ->
          ?assertEqual(null,ba_session_audio:map_result(#{audio_profile => P}))
      end || P <- [Next([<<"a">>,<<"b">>],[{<<"a">>,At},{<<"b">>,At}]),Next([<<"a">>],[{<<"a">>,At}])]].
 
-profile_test() ->
+%% One round gives each output its delay; a switch applies the one that plays.
+output_switch_test() -> in_directory(fun(_) ->
+    A=binary:copy(<<"A">>,32),Self=binary:copy(<<"1">>,64),
+    Pair=fun(N,Ch) -> #{slot => N,output_device => Self,output_channel => Ch,detected => true} end,
+    Round=#{device => Self,measurement => #{round => A,clock_ms => 1.0,pairs => [Pair(1,1),Pair(2,2),Pair(4,3),Pair(5,4)],
+        <<"outputs">> => [#{<<"name">> => <<"JBL">>,<<"channels">> => 2,<<"id">> => <<"bt">>},
+                          #{<<"name">> => <<"Mac">>,<<"channels">> => 2,<<"id">> => <<"mac">>}]}},
+    Playing=fun(Id,Name) ->
+        ok=ba_session_alignment:output(Id,Name),
+        _=sys:get_state(global:whereis_name({ba_session,node(),<<"tab1">>,ba_session_alignment})),
+        #{ms := Ms}=ba_session_alignment:settings(),Ms
+    end,
+    ba_session_scope:run(<<"tab1">>,fun() ->
+        Delay=delay(<<"tab1">>,A,Self),
+        {global,Chat}=ba_session_scope:name(<<"tab1">>,ba_chat),
+        yes=global:register_name(Chat,self()),
+        try
+            ?assertEqual(0,Playing(<<"bt">>,<<"JBL">>)),
+            _=ba_session_audio:corrected(A,#{Self => 201.0,4 => 11.0,5 => 99.0},Round),
+            ?assertMatch(#{ms := 200.0,round := A},ba_session_alignment:settings()),
+            ?assertEqual(10.0,Playing(<<"mac">>,<<"Mac">>)),
+            receive {'$gen_cast',{notice,_,_,_,_}} -> error(calibrated_output_noticed) after 0 -> ok end,
+            %% One that no round measured plays with what the OS reports, and Chat says so.
+            ?assertEqual(0,Playing(<<"jack">>,<<"Headphones">>)),
+            receive {'$gen_cast',{notice,calibration,Self,<<"is now playing on Headphones",_/binary>>,info}} -> ok after 0 -> error(no_notice) end,
+            ?assertEqual(200.0,Playing(<<"bt">>,<<"JBL">>)),
+            %% A round without the Bluetooth speaker leaves its delay.
+            _=ba_session_audio:corrected(A,#{4 => 21.0},Round),
+            ?assertEqual(20.0,Playing(<<"mac">>,<<"Mac">>)),
+            ok=gen_server:stop(Delay),
+            Again=delay(<<"tab1">>,A,Self),
+            ?assertMatch(#{ms := 20.0},ba_session_alignment:settings()),
+            ?assertEqual(200.0,Playing(<<"bt">>,<<"JBL">>)),
+            ok=gen_server:stop(Again)
+        after global:unregister_name(Chat) end
+    end)
+end).
+
+profile_test() -> in_directory(fun(Dir) ->
     A=binary:copy(<<"A">>,32),B=binary:copy(<<"B">>,32),
     Self=binary:copy(<<"1">>,64),Peer=binary:copy(<<"2">>,64),
-    Dir=filename:join(os:getenv("TMPDIR","/tmp"),"ba-profile-"++binary_to_list(binary:encode_hex(crypto:strong_rand_bytes(8)))),
-    Old=[{K,os:getenv(K)} || K <- ["BA_STATE_DIR","BA_IDENTITY_SEED"]],
-    ok=file:make_dir(Dir),os:putenv("BA_STATE_DIR",Dir),os:putenv("BA_IDENTITY_SEED","test"),
-    {ok,_}=ba_settings:start_link(),{ok,Graph}=ba_local_graph:start_link(),
-    {ok,Pub}=pg:start_link(ba_published_state),
-    ok=ba_session_scope:init(),
-    try
         ok=ba_settings:put(output_correction_round,A),
         ok=ba_settings:put(output_correction_ms,99),
         ?assertEqual(0,ba_audio_engine:output_correction_ms()),
@@ -125,6 +156,16 @@ profile_test() ->
         end),
         ?assertEqual(#{session => A,device => Self},ba_session_audio:load(A,Self)),
         ?assertNot(filelib:is_file(filename:join([Dir,"sessions",A,"session_alignment.term"])))
+end).
+
+in_directory(F) ->
+    Dir=filename:join(os:getenv("TMPDIR","/tmp"),"ba-profile-"++binary_to_list(binary:encode_hex(crypto:strong_rand_bytes(8)))),
+    Old=[{K,os:getenv(K)} || K <- ["BA_STATE_DIR","BA_IDENTITY_SEED"]],
+    ok=file:make_dir(Dir),os:putenv("BA_STATE_DIR",Dir),os:putenv("BA_IDENTITY_SEED","test"),
+    {ok,_}=ba_settings:start_link(),{ok,Graph}=ba_local_graph:start_link(),
+    {ok,Pub}=pg:start_link(ba_published_state),
+    ok=ba_session_scope:init(),
+    try F(Dir)
     after
         ets:delete(ba_session_registry),
         [gen_server:stop(Pid) || Pid <- [Pub,Graph,ba_settings]],

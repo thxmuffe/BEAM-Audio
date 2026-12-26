@@ -30,13 +30,14 @@ struct Hardware : ba::Adapter {
     }
     std::vector<Output> outputs() override {
         if (fail_listing) throw std::runtime_error("output enumeration failed");
-        return {{"Onboard", 2, true}, {"Bluetooth", 1, false}, {"HDMI", 2, false}};
+        return {{"Onboard", 2, true, false, -1, "onboard-1"}, {"Bluetooth", 1, false, true, -1, "bt-1"}, {"HDMI", 2, false}};
     }
     uint32_t start_extra_output(size_t index, unsigned group) override {
         outputs_opened.push_back(group);
         return index == 1 ? 44100 : 96000;
     }
     void stop_extra_outputs() override { outputs_opened.clear(); }
+    std::string device_type() override { return "laptop"; }
     ba::json measurement_issues() const override {
         return ba::json::array({{{"name", "Unavailable mic"}, {"error", "device unavailable"}}});
     }
@@ -82,6 +83,8 @@ int main() {
                 "speaker-only round touched capture");
         const auto format = measurement.start(hardware, 0, true);
         require(format.at("output_channels") == 5, "not all outputs opened");
+        require(format.at("device_type") == "laptop", "device type missing");
+        require(format.at("outputs")[0].at("id") == "onboard-1" && format.at("outputs")[1].at("id") == "bt-1", "output IDs missing");
         require(format.at("input_channels") == 5, "not all available microphones opened");
         require(format.at("inputs").size() == 3, "microphone metadata missing");
         require(hardware.outputs_opened == std::vector<unsigned>({1, 2}), "extra outputs not started");

@@ -232,6 +232,7 @@ class IOSAdapter final : public ba::Adapter {
                                                                           AVAudioSession *s = AVAudioSession.sharedInstance;
                                                                           output_latency_ns_ = uint64_t(s.outputLatency * 1e9);
                                                                           input_latency_ns_ = uint64_t(s.inputLatency * 1e9);
+                                                                          ba::outputs_changed();
                                                                       }];
         // A phone call, Siri or another app's audio stops our units without
         // telling the engine. Start them again when the interruption ends, when
@@ -348,16 +349,18 @@ class IOSAdapter final : public ba::Adapter {
                                [port.portType isEqualToString:AVAudioSessionPortBluetoothLE] ||
                                [port.portType isEqualToString:AVAudioSessionPortBluetoothHFP];
         const char *name = port.portName.UTF8String;
+        // The built-in speaker has one ID, as the route and as the second output.
+        const char *id = [port.portType isEqualToString:AVAudioSessionPortBuiltInSpeaker] ? "speaker" : port.UID.UTF8String;
         const bool hdmi = [port.portType isEqualToString:AVAudioSessionPortHDMI];
-        std::vector<Output> list{{name ? name : "", device_channels(false), onboard, bluetooth, session.outputVolume, "ios", hdmi}};
+        std::vector<Output> list{{name ? name : "", device_channels(false), onboard, bluetooth, session.outputVolume, id ? id : "", hdmi}};
         if (!onboard && [session.category isEqualToString:AVAudioSessionCategoryPlayAndRecord])
-            list.push_back({"iPhone speaker", 2, true});
+            list.push_back({"iPhone speaker", 2, true, false, -1, "speaker"});
         return list;
     }
     // iOS chooses the speaker itself and only its own list can change it: show that.
     void choose_output([[maybe_unused]] const std::string &id) override {
 #if !BA_BROADCAST_ENGINE_HOST
-        if (id != "ios") return;
+        if (id.empty()) return;
         dispatch_async(dispatch_get_main_queue(), ^{
             UIWindow *window = nil;
             for (UIScene *scene in UIApplication.sharedApplication.connectedScenes)
@@ -419,11 +422,11 @@ class IOSAdapter final : public ba::Adapter {
     }
     bool switches_outputs() const override { return true; }
     // From the model ("iPhone13,1", "iPad13,4"): no UIKit in the broadcast extension.
-    uint32_t onboard_reach_mm() override {
+    std::string device_type() override {
         char model[64] = {};
         size_t size = sizeof(model) - 1;
-        if (sysctlbyname("hw.machine", model, &size, nullptr, 0) == 0 && std::strncmp(model, "iPad", 4) == 0) return 150;
-        return 80;
+        if (sysctlbyname("hw.machine", model, &size, nullptr, 0) == 0 && std::strncmp(model, "iPad", 4) == 0) return "tablet";
+        return "phone";
     }
     // The built-in speaker plays through the same output unit after the
     // switch, so at the rate that unit was opened with: the session's current
