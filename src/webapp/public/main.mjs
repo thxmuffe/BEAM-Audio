@@ -46,6 +46,19 @@ async function command(method,values={},key=method,slot=current){
  }finally{pending.delete(key);schedule();}
 }
 function run(...args){return command(...args).catch(err=>fail(err.message));}
+function renderPreset(online){
+ const configuration=state.configuration||{},preset=configuration.preset;
+ for(const button of document.querySelectorAll('[data-home-preset]')){
+  const name=button.dataset.homePreset;
+  button.setAttribute('aria-pressed',String(preset===name&&(name!=='friendly'||!!configuration.auto_accept)));
+  button.disabled=!online||pending.has('preset');
+ }
+ setText($('home-preset-note'),{
+  friendly:'Switch to Strict in larger Sessions.',
+  strict:'Switch to Friendly among people you trust.',
+  advanced:'You use Custom settings.'
+ }[preset]||'');
+}
 
 function openDialog(title,html,label,action){
  setText($('title'),title);
@@ -75,10 +88,14 @@ const {renderRequests}=installRequests({selection,pending,schedule,run,fail,join
 const {renderShare,resetShare}=installShare({
  selection,otherSessions,command,pending,schedule,openDialog,onCopy:()=>{},shareTitle:'BEAM Audio invitation'
 });
-$('create').onclick=()=>openCreate();
+for(const button of document.querySelectorAll('[data-home-preset]'))
+ button.onclick=()=>run('preset',{name:button.dataset.homePreset},'preset');
+$('home-join').onclick=()=>openCreate();
+$('home-air').onclick=()=>$('on-air').click();
 document.addEventListener('click',ev=>{
  if(!ev.target.closest('#speaker,#speaker-menu'))closeSpeakers();
  const b=ev.target.closest('button');
+ if(b?.dataset.go){go(b.dataset.go);return;}
  if(b)handleSessionClick(ev,b,()=>{});
 });
 document.addEventListener('keydown',ev=>{
@@ -94,11 +111,12 @@ function render(){
  current=next;
  state=session(current)?.snapshot||{};
  const ready=online&&!!session(current)?.snapshot;
- $('create').disabled=!ready;
  $('sessions-button').disabled=!ready;
- document.querySelector('[data-view="share"]').disabled=!ready;
+ $('home-join').disabled=!online;
+ document.querySelector('[data-view="share"]').disabled=!online;
  renderNavigation(page);
  renderSessionLists({state,current,pending,ready,deviceName:config?.device_name});
+ renderPreset(online);
  renderControls();
  renderRequests();
  setText($('device'),state.device_name||'BEAM Audio');

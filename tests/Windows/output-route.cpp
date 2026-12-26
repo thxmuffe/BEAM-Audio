@@ -9,6 +9,12 @@ int main() {
         require(ba::physical_output("cable", {"speakers"}) == "speakers", "installer default did not select the sole physical output");
         require(ba::physical_output("cable-16ch", {"speakers"}) == "speakers", "16-channel cable treated as physical output");
         require(ba::physical_output("hdmi", {"speakers", "hdmi"}) == "hdmi", "physical default was overridden");
+        require(ba::physical_output("cable", {"speakers", "headphones"}, "headphones") == "headphones",
+                "selected physical playback output was not used when the default was virtual");
+        require(ba::physical_output("hdmi", {"speakers", "hdmi"}, "headphones") == "hdmi",
+                "selected playback output overrode a physical Windows default");
+        require(ba::physical_output("cable", {"speakers"}, "missing") == "speakers",
+                "sole physical output was not used when the hint disappeared");
         for (const auto &choices : {std::vector<std::string>{}, std::vector<std::string>{"speakers", "hdmi"}}) {
             bool refused = false;
             try { ba::physical_output("cable", choices); } catch (const std::runtime_error &) { refused = true; }

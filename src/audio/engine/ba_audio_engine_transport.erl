@@ -2,6 +2,9 @@
 %% depend on whether the complete native engine is a program, app or extension.
 -module(ba_audio_engine_transport).
 -export([target/0,connect/2,send/3,close/2,hello/1]).
+-ifdef(TEST).
+-export([windows_capture_environment/1]).
+-endif.
 
 %% An extension advertises a short-lived endpoint in its private App Group.
 %% A stale file after a crash must not select a dead engine on the next launch.
@@ -41,9 +44,28 @@ connect(program,Opts) ->
     Args=["--crash-file",Crash,"--output",atom_to_list(Output)]++case os:type() of
         {win32,_} -> ["--parent-pid",os:getpid()];_ -> []
     end,
-    {program,open_port({spawn_executable,Exe},[{packet,4},binary,exit_status,use_stdio,hide,{args,Args}]),Crash};
+    PortOptions=[{packet,4},binary,exit_status,use_stdio,hide,{args,Args}]++
+        case os:type() of
+            {win32,_} ->
+                Mode=case ba_settings:app(windows_system_capture) of
+                    {ok,Configured} -> Configured;
+                    undefined -> ba_settings:env("BA_WINDOWS_SYSTEM_CAPTURE")
+                end,
+                windows_capture_environment(Mode);
+            _ -> []
+        end,
+    {program,open_port({spawn_executable,Exe},PortOptions),Crash};
 connect({loopback,Port},_) -> socket(Port,ba_settings:env("BA_AUDIO_ENGINE_CRASH_FILE"));
 connect({broadcast,Port,_,_},_) -> socket(Port,ba_settings:env("BA_AUDIO_ENGINE_BROADCAST_CRASH_FILE")).
+
+windows_capture_environment(false) -> [];
+windows_capture_environment(process) -> [{env,[{"BA_WINDOWS_SYSTEM_CAPTURE","process"}]}];
+windows_capture_environment("process") -> [{env,[{"BA_WINDOWS_SYSTEM_CAPTURE","process"}]}];
+windows_capture_environment(<<"process">>) -> [{env,[{"BA_WINDOWS_SYSTEM_CAPTURE","process"}]}];
+windows_capture_environment(cable) -> [{env,[{"BA_WINDOWS_SYSTEM_CAPTURE","cable"}]}];
+windows_capture_environment("cable") -> [{env,[{"BA_WINDOWS_SYSTEM_CAPTURE","cable"}]}];
+windows_capture_environment(<<"cable">>) -> [{env,[{"BA_WINDOWS_SYSTEM_CAPTURE","cable"}]}];
+windows_capture_environment(Mode) -> error({invalid_windows_system_capture,Mode}).
 
 socket(Port,Crash) ->
     {ok,Socket}=gen_tcp:connect({127,0,0,1},Port,[binary,{packet,4},{active,true},{nodelay,true}],2000),

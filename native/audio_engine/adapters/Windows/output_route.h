@@ -9,8 +9,10 @@
 #include <vector>
 
 namespace ba {
-inline std::string physical_output(const std::string &current, const std::vector<std::string> &physical) {
+inline std::string physical_output(const std::string &current, const std::vector<std::string> &physical,
+                                   const std::string &preferred = {}) {
     if (std::find(physical.begin(), physical.end(), current) != physical.end()) return current;
+    if (std::find(physical.begin(), physical.end(), preferred) != physical.end()) return preferred;
     if (physical.size() == 1) return physical.front();
     throw std::runtime_error(physical.empty() ? "No physical speakers or headphones are available." :
         "Choose your physical speakers or headphones as the Windows default output before going ON AIR.");

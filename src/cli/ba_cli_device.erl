@@ -243,24 +243,39 @@ request_timeout(_) -> 20000.
 %% Only the local Device owner can start the optional application. Resolve
 %% executable code from the Device's own installation, never from the request.
 start_web(Root,Options) ->
-    case whereis(ba_device_web_sup) of
-        undefined -> launch_web(Root,Options);
-        _ -> #{error => null}
+    case Options of
+        #{<<"assets">> := Assets,<<"port">> := Port}
+                when is_binary(Assets),is_integer(Port),Port>=0,Port=<65535 ->
+            ensure_web(Root,filename:absname(binary_to_list(Assets)),Port);
+        _ -> #{error => <<"Invalid web options.">>}
     end.
 
-launch_web(Root,#{<<"assets">> := Assets,<<"port">> := Port})
-        when is_binary(Assets),is_integer(Port),Port>=0,Port=<65535 ->
-    Dir=binary_to_list(Assets),
+ensure_web(Root,Dir,Port) ->
     case filelib:is_regular(filename:join(Dir,"index.html")) of
         false -> #{error => <<"Missing web assets. Build the web UI or supply --assets DIR.">>};
         true ->
-            code:add_pathsz(filelib:wildcard(filename:join([Root,"builds/webapp/default/lib","*","ebin"]))),
-            application:set_env(ba_device_web,ai_handler,ba_cli_ai),
-            application:set_env(ba_device_web,ai_root,Root),
-            application:set_env(ba_device_web,options,#{assets => Dir,port => Port}),
-            case application:ensure_all_started(ba_device_web) of
-                {ok,_} -> #{error => null};
-                {error,_} -> #{error => <<"Cannot start web service. Check the web build, port and runtime.log.">>}
+            Current=application:get_env(ba_device_web,options,#{}),
+            Options=case Current of
+                Map when is_map(Map) -> Map#{assets => Dir,port => Port};
+                _ -> #{assets => Dir,port => Port}
+            end,
+            case {whereis(ba_device_web_sup),Current} of
+                {undefined,_} -> launch_web(Root,Options);
+                {_,#{assets := Dir,port := Port}} -> #{error => null};
+                _ ->
+                    case application:stop(ba_device_web) of
+                        ok -> launch_web(Root,Options);
+                        {error,_} -> #{error => <<"Cannot restart web service to apply the selected assets.">>}
+                    end
             end
-    end;
-launch_web(_,_) -> #{error => <<"Invalid web options.">>}.
+    end.
+
+launch_web(Root,Options) ->
+    code:add_pathsz(filelib:wildcard(filename:join([Root,"builds/webapp/default/lib","*","ebin"]))),
+    application:set_env(ba_device_web,ai_handler,ba_cli_ai),
+    application:set_env(ba_device_web,ai_root,Root),
+    application:set_env(ba_device_web,options,Options),
+    case application:ensure_all_started(ba_device_web) of
+        {ok,_} -> #{error => null};
+        {error,_} -> #{error => <<"Cannot start web service. Check the web build, port and runtime.log.">>}
+    end.

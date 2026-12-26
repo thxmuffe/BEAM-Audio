@@ -353,6 +353,7 @@ the average after the setting (`measured: 92 ms average of 2 Devices`).
 
 ```sh
 beamaudio config set audio_packet_wait_experiment true [--devicename NAME] [--mac]
+beamaudio config set windows_system_capture process [--devicename NAME]
 beamaudio config set debug true
 beamaudio config get audio_packet_wait_experiment [--mac]
 beamaudio statistics [--devicename NAME] [--all] [--wait 20s]
@@ -370,6 +371,13 @@ atom are stored as binaries. Existing atom keys still work.
 `~/Library/Application Support/beam-audio/devices/AVOIN/device.config`;
 quit the app first, because a running app keeps its settings in memory and
 rewrites the file.
+
+On Windows, `windows_system_capture` accepts `cable` (the default) or
+`process`. `process` uses WASAPI process loopback and does not require
+VB-CABLE; restart the Device after changing it. This is experimental for one
+local Device at a time: another separately launched Beam Device may be included
+in the captured audio. Keep `cable` for multi-Device use until a shared engine
+host is available and validated.
 
 `statistics` prints JSON for every Device of the Session (`--all` is accepted
 as in `list`; it changes nothing). With no local Device running it says so and
@@ -1592,7 +1600,9 @@ its web service on port 8766 if it is not running, prints the URL and opens it i
 browser (`--no-open` skips that; `--web-port N` picks another port). By default it serves the core Main and Share pages from
 `builds/webapp/assets`. Use `--assets` or `BA_WEB_ASSETS` for another frontend. On a running
 Device, `beamaudio ui` starts the web application in place or reopens its existing
-URL. Port and asset options apply only when starting the service. `beamaudio monitor` shows what it is doing.
+URL. When the requested asset directory or port differs, the CLI restarts only
+the web service to apply it; the Device itself keeps running. Run
+`beamaudio monitor` to see what it is doing.
 
 ## Session diagnostics
 

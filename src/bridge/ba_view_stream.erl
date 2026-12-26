@@ -183,6 +183,7 @@ public(Result) -> json:decode(iolist_to_binary(json:encode(Result))).
 view_control(Key,#{<<"meter">> := M}=R) ->
     Fields=case Key of
         <<"broadcast">> -> [<<"peak_db">>,<<"meter_stage">>];
+        <<"speaker">> -> [<<"volume_pct">>,<<"output_name">>];
         _ -> [<<"volume_pct">>]
     end,
     Base=view_control(Key,maps:remove(<<"meter">>,R)),

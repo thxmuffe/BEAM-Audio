@@ -31,3 +31,14 @@ extension_endpoint_lifecycle_test() ->
         file:delete(Path),
         [case V of false -> os:unsetenv(N);_ -> os:putenv(N,V) end || {N,V} <- Saved]
     end.
+
+windows_capture_environment_test() ->
+    ?assertEqual([],ba_audio_engine_transport:windows_capture_environment(false)),
+    ?assertEqual([{env,[{"BA_WINDOWS_SYSTEM_CAPTURE","process"}]}],
+        ba_audio_engine_transport:windows_capture_environment("process")),
+    ?assertEqual([{env,[{"BA_WINDOWS_SYSTEM_CAPTURE","process"}]}],
+        ba_audio_engine_transport:windows_capture_environment(process)),
+    ?assertEqual([{env,[{"BA_WINDOWS_SYSTEM_CAPTURE","cable"}]}],
+        ba_audio_engine_transport:windows_capture_environment("cable")),
+    ?assertError({invalid_windows_system_capture,"loopback"},
+        ba_audio_engine_transport:windows_capture_environment("loopback")).

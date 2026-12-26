@@ -71,7 +71,39 @@ std::wstring wide(const std::string &s) {
     return out;
 }
 
-int route_guardian() {
+std::string decode_route_hint(const char *encoded) {
+    if (!encoded) return {};
+    const std::string value(encoded);
+    if (value.size() % 2) throw std::runtime_error("Invalid preferred audio output.");
+    const auto digit = [](char c) -> int {
+        if (c >= '0' && c <= '9') return c - '0';
+        if (c >= 'a' && c <= 'f') return c - 'a' + 10;
+        if (c >= 'A' && c <= 'F') return c - 'A' + 10;
+        return -1;
+    };
+    std::string decoded;
+    decoded.reserve(value.size() / 2);
+    for (size_t i = 0; i < value.size(); i += 2) {
+        const int high = digit(value[i]), low = digit(value[i + 1]);
+        if (high < 0 || low < 0) throw std::runtime_error("Invalid preferred audio output.");
+        decoded.push_back(char((high << 4) | low));
+    }
+    return decoded;
+}
+
+std::string encode_route_hint(const std::wstring &output) {
+    constexpr char digits[] = "0123456789abcdef";
+    const auto value = utf8(output.c_str());
+    std::string encoded;
+    encoded.reserve(value.size() * 2);
+    for (unsigned char byte : value) {
+        encoded.push_back(digits[byte >> 4]);
+        encoded.push_back(digits[byte & 0x0f]);
+    }
+    return encoded;
+}
+
+int route_guardian(const char *preferred_hex = nullptr) {
     check(CoInitializeEx(nullptr, COINIT_MULTITHREADED), "initialize audio routing");
     HANDLE mutex = CreateMutexW(nullptr, FALSE, L"Local\\BEAMAudio.SystemAudioRoute");
     const DWORD locked = mutex ? WaitForSingleObject(mutex, 0) : WAIT_FAILED;
@@ -94,7 +126,8 @@ int route_guardian() {
         check(enumerator()->GetDefaultAudioEndpoint(eRender, eConsole, original.put()), "find physical playback output");
         std::vector<std::string> physical_ids;
         for (const auto &e : list) if (!virtual_cable(e)) physical_ids.push_back(utf8(e.id.c_str()));
-        const auto physical = wide(ba::physical_output(utf8(endpoint_id(original.p).c_str()), physical_ids));
+        const auto preferred = decode_route_hint(preferred_hex);
+        const auto physical = wide(ba::physical_output(utf8(endpoint_id(original.p).c_str()), physical_ids, preferred));
         SharedRouteOutput shared(physical);
         Com<AudioPolicy> policy;
         // Windows exposes no documented default-output setter. Keep the
@@ -143,7 +176,7 @@ class SystemAudioRoute {
         if (life_) CloseHandle(life_);
         if (process_) { WaitForSingleObject(process_, 5000); CloseHandle(process_); }
     }
-    void start() {
+    void start(const std::wstring &preferred) {
         SECURITY_ATTRIBUTES sa{sizeof(sa), nullptr, TRUE};
         HANDLE child_in = nullptr, child_out = nullptr, reply = nullptr;
         STARTUPINFOEXW si{};
@@ -170,7 +203,7 @@ class SystemAudioRoute {
             wchar_t path[32768];
             const DWORD n = GetModuleFileNameW(nullptr, path, 32768);
             if (!n || n >= 32768) throw std::runtime_error("Could not locate the audio engine.");
-            std::wstring command = L"\"" + std::wstring(path) + L"\" --system-audio-route";
+            std::wstring command = L"\"" + std::wstring(path) + L"\" --system-audio-route " + wide(encode_route_hint(preferred));
             if (!CreateProcessW(path, command.data(), nullptr, nullptr, TRUE,
                 CREATE_NO_WINDOW | EXTENDED_STARTUPINFO_PRESENT | CREATE_BREAKAWAY_FROM_JOB,
                 nullptr, nullptr, &si.StartupInfo, &pi))

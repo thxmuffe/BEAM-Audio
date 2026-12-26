@@ -224,12 +224,13 @@ The macOS, iOS and Windows adapters are implemented
 (`adapters/Windows/adapter.cpp`: WASAPI shared mode, event driven, stereo
 float32 at the device rate with WASAPI converting the channel layout; output
 time from `IAudioClock`, capture time from each packet's QPC position). Windows
-system capture currently uses VB-CABLE by default. Setting
-`BA_WINDOWS_SYSTEM_CAPTURE=process` opts into a WASAPI process-loopback
-prototype, which excludes the current engine process tree and does not change
-Windows playback routing. Until all local engine processes share one host,
+system capture currently uses VB-CABLE by default. The Windows Device can opt
+into WASAPI process loopback with
+`beamaudio config set windows_system_capture process`; restart the Device to
+apply it. This does not change Windows playback routing and excludes the
+current engine process tree. Until all local engine processes share one host,
 another separately launched Beam engine can be included in that capture; keep
-the existing mode for multi-Device use. The existing Session receive buffer
+the default mode for multi-Device use. The existing Session receive buffer
 plays the source locally at the same Response time as other listeners.
 Android and a Linux hardware-audio backend are not implemented. `adapters/Linux/adapter.cpp` is a
 no-sound-device adapter for lab VMs: output is rendered on a timer and discarded, it has no

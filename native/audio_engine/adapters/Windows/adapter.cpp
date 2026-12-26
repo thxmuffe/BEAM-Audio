@@ -415,6 +415,7 @@ struct Playback {
     }
 
     ~Playback() { stop(); }
+    bool running() const { return output_running_.load(); }
     uint32_t start(const std::wstring &selected = {}, unsigned group = 0, bool measurement = false) {
         group_ = group;
         failed_ = false;
@@ -492,7 +493,7 @@ class WindowsAdapter final : public ba::Adapter {
         c.start_client();
     }
 
-    static void start_system(Capture &c) {
+    void start_system(Capture &c) {
         const char *mode = std::getenv("BA_WINDOWS_SYSTEM_CAPTURE");
         if (mode && std::string(mode) == "process") {
             AUDIOCLIENT_ACTIVATION_PARAMS parameters{};
@@ -516,8 +517,9 @@ class WindowsAdapter final : public ba::Adapter {
         } else {
             if (mode && std::string(mode) != "cable")
                 throw std::runtime_error("BA_WINDOWS_SYSTEM_CAPTURE must be 'cable' or 'process'.");
+            const auto preferred = output_.running() ? output_.id : target();
             c.route = std::make_unique<SystemAudioRoute>();
-            c.route->start();
+            c.route->start(preferred);
             c.id = c.route->capture;
             c.rate = open_device(c.id, c.client);
         }
@@ -719,6 +721,7 @@ uint64_t ba::host_now_ns() { return platform_now_ns(); }
 
 int main(int argc, const char **argv) {
     if (argc == 2 && std::string(argv[1]) == "--system-audio-route") return route_guardian();
+    if (argc == 3 && std::string(argv[1]) == "--system-audio-route") return route_guardian(argv[2]);
     WindowsAdapter adapter;
     return ba::run(adapter, argc, argv);
 }

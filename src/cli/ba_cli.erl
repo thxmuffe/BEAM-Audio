@@ -275,12 +275,15 @@ web(A,Root) ->
     end,
     #{<<"managed">> := Managed}=request(Name,#{<<"method">> => <<"snapshot">>}),
     URL=case Managed of
-        #{<<"web_url">> := Existing} when is_binary(Existing) -> Existing;
         #{<<"can_start_web">> := true} ->
             Dir=filename:absname(web_assets(A,Root)),
             Reply=request(Name,#{<<"method">> => <<"start_web">>,<<"assets">> => list_to_binary(Dir),
                                  <<"port">> => maps:get(web_port,A,8766)}),
-            maps:get(<<"web_url">>,maps:get(<<"managed">>,Reply));
+            case maps:get(<<"error">>,Reply,null) of
+                null -> maps:get(<<"web_url">>,maps:get(<<"managed">>,Reply));
+                Error -> fail(1,Error)
+            end;
+        #{<<"web_url">> := Existing} when is_binary(Existing) -> Existing;
         _ -> fail(1,<<"This older Device needs a one-time restart to support starting the web service.">>)
     end,
     case maps:get(no_open,A,false) of

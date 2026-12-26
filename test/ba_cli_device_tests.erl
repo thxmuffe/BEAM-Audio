@@ -23,6 +23,51 @@ endpoint_restart_keeps_its_instance_record_test() ->
         receive {'DOWN',Ref,process,Sup,_} -> ok after 1000 -> error(supervisor_stop_timeout) end,
         file:del_dir_r(Dir)
     end.
+
+web_assets_are_reconfigured_for_running_device_test_() ->
+    Root=filename:absname("."),
+    case filelib:wildcard(filename:join([Root,"builds","webapp","default","lib","*","ebin"])) of
+        [] -> [];
+        _ -> ?_test(web_assets_are_reconfigured_for_running_device(Root))
+    end.
+
+web_assets_are_reconfigured_for_running_device(Root) ->
+    Base=case os:getenv("TEMP") of false -> "/tmp";P -> P end,
+    Dir=filename:join(Base,"ba-cli-web-assets-"++integer_to_list(erlang:unique_integer([positive]))),
+    ok=file:make_dir(Dir),
+    Assets1=filename:join(Dir,"first"),Assets2=filename:join(Dir,"second"),
+    ok=filelib:ensure_dir(filename:join(Assets1,"index.html")),
+    ok=filelib:ensure_dir(filename:join(Assets2,"index.html")),
+    ok=file:write_file(filename:join(Assets1,"index.html"),<<"<!doctype html><title>First UI</title>">>),
+    ok=file:write_file(filename:join(Assets2,"index.html"),<<"<!doctype html><title>Second UI</title>">>),
+    Instance = <<"web-assets-fixture">>,
+    Record=filename:join(Dir,"running.json"),
+    ok=ba_cli_store:write(Record,#{<<"instance">> => Instance,<<"name">> => <<"Test">>}),
+    Config=#{dir => Dir,root => Root,<<"name">> => <<"Test">>,<<"instance">> => Instance,startup_error => null},
+    {ok,Pid}=ba_cli_device:start_link(Config),
+    try
+        {ok,_}=application:ensure_all_started(inets),
+        {ok,B}=file:read_file(Record),Endpoint=json:decode(B),
+        Start=fun(Assets) ->
+            {ok,Reply}=ba_cli_device:call(Endpoint,#{<<"method">> => <<"start_web">>,
+                <<"assets">> => list_to_binary(Assets),<<"port">> => 0}),
+            ?assertEqual(null,maps:get(<<"error">>,Reply)),
+            maps:get(<<"web_url">>,maps:get(<<"managed">>,Reply))
+        end,
+        URL1=Start(Assets1),
+        ?assertNotEqual(nomatch,binary:match(fetch_web_page(URL1),<<"First UI">>)),
+        URL2=Start(Assets2),
+        ?assertNotEqual(nomatch,binary:match(fetch_web_page(URL2),<<"Second UI">>))
+    after
+        _=application:stop(ba_device_web),
+        unlink(Pid),gen_server:stop(Pid),file:del_dir_r(Dir)
+    end.
+
+fetch_web_page(URL) ->
+    {ok,{{_,200,_},_,Body}}=httpc:request(get,{binary_to_list(URL),[]},
+        [{timeout,4000}],[{body_format,binary}]),
+    Body.
+
 %% One caller that never finishes must not keep the others waiting.
 stuck_caller_does_not_block_others_test() ->
     Path=filename:join("/tmp","ba-cli-stuck-"++integer_to_list(erlang:unique_integer([positive]))++".sock"),

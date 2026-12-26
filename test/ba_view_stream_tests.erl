@@ -79,9 +79,12 @@ await_view(Type,Deadline) ->
 local_button_readings_test() ->
     Knob=#{<<"volume_pct">> => 63},
     Peak=#{<<"peak_db">> => -20,<<"meter_stage">> => <<"capture">>},
-    Row=#{<<"meter">> => (maps:merge(Knob,Peak))#{<<"meter_age_ms">> => 50}},
+    OutputName = <<"Headphone Jack">>,
+    Row=#{<<"meter">> => (maps:merge(Knob,Peak))#{<<"meter_age_ms">> => 50,
+                                                   <<"output_name">> => OutputName}},
     Audio=#{<<"speaker">> => Row,<<"microphone">> => Row,<<"broadcast">> => Row},
     View=ba_view_stream:view(#{<<"handler">> => #{<<"audio">> => Audio}}),
     ?assertMatch(#{<<"handler">> := #{<<"audio">> := #{
-        <<"speaker">> := #{<<"meter">> := Knob},<<"microphone">> := #{<<"meter">> := Knob},
+        <<"speaker">> := #{<<"meter">> := #{<<"volume_pct">> := 63,<<"output_name">> := OutputName}},
+        <<"microphone">> := #{<<"meter">> := Knob},
         <<"broadcast">> := #{<<"meter">> := Peak}}}},View).
