@@ -4,8 +4,15 @@ import {session} from './store.mjs';
 import {joinedSessions} from './session-list.mjs';
 
 export function installAudioControls({selection,otherSessions,pending,command,run,request,schedule,fail,openDialog}){
- const submittedAudio=new Map();
+ const submittedAudio=new Map(),directions=new Map();
  async function changeAudio(control,enabled,key){
+  if(directions.has(key))return;
+  directions.set(key,enabled?'open':'closed');
+  if(key==='broadcast')showSubmission();
+  try{return await submitAudio(control,enabled,key);}
+  finally{directions.delete(key);schedule('air');}
+ }
+ async function submitAudio(control,enabled,key){
   const {current:slot,adapter}=selection();
   if(adapter){
    if(control==='broadcast')return command('capability',{capability:control,enabled},key,slot);
@@ -45,13 +52,13 @@ export function installAudioControls({selection,otherSessions,pending,command,ru
  function askToGoOnAir(online){
   for(const {id,snapshot:s} of joinedSessions()){
    if(!s?.consent?.broadcast)askedOnAir.delete(id);
-   else if(online&&s.session?.state==='authorized'&&!has(s,'on_air')&&!askedOnAir.has(id)){askedOnAir.add(id);void run('request_privilege',{privilege:'on_air'},'request_privilege-'+id,id);}
+   else if(online&&!pending.has('leave-'+id)&&s.session?.state==='authorized'&&!has(s,'on_air')&&!askedOnAir.has(id)){askedOnAir.add(id);void run('request_privilege',{privilege:'on_air'},'request_privilege-'+id,id);}
   }
  }
  // The bridge may take a while to acknowledge a press. Keep its direction
  // across redraws, even if a capture update arrives before the reply.
- let submittingAir;
  function showSubmission(){
+  const submittingAir=directions.get('broadcast')==='open';
   const b=$('on-air');
   b.textContent=submittingAir?'STARTING…':'STOPPING…';
   b.dataset.pending=submittingAir?'open':'closed';
@@ -61,40 +68,49 @@ export function installAudioControls({selection,otherSessions,pending,command,ru
  function renderControls(){
   const {state,current,online}=selection();
   const observed=audioState();
-  const air=onAirAll([{name:session(current)?.name||'',air:onAirStatus(observed)},
-   ...otherSessions().map(s=>({name:s.snapshot.session.name||s.name,air:onAirStatus(s.snapshot)}))]),mic=micStatus(observed),spk=speakerStatus(observed),here=!!session(current);
+  const leaving=id=>pending.has('leave-'+id);
+  const others=otherSessions().filter(s=>!leaving(s.id));
+  const closing=leaving(current)&&!others.length;
+  const rows=others.map(s=>({name:s.snapshot.session.name||s.name,air:onAirStatus(s.snapshot)}));
+  if(!leaving(current)||closing)rows.unshift({name:session(current)?.name||'',air:onAirStatus(observed)});
+  const source=leaving(current)&&others.length?others[0].snapshot:observed;
+  const air=onAirAll(rows),mic=micStatus(source),spk=speakerStatus(source),here=!!session(current);
   // The fill is the real state (data-look: disabled, closed, open); data-pending
   // names the state it is trying to reach, blinking the edge in that state's colour.
   const usable=here&&online;
-  const show=(el,status,busy)=>{
+  const show=(el,status,key)=>{
    const look=usable?status.look:'disabled';
-   // A press in flight heads to the other of open and closed until the Device answers.
-   const toward=status.pending||(busy&&look!=='disabled'?(look==='open'?'closed':'open'):false);
-   el.dataset.look=look;el.dataset.pending=usable&&toward?toward:'false';};
+   // Consent can stay enabled while the last Session releases its audio.
+   const wasOpen=look==='open'||el.dataset.look==='open'||el.dataset.pending==='closed';
+   const toward=closing?(wasOpen?'closed':false):directions.get(key)||status.pending;
+   el.dataset.look=look;
+   el.dataset.pending=usable&&toward?toward:'false';
+   el.setAttribute('aria-busy',String(!!(usable&&toward)));
+   if(usable&&toward&&key!=='broadcast')el.title=(toward==='open'?'Starting ':'Stopping ')+(key==='mic'?'microphone…':'speaker…');
+  };
   const b=$('on-air');
   b.setAttribute('aria-pressed',String(air.wanted));
   askToGoOnAir(online);
-  show(b,air,false);
-  if(submittingAir!==undefined)showSubmission();
+  show(b,air,'broadcast');
+  if(closing){
+   b.textContent=b.dataset.pending==='closed'?'STOPPING…':'OFF AIR';
+   why(b,'Leaving Session…');
+  }else if(directions.has('broadcast'))showSubmission();
   else{
    b.textContent=air.text;
    b.setAttribute('aria-busy',String(!!air.pending));
    why(b,first(!here,NO_SESSION,!online,OFFLINE),state.unavailable_capabilities?.broadcast||air.title||'');
   }
-  const m=$('mic');m.setAttribute('aria-pressed',String(mic.look==='open'));why(m,first(!here,NO_SESSION,!online,OFFLINE,pending.has('mic'),BUSY),mic.title);show(m,mic,pending.has('mic'));
-  const s=$('speaker');s.dataset.muted=String(!!spk.muted);s.setAttribute('aria-pressed',String(!!spk.muted));s.setAttribute('aria-label',spk.muted?'Unmute speaker':'Mute speaker');why(s,first(!here,NO_SESSION,!online,OFFLINE,pending.has('mute'),BUSY),spk.title);show(s,spk,pending.has('mute'));
+  const m=$('mic');m.setAttribute('aria-pressed',String(mic.look==='open'));why(m,first(!here,NO_SESSION,!online,OFFLINE,pending.has('mic'),BUSY),mic.title);show(m,mic,'mic');
+  const s=$('speaker');s.dataset.muted=String(!!spk.muted);s.setAttribute('aria-pressed',String(!!spk.muted));s.setAttribute('aria-label',spk.muted?'Unmute speaker':'Mute speaker');why(s,first(!here,NO_SESSION,!online,OFFLINE,pending.has('mute'),BUSY),spk.title);show(s,spk,'mute');
   return {observed,usable};
  }
 
  // ON AIR, mic and speaker act on every Session that is on; the Device's next state settles them.
  $('on-air').onclick=async()=>{const {state}=selection();const enabled=$('on-air').getAttribute('aria-pressed')!=='true';
   if(enabled&&state.unavailable_capabilities?.broadcast){openDialog('Audio sharing unavailable',`<p>${e(state.unavailable_capabilities.broadcast)}</p>`);return;}
-  if(submittingAir!==undefined)return;
-  submittingAir=enabled;
-  showSubmission();
   try{await changeAudio('broadcast',enabled,'broadcast');}
   catch(err){openDialog(enabled?'Could not go on air':'Could not go off air',`<p>${e(err.message)}</p>`);}
-  finally{submittingAir=undefined;schedule('air');}
  };
  $('mic').onclick=()=>{const {state}=selection();const enabled=!audioWanted(audioState(),'microphone',!!state.live?.microphone);
   if(enabled&&state.unavailable_capabilities?.microphone){openDialog('Microphone unavailable',`<p>${e(state.unavailable_capabilities.microphone)}</p>`);return;}

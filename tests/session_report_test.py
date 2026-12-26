@@ -1,5 +1,6 @@
 """Unit tests for the Session report's collector (scripts/session-report/report.py)."""
 import importlib.util
+import json
 from pathlib import Path
 import unittest
 from unittest.mock import patch, Mock
@@ -25,6 +26,31 @@ def streams(*rows, **more):
 class DeviceTest(unittest.TestCase):
     def setUp(self):
         self.device = report.Device("A", "S", 1_000_000)
+
+    def test_live_preview_then_bounded_resume(self):
+        d = self.device
+        def visit(level_page, stream_page):
+            d.next_read = {"joins": float("inf")}
+            replies = [(json.dumps(page[0][0]), None) for page in (level_page, stream_page)]
+            with patch.object(report, "cli", side_effect=replies) as cli:
+                d.add(d.read("Inspector", 2_000_000, live=True))
+            return [call.args for call in cli.call_args_list]
+
+        level_args, stream_args = visit(levels(1_999_900), streams((3, 1_999_900, 2_000_000), more=True))
+        self.assertIn(1_992_000, level_args)
+        self.assertEqual(stream_args[-2:], ("--max-pages", 1))
+        self.assertEqual(d.level_from, d.start)
+        self.assertEqual(d.failures["streams"], 0)
+        level_args, stream_args = visit(levels(d.start, more=True), streams((2, 1_600_000, 1_600_001), more=True))
+        self.assertEqual(stream_args[-4:], ("--before-seq", 3, "--max-pages", 4))
+        self.assertEqual(d.level_from, d.start + 1)
+        visit(levels(2_000_000), streams((4, 2_000_000, 2_000_000), more=True))
+        _, args = visit(levels(1_999_900, 2_000_000), streams((1, d.start, d.start)))
+        self.assertEqual(args[-4:], ("--before-seq", 2, "--max-pages", 4))
+        self.assertEqual(d.since["streams"], 1_999_900 - report.OVERLAP_MS)
+        self.assertIsNone(d.stream_batch)
+        self.assertEqual(len(d.levels), 3)
+        self.assertFalse(d.continuity["streams"]["issues"])
 
     def test_reads_add_up_and_a_grown_row_replaces_itself(self):
         d = self.device

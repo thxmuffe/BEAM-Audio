@@ -1265,7 +1265,7 @@ least 30 seconds apart. Consequently a large Session takes longer to cover;
 the coverage times show this delay. These client limits are supplemented by
 shared runtime admission below.
 
-Live exports have a 30-second deadline, and one-shot exports retain a 120-second
+Live exports have a 10-second deadline, and one-shot exports retain a 120-second
 deadline. Stopping collection cancels active CLI processes. Already-sent remote
 requests expire through the runtime's existing timeout handling. JSON
 `reads.collection` records exported byte count, CLI duration and batch queue
@@ -1283,12 +1283,20 @@ Device. `null` is unknown, and a Device with a build from before 2026-12-25 appe
 [how to investigate](../../docs/INVESTIGATING.md).
 
 `--ui` starts with the last 15 minutes (`--last` or `--from` for more), then asks
-each Device every ten seconds (`--every 30s`) for what is new, and keeps it all in
+each Device as capacity allows (minimum interval ten seconds by default), keeping data in
 memory, also what the Devices have since discarded and what a Device that left had
 told. The page is at http://127.0.0.1:8700/, for this computer only. It can show
 the last 15 minutes, the last hour or everything. Ctrl-C saves the whole
 collection in temporary storage (use `--out DIR` to keep it). The reads are Session traffic themselves, so
 choose a longer `--every` in a large Session.
+
+Live collection first requests one page each of recent levels (last eight
+seconds) and stream decisions. When behind, it alternates recent pages with
+up to four older pages per history per visit. “Partial · collecting” means
+older data is still pending. Stopping early can leave gaps. One-shot reports
+have no page limit. For manual inspection, `inspect levels` and `inspect streams`
+accept `--max-pages N`. Resume streams with `--before-seq` and the lowest
+sequence received in the same history.
 
 The page starts with coverage: Devices that did not answer, failed or incomplete
 reads, discarded history, and how much of the range playback was measured. Unknown is

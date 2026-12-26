@@ -176,16 +176,30 @@ class Device:
         self.interval = 10
         self.continuity = {}
         self.join_cursor = None
+        self.stream_batch = None  # (exclusive before sequence, newest sequence, newest timestamp)
 
-    def read(self, via, end, limit=120):
+    def read(self, via, end, limit=120, *, live=False):
         """Return what was read; the caller adds it, so a page never shows half of it."""
         since, found = dict(self.since), {}
         for kind in ("levels", "streams", "joins"):
             if STOP.is_set() or self.next_read.get(kind, 0) > time.monotonic():
                 continue
             began = time.monotonic()
-            extra = ["--from-ms", self.level_from, "--to-ms", max(end, self.level_from)] if kind == "levels" else \
-                    ["--since-ms", since[kind]]
+            # Alternate a fresh page with bounded catch-up work. A preview never
+            # advances the historical cursor across the intervening gap.
+            last = self.reads.get(kind, {}).get("collection", {})
+            preview = live and not last.get("preview") and (
+                kind == "levels" and self.level_from < end - 8000 or
+                kind == "streams" and self.stream_batch is not None and last.get("resumed"))
+            if kind == "levels":
+                extra = ["--from-ms", end - 8000 if preview else self.level_from,
+                         "--to-ms", max(end, self.level_from)]
+            else:
+                extra = ["--since-ms", since[kind]]
+            if live and kind != "joins":
+                if kind == "streams" and self.stream_batch and not preview:
+                    extra += ["--before-seq", self.stream_batch[0]]
+                extra += ["--max-pages", 1 if preview or kind not in self.reads else 4]
             if kind == "joins" and self.join_cursor:
                 extra = ["--after-seq", self.join_cursor["after_seq"],
                          "--history-id", self.join_cursor["history_id"]]
@@ -195,9 +209,14 @@ class Device:
             except ValueError:
                 got, error = [], error or "unreadable output"
             # Events arrive newest first and may stop, with more left, once they are old enough.
-            if not error and (not got or got[-1].get("more") and (kind == "levels" or kind == "joins" and self.join_cursor or not self.reached(got, kind))):
+            more = bool(got and got[-1].get("more") and
+                        (kind == "levels" or kind == "joins" and self.join_cursor or not self.reached(got, kind)))
+            pending = live and kind != "joins" and (preview or more)
+            if not error and (not got or more and not pending):
                 error = "incomplete export"
             self.read_metrics[kind] = {"duration_ms": round((time.monotonic() - began) * 1000),
+                                       "preview": preview, "backfill_pending": pending,
+                                       "resumed": "--before-seq" in extra,
                                        "bytes": len(out.encode("utf-8")),
                                        "queue_ms": getattr(self, "queue_ms", 0)}
             found[kind] = got, error
@@ -206,7 +225,7 @@ class Device:
     def reached(self, got, kind):
         return any(o["at_ms"] < self.since[kind] for page in got for o in page[GRAPHS[kind]]["observations"])
 
-    def check_continuity(self, kind, got, error, at):
+    def check_continuity(self, kind, got, error, at, pending=False):
         """Use generation IDs and retained rows, never sampling cadence, as evidence."""
         state = self.continuity.setdefault(kind, {"history_id": None, "last_seq": None,
                                                   "issues": [], "issues_omitted": 0})
@@ -243,15 +262,18 @@ class Device:
                     note("retention_gap", history_id=page.get("history_id"),
                          from_ms=page.get("from_ms", self.level_from),
                          oldest_ms=page.get("oldest_ms"), dropped=page.get("dropped"))
-        elif not error and len(ids) == 1:
+        elif not error and not pending and len(ids) == 1:
             history = ids[0]
             rows = [o for p in got for o in p[GRAPHS[kind]]["observations"]]
             seqs = {o["seq"] for o in rows}
             if kind == "streams" and seqs:
                 # Include earlier partial downloads, which may have filled the gap.
                 known = {seq for (h, seq) in self.events[kind] if h == history} | seqs
+                if self.stream_batch:
+                    seqs.add(self.stream_batch[1])
                 first = state["last_seq"] if state["last_seq"] is not None else min(seqs)
-                points = sorted(n for n in known if first <= n <= max(seqs))
+                last = max(seqs)
+                points = sorted(n for n in known if first <= n <= last)
                 if first not in points:
                     points.insert(0, first)
                 for left, right in zip(points, points[1:]):
@@ -282,7 +304,14 @@ class Device:
                 error = "no pages for this Session"
             requested = self.level_from if kind == "levels" else \
                         dict(self.join_cursor) if kind == "joins" and self.join_cursor else self.since[kind]
-            reset, error = self.check_continuity(kind, got, error, at)
+            metrics = self.read_metrics.pop(kind, {})
+            preview = metrics.get("preview")
+            if preview and kind == "levels" and got:
+                requested = got[0].get("from_ms", requested)
+            if kind == "streams" and self.stream_batch and not preview:
+                requested = {"before_seq": self.stream_batch[0], "since_ms": requested}
+            pending = metrics.get("backfill_pending") and not error
+            reset, error = self.check_continuity(kind, got, error, at, pending)
             self.reads[kind] = {
                 "attempted_at_ms": at,
                 "succeeded_at_ms": previous.get("succeeded_at_ms") if error else at,
@@ -297,7 +326,6 @@ class Device:
                 self.reads[kind]["last_success_pages"] = self.reads[kind]["pages"]
             else:
                 self.reads[kind]["last_success_pages"] = previous.get("last_success_pages", [])
-            metrics = self.read_metrics.pop(kind, {})
             self.reads[kind]["collection"] = metrics
             self.failures[kind] = self.failures.get(kind, 0) + 1 if error else 0
             delay = min(120, 15 * 2 ** min(self.failures[kind] - 1, 3)) if error else \
@@ -328,7 +356,7 @@ class Device:
                                             for sample in page["samples"]})
                 self.levels = sorted(self.level_rows.values(), key=lambda row: row[0])
                 received = [s["at_ms"] for p in got for s in p["samples"]]
-                if received and not reset:
+                if received and not reset and not preview:
                     self.level_from = max(self.level_from, max(received) + 1)
             else:
                 rows = {(page["history_id"], o["seq"]): o for page in got for o in page[GRAPHS[kind]]["observations"]}
@@ -340,8 +368,22 @@ class Device:
                         self.join_cursor = {"history_id": got[0]["history_id"],
                                             "after_seq": max([p["after_seq"] for p in got] +
                                                              [seq for _, seq in rows])}
-                if rows and not error and not reset:
-                    self.since[kind] = max(self.since[kind], max(o["at_ms"] for o in rows.values()) - OVERLAP_MS)
+                if kind == "streams" and reset:
+                    self.stream_batch = None
+                if kind == "streams" and not rows and not error and not preview:
+                    self.stream_batch = None
+                if reset or preview or not rows:
+                    continue
+                newest = max(o["at_ms"] for o in rows.values())
+                if kind == "streams":
+                    seqs = [seq for _, seq in rows]
+                    _, high, newest = self.stream_batch or (None, max(seqs), newest)
+                    if pending or error:
+                        self.stream_batch = min(seqs), high, newest
+                        continue
+                    self.stream_batch = None
+                if not error:
+                    self.since[kind] = max(self.since[kind], newest - OVERLAP_MS)
         self.retry_at = min(self.next_read.get(k, 0) for k in ("joins", "streams", "levels"))
 
     def view(self, start, end):
@@ -481,7 +523,7 @@ def live(found, port, every, folder):
         try:
             device.interval = every
             device.queue_ms = round((time.monotonic() - device.queued_at) * 1000)
-            got = device.read(via, end, 30)
+            got = device.read(via, end, 10, live=True)
             with lock:
                 device.add(got)
                 if len(device.errors) < 3:

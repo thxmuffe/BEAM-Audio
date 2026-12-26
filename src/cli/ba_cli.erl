@@ -54,6 +54,8 @@ spec(Root) ->
                 help => "Compatibility flag. All known Session Devices are included by default."},
     Inspect=Device(fun inspect_device/1,[#{name => deviceid,long => "-deviceid",type => string},
         #{name => state,long => "-state",action => {store,true},default => false,help => "Inspect the target Device's own neighbours, Device list and audio state (requires updated runtime)."}]),
+    Pages=#{name => max_pages,long => "-max-pages",type => {integer,[{min,1}]},
+            help => "Stop after this many pages, preserving the more flag."},
     Since=#{name => since_ms,long => "-since-ms",type => {integer,[{min,0}]},default => 0,
             help => "Newest first, stop at the page that reaches events older than this UTC milliseconds (default all)."},
     #{help => "Real headless BEAM Audio Devices; no UI or Distributed Erlang.",arguments => Common,commands => #{
@@ -176,8 +178,10 @@ spec(Root) ->
           "joins" => Device(fun(A) -> inspect_events(joins,A) end,[Since,
               #{name => after_seq,long => "-after-seq",type => {integer,[{min,0}]},help => "Join events after this sequence, paired with --history-id."},
               #{name => history_id,long => "-history-id",type => string,help => "History generation for --after-seq. A reset returns retained history."}]),
-          "streams" => Device(fun(A) -> inspect_events(streams,A) end,[Since]),
-          "levels" => Device(fun inspect_levels/1,[
+          "streams" => Device(fun(A) -> inspect_events(streams,A) end,[Since,Pages,
+              #{name => before_seq,long => "-before-seq",type => {integer,[{min,1},{max,9007199254740991}]},
+                help => "Read stream events older than this sequence."}]),
+          "levels" => Device(fun inspect_levels/1,[Pages,
               #{name => from_ms,long => "-from-ms",type => {integer,[{min,0}]},help => "Inclusive UTC milliseconds (default last minute)."},
               #{name => to_ms,long => "-to-ms",type => {integer,[{min,0}]},help => "Inclusive UTC milliseconds (default now)."}]),
           "logs" => Device(fun download_log/1,
@@ -516,9 +520,13 @@ inspect_events(Type,A) ->
         _ -> fail(2,<<"Use --after-seq and --history-id together.">>)
     end,
     Since=case map_size(Cursor) of 0 -> maps:get(since_ms,A);_ -> 0 end,
-    event_pages(Type,Name,Id,9007199254740991,Since,undefined,Cursor).
+    event_pages(Type,Name,Id,maps:get(before_seq,A,9007199254740991),Since,undefined,Cursor,
+                maps:get(max_pages,A,infinity)).
 
-event_pages(Type,Name,Id,Before,Since,Previous,Cursor) ->
+remaining(infinity) -> infinity;
+remaining(N) -> N-1.
+
+event_pages(Type,Name,Id,Before,Since,Previous,Cursor,Left) ->
     {Field,Read,GraphKey}=case Type of
         joins -> {<<"joins_before">>,<<"joins">>,<<"join_graph">>};
         streams -> {<<"streams_before">>,<<"streams">>,<<"decision_graph">>}
@@ -535,8 +543,8 @@ event_pages(Type,Name,Id,Before,Since,Previous,Cursor) ->
                     <<"session">> => maps:get(<<"session">>,Page)} || R <- Rows])
             end,
             emit((maps:remove(<<"events">>,Page))#{<<"device">> => Id,GraphKey => Graph}),
-            case More andalso maps:get(<<"at_ms">>,lists:last(Rows))>=Since of
-                true -> event_pages(Type,Name,Id,maps:get(<<"seq">>,lists:last(Rows)),Since,History,Cursor);
+            case More andalso Left=/=1 andalso maps:get(<<"at_ms">>,lists:last(Rows))>=Since of
+                true -> event_pages(Type,Name,Id,maps:get(<<"seq">>,lists:last(Rows)),Since,History,Cursor,remaining(Left));
                 false -> ok
             end;
         #{<<"error">> := Error} when Error=/=null -> fail(1,Error);
@@ -548,9 +556,9 @@ inspect_levels(A) ->
     To=maps:get(to_ms,A,erlang:system_time(millisecond)),
     From=maps:get(from_ms,A,max(0,To-60000)),
     From=<To orelse fail(2,<<"--from-ms must not exceed --to-ms.">>),
-    level_pages(Name,Id,From,To,undefined).
+    level_pages(Name,Id,From,To,undefined,maps:get(max_pages,A,infinity)).
 
-level_pages(Name,Id,From,To,Previous) ->
+level_pages(Name,Id,From,To,Previous,Left) ->
     Query=#{<<"method">> => <<"inspect">>,<<"device">> => Id,<<"from_ms">> => From,<<"to_ms">> => To},
     case request(Name,Query) of
         #{<<"error">> := null,<<"result">> := #{<<"samples">> := Rows,<<"more">> := More}=Page}=Reply ->
@@ -561,8 +569,8 @@ level_pages(Name,Id,From,To,Previous) ->
                 fail(1,<<"Level history restarted or rolled past the requested range during download.">>),
             emit(Page#{<<"session">> => maps:get(<<"session_id">>,Reply,null),
                         <<"truncated">> => Truncated,<<"device">> => Id,<<"from_ms">> => From,<<"to_ms">> => To}),
-            case More of
-                true -> level_pages(Name,Id,maps:get(<<"at_ms">>,lists:last(Rows))+1,To,History);
+            case More andalso Left=/=1 of
+                true -> level_pages(Name,Id,maps:get(<<"at_ms">>,lists:last(Rows))+1,To,History,remaining(Left));
                 false -> ok
             end;
         #{<<"error">> := Error} when Error=/=null -> fail(1,Error);

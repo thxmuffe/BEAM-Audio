@@ -10,7 +10,9 @@ h1{font-size:1.65rem;margin:2rem 0 .4rem}
 h2{font-size:1.2rem;margin:2rem 0 .5rem}
 [aria-current=page],#speaker[data-look=open]{background:var(--accent);color:var(--on-accent)}
 #on-air[data-look=open],#mic[data-look=open],#requests-button[data-has=true]{background:var(--error);color:var(--on-accent)}
-[data-pending=open],[data-pending=closed]{outline:2px dashed var(--accent)}
+[data-pending=open]{outline:2px dashed var(--accent)}
+#mic[data-pending=open],#on-air[data-pending=open]{outline-color:var(--error)}
+[data-pending=closed]{outline:2px dashed var(--border)}
 small{color:var(--muted)}
 [role=alert],.requests-error,.error-text{color:var(--error);overflow-wrap:anywhere}
 label{display:block;margin:.8rem 0 .3rem}

@@ -33,3 +33,26 @@ test('a broadcast press shows its direction immediately and through redraws befo
   assert.equal(b['aria-busy'],'false');
  }
 });
+
+test('leaving keeps the stopping direction through early audio updates',t=>{
+ const buttons={},pending=new Set();
+ globalThis.document={getElementById:id=>buttons[id]??={dataset:{},addEventListener(){},setAttribute(k,v){this[k]=v;}}};
+ t.after(()=>{delete globalThis.document;setSessions([]);});
+ setSessions([{id:'s',session:'s'}]);
+ const audio={broadcast:{state:'running'},microphone:{state:'running'},speaker:{state:'running'}};
+ const state={session:{state:'authorized',privileges:['on_air']},consent:{broadcast:true,microphone:true,speaker:true},live:{microphone:true},handler:{audio}};
+ const others=[];
+ const {renderControls}=installAudioControls({selection:()=>({current:'s',state,online:true}),otherSessions:()=>others,pending});
+ renderControls();
+ pending.add('leave-s');
+ renderControls();
+ const b=buttons['on-air'];
+ assert.equal(b.textContent,'STOPPING…');
+ for(const row of Object.values(audio))row.state='disabled';
+ renderControls();
+ assert.equal(b.textContent,'STOPPING…');
+ for(const button of [b,buttons.mic,buttons.speaker])assert.equal(button.dataset.pending,'closed');
+ others.push({id:'other',snapshot:{...state,handler:{audio:{broadcast:{state:'running'}}}}});
+ renderControls();
+ assert.equal(b.textContent,'ON AIR');
+});

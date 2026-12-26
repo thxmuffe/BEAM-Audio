@@ -1,5 +1,14 @@
 # Current implementation and validation
 
+## Live collection and audio controls
+
+Live reads alternate recent samples and bounded history pages. The collector
+resumes stream history by sequence and keeps the original batch timestamp.
+Leaving the last Session shows stopping while audio shuts down. Mic and
+speaker icons retain the direction of a pending change.
+37 collector and 18 WebApp tests passed. The CLI module compiled.
+Large Session throughput and app behaviour still need manual verification.
+
 ## Session report and native timing
 
 Separated Session clock mapping, two-way probes, stream timelines, rate correction and error summaries. Clock filter tests passed on clean and congested simulated links. Selected native sources passed syntax checks on macOS.
@@ -435,7 +444,7 @@ Each HTML/JSON report now allows three history readers. Live scheduling starts
 at most one Device per second and leaves no waiting work in the executor queue.
 A Device has one batch in flight and its histories are read sequentially.
 Levels are requested before stream decisions and joins. Each live CLI export
-has a 30-second deadline. One-shot reports use the same three-reader limit
+has a 10-second deadline. One-shot reports use the same three-reader limit
 and retain their 120-second export deadline.
 
 Successful histories wait at least `--every`, with additional pacing based on
