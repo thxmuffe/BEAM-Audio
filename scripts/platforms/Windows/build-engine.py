@@ -1,8 +1,9 @@
 """Build the audio engine executable for Windows from the pinned libraries.
 
-Output: builds/CLI/ba_audio_engine.exe with its .pdb beside it (crash traces
-need the PDB for file:line), ba_synth.exe and ba_analysis.exe. Requires Visual Studio's C++ tools; CMake and
-Ninja come with them. OTP's ei.lib comes from the pinned OTP that setup.py fetches.
+Output: builds/CLI/ba_audio_engine.exe and its .pdb (crash traces need the
+PDB for file:line), ba_audio_engine_host.exe, ba_synth.exe and ba_analysis.exe.
+Requires Visual Studio's C++ tools; CMake and Ninja come with them. OTP's
+ei.lib comes from the pinned OTP that setup.py fetches.
 """
 import os
 from pathlib import Path
@@ -68,7 +69,8 @@ def main():
                     *objects, *LIBRARIES], check=True, env=env)
     print(f"Built audio engine: {OUTPUT}", flush=True)
     subprocess.run([cl, "/nologo", "/std:c++17", "/EHsc", "/MT", "/W4", "/WX", str(HOST_SOURCE),
-                    f"/Fo{WORK / 'process_host.obj'}", f"/Fe{HOST_OUTPUT}"], check=True, env=env)
+                    f"/Fo{WORK / 'process_host.obj'}", f"/Fe{HOST_OUTPUT}", "/link", "advapi32.lib"],
+                   check=True, env=env)
     test = subprocess.run([HOST_OUTPUT, "--self-test"], capture_output=True, text=True, timeout=20)
     if test.returncode:
         raise RuntimeError(f"Windows audio host self-test failed: {test.stderr.strip() or test.stdout.strip()}")

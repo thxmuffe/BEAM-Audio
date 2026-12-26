@@ -225,9 +225,13 @@ The macOS, iOS and Windows adapters are implemented
 float32 at the device rate with WASAPI converting the channel layout; output
 time from `IAudioClock`, capture time from each packet's QPC position). Windows
 system capture defaults to WASAPI process loopback and does not require
-VB-CABLE. A lightweight per-user process host is the parent of each separate
-native engine process; process loopback excludes that shared process tree, so
-local BEAM playback is omitted without merging Device engine state. The legacy
+VB-CABLE. One lightweight host per Windows logon session launches each
+Device's native engine as a separate process; process loopback excludes that
+shared process tree without merging engine state. The host starts on demand,
+uses a same-user protected named pipe, and exits after five idle seconds. It is
+not an installed Windows service. Different Devices in one Windows logon
+session share the host but retain their separate engine processes; each
+Device's engine continues to serve its BEAM Sessions as before. The legacy
 cable route remains available with
 `beamaudio config set windows_system_capture cable`; restart the Device to
 apply it. This does not change Windows playback routing. Audible music capture
@@ -251,11 +255,12 @@ capture of its own (the synth feeds the engine's local input), and ICE, SRTP, cl
    Devices. The host keeps separate engine processes in one excluded process
    tree. Audible capture has been confirmed on one Device; multi-Device
    self-capture and timing remain unverified.
-2. The per-user process host and shared exclusion root are implemented. Keep
-   Session policy, identity and signaling in Erlang; do not run interactive
-   audio as a LocalSystem service.
-3. Build and package bundled and background-host modes from the same engine
-   sources, with a separate per-user install/upgrade path for the host.
+2. The per-logon-session user-mode host and shared exclusion root are
+   implemented. Session policy, identity and signaling stay in Erlang; the
+   host does not require service installation or administrator privileges.
+3. If a future boot-starting Windows service is needed, keep WASAPI in a
+   per-logon-session audio agent and have the service broker authenticated IPC;
+   a Session 0 service must not own the interactive audio engine.
 4. Retire the legacy VB-CABLE fallback only after multi-Device tests pass.
    Build a Windows audio driver only if Beam must expose virtual endpoints to
    other applications.

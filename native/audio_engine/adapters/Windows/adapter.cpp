@@ -10,8 +10,8 @@
 // engine the host time of the first frame at the speaker (output) or at capture
 // (input), on the QPC clock that ba::host_now_ns() reads.
 //
-// System loopback excludes the shared per-user host process tree, so playback
-// from every local Beam engine is omitted from capture.
+// System loopback excludes the shared per-logon-session host process tree, so
+// playback from every local Beam engine is omitted from capture.
 #define NOMINMAX
 #define WIN32_LEAN_AND_MEAN
 #include <windows.h>

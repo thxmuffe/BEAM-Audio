@@ -52,6 +52,13 @@ windows_engine_host_path_test() ->
 
 %% The in-process Android engine: the same frames on a socket file.
 socket_file_test() ->
+    case os:type() of
+        %% Windows does not provide the Unix-domain socket transport.
+        {win32,_} -> ok;
+        _ -> socket_file()
+    end.
+
+socket_file() ->
     Path=filename:join("/tmp","ba-engine-"++integer_to_list(erlang:unique_integer([positive]))++".sock"),
     {ok,Listener}=gen_tcp:listen(0,[local,binary,{packet,4},{active,false},{ifaddr,{local,Path}}]),
     try

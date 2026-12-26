@@ -374,11 +374,16 @@ rewrites the file.
 
 On Windows, `windows_system_capture` accepts `process` (the default) or
 `cable` (the legacy VB-CABLE route). `process` uses WASAPI process loopback and
-does not require VB-CABLE. A per-user process host is the parent of each
-Device's separate engine process, so loopback excludes all local Beam engines
-without merging their engine state. Restart the Device after changing the
-setting. Multi-Device behavior should still be verified on the target Windows
-version. Select `cable` explicitly if process loopback is unavailable.
+does not require VB-CABLE. One on-demand host per Windows logon session launches
+each Device's native engine as a separate child, so loopback excludes all local
+Beam engines without merging their state. The host accepts same-user launch
+requests over a protected local named pipe and exits after five seconds with no
+clients or engine children; it is not an installed Windows service. Different
+Devices in one Windows logon session share the host but keep separate engine
+processes; each Device engine may serve multiple BEAM Sessions. Restart the
+Device after changing the setting. Multi-Device behavior should still be
+verified on the target Windows version. Select `cable` explicitly if process
+loopback is unavailable.
 
 `statistics` prints JSON for every Device of the Session (`--all` is accepted
 as in `list`; it changes nothing). With no local Device running it says so and

@@ -32,11 +32,11 @@ Session volume policy. Linux lab devices have no hardware controls.
 | `adapters/macOS/` | `adapter.mm` (Core Audio output, system tap, microphone) |
 | `adapters/iOS/` | `adapter.mm` (RemoteIO output and microphone, in-process engine); `IOSAudioSession.swift` (shared audio session) |
 | `adapters/Linux/` | null output and monotonic host clock for lab VMs; no capture of its own |
-| `adapters/Windows/` | `adapter.cpp` (WASAPI output and microphone; process-loopback system capture excludes the per-user engine-host tree; `process_host.cpp` keeps independent engine processes under that tree) |
+| `adapters/Windows/` | `adapter.cpp` (WASAPI output and microphone; process-loopback system capture excludes the per-logon-session host tree; `process_host.cpp` brokers independent engine processes through a same-user named pipe) |
 
 Platforms today: Mac, iPhone and Windows each send system audio and microphone
 and play. iPhone system audio comes from a system broadcast the person starts;
-Windows system audio is every process except the engine itself (process loopback).
+Windows process loopback captures system audio except local BEAM engine processes.
 
 ## Running and testing
 
