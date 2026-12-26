@@ -1,16 +1,18 @@
 # Current implementation and validation
 
+AVOIN added local two-platform TestFlight packaging. Shell syntax, Swift parsing and entitlement generation checked. Signing, runtime behaviour and upload remain unverified.
+
 ## Android builds
 
-Added the Android build target and runtime host CI artifact. AVOIN builds
-its tester APK separately from source. Shell syntax and workflow YAML were
-checked locally. Neither CI execution nor APK installation has been verified.
+Added the Android build target and runtime host CI artifact. AVOIN CI built and published the tester APK from source. The owner confirmed
+the [Android download](https://avoin.audio/android/) works. Installation and
+audio on a physical phone remain unverified.
 
 ## Android import
 
 Merged the Android local socket alongside Windows capture selection. Three
 transport and 23 shared WebApp tests passed locally. The emulator results
-below are from the contributor. This checkout still needs an APK build.
+below are from the contributor. The local APK build remains unverified.
 
 ## Move one Device's playback by hand: /offset (2026-12-26)
 

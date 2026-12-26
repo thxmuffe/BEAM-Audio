@@ -1,6 +1,8 @@
 # Current plan
 
-Build the imported Android APK with the Android SDK and Gradle, then verify joining, speaker output and microphone on a phone.
+Rebuild the Mac and iOS core before AVOIN packaging. Verify Mac sandbox startup, audio helpers and the Apple upload checks.
+
+Install the Android tester APK on a phone and verify joining, speaker output and microphone.
 
 Measure time to first recent levels per Device and older stream coverage in a large Session after rebuilding the CLI. Compare freshness and timeouts with the same three-worker limit before increasing concurrency. Coordinate the proposed native directory move with the Windows driver integration.
 
