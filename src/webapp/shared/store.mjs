@@ -30,21 +30,23 @@ export function view(snap = {}) {
 // "Mac | BC-… | Web | 65013 | A149E45C"; names people gave a Device ("Living
 // room") have no parts and stay as they are. A second part in “quotes” is a
 // name given to the Device and is shown. One that refines the first ("iPhone |
-// iPhone 12 mini") is the model shown; any other (a host name) stays out of sight.
+// iPhone 12 mini") is the model shown, as is an Android phone's; any other (a host
+// name) stays out of sight.
 export function nameParts(name = '') {
  const parts = String(name).split(' | ').map(p => p.trim()).filter(Boolean);
  if (parts.length < 2) return {given: '', model: String(name), kind: '', id: ''};
  const id = /^[0-9A-F]{6,16}$/i.test(parts.at(-1)) ? parts.pop() : '';
  const given = /^“.+”$/.test(parts[1] || '') ? parts[1].slice(1, -1) : '';
- const model = parts[1] && parts[1] !== parts[0] && parts[1].startsWith(parts[0] + ' ') ? parts[1] : parts[0];
+ const refines = parts[1]?.startsWith(parts[0] + ' ') || (parts[0] === 'Android' && parts[1] && !given);
+ const model = refines ? parts[1] : parts[0];
  return {given, model, kind: parts.includes('Web') ? 'Web' : '', id};
 }
 // The computer a Device runs on, by the name in its label: the same for a Mac's
-// app and its web app. An iPhone gives only its model and a given name (in
+// app and its web app. A phone gives only its model and a given name (in
 // quotes) hides the computer's, so neither tells.
 export const computerName = name => {
  const [kind, host, ...rest] = String(name || '').split(' | ').map(p => p.trim());
- return rest.length && host && !host.startsWith('“') && kind !== 'iPhone' ? host : null;
+ return rest.length && host && !host.startsWith('“') && kind !== 'iPhone' && kind !== 'Android' ? host : null;
 };
 export const plainName = name => { const p = nameParts(name); return [p.given, p.model, p.kind, p.id].filter(Boolean).join(' · '); };
 export const session = id => sessions.get(id);

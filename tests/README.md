@@ -80,6 +80,7 @@ checks get sampling when launched through this runner.
 | `transport/` | Native SRTP late-join regression (no audio or network) |
 | `macOS/` | Audio engine measurement: one sender, two receivers on one Session clock, real output |
 | `apple/` | One Device per Mac: a second running copy is refused |
+| `Android/` | Test app that starts the Erlang runtime on an emulator or phone, run by hand ([details](Android/README.md)) |
 | `Windows/` | Windows WASAPI capture, output routing and CLI calibration |
 
 None of these is a listening test. Speaker alignment, physical iPhone playback and

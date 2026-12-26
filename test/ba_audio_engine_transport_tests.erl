@@ -42,3 +42,26 @@ windows_capture_environment_test() ->
         ba_audio_engine_transport:windows_capture_environment("cable")),
     ?assertError({invalid_windows_system_capture,"loopback"},
         ba_audio_engine_transport:windows_capture_environment("loopback")).
+
+-ifndef(WIN32).
+
+%% The in-process Android engine: the same frames on a socket file.
+socket_file_test() ->
+    Path=filename:join("/tmp","ba-engine-"++integer_to_list(erlang:unique_integer([positive]))++".sock"),
+    {ok,Listener}=gen_tcp:listen(0,[local,binary,{packet,4},{active,false},{ifaddr,{local,Path}}]),
+    try
+        os:putenv("BA_AUDIO_ENGINE_SOCKET",Path),
+        Target=ba_audio_engine_transport:target(),
+        ?assertEqual({local,Path},Target),
+        {Kind,Socket,_}=ba_audio_engine_transport:connect(Target,#{}),
+        {ok,Engine}=gen_tcp:accept(Listener,1000),
+        ok=ba_audio_engine_transport:send(Kind,Socket,ba_audio_engine_transport:hello(Target)),
+        {ok,Command}=gen_tcp:recv(Engine,0,1000),
+        ?assertEqual(#{op => hello},binary_to_term(Command)),
+        ok=gen_tcp:send(Engine,term_to_binary(#{event => <<"ok">>})),
+        ?assertEqual(#{event => <<"ok">>},receive {tcp,Socket,Reply} -> binary_to_term(Reply) after 1000 -> timeout end),
+        ok=ba_audio_engine_transport:close(Kind,Socket)
+    after
+        os:unsetenv("BA_AUDIO_ENGINE_SOCKET"),gen_tcp:close(Listener),file:delete(Path)
+    end.
+-endif.

@@ -1,4 +1,5 @@
-%% Runs inside the iPhone BEAM, sharing the actual OTP app and JSON handler.
+%% Runs inside the BEAM embedded in an iPhone or Android app (ba_beam.c), sharing
+%% the actual OTP app and JSON handler.
 -module(ba_ios).
 -export([main/0, resolve_host/1]).
 main() ->
@@ -6,7 +7,7 @@ main() ->
     code:add_paths(filelib:wildcard(filename:join([Root, "lib", "*", "ebin"]))),
     ok = application:load(ba_device),
     ba_bridge:file_log(),
-    %% iOS cannot spawn inet_gethost. Resolve through the statically linked
+    %% Neither app ships inet_gethost (iOS cannot spawn it). Resolve through the statically linked
     %% prim_net NIF, then let Gun look up the original hostname in this VM.
     ok = inet_db:set_lookup([file]),
     application:set_env(ba_device, reception_resolver, {?MODULE, resolve_host}),
@@ -23,12 +24,20 @@ main() ->
         false -> ok;
         Path -> ok = file:write_file(Path, json:encode(Proof))
     end,
-    Port = list_to_integer(ba_settings:env("BA_BRIDGE_PORT")),
-    {ok, Socket} = gen_tcp:connect({127,0,0,1}, Port,
+    {Address, Port} = bridge(),
+    {ok, Socket} = gen_tcp:connect(Address, Port,
                                   [binary, {packet, line}, {packet_size, 262144}, {active, false}], 10000),
     %% What the window shows arrives as event lines, only when it changes.
     {ok, _} = ba_view_stream:start(fun({event, Body}) -> gen_tcp:send(Socket, [Body, $\n]); (heartbeat) -> ok end),
     serve(Socket).
+
+%% All Android apps share 127.0.0.1, so there the host listens on a socket file
+%% in its private folder, which no other app can open.
+bridge() ->
+    case ba_settings:env("BA_BRIDGE_SOCKET") of
+        false -> {{127,0,0,1}, list_to_integer(ba_settings:env("BA_BRIDGE_PORT"))};
+        Path -> {{local, Path}, 0}
+    end.
 
 resolve_host(Host) ->
     case net:getaddrinfo(binary_to_list(Host)) of

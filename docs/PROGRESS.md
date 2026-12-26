@@ -1,5 +1,60 @@
 # Current implementation and validation
 
+## Move one Device's playback by hand: /offset (2026-12-26)
+
+`/offset 5` in a Device's Chat makes it play 5 ms later than now, `/offset -5` earlier,
+up to 200 ms a step and in steps down to 0.01 ms. It changes that Device's
+`output_correction` and is not sent to anyone. A later calibration that gives the Device
+a correction replaces it.
+
+Checked by recording a 440 Hz tone from an Android 16 emulator: 0.2 ms later, 0.4 ms
+earlier and 5.2 ms later moved it that far in that direction, less a steady clock drift;
+5.2 ms took about a second, without a gap. The tone shows 5.2 ms only modulo its 2.3 ms
+period. Not checked on a phone.
+
+## Android takes part in calibration (2026-12-26)
+
+An Android phone said "This Device has no speaker to calibrate": `can_play()` refused
+every Linux system, and Android is Linux to Erlang. The Android adapter also declined.
+Now a phone with the engine plays its sweeps on the output in use and records with its
+microphone, shared with a live microphone. The app asks for the microphone when a round
+needs it; without it the phone only plays.
+
+Checked on x86_64 emulators with Android 10 and 16. With the emulator's output fed back
+into its microphone, both channels were heard on each; without that, none. Two Android 16
+rounds failed because the speaker's timing jumped (26 and 58 ms). Their cause was not
+recorded; later rounds did not repeat it, but with a busy Mac the emulator's audio clock
+stepped by 15 ms. 723 unit tests and the simulated-room calibration test passed. Not
+checked: a round on a real phone or with other Devices, or its accuracy.
+
+## Android audio and private sockets (2026-12-26)
+
+An Android app can now play a Session and send its microphone: an AAudio adapter,
+`AudioEngine.kt` for what only Java knows, and the engine built by the bridge's
+CMake file with `BA_AUDIO_ENGINE`. The bridge and engine connections are socket files
+in the app's private folder. Without the engine an app says that it cannot play sound.
+A crash is now passed on to the handler that was there before the engine's own, so
+that Android writes its report too.
+
+Checked in AVOIN's app on x86_64 emulators with Android 10 and 16, joined to a local
+Session. Android's own mixer log showed the signal at the level that the engine's
+meter and the phone's volume predict (-47.6 dB), silence during a call, and sound
+with the screen off. About 40 s each: no late or missing packets; on Android 10 the
+player repositioned twice, on Android 16 never. An injected 1 kHz tone reached the
+other Device at the predicted level. Not checked: arm64, a phone, real latency and
+synchronisation between speakers, Bluetooth, choosing an output, headphones coming
+and going. iOS and Windows were not rebuilt.
+
+## Android runtime host (2026-12-24)
+
+Erlang starts inside a test app and answers `snapshot` over the bridge
+on x86_64 emulators with Android 10 and Android 16 (16 KB pages). It shares
+`ba_ios.erl` and `ba_beam.c` with the iPhone. This host has no
+audio. The arm64 build links but has not run on a
+device. Sessions, networking and background running are untested. iOS was not
+rebuilt; the shared C file passes a syntax check on macOS.
+See the [runtime host](../tests/Android/README.md).
+
 ## Live collection and audio controls
 
 Live reads alternate recent samples and bounded history pages. The collector
@@ -232,7 +287,6 @@ and gradual Azure scaling third. New feature work is deferred until those
 observations. No full platform build, deployment, physical-device test or new
 Azure resources were performed in this pass.
 
-
 ## Recovery of incomplete retained Session state
 
 A deterministic reproduction showed that the previous random repair window
@@ -270,7 +324,6 @@ cover lost first comparisons/offers, stale timer rejection, later state arriving
 through a partial neighbour without rejoining, rotating history coverage, path
 closure cleanup and graph/report metadata. Compilation and diff whitespace
 checks pass. No live Azure run, platform build or full regression suite was run.
-
 
 ## Graph-backed stalls no longer duplicate chat diagnostics
 
@@ -928,6 +981,7 @@ callbacks advanced without new missing frames over a 14-second sample.
 The user still reported silence. The output meter showed signal, but
 physical playback and the cause of the gap remain unverified. The next
 check is a time-aligned level comparison in the Phase 6 plan.
+
 
 ## Rolling Linux runtime
 

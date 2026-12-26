@@ -40,6 +40,7 @@ os_name() ->
     case ba_settings:env("BA_DEVICE_NAME") of
         false -> case ba_settings:env("BA_PLATFORM") of
             "ios" -> "iPhone"; % iOS has no desktop subprocess/hostname dependency.
+            "android" -> "Android"; % Its hostname is always "localhost".
             _ -> cached_desktop_name()
         end;
         Name -> Name
@@ -64,6 +65,7 @@ desktop_name() ->
 display(Name) ->
     Type=case ba_settings:env("BA_PLATFORM") of
         "ios" -> <<"iPhone">>;
+        "android" -> <<"Android">>;
         "mac" -> <<"Mac">>;
         "windows" -> windows_type();
         _ -> case os:type() of {unix,darwin} -> <<"Mac">>;{win32,_} -> windows_type();_ -> <<"Linux">> end

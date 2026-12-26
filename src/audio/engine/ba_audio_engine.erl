@@ -60,7 +60,7 @@ ensure() ->
             _=supervisor:delete_child(ba_session_scope:ref(ba_audio_sup),?MODULE),ensure();
         Error -> Error
     end.
-available() -> ba_settings:env("BA_AUDIO_ENGINE_PORT")=/=false orelse filelib:is_regular(executable()).
+available() -> ba_audio_engine_transport:target()=/=program orelse filelib:is_regular(executable()).
 
 %% A standalone engine (tests, measurements). Options: owner (receives
 %% {ba_audio_engine,Pid,Event} for events no stream claims), executable

@@ -16,6 +16,8 @@ real_transport_changes_reconnect_test() ->
         [B#{<<"uses">> := <<"cellular">>},B#{<<"addresses">> := <<"en0=192.168.20.10">>},
          B#{<<"ipv6">> := <<"true">>},B#{<<"status">> := <<"unsatisfied">>}]],
     ?assert(ba_network_change:reconnect(event(B#{<<"uses">> := <<"ethernet">>},B))),
+    [?assertEqual(Changed,ba_network_change:reconnect((event(B,A))#{<<"source">> := <<"ConnectivityManager">>}))
+        || {Changed,A} <- [{false,B},{true,B#{<<"uses">> := <<"cellular">>}}]],
     ?assert(ba_network_change:reconnect(#{})).
 legacy_path_details_do_not_require_new_address_field_test() ->
     B=maps:remove(<<"addresses">>,base()),

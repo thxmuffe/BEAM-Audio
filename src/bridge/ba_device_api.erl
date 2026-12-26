@@ -83,7 +83,7 @@ commands() -> [
          {<<"direction">>,<<"string">>,required,<<"previous, next or playpause.">>},
          {<<"incarnation">>,<<"string">>,required,<<"The broadcast's incarnation from the snapshot.">>}]},
     %% ---- Chat
-    {send,window,action,<<"Post a message to the Session's Chat, seen by everyone and their assistants. /calibrate starts a calibration round with the neighbours. /friendly, /volume 85%, /speaker external (or system; the on-air right is enough) and /config auto-approve: calibration, speaker ask every Device to change that setting (needs the right to give rights).">>,
+    {send,window,action,<<"Post a message to the Session's Chat, seen by everyone and their assistants. /calibrate starts a calibration round with the neighbours. /offset 5 makes this Device play 5 ms later than now (-5: earlier). /friendly, /volume 85%, /speaker external (or system; the on-air right is enough) and /config auto-approve: calibration, speaker ask every Device to change that setting (needs the right to give rights).">>,
         [{<<"text">>,<<"string">>,required,<<"The message, up to 12800 bytes; a long one goes in parts.">>},
          {<<"level">>,<<"string">>,optional,<<"debug: shown only on Devices with debug lines on, never run as a command. Default: a message for everyone.">>}]},
     %% ---- People and rights

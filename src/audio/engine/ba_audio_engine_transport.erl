@@ -9,9 +9,10 @@
 %% An extension advertises a short-lived endpoint in its private App Group.
 %% A stale file after a crash must not select a dead engine on the next launch.
 target() ->
-    App=case ba_settings:env("BA_AUDIO_ENGINE_PORT") of
-        false -> program;
-        Text -> {loopback,list_to_integer(Text)}
+    App=case {ba_settings:env("BA_AUDIO_ENGINE_SOCKET"),ba_settings:env("BA_AUDIO_ENGINE_PORT")} of
+        {false,false} -> program;
+        {false,Text} -> {loopback,list_to_integer(Text)};
+        {File,_} -> {local,File}
     end,
     case ba_settings:env("BA_AUDIO_ENGINE_BROADCAST_ENDPOINT") of
         false -> App;
@@ -56,6 +57,10 @@ connect(program,Opts) ->
         end,
     {program,open_port({spawn_executable,Exe},PortOptions),Crash};
 connect({loopback,Port},_) -> socket(Port,ba_settings:env("BA_AUDIO_ENGINE_CRASH_FILE"));
+%% A socket file in the app's private folder: on Android every app can reach 127.0.0.1.
+connect({local,File},_) ->
+    {ok,Socket}=gen_tcp:connect({local,File},0,[local,binary,{packet,4},{active,true}],2000),
+    {loopback,Socket,ba_settings:env("BA_AUDIO_ENGINE_CRASH_FILE")};
 connect({broadcast,Port,_,_},_) -> socket(Port,ba_settings:env("BA_AUDIO_ENGINE_BROADCAST_CRASH_FILE")).
 
 windows_capture_environment(false) -> [];

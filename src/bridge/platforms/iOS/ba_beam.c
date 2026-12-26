@@ -1,4 +1,4 @@
-/* Minimal in-process OTP host. Startup/ABI reference: GenericJam/mob,
+/* Minimal in-process OTP host for iOS and Android. Startup/ABI reference: GenericJam/mob,
  * MIT Copyright (c) 2026 Kevin Smith. See docs/apps/iOS/THIRD_PARTY.md.
  * BEAM Audio-specific loopback UI bridge; no Mob framework or hot-code loading. */
 #include "ba_beam.h"
@@ -36,7 +36,9 @@ int ba_bridge_listen(uint16_t *port) {
     int fd = socket(AF_INET, SOCK_STREAM, 0);
     if (fd < 0) return -1;
     struct sockaddr_in address = {0};
+#ifdef __APPLE__
     address.sin_len = sizeof(address);
+#endif
     address.sin_family = AF_INET;
     address.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
     if (bind(fd, (struct sockaddr *)&address, sizeof(address)) || listen(fd, 1)) {

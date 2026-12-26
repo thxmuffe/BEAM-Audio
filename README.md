@@ -17,7 +17,7 @@ The Erlang core is portable, but **native audio support and application integrat
 - **iOS:** AVOIN embeds BEAM and the audio engine. The native adapter provides playback and microphone capture. A user-started ReplayKit broadcast can share app audio. [Some sources deliver silence](docs/AUDIO_ENGINE.md). iPadOS has no separate validation.
 - **Linux — core and services:** Erlang/OTP runtime and the Erlang Reception can run on Linux. A maintained Linux capture/playback adapter and complete Device packaging are not yet provided.
 - **Raspberry Pi / ARM Linux — intended target:** Suitable for standalone speakers and processors once Linux audio adapters and deployment packaging are available.
-- **Android — planned:** No Android Device app or native audio adapter yet.
+- **Android — experimental:** The runtime and audio adapter work on emulators; not yet tried on a phone.
 - **Web browsers — control interface:** The optional Device Web service exposes a local Device through a browser-based frontend. The browser is not itself a BEAM Audio playback engine.
 - **Other OTP-capable systems — potential:** BSD and other compatible hosts may run parts of the Erlang stack, but have no project-specific audio integration.
 - **Bare metal — experimental possibility:** Standard Erlang/OTP expects operating-system services. Running the system without a conventional OS would require a suitable BEAM/OTP port, networking and audio drivers; this is not supported today.

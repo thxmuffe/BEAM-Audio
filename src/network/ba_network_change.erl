@@ -1,9 +1,10 @@
-%% Distinguish a changed usable transport from NWPath metadata/fallback churn.
+%% Distinguish a changed usable transport from path metadata/fallback churn.
+%% Apple's hosts and the Android one (ConnectivityManager) describe a path alike.
 -module(ba_network_change).
 -export([reconnect/1]).
 
-reconnect(#{<<"source">> := <<"NWPathMonitor">>,<<"previous">> := Before,<<"current">> := After})
-        when is_map(Before),is_map(After) ->
+reconnect(#{<<"source">> := Source,<<"previous">> := Before,<<"current">> := After})
+        when Source=:=<<"NWPathMonitor">> orelse Source=:=<<"ConnectivityManager">>,is_map(Before),is_map(After) ->
     signature(Before)=/=signature(After);
 %% Explicit host notifications without comparable path data keep their meaning.
 reconnect(_) -> true.

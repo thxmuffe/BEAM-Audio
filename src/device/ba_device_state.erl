@@ -9,8 +9,15 @@ configure() ->
         "mac" -> configure(#{platform => mac});
         "ios" -> configure(#{platform => ios});
         "windows" -> configure(#{platform => windows});
+        "android" -> configure(#{platform => android});
         _ -> ok
     end.
+%% An Android app may run without the audio engine's library: then there is no
+%% capture, and no audio Worker, so the speaker is reported as unsupported.
+configure(#{platform := android}) ->
+    Audio=ba_settings:env("BA_AUDIO_ENGINE_SOCKET")=/=false,
+    application:set_env(ba_device,audio_automation,Audio),
+    application:set_env(ba_device,audio_capture_sources,[microphone || Audio]);
 configure(#{platform := Platform}) ->
     %% The native audio engine is the only audio path. What each platform's
     %% engine shell can capture. iPhone system audio arrives through a system

@@ -82,6 +82,32 @@ windows_configuration_enables_native_capture_test() ->
     after restore(Old)
     end.
 
+%% Without the audio engine an Android app must not offer audio in either direction.
+android_configuration_offers_no_audio_test() ->
+    Keys=[audio_automation,audio_capture_sources],
+    Old=[{K,application:get_env(ba_device,K)} || K <- Keys],
+    Platform=os:getenv("BA_PLATFORM"),
+    try
+        os:putenv("BA_PLATFORM","android"),
+        ok=ba_device_state:configure(),
+        ?assertEqual({ok,[]},application:get_env(ba_device,audio_capture_sources)),
+        ?assertEqual({ok,false},application:get_env(ba_device,audio_automation)),
+        ?assertMatch(#{<<"broadcast">> := _,<<"microphone">> := _,<<"speaker">> := _},ba_audio_controls:unavailable()),
+        %% With it, the speaker and microphone; never other apps' sound.
+        os:putenv("BA_AUDIO_ENGINE_SOCKET","/nonexistent/engine.sock"),
+        ok=ba_device_state:configure(),
+        ?assertEqual({ok,[microphone]},application:get_env(ba_device,audio_capture_sources)),
+        ?assertEqual({ok,true},application:get_env(ba_device,audio_automation)),
+        ?assert(ba_audio_engine:available()),
+        With=ba_audio_controls:unavailable(),
+        ?assertMatch(#{<<"broadcast">> := _},With),
+        ?assertNot(maps:is_key(<<"speaker">>,With) orelse maps:is_key(<<"microphone">>,With))
+    after
+        os:unsetenv("BA_AUDIO_ENGINE_SOCKET"),
+        restore(Old),
+        case Platform of false -> os:unsetenv("BA_PLATFORM");_ -> os:putenv("BA_PLATFORM",Platform) end
+    end.
+
 engine_program_has_the_platform_suffix_test() ->
     Expected=case os:type() of {win32,_} -> "ba_audio_engine.exe";_ -> "ba_audio_engine" end,
     ?assertEqual(filename:join(["b","CLI",Expected]),ba_audio_engine:program("b")).

@@ -21,7 +21,11 @@ capability(_,_) -> {error,invalid_capability}.
 %% lacks, and playback control (track control drives Music on a Mac; an
 %% iPhone shares audio but cannot).
 unavailable() ->
-    Audio=ba_audio_capture:unavailable(),
+    Capture=ba_audio_capture:unavailable(),
+    Audio=case ba_settings:app(audio_automation,true) of
+        false -> Capture#{<<"speaker">> => <<"This Device cannot play sound.">>};
+        _ -> Capture
+    end,
     case {os:type(),ba_settings:env("BA_PLATFORM","")=/="ios",maps:is_key(<<"broadcast">>,Audio)} of
         {{unix,darwin},true,false} -> Audio;
         _ -> Audio#{<<"playback_control">> => <<"Playback control is available when broadcasting Music on macOS.">>}

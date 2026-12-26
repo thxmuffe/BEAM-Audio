@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Download the audio engine's pinned library sources and build them as static
-libraries under builds/ for macOS, iOS, Windows or Linux; nothing is installed
-system-wide. On Windows, run it inside the MSVC environment (build-engine.py does)."""
+libraries under builds/ for macOS, iOS, Android, Windows or Linux; nothing is
+installed system-wide. On Windows, run it inside the MSVC environment (build-engine.py does)."""
 import argparse
 import hashlib
 import os
@@ -15,8 +15,16 @@ BASE = ROOT / "builds/intermediates/engine-deps"
 DOWNLOADS = BASE / "downloads"
 # CMake settings per platform; iOS apps link these into the app binary. Windows
 # links the static C runtime (/MT), like the launcher and OTP's ei.lib.
+def android(abi):
+    ndk = Path(os.environ.get("ANDROID_HOME", "")) / "ndk/28.2.13676358"
+    return [f"-DCMAKE_TOOLCHAIN_FILE={ndk}/build/cmake/android.toolchain.cmake", f"-DANDROID_ABI={abi}",
+            "-DANDROID_PLATFORM=android-29", "-DANDROID_STL=c++_static"]
+
+
 PLATFORMS = {
     "Linux": [],
+    "Android-arm64": android("arm64-v8a"),
+    "Android-x86_64": android("x86_64"),
     "macOS": ["-DCMAKE_OSX_DEPLOYMENT_TARGET=14.2"],
     "iOS": ["-DCMAKE_SYSTEM_NAME=iOS", "-DCMAKE_OSX_SYSROOT=iphoneos", "-DCMAKE_OSX_ARCHITECTURES=arm64",
             "-DCMAKE_OSX_DEPLOYMENT_TARGET=17.0"],
@@ -25,8 +33,10 @@ PLATFORMS = {
     "Windows": ["-G", "Ninja", "-DCMAKE_C_COMPILER=cl", "-DCMAKE_CXX_COMPILER=cl",
                 "-DCMAKE_POLICY_DEFAULT_CMP0091=NEW", "-DCMAKE_MSVC_RUNTIME_LIBRARY=MultiThreaded"],
 }
-# The app bundle carries no DWARF: iOS crash traces use the system symbol lookup.
-PLATFORM_OPTIONS = {"cpptrace": {"iOS": ["-DCPPTRACE_GET_SYMBOLS_WITH_LIBDL=ON"],
+# The app bundle carries no DWARF: iOS and Android crash traces use the system symbol lookup.
+PLATFORM_OPTIONS = {"cpptrace": {"Android-arm64": ["-DCPPTRACE_GET_SYMBOLS_WITH_LIBDL=ON"],
+                                 "Android-x86_64": ["-DCPPTRACE_GET_SYMBOLS_WITH_LIBDL=ON"],
+                                 "iOS": ["-DCPPTRACE_GET_SYMBOLS_WITH_LIBDL=ON"],
                                  "iOS-sim": ["-DCPPTRACE_GET_SYMBOLS_WITH_LIBDL=ON"]}}
 
 # name: (url, sha256, cmake options). Checksums match the Homebrew formulae

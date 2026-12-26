@@ -7,6 +7,8 @@ who_can_play_test() ->
     ?assert(ba_calibration_player:can_play({win32,nt},false,device)),
     ?assertNot(ba_calibration_player:can_play({unix,darwin},true,device)),
     ?assertNot(ba_calibration_player:can_play({unix,darwin},false,null)),
+    ?assert(ba_calibration_player:can_play(android,false,device)),
+    ?assertNot(ba_calibration_player:can_play(android,true,device)),
     ?assertNot(ba_calibration_player:can_play({unix,linux},false,device)).
 
 %% The engine names the hardware; Erlang decides what that means for calibration.

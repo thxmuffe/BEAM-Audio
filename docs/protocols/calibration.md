@@ -134,7 +134,9 @@ that anyone can write. Code:
 - **Trust:** a provider runs inside the Device's Erlang runtime with all its rights.
 
 A Device without a provider still takes part, so the others can measure it. Set
-its correction by hand with the Device API's `output_correction`.
+its correction by hand with the Device API's `output_correction`, or in its Chat:
+`/offset 5` plays 5 ms later than now, `/offset -5` earlier, on that Device only, until
+the next round that gives it a correction.
 
 ## Volume and loudness
 

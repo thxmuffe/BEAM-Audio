@@ -30,6 +30,14 @@ ios_device_name_test() ->
         os:unsetenv("BA_DEVICE_NAME"),?assertEqual("iPhone",ba_device_label:os_name())
     after lists:foreach(fun({K,false}) -> os:unsetenv(K);({K,V}) -> os:putenv(K,V) end,Old) end.
 
+android_device_name_test() ->
+    Old=[{K,os:getenv(K)} || K <- ["BA_PLATFORM","BA_DEVICE_NAME"]],
+    try
+        os:putenv("BA_PLATFORM","android"),os:putenv("BA_DEVICE_NAME","Pixel 9"),
+        ?assertEqual(<<"Android | Pixel 9 | ABCDEF01">>,ba_device_label:local(<<"ABCDEF012345">>)),
+        os:unsetenv("BA_DEVICE_NAME"),?assertEqual("Android",ba_device_label:os_name())
+    after lists:foreach(fun({K,false}) -> os:unsetenv(K);({K,V}) -> os:putenv(K,V) end,Old) end.
+
 native_app_hosting_device_web_is_not_web_test() ->
     Old=[{K,os:getenv(K)} || K <- ["BA_PLATFORM","BA_DEVICE_NAME","BA_NATIVE_APP"]],
     Origin=persistent_term:get({ba_device_web,origin},undefined),

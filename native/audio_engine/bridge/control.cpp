@@ -25,6 +25,7 @@
 #else
 #include <arpa/inet.h>
 #include <netinet/in.h>
+#include <sys/un.h>
 #include <unistd.h>
 #endif
 
@@ -201,21 +202,15 @@ int run(Adapter &adapter, int argc, const char **argv) {
 }
 
 #if !defined(_WIN32)
-uint16_t serve_loopback(Adapter &adapter, const char *crash_file, const std::string &token) {
-    const int listener = ::socket(AF_INET, SOCK_STREAM, 0);
-    sockaddr_in a{};
-    a.sin_family = AF_INET, a.sin_addr.s_addr = htonl(INADDR_LOOPBACK), a.sin_port = 0;
-    socklen_t size = sizeof(a);
-    if (listener < 0 || bind(listener, reinterpret_cast<sockaddr *>(&a), sizeof(a)) || listen(listener, 1) ||
-        getsockname(listener, reinterpret_cast<sockaddr *>(&a), &size))
-        throw std::runtime_error("engine control listener failed");
+namespace {
+void serve_connections(Adapter &adapter, int listener, const char *crash_file, const std::string &token) {
     Adapter &instance = start_engine(adapter, crash_file);
     std::thread([&instance, listener, token] {
         for (;;) {
             const int fd = accept(listener, nullptr, nullptr);
             if (fd < 0) continue;
+#if defined(SO_NOSIGPIPE)  // Apple; elsewhere SIGPIPE is ignored (install_crash_handlers)
             int on = 1;
-#if defined(SO_NOSIGPIPE)  // Apple; Linux has no such option and uses no loopback engine
             setsockopt(fd, SOL_SOCKET, SO_NOSIGPIPE, &on, sizeof(on));
 #endif
             // Bound an unauthenticated client's wait; ordinary controller reads
@@ -226,7 +221,31 @@ uint16_t serve_loopback(Adapter &adapter, const char *crash_file, const std::str
             close(fd);
         }
     }).detach();
+}
+}  // namespace
+
+uint16_t serve_loopback(Adapter &adapter, const char *crash_file, const std::string &token) {
+    const int listener = ::socket(AF_INET, SOCK_STREAM, 0);
+    sockaddr_in a{};
+    a.sin_family = AF_INET, a.sin_addr.s_addr = htonl(INADDR_LOOPBACK), a.sin_port = 0;
+    socklen_t size = sizeof(a);
+    if (listener < 0 || bind(listener, reinterpret_cast<sockaddr *>(&a), sizeof(a)) || listen(listener, 1) ||
+        getsockname(listener, reinterpret_cast<sockaddr *>(&a), &size))
+        throw std::runtime_error("engine control listener failed");
+    serve_connections(adapter, listener, crash_file, token);
     return ntohs(a.sin_port);
+}
+
+void serve_local(Adapter &adapter, const char *crash_file, const std::string &path) {
+    const int listener = ::socket(AF_UNIX, SOCK_STREAM, 0);
+    sockaddr_un a{};
+    a.sun_family = AF_UNIX;
+    if (path.empty() || path.size() >= sizeof(a.sun_path)) throw std::runtime_error("engine control path is too long");
+    memcpy(a.sun_path, path.c_str(), path.size());
+    unlink(path.c_str());
+    if (listener < 0 || bind(listener, reinterpret_cast<sockaddr *>(&a), sizeof(a)) || listen(listener, 1))
+        throw std::runtime_error("engine control listener failed");
+    serve_connections(adapter, listener, crash_file, {});
 }
 #endif
 }  // namespace ba

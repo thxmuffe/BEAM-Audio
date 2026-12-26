@@ -82,6 +82,7 @@ test('audio buttons: the fill is the real state; pending names the state it is h
  const base={session:{state:'authorized',privileges:['on_air']},consent:{speaker:true,microphone:true,broadcast:false},live:{microphone:false,muted:false},handler:{audio:{}},configuration:{policies:{microphone:'always'}}};
  const at=(patch)=>({...base,...patch,handler:{audio:{...(patch.audio||{})}}});
  const pick=s=>[s.look,s.pending];
+ assert.deepEqual(pick(speakerStatus(at({unavailable_capabilities:{speaker:'This Device cannot play sound.'}}))),['disabled',false]);
  // Speaker: disabled (Don't), closed (muted), open (red); approval pending heads to open.
  assert.deepEqual(pick(speakerStatus(at({consent:{...base.consent,speaker:false},configuration:{policies:{speaker:'no'}}}))),['disabled',false]);
  assert.deepEqual(pick(speakerStatus(at({consent:{...base.consent,speaker:false},configuration:{policies:{speaker:'ask'}}}))),['closed','open']);

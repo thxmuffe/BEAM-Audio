@@ -177,7 +177,7 @@ than behind a portable audio library.
 | macOS | Core Audio (AudioUnit, process tap) | Objective-C++ |
 | iOS | Core Audio (AudioUnit), `AVAudioSession` | Objective-C++ + Swift |
 | Windows | WASAPI (incl. loopback) | C++ |
-| Android | Oboe/AAudio | C++ + Kotlin |
+| Android | AAudio | C++ + Kotlin |
 | Linux | PipeWire | C++ |
 
 ## Source layout (`native/audio_engine/`)
@@ -234,7 +234,11 @@ share one host, another separately launched Beam engine can be included in
 capture; multi-Device operation and capture timing still need validation. The
 existing Session receive buffer plays the source locally at the same Response
 time as other listeners.
-Android and a Linux hardware-audio backend are not implemented. `adapters/Linux/adapter.cpp` is a
+Android runs the engine inside the app's process like iOS (`adapters/Android/adapter.cpp`,
+`AudioEngine.kt`), with Erlang on a socket file (`BA_AUDIO_ENGINE_SOCKET`). It plays and
+records the microphone, also for calibration, on the output in use; it captures no system audio.
+Presentation times follow AAudio's timestamps. A real phone's have not been measured.
+A Linux hardware-audio backend is not implemented. `adapters/Linux/adapter.cpp` is a
 no-sound-device adapter for lab VMs: output is rendered on a timer and discarded, it has no
 capture of its own (the synth feeds the engine's local input), and ICE, SRTP, clock and meters run as everywhere else. Build it with
 `scripts/platforms/Linux/build-engine.sh` (used by the Azure lab; no new Linux build was run during cleanup).

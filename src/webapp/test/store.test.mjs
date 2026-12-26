@@ -33,6 +33,9 @@ test('Device names: model, kind and short id; given names stay as they are',asyn
  assert.equal(plainName('iPhone | A9A23750'),'iPhone · A9A23750');
  assert.equal(plainName('iPhone | iPhone 12 mini | F2447ECC'),'iPhone 12 mini · F2447ECC');
  assert.equal(plainName('iPhone | iPhoneX | F2447ECC'),'iPhone · F2447ECC');
+ assert.equal(plainName('Android | Pixel 9 | F2447ECC'),'Pixel 9 · F2447ECC');
+ assert.equal(plainName('Android | “Kitchen” | F2447ECC'),'Kitchen · Android · F2447ECC');
+ assert.equal(plainName('Android | F2447ECC'),'Android · F2447ECC');
  assert.equal(plainName('Mac | BC-CG69GYK56R | F3F37F0D'),'Mac · F3F37F0D');
  assert.equal(plainName('CLI Mac | Test Mac | 28343654'),'CLI Mac · 28343654');
  assert.equal(plainName('Living room'),'Living room');
@@ -75,7 +78,7 @@ test('Devices on one computer share its name; iPhones and given names do not tel
   assert.equal(computerName('Mac | BC-1 | E1A4F696'), 'BC-1');
   assert.equal(computerName('Mac | BC-1 | Web | 8766 | 6C820ADE'), 'BC-1');
   assert.equal(computerName('CLI Mac | BC-1 | 11112222'), 'BC-1');
-  for (const name of ['iPhone | iPhone XR | CC18C805', 'Linux | “Azure-1” | 11112222', 'Mac | 11112222', '', undefined]) assert.equal(computerName(name), null);
+  for (const name of ['iPhone | iPhone XR | CC18C805', 'Android | Pixel 9 | CC18C805', 'Linux | “Azure-1” | 11112222', 'Mac | 11112222', '', undefined]) assert.equal(computerName(name), null);
 });
 
 test('identical visible Mac names are distinguished only while both are present',()=>{

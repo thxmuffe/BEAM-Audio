@@ -104,11 +104,16 @@ LONG WINAPI on_exception(EXCEPTION_POINTERS *info) {
 }
 void on_abort(int) { report("abort"); }
 #else
+constexpr std::array fatal{SIGSEGV, SIGBUS, SIGILL, SIGFPE, SIGABRT, SIGTRAP};
+std::array<struct sigaction, fatal.size()> previous{};
+
 void on_signal(int sig, siginfo_t *info, void *) {
     char reason[160];
     snprintf(reason, sizeof(reason), "signal %d (%s) at address %p", sig, strsignal(sig), info ? info->si_addr : nullptr);
     report(reason);
-    signal(sig, SIG_DFL);
+    // Then as without us: the default end, or Android's own crash report.
+    for (size_t i = 0; i < fatal.size(); ++i)
+        if (fatal[i] == sig) sigaction(sig, &previous[i], nullptr);
     raise(sig);
 }
 #endif
@@ -147,7 +152,7 @@ void install_crash_handlers(const char *file) {
     action.sa_sigaction = on_signal;
     action.sa_flags = SA_SIGINFO | SA_ONSTACK | SA_RESETHAND;
     sigemptyset(&action.sa_mask);
-    for (int sig : {SIGSEGV, SIGBUS, SIGILL, SIGFPE, SIGABRT, SIGTRAP}) sigaction(sig, &action, nullptr);
+    for (size_t i = 0; i < fatal.size(); ++i) sigaction(fatal[i], &action, &previous[i]);
     signal(SIGPIPE, SIG_IGN);
 #endif
     std::set_terminate(on_terminate);

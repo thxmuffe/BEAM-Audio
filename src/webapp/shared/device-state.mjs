@@ -111,6 +111,8 @@ export function micStatus(s) {
 export function speakerStatus(s) {
  const row=s.handler?.audio?.speaker||{},muted=!!s.live?.muted,consent=!!s.consent?.speaker;
  const sound=!!(s.audio?.offers||[]).length||row.state==='running';
+ const unavailable=s.unavailable_capabilities?.speaker;
+ if(unavailable)return control('disabled',false,unavailable,{muted:true,blocked:true});
  const request=audioControl(s,'speaker');
  if(request?.state==='pending'){
   const confirmed=['ready','running'].includes(row.state);

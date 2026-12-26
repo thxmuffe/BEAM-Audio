@@ -10,5 +10,8 @@ int run(Adapter &adapter, int argc, const char **argv);
 // A closed connection releases every stream; the engine waits for the next.
 // Not built on Windows, where the engine is a port program.
 uint16_t serve_loopback(Adapter &adapter, const char *crash_file, const std::string &token = {});
+// The same on a socket file (Android, where every app can reach 127.0.0.1); the
+// folder it is in must be the app's own.
+void serve_local(Adapter &adapter, const char *crash_file, const std::string &path);
 
 }  // namespace ba
