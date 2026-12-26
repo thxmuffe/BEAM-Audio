@@ -50,6 +50,7 @@ def main():
     # __WIN32__ is OTP's own platform macro, which ei.h reads.
     flags = ["/nologo", "/std:c++17", "/O2", "/Zi", "/EHsc", "/MT", "/W3", "/utf-8",
              "/D__WIN32__", "/DFLAC__NO_DLL", "/DJUICE_STATIC", "/DCPPTRACE_STATIC_DEFINE", "/D_CRT_SECURE_NO_WARNINGS",
+             "/DNTDDI_VERSION=0x0A00000A",
              f"/I{DEPS / 'include'}", f"/I{ei / 'include'}", f"/Fd{WORK / 'engine.pdb'}"]
     # Windows finds programs on the caller's PATH, not the child's: resolve them here.
     path = next(v for k, v in env.items() if k.upper() == "PATH")

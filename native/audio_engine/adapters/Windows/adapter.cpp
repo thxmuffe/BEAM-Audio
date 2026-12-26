@@ -10,9 +10,9 @@
 // engine the host time of the first frame at the speaker (output) or at capture
 // (input), on the QPC clock that ba::host_now_ns() reads.
 //
-// ON AIR routes the Windows default output into VB-CABLE. Capture reads that
-// virtual endpoint; every engine plays on the saved physical output, so the
-// source is heard only through the synchronized Session receive buffer.
+// ON AIR uses VB-CABLE by default so local engine playback is not recaptured.
+// The process-loopback prototype excludes this engine process, but not other
+// separately launched Beam engines.
 #define NOMINMAX
 #define WIN32_LEAN_AND_MEAN
 #include <windows.h>
@@ -22,11 +22,13 @@
 #include <avrt.h>
 #include <endpointvolume.h>
 #include <mmdeviceapi.h>
+#include <audioclientactivationparams.h>
 #include <functiondiscoverykeys_devpkey.h>
 // clang-format on
 
 #include <algorithm>
 #include <atomic>
+#include <cstdlib>
 #include <map>
 #include <memory>
 #include <stdexcept>
@@ -61,6 +63,54 @@ struct Com {  // owns one COM reference
     T **put() { return reset(), &p; }
     T *operator->() const { return p; }
     explicit operator bool() const { return p != nullptr; }
+};
+
+class ProcessLoopbackActivation final : public IActivateAudioInterfaceCompletionHandler {
+    std::atomic<ULONG> references_{1};
+    HANDLE ready_ = CreateEventW(nullptr, TRUE, FALSE, nullptr);
+    HRESULT result_ = E_PENDING;
+    Com<IUnknown> activated_;
+
+  public:
+    ProcessLoopbackActivation() {
+        if (!ready_) throw std::runtime_error("Could not create the process-loopback activation event.");
+    }
+    ~ProcessLoopbackActivation() {
+        if (ready_) CloseHandle(ready_);
+    }
+    HRESULT STDMETHODCALLTYPE QueryInterface(REFIID id, void **object) override {
+        if (!object) return E_POINTER;
+        *object = nullptr;
+        if (IsEqualIID(id, __uuidof(IUnknown)) || IsEqualIID(id, __uuidof(IAgileObject)) ||
+            IsEqualIID(id, __uuidof(IActivateAudioInterfaceCompletionHandler))) {
+            *object = static_cast<IActivateAudioInterfaceCompletionHandler *>(this);
+            AddRef();
+            return S_OK;
+        }
+        return E_NOINTERFACE;
+    }
+    ULONG STDMETHODCALLTYPE AddRef() override { return ++references_; }
+    ULONG STDMETHODCALLTYPE Release() override {
+        const ULONG remaining = --references_;
+        if (!remaining) delete this;
+        return remaining;
+    }
+    HRESULT STDMETHODCALLTYPE ActivateCompleted(IActivateAudioInterfaceAsyncOperation *operation) override {
+        HRESULT activation = E_FAIL;
+        result_ = operation->GetActivateResult(&activation, activated_.put());
+        if (SUCCEEDED(result_)) result_ = activation;
+        SetEvent(ready_);
+        return S_OK;
+    }
+    void wait(Com<IAudioClient> &client) {
+        const DWORD waited = WaitForSingleObject(ready_, 15000);
+        if (waited == WAIT_TIMEOUT) throw std::runtime_error("Timed out activating WASAPI process loopback.");
+        if (waited != WAIT_OBJECT_0) check(HRESULT_FROM_WIN32(GetLastError()), "wait for WASAPI process loopback");
+        check(result_, "activate WASAPI process loopback");
+        if (!activated_) throw std::runtime_error("WASAPI process-loopback activation returned no audio client.");
+        check(activated_->QueryInterface(__uuidof(IAudioClient), reinterpret_cast<void **>(client.put())),
+              "open WASAPI process loopback");
+    }
 };
 
 // Interleaved stereo float32: the one format the engine exchanges.
@@ -443,14 +493,38 @@ class WindowsAdapter final : public ba::Adapter {
     }
 
     static void start_system(Capture &c) {
-        c.route = std::make_unique<SystemAudioRoute>();
-        c.route->start();
-        c.id = c.route->capture;
-        c.rate = open_device(c.id, c.client);
+        const char *mode = std::getenv("BA_WINDOWS_SYSTEM_CAPTURE");
+        if (mode && std::string(mode) == "process") {
+            AUDIOCLIENT_ACTIVATION_PARAMS parameters{};
+            parameters.ActivationType = AUDIOCLIENT_ACTIVATION_TYPE_PROCESS_LOOPBACK;
+            parameters.ProcessLoopbackParams.TargetProcessId = GetCurrentProcessId();
+            parameters.ProcessLoopbackParams.ProcessLoopbackMode = PROCESS_LOOPBACK_MODE_EXCLUDE_TARGET_PROCESS_TREE;
+            PROPVARIANT activation{};
+            activation.vt = VT_BLOB;
+            activation.blob.cbSize = sizeof(parameters);
+            activation.blob.pBlobData = reinterpret_cast<BYTE *>(&parameters);
+
+            Com<ProcessLoopbackActivation> completion;
+            completion.p = new ProcessLoopbackActivation();
+            Com<IActivateAudioInterfaceAsyncOperation> operation;
+            check(ActivateAudioInterfaceAsync(VIRTUAL_AUDIO_DEVICE_PROCESS_LOOPBACK, __uuidof(IAudioClient), &activation,
+                                              completion.p, operation.put()),
+                  "request WASAPI process-loopback capture");
+            completion->wait(c.client);
+            c.id = L"WASAPI process loopback";
+            c.rate = 48000;
+        } else {
+            if (mode && std::string(mode) != "cable")
+                throw std::runtime_error("BA_WINDOWS_SYSTEM_CAPTURE must be 'cable' or 'process'.");
+            c.route = std::make_unique<SystemAudioRoute>();
+            c.route->start();
+            c.id = c.route->capture;
+            c.rate = open_device(c.id, c.client);
+        }
         const WAVEFORMATEX f = stereo_float(c.rate);
         check(c.client->Initialize(AUDCLNT_SHAREMODE_SHARED,
             AUDCLNT_STREAMFLAGS_LOOPBACK | AUDCLNT_STREAMFLAGS_EVENTCALLBACK | ConvertFlags,
-            BufferDuration, 0, &f, nullptr), "start virtual system audio capture");
+            BufferDuration, 0, &f, nullptr), "start system audio capture");
         c.start_client();
     }
 

@@ -1,7 +1,8 @@
-"""Manual Windows check: installed VB-CABLE, ON AIR capture and clean stop.
+"""Manual Windows check: WASAPI process-loopback ON AIR capture and clean stop.
 
-Close AVOIN first. This temporarily changes Windows playback defaults.
-Only silent samples play; no real Session is joined and no hardware output opens.
+Close AVOIN first. The process-loopback prototype does not change playback
+defaults or require VB-CABLE. Only silent samples play; no real Session is
+joined and the engine uses null playback.
 """
 import io
 import json
@@ -32,8 +33,9 @@ def main():
         with tempfile.TemporaryDirectory(prefix='ba-system-audio-') as home:
             config = Path(home) / 'device.config'
             config.write_text('{runtime,#{audio_output => null,clock_reference => {ntp,"127.0.0.1",' + str(clock.port) + '}}}.\n')
+            engine = os.environ.get('BA_AUDIO_ENGINE', str(ROOT / 'builds/CLI/ba_audio_engine.exe'))
             env = dict(os.environ, BA_CLI_HOME=str(Path(home) / 'devices'), BA_DEFAULT_SETTINGS=str(config),
-                       BA_AUDIO_ENGINE=str(ROOT / 'builds/CLI/ba_audio_engine.exe'))
+                       BA_AUDIO_ENGINE=engine, BA_WINDOWS_SYSTEM_CAPTURE='process')
 
             def run(*args, check=True):
                 result = subprocess.run([str(ROOT / 'scripts/cli/beamaudio.cmd'), *args], cwd=ROOT, env=env,
@@ -75,10 +77,8 @@ def main():
                 frames = sum(c['frames'] for c in streams['captures'])
                 call('capability', capability='broadcast', enabled=False)
                 wait(lambda: call('audio_streams'), lambda value: value.get('captures') == [])
-                print(f'PASS: ON AIR captured {frames} frames from VB-CABLE; OFF AIR closed capture')
+                print(f'PASS: WASAPI process loopback captured {frames} frames; OFF AIR closed capture')
             finally:
-                # Stop normally before force cleanup, so the route guardian can
-                # restore defaults rather than also being killed by taskkill /T.
                 run('control', '--devicename', 'route-check', '--onair', 'false', '--timeout', '15s', check=False)
                 run('kill', 'device', '--all', '--yes', check=False)
     finally:
