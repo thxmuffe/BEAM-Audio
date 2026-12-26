@@ -1,5 +1,21 @@
 # Current implementation and validation
 
+## Local repair traffic comparison
+
+Compared 580409d against its parent by swapping only ba_gossip_river in
+temporary CLI copies. One run per version per workload using local Reception,
+loopback ICE and five fully connected Devices. Sealed gossip send bytes,
+excluding network headers and audio, before → after:
+
+- 40 messages at 1/s over about 50 s. Total 181,382 → 182,210.
+  Repair 8,664 → 10,506. All 160 deliveries in both runs.
+- 80-message burst and a sixth Device joining about 4 s into a 42 s run.
+  Original five senders only. Total 387,902 → 386,967. Repair 38,721 → 38,800.
+  Both sent two offer frames (1,436 bytes) and all six retained all 80 messages.
+
+No consistent savings observed. No injected loss or persistent divergence.
+The late join required the entire history, so it did not test sparse differences.
+
 ## Fingerprint repair
 
 Periodic checks advance past peers with a scheduled retry. Retries reuse

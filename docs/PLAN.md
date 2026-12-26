@@ -4,8 +4,9 @@ Local CLI late join passed. Check Mac ON AIR before playback starts, then verify
 
 Focus cleanup on Erlang and C++. Check finite choices for internal atoms or enums and keep wire conversions at the boundary.
 
-Before considering buckets, compare repair bytes per Device-minute and
-time to recover missed settings under the same load and packet loss.
+Local healthy and late-join tests showed no consistent savings. Before considering
+buckets, measure sparse differences in large inventories under controlled loss,
+including repair bytes per Device-minute and time to recover missed settings.
 
 ## Immediate priorities before more development
 
