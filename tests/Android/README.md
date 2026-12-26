@@ -7,7 +7,7 @@ runtime; it is not the product app. It has no web interface and no audio.
 ## Build and run
 
 Needs the [Erlang and Elixir versions](../../docs/BUILDING.md) of the core, Java 21,
-Gradle 9.9 and an Android SDK (`ANDROID_HOME`) with `platforms;android-36`,
+Gradle 9.9.4 and an Android SDK (`ANDROID_HOME`) with `platforms;android-36`,
 `build-tools;36.0.0`, `cmake;3.31.6` and `ndk;28.2.13676358`. From the repository root:
 
 ```sh
