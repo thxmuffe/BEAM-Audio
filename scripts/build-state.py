@@ -8,6 +8,10 @@ ROOT = Path(__file__).resolve().parents[1]
 BUILD = ROOT / "builds"
 STATE = BUILD / "intermediates" / "build-state"
 PRODUCTS = {
+    "android": [path for abi in ("arm64", "x86_64") for path in (
+        f"intermediates/Android/Resources-{abi}/runtime/lib/ba_device-0.1.0/ebin/ba_device.app",
+        f"intermediates/Android/otp-{abi}/erts-17.1.1/lib/libbeam.a",
+        f"intermediates/engine-deps/Android-{abi}/lib/libjuice.a")],
     "mac": ["CLI/ba_audio_engine", "CLI/ba_synth", "CLI/ba_analysis"],
     "ios": ["intermediates/iOS/Resources-device/runtime/lib/ba_device-0.1.0/ebin/ba_device.app",
             "intermediates/iOS/engine-device/libba_audio_engine.a",

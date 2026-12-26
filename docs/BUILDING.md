@@ -284,6 +284,11 @@ automation, consent and mic_live from BA_DEFAULT_SETTINGS. Auto-accept is off
 so microphone and both calibration requests are refused. Saved Device
 settings still win. Updating an existing VM preserves its choices.
 
+On macOS and Linux, `build android` prepares both mobile runtimes and native
+dependencies. Plain `build` includes them when ANDROID_HOME and Gradle are
+available. See [Android tools](../tests/Android/README.md). Actions also builds
+the two-ABI runtime host APK as a separate test artifact.
+
 Targets are linux and windows (x86-64), mac, ios and android (ARM64).
 Mobile packages include target OTP libraries. iOS includes native engine
 archives. Android is an embedding kit: the packages hold the runtime, and an app

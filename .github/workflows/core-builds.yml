@@ -119,6 +119,6 @@ jobs:
           sha256sum -c *.sha256
           tag="core-$GITHUB_SHA"
           gh release view "$tag" >/dev/null 2>&1 ||
-            gh release create "$tag" --target "$GITHUB_SHA" --prerelease --title "BEAM Audio $GITHUB_SHA" --notes "Runtime SDKs. Android is an embedding kit without a native audio adapter." ||
+            gh release create "$tag" --target "$GITHUB_SHA" --prerelease --title "BEAM Audio $GITHUB_SHA" --notes "Runtime SDKs. Android includes the ARM64 runtime. The app builds the native audio adapter." ||
             gh release view "$tag" >/dev/null  # another platform created it just now
           gh release upload "$tag" beam-audio-* --clobber

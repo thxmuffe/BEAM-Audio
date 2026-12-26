@@ -1,5 +1,17 @@
 # Current implementation and validation
 
+## Android builds
+
+Added the Android build target and runtime host CI artifact. AVOIN builds
+its tester APK separately from source. Shell syntax and workflow YAML were
+checked locally. Neither CI execution nor APK installation has been verified.
+
+## Android import
+
+Merged the Android local socket alongside Windows capture selection. Three
+transport and 23 shared WebApp tests passed locally. The emulator results
+below are from the contributor. This checkout still needs an APK build.
+
 ## Move one Device's playback by hand: /offset (2026-12-26)
 
 `/offset 5` in a Device's Chat makes it play 5 ms later than now, `/offset -5` earlier,

@@ -1,5 +1,7 @@
 # Current plan
 
+Build the imported Android APK with the Android SDK and Gradle, then verify joining, speaker output and microphone on a phone.
+
 Measure time to first recent levels per Device and older stream coverage in a large Session after rebuilding the CLI. Compare freshness and timeouts with the same three-worker limit before increasing concurrency. Coordinate the proposed native directory move with the Windows driver integration.
 
 Verify playback, microphone and system capture on hardware after the native engine split. Check volume keys and output route changes on each hardware adapter.

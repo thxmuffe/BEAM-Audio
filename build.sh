@@ -42,20 +42,20 @@ case "$PLATFORM" in
 esac
 case "$PLATFORM" in
   Linux)
-    USAGE='Usage: ./build.sh [all|linux|core|ui] (host core, CLI and Device Web; core also builds local Reception; no native audio)'
+    USAGE='Usage: ./build.sh [all|linux|android|core|ui] (host core, CLI and Device Web; core also builds local Reception; no native audio)'
     case "$TARGET" in
       -h|help) echo "$USAGE"; exit 0 ;;
-      all|linux) ;;
+      all|linux|android) ;;
       core) TARGET=linux ;;
       *) echo "$USAGE" >&2; exit 2 ;;
     esac
     ;;
   Darwin)
     case "$TARGET" in
-      -h|help) echo 'Usage: ./build.sh [all|mac|ios|core|ui] (default: all; core builds host regression prerequisites, skipping iOS)'; exit 0 ;;
+      -h|help) echo 'Usage: ./build.sh [all|mac|ios|android|core|ui] (default: all; core builds host regression prerequisites, skipping iOS)'; exit 0 ;;
       core) TARGET=mac ;;
-      all|mac|ios) ;;
-      *) echo 'Usage: ./build.sh [all|mac|ios|core|ui]' >&2; exit 2 ;;
+      all|mac|ios|android) ;;
+      *) echo 'Usage: ./build.sh [all|mac|ios|android|core|ui]' >&2; exit 2 ;;
     esac
     if [ -z "${DEVELOPER_DIR:-}" ] && [ -d /Applications/Xcode.app/Contents/Developer ]; then
       export DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer
@@ -76,12 +76,17 @@ before=$(python3 "$state" begin)
 export REBAR_CACHE_DIR="$ROOT/builds/intermediates/rebar-cache"
 export PATH="$ROOT/scripts/build-tools:$PATH"
 (cd "$ROOT" && rebar3 compile)
+python3 "$ROOT/scripts/place-elixir-runtime.py"
+if [ "$TARGET" = android ] || { [ "$TARGET" = all ] && [ -n "${ANDROID_HOME:-}" ] && command -v gradle >/dev/null; }; then
+  bash "$ROOT/scripts/platforms/Android/build-android.sh"
+  python3 "$state" finish "$before" android
+  if [ "$TARGET" = android ]; then exit 0; fi
+fi
 cli_settings
 if [ "$PLATFORM" = Darwin ]; then bash "$ROOT/src/cli/build-keychain.sh"; fi
 if [ "$PLATFORM" = Darwin ] || [ "$CORE" = true ]; then
   bash "$ROOT/services/reception/build.sh"
 fi
-python3 "$ROOT/scripts/place-elixir-runtime.py"
 if [ "$TARGET" != ios ]; then (cd "$ROOT/src/webapp" && rebar3 compile); fi
 if [ "$PLATFORM" = Linux ]; then
   python3 "$state" finish "$before" linux

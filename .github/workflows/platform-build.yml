@@ -34,6 +34,8 @@ jobs:
         with:
           name: beam-audio-common
           path: common
+      - if: inputs.target == 'android'
+        uses: ./.github/actions/android
       - name: Build platform adapter
         env:
           BA_PREBUILT_MODULES: '1'
@@ -47,8 +49,17 @@ jobs:
             mac) bash scripts/platforms/macOS/build-engine.sh ;;
             windows) python scripts/platforms/Windows/build-engine.py ;;
             ios) python3 scripts/platforms/iOS/prepare-runtime.py --target device ;;
-            android) python3 scripts/platforms/Android/prepare-runtime.py ;;
+            android)
+              bash scripts/platforms/Android/build-android.sh
+              gradle -p tests/Android assembleDebug
+              ;;
           esac
+      - if: inputs.target == 'android'
+        uses: actions/upload-artifact@v7
+        with:
+          name: android-runtime-host
+          path: builds/intermediates/Android/host/build/outputs/apk/debug/*.apk
+          if-no-files-found: error
       - run: python scripts/package-core.py "${{ inputs.target }}"
       - uses: actions/upload-artifact@v7
         with:
@@ -75,6 +86,6 @@ jobs:
           sha256sum -c *.sha256
           tag="core-$GITHUB_SHA"
           gh release view "$tag" >/dev/null 2>&1 ||
-            gh release create "$tag" --target "$GITHUB_SHA" --prerelease --title "BEAM Audio $GITHUB_SHA" --notes "Runtime SDKs. Android is an embedding kit without a native audio adapter." ||
+            gh release create "$tag" --target "$GITHUB_SHA" --prerelease --title "BEAM Audio $GITHUB_SHA" --notes "Runtime SDKs. Android includes the ARM64 runtime. The app builds the native audio adapter." ||
             gh release view "$tag" >/dev/null  # another platform created it just now
           gh release upload "$tag" beam-audio-* --clobber
